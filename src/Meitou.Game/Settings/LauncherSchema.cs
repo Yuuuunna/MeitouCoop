@@ -30,6 +30,12 @@ static class LauncherSchema
     const string VulkanRenderer = "vulkan", MetalRenderer = "metal";
 
     /// <summary>
+    /// The switches that need tessellation shaders: Vulkan only (the Metal renderer has none, docs/metal-backend.md "Tessellation").
+    /// </summary>
+    static readonly string[] TessellationSwitches =
+        [WorldFrame.GroundDisplaceSwitch, WorldFrame.RockSmoothingSwitch, WorldFrame.OutlineRefineSwitch];
+
+    /// <summary>
     /// The schema key of a <see cref="UserConfig"/> property: its name in camel case.
     /// </summary>
     static string Key(string property) => JsonNamingPolicy.CamelCase.ConvertName(property);
@@ -56,8 +62,12 @@ static class LauncherSchema
     /// </summary>
     static IEnumerable<SettingDescription> GraphicsSliders() =>
     [
-        Graphics(WorldFrame.TextureQualitySlider, 0, Data.Textures.TextureQuality.Maximum, 1, 0) with
-            { Name = "Texture quality", Labels = [.. Data.Textures.TextureQuality.Labels], Reversed = true },
+        Graphics(WorldFrame.CharacterTextureQualitySlider, 0, Data.Textures.TextureQuality.Maximum, 1, 0) with
+            { Labels = [.. Data.Textures.TextureQuality.Labels], Reversed = true },
+        Graphics(WorldFrame.TerrainTextureQualitySlider, 0, Data.Textures.TextureQuality.Maximum, 1, 0) with
+            { Labels = [.. Data.Textures.TextureQuality.Labels], Reversed = true },
+        Graphics(WorldFrame.ObjectTextureQualitySlider, 0, Data.Textures.TextureQuality.Maximum, 1, 0) with
+            { Labels = [.. Data.Textures.TextureQuality.Labels], Reversed = true },
         Graphics(WorldFrame.FilteringSlider, 0, 4, 1, 4) with { Name = "Texture filtering", Labels = ["1x", "2x", "4x", "8x", "16x"] },
         // The Vulkan renderer's anti-aliasing and upscaling; Metal has its own rows (MetalUpscalingSettings).
         Graphics(WorldFrame.UpscalerSliders[0], 0, 5, 1, 3) with
@@ -164,6 +174,7 @@ static class LauncherSchema
         Graphics(WorldFrame.DofApertureSlider, 0.25f, 22, 0.05f, new PostOptions().DofAperture) with { Logarithmic = true, Format = "0.00" },
         Graphics(WorldFrame.VignetteStrengthSlider, 0, 1, 0.05f, new PostOptions().VignetteStrength) with { Format = "0.00" },
         Graphics(WorldFrame.GrainStrengthSlider, 0, 1, 0.05f, new PostOptions().GrainStrength) with { Format = "0.00" },
+        Graphics(WorldFrame.LetterboxAspectSlider, Letterbox.MinAspect, Letterbox.MaxAspect, 0.01f, Letterbox.DefaultAspect) with { Format = "0.00" },
     ];
 
     /// <summary>
@@ -217,20 +228,8 @@ static class LauncherSchema
     static float ChoiceDefault(string choice)
     {
         var on = WorldFrame.LiveSwitches(new WorldOptions(), () => null, () => null, () => null).ToDictionary(e => e.Name, e => e.IsMeitou);
-        bool On(string name) => on.TryGetValue(name, out bool v) && v;
 
-        return choice switch
-        {
-            WorldFrame.SunShadowsChoice => On("Traced sun shadows") ? 3
-                : On("Shadows") ? 2
-                : 1,
-            WorldFrame.OcclusionChoice => !On("Ambient occlusion") ? 0
-                : On("Ground-truth occlusion") ? 2
-                : 1,
-            _ => !On("Indirect light") ? 0
-                : On("Hybrid GI") ? 2
-                : 1,
-        };
+        return WorldFrame.ChoiceFromSwitches(choice, name => on.TryGetValue(name, out bool v) && v, shadows: true);
     }
 
     /// <summary>
@@ -273,6 +272,7 @@ static class LauncherSchema
             On = on,
             Shown = shown ? 1 : 0,
             Impact = LookPresets.ImpactOf(label),
+            Renderer = TessellationSwitches.Contains(label) ? VulkanRenderer : null,
         };
         // The switches a technique choice stands for are saved but not shown: the choice is their row (the launcher writes it, the game applies it
         // last).
@@ -361,9 +361,13 @@ static class LauncherSchema
     /// The Metal renderer's upscaling (docs/metal-backend.md "Upscaling"): the Use Metal upscaling switch, and two trees under it. On: the upscaler
     /// (MetalFX, TAA) and the render scale. Off: in a window whether to render in its real or virtual Retina pixels, in full screen the render
     /// resolution (the screen's pixels divided by 1 to 4), and whether the interface is drawn at the screen's size over the stretched picture.
+    /// The switch and the division show a Retina screen's defaults (every Apple-silicon Mac's own screen): until they are saved the game takes
+    /// its screen's (<see cref="UserConfig.DefaultMetalUpscaling"/>).
     /// </summary>
     static SettingDescription[] MetalUpscalingSettings(UserConfig defaults)
     {
+        int upscalingDefault = UserConfig.DefaultMetalUpscaling(retina: true, screenHeight: null) ? 1 : 0;
+        int divisorDefault = UserConfig.DefaultMetalRenderDivisor(retina: true);
         var useUpscaling = Key(nameof(UserConfig.MetalUseUpscaling));
         var upscalingOn = new SettingCondition { Key = useUpscaling, Value = 1 };
         var upscalingOff = new SettingCondition { Key = useUpscaling, Value = 0 };
@@ -375,7 +379,7 @@ static class LauncherSchema
             new()
             {
                 Key = useUpscaling, Kind = SettingKind.Toggle, Name = SettingsMenu.MetalUseUpscalingSlider,
-                Description = SettingHints.SliderHint(SettingsMenu.MetalUseUpscalingSlider), Default = defaults.MetalUseUpscaling ? 1 : 0,
+                Description = SettingHints.SliderHint(SettingsMenu.MetalUseUpscalingSlider), Default = upscalingDefault,
                 On = "On", Off = "Off", Renderer = MetalRenderer,
             },
             new()
@@ -401,8 +405,8 @@ static class LauncherSchema
             new()
             {
                 Key = Key(nameof(UserConfig.MetalRenderDivisor)), Kind = SettingKind.Slider, Name = SettingsMenu.MetalRenderResolutionSlider,
-                Description = SettingHints.SliderHint(SettingsMenu.MetalRenderResolutionSlider), Default = defaults.MetalRenderDivisor,
-                Shown = defaults.MetalRenderDivisor, Min = 1, Max = UserConfig.MetalRenderDivisorMax, Step = 1,
+                Description = SettingHints.SliderHint(SettingsMenu.MetalRenderResolutionSlider), Default = divisorDefault,
+                Shown = divisorDefault, Min = 1, Max = UserConfig.MetalRenderDivisorMax, Step = 1,
                 Labels = ["Screen resolution", .. Enumerable.Range(2, UserConfig.MetalRenderDivisorMax - 1).Select(d => $"Screen / {d}")],
                 ShownWhen = upscalingOffInFullScreen, Renderer = MetalRenderer,
             },
@@ -535,6 +539,7 @@ static class LauncherSchema
             PresetKey = Key(nameof(UserConfig.LookPreset)),
             Faithful = keys.ToDictionary(k => k,
                 k => IsSwitch(k) ? 0 : LookPresets.UnderSwitch(k) ? shown[k] : LookPresets.LabelGameValue(k) ?? shown[k]),
+            FaithfulCaps = WorldFrame.FaithfulChoices.Where(c => shown.ContainsKey(c.Key)).ToDictionary(c => c.Key, c => c.Value),
             Meitou = keys.Where(k => !tier.Contains(k)).ToDictionary(k => k, k => shown[k]),
             Presets = [.. LookPresets.BuiltInLooks.Select(l => new SettingsLook { Name = l.Name, Values = new(l.Values) })],
             Folder = LookPresets.LookFolder,

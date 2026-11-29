@@ -739,6 +739,10 @@ public sealed record CharacterSnapshot
     /// </summary>
     public bool ShacklesLocked { get; internal set; }
     /// <summary>
+    /// The level of its worn shackles' lock while <see cref="ShacklesLocked"/> (0 otherwise): the Unlock Shackles row shows its pick chance.
+    /// </summary>
+    public int ShackleLevel { get; internal set; }
+    /// <summary>
     /// A player character wearing open shackles (<see cref="Locks.LockSystem.OpenShackles"/>): the context menu offers Take off Shackles. Pointed
     /// only, as <see cref="ShacklesLocked"/>.
     /// </summary>
@@ -933,7 +937,27 @@ public readonly record struct PrisonView(bool Locked, float Sentence, double Hou
 /// hours an escaped slave or ex-slave has left to lie low (<see cref="Locks.FixtureRegistry.SlaveHoursLeft"/>) and whether it has been seen (the
 /// recently-wanted marker runs, <see cref="CharacterCold.RecentlyWanted"/>).
 /// </summary>
-public readonly record struct SlaveView(int State, string Owner, float Looks = 0, int HoursLeft = 0, bool Seen = false);
+[method: System.Text.Json.Serialization.JsonConstructor]
+public readonly record struct SlaveView(int State, string Owner, float Looks = 0, int HoursLeft = 0, bool Seen = false)
+{
+    /// <summary>
+    /// The signature before <c>HoursLeft</c> and <c>Seen</c>, kept for code mods built against it (docs/modding.md "API compatibility").
+    /// </summary>
+    public SlaveView(int state, string owner, float looks)
+        : this(state, owner, looks, 0, false)
+    {
+    }
+
+    /// <summary>
+    /// The signature before <c>HoursLeft</c> and <c>Seen</c>, kept for code mods built against it (docs/modding.md "API compatibility").
+    /// </summary>
+    public void Deconstruct(out int state, out string owner, out float looks)
+    {
+        state = State;
+        owner = Owner;
+        looks = Looks;
+    }
+}
 
 /// <summary>
 /// A disguise for the data panel and the health word (docs/game/ui-screens.md "Which lines"): the clothing level, the uniform faction's name, the
@@ -1141,6 +1165,10 @@ public sealed record WorldSnapshot(long Tick, IReadOnlyList<CharacterSnapshot> C
     /// The player outposts with their power totals (the town panel, docs/game/ui-screens.md "Town panel").
     /// </summary>
     public IReadOnlyList<Production.OutpostSnapshot> Outposts { get; init; } = [];
+    /// <summary>
+    /// The level-data towns where the player owns a building, with their power totals (the town panel, negative <see cref="Production.OutpostSnapshot.Number"/>).
+    /// </summary>
+    public IReadOnlyList<Production.OutpostSnapshot> OwnedTowns { get; init; } = [];
     /// <summary>
     /// The other factions' squads the world map shows (<see cref="Population.MapSquads"/>): campaign platoons and squads hired by the player.
     /// </summary>

@@ -10,7 +10,7 @@
   const TIERS = ["low", "medium", "high", "ultra", "extreme", "baseline"];
 
   /** Scenarios in their order and names; the old kit's two (version 0) have names of their own. Others sort after, by id. */
-  const SCENARIOS = { bases: "Bases", "shark-flyby": "Shark flyby" };
+  const SCENARIOS = { bases: "Bases", "shark-flyby": "Shark flyby", "stress-base": "Stress base" };
   const LEGACY_SCENARIOS = { play: "Play benchmark", bases: "Base switch" };
 
   /** Groups of a scenario's segments as result.json names them (they differ per scenario); "all" sorts first, others by id. */
@@ -27,6 +27,14 @@
     views: "Heavy draw-distance angles (low grazing horizon sweep and high top-down overview) plus camera flights hopping between squad members.",
     flight: "Fixed camera flyby around the busy swamp town of Shark: a high 360\u00B0 orbit, a closer low orbit, and a low pass through the centre.",
     all: "Combined results across every measured segment in the scenario (excluding the initial uncounted settle)."
+  };
+
+  /** Descriptions of groups whose segments differ in a scenario, by scenario. */
+  const SCENARIO_GROUP_DESC = {
+    "stress-base": {
+      camera: "Basic camera movement around a large player base: stationary idle, 360\u00B0 orbit, zooming out and in, and steady panning.",
+      simulation: "The base's crowd under load: pathfinding bursts and combat at normal speed, then 2x and 5x speed while the fight goes on."
+    }
   };
 
   /** What the legacy view shows, under the controls. */
@@ -54,6 +62,8 @@
    * The legacy kit (benchmark version 0) is always the last item.
    */
   const RANGES = [
+    { bench: 1, since: "0.24.1" },
+    { bench: 1, since: "0.24.0" },
     { bench: 1, since: "" }
   ];
 
@@ -281,22 +291,29 @@
 
   /**
    * The ranges that hold a session, newest first, each with its benchmark version and its builds oldest first; every entry gets its range's
-   * index. A range's start is compared by publish time, as versions don't sort by text (a nightly of 0.22.2 is older than 0.23.0).
+   * index. A range's start is compared by publish time, as versions don't sort by text (a nightly of 0.22.2 is older than 0.23.0); a range
+   * whose first build is not published yet holds nothing.
    */
   function rangeList(entries, known, ordered) {
-    const defs = RANGES.map((r) => ({ bench: r.bench, start: r.since && known[r.since] ? known[r.since].time : "" }))
-      .concat([{ bench: 0, start: "" }]);
+    const defs = RANGES.map((r) => rangeDef(r, known)).concat([{ bench: 0, start: "" }]);
     const time = dict();
     ordered.forEach((t) => { time[t.id] = t.time; });
     const used = defs.map(() => []);
     entries.forEach((e) => {
-      const i = defs.findIndex((d) => d.bench === e.version && time[e.target] >= d.start);
+      const i = defs.findIndex((d) => d.start !== null && d.bench === e.version && time[e.target] >= d.start);
       if (i < 0) return;
       e.range = i;
       if (used[i].indexOf(e.target) < 0) used[i].push(e.target);
     });
     return defs.map((d, i) => ({ index: i, bench: d.bench, builds: ordered.filter((t) => used[i].indexOf(t.id) >= 0) }))
       .filter((r) => r.builds.length);
+  }
+
+  /** A RANGES item's benchmark version and start time: "" for every older build, null while its first build is not published. */
+  function rangeDef(r, known) {
+    if (!r.since) return { bench: r.bench, start: "" };
+
+    return { bench: r.bench, start: known[r.since] ? known[r.since].time : null };
   }
 
   /** Every machine+platform line, in order of first appearance, so its colour stays the same whatever is selected. */
@@ -414,6 +431,8 @@
 
   function metricDef() { return METRICS.filter((m) => m.key === state.metric)[0] || METRICS[1]; }
 
+  function vramMetric() { return METRICS.filter((m) => m.key === "vramPeakMb")[0]; }
+
   // #endregion
 
   // #region Controls
@@ -487,7 +506,11 @@
 
   function groupName(g) { return own(GROUPS, g) ? GROUPS[g] : g; }
 
-  function groupDesc(g) { return own(GROUP_DESC, g) ? GROUP_DESC[g] : ""; }
+  function groupDesc(g) {
+    const scenarioDesc = own(SCENARIO_GROUP_DESC, state.scenario) ? SCENARIO_GROUP_DESC[state.scenario] : {};
+    if (own(scenarioDesc, g)) return scenarioDesc[g];
+    return own(GROUP_DESC, g) ? GROUP_DESC[g] : "";
+  }
 
   function render() {
     document.getElementById("toolbar").hidden = false;
@@ -741,11 +764,20 @@
     const runs = p.shown === 1
       ? "run 2: <b>" + fmt(p.v) + "</b>" + metric.unit + (p.v1 != null ? ", run 1: " + fmt(p.v1) + metric.unit : "")
       : "run 1: <b>" + fmt(p.v) + "</b>" + metric.unit + " (no run 2)";
+    const vram = metric.key !== "vramPeakMb" ? vramTipLine(e) : "";
     const commit = game.commit && !legacy() ? ' <span class="muted">' + esc(str(game.commit).slice(0, 8)) + "</span>" : "";
     return "<b>" + esc(t ? targetTitle(t) : e.target) + "</b>" + commit +
       "<br>" + ldot(e.line) + esc(lname(lineOf(e.line))) + (e.handle ? " by " + esc(e.handle) : "") +
-      "<br>" + esc(metric.label) + "<br>" + runs +
+      "<br>" + esc(metric.label) + "<br>" + runs + vram +
       "<br><span class=\"muted\">" + esc(e.when.slice(0, 16).replace("T", " ")) + "</span>";
+  }
+
+  function vramTipLine(e) {
+    const shown = shownRun(e, "vramPeakMb");
+    if (shown < 0) return "";
+    const v = e.runs[shown].vramPeakMb;
+    const v1 = shown === 1 && e.runs[0] ? e.runs[0].vramPeakMb : null;
+    return "<br>Peak VRAM: <b>" + fmt(v) + "</b> MB" + (v1 != null ? " (run 1: " + fmt(v1) + " MB)" : "");
   }
 
   // #endregion
@@ -830,8 +862,9 @@
   }
 
   function machineColumns(metric) {
-    const showRes = legacy();
+    const showRes = legacy(), showVram = metric.key !== "vramPeakMb";
     if (!showRes && state.sort.col === "res") state.sort = { col: "metric", dir: 0 };
+    if (!showVram && state.sort.col === "vram") state.sort = { col: "metric", dir: 0 };
     return [
       { id: "machine", label: "Machine", cls: "", num: false },
       { id: "platform", label: "Platform", cls: "l wide", num: false },
@@ -842,17 +875,18 @@
       ...(showRes ? [{ id: "res", label: "Resolution", cls: "wide", num: true }] : []),
       { id: "builds", label: "Builds", cls: "wide", num: true },
       { id: "newest", label: "Newest", cls: "l wide", num: true },
+      ...(showVram ? [{ id: "vram", label: "Peak VRAM", cls: "", num: true }] : []),
       { id: "metric", label: metric.label, cls: "", num: true }
     ];
   }
 
   function machineTable(items, metric) {
-    const cols = machineColumns(metric);
+    const cols = machineColumns(metric), showVram = metric.key !== "vramPeakMb";
     const wrap = el("div", { class: "tablewrap" }), table = el("table", { class: "mtable" });
     const head = el("tr"), body = el("tbody");
     head.appendChild(el("th", { class: "ck" }, ""));
     cols.forEach((c) => head.appendChild(sortHeader(c, metric)));
-    items.forEach((item) => body.appendChild(machineRow(item, metric, legacy())));
+    items.forEach((item) => body.appendChild(machineRow(item, metric, legacy(), showVram)));
     const thead = el("thead");
     thead.appendChild(head);
     table.appendChild(thead);
@@ -869,7 +903,7 @@
     btn.appendChild(el("span", { class: "sort-ind", "aria-hidden": "true" }, active ? (dir > 0 ? "▲" : "▼") : "⇅"));
     btn.addEventListener("click", () => {
       if (active) state.sort = { col: c.id, dir: -dir };
-      else state.sort = { col: c.id, dir: c.id === "metric" ? 0 : (c.num ? -1 : 1) };
+      else state.sort = { col: c.id, dir: c.id === "metric" ? 0 : (c.id === "vram" ? 1 : (c.num ? -1 : 1)) };
       state.page = 0;
       renderMachines();
     });
@@ -911,6 +945,8 @@
     const resPixels = resMatch ? Number(resMatch[1]) * Number(resMatch[2]) : null;
     const shown = shownRun(newest, metric.key);
     const metricVal = shown >= 0 ? num(newest.runs[shown][metric.key]) : null;
+    const vramShown = shownRun(newest, "vramPeakMb");
+    const vramVal = vramShown >= 0 ? num(newest.runs[vramShown].vramPeakMb) : null;
     return {
       key: key,
       entries: entries,
@@ -930,6 +966,7 @@
         res: resPixels,
         builds: entries.length,
         newest: D.targets.findIndex((x) => x.id === newest.target),
+        vram: vramVal,
         metric: metricVal
       }
     };
@@ -949,7 +986,7 @@
   }
 
   /** A row checks its machine when clicked anywhere; narrow screens show the platform and GPU under the name instead of their columns. */
-  function machineRow(item, metric, showRes) {
+  function machineRow(item, metric, showRes, showVram) {
     const key = item.key, entries = item.entries, newest = item.newest, m = item.m, hw = item.hw, t = item.t, ram = item.ram;
     const tr = el("tr", { class: state.checked[key] ? "is-checked" : "" });
     tr.appendChild(checkCell(key, tr));
@@ -963,6 +1000,7 @@
       ...(showRes ? [[item.res, "wide"]] : []),
       [String(entries.length), "wide"],
       [t ? t.label : newest.target, "l wide", t ? targetTitle(t) : ""],
+      ...(showVram ? [[valueText(newest, vramMetric()), ""]] : []),
       [valueText(newest, metric), ""]
     ].forEach((c) => tr.appendChild(cell(c[0], c[1], c[2])));
     tr.addEventListener("click", (ev) => {

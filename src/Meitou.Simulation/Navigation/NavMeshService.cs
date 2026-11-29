@@ -289,6 +289,8 @@ internal sealed class NavMeshService : IDisposable
                 }
                 catch (Exception error)
                 {
+                    // Logged: the zone stays without a mesh, so its characters stand frozen (#1493 had nothing in its log).
+                    Console.Error.WriteLine($"nav       zone {attempt.Request.Zone.X}.{attempt.Request.Zone.Y} failed to build: {error.GetBaseException()}");
                     lock (_gate)
                     {
                         if (!Current(attempt))

@@ -136,6 +136,7 @@ static class SaveProbe
             case ("force", >= 2):
                 Force(probe, a[0], a[1] == "tools" ? LockForce.Tools : LockForce.Strength, a.Count > 2 ? a[2] : null);
                 return true;
+            case ("release", >= 1): Release(probe, a[0], a.Count > 1 ? int.Parse(a[1]) : 40); return true;
             case ("free", >= 1): Free(probe, a[0], a.Count > 1 ? int.Parse(a[1]) : 10, a.Count > 2 && a[2] == "unlocked"); return true;
             case ("kit", >= 1): Kit(probe, a[0]); return true;
             case ("uniques", _): Uniques(probe, a.Count > 0 ? a[0] : null); return true;
@@ -154,7 +155,7 @@ static class SaveProbe
             case ("storage", >= 2): Storage(probe, a[0], float.Parse(a[1])); return true;
             case ("containers", >= 1): Containers(probe, float.Parse(a[0]), a.Count > 1 ? int.Parse(a[1]) : 0); return true;
             case ("shopgrid", >= 1): ShopGrid(probe, a[0]); return true;
-            case ("resave", _): Resave(probe); return true;
+            case ("resave", _): Resave(probe, a.Count > 0 ? a[0] : null); return true;
             case ("sites", >= 1): Sites(probe, float.Parse(a[0])); return true;
             case ("machines", >= 1): Machines(probe, float.Parse(a[0])); return true;
             case ("platoons", >= 1): Platoons(probe, float.Parse(a[0])); return true;
@@ -289,7 +290,7 @@ static class SaveProbe
             .Where(q => (q.Ai?.OwnHome ?? q.HomeBuilding)?.Key == door.Building)
             .Select(q => $"{q.Id}:'{q.Name}' goal={LeaderGoal(probe, q.Leader.Slot)}");
         return $"{door.Id} {door.HostRecordId} at=<{door.Position.X:F0}, {door.Position.Z:F0}> gate={door.IsGate} owner={probe.Faction(door.Owner)} {door.Motion} open={door.OpenAmount:F2} "
-            + $"locked={door.Lock?.Locked} wants={door.WantsLock} broken={door.DoorBroken} restored={door.Restored} "
+            + $"locked={door.Lock?.Locked} wants={door.WantsLock} broken={door.DoorBroken} progress={door.DoorProgress:F3} restored={door.Restored} "
             + $"level={LevelDoor(world, door)} homelok={world.SystemOf<LockSystem>()?.IsHouseLocked(world, door.Building)} "
             + $"homes=[{string.Join(", ", squads)}]";
     }
@@ -1146,7 +1147,7 @@ static class SaveProbe
     /// </summary>
     static void Door(ProbeWorld probe, Fixture f)
     {
-        Console.WriteLine($"  door motion={f.Motion} open={f.OpenAmount:F2} broken={f.DoorBroken} gate={f.IsGate} wantsLock={f.WantsLock} "
+        Console.WriteLine($"  door motion={f.Motion} open={f.OpenAmount:F2} progress={f.DoorProgress:F3} broken={f.DoorBroken} gate={f.IsGate} wantsLock={f.WantsLock} "
             + $"restored={f.Restored} lock={f.Lock?.Level} locked={f.Lock?.Locked} effective={f.Lock?.EffectivelyLocked}");
         if (probe.World.SystemOf<LockSystem>()?.Regions is not { } regions) return;
 
@@ -1251,6 +1252,28 @@ static class SaveProbe
             foreach (int p in Enumerable.Range(0, t.HighWater).Where(i => t.Next[i].Alive && t.Cold(i) is { IsPlayer: true }))
                 Console.WriteLine($"  {probe.Who(p)} row={t.Cold(p)!.Running?.Row} freeing={!t.Cold(p)!.Freeing.IsNone}");
 
+            probe.PrintMessages();
+            probe.Tick(5);
+        }
+    }
+
+    /// <summary>
+    /// The caged character <paramref name="name"/> (a name, or <c>#slot</c>) is let out at once as the player's leader's Set Free lets it out
+    /// (<see cref="LockSystem.FreeBy"/>), then every 5 ticks, <paramref name="rounds"/> times, its task, hold, slave state and obedience (#1575).
+    /// </summary>
+    static void Release(ProbeWorld probe, string name, int rounds)
+    {
+        var t = probe.Characters;
+        int who = name.StartsWith('#') ? int.Parse(name[1..]) : probe.Named(name).First(i => t.Cold(i) is { IsImprisoned: true });
+        var c = t.Cold(who)!;
+        int leader = probe.World.Squads.Find(probe.World.Player.Squad)!.Leader.Slot;
+        bool freed = LockSystem.FreeBy(probe.World, t.IdOf(leader), probe.World.Player.Faction, t.IdOf(who), probe.World.SystemOf<CrimeSystem>());
+        Console.WriteLine($"freed={freed} hours={probe.World.GameHours:F2}");
+
+        for (int round = 0; round <= rounds; round++)
+        {
+            Console.WriteLine($"tick {probe.World.Tick} {probe.Who(who)} in={c.InSomething} inWhat={c.InWhat} slave={c.SlaveState} "
+                + $"lost={c.ObedienceLost} squad={c.SquadId} row={c.Running?.Row}");
             probe.PrintMessages();
             probe.Tick(5);
         }
@@ -1838,10 +1861,17 @@ static class SaveProbe
     };
 
     /// <summary>
-    /// Writes the world's buildings back into the save (in memory) and lists the instance ids that more than one zone's building list holds.
+    /// Writes the world's buildings back into the save (in memory) and lists the instance ids that more than one zone's building list holds; with a
+    /// <paramref name="folder"/>, writes the world there as the game saves.
     /// </summary>
-    static void Resave(ProbeWorld probe)
+    static void Resave(ProbeWorld probe, string? folder)
     {
+        if (folder is not null)
+        {
+            WriteSave(probe, folder);
+            return;
+        }
+
         BuildingSave.Write(probe.Save, probe.World, probe.Save.PlayerFaction!.Id);
         var listed = probe.Save.Zones.Values
             .Where(z => z.BuildingList is not null)
@@ -2142,6 +2172,17 @@ static class SaveProbe
     }
 
     /// <summary>
+    /// Writes the world as a save into <paramref name="folder"/>, as the game saves (with the level data).
+    /// </summary>
+    static void WriteSave(ProbeWorld probe, string folder)
+    {
+        var options = new SaveCaptureOptions { Placements = [.. probe.Levels.Towns()], Levels = probe.Levels };
+        var game = SaveCapture.Capture(probe.World, probe.Data, new SaveClock(1, 12, 0), probe.Loaded, options);
+        game.Write(folder);
+        Console.WriteLine($"saved to {folder}");
+    }
+
+    /// <summary>
     /// Finishes the rebuild of the bought house <paramref name="key"/> at once and writes the world as a save into <paramref name="folder"/>.
     /// </summary>
     static void SaveRepaired(ProbeWorld probe, string key, string folder)
@@ -2154,10 +2195,8 @@ static class SaveProbe
         }
 
         probe.Tick(2);
-        var options = new SaveCaptureOptions { Placements = [.. probe.Levels.Towns()], Levels = probe.Levels };
-        var game = SaveCapture.Capture(probe.World, probe.Data, new SaveClock(1, 12, 0), probe.Loaded, options);
-        game.Write(folder);
-        Console.WriteLine($"saved with {key} rebuilt to {folder}");
+        WriteSave(probe, folder);
+        Console.WriteLine($"{key} rebuilt");
     }
 
     /// <summary>
@@ -2334,7 +2373,7 @@ static class SaveProbe
               mine <building> <x> <y> <z> [rounds]  the leader ordered to mine that rock: its task and the rock's machine and yield
               platoons <radius>        the save's platoons near the leader: faction, template, file, characters, base and home town
               research                 the research state and each bench's rate factors
-              resave                   re-write the buildings into the save and list ids held by two zones
+              resave [folder]          re-write the buildings into the save and list ids held by two zones; with a folder, write the save there
               heights <x> <z>...       terrain and navmesh heights at each point (needs --nav)
               layout <building key> [buy [save folder]]  a town building (zone:instance id): layout names now, ruin state, its interior layout's
                                        objects and the camp round it; buy: the player buys it and the camp is listed again; a save folder: its

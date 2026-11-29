@@ -152,6 +152,10 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     IReadOnlyList<Silk.NET.Input.IMouse> _mice = [];
     /// <summary>
+    /// The temporary X11 pointer grab for Alt-clicks on ground item labels.
+    /// </summary>
+    X11PointerGrab? _itemLabelGrab;
+    /// <summary>
     /// The headless run's clipboard (no keyboard to hold one).
     /// </summary>
     string? _headlessClipboard;
@@ -303,7 +307,10 @@ sealed class GameLoop(GameHost host)
     internal int Run()
     {
         using var owned = OpenDisplay();
-        if (BenchmarkLacksRayQueries()) return BenchmarkSpec.NoRayQueriesExit;
+        var device = _display.Context.Device;
+        bool lacksRayQueries = BenchmarkSpec.LacksRayQueries(host.GameOptions, device.HasRayQuery, device.DeviceName);
+        if (lacksRayQueries) return BenchmarkSpec.NoRayQueriesExit;
+
         ShowWindow();
         if (LoadWorld() is { } exit) return exit;
         CreateDebugTools();
@@ -341,19 +348,6 @@ sealed class GameLoop(GameHost host)
         return host.AgentChannel.ControlExitCode;
     }
 
-    /// <summary>
-    /// <c>--benchmark</c> at a tier that needs ray queries on a device without them: says so on stderr (the run does not start).
-    /// </summary>
-    bool BenchmarkLacksRayQueries()
-    {
-        var device = _display.Context.Device;
-        if (host.GameOptions.Benchmark is not { } tier || !QualityTiers.NeedsRayQueries(tier) || device.HasRayQuery)
-            return false;
-
-        Console.Error.WriteLine($"--benchmark {BenchmarkSpec.TierName(tier)} needs ray queries, which {device.DeviceName} lacks");
-        return true;
-    }
-
     // ---- start-up ----
 
     /// <summary>
@@ -366,6 +360,7 @@ sealed class GameLoop(GameHost host)
         _fpsLimit = host.GameOptions.FpsLimit ?? (_headless ? 30 : host.Config.FpsLimit);
         _initialFpsLimit = _fpsLimit;
         VulkanDisplay.RayTracing = host.WorldOptions.WantsRayTracing;
+        VulkanDisplay.Gpu = Rendering.Gpu.Core.GpuChoice.Asked(host.WorldOptions.Gpu, host.Config.Gpu);
         // The game's methods compiled ahead, from now on (with code mods: once they are initialized), behind the loading.
         if (!host.GameOptions.NoPrecompile) host.Modding.StartWarmup();
         // The world's files are read on a worker from here on: while the window and the device are made, then behind the loading screen.
@@ -525,10 +520,12 @@ sealed class GameLoop(GameHost host)
             UpscalerStatus = () => host.Gpu.Post?.ActiveUpscaler ?? "Off",
             MonitorNames = _window is null ? null : GlfwMonitors.Names,
             MonitorChanged = MonitorChanged,
+            GpuNames = _headless ? null : UsableGpuNames,
             // The loaded frame generation's state; a change it cannot follow shows as pending until the restart.
             FrameGenerationStatus = () => FrameGenerationSetup.FrameGenerationState(_display, _frameGenerationLoaded,
                 host.Config.FrameGenerationMethod, _hdrAtStart),
             ModSettings = () => host.Modding.Mods?.Settings ?? [],
+            ModFolders = host.Modding.EnabledModFolders,
             AudioChanged = host.Sound.AudioSettingsChanged,
             GameplayChanged = host.Saves.ApplyGameplay,
             SkinRaceList = host.Scene.Database is { } raceDb ? CharacterRenderer.PersonRaces(raceDb) : [],
@@ -544,12 +541,16 @@ sealed class GameLoop(GameHost host)
             PunchReachChanged = on => EachSystem<Simulation.Combat.CombatSystem>(combat => combat.PunchReachFix = on),
             AnimalMovesChanged = on => EachSystem<Simulation.Combat.CombatSystem>(combat => combat.AnimalMovesFix = on),
             TurretAssaultChanged = on => EachSystem<Simulation.Combat.CombatSystem>(combat => combat.TurretAssault = on),
+            IndoorShotsChanged = on => EachSystem<Simulation.Combat.CombatSystem>(combat => combat.IndoorTargetsNeedSight = on),
             SeatBedsChanged = on => { if (host.Session is WorldSession local) local.World.SeatBedFix = on; },
             PickUpTheftChanged = on => { if (host.Session is WorldSession local) local.World.PickUpTheftFix = on; },
             PrisonPoseChanged = on => { if (host.Session is WorldSession local) local.World.PrisonPoseFix = on; },
             CagedAnimalsChanged = on => { if (host.Session is WorldSession local) local.World.CagedAnimalFix = on; },
             BenchFacingChanged = on => { if (host.Session is WorldSession local) local.World.BenchFacingFix = on; },
             BagSearchChanged = on => { if (host.Session is WorldSession local) local.World.BagSearchFix = on; },
+            MissingMaterialsChanged = on => { if (host.Session is WorldSession local) local.World.MissingMaterialsFix = on; },
+            FetchAllChanged = on => { if (host.Session is WorldSession local) local.World.FetchAllFix = on; },
+            FreedSlavesChanged = on => { if (host.Session is WorldSession local) local.World.FreedSlaveFix = on; },
             CounterTalkChanged = on => { if (host.Session is WorldSession local) local.World.CounterTalk = on; },
             TakeIntoBackpackChanged = on => { if (host.Session is WorldSession local) local.World.TakeIntoBackpack = on; },
             DropFromLootChanged = on => { if (host.Session is WorldSession local) local.World.DropFromLoot = on; },
@@ -615,16 +616,29 @@ sealed class GameLoop(GameHost host)
     }
 
     /// <summary>
+    /// Whether the command line overrode the texture quality slider <paramref name="label"/> for this run.
+    /// </summary>
+    static bool TextureQualityOverridden(string label, string[] args) => label switch
+    {
+        WorldFrame.CharacterTextureQualitySlider => args.Contains("--character-texture-quality") || args.Contains("--texture-quality"),
+        WorldFrame.TerrainTextureQualitySlider => args.Contains("--terrain-texture-quality") || args.Contains("--texture-quality"),
+        WorldFrame.ObjectTextureQualitySlider => args.Contains("--object-texture-quality") || args.Contains("--texture-quality"),
+        WorldFrame.TextureQualitySlider => args.Contains("--texture-quality"),
+        _ => false,
+    };
+
+    /// <summary>
     /// The saved sliders, the look the command line chose, then the saved switches and preset (unless the command line chose them).
     /// </summary>
     void ApplySavedGraphics()
     {
+        var args = Environment.GetCommandLineArgs();
         if (_panel is not null && !_lowEnd)
             foreach (var slider in _panel.Sliders)
                 // the saved one was applied before the boot (Program)
                 if (!_runOnly.Contains(slider.Label) && host.Config.Graphics.TryGetValue(slider.Label, out float v)
                         && !(host.WorldOptions.Post.Upscale.Explicit && WorldFrame.UpscalerSliders.Contains(slider.Label))
-                        && !(slider.Label == WorldFrame.TextureQualitySlider && Environment.GetCommandLineArgs().Contains("--texture-quality")))
+                        && !TextureQualityOverridden(slider.Label, args))
                     slider.Set(Math.Clamp(v, slider.Min, slider.Max));
         // The look as the command line chose it: Faithful or Meitou for "all", else read from the switches (not saved).
         if (CommandLineLook() is var (given, faithfulLook) && given) host.Config.FaithfulLook = faithfulLook;
@@ -649,6 +663,7 @@ sealed class GameLoop(GameHost host)
         }
         if (host.GameOptions.BenchmarkBaseline) _panel?.Tiers.ApplyBenchmarkBaseline();
         if (host.GameOptions.Benchmark is { } tier) ApplyBenchmarkTier(tier);
+        if (_panel is not null) Console.WriteLine(_panel.Tiers.StartLine());
     }
 
     /// <summary>
@@ -754,6 +769,7 @@ sealed class GameLoop(GameHost host)
         _silkInput = _window is null ? null : Silk.NET.Input.InputWindowExtensions.CreateInput(_window);
         _keyboards = _silkInput is null ? [] : _silkInput.Keyboards;
         _mice = _silkInput is null ? [] : _silkInput.Mice;
+        _itemLabelGrab = X11PointerGrab.ForWindow(_window);
         host.Player.ClipboardRead = () => _keyboards.Count > 0 ? ClipboardText.Read(_keyboards[0]) : _headless ? _headlessClipboard : null;
         host.Player.ClipboardWrite = text =>
         {
@@ -778,6 +794,8 @@ sealed class GameLoop(GameHost host)
             {
                 _highlightHeld = false;
                 host.Session.Input.ReleaseAll();
+                _itemLabelGrab?.Update(false);
+                host.Player.GroundItemPicks.LabelPress = null;
             }
         };
         host.Session.Ticked += OnTicked;
@@ -789,7 +807,7 @@ sealed class GameLoop(GameHost host)
     void OnScreenAction(MyGuiEvent e)
     {
         if (e.Action == "save") host.Saves.SaveRequestedFolder = Data.Save.SaveCatalog.Folder(Simulation.Saving.QuickSave.DefaultRoot, e.Text);
-        else if (e.Action == "load") host.Saves.LoadRequestedFolder = e.Text;
+        else if (e.Action == "load") host.Saves.LoadRequested = (e.Text, host.Player.Frontend.LoadResetsSquads(e));
         else if (e.Action == "import") host.Saves.ImportRequested = (e.Text, host.Player.Frontend.ImportFlags);
         else if (e.Action == "new-game") host.NewGame.NewGameRequested = e.Text;
         else if (e.Action.StartsWith("feedback-", StringComparison.Ordinal)) host.FeedbackCapture.FeedbackAction(e);
@@ -881,6 +899,11 @@ sealed class GameLoop(GameHost host)
     }
 
     /// <summary>
+    /// The Graphics card setting's choices: the names of the Vulkan devices the game can draw on, in the driver's order.
+    /// </summary>
+    IReadOnlyList<string> UsableGpuNames() => [.. _display.Device.Candidates.Where(c => c.Unusable is null).Select(c => c.Name).Distinct()];
+
+    /// <summary>
     /// A position in window units as framebuffer pixels.
     /// </summary>
     Vector2 Pixels(Vector2 p) => _window is null ? p
@@ -966,6 +989,7 @@ sealed class GameLoop(GameHost host)
                 host.Session.Input.SetKey(key, false);
                 host.Player.Build.BuildKeyUp(key);
             }
+            if (_itemLabelGrab is { Active: true } && !ItemLabelModifierHeld()) _itemLabelGrab.Update(false);
         };
         kb.KeyChar += (_, value) => OnKeyChar(value);
     }
@@ -1401,6 +1425,7 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     void OnMouseMove(Silk.NET.Input.IMouse m, Vector2 p)
     {
+        UpdateItemLabelGrab(m, Pixels(p));
         if (_orbitAnchor is not null)
         {
             // Locked: p is GLFW's virtual position, only its movement counts, and not under a loading screen or the interface (as below).
@@ -1446,6 +1471,7 @@ sealed class GameLoop(GameHost host)
             _orbitAnchor = _lastMouse;
             host.Session.Input.SetMousePosition(_lastMouse!.Value.X, _lastMouse.Value.Y);
             _cursorBeforeOrbit = _windowCursor;
+            _itemLabelGrab?.Update(false);
             m.Cursor.CursorMode = _windowCursor = Silk.NET.Input.CursorMode.Disabled;
             _lastMouse = m.Position;
             return;
@@ -1508,6 +1534,7 @@ sealed class GameLoop(GameHost host)
         if (_display.BeginFrame(size.X, size.Y)) DrawFrame(size, pointer, takeFile);
         else if (host is { ScreenshotRequested: true, AgentChannel.ShotPath: not null } && ++host.ShotNoFrame >= 30)
             host.AgentChannel.ControlShotFailed("the frame cannot be drawn (window minimised or device lost)");
+        if (pointer.Mouse is { } mouse) UpdateItemLabelGrab(mouse, pointer.At);
         UpdateStats(dt);
         _totalFrames++;
         if (host.GameOptions.QuitAfter is { } quitAfter && now >= quitAfter)
@@ -1730,6 +1757,30 @@ sealed class GameLoop(GameHost host)
         Outline(takeFile, highlighting, pointerWorld);
         return new FramePointer(pointerMouse, pointerAt, pointerWorld, freeLook);
     }
+
+    /// <summary>
+    /// Cinnamon's Alt-drag can take the mouse press before GLFW gets it. Grab over the label while Alt and Highlight are held, retaining the
+    /// grab through a label press so the normal release handler can finish it even if the pointer moves off the label.
+    /// </summary>
+    void UpdateItemLabelGrab(Silk.NET.Input.IMouse mouse, Vector2 at)
+    {
+        if (_itemLabelGrab is not { } grab) return;
+
+        var labels = host.Player.GroundItemPicks;
+        bool enabled = _windowFocused && !host.Covered && PanelLive() && !host.GameOptions.NoPopulation && !_photo.Active
+            && _orbitAnchor is null && !host.MouseLook() && _panel?.Modal != true && !host.Player.ModalOpen && !host.Player.TitleOpen
+            && labels.HighlightFocus is not null && ItemLabelModifierHeld();
+        bool overLabel = enabled && labels.LabelAt(at) is not null && _panel?.Contains(at) != true && !_cinema.Contains(at)
+            && !host.Player.OverHud(at);
+
+        grab.Update(overLabel && (grab.Active || !mouse.SupportedButtons.Any(mouse.IsButtonPressed))
+            || enabled && grab.Active && labels.LabelPress is not null);
+    }
+
+    /// <summary>
+    /// A physical Alt key is down and the player's bound Highlight action is held.
+    /// </summary>
+    bool ItemLabelModifierHeld() => host.HighlightHeld() && Held(SilkKey.AltLeft, SilkKey.AltRight);
 
     /// <summary>
     /// Headless: the pointer is the control channel's <c>mouse &lt;x&gt; &lt;y&gt;</c> (none until it is given).
@@ -2496,6 +2547,7 @@ sealed class GameLoop(GameHost host)
             Console.WriteLine($"paths     {paths.Searches} searches, {paths.Expanded / paths.Searches} polygons each on average, "
                 + $"{paths.Exhausted} ran to the limit of {Simulation.Navigation.NavQuery.MaxIterations}");
         }
+        _itemLabelGrab?.Update(false);
         host.DebugMenu.Profiler?.Dispose();
         host.Player.DisposeUi();
         host.EndLoadingScreen();

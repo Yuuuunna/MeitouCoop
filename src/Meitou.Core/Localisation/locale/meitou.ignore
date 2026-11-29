@@ -29,6 +29,7 @@ Acid!
 Active:
 Actual Growth Time:
 Add squad
+Adding materials
 Advanced
 Advanced options
 Age:
@@ -364,6 +365,7 @@ Ingredients
 Injuries
 Injuries:
 Input
+Invalid item!
 Inventory
 Invert mouse X
 Invert mouse Y
@@ -392,6 +394,7 @@ Leader
 Left-Click
 Leg injury penalty:
 Leg injury:
+Level {1,num}
 Lightweight
 Limb trauma
 Limbs disabled:
@@ -402,6 +405,8 @@ Loading
 Loading...
 Location
 Lock
+Lock complexity:
+Lock state:
 Locked
 Locked (lvl: {1,num})
 Locking
@@ -635,6 +640,7 @@ Starving
 Stat Multiplier:
 State:
 Staying low
+Steal
 Stealth
 Stealth KO
 Stealth Penalty:

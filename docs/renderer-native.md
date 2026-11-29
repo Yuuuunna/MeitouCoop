@@ -30,8 +30,25 @@ Lost device: submissions, fence waits, acquire and present go through `VulkanDev
 before the call throws (`vulkan    device lost at ...`: frames, video memory, then VK_EXT_device_fault's description, fault addresses and vendor
 codes where the device has the extension). `MEITOU_DIAG_FAULT=1` adds what the addresses need to be read: `GpuAddressLog` (the ranges the driver
 reports bound and unbound, VK_EXT_device_address_binding_report, plus the allocator's placement of each image and buffer in its block; the last
-16384 unbound of each are kept) and `PassMarkers` (a host-visible word filled when the pre-frame buffer and each native segment begins, another
-when it ends: per frame slot, the pass the GPU began and finished last).
+16384 unbound of each are kept; a freed image's line says when and on which thread its release was asked for and which frame's end was to run
+it) and `PassMarkers` (a host-visible word filled when the pre-frame buffer and each native segment begins, another when it ends: per frame
+slot, the pass the GPU began and finished last). A segment's parts can be told apart with `IGpuContext.MarkStep` (the terrain resolve marks its
+relief pass and its shading). For the pass the GPU is inside, the report lists the passes up to it and the images its renderings write, with
+their addresses. A segment begins after a full barrier, so a segment begun and not finished holds the fault; the steps within one have no
+barrier between them, so the step named is where the GPU had got to, not proof that the fault is in it.
+
+## Which GPU
+
+`GpuChoice` picks the Vulkan device: the one asked for (`--gpu`, else `MEITOU_GPU`, else the Display page's Graphics card, `UserConfig.Gpu`; by
+its number in log.txt's list or a part of its name, an exact name first) when it is usable, else the best. Best: every hardware GPU before any
+software renderer, then the preferred kind (discrete; `VulkanDeviceOptions.PreferDiscrete`), integrated, virtual/other, then the most
+device-local memory. A software renderer is a CPU device or one named llvmpipe, lavapipe, softpipe, SwiftShader or Microsoft Basic Render
+Driver. Ranking by kind first matters: llvmpipe reports one device-local heap the size of system memory (**Verified** Mesa 25 llvmpipe in a
+16 GB container: CPU type, one 15.7 GB device-local heap), so memory alone would put it above an integrated GPU's shared heap. A device that
+fails a requirement (above) is skipped with its reason. A software renderer is still used when nothing else is (CI and cloud runs on llvmpipe).
+log.txt lists every device (`gpu       1: <name>, <kind>, <GB> (in use | skipped: <why>)`), why an asked-for card is not in use, and a
+`warning` line on a software renderer; the game then shows the player a notice after every load and new game (`SoftwareRendererNotice`), and the
+launcher's preset detection names it and recommends Low. Metal (macOS) has one GPU and no such choice.
 
 **Observed** (current `GpuAllocator`): streamed textures use separate fixed-size pools, rounded to
 64 KB, with approximately 16 MB blocks; allocations of at least 4 MB are dedicated. Empty blocks

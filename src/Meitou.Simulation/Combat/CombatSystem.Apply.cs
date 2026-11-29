@@ -44,13 +44,12 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// Applies one combat effect: a shot, a finished reload, the buildings a zone reached, mass-combat XP, or a blow (<see cref="ApplyBlow"/>).
+    /// Applies one combat effect: a shot, a finished reload, mass-combat XP, or a blow (<see cref="ApplyBlow"/>).
     /// </summary>
     public void Apply(World world, in Effect e)
     {
         if (e.Kind == FireEffect) ApplyFire(world, e);
         else if (e.Kind == ReloadEffect) ApplyReload(world, e);
-        else if (e.Kind == ZoneBuildingsEffect) ApplyZoneBuildings(world, e);
         else if (e.Kind == MassCombatEffect) ApplyMassCombat(world, e);
         else if (e.Kind == DodgeXpEffect) ApplyDodgeXp(world, e);
         else if (e.Kind == BlowEffect) ApplyBlow(world, e);
@@ -323,12 +322,7 @@ public sealed partial class CombatSystem
                     table.LimbsChanged.Enqueue((v, -1, false));
                     break;
                 case MedicalEventKind.PartSevered:
-                    if (dc.Stats is { } st) _xp.ToughnessFromLimbLoss(st, race);
-                    table.LimbsChanged.Enqueue((v, medical.Parts[ev.Part].Template.LimbSlot, true));
-
-                    // LOST_LEG / LOST_ARM
-                    if (Data.Gameplay.Dialogue.DialogueEvents.LostLimb(medical.Parts[ev.Part].Template) is { } cry)
-                        world.Defer(new Dialogue.DialogueEvent(table.IdOf(v), CharacterId.None, cry) { Tick = world.Tick + 1 });
+                    LimbCut.Apply(world, v, dc, medical, ev, _xp, limbDrops: true);
                     break;
             }
         }
@@ -386,9 +380,9 @@ public sealed partial class CombatSystem
         world.BlowReactionFilters.Active ? world.BlowReactionFilters.Pass(world, ask) : ask.Kind;
 
     /// <summary>
-    /// What a hit means beyond the fighters: the police-hit rule first (the game's hit outcome runs before the damage), then the victim's alarm and
-    /// replan and its faction's relation events (docs/game/factions-squads-towns.md 3.5), and a unique's death. <paramref name="defenderWasDown"/>:
-    /// the defender was down before the blow landed.
+    /// What a hit means beyond the fighters: the police-hit rule first (the game's hit outcome runs before the damage), then the victim's alarm,
+    /// replan and broken-off conversation and its faction's relation events (docs/game/factions-squads-towns.md 3.5), and a unique's death.
+    /// <paramref name="defenderWasDown"/>: the defender was down before the blow landed.
     /// </summary>
     void BlowConsequences(World world, int a, int d, CharacterCold ac, CharacterCold dc, MedicalState medical, bool death, bool defenderWasDown)
     {
@@ -399,6 +393,7 @@ public sealed partial class CombatSystem
             // the victim senses its attacker, with the alarm flag (FUN_140999f00)
             world.SystemOf<AggroSystem>()?.Alarm(world, table.IdOf(d), table.IdOf(a));
             HitReplan(dc, world.Tick);
+            if (!dc.InCombat) world.SystemOf<Dialogue.DialogueSystem>()?.SpeechInterrupted(world, d, a);
         }
 
         Deeds?.Blow(world, a, d, medical.Incapacitated, death);

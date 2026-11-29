@@ -2,11 +2,11 @@
 
 **Verified**（最终核对截止 2026-11-27 01:49，UTC+8；Git 提交区间及 GitHub 远端）：当前对齐
 [VlcekM/MeitouClient](https://github.com/VlcekM/MeitouClient) 的
-[`e820fb87a732ac31f092344793a717db42127898`](https://github.com/VlcekM/MeitouClient/commit/e820fb87a732ac31f092344793a717db42127898)，
+[`1f7d6769deeb7dcb22e53105146f806fe59cc406`](https://github.com/VlcekM/MeitouClient/commit/1f7d6769deeb7dcb22e53105146f806fe59cc406)，
 提交时间为 2026-11-27 01:46:35（UTC+8）。相对 `e975a97d350bca4a62d9ed671c62a1c47619ae06`
 共 79 个提交，含 73 个非合并提交。
 
-**Observed**（当前实现）：客户端与服务器共同使用 `meitou-upstream-e820fb87-authority-1`；旧构建拒绝准入，
+**Observed**（当前实现）：客户端与服务器共同使用 `meitou-upstream-1f7d6769-authority-1`；旧构建拒绝准入，
 两端须同时更新。传输 framing 仍为 protocol 21。权限、接收者隔离和编码见[网络契约](networking.md)
 及 [wire 契约](networking-next.md)。
 

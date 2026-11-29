@@ -12,6 +12,7 @@
     <Project Path="src/Meitou.Core/Meitou.Core.csproj" />
     <Project Path="src/Meitou.Data/Meitou.Data.csproj" />
     <Project Path="src/Meitou.Game/Meitou.Game.csproj" />
+    <Project Path="src/Meitou.Lua/Meitou.Lua.csproj" />
     <Project Path="src/Meitou.Modding/Meitou.Modding.csproj" />
     <Project Path="src/Meitou.Networking/Meitou.Networking.csproj" />
     <Project Path="src/Meitou.Runtime/Meitou.Runtime.csproj" />

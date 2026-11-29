@@ -56,6 +56,7 @@ internal static class GameComponentSchema
         F(1071, "MaxSquadSize", (WorldSnapshot x) => x.MaxSquadSize, (x, v) => x with { MaxSquadSize = v }),
         F(1072, "MaxSquads", (WorldSnapshot x) => x.MaxSquads, (x, v) => x with { MaxSquads = v }),
         F(1073, "CraftStations", (WorldSnapshot x) => x.CraftStations, (x, v) => x with { CraftStations = v }),
+        F(1074, "OwnedTowns", (WorldSnapshot x) => x.OwnedTowns, (x, v) => x with { OwnedTowns = v }),
     ];
     /// <summary>
     /// Independently replicated character values; binary codecs retain their own uncompressed format.
@@ -181,6 +182,7 @@ internal static class GameComponentSchema
         F(2109, "HasMedkit", (CharacterSnapshot x) => x.HasMedkit, (x, v) => x with { HasMedkit = v }),
         F(2110, "HasSplintKit", (CharacterSnapshot x) => x.HasSplintKit, (x, v) => x with { HasSplintKit = v }),
         F(2111, "ShacklesOpen", (CharacterSnapshot x) => x.ShacklesOpen, (x, v) => x with { ShacklesOpen = v }),
+        F(2112, "ShackleLevel", (CharacterSnapshot x) => x.ShackleLevel, (x, v) => x with { ShackleLevel = v }),
     ];
 
 

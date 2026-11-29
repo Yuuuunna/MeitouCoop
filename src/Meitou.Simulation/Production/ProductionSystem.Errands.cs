@@ -189,7 +189,8 @@ public sealed partial class ProductionSystem
         (long Tick, int Slot, int K, CharacterId Body, Vector2 Goal) _found = (-1, -1, -1, CharacterId.None, default);
         /// <summary>
         /// Whether carrying job <paramref name="k"/> can run: a corpse job as <see cref="CorpseCanRun"/>; an intruder job under way runs on while its
-        /// carrying out can (<see cref="DeliveryReady"/>), else its finder must find a body to lift.
+        /// carrying out can (<see cref="DeliveryReady"/>); with a body carried and none under way it starts one again (<see cref="CarriedOut"/>), else
+        /// its finder must find a body to lift.
         /// </summary>
         public DecisionCheck CanRun(World world, int slot, int k)
         {
@@ -209,6 +210,7 @@ public sealed partial class ProductionSystem
                 return cold.Carrying.IsNone || DeliveryReady(cold, kind) ? DecisionCheck.Runs : DecisionCheck.No("nothing to deliver to");
             }
 
+            if (!cold.Carrying.IsNone) return CarriedOut(world, slot, k, cold, kind);
             if (!Free(world, cold)) return DecisionCheck.No("cannot carry");
             return Found(world, slot, k, owner.FindIntruder(world, slot, cold, Lifted(world, cold.SquadId, table.IdOf(slot)), kind));
         }
@@ -216,7 +218,8 @@ public sealed partial class ProductionSystem
         /// <summary>
         /// The corpse jobs (<b>Verified</b>, docs/game/ai-tasks.md "Finders of the jobs"): 138 Find corpses lifts (desire <c>FUN_140599480</c>: 0 on
         /// Hold or while carrying; its finder a corpse); 137 Corpse disposal (finder <c>FUN_1408d1090</c>: a disposal) delivers a carried dead body
-        /// (its list B 99), and plans 138's lift when nothing is carried. A lift or a delivery under way runs on for the job that started it.
+        /// (its list B 99), and plans 138's lift when nothing is carried. A lift or a delivery under way runs on for the job that started it. A lift
+        /// or a delivery whose walk a gate shuts (<see cref="GateShut"/>) does not run.
         /// </summary>
         DecisionCheck CorpseCanRun(World world, int slot, int k, bool delivery)
         {
@@ -224,32 +227,75 @@ public sealed partial class ProductionSystem
             var cold = table.Cold(slot)!;
             var id = table.IdOf(slot);
             if (owner._errands.TryGetValue(id, out var e) && (Lifting(table, slot, cold, e) || e.Delivering && cold.Carrying == e.Body))
-                return e.Kind == ErrandKind.Corpse && e.Job == cold.Jobs[k].Type ? DecisionCheck.Runs : DecisionCheck.No("another errand");
+                return CorpseUnderWay(world, slot, k, cold, e);
 
-            if (delivery && owner.NearestIncinerator(world, table.Next[slot].Position, id, cold.SquadId) is null)
-                return DecisionCheck.No("no disposal");
-            if (!cold.Carrying.IsNone) return Deliverable(world, slot, k, cold, delivery);
+            var machine = delivery ? owner.NearestIncinerator(world, table.Next[slot].Position, id, cold.SquadId) : null;
+            if (delivery && machine is null) return DecisionCheck.No("no disposal");
+            if (!cold.Carrying.IsNone) return Deliverable(world, slot, k, cold, machine);
 
             if ((cold.Orders & Player.CharacterOrders.Hold) != 0) return DecisionCheck.No("holding");
             if (!Free(world, cold)) return DecisionCheck.No("cannot carry");
-            return Found(world, slot, k, owner.FindCorpse(world, slot, cold, Lifted(world, cold.SquadId, id)));
+
+            var corpse = owner.FindCorpse(world, slot, cold, Lifted(world, cold.SquadId, id));
+            if (corpse is { } c && BodyShut(world, slot, cold, c.Id)) return DecisionCheck.No("shut out by a gate");
+            return Found(world, slot, k, corpse);
         }
 
         /// <summary>
-        /// A corpse job of a character carrying a body: 138's desire is 0; 137 delivers a dead one (list B 99, <see cref="CarriesCorpse"/>), and with
-        /// any other body its plan would need 138, whose desire is 0.
+        /// A corpse errand under way runs on for the job that started it, but a lift or a delivery whose walk a gate has shut since
+        /// (<see cref="GateShut"/>): the plan step tests the running walk's list B again (<c>FUN_14050d970</c>, <b>Verified</b>), and the plan made
+        /// anew fails the same way.
         /// </summary>
-        DecisionCheck Deliverable(World world, int slot, int k, CharacterCold cold, bool delivery)
+        DecisionCheck CorpseUnderWay(World world, int slot, int k, CharacterCold cold, Errand e)
         {
-            if (!delivery) return DecisionCheck.No("carrying");
+            if (e.Kind != ErrandKind.Corpse || e.Job != cold.Jobs[k].Type) return DecisionCheck.No("another errand");
+            if (Lifting(world.Characters, slot, cold, e) && BodyShut(world, slot, cold, e.Body)) return DecisionCheck.No("shut out by a gate");
+            if (e.Delivering && e.Machine is { } m && owner.DisposalShut(world, slot, cold, m)) return DecisionCheck.No("shut out by a gate");
+
+            return DecisionCheck.Runs;
+        }
+
+        /// <summary>
+        /// Whether a gate shuts the lift's way to <paramref name="body"/> (<see cref="GateShut"/>): its plan <c>[67, 68, 138]</c> walks through 67
+        /// Running. The finder itself does not test the way (<c>FUN_1408ce170</c>).
+        /// </summary>
+        static bool BodyShut(World world, int slot, CharacterCold cold, CharacterId body) =>
+            world.Characters.TryResolveNext(body, out int b) && GateShut(world, slot, cold, world.Characters.Next[b].Position);
+
+        /// <summary>
+        /// A corpse job of a character carrying a body: 138's desire is 0; 137 delivers a dead one (list B 99, <see cref="CarriesCorpse"/>) unless a
+        /// gate shuts its walk to <paramref name="machine"/> (<see cref="GateShut"/>), and with any other body its plan would need 138, whose desire
+        /// is 0.
+        /// </summary>
+        DecisionCheck Deliverable(World world, int slot, int k, CharacterCold cold, CorpseMachine? machine)
+        {
+            if (machine is null) return DecisionCheck.No("carrying");
             if (!CarriesCorpse(world, cold)) return DecisionCheck.No("not carrying a corpse");
+            if (owner.DisposalShut(world, slot, cold, machine)) return DecisionCheck.No("shut out by a gate");
 
             _found = (world.Tick, slot, k, cold.Carrying, default);
             return DecisionCheck.Run;
         }
 
         /// <summary>
-        /// Lifts the body <see cref="CanRun"/> found this tick and starts the errand, or, for 137 with a corpse carried, starts its delivery.
+        /// An intruder job of a character that carries a body with no carrying out under way (it was broken off, or the body was lifted otherwise):
+        /// the desire of 224 / 274 is 2.0 for any carried character the carrier does not regard as friendly (<c>FUN_1405a13a0</c>, <b>Verified</b>),
+        /// so the carrying out starts again from where the carrier stands (<see cref="CarryOutGoal"/>).
+        /// </summary>
+        DecisionCheck CarriedOut(World world, int slot, int k, CharacterCold cold, ErrandKind kind)
+        {
+            var table = world.Characters;
+            if (!DeliveryReady(cold, kind)) return DecisionCheck.No("nothing to deliver to");
+            if (!table.TryResolveNext(cold.Carrying, out int b) || table.Cold(b) is not { } body) return DecisionCheck.No("carrying");
+            if (owner.Carry!.Friendly(cold, body)) return DecisionCheck.No("carrying a friend");
+
+            _found = (world.Tick, slot, k, cold.Carrying, owner.CarryOutGoal(world, slot, kind));
+            return DecisionCheck.Run;
+        }
+
+        /// <summary>
+        /// Lifts the body <see cref="CanRun"/> found this tick and starts the errand, or, with a body carried (137's corpse, an intruder's carrying
+        /// out started again), starts its delivery.
         /// </summary>
         public void Start(World world, int slot, int k)
         {
@@ -261,7 +307,7 @@ public sealed partial class ProductionSystem
             var id = table.IdOf(slot);
             if (!cold.Carrying.IsNone)
             {
-                var delivery = new Errand { Kind = kind, Body = cold.Carrying, Delivering = true, Job = type, Control = world.Players.ControlOf(id) };
+                var delivery = new Errand { Kind = kind, Goal = _found.Goal, Body = cold.Carrying, Delivering = true, Job = type, Control = world.Players.ControlOf(id) };
                 owner._errands[id] = delivery;
                 owner.StepErrand(world, slot, cold, delivery);
                 return;
@@ -269,6 +315,26 @@ public sealed partial class ProductionSystem
 
             if (!owner.Carry!.BeginPickUp(world, slot, _found.Body, source: TaskSource.Job, job: k, row: type)) return;
             owner._errands[id] = new Errand { Kind = kind, Goal = _found.Goal, Body = _found.Body, Job = type, Control = world.Players.ControlOf(id) };
+        }
+
+        /// <summary>
+        /// A corpse lift still walking to its body, or a job's delivery, whose job can no longer run, and no other job can (a gate shut its way,
+        /// <see cref="CorpseUnderWay"/>), ends: the walk stops and the errand is over, the body delivered staying with the carrier. Other errands end
+        /// by their own rules.
+        /// </summary>
+        public void Stop(World world, int slot, int k)
+        {
+            var table = world.Characters;
+            var cold = table.Cold(slot)!;
+            var id = table.IdOf(slot);
+            if (!owner._errands.TryGetValue(id, out var e) || e.Kind != ErrandKind.Corpse) return;
+
+            bool walkingToBody = Lifting(table, slot, cold, e) && cold.LiftTime < 0;
+            bool delivering = e.Delivering && !e.Ordered && cold.Carrying == e.Body && e.Machine is { } m && owner.DisposalShut(world, slot, cold, m);
+            if (!walkingToBody && !delivering) return;
+
+            owner._errands.Remove(id);
+            TaskStart.End(world, slot, TaskEnd.Done);
         }
 
         /// <summary>
@@ -293,6 +359,20 @@ public sealed partial class ProductionSystem
         /// </summary>
         static bool Free(World world, CharacterCold cold) =>
             cold.Carrying.IsNone && CarrySystem.CanCarry(world, cold, TaskType.DeadGuysGoInThePot) && !cold.Fleeing;
+    }
+
+    /// <summary>
+    /// Whether a gate shuts the way to <paramref name="to"/> for a character of the player's side: the corpse jobs' walks (67 Running for the lift,
+    /// 1 Moving for the delivery's plan <c>[1, 136, 137]</c>) need 90 DESTINATION_NOT_BLOCKED_BY_FORTIFICATIONS in their list B
+    /// (<see cref="LockSystem.NotBlocked"/>), and its providers 122 Open gate and 270 Assaulting town are restricted rows, which the job pass of
+    /// such a character does not plan with (<c>FUN_14051bae0</c>, <b>Verified</b>); so its plan fails and the next job is tried. The finders do not
+    /// test the gates (<c>FUN_1408ce170</c>, <c>FUN_1408d0770</c>).
+    /// </summary>
+    static bool GateShut(World world, int slot, CharacterCold cold, Vector3 to)
+    {
+        if (!DestinationAccess.PlayerSide(world, cold) || world.SystemOf<LockSystem>() is not { } locks) return false;
+
+        return !locks.NotBlocked(world, world.Characters.Next[slot].Position, to);
     }
 
     /// <summary>
@@ -377,6 +457,7 @@ public sealed partial class ProductionSystem
         if (task != CharacterTask.GoTo) e.Walking = false;
         if (e.Kind == ErrandKind.Corpse && wasWalking && task != CharacterTask.GoTo) NoteWalkEnd(world, cold, n, e);
         if (!ErrandGoal(world, i, cold, e, out var machine, out var goal) || Delivered(world, i, machine, goal)) return;
+        if (ShutOut(world, i, cold, e, machine, task)) return;
 
         if (task == CharacterTask.GoTo)
         {
@@ -426,6 +507,19 @@ public sealed partial class ProductionSystem
             BindDisposal(world, e, site, bound);
         (e.Site, e.Machine) = (machine.Id, machine);
         goal = DisposalGoal(world, machine, world.Characters.Next[i].Position);
+        return true;
+    }
+
+    /// <summary>
+    /// A job's delivery whose walk to <paramref name="machine"/> a gate shuts (<see cref="GateShut"/>) is over: its plan fails, so the walk under way
+    /// stops and the carrier keeps the body. The order's walk is not the job pass's and goes on.
+    /// </summary>
+    bool ShutOut(World world, int i, CharacterCold cold, Errand e, CorpseMachine? machine, CharacterTask task)
+    {
+        if (machine is null || e.Ordered || !DisposalShut(world, i, cold, machine)) return false;
+
+        _errands.Remove(world.Characters.IdOf(i));
+        if (task == CharacterTask.GoTo) TaskStart.End(world, i, TaskEnd.Done);
         return true;
     }
 
@@ -512,21 +606,32 @@ public sealed partial class ProductionSystem
         CorpseDisposal.Feed(world, Carry!, i, machine.Position, Data(machine.RecordId)?.ShownLabel() ?? "");
 
     /// <summary>
-    /// Where the carrier at <paramref name="from"/> walks to: a player machine's operator goal (<see cref="GoalOf"/>), else the floor point at or
-    /// next to the disposal.
+    /// Where the carrier at <paramref name="from"/> walks to, on the ground plane (<see cref="DisposalSpot"/>).
     /// </summary>
     Vector2 DisposalGoal(World world, CorpseMachine machine, Vector3 from)
     {
-        if (world.Machines.Find(machine.Id) is { } m && Site(world, machine.Id) is { } site)
-        {
-            var spot = GoalOf(world, site, m, from);
-            return new Vector2(spot.X, spot.Z);
-        }
+        var spot = DisposalSpot(world, machine, from);
+        return new Vector2(spot.X, spot.Z);
+    }
+
+    /// <summary>
+    /// Where the carrier at <paramref name="from"/> walks to: a player machine's operator goal (<see cref="GoalOf"/>), else the floor point at or
+    /// next to the disposal.
+    /// </summary>
+    Vector3 DisposalSpot(World world, CorpseMachine machine, Vector3 from)
+    {
+        if (world.Machines.Find(machine.Id) is { } m && Site(world, machine.Id) is { } site) return GoalOf(world, site, m, from);
 
         var to = machine.Position;
-        var at = world.Walkability.FloorNear(to.X, to.Z, to.Y, MovementSystem.FloorSlack) ?? to;
-        return new Vector2(at.X, at.Z);
+        return world.Walkability.FloorNear(to.X, to.Z, to.Y, MovementSystem.FloorSlack) ?? to;
     }
+
+    /// <summary>
+    /// Whether a gate shuts the delivery's walk (row 1 Moving of its plan <c>[1, 136, 137]</c>) to <paramref name="machine"/>
+    /// (<see cref="GateShut"/>): tested at the walk's goal, where the machine's own origin may lie on no region of the gate pass.
+    /// </summary>
+    bool DisposalShut(World world, int slot, CharacterCold cold, CorpseMachine machine) =>
+        GateShut(world, slot, cold, DisposalSpot(world, machine, world.Characters.Next[slot].Position));
 
     /// <summary>
     /// Whether the carrier is at the disposal: a player machine's <see cref="AtSite"/>, else within the BUILDING's use range
@@ -765,16 +870,15 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
-    /// The finder of job 273 (<c>FUN_14099c250</c>, <b>Observed</b>): the carrier stands in a town of the player's and a downed character, not
-    /// carried or caged, stands in that same town inside its walls (<c>amInsideTownWalls</c>, <see cref = "Kidnap.TownDutySystem.AmInsideTownWalls"/>;
-    /// true without that system); no building is needed, so a body in a courtyard counts.
+    /// The finder of job 273 (<c>FUN_14099c250</c>, <b>Observed</b>): the carrier's current town is a town of the player's and a downed character,
+    /// not carried or caged, has that same current town and stands inside its walls (<c>amInsideTownWalls</c>,
+    /// <see cref="Kidnap.TownDutySystem.AmInsideTownWalls"/>; true without that system); no building is needed, so a body in a courtyard counts.
     /// </summary>
     (CharacterId Id, Vector2 Goal)? FindTownIntruder(World world, int slot, CharacterCold cold, LiftedBodies lifted)
     {
         var table = world.Characters;
         var at = table.Next[slot].Position;
-        if (PlayerTownAt(world, at, cold.Faction)is not { } town)
-            return null;
+        if (CurrentPlayerTown(world, at, cold) is not { } town) return null;
         var walls = world.SystemOf<Kidnap.TownDutySystem>();
         CharacterId? best = null;
         float bestD = float.MaxValue;
@@ -783,12 +887,9 @@ public sealed partial class ProductionSystem
             if (s == slot || !table.Next[s].Alive || table.Cold(s)is not { Medical: { Unconscious: true, Dead: false } } body)
                 continue;
             var id = table.IdOf(s);
-            if (lifted.Contains(id) || body.IsImprisoned || !body.CarriedBy.IsNone || !CarrySystem.CanBeLifted(body))
-                continue;
-            if (Carry!.Friendly(cold, body) || PlayerTownAt(world, table.Next[s].Position, cold.Faction) != town)
-                continue;
-            if (walls is not null && !walls.AmInsideTownWalls(world, table.Next[s].Position))
-                continue;
+            if (lifted.Contains(id) || body.IsImprisoned || !body.CarriedBy.IsNone || !CarrySystem.CanBeLifted(body)) continue;
+            if (Carry!.Friendly(cold, body) || CurrentPlayerTown(world, table.Next[s].Position, body) != town) continue;
+            if (walls is not null && !walls.AmInsideTownWalls(world, table.Next[s].Position)) continue;
             float d = Gap(at, table.Next[s].Position);
             if (d <= ErrandSight && d < bestD)
                 (best, bestD) = (id, d);
@@ -798,7 +899,36 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
-    /// A point lies in one of the player's complete buildings with doors (<see cref = "EnclosedAt"/>): the context menu's Throw out of home.
+    /// The goal of a carrying out started again by a carrier already holding the body: outside the player's building or town it stands in, as the
+    /// finders' goals; where it stands when it is in none, so the body is let go at once (engine choice: Meitou's home building is the one the
+    /// carrier stands in).
+    /// </summary>
+    Vector2 CarryOutGoal(World world, int slot, ErrandKind kind)
+    {
+        var at = world.Characters.Next[slot].Position;
+        var here = new Vector2(at.X, at.Z);
+        var cold = world.Characters.Cold(slot)!;
+        if (kind == ErrandKind.OutOfTown) return CurrentPlayerTown(world, at, cold) is { } town ? OutsideTownGoal(world, town, at) : here;
+        return EnclosedAt(world, at, cold.Faction) is { } site ? OutsideGoal(world, site, at, kind) : here;
+    }
+
+    /// <summary>
+    /// The player's town a character at <paramref name="at"/> is in for 273 (the original's current town, <c>getCurrentTownLocation</c>: the status
+    /// town, <see cref="Ai.AiSystem.StatusTownAt"/> from the one it holds, so a carrier that dropped an intruder past the edge, within 1.5 x the
+    /// radius, is still in it): an outpost of the player's faction, or null. Without population data the town whose radius holds the point.
+    /// </summary>
+    PlayerTown? CurrentPlayerTown(World world, Vector3 at, CharacterCold cold)
+    {
+        if (_towns is not { } data) return PlayerTownAt(world, at, cold.Faction);
+
+        var current = AiSystem.StatusTownAt(data, world, at, cold.StatusTown);
+        if (current.PlayerTown <= 0 || world.Buildings.FindTown(current.PlayerTown) is not { } town) return null;
+
+        return town.Owner == cold.Faction ? town : null;
+    }
+
+    /// <summary>
+    /// The player's town (of the player's faction) a point lies in: the nearest by centre within its radius, or null.
     /// </summary>
     public bool InPlayerBuilding(World world, Vector3 at) => InPlayerBuilding(world, at, world.Player.Faction);
 

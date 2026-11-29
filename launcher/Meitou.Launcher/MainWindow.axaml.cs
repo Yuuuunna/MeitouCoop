@@ -11,6 +11,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Meitou.Content;
 using Meitou.Connections;
 using Meitou.Localisation;
@@ -1061,12 +1062,13 @@ public sealed partial class MainWindow : Window
         ModsEmpty.IsVisible = false;
         SyncWorkshopButton.IsVisible = MacSteam.CanSync;
         var gameInstall = _install;
+        var unsubscribed = _config.WorkshopUnsubscribed.ToHashSet();
         List<ModRow> rows;
 
         try
         {
             rows = gameInstall is null ? [] : await Task.Run(() =>
-                ModList.LauncherOrder(gameInstall, ModList.Discover(gameInstall))
+                ModList.LauncherOrder(gameInstall, ModList.Discover(gameInstall, unsubscribed))
                     .Select(ReadModRow)
                     .ToList());
         }
@@ -1291,6 +1293,7 @@ public sealed partial class MainWindow : Window
         Status(Tr("Asking Steam to subscribe..."));
         var result = await WorkshopSubscribeRunner.RunAsync(library, [.. ports.Select(p => p.PortWorkshopId)]);
         _subscribing = false;
+        KeepSubscribed(result);
 
         var failed = ports
             .Where(p => result.Items.FirstOrDefault(i => i.Id == p.PortWorkshopId) is not { Problem: null })
@@ -1299,6 +1302,15 @@ public sealed partial class MainWindow : Window
         if (failed.Count > 0) await OfferPagesOfFailed(result, failed);
 
         if (failed.Count < ports.Count) LoadMods();
+    }
+
+    /// <summary>
+    /// Shows again the items just subscribed to that the last sync found unsubscribed.
+    /// </summary>
+    void KeepSubscribed(WorkshopSubscribeResult result)
+    {
+        int removed = _config.WorkshopUnsubscribed.RemoveAll(id => result.Items.Any(i => i.Id == id && i.Problem is null));
+        if (removed > 0) _config.Save();
     }
 
     /// <summary>
@@ -1556,6 +1568,11 @@ public sealed partial class MainWindow : Window
 
         SetText(SyncWorkshopText, "Sync workshop");
         Status(SyncSummary(result));
+        if (result is { Problem: null, Stopped: false })
+        {
+            _config.WorkshopUnsubscribed = [.. result.Unsubscribed];
+            _config.Save();
+        }
         LoadMods();
     }
 
@@ -2075,9 +2092,13 @@ public sealed partial class MainWindow : Window
     /// </summary>
     void SelectVersion_Click(object? sender, RoutedEventArgs e)
     {
-        if (ReleaseListBox.SelectedItem is ReleaseRow { Installed: true, Release: var release })
-            PickVersion(release.Version == _installedVersions.FirstOrDefault() ? null : release.Version);
+        if (ReleaseListBox.SelectedItem is ReleaseRow { Installed: true, Release: var release }) SelectRelease(release);
     }
+
+    /// <summary>
+    /// Makes installed <paramref name="release"/> the one Play starts (the newest: none picked).
+    /// </summary>
+    void SelectRelease(Release release) => PickVersion(release.Version == _installedVersions.FirstOrDefault() ? null : release.Version);
 
     /// <summary>
     /// The newest game release with a build for this platform, honouring the pre-release setting.
@@ -2165,6 +2186,10 @@ public sealed partial class MainWindow : Window
             .Where(r => r.Kind == ReleaseKind.Game && (_config.IncludePrereleases || !r.Prerelease || installed.Contains(r.Version)))
             .Select(r => new ReleaseRow(r, installed.Contains(r.Version), !_config.UseLocalClient && r.Version == PlayVersion))
             .ToList();
+
+        // A build made from source and copied into versions/ is not on GitHub: it is listed first, so it can be selected.
+        var local = Releases.LocalReleases(_allReleases).Select(r => new ReleaseRow(r, true, r.Version == PlayVersion)).ToList();
+        rows.InsertRange(0, local);
         ReleaseListBox.ItemsSource = rows;
         ReleaseListBox.SelectedItem = rows.FirstOrDefault(r => r.Release.Tag == selected);
         NotesEmpty.IsVisible = ReleaseListBox.SelectedItem is null;
@@ -2172,7 +2197,7 @@ public sealed partial class MainWindow : Window
         ReleasesEmpty.Text = Tr(_allReleases.Any(r => r.Kind == ReleaseKind.Game)
             ? "Only experimental builds so far: tick Experimental builds beside Play to list them."
             : "No releases listed yet. Check for releases below.");
-        VersionCount.Text = Tr("{1} releases · {2} installed", rows.Count, installed.Count);
+        VersionCount.Text = Tr("{1} releases · {2} installed", rows.Count - local.Count, installed.Count);
         ShowVersionButtons();
         ShowFooter();
     }
@@ -2197,6 +2222,23 @@ public sealed partial class MainWindow : Window
         ReleaseNotes.Content = release is null ? null : MarkdownView.Render(ReleaseNotesPost(release), _newsMedia, OpenLink);
         NotesEmpty.IsVisible = release is null;
         ShowVersionButtons();
+    }
+
+    /// <summary>
+    /// A release double-clicked: an installed one is selected to play, another installed (not while a download runs). A double click
+    /// beside the rows does nothing.
+    /// </summary>
+    async void ReleaseListBox_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if ((e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext is not ReleaseRow row) return;
+
+        if (row.Installed)
+        {
+            if (!row.Played) SelectRelease(row.Release);
+            return;
+        }
+
+        if (_download is null && row.Release.Asset is not null) await InstallAsync(row.Release);
     }
 
     /// <summary>
@@ -2640,6 +2682,27 @@ public sealed partial class MainWindow : Window
         {
             CoopControls.ShowModSync(false);
         }
+    }
+
+    /// <summary>
+    /// The game's start: the executable run from the launcher's data folder (its settings file shared by every version), the install in KENSHI_PATH,
+    /// the Metal memory budget variable removed (the launcher's setting passes it).
+    /// </summary>
+    static ProcessStartInfo GameStartInfo(string exe, GameInstall gameInstall)
+    {
+        var start = new ProcessStartInfo(exe)
+        {
+            WorkingDirectory = LauncherConfig.DataDirectory,
+            UseShellExecute = false,
+#if DEBUG
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+#endif
+        };
+        start.Environment[GameInstall.EnvironmentVariable] = gameInstall.Root;
+
+        start.Environment.Remove("MEITOU_METAL_GPU_BUDGET_MB");
+        return start;
     }
 
     /// <summary>

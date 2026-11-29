@@ -70,6 +70,10 @@ public abstract partial class EffectGroup
     /// </summary>
     public bool Retiring { get; set; }
     /// <summary>
+    /// Whether the group is out of sight with what holds it (a layout object the floor view hides): its units are neither simulated nor drawn.
+    /// </summary>
+    public bool Hidden { get; set; }
+    /// <summary>
     /// The EFFECT's <c>colour multiplier</c> applied to the particles' rgb (Observed: "for weather effects only"; a black multiplier, which would
     /// blank the particles, is ignored: <c>Sand-Stream any altitude</c> has one next to <c>ground colour</c>).
     /// </summary>
@@ -727,6 +731,12 @@ public sealed class BurstEffectGroup(PuSystemDef system, int seed, EffectWorld w
         u.Radius *= size * lifeScale * Math.Max(stretch, 1);
         return u;
     }
+
+    /// <summary>
+    /// The signature before <c>stretch</c> and <c>keepLocal</c>, kept for code mods built against it (docs/modding.md "API compatibility").
+    /// </summary>
+    public EffectUnit Spawn(Vector3 position, Quaternion orientation, float seconds, float size, float lifeScale, Vector3? recolour) =>
+        Spawn(position, orientation, seconds, size, lifeScale, recolour, 1, false);
 
     public override void Update(float dt, in EffectCamera camera, WeatherEffectInput weather)
     {

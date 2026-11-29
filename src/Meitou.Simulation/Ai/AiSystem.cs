@@ -1906,11 +1906,11 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         if (world.JobScoreFilters.Active) return ScoredWork.Pick(this, world, self, list, epoch, type, held);
 
         int free = 0;
-        foreach (var b in list) if (OwnWork(world, self.Slot, b) && HasFreeSlot(b, held)) free++;
+        foreach (var b in list) if (OwnWork(world, self.Slot, b) && HasFreeSlot(b, held) && FarmNeedsWork(world, b)) free++;
         if (free == 0) return null;
         int pick = Rng.Int(Rng.Hash(world.Seed, Rng.Key(self), RngPurpose.Think, SeedSalts.AiTarget ^ (ulong)epoch << 20 ^ 0x57), free);
         foreach (var b in list)
-            if (OwnWork(world, self.Slot, b) && HasFreeSlot(b, held) && pick-- == 0) return b;
+            if (OwnWork(world, self.Slot, b) && HasFreeSlot(b, held) && FarmNeedsWork(world, b) && pick-- == 0) return b;
         return null;
     }
 
@@ -1927,17 +1927,24 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
     TownBuilding? AssignedWorkOf(Squad? squad) => squad?.AssignedWork is { } key ? _townPlaces.FindWorkplace(key) : null;
 
     /// <summary>
-    /// Whether a worker on <paramref name="type"/> may work at <paramref name="building"/>: 189 only where it can really work
-    /// (<see cref="RealWork"/>), 190 anywhere.
+    /// Whether <paramref name="building"/> is not a growing watered farm (<c>FarmBuilding::dontNeedWorkRightNow</c>, <c>FUN_1400f6e00</c>).
+    /// Checked at pick time so <see cref="TownPlaceIndex.FindWorkplace"/> and mod work-slot lookups still see every workplace.
+    /// </summary>
+    internal static bool FarmNeedsWork(World world, TownBuilding building) =>
+        Production.ProductionSystem.TownWorkOf(world, building) is not { } m || !Production.ProductionSystem.FarmNeedsNoWork(m);
+
+    /// <summary>
+    /// Whether a worker on <paramref name="type"/> may work at <paramref name="building"/>: not a growing watered farm, and 189 only where it can
+    /// really work (<see cref="RealWork"/>).
     /// </summary>
     static bool WorksAt(World world, TownBuilding building, TaskType type) =>
-        type != TaskType.AutoLabouringMines || RealWork(world, building);
+        FarmNeedsWork(world, building) && (type != TaskType.AutoLabouringMines || RealWork(world, building));
 
     /// <summary>
     /// Whether a mind holds a workplace that is still one its goal <paramref name="type"/> may work at.
     /// </summary>
     bool HoldsWork(World world, int slot, AiMind mind, CampaignTown town, TaskType type) =>
-        mind.WorkPost is { } post && OwnWork(world, slot, post)
+        mind.WorkPost is { } post && OwnWork(world, slot, post) && FarmNeedsWork(world, post)
         && (AssignedWorkOf(mind.Squad) is { } assigned ? ReferenceEquals(post, assigned) : WorkplacesFor(town, type).Contains(post));
 
     /// <summary>
@@ -3028,10 +3035,23 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         var face = workAt - n.Position;
         if (face.X * face.X + face.Z * face.Z > 1e-4f) n.Yaw = MathF.Atan2(face.X, face.Z);
 
+        bool farmIdle = stepAt is not null && mind.Step is TaskType.OperateMachinery or TaskType.PretendToOperateMachinery
+            && !FarmNeedsWork(world, stepAt);
         if (table.Cold(slot) is { } workerCold)
         {
-            workerCold.ActionClip = mind.WorkClip;
-            workerCold.ActionWork = StandingWork(mind.WorkFunctionality, mind.WorkClip, _work.ToolOf(mind.WorkFunctionality));
+            if (farmIdle)
+            {
+                if (workerCold.ActionClip == mind.WorkClip)
+                {
+                    workerCold.ActionClip = null;
+                    workerCold.ActionWork = default;
+                }
+            }
+            else
+            {
+                workerCold.ActionClip = mind.WorkClip;
+                workerCold.ActionWork = StandingWork(mind.WorkFunctionality, mind.WorkClip, _work.ToolOf(mind.WorkFunctionality));
+            }
         }
 
         WorkAtMachine(mind, type, stepAt);
@@ -4361,6 +4381,11 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
     #region Turrets
 
     /// <summary>
+    /// How many directions round a turret's usage node <see cref="NodeStand"/> tries at each distance.
+    /// </summary>
+    const int NodeStandDirections = 16;
+
+    /// <summary>
     /// Within this (squared 2.25e6) of the character the turret finder's pick has factor 1; within 600 in melee mode it has 0.8.
     /// </summary>
     const float TurretNear = 1500, TurretNearMelee = 600;
@@ -4458,13 +4483,56 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
     }
 
     /// <summary>
-    /// Where a turret is manned: behind its gun (the gunner stands between the gun and the walkway behind it), inside the turret's <c>use range</c>:
-    /// the first of a few distances behind it whose ground is walkable at the turret's height, else beside or before it, else the nearest roof or
-    /// walkway floor within reach, else the turret's own position (keeping its height so a roof turret never falls back to the ground below it).
-    /// Engine choice: the game's gunner spot is not in the data.
+    /// Where a turret is manned: within its <c>use range</c> of its usage node, where the original's gunner stops on the way to that node
+    /// (<see cref="NodeStand"/>; docs/game/combat.md "Manning"). A turret without a node, or with no walkable ground round it, keeps the search
+    /// round its gun: the first of a few distances behind it whose ground is walkable at the turret's height, else beside or before it, else the
+    /// nearest roof or walkway floor within reach, else the turret's own position (keeping its height so a roof turret never falls back to the
+    /// ground below it).
     /// </summary>
-    internal static Vector3 TurretSpot(World world, in TurretPost turret) =>
-        TurretStand(world.Walkability, turret) ?? TurretFloor(world.Walkability, turret) ?? turret.Position;
+    internal static Vector3 TurretSpot(World world, in TurretPost turret)
+    {
+        var walk = world.Walkability;
+        var atNode = turret.UseNode is { } node ? NodeStand(walk, turret, node) : null;
+
+        return atNode ?? TurretStand(walk, turret) ?? TurretFloor(walk, turret) ?? turret.Position;
+    }
+
+    /// <summary>
+    /// The walkable spot at the node's height farthest inside the turret's <c>use range</c> of its usage node: rings from 0.9 of that range in to
+    /// the node, each tried from the node's back (<see cref="TurretPost.NodeBackYaw"/>) round to its front; null when none is walkable. The
+    /// original's gunner stops as soon as it is within <c>use range</c> of the node, behind it (<b>Observed</b>, docs/game/combat.md "Manning");
+    /// the node itself may hang over a drop (a terrace turret's does).
+    /// </summary>
+    static Vector3? NodeStand(IWalkability walk, in TurretPost turret, Vector3 node)
+    {
+        var at = Flat(node);
+        float heading = turret.NodeBackYaw;
+
+        for (float d = turret.UseRange * 0.9f; d > 0; d -= 1)
+        {
+            if (NodeRingStand(walk, at, node.Y, d, heading) is { } spot) return spot;
+        }
+
+        return Stand(walk, at, node.Y) is { } on && MathF.Abs(on.Y - node.Y) <= MovementSystem.FloorSlack ? on : null;
+    }
+
+    /// <summary>
+    /// The first walkable spot <paramref name="d"/> off <paramref name="at"/> at the height <paramref name="nearY"/>, trying the directions from
+    /// <paramref name="heading"/> alternately to either side; null when none is.
+    /// </summary>
+    static Vector3? NodeRingStand(IWalkability walk, Vector2 at, float nearY, float d, float heading)
+    {
+        for (int i = 0; i < NodeStandDirections; i++)
+        {
+            // 0, +1, -1, +2, -2 ... steps from the heading
+            int step = (i + 1) / 2 * (i % 2 == 0 ? -1 : 1);
+            float angle = heading + step * MathF.Tau / NodeStandDirections;
+            var p = at + new Vector2(MathF.Sin(angle), MathF.Cos(angle)) * d;
+            if (Stand(walk, p, nearY) is { } spot && MathF.Abs(spot.Y - nearY) <= MovementSystem.FloorSlack) return spot;
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// The first walkable spot at the turret's height: a few distances behind it within reach, then farther behind within its <c>use range</c> (up to
@@ -4557,6 +4625,21 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         CurrentTown(world, at) is { IsNone: false } town ? town : StatusTownAt(data, world, at, CampaignTown.None);
 
     /// <summary>
+    /// Whether a squad given <paramref name="building"/> as its home notes its template there on attaching: when the building has no record (a
+    /// save from before records), or when the record's template is no other squad's that has the building as its given home: a homeless squad's
+    /// stamp, which saves from before #1567 hold (engine choice: such a record is repaired by the residents).
+    /// </summary>
+    static bool NeedsNote(World world, string building, SquadTemplate template)
+    {
+        if (world.Fixtures.RecordOf(building) is not { } record) return true;
+        if (record.Template is not { } stamped || stamped == template.Id) return false;
+
+        foreach (var other in world.Squads.All)
+            if (other.TemplateId == stamped && other.HomeBuilding?.Key == building) return false;
+        return true;
+    }
+
+    /// <summary>
     /// Gives a squad its AI: its home (assigned, or the one its town gave it), whose template and initial door state apply, and a new blackboard of
     /// its template's packages and its faction's <c>AI fallback</c> (<see cref="AiDatabase.Packages(SquadTemplate, string, bool)"/>), taken as
     /// already in the town it starts in; a saved squad's AI state is applied to it.
@@ -4570,9 +4653,10 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         bool given = squad.HomeBuilding is not null;
         var home = PlatoonOf(world, squad) is null && packages.Count > 0 ? AssignHome(world, squad, template) : squad.HomeBuilding;
 
-        // A building the squad claims itself takes its template (FUN_140553210); one its town gave it was noted when it was made, a saved squad's
-        // (from a save with no building record) now.
-        if (home is not null && template is not null && (!given || world.Fixtures.RecordOf(home.Key) is null))
+        // Only a home the squad was given is an assignment (FUN_140553210): one its town gave it was noted when it was made, a saved squad's now
+        // when its record needs it. A bar squad or roamer has no home in the original, so the building AssignHome picks for it (engine choice)
+        // keeps its residents' record (#1567: a Mercenary guild squad's template on Blister Hill's bar refused its beds).
+        if (given && home is not null && template is not null && NeedsNote(world, home.Key, template))
             world.Fixtures.NoteAssigned(home.Key, template);
 
         // The template's initial door state applies to the home it is given (docs/game/locks.md "Doors"); the first squad's wins, a saved building

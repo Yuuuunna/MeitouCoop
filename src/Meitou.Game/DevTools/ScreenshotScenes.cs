@@ -613,7 +613,7 @@ sealed class ScreenshotScenes(GameHost host)
         var menu = new SettingsMenu(host.Player, values, host.Session.Bindings, () => { },
             new Slider("Frame limit", 0, 360, () => 150, _ => { }, "0"),
             new UserConfig())
-        { NoDiskWrites = true };
+        { NoDiskWrites = true, ModFolders = host.Modding.EnabledModFolders };
         host.Player.SetUiMode(Data.Ui.UiMode.Meitou);
         int n = 0;
         void Shot(string name, int tab, Action? setup = null)
@@ -652,7 +652,8 @@ sealed class ScreenshotScenes(GameHost host)
         menu.ShowcaseSet("Heat haze strength (1 = game)", 0.5f);
         Shot("preset-changed", Tab("Colour"), () =>
         {
-            menu.LookPresets.ShowcaseLook(1);
+            // The showcase writes no file: the look with the heat haze set above is saved in the menu's list alone, then changed.
+            menu.LookPresets.SaveLook("Dry heat");
             menu.ShowcaseSet("Night grading strength (0 = game)", 0.8f);
         });
         Shot("preset-list", Tab("Colour"), menu.LookBar.ShowcaseOpenLooks);
@@ -661,6 +662,8 @@ sealed class ScreenshotScenes(GameHost host)
         Shot("faithful", Tab("Lighting"), () => { menu.Tiers.ShowcaseTier(2); menu.LookPresets.ShowcaseFaithful(true); });
         Shot("faithful-objects", Tab("Objects"));
         Shot("faithful-changed", Tab("Lighting"), () => menu.ShowcaseSwitch("Ambient occlusion", true));
+        Shot("faithful-preset", Tab("Lighting"), () => menu.LookPresets.SaveLook("Bare bones"));
+        Shot("faithful-list", Tab("Lighting"), menu.LookBar.ShowcaseOpenLooks);
         menu.LookPresets.ShowcaseFaithful(false);
         // The world in every look, without the menu (the temporal upscaler's history settles first).
         for (int i = 0; i < menu.LookPresets.ShowcaseLookCount; i++)

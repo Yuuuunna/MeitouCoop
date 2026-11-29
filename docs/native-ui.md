@@ -27,7 +27,8 @@ button for the selected mod and one for all problems; a summary line under the v
 Under a mod's row, a Settings group holds the settings its code registered (`ModSettingsRows`, [modding](modding.md), "Settings"),
 open the first time it is shown, its rows the page's own switches, sliders and lists; a changed row is brass with a Reset link. A setting's
 `SubGroup` folds it under a sub-group header (its own arrow, open the first time), and a setting its `VisibleWhen` hides is not drawn. A group
-whose mod mods.cfg does not list comes after the list under the mod's name. While a mod has settings, Collapse all and Expand all (arrows to and
+whose mod mods.cfg does not list comes after the list under the mod's name. A setting with a `Tab` is also a row of that Graphics tab, after
+the tab's own rows, the mod's name on a plate beside it ([modding](modding.md), "Graphics tabs"). While a mod has settings, Collapse all and Expand all (arrows to and
 from a line) sit at the title's right end; Display and each Graphics tab with features to fold have them too.
 
 Graphics techniques that exclude each other are one list each on the Lighting tab (`WorldFrame.AddChoiceSliders`), heading their feature group:
@@ -40,17 +41,24 @@ A row whose setting is read at start-up only (`SettingsMenu.RestartKeys`: HDR ou
 
 Graphics (`LookPresets`, `QualityTiers`, `FeatureGrouping`; `--settings-showcase` with `--screenshot` captures it) has two
 rows above its tabs:
-- **Look**: Faithful | Meitou (`faithfulLook`). Faithful is the game as it ships: every Faithful / Meitou effect switch off,
-  look sliders at the game's value (the one the label names, "(0 = game)"), a strength under a switch kept. It is a starting
-  point: changes from it are counted ("N changes from the game", Revert). It leaves the pure-performance switches alone (Mesh
-  welding, Far impostors, Foliage levels, Character levels: `PerformanceSwitches`), which save memory or time without changing
-  the picture. Meitou shows the active **preset** (`lookPreset`): Meitou (built in), examples (Hot and dry, Vanilla colours),
-  the player's. A preset is Meitou plus the look values it sets, keyed as `meitou.user.json` saves them; changes from it are
-  unsaved (Revert, Save for one's own; Save as, Delete). Files `presets/<name>.json` beside `meitou.user.json` (`format`,
-  `name`, `meitou` = the build's tag, `values`); Share copies `MT1:` + base64 of the deflated JSON, Paste adds one (at most
-  64 KiB inflated; names at most 40 characters, `LookPresetFile`, shared with the launcher). A preset whose file fails to write is
-  not added. Unsaved `faithfulLook` is guessed from the effect switches (tier switches and bloom ignored) and not saved;
-  `--faithful all` / `--meitou all` set it, a partial list leaves it guessed.
+- **Look**: Faithful | Meitou (`faithfulLook`), then the active **look** (`lookPreset`) in one drop-down of every look: Faithful and
+  Meitou (built in), the player's presets and those the enabled mods ship ([modding](modding.md), "Look presets"; marked with the mod's
+  name, not saved over or deleted), a Faithful preset marked Faithful. Choosing one turns its side on. Faithful is the game as it ships:
+  every Faithful / Meitou effect switch off, look sliders at the game's value (the one the label names, "(0 = game)"), a strength under
+  a switch kept; it leaves the pure-performance switches alone (Mesh welding, Far impostors, Foliage levels, Character levels:
+  `PerformanceSwitches`), which save memory or time without changing the picture. Plain Faithful is a starting point: changes from it
+  are counted ("N changes from the game", Revert) and it leaves the mods' look settings alone. A preset is its side plus the look values
+  it sets, keyed as `meitou.user.json` saves them, and the mods' look settings (`mods`); changes from it are unsaved (Revert, Save for
+  one's own; Delete goes back to its side's built-in look). Save as saves the look on either side as a preset of that side. The Faithful
+  button goes to plain Faithful (a saved Meitou preset is kept for the Meitou button), Meitou to the saved Meitou preset. Files
+  `presets/<name>.json` beside `meitou.user.json` (`format`, `name`, `meitou` = the build's tag, `look`: `faithful` for a Faithful
+  preset, `values`): a preset holds what differs from Meitou's and, a Faithful one, from the game's, so an older game reads it as the
+  nearest Meitou preset; a Faithful one also holds the technique choices above Faithful's caps, set with it (the others capped). Share copies the look as it is now
+  (`MT1:` + base64 of the deflated JSON), Paste adds one with its side (at most 64 KiB inflated; names at most 40 characters,
+  `LookPresetFile`, shared with the launcher). A preset whose file fails to write is not added. Unsaved `faithfulLook` is guessed from
+  the effect switches (tier switches and bloom ignored) and not saved; `--faithful all` / `--meitou all` set it, a partial list leaves it
+  guessed. **Observed** (2026-11-28, Linux, Vulkan, `--settings-showcase`): Faithful with ambient occlusion turned on, saved as a preset,
+  showed it in the drop-down marked Faithful with Delete, Save as, Share and Paste, the Faithful side still lit.
 - **Quality**: Low / Medium / High / Ultra / Extreme / Custom, always the tier the settings sit at (`CurrentPreset`; a moved slider
   makes it Custom). Each tier is meant for a class of GPU: Low a GTX 1050 to an RTX 3050, Medium an RTX 3060, High an RTX 3070 to
   4070, Ultra an RTX 4070 Ti to 4080, Extreme above. It sets the distance, foliage, grass, reflection, shadow, particle density,
@@ -60,11 +68,15 @@ rows above its tabs:
   | Switch | Low | Medium | High | Ultra | Extreme |
   |---|---|---|---|---|---|
   | Advanced materials, ground trails, water contact foam, far grass cover | off | on | on | on | on |
-  | Reflections, GTAO (quality Medium; High from Ultra) | off | off | on | on | on |
+  | Blood on surfaces, water beads, rain drops and puddles (their cost shows in their content: 2.5, 0.6 and 0.6-0.7 ms, **Observed** on a Radeon 8060S at 1080p, High, with fresh blood and in forced rain) | off | off | on | on | on |
+  | Contact shadows (0.4-0.8 ms there; with the traced sun they do not run) | off | off | off | on | on |
+  | Reflections, GTAO (quality Medium; High from Ultra, on Metal from Extreme: `PresetSlider.MetalUltra`, its full size cost an M6 2.4 ms for a picture as close to Medium's as two frames of High are) | off | off | on | on | on |
   | Rock smoothing, outline refinement | off | off | start default | on | on |
   | Simple terrain shading ([render-terrain](render-terrain.md#simple-material)) | on | off | off | off | off |
+  | Indirect light, Indoor GI (off on a device without the GI: no ray queries or `--no-gi`, `GiSwitches`) | off | off | off | on | on |
   | Hybrid GI, traced sun shadows, lamp shadows, GI traced on characters (off without the indirect light's traced scene, `TracedSwitches`) | off | off | off | on | on |
   | Traced grass shadows | off | off | off | off | on |
+  | GI radiance cache, GI 64 probe rays (Metal only, `PresetToggle.MetalOnly`: Vulkan's tiers leave them as they are) | off | off | start default | off | on |
 
   The sliders that are not multiples of the start default (`PresetSliders`, fixed values; High is pinned):
 
@@ -81,8 +93,8 @@ rows above its tabs:
   Medium's ambient occlusion is the SSAO (its GTAO is off), at the twelve taps it always had. Terrain material distance is a quality row, not part of a look: a look preset file that sets it no longer
   applies it.
 
-  Extreme has Ultra's distances: it adds effects and quality, not range. The optional effects (contact shadows, depth of field, bloom,
-  metal on buildings, rain drops and puddles) are the player's at every tier. Lamp shadows are a tier switch (0.9 to 6.3 ms on an RTX 4090
+  Extreme has Ultra's distances: it adds effects and quality, not range. The optional effects (depth of field, bloom, metal on buildings)
+  are the player's at every tier. Lamp shadows are a tier switch (0.9 to 6.3 ms on an RTX 4090
   at 1440p, a lit hall at night the most), and so is the GI traced on characters (2.7 to 3.6 ms; High keeps GTAO without it); the lamps
   among traced grass come with the traced grass shadows. The far cascades past the traced sun are off at every tier. High sets render scale Quality 0.67
   (`UpscaleOptions.DefaultScale`; 1 without TAA, FSR or DLSS), not counted when reading the tier; Medium, Ultra and Extreme leave
@@ -91,7 +103,12 @@ rows above its tabs:
   anti-aliasing at 0.83 render scale. Low holds the costly look switches off (AO, light shafts, water, Meitou shadows, parallax,
   displacement) without changing the preset; turning one on keeps it on at Low (`keepAtLow`), leaving Low gives them back. The
   tier's name is saved (`graphicsPreset`); a saved name the settings do not sit at (one the launcher chose, or a tier whose
-  switches changed with the build) is applied at start.
+  switches changed with the build) is applied at start. The menu, the launcher's preset row and the launcher benchmark apply the same tables,
+  so a tier is one set of values everywhere; the benchmark only adds its own controls (window, anti-aliasing, no ray queries below Ultra).
+  What no tier sets is listed with why in `QualityTiers.OutsideTiers` (the anti-aliasing method and its options, the player's by hardware
+  and taste; settings that follow the hardware; taste and content; sky and ground art; the distances' Faithful / Meitou base; savings on at
+  every tier); every other graphics setting is a tier row or the look's (`LauncherSchemaTests`). The game logs the result at start:
+  `settings  preset <tier the settings sit at> (saved <name>); <technique choices>; <anti-aliasing, render scale>; GI on the device: yes|no`.
 
 Effects with a strength are a switch plus a slider that keeps its value while off (haze, heat haze, tone map and grade, night
 grading, bloom). Bloom and the camera effects are optional (`Toggle.Optional`): off in both looks, Off | On, a preset may turn them on. Settings layout 2

@@ -17,24 +17,28 @@ namespace Meitou.Simulation.Movement;
 /// <item>Speed: the stat S in decimetres (world units) per second, capped by the speed mode (walk speed, 55, none); the character follows a path at
 /// that speed at once (the nav agent, Observed), speeds up by 15 units/s per second only in combat (<see cref="Acceleration"/>, the combat steering),
 /// and stops at once on arrival.</item>
-/// <item>Separation: the repulsion along self-other is nonzero only closer than R and proportional to 100 x (1 - d/R), over at most
-/// 26 neighbours (Observed); R is the two footprint radii, 8 for two humans (<see cref="SeparationRadius"/>; the nav agent's avoidance circle is
-/// the other's footprint plus its own), and the scale from that proportionality to a speed is an engine choice
-/// (<see cref="SeparationStrength"/>).</item>
+/// <item>Push-out (out of a fight): each character, standing or walking, puts itself out of the deepest body overlapping its avoidance circle, the
+/// two radii (footprint x size, 8 for two humans), by the original's share of the overlap, and its velocity is turned as the original's velocity
+/// setter does (<see cref="NotePushOut"/>, <see cref="PushedVelocity"/>; docs/game/pathfinding.md "Bodies in the way").</item>
+/// <item>Separation (fighters): the repulsion along self-other is nonzero only closer than R and proportional to 100 x (1 - d/R), over at most
+/// 26 neighbours (Observed); R is the two radii (<see cref="SeparationRadius"/> for two humans), and the scale from that proportionality to a speed
+/// is an engine choice (<see cref="SeparationStrength"/>).</item>
 /// <item>Body contact (engine choice; the original only avoids the standing bodies round a character, no physical collision was found:
 /// docs/game/pathfinding.md "Bodies in the way"): two standing bodies (<see cref="BodyShare"/> of their footprints) do not stay overlapped. Each
-/// takes half of the overlap between its stepped position and the other's last position, averaged over the bodies it overlaps, so a walker shoves a
-/// stander aside; an imprisoned or bedded one does not give. Two walkers on their paths, out of a fight, are not solid to each other. Its own
-/// velocity into a body it already touches is dropped, so a crowd pressing on does not squash its front. A sitter is never moved, by contact or
-/// separation (the original pushes no sitter, Observed), and is not solid to others.
+/// takes half of the overlap between its stepped position and the other's last position, averaged over the bodies it overlaps; a walker puts
+/// itself out of one standing idle out of a fight, which does not give (a waiting follower does), nor does an imprisoned or bedded one. Two
+/// walkers on their paths, out of a fight, are not solid to each other. Its own velocity into a body it already touches is dropped, so a crowd
+/// pressing on does not squash its front; a walker blocked head-on by one body keeps <see cref="HeadOnSlide"/> of it along that body's edge, so it
+/// does not stand behind a stander on its line for good. A
+/// sitter is never moved, by contact or separation (the original pushes no sitter, Observed), and is not solid to others.
 /// Downed, dead and carried bodies neither push (separation) nor block (contact, the walk's covered goal, root motion): the original's avoidance list
 /// leaves them out (docs/game/pathfinding.md "Bodies in the way").</item>
 /// <item>Paths: a character that wants one is flagged in Think; the Schedule step of the next tick asks the <see cref="PathService"/>;
 /// an answer is applied in a serial step, so a path is never read while it is replaced.</item>
 /// </list>
 /// Water states cap or replace the top speed, inside S (<see cref="WaterStateAt"/>, <see cref="Bodies.TopSpeedDelay"/>). In water a fighter's
-/// footwork is scaled too (x0.75 / 0.5 / 0.4). Not modelled yet (Unknown or later): slopes (the original has no slope penalty), the RACE <c>combat move speed mult</c>. Far
-/// trips take the roads in the path layer (<see cref="CharacterCold.RoadPreference"/>).
+/// footwork is scaled too (x0.75 / 0.5 / 0.4), as by the RACE <c>combat move speed mult</c>, and then cut to the top speed. No slope term (the
+/// original has none). Far trips take the roads in the path layer (<see cref="CharacterCold.RoadPreference"/>).
 /// <item>Followers (the original's <c>Task_Follow</c>, docs/game/pathfinding.md "Squads travelling together"): a squad mate aims at its
 /// <see cref="Formation.Layout"/> slot turned onto a heading that eases toward the leader's, one second ahead of the leader; anyone else keeps a
 /// drawn 20..40 from its target. Its speed is the original's desired speed (<see cref="FollowSpeedFor"/>), capped by its top speed only (engine
@@ -988,6 +992,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         {
             cold.PathFailed = false;
             cold.Path = [new Vector3(n.Goal.X, n.Position.Y, n.Goal.Y)];
+            cold.PathStart = n.Position;
             cold.PathExact = int.MaxValue;
             n.PathCursor = 0;
             n.Flags |= (ushort)MoveFlags.HasPath;
@@ -1017,6 +1022,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     static void TakePath(IWalkability walk, ref CharacterHot n, CharacterCold cold, PathResult path)
     {
         cold.Path = [.. path.Points.Skip(1)];
+        cold.PathStart = path.Points[0];
         cold.PathExact = path.IsProvisional ? path.Exact - 1 : int.MaxValue;
         if (path.Exact > 1) cold.ProvisionalBlocked = 0;
 
@@ -1633,7 +1639,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     public const float Acceleration = 15;
 
     /// <summary>
-    /// R of the separation steering between two humans (footprint radius 4 each); a pair's R is its two footprints (<see cref="AddSeparation"/>).
+    /// R of the separation steering between two humans (radius 4 each); a pair's R is its two radii, footprint x size (<see cref="AddSeparation"/>).
     /// </summary>
     public const float SeparationRadius = 8;
 
@@ -1648,9 +1654,47 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     public const int MaxSeparationContributions = 26;
 
     /// <summary>
+    /// The most a push-out moves a character in one tick, in world units: the original's 1 nav-agent unit (agent space is a tenth of the world's,
+    /// <c>FUN_1401476f0</c>).
+    /// </summary>
+    public const float PushOutCap = 10;
+
+    /// <summary>
+    /// The least overlap share a push-out acts on, in world units (the original's 0.001 agent units, <c>FUN_1401476f0</c>).
+    /// </summary>
+    const float PushOutLeast = 0.01f;
+
+    /// <summary>
+    /// The factor on the push-out of a prone character (crawling or staying low: the original's <c>getProneState</c> not 0, <c>FUN_1401476f0</c>).
+    /// </summary>
+    const float PronePushOut = 0.02f;
+
+    /// <summary>
+    /// The cosine between a walker's velocity and the way out of the body it overlaps under which the velocity is turned aside (the original's
+    /// velocity setter <c>FUN_140147ca0</c>).
+    /// </summary>
+    const float HeadOnCosine = -0.8f;
+
+    /// <summary>
+    /// The share of its own perpendicular added to a velocity turned aside, away from the body (<see cref="HeadOnCosine"/>; <c>FUN_140147ca0</c>).
+    /// </summary>
+    const float HeadOnTurn = 0.5f;
+
+    /// <summary>
+    /// The least push-out, in world units, the velocity setter adds along the way out to the velocity (the original's 0.01 agent units,
+    /// <c>FUN_140147ca0</c>).
+    /// </summary>
+    const float VelocityPushLeast = 0.1f;
+
+    /// <summary>
     /// The turns in degrees a refused footwork step is tried at, smallest first (<see cref="SlideStep"/>; engine choice).
     /// </summary>
     static readonly float[] SlideTurns = [30, 60];
+
+    /// <summary>
+    /// The least share of its drive a walker blocked by one body head-on keeps along that body's edge (<see cref="Blocked"/>; engine choice).
+    /// </summary>
+    const float HeadOnSlide = 0.1f;
 
     /// <summary>
     /// The share of the footprint radius a body is solid over (engine choice: 2.4 units for a human, about half the shoulders' width).
@@ -1679,6 +1723,18 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// How far a walker's height may be from its path's before the step looks for a layer at the path's height (<see cref="CorridorHeight"/>).
     /// </summary>
     const float CorridorSlack = 4;
+
+    /// <summary>
+    /// The radius (units) of the circle a step is swept with against the mesh's walls (<see cref="CrossesWall"/>): next to none, so only a step that
+    /// crosses a wall's edge counts, not one that passes near it (engine choice: Meitou's paths run nearer the walls than a walker's radius, and
+    /// sweeping that circle stopped a third of the walks it was tried on).
+    /// </summary>
+    const float CutClearance = 0.05f;
+
+    /// <summary>
+    /// How far (units) along its path's leg each way from beside the walker the leg is tested for the wall its step crosses (<see cref="NextPoint"/>).
+    /// </summary>
+    const float LegReach = 4;
 
     /// <summary>
     /// How near the terrain a walker off the mesh must stand to count as on the bare ground, and how far to each side its slope is measured
@@ -1829,6 +1885,16 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         /// The sum of their repulsions.
         /// </summary>
         public Vector2 Sum;
+
+        /// <summary>
+        /// The deepest push-out among the bodies in its avoidance list (<see cref="NotePushOut"/>), in world units; 0 when none.
+        /// </summary>
+        public float PushDepth;
+
+        /// <summary>
+        /// The way out of the body of <see cref="PushDepth"/>, a unit vector.
+        /// </summary>
+        public Vector2 PushWay;
 
         /// <summary>
         /// The neighbours counted, for the body contact.
@@ -1990,9 +2056,20 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         }
 
         StepBody(world, i, p, ref n, cold, ref s);
+        if (s.Steering && cold.Steer is { LeadSeconds: > 0 }) FacePursuitStep(in p, ref n);
+
         n.Velocity = new Vector3(s.Dir.X * s.Speed, 0, s.Dir.Y * s.Speed);
         n.Animation = (ushort)(s.Speed < 1 ? 0 : s.Speed <= n.WalkSpeed + 1 ? 1 : 2);
         n.AnimationTime = n.Animation == p.Animation ? p.AnimationTime + dt : 0;
+    }
+
+    /// <summary>
+    /// A chaser leading a runner faces the step it took after body contact and navmesh sliding. If held in place, it keeps its prior heading.
+    /// </summary>
+    static void FacePursuitStep(in CharacterHot previous, ref CharacterHot next)
+    {
+        var step = new Vector2(next.Position.X - previous.Position.X, next.Position.Z - previous.Position.Z);
+        next.Yaw = step.LengthSquared() > 1e-6f ? MathF.Atan2(step.X, step.Y) : previous.Yaw;
     }
 
     /// <summary>
@@ -2077,7 +2154,11 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         // "Fight steering").
         if (s.Water > 0) v *= s.Water switch { 1 => 0.75f, 2 => 0.5f, _ => 0.4f };
 
+        // Then it cuts the velocity to the top speed (the animation's max speed, FUN_14065ffa0), after the race's combat move speed mult: a race
+        // whose mult is over 1 chases no faster than it runs (#1584).
         float vs = v.Length();
+        if (vs > n.MaxSpeed) (v, vs) = (v * (n.MaxSpeed / vs), n.MaxSpeed);
+
         (s.Dir, s.Speed) = vs > 1e-4f ? (v / vs, vs) : (Vector2.Zero, 0f);
 
         if (face != Vector2.Zero)
@@ -2113,7 +2194,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
             s.Closing = last && cold.ArriveWithin > 0 && dist <= ArriveRadius;
 
             // The last point taken by another body: the walker stops short instead of pushing in (the original's agent, FUN_1401476f0).
-            bool occupied = last && cold.ArriveWithin <= 0 && dist <= ArriveRadius && GoalOccupied(world, i, waypoint);
+            bool occupied = last && dist <= ArriveRadius && GoalOccupied(world, i, waypoint);
             reached = occupied || dist <= (last ? cold.ArriveWithin > 0 ? cold.ArriveWithin : FinalArrive : pass)
                 && (last || dist <= CornerReach || CanCut(walk, p.Position, cold.Path[n.PathCursor + 1], 2 * pass))
                 // A corner the agent's velocity has carried past (it turns at its acceleration, not at once) is behind it, not circled.
@@ -2139,8 +2220,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
             if (last) s.Desired = MathF.Min(s.Desired, StopSpeed(dist, PathAcceleration(cold), s.Dt));
             else if (!cold.InCombat)
             {
-                var past = PastCorner(p, cold.Path[n.PathCursor + 1]);
-                if (TurnsAhead(past, dist)) (s.Dir, s.Desired) = CornerBrake(p.Velocity, past, s.Dir, s.Desired, PathAcceleration(cold));
+                if (CornerTested(p, to, dist, cold.Path[n.PathCursor + 1]) is { } tested)
+                    (s.Dir, s.Desired) = CornerBrake(p.Velocity, tested, s.Dir, s.Desired, PathAcceleration(cold));
             }
         }
 
@@ -2237,8 +2318,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     }
 
     /// <summary>
-    /// The end of a path: the walker stops, and its task goes on (the move order leaves the queue, a fighter asks for its next path soon, a
-    /// wanderer waits).
+    /// The end of a path: the walker stops, and its task goes on (the move order leaves the queue, a fighter or a medic asks for its next path
+    /// soon, a wanderer waits).
     /// </summary>
     static void FinishPath(World world, int i, ref CharacterHot n, CharacterCold cold, ref StepState s)
     {
@@ -2257,9 +2338,10 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
             // The move order leaves the queue; a queued move after it (shift + right click) starts: a path to it is asked for next tick.
             if (!PlayerOrders.Arrived(world, i, cold, ref n)) TaskStart.Step(world.Characters, i, CharacterTask.Idle);
         }
-        else if (!replaced && n.Task == (byte)CharacterTask.Attack)
+        else if (!replaced && n.Task is (byte)CharacterTask.Attack or (byte)CharacterTask.Treat)
         {
-            // A fighter at the end of its path to a moving target asks for the next one soon (PursuitSystem).
+            // A fighter or a medic at the end of its path to a moving target asks for the next one soon (PursuitSystem, FirstAidSystem.Schedule,
+            // whose re-path timer is TaskTime): the wanderer's wait left a medic standing while its patient was carried off (#1572).
             n.TaskTime = PursuitSystem.RepathSeconds;
         }
         else if (!replaced)
@@ -2348,21 +2430,25 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         if (s.FollowStepLimit > 0 && s.Speed * dt > s.FollowStepLimit) dt = s.FollowStepLimit / s.Speed;
 
         // Separation from the neighbours of the last tick, visited in the grid's fixed order.
-        // Those within twice its own footprint (at least two humans' R): a larger body finds the smaller ones round it and gives way itself.
+        // Those within its radius + 40, as the original's avoidance list (FUN_14085a070): a smaller body finds a larger one round it and gives way.
         var push = new SeparationState { Table = world.Characters, Self = i, Own = Footprint(cold) };
-        world.Grid.Query(p.Position.X, p.Position.Z, MathF.Max(SeparationRadius, 2 * push.Own), ref push, AddSeparation);
+        world.Grid.Query(p.Position.X, p.Position.Z, push.Own + CombatSteering.FlockReach, ref push, AddSeparation);
 
-        // Closing on its spot it is not held off by those standing round it (they are pushed aside as it arrives); a sitter is not moved at all.
+        // A sitter is not moved at all; one closing on its spot is not held off by the separation of a fighter.
         bool seated = Seated(n, cold);
+        bool fights = s.Steering || cold.InCombat;
+        if (s.Closing || seated || !fights) push.Sum = Vector2.Zero;
 
-        // A steering fighter keeps it too: its repulsion is too weak to keep bodies apart in a crowd, and without it Contact shoves back out what
-        // the steering walks in.
-        if (s.Closing || seated) push.Sum = Vector2.Zero;
+        // Out of a fight each one puts itself out of the deepest body it overlaps, standing or walking, as the original's agent does
+        // (docs/game/pathfinding.md "Bodies in the way"); a fighter keeps the separation, which the steering needs.
+        var outOf = seated || fights ? Vector2.Zero : PushOut(cold, push);
+        var velocity = s.Dir * s.Speed;
+        if (outOf != Vector2.Zero) velocity = PushedVelocity(velocity, push.PushWay, outOf.Length());
 
         var at = new Vector2(p.Position.X, p.Position.Z);
         bool walker = s.AgentWalk && !cold.InCombat;
-        var drive = s.Closing || seated ? s.Dir * s.Speed : Blocked(world, cold, ref push, at, s.Dir * s.Speed, walker);
-        var step = (drive + push.Sum * SeparationStrength) * dt;
+        var drive = s.Closing || seated ? velocity : Blocked(world, cold, ref push, at, velocity, walker);
+        var step = (drive + push.Sum * SeparationStrength) * dt + outOf;
         var shove = s.Closing || seated ? Vector2.Zero : Contact(world, i, cold, ref push, at + step, walker);
         step += shove;
         if (cold.NavigationWaiting && cold.Path.Length > 0)
@@ -2379,7 +2465,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
 
         // Pushed by its neighbours where it cannot stand (over a hole furniture cuts in a floor): its own step alone.
         var pushed = step;
-        if ((push.Sum != Vector2.Zero || shove != Vector2.Zero) && !(stands = walk.TryStand(x, z, p.Position.Y, out y)))
+        bool moved = push.Sum != Vector2.Zero || shove != Vector2.Zero || outOf != Vector2.Zero;
+        if (moved && !(stands = walk.TryStand(x, z, p.Position.Y, out y)))
         {
             step = s.Dir * s.Speed * dt;
             (x, z) = (p.Position.X + step.X, p.Position.Z + step.Y);
@@ -2394,7 +2481,75 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
             stands = walk.TryStand(x, z, p.Position.Y, out y);
         }
 
-        if (step != Vector2.Zero) Place(world, i, p, ref n, cold, ref s, x, y, z, stands);
+        if (step == Vector2.Zero) return;
+
+        if (CrossesWall(walk, p.Position, step))
+        {
+            if (!OffTheWall(walk, p.Position, n, cold, ref s, ref step, dt))
+            {
+                Hold(world, i, ref n, cold, ref s, x, z);
+                return;
+            }
+
+            (x, z, stands) = (p.Position.X + step.X, p.Position.Z + step.Y, false);
+        }
+
+        Place(world, i, p, ref n, cold, ref s, x, y, z, stands);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="step"/> from <paramref name="from"/> crosses a wall of the mesh: an edge that leads nowhere, which the original's agent
+    /// never crosses, every move of it being swept against them (<see cref="IWalkability.Slide"/>, docs/game/pathfinding.md "Walls"). The stand
+    /// test alone lets a step through a thin wall, which has floors within <c>EdgeTolerance</c> of it on both sides, or off a ledge (#1602).
+    /// </summary>
+    static bool CrossesWall(IWalkability walk, Vector3 from, Vector2 step) => walk.Slide(from, step, CutClearance) != step;
+
+    /// <summary>
+    /// A walker's step that would cross a wall (<see cref="CrossesWall"/>), made to keep to its side as the original's agent, which slides along the
+    /// wall it meets (docs/game/pathfinding.md "Walls"): pushed through it, the walker takes its own step alone; its own step crossing a wall that its
+    /// path's leg beside it does not (shoved off its path onto a floor beside it), it slides along the wall. False when that slide gains nothing
+    /// toward its next point: it stands and asks for the path again from where it is, as the original's agent off its path's faces does. A step
+    /// whose leg crosses the wall too is made as before, and so is a fighter's footwork (engine choices: the walls within <c>SnapRange</c> of the
+    /// walker's height take in the ground beside a stair, which the path walks over; footwork keeps #923's edge band).
+    /// </summary>
+    static bool OffTheWall(IWalkability walk, Vector3 from, in CharacterHot n, CharacterCold cold, ref StepState s, ref Vector2 step, float dt)
+    {
+        if (s.Steering) return true;
+
+        var own = s.Dir * s.Speed * dt;
+        if (step != own && !CrossesWall(walk, from, own))
+        {
+            step = own;
+            return true;
+        }
+
+        if (NextPoint(walk, n, cold, from) is not { } next) return true;
+
+        var slid = walk.Slide(from, own, CutClearance);
+        if (Vector2.Dot(slid, new Vector2(next.X - from.X, next.Z - from.Z)) <= 0) return false;
+
+        step = slid;
+        return true;
+    }
+
+    /// <summary>
+    /// The point at the cursor of the navmesh part of the walker's path when the stretch of the leg to it (from <see cref="CharacterCold.PathStart"/>
+    /// or the point before) beside the walker at <paramref name="at"/>, <see cref="LegReach"/> each way, crosses no wall; null otherwise.
+    /// </summary>
+    static Vector3? NextPoint(IWalkability walk, in CharacterHot n, CharacterCold cold, Vector3 at)
+    {
+        if ((n.Flags & (ushort)MoveFlags.HasPath) == 0 || n.PathCursor >= cold.Path.Length || n.PathCursor >= cold.PathExact) return null;
+
+        var to = cold.Path[n.PathCursor];
+        var start = n.PathCursor > 0 ? cold.Path[n.PathCursor - 1] : cold.PathStart;
+        var leg = new Vector2(to.X - start.X, to.Z - start.Z);
+        float length = leg.Length();
+        if (length < 1e-3f) return to;
+
+        float t = Math.Clamp(Vector2.Dot(new Vector2(at.X - start.X, at.Z - start.Z), leg) / (length * length), 0, 1);
+        float t0 = MathF.Max(0, t - LegReach / length), t1 = MathF.Min(1, t + LegReach / length);
+        var near = Vector3.Lerp(start, to, t0);
+        return CrossesWall(walk, near, leg * (t1 - t0)) ? null : to;
     }
 
     /// <summary>
@@ -2426,7 +2581,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// </summary>
     static void AddSeparation(int other, ref SeparationState s)
     {
-        if (other == s.Self || s.Count >= MaxSeparationContributions) return;
+        if (other == s.Self) return;
 
         var all = s.Table.Previous;
         var them = s.Table.Cold(other);
@@ -2441,10 +2596,61 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         // (docs/game/pathfinding.md "Bodies in the way").
         if (them is not null && (!them.CarriedBy.IsNone || them.Medical is { Incapacitated: true })) return;
 
+        NotePushOut(other, them, d, len, reach, ref s);
+        if (s.Count >= MaxSeparationContributions) return;
+
         s.Near[s.Count++] = other;
 
         // Exactly on top of each other: the lower slot is pushed one way, the other the opposite.
         s.Sum += (len > 1e-4f ? d / len : (s.Self < other ? Vector2.UnitX : -Vector2.UnitX)) * (100 * (1 - len / reach));
+    }
+
+    /// <summary>
+    /// One body overlapping the stepping character's avoidance circle (the two radii, <paramref name="reach"/>), kept when its push-out is the
+    /// deepest yet (the original's <c>FUN_1401476f0</c>, docs/game/pathfinding.md "Bodies in the way"): the overlap times
+    /// 0.5 + (its radius - the stepper's) / reach, so two humans each take half and the smaller body gives way, at most <see cref="PushOutCap"/>.
+    /// One in a bed or cage or sitting is not in the list. Exactly on top of it, the push-out is its radius, the lower slot out one way.
+    /// </summary>
+    static void NotePushOut(int other, CharacterCold? them, Vector2 d, float len, float reach, ref SeparationState s)
+    {
+        if (them is not null && (them.InSomething != Locks.HeldState.None || Seated(s.Table.Previous[other], them))) return;
+
+        float theirs = Footprint(them);
+        bool onTop = MathF.Abs(d.X) <= PushOutLeast && MathF.Abs(d.Y) <= PushOutLeast;
+        float depth = onTop ? theirs : MathF.Min((reach - len) * (0.5f + (theirs - s.Own) / reach), PushOutCap);
+        if (depth <= s.PushDepth) return;
+
+        s.PushDepth = depth;
+        s.PushWay = len > 1e-4f ? d / len : s.Self < other ? Vector2.UnitX : -Vector2.UnitX;
+    }
+
+    /// <summary>
+    /// A character's own push-out out of the deepest body it overlaps (<see cref="NotePushOut"/>), added to its position this tick: the original's
+    /// agent does it for itself, standing or walking, so overlapping bodies part and then stay. Prone it takes <see cref="PronePushOut"/> of it.
+    /// </summary>
+    static Vector2 PushOut(CharacterCold cold, in SeparationState push)
+    {
+        if (push.PushDepth < PushOutLeast) return Vector2.Zero;
+
+        float depth = cold.Medical is { Prone: true } ? push.PushDepth * PronePushOut : push.PushDepth;
+        return push.PushWay * depth;
+    }
+
+    /// <summary>
+    /// The velocity of one pushed out of a body (<see cref="PushOut"/>), as the original's velocity setter turns it (<c>FUN_140147ca0</c>): one
+    /// heading nearly straight into the body (cosine under <see cref="HeadOnCosine"/>) gains <see cref="HeadOnTurn"/> of its own perpendicular on
+    /// the side away from it, and every pushed one gains the push-out (at least <see cref="VelocityPushLeast"/>) along the way out.
+    /// </summary>
+    static Vector2 PushedVelocity(Vector2 velocity, Vector2 way, float depth)
+    {
+        float into = Vector2.Dot(velocity, way);
+        if (into < 0 && into < HeadOnCosine * velocity.Length())
+        {
+            var side = new Vector2(velocity.Y, -velocity.X);
+            velocity += side * (Vector2.Dot(side, way) < 0 ? -HeadOnTurn : HeadOnTurn);
+        }
+
+        return velocity + way * MathF.Max(depth, VelocityPushLeast);
     }
 
     /// <summary>
@@ -2485,24 +2691,33 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
             n.Position = new Vector3(x, y, z);
             if (s.Speed > 0.1f && !s.Facing) n.Yaw = MathF.Atan2(s.Dir.X, s.Dir.Y);
         }
-        else if (s.Steering)
+        else if (cold.NavigationWaiting)
         {
-            s.Speed = 0;   // into a wall or off the ground: it stands this tick
-        }
-        else if (cold.NavigationWaiting || (n.Flags & (ushort)(MoveFlags.NeedPath | MoveFlags.Pending)) != 0)
-        {
-            // Blocked with a path already asked for: it stands until the answer comes, so each answer counts as one try below, not each tick
-            // waited.
+            // Waiting for streamed navigation publication: keep speed zero without burning path retries.
             s.Speed = 0;
             s.Dir = Vector2.Zero;
         }
         else
         {
-            // Blocked (no surface to walk on there): it stands and asks for the path again, or gives the walk up.
-            s.Speed = 0;
-            s.Dir = Vector2.Zero;
-            if (!AsksAgainBlocked(world, ref n, cold)) DropBlocked(world, i, ref n, cold, x, z);
+            Hold(world, i, ref n, cold, ref s, x, z);
         }
+    }
+
+    /// <summary>
+    /// A walker whose step is refused (no surface to stand on at (<paramref name="x"/>, <paramref name="z"/>), or a wall in the way): it stands this
+    /// tick, and one blocked on its path asks for the path again or gives the walk up (<see cref="AsksAgainBlocked"/>).
+    /// </summary>
+    static void Hold(World world, int i, ref CharacterHot n, CharacterCold cold, ref StepState s, float x, float z)
+    {
+        s.Speed = 0;   // into a wall or off the ground: it stands this tick
+        if (s.Steering) return;
+
+        // Blocked with a path already asked for: it stands until the answer comes, so each answer counts as one try below, not each tick waited.
+        s.Dir = Vector2.Zero;
+        if ((n.Flags & (ushort)(MoveFlags.NeedPath | MoveFlags.Pending)) != 0) return;
+
+        // Blocked: it asks for the path again, or gives the walk up.
+        if (!AsksAgainBlocked(world, ref n, cold)) DropBlocked(world, i, ref n, cold, x, z);
     }
 
     /// <summary>
@@ -2552,8 +2767,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// <summary>
     /// Whether a walker at <paramref name="from"/> can step straight toward <paramref name="to"/> for <paramref name="probe"/> units (at least
     /// <see cref="ArriveRadius"/>), its height carried on as each step's is: a corner is cut early only then (engine choice; Observed: zone 22.10, a
-    /// walker beside a door stair's foot cut its corner up the stair's side and stood there), and never onto another layer than the leg's own
-    /// (<see cref="LeavesLeg"/>).
+    /// walker beside a door stair's foot cut its corner up the stair's side and stood there), never onto another layer than the leg's own
+    /// (<see cref="LeavesLeg"/>), and never across a wall (<see cref="CrossesWall"/>: off a ramp's side or through a thin wall's end, #1602).
     /// </summary>
     static bool CanCut(IWalkability walk, Vector3 from, Vector3 to, float probe = ArriveRadius)
     {
@@ -2563,6 +2778,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
 
         float y = from.Y;
         float most = MathF.Min(length, MathF.Max(probe, ArriveRadius));
+        if (CrossesWall(walk, from, leg * (most / length))) return false;
+
         for (float d = 1; d <= most; d += 1)
         {
             float t = d / length;
@@ -2632,7 +2849,20 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     }
 
     /// <summary>
-    /// The way from the walker to the point past the corner it heads for, the point <see cref="CornerBrake"/> tests.
+    /// The point <see cref="CornerBrake"/> tests, as the way to it from the walker: the one past the corner (#429), or the corner itself where the
+    /// path turns back there by more than a right angle (the past point behind the walker: steered square across toward it, the walker zigzagged
+    /// short of a ramp's top landing, #1570); none where the past point lies back at the walker (<see cref="TurnsAhead"/>).
+    /// </summary>
+    static Vector2? CornerTested(in CharacterHot p, Vector2 to, float dist, Vector3 next)
+    {
+        var past = PastCorner(p, next);
+        if (Vector2.Dot(past, to) < 0) return to;
+
+        return TurnsAhead(past, dist) ? past : null;
+    }
+
+    /// <summary>
+    /// The way from the walker to the point past the corner it heads for.
     /// </summary>
     static Vector2 PastCorner(in CharacterHot p, Vector3 past) => new(past.X - p.Position.X, past.Z - p.Position.Z);
 
@@ -2660,7 +2890,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// <summary>
     /// The factor on a character's step time: <see cref="OffViewTime"/> out of view.
     /// </summary>
-    static float OffViewTimeFactor(World world, Vector3 at) => world.View is { } view && !MedicalClock.OnScreen(view, at) ? OffViewTime : 1;
+    internal static float OffViewTimeFactor(World world, Vector3 at) => world.View is { } view && !MedicalClock.OnScreen(view, at) ? OffViewTime : 1;
 
     /// <summary>
     /// The solid radius of a body: <see cref="BodyShare"/> of its footprint (a human's when it has no race data).
@@ -2668,9 +2898,11 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     static float BodyRadius(CharacterCold cold) => BodyShare * Footprint(cold);
 
     /// <summary>
-    /// A body's footprint radius (a human's when it has no race data).
+    /// A body's radius, its footprint (a human's when it has no race data) times its size k: the original's <c>getRadius</c>, which its
+    /// avoidance circle takes (docs/game/pathfinding.md "Bodies in the way"), so a young Bonedog counts less than its race's 10.
     /// </summary>
-    static float Footprint(CharacterCold? cold) => cold?.FootprintRadius > 0 ? cold.FootprintRadius : CombatTuning.DefaultFootprint;
+    static float Footprint(CharacterCold? cold) =>
+        (cold?.FootprintRadius > 0 ? cold.FootprintRadius : CombatTuning.DefaultFootprint) * (cold?.Medical?.ScaleK ?? 1);
 
     /// <summary>
     /// How far a character stepped to <paramref name="at"/> is put out of the standing bodies among its separation neighbours (partition-safe: the
@@ -2713,7 +2945,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// <summary>
     /// The velocity a character steps by without the part of it into a standing body it already touches (engine choice), so the ranks behind a
     /// blocked one do not press it into those in front and a crowd does not squash; what is left slides it round them. The bodies counted are
-    /// <see cref="Contact"/>'s.
+    /// <see cref="Contact"/>'s. A <paramref name="walker"/> blocked by one body head-on keeps at least <see cref="HeadOnSlide"/> of its drive along
+    /// that body's edge.
     /// </summary>
     static Vector2 Blocked(World world, CharacterCold cold, ref SeparationState near, Vector2 at, Vector2 drive, bool walker)
     {
@@ -2722,6 +2955,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         var table = world.Characters;
         var all = table.Previous;
         float mine = BodyRadius(cold);
+        var wanted = drive;
+        int blocking = 0;
 
         for (int k = 0; k < near.Count; k++)
         {
@@ -2737,10 +2972,27 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
 
             var normal = d / len;
             float into = -Vector2.Dot(drive, normal);
-            if (into > 0) drive += normal * into;
+            if (into <= 0) continue;
+
+            drive += normal * into;
+            blocking++;
         }
 
-        return drive;
+        return blocking == 1 && walker ? HeadOn(wanted, drive) : drive;
+    }
+
+    /// <summary>
+    /// The drive left to a walker blocked by one body (<see cref="Blocked"/>), kept at <see cref="HeadOnSlide"/> of the <paramref name="wanted"/>
+    /// one at least, on the side it has (a quarter turn when it has none). Head-on nothing is left along the body's edge to slide it round, so
+    /// without this it could stand behind one standing on its line for good.
+    /// </summary>
+    static Vector2 HeadOn(Vector2 wanted, Vector2 rest)
+    {
+        float least = HeadOnSlide * wanted.Length();
+        if (rest.LengthSquared() >= least * least) return rest;
+
+        var side = rest.LengthSquared() > 1e-8f ? Vector2.Normalize(rest) : Vector2.Normalize(new Vector2(-wanted.Y, wanted.X));
+        return side * least;
     }
 
     /// <summary>

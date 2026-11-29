@@ -82,7 +82,7 @@ sealed class PresetNamingDialog(SettingsMenu menu)
     }
 
     /// <summary>
-    /// Saves the look under the name typed, unless it is empty or a built-in preset's.
+    /// Saves the look under the name typed, unless it is empty or the name of a look that is not the player's (a built-in one, a mod's).
     /// </summary>
     void Finish()
     {
@@ -93,7 +93,7 @@ sealed class PresetNamingDialog(SettingsMenu menu)
             return;
         }
 
-        if (IsBuiltInName(name))
+        if (menu.LookPresets.IsFixedName(name))
         {
             menu.Notice = $"{name} is a built-in preset: choose another name.";
             return;
@@ -104,19 +104,15 @@ sealed class PresetNamingDialog(SettingsMenu menu)
     }
 
     /// <summary>
-    /// Whether a name is Meitou's look or one of the example looks (case ignored).
-    /// </summary>
-    static bool IsBuiltInName(string name) =>
-        name.Equals(LookPresets.MeitouLook.Name, StringComparison.OrdinalIgnoreCase)
-        || LookPresets.ExampleLooks.Any(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>
-    /// The line naming the active look and how many of its settings were changed.
+    /// The line naming the active look, how many of its settings were changed, and what the preset leaves to its look.
     /// </summary>
     string LookSummary()
     {
         int changes = menu.LookPresets.LookChanges().Count;
         string suffix = changes > 0 ? $" with {changes} change{(changes == 1 ? "" : "s")}" : "";
-        return $"Your look as it is now: {menu.LookPresets.ActiveLook.Name}{suffix}. What it does not set keeps following Meitou.";
+        string name = menu.LookPresets.ActiveLook.Name;
+        return menu.LookPresets.FaithfulLook
+            ? Loc.Tr("Your look as it is now: {1}{2}. What it does not set stays as the game ships it.", name, suffix)
+            : Loc.Tr("Your look as it is now: {1}{2}. What it does not set keeps following Meitou.", name, suffix);
     }
 }

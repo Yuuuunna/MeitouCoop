@@ -101,6 +101,22 @@ public sealed record GameplayRules
     /// </summary>
     public bool DropFromLoot { get; init; } = true;
     /// <summary>
+    /// Ranged attackers require line of sight to targets inside another building.
+    /// </summary>
+    public bool IndoorTargetsNeedSight { get; init; } = true;
+    /// <summary>
+    /// Builders name the specific missing materials when stalled on a construction site.
+    /// </summary>
+    public bool MissingMaterialsFix { get; init; } = true;
+    /// <summary>
+    /// Builders fetch all remaining required materials they can carry from storage.
+    /// </summary>
+    public bool FetchAllFix { get; init; } = true;
+    /// <summary>
+    /// Freed slaves end obedience to their former owner instead of returning to cages.
+    /// </summary>
+    public bool FreedSlaveFix { get; init; } = true;
+    /// <summary>
     /// Cage guards spare captives of their own faction when the authority enables the optional rule.
     /// </summary>
     public bool CagesSpareOwn { get; init; }
@@ -179,6 +195,10 @@ public sealed record GameplayRules
             BagSearchFix = world.BagSearchFix,
             CounterTalk = world.CounterTalk,
             DropFromLoot = world.DropFromLoot,
+            IndoorTargetsNeedSight = combat?.IndoorTargetsNeedSight ?? true,
+            MissingMaterialsFix = world.MissingMaterialsFix,
+            FetchAllFix = world.FetchAllFix,
+            FreedSlaveFix = world.FreedSlaveFix,
             CagesSpareOwn = captives?.Settings.SpareOwnFaction ?? false,
             AnimalsPickUp = world.SystemOf<PlayerSystem>()?.AnimalsPickUp ?? false,
             SquadSize = population?.Settings.SquadSizeMultiplier ?? 1,

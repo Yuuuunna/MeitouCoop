@@ -275,14 +275,32 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
     public void Act(World world, Partition part, EffectBuffer effects)
     {
         List<MedicalEvent>? events = null;
-        for (int i = part.Start; i < part.End; i++) ActOn(world, i, ref events);
+        for (int i = part.Start; i < part.End; i++) ActOn(world, i, ref events, effects);
+    }
+
+    /// <summary>
+    /// The effect of a part a worsening wound cut off in the tick (<see cref="Effect.Arg"/> the part, <see cref="Effect.Amount"/> 1 when the
+    /// character was conscious at the cut), committed by <see cref="Apply"/>.
+    /// </summary>
+    const int SeveredEffect = 1;
+
+    /// <summary>
+    /// Commits a part a worsening wound cut off (<see cref="SeveredEffect"/>): what every cut does (<see cref="LimbCut"/>), the limb's item dropping
+    /// (the wound tick <c>FUN_14064f5c0</c> severs with the item flag 1, <b>Verified</b> by decompile).
+    /// </summary>
+    public void Apply(World world, in Effect effect)
+    {
+        if (effect.Kind != SeveredEffect || world.Characters.Cold(effect.Target) is not { Medical: { } medical } cold) return;
+
+        var cut = new MedicalEvent(MedicalEventKind.PartSevered, effect.Arg) { Conscious = effect.Amount > 0 };
+        LimbCut.Apply(world, effect.Target, cold, medical, cut, _xp, limbDrops: true);
     }
 
     /// <summary>
     /// One character's body step: its medical tick with the context of the moment, its speeds, the XP of moving and sneaking, and the stops a
-    /// knockout or death makes. <paramref name="events"/> is the reused list of the medical events.
+    /// knockout or death makes; a part cut off goes to <paramref name="effects"/>. <paramref name="events"/> is the reused list of the medical events.
     /// </summary>
-    void ActOn(World world, int i, ref List<MedicalEvent>? events)
+    void ActOn(World world, int i, ref List<MedicalEvent>? events, EffectBuffer effects)
     {
         var table = world.Characters;
         var prev = table.Previous;
@@ -303,15 +321,9 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
         // The light level the stat multiplier's light term reads (the original's Character +0xd8, kept by the senses).
         medical.Light = world.Sight.Light(i);
 
-        // The load: inventory weight without a living owner's death items, plus carry person weight, against the strength the injuries leave
-        // (character-stats.md "Encumbrance and carrying"), with code mods' carry modifiers.
-        float load = cold.Inventory?.ContentWeight(world.Player.Held, skipDeath: !medical.Dead) ?? 0;
         bool carrying = !cold.Carrying.IsNone;
-        var carry = stats.CarryModifiersOrNull;
-        float encumbrance = load <= 0 && !carrying
-            ? 1
-            : Encumbrance.Factor(Constants, load, carrying, stats.Strength, medical.StatMultiplier(StatsEnumerated.Strength), carry);
-        var ctx = ContextOf(world, i, cold, medical, race, stats, in n, encumbrance, dt);
+        float encumbrance = EncumbranceOf(world, cold, medical, stats, carrying);
+        var ctx = ContextOf(world, i, cold, medical, race, stats, in n, encumbrance, dt: dt);
         cold.MedicalBudgetSeconds = 0;
 
         // The combat system's own context (hits) reads the encumbrance from the fighter, so it matches the one used here.
@@ -343,6 +355,7 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
                 if (cold.InSomething != Locks.HeldState.Bed) TaskStart.Stand(table, i);   // one in a bed stays in it
                 n.Velocity = Vector3.Zero;
             }
+            else if (e.Kind == MedicalEventKind.PartSevered) effects.Emit(i, i, SeveredEffect, e.Conscious ? 1 : 0, arg: e.Part);
         }
     }
 
@@ -399,10 +412,11 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
     /// The medical context of one character's step.
     /// </summary>
     MedicalContext ContextOf(
-        World world, int i, CharacterCold cold, MedicalState medical, RaceData race, CharacterStats stats, in CharacterHot n,
-        float encumbrance, float dt)
+        World world, int i, CharacterCold cold, MedicalState medical, RaceData race, CharacterStats stats, in CharacterHot n, float encumbrance,
+        bool readOnly = false, float dt = 0)
     {
         var (bed, bedFactor) = BedOf(world, cold, in n);
+        bool idle = readOnly ? IdleOf(world, cold, medical, in n) : AmIdle(world, cold, medical, in n);
         return new MedicalContext(Constants, Options, race)
         {
             EncumbranceFactor = encumbrance,
@@ -423,11 +437,11 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
             GetUpUnasked = i < _unasked.Length && _unasked[i],
             Still = Still(cold, in n),
             UseHungerRate = UseHungerRate(cold, in n),
-            Idle = AmIdle(world, cold, medical, in n),
+            Idle = idle,
             BudgetSeconds = cold.MedicalBudgetSeconds,
-            PauseHunger = world.HungerActivity.IsPaused(i, cold),
-            HungerSeconds = world.HungerActivity.ElapsedSeconds(world, i, cold, dt),
-            Needs = world.NeedRateFilters.Active ? world : null,
+            PauseHunger = !readOnly && world.HungerActivity.IsPaused(i, cold),
+            HungerSeconds = readOnly ? 0 : world.HungerActivity.ElapsedSeconds(world, i, cold, dt),
+            Needs = !readOnly && world.NeedRateFilters.Active ? world : null,
             NeedsOf = world.Characters.IdOf(i),
         };
     }
@@ -528,10 +542,21 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
     /// </summary>
     static bool AmIdle(World world, CharacterCold cold, MedicalState medical, in CharacterHot n)
     {
-        if (!medical.Incapacitated)
-            cold.AmIdle = Still(cold, in n) && n.Task == (byte)CharacterTask.Idle && !CharacterFacts.GettingUp(cold, world.Tick);
+        if (!medical.Incapacitated) cold.AmIdle = IdleNow(world, cold, in n);
         return cold.AmIdle;
     }
+
+    /// <summary>
+    /// <see cref="AmIdle"/> without keeping the result: an incapacitated character's kept flag, else whether it is idle now.
+    /// </summary>
+    static bool IdleOf(World world, CharacterCold cold, MedicalState medical, in CharacterHot n) =>
+        medical.Incapacitated ? cold.AmIdle : IdleNow(world, cold, in n);
+
+    /// <summary>
+    /// Whether a character is idle now: still, with no task, and not getting up.
+    /// </summary>
+    static bool IdleNow(World world, CharacterCold cold, in CharacterHot n) =>
+        Still(cold, in n) && n.Task == (byte)CharacterTask.Idle && !CharacterFacts.GettingUp(cold, world.Tick);
 
     /// <summary>
     /// The top speed S as a recompute would make it now (<c>FUN_140886460</c>, docs/game/pathfinding.md "Speed and orders"): the run speed, in
@@ -580,6 +605,33 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
         float rate = fists ? 1 - (cold.Fighter?.EncumbranceFactor ?? 1)
             : _xp.WeaponWeightStrengthFactor(Combat.CombatSystem.HandWeight(cold), stats.Strength, medical.StatMultiplier(StatsEnumerated.Strength));
         return x with { StrengthXp = rate, Fighting = true, Fists = fists };
+    }
+
+    /// <summary>
+    /// Read-only raw extended HUD numbers (before <see cref="WithCombatMode"/>) for a published character, so an inspected NPC or a freshly loaded
+    /// save still shows live values while paused without mutating simulation state or firing code-mod need-rate filters outside the body step.
+    /// </summary>
+    internal ExtendedStats ExtendedFor(World world, int i, CharacterCold cold, MedicalState medical, RaceData race, CharacterStats stats,
+        in CharacterHot hot)
+    {
+        bool carrying = !cold.Carrying.IsNone;
+        float encumbrance = EncumbranceOf(world, cold, medical, stats, carrying);
+        float speed = cold.StatsTopSpeed ?? cold.TopSpeedNow ?? TopSpeedNow(world, i, cold, race, stats, medical, encumbrance);
+        var ctx = ContextOf(world, i, cold, medical, race, stats, in hot, encumbrance, readOnly: true);
+        return ExtendedOf(cold, stats, race, medical, speed, encumbrance, in ctx, carrying);
+    }
+
+    /// <summary>
+    /// The encumbrance factor: inventory weight without a living owner's death items, plus carry person weight, against the strength the injuries
+    /// leave (character-stats.md "Encumbrance and carrying"), with code mods' carry modifiers.
+    /// </summary>
+    float EncumbranceOf(World world, CharacterCold cold, MedicalState medical, CharacterStats stats, bool carrying)
+    {
+        float load = cold.Inventory?.ContentWeight(world.Player.Held, skipDeath: !medical.Dead) ?? 0;
+        if (load <= 0 && !carrying) return 1;
+
+        float strengthMult = medical.StatMultiplier(StatsEnumerated.Strength);
+        return Encumbrance.Factor(Constants, load, carrying, stats.Strength, strengthMult, stats.CarryModifiersOrNull);
     }
 
     /// <summary>

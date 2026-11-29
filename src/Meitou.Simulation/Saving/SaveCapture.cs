@@ -150,7 +150,6 @@ public static partial class SaveCapture
 
         var factionsPopulation = world.SystemOf<PopulationSystem>();
         factionsPopulation?.CaptureProsperity(world);
-        AddFreshFactions(builder, data);
         WriteFactionsAndTowns(builder, world, data, loaded, factionsPopulation);
         var (outposts, buildings, campItems) = WriteBuildings(builder, world, data, options, loaded);
         s_memoryPass.TownHands = TownHands(game, data, outposts);
@@ -170,6 +169,7 @@ public static partial class SaveCapture
 
         options.HandlesWritten?.Invoke(s_memoryPass?.Handles ?? []);
         game.LastingIds = world.LastingIds.Write(game, s_memoryPass?.ColdHandles ?? []);
+        WriteMemories(game);
         FinishCapture(world, game);
 
         // Last, as the variables keep their data string ids, whose numbers no later record may count from.
@@ -211,6 +211,7 @@ public static partial class SaveCapture
     static void WriteFactionsAndTowns(SaveBuilder builder, World world, PopulationData data, LoadedSave? loaded, PopulationSystem? population)
     {
         var game = builder.Game;
+        if (loaded is not null) AddMissingFactions(builder, data, world, population);
         UpdateFactions(game, data, loaded, world, population);
         WriteKnownFactions(game, data, world.Player);
         WriteTownKnowledge(builder, data, world.Player);
@@ -363,6 +364,11 @@ public static partial class SaveCapture
         /// </summary>
         public readonly List<(FcsRecord State, CharacterCold Partner)> KeptCarries = [];
         /// <summary>
+        /// The saved carry links not yet relinked (<see cref="SavedCharacterLink.CarryPartner"/>): written back only while the partner still exists
+        /// in the save.
+        /// </summary>
+        public readonly List<(FcsRecord State, Hand Partner)> PendingCarries = [];
+        /// <summary>
         /// The orders whose target character's handle is written once every character has one: the AI record, the key prefix and the target.
         /// </summary>
         public readonly List<(FcsRecord Record, string Prefix, CharacterId Target)> OrderTargets = [];
@@ -456,7 +462,7 @@ public static partial class SaveCapture
     /// Writes what the capture held back once every character has a handle: the squads' memories, the carry links, the slaves' owners, the orders'
     /// targets and the items' owners.
     /// </summary>
-    static void WriteMemories()
+    static void WriteMemories(SaveGame game)
     {
         if (s_memoryPass is not { } pass) return;
 
@@ -469,6 +475,7 @@ public static partial class SaveCapture
             WriteCarryPartner(state, pass.Handles.TryGetValue(partner, out var hand) ? hand : Hand.Null);
         foreach (var (state, partner) in pass.KeptCarries)
             WriteCarryPartner(state, pass.ColdHandles.TryGetValue(partner, out var kept) ? kept : Hand.Null);
+        WritePendingCarries(game, pass);
 
         // The slaves' owners (FUN_1406280a0 writes the owner handle, character +0x328, under `slaver`); one not saved leaves the keys as written.
         foreach (var (state, owner) in pass.Slavers)
@@ -491,6 +498,24 @@ public static partial class SaveCapture
         {
             if (item.Written is { } record && pass.Handles.TryGetValue(owner, out var hand)) hand.Write(record, "ownedby");
         }
+    }
+
+    /// <summary>
+    /// The saved carry links not yet relinked: each keeps its partner's handle while that character is in the save, else is cleared.
+    /// </summary>
+    static void WritePendingCarries(SaveGame game, MemoryPass pass)
+    {
+        if (pass.PendingCarries.Count == 0) return;
+
+        var present = new HashSet<(int C, int Cs, int I, int S)>();
+        foreach (var platoon in game.Platoons)
+        {
+            foreach (var character in platoon.Characters)
+                present.Add((character.Handle.C, character.Handle.Cs, character.Handle.I, character.Handle.S));
+        }
+
+        foreach (var (state, partner) in pass.PendingCarries)
+            WriteCarryPartner(state, present.Contains((partner.C, partner.Cs, partner.I, partner.S)) ? partner : Hand.Null);
     }
 
     /// <summary>
@@ -518,20 +543,44 @@ public static partial class SaveCapture
     /// </summary>
     static void AddFreshFactions(SaveBuilder builder, PopulationData data)
     {
+        for (int a = 0; a < data.Factions.Count; a++) AddFaction(builder, data, a, 1000);
+    }
+
+    /// <summary>
+    /// Adds to a loaded save each faction of the data it lacks, as a new save has it (<see cref="AddFaction"/>): one a mod enabled since the save
+    /// was made adds. Without its GAMESTATE_FACTION the faction's own relations were never written and went back to its FACTION values at every
+    /// load, while the other factions' tables kept their side (docs/formats/save.md "Faction trust, war flags, bed rent and turrets").
+    /// </summary>
+    static void AddMissingFactions(SaveBuilder builder, PopulationData data, World world, PopulationSystem? population)
+    {
+        var saved = builder.Game.Factions.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
         for (int a = 0; a < data.Factions.Count; a++)
         {
-            var f = data.Factions[a];
-            if (builder.Game.Factions.Any(existing => existing.Id == f.Id)) continue;
-            bool player = a == data.PlayerFaction;
-            var table = new List<SaveRelation>();
-            if (!player)
-            {
-                for (int b = 0; b < data.Factions.Count; b++)
-                    table.Add(new SaveRelation(data.Factions[b].Id, data.Relations.Get(a, b), 0, 0, data.Relations.AtWar(a, b)));
-            }
+            if (saved.Contains(data.Factions[a].Id)) continue;
 
-            builder.AddFaction(f.Id, f.Name, player, 1000, table, rank: data.Relations.Rank(a)).GlobalTrust = data.Relations.GlobalTrust(a);
+            float prosperity = population is null ? 1000 : (float)population.ProsperityOf(world, a);
+            AddFaction(builder, data, a, prosperity);
         }
+    }
+
+    /// <summary>
+    /// Adds faction <paramref name="a"/> with its live relation table and war flags (none for the player's), rank and global trust.
+    /// </summary>
+    static void AddFaction(SaveBuilder builder, PopulationData data, int a, float prosperity)
+    {
+        var f = data.Factions[a];
+        bool player = a == data.PlayerFaction;
+        var table = new List<SaveRelation>();
+        if (!player)
+        {
+            for (int b = 0; b < data.Factions.Count; b++)
+            {
+                table.Add(new SaveRelation(data.Factions[b].Id, data.Relations.Get(a, b), 0, 0, data.Relations.AtWar(a, b)));
+            }
+        }
+
+        var added = builder.AddFaction(f.Id, f.Name, player, prosperity, table, rank: data.Relations.Rank(a));
+        added.GlobalTrust = data.Relations.GlobalTrust(a);
     }
 
     /// <summary>
@@ -1041,12 +1090,14 @@ public static partial class SaveCapture
         HeldSave.Write(g, cold, isNew ? null : link, world.Fixtures, buildings);
 
         // Carrying or carried: the bool says which, the partner's handle is written once every character has one. A squad that left the world in a
-        // carry keeps its link (FUN_1404ff410 wrote the record before the destroy unlinked it).
+        // carry keeps its link (FUN_1404ff410 wrote the record before the destroy unlinked it); a saved carry not yet relinked keeps its handle too.
         var partner = cold.Carrying.IsNone ? cold.CarriedBy : cold.Carrying;
         bool keptCarrier = partner.IsNone && cold.CarryRelink is not null && cold.CarryRelinkIsCarrier;
-        g.Bools["carrying"] = !cold.Carrying.IsNone || keptCarrier;
+        var pending = partner.IsNone && cold.CarryRelink is null && !isNew && link is { CarryPartner.IsNull: false } ? link : null;
+        g.Bools["carrying"] = !cold.Carrying.IsNone || keptCarrier || pending is { CarryIsCarrier: true };
         if (!partner.IsNone) s_memoryPass?.Carries.Add((g, partner));
         else if (cold.CarryRelink is { } kept && s_memoryPass is { } keptPass) keptPass.KeptCarries.Add((g, kept));
+        else if (pending is not null && s_memoryPass is { } pendingPass) pendingPass.PendingCarries.Add((g, pending.CarryPartner));
         else Hand.Null.Write(g, "carrying");
 
         // A world without ragdolls (headless) keeps what was read; a stale pose is not used where the character no longer lies.
@@ -1263,6 +1314,8 @@ public static partial class SaveCapture
             // left (FUN_140372ef0 writes the unloaded platoon's mover place, FUN_14036bad0 its records as they are).
             if (p is { State: PlatoonState.Unloaded } && Vector2.DistanceSquared(p.Position, sp.Anchor) > 1) platoon.Position = Ground(world, p.Position);
             if (p is not null) platoon.Money = (int)Math.Clamp(squad?.Money ?? p.Money, int.MinValue, int.MaxValue);
+            if (p is not null) WritePlatoonFaction(platoon, data, p.Faction);
+
             // `imprisoned` as it was at the platoon's last unload, else the save's value (FUN_1407ef4b0).
             if (p is not null && (p.Imprisoned || platoon.Record.Bools.ContainsKey("imprisoned"))) platoon.Record.Bools["imprisoned"] = p.Imprisoned;
             if (p is not null && (p.Dead || platoon.Record.Bools.ContainsKey("dead"))) platoon.Record.Bools["dead"] = p.Dead;   // +0x1f0
@@ -1291,7 +1344,36 @@ public static partial class SaveCapture
     }
 
     /// <summary>
-    /// A save's platoon whose saved home is a house the player has bought since: the purchase moved it out (<see cref="Ai.AiSystem.Evict"/>, again at
+    /// A save's platoon whose faction changed since the load (a code mod's defection, <see cref="Factions.Defection.DefectSquad"/>): its
+    /// <c>faction stringID</c> and <c>faction name</c> the live faction's, so the next load reads it back. A record naming a faction the data does
+    /// not have, or the same one, is left as it was.
+    /// </summary>
+    static void WritePlatoonFaction(SavePlatoon platoon, PopulationData data, int faction)
+    {
+        if (faction < 0 || faction >= data.Factions.Count) return;
+        int saved = data.FactionIndex(platoon.FactionId);
+        if (saved < 0 || saved == faction) return;
+
+        platoon.FactionId = data.Factions[faction].Id;
+        platoon.Record.Strings["faction name"] = data.Factions[faction].Name;
+    }
+
+    /// <summary>
+    /// A save's character whose faction changed since the load (a code mod's defection, <see cref="Factions.Defection"/>): its
+    /// <c>owner faction ID</c> the live faction's, which the loader reads back. One naming a faction the data does not have, or the same one, is
+    /// left as it was.
+    /// </summary>
+    static void WriteOwnerFaction(SaveCharacter sc, PopulationData data, int faction)
+    {
+        if (faction < 0 || faction >= data.Factions.Count || sc.GameState is not { } state) return;
+        int saved = data.FactionIndex(sc.OwnerFactionId);
+        if (saved < 0 || saved == faction) return;
+
+        state.Strings["owner faction ID"] = data.Factions[faction].Id;
+    }
+
+    /// <summary>
+    /// A save's platoon whose saved home is a house the player has bought or taken over since: the purchase moved it out (<see cref="Ai.AiSystem.Evict"/>, again at
     /// each load), so it is written as the original's purchase leaves it (<b>Observed</b>, ShopCounterSold, docs/formats/save.md "NPC platoons"):
     /// <c>homebuilding</c> its new home, else the null handle; that entry of its owned list (<c>owned stuff count</c>, <c>owned&lt;k&gt;</c>) replaced
     /// by the new home, else dropped; <c>persistent</c> false when it has no home. <c>is resident</c>, <c>sqt</c> and <c>hometown</c> stay.
@@ -1299,7 +1381,7 @@ public static partial class SaveCapture
     static void WriteMovedOut(SaveGame game, World world, PopulationData data, FcsRecord record, SavedPlatoon sp, Platoon p, Squad? squad)
     {
         if ((uint)p.Origin >= (uint)data.Sites.Count || SavedCharacters.SavedHome(world, sp, data.Sites[p.Origin]) is not { } old) return;
-        if (!world.Fixtures.IsEmptied(old.Key)) return;
+        if (!world.Fixtures.IsEmptied(old.Key) && !world.Fixtures.IsTakenOver(old.Key)) return;
 
         var oldHand = Hand.Read(record, "homebuilding");
         var home = squad is not null ? squad.HomeBuilding : p.Stored?.HomeBuilding;
@@ -1462,11 +1544,13 @@ public static partial class SaveCapture
             {
                 WriteCharacter(builder, world, data, options, clock, buildings, races, platoon, sc, m.Live, sc.OwnerFactionId,
                     squad?.Leader == m.Live, orders: false);
+                if (table.TryResolveNext(m.Live, out int liveSlot)) WriteOwnerFaction(sc, data, table.Cold(liveSlot)?.Faction ?? -1);
             }
             else if (m.Cold is { } left && m.Position is { } leftAt)
             {
                 WriteCharacter(builder, world, data, options, clock, buildings, races, platoon, sc, left, leftAt, m.Yaw, CharacterId.None,
                     sc.OwnerFactionId, m.Leader, orders: false);
+                WriteOwnerFaction(sc, data, left.Faction);
             }
             else if (m.Position is { } at)
             {
@@ -2299,7 +2383,6 @@ public static partial class SaveCapture
     /// </summary>
     static SaveGame FinishCapture(World world, SaveGame game)
     {
-        WriteMemories();
         EntitySave.Capture(world, game);
         if (world.Players.RequiresExplicitControl)
         {

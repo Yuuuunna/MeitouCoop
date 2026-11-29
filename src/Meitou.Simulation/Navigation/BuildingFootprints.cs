@@ -23,10 +23,16 @@ public sealed record BuildingFootprint(Vector2[] Hull, float YMin, float YMax)
     public IReadOnlyList<Vector2[]> Shapes { get; init; } = [];
 
     /// <summary>
-    /// The collision shapes' triangles (three corners each, same space as <see cref="Hull"/> with height): what a placement inside a building tests
-    /// in 3D against the ghost (<c>PlacementCheck</c>).
+    /// The collision shapes' triangles (three corners each, same space as <see cref="Hull"/> with height): what a placement ghost's footprint is
+    /// tested against in 3D (<c>PlacementCheck</c>).
     /// </summary>
     public Vector3[] Triangles { get; init; } = [];
+
+    /// <summary>
+    /// The solid shapes (boxes, capsules, convex hulls; PhysX fills them, where a triangle mesh is only its surface): each one's first corner in
+    /// <see cref="Triangles"/> and how many corners it has.
+    /// </summary>
+    public IReadOnlyList<(int Start, int Count)> Solids { get; init; } = [];
 
     /// <summary>
     /// The smallest box (X, Z) round <see cref="Hull"/>.
@@ -450,6 +456,7 @@ public sealed class BuildingFootprints
         var points = new List<Vector3>();
         var shapes = new List<Vector2[]>();
         var triangles = new List<Vector3>();
+        var solids = new List<(int Start, int Count)>();
         foreach (var mesh in WorldObjectLayout.Building(_db, building, "footprint", Vector3.Zero, Quaternion.Identity, new BuildingState()))
         {
             string path = mesh.Source.GetPath("xml collision");
@@ -458,6 +465,7 @@ public sealed class BuildingFootprints
             foreach (var shape in prepared.Shapes)
             {
                 foreach (var v in shape.Vertices) points.Add(v * scale);
+                if (shape.IsConvex) solids.Add((triangles.Count, shape.Indices.Length));
                 foreach (int i in shape.Indices) triangles.Add(shape.Vertices[i] * scale);
                 if (shape.Vertices.Length >= 3
                         && NavGeometry.Footprint([.. shape.Vertices.Select(v => v * scale)], 0, 0, 0).Polygon is { Length: >= 3 } own)
@@ -472,6 +480,7 @@ public sealed class BuildingFootprints
         {
             Shapes = shapes,
             Triangles = [.. triangles],
+            Solids = solids,
         };
     }
 
@@ -649,8 +658,15 @@ public sealed class BuildingFootprints
     }
 
     /// <summary>
-    /// The footprints (those already read; the others are being read) of the level data's buildings with a placement within <paramref name = "radius"/>
-    /// of <paramref name = "centre"/> (X, Z).
+    /// The level data's building placements of <paramref name="zone"/>'s file, wherever in the world each stands (the agent control channel finds a
+    /// building by the zone its key names).
+    /// </summary>
+    public IEnumerable<BuildingPlacement> PlacementsIn(ZoneCoordinate zone) =>
+        Index().TryGetValue(zone, out var list) ? list.Where(b => !b.TargetsZoneRecord && b.Position != Vector3.Zero) : [];
+
+    /// <summary>
+    /// The footprints (those already read; the others are being read) of the level data's buildings with a placement within <paramref name="radius"/>
+    /// of <paramref name="centre"/> (X, Z).
     /// </summary>
     public IEnumerable<PlacedFootprint> StaticAround(Vector2 centre, float radius)
     {

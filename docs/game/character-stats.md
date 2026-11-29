@@ -237,7 +237,10 @@ Death: vital h-s<-M, blood<=-capacity or hunger<=0. Preserve KO/coma/death disti
 **Verified** (decompile: `FUN_14064f300` blow, `FUN_14064f5c0` tick, `FUN_14064edc0` sever, `FUN_140644980` leg KO, `FUN_1409b1c10` roll):
 - A destroyed part that is not vital is cut off: a blow needs h-s+rig < -M, a tick h-s < -M (a worsening wound). A vital part kills instead.
 - Blow: Dismemberment >= Rare, a stats object, limb original or crushed. Tick: Frequent only, limb original only. A prosthetic is never cut off.
-- Sever: the part becomes a stump; blood -= (5 + 25 x U) after the KO below (the roll `FUN_1409b1c80(5, 30)`); toughness XP 300; LOST_LEG / LOST_ARM dialogue.
+- Sever: the part becomes a stump; blood -= (5 + 25 x U) after the KO below (the roll `FUN_1409b1c80(5, 30)`); toughness XP 300; LOST_LEG / LOST_ARM dialogue
+  (0x46 / 0x47 through the cut-in `FUN_140685730`, before the KO below: [dialogue](dialogue.md)). All of it is the sever's own, so every way a limb comes off
+  gets it: the blow `FUN_14064f300`, the wound tick `FUN_14064f5c0` and the rack `FUN_14029af90` (the limb item drops), the bite `FUN_140650370` (it does not).
+  Meitou: `LimbCut`, called on each path's `PartSevered` event.
 - **A leg going down in posture 0** (`PS_NORMAL`: conscious, not staying low, not crawling) knocks the character out for **3 s** of medical time,
   whether it is cut off, crushed, worn through or under the KO point. The collapse check `FUN_140649320` sets the crippled flag for a part at stage > 0 whose
   `collapse part` has a leg bit (stage of a leg, `FUN_140644450`: a stump 1, crushed or h - s under -M 2, h - s + b under the KO point 2), and when
@@ -255,7 +258,7 @@ Death: vital h-s<-M, blood<=-capacity or hunger<=0. Preserve KO/coma/death disti
   Meitou: `MedicalState.KoBlood`, used by `PutDownKoSeconds` ([carry-loot](carry-loot.md)).
 - The KO toughness XP (`FUN_1408c6720`) is paid only on the vital-part branch of `FUN_14064f300`, not for a leg or blood KO (**Verified**).
   Meitou pays it for every KO event: a gap.
-- **Unknown**: the notify codes 0x46 (leg) and 0x47 (arm) and vtable slot 0x410 that `FUN_14064edc0` calls; the fifth argument of
+- **Unknown**: vtable slot 0x410 that `FUN_14064edc0` calls after a leg's line; the fifth argument of
   `FUN_14064f300` (a blow is taken to sever under the setting rule).
 - Meitou: `MedicalState.ApplyHit`, `CheckPart`, `Sever`, `LegCollapse` (after a blow, the tick's part loop and a bite; `LegLossKoSeconds`), the posture of the last
   tick's end (`Standing` then; not saved, the live `Standing` before the first tick).
@@ -318,10 +321,9 @@ skill x 0.8 when treating oneself and q = min(skill, kit quality):
 - **Kitless.** `Task_FirstAid` (`FUN_1403563a0`) skips the kit search when the medic is not the player's and the patient is
   imprisoned (+0x2f8 == 2) or a chained slave of the medic's faction (`FUN_14032e2a0`: +0x320 chained, +0x330 != 11, slave owner
   +0x1a0 → +0xe0). Without a kit, wounds close with quality 5, parts (organic or robotic) are bandaged 1 HP a second in part order as with a kit, the next only
-  once one is full (no `medic speed mult`, no skill; **Verified** `FUN_140649a00`), nothing drains. Other NPCs still need a kit. Who goes to a prisoner: [Medic jobs](ai-tasks.md#medic-jobs). Meitou: the imprisoned case (`FirstAidSystem.Apply`), ended
+  once one is full (no `medic speed mult`, no skill; **Verified** `FUN_140649a00`), nothing drains. Other NPCs still need a kit. Who goes to a prisoner: [Medic jobs](ai-tasks.md#medic-jobs). Meitou: both cases (`FirstAidSystem.Apply`, `OwnedChained`), ended
   as with a kit once the room left is under `Done` (healing turns bandage into flesh, so float dust otherwise reopened a sliver every update and a guard treated a fully
-  bandaged prisoner for ever: **Observed**, Rebirth Slave Shop prisoner, original save); chained
-  slaves are not modelled.
+  bandaged prisoner for ever: **Observed**, Rebirth Slave Shop prisoner, original save).
 - **Letting a friend out** (**Verified**, decompile of `FUN_1403563a0`, `FUN_14033c5a0`, `FUN_140330600`, `FUN_1407923d0`; vtable of `Task_FirstAid` at
   `1416bfa38` read from `kenshi_x64.exe`): the treatment step (slot +0x30 `FUN_14033c5a0`) reports done on the second update since the task's start (flag `+0x78`, cleared only by
   the start `FUN_14034ecf0`) on which no wound is open (`FUN_14064d800` 1) and the bandaging pass leaves no part short of full (`FUN_140649a00` 1). Then the update ends the task and, when the patient is not the medic, the medic's faction has no player flag (`+0x250`), the
@@ -345,7 +347,7 @@ skill x 0.8 when treating oneself and q = min(skill, kit quality):
   by q x 0.01 x dt; it is recomputed every medical tick, so Meitou leaves it out.
 - **dt** (**Verified**, `FUN_1405cf130`): the task update gets the character's update time `+0xc4` = the scaled frame time `DAT_142133794` (0.01 when not positive) plus the time summed while the character was not visited (`+0xc0`, cleared), passed on by `FUN_1403563a0`; so its long run is the scaled frame time once, without the medical clock's extra visits ([Time](#time)). Meitou: `FirstAidSystem.Apply`, `MedicalState.CloseWound` / `Treat`, `dt = TickSeconds`.
 
-**Observed** (`wade`, player Metaru's MEDICAL_STATE): injured parts have flesh + bandage ≈100,
+**Observed** (a save's player character, its MEDICAL_STATE): injured parts have flesh + bandage ≈100,
 stun0 and bleeding0; the wounds are already treated. First Aid has nothing left to bandage;
 the HUD's yellow layer shows the treated damage awaiting passive recovery.
 
@@ -762,7 +764,7 @@ constant bytes):
   lerp(level x 0.01, X, X 1).
 - `overall mult` is looked up and discarded.
 
-**Observed**: METARU's Scout Legs (`level` 0, `quality` 95) give legs of 50 HP, the low end of 50/150. Crafted limbs
+**Observed**: a save's Scout Legs (`level` 0, `quality` 95) give legs of 50 HP, the low end of 50/150. Crafted limbs
 take the bench's grade roll ([buildings-production](buildings-production.md)), shop limbs the template's `robotics levels`
 spread ([economy](economy.md) 9.1).
 
@@ -802,7 +804,9 @@ replaced, 3 crushed) and the fitted item (holder `FUN_1400cd3f0`; **Verified** b
 | legs | `athletics mult`, `stealth mult` | 17, 16 |
 
 Part HP is `HP` to `HP 1` by quality (level x 0.01), rounded to the nearest 5, half up (**Verified**, `FUN_1400ce2d0` -> `FUN_1409b2310` with 5; 70..200 at level 95 gives 195).
-A race switched in the character creator keeps the prosthetics fitted at the start (Meitou, #360).
+A race switched in the character creator (`setRace` -> `FUN_14064dd10`, **Verified** by decompile) rebuilds the parts fresh from the new race's
+`combat anatomy` and keeps the 4-slot limb table: a stump or crushed limb stays so, a fitted prosthetic is fitted again; `starting health` is not
+applied again. Meitou: `CharacterEditing.CarryLimbs` (#360, #1491: Rock Bottom's left-arm stump had come back as a healing arm on a skeleton).
 
 ### Races
 

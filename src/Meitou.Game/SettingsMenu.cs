@@ -10,6 +10,7 @@ using Meitou.Game.Rendering.Overlays;
 using Meitou.Game.Rendering.Post;
 using Meitou.Game.Rendering.Terrain;
 using Meitou.Game.Settings;
+using Meitou.Game.Ui;
 using Meitou.Modding;
 using Meitou.Simulation.Session;
 
@@ -60,6 +61,14 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// </summary>
     internal static readonly string[] GraphicsPages =
         ["Lighting", "Water & reflections", "Terrain", "Vegetation", "Objects", "Characters", "Sky & weather", "Colour", "Post FX", "Interface"];
+    /// <summary>
+    /// The name mods give each Graphics tab (<see cref="SettingAttribute.Tab"/>), in <see cref="GraphicsPages"/>' order.
+    /// </summary>
+    internal static readonly GraphicsTab[] GraphicsTabs =
+    [
+        GraphicsTab.Lighting, GraphicsTab.Water, GraphicsTab.Terrain, GraphicsTab.Vegetation, GraphicsTab.Objects, GraphicsTab.Characters,
+        GraphicsTab.Sky, GraphicsTab.Colour, GraphicsTab.PostFx, GraphicsTab.Interface,
+    ];
     /// <summary>
     /// The Metal-only switch between the two trees of Metal display settings: with it on the upscaler (<see cref="MetalPresetSlider"/>,
     /// <see cref="MetalRenderScaleSlider"/>), off the render resolution (<see cref="MetalRenderResolutionSlider"/>,
@@ -194,6 +203,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// The look presets.
     /// </summary>
     internal LookPresets LookPresets => field ??= new(this);
+
+    /// <summary>
+    /// The code mods' settings that belong to the look, which the look presets hold and set.
+    /// </summary>
+    internal LookModSettings LookMods => field ??= new(() => ModSettings());
     /// <summary>
     /// The Graphics page's look and quality rows.
     /// </summary>
@@ -454,6 +468,12 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     public Action? MonitorChanged { get; init; }
 
     /// <summary>
+    /// The Graphics card row's choices: the names of the Vulkan devices the game can draw on (<see cref="Rendering.Gpu.Core.VulkanDevice.Candidates"/>);
+    /// null on a host without that setting.
+    /// </summary>
+    public Func<IReadOnlyList<string>>? GpuNames { get; init; }
+
+    /// <summary>
     /// Applies a new attackers-per-target setting to the running combat system.
     /// </summary>
     public Action<int?>? AttackSlotsChanged { get; init; }
@@ -472,6 +492,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// Applies the punch reach fix (<see cref="UserConfig.FixPunchReach"/>) to the running combat system.
     /// </summary>
     public Action<bool>? PunchReachChanged { get; init; }
+
+    /// <summary>
+    /// Applies the indoor shots fix (<see cref="UserConfig.FixIndoorShots"/>) to the running combat system.
+    /// </summary>
+    public Action<bool>? IndoorShotsChanged { get; init; }
 
     /// <summary>
     /// Applies the animal moves fix (<see cref="UserConfig.FixAnimalMoves"/>) to the running combat system.
@@ -512,6 +537,21 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// Applies the pick-up theft fix (<see cref="UserConfig.FixPickUpTheft"/>).
     /// </summary>
     public Action<bool>? PickUpTheftChanged { get; init; }
+
+    /// <summary>
+    /// Applies the missing-materials line fix (<see cref="UserConfig.FixMissingMaterials"/>).
+    /// </summary>
+    public Action<bool>? MissingMaterialsChanged { get; init; }
+
+    /// <summary>
+    /// Applies the builders' full fetch fix (<see cref="UserConfig.FixFetchAll"/>).
+    /// </summary>
+    public Action<bool>? FetchAllChanged { get; init; }
+
+    /// <summary>
+    /// Applies the freed-slave fix (<see cref="UserConfig.FixFreedSlaves"/>).
+    /// </summary>
+    public Action<bool>? FreedSlavesChanged { get; init; }
 
     /// <summary>
     /// Applies the shop counter talk reach (<see cref="UserConfig.CounterTalk"/>).
@@ -588,6 +628,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// </summary>
     public Func<IReadOnlyList<ModSettingsGroup>> ModSettings { get; init; } = () => [];
 
+    /// <summary>
+    /// The enabled mods' names and folders, in load order: where the look bar finds the look presets mods ship.
+    /// </summary>
+    public Func<IReadOnlyList<(string Name, string Folder)>> ModFolders { get; init; } = () => [];
+
     #endregion
 
     #region Rows
@@ -624,6 +669,15 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     internal const string MonitorHint =
         "The monitor the game starts and goes full screen on. Automatic: the one its window is on (on Wayland, the first monitor).";
     /// <summary>
+    /// The Graphics card row's name.
+    /// </summary>
+    internal const string GpuName = "Graphics card";
+    /// <summary>
+    /// The Graphics card row's hint (<see cref="UserConfig.Gpu"/>).
+    /// </summary>
+    internal const string GpuHint =
+        "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU.";
+    /// <summary>
     /// The highest monitor number the launcher offers: it cannot list the computer's monitors, the game's own row does.
     /// </summary>
     internal const int LauncherMonitors = 4;
@@ -648,7 +702,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// the game started with.
     /// </summary>
     static readonly HashSet<string> RestartKeys =
-        ["hdr", WorldFrame.TextureQualitySlider, WorldFrame.WaterGridSlider, WorldFrame.WaterOceanSlider];
+        ["hdr", "gpu", WorldFrame.TerrainTextureQualitySlider, WorldFrame.WaterGridSlider, WorldFrame.WaterOceanSlider];
     /// <summary>
     /// The value each restart setting had when its row was first built (the menu is made with the game).
     /// </summary>
@@ -690,7 +744,9 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         if (label is "VSync" or "Full screen" or MetalUseUpscalingSlider or MetalPresetSlider or MetalRenderScaleSlider or MetalRenderResolutionSlider
                 or MetalRetinaResolutionSlider or MetalUiResolutionSlider
             || WorldFrame.UpscalerSliders.Contains(label) || label is WorldFrame.DlssPresetSlider or WorldFrame.SmaaQualitySlider
-            || label == WorldFrame.FilteringSlider || label == WorldFrame.TextureQualitySlider) return "Display";
+            || label == WorldFrame.FilteringSlider
+            || label is WorldFrame.TextureQualitySlider or WorldFrame.CharacterTextureQualitySlider
+                or WorldFrame.TerrainTextureQualitySlider or WorldFrame.ObjectTextureQualitySlider) return "Display";
 
         return GraphicsSection(label, false);
     }
@@ -729,7 +785,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
                 or "Fog" or "Lit dust" or WorldFrame.WetWorldSwitch => "Sky & weather",
             "Tone map and grade" or "Adaptive exposure" or "Night grading" or "Dithering" => "Colour",
             "Heat haze" or WorldFrame.BloomSwitch or WorldFrame.DepthOfFieldSwitch or WorldFrame.CameraEffectsSwitch or WorldFrame.VignetteSwitch
-                or WorldFrame.FilmGrainSwitch => "Post FX",
+                or WorldFrame.FilmGrainSwitch or WorldFrame.LetterboxSwitch => "Post FX",
             "Skin" or "Character levels" or "Advanced materials" or "Blood on weapons and gear" or "Blood cells" or "Blood on surfaces"
                 or "Bolt tracers" or WorldFrame.MaterialHairSwitch or WorldFrame.MaterialClothSwitch or WorldFrame.MaterialSkinSwitch
                 or WorldFrame.MaterialEyesSwitch or WorldFrame.MaterialMetalSwitch or WorldFrame.MaterialPolishSwitch
@@ -758,7 +814,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             || WorldFrame.HighCloudSliders.Contains(label) || WorldFrame.ParticleSliders.Contains(label))
             return "Sky & weather";
         if (S("Tone map") || S("Hybrid") || S("Grading") || S("Night grading") || S("Adaptive exposure")) return "Colour";
-        if (S("Bloom") || S("Depth of field") || S("Heat haze") || S("Vignette") || S("Film grain")) return "Post FX";
+        if (S("Bloom") || S("Depth of field") || S("Heat haze") || S("Vignette") || S("Film grain") || S("Letterbox")) return "Post FX";
         if (label == WorldFrame.CharacterDistanceSlider) return "Characters";
 
         return "Objects";   // object, landmark and town distances, object LOD
@@ -885,7 +941,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
 
     /// <summary>
     /// Whether a Graphics switch has a row: not the techniques a choice stands for (<see cref="WorldFrame.ChoiceDrivenSwitches"/> but the two master
-    /// switches, when the choices exist: the Metal panel has none), nor one whose effect is off (<see cref="RowShown"/>).
+    /// switches, when the choices exist), nor one whose effect is off (<see cref="RowShown"/>).
     /// </summary>
     bool ShownSwitch(string label) =>
         !(WorldFrame.ChoiceDrivenSwitches.Contains(label) && label is not ("Ambient occlusion" or "Indirect light")
@@ -944,6 +1000,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             WorldFrame.DofApertureSlider or WorldFrame.CameraEffectsSwitch => SwitchOn(WorldFrame.DepthOfFieldSwitch),
             WorldFrame.VignetteStrengthSlider => SwitchOn(WorldFrame.VignetteSwitch),
             WorldFrame.GrainStrengthSlider => SwitchOn(WorldFrame.FilmGrainSwitch),
+            WorldFrame.LetterboxAspectSlider => SwitchOn(WorldFrame.LetterboxSwitch),
             _ => true,
         };
     }
@@ -1018,13 +1075,21 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// The rows shown: the search's results while it has a query, else the page's, the Display, Graphics and Advanced ones folded into features
     /// (on Display, the upscaler's and the HDR output's settings under their rows).
     /// </summary>
-    internal List<Entry> Entries()
+    internal List<Entry> Entries() => Search.Active ? Search.Results() : FoldedRows();
+
+    /// <summary>
+    /// The page's rows as it lists them: the Display, Graphics and Advanced ones folded into features, and after a Graphics tab's own the rows
+    /// mods put on it (<see cref="ModSettingsRows.TabRows"/>).
+    /// </summary>
+    List<Entry> FoldedRows()
     {
-        if (Search.Active) return Search.Results();
-
         var rows = PageRows(Page, GraphicsPage);
+        if (Page is not (0 or GraphicsPageIndex or AdvancedPageIndex)) return rows;
 
-        return Page is 0 or GraphicsPageIndex or AdvancedPageIndex ? Grouping.Grouped(rows) : rows;
+        rows = Grouping.Grouped(rows);
+        if (Page == GraphicsPageIndex) rows.AddRange(ModsPage.Settings.TabRows(GraphicsTabs[GraphicsPage]));
+
+        return rows;
     }
 
     /// <summary>
@@ -1152,6 +1217,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         result.Add(new(fps?.Name ?? "Frame limit", fps?.Description ?? "", Slider: fps is null ? frameLimit
             : frameLimit with { Min = fps.Min, Max = fps.Max, Text = fps.Text }, Raw: "fpsLimit"));
         if (MonitorNames is not null) result.Add(MonitorRow());
+        if (GpuNames is not null) result.Add(GpuRow(GpuNames()));
         result.Add(new("World tick alongside drawing", TickAheadHint, Choice: new(() => TickAheadChoices, () => (int)Config.TickAhead,
             i => Config.TickAhead = (TickAheadMode)i),
             Raw: "tickAhead"));
@@ -1180,6 +1246,34 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
 
         var choice = new Choice(() => options, () => Config.Monitor < options.Count ? Math.Max(Config.Monitor, 0) : 0, ChooseMonitor);
         return new(MonitorName, MonitorHint, Choice: choice, Raw: "monitor");
+    }
+
+    /// <summary>
+    /// The Graphics card row: Automatic, then the cards the game can draw on, by name; read at start-up.
+    /// </summary>
+    Entry GpuRow(IReadOnlyList<string> names)
+    {
+        var options = new List<string> { "Automatic" };
+        options.AddRange(names);
+
+        var choice = new Choice(() => options, () => GpuChoiceIndex(names, Config.Gpu), i => Config.Gpu = i <= 0 ? null : names[i - 1]);
+        return new(GpuName, GpuHint, Choice: choice, Raw: "gpu");
+    }
+
+    /// <summary>
+    /// The Graphics card row's position for the saved card: its place among <paramref name="names"/> after Automatic; 0 (Automatic) when none is saved
+    /// or it is no longer there.
+    /// </summary>
+    internal static int GpuChoiceIndex(IReadOnlyList<string> names, string? saved)
+    {
+        if (string.IsNullOrEmpty(saved)) return 0;
+
+        for (int i = 0; i < names.Count; i++)
+        {
+            if (names[i] == saved) return i + 1;
+        }
+
+        return 0;
     }
 
     /// <summary>
@@ -1761,32 +1855,45 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             GunnerFacingChanged?.Invoke(true);
             Config.FixPunchReach = true;
             PunchReachChanged?.Invoke(true);
+            Config.FixIndoorShots = true;
+            IndoorShotsChanged?.Invoke(true);
             Config.FixAnimalMoves = true;
             AnimalMovesChanged?.Invoke(true);
             Config.FixTurretAssault = true;
             TurretAssaultChanged?.Invoke(true);
-            Config.FixSeatBeds = true;
-            SeatBedsChanged?.Invoke(true);
-            Config.FixPickUpTheft = true;
-            PickUpTheftChanged?.Invoke(true);
-            Config.FixArrestChases = true;
-            Config.MaxFactionSize = Config.MaxSquadSize = Config.MaxSquads = null;
-            Config.FixPrisonPose = true;
-            PrisonPoseChanged?.Invoke(true);
-            Config.FixGround = true;
             Config.FixBenchFacing = true;
             BenchFacingChanged?.Invoke(true);
+            Config.FixSeatBeds = true;
+            SeatBedsChanged?.Invoke(true);
+            Config.FixPrisonPose = true;
+            PrisonPoseChanged?.Invoke(true);
             Config.FixCagedAnimals = true;
             CagedAnimalsChanged?.Invoke(true);
-            Config.FixRaidClocks = true;
-            Config.FixArrestLifts = true;
             Config.FixBagSearch = true;
             BagSearchChanged?.Invoke(true);
+            Config.FixPickUpTheft = true;
+            PickUpTheftChanged?.Invoke(true);
+            Config.FixMissingMaterials = true;
+            MissingMaterialsChanged?.Invoke(true);
+            Config.FixFetchAll = true;
+            FetchAllChanged?.Invoke(true);
+            Config.FixFreedSlaves = true;
+            FreedSlavesChanged?.Invoke(true);
+            Config.FixRaidClocks = true;
+            Config.FixArrestLifts = true;
+            Config.FixArrestChases = true;
+            Config.FixGround = true;
+            Config.MaxFactionSize = Config.MaxSquadSize = Config.MaxSquads = null;
             OffscreenChanged?.Invoke();
         }
         Config.FixHeadTurnBack = false;
+        Config.FixArmourClipping = Rendering.Characters.ArmourClipFix.Enabled = false;
         Config.KeepInfoPanel = true;
         Player.FixLockpickLabel = Config.FixLockpickLabel = true;
+        Player.FixBuildingWindowClear = Config.FixBuildingWindowClear = true;
+        Player.FixReplaceTargetWindow = Config.FixReplaceTargetWindow = true;
+        Config.Audio = new();
+        AudioChanged?.Invoke();
         Config.MuteCorpseFlies = false;
         Config.QuietCorpseFlies = false;
         Config.CorpseFlyRange = UserConfig.DefaultCorpseFlyRange;
@@ -1944,7 +2051,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     void DrawPage()
     {
         Canvas.Surface(Canvas.R(212, 56, 888, 34), "paper");
-        Canvas.Text(Search.Active ? "Search results" : Pages[Page], Canvas.R(224, 56, 864, 34), 18, new(20 / 255f, 8 / 255f, 6 / 255f, 1));
+        Canvas.Text(Search.Active ? "Search results" : Pages[Page], Canvas.R(224, 56, 864, 34), 18, PaperInk.On(Player));
         DrawFoldButtons();
         float top = 98;
 
@@ -1992,7 +2099,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     {
         if (Search.Active || Page is not (0 or GraphicsPageIndex)) return;
 
-        var rows = Grouping.Grouped(PageRows(Page, GraphicsPage));
+        var rows = FoldedRows();
         if (!rows.Any(r => r.Open is not null)) return;
 
         Canvas.FoldButtons(() =>

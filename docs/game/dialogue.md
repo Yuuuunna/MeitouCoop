@@ -162,6 +162,17 @@ The asleep test shifts the mask by the event's low five bits, so 43, 55, 56 and 
 (`DialogueSystem.SleepsThrough`, asleep as `CarrySystem.Asleep`): a sleeper fires no other event, is offered no Talk and opens no trade, so a
 shopkeeper in bed neither greets a customer nor trades (#582).
 
+**Attacked while talking** (`FUN_1406855c0`, **Verified**, decompile): `AI::underMeleeAttack` (`FUN_140999f00`, the target's fight off, getting up
+or not) and the shot handler (`FUN_140999d50`, fight off and not getting up) call it on the victim's dialogue with the attacker. When that runs a
+conversation (`+0x148` 0) whose event (`+0x188`) is none of 15, 16, 17, 24 and 66, it ends it (`FUN_140674830`) and fires 28
+SPEECH_INTERRUPTED_ATTACKED_BY_TARGET at the attacker when the attacker is the conversation's target (`+0x158`), else 29.
+Meitou: `DialogueSystem.SpeechInterrupted`, from `RetaliationSystem`'s alert (a shooter's first shot since its pick) and the landed blow and bolt
+hit; the running conversation is the open player conversation of its NPC or a bubble chain of its owner or of the speaker of its later lines. So
+Meitou's town stalker (order 165, `TownStalkers`, done once both are free of conversation) stops at its victim's first blow or bolt and its Self
+preservation answers. **Observed** in a headless probe of #1638's save: the United Heroes League's Hero Boss, given `patriot see neutral` (42268) at
+the reporter's skeleton and stalking it, said "What are you doing!?" at the skeleton's first bolt and attacked it; before, he stalked on until the
+bolts knocked him out.
+
 Event 1 starts a [player conversation](#player-conversation), using a stored `interrupt` DIALOGUE instead of the event-1 list when one
 is pending. Every other event starts an [ambient conversation](#ambient-conversations).
 
@@ -174,7 +185,9 @@ woke; 49 entering a town (no target); 50 squad broken (`FUN_1407a5be0`, on the p
 (move, follow, attack, talk tasks); 61-63 acid; 66 also from DA 56; 68 illegal player building; 73 town taken over; others from
 lock and prison code: 13 from `Task_PickLock`, `Task_CutShackles` and `Task_BruteForceShackles` (the freed character at the
 worker, when they differ); 31 `Contract_HiredAlly::vfunc_8` (betrayal); 36 the witness function and perception; 44 `FUN_140856f00`;
-70 / 71 losing a leg (limb slots 2, 3) / an arm (`FUN_14064edc0`, no target).
+70 / 71 losing a leg (limb slots 2, 3) / an arm (`FUN_14064edc0`, no target): fired inside the sever through the cut-in
+(`FUN_140685730`), before a leg's collapse knocks a standing character out, so the line is said (**Verified** by decompile). Meitou: `LimbCut`
+queues it for the next tick as a cut-in that takes the character as conscious when it was so at the cut.
 
 **Witnesses** (`FUN_140854d10`, **Observed**): a witness reacting to a crime fires an event at the criminal by the crime code
 (economy.md 11.2): Burglary 2 and Terrorism 7 → 43; Theft 3, Looting 10, Fencing 13 → 42, or 8 when the victim is in the witness's
@@ -596,7 +609,8 @@ me, 5 captor, 6 friendly, 7 defeated my squad, 8 I beat his squad, 9 killed my f
   stay (Meitou: `SquadMemory.Age`). Besides that, the perception update (`SensoryData::add`, `FUN_1408580d0`) clears it (`FUN_1406788d0`, bit 4 of the looker's platoon memory) when slot 125
   calls the target an enemy and it is imprisoned (`+0x2f8` 2) or a slave in state 1 owned by the looker's faction (`FUN_14032e2a0`: owner hand set, chained
   flag `+0x320`, owner faction status `+0xe0` = the looker's), tagging it NEUTRAL instead (**Verified**, decompile). Meitou (`AggroSystem.EnemyUnlessOwnSlave`):
-  the slave arm, also for one fighting the looker, and a cached ENEMY on such a slave is worked out again at once (#904); the imprisoned arm is not taken. Meitou (`DialogueSystem.TagEnemy`): the alert in `RetaliationSystem`, the stealth-KO
+  the slave arm with its chained test (`LockSystem.Chained`), also for one fighting the looker, and a cached ENEMY on such a slave is worked out again at once (#904); the imprisoned arm is not taken.
+  So an own slave out of its shackles keeps a TEMP_ENEMY tag (DA 6 of `Slaver witness slave lockpicking`, the crime victim's) and stays ENEMY: the guards' fight finds it (#1660). Meitou (`DialogueSystem.TagEnemy`): the alert in `RetaliationSystem`, the stealth-KO
   miss, the crime victim (`CrimeSystem.Witnesses`: `AttackTarget`, threats list and tag, and the criminal tag 7), DA 56, the
   failed kidnap ([carry-loot](carry-loot.md#kidnapping)) and the alarm investigators ([economy](economy.md#town-alarms)).
 - **Readers**: DC 18 (`FUN_140673290`: hours since the time, **9999.99** when never noted), DC 20 (an entry exists), DC 23, DC 52

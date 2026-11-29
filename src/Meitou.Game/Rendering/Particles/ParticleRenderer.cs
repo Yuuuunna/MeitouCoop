@@ -816,6 +816,16 @@ public sealed unsafe partial class ParticleRenderer
     }
 
     /// <summary>
+    /// Hides the building effects of each layout object while <paramref name="hides"/> says the floor view hides the object (docs/formats/lights.md,
+    /// "Effects on buildings"): neither simulated nor drawn.
+    /// </summary>
+    public void HideLayoutEffects(Func<Data.World.LayoutObjectView, bool> hides)
+    {
+        Sync();
+        _groups.HideLayoutEffects(hides);
+    }
+
+    /// <summary>
     /// Fires the particle system <paramref name="system"/> once at <paramref name="position"/>, its emitters turned by
     /// <paramref name="orientation"/>, emitting for
     /// <paramref name="seconds"/> of the frame clock, the particles <paramref name="size"/> times as big and <paramref name="lifeScale"/> times as
@@ -835,6 +845,21 @@ public sealed unsafe partial class ParticleRenderer
         if (unit is not null) unit.Scatters = scatters;
         return unit;
     }
+
+    /// <summary>
+    /// The signature before <c>scatters</c>, <c>stretch</c> and <c>keepLocal</c>, kept for code mods built against it
+    /// (docs/modding.md "API compatibility").
+    /// </summary>
+    public EffectUnit? Burst(
+        string system, Vector3 position, Quaternion orientation, float seconds, float size, float lifeScale, Vector3? recolour) =>
+        Burst(system, position, orientation, seconds, size, lifeScale, recolour, false, 1, false);
+
+    /// <summary>
+    /// The signature before <c>stretch</c> and <c>keepLocal</c>, kept for code mods built against it (docs/modding.md "API compatibility").
+    /// </summary>
+    public EffectUnit? Burst(string system, Vector3 position, Quaternion orientation, float seconds, float size, float lifeScale, Vector3? recolour,
+        bool scatters) =>
+        Burst(system, position, orientation, seconds, size, lifeScale, recolour, scatters, 1, false);
 
     /// <summary>
     /// Moves a <see cref="Burst"/>'s emitter to <paramref name="position"/>, turned by <paramref name="orientation"/>, from the next
@@ -867,7 +892,7 @@ public sealed unsafe partial class ParticleRenderer
         for (int gi = 0; gi < GroupCount; gi++)
         {
             var g = GroupAt(gi);
-            if (!GroupVisible(gi, g))
+            if (!GroupVisible(gi, g) || g.Hidden)
                 continue;
             for (int ui = 0; ui < g.Units.Count; ui++)
             {
@@ -963,9 +988,9 @@ public sealed unsafe partial class ParticleRenderer
             for (int ui = 0; ui < g.Units.Count; ui++)
             {
                 var u = g.Units[ui];
-                if (!u.Active)
-                    continue;
-                if (!WeatherParticles && g.Entry is not null)
+                if (!u.Active) continue;
+                // weather off or hidden with its layout object: nothing queues up for when it comes back
+                if (!WeatherParticles && g.Entry is not null || g.Hidden)
                 {
                     u.Pending = 0;
                     continue;
@@ -1234,7 +1259,7 @@ public sealed unsafe partial class ParticleRenderer
         for (int gi = 0; gi < GroupCount; gi++)
         {
             var g = GroupAt(gi);
-            if (!GroupVisible(gi, g))
+            if (!GroupVisible(gi, g) || g.Hidden)
                 continue;
             for (int ui = 0; ui < g.Units.Count; ui++)
             {
@@ -1291,7 +1316,9 @@ public sealed unsafe partial class ParticleRenderer
         var (vp, closeVp) = (viewProjectionMatrix, closeViewProjection);
         var right = new Vector3(view.M11, view.M21, view.M31);
         var up = new Vector3(view.M12, view.M22, view.M32);
-        float ambient = Math.Clamp(sunDirection.Y * 5 + 0.2f, 0.1f, 1f);
+        // basic.hlsl's AMBIENT reads SharedSkyParams' sunDirection, whose height the game clamps to 0 below the horizon (FUN_14066f190):
+        // at night the factor is 0.2, not the 0.1 the real sun gives.
+        float ambient = Math.Clamp(MathF.Max(sunDirection.Y, 0) * 5 + 0.2f, 0.1f, 1f);
         (_frameVp, _frameCloseVp, _frameRight, _frameUp, _frameAmbient, _frameEye) = (vp, closeVp, right, up, ambient, eye);
         _coveragePending = true;
     }

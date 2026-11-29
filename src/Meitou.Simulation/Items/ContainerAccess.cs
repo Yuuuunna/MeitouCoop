@@ -49,10 +49,11 @@ public static class ContainerAccess
     /// </summary>
     internal static void OpenContainerInput(World world, Items.OpenContainerOrder order, IOrderOwner owner)
     {
-        if (world.CommandPlayer(order) is not { } player || world.Fixtures.Find(order.Fixture) is not { Contents: not null } fixture) return;
+        if (world.CommandPlayer(order) is not { } player || GroundBags.Find(world, order.Fixture) is not { Contents: not null } fixture) return;
         var member = order.Issuer is { } issuer ? world.Players.Find(issuer) : null;
-        if (order.Issuer is not null && (member is null || member.MembershipRevision(fixture.Owner) != order.FactionGrantRevision
-            || member.IsMember(fixture.Owner) && !member.HasPermission(fixture.Owner, FactionPermission.ManageAssets))) return;
+        if (order.Issuer is not null && (member is null
+            || fixture.Owner >= 0 && (member.MembershipRevision(fixture.Owner) != order.FactionGrantRevision
+                || member.IsMember(fixture.Owner) && !member.HasPermission(fixture.Owner, FactionPermission.ManageAssets)))) return;
         var table = world.Characters;
         int best = -1;
         float bestDistance = float.MaxValue;
@@ -194,7 +195,7 @@ public static class ContainerAccess
     internal static Locks.Fixture? ContainerFor(World world, string site, CharacterId who, out CharacterCold? cold, SimCommand? command = null, ulong sessionId = 0)
     {
         cold = null;
-        if (world.Fixtures.Find(site) is not { Contents: not null } f) return null;
+        if (GroundBags.Find(world, site) is not { Contents: not null } f) return null;
         if (command is not null && !MayUseContainer(world, command, sessionId, f, who)) return f;
         var table = world.Characters;
         if (!table.TryResolveNext(who, out int slot) || table.Cold(slot) is not { Inventory: not null } c)
@@ -232,7 +233,7 @@ public static class ContainerAccess
         if (player.ContainerAccess is { } access && !access.Valid(world)) { CloseContainer(player); return; }
         if (player.OpeningContainer is { } wanted)
         {
-            if (world.Fixtures.Find(wanted) is not { Contents: not null } fixture || !table.TryResolveNext(player.ContainerWalker, out int s) || table.Cold(s) is not { Medical.Incapacitated: false } || !table.Cold(s)!.CarriedBy.IsNone)
+            if (GroundBags.Find(world, wanted) is not { Contents: not null } fixture || !table.TryResolveNext(player.ContainerWalker, out int s) || table.Cold(s) is not { Medical.Incapacitated: false } || !table.Cold(s)!.CarriedBy.IsNone)
                 player.OpeningContainer = null;
             else
             {
@@ -249,7 +250,7 @@ public static class ContainerAccess
         {
             // Legacy windows keep the original walk-away behaviour; attributed windows also require legal observation range.
             int o = -1;
-            bool keep = world.Fixtures.Find(open) is { Contents: not null } && table.TryResolveNext(player.ContainerOpener, out o) && table.Cold(o) is { Medical.Incapacitated: false };
+            bool keep = GroundBags.Find(world, open) is { Contents: not null } && table.TryResolveNext(player.ContainerOpener, out o) && table.Cold(o) is { Medical.Incapacitated: false };
             if (keep && player.ContainerAccess?.Player is not null)
                 keep = SameFloor(table.Next[o].Position, world.Fixtures.Find(open)!.Position)
                     && Vector2.Distance(Flat(table.Next[o].Position), Flat(world.Fixtures.Find(open)!.Position)) <= TradingRange;

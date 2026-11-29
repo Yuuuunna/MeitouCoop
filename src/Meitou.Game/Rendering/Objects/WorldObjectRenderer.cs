@@ -850,7 +850,10 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     /// Follows the eye: lays out zones and loads meshes and textures around it, within <see cref="BudgetMs"/> of render-thread time
     /// (<see cref="CoveredBudgetMs"/> under the loading screen).
     /// </summary>
-    public void Update(Vector3 eye) => Update(eye, Covered ? Math.Max(BudgetMs, CoveredBudgetMs) : BudgetMs);
+    public void Update(Vector3 eye)
+    {
+        Update(eye, Covered ? Math.Max(BudgetMs, CoveredBudgetMs) : BudgetMs);
+    }
 
     /// <summary>
     /// Tells the object textures' mip streaming (<see cref="MipStreaming"/>) the camera: the render size in pixels and the vertical field of view.
@@ -1363,6 +1366,11 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     const float InteriorOver = 200, InteriorKeep = 50;
 
     /// <summary>
+    /// <see cref="FloorViewHides(Data.World.LayoutObjectView)"/> as a delegate, made once (<see cref="LayoutEffectHides"/>).
+    /// </summary>
+    Func<Data.World.LayoutObjectView, bool>? _layoutEffectHides;
+
+    /// <summary>
     /// The buildings shown in the interior view (docs/render-objects.md, "Closed interiors"): placement id to the viewed floor. Their parts above
     /// that floor are hidden and their <c>interior</c> parts shown; every other building shows its outside (its interior parts hidden). Set by the
     /// game each frame.
@@ -1721,7 +1729,7 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     /// (<see cref="IndoorFurniture"/>), though most of it is seen from the street.
     /// </summary>
     bool ViewedShell(PlacedMesh p) =>
-        p.Kind == PlacedKind.BuildingPart && !p.Interior && p.ParentPlacementId is null
+        p.Kind == PlacedKind.BuildingPart && !p.Interior && p.ParentPlacementId is null && p.Floor >= 0
         && InteriorView.TryGetValue(p.PlacementId, out int shown) && (p.Floor <= shown || p.DoorIndex >= 0);
 
     /// <summary>
@@ -1860,12 +1868,34 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         if (InteriorDebug.HideMesh is { } hide && p.Kind == PlacedKind.BuildingPart && p.MeshPath.Contains(hide, StringComparison.OrdinalIgnoreCase))
             return true;
         if (p.Kind != PlacedKind.BuildingPart) return false;
-        if (p.DoorIndex >= 0 && !p.Interior) return false;
-        if (InteriorView.Count == 0 || !p.Interior && (p.Floor == 0 || AllFloors)) return p.Interior;
+        if (p.DoorIndex >= 0 && !p.Interior)
+            return InteriorView.TryGetValue(p.ParentPlacementId ?? p.PlacementId, out int doorFloor)
+                && doorFloor < 0 && p.Floor > doorFloor && !AllFloors;
 
         // Layout objects (signs, furniture) go with their building.
-        if (!InteriorView.TryGetValue(p.ParentPlacementId ?? p.PlacementId, out int floor)) return p.Interior;
-        return p.Floor > floor && !AllFloors;
+        return FloorViewHides(p.ParentPlacementId ?? p.PlacementId, p.Floor, p.IsBottomFloor, p.Interior);
+    }
+
+    /// <summary>
+    /// Whether the floor view hides a layout object's effects: as it hides the object's meshes (<see cref="InteriorHidden"/>).
+    /// </summary>
+    public bool FloorViewHides(Data.World.LayoutObjectView view) => FloorViewHides(view.Building, view.Floor, view.IsBottomFloor, view.InsideOnly);
+
+    /// <summary>
+    /// <see cref="FloorViewHides(Data.World.LayoutObjectView)"/> for the particles' per-frame hand-over, without a delegate made each frame.
+    /// </summary>
+    public Func<Data.World.LayoutObjectView, bool> LayoutEffectHides => _layoutEffectHides ??= FloorViewHides;
+
+    /// <summary>
+    /// Whether the floor view hides what is on <paramref name="floor"/> of the building <paramref name="building"/> (a part, or a layout object
+    /// with its building): an <paramref name="interior"/> one unless the building is in the interior view; in the view, one above its viewed floor.
+    /// </summary>
+    bool FloorViewHides(string building, int floor, bool isBottomFloor, bool interior)
+    {
+        if (InteriorView.Count == 0 || !interior && (isBottomFloor || AllFloors)) return interior;
+        if (!InteriorView.TryGetValue(building, out int viewed)) return interior;
+
+        return floor > viewed && !AllFloors;
     }
 
     /// <summary>
