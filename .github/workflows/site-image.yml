@@ -1,4 +1,4 @@
-# Website image: builds site/ (Astro, served by nginx), pushes it to GHCR as ghcr.io/vlcekm/meitou-site, then calls the redeploy webhook.
+# Website image: builds site/ (Astro, served by nginx), pushes it to GHCR as ghcr.io/${{ github.repository_owner }}/meitou-site, then calls the redeploy webhook.
 # Runs on pushes to master that touch site/ or this file, and on demand.
 name: Site image
 
@@ -15,7 +15,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/vlcekm/meitou-site
+  IMAGE: ghcr.io/${{ github.repository_owner }}/meitou-site
 
 jobs:
   image:
@@ -59,4 +59,5 @@ jobs:
       - name: Redeploy
         env:
           REDEPLOY_WEBHOOK_URL: ${{ secrets.REDEPLOY_WEBHOOK_URL }}
+        if: env.REDEPLOY_WEBHOOK_URL != ''
         run: curl --fail --silent --show-error --max-time 60 -X POST "$REDEPLOY_WEBHOOK_URL"
