@@ -68,12 +68,12 @@ public sealed partial class PopulationSystem
 
     /// <summary>
     /// Whether a wanted platoon may be made now: the host's <see cref="ZoneGate"/> holds it back until the navmesh is ready, in its town's zones for
-    /// a town's own (<see cref="TownBound"/>: as the town's load is gated, <see cref="TownZonesReady"/>; its members may stand in a neighbouring
-    /// zone), else in its own zone.
+    /// a town's own (<see cref="TownBound"/>) when its town is active (<see cref="TownZonesReady"/>; its members may stand in a neighbouring
+    /// zone), else in its own zone (so a resident carried away from its town still loads where it was saved).
     /// </summary>
     bool Ready(World world, Platoon p)
     {
-        if (TownBound(world, p)) return TownZonesReady(_data.Sites[p.Origin]);
+        if (TownBound(world, p) && _active.Contains(_data.Sites[p.Origin].Zone)) return TownZonesReady(_data.Sites[p.Origin]);
 
         return ZoneGate is not { } gate || gate(WorldLayout.ZoneOf(p.Position.X, p.Position.Y));
     }
@@ -281,14 +281,11 @@ public sealed partial class PopulationSystem
         // Unknown, none in Meitou) sets 55, so it stands still.
         if (p.Job == PlatoonJob.GoHome) return;
 
-        // It stands still (FUN_1407ee790, Verified): a platoon of the player's faction, one off the zone grid, one inside the trimmed box of a loaded
-        // zone (it waits to be made), and a platoon left with a member caged.
-        if (world.IsPlayerFaction(p.Faction) || p.Imprisoned) return;
+        if (StandsStill(world, p)) return;
 
         // Job 0 of a persistent platoon becomes GOHOME (FUN_1407ee790, Verified): it stands still too, whatever its distance from home (9216 only
         // picks GOHOME over the idle hook); only a non-persistent one takes the engine's travel.
         if (p.Job == PlatoonJob.None && (PersistentPlatoon(p) || AiSystem.Occupies(_data.Ai, p.Package))) return;
-        if (WaitsToLoad(p.Position)) return;
 
         if (MissionGoal(p) is >= 0 and var mission)
         {
@@ -337,7 +334,7 @@ public sealed partial class PopulationSystem
         if (PlatoonContracts.EmployerGoal(world, p, _data, _settings.RoamArrivalRadius) is not { } contract) return false;
 
         p.Job = contract.Job;
-        if (contract.At is not { } target || p.Faction >= 0 && (world.IsPlayerFaction(p.Faction) || p.Faction == _data.PlayerFaction) || p.Imprisoned || WaitsToLoad(p.Position))
+        if (contract.At is not { } target || p.Faction >= 0 && (world.IsPlayerFaction(p.Faction) || p.Faction == PlayerFactionOf(world)) || p.Captive || WaitsToLoad(p.Position))
             return true;
 
         var goal = p.RouteGoal is { } last && Vector2.Distance(last, target) < ModFollowSlack ? last : target;
@@ -345,6 +342,13 @@ public sealed partial class PopulationSystem
         if (d > contract.Reach) Travel(p, goal, StandInSpeed(p, d) * dt);
         return true;
     }
+
+    /// <summary>
+    /// The stand-ins the unloaded step stops before running any job, a campaign's too (<c>FUN_1407ee790</c>, <b>Verified</b>): a platoon of the
+    /// player's faction, one off the zone grid or inside the trimmed box of a loaded zone (it waits to be made), and one left with a member caged
+    /// (or, Meitou, loaded with them all caged: <see cref="Platoon.CagedAtLoad"/>).
+    /// </summary>
+    bool StandsStill(World world, Platoon p) => p.Faction >= 0 && p.Faction == PlayerFactionOf(world) || p.Captive || WaitsToLoad(p.Position);
 
     /// <summary>
     /// A stand-in stops off the zone grid and inside the trimmed box of a loaded zone, where it waits to be made (<c>FUN_1407ee790</c>,
@@ -722,6 +726,7 @@ public sealed partial class PopulationSystem
         }
 
         p.Imprisoned = squad.Members.Any(m => table.TryResolveNext(m, out int ms) && table.Cold(ms)!.IsImprisoned);
+        p.CagedAtLoad = false;
         if (squad.Ai is { } flagged) p.IntactFlag = flagged.Intact;   // kept as it was at unload (+0x100)
         if (squad.Ai?.Current is { } running) FollowPackage(world, p, running);
 
@@ -785,7 +790,7 @@ public sealed partial class PopulationSystem
             return;
         }
 
-        if (p.Pinned || p.Wild || p.Dead || p.Held) return;
+        if (p.Pinned || p.Wild || p.Dead || p.Captive) return;
         (p.Target, p.WaitLeft, p.Point) = (-1, 0, null);
     }
 
@@ -1526,6 +1531,13 @@ public sealed partial class PopulationSystem
     }
 
     /// <summary>
+    /// The signature before <c>maxMembers</c>, kept for code mods built against it (docs/modding.md "API compatibility").
+    /// </summary>
+    public int SpawnPlatoon(
+        World world, int faction, string templateId, int homeSite, Vector2 around, float minRadius, float maxRadius, long money) =>
+        SpawnPlatoon(world, faction, templateId, homeSite, around, minRadius, maxRadius, money, 0);
+
+    /// <summary>
     /// A code mod's player character (engine API, not in the original): one fresh character of the CHARACTER or ANIMAL_CHARACTER record
     /// <paramref name="recordId"/>, made as a new game makes the player's (a look rolled for the player's faction, body, starting items, name),
     /// stands idle on the ground at <paramref name="at"/> as a member of the player squad <paramref name="squadId"/>, leading it when it has no
@@ -1629,6 +1641,18 @@ public sealed partial class PopulationSystem
         Dialogue.DialogueSystem.Join(world, _data, slot, squad, owner);
         return true;
     }
+
+    /// <summary>
+    /// A code mod's defector (engine API, not in the original): <see cref="Defection.Defect"/> with this population's data.
+    /// </summary>
+    public bool Defect(World world, CharacterId character, int faction, int squadId = -1) =>
+        Defection.Defect(world, _data, character, faction, squadId);
+
+    /// <summary>
+    /// A code mod moves a whole loaded squad to another faction (engine API, not in the original): <see cref="Defection.DefectSquad"/> with this
+    /// population's data.
+    /// </summary>
+    public bool DefectSquad(World world, int squadId, int faction) => Defection.DefectSquad(world, _data, squadId, faction);
 
     /// <summary>
     /// Whether a player squad takes no more members: it holds <c>max squad size</c>, or the player faction has <c>max faction size</c> living

@@ -192,7 +192,7 @@ A building whose mask is not used (`Ground in buried ruins`, [interior cut](../r
 Buildings without a readable interior mask/floor collision still use terrain; the original's pick filters: [building picking](#building-picking-and-selection).
 Outside the rooms, the ray's first descent onto a kept navmesh surface more than 5 units above the terrain (a wall top, ramp, deck) wins
 over the terrain, and its height is the goal's floor (engine choice). "Outside the rooms" means not under the building's collision
-(`InteriorVolume.Covered`): an open deck or roof walk within a hull's height is picked too, except in an opened building where its floor is above the viewed one (hidden).
+(`InteriorVolume.Covered`): an open deck or roof walk, whether inside or above a building's trigger hull, is picked too, except in an opened building where its floor is above the viewed one (hidden).
 **Observed** (user, screenshots of the original): a click on the Longhouse's roof end at viewed floor 0 or 3, the character outside, walks onto it (floor 1). **Observed** (JC2, zone 20.29, scratch probe): a ray onto Defensive
 Wall II `16-Newwworld-INGAME` gave Y 1218 (terrain 1103); before, the goal resolved to the blocked ground under the wall.
 
@@ -380,6 +380,11 @@ label whose item is of a pickable kind (hand type 2, 3, 4, 0x2e, 0x56, 0x66, 0x6
 right click on the item (`FUN_1407fc440`). A stolen item (label flag +0xc0) without Alt held (`DAT_142133462`) shows "Hold down the ALT key to steal items" and gives no order (the world
 right click gives that hint and a move, order 29/0x1d). Meitou: a left release over a label, pressed on it, picks the item up
 for the selection (`PlayerInterface.LabelPickUp`); the label exists only while Highlight is held, so the steal hint cannot arise; the right click on a label stays as on the item (an extra).
+
+**Observed** ([#1505](https://github.com/VlcekM/MeitouClient/issues/1505)): Cinnamon's Alt-drag shortcut intercepts the click.
+**Verified** (Meitou on Xvfb with a Cinnamon-style XInput2 button grab): while Alt and Highlight are held, Meitou temporarily grabs the pointer
+over a clickable item label on X11. The click picks up the item and the window manager receives clicks away from labels.
+
 **Observed** (decompile: ctor `FUN_1401649e0`, hover `FUN_140162950`, colour `FUN_1401628e0` / `FUN_1401625c0`, colour load `FUN_140162e60`) colours, plate = root tint, text = `ItemNameText`:
 
 | state | plate | text |
@@ -396,10 +401,10 @@ unless NULL_ITEM, resolved by `FUN_14079d410`, else vfunc 0x1d8 via `FUN_1407929
 **Observed** (`Item` vfuncs 75/76 save/load, slots 85/59): vfunc 0x2a8 is item+0x140, the save's `ownedby`; vfunc 0x1d8 is item+0x80, `insideBuilding` (only a
 BUILDING handle resolves there). So an item with a null `ownedby` is never stolen, wherever it lies; the building only stands in for an owner that no longer
 exists. The pick-up verb (`FUN_14079b2d0` case 3) tests `ownedby` alone: Steal when it resolves to such a faction, else Pick Up.
-**Observed** (saves "Beep Fan Club 1", METARU, survey of their `1-itemlist`): 332 / 62 items have only `insideBuilding` (town interiors), 99 / 0 a CHARACTER `ownedby`,
+**Observed** (two saves, survey of their `1-itemlist`): 332 / 62 items have only `insideBuilding` (town interiors), 99 / 0 a CHARACTER `ownedby`,
 of which 84 name a character the save no longer holds (one of them inside a building); no other `ownedby` type.
 Meitou (`GroundItemPicks`): with the Highlight gating above, every item within 500 units of the camera's focus not hidden by a
-building, name only, coloured as above; a label picks like its item (pointer `pick_item`, right click picks it up at once: a plain item has no inventory, so `FUN_1407a6bc0` adds no verb and a held press shows no menu; **Verified**, decompile). A click on a label is the item's alone: Meitou's Alt / Ctrl loot and lift of a downed body (an extra; in the original Alt is only Highlight) does not take it, so an item lying beside a corpse can be picked up with Alt held (**Observed**: the label is a widget that takes the click, `FUN_140162950`). Overlapping
+building, name only, coloured as above; a label picks like its item (pointer `pick_item`, right click picks it up at once: a plain item has no inventory, so `FUN_1407a6bc0` adds no verb and a held press shows no menu; **Verified**, decompile). A bag lying on the ground (an item with an inventory, item slot 44) gets 3 and 26 (**Verified**, `FUN_1407a6bc0`): a held press shows Pick Up / Steal and Loot (26's label on an item is Loot, `FUN_14079b2d0`); a quick click still picks it up. Meitou (`GroundBags`): Loot walks the nearest selected character to the bag and opens its contents in the container window, the bag's owner being its `ownedby`; it stands in no building, so a take from it has no owner character and is no steal (`FUN_14070cef0` finds one only for interior furniture, carry-loot.md "Theft and witnesses"). The menu's Steal skips the quick click's Alt test, as the container menu's rows (`FUN_1407fa650`). The window closes when the bag leaves the ground; the order names a run-time id and is not saved. A click on a label is the item's alone: Meitou's Alt / Ctrl loot and lift of a downed body (an extra; in the original Alt is only Highlight) does not take it, so an item lying beside a corpse can be picked up with Alt held (**Observed**: the label is a widget that takes the click, `FUN_140162950`). Overlapping
 labels are stacked above the nearer one. No quantity. The owner (`GroundItem.OwnedBy`, `Saving/GroundItemSave`) is read once at load: the `ownedby` character's
 platoon faction, else the `insideBuilding` building's `owner faction ID` (also for the verb, engine choice), none for a `not real` faction; a slot's item has
 its building's (`ItemSlots`); an item dropped in play has the faction it was stolen from, none for one not stolen: the original keeps
@@ -613,7 +618,7 @@ when none holds its own splint kit; a mod row when it says so (`UiMenuVerb.Unava
   `NameText`; per row a `Kenshi_Button1` (x 0.0208, w 0.7917 of the row) and a `Value` box (x 0.8125, w 0.1875). The box is made only when some row has a
   chance (`FUN_1407f65e0`): 76 (the lock's pick chance with the selection's lockpicking; a building's below `DAT_142133f28` shows 0), 201 (the shackles'
   lock), 228 ([stealth KO](combat.md#stealth-knock-out) chance), 246 (`FUN_140885600`); text `{1,num}%` clamped 0..100, colour (1 − p, p, 0). Without
-  one the buttons span the row. The menu sits at the cursor, kept on screen. The pick chance is `FUN_140297dc0` (the lock's level against the lead's lockpicking, stat 0x25 via `FUN_140884ac0`, **Verified**) x 100, the lead the selected character nearest the target (`FUN_1407f4ba0`); a caged character as the target (`0x4c` on a character) shows it unclamped, a building's lock below the minimum 0. The pointer in mode 0xf (lockpick) shows the same number as text `{1,num}%` coloured (1 − p, p, 0), at most 1.0 before the x 100, and mode 0x19 (stealth KO) `FUN_1408852f0` x `DAT_141682ad8` (**Verified**, `FUN_1406ea070`). Meitou: `PickLockCaption` for the door, container, cage and caged-character Pick Lock rows (`DoorView.Level`, `CageSpot.Level`, `ContainerSpot.Level`, `CharacterSnapshot.LockpickSkill`); the pointer text is not built.
+  one the buttons span the row. The menu sits at the cursor, kept on screen. The pick chance is `FUN_140297dc0` (the lock's level against the lead's lockpicking, stat 0x25 via `FUN_140884ac0`, **Verified**) x 100, the lead the selected character nearest the target (`FUN_1407f4ba0`); a caged character as the target (`0x4c` on a character) shows it unclamped, a building's lock below the minimum 0. The pointer in mode 0xf (lockpick) shows the same number as text `{1,num}%` coloured (1 − p, p, 0), at most 1.0 before the x 100, and mode 0x19 (stealth KO) `FUN_1408852f0` x `DAT_141682ad8` (**Verified**, `FUN_1406ea070`). Meitou: `PickLockCaption` for the door, container, cage and caged-character Pick Lock rows (`DoorView.Level`, `CageSpot.Level`, `ContainerSpot.Level`, `CharacterSnapshot.LockpickSkill`), `UnlockShacklesCaption` for 201 (`CharacterSnapshot.ShackleLevel`, no building minimum); the pointer text is not built.
 Stealth KO (228) is also offered on a down character (`FUN_1407a6bc0`:583-594: after 26 and the pick-up verb, while the lead sneaks and the target is no animal). The order runs the normal Task_StealthKO; on an already unconscious victim Meitou (engine reading, untraced in the original) skips the miss branch that turns the victim on the attacker and a hit re-rolls the KO time.
 - **Open and close** (**Verified**, `FUN_1407a6bc0` `FUN_1407a7f10` `FUN_1407ac8c0` `FUN_140801630` decompiles; MyGUIEngine_x64.dll `WidgetInput::_riseMouseButtonReleased` disassembly): the menu opens on a held command button
   and remembers it (`ContextMenuGUI` byte +0: 1 = the command button was held at `FUN_1407a6bc0(menu, 1)`, else the select button, as for the inventory's held item menu `FUN_140415630`). Each frame
@@ -704,7 +709,7 @@ complete buildings with doors (Meitou's stand-in for the target's building handl
 the walls (`TownDutySystem.AmInsideTownWalls`: gate code, else the built-up area) and the lead (the last selected, as for the turret test) does not regard it as friendly; no 223 there.
 **Corpse Disposal** (136) on the player's corpse machine (function 11). **Verified**: the original gives 136 (menu and quick click alike, `FUN_1407fa650` with 0) through
 `FUN_1407f9e20` to every selected character, its queue cleared; row 136's list A (100, nothing carried) makes it done at once for one carrying nothing. Meitou: with Shift the Corpse disposal job (137, finder 138), else order 136 on that machine for every selected character, menu and quick click alike
-(`DisposeCorpseOrder`, [order queue](../simulation.md#order-queue)): one carrying a dead body walks it there and feeds it in. Not built: item menus beyond a ground item's Pick Up / Steal and the unconscious message.
+(`DisposeCorpseOrder`, [order queue](../simulation.md#order-queue)): one carrying a dead body walks it there and feeds it in. Not built: item menus beyond a ground item's Pick Up / Steal and Loot, and the unconscious message.
 
 ### Edit boxes and keyboard focus
 
@@ -751,9 +756,10 @@ there), so the portraits stay free to drop on; the title bar moves it.
   shows only under Any. The tiers are coloured grey, blue, green, gold and white (the game's ItemGrade colours where they match; `UiListItem.Colour`).
 - Below: the categories list (`Kenshi_ListBoxEmpty`), the picked category's items, the stock grid (`Kenshi_InventorySlotSkin` in a `Kenshi_ScrollView`, drawn
   as the trader window's) and a help line. Categories are the item groups (Weapons, Crossbows, Armour, Items, Containers, Limb replacements, Blueprints, Maps),
-  capitalised, each with the record's own categories indented under it where it has them ([item categories](../formats/fcs-mod.md#item-categories)). An
-  empty list says "Pick a category" or "No items".
-- The items list starts with "--- ALL ITEMS ---", picked with the category: the whole category fills the stock, up to 100 cells. Picking an item shows it at
+  capitalised, each with the record's own categories indented under it where it has them ([item categories](../formats/fcs-mod.md#item-categories)); Blueprints lists
+  every `RESEARCH` record (including gear blueprints from `GameDatabase.AddGearBlueprints`, excluding `RESEARCH_TEMPLATE`) grouped by its `category`, while blank blueprint
+  look-template `ITEM` records (`item function` 11) are excluded. An empty list says "Pick a category" or "No items".
+- The items list starts with "--- ALL ITEMS ---", picked with the category: the whole category fills the scrollable stock. Picking an item shows it at
   every quality it has, worst first (armour, crossbows, limbs: the six grades; a weapon: every model any WEAPON_MANUFACTURER lists, once each, by level,
   Rebirth's Meitou included); an item without a quality is one cell. Cells are packed as a trader's stock (each footprint in the first free spot, row by row),
   made by `DebugGiveItem.Make` as giving does and shown through `InventoryItemView.Of`; the tooltip stands at the pointer (`TooltipRuntime.PointerAnchor`),

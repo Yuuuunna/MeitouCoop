@@ -1,3 +1,4 @@
+using Meitou.Game.Rendering.Post;
 using System.Collections.Concurrent;
 using System.Numerics;
 using Meitou.Game;
@@ -6,6 +7,7 @@ using Meitou.Connections;
 using Meitou.Game.DevTools;
 using Meitou.Game.Effects;
 using Meitou.Game.Host;
+using Meitou.Game.Rendering.Sky;
 using Meitou.Simulation;
 using Meitou.Simulation.Combat;
 using Meitou.Simulation.Population;
@@ -19,10 +21,41 @@ namespace Meitou.Modding;
 /// </summary>
 sealed class GameMods(GameHost host)
 {
+    static GameMods()
+    {
+        ModRenderingBridge.GraphicsKeys = GraphicsOverrides.Keys;
+        ModRenderingBridge.CreateGraphicsOverrides = () => new GraphicsOverrides();
+        ModRenderingBridge.SwitchLightingHook = LightingHooks.Switch;
+        ModRenderingBridge.FindLightingHook = id => LightingHooks.Of(id) is { } hook ? new LightingHookAdapter(hook) : null;
+    }
+
+    sealed class LightingHookAdapter(LightingHooks.Hook hook) : ILightingHookHandle
+    {
+        public IReadOnlyList<string> Params => [.. hook.Params.Select(p => p.Name)];
+        public bool Enabled { get => LightingHooks.Read(hook.First) > 0.5f; set => LightingHooks.Write(hook.First, value ? 1 : 0); }
+        public bool Set(string param, float value)
+        {
+            if (!float.IsFinite(value)) return false;
+            int index = -1; for (int i = 0; i < hook.Params.Count; i++) if (hook.Params[i].Name == param) { index = i; break; }
+            if (index < 0) return false;
+            LightingHooks.Write(hook.First + 1 + index, value);
+            return true;
+        }
+        public float? Get(string param)
+        {
+            int index = -1; for (int i = 0; i < hook.Params.Count; i++) if (hook.Params[i].Name == param) { index = i; break; }
+            return index < 0 ? null : LightingHooks.Read(hook.First + 1 + index);
+        }
+    }
+
     /// <summary>
     /// The session's code mods; null without enabled code mods.
     /// </summary>
     internal ModHost? Mods;
+    /// <summary>
+    /// Built-in KenshiLua compatibility host; null when no enabled mod contains <c>scripts/init/*.lua</c>.
+    /// </summary>
+    internal LuaMods? Lua;
     /// <summary>
     /// The notices of the mods whose settings Meitou took into its own features at this start (<see cref="BuiltInMods.Adopt"/>).
     /// </summary>
@@ -92,6 +125,87 @@ sealed class GameMods(GameHost host)
     /// The world the mods' trails were kept for; a new world drops them.
     /// </summary>
     object? _trailsFor;
+
+    /// <summary>
+    /// The enabled mods' names and folders, in load order, read once (<see cref="EnabledModFolders"/>).
+    /// </summary>
+    List<(string Name, string Folder)>? _modFolders;
+
+    /// <summary>
+    /// How long after the last change of a mod's setting the config is written: a slider dragged writes once.
+    /// </summary>
+    const double SettingsWriteSeconds = 2;
+
+    /// <summary>
+    /// When a mod's setting or preset last changed with the config not yet written (<see cref="System.Diagnostics.Stopwatch"/> ticks); 0: none.
+    /// </summary>
+    long _settingsChangedAt;
+
+    /// <summary>
+    /// The enabled mods (with code or without), each with its folder, in <c>mods.cfg</c> order: where the look bar finds the look presets
+    /// mods ship (docs/modding.md "Look presets"). Folders that cannot be read give none.
+    /// </summary>
+    internal IReadOnlyList<(string Name, string Folder)> EnabledModFolders()
+    {
+        if (_modFolders is not null) return _modFolders;
+
+        _modFolders = [];
+        try
+        {
+            var onDisk = Content.ModList.Discover(host.Install).ToDictionary(m => m.Name, StringComparer.Ordinal);
+            foreach (string name in Content.ModList.ReadEnabled(host.Install))
+            {
+                if (onDisk.GetValueOrDefault(name) is { } mod) _modFolders.Add((mod.Name, mod.Folder));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        return _modFolders;
+    }
+
+    /// <summary>
+    /// Installs the enabled code mods' lighting hooks (docs/modding.md "Lighting hooks") from their manifests, before any lit shader is made:
+    /// at the game's start, long before the mods' code runs. A hook that is left out is logged with the reason.
+    /// </summary>
+    internal void InstallLightingHooks()
+    {
+        var sources = new List<LightingHooks.Source>();
+        foreach (var mod in CodeMods().Enabled)
+        {
+            if (LightingSource(mod) is { } source) sources.Add(source);
+        }
+        if (sources.Count == 0) return;
+
+        foreach (var (id, reason) in LightingHooks.Install(sources))
+            Console.Error.WriteLine($"mod       {id}: lighting hook left out: {reason}");
+        Console.WriteLine($"mods      {LightingHooks.Installed.Count} lighting hook(s) in the lighting shaders");
+    }
+
+    /// <summary>
+    /// The lighting hook a mod's manifest declares, with its file's text; null without one. A manifest that cannot be read is reported when
+    /// the mod loads, a hook file that cannot here.
+    /// </summary>
+    static LightingHooks.Source? LightingSource(Content.ModInfo mod)
+    {
+        try
+        {
+            var manifest = Content.CodeModManifest.Read(Path.Combine(mod.Folder, Content.ModList.CodeManifestFile));
+            if (manifest.Lighting is not { } lighting) return null;
+
+            return new LightingHooks.Source(manifest.Id, lighting, File.ReadAllText(Path.Combine(mod.Folder, lighting.File)), mod.Folder);
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"mod       {mod.Name}: lighting hook left out: {e.Message}");
+            return null;
+        }
+    }
 
     /// <summary>
     /// Starts the JIT warm-up now, or (with code mods enabled) once they are initialized.
@@ -170,6 +284,9 @@ sealed class GameMods(GameHost host)
 
         // Every skill is added now: a weapon naming one that is not uses its category's, which the log says once (docs/modding.md "Weapon types").
         Simulation.Bodies.ModSkills.WarnUnknown(db);
+
+        // Built-in KenshiLua compat host: stays null (zero cost) when no enabled mod has scripts/init/*.lua.
+        Lua = LuaMods.TryStart(host.Install, db, data.Relations);
     }
 
     /// <summary>
@@ -183,6 +300,8 @@ sealed class GameMods(GameHost host)
         LogEnabled(enabled.Count);
         Mods = ModHost.Load(Options(enabled, db, data, disabled));
         Mods.AudioModulations.Attach(snapshot => host.Sound.Audio?.Player.SetModAudio(snapshot));
+        host.WorldOptions.Post.ModPasses = Mods.PostPasses;
+        if (Mods.Graphics is GraphicsOverrides g) g.Bind(host.WorldOptions.Post);
 
         // No mod was found with a data phase, so an entry that is one anyway has it where the scan cannot see it.
         foreach (var mod in Mods.Mods.Where(m => m.Instance is IModDataPhase)) ModHost.NoteUnscannedDataPhase(mod);
@@ -202,21 +321,54 @@ sealed class GameMods(GameHost host)
         Mods = prepared;
         CheckTrustedMods(prepared);
         Mods.AudioModulations.Attach(snapshot => host.Sound.Audio?.Player.SetModAudio(snapshot));
+        host.WorldOptions.Post.ModPasses = Mods.PostPasses;
+        if (Mods.Graphics is GraphicsOverrides g) g.Bind(host.WorldOptions.Post);
         KeepModSettings(prepared);
     }
 
     /// <summary>
     /// Keeps a value a mod sets itself (ModSetting.Set, Reset) as the page's are, on either start path; the page's own change is kept twice, the
-    /// same value.
+    /// same value. Each change is also written to the file soon after (<see cref="WriteModSettings"/>).
     /// </summary>
     void KeepModSettings(ModHost mods)
     {
         foreach (var group in mods.Settings)
         {
             group.Changed += host.Config.KeepModSetting;
+            group.Changed += _ => NoteSettingsChanged();
+            group.PresetsChanged += _ => NoteSettingsChanged();
             group.UsePresets(host.Config.ModSettingPresets.GetValueOrDefault(group.ModId));
             group.PresetsChanged += host.Config.KeepModPresets;
         }
+    }
+
+    /// <summary>
+    /// Before the world is drawn: lays the mods' overrides of the look settings over the options (docs/modding.md "Graphics overrides").
+    /// </summary>
+    internal void ApplyGraphicsOverrides() { if (Mods?.Graphics is GraphicsOverrides g) g.Apply(); }
+
+    /// <summary>
+    /// After the world is drawn: the options hold the player's values again.
+    /// </summary>
+    internal void RestoreGraphicsOverrides() { if (Mods?.Graphics is GraphicsOverrides g) g.Restore(); }
+
+    /// <summary>
+    /// Notes that a mod's setting or preset changed and the config holds a value its file does not.
+    /// </summary>
+    void NoteSettingsChanged() => Volatile.Write(ref _settingsChangedAt, System.Diagnostics.Stopwatch.GetTimestamp());
+
+    /// <summary>
+    /// Once a frame: writes <c>meitou.user.json</c> when a mod's setting changed and none has for <see cref="SettingsWriteSeconds"/>, so a
+    /// value a mod sets from its own window or key is on disk before the game closes (a crash loses no more than those seconds).
+    /// </summary>
+    internal void WriteModSettings()
+    {
+        long changed = Volatile.Read(ref _settingsChangedAt);
+        if (changed == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(changed).TotalSeconds < SettingsWriteSeconds) return;
+
+        // A change since the read keeps its own time: the next frames write again.
+        Interlocked.CompareExchange(ref _settingsChangedAt, 0, changed);
+        host.Config.Save();
     }
 
     /// <summary>
@@ -283,6 +435,7 @@ sealed class GameMods(GameHost host)
     internal void ConnectModUi(PlayerInterface ui)
     {
         foreach (var notice in _builtInNotices) ui.Notice(notice);
+        Lua?.AttachUi(ui);
         if (Mods is null) return;
         Mods.RegisterUi((extension, folder, texts) => ui.RegisterUiExtension(extension, folder, texts));
         Mods.AttachInterface(new Game.Ui.PlayerModInterface(ui));
@@ -296,7 +449,9 @@ sealed class GameMods(GameHost host)
     /// </summary>
     internal void UpdateModHits()
     {
-        if (Mods is not { WantsCombatHits: true }) return;
+        bool wantsCode = Mods is { WantsCombatHits: true };
+        bool wantsLua = Lua is { HasRunningMods: true };
+        if (!wantsCode && !wantsLua) return;
         if (host.Session is not WorldSession local) return;
         var world = local.World;
         if (!ReferenceEquals(_hitsFor, world))
@@ -308,7 +463,8 @@ sealed class GameMods(GameHost host)
         }
         _frameHits.Clear();
         while (_hitFeed.TryDequeue(out var hit)) _frameHits.Add(hit);
-        Mods.DeliverCombatHits(_frameHits);
+        if (wantsCode) Mods!.DeliverCombatHits(_frameHits);
+        if (wantsLua) Lua!.RecordCombatHits(world, _frameHits);
     }
 
     /// <summary>
@@ -526,12 +682,15 @@ sealed class GameMods(GameHost host)
 
     /// <summary>
     /// Once a frame, after the hits: the mods' per-frame callbacks get what the host shows (docs/modding.md "Frame"). Nothing without one, or over
-    /// the title (no world shown).
+    /// the title (no world shown). The built-in KenshiLua mods (<see cref="Lua"/>) step first, whether or not code mods want frames.
     /// </summary>
     internal void UpdateModFrames()
     {
-        if (Mods is not { WantsFrames: true } mods || host.Player is null || host.Player.TitleOpen
-            || host.Session is not { HasWorldView: true }) return;
+        if (host.Player is null || host.Player.TitleOpen || host.Session is not { HasWorldView: true }) return;
+
+        if (host.Session is WorldSession) Lua?.UpdateFrame(host);
+
+        if (Mods is not { WantsFrames: true } mods) return;
 
         mods.DeliverFrame(_frame ??= new ModFrame(new GameModFrameHost(host)));
     }

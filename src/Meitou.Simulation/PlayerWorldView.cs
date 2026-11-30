@@ -276,6 +276,7 @@ public sealed partial class World
             Research = activeFaction?.Research ?? ResearchSnapshot.Empty,
             UnlockedBuildings = activeFaction is not null ? Factions.Find(activeFaction.Faction)!.Research.Unlocked.ToHashSet(StringComparer.Ordinal) : new HashSet<string>(),
             Outposts = (_production?.OutpostView(this) ?? []).Where(o => Manage(o.Owner)).ToArray(),
+            OwnedTowns = activeFaction is not null ? (_production?.OwnedTownsView(this, activeFaction.Faction) ?? []) : [],
             Smiths = (_production?.SmithsView(this) ?? new Dictionary<string, CraftSmithView>())
                 .Where(p => managedMachines.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
             Crafts = (_production?.CraftsView(this) ?? new Dictionary<string, IReadOnlyList<CraftOptionView>>())

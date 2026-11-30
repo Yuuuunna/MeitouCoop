@@ -36,8 +36,8 @@
     "areas": "Benchmark results, Animal hunger"
   },
   "dxseba": {
-    "commits": 63,
-    "areas": "Mod hooks, Blood, Weapon glow"
+    "commits": 86,
+    "areas": "Code mod hooks, Blood prints"
   },
   "dfdffish": {
     "commits": 17,
@@ -48,24 +48,24 @@
     "areas": "Mod settings"
   },
   "teppum": {
-    "commits": 300,
-    "areas": "Hauling, Navmesh, Mod hooks, Ragdolls"
+    "commits": 337,
+    "areas": "Shown text, Navmesh, Hauling"
   },
   "robgreen490": {
     "commits": 4,
     "areas": "UI scaling, Inventory rendering"
   },
   "deseven": {
-    "commits": 34,
-    "areas": "Metal rendering, debug menu"
+    "commits": 73,
+    "areas": "Metal rendering, debug menu, presets"
   },
   "mattresspad": {
     "commits": 3,
     "areas": "Benchmarks, Homepage"
   },
   "pza-mods-bot": {
-    "commits": 9,
-    "areas": "KenshiLib, Speed groups, UI scale"
+    "commits": 22,
+    "areas": "Mod hooks, Settings window"
   },
   "dk853": {
     "commits": 3,
@@ -76,11 +76,19 @@
     "areas": "Monitor start option"
   },
   "theivorydisaster": {
-    "commits": 1,
-    "areas": "LockSystem"
+    "commits": 11,
+    "areas": "Turrets, construction, trade orders, locks"
   },
   "leviathanu158": {
     "commits": 1,
     "areas": "Mod platoons"
+  },
+  "impulsespecifix": {
+    "commits": 1,
+    "areas": "2D skybox clouds"
+  },
+  "g4rd3ng0bl1n": {
+    "commits": 1,
+    "areas": "Render phase barriers"
   }
 }

@@ -535,6 +535,22 @@ public sealed partial class World : IDisposable
     /// </summary>
     public bool PickUpTheftFix { get; set; } = true;
     /// <summary>
+    /// A builder told to build a stalled site it has no material for names the materials the site still owes (Fixes settings, Meitou); off, it says
+    /// "I don't have any building materials." whatever the site lacks, as the game does (docs/game/buildings-production.md "Missing-material speech").
+    /// </summary>
+    public bool MissingMaterialsFix { get; set; } = true;
+    /// <summary>
+    /// A builder fetching a material from a storage or a machine takes all the site still owes of it that fits (Fixes settings, Meitou); off, it
+    /// takes 2 units a trip, as the game does (docs/game/buildings-production.md "Material delivery").
+    /// </summary>
+    public bool FetchAllFix { get; set; } = true;
+    /// <summary>
+    /// A slave a player-faction character sets free stops obeying its owner (job 187 ended, as DA 28's split does), so it stays out of its cage
+    /// until its thanks line runs (Fixes settings, Meitou); off, it stays obedient and its master's 172 walks it back in, as the game does
+    /// (docs/optional-fixes.md "Freed slaves walk back into a cage").
+    /// </summary>
+    public bool FreedSlaveFix { get; set; } = true;
+    /// <summary>
     /// A shopkeeper at its counter is talked to and traded with from the counter's front (Gameplay settings, Meitou): its talk reach is
     /// <see cref="Dialogue.DialogueSystem.CounterTalkReach"/>; off, the game's reach, so the customer walks round behind the counter
     /// (docs/game/dialogue.md "Player conversation").
@@ -1191,6 +1207,11 @@ public sealed partial class World : IDisposable
 
         prof?.Lap(TickProfile.Publish);
     }
+
+    /// <summary>
+    /// The signature before <c>views</c>, kept for code mods built against it (docs/modding.md "API compatibility").
+    /// </summary>
+    public void RunTick(bool publish) => RunTick(publish, true);
 
     /// <summary>
     /// Phase 1: the due commands, then each system's inputs.

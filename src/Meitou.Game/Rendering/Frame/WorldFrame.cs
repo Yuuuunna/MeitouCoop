@@ -313,9 +313,16 @@ static partial class WorldFrame
     public const string FilteringSlider = "Anisotropic filtering (texture filtering)";
 
     /// <summary>
-    /// The texture quality slider's label (the game's <c>texture resolution gimping</c>, 0-4).
+    /// The legacy texture quality slider's label (the game's <c>texture resolution gimping</c>, 0-4), kept for saved configs and benchmarks.
     /// </summary>
     public const string TextureQualitySlider = "Texture quality 0-4 (game)";
+
+    /// <summary>
+    /// Per-category texture quality sliders' labels (0-4: Maximum to Fugly): characters, terrain, and objects &amp; foliage.
+    /// </summary>
+    public const string CharacterTextureQualitySlider = "Character texture quality",
+        TerrainTextureQualitySlider = "Terrain texture quality",
+        ObjectTextureQualitySlider = "Object & foliage texture quality";
 
     /// <summary>
     /// The rows that were command-line options only (docs/launch-options.md); the water's grid and FFT size are made once with the water
@@ -443,6 +450,7 @@ static partial class WorldFrame
         DofApertureSlider = "Depth of field aperture (f-number)",
         VignetteStrengthSlider = "Vignette strength",
         GrainStrengthSlider = "Film grain strength",
+        LetterboxAspectSlider = "Letterbox aspect",
         NightGradeStrengthSlider = "Night grading strength (0 = game)",
         AdaptiveExposureSlider = "Adaptive exposure strength (max x)",
         ShaftStrengthSlider = "Light shafts strength",
@@ -457,6 +465,7 @@ static partial class WorldFrame
         DepthOfFieldSwitch = "Depth of field",
         VignetteSwitch = "Vignette",
         FilmGrainSwitch = "Film grain",
+        LetterboxSwitch = "Letterbox",
         CameraEffectsSwitch = "Camera effects in the strategy camera",
         // The ground relief's Faithful / Meitou switches (Enhancements "parallax", "displace"), by name.
         GroundParallaxSwitch = "Ground parallax",
@@ -477,6 +486,18 @@ static partial class WorldFrame
     /// The <see cref="SunShadowsChoice"/>, <see cref="OcclusionChoice"/> and <see cref="GiChoice"/> keys.
     /// </summary>
     public static readonly string[] ChoiceSliders = [SunShadowsChoice, OcclusionChoice, GiChoice];
+
+    /// <summary>
+    /// Each choice's value with every switch it stands for on its Faithful side (<see cref="ChoiceFromSwitches"/>): the game's cascades (off when the
+    /// shadows are), no ambient occlusion, no indirect light. The launcher's Faithful look
+    /// caps the choices at these (SettingsLooks.FaithfulCaps).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, float> FaithfulChoices = new Dictionary<string, float>
+    {
+        [SunShadowsChoice] = 1,
+        [OcclusionChoice] = 0,
+        [GiChoice] = 0,
+    };
 
     /// <summary>
     /// The switches the <see cref="ChoiceSliders"/> replace on screen.
@@ -599,16 +620,28 @@ static partial class WorldFrame
         if (g.Weather is { } weather)
             choices.Add(new PanelChoice(weather.ChoiceLabel, weather.Choices, weather.Current, weather.Choose));
         return new SettingsPanel(ui, "Settings   (Tab hides this)", sliders, toggles, "Meitou improvements (unticked: as the game)", actions, side,
-            choices);
+            choices)
+        {
+            SetReflectionScale = scale => ApplyReflectionScale(g, scale),
+        };
+    }
+
+    /// <summary>
+    /// Applies the quality tier's reflection resolution to either world backend.
+    /// </summary>
+    internal static void ApplyReflectionScale(WorldGpu gpu, float scale)
+    {
+        if (gpu.Options is { } options) options.ReflectionScale = scale;
+        if (gpu.Reflection is { } reflection) reflection.RenderScale = scale;
     }
 
     /// <summary>
     /// Sun shadows (Off / Faithful cascades / Meitou cascades / Traced / Traced near, cascades far), ambient occlusion (Off / SSAO / GTAO) and
     /// global illumination (Off / Probes / Probes + hybrid) as choices: each reads and writes the Faithful / Meitou switches and the shadow distance
-    /// it stands for, so a settings file of the switches still loads. Traced needs the indirect light (the rays use its scene), so choosing it turns
-    /// the GI on, and the GI off leaves the cascades.
+    /// it stands for, so a settings file of the switches still loads. Both settings panels have them (each where it has the switches). Traced needs
+    /// the indirect light (the rays use its scene), so choosing it turns the GI on, and the GI off leaves the cascades.
     /// </summary>
-    static void AddChoiceSliders(List<Slider> sliders, List<Toggle> toggles, WorldGpu g)
+    internal static void AddChoiceSliders(List<Slider> sliders, List<Toggle> toggles, WorldGpu g)
     {
         if (sliders.FirstOrDefault(s => s.Label == ShadowDistanceSlider) is { } distance && g.Shadow is { } shadow
             && ChoiceToggle(toggles, "Shadows") is not null)
@@ -650,13 +683,27 @@ static partial class WorldFrame
     /// The <see cref="SunShadowsChoice"/> the switches stand for: 0 off, 1 Faithful cascades, 2 Meitou cascades, 3 traced, 4 traced near and
     /// cascades far.
     /// </summary>
-    static float SunShadowsMode(List<Toggle> toggles, ShadowPass shadow)
-    {
-        if (!shadow.Enabled) return 0;
-        if (ChoiceOn(toggles, "Traced sun shadows")) return ChoiceOn(toggles, TracedFarCascadesSwitch) ? 4 : 3;
+    static float SunShadowsMode(List<Toggle> toggles, ShadowPass shadow) =>
+        ChoiceFromSwitches(SunShadowsChoice, label => ChoiceOn(toggles, label), shadow.Enabled);
 
-        return ChoiceOn(toggles, "Shadows") ? 2 : 1;
-    }
+    /// <summary>
+    /// The value of the technique choice <paramref name="choice"/> the switches stand for (<paramref name="on"/>: a switch is on its Meitou side;
+    /// <paramref name="shadows"/>: the sun's shadows are drawn): sun shadows 0 off, 1 Faithful cascades, 2 Meitou cascades, 3 traced, 4 traced near
+    /// and cascades far; ambient occlusion 0 off, 1 SSAO, 2 GTAO; global illumination 0 off, 1 probes, 2 probes and hybrid.
+    /// </summary>
+    internal static float ChoiceFromSwitches(string choice, Func<string, bool> on, bool shadows) => choice switch
+    {
+        SunShadowsChoice => !shadows ? 0
+            : on("Traced sun shadows") ? on(TracedFarCascadesSwitch) ? 4 : 3
+            : on("Shadows") ? 2
+            : 1,
+        OcclusionChoice => !on("Ambient occlusion") ? 0
+            : on("Ground-truth occlusion") ? 2
+            : 1,
+        _ => !on("Indirect light") ? 0
+            : on("Hybrid GI") ? 2
+            : 1,
+    };
 
     /// <summary>
     /// Sets the switches and the shadow distance for the <see cref="SunShadowsChoice"/> <paramref name="mode"/>.
@@ -687,12 +734,7 @@ static partial class WorldFrame
     /// <summary>
     /// The <see cref="OcclusionChoice"/> the switches stand for: 0 off, 1 SSAO, 2 GTAO.
     /// </summary>
-    static float OcclusionMode(List<Toggle> toggles)
-    {
-        if (!ChoiceOn(toggles, "Ambient occlusion")) return 0;
-
-        return ChoiceOn(toggles, "Ground-truth occlusion") ? 2 : 1;
-    }
+    static float OcclusionMode(List<Toggle> toggles) => ChoiceFromSwitches(OcclusionChoice, label => ChoiceOn(toggles, label), shadows: true);
 
     /// <summary>
     /// Sets the switches for the <see cref="OcclusionChoice"/> <paramref name="mode"/>.
@@ -706,12 +748,7 @@ static partial class WorldFrame
     /// <summary>
     /// The <see cref="GiChoice"/> the switches stand for: 0 off, 1 probes, 2 probes and hybrid.
     /// </summary>
-    static float GiMode(List<Toggle> toggles)
-    {
-        if (!ChoiceOn(toggles, "Indirect light")) return 0;
-
-        return ChoiceOn(toggles, "Hybrid GI") ? 2 : 1;
-    }
+    static float GiMode(List<Toggle> toggles) => ChoiceFromSwitches(GiChoice, label => ChoiceOn(toggles, label), shadows: true);
 
     /// <summary>
     /// Sets the switches for the <see cref="GiChoice"/> <paramref name="mode"/>: off also leaves the traced sun.
@@ -1057,7 +1094,7 @@ static partial class WorldFrame
     /// Ours, not the game's (docs/render-post.md "Tone map and grading"): the Meitou tone curve (the tone map switch's Faithful side is the game's
     /// clamp), the saturation / contrast grade, scales on the heat haze, bloom and night grade, and the light shafts.
     /// </summary>
-    static void AddLookSliders(List<Slider> sliders, PostOptions options)
+    internal static void AddLookSliders(List<Slider> sliders, PostOptions options)
     {
         static float Round20(float v) => MathF.Round(v * 20) / 20;
 
@@ -1079,6 +1116,8 @@ static partial class WorldFrame
             "0.000", Faithful: 0));
         sliders.Add(new Slider(VignetteStrengthSlider, 0, 1, () => options.VignetteStrength, v => options.VignetteStrength = Round20(v), "0.00"));
         sliders.Add(new Slider(GrainStrengthSlider, 0, 1, () => options.GrainStrength, v => options.GrainStrength = Round20(v), "0.00"));
+        sliders.Add(new Slider(LetterboxAspectSlider, Letterbox.MinAspect, Letterbox.MaxAspect, () => options.LetterboxAspect,
+            v => options.LetterboxAspect = MathF.Round(v * 100) / 100, "0.00", Step: 0.01f));
         sliders.Add(new Slider(DofApertureSlider, 0.25f, 22, () => options.DofAperture, v => options.DofAperture = MathF.Round(v * 20) / 20, "0.00",
             Logarithmic: true));
         sliders.Add(new Slider(NightGradeStrengthSlider, 0, 1, () => options.NightGradeStrength, v => options.NightGradeStrength = Round20(v),
@@ -1129,8 +1168,7 @@ static partial class WorldFrame
         bool tessellation = g.Sky.Gpu.HasTessellation;
         var toggles = switches?
             .Where(e => e.Id != "displace" || tessellation)
-            .Select(e => new Toggle(e.Name, () => e.IsMeitou, v => e.IsMeitou = v, () => e.IsMeitou ? e.Meitou : e.Faithful, Remaster: true,
-                OnOff: e.Faithful is "off" or "none", Optional: e.Optional))
+            .Select(SwitchToggle)
             .ToList() ?? [];
 
         if (g.Post is { } post) AddPostToggles(toggles, post);
@@ -1161,6 +1199,47 @@ static partial class WorldFrame
     }
 
     /// <summary>
+    /// A Faithful / Meitou switch as its checkbox (ticked: Meitou), as both settings panels show it.
+    /// </summary>
+    internal static Toggle SwitchToggle(Enhancement e) =>
+        new(e.Name, () => e.IsMeitou, v => e.IsMeitou = v, () => e.IsMeitou ? e.Meitou : e.Faithful, Remaster: true,
+            OnOff: e.Faithful is "off" or "none", Optional: e.Optional);
+
+    /// <summary>
+    /// Gives each row of <paramref name="toggles"/> named as a Faithful / Meitou switch of <paramref name="catalogue"/> that switch's marks (its sides'
+    /// names, Faithful / Meitou, off / on, optional), so a panel that makes its own rows over its own renderer (Metal's) takes the looks as the
+    /// catalogue's rows do: Faithful turns only marked switches off.
+    /// </summary>
+    internal static void MarkFromCatalogue(List<Toggle> toggles, IReadOnlyList<Enhancement> catalogue)
+    {
+        for (int i = 0; i < toggles.Count; i++)
+        {
+            var t = toggles[i];
+            if (t.Remaster || catalogue.FirstOrDefault(e => e.Name == t.Label) is not { } e) continue;
+
+            toggles[i] = t with
+            {
+                Text = () => t.Get() ? e.Meitou : e.Faithful,
+                Remaster = true,
+                OnOff = e.Faithful is "off" or "none",
+                Optional = e.Optional,
+            };
+        }
+    }
+
+    /// <summary>
+    /// The hybrid GI's parts (<c>--gi-hybrid</c>), plain on / off rows of <paramref name="options"/>; they act while the Hybrid GI choice is on. Both
+    /// settings panels show them.
+    /// </summary>
+    internal static IEnumerable<Toggle> GiHybridToggles(PostOptions options) =>
+    [
+        new(GiRelocateSwitch, () => options.GiRelocate, v => options.GiRelocate = v),
+        new(GiCloudShadowsSwitch, () => options.GiCloudShadows, v => options.GiCloudShadows = v),
+        new(GiCacheSwitch, () => options.GiCache, v => options.GiCache = v),
+        new(GiRaysSwitch, () => options.GiMoreRays, v => options.GiMoreRays = v),
+    ];
+
+    /// <summary>
     /// The post chain's switches: bloom, the camera effects, the hybrid GI's parts and the traced sun shadows' grass.
     /// </summary>
     static void AddPostToggles(List<Toggle> toggles, PostProcess post)
@@ -1169,11 +1248,7 @@ static partial class WorldFrame
         toggles.Add(new Toggle(CameraEffectsSwitch, () => post.Options.CameraEffectsEverywhere, v => post.Options.CameraEffectsEverywhere = v,
             Remaster: true, OnOff: true, Optional: true));
 
-        // The hybrid GI's parts (--gi-hybrid), plain on / off rows; they act while the Hybrid GI choice is on.
-        toggles.Add(new Toggle(GiRelocateSwitch, () => post.Options.GiRelocate, v => post.Options.GiRelocate = v));
-        toggles.Add(new Toggle(GiCloudShadowsSwitch, () => post.Options.GiCloudShadows, v => post.Options.GiCloudShadows = v));
-        toggles.Add(new Toggle(GiCacheSwitch, () => post.Options.GiCache, v => post.Options.GiCache = v));
-        toggles.Add(new Toggle(GiRaysSwitch, () => post.Options.GiMoreRays, v => post.Options.GiMoreRays = v));
+        toggles.AddRange(GiHybridToggles(post.Options));
         toggles.Add(new Toggle(GiCharactersSwitch, () => post.Options.CharacterOcclusion, v => post.Options.CharacterOcclusion = v));
 
         // The traced sun shadows' grass, a plain on / off row, and their far cascades (the sun shadows' choice); they act while the sun is traced.
@@ -1184,7 +1259,7 @@ static partial class WorldFrame
     /// <summary>
     /// The Advanced materials' parts (<see cref="WorldOptions.Chars2Parts"/>), plain on / off rows; they act while it is on.
     /// </summary>
-    static void AddMaterialToggles(List<Toggle> toggles, WorldGpu g, WorldOptions materials)
+    internal static void AddMaterialToggles(List<Toggle> toggles, WorldGpu g, WorldOptions materials)
     {
         var parts = new[]
         {
@@ -1224,19 +1299,22 @@ static partial class WorldFrame
     }
 
     /// <summary>
-    /// The third column: textures. The game's <c>texture resolution gimping</c> (docs/formats/settings.md): the object, foliage and character
-    /// textures are loaded again at the new level as the slider moves; the terrain's layer arrays keep the size they were made with
-    /// (--texture-quality at start).
+    /// The third column: textures. Per-category <c>texture resolution gimping</c> (docs/formats/settings.md): character and object &amp; foliage
+    /// textures reload live at the new level; the terrain's layer arrays keep the size they were made with (at start).
     /// </summary>
     static List<Slider> TextureSliders()
     {
-        int terrainLevel = Data.Textures.TextureQuality.Level;
         var labels = Data.Textures.TextureQuality.Labels;
+        int max = Data.Textures.TextureQuality.Maximum;
+        string LabelText(float v) => labels[Math.Clamp((int)MathF.Round(v), 0, max)];
         return
         [
-            new(TextureQualitySlider, 0, Data.Textures.TextureQuality.Maximum, () => Data.Textures.TextureQuality.Level,
-                v => Data.Textures.TextureQuality.Level = (int)MathF.Round(v), "0",
-                Text: v => (int)MathF.Round(v) is var level && level != terrainLevel ? $"{labels[level]} (terrain at start)" : labels[level]),
+            new(CharacterTextureQualitySlider, 0, max, () => Data.Textures.TextureQuality.CharacterLevel,
+                v => Data.Textures.TextureQuality.CharacterLevel = (int)MathF.Round(v), "0", Text: LabelText),
+            new(TerrainTextureQualitySlider, 0, max, () => Data.Textures.TextureQuality.TerrainLevel,
+                v => Data.Textures.TextureQuality.TerrainLevel = (int)MathF.Round(v), "0", Text: LabelText),
+            new(ObjectTextureQualitySlider, 0, max, () => Data.Textures.TextureQuality.ObjectLevel,
+                v => Data.Textures.TextureQuality.ObjectLevel = (int)MathF.Round(v), "0", Text: LabelText),
         ];
     }
 
@@ -1283,7 +1361,7 @@ static partial class WorldFrame
         gpu.Terrain.Activate();
         var post = gpu.PostChain ?? throw new InvalidOperationException("the sky frame needs the post-processing chain");
         post.GiResolve = 0;
-        if (gpu.Post is { } vulkanPost) vulkanPost.SsrSurfaces = false;
+        post.SsrSurfaces = false;
         post.Begin(width, height);
         if (post is PostProcess { Unallocated: true }) return;
         float aspect = width / (float)Math.Max(height, 1);
@@ -1444,7 +1522,7 @@ static partial class WorldFrame
             : (ShadowPass.LandmarkCasters?)null;
         shadow.CameraFlying = gpu.CameraFlying;
         shadow.Traced = gpu.Traced;   // the rays take the sun, characters included (Gi.TracedCharacters)
-        shadow.FarCascades = gpu.Post is { Options.TracedFarCascades: true };   // ... as far as the handoff, the cascades past it
+        shadow.FarCascades = gpu.PostChain is { Options.TracedFarCascades: true };   // ... as far as the handoff, the cascades past it
         shadow.Render(view, light.SunDirection, casters.Draw, sunHeight, landmarks, casters.Prepare);
         shadow.CasterStats = casters.Stats();
     }

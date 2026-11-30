@@ -48,11 +48,11 @@ The Vulkan title also offers [Multiplayer](networking.md#graphical-admission): e
 | `--quit-after <s>` | seconds | none | Exits automatically after `s` seconds and prints the frame rate (smoke test). |
 | `--no-precompile` | | off | Disables background JIT precompilation; methods compile on first use instead. |
 | `--play-bench <dir>` | folder | none | Runs a scripted benchmark, logs every frame to `frames.csv` and `summary.md`, and exits. Forces unlimited FPS and vsync off (a later `--vsync` turns vsync back on). Works with `--load` or `--new-game` on Vulkan and Metal ([bench](bench.md#play-benchmark)). |
-| `--benchmark <tier>` | `low`, `medium`, `high`, `ultra`, `extreme` | none | Runs the launcher benchmark at the given quality tier using default settings (ignores and doesn't touch `meitou.user.json`). Requires `--benchmark-out`. Exit codes: `0` ok, `5` GPU lacks ray queries required by tier, `6` wrong save for scenario, `7` unknown scenario ([bench](bench.md#launcher-benchmark)). |
+| `--benchmark <tier>` | `low`, `medium`, `high`, `ultra`, `extreme` | none | Runs the launcher benchmark at the given quality tier using default settings (ignores and doesn't touch `meitou.user.json`). Requires `--benchmark-out`. On macOS runs on Vulkan or, with `--renderer metal`, in a full-screen Space with a fixed 1920x1080 scene. Exit codes: `0` ok, `5` GPU lacks ray queries required by tier, `6` wrong save for scenario, `7` unknown scenario ([bench](bench.md#launcher-benchmark)). |
 | `--benchmark-scenario <id>` | `bases`, `shark-flyby` | `bases` | Selects the benchmark scenario. `bases` requires `--load` with its save; `shark-flyby` forbids `--load`. |
 | `--benchmark-out <dir>` | folder | none | Output directory for `--benchmark` (`frames.csv`, `summary.md`, `result.json`). |
-| `--benchmark-list <file>` | file path | | Writes benchmark version and available scenarios as JSON and exits. Must be the only arguments. |
-| `--benchmark-probe <file>` | file path | | Probes hardware via a headless Vulkan device, writes a JSON report, and exits. Must be the only arguments. |
+| `--benchmark-list <file>` | file path | | Writes benchmark version, the renderers it runs on and available scenarios as JSON and exits. Must be the only arguments. |
+| `--benchmark-probe <file> [--renderer metal]` | file path | | Probes hardware via a headless Vulkan device (with `--renderer metal` the Mac's Metal device), writes a JSON report, and exits. Must be the only arguments. |
 | `--settings-schema <file>` | file path | | Writes the launcher's settings schema and exits. Must be the first two arguments; creates no log or window. |
 | `--recommend-preset <file>` | file path | | Writes the recommended graphics preset for this hardware (`HardwareProbe`, [launcher](launcher.md#graphics)) as JSON and exits. Must be the first two arguments; creates no log or window. |
 | `--wiki-export <dir>` | folder | | Exports game data (zones, towns, factions, squads, NPCs, items, buildings, shops, characters, research, animals, spawns, including active mods) as JSON for agent playtesting and exits ([agent playtest](agent-playtest.md)). |
@@ -157,6 +157,7 @@ When an option maps to a settings row, it overrides that setting for the current
 | `--windowed` | | off (fullscreen) | Opens a bordered window (maximized unless `--size` is given). |
 | `--hidden-window` | | off | Creates an invisible window (implies `--windowed`) for unattended runs like `--play-bench`. Renders and presents normally. |
 | `--headless` | | off | Runs without a window, swapchain, or audio, rendering offscreen at `--size` (default `1920x1080`, 30 FPS unless `--fps-limit` is set). Designed for the agent channel. Also enabled by `MEITOU_HEADLESS=1`. |
+| `--gpu <n or name>` | number in log.txt's `gpu` list, or a part of the name | the Graphics card setting | Draws on that Vulkan device for this run; a missing or unusable one falls back to the best ([native renderer](renderer-native.md#which-gpu)). |
 | `--monitor <n>` | 1-based index | the Monitor setting | Starts the window and its full screen on monitor `n` (GLFW's order) for this run; a missing one is automatic ([viewer](viewer.md), Alt+Enter). |
 | `--show-keys` | | off | Opens the F10 key list on startup. |
 | `--play-shots` | | off | Continuously flies through saved camera bookmarks in a loop. |
@@ -241,7 +242,7 @@ When an option maps to a settings row, it overrides that setting for the current
 | `--meitou <ids>` | comma list or `all` | `all` | Enables the listed Meitou visual enhancements. |
 | `--faithful <ids>` | comma list or `all` | | Disables the listed enhancements to match original Kenshi's look. |
 
-Available switch IDs (`Enhancements.cs`): `ao`, `contact`, `dither`, `haze`, `aa`, `shadows`, `range`, `impostors`, `reach`, `water`, `particles`, `lod`, `gi`, `tonemap`, `shafts`, `heathaze`, `night`, `planetshine`, `stars`, `nightgrade`, `clouds`, `cloudshadows`, `cloudfog`, `interiorgi`, `charlod`, `skin`, `interiorlamps`, `icons`, `blood`, `bloodsurfaces`, `footprints`, `parallax`, `displace`, `weld`, `tracers`, `dustlight`, `fog`, `gihybrid`, `chars2` (off by default), `trails`, `contactfoam`, `dof`, `gtao` (off by default; requires `ao`; enabled by `--meitou all`), `lampshadows` (off by default, not in any preset), `ssr` (off by default), `traced`, `lampwarmth`, `glass`, `exposure`, `highclouds` (off by default, not enabled by `--meitou all`). Each switch's strength can also be adjusted from the Tab overlay.
+Available switch IDs (`Enhancements.cs`): `ao`, `contact`, `dither`, `haze`, `aa`, `shadows`, `range`, `impostors`, `reach`, `water`, `particles`, `lod`, `gi`, `tonemap`, `shafts`, `heathaze`, `night`, `planetshine`, `stars`, `nightgrade`, `clouds`, `cloudshadows`, `cloudfog`, `interiorgi`, `charlod`, `skin`, `interiorlamps`, `icons`, `blood`, `bloodsurfaces`, `footprints`, `parallax`, `displace`, `weld`, `tracers`, `dustlight`, `fog`, `gihybrid`, `chars2` (off by default), `trails`, `contactfoam`, `dof`, `letterbox` (off by default), `gtao` (off by default; requires `ao`; enabled by `--meitou all`), `lampshadows` (off by default, not in any preset), `ssr` (off by default), `traced`, `lampwarmth`, `glass`, `exposure`, `highclouds` (off by default, not enabled by `--meitou all`). Each switch's strength can also be adjusted from the Tab overlay.
 
 ### Offscreen benchmarks and A/B comparisons (`--screenshot`)
 
@@ -313,7 +314,9 @@ The Coop Play page selects an installed release or explicit local client in both
 `--renderer vulkan --connect <host:port>` after user arguments, rejecting duplicate connection and local-world options.
 See [launcher](launcher.md#coop-client-selection-and-connections).
 
-Environment it sets for the game: `KENSHI_PATH`; on Windows with `steam_api64.dll` and **Launch as Kenshi on Steam** on, `SteamAppId` and `SteamGameId` (and a temporary `steam_appid.txt`); on macOS `MEITOU_METAL_GPU_BUDGET_MB` (Metal, unless the budget is Auto) or the Vulkan loader path. It removes any inherited `MEITOU_METAL_GPU_CULL` and `MEITOU_METAL_GPU_BUDGET_MB` first. It reads `DYLD_LIBRARY_PATH` on macOS (`MacSupport.cs`). The game inherits `MEITOU_IDENTITY_DIRECTORY` unchanged.
+- Sets `KENSHI_PATH`.
+- On Windows with `steam_api64.dll` and **Launch as Kenshi on Steam** enabled, sets `SteamAppId`, `SteamGameId`, and creates a temporary `steam_appid.txt`.
+- On macOS, clears any inherited `MEITOU_METAL_GPU_BUDGET_MB`, then sets it (when using Metal with a non-Auto budget) or the Vulkan loader path (`DYLD_LIBRARY_PATH`, `MacSupport.cs`). The Benchmark page clears every inherited `MEITOU_METAL_*` variable (the result must not depend on them).
 
 ## Development executables
 
@@ -331,87 +334,76 @@ Internal tools with no separate user docs:
 | `MEITOU_MODS_CFG` | `src/Meitou.Game/Host/Program.cs` | Same as `--mods-cfg <file>`; the option wins. |
 | `MEITOU_CONTROL_DIR` | `src/Meitou.Game/DevTools/Agents/AgentChannel.cs` | Same as `--control-dir <dir>`; the option wins. |
 | `MEITOU_HEADLESS` | `src/Meitou.Game/Rendering/Frame/WorldCommandLine.cs` | `1`: same as `--headless`. |
-| `DYLD_LIBRARY_PATH` | `src/Meitou.Game/Rendering/Gpu/Core/VulkanDevice.cs`, `launcher/Meitou.Launcher/MacSupport.cs` | macOS Vulkan loader search path; only named in the error message the viewer prints. The launcher sets it. |
-| `SteamAppId` | `src/Meitou.Game/Host/SteamSession.cs` | Steam app id; the launcher sets it on Windows. |
-| `SteamGameId` | launcher only | Set for Steam's overlay; not read by project code. |
-| `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_DATA_DIRS` | `src/Meitou.Core/Content/GameInstallSources.cs` | Linux and macOS install discovery and the `meitou/config.json` location. |
-| `MTL_CAPTURE_ENABLED` | Metal framework (not project code) | Enables Metal GPU capture; the game's Ctrl+/ key uses it (per the usage text). |
-| `MEITOU_PASS_STATS` | `tools/Meitou.ModelViewer/PassMeter.cs`, `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: per-pass GPU cost breakdown. |
-| `MEITOU_REMOTE_ACCEPTANCE` | `src/Meitou.Game/GameHost.NetworkAcceptance.cs` | `1`: isolated-copy online acceptance driver; selects `--role`, warms 35 s, submits short stationary movement orders and logs numeric 10 s transport/frame samples. Uses real input/network/rendering; fails on disconnection. |
-| `MEITOU_REMOTE_ACCEPTANCE_PICTURES` | `GameHost.NetworkAcceptance.cs` | Optional output folder for 12 actual GPU frames. Use a separate visual run: synchronous PNG capture contaminates latency measurements. |
-| `MEITOU_PASS_STATS_SKIP` | `tools/Meitou.ModelViewer/PassMeter.cs` | Frames skipped before the breakdown (default 60). |
-| `MEITOU_BENCH_ORBIT` | `tools/Meitou.ModelViewer/FlyBenchmarkSession.cs` | Pixels per frame the benchmark camera orbits (0.005 rad per pixel). |
-| `MEITOU_BENCH_SKIP` | `FlyBenchmarkSession.cs` (default 1), `src/Meitou.Game/Rendering/Profiling/SpikeLog.cs` (default 0) | Frames left out of benchmark percentiles and spike logs. |
-| `MEITOU_FLY_TURN` | `FlyBenchmarkSession.cs` | Radians the fly benchmark turns each frame instead of flying. |
-| `MEITOU_STREAM_LOG` | `tools/Meitou.ModelViewer/WorldApp.cs` | `1`: print frames slower than 15 ms with streamer timings. |
-| `MEITOU_VRAM_KILL` | `tools/Meitou.ModelViewer/VramWatch.cs` | Benchmark exits (code 9) when video memory passes this fraction of the budget (default 0.95; 0 off). |
-| `MEITOU_LOD_DEBUG` | `src/Meitou.Game/Rendering/Objects/WorldObjectRenderer.cs` | `1`: colour surfaces by LOD level; `2`: wireframe coloured by level. |
-| `MEITOU_FOLIAGE_RANGE` | `src/Meitou.Game/Rendering/Foliage/FoliageRenderer.cs` | Starting value of the foliage range setting (offscreen measurements). |
-| `MEITOU_GRASS_RANGE` | `src/Meitou.Game/Rendering/Foliage/FoliageRenderer.cs` | Starting value of the grass range setting. |
-| `MEITOU_FORCE_INTEGRATED` | `src/Meitou.Game/Rendering/Gpu/Core/VulkanDevice.cs` | `1`: treat any GPU as integrated (budgets for integrated GPUs). |
-| `MEITOU_VRAM_BUDGET_MB` | `src/Meitou.Game/Rendering/Gpu/Core/VulkanDevice.cs` | Caps the video memory reported, for testing the memory guard. |
-| `MEITOU_VK_VALIDATION` | `src/Meitou.Game/Rendering/Gpu/Core/VulkanDeviceOptions.cs` | `1` validation; `sync` adds synchronisation checks; `gpu` adds GPU-assisted checks; `0` off. Unset: caller's default. |
-| `MEITOU_DLSS_FAIL_AT` | `src/Meitou.Game/Rendering/Upscalers/DlssUpscaler.cs` | Test hook: `n` reports a DLSS failure after the n-th evaluation was recorded, to exercise the fallback to TAA. |
-| `MEITOU_DIAG_SUBMIT` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs`, `src/Meitou.Game/Host/GameLoop.cs` | `1`: diagnostic (issue #108): the world is submitted and waited for before the interface draws, and the interface before the present. Slower frames. |
-| `MEITOU_DIAG_IDLE` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: diagnostic (issue #108): each frame waits for every frame in flight before it begins. Slower frames. |
-| `MEITOU_DIAG_NO_MATERIAL_CACHE` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: diagnostic (issue #319): the terrain material cache starts off; every pixel shades the layers. |
-| `MEITOU_DIAG_NO_GROW` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: diagnostic (issue #319): the terrain near layer arrays and the grass store keep their first size (no growth for kept places or a longer grass distance). |
-| `MEITOU_DIAG_FAULT` | `src/Meitou.Game/Rendering/Gpu/Core/DeviceFault.cs` | `1`: diagnostic (issue #319): GPU addresses (VK_EXT_device_address_binding_report) and per-pass markers are tracked, so the report a lost device writes names the object at the fault address and the pass the GPU reached; a character part drawn with a texture index freed in an earlier frame logs a `diagnostic #319:` line (once per material and index). |
-| `MEITOU_VRAM_GUARD` | `src/Meitou.Game/Rendering/Frame/WorldGpuBuilder.cs`, `src/Meitou.Game/Host/MetalGameLoop.cs` | `0` turns the memory-pressure guard off. On by default. |
-| `MEITOU_OBJECT_LOD_CACHE` | `src/Meitou.Game/Rendering/Objects/ObjectLodGen.cs` | Folder for the object LOD cache (default under `%LOCALAPPDATA%\Meitou`). |
-| `MEITOU_CHARACTER_LOD_CACHE` | `src/Meitou.Game/Rendering/Characters/CharacterContent.cs` | Folder for the character LOD cache (default under `%LOCALAPPDATA%\Meitou`). |
-| `MEITOU_IMPOSTOR_CACHE` | `src/Meitou.Game/Rendering/Impostors/ImpostorCache.cs` | Impostor cache folder. |
-| `MEITOU_SSAO_STAMPS` | `src/Meitou.Game/Rendering/Post/AmbientOcclusion.cs` | `1`: GPU timestamps around the SSAO pass (diagnostic). |
-| `MEITOU_SHAFT_STAMPS` | `src/Meitou.Game/Rendering/Post/LightShafts.cs` | `1`: GPU timestamps around the light-shaft pass (diagnostic). |
-| `MEITOU_UPSCALER_LOG` | `src/Meitou.Game/Rendering/Upscalers/Streamline.cs`, `FsrUpscaler.cs` | `1`: log upscaler info (errors are always logged). |
-| `MEITOU_DLSS_PATH` | `src/Meitou.Game/Rendering/Upscalers/VendorUpscalers.cs` | Folder of the DLSS runtime: the Streamline DLLs on Windows, the DLSS model and `libmeitou_ngx.so` on Linux. |
-| `MEITOU_STREAMLINE_PATH` | `src/Meitou.Game/Rendering/Upscalers/VendorUpscalers.cs` | Older name of `MEITOU_DLSS_PATH`, read when that is unset. |
-| `MEITOU_FFX_PATH` | `src/Meitou.Game/Rendering/Upscalers/FsrUpscaler.cs` | Path to the FidelityFX library (FSR). |
-| `MEITOU_DLSS_PRESET` | `src/Meitou.Game/Rendering/Upscalers/VendorUpscalers.cs` | Overrides the DLSS preset number (the settings' DLSS preset otherwise). |
-| `MEITOU_NGX_LOG` | `src/Meitou.Game/Rendering/Upscalers/Ngx.cs` | `1` prints NGX's whole log (DLSS on Linux). |
-| `MEITOU_DLSS` | `src/Meitou.Game/Rendering/Upscalers/Ngx.cs` | `0` keeps NGX from loading (no DLSS on Linux; the game uses TAA). |
+| `DYLD_LIBRARY_PATH` | `src/Meitou.Game/Rendering/Gpu/Core/VulkanDevice.cs`, `launcher/Meitou.Launcher/MacSupport.cs` | macOS Vulkan loader search path (set by the launcher). |
+| `SteamAppId` | `src/Meitou.Game/Host/SteamSession.cs` | Steam app ID (set by the launcher on Windows). |
+| `SteamGameId` | launcher only | Set for the Steam overlay; not read by game code. |
+| `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_DATA_DIRS` | `src/Meitou.Core/Content/GameInstallSources.cs` | Linux/macOS install lookup and `meitou/config.json` path. |
+| `MTL_CAPTURE_ENABLED` | macOS Metal framework | Enables Metal GPU capture (triggered by `Ctrl+/` per game usage text). |
+| `MEITOU_PASS_STATS` | `tools/Meitou.ModelViewer/PassMeter.cs`, `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: prints a per-pass GPU timing breakdown. |
+| `MEITOU_PASS_STATS_SKIP` | `tools/Meitou.ModelViewer/PassMeter.cs` | Number of warmup frames skipped before collecting pass stats (default `60`). |
+| `MEITOU_BENCH_ORBIT` | `tools/Meitou.ModelViewer/FlyBenchmarkSession.cs` | Benchmark camera orbit speed in pixels per frame (`0.005` rad/px). |
+| `MEITOU_BENCH_SKIP` | `FlyBenchmarkSession.cs` (default `1`), `SpikeLog.cs` (default `0`) | Initial frames excluded from benchmark percentiles and spike logs. |
+| `MEITOU_FLY_TURN` | `FlyBenchmarkSession.cs` | Radians the fly benchmark turns per frame instead of flying forward. |
+| `MEITOU_STREAM_LOG` | `tools/Meitou.ModelViewer/WorldApp.cs` | `1`: logs frames slower than 15 ms along with streamer timings. |
+| `MEITOU_VRAM_KILL` | `tools/Meitou.ModelViewer/VramWatch.cs` | Exits benchmarks (code `9`) if VRAM exceeds this fraction of budget (default `0.95`; `0` = off). |
+| `MEITOU_LOD_DEBUG` | `src/Meitou.Game/Rendering/Objects/WorldObjectRenderer.cs` | `1`: tints objects by LOD level; `2`: wireframe tinted by LOD level. |
+| `MEITOU_FOLIAGE_RANGE` | `src/Meitou.Game/Rendering/Foliage/FoliageRenderer.cs` | Initial foliage range for offscreen tests. |
+| `MEITOU_GRASS_RANGE` | `src/Meitou.Game/Rendering/Foliage/FoliageRenderer.cs` | Initial grass range for offscreen tests. |
+| `MEITOU_GPU` | `src/Meitou.Game/Rendering/Gpu/Core/GpuChoice.cs` | As `--gpu` (which wins); wins over the Graphics card setting. |
+| `MEITOU_FORCE_INTEGRATED` | `src/Meitou.Game/Rendering/Gpu/Core/VulkanDevice.cs` | `1`: forces integrated-GPU budgets on any graphics card. |
+| `MEITOU_VRAM_BUDGET_MB` | `src/Meitou.Game/Rendering/Gpu/Core/VulkanDevice.cs` | Caps reported VRAM (for testing the memory guard). |
+| `MEITOU_VK_VALIDATION` | `src/Meitou.Game/Rendering/Gpu/Core/VulkanDeviceOptions.cs` | Vulkan validation layers: `1` = standard, `sync` = +synchronization, `gpu` = +GPU-assisted, `0` = off. |
+| `MEITOU_DLSS_FAIL_AT` | `src/Meitou.Game/Rendering/Upscalers/DlssUpscaler.cs` | Test hook: simulates a DLSS failure after `n` frames to verify fallback to TAA. |
+| `MEITOU_DIAG_SUBMIT` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs`, `GameLoop.cs` | `1`: diagnostic (issue #108) - waits for world rendering before drawing UI, and UI before presenting. Slower. |
+| `MEITOU_DIAG_IDLE` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: diagnostic (issue #108) - waits for all in-flight frames before starting the next. Slower. |
+| `MEITOU_DIAG_NO_MATERIAL_CACHE` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: diagnostic (issue #319) - disables the terrain material cache so every pixel shades all layers. |
+| `MEITOU_DIAG_NO_GROW` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: diagnostic (issue #319) - prevents terrain layer arrays and grass buffers from growing. |
+| `MEITOU_DIAG_FAULT` | `src/Meitou.Game/Rendering/Gpu/Core/DeviceFault.cs` | `1`: diagnostic (issue #319) - tracks GPU addresses (`VK_EXT_device_address_binding_report`) and pass markers for device-lost crash reports, and logs freed character texture accesses (`diagnostic #319:`). |
+| `MEITOU_VRAM_GUARD` | `src/Meitou.Game/Rendering/Frame/WorldGpuBuilder.cs`, `MetalGameLoop.cs` | `0`: disables the VRAM pressure guard (enabled by default). |
+| `MEITOU_OBJECT_LOD_CACHE` | `src/Meitou.Game/Rendering/Objects/ObjectLodGen.cs` | Custom folder for the object LOD cache (default under `%LOCALAPPDATA%\Meitou`). |
+| `MEITOU_CHARACTER_LOD_CACHE` | `src/Meitou.Game/Rendering/Characters/CharacterContent.cs` | Custom folder for the character LOD cache. |
+| `MEITOU_IMPOSTOR_CACHE` | `src/Meitou.Game/Rendering/Impostors/ImpostorCache.cs` | Custom folder for the impostor cache. |
+| `MEITOU_SSAO_STAMPS` | `src/Meitou.Game/Rendering/Post/AmbientOcclusion.cs` | `1`: records GPU timestamps around the SSAO pass (diagnostic). |
+| `MEITOU_SHAFT_STAMPS` | `src/Meitou.Game/Rendering/Post/LightShafts.cs` | `1`: records GPU timestamps around the light-shaft pass (diagnostic). |
+| `MEITOU_UPSCALER_LOG` | `src/Meitou.Game/Rendering/Upscalers/Streamline.cs`, `FsrUpscaler.cs` | `1`: logs verbose upscaler info (errors are always logged). |
+| `MEITOU_DLSS_PATH` | `src/Meitou.Game/Rendering/Upscalers/VendorUpscalers.cs` | Folder containing the DLSS runtime (Streamline DLLs on Windows; DLSS model and `libmeitou_ngx.so` on Linux). |
+| `MEITOU_STREAMLINE_PATH` | `src/Meitou.Game/Rendering/Upscalers/VendorUpscalers.cs` | Legacy alias for `MEITOU_DLSS_PATH` (used if that is unset). |
+| `MEITOU_FFX_PATH` | `src/Meitou.Game/Rendering/Upscalers/FsrUpscaler.cs` | Path to the AMD FidelityFX library (FSR). |
+| `MEITOU_DLSS_PRESET` | `src/Meitou.Game/Rendering/Upscalers/VendorUpscalers.cs` | Overrides the DLSS preset number from settings. |
+| `MEITOU_NGX_LOG` | `src/Meitou.Game/Rendering/Upscalers/Ngx.cs` | `1`: prints the full NGX log (DLSS on Linux). |
+| `MEITOU_DLSS` | `src/Meitou.Game/Rendering/Upscalers/Ngx.cs` | `0`: disables NGX/DLSS loading on Linux (falls back to TAA). |
 | `MEITOU_BENCH_ONLY` | `src/Meitou.Game/PlayBench` | Comma list of `--play-bench` segments to run (e.g. `settle,zoom`). |
-| `MEITOU_TERRAIN_NO_NORMAL` | `src/Meitou.Game/Host/MetalGameLoop.cs` | `1`/`true`: terrain shader variant without normal mapping (A/B; fixed before the first draw). |
-| `MEITOU_METAL_GPU_BUDGET_MB` | `src/Meitou.Game/Host/MetalGameLoop.cs` | Metal video-memory budget in MB (default: a third of the Mac's memory in 256 MB steps, 5120 to 10240, never above the device's recommended working set: `MetalMemoryBudget`). The launcher sets it on macOS unless its budget is Auto; `--metal-gpu-budget` wins over it. |
-| `MEITOU_METAL_NO_TAA` | `Host/MetalGameLoop.cs` | `1`/`true`: the upscaler Disabled (no jitter, no temporal resolve; diagnostic); in full screen the scene keeps the saved render resolution. |
-| `MEITOU_METALFX` | `Host/MetalGameLoop.cs` | `1`/`true`: MetalFX upscaler (same as `--upscaler metalfx`). |
-| `MEITOU_METALFX_SPATIAL` | `Host/MetalGameLoop.cs` | `1`/`true`: MetalFX spatial mode. |
-| `MEITOU_METAL_FOLIAGE` | `Host/MetalGameLoop.cs` | `0`: foliage off on Metal (on by default). |
-| `MEITOU_METAL_CLOUD_SHADOWS` | `Host/MetalGameLoop.cs` | `0`: cloud shadows off on Metal (on by default). |
-| `MEITOU_METAL_WATER` | `Host/MetalGameLoop.cs` | `0`: water off on Metal (on by default). |
-| `MEITOU_METAL_SHADOWS` | `Host/MetalGameLoop.cs` | `0`: shadows off on Metal (on by default). |
-| `MEITOU_METAL_NO_IMPOSTORS` | `Host/MetalGameLoop.cs` | `1`: no impostors on Metal. |
-| `MEITOU_METAL_NO_TERRAIN_TEXTURES` | `Host/MetalGameLoop.cs` | `1`: terrain textures off (prints a notice). |
-| `MEITOU_METAL_NO_PARTICLES` | `Host/MetalGameLoop.cs` | `1`: no weather particles on Metal. |
-| `MEITOU_METAL_GROUND_RELIEF` | `Host/MetalGameLoop.cs` | `0` or `false`: ground relief (parallax) off; on by default. |
-| `MEITOU_METAL_GI` | `Host/MetalGameLoop.cs` | `1`/`true`: native Metal probe GI (opt-in; experimental). |
-| `MEITOU_METAL_GI_LOG` | `src/Meitou.Game/Rendering/Metal/Gi/MetalProbeGi.cs` | `1`: log the probe GI. |
-| `MEITOU_METAL_GI_FALLBACK` | `src/Meitou.Game/Rendering/Metal/Gi/MetalProbeGi.cs` | `1`: disables the sky-light term of the probe GI (A/B). |
-| `MEITOU_METAL_NO_GRASS` | `Host/MetalGameLoop.cs` | `1`: no grass blades on Metal. |
-| `MEITOU_METAL_NO_FOLIAGE_MESHES` | `Host/MetalGameLoop.cs` | `1`: no foliage meshes on Metal (grass only). |
-| `MEITOU_METAL_GPU_CULL` | `Host/MetalGameLoop.cs`, `src/Meitou.Game/Rendering/Metal/MetalFrame.cs`, `src/Meitou.Game/Rendering/Foliage/FoliageRenderer.cs` | `1`/`true`: experimental GPU foliage cull (unsafe; the launcher removes it). |
-| `MEITOU_METAL_CPU_CULL` | `Host/MetalGameLoop.cs` | `1`: force the CPU foliage cull, overriding the GPU cull. |
-| `MEITOU_METAL_TRACE` | `Host/MetalGameLoop.cs`, `Rendering/Metal/MetalPipelines.cs`, `MetalStage.cs` | `1`: trace output of the Metal frame loop, and each pipeline state and MSL library with its build time. |
-| `MEITOU_METAL_NO_BUILDINGS` | `Host/MetalGameLoop.cs` | `1`: skip the runtime building, ground-item and lamp updates (freeze diagnostic). |
-| `MEITOU_METAL_NO_PARTICLE_COVERAGE` | `src/Meitou.Game/Rendering/Metal/MetalPostChain.cs` | `1`/`true`: particles do not write TAA's coverage alpha. |
-| `MEITOU_METAL_OVERLAY` | `Host/MetalGameLoop.cs` | `1`: add the frame-stats lines to a screenshot. |
-| `MEITOU_METAL_SETTINGS` | `Host/MetalGameLoop.cs` | `1`/`true`: open the settings panel for a still. |
-| `MEITOU_METAL_FAST_MATH` | `src/Meitou.Game/Rendering/Metal/MetalShaders.cs` | Metal fast-math compile option: unset is Metal's default (on); `1` or `0` forces it. |
-| `MEITOU_METAL_DUMP` | `src/Meitou.Game/Rendering/Metal/MetalShaders.cs` | Folder to write the translated MSL of each shader into. |
-| `MEITOU_METAL_NO_COMPRESSION` | `src/Meitou.Game/Rendering/Metal/MetalContext.cs` | `1`: no lossless target compression (A/B). |
-| `MEITOU_METAL_SLOT_WAIT` | `src/Meitou.Game/Rendering/Metal/MetalContext.cs` | Unset or `1`: wait for the reused slot's fence (default). `0`/`false`: frame-number only. `serial`: one frame in flight. |
-| `MEITOU_METAL_NO_STATE_CACHE` | `src/Meitou.Game/Rendering/Metal/MetalCommandList.cs` | `1`: reissue every encoder state (A/B). |
-| `MEITOU_METAL_SHAFT_SCAN` | `src/Meitou.Game/Rendering/Post/PostComposite.cs` | `0`: the light shafts' integrate and scatter as the two fragment passes instead of the compute scan (A/B). |
-| `MEITOU_METAL_PRIVATE_STATIC` | `src/Meitou.Game/Rendering/Terrain/TerrainRenderer.cs`, `TerrainTextures.cs` | `1`: private storage for static terrain data (A/B). |
+| `MEITOU_TERRAIN_RELIEF_PASS` | `src/Meitou.Game/Rendering/Terrain/TerrainLateColour.cs` | `0`: the ground parallax marches in the terrain's resolve instead of a pass of its own (A/B). |
+| `MEITOU_TERRAIN_PREPASS_DEPTH` | `src/Meitou.Game/Rendering/Terrain/TerrainLateColour.cs` | `1`/`0`: the terrain resolve's prepass writes its depth from the fragment's z, or leaves the rasteriser's (default: on for macOS; A/B). |
+| `MEITOU_TERRAIN_NO_NORMAL` | `src/Meitou.Game/Host/MetalGameLoop.cs` | `1`/`true`: uses a terrain shader without normal maps (A/B test; fixed before first draw). |
+| `MEITOU_METAL_GPU_BUDGET_MB` | `src/Meitou.Game/Host/MetalGameLoop.cs` | Metal VRAM budget in MB (default: 1/3 of Mac RAM in 256 MB steps, `5120..10240`, capped by Metal's recommended working set). Set by launcher unless Auto; overridden by `--metal-gpu-budget`. |
+| `MEITOU_METAL_NO_TAA` | `Host/MetalGameLoop.cs` | `1`/`true`: disables Metal upscaler/TAA (no jitter or temporal resolve; diagnostic). Keeps saved render resolution in fullscreen. |
+| `MEITOU_METALFX` | `Host/MetalGameLoop.cs` | `1`/`true`: enables MetalFX upscaling (same as `--upscaler metalfx`). |
+| `MEITOU_METALFX_SPATIAL` | `Host/MetalGameLoop.cs` | `1`/`true`: uses MetalFX spatial mode. |
+| `MEITOU_METAL_FOLIAGE` | `Host/MetalGameLoop.cs` | `0`: disables foliage on Metal. |
+| `MEITOU_METAL_CLOUD_SHADOWS` | `Host/MetalGameLoop.cs` | `0`: disables cloud shadows on Metal. |
+| `MEITOU_METAL_WATER` | `Host/MetalGameLoop.cs` | `0`: disables water on Metal. |
+| `MEITOU_METAL_SHADOWS` | `Host/MetalGameLoop.cs` | `0`: disables shadows on Metal. |
+| `MEITOU_METAL_NO_IMPOSTORS` | `Host/MetalGameLoop.cs` | `1`: disables distant impostors on Metal. |
+| `MEITOU_METAL_NO_TERRAIN_TEXTURES` | `Host/MetalGameLoop.cs` | `1`: disables terrain textures on Metal (prints a notice). |
+| `MEITOU_METAL_NO_PARTICLES` | `Host/MetalGameLoop.cs` | `1`: disables weather particles on Metal. |
+| `MEITOU_METAL_GROUND_RELIEF` | `Host/MetalGameLoop.cs` | `0`/`false`: disables ground parallax relief on Metal. |
+| `MEITOU_METAL_GI_LOG` | `src/Meitou.Game/Rendering/Metal/Gi/MetalProbeGi.cs` | `1`: logs the Metal probes and traced scene every 600 updates. |
+| `MEITOU_METAL_NO_GRASS` | `Host/MetalGameLoop.cs` | `1`: disables grass blades on Metal. |
+| `MEITOU_METAL_NO_FOLIAGE_MESHES` | `Host/MetalGameLoop.cs` | `1`: disables foliage meshes on Metal (keeps grass). |
+| `MEITOU_METAL_GPU_CULL` | `Rendering/Foliage/MetalGpuCull.cs` (read by `MetalGameLoop.cs`, `MetalFrame.cs`, `FoliageRenderer.cs`) | GPU foliage culling is the default on Metal; `0`/`false`: the CPU cull. |
+| `MEITOU_METAL_CPU_CULL` | `Rendering/Foliage/MetalGpuCull.cs` | `1`: forces CPU foliage culling over GPU culling. |
+| `MEITOU_METAL_TRACE` | `Host/MetalGameLoop.cs`, `MetalPipelines.cs`, `MetalStage.cs` | `1`: traces the Metal frame loop plus pipeline state and shader library compile times. |
+| `MEITOU_METAL_NO_BUILDINGS` | `Host/MetalGameLoop.cs` | `1`: skips runtime building, ground-item, and lamp updates (freeze diagnostic). |
+| `MEITOU_METAL_NO_PARTICLE_COVERAGE` | `src/Meitou.Game/Rendering/Metal/MetalPostChain.cs` | `1`/`true`: stops particles from writing TAA coverage alpha. |
+| `MEITOU_METAL_SETTINGS` | `Host/MetalGameLoop.cs` | `1`/`true`: opens the Settings panel automatically for still captures. |
+| `MEITOU_METAL_FAST_MATH` | `src/Meitou.Game/Rendering/Metal/MetalShaders.cs` | Controls Metal fast-math compilation (`1` on, `0` off, unset = Metal default on). |
+| `MEITOU_METAL_DUMP` | `src/Meitou.Game/Rendering/Metal/MetalShaders.cs` | Dumps translated MSL shader source files into this folder. |
+| `MEITOU_METAL_NO_COMPRESSION` | `src/Meitou.Game/Rendering/Metal/MetalContext.cs` | `1`: disables lossless render-target compression (A/B test). |
+| `MEITOU_METAL_SLOT_WAIT` | `src/Meitou.Game/Rendering/Metal/MetalContext.cs` | Frame pacing mode: unset/`1` = wait on reused slot fence (default), `0`/`false` = frame-number only, `serial` = single frame in flight. |
+| `MEITOU_METAL_NO_STATE_CACHE` | `src/Meitou.Game/Rendering/Metal/MetalCommandList.cs` | `1`: disables encoder state caching (A/B test). |
+| `MEITOU_METAL_SHAFT_SCAN` | `src/Meitou.Game/Rendering/Post/PostComposite.cs` | `0`: runs light-shaft integration and scatter as two fragment passes instead of a compute scan (A/B test). |
+| `MEITOU_METAL_PRIVATE_STATIC` | `src/Meitou.Game/Rendering/Terrain/TerrainRenderer.cs`, `TerrainTextures.cs` | `1`: uses GPU-private storage for static terrain data (A/B test). |
 
-Names starting `MEITOU_` are also recorded in the benchmark JSON (`BenchSession.cs`).
-
-## Unclear
-
-- `MEITOU_BENCH_SKIP` defaults differ: 1 in `FlyBenchmarkSession.Report`, 0 in `SpikeLog.cs:19`.
-- `MEITOU_METAL_GI_FALLBACK`, `MEITOU_METAL_PRIVATE_STATIC` and the two `*_STAMPS` variables have the upstream-described effects listed above; their runtime effect has not been independently verified in this checkout.
-- `MEITOU_FRAGMENT` (`src/Meitou.Game/Rendering/Gpu/Shaders/GlslProgramCompiler.cs:167`) is a shader macro, not an environment variable, so it is excluded.
-- `MTL_CAPTURE_ENABLED` appears only in the game's usage text (`GameOptions.cs:120`); no project code reads it.
-- The viewer's `--class` and the impostor `--debug` semantics are not traced beyond the parse.
-
-**Observed** (implementation): `--benchmark-baseline` uses Medium quality, disables GI and ground relief, and selects full-resolution SMAA for this run. `--ui-panel <name>` selects one screenshot panel. `--hidden-window` renders without showing the window.
+| `MEITOU_REMOTE_ACCEPTANCE` | `src/Meitou.Game/GameHost.NetworkAcceptance.cs` | `1`: isolated-copy online acceptance driver. |
+| `MEITOU_REMOTE_ACCEPTANCE_PICTURES` | `GameHost.NetworkAcceptance.cs` | Optional output folder for 12 actual GPU frames. |

@@ -52,6 +52,10 @@ public sealed partial class ProductionSystem
     /// </summary>
     readonly OutpostViews _outposts = new();
     /// <summary>
+    /// The level towns with a player-owned building the town panel was last given (<see cref="OwnedTownsView"/>).
+    /// </summary>
+    readonly Dictionary<int, OwnedTownViews> _ownedTowns = [];
+    /// <summary>
     /// The generation of each town of the level data (negative grid keys) that holds a player machine this tick: what its placed generators give
     /// (<see cref="NpcGeneration"/>). A scratch map.
     /// </summary>
@@ -132,6 +136,30 @@ public sealed partial class ProductionSystem
     /// </summary>
     public IReadOnlyList<OutpostSnapshot> OutpostView(World world) => _outposts.Of(world.Buildings.Towns,
         t => _townPower.GetValueOrDefault(GridKey(world, t.Number, t.Owner)), world.TownRevision);
+
+    /// <summary>
+    /// The level-data (NPC) towns where the player owns at least one house (<see cref="Locks.FixtureRegistry.OwnedProperties"/>), with their power
+    /// totals, for the town panel (docs/game/ui-screens.md "Town panel"); negative <see cref="OutpostSnapshot.Number"/> (<c>-(site.Index + 1)</c>,
+    /// the grid key). Empty when the player owns no town houses; the same list while unchanged.
+    /// </summary>
+    public IReadOnlyList<OutpostSnapshot> OwnedTownsView(World world) => OwnedTownsView(world, world.Player.Faction);
+
+    /// <summary>
+    /// The level-data (NPC) towns where <paramref name="faction"/> owns at least one house, with their power totals.
+    /// </summary>
+    public IReadOnlyList<OutpostSnapshot> OwnedTownsView(World world, int faction)
+    {
+        var owned = world.Fixtures.OwnedProperties(faction);
+        if (owned.Count == 0 || world.SystemOf<PopulationSystem>()?.Data is not { } data) return [];
+        if (!_ownedTowns.TryGetValue(faction, out var view)) _ownedTowns[faction] = view = new();
+
+        return view.Of(world, data, owned, _townPower, site => UnframedPower(world, site));
+    }
+
+    /// <summary>
+    /// The totals of level town <paramref name="site"/> with no frame of its own: its generators' output and its draws' demand.
+    /// </summary>
+    TownPower UnframedPower(World world, int site) => new(NpcOutput(world, site), NpcDraws(world, site).Sum(d => d.Demand), 0, 0, 0, 0);
 
     /// <summary>
     /// The towns' round-robin cursor of the power frame (the static <c>DAT_14213543c</c>, advanced before each use); not saved.

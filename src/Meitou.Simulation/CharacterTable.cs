@@ -227,6 +227,11 @@ public sealed class CharacterCold
     public Vector3[] Path { get; set; } = [];
 
     /// <summary>
+    /// Where <see cref="Path"/> starts (the walker's spot when it asked): the leg to its first point begins there. Set with the path, not hashed.
+    /// </summary>
+    public Vector3 PathStart { get; set; }
+
+    /// <summary>
     /// The index into <see cref="Path"/> where its provisional long-range part begins (<see cref="PathResult.Exact"/>; int.MaxValue: none). Reaching
     /// it asks for the path again, at most every <see cref="MovementSystem.ProvisionalRepathSeconds"/> (<see cref="ProvisionalRepathTick"/>). Set
     /// with the path, not hashed.
@@ -1034,8 +1039,8 @@ public sealed class CharacterCold
     internal Combat.BodyEvents BodyEvents { get; set; }
 
     /// <summary>
-    /// The tick its get-up after a knockout ends (<see cref="Combat.CombatSystem.GetUpClipSeconds"/> from waking, after the clip; Character +0x278
-    /// isCurrentlyGettingUp).
+    /// The tick its get-up after a knockout ends (its get-up clip's time from waking, <see cref="Combat.CombatSystem.GetUpClipSeconds"/> or an
+    /// animal's <see cref="Combat.CombatSystem.AnimalGetUpSeconds"/>, after the clip; Character +0x278 isCurrentlyGettingUp).
     /// </summary>
     public long GettingUpUntil { get; set; }
 

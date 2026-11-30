@@ -26,8 +26,32 @@ namespace Meitou.Simulation.Construction;
 /// One confirmed ghost: the BUILDING record, its absolute position, its rotation (tilt included), floor, parent building instance (null outdoors),
 /// bounds size, and whether a parented attachment sits outside its parent (such as an exterior wall light snapped to a building's light node).
 /// </summary>
+[method: System.Text.Json.Serialization.JsonConstructor]
 public sealed record PlannedBuilding(string Record, Vector3 Position, Quaternion Rotation, int Floor = 0, string? Parent = null,
-    Vector3 BoundsSize = default, bool Outside = false);
+    Vector3 BoundsSize = default, bool Outside = false)
+{
+    /// <summary>
+    /// The signature before <c>Outside</c>, kept for code mods built against it (docs/modding.md "API compatibility").
+    /// </summary>
+    public PlannedBuilding(string record, Vector3 position, Quaternion rotation, int floor, string? parent, Vector3 boundsSize)
+        : this(record, position, rotation, floor, parent, boundsSize, false)
+    {
+    }
+
+    /// <summary>
+    /// The signature before <c>Outside</c>, kept for code mods built against it (docs/modding.md "API compatibility").
+    /// </summary>
+    public void Deconstruct(
+        out string record, out Vector3 position, out Quaternion rotation, out int floor, out string? parent, out Vector3 boundsSize)
+    {
+        record = Record;
+        position = Position;
+        rotation = Rotation;
+        floor = Floor;
+        parent = Parent;
+        boundsSize = BoundsSize;
+    }
+}
 
 /// <summary>
 /// A wall line's placement intent. The authority resolves snapped link points and regenerates its pieces; these fields never grant a collision pass.

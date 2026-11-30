@@ -18,6 +18,7 @@ public readonly record struct FallSource(CharacterId Character, string Bone, lon
 /// set for a severed limb, which the host drops from its stump. <see cref="Material"/> is the item's <c>material sid</c> (a weapon's model: its
 /// look), <see cref="ModTag"/> its code-mod tag ("" none; the mods' shown text, docs/modding.md "Shown text").
 /// </summary>
+[method: System.Text.Json.Serialization.JsonConstructor]
 public readonly record struct GroundItemSnapshot(int Id, string Record, string Name, Vector3 Position, Quaternion Rotation, bool Dropped,
     Data.Fcs.FcsRecordType Type = default, int Level = 0, float Quality = 0, int OwnedBy = -1, FallSource? Fall = null, string Material = "",
     string ModTag = "")
@@ -26,6 +27,42 @@ public readonly record struct GroundItemSnapshot(int Id, string Record, string N
     /// The tag definition's exact UTF-16 identity in a recipient's replicated view.
     /// </summary>
     public string ModTagDigest { get; init; } = "";
+
+    /// <summary>
+    /// The item has an inventory (a bag), so a held press shows its menu with Loot (<see cref="GroundBags"/>).
+    /// </summary>
+    public bool HasInventory { get; init; }
+
+    /// <summary>
+    /// The signature before <c>ModTag</c>, kept for code mods built against it (docs/modding.md "API compatibility").
+    /// </summary>
+    public GroundItemSnapshot(
+        int id, string record, string name, Vector3 position, Quaternion rotation, bool dropped, Data.Fcs.FcsRecordType type, int level,
+        float quality, int ownedBy, FallSource? fall, string material)
+        : this(id, record, name, position, rotation, dropped, type, level, quality, ownedBy, fall, material, "")
+    {
+    }
+
+    /// <summary>
+    /// The signature before <c>ModTag</c>, kept for code mods built against it (docs/modding.md "API compatibility").
+    /// </summary>
+    public void Deconstruct(
+        out int id, out string record, out string name, out Vector3 position, out Quaternion rotation, out bool dropped,
+        out Data.Fcs.FcsRecordType type, out int level, out float quality, out int ownedBy, out FallSource? fall, out string material)
+    {
+        id = Id;
+        record = Record;
+        name = Name;
+        position = Position;
+        rotation = Rotation;
+        dropped = Dropped;
+        type = Type;
+        level = Level;
+        quality = Quality;
+        ownedBy = OwnedBy;
+        fall = Fall;
+        material = Material;
+    }
 }
 
 /// <summary>
@@ -204,13 +241,20 @@ public sealed class GroundItems
     internal IReadOnlyList<GroundItemSnapshot> Published()
     {
         if (_publishedAt == Revision && TagsChanged()) Revision++;
-        if (_publishedAt != Revision)
-            (_published,
-                    _publishedAt) = ([.. _items.Select(i
-                            => new GroundItemSnapshot(i.Id, i.Item.Record, i.Item.Name, i.Position, i.Rotation, i.Dropped, i.Item.Type, i.Item.Level,
-                                    i.Item.Quality, i.OwnedBy, i.Fall, i.Item.MaterialId, i.Item.ModTag))], Revision);
+        if (_publishedAt != Revision) (_published, _publishedAt) = ([.. _items.Select(Publish)], Revision);
         return _published;
     }
+
+    /// <summary>
+    /// One item as published.
+    /// </summary>
+    static GroundItemSnapshot Publish(GroundItem i) =>
+        new(i.Id, i.Item.Record, i.Item.Name, i.Position, i.Rotation, i.Dropped, i.Item.Type, i.Item.Level, i.Item.Quality, i.OwnedBy, i.Fall,
+            i.Item.MaterialId, i.Item.ModTag)
+        {
+            HasInventory = i.Item.Contents is not null,
+        };
+
     /// <summary>
     /// Mods may retag an existing item without moving it; publish the new display value as a ground revision too.
     /// </summary>

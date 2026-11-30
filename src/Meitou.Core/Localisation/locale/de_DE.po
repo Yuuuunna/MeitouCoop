@@ -608,6 +608,9 @@ msgstr "Figur {1} von {2} wollte in Wänden erscheinen!"
 msgid "Characters with the medic job will also heal downed characters of factions that are not hostile"
 msgstr "Figuren mit dem Sanitäterjob heilen auch niedergestreckte Figuren nicht feindlicher Fraktionen"
 
+msgid "Characters with the medic job will also heal non-allied characters that your characters are carrying"
+msgstr "Charaktere mit dem Sanitäter-Job heilen auch nicht verbündete Charaktere, die deine Charaktere tragen"
+
 msgid "Characters with the medic job will heal any downed character, enemies included"
 msgstr "Figuren mit dem Sanitäterjob heilen jede niedergestreckte Figur, auch Feinde"
 
@@ -1387,6 +1390,9 @@ msgstr "Kopf dreht zurück"
 
 msgid "Heal All"
 msgstr "Alle heilen"
+
+msgid "Heal Carried"
+msgstr "Getragene heilen"
 
 msgid "Heal Neutrals"
 msgstr "Neutrale heilen"
@@ -6448,3 +6454,179 @@ msgstr "Nativ"
 #. machine-translated
 msgid "Native AA"
 msgstr "Natives AA"
+
+#. machine-translated
+msgid "• Full screen at 1920×1080 render resolution, Metal, VSync & frame limit off, HDR off"
+msgstr "• Vollbild mit 1920×1080 Renderauflösung, Metal, VSync & Bildratenlimit aus, HDR aus"
+
+#. machine-translated
+msgid "• Chosen quality tier (Meitou look), no upscaler or anti-aliasing"
+msgstr "• Gewählte Qualitätsstufe (Meitou-Look), kein Upscaler und keine Kantenglättung"
+
+#. machine-translated
+msgid "• No ray tracing: Low, Medium and High only"
+msgstr "• Kein Raytracing: nur Niedrig, Mittel und Hoch"
+
+#. machine-translated
+msgid "Character texture quality"
+msgstr "Charakter-Texturqualität"
+
+#. machine-translated
+msgid "Terrain texture quality"
+msgstr "Gelände-Texturqualität"
+
+#. machine-translated
+msgid "Object & foliage texture quality"
+msgstr "Objekt- & Vegetations-Texturqualität"
+
+#. machine-translated
+msgid "Armour clipping"
+msgstr "Rüstungs-Clipping"
+
+#. machine-translated
+msgid "Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is supplied. Applies to newly loaded or re-equipped characters."
+msgstr "Passt nur männliche Rüstungs-Meshes an weibliche Charaktere an, damit sie nicht im Körper stecken, und zieht sperrige Beinrüstungen unter langen Mänteln ein, wenn kein Überlappungs-Mesh vorhanden ist. Gilt für neu geladene oder neu ausgerüstete Charaktere."
+
+#. machine-translated
+msgid "Letterbox"
+msgstr "Letterbox"
+
+#. machine-translated
+msgid "Letterbox aspect"
+msgstr "Letterbox-Seitenverhältnis"
+
+#. machine-translated
+msgid "black bars"
+msgstr "schwarze Balken"
+
+#. machine-translated
+msgid "Frame the world between black bars at the chosen picture shape, as a cinema screen, in every camera."
+msgstr "Die Welt zwischen schwarzen Balken im gewählten Bildformat einrahmen, wie auf einer Kinoleinwand, in jeder Kamera."
+
+#. machine-translated
+msgid "the game's picture fills the screen; Meitou can frame the world between black bars at the Letterbox aspect (2.39 to 1, the cinema's widescreen, unless changed), under the interface, in every camera (docs/render-post.md \"Letterbox\")"
+msgstr "das Bild des Spiels füllt den Bildschirm; Meitou kann die Welt zwischen schwarzen Balken im Letterbox-Seitenverhältnis einrahmen (2,39:1, das Breitbild des Kinos, sofern nicht geändert), unter der Oberfläche, in jeder Kamera (docs/render-post.md \"Letterbox\")"
+
+#. machine-translated
+msgid "Search buildings"
+msgstr "Gebäude suchen"
+
+#. machine-translated
+msgid "Categories"
+msgstr "Kategorien"
+
+#. machine-translated
+msgid "Subtypes"
+msgstr "Untertypen"
+
+#. machine-translated
+msgid "I don't have any {1}."
+msgstr "Ich habe keine {1}."
+
+#. machine-translated
+msgid "Builders name missing materials"
+msgstr "Bauarbeiter nennen fehlende Materialien"
+
+#. machine-translated
+msgid "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. The game always says it has no building materials, even when it carries Building Materials and the site wants something else."
+msgstr "Ein Bauarbeiter, der etwas bauen soll, für das er keine Materialien hat, sagt, welche Materialien fehlen, etwa Eisenplatten. Im Spiel sagt er immer, er habe keine Baumaterialien, auch wenn er Baumaterialien trägt und die Baustelle etwas anderes braucht."
+
+#. machine-translated
+msgid "Shots into buildings"
+msgstr "Schüsse in Gebäude"
+
+#. machine-translated
+msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
+msgstr "Geschütztürme und Armbrustschützen schießen nicht auf jemanden in einem anderen Gebäude, den sie nicht sehen können; ein Armbrustschütze geht stattdessen näher heran. Im Spiel halten die Wände vieler Gebäude Schüsse nur in Bodennähe auf, sodass Geschütztürme draußen Personen drinnen weiterhin durch die Wände treffen."
+
+#. machine-translated
+msgid "Freed slaves stay free"
+msgstr "Befreite Sklaven bleiben frei"
+
+#. machine-translated
+msgid "A slave you set free from a cage stops obeying its owner, so it can run off. In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it."
+msgstr "Ein Sklave, den du aus einem Käfig befreist, gehorcht seinem Besitzer nicht mehr und kann fliehen. Im Spiel gehorcht er weiter, und ein Farmsklave geht sofort zurück in seinen Käfig, der sich hinter ihm verschließt."
+
+#. machine-translated
+msgid "Base game, changed by: {1}"
+msgstr "Basisspiel, geändert von: {1}"
+
+#. machine-translated
+msgid "Mod: {1}, changed by: {2}"
+msgstr "Mod: {1}, geändert von: {2}"
+
+#. machine-translated
+msgid "Builders fetch all they need"
+msgstr "Bauarbeiter holen alles Nötige"
+
+#. machine-translated
+msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
+msgstr "Ein Bauarbeiter, der Materialien aus einem Lager holt, nimmt alles mit, was das Gebäude davon noch braucht und wofür er Platz hat. Im Spiel nimmt er zwei auf einmal, sodass er für je zwei Eisenplatten oder Feldfrüchte zum Lager hin und her läuft."
+
+#. machine-translated
+msgid "Building window above the information panel"
+msgstr "Gebäudefenster über dem Infofeld"
+
+#. machine-translated
+msgid "A building's window opens above the information panel while the panel is extended, and moves with it, so it does not cover the building's buttons such as Upgrade. The game always places it above the collapsed panel."
+msgstr "Das Fenster eines Gebäudes öffnet sich über dem Infofeld, solange es ausgeklappt ist, und wandert mit ihm, damit es die Knöpfe des Gebäudes wie Aufwerten nicht verdeckt. Im Spiel liegt es immer über dem eingeklappten Feld."
+
+#. machine-translated
+msgid "One storage window at a time"
+msgstr "Ein Lagerfenster zur Zeit"
+
+#. machine-translated
+msgid "Selecting a building while a storage or container is open beside a character's inventory closes them and shows the selected building's window alone. The game opens the selected building's window as well, so two storage windows show at once."
+msgstr "Wird ein Gebäude ausgewählt, während ein Lager oder Behälter neben dem Inventar einer Figur offen ist, schließen sich beide und das Fenster des ausgewählten Gebäudes erscheint allein. Im Spiel öffnet sich das Fenster des ausgewählten Gebäudes zusätzlich, sodass zwei Lagerfenster gleichzeitig offen sind."
+
+#. machine-translated
+msgid "Graphics card"
+msgstr "Grafikkarte"
+
+#. machine-translated
+msgid "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU."
+msgstr "Die Grafikkarte, auf der das Spiel zeichnet. Automatisch: die schnellste vorhandene Art, eine eigene Grafikkarte vor einer im Prozessor eingebauten, nie die CPU."
+
+#. machine-translated
+msgid "Meitou is drawing on your CPU ({1}), not your graphics card, so it runs very slowly. Install or update the graphics card's driver, or choose the card under Settings, Display, Graphics card."
+msgstr "Meitou zeichnet auf deiner CPU ({1}), nicht auf deiner Grafikkarte, und läuft deshalb sehr langsam. Installiere oder aktualisiere den Treiber der Grafikkarte oder wähle die Karte unter Einstellungen, Anzeige, Grafikkarte."
+
+#. machine-translated
+msgid "{1} deleted; the look is Faithful."
+msgstr "{1} gelöscht; der Look ist Original."
+
+#. machine-translated
+msgid "Delete {1}? Its file goes; the look goes back to {2}."
+msgstr "{1} löschen? Die Datei wird entfernt; der Look kehrt zu {2} zurück."
+
+#. machine-translated
+msgid "The game as it ships, or Meitou; either with a look preset."
+msgstr "Das Spiel wie ausgeliefert oder Meitou, beides auch mit einer Look-Voreinstellung."
+
+#. machine-translated
+msgid "Meitou look: {1}."
+msgstr "Meitou-Look: {1}."
+
+#. machine-translated
+msgid "Faithful look: {1}."
+msgstr "Original-Look: {1}."
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
+msgstr "Dein Look, wie er jetzt ist: {1}{2}. Was er nicht festlegt, bleibt so, wie das Spiel ausgeliefert wird."
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set keeps following Meitou."
+msgstr "Dein Look, wie er jetzt ist: {1}{2}. Was er nicht festlegt, folgt weiter Meitou."
+
+#. machine-translated
+msgid "Stress base"
+msgstr "Stressbasis"
+
+#. machine-translated
+msgid "Camera and simulation on a large base"
+msgstr "Kamera und Simulation in einer großen Basis"
+
+#. machine-translated
+msgid "Stress base: camera and simulation on a large base"
+msgstr "Stressbasis: Kamera und Simulation in einer großen Basis"

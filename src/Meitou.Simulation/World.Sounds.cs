@@ -270,6 +270,7 @@ public sealed class SoundHandle
 /// <param name="Armour">The subject's body armour <c>material type</c> (0 cloth .. 3 plate) when it happened
 /// (<see cref="SoundKind.FedToMachine"/>).</param>
 /// <param name="ShootSound">A turret gun's <c>shoot sound</c> (<c>GunSounds</c> 0..3; <see cref="SoundKind.TurretShot"/>).</param>
+[method: System.Text.Json.Serialization.JsonConstructor]
 public readonly record struct SoundEvent(SoundKind Kind, CharacterId Subject, CharacterId Other, Vector3 Position,
     bool Heavy = false, bool AttackerUnarmed = false, bool AttackerRobot = false, bool Armoured = false, bool Fatal = false, string? Item = null,
     int Armour = 0, int ShootSound = 3)
@@ -289,6 +290,36 @@ public readonly record struct SoundEvent(SoundKind Kind, CharacterId Subject, Ch
     /// </summary>
     [JsonIgnore]
     public EffectAnchor? Anchor { get; init; }
+
+    /// <summary>
+    /// The signature before <c>ShootSound</c>, kept for code mods built against it (docs/modding.md "API compatibility").
+    /// </summary>
+    public SoundEvent(
+        SoundKind kind, CharacterId subject, CharacterId other, Vector3 position, bool heavy, bool attackerUnarmed, bool attackerRobot, bool armoured,
+        bool fatal, string? item, int armour)
+        : this(kind, subject, other, position, heavy, attackerUnarmed, attackerRobot, armoured, fatal, item, armour, 3)
+    {
+    }
+
+    /// <summary>
+    /// The signature before <c>ShootSound</c>, kept for code mods built against it (docs/modding.md "API compatibility").
+    /// </summary>
+    public void Deconstruct(
+        out SoundKind kind, out CharacterId subject, out CharacterId other, out Vector3 position, out bool heavy, out bool attackerUnarmed,
+        out bool attackerRobot, out bool armoured, out bool fatal, out string? item, out int armour)
+    {
+        kind = Kind;
+        subject = Subject;
+        other = Other;
+        position = Position;
+        heavy = Heavy;
+        attackerUnarmed = AttackerUnarmed;
+        attackerRobot = AttackerRobot;
+        armoured = Armoured;
+        fatal = Fatal;
+        item = Item;
+        armour = Armour;
+    }
 }
 
 /// <summary>

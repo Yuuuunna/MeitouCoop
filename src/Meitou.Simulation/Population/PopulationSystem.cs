@@ -1531,7 +1531,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
             int pick = Rng.Int(Rng.Hash(world.Seed, homeKey, RngPurpose.Spawn, SeedSalts.PrisonerCage + (ulong)picks++), cages.Count);
             var cage = cages[pick];
             cages.RemoveAt(pick);
-            if (world.Fixtures.Imprison(world, id, cage)) table.Cold(id.Slot)!.SentenceLength = SpawnSentence;
+            if (world.Fixtures.ImprisonAtSpawn(world, id, cage)) table.Cold(id.Slot)!.SentenceLength = SpawnSentence;
         }
     }
 
@@ -1586,7 +1586,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
                 _assembly.MatchShave(c);
                 if (cages.Count == 0) continue;
                 int pick = Rng.Int(Rng.Hash(world.Seed, ownerKey, RngPurpose.Spawn, SeedSalts.SlaveCage + (ulong)picks++), cages.Count);
-                world.Fixtures.Imprison(world, id, cages[pick]);
+                world.Fixtures.ImprisonAtSpawn(world, id, cages[pick]);
                 cages.RemoveAt(pick);
             }
         }
@@ -1738,7 +1738,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     Squad NewSquad(World world, BuiltSquad built, TownSite? site, float radius, int platoonId, bool pinned, bool wild)
     {
         var walk = world.Walkability;
-        float? nearY = built.Grounded ? GroundLevel(walk, built.Position) : built.NearY;
+        float? nearY = built.Grounded ? WalkableSpots.GroundLevel(walk, built.Position) : built.NearY;
         return new Squad
         {
             Id = world.Squads.NextId(),
@@ -1796,10 +1796,10 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// </summary>
     static (float X, float Z, float? StandY) GroundedSpot(IWalkability walk, BuiltSquad built, float x, float z)
     {
-        if (GroundLevel(walk, new Vector2(x, z)) is { } y) return (x, z, y);
+        if (WalkableSpots.GroundLevel(walk, new Vector2(x, z)) is { } y) return (x, z, y);
 
         var at = built.Position;
-        return (at.X, at.Y, GroundLevel(walk, at));
+        return (at.X, at.Y, WalkableSpots.GroundLevel(walk, at));
     }
 
     /// <summary>

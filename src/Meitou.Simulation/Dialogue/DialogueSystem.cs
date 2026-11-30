@@ -30,7 +30,20 @@ public sealed record EndConversation : DialogueCommand;
 /// Fires dialogue event <see cref="Event"/> at <see cref="Npc"/> with <see cref="Target"/> as its partner (the original's <c>FUN_140684990</c>, from
 /// the systems that witness it): a line of the NPC's list for the event, or of <see cref="Dialogue"/> when given, said as speech bubbles.
 /// </summary>
-public sealed record DialogueEvent(CharacterId Npc, CharacterId Target, int Event, string? Dialogue = null) : SimCommand;
+public sealed record DialogueEvent(CharacterId Npc, CharacterId Target, int Event, string? Dialogue = null) : SimCommand
+{
+    /// <summary>
+    /// Fired through the cut-in (<c>FUN_140685730</c>, <see cref="DialogueSystem.CutIn(World, int, CharacterId, int, bool)"/>): a conversation of another
+    /// event the NPC is in ends when it has a line for this one. Not with <see cref="Dialogue"/>.
+    /// </summary>
+    public bool CutIn { get; init; }
+
+    /// <summary>
+    /// The NPC was conscious when the event happened, and is taken as such on delivery, as the original fires the event there and then (a lost
+    /// limb's line, said before the leg's collapse knocks the character out). Being caged and asleep are still tested.
+    /// </summary>
+    public bool AwakeAtSource { get; init; }
+}
 
 /// <summary>
 /// The open player conversation as the conversation window shows it (published with the snapshot).
@@ -457,6 +470,17 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
                     if (state.Trade is { } trade && command.Issuer == trade.Context.Actor
                         && (command.Issuer is null && close.TradeId == 0 || trade.Id == close.TradeId)) { state.Trade = null; state.TradeView = null; }
                     break;
+                case AreaArrival arrival:
+                    _arrival.Arrive(world, arrival);
+                    break;
+                case DialogueEvent e:
+                    if (e.Event == UnlockMyCageOrShackles && e.Dialogue is null) Freed(world, e.Npc, e.Target);
+                    if (e.Dialogue is { } id)
+                    {
+                        if (_dialogue.Node(id) is { IsRoot: true } root) StartBubbles(world, e.Npc, e.Target, root, e.Event);
+                    }
+                    else if (Settings.AmbientEvents) FireQueued(world, e);
+                    break;
             }
         }
         if (_bubbles.Count > 0) StepBubbles(world);
@@ -765,6 +789,35 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
             foreach (var key in _permanent.Keys.Except(known).ToList()) _permanent.Remove(key);
         }
     }
+
+    /// <summary>
+    /// Whether Meitou's Trade order may open the trade with the trader in <paramref name="slot"/> for <paramref name="talker"/> at once. The
+    /// original trades only through a dialogue line with the Trade effect (docs/game/economy.md "Who trades"), so a trader whose dialogue has such
+    /// lines opens the trade only when the line a talk would open with (a dry run of <see cref="Start"/>'s pick) leads to one: the shopkeepers'
+    /// "I ain't trading with no thief!" (DC 23 STOLE_FROM_ME on the talker) has none, so a thief gets that conversation instead (#1506). A trader
+    /// without Trade lines (<c>is trader</c>, a code mod's shop) or with nothing to say opens it.
+    /// </summary>
+    internal bool OpensTrade(World world, int slot, CharacterId talker)
+    {
+        var set = SetOf(world, slot);
+        if (!set.Trades) return true;
+
+        var npc = world.Characters.IdOf(slot);
+        var roots = set.For(DialogueEvents.PlayerTalkToMe);
+        var (savedRolls, known) = (_rolls, _permanent.Keys.ToList());
+        var picked = Pick(world, new Conversation { Npc = npc, Player = talker, Event = DialogueEvents.PlayerTalkToMe, DryRun = true }, roots);
+        _rolls = savedRolls;
+        foreach (var key in _permanent.Keys.Except(known).ToList()) _permanent.Remove(key);
+
+        return picked is not { } p || LeadsToTrade(p.Line, []);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="node"/> or a line under it has the Trade effect (conditions of the lines below not checked, as
+    /// <see cref="DialogueSet.Trades"/>).
+    /// </summary>
+    static bool LeadsToTrade(DialogueNode node, HashSet<DialogueNode> seen) =>
+        seen.Add(node) && (node.Effects.Any(e => e.Action == DialogueActions.Trade) || node.Children.Any(n => LeadsToTrade(n, seen)));
 
     /// <summary>
     /// Whether <paramref name="t"/> is a speaker on the NPC's side (itself, an interjector or its whole squad).

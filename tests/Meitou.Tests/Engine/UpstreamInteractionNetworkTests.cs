@@ -16,7 +16,7 @@ namespace Meitou.Tests.Engine;
 /// <summary>
 /// The upstream interface additions must retain recipient privacy, authority and reliable replica withdrawal.
 /// </summary>
-public sealed class UpstreamInteractionNetworkTests
+public sealed class UpstreamInteractionNetworkTests(ITestOutputHelper output)
 {
     /// <summary>
     /// Two independently controlled characters of one faction, each wearing an unlocked pair of shackles.
@@ -181,5 +181,94 @@ public sealed class UpstreamInteractionNetworkTests
             [new(0, 2, intent), new(1, 1, intent)], [new(0, 2, intent with { Start = new(float.NaN, 0, 0) })]];
         foreach (var lines in invalid)
             Assert.Throws<InvalidDataException>(() => CommandProtocol.Encode(Guid.NewGuid(), 1, command with { WallLines = lines }, expected));
+    }
+
+    [Fact]
+    public void Upstream1f7d6769SyncRoundTripsWithDeltaBandwidthWithinBudget()
+    {
+        var database = WorldViewCodecTests.Database();
+        var codec = new WorldViewCodec(database);
+        var source = WorldViewCodecTests.View(database);
+        var character = source.Snapshot.Characters[0] with { Animations = [], ShacklesLocked = true, ShackleLevel = 35 };
+        var towns = Enumerable.Range(1, 16)
+            .Select(i => new Meitou.Simulation.Production.OutpostSnapshot(-i, $"Town {i}", new(i * 100, 0, 0), 150, 2, true,
+                new(100, 40, 10, 0, 50, 200)))
+            .ToArray();
+        var bag = new Meitou.Simulation.Items.GroundItemSnapshot(77, "bag", "Wooden Backpack", Vector3.One, Quaternion.Identity,
+            true, Meitou.Data.Fcs.FcsRecordType.Container, 0, 1, -1, null, "") { HasInventory = true };
+        var rules = (source.AuthorityRules ?? new Meitou.Simulation.GameplayRules()) with
+        {
+            IndoorTargetsNeedSight = false,
+            MissingMaterialsFix = false,
+            FetchAllFix = false,
+            FreedSlaveFix = false,
+        };
+        source = source with
+        {
+            AuthorityRules = rules,
+            Snapshot = source.Snapshot with
+            {
+                Characters = [character],
+                OwnedTowns = towns,
+                GroundItems = [bag],
+                GroundItemsRevision = 1,
+            },
+        };
+
+        var publisher = new GameStatePublisher(codec, _ => 42, 11, 22);
+        var baseline = publisher.Capture(source);
+
+        // Idle publication must emit 0 bytes for all new fields.
+        var idle = publisher.Capture(source with { Publication = 2 });
+        Assert.DoesNotContain((ushort)1074, idle.ComponentBytes.Keys);
+        Assert.DoesNotContain((ushort)2112, idle.ComponentBytes.Keys);
+        Assert.DoesNotContain((ushort)1011, idle.ComponentBytes.Keys);
+        Assert.DoesNotContain((ushort)2, idle.ComponentBytes.Keys);
+
+        // Delta efficiency: changing 1 of 16 OwnedTowns updates only that town entry.
+        var updatedTowns = towns.ToArray();
+        updatedTowns[0] = updatedTowns[0] with { Power = new(120, 40, 20, 0, 60, 200) };
+        var townDelta = publisher.Capture(source with { Publication = 3, Snapshot = source.Snapshot with { OwnedTowns = updatedTowns } });
+        long townDeltaBytes = townDelta.ComponentBytes[(ushort)1074];
+        long townBaselineBytes = baseline.ComponentBytes[(ushort)1074];
+        Assert.True(townDeltaBytes < townBaselineBytes / 4, $"Expected delta ({townDeltaBytes} B) << baseline ({townBaselineBytes} B).");
+
+        // ShackleLevel change delta bytes.
+        var shackleDelta = publisher.Capture(source with
+        {
+            Publication = 4,
+            Snapshot = source.Snapshot with { Characters = [character with { ShackleLevel = 50 }], OwnedTowns = updatedTowns },
+        });
+        long shackleDeltaBytes = shackleDelta.ComponentBytes[(ushort)2112];
+
+        // Combined 1 Hz OwnedTowns delta + 10 Hz ShackleLevel delta must stay tiny vs 500 KiB/s/player budget.
+        double addedKiBPerSec = (townDeltaBytes + shackleDeltaBytes * 10.0) / 1024.0;
+        output.WriteLine($"[BANDWIDTH] OwnedTowns(16) baseline={townBaselineBytes}B, 1-town delta={townDeltaBytes}B | ShackleLevel delta={shackleDeltaBytes}B | combined(1Hz town + 10Hz shackle)={addedKiBPerSec:F4} KiB/s");
+        Assert.True(addedKiBPerSec < 5.0, $"Unexpectedly high sync increment: {addedKiBPerSec:F4} KiB/s");
+
+        // Withdrawal + late-baseline protection.
+        var withdrawn = publisher.Capture(source with
+        {
+            Publication = 5,
+            Snapshot = source.Snapshot with { Characters = [character with { ShacklesLocked = false, ShackleLevel = 0 }], OwnedTowns = [] },
+        });
+        var replica = new GameStateReplica(codec, 11, 22);
+        foreach (var frame in withdrawn.Frames) replica.Apply(frame);
+        foreach (var frame in baseline.Frames) replica.Apply(frame);
+        Assert.Empty(replica.View!.Snapshot.OwnedTowns);
+        Assert.Equal(0, Assert.Single(replica.View.Snapshot.Characters).ShackleLevel);
+        Assert.True(Assert.Single(replica.View.Snapshot.GroundItems).HasInventory);
+        Assert.False(replica.View.AuthorityRules!.IndoorTargetsNeedSight);
+        Assert.False(replica.View.AuthorityRules.MissingMaterialsFix);
+        Assert.False(replica.View.AuthorityRules.FetchAllFix);
+        Assert.False(replica.View.AuthorityRules.FreedSlaveFix);
+
+        // SquadAi.SkipCarried (Heal Carried AI option) round-trips through CommandProtocol.
+        var aiCmd = new Meitou.Simulation.Player.SquadAiCommand(Meitou.Simulation.Player.SquadAi.SkipCarried, true) { Tick = 5 };
+        var expected = new ExpectedCommandAuthority([], 7, 1);
+        var decodedAi = Assert.IsType<Meitou.Simulation.Player.SquadAiCommand>(
+            CommandProtocol.Decode(CommandProtocol.Encode(Guid.NewGuid(), 1, aiCmd, expected)).Command);
+        Assert.Equal(aiCmd.Option, decodedAi.Option);
+        Assert.Equal(aiCmd.On, decodedAi.On);
     }
 }

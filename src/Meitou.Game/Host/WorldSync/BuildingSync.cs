@@ -337,6 +337,12 @@ sealed class BuildingSync(GameHost host)
     int _levelOwnersRevision = -1;
 
     /// <summary>
+    /// The towns <see cref="PlacementTowns"/> last gave, with the population data and the snapshot's outpost list they were made from.
+    /// </summary>
+    (PopulationData? Data, IReadOnlyList<Simulation.Production.OutpostSnapshot>? Outposts, IReadOnlyList<PlacementTown> Towns) _placementTowns =
+        (null, null, []);
+
+    /// <summary>
     /// What the player's build mode needs (docs/simulation.md "Buildings", BuildMode): the catalog of BUILDINGs, their texts and parts, the placement
     /// services (terrain, collision footprints) and the ghost drawing. Null without a game database.
     /// </summary>
@@ -354,7 +360,6 @@ sealed class BuildingSync(GameHost host)
         var machines = new Dictionary<string, MachineData?>(StringComparer.Ordinal);
         var markers = new Dictionary<string, IReadOnlyList<PlacedMesh>>(StringComparer.Ordinal);
         var icons = new BuildingIcons(Path.Combine(host.Install.DataDirectory, "icons", "buildings"));
-        IReadOnlyList<PlacementTown>? towns = null;
         return new Building.BuildServices
         {
             Menu = new Building.BuildMenu([.. BuildData().Values]),
@@ -374,10 +379,30 @@ sealed class BuildingSync(GameHost host)
             WorldInfo = MakeWorldInfo(db),
             Machine = id => machines.TryGetValue(id, out var machine) ? machine
                 : machines[id] = db.Find(id) is { } record ? MachineData.From(db, record) : null,
-            Towns = () => towns ??= host.PopData is { } d ? [.. d.Sites.Select(s => new PlacementTown(s.Town, new(s.Position.X, s.Position.Z)))] : [],
+            Towns = PlacementTowns,
             PlayerFactionId = () => host.Session.DescribeFaction(host.Session.ActiveFaction)?.RecordId ?? "",
             DrawGhosts = draws => host.ActiveObjects?.SetGhosts(draws),
         };
+    }
+
+    /// <summary>
+    /// The towns a ghost is tested against (<see cref="PlacementRules.TownBlock"/>): the latest snapshot's outposts, one of the player's faction
+    /// counting as the player's, then the level's towns; remade when either changes.
+    /// </summary>
+    IReadOnlyList<PlacementTown> PlacementTowns()
+    {
+        var data = host.PopData;
+        var outposts = host.Session.CurrentSnapshot.Outposts;
+        if (ReferenceEquals(data, _placementTowns.Data) && ReferenceEquals(outposts, _placementTowns.Outposts)) return _placementTowns.Towns;
+
+        int player = host.Session.ActiveFaction;
+        var towns = new List<PlacementTown>();
+        foreach (var outpost in outposts)
+            towns.Add(PlacementTown.Outpost(new Vector2(outpost.Position.X, outpost.Position.Z), outpost.Radius, outpost.Owner == player));
+        foreach (var site in data?.Sites ?? []) towns.Add(new PlacementTown(site.Town, new Vector2(site.Position.X, site.Position.Z)));
+
+        _placementTowns = (data, outposts, towns);
+        return towns;
     }
 
     /// <summary>
@@ -480,6 +505,7 @@ sealed class BuildingSync(GameHost host)
             SnapHostsAround = SnapHostsAround,
             StaticAround = footprints.StaticAround,
             StaticPlacementsAround = (centre, radius) => footprints.PlacementsAround(centre, radius).Where(b => Pickable(b.BuildingId)),
+            StaticPlacementsIn = zone => footprints.PlacementsIn(zone).Where(b => Pickable(b.BuildingId)),
             StaticAlong = (origin, direction, length) => footprints.Along(origin, direction, length).Where(b => Pickable(b.Placement.BuildingId)),
             FloorAlong = GhostFloorAlong,
             Readout = Readout,
@@ -501,12 +527,14 @@ sealed class BuildingSync(GameHost host)
     {
         if (host.Gpu.Objects?.FloorHit(origin, direction, host.Interiors.ViewedFloorValue, length) is not { } hit) return null;
 
-        var floor = GhostFloorOf(hit.Room, hit.Room.FloorAt(hit.Position)) with
+        int floorIndex = hit.Room.FloorAt(hit.Position);
+        var floor = GhostFloorOf(hit.Room, floorIndex) with
         {
             Ceiling = hit.Room.CeilingAbove(hit.Position),
             Normal = hit.Room.FloorNormal(hit.Position, host.Interiors.ViewedFloorValue, FloorSurfaces.RayStart),
             Structure = hit.Room.StructureCuts,
             Roof = hit.Room.RoofCuts,
+            FloorY = (x, z) => hit.Room.HighestFloorUpTo(x, z, floorIndex),
         };
         return (hit.Position, floor);
     }

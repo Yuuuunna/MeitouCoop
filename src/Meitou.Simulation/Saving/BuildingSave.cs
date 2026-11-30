@@ -159,6 +159,9 @@ public static class BuildingSave
 
         AttachWalls(world, db);
 
+        // Meitou's own saves from before the #1522 fix left buildings beyond an outpost's radius in NO_TOWN (#1589).
+        if (save.Camera.Record.Strings.ContainsKey(SaveLoader.SeedKey)) world.SystemOf<ConstructionSystem>()?.RejoinNoTown(world, playerIndex);
+
         // The saved centre and radius stay as saved: the original refits a town only on a placement or dismantle (loadGame has no reassessment).
         return made;
     }
@@ -537,11 +540,12 @@ public static class BuildingSave
         var reg = world.Buildings;
         var live = reg.All.ToDictionary(s => s.Id, s => s.LevelPlacement is null ? s.Zone : (ZoneCoordinate?)null, StringComparer.Ordinal);
         RemoveDismantled(game, playerFactionId, live);
+        db ??= world.SystemOf<PopulationSystem>()?.Data.Db;
         var townHands = WriteTowns(game, world, _ => playerFactionId, seed, multiplayer: false);
         if (reg.Count == 0) return townHands;
 
         string Owner(int index) => population is not null && (uint)index < population.Factions.Count ? population.Factions[index].Id : playerFactionId;
-        WriteSites(game, world, Owner, seed, townHands, multiplayer: false, localOwner: playerFactionId);
+        WriteSites(game, world, Owner, seed, townHands, db, multiplayer: false, localOwner: playerFactionId);
         WriteParents(game, world);
         return townHands;
     }
@@ -550,7 +554,7 @@ public static class BuildingSave
     /// Writes the current sites using one building and inventory index per zone.
     /// </summary>
     static void WriteSites(SaveGame game, World world, Func<int, string> ownerId, ulong seed, IReadOnlyDictionary<int, Hand> townHands,
-        bool multiplayer, string? localOwner = null)
+        GameDatabase? db, bool multiplayer, string? localOwner = null)
     {
         var zones = new Dictionary<ZoneCoordinate, SiteRecords>();
         foreach (var site in world.Buildings.All.Where(s => s.LevelPlacement is null))
@@ -566,7 +570,7 @@ public static class BuildingSave
 
             var town = site.Town == 0 && site.ForeignTown is { } kept ? kept : townHands.GetValueOrDefault(site.Town, Hand.Null);
             string owner = ownerId(site.Owner);
-            WriteSite(records, site, owner, seed, town, world.Fixtures, world.Walkability, multiplayer, localOwner is not null && owner != localOwner);
+            WriteSite(records, site, owner, seed, town, world, db, multiplayer, localOwner is not null && owner != localOwner);
         }
     }
 
@@ -657,21 +661,22 @@ public static class BuildingSave
     /// <summary>
     /// Writes one site: its instance in the zone's building list, its state record and its keys.
     /// </summary>
-    static void WriteSite(SiteRecords records, BuildSite site, string playerFactionId, ulong seed, Hand town, Locks.FixtureRegistry fixtures,
-        IWalkability walkability, bool multiplayer, bool transferred)
+    static void WriteSite(SiteRecords records, BuildSite site, string playerFactionId, ulong seed, Hand town, World world, GameDatabase? db,
+        bool multiplayer, bool transferred)
     {
         var state = records.GetOrAddState(site.Id + StateSuffix);
         var instance = records.GetOrAddInstance(site.Id);
         var at = site.Position;
         instance.Target = site.Record;
         // Outdoor height above terrain; the parent pass supplies indoor height (docs/formats/save.md).
-        instance.Position = at with { Y = at.Y - walkability.TerrainHeight(at.X, at.Z) };
+        instance.Position = at with { Y = at.Y - world.Walkability.TerrainHeight(at.X, at.Z) };
         instance.Rotation = site.Rotation;
         records.KeepInventoryStates(instance);
         instance.States.Add(state.StringId);
 
         var hand = WriteSlot(records.Zone.File, records.Zone, state, site, seed);
-        WriteSiteKeys(state, site, playerFactionId, hand, town, fixtures);
+        WriteSiteKeys(state, site, playerFactionId, hand, town);
+        WriteDoors(state, site, world.Fixtures, db);
         if (transferred) state.Bools[TransferredSiteKey] = true;
         else state.Bools.Remove(TransferredSiteKey);
         if (multiplayer)
@@ -680,7 +685,6 @@ public static class BuildingSave
             state.Bools["meitou upgrading"] = site.Upgrading;
             state.Bools["meitou ruined"] = site.Ruined;
         }
-
     }
 
     /// <summary>
@@ -800,7 +804,7 @@ public static class BuildingSave
     /// <summary>
     /// Writes a site's keys into its state record.
     /// </summary>
-    static void WriteSiteKeys(FcsRecord state, BuildSite site, string playerFactionId, Hand hand, Hand town, Locks.FixtureRegistry fixtures)
+    static void WriteSiteKeys(FcsRecord state, BuildSite site, string playerFactionId, Hand hand, Hand town)
     {
         state.Floats["world Y pos"] = site.Position.Y;
         state.Floats["construction progress"] = site.Progress;
@@ -827,9 +831,17 @@ public static class BuildingSave
         state.Strings["name"] = site.Name;
         if (site.CustomName is { } custom) state.Strings[CustomNameKey] = custom;
         else state.Strings.Remove(CustomNameKey);
+    }
 
-        // Its doors (a finished building has them registered): the same keys as a town building's (docs/game/locks.md "Save keys").
-        fixtures.WriteBuilding(site.Id, state);
+    /// <summary>
+    /// Writes a site's doors, the same keys as a town building's (docs/game/locks.md "Save keys"): a standing building's registered doors, else
+    /// (an unfinished one, whose doors the original has from its placement) whole doors, so the original does not load them at 0.
+    /// </summary>
+    static void WriteDoors(FcsRecord state, BuildSite site, Locks.FixtureRegistry fixtures, GameDatabase? db)
+    {
+        if (fixtures.WriteBuilding(site.Id, state) || site.Destroyed || db is null) return;
+
+        Locks.FixtureRegistry.WriteWholeDoors(db, site.Record, state);
     }
 
     /// <summary>
@@ -1069,7 +1081,7 @@ public static class BuildingSave
         }
         var townHands = WriteTowns(game, world, ownerId, seed, multiplayer);
         if (reg.Count == 0) return townHands;
-        WriteSites(game, world, ownerId, seed, townHands, multiplayer);
+        WriteSites(game, world, ownerId, seed, townHands, world.SystemOf<PopulationSystem>()?.Data.Db, multiplayer);
 
         // Parents last: they may be sites written above.
         var states = HeldSave.BuildingStates(game);

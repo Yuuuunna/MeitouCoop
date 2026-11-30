@@ -301,6 +301,7 @@ public sealed partial class World
             Research = _production?.ResearchView(this) ?? Production.ResearchSnapshot.Empty,
             Outposts = _production?.OutpostView(this) ?? [],
             FoliageOutposts = PublishFoliageOutposts(population),
+            OwnedTowns = _production?.OwnedTownsView(this) ?? [],
             WorkSites = _production?.LocalWorkSitesView(this) ?? [],
             MapSquads = _mapSquads.Published(this),
             CraftStations = _production?.CraftStationsView(this) ?? [],
@@ -616,7 +617,9 @@ public sealed partial class World
         s.Shackled = cold?.Inventory is { } worn && WearsLocked(worn);
         s.PortraitSerial = cold?.PortraitSerial ?? 0;
         s.LastingId = cold?.LastingId ?? LastingId.None;
-        s.ShacklesLocked = shown && Locks.LockSystem.WornShackles(cold) is not null;
+        var shackles = shown ? Locks.LockSystem.WornShackles(cold) : null;
+        s.ShacklesLocked = shackles is not null;
+        s.ShackleLevel = shackles?.Lock?.Level ?? 0;
         s.ShacklesOpen = shown && cold is { IsPlayer: true } && Locks.LockSystem.OpenShackles(cold) is not null;
         s.CanBeShackled = shown && cold is { IsPlayer: false } && Locks.LockSystem.CanBeShackled(cold, true);
         s.CarriesShackles = selected && Locks.LockSystem.CarriedShackles(cold) is not null;
@@ -679,7 +682,9 @@ public sealed partial class World
         s.Stealth = sneaking ? watchers.Length == 0 ? StealthExposure.Unobserved : watchers.Max(w => w.Level) : null;
         s.Light = sneaking ? Sight.PeekLight(i) : 1;
         s.Watchers = watchers;
-        var gameBar = cold is { IsPlayer: true } ? PickBar(cold, state[i].Task) ?? CutBar(cold, state[i].Task) ?? LockBar(cold) ?? TrainBar(cold)
+        var gameBar = cold is { IsPlayer: true }
+            ? PickBar(cold, state[i].Task) ?? CutBar(cold, state[i].Task) ?? LockBar(cold) ?? DeliverBar(cold, state[i].Task)
+                ?? ProspectBar(cold, state[i].Task) ?? TrainBar(cold)
             : null;
         s.Bar = ModBar(cold) ?? gameBar;
         s.Prison = cold is { IsImprisoned: true }
@@ -736,13 +741,35 @@ public sealed partial class World
     /// <summary>
     /// Where a character is drawn: a character on the water, which the simulation keeps on the navmesh's flat surface, is lowered to what it stands
     /// on (<see cref="IWalkability.WaterBed"/>: a sunken floor, else the seabed) or, swimming, to <see cref="Bodies.Speed.WadingHeight"/> (the same
-    /// surface test as <see cref="MovementSystem"/>'s water state: within <see cref="Bodies.Speed.WaterSlack"/> of the water level). Not a carried or
-    /// a downed body, nor one lying in a bed: it lies at its lie spot as the original draws it (docs/game/locks.md "Lie spot").
+    /// surface test as <see cref="MovementSystem"/>'s water state: within <see cref="Bodies.Speed.WaterSlack"/> of the water level). Not a downed
+    /// body, nor one lying in a bed: it lies at its lie spot as the original draws it (docs/game/locks.md "Lie spot"). A carried body is lowered as
+    /// its carrier is, so it hangs on the shoulder of a carrier drawn swimming (#1617).
     /// </summary>
     Vector3 DrawnPosition(CharacterCold? cold, Vector3 at)
     {
         if (cold?.InSomething == Locks.HeldState.Bed) return at;
+        if (cold is { CarriedBy.IsNone: false }) return at with { Y = at.Y + CarrierDrop(cold.CarriedBy) };
 
+        return Lowered(cold, at);
+    }
+
+    /// <summary>
+    /// How far <paramref name="carrier"/> is drawn under its simulated height (<see cref="Lowered"/>); 0 when it is gone.
+    /// </summary>
+    float CarrierDrop(CharacterId carrier)
+    {
+        var state = Characters.Previous;
+        if (!Characters.TryResolveNext(carrier, out int slot) || slot >= state.Length) return 0;
+
+        var at = state[slot].Position;
+        return Lowered(Characters.Cold(slot), at).Y - at.Y;
+    }
+
+    /// <summary>
+    /// <see cref="DrawnPosition"/>'s water rule for a character that is neither carried nor in a bed.
+    /// </summary>
+    Vector3 Lowered(CharacterCold? cold, Vector3 at)
+    {
         if (cold is not { Race: { } race, Medical: not { Incapacitated: true } } || !cold.CarriedBy.IsNone
             || at.Y > Data.World.WorldWater.Height + Speed.WaterSlack)
         {
@@ -977,8 +1004,24 @@ public sealed partial class World
     /// The bar of Task_LockDoor and Task_UnlockDoor (<c>ProgressBarTask</c>, captions "Locking" and "Unlocking", <b>Verified</b>
     /// <c>FUN_140351fd0</c>, <c>FUN_140352140</c>), while the character works the lock (<see cref="CharacterCold.LockWork"/>).
     /// </summary>
-    TaskBar? LockBar(CharacterCold c) => c.LockWork.Tick >= Tick - 1
+    TaskBar? LockBar(CharacterCold c) => c.LockWork.Tick >= 0 && c.LockWork.Tick >= Tick - 1   // -1 is never (also tick - 1 at tick 0)
         ? new TaskBar(c.LockWork.Locking ? Loc.Tr("Locking") : Loc.Tr("Unlocking"), c.LockWork.Fill)
+        : null;
+
+    /// <summary>
+    /// The bar of Task_AddMaterialsToBuilding (docs/game/buildings-production.md "Material delivery"): "Adding materials", filled from 0 to 1 over
+    /// 5 seconds (<see cref="CharacterCold.BuildBar"/>) once delivery starts at the site (not while walking to it).
+    /// </summary>
+    static TaskBar? DeliverBar(CharacterCold c, byte task) => (CharacterTask)task == CharacterTask.DeliverMaterials && c.BuildBar > 0
+        ? new TaskBar(Loc.Tr("Adding materials"), Math.Clamp(c.BuildBar, 0, 1))
+        : null;
+
+    /// <summary>
+    /// The bar of Task_Prospecting (docs/game/ai-tasks.md "Prospecting"): "Prospecting", filled from 0 to 1 over
+    /// <see cref="Production.ProductionSystem.ProspectSeconds"/> (<see cref="CharacterCold.Prospecting"/>).
+    /// </summary>
+    static TaskBar? ProspectBar(CharacterCold c, byte task) => (CharacterTask)task == CharacterTask.Prospect && c.Prospecting is { } p
+        ? new TaskBar(Loc.Tr("Prospecting"), Math.Clamp(p / Production.ProductionSystem.ProspectSeconds, 0, 1))
         : null;
 
     /// <summary>
@@ -991,7 +1034,7 @@ public sealed partial class World
             return null;
 
         float stat = stats[(StatsEnumerated)m.Data.Stat];
-        return new TaskBar("Training", stat - MathF.Floor(stat));
+        return new TaskBar(Loc.Tr("Training"), stat - MathF.Floor(stat));
     }
 
     /// <summary>
@@ -1068,11 +1111,13 @@ public sealed partial class World
         bool moving = hot.Velocity.X * hot.Velocity.X + hot.Velocity.Z * hot.Velocity.Z > 0.1f * 0.1f;
         int mode = combat?.StatsDisplayMode(id, cold, moving) ?? (cold.Fighter is { Unarmed: false } ? 0 : 1);
         var hc = combat?.HudNumbers(this, id.Slot, cold);
-        var lines = HudTips.Lines(cold, med, stats, hc, constants, inBuilding, inside, mode);
-        bool combatMode = combat is not null && CharacterFacts.InCombatMode(combat, Characters, id, cold, true, true);
-        var extended = cold.Extended is { } x0 && SystemOf<BodySystem>() is { } bodies
-            ? bodies.WithCombatMode(x0, cold, combatMode)
+        var bodies = SystemOf<BodySystem>();
+        var rawExtended = (!cold.IsPlayer || cold.Extended.RunValue <= 0) && bodies is not null
+            ? bodies.ExtendedFor(this, id.Slot, cold, med, race, stats, in hot)
             : cold.Extended;
+        var lines = HudTips.Lines(cold, med, stats, hc, constants, inBuilding, inside, mode, rawExtended);
+        bool combatMode = combat is not null && CharacterFacts.InCombatMode(combat, Characters, id, cold, true, true);
+        var extended = bodies is not null ? bodies.WithCombatMode(rawExtended, cold, combatMode) : rawExtended;
         bool stealthMode = (cold.Orders & CharacterOrders.Sneak) != 0 && !combatMode;
         return new HudView(med.Blood, MedicalState.BloodCapacity(race, stats.Strength, med.HasStatsObject, med.ScaleK, med.ScaleZ), med.Bleeding,
             cold.Fighter?.EncumbranceFactor ?? 1, lines.AsReadOnly(), extended)
@@ -1083,7 +1128,7 @@ public sealed partial class World
             ExtendedTips = extended is { } x ? HudTips.Extended(cold, med, race, stats, x, constants, stealthMode) : null,
             Skill = SkillLine(id, cold, med, race, stats, hot, combat, mode),
             KoPoint = constants is null ? null : MedicalState.KoPoint(constants, stats.ScaledToughness),
-            StatReadouts = HudTips.StatsWindow(cold, med, race, stats, hc, constants, db)
+            StatReadouts = HudTips.StatsWindow(cold, med, race, stats, hc, constants, db, rawExtended)
         };
     }
 
@@ -1300,7 +1345,7 @@ public sealed partial class World
 
     Production.MachineSnapshot? OpenContainerView(PlayerState player)
     {
-        if (player.OpenContainer is not { } id || Fixtures.Find(id) is not { Contents: not null } f
+        if (player.OpenContainer is not { } id || Items.GroundBags.Find(this, id) is not { Contents: not null } f
             || player.ContainerAccess is { } access && !access.Valid(this)) return null;
         var grid = f.Contents;
         float? steal = Characters.TryResolveNext(player.ContainerOpener, out int thief)

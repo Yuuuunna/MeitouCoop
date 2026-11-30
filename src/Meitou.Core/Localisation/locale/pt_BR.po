@@ -4640,8 +4640,14 @@ msgstr "Curar neutros"
 msgid "Characters with the medic job will also heal downed characters of factions that are not hostile"
 msgstr "Personagens com o trabalho de médico também curam personagens caídos de facções que não são hostis"
 
+msgid "Characters with the medic job will also heal non-allied characters that your characters are carrying"
+msgstr "Personagens com o trabalho de médico também curarão personagens não aliados que seus personagens estiverem carregando"
+
 msgid "Heal All"
 msgstr "Curar todos"
+
+msgid "Heal Carried"
+msgstr "Curar carregados"
 
 msgid "Characters with the medic job will heal any downed character, enemies included"
 msgstr "Personagens com o trabalho de médico curam qualquer personagem caído, inclusive inimigos"
@@ -6873,3 +6879,179 @@ msgstr "Nativa"
 #. machine-translated
 msgid "Native AA"
 msgstr "AA nativo"
+
+#. machine-translated
+msgid "• Full screen at 1920×1080 render resolution, Metal, VSync & frame limit off, HDR off"
+msgstr "• Tela cheia com resolução de renderização 1920×1080, Metal, VSync e limite de FPS desligados, HDR desligado"
+
+#. machine-translated
+msgid "• Chosen quality tier (Meitou look), no upscaler or anti-aliasing"
+msgstr "• Nível de qualidade escolhido (visual Meitou), sem upscaler nem antisserrilhamento"
+
+#. machine-translated
+msgid "• No ray tracing: Low, Medium and High only"
+msgstr "• Sem ray tracing: apenas Baixo, Médio e Alto"
+
+#. machine-translated
+msgid "Character texture quality"
+msgstr "Qualidade das texturas de personagens"
+
+#. machine-translated
+msgid "Terrain texture quality"
+msgstr "Qualidade das texturas do terreno"
+
+#. machine-translated
+msgid "Object & foliage texture quality"
+msgstr "Qualidade das texturas de objetos e vegetação"
+
+#. machine-translated
+msgid "Armour clipping"
+msgstr "Sobreposição de armadura"
+
+#. machine-translated
+msgid "Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is supplied. Applies to newly loaded or re-equipped characters."
+msgstr "Ajusta malhas de armadura apenas masculinas usadas por personagens femininas para não atravessarem o corpo e acomoda armaduras de pernas volumosas sob casacos longos quando não há malha de sobreposição. Aplica-se a personagens recém-carregados ou reequipados."
+
+#. machine-translated
+msgid "Letterbox"
+msgstr "Barras pretas"
+
+#. machine-translated
+msgid "Letterbox aspect"
+msgstr "Formato das barras pretas"
+
+#. machine-translated
+msgid "black bars"
+msgstr "barras pretas"
+
+#. machine-translated
+msgid "Frame the world between black bars at the chosen picture shape, as a cinema screen, in every camera."
+msgstr "Enquadra o mundo entre barras pretas no formato de imagem escolhido, como uma tela de cinema, em todas as câmeras."
+
+#. machine-translated
+msgid "the game's picture fills the screen; Meitou can frame the world between black bars at the Letterbox aspect (2.39 to 1, the cinema's widescreen, unless changed), under the interface, in every camera (docs/render-post.md \"Letterbox\")"
+msgstr "a imagem do jogo preenche a tela; o Meitou pode enquadrar o mundo entre barras pretas no Formato das barras pretas (2,39:1, o widescreen do cinema, se não for alterado), sob a interface, em todas as câmeras (docs/render-post.md \"Letterbox\")"
+
+#. machine-translated
+msgid "Search buildings"
+msgstr "Buscar construções"
+
+#. machine-translated
+msgid "Categories"
+msgstr "Categorias"
+
+#. machine-translated
+msgid "Subtypes"
+msgstr "Subtipos"
+
+#. machine-translated
+msgid "I don't have any {1}."
+msgstr "Não tenho {1}."
+
+#. machine-translated
+msgid "Builders name missing materials"
+msgstr "Construtores dizem os materiais que faltam"
+
+#. machine-translated
+msgid "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. The game always says it has no building materials, even when it carries Building Materials and the site wants something else."
+msgstr "Um construtor mandado construir algo sem ter os materiais diz quais materiais faltam, como placas de ferro. O jogo sempre diz que ele não tem materiais de construção, mesmo quando carrega materiais de construção e a obra precisa de outra coisa."
+
+#. machine-translated
+msgid "Shots into buildings"
+msgstr "Disparos dentro de construções"
+
+#. machine-translated
+msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
+msgstr "Torretas e besteiros não atiram em alguém dentro de outra construção que não conseguem ver; em vez disso, o besteiro se aproxima. No jogo, as paredes de muitas construções só bloqueiam disparos perto do chão, então torretas do lado de fora continuam acertando pessoas lá dentro através das paredes."
+
+#. machine-translated
+msgid "Freed slaves stay free"
+msgstr "Escravos libertados continuam livres"
+
+#. machine-translated
+msgid "A slave you set free from a cage stops obeying its owner, so it can run off. In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it."
+msgstr "Um escravo que você liberta de uma jaula deixa de obedecer ao dono e pode fugir. No jogo ele continua obedecendo, e um escravo de fazenda volta direto para a jaula, que se tranca atrás dele."
+
+#. machine-translated
+msgid "Base game, changed by: {1}"
+msgstr "Jogo base, alterado por: {1}"
+
+#. machine-translated
+msgid "Mod: {1}, changed by: {2}"
+msgstr "Mod: {1}, alterado por: {2}"
+
+#. machine-translated
+msgid "Builders fetch all they need"
+msgstr "Construtores pegam tudo o que precisam"
+
+#. machine-translated
+msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
+msgstr "Um construtor que busca materiais num armazém pega tudo o que a construção ainda precisa deles e que cabe com ele. No jogo ele pega dois de cada vez, então vai e volta ao armazém a cada duas placas de ferro ou colheitas."
+
+#. machine-translated
+msgid "Building window above the information panel"
+msgstr "Janela do prédio acima do painel de informações"
+
+#. machine-translated
+msgid "A building's window opens above the information panel while the panel is extended, and moves with it, so it does not cover the building's buttons such as Upgrade. The game always places it above the collapsed panel."
+msgstr "A janela de um prédio abre acima do painel de informações enquanto ele está expandido e se move com ele, para não cobrir os botões do prédio, como Melhorar. O jogo sempre a coloca acima do painel recolhido."
+
+#. machine-translated
+msgid "One storage window at a time"
+msgstr "Uma janela de depósito por vez"
+
+#. machine-translated
+msgid "Selecting a building while a storage or container is open beside a character's inventory closes them and shows the selected building's window alone. The game opens the selected building's window as well, so two storage windows show at once."
+msgstr "Selecionar uma construção enquanto um depósito ou contêiner está aberto ao lado do inventário de um personagem fecha ambos e mostra sozinha a janela da construção selecionada. O jogo também abre a janela da construção selecionada, então duas janelas de depósito aparecem ao mesmo tempo."
+
+#. machine-translated
+msgid "Graphics card"
+msgstr "Placa de vídeo"
+
+#. machine-translated
+msgid "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU."
+msgstr "A placa de vídeo em que o jogo desenha. Automático: o tipo mais rápido disponível, uma placa dedicada antes de uma integrada ao processador, nunca a CPU."
+
+#. machine-translated
+msgid "Meitou is drawing on your CPU ({1}), not your graphics card, so it runs very slowly. Install or update the graphics card's driver, or choose the card under Settings, Display, Graphics card."
+msgstr "O Meitou está desenhando na sua CPU ({1}), não na placa de vídeo, por isso está muito lento. Instale ou atualize o driver da placa de vídeo, ou escolha a placa em Configurações, Exibição, Placa de vídeo."
+
+#. machine-translated
+msgid "{1} deleted; the look is Faithful."
+msgstr "{1} excluída; o visual é o Faithful."
+
+#. machine-translated
+msgid "Delete {1}? Its file goes; the look goes back to {2}."
+msgstr "Excluir {1}? O arquivo é apagado; o visual volta para {2}."
+
+#. machine-translated
+msgid "The game as it ships, or Meitou; either with a look preset."
+msgstr "O jogo como é distribuído, ou o Meitou; qualquer um com uma predefinição de visual."
+
+#. machine-translated
+msgid "Meitou look: {1}."
+msgstr "Visual Meitou: {1}."
+
+#. machine-translated
+msgid "Faithful look: {1}."
+msgstr "Visual Faithful: {1}."
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
+msgstr "Seu visual como está agora: {1}{2}. O que ele não define fica como o jogo é distribuído."
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set keeps following Meitou."
+msgstr "Seu visual como está agora: {1}{2}. O que ele não define continua seguindo o Meitou."
+
+#. machine-translated
+msgid "Stress base"
+msgstr "Base de estresse"
+
+#. machine-translated
+msgid "Camera and simulation on a large base"
+msgstr "Câmera e simulação em uma base grande"
+
+#. machine-translated
+msgid "Stress base: camera and simulation on a large base"
+msgstr "Base de estresse: câmera e simulação em uma base grande"

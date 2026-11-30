@@ -17,7 +17,7 @@ sealed record BenchmarkScenario(string Id, string? Save, IReadOnlyList<string> G
     /// <summary>
     /// The scenarios this launcher knows, offered before a build has listed its own; a build without one skips it with a notice.
     /// </summary>
-    public static readonly IReadOnlyList<string> Known = [Default, "shark-flyby"];
+    public static readonly IReadOnlyList<string> Known = [Default, "shark-flyby", "stress-base"];
 
     /// <summary>
     /// The file a build's list is kept in, in its folder, so it is asked for once.
@@ -41,6 +41,7 @@ sealed record BenchmarkScenario(string Id, string? Save, IReadOnlyList<string> G
     {
         "bases" => LauncherText.Translate("Bases"),
         "shark-flyby" => LauncherText.Translate("Shark fly-by"),
+        "stress-base" => LauncherText.Translate("Stress base"),
         _ => id,
     };
 
@@ -51,6 +52,7 @@ sealed record BenchmarkScenario(string Id, string? Save, IReadOnlyList<string> G
     {
         "bases" => LauncherText.Translate("The play bench on a save"),
         "shark-flyby" => LauncherText.Translate("A new game, flying round Shark"),
+        "stress-base" => LauncherText.Translate("Camera and simulation on a large base"),
         _ => "",
     };
 
@@ -61,6 +63,7 @@ sealed record BenchmarkScenario(string Id, string? Save, IReadOnlyList<string> G
     {
         "bases" => LauncherText.Translate("Bases: the play bench on a save"),
         "shark-flyby" => LauncherText.Translate("Shark fly-by: a new game, flying round Shark"),
+        "stress-base" => LauncherText.Translate("Stress base: camera and simulation on a large base"),
         _ => id,
     };
 
@@ -68,6 +71,26 @@ sealed record BenchmarkScenario(string Id, string? Save, IReadOnlyList<string> G
     /// The list kept in <paramref name="buildFolder"/>, null when it was not asked for yet or cannot be read.
     /// </summary>
     public static List<BenchmarkScenario>? ReadList(string buildFolder) => Parse(ListPath(buildFolder));
+
+    /// <summary>
+    /// The renderers the build in <paramref name="buildFolder"/> runs the benchmark on (<c>renderers</c> of its list); a build that names none runs
+    /// it on Vulkan only.
+    /// </summary>
+    public static IReadOnlyList<string> ReadRenderers(string buildFolder)
+    {
+        try
+        {
+            string file = ListPath(buildFolder);
+            if (!File.Exists(file) || JsonNode.Parse(File.ReadAllText(file)) is not JsonObject list || list["renderers"] is not JsonArray named)
+                return ["vulkan"];
+
+            return [.. named.OfType<JsonValue>().Select(value => value.TryGetValue(out string? renderer) ? renderer : null).OfType<string>()];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            return ["vulkan"];
+        }
+    }
 
     /// <summary>
     /// Where <see cref="ReadList"/> looks in <paramref name="buildFolder"/>.

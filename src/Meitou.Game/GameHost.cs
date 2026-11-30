@@ -605,6 +605,7 @@ sealed partial class GameHost(
     int RunOnce()
     {
         CreateFeatures();
+        Modding.InstallLightingHooks();
         ActionLogs.Scope = WorldOptions.ActionLog;
         try
         {
@@ -733,6 +734,7 @@ sealed partial class GameHost(
         var bounds = (Scene.X0, Scene.Z0, Scene.X1, Scene.Z1);
         Session = new WorldSession(Scene.Focus, bounds, Gpu.Terrain.HeightAt, WorldOptions.Hour, Config.TickRate,
             clock: clock, simulation: settings, systems: systems, walkability: walkability);
+        if (RagdollGeometry is not null) RagdollGeometry.InsideCutInterior = p => LocalSession.World.Sight.InsideCutRoom(p);
 
         LocalSession.World.BenchFacingFix = Config.FixBenchFacing;
         LocalSession.World.SeatBedFix = Config.FixSeatBeds;
@@ -741,6 +743,9 @@ sealed partial class GameHost(
         LocalSession.World.CagedAnimalFix = Config.FixCagedAnimals;
         LocalSession.World.GroundRepair = Config.FixGround;
         LocalSession.World.BagSearchFix = Config.FixBagSearch;
+        LocalSession.World.MissingMaterialsFix = Config.FixMissingMaterials;
+        LocalSession.World.FetchAllFix = Config.FixFetchAll;
+        LocalSession.World.FreedSlaveFix = Config.FixFreedSlaves;
         LocalSession.World.CounterTalk = Config.CounterTalk;
         LocalSession.World.TakeIntoBackpack = Config.TakeIntoBackpack;
         LocalSession.World.DropFromLoot = Config.DropFromLoot;
@@ -909,6 +914,8 @@ sealed partial class GameHost(
         Player.Floaters = Config.Floaters;
         Player.GreyUnavailableVerbs = Config.GreyUnavailableVerbs;
         Player.FixLockpickLabel = Config.FixLockpickLabel;
+        Player.FixBuildingWindowClear = Config.FixBuildingWindowClear;
+        Player.FixReplaceTargetWindow = Config.FixReplaceTargetWindow;
         Player.FeedbackButtonInPlay = Config.FeedbackButton;
         Player.XpLabel = SkillXp.Label(Config, Session.IsRemote ? Session.AuthorityRules : null);
         Player.Frontend.FixLoadButton = Config.FixLoadButton;
@@ -922,7 +929,7 @@ sealed partial class GameHost(
 
         Player.Markers = Gpu.Markers ??= MarkerRenderer.Create(context, Assets.Find);
         BloodDecals.SetUpBlood(context);
-        _trailContext = context;
+        SetUpTrails(context);
         Gpu.HoverOutline ??= new HoverOutlineRenderer(context);
         Gpu.NavmeshOverlay ??= new NavmeshOverlayRenderer(context);
         DebugOverlays.NavOverlayRenderer = Gpu.NavmeshOverlay;
@@ -1312,7 +1319,7 @@ sealed partial class GameHost(
         // Kept per item with the shown text revision it was made at, since the race names in it are shown text.
         var specialFoodRaces = new System.Collections.Concurrent.ConcurrentDictionary<string, (int Revision, string Text)>(StringComparer.Ordinal);
         ui.TooltipRuntime.ItemRecordOf = id => PopData?.Db.Find(id);
-        ui.TooltipRuntime.RecordMods = record => PopData?.Db.ModsOf(record) ?? [];
+        ui.TooltipRuntime.RecordModsLine = record => PopData?.Db is { } db ? Ui.RecordModsText.Of(db, record) : "";
         ui.TooltipRuntime.SpecialFoodRaces = id =>
         {
             if (PopData is not { } d) return "";
@@ -1429,9 +1436,26 @@ sealed partial class GameHost(
     float _frameAspect = 16f / 9;
 
     /// <summary>
-    /// Draws one frame of the world: the title's, the character editor's scene, or the world with its clocks and per-frame effects.
+    /// Draws one frame of the world with the mods' overrides of the look settings laid over the options for the time of the draw alone
+    /// (docs/modding.md "Graphics overrides").
     /// </summary>
     internal void DrawWorld(int width, int height)
+    {
+        Modding.ApplyGraphicsOverrides();
+        try
+        {
+            DrawWorldFrame(width, height);
+        }
+        finally
+        {
+            Modding.RestoreGraphicsOverrides();
+        }
+    }
+
+    /// <summary>
+    /// Draws one frame of the world: the title's, the character editor's scene, or the world with its clocks and per-frame effects.
+    /// </summary>
+    void DrawWorldFrame(int width, int height)
     {
         SyncPreviewLook();
         if (!Player.CharacterEditor.EditorOpen) CharacterEditor.Bar.ClearEditorBar();
@@ -1511,6 +1535,7 @@ sealed partial class GameHost(
         Modding.UpdateModEffects();
         Modding.UpdateModTrails();
         Modding.UpdateModGlows();
+        Modding.WriteModSettings();
         Modding.UpdateModFaults();
         Rendering.Profiling.StageClock.Lap(Rendering.Profiling.StageClock.Blood, "blood marks");
 
@@ -1527,11 +1552,8 @@ sealed partial class GameHost(
     /// </summary>
     void DrawFrame(int width, int height)
     {
-        // The frame's animation time (particles, water, wet surfaces) is game time: still while paused, faster at higher speeds. The clock moves in
-        // whole 1/30 s ticks, so it runs on by the alpha the characters are drawn at; at 1x the weather particles otherwise moved at 30 Hz.
-        double shownSeconds = Session.PresentationSeconds;
-        float gameTime = (float)(shownSeconds / 600 % 1e4);
-        if (Gpu.Surfaces is { } wetSurfaces) wetSurfaces.Seconds = (float)(shownSeconds % 4096);
+        float gameTime = ShownGameTime();
+        if (Gpu.Surfaces is { } wetSurfaces) wetSurfaces.Seconds = (float)(Session.PresentationSeconds % 4096);
         float hour = (float)Session.Clock.HourOfDay;
 
         // The next world tick runs on its own thread while the world is drawn from the shown snapshots (docs/simulation.md "Tick ahead"): from here
@@ -1548,6 +1570,21 @@ sealed partial class GameHost(
         }
 
         if (TickAhead) NoteAheadTick();
+    }
+
+    /// <summary>
+    /// The world frame's animation time (particles, water, wet surfaces) in <see cref="WorldFrame.Draw"/>'s 1/600 s units, and the wet surfaces'
+    /// seconds set from it: game time, so still while paused and faster at higher speeds, as the original's effect clock (dt × speed, 0 paused).
+    /// The clock moves in whole 1/30 s ticks, so it runs on by the alpha the characters are drawn at; at 1x the weather particles otherwise moved
+    /// at 30 Hz. Both hosts' world frames read it.
+    /// </summary>
+    internal float ShownGameTime()
+    {
+        double shownSeconds = Session.PresentationSeconds;
+
+        if (Gpu.Surfaces is { } wetSurfaces) wetSurfaces.Seconds = (float)(shownSeconds % 4096);
+
+        return (float)(shownSeconds / 600 % 1e4);
     }
 
     #endregion

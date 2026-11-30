@@ -211,7 +211,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
     const double CoveredBudgetMs = 16;
 
     /// <summary>
-    /// The GPU cull (null where it is off: Metal without <c>MEITOU_METAL_GPU_CULL</c>).
+    /// The GPU cull (null where it is off: Metal with <c>MEITOU_METAL_GPU_CULL=0</c> or <c>MEITOU_METAL_CPU_CULL=1</c>).
     /// </summary>
     readonly FoliageGpuCull? _gpuCull;
 
@@ -339,7 +339,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
 
     /// <summary>
     /// Loads the catalog and the layout cache, compiles the mesh, prepass and grass programs, and makes the texture cache, the traced scene, the
-    /// level jobs, the GPU cull (Vulkan; Metal only with <c>MEITOU_METAL_GPU_CULL</c>) and the grass store.
+    /// level jobs, the GPU cull (Vulkan; Metal unless <see cref="MetalGpuCull"/> turns it off) and the grass store.
     /// </summary>
     public FoliageRenderer(IGpuContext gpu, GameInstall install, GameDatabase db, WorldLevelData levels, AssetLocator assets)
     {
@@ -378,8 +378,9 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
         _rays = new FoliageRayScene(gpu, _textures, _zones);
         NearFade = new FoliageNearFade(gpu);
         _lodJobs = new FoliageLodJobs(assets, Messages, Decode);
-        bool metalGpuCull = Environment.GetEnvironmentVariable("MEITOU_METAL_GPU_CULL")is "1" or "true";
-        _gpuCull = gpu is GpuContext || metalGpuCull ? new FoliageGpuCull(gpu) : null;
+
+        // Vulkan always has the GPU cull; Metal has it unless MetalGpuCull turns it off (the CPU cull is the reference path).
+        _gpuCull = gpu is GpuContext || MetalGpuCull.Enabled ? new FoliageGpuCull(gpu) : null;
         _grass = new FoliageGrassStore(gpu, _grassProgram, _grassMotionProgram, _uploads, GrassRangeSetting, _areas);
         _workers = Math.Clamp(Environment.ProcessorCount / 4, 1, 3);
         var used = _catalog.ByBiome.Values.SelectMany(l => l).Distinct().ToList();
@@ -826,6 +827,8 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
         float nearReach = NearReach, farReach = FarReach, wholeReach = WholeReach;
         AcceptLayouts();
         DropFarZones(eye, settling, nearReach, farReach);
+        if (_updates % 120 == 0) _gpuCull?.TrimArena();
+
         var predicted = PredictEye(eye, settling, out var ahead);
         var arrival = settling ? null : Ahead;
         float arrivalReach = nearReach + PrefetchMargin;
@@ -837,7 +840,8 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
         }
         StartLayouts(layouts, eye);
         NearestMissingMesh = float.PositiveInfinity;
-        UpdateGrass(eye, keptPoints, settling);
+
+        UpdateGrass(eye, _guard?.Pressure == true ? [] : keptPoints, settling);
         PumpMeshes();
         PumpLods();
         Prune();
@@ -2387,10 +2391,13 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
         if (gpu)
         {
             _gpuResult = DispatchGpuCull(eye, terrain, coverage);
-            if (_gpuResult.IsEmpty)   // the scratch memory is over its cap: this view has no foliage this frame
+            // Over the scratch cap, or every group refused by the guard: this view has no foliage this frame. The impostors go too: on this
+            // path their instances are only in the cull's output (UploadInstances leaves _instances unset), so nothing else could feed them.
+            if (_gpuResult.IsEmpty)
             {
                 _meshDraws.Clear();
                 _rockDraws.Clear();
+                _impostorDraws.Clear();
             }
         }
         if (_meshDraws.Count == 0 && _impostorDraws.Count == 0) return;
@@ -3461,12 +3468,6 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
     uint Texture(uint key) => key == 0 ? _textureStandIn : _textures.Index(key, _textureBias, _textureStandIn);
 
     /// <summary>
-    /// A grass sprite, sampled without the upscaler's LOD bias (docs/render-foliage.md "Grass under the upscalers"): a level sharper, its strands
-    /// are thinner than a pixel, which the temporal upscalers smear into a veil as soon as the camera moves.
-    /// </summary>
-    uint GrassTexture(uint key) => key == 0 ? _textureStandIn : _textures.Index(key, 0, _textureStandIn);
-
-    /// <summary>
     /// A texture's key, 0 for none.
     /// </summary>
     static uint IdOf(WorldTexture? t) => t?.Key ?? 0;
@@ -4104,6 +4105,8 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
                     {
                         Size = new Vector4(g.QuadMinWidth, g.QuadMaxWidth, g.QuadMinHeight, g.QuadMaxHeight),
                         ColourBounds = new Vector4(patch.X0, patch.Z0, patch.X1, patch.Z1),
+                        PageBounds = new Vector4(x0, page.MinY, z0, page.MaxY - page.MinY),
+                        PageSize = PageSize,
                         Sway = patch.Layer.Wind ? g.SwayLength : 0f,
                         Range = range,
                         Frequency = 2f,
@@ -4148,7 +4151,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
         foreach (ref readonly var d in CollectionsMarshal.AsSpan(_grassDraws))
         {
             var pc = d.Push;
-            pc.Sprite = GrassTexture(d.Sprite);
+            pc.Sprite = Texture(d.Sprite);
             pc.ColourMap = Texture(d.Colour);
             var buffer = d.Buffer;
             job.Draws[job.Count++] = new GrassJob.Draw { Push = pc, Vertices = d.Vertices, Instances = (uint)buffer.Shown,
@@ -4427,6 +4430,8 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
                         Push = new GrassPush
                         {
                             Size = new Vector4(g.QuadMinWidth, g.QuadMaxWidth, g.QuadMinHeight, g.QuadMaxHeight),
+                            PageBounds = new Vector4(x0, page.MinY, z0, page.MaxY - page.MinY),
+                            PageSize = PageSize,
                             Sway = g.SwayLength,
                             Range = range,
                             Frequency = 2f,
@@ -4473,7 +4478,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
         foreach (ref readonly var d in CollectionsMarshal.AsSpan(_motionDraws))
         {
             var pc = d.Push;
-            pc.Sprite = GrassTexture(d.Sprite);
+            pc.Sprite = Texture(d.Sprite);
             pc.NearDepth = nearDepth;
             var buffer = d.Buffer;
             Push(cmd, p, in pc, ref last, ref pushed);
@@ -4596,11 +4601,11 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
 
     /// <summary>
     /// A grass page's patch for the traced sun (<see cref="Gi.TracedGrass"/>): its identity (a dropped page's buffer is never seen again), where its
-    /// blades are in the arena, those the density shows, the page's corner and the patch's card sizes (min width, max width, min height, max
-    /// height), and this frame's sprite.
+    /// blades are in the arena, those the density shows, the page's corner (<c>x0, yMin, z0</c>) and height span (<c>yMax - yMin</c>), the patch's
+    /// card sizes (min width, max width, min height, max height), and this frame's sprite.
     /// </summary>
-    internal readonly record struct RayGrassPatch(object Key, uint FirstBlade, int Blades, Vector3 Corner, Vector4 Size, bool Cross, uint Sprite,
-        float Distance, float Sway);
+    internal readonly record struct RayGrassPatch(object Key, uint FirstBlade, int Blades, Vector3 Corner, float YSpan, Vector4 Size, bool Cross,
+        uint Sprite, float Distance, float Sway);
 
     /// <summary>
     /// The arena holding the blades (read by <see cref="Gi.TracedGrass"/>'s kernel).
@@ -4637,7 +4642,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
             {
                 float x0 = state.X0 + key % PagesPerZone * PageSize, z0 = state.Z0 + key / PagesPerZone * PageSize;
                 float d = BoxDistance(x0, z0, PageSize, eye);
-                if (page.Buffers is not null && d < range) AddRayGrassPage(state, page, new Vector3(x0, 0, z0), d, into);
+                if (page.Buffers is not null && d < range) AddRayGrassPage(state, page, new Vector3(x0, page.MinY, z0), d, into);
             }
         }
 
@@ -4658,7 +4663,8 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
             var g = patch.Grass;
             var size = new Vector4(g.QuadMinWidth, g.QuadMaxWidth, g.QuadMinHeight, g.QuadMaxHeight);
             float sway = patch.Layer.Wind ? g.SwayLength : 0f;
-            into.Add(new RayGrassPatch(b, b.FirstBlade, b.Shown, corner, size, g.CrossQuads, _rays.Texture(sprite), distance, sway));
+            into.Add(new RayGrassPatch(b, b.FirstBlade, b.Shown, corner, page.MaxY - page.MinY, size, g.CrossQuads, _rays.Texture(sprite), distance,
+                sway));
         }
     }
 

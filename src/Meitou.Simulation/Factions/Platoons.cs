@@ -44,9 +44,19 @@ public sealed class Platoon
     /// </summary>
     public required string TemplateId { get; init; }
     /// <summary>
-    /// The faction, a position in the data's factions (-1: none).
+    /// The faction, a position in the data's factions (-1: none). Changed only by a code mod's defection (<see cref="Defection.DefectSquad"/>).
     /// </summary>
-    public int Faction { get; init; } = -1;
+    public int Faction { get => _faction; init => _faction = value; }
+
+    /// <summary>
+    /// <see cref="Faction"/>'s value.
+    /// </summary>
+    int _faction = -1;
+
+    /// <summary>
+    /// Moves the platoon to another faction with its loaded squad (<see cref="Defection.DefectSquad"/>).
+    /// </summary>
+    internal void SetFaction(int faction) => _faction = faction;
     /// <summary>
     /// The key the members are rolled from (see the class remarks).
     /// </summary>
@@ -172,6 +182,16 @@ public sealed class Platoon
     /// restraint, else the save's value; while set its stand-in neither travels nor takes a job (<c>FUN_1407ee790</c>).
     /// </summary>
     public bool Imprisoned { get; set; }
+    /// <summary>
+    /// Every member of the saved platoon sat in a cage when the save was read (Meitou's reading, never saved): the original sets
+    /// <see cref="Imprisoned"/> only at an unload, so a platoon loaded when the game was saved has it clear with its prisoner caged. Cleared when
+    /// the platoon unloads, which sets <see cref="Imprisoned"/> afresh.
+    /// </summary>
+    public bool CagedAtLoad { get; set; }
+    /// <summary>
+    /// The stand-in stays put: <see cref="Imprisoned"/> or <see cref="CagedAtLoad"/>.
+    /// </summary>
+    public bool Captive => Imprisoned || CagedAtLoad;
     /// <summary>
     /// The platoon is persistent without a save's record to say so (the flag a prisoner's own platoon takes from its old platoon or its unique
     /// member, <c>FUN_14079c1c0</c>): the original never removes one.

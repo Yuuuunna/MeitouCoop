@@ -1088,8 +1088,8 @@ public partial class ProductionTests
     // ------------------------------------------------------------------ crafting
 
     /// <summary>
-    /// Queueing a gadget rebinds the workshop's water section to crops (the water falls out); two gadgets draw 2 crops and wait in the output until
-    /// taken; a half-made third and the rebound section survive a save round-trip (docs/game/buildings-production.md "Crafting").
+    /// Queueing a gadget rebinds the workshop's water section to crops (the water stays as a leftover the operator takes); two gadgets draw 2 crops
+    /// and wait in the output until taken; a half-made third and the rebound section survive a save round-trip (docs/game/buildings-production.md "Crafting").
     /// </summary>
     [Fact]
     public void A_craft_rebinds_its_section_draws_ingredients_waits_to_be_taken_and_saves()
@@ -1109,7 +1109,8 @@ public partial class ProductionTests
         var section = rig.Machine(0).Inputs[0];
 
         Assert.Equal((Crop, 0, 1f), (section.Item, section.Count, section.Rate));
-        Assert.Equal(2, rig.World.GroundItems.All.Where(g => g.Item.Record == Water).Sum(g => g.Item.Quantity));
+        Assert.Equal([(Water, 2)], section.Strays.Select(s => (s.Item, s.Count)));
+        Assert.DoesNotContain(rig.World.GroundItems.All, g => g.Item.Record == Water);
 
         rig.Put(worker, Crop, 0, 0);
         rig.World.Commands.Enqueue(new OperateOrder([worker], rig.Sites[0]) { Tick = rig.World.Tick });
@@ -1119,6 +1120,8 @@ public partial class ProductionTests
         Assert.Empty(craft.Queue);
         Assert.Equal(2, craft.Done.Sum(i => i.Quantity));
         Assert.Equal(3, section.Count + section.Level, 0.01f);
+        Assert.Empty(section.Strays);
+        Assert.Equal(2, rig.Count(worker, Water));
 
         rig.World.Commands.Enqueue(new TakeFromMachine(worker, rig.Sites[0], -2) { Tick = rig.World.Tick });
         rig.World.RunTick();
@@ -2073,7 +2076,7 @@ public partial class ProductionTests
     /// growing crop for the well again (docs/simulation.md "Production", Hauling and 87).
     /// </summary>
     [Fact]
-    public void A_farmer_fills_the_well_carries_its_water_to_the_farm_and_leaves_the_growing_crop()
+    public void A_farmer_takes_the_wells_first_water_to_the_farm_and_leaves_the_growing_crop()
     {
         using var rig = new Rig(Database(), Constants, [Farm, Well]);
         var farmer = rig.Add(0, StatsEnumerated.Farming, Unit);
@@ -2083,14 +2086,17 @@ public partial class ProductionTests
         rig.World.Commands.Enqueue(new AddJob([farmer], Data.Gameplay.Ai.TaskType.OperateMachinery, rig.Sites[1]) { Tick = rig.World.Tick });
         var cold = rig.World.Characters.Cold(farmer.Slot)!;
         bool pumped = false;
+        bool filled = false;
         for (int t = 0; t < 30000 && farm.Inputs[0].Count == 0; t++)
         {
             rig.World.RunTick();
-            // The full output goes to the farm's input the tick it fills (the farm takes water), so a full well or its water carried off counts.
-            pumped |= cold.OperateSite == rig.Sites[1] && (well.Full || rig.Count(farmer, Water) > 0);
+            pumped |= cold.OperateSite == rig.Sites[1];
+            filled |= well.Full;
         }
 
-        Assert.True(pumped && farm.Inputs[0].Count == 10, $"well {well.Count}, farm {farm.Inputs[0].Count}, carried {rig.Count(farmer, Water)}");
+        // The fill finder takes any producer output holding the water, the well its own operator pumps too (#1652), so the farm job takes the
+        // first water over: the well never fills.
+        Assert.True(pumped && !filled && farm.Inputs[0].Count > 0, $"well {well.Count}, farm {farm.Inputs[0].Count}, filled {filled}");
 
         for (int t = 0; t < 600 && cold.OperateSite != rig.Sites[1]; t++)
         {

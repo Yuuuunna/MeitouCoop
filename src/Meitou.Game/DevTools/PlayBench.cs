@@ -253,6 +253,18 @@ sealed class PlayBench(GameHost host)
     CharacterId _benchLeader;
 
     /// <summary>
+    /// The script to run: a launcher benchmark's scenario's (Shark's fly-by, or the play bench's segments of its timeline), else the whole play bench.
+    /// </summary>
+    BenchSegment[] BenchScript()
+    {
+        var script = new PlayBenchScript(host, _benchLeader, _benchOrigin, _benchDirection);
+        if (host.GameOptions.Benchmark is null || Benchmark.BenchmarkSpec.Find(host.GameOptions.BenchmarkScenario) is not { } scenario)
+            return script.Segments();
+
+        return scenario.Id == Benchmark.SharkFlyby.Id ? new Benchmark.SharkFlyby(host).Segments() : script.Segments(scenario.Timeline);
+    }
+
+    /// <summary>
     /// The frame's script step (before the world's update): false once the script is done. Waits for the world (no loading screen, a player
     /// character) first.
     /// </summary>
@@ -277,9 +289,7 @@ sealed class PlayBench(GameHost host)
             _benchLeader = (host.PlayerSquad is { Leader.IsNone: false } squad ? squad.Leader : players[0].Id);
             _benchOrigin = host.Session.Camera.Strategy.PivotXz;
             _benchDirection = _benchOrigin.LengthSquared() > 1 ? Vector2.Normalize(-_benchOrigin) : Vector2.UnitX;
-            _benchScript = host.GameOptions.Benchmark is not null && host.GameOptions.BenchmarkScenario == Benchmark.SharkFlyby.Id
-                ? new Benchmark.SharkFlyby(host).Segments()
-                : new PlayBenchScript(host, _benchLeader, _benchOrigin, _benchDirection).Segments();
+            _benchScript = BenchScript();
 
             // MEITOU_BENCH_ONLY=settle,zoom: only those segments (iterating on one hitch); the launcher benchmark runs them all.
             if (Environment.GetEnvironmentVariable("MEITOU_BENCH_ONLY") is { Length: > 0 } only && host.GameOptions.Benchmark is null)
@@ -473,9 +483,8 @@ sealed class PlayBench(GameHost host)
             return;
         }
 
-        var device = host.Gpu.Sky.Gpu is Rendering.Gpu.GpuContext vk ? vk.Device : null;
-        var hardware = Benchmark.HardwareRecord.Of(device);
-        Benchmark.BenchmarkResult.Write(dir, new(scenario, tier, Applied ?? "", hardware, size.X, size.Y, _startedAt));
+        var hardware = Benchmark.HardwareRecord.Of(host.Gpu.Sky.Gpu);
+        Benchmark.BenchmarkResult.Write(dir, new(scenario, tier, host.GameOptions.Renderer, Applied ?? "", hardware, size.X, size.Y, _startedAt));
     }
 
     /// <summary>
@@ -516,7 +525,7 @@ sealed class PlayBench(GameHost host)
         foreach (var (type, bytes) in allocated.OrderByDescending(kv => kv.Value).Take(40))
             sb.Append(ci, $"| `{type}` | {bytes / 1048576.0:0} | {100.0 * bytes / Math.Max(total, 1):0.0}% |\n");
         sb.Append("\nGC reasons: 0 small allocation, 1 induced, 2 low memory, 3 empty, 4 large allocation, 5 out of space (small), "
-            + "6 out of space (large), 7 induced not forced.\n");
+            + "6 out of space (large), 7 induced not forced, 10 induced compacting.\n");
         return sb.ToString();
     }
 

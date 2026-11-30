@@ -25,7 +25,7 @@ Not built, by design: the original's in-game level editor and fog editor (`Kensh
 - [mod-sync](mod-sync.md): automatic server mod downloads, isolated client profiles and code consent
 - [feedback](feedback.md): the in-game feedback button and its service, issue forms and the Haiku area labels
 - [diagnostics](diagnostics.md): runtime switches, paired client/server incident packages, private collection and launcher retry
-- [macos-port](macos-port.md): running on MoltenVK, its constraints and fixes; the native Metal path next to it
+- [macos-port](macos-port.md): running on MoltenVK, its constraints and fixes; the app bundle and Game Mode; the native Metal path next to it
 - [metal-backend](metal-backend.md): a native Metal path next to Vulkan - what the spike proved and what a second backend would need
 - [metal-content-testability-plan](metal-content-testability-plan.md): the content/testability gaps and the order to close them
 - [metal-performance-memory](metal-performance-memory.md): the Metal frame-rate and bounded-memory plan (baseline, targets, order)
@@ -34,6 +34,7 @@ Not built, by design: the original's in-game level editor and fog editor (`Kensh
 - [modding](modding.md): code mods: `meitou.json`, per-mod load context, one game-shipped Harmony, tick anchors, dialogue codes, sidecar saves, UI, F10 rows
 - [modding-dependencies](modding-dependencies.md): code mods building on code mods: versions, `dependencies`, shared assemblies, Arrange
 - [native-ui](native-ui.md)
+- [optional-fixes](optional-fixes.md): faithful original behaviour that reads as a bug, each with a Fixes setting or to get one
 - [render-clouds](render-clouds.md)
 - [render-distance-benchmark](render-distance-benchmark.md)
 - [render-foliage](render-foliage.md)

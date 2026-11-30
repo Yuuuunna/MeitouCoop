@@ -135,7 +135,7 @@ public sealed class RecipientComponentCapture
             + "InspectedLevelPower InspectedTownMachine InspectedOwnMachine InspectedTurret"),
         (CaptureFamily.Knowledge, "Towns Camps KnownFactions TutorialFacts MapSquads ModViews"),
         (CaptureFamily.Economy,
-            "SquadAi PlayerSquads IndependentSquads FactionHeads CappedHeads ModJobNames ModJobOffers ActiveSquad Outposts "
+            "SquadAi PlayerSquads IndependentSquads FactionHeads CappedHeads ModJobNames ModJobOffers ActiveSquad Outposts OwnedTowns "
             + "UnlockedBuildings OwnedTownBuildings Machines MachinesVersion Research Crafts CraftStations Smiths ItemTags"),
         (CaptureFamily.Events, "Projectiles Speech ModVisuals"));
 
@@ -153,7 +153,7 @@ public sealed class RecipientComponentCapture
             + "Task PickingLock WorkingShackles InBed StayingLow InCombat CombatMode Activity Turret Ragdoll"),
         (CaptureFamily.Vitals,
             "Body HealthParts Asleep Down Conscious Standing Slave Disguise Status KidnapVictim Bounties Imprisoned CageOpen Shackled "
-            + "ShacklesLocked ShacklesOpen WeatherNotice WeatherNoticeProtection"),
+            + "ShacklesLocked ShacklesOpen ShackleLevel WeatherNotice WeatherNoticeProtection"),
         (CaptureFamily.Details,
             "WantsToTalk IsTrader IsDiplomat Selected FirstSelected Inspected Orders RunSpeed Jobs JobsRevision Path PathExact Skills "
             + "AllSkills ModSkills Meters Effects SkillXpMultipliers ClosedSlots Hud ItemGrid HasMedkit HasSplintKit FightsPlayer "

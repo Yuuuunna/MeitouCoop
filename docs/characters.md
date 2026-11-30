@@ -119,7 +119,7 @@ player squad, floor(weirdness x 10) goes into the generated morph mesh's name (w
 CHARACTER `race` overrides the body file's race (fcs.def "will override race in .body file"; the viewer
 follows this, not traced). The candidates (`Faction::chooseARace` `FUN_1407ff1a0`, **Verified** in outline): the squad template's
 `race override` (7 templates) when one is given, else the CHARACTER's `race`, else the faction's `races` (the faction the character is made for: a squad member's is its squad's, the template's `faction` else the town's, which `createRandomSquad` `FUN_140583a10` hands every member and a `slaves` squad its own template's, **Verified** decompile; so the `UC town racists` (template faction United Heroes League) draw from its Greenlander-only `races` in any town, #1050); a weighted draw by the reference value, where an entry of value 0 or less is never drawn (**Verified** for the faction list, `FUN_1407fe270`). The body file is not consulted for the race (**Verified**: `FUN_140581770` calls `chooseARace` with the CHARACTER and fills the chosen race's appearance from the body afterwards, `FUN_1406c3a70` has no race read); Meitou uses the body file's race only after
-when all of those give none (engine fallback; the 19 base-game CHARACTERs with a body and no race list either have an old-format body without a type 66 record or are mod characters). With no candidate the original logs "Missing race" and uses RACE `17-gamedata.quack` (Greenlander) **by id**
+when all of those give none (engine fallback; the 19 base-game CHARACTERs with a body and no race list either have an old-format body without a type 66 record or are mod characters). Whenever a character loads a body file, `CharacterGenerator.Generate` stamps the chosen `race` and `sex female` onto the loaded body record so later look rebuilds and saves keep them. With no candidate the original logs "Missing race" and uses RACE `17-gamedata.quack` (Greenlander) **by id**
 (`FUN_140074f00`, `FUN_140538360`, **Verified** read), so a translation mod that renames it changes nothing.
 
 The body file's `head` is kept only when the race lists it. **Verified** (read, `AppearanceHuman::updateCharaterTexture` `FUN_140533b50`, a vtable slot): a `head` that names no HEAD record, or one missing from the
@@ -190,6 +190,9 @@ Engine extension, not in the original: a WEAPON of `skill category` 5 (Unarmed; 
   `AttachMode.SharedSkeleton`), in its grade's model, whether the character fights or not, also beside a drawn weapon and, like an armour
   sleeve, on a lost arm. `bare sword` and `sheath` are not used. A mod's knuckles, claws or arm braces author `mesh` skinned to the `Bip01`
   forearm and hand bones.
+- **Icon**: an instance carries a manufacturer's model as its material, which its look ignores, so the picture of the record's own first
+  `material`, `<item>.<own material>.png`, comes before one of the model's name (`ItemIcons.WornWeaponPicture`): a mod ships one icon for
+  every grade.
 - **Hidden hands**: with `hide hands` true (a bool only mods set), the body's hand vertices are not drawn while it is worn, so a weapon that
   encloses the fist shows no fingers through it (`CharacterAppearance.HiddenHands`). Every body vertex carries bit 22 and, when its heaviest
   bone is `Bip01 L Hand` / `Bip01 R Hand` or below it, bit 20 / 21 in its colour Y (`CharacterContent.MarkBody`); the body's instance flags
@@ -203,7 +206,7 @@ Engine extension, not in the original: a WEAPON of `skill category` 5 (Unarmed; 
 texture or part mesh; `items` resolves each worn ARMOUR/CONTAINER's material (7,370 of 13,107 mesh fields name no material list and take the mesh's own material: not a failure);
 `specs` counts the paint factors of coloured materials; `record <name|id>[|...]` prints a record. **Observed** (owner's mods): the only people/animals failing were the 4 all-0-chance
 animals (animals.md). Samurai Clothpants' `color samurai armour nopaint faction painted` has `dont colorise` false, so a worn pair takes the wearer's faction scheme (a
-white second colour for Bounty Hunters), which paints the colour map's second region white over the light texture. **Verified** (decompile `FUN_140536210`): the original reads `paint factor 1/2` from the item's record (`+0x78`, 0 for every item) and the colour map from the material (`+0xb0`); the colours come from the colour record at `+0xb8`, so the inputs are ours. **Observed** (controlled scene, siwa-test6 at 13:00, four people side by side in Bloodraiders): the pants draw textured and tinted red, so the white pair of Trak is his stored white scheme, not a render fault.
+white second colour for Bounty Hunters), which paints the colour map's second region white over the light texture. **Verified** (decompile `FUN_140536210`): the original reads `paint factor 1/2` from the item's record (`+0x78`, 0 for every item) and the colour map from the material (`+0xb0`); the colours come from the colour record at `+0xb8`, so the inputs are ours. **Observed** (controlled scene at 13:00, four people side by side in Bloodraiders): the pants draw textured and tinted red, so the white pair of Trak is his stored white scheme, not a render fault.
 
 ### Characters that cannot be drawn
 
@@ -433,6 +436,12 @@ exe decompile unless marked; Meitou: `CharacterDraft` (data), `EditCharacter` / 
   rolled). Closing in mode 0 also sets health from the CHARACTER's `starting health` (Meitou: a new race at creation gets a new body, which
   applies it; the edited look keeps stumps and prosthetics), then validates each human's inventory sections for its race (**Verified**, `FUN_1405f5d10`:
   worn hats, shirts and shoes of a race that closes them are removed, [disabled slots](game/ui-screens.md); Meitou: `CharacterEditing.EndCreation`).
+- **Meitou validation** (`CharacterEditing.Apply`, `CharacterDraft.Sanitize`): player character with a person's look; creation only while
+  `PlayerState.InCreation` (new game until CONFIRM) and within the start's force races; surgery needs the surgeon alive within 60 units
+  (engine choice), the same race and gender, money > price, and takes the price. Head/hair/beard must be the race's, sliders and poses are
+  clamped to the limits, the name to 30 characters. **Verified** by a scratch round trip on a test save: edit, capture, load gives the edited
+  values with the original key set.
+
 - **Observed** (implementation, `CharacterEditing` / `CharacterEditSessions`; not multiplayer-runtime verified): in-play edits require a
   server dialogue token bound to the issuer, character, NPC, edit kind, control grant and membership revision. Reopening or disconnecting invalidates it;
   a successful token applies once. Surgery rechecks the living NPC within 60 units and keeps race/sex. Client `Paid` is ignored: the session records

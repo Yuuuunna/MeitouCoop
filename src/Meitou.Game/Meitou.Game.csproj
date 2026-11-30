@@ -47,7 +47,6 @@
     <PackageReference Include="SharpMetal" Version="1.1.0" />
     <PackageReference Include="Silk.NET.SPIRV.Cross" Version="2.23.0" />
     <PackageReference Include="Silk.NET.SPIRV.Cross.Native" Version="2.23.0" />
-    <EmbeddedResource Include="Rendering/Metal/Gi/ProbeGi.metal" LogicalName="Meitou.Metal.Gi.ProbeGi.metal" />
   </ItemGroup>
   <ItemGroup Condition="'$(MeitouMetal)' != 'true'">
     <Compile Remove="Rendering/Metal/**" />
@@ -59,10 +58,11 @@
   <ItemGroup>
     <ProjectReference Include="../Meitou.Runtime/Meitou.Runtime.csproj" />
     <Compile Remove="Mods/*.cs;Ui/UiHost.cs;Ui/UiNode.cs;Ui/MarkerImagePaths.cs;Ui/ContextVerbNames.cs;Ui/CharacterPanelHooks.cs;Ui/ItemTooltipLines.cs;Ui/MyGuiEvent.cs;Host/Input/Keys.cs;Host/Input/InputState.cs;Host/Input/InputBindings.cs;Host/Input/ModKeyActions.cs" />
-    <Compile Include="Mods/GameMods.cs;Mods/PlayerUiExtension.cs" />
+    <Compile Include="Mods/GameMods.cs;Mods/PlayerUiExtension.cs;Mods/LuaHudOverlay.cs;Mods/LuaMods.cs" />
     <Compile Remove="Ui/UiHost.Pointer.cs;Ui/UiLineStyle.cs;Ui/UiTextBuffer.cs;Ui/UiMapView.cs;Ui/BuildingPanelRows.cs;Ui/ScreenControls.cs;Ui/ScreenOverrides.cs;Ui/DialogueReplies.cs;Ui/MenuTargets.cs;Ui/MapInputs.cs;Ui/KeyInputs.cs;Ui/ModLayouts.cs" />
     <ProjectReference Include="..\Meitou.Core\Meitou.Core.csproj" />
     <ProjectReference Include="..\Meitou.Data\Meitou.Data.csproj" />
+    <ProjectReference Include="..\Meitou.Lua\Meitou.Lua.csproj" />
     <ProjectReference Include="..\Meitou.Simulation\Meitou.Simulation.csproj" />
   </ItemGroup>
 
