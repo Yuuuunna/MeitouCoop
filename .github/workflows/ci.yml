@@ -1,0 +1,30 @@
+name: CI (.NET Build & Test)
+
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build & Test (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Build solution
+        run: dotnet build MeitouClient.slnx -c Release
+
+      - name: Run quick tests
+        run: dotnet test -c Release --no-build --filter "Category!=Slow&Category!=Bench"
