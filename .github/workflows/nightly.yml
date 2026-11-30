@@ -100,6 +100,20 @@ jobs:
         if: matrix.rid == 'linux-x64'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build glslang-tools libvulkan-dev
 
+      - name: Build pinned QUIC runtime
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $folder = 'artifacts/network-vnext-platform'
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/microsoft.native.quic.msquic.openssl/2.6.3/microsoft.native.quic.msquic.openssl.2.6.3.nupkg' -OutFile "$folder/microsoft.native.quic.msquic.openssl.2.6.3.nupkg"
+          # build.ps1 verifies the pinned package and DLL hashes before compiling.
+          ./tools/Meitou.QuicTransport/build.ps1
+          $native = (Resolve-Path artifacts/network-vnext-transport/win-x64).Path
+          $manifest = Get-Content "$native/manifest.json" -Raw | ConvertFrom-Json
+          "MEITOU_QUIC_NATIVE_DIRECTORY=$native" >> $env:GITHUB_ENV
+          "MEITOU_QUIC_SHIM_SHA256=$($manifest.shimSha256)" >> $env:GITHUB_ENV
+
       - name: Package
         shell: pwsh
         run: ./tools/scripts/package-release.ps1 -Version "${{ needs.version.outputs.version }}" -Rid ${{ matrix.rid }} -LegacyMac:$${{ matrix.legacy }} -Output out -Cache "$env:RUNNER_TEMP/release-cache"
@@ -177,7 +191,7 @@ jobs:
           $bytes = [Text.Encoding]::UTF8.GetBytes($body)
           if ($bot) {
             # Discord's Cloudflare answers a bot call with a browser-like User-Agent (pwsh's default) with 40333 "internal network error".
-            Invoke-RestMethod -Uri "https://discord.com/api/v10/channels/$env:CHANNEL/messages" -Method Post -Headers @{ Authorization = "Bot $env:BOT_TOKEN" } -UserAgent 'DiscordBot (https://github.com/VlcekM/MeitouClient, 1.0)' -ContentType 'application/json; charset=utf-8' -Body $bytes
+            Invoke-RestMethod -Uri "https://discord.com/api/v10/channels/$env:CHANNEL/messages" -Method Post -Headers @{ Authorization = "Bot $env:BOT_TOKEN" } -UserAgent 'DiscordBot (https://github.com/$($env:GITHUB_REPOSITORY), 1.0)' -ContentType 'application/json; charset=utf-8' -Body $bytes
           } else {
             Invoke-RestMethod -Uri $env:WEBHOOK -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes
           }
@@ -202,6 +216,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "No ANTHROPIC_API_KEY set; skipping contributors redraw." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           npm ci
           node contributors.mjs
 
