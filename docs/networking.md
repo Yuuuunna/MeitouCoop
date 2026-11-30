@@ -12,7 +12,7 @@ Rules digests retain exact authoritative values. A hash does not prove honest cl
 `NetworkingCompatibilityTests` verifies content/order/rule changes, normalization and mismatch handling.
 
 **Observed** (source): `ServerCompatibility.EngineBuild` is the shared client/server identity for the integrated upstream rules.
-The current identity is `meitou-upstream-e820fb87-authority-2`; both endpoints require lasting-character IDs, tag heights, resolved mod tints,
+The current identity is `meitou-upstream-1f7d6769-authority-3`; both endpoints require lasting-character IDs, tag heights, resolved mod tints,
 named mod sounds, cage-click commands, item-tag digests, compressed JSON component envelopes,
 experience rules, corpse-machine sound metadata, sparse binary ragdoll poses, shared authority visuals, counted stack lifts,
 shown-machine hints, turret-shot sound selection, shared item-tag definitions, trail/tint/pulse/audio state and portable WAV playback identities,
@@ -55,7 +55,8 @@ Renaming one station changes only its entry; authorization withdrawal and older 
 `DropFromLoot` joins the authority rule digest and remote read-only settings. Inventory pause/focus and the half-second jobs resume delay
 belong to the actual player's valid inventory session; closing a forged or stale session cannot affect another controller.
 
-**Observed** (source): world field 1074 (`ModViews`) carries mod views published for that recipient. Command 190 (`ModClientInput`)
+**Observed** (source): world field 1074 (`ModViews`) carries mod views published for that recipient. World field 1075 (`OwnedTowns`)
+carries the purchased town houses as a keyed collection, one entry per town number. Command 190 (`ModClientInput`)
 validates its envelope and binds the authenticated issuer's control grant for the actor. Both require the current build identity.
 
 Extra Extensions variables and saved character mod tags remain authority-owned script/save state. Dialogue preflight checks identity,

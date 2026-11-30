@@ -220,7 +220,7 @@ public sealed class UpstreamInteractionNetworkTests(ITestOutputHelper output)
 
         // Idle publication must emit 0 bytes for all new fields.
         var idle = publisher.Capture(source with { Publication = 2 });
-        Assert.DoesNotContain((ushort)1074, idle.ComponentBytes.Keys);
+        Assert.DoesNotContain((ushort)1075, idle.ComponentBytes.Keys);
         Assert.DoesNotContain((ushort)2112, idle.ComponentBytes.Keys);
         Assert.DoesNotContain((ushort)1011, idle.ComponentBytes.Keys);
         Assert.DoesNotContain((ushort)2, idle.ComponentBytes.Keys);
@@ -229,8 +229,8 @@ public sealed class UpstreamInteractionNetworkTests(ITestOutputHelper output)
         var updatedTowns = towns.ToArray();
         updatedTowns[0] = updatedTowns[0] with { Power = new(120, 40, 20, 0, 60, 200) };
         var townDelta = publisher.Capture(source with { Publication = 3, Snapshot = source.Snapshot with { OwnedTowns = updatedTowns } });
-        long townDeltaBytes = townDelta.ComponentBytes[(ushort)1074];
-        long townBaselineBytes = baseline.ComponentBytes[(ushort)1074];
+        long townDeltaBytes = townDelta.ComponentBytes[(ushort)1075];
+        long townBaselineBytes = baseline.ComponentBytes[(ushort)1075];
         Assert.True(townDeltaBytes < townBaselineBytes / 4, $"Expected delta ({townDeltaBytes} B) << baseline ({townBaselineBytes} B).");
 
         // ShackleLevel change delta bytes.
