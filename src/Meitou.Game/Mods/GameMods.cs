@@ -7,6 +7,7 @@ using Meitou.Connections;
 using Meitou.Game.DevTools;
 using Meitou.Game.Effects;
 using Meitou.Game.Host;
+using Meitou.Game.Rendering.Characters;
 using Meitou.Game.Rendering.Sky;
 using Meitou.Simulation;
 using Meitou.Simulation.Combat;
@@ -27,6 +28,15 @@ sealed class GameMods(GameHost host)
         ModRenderingBridge.CreateGraphicsOverrides = () => new GraphicsOverrides();
         ModRenderingBridge.SwitchLightingHook = LightingHooks.Switch;
         ModRenderingBridge.FindLightingHook = id => LightingHooks.Of(id) is { } hook ? new LightingHookAdapter(hook) : null;
+        ModRenderingBridge.UnmarkCharacterSurface = Meitou.Game.Rendering.Characters.CharacterSurfaceHooks.Unmark;
+        ModRenderingBridge.FindCharacterSurface = id => Meitou.Game.Rendering.Characters.CharacterSurfaceHooks.Of(id) is { } hook
+            ? new CharacterSurfaceAdapter(hook) : null;
+    }
+
+    sealed class CharacterSurfaceAdapter(Meitou.Game.Rendering.Characters.CharacterSurfaceHooks.Hook hook) : ICharacterSurfaceHandle
+    {
+        public void Mark(Func<CharacterSurfaceAsk, bool> applies, bool overlay) =>
+            Meitou.Game.Rendering.Characters.CharacterSurfaceHooks.Mark(hook, applies, overlay);
     }
 
     sealed class LightingHookAdapter(LightingHooks.Hook hook) : ILightingHookHandle
@@ -181,6 +191,38 @@ sealed class GameMods(GameHost host)
         foreach (var (id, reason) in LightingHooks.Install(sources))
             Console.Error.WriteLine($"mod       {id}: lighting hook left out: {reason}");
         Console.WriteLine($"mods      {LightingHooks.Installed.Count} lighting hook(s) in the lighting shaders");
+    }
+
+    /// <summary>
+    /// Puts the enabled code mods' character surface hooks into the characters' colour program (docs/modding.md "Character surface hooks"),
+    /// before any character program is compiled; a hook left out is logged with the reason.
+    /// </summary>
+    internal void InstallCharacterSurfaceHooks()
+    {
+        var sources = new List<CharacterSurfaceHooks.Source>();
+        foreach (var mod in CodeMods().Enabled)
+        {
+            try
+            {
+                var manifest = Content.CodeModManifest.Read(Path.Combine(mod.Folder, Content.ModList.CodeManifestFile));
+                if (manifest.CharacterSurface is not { } surface) continue;
+                sources.Add(new(manifest.Id, surface, File.ReadAllText(Path.Combine(mod.Folder, surface.File))));
+            }
+            catch (InvalidDataException)
+            {
+                // A manifest that cannot be read is reported when the mod loads.
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"mod       {mod.Name}: character surface hook left out: {e.Message}");
+            }
+        }
+
+        if (sources.Count == 0) return;
+
+        foreach (var (id, reason) in CharacterSurfaceHooks.Install(sources))
+            Console.Error.WriteLine($"mod       {id}: character surface hook left out: {reason}");
+        Console.WriteLine($"mods      {CharacterSurfaceHooks.Installed.Count} character surface hook(s) in the character shaders");
     }
 
     /// <summary>
@@ -440,6 +482,7 @@ sealed class GameMods(GameHost host)
         Mods.RegisterUi((extension, folder, texts) => ui.RegisterUiExtension(extension, folder, texts));
         Mods.AttachInterface(new Game.Ui.PlayerModInterface(ui));
         if (Mods.ArrangesFactionList) ui.FactionWindow.ArrangeList = Mods.ArrangeFactionList;
+        if (Mods.JobTypeTexts.Count > 0) ui.OrdersPanel.JobTypeTexts = Mods.JobTypeTexts;
         foreach (var notice in Mods.Notices) ui.Notice(notice, true);
     }
 
@@ -715,8 +758,8 @@ sealed class GameMods(GameHost host)
     /// (not installed, refused or failed to start), go back to the player (<see cref="Simulation.Ai.SquadAutonomy.DropUnowned"/>) and count again
     /// (<see cref="Simulation.Factions.SquadManagement.DropUnownedUncounted"/>), and lose the shops, purses, sleep and squad AI options it
     /// gave them, each with a notice; the NPC platoons it held in its name move on their own again
-    /// (<see cref="Simulation.Population.PopulationSystem.DropUnownedHolds"/>,
-    /// a log line only); between ticks, before the first.
+    /// (<see cref="Simulation.Population.PopulationSystem.DropUnownedHolds"/>) and the player towns it let guest residents into house none again
+    /// (<see cref="Simulation.Population.PopulationSystem.DropUnownedGuestResidents"/>), a log line each; between ticks, before the first.
     /// </summary>
     internal void DropUnownedAutonomy(World world)
     {
@@ -749,6 +792,11 @@ sealed class GameMods(GameHost host)
         int released = Simulation.Population.PopulationSystem.DropUnownedHolds(world, running.Contains);
         if (released > 0)
             Console.WriteLine($"mods      {released} platoon(s) a mod that is not loaded held move on their own again.");
+
+        // Player towns a missing mod let other factions' residents into house none again, as the game's own.
+        int towns = Simulation.Population.PopulationSystem.DropUnownedGuestResidents(world, running.Contains);
+        if (towns > 0)
+            Console.WriteLine($"mods      {towns} town(s) a mod that is not loaded let guest residents into make none again.");
     }
 
     /// <summary>

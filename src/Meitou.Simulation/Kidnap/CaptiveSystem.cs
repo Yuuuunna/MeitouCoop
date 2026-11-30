@@ -359,7 +359,7 @@ public readonly record struct CaptiveEvent(long Tick, CaptiveEventKind Kind, Cap
 /// weights and usable test, <c>FUN_1408d0770</c>,
 /// <see cref="FateTarget"/>), its occupant alive; when that best cage holds a robot there is no target this ask;
 /// the occupant says event 10 MARKED_FOR_DEATH to the worker. Its plan draws a weapon first (B list hasWeaponEquipped, <see cref="DrawWeapon"/>);
-/// with none to draw the goal does not plan. At the cage it plays <c>chop down static</c> and strikes once per clip at
+/// a person with none to draw draws its fists. At the cage it plays <c>chop down static</c> and strikes once per clip at
 /// 0.55 of it (<see cref="CombatSystem.Execute"/>), the occupant crying event 11 SCREAMING_TORTURE each time, until it dies.</item>
 /// <item><b>Eat</b> (139 "Eat random prisoner", wanted always; 282 at the kill rate): the same target; the eater sheathes its weapon (B list
 /// !hasWeaponEquipped), plays <c>eat</c>, says event 52 EATING_SOMETHING_SOUNDS while the captive says 11, and the captive is eaten
@@ -736,7 +736,8 @@ public sealed partial class CaptiveSystem(PopulationData data, CombatSystem? com
     /// The plan's equip step before 134 Kill prisoner (B list hasWeaponEquipped; 6 <c>Task_EquipBestWeapon</c> <c>FUN_140346c30</c>, <b>Verified</b>:
     /// the weapon on its back, then on its hip, else for a non-player any WEAPON item of its inventory), as the kill's start makes sure of it: a
     /// captor with a weapon in a weapon slot draws it; one carrying a melee weapon elsewhere puts it in a free slot first (<b>engine reading</b>: with
-    /// no free slot the original's equip is not read). False with no weapon to draw: the start is refused (finding one is goals 8 and 42).
+    /// no free slot the original's equip is not read). A person with none draws its fists (<see cref="DrawFists"/>). False only when row 6 cannot
+    /// run: an animal with no weapon, or a person swimming or with no working arm; the start is then refused.
     /// </summary>
     internal bool DrawWeapon(CharacterCold cold)
     {
@@ -755,8 +756,24 @@ public sealed partial class CaptiveSystem(PopulationData data, CombatSystem? com
             }
         }
 
-        if (cold.Fighter is not { Unarmed: false } armed) return false;
+        if (cold.Fighter is not { Unarmed: false } armed) return DrawFists(cold);
         cold.DrawnWeapon = CombatSystem.MeleeDrawn(armed);
+        return true;
+    }
+
+    /// <summary>
+    /// The fists of a person with no weapon to draw (<b>Verified</b>, docs/game/locks.md "Weapon in hand"): <c>Task_EquipBestWeapon</c> equips nothing
+    /// and the equip handler holds the character's own FISTS weapon, so state 5 holds and 134's blows are the fists' (<c>Task_KillPrisoner</c>'s
+    /// update reads no held weapon). Row 6's list B (!139 not swimming, 38 an arm that works) decides; an animal's hand is another field. False
+    /// when row 6 cannot run.
+    /// </summary>
+    static bool DrawFists(CharacterCold cold)
+    {
+        if (cold.Fighter is { IsAnimal: true }) return false;
+        if (DoorPlan.BasherHolds(StateType.MeSwim, cold) || !DoorPlan.BasherHolds(StateType.HasOneWorkingArm, cold)) return false;
+
+        cold.DrawnWeapon = WeaponKinds.None;
+        cold.FistsDrawn = true;
         return true;
     }
 
@@ -1739,7 +1756,7 @@ public sealed partial class CaptiveSystem(PopulationData data, CombatSystem? com
         });
 
         // The owner is set only when it had none that resolves (FUN_14032e430 behind FUN_14035aa20): a recaptured slave keeps its owner and its
-        // master squad. Meitou's owner is a faction, and the master squad (runtime only) stands for the handle when it is known.
+        // master squad. Meitou's owner is a faction, and the master squad stands for the handle when it is known.
         bool owned = cc.SlaveOwner >= 0 && (cc.SlaveMaster < 0 || world.Squads.Find(cc.SlaveMaster) is not null);
         if (owned) FixtureRegistry.Enslave(world, cc, cc.SlaveOwner);
         else FixtureRegistry.Enslave(world, cc, wc.Faction, wc.SquadId);
@@ -1804,7 +1821,7 @@ public sealed partial class CaptiveSystem(PopulationData data, CombatSystem? com
     /// Where one stripped item goes (<c>FUN_14035aa20</c>, <c>FUN_140343480</c>): the worker's worn backpack first (<b>Verified</b>), else its
     /// inventory (Meitou's main grid and bag, <see cref="Inventory.Add"/>; the original's <c>Inventory::addItem</c> tries its other accepting
     /// sections before the main grid, not modelled); what neither takes is dropped on the ground at the worker, <paramref name="at"/> (the add's
-    /// drop flag, the drop made by the inventory's owner, <b>Observed</b>).
+    /// drop flag, the drop made by the inventory's owner: <c>FUN_140745c80</c>, <b>Verified</b>).
     /// </summary>
     static void HandOver(World world, Vector3 at, ItemInstance item, CharacterCold wc)
     {

@@ -1385,6 +1385,9 @@ msgstr "每个目标的攻击人数"
 msgid "Default settings restored."
 msgstr "已恢复默认设置。"
 
+msgid "Thanks for the feedback! It is now issue #{1} on GitHub."
+msgstr "感谢反馈！它现在是 GitHub 上的 issue #{1}。"
+
 msgid "That key is reserved. Choose another key, or Esc to cancel."
 msgstr "该按键已被占用。请另选一个键，或按 Esc 取消。"
 
@@ -3793,8 +3796,9 @@ msgstr "游戏中光滑和被雨打湿的表面都反射同一张固定的天空
 msgid "Traced sun shadows"
 msgstr "光线追踪阳光阴影"
 
-msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel at every distance, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground (needs a GPU with ray tracing and Indirect light; off by default)"
-msgstr "游戏的阳光阴影来自级联贴图，因纹素而柔和或呈块状；Meitou 在每个距离上从每个受光像素向太阳追踪一条光线，按太阳的真实大小柔化，每帧都相同：阴影离投射物越近就越清晰，角色精确地投射自身阴影，草也会在地面上投下阴影（需要支持光线追踪的 GPU 和间接光；默认关闭）"
+#. machine-translated
+msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel near the camera, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground; soft cascades take over further away (needs a GPU with ray tracing and Indirect light; off by default)"
+msgstr "游戏的阳光阴影来自级联贴图，因纹素而柔和或呈块状；Meitou 从镜头附近的每个受光像素向太阳追踪一条光线，按太阳的真实大小柔化，每帧都相同：阴影离投射物越近就越清晰，角色精确地投射自身阴影，草也会在地面上投下阴影；更远处由柔和级联接手（需要支持光线追踪的 GPU 和间接光；默认关闭）"
 
 msgid "Portrait and editor sun"
 msgstr "肖像和编辑器阳光"
@@ -3885,9 +3889,6 @@ msgstr "雨滴和水洼"
 
 msgid "Traced grass shadows"
 msgstr "光线追踪草地阴影"
-
-msgid "Cascades past traced shadows"
-msgstr "光线追踪阴影之外的级联"
 
 msgid "GI probes out of walls"
 msgstr "全局光照探针移出墙体"
@@ -4414,9 +4415,6 @@ msgstr "忠实级联"
 msgid "Meitou cascades"
 msgstr "Meitou 级联"
 
-msgid "Traced (ray tracing)"
-msgstr "追踪（光线追踪）"
-
 msgid "Traced near, cascades far"
 msgstr "近处光线追踪，远处级联"
 
@@ -4613,8 +4611,9 @@ msgstr "水面网格的分段数：越少开销越小，远处波浪会失去形
 msgid "Size of the wave simulation: smaller is cheaper and coarser."
 msgstr "波浪模拟的大小：越小开销越小也越粗糙。"
 
-msgid "The game's cascades, Meitou's soft cascades to the horizon, ray-traced shadows, or ray-traced near and soft cascades further away (both need ray tracing and turn on global illumination)."
-msgstr "游戏的级联、Meitou 延伸到地平线的柔和级联、光线追踪阴影，或近处光线追踪、远处柔和级联（后两者需要光线追踪并会开启全局光照）。"
+#. machine-translated
+msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced near and soft cascades further away (needs ray tracing and turns on global illumination)."
+msgstr "游戏的级联、Meitou 延伸到地平线的柔和级联，或近处光线追踪、远处柔和级联（需要光线追踪并会开启全局光照）。"
 
 msgid "Darkening in creases and under objects: screen-space (SSAO) or ground-truth (GTAO, more accurate)."
 msgstr "褶皱处和物体下方的暗化：屏幕空间（SSAO）或真实（GTAO，更准确）。"
@@ -4733,9 +4732,6 @@ msgstr "雨会在世界中显现：水顺着墙壁流下，水珠挂在金属和
 msgid "Grass casts ray-traced shadows on the ground: the larger part of the traced shadows' cost in grassland."
 msgstr "草会在地面上投下光线追踪阴影：在草原上这是光线追踪阴影开销的主要部分。"
 
-msgid "Ray-traced shadows near the camera only; four soft cascades take over further away, where distant trees and buildings keep their shadows."
-msgstr "仅在镜头附近使用光线追踪阴影；更远处由四个柔和级联接管，远处的树木和建筑保留阴影。"
-
 msgid "Thin grass stays visible far away instead of fading out. Off: as the original."
 msgstr "细草在远处仍然可见，而不是淡出。关：与原版相同。"
 
@@ -4757,8 +4753,9 @@ msgstr "在阳光仅掠过之处淡化表面凹凸，使地面不会碎成明暗
 msgid "Glossy and wet surfaces mirror their surroundings instead of one sky picture."
 msgstr "光滑和潮湿的表面映出周围的环境，而不是一张天空图片。"
 
-msgid "Ray-traced sun shadows: sharp at contact, soft with distance. Needs ray tracing."
-msgstr "光线追踪阳光阴影：接触处清晰，随距离变柔和。需要光线追踪。"
+#. machine-translated
+msgid "Ray-traced sun shadows near the camera, sharp at contact and soft with distance; soft cascades further away. Needs ray tracing."
+msgstr "镜头附近的光线追踪阳光阴影：接触处清晰，随距离变柔和；更远处使用柔和级联。需要光线追踪。"
 
 msgid "Light portraits and the character editor with a fixed warm sun and its shadows."
 msgstr "用固定的暖色阳光及其阴影照亮肖像和角色编辑器。"
@@ -4853,14 +4850,12 @@ msgstr "阳光阴影技术"
 msgid "Soft cascades"
 msgstr "柔和级联"
 
-msgid "Ray traced"
-msgstr "光线追踪"
-
 msgid "Ray traced + cascades"
 msgstr "光线追踪 + 级联"
 
-msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel: as sharp as the caster is close, grass shadows too (needs ray tracing, turns on indirect light); or rays near the camera and soft cascades further away."
-msgstr "延伸到地平线的柔和级联贴图，或从每个像素向太阳发出一条光线：离投射物越近越清晰，草也有阴影（需要光线追踪，会开启间接光）；或在镜头附近使用光线，更远处使用柔和级联。"
+#. machine-translated
+msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel near the camera, as sharp as the caster is close, grass shadows too, and soft cascades further away (needs ray tracing, turns on indirect light)."
+msgstr "延伸到地平线的柔和级联贴图，或从镜头附近的每个像素向太阳发出一条光线：离投射物越近越清晰，草也有阴影，更远处使用柔和级联（需要光线追踪，会开启间接光）。"
 
 msgid "Ambient occlusion technique"
 msgstr "环境光遮蔽技术"
@@ -4931,8 +4926,9 @@ msgstr "每个档次默认都是 MetalFX 时间性；空间性的行是明确的
 msgid ": technique"
 msgstr "：技术"
 
-msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced. The lamps' shadows are inside."
-msgstr "阳光阴影：关闭、游戏的级联，或 Meitou 的阴影，柔和延伸到地平线或光线追踪。灯光阴影在其中。"
+#. machine-translated
+msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced near the camera. The lamps' shadows are inside."
+msgstr "阳光阴影：关闭、游戏的级联，或 Meitou 的阴影，柔和延伸到地平线或在镜头附近光线追踪。灯光阴影在其中。"
 
 msgid "Automatic ({1})"
 msgstr "自动（{1}）"
@@ -7342,6 +7338,22 @@ msgid "A slave you set free from a cage stops obeying its owner, so it can run o
 msgstr "你从笼子里释放的奴隶不再服从主人，因此可以逃走。在游戏中它仍会服从，农场奴隶会径直走回笼子，笼子随即在它身后锁上。"
 
 #. machine-translated
+msgid "Sleepers stay in bed"
+msgstr "睡觉者留在床上"
+
+#. machine-translated
+msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
+msgstr "上床睡觉的人会一觉睡到天亮，读取存档后也是如此，除非有危险把他们吵醒。在游戏中，拥有王座的城镇首领会在半夜起床去坐王座，读档后也会立刻起床。"
+
+#. machine-translated
+msgid "Reorder research freely"
+msgstr "自由调整研究顺序"
+
+#. machine-translated
+msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
+msgstr "即使队列中的某项研究需要你未加入队列的研究，你也可以将队列中的研究拖到新位置。研究仍然不能移到它所需的、已在队列中的研究之前。在游戏中，这样的队列完全无法调整顺序。"
+
+#. machine-translated
 msgid "Base game, changed by: {1}"
 msgstr "原版游戏，修改者：{1}"
 
@@ -7424,3 +7436,47 @@ msgstr "大型基地中的镜头与模拟"
 #. machine-translated
 msgid "Stress base: camera and simulation on a large base"
 msgstr "压力测试基地：大型基地中的镜头与模拟"
+
+#. machine-translated
+msgid "Builders keep what they fetch"
+msgstr "建造者保留取来的材料"
+
+#. machine-translated
+msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
+msgstr "建造者在帮忙建造时会一直带着取来的材料，即使最后的材料已由别人送到；建筑完工后，运送工作再把它们收好。没有空间装材料的建造者，若开启了“丢弃物品”，会先把资源送到仓库。否则，排在建造之前的运送工作会在建造者一拿起材料时就一次又一次把它们放回，背包已满的建造者则会去做其他工作，直到腾出空间。"
+
+#. machine-translated
+msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
+msgstr "显存即将不足。请在设置中降低贴图质量或绘制距离。"
+
+#. machine-translated
+msgid "Low video memory warning"
+msgstr "显存不足警告"
+
+#. machine-translated
+msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
+msgstr "显存即将不足时左上角显示的警告。关闭后，游戏仍会降低绘制距离以适应显存，但不再提示。"
+
+#. machine-translated
+msgid "Carried squad mates are put down"
+msgstr "放下被扛着的队友"
+
+#. machine-translated
+msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
+msgstr "扛着本小队成员的角色，会在对方恢复意识且能够行走后将其放下。游戏中大多数小队从不这样做，因此首领在肩上醒来的袭击队伍会一直等在你的基地外，始终不发起进攻。"
+
+#. machine-translated
+msgid "Dying only while bleeding"
+msgstr "仅在流血时显示“垂死”"
+
+#. machine-translated
+msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
+msgstr "失去肢体、血量低于零而昏迷的角色只在仍在流血时显示“垂死”。流血停止后血量会自行恢复，因此标题改为显示昏迷时间。游戏会一直显示“垂死”，直到血量回到零以上。"
+
+#. machine-translated
+msgid "Animals eat severed limbs"
+msgstr "动物吃断肢"
+
+#. machine-translated
+msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
+msgstr "没有其他食物时，你饥饿的动物会像吃生肉一样吃掉附近地上的断肢。在游戏中只有骨犬和骨场狼会捡起断肢，你的其他动物会把它们留在原地。"

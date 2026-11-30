@@ -130,7 +130,7 @@ public sealed class RecipientComponentCapture
             + "EmptiedHouses EmptiedHousesRevision GroundItems GroundItemsRevision Containers Beds Dummies Seats Cages DoorPicks Doors "
             + "DoorGroupRevisions WorkSites FoliageOutposts"),
         (CaptureFamily.Interaction,
-            "VerbLead Verbs ArrivalSerial ArrivalForget Trade Conversation CharacterTrade DialogueRequest OpenLoot LootOpener "
+            "VerbLead Verbs ArrivalSerial ArrivalForget Trade Conversation CharacterTrade DialogueRequest CameraCut OpenLoot LootOpener "
             + "LootSessionId ContainerOpener Held HeldSerial InventoriesClosed PlayerTrade InspectedBuilding InspectedRichness "
             + "InspectedLevelPower InspectedTownMachine InspectedOwnMachine InspectedTurret"),
         (CaptureFamily.Knowledge, "Towns Camps KnownFactions TutorialFacts MapSquads ModViews"),
@@ -158,7 +158,7 @@ public sealed class RecipientComponentCapture
             "WantsToTalk IsTrader IsDiplomat Selected FirstSelected Inspected Orders RunSpeed Jobs JobsRevision Path PathExact Skills "
             + "AllSkills ModSkills Meters Effects SkillXpMultipliers ClosedSlots Hud ItemGrid HasMedkit HasSplintKit FightsPlayer "
             + "NoLootGuilt CanBeShackled CarriesShackles Decision Stealth Light Bar StealthKoChance CanStealthKo KidnapChance "
-            + "LockpickSkill Animal HostileToPlayer CanOpenInventory Prison RangedLine BedRecoveryRate InPlayerBuilding Watchers"));
+            + "LockpickSkill Animal HostileToPlayer CanOpenInventory ModOpensInventory Prison RangedLine BedRecoveryRate InPlayerBuilding Watchers"));
 }
 
 /// <summary>

@@ -310,7 +310,7 @@ skill x 0.8 when treating oneself and q = min(skill, kit quality):
   robot kit (function 12).
 - **Reach.** **Observed** (one run, an original save with a prisoner caged upstairs in the Rebirth
   Slave Shop): its two treating guards stood 17 and 23 units from the patient, on the patient's floor. Meitou (engine choice,
-  `FirstAidSettings`): within `Reach` 14 on X/Z and `ReachHeight` 35 in height of the treatment spot, walked to on its floor (`GoalHeight`).
+  `FirstAidSettings`): within `Reach` 14 on X/Z (28 once the medic stops, as the original's arrival at a character, [work distance](buildings-production.md#work-distance); #1706: a patient in a bed lies about 15 from where the walk ends) and `ReachHeight` 35 in height of the treatment spot, walked to on its floor (`GoalHeight`).
   The spot is the patient, or for a caged one its cage's use node in front of the door (`FixtureRegistry.ExitSpot`: nearest the cage origin, world transformed; null without nodes).
   Cage NODE_USE instances accept a single node; the bed reader retains its minimum of two (engine contracts). With X/Z alone and the
   patient as the spot, a medic stopped on the floor below (8 across, 65 down) and treated through it; with the patient's height but no
@@ -567,6 +567,9 @@ eat task, animation or player command (a right click on food does nothing, [ui-s
   row 3 on that body is `Task_Loot_AI` ([NPC looting](carry-loot.md#33-npc-looting)). Meitou: 259 is a [captive goal](../simulation.md#captives) on the chooser's rung (`CaptiveGoals`:
   desire `FeedSystem.EatDesire`, finder `FeedSystem.GroundFood` then `FoodBody` over the sense entries in slot order; act-out row 3's pick-up, or the NPC loot of the body,
   `CaptiveJobKind.LootFood`, a goal's loot taking the NPC loot's path for a player-side looter too).
+  Meitou (Gameplay setting "Animals eat severed limbs", `World.AnimalsEatLimbs`; off in the Faithful look): with no food found by pass 1, a player-side animal with an empty mouth
+  and Feed Animals on is also given the nearest loose limb (function 17) by the same tests (`FeedSystem.EatsLimbs`); one with a `mouth` point holds it as above, any other eats it
+  where it lies on arrival, whole for 30 (`FeedSystem.EatOffGround`). The original's 259 takes no limb, so only the two mouth races (goal 277) ever take one.
   The player's bonedog with no bag picks up Raw Meat dropped beside it and eats it (**Observed** in the original, 2026-11-14). Meitou: fetched food (`CharacterCold.FetchingFood`), and the food 259's body loot takes (`CarrySystem.LootsToEat`), may go into the animal's
   [shut](animals.md#pack-animals) grid and is eaten from there (engine choice); with Feed Animals off it still fetches (slot 25 reads no option) but does not eat, so
   the carried food ends the want. It checks the food again on arrival (`FeedSystem.FreeFood`): after a load a shop slot claims its loose items only once its building is set up, so food that looked free
@@ -786,6 +789,9 @@ replaced, 3 crushed) and the fitted item (holder `FUN_1400cd3f0`; **Verified** b
   passes. Each limb with options picks one by weight (one option: no roll); a pick with v0 >= 0 is made by the item factory with level
   override v0 and fitted (`setRobotLimbItem`, `FUN_140645690`); **Verified** in the disassembly: the call at `14062d87d` loads v0 (`14062d855`, tested for its sign) into the factory's level argument, so the item is not made at its default level. No base CHARACTER uses the list (**Verified** by probe). Meitou: rolled in
   `CharacterGenerator.RollRobotLimbs`, fitted in `CharacterAssembly.Attach` after `starting health`, so the prosthetic wins.
+  With both legs fitted the boots slot is not rolled: the `clothing` list builder (`FUN_1405815a0`, its fifth argument set at `14062d8ef` when
+  both leg parts' fitted-item pointer, part `+0x28`, is set; **Verified** by decompile and disassembly) skips slot 9 then, so no boots are made,
+  worn or carried, and no roll is drawn for them; a leg stump does not count. Meitou: `CharacterGenerator.RollClothing` (#1749).
 - A stump shows the RACE `limb replacement` record whose `slot` is 50 + k (`uses_limb_replacement`); a crushed
   limb attaches no mesh. Hidden body vertices: [characters.md](../characters.md#hidden-body-parts-verified--140075600--140071f90--140531cc0-hlsl-skinhlsl).
 - More than one part in a slot (Meitou, a mod's race; none in the base game): the slot's prosthetic, `severed limbs` item and

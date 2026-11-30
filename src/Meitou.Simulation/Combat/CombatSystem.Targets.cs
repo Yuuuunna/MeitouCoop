@@ -53,7 +53,8 @@ public sealed partial class CombatSystem
         /// </summary>
         public CharacterCold Cold;
         /// <summary>
-        /// Whether the chooser is the player's, holds, is down (prone) and is an animal.
+        /// Whether the player's range clamp applies (<see cref="TargetScore.PlayerRange"/>: a player's chooser in the in-fight choice only, the clamp
+        /// flag of <c>FUN_14059e300</c>; every goal finder passes 0), and whether the chooser holds, is down (prone) and is an animal.
         /// </summary>
         public bool Player, Hold, Prone, Animal;
         /// <summary>
@@ -258,7 +259,7 @@ public sealed partial class CombatSystem
     /// <c>AI::findAttackerOf</c> (<c>FUN_14099c3b0</c>, <b>Verified</b>) for a character joining <paramref name="subject"/>'s fight: the candidates
     /// of the collector <c>FUN_1405cb150</c> in its order, the subject's engaged list (those fighting it, then the melee alert's entries,
     /// <see cref="AlertedAttackers"/>), its threats list (<see cref="SenseBlock.Threats"/>) and its own target while it fights, the best by <see cref="TargetScore"/> for
-    /// <paramref name="looker"/>; for a looker other than the subject only those within <see cref="RetaliationSystem.ProtectReach"/> of the subject,
+    /// <paramref name="looker"/>; for a looker other than the subject only those that reach the subject (<see cref="ReachesSubject"/>),
     /// and never one the looker counts as an ally (the subject's own target also only when either side is the other's enemy). -1 when none. The
     /// finder's sense tests are left out (an attacker is put in the senses of whom it attacks). <paramref name="pending"/>: fights started this tick by
     /// target, counted as attackers of theirs (the AI's serial step).
@@ -275,7 +276,10 @@ public sealed partial class CombatSystem
             Kind = TargetChoiceKind.Join,
             Current = -1,
             Cold = cold,
-            Player = cold.IsPlayer,
+
+            // findAttackerOf scores with the clamp flag 0 (FUN_14099c3b0, Verified): a player character joins a mate's fight from any distance it senses
+            // it at (#1699: a miner 430 away kept working while its squad fought).
+            Player = false,
             Prone = medical.Prone,
             Animal = fighter.IsAnimal,
             Protectee = -1,
@@ -287,12 +291,7 @@ public sealed partial class CombatSystem
         bool Joinable(int c)
         {
             if (table.Cold(c) is not { } tc) return false;
-
-            if (looker != subject)
-            {
-                var gap = table.Previous[c].Position - table.Previous[subject].Position;
-                if (gap.X * gap.X + gap.Z * gap.Z > RetaliationSystem.ProtectReach * RetaliationSystem.ProtectReach) return false;
-            }
+            if (looker != subject && !ReachesSubject(world, c, tc, subject)) return false;
 
             return Relations is not { } r || !(r.Contains(tc.Faction) && r.Contains(cold.Faction) && r.IsAlly(cold.Faction, tc.Faction));
         }
@@ -322,6 +321,56 @@ public sealed partial class CombatSystem
             Consider(world, ref q, own, looker != subject);
 
         return q.Best;
+    }
+
+    /// <summary>
+    /// <c>findAttackerOf</c>'s reach test for a looker other than the subject (<c>FUN_14099c3b0</c>, <b>Verified</b>): a candidate shooting at a
+    /// target that is not down (<c>FUN_1404366b0</c>: its ranged controller active, which manning a turret and the shooting task set) reaches the
+    /// subject while the subject is within its gun's range (<c>FUN_140436860</c>, <see cref="ShooterReaches"/>); any other one within
+    /// <see cref="RetaliationSystem.ProtectReach"/> of it (on the ground plane, an engine reading). Reads the last tick's state.
+    /// </summary>
+    bool ReachesSubject(World world, int c, CharacterCold tc, int subject)
+    {
+        if (ShooterReaches(world, c, tc, subject) is { } shooter) return shooter;
+
+        var gap = world.Characters.Previous[c].Position - world.Characters.Previous[subject].Position;
+        return gap.X * gap.X + gap.Z * gap.Z <= RetaliationSystem.ProtectReach * RetaliationSystem.ProtectReach;
+    }
+
+    /// <summary>
+    /// Whether the subject is within the gun range of <paramref name="c"/> (<c>FUN_140436860</c>: squared distance under h x range², the height
+    /// factor h from the shooter, <see cref="RangedFormulas.InRange"/>) while <paramref name="c"/> shoots at one not down: the turret it mans and its
+    /// target, else its crossbow in ranged mode and its fight's target. Null when it shoots at no one.
+    /// </summary>
+    bool? ShooterReaches(World world, int c, CharacterCold tc, int subject)
+    {
+        var prev = world.Characters.Previous;
+        var to = prev[subject].Position;
+        if (tc.Gunning is { } key && _turretManning.TryGet(key, out var turret) && turret.Manned && turret.Gunner == c)
+        {
+            if (!ShootsAt(world, turret.Target, turret.TargetGeneration)) return null;
+
+            float h = RangedFormulas.HeightFactor(prev[c].Position.Y, to.Y);
+            return RangedFormulas.InRange(Vector3.DistanceSquared(prev[c].Position, to), turret.Gun.Gun.Range, h);
+        }
+
+        if (!tc.RangedCombatMode || tc.Fighter?.Crossbow is not { } x || !ShootsAt(world, _read[c].TargetSlot, _read[c].TargetGeneration))
+            return null;
+
+        var barrel = Barrel(prev[c]);
+        var (range, _) = Flight(x, _read[c].LoadedKind);
+        return RangedFormulas.InRange(Vector3.DistanceSquared(prev[c].Position, to), range, RangedFormulas.HeightFactor(barrel.Y, to.Y));
+    }
+
+    /// <summary>
+    /// <c>FUN_1404366b0</c>'s target test: the shot's target (slot and generation) is there and not down.
+    /// </summary>
+    static bool ShootsAt(World world, int target, int generation)
+    {
+        var table = world.Characters;
+        if (target < 0 || !table.IsAlive(new CharacterId(target, generation))) return false;
+
+        return table.Cold(target) is { } tc && !CharacterFacts.Down(tc);
     }
 
     /// <summary>
@@ -406,10 +455,12 @@ public sealed partial class CombatSystem
     /// The fight threat of a character (<c>FUN_14099a190</c> on its <c>CombatClassAI</c>, <b>Verified</b>; docs/game/ai-tasks.md "Combat goals"), the
     /// value the protect finders give an ally or squad mate (143, 15, 288): 0 when it is down; 0.01 when exactly one attacker fights it and someone
     /// else already fights that attacker; else 0.25 n - 0.2 for n attackers (at most 5; none: 0), raised to 0.1 x the threat sum of its senses
-    /// (<see cref="SenseBlock.ThreatToMe"/>, <paramref name="senses"/>, its own); and 0.01 at least while it is in a fight. Engine reading: n is
-    /// every standing fighter whose target it is (<see cref="AttackerCount"/>; the original counts its engaged list of askers, at most 5), and
-    /// "someone else fights the attacker" is that attacker's own count above 1 (the original adds its refused askers, an approximation); Meitou's
-    /// threat sum adds 1 per threat where the original adds its aggression. As of the last tick; any thread after Schedule.
+    /// (<see cref="SenseBlock.ThreatToMe"/>, <paramref name="senses"/>, its own); and 0.01 at least while it is in a fight. n is its engaged list
+    /// (the original's count <c>+0x200</c>, at most 5): the standing fighters whose target it is that are on it (<see cref="OnEngagedList"/>) and
+    /// the alerts' entries that do not fight it (<see cref="AlertedNotFighting"/>), so a fighter still walking a path to it counts only once an
+    /// alert pushed it (#1744). Engine reading: "someone else fights the attacker" is that attacker's own count above 1 (the original adds its
+    /// refused askers, an approximation); Meitou's threat sum adds 1 per threat where the original adds its aggression. As of the last tick; any
+    /// thread after Schedule.
     /// </summary>
     public float FightThreat(World world, int slot, SenseBlock? senses)
     {
@@ -420,18 +471,55 @@ public sealed partial class CombatSystem
 
         int n = 0, only = -1, generation = prev[slot].Generation;
         foreach (var (_, _, _, a) in _index.AttackersOf(slot))
-            if (_read[a].TargetGeneration == generation && !_read[a].Down)
+            if (_read[a].TargetGeneration == generation && !_read[a].Down && OnEngagedList(world, slot, a))
             {
                 n++;
                 only = a;
             }
 
+        n += AlertedNotFighting(world, slot, generation, ref only);
         if (n == 1 && AttackerCount(world, only) > 1) return 0.01f;
 
         float v = n > 0 ? 0.25f * Math.Min(n, 5) - 0.2f : 0;
         if (senses is not null) v = MathF.Max(v, 0.1f * senses.ThreatToMe);
 
         return v <= 0 && c.InCombat ? 0.01f : v;
+    }
+
+    /// <summary>
+    /// Whether fighter <paramref name="a"/>, whose target <paramref name="slot"/> is, is on that one's engaged list: it asked and joined
+    /// (<see cref="Listed"/>; a path chaser does not ask), it shoots (a shooter stands on the list while it targets, <see cref="CombatSlot.Ranged"/>),
+    /// or an alert pushed it (<see cref="AlertedAttackers"/>). As of the last tick.
+    /// </summary>
+    bool OnEngagedList(World world, int slot, int a)
+    {
+        if (Listed(in _read[a], in _read[slot]) || _read[a].Ranged) return true;
+
+        for (int k = 0; k < _alerted.Count(slot); k++)
+            if (AlertedAt(world, slot, k) == a) return true;
+
+        return false;
+    }
+
+    /// <summary>
+    /// The alerts' entries on <paramref name="slot"/>'s engaged list (<see cref="AlertedAttackers"/>) that do not fight it, such as a turret's gunner
+    /// or a failed knock-out's attacker: the original's list count (<c>+0x200</c>) holds them beside the askers, which <see cref="FightThreat"/>
+    /// counts as fighters. <paramref name="only"/> becomes the last one. As of the last tick.
+    /// </summary>
+    int AlertedNotFighting(World world, int slot, int generation, ref int only)
+    {
+        int n = 0;
+        for (int k = 0; k < _alerted.Count(slot); k++)
+        {
+            int a = AlertedAt(world, slot, k);
+            bool fights = a >= 0 && _read[a].TargetSlot == slot && _read[a].TargetGeneration == generation;
+            if (a < 0 || fights) continue;
+
+            n++;
+            only = a;
+        }
+
+        return n;
     }
 
     /// <summary>
@@ -448,7 +536,8 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// The melee alert's push (<c>AI::underMeleeAttack</c> <c>FUN_140999f00</c> → <c>FUN_140666e20</c>, <b>Verified</b>): <paramref name="a"/> goes on
+    /// The alerts' push (<c>AI::underMeleeAttack</c> <c>FUN_140999f00</c>, a harpoon's shot handler <c>FUN_140999d50</c> → <c>FUN_140666e20</c>,
+    /// <b>Verified</b>): <paramref name="a"/> goes on
     /// <paramref name="t"/>'s engaged list (<see cref="AlertedAttackers"/>) unless it is in as an asker already or the list, the askers that fight
     /// <paramref name="t"/> counted, is full. Serial.
     /// </summary>

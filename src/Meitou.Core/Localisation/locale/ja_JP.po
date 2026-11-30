@@ -572,9 +572,6 @@ msgstr "建設をキャンセル"
 msgid "Cancel the download of {1}"
 msgstr "{1} のダウンロードをキャンセル"
 
-msgid "Cascades past traced shadows"
-msgstr "トレース影の先のカスケード"
-
 msgid "Censorship"
 msgstr "検閲"
 
@@ -2618,20 +2615,15 @@ msgstr "フリーカメラモードでカメラを上げます。"
 msgid "Raise the nearby ground into real bumps and ridges that cast shadows."
 msgstr "近くの地面を、影を落とす実際の凹凸や尾根に盛り上げます。"
 
-msgid "Ray traced"
-msgstr "レイトレーシング"
-
 msgid "Ray traced + cascades"
 msgstr "レイトレーシング + カスケード"
 
 msgid "Ray-traced probes, or the probes moved out of walls with a fine cache of traced rays near the camera."
 msgstr "レイトレースのプローブ、またはカメラ付近にトレースしたレイの細かなキャッシュを持つ、壁の外へ移したプローブ。"
 
-msgid "Ray-traced shadows near the camera only; four soft cascades take over further away, where distant trees and buildings keep their shadows."
-msgstr "レイトレースの影はカメラの近くのみ。遠くでは 4 つの柔らかいカスケードが引き継ぎ、遠くの木や建物も影を保ちます。"
-
-msgid "Ray-traced sun shadows: sharp at contact, soft with distance. Needs ray tracing."
-msgstr "レイトレースの太陽の影：接触部ではくっきり、距離とともに柔らかく。レイトレーシングが必要です。"
+#. machine-translated
+msgid "Ray-traced sun shadows near the camera, sharp at contact and soft with distance; soft cascades further away. Needs ray tracing."
+msgstr "カメラ付近はレイトレースの太陽の影：接触部ではくっきり、距離とともに柔らかく。遠くは柔らかいカスケード。レイトレーシングが必要です。"
 
 msgid "Rays gather the bounced light on each character instead of the probes'. Needs GTAO."
 msgstr "プローブの代わりにレイで各キャラクターの反射光を集めます。GTAO が必要です。"
@@ -3062,8 +3054,9 @@ msgstr "縁を滑らかにし、描画を拡大します。有効：{1}"
 msgid "Sneak attack"
 msgstr "不意打ち"
 
-msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel: as sharp as the caster is close, grass shadows too (needs ray tracing, turns on indirect light); or rays near the camera and soft cascades further away."
-msgstr "地平線まで届く柔らかいカスケードマップ、または各ピクセルから太陽へのレイ：投影元に近いほどくっきり、草の影も（レイトレーシングが必要、間接光をオン）。またはカメラ付近はレイ、遠くは柔らかいカスケード。"
+#. machine-translated
+msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel near the camera, as sharp as the caster is close, grass shadows too, and soft cascades further away (needs ray tracing, turns on indirect light)."
+msgstr "地平線まで届く柔らかいカスケードマップ、またはカメラ付近の各ピクセルから太陽へのレイ：投影元に近いほどくっきり、草の影も。遠くは柔らかいカスケード（レイトレーシングが必要、間接光をオン）。"
 
 msgid "Soft cascades"
 msgstr "柔らかいカスケード"
@@ -3266,6 +3259,9 @@ msgstr "テクスチャ品質 0-4（ゲーム）"
 msgid "Texture resolution; terrain changes need a restart."
 msgstr "テクスチャ解像度。地形の変更は再起動が必要です。"
 
+msgid "Thanks for the feedback! It is now issue #{1} on GitHub."
+msgstr "フィードバックありがとうございます！GitHub の Issue #{1} になりました。"
+
 msgid "That key is reserved. Choose another key, or Esc to cancel."
 msgstr "そのキーは予約されています。別のキーを選ぶか、Esc でキャンセルしてください。"
 
@@ -3335,8 +3331,9 @@ msgstr "2 番目の速度ボタン（矢印 2 つ）とそのキーのゲーム�
 msgid "The game speed of the third speed button (three arrows) and its key (the game: 5x). High speeds need a fast processor; when it cannot keep up the game runs slower than chosen."
 msgstr "3 番目の速度ボタン（矢印 3 つ）とそのキーのゲーム速度（ゲーム：5x）。高速には高性能なプロセッサーが必要です。処理が追いつかない場合、ゲームは選んだ速度より遅くなります。"
 
-msgid "The game's cascades, Meitou's soft cascades to the horizon, ray-traced shadows, or ray-traced near and soft cascades further away (both need ray tracing and turn on global illumination)."
-msgstr "ゲームのカスケード、地平線まで届く Meitou の柔らかいカスケード、レイトレーシングの影、または近くはレイトレーシングで遠くは柔らかいカスケード（どちらもレイトレーシングが必要で、グローバルイルミネーションをオンにします）。"
+#. machine-translated
+msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced near and soft cascades further away (needs ray tracing and turns on global illumination)."
+msgstr "ゲームのカスケード、地平線まで届く Meitou の柔らかいカスケード、または近くはレイトレーシングで遠くは柔らかいカスケード（レイトレーシングが必要で、グローバルイルミネーションをオンにします）。"
 
 msgid "The green marker on the camera's pivot while you turn it (the game: on)."
 msgstr "カメラを回転させている間、その回転軸に表示される緑のマーカー（ゲーム：オン）。"
@@ -3413,8 +3410,9 @@ msgstr "フルスクリーンでシーンを描画するサイズ。ニアレス
 msgid "The sky's light in shade, at night and indoors."
 msgstr "日陰、夜間、屋内での空の光。"
 
-msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced. The lamps' shadows are inside."
-msgstr "太陽の影：オフ、ゲームのカスケード、または Meitou の影（地平線まで届く柔らかい影かレイトレーシング）。ランプの影は屋内にあります。"
+#. machine-translated
+msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced near the camera. The lamps' shadows are inside."
+msgstr "太陽の影：オフ、ゲームのカスケード、または Meitou の影（地平線まで届く柔らかい影か、カメラ付近のレイトレーシング）。ランプの影は屋内にあります。"
 
 msgid "The unit of the run speed in the character's information panel (the game: mph)."
 msgstr "キャラクター情報パネルの走行速度の単位（ゲーム：mph）。"
@@ -3487,9 +3485,6 @@ msgstr "町は予定どおりに動く"
 
 msgid "Townspeople you come back to after an hour or more are where their day puts them: in bed at night, at the counter, at their posts and seats. In the game they are where they stood when you left."
 msgstr "1 時間以上たってから戻ると、町の人々はその日の予定どおりの場所にいます。夜はベッド、カウンター、持ち場や席に。ゲームでは立ち去ったときの場所にいます。"
-
-msgid "Traced (ray tracing)"
-msgstr "トレース（レイトレーシング）"
 
 msgid "Traced grass shadows"
 msgstr "レイトレーシングによる草の影"
@@ -4140,8 +4135,9 @@ msgstr "ゲームの陽炎は暑い天候で遠くの物体を数ピクセルず
 msgid "the game's shadows stop at the cascades' resolution, so small objects float; Meitou adds short sun shadows from the depth, at full resolution, with no noise, on characters too (armour plates, straps, feet on the ground). Off by default: what the screen does not show casts nothing; for the cascades, the Traced sun shadows hold theirs"
 msgstr "ゲームの影はカスケードの解像度で止まるため、小さな物体が浮いて見えます。Meitou は深度から短い太陽の影をフル解像度、ノイズなしで加え、キャラクターにも適用します（装甲板、ストラップ、地面の足）。デフォルトはオフ：画面に映らないものは影を落としません。カスケードについては、レイトレーシングによる太陽の影がそのまま保ちます"
 
-msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel at every distance, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground (needs a GPU with ray tracing and Indirect light; off by default)"
-msgstr "ゲームの太陽の影はカスケードマップから作られ、テクセル次第で柔らかくもブロック状にもなります。Meitou はあらゆる距離の照らされた各ピクセルから太陽へ光線をトレースし、太陽の実際の大きさでぼかし、毎フレーム同じ結果にします。影は落とす物体に近いほど鋭く、キャラクターは自分自身に正確に影を落とし、草は地面に影を落とします（レイトレーシング対応 GPU と間接光が必要。デフォルトはオフ）"
+#. machine-translated
+msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel near the camera, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground; soft cascades take over further away (needs a GPU with ray tracing and Indirect light; off by default)"
+msgstr "ゲームの太陽の影はカスケードマップから作られ、テクセル次第で柔らかくもブロック状にもなります。Meitou はカメラ付近の照らされた各ピクセルから太陽へ光線をトレースし、太陽の実際の大きさでぼかし、毎フレーム同じ結果にします。影は落とす物体に近いほど鋭く、キャラクターは自分自身に正確に影を落とし、草は地面に影を落とします。遠くは柔らかいカスケードが引き継ぎます（レイトレーシング対応 GPU と間接光が必要。デフォルトはオフ）"
 
 msgid "the game's water is a flat plane with scrolled normal maps; Meitou adds wind-driven waves, breakers that roll in along the depth, break into foam and run up the beach, and foam on the crests (visual only: the water stays at its height for the game)"
 msgstr "ゲームの水はノーマルマップをスクロールさせた平らな面です。Meitou は風による波、深さに沿って押し寄せ泡となって砕け浜を駆け上がる砕波、波頭の泡を加えます（見た目のみ：ゲーム上の水の高さは変わりません）"
@@ -6545,6 +6541,22 @@ msgid "A slave you set free from a cage stops obeying its owner, so it can run o
 msgstr "檻から解放した奴隷は持ち主に従わなくなり、逃げ出せるようになります。ゲームでは従い続け、農場の奴隷はすぐに自分の檻へ戻り、背後で檻が施錠されます。"
 
 #. machine-translated
+msgid "Sleepers stay in bed"
+msgstr "寝ている者はベッドに留まる"
+
+#. machine-translated
+msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
+msgstr "ベッドに入った者は、危険で目を覚まさない限り、ゲームをロードした後も朝まで眠り続けます。ゲームでは、玉座を持つ町のリーダーが夜中に起き上がって玉座に座り、ロード直後にも起き上がります。"
+
+#. machine-translated
+msgid "Reorder research freely"
+msgstr "研究を自由に並べ替え"
+
+#. machine-translated
+msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
+msgstr "キューに入っている研究が、キューに入れていない研究を必要としていても、キュー内の研究をドラッグして別の位置へ移動できます。必要とするキュー内の研究より前に移動することは引き続きできません。ゲームでは、このようなキューはまったく並べ替えられません。"
+
+#. machine-translated
 msgid "Base game, changed by: {1}"
 msgstr "ベースゲーム、変更元：{1}"
 
@@ -6627,3 +6639,47 @@ msgstr "大規模な拠点でのカメラとシミュレーション"
 #. machine-translated
 msgid "Stress base: camera and simulation on a large base"
 msgstr "負荷テスト拠点：大規模な拠点でのカメラとシミュレーション"
+
+#. machine-translated
+msgid "Builders keep what they fetch"
+msgstr "建築者は取ってきた資材を手放さない"
+
+#. machine-translated
+msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
+msgstr "建築者は、最後の資材を他の誰かが運んできても、建築を手伝う間は取ってきた資材を持ち続け、建物が完成したら運搬の仕事がそれを片付けます。資材を入れる空きがない建築者は、「アイテムを預ける」がオンならまず資源を倉庫へ運びます。これがないと、建築の仕事より上の運搬の仕事が資材を持った途端に何度も倉庫へ戻し、所持品がいっぱいの建築者は空きができるまで他の仕事をします。"
+
+#. machine-translated
+msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
+msgstr "ビデオメモリが不足しています。設定でテクスチャ品質か描画距離を下げてください。"
+
+#. machine-translated
+msgid "Low video memory warning"
+msgstr "ビデオメモリ不足の警告"
+
+#. machine-translated
+msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
+msgstr "ビデオメモリが不足したときに左上に表示される警告。オフにしても、ゲームは収まるように描画距離を下げますが、通知はしません。"
+
+#. machine-translated
+msgid "Carried squad mates are put down"
+msgstr "担がれた部隊の仲間を降ろす"
+
+#. machine-translated
+msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
+msgstr "同じ部隊の仲間を担いでいる者は、その仲間が意識を取り戻して歩けるようになると降ろします。ゲームではほとんどの部隊が降ろさないため、リーダーが肩の上で目を覚ました襲撃は、攻撃しないまま拠点の外で待ち続けます。"
+
+#. machine-translated
+msgid "Dying only while bleeding"
+msgstr "出血中のみ「瀕死」"
+
+#. machine-translated
+msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
+msgstr "手足を失って血液がゼロを下回り気絶しているキャラクターは、まだ出血している間だけ「瀕死」と表示されます。出血が止まれば血液は自然に戻るため、代わりに気絶の残り時間を表示します。ゲームでは血液がゼロを上回るまで「瀕死」と表示されます。"
+
+#. machine-translated
+msgid "Animals eat severed limbs"
+msgstr "動物が切断された手足を食べる"
+
+#. machine-translated
+msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
+msgstr "空腹の動物は、ほかに食べ物がないとき、近くに落ちている切断された手足を生肉と同じように食べます。ゲームでは手足を拾うのはボーンドッグとボーンヤードウルフだけで、ほかの動物は放置します。"

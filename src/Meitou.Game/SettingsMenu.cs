@@ -519,6 +519,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     public Action<bool>? SeatBedsChanged { get; init; }
 
     /// <summary>
+    /// Applies the woken carry fix (<see cref="UserConfig.FixWokenCarry"/>).
+    /// </summary>
+    public Action<bool>? WokenCarryChanged { get; init; }
+
+    /// <summary>
     /// Applies the prisoner pose fix (<see cref="UserConfig.FixPrisonPose"/>).
     /// </summary>
     public Action<bool>? PrisonPoseChanged { get; init; }
@@ -549,14 +554,34 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     public Action<bool>? FetchAllChanged { get; init; }
 
     /// <summary>
+    /// Applies the builders' kept-materials fix (<see cref="UserConfig.FixKeepMaterials"/>).
+    /// </summary>
+    public Action<bool>? KeepMaterialsChanged { get; init; }
+
+    /// <summary>
     /// Applies the freed-slave fix (<see cref="UserConfig.FixFreedSlaves"/>).
     /// </summary>
     public Action<bool>? FreedSlavesChanged { get; init; }
 
     /// <summary>
+    /// Applies the sleepers' stay-in-bed fix (<see cref="UserConfig.FixSleepersStay"/>).
+    /// </summary>
+    public Action<bool>? SleepersStayChanged { get; init; }
+
+    /// <summary>
+    /// Applies the research queue order fix (<see cref="UserConfig.FixResearchOrder"/>).
+    /// </summary>
+    public Action<bool>? ResearchOrderChanged { get; init; }
+
+    /// <summary>
     /// Applies the shop counter talk reach (<see cref="UserConfig.CounterTalk"/>).
     /// </summary>
     public Action<bool>? CounterTalkChanged { get; init; }
+
+    /// <summary>
+    /// Applies the animals' limb eating (<see cref="UserConfig.AnimalsEatLimbs"/>).
+    /// </summary>
+    public Action<bool>? AnimalsEatLimbsChanged { get; init; }
 
     /// <summary>
     /// Applies the drop out of loot windows (<see cref="UserConfig.DropFromLoot"/>).
@@ -713,9 +738,9 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// </summary>
     static readonly (string Choice, int First, string Label, string[] Options, string Hint, string Section)[] Techniques =
     [
-        (WorldFrame.SunShadowsChoice, 2, "Sun shadow technique", ["Soft cascades", "Ray traced", "Ray traced + cascades"],
-            "Soft cascaded maps to the horizon, or a ray to the sun from every pixel: as sharp as the caster is close, grass shadows too "
-                + "(needs ray tracing, turns on indirect light); or rays near the camera and soft cascades further away.",
+        (WorldFrame.SunShadowsChoice, 2, "Sun shadow technique", ["Soft cascades", "Ray traced + cascades"],
+            "Soft cascaded maps to the horizon, or a ray to the sun from every pixel near the camera, as sharp as the caster is close, grass "
+                + "shadows too, and soft cascades further away (needs ray tracing, turns on indirect light).",
             "Lighting"),
         (WorldFrame.OcclusionChoice, 1, "Ambient occlusion technique", ["SSAO", "GTAO"],
             "SSAO is a cheap estimate; GTAO measures how much sky each pixel sees and keeps the colour of the light bounced in corners. Costs more.",
@@ -960,9 +985,9 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
 
     /// <summary>
     /// Whether a Graphics row acts now: a setting of an effect shows only while that effect is on, and one of a technique only with that technique
-    /// (the cascades' map size, filter and count without the traced shadows, which draw no cascade, the size and filter also with their far
-    /// cascades; the grass shadows with them; the screen-space contact shadows with the cascades; the cache's parts
-    /// with the hybrid indirect light).
+    /// (the cascades' map size with any cascades, the traced shadows' far ones too, their filter with Meitou's, their count without the traced
+    /// shadows, whose far cascades are four; the grass shadows with them; the screen-space contact shadows without them; the cache's parts with
+    /// the hybrid indirect light).
     /// </summary>
     bool RowShown(string label)
     {
@@ -971,11 +996,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         return label switch
         {
             WorldFrame.ShadowDistanceSlider => sun != 0,
-            WorldFrame.ShadowMapSlider => sun is not (0 or 3),
-            WorldFrame.ShadowFilterSlider => sun is -1 or 2 or 4,
+            WorldFrame.ShadowMapSlider => sun != 0,
+            WorldFrame.ShadowFilterSlider => sun is -1 or 2 or 3,
             WorldFrame.ShadowCascadesSlider => sun is -1 or 2,
-            "Contact shadows" => sun is not (3 or 4),
-            WorldFrame.TracedGrassSwitch => sun is -1 or 3 or 4,
+            "Contact shadows" => sun != 3,
+            WorldFrame.TracedGrassSwitch => sun is -1 or 3,
             "Indoor GI" or WorldFrame.GiRaysSwitch => gi != 0,
             WorldFrame.GiCharactersSwitch => gi != 0 && occlusion is -1 or 2,
             WorldFrame.GiRelocateSwitch or WorldFrame.GiCloudShadowsSwitch or WorldFrame.GiCacheSwitch => gi is -1 or 2,
@@ -1027,8 +1052,8 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// </summary>
     Entry SunShadowsRow(Slider choice)
     {
-        const string hint = "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced. "
-            + "The lamps' shadows are inside.";
+        const string hint = "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced near the "
+            + "camera. The lamps' shadows are inside.";
         var shadows = new Choice(() => ["Off", "Faithful", "Meitou"], () => Math.Min((int)MathF.Round(choice.Get()), 2), i => SetEffect(choice, 2, i));
 
         return new("Shadows", hint, Segmented: true, Choice: shadows, Raw: choice.Label);
@@ -1842,8 +1867,10 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             Config.AnimalsPickUp = false;
             Config.CagesSpareOwn = false;
             Config.CounterTalk = true;
+            Config.AnimalsEatLimbs = true;
             Config.DropFromLoot = true;
             CounterTalkChanged?.Invoke(true);
+            AnimalsEatLimbsChanged?.Invoke(true);
             DropFromLootChanged?.Invoke(true);
             AnimalsPickUpChanged?.Invoke(false);
         }
@@ -1865,6 +1892,8 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             BenchFacingChanged?.Invoke(true);
             Config.FixSeatBeds = true;
             SeatBedsChanged?.Invoke(true);
+            Config.FixWokenCarry = true;
+            WokenCarryChanged?.Invoke(true);
             Config.FixPrisonPose = true;
             PrisonPoseChanged?.Invoke(true);
             Config.FixCagedAnimals = true;
@@ -1877,8 +1906,14 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             MissingMaterialsChanged?.Invoke(true);
             Config.FixFetchAll = true;
             FetchAllChanged?.Invoke(true);
+            Config.FixKeepMaterials = true;
+            KeepMaterialsChanged?.Invoke(true);
             Config.FixFreedSlaves = true;
             FreedSlavesChanged?.Invoke(true);
+            Config.FixSleepersStay = true;
+            SleepersStayChanged?.Invoke(true);
+            Config.FixResearchOrder = true;
+            ResearchOrderChanged?.Invoke(true);
             Config.FixRaidClocks = true;
             Config.FixArrestLifts = true;
             Config.FixArrestChases = true;
@@ -1890,6 +1925,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         Config.FixArmourClipping = Rendering.Characters.ArmourClipFix.Enabled = false;
         Config.KeepInfoPanel = true;
         Player.FixLockpickLabel = Config.FixLockpickLabel = true;
+        Player.FixDyingLabel = Config.FixDyingLabel = true;
         Player.FixBuildingWindowClear = Config.FixBuildingWindowClear = true;
         Player.FixReplaceTargetWindow = Config.FixReplaceTargetWindow = true;
         Config.Audio = new();
@@ -1942,6 +1978,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         Window.ResetPosition();
         Player.ShowNames = Config.ShowNames = true;
         Player.FeedbackButtonInPlay = Config.FeedbackButton = true;
+        Player.MemoryWarning.Enabled = Config.MemoryWarning = true;
         Config.TickAhead = TickAheadMode.Always;
         Bindings.ResetToDefaults();
         Config.LookPreset = null;

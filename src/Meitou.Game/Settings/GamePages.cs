@@ -478,6 +478,10 @@ sealed class GamePages(SettingsMenu menu)
             "The FEEDBACK button at the top right during play. Off, it still shows on the title screen and in the Esc menu.",
             Toggle: new("Feedback button", () => menu.Config.FeedbackButton, v => menu.Player.FeedbackButtonInPlay = menu.Config.FeedbackButton = v,
                 OnOff: true)));
+        result.Add(new("Low video memory warning",
+            "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you.",
+            Toggle: new("Low video memory warning", () => menu.Config.MemoryWarning,
+                v => menu.Player.MemoryWarning.Enabled = menu.Config.MemoryWarning = v, OnOff: true)));
         result.Add(new("Hardware mouse",
             "Use the Windows cursor instead of the game's drawn pointer (no hover pointers unless Enhanced hardware mouse is on).",
             Toggle: new("Hardware mouse", () => menu.Config.HardwareMouse, v => menu.Config.HardwareMouse = v)));
@@ -750,6 +754,11 @@ sealed class GamePages(SettingsMenu menu)
             + "The game seats it on the furniture's middle, so it lies across the foot of the bed.",
             Toggle: new("Beds used as seats", () => menu.Config.FixSeatBeds,
                 v => { menu.Config.FixSeatBeds = v; menu.SeatBedsChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+        result.Add(new("Carried squad mates are put down",
+            "Someone carrying a member of their own squad puts them down once they have come round and can walk. "
+            + "In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking.",
+            Toggle: new("Carried squad mates are put down", () => menu.Config.FixWokenCarry,
+                v => { menu.Config.FixWokenCarry = v; menu.WokenCarryChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
         result.Add(new("Prisoners hold still",
             "A wounded prisoner on a pole or in a cage keeps the pole's or cage's pose. "
             + "In the game it clutches its wounds there instead.",
@@ -795,11 +804,29 @@ sealed class GamePages(SettingsMenu menu)
             + "The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops.",
             Toggle: new("Builders fetch all they need", () => menu.Config.FixFetchAll,
                 v => { menu.Config.FixFetchAll = v; menu.FetchAllChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+        result.Add(new("Builders keep what they fetch",
+            "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, "
+            + "and a hauling job puts them away once the building is done. "
+            + "A builder with no room for a material first takes resources to storage when Ditch items is on. "
+            + "Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, "
+            + "and a builder with a full inventory does its other jobs until something makes room.",
+            Toggle: new("Builders keep what they fetch", () => menu.Config.FixKeepMaterials,
+                v => { menu.Config.FixKeepMaterials = v; menu.KeepMaterialsChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
         result.Add(new("Freed slaves stay free",
             "A slave you set free from a cage stops obeying its owner, so it can run off. "
             + "In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it.",
             Toggle: new("Freed slaves stay free", () => menu.Config.FixFreedSlaves,
                 v => { menu.Config.FixFreedSlaves = v; menu.FreedSlavesChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+        result.Add(new("Sleepers stay in bed",
+            "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. "
+            + "In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load.",
+            Toggle: new("Sleepers stay in bed", () => menu.Config.FixSleepersStay,
+                v => { menu.Config.FixSleepersStay = v; menu.SleepersStayChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+        result.Add(new("Reorder research freely",
+            "You can drag research in the queue to a new place even when something queued needs research you have not queued. "
+            + "Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all.",
+            Toggle: new("Reorder research freely", () => menu.Config.FixResearchOrder,
+                v => { menu.Config.FixResearchOrder = v; menu.ResearchOrderChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
         result.Add(new("Guards spare their own",
             "Slavers and other cage guards leave their own faction's people in their cages alone instead of making them slaves. "
             + "In the game they enslave them too. Arrests that end in slavery are not affected.",
@@ -834,6 +861,12 @@ sealed class GamePages(SettingsMenu menu)
             + "The game shows the chance before that limit there, such as 3% for a lock the menu gives 0%.",
             Toggle: new("Lockpick chance on the pointer", () => menu.Config.FixLockpickLabel,
                 v => menu.Player.FixLockpickLabel = menu.Config.FixLockpickLabel = v, Remaster: true, OnOff: true)));
+        result.Add(new("Dying only while bleeding",
+            "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding "
+            + "has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is "
+            + "back above zero.",
+            Toggle: new("Dying only while bleeding", () => menu.Config.FixDyingLabel,
+                v => menu.Player.FixDyingLabel = menu.Config.FixDyingLabel = v, Remaster: true, OnOff: true)));
         result.Add(GroundRow());
         if (!menu.Player.IsRemoteSession) result.Insert(0, menu.PageSidesEntry(result, "All fixes", "Every bug on this page as the game ships it, or every fix.", "fix"));
     }
@@ -1021,6 +1054,11 @@ sealed class GamePages(SettingsMenu menu)
             + "Meitou: only people pick items up, and an animal only a limb to carry in its mouth.",
             Toggle: new("Animals pick up items", () => !menu.Config.AnimalsPickUp,
                 v => { menu.Config.AnimalsPickUp = !v; menu.AnimalsPickUpChanged?.Invoke(!v); }, Remaster: true)));
+        result.Add(new("Animals eat severed limbs",
+            "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. "
+            + "In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie.",
+            Toggle: new("Animals eat severed limbs", () => menu.Config.AnimalsEatLimbs,
+                v => { menu.Config.AnimalsEatLimbs = v; menu.AnimalsEatLimbsChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
         result.Add(new("Clothes keep blood stains",
             "With Blood on weapons and gear on, blood soaks into worn clothes and armour slowly, stays when the wound heals, and washes out in "
             + "water and rain or fades with time. Off, the clothes show only the blood of the wound under them.",

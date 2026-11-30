@@ -260,6 +260,7 @@ FINISH
 FOREVER
 FXAA
 Faction Name
+Faction Uniform:
 Faction name
 Failed
 Failed to learn from blueprint: Technology requirements not met
@@ -586,6 +587,7 @@ Reset Tutorials
 Reset squad positions
 Resting/KO state:
 Resulting Accuracy Deviation:
+Resume
 Revert
 Right-Click
 Right-click to learn tech

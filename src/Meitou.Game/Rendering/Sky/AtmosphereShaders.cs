@@ -534,15 +534,32 @@ static class AtmosphereShaders
             vec4 t = textureLod(uAtmoIrradiance, n, {{F(KenshiLighting.IrradianceLevel)}});
             return t.rgb * t.a * 4.0;
         }
+        // The placed fog volumes between the point from and the sky towards dir, as the fog volume pass lays them over the sky the eye sees
+        // (FogVolumeShaders, which a program defining ATMO_PUDDLE_FOG appends: the terrain and the SSR apply, the puddles' readers). Without them a swamp
+        // puddle under its fog block mirrored the sunset clouds that block hides (#1666).
+        #ifdef ATMO_PUDDLE_FOG
+        void fogVolumesAccumulate(vec3 eye, vec3 d, float dist, out vec3 add, out float trans);
+        #endif
+        vec3 atmoSkyFogVolumes(vec3 sky, vec3 dir, vec3 from)
+        {
+            #ifdef ATMO_PUDDLE_FOG
+            vec3 add;
+            float trans;
+            fogVolumesAccumulate(from, dir, uAtmoFog.w, add, trans);
+            return sky * trans + add;
+            #else
+            return sky;
+            #endif
+        }
         // The sky a surface reflects towards dominant, before the BRDF: the game's specular cube times the ambient map's colour and the environment factor.
         // The cube (mp_specularity.dds) is a still of a green landscape under a blue sky, which a surface of the game's glosses (wet ground up to 0.5) blurs;
         // a puddle's water (puddle: atmoPuddle, gloss 0.95) mirrored its trees, so it takes the sky the dome draws from the point from (atmoSkySeen: time of
-        // day, clouds and weather included), from the cube at its outline's gloss (0.6) to the dome's alone at 0.9, so the outline has no edge. The SSR
-        // shade's sky reads the same by its gloss.
+        // day, clouds and weather included) behind the placed fog volumes (atmoSkyFogVolumes), from the cube at its outline's gloss (0.6) to the dome's
+        // alone at 0.9, so the outline has no edge. The SSR shade's sky reads the same by its gloss.
         vec3 atmoSkyReflection(vec3 dominant, float gloss, vec3 ambient, float env, bool puddle, vec3 from)
         {
             float dome = puddle ? smoothstep(0.6, 0.9, gloss) : 0.0;
-            vec3 seen = dome > 0.0 ? atmoSkySeen(dominant, from) : vec3(0.0);
+            vec3 seen = dome > 0.0 ? atmoSkyFogVolumes(atmoSkySeen(dominant, from), dominant, from) : vec3(0.0);
             if (dome >= 1.0) return seen;
 
             vec4 r = textureLod(uAtmoSpecular, dominant, (1.0 - gloss) * 7.0);
@@ -622,7 +639,7 @@ static class AtmosphereShaders
         int atmoReceiver = 0;
         // How much of the sun at a world point is written apart (tracedSunOut), on every receiver but the impostors: all of it while the contact shadows take the sun alone (bit 8:
         // with its cascades, PostProcess.ContactSun); while this view traces (uGiParams.z bit 4, uMsFlags.w above 0; the traced sun is the main view's) all of it at every depth with
-        // no cascade, else (ShadowPass.FarCascades) handed to the cascades over the band from cascade 0's first depth to where the rays end (msHandoff).
+        // no cascade under a short set range, else (ShadowPass.Handoff) handed to the cascades over the band from cascade 0's first depth to where the rays end (msHandoff).
         float atmoTracedShare(vec3 world)
         {
             int bits = int(uGiParams.z + 0.5);

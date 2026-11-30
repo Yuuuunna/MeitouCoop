@@ -68,6 +68,11 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     FrameGenerationMethod _frameGenerationAsked, _frameGenerationLoaded;
     /// <summary>
+    /// Whether frame generation is held off for the rest of the run: the video memory in use reached the VRAM guard's budget while it was on
+    /// (<see cref="HoldFrameGenerationOverBudget"/>).
+    /// </summary>
+    bool _frameGenerationOverBudget;
+    /// <summary>
     /// Whether the run draws in HDR (read at start-up only).
     /// </summary>
     bool _hdrAtStart;
@@ -543,6 +548,7 @@ sealed class GameLoop(GameHost host)
             TurretAssaultChanged = on => EachSystem<Simulation.Combat.CombatSystem>(combat => combat.TurretAssault = on),
             IndoorShotsChanged = on => EachSystem<Simulation.Combat.CombatSystem>(combat => combat.IndoorTargetsNeedSight = on),
             SeatBedsChanged = on => { if (host.Session is WorldSession local) local.World.SeatBedFix = on; },
+            WokenCarryChanged = on => { if (host.Session is WorldSession local) local.World.WokenCarryFix = on; },
             PickUpTheftChanged = on => { if (host.Session is WorldSession local) local.World.PickUpTheftFix = on; },
             PrisonPoseChanged = on => { if (host.Session is WorldSession local) local.World.PrisonPoseFix = on; },
             CagedAnimalsChanged = on => { if (host.Session is WorldSession local) local.World.CagedAnimalFix = on; },
@@ -550,8 +556,12 @@ sealed class GameLoop(GameHost host)
             BagSearchChanged = on => { if (host.Session is WorldSession local) local.World.BagSearchFix = on; },
             MissingMaterialsChanged = on => { if (host.Session is WorldSession local) local.World.MissingMaterialsFix = on; },
             FetchAllChanged = on => { if (host.Session is WorldSession local) local.World.FetchAllFix = on; },
+            KeepMaterialsChanged = on => { if (host.Session is WorldSession local) local.World.KeepMaterialsFix = on; },
             FreedSlavesChanged = on => { if (host.Session is WorldSession local) local.World.FreedSlaveFix = on; },
+            SleepersStayChanged = on => { if (host.Session is WorldSession local) local.World.SleepersStayFix = on; },
+            ResearchOrderChanged = on => { if (host.Session is WorldSession local) local.World.ResearchOrderFix = on; },
             CounterTalkChanged = on => { if (host.Session is WorldSession local) local.World.CounterTalk = on; },
+            AnimalsEatLimbsChanged = on => { if (host.Session is WorldSession local) local.World.AnimalsEatLimbs = on; },
             TakeIntoBackpackChanged = on => { if (host.Session is WorldSession local) local.World.TakeIntoBackpack = on; },
             DropFromLootChanged = on => { if (host.Session is WorldSession local) local.World.DropFromLoot = on; },
             TimeSpeedsChanged = () => { if (host.Session is WorldSession local) local.Simulation.SetFastSpeeds(host.Config.FastSpeed, host.Config.FastestSpeed); },
@@ -1904,7 +1914,8 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     void FollowFrameGeneration()
     {
-        var wanted = _hdrAtStart || _headless ? FrameGenerationMethod.Off : host.Config.FrameGenerationMethod;
+        HoldFrameGenerationOverBudget();
+        var wanted = _hdrAtStart || _headless || _frameGenerationOverBudget ? FrameGenerationMethod.Off : host.Config.FrameGenerationMethod;
         if (wanted == _frameGenerationAsked) return;
 
         _frameGenerationAsked = wanted;
@@ -1914,6 +1925,21 @@ sealed class GameLoop(GameHost host)
         _frameGenerationLoaded = _display.ApplyFrameGeneration(wanted) ? wanted : FrameGenerationMethod.Off;
         Console.WriteLine($"frame generation  setting {FrameGenerationSetup.FrameGenerationName(wanted)}: "
             + (_frameGenerationLoaded == wanted ? "set up" : "not available, off"));
+    }
+
+    /// <summary>
+    /// Holds frame generation off for the rest of the run once the video memory in use reaches the VRAM guard's budget (the driver's, less what
+    /// it keeps for other programs) while it is on: its images (FSR 3 at 1080p about 120 MB, the context's and its swapchain's) are not the
+    /// guard's to shed, and with them the use stayed at the driver's budget until the device was lost in AMD's present (#1683, a 2 GB card).
+    /// </summary>
+    void HoldFrameGenerationOverBudget()
+    {
+        if (_frameGenerationOverBudget || _frameGenerationLoaded == FrameGenerationMethod.Off) return;
+        if (host.Gpu.Guard is not { Fraction: >= 1 } guard) return;
+
+        _frameGenerationOverBudget = true;
+        Console.WriteLine($"frame generation  off for this run: video memory at {guard.Fraction * 100:0}% of the {guard.BudgetBytes >> 20} MB "
+            + "budget, its images do not fit beside the world");
     }
 
     /// <summary>

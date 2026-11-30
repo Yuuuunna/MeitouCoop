@@ -611,12 +611,15 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             return OrderCheck.Gone;
         if (order.Row == TaskType.Prospecting)
             return Able(cold) && cold.WaterState != 3 ? OrderCheck.Run : OrderCheck.Blocked();
-        if (order.Site is not { } id || Site(world, id)is not { Complete: true } site || world.Machines.Find(id)is not { } m || order.Row == TaskType.UseTurret && TurretPostOf(site)is null)
+        if (order.Site is not { } id || Site(world, id) is not { Complete: true } site || world.Machines.Find(id) is not { } m || order.Row == TaskType.UseTurret && TurretPostOf(site) is null)
             return OrderCheck.Gone;
         if (!MayWork(world, cold, site) || order.SourceCommand is SiteWorkCommand command && !MayStartWork(world, command, site))
             return OrderCheck.Gone;
         if (order.Row == TaskType.OperateStorage)
+        {
+            if (!m.Data.IsStorage || m.Storage is null) return OrderCheck.Gone;
             return Able(cold) ? OrderCheck.Run : OrderCheck.Blocked();
+        }
         if (order.Row == TaskType.OperateMachinery && FarmNeedsNoWork(m)) return OrderCheck.Blocked();
         if (cold.OperateSite == id)
             return OrderCheck.Run;
@@ -690,7 +693,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             return spot;
         }
 
-        if (_naturalBounds.ContainsKey(site.Id)) return RockGoal(world.Walkability, site, from);
+        if (_naturalBounds.ContainsKey(site.Id)) return RockGoal(world.Walkability, site.Position, from);
 
         float limit = SiteReach.HeightLimit(world.Fixtures.DoorsByBuilding[site.Id].Any(), SiteReach.InBuilding(site));
         if (UseNodeMarker(world, site, from, limit) is { } node) return node;
@@ -749,13 +752,12 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
 
     /// <summary>
     /// Where a rock's operator at <paramref name="from"/> walks to (<c>getPosWithinChoppingRange</c> <c>FUN_14059bf30</c>, the foliage branch,
-    /// <b>Verified</b>): <see cref="RockApproach"/> from the rock's position toward the walker, put on the navmesh (<see cref="RockSnap"/>), at the
-    /// height found there; the rock's position when no surface lies within reach. The rock's middle or position is no goal: a large rock's lies
-    /// inside its pile, off the mesh, and no path led there (#1391).
+    /// <b>Verified</b>): <see cref="RockApproach"/> from the rock's position <paramref name="origin"/> toward the walker, put on the navmesh
+    /// (<see cref="RockSnap"/>), at the height found there; the rock's position when no surface lies within reach. The rock's middle or position is
+    /// no goal: a large rock's lies inside its pile, off the mesh, and no path led there (#1391). The interface's Loot walks there too (#1715).
     /// </summary>
-    static Vector3 RockGoal(IWalkability walk, BuildSite site, Vector3 from)
+    public static Vector3 RockGoal(IWalkability walk, Vector3 origin, Vector3 from)
     {
-        var origin = site.Position;
         var toward = from - origin;
         var aim = toward.LengthSquared() > 1e-6f ? origin + Vector3.Normalize(toward) * RockApproach : origin;
         return RockSnap(walk, aim) ?? origin;
@@ -2106,16 +2108,17 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         for (int i = 0; i < state.Queue.Count; i++) positions.Add(state.Queue[i].Id, i);
 
         if (!positions.TryGetValue(move.Research, out int from) || !positions.TryGetValue(move.Target, out int to) || from == to) return;
-        if (!CanMoveResearch(state, positions, from, to)) return;
+        if (!CanMoveResearch(state, positions, from, to, world.ResearchOrderFix)) return;
 
         state.Move(from, to);
     }
 
     /// <summary>
     /// The original drop check (<c>FUN_14049f320</c>): look up prerequisites with the endpoints swapped and compare against each dependent's
-    /// original index.
+    /// original index. An unmet prerequisite not in the queue refuses every drop there; <paramref name="skipUnqueued"/> (the Fixes setting,
+    /// <see cref="World.ResearchOrderFix"/>) passes over it instead.
     /// </summary>
-    bool CanMoveResearch(ResearchState state, Dictionary<string, int> positions, int from, int to)
+    bool CanMoveResearch(ResearchState state, Dictionary<string, int> positions, int from, int to, bool skipUnqueued)
     {
         var queue = state.Queue;
         for (int i = 0; i < queue.Count; i++)
@@ -2126,7 +2129,12 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             {
                 if (_db.Find(id) is not { } record || RequirementMet(state, record)) continue;
 
-                if (!positions.TryGetValue(id, out int index)) return false;
+                if (!positions.TryGetValue(id, out int index))
+                {
+                    if (skipUnqueued) continue;
+
+                    return false;
+                }
 
                 int swapped = index == from ? to
                     : index == to ? from
@@ -2166,11 +2174,12 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             return false;
         }
 
-        if (item.Seconds > data.Hours(_constants, Settings.ResearchOption, research.Times(data.Id)) * (MachineData.DaySeconds / 24))
+        int times = research.Times(data.Id);
+        if (item.Seconds > data.Hours(_constants, Settings.ResearchOption, times) * (MachineData.DaySeconds / 24))
         {
             research.Complete(_db, item.Id);
             _publishedResearch = null;
-            world.PostFaction(Site(world, m.Site)?.Owner ?? -1, Loc.Tr("Research complete: {1}", ShownText.Record(data.Id, data.Name)));
+            world.PostFaction(Site(world, m.Site)?.Owner ?? -1, Loc.Tr("Research complete: {1}", ShownResearchName(data, times)));
         }
 
         return true;
@@ -2188,7 +2197,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     public bool Learn(World world, ItemInstance blueprint) => Learn(world, blueprint, world.Player.Faction);
     /// <summary>
     /// The research the player may queue now (<b>Observed</b>, <c>FUN_1408333b0</c>): not blueprint-only, not exhausted (every repetition done) or
-    /// queued, <c>level</c> within the tech level, requirements met.
+    /// queued, <c>level</c> within the tech level, requirements met, no unmet requirement blueprint-only.
     /// </summary>
     public bool Available(World world, ResearchData r) => Available(world, r, world.Player.Faction);
     /// <summary>
@@ -2198,6 +2207,11 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     string ShownItemName(string record) => _items.Info(record) is { } info ? ShownText.Record(record, info.Name) : record;
 
     /// <summary>
+    /// The name of research <paramref name="r"/>'s repetition <paramref name="times"/> as the mods' text sources show it (<see cref="ResearchData.NameAt"/>).
+    /// </summary>
+    static string ShownResearchName(ResearchData r, int times) => ResearchData.NameAt(ShownText.Record(r.Id, r.Name), times);
+
+    /// <summary>
     /// A queued research as the host shows it: its id, name (as the mods' text sources show it), the share done and its hours at the current
     /// repeat (0 for one the data lost).
     /// </summary>
@@ -2205,8 +2219,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     {
         if (Research(id) is not { } d) return (id, id, 0, 0);
 
-        float hours = d.Hours(_constants, Settings.ResearchOption, state.Times(id));
-        return (id, ShownText.Record(id, d.Name), Math.Clamp(seconds / (hours * (MachineData.DaySeconds / 24)), 0, 1), hours);
+        int times = state.Times(id);
+        float hours = d.Hours(_constants, Settings.ResearchOption, times);
+        return (id, ShownResearchName(d, times), Math.Clamp(seconds / (hours * (MachineData.DaySeconds / 24)), 0, 1), hours);
     }
 
     /// <summary>
@@ -2225,7 +2240,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         float hours = r.Hours(_constants, Settings.ResearchOption, times);
         float progress = state.Partial.TryGetValue(r.Id, out float done) ? Math.Clamp(done / (hours * (MachineData.DaySeconds / 24)), 0, 1) : 0;
         bool paid = state.Paid.Contains(r.Id, StringComparer.Ordinal);
-        string name = ShownText.Record(r.Id, r.Name);
+        string name = ShownResearchName(r, times);
         string category = ShownText.Record(r.Id, r.Category, "category");
 
         return new ResearchOption(r.Id, name, category, level, hours, Affordable(world, r, faction, viewer), level > state.BenchLevel, progress)
@@ -2233,13 +2248,26 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             Description = ShownText.Record(r.Id, r.Description, "description"),
             Paid = paid,
             Cost = paid ? [] : ResearchCost(world, r, times, faction, viewer),
-            // The description lists the RESEARCH requirements only (FUN_140495e00 looks them up as type 21).
-            Requirements = [.. r.Requirements.Select(_db.Find).Where(q => q is { Type: FcsRecordType.Research })
-                .Select(q => (q!.ShownName(), state.IsDone(q.StringId), state.IsQueued(q.StringId)))],
-            Unlocks = [.. r.Unlocks.Select(u => (u.Field, Name: _db.Find(u.Id)?.ShownName()))
+            Requirements = ResearchRequirements(state, r, times),
+            Unlocks = [.. r.UnlocksAt(times).Select(u => (u.Field, Name: _db.Find(u.Id)?.ShownName()))
                 .Where(u => u.Name is not null)
                 .Select(u => (u.Field, u.Name!))],
         };
+    }
+
+    /// <summary>
+    /// The requirements research <paramref name="r"/>'s description lists at repeat <paramref name="times"/>: its RESEARCH requirements only
+    /// (<c>FUN_140495e00</c> looks them up as type 21), then for a repetition past the first the one before it, finished (the loader adds it to each
+    /// copy's <c>requirements</c>, <b>Verified</b>, <c>FUN_140834b70</c>).
+    /// </summary>
+    (string Name, bool Finished, bool Queued)[] ResearchRequirements(ResearchState state, ResearchData r, int times)
+    {
+        var requirements = r.Requirements.Select(_db.Find)
+            .Where(q => q is { Type: FcsRecordType.Research })
+            .Select(q => (q!.ShownName(), state.IsDone(q.StringId), state.IsQueued(q.StringId)));
+        if (times < 1) return [.. requirements];
+
+        return [.. requirements, (ShownResearchName(r, times - 1), true, false)];
     }
 
     /// <summary>

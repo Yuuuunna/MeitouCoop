@@ -84,7 +84,8 @@ power  = powerScale · global (1.0) · effect
 - **Slot 164** (consumer active): 1 for every functional class; `LightBuilding` (`FUN_140297890`): 1 when slot 59 is a valid handle, else
   "not daytime". A light building outdoors thus draws power (slot 163 asks slot 164) and lights only at night. Its `mounted` handle is +0x440.
   Meitou: `Machine.Active`, daytime from `World.Daytime` (the host's clock).
--  Meitou applies only the night flag to them.
+-  Meitou applies only the night flag to them when drawing. The sight light sampler (`FUN_140a08da0`) reads the power scale instead, so it
+  counts a light by this power, not by the night flag ([perception](../game/perception.md#sight) "Light level"; `SightMap.Powered`).
 
 ### Spot direction
 
@@ -132,10 +133,12 @@ on while the daylight factor is 0 (the switch follows slot 164's "not daytime").
 - **When on** (**Observed**, KenshiLib `Building::effects` 0x250, `effectsVisible` 0x268, `effectsActive` 0x269; update
   `1405626a0`): effects run while the building is visible, `effectsVisible` and complete. After the walk the exe calls
   `switchEffects(isComplete)` and `switchLights(isComplete)`; `switchPowerOn` switches lights and effects together. No night rule.
+  A loaded state's `power on` false does not put them out (**Observed**, #1688, the original 1.0.65 through the harness: Heft's outer
+  camp campfire at 68207, -72039, an NPC building whose state in a saved zone says `power on` false and `is complete` true, burns at noon).
 - **Interior layouts** (**Verified**, merged base game and load-order mods, a scan of every placed building's interior layout): 209
   buildings' furniture carries effects, about 1,000 instances (Torch Post 877, Campfire 74, Large Torch Post 16, Generator II 36, Cooking
   Pit 6, Peeler Machine 10), on floors 0 to 2; the Hive Commune Hut's (Newwworld.mod) campfire is one (#1639).
-- **Meitou**: world buildings (not destroyed, state `power on` not false), their exterior layout objects and, unless bought (furniture
+- **Meitou**: world buildings (not destroyed, whatever their state's `power on`), their exterior layout objects and, unless bought (furniture
   gone), their interior layout objects get their effects. A layout object's effects show, simulated and drawn, while the floor view
   shows its meshes (`WorldObjectRenderer.FloorViewHides`): an interior one only in the interior view, none above the viewed floor.
   Player buildings get them once complete. The effects' sounds are not played: the buildings' own emitters play the fire.

@@ -569,9 +569,11 @@ Meitou: [ground items](../simulation.md#items-and-eating).
   record's name nor `is exterior`). The loader finds a layout by string id too (`Layout::loadLayout` `FUN_1405512a0`, the id from vfunc 14:
   exterior `FUN_14054c080` `EXT-<building id>-<name>`, interior `FUN_14054bda0` `<building id>-<name>`, each falling back to the buildings in
   `shares interiors with`, vfunc 15), so the interior test (by name) and the loader (by id) can disagree; base data: they agree for all 907
-  named level-data interiors after housing, while 34 of 342 named exteriors find no record and show nothing: Storm House `Mechanical Sign` x13
-  (the id reads `Mechanical SIgn`), Outpost s-III `Banners` x12 (`banners`), Old Storm House `Slave Sign` x7 (the record's id names the Storm
-  House), Y-House `banners`, Bughouse `Barracks` (`EXT-3793-TwoStorey.mod-Barracks` is the Old Storm House's by id). Meitou:
+  named level-data interiors after housing, while 26 of 336 named exteriors find no record and show nothing: Outpost s-III `Banners` x12
+  (`banners`), Watchtower `Barracks` x4, Longhouse `Banners` x3 and `banners`, Outpost s-IV `Banners` x2 and `banners`, Y-House `banners`,
+  L-House `Trade Sign`, Bughouse `Barracks` (`EXT-3793-TwoStorey.mod-Barracks` is the Old Storm House's by id). A found exterior can hold no
+  sign: Old Storm House `Slave Sign` (x7, Bark's slave shop among them) has only shopkeeper and guard nodes (**Verified**: the record's 10
+  objects, base data; the original shows no sign on that slave shop from any side nor under Alt, harness on #1701's save). Meitou:
   `BuildingLayouts.Names` for housing, `BuildingLayouts.Find` for loading (exteriors by id; interiors by name and `associated building`).
 - <a id="whose-template-a-home-carries"></a>**Whose template a home carries**: a building keeps one residents handle (+0xd0) and one squad
   template (+0xf0), and `FUN_140553210(building, platoon)` overwrites both with the platoon's (the building designation only while the building
@@ -670,6 +672,24 @@ building of the player's faction that `PlayerHome.Accepts`. The original's order
 houses by key, then the placed buildings in the registry's order (**engine choice**). `AiSystem.OwnershipsHome` is the getter; of the readers only the
 turret finder uses it so far (the others read the squad's home, which a player squad has none of). Check on a save: `meitou-tools probe <save> home`.
 
+### Player-faction towns
+
+A level town whose faction is the player's (given by a takeover mod, a replacement or a save) is one Town, read by the same rules as an outpost
+wherever they test the town's faction (Faction +0x250) rather than its kind. **Verified** by disassembly (GOG 1.0.68):
+- **Open to public** (Town +0x380, `Town::isPublic`): set from the TOWN's `is public` by the town's setup (`FUN_1409353c0`) and by a replacement
+  (`FUN_1409fe7a0`), and from the state's `public` by a load ([player outposts](../formats/save.md#player-outposts)); the town panel's tick
+  flips it ([ui-screens](ui-screens.md#town-panel)). A wandering trader in such a town that is not public leaves at once (`FUN_1402868c0`).
+- A new player building joins the nearest town of the player's faction within 5000 (`FUN_1404d6d90`, [placement](buildings-production.md)), so
+  the town's power and research take it in.
+
+Meitou (`TownTwins`): the town's own state lives on an outpost at its centre, its twin (`PlayerTown` with the placed town's TOWN and instance,
+its radius, name and `is public`), made for each placed town of the player's faction when the world starts, at the population check after a
+replacement gives one to the player, and given back by a load (the save holds it as the town's own entry and state). Everything an outpost has
+(the panel's name and tick, power, research, joining buildings) the town has through it; the rules that take towns by kind take the placed town
+and skip its twin, and the world map draws only the town's own marker. The original refits such a town as any town of the player's faction (its
+level buildings are members, so it is never removed; [centre and radius](buildings-production.md)). Not modelled: Meitou's placed towns keep
+their centre and radius, so the refit leaves the twin as it is (not moved, resized, removed or merged).
+
 ### Squads without packages
 
 **Verified** (decompile) unless marked.
@@ -760,6 +780,8 @@ turret finder uses it so far (the others read the squad's home, which a player s
   bench-bases Squin, a marked `Shek Town Guard` came back as 5 in `Shek Kingdom_289` and kept that name and the 5 through a second save and load). **Observed** headless
   with the counts above: bench-bases Squin, `Shek Town Guard` saved with 3 of 4 dead, and another game's Hub, `Mercenary guild` saved with 4 of 6 dead, are not marked at the
   load (their `char count` holds the dead).
+  The remake waits while the HUD's `Loading...` panel shows (**Verified**, `FUN_1404ffad0`: a mark of 1 is cleared for that activation when `FUN_140785e50`, `getVisible` of the MainBarGUI's `+0x2d0`, the `LoadingPanel` `FUN_14072d3b0` builds, is true, and set back to 1 once the
+  squad is in). `SaveManager::loadGame` (`FUN_140373f00`) shows that panel; the zone cycle's end that hides it waits for the load queues while the loading screen is up ([loading pause](game-loop.md#loading-pause)). Meitou: no remake behind its loading screen (`PrepareLoading`); the mark stays, so the squad comes in with its saved characters and is remade at its next activation. **Observed** headless (#1744's save): Black Dog HQ's `Black Dog HQ housemates` (`regenerates`, expected size 7) saved with 6 comes in with its saved six.
 - **Despawn cost** (**Verified**, `FUN_1406bab60`, `FUN_140796b30`): a non-kept platoon that leaves while not intact (the platoon flag, below)
   is taken out of its pool (platoon +0xa8: 1 residents, 2 roaming) and, while that pool is above 0, lowers it by its living members (no floor);
   a `regenerates` platoon (+0xd9) is charged nothing and only marked to be remade. The platoon's faction's prosperity also drops by 10, floor 0, when its +0xa4 is above 0, pool or not (`FUN_1406bab60`, **Verified**; +0xa4 is the template's expected size above, which `FUN_14079acf0` compares with 4). Meitou: roamers and a save's wild platoons that despawn Faithful (`PayRoamerDespawn`, both costs) and nests
@@ -921,7 +943,7 @@ turret finder uses it so far (the others read the squad's home, which a player s
   +0x3bc − +0x3c8 (outer minus inner marker, [door markers](pathfinding.md#gate-codes)), so through the gate whatever the town's position, or another
   building that is a wall (`isAWall`) whose BUILDING record has `interior` references (`myInterior` +0x1f0, created only then by `Building::setup`
   `FUN_140551b20`), whose position is moved 200 along its position minus the town's (**Verified**, disassembly of `FUN_140929560`); the point's height
-  is the ground's (`FUN_1409b3710`); a gateway inside the walls or without a door (a ruin, [locks](locks.md#doors)) is passed over, never taken as a wall; neither: the town position. A town without gates: a door point of the object under the town position
+  is the ground's (`FUN_1409b3710`); a gateway inside the walls or without a door (a ruin, [locks](locks.md#doors)) is passed over, never taken as a wall; the pass has no completion test, and an unfinished building has its doors ([locks](locks.md#save-keys)), so a gate still being built gives the point; neither: the town position. A town without gates: a door point of the object under the town position
   (`FUN_1409b2ab0`, a ray from 1000 above), else the position. So the Hub, whose gate set holds only its two `Defensive Gate IV`, gets a point beyond one of
   them while it has a door, else its town position, and Skinhouse HQ, which has no gateway building (its first wall with an interior, a `Defensive Wall IV` 3700 from its centre, is none), takes the gateless branch
   (**Verified**, the data).
@@ -930,7 +952,7 @@ turret finder uses it so far (the others read the squad's home, which a player s
   #1399 with the Hub's two gates stood up by The Hub Re-Established's residents, `gatecode0` 1 on both): they label [1, 0] with both origins in region 1, so the
   point is beyond the first, not the town position inside the walls (where 273 would lift the intruders 274 drops).
   Meitou: `TownExit` (Town +0x38 and +0x290 alike: the patrols, the intruder errand 274, the travel rows 53 / 130, the war point and the homeward walks; placed towns by
-  their level buildings in list order, a player town by its complete sites; a gate's own code and door markers from the last labelling that listed it (`IGateRegions.SidesOf`), unknown counting as outside; engine
+  their level buildings in list order, a player town by its sites built or not, ruins left out (one being rebuilt too: engine choice); a gate's own code and door markers from the last labelling that listed it (`IGateRegions.SidesOf`), unknown counting as outside; engine
   readings: list order for the set's, the town position for the door point of a town without gates, and an unlisted gate's point 200 beyond its origin away from the town position).
   The move: `CharMovement::setPatrolInput` (`FUN_14065eaa0`, vtable +0xa0) in mode 3 (a `PatrolInfo` with a biome group) draws the point
   above and sends the character to it exactly; it redraws (up to 10 times) only a point whose ground is present and below 95 when the
@@ -1016,7 +1038,9 @@ to now + 6 h and, only if the faction has no active campaign and no pending requ
   target's level (+0x388, the save's `plevel`, below) ≥ `target tech level >=` ("-below town level"); now > last start + `repeat limit` × 24 h; world states and special leader (below); d = XZ
   distance from the faction's nearest own town to the target: f = 1 when `range far` ≤ 0 or d ≤ near × 10, 0 beyond far × 10, else
   linear from 1 to 0 between; f × `raidFrequencyMult` unless `ignores chance mults`; c = `chance per day` × 0.25 × f (**Verified**).
-- Target (`CampaignData::vfunc_0`): only towns of the player faction, those in the faction's `biomes` (BIOME_GROUP), else any player town;
+- Target (`CampaignData::vfunc_0`): only towns of the player faction (the faction's own town list, else `FUN_140928d60`: every town of the
+  town list whose faction is the player's; by faction, not kind, so a level town whose faction is the player's is one; **Verified** by
+  disassembly, GOG 1.0.68), those in the faction's `biomes` (BIOME_GROUP), else any player town;
   dropped when Town slot 70 is false, when the town has hostile occupiers (+0x128) and the campaign is not hostile, or in the faction's `no-go zones`
   unless `ignores nogo zones`. Slot 70 (`FUN_140929eb0`, **Verified**; the zone flag `FUN_140a09360` is read as loaded, **Observed**): the town's zone list has a loaded zone (else the zone at
   the town's cell), and, for a town whose faction is the player's, some member of the faction's loaded platoons has this town as its current town (Character slot 15 `FUN_1405c89b0`: the
@@ -1024,8 +1048,17 @@ to now + 6 h and, only if the faction has no active campaign and no pending requ
   passes. So rolls (and redirects) only aim at a player town the player is at. Meitou: `TownActive`, the AI's `TownAt` (nearest town whose radius holds the character) for each
   player character, no zone test for a player town (its zone list is not modelled; the character keeps its own zone loaded). +0x128 is the count of the town's
   occupier set (+0x118, filled by [Package_OccupyTown](ai.md#package-classes); **Verified**: the town panel's "Hostile Occupiers:" line, `FUN_140922e60`).
-- Player town level (+0x388, `FUN_14048c200`, **Verified** by code; 0 for a new outpost; recomputed when towns merge, `FUN_140931840`, and in `FUN_1404d1870`). Placement-time reassessment merges overlapping same-owner towns: the larger-radius town survives (ties keep the reassessed one) and receives the other town's buildings (`FUN_14054d080`, `FUN_140931840`, `FUN_140927060`):
-  over the town's player buildings H = with an interior (Building +0x1f0) that are neither parts nor gateways, T = turrets (BF 12), G = gates (BF 21), R = the
+- Meitou (`PopulationSystem`: `EnemyTowns`, `OfPlayerFaction`, `LevelOf`, `TownLevels`): the player's outposts and the placed towns whose faction is
+  the player's are its towns in the target, gone, redirect and level tests and the dialogue target. An outpost's level is worked out live; a
+  placed town's is its saved `plevel`, recalculated at the close of build mode (`BuildModeClosed`) over its level buildings the player's faction
+  owns and the player's finished buildings within its radius. Its twin ([player-faction towns](#player-faction-towns)) is the same
+  town: it has the placed town's level, and the town lists take the placed one.
+- Player town level (+0x388, `FUN_14048c200`, **Verified** by code; 0 for a new outpost; recomputed when towns merge, `FUN_140931840`, and at
+  the close of build mode, `FUN_1404d1870`: for the town nearest the camera focus (GameWorld +0x580) at any distance whose faction is the
+  player's or whose purchase flag +0x3d0 is set, `FUN_140927e40` with 1e8; **Verified** by disassembly). Every town's state saves it as `plevel`
+  and a load reads it when present (`FUN_140376b80`, `FUN_1403715c0`), so a level town keeps its level until the next recalculation. Placement-time reassessment merges overlapping same-owner towns: the larger-radius town survives (ties keep the reassessed one) and receives the other town's buildings (`FUN_14054d080`, `FUN_140931840`, `FUN_140927060`):
+  over the player-faction buildings of a building query at the town (its filter keeps a building of the player's faction that the town's
+  area test passes, **Observed**) H = with an interior (Building +0x1f0) that are neither parts nor gateways, T = turrets (BF 12), G = gates (BF 21), R = the
   highest research functionality `tech level` (BF 3). 1 when R > 1, H > 1, G > 0 or T > 3; with G > 0, 2 when R > 3, H > 4 or T > 4, 3 when R > 3, H > 4 and T > 6. Sources: own towns except nests (and, for
   factions with `fundamental type` 1 or `offers bounties`, villages, points of interest, prisons, slave camps); the first source in list
   order with one of its 5 nearest candidates within `range far` is the home (**Observed**).
@@ -1047,7 +1080,7 @@ override`) whose faction is the player's ally (allied flag or relation ≥ 50) i
 state change. Drafted and new platoons stay kept while the campaign is not ended (`FUN_1407ec570`).
 
 **Requests** (`FUN_1409c9410`): victory/loss trigger rolls, retries, ally help and DIALOGUE_LINE `trigger campaign` (to the speaker's
-faction; target: talking to the player's side, the player-faction town nearest the speaker (XZ, nests excluded, `FUN_140927bb0`),
+faction; target: talking to the player's side, the player-faction town nearest the speaker (XZ, nests excluded, `FUN_140927bb0`; any kind of town, **Verified**),
 and nothing is queued when the player owns none, so a homeless player gets no dialogue campaign, e.g. no crab tournament; another party:
 its platoon's ownerships' town (`FUN_1407956a0` +0x30, none included: it wins); a line with no or an unresolvable target: the speaker's current town, speaker +0x1a0 → +0x88 (**Verified** that it is the default, set first and replaced only when the target resolves as a character or squad;
 that +0x88 is the current town **Observed**, as `FUN_14028a3f0` reads it); Meitou `TriggerFromDialogue`) queue a campaign with a due time, target, home and
@@ -1055,8 +1088,8 @@ target faction. A weighted list [v0, v1, v2] fires one entry when uniform[0,100)
 (**Verified** for dialogue by disassembly, **Observed** for the rest). `faction override` hands the request to that faction; a duplicate
 (same campaign and target) pending is dropped, and an active one too unless the caller's flag is set, which a handed-over request always loses (**Verified**, `FUN_1409c9410`). A request the faction queued itself walks that faction's active campaigns in order, dropped at the first whose `trig` byte is already set, each before it having got it set meanwhile. Due requests check only world states and the leader (no chance, range, cooldown
 or population); a failed start retries each run; a gone target is redirected or delayed 5-10 h; delays and starts share one counter (+0x58, **Verified**, `FUN_1409cb310`): a delay drops the request when the counter is then above 10, a start when it is then above 100 (101 start tries when never delayed)
-(the 5-10 h delay is **Observed**). Gone (**Verified**, `FUN_1409cb310`): the town does not resolve, or it is a player town that has occupiers while the
-campaign is not hostile, or that is not active (slot 70); a redirected request does nothing more that run and starts at the next. Requests can aim at NPC towns. A requested campaign joins the receiving faction's list for good.
+(the 5-10 h delay is **Observed**). Gone (**Verified**, `FUN_1409cb310`): the town does not resolve, or its faction is the player's (Faction +0x250, any kind of town) and it has
+occupiers while the campaign is not hostile, or it is not active (slot 70); a redirected request does nothing more that run and starts at the next. Requests can aim at NPC towns. A requested campaign joins the receiving faction's list for good.
 
 **Phases** (`CampaignInstance::vfunc_10`, every war-manager run, loaded or not; times are game hours since the phase began):
 - Any phase but ended: the leader platoon loaded with every member down → defeat.
@@ -1095,12 +1128,18 @@ campaign is not hostile, or that is not active (slot 70); a redirected request d
   `clears existing jobs` (the leader's `retreat AI`: Retreat and refresh (5) in 115 records, Casual (19), Cannibal (13) and Normal (11) Raid Retreat (1),
   parents counted; the 13 ally defences also set `retreat AI others`; the `pt2` "Loot food then run away (non violent)" is signal 0, so a 24 h
   `Contract_Timed`; **Verified** by record dump, base files merged with inheritance). Goals (**Observed**, data): pt1 leader 215 TRAVEL_TO_TARGET_PACKAGE, 143, 129 MAKE_ANNOUNCEMENT_FAST; pt1
-  others 215, 15; pt2 16 (attack enemies), 15, 216, 270, 276 or 131; cannibal 216, 254, 270.
+  others 215, 15; the leader package's Squad list is 141 follow leader, 45, 58, and its Leader list is the effective leader's, the stored leader's or
+  not (**Verified**: the original's role lists and scores read with the Kenshi harness's `plans` on a squad given the package); pt2 16 (attack enemies), 15, 216, 270, 276 or 131; cannibal 216, 254, 270.
   - Phase 1 has no approach of its own: the members stand where the package change finds them (the leader within 0.8 × radius) and only their goals
     take them in: 216 to a house of the target town, an outpost's too ([216](ai-tasks.md#town-goals)), 270 to a gate or wall, 276 to a cage, 131 to a
     store, 254 to a downed one, 16 and 15 at what they sense (1500 × the race's `vision range mult`, [perception](perception.md)). With none of them a
     member has only 14 and 32, and an NPC's default task is empty, so it stands (**Observed**, from the rows and [precedence](ai-tasks.md#precedence)).
     A reassessed outpost's radius is max(1250, farthest building + 200), so its stop line is at least 1000 from the centre.
+    Members standing in deep water plan none of them. **Verified** in the original 1.0.65 with the [Kenshi harness](../../tools/KenshiHarness/README.md)
+    (`plans --plan`, `track`) on #1682's feedback save, which Meitou wrote: a Fishmen Coast Raid on an outpost whose only gate stands on the shoreline,
+    its point outside the gates in the sea. At about 55 under the water there (state 3), the leader's 216, 270, 16, 15 and 276 got plan 0, and none of the 76
+    members moved during the run. Meitou does the same headless. **Observed**: two causes from the rows. Rows 4, 262 and 6 need `!me swim`, which no row
+    provides, and these Fishmen carry no weapon, so 216's list B (state 5) does not hold.
   - Kidnapping (**Verified**, data query of the install's AI_PACKAGE records for task enum 254 "Find and kidnap (with cages) urgent"; 132 and 246 are in no
     base package): the leader goal list of `Cannibal Raid Retreat` (the `retreat AI leader` of "BASE Basic Invasion", "slave raider silent", its
     "non slave trade" copy and "BASE- standard cannibal raid"), `Cannibal raid assault town` (the pt2 leader of the cannibal raid), `Cannibals at home`, the squad
@@ -1120,6 +1159,11 @@ campaign is not hostile, or that is not active (slot 70); a redirected request d
     goes to phase 2 (time stamped, `+0xc0` = 2) at 3 carriers or when the stamp's age in clock hours x 60 is above 15 (strictly; hours **Observed**). Meitou `PopulationCampaigns.CannibalsLoaded`.
   - Dialogue (`FUN_140680560`, **Verified**): DA 37 sets phase 1 (2 without a pt2 leader package), DA 38 phase 2, DA 39 phase 3, which no
     phase handles (only a leader wipe ends it; the data never uses DA 39).
+  - Attacked on the march (`FUN_140999c30`, from `AI::underMeleeAttack` with the victim's fight off and the shot handler with its fight off and
+    not getting up, [being targeted](combat.md#fight-lifecycle-and-orders); **Verified**, decompile): when the victim's platoon's campaign is in
+    phase 0, its target is a town, the attacker's [status town](carry-loot.md#the-status-town) is that town and the attacker is of the town's
+    faction, the campaign goes to phase 1 (2 without a pt2 leader package) as DA 37 does. So a target town's turrets, archers or fighters start
+    a gathering raid early. Meitou `PopulationSystem.MarcherAttacked`.
 - Moving: unloaded, the leader travels to the target (TRAVEL_TARGET) and the others head for the target town too (TRAVEL_TARGET_FAST): both jobs read
   `FUN_140269cd0`, which with an override returns its mission town, and the war classes' start sets that to the campaign's target for every platoon
   (**Observed**: both links **Verified**, the unloaded update's own call is upstream's reading, not reopened); speeds as the unloaded step above.
@@ -1132,8 +1176,9 @@ campaign is not hostile, or that is not active (slot 70); a redirected request d
   leader. Its update: the destination is the platoon's package target turned into a position (`FUN_14079d390`): a hand that resolves gives the resolved
   object's position, only an unset or unresolved one the point stored beside it; the character is ordered there. Outside a campaign the speed mode is the
   package's (+0x18), else the task's own. In a campaign without a leader character: speed mode 1. With one: 100 or more from the destination JOG
-  (mode 1); nearer, a straight move at it at the campaign leader's current speed (× 0.9 under 70). The campaign leader (the leader platoon's squad
-  leader, else its first living uncaged member in a loaded zone; CampaignInstance slot 5) uses `travel speed loaded` while every intact platoon (loaded,
+  (mode 1); nearer, a straight move at it at the campaign leader's current speed (× 0.9 under 70). The campaign leader (CampaignInstance slot 5 `FUN_140285820`, **Verified**: the leader platoon's
+  effective leader `FUN_140792b90`, its squad leader while not down and out of bed and cage, else the cached backup, else its first member not down in a
+  loaded zone) uses `travel speed loaded` while every intact platoon (loaded,
   or unloaded on job 5/6) is within 6000 of the leader platoon (`FUN_1409c3910`; a loaded platoon whose members are all down, Platoon vfunc 0x30
   `FUN_140998b00` on the `Platoon` vtable `0x141718808` (its RTTI in the exe; `0x1416e2e08` is `ActivePlatoon`, the +0x1d8 part), does not count; off screen the job is the campaign's slot 12 `FUN_1409d4cc0`, which
   `FUN_1407ee790` asks first, so 5 for the lead platoon and 6 for the others, and loading drops the off-screen part, +0x1e0, `FUN_1407ebdf0`;
@@ -1143,7 +1188,10 @@ campaign is not hostile, or that is not active (slot 70); a redirected request d
   The campaign leader's package target is the campaign's town, so it walks to the town's waypoint point (Town vfunc 0x38, `FUN_140927120`, cached
   on a timer, [the town waypoint](#off-screen-world)): for a town with gates 200 outward through the first entry of its gate set that is a gate outside the walls or a
   wall with an interior (vfunc 0x290 with 200, `TownExit`), else 3 × (A − B) beyond the first door of the building `FUN_1409b2ab0` finds at the town's position,
-  else the town's position. A follower platoon's mission target is
+  else the town's position. 131 reads the same point and holds within 250 of it, so coming from inside the town the leader stops at the gate and announces there.
+  **Verified** in the original 1.0.65 with the [Kenshi harness](../../tools/KenshiHarness/README.md) on #1735's feedback save (a Western Hive "Merchant Hive visit
+  (materials)" at the player's outpost, its only gateway an unfinished Defensive Gate II at about -41610,54947, the caravan in the town south of it): the Hive
+  Caravan Boss walked under goal 129 with act 215 to about -41601,54932 and announced there; Meitou headless, -41606,54928. A follower platoon's mission target is
   the leader platoon's own hand with a zero point (`FUN_1409d5020`), which the war class's mission-target slot pairs with its trail point
   (`FUN_14028fb10`); the hand resolver (`FUN_140284510`) finds a kind-0x22 hand through the platoon list and refuses a platoon for kind 1
   (**Verified**). The war start copies that hand once, and the platoon is not saved with it: a load runs the start again (`FUN_140272c20` installs the
@@ -1151,25 +1199,41 @@ campaign is not hostile, or that is not active (slot 70); a redirected request d
   `FUN_14028fb10` only for kind 1) is clear, so the hand is looked up as a town (`FUN_140792980`, the towns' list) and none is found; with its finished
   test false its 215 is never dropped. Where a hand no longer resolves, campaign slot 21 (`FUN_1409d5990`) gives the point: without a current lead
   the asker's own position, for the lead the campaign target's point (`FUN_1409b65d0`), else its trail point (its own position on an empty trail)
-  (**Verified**). Meitou (`AiSystem.ActFormation`, `MissionFormation`): the lead platoon's members walk to the target town's own point (a nest's centre),
+  (**Verified**). Meitou (`AiSystem.ActFormation`, `MissionFormation`; the campaign leader is `MissionFormation.LeaderOf`, also 215's finished test
+  `TaskFinished.LeadsCampaign`, #1702): the lead platoon's members walk to the target town's own point (a nest's centre),
   the others to the lead platoon's position (`Platoon.Position`, one look old), the fallback as above (`PopulationSystem.TrailAim`); a member's pace
   inside 100 is capped by `CharacterCold.PaceCap` = the campaign leader's last velocity, × 0.9 under 70, only while 215 runs (reading the speed value as
   the velocity is an engine reading). Off screen the leader travels to the target and the followers to their trail points (`MoveCampaigns`; the
   trail point is measured from the trail's newest point and stops at its oldest).
-- Announcement (task 129 `Task_MakeAnnouncement` in the pt1 leader package, update `FUN_140355770`, **Verified**): 129 needs the leader not down (!101)
+- Announcement (task 129 `Task_MakeAnnouncement` in the pt1 leader package, update `FUN_140355770`, **Verified**): 129 needs the leader not down (!101:
+  the platoon's stored leader +0xa0 is unset, carried or ragdolled (`FUN_1407d1440`), unconscious, dead or crippled, `FUN_140997c70`, **Verified**; so
+  one standing in for it never announces; **Verified** in the original with the Kenshi harness: the stand-in's 129 scores 1.0 with no plan while
+  the leader rides awake on a squad mate, so the raid waits; Meitou's fix puts him down, [carry](carry-loot.md), #1702)
   and at the package target (131 `atPackageTarget`, [TaskData](ai-tasks.md)); list A is 76 `isMessageDelivered` ([StateType ids](ai-tasks.md#statetype-ids)).
   Each run's first update posts "{1} has arrived at {2}" for a town target (its +0x7a; a new run is a new task, so a repeat posts it again). With the
   leader within 2500 of the camera and a target-faction member within 2500 of it (`FUN_140354990`), `dialog announcement` fires as event 2
-  ANNOUNCEMENT with no target (`FUN_140685750`) and sets +0x78. While +0x78 is set the update waits for the conversation's end (+0x79,
+  ANNOUNCEMENT with no target (`FUN_140685750`; its start cuts the camera to the leader, [dialogue](dialogue.md#ambient-conversations)) and sets +0x78. While +0x78 is set the update waits for the conversation's end (+0x79,
   `FUN_140671c60`); then with `FUN_140673830(dialogue, 2)` true the run is finished (slot 4 `FUN_140333f60`) and the plan step ends it, else +0x78
-  is cleared and it announces again. A fresh 129 never passes the scorer's done test (slot 4 false), so it is planned again and repeats while the
-  leader stands at the target and the conditions hold.
+  is cleared and it announces again. A fresh 129 never passes the scorer's done test (slot 4 false), so it can be planned again.
+  **Observed** (Kenshi harness, 1.0.65, issue #1735's save: a Western Hive materials caravan at the player's outpost, camera on its leader; three
+  talks ending in the trade reply, one run left alone): once delivered the leader did not announce again; its goal turned 128 Retreating
+  (phase 2, the retreat package) 9 to 44 frames after the reply, and left alone after "Why are you ignoring us, no-hives?", the chain's last
+  lines ("We hope you don't starve...", none with an effect) going on while it retreated; the war manager's cursor lapped 103 factions there (one
+  a frame). What keeps a fresh 129 from announcing first is not worked out. Meitou, whose think takes 129 up anew within ticks, keeps that
+  outcome: an announcement asked while the campaign has left phase 0
+  for a phase with a package of its own, or waits in phase 0 with its lead platoon arrived and the leader's message delivered, is not said, so
+  the war manager's next turn ends the wait (`PopulationSystem.AnnouncementOver`).
 - **The phase-0 wait** (`FUN_1409c70f0`, **Verified**): with a `dialog announcement` (`FUN_1409c6fc0`) the campaign stays in phase 0 until the lead
   platoon's effective leader (`FUN_14079aea0`) exists and `FUN_140673830(its dialogue, 2)` is true, with no time limit and no "has arrived" line of its
   own; an unloaded leader platoon resolves no leader character (**Observed**), so it waits. So a talk with the leader holds phase 0 until it ends.
+  Platoon slot 25 (`FUN_1409c4570`) sets a phase-0 campaign of the platoon to phase 2, its phase start now; the conversation end's call
+  (`FUN_140674830`, events 1 and 2) goes through slot 22 of the object at the speaker's ActivePlatoon `+0x78`, which is `FUN_1407f22f0`
+  (returns null) in 1.0.68's `Platoon` vtable (**Observed**: that object is a `Platoon` by RTTI in 1.0.65 with `kh peek`; `FUN_140791b10`'s
+  return is not in the decompile).
   Without an announcement the war manager posts the line itself and moves on, unless `FUN_140672a30(the leader's dialogue, 2)` (its +0x1a0 entry
   for event 2) is set. Meitou: `AiSystem.ActAnnounce` / `SendAnnouncements` -> `PopulationSystem.Announce`, `TaskFinished.AnnouncementOver`,
-  `PopulationSystem.LeaderDelivered`; the no-announcement branch's +0x1a0 test is not built. Talking to a campaign member (event 1) is refused without a pending `interrupt`.
+  `PopulationSystem.LeaderDelivered`; the no-announcement branch's +0x1a0 test is not built. A campaign member is talked to
+  (event 1) like any NPC; without a pending `interrupt` only a talker in a campaign is refused ([firing an event](dialogue.md#firing-an-event)).
   "Invasion with demands" (data): the announcement sets the negotiation as `interrupt`; paying 2000 (DA 8 + DA 38) retreats and requests it
   again in 42-56 h; refusing is DA 37 (attack); stabbing the speaker is DA 21 + DA 38 and the "EXTRA ANGRY" campaign in 20-50 h.
 
@@ -1201,7 +1265,7 @@ every message {1} is the campaign's name and {2} the target town's (the cancel m
 - Nest respawn delay after "wiped out", the default of `DAT_142133588` (the Number of nests multiplier option; **Unknown**, the exe image holds zeros there), the rule that makes `TownPopulationManager::vfunc_4`
   declare a town wiped out (**Observed** gates: roaming pool cap <= 3 and <= 25 roaming members).
 - Campaigns: TownBase slots 92 / 96, the disabled-town flag, what besides the two calls recomputes the town level,
-  the "fought a player squad" test, the A* road cost, `Platoon::vfunc_25` (sends phase 0 to 2), whether spawned campaign squads are `persistent`.
+  the "fought a player squad" test, the A* road cost, whether spawned campaign squads are `persistent`.
 - Unique characters: the `Character +0x279 & 7` gate and the 0.1 roll against a town list at platoon unload, platoon +0xac, the unit of
   `replacement time` (constant 2618.18 from `FUN_14066cd50`), UNIQUE_SQUAD_TEMPLATE `persistent` use,
   the polarity of the import handle test; other readers of `unique` (`FUN_14067b070` dialogue conditions, `FUN_1407609e0` / `FUN_140761550`) not opened.

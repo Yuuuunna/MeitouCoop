@@ -24,7 +24,7 @@ public sealed partial class TradeSystem
         Market Market(World world) => owner.Market(world);
         CharacterId _customer = CharacterId.None, _trader = CharacterId.None;
         int _customerFaction = -1;
-        bool _open, _attributed;
+        bool _open, _attributed, _holdsCustomer;
         TradeSession _session = new();
         /// <summary>
         /// This interaction's paid held-item deal, reported after its goods land.
@@ -52,6 +52,9 @@ public sealed partial class TradeSystem
                     break;
                 case CloseTrade:
                     Close(world);
+                    break;
+                case SelectCommand select when _open:
+                    if (SelectsPlayerCharacter(world, select)) _holdsCustomer = false;
                     break;
                 case BuyItem buy when _open:
                     if (command.Issuer is not null && buy.Quantity <= 0) return;
@@ -127,6 +130,7 @@ public sealed partial class TradeSystem
             if (stand) TaskStart.Stand(world.Characters, slot);
             owner.PrepareView(world, shop!);
             _open = true;
+            _holdsCustomer = true;
             RefreshView(world);
         }
 
@@ -161,6 +165,7 @@ public sealed partial class TradeSystem
             _customer = _trader = CharacterId.None;
             _customerFaction = -1;
             _open = false;
+            _holdsCustomer = false;
             _attributed = false;
             View = null;
             _authorization = null;
@@ -222,8 +227,14 @@ public sealed partial class TradeSystem
 
         internal bool TradesWith(World world, Squad squad) => !_customer.IsNone && world.Characters.TryResolveNext(_trader, out int t) && world.Characters.Cold(t)!.SquadId == squad.Id;
 
+        static bool SelectsPlayerCharacter(World world, SelectCommand select) => select.Characters.Any(id =>
+            world.Characters.TryResolveNext(id, out int c)
+            && world.Characters.Cold(c) is { IsPlayer: true, Medical: not { Dead: true } } cold
+            && !world.Squads.IsIndependent(cold.SquadId));
+
         bool FollowSelection(World world)
         {
+            if (_holdsCustomer) return true;
             var selection = Player(world).Selection;
             if (selection.Count == 0 || selection.Contains(_customer)) return true;
             if (!world.Characters.TryResolveNext(_trader, out int t)) return false;
@@ -576,7 +587,8 @@ public sealed partial class TradeSystem
         {
             var cold = world.Characters.Cold(seller)!;
             float p = FenceOdds(world, cold.Stats?[StatsEnumerated.Thieving] ?? 0, item, seller, trader, shopSquad, terms);
-            bool caught = p < 1 && Rng.Float(Rng.Hash(world.Seed, Rng.Key(world.Characters.IdOf(seller)), RngPurpose.Trade, (ulong)world.Tick)) >= p;
+            ulong counter = Crimes?.DrawCounter(world) ?? (ulong)world.Tick;
+            bool caught = p < 1 && Rng.Float(Rng.Hash(world.Seed, Rng.Key(world.Characters.IdOf(seller)), RngPurpose.Trade, counter)) >= p;
 
             // The seller trains thievery whenever the odds are below 0.98 (<c>FUN_140793770</c>): 5 x 2 for a fence that works, 20 x 2 for one that is
             // caught.
@@ -698,6 +710,7 @@ public sealed partial class TradeSystem
                     MaxCharges = item.MaxCharges,
                     StolenFrom = stolen ? item.StolenFrom : -1,
                     StolenOwner = stolen ? world.ShownOwnerNameOf(item.Owner, ShownPlace.Tooltip) : null,
+                    Uniform = item.Uniform,
                     ModTag = item.ModTag,
                     FenceChance = odds is { } shown ? Math.Clamp(shown, 0, 1) : null,
                     FenceOdds = odds is < 1 ? Math.Max(odds.Value, 0) : null,
@@ -734,6 +747,7 @@ public sealed partial class TradeSystem
             {
                 Held = held,
                 GoodsOf = goodsOf,
+                HoldsCustomer = _holdsCustomer,
                 SessionId = SessionId,
                 FundsVisible = CanReadFunds(world),
                 CanSpendFunds = CanSpend(world),

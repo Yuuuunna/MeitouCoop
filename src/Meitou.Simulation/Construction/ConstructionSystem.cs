@@ -293,9 +293,9 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
                     return OrderCheck.Blocked(refusal); // the builder says it (a bark), as the task's first update does
                 return Able(cold) ? OrderCheck.Run : OrderCheck.Blocked();
             default:
-                if (reg.Find(id)is not { NeedsWork: true } site || !MayBuild(world, cold, site))
+                if (reg.Find(id) is not { NeedsWork: true } site || !MayBuild(world, cold, site))
                     return OrderCheck.Gone;
-                return Able(cold) && HasWorkingArm(cold) ? OrderCheck.Run : OrderCheck.Blocked();
+                return Able(cold) && HasWorkingArm(cold) && !NoRoomToFetch(world, slot, cold, site) ? OrderCheck.Run : OrderCheck.Blocked();
         }
     }
 
@@ -1009,6 +1009,19 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
             or (byte)CharacterTask.FetchMaterials;
 
     /// <summary>
+    /// The character's running build work (building, fetching or delivering, not dismantling) is for a site that still needs work and takes
+    /// <paramref name="record"/>: a unit of it it carries goes with it to the site, owed or not (another builder may have brought the last one),
+    /// until the work ends (<see cref="World.KeepMaterialsFix"/>).
+    /// </summary>
+    internal static bool BuildsWith(World world, int slot, string record)
+    {
+        byte task = world.Characters.Next[slot].Task;
+        if (!IsWork(task) || task == (byte)CharacterTask.Dismantle || world.Characters.Cold(slot)?.BuildSite is not { } id) return false;
+
+        return Root(world.Buildings, world.Buildings.Find(id)) is { NeedsWork: true } site && Array.Exists(site.Materials, m => m.Item == record);
+    }
+
+    /// <summary>
     /// A character that can work a site: awake, not carried. Carrying someone is no gate: rows 2, 95 and 96 need nothing of it (docs/game/ai-tasks.md
     /// "Planner"; #361). A fight is none either: an order's new task ends it (<see cref="TaskStart.Start"/>; docs/game/combat.md "Fight lifecycle and
     /// orders"), and a fight that starts ends the work the same way. Nor is a cage: rows 2, 95, 96 and 125 do not register the imprisoned or chained
@@ -1077,14 +1090,17 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     }
 
     /// <summary>
-    /// The height of the floor a site belongs to: a <c>ceiling placement</c> site's is the floor under it (it hangs from the ceiling, and the
-    /// original's same-floor test passes its builder whatever the height, #592), any other's its own.
+    /// The height of the floor a site belongs to: inside a building, and for a <c>ceiling placement</c> site anywhere, the floor under it (a lamp
+    /// hangs from the ceiling, #592, and a piece placed on a wall's face hangs where it was put; the original's same-floor test passes their builder
+    /// whatever the height); any other site's its own height. The room map's floor counts only when it lies under the site: a piece hung high on a
+    /// wall can carry the number of the floor above it, whose slab is over the piece; so does the navmesh's (<see cref="SiteReach.FloorAt"/>).
     /// </summary>
     float FloorHeight(World world, BuildSite site)
     {
         var at = site.Position;
-        if (Data(site.Record) is not { CeilingPlacement: true }) return at.Y;
-        return world.Sight.FloorHeightOf(site) ?? world.Walkability.GroundHeight(at.X, at.Z, at.Y);
+        if (!SiteReach.InBuilding(site) && Data(site.Record) is not { CeilingPlacement: true }) return at.Y;
+
+        return world.Sight.FloorHeightOf(site) is { } floor && floor <= at.Y ? floor : SiteReach.FloorAt(world.Walkability, at);
     }
 
     /// <summary>
@@ -1138,7 +1154,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         if (Root(world.Buildings, site) is not { Stalled: true } root || Carries(cold, root) || Source(world, slot, cold, root) is not { } source)
             return false;
 
-        Fetch(world, slot, cold, source);
+        FetchOrMakeRoom(world, slot, cold, source);
         return true;
     }
 
@@ -1460,7 +1476,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
                 TaskStart.Step(table, slot, CharacterTask.DeliverMaterials);
                 cold.BuildBar = 0;
             }
-            else if (Source(world, slot, cold, site) is { } source) Fetch(world, slot, cold, source);
+            else if (Source(world, slot, cold, site) is { } source) FetchOrMakeRoom(world, slot, cold, source);
             else End(world, slot);
             return;
         }
@@ -1855,7 +1871,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     {
         ClearFetch(cold);
         if (!site.Stalled || Carries(cold, site)) BackToSite(world.Characters, slot, cold);
-        else if (Source(world, slot, cold, site) is { } source) Fetch(world, slot, cold, source);
+        else if (Source(world, slot, cold, site) is { } source) FetchOrMakeRoom(world, slot, cold, source);
         else End(world, slot);
     }
 
@@ -1888,10 +1904,65 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
             }
         }
 
-        if (taken > 0)
-            BackToSite(table, slot, cold);
-        else
-            End(world, slot);
+        if (taken > 0) BackToSite(table, slot, cold);
+        else if (cold.FetchRecord is { } wanted && !HasRoom(cold, wanted)) NoRoom(world, slot, cold);
+        else End(world, slot);
+    }
+
+    /// <summary>
+    /// Sends a builder for a material when a unit of it fits its inventory or backpack: 247 Collecting resource needs state 82
+    /// <c>gotInventoryRoomForResources</c>, which no row provides, so without room the plan fails (docs/game/buildings-production.md "Material
+    /// delivery"); then <see cref="NoRoom"/>.
+    /// </summary>
+    void FetchOrMakeRoom(World world, int slot, CharacterCold cold, MaterialSource source)
+    {
+        if (HasRoom(cold, source.Record)) Fetch(world, slot, cold, source);
+        else NoRoom(world, slot, cold);
+    }
+
+    /// <summary>
+    /// Whether a unit of <paramref name="record"/> fits the character's inventory or backpack (state 82 <c>FUN_14059bd80</c>, <b>Verified</b>; of a
+    /// storage, the engine reading of <c>AiSystem</c>'s 82: the record fetched).
+    /// </summary>
+    bool HasRoom(CharacterCold cold, string record) =>
+        cold.Inventory is { } inv && _items.Create(record, 1) is { } one && inv.HasRoomFor(one);
+
+    /// <summary>
+    /// A builder's plan for <paramref name="site"/> fails on state 82: the site is stalled, the builder carries nothing it still needs, and a
+    /// source has a material no unit of which fits its inventory or backpack (<see cref="HasRoom"/>). False when no source is found (another
+    /// failure, <see cref="WeighSite"/>).
+    /// </summary>
+    internal bool NoRoomToFetch(World world, int slot, CharacterCold cold, BuildSite site) =>
+        Root(world.Buildings, site) is { Stalled: true } root && !Carries(cold, root) && Source(world, slot, cold, root) is { } source
+            && !HasRoom(cold, source.Record);
+
+    /// <summary>
+    /// Whether row 125's plan on the engineer finder's pick can be made: a pick whose plan fails on state 82 (<see cref="NoRoomToFetch"/>)
+    /// fails the job, which the pick passes over for the next candidate (<c>FUN_14050df10</c>, docs/game/ai-tasks.md "Pick"); the finder is not
+    /// asked for another site. With <see cref="World.KeepMaterialsFix"/> the job runs when the builder can make room first
+    /// (<see cref="Production.ProductionSystem.CanMakeRoom"/>).
+    /// </summary>
+    internal bool EngineerPlans(World world, int slot, EngineerTarget pick)
+    {
+        var cold = world.Characters.Cold(slot)!;
+        if (pick.Site is not { } site || !NoRoomToFetch(world, slot, cold, site)) return true;
+
+        return world.KeepMaterialsFix && world.SystemOf<Production.ProductionSystem>()?.CanMakeRoom(world, slot) == true;
+    }
+
+    /// <summary>
+    /// A builder with no room for the material it needs: the plan fails and the work ends, so the job pass takes its next job (an order stays
+    /// queued, <see cref="IOrderOwner.CanRun"/>). With <see cref="World.KeepMaterialsFix"/>, on the builder job, it first ditches resources into a
+    /// storage when its squad's Ditch items is on and a storage near takes some (<see cref="Production.ProductionSystem.MakeRoom"/>), the builder
+    /// job going on through the trip.
+    /// </summary>
+    void NoRoom(World world, int slot, CharacterCold cold)
+    {
+        bool job = cold.Running is { Source: TaskSource.Job, Implicit: false, Row: TaskType.JobBuilder or TaskType.Build } run && run.Job >= 0;
+        var production = world.SystemOf<Production.ProductionSystem>();
+        if (world.KeepMaterialsFix && job && production?.MakeRoom(world, slot, cold.Running!.Job) == true) return;
+
+        End(world, slot);
     }
 
     /// <summary>
@@ -2067,8 +2138,8 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     /// <summary>
     /// The refund (<b>Verified</b>, <c>FUN_14029dc10</c>): each entry with something delivered gives <c>max(1, trunc(U[m, 1) x delivered))</c> units,
     /// m = CONSTANTS <c>min dismantle materials percentage</c> / 100, each a ground item of its own at a random point of the building's bounds.
-    /// Engine choice: the bounds are the square of the footprint radius (at least <see cref="RefundSpread"/>) about the building's position, at its
-    /// height (the host lays dropped items on the ground).
+    /// Engine choice: the bounds are the square of the footprint radius (at least <see cref="RefundSpread"/>) about the building's position; each
+    /// item lies at the navmesh's or terrain's height at its point (<b>Observed</b>; at the building's height a slope's items hung in the air, #1761).
     /// </summary>
     void Refund(World world, BuildSite site)
     {
@@ -2087,7 +2158,9 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
                 ulong stream = 2000 + ((ulong)i << 16) + 2 * (ulong)k;
                 float x = (2 * Rng.Float(Rng.Hash(world.Seed, key, RngPurpose.Build, stream)) - 1) * r;
                 float z = (2 * Rng.Float(Rng.Hash(world.Seed, key, RngPurpose.Build, stream + 1)) - 1) * r;
-                world.GroundItems.Drop(item, site.Position + new Vector3(x, 0, z), 0);
+                var spot = site.Position + new Vector3(x, 0, z);
+                spot.Y = world.Walkability.GroundHeight(spot.X, spot.Z, site.Position.Y);
+                world.GroundItems.Drop(item, spot, 0);
             }
         }
     }
@@ -2117,7 +2190,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     OrderCheck EngineerEntryCheck(World world, int slot, CharacterCold cold)
     {
         if (!Able(cold) || !HasWorkingArm(cold) || CharacterFacts.GettingUp(cold, world.Tick)) return OrderCheck.Blocked();
-        if (EngineerWork(world, slot) is not { } pick) return OrderCheck.Blocked();
+        if (EngineerWork(world, slot) is not { } pick || !EngineerPlans(world, slot, pick)) return OrderCheck.Blocked();
 
         var at = world.Characters.Next[slot].Position;
         return Vector3.DistanceSquared(at, pick.Position) < Production.ProductionSystem.JobRangeSq ? OrderCheck.Run : OrderCheck.Blocked();

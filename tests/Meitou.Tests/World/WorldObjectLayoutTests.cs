@@ -71,8 +71,8 @@ public class WorldObjectLayoutTests
     {
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, $"No Kenshi install configured ({GameInstall.EnvironmentVariable}).");
-        var db = GameDatabase.Load(LoadOrder.BaseGame(install!));
-        var world = WorldLevelData.LoadBaseGame(install!);
+        var db = InstallData.BaseGame!;
+        var world = InstallData.Levels!;
         var towns = new BuildingTowns(db, world);
         int placed = 0, empty = 0, foliage = 0, withDoors = 0, noMaterial = 0;
         var emptyNames = new HashSet<string>();

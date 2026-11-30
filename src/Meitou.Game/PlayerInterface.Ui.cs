@@ -570,6 +570,16 @@ sealed partial class PlayerInterface
     internal bool HasModMapMarkers => _uiHost.HasMapMarkers;
 
     /// <summary>
+    /// Whether a UI extension filters the game's own map markers (<see cref="UiHost.HasMapMarkerFilters"/>).
+    /// </summary>
+    internal bool HasMapMarkerFilters => _uiHost.HasMapMarkerFilters;
+
+    /// <summary>
+    /// The tint a game map marker is drawn in after the extensions' filters, null to hide it (<see cref="UiHost.FilterMapMarker"/>).
+    /// </summary>
+    internal System.Numerics.Vector4? FilterMapMarker(UiMapMarkerAsk ask) => _uiHost.FilterMapMarker(ask);
+
+    /// <summary>
     /// The markers the UI extensions add to the world map (<see cref="UiHost.MapMarkers(UiMapContext, Func{string, bool}, Func{string, string})"/>),
     /// each group checked by <paramref name="knownGroup"/> and each image file judged by <paramref name="imageProblem"/>.
     /// </summary>
@@ -1098,6 +1108,7 @@ sealed partial class PlayerInterface
         ContextMenuWindow.AddContextMenu(controls);
         PlayerBarter.AddControls(controls);
         FeedbackPanel.AddFeedbackButton(controls);
+        MemoryWarning.AddMemoryWarning(controls);
     }
 
     /// <summary>

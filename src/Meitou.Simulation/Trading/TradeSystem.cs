@@ -167,6 +167,10 @@ public sealed record TradeItemView(int Index, string Record, string Name, string
     /// </summary>
     public bool Unique { get; init; }
     /// <summary>
+    /// The faction whose uniform the piece is ("" none; as <see cref="InventoryItemView.Uniform"/>).
+    /// </summary>
+    public string Uniform { get; init; } = "";
+    /// <summary>
     /// How many items a bag holds (-1: not a bag); an empty one's tooltip name ends in " (empty)".
     /// </summary>
     public int BagItems { get; init; } = -1;
@@ -236,6 +240,11 @@ public sealed record TradeView(CharacterId Customer, CharacterId Trader, string 
     /// </summary>
     public IReadOnlyDictionary<CharacterId, IReadOnlyList<TradeItemView>> GoodsOf { get; init; } =
         new Dictionary<CharacterId, IReadOnlyList<TradeItemView>>();
+    /// <summary>
+    /// The player has selected no character since the trade opened: the inventory window shows the customer, not the selection
+    /// (<see cref="TradeSystem"/>'s hold on the customer, #1760).
+    /// </summary>
+    public bool HoldsCustomer { get; init; }
 }
 
 /// <summary>
@@ -462,35 +471,46 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     {
         foreach (var squad in world.Squads.All)
         {
-            if (PlayersSquad(world, squad))
-            {
-                StockFactionShop(world, squad);
-                continue;
-            }
+            if (PlayersSquad(world, squad)) StockFactionShop(world, squad);
+            else StockSquad(world, squad);
 
-            bool living = Living(world, squad);
-            if (squad.Shop is { } open) SettleView(world, open);
+            squad.StockChecked = true;
+        }
+    }
 
-            if (squad.Shop is { Building: not null } && !living)
-            {
-                // Nobody of the squad is left alive: its containers keep the goods, as the original's do (artifacts included).
-                squad.Shop = null;
-                continue;
-            }
+    /// <summary>
+    /// The shop of a squad not of the player's faction: made, refilled when due, given back to its containers, or its home's contents filled.
+    /// </summary>
+    void StockSquad(World world, Squad squad)
+    {
+        bool living = Living(world, squad);
+        if (squad.Shop is { } open) SettleView(world, open);
 
-            if (squad.Shop is { Building: not null } && TemplateOf(squad.TemplateId) is null && !TradesWith(world, squad))
-            {
-                // A housed squad that keeps no shop traded from its home's containers (StockFor) only for that trade; the house filling goes on.
-                squad.Shop = null;
-                continue;
-            }
-            if (squad.Shop is { } shop)
-            {
-                if (world.Tick < shop.NextRestockTick || TemplateOf(squad.TemplateId) is not { } again) continue;
-                Refill(world, squad, shop, again);
-            }
-            else if (living && TemplateOf(squad.TemplateId) is { } template) MakeShop(world, squad, template);
-            else if (squad.HomeBuilding is { } home && HomeTemplateOf(squad.TemplateId) is { } contents && ShopFiller.VendorLinks(contents, FactionRecord(squad.Faction)).Count > 0) FillHome(world, squad, contents, home);
+        if (squad.Shop is { Building: not null } && !living)
+        {
+            // Nobody of the squad is left alive: its containers keep the goods, as the original's do (artifacts included).
+            squad.Shop = null;
+            return;
+        }
+
+        if (squad.Shop is { Building: not null } && TemplateOf(squad.TemplateId) is null && !TradesWith(world, squad))
+        {
+            // A housed squad that keeps no shop traded from its home's containers (StockFor) only for that trade; the house filling goes on.
+            squad.Shop = null;
+            return;
+        }
+
+        if (squad.Shop is { } shop)
+        {
+            if (world.Tick < shop.NextRestockTick || TemplateOf(squad.TemplateId) is not { } again) return;
+
+            Refill(world, squad, shop, again);
+        }
+        else if (living && TemplateOf(squad.TemplateId) is { } template) MakeShop(world, squad, template);
+        else if (squad.HomeBuilding is { } home && HomeTemplateOf(squad.TemplateId) is { } contents
+            && ShopFiller.VendorLinks(contents, FactionRecord(squad.Faction)).Count > 0)
+        {
+            FillHome(world, squad, contents, home);
         }
     }
 
@@ -508,7 +528,7 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     /// Marks the squads whose standing home building a player character is in or on (<see cref="Squad.HomeInteriorShown"/>): the original's interior
     /// view (<c>FUN_1407f7230</c>, every frame over the player's characters, <c>PlayerInterface</c> <c>+0x2b0</c>) builds the interior parts of each
     /// building such a character's location (slot 59) names (<c>FUN_140562540</c>, <c>FUN_140561d10</c>), and they stay until the building unloads.
-    /// Every tick, as the original's every frame.
+    /// Every tick, as the original's every frame; a squad only once a stock pass has looked at it (<see cref="Squad.StockChecked"/>).
     /// </summary>
     void MarkShownHomes(World world)
     {
@@ -517,7 +537,8 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
 
         foreach (var squad in world.Squads.All)
         {
-            if (squad.HomeInteriorShown || squad.HomeBuilding is not { } home || !_playerBuildings.Contains(home.Key)) continue;
+            if (!squad.StockChecked || squad.HomeInteriorShown || squad.HomeBuilding is not { } home || !_playerBuildings.Contains(home.Key))
+                continue;
 
             if (!world.Fixtures.IsDestroyed(home)) squad.HomeInteriorShown = true;
         }

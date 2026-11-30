@@ -487,8 +487,11 @@ sealed class BuildingSync(GameHost host)
             }
             return snapHostsScratch;
         }
+        var plantBoxes = new Building.FarmPlantBoxes(db, host.ActiveGround);
         return new PlacementServices
         {
+            PlantBox = plantBoxes.Of,
+            HasPlantBox = plantBoxes.Has,
             Ground = host.ActiveGround,
             Footprint = footprints.Of,
             CollisionMesh = footprints.Mesh,

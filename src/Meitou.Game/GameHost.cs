@@ -606,6 +606,7 @@ sealed partial class GameHost(
     {
         CreateFeatures();
         Modding.InstallLightingHooks();
+        Modding.InstallCharacterSurfaceHooks();
         ActionLogs.Scope = WorldOptions.ActionLog;
         try
         {
@@ -738,6 +739,7 @@ sealed partial class GameHost(
 
         LocalSession.World.BenchFacingFix = Config.FixBenchFacing;
         LocalSession.World.SeatBedFix = Config.FixSeatBeds;
+        LocalSession.World.WokenCarryFix = Config.FixWokenCarry;
         LocalSession.World.PickUpTheftFix = Config.FixPickUpTheft;
         LocalSession.World.PrisonPoseFix = Config.FixPrisonPose;
         LocalSession.World.CagedAnimalFix = Config.FixCagedAnimals;
@@ -745,8 +747,12 @@ sealed partial class GameHost(
         LocalSession.World.BagSearchFix = Config.FixBagSearch;
         LocalSession.World.MissingMaterialsFix = Config.FixMissingMaterials;
         LocalSession.World.FetchAllFix = Config.FixFetchAll;
+        LocalSession.World.KeepMaterialsFix = Config.FixKeepMaterials;
         LocalSession.World.FreedSlaveFix = Config.FixFreedSlaves;
+        LocalSession.World.SleepersStayFix = Config.FixSleepersStay;
+        LocalSession.World.ResearchOrderFix = Config.FixResearchOrder;
         LocalSession.World.CounterTalk = Config.CounterTalk;
+        LocalSession.World.AnimalsEatLimbs = Config.AnimalsEatLimbs;
         LocalSession.World.TakeIntoBackpack = Config.TakeIntoBackpack;
         LocalSession.World.DropFromLoot = Config.DropFromLoot;
         LocalSession.World.ActionLog = ActionLogs.Log;
@@ -914,9 +920,12 @@ sealed partial class GameHost(
         Player.Floaters = Config.Floaters;
         Player.GreyUnavailableVerbs = Config.GreyUnavailableVerbs;
         Player.FixLockpickLabel = Config.FixLockpickLabel;
+        Player.FixDyingLabel = Config.FixDyingLabel;
         Player.FixBuildingWindowClear = Config.FixBuildingWindowClear;
         Player.FixReplaceTargetWindow = Config.FixReplaceTargetWindow;
         Player.FeedbackButtonInPlay = Config.FeedbackButton;
+        Player.MemoryWarning.GuardActive = () => Gpu.Guard?.Active == true;
+        Player.MemoryWarning.Enabled = Config.MemoryWarning;
         Player.XpLabel = SkillXp.Label(Config, Session.IsRemote ? Session.AuthorityRules : null);
         Player.Frontend.FixLoadButton = Config.FixLoadButton;
         Player.BuildingSelection.DeselectBuildings = Config.DeselectBuildings;
@@ -949,7 +958,7 @@ sealed partial class GameHost(
         Player.Picking.InteriorFaceHit = (origin, direction, distance) => Gpu.Objects?.FaceHit(origin, direction, Interiors.ViewedFloorValue, distance);
         Player.Picking.HasRooms = key => Gpu.Objects?.InteriorFor(key) is not null;
         Player.Picking.SurfaceBelow = Interiors.SurfaceBelow;
-        Player.Picking.ClosedBuildingHit = (origin, direction, distance) => Gpu.Objects?.ClosedBuildingHit(origin, direction, distance);
+        Player.Picking.ClosedBuildingHit = (origin, direction, distance, drawn) => Gpu.Objects?.ClosedBuildingHit(origin, direction, distance, drawn);
         Player.Picking.ShownInteriorHit = (origin, direction, distance) => Gpu.Objects?.ShownInteriorHit(origin, direction, distance);
 
         Player.Floor = (() => Interiors.ViewedFloorValue, Interiors.StepFloor);

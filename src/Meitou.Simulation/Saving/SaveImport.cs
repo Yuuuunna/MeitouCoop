@@ -1,3 +1,4 @@
+using Meitou.Data.World;
 using System.Numerics;
 using Meitou.Data.Fcs;
 using Meitou.Data.Save;
@@ -71,7 +72,14 @@ public static class SaveImport
     /// the clock, money, camera and squad settings, the towns' discovery, and by the ticks the player's building and town records, research, the dead and imprisoned uniques and the
     /// factions' relations. Everything else (other factions' platoons, nests, the weather, the war states, loose items, others' buildings) is left out, and the world makes it new.
     /// </summary>
-    public static SaveGame Filter(SaveGame game, ImportOptions options, PopulationData data)
+    public static SaveGame Filter(SaveGame game, ImportOptions options, PopulationData data) => Filter(game, options, data, [], null);
+
+    /// <summary>
+    /// <see cref="Filter(SaveGame, ImportOptions, PopulationData)"/>, the towns of <paramref name="placements"/> the save has no state of given a
+    /// fresh one (with the handle of their state in <paramref name="levels"/>), so they take their artifacts as every town of the original's does.
+    /// </summary>
+    public static SaveGame Filter(SaveGame game, ImportOptions options, PopulationData data, IReadOnlyList<TownPlacement> placements,
+        WorldLevelData? levels)
     {
         if (game.Camera.Record.Ints.ContainsKey(PlayerSquadSave.WorldKey))
             throw new InvalidOperationException("A multiplayer checkpoint cannot be filtered into a single-player import without losing other players' state.");
@@ -79,38 +87,27 @@ public static class SaveImport
         var player = game.PlayerFaction ?? throw new InvalidOperationException("The save has no player faction.");
         options = AllowedFor(options, game.Camera.Version);
         string playerId = player.Id;
-        var records = game.Quick.Records;
         game.Camera.Record.Strings.Remove(NaturalClaimsSave.Key);
         RockMachineSave.Clear(game.Camera.Record);
-
-        // The player's squads, in the order of their squad index, renumbered from 0 (the original erases the index and the list order gives it).
-        var keep = game.Platoons.Where(p => p.FactionId == playerId && p.IsLoaded && p.Name != SquadManagement.DeadSquadName && p.Record.Name != SquadManagement.DeadSquadName)
-            .OrderBy(p => p.Record.Ints.GetValueOrDefault("squad index")).ToList();
-        // Engine choice: the original salvages a squad from a "Nameless_0.platoon" file and pays 10000 cats; here a save without a player squad is refused.
-        if (keep.Count == 0) throw new InvalidOperationException("The save has no squad of the player's to import.");
-        records.RemoveAll(r => r.RecordType == FcsRecordType.Platoon && !keep.Any(p => ReferenceEquals(p.Record, r)));
-        for (int i = 0; i < keep.Count; i++)
-        {
-            var platoon = keep[i];
-            platoon.Record.Ints["squad index"] = i;
-            if ((options & ImportOptions.ResetPositions) == 0) continue;
-            var at = ResetPosition + new Vector3(i, 0, i);
-            platoon.Position = at;
-            // The members stand with their squad (engine choice: the original moves the squad and the members follow on activation; here each stands 2 units from the last).
-            for (int m = 0; m < platoon.Characters.Count; m++) platoon.Characters[m].Position = at + new Vector3(2 * m, 0, 0);
-        }
+        var keep = KeepSquads(game, playerId, options);
+        var lacking = TownsLacking(game, placements);
 
         FilterUniques(game, keep, options, data);
         FilterFactions(game, options);
         FilterTowns(game, playerId, options, data);
+        SaveCapture.AddFreshTowns(new SaveBuilder(game), data, lacking, levels);
         AddArtifacts(game, data);
         FilterZones(game, playerId, options);
 
         // The weather and the terrain decals are the new world's; the research is the start's unless it is imported. The Extra Extensions
         // variables are the data's: the plugin reads them back only in a load (its loadAllPlatoons hook, which the import never calls).
+        var records = game.Quick.Records;
         records.RemoveAll(r => r.RecordType is FcsRecordType.Biomes or FcsRecordType.TerrainDecals or FcsRecordType.WarSavestate);
         records.RemoveAll(VariableSave.IsVariable);
         if ((options & ImportOptions.Research) == 0) ResetResearch(records);
+
+        // The dialogue's line uses start afresh: the import resets them with the world and never reads them back.
+        LineUseSave.Strip(game.Camera.Record, data.Dialogue);
 
         game.Camera.PlayerMoney = Math.Max(0, game.Camera.PlayerMoney);
         return Rebuild(game);
@@ -414,8 +411,19 @@ public static class SaveImport
     static Vector2 Flat(Vector3 v) => new(v.X, v.Z);
 
     /// <summary>
+    /// The placed towns the save has no state of (a town its mod list lacked when it was made). Taken before the towns are filtered, so a state the
+    /// import drops (a nest, a player's town too close to another) is not given again.
+    /// </summary>
+    static List<TownPlacement> TownsLacking(SaveGame game, IReadOnlyList<TownPlacement> placements)
+    {
+        var held = game.Towns.Select(t => t.Instance).Where(i => i.Length > 0).ToHashSet(StringComparer.Ordinal);
+        return [.. placements.Where(p => p.InstanceId.Length > 0 && held.Add(p.InstanceId))];
+    }
+
+    /// <summary>
     /// The towns get their artifacts as in a new game (docs/game/economy.md "Artifacts"): a town of the player's kept whole adds them to its saved
-    /// list, the others had theirs cut.
+    /// list, the others had theirs cut. The original's list builder goes over every town of its list (<c>FUN_1400b90a0</c> from
+    /// <c>FUN_140378a30</c>), so a town the imported save lacked has a fresh state by now (<see cref="TownsLacking"/>) and takes its share too.
     /// </summary>
     static void AddArtifacts(SaveGame game, PopulationData data)
     {

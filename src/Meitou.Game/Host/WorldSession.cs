@@ -178,7 +178,15 @@ public sealed partial class WorldSession : IDisposable, IClientSession
         bool cagedAnimal = World.CagedAnimalFix;
         bool fixGround = World.GroundRepair;
         bool bagSearch = World.BagSearchFix;
+        bool wokenCarry = World.WokenCarryFix;
+        bool missingMaterials = World.MissingMaterialsFix;
+        bool fetchAll = World.FetchAllFix;
+        bool keepMaterials = World.KeepMaterialsFix;
+        bool freedSlave = World.FreedSlaveFix;
+        bool sleepersStay = World.SleepersStayFix;
+        bool researchOrder = World.ResearchOrderFix;
         bool counterTalk = World.CounterTalk;
+        bool animalsEatLimbs = World.AnimalsEatLimbs;
         bool takeIntoBackpack = World.TakeIntoBackpack;
         bool dropFromLoot = World.DropFromLoot;
         var next = _runtime.ReplaceWorld(systems, candidate =>
@@ -192,7 +200,15 @@ public sealed partial class WorldSession : IDisposable, IClientSession
             candidate.CagedAnimalFix = cagedAnimal;
             candidate.GroundRepair = fixGround;
             candidate.BagSearchFix = bagSearch;
+            candidate.WokenCarryFix = wokenCarry;
+            candidate.MissingMaterialsFix = missingMaterials;
+            candidate.FetchAllFix = fetchAll;
+            candidate.KeepMaterialsFix = keepMaterials;
+            candidate.FreedSlaveFix = freedSlave;
+            candidate.SleepersStayFix = sleepersStay;
+            candidate.ResearchOrderFix = researchOrder;
             candidate.CounterTalk = counterTalk;
+            candidate.AnimalsEatLimbs = animalsEatLimbs;
             candidate.TakeIntoBackpack = takeIntoBackpack;
             candidate.DropFromLoot = dropFromLoot;
             setup?.Invoke(candidate);

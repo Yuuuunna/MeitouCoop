@@ -44,6 +44,12 @@ public sealed partial record CodeModManifest(string Id, int ApiVersion, IReadOnl
     public CodeModLighting? Lighting { get; init; }
 
     /// <summary>
+    /// <c>characterSurface</c>: the mod's hook into the characters' colour program (docs/modding.md "Character surface hooks"); null when it has
+    /// none. A game older than the key ignores it.
+    /// </summary>
+    public CodeModCharacterSurface? CharacterSurface { get; init; }
+
+    /// <summary>
     /// The declared dependencies, in manifest order; empty when the manifest has none.
     /// </summary>
     public IReadOnlyList<CodeModDependency> DependsOn => Dependencies ?? [];
@@ -107,6 +113,7 @@ public sealed partial record CodeModManifest(string Id, int ApiVersion, IReadOnl
             Incompatible = ReadIncompatible(root, id),
             GameVersion = ReadGameVersion(root),
             Lighting = CodeModLighting.Read(root),
+            CharacterSurface = CodeModCharacterSurface.Read(root),
         };
     }
 

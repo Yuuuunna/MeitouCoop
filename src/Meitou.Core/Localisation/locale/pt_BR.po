@@ -1380,6 +1380,9 @@ msgstr "Atacantes por alvo"
 msgid "Default settings restored."
 msgstr "Configurações padrão restauradas."
 
+msgid "Thanks for the feedback! It is now issue #{1} on GitHub."
+msgstr "Obrigado pelo feedback! Agora é a issue #{1} no GitHub."
+
 msgid "That key is reserved. Choose another key, or Esc to cancel."
 msgstr "Essa tecla é reservada. Escolha outra tecla ou pressione Esc para cancelar."
 
@@ -2946,8 +2949,9 @@ msgstr "as superfícies brilhantes e molhadas de chuva do jogo refletem uma imag
 msgid "Traced sun shadows"
 msgstr "Sombras do sol traçadas"
 
-msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel at every distance, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground (needs a GPU with ray tracing and Indirect light; off by default)"
-msgstr "as sombras do sol do jogo vêm de mapas em cascata, suaves ou serrilhadas conforme seus texels; o Meitou traça um raio até o sol a partir de cada pixel iluminado em qualquer distância, suavizado pelo tamanho real do sol, igual em todo quadro: uma sombra é tão nítida quanto próxima de quem a projeta, os personagens se sombreiam com exatidão e a grama sombreia o chão (requer GPU com ray tracing e Luz indireta; desligado por padrão)"
+#. machine-translated
+msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel near the camera, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground; soft cascades take over further away (needs a GPU with ray tracing and Indirect light; off by default)"
+msgstr "as sombras do sol do jogo vêm de mapas em cascata, suaves ou serrilhadas conforme seus texels; o Meitou traça um raio até o sol a partir de cada pixel iluminado perto da câmera, suavizado pelo tamanho real do sol, igual em todo quadro: uma sombra é tão nítida quanto próxima de quem a projeta, os personagens se sombreiam com exatidão e a grama sombreia o chão; mais longe, cascatas suaves assumem (requer GPU com ray tracing e Luz indireta; desligado por padrão)"
 
 msgid "Portrait and editor sun"
 msgstr "Sol do retrato e do editor"
@@ -3038,9 +3042,6 @@ msgstr "Gotas de chuva e poças"
 
 msgid "Traced grass shadows"
 msgstr "Sombras de grama traçadas"
-
-msgid "Cascades past traced shadows"
-msgstr "Cascatas além das sombras traçadas"
 
 msgid "GI probes out of walls"
 msgstr "Sondas de GI fora das paredes"
@@ -3696,9 +3697,6 @@ msgstr "Cascatas Faithful"
 msgid "Meitou cascades"
 msgstr "Cascatas Meitou"
 
-msgid "Traced (ray tracing)"
-msgstr "Traçadas (ray tracing)"
-
 msgid "Traced near, cascades far"
 msgstr "Traçadas perto, cascatas longe"
 
@@ -3962,8 +3960,9 @@ msgstr "Segmentos da malha da água: menos é mais barato, ondas distantes perde
 msgid "Size of the wave simulation: smaller is cheaper and coarser."
 msgstr "Tamanho da simulação de ondas: menor é mais barato e mais grosseiro."
 
-msgid "The game's cascades, Meitou's soft cascades to the horizon, ray-traced shadows, or ray-traced near and soft cascades further away (both need ray tracing and turn on global illumination)."
-msgstr "As cascatas do jogo, as cascatas suaves do Meitou até o horizonte, sombras com ray tracing, ou ray tracing perto e cascatas suaves mais longe (ambas requerem ray tracing e ativam a iluminação global)."
+#. machine-translated
+msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced near and soft cascades further away (needs ray tracing and turns on global illumination)."
+msgstr "As cascatas do jogo, as cascatas suaves do Meitou até o horizonte, ou ray tracing perto e cascatas suaves mais longe (requer ray tracing e ativa a iluminação global)."
 
 msgid "Darkening in creases and under objects: screen-space (SSAO) or ground-truth (GTAO, more accurate)."
 msgstr "Escurecimento em dobras e sob objetos: em espaço de tela (SSAO) ou realista (GTAO, mais preciso)."
@@ -4136,9 +4135,6 @@ msgstr "A chuva aparece no mundo: a água escorre pelas paredes, gotas ficam no 
 msgid "Grass casts ray-traced shadows on the ground: the larger part of the traced shadows' cost in grassland."
 msgstr "A grama projeta sombras com ray tracing no chão: a maior parte do custo das sombras traçadas em campos."
 
-msgid "Ray-traced shadows near the camera only; four soft cascades take over further away, where distant trees and buildings keep their shadows."
-msgstr "Sombras com ray tracing só perto da câmera; quatro cascatas suaves assumem mais longe, onde árvores e construções distantes mantêm suas sombras."
-
 msgid "Thin grass stays visible far away instead of fading out. Off: as the original."
 msgstr "A grama fina continua visível ao longe em vez de sumir. Desligado: como no original."
 
@@ -4160,8 +4156,9 @@ msgstr "Esmaece os relevos da superfície onde o sol apenas roça, para que o ch
 msgid "Glossy and wet surfaces mirror their surroundings instead of one sky picture."
 msgstr "Superfícies brilhantes e molhadas espelham o ambiente em vez de uma imagem do céu."
 
-msgid "Ray-traced sun shadows: sharp at contact, soft with distance. Needs ray tracing."
-msgstr "Sombras do sol com ray tracing: nítidas no contato, suaves com a distância. Requer ray tracing."
+#. machine-translated
+msgid "Ray-traced sun shadows near the camera, sharp at contact and soft with distance; soft cascades further away. Needs ray tracing."
+msgstr "Sombras do sol com ray tracing perto da câmera, nítidas no contato e suaves com a distância; cascatas suaves mais longe. Requer ray tracing."
 
 msgid "Light portraits and the character editor with a fixed warm sun and its shadows."
 msgstr "Ilumina os retratos e o editor de personagem com um sol quente fixo e suas sombras."
@@ -4274,14 +4271,12 @@ msgstr "Técnica de sombras do sol"
 msgid "Soft cascades"
 msgstr "Cascatas suaves"
 
-msgid "Ray traced"
-msgstr "Ray tracing"
-
 msgid "Ray traced + cascades"
 msgstr "Ray tracing + cascatas"
 
-msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel: as sharp as the caster is close, grass shadows too (needs ray tracing, turns on indirect light); or rays near the camera and soft cascades further away."
-msgstr "Mapas em cascata suaves até o horizonte, ou um raio até o sol a partir de cada pixel: tão nítido quanto próximo de quem projeta, a grama também (requer ray tracing, ativa a luz indireta); ou raios perto da câmera e cascatas suaves mais longe."
+#. machine-translated
+msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel near the camera, as sharp as the caster is close, grass shadows too, and soft cascades further away (needs ray tracing, turns on indirect light)."
+msgstr "Mapas em cascata suaves até o horizonte, ou um raio até o sol a partir de cada pixel perto da câmera, tão nítido quanto próximo de quem projeta, a grama também, e cascatas suaves mais longe (requer ray tracing, ativa a luz indireta)."
 
 msgid "Ambient occlusion technique"
 msgstr "Técnica de oclusão de ambiente"
@@ -4352,8 +4347,9 @@ msgstr "MetalFX temporal é o padrão em todos os níveis; as linhas espaciais s
 msgid ": technique"
 msgstr ": técnica"
 
-msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced. The lamps' shadows are inside."
-msgstr "As sombras do sol: desligadas, as cascatas do jogo, ou as do Meitou, suaves até o horizonte ou com ray tracing. As sombras das lâmpadas estão aqui dentro."
+#. machine-translated
+msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced near the camera. The lamps' shadows are inside."
+msgstr "As sombras do sol: desligadas, as cascatas do jogo, ou as do Meitou, suaves até o horizonte ou com ray tracing perto da câmera. As sombras das lâmpadas estão aqui dentro."
 
 msgid "Frame generation"
 msgstr "Geração de quadros"
@@ -6973,6 +6969,22 @@ msgid "A slave you set free from a cage stops obeying its owner, so it can run o
 msgstr "Um escravo que você liberta de uma jaula deixa de obedecer ao dono e pode fugir. No jogo ele continua obedecendo, e um escravo de fazenda volta direto para a jaula, que se tranca atrás dele."
 
 #. machine-translated
+msgid "Sleepers stay in bed"
+msgstr "Quem dorme fica na cama"
+
+#. machine-translated
+msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
+msgstr "Quem foi para a cama dorme a noite toda, inclusive depois de você carregar um jogo, a menos que um perigo o acorde. No jogo, um líder de cidade com um trono se levanta no meio da noite para se sentar nele, e logo depois de carregar o jogo."
+
+#. machine-translated
+msgid "Reorder research freely"
+msgstr "Reordenar a pesquisa livremente"
+
+#. machine-translated
+msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
+msgstr "Você pode arrastar uma pesquisa da fila para outro lugar mesmo quando algo na fila precisa de uma pesquisa que você não colocou na fila. Uma pesquisa ainda não pode passar à frente de uma pesquisa na fila de que precisa. No jogo, uma fila assim não pode ser reordenada de forma alguma."
+
+#. machine-translated
 msgid "Base game, changed by: {1}"
 msgstr "Jogo base, alterado por: {1}"
 
@@ -7055,3 +7067,47 @@ msgstr "Câmera e simulação em uma base grande"
 #. machine-translated
 msgid "Stress base: camera and simulation on a large base"
 msgstr "Base de estresse: câmera e simulação em uma base grande"
+
+#. machine-translated
+msgid "Builders keep what they fetch"
+msgstr "Construtores mantêm o que buscam"
+
+#. machine-translated
+msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
+msgstr "Um construtor mantém os materiais que buscou enquanto ajuda a construir, mesmo que outro tenha trazido os últimos, e um trabalho de transporte os guarda quando o edifício fica pronto. Um construtor sem espaço para um material primeiro leva recursos ao depósito se \"Descartar itens\" estiver ligado. Sem isso, um trabalho de transporte acima do de construção devolve os materiais sem parar assim que o construtor os carrega, e um construtor com o inventário cheio faz seus outros trabalhos até que algo abra espaço."
+
+#. machine-translated
+msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
+msgstr "A memória de vídeo está acabando. Reduza a qualidade das texturas ou as distâncias de renderização nas Configurações."
+
+#. machine-translated
+msgid "Low video memory warning"
+msgstr "Aviso de pouca memória de vídeo"
+
+#. machine-translated
+msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
+msgstr "O aviso no canto superior esquerdo quando a memória de vídeo está acabando. Desligado, o jogo continua reduzindo as distâncias de renderização para caber, sem avisar."
+
+#. machine-translated
+msgid "Carried squad mates are put down"
+msgstr "Companheiros de esquadrão carregados são colocados no chão"
+
+#. machine-translated
+msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
+msgstr "Quem carrega um membro do próprio esquadrão o coloca no chão assim que ele recobra a consciência e consegue andar. No jogo, a maioria dos esquadrões nunca faz isso, então uma incursão cujo líder acordou em um ombro fica esperando fora da sua base sem nunca atacar."
+
+#. machine-translated
+msgid "Dying only while bleeding"
+msgstr "Morrendo só enquanto sangra"
+
+#. machine-translated
+msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
+msgstr "Um personagem inconsciente que perdeu um membro e cujo sangue está abaixo de zero só aparece como Morrendo enquanto ainda sangra. Quando o sangramento para, o sangue volta sozinho, então o cabeçalho mostra o tempo de inconsciência no lugar. O jogo mostra Morrendo até o sangue voltar a ficar acima de zero."
+
+#. machine-translated
+msgid "Animals eat severed limbs"
+msgstr "Animais comem membros decepados"
+
+#. machine-translated
+msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
+msgstr "Seus animais famintos comem um membro decepado caído perto deles quando não há outra comida, como comem carne crua. No jogo, só cães de osso e lobos do ossuário pegam membros, e seus outros animais os deixam onde estão."

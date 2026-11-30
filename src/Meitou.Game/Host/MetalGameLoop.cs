@@ -827,6 +827,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         if (host.RagdollGeometry is not null) host.RagdollGeometry.InsideCutInterior = p => host.LocalSession.World.Sight.InsideCutRoom(p);
         host.LocalSession.World.BenchFacingFix = host.Config.FixBenchFacing;
         host.LocalSession.World.SeatBedFix = host.Config.FixSeatBeds;
+        host.LocalSession.World.WokenCarryFix = host.Config.FixWokenCarry;
         host.LocalSession.World.PickUpTheftFix = host.Config.FixPickUpTheft;
         host.LocalSession.World.PrisonPoseFix = host.Config.FixPrisonPose;
         host.LocalSession.World.CagedAnimalFix = host.Config.FixCagedAnimals;
@@ -834,8 +835,12 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         host.LocalSession.World.BagSearchFix = host.Config.FixBagSearch;
         host.LocalSession.World.MissingMaterialsFix = host.Config.FixMissingMaterials;
         host.LocalSession.World.FetchAllFix = host.Config.FixFetchAll;
+        host.LocalSession.World.KeepMaterialsFix = host.Config.FixKeepMaterials;
         host.LocalSession.World.FreedSlaveFix = host.Config.FixFreedSlaves;
+        host.LocalSession.World.SleepersStayFix = host.Config.FixSleepersStay;
+        host.LocalSession.World.ResearchOrderFix = host.Config.FixResearchOrder;
         host.LocalSession.World.CounterTalk = host.Config.CounterTalk;
+        host.LocalSession.World.AnimalsEatLimbs = host.Config.AnimalsEatLimbs;
         host.LocalSession.World.TakeIntoBackpack = host.Config.TakeIntoBackpack;
         host.LocalSession.World.DropFromLoot = host.Config.DropFromLoot;
         host.LocalSession.World.ActionLog = host.ActionLogs.Log;
@@ -1180,11 +1185,14 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             Floaters = host.Config.Floaters,
             GreyUnavailableVerbs = host.Config.GreyUnavailableVerbs,
             FixLockpickLabel = host.Config.FixLockpickLabel,
+            FixDyingLabel = host.Config.FixDyingLabel,
             FixBuildingWindowClear = host.Config.FixBuildingWindowClear,
             FixReplaceTargetWindow = host.Config.FixReplaceTargetWindow,
             FeedbackButtonInPlay = host.Config.FeedbackButton,
             XpLabel = Settings.SkillXp.Label(host.Config, host.Session.IsRemote ? host.Session.AuthorityRules : null),
         };
+        _hud.MemoryWarning.GuardActive = () => _memoryGuard?.Active == true;
+        _hud.MemoryWarning.Enabled = host.Config.MemoryWarning;
         host.Player = _hud;
         _hud.LoadUi(host.GameOptions.UiMode ?? host.Config.UiMode, host.Assets.Find);
         _hud.MeitouMainMenu = host.GameOptions.MeitouMainMenu ?? host.Config.MeitouMainMenu;
@@ -1250,7 +1258,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         hud.Picking.InteriorFaceHit = (origin, direction, distance) => _objects?.FaceHit(origin, direction, host.Interiors.ViewedFloorValue, distance);
         hud.Picking.HasRooms = key => _objects?.InteriorFor(key) is not null;
         hud.Picking.SurfaceBelow = host.Interiors.SurfaceBelow;
-        hud.Picking.ClosedBuildingHit = (origin, direction, distance) => _objects?.ClosedBuildingHit(origin, direction, distance);
+        hud.Picking.ClosedBuildingHit = (origin, direction, distance, drawn) => _objects?.ClosedBuildingHit(origin, direction, distance, drawn);
         hud.StealthView.HiddenInWorld = host.Interiors.HiddenIndoors.Contains;
         hud.StealthView.DrawnHead = id => _characters?.BonePosition(host.DrawKey(id), "Bip01 Head");
         hud.Picking.ShownInteriorHit = (origin, direction, distance) => _objects?.ShownInteriorHit(origin, direction, distance);
@@ -1406,6 +1414,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             },
             BenchFacingChanged = on => host.LocalSession.World.BenchFacingFix = on,
             SeatBedsChanged = on => host.LocalSession.World.SeatBedFix = on,
+            WokenCarryChanged = on => host.LocalSession.World.WokenCarryFix = on,
             PickUpTheftChanged = on => host.LocalSession.World.PickUpTheftFix = on,
             PrisonPoseChanged = on => host.LocalSession.World.PrisonPoseFix = on,
             CagedAnimalsChanged = on => host.LocalSession.World.CagedAnimalFix = on,
@@ -1421,8 +1430,12 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             BagSearchChanged = on => host.LocalSession.World.BagSearchFix = on,
             MissingMaterialsChanged = on => host.LocalSession.World.MissingMaterialsFix = on,
             FetchAllChanged = on => host.LocalSession.World.FetchAllFix = on,
+            KeepMaterialsChanged = on => host.LocalSession.World.KeepMaterialsFix = on,
             FreedSlavesChanged = on => host.LocalSession.World.FreedSlaveFix = on,
+            SleepersStayChanged = on => host.LocalSession.World.SleepersStayFix = on,
+            ResearchOrderChanged = on => host.LocalSession.World.ResearchOrderFix = on,
             CounterTalkChanged = on => host.LocalSession.World.CounterTalk = on,
+            AnimalsEatLimbsChanged = on => host.LocalSession.World.AnimalsEatLimbs = on,
             TakeIntoBackpackChanged = on => host.LocalSession.World.TakeIntoBackpack = on,
             DropFromLootChanged = on => host.LocalSession.World.DropFromLoot = on,
             TutorialsChanged = on => { if (host.Saves.Tutorials is { } t) t.Enabled = on; },
@@ -1753,7 +1766,6 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         toggles.AddRange(WorldFrame.GiHybridToggles(post));
         toggles.Add(SwitchToggle("traced"));
         toggles.Add(new Toggle(WorldFrame.TracedGrassSwitch, () => post.TracedGrass, v => post.TracedGrass = v));
-        toggles.Add(new Toggle(WorldFrame.TracedFarCascadesSwitch, () => post.TracedFarCascades, v => post.TracedFarCascades = v));
         toggles.Add(SwitchToggle("lampshadows"));
         toggles.Add(new Toggle(WorldFrame.GiCharactersSwitch, () => post.CharacterOcclusion, v => post.CharacterOcclusion = v));
     }

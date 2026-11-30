@@ -963,16 +963,23 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
             _unloadedMeshes.Clear();
         }
         _textureCache.Pump(wait: unlimited, max: unlimited ? 16 : 8, budgetMs: Math.Max(budgetMs * 0.5, 0.5));
-        lock (_textureCache.Messages)
-        {
-            foreach (var m in Messages.Concat(_meshes.Messages).Concat(_textureCache.Messages).Take(30)) Console.WriteLine($"warning   {m}");
-            Messages.Clear();
-            _meshes.Messages.Clear();
-            _textureCache.Messages.Clear();
-        }
+        FlushMessages();
         _uploads.Run(budgetMs);
         LastUpdateMs = watch.Elapsed.TotalMilliseconds;
         if (!unlimited && LastUpdateMs > 6) SpikeLog.Note($"slow objects update [{_uploads.LastRun}]", ms: LastUpdateMs);
+    }
+
+    /// <summary>
+    /// The update's, the mesh cache's and the texture cache's messages to the console (30 at most), then cleared. Decode workers add to the
+    /// lists meanwhile, so each is drained under its own lock.
+    /// </summary>
+    void FlushMessages()
+    {
+        var lines = WarningLines.Drain(Messages)
+            .Concat(WarningLines.Drain(_meshes.Messages))
+            .Concat(WarningLines.Drain(_textureCache.Messages))
+            .Take(30);
+        foreach (var m in lines) Console.WriteLine($"warning   {m}");
     }
 
     /// <summary>
@@ -1459,12 +1466,18 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     }
 
     /// <summary>
+    /// <see cref="ClosedBuildingHit(Vector3, Vector3, float, bool)"/> for a target that is not drawn wherever it stands (an item, furniture).
+    /// </summary>
+    public float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance) => ClosedBuildingHit(origin, direction, maxDistance, false);
+
+    /// <summary>
     /// The nearest distance along the ray at which it enters a loaded building seen from outside (not in <see cref="InteriorView"/>), within
-    /// <paramref name="maxDistance"/>: characters and items beyond it are hidden from the pointer. One does not hide a drawn object of its own in the
-    /// open at <paramref name="maxDistance"/> (<see cref="InteriorVolume.InTheOpen"/>, <see cref="DrawnFurnitureAt"/>: a bed on its roof, #1376).
+    /// <paramref name="maxDistance"/>: characters and items beyond it are hidden from the pointer. One does not hide what is drawn in the open on it
+    /// at <paramref name="maxDistance"/> (<see cref="InteriorVolume.InTheOpen"/>): a character on its roof when <paramref name="drawn"/> (the caller
+    /// picks only drawn ones, #1750), else an object of its own drawn while it is closed (<see cref="DrawnFurnitureAt"/>: a bed on its roof, #1376).
     /// Null when none is in the way.
     /// </summary>
-    public float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance)
+    public float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance, bool drawn)
     {
         float? best = null;
         foreach (var zone in _streamer.AllZones)
@@ -1472,7 +1485,7 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
             foreach (var room in zone.Interiors)
             {
                 if (InteriorView.ContainsKey(room.PlacementId) || room.MaskHit(origin, direction, best ?? maxDistance) is not { } t) continue;
-                if (room.InTheOpen(origin, direction, maxDistance) && DrawnFurnitureAt(room, origin + direction * maxDistance)) continue;
+                if (room.InTheOpen(origin, direction, maxDistance) && (drawn || DrawnFurnitureAt(room, origin + direction * maxDistance))) continue;
 
                 best = t;
             }
@@ -2295,8 +2308,8 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
                 && (inst.Placed.Kind == PlacedKind.MapFeature ? mask.Overlaps(inst.Centre, inst.Radius) : CutsIntoViewed(inst, mask));
         if (_selecting.Count > 0 && SelectingKey(inst.Placed) is { } selectedKey)
         {
-            _selectionDraws.Add(new(selectedKey, gpu, inst.Materials!, blend, m, weight, value, BackCulled(inst.Placed), site, inst.Centre,
-                    inst.Radius));
+            _selectionDraws.Add(new(selectedKey, gpu, inst.Materials!, blend, WholeSite(m, site), weight, value, BackCulled(inst.Placed), site,
+                    inst.Centre, inst.Radius));
         }
         AddLevels(gpu, inst.Materials!, blend, m, weight, value, BackCulled(inst.Placed), site, highlight, cut);
     }

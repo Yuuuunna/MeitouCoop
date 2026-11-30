@@ -144,6 +144,11 @@ sealed class FrontendScreens(PlayerInterface player)
     internal Confirmation? PendingConfirmation;
 
     /// <summary>
+    /// The message box widened to its buttons' captions.
+    /// </summary>
+    readonly MessageBoxFit _messageFit = new(player);
+
+    /// <summary>
     /// Whether the boxes for data files that failed to load were shown (once per run, as the game shows them after loading its data).
     /// </summary>
     bool _loadErrorsShown;
@@ -467,7 +472,7 @@ sealed class FrontendScreens(PlayerInterface player)
             case "ExitButton":
                 player.Confirm("EXIT", "Are you sure you want to exit?", () => player.RaiseScreenAction(new("menu", "ExitGameButton", "exit")));
                 break;
-            // In play the Esc menu's Exit offers the main menu as well (engine choice: the original's in-game Exit dialog is not traced).
+            // In play the Esc menu's Exit offers the main menu as well (engine choice: the original asks only "Are you sure you want to exit?").
             case "ExitGameButton":
                 player.Confirm("EXIT", player.Session.IsRemote ? "Disconnect and return to the main menu or quit the game?" : player.Session.HasPlayer
                         ? "Return to the main menu or quit the game? Unsaved progress will be lost."
@@ -723,6 +728,7 @@ sealed class FrontendScreens(PlayerInterface player)
         {
             Enable(b, "ExitGameButton", "ResumeButton");
             if (player.Session.HasPlayer && player.Session.CanSaveWorld) Enable(b, "SaveGameButton");
+            foreach (var (widget, caption) in TitleMenu.MenuCaptions) b.Text[widget] = UpperCaption(caption);
 
             return;
         }
@@ -938,6 +944,7 @@ sealed class FrontendScreens(PlayerInterface player)
 
         b.Properties["MessageText"] = new Dictionary<string, string> { ["Static"] = "true", ["WordWrap"] = "true" };
         b.Properties["ButtonA"] = new Dictionary<string, string> { ["DefaultAction"] = "true" };
+        _messageFit.Bind(b, PendingConfirmation);
     }
 
     // The Faithful frontend windows' placement and their line panels (docs/game/ui-screens.md "Title screen", "Load and save windows", "Start
@@ -1037,6 +1044,8 @@ sealed class FrontendScreens(PlayerInterface player)
     internal void StyleMessageBox(List<UiControl> controls)
     {
         if (controls.FirstOrDefault(c => c.Name == "Root") is not { } root) return;
+
+        _messageFit.Measure(controls, PendingConfirmation);
 
         if (PendingConfirmation is { SplitAmount: true }) player.StackSplitDialog.AddAmountRow(controls);
         if (PendingConfirmation is { NameEntry: true }) player.RenameBuildingDialog.AddNameRow(controls);

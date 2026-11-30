@@ -67,6 +67,11 @@ sealed class OrdersPanel(PlayerInterface player)
     readonly List<UiControl> _jobDragParts = [];
 
     /// <summary>
+    /// The translations of each custom job type's owning mod (set by <see cref="Modding.GameMods.ConnectModUi"/>; null without mod jobs).
+    /// </summary>
+    internal IReadOnlyDictionary<Data.Gameplay.Ai.TaskType, Localisation.ModTranslations>? JobTypeTexts;
+
+    /// <summary>
     /// The code mods' buttons beside the jobs list (docs/modding.md "Character panel lines and job panel buttons").
     /// </summary>
     internal JobModButtons ModButtons { get; } = new(player);
@@ -231,9 +236,16 @@ sealed class OrdersPanel(PlayerInterface player)
     }
 
     /// <summary>
-    /// The name a mod registered for its own job type (docs/modding.md "Mod jobs"); null for any other type.
+    /// The name a mod registered for its own job type (docs/modding.md "Mod jobs"), in its owning mod's translation when present; null for any
+    /// other type.
     /// </summary>
-    string? ModJobName(Data.Gameplay.Ai.TaskType type) => player.Session.CurrentSnapshot.ModJobNames.GetValueOrDefault((int)type);
+    string? ModJobName(Data.Gameplay.Ai.TaskType type)
+    {
+        string? name = player.Session.CurrentSnapshot.ModJobNames.GetValueOrDefault((int)type);
+        if (name is null || JobTypeTexts?.GetValueOrDefault(type) is not { } texts) return name;
+
+        return texts.Text(name);
+    }
 
     /// <summary>
     /// A jobs row: the type's text (a mod's job: the name it registered) and the building, town machine, rock, training dummy or character it

@@ -339,6 +339,10 @@ sealed class UserConfig
     /// </summary>
     public bool FeedbackButton { get; set; } = true;
     /// <summary>
+    /// The low video memory warning at the top left during play (Interface settings, default on); off, the memory guard still acts, unannounced.
+    /// </summary>
+    public bool MemoryWarning { get; set; } = true;
+    /// <summary>
     /// The Meitou load window's Hide Kenshi saves tick: the base game's saves are left out of the list (off by default).
     /// </summary>
     [BenchmarkNeutral]
@@ -626,6 +630,11 @@ sealed class UserConfig
     /// </summary>
     public bool FixSeatBeds { get; set; } = true;
     /// <summary>
+    /// An NPC puts down a member of its own squad that came round on its shoulder and can walk, whatever its AI package (Fixes settings; off:
+    /// only where the package lists the put-down goal, as the game does; docs/game/carry-loot.md "Goal 169").
+    /// </summary>
+    public bool FixWokenCarry { get; set; } = true;
+    /// <summary>
     /// A prisoner in a cage or on a pole plays only the fixture's pose (Fixes settings; off: it holds its wounds there, as the game does;
     /// docs/animation.md "Injury holds").
     /// </summary>
@@ -655,15 +664,38 @@ sealed class UserConfig
     /// </summary>
     public bool FixFetchAll { get; set; } = true;
     /// <summary>
+    /// A builder keeps what it fetched while its site needs work, and one with no room for a material ditches resources first (Fixes settings,
+    /// <see cref="Simulation.World.KeepMaterialsFix"/>; off: the haul takes it back, and a full builder skips its builder job until it has room;
+    /// docs/game/buildings-production.md "Hauling").
+    /// </summary>
+    public bool FixKeepMaterials { get; set; } = true;
+    /// <summary>
     /// A slave the player sets free stops obeying its owner, so it stays out of its cage (Fixes settings; off: it walks back in, as the game does;
     /// docs/optional-fixes.md "Freed slaves walk back into a cage").
     /// </summary>
     public bool FixFreedSlaves { get; set; } = true;
     /// <summary>
+    /// An NPC lying in its bed stays there for its bed hours, also after a load (Fixes settings, <see cref="Simulation.World.SleepersStayFix"/>;
+    /// off: a goal that outscores the bed, as a leader's throne, gets it up, as the game does; docs/optional-fixes.md "Leaders get up from bed to
+    /// reign").
+    /// </summary>
+    public bool FixSleepersStay { get; set; } = true;
+    /// <summary>
+    /// A research queue entry can be dragged while a queued research waits on one that is neither finished nor queued (Fixes settings,
+    /// <see cref="Simulation.World.ResearchOrderFix"/>; off: such a queue refuses every drop, as the game does; docs/optional-fixes.md "Research queue
+    /// stuck by a missing prerequisite").
+    /// </summary>
+    public bool FixResearchOrder { get; set; } = true;
+    /// <summary>
     /// A shopkeeper at its counter is talked to from the counter's front (Gameplay settings, Meitou; off: the game's talk reach, so the customer
     /// walks round behind the counter; <c>World.CounterTalk</c>).
     /// </summary>
     public bool CounterTalk { get; set; } = true;
+    /// <summary>
+    /// The player's hungry animals eat severed limbs lying near them (Gameplay settings, Meitou; off: only bonedogs and boneyard wolves take limbs, as
+    /// the game does; <c>World.AnimalsEatLimbs</c>).
+    /// </summary>
+    public bool AnimalsEatLimbs { get; set; } = true;
     /// <summary>
     /// Other buildings' parts (the Hub's wall in the Shinobi Thieves tower) are cut inside a building in the interior view (Fixes settings; off:
     /// drawn, as the game does; docs/render-interior-cut.md).
@@ -704,6 +736,11 @@ sealed class UserConfig
     /// off: the bare chance, as the game does; docs/game/ui-input.md "Pointer chance label").
     /// </summary>
     public bool FixLockpickLabel { get; set; } = true;
+    /// <summary>
+    /// The health word shows "Dying" for blood loss with a lost limb only while the character still bleeds (Fixes settings; off: also once the blood
+    /// recovers on its own, as the game does; docs/game/ui-screens.md "Health word choice").
+    /// </summary>
+    public bool FixDyingLabel { get; set; } = true;
     /// <summary>
     /// A selected building's own window sits above the information panel while it is extended and follows its ^ button (Fixes settings; off: above
     /// the collapsed panel, over the extended panel's state lines, as the game does; docs/optional-fixes.md).

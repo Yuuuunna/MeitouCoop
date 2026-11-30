@@ -11,12 +11,13 @@ static class HeldItemTheft
 {
     /// <summary>
     /// Whether the held item came out of one of the player's own windows (theirs or a player-faction character's), so leaving it is not a theft and
-    /// it may be dropped.
+    /// it may be dropped; or of a character an inventory access filter makes the player's own for the one holding it.
     /// </summary>
     internal static bool FromPlayerWindow(World world, HeldItem held) => held.From.Holder switch
     {
-        ItemHolder.Character => world.Characters.TryResolveNext(held.From.Character, out int s) && world.Characters.Cold(s) is { } c && (held.ControlGrant is null ? c.IsPlayer
-                : world.Players.ControlOf(held.From.Character)?.Player == (held.ControlGrant?.Player ?? PlayerId.Local)),
+        ItemHolder.Character => world.Characters.TryResolveNext(held.From.Character, out int s) && world.Characters.Cold(s) is { } c && ((held.ControlGrant is null ? c.IsPlayer
+                : world.Players.ControlOf(held.From.Character)?.Player == (held.ControlGrant?.Player ?? PlayerId.Local))
+                || FilteredOwn(world, held, s)),
         ItemHolder.Site => Goods(world, held.From.Site) is not { } box || MayManage(world, held, box.Owner) || world.Characters.TryResolveNext(held.Actor, out int actor) && world.Characters.Cold(actor)?.Faction == box.Owner,
         _ => false,
     };
@@ -26,6 +27,13 @@ static class HeldItemTheft
     /// </summary>
     static bool MayManage(World world, HeldItem held, int owner) => held.ControlGrant is { } grant
         && world.Players.Validate(grant) && world.Players.Find(grant.Player)?.HasPermission(owner, FactionPermission.ManageAssets) == true;
+
+    /// <summary>
+    /// Whether an inventory access filter makes slot <paramref name="owner"/>'s belongings the player's own for the held item's actor.
+    /// </summary>
+    static bool FilteredOwn(World world, HeldItem held, int owner) =>
+        world.InventoryAccessFilters.Active && world.Characters.TryResolveNext(held.Actor, out int a)
+        && Carrying.CarrySystem.OwnInventory(world, a, owner);
 
     /// <summary>
     /// The goods a site's window shows as their owner's: a container with contents, or a town building's machine
@@ -120,7 +128,7 @@ static class HeldItemTheft
                 && box.Owner != table.Cold(thief)!.Faction
                 && crimes.Steal(world, thief, box, kind);
         return held.From.Holder == ItemHolder.Character && table.TryResolveNext(held.From.Character,
-                out int owner) && table.Cold(owner) is not null
+                out int owner) && table.Cold(owner) is not null && !Carrying.CarrySystem.OwnInventory(world, thief, owner)
             && crimes.Pickpocket(world, thief, owner, held.Item, kind);
     }
 

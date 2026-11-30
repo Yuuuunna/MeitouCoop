@@ -611,6 +611,7 @@ public sealed class ModContext
 
         _registry.CheckJobTypeFree(type, Pending, Id);
         Pending.JobTypes[type] = name;
+        Pending.JobTypeTexts[type] = Texts;
     }
 
     /// <summary>
@@ -730,6 +731,14 @@ public sealed class ModContext
     /// the checks: the log says why).
     /// </summary>
     public LightingHook? Lighting => field ??= ModRenderingBridge.FindLightingHook?.Invoke(Id) is { } hook ? new LightingHook(hook) : null;
+
+    /// <summary>
+    /// The mod's hook in the characters' colour program (docs/modding.md "Character surface hooks"): which parts its <c>hookSurface</c> runs on,
+    /// and which of them are overlays. Null when the manifest declares no <c>characterSurface</c>, or the game left the hook out (its file is
+    /// missing or does not pass the checks: the log says why).
+    /// </summary>
+    public CharacterSurface? CharacterSurface =>
+        field ??= ModRenderingBridge.FindCharacterSurface?.Invoke(Id) is { } hook ? new CharacterSurface(hook) : null;
 
     /// <summary>
     /// The picture's look settings as this mod sees and overrides them (docs/modding.md "Graphics overrides"): the player's values, and values

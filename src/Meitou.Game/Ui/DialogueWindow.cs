@@ -40,6 +40,11 @@ sealed class DialogueWindow(PlayerInterface player)
     DialogueRequest? _dialogueRequestHandled;
 
     /// <summary>
+    /// The last announcement camera cut handled, kept by reference as <see cref="_dialogueRequestHandled"/> is.
+    /// </summary>
+    CameraCut? _cutHandled;
+
+    /// <summary>
     /// The NPC line shown; a new one scrolls the box back to the top.
     /// </summary>
     string? _dialogueText;
@@ -100,6 +105,20 @@ sealed class DialogueWindow(PlayerInterface player)
             else if (request.Kind == DialogueRequestKind.AnimalEditor)
                 player.CharacterEditor.OpenEditor(Simulation.Editing.EditKind.Recruit, request.Characters, request.Npc, editSession: request.EditSession, editSessions: request.EditSessions);
         }
+
+        CutToAnnouncer(snapshot);
+    }
+
+    /// <summary>
+    /// A new announcement camera cut puts the camera's pivot on the announcer, keeping the view, and stops following (<c>CameraClass::teleport</c>:
+    /// the pivot on the point, then on the ground, and <c>stopTrackCharacter</c>).
+    /// </summary>
+    void CutToAnnouncer(Simulation.WorldSnapshot snapshot)
+    {
+        if (snapshot.CameraCut is not { } cut || ReferenceEquals(cut, _cutHandled)) return;
+
+        _cutHandled = cut;
+        player.CentreOn(cut.Speaker, follow: false);
     }
 
     /// <summary>

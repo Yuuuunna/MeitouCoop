@@ -116,6 +116,11 @@ public sealed record GameplayRules
     /// Freed slaves end obedience to their former owner instead of returning to cages.
     /// </summary>
     public bool FreedSlaveFix { get; init; } = true;
+    public bool WokenCarryFix { get; init; } = true;
+    public bool KeepMaterialsFix { get; init; } = true;
+    public bool SleepersStayFix { get; init; } = true;
+    public bool ResearchOrderFix { get; init; } = true;
+    public bool AnimalsEatLimbs { get; init; } = true;
     /// <summary>
     /// Cage guards spare captives of their own faction when the authority enables the optional rule.
     /// </summary>
@@ -199,6 +204,11 @@ public sealed record GameplayRules
             MissingMaterialsFix = world.MissingMaterialsFix,
             FetchAllFix = world.FetchAllFix,
             FreedSlaveFix = world.FreedSlaveFix,
+            WokenCarryFix = world.WokenCarryFix,
+            KeepMaterialsFix = world.KeepMaterialsFix,
+            SleepersStayFix = world.SleepersStayFix,
+            ResearchOrderFix = world.ResearchOrderFix,
+            AnimalsEatLimbs = world.AnimalsEatLimbs,
             CagesSpareOwn = captives?.Settings.SpareOwnFaction ?? false,
             AnimalsPickUp = world.SystemOf<PlayerSystem>()?.AnimalsPickUp ?? false,
             SquadSize = population?.Settings.SquadSizeMultiplier ?? 1,

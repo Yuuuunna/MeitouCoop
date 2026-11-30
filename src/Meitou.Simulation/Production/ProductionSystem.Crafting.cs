@@ -618,7 +618,19 @@ public sealed partial class ProductionSystem
     }
 
     public bool Learn(World world, ItemInstance blueprint, int faction, PlayerId? recipient = null) => _items.ResearchOf(blueprint)is { } research && Learn(world, research.StringId, faction, recipient);
-    public bool Available(World world, ResearchData r, int faction) => !r.BlueprintOnly && !ResearchFor(world, faction).Exhausted(_db, r.Id) && !ResearchFor(world, faction).IsQueued(r.Id) && r.LevelAt(ResearchFor(world, faction).Times(r.Id)) <= ResearchFor(world, faction).TechLevel && Met(world, r.Requirements, faction, lenient: true);
+    public bool Available(World world, ResearchData r, int faction) => !r.BlueprintOnly && !ResearchFor(world, faction).Exhausted(_db, r.Id) && !ResearchFor(world, faction).IsQueued(r.Id) && r.LevelAt(ResearchFor(world, faction).Times(r.Id)) <= ResearchFor(world, faction).TechLevel && Met(world, r.Requirements, faction, lenient: true) && !AwaitsBlueprint(world, r.Requirements, faction);
+
+    bool AwaitsBlueprint(World world, IEnumerable<string> requirements, int faction)
+    {
+        var state = ResearchFor(world, faction);
+        foreach (var req in requirements)
+        {
+            if (_db.Find(req) is not { } record) continue;
+            bool met = record.Type == FcsRecordType.Research ? state.IsDone(record.StringId) : state.IsUnlocked(record.StringId);
+            if (!met && record.GetBool("blueprint only")) return true;
+        }
+        return false;
+    }
     bool Met(World world, ResearchData r, int faction) => Met(world, r.Requirements, faction, false);
     bool Met(World world, IEnumerable<string> requirements, int faction, bool lenient)
     {
@@ -728,7 +740,7 @@ public sealed partial class ProductionSystem
         if (currentScope && _researchVersion == state.Version && _machinesVersion == (world.Machines.Version, world.Machines.Worked)
             && _researchZone == zone) return _publishedResearch!;
         var lists = (state.Completed.Count, state.Queue.Count, state.Paid.Count, state.BenchLevel);
-        if (currentScope && _researchLists == lists && (ulong)(world.Tick - _researchBuilt) < ResearchRefreshTicks)
+        if (currentScope && _researchLists == lists && (ulong)(world.Tick - _researchBuilt) is > 0 and < ResearchRefreshTicks)
             return _publishedResearch!;
         _researchLists = lists;
         _researchBuilt = world.Tick;

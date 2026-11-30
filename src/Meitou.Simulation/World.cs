@@ -286,6 +286,7 @@ public sealed partial class World : IDisposable
             TargetScoreFilters.Register(this._systems[k], k);
             DitchItemFilters.Register(this._systems[k], k);
             BedFilters.Register(this._systems[k], k);
+            InventoryAccessFilters.Register(this._systems[k], k);
             JobScoreFilters.Register(this._systems[k], k);
             PartMaxFilters.Register(this._systems[k], k);
         }
@@ -514,6 +515,12 @@ public sealed partial class World : IDisposable
     /// </summary>
     public bool SeatBedFix { get; set; } = true;
     /// <summary>
+    /// An NPC carrier puts down a member of its own squad that has come round on its shoulder and can walk, whatever its package lists (Fixes
+    /// settings, Meitou; <see cref="Carrying.PutDownGoals.OwnGoalOf"/>); off, only a package that lists goal 169 does, as the game does, so a raid
+    /// whose leader woke on a shoulder waits for good (docs/game/carry-loot.md "Goal 169", #1702).
+    /// </summary>
+    public bool WokenCarryFix { get; set; } = true;
+    /// <summary>
     /// A prisoner in a cage or on a pole plays only the fixture's pose, no hurt-part hold over it (Fixes settings, Meitou); off, it holds its wounds
     /// there as the game does (docs/animation.md "Injury holds").
     /// </summary>
@@ -545,17 +552,43 @@ public sealed partial class World : IDisposable
     /// </summary>
     public bool FetchAllFix { get; set; } = true;
     /// <summary>
+    /// A "Hauling to" job leaves a material the character's running build work carries while its site still needs work (owed or not), and a
+    /// builder job with no room for a material ditches resources first (Ditch items on, a storage near; Fixes settings, Meitou, #1675); off, the
+    /// haul puts the material back as soon as it is carried, over and over, and a full builder skips its builder job until it has room, as the
+    /// game's plan fails on state 82 (docs/game/buildings-production.md "Hauling").
+    /// </summary>
+    public bool KeepMaterialsFix { get; set; } = true;
+    /// <summary>
     /// A slave a player-faction character sets free stops obeying its owner (job 187 ended, as DA 28's split does), so it stays out of its cage
     /// until its thanks line runs (Fixes settings, Meitou); off, it stays obedient and its master's 172 walks it back in, as the game does
     /// (docs/optional-fixes.md "Freed slaves walk back into a cage").
     /// </summary>
     public bool FreedSlaveFix { get; set; } = true;
     /// <summary>
+    /// An NPC lying in its bed keeps its bed goal (153, 239) while the goal's hours run and it still wants to sleep, and one loaded lying in its bed
+    /// takes that goal up again (Fixes settings, Meitou, #1670; <see cref="Ai.TierRungs"/>); off, a goal that outscores the bed, as a leader's
+    /// throne does, gets it up once the bed goal's commitment runs out, and at once after a load, as the game does (docs/optional-fixes.md "Leaders
+    /// get up from bed to reign").
+    /// </summary>
+    public bool SleepersStayFix { get; set; } = true;
+    /// <summary>
+    /// A research queue drop ignores a queued research's unmet requirement that is not in the queue, which no order can satisfy (Fixes settings,
+    /// Meitou, #1703; <see cref="Production.ProductionSystem"/>); off, such a requirement refuses every drop, as the game does
+    /// (docs/optional-fixes.md "Research queue stuck by a missing prerequisite").
+    /// </summary>
+    public bool ResearchOrderFix { get; set; } = true;
+    /// <summary>
     /// A shopkeeper at its counter is talked to and traded with from the counter's front (Gameplay settings, Meitou): its talk reach is
     /// <see cref="Dialogue.DialogueSystem.CounterTalkReach"/>; off, the game's reach, so the customer walks round behind the counter
     /// (docs/game/dialogue.md "Player conversation").
     /// </summary>
     public bool CounterTalk { get; set; } = true;
+    /// <summary>
+    /// A hungry animal of the player's side with Feed Animals on eats a severed limb lying near it when no food is (Gameplay settings, Meitou;
+    /// <see cref="Items.FeedSystem.GroundFood"/>): one with a <c>mouth</c> point takes it in its mouth, any other eats it where it lies. Off, only the
+    /// limb goal 277 of the Bonedog and Boneyard Wolf races takes limbs, as the game does (docs/game/character-stats.md "Eating").
+    /// </summary>
+    public bool AnimalsEatLimbs { get; set; } = true;
     /// <summary>
     /// The player's pick-ups and right-click takes out of loot, containers and storage go into the character's backpack first, then its slots and
     /// grid (Controls settings, off by default as in the game, where only an open bag window does that).
@@ -708,6 +741,10 @@ public sealed partial class World : IDisposable
     /// The systems asked about the beds the bed search weighs (<see cref="Locks.IBedFilter"/>).
     /// </summary>
     internal Locks.BedFilters BedFilters { get; } = new();
+    /// <summary>
+    /// The systems asked how the player's characters may handle another character's inventory (<see cref="Carrying.IInventoryAccessFilter"/>).
+    /// </summary>
+    internal Carrying.InventoryAccessFilters InventoryAccessFilters { get; } = new();
     /// <summary>
     /// The systems asked to score the AI's job candidates (<see cref="Ai.IJobScoreFilter"/>).
     /// </summary>
@@ -1045,6 +1082,7 @@ public sealed partial class World : IDisposable
         TargetScoreFilters.Register(system, _systems.Count - 1);
         DitchItemFilters.Register(system, _systems.Count - 1);
         BedFilters.Register(system, _systems.Count - 1);
+        InventoryAccessFilters.Register(system, _systems.Count - 1);
         JobScoreFilters.Register(system, _systems.Count - 1);
         PartMaxFilters.Register(system, _systems.Count - 1);
         RegisterTasks(system, _systems.Count - 1);
@@ -1887,6 +1925,7 @@ public sealed partial class World : IDisposable
         TargetScoreFilters.HashFaults(ref h);
         DitchItemFilters.HashFaults(ref h);
         BedFilters.HashFaults(ref h);
+        InventoryAccessFilters.HashFaults(ref h);
         JobScoreFilters.HashFaults(ref h);
         PartMaxFilters.HashFaults(ref h);
         Decisions.HashFaults(ref h);

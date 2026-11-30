@@ -201,6 +201,10 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     internal BiomeBanner BiomeBanner => field ??= new(this);
 
     /// <summary>
+    /// The low video memory warning at the screen's top left edge.
+    /// </summary>
+    internal MemoryWarning MemoryWarning => field ??= new(this);
+    /// <summary>
     /// The HUD's town panel (TownPanel of Kenshi_MainPanel, docs/game/ui-screens.md "Town panel").
     /// </summary>
     internal TownPanel TownPanel => field ??= new(this);
@@ -345,17 +349,19 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
 
     /// <summary>
     /// Whether a building seen from outside, or a shown floor or wall of one in the interior view, stands on the ray before
-    /// <paramref name="distance"/>: what lies inside, behind or below it is not pointed at.
+    /// <paramref name="distance"/>: what lies inside, behind or below it is not pointed at. <paramref name="drawn"/>: the target is drawn wherever it
+    /// stands (a character), so one in the open on a closed building's roof is not hidden (<see cref="WorldPicking.ClosedBuildingHit"/>).
     /// </summary>
-    internal bool Hidden((Vector3 Origin, Vector3 Direction) ray, float distance) =>
-        Picking.ClosedBuildingHit?.Invoke(ray.Origin, ray.Direction, distance) is not null
+    internal bool Hidden((Vector3 Origin, Vector3 Direction) ray, float distance, bool drawn = false) =>
+        Picking.ClosedBuildingHit?.Invoke(ray.Origin, ray.Direction, distance, drawn) is not null
             || Picking.ShownInteriorHit?.Invoke(ray.Origin, ray.Direction, distance) is not null;
 
     /// <summary>
-    /// Whether a character or an object the ray meets at <paramref name="distance"/> is out of the pointer's reach: <see cref="Hidden"/>, or the
-    /// terrain or a building without rooms stands before it (<see cref="WorldPicking.Blocked"/>).
+    /// Whether a character or an object the ray meets at <paramref name="distance"/> is out of the pointer's reach: <see cref="Hidden"/> (with
+    /// <paramref name="drawn"/>), or the terrain or a building without rooms stands before it (<see cref="WorldPicking.Blocked"/>).
     /// </summary>
-    internal bool Obscured((Vector3 Origin, Vector3 Direction) ray, float distance) => Hidden(ray, distance) || Picking.Blocked(ray, distance);
+    internal bool Obscured((Vector3 Origin, Vector3 Direction) ray, float distance, bool drawn = false) =>
+        Hidden(ray, distance, drawn) || Picking.Blocked(ray, distance);
 
     /// <summary>
     /// The HUD's height at the bottom of the screen, pixels.
@@ -428,6 +434,12 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// off, it shows the bare chance as in the original.
     /// </summary>
     public bool FixLockpickLabel { get; set; } = true;
+
+    /// <summary>
+    /// The health word shows the blood-loss "Dying" only while the character bleeds (<see cref="UserConfig.FixDyingLabel"/>); off, also once the
+    /// bleeding has stopped and the blood recovers, as in the original (<see cref="Ui.HudPanels.HealthWord(CharacterSnapshot, bool)"/>).
+    /// </summary>
+    public bool FixDyingLabel { get; set; } = true;
 
     /// <summary>
     /// A selected building's own window opens above the information panel extended, and follows its ^ button, instead of over its state lines

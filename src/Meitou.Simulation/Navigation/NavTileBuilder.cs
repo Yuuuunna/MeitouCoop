@@ -124,15 +124,20 @@ internal static class NavTileBuilder
     }
 
     /// <summary>
-    /// Cuts the carvers, multi-shape interior mask pieces, the solids, the mesh solids and the ground under the terrain out of the tile's spans,
-    /// then paints its doors.
+    /// Cuts the carvers (from their cut up, <see cref="NavHullCut"/>), what lies outside an interior's mask or under its cut, the solids, the mesh
+    /// solids and the ground under the terrain out of the tile's spans, then paints its doors.
     /// </summary>
     static void CutVolumes(RcContext ctx, ZoneGeometry g, NavBuildSettings s, RcCompactHeightfield chf, List<int> carvers, List<int> painters, List<int> solids, List<int> meshSolids)
     {
         foreach (int c in carvers)
-            Mark(ctx, g.Carvers[c], NavArea.Null, chf);
+        {
+            var carver = g.Carvers[c];
+            if (carver.Cut is { } cut) NavHullCarving.RemoveOver(carver, cut, chf);
+            else Mark(ctx, carver, NavArea.Null, chf);
+        }
 
-        if (g.InteriorPieces.Count > 0) NavSolidCarving.RemoveOutside(g.InteriorPieces, chf);
+        if (g.InteriorPieces.Count > 0) NavHullCarving.RemoveOutside(g.InteriorPieces, g.InteriorPieceCuts, chf);
+        else if (g.InteriorHull?.Cut is { } hullCut) NavHullCarving.RemoveUnder(g.InteriorHull, hullCut, chf);
 
         foreach (int c in solids)
             NavSolidCarving.RemoveInside(g.Solids[c], chf);
@@ -253,6 +258,7 @@ internal static class NavTileBuilder
 
         // A contour takes the corners its neighbours kept on the boundary they share, or the polygons leave a thin hole between them.
         NavContourJoints.Add(contours);
+        if (s.KeepBorderVertices) NavContourJoints.KeepBorderVertices(contours);
 
         long t2 = Stopwatch.GetTimestamp();
         try

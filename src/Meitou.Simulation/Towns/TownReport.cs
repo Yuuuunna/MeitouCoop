@@ -161,15 +161,36 @@ public static class TownReport
     static double R2(double v) => Math.Round(v, 2);
 
     /// <summary>
+    /// The town's level (<see cref="PopulationSystem.LevelOf"/>) when it is of the player's faction, an outpost or a placed town; null otherwise.
+    /// </summary>
+    static void WriteLevel(Utf8JsonWriter w, World world, TownEntry e)
+    {
+        var town = e.Outpost is { } o ? CampaignTown.OfPlayer(o.Number) : CampaignTown.OfSite(e.Placed!.Index);
+        var population = world.SystemOf<PopulationSystem>();
+        if (population?.OfPlayerFaction(world, town) == true) w.WriteNumber("level", population.LevelOf(world, town));
+        else w.WriteNull("level");
+    }
+
+    /// <summary>
     /// The outposts' power totals after the last tick, by outpost number.
     /// </summary>
     static Dictionary<int, TownPower> PowerOf(World world) =>
         world.SystemOf<ProductionSystem>()?.OutpostView(world).ToDictionary(o => o.Number, o => o.Power) ?? [];
 
     /// <summary>
+    /// Whether the town is open to the public: an outpost's tick, a placed town's (its twin's for the player's, <see cref="TownTwins.PublicOf"/>).
+    /// </summary>
+    static bool IsPublic(World world, PopulationData? data, TownEntry e)
+    {
+        if (e.Outpost is { } o) return o.Public;
+
+        return data is null ? e.Placed!.Town.IsPublic : TownTwins.PublicOf(world.Buildings.Towns, data, e.Placed!);
+    }
+
+    /// <summary>
     /// One town: number, kind (<c>placed</c> or <c>outpost</c>), saved instance id (null until a save names an outpost), name, owner faction, whether
-    /// the player owns it, centre, radius, public flag, level (outposts), building count, nest flag and the power grid (outposts: generated, demand,
-    /// charging, draining, charge, capacity; null for a placed town); with <paramref name="sites"/> also the buildings.
+    /// the player owns it, centre, radius, public flag, level (<see cref="WriteLevel"/>), building count, nest flag and the power grid (outposts:
+    /// generated, demand, charging, draining, charge, capacity; null for a placed town); with <paramref name="sites"/> also the buildings.
     /// </summary>
     static void WriteTown(Utf8JsonWriter w, World world, PopulationData? data, TownEntry e, Dictionary<int, TownPower> power, bool sites)
     {
@@ -187,9 +208,8 @@ public static class TownReport
         w.WriteNumber("x", R2(e.Position.X));
         w.WriteNumber("z", R2(e.Position.Z));
         w.WriteNumber("radius", R2(e.Radius));
-        w.WriteBoolean("public", e.Outpost?.Public ?? e.Placed!.Town.IsPublic);
-        if (e.Outpost is { } level) w.WriteNumber("level", world.SystemOf<PopulationSystem>()?.TownLevel(world, level.Number) ?? -1);
-        else w.WriteNull("level");
+        w.WriteBoolean("public", IsPublic(world, data, e));
+        WriteLevel(w, world, e);
 
         WriteCounts(w, world, e);
         w.WriteBoolean("nest", e.Placed?.Town.Type == TownType.NestMarker);

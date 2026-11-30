@@ -434,7 +434,8 @@ public sealed class PopulationData
     }
 
     /// <summary>
-    /// Every town back to its own record (a new game or a save starting; the data outlives the worlds, as <see cref="Relations"/> does).
+    /// Every town back to its own record and unflagged for guests (a new game or a save starting; the data outlives the worlds, as
+    /// <see cref="Relations"/> does).
     /// </summary>
     public void ClearReplacements()
     {
@@ -443,8 +444,33 @@ public sealed class PopulationData
             if (s.Replacement is not null) SetReplacement(s.Index, null);
         }
 
+        Guests.Clear();
         ClearRelays();
     }
+
+    /// <summary>
+    /// The player towns a code mod lets other factions' residents into (<see cref="GuestResidents"/>).
+    /// </summary>
+    public GuestResidents Guests { get; } = new();
+
+    /// <summary>
+    /// The resident templates town <paramref name="site"/> houses (docs/game/factions-squads-towns.md "Town residents"): all (null) unless it is of
+    /// the player's faction <paramref name="player"/>, which houses none, as the original runs the resident pick (<c>FUN_1409370d0</c>) from the zone
+    /// populate (<c>FUN_140a0e760</c>) only for a town whose faction lacks the player flag (Verified, decompile); a code mod's guest flag lets
+    /// templates of other factions in (<see cref="GuestResidents.Admits"/>).
+    /// </summary>
+    public Predicate<SquadTemplate>? ResidentAdmit(int site, int player)
+    {
+        if (player < 0 || (uint)site >= (uint)_siteFactions.Length || _siteFactions[site] != player) return null;
+        if (Guests.ExcludedAt(site) is not { } excluded) return NoResidents;
+
+        return t => GuestResidents.Admits(t, excluded, player, FactionIndex);
+    }
+
+    /// <summary>
+    /// The filter of a player town that houses nobody.
+    /// </summary>
+    static readonly Predicate<SquadTemplate> NoResidents = _ => false;
 
     /// <summary>
     /// The building layouts, for laying a town building out afresh (<see cref="Relay"/>); null: buildings keep the boot's layouts.
@@ -668,14 +694,15 @@ public sealed class PopulationData
                 continue;
 
             var centre = new Vector2(site.Position.X, site.Position.Z);
-            if (Eligible(centre, site.Index < SiteFactions.Count ? SiteFactions[site.Index] : -1, site.Town.IsPublic))
+            int owner = site.Index < SiteFactions.Count ? SiteFactions[site.Index] : -1;
+            if (Eligible(centre, owner, TownTwins.PublicOf(outposts, this, site)))
                 Offer(best, ref n, Vector2.DistanceSquared(at, centre), CampaignTown.OfSite(site.Index));
         }
 
         foreach (var town in outposts)
         {
             var centre = new Vector2(town.Position.X, town.Position.Z);
-            if (town.Number != exclude.PlayerTown && Eligible(centre, town.Owner, town.Public))
+            if (town.Number != exclude.PlayerTown && TownTwins.SiteOf(this, town) < 0 && Eligible(centre, town.Owner, town.Public))
                 Offer(best, ref n, Vector2.DistanceSquared(at, centre), CampaignTown.OfPlayer(town.Number));
         }
 

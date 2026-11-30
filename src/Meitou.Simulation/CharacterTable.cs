@@ -347,11 +347,31 @@ public sealed class CharacterCold
     public CharacterAnimation? Animation { get; set; }
 
     /// <summary>
+    /// The backing value of <see cref="DrawnWeapon"/>.
+    /// </summary>
+    Data.Gameplay.WeaponKinds _drawnWeapon;
+
+    /// <summary>
     /// The kind of weapon drawn in the right hand (None while sheathed): the stance animations are chosen for
     /// (<see cref="Data.Gameplay.HandHold.OfDrawn"/>); a drawn crossbow is plain <c>1 handed</c>, a person's melee weapon of no skill class
-    /// <c>1 handed</c> with <see cref="Data.Gameplay.WeaponKinds.MeleeMark"/>.
+    /// <c>1 handed</c> with <see cref="Data.Gameplay.WeaponKinds.MeleeMark"/>. Any write puts away the fists (<see cref="FistsDrawn"/>).
     /// </summary>
-    public Data.Gameplay.WeaponKinds DrawnWeapon { get; set; }
+    public Data.Gameplay.WeaponKinds DrawnWeapon
+    {
+        get => _drawnWeapon;
+        set
+        {
+            _drawnWeapon = value;
+            FistsDrawn = false;
+        }
+    }
+
+    /// <summary>
+    /// A person's fists are in hand (<see cref="DrawnWeapon"/> stays None, its stance unarmed): row 6 or 264 Equipping weapon, or the kill's start
+    /// (<see cref="Kidnap.CaptiveSystem.DrawWeapon"/>), found nothing to draw, so the original equips the character's own FISTS weapon
+    /// (docs/game/locks.md "Weapon in hand"), which counts for states 5 and 157.
+    /// </summary>
+    public bool FistsDrawn { get; set; }
 
     /// <summary>
     /// The bolts loaded in the crossbow (the combat slot's, mirrored for the renderer's loaded string and bolts; display only: not hashed, not
@@ -1230,7 +1250,8 @@ public sealed class CharacterCold
 
     /// <summary>
     /// The squad a slave obeys (the original's owner handle naming a platoon; -1 none): job 187 Obedient Slave runs that squad's <c>Slave AI
-    /// Goals</c> (<see cref="Ai.AiSystem"/>). Runtime only (not saved, not hashed): set where the slave is made or sold.
+    /// Goals</c> (<see cref="Ai.AiSystem"/>). Set where the slave is made or sold; saved as the master platoon's slave list
+    /// (<see cref="Saving.SlaveListSave"/>), not hashed.
     /// </summary>
     public int SlaveMaster { get; set; } = -1;
 
@@ -2003,7 +2024,7 @@ public sealed class CharacterTable
         if (k.NavigationWaiting) { hasher.Add(0x4E617657); hasher.Add(k.NavigationRetryTick); }
         hasher.Add(k.IsPlayer);
         k.OrderQueue.Hash(ref hasher);
-        hasher.Add((int)k.DrawnWeapon);
+        hasher.Add((int)k.DrawnWeapon | (k.FistsDrawn ? 1 << 16 : 0));   // WeaponKinds is 16 bits
         BodyHash.Add(ref hasher, k.Stats, k.Medical);
         if (k.Inventory is null) hasher.Add(-1); else k.Inventory.Hash(ref hasher);
         hasher.Add(k.DiedTick);

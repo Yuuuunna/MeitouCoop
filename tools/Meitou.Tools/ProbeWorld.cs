@@ -75,6 +75,11 @@ sealed class ProbeWorld : IDisposable
     const double CollisionWaitSeconds = 120;
 
     /// <summary>
+    /// The most loading-screen steps the load takes (<see cref="PrepareAsTheLoad"/>), each one of the game's frames under the cover.
+    /// </summary>
+    const int LoadingSteps = 600;
+
+    /// <summary>
     /// The characters of the world.
     /// </summary>
     public CharacterTable Characters => World.Characters;
@@ -125,6 +130,7 @@ sealed class ProbeWorld : IDisposable
         var (world, loaded) = MakeWorld(data, walk, save, seed, streamer, buildings);
         if (nav is not null) AddPlayerSites(db, world, nav);
         if (nav is not null) GiveGateCodes(world, nav);
+        if (streamer is null) PrepareAsTheLoad(world, save);
         return new ProbeWorld
         {
             Db = db,
@@ -284,15 +290,36 @@ sealed class ProbeWorld : IDisposable
             RagdollEnvironment = buildings,
         };
         var world = new World(new WorldSettings { Seed = seed, Threads = 1, PublishSnapshots = false }, walk, StandardSystems.Build(data, walk, options).Systems);
+        if (HealthProbe.Pending is { } health) world.AddSystem(health);
         if (walk is Meitou.Simulation.Locks.IDoorGate doors) world.Fixtures.Doors = doors;
         streamer?.Attach(world);
 
         var loaded = SaveLoader.Load(world, save, data, new SaveLoadOptions { Appearances = data.Appearances });
         if (LeaderSlot(world) is null) WarnNoLeader(loaded);
 
-        var focus = LeaderSlot(world) is { } slot ? world.Characters.Previous[slot].Position : SavedStart(save);
-        world.Commands.Enqueue(new FocusCommand(focus) { Tick = world.Tick });
+        world.Commands.Enqueue(new FocusCommand(FocusOf(world, save)) { Tick = world.Tick });
         return (world, loaded);
+    }
+
+    /// <summary>
+    /// The camera focus after the load: the player's squad leader, else the save's first player character.
+    /// </summary>
+    static Vector3 FocusOf(World world, SaveGame save) => LeaderSlot(world) is { } slot ? world.Characters.Previous[slot].Position : SavedStart(save);
+
+    /// <summary>
+    /// The population round the focus brought in as the game's loading screen brings it, before the first tick (<see cref="World.PreparePopulation"/>
+    /// every frame until it is ready, no time passing; GameHost's warm-up), so the probe loads a save as the game does (#1744: a squad marked to be
+    /// made afresh comes in as it was saved). Not with <c>--stream</c>, whose zones go live only as the world runs.
+    /// </summary>
+    static void PrepareAsTheLoad(World world, SaveGame save)
+    {
+        var focus = FocusOf(world, save);
+        for (int step = 0; step < LoadingSteps; step++)
+        {
+            if (world.PreparePopulation(focus)) return;
+        }
+
+        Console.Error.WriteLine($"probe     the population was not ready after {LoadingSteps} loading-screen steps");
     }
 
     /// <summary>
@@ -355,10 +382,12 @@ sealed class ProbeWorld : IDisposable
     }
 
     /// <summary>
-    /// The living characters' slots whose name contains <paramref name="name"/>.
+    /// The living characters' slots whose name contains <paramref name="name"/>; <c>#slot</c> names that slot alone (characters sharing a name).
     /// </summary>
     public List<int> Named(string name) =>
-        [.. Enumerable.Range(0, Characters.HighWater).Where(i => Characters.Next[i].Alive && Characters.Cold(i)?.Name.Contains(name) == true)];
+        name.StartsWith('#') && int.TryParse(name[1..], out int slot)
+            ? [slot]
+            : [.. Enumerable.Range(0, Characters.HighWater).Where(i => Characters.Next[i].Alive && Characters.Cold(i)?.Name.Contains(name) == true)];
 
     /// <summary>
     /// The living characters' slots within <paramref name="radius"/> (3D) of <paramref name="at"/>.

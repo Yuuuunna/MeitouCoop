@@ -271,4 +271,95 @@ public sealed class UpstreamInteractionNetworkTests(ITestOutputHelper output)
         Assert.Equal(aiCmd.Option, decodedAi.Option);
         Assert.Equal(aiCmd.On, decodedAi.On);
     }
+
+    [Fact]
+    public void Upstream05924da6SyncRoundTripsWithDeltaBandwidthWithinBudget()
+    {
+        var database = WorldViewCodecTests.Database();
+        var codec = new WorldViewCodec(database);
+        var source = WorldViewCodecTests.View(database);
+        var character = source.Snapshot.Characters[0] with { Animations = [], ModOpensInventory = true };
+        var cutDay1 = new Meitou.Simulation.Dialogue.CameraCut(character.Id, Day: 1);
+        var rules = (source.AuthorityRules ?? new Meitou.Simulation.GameplayRules()) with
+        {
+            WokenCarryFix = false,
+            KeepMaterialsFix = false,
+            SleepersStayFix = false,
+            ResearchOrderFix = false,
+            AnimalsEatLimbs = false,
+        };
+        source = source with
+        {
+            AuthorityRules = rules,
+            Snapshot = source.Snapshot with
+            {
+                Characters = [character],
+                CameraCut = cutDay1,
+            },
+        };
+
+        var publisher = new GameStatePublisher(codec, _ => 42, 11, 22);
+        var baseline = publisher.Capture(source);
+
+        // Idle publication must emit 0 bytes for all new fields.
+        var idle = publisher.Capture(source with { Publication = 2 });
+        Assert.DoesNotContain((ushort)1076, idle.ComponentBytes.Keys);
+        Assert.DoesNotContain((ushort)2113, idle.ComponentBytes.Keys);
+        Assert.DoesNotContain((ushort)2, idle.ComponentBytes.Keys);
+
+        // Same speaker announcing on a new day must emit a wire delta (Day differs).
+        var cutDay2 = new Meitou.Simulation.Dialogue.CameraCut(character.Id, Day: 2);
+        var cutDelta = publisher.Capture(source with
+        {
+            Publication = 3,
+            Snapshot = source.Snapshot with { CameraCut = cutDay2 },
+        });
+        long cutDeltaBytes = cutDelta.ComponentBytes[(ushort)1076];
+
+        // ModOpensInventory toggle delta bytes.
+        var modOpenDelta = publisher.Capture(source with
+        {
+            Publication = 4,
+            Snapshot = source.Snapshot with
+            {
+                Characters = [character with { ModOpensInventory = false }],
+                CameraCut = cutDay2,
+            },
+        });
+        long modOpenDeltaBytes = modOpenDelta.ComponentBytes[(ushort)2113];
+
+        // Combined 1 Hz CameraCut + 10 Hz ModOpensInventory churn stays negligible vs 500 KiB/s/player target.
+        double addedKiBPerSec = (cutDeltaBytes + modOpenDeltaBytes * 10.0) / 1024.0;
+        output.WriteLine($"[BANDWIDTH] CameraCut delta={cutDeltaBytes}B | ModOpensInventory delta={modOpenDeltaBytes}B | combined(1Hz cut + 10Hz modOpen)={addedKiBPerSec:F4} KiB/s");
+        Assert.True(addedKiBPerSec < 5.0, $"Unexpectedly high sync increment: {addedKiBPerSec:F4} KiB/s");
+
+        // Withdrawal + late-baseline protection.
+        var withdrawn = publisher.Capture(source with
+        {
+            Publication = 5,
+            Snapshot = source.Snapshot with
+            {
+                Characters = [character with { ModOpensInventory = false }],
+                CameraCut = null,
+            },
+        });
+        var replica = new GameStateReplica(codec, 11, 22);
+        foreach (var frame in modOpenDelta.Frames) replica.Apply(frame);
+        foreach (var frame in withdrawn.Frames) replica.Apply(frame);
+        foreach (var frame in baseline.Frames) replica.Apply(frame);
+        Assert.Null(replica.View!.Snapshot.CameraCut);
+        Assert.False(Assert.Single(replica.View.Snapshot.Characters).ModOpensInventory);
+        Assert.False(replica.View.AuthorityRules!.WokenCarryFix);
+        Assert.False(replica.View.AuthorityRules.KeepMaterialsFix);
+        Assert.False(replica.View.AuthorityRules.SleepersStayFix);
+        Assert.False(replica.View.AuthorityRules.ResearchOrderFix);
+        Assert.False(replica.View.AuthorityRules.AnimalsEatLimbs);
+
+        // BuildModeClosed round-trips through CommandProtocol.
+        var closeCmd = new Meitou.Simulation.Construction.BuildModeClosed { Tick = 9 };
+        var expected = new ExpectedCommandAuthority([], 7, 1);
+        var decodedClose = Assert.IsType<Meitou.Simulation.Construction.BuildModeClosed>(
+            CommandProtocol.Decode(CommandProtocol.Encode(Guid.NewGuid(), 1, closeCmd, expected)).Command);
+        Assert.NotNull(decodedClose);
+    }
 }

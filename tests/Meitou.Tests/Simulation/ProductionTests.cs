@@ -2315,6 +2315,7 @@ public partial class ProductionTests
         var install = InstallData.Install;
         Assert.SkipWhen(install is null, "Kenshi install not found");
 
+        // Private copy: this test mutates the database with db.Apply below.
         var db = GameDatabase.Load(LoadOrder.BaseGame(install!));
         var levels = InstallData.Levels!;
         var generators = levels.Buildings().Where(b => db.Find(b.BuildingId) is { } record

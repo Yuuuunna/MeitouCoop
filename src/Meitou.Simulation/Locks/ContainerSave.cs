@@ -37,7 +37,9 @@ static class ContainerSave
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] float Wear = 0,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] float Stun = 0,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Death = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? ModTag = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? ModTag = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Uf = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Sf = null);
 
     /// <summary>
     /// The key of the container <paramref name="f"/> of <paramref name="building"/>, or null when it is not an interior item of it.
@@ -65,9 +67,12 @@ static class ContainerSave
 
     /// <summary>
     /// Puts the saved items into <paramref name="grid"/>; one whose cell is no longer free (a changed grid) goes to the first that is, dropped when
-    /// none is or when the data lacks its record.
+    /// none is or when the data lacks its record. <paramref name="factionOf"/> resolves saved stolen-from faction ids (null: leave unmarked).
     /// </summary>
-    public static void Read(string text, Inventory grid, ItemFactory factory, PopulationData? data = null)
+    public static void Read(string text, Inventory grid, ItemFactory factory, PopulationData? data) =>
+        Read(text, grid, factory, data is null ? null : (Func<string, int>)data.FactionIndex);
+
+    public static void Read(string text, Inventory grid, ItemFactory factory, Func<string, int>? factionOf = null)
     {
         List<Entry>? entries;
         try
@@ -79,17 +84,18 @@ static class ContainerSave
             return;
         }
 
-        if (entries is not null) Fill(entries, grid, factory, data, topLevel: true);
+        if (entries is not null) Fill(entries, grid, factory, factionOf, topLevel: true);
     }
 
     /// <summary>
     /// Puts saved entries into a grid (a bag's into the bag), each in its cell else the first free one; dropped when none is free or the data lacks
     /// its record.
     /// </summary>
-    static void Fill(List<Entry> entries, Inventory grid, ItemFactory factory, PopulationData? data, bool topLevel)
+    static void Fill(List<Entry> entries, Inventory grid, ItemFactory factory, Func<string, int>? factionOf, bool topLevel)
     {
         foreach (var e in entries)
         {
+            string? stealSource = e.StealSource ?? e.Sf;
             var saved = new SaveItem
             {
                 BaseId = e.R,
@@ -101,14 +107,14 @@ static class ContainerSave
                 MaterialId = e.M ?? "",
                 CompanyId = e.C ?? "",
                 Crafter = e.Crafter ?? "",
-                Uniform = e.Uniform ?? "",
+                Uniform = e.Uniform ?? e.Uf ?? "",
                 Charges = e.Ch,
                 ColourId = e.Co ?? "",
                 Section = topLevel ? "main" : e.S ?? "main",
                 Unique = e.U,
                 Rotated = e.T,
                 ItemFunction = e.ItemFunction ?? 0,
-                StolenFrom = e.StealSource,
+                StolenFrom = stealSource,
                 Lock = e.Lock,
                 Damage = e.Damage,
                 Wear = e.Wear,
@@ -118,8 +124,9 @@ static class ContainerSave
             };
             if (SavedKit.ItemOf(saved, factory) is not { } item) continue;
             if (e.ItemFunction is { } function) item.ItemFunction = function;
-            if (e.StealSource is { Length: > 0 } source && data is not null) item.StolenFrom = data.FactionIndex(source);
-            if (e.I is { } inner && item.Contents is { } bag) Fill(inner, bag, factory, data, topLevel: false);
+            if (stealSource is { Length: > 0 } source && factionOf is not null && factionOf(source) is >= 0 and var from)
+                item.Mark = StolenMark.OfFaction(from);
+            if (e.I is { } inner && item.Contents is { } bag) Fill(inner, bag, factory, factionOf, topLevel: false);
             if (topLevel && !grid.IsFree("main", item.X, item.Y, item.Width, item.Height))
             {
                 grid.AddTo("main", item);

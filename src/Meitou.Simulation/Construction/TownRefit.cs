@@ -26,17 +26,28 @@ static class TownRefit
     public const float SnapReach = 500;
 
     /// <summary>
-    /// Reassesses <paramref name="touched"/> (null: the town the building belongs to is not a player outpost, so only the others are refitted).
+    /// Reassesses <paramref name="touched"/> (null: the town the building belongs to is not a player outpost, so only the others are refitted). A
+    /// placed town's twin (<see cref="PlayerTown.Twin"/>) is left as it is: it keeps the placed town's centre and radius, which the player's buildings do
+    /// not move, is not removed for having none of them (the level's buildings are the level town's) and takes no part in a merge (Meitou: the twin
+    /// and its placed town stay one town).
     /// </summary>
     public static void Reassess(World world, PlayerTown? touched, ConstructionSystem? kinds)
     {
+        if (touched is { Twin: true }) touched = null;
+
         bool removed = touched is not null && Refit(world, touched, kinds);
-        var others = world.Buildings.Towns.Where(t => t != touched && world.IsPlayerFaction(t.Owner)
+        var others = Refittable(world).Where(t => t != touched && world.IsPlayerFaction(t.Owner)
             && (touched is null || t.Owner == touched.Owner)).ToList();
         foreach (var other in others) Refit(world, other, kinds);
 
         if (touched is not null && !removed && world.IsPlayerFaction(touched.Owner)) Merge(world, touched, kinds);
     }
+
+    /// <summary>
+    /// The player-faction outposts a reassessment refits and merges: all but the twins.
+    /// </summary>
+    static IEnumerable<PlayerTown> Refittable(World world) =>
+        world.Buildings.Towns.Where(t => t.Owner == world.Player.Faction && !t.Twin);
 
     /// <summary>
     /// Moves the town's centre to its buildings and sizes its radius to them: the centre is the mean of the houses and wall gates (weight 4) and the
@@ -117,7 +128,7 @@ static class TownRefit
     /// </summary>
     static void Merge(World world, PlayerTown town, ConstructionSystem? kinds)
     {
-        var other = world.Buildings.Towns
+        var other = Refittable(world)
             .FirstOrDefault(t => t != town && t.Owner == town.Owner &&
                 ConstructionSystem.DistanceXzSquared(t.Position, town.Position) < (t.Radius + town.Radius) * (t.Radius + town.Radius));
         if (other is null) return;

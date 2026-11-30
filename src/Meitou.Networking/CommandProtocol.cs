@@ -102,6 +102,7 @@ public static class CommandProtocol
         [100] = typeof(PlaceBuildings),
         [101] = typeof(BuyBuilding),
         [102] = typeof(RenameSite),
+        [103] = typeof(BuildModeClosed),
         [110] = typeof(TreatOrder),
         [111] = typeof(SplintOrder),
         [112] = typeof(RestOrder),

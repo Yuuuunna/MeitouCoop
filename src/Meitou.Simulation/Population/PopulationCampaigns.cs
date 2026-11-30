@@ -519,6 +519,74 @@ public sealed partial class PopulationSystem : IStateHashed
     bool Exists(World world, CampaignTown t) => t.Site >= 0 ? t.Site < _data.Sites.Count : world.Buildings.FindTown(t.PlayerTown) is not null;
 
     /// <summary>
+    /// Whether the town is of the player's faction: an outpost of it, or a placed town whose faction it is (the original's "player town" tests read
+    /// the town's faction, Faction +0x250, not its kind).
+    /// </summary>
+    internal bool OfPlayerFaction(World world, CampaignTown t)
+    {
+        int player = PlayerFactionOf(world);
+        if (player < 0 || t.Nest > 0) return false;
+        if (t.Site >= 0) return t.Site < _data.SiteFactions.Count && _data.SiteFactions[t.Site] == player;
+
+        return world.Buildings.FindTown(t.PlayerTown)?.Owner == player;
+    }
+
+    /// <summary>
+    /// The level of a town of the player's faction (Town +0x388): an outpost's worked out live (<see cref="TownLevel"/>), a placed town's as last
+    /// recalculated or saved (<see cref="TownLevels.Of"/>).
+    /// </summary>
+    internal int LevelOf(World world, CampaignTown t) => t.Site >= 0 ? _levels.Of(world, t.Site) : TownLevel(world, t.PlayerTown);
+
+    /// <summary>
+    /// The town of <paramref name="faction"/> (the player's) whose centre is nearest <paramref name="at"/> (X/Z, at any distance), among its
+    /// placed towns (nest markers and nulls left out) and outposts (not those standing for a placed town, <see cref="TownTwins"/>), and the placed
+    /// towns <paramref name="alsoSite"/> takes; none when there is none.
+    /// </summary>
+    CampaignTown NearestPlayerFactionTown(World world, int faction, Vector2 at, Func<TownSite, bool> alsoSite)
+    {
+        var best = CampaignTown.None;
+        float bestD = float.MaxValue;
+        foreach (var site in _data.Sites)
+        {
+            if (site.Town.Type is TownType.NestMarker or TownType.Null) continue;
+            if (_data.SiteFactions[site.Index] != faction && !alsoSite(site)) continue;
+
+            float d = Vector2.DistanceSquared(at, SiteCentre(site.Index));
+            if (d < bestD) (best, bestD) = (CampaignTown.OfSite(site.Index), d);
+        }
+
+        foreach (var pt in world.Buildings.Towns)
+        {
+            if (pt.Owner != faction || TownTwins.SiteOf(_data, pt) >= 0) continue;
+
+            float d = Vector2.DistanceSquared(at, new Vector2(pt.Position.X, pt.Position.Z));
+            if (d < bestD) (best, bestD) = (CampaignTown.OfPlayer(pt.Number), d);
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Build mode closed (<c>FUN_1404d1870</c>, <b>Verified</b>): the town nearest the camera's focus (X/Z, at any distance: <c>FUN_140927e40</c>
+    /// with 1e8) of the player's faction, or flagged by a purchase (Town +0x3d0; Meitou: holding a building the player owns), has its level
+    /// recalculated (<c>FUN_14048c200</c>). An outpost's level is worked out live, so only a placed town's is kept (<see cref="TownLevels"/>).
+    /// </summary>
+    void RecalculateLevelAtFocus(World world)
+    {
+        if (_focus is not { } focus || PlayerFactionOf(world) is not (>= 0 and var player)) return;
+
+        var owned = world.Fixtures.OwnedProperties(player);
+        bool Bought(TownSite site) => owned.Count > 0 && site.Buildings.Any(b => owned.Contains(b.Key));
+        var town = NearestPlayerFactionTown(world, player, new Vector2(focus.X, focus.Z), Bought);
+        if (town.Site >= 0) _levels.Recalculate(world, town.Site, player);
+    }
+
+    /// <summary>
+    /// Writes the placed towns' recalculated levels into their states (<see cref="TownLevels.Write"/>).
+    /// </summary>
+    internal void WriteTownLevels(Meitou.Data.Save.SaveGame game) => _levels.Write(game);
+
+    /// <summary>
     /// The town a position is in (within its radius, XZ): placed towns in site order, then the player's;
     /// <see cref="CampaignTown.None"/> outside every town.
     /// </summary>
@@ -637,14 +705,14 @@ public sealed partial class PopulationSystem : IStateHashed
     }
 
     /// <summary>
-    /// A roll's chance (<c>CampaignData::vfunc_1</c>), 0 on any failure: against a player town, the player's living characters ≥
-    /// <c>target population min</c> and the town's level (<see cref="TownLevel"/>, Town +0x388) ≥ <c>target tech level &gt;=</c>;
+    /// A roll's chance (<c>CampaignData::vfunc_1</c>), 0 on any failure: the player's living characters ≥ <c>target population min</c> and, against
+    /// a town of the player's faction, its level (<see cref="LevelOf"/>, Town +0x388) ≥ <c>target tech level &gt;=</c>;
     /// the <c>repeat limit</c> passed; world states and leader; then the distance falloff from the faction's nearest town.
     /// </summary>
     float Chance(World world, WarManager m, CampaignData c, KnownCampaign known, CampaignTown target, double now, int living)
     {
         if (living < c.TargetPopulationMin) return 0;
-        if (target.PlayerTown > 0 && TownLevel(world, target.PlayerTown) < c.TargetTechLevel) return 0;
+        if (OfPlayerFaction(world, target) && LevelOf(world, target) < c.TargetTechLevel) return 0;
         double last = world.Players.RequiresExplicitControl
             ? known.TargetLastStarts.GetValueOrDefault(target, known.TargetLastStarts.Count == 0 ? known.LastStart : 0)
             : known.LastStart;
@@ -682,7 +750,7 @@ public sealed partial class PopulationSystem : IStateHashed
     /// them; then the first source town in site order with one of its 5 nearest candidates within <c>range far</c> is the home, that candidate the
     /// target.
     /// </summary>
-    bool FindTarget(World world, int faction, CampaignData c, int enemy, out CampaignTown target, out CampaignTown home, CampaignTown? only = null)
+    internal bool FindTarget(World world, int faction, CampaignData c, int enemy, out CampaignTown target, out CampaignTown home, CampaignTown? only = null)
     {
         target = home = CampaignTown.None;
         var towns = EnemyTowns(world, enemy);
@@ -712,27 +780,25 @@ public sealed partial class PopulationSystem : IStateHashed
     }
 
     /// <summary>
-    /// The towns of <paramref name="enemy"/>: the player's own towns when it is the player's faction, else the faction's placed towns (nest markers
-    /// and nulls left out).
+    /// The towns of <paramref name="enemy"/>: the faction's placed towns (nest markers and nulls left out), and for the player's faction its
+    /// outposts too, but those standing for a placed town (<see cref="TownTwins"/>, the same town) (<c>CampaignData::vfunc_0</c> and its fallback
+    /// <c>FUN_140928d60</c> take every town of the faction, <b>Verified</b>).
     /// </summary>
-    List<CampaignTown> EnemyTowns(World world, int enemy)
+    internal List<CampaignTown> EnemyTowns(World world, int enemy)
     {
         var all = new List<CampaignTown>();
-        if (world.IsPlayerFaction(enemy))
+        foreach (var site in _data.Sites)
         {
-            foreach (var town in world.Buildings.Towns)
-                if (town.Owner == enemy) all.Add(CampaignTown.OfPlayer(town.Number));
-        }
-        else
-        {
-            foreach (var site in _data.Sites)
-            {
-                if (_data.SiteFactions[site.Index] != enemy) continue;
-                if (site.Town.Type is TownType.NestMarker or TownType.Null) continue;
+            if (_data.SiteFactions[site.Index] != enemy) continue;
+            if (site.Town.Type is TownType.NestMarker or TownType.Null) continue;
 
-                all.Add(CampaignTown.OfSite(site.Index));
-            }
+            all.Add(CampaignTown.OfSite(site.Index));
         }
+
+        if (!world.IsPlayerFaction(enemy)) return all;
+
+        foreach (var town in world.Buildings.Towns)
+            if (town.Owner == enemy && TownTwins.SiteOf(_data, town) < 0) all.Add(CampaignTown.OfPlayer(town.Number));
 
         return all;
     }
@@ -764,48 +830,35 @@ public sealed partial class PopulationSystem : IStateHashed
     /// </summary>
     bool TownActive(World world, CampaignTown t)
     {
+        int owner = t.Site >= 0 && t.Site < _data.SiteFactions.Count ? _data.SiteFactions[t.Site] : FactionOfTown(world, t);
         if (t.Site >= 0)
         {
             if (!_active.Contains(_data.Sites[t.Site].Zone)) return false;
-            if (!world.IsPlayerFaction(FactionOfTown(world, t))) return true;
+            if (!OfPlayerFaction(world, t) && !world.IsPlayerFaction(owner)) return true;
         }
         var at = CentreOf(world, t);
         float r = RadiusOf(world, t);
         var prev = world.Characters.Previous;
         for (int i = 0; i < prev.Length; i++)
-            if (prev[i].Alive && world.Characters.Cold(i) is { } c && c.Faction == FactionOfTown(world, t) && Vector2.DistanceSquared(new Vector2(prev[i].Position.X, prev[i].Position.Z), at) <= r * r) return true;
-        foreach (var (position, _) in StoredPlayers(world, FactionOfTown(world, t)))
+            if (prev[i].Alive && world.Characters.Cold(i) is { IsPlayer: true } c && c.Faction == owner && Vector2.DistanceSquared(new Vector2(prev[i].Position.X, prev[i].Position.Z), at) <= r * r) return true;
+        foreach (var (position, _) in StoredPlayers(world, owner))
             if (Vector2.DistanceSquared(position, at) <= r * r) return true;
         return false;
     }
 
     /// <summary>
-    /// A player town's level (Town +0x388, the save's <c>plevel</c>; <c>FUN_14048c200</c>, Verified by code, recomputed by the original when towns
-    /// merge and at other calls): over its finished buildings, H = those with an interior that are neither a part nor a gate, T = turrets (function
-    /// 12), G = gates (21), R = the highest research <c>tech level</c> (function 3). 1 when R &gt; 1, H &gt; 1, G &gt; 0 or T &gt; 3; with a gate, 2
-    /// when R &gt; 3, H &gt; 4 or T &gt; 4, and 3 when R &gt; 3, H &gt; 4 and T &gt; 6. Engine readings: "an interior" is the BUILDING's
-    /// <c>interior</c> list (the original's Building +0x1f0), a part is a site with a parent.
+    /// A player outpost's level (Town +0x388, the save's <c>plevel</c>; <see cref="TownLevels.Level"/>, recomputed by the original when towns merge
+    /// and at the close of build mode; Meitou works it out live) over its finished buildings that stand; a part is a site with a parent. An outpost
+    /// standing for a placed town (<see cref="TownTwins"/>) has the placed town's level.
     /// </summary>
     internal int TownLevel(World world, int number)
     {
-        int houses = 0, turrets = 0, gates = 0, research = 0;
-        foreach (var b in world.Buildings.All)
-        {
-            if (b.Town != number || !b.Complete || b.Destroyed || b.Ruined) continue;
-            if (_data.Db.Find(b.Record) is not { } r) continue;
+        var town = world.Buildings.FindTown(number);
+        if (town is not null && TownTwins.SiteOf(_data, town) is >= 0 and var site) return _levels.Of(world, site);
 
-            var f = r.GetReferences("functionality") is [var link, ..] ? _data.Db.Find(link.TargetStringId) : null;
-            int function = f?.GetInt("function") ?? 0;
-            if (function == 12) turrets++;
-            else if (function == 21) gates++;
-            else if (function == 3) research = Math.Max(research, f!.GetInt("tech level"));
-            if (function != 21 && b.Parent is null && r.GetReferences("interior").Count > 0) houses++;
-        }
-
-        int level = research > 1 || houses > 1 || gates > 0 || turrets > 3 ? 1 : 0;
-        if (gates > 0 && (research > 3 || houses > 4 || turrets > 4)) level = 2;
-        if (gates > 0 && research > 3 && houses > 4 && turrets > 6) level = 3;
-        return level;
+        return TownLevels.Level(_data.Db, world.Buildings.All
+            .Where(b => b.Town == number && b.Complete && !b.Destroyed && !b.Ruined)
+            .Select(static b => (b.Record, b.Parent is not null)));
     }
 
     #endregion
@@ -1173,10 +1226,38 @@ public sealed partial class PopulationSystem : IStateHashed
         int phase = assault && c.HasPt2 ? 1 : 2;
         if (inst.Phase == phase) return false;
 
+        StartPhase(world, inst, phase);
+        return true;
+    }
+
+    /// <summary>
+    /// A marcher attacked by its target town's people (<c>FUN_140999c30</c>, from <c>AI::underMeleeAttack</c> and the shot handler with the
+    /// victim's fight off, <b>Verified</b>): the campaign the victim's platoon marches in, still in phase 0 and aimed at a town, starts its assault
+    /// as DA 37 does (phase 1, 2 without a <c>pt2</c> leader package) when the attacker's status town is that town and the attacker is of its
+    /// faction. Serial phases only.
+    /// </summary>
+    public void MarcherAttacked(World world, int victim, int attacker)
+    {
+        var table = world.Characters;
+        if (table.Cold(victim) is not { SquadId: >= 0 } vc || world.Squads.Find(vc.SquadId) is not { PlatoonId: >= 0 } squad) return;
+        if (world.Platoons.Find(squad.PlatoonId)?.Campaign is not { Phase: 0, Target.IsNone: false } inst) return;
+        if (table.Cold(attacker) is not { } ac || inst.Target.Owner(world, _data) != ac.Faction) return;
+
+        // The attacker's status town; one the status pass has not reached yet (none at load) is worked out from where it stands.
+        var status = ac.StatusTown.IsNone ? AiSystem.StatusTownAt(_data, world, table.Next[attacker].Position, CampaignTown.None) : ac.StatusTown;
+        if (status != inst.Target || CampaignOf(inst.CampaignId) is not { } c) return;
+
+        StartPhase(world, inst, c.HasPt2 ? 1 : 2);
+    }
+
+    /// <summary>
+    /// The campaign goes to <paramref name="phase"/>, its phase clock restarting (the record's <c>+0x18</c> and <c>+0x20</c> stamped now).
+    /// </summary>
+    static void StartPhase(World world, CampaignInstance inst, int phase)
+    {
         inst.Phase = phase;
         inst.PhaseStart = world.GameHours;
         inst.FightStart = -1;
-        return true;
     }
 
     /// <summary>
@@ -1206,16 +1287,7 @@ public sealed partial class PopulationSystem : IStateHashed
         // (a platoon without an origin).
         var town = tc is null ? TownAt(world, at) : CampaignTown.None;
         if (tc is not null && world.IsPlayerFaction(tc.Faction))
-        {
-            float best = float.MaxValue;
-            foreach (var pt in world.Buildings.Towns)
-            {
-                if (pt.Owner != tc.Faction) continue;
-
-                float d = Vector2.DistanceSquared(at, new Vector2(pt.Position.X, pt.Position.Z));
-                if (d < best) (best, town) = (d, CampaignTown.OfPlayer(pt.Number));
-            }
-        }
+            town = NearestPlayerFactionTown(world, tc.Faction, at, static _ => false);
         else if (tc is { SquadId: >= 0 }
             && world.Platoons.All.FirstOrDefault(p => p.SquadId == tc.SquadId && p.State == PlatoonState.Loaded) is { Origin: >= 0 } tp)
         {
@@ -1276,10 +1348,10 @@ public sealed partial class PopulationSystem : IStateHashed
                 continue;
             }
 
-            // Gone: no such town, or a player town that is occupied (for a non-hostile campaign) or not active.
-            // A redirected request starts at the next run.
+            // Gone: no such town, or a town of the player's faction that is occupied (for a non-hostile campaign) or not active
+            // (FUN_1409cb310 tests the town's faction). A redirected request starts at the next run.
             if (!Exists(world, r.Target)
-                || r.Target.PlayerTown > 0 && (!c.IsHostile && AiSystem.Occupied(world, r.Target) || !TownActive(world, r.Target)))
+                || OfPlayerFaction(world, r.Target) && (!c.IsHostile && AiSystem.Occupied(world, r.Target) || !TownActive(world, r.Target)))
             {
                 if (FindTarget(world, m.Faction, c, r.Enemy, out var retarget, out _))
                 {
@@ -1326,13 +1398,13 @@ public sealed partial class PopulationSystem : IStateHashed
 
     /// <summary>
     /// The redirect (<c>FUN_1409d62f0</c>, docs/game/factions-squads-towns.md "Campaigns"): a running campaign whose target town is gone, or is a
-    /// player town that is not active (<see cref="TownActive"/>, Town slot 70: the player has left it), looks for another every 0.2 game hours (the
-    /// timer starts when it is first found so, and restarts after each look, the original's +0xf0); a different target found replaces it with "{1}
-    /// has redirected to {2}". The home stays. None found keeps the old target.
+    /// town of the player's faction that is not active (<see cref="TownActive"/>, Town slot 70: the player has left it), looks for another every 0.2
+    /// game hours (the timer starts when it is first found so, and restarts after each look, the original's +0xf0); a different target found
+    /// replaces it with "{1} has redirected to {2}". The home stays. None found keeps the old target.
     /// </summary>
     void Redirect(World world, CampaignData c, CampaignInstance inst, double now)
     {
-        bool lost = inst.Target.IsNone || !Exists(world, inst.Target) || inst.Target.PlayerTown > 0 && !TownActive(world, inst.Target);
+        bool lost = inst.Target.IsNone || !Exists(world, inst.Target) || OfPlayerFaction(world, inst.Target) && !TownActive(world, inst.Target);
         if (!lost || inst.Enemy < 0) return;   // engine choice: with no target faction there is nothing to look in
 
         if (inst.RedirectStart < 0) inst.RedirectStart = now;
@@ -1423,9 +1495,7 @@ public sealed partial class PopulationSystem : IStateHashed
             return false;
         }
 
-        // Strictly inside 0.8 x the radius (FUN_140926d50); a nest marker, whose radius is 0, is never inside.
-        float arrival = 0.8f * RadiusOf(world, inst.Target);
-        if (Vector2.DistanceSquared(leader.Position, CentreOf(world, inst.Target)) >= arrival * arrival) return false;
+        if (!Arrived(world, inst, leader)) return false;
 
         if (inst.ArrivedAt < 0) inst.ArrivedAt = now;
 
@@ -1456,6 +1526,16 @@ public sealed partial class PopulationSystem : IStateHashed
 
         var lead = EffectiveLeader(world, squad);
         return world.Characters.TryResolveNext(lead, out _) && talk.MessageDelivered(world, lead);
+    }
+
+    /// <summary>
+    /// The phase-0 arrival (<c>FUN_1409c70f0</c>): the lead platoon strictly inside 0.8 × the target's radius (<c>FUN_140926d50</c>); a nest marker,
+    /// whose radius is 0, is never inside.
+    /// </summary>
+    bool Arrived(World world, CampaignInstance inst, Platoon leader)
+    {
+        float arrival = 0.8f * RadiusOf(world, inst.Target);
+        return Vector2.DistanceSquared(leader.Position, CentreOf(world, inst.Target)) < arrival * arrival;
     }
 
     /// <summary>
@@ -1953,6 +2033,25 @@ public sealed partial class PopulationSystem : IStateHashed
     }
 
     /// <summary>
+    /// Whether the announcement of the campaign of <paramref name="speaker"/>'s platoon is over: the campaign has left phase 0 for a phase with a
+    /// package of its own (the platoons' next package update drops the pt1 package), or ends its phase-0 wait at its war manager's next turn (it
+    /// waits on its announcement, its lead platoon has arrived and that platoon's leader has delivered the announcement and says nothing,
+    /// <see cref="LeaderDelivered"/>). A 129 taken up anew then does not announce again (<see cref="Ai.AiSystem"/>'s announcements;
+    /// docs/game/factions-squads-towns.md "Campaigns", announcement). Serial.
+    /// </summary>
+    internal bool AnnouncementOver(World world, CharacterId speaker)
+    {
+        var table = world.Characters;
+        if (!table.TryResolveNext(speaker, out int s) || table.Cold(s)?.Ai?.Squad is not { PlatoonId: >= 0 } squad) return false;
+        if (world.Platoons.Find(squad.PlatoonId) is not { Campaign: { } inst }) return false;
+        if (CampaignOf(inst.CampaignId) is not { DialogAnnouncement: not null } c) return false;
+        if (inst.Phase != 0) return c.PackageOf(inst.Phase, leader: true) != c.PackageOf(0, leader: true);
+        if (inst.Leader < 0 || world.Platoons.Find(inst.Leader) is not { } leader) return false;
+
+        return Arrived(world, inst, leader) && LeaderDelivered(world, leader);
+    }
+
+    /// <summary>
     /// The announcement itself (<c>FUN_140685750</c> with the campaign's root): not by a speaker that is down, nor without the dialogue or a
     /// target faction. Whether it started.
     /// </summary>
@@ -2091,14 +2190,15 @@ public sealed partial class PopulationSystem : IStateHashed
 
     /// <summary>
     /// The war managers once any faction has started or queued a campaign, the kept wild squads while there are any, the towns' artifacts while any
-    /// are left, the towns' versions once one is replaced (<see cref="HashOverrides"/>) and the prosperity of the factions below their cap (so
-    /// worlds without them hash as before).
+    /// are left, the towns' versions once one is replaced (<see cref="HashOverrides"/>), the placed towns' recalculated levels and the prosperity
+    /// of the factions below their cap (so worlds without them hash as before).
     /// </summary>
     public void Hash(ref StateHasher h)
     {
         HashWars(ref h);
         HashArtifacts(ref h);
         HashOverrides(ref h);
+        _levels.Hash(ref h);
         if (_prosperity is not null)
         {
             for (int f = 0; f < _prosperity.Length; f++)

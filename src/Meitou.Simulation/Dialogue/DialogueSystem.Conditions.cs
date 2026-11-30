@@ -279,10 +279,10 @@ public sealed partial class DialogueSystem
                 world.Characters.TryResolveNext(subjectId, out int trainee) && TrainingDummyOwner(world, trainee) is >= 0 and var owner
                 && owner == mc.Faction);
             case 73:
-                // The speaker's current town when it is the player's: that town's level (Town +0x388); false otherwise, whatever the value. Engine
-                // reading of "current town": the player outpost whose centre is within the player-town extent of the speaker.
-                return _population is not null && Position(world, me) is { } standing && PlayerTownAt(world, standing, c.Faction) is { } ownTown
-                    && Num3(dc, _population.TownLevel(world, ownTown.Number));
+                // The speaker's current town when it is of the player's faction: that town's level (Town +0x388); false otherwise, whatever the
+                // value. Engine reading of "current town": the placed town whose radius holds the speaker, else the player outpost whose centre is
+                // within the player-town extent of the speaker.
+                return Position(world, me) is { } standing && OwnTownLevel(world, standing, c.Faction) is { } level && Num3(dc, level);
             case 74: return Num3(dc, PlayersBestTownLevel(world, c.Faction));
             case 75: return Bool(dc, InPlayerTown(world, subjectId, c.Faction));
             default: return Bool(dc, false);
@@ -509,15 +509,40 @@ public sealed partial class DialogueSystem
     }
 
     /// <summary>
-    /// DC_PLAYERS_BEST_TOWN_LEVEL (<c>FUN_140676950</c>): the highest level over the player faction's towns (Town +0x388,
-    /// <see cref="PopulationSystem.TownLevel"/>); -1 with none.
+    /// DC 73's town level at <paramref name="at"/>: of the placed town there when it is of the player's faction, else of the player's outpost there
+    /// (<see cref="PopulationSystem.LevelOf"/>); null in neither.
+    /// </summary>
+    int? OwnTownLevel(World world, Vector3 at, int faction)
+    {
+        if (_population is null) return null;
+        if (TownAt(at) is >= 0 and var site && PlayerOwned(world, CampaignTown.OfSite(site), faction))
+            return _population.LevelOf(world, CampaignTown.OfSite(site));
+
+        return PlayerTownAt(world, at, faction) is { } outpost ? _population.TownLevel(world, outpost.Number) : null;
+    }
+
+    /// <summary>
+    /// DC_PLAYERS_BEST_TOWN_LEVEL (<c>FUN_140676950</c>): the highest level over the player faction's towns, placed towns and outposts (Town +0x388,
+    /// <see cref="PopulationSystem.LevelOf"/>; an outpost standing for a placed town is that town, <see cref="TownTwins"/>); -1
+    /// with none.
     /// </summary>
     int PlayersBestTownLevel(World world, int faction)
     {
         int best = -1;
         if (_population is null) return best;
+
         foreach (var town in world.Buildings.Towns)
-            if (town.Owner == faction) best = Math.Max(best, _population.TownLevel(world, town.Number));
+        {
+            if (town.Owner == faction && TownTwins.SiteOf(_data, town) < 0)
+                best = Math.Max(best, _population.TownLevel(world, town.Number));
+        }
+
+        for (int site = 0; site < _data.Sites.Count; site++)
+        {
+            var t = CampaignTown.OfSite(site);
+            if (PlayerOwned(world, t, faction)) best = Math.Max(best, _population.LevelOf(world, t));
+        }
+
         return best;
     }
 

@@ -43,7 +43,8 @@ internal static class NavMeshPipeline
         // has few polygons to save.
         var geometries = GatherInteriors(gatherer, geometry, settings);
         var built = new ZoneNavMesh[geometries.Count];
-        Parallel.For(0, geometries.Count, NavBuildScheduler.Options(Environment.ProcessorCount - 1), i =>
+        int interiorThreads = settings.Threads > 0 ? settings.Threads : Math.Max(1, Environment.ProcessorCount - 1);
+        Parallel.For(0, geometries.Count, NavBuildScheduler.Options(interiorThreads), i =>
         {
             built[i] = ZoneNavMeshBuilder.Build(geometries[i], InteriorSettings(settings, geometries[i]), out _);
             built[i].Surfaces = new NavSurfaces(NavSurfaces.From(geometries[i], geometries[i].ZoneMin, geometries[i].ZoneMax));
@@ -94,7 +95,7 @@ internal static class NavMeshPipeline
     /// <summary>
     /// The settings an interior is built with: one tile over its box at <see cref="InteriorCellDivisor"/> times finer cells, monotone regions,
     /// edges of at most <see cref="InteriorEdgeCells"/> zone cells. Region areas, edge length and door inflation keep their size in units; the
-    /// simplification error stays in cells (finer).
+    /// simplification error stays in cells (finer). A piece cut by a zone border keeps its vertices on the border line (KeepBorderVertices).
     /// </summary>
     public static NavBuildSettings InteriorSettings(NavBuildSettings settings, ZoneGeometry interior)
     {
@@ -111,6 +112,7 @@ internal static class NavMeshPipeline
             MinRegionArea = settings.MinRegionArea * d * d,
             MergeRegionArea = settings.MergeRegionArea * d * d,
             DoorInflateCells = settings.DoorInflateCells * d,
+            KeepBorderVertices = interior.ClippedAtBorder,
         };
     }
 

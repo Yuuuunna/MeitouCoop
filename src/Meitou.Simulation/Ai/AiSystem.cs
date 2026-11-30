@@ -507,7 +507,7 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         if (cold.InCombat) return;   // its fight goes on
 
         if (mind.Step == TaskType.RunAway) mind.FleeRequest = FleeAsk.Threat;
-        else if (mind.Step != TaskType.UseTurret) AskFight(world, i, TaskType.SelfPreservation, mind);
+        else if (mind.Step != TaskType.UseTurret) AskFight(world, i, TaskType.SelfPreservation, mind, goal.Task.Target);
     }
 
     /// <summary>
@@ -640,7 +640,7 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         {
             bool runs = AsksRun(mind, behaviour);
             if (runs) behaviour = Install(world, i, mind, goal, board, type, behaviour);
-            ActOverTask(world, i, mind, type, behaviour);
+            ActOverTask(world, i, mind, type, behaviour, goal.Task.Target);
             return runs;
         }
 
@@ -767,6 +767,26 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         : cold is { Fleeing: true, Medical.Incapacitated: not true } ? TaskBehaviours.Text(TaskType.RunAway)
         : cold.Ai is not null && TreatsOwnLegs(n, cold) ? TaskBehaviours.Text(TaskType.HealMyLegs)
         : cold.Ai is { Goal: { } goal } && Holds(n, cold) ? GoalText(goal) : null;
+
+    /// <summary>
+    /// The HUD's Goal text with the code mods' jobs: <see cref="ActivityText(in CharacterHot, CharacterCold, long)"/>, else the name a mod registered
+    /// (<c>ModContext.AddJobType</c>, in <paramref name="modJobs"/>) for the mod job the character runs (<see cref="ModJobText"/>); null for the rest.
+    /// </summary>
+    internal static string? ActivityText(in CharacterHot n, CharacterCold cold, long tick, IReadOnlyDictionary<TaskType, string>? modJobs) =>
+        ActivityText(n, cold, tick) ?? ModJobText(cold, modJobs);
+
+    /// <summary>
+    /// The registered name of the code mod's job the character runs (docs/modding.md "Mod jobs"): the provenance of a task of its job list
+    /// (<see cref="TaskSource.Job"/>) whose job, else whose row, is a type <paramref name="modJobs"/> names; null otherwise. Not tested against the
+    /// task now: a mod's walk that stands at its spot (<see cref="TaskStart.Stand"/>) keeps its provenance while the character stands idle.
+    /// </summary>
+    static string? ModJobText(CharacterCold cold, IReadOnlyDictionary<TaskType, string>? modJobs)
+    {
+        if (modJobs is null || cold.Running is not { Source: TaskSource.Job } run) return null;
+
+        string? listed = (uint)run.Job < (uint)cold.Jobs.Count ? modJobs.GetValueOrDefault(cold.Jobs[run.Job].Type) : null;
+        return listed ?? modJobs.GetValueOrDefault(run.Row);
+    }
 
     /// <summary>
     /// A goal's HUD text: the TaskData display text (<see cref="TaskBehaviours.Text"/>), or for a code mod's type (from 1000 up) its AI_TASK
@@ -1190,8 +1210,8 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
                 : world.Characters.Cold(self.Slot) is { } runner ? SelfPreservation.RunDesire(runner, SelfPreservation.Walled(world, self.Slot)) : 0,
             // A combat goal: its own desire's zeros and factors, times its finder's factor (an attack goal's 1 with a target, a protect goal's fight
             // threat; AiSystem.Fights.cs).
-            AiBehaviour.Fight => FightDesire(world, self.Slot, type, mind.Squad) is var want and > 0
-                ? want * FightFactor(world, self.Slot, type, mind)
+            AiBehaviour.Fight => FightDesire(world, self.Slot, type, mind.Squad, board, targeting) is var want and > 0
+                ? want * FightFactor(world, self.Slot, type, mind, board, targeting)
                 : 0,
             // The Medic goal: its desire times the finder's score from the serial sweep (the desire's carrying case is a gate of the finder).
             AiBehaviour.Medic => world.Characters.IsAlive(mind.MedicPatient) ? mind.MedicScore * MedicDesire(world, self.Slot) : 0,
@@ -1501,7 +1521,7 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
     /// </summary>
     float WanderDesire(World world, Blackboard board, Vector3 at)
     {
-        bool any = Unlocked(world, _townPlaces.WanderIn(board.HomeTown, at)).Count > 0 || OccupiedBuildings(world, board) > 0;
+        bool any = Unlocked(world, _townPlaces.WanderIn(board.HomeTown, at)).Count > 0 || OccupiedBuildings(world, board).Any();
         return any ? 1 : 0;
     }
 
@@ -2183,7 +2203,7 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         bool foreign = mind.PlayerSide || OnJobTask(table.Next[slot], self);
         if (foreign && !PlayerSideHold.OwnsTask(table.Next[slot], self, mind))
         {
-            ActOverTask(world, slot, mind, type, behaviour);
+            ActOverTask(world, slot, mind, type, behaviour, goal.Task.Target);
             return;
         }
 
@@ -2252,11 +2272,11 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
     /// any other goal (Self preservation's turret among them) has the serial step end the task (<see cref="LeaveFights"/>: the character idle, the task's handler ended) and is acted out at
     /// the next tick, from its own stand.
     /// </summary>
-    void ActOverTask(World world, int slot, AiMind mind, TaskType type, AiBehaviour behaviour)
+    void ActOverTask(World world, int slot, AiMind mind, TaskType type, AiBehaviour behaviour, TaskTargetType targeting)
     {
         if (behaviour == AiBehaviour.SelfPreserve && GuardsTurret(mind)) LeaveTask(mind);
         else if (behaviour == AiBehaviour.Fight || behaviour == AiBehaviour.SelfPreserve && mind.Step != TaskType.RunAway)
-            AskFight(world, slot, type, mind);
+            AskFight(world, slot, type, mind, targeting);
         else if (behaviour is AiBehaviour.SelfPreserve or AiBehaviour.Flee)
             mind.FleeRequest = behaviour == AiBehaviour.SelfPreserve ? FleeAsk.Threat : FleeAsk.Enemies;
         else LeaveTask(mind);
@@ -2549,8 +2569,8 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
     }
 
     /// <summary>
-    /// Task_EquipBestWeapon (6 melee only, 264 ranged only; <c>FUN_140346c30</c>, Verified): the matching weapon it carries comes out, else the
-    /// hand is emptied; the step is done.
+    /// Task_EquipBestWeapon (6 melee only, 264 ranged only; <c>FUN_140346c30</c>, Verified): the matching weapon it carries comes out, else a
+    /// person's fists (<see cref="CharacterCold.FistsDrawn"/>); the step is done.
     /// </summary>
     void EquipStep(World world, int slot, AiMind mind)
     {
@@ -2565,6 +2585,10 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         bool worn = !ranged && armed.Fighter?.Weapon is not null;
         if (armed.DrawnWeapon == WeaponKinds.None && !worn && DrawFromInventory(world, armed, ranged) && armed.Fighter is { } rebuilt)
             armed.DrawnWeapon = !ranged ? Combat.CombatSystem.MeleeDrawn(rebuilt) : rebuilt.Crossbow is not null ? BowHold : WeaponKinds.None;
+
+        // Nothing matching drawn: the original equips the person's own FISTS weapon instead (docs/game/locks.md "Weapon in hand"). An animal's
+        // hand is another field, not read here.
+        if (armed.DrawnWeapon == WeaponKinds.None && armed.Fighter is not { IsAnimal: true }) armed.FistsDrawn = true;
 
         StepDone(mind);
     }
@@ -2672,7 +2696,7 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
                 // Stands while the serial step starts the fight on the finder's pick (Self preservation's: row 13's attacker of itself; the combat
                 // system walks it there and fights); the request is its own mind's.
                 Become(world, slot, CharacterTask.Idle);
-                AskFight(world, slot, type, mind);
+                AskFight(world, slot, type, mind, goal.Task.Target);
                 break;
             case AiBehaviour.SelfPreserve:
             case AiBehaviour.Flee:
@@ -3175,8 +3199,15 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         }
 
         if (pretended) PretendOperate(world, slot, mind, claimed);
-        Become(world, slot, pretended ? CharacterTask.Idle : CharacterTask.Rest);
+        Become(world, slot, pretended || StandsAtTable(board, type) ? CharacterTask.Idle : CharacterTask.Rest);
     }
+
+    /// <summary>
+    /// Whether relaxing stands at its spot: at an outdoor table, which has no seats. Row 214 operates the piece (row 87), and its functionality
+    /// stands (a table has no clip, a corpse disposal plays "stand 1"), so the relaxer does not sit down there. Sitting cleared the finished
+    /// walk's arrival short of the piece, so it walked and sat again every 15 ticks (#1758).
+    /// </summary>
+    static bool StandsAtTable(Blackboard board, TaskType type) => type == TaskType.RelaxInTownPackage && board.Home is { IsOutdoorTable: true };
 
     /// <summary>
     /// Walks to a claimed seat or node; true once there: on its chair already (moved onto it by <see cref="ActSeated"/>, off the floor point the
@@ -3446,12 +3477,13 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
     /// occupier's bed of the town it holds, else the NPC bed search (a free bed of its home building, else of its town). A squad without a town takes
     /// only its own or an ally's beds within <see cref="Locks.FixtureRegistry.BedSearchRange"/>, standing in for the original's allied BF_BED
     /// buildings in the zones around it (engine choice for the range). Null for a home with such beds (their list is the search's only candidates,
-    /// <see cref="HomeBedClaims"/>) or when no bed is found. A visitor in a player town takes a bed it can rent there first
-    /// (<see cref="Locks.BedSystem.RentableBed"/>; only while a code mod prices the player's beds).
+    /// <see cref="HomeBedClaims"/>) or when no bed is found. A visitor in any town takes a bed of the player's it can rent there first
+    /// (<see cref="Locks.BedSystem.RentableBed"/>; only while a code mod prices the player's beds), so a building the player owns in another faction's
+    /// town rents out too.
     /// </summary>
     Locks.Fixture? SpareBed(World world, Blackboard board, AiMind mind, int slot)
     {
-        if (board.InTown.PlayerTown > 0 && world.SystemOf<Locks.BedSystem>()?.RentableBed(world, slot) is { } rented) return rented;
+        if (!board.InTown.IsNone && world.SystemOf<Locks.BedSystem>()?.RentableBed(world, slot) is { } rented) return rented;
         if (HomeBedClaims.HasBeds(world, board, mind)) return null;
         if (board.Home is { } built && !mind.HomeUnreachable && SquadAutonomy.HomeBed(world, built, mind) is { } own) return own;
         if (board.Home is null && !mind.HomeUnreachable && OccupiedBed(world, board, mind, slot) is { } occupied) return occupied;
@@ -3947,14 +3979,16 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
 
     /// <summary>
     /// A <see cref="VisitTown"/>: the trader's next town is the player town and its stay the given hours, from state 0 (on the way), the stay's clock
-    /// waiting for its arrival. The town it last left is forgotten, so a visit back to it is a stop too.
+    /// waiting for its arrival. The town it last left is forgotten, so a visit back to it is a stop too. A visit to a twin goes to its placed town
+    /// (<see cref="Population.TownTwins"/>), the town a character there stands in.
     /// </summary>
-    static void Visit(World world, VisitTown visit)
+    void Visit(World world, VisitTown visit)
     {
-        if (!float.IsFinite(visit.Hours) || world.Buildings.FindTown(visit.PlayerTown) is null) return;
+        if (!float.IsFinite(visit.Hours) || world.Buildings.FindTown(visit.PlayerTown) is not { } town) return;
         if (world.Squads.Find(visit.SquadId) is not { Ai: { CurrentClass: PackageClass.WanderingTrader } board }) return;
 
-        board.Destination = CampaignTown.OfPlayer(visit.PlayerTown);
+        int site = Population.TownTwins.SiteOf(data, town);
+        board.Destination = site >= 0 ? CampaignTown.OfSite(site) : CampaignTown.OfPlayer(visit.PlayerTown);
         board.TraderWait = Math.Max(0, visit.Hours);
         board.TraderState = 0;
         board.TraderLeft = CampaignTown.None;
@@ -4704,11 +4738,12 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
             if (squad.Ai.Replacement is not null && template is not null && faction is not null) squad.Ai.AddAtSlotZero(data.Ai.Fallback(faction));
         }
 
-        // An occupation it left the world in goes on in the player town it comes back in (the original keeps the occupier's platoon and package,
+        // An occupation it left the world in goes on in the town it comes back in (the original keeps the occupier's platoon and package,
         // docs/game/ai.md); the town is the one it was made in, as a squad made this tick has no positions yet.
+        var there = CurrentTown(world, squad.Position);
         if (squad.LeftPackage is { } left && data.Ai.Package(left) is { } package
             && PackageClasses.Of(package.Signal) == PackageClass.OccupyTown && squad.Ai.Contract is null
-            && CurrentTown(world, squad.Position) is { PlayerTown: > 0 } there && squad.Ai.Resume(package))
+            && OccupiablePlace(world, there) is not null && squad.Ai.Resume(package))
         {
             squad.Ai.InTown = there;
             OccupyResumed(world, squad, squad.Ai);
@@ -4992,8 +5027,7 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         {
             PackageClass.Retreat => !board.Intact,
             PackageClass.Patrol or PackageClass.PatrolRunning => _system.PatrolCanStart(_world, _squad, board, package),
-            PackageClass.Bar => BarHere(board),
-            PackageClass.BarOutdoors => true,
+            PackageClass.Bar or PackageClass.BarOutdoors => BarHere(board),
             PackageClass.CannibalRetreat or PackageClass.CannibalsAtHome or PackageClass.PrisonerGathering or PackageClass.SlaverShipping =>
                 _system.CaptiveCanStart(_world, _squad, board, package, kind),
             PackageClass.WanderingTrader => _system.TraderCanStart(_world, _squad, board),
@@ -5007,24 +5041,22 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         };
 
         /// <summary>
-        /// Where a bar package can run: for a squad that is not a town's own (engine choice: a town's squads keep their town), away from home in a
-        /// placed town not hostile to it that has a public bar (the original's <c>Package_HangAroundBar</c> takes the town the squad is in,
-        /// docs/game/ai.md "Package classes"), in a player town not (engine choice: their bars are not read); at home (or in no town), with building
-        /// data only where the town has a bar or an outdoor table, without it the package runs and the squad keeps its spots.
+        /// <c>Package_HangAroundBar</c>'s start test, both kinds (<c>FUN_140291ef0</c>, <b>Verified</b>; the outdoors flag <c>+0x151</c> is not read):
+        /// the squad's current town (<see cref="Blackboard.InTown"/>) is set and is its home town (<see cref="SquadTown.Home"/>, a nest included), or
+        /// a placed town not hostile to it that has a bar. So off-town the package cannot start and is finished, and the slot walk falls to a lower
+        /// slot (#1697: Bandit Raiders away from their nest patrol on slot 1). A player town that is not home: never (engine choice: their bars are
+        /// not read).
         /// </summary>
         bool BarHere(Blackboard board)
         {
             var t = board.InTown;
-            if (!_squad.TownOwn && t.PlayerTown > 0) return false;
-            if (!_squad.TownOwn && t.Site >= 0 && t.Site != board.Town)
-            {
-                int theirs = t.Site < _system.Data.SiteFactions.Count ? _system.Data.SiteFactions[t.Site] : -1;
-                return !(_squad.Faction >= 0 && theirs >= 0 && _system.Data.Relations.IsHostile(_squad.Faction, theirs))
-                    && _system.Places(t.Site).Bars.Count > 0;
-            }
+            if (t.IsNone) return false;
+            if (t == SquadTown.Home(_world, _squad, board)) return true;
+            if (t.Site < 0) return false;
 
-            return board.Town < 0 || _system.Data.Sites[board.Town].Buildings.Count == 0
-                || _system.Places(board.Town) is { } p && (p.Bars.Count > 0 || p.OutdoorTables.Count > 0);
+            int theirs = t.Site < _system.Data.SiteFactions.Count ? _system.Data.SiteFactions[t.Site] : -1;
+            bool hostile = _squad.Faction >= 0 && theirs >= 0 && _system.Data.Relations.IsHostile(_squad.Faction, theirs);
+            return !hostile && _system.Places(t.Site).Bars.Count > 0;
         }
 
         /// <summary>
@@ -5041,8 +5073,8 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
             PackageClass.Patrol or PackageClass.PatrolRunning => PatrolFinished(_world, board),
             PackageClass.CannibalRetreat or PackageClass.CannibalsAtHome or PackageClass.PrisonerGathering or PackageClass.SlaverShipping =>
                 _system.CaptiveFinished(_world, _squad, board, package, kind),
-            // Away from home a bar package ends where it could not start (the original's finished test is its start test negated).
-            PackageClass.Bar => !_squad.TownOwn && !board.InTown.IsNone && board.InTown != CampaignTown.OfSite(board.Town) && !BarHere(board),
+            // FUN_140291810 (Verified): where it could not start (its test in a player town that is not public is BarHere's player-town case).
+            PackageClass.Bar or PackageClass.BarOutdoors => !BarHere(board),
             PackageClass.WanderingTrader => board.TraderState == 2,
             PackageClass.PassingAssault => _system.AssaultFinished(_world, _squad, board, package),
             PackageClass.OccupyTown => _system.OccupyFinished(_world, _squad, board),

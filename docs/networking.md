@@ -55,7 +55,7 @@ Renaming one station changes only its entry; authorization withdrawal and older 
 `DropFromLoot` joins the authority rule digest and remote read-only settings. Inventory pause/focus and the half-second jobs resume delay
 belong to the actual player's valid inventory session; closing a forged or stale session cannot affect another controller.
 
-**Observed** (source): world field 1074 (`ModViews`) carries mod views published for that recipient. World field 1075 (`OwnedTowns`)
+**Observed** (source): world field 1074 (`ModViews`) carries mod views published for that recipient. World field 1075 (`OwnedTowns`) carries owned towns, world field 1076 (`CameraCut`) carries announcement camera cuts (including `Day` so repeated announcements on later days emit a fresh wire delta), and character field 2113 (`ModOpensInventory`) carries inventory-access-filter openability; `CommandProtocol` opcode 103 carries `BuildModeClosed`. Original note: World field 1075 (`OwnedTowns`)
 carries the purchased town houses as a keyed collection, one entry per town number. Command 190 (`ModClientInput`)
 validates its envelope and binds the authenticated issuer's control grant for the actor. Both require the current build identity.
 

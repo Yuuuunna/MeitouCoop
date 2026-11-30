@@ -572,9 +572,6 @@ msgstr "건설 취소"
 msgid "Cancel the download of {1}"
 msgstr "{1} 다운로드 취소"
 
-msgid "Cascades past traced shadows"
-msgstr "추적 그림자 너머의 캐스케이드"
-
 msgid "Censorship"
 msgstr "검열"
 
@@ -2618,20 +2615,15 @@ msgstr "자유 카메라 모드에서 카메라를 올립니다."
 msgid "Raise the nearby ground into real bumps and ridges that cast shadows."
 msgstr "가까운 지면을 그림자를 드리우는 실제 요철과 능선으로 솟아오르게 합니다."
 
-msgid "Ray traced"
-msgstr "레이 트레이싱"
-
 msgid "Ray traced + cascades"
 msgstr "레이 트레이싱 + 캐스케이드"
 
 msgid "Ray-traced probes, or the probes moved out of walls with a fine cache of traced rays near the camera."
 msgstr "레이 트레이싱 프로브, 또는 카메라 근처에 추적 광선의 세밀한 캐시를 둔, 벽 밖으로 옮긴 프로브."
 
-msgid "Ray-traced shadows near the camera only; four soft cascades take over further away, where distant trees and buildings keep their shadows."
-msgstr "레이 트레이싱 그림자는 카메라 근처에만. 더 먼 곳은 부드러운 캐스케이드 네 개가 맡아 먼 나무와 건물도 그림자를 유지합니다."
-
-msgid "Ray-traced sun shadows: sharp at contact, soft with distance. Needs ray tracing."
-msgstr "레이 트레이싱 태양 그림자: 접촉부에서는 선명하고 거리에 따라 부드러워집니다. 레이 트레이싱이 필요합니다."
+#. machine-translated
+msgid "Ray-traced sun shadows near the camera, sharp at contact and soft with distance; soft cascades further away. Needs ray tracing."
+msgstr "카메라 근처의 레이 트레이싱 태양 그림자: 접촉부에서는 선명하고 거리에 따라 부드러워집니다. 먼 곳은 부드러운 캐스케이드. 레이 트레이싱이 필요합니다."
 
 msgid "Rays gather the bounced light on each character instead of the probes'. Needs GTAO."
 msgstr "프로브 대신 광선이 각 캐릭터의 반사광을 모읍니다. GTAO가 필요합니다."
@@ -3062,8 +3054,9 @@ msgstr "가장자리를 부드럽게 하고 렌더링을 확대합니다. 활성
 msgid "Sneak attack"
 msgstr "기습 공격"
 
-msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel: as sharp as the caster is close, grass shadows too (needs ray tracing, turns on indirect light); or rays near the camera and soft cascades further away."
-msgstr "지평선까지 이어지는 부드러운 캐스케이드 맵, 또는 각 픽셀에서 태양으로 가는 광선: 드리우는 물체가 가까울수록 선명하고 풀 그림자도 생깁니다(레이 트레이싱 필요, 간접광 켬). 또는 카메라 근처는 광선, 먼 곳은 부드러운 캐스케이드."
+#. machine-translated
+msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel near the camera, as sharp as the caster is close, grass shadows too, and soft cascades further away (needs ray tracing, turns on indirect light)."
+msgstr "지평선까지 이어지는 부드러운 캐스케이드 맵, 또는 카메라 근처 각 픽셀에서 태양으로 가는 광선: 드리우는 물체가 가까울수록 선명하고 풀 그림자도 생기며, 먼 곳은 부드러운 캐스케이드(레이 트레이싱 필요, 간접광 켬)."
 
 msgid "Soft cascades"
 msgstr "부드러운 캐스케이드"
@@ -3266,6 +3259,9 @@ msgstr "텍스처 품질 0-4(게임)"
 msgid "Texture resolution; terrain changes need a restart."
 msgstr "텍스처 해상도. 지형 변경은 재시작이 필요합니다."
 
+msgid "Thanks for the feedback! It is now issue #{1} on GitHub."
+msgstr "피드백 감사합니다! 이제 GitHub 이슈 #{1}입니다."
+
 msgid "That key is reserved. Choose another key, or Esc to cancel."
 msgstr "예약된 키입니다. 다른 키를 고르거나 Esc로 취소하세요."
 
@@ -3335,8 +3331,9 @@ msgstr "두 번째 속도 버튼(화살표 두 개)과 그 키의 게임 속도(
 msgid "The game speed of the third speed button (three arrows) and its key (the game: 5x). High speeds need a fast processor; when it cannot keep up the game runs slower than chosen."
 msgstr "세 번째 속도 버튼(화살표 세 개)과 그 키의 게임 속도(게임: 5x). 빠른 속도에는 빠른 프로세서가 필요하며, 따라가지 못하면 게임이 고른 속도보다 느리게 진행됩니다."
 
-msgid "The game's cascades, Meitou's soft cascades to the horizon, ray-traced shadows, or ray-traced near and soft cascades further away (both need ray tracing and turn on global illumination)."
-msgstr "게임의 캐스케이드, 지평선까지 닿는 Meitou의 부드러운 캐스케이드, 레이 트레이싱 그림자, 또는 가까이는 레이 트레이싱이고 멀리는 부드러운 캐스케이드(둘 다 레이 트레이싱이 필요하며 전역 조명을 켭니다)."
+#. machine-translated
+msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced near and soft cascades further away (needs ray tracing and turns on global illumination)."
+msgstr "게임의 캐스케이드, 지평선까지 닿는 Meitou의 부드러운 캐스케이드, 또는 가까이는 레이 트레이싱이고 멀리는 부드러운 캐스케이드(레이 트레이싱이 필요하며 전역 조명을 켭니다)."
 
 msgid "The green marker on the camera's pivot while you turn it (the game: on)."
 msgstr "카메라를 돌리는 동안 회전축에 표시되는 초록 마커(게임: 켬)."
@@ -3413,8 +3410,9 @@ msgstr "전체 화면에서 장면을 렌더링하는 크기로, 최근접 픽�
 msgid "The sky's light in shade, at night and indoors."
 msgstr "그늘, 밤, 실내에서의 하늘빛."
 
-msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced. The lamps' shadows are inside."
-msgstr "태양 그림자: 끔, 게임의 캐스케이드, 또는 Meitou의 그림자(지평선까지 닿는 부드러운 그림자나 레이 트레이싱). 램프 그림자는 실내에 있습니다."
+#. machine-translated
+msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced near the camera. The lamps' shadows are inside."
+msgstr "태양 그림자: 끔, 게임의 캐스케이드, 또는 Meitou의 그림자(지평선까지 닿는 부드러운 그림자나 카메라 근처의 레이 트레이싱). 램프 그림자는 실내에 있습니다."
 
 msgid "The unit of the run speed in the character's information panel (the game: mph)."
 msgstr "캐릭터 정보 패널의 달리기 속도 단위(게임: mph)."
@@ -3487,9 +3485,6 @@ msgstr "마을이 일과를 지킴"
 
 msgid "Townspeople you come back to after an hour or more are where their day puts them: in bed at night, at the counter, at their posts and seats. In the game they are where they stood when you left."
 msgstr "한 시간 이상 지나 돌아오면 마을 사람들은 하루 일과에 맞는 곳에 있습니다. 밤에는 침대에, 카운터에, 자기 자리와 좌석에. 게임에서는 떠날 때 서 있던 곳에 그대로 있습니다."
-
-msgid "Traced (ray tracing)"
-msgstr "트레이스(레이 트레이싱)"
 
 msgid "Traced grass shadows"
 msgstr "레이 트레이싱 풀 그림자"
@@ -4140,8 +4135,9 @@ msgstr "게임의 아지랑이는 더운 날씨에 먼 물체를 몇 픽셀씩 �
 msgid "the game's shadows stop at the cascades' resolution, so small objects float; Meitou adds short sun shadows from the depth, at full resolution, with no noise, on characters too (armour plates, straps, feet on the ground). Off by default: what the screen does not show casts nothing; for the cascades, the Traced sun shadows hold theirs"
 msgstr "게임의 그림자는 캐스케이드 해상도에서 멈추므로 작은 물체가 떠 보입니다. Meitou는 깊이로부터 짧은 태양 그림자를 전체 해상도로, 노이즈 없이 더하며 캐릭터에도 적용합니다(장갑판, 끈, 땅에 닿은 발). 기본값은 끔: 화면에 보이지 않는 것은 그림자를 드리우지 않습니다. 캐스케이드의 경우, 레이 트레이싱 태양 그림자가 자체 그림자를 유지합니다"
 
-msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel at every distance, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground (needs a GPU with ray tracing and Indirect light; off by default)"
-msgstr "게임의 태양 그림자는 캐스케이드 맵에서 나오며 텍셀에 따라 부드럽거나 각지게 됩니다. Meitou는 모든 거리에서 빛을 받는 각 픽셀로부터 태양을 향해 광선을 추적하고, 태양의 실제 크기로 부드럽게 하며, 매 프레임 같게 유지합니다. 그림자는 드리우는 물체에 가까울수록 선명하고, 캐릭터는 자기 자신에게 정확히 그림자를 드리우며, 풀은 지면에 그림자를 드리웁니다(레이 트레이싱 GPU와 간접광 필요. 기본값은 끔)"
+#. machine-translated
+msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel near the camera, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground; soft cascades take over further away (needs a GPU with ray tracing and Indirect light; off by default)"
+msgstr "게임의 태양 그림자는 캐스케이드 맵에서 나오며 텍셀에 따라 부드럽거나 각지게 됩니다. Meitou는 카메라 근처에서 빛을 받는 각 픽셀로부터 태양을 향해 광선을 추적하고, 태양의 실제 크기로 부드럽게 하며, 매 프레임 같게 유지합니다. 그림자는 드리우는 물체에 가까울수록 선명하고, 캐릭터는 자기 자신에게 정확히 그림자를 드리우며, 풀은 지면에 그림자를 드리웁니다. 먼 곳은 부드러운 캐스케이드가 이어받습니다(레이 트레이싱 GPU와 간접광 필요. 기본값은 끔)"
 
 msgid "the game's water is a flat plane with scrolled normal maps; Meitou adds wind-driven waves, breakers that roll in along the depth, break into foam and run up the beach, and foam on the crests (visual only: the water stays at its height for the game)"
 msgstr "게임의 물은 노멀 맵을 스크롤하는 평평한 면입니다. Meitou는 바람에 밀리는 파도, 깊이를 따라 밀려와 거품으로 부서지며 해변을 타고 오르는 쇄파, 파도 마루의 거품을 더합니다(시각 효과만: 게임에서 물의 높이는 그대로입니다)"
@@ -6545,6 +6541,22 @@ msgid "A slave you set free from a cage stops obeying its owner, so it can run o
 msgstr "우리에서 풀어준 노예는 더 이상 주인에게 복종하지 않아 달아날 수 있습니다. 게임에서는 계속 복종하며, 농장 노예는 곧장 자기 우리로 돌아가고 우리는 뒤에서 잠깁니다."
 
 #. machine-translated
+msgid "Sleepers stay in bed"
+msgstr "잠든 사람은 침대에 머묾"
+
+#. machine-translated
+msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
+msgstr "잠자리에 든 사람은 위험이 깨우지 않는 한, 게임을 불러온 뒤에도 밤새 잠을 잡니다. 게임에서는 왕좌가 있는 마을 지도자가 한밤중에 일어나 왕좌에 앉고, 불러온 직후에도 바로 일어납니다."
+
+#. machine-translated
+msgid "Reorder research freely"
+msgstr "연구 자유롭게 재정렬"
+
+#. machine-translated
+msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
+msgstr "대기열에 있는 연구가 대기열에 넣지 않은 연구를 필요로 하더라도 대기열의 연구를 끌어서 다른 위치로 옮길 수 있습니다. 연구는 여전히 자신이 필요로 하는 대기열의 연구보다 앞으로 갈 수 없습니다. 게임에서는 이런 대기열을 전혀 재정렬할 수 없습니다."
+
+#. machine-translated
 msgid "Base game, changed by: {1}"
 msgstr "기본 게임, 변경한 모드: {1}"
 
@@ -6627,3 +6639,47 @@ msgstr "대규모 기지에서의 카메라와 시뮬레이션"
 #. machine-translated
 msgid "Stress base: camera and simulation on a large base"
 msgstr "스트레스 기지: 대규모 기지에서의 카메라와 시뮬레이션"
+
+#. machine-translated
+msgid "Builders keep what they fetch"
+msgstr "건축가가 가져온 자재를 지킴"
+
+#. machine-translated
+msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
+msgstr "건축가는 다른 누군가가 마지막 자재를 가져왔더라도 건축을 돕는 동안 가져온 자재를 지니고 있으며, 건물이 완성되면 운반 작업이 그것을 치웁니다. 자재를 넣을 공간이 없는 건축가는 \"아이템 버리기\"가 켜져 있으면 먼저 자원을 창고에 가져다 둡니다. 이것이 없으면 건축 작업보다 위의 운반 작업이 자재를 드는 순간 계속 도로 넣고, 인벤토리가 가득 찬 건축가는 공간이 생길 때까지 다른 작업을 합니다."
+
+#. machine-translated
+msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
+msgstr "비디오 메모리가 부족합니다. 설정에서 텍스처 품질이나 그리기 거리를 낮추세요."
+
+#. machine-translated
+msgid "Low video memory warning"
+msgstr "비디오 메모리 부족 경고"
+
+#. machine-translated
+msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
+msgstr "비디오 메모리가 부족할 때 왼쪽 위에 표시되는 경고입니다. 끄면 게임은 여전히 맞추기 위해 그리기 거리를 낮추지만 알려 주지 않습니다."
+
+#. machine-translated
+msgid "Carried squad mates are put down"
+msgstr "업힌 분대원 내려놓기"
+
+#. machine-translated
+msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
+msgstr "같은 분대의 일원을 업고 있는 캐릭터는 그 일원이 의식을 되찾고 걸을 수 있게 되면 내려놓습니다. 게임에서는 대부분의 분대가 내려놓지 않아서, 지휘관이 어깨 위에서 깨어난 습격대는 공격하지 않고 기지 밖에서 계속 기다립니다."
+
+#. machine-translated
+msgid "Dying only while bleeding"
+msgstr "출혈 중일 때만 '죽어감'"
+
+#. machine-translated
+msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
+msgstr "팔다리를 잃고 혈액이 0 아래로 떨어져 기절한 캐릭터는 아직 출혈 중일 때만 '죽어감'으로 표시됩니다. 출혈이 멈추면 혈액이 저절로 회복되므로 대신 기절 시간을 표시합니다. 게임에서는 혈액이 다시 0을 넘을 때까지 '죽어감'으로 표시됩니다."
+
+#. machine-translated
+msgid "Animals eat severed limbs"
+msgstr "동물이 잘린 팔다리를 먹음"
+
+#. machine-translated
+msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
+msgstr "배고픈 동물은 다른 음식이 없을 때 근처에 떨어진 잘린 팔다리를 날고기처럼 먹습니다. 게임에서는 본독과 본야드 울프만 팔다리를 줍고, 다른 동물은 그대로 둡니다."

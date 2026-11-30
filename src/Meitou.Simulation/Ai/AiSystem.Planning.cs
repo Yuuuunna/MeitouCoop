@@ -394,7 +394,7 @@ public sealed partial class AiSystem
 
             foreach (var need in row.Needs)
             {
-                bool holds = need.State == StateType.IsAggressionTowards ? FollowedThreatened() == need.Holds : Holds(need, default);
+                bool holds = need.State == StateType.IsAggressionTowards ? FollowedThreatened(goal) == need.Holds : Holds(need, default);
                 if (!holds) return false;
             }
 
@@ -402,11 +402,18 @@ public sealed partial class AiSystem
         }
 
         /// <summary>
-        /// State 16 for the scorer's drop (<see cref="GivesNothingNow"/>): the followed character (<see cref="Followed"/>) has a threat within 40 (its
-        /// <c>+0x2b0</c>, <c>FUN_14059de10</c>, <see cref="CharacterFacts.ImmediateThreat"/>).
+        /// State 16 for the scorer's drop (<see cref="GivesNothingNow"/>): the goal's target hand (<see cref="GoalFollowed"/>) has a threat within
+        /// 40 (its <c>+0x2b0</c>, <c>FUN_14059de10</c>, <see cref="CharacterFacts.ImmediateThreat"/>).
         /// </summary>
-        bool FollowedThreatened() =>
-            Followed() is >= 0 and var at && _system._combat is { } combat && CharacterFacts.ImmediateThreat(combat, _world, at);
+        bool FollowedThreatened(AiGoal goal) =>
+            GoalFollowed(goal) is >= 0 and var at && _system._combat is { } combat && CharacterFacts.ImmediateThreat(combat, _world, at);
+
+        /// <summary>
+        /// The slot of the goal's target hand (<see cref="Guarded"/>, the goal's <c>targeting</c>, as 45 Bodyguard's desire and pick read it); -1 for
+        /// an empty hand or one not in the world.
+        /// </summary>
+        int GoalFollowed(AiGoal goal) =>
+            _world.Characters.TryResolveNext(Guarded(goal.Task.Target, _mind.Squad, _board), out int at) ? at : -1;
 
         /// <summary>
         /// Whether goal <paramref name="type"/> is its own plan, acted out by an engine system (the assault, the combat goals, Medic:
@@ -649,6 +656,9 @@ public sealed partial class AiSystem
                 StateType.IsWithin10Meters => Distance(target) < Within10Meters,
                 StateType.IsWithin50Meters => Distance(target) < Within50Meters,
                 StateType.IsNearTo => Distance(target) <= 10,
+                // 98 (FUN_1405a1940, Verified): a character target's state is its system's (DutyState); with no target, or one that is not a
+                // character or building, true. So 135's effect !98 does not hold on a fresh candidate (root target none) and the goal plans.
+                StateType.MachineOccupantIsAlive => true,
                 // 62 (slot 149), 63 (slot 175) and 64 (62 or 63) of a machine target (FUN_1405974e0, FUN_1405a2ba0, FUN_1405a2e60, Verified); false
                 // for any other target. 65 (any of the character's machines jammed) and 105 are not wired.
                 StateType.MachineHasEmptyInputs => MachineAt(target)?.HasEmptyInputs == true,
@@ -672,10 +682,11 @@ public sealed partial class AiSystem
                 StateType.HaveSomeResourcesFromThisMachineButWantThemGoneIfPossible => MachineAt(target) is { Output: { } made } m
                     && Production.ProductionSystem.CarriesOutputOf(cold, m)
                     && _world.SystemOf<Kidnap.TownDutySystem>()?.OutputStore(_world, _mind.Squad, cold, Me.Position, made.Recipe.Item) is not null,
-                // 5: a weapon in hand that is not ranged; 156: a ranged one; 157: either (FUN_140596a30 / FUN_140596a70 / FUN_14060e540, Verified).
-                StateType.HasWeaponEquipped => cold.DrawnWeapon != WeaponKinds.None && cold.DrawnWeapon != BowHold,
+                // 5: a weapon in hand that is not ranged, the fists among them; 156: a ranged one; 157: either (FUN_140596a30 / FUN_140596a70 /
+                // FUN_14060e540, Verified).
+                StateType.HasWeaponEquipped => cold.FistsDrawn || cold.DrawnWeapon != WeaponKinds.None && cold.DrawnWeapon != BowHold,
                 StateType.HasWeaponEquipped156 => cold.DrawnWeapon == BowHold,
-                StateType.HasWeaponEquipped157 => cold.DrawnWeapon != WeaponKinds.None,
+                StateType.HasWeaponEquipped157 => cold.FistsDrawn || cold.DrawnWeapon != WeaponKinds.None,
                 // 162 iAmProne (FUN_140598bf0, Verified): the posture (vfunc 0x368) is not 0.
                 StateType.IAmProne => !CharacterFacts.PostureZero(cold),
                 StateType.HasWeapon => cold.Fighter is { Weapon: not null, Unarmed: false },

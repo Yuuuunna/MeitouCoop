@@ -94,9 +94,25 @@ public sealed class PursuitSystem(CombatSystem combat) : ITickSystem
         var st = combat.StateOf(new CharacterId(i, n.Generation));
         int t = st.TargetSlot;
         if (t < 0 || t >= table.HighWater || !next[t].Alive || next[t].Generation != st.TargetGeneration) return;
+        if (BashesFirst(world, self, st, n.Position, next[t].Position)) return;
 
         Chase(world, table, i, ref n, st, t, dt);
     }
+
+    /// <summary>
+    /// Whether an NPC's melee fight waits for the lock system's bash check instead of chasing (docs/game/locks.md "Gates"): its row 4 needs 90
+    /// DESTINATION_NOT_BLOCKED_BY_FORTIFICATIONS, so with the route to the target locked the plan walks to the gate and bashes it (121, 123) before the
+    /// melee task starts (<b>Verified</b>, TaskData rows 4, 122, 123), and no chase path through the gate fails and marks the target unreachable. When
+    /// the check plans no bash the lock system gives the target up (<see cref="GiveUp"/>).
+    /// </summary>
+    bool BashesFirst(World world, CharacterCold? self, in CombatSlot st, Vector3 from, Vector3 to) =>
+        self is not null && PlansThroughLocks(self, st) && combat.Locks is { } locks && locks.LockedBetween(world, from, to);
+
+    /// <summary>
+    /// Whether the fighter's melee plan reaches its target through a locked route only by bashing (<see cref="BashesFirst"/>): an NPC person's melee
+    /// row 4 carries 90; a player's character (row 5) and an animal (row 227) do not, and a ranged fight shoots.
+    /// </summary>
+    internal static bool PlansThroughLocks(CharacterCold cold, in CombatSlot st) => cold is { IsPlayer: false, Fighter.IsAnimal: false } && !st.Ranged;
 
     /// <summary>
     /// Fighter <paramref name="i"/> after its living target <paramref name="t"/>: runs or keeps to its footwork, faces the target, leads a fleeing
@@ -684,6 +700,17 @@ public sealed class RetaliationSystem(CombatSystem combat) : ITickSystem
     internal void UnderMeleeAttack(World world, int attacker, int target) => Alert(world, attacker, target, melee: true);
 
     /// <summary>
+    /// The shot handler on a turret's target (<c>FUN_14043a730</c> → <c>FUN_140999d50</c> with its flag set, <b>Verified</b>): every harpoon fired
+    /// alerts <paramref name="target"/> about <paramref name="gunner"/> as a bowman's shot does (<see cref="Alert"/>), and the protectors are asked
+    /// to think (<see cref="AskProtectors"/>). The gunner's engaged-list entry is the turret's (<c>CombatSystem.TurretShotAlert</c>). Serial phases only.
+    /// </summary>
+    internal void TurretShot(World world, int gunner, int target)
+    {
+        Alert(world, gunner, target, melee: false);
+        AskProtectors(world, world.Characters, gunner, target);
+    }
+
+    /// <summary>
     /// The target's side of an alert (<c>AI::underMeleeAttack</c> for a melee attacker, the shot handler <c>FUN_140999d50</c> for a shooter): it
     /// senses the attacker (seen), stops sneaking, its squad tags the attacker TEMP_ENEMY, and with its fight off it replans and its conversation breaks
     /// off. Only a melee attacker makes one staying low stand and rolls the knock-down of one getting up.
@@ -718,8 +745,19 @@ public sealed class RetaliationSystem(CombatSystem combat) : ITickSystem
             DecisionSystem.Replan(tc);
         }
 
-        // With its fight off its conversation breaks off (FUN_1406855c0): under a melee attack even while it gets up, under a shot only when not.
-        if (!tc.InCombat && (melee || !gettingUp)) world.SystemOf<Dialogue.DialogueSystem>()?.SpeechInterrupted(world, t, a);
+        // With its fight off its conversation breaks off (FUN_1406855c0) and a campaign it marches in may start (FUN_140999c30): under a melee
+        // attack even while it gets up, under a shot only when not.
+        if (!tc.InCombat && (melee || !gettingUp)) FightOffAttacked(world, t, a);
+    }
+
+    /// <summary>
+    /// The end of both alerts for a target whose fight is off: its conversation breaks off (<c>FUN_1406855c0</c>) and a campaign it marches in starts
+    /// when its target town's people attack it (<c>FUN_140999c30</c>, <see cref="Population.PopulationSystem.MarcherAttacked"/>). Serial phases only.
+    /// </summary>
+    internal static void FightOffAttacked(World world, int target, int attacker)
+    {
+        world.SystemOf<Dialogue.DialogueSystem>()?.SpeechInterrupted(world, target, attacker);
+        world.SystemOf<Population.PopulationSystem>()?.MarcherAttacked(world, target, attacker);
     }
 
     /// <summary>

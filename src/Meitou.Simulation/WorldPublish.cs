@@ -147,10 +147,11 @@ public sealed partial class World
     /// <param name="ExtraBloodLoss">The body parts' extra blood loss factor (1 without a body system).</param>
     /// <param name="OwnerSlot">The recipient inventory window's default character, or -1.</param>
     /// <param name="AllSelectedGrids">Whether this recipient requests every selected character's inventory grid.</param>
+    /// <param name="ModJobs">The code mods' job types and their names (<see cref="SimulationExtensions.JobTypes"/>; null: none), for the Goal line.</param>
     readonly record struct PublishFacts(int KoSlot, int LeadSlot, CharacterId Pointed, Dialogue.DialogueSystem? Talk,
         Combat.CombatSystem? Combat, GameConstants? BodyConstants, PopulationData? Population, float ExtraBloodLoss,
         PlayerState Viewer, bool FullDetails, bool[] Eligible, ulong[] InventoryRevisions, ulong[] JobRevisions,
-        PlayerId? Recipient, int OwnerSlot, bool AllSelectedGrids);
+        PlayerId? Recipient, int OwnerSlot, bool AllSelectedGrids, IReadOnlyDictionary<Data.Gameplay.Ai.TaskType, string>? ModJobs);
     /// <summary>
     /// Publishes the baseline after the complete serial world boundary.
     /// </summary>
@@ -248,6 +249,7 @@ public sealed partial class World
             CharacterTrade = _dialogues?.PublishCharacterTrade(),
             Speech = PublishSpeech(),
             DialogueRequest = _dialogues?.PublishRequest(),
+            CameraCut = _dialogues?.PublishCut(),
             Towns = Player.Towns,
             Camps = Player.Camps,
             KnownFactions = Player.KnownFactions,
@@ -637,7 +639,7 @@ public sealed partial class World
         s.WeatherNotice = cold?.WeatherNotice ?? WeatherNotice.None;
         s.WeatherNoticeProtection = cold?.WeatherNoticeProtection ?? 0;
         s.Decision = Decisions.Tracing ? cold?.Decision : null;
-        s.Activity = cold is not null && (shown || cold.IsPlayer) ? Ai.AiSystem.ActivityText(state[i], cold, Tick) : null;
+        s.Activity = cold is not null && (shown || cold.IsPlayer) ? Ai.AiSystem.ActivityText(state[i], cold, Tick, f.ModJobs) : null;
     }
 
     /// <summary>
@@ -706,7 +708,8 @@ public sealed partial class World
         s.Conscious = cold is not null && CharacterFacts.Conscious(cold);
         s.Standing = cold is not null && CharacterFacts.Standing(cold);
         s.Animal = cold is not null && CharacterFacts.Animal(cold);
-        s.CanOpenInventory = cold is not null && Carrying.CarrySystem.Openable(table, i);
+        s.CanOpenInventory = cold is not null && Carrying.CarrySystem.Openable(this, i, CharacterId.None);
+        s.ModOpensInventory = s.CanOpenInventory && InventoryAccessFilters.Active && !Carrying.CarrySystem.Openable(table, i);
         s.KidnapChance = KidnapChance(i, cold, shown, f);
         s.LockpickSkill = cold is { IsPlayer: true } ? Locks.Lockpicking.Skill(cold) : 0;
     }
@@ -940,20 +943,20 @@ public sealed partial class World
         Array.AsReadOnly(grid.Shown().Select(shown => ItemViewOf(shown.Index, shown.Item, faction, population, steal)).ToArray());
 
     /// <summary>
-    /// One item of <see cref="ItemsOf"/>: the stolen faction and the robbed character's name only when it counts as stolen for its holder's
-    /// <paramref name="faction"/>.
+    /// One item of <see cref="ItemsOf"/>, with its stolen mark for its holder's <paramref name="faction"/> (<see cref="WithStolenMark"/>).
     /// </summary>
-    InventoryItemView ItemViewOf(int index, Items.ItemInstance item, int faction, PopulationData? population, Func<Items.ItemInstance, float?>? steal)
-    {
-        bool stolen = item.IsStolenFor(faction, population);
+    InventoryItemView ItemViewOf(int index, Items.ItemInstance item, int faction, PopulationData? population, Func<Items.ItemInstance, float?>? steal) =>
+        WithStolenMark(InventoryItemView.Of(index, item), item, faction, population) with { StealChance = steal?.Invoke(item) };
 
-        return InventoryItemView.Of(index, item) with
-        {
-            StolenFrom = stolen ? item.StolenFrom : -1,
-            StolenOwner = stolen ? ShownOwnerNameOf(item.Owner, ShownPlace.Tooltip) : null,
-            StealChance = steal?.Invoke(item)
-        };
-    }
+    /// <summary>
+    /// <paramref name="view"/> of <paramref name="item"/> with the stolen faction and the robbed character's name, only when the item counts as
+    /// stolen for its holder's <paramref name="faction"/> (<see cref="Items.ItemInstance.IsStolenFor"/>): a character's, or a storage's or
+    /// container's owner faction, the building being the holder there (<c>FUN_14079e550</c>, <b>Verified</b> in the decompile).
+    /// </summary>
+    internal InventoryItemView WithStolenMark(InventoryItemView view, Items.ItemInstance item, int faction, PopulationData? population) =>
+        item.IsStolenFor(faction, population)
+            ? view with { StolenFrom = item.StolenFrom, StolenOwner = ShownOwnerNameOf(item.Owner, ShownPlace.Tooltip) }
+            : view;
 
     /// <summary>
     /// A code mod's bar (<see cref="CharacterCold.ModTaskBar"/>) as drawn: no caption shows as an empty one, and a fill that is not a number
@@ -1304,7 +1307,8 @@ public sealed partial class World
         }
         Movement.LookTargets.Gather(this, _looks);
         var facts = new PublishFacts(koSlot, leadSlot, pointed, talk, combat, bodyConstants, population, extraBloodLoss,
-            viewer, fullDetails, eligible, inventoryRevisions, jobRevisions, recipient, InventoryOwnerSlot(viewer), viewer.AllSelectedGrids);
+            viewer, fullDetails, eligible, inventoryRevisions, jobRevisions, recipient, InventoryOwnerSlot(viewer), viewer.AllSelectedGrids,
+            Extensions()?.JobTypes);
         bool ring = include is null && detailEligible is null && !fullDetails;
         var buffer = ring ? Array.Find(_snapshotRing, b => b != _shownBuffer && b != _previousBuffer && b != _olderBuffer)! : new SnapshotBuffer();
         if (buffer.Slots.Length < state.Length)
@@ -1351,8 +1355,9 @@ public sealed partial class World
         float? steal = Characters.TryResolveNext(player.ContainerOpener, out int thief)
             ? Crime.CrimeSystem.StealChanceOf(this, thief, Crime.StealSource.Of(f))
             : null;
+        var population = SystemOf<PopulationSystem>()?.Data;
         var storage = new InventoryView(grid.Width, grid.Height, 0, 0,
-            Array.AsReadOnly(grid.Items.Select((item, index) => InventoryItemView.Of(index, item) with
+            Array.AsReadOnly(grid.Items.Select((item, index) => WithStolenMark(InventoryItemView.Of(index, item), item, f.Owner, population) with
             { Section = "main", StealChance = steal }).ToArray()));
         return new Production.MachineSnapshot(id, f.RecordId, [], null, storage, null, 0, 0, 0)
         { IsContainer = true, ContainerSessionId = player.ContainerSessionId, ContainerOpener = player.ContainerOpener, StorageRevision = InventoryRevision(grid) };

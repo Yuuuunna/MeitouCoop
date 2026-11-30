@@ -10,9 +10,33 @@ namespace Meitou.Simulation.Population;
 public sealed partial class PopulationSystem
 {
     /// <summary>
+    /// Whether the population is being prepared behind the loading screen (<see cref="PrepareLoading"/>), where the original's <c>Loading...</c>
+    /// panel shows throughout: <c>SaveManager::loadGame</c> shows it, and the zone cycle's end that hides it waits for the load queues while the
+    /// loading screen is up (docs/game/game-loop.md "Loading pause"). A platoon marked to be made afresh comes in as it is then
+    /// (<see cref="Activate"/>).
+    /// </summary>
+    bool _preparingLoad;
+
+    /// <summary>
     /// Queues nearby population and applies completed builds during loading, without moving squads or advancing their timers.
     /// </summary>
     internal bool PrepareLoading(World world, Vector3 cameraFocus)
+    {
+        _preparingLoad = true;
+        try
+        {
+            return PrepareLoadingStep(world, cameraFocus);
+        }
+        finally
+        {
+            _preparingLoad = false;
+        }
+    }
+
+    /// <summary>
+    /// One step of <see cref="PrepareLoading"/>: whether the nearby population is all in.
+    /// </summary>
+    bool PrepareLoadingStep(World world, Vector3 cameraFocus)
     {
         _focus = cameraFocus;
         world.Uniques.SeedPrisoners(_data.Db);

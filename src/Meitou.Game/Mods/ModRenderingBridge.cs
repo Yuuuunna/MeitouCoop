@@ -39,12 +39,22 @@ internal interface IGraphicsOverrideStore
 }
 
 /// <summary>
+/// GPU-free bridge for a mod character surface hook handle, implemented by the game renderer.
+/// </summary>
+internal interface ICharacterSurfaceHandle
+{
+    void Mark(Func<CharacterSurfaceAsk, bool> applies, bool overlay);
+}
+
+/// <summary>
 /// Hooks wired by the game client so headless server modding does not depend on rendering types.
 /// </summary>
 internal static class ModRenderingBridge
 {
     internal static Func<string, ILightingHookHandle?>? FindLightingHook { get; set; }
     internal static Action<string, bool>? SwitchLightingHook { get; set; }
+    internal static Func<string, ICharacterSurfaceHandle?>? FindCharacterSurface { get; set; }
+    internal static Action<string>? UnmarkCharacterSurface { get; set; }
     internal static Func<IGraphicsOverrideStore>? CreateGraphicsOverrides { get; set; }
     internal static IReadOnlyList<string> GraphicsKeys { get; set; } = [];
 }
