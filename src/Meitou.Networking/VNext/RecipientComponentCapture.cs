@@ -123,12 +123,12 @@ public sealed class RecipientComponentCapture
     /// </summary>
     public static IReadOnlyList<CaptureField> SnapshotFields { get; } = Fields(
         (CaptureFamily.Clock, "Tick StateRevision"),
-        (CaptureFamily.Container, "Characters"),
+        (CaptureFamily.Container, "Characters Extras"),
         (CaptureFamily.Authority, "MaxFactionSize MaxSquadSize MaxSquads"),
         (CaptureFamily.Scene,
             "FoliageOwnedTowns Buildings BuildingsRevision NestBuildings NestMeshes NestBuildingsRevision Ruins RuinsRevision "
             + "EmptiedHouses EmptiedHousesRevision GroundItems GroundItemsRevision Containers Beds Dummies Seats Cages DoorPicks Doors "
-            + "DoorGroupRevisions WorkSites FoliageOutposts"),
+            + "DoorGroupRevisions WorkSites FoliageOutposts CarrierFloors"),
         (CaptureFamily.Interaction,
             "VerbLead Verbs ArrivalSerial ArrivalForget Trade Conversation CharacterTrade DialogueRequest CameraCut OpenLoot LootOpener "
             + "LootSessionId ContainerOpener Held HeldSerial InventoriesClosed PlayerTrade InspectedBuilding InspectedRichness "
@@ -149,11 +149,11 @@ public sealed class RecipientComponentCapture
         (CaptureFamily.Appearance, "Appearance Build Name RecordId Scale DrawDistanceScale PortraitSerial LastingId TagHeight"),
         (CaptureFamily.Equipment, "WeaponDrawn RangedDrawn BackDrawn StuckBolts BoneMeshes LimbBits BloodAmounts HeldTool Mouth MouthTone"),
         (CaptureFamily.Animation,
-            "Animations HasFlies CrossbowShots Knockdown CarriedBy Carry Carrying Lean Anchor LookAt WorkEvents Engineering Attacking "
+            "Animations HasFlies CrossbowShots Knockdown CarriedBy Carry Carrying HeldBy Lean Anchor LookAt WorkEvents Engineering Attacking "
             + "Task PickingLock WorkingShackles InBed StayingLow InCombat CombatMode Activity Turret Ragdoll"),
         (CaptureFamily.Vitals,
             "Body HealthParts Asleep Down Conscious Standing Slave Disguise Status KidnapVictim Bounties Imprisoned CageOpen Shackled "
-            + "ShacklesLocked ShacklesOpen ShackleLevel WeatherNotice WeatherNoticeProtection"),
+            + "ShacklesLocked ShacklesOpen ShackleLevel Threatened WeatherNotice WeatherNoticeProtection"),
         (CaptureFamily.Details,
             "WantsToTalk IsTrader IsDiplomat Selected FirstSelected Inspected Orders RunSpeed Jobs JobsRevision Path PathExact Skills "
             + "AllSkills ModSkills Meters Effects SkillXpMultipliers ClosedSlots Hud ItemGrid HasMedkit HasSplintKit FightsPlayer "

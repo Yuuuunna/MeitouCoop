@@ -40,7 +40,7 @@ internal static class ModVisualCodec
         if (id <= 0) throw new InvalidDataException("Invalid shared visual identity.");
         using var stream = new BoundedBuffer(MaximumBytes);
         using var writer = new BinaryWriter(stream);
-        writer.Write((byte)3);
+        writer.Write((byte)4);
         int family = effect is not null ? 1 : glow is not null ? 2 : trail is not null ? 3 : 4;
         writer.Write((byte)(family + (definition ? 0 : 4)));
         writer.Write(id);
@@ -143,7 +143,7 @@ internal static class ModVisualCodec
     /// </summary>
     static void ValidateHeader(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length < HeaderBytes || bytes.Length > MaximumBytes || bytes[0] != 3 || bytes[1] is < 1 or > 8
+        if (bytes.Length < HeaderBytes || bytes.Length > MaximumBytes || bytes[0] != 4 || bytes[1] is < 1 or > 8
             || BinaryPrimitives.ReadInt64LittleEndian(bytes.Slice(2, 8)) <= 0)
             throw new InvalidDataException("Invalid shared visual header.");
     }
@@ -250,6 +250,7 @@ internal static class ModVisualCodec
             writer.Write(turn.W);
         }
         writer.Write(anchor.ProjectileId);
+        writer.Write(anchor.SceneLit);
     }
 
     /// <summary>
@@ -263,11 +264,16 @@ internal static class ModVisualCodec
         var offset = ReadVector(reader);
         Quaternion? turn = ReadFlag(reader) ? new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()) : null;
         int projectile = reader.ReadInt32();
-        return new() { Kind = kind, Character = character, Name = name, Offset = offset, Turn = turn, ProjectileId = projectile };
+        bool sceneLit = ReadFlag(reader);
+        return new()
+        {
+            Kind = kind, Character = character, Name = name, Offset = offset, Turn = turn,
+            ProjectileId = projectile, SceneLit = sceneLit,
+        };
     }
 
     /// <summary>
-    /// Dynamic exact scale values do not invalidate a kept request's stable definition.
+    /// Dynamic exact scale values and tracked world coordinates do not invalidate a kept request's stable definition.
     /// </summary>
     static void WriteScale(BinaryWriter writer, EffectAnchor anchor)
     {
@@ -277,25 +283,60 @@ internal static class ModVisualCodec
         if (anchor.Size is { } size) writer.Write(size);
         writer.Write(anchor.PulseAmount);
         writer.Write(anchor.PulseSeconds);
+        bool tracked = anchor.Kind == EffectAnchorKind.Tracked;
+        writer.Write(tracked);
+        if (!tracked) return;
+        WriteVector(writer, anchor.Offset);
+        writer.Write(anchor.Turn.HasValue);
+        if (anchor.Turn is { } turn)
+        {
+            writer.Write(turn.X);
+            writer.Write(turn.Y);
+            writer.Write(turn.Z);
+            writer.Write(turn.W);
+        }
     }
 
     /// <summary>
-    /// Reads the complete optional scale and pulse description.
+    /// Reads the complete optional scale, pulse and tracked world transform description.
     /// </summary>
-    static EffectAnchor ReadScale(BinaryReader reader) => new()
+    static EffectAnchor ReadScale(BinaryReader reader)
     {
-        Stretch = ReadFlag(reader) ? reader.ReadSingle() : null,
-        Size = ReadFlag(reader) ? reader.ReadSingle() : null,
-        PulseAmount = reader.ReadSingle(), PulseSeconds = reader.ReadSingle(),
-    };
+        float? stretch = ReadFlag(reader) ? reader.ReadSingle() : null;
+        float? size = ReadFlag(reader) ? reader.ReadSingle() : null;
+        float pulseAmount = reader.ReadSingle();
+        float pulseSeconds = reader.ReadSingle();
+        if (!ReadFlag(reader))
+            return new() { Stretch = stretch, Size = size, PulseAmount = pulseAmount, PulseSeconds = pulseSeconds };
+
+        var offset = ReadVector(reader);
+        Quaternion? turn = ReadFlag(reader) ? new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()) : null;
+        return new()
+        {
+            Kind = EffectAnchorKind.Tracked, Offset = offset, Turn = turn,
+            Stretch = stretch, Size = size, PulseAmount = pulseAmount, PulseSeconds = pulseSeconds,
+        };
+    }
 
     /// <summary>
-    /// Joins a reading to its matching definition without replacing anchor identity or geometry.
+    /// Joins a reading to its matching definition without replacing static anchor identity.
     /// </summary>
-    internal static EffectAnchor WithScale(EffectAnchor anchor, EffectAnchor scale) => anchor with
+    internal static EffectAnchor WithScale(EffectAnchor anchor, EffectAnchor scale)
     {
-        Stretch = scale.Stretch, Size = scale.Size, PulseAmount = scale.PulseAmount, PulseSeconds = scale.PulseSeconds,
-    };
+        bool tracked = anchor.Kind == EffectAnchorKind.Tracked;
+        if (tracked != (scale.Kind == EffectAnchorKind.Tracked))
+            throw new InvalidDataException("Shared visual tracked anchor state mismatch.");
+        return tracked
+            ? anchor with
+            {
+                Offset = scale.Offset, Turn = scale.Turn,
+                Stretch = scale.Stretch, Size = scale.Size, PulseAmount = scale.PulseAmount, PulseSeconds = scale.PulseSeconds,
+            }
+            : anchor with
+            {
+                Stretch = scale.Stretch, Size = scale.Size, PulseAmount = scale.PulseAmount, PulseSeconds = scale.PulseSeconds,
+            };
+    }
 
     /// <summary>
     /// Stable ribbon metadata is independent of its frequently renewed style and expiry.

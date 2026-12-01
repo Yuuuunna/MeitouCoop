@@ -124,7 +124,7 @@ public static class ContainerAccess
         };
         var at = world.Characters.Next[slot].Position;
         bool walk = order.Row != Meitou.Data.Gameplay.Ai.TaskType.LootTarget
-            || Vector2.Distance(Flat(at), Flat(order.Point)) > ContainerReach || !SameFloor(at, order.Point);
+            || !InReach(world, slot, order.Site, at, order.Point);
         TaskStart.Start(world, slot, walk ? request : request with { Task = CharacterTask.Idle });
 
         // In reach the window opens at once, so also while paused (the order applies between ticks), as the original's loot task start opens it.
@@ -141,6 +141,14 @@ public static class ContainerAccess
     {
         foreach (var owner in world.Players.All) ContainerWorker(world, owner.State);
     }
+
+    /// <summary>
+    /// Whether the character in <paramref name="slot"/> at <paramref name="at"/> reaches container <paramref name="site"/> at <paramref name="point"/>:
+    /// within <see cref="ContainerReach"/> on its floor, or where the mod that has it lets it reach (<see cref="IContainerSource.Reaches"/>).
+    /// </summary>
+    static bool InReach(World world, int slot, string? site, Vector3 at, Vector3 point) =>
+        site is not null && ContainerSources.Reaches(world, slot, site)
+        || Vector2.Distance(Flat(at), Flat(point)) <= ContainerReach && SameFloor(at, point);
 
     /// <summary>
     /// Whether the character in <paramref name="slot"/> still stands at the open container <paramref name="id"/> on the order that opened it (row 26
@@ -202,7 +210,7 @@ public static class ContainerAccess
         if (!table.TryResolveNext(who, out int slot) || table.Cold(slot) is not { Inventory: not null } c)
             return f;
         if (command?.Issuer is not null && (c.Medical?.Incapacitated != false || c.IsImprisoned || !c.CarriedBy.IsNone || f.Lock is { EffectivelyLocked: true })) return f;
-        if (!SameFloor(table.Next[slot].Position, f.Position) || Vector2.Distance(Flat(table.Next[slot].Position), Flat(f.Position)) > TradingRange)
+        if (!ContainerSources.Reaches(world, slot, site) && (!SameFloor(table.Next[slot].Position, f.Position) || Vector2.Distance(Flat(table.Next[slot].Position), Flat(f.Position)) > TradingRange))
         {
             world.Post(command?.Issuer ?? PlayerId.Local, "Out of trading range.");
             return f;
@@ -222,7 +230,7 @@ public static class ContainerAccess
 
     internal static bool MayOpenContainer(World world, int slot, Items.OpenContainerOrder command)
     {
-        if (!world.MayOrder(command, world.Characters.IdOf(slot)) || world.Fixtures.Find(command.Fixture) is not { Contents: not null } fixture) return false;
+        if (!world.MayOrder(command, world.Characters.IdOf(slot)) || GroundBags.Find(world, command.Fixture) is not { Contents: not null } fixture) return false;
         if (command.Issuer is not { } issuer) return true;
         return world.Players.Find(issuer) is { } member && member.MembershipRevision(fixture.Owner) == command.FactionGrantRevision
             && (!member.IsMember(fixture.Owner) || member.HasPermission(fixture.Owner, FactionPermission.ManageAssets));
@@ -239,7 +247,7 @@ public static class ContainerAccess
             else
             {
                 var at = Flat(fixture.Position);
-                if (Vector2.Distance(Flat(table.Next[s].Position), at) <= ContainerReach && SameFloor(table.Next[s].Position, fixture.Position))
+                if (InReach(world, s, wanted, table.Next[s].Position, fixture.Position))
                 {
                     if (table.Next[s].Task == (byte)CharacterTask.GoTo) Arrive(table, s, wanted);
                     Open(world, player, s, wanted);
@@ -253,8 +261,9 @@ public static class ContainerAccess
             int o = -1;
             bool keep = GroundBags.Find(world, open) is { Contents: not null } && table.TryResolveNext(player.ContainerOpener, out o) && table.Cold(o) is { Medical.Incapacitated: false };
             if (keep && player.ContainerAccess?.Player is not null)
-                keep = SameFloor(table.Next[o].Position, world.Fixtures.Find(open)!.Position)
-                    && Vector2.Distance(Flat(table.Next[o].Position), Flat(world.Fixtures.Find(open)!.Position)) <= TradingRange;
+                keep = ContainerSources.Reaches(world, o, open)
+                    || GroundBags.Find(world, open) is { } found && SameFloor(table.Next[o].Position, found.Position)
+                        && Vector2.Distance(Flat(table.Next[o].Position), Flat(found.Position)) <= TradingRange;
             if (!keep) CloseContainer(player);
             else if (Holds(world, o, open) && InventoryPause.CombatEnds(world, o, table.Cold(o)!))
                 TaskStart.End(world, o, TaskEnd.Done);
@@ -298,8 +307,11 @@ internal sealed record ContainerSession(ulong Id, PlayerId? Player, CharacterId 
 {
     public bool Valid(World world)
     {
-        if (!ReferenceEquals(world.Fixtures.Find(Fixture.Id), Fixture) || Fixture.Owner != Owner || Fixture.Contents is null
-            || Fixture.Lock is { EffectivelyLocked: true }) return false;
+        var current = GroundBags.Find(world, Fixture.Id);
+        bool sameFixture = current is not null && (ReferenceEquals(current, Fixture)
+            || GroundBags.IsKey(Fixture.Id) && ReferenceEquals(current.Contents, Fixture.Contents));
+        if (!sameFixture || current!.Owner != Owner || current.Contents is null
+            || current.Lock is { EffectivelyLocked: true }) return false;
         if (Player is not { } issuer) return true;
         if (!world.Characters.TryResolveNext(Actor, out int slot) || world.Characters.Cold(slot) is not
             { Medical.Incapacitated: false, Inventory: not null, IsImprisoned: false } actor || !actor.CarriedBy.IsNone) return false;
@@ -309,6 +321,8 @@ internal sealed record ContainerSession(ulong Id, PlayerId? Player, CharacterId 
     }
 
     public bool InRange(World world) => world.Characters.TryResolveNext(Actor, out int slot)
-        && MathF.Abs(world.Characters.Next[slot].Position.Y - Fixture.Position.Y) <= ContainerAccess.ContainerFloorSlack
-        && Vector2.Distance(new(world.Characters.Next[slot].Position.X, world.Characters.Next[slot].Position.Z), new(Fixture.Position.X, Fixture.Position.Z)) <= ContainerAccess.TradingRange;
+        && (ContainerSources.Reaches(world, slot, Fixture.Id)
+            || GroundBags.Find(world, Fixture.Id) is { } current
+                && MathF.Abs(world.Characters.Next[slot].Position.Y - current.Position.Y) <= ContainerAccess.ContainerFloorSlack
+                && Vector2.Distance(new(world.Characters.Next[slot].Position.X, world.Characters.Next[slot].Position.Z), new(current.Position.X, current.Position.Z)) <= ContainerAccess.TradingRange);
 }

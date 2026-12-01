@@ -128,6 +128,14 @@ sealed class ModRegistrations
     /// </summary>
     public List<ModDebugCommand> DebugCommands { get; } = [];
     /// <summary>
+    /// The dev console's commands.
+    /// </summary>
+    public List<ModConsoleCommand> ConsoleCommands { get; } = [];
+    /// <summary>
+    /// The world-object picks, ground presses, object panels and windows (<see cref="ModObjects"/>).
+    /// </summary>
+    public ModObjects Objects { get; } = new();
+    /// <summary>
     /// The key actions.
     /// </summary>
     public List<Game.Host.Input.ModKeyAction> KeyActions { get; } = [];
@@ -159,6 +167,7 @@ sealed class ModRegistrations
     /// The post passes, in registration order.
     /// </summary>
     public List<PostPass> PostPasses { get; } = [];
+    /// <summary>
     /// The placement rules.
     /// </summary>
     public List<ModPlacementRule> PlacementRules { get; } = [];
@@ -313,6 +322,14 @@ sealed class ModRegistry
     /// </summary>
     public List<ModDebugCommand> DebugCommands { get; } = [];
     /// <summary>
+    /// Every mod's dev console commands, in load order.
+    /// </summary>
+    public List<ModConsoleCommand> ConsoleCommands { get; } = [];
+    /// <summary>
+    /// Every mod's world-object picks, ground presses, object panels and windows, in load order.
+    /// </summary>
+    public ModObjects Objects { get; } = new();
+    /// <summary>
     /// Every mod's key actions, in load order, numbered from <see cref="Game.Host.Input.InputBindings.FirstModAction"/>.
     /// </summary>
     public List<Game.Host.Input.ModKeyAction> KeyActions { get; } = [];
@@ -344,6 +361,7 @@ sealed class ModRegistry
     /// The player interface the mods' <see cref="ModInterface"/>s act on (docs/modding.md "Interface actions").
     /// </summary>
     public ModInterfaceHub Interface { get; } = new();
+    /// <summary>
     /// Every mod's placement rules, in load order.
     /// </summary>
     public List<ModPlacementRule> PlacementRules { get; } = [];
@@ -352,6 +370,18 @@ sealed class ModRegistry
     /// System.Numerics.Vector3?)"/>).
     /// </summary>
     public ModEffects Effects { get; } = new();
+    /// <summary>
+    /// The mods' moving meshes (<see cref="ModMeshes"/>).
+    /// </summary>
+    public IModMeshHost Meshes { get; } = ModRenderingBridge.CreateMeshHost?.Invoke() ?? new EmptyModMeshHost();
+    /// <summary>
+    /// The mods' generated sounds (<see cref="ModStreams"/>).
+    /// </summary>
+    public IModStreamHost Streams { get; } = ModRenderingBridge.CreateStreamHost?.Invoke() ?? new EmptyModStreamHost();
+    /// <summary>
+    /// The mods' navmesh shapes (<see cref="ModNavigation"/>).
+    /// </summary>
+    public IModNavigationHost Navigation { get; } = ModRenderingBridge.CreateNavigationHost?.Invoke() ?? new EmptyModNavigationHost();
     /// <summary>
     /// The mods' display-only glows (<see cref="ModContext.Glow"/>).
     /// </summary>
@@ -463,6 +493,8 @@ sealed class ModRegistry
         foreach (var extension in r.Ui) UiOwners[extension] = mod;
         foreach (var (extension, texts) in r.UiTexts) UiTexts[extension] = texts;
         DebugCommands.AddRange(r.DebugCommands);
+        ConsoleCommands.AddRange(r.ConsoleCommands);
+        Objects.Take(r.Objects);
         foreach (var state in r.WorldStates)
         {
             _worldStates[state.Record] = state;
@@ -497,6 +529,17 @@ sealed class ModRegistry
             throw new InvalidOperationException($"World state '{record}' is claimed by mod '{owner.Owner}'.");
         if (pending.WorldStates.Any(s => s.Record == record))
             throw new InvalidOperationException($"World state '{record}' is claimed twice by mod '{mod}'.");
+    }
+
+    /// <summary>
+    /// Throws when a game command or another mod's (or this one's) has the console command name <paramref name="name"/> already.
+    /// </summary>
+    public void CheckConsoleCommandFree(string name, ModRegistrations pending, string mod)
+    {
+        if (ConsoleCommands.FirstOrDefault(c => c.Name == name) is { } taken)
+            throw new InvalidOperationException($"The console command '{name}' is mod '{taken.Owner}''s already.");
+        if (pending.ConsoleCommands.Any(c => c.Name == name))
+            throw new InvalidOperationException($"The console command '{name}' is registered twice by mod '{mod}'.");
     }
 
     /// <summary>

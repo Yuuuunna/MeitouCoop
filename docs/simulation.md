@@ -220,7 +220,7 @@ The goal pick tests the goal's own row too (`PlanContext.TryPlan`, after the eng
 (docs/game/ai-tasks.md "Leaving the night cage"), so a caravan's pack animals under its bar package never relax (214, 0x1). The seat claims (`TownPlaceClaims`) skip a
 member that cannot use the seat: relaxing needs 214, staying home and sitting around 221 (human only), so animals and crawlers take no chair (#968).
 The rows of the dialogue's walks are the original's (**Verified**, the dialogue action switch `FUN_140680560`): action 2 orders 102 (`Task_TalktoPlayer`), so the
-approach is 102; action 30 makes the target drop the carried person and orders the speaker 213 and 112, action 29 240 and 112, so the arrest's takeover lift is 213 and
+approach is 102; action 30 orders the speaker 213 and 112 on the person the target carries, which the target holds until the 213 lift snatches it (no drop: it never lies on the ground to be picked up again, #1784; a code mod's carrier of the speaker's own squad lets go, as the lift refuses a body its own squad carries), action 29 240 and 112, so the arrest's takeover lift is 213 and
 its cage walk 112. 126, 205 and 206 have no TaskData, and nothing starts them. The AI's own starts (`TaskStart.StartOwn`) are not tested: its planner chose the row. Not yet routed through it: the trade and talk orders. A caging ends the task through
 `TaskStart.End(Stopped)` (`FixtureRegistry.Imprison`), so production's and construction's `Able` and the beds' `CanWalk` test no cage: their rows do not register the caged repertoires. The medic finder keeps its own imprisoned refusal because rows 25 / 58 register the imprisoned repertoire.
 A fight is row 5 when the player picked the target, 13 for a defence, else 16 (13 and 16 register the same repertoires).
@@ -889,7 +889,9 @@ areas. A* checks portal clearance (radius per wall end, default radius 4), water
 Cache key: the zone's building hash (id, position with height, full rotation, destroyed, layout names of the buildings near it), the build settings and a content hash (`NavContentHash`, by name, size and write time: the data
 files in load order, a fingerprint of each code mod's record changes in the [data phase](modding.md#data-phase), `seeds.def`, the height, blend, biome, map feature and overlay maps, every zone, level and interiors file of every
 level layer, every collision file a record names (collision and boundary fields, any `.xml`) as the install resolves it (missing ones too), and the DotRecast version), so a mod
-update that changes any of them builds the meshes again. The cache holds the zone's own pruning; the kept set of every loaded
+update that changes any of them builds the meshes again. The F10 menu's Tools "Rebuild navmesh zone" (`NavSystem.RebuildZoneFresh`) builds the loaded zone
+under the camera's target from scratch, skipping (and then overwriting) its cache file. A rebuilt mesh is always published again, also when its kept
+set equals the old mesh's. The cache holds the zone's own pruning; the kept set of every loaded
 zone is resolved again whenever one is published or unloaded (the border rule toward unloaded sides, the neighbours' kept edges, `KeepAt` points;
 [zone borders](game/pathfinding.md#own-builder)); the flood, the interiors' carry and the fallback region never pass an exterior edge under 9 units
 ([narrow portals](game/pathfinding.md#own-builder)). Unloading a zone skips its queued build;
@@ -1079,7 +1081,7 @@ list and the threat sums. The fights read them: target choice (`CombatSystem.Cho
 `ImmediateThreat`), the urgent turret job (step 3), the chase give-up, playing dead, the arrival lines and IS_OUTNUMBERED. Then, for a player character that may attack on sight (Hold's 16, the 16 job), the
 look picks the best `Combat.TargetScore` among the entries it saw or heard (the original's attack-on-sight finder), not the nearest, and offers it to it and to its free mates whose own look takes
 it (`AggroSystem.Takes`). An NPC with a mind that senses a new enemy only asks itself, and its squad mates within twice their own R of it
-([squad-shared sightings](game/perception.md)), to think at the next tick: the combat goals decide in the chooser ([AI](#ai)). An NPC without a mind starts no fight on sight. Without the Aggro part
+(an engine replan trigger), to think at the next tick: the combat goals decide in the chooser ([AI](#ai)). An NPC without a mind starts no fight on sight. Without the Aggro part
 the look keeps the senses only.
 Being taken as a target alerts the same tick ([being targeted](game/combat.md#fight-lifecycle-and-orders)): the attacker is a threat of its target at once (`AggroSystem.Force`) and an NPC with a
 mind thinks at the next tick, where its 32 Self preservation fights back (row 13) or runs ([AI](#ai)); one without a mind does not answer. Others join
@@ -1185,11 +1187,16 @@ when the host passes `CharacterRigs` (the game does; tests and goldens do not). 
   centre lies in, as features reach past a building's 600; outdoor bodies hit group 14, the features' group (**Verified**,
   [pathfinding](game/pathfinding.md#own-builder) "Map features"). **Observed** (`meitou-tools navmesh --ragdoll`): map
   features add 8,475 triangles to 21.19's 9,617 (Rebirth), 2,702 to 20.32's 12,926, 4,355 to 23.22's 19,844, 792 to 34.46, 304 to 18.39;
-  a zone gathers in 70..200 ms. A tile has ground only until its zones are gathered. Tiles unused for a minute (1,800 ticks) go, so a camera flight back to a zone
-  finds them. **Budgets** (engine choice; `RagdollSystem.TileBudget`, `StartBudget`, `RagdollPhysics.BuildingUnits`): a tick spends at most 8 tile units (a
+  a zone gathers in 70..200 ms. A tile has ground only until its zones are gathered. Foliage collision is left out, as the original's ragdoll
+  bodies collide with neither foliage group; a mod's own bodies take it with `StaticTiles.IncludeFoliage` (`IRagdollEnvironment.Foliage`,
+  `ZoneGeometryGatherer.FoliageTriangles`, gathered per zone apart the first time it is asked for): the collision of foliage with a `collision`
+  file (rocks, some trunks, walkable foliage), each triangle in the zone of its centre, and for foliage with only a `navmesh cutter` (most
+  trees) an upright eight-sided post as tall as the cutter's carver and 0.3 of its width across (engine choice: the cutter's square spans the
+  crown's low branches, the trunk is far thinner). Tiles unused for a minute (1,800 ticks) go, so a camera flight
+  back to a zone finds them. **Budgets** (engine choice; `RagdollSystem.TileBudget`, `StartBudget`, `RagdollPhysics.BuildingUnits`): a tick spends at most 8 tile units (a
   ground mesh 1, a tile's building mesh 4: a town tile's is 2 ms against the ground's 0.12, and a zone's pending tiles all got theirs in the tick its buildings
   were gathered; a tile asking for buildings not yet gathered costs nothing) and starts at most 4 whole bodies falling (a knockdown, a put-down, a stored
-  squad's downed member coming back); one whose tiles the budget did not reach, or whose tiles still lack their buildings (`RagdollPhysics.Covered`), starts on a later tick, the character animating meanwhile; a save's frozen
+  squad's downed member coming back); one whose tiles the budget did not reach, or whose tiles still lack their buildings (`StaticTiles.Covered`), starts on a later tick, the character animating meanwhile; a save's frozen
   ragdoll is not counted, and a get-up, a limb's dangle or a lift never waits. **Observed** (headless flight probe, the
   flights of a save with about 1000 characters): a zone's downed characters re-ragdoll when it loads, asked for 80-100 tiles and 20 builds in one tick (45-60 ms; after the budgets
   the setup loop is at most 3.4 ms a tick), and 20 whole bodies then fall for up to 7 s (the step 0.4 -> 1.3 ms a tick); a build is 0.7 ms (bodies, joints, the
@@ -1515,9 +1522,9 @@ which an order's hold refuses. The chain's rows and states are in [AI tasks](gam
   turret in reach arrest (**Verified**, `FUN_140598080`, `FUN_1408ccc70`, `gamedata_base.txt`). Picks and act-outs are hashed only while any exist.
 - **Bounty desk** (dialogue, [economy 11.4](game/economy.md#114-claiming)): `DA_PAY_BOUNTY` (`ArrestSystem.PayBounty`) pays the carried body's
   unclaimed entry for the speaker's booking faction (halved dead) and marks it claimed; the hand-over of DA 10, 30 and 40 (`TakeOver`) runs
-  after the line's other effects (data lists them in either order): the carrier lets go and the speaker is ordered 213 on the body (cleared; refused with "I can't carry anyone
-  with this arm." when his left arm cannot carry) and 112 queued behind it, so he lifts it and carries it to a cage as above; a dead body's 112 waits queued (its `!99`).
-  **Observed** (Meitou source, `ArrestSystem.TakeOver`): if the carrier is still lifting this body, the hand-over finishes that lift before dropping it.
+  after the line's other effects (data lists them in either order). The speaker's queue is cleared for 213 on the body (refused with "I can't carry anyone
+  with this arm." when his left arm cannot carry), then 112 is queued for the cage. A dead body's 112 waits queued (its `!99`).
+  **Observed** (Meitou source, `ArrestSystem.TakeOver`): the carrier finishes any ongoing lift when the hand-over is ordered, so it cannot take the body back.
 - **Shackles** (`Locks/LockSystem.Shackles.cs`, [locks](game/locks.md)): ARMOUR `is locked` items get a `LockState` (`ItemInstance.Lock`);
   `LockedOn` (effectively locked, worn) refuses moving, unequipping and selling. `ShackleOrder` (verbs Unlock Shackles / Use Tools /
   Use Strength) sends the first eligible worker (the wearer or a mate within 25): pick (`Lockpicking.Step` rules), cut (needs a tool,
@@ -1777,7 +1784,7 @@ gather jobs while walking home under 43, and a job that waited on that walk reac
 - **Process** (260: an awake non-slave occupant anywhere in the town; 183: first the nearest slave of state 1 or 2 in sight that needs processing, free (walked to with no cage) or caged (its cage, wherever it stands; **Observed**, #1392 save: a Sentinel 267 off in a house processed a player caged in the street in 17 s) (the characters within sight range that the watcher senses, `CharacterFacts.Perceives`, stand in for the sensed list: none before the watcher's first look, and a sneaker on its feet only once its look senses it; not one in a bed, engine choice; **Observed** #759 save: a guard's first think after load took a sneaking escaped slave 480 away and followed her), else an occupant on the worker's floor and in its building within 180 in 3D, whose owner is an ally or none, and that needs processing: an escaped or ex-slave, or a slave not both shaven and looking like one): cages of the worker's faction or an ally,
   not the player's. 3 s of `medic`, then a human captive without worn shackles is cuffed first (182 needs 134 `isChained`, which only 166 Restraining gives, [ai-tasks](game/ai-tasks.md) planner table;
   166 needs 7 `isTargetDown`, which holds for a caged captive. Meitou filters out a loose unshackled slave that is up and abandons loose processing if the target gets up unshackled before it completes. Worn shackles count even with the lock open): it is chained (`CharacterAssembly.Chain`) and becomes a slave of the worker's faction and squad, as `setChainedMode` makes the cuffer the owner, so that squad's medics treat it in its cage. **Observed** (probe, #508 and #509 saves):
-  a sold slave caged unshackled was stripped again and again, and Rebirth's caged player slaves that had taken their shackles off were neither re-shackled nor bandaged; now both are chained once and then bandaged. Then the captive's worn weapons and armour (not locked shackles, slave garments or the worker faction's `slave clothing`) go to the worker's inventory (else the ground; engine for the original's
+  a sold slave caged unshackled was stripped again and again, and Rebirth's caged player slaves that had taken their shackles off were neither re-shackled nor bandaged; now both are chained once and then bandaged. Then the captive's weapons, armour, items and bags (not locked shackles, slave garments or the worker faction's `slave clothing`; weapons and items stay when the worker's faction has `allow slaves weapons`) go to the worker's worn backpack, else its free equipment slots of their type (a bag its free bag slot: it wears the captive's backpack, #1791), else its grid ([ai-tasks](game/ai-tasks.md) row 182; else the ground; engine for the original's
   storage), its faction's `slave clothing` is put on where free, event 35 (37 for a shaven captive), its head is shaven, and it becomes the worker's faction's slave unless it has an owner already (a recaptured escaped slave keeps its owner and master squad); its queued orders and perma-jobs are cleared. Kidnapped player characters are
   processed too, and so are the worker's own faction's people (**Observed** in the original, 1.0.68: a knocked-out Slaver Guard put in a Sho-Battai
   Slave Traders cage became a slave while still of their faction); the Fixes setting "Guards spare their own" (`CaptiveSettings.SpareOwnFaction`,
@@ -2033,7 +2040,8 @@ verification: [multiplayer](multiplayer.md#shared-runtime), [long routes](game/p
   zone takes the placement incrementally (no reload); the scaffold is an approximation ([render-objects](render-objects.md#player-buildings-and-the-placement-ghost)).
 - Navigation: one thread-safe overlay store shared by every `ZoneGeometryGatherer` (`NearBuildings` and `BuildingHash`
   see it, so the cache key changes), `NavSystem.AddRuntimeBuilding/RemoveRuntimeBuilding` and `RebuildZone(zone)` for
-  each zone within `BuildingReach`.
+  each zone within `BuildingReach`. Shapes that are no game building (a parked carrier's open floor: boxes, walkable or obstacles) go the
+  same way through `NavSystem.AddRuntimeShape/RemoveRuntimeShape` ([navmesh shapes](modding.md#navmesh-shapes)).
 
 **Placement validation.** Shared CPU rule: `Meitou.Runtime/Placement/PlacementCheck.Evaluate(PlacementQuery) -> PlacementFailure`,
 pure over the query (build data, transform, floor, queued ghosts, snapshot characters and sites, towns) and services
@@ -2276,7 +2284,7 @@ crafting benches, generators and batteries. Facts: [production](game/buildings-p
     squad leader while it follows, so it gets up when the leader walks off. Sitters are put on the seat's origin facing its way;
     the medic job counts them as idle.
   - The list is reordered by dragging a row (`MoveJob`).
-  - Jobs on characters: the Medic and Rescue buttons (H, J) start one look for a patient or body, with Shift they add 58 / 148 (+ 106); Shift with
+  - Jobs on characters: the Medic and Rescue buttons (H, J) start one look for a patient or body, with Shift they add 58 (+ 57, then 250, an engine addition) / 148 (+ 106); Shift with
     the First Aid, Splint Injuries, attack or Loot verb (context menu or quick order) adds the job the order becomes (`AddOrderJob`: 58, or 57 on a
     robot, 250, 16, 238). An NPC of a robot race (a person, not of the player's faction) is made with 57 in its list (`CharacterAssembly.GiveRoboticsJob`,
     [order givers](game/ai-tasks.md#order-givers): CharacterHuman's slot 111 `FUN_14062ef70`), new or loaded. Each is the decision step's (switch on unless
@@ -2521,9 +2529,9 @@ Meitou only (the original's AI plans for no player squad; asked for as the RE_Ke
     player locks on its way draws again, so it does not walk on to the locked door.
   - **Gate guard** (180): with no gate home, the outpost's complete player-built wall gate (`is wall gate`) nearest the squad
     (`TownPlaceIndex.OutpostGates`); the guard stands 15 from its first door leaf on the outpost's side, facing out (`GatePost.Inside`), so it
-    never passes through the player's gate, where a placed town's guard stands outside. The lock rounds never open or lock a building the
-    player owns. A player-built home is never the squad's gate home (its stand-in is no gate), so a squad living in the player's gate guards
-    the nearest gate this way and its other members do not flank it.
+    never passes through the player's gate, where a placed town's guard stands on its door's outer side. The lock rounds never open or lock a
+    building the player owns. A player-built home is never the squad's gate home (its stand-in is no gate), so a squad living in the player's
+    gate guards the nearest gate this way and its other members take none of its posts.
   - **Sitting** (275) and **reigning** (255), while the member stands within the outpost's radius (an outpost inside a placed town's radius
     offers none: the placed town is taken first): the complete chairs and thrones the player built there in a public building whose doors are
     not all locked, or standing on their own (`OutpostSeats`; owner the building each stands in, else its own; a chair facing its table as the
@@ -2599,7 +2607,7 @@ whose first step is neither the goal nor a step the engine carries out (`AiSyste
   machine; no finder gives one yet, the town workers' buildings are level data, [Blocked output](game/buildings-production.md#blocked-output)); every other state is false.
 
 Combat goals (`AiBehaviour.Fight`, `AiSystem.Fights.cs`; [combat goals](game/ai-tasks.md#combat-goals)): 16, 21, 144 and 34 attack whom their finder picks (`AggroSystem.FindFoe`:
-the looker's entries seen or heard at its last look, and its squad mates' within twice its range R, the shared sightings; 34 `FindTroubleMaker`), 143, 15 and 288 the attacker row 13 finds
+the looker's entries seen or heard at its last look, a player squad's shared sightings among them (`SharedSightings`, [summary](game/perception.md#summary)); 34 `FindTroubleMaker`), 143, 15 and 288 the attacker row 13 finds
 (`CombatSystem.BestAttackerOf`, within 150, a shooter within its gun's range) of the mate or ally with the highest fight threat (`CombatSystem.FightThreat`), and 32 Self preservation, when it does not run, its own attacker
 (row 13 on itself, `AiSystem.SelfDefencePick`). They are chosen like every goal; the think writes only its own
 mind's request (`AiMind.FightGoal`, `FightTarget`) and stands, and `SendFights` (serial, slot order) defers the fight for the next tick (`AttackOrder`, the goal's provenance; a defence for
@@ -2651,11 +2659,14 @@ node of its kind, a guard post a general node next (as the original), then any n
 instead (`AiMind.TownPost`, `TownPlaceClaims.ClaimTownPosts`, on the package cadence): the one it holds while its goal stays 157,
 else one drawn uniformly among the town's guard posts no other 157 member holds (the posts of 38 and 268 are not counted: engine
 choice), as the original ([ai-tasks](game/ai-tasks.md#town-goals)); none free, it stands where the home node goals do (engine choice). The post is
-not saved: a load draws again. Gates have no nodes in their layouts (the original's have 3 or 4 guard posts at run time): the gate guard
-(180, the home gate, else the town's gate nearest the squad) stands 15 out from the gate's first door
-leaf, on the side away from the town centre (the side is an engine choice), facing out; a member whose
-guard or general node goal finds nothing in its home gate flanks the opening on that side, beyond the
-leaf's edges (half width + 6, steps of 7), alternately left and right in two rows 8 apart (engine).
+not saved: a load draws again. Gates have no nodes in their layouts; the original makes four guard posts per gate door at run time
+([gate posts](game/ai-tasks.md#town-goals)). The gate guard (180, the home gate, else the town's gate nearest the squad) stands 15 out from
+the gate's first door leaf on its outer marker's side (`DoorSpot.Outward`; away from the town centre when the door's box is not known),
+facing out. A member living in the gate whose goal is 38 or 268 (or 157 holding no town post) holds one of the four posts
+(`AiMind.GatePost`, claimed on the package cadence: kept while the goal stays, else drawn among the free ones) and stands there watching as
+at any guard post; with all four held its goal finds nothing and another goal takes over (mostly 157, which walks to a post of the town).
+**Observed** (headless, a player report's save, 12,000 ticks): of the eight guards of each Sho-Battai gate squad 1 to 4 stand at its posts
+at a time, the rest on 157. General node goals (47) find nothing at a gate.
 A gate's residents are made at the gate guard's spot (engine choice), not the gate building's origin, which on
 Defensive Gates is inside the wall about 110 along it from the opening; headless (no door gate, no leaf) they
 are made at the origin and keep that post. Seats are the home's

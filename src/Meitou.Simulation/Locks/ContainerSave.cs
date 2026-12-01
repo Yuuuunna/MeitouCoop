@@ -14,7 +14,7 @@ namespace Meitou.Simulation.Locks;
 /// function, stolen faction, death and unique flags, shackle locks, prosthetic condition and code-mod tags. Present only while the container holds something;
 /// older lists without the optional fields retain their original defaults. A shared interior machine grid is saved here only once.
 /// </summary>
-static class ContainerSave
+public static class ContainerSave
 {
     /// <summary>
     /// The key prefix of a container's contents (followed by its layout index).

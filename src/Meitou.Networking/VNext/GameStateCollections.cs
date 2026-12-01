@@ -55,8 +55,11 @@ internal static class GameCollectionSchema
     internal static readonly IGameCollection[] All = [new Collection<GroundItemSnapshot>(1011, v => v.Snapshot.GroundItems, v => v.Id.ToString(CultureInfo.InvariantCulture), (v, x, _, _) => v with { Snapshot = v.Snapshot with { GroundItems = x } }), new Collection<ContainerSpot>(1013, v => v.Snapshot.Containers, v => v.Id, (v, x, _, _) => v with { Snapshot = v.Snapshot with { Containers = x } }), new Collection<BedSpot>(1014, v => v.Snapshot.Beds, v => v.Id, (v, x, _, _) => v with { Snapshot = v.Snapshot with { Beds = x } }), new Collection<SeatSpot>(1016, v => v.Snapshot.Seats, v => v.Id, (v, x, _, _) => v with { Snapshot = v.Snapshot with { Seats = x } }), new Collection<CageSpot>(1017, v => v.Snapshot.Cages, v => v.Id, (v, x, _, _) => v with { Snapshot = v.Snapshot with { Cages = x } }), new Collection<WeatherRegionSnapshot>(9, v => v.Weather?.Regions ?? [], v => v.RegionId, (v, x, p, e) => v with { Weather = p ? new(v.Weather?.Time ?? default, x) { Enabled = e } : null }, v => v.Weather is not null, v => v.Weather?.Enabled ?? false),
         new Collection<Meitou.Simulation.Production.CraftStationView>(1073, v => v.Snapshot.CraftStations, station => station.Site,
             (view, stations, _, _) => view with { Snapshot = view.Snapshot with { CraftStations = stations } }),
+        new Collection<Meitou.Simulation.Construction.BuildingSnapshot>(1002, v => v.Snapshot.Buildings, building => building.Id,
+            (view, buildings, _, _) => view with { Snapshot = view.Snapshot with { Buildings = buildings } }),
         new Collection<Meitou.Simulation.Production.OutpostSnapshot>(1075, v => v.Snapshot.OwnedTowns, town => town.Number.ToString(CultureInfo.InvariantCulture),
             (view, towns, _, _) => view with { Snapshot = view.Snapshot with { OwnedTowns = towns } }),
+        new CarrierFloorCollection(),
         new ModVisualCollection(), new ItemTagCollection(), ];
     internal static readonly IReadOnlySet<ushort> Ids = All.Select(s => s.Id).ToHashSet();
 
@@ -155,7 +158,7 @@ internal static class GameCollectionSchema
     /// <summary>
     /// Binary visual and tag records have no nested JSON compression; their complete publication may use its bounded compression envelope.
     /// </summary>
-    internal static int ExpandedItemSize(ushort field, ReadOnlySpan<byte> bytes) => field is 1068 or 1069 ? bytes.Length
+    internal static int ExpandedItemSize(ushort field, ReadOnlySpan<byte> bytes) => field is 1068 or 1069 or 1077 ? bytes.Length
         : Math.Max(bytes.Length, JsonComponentCompression.DecodedLength(bytes));
 
     internal static byte[] EncodeManifest(CollectionManifest manifest, int maximumKeys = 65536)

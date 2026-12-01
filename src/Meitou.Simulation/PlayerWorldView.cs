@@ -107,6 +107,11 @@ public sealed partial class World
             double reach = rules.Radius + (double)Math.Max(node.AffectRadius, node.Radius ?? 0);
             return InsideObservation(node.Position, zones, anchors, (float)Math.Min(float.MaxValue, reach * reach));
         }
+        bool VisibleCarrierFloor(Carriers.CarrierFloor floor)
+        {
+            double reach = rules.Radius + (double)Math.Max(0, floor.Radius);
+            return InsideObservation(floor.Position, zones, anchors, (float)Math.Min(float.MaxValue, reach * reach));
+        }
         bool Manage(int faction) => player.HasPermission(faction, FactionPermission.ManageAssets);
         bool Include(int slot) => owned.Contains(Characters.IdOf(slot)) || Nearby(Characters.Current[slot].Position);
         var loot = SystemOf<Carrying.CarrySystem>()?.OpenLoot(this, connection.Player);
@@ -130,6 +135,7 @@ public sealed partial class World
                 CarriedBy = visible.Contains(character.CarriedBy) ? character.CarriedBy : CharacterId.None,
                 Carrying = visible.Contains(character.Carrying) ? character.Carrying : CharacterId.None,
                 Anchor = character.Anchor is { } anchor && visible.Contains(anchor.Carrier) ? anchor : null,
+                Threatened = player.IsMember(character.Faction) && character.Threatened,
                 WantsToTalk = Characters.Cold(character.Id.Slot) is { IsPlayer: false } && Players.ControlOf(character.Id) is null &&
                     _dialogues?.HasInterrupt(character.Id, connection.Player) == true,
                 Controller = Players.ControlOf(character.Id)?.Player,
@@ -249,6 +255,7 @@ public sealed partial class World
             ActiveSquad = activeFaction?.Squads.Any(s => s.Id == state.Squad) == true ? state.Squad : -1,
             Buildings = buildings,
             BuildingsRevision = Buildings.Revision,
+            CarrierFloors = CarrierSpaces.Floors.Count == 0 ? [] : CarrierSpaces.Floors.Where(VisibleCarrierFloor).ToArray(),
             NestBuildings = NestBuildings.Published().Where(b => Nearby(b.Position)).Select(b => b with { Materials = [] }).ToArray(),
             NestMeshes = NestBuildings.Meshes().Where(m => Nearby(m.Position)).ToArray(),
             NestBuildingsRevision = NestBuildings.Revision,
@@ -343,7 +350,7 @@ public sealed partial class World
         {
             if (anchor.Kind is Meitou.Modding.EffectAnchorKind.Bone or Meitou.Modding.EffectAnchorKind.Weapon)
                 return visible.Contains(anchor.Character);
-            if (anchor.Kind == Meitou.Modding.EffectAnchorKind.Point) return nearby(anchor.Offset);
+            if (anchor.Kind is Meitou.Modding.EffectAnchorKind.Point or Meitou.Modding.EffectAnchorKind.Tracked) return nearby(anchor.Offset);
             if (anchor.Kind == Meitou.Modding.EffectAnchorKind.Projectile) return projectiles.Contains(anchor.ProjectileId);
             if (anchor.Kind != Meitou.Modding.EffectAnchorKind.Building || anchor.Name is not { } name) return false;
             Vector3? at = Buildings.Find(name)?.Position ?? Fixtures.Find(name)?.Position
@@ -448,6 +455,7 @@ public sealed partial class World
         CarriedBy = c.CarriedBy,
         Carrying = c.Carrying,
         Carry = c.Carry,
+        HeldBy = c.HeldBy,
         Lean = c.Lean,
         Anchor = c.Anchor,
         HeldTool = c.HeldTool,

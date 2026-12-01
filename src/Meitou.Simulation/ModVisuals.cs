@@ -377,7 +377,7 @@ public sealed class ModVisuals
         && (anchor.Kind != EffectAnchorKind.Projectile || anchor.ProjectileId >= 0)
         && (anchor.Kind is not (EffectAnchorKind.Bone or EffectAnchorKind.Weapon) || !anchor.Character.IsNone)
         && (anchor.Name is null or "" || Name(anchor.Name, 4096))
-        && (anchor.Kind is not (EffectAnchorKind.Bone or EffectAnchorKind.Building) || Name(anchor.Name, 4096));
+        && (anchor.Kind is not (EffectAnchorKind.Bone or EffectAnchorKind.Building or EffectAnchorKind.Tracked) || Name(anchor.Name, 4096));
 
     /// <summary>
     /// A supported glow target with a nonempty character identity and a valid worn slot when required.

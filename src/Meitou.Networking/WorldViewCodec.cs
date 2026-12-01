@@ -67,6 +67,31 @@ public sealed partial class WorldViewCodec
                 info.Properties.Single(p => p.Name == nameof(Meitou.Simulation.Bodies.StatusEffectView.HoursLeft)).CustomConverter = new EffectHours();
             if (info.Type == typeof(SoundEvent))
                 info.Properties.Single(p => p.Name == nameof(SoundEvent.Posted)).ShouldSerialize = (_, value) => value is not null;
+            if (info.Type == typeof(Meitou.Simulation.Construction.BuildingSnapshot))
+            {
+                var defaults = new Meitou.Simulation.Construction.BuildingSnapshot("", "", default, Quaternion.Identity, 0, null, 0, 0, 0, [], false, false);
+                var ctorParams = new HashSet<string>(StringComparer.Ordinal)
+                {
+                    nameof(Meitou.Simulation.Construction.BuildingSnapshot.Id),
+                    nameof(Meitou.Simulation.Construction.BuildingSnapshot.Record),
+                    nameof(Meitou.Simulation.Construction.BuildingSnapshot.Position),
+                    nameof(Meitou.Simulation.Construction.BuildingSnapshot.Rotation),
+                    nameof(Meitou.Simulation.Construction.BuildingSnapshot.Floor),
+                    nameof(Meitou.Simulation.Construction.BuildingSnapshot.Parent),
+                    nameof(Meitou.Simulation.Construction.BuildingSnapshot.Owner),
+                    nameof(Meitou.Simulation.Construction.BuildingSnapshot.Progress),
+                    nameof(Meitou.Simulation.Construction.BuildingSnapshot.Target),
+                    nameof(Meitou.Simulation.Construction.BuildingSnapshot.Materials),
+                    nameof(Meitou.Simulation.Construction.BuildingSnapshot.Complete),
+                    nameof(Meitou.Simulation.Construction.BuildingSnapshot.Paused),
+                };
+                foreach (var property in info.Properties)
+                {
+                    if (ctorParams.Contains(property.Name)) continue;
+                    var defaultValue = property.Get!(defaults);
+                    property.ShouldSerialize = (_, value) => !Equals(value, defaultValue);
+                }
+            }
             if (info.Type == typeof(CharacterSnapshot))
             {
                 info.Properties.Single(p => p.Name == nameof(CharacterSnapshot.DrawYaw)).CustomConverter = new SingleNumber(allowNaN: true);
@@ -434,6 +459,15 @@ public sealed partial class WorldViewCodec
             || snapshot.FoliageOutposts.Any(t => !float.IsFinite(t.At.X) || !float.IsFinite(t.At.Y)
                 || !float.IsFinite(t.Range) || t.Range < 0))
             throw new InvalidDataException("Invalid outpost foliage geometry.");
+        if (snapshot.CarrierFloors is null || snapshot.CarrierFloors.Count > 65536)
+            throw new InvalidDataException("Invalid carrier floor collection.");
+        foreach (var floor in snapshot.CarrierFloors)
+            CarrierFloorCodec.Validate(floor);
+        if (snapshot.Buildings is null || snapshot.Buildings.Count > 65536
+            || snapshot.Buildings.Any(b => b is null || string.IsNullOrEmpty(b.Id) || b.Id.Length > 1024
+                || !Finite(b.Position) || !Finite(b.Rotation) || !Finite(b.CarriedAt) || !Finite(b.CarriedTurn)
+                || b.Carrier is { IsNone: true }))
+            throw new InvalidDataException("Invalid building snapshot.");
     }
 
     /// <summary>
@@ -478,6 +512,7 @@ public sealed partial class WorldViewCodec
                 throw new InvalidDataException("Invalid character tag height.");
             if (character.LookAt is { } lookAt) LookAtCodec.Validate(lookAt);
             if (character.Lean is { } lean && !Finite(lean)) throw new InvalidDataException("Invalid bed lean.");
+            if (character.HeldBy.IsNone && character.HeldBy.Number != 0) throw new InvalidDataException("Invalid character hold carrier.");
             if (character.Anchor is { } anchor && (anchor.Carrier.IsNone || anchor.Carrier.Slot < 0 || anchor.Carrier.Generation < 0
                 || anchor.Bone is null || anchor.Bone.Length > 4096 || !Finite(anchor.Offset) || !Finite(anchor.Rotation)))
                 throw new InvalidDataException("Invalid character draw anchor.");

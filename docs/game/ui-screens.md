@@ -237,6 +237,13 @@ and rounded down to even. Cells fill rows left to right and wrap; the ItemBox sc
 observation of frames at ~72% of the page at 1080p (the 128 px cap). Meitou scales the px limits by height / 1080 and scrolls one
 row per wheel notch.
 
+**Danger pulse** (**Verified**, `FUN_140415410` each HUD frame from `FUN_140415630`; constants read from the exe): each tab button's template
+`Kenshi_SquadTabButton` has an `Image` ImageBox (`Kenshi_SquadButtonCombatImage`, 2 px in from each side, hidden at alpha 0). A tab whose page
+is not shown (`FUN_140415880` shows only the active squad's page) and whose squad has a member that passes the portrait danger test (flag 2 under
+[Portrait cells](#portrait-cells), `FUN_1404123a0`) shows it, its alpha from 0 up by 10 per second to 1, held 0.5 s, down by 1 per second to
+0, and again, on unscaled frame time (it pulses while paused). When the test fails or the page is shown it hides at once and the next pulse
+starts from 0. Meitou: `SquadTabAlerts`.
+
 ### Portrait cells
 
 **Camera** (**Verified** by decompiling the portrait render `FUN_14084b890`). The character sits alone at the origin of a separate scene,
@@ -268,7 +275,7 @@ Meitou draws squad-bar names in front of the frame, inset from its edges, and el
 | Flag | Set when | Shown as |
 | --- | --- | --- |
 | 1 | the character is selected | the `BorderPanel` button's selected state |
-| 2 | the character is ≥ 1000 units from the camera and ≥ ~316 from the camera's focus, and either (a) it is not down (slot 6), the float at its AI `+0xb0` is > 0 and it is not imprisoned, or (b) `+0x279 & 7` (being eaten, [Health word choice](#tooltips)) | `Background` `Hurt` (red) instead of `Normal`, flashing |
+| 2 | the character is ≥ 1000 units from the camera and ≥ ~316 from the camera's focus, and either (a) it is not down (slot 6), the float at its AI `+0xb0` (below) is > 0 and it is not imprisoned, or (b) `+0x279 & 7` (being eaten, [Health word choice](#tooltips)) | `Background` `Hurt` (red) instead of `Normal`, flashing |
 | 4 | dead or unconscious (slot 107: `+0x5bc` / `+0x5b9`), carried (`+0x3d4`), or in a bed (`+0x2f8 == 1`) | `PortraitImage` alpha 0.25 (faded); this also stops the flash |
 | 8 | in combat mode (`FUN_140436610(c, 1, 1)`, **Verified** disassembly `1404150bc`: a melee fight, or shooting or manning a turret at a target that is up; [Combat mode](#4-hud-mainbargui)) | `BackOverlay` `Combat` |
 | 0x80 | hunger (`+0x4b8`) < 1.25 | `BackOverlay` `Hunger`, only when not in combat |
@@ -279,8 +286,9 @@ Meitou draws squad-bar names in front of the frame, inset from its edges, and el
 - **Flash** (PortraitData `+0x28`, a direction of ±1). When flag 2 turns on, the direction starts at −1. Each frame the background's alpha
   changes by direction × frame time × 2. At 0 the direction flips to +1, and at 1 it flips back to −1. That is a full 0 → 1 → 0 cycle
   every second. Without flag 2, or with flag 4, the alpha stays at 1.
-- **Unknown:** what the AI `+0xb0` float means. AI slot 25 (the eat desire, [eating](character-stats.md#eating)) also suppresses itself while it is > 0, so it reads as
-  "danger seen". Sections 9 and 5 are the ARMOUR `slot` values of the shackle records (`Prisoner Shackles` 9, `Hive Prisoner Shackles` 5; **Observed**).
+- The AI `+0xb0` float is SensoryData `+0x88` (slot 13's object), the summed aggression of the sensed characters whose fight targets this one
+  ([perception](perception.md), `FUN_140854370`): someone is attacking it. Meitou: `CharacterSnapshot.Threatened` (`SenseBlock.ThreatToMe` > 0,
+  one per such attacker). Sections 9 and 5 are the ARMOUR `slot` values of the shackle records (`Prisoner Shackles` 9, `Hive Prisoner Shackles` 5; **Observed**).
 - A portrait is re-rendered when its flags change, when its character changes, or when PortraitData `+0x30` / `+0x58` is set.
 - A cell wider than 94 px switches `NameText` to a larger font.
 
@@ -709,7 +717,8 @@ How a building gets selected: [ui-input](ui-input.md#building-picking-and-select
     function 19 is not among them); its members are ordered GO_HOMEBUILDING (19) on the new home, or with no home found PATROL (22) and the platoon's
     +0x115 (`persistent`) set to 0 (`FUN_1407ebdd0`), each order with the clear flag (**Verified**, disassembly; [order givers](ai-tasks.md#order-givers)); `FUN_14038a720` and `FUN_1404d2dd0` with the building;
     "Building purchased!". Meitou: [house purchases](../simulation.md#town-house-purchases).
-  - Meitou's addition, not in the original: a complete storage of the player's gets `Put priority:` and `Take priority:` buttons (width 0.4)
+  - Meitou's addition, not in the original, in the Meitou UI only (the Faithful UI neither shows the buttons nor applies the levels): a complete
+    storage of the player's gets `Put priority:` and `Take priority:` buttons (width 0.4)
     naming its [storage priority](../modding.md) level (Forbidden in BadBright, above Normal in Good); a click raises the level, a right-click
     or Shift+click lowers it, each wrapping (`General_Click`; `SetStoragePriority`).
   - Meitou's addition, not in the original: a building the player built gets a `Rename` button (Main) after Dismantle. It opens the message box
@@ -1229,7 +1238,7 @@ Overview tab 2 (`ResearchTab`), part of `ManagementScreen` (constructor `FUN_140
   `Kenshi_Button1` frame over 0.9 of the cell, `ItemName` (the research's name, left), `ItemValue` (its time left, `getValue` = `FUN_140831550` as above,
   right-aligned), `Progress` (`Kenshi_LifeBarSkin`) and `RemoveButton` ("X" in red, 0.9 to 1 of the cell). Each draw (`FUN_1404bbfe0`) cuts the name short of the
   time's text and sets the bar's width to the share done times `ItemValue`'s width. The X takes the research off the queue (`researchRemoved`).
-- Meitou: a click on a blueprint queues it; a queue row draws as above (`ResearchQueueRow`), its X takes it off, and a drag between queue rows reorders them. The wheel scrolls the blueprint lines a line per notch (no bar drawn). The description lines use the DatapanelGUI row geometry,
+- Meitou: a click on a blueprint queues it; a queue row draws as above (`ResearchQueueRow`), its X takes it off, and a drag between queue rows reorders them. The blueprint lines scroll as the Craft tab's ITEMS do (below): bar, arrows, track, thumb and the wheel, a line per notch (#1773). The description lines use the DatapanelGUI row geometry,
   and the DESCRIPTION captions are inset 8 px at 1080 (engine choice).
 
 ### Craft tab
@@ -1237,9 +1246,9 @@ Overview tab 2 (`ResearchTab`), part of `ManagementScreen` (constructor `FUN_140
 Overview tab 3 (`CraftingQueue`, constructor `FUN_1402bf0f0`; Meitou: `ProductionWindows`; the rules are in [buildings-production](buildings-production.md#crafting)). STATIONS
 (`CraftingStationsList`, filled by `FUN_1402bed80`) lists every loaded building of functionality 6 (crafting) whose faction is the player's or an ally of it
 (`FUN_140a00690` over all towns with the player's faction, `FUN_1406b2630`: the same faction or relation 50 or more), each by its name (**Verified**,
-decompile); a town bench of any other faction is not listed. Meitou: `ProductionSystem.CraftStationsView` (#1445). A layout with a
+decompile); a town bench of any other faction is not listed. Meitou: `ProductionSystem.CraftStationsView` (#1445). ITEMS (`QueueItemsPanel`) is a DatapanelGUI filled by `FUN_1402be110` (lines through `FUN_1406fe9f0`); its ScrollView is `Kenshi_ScrollViewEmpty` (`FUN_1406fb740`), whose `VScroll` is 20 wide at the right, shown once a line passes the bottom ([characters](../characters.md), `FUN_1406fd4e0`) (**Verified**, decompile and `kenshi_templates.xml`). Meitou: `ProductionWindows.DatapanelScroll` draws that bar while the rows overflow, narrows them by it, and scrolls them a row with its arrows and the wheel, a page with its track and by its thumb (#1773). A layout with a
 `QueuePanel` (older ones, e.g. the Dark UI mod's, which have no `CraftQueue`) gets a `CraftQueue` ItemBox created inside it, skin `Kenshi_ItemBoxEmpty`, align
-stretch; the research tab does the same with `ResearchQueueList` in `ResearchQueuePanel` (`FUN_14049f5b0`) (**Verified**, decompile; Meitou: `QueueBox`, #463). The skin `Kenshi_ItemBoxEmpty` (`gui/templates/kenshi_templates.xml`) gives the box a `VScroll` 15 wide (`Kenshi_ScrollBarV`), so a queue taller than the box scrolls (**Observed**, the template); Meitou: `QueueView` draws that bar when the queue overflows and scrolls the rows with its arrows, track, thumb and the wheel (#1224). `CraftQueue` is an
+stretch; the research tab does the same with `ResearchQueueList` in `ResearchQueuePanel` (`FUN_14049f5b0`) (**Verified**, decompile; Meitou: `QueueBox`, #463). The skin `Kenshi_ItemBoxEmpty` (`gui/templates/kenshi_templates.xml`) gives the box a `VScroll` 15 wide (`Kenshi_ScrollBarV`), so a queue taller than the box scrolls (**Observed**, the template); Meitou: `QueueView` draws that bar when the queue overflows and scrolls the rows with its arrows, track, thumb and the wheel (#1224). ITEMS (`QueueItemsPanel`, filled by `FUN_1402be110`, **Verified**, decompile) is a DatapanelGUI line per entry of the bench's list ([Crafting](buildings-production.md#crafting)) in its order, or "No items available to craft. You need to buy blueprints or research new items to craft them here" when empty; Meitou sorts the listed rows by kind, then level down, then name, and the wheel scrolls them (no bar drawn). `CraftQueue` is an
 ItemBox of the bench's queue (building `+0x498` deque, filled by `FUN_1402b5ca0`, the ITEMS click `FUN_1402b9770` and the save loader); its tooltip callback `FUN_1402be650` sets the hovered index
 and calls `FUN_1402bcf60`, which writes into `QueueDescriptionPanel2` (the ingredients and the item's own tooltip rows come from `FUN_1402b6b40`, Panel 1 and 2). A hovered ITEMS row
 has a different description, `FUN_1402b79b0` (`mouseOverCraftList`, **Verified**, decompile 2026-11-24):

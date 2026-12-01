@@ -39,6 +39,11 @@ public sealed class NavRuntimeBuildings
     public PlayerFoliageTowns FoliageTowns => _foliageTowns;
 
     /// <summary>
+    /// The shapes that are no game buildings (a parked carrier's open floor), gathered with the placements.
+    /// </summary>
+    public NavRuntimeShapes Shapes { get; } = new();
+
+    /// <summary>
     /// Replaces the player's towns. The caller builds the zones they reach again (<see cref="NavSystem.SetPlayerTowns"/>).
     /// </summary>
     public void SetFoliageTowns(PlayerFoliageTowns towns) => _foliageTowns = towns;
@@ -151,6 +156,15 @@ public sealed class NavRuntimeBuildings
         return old;
     }
 
+    /// <summary>
+    /// Bumps the revision and notifies zone listeners when runtime shapes change.
+    /// </summary>
+    internal void NoteShapesChanged(IEnumerable<ZoneCoordinate> zones)
+    {
+        lock (_gate) Interlocked.Increment(ref _revision);
+        foreach (var zone in zones) Changed?.Invoke(zone);
+    }
+
     internal NavRuntimeBuildings Snapshot()
     {
         lock (_gate)
@@ -161,6 +175,7 @@ public sealed class NavRuntimeBuildings
                 copy._all.Add(pair.Key, pair.Value);
             copy._byZone = _byZone;
             copy._foliageTowns = _foliageTowns;
+            copy.Shapes.CopyFrom(Shapes);
             return copy;
         }
     }

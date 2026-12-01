@@ -136,7 +136,13 @@ public sealed class NavSystem : IDisposable
     public void RebuildZone(ZoneCoordinate zone) => _ = _service.Rebuild(zone);
 
     /// <summary>
-    /// The long-range grid's terrain: the heightmap downsampled by 2, read once, falling back to <paramref name = "terrainHeight"/> off its window.
+    /// Builds a loaded (or pending) zone again from scratch, bypassing its cache file; the task completes when the new mesh is live and is cancelled
+    /// for a zone that is neither.
+    /// </summary>
+    public Task<NavZoneReady> RebuildZoneFresh(ZoneCoordinate zone) => _service.RebuildFresh(zone);
+
+    /// <summary>
+    /// The long-range grid's terrain: the heightmap downsampled by 2, read once, falling back to <paramref name="terrainHeight"/> off its window.
     /// </summary>
     static Func<float, float, float> ReadRouteTerrain(GameInstall install, Func<float, float, float> terrainHeight)
     {
@@ -239,7 +245,38 @@ public sealed class NavSystem : IDisposable
     }
 
     /// <summary>
-    /// The footprint radius the gate-code pass keeps clear, read from the default race.
+    /// A shape that is no game building (a parked carrier's open floor, <see cref="NavRuntimeShape"/>) takes part in the navmesh, replacing the one of its
+    /// key: the zones it reaches (and those the replaced one reached) are built again. The long-range grid does not see it.
+    /// </summary>
+    public void AddRuntimeShape(NavRuntimeShape shape)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var old = Runtime.Shapes.Add(shape);
+        var zones = NavRuntimeBuildings.ZonesReached(shape.Position);
+        if (old is not null) zones = zones.Union(NavRuntimeBuildings.ZonesReached(old.Position));
+        var list = zones.ToArray();
+        Runtime.NoteShapesChanged(list);
+        foreach (var zone in list)
+            RebuildZone(zone);
+    }
+
+    /// <summary>
+    /// The shape of <paramref name="key"/> is gone: the zones it shaped are built again without it.
+    /// </summary>
+    public void RemoveRuntimeShape(string key)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (Runtime.Shapes.Remove(key) is not { } removed) return;
+
+        var list = NavRuntimeBuildings.ZonesReached(removed.Position).ToArray();
+        Runtime.NoteShapesChanged(list);
+        foreach (var zone in list)
+            RebuildZone(zone);
+    }
+
+    /// <summary>
+    /// The footprint radius the gate-code pass's connection tests keep clear: RACE <c>17-gamedata.quack</c>'s (Greenlander, the default race)
+    /// <c>pathfind footprint radius</c>, as <c>FUN_1402ef4a0</c> reads it.
     /// </summary>
     float GateFootprint => _db.Find(CharacterGenerator.DefaultRaceId)?.GetFloat("pathfind footprint radius", GateCodeFlood.DefaultFootprint)
         ?? GateCodeFlood.DefaultFootprint;

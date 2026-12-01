@@ -588,9 +588,12 @@ dispatch to slots 75 / 76 through `FUN_140313d50` / `FUN_140313d90`).
   and an owner, and the target is in the research manager's set at +0x130 (`FUN_14082ea60`; taken to be the unlocked
   buildings, **Observed**). **Downgrade target** (slot 78): the first BUILDING whose `upgrades to` names this record.
 - **Upgrade** (slot 75): record := target, the name-dirty byte +0x19f set, complete and paused cleared (+0x160/+0x161),
-  progress capped at 50 material units, the new record's construction state applied (`FUN_14054a450`), then each material
-  still owed is taken from the building's own inventory, int(required - delivered) units each, one item destroyed per unit, doors given the new record's `doors` record,
-  mesh, physics and window rebuilt, an outdoor building's navmesh area rebuilt.
+  progress capped at 50 material units (`FUN_1402a49e0`), the new record's construction state applied, then each material
+  still owed (`FUN_14054a450` lists the entries with required - delivered > 0) is taken from the building's own inventory, int(required - delivered)
+  units each, one item destroyed per unit, doors given the new record's `doors` record,
+  mesh, physics and window rebuilt, an outdoor building's navmesh area rebuilt. Nothing completes it there (slot 64 `FUN_1405609e0` completes only a
+  target of 0): when nothing is owed, progress already covers the target and the site stalls unfinished
+  ([optional fix](../optional-fixes.md#upgrades-that-owe-nothing-1786)).
 - **Downgrade** (slot 76): record := the downgrade target, +0x19f set, progress capped at **80**; when the state's materials
   already cover it (+0x188 minus `FUN_140549260` <= 0, **Observed** reading) the building is completed at once (slot 0x230
   with FLT_MAX). Otherwise as the upgrade.
@@ -988,10 +991,13 @@ Function 10, `CraftingBuilding` (**Observed** unless noted).
   over the research's unlocked map) the bench's `weapon crafts` holds, each with the research-unlocked WEAPON types (type 2). A weapon type or model
   no research enables is never listed, so in the base data Edge Type 2 and 3 (enabled by no research; Edge Type 1 by rebirth.mod's) and the Iron
   Stick (a PLAYER_WEAPONS type no research enables) are never made to order. Of the models it then keeps only the highest-scored one
-  (`FUN_1402b82a0`) and those whose `craft list fixed` is set (Refitted Blade, Catun No.3,
-  Mk III and Edge Type 3 in the base data) (**Observed**, decompile). Meitou: `ProductionSystem.CanCraft` needs the type and model both enabled
-  by a finished research, and `CraftOptions` leaves out a weapon option no research could enable (#1227); it lists every unlocked model, not the
-  original's narrower set (not modelled). The other lists are filtered the same way (**Verified**, disassembly of `FUN_1402ca390`, called from
+  (`FUN_1402b82a0`: the model's `PLAYER_WEAPONS` `weapon models` v0 plus that maker's `overall level`, the same for every model) and those whose
+  `craft list fixed` is set (Refitted Blade, Catun No.3, Mk III and Edge Type 3 in the base data), and lists each unlocked type with those models,
+  best first (**Verified**, decompile; a model scored the same as the lowest kept so far is dropped, which Meitou does not model: no base-game models tie). So once Mk II (55) is the best unlocked model, the
+  Old Refitted Blade, Catun No.1 / No.2 and Mk I rows are gone and Refitted Blade and Catun No.3 stay. Meitou: `ProductionSystem.CanCraft` needs the
+  type and model both enabled by a finished research, `CraftOptions` leaves out a weapon option no research could enable (#1227), and
+  `ProductionSystem.ListedModels` marks the rows of other models unlisted (`CraftOptionView.Listed`; still published, so a queued craft keeps its
+  description), the first in the maker's list of models tied for the highest (#1773). The other lists are filtered the same way (**Verified**, disassembly of `FUN_1402ca390`, called from
   `FUN_1402bbd20` for `item crafts` type 4, `armour crafts` 3, `crossbow crafts` 0x6b, `backpack crafts` 0x2e, `robotics crafts` 0x6f): the research
   manager's unlocked records of that type (`FUN_14082f1b0`), each kept when its string id is one of the list's. So a record no research enables is never
   made, such as the base data's Thief Arm and Stable Arm (#1338). Meitou: `CanCraft` needs every kind enabled by a finished research, `CraftOptions`

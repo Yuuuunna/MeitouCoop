@@ -111,6 +111,10 @@ How the game opens its other files decides whether a mod can replace them (**Obs
 holding files to matching base resource group, default General. Skip `leveldata`,
 `newland/leveldata`, `locale`, translation folders. Add mod root only for files other than
 `.mod`, `.translation`, `_`-prefixed metadata/images.
+**Observed** (original in the harness on a cp1252 Windows, Party Heels, workshop 3404434978): a subfolder named outside ASCII is registered
+by its UTF-8 bytes (`kenshi.log`: `items\armour\meshes\备份`), yet the top-level `HighHeels03_F.mesh` (legs and heels) is drawn worn and in the
+icon, not the later-registered `备份` copy (heels only). Meitou leaves every mod subfolder whose path below the mod folder is not ASCII out of
+the index (`OgreScriptResources.AddModFolder`, `Skipped`); a mod folder named outside ASCII is indexed as before.
 
 ## MyGUI XML
 

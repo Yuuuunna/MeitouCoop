@@ -836,6 +836,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         host.LocalSession.World.MissingMaterialsFix = host.Config.FixMissingMaterials;
         host.LocalSession.World.FetchAllFix = host.Config.FixFetchAll;
         host.LocalSession.World.KeepMaterialsFix = host.Config.FixKeepMaterials;
+        host.LocalSession.World.CoveredUpgradeFix = host.Config.FixCoveredUpgrade;
         host.LocalSession.World.FreedSlaveFix = host.Config.FixFreedSlaves;
         host.LocalSession.World.SleepersStayFix = host.Config.FixSleepersStay;
         host.LocalSession.World.ResearchOrderFix = host.Config.FixResearchOrder;
@@ -1412,12 +1413,12 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             {
                 foreach (var combat in host.LocalSession.World.Systems.OfType<Meitou.Simulation.Combat.CombatSystem>()) combat.IndoorTargetsNeedSight = on;
             },
-            BenchFacingChanged = on => host.LocalSession.World.BenchFacingFix = on,
-            SeatBedsChanged = on => host.LocalSession.World.SeatBedFix = on,
-            WokenCarryChanged = on => host.LocalSession.World.WokenCarryFix = on,
-            PickUpTheftChanged = on => host.LocalSession.World.PickUpTheftFix = on,
-            PrisonPoseChanged = on => host.LocalSession.World.PrisonPoseFix = on,
-            CagedAnimalsChanged = on => host.LocalSession.World.CagedAnimalFix = on,
+            BenchFacingChanged = on => { if (host.Session is WorldSession local) local.World.BenchFacingFix = on; },
+            SeatBedsChanged = on => { if (host.Session is WorldSession local) local.World.SeatBedFix = on; },
+            WokenCarryChanged = on => { if (host.Session is WorldSession local) local.World.WokenCarryFix = on; },
+            PickUpTheftChanged = on => { if (host.Session is WorldSession local) local.World.PickUpTheftFix = on; },
+            PrisonPoseChanged = on => { if (host.Session is WorldSession local) local.World.PrisonPoseFix = on; },
+            CagedAnimalsChanged = on => { if (host.Session is WorldSession local) local.World.CagedAnimalFix = on; },
             AnimalMovesChanged = on =>
             {
                 foreach (var combat in host.LocalSession.World.Systems.OfType<Meitou.Simulation.Combat.CombatSystem>())
@@ -1427,17 +1428,18 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             {
                 foreach (var combat in host.LocalSession.World.Systems.OfType<Meitou.Simulation.Combat.CombatSystem>()) combat.TurretAssault = on;
             },
-            BagSearchChanged = on => host.LocalSession.World.BagSearchFix = on,
-            MissingMaterialsChanged = on => host.LocalSession.World.MissingMaterialsFix = on,
-            FetchAllChanged = on => host.LocalSession.World.FetchAllFix = on,
-            KeepMaterialsChanged = on => host.LocalSession.World.KeepMaterialsFix = on,
-            FreedSlavesChanged = on => host.LocalSession.World.FreedSlaveFix = on,
-            SleepersStayChanged = on => host.LocalSession.World.SleepersStayFix = on,
-            ResearchOrderChanged = on => host.LocalSession.World.ResearchOrderFix = on,
-            CounterTalkChanged = on => host.LocalSession.World.CounterTalk = on,
-            AnimalsEatLimbsChanged = on => host.LocalSession.World.AnimalsEatLimbs = on,
-            TakeIntoBackpackChanged = on => host.LocalSession.World.TakeIntoBackpack = on,
-            DropFromLootChanged = on => host.LocalSession.World.DropFromLoot = on,
+            BagSearchChanged = on => { if (host.Session is WorldSession local) local.World.BagSearchFix = on; },
+            MissingMaterialsChanged = on => { if (host.Session is WorldSession local) local.World.MissingMaterialsFix = on; },
+            FetchAllChanged = on => { if (host.Session is WorldSession local) local.World.FetchAllFix = on; },
+            KeepMaterialsChanged = on => { if (host.Session is WorldSession local) local.World.KeepMaterialsFix = on; },
+            CoveredUpgradeChanged = on => { if (host.Session is WorldSession local) local.World.CoveredUpgradeFix = on; },
+            FreedSlavesChanged = on => { if (host.Session is WorldSession local) local.World.FreedSlaveFix = on; },
+            SleepersStayChanged = on => { if (host.Session is WorldSession local) local.World.SleepersStayFix = on; },
+            ResearchOrderChanged = on => { if (host.Session is WorldSession local) local.World.ResearchOrderFix = on; },
+            CounterTalkChanged = on => { if (host.Session is WorldSession local) local.World.CounterTalk = on; },
+            AnimalsEatLimbsChanged = on => { if (host.Session is WorldSession local) local.World.AnimalsEatLimbs = on; },
+            TakeIntoBackpackChanged = on => { if (host.Session is WorldSession local) local.World.TakeIntoBackpack = on; },
+            DropFromLootChanged = on => { if (host.Session is WorldSession local) local.World.DropFromLoot = on; },
             TutorialsChanged = on => { if (host.Saves.Tutorials is { } t) t.Enabled = on; },
             ResetTutorials = () => host.Saves.Tutorials?.Reset(),
             OffscreenChanged = () =>
@@ -1456,6 +1458,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             CameraRotateSpeedChanged = ApplyCameraRotateSpeed,
             CameraChanged = () => host.Config.ApplyCamera(host.Session.Camera.Settings),
             AudioChanged = host.Sound.AudioSettingsChanged,
+            AudioDevices = host.Sound.AudioDevices,
+            AudioDeviceChanged = host.Sound.AudioDeviceChanged,
             NoDiskWrites = host.GameOptions.Benchmark is not null,   // nor the look presets beside meitou.user.json
         };
         ApplySavedSettings(_settingsValues, _settings);
@@ -3370,6 +3374,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         host.Modding.UpdateModHits();
         host.Modding.UpdateModFrames();
         host.Modding.UpdateModProjectiles();
+        host.Modding.UpdateModEffects();
         host.Modding.UpdateModFaults();
         if (_characters is not null)
         {

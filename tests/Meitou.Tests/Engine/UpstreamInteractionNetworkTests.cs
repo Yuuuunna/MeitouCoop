@@ -362,4 +362,217 @@ public sealed class UpstreamInteractionNetworkTests(ITestOutputHelper output)
             CommandProtocol.Decode(CommandProtocol.Encode(Guid.NewGuid(), 1, closeCmd, expected)).Command);
         Assert.NotNull(decodedClose);
     }
+
+    [Fact]
+    public void Upstream02577676SyncRoundTripsAndCarrierBandwidthStaysWithinBudget()
+    {
+        var database = WorldViewCodecTests.Database();
+        var codec = new WorldViewCodec(database);
+        var source = WorldViewCodecTests.View(database);
+        var carrier = Meitou.Simulation.Carriers.CarrierId.Of("demo.skiff", 1);
+        var parkedCarrier = Meitou.Simulation.Carriers.CarrierId.Of("demo.barge", 2);
+        var tilt0 = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(0, 0.08f, -0.04f));
+        var character = source.Snapshot.Characters[0] with
+        {
+            Animations = [],
+            HeldBy = carrier,
+            Lean = tilt0,
+            Threatened = true,
+        };
+
+        var staticBuildings = Enumerable.Range(1, 200)
+            .Select(i => new BuildingSnapshot($"base-{i}", "hut", new(i * 30, 0, 0), Quaternion.Identity, 0, null, 0, 100, 100, [], true, false))
+            .ToArray();
+        var carriedSite = new BuildingSnapshot("skiff-turret", "hut", new(100, 14, 20), tilt0, 0, null, 0, 100, 100, [], true, false)
+        {
+            Carrier = carrier,
+            CarriedAt = new(0, 4, 2),
+            CarriedTurn = Quaternion.Identity,
+            Stowed = false,
+        };
+        BuildingSnapshot[] buildings0 = [.. staticBuildings, carriedSite];
+
+        var upperDeck = new Meitou.Simulation.Carriers.CarrierFloor(
+            carrier,
+            new(100, 10, 20),
+            tilt0,
+            4f,
+            [new(new(-12, -30), new(12, 30))])
+        {
+            Closed = false,
+            Nodes = [new(3, new(0, 4, 24), 0f)],
+        };
+        var lowerHold = new Meitou.Simulation.Carriers.CarrierFloor(
+            carrier,
+            new(100, 10, 20),
+            tilt0,
+            0.5f,
+            [new(new(-10, -24), new(10, 24))])
+        {
+            Closed = true,
+        };
+        var parkedDeck = new Meitou.Simulation.Carriers.CarrierFloor(
+            parkedCarrier,
+            new(-400, 10, 80),
+            Quaternion.Identity,
+            3f,
+            [new(new(-15, -40), new(15, 40))]);
+
+        var trackedAnchor0 = Meitou.Modding.EffectAnchor.Tracked("skiff-exhaust", new(100, 12, -10), tilt0).Lit();
+        var trackedEffect0 = new ModEffectView(1, "demo.skiff", "exhaust", "smoke_sys", trackedAnchor0, new(0.8f, 0.8f, 0.8f), 1.0, 10.0, Kept: true);
+        var trackedTrail0 = new ModTrailView(2, "demo.skiff", trackedAnchor0,
+            new() { Span = 2, Width = 1.5f, Seconds = 1.2f, Colour = new(0.9f, 0.9f, 0.9f, 0.6f), Material = "wake_mat" }, 1.0, 10.0);
+        var visuals0 = new ModVisualSnapshot([trackedEffect0], []) { Trails = [trackedTrail0] };
+
+        var rules = (source.AuthorityRules ?? new GameplayRules()) with { CoveredUpgradeFix = false };
+        source = source with
+        {
+            AuthorityRules = rules,
+            Snapshot = source.Snapshot with
+            {
+                Characters = [character],
+                Buildings = buildings0,
+                BuildingsRevision = 1,
+                CarrierFloors = [upperDeck, lowerHold, parkedDeck],
+                ModVisuals = visuals0,
+            },
+        };
+
+        var publisher = new GameStatePublisher(codec, _ => 42, 11, 22);
+        var baseline = publisher.Capture(source);
+        long buildingsBaselineBytes = baseline.ComponentBytes[(ushort)1002];
+
+        // Sub-millimeter carrier floor jitter & sub-pixel Lean quaternion jitter must emit 0 bytes on delta!
+        var jitterTilt = Quaternion.Normalize(tilt0 + new Quaternion(1e-6f, -1e-6f, 1e-6f, 0));
+        var jitterSource = source with
+        {
+            Publication = 2,
+            Snapshot = source.Snapshot with
+            {
+                Characters = [character with { Lean = jitterTilt }],
+                CarrierFloors =
+                [
+                    upperDeck,
+                    lowerHold,
+                    parkedDeck with { Position = parkedDeck.Position + new Vector3(1e-4f, 0, -1e-4f) },
+                ],
+            },
+        };
+        var idle = publisher.Capture(jitterSource);
+        Assert.DoesNotContain((ushort)1002, idle.ComponentBytes.Keys);
+        Assert.DoesNotContain((ushort)1068, idle.ComponentBytes.Keys);
+        Assert.DoesNotContain((ushort)1077, idle.ComponentBytes.Keys);
+        Assert.DoesNotContain((ushort)2095, idle.ComponentBytes.Keys);
+        Assert.DoesNotContain((ushort)2114, idle.ComponentBytes.Keys);
+        Assert.DoesNotContain((ushort)2115, idle.ComponentBytes.Keys);
+
+        // Active 10 Hz carrier motion: skiff moves + pitches, carried turret moves, rider Lean changes, Tracked effect & trail move!
+        var tilt1 = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(0.12f, 0.14f, -0.09f));
+        var movedPos = new Vector3(106.5f, 10.4f, 24.0f);
+        BuildingSnapshot[] buildings1 = [.. staticBuildings, carriedSite with { Position = movedPos + new Vector3(0, 4, 2), Rotation = tilt1 }];
+        var trackedAnchor1 = Meitou.Modding.EffectAnchor.Tracked("skiff-exhaust", movedPos + new Vector3(0, 2, -30), tilt1).Lit();
+        var visuals1 = new ModVisualSnapshot(
+            [trackedEffect0 with { Anchor = trackedAnchor1, ExpiresAt = 11.0 }],
+            [])
+        {
+            Trails = [trackedTrail0 with { Anchor = trackedAnchor1, ExpiresAt = 11.0 }],
+        };
+        var activeSource = source with
+        {
+            Publication = 3,
+            Snapshot = source.Snapshot with
+            {
+                Characters = [character with { Lean = tilt1, Threatened = false }],
+                Buildings = buildings1,
+                CarrierFloors =
+                [
+                    upperDeck with { Position = movedPos, Rotation = tilt1 },
+                    lowerHold with { Position = movedPos, Rotation = tilt1 },
+                    parkedDeck,
+                ],
+                ModVisuals = visuals1,
+            },
+        };
+        var delta = publisher.Capture(activeSource);
+        long buildingsDeltaBytes = delta.ComponentBytes[(ushort)1002];
+        long floorsDeltaBytes = delta.ComponentBytes[(ushort)1077];
+        long visualsDeltaBytes = delta.ComponentBytes[(ushort)1068];
+        long leanDeltaBytes = delta.ComponentBytes[(ushort)2095];
+        long threatenedDeltaBytes = delta.ComponentBytes[(ushort)2115];
+
+        // Keyed 1002 delta for 1 moving carried site must be tiny compared to 201-building baseline.
+        Assert.True(buildingsDeltaBytes < 400 && buildingsDeltaBytes < buildingsBaselineBytes / 20,
+            $"Expected 1-site delta ({buildingsDeltaBytes} B) << 201-site baseline ({buildingsBaselineBytes} B).");
+        // Tracked visual renewal must send only dynamic readings, never re-sending string definitions.
+        Assert.True(visualsDeltaBytes < 260, $"Expected compact tracked visual reading delta, got {visualsDeltaBytes} B.");
+        Assert.Equal(19 + 17, leanDeltaBytes);
+        Assert.Equal(19 + 1, threatenedDeltaBytes);
+
+        double activeCarrier10HzKiBPerSec = (buildingsDeltaBytes + floorsDeltaBytes + visualsDeltaBytes + leanDeltaBytes + threatenedDeltaBytes) * 10.0 / 1024.0;
+        output.WriteLine($"[BANDWIDTH] 201-buildings baseline={buildingsBaselineBytes}B, 1-carried-building delta={buildingsDeltaBytes}B | "
+            + $"2-deck CarrierFloors delta={floorsDeltaBytes}B | Tracked effect+trail delta={visualsDeltaBytes}B | "
+            + $"Lean={leanDeltaBytes}B | Threatened={threatenedDeltaBytes}B | 10Hz active carrier total={activeCarrier10HzKiBPerSec:F2} KiB/s");
+        Assert.True(activeCarrier10HzKiBPerSec < 10.0, $"Active carrier 10 Hz bandwidth too high: {activeCarrier10HzKiBPerSec:F2} KiB/s");
+
+        // Replica round-trip & out-of-order withdrawal check.
+        var replica = new GameStateReplica(codec, 11, 22);
+        foreach (var frame in baseline.Frames) replica.Apply(frame);
+        foreach (var frame in delta.Frames) replica.Apply(frame);
+
+        var view = replica.View!;
+        Assert.False(view.AuthorityRules!.CoveredUpgradeFix);
+        var repChar = Assert.Single(view.Snapshot.Characters);
+        Assert.Equal(carrier, repChar.HeldBy);
+        Assert.Equal(tilt1, repChar.Lean);
+        Assert.False(repChar.Threatened);
+        Assert.Equal(3, view.Snapshot.CarrierFloors.Count);
+        Assert.Equal(movedPos, view.Snapshot.CarrierFloors[0].Position);
+        Assert.True(view.Snapshot.CarrierFloors[1].Closed);
+        var repCarried = view.Snapshot.Buildings.Single(b => b.Id == "skiff-turret");
+        Assert.Equal(carrier, repCarried.Carrier);
+        Assert.Equal(movedPos + new Vector3(0, 4, 2), repCarried.Position);
+        var repEffect = Assert.Single(view.Snapshot.ModVisuals.Effects);
+        Assert.True(repEffect.Anchor.SceneLit);
+        Assert.Equal(trackedAnchor1.Offset, repEffect.Anchor.Offset);
+        var repTrail = Assert.Single(view.Snapshot.ModVisuals.Trails);
+        Assert.Equal(trackedAnchor1.Offset, repTrail.Anchor.Offset);
+    }
+
+    [Fact]
+    public void PlayerViewScopesCarrierFloorsAndRestrictsThreatenedToMemberFactions()
+    {
+        using var s = new Scene();
+        var carrier = Meitou.Simulation.Carriers.CarrierId.Of("demo.skiff", 1);
+
+        // Spawn an allied squad mate far off-camera? Wait: Include requires owned or Nearby; Second is in faction 7 at (0,0,0) (not owned by A, but A is member of faction 7!)
+        // and spawn a hostile NPC at (10, 0, 0) in faction 9.
+        var npc = s.World.Characters.Spawn(
+            new CharacterHot { Position = new(10, 0, 0) },
+            new CharacterCold { Faction = 9, IsPlayer = false },
+            0);
+        s.World.Characters.Cold(s.Second.Slot)!.ModHold = new(carrier) { Lean = Quaternion.Identity };
+        s.World.Characters.Cold(npc.Slot)!.ModHold = new(carrier);
+
+        // Publish one nearby carrier floor and one distant carrier floor beyond observation radius (100 + floor.Radius).
+        var nearFloor = new Meitou.Simulation.Carriers.CarrierFloor(carrier, new(20, 0, 0), Quaternion.Identity, 2f, [new(new(-10, -10), new(10, 10))]);
+        var farFloor = new Meitou.Simulation.Carriers.CarrierFloor(carrier, new(5000, 0, 0), Quaternion.Identity, 2f, [new(new(-10, -10), new(10, 10))]);
+        s.World.CarrierSpaces.SetFloors(carrier.Owner, [nearFloor, farFloor]);
+
+        // Publish one nearby Tracked visual and one distant Tracked visual.
+        Assert.True(s.World.ModVisuals.Play(s.World, "demo.skiff", "dust", "dust_sys",
+            Meitou.Modding.EffectAnchor.Tracked("near", new(15, 0, 0)).Lit(), null, 5f, kept: true));
+        Assert.True(s.World.ModVisuals.Play(s.World, "demo.skiff", "dust", "dust_sys",
+            Meitou.Modding.EffectAnchor.Tracked("far", new(5000, 0, 0)).Lit(), null, 5f, kept: true));
+
+        var view = s.View();
+        Assert.Equal([nearFloor], view.Snapshot.CarrierFloors);
+        var onlyEffect = Assert.Single(view.Snapshot.ModVisuals.Effects);
+        Assert.Equal("near", onlyEffect.Anchor.Name);
+        Assert.True(onlyEffect.Anchor.SceneLit);
+
+        // PublicCharacter preserves HeldBy for both faction-mate Second and NPC.
+        Assert.Equal(carrier, view.Snapshot.Characters.Single(c => c.Id == s.Second).HeldBy);
+        Assert.Equal(carrier, view.Snapshot.Characters.Single(c => c.Id == npc).HeldBy);
+        Assert.False(view.Snapshot.Characters.Single(c => c.Id == npc).Threatened);
+    }
 }

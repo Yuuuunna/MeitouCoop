@@ -22,7 +22,7 @@ sealed class ModEffectPlayer(GameHost host) : IModEffectSink, IEffectFrameSource
     /// <summary>
     /// The world and the revisions of its buildings and nest buildings that <see cref="_buildings"/> was gathered at.
     /// </summary>
-    (object? World, long Built, long Nests) _buildingsAt = (null, -1, -1);
+    (object? World, IReadOnlyList<BuildingSnapshot>? Built, IReadOnlyList<BuildingSnapshot>? Nests) _buildingsAt;
 
     /// <summary>
     /// Once a frame: ages, moves and starts the mods' effects by the particles' frame clock (<see cref="ParticleRenderer.LastStep"/>), so pause
@@ -61,7 +61,7 @@ sealed class ModEffectPlayer(GameHost host) : IModEffectSink, IEffectFrameSource
         if (host.Gpu?.Particles is not { } particles || EffectFrames.Locate(request.Anchor, this, request.Age) is not { } frame) return null;
         bool keepLocal = request.Anchor.Kind is EffectAnchorKind.Bone or EffectAnchorKind.Weapon or EffectAnchorKind.Projectile;
         return particles.Burst(request.System, frame.At, frame.Turn, request.Seconds, recolour: request.Tint, stretch: frame.Stretch,
-            keepLocal: keepLocal);
+            keepLocal: keepLocal, scatters: request.Anchor.SceneLit);
     }
 
     /// <summary>
@@ -74,7 +74,7 @@ sealed class ModEffectPlayer(GameHost host) : IModEffectSink, IEffectFrameSource
         float duration = (float)Math.Max(0, effect.ExpiresAt - effect.StartedAt);
         bool keepLocal = effect.Anchor.Kind is EffectAnchorKind.Bone or EffectAnchorKind.Weapon or EffectAnchorKind.Projectile;
         var unit = particles.Burst(effect.System, frame.At, frame.Turn, duration, recolour: effect.Tint, stretch: frame.Stretch,
-            keepLocal: keepLocal);
+            keepLocal: keepLocal, scatters: effect.Anchor.SceneLit);
         if (unit is not null) CatchUp(unit, effect.StartedAt, effect.ExpiresAt, now, effect.Kept);
         return unit;
     }
@@ -169,15 +169,17 @@ sealed class ModEffectPlayer(GameHost host) : IModEffectSink, IEffectFrameSource
     {
         if (host.Session?.CurrentSnapshot is not { } snapshot) return null;
 
-        var at = (World: host.Session.WorldIdentity, Built: snapshot.BuildingsRevision, Nests: snapshot.NestBuildingsRevision);
-        if (!ReferenceEquals(at.World, _buildingsAt.World) || at.Built != _buildingsAt.Built || at.Nests != _buildingsAt.Nests) Gather(snapshot, at);
+        var at = (World: host.Session.WorldIdentity, Built: snapshot.Buildings, Nests: snapshot.NestBuildings);
+        if (!ReferenceEquals(at.World, _buildingsAt.World) || !ReferenceEquals(at.Built, _buildingsAt.Built)
+            || !ReferenceEquals(at.Nests, _buildingsAt.Nests))
+            Gather(snapshot, at);
         return _buildings.TryGetValue(id, out var b) ? new EffectFrame(b.Position, b.Rotation, 1) : null;
     }
 
     /// <summary>
     /// Gathers the snapshot's buildings by id, as of <paramref name="at"/>.
     /// </summary>
-    void Gather(WorldSnapshot snapshot, (object World, long Built, long Nests) at)
+    void Gather(WorldSnapshot snapshot, (object World, IReadOnlyList<BuildingSnapshot> Built, IReadOnlyList<BuildingSnapshot> Nests) at)
     {
         _buildings.Clear();
         foreach (var b in snapshot.Buildings.Concat(snapshot.NestBuildings)) _buildings[b.Id] = b;

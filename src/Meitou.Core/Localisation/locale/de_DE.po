@@ -713,6 +713,10 @@ msgstr "Alle einklappen"
 msgid "Colour grading"
 msgstr "Farbkorrektur"
 
+#. machine-translated
+msgid "Compatible with RE_Kenshi and MeitouClient"
+msgstr "Kompatibel mit RE_Kenshi und MeitouClient"
+
 msgid "Composition"
 msgstr "Bildaufbau"
 
@@ -6686,3 +6690,118 @@ msgstr "Tiere fressen abgetrennte Gliedmaßen"
 #. machine-translated
 msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
 msgstr "Deine hungrigen Tiere fressen eine abgetrennte Gliedmaße, die in ihrer Nähe liegt, wenn kein anderes Essen da ist, so wie sie rohes Fleisch fressen. Im Spiel heben nur Knochenhunde und Knochenhofwölfe Gliedmaßen auf, und deine anderen Tiere lassen sie liegen."
+
+#. machine-translated
+msgid "Downloaded {1}"
+msgstr "Heruntergeladen am {1}"
+
+#. machine-translated
+msgid "Last changed {1}"
+msgstr "Zuletzt geändert am {1}"
+
+#. machine-translated
+msgid "Updated on the workshop {1}"
+msgstr "Im Workshop aktualisiert am {1}"
+
+#. machine-translated
+msgid "Output device"
+msgstr "Ausgabegerät"
+
+#. machine-translated
+msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
+msgstr "Die Lautsprecher oder Kopfhörer, über die der Ton läuft. Automatisch: die Standardausgabe des Systems, der gefolgt wird, wenn sie sich ändert."
+
+#. machine-translated
+msgid "Keep each mod and its port both enabled."
+msgstr "Lass jede Mod und ihre Portierung beide aktiviert."
+
+#. machine-translated
+msgid "Its Meitou port {1} is disabled: enable both"
+msgstr "Ihre Meitou-Portierung {1} ist deaktiviert: aktiviere beide"
+
+#. machine-translated
+msgid "Meitou port of {1}, which is disabled: enable both"
+msgstr "Meitou-Portierung von {1}, die deaktiviert ist: aktiviere beide"
+
+#. machine-translated
+msgid "Get missing ports"
+msgstr "Fehlende Portierungen holen"
+
+#. machine-translated
+msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
+msgstr "Die Meitou-Portierungen aller RE_Kenshi-Mods in der Liste abonnieren, denen eine fehlt, oder ihre Seiten öffnen"
+
+#. machine-translated
+msgid "Meitou's settings, saves and caches: {1}"
+msgstr "Meitous Einstellungen, Spielstände und Caches: {1}"
+
+#. machine-translated
+msgid "Close the game first."
+msgstr "Schließe zuerst das Spiel."
+
+#. machine-translated
+msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
+msgstr "Meitous Einstellungen, Spielstände, Caches und installierte Versionen von {1} nach {2} verschieben? Behalten bleiben sie, wo sie sind, und der neue Ordner beginnt nur mit dem, was er schon enthält."
+
+#. machine-translated
+msgid "Move, delete caches ({1})"
+msgstr "Verschieben, Caches löschen ({1})"
+
+#. machine-translated
+msgid "Moving Meitou's data…"
+msgstr "Verschiebe Meitous Daten…"
+
+#. machine-translated
+msgid "Could not move Meitou's data to {1}: {2}"
+msgstr "Meitous Daten konnten nicht nach {1} verschoben werden: {2}"
+
+#. machine-translated
+msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
+msgstr "Meitou kann seine Einstellungen, Spielstände und Caches im Installationsordner {1} statt in {2} ablegen. Dorthin verschieben?"
+
+#. machine-translated
+msgid "Later"
+msgstr "Später"
+
+#. machine-translated
+msgid "Moved to {1}; some files stayed in {2}: {3}"
+msgstr "Nach {1} verschoben; einige Dateien sind in {2} geblieben: {3}"
+
+#. machine-translated
+msgid "Builders finish free upgrades"
+msgstr "Bauarbeiter beenden kostenlose Ausbauten"
+
+#. machine-translated
+msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
+msgstr "Bauarbeiter beenden einen Ausbau, der nicht mehr Materialien braucht, als das Gebäude schon hat, etwa Hybrid Stone Mine II. Im Spiel wartet ein solcher Ausbau auf Materialien, die nie kommen, und bleibt deshalb unfertig."
+
+msgid "Resolution"
+msgstr "Auflösung"
+
+#. machine-translated
+msgid "Exclusive"
+msgstr "Exklusiv"
+
+#. machine-translated
+msgid "Exclusive full screen"
+msgstr "Exklusiver Vollbildmodus"
+
+#. machine-translated
+msgid "{1} x {2}"
+msgstr "{1} x {2}"
+
+#. machine-translated
+msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
+msgstr "Randlos füllt den Monitor in seiner eigenen Auflösung und wechselt sofort weg. Exklusiv stellt den Monitor auf die Auflösung darunter um: nutze es, wenn randlos bei dir nicht funktioniert."
+
+#. machine-translated
+msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
+msgstr "Die Größe des Fensters und der Modus des Monitors im exklusiven Vollbild. Automatisch: ein maximiertes Fenster, der eigene Modus des Monitors."
+
+#. machine-translated
+msgid "Fill the monitor with the game."
+msgstr "Den Monitor mit dem Spiel füllen."
+
+#. machine-translated
+msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
+msgstr "Den Monitor auf die eigene Auflösung des Spiels umstellen (Anzeige-Einstellungen im Spiel) statt eines randlosen Fensters. Nutze es, wenn randlos bei dir nicht funktioniert."

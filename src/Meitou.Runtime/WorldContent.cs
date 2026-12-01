@@ -53,12 +53,12 @@ public sealed class WorldContent : IDisposable
         return data;
     }
 
-    public StandardSystemSet BuildSystems(StandardSystemOptions? options = null, PopulationData? population = null)
+    public StandardSystemSet BuildSystems(StandardSystemOptions? options = null, PopulationData? population = null, Modding.ModHost? mods = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var data = population ?? Population;
         var construction = options?.Construction;
-        var placement = new Placement.ContentPlacement(_install, _database, data, Levels, _footprints!, _ground, p => Navigation is null || Navigation.IsReady(WorldLayout.ZoneOf(p.X, p.Z)));
+        var placement = new Placement.ContentPlacement(_install, _database, data, Levels, _footprints!, _ground, p => Navigation is null || Navigation.IsReady(WorldLayout.ZoneOf(p.X, p.Z)), mods);
         var configured = (options ?? new StandardSystemOptions())with
         {
             Construction = new Meitou.Simulation.Construction.ConstructionSettings

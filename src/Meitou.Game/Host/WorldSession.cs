@@ -147,6 +147,10 @@ public sealed partial class WorldSession : IDisposable, IClientSession
     /// </summary>
     public IReadOnlySet<string>? ShownInteriors { get; set; }
     /// <summary>
+    /// Whether the storages' own put and take levels count (<see cref="World.StorageLevelsApply"/>, taken at each tick's start).
+    /// </summary>
+    public bool StorageLevelsApply { get; set; } = true;
+    /// <summary>
     /// Where the frame is between the previous and the current control tick (camera interpolation).
     /// </summary>
     public float Alpha => (float)Ticks.Alpha;
@@ -182,6 +186,7 @@ public sealed partial class WorldSession : IDisposable, IClientSession
         bool missingMaterials = World.MissingMaterialsFix;
         bool fetchAll = World.FetchAllFix;
         bool keepMaterials = World.KeepMaterialsFix;
+        bool coveredUpgrade = World.CoveredUpgradeFix;
         bool freedSlave = World.FreedSlaveFix;
         bool sleepersStay = World.SleepersStayFix;
         bool researchOrder = World.ResearchOrderFix;
@@ -204,6 +209,7 @@ public sealed partial class WorldSession : IDisposable, IClientSession
             candidate.MissingMaterialsFix = missingMaterials;
             candidate.FetchAllFix = fetchAll;
             candidate.KeepMaterialsFix = keepMaterials;
+            candidate.CoveredUpgradeFix = coveredUpgrade;
             candidate.FreedSlaveFix = freedSlave;
             candidate.SleepersStayFix = sleepersStay;
             candidate.ResearchOrderFix = researchOrder;
@@ -346,6 +352,7 @@ public sealed partial class WorldSession : IDisposable, IClientSession
         World.PhysicsSpeed = (float)(Simulation.Speed > 0 ? Simulation.Speed : Simulation.LastNonZeroSpeed);
         World.ViewPosition = ViewEye ?? Camera.Current.Eye;
         World.ShownInteriors = World.Players.RequiresExplicitControl ? null : ShownInteriors;
+        World.StorageLevelsApply = StorageLevelsApply;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _runtime.Step(publish, Clock.TotalHours, Clock.IsDaytime, views: views);
         Measure(System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
@@ -388,6 +395,7 @@ public sealed partial class WorldSession : IDisposable, IClientSession
         World.PhysicsSpeed = (float)Simulation.Speed;
         World.ViewPosition = ViewEye ?? Camera.Current.Eye;
         World.ShownInteriors = World.Players.RequiresExplicitControl ? null : ShownInteriors;
+        World.StorageLevelsApply = StorageLevelsApply;
         _runner ??= new TickRunner();
         _runner.Start(_runtime, starts);
         _running = true;

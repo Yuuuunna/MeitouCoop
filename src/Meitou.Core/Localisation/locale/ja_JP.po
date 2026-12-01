@@ -713,6 +713,10 @@ msgstr "すべて折りたたむ"
 msgid "Colour grading"
 msgstr "カラーグレーディング"
 
+#. machine-translated
+msgid "Compatible with RE_Kenshi and MeitouClient"
+msgstr "RE_Kenshi と MeitouClient の両方に対応"
+
 msgid "Composition"
 msgstr "構図"
 
@@ -6683,3 +6687,118 @@ msgstr "動物が切断された手足を食べる"
 #. machine-translated
 msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
 msgstr "空腹の動物は、ほかに食べ物がないとき、近くに落ちている切断された手足を生肉と同じように食べます。ゲームでは手足を拾うのはボーンドッグとボーンヤードウルフだけで、ほかの動物は放置します。"
+
+#. machine-translated
+msgid "Downloaded {1}"
+msgstr "ダウンロード: {1}"
+
+#. machine-translated
+msgid "Last changed {1}"
+msgstr "最終変更: {1}"
+
+#. machine-translated
+msgid "Updated on the workshop {1}"
+msgstr "ワークショップ更新: {1}"
+
+#. machine-translated
+msgid "Output device"
+msgstr "出力デバイス"
+
+#. machine-translated
+msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
+msgstr "音を再生するスピーカーまたはヘッドホン。自動：システムの既定の出力で、変更されると追従します。"
+
+#. machine-translated
+msgid "Keep each mod and its port both enabled."
+msgstr "各MODとその移植版は両方とも有効にしておいてください。"
+
+#. machine-translated
+msgid "Its Meitou port {1} is disabled: enable both"
+msgstr "Meitou 移植版 {1} が無効です：両方を有効にしてください"
+
+#. machine-translated
+msgid "Meitou port of {1}, which is disabled: enable both"
+msgstr "{1} の Meitou 移植版ですが、{1} が無効です：両方を有効にしてください"
+
+#. machine-translated
+msgid "Get missing ports"
+msgstr "不足している移植版を入手"
+
+#. machine-translated
+msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
+msgstr "一覧で移植版が入っていない RE_Kenshi MOD すべての Meitou 移植版をサブスクライブするか、そのページを開きます"
+
+#. machine-translated
+msgid "Meitou's settings, saves and caches: {1}"
+msgstr "Meitou の設定・セーブ・キャッシュ：{1}"
+
+#. machine-translated
+msgid "Close the game first."
+msgstr "先にゲームを閉じてください。"
+
+#. machine-translated
+msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
+msgstr "Meitou の設定・セーブ・キャッシュ・インストール済みのバージョンを {1} から {2} に移動しますか？そのままにすると元の場所に残り、新しいフォルダーには既にある内容だけが入ります。"
+
+#. machine-translated
+msgid "Move, delete caches ({1})"
+msgstr "移動してキャッシュを削除（{1}）"
+
+#. machine-translated
+msgid "Moving Meitou's data…"
+msgstr "Meitou のデータを移動中…"
+
+#. machine-translated
+msgid "Could not move Meitou's data to {1}: {2}"
+msgstr "Meitou のデータを {1} に移動できませんでした：{2}"
+
+#. machine-translated
+msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
+msgstr "Meitou は設定・セーブ・キャッシュを {2} ではなくインストールフォルダー {1} に置けます。そこへ移動しますか？"
+
+#. machine-translated
+msgid "Later"
+msgstr "後で"
+
+#. machine-translated
+msgid "Moved to {1}; some files stayed in {2}: {3}"
+msgstr "{1} に移動しました。一部のファイルは {2} に残っています：{3}"
+
+#. machine-translated
+msgid "Builders finish free upgrades"
+msgstr "建築者が追加資材不要のアップグレードを完了する"
+
+#. machine-translated
+msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
+msgstr "建物がすでに持っている以上の資材を必要としないアップグレード（Hybrid Stone Mine II など）を建築者が完了させます。ゲームでは、そのようなアップグレードは決して届かない資材を待ち続けるため、未完成のままになります。"
+
+msgid "Resolution"
+msgstr "解像度"
+
+#. machine-translated
+msgid "Exclusive"
+msgstr "排他"
+
+#. machine-translated
+msgid "Exclusive full screen"
+msgstr "排他フルスクリーン"
+
+#. machine-translated
+msgid "{1} x {2}"
+msgstr "{1} x {2}"
+
+#. machine-translated
+msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
+msgstr "ボーダーレスはモニター本来の解像度で画面を埋め、すぐに他のウィンドウへ切り替えられます。排他はモニターを下の解像度に切り替えます。ボーダーレスがうまく動かない場合に使ってください。"
+
+#. machine-translated
+msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
+msgstr "ウィンドウのサイズと、排他フルスクリーンでのモニターのモード。自動: 最大化したウィンドウ、モニター本来のモード。"
+
+#. machine-translated
+msgid "Fill the monitor with the game."
+msgstr "ゲームでモニターを埋めます。"
+
+#. machine-translated
+msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
+msgstr "ボーダーレスウィンドウの代わりに、モニターをゲーム自身の解像度（ゲーム内のディスプレイ設定）に切り替えます。ボーダーレスがうまく動かない場合に使ってください。"

@@ -87,7 +87,7 @@ public sealed class HeadlessWorld : IDisposable
         coordinator.VerifyOwner(Runtime);
         var candidate = Content.CreatePopulationData().WithBodyOptions(Population.BodyOptions with { });
         var candidateWeather = Weather.CreateSibling();
-        return coordinator.Restore(checkpoint, candidate, data => WithModFeeds(Content.BuildSystems(_systemOptions with { Environment = candidateWeather }, data).Systems, Mods), new SaveCaptureOptions { DataFiles = candidate.Db.Files, Levels = Content.Levels, Placements = Content.Levels?.Towns().ToArray() }, candidate.Appearances, deferPlayerRoles, _gameplay is null ? null : world => ApplyWorldRules(world, _gameplay));
+        return coordinator.Restore(checkpoint, candidate, data => WithModFeeds(Content.BuildSystems(_systemOptions with { Environment = candidateWeather }, data, Mods).Systems, Mods), new SaveCaptureOptions { DataFiles = candidate.Db.Files, Levels = Content.Levels, Placements = Content.Levels?.Towns().ToArray() }, candidate.Appearances, deferPlayerRoles, _gameplay is null ? null : world => ApplyWorldRules(world, _gameplay));
     }
 
     public static HeadlessWorld Open(GameInstall install, WorldSettings? settings = null, StandardSystemOptions? options = null, IReadOnlySet<string>? trustedCodeMods = null, IReadOnlyDictionary<string, Dictionary<string, string>>? modSettings = null, GameplayRules? gameplay = null, bool notifyReady = true)
@@ -152,7 +152,7 @@ public sealed class HeadlessWorld : IDisposable
                     EdgeGap = content.SiteEdgeGap
                 },
             };
-            var systems = content.BuildSystems(configured);
+            var systems = content.BuildSystems(configured, mods: mods);
             var constants = content.Population.Bodies.Constants;
             var worldSettings = settings ?? new WorldSettings
             {
@@ -202,6 +202,7 @@ public sealed class HeadlessWorld : IDisposable
             PunchReachFix = rules.PunchReachFix,
             AnimalMovesFix = rules.AnimalMovesFix,
             TurretAssault = rules.TurretAssault,
+            IndoorTargetsNeedSight = rules.IndoorTargetsNeedSight,
         },
         Population = new PopulationSettings
         {
@@ -249,12 +250,21 @@ public sealed class HeadlessWorld : IDisposable
     {
         world.BenchFacingFix = rules.BenchFacingFix;
         world.SeatBedFix = rules.SeatBedFix;
+        world.WokenCarryFix = rules.WokenCarryFix;
         world.PickUpTheftFix = rules.PickUpTheftFix;
         world.PrisonPoseFix = rules.PrisonPoseFix;
         world.CagedAnimalFix = rules.CagedAnimalFix;
         world.GroundRepair = rules.GroundRepair;
         world.BagSearchFix = rules.BagSearchFix;
+        world.MissingMaterialsFix = rules.MissingMaterialsFix;
+        world.FetchAllFix = rules.FetchAllFix;
+        world.KeepMaterialsFix = rules.KeepMaterialsFix;
+        world.CoveredUpgradeFix = rules.CoveredUpgradeFix;
+        world.FreedSlaveFix = rules.FreedSlaveFix;
+        world.SleepersStayFix = rules.SleepersStayFix;
+        world.ResearchOrderFix = rules.ResearchOrderFix;
         world.CounterTalk = rules.CounterTalk;
+        world.AnimalsEatLimbs = rules.AnimalsEatLimbs;
         world.DropFromLoot = rules.DropFromLoot;
         world.Luckyren = rules.Luckyren;
         world.GroundItems.Limit = rules.GroundItemLimit;

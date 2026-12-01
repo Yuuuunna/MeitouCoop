@@ -50,6 +50,10 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     IWindow? _window;
     /// <summary>
+    /// The window's screen mode by the settings (Alt+Enter, the Display page's Full screen and Resolution rows); null headless.
+    /// </summary>
+    GameScreen? _screen;
+    /// <summary>
     /// A run without a window (<c>--headless</c>), and vsync as the run started.
     /// </summary>
     bool _headless, _vsync;
@@ -391,6 +395,7 @@ sealed class GameLoop(GameHost host)
         host.Streamline = _display.Streamline;
         host.Ngx = _display.Ngx;
         _window = _headless ? null : _display.Window!;
+        _screen = _window is null ? null : new GameScreen(_window, _display, host.Config, ChosenMonitor);
         return _display;
     }
 
@@ -405,15 +410,17 @@ sealed class GameLoop(GameHost host)
         var monitor = ChosenMonitor();
         bool placed = _window?.Native?.X11 is not null || (monitor is not null && _window?.Native?.Wayland is null);
         if (_window is not null && placed) GlfwMonitors.MoveWindowTo(_window, monitor);
-        // Borderless full screen as the viewer starts (Alt+Enter and the Tab panel switch it); --windowed keeps a window for
-        // this run: the size asked by --size, else maximised. Sized while still hidden: resizing after it shows (maximised,
-        // then borderless) flashed white and black before the first frame.
+        // The saved screen mode as the game starts (Alt+Enter and the Display page switch it); --windowed keeps a window for this run: the size
+        // asked by --size, else the Resolution setting's, else maximised. Sized while still hidden: resizing after it shows (maximised, then
+        // borderless) flashed white and black before the first frame.
         bool fullScreen = host.Config.FullScreen && !host.WorldOptions.Windowed && !_headless;
         (_savedVSync, _savedFullScreen) = (_vsync, fullScreen);
+        bool exclusiveLater = fullScreen && OperatingSystem.IsWindows() && _screen!.ChosenFullScreen == ScreenMode.Exclusive;
         if (_window is null) { }
-        else if (fullScreen) BorderlessFullScreen.Toggle(_window, monitor, followWindow: false);
+        else if (exclusiveLater) _screen!.Apply(ScreenMode.Borderless, monitor, followWindow: false);
+        else if (fullScreen) _screen!.Apply(_screen.ChosenFullScreen, monitor, followWindow: false);
         else if (!host.WorldOptions.SizeGiven && !host.WorldOptions.HiddenWindow)
-            _window.WindowState = WindowState.Maximized;   // maximising would show a hidden window
+            ScreenModes.SizeWindow(_window, monitor, _screen!.Resolution);   // maximising would show a hidden window
         host.BeginLoadingScreen(_display);   // its textures and fonts are made before the window shows
         // The Faithful start shows the original's splash, as the game does before its title, instead of the loading screen (unless the Interface
         // setting turns it off).
@@ -437,6 +444,10 @@ sealed class GameLoop(GameHost host)
         }
         host.LoadingFrame();
         host.Splash?.Dispose();
+
+        // On Windows GLFW's full screen shows the window itself, before the first frame and without focus: borderless until it shows, then the
+        // Exclusive mode.
+        if (exclusiveLater) _screen!.Apply(ScreenMode.Exclusive, monitor, followWindow: false);
     }
 
     /// <summary>
@@ -510,7 +521,6 @@ sealed class GameLoop(GameHost host)
                 if (host.Duel.IsDuel) host.Duel.HeldHour = v;
             },
             getVSync: () => _display.VSync, setVSync: v => _display.VSync = v, switches: _switches,
-            getFullScreen: FullScreenOn, setFullScreen: _ => ToggleFullScreen(),
             extraChoices: [new PanelChoice(() => $"UI mode: {host.Player.UiMode}", () => ["Faithful", "Meitou"], () => (int)host.Player.UiMode,
                 index =>
                 {
@@ -525,6 +535,7 @@ sealed class GameLoop(GameHost host)
             UpscalerStatus = () => host.Gpu.Post?.ActiveUpscaler ?? "Off",
             MonitorNames = _window is null ? null : GlfwMonitors.Names,
             MonitorChanged = MonitorChanged,
+            ScreenModeRows = _screen?.Hooks,
             GpuNames = _headless ? null : UsableGpuNames,
             // The loaded frame generation's state; a change it cannot follow shows as pending until the restart.
             FrameGenerationStatus = () => FrameGenerationSetup.FrameGenerationState(_display, _frameGenerationLoaded,
@@ -532,6 +543,8 @@ sealed class GameLoop(GameHost host)
             ModSettings = () => host.Modding.Mods?.Settings ?? [],
             ModFolders = host.Modding.EnabledModFolders,
             AudioChanged = host.Sound.AudioSettingsChanged,
+            AudioDevices = host.Sound.AudioDevices,
+            AudioDeviceChanged = host.Sound.AudioDeviceChanged,
             GameplayChanged = host.Saves.ApplyGameplay,
             SkinRaceList = host.Scene.Database is { } raceDb ? CharacterRenderer.PersonRaces(raceDb) : [],
             SkinRacesChanged = () => { if (host.Gpu.Characters is { } chars) chars.SkinRaces = host.Config.SkinRaces; },
@@ -557,6 +570,7 @@ sealed class GameLoop(GameHost host)
             MissingMaterialsChanged = on => { if (host.Session is WorldSession local) local.World.MissingMaterialsFix = on; },
             FetchAllChanged = on => { if (host.Session is WorldSession local) local.World.FetchAllFix = on; },
             KeepMaterialsChanged = on => { if (host.Session is WorldSession local) local.World.KeepMaterialsFix = on; },
+            CoveredUpgradeChanged = on => { if (host.Session is WorldSession local) local.World.CoveredUpgradeFix = on; },
             FreedSlavesChanged = on => { if (host.Session is WorldSession local) local.World.FreedSlaveFix = on; },
             SleepersStayChanged = on => { if (host.Session is WorldSession local) local.World.SleepersStayFix = on; },
             ResearchOrderChanged = on => { if (host.Session is WorldSession local) local.World.ResearchOrderFix = on; },
@@ -883,17 +897,14 @@ sealed class GameLoop(GameHost host)
         ? new Vector2D<int>(host.WorldOptions.Width, host.WorldOptions.Height) : _window.FramebufferSize;
 
     /// <summary>
-    /// Whether the window is borderless full screen.
+    /// Whether the window is in full screen, borderless or exclusive.
     /// </summary>
     bool FullScreenOn() => _window is not null && BorderlessFullScreen.IsOn(_window);
 
     /// <summary>
-    /// Switches the window between borderless full screen and windowed.
+    /// Switches the window between the chosen full screen and windowed (Alt+Enter).
     /// </summary>
-    void ToggleFullScreen()
-    {
-        if (_window is not null) BorderlessFullScreen.Toggle(_window, ChosenMonitor());
-    }
+    void ToggleFullScreen() => _screen?.Toggle();
 
     /// <summary>
     /// The monitor asked for (1-based): <c>--monitor</c> for its run, else the Monitor setting; null: automatic (<see cref="UserConfig.Monitor"/>).
@@ -1663,8 +1674,9 @@ sealed class GameLoop(GameHost host)
             foliage.NearFade.Gameplay = !host.WorldOptions.Post.CinematicView && !host.TitleScreen.TitleVisible && !_photo.Active;
         _photo.Apply();
         if (_tour.Active && !_tour.Advance(dt, host.Camera, TourPosition)) EndTour();
-        host.Gpu.Ahead = _tour.ArrivalEye(TourPosition) ?? host.LoadAhead;   // the streaming loads the landing view during the flight
+        host.Gpu.Ahead = _tour.ArrivalEye(TourPosition) ?? host.LoadAhead;   // the streaming loads the landing view during the flight or the load
         if (host.Session is WorldSession cameraOwner) cameraOwner.ViewEye = _cinemaHolds ? host.Camera.Eye : null;   // the simulation's far cadence follows the flying camera, not the rig it left
+        host.Session.StorageLevelsApply = host.Player.UiMode == Data.Ui.UiMode.Meitou;   // the storages' own levels are the Meitou UI's
         host.Gpu.CameraFlying = _tour.Moving;   // the far shadow cascades wait for the landing (docs/render-shadows.md "Flights")
         host.Gpu.Kept = !host.Config.KeepTexturesAtCharacters ? []
             : host.Config.KeepTexturesAtAllSquads

@@ -280,6 +280,7 @@ public sealed partial class MainWindow : Window
         {
             // Apply after Avalonia has attached control templates; the constructor pass runs before some text presenters exist.
             LauncherText.TranslateTree(this, _originalUiText);
+            if (_config.FoldersConfirmed) await OfferDataMoveAsync();
             await Task.WhenAll(LoadNewsAsync(), RefreshReleasesAsync(updateLauncher: true));
         };
     }
@@ -295,7 +296,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     void ShowBuiltTexts()
     {
-        DataFolderText.Text = Tr("The launcher's and the game's settings: {1}", LauncherConfig.DataDirectory);
+        DataFolderText.Text = Tr("Meitou's settings, saves and caches: {1}", LauncherConfig.DataDirectory);
         LauncherAbout.Text = Tr(_updater.IsInstalled
             ? "Version {1} for {2}. Updates itself from GitHub."
             : "Version {1} for {2}. Not installed by its Setup, so updates open the release page.", LauncherVersion, Releases.Rid);
@@ -460,6 +461,7 @@ public sealed partial class MainWindow : Window
         ShowBuiltTexts();
         foreach (var row in _mods) row.LanguageChanged();
         if (_modsReady) ShowDependencyProblems();
+        if (_modsReady) ShowPortPairs();
         ShowModDetails();
         ShowModsSummary();
         ShowReleases();
@@ -918,14 +920,14 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Browse for the install folder (not during a download): asks whether the installed versions move there or stay where they
-    /// are; the versions list then shows what the new folder holds.
+    /// Browse for the install folder (not during a download or while the game runs): asks whether Meitou's data and the installed versions move
+    /// there, with or without the caches, or stay where they are; the versions list then shows what the new folder holds.
     /// </summary>
     async void BrowseInstall_Click(object? sender, RoutedEventArgs e)
     {
-        if (_download is not null)
+        if (DataMoveBlocked() is { } reason)
         {
-            InstallStatus.Text = Tr("Wait for the download to finish first.");
+            InstallStatus.Text = reason;
             return;
         }
 
@@ -933,48 +935,106 @@ public sealed partial class MainWindow : Window
         if (folders is not [var folder] || folder.TryGetLocalPath() is not { } path || path == LauncherConfig.InstallDirectory)
             return;
 
-        if (await MoveInstalledAsked(path)) UseInstallFolder(path);
+        if (await MoveDataAsked(path) is { Switch: true } moved) UseInstallFolder(path, moved.Status);
     }
 
     /// <summary>
-    /// When the current install folder holds versions, asks whether they move to <paramref name="path"/> and moves them if so;
-    /// false when the move failed.
+    /// Why Meitou's data cannot move now (a download or the game running); null when it can.
     /// </summary>
-    async Task<bool> MoveInstalledAsked(string path)
+    string? DataMoveBlocked() =>
+        _download is not null || _serverMods.IsBusy ? Tr("Wait for the download to finish first.")
+        : _gameProcess.Running is { HasExited: false } ? Tr("Close the game first.")
+        : null;
+
+    /// <summary>
+    /// When the data or install folder holds Meitou's data or versions, asks whether they move to <paramref name="path"/> and moves them if so.
+    /// Switch is false when the question was closed or the settings could not move; Status says what stayed behind.
+    /// </summary>
+    async Task<(bool Switch, string? Status)> MoveDataAsked(string path)
     {
-        var previous = LauncherConfig.InstallDirectory;
-        if (!Releases.HasInstalled(previous)) return true;
+        string data = LauncherConfig.DataDirectory;
+        string install = LauncherConfig.InstallDirectory;
+        if (!Releases.HasInstalled(install) && !DataMove.HasData(data)) return (true, null);
 
-        var text = Tr("Move the installed versions from {1} to {2}? Kept, they stay where they are and the new folder lists only its own.",
-            previous, path);
-        if (!await AskAsync("Install folder", text, "Move them", "Keep them")) return true;
+        var text = Tr("Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new "
+            + "folder starts with only what it holds.", data == install ? data : string.Join(", ", data, install), path);
+        var choice = await AskDataMoveAsync("Install folder", text, data, "Keep them");
+        if (choice is not { } chosen) return (false, null);
 
-        InstallStatus.Text = Tr("Moving installed versions…");
+        return chosen == DataMoveChoice.Keep ? (true, null) : await MoveDataAsync(data, install, path, chosen);
+    }
+
+    /// <summary>
+    /// Asks <paramref name="text"/> with <paramref name="keep"/>, "Move, delete caches (size)" when <paramref name="data"/> holds caches, and
+    /// "Move them"; null for Escape.
+    /// </summary>
+    async Task<DataMoveChoice?> AskDataMoveAsync(string title, string text, string data, string keep)
+    {
+        long caches = await Task.Run(() => DataMove.CacheBytes(data));
+        var choices = new List<(string, DataMoveChoice?)> { (keep, DataMoveChoice.Keep) };
+        if (caches > 0) choices.Add((Tr("Move, delete caches ({1})", DataMove.Size(caches)), DataMoveChoice.MoveWithoutCaches));
+        choices.Add(("Move them", DataMoveChoice.Move));
+        return await ChooseAsync(title, [Wrapped(text)], choices, cancel: null);
+    }
+
+    /// <summary>
+    /// Moves the data in <paramref name="data"/> and the versions in <paramref name="install"/> to <paramref name="path"/> as
+    /// <paramref name="choice"/> says. Switch is false (the reason in the install status) when the settings and saves could not move; Status says
+    /// what of the versions and caches stayed behind.
+    /// </summary>
+    async Task<(bool Switch, string? Status)> MoveDataAsync(string data, string install, string path, DataMoveChoice choice)
+    {
+        InstallStatus.Text = Tr("Moving Meitou's data…");
         try
         {
-            await Task.Run(() => Releases.MoveInstalled(previous, path));
-            return true;
+            var left = await Task.Run(() => DataMove.Move(data, install, path, choice));
+            return (true, left is null ? null : Tr("Moved to {1}; some files stayed in {2}: {3}", path, data, left));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            InstallStatus.Text = Tr("Could not move the versions to {1}: {2}", path, ex.Message);
+            InstallStatus.Text = Tr("Could not move Meitou's data to {1}: {2}", path, ex.Message);
             RefreshInstalled();
-            return false;
+            return (false, null);
         }
     }
 
     /// <summary>
-    /// Saves <paramref name="path"/> as the install folder and shows the versions installed there.
+    /// Saves <paramref name="path"/> as the install and data folder and shows the versions installed there, and <paramref name="status"/> (else
+    /// what the folder is for).
     /// </summary>
-    void UseInstallFolder(string path)
+    void UseInstallFolder(string path, string? status)
     {
-        _config.InstallFolder = Path.GetFullPath(path) == Path.GetFullPath(LauncherConfig.DataDirectory) ? null : path;
+        _config.InstallFolder = LauncherConfig.StoredInstallFolder(path);
+        _config.DataInInstallFolder = true;
         _config.Save();
 
         InstallPathBox.Text = LauncherConfig.InstallDirectory;
-        InstallStatus.Text = Tr("Where versions are installed; changing it asks whether they move.");
+        InstallStatus.Text = status ?? Tr("Where versions are installed; changing it asks whether they move.");
+        ShowBuiltTexts();
         RefreshInstalled();
         ShowReleases();
+    }
+
+    /// <summary>
+    /// A launcher.json from before the data followed the install folder: when the home folder still holds Meitou's data, asks at each start whether
+    /// it moves to the install folder (Later keeps it at home); with nothing to move, the install folder is used at once.
+    /// </summary>
+    async Task OfferDataMoveAsync()
+    {
+        if (!_config.DataLeftAtHome || DataMoveBlocked() is not null) return;
+
+        string home = LauncherConfig.HomeDirectory;
+        string install = LauncherConfig.InstallDirectory;
+        DataMoveChoice? choice = DataMoveChoice.Move;
+        if (DataMove.HasData(home))
+        {
+            var text = Tr("Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?", install, home);
+            choice = await AskDataMoveAsync("Data folder", text, home, "Later");
+        }
+        if (choice is not { } chosen || chosen == DataMoveChoice.Keep) return;
+
+        var moved = await MoveDataAsync(home, install, install, chosen);
+        if (moved.Switch) UseInstallFolder(install, moved.Status);
     }
 
     /// <summary>
@@ -1098,6 +1158,7 @@ public sealed partial class MainWindow : Window
         ShowDependencyProblems();
         QueueBlankingCheck();
         MarkPorts();
+        ShowPortPairs();
         ApplyModFilters();
         ShowModSort();
         OfferPorts();
@@ -1113,19 +1174,23 @@ public sealed partial class MainWindow : Window
         _ = mod.ReKenshi;
         var code = CodeModDependencies.ReadEntry(mod, entry.Enabled);
 
-        return new ModRow(mod, entry.Enabled, code) { Dates = ReadModDates(mod.Path) };
+        return new ModRow(mod, entry.Enabled, code) { Dates = ReadModDates(mod) };
     }
 
     /// <summary>
-    /// Reads both timestamps from the installed file. An inaccessible or missing file sorts last by date.
+    /// Reads when the installed <c>.mod</c> file was created and when any file in the mod's folder was last written: Steam rewrites only the files
+    /// an update changed, so the <c>.mod</c> alone can predate the download. An inaccessible or missing file sorts last by date.
     /// </summary>
-    static (DateTime Added, DateTime Modified) ReadModDates(string path)
+    static (DateTime Added, DateTime Modified) ReadModDates(ModInfo mod)
     {
         try
         {
-            var file = new FileInfo(path);
+            var file = new FileInfo(mod.Path);
+            if (!file.Exists) return default;
 
-            return file.Exists ? (file.CreationTimeUtc, file.LastWriteTimeUtc) : default;
+            var written = new DirectoryInfo(mod.Folder).EnumerateFiles("*", SearchOption.AllDirectories)
+                .Max(f => f.LastWriteTimeUtc);
+            return (file.CreationTimeUtc, written);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -1210,7 +1275,8 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Tells each row of an RE_Kenshi mod with an endorsed port whether the list holds it (<see cref="CoveredMods.Endorsed"/>).
+    /// Tells each row of an RE_Kenshi mod with an endorsed port whether the list holds it (<see cref="CoveredMods.Endorsed"/>), and shows Get
+    /// missing ports while one lacks it.
     /// </summary>
     void MarkPorts()
     {
@@ -1219,6 +1285,21 @@ public sealed partial class MainWindow : Window
             .ToList();
 
         foreach (var row in _mods) row.RefreshPort(mods);
+        GetMissingPorts.IsVisible = _mods.Any(r => r.PortPage is not null);
+    }
+
+    /// <summary>
+    /// A click on Get missing ports offers, in one question, the endorsed port of every listed RE_Kenshi mod whose port is not installed,
+    /// enabled or not.
+    /// </summary>
+    async void GetMissingPorts_Click(object? sender, RoutedEventArgs e)
+    {
+        if (SetupHost.IsVisible) return;
+
+        var rows = _mods
+            .Where(r => r.PortPage is not null)
+            .ToList();
+        if (rows.Count > 0) await OfferPortsAsync(rows);
     }
 
     /// <summary>
@@ -1254,8 +1335,11 @@ public sealed partial class MainWindow : Window
         string? library = _subscribing ? null : SteamLibrary.Locate(_install);
         string intro = Tr("The plugins of these RE_Kenshi mods do not run in Meitou.") + " "
             + Tr("Each has a port for Meitou on the Steam workshop, kept up by its maintainer and endorsed by Meitou:");
+        string both = Tr("Keep each mod and its port both enabled.");
         string question = library is null ? Tr("Want to look at them on Steam?") : Tr("Do you want to subscribe now?");
-        Control[] body = [Wrapped(intro), PortTable(rows), Wrapped(question)];
+        // Capped: a long list (Get missing ports) would push the buttons out of the window.
+        var table = new ScrollViewer { MaxHeight = 320, Content = PortTable(rows) };
+        Control[] body = [Wrapped(intro), table, Wrapped(both), Wrapped(question)];
 
         var choice = await ChooseAsync(Tr("Meitou ports of your mods"), body, PortChoices(ports.Count, library is not null), PortChoice.None);
         if (choice == PortChoice.Pages) await OpenPortPages(ports);
@@ -1405,6 +1489,16 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Warns on each RE_Kenshi mod and endorsed port that are not both enabled (<see cref="PortPairs"/>), as the list changes.
+    /// </summary>
+    void ShowPortPairs()
+    {
+        if (_checksSuspended) return;
+
+        foreach (var row in _mods) row.PairWarning = PortPairs.Warning(row, _mods);
+    }
+
+    /// <summary>
     /// Posts one check for mods that blank earlier ones (<see cref="ShowBlanking"/>) for the changes of this turn of the UI thread.
     /// </summary>
     void QueueBlankingCheck()
@@ -1532,6 +1626,7 @@ public sealed partial class MainWindow : Window
     void ModListChanged()
     {
         ShowDependencyProblems();
+        ShowPortPairs();
         QueueBlankingCheck();
         ShowModDetails();
         ShowModsSummary();
@@ -1869,6 +1964,7 @@ public sealed partial class MainWindow : Window
         }
         ShowModSort();
         ShowDependencyProblems();
+        ShowPortPairs();
         SaveMods();
         return missing;
     }
@@ -2685,8 +2781,9 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The game's start: the executable run from the launcher's data folder (its settings file shared by every version), the install in KENSHI_PATH,
-    /// the Metal memory budget variable removed (the launcher's setting passes it).
+    /// The game's start: the executable run from the data folder (its settings file shared by every version; MEITOU_DATA_DIR, inherited from
+    /// <see cref="Meitou.Content.DataFolder.Use"/>, names it too), the install in KENSHI_PATH, the Metal memory budget variable removed (the
+    /// launcher's setting passes it).
     /// </summary>
     static ProcessStartInfo GameStartInfo(string exe, GameInstall gameInstall)
     {

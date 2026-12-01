@@ -24,6 +24,27 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     /// How far a building's collision may reach from its placement.
     /// </summary>
     const float Reach = 600;
+
+    /// <summary>
+    /// What a zone's gather holds: the buildings' and map features' triangles, the roof groups', or the foliage collision's (asked for by a mod's
+    /// bodies only, <see cref="Foliage"/>).
+    /// </summary>
+    enum Kind
+    {
+        /// <summary>
+        /// <see cref="ZoneGeometryGatherer.RagdollTriangles"/>.
+        /// </summary>
+        Buildings,
+        /// <summary>
+        /// <see cref="ZoneGeometryGatherer.RoofTriangles"/>.
+        /// </summary>
+        Roofs,
+        /// <summary>
+        /// <see cref="ZoneGeometryGatherer.FoliageTriangles"/>.
+        /// </summary>
+        Foliage,
+    }
+
     /// <summary>
     /// The gatherer, used only under the gather lock.
     /// </summary>
@@ -39,11 +60,11 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     /// <summary>
     /// Published or initially pending collision, plus at most one replacement per entry.
     /// </summary>
-    readonly Dictionary<(ZoneCoordinate Zone, bool Roofs), ZoneEntry> _zones = [];
+    readonly Dictionary<(ZoneCoordinate Zone, Kind Kind), ZoneEntry> _zones = [];
     /// <summary>
     /// Last use of each entry, for eviction.
     /// </summary>
-    readonly Dictionary<(ZoneCoordinate Zone, bool Roofs), long> _used = [];
+    readonly Dictionary<(ZoneCoordinate Zone, Kind Kind), long> _used = [];
     /// <summary>
     /// All unfinished jobs, including entries evicted while a replacement was running.
     /// </summary>
@@ -177,7 +198,7 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     public bool Buildings(Vector3 min, Vector3 max, List<Vector3> triangles)
     {
         var add = new Appender(triangles);
-        return Collect(min, max, roofs: false, ref add);
+        return Collect(min, max, Kind.Buildings, ref add);
     }
 
     /// <summary>
@@ -186,7 +207,14 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     public bool Roofs(Vector3 min, Vector3 max, List<Vector3> triangles)
     {
         var add = new Appender(triangles);
-        return Collect(min, max, roofs: true, ref add);
+        return Collect(min, max, Kind.Roofs, ref add);
+    }
+
+    /// <inheritdoc/>
+    public bool Foliage(Vector3 min, Vector3 max, List<Vector3> triangles)
+    {
+        var add = new Appender(triangles);
+        return Collect(min, max, Kind.Foliage, ref add);
     }
 
     /// <summary>
@@ -198,7 +226,7 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             RefreshRuntime();
-            return Ask(zone, roofs: false).IsCompleted;
+            return Ask(zone, Kind.Buildings).IsCompleted;
         }
     }
 
@@ -225,10 +253,10 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     /// never changed, a gather again replaces the zone's cells whole.
     /// </summary>
     public bool VisitBuildings<TVisitor>(Vector3 min, Vector3 max, bool roofs, ref TVisitor visitor) where TVisitor : struct, ITriangleVisitor =>
-        Collect(min, max, roofs, ref visitor);
+        Collect(min, max, roofs ? Kind.Roofs : Kind.Buildings, ref visitor);
 
     /// <summary>
-    /// Adds each run of triangles to a list (<see cref="Buildings"/>, <see cref="Roofs"/>).
+    /// Adds each run of triangles to a list (<see cref="Buildings"/>, <see cref="Roofs"/>, <see cref="Foliage"/>).
     /// </summary>
     readonly struct Appender(List<Vector3> triangles) : ITriangleVisitor
     {
@@ -242,20 +270,20 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     /// Hands the visitor the gathered triangles of the cells between the corners, from every zone within <see cref="Reach"/> of them, starting a
     /// gather for a zone not asked for yet; false while one of those zones is still being gathered.
     /// </summary>
-    bool Collect<TVisitor>(Vector3 min, Vector3 max, bool roofs, ref TVisitor visitor) where TVisitor : struct, ITriangleVisitor
+    bool Collect<TVisitor>(Vector3 min, Vector3 max, Kind kind, ref TVisitor visitor) where TVisitor : struct, ITriangleVisitor
     {
         lock (_cacheLock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             RefreshRuntime();
-            return CollectZones(min, max, roofs, ref visitor);
+            return CollectZones(min, max, kind, ref visitor);
         }
     }
 
     /// <summary>
     /// Adds the requested cells from the current entries, starting first gathers as needed.
     /// </summary>
-    bool CollectZones<TVisitor>(Vector3 min, Vector3 max, bool roofs, ref TVisitor visitor) where TVisitor : struct, ITriangleVisitor
+    bool CollectZones<TVisitor>(Vector3 min, Vector3 max, Kind kind, ref TVisitor visitor) where TVisitor : struct, ITriangleVisitor
     {
         bool ready = true;
         int cx0 = Cell(min.X), cx1 = Cell(max.X - 1e-3f), cz0 = Cell(min.Z), cz1 = Cell(max.Z - 1e-3f);
@@ -268,7 +296,7 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
                 var zone = new ZoneCoordinate(zx, zy);
                 if (!zone.IsInsideGrid) continue;
 
-                var task = Ask(zone, roofs);
+                var task = Ask(zone, kind);
                 if (!task.IsCompletedSuccessfully)
                 {
                     ready &= !task.IsFaulted && task.IsCompleted;
@@ -279,7 +307,6 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
             }
         }
 
-        Evict();
         return ready;
     }
 
@@ -295,9 +322,9 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     }
 
     /// <summary>
-    /// The 32-unit cell containing a coordinate.
+    /// 32-unit collision cell coordinate.
     /// </summary>
-    static int Cell(float v) => (int)MathF.Floor(v / RagdollSystem.TileSize);
+    static int Cell(float w) => (int)MathF.Floor(w / 32);
 
     #endregion
 
@@ -326,7 +353,7 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     /// <summary>
     /// Completes one replacement and starts the newest one when its old snapshot became obsolete.
     /// </summary>
-    void RefreshEntry((ZoneCoordinate Zone, bool Roofs) key, ZoneEntry entry)
+    void RefreshEntry((ZoneCoordinate Zone, Kind Kind) key, ZoneEntry entry)
     {
         if (entry.Replacement is { } replacement)
         {
@@ -346,7 +373,7 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
 
         if (entry.Revision == _cachedRevision) return;
 
-        var next = StartGather(key.Zone, key.Roofs);
+        var next = StartGather(key.Zone, key.Kind);
         if (Synchronous)
         {
             entry.Current = next;
@@ -370,13 +397,13 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     /// <summary>
     /// The current gather for one entry, starting it once when absent.
     /// </summary>
-    Task<CellMap> Ask(ZoneCoordinate zone, bool roofs)
+    Task<CellMap> Ask(ZoneCoordinate zone, Kind kind)
     {
-        var key = (zone, roofs);
+        var key = (zone, kind);
         _used[key] = ++_clock;
         if (!_zones.TryGetValue(key, out var entry))
         {
-            entry = new ZoneEntry(StartGather(zone, roofs), _cachedRevision);
+            entry = new ZoneEntry(StartGather(zone, kind), _cachedRevision);
             _zones.Add(key, entry);
             _evictDue = true;
         }
@@ -387,12 +414,12 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     /// <summary>
     /// Starts a gather with the immutable captured placements and tracks it until completion or disposal.
     /// </summary>
-    Task<CellMap> StartGather(ZoneCoordinate zone, bool roofs)
+    Task<CellMap> StartGather(ZoneCoordinate zone, Kind kind)
     {
         var snapshot = _runtimeSnapshot;
-        if (Synchronous) return Task.FromResult(Gather(zone, roofs, snapshot));
+        if (Synchronous) return Task.FromResult(Gather(zone, kind, snapshot));
 
-        var task = Task.Run(() => Gather(zone, roofs, snapshot));
+        var task = Task.Run(() => Gather(zone, kind, snapshot));
         _pending.Add(task);
         _ = task.ContinueWith(_ => Interlocked.Increment(ref _completionRevision), CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -444,7 +471,6 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
             }
             catch (Exception)
             {
-                // Disposal cannot publish failed or obsolete geometry.
             }
         }
 
@@ -460,13 +486,14 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     /// <summary>
     /// Gathers one snapshot's triangles and files each under the cells its plan bounds cover.
     /// </summary>
-    CellMap Gather(ZoneCoordinate zone, bool roofs, NavRuntimeBuildings? snapshot)
+    CellMap Gather(ZoneCoordinate zone, Kind kind, NavRuntimeBuildings? snapshot)
     {
         var all = new List<Vector3>();
         lock (_gatherLock)
         {
             _gatherer.UseRuntimeSnapshot(snapshot);
-            if (roofs) _gatherer.RoofTriangles(zone, all);
+            if (kind == Kind.Roofs) _gatherer.RoofTriangles(zone, all);
+            else if (kind == Kind.Foliage) _gatherer.FoliageTriangles(zone, all);
             else _gatherer.RagdollTriangles(zone, all);
         }
 
@@ -474,17 +501,16 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
         for (int t = 0; t + 2 < all.Count; t += 3)
         {
             Vector3 a = all[t], b = all[t + 1], c = all[t + 2];
-            var lo = Vector3.Min(a, Vector3.Min(b, c));
-            var hi = Vector3.Max(a, Vector3.Max(b, c));
-            for (int x = Cell(lo.X); x <= Cell(hi.X); x++)
+            int x0 = Cell(MathF.Min(a.X, MathF.Min(b.X, c.X))), x1 = Cell(MathF.Max(a.X, MathF.Max(b.X, c.X)));
+            int z0 = Cell(MathF.Min(a.Z, MathF.Min(b.Z, c.Z))), z1 = Cell(MathF.Max(a.Z, MathF.Max(b.Z, c.Z)));
+            for (int x = x0; x <= x1; x++)
             {
-                for (int z = Cell(lo.Z); z <= Cell(hi.Z); z++)
+                for (int z = z0; z <= z1; z++)
                 {
-                    if (!cells.TryGetValue((x, z), out var list)) cells[(x, z)] = list = [];
-
-                    list.Add(a);
-                    list.Add(b);
-                    list.Add(c);
+                    if (!cells.TryGetValue((x, z), out var cell)) cells[(x, z)] = cell = [];
+                    cell.Add(a);
+                    cell.Add(b);
+                    cell.Add(c);
                 }
             }
         }

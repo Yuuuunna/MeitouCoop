@@ -59,7 +59,7 @@ public sealed class WorldBuildings(GameDatabase db, IRuntimeBuildingSink sink) :
                 };
         foreach (var site in world.Buildings.All)
         {
-            if (site.LevelMachine)
+            if (site.LevelMachine || site.Stowed)
                 continue;
             if (!_data.TryGetValue(site.Record, out var build))
                 _data[site.Record] = build = db.Find(site.Record)is { Type: Meitou.Data.Fcs.FcsRecordType.Building } r ? BuildingBuildData.From(r) : null;

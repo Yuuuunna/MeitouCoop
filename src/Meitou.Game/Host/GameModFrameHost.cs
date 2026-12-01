@@ -18,6 +18,12 @@ sealed class GameModFrameHost(GameHost host) : IModFrameHost
     /// <inheritdoc/>
     public WorldSnapshot Snapshot => host.Session.CurrentSnapshot;
     /// <inheritdoc/>
+    public WorldSnapshot PreviousSnapshot => host.Session.PreviousSnapshot;
+    /// <inheritdoc/>
+    public float Alpha => host.Session.SimulationAlpha;
+    /// <inheritdoc/>
+    public object WorldIdentity => host.Session.WorldIdentity;
+    /// <inheritdoc/>
     public long Tick => host.Session.CommandTick;
     /// <inheritdoc/>
     public IReadOnlyList<CharacterId> Selected => Ui.SelectedIds();
@@ -55,6 +61,10 @@ sealed class GameModFrameHost(GameHost host) : IModFrameHost
     public bool SelectCharacter(CharacterId character) => Ui.SelectModCharacter(character);
     /// <inheritdoc/>
     public Vector2? Project(Vector3 point) => Ui.Project(point);
+    /// <inheritdoc/>
+    public (Vector3 Origin, Vector3 Direction)? Ray(Vector2 pixel) => Ui.Ray(pixel);
+    /// <inheritdoc/>
+    public string SpeedText(float unitsPerSecond) => Meitou.Game.Ui.HudPanels.SpeedText(unitsPerSecond, Ui.SpeedUnit);
     /// <inheritdoc/>
     public IReadOnlyList<string> OpenScreens => [.. Ui.FaithfulScreens.OpenIds];
     /// <inheritdoc/>

@@ -16,6 +16,24 @@ internal static class GameComponentEquivalence
     const float MphFactor = 0.22369362f;
     const float KmhFactor = 0.36f;
     static int BarStep(float value) => (int)MathF.Round(Math.Clamp(value, 0f, 1f) * 1024f);
+
+    /// <summary>
+    /// Suppresses sub-pixel quaternion solver jitter while preserving exact presence transitions.
+    /// </summary>
+    public static bool SameQuaternion(System.Numerics.Quaternion a, System.Numerics.Quaternion b)
+    {
+        float la = a.LengthSquared(), lb = b.LengthSquared();
+        if (la <= 1e-8f || lb <= 1e-8f) return la == lb;
+        var na = System.Numerics.Quaternion.Normalize(a);
+        var nb = System.Numerics.Quaternion.Normalize(b);
+        return MathF.Abs(System.Numerics.Quaternion.Dot(na, nb)) >= 1f - 1e-6f;
+    }
+
+    /// <summary>
+    /// Suppresses sub-pixel tilt jitter on held riders and bed occupants across delta updates.
+    /// </summary>
+    public static bool SameLean(System.Numerics.Quaternion? a, System.Numerics.Quaternion? b) =>
+        a.HasValue == b.HasValue && (a is null || SameQuaternion(a.Value, b!.Value));
     public static bool SameBuild(BodyBuild old, BodyBuild cur) => (old.Starvation <= 0f) == (cur.Starvation <= 0f) && (old.Starvation >= 1f) == (cur.Starvation >= 1f) && (old.Starvation > 0.25f) == (cur.Starvation > 0.25f) && (old.Starvation > old.Definition) == (cur.Starvation > cur.Definition) && (old.Definition <= 0.33f) == (cur.Definition <= 0.33f) && MathF.Abs(old.Muscle - cur.Muscle) <= 0.002f && MathF.Abs(old.ShapeMuscle - cur.ShapeMuscle) <= 0.002f && MathF.Abs(old.Definition - cur.Definition) <= 0.005f && MathF.Abs(old.Starvation - cur.Starvation) <= 0.005f && MathF.Abs(old.ShapeStarvation - cur.ShapeStarvation) <= 0.005f;
     public static bool SameBody(BodyStatus old, BodyStatus cur, bool detailed)
     {

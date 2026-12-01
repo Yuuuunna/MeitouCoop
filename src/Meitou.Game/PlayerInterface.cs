@@ -147,10 +147,26 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// </summary>
     internal TownMachineUse TownMachines => field ??= new(this);
     /// <summary>
+    /// The code mods' objects under the pointer (docs/modding.md "World objects").
+    /// </summary>
+    internal ModObjectPicks ModPicks => field ??= new(this);
+    /// <summary>
+    /// The code mods' world objects, panels and windows (null: no mod registered any).
+    /// </summary>
+    internal Modding.ModObjects? ModObjects { get; set; }
+    /// <summary>
+    /// The code mods' windows (docs/modding.md "Mod windows").
+    /// </summary>
+    internal ModWindows ModWindows => field ??= new(this);
+    /// <summary>
     /// Squad management (docs/game/ui-screens.md "Squads tab", the original's SquadManagementScreen).
     /// </summary>
     internal SquadPanel SquadWindows => field ??= new(this);
 
+    /// <summary>
+    /// The HUD squad tabs' danger pulse (docs/game/ui-screens.md "Squad bar").
+    /// </summary>
+    internal SquadTabAlerts SquadTabAlerts => field ??= new(this);
     /// <summary>
     /// The Overview's faction tab (FactionsScreen, docs/game/ui-screens.md "Faction tab").
     /// </summary>
@@ -1138,6 +1154,8 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         if (kind == WorldPicking.Picked.Dummy && Furniture.DummyPress(p)) return;
         if (kind == WorldPicking.Picked.TownTurret && Furniture.TownTurretPress(p)) return;
         if (kind == WorldPicking.Picked.TownMachine && TownMachines.Press(p)) return;
+        if (kind == WorldPicking.Picked.ModObject && ModPicks.Press(p)) return;
+        if (kind is WorldPicking.Picked.None && ModPicks.GroundPress(p, shift)) return;
         if (kind == WorldPicking.Picked.Rock && Furniture.RockPress(p)) return;
         if (kind is WorldPicking.Picked.Site or WorldPicking.Picked.None && Build.SitePress(p)) return;
         if (Ray(p) is { } ray && Picking.MoveHit(ray.Origin, ray.Direction) is { } hit)
@@ -1209,26 +1227,34 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// or without a talk, attack (with a gunner on a turret, Shoot At); a prisoner, loot. Neutral ones: down, loot (<c>search</c> pointer for a
     /// bandit, slave or not-real faction, else <c>scavenge</c>); standing and the lead sneaking, pick the shackles of a prisoner, loot a slave, else
     /// stealth KO; else talk when it has something to say (a trader trades), otherwise nothing (<c>green</c> pointer when allied to the lead).
-    /// A stealth KO submits selection order, matching the server's first eligible sneaker used by its preview and the context-menu order.
+    /// A stealth KO submits selection order, matching the server's first eligible sneaker used by its preview and the context-menu order. With only
+    /// animals selected only the hostile rows apply (<see cref="HostileQuickOrder"/>).
     /// </summary>
     internal (string Pointer, CharacterId Target, Action? Do)? QuickOrderFor(CharacterSnapshot c, IReadOnlyList<CharacterId> selection)
     {
         var characters = Session.CurrentSnapshot.Characters;
         if (NearestTo(c, characters, o => selection.Count > 0 ? selection.Contains(o.Id) : o.IsPlayer) is not { } lead) return null;
 
-        // One character's order goes to the nearest selected that stands and is no animal (FUN_1407fae70); with only animals selected the click
-        // gives nothing.
+        // One character's order goes to the nearest selected that stands and is no animal (FUN_1407fae70). With only animals selected (the original's
+        // +0x268: no human among the selection) the click gives only the attack on a standing hostile.
         var doer = NearestTo(c, characters, o => selection.Contains(o.Id) && !o.Down && !o.Animal)?.Id ?? default;
         var speaker = doer.IsNone ? lead.Id : doer;
         long tick = Session.CommandTick;
         bool give = selection.Count > 0 && characters.Any(o => selection.Contains(o.Id) && !o.Animal);
+        bool animalsOnly = selection.Count > 0 && !give;
         Action? Do(Action a) => give ? a : null;
         Action? One(Action a) => doer.IsNone ? null : Do(a);
         bool carried = !c.CarriedBy.IsNone;
         if (carried && characters.FirstOrDefault(o => o.Id == c.CarriedBy) is not { IsPlayer: true }) return null;
         bool dead = c.Body is { Dead: true }, down = c.Down;
-        var loot = Do(() => Say(new Simulation.Carrying.OpenLootOrder([], c.Id) { Tick = tick }));
         var id = c.Id;
+
+        // Every loot row with Shift goes to the order dispatcher (FUN_1407fb410 / FUN_1407fae70 pass 26 to FUN_1407fa650, Verified), which makes it
+        // the Foraging animals job on a character.
+        var loot = Do(() => SquadWindows.OrderOrJob(Data.Gameplay.Ai.TaskType.LootTarget, id,
+            () => Say(new Simulation.Carrying.OpenLootOrder([], id) { Tick = tick })));
+        if (!c.IsPlayer && PointerPanel.Hostile(c)) return HostileQuickOrder(c, selection, lead, doer, speaker, loot, give, animalsOnly);
+        if (animalsOnly) return null;
         if (c.IsPlayer)
         {
             if (dead) return ("search", id, loot);
@@ -1247,32 +1273,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
             return lead.Carrying == id ? ("lift", id, One(() => Say(new Simulation.Carrying.PutDownOrder([doer]) { Tick = tick }))) : null;
         }
         bool sneaking = c.CanStealthKo;
-        if (PointerPanel.Hostile(c))
-        {
-            if (down) return ("search", id, loot);
-            if (sneaking)
-                return c.Slave is { State: 1 } ? ("scavenge", id, loot)
-                    : ("knockout", id, Do(() => Say(new Simulation.Carrying.StealthKoOrder(selection, id) { Tick = tick })));
-            if (c.Prison is not null) return ("search", id, loot);
-            bool talkCandidate = !c.InCombat && (c.IsDiplomat || c.Slave is { State: 1 } || Session.WantsToTalk(id));
-            bool canTalk = talkCandidate && Session.CanTalk(id, speaker);
-            if (talkCandidate && Session.TalkHintPending(id, speaker))
-                return ("talk", id, Do(() => WaitForTalkHint(c, speaker, selection, quick: true)));
-            if (talkCandidate && !canTalk && Session.WantsToTalk(id)) return (TalkPointer(c), id, null);
-            if (!canTalk)
-            {
-                // Fighting back at someone attacking the squad is defence, not an assault on its faction.
-                bool defence = c.FightsPlayer;
-                return ("attk", id, Do(() =>
-                {
-                    // The quick click appends 235 to every selected character's queue, Shift or not (FUN_1407fb410 passes 1 to FUN_1407f9e20).
-                    if (lead.Turret is not null) Say(new Simulation.Combat.ShootAtOrder(selection, id) { Tick = tick, Queued = true });
-                    else SquadWindows.OrderOrJob(Data.Gameplay.Ai.TaskType.MeleeAttack, id,
-                        () => Say(new Simulation.Combat.AttackOrder(selection, id) { Tick = tick, Picked = true, Defensive = defence }));
-                }));
-            }
-            return (TalkPointer(c), id, One(() => RequestTalk(doer, id)));
-        }
+
         if (down) return (c.NoLootGuilt ? "search" : "scavenge", id, loot);
         if (sneaking)
         {
@@ -1293,6 +1294,54 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         // engine: a shop whose keeper has no line to say
         if (c.IsTrader) return ("talk", id, One(() => Say(new Simulation.Trading.OpenTrade(doer, id) { Tick = tick })));
         return Session.RegardsFriendly(id, lead.Id) ? ("green", id, null) : null;   // slot 126: the target regards the lead as friendly
+    }
+
+    /// <summary>
+    /// The quick right click's rows for a hostile <paramref name="c"/> (<c>FUN_1407fb410</c>): down, loot; standing and the lead sneaking, stealth KO
+    /// (or loot of a slave); a prisoner, loot; fighting or without a talk, attack; else talk. With only animals selected
+    /// (<paramref name="animalsOnly"/>) a downed or imprisoned one gives nothing and a standing one is attacked even when it would talk.
+    /// </summary>
+    (string Pointer, CharacterId Target, Action? Do)? HostileQuickOrder(CharacterSnapshot c, IReadOnlyList<CharacterId> selection,
+        CharacterSnapshot lead, CharacterId doer, CharacterId speaker, Action? loot, bool give, bool animalsOnly)
+    {
+        var id = c.Id;
+        long tick = Session.CommandTick;
+        Action? Do(Action a) => give ? a : null;
+        Action? One(Action a) => doer.IsNone ? null : Do(a);
+
+        if (c.Down) return animalsOnly ? null : ("search", id, loot);
+        if (!animalsOnly && c.CanStealthKo)
+            return c.Slave is { State: 1 } ? ("scavenge", id, loot)
+                : ("knockout", id, Do(() => Say(new Simulation.Carrying.StealthKoOrder(selection, id) { Tick = tick })));
+        if (c.Prison is not null) return animalsOnly ? null : ("search", id, loot);
+        if (animalsOnly) return ("attk", id, selection.Count == 0 ? null : AttackClick(c, selection, lead, tick));
+
+        bool talkCandidate = !c.InCombat && (c.IsDiplomat || c.Slave is { State: 1 } || Session.WantsToTalk(id));
+        bool canTalk = talkCandidate && Session.CanTalk(id, speaker);
+        if (talkCandidate && Session.TalkHintPending(id, speaker))
+            return ("talk", id, Do(() => WaitForTalkHint(c, speaker, selection, quick: true)));
+        if (talkCandidate && !canTalk && Session.WantsToTalk(id)) return (TalkPointer(c), id, null);
+        if (!canTalk) return ("attk", id, selection.Count == 0 ? null : Do(AttackClick(c, selection, lead, tick)));
+
+        return (TalkPointer(c), id, One(() => RequestTalk(doer, id)));
+    }
+
+    /// <summary>
+    /// The quick click's attack on <paramref name="c"/> by every selected character: appended to each queue, Shift or not (<c>FUN_1407fb410</c>
+    /// passes 1 to <c>FUN_1407f9e20</c>); Shoot At (235) when the lead is on a turret.
+    /// </summary>
+    Action AttackClick(CharacterSnapshot c, IReadOnlyList<CharacterId> selection, CharacterSnapshot lead, long tick)
+    {
+        var id = c.Id;
+
+        // Fighting back at someone attacking the squad is defence, not an assault on its faction.
+        bool defence = c.FightsPlayer;
+        return () =>
+        {
+            if (lead.Turret is not null) Say(new Simulation.Combat.ShootAtOrder(selection, id) { Tick = tick, Queued = true });
+            else SquadWindows.OrderOrJob(Data.Gameplay.Ai.TaskType.MeleeAttack, id,
+                () => Say(new Simulation.Combat.AttackOrder(selection, id) { Tick = tick, Picked = true, Defensive = defence }));
+        };
     }
 
     /// <summary>
@@ -1400,6 +1449,14 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
 
             // A building under the cursor (and no character) is selected and the characters keep their selection (docs/game/ui-input.md "Building
             // picking and selection").
+            // A code mod's object under the cursor is selected as a building is (docs/modding.md "World objects").
+            if (hit is null && nearest is null && ModPicks.SelectAt(p) is { } modObject)
+            {
+                BuildingSelection.SetBuilding(modObject);
+                Inspect(CharacterId.None);
+                return;
+            }
+
             if (hit is null && nearest is null && BuildingSelection.PickBuilding(p) is { } building)
             {
                 BuildingSelection.SetBuilding(building);

@@ -59,6 +59,7 @@ internal static class GameComponentSchema
         F(1074, "ModViews", (WorldSnapshot x) => x.ModViews, (x, v) => x with { ModViews = v }),
         F(1075, "OwnedTowns", (WorldSnapshot x) => x.OwnedTowns, (x, v) => x with { OwnedTowns = v }),
         F(1076, "CameraCut", (WorldSnapshot x) => x.CameraCut, (x, v) => x with { CameraCut = v }),
+        F(1077, "CarrierFloors", (WorldSnapshot x) => x.CarrierFloors, (x, v) => x with { CarrierFloors = v }),
     ];
     /// <summary>
     /// Independently replicated character values; binary codecs retain their own uncompressed format.
@@ -163,7 +164,7 @@ internal static class GameComponentSchema
         F(2092, "Watchers", (CharacterSnapshot x) => x.Watchers, (x, v) => x with { Watchers = v }),
         F(2093, "FirstSelected", (CharacterSnapshot x) => x.FirstSelected, (x, v) => x with { FirstSelected = v }),
         F(2094, "KidnapVictim", (CharacterSnapshot x) => x.KidnapVictim, (x, v) => x with { KidnapVictim = v }),
-        F(2095, "Lean", (CharacterSnapshot x) => x.Lean, (x, v) => x with { Lean = v }),
+        new(2095, "Lean", (_, x) => EncodeLean(x.Lean), (_, x, bytes) => x with { Lean = DecodeLean(bytes) }),
         F(2096, "Anchor", (CharacterSnapshot x) => x.Anchor, (x, v) => x with { Anchor = v }),
         new(2097, "Meters", (_, x) => ModPresentationCodec.EncodeMeterBars(x.Meters),
             (_, x, bytes) => x with { Meters = ModPresentationCodec.DecodeMeterBars(bytes).Values }),
@@ -186,6 +187,8 @@ internal static class GameComponentSchema
         F(2111, "ShacklesOpen", (CharacterSnapshot x) => x.ShacklesOpen, (x, v) => x with { ShacklesOpen = v }),
         F(2112, "ShackleLevel", (CharacterSnapshot x) => x.ShackleLevel, (x, v) => x with { ShackleLevel = v }),
         F(2113, "ModOpensInventory", (CharacterSnapshot x) => x.ModOpensInventory, (x, v) => x with { ModOpensInventory = v }),
+        new(2114, "HeldBy", (_, x) => EncodeCarrier(x.HeldBy), (_, x, bytes) => x with { HeldBy = DecodeCarrier(bytes) }),
+        new(2115, "Threatened", (_, x) => [x.Threatened ? (byte)1 : (byte)0], (_, x, bytes) => x with { Threatened = DecodeBool(bytes) }),
     ];
 
 
@@ -199,7 +202,7 @@ internal static class GameComponentSchema
     static GameComponentSchema()
     {
         Coverage<PlayerWorldView>(ViewFields.Select(f => f.Name), "World Player ConnectionGeneration Publication GameHours TimeScale SimulationStepSeconds Snapshot");
-        Coverage<WorldSnapshot>(SnapshotFields.Select(f => f.Name), "Tick StateRevision Characters");
+        Coverage<WorldSnapshot>(SnapshotFields.Select(f => f.Name), "Tick StateRevision Characters Extras");
         Coverage<CharacterSnapshot>(CharacterFields.Select(f => f.Name), "Id Position Yaw DrawYaw Animations");
     }
 
@@ -263,4 +266,57 @@ internal static class GameComponentSchema
         (codec, target, bytes) => bytes.Length == 1 && bytes[0] == 0 ? set(target, default!)
             : bytes.Length > 1 && bytes[0] == 1 ? set(target, JsonComponentCompression.Decode<V>(codec, bytes.AsSpan(1)))
             : throw new InvalidDataException("Invalid component value."), CompressedJson: true);
+
+    internal static byte[] EncodeLean(System.Numerics.Quaternion? lean)
+    {
+        if (lean is not { } q) return [0];
+        byte[] bytes = new byte[17];
+        bytes[0] = 1;
+        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(1, 4), q.X);
+        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(5, 4), q.Y);
+        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(9, 4), q.Z);
+        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(13, 4), q.W);
+        return bytes;
+    }
+
+    internal static System.Numerics.Quaternion? DecodeLean(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length == 1 && bytes[0] == 0) return null;
+        if (bytes.Length != 17 || bytes[0] != 1) throw new InvalidDataException("Invalid lean component.");
+        var q = new System.Numerics.Quaternion(
+            System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(bytes.Slice(1, 4)),
+            System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(bytes.Slice(5, 4)),
+            System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(bytes.Slice(9, 4)),
+            System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(bytes.Slice(13, 4)));
+        if (!float.IsFinite(q.X) || !float.IsFinite(q.Y) || !float.IsFinite(q.Z) || !float.IsFinite(q.W))
+            throw new InvalidDataException("Invalid lean quaternion.");
+        return q;
+    }
+
+    static byte[] EncodeCarrier(Meitou.Simulation.Carriers.CarrierId id)
+    {
+        if (id.IsNone) return [0];
+        byte[] bytes = new byte[9];
+        bytes[0] = 1;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(1, 4), id.Owner);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(5, 4), id.Number);
+        return bytes;
+    }
+
+    static Meitou.Simulation.Carriers.CarrierId DecodeCarrier(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length == 1 && bytes[0] == 0) return Meitou.Simulation.Carriers.CarrierId.None;
+        if (bytes.Length != 9 || bytes[0] != 1) throw new InvalidDataException("Invalid carrier component.");
+        uint owner = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(1, 4));
+        if (owner == 0) throw new InvalidDataException("Invalid carrier owner.");
+        int number = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(5, 4));
+        return new(owner, number);
+    }
+
+    static bool DecodeBool(ReadOnlySpan<byte> bytes) => bytes.Length == 1 ? bytes[0] switch
+    {
+        0 => false,
+        1 => true,
+        _ => throw new InvalidDataException("Invalid boolean component."),
+    } : throw new InvalidDataException("Invalid boolean component.");
 }

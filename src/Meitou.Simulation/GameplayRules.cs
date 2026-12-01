@@ -118,6 +118,10 @@ public sealed record GameplayRules
     public bool FreedSlaveFix { get; init; } = true;
     public bool WokenCarryFix { get; init; } = true;
     public bool KeepMaterialsFix { get; init; } = true;
+    /// <summary>
+    /// Builders finish an upgrade whose materials are already delivered rather than waiting on stalled delivery state.
+    /// </summary>
+    public bool CoveredUpgradeFix { get; init; } = true;
     public bool SleepersStayFix { get; init; } = true;
     public bool ResearchOrderFix { get; init; } = true;
     public bool AnimalsEatLimbs { get; init; } = true;
@@ -206,6 +210,7 @@ public sealed record GameplayRules
             FreedSlaveFix = world.FreedSlaveFix,
             WokenCarryFix = world.WokenCarryFix,
             KeepMaterialsFix = world.KeepMaterialsFix,
+            CoveredUpgradeFix = world.CoveredUpgradeFix,
             SleepersStayFix = world.SleepersStayFix,
             ResearchOrderFix = world.ResearchOrderFix,
             AnimalsEatLimbs = world.AnimalsEatLimbs,

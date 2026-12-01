@@ -653,6 +653,10 @@ msgstr "设置"
 msgid "Display"
 msgstr "显示"
 
+#. machine-translated
+msgid "Compatible with RE_Kenshi and MeitouClient"
+msgstr "兼容 RE_Kenshi 和 MeitouClient"
+
 msgid "Controls"
 msgstr "操作"
 
@@ -7480,3 +7484,118 @@ msgstr "动物吃断肢"
 #. machine-translated
 msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
 msgstr "没有其他食物时，你饥饿的动物会像吃生肉一样吃掉附近地上的断肢。在游戏中只有骨犬和骨场狼会捡起断肢，你的其他动物会把它们留在原地。"
+
+#. machine-translated
+msgid "Downloaded {1}"
+msgstr "下载于 {1}"
+
+#. machine-translated
+msgid "Last changed {1}"
+msgstr "最后更改于 {1}"
+
+#. machine-translated
+msgid "Updated on the workshop {1}"
+msgstr "创意工坊更新于 {1}"
+
+#. machine-translated
+msgid "Output device"
+msgstr "输出设备"
+
+#. machine-translated
+msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
+msgstr "播放声音的扬声器或耳机。自动：系统的默认输出，变化时随之切换。"
+
+#. machine-translated
+msgid "Keep each mod and its port both enabled."
+msgstr "请同时启用每个模组及其移植版。"
+
+#. machine-translated
+msgid "Its Meitou port {1} is disabled: enable both"
+msgstr "其 Meitou 移植版 {1} 已禁用：请同时启用两者"
+
+#. machine-translated
+msgid "Meitou port of {1}, which is disabled: enable both"
+msgstr "{1} 的 Meitou 移植版，但 {1} 已禁用：请同时启用两者"
+
+#. machine-translated
+msgid "Get missing ports"
+msgstr "获取缺少的移植版"
+
+#. machine-translated
+msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
+msgstr "订阅列表中每个缺少移植版的 RE_Kenshi 模组的 Meitou 移植版，或打开它们的页面"
+
+#. machine-translated
+msgid "Meitou's settings, saves and caches: {1}"
+msgstr "Meitou 的设置、存档与缓存：{1}"
+
+#. machine-translated
+msgid "Close the game first."
+msgstr "请先关闭游戏。"
+
+#. machine-translated
+msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
+msgstr "把 Meitou 的设置、存档、缓存和已安装的版本从 {1} 移动到 {2}？保留的话它们留在原处，新文件夹只有它已有的内容。"
+
+#. machine-translated
+msgid "Move, delete caches ({1})"
+msgstr "移动并删除缓存（{1}）"
+
+#. machine-translated
+msgid "Moving Meitou's data…"
+msgstr "正在移动 Meitou 的数据…"
+
+#. machine-translated
+msgid "Could not move Meitou's data to {1}: {2}"
+msgstr "无法把 Meitou 的数据移动到 {1}：{2}"
+
+#. machine-translated
+msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
+msgstr "Meitou 可以把设置、存档和缓存放在安装文件夹 {1}，而不是 {2}。要移动过去吗？"
+
+#. machine-translated
+msgid "Later"
+msgstr "稍后"
+
+#. machine-translated
+msgid "Moved to {1}; some files stayed in {2}: {3}"
+msgstr "已移动到 {1}；部分文件留在 {2}：{3}"
+
+#. machine-translated
+msgid "Builders finish free upgrades"
+msgstr "建造者完成无需额外材料的升级"
+
+#. machine-translated
+msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
+msgstr "建造者会完成所需材料不超过建筑已有材料的升级，例如 Hybrid Stone Mine II。在游戏中，这种升级会一直等待永远不会到来的材料，因此始终无法完工。"
+
+msgid "Resolution"
+msgstr "分辨率"
+
+#. machine-translated
+msgid "Exclusive"
+msgstr "独占"
+
+#. machine-translated
+msgid "Exclusive full screen"
+msgstr "独占全屏"
+
+#. machine-translated
+msgid "{1} x {2}"
+msgstr "{1} x {2}"
+
+#. machine-translated
+msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
+msgstr "无边框以显示器自身的分辨率铺满屏幕，并可立即切换到其他窗口。独占会把显示器切换到下方的分辨率：如果无边框无法正常工作，请使用它。"
+
+#. machine-translated
+msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
+msgstr "窗口的大小，以及独占全屏时显示器的模式。自动：最大化的窗口，显示器自身的模式。"
+
+#. machine-translated
+msgid "Fill the monitor with the game."
+msgstr "用游戏铺满显示器。"
+
+#. machine-translated
+msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
+msgstr "将显示器切换为游戏自己的分辨率（游戏内的显示设置），而不是无边框窗口。如果无边框无法正常工作，请使用它。"

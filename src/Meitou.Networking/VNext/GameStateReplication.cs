@@ -383,6 +383,18 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
                 data = GameHoursCountdownCodec.EncodePrison(c.Prison, view.GameHours);
                 tracked = c.Prison is { } curPrison ? new TrackedPrison(view.GameHours, curPrison) : null;
                 return;
+            case 2095:
+                trackObject = true;
+                if (hasPrior && GameComponentEquivalence.SameLean(priorObj as System.Numerics.Quaternion?, c.Lean))
+                {
+                    data = priorBytes!;
+                    tracked = priorObj;
+                    return;
+                }
+
+                data = GameComponentSchema.EncodeLean(c.Lean);
+                tracked = c.Lean;
+                return;
             case 2097:
                 trackObject = true;
                 if (hasPrior && priorObj is IReadOnlyList<MeterReading?> oldMeters && GameComponentEquivalence.SameMeters(oldMeters, c.Meters))

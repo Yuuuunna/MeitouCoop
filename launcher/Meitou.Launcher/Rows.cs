@@ -71,6 +71,27 @@ public sealed class ModRow(ModInfo mod, bool enabled, CodeModEntry? code = null)
     } = [];
 
     /// <summary>
+    /// The warning that this mod and its endorsed port are not both enabled (<see cref="PortPairs.Warning"/>); null when none.
+    /// </summary>
+    public string? PairWarning
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Changed(nameof(OtherNotes));
+            Changed(nameof(HasOtherNotes));
+            Changed(nameof(HasWarning));
+        }
+    }
+
+    /// <summary>
+    /// Whether the details pane shows the notes as a warning: the game would refuse the mod, or it and its port are not both enabled.
+    /// </summary>
+    public bool HasWarning => DependencyProblems.Count > 0 || PairWarning is not null;
+
+    /// <summary>
     /// The mod's name.
     /// </summary>
     public string Name => Mod.Name;
@@ -139,9 +160,21 @@ public sealed class ModRow(ModInfo mod, bool enabled, CodeModEntry? code = null)
     public string? PageTip => WorkshopPage is null ? null : LauncherText.Translate("Open its Steam workshop page");
 
     /// <summary>
+    /// Whether the row is marked as an incompatible plugin: Meitou ignores the plugin (<see cref="IgnoredPlugin"/>) and the mod is not
+    /// <see cref="DeclaredCompatible"/>.
+    /// </summary>
+    public bool HasIncompatiblePlugin => IgnoredPlugin && !DeclaredCompatible;
+
+    /// <summary>
+    /// Whether the mod's author declares it compatible with Meitou though Meitou ignores its plugin (<see cref="ModInfo.DeclaresMeitouCompatible"/>)
+    /// and Meitou endorses no port of it, whose entry outweighs the author's word: the row is neither marked incompatible nor hidden by the filter.
+    /// </summary>
+    public bool DeclaredCompatible => IgnoredPlugin && Mod.DeclaresMeitouCompatible && Port is null;
+
+    /// <summary>
     /// Whether Meitou ignores the native plugin and the mod provides neither Meitou code nor a built-in equivalent.
     /// </summary>
-    public bool HasIncompatiblePlugin => Mod.HasNativePlugin && !Mod.HasCode && BuiltIn is null;
+    bool IgnoredPlugin => Mod.HasNativePlugin && !Mod.HasCode && BuiltIn is null;
 
     /// <summary>
     /// Whether the row shows a Meitou code mod subtitle.
@@ -170,9 +203,11 @@ public sealed class ModRow(ModInfo mod, bool enabled, CodeModEntry? code = null)
     public string OtherNotes => string.Join(" · ", new[]
     {
         CoveredNote,
+        DeclaredCompatible ? LauncherText.Translate("Compatible with RE_Kenshi and MeitouClient") : null,
         Mod.ReKenshi is { FileRebinds.Count: > 0 } ? LauncherText.Translate("RE_Kenshi file rebinds: applied to the map files") : null,
         Mod.ReKenshi is { SoundBanks.Count: > 0 } ? LauncherText.Translate("RE_Kenshi sound banks: loaded before the game's") : null,
         PortNote,
+        PairWarning,
         UpdatedNote,
         Manifest is { DependsOn.Count: > 0 } m ? Loc.Format(LauncherText.Translate("Requires {1}"), string.Join(", ", m.DependsOn)) : null,
         Manifest is { LoadAfter.Count: > 0 } a ? Loc.Format(LauncherText.Translate("Loads after {1}"), string.Join(", ", a.LoadAfter)) : null,
@@ -259,8 +294,10 @@ public sealed class ModRow(ModInfo mod, bool enabled, CodeModEntry? code = null)
     /// </summary>
     public bool HasOtherNotes =>
         Mod.ReKenshi is { FileRebinds.Count: > 0 } or { SoundBanks.Count: > 0 }
+        || DeclaredCompatible
         || BuiltIn is not null
         || Port is not null
+        || PairWarning is not null
         || Manifest is { DependsOn.Count: > 0 } or { LoadAfter.Count: > 0 } or { Incompatible.Count: > 0 } or { GameVersion: not null }
         || DependencyProblems.Count > 0
         || Blanks.Count > 0;
@@ -269,6 +306,53 @@ public sealed class ModRow(ModInfo mod, bool enabled, CodeModEntry? code = null)
     /// The creation and last-write times of the installed mod file in UTC, with unavailable times sorting last.
     /// </summary>
     public (DateTime Added, DateTime Modified) Dates { get; init; }
+
+    /// <summary>
+    /// The dates line: when the mod's files were last written (a workshop item's download, a local mod's last change) and, for a workshop item,
+    /// when the installed version was published on the workshop; null when neither is known.
+    /// </summary>
+    public string? DatesNote
+    {
+        get
+        {
+            string note = string.Join(" · ", new[] { WrittenNote, PublishedNote }.OfType<string>());
+
+            return note.Length > 0 ? note : null;
+        }
+    }
+
+    /// <summary>
+    /// When the mod's files were last written: a workshop item's download, a local mod's last change; null when unknown.
+    /// </summary>
+    string? WrittenNote
+    {
+        get
+        {
+            if (Dates.Modified == default) return null;
+
+            string text = Mod.Source == ModSource.Workshop ? LauncherText.Translate("Downloaded {1}") : LauncherText.Translate("Last changed {1}");
+            return Loc.Format(text, Day(Dates.Modified));
+        }
+    }
+
+    /// <summary>
+    /// When the installed version of a workshop item was published (<see cref="WorkshopUpdates"/>); null for a local mod or an unknown time.
+    /// </summary>
+    string? PublishedNote
+    {
+        get
+        {
+            if (CoveredMods.WorkshopId(Mod) is not { } id || WorkshopUpdates.TimeUpdated(Mod.Folder, id) is not { } time) return null;
+
+            var published = DateTimeOffset.FromUnixTimeSeconds(time).UtcDateTime;
+            return Loc.Format(LauncherText.Translate("Updated on the workshop {1}"), Day(published));
+        }
+    }
+
+    /// <summary>
+    /// The local day of UTC time <paramref name="utc"/>, as <c>yyyy-MM-dd</c>.
+    /// </summary>
+    static string Day(DateTime utc) => utc.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Whether the page is showing the load order and the row can be moved.

@@ -104,7 +104,7 @@ sealed class UserConfig
     /// retyped or read with a new meaning, and convert older files in <see cref="Migrate"/>. A Tab panel slider whose numbering changes
     /// takes a new label instead (<c>WorldFrame.UpscalerSliders</c>), so its old value is not misread.
     /// </summary>
-    public const int CurrentVersion = 7;
+    public const int CurrentVersion = 8;
     /// <summary>
     /// The default of <see cref="CharacterFlightSeconds"/>, and the distance from the view a squad member must be past for a double click to
     /// fly there.
@@ -396,10 +396,23 @@ sealed class UserConfig
     /// </summary>
     public float CharacterFlightSeconds { get; set; } = DefaultFlightSeconds;
     /// <summary>
-    /// Borderless full screen (the Tab panel, Alt+Enter); <c>--windowed</c> starts in a window for one run.
+    /// Full screen (the Display page's Full screen row, Alt+Enter): borderless, or with <see cref="ExclusiveFullScreen"/> at a video mode of its
+    /// own; <c>--windowed</c> starts in a window for one run.
     /// </summary>
     [BenchmarkNeutral]
     public bool FullScreen { get; set; } = true;
+    /// <summary>
+    /// With <see cref="FullScreen"/>, the Exclusive screen mode (<see cref="Rendering.Display.ScreenMode.Exclusive"/>): the monitor switches to
+    /// <see cref="Resolution"/>'s video mode, as the original's Full screen option; off, borderless full screen at the monitor's own mode.
+    /// </summary>
+    [BenchmarkNeutral]
+    public bool ExclusiveFullScreen { get; set; }
+    /// <summary>
+    /// The Resolution row's size, <c>1920x1080</c>: the Exclusive full screen's video mode (the monitor's own one when it has none of that size) and
+    /// the window's size, no larger than the work area (<c>--size</c> wins for its run); null is Automatic: the monitor's own mode, a maximized window.
+    /// </summary>
+    [BenchmarkNeutral]
+    public string? Resolution { get; set; }
     /// <summary>
     /// The monitor full screen goes to, 1-based in GLFW's order (as <c>--monitor</c>, which wins for its run), the window starts on too; 0 (or a
     /// monitor no longer there) is automatic: the one the window is on, else the primary (docs/viewer.md, Alt+Enter).
@@ -670,6 +683,11 @@ sealed class UserConfig
     /// </summary>
     public bool FixKeepMaterials { get; set; } = true;
     /// <summary>
+    /// Builders finish an upgrade whose materials are all delivered already (Fixes settings, <see cref="Simulation.World.CoveredUpgradeFix"/>; off:
+    /// it stays unfinished, as in the game; docs/optional-fixes.md "Upgrades that owe nothing").
+    /// </summary>
+    public bool FixCoveredUpgrade { get; set; } = true;
+    /// <summary>
     /// A slave the player sets free stops obeying its owner, so it stays out of its cage (Fixes settings; off: it walks back in, as the game does;
     /// docs/optional-fixes.md "Freed slaves walk back into a cage").
     /// </summary>
@@ -718,9 +736,9 @@ sealed class UserConfig
     public bool FixHeadTurnBack { get; set; }
     /// <summary>
     /// Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is
-    /// supplied (Fixes settings; off by default; <see cref="Rendering.Characters.ArmourClipFix"/>).
+    /// supplied (Fixes settings; on by default; <see cref="Rendering.Characters.ArmourClipFix"/>).
     /// </summary>
-    public bool FixArmourClipping { get; set; }
+    public bool FixArmourClipping { get; set; } = true;
     /// <summary>
     /// The game's own heightmap has its holes filled and its needles lowered (Fixes settings; off: read as the file holds it, as the game does;
     /// read at start; <c>HeightmapRepair</c>, docs/formats/terrain.md "Holes and needles").
@@ -938,6 +956,11 @@ sealed class UserConfig
     /// settings.cfg.
     /// </summary>
     public Audio.AudioSettings? Audio { get; set; }
+    /// <summary>
+    /// The sound output, by OpenAL's name for it (Audio settings, docs/audio.md "Output device"); null, or one no longer there, is the system default.
+    /// </summary>
+    [BenchmarkNeutral]
+    public string? AudioDevice { get; set; }
     /// <summary>
     /// The original's Gameplay options (Gameplay settings); null until first used, then taken from the install's settings.cfg.
     /// </summary>
@@ -1237,6 +1260,15 @@ sealed class UserConfig
         if (from < 5) MigrateTickAhead(json);
         if (from < 6) MigrateMetalDisplayDefaults(json);
         if (from < 7) MigrateMetalSwitchNames(json);
+        if (from < 8) MigrateArmourClipping(json);
+    }
+
+    /// <summary>
+    /// Layout 8 turns the armour clipping fix on by default: a file's off (the earlier default, which every file wrote) becomes on.
+    /// </summary>
+    static void MigrateArmourClipping(JsonObject json)
+    {
+        if (json["fixArmourClipping"] is JsonValue value && value.TryGetValue(out bool on) && !on) json["fixArmourClipping"] = true;
     }
 
     /// <summary>
