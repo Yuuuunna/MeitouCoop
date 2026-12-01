@@ -557,6 +557,10 @@ public sealed partial class ArrestSystem : IOrderOwner
             return false;
 
         var body = cc.Carrying;
+
+        // The lift attaches before its clip ends. Finish it while the carrier still holds the body so it cannot reattach during the hand-over.
+        if (table.Next[c].Task == (byte)CharacterTask.PickUp && cc.CarryTarget == body) TaskStart.End(world, c, TaskEnd.Done);
+
         Carry.LetGo(world, c);
         if (CanLift(gc))
             PlayerOrders.Give(world, g, new OrderEntry(TaskType.LiftPersonSnatchingAllowed, this) { Target = body }, queued: false);
