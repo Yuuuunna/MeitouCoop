@@ -38,7 +38,11 @@ public sealed record ServerConfiguration
     /// Offers a startup snapshot of enabled mod folders to launchers over the existing encrypted TCP bootstrap port.
     /// </summary>
     public bool ShareMods { get; init; } = true;
-    public string[] TrustedCodeMods { get; init; } = [];
+
+    /// <summary>
+    /// Enabled code mods allowed to run on the server. An entry of <c>*</c> allows all enabled code mods.
+    /// </summary>
+    public string[] TrustedCodeMods { get; init; } = ["*"];
     public Dictionary<string, Dictionary<string, string>> ModSettings { get; init; } = new(StringComparer.Ordinal);
     /// <summary>
     /// Mods whose former XP multiplier has already been adopted into the server's public gameplay rules.

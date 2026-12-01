@@ -38,16 +38,13 @@ Resolve entity ids on that thread. The caller checks reach, office jurisdiction,
   `JoinNpcPlatoon(actor, platoon, asLeader)` moves a living NPC and its equipment into a loaded NPC platoon, retaining
   its lasting identity. Player avatars and controlled roles cannot be transferred.
 
-**Observed** (source inspection; runtime acceptance not yet verified): the server loads only enabled code mods approved in
-`ServerConfiguration.TrustedCodeMods`, using its `ModSettings`; an unapproved mod still contributes its ordinary `.mod` data, but no C# executes.
-The same trust gate runs before data-phase assemblies or entry constructors load. Trusted data-phase, initialization or system-factory failure
-aborts startup. Client approval, enabled order, complete mod-folder hashes and code settings must match
-compatibility rules before connection; native and private dependencies are included. Actual `GameDatabase.CodeEdits` fingerprints also enter the
-rules digest: equal files that produce different data-phase edits cannot join. The client codec and renderer share the same edited database;
-the dedicated server derives population, navigation and systems from its edited database.
+**Observed** (source): `server.json` defaults `TrustedCodeMods` to `["*"]`. An entry of `"*"` allows every enabled code mod on the server.
+Without it, use exact mod names or `[]` for data-only loading. Approved code uses the server's `ModSettings`. Data-phase, initialization
+or system-factory failures for approved code abort startup. The mod API and dependency rules still apply.
 
-Launcher [server synchronization](mod-sync.md) supplies per-session client trust/settings after code consent. It does not change saved
-single-player trust; address-only discovery uses the same approved code evidence as subsequent admission.
+The server derives its world from its edited database. The client uses its own edited database for decoding and presentation.
+[Admission](networking.md) accepts differing mod sets. Mods that publish new definitions or assets still need the corresponding client content.
+Launcher [server synchronization](mod-sync.md) supplies per-session client trust and settings after code consent.
 
 Game UI and debug commands use `IPlayerSession.Submit` / `CommandTick`. A remote client has no mutable server `World`;
 custom `SimCommand` types need an authorized typed binding. Commands submitted before a session exists are dropped and logged.
@@ -62,8 +59,8 @@ through `ModHost.DeliverCombatHits`. Candidate setup publishes no feed, and susp
 `ModContext.Population` and `Tick` resolve the active/factory/restore world; mods must not cache population across worlds.
 `PrepareWorld` scopes candidate construction and restore: factory/cleanup commands are dropped, restore commands target only
 the candidate. `IWorldReady` runs after restore, ownership reconstruction and missing-mod squad cleanup, with the context scoped to the candidate.
-A dedicated server loading a checkpoint does not notify its temporary empty world as a new game. A failed candidate cannot enqueue into the active world. Compatibility hashes the entire mod directory, so
-runtime settings belong in standard `AddSettings` configuration or sidecars outside that directory.
+A dedicated server loading a checkpoint does not notify its temporary empty world as a new game. A failed candidate cannot enqueue into the active world.
+Runtime settings belong in standard `AddSettings` configuration or sidecars outside the shared mod directory.
 
 ## Why this shape
 
@@ -154,9 +151,8 @@ the game ([Loading](#loading)). The Metal backend's types (macOS builds only) ar
 
 ## Trust
 
-A workshop DLL is arbitrary code running as the user, as with RE_Kenshi. No sandboxing: .NET has none. Installing and enabling a code mod
-is the consent, as in RimWorld: the game loads every enabled code mod's code, with no allow list or question. An older game's
-`trustedCodeMods` in `meitou.user.json` is no longer read.
+Code mods run in process as the game user. `GameMods` reads the trusted mod names from the client configuration or the launcher's consented
+server profile. See [Multiplayer authority](#multiplayer-authority) for the dedicated server's trust setting.
 
 ## Loading
 
@@ -240,9 +236,7 @@ is the consent, as in RimWorld: the game loads every enabled code mod's code, wi
   assemblies stay bound to its exports). One difference: of two mods with one id, or two incompatible ones, the later is refused once the
   earlier's code loaded, even if the earlier then fails to initialize.
 - `GameDatabase.CodeEdits` holds a fingerprint of each mod's merged changes (the same on every machine and in every language for the same
-  changes); the navmesh cache key takes them ([simulation](simulation.md#navmesh)) as it stamps the data files, so a mod whose changes differ
-  from one start to the next rebuilds the navmesh at every start. Coop independently hashes this ordered list in the compatibility rules;
-  remote discovery never supplies fingerprints on the client's behalf.
+  changes). The [navmesh cache](simulation.md#navmesh) includes those fingerprints and rebuilds when they change.
 - The game's own runs read the data with the phase; `--no-population` runs it but no `Initialize` (no population is made),
   `--list-starts` runs it before listing the starts, and
   `--data-check`, the launcher and the developer tools read the data files without it.
@@ -1916,8 +1910,8 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   presentation world; they do not submit shared events. Events queued for a replaced world are discarded. Server/world calls resolve anchors
   at the serialized authority boundary and use the ordinary presentation journal and recipient visibility. A shared loose WAV carries the
   code-mod manifest id, a forward-slash path below that mod's folder, and its volume; each client resolves its own enabled mod folder. Absolute
-  paths, parent traversal and symlinks beneath that root are refused. The compatibility manifest includes enabled trusted code-mod content;
-  audio bytes are not sent with each post. A shared playback has a server-issued identity; its stop is a reliable identity-only event with
+  paths, parent traversal and symlinks beneath that root are refused. Clients need a local copy of the WAV file. A shared playback has a
+  server-issued identity; its stop is a reliable identity-only event with
   the requested fade, without disclosing its old anchor or asset. Leaving a world, replacing the device or epoch, or losing a positional
   sound's authorized subject/range stops its local playback. Completed sounds release their client handles. Starts remain transient events
   in the three-second source journal, rather than persistent loop state: late joins and returns after that window do not restart a long loop.

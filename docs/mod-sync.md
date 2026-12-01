@@ -2,7 +2,8 @@
 
 **Observed** (source: `ServerModPackage`, `ServerModProtocol`, `ServerModClient`, `ServerModCache`, launcher `ServerModSync`):
 Connect defaults to querying and synchronizing the server's exact enabled mod set before starting the selected client.
-The Coop checkbox can disable synchronization for manually configured/older servers. Play and Continue retain their local mod list.
+The Coop checkbox can disable synchronization and keep the client's local mod list, including for servers with server-only mods.
+Play and Continue retain their local mod list.
 Clients advertise `serverModSyncFormat: 1` in `settings-schema.json`; unsupported clients are refused before downloads.
 
 ## Server snapshot
@@ -45,11 +46,10 @@ and `MEITOU_SERVER_MOD_PROFILE` (session code trust/settings). No original `mods
 is changed. Empty server sets also isolate out local extras. A conflicting explicit `--mods-cfg` is refused for Connect.
 
 Executable code requires launcher consent for the normalized address plus exact manifest identity, remembered in `TrustedServerModSets` (last 100).
-Updated manifests prompt again. Data-only mods synchronize automatically. Only server-approved `TrustedCodeMods` execute; unapproved code
-mods contribute data without inheriting local single-player trust. Session settings and trust apply to admission and `GameMods` without being saved
-into `meitou.user.json`. RE_Kenshi native plugins remain unsupported. Normal engine/content/rules admission checks still run after synchronization;
-matching original content and any separately configured base-game `GameplayAssets` remain each machine's responsibility.
+Updated manifests prompt again. Data-only mods synchronize automatically. The manifest marks code approved by the server's
+[`TrustedCodeMods`](modding.md#multiplayer-authority); the client's consented profile applies those permissions and settings to `GameMods` for that session.
+RE_Kenshi native plugins remain unsupported. Admission checks the engine, rules, original content and configured `GameplayAssets`.
 
 **Verified** (`ServerModSyncTests`, Windows/.NET 11, 20 synthetic cases): real TLS query/download, legacy discovery coexistence, immutable snapshots,
 order/assets, cache reuse and corruption/injection repair, cancellation/interruption, ZIP traversal/symlink refusal, independent archive/member hashes,
-invalid inventories, disabled sharing, empty-set isolation, code-consent refusal, session trust/settings and address-discovery code compatibility.
+invalid inventories, disabled sharing, empty-set isolation, code-consent refusal, session trust/settings and discovery with differing mods.

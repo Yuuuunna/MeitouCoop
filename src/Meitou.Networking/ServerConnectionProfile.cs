@@ -26,7 +26,7 @@ public sealed record ServerConnectionProfile(string Host, int Port, Guid Account
 }
 
 /// <summary>
-/// Both executables independently hash their own merge order and configured gameplay files.
+/// Both executables independently hash their base game and configured gameplay files for admission.
 /// </summary>
 public static class ServerCompatibility
 {
@@ -34,7 +34,7 @@ public static class ServerCompatibility
     /// Both endpoints must accept the current authority rules, typed commands and recipient state, including code-mod inputs and views.
     /// Discovery metadata is opaque to older clients, so their own build identity must reject admission.
     /// </summary>
-    public const string EngineBuild = "meitou-upstream-02577676-authority-1";
+    public const string EngineBuild = "meitou-upstream-02577676-authority-2";
     // Hash without loading DLLs: connecting never grants permission to execute installed code.
     public static IEnumerable<ContentFile> CodeEvidence(GameInstall install, IReadOnlySet<string>? trusted)
     {
@@ -104,16 +104,30 @@ public static class ServerCompatibility
         return result;
     }
 
-    public static CompatibilityHello CreateHello(GameInstall install, string engineBuild, IReadOnlyDictionary<string, string> rules, IEnumerable<string>? gameplayAssets = null, IReadOnlySet<string>? trustedCodeMods = null, IReadOnlyDictionary<string, Dictionary<string, string>>? modSettings = null, IEnumerable<string>? codeEdits = null)
+    /// <summary>
+    /// Creates the admission hello from base files and explicit installation assets. Legacy code-mod arguments are retained for callers.
+    /// </summary>
+    public static CompatibilityHello CreateHello(GameInstall install, string engineBuild, IReadOnlyDictionary<string, string> rules,
+        IEnumerable<string>? gameplayAssets = null, IReadOnlySet<string>? trustedCodeMods = null,
+        IReadOnlyDictionary<string, Dictionary<string, string>>? modSettings = null, IEnumerable<string>? codeEdits = null)
     {
         var assets = (gameplayAssets ?? []).Select(relative =>
         {
             if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative) || relative.Replace('\\', '/').Split('/').Any(p => p is ".." or "." or ""))
                 throw new InvalidDataException("Gameplay assets must use relative installation paths.");
             return new ContentFile(ContentKind.GameplayAsset, relative.Replace('\\', '/'), GameFiles.Resolve(Path.Combine(install.Root, relative)));
-        }).ToArray();
-        var effective = WithCodeSettings(rules, install, trustedCodeMods, modSettings, codeEdits);
-        var manifest = ContentManifest.ReadLoadOrder(LoadOrder.FromInstall(install), GameplayEvidence(install, assets, trustedCodeMods));
-        return new(CompatibilityHandshake.Protocol, engineBuild, ContentManifest.RulesDigest(effective), manifest.Digest);
+        });
+
+        return CreateBaseContentHello(install, engineBuild, rules, assets);
+    }
+
+    /// <summary>
+    /// Creates the admission hello for a host that already resolved its explicit gameplay files.
+    /// </summary>
+    public static CompatibilityHello CreateBaseContentHello(GameInstall install, string engineBuild, IReadOnlyDictionary<string, string> rules,
+        IEnumerable<ContentFile> gameplayAssets)
+    {
+        var manifest = ContentManifest.ReadLoadOrder(LoadOrder.BaseGame(install), gameplayAssets);
+        return new(CompatibilityHandshake.Protocol, engineBuild, ContentManifest.RulesDigest(rules), manifest.Digest);
     }
 }

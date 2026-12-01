@@ -30,9 +30,7 @@ places construction, creates characters, restores checkpoints and reconnects ove
 13,410 files / 4,149,401,765 bytes (3.86 GiB); core database/mod-list SHA-256 values match the full install.
 The copied heightmap timestamp was changed to invalidate navigation/foliage caches. Keep TIFF height,
 PNG biome/overlay and TGA region maps; these supply gameplay inputs, not just appearance.
-**Observed** (`ServerCompatibility.CodeEvidence` / `CreateHello`): trusted code mods hash every file in their
-folder, and `GameplayAssets` explicitly hashes listed files. DDS exclusion must preserve these contracts;
-this check supports stripping base-game DDS, not arbitrary mod folders or explicitly fingerprinted DDS.
+**Observed** (`ServerCompatibility.CreateHello`): `GameplayAssets` includes the declared installation files in admission, including any listed DDS.
 **Unknown:** the smallest safe subset, whole-world/mod coverage and VPS acceptance.
 
 ## Dedicated executable
@@ -82,8 +80,7 @@ currently manual; immutable checkpoint directories accumulate.
 
 Profiles contain endpoint, account/token, expected Hello, rules and explicit relative
 `GameplayAssets`. Both executables call `ServerCompatibility.CreateHello` against their own installation.
-The default hashes database load order and all database bytes; optional paths add selected gameplay assets.
-This intentionally avoids a whole-install scan and does not prove mesh/navigation/animation asset parity.
+See [networking](networking.md) for the content included in admission. Explicit assets are resolved from the installation without mod rebinds.
 The required shared build identity is recorded in [networking](networking.md); it is a compatibility boundary, not a reproducible release fingerprint.
 
 **Observed** (implementation): `AllowDeviceRegistration` defaults to true. Compatible TLS clients may

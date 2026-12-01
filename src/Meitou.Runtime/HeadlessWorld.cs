@@ -26,23 +26,18 @@ namespace Meitou.Runtime;
 public sealed class HeadlessWorld : IDisposable
 {
     bool _disposed;
-    readonly LoadOrder _loadOrder;
     readonly GameInstall _install;
-    readonly IReadOnlySet<string>? _trustedCodeMods;
-    readonly IReadOnlyDictionary<string, Dictionary<string, string>>? _modSettings;
     readonly StandardSystemOptions _systemOptions;
     readonly GameplayRules? _gameplay;
-    HeadlessWorld(TerrainSource terrain, WorldContent content, WorldRuntime runtime, LoadOrder loadOrder, StandardSystemOptions systemOptions, ModHost? mods, GameInstall install, IReadOnlySet<string>? trustedCodeMods, IReadOnlyDictionary<string, Dictionary<string, string>>? modSettings, GameplayRules? gameplay)
+    HeadlessWorld(TerrainSource terrain, WorldContent content, WorldRuntime runtime, StandardSystemOptions systemOptions, ModHost? mods,
+        GameInstall install, GameplayRules? gameplay)
     {
         Terrain = terrain;
         Content = content;
         Runtime = runtime;
-        this._loadOrder = loadOrder;
         this._systemOptions = systemOptions;
         Mods = mods;
         this._install = install;
-        this._trustedCodeMods = trustedCodeMods;
-        this._modSettings = modSettings;
         this._gameplay = gameplay;
     }
 
@@ -60,7 +55,6 @@ public sealed class HeadlessWorld : IDisposable
     public CompatibilityHello CreateCompatibilityHello(string engineBuild, IReadOnlyDictionary<string, string> rules, IEnumerable<ContentFile> gameplayAssets)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var manifest = ContentManifest.ReadLoadOrder(_loadOrder, ServerCompatibility.GameplayEvidence(_install, gameplayAssets, _trustedCodeMods));
         var effective = rules.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         if (_gameplay is not null)
         {
@@ -70,7 +64,7 @@ public sealed class HeadlessWorld : IDisposable
                 effective.Add("gameplay/" + setting.Name, setting.Value.GetRawText());
         }
 
-        return new CompatibilityHello(CompatibilityHandshake.Protocol, engineBuild, ContentManifest.RulesDigest(ServerCompatibility.WithCodeSettings(effective, _install, _trustedCodeMods, _modSettings, Population.Db.CodeEdits)), manifest.Digest);
+        return ServerCompatibility.CreateBaseContentHello(_install, engineBuild, effective, gameplayAssets);
     }
 
     public WorldCheckpointCoordinator CreateCheckpointCoordinator(CheckpointStore store, LoadedSave? loaded = null)
@@ -90,11 +84,17 @@ public sealed class HeadlessWorld : IDisposable
         return coordinator.Restore(checkpoint, candidate, data => WithModFeeds(Content.BuildSystems(_systemOptions with { Environment = candidateWeather }, data, Mods).Systems, Mods), new SaveCaptureOptions { DataFiles = candidate.Db.Files, Levels = Content.Levels, Placements = Content.Levels?.Towns().ToArray() }, candidate.Appearances, deferPlayerRoles, _gameplay is null ? null : world => ApplyWorldRules(world, _gameplay));
     }
 
-    public static HeadlessWorld Open(GameInstall install, WorldSettings? settings = null, StandardSystemOptions? options = null, IReadOnlySet<string>? trustedCodeMods = null, IReadOnlyDictionary<string, Dictionary<string, string>>? modSettings = null, GameplayRules? gameplay = null, bool notifyReady = true)
+    /// <summary>
+    /// Opens the dedicated simulation. The server's trust set may contain <c>*</c> to allow every enabled code mod.
+    /// </summary>
+    public static HeadlessWorld Open(GameInstall install, WorldSettings? settings = null, StandardSystemOptions? options = null,
+        IReadOnlySet<string>? trustedCodeMods = null, IReadOnlyDictionary<string, Dictionary<string, string>>? modSettings = null,
+        GameplayRules? gameplay = null, bool notifyReady = true)
     {
         HeightmapRepair.Configure(install, gameplay?.GroundRepair ?? true);
-        var order = LoadOrder.FromInstall(install);
-        var allowed = trustedCodeMods ?? new HashSet<string>(StringComparer.Ordinal);
+        var allowed = trustedCodeMods?.Contains("*") == true
+            ? ModList.ReadEnabled(install).ToHashSet(StringComparer.Ordinal)
+            : trustedCodeMods ?? new HashSet<string>(StringComparer.Ordinal);
         var dataPhase = new ModDataPhase(install, allowed, ModHost.RunningVersion());
         var db = dataPhase.LoadData();
         var levels = WorldLevelData.Load(install, includeInteriors: true);
@@ -135,7 +135,7 @@ public sealed class HeadlessWorld : IDisposable
             var mods = dataPhase.Mods;
             if (mods is null) mods = ModHost.Load(modOptions);
             else mods.Start(modOptions);
-            if (mods.Refused.Keys.Any(name => trustedCodeMods?.Contains(name) == true))
+            if (mods.Refused.Keys.Any(allowed.Contains))
                 throw new InvalidDataException("A trusted authoritative code mod failed to initialize.");
             var weather = SimulationWeather.Load(install, db, terrain.HeightAt);
             var ruleOptions = gameplay is null ? options : ConfigureGameplay(options, gameplay, content);
@@ -164,7 +164,7 @@ public sealed class HeadlessWorld : IDisposable
             if (gameplay is not null)
                 ApplyWorldRules(runtime.World, gameplay);
             if (notifyReady) mods.TellReady(runtime.World, new WorldStart(WorldStartKind.NewGame));
-            return new HeadlessWorld(terrain, content, runtime, order, configured, mods, install, trustedCodeMods, modSettings, gameplay);
+            return new HeadlessWorld(terrain, content, runtime, configured, mods, install, gameplay);
         }
         catch
         {

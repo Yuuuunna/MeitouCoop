@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Meitou.Content;
-using Meitou.Connections;
 using Meitou.Game.Host;
 using Meitou.Data;
 using Meitou.Networking;
@@ -27,16 +26,10 @@ internal static class OnlineBootstrap
 
         bool device = !profileFile.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
         dataPhase ??= GameMods.CreateDataPhase(install, UserConfig.Load());
-        // Enumerated only after public discovery (or the private profile) supplies the server manifest.
-        IEnumerable<string> CodeEdits()
-        {
-            token.ThrowIfCancellationRequested();
-            foreach (string fingerprint in dataPhase.LoadData().CodeEdits) yield return fingerprint;
-        }
-        var (profile, hello) = await PrepareConnectionAsync(install, profileFile, device, token, CodeEdits()).ConfigureAwait(false);
+        var (profile, hello) = await PrepareConnectionAsync(install, profileFile, device, token).ConfigureAwait(false);
         if (device) profileFile = DeviceJournalPath(profile);
 
-        Console.WriteLine("Online: checking local content and loading the compatible database...");
+        Console.WriteLine("Online: loading the local database...");
         token.ThrowIfCancellationRequested();
         var database = dataPhase.LoadData();
         token.ThrowIfCancellationRequested();
@@ -62,23 +55,19 @@ internal static class OnlineBootstrap
     }
 
     /// <summary>
-    /// Uses the same effective code permissions for public discovery and final compatibility, including isolated launcher profiles.
+    /// Checks the base game and explicit gameplay files against the discovered or saved server profile.
     /// </summary>
     internal static async Task<(ServerConnectionProfile Profile, CompatibilityHello Hello)> PrepareConnectionAsync(GameInstall install,
-        string profileFile, bool device, CancellationToken token, IEnumerable<string>? codeEdits = null)
+        string profileFile, bool device, CancellationToken token)
     {
-        var userConfig = UserConfig.Load();
-        var modProfile = ServerModProfile.FromEnvironment();
-        var trusted = (modProfile?.TrustedCodeMods ?? [.. userConfig.TrustedCodeMods]).ToHashSet(StringComparer.Ordinal);
-        var modSettings = modProfile?.ModSettings ?? userConfig.ModSettings;
         var profile = device
-            ? await DeviceConnection.PrepareAsync(install, profileFile, token, trustedCodeMods: trusted, modSettings: modSettings, codeEdits: codeEdits).ConfigureAwait(false)
+            ? await DeviceConnection.PrepareAsync(install, profileFile, token).ConfigureAwait(false)
             : ServerConnectionProfile.Read(profileFile);
         token.ThrowIfCancellationRequested();
-        var hello = ServerCompatibility.CreateHello(install, ServerCompatibility.EngineBuild, profile.Rules, profile.GameplayAssets, trusted, modSettings, codeEdits);
+        var hello = ServerCompatibility.CreateHello(install, ServerCompatibility.EngineBuild, profile.Rules, profile.GameplayAssets);
         var compatibility = new CompatibilityHandshake(hello).Receive(profile.Hello);
         if (compatibility != CompatibilityFailure.None)
-            throw new InvalidDataException($"Connection profile does not match this client's local {compatibility}; check the install, mod order and server profile.");
+            throw new InvalidDataException($"Connection profile does not match this client's local {compatibility}; check the installation and server profile.");
 
         return (profile, hello);
     }

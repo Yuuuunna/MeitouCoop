@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using Meitou.Content;
-using Meitou.Modding;
 using Meitou.Data.Gameplay;
 using Meitou.Networking;
 using Meitou.Networking.VNext;
@@ -75,24 +74,20 @@ static class Program
             if (config.ModsCfg is not null)
                 ModList.UseModsCfg(config.ModsCfg);
             config = config.AdoptBuiltIns(install, configFile);
-            var rules = ServerCompatibility.WithCodeSettings(config.Rules(), install, config.TrustedCodeMods.ToHashSet(StringComparer.Ordinal), config.ModSettings);
-            CompatibilityHello hello;
+            var trustedCodeMods = config.TrustedCodeMods.ToHashSet(StringComparer.Ordinal);
             var accounts = new TokenAccountStore(Path.Combine(config.DataDirectory, "accounts.json"));
             if (accountName is not null)
             {
-                var dataPhase = new ModDataPhase(install, config.TrustedCodeMods.ToHashSet(StringComparer.Ordinal), ModHost.RunningVersion());
-                var db = dataPhase.LoadData();
-                rules = ServerCompatibility.WithCodeSettings(rules, install, config.TrustedCodeMods.ToHashSet(StringComparer.Ordinal), config.ModSettings, db.CodeEdits);
-                hello = ServerCompatibility.CreateHello(install, ServerCompatibility.EngineBuild, rules, config.GameplayAssets,
-                    config.TrustedCodeMods.ToHashSet(StringComparer.Ordinal), config.ModSettings, db.CodeEdits);
+                var profileRules = config.Rules();
+                var profileHello = ServerCompatibility.CreateHello(install, ServerCompatibility.EngineBuild, profileRules, config.GameplayAssets);
                 if (output is not null && File.Exists(Path.GetFullPath(output)))
                     throw new IOException("Connection output already exists; use another --output path.");
                 var issued = accounts.Create(accountName);
                 string path = output is null ? Path.Combine(config.DataDirectory, "connections", issued.Account.ToString("N") + ".json") : Path.GetFullPath(output);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                var profile = new ServerConnectionProfile(config.AdvertisedHost, config.Port, issued.Account, issued.Token, hello)
+                var profile = new ServerConnectionProfile(config.AdvertisedHost, config.Port, issued.Account, issued.Token, profileHello)
                 {
-                    Rules = rules,
+                    Rules = profileRules,
                     GameplayAssets = config.GameplayAssets
                 };
                 if (File.Exists(path))
@@ -106,7 +101,9 @@ static class Program
 
             using var instance = new FileStream(Path.Combine(config.DataDirectory, "server.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             Console.WriteLine("Loading headless world; this may take several minutes.");
-            using var host = HeadlessWorld.Open(install, new WorldSettings { Seed = config.WorldSeed, Threads = config.SimulationThreads, PublishSnapshots = false, }, trustedCodeMods: config.TrustedCodeMods.ToHashSet(StringComparer.Ordinal), modSettings: config.ModSettings, gameplay: config.Gameplay, notifyReady: false);
+            using var host = HeadlessWorld.Open(install,
+                new WorldSettings { Seed = config.WorldSeed, Threads = config.SimulationThreads, PublishSnapshots = false },
+                trustedCodeMods: trustedCodeMods, modSettings: config.ModSettings, gameplay: config.Gameplay, notifyReady: false);
             host.Population.Relations.PlayerFaction = -1;
             var store = new CheckpointStore(Path.Combine(config.DataDirectory, "world"));
             var checkpoints = host.CreateCheckpointCoordinator(store);
@@ -122,9 +119,9 @@ static class Program
             else if (host.Mods is { } mods) mods.TellReady(host.World, new WorldStart(WorldStartKind.NewGame));
             else host.World.TellReady(new WorldStart(WorldStartKind.NewGame));
 
-            rules = ServerCompatibility.WithCodeSettings(config.Rules(GameplayRules.Capture(host.World)), install, config.TrustedCodeMods.ToHashSet(StringComparer.Ordinal), config.ModSettings, host.Population.Db.CodeEdits);
+            var rules = config.Rules(GameplayRules.Capture(host.World));
             host.World.ObserveLatency(Meitou.Diagnostics.LatencyTrace.Sink);
-            hello = ServerCompatibility.CreateHello(install, ServerCompatibility.EngineBuild, rules, config.GameplayAssets, config.TrustedCodeMods.ToHashSet(StringComparer.Ordinal), config.ModSettings, host.Population.Db.CodeEdits);
+            var hello = ServerCompatibility.CreateHello(install, ServerCompatibility.EngineBuild, rules, config.GameplayAssets);
             host.Population.Relations.PlayerFaction = -1;
             var starts = NewGameStart.LoadAll(host.Population.Db);
             var start = NewGameStart.Find(starts, config.DefaultStart) ?? throw new InvalidDataException("Configured default start was not found.");
@@ -150,7 +147,7 @@ static class Program
             await using var listener = new QuicGameServer(address, native.Directory, native.ShimSha256, Path.Combine(config.DataDirectory, "server.pfx"), handler, config.MaximumPlayers);
             Console.WriteLine("Preparing enabled mod downloads.");
             using var modPackage = ServerModPackage.Create(install, Path.Combine(config.DataDirectory, "mod-downloads"), config.ShareMods,
-                config.TrustedCodeMods.ToHashSet(StringComparer.Ordinal), config.ModSettings);
+                trustedCodeMods, config.ModSettings);
             await using var discovery = new TcpDiscoveryServer(address, certificate,
                 new(hello, rules.ToDictionary(), config.GameplayAssets, config.AllowDeviceRegistration), mods: modPackage);
             using var stop = new CancellationTokenSource();
@@ -163,7 +160,7 @@ static class Program
             };
             Console.CancelKeyPress += cancel;
             Console.WriteLine($"Listening on {listener.Endpoint} (QUIC/UDP game, TCP public discovery); maximum {config.MaximumPlayers} connections. Enter help for console commands.");
-            Console.WriteLine("Compatibility covers database merge order and " + config.GameplayAssets.Length + " configured gameplay assets.");
+            Console.WriteLine("Compatibility covers the base database and " + config.GameplayAssets.Length + " configured gameplay assets.");
             using var saves = new SemaphoreSlim(1, 1);
             async Task Save()
             {

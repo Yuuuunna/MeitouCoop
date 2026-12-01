@@ -4,15 +4,14 @@ Engine contracts for compatibility, authority, recipient privacy and the client 
 wire, transport lanes, replication format and acceptance gates are specified in
 [networking-next](networking-next.md). Current source implements that integration; release acceptance remains pending.
 
-Compatibility checks carry application protocol, engine/build identity, authoritative rules and the ordered
-content manifest. The manifest uses normalized logical keys, content kind, byte length and SHA-256; it never
-contains local paths. Reordering database entries or changing bytes changes the digest. Hosts include the
-gameplay assets needed for simulation parity; matching database hashes alone do not prove asset coverage.
-Rules digests retain exact authoritative values. A hash does not prove honest client attestation.
+Compatibility checks cover the protocol, engine build, authoritative rules, original database files and explicit `GameplayAssets`.
+The content manifest hashes their ordered logical keys, content kind, byte length and SHA-256. Endpoints can load different mods.
+Mod order, RE_Kenshi rebinds, code-mod settings and code data edits are outside admission. The operator supplies any assets or records clients
+need to decode and present server state through [mod synchronization](mod-sync.md) or manual deployment.
 `NetworkingCompatibilityTests` verifies content/order/rule changes, normalization and mismatch handling.
 
 **Observed** (source): `ServerCompatibility.EngineBuild` is the shared client/server identity for the integrated upstream rules.
-The current identity is `meitou-upstream-1f7d6769-authority-3`; both endpoints require lasting-character IDs, tag heights, resolved mod tints,
+The current identity is `meitou-upstream-02577676-authority-2`; both endpoints require lasting-character IDs, tag heights, resolved mod tints,
 named mod sounds, cage-click commands, item-tag digests, compressed JSON component envelopes,
 experience rules, corpse-machine sound metadata, sparse binary ragdoll poses, shared authority visuals, counted stack lifts,
 shown-machine hints, turret-shot sound selection, shared item-tag definitions, trail/tint/pulse/audio state and portable WAV playback identities,
@@ -74,11 +73,7 @@ rewritten by a client's source. This interface does not broadcast private charac
 two characters and two display places keep separate answers, source refresh sends no Name/RecordId/LastingId component, withdrawal fences
 an older baseline, and assigning an idle or working smith its first ID refreshes the name without requiring an explicit text refresh.
 
-Trusted code-mod data phases run before derived game content. Both endpoints independently fingerprint the actual merged-record edits
-under `code-data/*`; copying the server's rule strings cannot substitute for running the locally trusted phase. The client reuses the
-same edited database for admission, the view codec and rendering. The content manifest includes enabled `RE_Kenshi.json` files, the
-resolved targets of their final file rebinds and redirected explicit gameplay assets. Hidden or missing rebind targets carry a stable
-marker distinct from an empty file. Logical keys never carry local absolute paths; these checks load no native RE_Kenshi plugins.
+Trusted code-mod data phases run before derived game content. The client reuses its edited database for the view codec and rendering.
 
 **Observed** (source): `SquadXp`, `OthersXp` and `BagSearchFix` are authoritative gameplay rules, included in compatibility and the
 recipient projection. XP classification covers every player faction. Headless and graphical hosts share the built-in XP-mod adoption
@@ -135,8 +130,8 @@ remains coherent until the latest capture is due; new entities and visibility/te
 slow dynamic readings, and short changing tooltips retain their normal cadence.
 
 `BoneMeshes` is public only for observable characters and sends bounded asset/bone references and local transforms, not mesh data or
-per-frame bone matrices. Baselines, changes and removal use the existing lifecycle/revision ledger. Matching content/code manifests supply
-both endpoints' definitions; clients do not run authoritative mod systems to reconstruct state. Cosmetic meters/attachments remain unsaved,
+per-frame bone matrices. Baselines, changes and removal use the existing lifecycle/revision ledger. Clients resolve the referenced local assets
+and receive authoritative mod state. Cosmetic meters/attachments remain unsaved,
 while custom skill levels use upstream STATS persistence and temporary modifiers retain their mod-sidecar restoration contract.
 
 `InspectedLevelPower` is one nullable binary component for a known, observable building. Static level lights with no machine/fixture entry
