@@ -8,7 +8,7 @@ using Meitou.Simulation;
 namespace Meitou.Tests.Navigation;
 
 /// <summary>
-/// The navmesh pipeline on The Hub (zones 20.32 and 21.32) against the Kenshi install.
+/// The navmesh pipeline on The Hub (zones 20.32 and 21.32) using the base game's records.
 /// </summary>
 [Slow]
 [Collection(InstallNavmeshCollection.Name)]
@@ -25,8 +25,8 @@ public class HubNavmeshTests
     public void The_hub_paths_keep_their_exact_points()
     {
         Assert.SkipWhen(InstallData.Install is null, "Kenshi install not found");
-        var west = InstallNavmesh.Zone(West).Full;
-        var east = InstallNavmesh.Zone(East).Full;
+        var west = InstallNavmesh.BaseGameZone(West).Full;
+        var east = InstallNavmesh.BaseGameZone(East).Full;
         var doors = new NavDoors();
         var house = new NavQuery(NavWorld.Empty.With(west.WithoutPruned()), doors);
         var street = new Vector3(-51290, 1566, 2625);
@@ -58,7 +58,7 @@ public class HubNavmeshTests
     public void A_polygon_over_a_hollow_reads_the_ground_not_its_plane()
     {
         Assert.SkipWhen(InstallData.Install is null, "Kenshi install not found");
-        Assert.True(InstallNavmesh.Zone(West).Full.TryHighestAt(-50695, 807, out float height));
+        Assert.True(InstallNavmesh.BaseGameZone(West).Full.TryHighestAt(-50695, 807, out float height));
         Assert.InRange(height, 1242, 1251);
     }
 }

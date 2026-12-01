@@ -1,4 +1,5 @@
 using System.Numerics;
+using Meitou.Data;
 using Meitou.Data.World;
 using Meitou.Simulation.Navigation;
 
@@ -62,9 +63,9 @@ static class InstallNavmesh
     static readonly Lock Gate = new();
 
     /// <summary>
-    /// The built zones of <see cref="SharedZones"/>.
+    /// The built zones of <see cref="SharedZones"/>, keyed by the database used to build them.
     /// </summary>
-    static readonly Dictionary<ZoneCoordinate, BuiltZoneNav> Cache = [];
+    static readonly Dictionary<(ZoneCoordinate Zone, GameDatabase Database), BuiltZoneNav> Cache = [];
 
     /// <summary>
     /// Zones read by more than one test class in <see cref="InstallNavmeshCollection"/>; one-off zones are built on demand and left to the GC.
@@ -103,28 +104,44 @@ static class InstallNavmesh
     /// <summary>
     /// Opens a gatherer against the install's shared load order, interior level data and collision cache.
     /// </summary>
-    public static ZoneGeometryGatherer Gatherer() =>
-        new(InstallData.Install!, InstallData.FullLoadOrder!, InstallData.LevelsWithInteriors!, Collisions);
+    public static ZoneGeometryGatherer Gatherer() => Gatherer(InstallData.FullLoadOrder!);
 
     /// <summary>
-    /// Returns the full navmesh (with interiors) for <paramref name="zone"/>, caching zones shared by multiple test classes.
+    /// Returns the navmesh with interiors using the install's load order, including its enabled mods.
     /// </summary>
-    public static BuiltZoneNav Zone(ZoneCoordinate zone)
+    public static BuiltZoneNav Zone(ZoneCoordinate zone) => Zone(zone, InstallData.FullLoadOrder!);
+
+    /// <summary>
+    /// Returns the navmesh with interiors using the base game's records for tests pinned to the original content.
+    /// </summary>
+    public static BuiltZoneNav BaseGameZone(ZoneCoordinate zone) => Zone(zone, InstallData.BaseGame!);
+
+    /// <summary>
+    /// Builds or retrieves the zone's mesh for the requested database.
+    /// </summary>
+    static BuiltZoneNav Zone(ZoneCoordinate zone, GameDatabase database)
     {
         lock (Gate)
         {
-            if (Cache.TryGetValue(zone, out var cached)) return cached;
+            var key = (zone, database);
+            if (Cache.TryGetValue(key, out var cached)) return cached;
 
-            using var gatherer = Gatherer();
+            using var gatherer = Gatherer(database);
             var g = gatherer.Gather(zone);
             var full = NavMeshPipeline.BuildZone(gatherer, g, Settings, out _, out var inner, interiors: true);
             var built = new BuiltZoneNav(full, inner, g.ZoneMin, g.ZoneMax);
 
-            if (SharedZones.Contains(zone)) Cache[zone] = built;
+            if (SharedZones.Contains(zone)) Cache[key] = built;
 
             return built;
         }
     }
+
+    /// <summary>
+    /// Opens a gatherer with the requested database and shared world levels and collision cache.
+    /// </summary>
+    static ZoneGeometryGatherer Gatherer(GameDatabase database) =>
+        new(InstallData.Install!, database, InstallData.LevelsWithInteriors!, Collisions);
 
     /// <summary>
     /// Clears cached zone meshes and collision shapes once the navmesh collection finishes.
