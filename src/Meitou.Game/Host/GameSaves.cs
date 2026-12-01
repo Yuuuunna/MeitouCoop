@@ -820,6 +820,7 @@ sealed class GameSaves(GameHost host)
             AnimationBlendRate = host.PopData!.Bodies.Constants.AnimationBlendRate,
             Ragdolls = host.CharacterRigs,
             RagdollEnvironment = host.RagdollGeometry,
+            GroundTypes = new HostGroundTypes(host, (data ?? host.PopData!).Db),
             Extensions = host.Modding.Mods?.Simulation,
         }, data ?? host.PopData);
 

@@ -154,7 +154,7 @@ When an option maps to a settings row, it overrides that setting for the current
 | `--yaw <deg>` / `--pitch <deg>` | degrees | `30` / `35` | Starting camera heading and pitch above the horizon. |
 | `--distance <u>` | units | matches radius | Camera boom distance. |
 | `--fly-to <x>,<z>` | world X,Z | | With `--screenshot`: moves the camera to `(x, z)` before capturing. |
-| `--windowed` | | off (fullscreen) | Opens a bordered window (maximized unless `--size` is given). |
+| `--windowed` | | off (fullscreen) | Opens a bordered window (at `--size`, else the Resolution setting, else maximized). |
 | `--hidden-window` | | off | Creates an invisible window (implies `--windowed`) for unattended runs like `--play-bench`. Renders and presents normally. |
 | `--headless` | | off | Runs without a window, swapchain, or audio, rendering offscreen at `--size` (default `1920x1080`, 30 FPS unless `--fps-limit` is set). Designed for the agent channel. Also enabled by `MEITOU_HEADLESS=1`. |
 | `--gpu <n or name>` | number in log.txt's `gpu` list, or a part of the name | the Graphics card setting | Draws on that Vulkan device for this run; a missing or unusable one falls back to the best ([native renderer](renderer-native.md#which-gpu)). |
@@ -217,7 +217,7 @@ When an option maps to a settings row, it overrides that setting for the current
 | `--distant-range <zones>` | zones | `10` | How far distant towns render (`0` disables them). |
 | `--impostor-budget <MB>` | MB | 8% VRAM (5% integrated), `48` to `1024` | VRAM cap for resident impostor atlases (World > Far impostors, `0..2048` MB in 16 MB steps; `0` = auto, live). |
 | `--no-load-cache` | | off | Skips reading and writing load caches (foliage layouts, character LODs, world colour map, terrain colour tiles). |
-| `--cache-root <dir>` | folder | `%LOCALAPPDATA%\Meitou` | Moves all derived caches (LODs, impostors, shaders, pipelines, terrain tiles, navmesh, audio codebooks, item icons) into this directory. Settings, saves, and photo presets stay put. Individual `MEITOU_*_CACHE` variables still take precedence. |
+| `--cache-root <dir>` | folder | the data folder (`MEITOU_DATA_DIR`) | Moves all derived caches (LODs, impostors, shaders, pipelines, terrain tiles, navmesh, audio codebooks, item icons) into this directory. Settings, saves, and photo presets stay put. Individual `MEITOU_*_CACHE` variables still take precedence. |
 | `--low-end` | | off | Low-end PC preset: short draw distances, no GI/shadows/reflections/AO/relief/light shafts/AA, `0.83` render scale, sparse grass and particles, simple terrain shading, and Faithful UI/main menu (leaves saved settings untouched). Flags placed after it override graphics options. |
 | `--benchmark-baseline` | | off | Locked Vulkan benchmark configuration: `1920x1080` window (implies `--windowed`, later `--size` overrides), Medium tier, no GI (no ray queries), no ground parallax or tessellation, no upscaler, SMAA at native scale. Ignores and preserves saved settings. Later graphics flags are ignored in the game (honored in the viewer). Vulkan only (Metal applies saved settings over it). |
 
@@ -360,6 +360,7 @@ Internal tools with no separate user docs:
 | `MEITOU_DIAG_NO_GROW` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: diagnostic (issue #319) - prevents terrain layer arrays and grass buffers from growing. |
 | `MEITOU_DIAG_FAULT` | `src/Meitou.Game/Rendering/Gpu/Core/DeviceFault.cs` | `1`: diagnostic (issue #319) - tracks GPU addresses (`VK_EXT_device_address_binding_report`) and pass markers for device-lost crash reports, and logs freed character texture accesses (`diagnostic #319:`). |
 | `MEITOU_VRAM_GUARD` | `src/Meitou.Game/Rendering/Frame/WorldGpuBuilder.cs`, `MetalGameLoop.cs` | `0`: disables the VRAM pressure guard (enabled by default). |
+| `MEITOU_DATA_DIR` | `src/Meitou.Core/Content/DataFolder.cs` | Meitou's data folder: saves, photo presets, camera shots and the caches (default `%LOCALAPPDATA%\Meitou`); the launcher sets it to the install folder ([launcher](launcher.md#data-folder)). Ignored unless a fully qualified path. |
 | `MEITOU_OBJECT_LOD_CACHE` | `src/Meitou.Game/Rendering/Objects/ObjectLodGen.cs` | Custom folder for the object LOD cache (default under `%LOCALAPPDATA%\Meitou`). |
 | `MEITOU_CHARACTER_LOD_CACHE` | `src/Meitou.Game/Rendering/Characters/CharacterContent.cs` | Custom folder for the character LOD cache. |
 | `MEITOU_IMPOSTOR_CACHE` | `src/Meitou.Game/Rendering/Impostors/ImpostorCache.cs` | Custom folder for the impostor cache. |

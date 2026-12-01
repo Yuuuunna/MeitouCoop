@@ -413,6 +413,8 @@ sealed partial class GameHost
         _sentFocus = false;
         SendFocus();
         SendView();
+        Session.StorageLevelsApply = Player.UiMode == Data.Ui.UiMode.Meitou;
+        LocalSession.World.StorageLevelsApply = LocalSession.StorageLevelsApply;
         LocalSession.SynchronizeWorld();
         LocalSession.World.RunTick();
         LocalSession.SynchronizeWorld();

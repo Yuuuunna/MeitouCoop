@@ -143,6 +143,12 @@ sealed class TurretManning
     #region Manning
 
     /// <summary>
+    /// A character keeps its <see cref="CharacterCold.TurretHand"/> while its mover runs no faster than this (6, <c>DAT_141693f2c</c>, the
+    /// character update <c>FUN_1405ccd90</c>, <b>Verified</b>).
+    /// </summary>
+    const float HandKeptBelow = 6;
+
+    /// <summary>
     /// The towns' turret buildings by key with their site index, for a player gunner at a town turret (null: build it again).
     /// </summary>
     Dictionary<string, (int Site, TownBuilding Building)>? _townTurrets;
@@ -158,7 +164,13 @@ sealed class TurretManning
     /// turret's state is made).
     /// </summary>
     readonly record struct Post(string Key, string BuildingId, Vector3 Position, float Yaw, float Efficiency, float DamageMult, int Site = -1,
-        string? MountedOn = null);
+        string? MountedOn = null)
+    {
+        /// <summary>
+        /// The turret moves with what carries it (a carrier seat's): its state takes the post's place and facing each tick.
+        /// </summary>
+        public bool Moves { get; init; }
+    }
 
     /// <summary>
     /// The turret a character mans now, or null. Any gunner must be awake, free (not fighting, carrying, carried or caged) and have a working arm
@@ -170,10 +182,23 @@ sealed class TurretManning
     /// </summary>
     Post? Manning(World world, int i, CharacterCold cold)
     {
+        if (TurretGuns is null) return null;
+        if (cold.CarriedTurret is { } carried) return CarriedPost(carried, cold);
         if (TurretGuns is not { } catalog || !MayHavePost(world, i, cold) || !CanMan(cold)) return null;
         if (cold.IsPlayer) return PlayerPost(world, catalog, i, cold) ?? GuardPost(world, catalog, i, cold);
 
         return NpcPost(world, catalog, i, cold);
+    }
+
+    /// <summary>
+    /// The turret a mod has a character man (Meitou, <see cref="Carriers.CarriedTurret"/>): where its mod has it this tick, efficiency 1 (it
+    /// needs no power); its gunner must be awake with a working arm, and may be in a fight (it is the gunner).
+    /// </summary>
+    static Post? CarriedPost(Carriers.CarriedTurret turret, CharacterCold cold)
+    {
+        if (cold.Medical is not { Incapacitated: false } medical || !(medical.ArmWorks(left: false) || medical.ArmWorks(left: true))) return null;
+
+        return new Post(turret.Key, turret.Building, turret.Position, turret.Yaw, 1, 1) { Moves = true };
     }
 
     /// <summary>
@@ -370,6 +395,7 @@ sealed class TurretManning
         if (cold is null) return;
 
         cold.Gunning = null;
+        if (table.Previous[i].Velocity.Length() > HandKeptBelow) cold.TurretHand = null;
         if (!table.Next[i].Alive || Manning(world, i, cold) is not { } post) return;
 
         if (!_turrets.TryGetValue(post.Key, out var t))
@@ -381,6 +407,9 @@ sealed class TurretManning
             t.Loaded = SavedShots(world, post.Key, gun);
         }
 
+        // A carrier seat's turret moves with its carrier (its post is where the carrier has it now).
+        if (post.Moves) (t.Position, t.Yaw) = (post.Position, post.Yaw);
+
         // One gunner a turret (max operators 1): the lowest slot.
         if (t.Manned) return;
 
@@ -388,6 +417,7 @@ sealed class TurretManning
         t.Efficiency = post.Efficiency;
         t.DamageMult = post.DamageMult;
         cold.Gunning = post.Key;
+        cold.TurretHand = post.Key;
 
         // Manning sets Character +0x198 to Turrets (11) every update (Task_UseTurret FUN_1403474f0), an NPC gunner's too: the HUD's Current
         // Skill line.
@@ -423,14 +453,14 @@ internal sealed class TurretState(string key, TurretGun gun, Vector3 position, f
     public readonly TurretGun Gun = gun;
 
     /// <summary>
-    /// Where the building stands.
+    /// Where the building stands (moved with a carrier carrying it, docs/modding.md "Carriers").
     /// </summary>
-    public readonly Vector3 Position = position;
+    public Vector3 Position = position;
 
     /// <summary>
     /// The building's facing (radians).
     /// </summary>
-    public readonly float Yaw = yaw;
+    public float Yaw = yaw;
 
     /// <summary>
     /// The <see cref="TurretFormulas.MountFactor"/> of the wall it stands on.

@@ -243,6 +243,13 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     internal sealed record Choice(Func<IReadOnlyList<string>> Options, Func<int> Current, Action<int> Choose);
 
     /// <summary>
+    /// The host's side of the Full screen and Resolution rows: the screen modes it offers, the window's mode now (an index into them) and the
+    /// choice of one, the monitor's video mode sizes, and what follows a changed <see cref="UserConfig.Resolution"/>.
+    /// </summary>
+    internal sealed record ScreenModeHooks(Func<IReadOnlyList<string>> Modes, Func<int> Current, Action<int> Choose,
+        Func<IReadOnlyList<(int Width, int Height)>> Resolutions, Action ResolutionChanged);
+
+    /// <summary>
     /// A row of a page: its label and hint, and the slider, switch, drop-down, binding or action it edits (an action's button reads
     /// <paramref name="RunLabel"/>, the row's label without one), with how it is drawn.
     /// </summary>
@@ -468,6 +475,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     public Action? MonitorChanged { get; init; }
 
     /// <summary>
+    /// The Full screen and Resolution rows on a host that switches screen modes itself (the Vulkan game); null: full screen is the panel's switch.
+    /// </summary>
+    internal ScreenModeHooks? ScreenModeRows { get; init; }
+
+    /// <summary>
     /// The Graphics card row's choices: the names of the Vulkan devices the game can draw on (<see cref="Rendering.Gpu.Core.VulkanDevice.Candidates"/>);
     /// null on a host without that setting.
     /// </summary>
@@ -557,6 +569,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// Applies the builders' kept-materials fix (<see cref="UserConfig.FixKeepMaterials"/>).
     /// </summary>
     public Action<bool>? KeepMaterialsChanged { get; init; }
+
+    /// <summary>
+    /// Applies the covered-upgrade fix (<see cref="UserConfig.FixCoveredUpgrade"/>).
+    /// </summary>
+    public Action<bool>? CoveredUpgradeChanged { get; init; }
 
     /// <summary>
     /// Applies the freed-slave fix (<see cref="UserConfig.FixFreedSlaves"/>).
@@ -649,6 +666,17 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     public Action? AudioChanged { get; init; }
 
     /// <summary>
+    /// The Output device row's choices: the outputs the sound can play on (<see cref="Audio.AudioSystem.OutputDevices"/>); null or empty hides
+    /// the row (a host without sound).
+    /// </summary>
+    public Func<IReadOnlyList<string>>? AudioDevices { get; init; }
+
+    /// <summary>
+    /// Moves the sound to the newly chosen output (<see cref="UserConfig.AudioDevice"/>).
+    /// </summary>
+    public Action? AudioDeviceChanged { get; init; }
+
+    /// <summary>
     /// The registered settings; read each time the page is drawn, since mods load after the menu may be made.
     /// </summary>
     public Func<IReadOnlyList<ModSettingsGroup>> ModSettings { get; init; } = () => [];
@@ -684,6 +712,17 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// The Tick ahead row's choices.
     /// </summary>
     internal static readonly string[] TickAheadChoices = ["Faithful (in series)", "Meitou (when busy)", "Always on"];
+    /// <summary>
+    /// The Full screen row's hint on a host with screen modes (<see cref="ScreenModeRows"/>).
+    /// </summary>
+    internal const string ScreenModeHint =
+        "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: "
+            + "use it if borderless does not work for you.";
+    /// <summary>
+    /// The Resolution row's hint (<see cref="UserConfig.Resolution"/>).
+    /// </summary>
+    internal const string ResolutionHint =
+        "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode.";
     /// <summary>
     /// The Monitor row's name.
     /// </summary>
@@ -909,7 +948,13 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// Where a Display row comes on its page: its place in the catalogue. The Metal render scale row is the game's own (its choices are the
     /// preset row's), ordered as the launcher's <c>metalRenderScale</c>.
     /// </summary>
-    static int RowOrder(string key) => LauncherSchema.Order(key == MetalRenderScaleSlider ? "metalRenderScale" : key);
+    static int RowOrder(string key) => LauncherSchema.Order(key switch
+    {
+        MetalRenderScaleSlider => "metalRenderScale",
+        // Under Full screen (the sort keeps the order rows were added in): the launcher has no Resolution, it cannot list the monitor's modes.
+        "resolution" => "fullScreen",
+        _ => key,
+    });
 
     /// <summary>
     /// A Tab panel slider's row, as the launcher shows it: name, range, scale direction, value text and choices come from the catalogue
@@ -1241,6 +1286,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         var fps = LauncherSchema.Find("fpsLimit");
         result.Add(new(fps?.Name ?? "Frame limit", fps?.Description ?? "", Slider: fps is null ? frameLimit
             : frameLimit with { Min = fps.Min, Max = fps.Max, Text = fps.Text }, Raw: "fpsLimit"));
+        if (ScreenModeRows is { } screen) AddScreenModeRows(result, screen);
         if (MonitorNames is not null) result.Add(MonitorRow());
         if (GpuNames is not null) result.Add(GpuRow(GpuNames()));
         result.Add(new("World tick alongside drawing", TickAheadHint, Choice: new(() => TickAheadChoices, () => (int)Config.TickAhead,
@@ -1261,8 +1307,49 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     }
 
     /// <summary>
-    /// The Monitor row: Automatic, then the monitors there are now, by number and name.
+    /// The Full screen row (Window, Borderless, Exclusive) and the Resolution row under it, locked in borderless full screen, which keeps the
+    /// monitor's own mode.
     /// </summary>
+    void AddScreenModeRows(List<Entry> result, ScreenModeHooks screen)
+    {
+        result.Add(new("Full screen", ScreenModeHint, Choice: new(screen.Modes, screen.Current, screen.Choose), Raw: "fullScreen"));
+
+        var sizes = screen.Resolutions();
+        var options = new List<string> { "Automatic" };
+        foreach (var (width, height) in sizes) options.Add(Loc.Tr("{1} x {2}", width, height));
+
+        bool borderless = screen.Current() == (int)Rendering.Display.ScreenMode.Borderless;
+        var choice = new Choice(() => options, () => ResolutionIndex(sizes, Config.Resolution), i => ChooseResolution(screen, sizes, i));
+        result.Add(new("Resolution", ResolutionHint, Choice: choice, Raw: "resolution", Locked: borderless));
+    }
+
+    /// <summary>
+    /// The Resolution row's position for the saved size: its place among <paramref name="sizes"/> after Automatic; 0 (Automatic) when none is
+    /// saved or the monitor has no mode of that size.
+    /// </summary>
+    static int ResolutionIndex(IReadOnlyList<(int Width, int Height)> sizes, string? saved)
+    {
+        if (Rendering.Display.ScreenModes.Parse(saved) is not { } size) return 0;
+
+        for (int i = 0; i < sizes.Count; i++)
+        {
+            if (sizes[i] == (size.X, size.Y)) return i + 1;
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Saves the chosen resolution (0 Automatic) and has the host apply it.
+    /// </summary>
+    void ChooseResolution(ScreenModeHooks screen, IReadOnlyList<(int Width, int Height)> sizes, int index)
+    {
+        Config.Resolution = index <= 0 || index > sizes.Count
+            ? null
+            : Rendering.Display.ScreenModes.Format(sizes[index - 1].Width, sizes[index - 1].Height);
+        screen.ResolutionChanged();
+    }
+
     Entry MonitorRow()
     {
         var options = new List<string> { "Automatic" };
@@ -1908,6 +1995,8 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             FetchAllChanged?.Invoke(true);
             Config.FixKeepMaterials = true;
             KeepMaterialsChanged?.Invoke(true);
+            Config.FixCoveredUpgrade = true;
+            CoveredUpgradeChanged?.Invoke(true);
             Config.FixFreedSlaves = true;
             FreedSlavesChanged?.Invoke(true);
             Config.FixSleepersStay = true;
@@ -1922,7 +2011,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             OffscreenChanged?.Invoke();
         }
         Config.FixHeadTurnBack = false;
-        Config.FixArmourClipping = Rendering.Characters.ArmourClipFix.Enabled = false;
+        Config.FixArmourClipping = Rendering.Characters.ArmourClipFix.Enabled = true;
         Config.KeepInfoPanel = true;
         Player.FixLockpickLabel = Config.FixLockpickLabel = true;
         Player.FixDyingLabel = Config.FixDyingLabel = true;
@@ -2253,7 +2342,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         or "Holes and needles in the ground" or "Caged animals idle" or "Towns change far away"
         or "Raids keep their progress" or "Guards stop passing bodies" or "Knocked out stay" or "Talk across shop counters" or "Turret fire is a crime"
         or "Beds used as seats" or "Pick-up thefts from the owner" or "Guards give up lost suspects"
-        or "Max faction size" or "Max squad size" or "Max squads" or "Drop from loot";
+        or "Max faction size" or "Max squad size" or "Max squads" or "Drop from loot"
+        or "Shots into buildings" or "Builders name missing materials" or "Builders fetch all they need"
+        or "Builders keep what they fetch" or "Builders finish free upgrades" or "Freed slaves stay free"
+        or "Carried squad mates are put down" or "Sleepers stay in bed" or "Reorder research freely"
+        or "Animals eat severed limbs";
 
     /// <summary>
     /// Presents a server-owned row without mutation controls.

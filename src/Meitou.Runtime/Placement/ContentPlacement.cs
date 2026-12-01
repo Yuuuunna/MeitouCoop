@@ -28,9 +28,11 @@ internal sealed class ContentPlacement
     /// Immutable snap nodes in each host record's local space, including that record's scale.
     /// </summary>
     readonly Dictionary<string, IReadOnlyList<PlacedSnapNode>> _snapNodes = new(StringComparer.Ordinal);
-    public ContentPlacement(GameInstall install, GameDatabase db, PopulationData population, WorldLevelData? levels, BuildingFootprints footprints, Func<float, float, float> ground, Func<Vector3, bool> ready)
+    readonly Modding.ModHost? _mods;
+    public ContentPlacement(GameInstall install, GameDatabase db, PopulationData population, WorldLevelData? levels, BuildingFootprints footprints, Func<float, float, float> ground, Func<Vector3, bool> ready, Modding.ModHost? mods = null)
     {
         this._db = db;
+        _mods = mods;
         this._population = population;
         this._ground = ground;
         this._footprints = footprints;
@@ -54,7 +56,12 @@ internal sealed class ContentPlacement
                 _machines[id] = machine = _db.Find(id)is { } record ? MachineData.From(_db, record) : null;
             return PlacementRules.Readout(machine, _resources, position);
         },
+        Waive = _mods is { HasPlacementRules: true } waivers ? (q, failure) => waivers.WaivePlacement(Ask(q), failure) : null,
+        Refuse = _mods is { HasPlacementRules: true } refusers ? q => refusers.RefusePlacement(Ask(q)) : null,
     };
+
+    static Modding.PlacementAsk Ask(PlacementQuery q) =>
+        new(q.Building, q.Position, q.Yaw, q.On?.Building ?? q.SnappedOn?.Id, q.Floor, q.WallPiece) { Carrier = q.Carrier };
     IEnumerable<PlacedFootprint> Static(World world, Vector2 at, float radius)
     {
         foreach (var(building, footprint)in _levelBuildings.Value)

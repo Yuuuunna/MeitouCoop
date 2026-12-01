@@ -31,6 +31,9 @@ sealed class GameMods(GameHost host)
         ModRenderingBridge.UnmarkCharacterSurface = Meitou.Game.Rendering.Characters.CharacterSurfaceHooks.Unmark;
         ModRenderingBridge.FindCharacterSurface = id => Meitou.Game.Rendering.Characters.CharacterSurfaceHooks.Of(id) is { } hook
             ? new CharacterSurfaceAdapter(hook) : null;
+        ModRenderingBridge.CreateMeshHost = () => new GameModMeshHost();
+        ModRenderingBridge.CreateStreamHost = () => new GameModStreamHost();
+        ModRenderingBridge.CreateNavigationHost = () => new GameModNavigationHost();
     }
 
     sealed class CharacterSurfaceAdapter(Meitou.Game.Rendering.Characters.CharacterSurfaceHooks.Hook hook) : ICharacterSurfaceHandle
@@ -481,6 +484,7 @@ sealed class GameMods(GameHost host)
         if (Mods is null) return;
         Mods.RegisterUi((extension, folder, texts) => ui.RegisterUiExtension(extension, folder, texts));
         Mods.AttachInterface(new Game.Ui.PlayerModInterface(ui));
+        if (!Mods.Objects.IsEmpty) ui.ModObjects = Mods.Objects;
         if (Mods.ArrangesFactionList) ui.FactionWindow.ArrangeList = Mods.ArrangeFactionList;
         if (Mods.JobTypeTexts.Count > 0) ui.OrdersPanel.JobTypeTexts = Mods.JobTypeTexts;
         foreach (var notice in Mods.Notices) ui.Notice(notice, true);
@@ -735,7 +739,11 @@ sealed class GameMods(GameHost host)
 
         if (Mods is not { WantsFrames: true } mods) return;
 
-        mods.DeliverFrame(_frame ??= new ModFrame(new GameModFrameHost(host)));
+        if (mods.Meshes is GameModMeshHost meshes) meshes.Host ??= host;
+        if (mods.Navigation is GameModNavigationHost navigation) navigation.Host ??= host;
+        (_frame ??= new ModFrame(new GameModFrameHost(host))).Advance();
+        mods.DeliverFrame(_frame);
+        mods.Meshes.EndFrame();
     }
 
     /// <summary>
@@ -864,6 +872,33 @@ sealed class GameMods(GameHost host)
     /// The debug menu rows the mods registered, after the game's own.
     /// </summary>
     internal IReadOnlyList<ModDebugCommand> ModDebugRows => Mods?.DebugCommands ?? [];
+
+    /// <summary>
+    /// The dev console commands the mods registered.
+    /// </summary>
+    internal IReadOnlyList<ModConsoleCommand> ModConsoleCommands => Mods?.ConsoleCommands ?? [];
+
+    /// <summary>
+    /// A mod's console command: its handler with the words, the selection, the camera target and the snapshot; its return is printed, a throw shows
+    /// as an error line.
+    /// </summary>
+    internal void ModConsoleRun(ModConsoleCommand command, IReadOnlyList<string> words, Game.DevTools.DevConsole console)
+    {
+        var snapshot = host.Session.CurrentSnapshot;
+        var selected = snapshot.Characters.Where(c => c.Selected).Select(c => c.Id).ToArray();
+        var context = new ConsoleCommandContext(words, selected, host.Session.Camera.Current.Target, snapshot, host.Session.CommandTick,
+            SubmitModCommand);
+        try
+        {
+            if (command.Run(context) is { Length: > 0 } text) console.Print(text);
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"mod       {command.Owner}: console command '{command.Name}' failed: {e}");
+            Content.CodeModFaults.Tell(command.Owner, e);
+            console.Error($"{command.Owner}: {e.GetBaseException().Message}");
+        }
+    }
 
     /// <summary>
     /// The debug menu's rows: the game's labels, then the mods'.

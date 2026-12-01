@@ -1098,6 +1098,7 @@ public sealed partial class AiSystem
             if (table.Cold(s) is not { Ai: { } mind } character) continue;
             if (mind.Guard is { } kept && (!GuardsTurret(mind) || Gone(world, kept) || !GuardStillAllowed(world, character, kept)))
                 mind.Guard = null;
+            if (mind.Guard is { } moved) mind.Guard = Moved(world, moved);
 
             if (mind.GuardAsk is { } ask)
             {
@@ -1109,6 +1110,18 @@ public sealed partial class AiSystem
         }
 
         _guards = held;
+    }
+
+    /// <summary>
+    /// A held placed turret with its post where its building stands now (Meitou: a turret a carrier carries moves,
+    /// docs/modding.md "Carriers"); as it is when its building has not moved or is a town's.
+    /// </summary>
+    GuardTurret Moved(World world, GuardTurret turret)
+    {
+        if (turret.Building is not null || world.Buildings.Find(turret.Key) is not { } site) return turret;
+        if (site.Position == turret.Post.Position || Combat.PlacedTurrets.PostOf(data.Db, site) is not { } post) return turret;
+
+        return turret with { Post = post };
     }
 
     /// <summary>

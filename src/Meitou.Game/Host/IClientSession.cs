@@ -21,6 +21,11 @@ public interface IClientSession : IPlayerSession, IWorldPresentation
 
     double PresentationSeconds { get; }
 
+    /// <summary>
+    /// Whether the storages' own put and take levels apply in the local simulation; ignored on a remote session.
+    /// </summary>
+    bool StorageLevelsApply { get => true; set { } }
+
     event Action<ActionState>? Ticked;
     int Advance(double realSeconds);
     ActionState Tick();

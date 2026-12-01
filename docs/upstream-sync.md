@@ -1,12 +1,11 @@
 # 上游同步基准
 
-**Verified**（最终核对截止 2026-11-27 01:49，UTC+8；Git 提交区间及 GitHub 远端）：当前对齐
+**Verified**（最终核对截止 2026-12-01 UTC+8；Git 提交区间及 GitHub 远端）：当前对齐
 [VlcekM/MeitouClient](https://github.com/VlcekM/MeitouClient) 的
-[`1f7d6769deeb7dcb22e53105146f806fe59cc406`](https://github.com/VlcekM/MeitouClient/commit/1f7d6769deeb7dcb22e53105146f806fe59cc406)，
-提交时间为 2026-11-27 01:46:35（UTC+8）。相对 `e975a97d350bca4a62d9ed671c62a1c47619ae06`
-共 79 个提交，含 73 个非合并提交。
+[`025776760`](https://github.com/VlcekM/MeitouClient/commit/025776760)（含 `v0.25.0` 发布与启动器 `v1.24.0` 更新日志），
+相对上一同步基线 `05924da69735de1f6eeb9d5290396bd730b9248a` 共纳入 54 个非合并提交。
 
-**Observed**（当前实现）：客户端与服务器共同使用 `meitou-upstream-1f7d6769-authority-3`；旧构建拒绝准入，
+**Observed**（当前实现）：客户端与服务器共同使用 `meitou-upstream-02577676-authority-1`；旧构建拒绝准入，
 两端须同时更新。传输 framing 仍为 protocol 21。权限、接收者隔离和编码见[网络契约](networking.md)
 及 [wire 契约](networking-next.md)。
 
@@ -24,6 +23,9 @@
 | 流式导航 | 未加载区域请求保留已验证前缀；严格权威模式等待导航发布后继续原命令，旧 world incarnation 查询不能覆盖新世界的加载提示。 |
 | 战斗、逮捕与胜利事件 | 战斗 getter、原始武器技能、动物缩放、dodge、XP、隐匿与锁门伤害由服务器计算；胜利声音与对话沿现有可见事件通道同步。 |
 | 按角色及位置的显示名称 | 远程 UI 使用客户端数据及已同步 lasting ID，按角色／显示位置分别缓存；首次给 smith 分配 ID 会更新名字缓存。服务器已生成的提示、对话及商店文字保留既有文本发布语义。 |
+| Code Mod API v4（移动载具甲板／搭载建筑／乘客／视觉锚点） | 无头 `Meitou.Modding` 与图形端 `Meitou.Game/Mods` 解耦；字段 `1077`（`CarrierFloors` 二进制增量与 1mm/1e-4 静止抖动抑制）、键控字段 `1002`（`Buildings` 按站点 ID 独立差量与默认值省略）、角色二进制字段 `2095`（`Lean` 1B/17B）与 `2114`（`HeldBy` 1B/9B）、`ModVisuals` `1068` 的 `Tracked` 动态位姿增量（不重发字符串定义）及 `SceneLit` 同步；服务端 `WorldPlacement`／`ContentPlacement` 权威校验甲板开放状态、FloorNode 吸附及模组放置豁免／拒绝。 |
+| 小队标签危险告警与服务端规则 `CoveredUpgradeFix` | 角色二进制字段 `2115`（`Threatened` 1B）仅向成员阵营玩家投影，非成员 NPC 零流量；`CoveredUpgradeFix` 纳入权威 `GameplayRules`、存档恢复与远端只读设置，连同全部世界修复开关在 `HeadlessWorld` 同步生效。 |
+| 多阵营视野共享、工坊配方解锁与己方哨站覆盖 | `SharedSightings` 按派系隔离桶存储，制作工坊配方按工坊所属派系解锁过滤；己方哨站在 `TownsWithOutposts` 中覆盖较远城镇阻挡，同时不将其他玩家阵营哨站视为敌对 NPC 城镇阻挡。 |
 
 上游 AI 代理队长、医疗连续患者选择、生产、交易、存档、导航网格、CJK 字体、live portraits、模组物品图标、
 显存管理、天空云层、FSR、SMAA 查表／质量预设、编辑器、启动器及本地化更新已纳入。纯图形选项由客户端本地呈现；权威玩法结果继续通过

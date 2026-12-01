@@ -11,7 +11,7 @@ namespace Meitou.Game.Ui;
 sealed class ScreenRouter(PlayerInterface player)
 {
     /// <summary>
-    /// A faithful screen's event: its click sound, the inventory scroll bars, then the feature that owns the screen.
+    /// A faithful screen's event: its click sound, the inventory scroll bars and the lists' own, then the feature that owns the screen.
     /// </summary>
     internal void FaithfulAction(MyGuiEvent e)
     {
@@ -32,11 +32,14 @@ sealed class ScreenRouter(PlayerInterface player)
             return;
         }
 
+        if (player.ScrollBars.ListScrollAction(e.Action)) return;
+
         if (e.Screen == "editor") player.CharacterEditor.EditorAction(e);
         else if (e.Screen == "file") player.CharacterEditor.Files.FileDialogAction(e);
         else if (e.Screen == FeedbackPanel.FeedbackScreen) player.FeedbackPanel.FeedbackFormAction(e);
         else if (e.Screen == DebugCharactersLayout.Screen) player.CharactersWindow.Action(e);
         else if (e.Screen == DebugItemsLayout.Screen) player.ItemsWindow.Action(e);
+        else if (player.ModWindows.Action(e)) { }
         else if (e.Screen == Modding.LuaHudOverlay.ScreenId) player.LuaHudEvent?.Invoke(e);
         else if (player.Frontend.HandleFrontendAction(e)) player.UpdateMenuPause();
         else if (e.Screen == "stats" && e.Action == "select") player.StatsWindow.SelectedStat = e.Text;
@@ -115,6 +118,8 @@ sealed class ScreenRouter(PlayerInterface player)
             player.ItemsWindow.Bind(b);
             return b;
         }
+
+        if (player.ModWindows.Bind(id, b)) return b;
 
         if (id == Modding.LuaHudOverlay.ScreenId && player.LuaHudBind is { } bindLua)
         {

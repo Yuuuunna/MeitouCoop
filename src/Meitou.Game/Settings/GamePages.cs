@@ -19,6 +19,11 @@ sealed class GamePages(SettingsMenu menu)
     #region Fields
 
     /// <summary>
+    /// OpenAL Soft's prefix on every output's name, left out of the Output device row.
+    /// </summary>
+    const string OpenAlDevicePrefix = "OpenAL Soft on ";
+
+    /// <summary>
     /// The Main menu transition speed slider (the sky flight's speed from the title).
     /// </summary>
     readonly Slider _mainMenuTransitionSpeed = new("Main menu transition speed", SkyArrival.MinSpeed, SkyArrival.MaxSpeed,
@@ -619,6 +624,7 @@ sealed class GamePages(SettingsMenu menu)
             "How far away sounds are heard: 1x is the original, 4x hears fights, footsteps and machines four times as far. Higher values mix more "
             + "sounds at once.",
         ];
+        if (OutputDeviceRow() is { } device) result.Add(device);
         for (int i = 0; i < AudioSliders.Length; i++)
             result.Add(new(AudioSliders[i].Label, hints[i], Slider: AudioSliders[i]));
         result.Add(new("Hear from",
@@ -635,6 +641,39 @@ sealed class GamePages(SettingsMenu menu)
             result.Add(new(CorpseFlyRange.Label, "How far the corpse flies are heard, of the game's distance: lower to hear them less, higher for more.",
                 Slider: CorpseFlyRange, Depth: 1));
         }
+    }
+
+    /// <summary>
+    /// The Output device row: Automatic (the system default), then the outputs there are now, by name; null without sound. A saved output that is
+    /// gone shows as Automatic, which is where the sound plays until it is back.
+    /// </summary>
+    SettingsMenu.Entry? OutputDeviceRow()
+    {
+        var names = menu.AudioDevices?.Invoke() ?? [];
+        if (names.Count == 0) return null;
+
+        var options = new List<string> { "Automatic" };
+        foreach (var name in names) options.Add(OutputDeviceLabel(name));
+
+        var choice = new SettingsMenu.Choice(() => options, () => SettingsMenu.GpuChoiceIndex(names, menu.Config.AudioDevice),
+            i => ChooseOutputDevice(names, i));
+        return new("Output device", "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes.",
+            Choice: choice);
+    }
+
+    /// <summary>
+    /// An output's name as the Output device row shows it: without OpenAL Soft's prefix.
+    /// </summary>
+    static string OutputDeviceLabel(string name) =>
+        name.StartsWith(OpenAlDevicePrefix, StringComparison.Ordinal) ? name[OpenAlDevicePrefix.Length..] : name;
+
+    /// <summary>
+    /// Saves the output chosen in the Output device row (0: Automatic) and moves the sound there.
+    /// </summary>
+    void ChooseOutputDevice(IReadOnlyList<string> names, int index)
+    {
+        menu.Config.AudioDevice = index <= 0 ? null : names[index - 1];
+        menu.AudioDeviceChanged?.Invoke();
     }
 
     /// <summary>
@@ -812,6 +851,11 @@ sealed class GamePages(SettingsMenu menu)
             + "and a builder with a full inventory does its other jobs until something makes room.",
             Toggle: new("Builders keep what they fetch", () => menu.Config.FixKeepMaterials,
                 v => { menu.Config.FixKeepMaterials = v; menu.KeepMaterialsChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+        result.Add(new("Builders finish free upgrades",
+            "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. "
+            + "In the game such an upgrade waits for materials that never come, so it stays unfinished.",
+            Toggle: new("Builders finish free upgrades", () => menu.Config.FixCoveredUpgrade,
+                v => { menu.Config.FixCoveredUpgrade = v; menu.CoveredUpgradeChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
         result.Add(new("Freed slaves stay free",
             "A slave you set free from a cage stops obeying its owner, so it can run off. "
             + "In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it.",

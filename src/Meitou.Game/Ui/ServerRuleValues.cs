@@ -76,6 +76,7 @@ static class ServerRuleValues
             "Freed slaves stay free" => rules.FreedSlaveFix,
             "Carried squad mates are put down" => rules.WokenCarryFix,
             "Builders keep what they fetch" => rules.KeepMaterialsFix,
+            "Builders finish free upgrades" => rules.CoveredUpgradeFix,
             "Sleepers stay in bed" => rules.SleepersStayFix,
             "Reorder research freely" => rules.ResearchOrderFix,
             "Animals eat severed limbs" => rules.AnimalsEatLimbs,

@@ -233,11 +233,21 @@ Native dependencies off Windows:
 
 ## Files
 
-The launcher's data folder is `%LocalAppData%/MeitouCoop`, `~/.local/share/MeitouCoop` or `~/Library/Application Support/MeitouCoop`.
-Its installed program uses Velopack's separate `MeitouCoopLauncher` location. The data folder holds
-`launcher.json` (Kenshi folder, install folder, channel, chosen version, launch arguments, renderer, Metal memory budget, presets, language, `ModDetailsShown`, normal window size and maximised/full-screen state) and is the game's working directory.
-The game runs from that folder, so its `meitou.user.json` (and anything else it writes to the working directory) is shared by all
-versions. The game gets the Kenshi folder through `KENSHI_PATH`. On macOS, **Vulkan** gets `DYLD_LIBRARY_PATH` pointing at the
+The launcher's home folder (its program, once installed, is Velopack's separate `MeitouCoopLauncher` location) is `%LocalAppData%/MeitouCoop`,
+`~/.local/share/MeitouCoop` or `~/Library/Application Support/MeitouCoop`. It always holds `launcher.json` (Kenshi folder, install folder, channel, chosen
+version, launch arguments, renderer, Metal memory budget, presets, language, `ModDetailsShown`, the window's normal size and whether it was
+maximised or full screen, restored within the primary screen) and the launcher's `native/` and `vulkan/` libraries.
+
+### Data folder
+
+MeitouCoop's data folder (`LauncherConfig.DataDirectory`) is the install folder (below), the home folder by default. It holds the game's
+`meitou.user.json` and tutorial state, its saves (`save/`), photo presets, camera shots, NGX folder and every derived-data cache (shaders,
+`pipeline-cache.bin`, LODs, impostors, terrain, foliage, navmesh, icons), and the launcher's news, release, server and benchmark files. The game runs
+from that folder, so its `meitou.user.json` (and anything else it writes to the working directory) is shared by all versions, and gets it in
+`MEITOU_DATA_DIR` (`DataFolder`, Meitou.Core), which the launcher sets for every process it starts; an unset variable, or one that is not a
+fully qualified path (a Linux path under Proton), means the home folder. Versions from before the variable keep their saves and caches in the
+home folder. `--cache-root` and the `MEITOU_*_CACHE` variables still override the caches' place. The game gets the Kenshi folder through
+`KENSHI_PATH`. On macOS, **Vulkan** gets `DYLD_LIBRARY_PATH` pointing at the
 launcher's `vulkan/` folder (symlinks to `libvulkan.1.dylib` and `libMoltenVK.dylib`, with the sources found under Homebrew) plus the
 MoltenVK setting ([macos-port](macos-port.md#running)); Play refuses with a `brew install` hint when no loader is found. Keeping the
 loader in its own folder avoids putting all of Homebrew's `libjpeg`/`libpng` on the game's dyld path. **Metal** gets neither and is
@@ -279,11 +289,21 @@ folder containing `data/gamedata.base`. DepotDownloader is not bundled or automa
 - On, on Windows Kenshi installs that include `steam_api64.dll`, Play writes `steam_appid.txt` (`233860`) in the working directory and beside the Meitou executable and sets `SteamAppId`/`SteamGameId` for the game, then removes the files when Meitou exits (or on the next Play, if the launcher closed first). If either place already holds another ID, it writes nothing and sets no variables. The game (not for `--screenshot` or a start listing) loads the install's Steamworks DLL and calls `SteamAPI_InitFlat` when exported, else `SteamAPI_Init`, before creating its graphics device, and `SteamAPI_Shutdown` on exit; Meitou ships no Steamworks binaries. Other platforms and installs without the DLL skip it.
 - **Unknown** (from the [Steamworks API](https://partner.steamgames.com/doc/sdk/api) and [overlay](https://partner.steamgames.com/doc/features/overlay) docs, not yet checked against a Steam run): a direct launch with `steam_appid.txt` counts as Kenshi play time, needs a Kenshi licence and a running Steam client, and gets the overlay on Vulkan, whose FPS counter is under Steam Settings → In Game.
 
-The version folders and `downloads/` live in the install folder, by default the data folder. On first start (until `FoldersConfirmed`
-is saved) an overlay asks for the install folder, the Kenshi folder and the renderer, prefilled with the current and the
-detected ones. Changing the install folder there moves the installed versions (copied, then deleted, across drives). In
-Settings, when the old folder holds versions, a question asks to move them or keep them; kept versions stay in the old folder
-and the list shows only the new folder's versions as installed.
+The version folders, `downloads/` and the [data folder](#data-folder) live in the install folder, by default the home folder. On first start
+(until `FoldersConfirmed` is saved) an overlay asks for the install folder, the Kenshi folder and the renderer, prefilled with the current and
+the detected ones. Changing the install folder there moves the data and the installed versions (copied, then deleted, across drives). In
+Settings (refused during a download or while the game runs), when the old folders hold data or versions, a question offers **Keep them**,
+**Move, delete caches (size)** (shown when there are caches; the game builds them again) and **Move them**. Kept, they stay in the old
+folder, the new one starts with only what it holds and the list shows only its versions as installed; Escape cancels the change. A move
+takes settings and saves first (a failure there keeps the old folder), then the versions, then the caches (`DataMove`); a failure in those
+still switches and the status names what stayed behind. A folder already in the target gets what it lacks, a file already there wins, links
+are made again rather than followed (`FolderMove`; the benchmark's Proton prefix links to `/`), and an entry holding the new folder stays.
+From the home folder everything but `launcher.json`, `native/` and `vulkan/` moves; from a chosen folder (perhaps a shared one) only the
+names Meitou writes.
+
+A `launcher.json` with an install folder from before the data followed it (`DataInInstallFolder` unset) keeps the data in the home folder
+until the player answers the same question at a start (**Later** asks again next start); with nothing in the home folder the install folder
+is used at once.
 
 ## Graphics
 
@@ -410,11 +430,15 @@ interpolated string, which no translation could match.
   Mods in a dependency cycle are kept at the end, where the original drops them. Mods not in `__mods.list` are new and start enabled.
 - Ctrl+click and Shift+click select several mods; dragging a selected row's handle or Alt+Up / Alt+Down moves them all together,
   keeping their gaps, and stops at the list's ends.
-- Search matches names and authors, ignoring case. **Hide incompatible RE_Kenshi plugins** hides DLL plugins without Meitou code or
-  a built-in equivalent. An endorsed port is a separate mod. Hidden rows retain their enabled state and load order. Select all / Select
-  none act on visible rows.
-- The list can show load order, alphabetical order, date added (installed `.mod` file creation time) or last modified (its last write).
-  Date sorts show newest first. Manual reordering is available in **Load order**.
+- Search matches names and authors, ignoring case. **Hide incompatible RE_Kenshi plugins** hides DLL plugins without Meitou code,
+  a built-in equivalent or their author's word that the mod is compatible with Meitou. An endorsed port is a separate mod. Hidden rows
+  retain their enabled state and load order. Select all / Select none act on visible rows.
+- The list can show load order, alphabetical order, date added (installed `.mod` file creation time) or last modified (the newest write of
+  any file in the mod's folder). Date sorts show newest first. Manual reordering is available in **Load order**.
+- Each row has a dates line: a workshop item's download (that newest write) and when its installed version was published on the workshop
+  (`timeupdated`, `WorkshopUpdates`), a local mod's last change. **Observed** (Windows Steam library, 42 Kenshi items, a day after
+  re-downloading them all): every item's files were written then while `timeupdated` ranged 2018 to 2026, so it is the workshop's publish
+  time, not the download; an item updated later had only its changed files rewritten, its `.mod` keeping the earlier write time.
 - Every change to the list (a tick, a drag, a preset, Arrange, From save) and Play write `mods.cfg` (enabled `<name>.mod`, list
   order, CRLF) and `__mods.list` (every listed name, plus old names not on disk). These are the files the original game reads, so the mod list applies to it too.
 - Discovery and the header reads run off the UI thread while the window opens; until they finish (or when they fail) Play and the
@@ -444,8 +468,9 @@ interpolated string, which no translation could match.
   363 workshop files). The data files are scanned once per list load, off the UI thread (363 files, 131 MB: 0.14 s from a warm file
   cache; a cold start with a long list is not measured), and the list is walked again on every change.
 - A mod whose `RE_Kenshi.json` names DLLs (`Plugins`, `PreloadPlugins`) is marked as a plugin mod whose DLLs Meitou ignores
-  ([RE_Kenshi](formats/rekenshi.md)), unless it also has `meitou.json`: then only the code-mod note shows. One with `FileRebinds` says
-  they are applied to the map files, one with `SoundBanks` that they load before the game's ([data entries](formats/rekenshi-data.md)).
+  ([RE_Kenshi](formats/rekenshi.md)), unless it also has `meitou.json`: then only the code-mod note shows. One whose `RE_Kenshi.json`
+  declares `"MeitouCompatibleMod": true` and that has no endorsed port reads "Compatible with RE_Kenshi and MeitouClient" instead
+  ([data entries](formats/rekenshi-data.md#mods-compatible-with-meitou)). One with `FileRebinds` says they are applied to the map files, one with `SoundBanks` that they load before the game's ([data entries](formats/rekenshi-data.md)).
   The ignored plugin and code mod subtitles use distinct colours.
 - A mod Meitou has built in (`CoveredMods`, Meitou.Core, the table the game uses: [RE_Kenshi](formats/rekenshi.md)) says so and names
   the setting it became and that the mod is not run, instead of the plugin or code-mod note.
@@ -456,12 +481,16 @@ interpolated string, which no translation could match.
   mod is enabled and its port is not installed (one question for all of them), shows a table of each RE_Kenshi mod beside its port and
   maintainer and asks whether to subscribe now: **Subscribe** ([Workshop subscribe](#workshop-subscribe); offered only where Steam can
   be asked), **Open its page** (the ports' workshop pages) or No thanks. Each mod asked about on a listing is kept in `launcher.json`
-  (`OfferedPorts`) and not asked again. Not asked while another question or the first-start dialog is open.
-- A covered workshop item can record the Steam update it was checked against. When the installed copy is newer (its `timeupdated` in
+  (`OfferedPorts`) and not asked again. Not asked while another question or the first-start dialog is open. The question says to keep
+  each mod and its port both enabled; while they are not (`PortPairs`), the enabled one's row warns that its port, or the mod it ports,
+  is disabled (red in the details pane). Both disabled, or a partner not in the list, gives no warning.
+- **Get missing ports** (the header, shown while a listed RE_Kenshi mod lacks its endorsed port) asks the same question for every such mod,
+  enabled or not; the table scrolls past 320 px.
+- A covered workshop item can record the Steam update it was checked against. When the installed copy is newer (its workshop publish time, `timeupdated` in
   `steamapps/workshop/appworkshop_233860.acf`, `WorkshopUpdates`), the row adds that it has updated since, with the date, and that some new
   features may be missing. A local copy has no date and gets no such note.
-- Any other RE_Kenshi plugin (not built in, no endorsed port) keeps the ignored-DLLs note and has a Request button opening the public wishlist
-  of RE_Kenshi mods (`CoveredMods.Wishlist`), where players ask for one to be covered.
+- Any other RE_Kenshi plugin (not built in, no endorsed port, not declared compatible with Meitou) keeps the ignored-DLLs note and has a
+  Request button opening the public wishlist of RE_Kenshi mods (`CoveredMods.Wishlist`), where players ask for one to be covered.
 - A mod folder with `meitou.json` is marked as a code mod ([modding](modding.md)); enabled, its code runs, with no question
   ([Trust](modding.md#trust)).
 - A code mod's row lists what it requires, loads after and conflicts with, and each refusal the game would make without its code

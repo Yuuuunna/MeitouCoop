@@ -344,7 +344,7 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   the same mod and anchor (scale aside) it takes the new style and scale in place; `StopTrail(anchor)` stops it taking places (what it drew
   fades out). While the anchor is not drawn the trail takes nothing and starts a new run when it is back (no piece across the gap). At most
   64 trails at once and 64 places each; drawn after the bolt tracers in the particles' pass (`ParticleRenderer.Ribbons`, a quad on its own
-  axes per piece), depth tested, unlit, Vulkan only (the Metal loop draws no mod effects). Host thread only, validated and logged once per
+  axes per piece), depth tested, unlit, Vulkan only (the Metal loop runs the mods' effects, not their trails). Host thread only, validated and logged once per
   mod and reason (anchor problems as `PlayEffect`'s, a style out of range, lifetime, more than 64, off the host's thread); the simulation
   never reads it; a new world drops all trails, a mod that fails its `Initialize` loses its own. These host-thread limits describe client-local
   requests; authority trails use the shared presentation contract below, including clients without a running local callback. Engine API,
@@ -680,8 +680,9 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   highest priority and, among equals, the storage it takes without one (the nearest, its own tie rule); `Forbidden` passes the storage over as a
   refusal does. Take and put are asked apart, so a store can be the last place things are put and the first they are taken from (put `Low`, take
   `Critical`: an overstock store). Systems combine as: any `Forbidden` wins, else the first answer other than `Normal` in system order (mods in
-  load order); an answer outside the levels counts as `Normal`. The player sets each storage's own put and take level on its panel
-  (`Machine.PutPriority`, `Machine.TakePriority`, saved with the building, [save](formats/save.md)): its `Forbidden` wins too, and a level other than
+  load order); an answer outside the levels counts as `Normal`. In the Meitou UI the player sets each storage's own put and take level on its panel
+  (`Machine.PutPriority`, `Machine.TakePriority`, saved with the building, [save](formats/save.md); under the Faithful UI the levels are kept but
+  ignored, `World.StorageLevelsApply`): its `Forbidden` wins too, and a level other than
   `Normal` comes before the systems' answers, which apply where the player left a storage at `Normal`. A squad's kept ditch trip keeps its storage while it still takes something (only
   `Forbidden` ends it). `world.StorageRank(who, storage, use, record)` gives the filters' and priority systems' combined answer (`Forbidden` for
   a refusal), so a mod ranks its own storage picks as the game's searches do. Same threading, paused-order and fault rules as `IStorageFilter`;
@@ -914,7 +915,7 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   (names go through the translation catalog like the tab's own), leave out, or add headings (faction -1: the name alone, no number or bar),
   for example to group factions under another. It runs on the host's thread whenever the tab is drawn, so it must not touch the world; mods chain in
   load order. A throw or a null is logged and that arranger is not called again.
-- **Placement rules:** `AddPlacementRule(rule)` changes where build mode lets the player place a building. `rule.Waive(ask, failure)` may
+- <a id="placement-rules"></a>**Placement rules:** `AddPlacementRule(rule)` changes where build mode lets the player place a building. `rule.Waive(ask, failure)` may
   lift one of the game's own reasons for refusing a ghost (`PlacementFailure`: inside only, too close to a building, uneven ground, a building
   not owned, and the rest), and the check goes on to its next step; the town block (`TooCloseToTown`) is never asked about, since
   the simulation applies it again on Confirm, nor is research. `rule.Refuse(ask)` may refuse a ghost the game allows, with the mod's own text as
@@ -990,7 +991,9 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   game's hat 3 and belt 14 too, several secondaries per slot allowed): it takes them only by an explicit move (drag, loot window) and the game
   never puts an item there itself (equipping, picking up, an NPC's kit go to the slot's own section). `RollFromClothing = true`: a generated
   character rolls one more ARMOUR of `fcsSlot` from its CHARACTER `clothing` list after the game's slots (mod slots in registration order),
-  as the game rolls a clothing slot, worn in this section; without such a slot the rolls are the game's. Engine API, not in the original.
+  as the game rolls a clothing slot, worn in this section; without such a slot the rolls are the game's. `Label` (text, translated as the
+  game's) draws a caption over the slot as the game's own slots have ("BELT"): a copy of the belt's caption (`lbBelt`), as far above the
+  slot as the belt's is above the belt and centred on it; none without a label or in a layout without `lbBelt`. Engine API, not in the original.
 - **Layout replacements:** `AddLayoutReplacement(layout, file)` on `ModContext` (`ModLayouts`, `src/Meitou.Game/Ui`) makes the interface read
   its MyGUI layout `layout` (a file name such as `Kenshi_InventoryCharacterWindow.layout`; `.layout` may be left out) from `file` (an existing
   `.layout`, relative to the mod's folder or full) wherever it loads it (screens, HUD, row layouts), for the process. One mod per layout, the
@@ -1471,6 +1474,88 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   serial `Inputs`. It supplies the real issuer and tick. The mod's system handles its own identifier, validates action data and any
   additional targets, and rejects stale world or operation identifiers. `Bind` copies the host stamp onto a decoded mod command for direct
   use inside the same serial step. Use the same validation for local inputs where a legacy standalone role has no explicit player grant.
+- <a id="console-commands"></a>**Console commands:** `AddConsoleCommand(name, usage, help, run)` adds a dev console command (name: letters,
+  digits, dashes; another mod's name refuses the mod, a game command's is left out with a log line), listed by `help` with the mod id after its
+  help. `run` gets `ConsoleCommandContext` (the words after the name, the selection, the camera target, the last snapshot, the tick,
+  `Enqueue`) on the host thread while a tick may be in flight, so it must not touch the world; its return is printed, a throw shows as an
+  error line. Engine API, not in the original.
+- <a id="carriers"></a>**Carriers** (`Meitou.Simulation.Carriers`; engine API, not in the original): moving things a mod simulates that carry
+  characters, bodies and buildings (a vehicle, a ship, a lift). A carrier's id is a `CarrierId`: the owning mod and the mod's own number,
+  made by `context.Carrier(number)` or `CarrierId.Of(modId, number)`, so two mods' carriers never share one. Every hook is inert while no mod
+  uses it.
+  - `CharacterCold.ModHold = new CharacterHold(carrier) { Lean }`: the mod holds the character in place, beside the game's own holds (a
+    shoulder, a bed, a cage). Its own movement, separation and facing stop, and the snapshot draws it where the mod puts it each tick, leaned
+    by `Lean` (`CharacterSnapshot.HeldBy` names the carrier).
+  - `CharacterCold.ModClip = new ModClip(name, until)`: the character plays that clip, whatever its task, while the tick is at most
+    `until` + 1 (`long.MaxValue`: until cleared). A seat's clip; a mod's handiwork, set every tick it works.
+  - `CharacterCold.CarriedTurret = new CarriedTurret(key, building) { Position, Yaw }`: the character is the gunner of a turret no building
+    site holds, where the mod has it this tick, at efficiency 1, also in a fight.
+  - `CharacterCold.Mod<T>()` and `SetMod<T>(state)`: a mod's own state of a character, by its type. It lives and dies with the character; the
+    mod hashes and saves it.
+  - `CharacterCold.Aboard = new CarrierPlace(carrier) { Walk }`, a class a mod may derive from: the character stands on a carrier's closed
+    floor. It asks for no path and is not separated; its step shows only `Walk`. A fighter does not reach between two different floors.
+    `MovementSystem.FailWalk` and `FinishWalk` end a walk the mod gives as a failed or finished path.
+  - `BuildSite.Carried = new CarriedSite(carrier, local, turn)` and `Stowed`: a carried building. `BuildingRegistry.Move` and
+    `Machine.MoveTo` move it, and `CombatSystem.MoveTurret` moves its turret. A stowed one has no doors and is left out of the drawn world
+    (the mod draws it). Its machines wait, but its storage and its turret, manned from its floor's height, are still used.
+    `BuildingSnapshot.Carrier`, `CarriedAt`, `CarriedTurn` and `Stowed` publish it.
+  - `World.CarrierSpaces` (`CarrierSpaces`): a mod publishes plain data after its step, in place of its last, and the engine reads it the
+    next tick. `SetFloors(owner, floors)` gives its carriers' floors where they are: `CarrierFloor(carrier, position, rotation, height,
+    areas) { Closed, Nodes }`, rectangles (`FloorArea`) at one height in the carrier's space. A walk to a point over a `Closed` floor fails as
+    one without a path. A body getting up within 20 of a floor's height stands where it lies. An open floor is the player's own ground
+    wherever it stands (no town's; within 10 of its height), and build mode places ghosts on it: interior furniture may stand there, and a
+    turret on a floor with `Nodes` (`FloorNode`) of its type snaps to one. `SetLanes(owner, lanes)` gives the lanes its moving carriers sweep
+    (`CarrierLane(position, rotation, half, way, reach) { SideMargin, HeightReach }`): a character in one, ahead of the body, steps out
+    sideways at its top speed. `owner` is `CarrierId.OwnerOf(modId)`. `WorldSnapshot.CarrierFloors` publishes the floors.
+  - What may be built on an open floor is the mod's to say: [placement rules](#placement-rules) see the floor's carrier
+    (`PlacementAsk.Carrier`), and a rule's `Refuse` refuses what the mod does not carry, with its own text. The engine moves a carried
+    building's place, storage and turret, not its collision, navmesh or interior.
+  - `CharacterCold.PursuitPaused`: the pursuit leaves an attacker to the mod, which walks it and swings, as a basher's door does.
+    `CharacterCold.Strike` (`RagdollStrike`, with `Obstacle`) throws a struck body from a moving box, and `CombatSystem.ModBlow` runs the
+    crime, relation and alarm rules of a blow a mod dealt in a character's name (a run-down), as a punch's.
+  - `RagdollSystem.Obstacles` (`MovingObstacles`): `Set(carrier, parts, ...)` adds a carrier's kinematic boxes to the ragdoll scene, which
+    push and carry bodies; with `shifting: true` they are its second body, a part that shifts on it (a ramp). `SetUnrest` says how calm it is:
+    calm, the bodies lying on it freeze onto it and ride it; a jolt, a tilt or the shifting part moving under them wakes them. A struck
+    ragdoll passes through its striker a moment. `StaticTiles` streams terrain and building collision into a mod's own Bepu scene.
+- <a id="order-takers"></a>**Order takers:** a system implementing `IOrderTaker` gets each tick's due commands before any system's `Inputs`,
+  and the commands between ticks while paused, and returns those left (a carrier mod turns a move order to its driver into a drive). Serial;
+  one that throws is stopped as its phases are. An order implementing `ICharacterOrder` (`Characters`, `WithCharacters`) follows the player's
+  order rules as the game's do (`OrderGiver.Ordered`, `With`, the getting-up skip).
+- <a id="snapshot-extras"></a>**Snapshot extras:** a system implementing `ISnapshotSource` publishes an immutable view of its own with each
+  snapshot (`WorldSnapshot.Extras`, `Extra<T>()`), so the host draws it from the same tick as the characters.
+- <a id="mod-containers"></a>**Mod containers:** a system implementing `IContainerSource` answers `Container(world, key)` (a fixture with
+  contents) for keys of its own. Orders and windows reach such a container as any other. `Reaches(world, slot, key)` lets a character open it
+  without walking (one seated in the carrier).
+- <a id="ground-types"></a>**Ground types:** `SystemBuildContext.Options.GroundTypes` (`Meitou.Simulation.Ground.IGroundTypes`) gives the
+  ground type at a point. It reads the biome and overlay maps, with the slope layer by steepness, or the floor material of a building. The
+  host's answer is safe on the simulation's thread; it is `PlainGround` without a host. `SystemBuildContext.Options` also has the host's
+  ragdoll geometry and the synchronous-paths switch.
+- <a id="moving-meshes"></a>**Moving meshes:** `context.Meshes` (host thread, from the mod's frame) shows meshes drawn this frame.
+  `Draw(key, meshes, tint)` takes `ModMesh(file, transform)`. `DrawBuilding(key, record, transform, turret)` draws a building record
+  (FCS type BUILDING) whole: its parts and materials as the game builds them. The game's turrets are such records, so a mod can draw one it
+  carries; `turret` (optional) is the simulation's key for that turret, and the barrel is turned to where it aims. A key not drawn in a frame is gone. The meshes are real objects with motion vectors, drawn as loose
+  pieces where the object renderer is off. `ModFrame.PreviousSnapshot` and `Alpha` let a mod draw between ticks.
+- <a id="generated-sounds"></a>**Generated sounds:** `context.Streams.Play(stream, rate, at, volumeDb, reach)` plays an `ISampleStream`
+  (mono, made on the audio thread) on a sound object of its own, heard to `reach` times the Sound range setting. `Move` and `Stop(fade)` act
+  on it; `HeardDistanceSquared` measures from the ears. The main menu stops every stream (`ModStream.Alive` turns false).
+- <a id="navmesh-shapes"></a>**Navmesh shapes:** `context.Navigation.Set(NavRuntimeShape)` puts boxes in the navmesh as a building's
+  (walkable or obstacles), keyed per mod, and `Remove(key)` takes them out. The zones they reach are built again. After a reset (another world)
+  `Generation` changes and the shapes are gone.
+- <a id="world-objects"></a>**World objects:** `AddWorldObjects(pick)` gives the nearest of the mod's objects along a pick's ray
+  (`UiWorldObject(id, name, position, t) { Quick }`). For a right click's target and the pointer it competes with the game's own targets: its
+  menu has the rows mods add through `AddMenuVerbs` for a `UiMenuTargetKind.ModObject` target (`Id`: the object's, `Record`: the mod's id),
+  and `Quick` is a quick click's action. For a left click (`UiPickPurpose.Select`) it is selected as a building is, and `AddObjectPanels`
+  gives its panel (`UiObjectPanel`: name, lines, status, Condition bar; null once it is gone). `AddWorldPress(press)` takes a right press on
+  the ground before the game's move. `context.Interface.MoveSelection` and `OpenContainer` act as the ground's and a container's right click.
+- <a id="mod-windows"></a>**Mod windows:** `AddWindow(id, layout, bind, action)` registers a MyGUI layout window. `bind` gets
+  `UiWindowBind` (bindings, screen size, UI scale, `SpeedText`) each draw, and `action` gets the widgets' events. `context.Interface.OpenWindow`,
+  `CloseWindow` and `IsWindowOpen` work it; a throw closes it.
+- <a id="ground-effects"></a>**Ground effects:** `GroundEffect(point)` names the particle system of the ground's own dust there, what a
+  footstep on that ground kicks up (null under water, on a building's floor, where the ground has none, or with the Dry ground effect off). A
+  mod plays it as any effect (`PlayEffect`), on an anchor with `.Lit()`: the particles are then lit by the scene as dust and spray are, not by
+  their own colour alone. The effect API does not cull: a mod leaves out what the camera does not see (`ModFrame.Project`).
+  `EffectAnchor.Tracked(name, at)` is a point keyed by its name, so a kept effect follows a moving point.
+  Effects play on both backends (`GameMods.UpdateModEffects` in the Vulkan and the Metal loop).
 - **Key actions:** `AddKeyAction(name, label, pressed, defaults)` (`ModKeyAction`, `src/Meitou.Game/Host/Input`) adds an action the player binds
   like the game's: a row `label [mod name]` on the settings' Controls page after the game's rows, in load order, rebound there as theirs are
   (a key taken from another action, the game's or a mod's, leaves it, with the same notice; Delete or Backspace unbinds). At start the game's
@@ -1901,7 +1986,7 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
 - **Job choice** (`Meitou.Simulation.Ai`; engine API, not in the original): `SetSquadWork(squadId, building)` gives a player's squad a work
   building apart from its home (a workplace key as `WorkSlots` takes; null clears it): its members on 189 / 190 work there while it has a free
   operator slot (189 only where it can really work), else not at all, wherever their home is. `SetSquadConduct(squadId, conduct)` sets
-  `SquadConduct` flags (more may come): `GateInside` posts its gate guard (180) and the gate's flanking guards on the town's side of the gate,
+  `SquadConduct` flags (more may come): `GateInside` posts its gate guard (180) and the guards at the gate's posts on the town's side of the gate,
   as the game posts them at a gate the player built; `CloseDoors` closes a door or gate a member opened on a walk (the movement's own
   opening) once that member is through it, 20 past the leaf, with nobody else within 20 of it (left open after 60 s). Both are saved on the
   squad (`meitou work`, `meitou conduct`, [save](formats/save.md)), hashed while set, and cleared with the home when the autonomy's owner mod
@@ -2095,6 +2180,13 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   `CrimeSystem.Pickpocket`, `CarrySystem.BeginPickUp` / `BeginPutDown`, `ArrestSystem.TakeOver(enslave: true)` (a guard takes the carried
   body to a cage as its faction's slave), `AggroSystem.Spotted` / `Unseen`. `CharacterCold.FedTo` is a free hunger level that comes before the
   game's rule (not saved), for a captive the mod's squad carries.
+- **A platoon kept back to be made afresh** (`Platoon.Regenerate`, `Platoon.AwaitsLeave`; read them, never set them): a save's platoon of a
+  `regenerates` template whose town or nest still stands, coming into the world with only its dead, is not declared dead but marked and kept
+  unloaded, its dead lying (`HoldsDead`). While its place is wanted (in the loaded area, or its town's zones active for a town's own) it is not
+  made, whatever a mod's hold or `SendPlatoon` asks; once it is not wanted the mark clears, and the platoon is made afresh when it next comes
+  in. Not saved. A mod steering a platoon that never loads can read `AwaitsLeave` to tell this from a fault. **Observed** by reading
+  `PopulationRoaming` (the unloaded platoons' step and `HoldsDead`); the original's behaviour is under `regenerates` in
+  [factions, squads and towns](game/factions-squads-towns.md).
 - **Platoon notices** (engine API, not in the original): a registered system implementing `IPlatoonObserver` (`Meitou.Simulation.Factions`)
   receives `PlatoonChanged(World, in PlatoonNotice)` for each platoon `Added` (a town's pool, a campaign, a split or a mod made it, or a town
   kept its squads on as stand-ins or loaded; not the platoons a save brings, though those whose characters are made at its first ticks are
@@ -2306,7 +2398,11 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   serially in slot order after the slow world (and when a character leaves the table, before `ICharacterRemovedObserver.Removed` fires while the
   character is still readable). Each runs with zero overhead when unregistered; the first observation of a character captures its baseline
   without emitting spurious events. Observers may read world state and update their own hashed state, and must not mutate characters or other
-  world state (use commands); a throwing observer is disabled for that world and its fault enters the state hash. Engine API, not in the original.
+  world state (use commands); a throwing observer is disabled for that world and its fault enters the state hash. A lost limb's `LimbChange`
+  says how the engine cut it off (`Cause`, `LimbCause`): `Blow` (a landed blow, bolt or execution; `By` is the attacker), `Wound` (a wound
+  worsening, at the Frequent dismemberment setting), `Eaten` (an animal eating a downed character), `Rack` (a torture rack); anything else (a
+  mod or script setting the state or calling `MedicalState.Sever`, a prosthetic taken off, a loaded save) is `Other`. Not saved. **Verified** by
+  `CharacterObserverTests` (a blow, the rack and a mod's change). Engine API, not in the original.
 - **Dialogue choices** (`IDialogueChoiceFilter`, `IDialogueChoiceObserver`): any `ITickSystem` implementing `IDialogueChoiceFilter` is asked
   serially before `DialogueSystem.Choose` runs a player's reply; returning `true` claims the choice (ending the conversation without running
   vanilla effects or advancing). `IDialogueChoiceObserver.ChoicePicked` runs serially for every non-bail choice. Faulting hooks are disabled for
@@ -2439,10 +2535,12 @@ come back. Last, it runs the game without mods: if that differs too, the fault i
   Harmony update that rewords it needs the rule checked. A throwing `Prepare`, `TargetMethod` or transpiler is wrapped the same way but comes
   from the mod (a `TargetInvocationException` over the mod's fault) and keeps its own notice; so does a parameter of a changed type ("The
   boxed value cannot have the requested type").
-- The manifest's `apiVersion` must lie in `ModApi.MinimumVersion` (1) to `ModApi.Version` (3); otherwise the mod is refused at load with a
+- The manifest's `apiVersion` must lie in `ModApi.MinimumVersion` (1) to `ModApi.Version` (4); otherwise the mod is refused at load with a
   message. 2 added `version`, `dependencies`, `loadAfter`, `incompatible`, `gameVersion`, `ModContext.Dependency<T>` and
   `IModDependents`. 3 added the chooser surface ("Chooser goals and jobs", `World.GiveOrder`) and removed `CharacterCold.Engaged`,
   `AiMind.Engine` / `EngineGoals` and `HoldPlatoon`'s in-world hold, so a mod on that surface declares 3 and an older game refuses it at load.
+  4 added the [carrier](#carriers) hooks and the mods' [moving meshes](#moving-meshes), [sounds](#generated-sounds), [world
+  objects](#world-objects), [windows](#mod-windows) and [console commands](#console-commands).
   An API 1 or 2 mod loads unchanged; one that uses a removed member gets the notice above. `gameVersion` ties a mod to the engine releases it was built against. The
   [data phase](#data-phase) (`IModDataPhase`) adds no manifest key; a mod using it names the releases that have it in `gameVersion`.
 - Harmony patches non-public members; compiling against them takes the [reference package](#reference-package)'s publicized set, or a

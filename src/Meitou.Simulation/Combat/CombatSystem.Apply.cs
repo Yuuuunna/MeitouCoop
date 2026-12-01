@@ -251,7 +251,7 @@ public sealed partial class CombatSystem
         // towards +X).
         var toAttacker = new Vector2(prev[a].Position.X - prev[d].Position.X, prev[a].Position.Z - prev[d].Position.Z);
         dSlot.HitBehind = toAttacker.X * MathF.Sin(prev[d].Yaw) + toAttacker.Y * MathF.Cos(prev[d].Yaw) < 0;
-        var (knockout, death) = HitEvents(world, d, dc, medical, dc.Race!, events);
+        var (knockout, death) = HitEvents(world, d, dc, medical, dc.Race!, events, table.IdOf(a));
         if (ShackledKnockOut(world, a, seq, blow, d, dc, medical, ctx)) knockout = true;
 
         BlowReaction(world, ref dSlot, d, dc, medical, damage, toughness, now, table.IdOf(a), seq, blow);
@@ -299,10 +299,21 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
+    /// Names <paramref name="by"/> as the attacker of a part a hit cut off, for the limb notice (<see cref="LimbChange.By"/>).
+    /// </summary>
+    static void NoteSeveredBy(MedicalState medical, int part, CharacterId by)
+    {
+        if (part < 0 || part >= medical.Parts.Count) return;
+
+        medical.Parts[part].LossBy = by;
+    }
+
+    /// <summary>
     /// The medical events of a landed blow or bolt: knock-out and limb-loss toughness XP, the look's lost head or limb and the victim's lost-limb
     /// line. Returns whether it was knocked out and whether it died.
     /// </summary>
-    (bool Knockout, bool Death) HitEvents(World world, int v, CharacterCold dc, MedicalState medical, RaceData race, List<MedicalEvent> events)
+    (bool Knockout, bool Death) HitEvents(World world, int v, CharacterCold dc, MedicalState medical, RaceData race, List<MedicalEvent> events,
+        CharacterId by)
     {
         var table = world.Characters;
         bool knockout = false, death = false;
@@ -322,6 +333,7 @@ public sealed partial class CombatSystem
                     table.LimbsChanged.Enqueue((v, -1, false));
                     break;
                 case MedicalEventKind.PartSevered:
+                    NoteSeveredBy(medical, ev.Part, by);
                     LimbCut.Apply(world, v, dc, medical, ev, _xp, limbDrops: true);
                     break;
             }
@@ -357,7 +369,7 @@ public sealed partial class CombatSystem
         HealthObservers.Before(world, slot);
         medical.ApplyHit(part, new(damage, 0, 0), MakeContext(world, slot, cold), events);
         HealthObservers.After(world, slot, HealthChangeKind.Hit);
-        HitEvents(world, slot, cold, medical, race, events);
+        HitEvents(world, slot, cold, medical, race, events, CharacterId.None);
         return true;
     }
 
@@ -424,7 +436,14 @@ public sealed partial class CombatSystem
             // the victim senses its attacker, with the alarm flag (FUN_140999f00)
             world.SystemOf<AggroSystem>()?.Alarm(world, table.IdOf(d), table.IdOf(a));
             HitReplan(dc, world.Tick);
-            if (!dc.InCombat) RetaliationSystem.FightOffAttacked(world, d, a);
+
+            // With its fight off the call also ends the victim's sneaking (FUN_140999f00 from FUN_1404394f0, Verified): a staggered knock-out's
+            // attacker stands up, until the order's restart sneaks again (#1792).
+            if (!dc.InCombat)
+            {
+                dc.Orders &= ~Player.CharacterOrders.Sneak;
+                RetaliationSystem.FightOffAttacked(world, d, a);
+            }
         }
 
         Deeds?.Blow(world, a, d, medical.Incapacitated, death);
@@ -435,6 +454,23 @@ public sealed partial class CombatSystem
 
         // A unique killed: dead in the registry, with the player flag when the killer is the player's (the body pass would mark it dead without).
         if (death && world.Uniques.RecordOf(world.Characters.IdOf(d)) is { } unique) world.Uniques.Died(unique, ac.IsPlayer, world.Players.RequiresExplicitControl ? ac.Faction : null);
+    }
+
+    /// <summary>
+    /// Meitou (docs/modding.md "Carriers"): a blow a mod dealt in <paramref name="attacker"/>'s name landed on <paramref name="victim"/> (it was
+    /// up; a carrier its driver ran into it), the mod having dealt the damage. An engine choice, as the original has no such blow: it is the
+    /// attacker's unprovoked attack and landed blow, so the victim's crime, relation, defeat and alarm rules all run as for a punch
+    /// (<see cref="BlowConsequences"/>; a player's attacker gets the Assault an attack order's start gives), and it is the victim's melee alert
+    /// (<see cref="RetaliationSystem.ModBlow"/>: its squad takes the attacker for an enemy). Slots of the character table; serial phases.
+    /// </summary>
+    public void ModBlow(World world, int attacker, int victim, bool death)
+    {
+        var table = world.Characters;
+        if (table.Cold(attacker) is not { } ac || table.Cold(victim) is not { Medical: { } medical } dc) return;
+
+        if (ac.IsPlayer) Crimes?.Assault(world, attacker, victim);
+        BlowConsequences(world, attacker, victim, ac, dc, medical, death, defenderWasDown: false);
+        world.SystemOf<RetaliationSystem>()?.ModBlow(world, attacker, victim);
     }
 
     /// <summary>

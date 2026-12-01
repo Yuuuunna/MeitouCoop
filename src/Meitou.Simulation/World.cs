@@ -559,6 +559,12 @@ public sealed partial class World : IDisposable
     /// </summary>
     public bool KeepMaterialsFix { get; set; } = true;
     /// <summary>
+    /// An unfinished site with every material delivered is not stalled, so a builder's work finishes it, as after an upgrade to a record that needs
+    /// no more than was delivered (Hybrid Stone Mine II; Fixes settings, Meitou, #1786); off, it stalls at its target and is never finished, as in
+    /// the game (docs/optional-fixes.md "Upgrades that owe nothing").
+    /// </summary>
+    public bool CoveredUpgradeFix { get; set; } = true;
+    /// <summary>
     /// A slave a player-faction character sets free stops obeying its owner (job 187 ended, as DA 28's split does), so it stays out of its cage
     /// until its thanks line runs (Fixes settings, Meitou); off, it stays obedient and its master's 172 walks it back in, as the game does
     /// (docs/optional-fixes.md "Freed slaves walk back into a cage").
@@ -799,6 +805,11 @@ public sealed partial class World : IDisposable
     /// The player-built buildings and construction sites, in creation order (docs/simulation.md "Buildings").
     /// </summary>
     public Construction.BuildingRegistry Buildings { get; } = new();
+
+    /// <summary>
+    /// The spaces the mods' carriers make (Meitou's, docs/modding.md "Carriers"): their floors and the lanes they sweep.
+    /// </summary>
+    public Carriers.CarrierSpaces CarrierSpaces { get; } = new();
     /// <summary>
     /// Authoritative item, property, faction and encounter operations available to serial tick systems.
     /// </summary>
@@ -899,7 +910,7 @@ public sealed partial class World : IDisposable
     {
         if (StorageFilters.Active && !StorageFilters.Allows(this, who, storage, use, record)) return Items.StoragePriority.Forbidden;
 
-        var own = Machines.AnyStoragePriority && Machines.Find(storage) is { } m ? m.PriorityFor(use) : Items.StoragePriority.Normal;
+        var own = OwnStorageLevels && Machines.Find(storage) is { } m ? m.PriorityFor(use) : Items.StoragePriority.Normal;
         if (own == Items.StoragePriority.Forbidden) return own;
 
         var modded = StoragePriorities.Of(this, who, storage, use, record);
@@ -918,7 +929,19 @@ public sealed partial class World : IDisposable
     /// nearest-first shortcuts.
     /// </summary>
     internal bool StorageMayOutrank(Items.StoragePriority best) =>
-        (StoragePriorities.Active || Machines.AnyStoragePriority) && best < Items.StoragePriority.Critical;
+        (StoragePriorities.Active || OwnStorageLevels) && best < Items.StoragePriority.Critical;
+
+    /// <summary>
+    /// Whether the storages' own put and take levels rank the searches: the host allows them and some storage has one.
+    /// </summary>
+    bool OwnStorageLevels => StorageLevelsApply && Machines.AnyStoragePriority;
+
+    /// <summary>
+    /// Meitou: whether the storages' own put and take levels (<see cref="Production.Machine.PutPriority"/>, <see cref="Production.Machine.TakePriority"/>)
+    /// count; the game sets it from the UI mode (Meitou: yes, Faithful: no, the levels kept but ignored), true headless. Mods' priority systems
+    /// count either way. An input like <see cref="Daytime"/>: not hashed, not saved.
+    /// </summary>
+    public bool StorageLevelsApply { get; set; } = true;
 
     /// <summary>
     /// Game seconds per game hour (docs/game/game-loop.md "The clock", Verified; the engine's <c>GameClock</c> has the same).
@@ -1465,6 +1488,32 @@ public sealed partial class World : IDisposable
     }
 
     /// <summary>
+    /// The commands after each <see cref="Player.IOrderTaker"/> took those it carries out itself (none: as they are); the table is in its inputs
+    /// phase.
+    /// </summary>
+    IReadOnlyList<SimCommand> TakenOrders(IReadOnlyList<SimCommand> due)
+    {
+        if (due.Count == 0) return due;
+
+        foreach (var taker in SystemsOf<Player.IOrderTaker>())
+        {
+            int index = _systems.IndexOf((ITickSystem)taker);
+            if (ModFaults.IsStopped(index)) continue;
+
+            try
+            {
+                due = taker.Take(this, due);
+            }
+            catch (Exception e) when (ModFaults.IsMod(index))
+            {
+                ModFaults.Fault(index, "order taking", e);
+            }
+        }
+
+        return due;
+    }
+
+    /// <summary>
     /// The commands deferred for later ticks (for tests).
     /// </summary>
     public int DeferredCount => _deferred.Count;
@@ -1474,7 +1523,7 @@ public sealed partial class World : IDisposable
     /// </summary>
     IReadOnlyList<SimCommand> TakeDue()
     {
-        var external = Simulation.Player.OrderGiver.SkipGettingUp(this, Commands.TakeDue(Tick));
+        var external = TakenOrders(Simulation.Player.OrderGiver.SkipGettingUp(this, Commands.TakeDue(Tick)));
         if (_deferred.Count == 0) return external;
 
         var due = new List<SimCommand>(_deferred.Count + external.Count);

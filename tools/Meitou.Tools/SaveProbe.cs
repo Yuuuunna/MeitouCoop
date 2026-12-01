@@ -115,6 +115,7 @@ static class SaveProbe
                 return true;
             case ("bait", >= 1): Bait(probe, float.Parse(a[0]), a.Count > 1 ? int.Parse(a[1]) : 10); return true;
             case ("squads", >= 1): Squads(probe, float.Parse(a[0]), a.Count > 1 ? int.Parse(a[1]) : 10); return true;
+            case ("gates", >= 1): GateProbe.Run(probe, float.Parse(a[0]), a.Count > 1 ? int.Parse(a[1]) : 3, a.Count > 2 ? int.Parse(a[2]) : 300); return true;
             case ("watch", >= 1): Watch(probe, a[0], a.Count > 1 ? int.Parse(a[1]) : 10); return true;
             case ("medic", >= 1): MedicProbe.Run(probe, a[0], a.Count > 1 ? int.Parse(a[1]) : 30, a.Count > 2 ? int.Parse(a[2]) : 20); return true;
             case ("treat", >= 1):
@@ -1734,8 +1735,27 @@ static class SaveProbe
         {
             Console.WriteLine($"site {site.Id} '{site.Name}' at {site.Position:F1} floor={site.Floor} parent={site.Parent} complete={site.Complete} "
                 + $"level={site.LevelPlacement is not null} town={site.Town}");
-            if (probe.World.Machines.Find(site.Id) is { } m) Console.WriteLine($"  {MachineLine(m)}");
+            var m = probe.World.Machines.Find(site.Id);
+            if (m is not null) Console.WriteLine($"  {MachineLine(m)}");
+            if (m?.Craft is not null) CraftRows(probe, site.Id);
         }
+    }
+
+    /// <summary>
+    /// A crafting bench's ITEMS rows as the Craft tab lists them (listed, best level first), with how many options the bench publishes.
+    /// </summary>
+    static void CraftRows(ProbeWorld probe, string site)
+    {
+        if (probe.World.SystemOf<Meitou.Simulation.Production.ProductionSystem>() is not { } production) return;
+
+        var options = production.CraftOptions(probe.World, site);
+        var rows = options
+            .Where(o => o.Listed)
+            .OrderBy(o => o.Kind)
+            .ThenByDescending(o => o.Level)
+            .ThenBy(o => o.Name, StringComparer.Ordinal)
+            .Select(o => o.Unlocked ? o.Name : o.Name + " (locked)");
+        Console.WriteLine($"  items {options.Count(o => o.Listed)} of {options.Count}: {string.Join(", ", rows)}");
     }
 
     /// <summary>
@@ -2314,8 +2334,9 @@ static class SaveProbe
             string on = camp.TryGetValue(p.Id, out var piece) && piece.OnHome ? "on the house" : "on the ground";
             float tilt = piece is null ? 0 : MathF.Acos(Math.Clamp(Vector3.Transform(Vector3.UnitY, piece.Rotation).Y, -1, 1)) * 180 / MathF.PI;
             float terrain = probe.World.Walkability.TerrainHeight(p.Position.X, p.Position.Z);
+            string floor = probe.World.Sight.HasRoom(b.Key) ? $"{probe.World.Sight.FloorAt(b.Key, p.Position)}" : "(no room)";
             Console.WriteLine($"    {p.Id} '{probe.Data.Db.Find(p.Record)?.Name}' at {p.Position:F0} ground {ground:F0} terrain {terrain:F0}, {on}, "
-                + $"tilt {tilt:F1}");
+                + $"tilt {tilt:F1}, floor {floor}, parent {p.Parent ?? "none"}{(p.Outside ? " (outside)" : "")}");
         }
 
         var at = new Vector2(b.Position.X, b.Position.Z);
@@ -2422,6 +2443,8 @@ static class SaveProbe
                                        nests within it of the leader and where each stands as a town
               bait <radius> [rounds]   send the player's squad after the nearest other squad each round, listing squads as squads does
               squads <radius> [rounds]  the other squads near the leader: leader state, goal, members' spread every 40 ticks
+              gates <radius> [rounds] [interval]  the gate squads near the leader every interval (300) ticks: the gate's side, posts,
+                                       each member's place, facing, goal and held post (#1775)
               watch <name> [rounds]    a character's task, AI, fight target, hunger, walk mode, speed, running plan, follow, race and decision trace every 40 ticks (default 10 rounds)
               medic <name> [rounds] [interval]  a medic's treatment and decision every interval (20) ticks; each downed character in sight: need, senses, sight test, ray (#843)
               health [name|-] [rounds] [interval] [gains]  every health loss of the player's characters (or those named) with its cause (hit, body,
@@ -2476,7 +2499,7 @@ static class SaveProbe
               containers <radius> [ticks]  containers near the leader: their items, lock (own and published), building shop stock in each and its
                                        restock, again after ticks more; homes with vendor lists and trader window
               shopgrid <squad>         a building shop's trader window as a trade builds it: items, cells, the grid as text
-              sites <radius>           the player's buildings near the leader with floor and parent, and each machine's state and craft queue
+              sites <radius>           the player's buildings near the leader with floor and parent, each machine's state and craft queue, a bench's items
               machines <radius>        town buildings' machines near the leader: status, output, inputs, farm growth and operators
               mine <building> <x> <y> <z> [rounds]  the leader ordered to mine that rock: its task and the rock's machine and yield
               platoons <radius>        the save's platoons near the leader: faction, template, file, characters, base and home town

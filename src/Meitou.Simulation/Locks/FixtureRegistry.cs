@@ -1504,6 +1504,7 @@ public sealed partial class FixtureRegistry
                 Centre = door.Position + Vector3.Transform(local.Centre, turn),
                 Normal = Level(Vector3.Transform(local.Normal, turn), local.Normal),
                 Slide = Vector3.Transform(local.Slide, turn),
+                Outward = local.Outward == Vector3.Zero ? Vector3.Zero : Level(Vector3.Transform(local.Outward, turn), local.Outward),
             };
         }
 

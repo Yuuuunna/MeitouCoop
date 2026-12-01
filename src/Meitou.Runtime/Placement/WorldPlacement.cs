@@ -74,6 +74,9 @@ public sealed class WorldPlacement(GameDatabase db, Func<World, PlacementService
                     return PlacementFailure.RegionNotReady;
         GhostFloor? floor = null;
         SnapHost? snappedOn = null;
+        Simulation.Carriers.CarrierFloor? carrierFloor = null;
+        float? carrierSurface = null;
+        bool snappedCarrierNode = false;
         float surface;
         if (plan.Parent is not null)
         {
@@ -99,7 +102,36 @@ public sealed class WorldPlacement(GameDatabase db, Func<World, PlacementService
             if (plan.Outside) return PlacementFailure.InvalidPlan;
             if (plan.Floor != 0)
                 return PlacementFailure.InvalidFloor;
-            surface = service.Ground(plan.Position.X, plan.Position.Z);
+            carrierFloor = world.CarrierSpaces.OpenAt(plan.Position);
+            if (carrierFloor is not null)
+            {
+                var local = Vector3.Transform(plan.Position - carrierFloor.Position, Quaternion.Conjugate(carrierFloor.Rotation));
+                float deckY = (carrierFloor.Position + Vector3.Transform(new Vector3(local.X, carrierFloor.Height, local.Z), carrierFloor.Rotation)).Y;
+                carrierSurface = deckY;
+                surface = deckY;
+                int? carrierNodeType = data.HasGunTurret ? 3 : data.SnapsTo.Count > 0 && db.Find(data.SnapsTo[0]) is { } sn && sn.GetBool("is node") ? sn.GetInt("node type") : null;
+                if (carrierNodeType is { } nt)
+                {
+                    foreach (var node in carrierFloor.Nodes)
+                    {
+                        if (node.NodeType != nt) continue;
+                        var nodePos = carrierFloor.Position + Vector3.Transform(node.Position, carrierFloor.Rotation);
+                        var nodeTurn = Quaternion.Normalize(carrierFloor.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, node.Yaw));
+                        if (data.HasGunTurret) nodeTurn *= Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+                        if (Vector3.DistanceSquared(plan.Position, nodePos) <= 0.01f && MathF.Abs(Quaternion.Dot(plan.Rotation, nodeTurn)) >= 0.9999f)
+                        {
+                            snappedCarrierNode = true;
+                            surface = nodePos.Y;
+                            carrierSurface = null;
+                            break;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                surface = service.Ground(plan.Position.X, plan.Position.Z);
+            }
         }
 
         if (!float.IsFinite(surface) || MathF.Abs(plan.Position.Y - surface) > MaxLift)
@@ -119,15 +151,19 @@ public sealed class WorldPlacement(GameDatabase db, Func<World, PlacementService
         if (!_parts.TryGetValue(plan.Record, out var layout))
             _parts[plan.Record] = layout = WorldObjectLayout.Building(db, db.Find(plan.Record)!, "placement", Vector3.Zero, Quaternion.Identity, new BuildingState());
         bool snappedWall = batch?.IsLine(index) != true && WorldWallSnaps.MatchesGhost(world, service, Data, data, plan);
+        int? requiredNodeType = data.HasGunTurret ? 3 : data.SnapsTo.Count > 0 && db.Find(data.SnapsTo[0]) is { } reqNode && reqNode.GetBool("is node") ? reqNode.GetInt("node type") : null;
+        bool hasCarrierNodes = carrierFloor is not null && requiredNodeType is { } rnt && carrierFloor.Nodes.Any(n => n.NodeType == rnt);
         var query = new PlacementQuery(data, plan.Position, plan.Rotation, PlacementCheck.YawOf(plan.Rotation), plan.Floor, layout, [], characters, sites, towns(), factionRecord(faction), service)
         {
             On = floor,
-            Snapped = snappedOn is not null,
+            Surface = carrierSurface,
+            Carrier = carrierFloor?.Carrier,
+            Snapped = snappedOn is not null || snappedCarrierNode,
             SnappedOn = snappedOn,
-            NeedsSnap = !data.HasGunTurret && data.SnapsTo.Count > 0 && db.Find(data.SnapsTo[0])?.GetBool("is node") == true,
+            NeedsSnap = requiredNodeType is not null && (!data.HasGunTurret || hasCarrierNodes),
             WallPiece = data.LinksTogether,
             Ignore = snappedWall ? (record, _, _) => IsWall(record) : null,
-            PassThrough = snappedOn is not null && data.HasGunTurret ? IsWall : null,
+            PassThrough = (snappedOn is not null && data.HasGunTurret) || carrierSurface is not null ? IsWall : null,
             QueuedPassThrough = data.LinksTogether ? IsConnectorOrWedge : null,
         };
         if (batch is not null)

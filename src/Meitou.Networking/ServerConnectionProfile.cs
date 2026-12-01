@@ -34,7 +34,7 @@ public static class ServerCompatibility
     /// Both endpoints must accept the current authority rules, typed commands and recipient state, including code-mod inputs and views.
     /// Discovery metadata is opaque to older clients, so their own build identity must reject admission.
     /// </summary>
-    public const string EngineBuild = "meitou-upstream-05924da6-authority-1";
+    public const string EngineBuild = "meitou-upstream-02577676-authority-1";
     // Hash without loading DLLs: connecting never grants permission to execute installed code.
     public static IEnumerable<ContentFile> CodeEvidence(GameInstall install, IReadOnlySet<string>? trusted)
     {

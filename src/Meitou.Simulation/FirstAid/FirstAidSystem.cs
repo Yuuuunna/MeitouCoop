@@ -167,7 +167,8 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
 
     /// <summary>
     /// The Medic button (<c>FUN_1407fac20</c>, <b>Verified</b>; docs/game/ui-input.md): Medic 58 for the characters, and Robotics 57 too when the
-    /// active squad has a robot (<see cref="SquadNeedsRobotics"/>). With Shift each becomes a job (58 first); else one order that looks for a
+    /// active squad has a robot (<see cref="SquadNeedsRobotics"/>). With Shift each becomes a job (58 first), and Meitou adds Splint Rigging 250 after
+    /// them (the original adds no 250; it runs only for a medic holding a splint kit); else one order that looks for a
     /// patient after each treatment (<see cref="IOrderOwner.Repeats"/>), with the Robotics finder when 57 was given (its finder takes everyone the
     /// Medic's does, robots too).
     /// </summary>
@@ -189,6 +190,9 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
             Production.PermaJobs.Give(cold, TaskType.JobMedic, Production.PermaJob.Untargeted(TaskType.JobMedic));
             if (robotics)
                 Production.PermaJobs.Give(cold, TaskType.JobRepairRobot, Production.PermaJob.Untargeted(TaskType.JobRepairRobot));
+
+            // engine addition (not in the original): Splint Rigging 250 last, so bandaging comes first and the splint follows
+            Production.PermaJobs.Give(cold, TaskType.SplintJob, Production.PermaJob.Untargeted(TaskType.SplintJob));
         }
     }
 
@@ -546,7 +550,7 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
             }
 
             if (ArmsOut(world, i, cold)) continue;
-            if (OwnLegsStepEnds(world, cold, i, t))
+            if (OwnLegsStepEnds(world, cold, i, t) || GoalPatientLost(world, i, cold))
             {
                 End(world, i);
                 continue;
@@ -1266,6 +1270,19 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
         if (cold is { WaterState: 3, InSomething: HeldState.None } || cold.DrawnWeapon != WeaponKinds.None) return true;
 
         return RowStates.Holds(world, i, StateType.IsAggressionTowardsMe, default) == true;
+    }
+
+    /// <summary>
+    /// Whether the Medic goal's treatment (an NPC's, not Fixing Legs') ends: its patient needs nothing of this medic any more (a fighting patient's
+    /// need is 0, <c>FUN_140998200</c>) and the goal's finder (<see cref="AiMind.MedicPatient"/>) picks another or none. Engine choice: the rule
+    /// <see cref="MedicJobs.CanRun"/> applies to a job's treatment (#1788: three medics walked to a squad mate in a crossbow fight).
+    /// </summary>
+    bool GoalPatientLost(World world, int i, CharacterCold cold)
+    {
+        if (cold.Running is not { Source: TaskSource.Npc, Task: CharacterTask.Treat } run || run.Row == TaskType.HealMyLegs) return false;
+
+        var pick = cold.Ai?.MedicPatient ?? CharacterId.None;
+        return !StillTreats(world, i, cold, world.Characters.TryResolveNext(pick, out int p) ? p : -1);
     }
 
     /// <summary>

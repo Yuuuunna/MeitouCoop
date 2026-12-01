@@ -162,6 +162,11 @@ public sealed class ModHost
     /// Every mod's debug menu commands, in load order.
     /// </summary>
     public IReadOnlyList<ModDebugCommand> DebugCommands => _registry.DebugCommands;
+
+    /// <summary>
+    /// Every mod's dev console commands, in load order.
+    /// </summary>
+    public IReadOnlyList<ModConsoleCommand> ConsoleCommands => _registry.ConsoleCommands;
     /// <summary>
     /// Every mod's key actions, in load order.
     /// </summary>
@@ -257,6 +262,26 @@ public sealed class ModHost
     internal ModEffects Effects => _registry.Effects;
 
     /// <summary>
+    /// The mods' moving meshes (docs/modding.md "Moving meshes"), drawn from their frames.
+    /// </summary>
+    internal IModMeshHost Meshes => _registry.Meshes;
+
+    /// <summary>
+    /// The mods' generated sounds (docs/modding.md "Generated sounds"), updated with the game's sounds.
+    /// </summary>
+    internal IModStreamHost Streams => _registry.Streams;
+
+    /// <summary>
+    /// The mods' navmesh shapes (docs/modding.md "Navmesh shapes").
+    /// </summary>
+    internal IModNavigationHost Navigation => _registry.Navigation;
+
+    /// <summary>
+    /// The mods' world objects, ground presses, object panels and windows.
+    /// </summary>
+    internal ModObjects Objects => _registry.Objects;
+
+    /// <summary>
     /// The mods' display-only glows (docs/modding.md "Glow"), handed to the renderer by the host once a frame.
     /// </summary>
     internal ModGlows Glows => _registry.Glows;
@@ -277,7 +302,7 @@ public sealed class ModHost
     internal ModTrails Trails => _registry.Trails;
 
     /// <summary>
-    /// The mods' active playback audio modulations (docs/modding.md "Audio modulation"), attached to <see cref="Game.Audio.WwisePlayer"/>.
+    /// The mods' active playback audio modulations (docs/modding.md "Audio modulation"), attached to <c>WwisePlayer</c>.
     /// </summary>
     internal ModAudioModulations AudioModulations => _registry.AudioModulations;
 

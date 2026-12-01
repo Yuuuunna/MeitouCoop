@@ -278,6 +278,14 @@
                   <TextBlock Text="Arrange" />
                 </StackPanel>
               </Button>
+              <!-- Shown while a listed RE_Kenshi mod's endorsed port is not installed (MarkPorts) -->
+              <Button x:Name="GetMissingPorts" Click="GetMissingPorts_Click" IsVisible="False"
+                      ToolTip.Tip="Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Path Classes="glyph" Data="M6,0 H8 V8 L11,5 L12.5,6.5 L7,12 L1.5,6.5 L3,5 L6,8 Z M0,12.5 H14 V14 H0 Z" />
+                  <TextBlock Text="Get missing ports" />
+                </StackPanel>
+              </Button>
             </StackPanel>
           </DockPanel>
           <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8" ItemSpacing="8" LineSpacing="6">
@@ -353,6 +361,9 @@
                       <TextBlock Classes="desc" Text="{Binding Detail}" Margin="10,0,0,0" VerticalAlignment="Center"
                                  TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                     </DockPanel>
+                    <!-- When its files were downloaded or changed, and a workshop item's publish date -->
+                    <TextBlock Classes="desc" Text="{Binding DatesNote}"
+                               IsVisible="{Binding DatesNote, Converter={x:Static ObjectConverters.IsNotNull}}" />
                     <TextBlock Classes="warn" Foreground="#93c9bf" Text="{Binding CodeNote}" IsVisible="{Binding HasCodeNote}" />
                     <TextBlock Classes="warn" Foreground="#e59d84" Text="{Binding PluginNote}" IsVisible="{Binding HasIncompatiblePlugin}" />
                     <TextBlock Classes="warn" Text="{Binding OtherNotes}" IsVisible="{Binding HasOtherNotes}" />

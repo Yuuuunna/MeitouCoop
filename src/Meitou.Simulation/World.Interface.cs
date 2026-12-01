@@ -67,12 +67,17 @@ public sealed partial class World
         Characters.Phase = TablePhase.Inputs;
         try
         {
-            if (due.Count > 0) RunPausedInputs(due);
+            bool hadCommands = due.Count > 0;
+            if (hadCommands)
+            {
+                due = TakenOrders(due);
+                if (due.Count > 0) RunPausedInputs(due);
+            }
             ModFaults.Settle();
             PlayerOrders.ValidateAuthority(this);
-            Decisions.Run(this, paused: true);
+            Decisions.Run(this, paused: true);   // addOrder replans at once: the order queues' fronts
             RuntimeBoundary?.Invoke(this);
-            if (due.Count > 0) StateRevision = checked(StateRevision + 1);
+            if (hadCommands) StateRevision = checked(StateRevision + 1);
         }
         finally
         {
@@ -159,8 +164,14 @@ public sealed partial class World
     /// The first system of type <typeparamref name="T"/> this world runs, or null. Remembered per type (the finders ask once per candidate pair; any
     /// thread).
     /// </summary>
-    internal T? SystemOf<T>() where T : class =>
+    public T? SystemOf<T>() where T : class =>
         (T?)_systemsByType.GetOrAdd(typeof(T), static (_, list) => list.OfType<T>().FirstOrDefault(), _systems);
+
+    /// <summary>
+    /// Every system of type <typeparamref name="T"/> this world runs, in the systems' order (empty: none). Remembered per type; any thread.
+    /// </summary>
+    public T[] SystemsOf<T>() where T : class =>
+        (T[])_systemsByType.GetOrAdd(typeof(T[]), static (_, list) => list.OfType<T>().ToArray(), _systems)!;
 
     /// <summary>
     /// Closes every inventory window, as the original's close-all (<c>FUN_1406e5740</c>, after a town alarm against the player's or an item move

@@ -34,6 +34,12 @@ relations: [factions](factions-squads-towns.md). Simulation senses/leash remain 
   Meitou (`SightRay.Applies`) casts it for the player's side, a sneaker and a target on screen (`MedicalClock.OnScreen`), not for the other
   states: without the on-screen case a guard on a roof (on top) saw an escaped prisoner shut in a house on screen and came for it (#1262's
   save, headless probe with the report's camera: the ray from the roof meets building collision).
+  A looker whose turret hand (Character `+0x258`, type `+0x260` not 0xb) names a turret casts it from in front of itself (**Verified**, disassembly
+  of `FUN_1408533a0`): a target within 40 (`DAT_141685344`, feet to feet) is not seen, and both ends move by the mover's heading (`+0x640` `+0xd0`)
+  x 40, the target's end by half that (the whole offset is halved there); the 2 slack is still measured from the feet. The hand is written on every
+  manning update ([turrets](combat.md#turrets)) and cleared only by the character update (`FUN_1405ccd90`) once the mover runs faster than 6
+  (`DAT_141693f2c`), so a gunner that stopped manning but stands at its post keeps it. So a gunner on a tower looks from beyond its parapet (#1771's save,
+  headless probe: from the gunner's feet the ray to the ground in front meets the tower's rim, from 40 ahead it clears). Meitou: `SightRay` (`CharacterCold.TurretHand`; the heading is the yaw).
 - **Light level** (`+0xd8`, `FUN_140a0af10`, `FUN_140a08da0`, **Verified** literals): set each update to the daylight factor;
   when requested by a sight test (`+0xdc`) and the character is the player's or daylight < 0.75, it is resampled: 1 above
   daylight 0.5, else 2 x daylight + per light within 500 of the zone search: 1.5 x power scale x (1 - d^2 / r^2) (x the spot
@@ -70,7 +76,7 @@ intact buildings are mostly ruins, which count as outdoors.
 Can-see first checks state/squad-shared sightings (within2R, no cone/light), then player rules,
 building compatibility, NPC test/stealth accumulation and conditional physics ray. Ray starts
 18 above looker, obstruction>2 short of target blocks. Unknown flags/range cap/special tests are
-not universal vision rules. Shared senses keep targets about two completed squad update rounds.
+not universal vision rules. A player squad's shared sightings: [summary](#summary) row.
 Faction hostility/disguise/personal tags choose enemy; coexistence not read in this predicate (the attack-on-sight finder drops a coexisting faction afterwards, looker's list only: [tests](#the-attack-on-sight-tests)).
 
 ## Spotting a sneaker
@@ -88,7 +94,7 @@ and stealth x 5). Each looker keeps a meter per target (`SensoryData::SpottingPe
   146 Use turret, 176 Hunting bloodsmell; 0.8 for 36 Patrol town; 0.75 for 22 Patrol; 0.5 for 260 New slave processing; 0.25 for 181 and 182
   (stripping a captive); 0.2 for 25, 60, 249 and 269 (first aid, splint, heal my legs); 0.1 for 97 Use training dummy; 0 for 98 / 258 Use bed
   and 175 / 261 Sleep on floor; every other task 0.4. So the spot time is x1 for a guard on its post, x2.8 for one walking, x2.5 for one
-  with no task. Meitou: `TaskDataTable.Alertness` of the plan's running step (`Orders.Alertness`), for the sneak and the disguise meters.
+  with no task. Meitou: `TaskDataTable.Alertness` of the plan's running step (`Orders.Alertness`; a fighter's body task is row 4, 0.4), for the sneak and the disguise meters.
 - Seen (result 1) when the meter was above 1 before this check; else result 2 (noticing). No line of sight: result 0.
 - Not in view: the meter empties by dt / 260 (`FUN_140853aa0`) and is dropped at 0.
 - The target keeps a watcher list (+0x1f0, `FUN_140855f30`): level and time per looker; level 0 removes it. Its only two writers are the spot
@@ -120,7 +126,7 @@ and stealth x 5). Each looker keeps a meter per target (`SensoryData::SpottingPe
 - Stealth XP: see [character-stats](character-stats.md#levelling-xp).
 
 Meitou: `AggroSystem` keeps one meter per looker and sneaker for every awake NPC of another faction (one that picks no fights
-looks for sneakers only, when one is in range; not in bed, asleep, carried, caged or fighting), f its running step's alertness,
+looks for sneakers only, when one is in range; not in bed, asleep, carried, caged or treating; a fighter too, as the sight test puts a sneaking enemy through the meter whatever the looker's own fight, `FUN_140857b10`), f its running step's alertness,
 dt = the scan interval; existing meters decay even when no sneaker is in range or the looker is carried or knocked out. The meter's in-view flag clears on an unseen scan; `AggroSystem.Unseen` ignores out-of-view history and includes current forced sightings. Crime witnesses read the meters; stealth KO reads the current sense entry ([combat](combat.md#stealth-knock-out)). **Verified** (synthetic `StealthKoTests`): historical full meters do not keep a character exposed after losing sight, stopping sneak or knocking out its looker. Line of sight (`SightRay.Clear`, #588, #655): the meter's ray `FUN_1408533a0` (**Verified** literals) runs from 18 over the
 looker's feet to 9 over the target's (half the start offset) and blocks when it hits more than 2 short of the target; its mask is `0x87f9e04` (terrain 2, building parts 9..12, stairs 15..18,
 furniture 19..22, unwalkable roofs 27; not doors 5 or passable parts 23..26), with foliage 6 and 14 added (`0x87fde44`) when the looker is inside a building. Meitou tests the terrain and
@@ -349,7 +355,7 @@ is not the looker's ally becomes a target only when both tests pass:
 | Spot time of a sneaker | lerp(v, 0.5 + 5 s, 0.5) x lerp(f, 4, 1) s; meter > 1 = seen; forgets at dt / 260 | **Verified** (literals), flow **Observed** | `FUN_140856cb0`, `FUN_140853aa0` |
 | Noise range of a mover | lerp(speed ratio, 350, 600); sneaking lerp(stealth, 450, 80); weather x0.25 / x0.75 | **Verified** (literals) | `FUN_140851d10` |
 | Hearing chance per check | 0.75 x (1 - d^2/N^2); sneaking 0.1 (0.05) x (1 - stealth) x ...; x2 if recently alerted | **Verified** (disassembly and bytes) | `FUN_140857500` |
-| Squad-shared sightings | a target a mate saw or heard counts as seen within 2 x R | **Observed** | `FUN_140857b10`, `GroupSense`; Meitou: the attack goals' finders read the mates' entries seen or heard at their last look within 2 R of the looker (`AggroSystem.FindFoe`); the looks themselves stay per character |
+| Squad-shared sightings | only a squad of the player's faction has a `GroupSense` (made by `FUN_140500500` when the faction's player flag `+0x250` is set, at `+0x68`); a target a member's can-see passed for (`FUN_1408593d0` adds it to the seen set at 2, a heard one to a second set that can-see does not read) counts as seen within 2 x R by every member, before the place test and the ray (`FUN_140857b10` first branch), and a pass through it adds it again; every pass gathers the whole seen set (`FUN_140860900`). Count-down (slot 4 `FUN_140853c90`, at each member's pass before it senses): the member joins a passed set that is never emptied, and while that set's size equals the squad's member count (`ActivePlatoon +0x58`, its `RootObjectContainer` list) every count drops by one and a character at 0 leaves; so a set entry lasts two member passes without a sighting, and once a member leaves (a death too: the corpse goes to a platoon of its own) nothing ages again | **Verified** (decompile; the passed set's lifetime in the running original 1.0.65, harness `peek`: a 10-member player squad kept 10 passed after one member was destroyed, its seen set growing from 22 to 35 in 12 s with ageing stopped; a member killed with Re_Dev's Squish left a 12-member squad at 11 with 12 passed, the corpse's `+0x658` a new platoon; NPC squads' `+0x68` is null) | `FUN_140857b10`, `GroupSense` (`FUN_1405054b0`, slots 0/2/4); Meitou: `SharedSightings` (the looks read the sets as the last serial commit left them, each count less this look's ageing; a look's sightings are committed after it; the dead, which Meitou keeps among a squad's members, are not counted) |
 | Gather per update | every character of the character grid (the dead, the down and animals too) within R on the ground plane, R taking 500 inside town walls instead of inside a building: a value above 0 the character keeps, set from the building it is in, else stands on (a gate: its [gate code](pathfinding.md#gate-codes) at the character's position; a wall: unchanged; another building: its own); at 40 or more, everyone within 250 too. No cap: `FUN_1409ff210` ignores the limits 40 and 20 it is passed | **Verified** (literals; decompile: `FUN_1407866d0` adds the 250 lookup at 40 or more, `FUN_1409ff210` never reads its limit); who the grid holds, the ground-plane test and R's town-walls rule **Observed** | `FUN_14085a8d0`, `FUN_1407866d0`, `FUN_1409ff210`, `FUN_1409fb450`, `FUN_140792200`; Meitou caps the new characters of a look ([senses](#senses)), which the original does not |
 | Update rate | with the AI, in the logic tick: 8 characters per frame in turn | **Observed** | [game-loop.md](game-loop.md#the-character-update-budget) |
 | Run away (Task_Runaway) | 2000 + 400 r away from the threats' centre, then hops of 1000 + 400 r; until no enemy is sensed (state 6) and no threat attacks within 40 (state 39), 35's list A; under goal 32 until the threat level is 0 | **Verified** (literals), flow **Observed** | `FUN_14034b440`, `FUN_140336820` |
