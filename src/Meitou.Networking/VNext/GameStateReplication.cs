@@ -586,6 +586,8 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
             flags |= MotionFlags.Carried;
         if (c.Ragdoll is not null)
             flags |= MotionFlags.Ragdoll;
+        if (c.UpperBodyTechniques)
+            flags |= MotionFlags.UpperBodyTechniques;
         var root = new MotionRecord(entity, generation, spawn ? 1 : beforeMotion.Record.Revision, c.Position, velocity, c.Yaw, flags, c.DrawYaw);
         if (!spawn && !MotionDatagramCodec.SamePayload(root, beforeMotion.Record))
             root = root with
@@ -696,7 +698,7 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
         internal bool HasPrisonTerm;
         internal (double BaseGameHours, BountyLine[]? Values) BountyTerms = (0.0, []);
         internal bool HasBountyTerms;
-        internal readonly List<(ulong Tick, Vector3 Position, float Yaw, float DrawYaw, ulong Publication, ulong PacketSequence, uint Revision, bool Checkpoint)> History = [];
+        internal readonly List<(ulong Tick, Vector3 Position, float Yaw, float DrawYaw, ulong Publication, ulong PacketSequence, uint Revision, bool Checkpoint, bool UpperBodyTechniques)> History = [];
         internal MotionRecord? LastMotion;
     }
 
@@ -1059,7 +1061,7 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
                     Yaw = yaw
                 };
                 if (e.History.Count == 0)
-                    e.History.Add(((ulong)tick, position, yaw, e.Character.DrawYaw, publication, 0, 0, true));
+                    e.History.Add(((ulong)tick, position, yaw, e.Character.DrawYaw, publication, 0, 0, true, false));
             }
         }
         else if (field == 3001)
@@ -1193,7 +1195,9 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
                     e.History.Clear();
                 if (e.History.Count != 0 && e.History[^1].Tick == packet.Header.ServerTick)
                     e.History.RemoveAt(e.History.Count - 1);
-                e.History.Add((packet.Header.ServerTick, motion.Position, motion.Yaw, motion.DrawYaw, packet.Header.AuthorityPublication, packet.Header.PacketSequence, motion.Revision, checkpoint));
+                bool upperBody = (motion.Flags & MotionFlags.UpperBodyTechniques) != 0;
+                e.History.Add((packet.Header.ServerTick, motion.Position, motion.Yaw, motion.DrawYaw, packet.Header.AuthorityPublication,
+                    packet.Header.PacketSequence, motion.Revision, checkpoint, upperBody));
                 if (e.History.Count > 32)
                     e.History.RemoveAt(0);
                 e.LastMotion = motion;
@@ -1201,7 +1205,8 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
                 {
                     Position = motion.Position,
                     Yaw = motion.Yaw,
-                    DrawYaw = motion.DrawYaw
+                    DrawYaw = motion.DrawYaw,
+                    UpperBodyTechniques = upperBody
                 };
                 e.MotionRevision = motion.Revision;
                 changed = true;
@@ -1235,7 +1240,8 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
             {
                 Position = Vector3.Lerp(before.Position, after.Position, fraction),
                 Yaw = before.Yaw + angle * fraction,
-                DrawYaw = InterpolateDrawYaw(before.DrawYaw, before.Yaw, after.DrawYaw, after.Yaw, fraction)
+                DrawYaw = InterpolateDrawYaw(before.DrawYaw, before.Yaw, after.DrawYaw, after.Yaw, fraction),
+                UpperBodyTechniques = before.UpperBodyTechniques
             };
             if (tick > after.Tick && _view is { TimeScale: > 0 } && entity.LastMotion is { } motion && motion.Revision == after.Revision && (motion.Flags & MotionFlags.Moving) != 0 && (motion.Flags & (MotionFlags.Carried | MotionFlags.Ragdoll | MotionFlags.Discontinuity)) == 0)
             {

@@ -95,6 +95,16 @@ public sealed class ModContext
     /// The mod's code manifest.
     /// </summary>
     public CodeModManifest Manifest => Mod.Manifest;
+
+    /// <summary>
+    /// Whether this code mod runs in a graphical client host.
+    /// </summary>
+    public bool IsClientHost { get; internal init; }
+
+    /// <summary>
+    /// Local setting values when the normal source is a remote server profile.
+    /// </summary>
+    internal Func<string, IReadOnlyDictionary<string, string>?>? ClientSettings { get; init; }
     /// <summary>
     /// The game data with every enabled mod merged in.
     /// </summary>
@@ -1085,11 +1095,19 @@ public sealed class ModContext
             throw new ArgumentException($"{settings.GetType().Name} is a struct: the page would change a copy. Use a class.", nameof(settings));
         if (Pending.Settings is not null) throw new InvalidOperationException($"{Id}: AddSettings is allowed once per mod.");
         var group = new ModSettingsGroup(Id, Name, settings) { Texts = Texts };
-        if (_savedSettings is not null)
-            foreach (string key in group.Load(_savedSettings))
-                Log($"saved setting '{key}' is not a value of a setting; ignored");
+        if (_savedSettings is not null) LoadSettings(group, _savedSettings, IsClientHost && ClientSettings is null ? null : false);
+        if (ClientSettings?.Invoke(Id) is { } local) LoadSettings(group, local, true);
         Pending.Settings = group;
         return group;
+    }
+
+    /// <summary>
+    /// Applies saved values for the requested setting scope and reports invalid values.
+    /// </summary>
+    void LoadSettings(ModSettingsGroup group, IReadOnlyDictionary<string, string> values, bool? clientLocal)
+    {
+        foreach (string key in group.Load(values, clientLocal))
+            Log($"saved setting '{key}' is not a value of a setting; ignored");
     }
 
     /// <summary>

@@ -109,6 +109,11 @@ public struct CharacterHot
 public sealed class CharacterCold
 {
     /// <summary>
+    /// Optional authoritative movement and facing input.
+    /// </summary>
+    public DirectMotionState DirectMotion;
+
+    /// <summary>
     /// The character's name.
     /// </summary>
     public string Name { get; set; } = "";
@@ -2160,6 +2165,7 @@ public sealed class CharacterTable
     static void HashCombatMotion(ref StateHasher hasher, CharacterCold k)
     {
         hasher.Add(k.InCombat);
+        k.DirectMotion.Hash(ref hasher);
         if (k.CombatRunning || k.TargetFleeingTime != 0)
         {
             hasher.Add(0x43527573);

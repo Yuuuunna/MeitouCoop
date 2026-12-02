@@ -161,7 +161,7 @@ public sealed partial class CombatSystem
             Memory = Memory,
             Cold = cold,
             Self = i,
-            Target = s.TargetSlot,
+            Target = s.ManualSwing && !ManualTargetLive(world, s) ? -1 : s.TargetSlot,
             Faction = cold.Faction,
             Squad = cold.SquadId,
             From = zone.From,
@@ -232,8 +232,9 @@ public sealed partial class CombatSystem
         float scale = WeaponStats.Lerp(k, 0.45f, 1);
         float r = CombatTuning.Footprint(cold);
         float length = cold.Fighter!.WeaponLength;
-        var forward = new Vector2(MathF.Sin(prev[i].Yaw), MathF.Cos(prev[i].Yaw));
-        float moved = Vector3.Distance(p, s.AttackFrom);
+        float yaw = s.ManualSwing ? ManualSwingYaw(world, i, cold) : prev[i].Yaw;
+        var forward = new Vector2(MathF.Sin(yaw), MathF.Cos(yaw));
+        float moved = cold.DirectMotion is { Active: true, IgnoreSwingDrift: true } ? 0 : Vector3.Distance(p, s.AttackFrom);
         float ahead = (length * 0.25f + r + MathF.Max(-1, tech.AttackDistance - moved)) * scale;
         bool sweep = tech.DirectionOf(blow) is 2 or 3;   // CUT_LEFT, CUT_RIGHT
         float deep = length * 0.5f * scale;
@@ -249,6 +250,16 @@ public sealed partial class CombatSystem
             deep,
             p.Y,
             (sweep ? 8 : 25) * scale + 9);
+    }
+
+    /// <summary>
+    /// The manual swing tracks the actor's current aim, including movement completed before the strike.
+    /// </summary>
+    static float ManualSwingYaw(World world, int actor, CharacterCold cold)
+    {
+        if (cold.DirectMotion is { Active: true, LockFacing: true } direct) return direct.FacingYaw;
+
+        return world.Characters.Phase == TablePhase.Parallel ? world.Characters.Next[actor].Yaw : world.Characters.Previous[actor].Yaw;
     }
 
     #endregion

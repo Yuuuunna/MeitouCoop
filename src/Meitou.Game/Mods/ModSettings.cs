@@ -65,6 +65,11 @@ public sealed class SettingAttribute(string label) : Attribute
     public bool Look { get; init; }
 
     /// <summary>
+    /// Keeps this preference in the graphics client's user config, including in remote sessions.
+    /// </summary>
+    public bool ClientLocal { get; init; }
+
+    /// <summary>
     /// The Graphics tab the setting is shown on as well, after the game's own rows and under its <see cref="SubGroup"/>, with the mod's name
     /// beside it (docs/modding.md "Settings"); <see cref="GraphicsTab.None"/>: the object's <see cref="SettingsTabAttribute"/>, else none.
     /// </summary>
@@ -156,6 +161,7 @@ public sealed class ModSetting
         SubGroup = about.SubGroup.Trim();
         VisibleWhen = about.VisibleWhen.Trim();
         Look = about.Look;
+        ClientLocal = about.ClientLocal;
         Tab = about.Tab != GraphicsTab.None ? about.Tab : target.GetType().GetCustomAttribute<SettingsTabAttribute>()?.Tab ?? GraphicsTab.None;
         var type = property.PropertyType;
         Kind = KindOf(property, type, about);
@@ -205,6 +211,11 @@ public sealed class ModSetting
     /// Whether the setting is part of the look: the look presets hold and set it (<see cref="SettingAttribute.Look"/>).
     /// </summary>
     public bool Look { get; }
+
+    /// <summary>
+    /// Whether this setting takes its value from the local client.
+    /// </summary>
+    public bool ClientLocal { get; }
 
     /// <summary>
     /// The Graphics tab the setting is shown on as well (<see cref="SettingAttribute.Tab"/>); <see cref="GraphicsTab.None"/>: none.
@@ -528,12 +539,16 @@ public sealed class ModSettingsGroup
     /// <summary>
     /// Saved values (key to text) onto the settings; returns the keys that were not a value of their setting, for the log.
     /// </summary>
-    internal List<string> Load(IReadOnlyDictionary<string, string> saved)
+    internal List<string> Load(IReadOnlyDictionary<string, string> saved, bool? clientLocal = null)
     {
         var refused = new List<string>();
-        foreach (var(key, text)in saved)
-            if (Settings.FirstOrDefault(s => s.Key == key)is not { } setting || !setting.Load(text))
-                refused.Add(key);
+        foreach (var (key, text) in saved)
+        {
+            var setting = Settings.FirstOrDefault(s => s.Key == key);
+            if (setting is not null && clientLocal is { } local && setting.ClientLocal != local) continue;
+            if (setting is null || !setting.Load(text)) refused.Add(key);
+        }
+
         return refused;
     }
 

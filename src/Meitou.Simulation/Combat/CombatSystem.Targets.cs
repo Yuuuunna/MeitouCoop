@@ -700,6 +700,8 @@ public sealed partial class CombatSystem
         if (s.RangedState == (byte)RangedStates.Closing && (s.TargetSlot != target || s.TargetGeneration != generation))
             s.ClearTime = RangedTuning.NewTargetClear;
 
+        if (s.InitiativeTarget != new CharacterId(target, generation)) s.InitiativeWait = 0;
+
         s.TargetSlot = target;
         s.TargetGeneration = generation;
         s.Engaged = false;

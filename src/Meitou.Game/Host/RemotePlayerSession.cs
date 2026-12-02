@@ -138,6 +138,11 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
 
     public bool CanControl => !_disposed && _view is not null && _connection.State.CanControl;
     public int PendingCommands => _pending.Count;
+
+    /// <summary>
+    /// Whether the presented character's control grant belongs to this session.
+    /// </summary>
+    public bool CanControlCharacter(CharacterSnapshot character) => CanControl && character.Controller == _view!.Player;
     public RemoteCommandCompletion? LastCompletion { get; private set; }
 
     /// <summary>

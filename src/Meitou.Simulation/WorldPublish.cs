@@ -492,6 +492,7 @@ public sealed partial class World
         s.Animations = cold?.Animation is { } anim && _animations is not null
             ? _animations.Publish(anim, s.Layers)
             : AnimationLayers.For(state[i].Animation, state[i].AnimationTime);
+        s.UpperBodyTechniques = cold?.DirectMotion is { Active: true, UpperBodyTechniques: true };
         s.DrawYaw = cold?.Animation is { HasDrawYaw: true } drawn ? drawn.DrawYaw : float.NaN;
         s.Faction = cold?.Faction ?? -1;
         s.WeaponDrawn = cold is not null && cold.DrawnWeapon != WeaponKinds.None;

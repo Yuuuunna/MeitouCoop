@@ -1539,8 +1539,6 @@ sealed partial class GameHost(
         UpdateTrails();
         UpdateWakes();
         UpdateSplashes();
-        Modding.UpdateModHits();
-        Modding.UpdateModFrames();
         Modding.UpdateModProjectiles();
         Modding.UpdateModEffects();
         Modding.UpdateModTrails();

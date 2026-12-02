@@ -2014,6 +2014,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     {
         keyboard.KeyDown += (keyboard, key, _) =>
         {
+            if (KeyMap.Map(key) is { } mapped) host.Modding.Controls.Devices.SetKey(mapped, true);
             _heldMenuKey = Repeats(key) ? (keyboard, key, Stopwatch.GetTimestamp() + Stopwatch.Frequency / 2) : null;
             OnKeyDown(keyboard, key);
         };
@@ -2027,6 +2028,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             }
             if (KeyMap.Map(key) is { } mapped)
             {
+                host.Modding.Controls.Devices.SetKey(mapped, false);
                 host.Session.Input.SetKey(mapped, false);
                 _hud?.Build.BuildKeyUp(mapped);
             }
@@ -2301,7 +2303,11 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         {
             if (host.Covered) return;
             if (KeyMap.Map(button) is not { } mapped) return;
-            var at = Pixels(mouse.Position);
+
+            var controls = host.Modding.Controls;
+            controls.Devices.SetMouseButton(mapped, true);
+            var at = Pixels(controls.Anchor ?? mouse.Position);
+            if (controls.SuppressWorldClicks && _hud?.ContainsUi(at) != true) return;
             if (_settings?.MouseDown(at, mapped) == true) return;
             if (_settings?.Contains(at) == true) return;
             if (_photo is { Active: true } photo)
@@ -2333,24 +2339,33 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         };
         mouse.MouseUp += (_, button) =>
         {
+            if (KeyMap.Map(button) is not { } mapped) return;
+
+            var controls = host.Modding.Controls;
+            controls.Devices.SetMouseButton(mapped, false);
+            host.Session.Input.SetMouseButton(mapped, false);
             if (host.Covered) return;
+
+            var at = Pixels(controls.Anchor ?? mouse.Position);
+            if (controls.SuppressWorldClicks && _hud?.ContainsUi(at) != true) return;
+
             bool menuClick = _debugMenuClick;
             _debugMenuClick = false;
             bool settingsDrag = _settings?.MouseUp() == true;
             if (_settings?.Modal == true || settingsDrag) return;
-            if (KeyMap.Map(button) is not { } mapped) return;
             if (_photo is { Active: true } photo)
             {
                 photo.Panel.MouseUp();
                 host.Session.Input.SetMouseButton(mapped, false);
                 return;
             }
-            if (!menuClick) _hud?.MouseUp(host.PlayerButton(mapped), Pixels(mouse.Position), _shiftDown);
+            if (!menuClick) _hud?.MouseUp(host.PlayerButton(mapped), at, _shiftDown);
             host.Session.Input.SetMouseButton(mapped, false);
         };
         mouse.Scroll += (_, wheel) =>
         {
-            if (host.Covered) return;
+            host.Modding.Controls.Devices.AddWheel(wheel.Y);
+            if (host.Covered || host.Modding.Controls.Locked) return;
             if (_settings?.Scroll(wheel.Y) == true) return;
             if (_photo is { Active: true } photo)
             {
@@ -2377,6 +2392,14 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     /// </summary>
     void OnMouseMove(Silk.NET.Input.IMouse m, Vector2 p)
     {
+        var controls = host.Modding.Controls;
+        controls.Move(Pixels(p));
+        if (controls.Locked)
+        {
+            _lastMouse = p;
+            return;
+        }
+
         if (host.Covered)
         {
             _lastMouse = p;
@@ -2414,7 +2437,10 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     /// </summary>
     void OnFocusChanged(bool focused)
     {
+        _modWindowFocused = focused;
         if (focused) return;
+
+        host.Modding.Controls.ReleaseInput();
         host.Session.Input.ReleaseAll();
         if (_hud is not null) _hud.SlowModifier = false;
         _shiftDown = false;
@@ -2437,15 +2463,10 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         if (actions.Pressed(InputAction.FloorUp)) host.Interiors.StepFloor(1);
         if (actions.Pressed(InputAction.FloorDown)) host.Interiors.StepFloor(-1);
         host.Modding.PressKeyActions(actions);
-        if (_hud is not null)
-        {
-            // Panning, or leaving for the free camera, lets go of the character the camera follows; turning and
-            // zooming keep it, as in the Vulkan host.
-            if (actions.Held(InputAction.MoveForward) || actions.Held(InputAction.MoveBack) ||
-                actions.Held(InputAction.MoveLeft) || actions.Held(InputAction.MoveRight) ||
-                actions.Pressed(InputAction.ToggleFreeCamera)) _hud.Follow = null;
-            if (_tour.Active && GameHost.CameraInput(actions)) EndTour();
-        }
+        if (host.Session.Camera.SuppressStrategyInput || _hud is null) return;
+
+        if (GameHost.CameraPanInput(actions)) _hud.Follow = null;
+        if (_tour.Active && GameHost.CameraInput(actions)) EndTour();
     }
 
     /// <summary>
@@ -2783,6 +2804,11 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     Silk.NET.Input.CursorMode _windowCursor = Silk.NET.Input.CursorMode.Normal;
 
     /// <summary>
+    /// Whether the window can hold mod pointer capture.
+    /// </summary>
+    bool _modWindowFocused = true;
+
+    /// <summary>
     /// The system cursor's shape.
     /// </summary>
     readonly FrameGenerationSetup.SystemPointer _systemPointer = new();
@@ -2846,13 +2872,17 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         var (uiWidth, uiHeight) = _upscaling.UiSize(screen.X, screen.Y);
         var size = new Vector2D<int>(uiWidth, uiHeight);
         var pointerMouse = _input.Mice.FirstOrDefault();
-        var pointerAt = pointerMouse is null ? Vector2.Zero : Pixels(pointerMouse.Position);
+        var pointerAt = pointerMouse is null ? Vector2.Zero : Pixels(host.Modding.Controls.Anchor ?? pointerMouse.Position);
         host.DevConsoleHost.ConsolePointer = pointerAt;
         ShowLoadBar();
         CountFps(dt);
         if (!_still && !_bench.BeginFrame(dt)) return false;
         bool highlighting = false;
-        if (!_still) highlighting = AdvanceWorld(dt);
+        if (!_still)
+        {
+            highlighting = AdvanceWorld(dt);
+            if (pointerMouse is not null) pointerAt = Pixels(host.Modding.Controls.Anchor ?? pointerMouse.Position);
+        }
         else if (!ShowStillPanel(size)) return false;
         PollControl();
         // Ctrl+/ records the next complete frame for Xcode. Start before BeginFrame makes the command buffer and stop
@@ -3008,6 +3038,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     {
         // F7 and the agent channel's `hud hide` hide the interface, as on Vulkan; --no-population has none to show.
         if (_hud is not null) _hud.UiVisible = !host.AgentChannel.InterfaceHidden && !host.GameOptions.NoPopulation;
+        host.Modding.Controls.Begin(ModPointerBlocked());
         AdvanceSession(dt);
         FollowWithCamera(dt);
         _bench.Lap(3);
@@ -3035,7 +3066,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     {
         // Edge scrolling only while the world owns the pointer (the interface is visible and not dragging a panel).
         host.Session.Camera.Settings.EdgeScroll = host.Config.EdgeScroll != false;
-        host.Session.Camera.Strategy.EdgePointer = host.Covered || _hud is not null && host.TitleScreen.TitleVisible || _settings?.Modal == true ||
+        host.Session.Camera.Strategy.EdgePointer = host.Modding.Controls.Locked || host.Covered || _hud is not null && host.TitleScreen.TitleVisible || _settings?.Modal == true ||
             _hud is { UiVisible: false } or { UiCapturesPointer: true } ? null : WindowPointer.InWindow(_window);
         host.UpdateCameraLeash(_tourHolds || _tour.Active);
 
@@ -3093,10 +3124,10 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         if (_hud is not null)
             host.Gpu.Kept = host.Config.KeepTexturesAtCharacters
                 ? [.. _hud.PortraitBar.SquadBarMembers().Select(c => TourPosition(c.Id)).OfType<Vector3>()] : [];
+        var baseTarget = host.Camera.Target;
         if (!_tourHolds && _hud is not null)
         {
-            host.Sandbox.SandboxFollowCamera();
-            host.Sandbox.FollowCamera();
+            FollowNativeCharacter();
             host.CharacterEditor.EditorCamera();
         }
         // The merged character editor is shared with Vulkan: a new game opens it once the squad is in the snapshot, and the world resumes
@@ -3112,11 +3143,13 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         // A flight puts the focus where it lands, so the towns there populate during the flight; otherwise the
         // followed character's pivot is already in the rig.
         host.ViewAspect = _window.Size.X / (float)Math.Max(_window.Size.Y, 1);
-        host.SendFocus(_tour.Active && _tour.Current is { } tourLanding && TourPosition(tourLanding) is { } tourAt ? tourAt
-            : _tourHolds ? host.Camera.Target : null);
+        bool modCamera = ApplyModFrame(host.Camera.Target - baseTarget);
+        if (!modCamera)
+            host.SendFocus(_tour.Active && _tour.Current is { } tourLanding && TourPosition(tourLanding) is { } tourAt ? tourAt
+                : _tourHolds ? host.Camera.Target : null);
+
         // The strategy camera's eye clearance for the followed character and the tour's arcs over hills.
-        if (host.SkyArrival is null && _hud is not null && !host.TitleScreen.TitleVisible
-            && (_tour.Active || !host.Session.Camera.IsFree && !_tourHolds))
+        if (!modCamera && NeedsNativeClearance())
         {
             var clearEye = host.Camera.Eye;
             float shortfall = host.Session.Camera.EyeGroundAt(clearEye.X, clearEye.Z, clearEye.Y) +
@@ -3126,6 +3159,52 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         }
 
         host.SendView();
+    }
+
+    /// <summary>
+    /// Moves the stock rig with the followed character when the mod camera allows it.
+    /// </summary>
+    void FollowNativeCharacter()
+    {
+        if (host.Modding.Controls.Camera is { SuppressFollow: true }) return;
+
+        host.Sandbox.SandboxFollowCamera();
+        host.Sandbox.FollowCamera();
+    }
+
+    /// <summary>
+    /// Whether the Metal window, editor or an overlay owns the pointer.
+    /// </summary>
+    bool ModPointerBlocked() => !_modWindowFocused || _settings?.Modal == true || _photo is { Active: true }
+        || host.DebugMenu.DebugMenuOpen || host.DebugMenu.InspectorMenuOpen;
+
+    /// <summary>
+    /// Whether the drawn native camera uses the terrain clearance.
+    /// </summary>
+    bool NeedsNativeClearance() => host.SkyArrival is null && _hud is { TitleOpen: false }
+        && (_tour.Active || !host.Session.Camera.IsFree && !_tourHolds);
+
+    /// <summary>
+    /// Delivers the frame and applies the requested pointer mode and view.
+    /// </summary>
+    bool ApplyModFrame(Vector3 followOffset)
+    {
+        host.Modding.Controls.MatchWorld();
+        if (_hud is null) return false;
+
+        if (host.Modding.Mods is { WantsFrames: true })
+        {
+            var screen = _window.FramebufferSize;
+            var (width, height) = _upscaling.UiSize(screen.X, screen.Y);
+            host.UpdateView(width, height);
+        }
+
+        host.Modding.UpdateModHits();
+        host.Modding.UpdateModFrames();
+        host.Modding.WriteModSettings();
+        var controls = host.Modding.Controls;
+        controls.SyncPointer(_input.Mice.FirstOrDefault(), ref _windowCursor, ref _lastMouse);
+        return controls.ApplyCamera(followOffset);
     }
 
     /// <summary>
@@ -3371,8 +3450,6 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         host.UpdateTrails();
         host.UpdateWakes();
         host.UpdateSplashes();
-        host.Modding.UpdateModHits();
-        host.Modding.UpdateModFrames();
         host.Modding.UpdateModProjectiles();
         host.Modding.UpdateModEffects();
         host.Modding.UpdateModFaults();
@@ -3574,6 +3651,15 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         bool wrote = false;
         if (!_still && !_shotFrame && !feedbackShot && pointerMouse is not null && _hud is not null)
         {
+            var controls = host.Modding.Controls;
+            if (controls.Anchor is not null)
+            {
+                if (controls.HideCursor) return false;
+
+                _hud.PointerPanel.DrawPointer("arrow", pointerAt, size.X, size.Y, overlayPass);
+                return true;
+            }
+
             bool pointerWorld = !host.Covered && !host.GameOptions.NoPopulation && _settings?.Modal != true && !host.TitleScreen.TitleVisible;
             // Photo mode flies the free camera too, but its panel is worked with the pointer: hidden only while the view is turned or the panel is.
             bool freeLook = pointerWorld && host.Session.Camera.IsFree

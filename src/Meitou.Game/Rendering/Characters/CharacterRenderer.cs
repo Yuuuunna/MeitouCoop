@@ -408,7 +408,13 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// rule of <see cref="AssetFor"/>, <see cref="UpdateDistant"/> and <see cref="PendingLoads"/>.
     /// </summary>
     bool BuildsLook(in CharacterInstance c, Vector3 eye, float reach) =>
-        !Deferred(c) && (LoadingFocus is not null || _portraitKeys.Contains(c.Key) || WantsAsset(c, eye, reach));
+        !Deferred(c) && (c.FullRatePresentation || LoadingFocus is not null || WantsPortraitOrAsset(c, eye, reach));
+
+    /// <summary>
+    /// Whether the picture or a portrait needs this asset.
+    /// </summary>
+    bool WantsPortraitOrAsset(in CharacterInstance character, Vector3 eye, float reach) =>
+        _portraitKeys.Contains(character.Key) || WantsAsset(character, eye, reach);
 
     /// <summary>
     /// Current appearances still being prepared/uploaded, or textures still being loaded. Failed assets count as finished. Only looks an update
@@ -594,6 +600,16 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         /// Neither it, its shadow nor its mirror image can be in view (<see cref="Shown"/>), and it is no portrait: not posed, its last palette held.
         /// </summary>
         public bool OffScreen;
+
+        /// <summary>
+        /// The character's real scene id for posed ray hits.
+        /// </summary>
+        public Simulation.CharacterId? SceneCharacter;
+
+        /// <summary>
+        /// Excludes the head from the main view's render passes.
+        /// </summary>
+        public bool HideHeadInView;
         /// <summary>
         /// Posed this frame with no motion from its last palette: it has none yet, or it comes back on screen after poses were skipped.
         /// </summary>
@@ -1261,7 +1277,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
             // Too small to show (Meitou's choice, docs/character-renderer.md "Tiny characters"): no build, pose or draw; the simulation and the
             // host's lists still hold it.
             _assets.TryGetValue(inst.Appearance, out var known);
-            if (CullTiny(in inst, eye, known)) continue;
+            if (!inst.FullRatePresentation && CullTiny(in inst, eye, known)) continue;
             if (AssetFor(in inst, eye, reach * inst.DrawDistanceScale, ref built, ref buildMs) is not { } asset)
                 continue;
             if (inst.FreezeFrom is { } freezeFrom && !Freeze(inst.Key, freezeFrom, asset)) continue;
@@ -1276,7 +1292,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
             // FUN_1405c9f60: the position's distance, skipped for a gigantic race.
             bool far = inst.Hidden || Vector3.Distance(eye, centre) - asset.Radius * scale > reach * inst.DrawDistanceScale
                 || inst.DrawDistanceScale <= 1 && Vector3.DistanceSquared(eye, inst.Position) > reach * reach;
-            if (far && !_portraitKeys.Contains(inst.Key))
+            if (far && !inst.FullRatePresentation && !_portraitKeys.Contains(inst.Key))
             {
                 if (!inst.Hidden && Kept.Count > 0 && NearKept(centre) is var dk && dk <= KeptReach)
                     _keptLooks.Add((asset, dk));
@@ -1370,6 +1386,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         ref var l = ref _live[_liveCount++];
         l.Asset = asset;
         (l.Key, l.PortraitOnly) = (inst.Key, far);
+        (l.SceneCharacter, l.HideHeadInView) = (inst.SceneCharacter, inst.HideHeadInView);
         l.World = WorldOf(in inst, asset, scale);
         (l.Anchor, l.Scale) = (inst.World is null ? inst.Anchor : null, scale);
         (l.WeaponDrawn, l.RangedDrawn, l.BackDrawn, l.Shots, l.Bolts) = (inst.WeaponDrawn, inst.RangedDrawn, inst.BackDrawn, inst.Shots, inst.Bolts);
@@ -1462,7 +1479,8 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         // Off screen: no pose but the first one of an asset (its palette's size); back on screen: posed now, without motion from the held palette.
         l.OffScreen = !l.Frozen && !_portraitKeys.Contains(inst.Key) && !Shown(l.Centre, l.Radius);
         l.Snap = !l.OffScreen && state.OffScreen;
-        if (l.OffScreen) l.MustPose = state.Posed < 0 || newAsset;
+        if (l.OffScreen) l.MustPose = !l.Frozen && (inst.FullRatePresentation || state.Posed < 0 || newAsset);
+        else if (inst.FullRatePresentation) l.MustPose = !l.Frozen;
         else if (l.Snap) l.MustPose = !l.Frozen;
         state.OffScreen = l.OffScreen;
     }
@@ -1479,7 +1497,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
             for (int p = 0; p < poses.Count; p++)
             {
                 if (rig.Layer(_content.Database, poses[p].Animation, asset.Animal) is { } def)
-                    AddLayer(new ActiveLayer(def, poses[p].Time, poses[p].Weight));
+                    AddLayer(new ActiveLayer(inst.UpperBodyTechniques ? def.UpperBodyAttack ?? def : def, poses[p].Time, poses[p].Weight));
             }
         }
 

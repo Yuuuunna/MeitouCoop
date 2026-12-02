@@ -441,6 +441,11 @@ public sealed record CharacterSnapshot
     /// character has none yet (draw <see cref="Yaw"/>).
     /// </summary>
     public float DrawYaw { get; internal set; } = float.NaN;
+
+    /// <summary>
+    /// Whether to mask lower-body bones from melee attack layers.
+    /// </summary>
+    public bool UpperBodyTechniques { get; internal set; }
     /// <summary>
     /// The owner faction (a position in the world's faction list; -1 none), for debug markers.
     /// </summary>

@@ -282,6 +282,8 @@ public sealed partial class World : IDisposable
             CombatEngageFilters.Register(this._systems[k], k);
             BlowReactionFilters.Register(this._systems[k], k);
             CombatDefenceFilters.Register(this._systems[k], k);
+            CombatOutcomeFilters.Register(this._systems[k], k);
+            CombatAttackFilters.Register(this._systems[k], k);
             ArrangeFilters.Register(this._systems[k], k);
             TargetScoreFilters.Register(this._systems[k], k);
             DitchItemFilters.Register(this._systems[k], k);
@@ -739,6 +741,16 @@ public sealed partial class World : IDisposable
     /// The systems asked about a defender's choice of defence (<see cref="Combat.ICombatDefenceFilter"/>).
     /// </summary>
     internal Combat.CombatDefenceFilters CombatDefenceFilters { get; } = new();
+
+    /// <summary>
+    /// The systems adjusting a melee blow's outcome in the commit.
+    /// </summary>
+    internal Combat.CombatOutcomeFilters CombatOutcomeFilters { get; } = new();
+
+    /// <summary>
+    /// The systems adjusting attack technique choice in the combat act phase.
+    /// </summary>
+    internal Combat.CombatAttackFilters CombatAttackFilters { get; } = new();
     /// <summary>
     /// The systems asked about the scores of target choice candidates (<see cref="Combat.ITargetScoreFilter"/>).
     /// </summary>
@@ -1101,6 +1113,8 @@ public sealed partial class World : IDisposable
         CombatEngageFilters.Register(system, _systems.Count - 1);
         BlowReactionFilters.Register(system, _systems.Count - 1);
         CombatDefenceFilters.Register(system, _systems.Count - 1);
+        CombatOutcomeFilters.Register(system, _systems.Count - 1);
+        CombatAttackFilters.Register(system, _systems.Count - 1);
         ArrangeFilters.Register(system, _systems.Count - 1);
         TargetScoreFilters.Register(system, _systems.Count - 1);
         DitchItemFilters.Register(system, _systems.Count - 1);
@@ -1970,6 +1984,8 @@ public sealed partial class World : IDisposable
         CombatEngageFilters.HashFaults(ref h);
         BlowReactionFilters.HashFaults(ref h);
         CombatDefenceFilters.HashFaults(ref h);
+        CombatOutcomeFilters.HashFaults(ref h);
+        CombatAttackFilters.HashFaults(ref h);
         ArrangeFilters.HashFaults(ref h);
         TargetScoreFilters.HashFaults(ref h);
         DitchItemFilters.HashFaults(ref h);

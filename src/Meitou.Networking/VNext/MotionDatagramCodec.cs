@@ -11,6 +11,10 @@ public enum MotionFlags : ushort
     Carried = 4,
     Ragdoll = 8,
     Discontinuity = 16,
+    /// <summary>
+    /// Melee attack layers exclude lower-body bones.
+    /// </summary>
+    UpperBodyTechniques = 1 << 6,
 }
 
 public readonly record struct MotionRecord(ulong EntityId, uint InterestGeneration, uint Revision, Vector3 Position, Vector3 Velocity, float Yaw, MotionFlags Flags, float DrawYaw = float.NaN);
@@ -26,7 +30,11 @@ public static class MotionDatagramCodec
     public const int HeaderBytes = 50;
     public const int RecordBytes = 50;
     public const int MaximumDatagramBytes = 1150;
-    const MotionFlags KnownFlags = MotionFlags.Moving | MotionFlags.Swimming | MotionFlags.Carried | MotionFlags.Ragdoll | MotionFlags.Discontinuity;
+    /// <summary>
+    /// Assigned wire bits. Bit five remains reserved.
+    /// </summary>
+    const MotionFlags KnownFlags = MotionFlags.Moving | MotionFlags.Swimming | MotionFlags.Carried | MotionFlags.Ragdoll
+        | MotionFlags.Discontinuity | MotionFlags.UpperBodyTechniques;
     public static byte[] Encode(MotionDatagram packet, int negotiatedLimit = MaximumDatagramBytes) => EncodeCanonical(packet, Limit(negotiatedLimit));
 
     /// <summary>

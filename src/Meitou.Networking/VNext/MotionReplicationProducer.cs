@@ -335,7 +335,7 @@ public sealed class MotionReplicationProducer
     /// Entry, movement/carry/ragdoll transitions and explicit discontinuities require reliable absolute checkpoints.
     /// </summary>
     static bool NeedsCheckpoint(Entry? previous, MotionRecord record) => previous is null
-        || ((previous.Record.Flags ^ record.Flags) & (MotionFlags.Moving | MotionFlags.Carried | MotionFlags.Ragdoll)) != 0
+        || ((previous.Record.Flags ^ record.Flags) & (MotionFlags.Moving | MotionFlags.Carried | MotionFlags.Ragdoll | MotionFlags.UpperBodyTechniques)) != 0
         || (record.Flags & MotionFlags.Discontinuity) != 0;
 
     /// <summary>

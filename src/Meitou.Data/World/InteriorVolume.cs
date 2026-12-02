@@ -423,6 +423,12 @@ public sealed record InteriorVolume(string PlacementId, Vector2[] Footprint, flo
     }
 
     /// <summary>
+    /// The first physical surface along the ray, including ceilings, roofs and stairs.
+    /// </summary>
+    public float? StructureHit(Vector3 origin, Vector3 direction, float maxDistance) =>
+        _floors?.Value.FirstHit(origin, direction, maxDistance);
+
+    /// <summary>
     /// How far round the room footprint the building's collision is taken to reach (a foundation's skirt, a porch, eaves), world units: an engine
     /// choice past what the Flats Lagoon houses showed (their foundations stand more than 4 units out, scratch ray probe).
     /// </summary>

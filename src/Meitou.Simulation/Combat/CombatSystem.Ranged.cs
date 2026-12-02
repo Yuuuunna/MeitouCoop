@@ -487,6 +487,8 @@ public sealed partial class CombatSystem : IProjectileSource
             return;
         }
 
+        if (s.ManualWeapon == 1) return;
+
         bool can = CanShoot(s, cold, x);
         if (s.Dry == can) s.Dry = !can;
 
@@ -586,15 +588,23 @@ public sealed partial class CombatSystem : IProjectileSource
     /// </summary>
     void Reload(World world, int i, ref CombatSlot s, CharacterCold cold, EffectBuffer effects, float dt)
     {
-        var fighter = cold.Fighter!;
-        var x = fighter.Crossbow!;
+        if (AdvanceReload(world, i, ref s, cold, dt))
+            effects.Emit(i, i, ReloadEffect);
+    }
+
+    /// <summary>
+    /// Advances the shared reload. A finished non-infinite load needs one inventory unit.
+    /// </summary>
+    bool AdvanceReload(World world, int i, ref CombatSlot s, CharacterCold cold, float dt)
+    {
+        var x = cold.Fighter!.Crossbow!;
         s.RangedState = (byte)RangedStates.Reloading;
         if (s.ReloadLeft <= 0)
         {
             if (!x.InfiniteAmmo && Ammunition.FirstCarried(cold.Inventory, x.Data) < 0)
             {
                 s.Dry = true;
-                return;
+                return false;
             }
 
             float skill = RangedFormulas.SkillBlend(Eff(cold, StatsEnumerated.Crossbows), Eff(cold, StatsEnumerated.Dexterity));
@@ -606,7 +616,7 @@ public sealed partial class CombatSystem : IProjectileSource
         s.ReloadLeft -= dt;
         _xp.Continuous(cold.Stats!, cold.Race!, StatsEnumerated.Crossbows, dt, RangedFormulas.CrossbowXp, ExperienceSource.Ranged);
         _xp.Continuous(cold.Stats!, cold.Race!, StatsEnumerated.Dexterity, dt, RangedFormulas.DexterityReloadXp, ExperienceSource.Ranged);
-        if (s.ReloadLeft > 0) return;
+        if (s.ReloadLeft > 0) return false;
 
         s.ReloadLeft = 0;
         s.Loaded = x.NumShots;
@@ -614,7 +624,7 @@ public sealed partial class CombatSystem : IProjectileSource
         cold.CrossbowShots = s.Loaded;
         s.Steady = RangedFormulas.SteadyAim;
         s.RangedState = (byte)RangedStates.Aiming;
-        if (!x.InfiniteAmmo) effects.Emit(i, i, ReloadEffect);
+        return !x.InfiniteAmmo;
     }
 
     /// <summary>
@@ -743,10 +753,18 @@ public sealed partial class CombatSystem : IProjectileSource
         var cold = world.Characters.Cold(e.Source);
         if (cold?.Fighter?.Crossbow is not { } x) return;
 
-        string ammo = _write[e.Source].LoadedKind?.StringId ?? x.Data.AmmoId;
+        SpendReload(world, e.Source, cold, x, _write[e.Source].LoadedKind);
+    }
+
+    /// <summary>
+    /// Spends and reports one ammunition unit for a completed reload.
+    /// </summary>
+    static void SpendReload(World world, int slot, CharacterCold cold, CrossbowInstance x, AmmoData? loaded)
+    {
+        string ammo = loaded?.StringId ?? x.Data.AmmoId;
         if (!Ammunition.UseOne(cold.Inventory, ammo, out bool unitGone)) return;
 
-        var shooter = world.Characters.IdOf(e.Source);
+        var shooter = world.Characters.IdOf(slot);
         Items.ItemUseObservers.Report(world, Items.ItemUseKind.Ammunition, ammo, shooter, null, 1, unitGone);
     }
 
@@ -772,7 +790,18 @@ public sealed partial class CombatSystem : IProjectileSource
         var to = aim - barrel;
         if (to.LengthSquared() < 1e-6f) return;
 
-        float h = RangedFormulas.HeightFactor(barrel.Y, prev[t].Position.Y);
+        LaunchBolt(world, a, t, shot, ac, x, ammo, barrel, Vector3.Normalize(to), prev[t].Position.Y, 1);
+    }
+
+    /// <summary>
+    /// Launches a bolt with the common damage, skill, ammunition, scatter and projectile rules.
+    /// </summary>
+    void LaunchBolt(World world, int a, int t, int shot, CharacterCold ac, CrossbowInstance x, AmmoData? ammo, Vector3 barrel,
+        Vector3 direction, float aimHeight, float spreadScale)
+    {
+        var table = world.Characters;
+        var prev = table.Previous;
+        float h = RangedFormulas.HeightFactor(barrel.Y, aimHeight);
         float deviation = RangedFormulas.Deviation(x.Stats.AccuracyDeviation, Eff(ac, StatsEnumerated.Crossbows),
             Eff(ac, StatsEnumerated.Perception));
         ulong key = Rng.Key(table.IdOf(a));
@@ -780,7 +809,7 @@ public sealed partial class CombatSystem : IProjectileSource
         float u = Rng.Float(Rng.Hash(world.Seed, key, RngPurpose.Ranged, counter));
         float spin = Rng.Float(Rng.Hash(world.Seed, key, RngPurpose.Ranged, counter + 1));
         float w = Rng.Float(Rng.Hash(world.Seed, key, RngPurpose.Ranged, counter + 2));
-        var dir = RangedFormulas.Deviate(Vector3.Normalize(to), u * deviation, spin);
+        var dir = RangedFormulas.Deviate(direction, u * deviation * spreadScale, spin);
         var (damage, range, speed) = RangedFormulas.Bolt(x.Stats, h, w);
         if (ammo is not null)
         {
@@ -796,7 +825,7 @@ public sealed partial class CombatSystem : IProjectileSource
             Shooter = a,
             ShooterGeneration = prev[a].Generation,
             Target = t,
-            TargetGeneration = prev[t].Generation,
+            TargetGeneration = t < 0 ? 0 : prev[t].Generation,
             ShooterFaction = ac.Faction,
             ShooterIsPlayer = ac.IsPlayer,
             ShooterPlayer = world.PresentationOwner(table.IdOf(a)),
@@ -811,7 +840,7 @@ public sealed partial class CombatSystem : IProjectileSource
             Mesh = ammo is { LiveAmmoMesh.Length: > 0 } ? ammo.LiveAmmoMesh : x.Data.LiveAmmoMesh,
             Ammo = ammo,
         });
-        ShotAt(world, t, ac.Faction);
+        if (t >= 0) ShotAt(world, t, ac.Faction);
         Sound(world, SoundKind.Shot, a, -1, prev[a].Position);
     }
 
@@ -1000,6 +1029,144 @@ public sealed partial class CombatSystem : IProjectileSource
         if (table.Cold(p.Shooter) is { Stats: { } stats, Race: { } race })
             _xp.Continuous(stats, race, StatsEnumerated.FriendlyFire, 1, amount, ExperienceSource.Ranged);
     }
+
+    #endregion
+
+    #region Manual ranged control
+
+    /// <summary>
+    /// Selects ranged or melee control and preserves loaded ammunition and reload progress.
+    /// </summary>
+    public bool SetManualRangedWeapon(World world, CharacterId actor, bool ranged)
+    {
+        var cold = ManualActor(world, actor, out var slots);
+        if (cold is null) return false;
+
+        ref var s = ref slots[actor.Slot];
+        if (ranged && !ManualCrossbow(cold, s, world.Tick)) return false;
+
+        if (!ranged)
+        {
+            if (s.ManualWeapon == 0 && !s.ManualReaction) s.ReactTech = -1;
+            DrawManualMelee(ref s, cold);
+            s.ManualWeapon = 1;
+            cold.FistsDrawn = cold.Fighter!.Unarmed;
+            return true;
+        }
+
+        if (s.ManualWeapon == 2 && s.Ranged) return true;
+
+        s.ManualWeapon = 2;
+        s.Ranged = true;
+        s.Steady = 0;
+        DrawManualCrossbow(cold);
+        s.RangedState = (byte)(s.ReloadLeft > 0 ? RangedStates.Reloading : RangedStates.Aiming);
+        return true;
+    }
+
+    /// <summary>
+    /// Returns weapon selection to the ordinary combat controller, preserving loaded ammunition and reload progress.
+    /// </summary>
+    public void ClearManualWeapon(World world, CharacterId actor)
+    {
+        RequireSerial(world);
+        var table = world.Characters;
+        if (!table.TryResolveNext(actor, out int index)) return;
+
+        var slots = ManualSlots(world);
+        if ((uint)index >= (uint)slots.Length) return;
+
+        ref var s = ref slots[index];
+        if (s.Generation != actor.Generation || s.ManualWeapon == 0) return;
+
+        s.ManualWeapon = 0;
+        if (table.Cold(index) is { Fighter: { } fighter } cold)
+            StopShooting(ref s, cold, fighter);
+    }
+
+    /// <summary>
+    /// Keeps the manual crossbow drawn across game task changes.
+    /// </summary>
+    static void DrawManualCrossbow(CharacterCold cold)
+    {
+        cold.RangedCombatMode = true;
+        cold.DrawnWeapon = HandHold.OfCategory((int)WeaponCategory.Bow).Weapon;
+    }
+
+    /// <summary>
+    /// Advances a manually held crossbow's reload and returns progress from zero to one.
+    /// </summary>
+    public float StepManualReload(World world, CharacterId actor, float dtSeconds)
+    {
+        RequireSerial(world);
+        if (!float.IsFinite(dtSeconds) || dtSeconds < 0) throw new ArgumentOutOfRangeException(nameof(dtSeconds));
+
+        var cold = ManualActor(world, actor, out var slots);
+        if (cold?.Fighter?.Crossbow is not { } crossbow) return 0;
+
+        ref var s = ref slots[actor.Slot];
+        if (s.Loaded > 0) return 1;
+        if (!s.Ranged || s.ManualWeapon != 2 || !ManualCrossbow(cold, s, world.Tick)) return ReloadProgress(s);
+
+        if (dtSeconds == 0) return ReloadProgress(s);
+        if (!crossbow.InfiniteAmmo && Ammunition.FirstCarried(cold.Inventory, crossbow.Data) < 0) return ReloadProgress(s);
+
+        cold.UseSkill(StatsEnumerated.Crossbows, world.Tick);
+        s.Dry = false;
+        bool spend = AdvanceReload(world, actor.Slot, ref s, cold, dtSeconds);
+        if (s.Loaded > 0) s.Steady = 0;
+        if (spend) SpendReload(world, actor.Slot, cold, crossbow, s.LoadedKind);
+
+        return ReloadProgress(s);
+    }
+
+    /// <summary>
+    /// Fires the manually held crossbow at a point using deterministic, skill-based scatter.
+    /// </summary>
+    public bool FireManualBolt(World world, CharacterId actor, Vector3 aimTargetPoint, float steadyFactor)
+    {
+        RequireSerial(world);
+        if (!float.IsFinite(steadyFactor) || steadyFactor < 0) return false;
+
+        var cold = ManualActor(world, actor, out var slots);
+        if (cold?.Fighter?.Crossbow is not { } crossbow) return false;
+
+        ref var s = ref slots[actor.Slot];
+        if (!s.Ranged || s.ManualWeapon != 2 || s.Loaded <= 0) return false;
+        if (!ManualCrossbow(cold, s, world.Tick)) return false;
+
+        var body = world.Characters.Next[actor.Slot];
+        if (cold.DirectMotion is { Active: true, LockFacing: true }) body.Yaw = cold.DirectMotion.FacingYaw;
+
+        var barrel = Barrel(body);
+        var delta = aimTargetPoint - barrel;
+        float distance = delta.Length();
+        if (!float.IsFinite(distance) || distance <= 0) return false;
+
+        LaunchBolt(world, actor.Slot, -1, s.Shots, cold, crossbow, s.LoadedKind, barrel, delta / distance, aimTargetPoint.Y, steadyFactor);
+        s.Shots++;
+        s.Loaded--;
+        cold.CrossbowShots = s.Loaded;
+        s.ShotTick = (int)world.Tick;
+        s.RangedState = (byte)RangedStates.Aiming;
+        return true;
+    }
+
+    /// <summary>
+    /// Whether current equipment, posture and combat state allow handling a crossbow.
+    /// </summary>
+    static bool ManualCrossbow(CharacterCold cold, in CombatSlot slot, long tick)
+    {
+        if (cold.Fighter?.Crossbow is null || slot.AttackTech >= 0 || slot.ReactTech >= 0) return false;
+
+        return cold.Medical is { BothArmsWork: true, Prone: false } && cold.WaterState != 3 && tick >= slot.StunUntil;
+    }
+
+    /// <summary>
+    /// Elapsed fraction of the current reload, or one if ammunition is loaded.
+    /// </summary>
+    static float ReloadProgress(in CombatSlot slot) =>
+        slot.Loaded > 0 ? 1 : slot.ReloadLeft > 0 ? Math.Clamp(1 - slot.ReloadLeft / slot.ReloadTime, 0, 1) : 0;
 
     #endregion
 

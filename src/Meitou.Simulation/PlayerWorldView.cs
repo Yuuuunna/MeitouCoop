@@ -407,6 +407,7 @@ public sealed partial class World
     static CharacterSnapshot PublicCharacter(CharacterSnapshot c) => new(c.Id, c.Appearance, c.Position, c.Yaw, c.Animations)
     {
         DrawYaw = c.DrawYaw,
+        UpperBodyTechniques = c.UpperBodyTechniques,
         RecordId = c.RecordId,
         LastingId = c.LastingId,
         TagHeight = c.TagHeight,

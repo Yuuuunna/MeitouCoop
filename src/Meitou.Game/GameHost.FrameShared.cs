@@ -60,6 +60,19 @@ sealed partial class GameHost
 
 
     /// <summary>
+    /// Panning or switching to the free camera releases the followed character.
+    /// </summary>
+    internal static bool CameraPanInput(ActionState actions) =>
+        DirectionalPan(actions) || actions.Pressed(InputAction.ToggleFreeCamera);
+
+    /// <summary>
+    /// Whether the camera has horizontal movement input.
+    /// </summary>
+    static bool DirectionalPan(ActionState actions) =>
+        actions.Held(InputAction.MoveForward) || actions.Held(InputAction.MoveBack)
+        || actions.Held(InputAction.MoveLeft) || actions.Held(InputAction.MoveRight);
+
+    /// <summary>
     /// The player moved, turned, zoomed or switched the camera this tick (what hands a camera the cinema left back to the rig).
     /// </summary>
     internal static bool CameraInput(ActionState a) =>

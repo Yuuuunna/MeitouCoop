@@ -178,6 +178,31 @@ public sealed class InputState
     }
 
     /// <summary>
+    /// Captures input in a reusable frame buffer and clears the accumulated edges and motion.
+    /// </summary>
+    internal void ConsumeFrame(TickInput frame)
+    {
+        _keyHeld.CopyTo(frame.KeyDown, 0);
+        _buttonHeld.CopyTo(frame.ButtonDown, 0);
+        TransferEdges(_pending.KeyPressed, frame.KeyPressed);
+        TransferEdges(_pending.KeyReleased, frame.KeyReleased);
+        TransferEdges(_pending.ButtonPressed, frame.ButtonPressed);
+        TransferEdges(_pending.ButtonReleased, frame.ButtonReleased);
+
+        (frame.MouseDelta, frame.Wheel, frame.MousePosition) = (_pending.MouseDelta, _pending.Wheel, _mousePosition);
+        (_pending.MouseDelta, _pending.Wheel) = (Vector2.Zero, 0);
+    }
+
+    /// <summary>
+    /// Transfers and clears an accumulated set of input edges.
+    /// </summary>
+    static void TransferEdges(bool[] pending, bool[] frame)
+    {
+        pending.CopyTo(frame, 0);
+        Array.Clear(pending);
+    }
+
+    /// <summary>
     /// The snapshot for the next tick; the edges and sums start over.
     /// </summary>
     public TickInput Consume()

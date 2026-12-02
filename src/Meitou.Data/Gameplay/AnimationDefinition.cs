@@ -265,6 +265,11 @@ public sealed record AnimationDefinition
     };
 
     /// <summary>
+    /// Whether this definition plays a dodge technique.
+    /// </summary>
+    public bool DodgeTechnique { get; init; }
+
+    /// <summary>
     /// A COMBAT_TECHNIQUE as a definition: its <c>anim name</c>, blocks on the upper body (their lower-body tracks are deleted), the rest on the
     /// whole body.
     /// </summary>
@@ -276,6 +281,7 @@ public sealed record AnimationDefinition
         Area = r.GetBool("is block") && !r.GetBool("is dodge") ? AnimationArea.Upper : AnimationArea.All,
         IsAction = true,
         Technique = true,
+        DodgeTechnique = r.GetBool("is dodge"),
         Relocates = AnimationMask.MovesCharacter(r),
         PlaySpeed = 1,
         WeaponLeft = 2,

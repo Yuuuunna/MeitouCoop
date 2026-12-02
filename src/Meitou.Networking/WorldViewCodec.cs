@@ -103,6 +103,12 @@ public sealed partial class WorldViewCodec
                 {
                     if (property.Name is nameof(CharacterSnapshot.Id) or nameof(CharacterSnapshot.Appearance) or nameof(CharacterSnapshot.Position) or nameof(CharacterSnapshot.Yaw) or nameof(CharacterSnapshot.Animations))
                         continue;
+                    if (property.Name == nameof(CharacterSnapshot.UpperBodyTechniques))
+                    {
+                        property.ShouldSerialize = static (_, _) => false;
+                        continue;
+                    }
+
                     var defaultValue = property.Get!(defaults);
                     property.ShouldSerialize = (_, value) => !Equals(value, defaultValue) && !(value is System.Collections.ICollection { Count: 0 } && defaultValue is System.Collections.ICollection { Count: 0 });
                 }

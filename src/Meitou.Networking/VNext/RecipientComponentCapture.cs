@@ -144,7 +144,7 @@ public sealed class RecipientComponentCapture
     /// </summary>
     public static IReadOnlyList<CaptureField> CharacterFields { get; } = Fields(
         (CaptureFamily.Identity, "Id"),
-        (CaptureFamily.MotionExternal, "Position Yaw DrawYaw"),
+        (CaptureFamily.MotionExternal, "Position Yaw DrawYaw UpperBodyTechniques"),
         (CaptureFamily.Authority, "Faction SquadId IsPlayer Controller"),
         (CaptureFamily.Appearance, "Appearance Build Name RecordId Scale DrawDistanceScale PortraitSerial LastingId TagHeight"),
         (CaptureFamily.Equipment, "WeaponDrawn RangedDrawn BackDrawn StuckBolts BoneMeshes LimbBits BloodAmounts HeldTool Mouth MouthTone"),

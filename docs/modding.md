@@ -48,7 +48,7 @@ Launcher [server synchronization](mod-sync.md) supplies per-session client trust
 
 Game UI and debug commands use `IPlayerSession.Submit` / `CommandTick`. A remote client has no mutable server `World`;
 custom `SimCommand` types need an authorized typed binding. Commands submitted before a session exists are dropped and logged.
-Remote mod settings are read-only. `ModHostOptions.Enqueue` / `Tick` let a host supply this session boundary.
+Remote mod settings are read-only except for properties marked `[Setting(..., ClientLocal = true)]`, which use the local user config. `ModHostOptions.Enqueue` / `Tick` let a host supply this session boundary.
 
 `WorldCheckpointCoordinator` captures mod data with `CaptureSaveData(strict: true)` at the serialized world boundary and clones it
 before worker IO. Candidate loading restores mod data with `RestoreSaveData(strict: true)` before activation; failure retains the old
@@ -2595,6 +2595,41 @@ sidecar round trip, and a hashed mod system agreeing at 1 and 4 threads.
   observes native movement, right-click orders, stop, speed and stance inputs against authorized recipients. Deferred simulation orders do not trigger it.
 - **Observed** in `GameModFrameHost` and `PlayerInterface`. `ModFrame` and `UiFrameContext` expose `FocusCamera(Vector2 worldPos)` for a local world X/Z
   jump and `SelectCharacter(CharacterId)` for native selection of a visible, locally controllable role. Each returns whether the request was accepted.
+
+## Direct movement, combat and client presentation
+
+**Observed** in the engine and Coop implementations. On the authority, a system can set `CharacterCold.DirectMotion` during inputs or its
+actor's own simulation phase. Active velocity is world X/Z in units per second, and facing is radians from +Z toward +X. The mover applies
+body speed, water, contact and navigation limits. `KeepCombatStance` enables guard and footwork without a target. `UpperBodyTechniques`
+keeps leg locomotion during an attack and masks its below-waist tracks on the client, using a flag in the 50-byte motion record. Dodge
+root motion remains available. Inactive direct motion adds no state-hash data.
+
+`CombatSystem.Techniques` indexes manual swings and reactions. `StartManualSwing` can strike without a target and takes a one-based first blow
+number. `SetManualSwingWindup` holds a started swing before its first strike. Releasing the hold continues from that pose.
+`CancelManualSwing` makes the actor ready immediately. `SetManualReaction` holds a block above the block threshold until cleared,
+interrupted or replaced; a dodge runs to its usual end. Active direct melee stance keeps the weapon drawn during either reaction.
+The native attack chooser asks `ICombatAttackFilter.Attack` in the parallel phase. The commit asks `ICombatOutcomeFilter.DecideOutcome`
+in order and settles the resulting outcome in the regular combat pipeline.
+A faulty outcome hook is disabled and its fault is hashed. `TriggerStagger` runs the hit reaction. `SetInitiativeWaitCap(null)` restores
+ordinary initiative pacing. Serial readers can use `StateOf(World, CharacterId)` to include earlier changes in the current commit.
+`ManualThreatens` reads the projected manual-hit index built at scheduling.
+
+`SetManualRangedWeapon` selects a handheld crossbow or melee weapon and preserves partial reloads. The mod advances reloads explicitly
+with `StepManualReload` and calls `FireManualBolt` with a world point. `ClearManualWeapon` restores native weapon selection. The shot uses the authority's muzzle and projectile path.
+`steadyFactor` scales the skill-adjusted deviation cone, with zero for no dispersion. Stagger, reload progression and projectile launch
+run in serial world phases.
+
+`ModContext.IsClientHost` is true in a graphical host and false on the dedicated server. `SettingAttribute.ClientLocal` settings are
+editable on the Mods page in a remote session, and read and write `meitou.user.json`. They retain their defaults on headless hosts.
+
+`ModFrame` exposes real-time key and button state, edges, relative mouse movement, scroll and a monotonic clock. A blocking window or
+focus loss releases mod pointer capture. `WorldInputBlocked` reports when the host owns world input. `IsRemoteSession` and
+`PendingCommands` allow client input producers to respect the remote queue. `CanControlCharacter` reads the presented session's control grant. Camera and floor overrides persist in the current world until cleared. Camera angles and
+vertical field of view are radians. `ModCameraPose.PreciseEye` supplies optional double-precision coordinates. For one frame,
+`ModCharacterPresentation` can turn and pitch the head, keep its pose updated and hide head meshes in the main view. Shadows and
+portraits use the complete character. `Raycast` returns the nearest contact in its mask from terrain, building surfaces or posed
+characters. `InteriorAt` returns the floor, placement key and cover. Bone and muzzle queries use the last rendered pose. The Metal
+path uses the shared scene and character renderer.
 
 ## Built-in XP settings in Coop
 

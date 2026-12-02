@@ -95,9 +95,8 @@ public sealed partial class CombatSystem
         // A blow thrown in Act lands even when Act then ended or restarted the swing on the same tick (the original resolves it inside the swing
         // update); only a hit, knock-out or kill applied earlier this tick takes the swing away from its attacker. It carries its technique, and
         // touches the attacker's swing only while that is still the one.
-        if (aSlot.CancelTick == now) return;
+        if (aSlot.CancelTick == now && (aSlot.ManualCancelledSequence == 0 || aSlot.ManualCancelledSequence == seq)) return;
 
-        bool live = aSlot.AttackSeq == seq && aSlot.AttackTech >= 0;
         var ac = table.Cold(a);
         var dc = table.Cold(d);
         if (ac is null || dc is null || ac.Fighter is null || dc.Fighter is null || ac.Stats is null || dc.Stats is null || ac.Medical is null
@@ -106,18 +105,23 @@ public sealed partial class CombatSystem
 
         var tech = _techniques[(int)e.Position.X];
         var prev = table.Previous;
-        int direction = HitOutcomes.Facing(tech.DirectionOf(blow),
-            HitOutcomes.Behind(table.Previous[a].Position, table.Previous[d].Position, table.Previous[d].Yaw));
+        float facing = dc.DirectMotion is { Active: true, LockFacing: true } direct ? direct.FacingYaw : prev[d].Yaw;
+        bool behind = HitOutcomes.Behind(prev[a].Position, prev[d].Position, facing);
+        int direction = HitOutcomes.Facing(tech.DirectionOf(blow), behind);
 
         // The defender was in the attack zone when the blow arrived (Strike); its own block or dodge decides the outcome.
         CombatTechnique? reaction = dSlot.ReactTech >= 0 && !dSlot.Down && now >= dSlot.StunUntil ? _techniques[dSlot.ReactTech] : null;
         float progress = reaction is not null ? Math.Clamp((now - dSlot.ReactStart) / (float)dSlot.ReactTicks, 0, 1) : 0;
         var outcome = HitOutcomes.Decide(reaction, progress, direction);
+        if (world.CombatOutcomeFilters.Active)
+            outcome = world.CombatOutcomeFilters.Pass(world, new BlowOutcomeAsk(world.Tick, table.IdOf(a), table.IdOf(d), tech,
+                seq, blow, direction, behind, reaction, progress, outcome));
 
         // A hit's packet, which a code mod's filter may change, or cancel the hit, which makes it a miss (CombatHitFilters).
         var packet = outcome == BlowOutcome.Hit ? BlowPacket(world, a, ac, dc, ac.Fighter, dc.Fighter, tech, blow) : default;
         if (outcome == BlowOutcome.Hit && !FiltersPass(world, a, d, seq, blow, aSlot, ref packet)) outcome = BlowOutcome.Missed;
 
+        bool live = aSlot.AttackSeq == seq && aSlot.AttackTech >= 0;
         if (live) aSlot.LastOutcome = outcome;
         else if (aSlot.AttackSeq == seq) Pause(world, ref aSlot, outcome, now);
 
@@ -134,8 +138,8 @@ public sealed partial class CombatSystem
                 Record(now, a, d, blow, outcome, -1, default, false, false);
                 return;
             case BlowOutcome.Blocked:
-                ApplyBlocked(world, a, d, blow, ac, dc, tech, live, now);
-                ReportDefence(world, a, d, seq, blow, CombatDefenceKind.Blocked, ac, dc, tech);
+                bool parry = ApplyBlocked(world, a, d, blow, ac, dc, tech, live, now);
+                ReportDefence(world, a, d, seq, blow, CombatDefenceKind.Blocked, parry);
                 return;
             case BlowOutcome.Dodged:
                 aSlot.Evaded++;
@@ -143,7 +147,7 @@ public sealed partial class CombatSystem
                 GainCombatXp(world, a, d, ac, dc, XpEvent.GlancingHit, null);
                 Punch(world, a, ac, dc, tech, blow, 0);
                 Record(now, a, d, blow, outcome, -1, default, false, false);
-                ReportDefence(world, a, d, seq, blow, CombatDefenceKind.Dodged, ac, dc, tech);
+                ReportDefence(world, a, d, seq, blow, CombatDefenceKind.Dodged, parry: false);
                 return;
         }
 
@@ -166,11 +170,10 @@ public sealed partial class CombatSystem
     /// Tells the code mods' defence observers of a blocked or dodged blow (<see cref="ICombatDefenceObserver"/>); nothing without one. Serial
     /// (Commit), after the block's or dodge's own consequences.
     /// </summary>
-    void ReportDefence(World world, int a, int d, int seq, int blow, CombatDefenceKind kind, CharacterCold ac, CharacterCold dc, CombatTechnique tech)
+    void ReportDefence(World world, int a, int d, int seq, int blow, CombatDefenceKind kind, bool parry)
     {
         if (!world.CombatDefenceObservers.Active) return;
 
-        bool parry = kind == CombatDefenceKind.Blocked && Parried(ac, dc, tech, blow, d);
         var table = world.Characters;
         ref readonly var aSlot = ref _write[a];
         bool intended = d == aSlot.TargetSlot && table.Previous[d].Generation == aSlot.TargetGeneration;
@@ -179,16 +182,9 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// Whether a block was a weapon's parry (<see cref="IsParry"/>) and not a dodge technique counted as a block.
+    /// Applies block counts, experience, sound, spark, swing stop and punch wear. Returns whether it was a weapon parry.
     /// </summary>
-    bool Parried(CharacterCold ac, CharacterCold dc, CombatTechnique tech, int blow, int d) =>
-        !_techniques[_write[d].ReactTech].IsDodge && IsParry(ac, dc, tech, blow);
-
-    /// <summary>
-    /// A blocked blow: the parry and block counts and XP, the block's sound and sparks (a dodge that counts as a block is silent), the swing stopped
-    /// while it is still the one, the puncher's own limb.
-    /// </summary>
-    void ApplyBlocked(World world, int a, int d, int blow, CharacterCold ac, CharacterCold dc, CombatTechnique tech, bool live, int now)
+    bool ApplyBlocked(World world, int a, int d, int blow, CharacterCold ac, CharacterCold dc, CombatTechnique tech, bool live, int now)
     {
         var prev = world.Characters.Previous;
         ref var aSlot = ref _write[a];
@@ -197,17 +193,15 @@ public sealed partial class CombatSystem
         dSlot.Blocks++;
         GainCombatXp(world, a, d, ac, dc, XpEvent.GlancingHit, XpEvent.Defended);
 
-        // A dodge technique that counts as a block (the base game's "Dodge back" rows are flagged both) is silent: it looks like a dodge, and
-        // the block impact sounds like a hit.
         bool parry = IsParry(ac, dc, tech, blow);
-        if (!_techniques[dSlot.ReactTech].IsDodge) Sound(world, SoundKind.Blocked, d, a, prev[d].Position, unarmed: !parry, robot: false);
+        Sound(world, SoundKind.Blocked, d, a, prev[d].Position, unarmed: !parry, robot: false);
+        if (parry) world.EmitBlockSpark(Id(world, d));
 
-        // A parry throws sparks at the parrying weapon (FUN_1404394f0, IsParry); a fist blow of a plain hand-to-hand impact does not.
-        if (!_techniques[dSlot.ReactTech].IsDodge && parry) world.EmitBlockSpark(Id(world, d));
         if (live) Stop(ref aSlot, tech, blow);
 
         Punch(world, a, ac, dc, tech, blow, 5);
         Record(now, a, d, blow, BlowOutcome.Blocked, -1, default, false, false);
+        return parry;
     }
 
     /// <summary>
@@ -401,6 +395,7 @@ public sealed partial class CombatSystem
             dSlot.Down = true;
             dSlot.AttackTech = -1;
             dSlot.CancelTick = now;
+        dSlot.ManualCancelledSequence = 0;
             dSlot.NextBlow = 0;
             dSlot.ReactTech = -1;
             return;

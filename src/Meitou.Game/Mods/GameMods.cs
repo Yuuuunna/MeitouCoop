@@ -22,6 +22,11 @@ namespace Meitou.Modding;
 /// </summary>
 sealed class GameMods(GameHost host)
 {
+    /// <summary>
+    /// The graphical client input and presentation overrides.
+    /// </summary>
+    internal GameModFrameControls Controls { get; } = new(host);
+
     static GameMods()
     {
         ModRenderingBridge.GraphicsKeys = GraphicsOverrides.Keys;
@@ -379,12 +384,22 @@ sealed class GameMods(GameHost host)
     {
         foreach (var group in mods.Settings)
         {
-            group.Changed += host.Config.KeepModSetting;
-            group.Changed += _ => NoteSettingsChanged();
+            group.Changed += KeepModSetting;
             group.PresetsChanged += _ => NoteSettingsChanged();
             group.UsePresets(host.Config.ModSettingPresets.GetValueOrDefault(group.ModId));
             group.PresetsChanged += host.Config.KeepModPresets;
         }
+    }
+
+    /// <summary>
+    /// Persists local preferences, including client-local settings in a remote session.
+    /// </summary>
+    void KeepModSetting(ModSetting setting)
+    {
+        if (!setting.ClientLocal && host.Session is { IsRemote: true }) return;
+
+        host.Config.KeepModSetting(setting);
+        NoteSettingsChanged();
     }
 
     /// <summary>
@@ -431,10 +446,14 @@ sealed class GameMods(GameHost host)
         var profile = ServerModProfile.FromEnvironment();
         var allowed = (profile?.TrustedCodeMods ?? [.. host.Config.TrustedCodeMods]).ToHashSet(StringComparer.Ordinal);
         var settings = profile?.ModSettings ?? host.Config.ModSettings;
-        return new(enabled, allowed, db, data, () => (host.Session as WorldSession)?.World,
+        return new ModHostOptions(enabled, allowed, db, data, () => (host.Session as WorldSession)?.World,
             id => settings.TryGetValue(id, out var saved) ? saved : null, RunningVersion(), disabled,
             Enqueue: SubmitModCommand, Tick: () => host.Session?.CommandTick ?? 0,
-            PostSound: PostLocalModSound);
+            PostSound: PostLocalModSound)
+        {
+            IsClientHost = true,
+            ClientSettings = profile is null ? null : SavedSettings,
+        };
     }
 
     /// <summary>
