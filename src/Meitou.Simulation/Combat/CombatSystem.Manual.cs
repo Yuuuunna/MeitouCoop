@@ -61,6 +61,18 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
+    /// The native chooser's limb factor of a technique for the actor's current body: 1 sound, below 1 with a hurt limb, 0 ruled out.
+    /// </summary>
+    public float LimbFactor(World world, CharacterId actor, int techniqueIndex)
+    {
+        var medical = world.Characters.Cold(actor.Slot)!.Medical!;
+        return TechniqueChooser.LimbFactor(_techniques[techniqueIndex], new AttackQuery
+        {
+            Prone = medical.Prone, LeftArm = medical.ArmWorks(left: true), RightArm = medical.ArmWorks(left: false), LegDown = LegDown(medical),
+        });
+    }
+
+    /// <summary>
     /// Holds an active manual attack before impact, or releases it to continue from the held pose.
     /// </summary>
     public bool SetManualSwingWindup(World world, CharacterId actor, bool hold)

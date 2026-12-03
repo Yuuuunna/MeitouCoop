@@ -678,6 +678,13 @@ public sealed partial class UiPainter : IDisposable
         PaintBackground(c, b, clip, mouse, active, width, height, pass);
         PaintImage(c, b, clip, width, height, pass);
         PaintSkin(c, b, clip, widgetState, width, height, pass);
+        if (c.HoverColour is { } paper && c.Properties.ContainsKey("ListOwner"))
+        {
+            bool selected = c.Properties.GetValueOrDefault("Checked") == "true";
+            bool hovered = c.Enabled && clip.Contains(mouse.X, mouse.Y) && widgetState == "highlighted";
+            float wash = selected ? (hovered ? 0.30f : 0.25f) : hovered ? paper.W : 0;
+            if (wash > 0) _overlay.Rect(b.X, b.Y, b.X + b.Width, b.Y + b.Height, paper with { W = wash * Alpha(c.Properties) });
+        }
         if (c.Type == "Button" && c.Enabled && c.Action == active && c.ActiveColour is { } accent)
             _overlay.Rect(b.X + 4, b.Y + b.Height - 4, b.X + b.Width - 4, b.Y + b.Height - 2, accent);
         _overlay.Flush(width, height, clip, pass);

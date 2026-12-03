@@ -1545,6 +1545,8 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
 - <a id="mod-windows"></a>**Mod windows:** `AddWindow(id, layout, bind, action)` registers a MyGUI layout window. `bind` gets
   `UiWindowBind` (bindings, screen size, UI scale, `SpeedText`) each draw, and `action` gets the widgets' events. `context.Interface.OpenWindow`,
   `CloseWindow` and `IsWindowOpen` work it; a throw closes it. Opening clears list and combo selections and scroll offsets.
+  A selection supplied by the window's bindings takes precedence over the host's last selection. Window buttons and list selections play
+  `General_Click`; held buttons use the skin's pushed state and paper list rows have hover and selection shading.
   `PreviewTechnique(window, image, actor, technique)` loops a `COMBAT_TECHNIQUE` string id on a render-only copy of a presented character
   inside the window's named `ImageBox`. It uses the character's own appearance and rig, the editor stage and real time; no world commands.
   One preview per interface, replaced by a new request. `AnimationPreviewState(window)` reports `Closed`, `Loading`, `Playing` or `Missing`
@@ -2619,7 +2621,8 @@ The native attack chooser asks `ICombatAttackFilter.Attack` in the parallel phas
 in order and settles the resulting outcome in the regular combat pipeline.
 A faulty outcome hook is disabled and its fault is hashed. `TriggerStagger` runs the hit reaction. `SetInitiativeWaitCap(null)` restores
 ordinary initiative pacing. Serial readers can use `StateOf(World, CharacterId)` to include earlier changes in the current commit.
-`ManualThreatens` reads the projected manual-hit index built at scheduling.
+`ManualThreatens` reads the projected manual-hit index built at scheduling. `LimbFactor` returns the native chooser's limb factor of a technique for an
+actor (1 sound, below 1 with a hurt limb, 0 ruled out), so a manual picker can apply the same passes as the native one.
 
 `SetManualRangedWeapon` selects a handheld crossbow or melee weapon and preserves partial reloads. The mod advances reloads explicitly
 with `StepManualReload` and calls `FireManualBolt` with a world point. `ClearManualWeapon` restores native weapon selection. The shot uses the authority's muzzle and projectile path.
