@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Meitou.Content;
-using Meitou.Game.Host;
 using Meitou.Data;
 using Meitou.Networking;
 using Meitou.Modding;
@@ -25,7 +24,7 @@ internal static class OnlineBootstrap
             throw new ArgumentException("--create-faction requires a name of 1–30 characters.");
 
         bool device = !profileFile.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
-        dataPhase ??= GameMods.CreateDataPhase(install, UserConfig.Load());
+        dataPhase ??= GameMods.CreateDataPhase(install, online: true);
         var (profile, hello) = await PrepareConnectionAsync(install, profileFile, device, token).ConfigureAwait(false);
         if (device) profileFile = DeviceJournalPath(profile);
 

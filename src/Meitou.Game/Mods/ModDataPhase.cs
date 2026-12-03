@@ -10,7 +10,10 @@ namespace Meitou.Modding;
 /// here. When none declares it, nothing is loaded here and the data and the mods load as before. It also reads the session's code mods once for
 /// the warm-up, the data phase and the start.
 /// </summary>
-public sealed class ModDataPhase(GameInstall install, IReadOnlySet<string> allowed, CodeModVersion? gameVersion = null)
+/// <param name="install">The game install for this world.</param>
+/// <param name="allowed">The permitted code mod names, or null to use the enabled load list for local play.</param>
+/// <param name="gameVersion">The game version used for compatibility checks.</param>
+public sealed class ModDataPhase(GameInstall install, IReadOnlySet<string>? allowed, CodeModVersion? gameVersion = null)
 {
     /// <summary>
     /// The code mods on disk (<see cref="ModHost.CodeMods(GameInstall)"/>), read once on first use.
@@ -47,10 +50,12 @@ public sealed class ModDataPhase(GameInstall install, IReadOnlySet<string> allow
     /// </summary>
     void Edit(GameDatabase data)
     {
-        if (_codeMods.Value.Enabled.Count == 0) return;
+        var enabledOnDisk = _codeMods.Value.Enabled;
+        if (enabledOnDisk.Count == 0) return;
 
-        var phased = _codeMods.Value.Enabled
-            .Where(m => allowed.Contains(m.Name) && !BuiltInMods.IsCovered(m))
+        var loadable = allowed ?? enabledOnDisk.Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
+        var phased = enabledOnDisk
+            .Where(m => loadable.Contains(m.Name) && !BuiltInMods.IsCovered(m))
             .Where(ModDataScan.HasDataPhase)
             .Select(m => m.Name)
             .ToHashSet(StringComparer.Ordinal);
@@ -60,9 +65,9 @@ public sealed class ModDataPhase(GameInstall install, IReadOnlySet<string> allow
         BuiltInMods.SkipCovered(enabled, disabled);
         Console.WriteLine($"mods      data phase: the code of {enabled.Count} code mod(s) loads with the game data");
         Enabled = enabled;
-        Mods = ModHost.Prepare(enabled, allowed, disabled, gameVersion);
+        Mods = ModHost.Prepare(enabled, loadable, disabled, gameVersion);
         Mods.EditData(data, phased);
-        if (Mods.Refused.Keys.Any(allowed.Contains))
-            throw new InvalidDataException("A trusted code mod failed during the data phase; its database cannot be used.");
+        if (Mods.Refused.Keys.Any(loadable.Contains))
+            throw new InvalidDataException("A code mod failed during the data phase; its database cannot be used.");
     }
 }

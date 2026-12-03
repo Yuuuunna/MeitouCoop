@@ -151,7 +151,8 @@ the game ([Loading](#loading)). The Metal backend's types (macOS builds only) ar
 
 ## Trust
 
-Code mods run in process as the game user. `GameMods` reads the trusted mod names from the client configuration or the launcher's consented
+**Observed** (source): Code mods run in process as the game user. In local play, enabling a code mod in `mods.cfg` is enough to run it;
+legacy `trustedCodeMods` keys in `meitou.user.json` are ignored. Online, client code permissions come from the launcher's consented
 server profile. See [Multiplayer authority](#multiplayer-authority) for the dedicated server's trust setting.
 
 ## Loading

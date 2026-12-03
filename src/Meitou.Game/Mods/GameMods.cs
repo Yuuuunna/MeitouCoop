@@ -348,7 +348,8 @@ sealed class GameMods(GameHost host)
         BuiltInMods.SkipCovered(enabled, disabled);
         if (enabled.Count == 0) return;
         LogEnabled(enabled.Count);
-        Mods = ModHost.Load(Options(enabled, db, data, disabled));
+        var options = Options(enabled, db, data, disabled);
+        Mods = ModHost.Load(options);
         Mods.AudioModulations.Attach(snapshot => host.Sound.Audio?.Player.SetModAudio(snapshot));
         host.WorldOptions.Post.ModPasses = Mods.PostPasses;
         if (Mods.Graphics is GraphicsOverrides g) g.Bind(host.WorldOptions.Post);
@@ -356,7 +357,7 @@ sealed class GameMods(GameHost host)
         // No mod was found with a data phase, so an entry that is one anyway has it where the scan cannot see it.
         foreach (var mod in Mods.Mods.Where(m => m.Instance is IModDataPhase)) ModHost.NoteUnscannedDataPhase(mod);
 
-        CheckTrustedMods(Mods);
+        CheckRemoteMods(Mods, options.Allowed);
         KeepModSettings(Mods);
     }
 
@@ -367,9 +368,10 @@ sealed class GameMods(GameHost host)
     {
         if (enabled.Count == 0) return;
         LogEnabled(enabled.Count);
-        prepared.Start(Options(enabled, db, data));
+        var options = Options(enabled, db, data);
+        prepared.Start(options);
         Mods = prepared;
-        CheckTrustedMods(prepared);
+        CheckRemoteMods(prepared, options.Allowed);
         Mods.AudioModulations.Attach(snapshot => host.Sound.Audio?.Player.SetModAudio(snapshot));
         host.WorldOptions.Post.ModPasses = Mods.PostPasses;
         if (Mods.Graphics is GraphicsOverrides g) g.Bind(host.WorldOptions.Post);
@@ -443,8 +445,11 @@ sealed class GameMods(GameHost host)
     ModHostOptions Options(IReadOnlyList<Content.ModInfo> enabled, Data.GameDatabase db, PopulationData data,
         IReadOnlyList<Content.ModInfo>? disabled = null)
     {
-        var profile = ServerModProfile.FromEnvironment();
-        var allowed = (profile?.TrustedCodeMods ?? [.. host.Config.TrustedCodeMods]).ToHashSet(StringComparer.Ordinal);
+        bool online = host.OnlineConnection is not null;
+        var profile = online ? ServerModProfile.FromEnvironment() : null;
+        var allowed = online
+            ? CodePermissions(profile)
+            : enabled.Select(mod => mod.Name).ToHashSet(StringComparer.Ordinal);
         var settings = profile?.ModSettings ?? host.Config.ModSettings;
         return new ModHostOptions(enabled, allowed, db, data, () => (host.Session as WorldSession)?.World,
             id => settings.TryGetValue(id, out var saved) ? saved : null, RunningVersion(), disabled,
@@ -464,19 +469,23 @@ sealed class GameMods(GameHost host)
         if (host.Session is { IsRemote: true }) host.Sound?.Characters.PostLocalModSound(sound);
     }
 
-    /// <summary>The shared data phase uses the same explicit trust as later initialization.</summary>
-    internal static ModDataPhase CreateDataPhase(Content.GameInstall install, UserConfig config)
-    {
-        var profile = ServerModProfile.FromEnvironment();
-        var allowed = (profile?.TrustedCodeMods ?? [.. config.TrustedCodeMods]).ToHashSet(StringComparer.Ordinal);
-        return new(install, allowed, RunningVersion());
-    }
+    /// <summary>
+    /// Local play uses the enabled code mods; online play uses the permissions the launcher passed for the session.
+    /// </summary>
+    internal static ModDataPhase CreateDataPhase(Content.GameInstall install, bool online = false) =>
+        new(install, online ? CodePermissions(ServerModProfile.FromEnvironment()) : null, RunningVersion());
 
-    /// <summary>A trusted client mod failing to start cannot silently change an admitted session's behavior.</summary>
-    void CheckTrustedMods(ModHost mods)
+    /// <summary>
+    /// An online session without a launcher profile has granted no code permissions.
+    /// </summary>
+    static HashSet<string> CodePermissions(ServerModProfile? profile) =>
+        (profile?.TrustedCodeMods ?? []).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A permitted client mod failing to start cannot silently change an admitted session's behavior.
+    /// </summary>
+    void CheckRemoteMods(ModHost mods, IReadOnlySet<string> allowed)
     {
-        var profile = ServerModProfile.FromEnvironment();
-        var allowed = (profile?.TrustedCodeMods ?? [.. host.Config.TrustedCodeMods]).ToHashSet(StringComparer.Ordinal);
         if (host.OnlineConnection is not null && mods.Refused.Keys.Any(allowed.Contains))
             throw new InvalidDataException("A trusted client code mod could not initialize; reconnect after correcting its failure.");
     }

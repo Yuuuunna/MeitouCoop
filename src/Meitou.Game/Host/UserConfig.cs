@@ -974,10 +974,6 @@ sealed class UserConfig
     /// </summary>
     [BenchmarkNeutral]
     public int AutosaveIndex { get; set; }
-    /// <summary>
-    /// The code mods the player explicitly allowed to run, by mod name; other mods load as data only.
-    /// </summary>
-    public List<string> TrustedCodeMods { get; set; } = [];
 
     /// <summary>
     /// The save folder the title's Continue loads: the last save written (the original's <c>settings.cfg</c> <c>continue</c>, docs/formats/save.md

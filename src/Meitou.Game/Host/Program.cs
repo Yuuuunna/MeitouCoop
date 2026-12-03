@@ -120,7 +120,7 @@ static class Program
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            var dataPhase = GameMods.CreateDataPhase(install, config);
+            var dataPhase = GameMods.CreateDataPhase(install, online: true);
             connection = OnlineBootstrap.ConnectAsync(install, game.Connect!, game.CreateFaction, game.OnlineRole, timeout.Token, dataPhase)
                 .GetAwaiter().GetResult();
             var view = connection.State.View ?? throw new IOException("The server withdrew the entry view.");
@@ -336,7 +336,7 @@ static class Program
         if (game.Battle is not null) PlaceBattle(game, rest, world);
 
         // The game data is read with the code mods' data phase (docs/modding.md "Data phase").
-        var dataPhase = GameMods.CreateDataPhase(install, config);
+        var dataPhase = GameMods.CreateDataPhase(install);
         Data.GameDatabase? db = null;
         Data.Gameplay.NewGameStart? start = null;
         if ((game.ListStarts || game.NewGame) && PrepareNewGame(install, dataPhase, game, rest, world, out db, out start) is { } startExit)
@@ -365,7 +365,7 @@ static class Program
     {
         // The animation sandbox: no world, a flat floor (docs/simulation.md "Sandbox"). The real game data is still loaded for the characters and
         // animations.
-        var dataPhase = GameMods.CreateDataPhase(install, config);
+        var dataPhase = GameMods.CreateDataPhase(install);
         var db = dataPhase.LoadData();
         (world.NoTextures, world.NoObjects, world.NoFoliage, world.NoWater, world.NoFogFeatures,
             world.WaterReflection, world.DistantZones) = (true, true, true, true, true, 0, 0);
