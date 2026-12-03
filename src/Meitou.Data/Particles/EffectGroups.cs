@@ -175,6 +175,7 @@ public abstract partial class EffectGroup
             Anchor = position,
             Tint = Tint,
             Radius = System.BoundingRadius,
+            NodeOnly = !_world.SimulateParticles,
         };
         if (Effect.GroundColour && _world.GroundColour is { } ground)
             u.Tint = Tint * ground(position.X, position.Z);
@@ -209,6 +210,8 @@ public abstract partial class EffectGroup
         bool near = alwaysActive || u.DistanceToCamera - reach <= range;
         bool far = !alwaysActive && u.DistanceToCamera - reach > range * 1.15f;
         u.RangeFade = alwaysActive ? 1 : Math.Clamp((range - (u.DistanceToCamera - reach)) / (0.15f * range), 0, 1);
+        if (!_world.SimulateParticles) return;
+
         if (!u.Active && near && !u.Done)
         {
             u.Activate();
@@ -258,6 +261,16 @@ public abstract partial class EffectGroup
         _made = state.Made;
         Retiring = state.Retiring;
         _units.Clear();
+        if (!_world.SimulateParticles)
+        {
+            foreach (var u in restored)
+            {
+                u.NodeOnly = true;
+                u.Simulation = null;
+                u.Pending = 0;
+            }
+        }
+
         _units.AddRange(restored);
         if (this is RespawningEffectGroup spawning)
             spawning.CheckpointTimer = state.Timer;

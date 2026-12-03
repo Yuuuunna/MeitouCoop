@@ -441,7 +441,8 @@ public sealed partial class SimulationWeather : IRuntimeWorldService, IWeatherSo
         Persistent = true,
         GroundHeight = _ground,
         Area = area,
-        ActiveRadius = float.PositiveInfinity
+        ActiveRadius = float.PositiveInfinity,
+        SimulateParticles = false
     };
     List<EffectGroup> CreateRegional(WeatherRegion region, IEffectArea area)
     {
@@ -454,12 +455,11 @@ public sealed partial class SimulationWeather : IRuntimeWorldService, IWeatherSo
     }
 
     /// <summary>
-    /// Steps independent particle units serially to avoid queue and array allocation on each group.
+    /// Advances node placement and lifetimes without stepping visual particle simulations.
     /// </summary>
     void StepGroup(EffectGroup group, float seconds, in EffectCamera camera)
     {
         group.Update(seconds, camera, _input);
-        group.SimulateSerial(CancellationToken.None);
         _capturedEffects = null;
     }
 

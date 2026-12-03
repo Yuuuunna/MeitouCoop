@@ -163,13 +163,20 @@ public sealed partial class EffectUnit
     int _wrapSalt;
 
     /// <summary>
+    /// Whether this unit tracks node state without running a visual particle simulation.
+    /// </summary>
+    internal bool NodeOnly;
+
+    /// <summary>
     /// Whether the unit has a simulation.
     /// </summary>
     public bool Active => Simulation is not null;
     /// <summary>
     /// Whether the unit has stopped and has no particles left to show.
     /// </summary>
-    public bool Done => Stopped && (Simulation is null || Simulation.ParticleCount == 0);
+    public bool Done => Stopped && (Simulation is not null
+        ? Simulation.ParticleCount == 0
+        : !NodeOnly || StoppedFor >= MathF.Max(LongestLife, Effect.FogFadeOut));
 
     /// <summary>
     /// The fog volumes' fade fraction: up over <c>fog fade in duration</c> from the unit's start, down over <c>fog fade out duration</c> from its

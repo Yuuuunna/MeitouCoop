@@ -295,7 +295,9 @@ public class HeadlessContentTests
             var weatherState = previousWeather.CaptureState();
             previousWeather.CaptureEffects().Validate();
             Assert.Contains(weatherState.Placed.Concat(weatherState.Regions.SelectMany(r => r.Groups)),
-                g => g.Units.Any(u => u.Simulation is { } simulation && simulation.Techniques.Any(t => t.Seeds.Length > 0)));
+                g => g.Units.Length > 0);
+            Assert.All(weatherState.Placed.Concat(weatherState.Regions.SelectMany(r => r.Groups)).SelectMany(g => g.Units),
+                u => Assert.Null(u.Simulation));
             host.RestoreCheckpoint(coordinator, saved, deferPlayerRoles: true);
             Assert.Equal(World.ParticleCheckpointTests.Encoded(weatherState), World.ParticleCheckpointTests.Encoded(host.Weather.CaptureState()));
             Assert.Equal(previousWeather.CaptureEffects().Nodes, host.Weather.CaptureEffects().Nodes);

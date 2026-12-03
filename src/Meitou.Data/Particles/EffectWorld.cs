@@ -28,6 +28,7 @@ public sealed class EffectWorld
         GroundHeight = FreezeGroundHeight?.Invoke() ?? GroundHeight,
         Area = Area,
         ActiveRadius = ActiveRadius,
+        SimulateParticles = SimulateParticles,
         FallbackRadius = FallbackRadius,
         GroundColour = GroundColour,
         Density = Density,
@@ -42,6 +43,10 @@ public sealed class EffectWorld
     /// its bounds.
     /// </summary>
     public float ActiveRadius { get; set; } = 6912;
+    /// <summary>
+    /// Whether units run visual particle simulations (<c>false</c> for authoritative hazard scheduling, where only node state matters).
+    /// </summary>
+    public bool SimulateParticles { get; set; } = true;
     /// <summary>
     /// The radius of the disc round the camera effects are placed in when <see cref="Area"/> is null.
     /// </summary>
