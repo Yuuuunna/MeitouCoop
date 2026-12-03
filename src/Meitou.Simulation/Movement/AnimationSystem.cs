@@ -32,6 +32,17 @@ public sealed class CharacterAnimation
         /// The clip's index in the <see cref="AnimationLibrary"/> definitions.
         /// </summary>
         public int Definition;
+
+        /// <summary>
+        /// The manual swing instance driving this layer, or zero for other clips.
+        /// </summary>
+        internal int SwingSequence;
+
+        /// <summary>
+        /// A retired manual swing is visual only and no longer emits clip events.
+        /// </summary>
+        internal readonly int EventDefinition => SwingSequence != 0 && Target <= 0 ? -1 : Definition;
+
         /// <summary>
         /// The clip's own time (seconds; unsynched clips only), its weight now and the weight it is fading to.
         /// </summary>
@@ -249,6 +260,7 @@ public sealed class CharacterAnimation
         for (int i = 0; i < Count; i++)
         {
             h.Add(Layers[i].Definition);
+            if (Layers[i].SwingSequence != 0) h.Add(Layers[i].SwingSequence);
             h.Add(Layers[i].Time);
             h.Add(Layers[i].Weight);
             h.Add(Layers[i].Target);
@@ -844,6 +856,7 @@ public sealed class AnimationSystem(
         {
             ProgressRate = progressRate,
             Reloading = reloading,
+            SwingSequence = slot.ManualSwing && slot.AttackTech >= 0 ? slot.AttackSeq : 0,
         };
     }
 
@@ -1773,7 +1786,8 @@ public sealed class AnimationSystem(
         for (int k = 0; k < a.Count; k++) a.Layers[k].Target = 0;
         foreach (var (index, weight) in wanted)
         {
-            int k = Find(a, index);
+            int sequence = index == technique ? fight.SwingSequence : 0;
+            int k = Find(a, index, sequence);
             if (k < 0)
             {
                 k = a.Count < CharacterAnimation.MaxLayers ? a.Count++ : Evict(a);
@@ -1786,7 +1800,7 @@ public sealed class AnimationSystem(
                     ? Rng.Float(Rng.Hash(seed, key, RngPurpose.Animation, (ulong)tick ^ ((ulong)index << 32) ^ 0x4C4F4F50UL)) * lengths.Of(d.Clip)
                     : 0;
                 if (index == a.HeldIndex && a.HeldRate < 0) start = lengths.Of(d.Clip) * 0.999f;   // played backwards from its end
-                a.Layers[k] = new CharacterAnimation.Layer { Definition = index, Weight = first ? weight : 0, Time = start };
+                a.Layers[k] = new CharacterAnimation.Layer { Definition = index, SwingSequence = sequence, Weight = first ? weight : 0, Time = start };
             }
 
             a.Layers[k].Target = weight;
@@ -1842,8 +1856,12 @@ public sealed class AnimationSystem(
             layer.BlendSpeed = dt > 0 ? step / dt : BlendStep(d, RateOf(layer.Definition, d.PlaySpeed), layer.Target > 0, a.Rate, speed);
             layer.PlaybackLoops = d.Loop || synched || IsStrafe(d);
             layer.PlaybackEnd = length * 0.999f;
-            layer.PlaybackPredictable = layer.Definition != lift && layer.Definition != technique;
-            layer.PlaybackRate = layer.Definition == a.Action ? (a.ActionTime < 0 ? 0 : d.PlaySpeed > 0 ? d.PlaySpeed : 1)
+            bool drivesTechnique = layer.Definition == technique && layer.SwingSequence == fight.SwingSequence;
+            // A replaced swing keeps playing its recovery as it fades, but no longer drives movement.
+            bool recovering = !drivesTechnique && fight.SwingSequence != 0 && layer.SwingSequence != 0;
+            layer.PlaybackPredictable = layer.Definition != lift && !drivesTechnique;
+            layer.PlaybackRate = recovering ? layer.Rate
+                : layer.Definition == a.Action ? (a.ActionTime < 0 ? 0 : d.PlaySpeed > 0 ? d.PlaySpeed : 1)
                 : layer.Target <= 0 && !RunsFading(d, synched) ? d.Technique && d.Area == AnimationArea.Upper ? -layer.Rate : 0
                 : IsStrafe(d) ? a.Rate * d.PlaySpeed * a.StrafeSpeed
                 : synched ? a.PhaseRate * length
@@ -1851,13 +1869,14 @@ public sealed class AnimationSystem(
                 : layer.Definition == a.HeldIndex && a.HeldFlat ? a.HeldRate
                 : layer.Definition == BreathClip ? RateOf(BreathClip, d.PlaySpeed)
                 : (d.PlaySpeed > 0 ? d.PlaySpeed : d.Technique ? 1 : 0) * (layer.Definition == a.HeldIndex ? a.HeldRate : 1);
-            if (layer.Definition == technique && float.IsFinite(fight.ProgressRate))
+            if (drivesTechnique && float.IsFinite(fight.ProgressRate))
             {
                 layer.PlaybackPredictable = true;
                 layer.PlaybackRate = fight.ProgressRate * length;
             }
             if (layer.Definition == lift) layer.Time = liftTime;
-            else if (layer.Definition == technique) layer.Time = fight.Progress * length;   // the combat system's timing: the blow lands at its frame
+            else if (drivesTechnique) layer.Time = fight.Progress * length;   // the combat system's timing: the blow lands at its frame
+            else if (recovering) layer.Time += dt * layer.PlaybackRate;
             // held at the start while getting up blends out of a ragdoll
             else if (layer.Definition == a.Action) layer.Time = MathF.Max(a.ActionTime, 0);
             else if (layer.Definition == a.HeldIndex && a.HeldTime >= 0) layer.Time = a.HeldTime;
@@ -1876,7 +1895,7 @@ public sealed class AnimationSystem(
             // a one-shot clip holds its last frame
             if (!d.Loop && !synched && !IsStrafe(d)) layer.Time = Math.Clamp(layer.Time, 0, length * 0.999f);
             if (layer.Time > before && dt > 0) layer.Rate = (layer.Time - before) / dt;
-            if (d.Relocates && layer.Time > before && !UpperAttack(a, d))
+            if (d.Relocates && layer.Time > before && !UpperAttack(a, d) && !recovering)
                 root += (lengths.Root(d.Clip, layer.Time) - lengths.Root(d.Clip, before)) * layer.Weight;
             if (layer.Weight <= 0 && layer.Target <= 0) continue;   // faded out: dropped
 
@@ -2323,11 +2342,12 @@ public sealed class AnimationSystem(
     }
 
     /// <summary>
-    /// The index in <paramref name="a"/>'s layers of the layer playing <paramref name="definition"/>; -1 when none does.
+    /// Finds a layer by clip and swing instance; -1 when neither already plays together.
     /// </summary>
-    static int Find(CharacterAnimation a, int definition)
+    static int Find(CharacterAnimation a, int definition, int sequence)
     {
-        for (int k = 0; k < a.Count; k++) if (a.Layers[k].Definition == definition) return k;
+        for (int k = 0; k < a.Count; k++)
+            if (a.Layers[k].Definition == definition && a.Layers[k].SwingSequence == sequence) return k;
         return -1;
     }
 
@@ -2405,7 +2425,10 @@ public sealed class AnimationSystem(
                 AnimationArea.Overlay => 1,
                 _ => wanted ? upperWantedScale : upperFadingScale,
             };
-            into.Add(new AnimationLayer(d.Name, layer.Time, layer.Weight * scale) { Length = layer.Length, Definition = layer.Definition });
+            into.Add(new AnimationLayer(d.Name, layer.Time, layer.Weight * scale)
+            {
+                Length = layer.Length, Definition = layer.EventDefinition, SwingSequence = layer.SwingSequence
+            });
         }
         return into;
     }
@@ -2460,6 +2483,12 @@ public readonly record struct CombatView(
     /// Whether the active pose is a ranged reload.
     /// </summary>
     internal bool Reloading { get; init; }
+
+    /// <summary>
+    /// The manual swing instance to sample, or zero when the pose is not a manual swing.
+    /// </summary>
+    internal int SwingSequence { get; init; }
+
     public static readonly CombatView None = new(-1, 0, -1, false, false, null);
 }
 

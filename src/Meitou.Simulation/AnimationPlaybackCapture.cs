@@ -56,7 +56,7 @@ public static class AnimationPlaybackExport
             if (!(length > 0)) throw new InvalidDataException("Animation clip length is unavailable.");
             bool consumesLower = !AnimationSystem.UpperAttack(animation, definition)
                 && (definition.Area == AnimationArea.All || definition.IsAction && !definition.Technique);
-            layers[i] = new(definition.Name, layer.Definition, length, layer.PlaybackLoops ? layer.Time - MathF.Floor(layer.Time / length) * length : layer.Time,
+            layers[i] = new(definition.Name, layer.EventDefinition, length, layer.PlaybackLoops ? layer.Time - MathF.Floor(layer.Time / length) * length : layer.Time,
                 layer.PlaybackPredictable ? layer.PlaybackRate : 0, layer.PlaybackLoops, layer.PlaybackEnd,
                 layer.Weight, target, layer.BlendSpeed > 0 ? MathF.Abs(target - layer.Weight) / layer.BlendSpeed : 0,
                 definition.Area, layer.Target > 0, consumesLower,

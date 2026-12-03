@@ -111,7 +111,7 @@ sealed partial class GameHost
         if (before is null || before.Animations.Count == 0) return count;
 
         ulong used = 0;
-        for (int i = 0; i < count; i++) used |= MatchedBefore(before, c.Animations[i].Name, used, out int k) ? 1UL << k : 0;
+        for (int i = 0; i < count; i++) used |= MatchedBefore(before, c.Animations[i], used, out int k) ? 1UL << k : 0;
         for (int k = 0; k < Math.Min(before.Animations.Count, 64); k++)
         {
             if ((used >> k & 1) == 0 && before.Animations[k].Weight > 0) count++;
@@ -121,14 +121,14 @@ sealed partial class GameHost
     }
 
     /// <summary>
-    /// Finds the first of the last tick's layers (of its first 64) named <paramref name="name"/> and not yet in <paramref name="used"/>; its index
-    /// in <paramref name="index"/>, else the count searched.
+    /// Finds the first unused layer from the last tick with the same name and swing instance.
     /// </summary>
-    static bool MatchedBefore(CharacterSnapshot before, string name, ulong used, out int index)
+    static bool MatchedBefore(CharacterSnapshot before, in AnimationLayer layer, ulong used, out int index)
     {
         for (index = 0; index < before.Animations.Count && index < 64; index++)
         {
-            if ((used >> index & 1) == 0 && before.Animations[index].Name == name) return true;
+            var old = before.Animations[index];
+            if ((used >> index & 1) == 0 && old.Name == layer.Name && old.SwingSequence == layer.SwingSequence) return true;
         }
 
         return false;
@@ -177,7 +177,7 @@ sealed partial class GameHost
     }
 
     /// <summary>
-    /// Pairs each current layer with the last tick's layer of its name (<paramref name="current"/>: its index there, or -1) and gives each of the last
+    /// Pairs each current layer by name and swing instance (<paramref name="current"/>: its index last tick, or -1) and gives each of the last
     /// tick's layers its anchor (<paramref name="anchors"/>: the current layer it follows, -1 before the first); returns the paired last-tick layers as
     /// bits.
     /// </summary>
@@ -188,7 +188,7 @@ sealed partial class GameHost
         anchors.Fill(-1);
         for (int i = 0; i < current.Length; i++)
         {
-            current[i] = MatchedBefore(before, c.Animations[i].Name, used, out int k) ? k : -1;
+            current[i] = MatchedBefore(before, c.Animations[i], used, out int k) ? k : -1;
             if (current[i] >= 0) used |= 1UL << k;
         }
 

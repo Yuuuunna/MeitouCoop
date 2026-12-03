@@ -31,7 +31,13 @@ public sealed partial class CombatSystem
     /// <summary>
     /// Starts a melee swing along the actor's facing, with or without a target.
     /// </summary>
-    public bool StartManualSwing(World world, CharacterId actor, int techniqueIndex, float speedScale = 1f, int startBlow = 1)
+    public bool StartManualSwing(World world, CharacterId actor, int techniqueIndex, float speedScale = 1f, int startBlow = 1) =>
+        StartManualSwing(world, actor, techniqueIndex, speedScale, startBlow, replaceSwing: false);
+
+    /// <summary>
+    /// Starts a swing, optionally replacing an active manual swing after validating the new technique and actor.
+    /// </summary>
+    public bool StartManualSwing(World world, CharacterId actor, int techniqueIndex, float speedScale, int startBlow, bool replaceSwing)
     {
         if (!CombatAttackFilters.IsAttack(_techniques, techniqueIndex) || !float.IsFinite(speedScale) || speedScale <= 0) return false;
         if (startBlow < 1 || startBlow > _techniques[techniqueIndex].Blows) return false;
@@ -40,7 +46,12 @@ public sealed partial class CombatSystem
         if (cold is null || !cold.Fighter!.CanAttack) return false;
 
         ref var s = ref slots[actor.Slot];
-        if (s.AttackTech >= 0 || s.ReactTech >= 0 || world.Tick < s.StunUntil) return false;
+        if (s.ReactTech >= 0 || world.Tick < s.StunUntil) return false;
+        if (s.AttackTech >= 0)
+        {
+            if (!replaceSwing || !s.ManualSwing) return false;
+            CancelSwing(ref s, (int)world.Tick);
+        }
 
         DrawManualMelee(ref s, cold);
         s.ManualSwing = true;
@@ -87,15 +98,23 @@ public sealed partial class CombatSystem
         ref var s = ref slots[actor.Slot];
         if (s.AttackTech < 0) return false;
 
-        s.CancelTick = (int)world.Tick;
+        CancelSwing(ref s, (int)world.Tick);
+        return true;
+    }
+
+    /// <summary>
+    /// Retires the old sequence without suppressing blows from a new swing started on the same tick.
+    /// </summary>
+    static void CancelSwing(ref CombatSlot s, int tick)
+    {
+        s.CancelTick = tick;
         s.ManualCancelledSequence = s.AttackSeq;
         s.AttackTech = -1;
         s.NextBlow = 0;
         s.ManualSwing = false;
         s.ManualWindup = false;
         s.PauseUntil = 0;
-        s.ReadyTick = (int)world.Tick;
-        return true;
+        s.ReadyTick = tick;
     }
 
     /// <summary>

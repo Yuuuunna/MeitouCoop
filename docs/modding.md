@@ -2612,8 +2612,8 @@ keeps leg locomotion during an attack and masks its below-waist tracks on the cl
 root motion remains available. Inactive direct motion adds no state-hash data.
 
 `CombatSystem.Techniques` indexes manual swings and reactions. `StartManualSwing` can strike without a target and takes a one-based first blow
-number. `SetManualSwingWindup` holds a started swing before its first strike. Releasing the hold continues from that pose.
-`CancelManualSwing` makes the actor ready immediately. `SetManualReaction` holds a block above the block threshold until cleared,
+number. Its `replaceSwing` overload validates the next swing before retiring the current manual swing. The old clip fades into the new instance, even for the same clip; it no longer drives movement, hit resolution or clip events. The caller chooses when to replace.
+`SetManualSwingWindup` holds a started swing before its first strike. Releasing the hold continues from that pose. `CancelManualSwing` makes the actor ready immediately. `SetManualReaction` holds a block above the block threshold until cleared,
 interrupted or replaced; a dodge runs to its usual end. Active direct melee stance keeps the weapon drawn during either reaction.
 The native attack chooser asks `ICombatAttackFilter.Attack` in the parallel phase. The commit asks `ICombatOutcomeFilter.DecideOutcome`
 in order and settles the resulting outcome in the regular combat pipeline.
