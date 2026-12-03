@@ -2044,14 +2044,17 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     {
         if (cold.DirectMotion is { Active: true })
         {
+            n.Flags |= (ushort)MoveFlags.DirectMotionStep;
             MoveDirect(world, i, dt, p, ref n, cold);
             return;
         }
 
+        n.Flags = (ushort)(n.Flags & ~(ushort)MoveFlags.DirectMotionStep);
         if (HeldStill(world, p, ref n, cold) || OnDeck(p, ref n, cold, dt) || world.TalkPauses.Hold(i, p, ref n, cold)) return;
 
         TrackOrderPoints(ref n, cold);
-        var s = new StepState { Dt = dt, Speed = MathF.Sqrt(p.Velocity.X * p.Velocity.X + p.Velocity.Z * p.Velocity.Z) };
+        var velocity = (p.Flags & (ushort)MoveFlags.DirectMotionStep) == 0 ? new Vector2(p.Velocity.X, p.Velocity.Z) : Vector2.Zero;
+        var s = new StepState { Dt = dt, Speed = velocity.Length() };
         s.Water = WaterStateAt(world.Walkability, p.Position, cold);
         cold.WaterState = (byte)s.Water;
 
@@ -2082,7 +2085,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         if (!s.Steering)
         {
             if (s.Finished) FinishPath(world, i, ref n, cold, ref s);
-            else Drive(world.Characters.Previous, p, ref n, cold, ref s);
+            else Drive(world.Characters.Previous, p, ref n, cold, ref s, velocity);
         }
 
         Dodge(p, ref n, cold, ref s);
@@ -2557,7 +2560,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// The speed and way a walker moves at: a fighter's ramped steering speed, a near follower's desired speed, else the nav agent's velocity; then
     /// its facing.
     /// </summary>
-    static void Drive(ReadOnlySpan<CharacterHot> prev, in CharacterHot p, ref CharacterHot n, CharacterCold cold, ref StepState s)
+    static void Drive(ReadOnlySpan<CharacterHot> prev, in CharacterHot p, ref CharacterHot n, CharacterCold cold, ref StepState s, Vector2 velocity)
     {
         // A path is followed by the nav agent, whose speed moves toward the wanted one at its race's acceleration (PathAcceleration); a
         // fighter goes at its steering speed, which ramps by 15 / s up to its top speed and is kept between ticks (CharacterCold.SteerSpeed),
@@ -2575,7 +2578,6 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         {
             // The agent's velocity vector moves toward the wanted one (path direction x wanted speed) by at most acceleration x dt
             // (FUN_140147ca0), so a turn costs the speed the change of direction takes; the facing is the path direction, not the velocity's.
-            var velocity = new Vector2(p.Velocity.X, p.Velocity.Z);
             var gap = s.Dir * s.Desired - velocity;
             float change = gap.Length(), most = PathAcceleration(cold) * s.Dt;
             velocity = change <= most ? s.Dir * s.Desired : velocity + gap * (most / change);

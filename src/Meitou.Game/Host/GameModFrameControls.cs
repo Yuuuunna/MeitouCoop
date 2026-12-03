@@ -117,13 +117,16 @@ sealed class GameModFrameControls(GameHost host)
     internal bool SuppressWorldClicks => Locked && _suppressWorldClicks;
 
     /// <summary>
-    /// Requests relative mouse mode when no blocking interface owns the pointer.
+    /// Requests relative mouse mode and cancels pending world move input when the mod takes over world clicks.
     /// </summary>
     internal void SetPointerLock(bool locked, bool hideCursor, bool suppressWorldClicks)
     {
+        bool wasSuppressing = SuppressWorldClicks;
         _pointerRequested = locked && !Blocked;
         _hideCursor = hideCursor;
         _suppressWorldClicks = suppressWorldClicks;
+
+        if (!wasSuppressing && SuppressWorldClicks) host.Player?.ContextMenuWindow.CloseContextMenu(cancelSteering: true);
     }
 
     /// <summary>

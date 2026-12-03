@@ -2600,7 +2600,8 @@ sidecar round trip, and a hashed mod system agreeing at 1 and 4 threads.
 
 **Observed** in the engine and Coop implementations. On the authority, a system can set `CharacterCold.DirectMotion` during inputs or its
 actor's own simulation phase. Active velocity is world X/Z in units per second, and facing is radians from +Z toward +X. The mover applies
-body speed, water, contact and navigation limits. `KeepCombatStance` enables guard and footwork without a target. `UpperBodyTechniques`
+body speed, water, contact and navigation limits. When `DirectMotionState.Active` is cleared, the navigation agent starts from rest.
+`KeepCombatStance` enables guard and footwork without a target. `UpperBodyTechniques`
 keeps leg locomotion during an attack and masks its below-waist tracks on the client, using a flag in the 50-byte motion record. Dodge
 root motion remains available. Inactive direct motion adds no state-hash data.
 
@@ -2623,7 +2624,8 @@ run in serial world phases.
 editable on the Mods page in a remote session, and read and write `meitou.user.json`. They retain their defaults on headless hosts.
 
 `ModFrame` exposes real-time key and button state, edges, relative mouse movement, scroll and a monotonic clock. A blocking window or
-focus loss releases mod pointer capture. `WorldInputBlocked` reports when the host owns world input. `IsRemoteSession` and
+focus loss releases mod pointer capture. Taking pointer lock with `suppressWorldClicks` cancels held ground movement and pending context clicks.
+`WorldInputBlocked` reports when the host owns world input. `IsRemoteSession` and
 `PendingCommands` allow client input producers to respect the remote queue. `CanControlCharacter` reads the presented session's control grant. Camera and floor overrides persist in the current world until cleared. Camera angles and
 vertical field of view are radians. `ModCameraPose.PreciseEye` supplies optional double-precision coordinates. For one frame,
 `ModCharacterPresentation` can turn and pitch the head, keep its pose updated and hide head meshes in the main view. Shadows and
