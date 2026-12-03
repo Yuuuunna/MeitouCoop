@@ -161,6 +161,19 @@ internal sealed unsafe partial class CharacterRenderer
     }
 
     /// <summary>
+    /// The clip length on the staged character's own rig: null before the asset is ready, negative if the rig lacks it.
+    /// </summary>
+    internal float? StageAnimationLength(long key, string name)
+    {
+        int index = StageLiveIndex(key);
+        if (index < 0) return null;
+
+        var asset = _live[index].Asset;
+        float length = asset.Rig.Layer(_content.Database, name, asset.Animal)?.Clip.Length ?? 0;
+        return length > 0 ? length : -1;
+    }
+
+    /// <summary>
     /// The stage's camera and light for live character <paramref name="index"/> (<see cref="StageView"/>), and the view constants of its draw: the
     /// studio's, its shadow and occlusion drawn first (<see cref="StageStudio"/>), or the original stage's.
     /// </summary>

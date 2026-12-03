@@ -435,6 +435,7 @@ sealed partial class GameHost
         {
             FillPortraits();
             FillDrawListCore(list);
+            Player.ModWindows.Preview.Add(this, list);
         }
         finally
         {

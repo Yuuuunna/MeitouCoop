@@ -1543,7 +1543,12 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   the ground before the game's move. `context.Interface.MoveSelection` and `OpenContainer` act as the ground's and a container's right click.
 - <a id="mod-windows"></a>**Mod windows:** `AddWindow(id, layout, bind, action)` registers a MyGUI layout window. `bind` gets
   `UiWindowBind` (bindings, screen size, UI scale, `SpeedText`) each draw, and `action` gets the widgets' events. `context.Interface.OpenWindow`,
-  `CloseWindow` and `IsWindowOpen` work it; a throw closes it.
+  `CloseWindow` and `IsWindowOpen` work it; a throw closes it. Opening clears list and combo selections and scroll offsets.
+  `PreviewTechnique(window, image, actor, technique)` loops a `COMBAT_TECHNIQUE` string id on a render-only copy of a presented character
+  inside the window's named `ImageBox`. It uses the character's own appearance and rig, the editor stage and real time; no world commands.
+  One preview per interface, replaced by a new request. `AnimationPreviewState(window)` reports `Closed`, `Loading`, `Playing` or `Missing`
+  (the clip is not available on that rig); `ClearAnimationPreview(window)` stops it. Closing the window stops drawing. **Observed** by Vulkan
+  and Metal-enabled builds.
 - <a id="ground-effects"></a>**Ground effects:** `GroundEffect(point)` names the particle system of the ground's own dust there, what a
   footstep on that ground kicks up (null under water, on a building's floor, where the ground has none, or with the Dry ground effect off). A
   mod plays it as any effect (`PlayEffect`), on an anchor with `.Lit()`: the particles are then lit by the scene as dust and spray are, not by

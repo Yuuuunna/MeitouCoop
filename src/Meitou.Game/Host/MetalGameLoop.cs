@@ -3380,6 +3380,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             // Photo mode draws its own hour; the weather schedule keeps the game's.
             WorldFrame.Draw(host.Gpu, host.Scene, host.Camera, host.Render, size.X, size.Y, host.PhotoHour ?? hour, time,
                 host.WorldOptions.FogDistance, weatherHour: hour);
+            if (!titleLook) _hud?.ModWindows.Preview.Draw(_characters);
         }
         finally
         {

@@ -4,6 +4,32 @@ using Meitou.Simulation;
 namespace Meitou.Modding;
 
 /// <summary>
+/// The state of a mod window's isolated technique preview.
+/// </summary>
+public enum ModAnimationState
+{
+    /// <summary>
+    /// No preview in the named window.
+    /// </summary>
+    Closed,
+
+    /// <summary>
+    /// Preparing the copied character's rig.
+    /// </summary>
+    Loading,
+
+    /// <summary>
+    /// Playing the clip.
+    /// </summary>
+    Playing,
+
+    /// <summary>
+    /// The character or animation is no longer available, or the rig lacks the clip.
+    /// </summary>
+    Missing,
+}
+
+/// <summary>
 /// A game screen a mod opens or reads (<see cref="ModInterface.OpenScreen"/>, docs/modding.md "Interface actions"). New kinds are added at the end.
 /// </summary>
 public enum ModScreen
@@ -78,9 +104,24 @@ interface IModInterfaceHost
     bool ChooseBuild(string building);
 
     /// <summary>
-    /// Opens a mod's window (<see cref="ModContext.AddWindow"/>) by its screen id, its combo boxes' choices cleared; false when no mod has it.
+    /// Opens a mod's window (<see cref="ModContext.AddWindow"/>) by its screen id, clearing list and combo choices; false when no mod has it.
     /// </summary>
     bool OpenWindow(string screen);
+
+    /// <summary>
+    /// Starts a technique preview inside an image box of an open mod window.
+    /// </summary>
+    bool PreviewTechnique(string screen, string image, CharacterId actor, string technique) => false;
+
+    /// <summary>
+    /// The state of the preview in this window, or Closed.
+    /// </summary>
+    ModAnimationState AnimationPreviewState(string screen) => ModAnimationState.Closed;
+
+    /// <summary>
+    /// Clears the preview in this window.
+    /// </summary>
+    void ClearAnimationPreview(string screen) { }
 
     /// <summary>
     /// Sends the selection to open container <paramref name="id"/> as its Inventory row does.
@@ -218,10 +259,28 @@ public sealed class ModInterface
     public bool IsOpen(ModScreen kind) => _hub.Host(_mod)?.IsOpen(kind) ?? false;
 
     /// <summary>
-    /// Opens the mod's window <paramref name="id"/> (<see cref="ModContext.AddWindow"/>), centred, its combo boxes' choices cleared; false when
+    /// Opens the mod's window <paramref name="id"/> (<see cref="ModContext.AddWindow"/>), centred, clearing list and combo choices; false when
     /// the mod registered none of that id.
     /// </summary>
     public bool OpenWindow(string id) => _hub.Host(_mod)?.OpenWindow(ModObjects.WindowScreen(_mod, id)) ?? false;
+
+    /// <summary>
+    /// Loops a COMBAT_TECHNIQUE record (by string id) on a copy of a presented character in the window's named image box. A new call restarts
+    /// playback or replaces the active mod preview. False if the window, image widget, character id or technique cannot be used.
+    /// </summary>
+    public bool PreviewTechnique(string window, string image, CharacterId actor, string technique) =>
+        _hub.Host(_mod)?.PreviewTechnique(ModObjects.WindowScreen(_mod, window), image, actor, technique) ?? false;
+
+    /// <summary>
+    /// The window preview's state, including whether the presented character's rig lacks the technique.
+    /// </summary>
+    public ModAnimationState AnimationPreviewState(string window) =>
+        _hub.Host(_mod)?.AnimationPreviewState(ModObjects.WindowScreen(_mod, window)) ?? ModAnimationState.Closed;
+
+    /// <summary>
+    /// Clears the window's preview, leaving its layout and other bindings intact.
+    /// </summary>
+    public void ClearAnimationPreview(string window) => _hub.Host(_mod)?.ClearAnimationPreview(ModObjects.WindowScreen(_mod, window));
 
     /// <summary>
     /// Sends the selected characters to open container <paramref name="id"/> (a fixture's id, or a mod container's key, docs/modding.md "Mod

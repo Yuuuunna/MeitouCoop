@@ -1487,6 +1487,7 @@ sealed partial class GameHost(
         FeedFrameClocks();
         UpdateFrameEffects(width / (float)Math.Max(height, 1));
         DrawFrame(width, height);
+        Player.ModWindows.Preview.Draw(ActiveCharacters);
     }
 
     /// <summary>
