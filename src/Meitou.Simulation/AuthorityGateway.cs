@@ -521,6 +521,8 @@ public sealed class AuthorityGateway : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_faulted) throw new InvalidOperationException("The authority world has faulted.");
             if (_processing) throw new InvalidOperationException("Recursive authority processing.");
+            if (_pending.Count == 0 && _closed.Count == 0 && _players.Count == 0) return 0;
+
             foreach (var (player, generation) in _closed)
                 if (_players.TryGetValue(player, out var ledger) && ledger.Generation == generation && ledger.Connection is null)
                 {

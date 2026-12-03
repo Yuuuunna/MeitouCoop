@@ -51,40 +51,69 @@ sealed class WorkSiteViews
     WorkSiteSnapshot[] _published = [];
 
     /// <summary>
-    /// The snapshot of each of <paramref name="ids"/> <paramref name="resolve"/> finds, in order: the last list while every site is the same.
+    /// Last local authority projection and the public snapshot it was built from.
     /// </summary>
-    public IReadOnlyList<WorkSiteSnapshot> Of(List<string> ids, Func<string, WorkSiteSnapshot?> resolve)
+    (WorkSiteSnapshot[]? Source, WorkSiteView[] View) _local = (null, []);
+
+    /// <summary>
+    /// Distinct targets named during the current publication.
+    /// </summary>
+    readonly HashSet<string> _seen = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Projected sites in first-job order.
+    /// </summary>
+    readonly List<WorkSiteSnapshot> _next = [];
+
+    /// <summary>
+    /// Projects the sites named by living player characters' jobs, in slot and job order.
+    /// </summary>
+    public IReadOnlyList<WorkSiteSnapshot> Of(World world, ProductionSystem production)
     {
-        var fresh = new List<WorkSiteSnapshot>(ids.Count);
-        foreach (var id in ids)
-            if (resolve(id) is { } site) fresh.Add(site);
+        _seen.Clear();
+        _next.Clear();
+        var table = world.Characters;
+        var state = table.Previous;
+        foreach (int slot in table.PlayerSlots)
+        {
+            if (!state[slot].Alive || table.Cold(slot) is not { Jobs.Count: > 0 } cold) continue;
+            if (world.Players.RequiresExplicitControl && world.Players.ControlOf(table.IdOf(slot)) is null) continue;
 
-        if (fresh.SequenceEqual(_published)) return _published;
+            foreach (var job in cold.Jobs)
+                if (job.Site is { } id && _seen.Add(id)) Add(world, production, id);
+        }
 
-        _published = [.. fresh];
+        if (!System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_next).SequenceEqual(_published))
+            _published = _next.ToArray();
         return _published;
     }
 
     /// <summary>
-    /// The site ids the living player characters' jobs name, once each, in slot and job order.
+    /// Adds the resolved site, reusing the snapshot if the projected details agree.
     /// </summary>
-    public static List<string> JobSiteIds(World world)
+    void Add(World world, ProductionSystem production, string id)
     {
-        var table = world.Characters;
-        var ids = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (int slot = 0; slot < table.HighWater; slot++)
+        var previous = _next.Count < _published.Length ? _published[_next.Count] : null;
+        if (production.WorkSiteOf(world, id, previous) is { } site) _next.Add(site);
+    }
+
+    /// <summary>
+    /// Maps the worksite snapshots to the local command view only when they change.
+    /// </summary>
+    public IReadOnlyList<WorkSiteView> Local(World world, ProductionSystem production)
+    {
+        Of(world, production);
+        if (ReferenceEquals(_local.Source, _published)) return _local.View;
+
+        var local = new WorkSiteView[_published.Length];
+        for (int i = 0; i < local.Length; i++)
         {
-            if (!table.Previous[slot].Alive || table.Cold(slot) is not { IsPlayer: true, Jobs.Count: > 0 } cold)
-                continue;
-
-            if (world.Players.RequiresExplicitControl && world.Players.ControlOf(table.IdOf(slot)) is null) continue;
-
-            foreach (var job in cold.Jobs)
-                if (job.Site is { } id && seen.Add(id)) ids.Add(id);
+            var site = _published[i];
+            local[i] = new(site.Id, site.Position, site.Owner, site.SiteRevision) { Record = site.Record, Name = site.Name, Kind = site.Kind };
         }
 
-        return ids;
+        _local = (_published, local);
+        return local;
     }
 
     /// <summary>

@@ -26,7 +26,27 @@ public sealed class FactionState
     /// <summary>
     /// Player-faction classification survives removal of its last member; funds and assets remain in the world.
     /// </summary>
-    public bool PlayerOwned { get; internal set; }
+    public bool PlayerOwned
+    {
+        get => _playerOwned;
+        internal set
+        {
+            if (_playerOwned == value) return;
+
+            _playerOwned = value;
+            Owner?.NoteOwnershipChange();
+        }
+    }
+
+    /// <summary>
+    /// Whether this faction belongs to the player roster.
+    /// </summary>
+    bool _playerOwned;
+
+    /// <summary>
+    /// The live faction registry, absent for detached previews.
+    /// </summary>
+    internal FactionStates? Owner { get; init; }
     public string? Name { get; set; }
     /// <summary>
     /// The faction's first eligible home building, shared by its players and found again after loading.
@@ -73,6 +93,16 @@ public sealed class FactionStates
 {
     readonly SortedDictionary<int, FactionState> _states = [];
 
+    /// <summary>
+    /// Changes when a faction's player ownership changes.
+    /// </summary>
+    internal long OwnershipRevision { get; private set; }
+
+    /// <summary>
+    /// Invalidates projections that depend on player faction ownership.
+    /// </summary>
+    internal void NoteOwnershipChange() => OwnershipRevision++;
+
     public IEnumerable<FactionState> All => _states.Values;
     public FactionState? Find(int index) => _states.GetValueOrDefault(index);
     internal void DiscardUnowned(int index)
@@ -84,7 +114,7 @@ public sealed class FactionStates
     public FactionState GetOrCreate(int index)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
-        if (!_states.TryGetValue(index, out var state)) _states.Add(index, state = new FactionState(index));
+        if (!_states.TryGetValue(index, out var state)) _states.Add(index, state = new FactionState(index) { Owner = this });
         return state;
     }
 

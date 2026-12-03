@@ -230,11 +230,14 @@ public sealed partial class WorldPlayers
 
     internal void Prune()
     {
-        foreach (var player in _players.Values)
+        if (!RequiresExplicitControl)
         {
-            if (player.Id == PlayerId.Local && !RequiresExplicitControl) player.State.Prune(_world.Characters, _world.Squads);
-            else player.State.Prune(_world.Characters, _world.Squads, id => CanControl(player.Id, id));
+            _world.Player.Prune(_world.Characters, _world.Squads);
+            return;
         }
+
+        foreach (var player in _players.Values)
+            player.State.Prune(_world.Characters, _world.Squads, id => CanControl(player.Id, id));
     }
 
     WorldPlayer Required(PlayerId id) => Find(id) ?? throw new KeyNotFoundException("Unknown player identity.");

@@ -31,15 +31,20 @@ sealed class ModHitFeedService(ModHost mods) : IRuntimeWorldService
         {
             _owner = world;
             if (mods.WantsCombatHits) world.CombatHitFeed = _queue;
-            _projectiles.Reset(world.SystemOf<IProjectileSource>()?.PublishProjectiles() ?? []);
+            if (mods.WantsProjectiles)
+                _projectiles.Reset(world.SystemOf<IProjectileSource>()?.PublishProjectiles() ?? []);
             _projectileTick = world.Tick;
         }
         else if (!ReferenceEquals(_owner, world))
             throw new InvalidOperationException("A mod hit feed belongs to another world.");
         _hits.Clear();
-        while (_queue.TryDequeue(out var hit))
-            _hits.Add(hit);
-        mods.DeliverCombatHits(_hits);
+        if (!_queue.IsEmpty)
+        {
+            while (_queue.TryDequeue(out var hit))
+                _hits.Add(hit);
+            mods.DeliverCombatHits(_hits);
+        }
+
         PublishProjectiles(world);
     }
 

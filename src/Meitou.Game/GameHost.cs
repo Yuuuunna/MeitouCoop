@@ -1429,8 +1429,9 @@ sealed partial class GameHost(
     {
         if (Nav is null || Population is null || !wait || Session is not WorldSession local) return;
         local.SynchronizeWorld();
-        var wanted = Population.ActiveZones.Concat(local.World.Regions.Capture(simulation: false).Keys)
-            .Concat(Nav.Walkability.RouteZones(TimeSpan.FromSeconds(30))).Distinct().ToArray();
+        var wanted = Population.ActiveZones.ToHashSet();
+        local.World.Regions.AddNavigationDemand(wanted);
+        wanted.UnionWith(Nav.Walkability.RouteZones(TimeSpan.FromSeconds(30)));
         using var preparation = local.World.Regions.Retain(wanted, simulation: false);
         Task.WaitAll([.. wanted.Where(z => !Nav.IsReady(z)).Select(z => (Task)Nav.PrepareZone(z))]);
         local.SynchronizeWorld();

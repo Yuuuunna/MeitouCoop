@@ -1,76 +1,160 @@
-using Meitou.Data;
-using Meitou.Data.Fcs;
-using Meitou.Data.Gameplay;
-using Meitou.Data.Gameplay.Ai;
-using Meitou.Data.Gameplay.Bodies;
-using Meitou.Data.Gameplay.Construction;
-using Meitou.Data.Save;
-using Meitou.Data.World;
-using Meitou.Simulation.Aggro;
-using Meitou.Simulation.Ai;
-using Meitou.Simulation.Bodies;
-using Meitou.Simulation.Carrying;
-using Meitou.Simulation.Combat;
-using Meitou.Simulation.Construction;
-using Meitou.Simulation.Factions;
-using Meitou.Simulation.Locks;
-using Meitou.Simulation.Movement;
-using Meitou.Simulation.Perception;
-using Meitou.Simulation.Player;
-using Meitou.Simulation.Population;
-using System.Globalization;
-using System.Numerics;
 using System.Runtime.CompilerServices;
 using Meitou.Simulation.Items;
 
 namespace Meitou.Simulation.Production;
 
-/// <summary>Inventory-affecting machine state, independent of production animation/progress and simulation tick.</summary>
+/// <summary>
+/// World-session revisions for machine inventory and controls.
+/// </summary>
 internal sealed class MachineVersions
 {
-    readonly record struct SlotState(object Instance, string Item, int Count);
+    /// <summary>
+    /// Slot identity, bound item and available stock.
+    /// </summary>
+    readonly record struct InputState(InputSlot Slot, string Item, int Count)
+    {
+        /// <summary>
+        /// Captures live section contents.
+        /// </summary>
+        public static InputState Of(InputSlot slot) => new(slot, slot.Item, slot.Count);
+    }
+
+    /// <summary>
+    /// Controls that invalidate a queued machine command when changed.
+    /// </summary>
+    readonly record struct Controls(bool Repeat, bool PowerOn, bool GetsBattery, bool Burning, StoragePriority Put, StoragePriority Take);
+
+    /// <summary>
+    /// Last observed state of one machine, with independent control and storage revisions.
+    /// </summary>
     sealed class Stamp
     {
-        public SlotState[] Slots = [];
-        public readonly Inventory Crafted = new();
-        public ulong StorageRevision, CraftedRevision, Revision;
+        /// <summary>
+        /// Input sections in machine order.
+        /// </summary>
+        public InputState[] Inputs = [];
+
+        /// <summary>
+        /// The output section's remaining item count.
+        /// </summary>
+        public int OutputCount;
+
+        /// <summary>
+        /// Last storage revision, including finished crafts.
+        /// </summary>
+        public ulong Storage, Revision;
+
+        /// <summary>
+        /// Access to the machine's storage.
+        /// </summary>
         public bool Closed;
+
+        /// <summary>
+        /// Finished crafts, captured directly from the craft list.
+        /// </summary>
+        public readonly InventoryVersions.Stamp Crafted = new();
+
+        /// <summary>
+        /// The queued craft identities and controls last issued to the client.
+        /// </summary>
         public CraftJob[] Queue = [];
+
+        /// <summary>
+        /// Last observed machine controls.
+        /// </summary>
+        public Controls Control;
+
+        /// <summary>
+        /// Revision issued for the machine controls.
+        /// </summary>
         public ulong ControlRevision;
-        public bool Repeat, PowerOn, GetsBattery, Burning;
-        public StoragePriority PutPriority, TakePriority;
     }
+
+    /// <summary>
+    /// Revisions owned by live machine instances.
+    /// </summary>
     readonly ConditionalWeakTable<Machine, Stamp> _stamps = new();
+
+    /// <summary>
+    /// Last issued machine revision across both kinds of changes.
+    /// </summary>
     ulong _revision;
 
+    /// <summary>
+    /// Reads controls and craft queue identities without copying an unchanged queue.
+    /// </summary>
     public ulong ReadControl(Machine machine)
     {
         var stamp = _stamps.GetOrCreateValue(machine);
-        CraftJob[] queue = machine.Craft?.Queue.ToArray() ?? [];
-        bool repeat = machine.Craft?.Repeat ?? false;
-        if (stamp.ControlRevision == 0 || stamp.Queue.Length != queue.Length || stamp.Queue.Where((job, i) => !ReferenceEquals(job, queue[i])).Any()
-            || stamp.Repeat != repeat || stamp.PowerOn != machine.PowerOn || stamp.GetsBattery != machine.GetsBattery || stamp.Burning != machine.Burning || stamp.PutPriority != machine.PutPriority || stamp.TakePriority != machine.TakePriority)
-        {
-            stamp.Queue = queue; stamp.Repeat = repeat; stamp.PowerOn = machine.PowerOn; stamp.GetsBattery = machine.GetsBattery; stamp.Burning = machine.Burning; stamp.PutPriority = machine.PutPriority; stamp.TakePriority = machine.TakePriority;
-            stamp.ControlRevision = _revision = checked(_revision + 1);
-        }
-        return stamp.ControlRevision;
+        var queue = machine.Craft?.Queue;
+        var control = new Controls(machine.Craft?.Repeat ?? false, machine.PowerOn, machine.GetsBattery,
+            machine.Burning, machine.PutPriority, machine.TakePriority);
+        if (stamp.ControlRevision != 0 && stamp.Control == control && QueueMatches(stamp.Queue, queue)) return stamp.ControlRevision;
+
+        int count = queue?.Count ?? 0;
+        if (stamp.Queue.Length != count) stamp.Queue = new CraftJob[count];
+        queue?.CopyTo(stamp.Queue);
+        stamp.Control = control;
+        return stamp.ControlRevision = _revision = checked(_revision + 1);
     }
 
-    public ulong Read(World world, Machine machine)
+    /// <summary>
+    /// Compares the craft queue in the order presented to the player.
+    /// </summary>
+    static bool QueueMatches(CraftJob[] saved, List<CraftJob>? queue)
+    {
+        if (queue is null) return saved.Length == 0;
+        if (saved.Length != queue.Count) return false;
+
+        for (int i = 0; i < saved.Length; i++)
+            if (!ReferenceEquals(saved[i], queue[i])) return false;
+
+        return true;
+    }
+
+    /// <summary>
+    /// Reads machine slots and live storage without copying unchanged contents.
+    /// </summary>
+    public ulong Read(InventoryVersions inventories, Machine machine)
     {
         var stamp = _stamps.GetOrCreateValue(machine);
-        var slots = machine.Inputs.Select(i => new SlotState(i, i.Item, i.Count)).ToList();
-        if (machine.Output is { } output) slots.Add(new(output, output.Recipe.Item, output.Count));
-        ulong storage = machine.Storage is { } grid ? world.InventoryRevision(grid) : 0;
-        stamp.Crafted.Items.Clear();
-        if (machine.Craft is { } craft) stamp.Crafted.Items.AddRange(craft.Done);
-        ulong crafted = world.InventoryRevision(stamp.Crafted);
-        if (stamp.Revision == 0 || !stamp.Slots.SequenceEqual(slots) || stamp.StorageRevision != storage || stamp.CraftedRevision != crafted || stamp.Closed != machine.Closed)
-        {
-            stamp.Slots = slots.ToArray(); stamp.StorageRevision = storage; stamp.CraftedRevision = crafted; stamp.Closed = machine.Closed;
-            stamp.Revision = _revision = checked(_revision + 1);
-        }
-        return stamp.Revision;
+        ulong storage = machine.Storage is { } grid ? inventories.Read(grid) : 0;
+        ulong previousCrafted = stamp.Crafted.Revision;
+        ulong crafted = inventories.Read(stamp.Crafted, machine.Craft?.Done);
+        int output = machine.Output?.Count ?? 0;
+        bool slotsMatch = stamp.OutputCount == output && InputsMatch(stamp.Inputs, machine.Inputs);
+        bool inventoryMatches = stamp.Storage == storage && previousCrafted == crafted && stamp.Closed == machine.Closed;
+        if (stamp.Revision != 0 && inventoryMatches && slotsMatch) return stamp.Revision;
+
+        if (!slotsMatch) CaptureInputs(stamp, machine.Inputs, output);
+        stamp.Storage = storage;
+        stamp.Closed = machine.Closed;
+        return stamp.Revision = _revision = checked(_revision + 1);
+    }
+
+    /// <summary>
+    /// Checks mutable input section fields against their last observed values.
+    /// </summary>
+    static bool InputsMatch(InputState[] saved, InputSlot[] inputs)
+    {
+        if (saved.Length != inputs.Length) return false;
+
+        for (int i = 0; i < inputs.Length; i++)
+            if (saved[i] != InputState.Of(inputs[i])) return false;
+
+        return true;
+    }
+
+    /// <summary>
+    /// Updates the saved slot fields after a change, reusing the existing space.
+    /// </summary>
+    static void CaptureInputs(Stamp stamp, InputSlot[] inputs, int output)
+    {
+        if (stamp.Inputs.Length != inputs.Length) stamp.Inputs = new InputState[inputs.Length];
+
+        for (int i = 0; i < inputs.Length; i++)
+            stamp.Inputs[i] = InputState.Of(inputs[i]);
+
+        stamp.OutputCount = output;
     }
 }

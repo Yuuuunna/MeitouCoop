@@ -200,17 +200,32 @@ public sealed record WeatherEffectEntry(EffectRecord Effect, int Count, int Resp
 public sealed class WeatherEffectInput
 {
     /// <summary>
+    /// Weather strength and wind. Simulation updates its private instance in place.
+    /// </summary>
+    float _strength = 1;
+
+    /// <summary>
+    /// The current wind velocity.
+    /// </summary>
+    Vector2 _wind;
+
+    /// <summary>
     /// The camera region's active effect entries.
     /// </summary>
     public IReadOnlyList<WeatherEffectEntry> Effects { get; init; } = [];
     /// <summary>
     /// The weather's strength <c>s</c> (0..1).
     /// </summary>
-    public float Strength { get; init; } = 1;
+    public float Strength { get => _strength; init => _strength = value; }
     /// <summary>
     /// The wind as a velocity in x and z, units per second.
     /// </summary>
-    public Vector2 Wind { get; init; }
+    public Vector2 Wind { get => _wind; init => _wind = value; }
+
+    /// <summary>
+    /// Sets the numeric inputs of an unshared simulation scratch instance.
+    /// </summary>
+    internal void SetConditions(float strength, Vector2 wind) => (_strength, _wind) = (strength, wind);
     /// <summary>
     /// Bumped by whoever fills the input when <see cref="Effects"/> changed (a new weather), so the groups are rebuilt.
     /// </summary>

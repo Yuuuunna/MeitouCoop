@@ -320,7 +320,27 @@ public sealed class CharacterCold
     /// <summary>
     /// Belongs to the player's faction: can be selected and ordered.
     /// </summary>
-    public bool IsPlayer { get; set; }
+    public bool IsPlayer
+    {
+        get => _isPlayer;
+        set
+        {
+            if (_isPlayer == value) return;
+
+            _isPlayer = value;
+            if (PlayerSlotOwner?.TryGetTarget(out var table) == true) table.SetPlayerSlot(Id.Slot, value);
+        }
+    }
+
+    /// <summary>
+    /// The role flag indexed by the live character table.
+    /// </summary>
+    bool _isPlayer;
+
+    /// <summary>
+    /// The live table that indexes this row, or null while detached.
+    /// </summary>
+    internal WeakReference<CharacterTable>? PlayerSlotOwner { get; set; }
 
     /// <summary>
     /// The order queue (<see cref="Meitou.Simulation.Player.OrderQueue"/>, <see cref="PlayerOrders"/>): the order in hand first, then the queued ones
@@ -1716,6 +1736,33 @@ public sealed class CharacterTable
     /// </summary>
     readonly Stack<int> _free = [];
     /// <summary>
+    /// Player character slots in slot order, maintained even when a mod writes the role flag directly.
+    /// </summary>
+    readonly List<int> _playerSlots = [];
+
+    /// <summary>
+    /// Shared weak owner so a detached mod reference to a character cannot retain the whole table.
+    /// </summary>
+    readonly WeakReference<CharacterTable> _playerSlotOwner;
+
+    /// <summary>
+    /// Player character slots for readers in serial phases and at world boundaries.
+    /// </summary>
+    internal ReadOnlySpan<int> PlayerSlots => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_playerSlots);
+
+    /// <summary>
+    /// Updates the role index on spawn, removal and role changes.
+    /// </summary>
+    internal void SetPlayerSlot(int slot, bool player)
+    {
+        lock (_playerSlots)
+        {
+            int index = _playerSlots.BinarySearch(slot);
+            if (player && index < 0) _playerSlots.Insert(~index, slot);
+            if (!player && index >= 0) _playerSlots.RemoveAt(index);
+        }
+    }
+    /// <summary>
     /// The slots ever used (see <see cref="HighWater"/>).
     /// </summary>
     int _highWater;
@@ -1745,6 +1792,7 @@ public sealed class CharacterTable
     public CharacterTable(int capacity = 256)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
+        _playerSlotOwner = new(this);
         _previous = new CharacterHot[capacity];
         _next = new CharacterHot[capacity];
         _cold = new CharacterCold?[capacity];
@@ -1889,6 +1937,7 @@ public sealed class CharacterTable
     {
         ArgumentNullException.ThrowIfNull(cold);
         if (_phase == TablePhase.Parallel) throw new InvalidOperationException("characters are spawned in the serial phases only");
+        if (cold.PlayerSlotOwner?.TryGetTarget(out _) == true) throw new InvalidOperationException("The character row is already loaded.");
         if (!cold.Entity.IsNone && _entities.ContainsKey(cold.Entity)) throw new InvalidOperationException("The character identity is already loaded.");
         int slot;
         int generation;
@@ -1922,6 +1971,8 @@ public sealed class CharacterTable
         Spawns++;
         var id = new CharacterId(slot, generation);
         cold.Id = id;
+        cold.PlayerSlotOwner = _playerSlotOwner;
+        if (cold.IsPlayer) SetPlayerSlot(slot, true);
         if (!cold.LastingId.IsNone) IndexLasting(cold.LastingId, id);
         Watch?.Added(id, cold);
         return id;
@@ -1959,6 +2010,8 @@ public sealed class CharacterTable
         {
             if (!removed.Entity.IsNone) _entities.Remove(removed.Entity);
             EntityRemoved?.Invoke(removed, unloaded);
+            if (removed.IsPlayer) SetPlayerSlot(slot, false);
+            removed.PlayerSlotOwner = null;
         }
         _cold[slot]!.Id = CharacterId.None;
         _cold[slot] = null;

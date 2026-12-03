@@ -16,7 +16,7 @@ public sealed class StarterAvatars
     /// <summary>
     /// Rows in lasting-id order. Known death persists even after removal or unloading.
     /// </summary>
-    readonly SortedDictionary<ulong, SaveLastingIds.Starter> _starters = [];
+    readonly SortedList<ulong, SaveLastingIds.Starter> _starters = [];
 
     /// <summary>
     /// Players with known start provenance.
@@ -260,15 +260,15 @@ public sealed class StarterAvatars
     /// </summary>
     internal void RecordDeaths()
     {
-        if (_starters.Count == 0) return;
-        List<SaveLastingIds.Starter>? dead = null;
-        foreach (var entry in _starters.Values)
+        var rows = _starters.Values;
+        for (int i = 0; i < rows.Count; i++)
         {
-            if (!entry.Dead && ConfirmedDead(entry)) (dead ??= []).Add(entry);
+            var entry = rows[i];
+            if (entry.Dead || !ConfirmedDead(entry)) continue;
+
+            _starters[entry.Id] = entry with { Dead = true };
+            _hashWords = null;
         }
-        if (dead is null) return;
-        foreach (var entry in dead) _starters[entry.Id] = entry with { Dead = true };
-        _hashWords = null;
     }
 
     /// <summary>

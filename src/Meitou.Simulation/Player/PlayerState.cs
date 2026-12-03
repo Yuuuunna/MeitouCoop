@@ -191,22 +191,63 @@ public sealed class PlayerState
     internal void Prune(CharacterTable table, SquadRegistry squads, Func<CharacterId, bool>? canControl = null)
     {
         bool hadSelection = Selection.Count > 0;
-        Selection.RemoveAll(c => !table.TryResolveNext(c, out int slot) || table.Cold(slot) is { } cold && squads.IsIndependent(cold.SquadId) || canControl is not null && !canControl(c));
+        bool livingSelection = false;
+        for (int i = Selection.Count - 1; i >= 0; i--)
+        {
+            var id = Selection[i];
+            if (MayKeepSelection(id, table, squads, canControl, out var cold))
+                livingSelection |= cold is { DiedTick: < 0 };
+            else
+                Selection.RemoveAt(i);
+        }
+
         // Somebody stays selected (the original keeps one of the player's characters selected): when every selected one is gone or dead, the first
         // living one is.
-        if (hadSelection && Exists && !Selection.Any(c => table.TryResolveNext(c, out int slot) && table.Cold(slot) is { DiedTick: < 0 }))
-            for (int i = 0; i < table.HighWater; i++)
-                if (table.Next[i].Alive && table.Cold(i) is { IsPlayer: true, DiedTick: < 0 } candidate
-                    && !squads.IsIndependent(candidate.SquadId)
-                    && (canControl is not null ? canControl(new CharacterId(i, table.Next[i].Generation)) : candidate.Faction == Faction))
-                {
-                    Selection.Clear();
-                    Selection.Add(new CharacterId(i, table.Next[i].Generation));
-                    if (canControl is not null) { Faction = candidate.Faction; Squad = candidate.SquadId; }
-                    break;
-                }
+        if (hadSelection && Exists && !livingSelection) SelectSuccessor(table, squads, canControl);
         if (!Inspected.IsNone && !table.TryResolveNext(Inspected, out _)) Inspected = CharacterId.None;
-        InventoryShown.RemoveAll(c => !table.TryResolveNext(c, out _) || canControl is not null && !canControl(c));
+
+        for (int i = InventoryShown.Count - 1; i >= 0; i--)
+        {
+            var id = InventoryShown[i];
+            if (!table.TryResolveNext(id, out _) || canControl?.Invoke(id) == false) InventoryShown.RemoveAt(i);
+        }
+    }
+
+    /// <summary>
+    /// Checks that an existing selection remains available and permitted.
+    /// </summary>
+    static bool MayKeepSelection(CharacterId id, CharacterTable table, SquadRegistry squads, Func<CharacterId, bool>? canControl, out CharacterCold? cold)
+    {
+        cold = null;
+        if (!table.TryResolveNext(id, out int slot)) return false;
+
+        cold = table.Cold(slot);
+        if (cold is not null && squads.IsIndependent(cold.SquadId)) return false;
+
+        return canControl?.Invoke(id) ?? true;
+    }
+
+    /// <summary>
+    /// Picks the first eligible living player character in slot order.
+    /// </summary>
+    void SelectSuccessor(CharacterTable table, SquadRegistry squads, Func<CharacterId, bool>? canControl)
+    {
+        foreach (int slot in table.PlayerSlots)
+        {
+            if (!table.Current[slot].Alive) continue;
+            if (table.Cold(slot) is not { DiedTick: < 0 } candidate || squads.IsIndependent(candidate.SquadId)) continue;
+
+            var id = table.IdOf(slot);
+            if (!(canControl?.Invoke(id) ?? candidate.Faction == Faction)) continue;
+
+            Selection.Clear();
+            Selection.Add(id);
+            if (canControl is null) return;
+
+            Faction = candidate.Faction;
+            Squad = candidate.SquadId;
+            return;
+        }
     }
 
     #endregion

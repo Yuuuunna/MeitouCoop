@@ -304,6 +304,11 @@ public sealed partial class World
     /// </summary>
     public event Action<World>? RuntimeBoundary;
 
+    /// <summary>
+    /// Distinguishes ordinary tick notifications from paused or explicit synchronization.
+    /// </summary>
+    internal RuntimeBoundaryPhase BoundaryPhase { get; private set; }
+
 
     /// <summary>
     /// Trusted owner resets a newly authenticated player's transient windows before replacing its connection.
@@ -444,7 +449,7 @@ public sealed partial class World
 
     public ulong MachineControlRevision(Production.Machine machine) => _machineVersions.ReadControl(machine);
 
-    public ulong MachineRevision(Production.Machine machine) => _machineVersions.Read(this, machine);
+    public ulong MachineRevision(Production.Machine machine) => _machineVersions.Read(_inventoryVersions, machine);
 
     public ulong TownRevision(Construction.PlayerTown town) => _townVersions.Read(town);
 

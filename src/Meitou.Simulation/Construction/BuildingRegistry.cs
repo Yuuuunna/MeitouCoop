@@ -300,6 +300,16 @@ public sealed class BuildSite
 public sealed class PlayerTown
 {
     /// <summary>
+    /// Position written through the terrain projection's revision gate.
+    /// </summary>
+    Vector3 _position;
+
+    /// <summary>
+    /// The live registry to invalidate when the town moves.
+    /// </summary>
+    internal BuildingRegistry? Registry { get; set; }
+
+    /// <summary>
     /// The TOWN record every outpost is made from (<b>Verified</b>, <c>FUN_140934e10</c>).
     /// </summary>
     public const string Template = "player_town_template";
@@ -319,7 +329,17 @@ public sealed class PlayerTown
     /// <summary>
     /// The centre: where it was made, then the mean of its buildings (<see cref="ConstructionSystem.ReassessTown"/>).
     /// </summary>
-    public Vector3 Position { get; set; }
+    public Vector3 Position
+    {
+        get => _position;
+        set
+        {
+            if (_position.Equals(value)) return;
+
+            _position = value;
+            Registry?.NoteTownLayoutChange();
+        }
+    }
     /// <summary>
     /// The reassessed radius (the original's Town +0x51c); 0 until reassessed.
     /// </summary>
@@ -410,6 +430,10 @@ public sealed partial class BuildingRegistry
     /// </summary>
     readonly List<PlayerTown> _towns = [];
     /// <summary>
+    /// Towns indexed by their stable number for building projection and authority queries.
+    /// </summary>
+    readonly Dictionary<int, PlayerTown> _townsByNumber = [];
+    /// <summary>
     /// The sites by id.
     /// </summary>
     readonly Dictionary<string, BuildSite> _byId = new(StringComparer.Ordinal);
@@ -418,13 +442,9 @@ public sealed partial class BuildingRegistry
     /// </summary>
     readonly Dictionary<ZoneCoordinate, int> _counters = [];
     /// <summary>
-    /// The sites as last published for the host.
+    /// The building projection shared by the local and recipient snapshots.
     /// </summary>
-    IReadOnlyList<BuildingSnapshot> _published = [];
-    /// <summary>
-    /// The <see cref="Version"/> <see cref="_published"/> was made at (-1: never).
-    /// </summary>
-    long _publishedVersion = -1;
+    readonly BuildingViews _views = new();
 
     /// <summary>
     /// The number of sites.
@@ -451,7 +471,7 @@ public sealed partial class BuildingRegistry
     /// <summary>
     /// The player town numbered <paramref name="number"/>; null when there is none.
     /// </summary>
-    public PlayerTown? FindTown(int number) => number > 0 ? _towns.Find(t => t.Number == number) : null;
+    public PlayerTown? FindTown(int number) => _townsByNumber.GetValueOrDefault(number);
 
     /// <summary>
     /// The highest town number ever given in this world; numbers of removed towns are never reused (the AI's campaign state holds them).
@@ -493,8 +513,10 @@ public sealed partial class BuildingRegistry
         if (number <= 0) throw new ArgumentOutOfRangeException(nameof(number));
         if (FindTown(number) is not null) throw new InvalidOperationException("A town with this number already exists.");
         ReserveTownNumber(number);
-        var town = new PlayerTown { Number = number, Name = name, Position = position, Owner = owner };
+        var town = new PlayerTown { Number = number, Name = name, Position = position, Owner = owner, Registry = this };
         _towns.Add(town);
+        _townsByNumber.Add(number, town);
+        NoteTownLayoutChange();
         Revision++;
         Version++;
         return town;
@@ -507,6 +529,9 @@ public sealed partial class BuildingRegistry
     {
         if (!_towns.Remove(town)) return false;
 
+        _townsByNumber.Remove(town.Number);
+        town.Registry = null;
+        NoteTownLayoutChange();
         Revision++;
         Version++;
         return true;
@@ -529,6 +554,16 @@ public sealed partial class BuildingRegistry
     /// it changes.
     /// </summary>
     public long Revision { get; private set; }
+
+    /// <summary>
+    /// Changes when the list of towns or their centres change.
+    /// </summary>
+    internal long TownLayoutRevision { get; private set; }
+
+    /// <summary>
+    /// Invalidates the town geometry shared between snapshots and navigation.
+    /// </summary>
+    internal void NoteTownLayoutChange() => TownLayoutRevision++;
     /// <summary>
     /// Bumped by every change to a site (progress included); the published snapshots are rebuilt only then.
     /// </summary>
@@ -698,25 +733,8 @@ public sealed partial class BuildingRegistry
 
     internal IEnumerable<KeyValuePair<ZoneCoordinate, int>> AllocationCounters => _counters;
 
-    /// <summary>Site snapshots; revisioned authority views are captured fresh, legacy views cache until Touch.</summary>
-    internal IReadOnlyList<BuildingSnapshot> Published(Func<BuildSite, ulong>? revision = null)
-    {
-        if (revision is null && _publishedVersion == Version)
-            return _published;
-        var list = new List<BuildingSnapshot>(_sites.Count);
-        foreach (var s in _sites)
-        {
-            if (s.LevelMachine)
-                continue;
-            var materials = new MaterialView[s.Materials.Length];
-            for (int i = 0; i < materials.Length; i++)
-                materials[i] = new MaterialView(s.Materials[i].Item, s.Materials[i].Required, s.Materials[i].Delivered);
-            list.Add(new BuildingSnapshot(s.Id, s.Record, s.Position, s.Rotation, s.Floor, s.Parent, s.Owner, s.Progress, s.Target, materials, s.Complete, s.Paused) { SiteRevision = revision?.Invoke(s) ?? 0, RootRevision = revision is not null && ConstructionSystem.Root(this, s)is { } root ? revision(root) : 0, Dismantling = s.Dismantling, WallParent = s.WallParent, Public = s.Public, TownName = s.LevelTown?.Name ?? FindTown(s.Town)?.Name, TownRecord = s.LevelTown?.Id, LevelPlacement = s.LevelPlacement, Destroyed = s.Destroyed, Name = s.Name, CustomName = s.CustomName, Outside = s.Outside, Carrier = s.Carried?.Carrier, CarriedAt = s.Carried?.Local ?? default, CarriedTurn = s.Carried?.Turn ?? Quaternion.Identity, Stowed = s.Stowed });
-        }
-
-        if (revision is not null)
-            return list;
-        _publishedVersion = Version;
-        return _published = list;
-    }
+    /// <summary>
+    /// Site snapshots with current authority revisions, reused while their projected fields agree.
+    /// </summary>
+    internal IReadOnlyList<BuildingSnapshot> Published(Func<BuildSite, ulong>? revision = null) => _views.Read(this, revision);
 }

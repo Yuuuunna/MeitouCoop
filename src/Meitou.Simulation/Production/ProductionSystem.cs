@@ -390,25 +390,38 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     {
         ArgumentNullException.ThrowIfNull(world);
 
-        return _workSites.Of(WorkSiteViews.JobSiteIds(world), id => WorkSiteOf(world, id));
+        return _workSites.Of(world, this);
     }
 
     /// <summary>The local presentation maps job metadata to the same revisioned shape used by authorized remote views.</summary>
-    public IReadOnlyList<WorkSiteView> LocalWorkSitesView(World world) => WorkSitesView(world)
-        .Select(site => new WorkSiteView(site.Id, site.Position, site.Owner, site.SiteRevision)
-            { Record = site.Record, Name = site.Name, Kind = site.Kind }).ToArray();
+    public IReadOnlyList<WorkSiteView> LocalWorkSitesView(World world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+
+        return _workSites.Local(world, this);
+    }
 
     /// <summary>
     /// The snapshot of the work site <paramref name="id"/>; null when it does not resolve.
     /// </summary>
-    WorkSiteSnapshot? WorkSiteOf(World world, string id)
+    internal WorkSiteSnapshot? WorkSiteOf(World world, string id, WorkSiteSnapshot? previous)
     {
         if (Site(world, id) is not { } site) return null;
 
         string name = site.Name.Length > 0 ? site.Name : _db.Find(site.Record)?.Name ?? site.Record;
-        return new WorkSiteSnapshot(id, site.Record, name, WorkSiteViews.KindOf(world, id, site), site.Owner, site.Position)
-            { SiteRevision = world.BuildingRevision(site) };
+        var kind = WorkSiteViews.KindOf(world, id, site);
+        ulong revision = world.BuildingRevision(site);
+        if (previous is not null && SameWorkSite(previous, id, site, name, kind, revision)) return previous;
+
+        return new WorkSiteSnapshot(id, site.Record, name, kind, site.Owner, site.Position) { SiteRevision = revision };
     }
+
+    /// <summary>
+    /// Compares all fields of a previously projected work site.
+    /// </summary>
+    static bool SameWorkSite(WorkSiteSnapshot previous, string id, BuildSite site, string name, WorkSiteKind kind, ulong revision) =>
+        (previous.Id, previous.Record, previous.Name, previous.Kind, previous.Owner, previous.Position, previous.SiteRevision)
+        == (id, site.Record, name, kind, site.Owner, site.Position, revision);
 
     #endregion
 

@@ -408,6 +408,21 @@ public sealed class RespawningEffectGroup : EffectGroup
     int Count => Entry!.Count;
 
     /// <summary>
+    /// Whether the spawn timer can consume another random draw without elapsed time.
+    /// </summary>
+    internal bool SpawnDue => CanSpawn();
+
+    /// <summary>
+    /// Whether a wandering unit can turn without elapsed time.
+    /// </summary>
+    internal bool TurnDue(EffectUnit unit) => _wandering && unit.TurnTimer <= 0;
+
+    /// <summary>
+    /// Spawning requires both an expired timer and room for another unit.
+    /// </summary>
+    bool CanSpawn() => !Retiring && _timer <= 0 && _units.Count < MaxUnits && (Count == 0 || _units.Count < Count);
+
+    /// <summary>
     /// Makes a unit: a lightning strike at a random place within 3000 of the camera, else where the world places the effect; a wandering one gets a
     /// random heading.
     /// </summary>
@@ -441,8 +456,7 @@ public sealed class RespawningEffectGroup : EffectGroup
     void Schedule(float dt, in EffectCamera camera)
     {
         _timer -= dt;
-        int guard = 0;
-        while (_timer <= 0 && (Count == 0 || _units.Count < Count) && _units.Count < MaxUnits && guard++ < MaxUnits)
+        while (CanSpawn())
         {
             Spawn(camera);
             _timer += Range(Entry!.RespawnMin, Math.Max(Entry.RespawnMax, Entry.RespawnMin));

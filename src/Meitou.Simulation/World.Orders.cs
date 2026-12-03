@@ -163,10 +163,17 @@ public sealed partial class World
 
     public OrderEntry BindOrder(SimCommand command, OrderEntry entry)
     {
+        if (command.Issuer is not null) HasAttributedOrders = true;
+
         entry.SourceCommand = command;
         entry.Trusted = false;
         return entry;
     }
+
+    /// <summary>
+    /// Whether an attributed command has ever bound an order in this world.
+    /// </summary>
+    internal bool HasAttributedOrders { get; private set; }
 
     /// <summary>
     /// Marks an engine or direct server-code order as trusted. Client commands use <see cref="BindOrder"/> and retain their grants instead.

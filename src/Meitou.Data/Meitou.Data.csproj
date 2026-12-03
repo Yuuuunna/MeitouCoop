@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Using Include="Meitou.Localisation" />
+    <InternalsVisibleTo Include="Meitou.Runtime" />
   </ItemGroup>
 
   <ItemGroup>

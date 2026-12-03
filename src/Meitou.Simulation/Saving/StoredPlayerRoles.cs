@@ -33,6 +33,17 @@ public sealed class StoredPlayerRoles
     readonly List<Group> _groups = [];
     readonly Dictionary<EntityId, Entry> _entities = [];
     readonly Dictionary<SaveCharacter, Entry> _sources = [];
+
+    /// <summary>
+    /// Living records that have yet to be restored.
+    /// </summary>
+    internal int PendingMembers { get; private set; }
+
+    /// <summary>
+    /// Changes when the roster of pending checkpoint characters changes.
+    /// </summary>
+    internal long PendingRevision { get; private set; }
+
     internal StoredPlayerRoles(World world) => this._world = world;
     internal void Register(Squad squad, SavePlatoon platoon, PopulationData data, Func<SaveCharacter, SavedParts?> read,
         Func<SavedParts, CharacterId> spawn, Action<SaveCharacter, CharacterId> undo)
@@ -45,6 +56,7 @@ public sealed class StoredPlayerRoles
             var entry = new Entry(group, character, entity, faction < 0 ? squad.Faction : faction, character.GameState?.Bools.GetValueOrDefault(PlayerSquadSave.RoleKey) == true);
             group.Entries.Add(entry); _sources.Add(character, entry);
             if (!entity.IsNone && !_entities.TryAdd(entity, entry)) throw new InvalidDataException("Duplicate stored player identity.");
+            if (!entry.Dead) PendingChanged(1);
         }
     }
     /// <summary>
@@ -52,8 +64,46 @@ public sealed class StoredPlayerRoles
     /// </summary>
     internal SaveCharacter? Source(EntityId entity) => _entities.GetValueOrDefault(entity)?.Source;
 
-    internal void MarkLoaded(SaveCharacter source) { if (_sources.TryGetValue(source, out var entry)) entry.Consumed = true; }
-    internal void MarkDead(SaveCharacter source) { if (_sources.TryGetValue(source, out var entry)) entry.Dead = true; }
+    internal void MarkLoaded(SaveCharacter source)
+    {
+        if (_sources.TryGetValue(source, out var entry)) SetConsumed(entry, true);
+    }
+
+    internal void MarkDead(SaveCharacter source)
+    {
+        if (_sources.TryGetValue(source, out var entry)) SetDead(entry);
+    }
+
+    /// <summary>
+    /// Updates pending membership after loading a record or rolling back its activation.
+    /// </summary>
+    void SetConsumed(Entry entry, bool consumed)
+    {
+        if (entry.Consumed == consumed) return;
+
+        entry.Consumed = consumed;
+        if (!entry.Dead) PendingChanged(consumed ? -1 : 1);
+    }
+
+    /// <summary>
+    /// Removes a dead record from the pending count exactly once.
+    /// </summary>
+    void SetDead(Entry entry)
+    {
+        if (entry.Dead) return;
+
+        entry.Dead = true;
+        if (!entry.Consumed) PendingChanged(-1);
+    }
+
+    /// <summary>
+    /// Updates the count and invalidates retention of the old roster.
+    /// </summary>
+    void PendingChanged(int delta)
+    {
+        PendingMembers += delta;
+        PendingRevision++;
+    }
     internal (PlayerRoleAvailability State, Vector3? Position, int Faction)? Locate(EntityId entity)
     {
         if (!_entities.TryGetValue(entity, out var entry)) return null;
@@ -71,7 +121,6 @@ public sealed class StoredPlayerRoles
     /// </summary>
     public int PendingCappedFactionHeads(int faction) => _groups.Where(g => !g.Squad.Uncounted).SelectMany(g => g.Entries)
         .Count(e => e.Player && e.Faction == faction && !e.Consumed && !e.Dead);
-    internal int PendingMembers => _groups.SelectMany(g => g.Entries).Count(e => !e.Consumed && !e.Dead);
     public bool Failed(EntityId entity) => _entities.TryGetValue(entity, out var entry) && entry.Group.Failed;
     internal Vector3 CarryPosition(CharacterCold cold, Vector3 fallback)
     {
@@ -138,7 +187,11 @@ public sealed class StoredPlayerRoles
         foreach (var entry in entries)
         {
             if (entry.Group.Read(entry.Source) is not { } parts) { foreach (var g in needed) g.Failed = true; return false; }
-            if (parts.Medical?.Dead == true) { entry.Dead = true; continue; }
+            if (parts.Medical?.Dead == true)
+            {
+                SetDead(entry);
+                continue;
+            }
             if (parts.Race is null || parts.Medical is null || parts.Stats is null) { foreach (var g in needed) g.Failed = true; return false; }
             built.Add((entry, parts));
         }
@@ -151,7 +204,7 @@ public sealed class StoredPlayerRoles
             {
                 var id = entry.Group.Spawn(parts); spawned.Add((entry, id));
             }
-            foreach (var (entry, _) in spawned) entry.Consumed = true;
+            foreach (var (entry, _) in spawned) SetConsumed(entry, true);
             foreach (var group in needed) group.Failed = false;
             foreach (var group in needed)
                 if (group.Squad.Leader.IsNone && group.Squad.Members.Count != 0) group.Squad.Leader = group.Squad.Members[0];
@@ -162,7 +215,8 @@ public sealed class StoredPlayerRoles
         {
             foreach (var (entry, id) in spawned.AsEnumerable().Reverse())
             {
-                entry.Group.Undo(entry.Source, id); entry.Consumed = false;
+                entry.Group.Undo(entry.Source, id);
+                SetConsumed(entry, false);
                 _world.Characters.Remove(id, unloaded: true);
             }
             foreach (var (group, leader) in leaders) group.Squad.Leader = leader;

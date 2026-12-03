@@ -77,6 +77,16 @@ public sealed partial class World
     readonly SnapshotBuffer[] _snapshotRing = [new(), new(), new(), new()];
 
     /// <summary>
+    /// Per-slot inputs to the publish workers, reused after each serial publication completes.
+    /// </summary>
+    bool[] _publishIncluded = [], _publishEligible = [], _publishReused = [];
+
+    /// <summary>
+    /// Per-slot UI revisions resolved serially before the workers read the requested views.
+    /// </summary>
+    ulong[] _publishInventoryRevisions = [], _publishJobRevisions = [];
+
+    /// <summary>
     /// The jobs arrays the snapshots hand out, kept per slot while unchanged (<see cref="FillOrders"/>).
     /// </summary>
     readonly SlotArrays<Production.PermaJob> _publishedJobs = new();
@@ -96,6 +106,36 @@ public sealed partial class World
     /// The other factions' squads the world map shows (<see cref="WorldSnapshot.MapSquads"/>).
     /// </summary>
     readonly Population.MapSquads _mapSquads = new();
+
+    /// <summary>
+    /// Last immutable machine list and the working list compared against it.
+    /// </summary>
+    Production.MachineSnapshot[] _machineViews = [];
+
+    /// <summary>
+    /// Machine views projected by the current full publish.
+    /// </summary>
+    readonly List<Production.MachineSnapshot> _nextMachineViews = [];
+
+    /// <summary>
+    /// Last stamped training and seating fixture views.
+    /// </summary>
+    readonly FixtureSiteViews<Locks.TrainingSpot> _trainingViews = new();
+
+    /// <summary>
+    /// Last stamped seat fixture views.
+    /// </summary>
+    readonly FixtureSiteViews<Locks.SeatSpot> _seatViews = new();
+
+    /// <summary>
+    /// Outpost geometry and the changes that can invalidate it.
+    /// </summary>
+    (long Layout, long Ownership, int Faction, PopulationData? Population) _foliageKey;
+
+    /// <summary>
+    /// Last immutable outpost geometry shared by local publication and navigation.
+    /// </summary>
+    IReadOnlyList<Data.World.FoliageTown>? _foliageOutposts;
 
     /// <summary>
     /// The buffer's object to fill for slot <paramref name="i"/>: never one another buffer of the ring still shows (a far character's object is
@@ -152,7 +192,7 @@ public sealed partial class World
     readonly record struct PublishFacts(int KoSlot, int LeadSlot, CharacterId Pointed, AggroSystem? Aggro, Dialogue.DialogueSystem? Talk,
         Combat.CombatSystem? Combat, GameConstants? BodyConstants, PopulationData? Population, float ExtraBloodLoss,
         PlayerState Viewer, bool FullDetails, bool[] Eligible, ulong[] InventoryRevisions, ulong[] JobRevisions,
-        PlayerId? Recipient, int OwnerSlot, bool AllSelectedGrids, IReadOnlyDictionary<Data.Gameplay.Ai.TaskType, string>? ModJobs);
+        PlayerId? Recipient, int OwnerSlot, bool AllSelectedGrids, IReadOnlyDictionary<Data.Gameplay.Ai.TaskType, string>? ModJobs, bool Views);
     /// <summary>
     /// Publishes the baseline after the complete serial world boundary.
     /// </summary>
@@ -162,10 +202,14 @@ public sealed partial class World
     /// snapshot's (<see cref="MotionOf"/>).</param>
     void Publish(TickProfile? prof = null, bool farShared = false, bool views = true)
     {
-        _publishedPointed = Player.Pointed;
-        _publishedAllGrids = Player.AllSelectedGrids;
-        _publishedShownMachines = Player.ShownMachines;
-        var list = PublishCharacters(Player, prof: prof, farShared: farShared);
+        if (views)
+        {
+            _publishedPointed = Player.Pointed;
+            _publishedAllGrids = Player.AllSelectedGrids;
+            _publishedShownMachines = Player.ShownMachines;
+        }
+
+        var list = PublishCharacters(Player, prof: prof, farShared: farShared, views: views);
         var population = SystemOf<PopulationSystem>()?.Data;
         PreviousSnapshot = Snapshot;
         Snapshot = views ? SnapshotOf(list, population, SystemOf<Locks.BedSystem>(), SystemOf<Combat.CombatSystem>()) : MotionOf(list);
@@ -263,20 +307,11 @@ public sealed partial class World
     /// </summary>
     WorldSnapshot SnapshotOf(IReadOnlyList<CharacterSnapshot> list, PopulationData? population, Locks.BedSystem? beds, Combat.CombatSystem? combat)
     {
-        var machineViews = _production is null ? Array.Empty<Production.MachineSnapshot>() : Machines.All
-            .Select(machine => machine.View.ViewOf(machine, _production.Items,
-                shown: Players.RequiresExplicitControl || Player.ShownMachines.Contains(machine.Site)) with
-            {
-                StorageRevision = MachineRevision(machine),
-                ControlRevision = MachineControlRevision(machine),
-                SiteRevision = _production.WorkSiteRevision(this, machine.Site)
-            }).ToArray();
         return new WorldSnapshot(Tick, list)
         {
             StateRevision = StateRevision,
             LootSessionId = Player.LootSessionId,
-            DoorGroupRevisions = Fixtures.DoorPicks.Select(d => d.Building).Distinct()
-                .ToDictionary(b => b, Fixtures.DoorGroupRevision, StringComparer.Ordinal),
+            DoorGroupRevisions = Fixtures.PublishedDoorGroupRevisions(),
             TutorialFacts = PublishTutorialFacts(population),
             Projectiles = _projectiles?.PublishProjectiles() ?? [],
             Extras = PublishExtras(),
@@ -324,8 +359,10 @@ public sealed partial class World
             Doors = Fixtures.PublishedDoors(),
             Containers = Fixtures.ContainerSpots,
             Beds = Fixtures.BedSpots,
-            Dummies = Fixtures.TrainingSpots.Select(spot => spot with { SiteRevision = _production?.WorkSiteRevision(this, spot.Id) ?? 0 }).ToArray(),
-            Seats = Fixtures.SeatSpots.Select(spot => spot with { SiteRevision = _production?.WorkSiteRevision(this, spot.Id) ?? 0 }).ToArray(),
+            Dummies = _trainingViews.Read(this, Fixtures.TrainingSpots, static spot => (spot.Id, spot.SiteRevision),
+                static (spot, revision) => spot with { SiteRevision = revision }),
+            Seats = _seatViews.Read(this, Fixtures.SeatSpots, static spot => (spot.Id, spot.SiteRevision),
+                static (spot, revision) => spot with { SiteRevision = revision }),
             Cages = Fixtures.CageSpots(Characters),
             DoorPicks = Fixtures.DoorPicks,
             OwnedTownBuildings = Fixtures.OwnedProperties(Player.Faction),
@@ -335,11 +372,11 @@ public sealed partial class World
             InspectedTownMachine = _production?.TownMachineOf(this, Player.InspectedBuilding),
             InspectedOwnMachine = _production?.OwnTownMachineOf(this, Player.InspectedBuilding),
             InspectedTurret = combat?.TurretPanelOf(this, Player.InspectedBuilding),
-            Machines = OpenContainerView() is { } container ? [.. machineViews.Where(m => m.Site != container.Site), container] : machineViews,
+            Machines = PublishLocalMachines(),
             MachinesVersion = Machines.Version,
             Research = _production?.ResearchView(this) ?? Production.ResearchSnapshot.Empty,
             Outposts = _production?.OutpostView(this) ?? [],
-            FoliageOutposts = PublishFoliageOutposts(population),
+            FoliageOutposts = OutpostFoliage(population),
             OwnedTowns = _production?.OwnedTownsView(this) ?? [],
             WorkSites = _production?.LocalWorkSitesView(this) ?? [],
             MapSquads = _mapSquads.Published(this),
@@ -347,6 +384,97 @@ public sealed partial class World
             Crafts = _production?.CraftsView(this) ?? Snapshot.Crafts,
             Smiths = _production?.SmithsView(this) ?? Snapshot.Smiths
         };
+    }
+
+    /// <summary>
+    /// Projects machine summaries and reads mutable storage only for currently shown or inspected machines.
+    /// </summary>
+    IReadOnlyList<Production.MachineSnapshot> PublishLocalMachines()
+    {
+        var container = OpenContainerView();
+        _nextMachineViews.Clear();
+        if (_production is { } production)
+            foreach (var machine in Machines.All)
+            {
+                if (machine.Site == container?.Site) continue;
+                _nextMachineViews.Add(PublishLocalMachine(production, machine));
+            }
+
+        if (container is not null) _nextMachineViews.Add(container);
+        if (System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_nextMachineViews).SequenceEqual(_machineViews))
+            return _machineViews;
+
+        return _machineViews = _nextMachineViews.ToArray();
+    }
+
+    /// <summary>
+    /// Obtains current revisions for the local machine panel and a summary for the rest of the world.
+    /// </summary>
+    Production.MachineSnapshot PublishLocalMachine(Production.ProductionSystem production, Production.Machine machine)
+    {
+        bool shown = Players.RequiresExplicitControl || Player.ShownMachines.Contains(machine.Site);
+        ulong storage = shown || Player.InspectedBuilding == machine.Site ? MachineRevision(machine) : 0;
+        return machine.View.ViewOf(machine, production.Items, shown, storageRevision: storage,
+            controlRevision: MachineControlRevision(machine), siteRevision: production.WorkSiteRevision(this, machine.Site));
+    }
+
+    /// <summary>
+    /// Reuses fixture projections while each source and its work target revision agree.
+    /// </summary>
+    sealed class FixtureSiteViews<T> where T : class
+    {
+        /// <summary>
+        /// The registry projection from the last read.
+        /// </summary>
+        IReadOnlyList<T>? _source;
+
+        /// <summary>
+        /// Published projection with authority stamps applied.
+        /// </summary>
+        T[] _published = [];
+
+        /// <summary>
+        /// Compares live work target stamps and copies the published list only when one changes.
+        /// </summary>
+        public IReadOnlyList<T> Read(World world, IReadOnlyList<T> source, Func<T, (string Id, ulong Revision)> fields, Func<T, ulong, T> stamp)
+        {
+            if (world._production is not { } production) return source;
+
+            T[]? next = ReferenceEquals(_source, source) ? null : new T[source.Count];
+            for (int i = 0; i < source.Count; i++)
+            {
+                var (id, original) = fields(source[i]);
+                ulong revision = production.WorkSiteRevision(world, id);
+                if (next is null && fields(_published[i]).Revision == revision) continue;
+
+                next ??= (T[])_published.Clone();
+                next[i] = original == revision ? source[i] : stamp(source[i], revision);
+            }
+
+            _source = source;
+            return _published = next ?? _published;
+        }
+    }
+
+    /// <summary>
+    /// Captures shared outpost geometry only when town layout or faction classification changes.
+    /// </summary>
+    internal IReadOnlyList<Data.World.FoliageTown> OutpostFoliage(PopulationData? population)
+    {
+        var key = (Buildings.TownLayoutRevision, Factions.OwnershipRevision, Player.Faction, population);
+        if (_foliageOutposts is not null && _foliageKey == key) return _foliageOutposts;
+
+        _foliageKey = key;
+        float range = population is null ? 2000 : Data.World.FoliageWorld.OutpostRange(population.Db);
+        var towns = Buildings.Towns;
+        var geometry = new Data.World.FoliageTown[towns.Count];
+        for (int i = 0; i < towns.Count; i++)
+        {
+            var town = towns[i];
+            geometry[i] = new(new Vector2(town.Position.X, town.Position.Z), range, IsPlayerFaction(town.Owner));
+        }
+
+        return _foliageOutposts = geometry;
     }
 
     /// <summary>
@@ -550,7 +678,7 @@ public sealed partial class World
         s.Knockdown = cold?.Knockdown ?? default;
 
         // A character an inventory window shows (the inventory's own, the open loot, a pinned own one) gets its grid and closed sections.
-        bool windowed = GridShown(i, in v, in f);
+        bool windowed = f.Views && GridShown(i, in v, in f);
         s.ClosedSlots = cold is null || !(detailed || windowed) ? [] : ClosedSlotsOf(cold);
         s.HealthParts = detailed && cold!.Medical is { } health && cold.Race is { } anatomy ? HealthPartsOf(health, anatomy) : [];
         s.ItemGrid = windowed && cold!.Inventory is { } grid
@@ -582,15 +710,20 @@ public sealed partial class World
     /// opener of the open loot or container window, and the lead (the agent's orders); every selected one with
     /// <see cref="PublishFacts.AllSelectedGrids"/>.
     /// </summary>
-    bool GridShown(int i, in PublishedCharacter v, in PublishFacts f)
+    bool GridShown(int i, in PublishedCharacter v, in PublishFacts f) =>
+        GridShown(i, v.Id, v.Cold, v.Selected, v.Eligible, f);
+
+    /// <summary>
+    /// Shared inventory visibility test for the serial revision read and the parallel panel fill.
+    /// </summary>
+    static bool GridShown(int i, CharacterId id, CharacterCold? cold, bool selected, bool eligible, in PublishFacts f)
     {
-        if (!v.Eligible) return false;
+        if (!eligible) return false;
         if (f.FullDetails) return true;
 
         var viewer = f.Viewer;
-        var id = v.Id;
-        if (id == viewer.OpenLoot || v.Cold is { IsPlayer: true } && viewer.InventoryShown.Contains(id)) return true;
-        if (!v.Selected) return false;
+        if (id == viewer.OpenLoot || cold is { IsPlayer: true } && viewer.InventoryShown.Contains(id)) return true;
+        if (!selected) return false;
 
         bool opener = !viewer.OpenLoot.IsNone && id == viewer.LootOpener
             || viewer.OpenContainer is not null && id == viewer.ContainerOpener;
@@ -672,7 +805,7 @@ public sealed partial class World
         s.JobsRevision = f.JobRevisions[i];
         s.Controller = Players.ControlOf(id)?.Player;
         s.WantsToTalk = cold is { IsPlayer: false } && f.Talk?.HasInterrupt(id, f.Recipient ?? PlayerId.Local) == true;
-        s.Jobs = _publishedJobs.Of(i, state[i].Generation, cold?.Jobs);
+        s.Jobs = f.Views ? _publishedJobs.Of(i, state[i].Generation, cold?.Jobs) : [];
         s.Scale = cold?.Animal is { } animal ? animal.Scale(cold.ShownAge) : 1;   // the size last refreshed (BodySystem.Age)
         s.TagHeight = cold is null ? CharacterSnapshot.PersonTagHeight : Combat.CombatSystem.NameTagHeight(cold);
         s.DrawDistanceScale = cold?.Race is { Gigantic: true } ? RaceData.GiganticDrawScale : 1;
@@ -1315,77 +1448,156 @@ public sealed partial class World
         && state.ContainerAccess is { } access && access.Player == player && access.Valid(this) && access.InRange(this) ? OpenContainerView(state) : null;
 
 
-    CharacterSnapshot[] PublishCharacters(PlayerState viewer, Func<int, bool>? include = null, Func<CharacterId, bool>? detailEligible = null, bool fullDetails = false, TickProfile? prof = null, bool farShared = false, PlayerId? recipient = null)
+    /// <summary>
+    /// Projects the eligible character slots and shares the unchanged motion of skipped far characters.
+    /// </summary>
+    CharacterSnapshot[] PublishCharacters(PlayerState viewer, Func<int, bool>? include = null, Func<CharacterId, bool>? detailEligible = null,
+        bool fullDetails = false, TickProfile? prof = null, bool farShared = false, PlayerId? recipient = null, bool views = true)
     {
         var table = Characters;
         var state = table.Previous;
-        // The selection's first member that could knock someone out from behind: the stealth KO chances are against it.
-        int koSlot = Carrying.CarrySystem.KnockOutAttacker(table, viewer.Selection);
-        // The selection's lead supplies the UI's FirstSelected marker.
-        int leadSlot = -1;
-        foreach (var s in viewer.Selection)
-            if (table.TryResolveNext(s, out int l)) { leadSlot = l; break; }
-        // The character under the pointer: with the selected and inspected ones it gets the context menu's figures, the crowd does not (docs/simulation.md, tick order).
-        var pointed = viewer.Pointed;
-        var aggro = SystemOf<AggroSystem>();
-        var talk = SystemOf<Dialogue.DialogueSystem>();
-        var combat = SystemOf<Combat.CombatSystem>();
-        var beds = SystemOf<Locks.BedSystem>();
-        var bodyConstants = SystemOf<BodySystem>()?.Constants;
-        var population = SystemOf<PopulationSystem>()?.Data;
-        float extraBloodLoss = SystemOf<BodySystem>()?.Constants.ExtraBloodLossFromBodyparts ?? 1;
-        var included = new bool[state.Length];
-        var eligible = new bool[state.Length];
-        var inventoryRevisions = new ulong[state.Length];
-        var jobRevisions = new ulong[state.Length];
-        // Revision counters are world-owned serial state; worker projections only consume their values.
-        for (int i = 0; i < state.Length; i++)
-        {
-            included[i] = state[i].Alive && (include?.Invoke(i) ?? true);
-            eligible[i] = included[i] && (detailEligible?.Invoke(table.IdOf(i)) ?? true);
-            if (!included[i] || !eligible[i]) continue;
-            jobRevisions[i] = JobsRevision(table.IdOf(i));
-            if (table.Cold(i)?.Inventory is { } inventory) inventoryRevisions[i] = InventoryRevision(inventory);
-        }
-        Movement.LookTargets.Gather(this, _looks);
-        var facts = new PublishFacts(koSlot, leadSlot, pointed, aggro, talk, combat, bodyConstants, population, extraBloodLoss,
-            viewer, fullDetails, eligible, inventoryRevisions, jobRevisions, recipient, InventoryOwnerSlot(viewer), viewer.AllSelectedGrids,
-            Extensions()?.JobTypes);
         bool ring = include is null && detailEligible is null && !fullDetails;
-        var buffer = ring ? Array.Find(_snapshotRing, b => b != _shownBuffer && b != _previousBuffer && b != _olderBuffer)! : new SnapshotBuffer();
+        var buffer = ring ? AvailableSnapshotBuffer() : new SnapshotBuffer();
         if (buffer.Slots.Length < state.Length)
         {
             Array.Resize(ref buffer.Slots, state.Length);
             Array.Resize(ref buffer.Own, state.Length);
             Array.Resize(ref buffer.Spare, state.Length);
         }
-        var slots = buffer.Slots;
+
+        ReservePublishSlots(state.Length);
         _publishedJobs.Reserve(state.Length);
         _publishedBolts.Reserve(state.Length);
+
         // A character the far cadence skipped this tick has not changed: the last publish's object stands for it again (docs/simulation.md "Far cadence").
         var kept = ring && farShared ? _shownBuffer?.Slots : null;
+        var facts = CharacterPublishFacts(viewer, fullDetails, recipient, views);
+        PrepareCharacterSlots(buffer, facts, kept, include, detailEligible);
+        Movement.LookTargets.Gather(this, _looks);
         ParallelFor((state.Length + PublishChunk - 1) / PublishChunk, chunk =>
         {
-            var state = table.Previous;
-            for (int i = chunk * PublishChunk, end = Math.Min(state.Length, i + PublishChunk); i < end; i++)
-            {
-                if (!included[i]) continue;
-                if (kept is not null && !Steps(i) && i < kept.Length && kept[i] is { } last && last.Id == new CharacterId(i, state[i].Generation))
-                {
-                    slots[i] = last;
-                    continue;
-                }
-                Fill(slots[i] = Fresh(buffer, i), i, facts);
-            }
+            int end = Math.Min(table.HighWater, (chunk + 1) * PublishChunk);
+            for (int i = chunk * PublishChunk; i < end; i++)
+                if (_publishIncluded[i] && !_publishReused[i]) Fill(buffer.Slots[i] = Fresh(buffer, i), i, facts);
         });
+
         var list = buffer.List;
         list.Clear();
         for (int i = 0; i < state.Length; i++)
-            if (included[i]) list.Add(slots[i]!);
+            if (_publishIncluded[i]) list.Add(buffer.Slots[i]!);
         prof?.Part("publish characters");   // F12, in a tick only (a paused publish has no lap to measure from)
 
         if (ring) (_olderBuffer, _previousBuffer, _shownBuffer) = (_previousBuffer, _shownBuffer, buffer);
         return [.. list];
+    }
+
+    /// <summary>
+    /// Finds the ring buffer outside the latest three publications.
+    /// </summary>
+    SnapshotBuffer AvailableSnapshotBuffer()
+    {
+        foreach (var buffer in _snapshotRing)
+            if (buffer != _shownBuffer && buffer != _previousBuffer && buffer != _olderBuffer) return buffer;
+
+        throw new InvalidOperationException("All snapshot buffers are in use.");
+    }
+
+    /// <summary>
+    /// Grows the worker inputs only when the character table grows.
+    /// </summary>
+    void ReservePublishSlots(int count)
+    {
+        if (_publishIncluded.Length >= count) return;
+
+        int capacity = Math.Max(count, _publishIncluded.Length * 2);
+        _publishIncluded = new bool[capacity];
+        _publishEligible = new bool[capacity];
+        _publishReused = new bool[capacity];
+        _publishInventoryRevisions = new ulong[capacity];
+        _publishJobRevisions = new ulong[capacity];
+    }
+
+    /// <summary>
+    /// Resolves the recipient's shared view inputs once.
+    /// </summary>
+    PublishFacts CharacterPublishFacts(PlayerState viewer, bool fullDetails, PlayerId? recipient, bool views)
+    {
+        int koSlot = Carrying.CarrySystem.KnockOutAttacker(Characters, viewer.Selection);
+        int leadSlot = -1;
+        foreach (var selected in viewer.Selection)
+        {
+            if (!Characters.TryResolveNext(selected, out int slot)) continue;
+            leadSlot = slot;
+            break;
+        }
+
+        var constants = SystemOf<BodySystem>()?.Constants;
+        return new PublishFacts(koSlot, leadSlot, viewer.Pointed, SystemOf<AggroSystem>(), SystemOf<Dialogue.DialogueSystem>(),
+            SystemOf<Combat.CombatSystem>(), constants, SystemOf<PopulationSystem>()?.Data, constants?.ExtraBloodLossFromBodyparts ?? 1,
+            viewer, fullDetails, _publishEligible, _publishInventoryRevisions, _publishJobRevisions,
+            recipient, InventoryOwnerSlot(viewer), viewer.AllSelectedGrids, Extensions()?.JobTypes, views);
+    }
+
+    /// <summary>
+    /// Resolves slot reuse and reads authority revisions only for the requested UI details.
+    /// </summary>
+    void PrepareCharacterSlots(SnapshotBuffer buffer, in PublishFacts facts, CharacterSnapshot?[]? kept,
+        Func<int, bool>? include, Func<CharacterId, bool>? detailEligible)
+    {
+        var table = Characters;
+        var state = table.Previous;
+        for (int i = 0; i < state.Length; i++)
+        {
+            _publishIncluded[i] = state[i].Alive && (include?.Invoke(i) ?? true);
+            if (!_publishIncluded[i]) continue;
+
+            var id = new CharacterId(i, state[i].Generation);
+            var cold = table.Cold(i);
+            bool eligible = _publishEligible[i] = detailEligible?.Invoke(id) ?? true;
+            bool details = facts.Views && NeedsCharacterRevisions(id, cold, facts);
+            _publishReused[i] = !details && TryKeepCharacter(buffer, kept, i, id, facts.Views);
+            if (_publishReused[i]) continue;
+
+            _publishJobRevisions[i] = 0;
+            _publishInventoryRevisions[i] = 0;
+            if (details && eligible && cold is not null) ReadCharacterRevisions(i, id, cold, facts);
+        }
+    }
+
+    /// <summary>
+    /// A UI target can change even when far cadence skips its simulation step.
+    /// </summary>
+    static bool NeedsCharacterRevisions(CharacterId id, CharacterCold? cold, in PublishFacts facts)
+    {
+        if (facts.FullDetails || cold is { IsPlayer: true }) return true;
+
+        return id == facts.Viewer.Inspected || id == facts.Viewer.OpenLoot || id == facts.Pointed;
+    }
+
+    /// <summary>
+    /// Shares an unchanged snapshot only when its slot still contains the same character.
+    /// </summary>
+    bool TryKeepCharacter(SnapshotBuffer buffer, CharacterSnapshot?[]? kept, int slot, CharacterId id, bool views)
+    {
+        if (kept is null || Steps(slot) || slot >= kept.Length) return false;
+        if (kept[slot] is not { } last || last.Id != id) return false;
+        if (views && (last.ItemGrid is not null || last.JobsRevision != 0)) return false;
+
+        buffer.Slots[slot] = last;
+        return true;
+    }
+
+    /// <summary>
+    /// Captures editable jobs and the inventory grid this projection will actually fill.
+    /// </summary>
+    void ReadCharacterRevisions(int slot, CharacterId id, CharacterCold cold, in PublishFacts facts)
+    {
+        _publishJobRevisions[slot] = _jobVersions.Read(cold);
+        if (cold.Inventory is not { } inventory) return;
+
+        bool selected = cold.IsPlayer && facts.Viewer.Selection.Contains(id);
+        if (GridShown(slot, id, cold, selected, eligible: true, facts))
+            _publishInventoryRevisions[slot] = InventoryRevision(inventory);
     }
 
 

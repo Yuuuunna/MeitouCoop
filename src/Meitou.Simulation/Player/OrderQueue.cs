@@ -962,6 +962,8 @@ public static class PlayerOrders
 
     internal static void ValidateAuthority(World world)
     {
+        if (!world.Players.RequiresExplicitControl && !world.HasAttributedOrders) return;
+
         var table = world.Characters;
         for (int slot = 0; slot < table.HighWater; slot++)
         {

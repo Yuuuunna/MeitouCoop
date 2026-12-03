@@ -1,52 +1,55 @@
-using Meitou.Data;
-using Meitou.Data.Fcs;
-using Meitou.Data.Gameplay;
-using Meitou.Data.Gameplay.Ai;
-using Meitou.Data.Gameplay.Bodies;
-using Meitou.Data.Gameplay.Construction;
-using Meitou.Data.World;
-using Meitou.Simulation.Ai;
-using Meitou.Simulation.Bodies;
-using Meitou.Simulation.Combat;
-using Meitou.Simulation.Construction;
-using Meitou.Simulation.Factions;
-using Meitou.Simulation.Items;
-using Meitou.Simulation.Locks;
-using Meitou.Simulation.Movement;
-using Meitou.Simulation.Player;
-using Meitou.Simulation.Population;
-using System.Globalization;
-using System.Numerics;
-using System.Text.RegularExpressions;
 using System.Runtime.CompilerServices;
 
 namespace Meitou.Simulation.Construction;
 
-/// <summary>Instance/ownership/shape changes invalidate displayed work targets; construction progress does not.</summary>
+/// <summary>
+/// Revisions for an instance's ownership and shape, independent of construction progress.
+/// </summary>
 internal sealed class SiteVersions
 {
+    /// <summary>
+    /// Fields used to authorize an operation on a work site.
+    /// </summary>
+    readonly record struct State(int Owner, string Record, bool Complete, bool Destroyed, bool Upgrading, bool Paused, bool Public,
+        string? Parent, string? WallParent, string? CustomName);
+
+    /// <summary>
+    /// Last observed state of a live site.
+    /// </summary>
     sealed class Stamp
     {
+        /// <summary>
+        /// Fields of the site at publication.
+        /// </summary>
+        public State State;
+
+        /// <summary>
+        /// The issued work target revision.
+        /// </summary>
         public ulong Revision;
-        public int Owner;
-        public string Record = "";
-        public bool Complete, Destroyed, Upgrading;
-        public bool Paused, Public;
-        public string? Parent, WallParent, CustomName;
     }
+
+    /// <summary>
+    /// Stamps by site identity so replacing a site never reuses its revision.
+    /// </summary>
     readonly ConditionalWeakTable<BuildSite, Stamp> _stamps = new();
+
+    /// <summary>
+    /// Last issued work target revision.
+    /// </summary>
     ulong _revision;
+
+    /// <summary>
+    /// Reads live fields to detect direct writes as well as registry edits.
+    /// </summary>
     public ulong Read(BuildSite site)
     {
         var stamp = _stamps.GetOrCreateValue(site);
-        if (stamp.Revision == 0 || stamp.Owner != site.Owner || stamp.Record != site.Record || stamp.Complete != site.Complete
-            || stamp.Destroyed != site.Destroyed || stamp.Upgrading != site.Upgrading || stamp.Paused != site.Paused || stamp.Public != site.Public
-            || stamp.Parent != site.Parent || stamp.WallParent != site.WallParent || stamp.CustomName != site.CustomName)
-        {
-            stamp.Owner = site.Owner; stamp.Record = site.Record; stamp.Complete = site.Complete; stamp.Destroyed = site.Destroyed; stamp.Upgrading = site.Upgrading;
-            stamp.Paused = site.Paused; stamp.Public = site.Public; stamp.Parent = site.Parent; stamp.WallParent = site.WallParent; stamp.CustomName = site.CustomName;
-            stamp.Revision = _revision = checked(_revision + 1);
-        }
-        return stamp.Revision;
+        var state = new State(site.Owner, site.Record, site.Complete, site.Destroyed, site.Upgrading, site.Paused, site.Public,
+            site.Parent, site.WallParent, site.CustomName);
+        if (stamp.Revision != 0 && stamp.State == state) return stamp.Revision;
+
+        stamp.State = state;
+        return stamp.Revision = _revision = checked(_revision + 1);
     }
 }
