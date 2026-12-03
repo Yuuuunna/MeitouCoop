@@ -32,9 +32,9 @@ Resolve entity ids on that thread. The caller checks reach, office jurisdiction,
   `AddOrClearBounty(character, faction, delta)` adjusts the live bounty and clears it when reduced
   to zero. `AdjustRelation(fromFaction, toFaction, delta)` changes directed standing through the relation observer path.
   `SetDisplayName(faction, name)` updates the native faction catalogue. Treasuries and names persist by faction.
-- `Recruit(recruit, payer, fee, contextualRecruit: false)` requires a nearby awake payer, native join eligibility,
-  permission to manage the faction and spend funds, and sufficient funds. Trusted mods can supply a verified contextual
-  recruitment reason for a consenting ordinary NPC. Unique characters and hostile police or military remain ineligible.
+- `Recruit(recruit, payer, fee, contextualRecruit: false)` requires a nearby awake payer, roster space, spending and faction
+  permissions, and sufficient funds. `contextualRecruit: true` lets trusted mods establish NPC consent without native dialogue,
+  unique-character or hostility restrictions; payer and roster checks still apply.
   `JoinNpcPlatoon(actor, platoon, asLeader)` moves a living NPC and its equipment into a loaded NPC platoon, retaining
   its lasting identity. Player avatars and controlled roles cannot be transferred.
 
