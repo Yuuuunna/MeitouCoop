@@ -7,7 +7,13 @@ namespace Meitou.Game.Ui;
 /// A player reply an extension adds to a conversation (<see cref="UiRegistration.AddDialogueReplies"/>): its text, shown after the game's own
 /// choices, and what choosing it does (on the host's thread; it changes the world only by queueing commands, and may open the mod's own window).
 /// </summary>
-public sealed record UiDialogueReply(string Text, Action Press);
+public sealed record UiDialogueReply(string Text, Action Press)
+{
+    /// <summary>
+    /// Places this reply immediately before the native Leave choice, or after native choices if there is no Leave.
+    /// </summary>
+    public bool BeforeLeave { get; init; }
+}
 
 /// <summary>
 /// What an extension's dialogue replies get: the open conversation as the window shows it, the NPC talked to and the player's character (their
@@ -53,7 +59,7 @@ public sealed class UiDialogueContext(ConversationView conversation, WorldSnapsh
     /// <summary>
     /// Ends the conversation (queues <see cref="EndConversation"/>), as closing the window does.
     /// </summary>
-    public void Leave() => enqueue(new EndConversation { Tick = tick() });
+    public void Leave() => enqueue(new EndConversation { Tick = tick(), SessionId = Conversation.SessionId });
 
     /// <summary>
     /// The snapshot of <paramref name="id"/>; null for none or one not in the snapshot.
@@ -137,6 +143,6 @@ sealed class DialogueReplies
         string text = UiHost.Cut(reply.Text, MaxText)
             .ReplaceLineEndings(" ")
             .Trim();
-        return new UiDialogueReply(text, guard(owner, "dialogue reply " + text, reply.Press));
+        return reply with { Text = text, Press = guard(owner, "dialogue reply " + text, reply.Press) };
     }
 }

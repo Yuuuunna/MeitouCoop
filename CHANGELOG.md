@@ -5,6 +5,8 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 
 ## v0.25.0
 
+- Code mods: replies can appear before Leave; overlays can accept read-only item and skill drags; native NPC exchanges can combine goods, cats and recruitment into one confirmed operation.
+
 - Stealth: a staggered failed KO no longer restarts, so the target fights back; a landed blow on a sneaking victim ends its sneaking (#1792)
 - Slavers and slaves: slavers and guards take a handed-over body from its carrier, so it can't be picked up and sold again, and don't offer to buy a body already sold; slave processing fills the worker's free slots first and leaves weapons where the faction allows armed slaves (#1784, #1791)
 - First aid: NPC medics stop treating a patient who fights or no longer needs them; Shift+Medic also adds Splint Rigging (#1788)

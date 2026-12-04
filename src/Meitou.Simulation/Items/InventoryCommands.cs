@@ -25,6 +25,11 @@ public sealed record InventoryItemToken(int Index, string Record, string Section
     public string ModTagDigest { get; init; } = "";
 
     /// <summary>
+    /// Optional evidence stamp for a read-only reference; unrelated to native inventory command revisions.
+    /// </summary>
+    public ulong ReferenceStamp { get; init; }
+
+    /// <summary>
     /// Matches the authority's current tag without receiving an arbitrarily large mod payload from a client.
     /// </summary>
     public bool MatchesTag(string actual) => ModTagDigest.Length > 0
@@ -36,7 +41,7 @@ public sealed record InventoryItemToken(int Index, string Record, string Section
     /// </summary>
     public static InventoryItemToken Of(InventoryItemView item) =>
         new(item.Index, item.Record, item.Section, item.X, item.Y, item.Quantity, item.Quality)
-        { ModTag = item.ModTagDigest.Length == 0 ? item.ModTag : "", ModTagDigest = item.ModTagDigest };
+        { ModTag = item.ModTagDigest.Length == 0 ? item.ModTag : "", ModTagDigest = item.ModTagDigest, ReferenceStamp = item.ReferenceStamp };
 }
 /// <summary>
 /// The inventory window's ARRANGE (<c>FUN_14070f740</c>): <see cref="InventoryCommands.Arrange(Inventory, bool)"/> on the grid of the window

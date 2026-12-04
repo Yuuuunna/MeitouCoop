@@ -105,6 +105,33 @@ public sealed class PhysicalWorld
     }
 
     /// <summary>
+    /// Issues an intrinsic reference for a native item, independent of its position in a character's inventory.
+    /// </summary>
+    public ulong ItemReference(ItemInstance item)
+    {
+        RequireSerial();
+        return _world.ReferenceOf(item);
+    }
+
+    /// <summary>
+    /// Resolves an issued reference among one owner's items, without substituting an identical item.
+    /// </summary>
+    public ItemInstance? ResolveReference(CharacterId owner, ulong reference)
+    {
+        RequireSerial();
+        return reference == 0 ? null : Grid(owner)?.All().FirstOrDefault(item => _world.MatchesReference(item, reference));
+    }
+
+    /// <summary>
+    /// Handoffs are scoped to the native session, its authenticated player and its speaking character.
+    /// </summary>
+    public ConversationView? TakeDialogueHandoff(PlayerId player, CharacterId actor, ulong session)
+    {
+        RequireSerial();
+        return _world.SystemOf<DialogueSystem>()?.TakeHandoff(_world, player, actor, session);
+    }
+
+    /// <summary>
     /// Creates the entire quantity from the game's item database or leaves the inventory unchanged.
     /// </summary>
     public bool SpawnItem(PhysicalOwner owner, string templateId, string modTag, int count)
@@ -330,6 +357,18 @@ public sealed class PhysicalWorld
         var purchase = Take(stock, item, quantity);
         PhysicalPayments.Transfer(Factory, PhysicalPayments.Purse.Of(_world, customer), PhysicalPayments.Purse.Of(_world, merchant), price);
         return Put(buyer, bag, purchase);
+    }
+
+    /// <summary>
+    /// Checks or commits a mutually agreed exchange with a nearby NPC. Money is positive from player to NPC.
+    /// </summary>
+    public PhysicalExchangeResult Exchange(PlayerId issuer, CharacterId player, CharacterId npc, PhysicalExchangeTerms terms, bool commit)
+    {
+        RequireSerial();
+        if (Cold(player) is not { IsPlayer: true } actor || Cold(npc) is not { IsPlayer: false } partner)
+            return new(PhysicalExchangeFailure.Unavailable);
+
+        return PhysicalExchange.Run(_world, Factory, issuer, player, actor, npc, partner, terms, commit);
     }
 
     /// <summary>

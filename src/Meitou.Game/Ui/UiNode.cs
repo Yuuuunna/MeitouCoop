@@ -193,6 +193,11 @@ public enum UiEventKind
     /// Enter in a text box that has the keys (<see cref="UiActionContext.Text"/> its text); the box lets go of the keys.
     /// </summary>
     Submit,
+
+    /// <summary>
+    /// A read-only item or stat reference was dragged from a native window.
+    /// </summary>
+    NativeDrop,
 }
 
 /// <summary>
@@ -363,6 +368,11 @@ public sealed class UiNode(string id, UiNodeKind kind = UiNodeKind.Panel)
     /// for them.
     /// </summary>
     public UiPointerEvents Pointer { get; init; }
+
+    /// <summary>
+    /// Whether this node accepts read-only native inventory and stat drops through its action.
+    /// </summary>
+    public bool NativeDrop { get; init; }
 
     /// <summary>
     /// The text's scale instead of the style's; null: the style's. Finite, above 0 and at most <see cref="UiHost.MaxTextScale"/>.

@@ -136,6 +136,25 @@ public sealed partial class DialogueSystem
     }
 
     /// <summary>
+    /// Checks a consensual recruitment into the specified squad without creating a replacement squad or changing the roster.
+    /// </summary>
+    internal Action? PrepareNegotiatedRecruit(World world, PlayerId issuer, CharacterId recruit, CharacterId payer, int squadId)
+    {
+        var table = world.Characters;
+        if (!table.TryResolveNext(recruit, out int slot) || table.Cold(slot) is not { IsPlayer: false, IsImprisoned: false, SlaveState: not 1 } npc ||
+            !table.TryResolveNext(payer, out int actor) || table.Cold(actor) is not { IsPlayer: true } talker ||
+            !Awake(table, actor) || !Talkable(table, slot) || !InTalkRange(world, slot, actor)) return null;
+
+        bool coop = world.Players.RequiresExplicitControl;
+        if (coop && (!world.Players.CanControl(issuer, payer) || world.Players.KnownControl(npc.Entity) is not null ||
+            world.Players.Find(issuer)?.HasPermission(talker.Faction, FactionPermission.ManageFaction) != true)) return null;
+        if (world.Squads.Find(squadId) is not { Dead: false } squad || squad.Faction != talker.Faction || coop && !squad.PlayerManaged ||
+            squad.Members.Count >= _data.Bodies.MaxSquadSize || PlayerHeads(world, talker.Faction) >= _data.Bodies.MaxFactionSize) return null;
+
+        return () => Join(world, _data, slot, squad, coop ? issuer : null);
+    }
+
+    /// <summary>
     /// The character at <paramref name="slot"/> leaves its squad and joins the player's active squad (or a new blank squad when it is full) as a
     /// player character.
     /// </summary>

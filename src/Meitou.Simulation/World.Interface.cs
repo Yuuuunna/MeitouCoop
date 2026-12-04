@@ -445,6 +445,16 @@ public sealed partial class World
 
     public ulong InventoryRevision(Items.Inventory inventory) => _inventoryVersions.Read(inventory);
 
+    /// <summary>
+    /// Gets the intrinsic item reference at the serialized world boundary.
+    /// </summary>
+    internal ulong ReferenceOf(Items.ItemInstance item) => _inventoryVersions.ReferenceOf(item);
+
+    /// <summary>
+    /// Rechecks the intrinsic reference issued for one candidate item.
+    /// </summary>
+    internal bool MatchesReference(Items.ItemInstance item, ulong reference) => _inventoryVersions.MatchesReference(item, reference);
+
     public ulong JobsRevision(CharacterId character) => Characters.TryResolveNext(character, out int slot) ? _jobVersions.Read(Characters.Cold(slot)!) : 0;
 
     public ulong MachineControlRevision(Production.Machine machine) => _machineVersions.ReadControl(machine);

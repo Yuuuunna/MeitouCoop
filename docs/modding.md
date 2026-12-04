@@ -37,6 +37,9 @@ Resolve entity ids on that thread. The caller checks reach, office jurisdiction,
   unique-character or hostility restrictions; payer and roster checks still apply.
   `JoinNpcPlatoon(actor, platoon, asLeader)` moves a living NPC and its equipment into a loaded NPC platoon, retaining
   its lasting identity. Player avatars and controlled roles cannot be transferred.
+- `Exchange(issuer, player, npc, terms, commit)` plans both parties' goods and the signed cats balance against native inventories and wallets.
+  A named destination squad optionally adds recruitment to the same commit, with roster and permission checks and no substitution of another squad.
+  Space is planned after outgoing goods are removed. A refusal changes neither balance, bag nor roster; the caller establishes mutual consent.
 
 **Observed** (source): `server.json` defaults `TrustedCodeMods` to `["*"]`. An entry of `"*"` allows every enabled code mod on the server.
 Without it, use exact mod names or `[]` for data-only loading. Approved code uses the server's `ModSettings`. Data-phase, initialization
@@ -1759,7 +1762,8 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   `Path.Combine(context.Folder, "rank.png")`) drawn in a square of the row's height before the label, which moves right. Tooltips draw no
   icon. Engine API, not in the original.
 - **Dialogue replies:** in `Register`, `registration.AddDialogueReplies(context => replies)` adds player replies to the open conversation,
-  after the game's own choices, numbered on with them (the number keys pick them too). `UiDialogueContext` gives the `Conversation`
+  after the game's own choices, numbered on with them (the number keys pick them too). `UiDialogueReply.BeforeLeave` inserts a reply just before
+  the engine's Leave choice when present, without altering the native choice index. `UiDialogueContext` gives the `Conversation`
   (`ConversationView`: NPC, player and speaker ids, the line, the game's choices, the log, `PlayerStarted`: opened by a player character's talk
   order, false for an NPC's approach or any other event), the `Npc`, `Player` and `Speaker` snapshots (record
   id, faction, name; null when not in the snapshot), the `Snapshot`, `Tick`, `Enqueue` and `Leave()` (queues `EndConversation`). Answer the
@@ -1768,6 +1772,11 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   or `Leave()`); the conversation goes on unless the press ends it. At most four replies of all mods together; a text is put on one line and
   cut to 200 characters. A source that throws or gives a reply without a text or press is logged once and dropped; a press that throws is
   logged. Without a source the conversation window is as before. Engine API, not in the original.
+- **Native references:** `UiNode.NativeDrop` accepts owned inventory stacks and native stat rows from a pointer drag. The node's action gets
+  `UiEventKind.NativeDrop` and `UiActionContext.NativeReference`; an accepted item drop does not lift or transfer the stack. The token and revision
+  must still be resolved on the simulation owner before using the reference as evidence or payment. Use its `ReferenceStamp` with
+  `World.Physical.ResolveReference`; rearranging the bag does not match a replacement stack. A native conversation exit can be consumed once by
+  `World.Physical.TakeDialogueHandoff` using the authenticated player, speaker and native session id.
 - **Settings:** `AddSettings(object)`, once per mod: the object's public get/set properties marked
   `[Setting(label, Hint, Min, Max, Step, Options, SubGroup, VisibleWhen, Look, Tab, Header)]` (`ModSettings.cs`) become one group, in declaration order (a
   sub-group's settings together at its first one's place), under the mod's row on the Settings screen's Mods page

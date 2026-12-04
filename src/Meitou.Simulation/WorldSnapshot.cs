@@ -282,6 +282,10 @@ public sealed record InventoryItemView(int Index, string Record, string Name, st
     float Weight, float Quality)
 {
     /// <summary>
+    /// Host-issued reference for the stack's intrinsic state in an owned character inventory.
+    /// </summary>
+    public ulong ReferenceStamp { get; init; }
+    /// <summary>
     /// The item's material record (<c>material sid</c>; "" none), which picks its icon.
     /// </summary>
     public string Material { get; init; } = "";

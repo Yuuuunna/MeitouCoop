@@ -50,6 +50,36 @@ internal sealed class InventoryVersions
     ulong _revision;
 
     /// <summary>
+    /// Evidence stamps follow one stack's native identity and intrinsic state, independently of its placement.
+    /// </summary>
+    readonly ConditionalWeakTable<ItemInstance, ReferenceStamp> _references = new();
+
+    /// <summary>
+    /// The most recently issued intrinsic state of an item.
+    /// </summary>
+    sealed record ReferenceStamp(ItemState State, ulong Contents, ulong Id);
+
+    /// <summary>
+    /// Issues or reuses the authority's evidence stamp. Coordinates, section and rotation are not evidence about the goods.
+    /// </summary>
+    internal ulong ReferenceOf(ItemInstance item)
+    {
+        var state = ItemState.Of(item) with { Section = "", X = 0, Y = 0, Rotated = false };
+        ulong contents = item.Contents is { } bag ? Read(bag) : 0;
+        if (_references.TryGetValue(item, out var stamp) && stamp.State == state && stamp.Contents == contents) return stamp.Id;
+
+        var id = _revision = checked(_revision + 1);
+        _references.AddOrUpdate(item, new(state, contents, id));
+        return id;
+    }
+
+    /// <summary>
+    /// Rechecks only an already issued candidate; untouched items are not issued ids by a lookup.
+    /// </summary>
+    internal bool MatchesReference(ItemInstance item, ulong id) =>
+        _references.TryGetValue(item, out var stamp) && stamp.Id == id && ReferenceOf(item) == id;
+
+    /// <summary>
     /// Reads the live inventory during a serial world phase.
     /// </summary>
     public ulong Read(Inventory inventory) => Read(_stamps.GetOrCreateValue(inventory), inventory.Items);

@@ -256,6 +256,37 @@ public sealed record UiActionContext(UiFrameContext Frame, string Argument)
     /// The button of a press: the left for every press but those <see cref="UiPointerEvents.Buttons"/> asks for.
     /// </summary>
     public Host.Input.MouseButton Button { get; init; }
+
+    /// <summary>
+    /// The native source of a reference drop; presentation only, not simulation authority.
+    /// </summary>
+    public UiNativeReference? NativeReference { get; init; }
+}
+
+/// <summary>
+/// A reference to an owned item stack or a native stat, not a move or an assertion of its current state.
+/// </summary>
+public sealed record UiNativeReference(Simulation.CharacterId Owner, string Label)
+{
+    /// <summary>
+    /// The stack token if this is an inventory drop.
+    /// </summary>
+    public Simulation.Items.InventoryItemToken? Item { get; init; }
+
+    /// <summary>
+    /// The number of units selected by the native stack gesture.
+    /// </summary>
+    public int Quantity { get; init; }
+
+    /// <summary>
+    /// The revision of the inventory from which the token was taken.
+    /// </summary>
+    public ulong InventoryRevision { get; init; }
+
+    /// <summary>
+    /// The stat if this is a stats-window drop.
+    /// </summary>
+    public Data.Gameplay.Bodies.StatsEnumerated Stat { get; init; }
 }
 
 /// <summary>

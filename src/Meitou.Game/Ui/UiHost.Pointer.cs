@@ -562,6 +562,30 @@ public sealed partial class UiHost
         MyGuiPresentation.HitTest(_last.Controls, p.X, p.Y) is { } hit && _last.Find(hit) is { } i ? _last.Nodes[i].Node.Id : "";
 
     /// <summary>
+    /// Whether a native window should retain a drag source without lifting it out of the inventory.
+    /// </summary>
+    internal bool HasNativeDrop => _last.Nodes.Any(entry => entry.Control.Enabled && entry.Node.NativeDrop);
+
+    /// <summary>
+    /// Lets the overlay target under the pointer consume the reference instead of placing an item.
+    /// </summary>
+    internal bool DropNative(Vector2 p, UiNativeReference reference)
+    {
+        var hit = MyGuiPresentation.HitTest(_last.Controls, p.X, p.Y);
+        if (hit is null || _last.Find(hit) is not { } index) return false;
+
+        for (int at = index; at >= 0; at = _last.Nodes[at].Parent)
+        {
+            var entry = _last.Nodes[at];
+            if (!entry.Node.NativeDrop) continue;
+            return Run(entry.Control.Enabled, entry.Control.Action, frame =>
+                Event(frame, entry.Node.Id, entry.Control.Argument, UiEventKind.NativeDrop, p) with { NativeReference = reference });
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// A pointer event's context: its kind, node, argument and the pointer.
     /// </summary>
     static UiActionContext Event(UiFrameContext frame, string node, string argument, UiEventKind kind, Vector2 p) =>
