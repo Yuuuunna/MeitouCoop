@@ -6,6 +6,7 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 ## v0.25.0
 
 - Coop: Connect opens in-game admission so new players can choose a start and create characters.
+- Dedicated server: a configurable checkpoint size target (2 GiB by default) trims old saves while keeping the current save and one per day.
 - Code mods: replies can appear before Leave; overlays can accept read-only item and skill drags; native NPC exchanges can combine goods, cats and recruitment into one confirmed operation.
 
 - Stealth: a staggered failed KO no longer restarts, so the target fights back; a landed blow on a sneaking victim ends its sneaking (#1792)

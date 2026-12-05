@@ -13,6 +13,8 @@ using System.Text.Json.Serialization;
 namespace Meitou.Server;
 public sealed record ServerConfiguration
 {
+    const long BytesPerGiB = 1L << 30;
+
     public int Version { get; init; } = 1;
     public string BindAddress { get; init; } = "127.0.0.1";
     public string AdvertisedHost { get; init; } = "localhost";
@@ -20,6 +22,17 @@ public sealed record ServerConfiguration
     public int MaximumPlayers { get; init; } = 32;
     public bool AllowDeviceRegistration { get; init; } = true;
     public string DataDirectory { get; init; } = "server-data";
+
+    /// <summary>
+    /// Size target for managed world checkpoints in GiB, or zero to disable pruning.
+    /// </summary>
+    public decimal MaxCheckpointSizeGiB { get; init; } = 2;
+
+    /// <summary>
+    /// Converts the validated checkpoint size target to bytes.
+    /// </summary>
+    internal long MaxCheckpointBytes => (long)(MaxCheckpointSizeGiB * BytesPerGiB);
+
     public ulong WorldSeed { get; init; } = BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8));
     public string DefaultStart { get; init; } = "Wanderer";
     public int CharacterLimit { get; init; } = 30;
@@ -141,6 +154,11 @@ public sealed record ServerConfiguration
         var config = JsonSerializer.Deserialize<ServerConfiguration>(File.ReadAllBytes(path), json) ?? throw new InvalidDataException("Missing server configuration.");
         if (config.Version != 1 || !IPAddress.TryParse(config.BindAddress, out _) || string.IsNullOrWhiteSpace(config.AdvertisedHost) || config.Port is < 1 or > 65535 || config.MaximumPlayers is < 1 or > 1024 || string.IsNullOrWhiteSpace(config.DataDirectory) || string.IsNullOrWhiteSpace(config.DefaultStart) || config.CharacterLimit is < 1 or > 1024 || !ValidGameplay(config.Gameplay) || config.SaveIntervalSeconds is < 0 or > 86400 || config.SaveIntervalSeconds is> 0 and < 10 || config.SimulationThreads is < 1 or > 64 || config.GameplayAssets is null || config.TrustedCodeMods is null || config.ModSettings is null || config.AdoptedMods is null || config.AdoptedMods.Any(string.IsNullOrWhiteSpace) || config.ModsCfg is not null && string.IsNullOrWhiteSpace(config.ModsCfg) || config.TrustedCodeMods.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > 255 || name is "." or ".." || name.Any(c => char.IsControl(c) || c is '/' or '\\' or ':')) || config.TrustedCodeMods.Distinct(StringComparer.Ordinal).Count() != config.TrustedCodeMods.Length || config.ModSettings.Any(p => !CodeModManifest.IsValidId(p.Key) || p.Value is null || p.Value.Any(setting => string.IsNullOrWhiteSpace(setting.Key) || setting.Key.Length > 256 || setting.Key.Any(char.IsControl) || setting.Value is null)) || config.GameplayAssets.Any(asset => string.IsNullOrWhiteSpace(asset) || asset.Length > 1024 || Path.IsPathRooted(asset) || asset.Any(c => char.IsControl(c) || c == ':') || asset.Replace('\\', '/').Split('/').Any(part => part is "" or "." or "..")))
             throw new InvalidDataException("Invalid server configuration.");
+
+        if (config.MaxCheckpointSizeGiB is < 0 or > (long.MaxValue / BytesPerGiB) ||
+            (config.MaxCheckpointSizeGiB > 0 && config.MaxCheckpointBytes == 0))
+            throw new InvalidDataException("MaxCheckpointSizeGiB must be zero or represent at least one byte within the supported size range.");
+
         return config with
         {
             Gameplay = config.Gameplay with

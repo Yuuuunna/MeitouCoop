@@ -105,7 +105,7 @@ static class Program
                 new WorldSettings { Seed = config.WorldSeed, Threads = config.SimulationThreads, PublishSnapshots = false },
                 trustedCodeMods: trustedCodeMods, modSettings: config.ModSettings, gameplay: config.Gameplay, notifyReady: false);
             host.Population.Relations.PlayerFaction = -1;
-            var store = new CheckpointStore(Path.Combine(config.DataDirectory, "world"));
+            var store = new CheckpointStore(Path.Combine(config.DataDirectory, "world"), config.MaxCheckpointBytes);
             var checkpoints = host.CreateCheckpointCoordinator(store);
             var saved = store.LoadCurrent();
             if (saved is not null)
@@ -115,6 +115,7 @@ static class Program
                 if (restored.CleanupFailure is not null)
                     throw new IOException("Old-world cleanup failed after restore.", restored.CleanupFailure);
                 Console.WriteLine("Restored checkpoint " + saved.Id);
+                store.PruneAfterRestore(saved);
             }
             else if (host.Mods is { } mods) mods.TellReady(host.World, new WorldStart(WorldStartKind.NewGame));
             else host.World.TellReady(new WorldStart(WorldStartKind.NewGame));

@@ -18,15 +18,31 @@ public sealed record StoredCheckpoint(Guid Id, SaveGame World, byte[] Metadata)
     public string? SaveFolder { get; init; }
 }
 /// <summary>
-/// Immutable checkpoint directories and one atomically replaced current pointer. A single writer owns the filesystem lock;
-/// readers can finish using an older checkpoint. This container does not define the multiplayer metadata schema.
+/// Immutable checkpoint directories and one atomically replaced current pointer. Commits and optional retention share the
+/// filesystem writer lock. Readers do not take that lock; coordinate external readers separately when retention is enabled.
 /// </summary>
 public sealed class CheckpointStore
 {
     const int Format = 1;
-    const string PointerName = "current.json", ManifestName = "manifest.json", MetadataName = "multiplayer.json";
+    const string PointerName = "current.json", MetadataName = "multiplayer.json";
+    internal const string ManifestName = "manifest.json", PendingPrefix = ".pending-";
     readonly string _root;
-    public CheckpointStore(string root) => this._root = Path.GetFullPath(root);
+    readonly long _maxBytes;
+
+    /// <summary>
+    /// Opens a store without automatic retention.
+    /// </summary>
+    public CheckpointStore(string root) : this(root, 0) { }
+
+    /// <summary>
+    /// Sets a checkpoint size target in bytes; zero disables pruning.
+    /// </summary>
+    public CheckpointStore(string root, long maxBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
+        _root = Path.GetFullPath(root);
+        _maxBytes = maxBytes;
+    }
     sealed record Pointer(int Version, Guid Id, string ManifestHash);
     sealed record Entry(string Name, long Bytes, string Sha256);
     sealed record Manifest(int Version, Guid Id, Entry[] Files);
@@ -42,11 +58,11 @@ public sealed class CheckpointStore
         if (files.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Length)
             throw new InvalidDataException("Duplicate checkpoint file name.");
         Directory.CreateDirectory(_root);
-        using var writer = new FileStream(Path.Combine(_root, "writer.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        using var writer = OpenWriter();
         var snapshots = Path.Combine(_root, "checkpoints");
         Directory.CreateDirectory(snapshots);
         Guid id = Guid.NewGuid();
-        string stage = Path.Combine(snapshots, ".pending-" + id.ToString("N"));
+        string stage = Path.Combine(snapshots, PendingPrefix + id.ToString("N"));
         string sealedPath = Path.Combine(snapshots, id.ToString("N"));
         Directory.CreateDirectory(stage);
         List<Entry> entries = [];
@@ -65,13 +81,16 @@ public sealed class CheckpointStore
         var manifest = new Manifest(Format, id, entries.OrderBy(f => f.Name, StringComparer.Ordinal).ToArray());
         byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest);
         WriteNew(Path.Combine(stage, ManifestName), manifestBytes);
+        byte[] pointer = JsonSerializer.SerializeToUtf8Bytes(new Pointer(Format, id, Hash(manifestBytes)));
+        string next = TemporaryPointerPath(_root, id);
+        // Write the temporary pointer before sealing. Until publication consumes it, this bundle is not daily history.
+        WriteNew(next, pointer);
         Directory.Move(stage, sealedPath);
         observer?.Invoke(CheckpointStage.Sealed);
-        byte[] pointer = JsonSerializer.SerializeToUtf8Bytes(new Pointer(Format, id, Hash(manifestBytes)));
-        string next = Path.Combine(_root, "current-" + id.ToString("N") + ".tmp");
-        WriteNew(next, pointer);
+
         // Same-directory rename: at every observable boundary current names either the old or the complete new bundle.
         File.Move(next, Path.Combine(_root, PointerName), overwrite: true);
+        if (_maxBytes > 0) CheckpointRetention.Apply(_root, id, _maxBytes);
         return id;
         void Add(string name, ReadOnlySpan<byte> bytes)
         {
@@ -84,9 +103,37 @@ public sealed class CheckpointStore
     }
 
     /// <summary>
-    /// No pointer means no committed checkpoint. Corruption is an error; never silently roll back a successful creation.
+    /// Trims existing history after a successful startup restore. A changed pointer leaves cleanup to the next writer.
     /// </summary>
-    public StoredCheckpoint? LoadCurrent()
+    public void PruneAfterRestore(StoredCheckpoint restored)
+    {
+        if (_maxBytes == 0) return;
+
+        try
+        {
+            using var writer = OpenWriter();
+            if (ReadCurrentPointer()?.Id == restored.Id) CheckpointRetention.Apply(_root, restored.Id, _maxBytes);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Console.Error.WriteLine("Checkpoint retention could not start: " + error.Message);
+        }
+    }
+
+    /// <summary>
+    /// Opens the same exclusive writer lock for publication and startup pruning.
+    /// </summary>
+    FileStream OpenWriter() => new(Path.Combine(_root, "writer.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+
+    /// <summary>
+    /// Returns the temporary pointer path that exists until publication atomically consumes it.
+    /// </summary>
+    internal static string TemporaryPointerPath(string root, Guid id) => Path.Combine(root, "current-" + id.ToString("N") + ".tmp");
+
+    /// <summary>
+    /// Reads and validates the current pointer without opening any snapshot files.
+    /// </summary>
+    Pointer? ReadCurrentPointer()
     {
         byte[] pointerBytes;
         try
@@ -105,6 +152,17 @@ public sealed class CheckpointStore
         var pointer = Decode<Pointer>(pointerBytes);
         if (pointer.Version != Format || pointer.Id == Guid.Empty || !ValidHash(pointer.ManifestHash))
             throw new InvalidDataException("Invalid checkpoint pointer.");
+        return pointer;
+    }
+
+    /// <summary>
+    /// No pointer means no committed checkpoint. Corruption is an error; never silently roll back a successful creation.
+    /// </summary>
+    public StoredCheckpoint? LoadCurrent()
+    {
+        var pointer = ReadCurrentPointer();
+        if (pointer is null) return null;
+
         string snapshot = Path.Combine(_root, "checkpoints", pointer.Id.ToString("N"));
         RejectLink(snapshot);
         byte[] manifestBytes = ReadBounded(Path.Combine(snapshot, ManifestName), 16 * 1024 * 1024);
@@ -186,13 +244,19 @@ public sealed class CheckpointStore
         return normalized;
     }
 
-    static void RejectLink(string path)
+    /// <summary>
+    /// Rejects reparse points before opening or pruning a checkpoint directory.
+    /// </summary>
+    internal static void RejectLink(string path)
     {
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidDataException("Checkpoint links are not supported.");
     }
 
-    static IEnumerable<string> EnumerateFiles(string root)
+    /// <summary>
+    /// Enumerates relative regular file paths without following links or opening file contents.
+    /// </summary>
+    internal static IEnumerable<string> EnumerateFiles(string root)
     {
         var pending = new Stack<string>();
         pending.Push(root);

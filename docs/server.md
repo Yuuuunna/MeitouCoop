@@ -75,8 +75,15 @@ The selection starts at 1 on process startup and is not persisted in configurati
 Startup restores the latest complete checkpoint; corruption fails startup rather than resetting the world.
 New accounts use private initial-start qualifications and durable creation, never `StartPlayer`. Periodic
 and final saves run on the world owner after peer teardown. Failed critical persistence prevents a final
-snapshot and reports failure; the last complete checkpoint remains authoritative. Checkpoint retention is
-currently manual; immutable checkpoint directories accumulate.
+snapshot and reports failure; the last complete checkpoint remains authoritative.
+
+**Observed** (`CheckpointStore`, `CheckpointRetention`): top-level `MaxCheckpointSizeGiB` in `server.json` defaults to `2`
+(`0` disables pruning). After startup restore and each successful save, the server totals managed directories under
+`world/checkpoints` and deletes the oldest removable ones only while over the target. It always keeps the current checkpoint
+and the latest published checkpoint of each server-local calendar date, using manifest modification times. Legacy sealed
+bundles without a temporary pointer count as published. Abandoned staging directories may be removed; unrelated names are
+ignored. Pruning holds the save writer lock and never touches `world/current.json`. The target is soft: protected snapshots
+and an incoming save can put usage above it. Keep independent backups outside `world/checkpoints`.
 
 Profiles contain endpoint, account/token, expected Hello, rules and explicit relative
 `GameplayAssets`. Both executables call `ServerCompatibility.CreateHello` against their own installation.
