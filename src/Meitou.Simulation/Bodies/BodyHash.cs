@@ -53,6 +53,13 @@ static class BodyHash
                 h.Add(0x4361724D);
                 carry.AddTo(ref h);
             }
+
+            // The modifier table's character scope, only once one was set, so hashes without them are unchanged.
+            if (stats.TableModifiers is { All.Count: > 0 } table)
+            {
+                h.Add(0x4D6F6443);
+                table.AddTo(ref h);
+            }
         }
         if (medical is null)
         {
@@ -73,6 +80,11 @@ static class BodyHash
         h.Add(medical.Blood);
         h.Add(medical.Bleeding);
         h.Add(medical.Hunger);
+        if (medical.HungerDrain != 0)
+        {
+            h.Add(0x486E6744);
+            h.Add(medical.HungerDrain);
+        }
         h.Add(medical.Fed);
         h.Add(medical.KoTimer);
         h.Add(medical.Unconscious);

@@ -35,8 +35,8 @@ public enum SoundKind : byte
     /// </summary>
     Down,
     /// <summary>
-    /// An AI character takes up a fight (the aggro system sends it at a target): an animal's <c>VO_Creature_Alert</c>;
-    /// <see cref="SoundEvent.Subject"/> is the fighter, <see cref="SoundEvent.Other"/> its target.
+    /// A character's sense pass found a threat to it or its faction where the pass before left none (<c>FUN_14085a070</c>,
+    /// <see cref="Perception.SenseBlock.ThreatRose"/>): an animal's <c>VO_Creature_Alert</c>; <see cref="SoundEvent.Subject"/> is the character.
     /// </summary>
     Alert,
     /// <summary>
@@ -562,9 +562,9 @@ public sealed partial class World
     {
         float d = Vector3.Dot(Vector3.UnitY, direction);
         if (d > 0.99999f) return Quaternion.Identity;
-        if (d < -0.99999f) return Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI);
+        if (d < -0.99999f) return SimRotation.AroundAxis(Vector3.UnitX, MathF.PI);
         if (direction.LengthSquared() < 1e-8f) return Quaternion.Identity;
-        return Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, direction)), MathF.Acos(Math.Clamp(d, -1, 1)));
+        return SimRotation.AroundAxis(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, direction)), StrictMathF.Acos(Math.Clamp(d, -1, 1)));
     }
 
     /// <summary>

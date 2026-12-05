@@ -540,7 +540,7 @@ sealed class GameLoop(GameHost host)
             // The loaded frame generation's state; a change it cannot follow shows as pending until the restart.
             FrameGenerationStatus = () => FrameGenerationSetup.FrameGenerationState(_display, _frameGenerationLoaded,
                 host.Config.FrameGenerationMethod, _hdrAtStart),
-            ModSettings = () => host.Modding.Mods?.Settings ?? [],
+            ModSettings = () => host.Modding.SettingsGroups(),
             ModFolders = host.Modding.EnabledModFolders,
             AudioChanged = host.Sound.AudioSettingsChanged,
             AudioDevices = host.Sound.AudioDevices,
@@ -560,13 +560,13 @@ sealed class GameLoop(GameHost host)
             AnimalMovesChanged = on => EachSystem<Simulation.Combat.CombatSystem>(combat => combat.AnimalMovesFix = on),
             TurretAssaultChanged = on => EachSystem<Simulation.Combat.CombatSystem>(combat => combat.TurretAssault = on),
             IndoorShotsChanged = on => EachSystem<Simulation.Combat.CombatSystem>(combat => combat.IndoorTargetsNeedSight = on),
+            BenchFacingChanged = on => { if (host.Session is WorldSession local) local.World.BenchFacingFix = on; },
             SeatBedsChanged = on => { if (host.Session is WorldSession local) local.World.SeatBedFix = on; },
             WokenCarryChanged = on => { if (host.Session is WorldSession local) local.World.WokenCarryFix = on; },
-            PickUpTheftChanged = on => { if (host.Session is WorldSession local) local.World.PickUpTheftFix = on; },
             PrisonPoseChanged = on => { if (host.Session is WorldSession local) local.World.PrisonPoseFix = on; },
             CagedAnimalsChanged = on => { if (host.Session is WorldSession local) local.World.CagedAnimalFix = on; },
-            BenchFacingChanged = on => { if (host.Session is WorldSession local) local.World.BenchFacingFix = on; },
             BagSearchChanged = on => { if (host.Session is WorldSession local) local.World.BagSearchFix = on; },
+            PickUpTheftChanged = on => { if (host.Session is WorldSession local) local.World.PickUpTheftFix = on; },
             MissingMaterialsChanged = on => { if (host.Session is WorldSession local) local.World.MissingMaterialsFix = on; },
             FetchAllChanged = on => { if (host.Session is WorldSession local) local.World.FetchAllFix = on; },
             KeepMaterialsChanged = on => { if (host.Session is WorldSession local) local.World.KeepMaterialsFix = on; },
@@ -574,6 +574,9 @@ sealed class GameLoop(GameHost host)
             FreedSlavesChanged = on => { if (host.Session is WorldSession local) local.World.FreedSlaveFix = on; },
             SleepersStayChanged = on => { if (host.Session is WorldSession local) local.World.SleepersStayFix = on; },
             ResearchOrderChanged = on => { if (host.Session is WorldSession local) local.World.ResearchOrderFix = on; },
+            AnimalStayCloseChanged = on => { if (host.Session is WorldSession local) local.World.AnimalStayCloseFix = on; },
+            TalkOverStarterChanged = on => { if (host.Session is WorldSession local) local.World.TalkOverStarterFix = on; },
+            HungerFloorChanged = on => { if (host.Session is WorldSession local) local.World.HungerFloorFix = on; },
             CounterTalkChanged = on => { if (host.Session is WorldSession local) local.World.CounterTalk = on; },
             AnimalsEatLimbsChanged = on => { if (host.Session is WorldSession local) local.World.AnimalsEatLimbs = on; },
             TakeIntoBackpackChanged = on => { if (host.Session is WorldSession local) local.World.TakeIntoBackpack = on; },
@@ -1358,6 +1361,7 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     void PointerDown(EngineButton? physical, Vector2 at)
     {
+        if (physical is { } down) host.Session.Input.SetPointer(down, true);
         var controls = host.Modding.Controls;
         if (controls.SuppressWorldClicks && !host.Player.ContainsUi(at))
         {
@@ -1440,12 +1444,12 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     void PointerUp(EngineButton? physical, Vector2 at)
     {
+        if (physical is { } up) host.Session.Input.SetPointer(up, false);
         if (host.Modding.Controls.SuppressWorldClicks && !host.Player.ContainsUi(at))
         {
             if (physical is { } held) host.Session.Input.SetMouseButton(held, false);
             return;
         }
-
         if (_photo.Active)
         {
             _photo.Panel.MouseUp();
@@ -2697,12 +2701,13 @@ sealed class GameLoop(GameHost host)
         {
             foreach (var slider in _panel.Sliders)
             {
-                if (!_runOnly.Contains(slider.Label) && !host.GfxRunOnly.Contains(slider.Label)) host.Config.Graphics[slider.Label] = slider.Get();
+                if (!_runOnly.Contains(slider.Label) && !host.AgentGraphics.GfxRunOnly.Contains(slider.Label))
+                    host.Config.Graphics[slider.Label] = slider.Get();
             }
 
             foreach (var toggle in _panel.Toggles)
             {
-                if (!_runOnly.Contains(SwitchKey(toggle.Label)) && !host.GfxRunOnly.Contains(toggle.Label))
+                if (!_runOnly.Contains(SwitchKey(toggle.Label)) && !host.AgentGraphics.GfxRunOnly.Contains(toggle.Label))
                     host.Config.Graphics[SwitchKey(toggle.Label)] = toggle.Get() ? 1 : 0;
             }
 

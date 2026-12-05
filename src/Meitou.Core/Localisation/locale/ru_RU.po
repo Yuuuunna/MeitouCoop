@@ -1050,6 +1050,18 @@ msgstr "Каскады оригинала"
 msgid "Faithful shows the game's logos at startup (Faithful UI); a key or a click skips each one. Meitou shows the menu as soon as the game has loaded."
 msgstr "«Оригинал» показывает логотипы игры при запуске (оригинальный интерфейс); клавиша или щелчок пропускает каждый. Meitou показывает меню, как только игра загрузилась."
 
+msgid "Mod loading screens"
+msgstr "Экраны загрузки из модов"
+
+msgid "Loading screens"
+msgstr "Экраны загрузки"
+
+msgid "Shows this mod's loading screen pictures on the Meitou loading screen (Interface setting Mod loading screens on Meitou)."
+msgstr "Показывает картинки загрузки этого мода на экране загрузки Meitou (настройка интерфейса «Экраны загрузки из модов» в положении Meitou)."
+
+msgid "Faithful shows only the game's loading screen pictures. Meitou also shows the pictures that enabled mods add (Meitou UI)."
+msgstr "«Оригинал» показывает только картинки загрузки самой игры. Meitou показывает и картинки, которые добавляют включённые моды (интерфейс Meitou)."
+
 msgid "Faithful, as in the game: when the camera comes to places that are not loaded yet (a jump to a squad far away), the game pauses and shows Loading... until they are. Meitou: the game runs on while they load."
 msgstr "«Оригинал», как в игре: когда камера попадает в ещё не загруженные места (переход к далёкому отряду), игра встаёт на паузу и показывает «Загрузка...», пока они не загрузятся. Meitou: игра продолжает идти, пока они загружаются."
 
@@ -2163,6 +2175,9 @@ msgstr "НЕТ"
 msgid "Near tree fade"
 msgstr "Растворение близких деревьев"
 
+msgid "Needs a bench of tech level {1,num}"
+msgstr "Нужен верстак тех. уровня {1,num}"
+
 msgid "Needs first aid"
 msgstr "Нужна первая помощь"
 
@@ -2619,15 +2634,14 @@ msgstr "Поднять камеру в режиме свободной каме�
 msgid "Raise the nearby ground into real bumps and ridges that cast shadows."
 msgstr "Поднять ближнюю землю настоящими буграми и гребнями, отбрасывающими тени."
 
-msgid "Ray traced + cascades"
-msgstr "Трассировка лучей + каскады"
+msgid "Ray traced"
+msgstr "Трассировка лучей"
 
 msgid "Ray-traced probes, or the probes moved out of walls with a fine cache of traced rays near the camera."
 msgstr "Трассированные пробы или пробы, вынесенные из стен, с точным кэшем трассированных лучей у камеры."
 
-#. machine-translated
-msgid "Ray-traced sun shadows near the camera, sharp at contact and soft with distance; soft cascades further away. Needs ray tracing."
-msgstr "Трассированные тени от солнца вблизи камеры: резкие в месте контакта, мягкие с расстоянием; дальше мягкие каскады. Требуется трассировка лучей."
+msgid "Ray-traced sun shadows: sharp at contact, soft with distance. Needs ray tracing."
+msgstr "Трассированные тени от солнца: резкие в месте контакта, мягкие с расстоянием. Требуется трассировка лучей."
 
 msgid "Rays gather the bounced light on each character instead of the probes'. Needs GTAO."
 msgstr "Лучи собирают отражённый свет на каждом персонаже вместо проб. Требуется GTAO."
@@ -3049,18 +3063,14 @@ msgstr "Дальность мелкой растительности"
 msgid "Small pits in the ground are filled and thin needles of ground standing above flat land are lowered, such as the pit near the Dead Workshop and some needles in the Crater. Off, the ground is exactly as the game's map file has it."
 msgstr "Мелкие ямы в земле засыпаются, а тонкие иглы земли над ровной местностью опускаются — например, яма у Мёртвой мастерской и некоторые иглы в Кратере. Выкл: земля точно такая, как в файле карты игры."
 
-msgid "Smooth the outline of hills and crests against the sky."
-msgstr "Сглаживать контуры холмов и гребней на фоне неба."
-
 msgid "Smooths edges and upscales the render. Active: {1}"
 msgstr "Сглаживает края и масштабирует рендер. Активно: {1}"
 
 msgid "Sneak attack"
 msgstr "Скрытная атака"
 
-#. machine-translated
-msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel near the camera, as sharp as the caster is close, grass shadows too, and soft cascades further away (needs ray tracing, turns on indirect light)."
-msgstr "Мягкие каскадные карты до горизонта или луч к солнцу из каждого пикселя вблизи камеры: тень тем резче, чем ближе объект, включая тени травы, а дальше мягкие каскады (нужна трассировка лучей, включает непрямой свет)."
+msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel: as sharp as the caster is close, grass shadows too (needs ray tracing)."
+msgstr "Мягкие каскадные карты до горизонта или луч к солнцу из каждого пикселя: тень тем резче, чем ближе объект, включая тени травы (нужна трассировка лучей)."
 
 msgid "Soft cascades"
 msgstr "Мягкие каскады"
@@ -3245,9 +3255,6 @@ msgstr "Детализация местности: ошибка в пиксел�
 msgid "Terrain material distance"
 msgstr "Дальность материалов местности"
 
-msgid "Terrain outline refinement (tessellation)"
-msgstr "Уточнение контура местности (тесселяция)"
-
 msgid "Terrain relief"
 msgstr "Рельеф местности"
 
@@ -3335,9 +3342,8 @@ msgstr "Скорость игры второй кнопки скорости (д
 msgid "The game speed of the third speed button (three arrows) and its key (the game: 5x). High speeds need a fast processor; when it cannot keep up the game runs slower than chosen."
 msgstr "Скорость игры третьей кнопки скорости (три стрелки) и её клавиши (в игре: 5x). Высокие скорости требуют быстрого процессора; если он не успевает, игра идёт медленнее выбранного."
 
-#. machine-translated
-msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced near and soft cascades further away (needs ray tracing and turns on global illumination)."
-msgstr "Каскады игры, мягкие каскады Meitou до горизонта или трассировка вблизи и мягкие каскады дальше (нужна трассировка лучей, включает глобальное освещение)."
+msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced shadows (need ray tracing)."
+msgstr "Каскады игры, мягкие каскады Meitou до горизонта или трассированные тени (нужна трассировка лучей)."
 
 msgid "The green marker on the camera's pivot while you turn it (the game: on)."
 msgstr "Зелёная метка на оси камеры во время поворота (в игре: вкл)."
@@ -3414,12 +3420,12 @@ msgstr "Размер рендера сцены в полноэкранном р�
 msgid "The sky's light in shade, at night and indoors."
 msgstr "Свет неба в тени, ночью и в помещениях."
 
-#. machine-translated
-msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced near the camera. The lamps' shadows are inside."
-msgstr "Тени от солнца: выкл, каскады игры или Meitou — мягкие до горизонта или трассированные вблизи камеры. Тени ламп — на вкладке помещений."
+msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced. The lamps' shadows are inside."
+msgstr "Тени от солнца: выкл, каскады игры или Meitou — мягкие до горизонта или трассированные. Тени ламп — на вкладке помещений."
 
-msgid "The unit of the run speed in the character's information panel (the game: mph)."
-msgstr "Единица скорости бега в информационной панели персонажа (в игре: mph)."
+#. machine-translated
+msgid "The unit of the run speed in the character's information panel, and with it of weapon ranges and bolt speeds: yards and ft/s with mph, metres and m/s with km/h (the game: mph, the weapons metric)."
+msgstr "Единица скорости бега в информационной панели персонажа, а с ней и дальности оружия и скорости болтов: ярды и фут/с при mph, метры и м/с при км/ч (в игре: mph, оружие в метрической системе)."
 
 msgid "The wind's sound ends when the wind dies down. The game asks for a stop sound that does not exist, so once the wind has blown it never goes quiet."
 msgstr "Звук ветра стихает, когда ветер утихает. Оригинальная игра запрашивает несуществующий звук остановки, поэтому однажды подувший ветер никогда не затихает."
@@ -3490,11 +3496,11 @@ msgstr "Города живут по расписанию"
 msgid "Townspeople you come back to after an hour or more are where their day puts them: in bed at night, at the counter, at their posts and seats. In the game they are where they stood when you left."
 msgstr "Горожане, к которым вы возвращаетесь через час и больше, находятся там, куда их привёл распорядок дня: ночью в постели, за прилавком, на постах и местах. В оригинальной игре они там, где стояли, когда вы ушли."
 
+msgid "Traced (ray tracing)"
+msgstr "Трассировка (трассировка лучей)"
+
 msgid "Traced grass shadows"
 msgstr "Трассированные тени травы"
-
-msgid "Traced near, cascades far"
-msgstr "Трассировка вблизи, каскады вдали"
 
 msgid "Traced sun shadows"
 msgstr "Трассированные тени от солнца"
@@ -3983,9 +3989,6 @@ msgstr "режим luckyren"
 msgid "metal textures"
 msgstr "металлические текстуры"
 
-msgid "near, cascades far"
-msgstr "вблизи, каскады вдали"
-
 msgid "night only"
 msgstr "только ночью"
 
@@ -4139,9 +4142,8 @@ msgstr "марево игры в жаркую погоду смещает дал
 msgid "the game's shadows stop at the cascades' resolution, so small objects float; Meitou adds short sun shadows from the depth, at full resolution, with no noise, on characters too (armour plates, straps, feet on the ground). Off by default: what the screen does not show casts nothing; for the cascades, the Traced sun shadows hold theirs"
 msgstr "тени игры ограничены разрешением каскадов, поэтому мелкие объекты парят; Meitou добавляет короткие тени от солнца по глубине, в полном разрешении, без шума, и на персонажах (броневые пластины, ремни, ноги на земле). По умолчанию выключено: то, чего нет на экране, тени не отбрасывает; для каскадов свои тени держат трассированные тени от солнца"
 
-#. machine-translated
-msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel near the camera, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground; soft cascades take over further away (needs a GPU with ray tracing and Indirect light; off by default)"
-msgstr "тени от солнца в игре берутся из каскадных карт, мягких или блочных из-за текселей; Meitou трассирует луч к солнцу из каждого освещённого пикселя вблизи камеры, смягчённый реальным размером солнца, одинаково в каждом кадре: тень тем резче, чем ближе к объекту, персонажи точно затеняют сами себя, а трава отбрасывает тень на землю; дальше их сменяют мягкие каскады (нужен GPU с трассировкой лучей и непрямой свет; по умолчанию выключено)"
+msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel at every distance, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground (needs a GPU with ray tracing and Indirect light; off by default)"
+msgstr "тени от солнца в игре берутся из каскадных карт, мягких или блочных из-за текселей; Meitou трассирует луч к солнцу из каждого освещённого пикселя на любом расстоянии, смягчённый реальным размером солнца, одинаково в каждом кадре: тень тем резче, чем ближе к объекту, персонажи точно затеняют сами себя, а трава отбрасывает тень на землю (нужен GPU с трассировкой лучей и непрямой свет; по умолчанию выключено)"
 
 msgid "the game's water is a flat plane with scrolled normal maps; Meitou adds wind-driven waves, breakers that roll in along the depth, break into foam and run up the beach, and foam on the crests (visual only: the water stays at its height for the game)"
 msgstr "вода в игре — плоскость с прокручивающимися картами нормалей; Meitou добавляет волны от ветра, буруны, которые накатывают по глубине, разбиваются в пену и взбегают на пляж, и пену на гребнях (только визуально: для игры вода остаётся на своей высоте)"
@@ -4635,12 +4637,12 @@ msgid "Faithful, as in the game: to talk or trade with a shopkeeper behind a cou
 msgstr "Оригинал, как в игре: чтобы поговорить или поторговать с торговцем за прилавком, ваш персонаж часто обходит прилавок и встаёт позади него. Meitou: к торговцам можно обратиться со стороны покупателя."
 
 #. machine-translated
-msgid "its multipliers are now Squad XP in the Advanced settings (open it for each skill's own) and Show Squad XP"
-msgstr "его множители теперь — «Опыт отряда» в расширенных настройках (откройте его, чтобы задать свой для каждого навыка) и «Показывать опыт отряда»"
+msgid "its multipliers are now Squad XP in the Advanced settings (open it for each skill's own)"
+msgstr "его множители теперь — «Опыт отряда» в расширенных настройках (откройте его, чтобы задать свой для каждого навыка)"
 
 #. machine-translated
-msgid "its per-skill multipliers are now under Squad XP in the Advanced settings, and its XP label is Show Squad XP"
-msgstr "его множители для отдельных навыков теперь находятся в разделе «Опыт отряда» расширенных настроек, а его метка опыта — «Показывать опыт отряда»"
+msgid "its per-skill multipliers are now under Squad XP in the Advanced settings"
+msgstr "его множители для отдельных навыков теперь находятся в разделе «Опыт отряда» расширенных настроек"
 
 #. machine-translated
 msgid "How fast your characters and the rest of your faction learn: every skill and stat gain is multiplied by this (the game: 1x). 0 stops it. Click the number to type an exact value. A training dummy still stops at its level. Open it to give single skills their own multiplier."
@@ -4649,14 +4651,6 @@ msgstr "Как быстро учатся ваши персонажи и оста
 #. machine-translated
 msgid "This skill's own multiplier for your faction, in place of Squad XP. At the far left (Squad XP) it follows Squad XP."
 msgstr "Собственный множитель этого навыка для вашей фракции вместо опыта отряда. В крайнем левом положении (Опыт отряда) он следует опыту отряда."
-
-#. machine-translated
-msgid "Show Squad XP"
-msgstr "Показывать опыт отряда"
-
-#. machine-translated
-msgid "Shows the Squad XP multiplier (\"XP x10\") at the top left of the screen during play."
-msgstr "Показывает множитель опыта отряда («XP x10») в левом верхнем углу экрана во время игры."
 
 #. machine-translated
 msgid "STRENGTH"
@@ -6579,8 +6573,8 @@ msgid "Builders fetch all they need"
 msgstr "Строители берут всё нужное"
 
 #. machine-translated
-msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
-msgstr "Строитель, берущий материалы со склада, забирает всё, что ещё нужно зданию и на что у него есть место. В игре он берёт по два за раз и ходит к складу и обратно за каждыми двумя железными пластинами или урожаем."
+msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
+msgstr "Строитель, берущий материалы со склада, забирает всё, что ещё нужно зданию и на что у него есть место, и сдаёт всё разом. В игре он берёт по два за раз и ходит к складу и обратно за каждыми двумя железными пластинами или урожаем."
 
 #. machine-translated
 msgid "Building window above the information panel"
@@ -6808,3 +6802,69 @@ msgstr "Заполнить монитор игрой."
 #. machine-translated
 msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
 msgstr "Перевести монитор в собственное разрешение игры (настройки экрана в игре) вместо окна без рамки. Используйте его, если режим без рамки у вас не работает."
+
+#. machine-translated
+msgid "{1}yd"
+msgstr "{1} ярд."
+
+#. machine-translated
+msgid "{1,num} yd"
+msgstr "{1,num} ярд."
+
+#. machine-translated
+msgid "{1}ft/s"
+msgstr "{1} фут/с"
+
+msgid "Animal bodyguards keep following"
+msgstr "Животные-телохранители продолжают следовать"
+
+msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
+msgstr "Животное, которое вы назначили телохранителем, продолжает следовать за подопечным, когда вы отключаете ему работы, как это делают люди. В игре оно перестаёт следовать, пока работы снова не включат."
+
+msgid "Talk past ambient speech"
+msgstr "Говорить поверх фоновых реплик"
+
+msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
+msgstr "Вы можете заговорить с персонажем, даже если прохожий сейчас произносит ему реплику. В игре нажатие «Говорить» ничего не делает, пока говорящий не закончит."
+
+msgid "Steady slave hunger"
+msgstr "Стабильный голод рабов"
+
+msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
+msgstr "Персонажи, которых кормит игра, такие как рабы при 100 сытости и пленники при 200, остаются на этом уровне вместо того, чтобы каждый тик опускаться чуть ниже и возвращаться обратно. В игре статус раба мигает между Голодает и Голоден или Ранен."
+
+msgid "Formation drag"
+msgstr "Построение протяжкой"
+
+msgid "Advanced squad formations"
+msgstr "Строй для каждого отряда"
+
+msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
+msgstr "Удерживайте правую кнопку мыши на открытой земле, выбрав двух или более персонажей, и тяните: они выстраиваются вдоль проведённой линии, тем шире, чем дальше вы тянете, и по прибытии поворачиваются лицом вперёд. Левый щелчок до отпускания отменяет. Каждый отряд сохраняет этот интервал, следуя за своим лидером, и после загрузки тоже. Обычный правый щелчок по-прежнему отдаёт приказ идти, как в игре."
+
+msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
+msgstr "Каждая рамка отряда на вкладке «Отряды» получает выбор строя (шеренга, каре, круг, клин или колонна) и флажок, ставящий лидера одного впереди, — для протяжки этого отряда и пока он следует за лидером, вместо единого строя, который вкладка ИИ задаёт для всех. Требует «Построение протяжкой». Если выключено, каждый отряд строится шеренгой."
+
+msgid "FORMATION: {1}"
+msgstr "СТРОЙ: {1}"
+
+msgid "LINE"
+msgstr "ШЕРЕНГА"
+
+msgid "BOX"
+msgstr "КАРЕ"
+
+msgid "CIRCLE"
+msgstr "КРУГ"
+
+msgid "WEDGE"
+msgstr "КЛИН"
+
+msgid "COLUMN"
+msgstr "КОЛОННА"
+
+msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
+msgstr "Строй этого отряда при протяжке правой кнопкой и пока он следует за лидером. Щёлкните, чтобы выбрать."
+
+msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
+msgstr "Лидер впереди: когда отряд следует за лидером, лидер идёт один впереди, а строй следует позади."

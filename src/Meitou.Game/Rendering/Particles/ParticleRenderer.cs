@@ -61,7 +61,7 @@ public sealed unsafe partial class ParticleRenderer
             for (int i = 0; i < 8; i++)
             {
                 vec3 w = centre + (vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1) - 0.5) * (0.5 * size);
-                if (uShadowAtlas.w > 0.5 && msVolumeServes(w))
+                if (uShadowAtlas.w > 0.5 && msVolumeOn())
                 {
                     lit += msVolumeAt(w);   // the traced sun's map (no cascades, or nearer than they start)
                     continue;

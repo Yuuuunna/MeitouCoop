@@ -37,9 +37,9 @@ public sealed partial class World
     /// <summary>
     /// Applies the interface's commands between ticks while paused, without advancing time or running simulation phases:
     /// selection, order toggles, job lists, crafting and research queues, squads, inventory, open-shop transactions, building settings,
-    /// the Stop order and every order (<see cref="OrderCommand"/>: each goes into its characters' queues through the one order path,
-    /// <see cref="PlayerOrders.Give"/>, and sets their tasks; nobody moves or fights until the next tick), and the commands marked
-    /// <see cref="IPausedCommand"/> while a system takes them (<see cref="IPausedCommandHandler"/>).
+    /// the terrain patches (<see cref="Ground.SetTerrainPatch"/>), the Stop order and every order (<see cref="OrderCommand"/>: each goes into
+    /// its characters' queues through the one order path, <see cref="PlayerOrders.Give"/>, and sets their tasks; nobody moves or fights until
+    /// the next tick), and the commands marked <see cref="IPausedCommand"/> while a system takes them (<see cref="IPausedCommandHandler"/>).
     /// </summary>
     public void ApplyPausedInterfaceCommands()
     {
@@ -71,7 +71,11 @@ public sealed partial class World
             if (hadCommands)
             {
                 due = TakenOrders(due);
-                if (due.Count > 0) RunPausedInputs(due);
+                if (due.Count > 0)
+                {
+                    TakeTerrain(due);
+                    RunPausedInputs(due);
+                }
             }
             ModFaults.Settle();
             PlayerOrders.ValidateAuthority(this);
@@ -113,7 +117,8 @@ public sealed partial class World
             or Construction.RenameSite or Construction.RenameTown or Construction.SetTownPublic
             or Editing.EditCharacter or Editing.FinishCreation or Editing.InPlayEditorOpened
             or Locks.ToggleDoorsOrder or Locks.ToggleDoorLocksOrder or DebugGiveItem or DebugPlaceItem or DebugAnimalAge
-            or Ai.SetSquadAutonomy or Ai.SetSquadHome or Trading.OpenPlayerTrade or Trading.PlayerTradeCommand or Carrying.CloseLoot;
+            or Ai.SetSquadAutonomy or Ai.SetSquadHome or Trading.OpenPlayerTrade or Trading.PlayerTradeCommand or Carrying.CloseLoot
+            or Ground.SetTerrainPatch or Ground.RemoveTerrainPatch;
 
     /// <summary>
     /// The paused step's inputs: the systems that take its commands, in system order (a mod's through its fault isolation).

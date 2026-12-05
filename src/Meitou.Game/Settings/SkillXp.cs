@@ -41,12 +41,7 @@ static class SkillXp
     internal static Dictionary<string, float> Kept(Dictionary<string, float>? saved) => Meitou.Modding.XpSkills.Kept(saved);
 
     /// <summary>
-    /// The Squad XP label during play ("XP x10", <see cref="PlayerInterface.XpLabel"/>); null while Show Squad XP is off.
-    /// </summary>
-    internal static string? Label(Host.UserConfig config, Simulation.GameplayRules? authority = null) =>
-        config.ShowSquadXp ? "XP x" + (authority?.SquadXp ?? config.SquadXp).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : null;
 
-    /// <summary>
     /// The skills' multipliers as the simulation reads them (<see cref="Simulation.Bodies.BodyOptions.SquadSkillXp"/>): by stat number, each
     /// skill's own or <see cref="Follows"/>.
     /// </summary>

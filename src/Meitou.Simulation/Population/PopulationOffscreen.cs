@@ -75,8 +75,12 @@ public sealed partial class PopulationSystem
         foreach (var list in _fightCells.Values) list.Clear();
         foreach (var p in world.Platoons.All)
         {
-            if (p.State != PlatoonState.Unloaded || p.Pinned || p.Faction < 0 || world.IsPlayerFaction(p.Faction))
+            if (p.State != PlatoonState.Unloaded || p.Pinned || p.MasterPlatoon >= 0 || p.Faction < 0 || p.Faction == _data.PlayerFaction
+                || world.IsPlayerFaction(p.Faction))
                 continue;
+
+            // A declared-dead platoon's corpses may still be waiting to load (a carried body, #1813), so it fights nobody.
+            if (p.Dead) continue;
 
             // A captive's stand-in does not travel (Platoon.Captive), so it meets nobody: prisoners in neighbouring cages do not fight.
             if (p.Captive) continue;
@@ -305,7 +309,7 @@ public sealed partial class PopulationSystem
         float hours = (world.Tick - stored.StoredTick) * BodySystem.HoursPerTick;
         foreach (var m in stored.Members)
         {
-            if (m.Cold is { Medical: { } medical, Race: { } race } cold)
+            if (m.Cold is { Medical: { } medical } cold && world.Modifiers.RaceOf(cold) is { } race)
             {
                 var context = new MedicalContext(_data.Bodies.Constants, _data.Bodies.Options, race)
                 {
@@ -342,7 +346,7 @@ public sealed partial class PopulationSystem
                     || CharacterAssembly.RaceDataOf(_data.Db, raceId, _recoverRaces) is not { } race)
                     continue;
 
-                var context = new MedicalContext(constants, options, race)
+                var context = new MedicalContext(constants, options, world.Modifiers.RaceOf(race))
                 {
                     Toughness = m.Stats?.ScaledToughness ?? 1,
                     Strength = m.Stats?.Strength ?? 50,

@@ -309,22 +309,9 @@ sealed class GamePages(SettingsMenu menu)
     Slider SquadXpSlider => _squadXpSlider ??= XpRate("Squad XP", () => menu.Config.SquadXp, SetSquadXp);
 
     /// <summary>
-    /// Sets Squad XP and the label that shows it (<see cref="PlayerInterface.XpLabel"/>).
+    /// Sets Squad XP.
     /// </summary>
-    void SetSquadXp(float value)
-    {
-        menu.Config.SquadXp = value;
-        menu.Player.XpLabel = SkillXp.Label(menu.Config, menu.Player.Session.IsRemote ? menu.Player.Session.AuthorityRules : null);
-    }
-
-    /// <summary>
-    /// Shows or hides the Squad XP label (<see cref="UserConfig.ShowSquadXp"/>).
-    /// </summary>
-    void ShowSquadXp(bool on)
-    {
-        menu.Config.ShowSquadXp = on;
-        menu.Player.XpLabel = SkillXp.Label(menu.Config, menu.Player.Session.IsRemote ? menu.Player.Session.AuthorityRules : null);
-    }
+    void SetSquadXp(float value) => menu.Config.SquadXp = value;
 
     /// <summary>
     /// The others' XP slider, marked at the game's rate.
@@ -449,7 +436,8 @@ sealed class GamePages(SettingsMenu menu)
             Choice: new(() => ["Faithful", "Meitou"], () => (int)menu.Player.UiMode, i => menu.Player.SetUiMode((UiMode)i))));
         result.Add(new("Main menu style", "Choose the original Kenshi title screen or the Meitou main menu over a live world scene, whatever the UI style.",
             Choice: new(() => ["Faithful", "Meitou"], () => menu.Player.MeitouMainMenu ? 1 : 0, i => menu.Player.MeitouMainMenu = menu.Config.MeitouMainMenu = i == 1)));
-        result.Add(new("Speed units", "The unit of the run speed in the character's information panel (the game: mph).",
+        result.Add(new("Speed units", "The unit of the run speed in the character's information panel, and with it of weapon ranges and "
+            + "bolt speeds: yards and ft/s with mph, metres and m/s with km/h (the game: mph, the weapons metric).",
             Choice: new(() => ["mph", "km/h"], () => (int)menu.Config.SpeedUnit, i => menu.Player.SpeedUnit = menu.Config.SpeedUnit = (SpeedUnit)i)));
         result.Add(new("Damage floaters", "Numbers that float over a character when a blow lands, with the damage armour stopped in brackets. "
             + "Simple shows the total, Full one number per damage type and the part hit.",
@@ -839,7 +827,7 @@ sealed class GamePages(SettingsMenu menu)
             Toggle: new("Builders name missing materials", () => menu.Config.FixMissingMaterials,
                 v => { menu.Config.FixMissingMaterials = v; menu.MissingMaterialsChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
         result.Add(new("Builders fetch all they need",
-            "A builder fetching materials from a storage takes all the building still needs of them that it has room for. "
+            "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. "
             + "The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops.",
             Toggle: new("Builders fetch all they need", () => menu.Config.FixFetchAll,
                 v => { menu.Config.FixFetchAll = v; menu.FetchAllChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
@@ -871,6 +859,21 @@ sealed class GamePages(SettingsMenu menu)
             + "Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all.",
             Toggle: new("Reorder research freely", () => menu.Config.FixResearchOrder,
                 v => { menu.Config.FixResearchOrder = v; menu.ResearchOrderChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+        result.Add(new("Animal bodyguards keep following",
+            "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. "
+            + "In the game it stops following until its jobs are turned back on.",
+            Toggle: new("Animal bodyguards keep following", () => menu.Config.FixAnimalStayClose,
+                v => { menu.Config.FixAnimalStayClose = v; menu.AnimalStayCloseChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+        result.Add(new("Talk past ambient speech",
+            "You can talk to someone even while a bystander is speaking a line at them. "
+            + "In the game, clicking Talk does nothing until the speaker finishes talking.",
+            Toggle: new("Talk past ambient speech", () => menu.Config.FixTalkOverStarter,
+                v => { menu.Config.FixTalkOverStarter = v; menu.TalkOverStarterChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+        result.Add(new("Steady slave hunger",
+            "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below "
+            + "it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded.",
+            Toggle: new("Steady slave hunger", () => menu.Config.FixHungerFloor,
+                v => { menu.Config.FixHungerFloor = v; menu.HungerFloorChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
         result.Add(new("Guards spare their own",
             "Slavers and other cage guards leave their own faction's people in their cages alone instead of making them slaves. "
             + "In the game they enslave them too. Arrests that end in slavery are not affected.",
@@ -951,6 +954,7 @@ sealed class GamePages(SettingsMenu menu)
         AddFightRows(result);
         AddOffscreenRows(result);
         AddWorldRows(result);
+        AddFormationRows(result);
         AddOptionalRows(result);
         AddSceneRows(result);
         if (!menu.Player.IsRemoteSession) result.Insert(0, menu.PageSidesEntry(result, "All gameplay changes", "Every change on this page as the game plays, or every Meitou change.",
@@ -1023,6 +1027,26 @@ sealed class GamePages(SettingsMenu menu)
     }
 
     /// <summary>
+    /// The formation rows (docs/game/formations.md): the drag, then the per-squad shapes it uses.
+    /// </summary>
+    void AddFormationRows(List<SettingsMenu.Entry> result)
+    {
+        result.Add(new("Formation drag",
+            "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further "
+            + "apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps "
+            + "that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game.",
+            Toggle: new("Formation drag", () => menu.Config.FormationDrag,
+                v => menu.Player.FormationDrag = menu.Config.FormationDrag = v, Remaster: true, OnOff: true)));
+        result.Add(new("Advanced squad formations",
+            "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader "
+            + "alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs "
+            + "Formation drag. Off, every squad is dragged as a line.",
+            Toggle: new("Advanced squad formations", () => menu.Config.SquadFormations,
+                v => menu.Player.SquadFormations = menu.Config.SquadFormations = v, Remaster: true, OnOff: true),
+            Depth: 1));
+    }
+
+    /// <summary>
     /// The world and play rows: decapitation, ragdolls, XP, the speeds, pausing, animals, outlines, selection and ground items.
     /// </summary>
     void AddWorldRows(List<SettingsMenu.Entry> result)
@@ -1050,9 +1074,6 @@ sealed class GamePages(SettingsMenu menu)
                 "This skill's own multiplier for your faction, in place of Squad XP. At the far left (Squad XP) it follows Squad XP.",
                 Slider: slider, Raw: SkillXp.Raw(skill.Stat)));
         }
-
-        result.Add(new("Show Squad XP", "Shows the Squad XP multiplier (\"XP x10\") at the top left of the screen during play.",
-            Toggle: new("Show Squad XP", () => menu.Config.ShowSquadXp, ShowSquadXp, OnOff: true)));
 
         result.Add(new(OthersXpSlider.Label,
             "The same for everyone outside your faction: other factions, enemies and wild animals (the game: 1x).", Slider: OthersXpSlider));
@@ -1229,7 +1250,7 @@ sealed class GamePages(SettingsMenu menu)
     }
 
     /// <summary>
-    /// The scene rows: splash screens, the sky flights and the texture keeping.
+    /// The scene rows: splash screens, mod loading screens, the sky flights and the texture keeping.
     /// </summary>
     void AddSceneRows(List<SettingsMenu.Entry> result)
     {
@@ -1237,6 +1258,9 @@ sealed class GamePages(SettingsMenu menu)
             "Faithful shows the game's logos at startup (Faithful UI); a key or a click skips each one. Meitou shows the menu as soon as the game has "
             + "loaded.",
             Toggle: new("Splash screens", () => !menu.Config.SplashScreens, v => menu.Config.SplashScreens = !v, Remaster: true)));
+        result.Add(new("Mod loading screens",
+            "Faithful shows only the game's loading screen pictures. Meitou also shows the pictures that enabled mods add (Meitou UI).",
+            Toggle: new("Mod loading screens", () => menu.Config.ModLoadingScreens, v => menu.Config.ModLoadingScreens = v, Remaster: true)));
         result.Add(new("Main menu scene transitions", "Sky flight to/from the main menu (Meitou main menu).",
             Toggle: new("Main menu scene transitions", () => menu.Config.MainMenuTransitions, v => menu.Config.MainMenuTransitions = v)));
         result.Add(new(_mainMenuTransitionSpeed.Label, "Higher values make the camera ascend and descend faster.",

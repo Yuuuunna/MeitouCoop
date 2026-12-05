@@ -91,6 +91,44 @@ sealed class GameModFrameHost(GameHost host) : IModFrameHost
     public IReadOnlyList<Binding> Bindings(InputAction action) => host.Session.Bindings.Get(action);
     /// <inheritdoc/>
     public void Notify(string text, bool error) => Ui.Notice(text, error);
+    /// <inheritdoc/>
+    public bool Held(MouseButton button) => host.Session.Input.IsPointerHeld(button);
+    /// <inheritdoc/>
+    public Vector3? MovePoint(Vector2 pixel) => Ui.Ray(pixel) is { } ray ? Ui.Picking.MoveHit(ray.Origin, ray.Direction) : null;
+    /// <inheritdoc/>
+    public void ReleaseMod(string mod) => host.Interiors.ReleaseMod(mod);
+    /// <inheritdoc/>
+    public int ViewedFloor
+    {
+        get => host.Interiors.ViewedFloorValue;
+        set => host.Interiors.ViewedFloor = value;
+    }
+    /// <inheritdoc/>
+    public IReadOnlyDictionary<string, int> ShownFloors => host.Interiors.ReadOnlyInteriorFloors;
+    /// <inheritdoc/>
+    public ModInterior? InteriorVolumeAt(Vector3 point)
+    {
+        if (host.Interiors.InteriorAt(point) is not { } room) return null;
+
+        var centre = Vector2.Zero;
+        foreach (var p in room.Footprint) centre += p;
+        centre /= Math.Max(room.Footprint.Length, 1);
+
+        float radius = 0;
+        foreach (var p in room.Footprint) radius = MathF.Max(radius, Vector2.Distance(p, centre));
+
+        return new ModInterior(room.PlacementId, room.FloorAt(point), room.BottomFloor, room.TopFloor, room.Cavernous, centre, radius);
+    }
+    /// <inheritdoc/>
+    public string? SurfaceHideOf(string mod) => host.Interiors.SurfaceHideOf(mod);
+    /// <inheritdoc/>
+    public void SetSurfaceHide(string mod, string? building) => host.Interiors.SetSurfaceHide(mod, building);
+    /// <inheritdoc/>
+    public ModCameraBounds? CameraBoundsOf(string mod) =>
+        host.Interiors.CameraBoundsOf(mod) is { } b ? new ModCameraBounds(b.Centre, b.Radius, b.MinPitch * 180 / MathF.PI, b.MaxDistance) : null;
+    /// <inheritdoc/>
+    public void SetCameraBounds(string mod, ModCameraBounds? bounds) =>
+        host.Interiors.SetCameraBounds(mod, bounds is { } b ? new Cameras.CameraBounds(b.Centre, b.Radius, b.MinPitchDegrees * MathF.PI / 180, b.MaxDistance) : null);
 
     /// <summary>
     /// The frame input collected independently of simulation ticks.

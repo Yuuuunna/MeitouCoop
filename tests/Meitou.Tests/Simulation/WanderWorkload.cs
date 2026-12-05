@@ -1,4 +1,5 @@
 using System.Numerics;
+using CoreMathSharp;
 using Meitou.Simulation;
 using Meitou.Simulation.Player;
 using SimWorld = Meitou.Simulation.World;
@@ -16,7 +17,7 @@ sealed class WanderSystem : ITickSystem
     public int MaxCharacters = 600;
     public float HitReach = 45;
 
-    public static float Ground(float x, float z) => 90 + 40 * (1 + MathF.Sin(x * 0.01f) * MathF.Cos(z * 0.013f));
+    public static float Ground(float x, float z) => 90 + 40 * (1 + StrictMathF.Sin(x * 0.01f) * StrictMathF.Cos(z * 0.013f));
 
     public static SimWorld Create(ulong seed, int threads, int characters, bool publish = false, int minPartition = 16)
     {
@@ -49,7 +50,7 @@ sealed class WanderSystem : ITickSystem
             if ((world.Tick + i) % 30 != 0) continue;
             ulong roll = Rng.Hash(world.Seed, Rng.Key(world.Characters.IdOf(i)), RngPurpose.Wander, (ulong)world.Tick);
             float angle = Rng.Float(roll) * MathF.Tau, speed = 20 + Rng.Float(Rng.Mix(roll)) * 60;
-            next[i].Velocity = new Vector3(MathF.Sin(angle), 0, MathF.Cos(angle)) * speed;
+            next[i].Velocity = new Vector3(StrictMathF.Sin(angle), 0, StrictMathF.Cos(angle)) * speed;
         }
     }
 
@@ -92,7 +93,7 @@ sealed class WanderSystem : ITickSystem
             if (world.Walkability.IsWalkable(x, z))
             {
                 n.Position = new Vector3(x, world.Walkability.GroundHeight(x, z), z);
-                if (step.X != 0 || step.Z != 0) n.Yaw = MathF.Atan2(step.X, step.Z);
+                if (step.X != 0 || step.Z != 0) n.Yaw = StrictMathF.Atan2(step.X, step.Z);
             }
             else
             {

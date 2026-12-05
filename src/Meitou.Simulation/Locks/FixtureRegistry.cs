@@ -668,7 +668,7 @@ public sealed partial class FixtureRegistry
         if (bed != 0 || b.HasInterior || IsDestroyed(b) || db.Find(b.BuildingId) is not { } record || BedDataOf(db, record) is not { } outdoorBed)
             return;
 
-        var rotation = b.Resolved?.Placement.Rotation ?? Quaternion.CreateFromAxisAngle(Vector3.UnitY, b.Yaw);
+        var rotation = b.Resolved?.Placement.Rotation ?? SimRotation.AroundAxis(Vector3.UnitY, b.Yaw);
         list.Add(BedOf(db, b.Key, record, site, owner, b.Position, rotation, outdoorBed));
     }
 
@@ -867,12 +867,15 @@ public sealed partial class FixtureRegistry
             var faction = owner >= 0 && owner < data.Factions.Count ? data.Factions[owner] : null;
             var made = Make(world, data.Db, k, piece.Id, piece.Id, record, site, owner, faction, piece.Position, TownBuildings.YawOf(piece.Rotation),
                     host: record.StringId);
-            made.Nest = site < 0;
             list.Add(made);
         }
 
         if (bed is { } b) list.Add(BedOf(data.Db, piece.Id, record, site, owner, piece.Position, piece.Rotation, b));
-        foreach (var f in list) f.Wild = wild;
+        foreach (var f in list)
+        {
+            f.Nest = site < 0;
+            f.Wild = wild;
+        }
         _byBuilding[piece.Id] = list;
         _buildings.Add(piece.Id);
         foreach (var f in list)
@@ -921,7 +924,7 @@ public sealed partial class FixtureRegistry
     {
         if (bed.Rotation is not { } whole || Vector3.Transform(Vector3.UnitY, whole).Y >= LevelUp) return null;
 
-        return whole * Quaternion.CreateFromAxisAngle(Vector3.UnitY, -bed.Yaw);
+        return whole * SimRotation.AroundAxis(Vector3.UnitY, -bed.Yaw);
     }
 
     /// <summary>
@@ -1083,7 +1086,7 @@ public sealed partial class FixtureRegistry
     /// How the fixture's use nodes are turned into the world: by its whole rotation where it is known (a bed in a tilted building has its nodes
     /// tilted with it, as the original's node instances are children of the building), else by its yaw about +Y.
     /// </summary>
-    static Matrix4x4 NodeTurn(Fixture f) => f.Rotation is { } whole ? Matrix4x4.CreateFromQuaternion(whole) : Matrix4x4.CreateRotationY(f.Yaw);
+    static Matrix4x4 NodeTurn(Fixture f) => f.Rotation is { } whole ? Matrix4x4.CreateFromQuaternion(whole) : SimRotation.AroundY(f.Yaw);
 
     /// <summary>
     /// The use node of <paramref name="f"/> nearest <paramref name="from"/> in the world (squared 3D distance), with its facing; null with no nodes.
@@ -1498,7 +1501,7 @@ public sealed partial class FixtureRegistry
         {
             // The whole placement turn: a gate's leaf high on a tilted building (an Ancient Lab Ramp Gate, 231 up, placed 8-10° off level) landed
             // 30-40 units off its leaf with the yaw alone (#560). The normal stays horizontal.
-            var turn = door.Rotation ?? Quaternion.CreateFromAxisAngle(Vector3.UnitY, door.Yaw);
+            var turn = door.Rotation ?? SimRotation.AroundAxis(Vector3.UnitY, door.Yaw);
             door.Spot = local with
             {
                 Centre = door.Position + Vector3.Transform(local.Centre, turn),
@@ -1673,6 +1676,12 @@ public sealed partial class FixtureRegistry
     public event Action<World, Imprisonment>? Caged;
 
     /// <summary>
+    /// How the latest holds changed, by character, until the held-state notice reads them (<see cref="TakeHeld"/>): the cause, who, and the tick.
+    /// Not saved or hashed.
+    /// </summary>
+    readonly Dictionary<CharacterId, (HeldCause Cause, CharacterId By, long Tick)> _heldHow = [];
+
+    /// <summary>
     /// The bed clip Task_GetOutOfBed plays backwards before leaving (<c>FUN_140345760</c> compares the bed's clip name with it, <b>Verified</b>).
     /// </summary>
     public const string GoToBedClip = "gotobed";
@@ -1788,7 +1797,7 @@ public sealed partial class FixtureRegistry
                 continue;
 
             bool own = faction >= 0 && f.Owner == faction;
-            if (!own && !carrier.IsPlayer && !CanUse(world, carrier, f)) continue;   // an AI ownership test: the player's characters may use any cage
+            if (!own && !carrier.IsPlayer && !CanUseGathered(world, carrier, f)) continue;   // an AI ownership test: the player's characters may use any cage
             float d2 = Vector2.DistanceSquared(new Vector2(at.X, at.Z), new Vector2(f.Position.X, f.Position.Z));
             float w = Math.Clamp(1 - d2 / (CageSearchScale * CageSearchScale), 1e-5f, 1);
             if (own) w *= 100;
@@ -1858,15 +1867,17 @@ public sealed partial class FixtureRegistry
     /// an ally (<paramref name="relations"/>, ally(bed's faction, character's)) 0.01, any other none; x3 when the bed needs more than one
     /// construction material, x2 indoors, x4 inside town walls (<see cref="InsideWallsBedFactor"/>). The heaviest wins, the first registered on a
     /// tie. The candidates are the beds within <see cref="BedSearchRange"/> (engine, for the town); <paramref name="skip"/> leaves out beds others
-    /// are on their way to. Null when none.
+    /// are on their way to, and no filter is asked about them; <paramref name="refuse"/> names beds a rule of the caller refuses, which a bed filter
+    /// (<see cref="IBedFilter"/>) may admit as any bed the search refuses. Null when none.
     /// </summary>
-    public Fixture? FindBed(World world, int slot, FactionRelations? relations, Func<Fixture, bool>? skip = null)
+    public Fixture? FindBed(World world, int slot, FactionRelations? relations, Func<Fixture, bool>? skip = null,
+        Func<Fixture, bool>? refuse = null)
     {
         var table = world.Characters;
         if (table.Cold(slot) is not { } c) return null;
         if (c is { InSomething: HeldState.Bed, InWhat: { } inBed } && Find(inBed) is { } own) return own;
         var at = table.Next[slot].Position;
-        if (!c.IsPlayer) return FindBedNpc(world, slot, c, skip);
+        if (!c.IsPlayer) return FindBedNpc(world, slot, c, skip, refuse);
         Fixture? best = null;
         float bestWeight = 0, r2 = BedSearchRange * BedSearchRange;
         var regions = world.SystemOf<LockSystem>()?.Regions;
@@ -1880,6 +1891,7 @@ public sealed partial class FixtureRegistry
                 continue;
 
             if (!IsFree(table, f) || !Reachable(world, f, c.Faction) || skip?.Invoke(f) == true) continue;
+            if (refuse?.Invoke(f) == true) weight = 0;
             if (filtered) weight = AdmittedWeight(world, slot, f, weight);
             if (weight <= 0) continue;
             if (f.Bed.Materials > 1) weight *= 3;
@@ -1890,6 +1902,13 @@ public sealed partial class FixtureRegistry
 
         return best;
     }
+
+    /// <summary>
+    /// <see cref="FindBed(World, int, FactionRelations?, Func{Fixture, bool}?, Func{Fixture, bool}?)"/> without a caller's rule: the signature
+    /// code mods built before it took one call.
+    /// </summary>
+    public Fixture? FindBed(World world, int slot, FactionRelations? relations, Func<Fixture, bool>? skip) =>
+        FindBed(world, slot, relations, skip, null);
 
     /// <summary>
     /// A player-side bed's base weight after the bed filters (<see cref="IBedFilter"/>): <paramref name="weight"/> when they keep the game's verdict,
@@ -1937,9 +1956,11 @@ public sealed partial class FixtureRegistry
     /// above 1 (<b>Unknown</b> field); Meitou has no designated buildings, takes the nearest free bed of its town for the last two steps, and has no
     /// cost test (engine choices). Those finders pass only an ally's building (<c>FUN_1408ca5d0</c>, <b>Verified</b>): the character's faction's or
     /// one <see cref="CanUse(World, CharacterCold, Fixture)"/> accepts, so a homeless vagrant takes a bar's bed and never one in a private house,
-    /// where the residents would call it a trespasser (#618).
+    /// where the residents would call it a trespasser (#618). With a bed filter registered (<see cref="IBedFilter"/>, engine API) a free, reachable
+    /// bed within <see cref="BedSearchRange"/> that these rules or <paramref name="refuse"/> refuse is asked too and, admitted, is a candidate as
+    /// the town's beds are (the nearest wins, after the home's).
     /// </summary>
-    Fixture? FindBedNpc(World world, int slot, CharacterCold c, Func<Fixture, bool>? skip)
+    Fixture? FindBedNpc(World world, int slot, CharacterCold c, Func<Fixture, bool>? skip, Func<Fixture, bool>? refuse)
     {
         var table = world.Characters;
         var squad = world.Squads.Find(c.SquadId);
@@ -1949,23 +1970,32 @@ public sealed partial class FixtureRegistry
         if (squad?.HomeBuilding is { } home)
         {
             foreach (var f in OfBuilding(home.Key))
-                if (Usable(f) && world.BedFilters.Pass(world, slot, f, true)) return f;
+                if (Usable(f) && world.BedFilters.Pass(world, slot, f, refuse?.Invoke(f) != true)) return f;
         }
 
         Fixture? best = null;
-        float bestD = float.MaxValue;
+        float bestD = float.MaxValue, r2 = BedSearchRange * BedSearchRange;
+        bool filtered = world.BedFilters.Active;
         foreach (var f in _all)
         {
-            if (!Usable(f) || squad is { Town: >= 0 } && f.Site != squad.Town) continue;
-            if (f.Owner >= 0 && !CanUse(world, c, f)) continue;
-            if (!world.BedFilters.Pass(world, slot, f, true)) continue;
+            if (!Usable(f)) continue;
 
             float d = Vector2.DistanceSquared(new Vector2(at.X, at.Z), new Vector2(f.Position.X, f.Position.Z));
+            bool taken = TakenByNpc(world, c, squad, f) && refuse?.Invoke(f) != true;
+            if (!taken && (!filtered || d > r2)) continue;
+            if (!world.BedFilters.Pass(world, slot, f, taken)) continue;
             if (d < bestD) (best, bestD) = (f, d);
         }
 
         return best;
     }
+
+    /// <summary>
+    /// Whether the NPC bed search takes <paramref name="f"/> by its own rules: a bed of the squad's town when it has one, of no faction or one
+    /// <see cref="CanUse(World, CharacterCold, Fixture)"/> accepts.
+    /// </summary>
+    bool TakenByNpc(World world, CharacterCold c, Factions.Squad? squad, Fixture f) =>
+        !(squad is { Town: >= 0 } && f.Site != squad.Town) && (f.Owner < 0 || CanUse(world, c, f));
 
     /// <summary>
     /// The sentence in game hours a bounty earns (economy.md 11.5, <b>Observed</b>): trunc(bounty x 0.02 x <c>prison time</c>), 999999 above 25000.
@@ -2120,6 +2150,7 @@ public sealed partial class FixtureRegistry
         bool kidnapped = c.Kidnapped;   // a kidnap victim lifted out is no escapee (the lifter's crime stays)
         if (stepOut && cage is not null) StepOut(table, s, cage);   // the cage's middle is a pocket no path leaves
         Clear(c);
+        NoteHeld(world, prisoner, HeldCause.Lifted, table.IdOf(lifter));
         c.Escaped = foreign && !kidnapped;
         return true;
     }
@@ -2211,7 +2242,13 @@ public sealed partial class FixtureRegistry
     /// <c>FUN_1405c8aa0</c>, <b>Verified</b>); bail, trade, recruiting and liberators post nothing. The prisoner is put in front of the cage
     /// (<see cref="ExitSpot"/>). False when the character is not imprisoned.
     /// </summary>
-    public bool Release(World world, CharacterId prisoner, int releaserFaction = -1, CrimeSystem? crimes = null, bool jailer = false)
+    public bool Release(World world, CharacterId prisoner, int releaserFaction = -1, CrimeSystem? crimes = null, bool jailer = false) =>
+        Release(world, prisoner, releaserFaction, crimes, jailer, CrimeEndReason.Released);
+
+    /// <summary>
+    /// Releases the prisoner with the reason known by the caller, for any bounties the release clears.
+    /// </summary>
+    internal bool Release(World world, CharacterId prisoner, int releaserFaction, CrimeSystem? crimes, bool jailer, CrimeEndReason reason)
     {
         var table = world.Characters;
         if (!table.TryResolveNext(prisoner, out int s) || table.Cold(s) is not { IsImprisoned: true } c) return false;
@@ -2225,10 +2262,11 @@ public sealed partial class FixtureRegistry
 
         if (releaserFaction >= 0 && crimes is not null && crimes.Factions.Books(releaserFaction) && c.Bounties is { } ledger)
         {
+            CampaignTown? town = cage is { Site: >= 0 } ? CampaignTown.OfSite(cage.Site) : null;
             if (ledger.BookedFor(crimes.Factions.Relations, releaserFaction) is { } a)
-                CrimeSystem.ClearBounty(world, s, c, ledger, a);
+                CrimeSystem.ClearBounty(world, s, c, ledger, a, reason, town);
             if (cage is not null && ledger.BookedFor(crimes.Factions.Relations, cage.Owner) is { } b)
-                CrimeSystem.ClearBounty(world, s, c, ledger, b);
+                CrimeSystem.ClearBounty(world, s, c, ledger, b, reason, town);
         }
 
         Clear(c);
@@ -2259,6 +2297,7 @@ public sealed partial class FixtureRegistry
         if (c.InWhat is { } id && Find(id)?.Lock is { EffectivelyLocked: true }) return false;
 
         LeaveCage(world, s, c, true, crimes);
+        NoteHeld(world, prisoner, HeldCause.GotOut, CharacterId.None);
         return true;
     }
 
@@ -2275,6 +2314,7 @@ public sealed partial class FixtureRegistry
         if (!table.TryResolveNext(prisoner, out int s) || table.Cold(s) is not { IsImprisoned: true } c) return false;
 
         LeaveCage(world, s, c, false, crimes);
+        NoteHeld(world, prisoner, HeldCause.Bailed, CharacterId.None);
         return true;
     }
 
@@ -2572,6 +2612,34 @@ public sealed partial class FixtureRegistry
         3 => (int)(ExSlaveHours - (world.GameHours - c.SlaveSince)),
         _ => 0,
     };
+
+    /// <summary>
+    /// Notes how <paramref name="who"/>'s hold changed this tick, for its held-state notice (<see cref="HeldStateChange.Cause"/>).
+    /// </summary>
+    internal void NoteHeld(World world, CharacterId who, HeldCause cause, CharacterId by) => _heldHow[who] = (cause, by, world.Tick);
+
+    /// <summary>
+    /// How <paramref name="who"/>'s hold changed, noted this tick or the one before (<paramref name="tick"/>), and forgets it; other entries that old
+    /// are dropped. <see cref="HeldCause.Other"/> and none when nothing was noted.
+    /// </summary>
+    internal (HeldCause Cause, CharacterId By) TakeHeld(CharacterId who, long tick)
+    {
+        bool found = _heldHow.Remove(who, out var f) && f.Tick >= tick - 1;
+        if (_heldHow.Count > 0) PruneHeld(tick);
+
+        return found ? (f.Cause, f.By) : (HeldCause.Other, CharacterId.None);
+    }
+
+    /// <summary>
+    /// Drops noted ends older than the tick before <paramref name="tick"/> (characters no notice read).
+    /// </summary>
+    void PruneHeld(long tick)
+    {
+        foreach (var (id, f) in _heldHow.ToArray())
+        {
+            if (f.Tick < tick - 1) _heldHow.Remove(id);
+        }
+    }
 
     /// <summary>
     /// Clears a character's hold: in nothing, no sentence, not kidnapped.

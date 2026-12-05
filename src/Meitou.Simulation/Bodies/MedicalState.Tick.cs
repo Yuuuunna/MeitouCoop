@@ -281,9 +281,9 @@ public sealed partial class MedicalState
         if (Dead) return;
         LegCollapse(events);   // after the blood rule, as after a blow: the posture's 3 s is the timer a leg going down leaves
 
-        // Not while being eaten: a vampiric meal drains the hunger level to -0.5 before it kills (whether the original's own update lets it pass 0 is
-        // Unknown).
-        if (!ctx.PauseHunger && Hunger <= 0 && EatenCountdown <= 0)
+        // Hunger below 0 kills, a strict test as the blood one (FUN_140652000 at 140652490, Verified disassembly). Not while being eaten: a vampiric
+        // meal drains the hunger level to -0.5 before it kills (whether the original's own update lets it pass 0 is Unknown).
+        if (!ctx.PauseHunger && Hunger < 0 && EatenCountdown <= 0)
         {
             Die(DeathCause.Starvation, events);
             return;
@@ -336,9 +336,9 @@ public sealed partial class MedicalState
         // R: M / 100 x the organic or robotic rate; a stump's is twice the organic rate, without M / 100.
         float r = p.Limb == LimbState.Stump ? rates.Organic * 2 : m / 100 * (isRobotic ? rates.Robotic : rates.Organic);
 
-        // The hit-focus multiplier decays towards 1 while the flesh is not negative, and is reset once it is.
-        if (p.Flesh < 0) p.HitMult = 1;
-        else if (p.HitMult > 1) p.HitMult = MathF.Max(1, p.HitMult - 0.01f * dtb);
+        // The hit-focus multiplier (FUN_14064f5c0, Verified decompile): only while above 1, it falls 0.01 a second (no floor) while the flesh is not
+        // negative, and is reset to 1 once it is. A part a blow left at 0 (flesh gone) stays out of the hit roll even after it heals.
+        if (p.HitMult > 1) p.HitMult = p.Flesh < 0 ? 1 : p.HitMult - 0.01f * dtb;
 
         // Self healing (the race's): untreated damage becomes treated at 0.4 of the heal speed, in place of degenerating.
         if (p.SelfHealing && rates.Conscious && p.Flesh - p.Stun < m - p.Bandage)
@@ -518,7 +518,20 @@ public sealed partial class MedicalState
         if (Fed <= 0)
         {
             float situation = HungerSituationFactor(c, ctx.Resting || Unconscious, ctx.Still, ctx.Idle, ctx.EncumbranceFactor, ctx.UseHungerRate);
-            Hunger -= hours / t * NeedRateFilters.Hunger(ctx, ctx.Race.HungerRate * situation);
+            float drain = hours / t * NeedRateFilters.Hunger(ctx, ctx.Race.HungerRate * situation);
+
+            if (ctx.HoldHungerFloor && ctx.HungerFloor > MedicalContext.NoHungerFloor && Hunger >= ctx.HungerFloor && drain > 0)
+            {
+                if (Hunger > ctx.HungerFloor)
+                {
+                    ApplyHungerDrain(drain);
+                    if (Hunger < ctx.HungerFloor) Hunger = ctx.HungerFloor;
+                }
+            }
+            else
+            {
+                ApplyHungerDrain(drain);
+            }
         }
         else
         {
@@ -526,6 +539,32 @@ public sealed partial class MedicalState
             Fed -= moved;
             Hunger += moved;
         }
+    }
+
+    /// <summary>
+    /// Subtracts one tick's hunger <paramref name="drain"/> without stalling when <paramref name="drain"/> is smaller than half a float32 ULP at the
+    /// current <see cref="Hunger"/> (e.g. <see cref="BodyOptions.HungerTime"/> at 8 with a resting Hive character): sub-ULP steps accumulate in
+    /// <see cref="_hungerDrain"/> and carry the rounding residual forward once a step crosses a ULP, while normal steps stay identical to a plain
+    /// float32 subtraction.
+    /// </summary>
+    void ApplyHungerDrain(float drain)
+    {
+        if (drain <= 0)
+        {
+            if (drain < 0) Hunger -= drain;
+            return;
+        }
+
+        float total = _hungerDrain + drain;
+        float next = _hunger - total;
+        if (next == _hunger)
+        {
+            _hungerDrain = total;
+            return;
+        }
+
+        if (_hungerDrain != 0) _hungerDrain = total - (_hunger - next);
+        _hunger = next;
     }
 
     /// <summary>

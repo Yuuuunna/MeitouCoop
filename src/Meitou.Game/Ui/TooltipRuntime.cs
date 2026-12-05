@@ -537,6 +537,10 @@ sealed class TooltipRuntime(PlayerInterface player)
         "Collecting" => "Rain is being collected.",
         "Not Raining" => "It is not raining. Nothing to collect.",
         "Normal" => "Building is in good condition.",
+        "Reloading..." => "Turret is currently reloading.",
+        "Unused" => "Nobody is manning this turret.",
+        "Tracking" => "Gunner is tracking a target, about to take a shot.",
+        "Ready" => "Turret is ready to fire.",
         "Under construction" => "This machine is currently under construction.",
         "Broken" => "This machine has broken down as a result of damage. Send one of your engineers to repair it.",
         "Output full" when machine?.Farm is not null => "The output is full. Empty out the items and put them in a storage box or something.",
@@ -790,6 +794,10 @@ sealed class TooltipRuntime(PlayerInterface player)
 
             var tip = UiTooltips.RowProperties(rows, "fixed");
             foreach (string name in BountyWidgets) b.Properties[name] = b.Properties.TryGetValue(name, out var existing) ? Merged(existing, tip) : tip;
+        }
+        else if (player.Lead() is { } other && player.ModOwnStatus(other) is { Tooltip: { } modTip })
+        {
+            foreach (string name in BountyWidgets) Add(name, modTip);
         }
 
         if (player.BuildingSelection.BuildingFocus() is { } focus)
@@ -1448,12 +1456,14 @@ sealed class TooltipRuntime(PlayerInterface player)
 
         string I(float v) => ((int)v).ToString(CultureInfo.InvariantCulture);
 
+        var unit = player.SpeedUnit;
+
         lines.Add(new("Crossbow class", "", TooltipTone.Main));
         lines.Add(Row("Damage:", I(gun.PierceMin) + "-" + I(gun.PierceMax), TooltipTone.Main));
         lines.Add(Row("Accuracy deviation:", Fixed2(gun.AccuracyDeviation) + " degrees", TooltipTone.Main));
         lines.Add(Row("Reload time:", Fixed2(gun.ReloadMin) + "-" + Fixed2(gun.ReloadMax) + "s", TooltipTone.Main));
-        lines.Add(Row("Range:", I(gun.Range * 0.1f) + "m", TooltipTone.Main));
-        lines.Add(Row("Velocity:", I(gun.ShotSpeed * 0.23f) + "m/s", TooltipTone.Main));
+        lines.Add(Row("Range:", WeaponUnits.Compact((int)WeaponUnits.Of(gun.Range, unit), unit), TooltipTone.Main));
+        lines.Add(Row("Velocity:", WeaponUnits.VelocityText((int)WeaponUnits.Velocity(gun.ShotSpeed * 0.23f, unit), unit), TooltipTone.Main));
         lines.Add(Row("Blood loss:", Fixed2(bow.BleedMult) + "x", TooltipTone.Main));
         lines.Add(Row("Required skill:", bow.AccuracyPerfectSkill.ToString(CultureInfo.InvariantCulture), TooltipTone.Main));
         lines.Add(new("---------------", "", TooltipTone.Grey));

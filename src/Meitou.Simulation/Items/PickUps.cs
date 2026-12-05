@@ -52,7 +52,7 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
             walker.Shackles = null;
             (walker.PickingUpItem, walker.FetchingFood) = (item, false);
             if (request.Task == CharacterTask.GoTo)
-                MovementSystem.GoToFloor(world, slot, MovementSystem.FloorApproach(world, request.Point), walker.RunSpeed);
+                MovementSystem.GoToFloor(world, slot, MovementSystem.FloorApproach(world, request.Point), MoveStart.Start(walker));
             return;
         }
         if (world.Fixtures.Find(request.Site!) is not { } fixture) return;
@@ -81,7 +81,7 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
         player.OpeningContainer = request.Site;
         player.ContainerWalker = table.IdOf(slot);
         if (request.Task == CharacterTask.GoTo)
-            MovementSystem.GoToFloor(world, slot, request.Point, walker.RunSpeed);
+            MovementSystem.GoToFloor(world, slot, request.Point, MoveStart.Start(walker));
         else ContainerAccess.ContainerWorker(world, player);
     }
 

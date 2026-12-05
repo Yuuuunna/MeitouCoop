@@ -27,14 +27,24 @@ internal sealed class RagdollGround : IDisposable
     /// </summary>
     readonly Dictionary<(int, int), HeightWindow> _blocks = [];
     /// <summary>
-    /// Opens the heightmap of <paramref name = "install"/>; <paramref name = "terrainHeight"/> stands in where it cannot be opened.
+    /// The terrain patches the blocks were read under (docs/game/terrain-patches.md); null before the first look.
     /// </summary>
-    public RagdollGround(GameInstall install, Func<float, float, float> terrainHeight)
+    TerrainPatches? _patches;
+
+    /// <summary>
+    /// The counter behind <see cref="Generation"/>.
+    /// </summary>
+    int _generation;
+
+    /// <summary>
+    /// Opens the heightmap of <paramref name="install"/>; <paramref name="terrainHeight"/> stands in where it cannot be opened.
+    /// </summary>
+    public RagdollGround(GameInstall install, Func<float, float, float> terrainHeight, TerrainEditLayer? terrainLayer = null)
     {
         _terrain = terrainHeight;
         try
         {
-            _map = TerrainHeightmap.Open(install);
+            _map = TerrainHeightmap.Open(TerrainHeightmap.PathOf(install), terrainLayer ?? TerrainEditLayer.Shared);
         }
         catch (Exception e)when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -49,9 +59,10 @@ internal sealed class RagdollGround : IDisposable
     /// </summary>
     public float HeightAt(float x, float z)
     {
-        if (_map is null)
-            return _terrain(x, z);
-        var(column, row) = WorldLayout.ToSample(x, z);
+        if (_map is null) return _terrain(x, z);
+
+        FollowPatches();
+        var (column, row) = WorldLayout.ToSample(x, z);
         int bx = (int)Math.Floor(column / BlockSamples);
         int bz = (int)Math.Floor(row / BlockSamples);
         if (!_blocks.TryGetValue((bx, bz), out var block))
@@ -63,6 +74,36 @@ internal sealed class RagdollGround : IDisposable
         }
 
         return block.TryHeightAt(x, z, out float height) ? height : _terrain(x, z);
+    }
+
+    /// <summary>
+    /// Changes whenever the terrain patches in force changed (docs/game/terrain-patches.md): ground built from an older one is built again. Called from
+    /// the simulation thread only.
+    /// </summary>
+    public int Generation
+    {
+        get
+        {
+            FollowPatches();
+            return _generation;
+        }
+    }
+
+    /// <summary>
+    /// Drops the blocks read under other terrain patches than those now in force, and counts the change.
+    /// </summary>
+    void FollowPatches()
+    {
+        var current = _map?.Edits?.Current;
+        if (current is null || ReferenceEquals(current, _patches)) return;
+
+        if (_patches is not null)
+        {
+            _blocks.Clear();
+            _generation++;
+        }
+
+        _patches = current;
     }
 
     /// <summary>

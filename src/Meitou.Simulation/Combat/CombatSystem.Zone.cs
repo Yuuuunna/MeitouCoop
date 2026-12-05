@@ -248,7 +248,7 @@ public sealed partial class CombatSystem
         float r = CombatTuning.Footprint(cold);
         float length = cold.Fighter!.WeaponLength;
         float yaw = s.ManualSwing ? ManualSwingYaw(world, i, cold) : prev[i].Yaw;
-        var forward = new Vector2(MathF.Sin(yaw), MathF.Cos(yaw));
+        var forward = new Vector2(StrictMathF.Sin(yaw), StrictMathF.Cos(yaw));
         float moved = cold.DirectMotion is { Active: true, IgnoreSwingDrift: true } ? 0 : Vector3.Distance(p, s.AttackFrom);
         float ahead = (length * 0.25f + r + MathF.Max(-1, tech.AttackDistance - moved)) * scale;
         bool sweep = tech.DirectionOf(blow) is 2 or 3;   // CUT_LEFT, CUT_RIGHT

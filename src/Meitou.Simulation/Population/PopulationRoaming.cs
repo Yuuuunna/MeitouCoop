@@ -159,6 +159,7 @@ public sealed partial class PopulationSystem
         {
             for (int i = job * MoversPerJob, end = Math.Min(_movers.Count, i + MoversPerJob); i < end; i++) StepOffscreen(world, _movers[i], dt);
         });
+        FollowMasters(world, dt);
         foreach (var p in _platoonBuffer)
         {
             if (p.Held) StepModHold(world, p);
@@ -208,7 +209,8 @@ public sealed partial class PopulationSystem
     /// (<see cref="KeepWild"/> for a save's wild one, else <see cref="KeepRoamers"/>) keep the rest, and a code mod's spawn is always kept
     /// (<see cref="Platoon.ModSpawned"/>; engine API).
     /// </summary>
-    bool Kept(Platoon p) => OriginalKeeps(p) || !p.Dead && (p.ModSpawned || !p.ReplacedHome && (p.Wild ? KeepWild : KeepRoamers));
+    bool Kept(Platoon p) =>
+        OriginalKeeps(p) || !p.Dead && (p.ModSpawned || !p.ReplacedHome && (p.Wild || p.SlaveCreated && p.Origin < 0 ? KeepWild : KeepRoamers));
 
     /// <summary>
     /// <see cref="Kept(Platoon)"/>, or a code mod's veto keeps the loaded platoon as it leaves the world
@@ -275,7 +277,7 @@ public sealed partial class PopulationSystem
     {
         // a wild one stays where it was; a campaign moves its own; a hired squad follows its employer; a town's own saved squad stays where it was
         if (p.Wild || p.Campaign is not null) return;
-        if (FollowEmployer(world, p, dt) || p.Pinned) return;
+        if (FollowEmployer(world, p, dt) || p.Pinned || p.MasterPlatoon >= 0) return;
 
         // GOHOME only issues a goto (FUN_1407ee790, Verified): the mover's speed is reset to 0 each step and only the platoon-handle branch (meaning
         // Unknown, none in Meitou) sets 55, so it stands still.
@@ -322,6 +324,81 @@ public sealed partial class PopulationSystem
 
         Travel(p, goal, StandInSpeed(p, d) * dt);
     }
+
+    /// <summary>
+    /// Distance within which a non-pinned slave stand-in stops behind its master platoon off screen.
+    /// </summary>
+    const float FollowMasterGap = 30;
+
+    /// <summary>
+    /// Moves each non-pinned roaming slave stand-in straight toward its master platoon's position so a master patrol and its slaves reunite when
+    /// activated again (serial: reads the master platoon's updated position). Clears <see cref="Platoon.MasterPlatoon"/> once the master is gone or
+    /// no living slave in the platoon still obeys it.
+    /// </summary>
+    void FollowMasters(World world, float dt)
+    {
+        foreach (var sp in _platoonBuffer)
+        {
+            if (sp.MasterPlatoon < 0 || world.Platoons.Find(sp.Id) is null) continue;
+
+            var master = world.Platoons.Find(sp.MasterPlatoon);
+            if (master is null || master.Dead || !ServesMaster(world, sp, master))
+            {
+                sp.MasterPlatoon = -1;
+                continue;
+            }
+
+            if (sp.State != PlatoonState.Unloaded || sp.Pinned || sp.Held || StandsStill(world, sp)) continue;
+
+            var to = master.Position - sp.Position;
+            float d = to.Length();
+            if (d <= FollowMasterGap) continue;
+
+            float move = MathF.Min(StandInSpeedCap * dt, d - FollowMasterGap);
+            sp.Position += to / d * move;
+        }
+    }
+
+    /// <summary>
+    /// Whether slave platoon <paramref name="sp"/> still holds a living member obeying <paramref name="master"/>. Returns true while
+    /// <paramref name="master"/> is mid-activation so the link survives the async transition.
+    /// </summary>
+    static bool ServesMaster(World world, Platoon sp, Platoon master)
+    {
+        if (master.State == PlatoonState.Activating) return true;
+
+        int masterSquad = MasterSquadId(master);
+        if (masterSquad < 0) return false;
+
+        if (sp.State == PlatoonState.Loaded && world.Squads.Find(sp.SquadId) is { } squad)
+        {
+            var table = world.Characters;
+            foreach (var m in squad.Members)
+            {
+                if (Living(world, m) && table.Cold(m.Slot) is { SlaveState: 1 } c && c.SlaveMaster == masterSquad) return true;
+            }
+
+            return false;
+        }
+
+        if (sp.Stored is { } stored)
+        {
+            foreach (var m in stored.Members)
+            {
+                if (m.Cold is { SlaveState: 1, Medical.Dead: not true } c && c.SlaveMaster == masterSquad) return true;
+            }
+
+            return false;
+        }
+
+        return sp.Saved is { } saved && saved.Members.Any(m => !m.Dead && !m.Gone);
+    }
+
+    /// <summary>
+    /// The squad id currently representing <paramref name="master"/> (-1 when none is known).
+    /// </summary>
+    static int MasterSquadId(Platoon master) =>
+        master.State == PlatoonState.Loaded ? master.SquadId : master.Stored?.SquadId ?? master.Saved?.SquadId ?? -1;
 
     /// <summary>
     /// A hired squad's stand-in (<see cref="PlatoonContracts.EmployerGoal"/>) on toward its employer (gone from the world: its contract's mission
@@ -629,7 +706,9 @@ public sealed partial class PopulationSystem
 
     /// <summary>
     /// A platoon with no member left (wiped out, removed, or all split off): the pool is free to make another (a saved platoon's characters are
-    /// marked, for the next save).
+    /// marked, for the next save). A saved one none of whose characters is left, and that does not regenerate, is declared dead as the original's
+    /// <c>declareDead</c> does with a platoon of no living member, so a save leaves its record out: written with no characters, it was made afresh
+    /// from its template at the next load: a recruited captive's old squad stood at the cage.
     /// </summary>
     void RemoveWiped(World world, Platoon p, Squad? squad)
     {
@@ -637,6 +716,7 @@ public sealed partial class PopulationSystem
         {
             if (p.Stored is null) Saving.SavedCharacters.Store(world, gone, p.Position, leavingWorld: false);
             gone.PlatoonId = -1;
+            if (!Regenerates(p) && gone.Members.All(m => m.Gone)) gone.Despawned = true;
         }
 
         if (squad is not null) { world.Squads.Remove(squad.Id); ForgetSquad(squad.Id); }
@@ -1272,6 +1352,11 @@ public sealed partial class PopulationSystem
         p.State = PlatoonState.Loaded;
         p.SquadId = squad.Id;
         p.UnloadAtTick = -1;
+        if (b.Squad is { } made && p.Stored is null && (uint)p.Origin < (uint)_data.Sites.Count)
+        {
+            var originSite = _data.Sites[p.Origin];
+            MakeSlavesForPlatoon(world, made, squad, p, originSite, originSite.Town.SizeRadius * originSite.Town.TownRadiusMult);
+        }
     }
 
     /// <summary>
@@ -1381,12 +1466,13 @@ public sealed partial class PopulationSystem
     /// <summary>
     /// The members of a town's roaming pool: the characters of the platoons it made that are still in it.
     /// </summary>
-    static int PoolMembers(World world, int siteIndex)
+    int PoolMembers(World world, int siteIndex)
     {
         int members = 0;
 
-        // a town's own saved squads are not its roaming ones, nor campaign squads; a dead one is out of the pool
-        foreach (var p in world.Platoons.All) if (p.Origin == siteIndex && !p.Pinned && p.Campaign is null && !p.Dead) members += p.Size;
+        // a town's own saved squads and slave platoons are not its roaming pool, nor campaign squads; a dead one is out of the pool
+        foreach (var p in world.Platoons.All)
+            if (p.Origin == siteIndex && !p.Pinned && p.Campaign is null && !p.Dead && PoolOf(p) == 2) members += p.Size;
         return members;
     }
 
@@ -1908,7 +1994,7 @@ public sealed partial class PopulationSystem
             ulong distanceKey = Rng.Hash(world.Seed, key, RngPurpose.Spawn, SeedSalts.ModPlatoonPlace + (ulong)(2 * k + 1));
             float angle = Rng.Float(angleKey) * MathF.Tau;
             float distance = inner + Rng.Float(distanceKey) * (outer - inner);
-            var spot = around + distance * new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+            var spot = around + distance * new Vector2(StrictMathF.Cos(angle), StrictMathF.Sin(angle));
             if (world.Walkability.IsWalkable(spot.X, spot.Y)) return spot;
         }
 

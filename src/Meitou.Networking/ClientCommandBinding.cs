@@ -210,6 +210,11 @@ public static class ClientCommandBinding
             },
             _ => intent,
         };
+        if (command is Meitou.Simulation.Factions.SquadShapeCommand { Faction: < 0 } shape
+            && view.Factions.FirstOrDefault(f => f.Squads.Any(s => s.Id == shape.Squad)) is { } squadFaction)
+        {
+            command = shape with { Faction = squadFaction.Faction };
+        }
         if (command is FactionCommand { Faction: < 0 } faction)
         {
             if (activeFaction < 0)

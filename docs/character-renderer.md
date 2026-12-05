@@ -64,8 +64,7 @@ brightest channel, squared): red-orange on human skin, amber on hive chitin, tea
 parts of people (`CharacterShaders.Skin`; not animals; stumps included) whose race has it on, times what vest layers and hair/beard overlays leave
 bare. Per race (`CharacterRenderer.SkinRaces`, settings Graphics > Skin, `meitou.user.json` `skinRaces`: only races changed from the default): every
 person race of the loaded data (RACE records no ANIMAL_CHARACTER uses, mods included) is on unless RACE `is robot`. World and Meitou
-stage (fog distance -3) and the portraits (the plain model, fog distance 0: their fixed key light is near the camera, so the glow stays on the
-shadowed cheek, jaw and neck); the game's stage and icons keep N·L. Lamps too: the character shader defines `LAMP_SKIN`, and
+stage (fog distance -3) and portraits (key light, -6); the game's stage and icons keep N·L. Lamps too: the character shader defines `LAMP_SKIN`, and
 `LampShaders.lampLight` takes each lamp's diffuse from `lampSkinDiffuse` (the same term, per-fragment inputs set in `main`, one normal for the three channels so the lamp shadows' pass can rebuild it, [render-lights](render-lights.md#traced-lamp-shadows)); the specular keeps
 N·L (the `chars2` skin lobe below replaces it). Faithful: push `skinLut` 0, unchanged.
 Limits: the sun shadow is not scattered, so the band past the terminator ends at the shadow edge; no back-lit
@@ -280,18 +279,20 @@ appearance or camera still draws at once. **Observed** (same run, before -> afte
 31 -> 8, p99 55.7 -> 29.9 ms, 66 -> 72 fps (one pair; the simulation's own spikes differ from run to run).
 **Unknown:** a normal map that goes from none to loaded 53 times in the run (the cache unloading and reloading it for the far squad) still redraws its
 cells, one a frame. The original is event-driven too, with no periodic redraw (**Verified**, decompile): `FUN_140787550` sets a 1 s countdown on the character (a new request restarts it), `FUN_140788a00` counts it down by the frame time and draws at most one portrait a frame (`FUN_140414b40`). Requests come from registering a portrait (`FUN_1404139b0`), the whole world's list on a load (`FUN_1405f5d10` -> `FUN_140412870`), an appearance rebuild (`FUN_140539020`), and attaching or removing an item of some kinds only (`FUN_14052e0f0`, `FUN_14052e290`, filter `FUN_14052dff0`), plus `FUN_14052bba0`, `FUN_140538360`, `FUN_1405334d0`. Meitou has neither the delay nor the one-a-frame limit.
+Under the loading warm-up the portraits are requested though the interface is hidden (`GameHost.FillPortraits`): drawn under the cover, their pipelines
+(the studio's 3 + 10 s with a cold NVIDIA cache, #1857) are not made when the screen lifts, and the bar has its pictures. Metal requests them from the first frame.
 
 ### Meitou stage and portraits
 
 `PreviewLook` (set from the world's options every frame): enhanced when Meitou's tone map, grade or
 temporal AA is on. The editor stage (stage light unclamped, fog distance -3, platform included) is
-drawn into RGBA16F at 2x each way with Meitou AA (1x past 16.6 Mpx); each portrait (plain model) alone
+drawn into RGBA16F at 2x each way with Meitou AA (1x past 16.6 Mpx); each portrait is drawn alone
 into a 1024 px RGBA16F square (4x its cell). `PreviewResolve` tone maps each sample, averages by
 coverage (anti-aliased edges on the transparent background), grades and dithers into the 8-bit
 picture. Atlas cells are 256 px apart; enhanced portraits fill them (the original's 128 px were stretched to the
 squad bar's 120-230 px from 1080 to 4K lines and looked soft), faithful ones keep 128 px in the corner. Portraits keep the
-fixed plain light: a still drawn under the live sky would depend on the hour it was drawn. Faithful
-keeps the original's direct 8-bit stage and 128 px plain portraits. Hide hats (Meitou, optional, `HiddenHatLooks`): a look is built again without its hat ARMOUR (`CharacterAppearance.WithoutHat`: hair, beard and the hat's `hide parts` show); On draws it in the world, Portraits only lists it hidden under draw key bit 53 and the portrait requests name that key (both loops).
+original key light when `previewsun` is off. **Verified** in Kenshi's `rtt.compositor`, `deferred.material` and `rtt.hlsl`: `RTT_Portrait` resolves through `Deferred_RTT` with its defaults, a key of RGB (0.7, 0.7, 0.7) towards (1, 1, 2), the irradiance and specular cubes, and exposure 0.5; and in the exe's portrait routine: the character's node sits at the origin unrotated and the camera turns round it. Faithful
+keeps the original's direct 8-bit stage and 128 px key-lit portraits. Hide hats (Meitou, optional, `HiddenHatLooks`): a look is built again without its hat ARMOUR (`CharacterAppearance.WithoutHat`: hair, beard and the hat's `hide parts` show); On draws it in the world, Portraits only lists it hidden under draw key bit 53 and the portrait requests name that key (both loops).
 Studio (`previewsun`, Meitou, on by default; `CharacterRenderer.Studio`): enhanced previews are lit by a fixed sun instead of the key light, the same
 whatever the hour. Per view: the character's depth from the sun into a 2048 px map (an orthographic box round its sphere, the matrix relative to the
 sphere's centre), its depth from the camera, a horizon-based occlusion from that depth (8 directions of 6 steps out to an eighth of the sphere, a fixed

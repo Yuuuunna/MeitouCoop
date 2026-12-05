@@ -38,6 +38,19 @@ public sealed class WorldRenderOptions
     public bool Water { get; set; } = true;
 
     /// <summary>
+    /// Per-instance visibility test when the surface is hidden around an interior (a code mod's, <c>ModFrame.HideSurfaceOutside</c>), or null:
+    /// while set, the main view draws no terrain, foliage, sky, water, reflection or weather particles, skips objects that fail this test (other
+    /// than <see cref="SurfaceHiddenBuilding"/>'s own parts and furniture), and clears to black.
+    /// </summary>
+    public Func<Vector3, float, bool>? SurfaceHiddenOutside { get; set; }
+
+    /// <summary>
+    /// Placement id of the building <see cref="SurfaceHiddenOutside"/> is hiding the surface around, or null: its own parts and furniture stay drawn
+    /// even when a wall's centre lies outside the interior footprint.
+    /// </summary>
+    public string? SurfaceHiddenBuilding { get; set; }
+
+    /// <summary>
     /// The water reflects the mirrored scene (<see cref="ReflectionPass"/>) instead of just the sky colour.
     /// </summary>
     public bool Reflections { get; set; } = true;
@@ -323,9 +336,15 @@ public sealed unsafe class TerrainRenderer : IDisposable
     HeightWindow _fine;
 
     /// <summary>
-    /// The whole-world raw heights.
+    /// The whole-world raw heights; a terrain patch makes a new array (<see cref="PatchCoarse"/>), so a snapshot keeps the one it took.
     /// </summary>
-    readonly ushort[] _coarse;
+    ushort[] _coarse;
+
+    /// <summary>
+    /// Counts the changes of the drawn heights in place (<see cref="GroundChanged"/>): what was made from a snapshot of an older count is made again
+    /// (<see cref="HeightSnapshot.Version"/>).
+    /// </summary>
+    int _heightsVersion;
 
     /// <summary>
     /// The coarse grid's side in samples.
@@ -443,7 +462,81 @@ public sealed unsafe class TerrainRenderer : IDisposable
     /// <summary>
     /// The height sources as they are now, for a worker thread (render thread only: the fine window is swapped there).
     /// </summary>
-    internal HeightSnapshot Snapshot() => new(_coarse, _coarseSize, _fine, _fineBand);
+    internal HeightSnapshot Snapshot() => new(_coarse, _coarseSize, _fine, _fineBand, _heightsVersion);
+
+    /// <summary>
+    /// The whole-world raw heights as they are drawn now (<see cref="PatchCoarse"/> replaces them).
+    /// </summary>
+    public ushort[] Coarse => _coarse;
+
+    /// <summary>
+    /// The side of <see cref="Coarse"/> in samples.
+    /// </summary>
+    public int CoarseSize => _coarseSize;
+
+    /// <summary>
+    /// Puts terrain patches' heights (docs/game/terrain-patches.md) into the whole-world grid: each of <paramref name="areas"/> (full-resolution
+    /// windows of the changed rectangles) gives the coarse samples it holds, written into a new array and the coarse texture, and widens the bounds by
+    /// its <paramref name="bounds"/>.
+    /// </summary>
+    internal void PatchCoarse(IReadOnlyList<HeightWindow> areas, IReadOnlyList<TerrainHeightBounds.Patch> bounds)
+    {
+        int step = (WorldLayout.HeightmapSize - 1) / (_coarseSize - 1);
+        var coarse = (ushort[])_coarse.Clone();
+        using (var batch = _gpu.Uploads.Begin())
+        {
+            for (int k = 0; k < areas.Count; k++)
+            {
+                _bounds.Apply(bounds[k]);
+                if (CoarseSamples(areas[k], step, coarse) is not { } part) continue;
+
+                batch.Write(_coarseTexture.Texture, 0, 0, Rect(part.Column, part.Row, part.Columns, part.Raw.Length / part.Columns),
+                    System.Runtime.InteropServices.MemoryMarshal.AsBytes(part.Raw.AsSpan()));
+            }
+        }
+
+        _coarse = coarse;
+    }
+
+    /// <summary>
+    /// Copies the coarse grid's samples that <paramref name="area"/> (a full-resolution window) holds into <paramref name="coarse"/>: their first
+    /// column and row in the grid, the columns, and the samples row-major; null when it holds none.
+    /// </summary>
+    (int Column, int Row, int Columns, ushort[] Raw)? CoarseSamples(HeightWindow area, int step, ushort[] coarse)
+    {
+        int i0 = (area.Column0 + step - 1) / step, i1 = (area.Column0 + area.Columns - 1) / step;
+        int j0 = (area.Row0 + step - 1) / step, j1 = (area.Row0 + area.Rows - 1) / step;
+        if (i1 < i0 || j1 < j0) return null;
+
+        int columns = i1 - i0 + 1;
+        var raw = new ushort[columns * (j1 - j0 + 1)];
+        for (int j = j0; j <= j1; j++)
+        {
+            for (int i = i0; i <= i1; i++)
+            {
+                ushort sample = area.Raw[(j * step - area.Row0) * area.Columns + i * step - area.Column0];
+                raw[(j - j0) * columns + i - i0] = sample;
+                coarse[j * _coarseSize + i] = sample;
+            }
+        }
+
+        return (i0, j0, columns, raw);
+    }
+
+    /// <summary>
+    /// The drawn heights over heightmap <paramref name="rectangles"/> (ends excluded) changed (a terrain patch, docs/game/terrain-patches.md): the
+    /// material baked from them there is baked again, and what was made from an older snapshot is made again (<see cref="HeightSnapshot.Version"/>).
+    /// </summary>
+    internal void GroundChanged(IReadOnlyList<(int Column0, int Row0, int Column1, int Row1)> rectangles)
+    {
+        _heightsVersion++;
+        foreach (var (column0, row0, column1, row1) in rectangles)
+        {
+            var (x0, z0) = WorldLayout.FromSample(column0 - 1, row0 - 1);
+            var (x1, z1) = WorldLayout.FromSample(column1, row1);
+            _materialCache.GroundChanged(new Vector4((float)x0, (float)z0, (float)x1, (float)z1));
+        }
+    }
 
     /// <summary>
     /// Draws <paramref name="next"/>'s window from now on and widens the bounds by its patch (once).
@@ -712,6 +805,11 @@ public sealed unsafe class TerrainRenderer : IDisposable
     int _reliefCount, _cutReliefCount;
 
     /// <summary>
+    /// Where the relief patches meet plain ones (<see cref="MarkSeams"/>).
+    /// </summary>
+    readonly PatchSeams _seams = new();
+
+    /// <summary>
     /// The nodes' sort keys (squared distance to the eye).
     /// </summary>
     double[] _nodeKeys = [];
@@ -793,6 +891,13 @@ public sealed unsafe class TerrainRenderer : IDisposable
     /// The blood on the ground the patches lay over their albedo (docs/game/blood-decals.md; null: none). The host records it before the scene.
     /// </summary>
     public TerrainDecalRenderer? Decals { get; set; }
+
+    /// <summary>
+    /// Updates the frame matrices used by <see cref="DrawMeshes"/> when terrain patches are skipped (for example while the surface is hidden around
+    /// an underground view).
+    /// </summary>
+    internal void PrepareFrame(Matrix4x4 viewProjection, Vector3 eye, WorldRenderOptions options, WorldLighting light, Matrix4x4? relative = null) =>
+        _frame = new Frame(viewProjection, eye, options, light, relative);
 
     /// <summary>
     /// Draws the terrain; nodes whose highest point is under <paramref name="cullBelow"/> are skipped (the reflection pass clips everything below the
@@ -990,6 +1095,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
         cmd.BeginRendering(targets.Rendering);
         var state = DrawState.SceneDepth(targets.Formats, DrawState.Rgb) with { DepthTest = false, DepthWrite = false, Cull = CullMode.None };
         state.Record(cmd, targets);
+        PrepareResolveParts(state, targets.Formats);
         cmd.SetViewport(new PixelViewport(0, 0, targets.Width, targets.Height));
         foreach (var part in parts)
         {
@@ -1047,21 +1153,47 @@ public sealed unsafe class TerrainRenderer : IDisposable
     }
 
     /// <summary>
-    /// One triangle over the picture with <paramref name="p"/> (its pipeline for <paramref name="formats"/> made the first time), bound to the frame
-    /// and the terrain's constants.
+    /// Makes the programs and pipelines of every part the resolve can shade with the colour set in use, not only this view's: which parts a frame
+    /// draws follows the camera's pitch and zoom (<see cref="Resolve"/>), and each one made the first time a turn needed it held that frame for
+    /// seconds with a cold driver cache (#1857). The first resolve, under the loading screen, makes them all.
+    /// </summary>
+    void PrepareResolveParts(DrawState state, AttachmentFormats formats)
+    {
+        bool march = _programs.ColourKey.March;
+        bool reliefRead = march && ReliefTargets is not null;
+
+        // The relief pass runs before any part that marches.
+        if (march && ReliefTargets is { } relief)
+            ResolvePipeline(_programs.ReliefProgram(), DrawState.For(relief.Formats, false), relief.Formats, "terrain relief pass");
+
+        ResolvePipeline(_programs.ResolveProgram(NormalMapsOn, TerrainShaders.ResolvePart.Whole, reliefRead), state, formats, "terrain resolve");
+        if (!march || !TerrainResolveSplit.Enabled) return;
+
+        ResolvePipeline(_programs.ResolveProgram(NormalMapsOn, TerrainShaders.ResolvePart.Far), state, formats, "terrain resolve");
+        ResolvePipeline(_programs.ResolveProgram(NormalMapsOn, TerrainShaders.ResolvePart.Near, reliefRead), state, formats, "terrain resolve");
+    }
+
+    /// <summary>
+    /// One triangle over the picture with <paramref name="p"/>, bound to the frame and the terrain's constants.
     /// </summary>
     void DrawOverPicture(IGpuCommandList cmd, TerrainProgram p, DrawState state, AttachmentFormats formats, in FrameBinding binding,
         (GpuSet Set, uint Offset) constants, string name)
     {
-        if (!_resolvePipelines.TryGetValue((p.P, formats), out var pipeline))
-        {
-            var desc = state.Pipeline(p.P, new VertexLayout(), PrimitiveType.Triangles, formats, name);
-            _resolvePipelines[(p.P, formats)] = pipeline = _gpu.Pipelines.Get(desc);
-        }
-        cmd.BindPipeline(pipeline);
+        cmd.BindPipeline(ResolvePipeline(p, state, formats, name));
         NativeFrame.Record(cmd, p.P, in binding);
         cmd.BindSets(p.P, TerrainShaders.ConstantsSet, new ReadOnlySpan<GpuSet>(in constants.Set), new ReadOnlySpan<uint>(in constants.Offset));
         cmd.Draw(3, 1);
+    }
+
+    /// <summary>
+    /// The pipeline of a program drawn over the picture (<see cref="DrawOverPicture"/>) for <paramref name="formats"/>, made the first time.
+    /// </summary>
+    GpuPipeline ResolvePipeline(TerrainProgram p, DrawState state, AttachmentFormats formats, string name)
+    {
+        if (_resolvePipelines.TryGetValue((p.P, formats), out var pipeline)) return pipeline;
+
+        var desc = state.Pipeline(p.P, new VertexLayout(), PrimitiveType.Triangles, formats, name);
+        return _resolvePipelines[(p.P, formats)] = _gpu.Pipelines.Get(desc);
     }
 
     /// <summary>
@@ -1199,18 +1331,96 @@ public sealed unsafe class TerrainRenderer : IDisposable
     /// <summary>
     /// Moves the plain and the cut patches whose square comes within <see cref="GroundRelief.TessellatedRadius"/> of the eye (horizontally) into
     /// <see cref="_reliefDraws"/> and <see cref="_cutReliefDraws"/>, drawn by the tessellated programs: the main view only, with the displacement on.
-    /// The displacement and the split are nil beyond its end, so these patches meet the plain ones on unraised, unsplit edges.
+    /// When steep cliffside relief is active, steeper patches beyond <see cref="GroundRelief.TessellatedRadius"/> and within
+    /// <see cref="GroundRelief.CliffDisplaceDistance"/> are promoted too; flat valley patches stay plain.
     /// </summary>
     void SplitRelief(bool secondary, WorldRenderOptions options)
     {
         (_reliefCount, _cutReliefCount) = (0, 0);
-        if (secondary || _programs.PatchColourTess is null || !GroundRelief.DisplaceActive && GroundRelief.RefinePixels <= 0 || options.Wireframe != 0
+        if (secondary || _programs.PatchColourTess is null || !GroundRelief.DisplaceActive || options.Wireframe != 0
             || !options.Textures || _textures is not { HasBiomes: true })
             return;
-        float r2 = GroundRelief.TessellatedRadius >= float.MaxValue ? float.MaxValue
-            : GroundRelief.TessellatedRadius * GroundRelief.TessellatedRadius;
+        float r2 = GroundRelief.TessellatedRadius * GroundRelief.TessellatedRadius;
         _plainCount = SplitNear(_patchDraws, _plainCount, ref _reliefDraws, ref _reliefCount, _frame.Eye, r2);
         _cutCount = SplitNear(_cutDraws, _cutCount, ref _cutReliefDraws, ref _cutReliefCount, _frame.Eye, r2);
+
+        bool cliffActive = GroundRelief.DisplaceActive && (GroundRelief.CliffDisplaceDepth > 0 || GroundRelief.CliffRidgeRefinePixels > 0)
+            && GroundRelief.CliffDisplaceDistance > 0;
+        if (!cliffActive) return;
+
+        PromoteSteep(r2);
+        MarkSeams();
+    }
+
+    /// <summary>
+    /// Moves the steep plain and cut patches within <see cref="GroundRelief.CliffDisplaceDistance"/> (beyond the near ones' squared radius
+    /// <paramref name="r2"/>) onto the tessellated path (<see cref="SplitSteep"/>).
+    /// </summary>
+    void PromoteSteep(float r2)
+    {
+        float cliffRadius = GroundRelief.CliffDisplaceDistance + 10;
+        float cliffR2 = cliffRadius * cliffRadius;
+        if (cliffR2 <= r2) return;
+
+        float minRatio = MathF.Max(GroundRelief.CliffPatchRatio, 0);
+        _plainCount = SplitSteep(_patchDraws, _plainCount, ref _reliefDraws, ref _reliefCount, _frame.Eye, cliffR2, minRatio);
+        _cutCount = SplitSteep(_cutDraws, _cutCount, ref _cutReliefDraws, ref _cutReliefCount, _frame.Eye, cliffR2, minRatio);
+    }
+
+    /// <summary>
+    /// Gives each tessellated patch the sides where it meets a plain one (<see cref="PatchSeams"/>), where the steep cliffside relief fades out so
+    /// the two meet without a crack.
+    /// </summary>
+    void MarkSeams()
+    {
+        _seams.Clear();
+        for (int i = 0; i < _plainCount; i++) _seams.AddPlain(_patchDraws[i].Push.Node, _patchDraws[i].Part);
+        for (int i = 0; i < _cutCount; i++) _seams.AddPlain(_cutDraws[i].Push.Node, _cutDraws[i].Part);
+
+        for (int i = 0; i < _reliefCount; i++) _reliefDraws[i].Push.Edges = _seams.Encode(_reliefDraws[i].Push.Node, _reliefDraws[i].Part);
+        for (int i = 0; i < _cutReliefCount; i++)
+            _cutReliefDraws[i].Push.Edges = _seams.Encode(_cutReliefDraws[i].Push.Node, _cutReliefDraws[i].Part);
+    }
+
+    /// <summary>
+    /// Moves the draws of <paramref name="draws"/>[..<paramref name="count"/>] whose square lies within sqrt(<paramref name="r2"/>) of the eye
+    /// (horizontally) and whose precomputed vertical span is at least <paramref name="minRatio"/> of its side into <paramref name="near"/>; returns
+    /// how many stay.
+    /// </summary>
+    int SplitSteep(PatchDraw[] draws, int count, ref PatchDraw[] near, ref int nearCount, Vector3 eye, float r2, float minRatio)
+    {
+        int kept = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var d = draws[i];
+            if (!IsNearSteep(d.Push.Node, eye, r2, minRatio))
+            {
+                draws[kept++] = d;
+                continue;
+            }
+
+            if (nearCount == near.Length) Array.Resize(ref near, near.Length * 2);
+            near[nearCount++] = d;
+        }
+
+        return kept;
+    }
+
+    /// <summary>
+    /// Whether the patch square <paramref name="node"/> (x, z, side) lies within sqrt(<paramref name="r2"/>) of <paramref name="eye"/> horizontally
+    /// and its precomputed vertical span is at least <paramref name="minRatio"/> of its side.
+    /// </summary>
+    bool IsNearSteep(Vector4 node, Vector3 eye, float r2, float minRatio)
+    {
+        float x0 = node.X;
+        float z0 = node.Y;
+        float s = node.Z;
+        float dx = MathF.Max(MathF.Max(x0 - eye.X, eye.X - (x0 + s)), 0);
+        float dz = MathF.Max(MathF.Max(z0 - eye.Z, eye.Z - (z0 + s)), 0);
+        if (dx * dx + dz * dz > r2) return false;
+
+        var (low, high) = _bounds.Range(x0, z0, s);
+        return high - low >= s * minRatio;
     }
 
     /// <summary>
@@ -1590,10 +1800,21 @@ public sealed unsafe class TerrainRenderer : IDisposable
     readonly MaterialCache _materialCache;
 
     /// <summary>
-    /// Bakes what the material cache's levels need this frame round <paramref name="eye"/>, moved towards <paramref name="focus"/> (before the scene,
-    /// outside a pass; <see cref="MaterialCache.Record"/>).
+    /// The sun's direction of the frame being drawn (the relief cache bakes its shade for it).
     /// </summary>
-    public void RecordMaterialCache(Vector3 eye, Vector3 focus) => _materialCache.Record(eye, focus);
+    internal Vector3 SunDirection => _frame.Light.SunDirection;
+
+    /// <summary>
+    /// Bakes the material cache's pages that the view from <paramref name="eye"/> towards <paramref name="focus"/> reads (before the scene, outside a
+    /// pass; <see cref="MaterialCache.Record"/>): its vertical field of view, its aspect and its height in rendered pixels.
+    /// </summary>
+    public void RecordMaterialCache(Vector3 eye, Vector3 focus, float fieldOfView, float aspect, int height) =>
+        _materialCache.Record(eye, focus, fieldOfView, aspect, height);
+
+    /// <summary>
+    /// <see cref="RecordMaterialCache(Vector3, Vector3, float, float, int)"/> for a 50 degree view of 1920 by 1080.
+    /// </summary>
+    public void RecordMaterialCache(Vector3 eye, Vector3 focus) => RecordMaterialCache(eye, focus, 50 * MathF.PI / 180, 16f / 9, 1080);
 
     /// <summary>
     /// The terrain set of the constants chunk <paramref name="buffer"/>, made the first time (the bakes' own constants).
@@ -1658,6 +1879,12 @@ public sealed unsafe class TerrainRenderer : IDisposable
         ? tessellated : p;
 
     /// <summary>
+    /// The shadow-cascade mesh depth program, or its tessellated twin when <see cref="RockSmoothing.ShadowTessellation"/> is also opted in.
+    /// </summary>
+    TerrainProgram SmoothedDepth(TerrainProgram p, TerrainProgram? tessellated) =>
+        RockSmoothing.TessellateActive && RockSmoothing.ShadowTessellation && tessellated is not null ? tessellated : p;
+
+    /// <summary>
     /// The bindless index of a native texture of the terrain's (<see cref="TerrainTexture.Bindless"/>: a new index when its sampler changed), or the
     /// stand-in of <paramref name="kind"/>'s array when there is none.
     /// </summary>
@@ -1719,6 +1946,9 @@ public sealed unsafe class TerrainRenderer : IDisposable
             CellGrid = _lastCellGrid,
             TessDetail = GroundRelief.TessDetail,
             RockRound = RockSmoothing.Roundness,   // the tessellation stages, the casters' too
+            RockDisplace = RockSmoothing.TessellateActive && _programs.MeshColourTess is not null && RockSmoothing.ReliefDepth > 0
+                ? new Vector4(RockSmoothing.ReliefDepth, RockSmoothing.ReliefDistance, RockSmoothing.ReliefDetail, RockSmoothing.ReliefMaxLevel)
+                : Vector4.Zero,
             ReliefQuality = GroundRelief.Quality,
             FieldTiles = _standInUInt,
             Trails = _standIn2D,
@@ -1786,8 +2016,18 @@ public sealed unsafe class TerrainRenderer : IDisposable
         (c.OverlayRelief, c.SelfShadow, c.TargetSlope) = (GroundRelief.OverlayRelief, GroundRelief.SelfShadow, GroundRelief.TargetSlope);
         (c.MaxDepth, c.ScaleFollow,
             c.CliffScale) = (GroundRelief.MaxDepth / GroundRelief.ReferenceDepth, GroundRelief.ScaleFollow, GroundRelief.CliffScale);
-        (c.Refine, c.PixelScale, c.BroadCut) = (patches && _programs.PatchColourTess is not null ? GroundRelief.RefinePixels : 0,
-            options.TerrainPixelScale, GroundRelief.BroadCut);
+        (c.PixelScale, c.BroadCut) = (options.TerrainPixelScale, GroundRelief.BroadCut);
+        bool cliffTess = patches && textured && GroundRelief.DisplaceActive && _programs.PatchColourTess is not null && set.Height is not null;
+        c.CliffDisplace = cliffTess && GroundRelief.CliffDisplaceDepth > 0
+            ? new Vector4(GroundRelief.CliffDisplaceDepth, GroundRelief.CliffDisplaceDistance, GroundRelief.CliffSlopeStart, GroundRelief.CliffDetail)
+            : Vector4.Zero;
+        bool rockTess = !patches && textured && RockSmoothing.TessellateActive && _programs.MeshColourTess is not null
+            && RockSmoothing.ReliefDepth > 0;
+        c.RockDisplace = rockTess
+            ? new Vector4(RockSmoothing.ReliefDepth, RockSmoothing.ReliefDistance, RockSmoothing.ReliefDetail, RockSmoothing.ReliefMaxLevel)
+            : Vector4.Zero;
+        c.CliffExtra = new Vector4(cliffTess ? GroundRelief.CliffRidgeRefinePixels : 0,
+            (cliffTess && GroundRelief.CliffDisplaceDepth > 0) || rockTess ? 1 : 0, 0, 0);
         c.FieldTiles = Index(set.Field, BindlessKind.UintTexture2D, _standInUInt);
         if (patches && textured && t.FieldCount > 0)
             (c.FieldOrigin, c.FieldTile, c.FieldColumns, c.FieldCount) = (t.FieldOrigin, t.FieldTile, t.FieldColumns, t.FieldCount);
@@ -1806,7 +2046,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
     ViewConstants View()
     {
         var light = _frame.Light;
-        return new ViewConstants
+        var view = new ViewConstants
         {
             // The vertex stages project relative to the eye (RenderOrigin): the main view's precise matrix, else translation(eye) × the pass's.
             ViewProjection = RenderOrigin.ViewProjection(_frame.ViewProjection, _frame.Eye, _frame.Relative),
@@ -1815,6 +2055,8 @@ public sealed unsafe class TerrainRenderer : IDisposable
             FogColour = light.FogColour,
             FogDistance = light.FogDistance,
         };
+        if (InteriorCut is { } cut) cut.ApplyHeldGround(ref view);
+        return view;
     }
 
     /// <summary>
@@ -1945,7 +2187,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
         {
             if (!_depthReady) return 0;   // the frame's matrix is the cascade's once DrawDepth has run
             PrepareConstants(material: false, patches: false);
-            var program = Smoothed(_programs.MeshDepth, _programs.MeshDepthTess);
+            var program = SmoothedDepth(_programs.MeshDepth, _programs.MeshDepthTess);
             return DrawIndirect(meshes, rows, rowsOffset, args, argsOffset, program, Depth, "terrain mesh depth");
         }
         bool solidDraw = solid && EarlyDepth.Enabled;
@@ -1973,7 +2215,7 @@ public sealed unsafe class TerrainRenderer : IDisposable
         // The frame's matrix is the cascade's once DrawDepth has run.
         if (!_depthReady || !_meshGroups.Group(meshes, biomes: false, _textures)) return 0;
         PrepareConstants(material: false, patches: false);
-        return DrawGroups(Smoothed(_programs.MeshDepth, _programs.MeshDepthTess), Depth, "terrain mesh depth");
+        return DrawGroups(SmoothedDepth(_programs.MeshDepth, _programs.MeshDepthTess), Depth, "terrain mesh depth");
     }
 
     // One instanced draw per (vertex array, index count, winding) instead of one draw per placement (a draw costs ~4 µs of CPU

@@ -60,6 +60,8 @@ internal static class GameComponentSchema
         F(1075, "OwnedTowns", (WorldSnapshot x) => x.OwnedTowns, (x, v) => x with { OwnedTowns = v }),
         F(1076, "CameraCut", (WorldSnapshot x) => x.CameraCut, (x, v) => x with { CameraCut = v }),
         F(1077, "CarrierFloors", (WorldSnapshot x) => x.CarrierFloors, (x, v) => x with { CarrierFloors = v }),
+        new(1078, "TerrainPatches", (_, x) => TerrainPatchCodec.EncodeSet(x.TerrainPatches),
+            (_, x, bytes) => x with { TerrainPatches = TerrainPatchCodec.DecodeSet(bytes) }),
     ];
     /// <summary>
     /// Independently replicated character values; binary codecs retain their own uncompressed format.

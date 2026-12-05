@@ -85,6 +85,17 @@ public readonly record struct EffectAnchor
     public int ProjectileId { get; init; }
 
     /// <summary>
+    /// A weapon anchor's blade, in [0, <see cref="MaxBlade"/>] (<see cref="OnBlade"/>): 0 the one in the hands, then the held blades a mod's look
+    /// shows elsewhere (a second blade in the other hand), in the look's order.
+    /// </summary>
+    public int Blade { get; init; }
+
+    /// <summary>
+    /// The highest <see cref="Blade"/>.
+    /// </summary>
+    public const int MaxBlade = 3;
+
+    /// <summary>
     /// A factor on the stretch, the anchor's own or <see cref="Stretch"/> (null: 1).
     /// </summary>
     public float? Size { get; init; }
@@ -151,6 +162,12 @@ public readonly record struct EffectAnchor
         new() { Kind = EffectAnchorKind.Projectile, ProjectileId = id, Offset = offset, Turn = turn };
 
     /// <summary>
+    /// This weapon anchor on the character's held blade <paramref name="blade"/> (in [0, <see cref="MaxBlade"/>]) instead of the one in its hands:
+    /// 1 is a second blade a mod draws held elsewhere, e.g. in the other hand. Not there while the character holds no such blade.
+    /// </summary>
+    public EffectAnchor OnBlade(int blade) => this with { Blade = blade };
+
+    /// <summary>
     /// This anchor with its emitters scaled by <paramref name="stretch"/> (in (0, 100]) in place of its own stretch.
     /// </summary>
     public EffectAnchor Scaled(float stretch) => this with { Stretch = stretch };
@@ -188,6 +205,8 @@ public readonly record struct EffectAnchor
         float size = Size ?? 1;
         if (PulseAmount <= 0 || PulseSeconds <= 0) return size;
 
-        return size * (1 + PulseAmount * (float)Math.Sin(2 * Math.PI * seconds / PulseSeconds));
+        double turns = seconds / PulseSeconds;
+        float phase = (float)(turns - Math.Floor(turns));
+        return size * (1 + PulseAmount * StrictMathF.Sin(MathF.Tau * phase));
     }
 }

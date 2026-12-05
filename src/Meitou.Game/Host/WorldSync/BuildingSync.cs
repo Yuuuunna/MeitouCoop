@@ -28,6 +28,11 @@ sealed class BuildingSync(GameHost host)
     /// </summary>
     object? _buildingsWorld;
     /// <summary>
+    /// A world whose navmesh runtime overlay was already seeded before its swap (<see cref="AdoptPreparedNav"/>), so <see cref="ForgetBuildings"/>
+    /// keeps <c>Nav.Runtime</c> intact instead of tearing down and rebuilding it.
+    /// </summary>
+    World? _navPreparedFor;
+    /// <summary>
     /// The snapshot's <see cref="WorldSnapshot.BuildingsRevision"/> and <see cref="WorldSnapshot.NestBuildingsRevision"/> last diffed; -1 diffs the
     /// next snapshot.
     /// </summary>
@@ -63,13 +68,22 @@ sealed class BuildingSync(GameHost host)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal) : [];
 
     /// <summary>
+    /// Marks <paramref name="world"/> as having its navmesh runtime state already seeded before its swap so the first <see cref="UpdateBuildings"/>
+    /// reconciles without clearing <c>Nav.Runtime</c>.
+    /// </summary>
+    internal void AdoptPreparedNav(World world) => _navPreparedFor = world;
+
+    /// <summary>
     /// Once a frame, before the world is drawn.
     /// </summary>
     internal void UpdateBuildings()
     {
+        if (host.ActiveSceneLoad is not null) return;
+
         if (!ReferenceEquals(_buildingsWorld, host.Session.WorldIdentity))
         {
             // A new world (a loaded save, a new game): the old world's sites go, the new one's first snapshot carries all of its own.
+            _navPreparedFor = null;
             ForgetBuildings();
             _buildingsWorld = host.Session.WorldIdentity;
             // The old world's level edits leave the level data, the loaded save's own (if any) are put back.
@@ -90,12 +104,7 @@ sealed class BuildingSync(GameHost host)
             _nestBuildingsRevision = snapshot.NestBuildingsRevision;
         }
         host.CorpseFlies.UpdateCorpseFlies();
-        // A lit building's lamps burn at its power share (granted / demand, 1 for one that draws nothing): dark without supply
-        // (docs/formats/lights.md "When a light is on").
-        if (host.ActiveLamps is { } lamps && _litBuildings.Count > 0)
-            foreach (var m in snapshot.Machines)
-                if (m.Power is { Kind: Simulation.Production.PowerKind.Consumer } pw && _litBuildings.Contains(m.Site))
-                    lamps.SetRuntimePower(m.Site, pw.Demand > 0 ? pw.Granted / pw.Demand : 1);
+        UpdateLampPower(snapshot);
         host.GroundItemSync.UpdateGroundItems(snapshot);
         UpdateDoors();
         UpdateTurretPoses(snapshot);
@@ -107,6 +116,26 @@ sealed class BuildingSync(GameHost host)
             if (!site.Complete && !site.Destroyed) _constructionLook[site.Id] = ConstructionLook(site);
         objects.Construction = _constructionLook.Count == 0 ? null : _constructionLook;
     }
+
+    /// <summary>
+    /// A lit building's lamps burn at its machine's slot 109 (<see cref="LampPower"/>): dark while switched off or without supply
+    /// (docs/formats/lights.md "When a light is on").
+    /// </summary>
+    void UpdateLampPower(WorldSnapshot snapshot)
+    {
+        if (host.ActiveLamps is not { } lamps || _litBuildings.Count == 0) return;
+
+        foreach (var m in snapshot.Machines)
+            if (m.Power is { Kind: Simulation.Production.PowerKind.Consumer } && _litBuildings.Contains(m.Site))
+                lamps.SetRuntimePower(m.Site, LampPower(m));
+    }
+
+    /// <summary>
+    /// A machine's slot 109 (<c>FUN_140296e00</c>) as the lamps' power scale: 0 while inactive (slot 164), else its power share x health. The share
+    /// is the machine's own (<c>EfficiencyView.Power</c>), which stays 0 for a switched-off lamp whose draw the frame no longer lists.
+    /// </summary>
+    static float LampPower(Simulation.Production.MachineSnapshot m) =>
+        m.Efficiency is { Active: true } e ? e.Power * e.Health : 0;
 
     /// <summary>
     /// The outposts the foliage placer was last given.
@@ -181,7 +210,8 @@ sealed class BuildingSync(GameHost host)
 
     /// <summary>
     /// Diffs the snapshot's sites and the loaded nests' buildings against <see cref="ShownBuildings"/>: the gone ones leave the overlays, a moved or
-    /// changed one goes out and in again, a new one goes in; lamps and effects follow each one's completion.
+    /// changed one goes out and in again, a new one goes in; lamps and effects follow each one's completion. Navmesh changes are applied in one
+    /// batch so unchanged pre-seeded buildings trigger no rebuild.
     /// </summary>
     void DiffBuildings(WorldSnapshot snapshot)
     {
@@ -198,6 +228,7 @@ sealed class BuildingSync(GameHost host)
         foreach (string id in ShownBuildings.Keys.Where(id => !current.ContainsKey(id)).ToArray())
         {
             host.ActiveObjects?.RemoveRuntime(id);
+
             if (_litBuildings.Remove(id)) host.ActiveLamps?.RemoveRuntime(id);
             if (_effectBuildings.Remove(id)) host.Gpu?.Particles?.RemoveBuildingEffects(id);
             ShownBuildings.Remove(id);
@@ -206,8 +237,10 @@ sealed class BuildingSync(GameHost host)
         {
             var placement = Placement(site);
             if (ShownBuildings.TryGetValue(site.Id, out var shown) && shown.Record == site.Record && shown.Position == site.Position
-                    && shown.Rotation == site.Rotation && shown.Destroyed == site.Destroyed)
+                    && shown.Rotation == site.Rotation && shown.Destroyed == site.Destroyed
+                    && shown.Parent == site.Parent && shown.Outside == site.Outside)
             {
+
                 UpdateLamps(site);
                 UpdateEffects(site);
                 ShownBuildings[site.Id] = site;
@@ -281,10 +314,17 @@ sealed class BuildingSync(GameHost host)
         WorldObjectLayout.Building(db, record, site.Id, site.Position, site.Rotation, new BuildingState { Identity = site.Id }, placed);
 
         // Engine choice: a camp piece's parent only puts it in its home's interior for drawing; its lamp keeps the rule it had without one.
-        bool inBuilding = site.Parent is not null && !site.Outside && site.CampTown == FixtureTown.None;
-        bool indoors = WorldLights.IsIndoors(record, inBuilding);
-        lamps.SetRuntime(site.Id, placed.Select(p => WorldLights.FromPlaced(p, interior: false, indoors: indoors)));
+        // An indoor fixture's light is bounded by its parent's mask (docs/render-lights.md).
+        string? room = site.Outside || site.CampTown != FixtureTown.None ? null : site.Parent;
+        bool indoors = WorldLights.IsIndoors(record, room is not null);
+        lamps.SetRuntime(site.Id, placed.Select(p => RoomLight(p, indoors, room)));
     }
+
+    /// <summary>
+    /// A player building's light (<see cref="WorldLights.FromPlaced"/>), bounded by the mask of <paramref name="room"/> when it stands in one.
+    /// </summary>
+    static WorldLight RoomLight(PlacedLight p, bool indoors, string? room) =>
+        WorldLights.FromPlaced(p, interior: false, indoors: indoors) with { ContainerId = room };
 
     /// <summary>
     /// A building's effects (a campfire's fire; docs/formats/lights.md "Effects on buildings") run while it is complete, as its lamps.
@@ -330,10 +370,9 @@ sealed class BuildingSync(GameHost host)
     }
 
     /// <summary>
-    /// Drops the overlays of the old world: the runtime placements, lamps, effects, navmesh buildings, ruins, emptied houses, farms and ground items,
-    /// and resets the diff.
+    /// Drops the overlays of the old world: the runtime placements, lamps, effects, ruins, emptied houses, farms and ground items, and resets the diff.
     /// </summary>
-    internal void ForgetBuildings()
+    internal void ForgetBuildings(bool keepNav = false)
     {
         host.ActiveObjects?.ClearRuntime();
         host.ActiveLamps?.ClearRuntime();
@@ -343,8 +382,8 @@ sealed class BuildingSync(GameHost host)
         _levelOwners = null;
         _foliageOutposts = null;
         host.GroundItemSync.ForgetGroundItems();
-        host.TownChanges.ForgetRuins();
-        host.TownChanges.ForgetEmptiedHouses();
+        host.TownChanges.ForgetRuins(keepNav);
+        host.TownChanges.ForgetEmptiedHouses(keepNav);
         host.FarmCrops.ForgetFarms();
         host.Modding.Mods?.Navigation.Forget();
         ShownBuildings.Clear();

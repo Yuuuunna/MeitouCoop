@@ -194,8 +194,8 @@ public interface IResourceNodes
 
 /// <summary>
 /// Generated rocks whose FOLIAGE_MESH has collision and a BUILDING, plus level-placed resource BUILDINGs flagged <c>is foliage</c>. Both sources
-/// expose resource, function and operability with canonical positions. Cached zones invalidate on level edits or foliage ownership/outpost changes.
-/// Thread-safe.
+/// expose resource, function and operability with canonical positions. Cached zones invalidate on level edits, foliage ownership/outpost changes, or
+/// when a terrain patch changes the ground under them (docs/game/terrain-patches.md). Thread-safe.
 /// </summary>
 public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Func<string, string?>? findMesh = null) : IResourceNodes, IDisposable
 {
@@ -219,6 +219,11 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
     /// The level edit revision used for the cached zones.
     /// </summary>
     int _levelRevision = -1;
+
+    /// <summary>
+    /// The terrain patches the kept zones were placed on.
+    /// </summary>
+    TerrainPatches _placedOn = TerrainPatches.Empty;
 
     /// <summary>
     /// Each rock BUILDING's resource, function and operability by string id (<see cref="What"/>), cached.
@@ -281,6 +286,7 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
                 _zones.Clear();
                 _levelRevision = world.LevelRevision;
             }
+            UseTerrain(world.Terrain?.Current ?? TerrainPatches.Empty);
             var first = WorldLayout.ZoneOf(x - range, z - range);
             var last = WorldLayout.ZoneOf(x + range, z + range);
             for (int zx = first.X; zx <= last.X; zx++)
@@ -292,6 +298,34 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
 
         return found;
     }
+
+    /// <summary>
+    /// Drops the kept zones a terrain patch set, changed or removed since they were placed touches: their rocks are placed again on the ground as it is
+    /// now. Under <see cref="_gate"/>.
+    /// </summary>
+    void UseTerrain(TerrainPatches patches)
+    {
+        if (ReferenceEquals(patches, _placedOn)) return;
+
+        foreach (var (column0, row0, column1, row1) in patches.ChangedSince(_placedOn))
+        {
+            var first = ZoneOfSample(column0 - 2, row0 - 2);
+            var last = ZoneOfSample(column1, row1);
+            for (int zx = first.X; zx <= last.X; zx++)
+            {
+                for (int zy = first.Y; zy <= last.Y; zy++) _zones.Remove(new ZoneCoordinate(zx, zy));
+            }
+        }
+
+        _placedOn = patches;
+    }
+
+    /// <summary>
+    /// The zone of heightmap sample (<paramref name="column"/>, <paramref name="row"/>), clamped into the grid.
+    /// </summary>
+    static ZoneCoordinate ZoneOfSample(int column, int row) =>
+        new(Math.Clamp(column / WorldLayout.SamplesPerZone, 0, WorldLayout.ZoneCount - 1),
+            Math.Clamp(row / WorldLayout.SamplesPerZone, 0, WorldLayout.ZoneCount - 1));
 
     /// <summary>
     /// The generated and directly placed rocks of <paramref name="zone"/>, sized by their meshes' bounds (at least <see cref="NodeRadius"/>).

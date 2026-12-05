@@ -1,5 +1,6 @@
 using Meitou.Data.Characters;
 using Meitou.Data.Fcs;
+using Meitou.Data.Gameplay;
 using Meitou.Simulation.Bodies;
 using Meitou.Simulation.Factions;
 using Meitou.Simulation.Player;
@@ -75,6 +76,33 @@ public static class InventoryCommands
     };
 
     /// <summary>
+    /// Whether <paramref name="section"/> is closed on <paramref name="wearer"/> for <paramref name="item"/>: <see cref="SectionClosed"/>, unless only
+    /// the race closes it and a mod's wear rule allows the item there (docs/modding.md "Wear rules"). A boots section with no original leg left
+    /// stays closed whatever the rules say.
+    /// </summary>
+    public static bool SectionClosedFor(CharacterCold? wearer, string section, ItemInstance item) =>
+        SectionClosed(wearer, section) && !OpenedForItem(wearer, section, item.Record);
+
+    /// <summary>
+    /// Whether a section <see cref="SectionClosed"/> on <paramref name="wearer"/> takes the item record <paramref name="item"/> anyway: the race
+    /// alone closes it and a mod's wear rule allows the item.
+    /// </summary>
+    static bool OpenedForItem(CharacterCold? wearer, string section, string item) =>
+        !ClosedByLegs(wearer, section) && RaceLimiter.OpensClosed(WearAsks.Of(wearer, item, section));
+
+    /// <summary>
+    /// Whether the boots section is closed because neither leg is the original (both lost or replaced).
+    /// </summary>
+    static bool ClosedByLegs(CharacterCold? wearer, string section) => section == "boots" && wearer?.Medical is { } m
+            && m.LimbPart(2) is { Limb: not LimbState.Original } && m.LimbPart(3) is { Limb: not LimbState.Original };
+
+    /// <summary>
+    /// Whether a section closed on <paramref name="wearer"/> could still take some item, a mod's wear rule allowing it: the race alone closes it and
+    /// a rule able to allow is registered. Such a section is shown open, and each item is checked as it is put in.
+    /// </summary>
+    public static bool MayOpen(CharacterCold? wearer, string section) => WearRules.CanAllow && !ClosedByLegs(wearer, section);
+
+    /// <summary>
     /// An animal's main grid is shut (<c>CharacterAnimal</c> vtable slot 48, <c>FUN_1405cc630</c>, <b>Observed</b>: it enables <c>main</c> only when
     /// the flag at +0x5bc, taken to be dead, is set, or the animal is not the player's and is down; the animal window then leaves the grid out,
     /// <c>FUN_14014f570</c>). Shut, it takes nothing put in by hand; what is in it stays and can still be taken out (Meitou: earlier saves may hold
@@ -87,8 +115,8 @@ public static class InventoryCommands
     /// Whether <paramref name="wearer"/> may wear <paramref name="item"/> (null: no check): its race limits, an animal only what lists its race
     /// (<see cref="ItemInstance.WearableBy"/>).
     /// </summary>
-    static bool WearableBy(ItemInstance item, CharacterCold? wearer)
-            => item.WearableBy(wearer?.Race?.StringId, wearer is not null && SquadRegistry.IsAnimal(wearer));
+    static bool WearableBy(ItemInstance item, CharacterCold? wearer, string section)
+            => item.WearableBy(WearAsks.Of(wearer, item.Record, section));
 
     /// <summary>
     /// Wears a bag in a free <c>backpack_attach</c> (a right click's move into a character, <see cref="MoveInto"/>: the slot of the bag's type;
@@ -110,7 +138,7 @@ public static class InventoryCommands
     /// Whether <see cref="TryWearBag"/> would wear <paramref name="item"/> (a dry run, nothing changes).
     /// </summary>
     static bool CanWearBag(Inventory root, ItemInstance item, CharacterCold? wearer)
-            => item.AttachSlot == (int)AttachSlot.Backpack && item.Quantity == 1 && root.Backpack is null && WearableBy(item, wearer);
+            => item.AttachSlot == (int)AttachSlot.Backpack && item.Quantity == 1 && root.Backpack is null && WearableBy(item, wearer, "backpack_attach");
 
     /// <summary>
     /// <c>validateInventorySections</c> (<c>FUN_1406218f0</c>, character vtable slot 130; <b>Verified</b> body): a section
@@ -132,7 +160,7 @@ public static class InventoryCommands
                 inventory.Items.Remove(boots);
                 HeldItems.DropAhead(world, slot, boots);
             }
-            inventory.Items.RemoveAll(i => i.Section == section);
+            inventory.Items.RemoveAll(i => i.Section == section && !OpenedForItem(cold, section, i.Record));
         }
     }
 
@@ -216,13 +244,13 @@ public static class InventoryCommands
     /// </summary>
     static (string Section, int X, int Y)? EquipCell(Inventory root, ItemInstance item, int w, int h, CharacterCold? wearer)
     {
-        if (!WearableBy(item, wearer) || w <= 0 || h <= 0) return null;
+        if (w <= 0 || h <= 0) return null;
 
         string[] sections = item.AttachSlot == (int)AttachSlot.Weapon ? ["back", "hip"]
             : SlotSection(item.AttachSlot) is { } worn && worn != "backpack_attach" ? [worn] : [];
         foreach (string section in sections)
         {
-            if (SectionClosed(wearer, section) || SectionFull(root, section)) continue;
+            if (SectionClosedFor(wearer, section, item) || SectionFull(root, section) || !WearableBy(item, wearer, section)) continue;
             if (!LiesInCells(section))
             {
                 if (root.Items.Any(i => i.Section == section)) continue;
@@ -286,7 +314,15 @@ public static class InventoryCommands
     /// the input tables); into a character it is <see cref="MoveInto"/>.
     /// </summary>
     public static int MoveUnits(Inventory owner, ItemInstance item, int count, Inventory into)
+            => MoveUnits(owner, item, count, into, "main");
+
+    /// <summary>
+    /// As <see cref="MoveUnits(Inventory, ItemInstance, int, Inventory)"/>, placing into <paramref name="section"/> (<see cref="Inventory.Add"/> when
+    /// <c>main</c>, else <see cref="Inventory.AddTo"/>).
+    /// </summary>
+    public static int MoveUnits(Inventory owner, ItemInstance item, int count, Inventory into, string section)
     {
+        bool Add(ItemInstance i) => section == "main" ? into.Add(i) : into.AddTo(section, i);
         if (count <= 0 || count >= item.Quantity)
         {
             int before = item.Quantity, at = owner.Items.IndexOf(item);
@@ -294,7 +330,7 @@ public static class InventoryCommands
             owner.Items.RemoveAt(at);
             bool death = item.Death;
             item.Death = false;   // leaving its owner, it is no longer a death item
-            if (into.Add(item)) return before;
+            if (Add(item)) return before;
             item.Death = death;
             if (item.Quantity > 0) owner.Items.Insert(at, item);
             return before - item.Quantity;
@@ -302,7 +338,7 @@ public static class InventoryCommands
         var unit = item.WithQuantity(count);
         if (unit.MaxCharges > 0) unit.Charges = unit.MaxCharges;
         unit.Death = false;
-        int moved = into.Add(unit) ? count : count - unit.Quantity;
+        int moved = Add(unit) ? count : count - unit.Quantity;
         item.Quantity -= moved;
         return moved;
     }
@@ -348,8 +384,8 @@ public static class InventoryCommands
                 ? (item.Width, item.Height) : (target?.Width ?? 0, target?.Height ?? 0);
         if (owner is null || target is null || !owner.Items.Contains(item) || x < 0 || y < 0 || item.Width <= 0 || item.Height <= 0 ||
             x > size.Item1 - item.Width || y > size.Item2 - item.Height || item.Quantity > target.LimitOf(item)) return false;
-        if ((IsEquipmentSection(section) || IsLimbSection(section)) && !WearableBy(item, wearer)) return false;
-        if (SectionClosed(wearer, section) || section == "main" && MainClosed(wearer)) return false;
+        if ((IsEquipmentSection(section) || IsLimbSection(section)) && !WearableBy(item, wearer, section)) return false;
+        if (SectionClosedFor(wearer, section, item) || section == "main" && MainClosed(wearer)) return false;
         if (IsEquipmentSection(section))
         {
             if (SectionSlot(section) != item.AttachSlot || item.Quantity != 1 || SectionFull(target, section, item))
@@ -459,6 +495,16 @@ public static class InventoryCommands
         };
 
         return world.ArrangeFilters.Active && world.ArrangeFilters.Arrange(world, Ask(world, root, owner, reason, sections)) || Arrange(sections);
+    }
+
+    /// <summary>
+    /// As <see cref="Arrange(World, Inventory, ItemOwner, InventoryArrangeReason, bool?)"/>, arranging only <paramref name="section"/> of
+    /// <paramref name="grid"/> (e.g. a ground bag's <c>backpack_content</c>).
+    /// </summary>
+    internal static bool ArrangeSection(World world, Inventory grid, string section, ItemOwner owner, InventoryArrangeReason reason)
+    {
+        (Inventory? Grid, string Section)[] sections = [(grid, section)];
+        return world.ArrangeFilters.Active && world.ArrangeFilters.Arrange(world, Ask(world, grid, owner, reason, sections)) || Arrange(sections);
     }
 
     /// <summary>

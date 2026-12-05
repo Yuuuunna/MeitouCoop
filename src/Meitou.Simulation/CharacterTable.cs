@@ -426,9 +426,45 @@ public sealed class CharacterCold
     public void UseSkill(Meitou.Data.Gameplay.Bodies.StatsEnumerated stat, long tick) => (SkillInUse, SkillInUseTick) = (stat, tick);
 
     /// <summary>
-    /// The race, stats and medical state (null for anything without a race record): see <see cref="BodySystem"/>.
+    /// The race, stats and medical state (null for anything without a race record): see <see cref="BodySystem"/>. While code mods' modifiers
+    /// change this character's race numbers or traits, the race as modified (docs/modding.md "Modifiers"); setting it sets the race as loaded.
     /// </summary>
-    public Meitou.Data.Gameplay.Bodies.RaceData? Race { get; set; }
+    public Meitou.Data.Gameplay.Bodies.RaceData? Race
+    {
+        get => _modifiedRace ?? _race;
+        set
+        {
+            _race = value;
+            _modifiedRace = null;
+            ModifierStamp = -1;
+        }
+    }
+
+    /// <summary>
+    /// The race as loaded, before code mods' modifiers (<see cref="Race"/>).
+    /// </summary>
+    Meitou.Data.Gameplay.Bodies.RaceData? _race;
+
+    /// <summary>
+    /// The race as code mods' modifiers change it for this character, or null when none does (<see cref="Bodies.ModifierTable"/>).
+    /// </summary>
+    Meitou.Data.Gameplay.Bodies.RaceData? _modifiedRace;
+
+    /// <summary>
+    /// The race as loaded, before code mods' modifiers.
+    /// </summary>
+    internal Meitou.Data.Gameplay.Bodies.RaceData? BaseRace => _race;
+
+    /// <summary>
+    /// Sets the race as modified (null: none), kept until the race is set again.
+    /// </summary>
+    internal void SetModifiedRace(Meitou.Data.Gameplay.Bodies.RaceData? race) => _modifiedRace = race;
+
+    /// <summary>
+    /// The <see cref="Bodies.ModifierTable"/> revision this character's modifiers were last worked out for (-1 once its race is set), so the
+    /// table catches up a new character, a changed race, and one kept off the map while a race's modifiers changed.
+    /// </summary>
+    internal int ModifierStamp { get; set; } = -1;
 
     /// <summary>
     /// An animal's ANIMAL_CHARACTER fields (null for people), set with its body. Its age (the original's <c>CharacterAnimal+0x700</c>) is
@@ -625,6 +661,24 @@ public sealed class CharacterCold
     /// second add to Character <c>+0xc8</c>); the body step adds it to its own time and clears it. Derived, not hashed or saved.
     /// </summary>
     public float MedicalBudgetSeconds { get; set; }
+
+    /// <summary>
+    /// The time gathered since the character's last medical turn (the original's Character <c>+0xc8</c> between turns), which the sneak XP of the
+    /// next step pays on top of its own (<see cref="Bodies.BodySystem"/>). Derived, not hashed or saved.
+    /// </summary>
+    public float SenseSeconds { get; set; }
+
+    /// <summary>
+    /// The time the body steps covered since the character's last periodic update (the original's Character <c>+0xcc</c>), which the movement XP
+    /// of that update trains over (<see cref="Bodies.BodySystem"/>). Derived, not hashed or saved.
+    /// </summary>
+    public float PeriodicSeconds { get; set; }
+
+    /// <summary>
+    /// Whether a periodic update turn (<see cref="Bodies.MedicalTimeBudget"/>) has come since the last body step; that step trains the movement XP.
+    /// Derived, not hashed or saved.
+    /// </summary>
+    public bool PeriodicDue { get; set; }
 
     /// <summary>
     /// The top speed S a recompute would give now (<see cref="Bodies.TopSpeedDelay"/>), from the last body step (null: none yet). Derived, not hashed
@@ -1126,6 +1180,11 @@ public sealed class CharacterCold
     /// set for tasks 29 and 40 only): cleared by any other <see cref="MovementSystem.GoTo"/>. Runtime only.
     /// </summary>
     public bool OrderMove { get; set; }
+    /// <summary>
+    /// The yaw the running order walk turns to at its end (<see cref="MoveOrder.Facings"/>), kept here when the order step pops the move within 12 of
+    /// its point while the walk goes on (<see cref="PlayerOrders.Arrived"/>); null: none. Cleared by any other walk. <b>Engine</b>, runtime only.
+    /// </summary>
+    public float? ArrivalFacing { get; set; }
 
     /// <summary>
     /// The tick its stumble clip ends (combat's StunUntil, set at each interrupting hit): until then it neither walks nor works (docs/game/combat.md
@@ -1148,9 +1207,22 @@ public sealed class CharacterCold
     public long GettingUpUntil { get; set; }
 
     /// <summary>
-    /// The speed mode the character's move orders use (the original's saved <c>speed mode</c>: walk, run or no cap); no cap by default.
+    /// <see cref="RunSpeed"/> once something wrote it; null until then.
     /// </summary>
-    public byte RunSpeed { get; set; } = SpeedMode.Free;
+    byte? _runSpeed;
+
+    /// <summary>
+    /// The mover's own speed mode (CharMovement <c>+0x20</c>, docs/game/pathfinding.md "Running after a moving target"): the mode of a walk whose
+    /// task gives none, written by a speed order, a player character's saved <c>speed mode</c>, a recruitment, an NPC's move start
+    /// (<see cref="Ai.MoveStart"/>) and the updates of the carry-out of town, of entering a building and of hunting a smell
+    /// (<see cref="Ai.MoveStart.ThrowOut"/>, <see cref="Ai.MoveStart.EnterBuilding"/>, <see cref="Ai.MoveStart.HuntSmell"/>). Until written an
+    /// NPC's is walk, the mover constructor's 0 (<c>FUN_140664ec0</c>, <b>Verified</b>), and a player character's no cap (engine).
+    /// </summary>
+    public byte RunSpeed
+    {
+        get => _runSpeed ?? (IsPlayer ? SpeedMode.Free : SpeedMode.Walk);
+        set => _runSpeed = value;
+    }
 
     /// <summary>
     /// CHARACTER <c>NPC class</c> (the editor's CharacterTypeEnum; <c>fcs.def</c>'s default is MILITARY), set from the record at spawn; <c>None</c>
@@ -1361,9 +1433,9 @@ public sealed class CharacterCold
     public bool OrderedUp { get; set; }
 
     /// <summary>
-    /// The player's speed group (<c>SpeedGroup</c>, made for the characters given Group speed together, and again for those given a move order
-    /// together unless they already make up their whole group: a key from <see cref="World.NextSpeedGroup"/>; -1
-    /// none). Runtime only.
+    /// The player's speed group (<c>SpeedGroup</c>, made for the characters given Group speed or a right-click order together unless they already
+    /// make up their whole group, and left when starting any task other than <see cref="Data.Gameplay.Ai.TaskType.MoveCusOrdered"/>: a key from
+    /// <see cref="World.NextSpeedGroup"/>; -1 none). Runtime only.
     /// </summary>
     public int SpeedGroup { get; set; } = -1;
 

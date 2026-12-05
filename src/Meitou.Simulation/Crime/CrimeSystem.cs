@@ -5,6 +5,7 @@ using Meitou.Simulation.Ai;
 using Meitou.Simulation.Factions;
 using Meitou.Simulation.Perception;
 using Meitou.Simulation.Player;
+using Meitou.Simulation.Population;
 
 namespace Meitou.Simulation.Crime;
 
@@ -151,7 +152,7 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
         if (viaWrapper) c.Freed = false;
 
         // the crime of another code it replaced ended, told once the new one is set
-        if (replaced is not null) Lapsed(world, culprit, replaced);
+        if (replaced is not null) Lapsed(world, culprit, replaced, CrimeEndReason.Replaced);
         Note(world, CrimeEventKind.Pending, culprit, code, victimFaction, 0, CharacterId.None);
         return true;
     }
@@ -334,7 +335,7 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
         if (table.Phase == TablePhase.Parallel || !table.TryResolveNext(character, out int slot)) return 0;
         if (table.Cold(slot) is not { Bounties: { } ledger } c || ledger.Of(Factions.BookingOf(faction)) is not { } entry) return 0;
 
-        ClearBounty(world, slot, c, ledger, entry);
+        ClearBounty(world, slot, c, ledger, entry, CrimeEndReason.Pardoned);
         return entry.Amount;
     }
 
@@ -417,7 +418,7 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
                 if (p.Timer <= 0)
                 {
                     c.Pending = null;
-                    Lapsed(world, s, p);
+                    Lapsed(world, s, p, CrimeEndReason.TimerElapsed);
                 }
                 else p.Timer -= seconds;
             }
@@ -552,6 +553,7 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
         int wf = wc.Faction;
         bool friendly = RegardsFriendly(world, w, culprit);
         if (!Reacts(world, wc, c, p, friendly)) return;
+        if (SlaveBurglary(world, w, wf, culprit, c, p.Code)) return;
 
         if (friendly && Betrays(p.Code)) Betrayed(world, wc, culpritId, c.Faction, p.Code);
         // The refresh (FUN_140851f40) skips a culprit that is down: a knocked-out culprit's crime runs out under its witnesses' eyes.
@@ -1065,12 +1067,30 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
         var victim = world.Characters.TryResolveNext(p.Victim, out int v) ? world.Characters.Cold(v) : null;
         return p.Code switch
         {
+            CrimeCode.Burglary => !friendlySuspect && (culprit.SlaveState == 0 || !Relations.Factions[wf].AntiSlavery),
             CrimeCode.Theft or CrimeCode.Fencing => cares,
             CrimeCode.Looting => cares && !friendlySuspect,
             CrimeCode.Kidnapping => victim is not null && cares,
             CrimeCode.Assault => victim is not null && !AggroSystem.IsEnemy(Relations, wf, victim.Faction),
             _ => true,
         };
+    }
+
+    /// <summary>
+    /// A slave (state 1) caught lockpicking (<see cref="CrimeCode.Burglary"/>) by a witness whose faction is allied with the slave's owner, or when
+    /// the slave has no owner (<c>FUN_140854d10</c> case 2, <b>Verified</b>): cuts in <see cref="ArrestSystem.EscapingSlaveSpotted"/> (event 36)
+    /// while the slave is up, tags it escaping (<see cref="Locks.FixtureRegistry.TagEscaped"/>, state 2) and returns without refreshing the crime,
+    /// tagging it criminal or booking Burglary.
+    /// </summary>
+    bool SlaveBurglary(World world, int w, int wf, int culprit, CharacterCold c, CrimeCode code)
+    {
+        if (code != CrimeCode.Burglary || c.SlaveState != 1) return false;
+        if (c.SlaveOwner >= 0 && !Friendly(wf, c.SlaveOwner)) return false;
+
+        if (!Bodies.CharacterFacts.Down(c))
+            world.SystemOf<Dialogue.DialogueSystem>()?.CutIn(world, w, culprit, ArrestSystem.EscapingSlaveSpotted);
+        Locks.FixtureRegistry.TagEscaped(world, c);
+        return true;
     }
 
     /// <summary>
@@ -1096,7 +1116,8 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
     /// (<see cref="ICrimeObserver"/>), once the change it reports is made, with <paramref name="pending"/>'s victim; neither builds the event
     /// without a log or an observer.
     /// </summary>
-    void Report(World world, CrimeEventKind kind, int culprit, CrimeCode code, int faction, int amount, CharacterId witness, PendingCrime? pending)
+    void Report(World world, CrimeEventKind kind, int culprit, CrimeCode code, int faction, int amount, CharacterId witness, PendingCrime? pending,
+        CrimeEndReason reason = CrimeEndReason.None, CampaignTown? town = null)
     {
         if (!Settings.RecordLog && !world.CrimeObservers.Active) return;
 
@@ -1105,17 +1126,30 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
             Victim = pending?.Victim ?? CharacterId.None,
             VictimFaction = pending?.VictimFaction ?? -1,
             VictimHolder = pending?.VictimHolder,
+            EndReason = reason,
+            EndTown = reason == CrimeEndReason.None ? CampaignTown.None : town ?? EndTown(world, culprit),
         };
         if (Settings.RecordLog) _log.Add(crime);
         world.CrimeObservers.Observe(world, crime);
     }
 
     /// <summary>
+    /// The culprit's current status town for an ending without a known jail or dialogue site.
+    /// </summary>
+    static CampaignTown EndTown(World world, int slot)
+    {
+        var table = world.Characters;
+        if (table.Cold(slot) is not { } cold) return CampaignTown.None;
+        var towns = world.SystemOf<ArrestSystem>()?.Towns ?? world.SystemOf<PopulationSystem>()?.Data;
+        return towns is null ? cold.StatusTown : AiSystem.StatusTownAt(towns, world, table.Next[slot].Position, cold.StatusTown);
+    }
+
+    /// <summary>
     /// Reports <paramref name="ended"/>, the pending crime the culprit no longer has (<see cref="CrimeEventKind.Lapsed"/>); no event log line, as
     /// lapses are routine.
     /// </summary>
-    void Lapsed(World world, int culprit, PendingCrime ended) =>
-        Report(world, CrimeEventKind.Lapsed, culprit, ended.Code, ended.VictimFaction, 0, CharacterId.None, ended);
+    void Lapsed(World world, int culprit, PendingCrime ended, CrimeEndReason reason) =>
+        Report(world, CrimeEventKind.Lapsed, culprit, ended.Code, ended.VictimFaction, 0, CharacterId.None, ended, reason);
 
     /// <summary>
     /// Drops the pending crime of the character in <paramref name="slot"/> (a change of side: recruited, bought free, dismissed, stored off screen)
@@ -1126,7 +1160,7 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
         if (c.Pending is not { } ended) return;
 
         c.Pending = null;
-        world.SystemOf<CrimeSystem>()?.Lapsed(world, slot, ended);
+        world.SystemOf<CrimeSystem>()?.Lapsed(world, slot, ended, CrimeEndReason.Dropped);
     }
 
     /// <summary>
@@ -1134,13 +1168,14 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
     /// dialogue, the debug menu), the ledger going once empty, and reports it (<see cref="CrimeEventKind.Cleared"/>, with the entry's faction and
     /// amount). Serial phases.
     /// </summary>
-    internal static void ClearBounty(World world, int slot, CharacterCold c, BountyLedger ledger, BountyEntry entry)
+    internal static void ClearBounty(World world, int slot, CharacterCold c, BountyLedger ledger, BountyEntry entry,
+        CrimeEndReason reason, CampaignTown? town = null)
     {
         ledger.Remove(entry);
         if (ledger.Count == 0 && ReferenceEquals(c.Bounties, ledger)) c.Bounties = null;
 
         world.SystemOf<CrimeSystem>()?.Report(world, CrimeEventKind.Cleared, slot, CrimeCode.None, entry.Faction, entry.Amount, CharacterId.None,
-            null);
+            null, reason, town);
     }
 
     /// <summary>

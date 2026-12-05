@@ -251,6 +251,7 @@ internal static class ModVisualCodec
         }
         writer.Write(anchor.ProjectileId);
         writer.Write(anchor.SceneLit);
+        writer.Write((byte)anchor.Blade);
     }
 
     /// <summary>
@@ -265,10 +266,13 @@ internal static class ModVisualCodec
         Quaternion? turn = ReadFlag(reader) ? new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()) : null;
         int projectile = reader.ReadInt32();
         bool sceneLit = ReadFlag(reader);
+        int blade = reader.ReadByte();
+        if (blade > EffectAnchor.MaxBlade)
+            throw new InvalidDataException("Invalid effect anchor blade index.");
         return new()
         {
             Kind = kind, Character = character, Name = name, Offset = offset, Turn = turn,
-            ProjectileId = projectile, SceneLit = sceneLit,
+            ProjectileId = projectile, SceneLit = sceneLit, Blade = blade,
         };
     }
 

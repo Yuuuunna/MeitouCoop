@@ -158,7 +158,7 @@ public sealed partial class LockSystem
 
         if (!there)
         {
-            WalkToDoor(table, next, s, c, stand);
+            WalkToDoor(world, next, s, c, stand);
             return;
         }
 
@@ -170,7 +170,7 @@ public sealed partial class LockSystem
         }
 
         var face = new Vector2(spot.Centre.X, spot.Centre.Z) - Flat(next[s].Position);
-        if (face.LengthSquared() > 1e-4f) next[s].Yaw = MathF.Atan2(face.X, face.Y);
+        if (face.LengthSquared() > 1e-4f) next[s].Yaw = StrictMathF.Atan2(face.X, face.Y);
 
         if (UnlocksOwn(door, c, TargetOf(world, s)))
         {
@@ -186,6 +186,7 @@ public sealed partial class LockSystem
         }
 
         if (c.BashOrdered && next[s].Task == (byte)CharacterTask.GoTo) AtWork(world, s);
+        else if (c.BashErrand && c.DoorWay is null && next[s].Task == (byte)CharacterTask.GoTo) TaskStart.Stand(table, s);
 
         // Every update in reach books Burglary against the door's owner, before the blow, for any basher (Task_BashDoor, shared by rows
         // 81/123/226/272/287/290, locks.md).
@@ -244,8 +245,10 @@ public sealed partial class LockSystem
     /// <summary>
     /// A basher not at its door walks there (the pursuit leaves a basher alone); a failed path ends it.
     /// </summary>
-    static void WalkToDoor(CharacterTable table, Span<CharacterHot> next, int s, CharacterCold c, Vector2 stand)
+    static void WalkToDoor(World world, Span<CharacterHot> next, int s, CharacterCold c, Vector2 stand)
     {
+        var table = world.Characters;
+
         // Walk there (the pursuit leaves a basher alone); a failed path ends it.
         if ((next[s].Flags & (ushort)MoveFlags.AnyPath) == 0)
         {
@@ -256,7 +259,7 @@ public sealed partial class LockSystem
             }
 
             next[s].Goal = stand;
-            next[s].Mode = c.RunSpeed;
+            next[s].Mode = MoveStart.Start(c);
             next[s].Flags |= (ushort)MoveFlags.NeedPath;
             c.BashTime = -1;   // asked once; arriving resets it
         }
@@ -268,7 +271,7 @@ public sealed partial class LockSystem
     /// </summary>
     bool PlanDropped(World world, Fixture door, CharacterCold c) =>
         !c.BashOrdered && !c.BashErrand && door.Lock is not { EffectivelyLocked: true }
-        && (door.IsGate || DoorPlan.AggressiveTowards(world, Combat, c, door.Building, door.Position) <= 1);
+        && DoorPlan.AggressiveTowards(world, Combat, c, door.Building, door.Position) <= 1;
 
     /// <summary>
     /// The door construction progress (material units) one point of <see cref="BlowDamage"/> takes off (<c>DoorStuff::vfunc_62</c>).
@@ -389,10 +392,9 @@ public sealed partial class LockSystem
     /// </summary>
     bool PlanFails(World world, int s, int t, CharacterCold c, in CombatSlot st)
     {
-        var next = world.Characters.Next;
-        if (!PursuitSystem.PlansThroughLocks(c, st) || !LockedBetween(world, next[s].Position, next[t].Position)) return false;
+        if (!PursuitSystem.PlansThroughLocks(c, st) || !BlockedForFight(world, s, t, c)) return false;
 
-        PursuitSystem.GiveUp(world, c, new CharacterId(t, next[t].Generation));
+        PursuitSystem.GiveUp(world, c, new CharacterId(t, world.Characters.Next[t].Generation));
         return true;
     }
 
@@ -633,6 +635,8 @@ public sealed partial class LockSystem
         if (!WayHeld(c))
         {
             DropDoorWay(c);
+            if (next[s].Task == (byte)CharacterTask.GoTo && (next[s].Flags & (ushort)MoveFlags.AnyPath) == 0)
+                TaskStart.Stand(table, s);
             return;
         }
 
@@ -768,7 +772,7 @@ public sealed partial class LockSystem
         if (c.BashTime < 0) c.BashTime = 0;
 
         var face = new Vector2(spot.Centre.X, spot.Centre.Z) - Flat(n.Position);
-        if (face.LengthSquared() > 1e-4f) n.Yaw = MathF.Atan2(face.X, face.Y);
+        if (face.LengthSquared() > 1e-4f) n.Yaw = StrictMathF.Atan2(face.X, face.Y);
         return true;
     }
 

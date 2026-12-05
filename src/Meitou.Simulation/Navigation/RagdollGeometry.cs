@@ -78,7 +78,7 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     /// </summary>
     readonly RagdollGround _ground;
     /// <summary>
-    /// Loaded zones retained regardless of cache pressure.
+    /// Requested and loaded zones retained regardless of cache pressure.
     /// </summary>
     HashSet<ZoneCoordinate> _held = [];
     /// <summary>
@@ -147,17 +147,20 @@ public sealed class RagdollGeometry : IRagdollEnvironment, IDisposable
     /// Gathers collision from the install and captured runtime placements; the supplied terrain height is the missing-heightmap fallback.
     /// </summary>
     public RagdollGeometry(GameInstall install, GameDatabase db, WorldLevelData levels, Func<float, float, float> terrainHeight,
-        NavRuntimeBuildings? runtime = null, bool synchronous = false)
+        NavRuntimeBuildings? runtime = null, bool synchronous = false, TerrainEditLayer? terrainLayer = null)
     {
         Synchronous = synchronous;
         _gatherer = new ZoneGeometryGatherer(install, db, levels, new CollisionCache(install)) { IncludeFoliage = false };
         _runtime = runtime;
-        _ground = new RagdollGround(install, terrainHeight);
+        _ground = new RagdollGround(install, terrainHeight, terrainLayer);
     }
 
     #endregion
 
     #region Queries
+
+    /// <inheritdoc/>
+    public int GroundGeneration => _ground.Generation;
 
     /// <inheritdoc/>
     public long Generation

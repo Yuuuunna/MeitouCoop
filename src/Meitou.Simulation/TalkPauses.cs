@@ -93,7 +93,7 @@ internal sealed class TalkPauses(World world)
         next.Velocity = Vector3.Zero;
         next.Animation = 0;
         next.AnimationTime = previous.Animation == 0 ? previous.AnimationTime + world.StepSeconds(slot) : 0;
-        if (direction.X != 0 || direction.Z != 0) next.Yaw = MathF.Atan2(direction.X, direction.Z);
+        if (direction.X != 0 || direction.Z != 0) next.Yaw = StrictMathF.Atan2(direction.X, direction.Z);
         return true;
     }
 

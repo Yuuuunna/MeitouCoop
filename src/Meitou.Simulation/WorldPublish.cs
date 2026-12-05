@@ -186,13 +186,21 @@ public sealed partial class World
     /// <param name="BodyConstants">The body system's constants.</param>
     /// <param name="Population">The population data.</param>
     /// <param name="ExtraBloodLoss">The body parts' extra blood loss factor (1 without a body system).</param>
+    /// <param name="Viewer">The viewing player's personal state.</param>
+    /// <param name="FullDetails">Whether full character detail projection is enabled.</param>
+    /// <param name="Eligible">Per-slot detail eligibility mask.</param>
+    /// <param name="InventoryRevisions">Per-slot inventory revisions.</param>
+    /// <param name="JobRevisions">Per-slot job revisions.</param>
+    /// <param name="Recipient">The network recipient player, or null for local.</param>
     /// <param name="OwnerSlot">The recipient inventory window's default character, or -1.</param>
+    /// <param name="Trade">The trade shown by this snapshot, for the inventory of its held customer.</param>
     /// <param name="AllSelectedGrids">Whether this recipient requests every selected character's inventory grid.</param>
     /// <param name="ModJobs">The code mods' job types and their names (<see cref="SimulationExtensions.JobTypes"/>; null: none), for the Goal line.</param>
     readonly record struct PublishFacts(int KoSlot, int LeadSlot, CharacterId Pointed, AggroSystem? Aggro, Dialogue.DialogueSystem? Talk,
         Combat.CombatSystem? Combat, GameConstants? BodyConstants, PopulationData? Population, float ExtraBloodLoss,
         PlayerState Viewer, bool FullDetails, bool[] Eligible, ulong[] InventoryRevisions, ulong[] JobRevisions,
-        PlayerId? Recipient, int OwnerSlot, bool AllSelectedGrids, IReadOnlyDictionary<Data.Gameplay.Ai.TaskType, string>? ModJobs, bool Views);
+        PlayerId? Recipient, int OwnerSlot, Trading.TradeView? Trade, bool AllSelectedGrids,
+        IReadOnlyDictionary<Data.Gameplay.Ai.TaskType, string>? ModJobs, bool Views);
     /// <summary>
     /// Publishes the baseline after the complete serial world boundary.
     /// </summary>
@@ -200,7 +208,7 @@ public sealed partial class World
     /// had it, the same object.</param>
     /// <param name="views">False: only what the host interpolates from is new (the characters, the projectiles); the other views are the last
     /// snapshot's (<see cref="MotionOf"/>).</param>
-    void Publish(TickProfile? prof = null, bool farShared = false, bool views = true)
+    internal void Publish(TickProfile? prof = null, bool farShared = false, bool views = true)
     {
         if (views)
         {
@@ -209,10 +217,11 @@ public sealed partial class World
             _publishedShownMachines = Player.ShownMachines;
         }
 
-        var list = PublishCharacters(Player, prof: prof, farShared: farShared, views: views);
+        var trade = views ? _trades?.PublishTrade() : Snapshot.Trade;
+        var list = PublishCharacters(Player, prof: prof, farShared: farShared, views: views, trade: trade);
         var population = SystemOf<PopulationSystem>()?.Data;
         PreviousSnapshot = Snapshot;
-        Snapshot = views ? SnapshotOf(list, population, SystemOf<Locks.BedSystem>(), SystemOf<Combat.CombatSystem>()) : MotionOf(list);
+        Snapshot = views ? SnapshotOf(list, population, SystemOf<Locks.BedSystem>(), SystemOf<Combat.CombatSystem>(), trade) : MotionOf(list);
         prof?.Part("publish views");
     }
 
@@ -305,7 +314,8 @@ public sealed partial class World
     /// <summary>
     /// The world's snapshot of the tick over the published <paramref name="list"/>: the characters and every view of the world and the panels.
     /// </summary>
-    WorldSnapshot SnapshotOf(IReadOnlyList<CharacterSnapshot> list, PopulationData? population, Locks.BedSystem? beds, Combat.CombatSystem? combat)
+    WorldSnapshot SnapshotOf(IReadOnlyList<CharacterSnapshot> list, PopulationData? population, Locks.BedSystem? beds, Combat.CombatSystem? combat,
+        Trading.TradeView? trade)
     {
         return new WorldSnapshot(Tick, list)
         {
@@ -315,7 +325,7 @@ public sealed partial class World
             TutorialFacts = PublishTutorialFacts(population),
             Projectiles = _projectiles?.PublishProjectiles() ?? [],
             Extras = PublishExtras(),
-            Trade = _trades?.PublishTrade(),
+            Trade = trade,
             Conversation = _dialogues?.PublishConversation(),
             CharacterTrade = _dialogues?.PublishCharacterTrade(),
             Speech = PublishSpeech(),
@@ -345,6 +355,7 @@ public sealed partial class World
             InventoriesClosed = Player.InventoriesClosed,
             Buildings = Buildings.Published(BuildingRevision),
             CarrierFloors = CarrierSpaces.Floors,
+            TerrainPatches = Terrain.Patches,
             BuildingsRevision = Buildings.Revision,
             NestBuildings = NestBuildings.Published(),
             NestMeshes = NestBuildings.Meshes(),
@@ -522,7 +533,8 @@ public sealed partial class World
     /// The sneaker's watchers of the last <see cref="AggroSystem.WatcherSeconds"/> that are still about, where they stand now.
     /// </summary>
     SquadView[] PublishSquads() =>
-        [.. SquadManagement.LedSquads(this).Select(s => new SquadView(s.Id, s.Name, [.. s.Members]) { TemplateId = s.TemplateId })];
+        [.. SquadManagement.LedSquads(this)
+            .Select(s => new SquadView(s.Id, s.Name, [.. s.Members]) { TemplateId = s.TemplateId, Shape = s.Shape, LeaderAhead = s.LeaderAhead })];
 
     /// <summary>
     /// The player's squads the player does not lead, for <see cref="WorldSnapshot.IndependentSquads"/>.
@@ -706,9 +718,8 @@ public sealed partial class World
 
     /// <summary>
     /// Whether a window can show the character's inventory, so the publish builds its grid (<see cref="CharacterSnapshot.ItemGrid"/>): the open
-    /// loot's body, a pinned window's own character, and of the selection the inventory window's character: its first by slot, the selected
-    /// opener of the open loot or container window, and the lead (the agent's orders); every selected one with
-    /// <see cref="PublishFacts.AllSelectedGrids"/>.
+    /// loot's body, a pinned window's own character and the trade's held customer each get a grid. Of the selection, the first by slot, the selected
+    /// loot or container opener and the lead get grids. <see cref="PublishFacts.AllSelectedGrids"/> includes every selected character.
     /// </summary>
     bool GridShown(int i, in PublishedCharacter v, in PublishFacts f) =>
         GridShown(i, v.Id, v.Cold, v.Selected, v.Eligible, f);
@@ -722,6 +733,7 @@ public sealed partial class World
         if (f.FullDetails) return true;
 
         var viewer = f.Viewer;
+        if (f.Trade is { HoldsCustomer: true } trade && trade.Customer == id) return true;
         if (id == viewer.OpenLoot || cold is { IsPlayer: true } && viewer.InventoryShown.Contains(id)) return true;
         if (!selected) return false;
 
@@ -1061,7 +1073,7 @@ public sealed partial class World
     /// every character's fill, selected or not.
     /// </summary>
     static string[] ClosedSlotsOf(CharacterCold cold) =>
-        [.. ClosableSlots.Where(slot => Items.InventoryCommands.SectionClosed(cold, slot)),
+        [.. ClosableSlots.Where(slot => Items.InventoryCommands.SectionClosed(cold, slot) && !Items.InventoryCommands.MayOpen(cold, slot)),
             .. Items.InventoryCommands.MainClosed(cold) ? MainGrid : []];
 
     /// <summary>
@@ -1091,10 +1103,10 @@ public sealed partial class World
             ItemsOf(grid, cold.Faction, population, steal))
         {
             TotalWeight = constants is null ? items : Encumbrance.CarriedWeight(constants, items, carrying),
-            CarryCapacity = stats is null ? null : Encumbrance.WindowCapacity(constants!, stats.Strength * stats.Scale, strengthMult, carry),
+            CarryCapacity = stats is null ? null : Encumbrance.WindowCapacity(constants!, stats.Strength * stats.Scale, strengthMult, carry, stats.Terms),
             Burden = stats is null || items <= 0 && !carrying
                 ? 1
-                : Encumbrance.Factor(constants!, items, carrying, stats.Strength, strengthMult, carry),
+                : Encumbrance.Factor(constants!, items, carrying, stats.Strength, strengthMult, carry, stats.Terms),
         };
     }
 
@@ -1453,7 +1465,8 @@ public sealed partial class World
     /// Projects the eligible character slots and shares the unchanged motion of skipped far characters.
     /// </summary>
     CharacterSnapshot[] PublishCharacters(PlayerState viewer, Func<int, bool>? include = null, Func<CharacterId, bool>? detailEligible = null,
-        bool fullDetails = false, TickProfile? prof = null, bool farShared = false, PlayerId? recipient = null, bool views = true)
+        bool fullDetails = false, TickProfile? prof = null, bool farShared = false, PlayerId? recipient = null, bool views = true,
+        Trading.TradeView? trade = null)
     {
         var table = Characters;
         var state = table.Previous;
@@ -1472,7 +1485,7 @@ public sealed partial class World
 
         // A character the far cadence skipped this tick has not changed: the last publish's object stands for it again (docs/simulation.md "Far cadence").
         var kept = ring && farShared ? _shownBuffer?.Slots : null;
-        var facts = CharacterPublishFacts(viewer, fullDetails, recipient, views);
+        var facts = CharacterPublishFacts(viewer, fullDetails, recipient, views, trade);
         PrepareCharacterSlots(buffer, facts, kept, include, detailEligible);
         Movement.LookTargets.Gather(this, _looks);
         ParallelFor((state.Length + PublishChunk - 1) / PublishChunk, chunk =>
@@ -1521,7 +1534,7 @@ public sealed partial class World
     /// <summary>
     /// Resolves the recipient's shared view inputs once.
     /// </summary>
-    PublishFacts CharacterPublishFacts(PlayerState viewer, bool fullDetails, PlayerId? recipient, bool views)
+    PublishFacts CharacterPublishFacts(PlayerState viewer, bool fullDetails, PlayerId? recipient, bool views, Trading.TradeView? trade)
     {
         int koSlot = Carrying.CarrySystem.KnockOutAttacker(Characters, viewer.Selection);
         int leadSlot = -1;
@@ -1536,7 +1549,7 @@ public sealed partial class World
         return new PublishFacts(koSlot, leadSlot, viewer.Pointed, SystemOf<AggroSystem>(), SystemOf<Dialogue.DialogueSystem>(),
             SystemOf<Combat.CombatSystem>(), constants, SystemOf<PopulationSystem>()?.Data, constants?.ExtraBloodLossFromBodyparts ?? 1,
             viewer, fullDetails, _publishEligible, _publishInventoryRevisions, _publishJobRevisions,
-            recipient, InventoryOwnerSlot(viewer), viewer.AllSelectedGrids, Extensions()?.JobTypes, views);
+            recipient, InventoryOwnerSlot(viewer), trade, viewer.AllSelectedGrids, Extensions()?.JobTypes, views);
     }
 
     /// <summary>

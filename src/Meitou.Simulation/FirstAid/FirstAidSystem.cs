@@ -114,9 +114,10 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
         public CharacterId Last { get; set; } = CharacterId.None;
     }
     /// <summary>
-    /// Dialogue events 18-22 (EV_HEALING_OTHER_START ... EV_FIRSTAID_KIT_EMPTY).
+    /// Dialogue events 18-21 (EV_HEALING_OTHER_START ... EV_BEING_HEALED_FINISHED). Event 22 (EV_FIRSTAID_KIT_EMPTY) is never said: a kit search
+    /// that finds none ends the treatment silently (docs/game/character-stats.md "Kit search", #2006).
     /// </summary>
-    const int HealingOtherStart = 18, BeingHealedStart = 19, HealingOtherFinished = 20, BeingHealedFinished = 21, KitEmpty = 22;
+    const int HealingOtherStart = 18, BeingHealedStart = 19, HealingOtherFinished = 20, BeingHealedFinished = 21;
 
     /// <summary>
     /// The first-aid orders: treat, splint, rest and the medic job commands.
@@ -129,13 +130,17 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
             switch (command)
             {
                 case TreatOrder order:
-                    if (!table.TryResolveNext(order.Patient, out int patient) || table.Cold(patient)!.Medical is not { Dead: false })
+                    if (!table.TryResolveNext(order.Patient, out int patient) || table.Cold(patient) is not { Medical: { Dead: false } } patientCold)
                         break;
 
+                    var row = order.Robot || patientCold.Race is { IsRobot: true }
+                            || AidNeed(patientCold, false) <= MedicalState.AidNeedFloor && AidNeed(patientCold, true) > MedicalState.AidNeedFloor
+                        ? TaskType.FirstAidRobot
+                        : TaskType.FirstAidOrder;
                     foreach (var id in world.CommandCharacters(order, order.Medics))
                     {
                         if (table.TryResolveNext(id, out int slot) && AdmittedPatient(world, command, slot, patient))
-                            PlayerOrders.Give(world, slot, world.BindOrder(command, new OrderEntry(TaskType.FirstAidOrder, this) { Target = order.Patient }), order.Queued);
+                            PlayerOrders.Give(world, slot, world.BindOrder(command, new OrderEntry(row, this) { Target = order.Patient }), order.Queued);
                     }
 
                     break;
@@ -245,8 +250,10 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
             // the medic's own kit only (the original's kit search)
             return OwnKit(cold, ItemInfo.SplintKitFunction) is null ? OrderCheck.Blocked("I don't have a splint kit.") : OrderCheck.Run;
         }
+        if (order.Row == TaskType.FirstAidRobot)
+            return OwnKit(cold, ItemInfo.RobotKitFunction) is null ? OrderCheck.Blocked("I don't have a medkit.") : OrderCheck.Run;
 
-        return OwnKit(cold, ItemInfo.FirstAidKitFunction) is null && OwnKit(cold, ItemInfo.RobotKitFunction) is null
+        return OwnKit(cold, ItemInfo.FirstAidKitFunction) is null
             ? OrderCheck.Blocked("I don't have a medkit.")   // refused before the medic moves
             : OrderCheck.Run;
     }
@@ -381,7 +388,7 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
         if (cold.TreatTarget != patient || cold.TreatSplint != splint || n.Task != (byte)CharacterTask.Treat) cold.TreatKit = null;
         TaskStart.Stand(table, slot);
         n.Task = (byte)CharacterTask.Treat;
-        n.Mode = cold.RunSpeed;
+        n.Mode = MoveStart.Start(cold, MoveStart.Running);
         n.TaskTime = 0;
         cold.TreatTarget = patient;
         cold.TreatSplint = splint;
@@ -560,6 +567,8 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
             var spot = TreatSpot(world, table.Cold(t)!, next[t]);
             if (t == i || InReach(next[i], table.Cold(t)!, spot, next[t].Position))
             {
+                PutWeaponAway(cold);
+
                 // In reach (or treating itself): stand still and let the Act step work, and ask the patient to stand still too. The medic kneels only
                 // while the patient keeps still (the original plays the clip in the first aid task's update, which runs once the target stands still,
                 // row 25's state 42).
@@ -605,10 +614,21 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
 
             // the spot's floor: an upstairs patient is walked to up the stairs, not to the ground below it
             (cold.GoalHeight, cold.GoalHeightAt) = (spot.Y, goal);
-            n.Mode = cold.RunSpeed;
+            n.Mode = MoveStart.Start(cold, MoveStart.Running);
             n.Flags |= (ushort)MoveFlags.NeedPath;
             n.TaskTime = PursuitSystem.RepathSeconds;
         }
+    }
+
+    /// <summary>
+    /// Row 7 Sheathing weapon at the patient (docs/game/ai-tasks.md "Medic jobs", weapon away): the treatment rows 25, 249 and 60 end their list B
+    /// in <c>isAtLocation</c> then !157 (no weapon of either kind in hand, the fists included), which only row 7 gives, so the medic walks up with
+    /// its weapon out and puts it away there before treating. A treatment started straight from an order, a job or the NPC Medic goal runs no
+    /// planned row 7 of its own, so it is put away here.
+    /// </summary>
+    static void PutWeaponAway(CharacterCold cold)
+    {
+        if (cold.DrawnWeapon != WeaponKinds.None || cold.FistsDrawn) cold.DrawnWeapon = WeaponKinds.None;
     }
 
     /// <summary>
@@ -785,8 +805,7 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
         bool robot = !organic || KitOf(medicCold, FunctionOf(false)) is null;
         if (robot && RoomLeft(body, race, true) <= Done)
         {
-            if (organic) Say(world, m, medicCold.TreatTarget, KitEmpty);   // organic parts left, no first aid kit
-            else Finish(world, m, p, medicCold, patientCold);
+            if (!organic) Finish(world, m, p, medicCold, patientCold);   // organic parts left without a first aid kit end silently
 
             End(world, m);
             return;
@@ -794,7 +813,6 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
 
         if (KitOf(medicCold, FunctionOf(robot)) is not { } kit)
         {
-            Say(world, m, medicCold.TreatTarget, KitEmpty);   // Task_FirstAidRig's empty kit (FUN_14034ef20)
             End(world, m);   // no kit of the right kind of its own
             return;
         }
@@ -857,7 +875,6 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
         var woundKit = kitless ? null : KitOf(medicCold, FunctionOf(race.IsRobot));
         if (woundKit is null && !kitless)
         {
-            Say(world, m, medicCold.TreatTarget, KitEmpty);
             End(world, m);
             return;
         }
@@ -926,8 +943,7 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
         var table = world.Characters;
         if (OwnKit(medicCold, ItemInfo.SplintKitFunction) is not { } kit)
         {
-            Say(world, m, medicCold.TreatTarget, KitEmpty);   // the rig task's kit search finds none (FUN_14034ef20, event 22)
-            End(world, m);
+            End(world, m);   // the rig task's kit search finds none: no event (FUN_14034ef20)
             return;
         }
 
@@ -1166,13 +1182,35 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
     }
 
     /// <summary>
-    /// The finder of a 58, 57 or 250 entry and its value: <c>FUN_14099f690</c> with flag 0 or 1 (<see cref="FindPatient"/>), the splint finder
-    /// <c>FUN_14099e240</c> (<see cref="SplintPick"/>).
+    /// The finder of a 58, 57 or 250 entry and its value: <c>FUN_14099f690</c> with flag 0 (<see cref="FindPatient"/>), Robotics'
+    /// (<see cref="RoboticsPick"/>), the splint finder <c>FUN_14099e240</c> (<see cref="SplintPick"/>).
     /// </summary>
-    (int Slot, float Score) JobEntryPick(World world, int slot, SquadGoals taken, TaskType row) =>
-        row == TaskType.SplintJob
-            ? SplintPick(world, slot, taken)
-            : FindPatient(world, slot, taken, robotics: row == TaskType.JobRepairRobot);
+    (int Slot, float Score) JobEntryPick(World world, int slot, SquadGoals taken, TaskType row) => row switch
+    {
+        TaskType.SplintJob => SplintPick(world, slot, taken),
+        TaskType.JobRepairRobot => RoboticsPick(world, slot, taken),
+        _ => FindPatient(world, slot, taken, robotics: false),
+    };
+
+    /// <summary>
+    /// The Robotics job's pick: <c>FUN_14099f690</c> with flag 1 takes organic patients too (with a first aid kit held), but the job's effect is
+    /// <c>!133</c> (60 Repairing), which an organic patient already meets, so the job treats only a pick that needs robot first aid
+    /// (<see cref="NeedsRobotAid"/>); none otherwise (<b>Observed</b>, the original 1.0.65 through the Kenshi harness, #1962: a skeleton with
+    /// Robotics then Operating machine, a first aid kit and a repair kit went to its machine past a knocked-out human squad mate 8 units away).
+    /// </summary>
+    (int Slot, float Score) RoboticsPick(World world, int slot, SquadGoals taken)
+    {
+        var pick = FindPatient(world, slot, taken, robotics: true);
+        if (pick.Slot < 0 || !NeedsRobotAid(world.Characters.Cold(pick.Slot)!)) return (-1, 0);
+
+        return pick;
+    }
+
+    /// <summary>
+    /// State 133 <c>needsFirstAid_robot</c> (<c>FUN_14099da00</c>, <b>Verified</b>): a patient of a robot race whose robot first aid need is above
+    /// <see cref="MedicalState.AidNeedFloor"/>.
+    /// </summary>
+    bool NeedsRobotAid(CharacterCold c) => c.Race is { IsRobot: true } && AidNeed(c, robotKit: true) > MedicalState.AidNeedFloor;
 
     /// <summary>
     /// The row providing a medic job row's effect (TaskData lists, <c>FUN_140319a60</c>): 58's <c>!22</c> is 25 First aid's, 57's <c>!133</c> 60
@@ -1286,15 +1324,9 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
     }
 
     /// <summary>
-    /// The patient a medic job's finder picks now (<see cref="FindSplint"/> for Splint Rigging, else <see cref="FindPatient"/>); -1 for none.
+    /// The patient a medic job's finder picks now (<see cref="JobEntryPick"/>); -1 for none.
     /// </summary>
-    int JobPick(World world, int slot, TaskType type)
-    {
-        var taken = SquadGoals.Of(world);
-        if (type == TaskType.SplintJob) return FindSplint(world, slot, taken);
-
-        return FindPatient(world, slot, taken, robotics: type == TaskType.JobRepairRobot).Slot;
-    }
+    int JobPick(World world, int slot, TaskType type) => JobEntryPick(world, slot, SquadGoals.Of(world), type).Slot;
 
     /// <summary>
     /// Whether a running job's treatment goes on with the finder's <paramref name="pick"/>: it is the patient treated, or the patient treated

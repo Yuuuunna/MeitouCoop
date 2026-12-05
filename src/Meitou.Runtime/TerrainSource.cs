@@ -17,8 +17,15 @@ public sealed class TerrainSource : IDisposable
     readonly object _gate = new();
     readonly Dictionary<(int X, int Z), (ushort[] Samples, LinkedListNode<(int, int)> Node)> _tiles = [];
     readonly LinkedList<(int, int)> _lru = [];
+    TerrainPatches? _patchesSeen;
     bool _disposed;
-    public TerrainSource(TerrainHeightmap map, int capacity = DefaultCapacity)
+
+    /// <summary>
+    /// Dedicated terrain edit layer followed by this headless terrain source, navigation and ragdoll geometry.
+    /// </summary>
+    public TerrainEditLayer Layer { get; }
+
+    public TerrainSource(TerrainHeightmap map, int capacity = DefaultCapacity, TerrainEditLayer? layer = null)
     {
         ArgumentNullException.ThrowIfNull(map);
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
@@ -26,9 +33,19 @@ public sealed class TerrainSource : IDisposable
             throw new ArgumentException("Terrain needs at least two samples per axis.", nameof(map));
         this._map = map;
         this._capacity = capacity;
+        Layer = layer ?? map.Edits ?? new TerrainEditLayer();
     }
 
-    public static TerrainSource Open(GameInstall install, int capacity = DefaultCapacity) => new(TerrainHeightmap.Open(install), capacity);
+    public static TerrainSource Open(GameInstall install, int capacity = DefaultCapacity)
+    {
+        var layer = new TerrainEditLayer();
+        return new(TerrainHeightmap.Open(TerrainHeightmap.PathOf(install), layer), capacity, layer);
+    }
+
+    /// <summary>
+    /// Samples terrain height under an explicit <paramref name="patches"/> set without touching the tile cache.
+    /// </summary>
+    public float HeightAt(float x, float z, TerrainPatches patches) => _map.HeightAt(x, z, patches);
     public int CachedTiles
     {
         get
@@ -51,6 +68,13 @@ public sealed class TerrainSource : IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            var patches = Layer.Current;
+            if (!ReferenceEquals(_patchesSeen, patches))
+            {
+                _tiles.Clear();
+                _lru.Clear();
+                _patchesSeen = patches;
+            }
             if (!_tiles.TryGetValue(key, out var tile))
             {
                 samples = _map.ReadWindow(key.Item1 * Cells, key.Item2 * Cells, Cells + 1, Cells + 1).Raw;
