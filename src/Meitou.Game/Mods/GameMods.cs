@@ -291,7 +291,7 @@ sealed class GameMods(GameHost host)
         Game.Ui.UiHost.FontFallbackRegistrar = Game.Rendering.Ui.UiFontFallbacks.Add;
 
         // The world's body options were made from the config before this, so settings taken in from a mod reach them here.
-        if (host.OnlineConnection is null)
+        if (host.OnlineConnection is null && host.GameOptions.Connect is null)
         {
             var adopted = new BuiltInModSettings
             {
@@ -445,7 +445,7 @@ sealed class GameMods(GameHost host)
     ModHostOptions Options(IReadOnlyList<Content.ModInfo> enabled, Data.GameDatabase db, PopulationData data,
         IReadOnlyList<Content.ModInfo>? disabled = null)
     {
-        bool online = host.OnlineConnection is not null;
+        bool online = host.OnlineConnection is not null || host.GameOptions.Connect is not null;
         var profile = online ? ServerModProfile.FromEnvironment() : null;
         var allowed = online
             ? CodePermissions(profile)

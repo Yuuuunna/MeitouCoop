@@ -303,6 +303,14 @@ Parsed in `tools/Meitou.Tools/Program.cs`, `NavmeshOptions.cs`, `WeatherTool.cs`
 
 `--media`, `--decode`, `--wav <folder> [wem id]`.
 
+## Online entry
+
+**Observed** (`Program.RunOnline`): Vulkan `--connect <host:port>` with a visible game window starts
+[graphical admission](launcher.md#coop-client-selection-and-connections). A saved JSON profile, a screenshot,
+a hidden or headless run, or an explicit admission flag uses scripted admission. `--create-faction <name>` uses
+the server's default start and appearance, `--role <EntityId>` selects a persistent role, and `--connection-check`
+validates admission without a GPU.
+
 ## Launcher (`launcher/Meitou.Launcher`)
 
 The launcher accepts no command-line options of its own. When launching the game, it passes:

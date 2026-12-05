@@ -27,7 +27,10 @@ Published self-contained clients need no installed runtime.
 
 **Observed** (source): **Connect** passes normalized `--connect host:port` through `ProcessStartInfo.ArgumentList`, remembering up to ten
 addresses after process start. `ServerAddress` (Core) shares parsing with `DeviceConnection`. Local-world and duplicate connection options
-are refused. Admission, character creation, credentials and reconnection remain game-owned. Process start does not establish admission.
+are refused. Admission failures appear on the game's connection form.
+
+**Verified** (Windows Vulkan client and dedicated server on loopback): the supplied address starts in-game admission. An eligible new player
+can choose a start and create a character. Reconnecting with the same device identity resumes the role directly.
 Online entry uses Vulkan; macOS requires its loader rather than falling back to Metal.
 
 Coop configuration, release/news caches, schemas, default installed versions and the game's working directory are independent of upstream.
