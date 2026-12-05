@@ -1189,6 +1189,10 @@ public sealed record WorldSnapshot(long Tick, IReadOnlyList<CharacterSnapshot> C
     /// </summary>
     public IReadOnlyList<Carriers.CarrierFloor> CarrierFloors { get; init; } = [];
     /// <summary>
+    /// The runtime terrain height patches currently in force (<see cref="Ground.WorldTerrain.Patches"/>).
+    /// </summary>
+    public Meitou.Data.World.TerrainPatches TerrainPatches { get; init; } = Meitou.Data.World.TerrainPatches.Empty;
+    /// <summary>
     /// Bumped when a building is added, completed, destroyed or removed (not on progress): the host diffs <see cref="Buildings"/> by id when it
     /// changes.
     /// </summary>

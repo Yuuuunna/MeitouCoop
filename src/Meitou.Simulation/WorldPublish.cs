@@ -355,6 +355,7 @@ public sealed partial class World
             InventoriesClosed = Player.InventoriesClosed,
             Buildings = Buildings.Published(BuildingRevision),
             CarrierFloors = CarrierSpaces.Floors,
+            TerrainPatches = Terrain.Patches,
             BuildingsRevision = Buildings.Revision,
             NestBuildings = NestBuildings.Published(),
             NestMeshes = NestBuildings.Meshes(),

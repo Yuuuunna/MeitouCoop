@@ -54,7 +54,7 @@ public sealed partial class TradeSystem
                     Close(world);
                     break;
                 case SelectCommand select when _open:
-                    if (SelectsPlayerCharacter(world, select)) _holdsCustomer = false;
+                    if (SelectsPlayerCharacter(world, select, _customerFaction, _attributed ? playerId : null)) _holdsCustomer = false;
                     break;
                 case BuyItem buy when _open:
                     if (command.Issuer is not null && buy.Quantity <= 0) return;
@@ -227,10 +227,12 @@ public sealed partial class TradeSystem
 
         internal bool TradesWith(World world, Squad squad) => !_customer.IsNone && world.Characters.TryResolveNext(_trader, out int t) && world.Characters.Cold(t)!.SquadId == squad.Id;
 
-        static bool SelectsPlayerCharacter(World world, SelectCommand select) => select.Characters.Any(id =>
+        static bool SelectsPlayerCharacter(World world, SelectCommand select, int faction, PlayerId? controller) => select.Characters.Any(id =>
             world.Characters.TryResolveNext(id, out int c)
             && world.Characters.Cold(c) is { IsPlayer: true, Medical: not { Dead: true } } cold
-            && !world.Squads.IsIndependent(cold.SquadId));
+            && cold.Faction == faction
+            && !world.Squads.IsIndependent(cold.SquadId)
+            && (controller is not { } actor || world.Players.CanControl(actor, id)));
 
         bool FollowSelection(World world)
         {

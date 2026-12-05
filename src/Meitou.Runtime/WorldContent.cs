@@ -93,7 +93,7 @@ public sealed class WorldContent : IDisposable
     /// <summary>
     /// Null levels make an explicit sandbox with no population geography; ordinary worlds supply full level data.
     /// </summary>
-    public static WorldContent Load(GameInstall install, GameDatabase db, GameAssets assets, Func<float, float, float> height, WorldLevelData? levels, BodyOptions? bodyOptions = null, BuildingLayouts? layouts = null, Action<string>? log = null)
+    public static WorldContent Load(GameInstall install, GameDatabase db, GameAssets assets, Func<float, float, float> height, WorldLevelData? levels, BodyOptions? bodyOptions = null, BuildingLayouts? layouts = null, Action<string>? log = null, TerrainEditLayer? terrainLayer = null)
     {
         NavSystem? nav = null;
         RagdollGeometry? geometry = null;
@@ -105,7 +105,7 @@ public sealed class WorldContent : IDisposable
                 levels.ApplyBuildingSwaps(db, layouts);
             }
 
-            var boot = WorldBoot.Load(new WorldBootOptions(install, db, height, assets) { Levels = levels, Layouts = layouts, Bodies = bodyOptions ?? BodyOptions.Default, DeferredNavigation = true, });
+            var boot = WorldBoot.Load(new WorldBootOptions(install, db, height, assets) { Levels = levels, Layouts = layouts, Bodies = bodyOptions ?? BodyOptions.Default, DeferredNavigation = true, TerrainLayer = terrainLayer, });
             nav = boot.Nav;
             geometry = boot.RagdollGeometry;
             return new WorldContent

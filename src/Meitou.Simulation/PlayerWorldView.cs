@@ -256,6 +256,7 @@ public sealed partial class World
             Buildings = buildings,
             BuildingsRevision = Buildings.Revision,
             CarrierFloors = CarrierSpaces.Floors.Count == 0 ? [] : CarrierSpaces.Floors.Where(VisibleCarrierFloor).ToArray(),
+            TerrainPatches = Terrain.Patches,
             NestBuildings = NestBuildings.Published().Where(b => Nearby(b.Position)).Select(b => b with { Materials = [] }).ToArray(),
             NestMeshes = NestBuildings.Meshes().Where(m => Nearby(m.Position)).ToArray(),
             NestBuildingsRevision = NestBuildings.Revision,

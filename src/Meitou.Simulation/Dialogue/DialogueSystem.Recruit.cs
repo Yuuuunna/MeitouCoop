@@ -160,12 +160,26 @@ public sealed partial class DialogueSystem
     /// </summary>
     internal static bool JoinPlayer(World world, PopulationData data, int slot)
     {
-        if (world.Players.RequiresExplicitControl || ActiveSquad(world) is not { } squad
-            || world.SystemOf<DialogueSystem>() is not { } dialogue) return false;
-        var player = squad.Members.FirstOrDefault(id => world.Characters.TryResolveNext(id, out _), CharacterId.None);
-        if (player.IsNone || world.Characters.Cold(player.Slot) is not { } talker) return false;
-        var context = dialogue.Context(world, new Conversation { Npc = world.Characters.IdOf(slot), Player = player, Event = 0 });
-        return dialogue.JoinPlayer(world, context, slot, talker);
+        if (world.Players.RequiresExplicitControl || ActiveSquad(world) is not { } squad) return false;
+        if (world.SystemOf<DialogueSystem>() is { } dialogue)
+        {
+            var player = squad.Members.FirstOrDefault(id => world.Characters.TryResolveNext(id, out _), CharacterId.None);
+            if (player.IsNone || world.Characters.Cold(player.Slot) is not { } talker) return false;
+            var context = dialogue.Context(world, new Conversation { Npc = world.Characters.IdOf(slot), Player = player, Event = 0 });
+            return dialogue.JoinPlayer(world, context, slot, talker);
+        }
+
+        var limits = data.Bodies;
+        if (PlayerHeads(world, squad.Faction) >= limits.MaxFactionSize) return false;
+        ExtraSquadAtTheCap(world, data, squad);
+        if (squad.Members.Count >= limits.MaxSquadSize)
+        {
+            squad = SquadManagement.NewSquad(world, data.Db, world.Characters.Next[slot].Position,
+                data.Factions[squad.Faction].Name is { Length: > 0 } f ? f : "Nameless", squad.Faction);
+        }
+
+        Join(world, data, slot, squad);
+        return true;
     }
 
     /// <summary>

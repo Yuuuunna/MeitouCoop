@@ -79,9 +79,20 @@ public sealed class HeadlessWorld : IDisposable
     public CheckpointRestoreResult RestoreCheckpoint(WorldCheckpointCoordinator coordinator, StoredCheckpoint checkpoint, bool deferPlayerRoles = true)
     {
         coordinator.VerifyOwner(Runtime);
+        var previous = World;
         var candidate = Content.CreatePopulationData().WithBodyOptions(Population.BodyOptions with { });
         var candidateWeather = Weather.CreateSibling();
-        return coordinator.Restore(checkpoint, candidate, data => WithModFeeds(Content.BuildSystems(_systemOptions with { Environment = candidateWeather }, data, Mods).Systems, Mods), new SaveCaptureOptions { DataFiles = candidate.Db.Files, Levels = Content.Levels, Placements = Content.Levels?.Towns().ToArray() }, candidate.Appearances, deferPlayerRoles, _gameplay is null ? null : world => ApplyWorldRules(world, _gameplay));
+        var result = coordinator.Restore(checkpoint, candidate, data => WithModFeeds(Content.BuildSystems(_systemOptions with { Environment = candidateWeather }, data, Mods).Systems, Mods), new SaveCaptureOptions { DataFiles = candidate.Db.Files, Levels = Content.Levels, Placements = Content.Levels?.Towns().ToArray() }, candidate.Appearances, deferPlayerRoles, world =>
+        {
+            world.Terrain.Ground = Terrain.HeightAt;
+            if (_gameplay is not null) ApplyWorldRules(world, _gameplay);
+        });
+        if (!ReferenceEquals(previous, World))
+        {
+            previous.Terrain.PublishTo(null);
+            World.Terrain.PublishTo(Terrain.Layer);
+        }
+        return result;
     }
 
     /// <summary>
@@ -127,7 +138,7 @@ public sealed class HeadlessWorld : IDisposable
                     MaxFactionSize = gameplay.MaxFactionSize,
                     MaxSquadSize = gameplay.MaxSquadSize,
                     MaxSquads = gameplay.MaxSquads,
-                });
+                }, terrainLayer: terrain.Layer);
             var (enabled, disabled) = dataPhase.CodeMods();
             BuiltInMods.SkipCovered(enabled, disabled);
             var modOptions = new ModHostOptions(enabled, allowed, db, content.Population, () => runtime?.World,
@@ -137,6 +148,7 @@ public sealed class HeadlessWorld : IDisposable
             else mods.Start(modOptions);
             if (mods.Refused.Keys.Any(allowed.Contains))
                 throw new InvalidDataException("A trusted authoritative code mod failed to initialize.");
+            mods.ConfigureTerrain(install, terrain.Layer);
             var weather = SimulationWeather.Load(install, db, terrain.HeightAt);
             var ruleOptions = gameplay is null ? options : ConfigureGameplay(options, gameplay, content);
             var configured = (ruleOptions ?? new StandardSystemOptions())with
@@ -161,6 +173,8 @@ public sealed class HeadlessWorld : IDisposable
                 Sunset = constants.Sunset,
             };
             runtime = new WorldRuntime(worldSettings, content.Walkability, WithModFeeds(systems.Systems, mods));
+            runtime.World.Terrain.Ground = terrain.HeightAt;
+            runtime.World.Terrain.PublishTo(terrain.Layer);
             if (gameplay is not null)
                 ApplyWorldRules(runtime.World, gameplay);
             if (notifyReady) mods.TellReady(runtime.World, new WorldStart(WorldStartKind.NewGame));
@@ -355,7 +369,14 @@ public sealed class HeadlessWorld : IDisposable
             }
             finally
             {
-                Terrain.Dispose();
+                try
+                {
+                    Mods?.DisposeTerrain();
+                }
+                finally
+                {
+                    Terrain.Dispose();
+                }
             }
         }
     }

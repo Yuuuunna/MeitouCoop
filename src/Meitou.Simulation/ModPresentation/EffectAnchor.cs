@@ -205,6 +205,8 @@ public readonly record struct EffectAnchor
         float size = Size ?? 1;
         if (PulseAmount <= 0 || PulseSeconds <= 0) return size;
 
-        return size * (1 + PulseAmount * (float)Math.Sin(2 * Math.PI * seconds / PulseSeconds));
+        double turns = seconds / PulseSeconds;
+        float phase = (float)(turns - Math.Floor(turns));
+        return size * (1 + PulseAmount * StrictMathF.Sin(MathF.Tau * phase));
     }
 }

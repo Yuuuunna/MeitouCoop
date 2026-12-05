@@ -562,9 +562,9 @@ public sealed partial class World
     {
         float d = Vector3.Dot(Vector3.UnitY, direction);
         if (d > 0.99999f) return Quaternion.Identity;
-        if (d < -0.99999f) return Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI);
+        if (d < -0.99999f) return SimRotation.AroundAxis(Vector3.UnitX, MathF.PI);
         if (direction.LengthSquared() < 1e-8f) return Quaternion.Identity;
-        return Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, direction)), MathF.Acos(Math.Clamp(d, -1, 1)));
+        return SimRotation.AroundAxis(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, direction)), StrictMathF.Acos(Math.Clamp(d, -1, 1)));
     }
 
     /// <summary>

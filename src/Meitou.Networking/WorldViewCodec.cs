@@ -142,6 +142,7 @@ public sealed partial class WorldViewCodec
         _json.Converters.Add(new SurveyMap());
         _json.Converters.Add(new CharacterMaps());
         _json.Converters.Add(new ModPresentationJson.Meters());
+        _json.Converters.Add(new TerrainPatchSetJson());
     }
 
     // Mutable presentation objects are detached on the owner before worker encoding. The recipient's
@@ -163,6 +164,25 @@ public sealed partial class WorldViewCodec
             }).ToArray()
         },
     };
+
+    sealed class TerrainPatchSetJson : JsonConverter<TerrainPatches>
+    {
+        public override TerrainPatches Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            byte[] bytes = reader.GetBytesFromBase64();
+            try
+            {
+                return TerrainPatchCodec.DecodeSet(bytes);
+            }
+            catch (InvalidDataException e)
+            {
+                throw new JsonException("Invalid terrain patches.", e);
+            }
+        }
+
+        public override void Write(Utf8JsonWriter writer, TerrainPatches value, JsonSerializerOptions options) =>
+            writer.WriteBase64StringValue(value.IsEmpty ? [] : TerrainPatchCodec.EncodeSet(value));
+    }
 
     sealed record TownDisplay(string Instance, string Record, string Name, Meitou.Data.World.BuildingPlacement Placement, bool Destroyed, string? Owner, string Interior, string Exterior, Meitou.Data.World.BuildingNaming? Naming);
     sealed class TownBuildingDisplay(GameDatabase database) : JsonConverter<Meitou.Data.World.TownBuilding>
@@ -475,6 +495,7 @@ public sealed partial class WorldViewCodec
             throw new InvalidDataException("Invalid carrier floor collection.");
         foreach (var floor in snapshot.CarrierFloors)
             CarrierFloorCodec.Validate(floor);
+        TerrainPatchCodec.Validate(snapshot.TerrainPatches);
         if (snapshot.Buildings is null || snapshot.Buildings.Count > 65536
             || snapshot.Buildings.Any(b => b is null || string.IsNullOrEmpty(b.Id) || b.Id.Length > 1024
                 || !Finite(b.Position) || !Finite(b.Rotation) || !Finite(b.CarriedAt) || !Finite(b.CarriedTurn)

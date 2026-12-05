@@ -2216,7 +2216,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         {
             step.Dir = input.MoveVelocity / requested;
             step.Speed = MathF.Min(requested * WadeFactor(water), DirectSpeedLimit(n, cold));
-            if (!input.LockFacing) n.Yaw = MathF.Atan2(step.Dir.X, step.Dir.Y);
+            if (!input.LockFacing) n.Yaw = StrictMathF.Atan2(step.Dir.X, step.Dir.Y);
         }
 
         StepBody(world, i, p, ref n, cold, ref step);

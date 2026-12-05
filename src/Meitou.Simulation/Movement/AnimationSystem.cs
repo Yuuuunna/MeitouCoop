@@ -730,7 +730,7 @@ public sealed class AnimationSystem(
     /// </summary>
     static float DirectStrafe(CharacterAnimation animation, Vector3 velocity, float yaw)
     {
-        float sin = MathF.Sin(yaw), cos = MathF.Cos(yaw);
+        float sin = StrictMathF.Sin(yaw), cos = StrictMathF.Cos(yaw);
         float side = velocity.Z * sin - velocity.X * cos;
         animation.Strafing = MathF.Abs(side) > MovingSpeed;
         animation.StrafeTimer = 0;

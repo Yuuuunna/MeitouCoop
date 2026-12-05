@@ -60,13 +60,14 @@ internal static class GameCollectionSchema
         new Collection<Meitou.Simulation.Production.OutpostSnapshot>(1075, v => v.Snapshot.OwnedTowns, town => town.Number.ToString(CultureInfo.InvariantCulture),
             (view, towns, _, _) => view with { Snapshot = view.Snapshot with { OwnedTowns = towns } }),
         new CarrierFloorCollection(),
+        new TerrainPatchCollection(),
         new ModVisualCollection(), new ItemTagCollection(), ];
     internal static readonly IReadOnlySet<ushort> Ids = All.Select(s => s.Id).ToHashSet();
 
     /// <summary>
     /// Shared visuals have two independently revisioned records per logical identity; other collections retain one record per identity.
     /// </summary>
-    internal static int MaximumKeys(ushort field) => field == 1068 ? ModVisualCollection.MaximumKeys : field == 1069 ? ItemTagCollection.BucketCount : 65536;
+    internal static int MaximumKeys(ushort field) => field == 1068 ? ModVisualCollection.MaximumKeys : field == 1069 ? ItemTagCollection.BucketCount : field == 1078 ? Meitou.Simulation.Ground.WorldTerrain.MaxPatches : 65536;
 
     sealed class Collection<T>(ushort id, Func<PlayerWorldView, IReadOnlyList<T>> get, Func<T, string> key,
         Func<PlayerWorldView, IReadOnlyList<T>, bool, bool, PlayerWorldView> set, Func<PlayerWorldView, bool>? present = null,
@@ -158,7 +159,8 @@ internal static class GameCollectionSchema
     /// <summary>
     /// Binary visual and tag records have no nested JSON compression; their complete publication may use its bounded compression envelope.
     /// </summary>
-    internal static int ExpandedItemSize(ushort field, ReadOnlySpan<byte> bytes) => field is 1068 or 1069 or 1077 ? bytes.Length
+    internal static int ExpandedItemSize(ushort field, ReadOnlySpan<byte> bytes) => field == 1078 ? TerrainPatchCodec.ExpandedSize(bytes)
+        : field is 1068 or 1069 or 1077 ? bytes.Length
         : Math.Max(bytes.Length, JsonComponentCompression.DecodedLength(bytes));
 
     internal static byte[] EncodeManifest(CollectionManifest manifest, int maximumKeys = 65536)
@@ -309,6 +311,7 @@ public sealed partial class GameStatePublisher
     /// </summary>
     readonly HashSet<string> _criticalVisualDirty = new(StringComparer.Ordinal);
     bool _criticalVisualMembershipDirty;
+    readonly Dictionary<string, (ulong Hash, byte[] Bytes, long SentAt)> _terrainPatchCache = new(StringComparer.Ordinal);
     sealed class EncodedCollection(CollectionManifest manifest, Dictionary<string, byte[]> items)
     {
         internal CollectionManifest Manifest = manifest;
@@ -322,7 +325,9 @@ public sealed partial class GameStatePublisher
         {
             if (onlyField is { } field && field != schema.Id) continue;
             _collections.TryGetValue(schema.Id, out var previousCollection);
-            var captured = schema.Capture(codec, view, previousCollection?.Items);
+            var captured = schema.Id == 1078
+                ? CaptureTerrainPatches(view, previousCollection?.Items)
+                : schema.Capture(codec, view, previousCollection?.Items);
             var current = captured.Items.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
             byte[]? encodedManifest = null;
             bool criticalVisuals = schema.Id == 1068 && onlyField == 1068;
@@ -368,6 +373,62 @@ public sealed partial class GameStatePublisher
     /// <summary>
     /// Membership equality does not depend on allocation identity.
     /// </summary>
+    (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items) CaptureTerrainPatches(
+        PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous)
+    {
+        var patches = view.Snapshot.TerrainPatches ?? TerrainPatches.Empty;
+        TerrainPatchCodec.Validate(patches);
+        var all = patches.All;
+        if (all.Count == 0)
+        {
+            _terrainPatchCache.Clear();
+            return (new(true, true, []), []);
+        }
+
+        long now = _timeProvider.GetTimestamp();
+        var activeIds = new HashSet<string>(all.Count, StringComparer.Ordinal);
+        var keys = new string[all.Count];
+        var entries = new (string Key, byte[] Value)[all.Count];
+        for (int i = 0; i < all.Count; i++)
+        {
+            var patch = all[i];
+            GameCollectionSchema.ValidateKey(patch.Id);
+            if (!activeIds.Add(patch.Id))
+                throw new InvalidDataException("Duplicate terrain patch id.");
+
+            ulong hash = patch.Hash;
+            byte[] encoded;
+            if (_terrainPatchCache.TryGetValue(patch.Id, out var cached) && cached.Hash == hash)
+            {
+                encoded = cached.Bytes;
+            }
+            else
+            {
+                byte[] fresh = TerrainPatchCodec.Encode(patch);
+                if (previous is not null && previous.TryGetValue(patch.Id, out var priorBytes)
+                    && fresh.Length > TerrainPatchCodec.LargePatchBytes
+                    && cached.Bytes is not null
+                    && _timeProvider.GetElapsedTime(cached.SentAt, now) < TerrainPatchCodec.LargePatchInterval)
+                {
+                    encoded = priorBytes;
+                }
+                else
+                {
+                    encoded = fresh;
+                    _terrainPatchCache[patch.Id] = (hash, fresh, now);
+                }
+            }
+
+            keys[i] = patch.Id;
+            entries[i] = (patch.Id, encoded);
+        }
+
+        foreach (string gone in _terrainPatchCache.Keys.Where(k => !activeIds.Contains(k)).ToArray())
+            _terrainPatchCache.Remove(gone);
+
+        return (new(true, true, keys), entries);
+    }
+
     static bool SameManifest(CollectionManifest value, CollectionManifest? previous) => previous is not null
         && value.Present == previous.Present && value.Enabled == previous.Enabled && value.Keys.SequenceEqual(previous.Keys);
 

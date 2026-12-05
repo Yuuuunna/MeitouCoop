@@ -304,6 +304,20 @@ public sealed class ModHost
     internal ModTerrainHost Terrain => _registry.Terrain;
 
     /// <summary>
+    /// Binds the mod terrain reader to an installation and isolated terrain edit layer on headless hosts.
+    /// </summary>
+    public void ConfigureTerrain(Content.GameInstall install, Data.World.TerrainEditLayer layer)
+    {
+        _registry.Terrain.Install = install;
+        _registry.Terrain.Layer = layer;
+    }
+
+    /// <summary>
+    /// Releases any heightmap handles opened by <see cref="ModTerrain"/>.
+    /// </summary>
+    public void DisposeTerrain() => _registry.Terrain.Dispose();
+
+    /// <summary>
     /// The mods' world objects, ground presses, object panels and windows.
     /// </summary>
     internal ModObjects Objects => _registry.Objects;
