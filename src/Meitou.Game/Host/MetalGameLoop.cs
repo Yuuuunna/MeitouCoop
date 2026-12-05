@@ -703,7 +703,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             host.TitleScreen.TitleParticleFactory = () => ParticleRenderer.Create(_ctx, host.Assets, _worldGpu.Particles?.Library);
         // The combat aftermath's renderers and store exist before a loaded save's decals are read and before the first frame.
         host.BloodDecals.SetUpBlood(_ctx);
-        host.SetUpTrails(_ctx);
+        host.Trails.SetUpTrails(_ctx);
     }
 
     /// <summary>
@@ -795,7 +795,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     void BootWorldSession()
     {
         // The simulation's side, using the same CPU height grid as the shared renderer.
-        _heights = new Meitou.Data.World.GroundHeights(host.Scene.Window, host.Scene.Coarse, host.Scene.CoarseSize, WorldFrame.CoarseStep);
+        _heights = new Meitou.Data.World.GroundHeights(host.Scene.Window, host.Scene.Coarse, host.Scene.CoarseSize, WorldFrame.CoarseStep,
+            Meitou.Data.World.TerrainEditLayer.Shared);
         host.KeepMetalGround(_heights.HeightAt);
 
         // On a worker (it makes no GPU resource), the loading screen drawn meanwhile.
@@ -819,7 +820,6 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             simulation: host.Duel.WorldSettings = new Meitou.Simulation.WorldSettings
             {
                 Seed = host.GameOptions.Seed,
-                MinPartitionSize = 128,
                 Threads = Math.Max(1, host.Config.SimThreads ?? Math.Clamp(Environment.ProcessorCount / 2, 1, 8)),
                 FarTickPeriod = GameHost.FarTickPeriod,
             },
@@ -840,11 +840,15 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         host.LocalSession.World.FreedSlaveFix = host.Config.FixFreedSlaves;
         host.LocalSession.World.SleepersStayFix = host.Config.FixSleepersStay;
         host.LocalSession.World.ResearchOrderFix = host.Config.FixResearchOrder;
+        host.LocalSession.World.AnimalStayCloseFix = host.Config.FixAnimalStayClose;
+        host.LocalSession.World.TalkOverStarterFix = host.Config.FixTalkOverStarter;
+        host.LocalSession.World.HungerFloorFix = host.Config.FixHungerFloor;
         host.LocalSession.World.CounterTalk = host.Config.CounterTalk;
         host.LocalSession.World.AnimalsEatLimbs = host.Config.AnimalsEatLimbs;
         host.LocalSession.World.TakeIntoBackpack = host.Config.TakeIntoBackpack;
         host.LocalSession.World.DropFromLoot = host.Config.DropFromLoot;
         host.LocalSession.World.ActionLog = host.ActionLogs.Log;
+        host.FollowTerrainGround();
         host.LocalSession.Simulation.SetFastSpeeds(host.Config.FastSpeed, host.Config.FastestSpeed);
         host.Render.Grid = host.Sandbox.IsSandbox;
         host.Session.Camera.Place(new Vector2((float)(host.WorldOptions.X ?? host.Scene.Focus.X), (float)(host.WorldOptions.Z ?? host.Scene.Focus.Z)),
@@ -893,6 +897,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         if (host.Nav is not null && host.Population is not null)
         {
             host.Population.ZoneGate = host.Nav.IsReady;
+            if (host.StartSave is not null && _overlay is not null) return;   // OpenStartSave seeds the save's runtime buildings before loading zones
+
             var around = host.PlayerSquad is not null
                 ? host.LocalSession.World.Characters.Previous[host.PlayerSquad.Leader.Slot].Position
                 : host.LocalSession.Focus;
@@ -1187,10 +1193,12 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             GreyUnavailableVerbs = host.Config.GreyUnavailableVerbs,
             FixLockpickLabel = host.Config.FixLockpickLabel,
             FixDyingLabel = host.Config.FixDyingLabel,
+            FormationDrag = host.Config.FormationDrag,
+            SquadFormations = host.Config.SquadFormations,
             FixBuildingWindowClear = host.Config.FixBuildingWindowClear,
             FixReplaceTargetWindow = host.Config.FixReplaceTargetWindow,
             FeedbackButtonInPlay = host.Config.FeedbackButton,
-            XpLabel = Settings.SkillXp.Label(host.Config, host.Session.IsRemote ? host.Session.AuthorityRules : null),
+
         };
         _hud.MemoryWarning.GuardActive = () => _memoryGuard?.Active == true;
         _hud.MemoryWarning.Enabled = host.Config.MemoryWarning;
@@ -1300,7 +1308,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         try
         {
             host.Loading = LoadingScreen.Create(_overlay, host.Assets.Find, host.Install.DataDirectory,
-                (host.GameOptions.UiMode ?? host.Config.UiMode) == Meitou.Data.Ui.UiMode.Faithful);
+                (host.GameOptions.UiMode ?? host.Config.UiMode) == Meitou.Data.Ui.UiMode.Faithful, host.LoadingPictures,
+                host.Config.ShowsLoadingPicture);
         }
         catch (Exception e)
         {
@@ -1346,11 +1355,16 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             host.Saves.ReadingFolder = host.GameOptions.Load ?? "";
             try
             {
-                // The mesh round the player first, as the menu's load: the save's characters are seated on it when they are made.
+                // Seed the save's runtime buildings, player towns, ruins, bought houses and terrain patches before loading the mesh round the player
+                // so the initial load hits the on-disk cache with the final hash and seats characters on the real mesh.
                 var read = Task.FromResult(startSave);
-                host.AwaitLoading(host.Saves.NavmeshOfPlayer(read));
+                GameSaves.NavRollback? rollback = null;
+                Task initialNav = host.PopData is not null
+                    ? host.Saves.PrepareSaveNavmesh(read, host.PopData, GameSaves.FirstPlayerPosition(startSave), out rollback)
+                    : host.Saves.NavmeshOfPlayer(read);
+                host.AwaitLoading(initialNav);
 
-                var navmesh = host.Saves.SwapInSave(read, interactive: true, out string summary);
+                var navmesh = host.Saves.SwapInSave(read, interactive: true, out string summary, rollback: rollback);
                 host.AwaitLoading(navmesh);
                 host.SettleNewWorld();
                 _hud.FollowSelected();
@@ -1394,7 +1408,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             DisplayRowShown = DisplayRowShown,
             RenderResolutionLabels = RenderResolutionLabels,
             GameplayChanged = host.Saves.ApplyGameplay,
-            ModSettings = () => host.Modding.Mods?.Settings ?? [],
+            ModSettings = () => host.Modding.SettingsGroups(),
             ModFolders = host.Modding.EnabledModFolders,
             AttackSlotsChanged = slots =>
             {
@@ -1413,12 +1427,6 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             {
                 foreach (var combat in host.LocalSession.World.Systems.OfType<Meitou.Simulation.Combat.CombatSystem>()) combat.IndoorTargetsNeedSight = on;
             },
-            BenchFacingChanged = on => { if (host.Session is WorldSession local) local.World.BenchFacingFix = on; },
-            SeatBedsChanged = on => { if (host.Session is WorldSession local) local.World.SeatBedFix = on; },
-            WokenCarryChanged = on => { if (host.Session is WorldSession local) local.World.WokenCarryFix = on; },
-            PickUpTheftChanged = on => { if (host.Session is WorldSession local) local.World.PickUpTheftFix = on; },
-            PrisonPoseChanged = on => { if (host.Session is WorldSession local) local.World.PrisonPoseFix = on; },
-            CagedAnimalsChanged = on => { if (host.Session is WorldSession local) local.World.CagedAnimalFix = on; },
             AnimalMovesChanged = on =>
             {
                 foreach (var combat in host.LocalSession.World.Systems.OfType<Meitou.Simulation.Combat.CombatSystem>())
@@ -1428,7 +1436,13 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             {
                 foreach (var combat in host.LocalSession.World.Systems.OfType<Meitou.Simulation.Combat.CombatSystem>()) combat.TurretAssault = on;
             },
+            BenchFacingChanged = on => { if (host.Session is WorldSession local) local.World.BenchFacingFix = on; },
+            SeatBedsChanged = on => { if (host.Session is WorldSession local) local.World.SeatBedFix = on; },
+            WokenCarryChanged = on => { if (host.Session is WorldSession local) local.World.WokenCarryFix = on; },
+            PrisonPoseChanged = on => { if (host.Session is WorldSession local) local.World.PrisonPoseFix = on; },
+            CagedAnimalsChanged = on => { if (host.Session is WorldSession local) local.World.CagedAnimalFix = on; },
             BagSearchChanged = on => { if (host.Session is WorldSession local) local.World.BagSearchFix = on; },
+            PickUpTheftChanged = on => { if (host.Session is WorldSession local) local.World.PickUpTheftFix = on; },
             MissingMaterialsChanged = on => { if (host.Session is WorldSession local) local.World.MissingMaterialsFix = on; },
             FetchAllChanged = on => { if (host.Session is WorldSession local) local.World.FetchAllFix = on; },
             KeepMaterialsChanged = on => { if (host.Session is WorldSession local) local.World.KeepMaterialsFix = on; },
@@ -1436,6 +1450,9 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             FreedSlavesChanged = on => { if (host.Session is WorldSession local) local.World.FreedSlaveFix = on; },
             SleepersStayChanged = on => { if (host.Session is WorldSession local) local.World.SleepersStayFix = on; },
             ResearchOrderChanged = on => { if (host.Session is WorldSession local) local.World.ResearchOrderFix = on; },
+            AnimalStayCloseChanged = on => { if (host.Session is WorldSession local) local.World.AnimalStayCloseFix = on; },
+            TalkOverStarterChanged = on => { if (host.Session is WorldSession local) local.World.TalkOverStarterFix = on; },
+            HungerFloorChanged = on => { if (host.Session is WorldSession local) local.World.HungerFloorFix = on; },
             CounterTalkChanged = on => { if (host.Session is WorldSession local) local.World.CounterTalk = on; },
             AnimalsEatLimbsChanged = on => { if (host.Session is WorldSession local) local.World.AnimalsEatLimbs = on; },
             TakeIntoBackpackChanged = on => { if (host.Session is WorldSession local) local.World.TakeIntoBackpack = on; },
@@ -2305,7 +2322,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         {
             if (host.Covered) return;
             if (KeyMap.Map(button) is not { } mapped) return;
-
+            host.Session.Input.SetPointer(mapped, true);
             var controls = host.Modding.Controls;
             controls.Devices.SetMouseButton(mapped, true);
             var at = Pixels(controls.Anchor ?? mouse.Position);
@@ -2347,6 +2364,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         {
             if (KeyMap.Map(button) is not { } mapped) return;
 
+            host.Session.Input.SetPointer(mapped, false);
             var controls = host.Modding.Controls;
             controls.Devices.SetMouseButton(mapped, false);
             host.Session.Input.SetMouseButton(mapped, false);
@@ -3454,9 +3472,9 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     {
         host.Gpu.GameHours = host.Session.Clock.HoursSinceStart;
         host.BloodDecals.UpdateBlood();
-        host.UpdateTrails();
-        host.UpdateWakes();
-        host.UpdateSplashes();
+        host.Trails.UpdateTrails();
+        host.Wakes.UpdateWakes();
+        host.Splashes.UpdateSplashes(host.ViewAspect);
         host.Modding.UpdateModProjectiles();
         host.Modding.UpdateModEffects();
         host.Modding.UpdateModFaults();

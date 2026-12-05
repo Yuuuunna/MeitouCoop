@@ -1092,15 +1092,16 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     /// <summary>
     /// The height of the floor a site belongs to: inside a building, and for a <c>ceiling placement</c> site anywhere, the floor under it (a lamp
     /// hangs from the ceiling, #592, and a piece placed on a wall's face hangs where it was put; the original's same-floor test passes their builder
-    /// whatever the height); any other site's its own height. The room map's floor counts only when it lies under the site: a piece hung high on a
-    /// wall can carry the number of the floor above it, whose slab is over the piece; so does the navmesh's (<see cref="SiteReach.FloorAt"/>).
+    /// whatever the height); any other site's its own height. The room map's floor counts only when it lies under the site
+    /// (<see cref="Perception.SightMap.FloorHeightUnder"/>); without one, the navmesh's (<see cref="SiteReach.FloorAt(IWalkability, Vector3, float?)"/>).
     /// </summary>
     float FloorHeight(World world, BuildSite site)
     {
         var at = site.Position;
         if (!SiteReach.InBuilding(site) && Data(site.Record) is not { CeilingPlacement: true }) return at.Y;
 
-        return world.Sight.FloorHeightOf(site) is { } floor && floor <= at.Y ? floor : SiteReach.FloorAt(world.Walkability, at);
+        float? roomFloor = world.Sight.FloorHeightUnder(site, at.Y + SiteReach.RoomFloorTolerance);
+        return SiteReach.FloorAt(world.Walkability, at, roomFloor);
     }
 
     /// <summary>
@@ -1129,7 +1130,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         ref var n = ref table.Next[slot];
         TaskStart.Stand(table, slot);
         n.Task = (byte)task;
-        n.Mode = cold.RunSpeed;
+        n.Mode = MoveStart.Start(cold);
         n.TaskTime = 0;
         cold.BuildSite = site.Id;
         cold.BuildBar = 0;
@@ -1319,7 +1320,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         n.TaskTime -= dt;
         if (n.TaskTime > 0) return;
 
-        n.Mode = cold.RunSpeed;
+        n.Mode = MoveStart.Start(cold);
         WalkTo(world, ref n, cold, goal);
         n.TaskTime = PursuitSystem.RepathSeconds;
     }
@@ -1434,7 +1435,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         if (!Arrived(world, i, n, goal)) return;
         if (cold.StaggeredUntil > world.Tick) return;   // a stagger interrupts the work
 
-        if (n.Velocity.X == 0 && n.Velocity.Z == 0) n.Yaw = MathF.Atan2(goal.At.X - n.Position.X, goal.At.Z - n.Position.Z);
+        if (n.Velocity.X == 0 && n.Velocity.Z == 0) n.Yaw = StrictMathF.Atan2(goal.At.X - n.Position.X, goal.At.Z - n.Position.Z);
         switch ((CharacterTask)n.Task)
         {
             case CharacterTask.Build: BuildStep(world, i, cold, site, dt); break;
@@ -1593,17 +1594,12 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         ref var n = ref table.Next[slot];
         TaskStart.Stand(table, slot);
         n.Task = (byte)CharacterTask.Build;
-        n.Mode = cold.RunSpeed;
+        n.Mode = MoveStart.Start(cold);
         n.TaskTime = 0;
         cold.BuildSite = door.Id;
         cold.BuildBar = 0;
         ClearFetch(cold);
-        var(at, reach) = Locks.LockSystem.WorkSpot(world, door, new Vector2(n.Position.X, n.Position.Z));
-        if (Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), at) > reach)
-        {
-            n.Goal = at;
-            n.Flags |= (ushort)MoveFlags.NeedPath;
-        }
+        if (!Locks.LockSystem.AtWorkSpot(world, door, n, out var at, out _)) WalkDoor(world, slot, door, at);
 
         _sweep = true;
     }
@@ -1622,9 +1618,9 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
             return false;
         }
 
-        var(at, reach) = Locks.LockSystem.WorkSpot(world, door, new Vector2(n.Position.X, n.Position.Z));
+
         const ushort path = (ushort)MoveFlags.AnyPath;
-        if (Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), at) <= reach)
+        if (Locks.LockSystem.AtWorkSpot(world, door, n, out var at, out _))
         {
             if ((n.Flags & path) != 0)
             {
@@ -1640,17 +1636,28 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         if ((n.Flags & path) != 0)
             return true;
         n.TaskTime -= dt;
-        if (n.TaskTime > 0)
-            return true;
-        n.Goal = at;
-        n.Mode = cold.RunSpeed;
-        n.Flags |= (ushort)MoveFlags.NeedPath;
+        if (n.TaskTime > 0) return true;
+        WalkDoor(world, slot, door, at);
         n.TaskTime = PursuitSystem.RepathSeconds;
         return true;
     }
 
     /// <summary>
-    /// A door repairer at its door pushes build work as <see cref = "BuildStep"/> does, three times over, on the door's own progress (Building slot 70,
+    /// Aims the door worker onto the walkable floor at its work spot, keeping the leaf's foot height.
+    /// </summary>
+    static void WalkDoor(World world, int slot, Locks.Fixture door, Vector2 at)
+    {
+        var table = world.Characters;
+        var cold = table.Cold(slot)!;
+        var point = Locks.LockSystem.WorkPoint(world, door, at);
+        var floor = world.Walkability.FloorNear(point.X, point.Z, point.Y, MovementSystem.FloorSlack) ?? point;
+        var flat = new Vector2(floor.X, floor.Z);
+        MovementSystem.Aim(table, slot, flat, MoveStart.Start(cold));
+        (cold.GoalHeight, cold.GoalHeightAt) = (floor.Y, flat);
+    }
+
+    /// <summary>
+    /// A door repairer at its door pushes build work as <see cref="BuildStep"/> does, three times over, on the door's own progress (Building slot 70,
     /// <b>Verified</b>): above 0 the door is no longer broken (slot 98), and the task ends once progress / target reaches 1 (<c>FUN_14034a440</c>). A
     /// complete building never stalls, so no materials. The door's progress is kept as a fraction of its record's target (its materials), where the
     /// original keeps material units.
@@ -1659,13 +1666,11 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     {
         var table = world.Characters;
         ref var n = ref table.Next[slot];
-        if (!Able(cold) || !MayRepairDoor(world, slot, cold, door) || !DoorNeedsWork(door) || n.Task != (byte)CharacterTask.Build)
-            return; // Schedule ends it
-        var(at, reach) = Locks.LockSystem.WorkSpot(world, door, new Vector2(n.Position.X, n.Position.Z));
-        if (Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), at) > reach || cold.StaggeredUntil > world.Tick)
-            return;
-        if (world.Fixtures.DoorSpotOf(door)is { } spot && n.Velocity.X == 0 && n.Velocity.Z == 0)
-            n.Yaw = MathF.Atan2(spot.Centre.X - n.Position.X, spot.Centre.Z - n.Position.Z);
+        if (!Able(cold) || !MayRepairDoor(world, slot, cold, door) || !DoorNeedsWork(door) || n.Task != (byte)CharacterTask.Build) return;   // Schedule ends it
+        if (!Locks.LockSystem.AtWorkSpot(world, door, n, out _, out _) || cold.StaggeredUntil > world.Tick) return;
+        if (world.Fixtures.DoorSpotOf(door) is { } spot && n.Velocity.X == 0 && n.Velocity.Z == 0)
+            n.Yaw = StrictMathF.Atan2(spot.Centre.X - n.Position.X, spot.Centre.Z - n.Position.Z);
+
         float skill = Engineering(cold);
         float amount = Lerp(0.3f, 2f, Math.Clamp(skill, 0, 100) / 100) * dt;
         _doorBuilders.TryGetValue(door.Id, out int k);
@@ -1848,7 +1853,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         TaskStart.Stand(table, slot);
         ref var n = ref table.Next[slot];
         TaskStart.Step(table, slot, CharacterTask.FetchMaterials);
-        n.Mode = cold.RunSpeed;
+        n.Mode = MoveStart.Start(cold);
         n.TaskTime = 0;
         cold.BuildBar = 0;
         cold.FetchSite = source.Site;
@@ -2045,8 +2050,9 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     }
 
     /// <summary>
-    /// One deliverer's step: the delivery bar fills, and when full one of each owed material carried goes into the site; the bar fills again while
-    /// an owed material is still carried, then back to building (docs/game/buildings-production.md "Material delivery").
+    /// One deliverer's step: the delivery bar fills, and when full one of each owed material carried goes into the site (with
+    /// <see cref="World.FetchAllFix"/> all it carries of each, <see cref="Give"/>); the bar fills again while an owed material is still carried, then
+    /// back to building (docs/game/buildings-production.md "Material delivery").
     /// </summary>
     void DeliverStep(World world, int slot, CharacterCold cold, BuildSite site, float dt)
     {
@@ -2057,13 +2063,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         cold.BuildBar = 0;
         int given = 0;
         foreach (var m in site.Materials)
-        {
-            if (m.Required <= m.Delivered || Find(cold.Inventory, m.Item) is not { } found) continue;
-            found.Owner.RemoveOne(found.Item);
-            m.Delivered += 1;
-            given++;
-            ItemUseObservers.Report(world, ItemUseKind.BuildingMaterial, m.Item, table.IdOf(slot), site.Id, 1, true);
-        }
+            given += Give(world, slot, cold, site, m);
 
         if (given > 0) world.Buildings.Touch();
 
@@ -2073,6 +2073,27 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         // On with building; with nothing handed over the planner's next step is the building task's own (fetch or end when stalled).
         TaskStart.Step(table, slot, CharacterTask.Build);
     }
+
+    /// <summary>
+    /// Hands one full delivery bar's worth of material slot <paramref name="m"/> over: one unit while it is owed and carried
+    /// (<b>Verified</b>, <c>FUN_14054a3a0</c>), or with <see cref="World.FetchAllFix"/> every carried unit while it is owed, since a builder that
+    /// fetched the whole load would otherwise feed it in one unit per 5 s, each unit un-stalling the site for a moment and sending the other engineers
+    /// there and back (#1999). The units given.
+    /// </summary>
+    static int Give(World world, int slot, CharacterCold cold, BuildSite site, MaterialSlot m)
+    {
+        int given = 0;
+        while (m.Required > m.Delivered && (given == 0 || world.FetchAllFix) && Find(cold.Inventory, m.Item) is { } found)
+        {
+            found.Owner.RemoveOne(found.Item);
+            m.Delivered += 1;
+            given++;
+        }
+
+        if (given > 0) ItemUseObservers.Report(world, ItemUseKind.BuildingMaterial, m.Item, world.Characters.IdOf(slot), site.Id, given, true);
+        return given;
+    }
+
 
     /// <summary>
     /// The selection panel's refusal while other buildings are mounted on the site (<b>Verified</b> string, slot 84 <c>FUN_14054db30</c>).

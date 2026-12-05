@@ -193,6 +193,11 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
     FoliageShift? _shift;
 
     /// <summary>
+    /// The terrain patches the laid-out zones stand on (docs/game/terrain-patches.md; <see cref="FollowTerrain"/>).
+    /// </summary>
+    TerrainPatches _terrainSeen = TerrainEditLayer.Shared.Current;
+
+    /// <summary>
     /// Layouts in flight at most, of each kind (a quarter of the cores, one to three).
     /// </summary>
     readonly int _workers;
@@ -825,6 +830,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
         double budget = settling ? 1e9 : Covered ? CoveredBudgetMs : 2.0;
         int layouts = Covered ? Math.Max(_workers, 4 * BackgroundWork.Threads) : _workers;
         float nearReach = NearReach, farReach = FarReach, wholeReach = WholeReach;
+        FollowTerrain();
         AcceptLayouts();
         DropFarZones(eye, settling, nearReach, farReach);
         if (_updates % 120 == 0) _gpuCull?.TrimArena();
@@ -880,10 +886,44 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
                 state.Ready = state.Complete = state.MeshLayers = true;
             }
             if (state.JobTowns is { } started && IsStale(state, started)) _dropping.Add(state);
+            if (state.JobTerrain is { } ground && !ReferenceEquals(ground, _terrainSeen) && Touches(state.Zone, _terrainSeen.ChangedSince(ground)))
+                _dropping.Add(state);
+
             state.JobTowns = null;
+            state.JobTerrain = null;
             _grass.Changed();
         }
         foreach (var state in _dropping) Drop(state);
+    }
+
+    /// <summary>
+    /// The terrain patches changed (docs/game/terrain-patches.md): the laid-out zones a changed patch touches are dropped and laid out again, their
+    /// foliage on the new ground (FoliageWorld.Terrain). A zone whose layout is running is checked again when the job ends.
+    /// </summary>
+    void FollowTerrain()
+    {
+        var current = TerrainEditLayer.Shared.Current;
+        if (ReferenceEquals(current, _terrainSeen)) return;
+
+        var changed = current.ChangedSince(_terrainSeen);
+        _terrainSeen = current;
+        _dropping.Clear();
+        foreach (var state in _zones.Values)
+        {
+            if (state.Job is null && Touches(state.Zone, changed)) _dropping.Add(state);
+        }
+
+        foreach (var state in _dropping) Drop(state);
+    }
+
+    /// <summary>
+    /// Whether one of heightmap <paramref name="rectangles"/> (ends excluded) covers a sample of <paramref name="zone"/> or the sample past it.
+    /// </summary>
+    static bool Touches(ZoneCoordinate zone, IReadOnlyList<(int Column0, int Row0, int Column1, int Row1)> rectangles)
+    {
+        int c0 = zone.X * WorldLayout.SamplesPerZone - 1, r0 = zone.Y * WorldLayout.SamplesPerZone - 1;
+        int c1 = c0 + WorldLayout.SamplesPerZone + 3, r1 = r0 + WorldLayout.SamplesPerZone + 3;
+        return rectangles.Any(r => r.Column0 < c1 && c0 < r.Column1 && r.Row0 < r1 && r0 < r.Row1);
     }
 
     /// <summary>
@@ -1037,6 +1077,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
                 _runningFar++;
             state.JobTier = tier;
             var towns = state.JobTowns = _playerTowns;
+            state.JobTerrain = TerrainEditLayer.Shared.Current;
             started++;
             if (forKept) keptWaiting--;
             bool farOnly = !whole;
@@ -1935,7 +1976,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
             {
                 gp = new FoliageGpuPart
                 {
-                    Vertices = DeviceBuffer.Create(Gpu, (ulong)vertexBytes, BufferUse.Vertex | _rays.Input, MeshAllocationName),
+                    Vertices = DeviceBuffer.Create(Gpu, GpuVertex.ObjectBufferSize(vertexBytes), BufferUse.Vertex | _rays.Input, MeshAllocationName),
                     Indices = DeviceBuffer.Create(Gpu, (ulong)indexBytes, BufferUse.Index | _rays.Input, MeshAllocationName),
                     Count = p.Indices.Length,
                     TrimCount = p.TrimmedIndices?.Length ?? 0,
@@ -3502,13 +3543,14 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
         bool dual = diffuse2 != 0;
         uint normal2 = dual ? IdOf(m.Normal2) : 0;
 
-        // The cut-out mask is the normal map's alpha: sampled whenever the map exists (the lighting checks for tangents itself).
+        // The cut-out and emissive masks are the normal map's alpha: sampled whenever the map exists (the lighting checks for tangents itself).
         bool cut = normal && m.AlphaThreshold > 0;
+        bool emissive = textured && normal && m.Emissive;
         var key = new MaterialKey(normal && m.Normal!.Swizzled, textured, textured && m.Triplanar, m.Tile.X, m.Tile.Y, cut ? 2 : 0,
-            cut ? m.AlphaThreshold : 0f, textured && normal && m.Emissive, textured ? m.Specular : 0.3f, m.Surface);
+            cut ? m.AlphaThreshold : 0f, emissive, textured ? m.Specular : 0.3f, m.Surface);
         foreach (var gp in mesh.Parts)
         {
-            int bits = (normal && options.NormalMaps || cut ? 1 : 0) | (dual && gp.HasColours ? 2 : 0) | (gp.HasColours ? 4 : 0);
+            int bits = (normal && options.NormalMaps || cut || emissive ? 1 : 0) | (dual && gp.HasColours ? 2 : 0) | (gp.HasColours ? 4 : 0);
             _meshDraws.Add(new MeshDraw
             {
                 Part = gp,
@@ -4588,11 +4630,26 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
     /// <summary>
     /// Adds every laid-out instance whose bounding radius is at least <paramref name="minRadius"/> and whose bounding sphere comes within
     /// <paramref name="range"/> of <paramref name="eye"/> (<see cref="FoliageRayScene.Instances"/>, with its <paramref name="belowRadius"/> and
-    /// <paramref name="minAngle"/>). Render thread.
+    /// <paramref name="minAngle"/>), none past the range its group is drawn to (<see cref="RangeOf"/>), each at the level it is drawn at from
+    /// <paramref name="eye"/> (<see cref="RayLevel"/>). Render thread.
     /// </summary>
-    internal void RayInstances(Vector3 eye, float range, float minRadius, List<(FoliageRayMesh Mesh, Matrix4x4 Transform, float Distance)> into,
-        float belowRadius = float.PositiveInfinity, float minAngle = 0) =>
-        _rays.Instances(eye, range, minRadius, into, belowRadius, minAngle);
+    internal void RayInstances(Vector3 eye, float range, float minRadius,
+        List<(FoliageRayMesh Mesh, Matrix4x4 Transform, float Distance, Vector4 Sphere)> into,
+        float belowRadius = float.PositiveInfinity, float minAngle = 0)
+    {
+        _rayEye = eye;
+        _rays.Instances(eye, range, minRadius, into, belowRadius, minAngle, DrawnRange, RayLevel);
+    }
+
+    /// <summary>
+    /// The eye the traced scene's instances are taken from (<see cref="RayInstances"/>), for <see cref="RayLevel"/>.
+    /// </summary>
+    Vector3 _rayEye;
+
+    /// <summary>
+    /// The range a group is drawn to (<see cref="RangeOf"/>), as the traced scene takes it.
+    /// </summary>
+    float DrawnRange(FoliageGroup g) => RangeOf(g).Range;
 
     /// <summary>
     /// Sets <paramref name="mesh"/>'s textures for this frame (<see cref="FoliageRayScene.RefreshTextures"/>). Render thread.

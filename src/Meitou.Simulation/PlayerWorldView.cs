@@ -115,7 +115,10 @@ public sealed partial class World
         bool Manage(int faction) => player.HasPermission(faction, FactionPermission.ManageAssets);
         bool Include(int slot) => owned.Contains(Characters.IdOf(slot)) || Nearby(Characters.Current[slot].Position);
         var loot = SystemOf<Carrying.CarrySystem>()?.OpenLoot(this, connection.Player);
-        var characters = PublishCharacters(state, Include, id => owned.Contains(id) || loot?.Body == id, fullDetails: true, recipient: connection.Player);
+        var trade = _trades?.PublishTrade(this, connection.Player);
+        // A cached interaction view may predate a grant revocation. Never publish it using identity alone.
+        if (trade is not null && !Players.CanControl(connection.Player, trade.Customer)) trade = null;
+        var characters = PublishCharacters(state, Include, id => owned.Contains(id) || loot?.Body == id, fullDetails: true, recipient: connection.Player, trade: trade);
         var visible = characters.Select(c => c.Id).ToHashSet();
         for (int i = 0; i < characters.Length; i++)
         {
@@ -151,7 +154,7 @@ public sealed partial class World
                 .Where(s => player.HasPermission(member.Key, FactionPermission.ManageSquads) || s.Members.Any(owned.Contains))
                 .Select(s => new SquadView(s.Id, s.Name,
                     s.Members.Where(id => owned.Contains(id) || player.HasPermission(member.Key, FactionPermission.ManageSquads)).ToArray())
-                    { TemplateId = s.TemplateId }).ToArray();
+                    { TemplateId = s.TemplateId, Shape = s.Shape, LeaderAhead = s.LeaderAhead }).ToArray();
             return new PlayerFactionView(member.Key, DescribeFaction(member.Key)?.Name ?? "", member.Value, player.MembershipRevision(member.Key),
                 player.HasPermission(member.Key, FactionPermission.ReadFunds) ? resource?.Money ?? 0 : null,
                 _production?.ResearchView(this, member.Key, connection.Player) ?? ResearchSnapshot.Empty, squads)
@@ -193,9 +196,6 @@ public sealed partial class World
         var doors = Fixtures.DoorPicks.Where(d => Nearby(d.Position) || Manage(d.Owner)).ToArray();
         var doorKeys = doors.Select(d => (d.Building, d.Door)).ToHashSet();
         var activeFaction = factions.FirstOrDefault(f => f.Faction == state.Faction);
-        var trade = _trades?.PublishTrade(this, connection.Player);
-        // A cached interaction view may predate a grant revocation. Never publish it using identity alone.
-        if (trade is not null && !Players.CanControl(connection.Player, trade.Customer)) trade = null;
         var conversation = _dialogues?.PublishConversation(this, connection.Player);
         if (conversation is not null && !Players.CanControl(connection.Player, conversation.Player)) conversation = null;
         var characterTrade = _dialogues?.PublishCharacterTrade(this, connection.Player);
@@ -256,6 +256,7 @@ public sealed partial class World
             Buildings = buildings,
             BuildingsRevision = Buildings.Revision,
             CarrierFloors = CarrierSpaces.Floors.Count == 0 ? [] : CarrierSpaces.Floors.Where(VisibleCarrierFloor).ToArray(),
+            TerrainPatches = Terrain.Patches,
             NestBuildings = NestBuildings.Published().Where(b => Nearby(b.Position)).Select(b => b with { Materials = [] }).ToArray(),
             NestMeshes = NestBuildings.Meshes().Where(m => Nearby(m.Position)).ToArray(),
             NestBuildingsRevision = NestBuildings.Revision,

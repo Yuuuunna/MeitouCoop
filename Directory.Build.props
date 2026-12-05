@@ -24,7 +24,7 @@
        the baseline release's package is gone, unless the project's CompatibilitySuppressions.xml lists it. Release.yml requires the baseline
        to be the last full release. -->
   <PropertyGroup>
-    <MeitouApiBaseline>0.24.5</MeitouApiBaseline>
+    <MeitouApiBaseline>0.26.1</MeitouApiBaseline>
     <!-- Disabled by default in MeitouCoop: upstream Meitou.References tracks single-player APIs rather than MeitouCoop.References. -->
     <ApiCompatValidateAssemblies Condition="'$(ApiCompatValidateAssemblies)' == ''">false</ApiCompatValidateAssemblies>
   </PropertyGroup>

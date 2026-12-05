@@ -79,6 +79,11 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     readonly ObjectStreamer _streamer;
 
     /// <summary>
+    /// The instances and buildings held out of the picture while they stream in.
+    /// </summary>
+    readonly LoadingBuildings _loadingBuildings = new();
+
+    /// <summary>
     /// The world's placements: level data, runtime buildings, distant towns and the buildings' floors.
     /// </summary>
     readonly WorldObjects _objects;
@@ -951,6 +956,7 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         _unresolvedInRange = _streamer.Scan(eye, RealRange, DistantReach, NoDistant, Resolve, unlimited ? int.MaxValue : resolves);
         _unresolvedInRange += _streamer.ScanLandmarks(eye, LandmarkReach, Resolve, unlimited ? int.MaxValue : 10 * scale);
         _unresolvedInRange += _streamer.ScanLoose(_streamer.Loose, eye, RealRange, Resolve, unlimited ? int.MaxValue : 10 * scale);
+        _loadingBuildings.Update(_streamer.AllZones);
         _meshes.Covered = Covered;
         _meshes.Pump();
         MarkInRange(eye, force: unlimited);
@@ -1215,6 +1221,7 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         if (inst.Stand)
         {
             inst.Materials = _distantMaterial;
+            _loadingBuildings.Resolved(inst);
             return true;
         }
 
@@ -1233,6 +1240,7 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         float near = Math.Max(_streamer.DetailNear(_eyeNow, inst.Centre) - inst.Radius - _needMargin, 0);
         foreach (var part in set!.Parts) part.OfferNow(part.Triplanar ? near : near / Math.Max(scale, 1e-6f));
         if (made) set.Touch();
+        _loadingBuildings.Resolved(inst);
         return true;
     }
 
@@ -1308,7 +1316,8 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     /// The instances the GI traces (what the global illumination's acceleration structures hold, docs/render-gi.md): the resolved real instances of
     /// the zones, the landmarks and the loose ones, not the distant stand-ins, whose bounds come within <paramref name="range"/> of <paramref name="eye"/>, without the
     /// construction sites, whose parts are drawn clipped at the scaffold (the rays would meet the whole building, the roof of a half-built or ruined
-    /// one included, and light the open site as a closed room).
+    /// one included, and light the open site as a closed room). An instance past its own part distance (<see cref="ObjectStreamer.Instance.Limit"/>),
+    /// which the frame does not draw, is not traced either.
     /// </summary>
     internal IEnumerable<ObjectStreamer.Instance> RayInstances(Vector3 eye, float range)
     {
@@ -1316,20 +1325,27 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         {
             if (ObjectStreamer.ZoneDistance(zone.X0, zone.Z0, eye) > range) continue;
             foreach (var inst in zone.Real)
-                if (inst.Gpu is not null && inst.Materials is not null && Vector3.Distance(inst.Centre,
-                        eye) - inst.Radius <= range && !LeftOutOfRays(inst.Placed) && !ClosedAround(inst) && !UnderConstruction(inst))
+                if (inst.Gpu is not null && inst.Materials is not null && WithinRay(inst, eye, range) && !LeftOutOfRays(inst.Placed) && !ClosedAround(inst)
+                        && !UnderConstruction(inst) && !Arriving(inst))
                     yield return inst;
         }
         if (_streamer.LandmarkZone is { } landmarks)
             foreach (var inst in landmarks.Real)
-                if (inst.Gpu is not null && inst.Materials is not null && Vector3.Distance(inst.Centre,
-                        eye) - inst.Radius <= range && !LeftOutOfRays(inst.Placed) && !ClosedAround(inst)) yield return inst;
+                if (inst.Gpu is not null && inst.Materials is not null && WithinRay(inst, eye, range) && !LeftOutOfRays(inst.Placed) && !ClosedAround(inst)
+                        && !Arriving(inst))
+                    yield return inst;
 
         // The loose instances: the farms' plants (FarmPlants) and the moved meshes (MovingMeshes, the code mods'), at this frame's transforms.
         foreach (var inst in _streamer.Loose.Real)
             if (inst.Gpu is not null && inst.Materials is not null && Vector3.Distance(inst.Centre, eye) - inst.Radius <= range
-                && !LeftOutOfRays(inst.Placed)) yield return inst;
+                && !LeftOutOfRays(inst.Placed) && !Arriving(inst)) yield return inst;
     }
+
+    /// <summary>
+    /// Whether an instance's bounds come within <paramref name="range"/> of <paramref name="eye"/> and within its own part distance.
+    /// </summary>
+    static bool WithinRay(ObjectStreamer.Instance inst, Vector3 eye, float range) =>
+        Vector3.Distance(inst.Centre, eye) - inst.Radius <= MathF.Min(range, inst.Limit);
 
     /// <summary>
     /// The top of a mesh (its bounds' maximum y), from its file's bounds chunk; 0 when not found.
@@ -1413,6 +1429,12 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     internal bool AllFloors { get; set; }
 
     /// <summary>
+    /// Placement id of the building whose surroundings are hidden this frame (<c>ModFrame.HideSurfaceOutside</c>), or null: while set, floor, face
+    /// and closed-building picks ignore other (culled) buildings.
+    /// </summary>
+    internal string? HiddenSurfaceBuilding { get; set; }
+
+    /// <summary>
     /// The nearest loaded building's movement destination, using collision up to the viewed floor, before the terrain.
     /// </summary>
     public Vector3? MoveHit(Vector3 origin, Vector3 direction, int floor, float maxDistance) => FloorHit(origin, direction, floor,
@@ -1426,11 +1448,14 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         (Vector3, InteriorVolume)? best = null;
         foreach (var zone in _streamer.AllZones)
             foreach (var room in zone.Interiors)
+            {
+                if (HiddenSurfaceBuilding is { } only && room.PlacementId != only) continue;
                 if (room.MoveHit(origin, direction, floor, maxDistance) is { } hit)
                 {
                     maxDistance = hit.Distance;
                     best = (hit.Position, room);
                 }
+            }
         return best;
     }
 
@@ -1467,7 +1492,10 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         float? best = null;
         foreach (var zone in _streamer.AllZones)
             foreach (var room in zone.Interiors)
+            {
+                if (HiddenSurfaceBuilding is { } only && room.PlacementId != only) continue;
                 if (room.FaceHit(origin, direction, floor, best ?? maxDistance) is { } t) best = t;
+            }
         return best;
     }
 
@@ -1515,6 +1543,7 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     /// </summary>
     internal float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance, bool drawn, bool physical)
     {
+        if (HiddenSurfaceBuilding is not null) return null;
         float? best = null;
         foreach (var zone in _streamer.AllZones)
         {
@@ -1708,27 +1737,32 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     }
 
     /// <summary>
-    /// Whether a building's mask meshes cut: it has some, and they do not hold its own ground while <see cref="KeepHeldGround"/>.
+    /// Whether a building's mask meshes cut: it has some, they do not hold its own ground while <see cref="KeepHeldGround"/>, and the building is
+    /// drawn (one still streaming in would open a hole in the ground with no floor over it, <see cref="Arriving"/>).
     /// </summary>
-    bool MaskUsed(InteriorVolume v) => v.MaskMeshes.Count > 0 && !(KeepHeldGround && v.MaskHoldsGround);
+    bool MaskUsed(InteriorVolume v) => v.MaskMeshes.Count > 0 && !(KeepHeldGround && v.MaskHoldsGround) && !BuildingArriving(v.PlacementId);
 
     /// <summary>
     /// The loaded buildings with interior mask meshes whose footprint comes within <paramref name="range"/> of <paramref name="eye"/> (X/Z), into
-    /// <paramref name="into"/>.
+    /// <paramref name="into"/>, and optionally those whose terrain is kept inside (<paramref name="heldGround"/>).
     /// </summary>
-    internal void InteriorMasks(Vector3 eye, float range, List<InteriorVolume> into)
+    internal void InteriorMasks(Vector3 eye, float range, List<InteriorVolume> into, List<InteriorVolume>? heldGround = null)
     {
         into.Clear();
+        heldGround?.Clear();
         var q = new Vector2(eye.X, eye.Z);
         foreach (var zone in _streamer.AllZones)
         {
             if (zone.Interiors.Length == 0 || ObjectStreamer.ZoneDistance(zone.X0, zone.Z0, eye) > range + 200) continue;
             foreach (var v in zone.Interiors)
             {
-                if (!MaskUsed(v) || v.Footprint.Length == 0) continue;
+                bool used = MaskUsed(v);
+                bool held = !used && heldGround is not null && !v.IsGateway
+                    && ((KeepHeldGround && v.MaskHoldsGround) || (v.MaskMeshes.Count == 0 && v.InteriorTerrain));
+                if ((!used && !held) || v.Footprint.Length == 0) continue;
                 float nearest = float.MaxValue;
                 foreach (var p in v.Footprint) nearest = MathF.Min(nearest, Vector2.DistanceSquared(p, q));
-                if (nearest <= range * range || v.ContainsGround(eye.X, eye.Z)) into.Add(v);
+                if (nearest <= range * range || v.ContainsGround(eye.X, eye.Z)) (used ? into : heldGround!).Add(v);
             }
         }
     }
@@ -1883,6 +1917,34 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     }
 
     /// <summary>
+    /// Whether the instance is held out of the picture while it streams in (docs/render-objects.md "Arriving buildings"): its own textures are not in
+    /// yet, or it belongs to a building with a part still loading: one of that building's parts, its layout's furniture, or an item or a building of
+    /// its own standing in its hull.
+    /// </summary>
+    bool Arriving(ObjectStreamer.Instance inst)
+    {
+        if (inst.TexturesPending) return true;
+        if (!_loadingBuildings.Any) return false;
+
+        var p = inst.Placed;
+        if (p.Kind == PlacedKind.BuildingPart && p.ParentPlacementId is null && _loadingBuildings.Contains(p.PlacementId)) return true;
+        if (p.ParentPlacementId is { } parent) return _loadingBuildings.Contains(parent);
+        if (p.Kind != PlacedKind.Item && !p.Contained) return false;
+        return InteriorOf(inst).Building is { } holder && holder != p.PlacementId && _loadingBuildings.Contains(holder);
+    }
+
+    /// <summary>
+    /// Whether building <paramref name="placementId"/> is held out of the picture while a part of it streams in (<see cref="Arriving"/>): the host
+    /// keeps the characters standing in it out too.
+    /// </summary>
+    internal bool BuildingArriving(string placementId) => _loadingBuildings.Any && _loadingBuildings.Contains(placementId);
+
+    /// <summary>
+    /// Some building is held out of the picture while it streams in (<see cref="BuildingArriving"/>).
+    /// </summary>
+    internal bool AnyArriving => _loadingBuildings.Any;
+
+    /// <summary>
     /// <see cref="InteriorAt(Vector3, float)"/>, preferring the building <paramref name="prefer"/> names (a site's id or a level building's instance
     /// id,
     /// <see cref="PlacedMesh.ContainerId"/>) when its volume is one of those containing the point.
@@ -1958,9 +2020,8 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     }
 
     /// <summary>
-    /// Meitou's shadows: the parts the floor view hides still cast (<c>docs/render-objects.md</c> "Closed interiors"). The original's do not:
-    /// <c>Building::setFloorVisibility</c> hides the floor's scene nodes, which leaves them out of every camera's queue, the shadows' too. Faithful
-    /// shadows keep that.
+    /// The parts the floor view hides still cast, in both shadow modes as in the game (<c>docs/render-objects.md</c> "Closed interiors"): a lower
+    /// floor stays shaded under its hidden ceiling (#1977).
     /// </summary>
     public bool HiddenFloorsCast { get; set; } = true;
 
@@ -2051,10 +2112,15 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     internal InteriorMaskRenderer? InteriorCut { get; set; }
 
     /// <summary>
-    /// The water reflection's cull (set around the reflection pass's own draw): an instance (bounding sphere centre and radius) it answers false for
-    /// is skipped.
+    /// A per-view cull, set around one draw: the water reflection's, or the underground view's volume test in the main view. An instance (bounding
+    /// sphere centre and radius) it answers false for is skipped, unless it belongs to <see cref="MirrorCullKeep"/>.
     /// </summary>
     internal Func<Vector3, float, bool>? MirrorCull { get; set; }
+
+    /// <summary>
+    /// Placement id exempt from <see cref="MirrorCull"/> (the building whose surroundings are hidden, plus its interior furniture), or null.
+    /// </summary>
+    internal string? MirrorCullKeep { get; set; }
 
     /// <summary>
     /// Draws the objects seen from <paramref name="eye"/> through <paramref name="frustum"/>. The vertices are projected relative to the eye
@@ -2246,15 +2312,17 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         // A shadow pass keeps what the floor view hides above the viewed floor, so a lower floor stays shaded under its ceiling
         // (docs/render-objects.md "Closed interiors"): only a closed building's interior parts stay out.
         bool castHidden = _depthPass && HiddenFloorsCast && !InteriorDebug.ShadowsLeaveOutHidden;
-        if ((castHidden ? OutsideHidden(inst.Placed) : InteriorHidden(inst.Placed) || StandsAbove(inst)) || ClosedAround(inst))
+        if ((castHidden ? OutsideHidden(inst.Placed) : InteriorHidden(inst.Placed) || StandsAbove(inst)) || ClosedAround(inst) || Arriving(inst))
             return;
 
         if (inst.Placed.DoorIndex >= 0) Doors.Pose(inst, gpu);
         if (inst.Placed.Joints is not null) Joints.Pose(inst, gpu);
         float value = Vector3.Distance(inst.Centre, eye) - inst.Radius;
         float limit = Math.Min(range, inst.Limit);
-        if (value >= limit || !SphereVisible(frustum, inst.Centre, inst.Radius) || MirrorCull?.Invoke(inst.Centre,
-                inst.Radius) == false || FogCull?.Hidden(inst.Centre, inst.Radius, FogVolumes.CullKind.Objects) == true)
+        bool keptByBuilding = MirrorCullKeep is { } keep
+            && (inst.Placed.PlacementId == keep || inst.Placed.ParentPlacementId == keep);
+        if (value >= limit || !SphereVisible(frustum, inst.Centre, inst.Radius) || (!keptByBuilding && MirrorCull?.Invoke(inst.Centre,
+                inst.Radius) == false) || FogCull?.Hidden(inst.Centre, inst.Radius, FogVolumes.CullKind.Objects) == true)
         {
             if (value >= inst.Limit && value < range) PartLimited++;   // stopped by the game's part distance, not the object distance (benchmark)
             return;
@@ -2614,11 +2682,18 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
 
     /// <summary>
     /// Whether a building part takes the cut over the mask of a building in the interior view (<see cref="CutIntoViewed"/>): it overlaps one of those
-    /// masks and its own building drew none.
+    /// masks, its own building drew none and it is no interior furniture.
     /// </summary>
     bool CutsIntoViewed(ObjectStreamer.Instance inst, InteriorMaskRenderer mask) =>
         CutIntoViewed && InteriorView.Count > 0 && Cuttable(inst) && mask.Overlaps(inst.Centre, inst.Radius, InteriorView)
-        && !mask.Drew(inst.Placed.PlacementId);
+        && !mask.Drew(inst.Placed.PlacementId) && !InteriorFurniture(inst);
+
+    /// <summary>
+    /// A building of its own with <c>is interior furniture</c>: made to stand in a building, so the cut, which keeps neighbours' walls out of a viewed
+    /// building, leaves it drawn. Tested last, after the bounds, as it reads the record. Level-editor furniture in a house has no parent and was cut
+    /// away with its room in view (docs/render-interior-cut.md, #1964).
+    /// </summary>
+    static bool InteriorFurniture(ObjectStreamer.Instance inst) => inst.Placed.Owner.GetBool("is interior furniture");
 
     /// <summary>
     /// A part the cut may leave out: a building's own part, not a door, layout object, contained building or distant stand-in.
@@ -2628,13 +2703,13 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
 
     /// <summary>
     /// Whether a building part casts nothing inside the viewed buildings' hulls in a shadow pass: cuttable, not itself viewed or drawn with a mask,
-    /// and its bounds reach a hull.
+    /// its bounds reach a hull and it is no interior furniture.
     /// </summary>
     bool CutsShadow(ObjectStreamer.Instance inst)
     {
         if (!Cuttable(inst) || InteriorView.ContainsKey(inst.Placed.PlacementId) || Masks?.Drew(inst.Placed.PlacementId) == true) return false;
         foreach (var v in _shadowCuts)
-            if (v.Distance(inst.Centre) <= inst.Radius) return true;
+            if (v.Distance(inst.Centre) <= inst.Radius) return !InteriorFurniture(inst);
         return false;
     }
 
@@ -2839,13 +2914,14 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         bool noCutMap = alpha == AlphaSource.NormalAlpha && normalId == 0 || alpha == AlphaSource.Opacity && !seeThrough;
         if (!textured || noCutMap) alpha = AlphaSource.None;
 
-        // The cut-out mask is the normal map's alpha: sampled whenever the map exists (the lighting checks for tangents itself).
+        // The cut-out and emissive masks are the normal map's alpha: sampled whenever the map exists (the lighting checks for tangents itself).
         bool cut = alpha == AlphaSource.NormalAlpha;
+        bool emissive = textured && normalId != 0 && (m?.Emissive ?? false);
         var tile = m?.Tile ?? Vector2.One;
         ref var pc = ref d.Push;
         pc.NormalSwizzled = pm.Swizzled ? 1u : 0u;
         pc.HasDiffuse = textured ? 1u : 0u;
-        pc.HasNormal = normal || cut ? 1u : 0u;
+        pc.HasNormal = normal || cut || emissive ? 1u : 0u;
         pc.HasDual = dual ? 1u : 0u;
         pc.Triplanar = textured && (m?.Triplanar ?? false) ? 1u : 0u;
         pc.Tile = tile;
@@ -2854,7 +2930,7 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         pc.GreyChannel = textured ? m?.GreyChannel ?? -1 : -1;
         pc.Tint = m?.Tint ?? Vector3.One;
         pc.AlphaThreshold = alpha is AlphaSource.None or AlphaSource.Opacity ? 0f : m!.AlphaThreshold;
-        pc.Emissive = textured && normalId != 0 && (m?.Emissive ?? false) ? 1u : 0u;
+        pc.Emissive = emissive ? 1u : 0u;
         pc.UseVertexColour = gp.HasColours && (m?.VertexColours ?? false) ? 1u : 0u;
         pc.Specular = textured ? m?.SpecularMult ?? 1 : 0.3f;
         pc.Spare = (pm.Dust ? MeshSurface.Dust : 0u) | (m?.Foliage ?? false ? MeshSurface.Foliage : 0u)
@@ -2976,13 +3052,21 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         if (n.Layout is not null) return;
         Span<LegacyProgram.Attribute?> attributes = stackalloc LegacyProgram.Attribute?[16];
         part.Attributes.AsSpan().CopyTo(attributes);
-        for (int a = 0; a < 4; a++)
-            attributes[RowLocation + a] = new LegacyProgram.Attribute(default, InternalFormat.Rgba32F, InstanceStride, true);
+        AddRows(attributes);
         n.Layout = p.Layout(attributes);
         n.Vertices = p.Buffers(attributes, p.Own);
         n.Elements = new GpuBufferBinding(part.Indices.Handle, 0, part.Indices.Size);
         n.SegA = n.SegB = 0;
         n.PipeA = n.PipeB = null;
+    }
+
+    /// <summary>
+    /// The batch matrices' four per-instance rows at locations 7 to 10.
+    /// </summary>
+    static void AddRows(Span<LegacyProgram.Attribute?> attributes)
+    {
+        for (int a = 0; a < 4; a++)
+            attributes[RowLocation + a] = new LegacyProgram.Attribute(default, InternalFormat.Rgba32F, InstanceStride, true);
     }
 
     /// <summary>
@@ -3324,6 +3408,11 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     uint? _glassSceneIndex;
 
     /// <summary>
+    /// The scene's formats the blended pass's pipeline was made for ahead of any see-through draw (<see cref="PrepareSeeThroughPipeline"/>).
+    /// </summary>
+    AttachmentFormats? _seeThroughPrepared;
+
+    /// <summary>
     /// Set by the world frame around the main view's <see cref="Draw"/>: the see-through items' draws (<see cref="AlphaSource.Opacity"/>) are held
     /// back for <see cref="DrawSeeThrough"/> instead of being dithered into the opaque scene (docs/render-objects.md "See-through items").
     /// </summary>
@@ -3333,6 +3422,29 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     /// Whether the main view held see-through draws back this frame.
     /// </summary>
     public bool HasSeeThrough => _blended.Count > 0;
+
+    /// <summary>
+    /// Makes the blended pass's pipeline for the scene's <paramref name="targets"/> before any see-through item is in view: every item shares it (one
+    /// vertex layout), and made the first time a turn brought one in, it held that frame for seconds with a cold driver cache (#1857).
+    /// </summary>
+    public void PrepareSeeThroughPipeline(PassTargets targets)
+    {
+        if (_seeThroughPrepared == targets.Formats) return;
+
+        _seeThroughPrepared = targets.Formats;
+        Span<LegacyProgram.Attribute?> attributes = stackalloc LegacyProgram.Attribute?[16];
+        GpuVertex.ObjectFormats().AsSpan().CopyTo(attributes);
+        AddRows(attributes);
+        var state = SeeThroughState(SceneHost.PassState(targets));
+        Gpu.Pipelines.Get(state.Pipeline(_blendedProg.P, _blendedProg.Layout(attributes), PrimitiveType.Triangles, targets.Formats,
+            "objects see-through"));
+    }
+
+    /// <summary>
+    /// The blended pass's state in the scene's pass of <paramref name="pass"/>: both faces (the draws pick theirs), no depth written, premultiplied.
+    /// </summary>
+    static DrawState SeeThroughState(DrawState pass) =>
+        pass with { Cull = CullMode.None, DepthWrite = false, Blend = Premultiplied, ColourMask = DrawState.Rgb };
 
     /// <summary>
     /// Takes the see-through draws out of the prepared list into <see cref="_blended"/>, the others keeping their order.
@@ -3374,7 +3486,7 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         if (_blended.Count == 0) return;
 
         var targets = Gpu.CurrentTargets();
-        var state = Gpu.CurrentState() with { Cull = CullMode.None, DepthWrite = false, Blend = Premultiplied, ColourMask = DrawState.Rgb };
+        var state = SeeThroughState(Gpu.CurrentState());
         if (_glassSceneIndex is not null) RecordBlended(targets, state with { DepthWrite = true }, glass: true, "objects glass");
         RecordBlended(targets, state, glass: false, "objects see-through");
 

@@ -72,18 +72,67 @@ the requested mode outright with it (after the AI package's mode and the carrier
 takes the larger of the result and an explicit task mode when both are not 4 (so it never lowers an explicit mode); the carrier rule raises walk to jog (mode 0 to 1) in both. The move-task start (slot 6 of `Task_Move` and the `Task_MoveToDoor*` tasks)
 does all of this only for a character whose faction has no player flag (`+0x250` null), so a player's carrier keeps the mode it was ordered at
 (**Verified**, decompile). **Observed** (static reading): 243 Getting food's walk to the store is such a move (244 `Task_grabOneFood` sets no mode; its need of
-state 1 is met by row 1 Moving), so a player character fetches food at the mode of its speed selector (Meitou: `TownDutySystem.ErrandMode`, the food and ditch runs, #1042). Meitou (`MovementSystem`, `Squad.ForceSpeed`): the raise every NPC member's walk or jog mode gets (the rule both
+state 1 is met by row 1 Moving), so a player character fetches food at the mode of its speed selector (Meitou: `TownDutySystem.ErrandMode`, #1042). Meitou (`MovementSystem`, `Squad.ForceSpeed`): the raise every NPC member's walk or jog mode gets (the rule both
 readers share), and the carrier raise for NPCs only (#995); lowering by the selector is not applied. The slave rule is not modelled here.
-The carry-out tasks 224 / 274 go through neither reader: their start (`FUN_1403355e0`, **Verified**) writes mode 0 into the mover of a character whose faction has no player flag and drives it with `FUN_1405c68a0`, which applies the mover's own mode, so an NPC carries a body out at its race's walk speed and a player's carrier at the mode it has.
-**Observed** (original 1.0.65 through the harness, the #1024 save, the carrier's mover read every 0.7 s from the lift to the drop): mode 0, cap `+0xbc` 15 = the race's `walk speed`, speed `+0xb8` about 15, top speed `+0xb4` 82.9 (Meitou's S for it: 80.7 to 83); mode 2 before the task started. Meitou: `TownDutySystem.CarryOutMode`, `MovementSystem.CarriesOutAtWalk`.
+The carry-out tasks 224 / 274 go through neither reader. 224's update (`Task_TakeIntruderOutside` vtable `0x10`, `FUN_1403355e0`, **Verified**) writes mode 0 into the mover of a character whose faction has no player flag and drives it with `FUN_1405c68a0`, which applies the mover's own mode, so an NPC carries a body out at its race's walk speed and a player's carrier at the mode it has. 274's class has an update of its own (`Task_TakeIntruderOutsideTown` vtable `0x10`, `FUN_140335830`, **Verified**: the vtables holding each function, by their RTTI names in the exe), which writes mode 2 for any faction, the player's too, before the same helper on every call: the carry out of town is at a run, a speed order given on the way is overwritten, and the mover keeps mode 2 afterwards. The rest of 274's vtable is 224's (`0x28` `FUN_14033da80`, `0x30` `FUN_140335480`, `0x38` `FUN_1403356e0`; `0x08` and `0x18` are empty in both), **Verified** the same way.
+**Observed** for 224 (original 1.0.65 through the harness, the #1024 save, the carrier's mover read every 0.7 s from the lift to the drop): mode 0, cap `+0xbc` 15 = the race's `walk speed`, speed `+0xb8` about 15, top speed `+0xb4` 82.9 (Meitou's S for it: 80.7 to 83); mode 2 before the task started. Meitou: 224 walks (`TownDutySystem.CarryOutMode`, kept from the carrier raise by `MovementSystem.CarriesOutAtWalk`; a player's carrier at its own mode); 274 writes `CharacterCold.RunSpeed` 2 and runs, for an NPC's duty and a player character's job alike (`MoveStart.ThrowOut`; the player's job writes it again on each of its steps).
 
 ### Running after a moving target
 
-Task_Move's update (`FUN_140354600`, Task_Move vtable `0x10`, **Verified**) runs every frame. It re-aims at its target (`FUN_1405c68a0`, which applies the mover's own mode),
+Task_Move's update (`FUN_140354600`, Task_Move vtable `0x10`, **Verified**) runs every frame. It re-aims at its target (the move helper `FUN_1405c68a0`, which applies the mover's own mode
+and then sets mode 2 while the mover's AI senses aggression, AI `+0xb8`, its own goal intends some, status `+0xac`, or its faction is threatened, AI `+0xb4`:
+[senses](perception.md#senses); for every faction, the player's too),
 then, when the target is a character (vfunc `0x20` = 1) whose current speed (Character vfunc `0x48` `FUN_1405c83d0`: the mover's `+0xb8`) is above 20 (`DAT_141683188`),
 sets the mover to mode 2, run. The mode setter (`FUN_140665150`, CharMovement vfunc `0xa8`) gives `+0xbc` the race walk speed for 0, 55 for 1, 999 for 2 and 3.
 **Observed** (Frida on 1.0.65, Rebirth): workmasters run after a jogging slave and walk again once it stops. Meitou: `SpeedMode.Chasing`, used by the Shout job's
 walk to its slave (188, `move_on_free_will` toward it). Meitou's other walks aim at positions.
+**Observed** for the threat test (original 1.0.65 through the harness: Rebirth on day 10 around 20:50, a player squad of escaped slaves, a Dust Bandits squad
+spawned 700 east of one of them, that one in walk mode on a move order to a point, another member ordered to attack the bandit leader; the walker's mover and AI read
+every 2 s): the mover's mode `+0x20` stays 0 throughout; while AI `+0xb8` or `+0xb4` is above 0 (each alone too) the cap `+0xbc` is 999 and the speed `+0xb8` the top
+speed 31.4, and with both at 0 the cap is 15 = the race's `walk speed` again. Its goal's status `+0xac` was 0 (a move order).
+
+The mover's own mode (`+0x20`) is 0, walk, from its constructor (`FUN_140664ec0`, **Verified**), then whatever wrote it last. Its writers (**Verified** each; **Observed** that
+there are no others: a search of the decompile for writes through the character's mover, Character `+0x640` and a task body's `+0x58`):
+
+- a speed order (`FUN_1405caa50`, player faction only) and a recruitment (`FUN_1407ff8b0`: 2 for each recruit) and dialogue action 23 (`FUN_140680560`: 2);
+- a load, with the record's `speed mode` when it holds one other than 4 (`FUN_140626f50`). The save writes the key only for a character whose faction has the player
+  flag (`FUN_1406280a0`), so an NPC's mode is 0 again after a load;
+- the move-task start `FUN_140332390` ([Force speed](#force-speed)), for an NPC: the task's own mode when it has one, then the mode worked out from it (the running package's
+  speed mode in its place, even its 4; the platoon's force speed in that one's place; 1 for a carrier with either at 0; never below the task's own), unless that is 4;
+- `Task_EnterBuilding`'s update (`FUN_1403359a0`): the running package's speed mode when not 4; `Task_HuntingSmell`'s (`FUN_140333bd0`): 2; the carry-outs' above.
+
+Only the movement tasks drive the mover (**Verified**: the vtables holding the callers of the move helper `FUN_1405c68a0`, by RTTI name: `Task_Move`, the `Task_MoveToDoor*`
+tasks, `Task_Follow`, `Task_FollowLeader`, `Task_EnterBuilding`, `Task_LeaveBuilding`, `Task_GoHomeTown`, `Task_GoHomeTownFast`, `Tasker_GoSomewhere`, `Task_TravelToTargetTown`,
+`Task_TravelToMissionTarget_ArmyFormation`, `Task_MoveBowRange`, `Task_StealthKO`, `Task_HuntingSmell`, `Task_WorshipTarget` and the two carry-outs). An action is reached by
+the move its plan puts in front ([planner](ai-tasks.md#planner)): state 1 (at the location) has one provider, row 1 Moving, and state 46 one, row 67 Running (**Verified**, the
+TaskData lists, `TaskDataTable.Providers`). The task factory `FUN_14032ebd0` builds `Task_Move` with no mode of its own (4) for rows 1, 29 and 40 and with 2 for row 67
+(**Verified**, decompile). So an NPC runs to what needs 46 (first aid 25, splinting 249, lifting 68 / 213 / 225 / 246, capture 240, restraining 166, 181, 182, the robot repair 60,
+smashing 272) and its mover stays at 2 afterwards; to what needs 1 (operating, hauling, filling, building, lockpicking, looting, collecting an item, talking, a bed, a cage) it
+moves at its package's speed mode, else its squad's force speed, a carrier's walk raised to a jog, else in the mover's own mode. A player character moves in its own mode in
+both. Either runs while the helper's threat test holds (an attack goal 16, 21 or 144 intends aggression, so its mover always runs) or the target moves faster than 20; so does the
+Moving step a goal's plan puts in front of a fight on a target beyond 50 m ([leaving a fight](combat.md#leaving-a-fight)).
+
+Who the helper's run under threat shows on (**Verified**: the update slot of each `Task_*` vtable, by RTTI name, read for what it calls after the helper). It is the last
+to set the cap in `Task_Move`, the `Task_MoveToDoor*` tasks, `Task_EnterBuilding`, `Task_LeaveBuilding`, `Task_MoveBowRange`, `Task_StealthKO`, `Task_HuntingSmell`,
+`Task_WorshipTarget` and the carry-outs. Three callers set the speed after it: `Task_Follow` and `Task_FollowLeader` write their own cap (`FUN_14033b350`; toward a
+target hand of type 0x22 the update sets mode 1 and ends in the helper instead), the travels and the walks home (`Task_TravelToTargetTown` `FUN_14033ae40`;
+`Task_GoHomeTown`, `Task_GoHomeTownFast` and `Tasker_GoSomewhere` `FUN_140338970`) write the speed functor's cap ([force speed](#force-speed)), and the formation a mode
+or a cap of its own on every path (`FUN_140349e70`). The other moving tasks do not call it: `Task_Patrol` and `Task_PatrolTown` move through `FUN_1405c6b30`, which
+sets mode 0 and asks no test; `Task_InvestigateAlarms` (209, 210, `FUN_140354260`) moves the mover itself and sets mode 2, and `Task_PatrolTownViolent`'s update
+(`FUN_14033bbc0`) sets mode 2; `Task_Runaway` (35, 280, and 278's class, which shares its update) moves the mover itself and writes the cap 999 (`FUN_14034b440`,
+`FUN_140336820`); `Task_TownStalker` and `Task_FollowAndTalk` move by the follow update (`FUN_14034c430`, `FUN_14034c240`); a fight's movement is the combat class's.
+
+Meitou: the mover's own mode is `CharacterCold.RunSpeed`: 0 for an NPC until written, 2 for a player character (engine), written by `Orders.SetRunSpeed`, a player character's
+load, `DialogueSystem.Recruit`, action 23, `MoveStart.Start` (the move-task start; a dismissed character keeps its mode), `MoveStart.ThrowOut` (274's update),
+`MoveStart.EnterBuilding` (156's: the AI's walk into the home building and 216's run into the building it ransacks) and `MoveStart.HuntSmell` (176's). The
+walks that take the move start: one with no mode of its own (`TaskStart.StartOwn`, `MovementSystem`'s walk start: the AI's and the orders' walks), the order 67
+(`EngineOrders`), and the approaches of first aid, lifting and smashing (row 67), production, construction, looting, the lock, cage, shackle and bed tasks, a gate's
+bashing, an item's pick-up, the arrest's walk to a cage and a food, loot, stash, fetch or ditch run (`TownDutySystem.ErrandMode`; row 1). A stealth knock-out's
+approach reads `RunSpeed` itself (`Task_StealthKO` drives the mover). `MovementSystem.PathSpeed` raises an NPC carrier's walk, applies the force speed and asks the
+helper's threat test on every tick of a walk, for a player character too (`MoveThreat`): a walk or a jog runs while it holds, the walker's own mode is not written and a
+group walker keeps its group's cap. The test is not asked of a fight's movement, a follower, the engine's wander, a travel (the functor's cap is its pace,
+`CharacterCold.PaceCap`) or a walk on a row whose task sets its own speed (22, 36, 53, 130, 127, 128, 215, 209, 210, 35, 280, 165, 278). An alarm's
+investigator runs (mode 2, `AiSystem`'s walk to it).
 
 ### Bodies in the way
 
@@ -134,7 +183,7 @@ are 3682, 3705, 3765 and 3851, a saved 3720 loaded on 3705 and 3750 and 3762 on 
 Meitou (`SavedCharacters.Make`, `IWalkability.SeatHeight`): a character made from a save that stands on no surface (`StandRise` / `StandDrop`; a polygon within `EdgeTolerance` counts, engine choice: Meitou's walkers stand that far off an edge and would change floors at a load)
 is put on the column's surface nearest in height and its saved ragdoll is dropped; a column with no face keeps the saved position (no 30-unit snap), and so does a character over every face of its column
 (engine choice: the floors of a building the save or the world's state adds enter the mesh after its characters are made, and the ground under them would take it).
-A load waits for the mesh round the save's first player character before it makes the world (`GameSaves.NavmeshOfPlayer`), so the player's squad there is made on it; a character made where no mesh is loaded keeps its saved position.
+A load seeds `NavSystem.Runtime` and `TerrainEditLayer.Shared` from the save (`SaveNavSeed`, `GameSaves.PrepareSaveNavmesh`) and waits for the mesh round the save's first player character before it makes the world, so the initial zone load hits the on-disk cache with the final building hash and the player's squad there is made on it; a character made where no mesh is loaded keeps its saved position.
 
 ### Walls
 
@@ -259,7 +308,7 @@ literally reads `CARAVAN. MILITARY`). Random draws are uniform (`rand()`).
   SQUAD_1 member (gap 10..20, also after the head) followed by its own slaves (gap 5..10). If any member is SQUAD_2, the other
   non-animals take a random x near the front (head r + 5..10 up to 20..40) and step out to one random side by 10..50 until they
   touch nobody; the other animals start diagonally beside column entry i (± the radius sum) and step 2..5 outward until free.
-- RANDOM: everyone at angle 2πu, distance u × 10√n (n = records), then pushed out of earlier circles with a 5 gap (`FUN_140268b70`);
+- RANDOM: a circle at the origin of the head's plain movement radius (no 1.5) goes first; then everyone (the head too) at angle 2πu, distance u × 10√n (n = records), then pushed out of earlier circles with a 5 gap (`FUN_140268b70`);
   slaves (k) the same within √(50k) around (front-most x + √(50k), 0); then up to ceil(n/5) non-animals from the end of the list
   move to x = front-most x + 25 + r as a rear guard.
 
@@ -279,27 +328,35 @@ Each update, with d the XZ distance to the aim: under 1 the desired speed (movem
 d × max(0.1, 0.5 + 0.5 × dot(leader direction, own direction)): a follower that lags runs to catch up, one facing away slows. With the
 leader standing: under 20 → 0, 20-50 → 10-20, 50-200 → 20-30, 200-500 → 30-999 (each linear in d², clamped). Speed 0 stops. Under 50
 it steers straight (**Observed**, 1.0.68 `FUN_14065ffa0` mode 2: the nav agent accelerates toward the aim direction via `FUN_140147ca0`, then shortens its integration time if the step would exceed √d); from 50 to 100 it keeps that only
-while it moved more than its speed² since the last update; otherwise it paths to the aim. Followers copy an allied leader's sneaking. (**Verified**: the two directions are the movement vectors +0xd0/+0xd8 normalised, not the facings; the 100 limit is the squared constant 10000 read as such, **Observed**.) Meitou: `MovementSystem.FollowDirect` (`CharacterCold.FollowDirect` / `FollowLast`) and `Direction(velocity)`.
+while it moved more than its speed² since the last update; otherwise it paths to the aim. Followers copy an allied leader's sneaking. (**Verified**: the two directions are the movement vectors +0xd0/+0xd8 normalised, not the facings; the 100 limit is the squared constant 10000 read as such, **Observed**.) Meitou: `MovementSystem.FollowDirect` (`CharacterCold.FollowDirect` / `FollowLast`) and `Direction(velocity)`; a follower without the flag and without a path yet stands until its path comes (**Observed**, #1980: it steered at its last path's goal or its saved spot, and two squad mates whose spots lay together jammed there, walking on the spot).
 Engine choice: a follower whose own floor under the leader is over 20 off the leader's height paths to
 the leader on its floor, d plus the height gap (**Observed**: Dust Bandits squad under its boss on the Hub Storm
-House roof storey, stood "Following leader" on the floors below).
+House roof storey, stood "Following leader" on the floors below). Engine choice: otherwise a follower's path to its aim is asked at the aim's height (the leader's, or the door point's; `MovementSystem.AskFollowPath`), so it
+ends on the surface there within reach of that height, else on the surface nearest it, never on the follower's own level (**Observed**, #1951,
+#1981: resolved from the follower's height, guards' slots in or beside Slave Master Haga's sunken house, one over no navmesh, were taken on the
+ground above it, and the guards ran up and down the ramp outside, the 20 test flipping at its top).
 
 **Speed groups** (Group speed, mode 3). `PlayerInterface::assignSpeedGroup` / `useSpeedGroup` give the selected characters one shared
 `SpeedGroup`; nothing else creates one (**Observed**: no other callers), so NPC squads never use it. `SpeedGroup::getSpeed` (`1407f5740`),
 once per frame: speed = the lowest max speed of members not down and not carried, centre = their mean position, direction = the sum
 of their velocities. A member ahead of the centre (positive dot with the direction) gets speed × max(0.8, 1 − 0.001 × XZ distance to
-the centre); others the plain group speed. `assignSpeedGroup` (`1407f97c0`) also runs, with 0, at the start of the order giver `1407f9e20`
-(**Verified**, disassembly: `xor edx, edx` before the call), so on every order it gives: moves, and Follow (31) without Shift, which the dispatcher
-`1407fa650` hands it; Bodyguard (45) and Shift jobs go through the job giver `1407f5a90` and regroup nobody. When the selected already share one
-group and the selection holds all its members, they keep it; otherwise, when someone selected is in mode 3 or in a group, each selected character
-leaves its group and the selection gets one new group, so a character ordered alone that was in a group gets a group of its own and, its group's
-slowest being itself, moves at its own max speed. With nobody selected in a group, nobody in mode 3 or fewer than two selected get no group
-(**Verified** against the original's `assignSpeedGroup` and `SpeedGroup::getSpeed`, Steam 1.0.68 and 1.0.65 alike, names KenshiLib). So a
-follower is never in the group of the leader it was ordered to follow, and a leader in Group speed moved alone outruns a slower follower (#1236).
-Meitou gives a character set alone a group of one, which moves the same. Meitou regroups the ordered characters on each move and Follow order as
-`assignSpeedGroup` does (`MovementSystem.AssignSpeedGroup`). Engine choice (#729): Meitou's group is runtime only, so a player's character in mode 3 with no group (after a load, before its first
-move order) takes the lowest max speed of its squad mates ordered to mode 3, not down and not carried, whatever they are doing (followers steering straight at their slot have no path
-and must still count).
+the centre); others the plain group speed. `CharMovement::update` (`14065ffa0`:85-88) and `AbstractMovementBase::update` (`14065ef80`:18-21)
+read `SpeedGroup::getSpeed` only when `speedMode == 3` and `speedGroup != null`; when `speedGroup == null` (after a load, after leaving a group,
+or when ordered alone with no prior group), desired speed stays `999` (`140665150`), so the character moves at its own max speed, never
+capped at its squad's slowest (**Verified**, decompile). `assignSpeedGroup` (`1407f97c0`) also runs, with 0, at the start of the order giver
+`1407f9e20` (**Verified**, disassembly: `xor edx, edx` before the call), so on every right-click order it gives (Bodyguard 45 and Shift jobs go
+through the job giver `1407f5a90` and regroup nobody). When the selected already share one group and the selection holds all its members, they
+keep it; otherwise, when someone selected is in mode 3 or in a group, each selected character leaves its group and the selection gets one new
+group, so a character ordered alone that was in a group gets a group of its own and, its group's slowest being itself, moves at its own max
+speed. With nobody in a group, nobody in mode 3 or fewer than two selected with none in a group get no group (**Verified** against the
+original's `assignSpeedGroup` and `SpeedGroup::getSpeed`, Steam 1.0.68 and 1.0.65 alike, names KenshiLib). Furthermore,
+`CharBody::setCurrentAction` (`1405c6ec0`:48-50, **Verified** by decompile) calls `AbstractMovementBase::leaveSpeedGroup` (`140662b90`) whenever
+any task other than row 29 (`0x1d`, `MoveCusOrdered`) becomes the current action: a character starting Follow (31), combat, a job, or any other
+non-move-order walk leaves its speed group and moves at its own speed, and a follower is never in the group of the leader it was ordered to
+follow (#1236). Meitou regroups the ordered characters on each right-click order through `OrderGiver.AssignSpeedGroup` (run from
+`PlayerSystem.Inputs`, or from `MovementSystem` when `PlayerSystem` is absent), leaves the speed group in `TaskStart.Start` on any task other
+than `MoveCusOrdered` (and in `TaskStart.End` when stopped/done), and gives a player character with no group (`SpeedGroup < 0`) no group cap
+(`GroupSpeeds.Of` returns `float.MaxValue`).
 
 ## Own builder
 
@@ -373,6 +430,11 @@ save, a cliff face at -69242,1074.6,-41946 where the pointer shows no walkable g
 walked down it and arrived within 6 s. The rule also holds where the walker's own spot counts as a surface (the terrain at its height, a mesh slope far
 above) but no step off it does. **Observed** (#886's save, `meitou-tools probe walk --nav`): Gorefiend on a shore rock face at -34421,94,-59855, the mesh 30 above,
 every step refused; with the rule he climbs off into the water and swims to his goal 1,900 away.
+A walker with no polygon within `NavQuery.StartSnap` (60) starts on the nearest within `NavQuery.StrandedStartReach` (600, X/Z) and follows the bare terrain
+straight to it at any slope (engine choices, `MovementSystem.LeavesStranding`). **Observed** (#1995, the issue's save, Kenshi 1.0.65 through `kh`): a Dust Bandits
+raid's 11 members saved on a ridge at -34289,1505,329, 300 from the nearest ground in our mesh and with none in the original's tile within 400; the original's
+leader walked straight down the north slope (-34250,1186,559 three game minutes after the load) and on to the target outpost. Meitou's had no start polygon,
+no path and stood for good; now it takes the same line (-34240,1190,551) and travels on.
 A polygon within `EdgeTolerance` counts across a zone border too (`NavWorld.TryEdgePoint` looks in the next zone's mesh when its own has none; engine
 choice). **Observed** (#774, the issue's save, Iron Valley zone 33.24 at 4614,-36197, `meitou-tools probe --nav`): a hole in the mesh east of the
 zone line x 4608, about 36 square, which the original's `tile33.24` lacks too; a character in it got a path whose first point lay on the line, the
@@ -635,6 +697,11 @@ sliver. **Observed** (issue #998, `meitou-tools probe path` with the save's buil
 slope; its doorway's 14-long outer edge met the door's exterior triangle over 2.8 (widest walker radius 1.25) and the stair's top polygon beside it was
 left unjoined, so the house was sealed both ways while the original walks in and out (Kenshi harness, the same save). Of the 29 zones this doc names only
 21.42 `805-rebirth-INGAME` gains such joins (3); the Waystation's are unchanged.
+The kept exterior door polygons end the search only when the links to them overlap the doorway by a portal (9) in all; else the steps after run too.
+**Observed** (#1974, `meitou-tools probe path --nav` with the save's buildings): a player's Storm House on flat ground (Forgotten Buildings'
+Weathered Storm House, and the base game's swapped into its place) had a tile seam across its doorway, which split the exterior strip before the door
+into door polygons 8 and 6 wide; each met the street over less than a portal, so the pruning dropped both, and the kept door triangle beside them met
+the doorway over 0.7. No walker got in or out; now the strip joins behind its narrow edges and paths lead in and out.
 The doorway edge step joins the door polygons' open edges and those of the strip outside them: interior polygons that lie wholly within the door
 polygons' bounds grown by `JoinDistance` and border only door polygons and each other (`InteriorJoin.Doorway`; so no floor past the door joins round
 a closed door). A door painter that stops short of the hull leaves such a strip of plain ground between the door polygons and the exterior.
@@ -744,6 +811,7 @@ limited to kept ones, else a door joined to a pruned landing satisfied the door 
 Metal Wallhouse `51.43:1281-Dialogue-INGAME`).
 **Doorless interiors** (engine choice): an intact building with an interior mask and no `doors` (an open doorway) links its interior's open edges
 to the exterior's that run along them within `NavInteriors.HullJoinDistance` (2.5; both are cut on the hull's line); ruins likewise ("Ruin joins").
+A building with doors also hull-joins any walkable interior component unreachable from its door polygons over edges at least `SeedPruner.MinPortalWidth` (9) wide (engine choice: supports buildings that combine a doored room with a separate doorless room or open porch inside one trigger hull while leaving doored components and narrow pockets untouched; `--compare-interiors` across 20.32, 14.5, 47.16, 50.24, 21.42, 38.29, 7.30 and 33.29 unchanged).
 **Observed** (zone 7.30, Hive Village, `meitou-tools navmesh`, issue #71): the Hive Commune Huts had no door join, so no path from the street
 reached their floors; with it all five in 7.30 (and `48-` with 7.31 loaded) are reached and left through the hut's doorway; no join in 20.32, 21.32,
 18.35, 19.29, 24.27, 9 in 10.31 (Hive Commune Huts). Joined edges may lie up to 6 apart (`NavInteriors.JoinDistance`), so an A* portal across a link takes the overlap with that gap. **Observed** (zone 21.31,
@@ -756,7 +824,7 @@ Swamp House `48-Newwworld-INGAME`'s stair foot met the ground at Y124 vs 127 and
 agents had no way up; with the seam, ground (-47000,125,48100) reaches the room (-47229,178,47969) (the dome `805-rebirth-INGAME`,
 `6-` and `4-` were already reachable). Its deck (Y~178) was never pruned: the red there in `--png` is roofs, beams under the deck and interior fragments.
 An edge pair also joins when the stretch of it within the climb is at least `SeamClimbCells` (2 cells) long, the other end being higher (a corner takes
-its highest neighbouring cell's height; engine choice; Storm House `27.22:1821-`, above). Such a pair also needs the two polygons' own surfaces (the height samples of each one's region nearest the edge's cells) within the climb along `SeamClimbCells` of it, since the corner within it can be the artifact (engine choice). **Observed** (zone 28.60, `--path`, Ancient Lab with TwoStorey): its upper floor (553) and its spiral stair share a 40-unit edge along the stairwell with the stair 8..17 below, joined because the stair's corner took the floor's height; paths dropped off the floor's edge (552→537). Now (-16649,131186) → (-16740,131120) `--from-y 553 --to-y 492` goes round to the stair's top (437 for 371). Storm House `27.22:1821-` and `--compare-interiors` 27.22, 28.60, 28.43, 21.42, 18.39 are unchanged; `--compare` over 10 zones changes one kept polygon (47.16). The original's cached interior has a floor face and a stair face 1 apart in X/Z and 18 in height there. Contour simplification also leaves near-miss T seams (one edge against two whose middle vertex is off its line). Open edges of one tile left
+its highest neighbouring cell's height; engine choice; Storm House `27.22:1821-`, above). Such a pair also needs the two polygons' own surfaces (`OwnHeightAt`, interpolated from each one's own-region height samples) within the climb at every sampled cell along the edge, since both a raised corner artifact and a stair's side edge rising away from a touching ground foot meet at one end only (engine choice). **Observed** (zone 28.60, `--path`, Ancient Lab with TwoStorey): its upper floor (553) and its spiral stair share a 40-unit edge along the stairwell with the stair 8..17 below, joined because the stair's corner took the floor's height; paths dropped off the floor's edge (552→537). Now (-16649,131186) → (-16740,131120) `--from-y 553 --to-y 492` goes round to the stair's top (437 for 371). Storm House `27.22:1821-` and `--compare-interiors` 27.22, 28.60, 28.43, 21.42, 18.39 are unchanged; `--compare` over 10 zones changes one kept polygon (47.16). The original's cached interior has a floor face and a stair face 1 apart in X/Z and 18 in height there. **Observed** (#1892, rotated `Defensive Gate IV` `20.32:4617-Newwworld-INGAME` with `CATO V4.mod`, `meitou-tools probe` from The Hub terrace south to Rebel Base): the lower stair edge met the ground at `(-50692,1516,2610)` and rose 35 above it at `(-50716,1546,2632)` against ground `1511`, so checking only `SeamClimbCells` joined them and pulled walkers off the stair's side into `-50710,1535,2623`; checking the whole edge drops that cliff seam so walkers descend the stair cleanly (`-50691.9,1517.0,2614.0` onto terrain). Base `--compare-interiors` across 18.35, 20.32, 21.42, 27.22, 28.60, 43.11 and 47.16 keeps every interior reached (82/82); Hub wall-stair side seams in 20.32 jumping 20..21 to ground also separate (`6141 → 6134` kept). Contour simplification also leaves near-miss T seams (one edge against two whose middle vertex is off its line). Open edges of one tile left
 unjoined are linked (`Links`, not `Neighbours`) when they run opposite, share one end in X/Z (so floors either side of a thin wall stay apart),
 lie within 1.5 of each other's line at both ends of the overlap, and are within the climb and half a height cell there (stitched vertices stand half a cell under their span's top; 5.25 since cells are 0.5), by the edges' own heights or else by both polygons' surfaces (own-region samples, interpolated) at every cell along the overlap: Recast simplifies contours in X/Z only, so a long edge from flat ground up a stair runs straight in height and misses the stair beside it by a step (engine choice). **Observed** (zone 14.23, Longhouse `14.23:78-`, west door stair): the stair's lower polygon (an 88-unit edge along z -37652, 1506 to 1536) against the upper stair's edge from (-82306,1515) was 12 off by the edge, 4 at most by the surfaces; unjoined, radius-4 walkers could not reach the door (the town's residents searched 300-600 ms for its cabinet again and again), now (-82140,-37692) → (-82157,-37664) goes round to it (818). Near-miss joins in 14.23, 27.22, 21.42, 20.32, 42.22, 18.39 grew 10-20 % (28.60 none); hub path pins unchanged. A* portals for such links take the overlap
 with the door joins' 6 gap when no facing edge is within 0.2. **Observed** (zone 18.39, `meitou-tools navmesh`): the Swamp Village stair foot's edge
@@ -782,7 +850,22 @@ Flats Lagoon's deck stair on the border of 35.42 and 36.42, 18445,48200 → 1838
 resolved again (`ZoneKeptClosure.Resolve`): its own, plus every region with an open edge on the zone's border line at ground level (edge middle within
 `SeedPruner.BorderGroundSlack` 30 of the terrain, or the water height over it; roofs and walkways crossing the border stay pruned) toward a side whose
 neighbour is not loaded, plus what the loaded neighbours' kept border edges reach (points on them seed the neighbour's full mesh, and back, until nothing
-grows; interiors cut by a border need it). The original seeds a new zone from already built neighbours' border midpoints (order dependent) and ships every
+grows; interiors cut by a border need it). A border point claims a polygon within `SeedDistance` 4 in plan and in height, the original's
+`minDistanceToSeedPoints` (`SeedPruner.ExtendAcross`), not the authored seeds' 18 (and 54) height slack. The points are each kept border edge's
+middle and two points 4 (that reach) in from its ends, all three at the middle on an edge under 8 (`ZoneKeptClosure.BorderSeeds`), so on a longer
+edge an end point no longer claims past its edge's end. **Observed** (#1971's save, Heft, border 46.16/47.16 at x 69120; `navmesh --zone 47,16 --around 1
+--path ... --from-y` for ours, `--probe` for the original's 47.16 tile): with the end points 1 in, the Ancient Lab Ramp's edge claimed a strip of the
+ramp 2.7 past its end, behind the face of the Ancient Lab base's collision (`Outpost01_Concrete_BASE_C__COL.xml`); 47.16's own seeds prune it, and
+neither the original's 47.16 tile nor its 37.35 tile, where the same pair stands, has floor there. A Samurai Elite shoved onto it reached neither its
+post nor the player; the original, loading the save in the harness, stood it on the ramp outside the face. Scratch probe (the 3 x 3 blocks round
+47.16, 25.33, 20.32, 35.42, 26.13, 18.35, 33.29 and 14.26 built and resolved together, each centre zone sampled against the original's tile): samples on
+both meshes and on the original's only unchanged, 47.16's on ours only 7,205 → 7,137; 35.42, 33.29 and 14.26 keep 1-2 polygons fewer with no sample
+changed. **Observed** (#1871 save, a player's
+Stationhouse `4078-D-TwoStorey` straddling 25.33/26.33 at x −27648): with the slack a point on its hall floor's border edge (1799) claimed the sloped
+top of the balustrade along the hall (1806..1814, `Storm_House_08_base`, area 1), 8 polygons joined to nothing, and a walker lifted onto its lip
+could not path off it; with the claim it is pruned and that walker walks down off it to the street. Off a border Meitou prunes it too (24.22 `409471-`), and the original's 23.22 and 24.22 tiles have no face on it. Over 63 zones
+(3 x 3 round 25.33, 20.32, 35.42, 26.13, 18.35, 14.26, 33.29; scratch probe against the original's exterior tiles) the narrower claim drops 50,000
+sq units where the original's tiles have no face (most in 34.28/34.29 at y 552, 13.27, 20.32/21.32 at y 1654) and 256 where they have (19.34/19.35). The original seeds a new zone from already built neighbours' border midpoints (order dependent) and ships every
 tile built, so a region going on into the next zone is kept wherever its seed is; Meitou loads zones alone (only the loaded zones are active: the camera's
 3 x 3 block and the 340 box of the player's characters, [corpses](character-stats.md#corpses)), so it cannot wait for the neighbours. **Observed** (scratch probe, original tile
 polygons vs Meitou's unpruned polygons sampled every 25 units): with own seeds alone Meitou kept 3.1 % of the shared area in 14.26
@@ -791,7 +874,12 @@ polygons vs Meitou's unpruned polygons sampled every 25 units): with own seeds a
 applies on that side, so ground enclosed by a building straddling the line is kept only if either zone's seeds reach it: **Observed** (World's End, issue
 #144) the terrain inside the Ancient Citadel's hollow concrete base (zones 26.13/26.12, 124 polygons, nothing in the original's tile) was such an island
 and NPCs spawned there could not leave. A path that fails from a pruned polygon keeps the region the walker stands on (`NavMeshService.KeepAt`, kept while
-the zone is loaded, not cached) and asks again.
+the zone is loaded, not cached) and asks again, only within `SeedDistance` 4 in plan and in height (`SeedPruner.ExtendAcross`) and only when the
+newly-kept region reaches an open border edge facing an unloaded zone (`ZoneKeptClosure.ReachesUnloadedBorder`): a closed pruned island (a roof
+parapet, wall top or rock) stays pruned so a walker on it snaps back onto the connected mesh instead of being trapped on the island. **Observed**
+(#1891, a player's Bughouse in zone 17.38): its roof parapet top (y 666.1..666.6, 9..10 over the roof floor 656.6..659.1) is a pruned interior
+ring; before the border check, a failed path from a walker on the parapet kept that ring and every subsequent move off it returned `ShutOff`,
+whereas with the ring kept pruned the walker snaps 3.6 units to the roof floor and walks down off it.
 **Observed** (a player save): a character in 14.26, 2,300 from its borders, stood on a pruned polygon and could not path; the original
 
 **Observed** (source): deferred navigation recomputes this closure only after mesh addition/removal,
@@ -922,6 +1010,10 @@ hollow, `MovementSystem.StraightOrderReach`, is not taken).
 (`FUN_14065f940`, the off-screen mover's [rule](factions-squads-towns.md#off-screen-world), its own gate 10000 units) for trips over 1000
 units when no road path is active, with w from the character's faction `road preference` (CharMovement +0x100, set in `FUN_140661f90`);
 after over 16 navmesh failures it falls back to the road route ("trying road network"). Nameless has 0.3, so player squads take roads too.
+Roads meet at a junction only where their ends touch ([junctions](factions-squads-towns.md#off-screen-world), engine choice). **Observed** (a player
+save, the squad on the road through Rot bound north-east across the map): the route took junction 5 by Rot as the one far south, so it went to
+the junction, then south for the far road; each new navmesh part (`RoadHandover`) asked from the way back joined the road to junction 5 again,
+and the squad walked to and fro through Rot for game hours. Now it walks the road north-east (`RoadJunctionTests`).
 Ours: the long route asks `RoadNetwork.Route` first (`NavAgent.RoadPreference`, `CharacterCold.RoadPreference`, kept on recruit/dismiss);
 when taken, the legs to and from the road are terrain-grid routes (engine choice) and the navmesh part reaches at most `RoadHandover`
 (1500) along it, so bends are not cut. A road stretch that meets one of the player's buildings (`CoarseRoute.CrossesPlayerBuildings`: a town walled over the road)
@@ -991,7 +1083,8 @@ lose the collision too once a destroyed one was made; Meitou clears it per place
       open roof terrace (`Storm_House_08_UPSTAIRS+ROOF_COL`, no collision over it, `--probe`); round it only the parapet ring, 8..16
       higher. The original's groups in the 4 intact placements with a tile (12.35, 20.28, 23.22, 24.22) have faces at the floor and
       +75..95 (the terrace) only. Meitou keeps the terrace (23.22 `854782-`: street to y 860) and prunes the ring there; in 24.22
-      `409471-` the ring joins the terrace by a slope too narrow for a radius-4 path.
+      `409471-` the ring joins the terrace by a slope too narrow for a radius-4 path. The balustrade along the hall (`Storm_House_08_base`,
+      a walkable slope 8..15 over the floor) has no face in the original and is pruned in Meitou, over a zone border too ([zone borders](#own-builder), #1871).
     - **Interior object and class** (**Verified**, `FUN_140551b20`, run by the Building constructor `FUN_14055ca90`): a BUILDING
       whose `interior` reference list is not empty gets the interior object (+0x1f0, 0x168 bytes, filled by `FUN_140551660`),
       and its class (+0x198, read by virtual slot 0x358) becomes 12 BCTYPE_SHELL_WITH_INTERIOR when it is still 0. The base
@@ -1204,11 +1297,10 @@ once when it starts holding (`MovementSystem.LogHeld`).
 ### Search cost
 
 Engine facts (our A*, not the original's Havok query). Each expanded polygon relaxes its neighbours; a relaxation places the crossing on the shared edge
-that makes the detour to the goal shortest (`BestCrossing`, a golden-section search: 12 steps, 14 detours, the interval narrowed to 0.3 %). The game's
-exit log prints the searches, the polygons each expanded on average and how many ran to `NavQuery.MaxIterations`. **Observed** (save with five
-player characters apart, ~1,400 characters loaded, 75 s of flights between them): ~12,000 searches of ~11,000 polygons each, under 1 % at the limit;
-the search was 77 % of the simulation's busy CPU. The golden section (was 14 ternary steps, 28 detours) answered 14 % more searches in the same
-time and moved pinned path points by about a unit.
+that makes the detour to the goal shortest (`BestCrossing`, solved in closed form in 3D by projecting `prev` and `goal` onto the portal edge and
+weighting their parameters by the opposite perpendicular distances, clamped to `[0, 1]`). The game's exit log prints the searches, the polygons each
+expanded on average and how many ran to `NavQuery.MaxIterations`. **Observed** (save with five player characters apart, ~1,400 characters loaded, 75 s of
+flights between them): ~12,000 searches of ~11,000 polygons each, under 1 % at the limit; the search was 77 % of the simulation's busy CPU.
 
 A polygon keeps one entry point (engine choice). Of two entries the one kept has the lower cost so far plus the straight way on to the goal at
 the polygon's own cost factor, not the lower cost so far: across a large water polygon the cheaper entry can lie much farther from the goal, and

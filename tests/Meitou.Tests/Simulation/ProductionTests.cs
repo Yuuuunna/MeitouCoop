@@ -5,11 +5,13 @@ using Meitou.Data.Fcs;
 using Meitou.Data.Gameplay;
 using Meitou.Data.Gameplay.Ai;
 using Meitou.Data.Gameplay.Bodies;
+using Meitou.Data.Gameplay.Combat;
 using Meitou.Data.Gameplay.Construction;
 using Meitou.Data.World;
 using Meitou.Simulation;
 using Meitou.Simulation.Perception;
 using Meitou.Simulation.Bodies;
+using Meitou.Simulation.Combat;
 using Meitou.Simulation.Construction;
 using Meitou.Simulation.Factions;
 using Meitou.Simulation.Items;
@@ -18,6 +20,7 @@ using Meitou.Simulation.Population;
 using Meitou.Simulation.Player;
 using Meitou.Simulation.Production;
 using Meitou.Simulation.Towns;
+using Meitou.Tests.Combat;
 using static Meitou.Tests.Bodies.BodyFixtures;
 using SimWorld = Meitou.Simulation.World;
 
@@ -1086,6 +1089,61 @@ public partial class ProductionTests
     }
 
     // ------------------------------------------------------------------ crafting
+
+    /// <summary>
+    /// A crafting bench with output per day set still works in recipe hours (#1829). At output rate 0.2 and production mult 48 the operator
+    /// consumes a crop and finishes the gadget within its normal craft time.
+    /// </summary>
+    [Fact]
+    public void A_crafting_bench_with_output_per_day_uses_the_recipe_time()
+    {
+        var db = Database();
+        var function = WorkshopFunction();
+        function.Bools["output per day"] = true;
+        function.Floats["production mult"] = 48;
+        var workshop = Building(Workshop, "Test Workshop", function.StringId);
+        workshop.Floats["output rate"] = 0.2f;
+        var file = new FcsFile();
+        file.Records.AddRange([function, workshop]);
+        db.Apply(file, "workshop.mod");
+
+        using var rig = new Rig(db, Constants, [Workshop]);
+        var worker = rig.Add(0, StatsEnumerated.Engineering, Unit, (Crop, 1));
+        rig.World.RunTick();
+        string site = rig.Sites[0];
+        rig.World.Commands.Enqueue(new QueueCraft(site, Gadget) { Tick = rig.World.Tick });
+        rig.World.RunTick();
+        rig.Put(worker, Crop, 0, 0);
+        rig.World.Commands.Enqueue(new OperateOrder([worker], site) { Tick = rig.World.Tick });
+        rig.World.RunTicks(300);
+
+        var machine = rig.Machine(0);
+        Assert.Equal(Gadget, Assert.Single(machine.Craft!.Done).Record);
+        Assert.Empty(machine.Craft.Queue);
+        Assert.Equal(0, machine.Inputs[0].Count);
+    }
+
+    /// <summary>
+    /// The Craft window's ITEMS list gains the workshop's gadget when its research is learned (#1828).
+    /// </summary>
+    [Fact]
+    public void A_workshop_lists_its_recipe_only_after_its_research_is_learned()
+    {
+        var db = Database();
+        using var rig = new Rig(db, Constants, [Workshop], snapshots: true);
+        string site = rig.Sites[0];
+        rig.World.Research.Set(db, []);
+        rig.World.RunTick();
+
+        Assert.DoesNotContain(rig.World.Snapshot.Crafts[site], o => o.Key == Gadget && o.Listed);
+
+        rig.World.Research.Set(db, [Tinkering]);
+        rig.World.RunTick();
+
+        var recipe = Assert.Single(rig.World.Snapshot.Crafts[site], o => o.Listed);
+        Assert.Equal(Gadget, recipe.Key);
+        Assert.True(recipe.Unlocked);
+    }
 
     /// <summary>
     /// Queueing a gadget rebinds the workshop's water section to crops (the water stays as a leftover the operator takes); two gadgets draw 2 crops
@@ -2460,6 +2518,45 @@ public partial class ProductionTests
 
         Assert.Equal(granted, rig.Machine(0).Granted, 0.01f);
         Assert.Equal(granted / 40, rig.Machine(0).Power, 0.001f);
+    }
+
+    /// <summary>
+    /// Inspecting a town's Double-Barrel Harpoon Turret reads its saved shots and gun stats before a worker arrives.
+    /// </summary>
+    [Fact, Slow]
+    public void Inspecting_a_town_turret_shows_its_gun_and_saved_ammunition()
+    {
+        var db = InstallData.BaseGame;
+        Assert.SkipWhen(db is null, "Kenshi install not found");
+
+        const string turret = "2869-gamedata.base";
+        var catalog = new TurretCatalog(db!);
+        var gun = Assert.IsType<TurretGun>(catalog.Get(turret));
+        var zone = new ZoneCoordinate(32, 32);
+        var building = new TownBuilding("turret", turret, "Double-Barrel Harpoon Turret", At, 0, false, false, [])
+        {
+            Zone = zone,
+            Turret = new TurretPost(At, 0, 10, gun.Gun.StringId, null),
+        };
+        var town = new TownSite(0, new TownData { Id = "npc", Name = "Town", Type = TownType.Town }, At, zone) { Buildings = [building] };
+        var population = new PopulationData { Db = db!, Sites = [town], Factions = [] };
+        var combat = new CombatSystem([], CombatFixtures.Constants, BaseGame, BodyOptions.Default, DuelFixture.Lengths)
+        {
+            TurretGuns = catalog,
+            Towns = population,
+        };
+        using var rig = new Rig(db!, Constants, [], snapshots: true, population: population, extra: [combat]);
+        var state = Rec("turret-state", FcsRecordType.GamestateBuilding, "Turret state");
+        state.Ints["current shots"] = 1;
+        rig.World.Fixtures.Saved = new Dictionary<string, FcsRecord> { [building.Key] = state };
+        rig.World.Player.InspectedBuilding = building.Key;
+        rig.World.RunTick();
+
+        var panel = Assert.IsType<TurretPanelView>(rig.World.Snapshot.InspectedTurret);
+        Assert.Equal(building.Key, panel.Instance);
+        Assert.Equal((1, 2, gun.Gun.Range), (panel.Loaded, panel.Shots, panel.Range));
+        Assert.Equal(MachinePanel.Turret, rig.World.Snapshot.InspectedTownMachine?.Panel);
+        Assert.Null(rig.World.Machines.Find(building.Key));
     }
 
     /// <summary>

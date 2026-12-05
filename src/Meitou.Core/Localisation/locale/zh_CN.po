@@ -198,7 +198,7 @@ msgid "Reset graphics"
 msgstr "重置画面设置"
 
 msgid "Every graphics slider and Faithful / Meitou switch back to the game's defaults, also those only in the game's Tab panel."
-msgstr "所有画面滑块以及忠实/Meitou 开关都恢复为游戏默认值，仅存在于游戏 Tab 面板中的项目也同样恢复。"
+msgstr "所有画面滑块以及原版/Meitou 开关都恢复为原版游戏默认值，仅存在于原版游戏 Tab 面板中的项目也同样恢复。"
 
 msgid "The game is running: it saves its settings when it closes, over changes made here."
 msgstr "游戏正在运行：它关闭时会保存自己的设置，并覆盖这里的改动。"
@@ -468,7 +468,7 @@ msgid "All fixes"
 msgstr "全部修复"
 
 msgid "Every bug on this page as the game ships it, or every fix."
-msgstr "本页所有问题都按游戏原样，或全部修复。"
+msgstr "本页所有问题都按原版游戏原样，或全部修复。"
 
 msgid "Raids as written"
 msgstr "袭击按原始数据"
@@ -545,8 +545,9 @@ msgstr "选择原版 Kenshi 皮肤或 Meitou 材质。"
 msgid "Speed units"
 msgstr "速度单位"
 
-msgid "The unit of the run speed in the character's information panel (the game: mph)."
-msgstr "角色信息面板中奔跑速度的单位（游戏为 mph）。"
+#. machine-translated
+msgid "The unit of the run speed in the character's information panel, and with it of weapon ranges and bolt speeds: yards and ft/s with mph, metres and m/s with km/h (the game: mph, the weapons metric)."
+msgstr "角色信息面板中奔跑速度的单位，武器射程和弩箭速度的单位也随之而定：mph 时为码和英尺/秒，km/h 时为米和米/秒（游戏为 mph，武器为公制）。"
 
 msgid "Damage floaters"
 msgstr "伤害飘字"
@@ -573,7 +574,7 @@ msgid "World tick alongside drawing"
 msgstr "世界步进与绘制并行"
 
 msgid "Faithful runs the world, then draws it, as the game does. Meitou runs the next world tick while the frame is drawn whenever the world is busy (big fights, crowds). Always on every frame: much higher frame rates with many characters. Running alongside can add up to 33 ms of input delay (one world tick)."
-msgstr "忠实：先运行世界，再绘制，与游戏一致。Meitou：世界繁忙时（大混战、人群拥挤），在绘制这一帧的同时运行下一个世界步进。始终每帧并行：角色很多时帧率会高得多。并行运行最多会带来 33 毫秒的输入延迟（一个世界步进）。"
+msgstr "原版：先运行世界，再绘制，与原版游戏一致。Meitou：世界繁忙时（大混战、人群拥挤），在绘制这一帧的同时运行下一个世界步进。始终每帧并行：角色很多时帧率会高得多。并行运行最多会带来 33 毫秒的输入延迟（一个世界步进）。"
 
 msgid "Upscaler sharpness"
 msgstr "放大锐度"
@@ -597,7 +598,7 @@ msgid "All graphics features"
 msgstr "全部画面特性"
 
 msgid "Every graphics feature as the game ships it, or every Meitou improvement. The quality settings stay as they are."
-msgstr "所有画面特性都按游戏原样，或全部启用 Meitou 改进。画质选项保持当前设置。"
+msgstr "所有画面特性都按原版游戏原样，或全部启用 Meitou 改进。画质选项保持当前设置。"
 
 msgid "Foliage ranges"
 msgstr "植被范围"
@@ -721,19 +722,19 @@ msgid "Clear cached files?"
 msgstr "清除缓存文件？"
 
 msgid "Faithful (off)"
-msgstr "忠实（关）"
+msgstr "原版（关）"
 
 msgid "Meitou (on)"
 msgstr "Meitou（开）"
 
 msgid "All Faithful"
-msgstr "全部忠实"
+msgstr "全部设为原版"
 
 msgid "All Meitou"
 msgstr "全部 Meitou"
 
 msgid "Faithful (in series)"
-msgstr "忠实（依次）"
+msgstr "原版（依次）"
 
 msgid "Meitou (when busy)"
 msgstr "Meitou（繁忙时）"
@@ -799,7 +800,7 @@ msgid "Adjust the camera rotation speed."
 msgstr "调整镜头旋转速度。"
 
 msgid "Every change on this page as the game plays, or every Meitou change."
-msgstr "本页所有改动都按游戏原样，或全部启用 Meitou 改动。"
+msgstr "本页所有改动都按原版游戏原样，或全部启用 Meitou 改动。"
 
 msgid "All gameplay changes"
 msgstr "全部玩法改动"
@@ -1297,7 +1298,19 @@ msgid "Splash screens"
 msgstr "启动画面"
 
 msgid "Faithful shows the game's logos at startup (Faithful UI); a key or a click skips each one. Meitou shows the menu as soon as the game has loaded."
-msgstr "忠实会在启动时显示游戏的 logo（忠实界面）；按任意键或点击可跳过。Meitou 则在游戏加载完成后直接显示菜单。"
+msgstr "原版会在启动时显示原版游戏的 logo（原版界面）；按任意键或点击可逐个跳过。Meitou 则在原版游戏加载完成后直接显示菜单。"
+
+msgid "Mod loading screens"
+msgstr "模组加载画面"
+
+msgid "Loading screens"
+msgstr "加载画面"
+
+msgid "Shows this mod's loading screen pictures on the Meitou loading screen (Interface setting Mod loading screens on Meitou)."
+msgstr "在 Meitou 加载画面上显示此模组的加载画面图片（界面设置“模组加载画面”为 Meitou 时）。"
+
+msgid "Faithful shows only the game's loading screen pictures. Meitou also shows the pictures that enabled mods add (Meitou UI)."
+msgstr "原版只显示原版游戏自带的加载画面图片。Meitou 还会显示已启用的模组添加的图片（Meitou 界面）。"
 
 msgid "Main menu scene transitions"
 msgstr "主菜单场景转场"
@@ -1351,7 +1364,7 @@ msgid "Low also turns the costliest Meitou effects off (indirect light, light sh
 msgstr "低还会关闭 Meitou 中最耗性能的效果（间接光照、光柱、云、环境光遮蔽、Meitou 阴影与水面）。抗锯齿和渲染比例保持不变。"
 
 msgid "FAITHFUL"
-msgstr "忠实"
+msgstr "原版"
 
 msgid "Planetshine"
 msgstr "星月微光"
@@ -1402,19 +1415,19 @@ msgid "Every graphics feature is Meitou."
 msgstr "所有画面特性均为 Meitou。"
 
 msgid "Every graphics feature is as the game ships it."
-msgstr "所有画面特性均按游戏原样。"
+msgstr "所有画面特性均按原版游戏原样。"
 
 msgid "Every gameplay change is Meitou."
 msgstr "所有玩法改动均为 Meitou。"
 
 msgid "Every gameplay change is as the game ships it."
-msgstr "所有玩法改动均按游戏原样。"
+msgstr "所有玩法改动均按原版游戏原样。"
 
 msgid "Every fix is Meitou."
 msgstr "所有修复均为 Meitou。"
 
 msgid "Every fix is as the game ships it."
-msgstr "所有修复均按游戏原样。"
+msgstr "所有修复均按原版游戏原样。"
 
 msgid "Select All"
 msgstr "全选"
@@ -1679,9 +1692,6 @@ msgstr "把近处地面真正隆起成会投下阴影的凹凸和脊线。"
 
 msgid "Round off the flat facets of rocks and cliffs up close."
 msgstr "把近处岩石和崖壁的平直棱角磨圆。"
-
-msgid "Smooth the outline of hills and crests against the sky."
-msgstr "让山丘和山脊映在天边的轮廓更平滑。"
 
 msgid "Use generated simpler meshes for distant characters."
 msgstr "远处角色使用生成的简化网格。"
@@ -1975,13 +1985,13 @@ msgid "Install a version first (Versions): its settings are shown here."
 msgstr "先安装一个版本（版本页），这里才会显示它的设置。"
 
 msgid "Every graphics setting back to the game's defaults, also those only in the game's Tab panel."
-msgstr "把所有画面设置恢复为游戏默认值，包括只在游戏 Tab 面板里的那些。"
+msgstr "把所有画面设置恢复为原版游戏默认值，包括只在原版游戏 Tab 面板里的那些。"
 
 msgid "{1}: {2} settings"
 msgstr "{1}：{2} 项设置"
 
 msgid "Faithful"
-msgstr "忠实"
+msgstr "原版"
 
 msgid "1 change from the game"
 msgstr "与原版有 1 处不同"
@@ -2365,70 +2375,70 @@ msgid "FSR 3: AMD's, any GPU, needs the FidelityFX library (amd_fidelityfx_vk.dl
 msgstr "FSR 3：AMD 的方案，适用于任何显卡，需要 FidelityFX 库（amd_fidelityfx_vk.dll、libamd_fidelityfx_vk.so）。DLSS：NVIDIA 的方案，需要 Windows 和 RTX 40 系列或更新的显卡，需要 Streamline 的帧生成 DLL（sl.dlss_g.dll、nvngx_dlssg.dll、sl.reflex.dll、sl.pcl.dll），并会开启 Reflex。启动时生效。"
 
 msgid "Faithful runs the world, then draws it, as the game does. Meitou runs the next world tick while the frame is drawn whenever the world is busy (big fights, crowds), Always on every frame: much higher frame rates with many characters, up to 33 ms more input delay."
-msgstr "忠实：先运行世界再绘制，与游戏一致。Meitou／繁忙时：世界繁忙（大混战、人群拥挤）时，在绘制这一帧的同时运行下一个世界步进。Meitou／每帧：每帧都并行，角色很多时帧率会高得多，最多增加 33 毫秒输入延迟。"
+msgstr "原版：先运行世界再绘制，与原版游戏一致。Meitou／繁忙时：世界繁忙（大混战、人群拥挤）时，在绘制这一帧的同时运行下一个世界步进。Meitou／每帧：每帧都并行，角色很多时帧率会高得多，最多增加 33 毫秒输入延迟。"
 
 msgid "Faithful: 8 nearest"
-msgstr "忠实：最近 8 格"
+msgstr "原版：最近 8 格"
 
 msgid "Faithful: CSM"
-msgstr "忠实：CSM"
+msgstr "原版：CSM"
 
 msgid "Faithful: black haze"
-msgstr "忠实：黑色雾气"
+msgstr "原版：黑色雾气"
 
 msgid "Faithful: clip"
-msgstr "忠实：截断"
+msgstr "原版：截断"
 
 msgid "Faithful: flat"
-msgstr "忠实：平面"
+msgstr "原版：平面"
 
 msgid "Faithful: flat ambient"
-msgstr "忠实：均匀环境光"
+msgstr "原版：均匀环境光"
 
 msgid "Faithful: flat haze"
-msgstr "忠实：均匀雾气"
+msgstr "原版：均匀雾气"
 
 msgid "Faithful: flat night"
-msgstr "忠实：均匀夜景"
+msgstr "原版：均匀夜景"
 
 msgid "Faithful: full"
-msgstr "忠实：完整"
+msgstr "原版：完整"
 
 msgid "Faithful: full detail"
-msgstr "忠实：完整细节"
+msgstr "原版：完整细节"
 
 msgid "Faithful: game-like"
-msgstr "忠实：接近原版"
+msgstr "原版：接近原版游戏"
 
 msgid "Faithful: hard-edged"
-msgstr "忠实：硬边"
+msgstr "原版：硬边"
 
 msgid "Faithful: original ambient"
-msgstr "忠实：原版环境光"
+msgstr "原版：原版游戏的环境光"
 
 msgid "Faithful: per layer"
-msgstr "忠实：按图层"
+msgstr "原版：按图层"
 
 msgid "Faithful: per-face tangents"
-msgstr "忠实：逐面切线"
+msgstr "原版：逐面切线"
 
 msgid "Faithful: plain"
-msgstr "忠实：普通"
+msgstr "原版：普通"
 
 msgid "Faithful: starfield texture"
-msgstr "忠实：星空贴图"
+msgstr "原版：星空贴图"
 
 msgid "Faithful: strength 1"
-msgstr "忠实：强度 1"
+msgstr "原版：强度 1"
 
 msgid "Faithful: terrain only"
-msgstr "忠实：仅地面"
+msgstr "原版：仅地面"
 
 msgid "Faithful: the game's"
-msgstr "忠实：游戏自带"
+msgstr "原版：原版游戏自带"
 
 msgid "Faithful: the meshes' own"
-msgstr "忠实：网格自带"
+msgstr "原版：网格自带"
 
 msgid "Meitou: SSAO"
 msgstr "Meitou：SSAO"
@@ -2590,7 +2600,7 @@ msgid "Fade dust and fog sprites where they meet the ground and walls, light the
 msgstr "让尘土与雾的贴片在与地面、墙面相接处淡出，由太阳和阴影照亮，并像周围地面一样被雾笼罩。关闭后它们保持硬边、扁平。"
 
 msgid "Faithful: every graphics feature as the game ships it."
-msgstr "忠实：所有画面特性都按游戏原样。"
+msgstr "原版：所有画面特性都按原版游戏原样。"
 
 msgid "Farms, mines, wells and generators away from your squads keep working. In the game they stop while their area is unloaded, and only farms catch up when you come back."
 msgstr "离小队很远的农场、矿场、水井和发电机继续运作。游戏里它们所在区域卸载后会停工，只有农场会在你回来时补上。"
@@ -3557,6 +3567,9 @@ msgstr "模组：已加载 {1}/{2} 个"
 msgid "No character selected"
 msgstr "未选择角色"
 
+msgid "Needs a bench of tech level {1,num}"
+msgstr "需要科技等级{1,num}的工作台"
+
 msgid "Needs first aid"
 msgstr "需要急救"
 
@@ -3573,7 +3586,7 @@ msgid "CANCEL"
 msgstr "取消"
 
 msgid "the game ships SSAO but has it disabled"
-msgstr "游戏自带 SSAO 但已禁用"
+msgstr "原版游戏自带 SSAO 但已禁用"
 
 msgid "against banding in smooth gradients; the game has none"
 msgstr "防止平滑渐变中的色带；游戏没有此功能"
@@ -3800,9 +3813,8 @@ msgstr "游戏中光滑和被雨打湿的表面都反射同一张固定的天空
 msgid "Traced sun shadows"
 msgstr "光线追踪阳光阴影"
 
-#. machine-translated
-msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel near the camera, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground; soft cascades take over further away (needs a GPU with ray tracing and Indirect light; off by default)"
-msgstr "游戏的阳光阴影来自级联贴图，因纹素而柔和或呈块状；Meitou 从镜头附近的每个受光像素向太阳追踪一条光线，按太阳的真实大小柔化，每帧都相同：阴影离投射物越近就越清晰，角色精确地投射自身阴影，草也会在地面上投下阴影；更远处由柔和级联接手（需要支持光线追踪的 GPU 和间接光；默认关闭）"
+msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel at every distance, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground (needs a GPU with ray tracing and Indirect light; off by default)"
+msgstr "游戏的阳光阴影来自级联贴图，因纹素而柔和或呈块状；Meitou 在每个距离上从每个受光像素向太阳追踪一条光线，按太阳的真实大小柔化，每帧都相同：阴影离投射物越近就越清晰，角色精确地投射自身阴影，草也会在地面上投下阴影（需要支持光线追踪的 GPU 和间接光；默认关闭）"
 
 msgid "Portrait and editor sun"
 msgstr "肖像和编辑器阳光"
@@ -4044,9 +4056,6 @@ msgstr "战略镜头中的镜头效果"
 msgid "Rock smoothing (tessellation)"
 msgstr "岩石平滑（曲面细分）"
 
-msgid "Terrain outline refinement (tessellation)"
-msgstr "地形轮廓细化（曲面细分）"
-
 msgid "Sun shadows"
 msgstr "阳光阴影"
 
@@ -4103,9 +4112,6 @@ msgstr "截断（与游戏相同）"
 
 msgid "off (as the game)"
 msgstr "关（与游戏相同）"
-
-msgid "near, cascades far"
-msgstr "近处，远处用级联"
 
 msgid "off while the HDR output is on"
 msgstr "HDR 输出开启时关闭"
@@ -4336,7 +4342,7 @@ msgid "Pause while loading"
 msgstr "加载时暂停"
 
 msgid "Faithful, as in the game: when the camera comes to places that are not loaded yet (a jump to a squad far away), the game pauses and shows Loading... until they are. Meitou: the game runs on while they load."
-msgstr "忠实，与游戏相同：当镜头来到尚未加载的地方（跳到远处的小队）时，游戏会暂停并显示“加载中...”直到加载完成。Meitou：加载时游戏继续运行。"
+msgstr "原版（与原版游戏一致）：当镜头来到尚未加载的地方（跳到远处的小队）时，原版游戏会暂停并显示“加载中...”直到加载完成。Meitou：加载时游戏继续运行。"
 
 msgid "Camera stays near your squads"
 msgstr "镜头停留在小队附近"
@@ -4354,7 +4360,7 @@ msgid "Animals pick up items"
 msgstr "动物拾取物品"
 
 msgid "Faithful, as in the game: your pack animals pick up an item you point them at, into the bag they wear (or wear a bag they pick up). Meitou: only people pick items up, and an animal only a limb to carry in its mouth."
-msgstr "忠实，与游戏相同：你的驮兽会把你指向的物品捡进它背着的包里（或背上它捡起的包）。Meitou：只有人会拾取物品，动物只会用嘴叼一条肢体。"
+msgstr "原版（与原版游戏一致）：你的驮兽会把你指向的物品捡进它背着的包里（或背上它捡起的包）。Meitou：只有人会拾取物品，动物只会用嘴叼一条肢体。"
 
 msgid "Outline and tint the selected building, and the building under the cursor in the colour of what a right click would do, like a character under the cursor, except while its interior is shown."
 msgstr "为选中的建筑描边和着色，并用右键将执行的操作的颜色为光标下的建筑描边和着色，与光标下的角色一样，显示其内部时除外。"
@@ -4414,13 +4420,13 @@ msgid "Water wave resolution"
 msgstr "水波分辨率"
 
 msgid "Faithful cascades"
-msgstr "忠实级联"
+msgstr "原版级联"
 
 msgid "Meitou cascades"
 msgstr "Meitou 级联"
 
-msgid "Traced near, cascades far"
-msgstr "近处光线追踪，远处级联"
+msgid "Traced (ray tracing)"
+msgstr "追踪（光线追踪）"
 
 msgid "Off (flat ambient)"
 msgstr "关（平坦环境光）"
@@ -4615,9 +4621,8 @@ msgstr "水面网格的分段数：越少开销越小，远处波浪会失去形
 msgid "Size of the wave simulation: smaller is cheaper and coarser."
 msgstr "波浪模拟的大小：越小开销越小也越粗糙。"
 
-#. machine-translated
-msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced near and soft cascades further away (needs ray tracing and turns on global illumination)."
-msgstr "游戏的级联、Meitou 延伸到地平线的柔和级联，或近处光线追踪、远处柔和级联（需要光线追踪并会开启全局光照）。"
+msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced shadows (need ray tracing)."
+msgstr "游戏的级联、Meitou 延伸到地平线的柔和级联，或光线追踪阴影（需要光线追踪）。"
 
 msgid "Darkening in creases and under objects: screen-space (SSAO) or ground-truth (GTAO, more accurate)."
 msgstr "褶皱处和物体下方的暗化：屏幕空间（SSAO）或真实（GTAO，更准确）。"
@@ -4757,9 +4762,8 @@ msgstr "在阳光仅掠过之处淡化表面凹凸，使地面不会碎成明暗
 msgid "Glossy and wet surfaces mirror their surroundings instead of one sky picture."
 msgstr "光滑和潮湿的表面映出周围的环境，而不是一张天空图片。"
 
-#. machine-translated
-msgid "Ray-traced sun shadows near the camera, sharp at contact and soft with distance; soft cascades further away. Needs ray tracing."
-msgstr "镜头附近的光线追踪阳光阴影：接触处清晰，随距离变柔和；更远处使用柔和级联。需要光线追踪。"
+msgid "Ray-traced sun shadows: sharp at contact, soft with distance. Needs ray tracing."
+msgstr "光线追踪阳光阴影：接触处清晰，随距离变柔和。需要光线追踪。"
 
 msgid "Light portraits and the character editor with a fixed warm sun and its shadows."
 msgstr "用固定的暖色阳光及其阴影照亮肖像和角色编辑器。"
@@ -4854,12 +4858,11 @@ msgstr "阳光阴影技术"
 msgid "Soft cascades"
 msgstr "柔和级联"
 
-msgid "Ray traced + cascades"
-msgstr "光线追踪 + 级联"
+msgid "Ray traced"
+msgstr "光线追踪"
 
-#. machine-translated
-msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel near the camera, as sharp as the caster is close, grass shadows too, and soft cascades further away (needs ray tracing, turns on indirect light)."
-msgstr "延伸到地平线的柔和级联贴图，或从镜头附近的每个像素向太阳发出一条光线：离投射物越近越清晰，草也有阴影，更远处使用柔和级联（需要光线追踪，会开启间接光）。"
+msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel: as sharp as the caster is close, grass shadows too (needs ray tracing)."
+msgstr "延伸到地平线的柔和级联贴图，或从每个像素向太阳发出一条光线：离投射物越近越清晰，草也有阴影（需要光线追踪）。"
 
 msgid "Ambient occlusion technique"
 msgstr "环境光遮蔽技术"
@@ -4930,9 +4933,8 @@ msgstr "每个档次默认都是 MetalFX 时间性；空间性的行是明确的
 msgid ": technique"
 msgstr "：技术"
 
-#. machine-translated
-msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced near the camera. The lamps' shadows are inside."
-msgstr "阳光阴影：关闭、游戏的级联，或 Meitou 的阴影，柔和延伸到地平线或在镜头附近光线追踪。灯光阴影在其中。"
+msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced. The lamps' shadows are inside."
+msgstr "阳光阴影：关闭、游戏的级联，或 Meitou 的阴影，柔和延伸到地平线或光线追踪。灯光阴影在其中。"
 
 msgid "Automatic ({1})"
 msgstr "自动（{1}）"
@@ -4989,7 +4991,7 @@ msgid "OVERWRITE SAVE"
 msgstr "覆盖存档"
 
 msgid "Meitou - Faithful UI"
-msgstr "Meitou - 忠实界面"
+msgstr "Meitou - 原版界面"
 
 msgid "Save or load still in progress"
 msgstr "保存或读取仍在进行中"
@@ -5464,15 +5466,15 @@ msgstr "隔着柜台交谈"
 
 #. machine-translated
 msgid "Faithful, as in the game: to talk or trade with a shopkeeper behind a counter, your character often walks round the counter to stand behind them. Meitou: shopkeepers can be reached from the customer's side of the counter."
-msgstr "忠实，与原版游戏一致：要与柜台后的店主交谈或交易时，你的角色常常会绕过柜台走到店主身后。Meitou：可以从柜台的顾客一侧与店主交谈。"
+msgstr "原版（与原版游戏一致）：要与柜台后的店主交谈或交易时，你的角色常常会绕过柜台走到店主身后。Meitou：可以从柜台的顾客一侧与店主交谈。"
 
 #. machine-translated
-msgid "its multipliers are now Squad XP in the Advanced settings (open it for each skill's own) and Show Squad XP"
-msgstr "其倍率现已移至高级设置中的 Squad XP（展开可为每项技能单独设置）以及“显示 Squad XP”"
+msgid "its multipliers are now Squad XP in the Advanced settings (open it for each skill's own)"
+msgstr "其倍率现已移至高级设置中的 Squad XP（展开可为每项技能单独设置）"
 
 #. machine-translated
-msgid "its per-skill multipliers are now under Squad XP in the Advanced settings, and its XP label is Show Squad XP"
-msgstr "其各技能倍率现位于高级设置中的 Squad XP 下，其 XP 标签则为“显示 Squad XP”"
+msgid "its per-skill multipliers are now under Squad XP in the Advanced settings"
+msgstr "其各技能倍率现位于高级设置中的 Squad XP 下"
 
 #. machine-translated
 msgid "How fast your characters and the rest of your faction learn: every skill and stat gain is multiplied by this (the game: 1x). 0 stops it. Click the number to type an exact value. A training dummy still stops at its level. Open it to give single skills their own multiplier."
@@ -5481,14 +5483,6 @@ msgstr "你的角色及派系其他成员的学习速度：每项技能和属性
 #. machine-translated
 msgid "This skill's own multiplier for your faction, in place of Squad XP. At the far left (Squad XP) it follows Squad XP."
 msgstr "此技能对你的派系单独生效的倍率，取代 Squad XP。拖到最左侧（Squad XP）时跟随 Squad XP。"
-
-#. machine-translated
-msgid "Show Squad XP"
-msgstr "显示 Squad XP"
-
-#. machine-translated
-msgid "Shows the Squad XP multiplier (\"XP x10\") at the top left of the screen during play."
-msgstr "游戏中在屏幕左上角显示 Squad XP 倍率（“XP x10”）。"
 
 #. machine-translated
 msgid "STRENGTH"
@@ -6189,7 +6183,7 @@ msgid "Unavailable menu rows"
 msgstr "不可用的菜单项"
 
 msgid "Greyed: a menu row your selection can't do now, such as First Aid without a medkit, is greyed; Shift-click it to set up the job anyway. Faithful: every row as in the game."
-msgstr "灰显：所选角色当前无法执行的菜单项（例如没有急救包时的急救）会灰显；按住 Shift 点击仍可设为工作。原版：所有菜单项与游戏一致。"
+msgstr "灰显：所选角色当前无法执行的菜单项（例如没有急救包时的急救）会灰显；按住 Shift 点击仍可设为工作。原版：所有菜单项与原版游戏一致。"
 
 #. machine-translated
 msgid "Lockpick chance on the pointer"
@@ -7370,8 +7364,8 @@ msgid "Builders fetch all they need"
 msgstr "建造者取足所需材料"
 
 #. machine-translated
-msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
-msgstr "从仓库取材料的建造者会拿走建筑仍需要的、且自己装得下的全部材料。游戏中一次只拿两个，因此每两块铁板或作物都要在仓库之间来回跑一趟。"
+msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
+msgstr "从仓库取材料的建造者会拿走建筑仍需要的、且自己装得下的全部材料，并一次性交付。游戏中一次只拿两个，因此每两块铁板或作物都要在仓库之间来回跑一趟。"
 
 #. machine-translated
 msgid "Building window above the information panel"
@@ -7403,7 +7397,7 @@ msgstr "Meitou 正在用 CPU（{1}）而不是显卡绘制，因此运行非常�
 
 #. machine-translated
 msgid "{1} deleted; the look is Faithful."
-msgstr "{1} 已删除；外观回到忠实。"
+msgstr "{1} 已删除；外观回到原版。"
 
 #. machine-translated
 msgid "Delete {1}? Its file goes; the look goes back to {2}."
@@ -7419,7 +7413,7 @@ msgstr "Meitou 外观：{1}。"
 
 #. machine-translated
 msgid "Faithful look: {1}."
-msgstr "忠实外观：{1}。"
+msgstr "原版外观：{1}。"
 
 #. machine-translated
 msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
@@ -7599,3 +7593,69 @@ msgstr "用游戏铺满显示器。"
 #. machine-translated
 msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
 msgstr "将显示器切换为游戏自己的分辨率（游戏内的显示设置），而不是无边框窗口。如果无边框无法正常工作，请使用它。"
+
+#. machine-translated
+msgid "{1}yd"
+msgstr "{1}码"
+
+#. machine-translated
+msgid "{1,num} yd"
+msgstr "{1,num} 码"
+
+#. machine-translated
+msgid "{1}ft/s"
+msgstr "{1}英尺/秒"
+
+msgid "Animal bodyguards keep following"
+msgstr "护卫动物继续跟随"
+
+msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
+msgstr "被你设为某人护卫的动物在你关闭其工作后仍会像人一样继续跟随。原版游戏中，它会停止跟随，直到重新开启工作。"
+
+msgid "Talk past ambient speech"
+msgstr "无视环境台词直接交谈"
+
+msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
+msgstr "即使旁人正在对某人说话，你也可以与其交谈。原版游戏中，在说话者讲完之前点击交谈没有任何反应。"
+
+msgid "Steady slave hunger"
+msgstr "奴隶饥饿度保持稳定"
+
+msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
+msgstr "由游戏自动供食的角色（例如饥饿度100的奴隶和200的囚犯）会保持在该数值，而不会每帧略微跌破后又弹回。原版游戏中，奴隶的状态会在饥饿至死与饥饿或受伤之间不停闪烁。"
+
+msgid "Formation drag"
+msgstr "拖动布阵"
+
+msgid "Advanced squad formations"
+msgstr "分队独立阵型"
+
+msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
+msgstr "选中两名或更多角色后，在空地上按住鼠标右键拖动：他们会沿你画出的线排开，拖得越长间隔越大，到达后转向正前方。松开前左键单击可取消。每支小队跟随队长时会保持这个间隔，读档后也一样。普通的右键单击仍是移动，与原版游戏相同。"
+
+msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
+msgstr "小队页签上的每个小队框会多出一个阵型下拉框（横队、方阵、圆阵、楔形或纵队）和一个让队长独自走在最前的勾选框，用于该小队的拖动布阵和跟随队长时，取代AI页签为所有小队设定的统一阵型。需要开启拖动布阵。关闭时每支小队都按横队拖动。"
+
+msgid "FORMATION: {1}"
+msgstr "阵型：{1}"
+
+msgid "LINE"
+msgstr "横队"
+
+msgid "BOX"
+msgstr "方阵"
+
+msgid "CIRCLE"
+msgstr "圆阵"
+
+msgid "WEDGE"
+msgstr "楔形"
+
+msgid "COLUMN"
+msgstr "纵队"
+
+msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
+msgstr "该小队右键拖动时以及跟随队长时使用的阵型。单击选择。"
+
+msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
+msgstr "队长在前：小队跟随队长时，队长独自走在前面，阵型跟在其后。"

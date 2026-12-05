@@ -73,6 +73,8 @@ c help                                # one usage line per command; `c help <nam
 | `clear` | `clear` |
 | `clear-building` | `clear-building <building key>` |
 | `click` | `click <x> <y> [--button left\|right] [--double]` |
+| `press` | `press <x> <y> [--button left\|right]`: the button stays down until a `release` (a held right button opens a target's menu) |
+| `release` | `release <x> <y> [--button left\|right]`: lets the pressed button go there (over a menu row it picks the row) |
 | `clipboard` | `clipboard` |
 | `container-put` | `container-put <container fixture id> "<item>" [qty]` |
 | `craft` | `craft <bench id> [recipe key\|name] [count]` |
@@ -140,14 +142,14 @@ c help                                # one usage line per command; `c help <nam
 | `screenshot` | `screenshot <png path>` |
 | `select` | `select <id...> \| select --squad \| select --none  [--add]` |
 | `spawn` | `spawn "<character record>"` |
-| `spawn-at` | `spawn-at <x> <z> [record] [--ko \| --dead] [--aggro [weapon]] [--faction <player\|hostile\|id\|name>] [--race <race name\|id>]` (`--race` draws it as that RACE, e.g. a stub race with no meshes; faction: by default the one the record lists, a record without one the first faction hostile to the player; `player` puts it in the player's faction so it fights nobody of the squad; `hostile` the first faction hostile to the player's whatever the record lists; an id or a name forces that faction) |
+| `spawn-at` | `spawn-at <x> <z> [record] [--ko \| --dead] [--aggro [weapon]] [--faction <player\|hostile\|id\|name>] [--race <race name\|id>]` (`--race` draws it as that RACE, e.g. a stub race with no meshes; faction: by default the one the record lists, a record without one the first faction hostile to the player; `player` puts it in the player's active squad, or a new blank one when full, so it has a portrait, can be selected and ordered and fights nobody of the squad; `hostile` the first faction hostile to the player's whatever the record lists; an id or a name forces that faction) |
 | `speed` | `speed <0\|1\|2\|5>` |
 | `stance` | `stance block\|hold\|passive\|ranged\|taunt\|sneak\|jobs [on\|off]` |
 | `state` | `state` |
 | `step` | `step <n>` |
 | `stop` | `stop` |
 | `task` | `task <text>` |
-| `vram` | `vram` (debug: device-local memory in use and the budget, MB) |
+| `vram` | `vram [dump <file>]` (debug: device-local memory in use and the budget, MB; dump writes the video memory by owner, Ctrl+Shift+F12's report) |
 | `terrain-height` | `terrain-height <x> <z> [radius step]` |
 | `ground-at` | `ground-at <x> <z>` (biome, overlay channel, GroundType, building floor and dust slot under a point; read-only) |
 | `dust-stats` | `dust-stats [reset \| on \| off]` (dry ground dust kicks: fired, refused by the full pool, pool use) |

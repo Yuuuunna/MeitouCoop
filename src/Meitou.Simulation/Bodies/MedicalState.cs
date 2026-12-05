@@ -63,7 +63,20 @@ public sealed partial class MedicalState
     /// <summary>
     /// Save key <c>hung</c>: the hunger level 0 to 3 (3 full; 2 and above well fed, below 1 starving).
     /// </summary>
-    public float Hunger { get; set; } = MaxHunger;
+    public float Hunger { get => _hunger; set { _hunger = value; _hungerDrain = 0; } }
+    /// <summary>
+    /// The value behind <see cref="Hunger"/>.
+    /// </summary>
+    float _hunger = MaxHunger;
+    /// <summary>
+    /// Sub-ULP hunger drain carried across ticks when a single tick's drain rounds to zero against <see cref="Hunger"/> (e.g. high
+    /// <see cref="BodyOptions.HungerTime"/> while resting). Cleared whenever <see cref="Hunger"/> is written directly or food digests.
+    /// </summary>
+    float _hungerDrain;
+    /// <summary>
+    /// The carried sub-ULP hunger drain (<see cref="_hungerDrain"/>) for state hashing (<see cref="BodyHash"/>).
+    /// </summary>
+    internal float HungerDrain => _hungerDrain;
 
     /// <summary>
     /// Save key <c>fed</c>: the stomach buffer, food waiting to be digested (<b>Unknown</b> in the save, inferred from the name).
@@ -359,7 +372,8 @@ public sealed partial class MedicalState
 
     /// <summary>
     /// The blood capacity (<c>FUN_1406440a0</c>): <c>min blood</c> + (<c>max blood</c> - <c>min blood</c>) x s x k x z, s = strength / 100 for a
-    /// character with a stats object (1 otherwise), k and z the two scale slots (1.0 for humans). So a human holds 75 at strength 0 and 150 at 100.
+    /// character with a stats object (1 otherwise), k and z the two scale slots (1.0 for humans). So a human holds 75 at strength 0 and 150 at 100;
+    /// not clamped, so 0 at strength -100 (<b>Verified</b>, disassembly).
     /// </summary>
     public static float BloodCapacity(RaceData race, float strength, bool hasStats = true, float k = 1, float z = 1) =>
         race.MinBlood + (race.MaxBlood - race.MinBlood) * (hasStats ? strength / 100 : 1) * k * z;
@@ -709,9 +723,12 @@ public sealed partial class MedicalState
     }
 
     /// <summary>
-    /// The KO time in seconds of character time: <c>knockout time base</c> (20) plus <see cref="KoTerms"/>.
+    /// The KO time in seconds of character time: <c>knockout time base</c> (20) plus <see cref="KoTerms"/>; 0 at a blood capacity of 0. There the
+    /// original's blood term is 0 / 0 (a living body's blood is then exactly 0: held at the capacity, below -0 it dies), so its timer is NaN, which the
+    /// next medical update's <c>timer &gt; 0</c> test sets to 0 (<c>FUN_1406447d0</c> divides at <c>14064493f</c> unguarded, <c>FUN_140652000</c>
+    /// zeroes at <c>140652470</c>; <b>Verified</b>, disassembly): the knock-out ends on that update, as a 0 here does.
     /// </summary>
-    public float KoTime(in MedicalContext ctx) => ctx.Constants.KnockoutTimeBase + KoTerms(ctx);
+    public float KoTime(in MedicalContext ctx) => Capacity(ctx) == 0 ? 0 : ctx.Constants.KnockoutTimeBase + KoTerms(ctx);
 
     #endregion
 }

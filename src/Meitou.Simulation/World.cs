@@ -105,7 +105,7 @@ public sealed record WorldSettings
     /// <summary>
     /// Fewest slots in a partition (small worlds are not cut into crumbs).
     /// </summary>
-    public int MinPartitionSize { get; init; } = 16;
+    public int MinPartitionSize { get; init; } = 32;
     /// <summary>
     /// The game hours at tick 0 (day x 24 + hour; the default is day 1 at 13:00, the host's new game): <see cref="World.GameHours"/> starts there.
     /// </summary>
@@ -235,6 +235,7 @@ public sealed partial class World : IDisposable
         PlayerTrades = new Trading.PlayerTradeService(Authority.IsActive);
         CreationQualifications = new CreationQualifications(this);
         Invitations = new FactionInvitations(this);
+        SteeringFilter = CombatSteering.FilterWeights(settings.TickSeconds);
         GameHours = settings.StartHours;
         Walkability = walkability;
         LastingIds = new LastingIds(this);
@@ -267,12 +268,14 @@ public sealed partial class World : IDisposable
             ItemUseObservers.Register(this._systems[k], k);
             GoodsTakenObservers.Register(this._systems[k], k);
             TownSwitchObservers.Register(this._systems[k], k);
+            RaidObservers.Register(this._systems[k], k);
             RelationObservers.Register(this._systems[k], k);
             DeathObservers.Register(this._systems[k], k);
             PlatoonObservers.Register(this._systems[k], k);
             OffscreenFightRules.Register(this._systems[k], k);
             ExperienceFilters.Register(this._systems[k], k);
             CrimeObservers.Register(this._systems[k], k);
+            BountyPaymentObservers.Register(this._systems[k], k);
             NeedRateFilters.Register(this._systems[k], k);
             HealthObservers.Register(this._systems[k], k);
             StateObservers.Register(this._systems[k], k);
@@ -533,6 +536,16 @@ public sealed partial class World : IDisposable
     /// </summary>
     public bool CagedAnimalFix { get; set; } = true;
     /// <summary>
+    /// Formation drag (Advanced settings, Meitou): a squad a right drag spaced keeps that spacing while it follows its leader (docs/game/formations.md
+    /// "Following"); off, every squad follows in its faction's formation, as the game does.
+    /// </summary>
+    public bool FormationDrag { get; set; }
+    /// <summary>
+    /// Advanced squad formations (Advanced settings, Meitou; with <see cref="FormationDrag"/>): each player squad follows in its own shape and
+    /// leader-ahead choice (<see cref="Factions.Squad.Shape"/>, <see cref="Factions.Squad.LeaderAhead"/>); off, every squad is a line.
+    /// </summary>
+    public bool SquadFormations { get; set; }
+    /// <summary>
     /// Guards' smuggling search and starving looters' food take reach into bags carried in the inventory grid (Fixes settings, Meitou); off, only
     /// the grid and the worn backpack, as the game does (docs/game/dialogue.md "Conditions", docs/game/carry-loot.md "NPC looting").
     /// </summary>
@@ -549,8 +562,9 @@ public sealed partial class World : IDisposable
     /// </summary>
     public bool MissingMaterialsFix { get; set; } = true;
     /// <summary>
-    /// A builder fetching a material from a storage or a machine takes all the site still owes of it that fits (Fixes settings, Meitou); off, it
-    /// takes 2 units a trip, as the game does (docs/game/buildings-production.md "Material delivery").
+    /// A builder fetching a material from a storage or a machine takes all the site still owes of it that fits, and one delivery hands over all it
+    /// carries that is owed (Fixes settings, Meitou, #1999); off, it takes 2 units a trip and delivers one unit of each material per 5 s, as the game
+    /// does (docs/game/buildings-production.md "Material delivery").
     /// </summary>
     public bool FetchAllFix { get; set; } = true;
     /// <summary>
@@ -567,7 +581,7 @@ public sealed partial class World : IDisposable
     /// </summary>
     public bool CoveredUpgradeFix { get; set; } = true;
     /// <summary>
-    /// A slave a player-faction character sets free stops obeying its owner (job 187 ended, as DA 28's split does), so it stays out of its cage
+    /// An NPC slave a player-faction character sets free stops obeying its owner (job 187 ended, as DA 28's split does), so it stays out of its cage
     /// until its thanks line runs (Fixes settings, Meitou); off, it stays obedient and its master's 172 walks it back in, as the game does
     /// (docs/optional-fixes.md "Freed slaves walk back into a cage").
     /// </summary>
@@ -580,11 +594,31 @@ public sealed partial class World : IDisposable
     /// </summary>
     public bool SleepersStayFix { get; set; } = true;
     /// <summary>
-    /// A research queue drop ignores a queued research's unmet requirement that is not in the queue, which no order can satisfy (Fixes settings,
-    /// Meitou, #1703; <see cref="Production.ProductionSystem"/>); off, such a requirement refuses every drop, as the game does
+    /// A research queue drop is refused only when it puts a research ahead of a queued prerequisite that stood ahead of it, so an unqueued
+    /// prerequisite or a queue already out of order no longer blocks every drop (Fixes settings, Meitou, #1703, #1861;
+    /// <see cref="Production.ProductionSystem"/>); off, such a queue refuses every drop, as the game does
     /// (docs/optional-fixes.md "Research queue stuck by a missing prerequisite").
     /// </summary>
     public bool ResearchOrderFix { get; set; } = true;
+    /// <summary>
+    /// An animal's Staying close (289, the companion a Bodyguard job adds for an animal) runs with the jobs switch off, as a person's Staying close
+    /// (31) does (Fixes settings, Meitou; <see cref="Production.PermaJobs.IgnoresSwitch(World, Meitou.Data.Gameplay.Ai.TaskType)"/>); off, the switch gates
+    /// it, so an animal bodyguard stops following when its jobs are off, as the game does (docs/optional-fixes.md "Animal bodyguards stop with jobs
+    /// off").
+    /// </summary>
+    public bool AnimalStayCloseFix { get; set; } = true;
+    /// <summary>
+    /// Event 1 ignores a starter that is only speaking an ambient bubble (<see cref="Dialogue.DialogueSystem"/>; Fixes settings, Meitou, #1899); off,
+    /// talking to someone greeted by a bystander's ambient line fails silently until that bystander finishes talking, as the game does
+    /// (docs/optional-fixes.md "Ambient lines block talking to their target").
+    /// </summary>
+    public bool TalkOverStarterFix { get; set; } = true;
+    /// <summary>
+    /// Hunger drain stops at a character's free-food floor (<see cref="Bodies.MedicalContext.HoldHungerFloor"/>; Fixes settings, Meitou, #756,
+    /// #1931) instead of dipping below it on one tick and bouncing back on the next, so a slave at 100 hunger does not flicker between Starving and
+    /// Hungry or Wounded (docs/optional-fixes.md "Slave hunger flickers at the floor").
+    /// </summary>
+    public bool HungerFloorFix { get; set; } = true;
     /// <summary>
     /// A shopkeeper at its counter is talked to and traded with from the counter's front (Gameplay settings, Meitou): its talk reach is
     /// <see cref="Dialogue.DialogueSystem.CounterTalkReach"/>; off, the game's reach, so the customer walks round behind the counter
@@ -623,6 +657,16 @@ public sealed partial class World : IDisposable
     /// Doors, lockable containers, cages and beds of the registered towns, with their occupants (docs/simulation.md "Cages, beds and locks").
     /// </summary>
     public Locks.FixtureRegistry Fixtures { get; } = new();
+
+    /// <summary>
+    /// The code mods' modifiers on races and characters (docs/modding.md "Modifiers"), made on first use; empty in a new or loaded world.
+    /// </summary>
+    public Bodies.ModifierTable Modifiers => _modifiers ??= new(this);
+
+    /// <summary>
+    /// The modifier table once made (<see cref="Modifiers"/>).
+    /// </summary>
+    Bodies.ModifierTable? _modifiers;
     /// <summary>
     /// The squads' goal list across ticks (<see cref="GoalClaims"/>).
     /// </summary>
@@ -639,6 +683,10 @@ public sealed partial class World : IDisposable
     /// The systems that hear of towns changing version (<see cref="Population.ITownSwitchObserver"/>).
     /// </summary>
     internal Population.TownSwitchObservers TownSwitchObservers { get; } = new();
+    /// <summary>
+    /// The systems hearing how raids on player towns ended (<see cref="Population.IRaidObserver"/>).
+    /// </summary>
+    internal RaidObservers RaidObservers { get; } = new();
     /// <summary>
     /// The systems filtering hits before they land (<see cref="Combat.ICombatHitFilter"/>).
     /// </summary>
@@ -700,6 +748,11 @@ public sealed partial class World : IDisposable
     /// The systems told of crimes (<see cref="Crime.ICrimeObserver"/>).
     /// </summary>
     internal Crime.CrimeObservers CrimeObservers { get; } = new();
+
+    /// <summary>
+    /// The systems told of native bounty payments (<see cref="Crime.IBountyPaymentObserver"/>).
+    /// </summary>
+    internal Crime.BountyPaymentObservers BountyPaymentObservers { get; } = new();
     /// <summary>
     /// The systems asked about the rates of characters' needs (<see cref="Bodies.INeedRateFilter"/>).
     /// </summary>
@@ -804,6 +857,10 @@ public sealed partial class World : IDisposable
     /// The code mods' per-character fields in the vanilla save (docs/modding.md "Character save fields").
     /// </summary>
     public Saving.CharacterSaveFields SaveFields { get; }
+    /// <summary>
+    /// The terrain patches in force (docs/game/terrain-patches.md), set by <see cref="Ground.SetTerrainPatch"/> and kept with the save.
+    /// </summary>
+    public Ground.WorldTerrain Terrain { get; } = new();
     /// <summary>
     /// The values code mods set on their world states (docs/modding.md "World states"), to read; null until the first, so a world without one is the
     /// game's. Values are set only through the claimed <see cref="ModWorldState"/> handles.
@@ -1080,6 +1137,10 @@ public sealed partial class World : IDisposable
     /// </summary>
     public float TickSeconds => Settings.TickSeconds;
     /// <summary>
+    /// The combat smoothing window and decay for this world's fixed tick length, shared by both axes and all fighters.
+    /// </summary>
+    internal (int Count, float Ratio) SteeringFilter { get; }
+    /// <summary>
     /// The snapshot the last tick published, and the one before it (for interpolating); <see cref="WorldSnapshot.Empty"/> before.
     /// </summary>
     public WorldSnapshot Snapshot { get; private set; } = WorldSnapshot.Empty;
@@ -1124,6 +1185,7 @@ public sealed partial class World : IDisposable
         OffscreenFightRules.Register(system, _systems.Count - 1);
         ExperienceFilters.Register(system, _systems.Count - 1);
         CrimeObservers.Register(system, _systems.Count - 1);
+        BountyPaymentObservers.Register(system, _systems.Count - 1);
         NeedRateFilters.Register(system, _systems.Count - 1);
         HealthObservers.Register(system, _systems.Count - 1);
         StateObservers.Register(system, _systems.Count - 1);
@@ -1263,8 +1325,9 @@ public sealed partial class World : IDisposable
         ModFaults.Settle();
         Walkability.TickStarts(Tick, TickSeconds);
 
-        // 1. Inputs (serial).
+        // 1. Inputs (serial), then the code mods' modifiers caught up for characters made or changed since the last tick.
         RunInputs(table, prof);
+        _modifiers?.Step();
         AfterPhase?.Invoke(this, "inputs");
 
         // 2. Schedule (serial): the grid of the last tick's positions, then the systems.
@@ -1320,12 +1383,24 @@ public sealed partial class World : IDisposable
     public void RunTick(bool publish) => RunTick(publish, true);
 
     /// <summary>
-    /// Phase 1: the due commands, then each system's inputs.
+    /// Applies the terrain commands among <paramref name="due"/> and moves the characters standing on the ground they changed with it
+    /// (<see cref="Ground.WorldTerrain.MoveStanding"/>). Serial phases only.
+    /// </summary>
+    void TakeTerrain(IReadOnlyList<SimCommand> due)
+    {
+        var before = Terrain.Patches;
+        Terrain.Take(due);
+        Terrain.MoveStanding(Characters, before);
+    }
+
+    /// <summary>
+    /// Phase 1: the due commands (the terrain patches first, so every system reads the ground they make), then each system's inputs.
     /// </summary>
     void RunInputs(CharacterTable table, TickProfile? prof)
     {
         table.Phase = TablePhase.Inputs;
         var due = TakeDue();
+        TakeTerrain(due);
         PlayerTrades.Inputs(this, due);
         prof?.Lap(TickProfile.Inputs);
 
@@ -1910,6 +1985,9 @@ public sealed partial class World : IDisposable
         // only once a town with buildings registered
         ("fixtures", static (World w, ref StateHasher h) => { if (w.Fixtures.Count > 0) w.Fixtures.Hash(ref h); }),
 
+        // only once a code mod made a modifier set
+        ("modifiers", static (World w, ref StateHasher h) => w._modifiers?.Hash(ref h)),
+
         // only once the player has a site
         ("buildings", static (World w, ref StateHasher h) => w.HashBuildings(ref h)),
 
@@ -1943,6 +2021,9 @@ public sealed partial class World : IDisposable
 
         // only once a variable was set
         ("variables", static (World w, ref StateHasher h) => { if (w.Variables.Count > 0) w.Variables.Hash(ref h); }),
+
+        // only once a terrain patch is in force
+        ("terrain patches", static (World w, ref StateHasher h) => { if (w.Terrain.Any) w.Terrain.Hash(ref h); }),
 
         // only while a code mod's world state has a value
         ("mod states", static (World w, ref StateHasher h) => w.HashModStates(ref h)),
@@ -2022,12 +2103,14 @@ public sealed partial class World : IDisposable
         ItemUseObservers.HashFaults(ref h);
         GoodsTakenObservers.HashFaults(ref h);
         TownSwitchObservers.HashFaults(ref h);
+        RaidObservers.HashFaults(ref h);
         RelationObservers.HashFaults(ref h);
         DeathObservers.HashFaults(ref h);
         PlatoonObservers.HashFaults(ref h);
         OffscreenFightRules.HashFaults(ref h);
         ExperienceFilters.HashFaults(ref h);
         CrimeObservers.HashFaults(ref h);
+        BountyPaymentObservers.HashFaults(ref h);
         NeedRateFilters.HashFaults(ref h);
         HealthObservers.HashFaults(ref h);
         StateObservers.HashFaults(ref h);

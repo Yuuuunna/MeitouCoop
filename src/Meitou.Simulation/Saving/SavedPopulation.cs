@@ -239,6 +239,14 @@ public sealed class SavedPopulation
     /// replacement-aware <c>basetown</c>.
     /// </summary>
     public bool MeitouWritten { get; init; }
+
+    /// <summary>
+    /// The town sites with a resident platoon (one with a <c>homebuilding</c>) the save names that stayed in the save only (its <c>basetown</c>
+    /// is no TOWN of the data, as a removed mod's): the original's resident handle that resolves to no platoon, which keeps the town from being
+    /// wiped out (docs/game/factions-squads-towns.md "Town wipe").
+    /// </summary>
+    public HashSet<int> UnplacedResidents { get; } = [];
+
     /// <summary>
     /// The save's handle table.
     /// </summary>
@@ -554,7 +562,7 @@ internal static class SavedCharacters
         // The body: the saved stats and medical state go to the body systems, the rest of the assembly (inventory, fighter) is made as for a new character.
         if (race is not null && stats is not null && medical is not null)
             assembly.AttachSaved(cold, race, stats, medical, p.Record,
-                p.Inventory ?? (sc.Inventory is not null ? SavedKit.ToInventory(p.Items, data.Items, notes, p.Record, race.StringId) : null),
+                p.Inventory ?? (sc.Inventory is not null ? SavedKit.ToInventory(p.Items, data.Items, notes, p.Record, race.StringId, cold) : null),
                 sc.GameState is { } aged && aged.Floats.TryGetValue("age", out float age) ? age : 1,
                 CharacterAssembly.NaturalWeaponRoll(world.Seed, (ulong)(uint)sc.Handle.S << 32 | (uint)sc.Handle.I));
         else if (race is not null)

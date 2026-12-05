@@ -57,7 +57,7 @@ public sealed partial class FixtureRegistry
             && target.Position == building.Position && target.Owner == source.Owner) return target;
         var build = BuildingBuildData.From(record);
         var placement = building.Resolved?.Placement ?? new BuildingPlacement(building.Zone, building.InstanceId, building.BuildingId,
-            building.Position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, building.Yaw), building.LevelState?.StringId, building.Position.Y);
+            building.Position, SimRotation.AroundAxis(Vector3.UnitY, building.Yaw), building.LevelState?.StringId, building.Position.Y);
         var site = new BuildSite
         {
             Id = building.Key,

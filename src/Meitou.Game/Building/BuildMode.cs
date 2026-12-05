@@ -657,6 +657,8 @@ sealed class BuildMode(PlayerInterface player)
     PlacementQuery? SnapToTarget(BuildServices host, PlacementQuery q, Vector3 cursor, (Vector3 Origin, Vector3 Direction) ray)
     {
         var building = q.Building;
+        if (building.SnapsToFoliage) return null;
+
         var nodeType = SnapNodeType(host, building);
         if (nodeType is null && building.SnapsTo.Count == 0) return null;
 
@@ -850,7 +852,8 @@ sealed class BuildMode(PlayerInterface player)
     /// </summary>
     void UpdateBlueNodes(BuildServices host)
     {
-        if (WallLine is not null || CurrentBuilding() is not { } building || SnapNodeType(host, building) is not { } nodeType)
+        if (WallLine is not null || CurrentBuilding() is not { } building || building.SnapsToFoliage
+            || SnapNodeType(host, building) is not { } nodeType)
         {
             _nodeTargets.Clear();
             if (_blueNodesDrawn) ClearBlueNodes();
@@ -1180,7 +1183,7 @@ sealed class BuildMode(PlayerInterface player)
 
     /// <summary>
     /// The footprint boxes of <paramref name="building"/> queued at <paramref name="position"/> turned by <paramref name="rotation"/>, which later ghosts
-    /// on the terrain are tested against; null without the build services.
+    /// are tested against, both indoors and outdoors. Null without the build services.
     /// </summary>
     FootprintBox[]? Boxes(BuildingBuildData building, Vector3 position, Quaternion rotation) =>
         Services is { } host ? PlacementCheck.FootprintBoxes(host.Parts(building.Id), host.Placement.PartBounds, position, rotation) : null;

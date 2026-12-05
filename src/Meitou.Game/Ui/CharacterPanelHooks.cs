@@ -10,6 +10,16 @@ namespace Meitou.Game.Ui;
 public sealed record UiCharacterLine(string Label, string? Value = null, float? Bar = null, string? Tooltip = null, Action? Press = null)
 {
     /// <summary>
+    /// The smallest <see cref="TextScale"/>: half the stats lines' size.
+    /// </summary>
+    public const float MinTextScale = 0.5f;
+
+    /// <summary>
+    /// The largest <see cref="TextScale"/>: three times the stats lines' size.
+    /// </summary>
+    public const float MaxTextScale = 3;
+
+    /// <summary>
     /// The line's colours and icon (<see cref="UiLineStyle"/>); null: the panel's own look.
     /// </summary>
     public UiLineStyle? Style { get; init; }
@@ -19,6 +29,32 @@ public sealed record UiCharacterLine(string Label, string? Value = null, float? 
     /// the lines after it; its label may be empty and its value, bar, tooltip and press are not used.
     /// </summary>
     public bool Divider { get; init; }
+
+    /// <summary>
+    /// The size of the line's texts (label, value, a button's caption) against the stats lines' (1, the default), from
+    /// <see cref="MinTextScale"/> to <see cref="MaxTextScale"/> (clamped; not finite: 1). Smaller text may go below the HUD's minimum text size
+    /// (to 8 pixels); larger text makes the line's row as much taller.
+    /// </summary>
+    public float TextScale { get; init; } = 1;
+}
+
+/// <summary>
+/// A status an extension gives a character (<see cref="UiRegistration.AddCharacterStatus"/>). With a <paramref name="Label"/>, a status of its own for
+/// a character the game gives none: shown in the HUD's bounty panel as the game shows "Slave" or "Kidnapped", the label in the Title colour and
+/// <paramref name="Value"/> (null or blank: none) in the Main colour beside it, with <paramref name="Tooltip"/> (null: none) over the panel. With an
+/// empty label (<see cref="Beside"/>), only a value beside a game status that has none of its own ("Slave", "Leader"); the tooltip is not used.
+/// </summary>
+public sealed record UiCharacterStatus(string Label, string? Value = null, string? Tooltip = null)
+{
+    /// <summary>
+    /// A value shown beside a game status that has none of its own (an empty <see cref="Label"/>).
+    /// </summary>
+    public static UiCharacterStatus Beside(string? value) => new("", value);
+
+    /// <summary>
+    /// Whether it is only a value beside the game's status (its label is empty).
+    /// </summary>
+    public bool IsBeside => Label.Length == 0;
 }
 
 /// <summary>
@@ -157,6 +193,13 @@ sealed class CharacterPanelHooks
     readonly List<(string Owner, Func<UiCharacterContext, IEnumerable<UiJobButton>> Source)> _buttons = [];
 
     /// <summary>
+    /// The status sources, with their owners, in registration order (each gives at most one status: a labelled one of the extension's own, or a
+    /// value beside the game's, <see cref="UiCharacterStatus.IsBeside"/>); <c>ValueOnly</c> marks a source that gives values only
+    /// (<see cref="UiRegistration.AddCharacterStatusValue"/>), never asked for a status of its own.
+    /// </summary>
+    readonly List<(string Owner, Func<UiCharacterContext, UiCharacterStatus?> Source, bool ValueOnly)> _statuses = [];
+
+    /// <summary>
     /// The layouts the button sources asked for, with their owners, in registration order; the first is used.
     /// </summary>
     readonly List<(string Owner, UiJobButtonLayout Layout)> _layouts = [];
@@ -177,9 +220,25 @@ sealed class CharacterPanelHooks
     public bool AnyButtons => _buttons.Count > 0;
 
     /// <summary>
+    /// Whether any extension gives statuses or status values (any source may give a value).
+    /// </summary>
+    public bool AnyStatuses => _statuses.Count > 0;
+
+    /// <summary>
+    /// Whether any extension may give a status of its own (a source that is not values only).
+    /// </summary>
+    public bool AnyOwnStatuses => _statuses.Exists(s => !s.ValueOnly);
+
+    /// <summary>
     /// Adds <paramref name="owner"/>'s line source.
     /// </summary>
     public void AddLines(string owner, Func<UiCharacterContext, IEnumerable<UiCharacterLine>> source) => _lines.Add((owner, source));
+
+    /// <summary>
+    /// Adds <paramref name="owner"/>'s status source (<paramref name="valueOnly"/>: it gives values beside the game's status only); null is none.
+    /// </summary>
+    public void AddStatus(string owner, Func<UiCharacterContext, UiCharacterStatus?> source, bool valueOnly = false) =>
+        _statuses.Add((owner, source, valueOnly));
 
     /// <summary>
     /// Adds <paramref name="owner"/>'s button source.
@@ -202,6 +261,7 @@ sealed class CharacterPanelHooks
     {
         _lines.RemoveAll(s => s.Owner == owner);
         _buttons.RemoveAll(s => s.Owner == owner);
+        _statuses.RemoveAll(s => s.Owner == owner);
         _layouts.RemoveAll(l => l.Owner == owner);
     }
 
@@ -218,6 +278,70 @@ sealed class CharacterPanelHooks
     /// </summary>
     public IReadOnlyList<UiJobButton> Buttons(UiCharacterContext context, PressGuard guard, Action<UiDiagnostic>? report) =>
         Collect(_buttons, context, MaxButtons, "job panel buttons", ValidButton, (owner, b) => ShownButton(owner, b, guard), report);
+
+    /// <summary>
+    /// The value beside the game's status for <paramref name="context"/> (<see cref="First"/>): the first source's value-only status with a value,
+    /// on one line and cut; null for none.
+    /// </summary>
+    public string? Status(UiCharacterContext context, Action<UiDiagnostic>? report) => First(context, own: false, report)?.Value;
+
+    /// <summary>
+    /// The status of an extension's own for <paramref name="context"/> (<see cref="First"/>): the first source's labelled status, label and value
+    /// on one line and cut, a blank value none, the tooltip cut; null for none.
+    /// </summary>
+    public UiCharacterStatus? OwnStatus(UiCharacterContext context, Action<UiDiagnostic>? report) => First(context, own: true, report);
+
+    /// <summary>
+    /// The first status of the kind asked for (<paramref name="own"/>: labelled, else a value beside the game's) the sources give for
+    /// <paramref name="context"/>, in registration order, as the panel shows it; a later source that also gives one is left out and reported once.
+    /// A value-only source is not asked for a labelled status; an answer of the other kind is passed over. A source that throws, or gives a label of
+    /// blanks, is reported once under its own kind and dropped (a copy of the sources is walked, so a source may register or dispose).
+    /// </summary>
+    UiCharacterStatus? First(UiCharacterContext context, bool own, Action<UiDiagnostic>? report)
+    {
+        string what = own ? "statuses" : "status values";
+        UiCharacterStatus? first = null;
+        foreach (var entry in _statuses.ToArray())
+        {
+            if (own && entry.ValueOnly) continue;
+
+            UiCharacterStatus? status;
+            try
+            {
+                status = entry.Source(context);
+                if (status is { IsBeside: false } && string.IsNullOrWhiteSpace(status.Label))
+                    throw new InvalidOperationException("Invalid status: a label needs its text (an empty label gives a value only).");
+            }
+            catch (Exception e)
+            {
+                _statuses.Remove(entry);
+                report?.Invoke(new UiDiagnostic(entry.Owner, (entry.ValueOnly ? "status values" : "statuses") + " (dropped)", e));
+                continue;
+            }
+
+            if (!OfKind(status, own)) continue;
+            if (first is null) first = ShownStatus(status!);
+            else ReportCut(entry.Owner, what, 1, report);
+        }
+
+        return first;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="status"/> is one the query for <paramref name="own"/> statuses takes: labelled, or value-only with a value.
+    /// </summary>
+    static bool OfKind(UiCharacterStatus? status, bool own) =>
+        status is not null && (own ? !status.IsBeside : status.IsBeside && !string.IsNullOrWhiteSpace(status.Value));
+
+    /// <summary>
+    /// <paramref name="status"/> as the panel shows it.
+    /// </summary>
+    static UiCharacterStatus ShownStatus(UiCharacterStatus status)
+    {
+        string? value = string.IsNullOrWhiteSpace(status.Value) ? null : UiHost.OneLine(status.Value);
+        string label = status.IsBeside ? "" : UiHost.OneLine(status.Label);
+        return new UiCharacterStatus(label, value, status.IsBeside ? null : Tooltip(status.Tooltip));
+    }
 
     /// <summary>
     /// Whether a line has a label (or is a divider) and, when it has a bar, a finite one.
@@ -241,7 +365,8 @@ sealed class CharacterPanelHooks
         string? value = string.IsNullOrWhiteSpace(line.Value) ? null : UiHost.OneLine(line.Value);
         float? bar = line.Bar is { } b ? Math.Clamp(b, 0, 1) : null;
         var press = line.Press is null ? null : guard(owner, "character panel line " + label, line.Press);
-        return new UiCharacterLine(label, value, bar, Tooltip(line.Tooltip), press) { Style = UiLineStyle.Shown(line.Style) };
+        float scale = float.IsFinite(line.TextScale) ? Math.Clamp(line.TextScale, UiCharacterLine.MinTextScale, UiCharacterLine.MaxTextScale) : 1;
+        return new UiCharacterLine(label, value, bar, Tooltip(line.Tooltip), press) { Style = UiLineStyle.Shown(line.Style), TextScale = scale };
     }
 
     /// <summary>

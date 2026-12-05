@@ -67,6 +67,12 @@ public sealed partial class WorldViewCodec
                 info.Properties.Single(p => p.Name == nameof(Meitou.Simulation.Bodies.StatusEffectView.HoursLeft)).CustomConverter = new EffectHours();
             if (info.Type == typeof(SoundEvent))
                 info.Properties.Single(p => p.Name == nameof(SoundEvent.Posted)).ShouldSerialize = (_, value) => value is not null;
+            if (info.Type == typeof(SquadView))
+            {
+                info.Properties.Single(p => p.Name == nameof(SquadView.TemplateId)).ShouldSerialize = (_, value) => value is string { Length: > 0 };
+                info.Properties.Single(p => p.Name == nameof(SquadView.Shape)).ShouldSerialize = (_, value) => value is not Meitou.Simulation.Movement.Formations.FormationShape.Line;
+                info.Properties.Single(p => p.Name == nameof(SquadView.LeaderAhead)).ShouldSerialize = (_, value) => value is true;
+            }
             if (info.Type == typeof(Meitou.Simulation.Construction.BuildingSnapshot))
             {
                 var defaults = new Meitou.Simulation.Construction.BuildingSnapshot("", "", default, Quaternion.Identity, 0, null, 0, 0, 0, [], false, false);
@@ -136,6 +142,7 @@ public sealed partial class WorldViewCodec
         _json.Converters.Add(new SurveyMap());
         _json.Converters.Add(new CharacterMaps());
         _json.Converters.Add(new ModPresentationJson.Meters());
+        _json.Converters.Add(new TerrainPatchSetJson());
     }
 
     // Mutable presentation objects are detached on the owner before worker encoding. The recipient's
@@ -157,6 +164,25 @@ public sealed partial class WorldViewCodec
             }).ToArray()
         },
     };
+
+    sealed class TerrainPatchSetJson : JsonConverter<TerrainPatches>
+    {
+        public override TerrainPatches Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            byte[] bytes = reader.GetBytesFromBase64();
+            try
+            {
+                return TerrainPatchCodec.DecodeSet(bytes);
+            }
+            catch (InvalidDataException e)
+            {
+                throw new JsonException("Invalid terrain patches.", e);
+            }
+        }
+
+        public override void Write(Utf8JsonWriter writer, TerrainPatches value, JsonSerializerOptions options) =>
+            writer.WriteBase64StringValue(value.IsEmpty ? [] : TerrainPatchCodec.EncodeSet(value));
+    }
 
     sealed record TownDisplay(string Instance, string Record, string Name, Meitou.Data.World.BuildingPlacement Placement, bool Destroyed, string? Owner, string Interior, string Exterior, Meitou.Data.World.BuildingNaming? Naming);
     sealed class TownBuildingDisplay(GameDatabase database) : JsonConverter<Meitou.Data.World.TownBuilding>
@@ -469,6 +495,7 @@ public sealed partial class WorldViewCodec
             throw new InvalidDataException("Invalid carrier floor collection.");
         foreach (var floor in snapshot.CarrierFloors)
             CarrierFloorCodec.Validate(floor);
+        TerrainPatchCodec.Validate(snapshot.TerrainPatches);
         if (snapshot.Buildings is null || snapshot.Buildings.Count > 65536
             || snapshot.Buildings.Any(b => b is null || string.IsNullOrEmpty(b.Id) || b.Id.Length > 1024
                 || !Finite(b.Position) || !Finite(b.Rotation) || !Finite(b.CarriedAt) || !Finite(b.CarriedTurn)
@@ -487,11 +514,15 @@ public sealed partial class WorldViewCodec
                 || p.Value.Length > SimulationExtensions.MaximumJobNameLength))
             throw new InvalidDataException("Invalid job labels or inventory close serial.");
 
+        if (view.Snapshot.PlayerSquads is null || view.Snapshot.PlayerSquads.Any(s => s is null || !Enum.IsDefined(s.Shape)))
+            throw new InvalidDataException("Invalid player squad shape.");
         CheckSquads(view.Snapshot.IndependentSquads);
         if (view.Snapshot.FactionHeads < 0 || view.Snapshot.CappedHeads < 0)
             throw new InvalidDataException("Invalid faction head counts.");
         foreach (var faction in view.Factions)
         {
+            if (faction.Squads is null || faction.Squads.Any(s => s is null || !Enum.IsDefined(s.Shape)))
+                throw new InvalidDataException("Invalid faction squad shape.");
             CheckSquads(faction.IndependentSquads);
             if (faction.FactionHeads < 0 || faction.CappedHeads < 0 || faction.CappedHeads > faction.FactionHeads)
                 throw new InvalidDataException("Invalid faction head counts.");
@@ -500,7 +531,7 @@ public sealed partial class WorldViewCodec
         static void CheckSquads(IReadOnlyList<SquadView>? squads)
         {
             if (squads is null || squads.Count > 65536 || squads.Any(s => s is null || s.Id < 0 || s.Name is null
-                || s.Name.Length > 4096 || s.Members is null || s.Members.Count > 65536
+                || !Enum.IsDefined(s.Shape) || s.Name.Length > 4096 || s.Members is null || s.Members.Count > 65536
                 || s.Members.Any(c => c.IsNone || c.Slot < 0 || c.Generation < 0)
                 || s.Members.Distinct().Count() != s.Members.Count) || squads.Select(s => s.Id).Distinct().Count() != squads.Count)
                 throw new InvalidDataException("Invalid independent squad presentation.");

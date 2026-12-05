@@ -159,7 +159,7 @@ public sealed class CharacterSounds
     public const float WaterHeight = 100;
 
     /// <summary>
-    /// Meitou's puddles (the wet world, <c>GameHost.InPuddle</c>): a character standing in one walks on the Water surface. Null: none.
+    /// Meitou's puddles (the wet world, <c>GroundSplashes.InPuddle</c>): a character standing in one walks on the Water surface. Null: none.
     /// </summary>
     public Func<Vector3, bool>? Puddle { get; init; }
 
@@ -956,7 +956,7 @@ public sealed class CharacterSounds
     }
 
     /// <summary>
-    /// An animal takes up a fight: <c>VO_Creature_Alert</c> (<c>FUN_14085a070</c>).
+    /// An animal senses a threat to it or its faction after sensing none: <c>VO_Creature_Alert</c> (<c>FUN_14085a070</c>).
     /// </summary>
     public void Alert(ulong key)
     {

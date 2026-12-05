@@ -158,6 +158,26 @@ public sealed record GameplayRules
     public int GroundItemLimit { get; init; } = Items.GroundItems.DefaultLimit;
     public bool InteriorLampsAllDay { get; init; } = true;
     public int AutoSaveSeconds { get; init; } = 600;
+    /// <summary>
+    /// Enables right-drag squad formation placement and spacing retention while following.
+    /// </summary>
+    public bool FormationDrag { get; init; }
+    /// <summary>
+    /// Enables per-squad formation shapes and leader-ahead selection alongside <see cref="FormationDrag"/>.
+    /// </summary>
+    public bool SquadFormations { get; init; }
+    /// <summary>
+    /// Keeps player animals staying close even while their Jobs switch is off.
+    /// </summary>
+    public bool AnimalStayCloseFix { get; init; } = true;
+    /// <summary>
+    /// Allows player talk orders to interrupt non-open bystander starter lines.
+    /// </summary>
+    public bool TalkOverStarterFix { get; init; } = true;
+    /// <summary>
+    /// Holds starving captives at the hunger floor instead of flickering at 100 hunger.
+    /// </summary>
+    public bool HungerFloorFix { get; init; } = true;
 
     public static GameplayRules Capture(World world)
     {
@@ -235,6 +255,11 @@ public sealed record GameplayRules
             GroundItemLimit = world.GroundItems.Limit,
             InteriorLampsAllDay = world.Sight.InteriorLampsAllDay,
             AutoSaveSeconds = world.AuthorityAutoSaveSeconds,
+            FormationDrag = world.FormationDrag,
+            SquadFormations = world.SquadFormations,
+            AnimalStayCloseFix = world.AnimalStayCloseFix,
+            TalkOverStarterFix = world.TalkOverStarterFix,
+            HungerFloorFix = world.HungerFloorFix,
         };
     }
 }

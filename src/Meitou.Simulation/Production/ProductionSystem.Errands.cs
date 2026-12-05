@@ -45,9 +45,9 @@ public sealed partial class ProductionSystem
     /// </summary>
     public const float CarryOutMinutes = 5;
     /// <summary>
-    /// How far past a town's farthest building an intruder is carried out of the town (<b>Observed</b>: 200 beyond the town's edge).
+    /// How far past a town's gate an intruder is carried out of the town (<see cref="TownExit.Offset"/>, <b>Verified</b>: 200).
     /// </summary>
-    public const float OutsideTown = 200;
+    public const float OutsideTown = TownExit.Offset;
     /// <summary>
     /// The finders look this far for a body or an intruder (the sensed list's reach, an engine stand-in as the rescue job's).
     /// </summary>
@@ -284,7 +284,8 @@ public sealed partial class ProductionSystem
         /// An intruder job of a character that carries a body with no carrying out under way (it was broken off, or the body was lifted otherwise):
         /// the desire of 224 / 274 is 2.0 for any carried character the carrier does not regard as friendly (<c>FUN_1405a13a0</c>, <b>Verified</b>),
         /// so the carrying out starts again from where the carrier stands (<see cref="CarryOutGoal"/>), unless a gate shuts its walk
-        /// (<see cref="CarryOutShut"/>).
+        /// (<see cref="CarryOutShut"/>). 274 does not run for a body in no town: its list A 164 (<c>FUN_140598fa0</c>, <b>Verified</b>) holds then, so
+        /// the carrier keeps it (#2001).
         /// </summary>
         DecisionCheck CarriedOut(World world, int slot, int k, CharacterCold cold, ErrandKind kind)
         {
@@ -293,7 +294,7 @@ public sealed partial class ProductionSystem
             if (!table.TryResolveNext(cold.Carrying, out int b) || table.Cold(b) is not { } body) return DecisionCheck.No("carrying");
             if (owner.Carry!.Friendly(cold, body)) return DecisionCheck.No("carrying a friend");
 
-            var goal = owner.CarryOutGoal(world, slot, kind);
+            if (owner.CarryOutGoal(world, slot, kind) is not { } goal) return DecisionCheck.No("in no town");
             if (CarryOutShut(world, slot, cold, kind, goal)) return DecisionCheck.No("shut out by a gate");
 
             _found = (world.Tick, slot, k, cold.Carrying, goal);
@@ -316,7 +317,7 @@ public sealed partial class ProductionSystem
             {
                 var delivery = new Errand { Kind = kind, Goal = _found.Goal, Body = cold.Carrying, Delivering = true, Job = type, Control = world.Players.ControlOf(id) };
                 owner._errands[id] = delivery;
-                owner.StepErrand(world, slot, cold, delivery);
+                owner.StepErrand(world, slot, cold, delivery, starting: true);
                 return;
             }
 
@@ -439,7 +440,7 @@ public sealed partial class ProductionSystem
     /// One step of a character's errand: lifted, it walks the body to its goal and lets it go there (or feeds it to the corpse machine); the lift
     /// lost or the walk given up ends it.
     /// </summary>
-    void StepErrand(World world, int i, CharacterCold cold, Errand e)
+    void StepErrand(World world, int i, CharacterCold cold, Errand e, bool starting = false)
     {
         var table = world.Characters;
         var id = table.IdOf(i);
@@ -460,14 +461,8 @@ public sealed partial class ProductionSystem
             return;
         }
 
-        // An order of the player took the carrier elsewhere: the job is over, the body stays with it.
-        if (task == CharacterTask.GoTo && !e.Walking)
-        {
-            _errands.Remove(id);
-            return;
-        }
-
-        if (task is not (CharacterTask.GoTo or CharacterTask.Idle or CharacterTask.Wander or CharacterTask.Follow))
+        // Another task, goal or order took the carrier (e.g. first aid's 62 Standing still, a move or Stop): the job ends with the body kept.
+        if (!starting && ErrandTakenOver(cold, e, task))
         {
             _errands.Remove(id);
             return;
@@ -476,20 +471,81 @@ public sealed partial class ProductionSystem
         bool wasWalking = e.Walking;
         if (task != CharacterTask.GoTo) e.Walking = false;
         if (e.Kind == ErrandKind.Corpse && wasWalking && task != CharacterTask.GoTo) NoteWalkEnd(world, cold, n, e);
-        if (!ErrandGoal(world, i, cold, e, out var machine, out var goal) || Delivered(world, i, machine, goal)) return;
+        if (!ErrandGoal(world, i, cold, e, out var machine, out var goal) || Delivered(world, i, e, machine, goal)) return;
         if (ShutOut(world, i, cold, e, machine, task)) return;
 
-        if (task == CharacterTask.GoTo)
+        if (!starting && task == CharacterTask.GoTo)
         {
             e.StoppedAt = null;
-            return; // on its way
+
+            // 274's update writes the mover's mode before every move, so a speed order given on the way does not last.
+            if (e.Kind == ErrandKind.OutOfTown) n.Mode = MoveStart.ThrowOut(cold);
+
+            return;   // on its way
         }
 
         if (GivenUp(world, i, e, wasWalking)) return;
 
+        StartErrandWalk(world, i, cold, e, goal);
+    }
+
+    /// <summary>
+    /// The row a job errand's delivery walk acts out: 224 Intruder out, 274 Throwing out, or 137 Corpse disposal.
+    /// </summary>
+    static TaskType DeliveryRow(ErrandKind kind) => kind switch
+    {
+        ErrandKind.OutOfBuilding => TaskType.TakeIntruderOutside,
+        ErrandKind.OutOfTown => TaskType.TakeIntruderOutsideTown,
+        _ => TaskType.DeadGuysGoInThePot,
+    };
+
+    /// <summary>
+    /// Whether <paramref name="cold"/>'s running task is this job errand's own delivery walk (<see cref="StartErrandWalk"/>).
+    /// </summary>
+    static bool OwnsWalk(CharacterCold cold, Errand e) =>
+        cold.Running is { Source: TaskSource.Job } run && run.Row == DeliveryRow(e.Kind);
+
+    /// <summary>
+    /// Whether another task, goal or order took the carrier over from <paramref name="e"/>: the errand ends and leaves the carried body on the
+    /// shoulder, as the original's task end handler does (empty in <c>Task_TakeIntruderOutside</c> / <c>...OutsideTown</c>, <b>Verified</b>).
+    /// </summary>
+    static bool ErrandTakenOver(CharacterCold cold, Errand e, CharacterTask task)
+    {
+        if (task == CharacterTask.GoTo && !e.Walking) return true;
+        if (task is not (CharacterTask.GoTo or CharacterTask.Idle or CharacterTask.Wander or CharacterTask.Follow)) return true;
+        if (e.Ordered) return false;
+
+        // A walk stopped from outside (Stop order, StandStill) clears WalkEnd to None; one that ended on its own writes Finished or Failed.
+        if (e.Walking && task != CharacterTask.GoTo && cold.WalkEnd == WalkEnd.None) return true;
+
+        return cold.Running is not null && !OwnsWalk(cold, e);
+    }
+
+    /// <summary>
+    /// Starts the errand's walk to <paramref name="goal"/>: an ordered corpse delivery keeps its order provenance (<see cref="TaskStart.StepTo"/>),
+    /// while a job's delivery starts through <see cref="TaskStart.Start"/> as <see cref="TaskSource.Job"/> so any preempting goal, job or order
+    /// replaces it cleanly.
+    /// </summary>
+    void StartErrandWalk(World world, int i, CharacterCold cold, Errand e, Vector2 goal)
+    {
+        var table = world.Characters;
         e.Goal = goal;
-        e.Walking = true;
-        TaskStart.StepTo(table, i, goal, cold.RunSpeed);
+        byte mode = e.Kind == ErrandKind.OutOfTown ? MoveStart.ThrowOut(cold) : MoveStart.Start(cold);
+        if (e.Ordered)
+        {
+            e.Walking = true;
+            TaskStart.StepTo(table, i, goal, mode);
+            return;
+        }
+
+        var request = new TaskRequest(CharacterTask.GoTo, DeliveryRow(e.Kind), TaskSource.Job)
+        {
+            Job = PermaJobs.IndexOf(cold, e.Job),
+            Goal = goal,
+            Mode = mode,
+        };
+        if (TaskStart.Start(world, i, request) == StartResult.Started) e.Walking = true;
+        else _errands.Remove(table.IdOf(i));
     }
 
     /// <summary>
@@ -549,7 +605,7 @@ public sealed partial class ProductionSystem
     /// The carrier at its goal feeds the body to <paramref name="machine"/>, or lets it go at a carry-out's goal, and the errand is over; false when
     /// it is not there yet.
     /// </summary>
-    bool Delivered(World world, int i, CorpseMachine? machine, Vector2 goal)
+    bool Delivered(World world, int i, Errand e, CorpseMachine? machine, Vector2 goal)
     {
         ref readonly var n = ref world.Characters.Next[i];
         bool arrived = machine is not null
@@ -561,6 +617,7 @@ public sealed partial class ProductionSystem
         else Carry!.LetGo(world, i);   // a carry-out at its goal: the task's own unlink, as below
 
         _errands.Remove(world.Characters.IdOf(i));
+        if (!e.Ordered && n.Task == (byte)CharacterTask.GoTo) TaskStart.End(world, i, TaskEnd.Done);
         return true;
     }
 
@@ -850,6 +907,11 @@ public sealed partial class ProductionSystem
 
 
     /// <summary>
+    /// Functionality cache for <see cref="TownExit.Of(World, GameDatabase, IGateRegions?, PlayerTown, Dictionary{string, GameRecord?})"/>.
+    /// </summary>
+    readonly Dictionary<string, GameRecord?> _gateFunctions = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// The finders of jobs 223 (<c>FUN_14099c110</c>) and 273 (<c>FUN_14099c250</c>, whose own test is the carrier's town, docs/game/ai-tasks.md; the
     /// AI's: <see cref = "Kidnap.TownDutySystem"/>) for a player character, <b>Verified</b> (<c>FUN_14099c110</c>: down by the character's isDown, not
     /// carried, special state 0, no race test, so a non-carriable one counts and a refused lift leaves the finder returning it; its sensed mask
@@ -888,7 +950,7 @@ public sealed partial class ProductionSystem
                 (best, bestD) = (id, d);
         }
 
-        return best is { } found ? (found, OutsideGoal(world, site, at, kind)) : null;
+        return best is { } found ? (found, OutsideGoal(world, site, kind)) : null;
     }
 
     /// <summary>
@@ -917,21 +979,21 @@ public sealed partial class ProductionSystem
                 (best, bestD) = (id, d);
         }
 
-        return best is { } found ? (found, OutsideTownGoal(world, town, at)) : null;
+        return best is { } found ? (found, OutsideTownGoal(world, town)) : null;
     }
 
     /// <summary>
     /// The goal of a carrying out started again by a carrier already holding the body: outside the player's building or town it stands in, as the
-    /// finders' goals; where it stands when it is in none, so the body is let go at once (engine choice: Meitou's home building is the one the
-    /// carrier stands in).
+    /// finders' goals. Out of a building, where it stands when it is in none, so the body is let go at once (engine choice: Meitou's home building
+    /// is the one the carrier stands in); out of a town, null when it is in no town of the player's (274's list A 164 holds for a body in no town).
     /// </summary>
-    Vector2 CarryOutGoal(World world, int slot, ErrandKind kind)
+    Vector2? CarryOutGoal(World world, int slot, ErrandKind kind)
     {
         var at = world.Characters.Next[slot].Position;
         var here = new Vector2(at.X, at.Z);
         var cold = world.Characters.Cold(slot)!;
-        if (kind == ErrandKind.OutOfTown) return CurrentPlayerTown(world, at, cold) is { } town ? OutsideTownGoal(world, town, at) : here;
-        return EnclosedAt(world, at, cold.Faction) is { } site ? OutsideGoal(world, site, at, kind) : here;
+        if (kind == ErrandKind.OutOfTown) return CurrentPlayerTown(world, at, cold) is { } town ? OutsideTownGoal(world, town) : null;
+        return EnclosedAt(world, at, cold.Faction) is { } site ? OutsideGoal(world, site, kind) : here;
     }
 
     /// <summary>
@@ -957,18 +1019,18 @@ public sealed partial class ProductionSystem
     /// <summary>
     /// Where an intruder is put down (<c>Task_TakeIntruderOutside</c>, <b>Verified</b>: <c>FUN_140335480</c>): the point outside the building's first
     /// door (lowest door index), A + (A - B) x 1.1 (<see cref="Ai.AiSystem.DoorExit"/>); a building without a door has the town's exit point
-    /// (<see cref="OutsideTownGoal"/>, as the 274 variant does, which stands past the town's farthest building on the side of the carrier). The
-    /// original does not search for walkable ground; Meitou pulls an unwalkable point in towards the door (engine safeguard).
+    /// (<see cref="OutsideTownGoal"/>, as the 274 variant does). The original does not search for walkable ground; Meitou pulls an unwalkable door
+    /// exit in towards the door (engine safeguard).
     /// </summary>
-    Vector2 OutsideGoal(World world, BuildSite site, Vector3 from, ErrandKind kind)
+    Vector2 OutsideGoal(World world, BuildSite site, ErrandKind kind)
     {
         var town = world.Buildings.FindTown(site.Town);
-        if (kind == ErrandKind.OutOfTown && town is not null) return OutsideTownGoal(world, town, from);
+        if (kind == ErrandKind.OutOfTown && town is not null) return OutsideTownGoal(world, town);
         Fixture? door = null;
         foreach (var f in world.Fixtures.OfBuilding(site.Id))
             if (f.Kind == FixtureKind.Door && world.Fixtures.DoorSpotOf(f) is not null && (door is null || f.DoorIndex < door.DoorIndex)) door = f;
         if (door is null || world.Fixtures.DoorSpotOf(door) is not { } leaf)
-            return town is not null ? OutsideTownGoal(world, town, from) : new Vector2(site.Position.X, site.Position.Z);
+            return town is not null ? OutsideTownGoal(world, town) : new Vector2(site.Position.X, site.Position.Z);
 
         var centre = new Vector2(leaf.Centre.X, leaf.Centre.Z);
         var exit = AiSystem.DoorExit(centre, new Vector2(leaf.Normal.X, leaf.Normal.Z), new Vector2(site.Position.X, site.Position.Z));
@@ -976,16 +1038,12 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
-    /// Past the town's farthest building by <see cref="OutsideTown"/>, on the side of <paramref name="from"/> (the carrier).
+    /// The town's point outside its gates (<see cref="TownExit"/>, <c>Town::getPositionOutsideTownGates(200)</c>, <b>Verified</b>), the same point
+    /// the NPC carry-out 274 uses (<see cref="Kidnap.TownDutySystem"/>): 200 beyond the first gate outside the walls (or linking gateway building
+    /// with an interior), else the town's centre.
     /// </summary>
-    Vector2 OutsideTownGoal(World world, PlayerTown town, Vector3 from)
-    {
-        var origin = new Vector2(town.Position.X, town.Position.Z);
-        float far = 0;
-        foreach (var other in world.Buildings.All)
-            if (other.Town == town.Number) far = MathF.Max(far, Vector2.Distance(origin, new Vector2(other.Position.X, other.Position.Z)));
-        return Outward(world, origin, new Vector2(from.X, from.Z) - origin, far + OutsideTown);
-    }
+    Vector2 OutsideTownGoal(World world, PlayerTown town) =>
+        TownExit.Of(world, _db, world.SystemOf<LockSystem>()?.Regions, town, _gateFunctions);
 
     /// <summary>
     /// The point <paramref name="distance"/> from <paramref name="origin"/> along <paramref name="dir"/>, pulled in towards the origin until the

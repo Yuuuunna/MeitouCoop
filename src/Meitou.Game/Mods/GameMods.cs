@@ -297,7 +297,6 @@ sealed class GameMods(GameHost host)
             {
                 SquadXp = host.Config.SquadXp,
                 SquadSkillXp = new(host.Config.SquadSkillXp),
-                ShowSquadXp = host.Config.ShowSquadXp,
                 FixAnimalMoves = host.Config.FixAnimalMoves,
                 HoverOutline = host.Config.HoverOutline,
                 MaxSquads = host.Config.MaxSquads,
@@ -313,7 +312,6 @@ sealed class GameMods(GameHost host)
             {
                 host.Config.SquadXp = adopted.SquadXp;
                 host.Config.SquadSkillXp = adopted.SquadSkillXp;
-                host.Config.ShowSquadXp = adopted.ShowSquadXp;
                 host.Config.FixAnimalMoves = adopted.FixAnimalMoves;
                 host.Config.HoverOutline = adopted.HoverOutline;
                 host.Config.MaxSquads = adopted.MaxSquads;
@@ -336,7 +334,12 @@ sealed class GameMods(GameHost host)
         Simulation.Bodies.ModSkills.WarnUnknown(db);
 
         // Built-in KenshiLua compat host: stays null (zero cost) when no enabled mod has scripts/init/*.lua.
-        Lua = LuaMods.TryStart(host.Install, db, data.Relations);
+        // A loaded port that replaces an original's script keeps that script from running (docs/modding.md "Discovery").
+        var replaced = (Mods?.Mods ?? [])
+            .SelectMany(m => m.Manifest.ReplacesScripts)
+            .ToHashSet(StringComparer.Ordinal);
+        LuaSettingsStore luaSettings = new(host.Config, KeepLuaSettings, NoteSettingsChanged);
+        Lua = LuaMods.TryStart(host.Install, db, data.Relations, replaced, luaSettings);
     }
 
     /// <summary>
@@ -350,6 +353,7 @@ sealed class GameMods(GameHost host)
         LogEnabled(enabled.Count);
         var options = Options(enabled, db, data, disabled);
         Mods = ModHost.Load(options);
+        Mods.Terrain.Install = host.Install;
         Mods.AudioModulations.Attach(snapshot => host.Sound.Audio?.Player.SetModAudio(snapshot));
         host.WorldOptions.Post.ModPasses = Mods.PostPasses;
         if (Mods.Graphics is GraphicsOverrides g) g.Bind(host.WorldOptions.Post);
@@ -372,6 +376,7 @@ sealed class GameMods(GameHost host)
         prepared.Start(options);
         Mods = prepared;
         CheckRemoteMods(prepared, options.Allowed);
+        Mods.Terrain.Install = host.Install;
         Mods.AudioModulations.Attach(snapshot => host.Sound.Audio?.Player.SetModAudio(snapshot));
         host.WorldOptions.Post.ModPasses = Mods.PostPasses;
         if (Mods.Graphics is GraphicsOverrides g) g.Bind(host.WorldOptions.Post);
@@ -402,6 +407,27 @@ sealed class GameMods(GameHost host)
 
         host.Config.KeepModSetting(setting);
         NoteSettingsChanged();
+    }
+
+    /// <summary>
+    /// Keeps a Lua mod's setting presets as a code mod's are; its values the store keeps itself (<see cref="LuaSettingsStore"/>).
+    /// </summary>
+    void KeepLuaSettings(ModSettingsGroup group)
+    {
+        group.PresetsChanged += _ => NoteSettingsChanged();
+        group.UsePresets(host.Config.ModSettingPresets.GetValueOrDefault(group.ModId));
+        group.PresetsChanged += host.Config.KeepModPresets;
+    }
+
+    /// <summary>
+    /// The settings groups the Mods page shows: the code mods', then the Lua mods' declared ones.
+    /// </summary>
+    internal IReadOnlyList<ModSettingsGroup> SettingsGroups()
+    {
+        IReadOnlyList<ModSettingsGroup> code = Mods?.Settings ?? [];
+        if (Lua?.Settings.Groups is not { Count: > 0 } lua) return code;
+
+        return [.. code, .. lua];
     }
 
     /// <summary>
@@ -756,8 +782,9 @@ sealed class GameMods(GameHost host)
     }
 
     /// <summary>
-    /// Once a frame, after the hits: the mods' per-frame callbacks get what the host shows (docs/modding.md "Frame"). Nothing without one, or over
-    /// the title (no world shown). The built-in KenshiLua mods (<see cref="Lua"/>) step first, whether or not code mods want frames.
+    /// Once a frame, after the hits: the mods' per-frame callbacks get what the host shows (docs/modding.md "Frame") and the frame's meshes are
+    /// drawn (the formation drag's figures, the mods'). Nothing over the title (no world shown). The built-in KenshiLua mods (<see cref="Lua"/>)
+    /// step first, whether or not code mods want frames.
     /// </summary>
     internal void UpdateModFrames()
     {
@@ -765,14 +792,24 @@ sealed class GameMods(GameHost host)
 
         if (host.Session is WorldSession) Lua?.UpdateFrame(host);
 
-        if (Mods is not { WantsFrames: true } mods) return;
+        var meshes = Mods?.Meshes ?? (_meshes ??= new());
+        if (meshes is GameModMeshHost gameMeshes) gameMeshes.Host ??= host;
+        host.Player.Formations.Draw(meshes);
+        if (Mods is { WantsFrames: true } mods)
+        {
+            if (mods.Navigation is GameModNavigationHost navigation) navigation.Host ??= host;
+            (_frame ??= new ModFrame(new GameModFrameHost(host))).Advance();
+            mods.DeliverFrame(_frame);
+        }
 
-        if (mods.Meshes is GameModMeshHost meshes) meshes.Host ??= host;
-        if (mods.Navigation is GameModNavigationHost navigation) navigation.Host ??= host;
-        (_frame ??= new ModFrame(new GameModFrameHost(host))).Advance();
-        mods.DeliverFrame(_frame);
-        mods.Meshes.EndFrame();
+        meshes.EndFrame();
     }
+
+    /// <summary>
+    /// The engine's own frame meshes (the formation drag's figures) without code mods; with them, the mods' host draws them too, so one host keeps
+    /// the frame's moving meshes.
+    /// </summary>
+    GameModMeshHost? _meshes;
 
     /// <summary>
     /// The frame the mods read, made with the first callback (its reads are live).
@@ -874,7 +911,21 @@ sealed class GameMods(GameHost host)
             if (!playing || !actions.Pressed(action.Action)) continue;
 
             context ??= KeyContext();
-            action.Press(context);
+            bool wasFaulted = action.Faulted;
+            if (context.Frame is { } frame) frame.CurrentMod = action.Owner;
+            try
+            {
+                action.Press(context);
+            }
+            finally
+            {
+                if (context.Frame is { } done) done.CurrentMod = null;
+            }
+            if (!wasFaulted && action.Faulted)
+            {
+                host.Interiors.ReleaseMod(action.Owner);
+                Mods?.DropGraphics(action.Owner);
+            }
         }
     }
 

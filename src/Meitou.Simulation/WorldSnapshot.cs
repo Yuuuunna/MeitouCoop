@@ -629,7 +629,7 @@ public sealed record CharacterSnapshot
     /// <summary>
     /// The inventory of a character a window can show (null for the others): of the selection, the first by slot, the lead and the selected
     /// opener of the open loot or container window (every selected one with <see cref="Player.PlayerState.AllSelectedGrids"/>); the open loot's
-    /// body; a player character whose pinned inventory is shown.
+    /// body; the open trade's held customer; a player character whose pinned inventory is shown.
     /// </summary>
     public InventoryView? ItemGrid { get; internal set; }
     /// <summary>
@@ -1189,6 +1189,10 @@ public sealed record WorldSnapshot(long Tick, IReadOnlyList<CharacterSnapshot> C
     /// </summary>
     public IReadOnlyList<Carriers.CarrierFloor> CarrierFloors { get; init; } = [];
     /// <summary>
+    /// The runtime terrain height patches currently in force (<see cref="Ground.WorldTerrain.Patches"/>).
+    /// </summary>
+    public Meitou.Data.World.TerrainPatches TerrainPatches { get; init; } = Meitou.Data.World.TerrainPatches.Empty;
+    /// <summary>
     /// Bumped when a building is added, completed, destroyed or removed (not on progress): the host diffs <see cref="Buildings"/> by id when it
     /// changes.
     /// </summary>
@@ -1294,7 +1298,7 @@ public sealed record WorldSnapshot(long Tick, IReadOnlyList<CharacterSnapshot> C
     /// </summary>
     public Production.LevelPowerView? InspectedLevelPower { get; init; }
     /// <summary>
-    /// The authorized canonical machine whose lines the HUD shows for an inspected town generator, research bench or crafting bench;
+    /// The authorized canonical machine whose lines the HUD shows for an inspected town turret, generator, research bench or crafting bench;
     /// null when no observable machine exists. This panel does not create another inventory.
     /// </summary>
     public Production.MachineSnapshot? InspectedTownMachine { get; init; }
@@ -1430,6 +1434,14 @@ public sealed record SquadView(int Id, string Name, IReadOnlyList<CharacterId> M
     /// The SQUAD_TEMPLATE the squad was made from ("" none), for showing its name through the mods' text sources.
     /// </summary>
     public string TemplateId { get; init; } = "";
+    /// <summary>
+    /// The squad's formation shape (<see cref="Factions.Squad.Shape"/>).
+    /// </summary>
+    public Movement.Formations.FormationShape Shape { get; init; }
+    /// <summary>
+    /// Whether the squad's leader walks ahead of its shape (<see cref="Factions.Squad.LeaderAhead"/>).
+    /// </summary>
+    public bool LeaderAhead { get; init; }
 }
 
 /// <summary>

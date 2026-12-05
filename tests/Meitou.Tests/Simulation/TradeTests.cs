@@ -182,6 +182,36 @@ public class TradeTests
         public TradeView View => World.Snapshot.Trade!;
     }
 
+    /// <summary>
+    /// A trade opened after the selection changed still shows the talker's items until the player selects a customer again (#1793).
+    /// </summary>
+    [Fact]
+    public void A_trade_opened_after_selection_changed_publishes_the_talkers_items()
+    {
+        using var b = new Bazaar();
+        var talker = b.Spawn("talker", Vector2.Zero, b.Data.PlayerFaction, true);
+        var mate = b.Spawn("mate", Vector2.UnitX, b.Data.PlayerFaction, true);
+        var trader = b.Spawn("trader", new Vector2(10, 0), b.Data.FactionIndex("f-t"), false, "shop-t");
+        Assert.True(b.Bag(talker).Add(b.Data.Items.Create("ration-t")!));
+        b.World.RunTicks(1);
+
+        b.World.Player.Selection.Add(talker);
+        b.Say(new OpenTrade(talker, trader) { Tick = 0 });
+        b.World.Player.Selection.Clear();
+        b.World.Player.Selection.Add(mate);
+        b.World.RunTicks(2);
+
+        Assert.Equal(talker, b.View.Customer);
+        var grid = Assert.IsType<InventoryView>(b.World.Snapshot.Characters.Single(c => c.Id == talker).ItemGrid);
+        Assert.Contains(grid.Items, item => item.Record == "ration-t");
+
+        b.Say(new SelectCommand([mate]) { Tick = 0 });
+        b.World.RunTicks(1);
+        Assert.False(b.View.HoldsCustomer);
+        Assert.Null(b.World.Snapshot.Characters.Single(c => c.Id == talker).ItemGrid);
+        Assert.NotNull(b.World.Snapshot.Characters.Single(c => c.Id == mate).ItemGrid);
+    }
+
     [Fact]
     public void Local_merchant_interaction_opens_only_the_nearby_customers_window_and_keeps_their_task()
     {

@@ -132,10 +132,11 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
-    /// The player outposts with their grids' totals, for the town panel (docs/game/ui-screens.md "Town panel"); the same list while unchanged.
+    /// The player outposts with their grids' totals and levels, for the town panel (docs/game/ui-screens.md "Town panel") and the world map; the
+    /// same list while unchanged.
     /// </summary>
-    public IReadOnlyList<OutpostSnapshot> OutpostView(World world) => _outposts.Of(world.Buildings.Towns,
-        t => _townPower.GetValueOrDefault(GridKey(world, t.Number, t.Owner)), world.TownRevision);
+    public IReadOnlyList<OutpostSnapshot> OutpostView(World world) => _outposts.Of(world, world.Buildings.Towns,
+        t => _townPower.GetValueOrDefault(GridKey(world, t.Number, t.Owner)), world.TownRevision, world.SystemOf<PopulationSystem>());
 
     /// <summary>
     /// The level-data (NPC) towns where the player owns at least one house (<see cref="Locks.FixtureRegistry.OwnedProperties"/>), with their power
@@ -542,20 +543,21 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
-    /// The selected town generator, research bench or crafting bench, projected from its canonical machine and inventory.
+    /// The selected town turret, generator, research bench or crafting bench, projected from its canonical machine and inventory.
     /// No separate temporary machine is created by a view request.
     /// </summary>
     public MachineSnapshot? TownMachineOf(World world, string? key)
     {
         if (key is null || world.Buildings.Find(key) is not { LevelMachine: true, Destroyed: false } site) return null;
         if (!world.Fixtures.CurrentTownMachine(site) || world.Machines.Find(key) is not { } machine) return null;
-        if (!machine.Data.IsGenerator && !machine.Data.IsResearch && !machine.Data.IsCrafting) return null;
+        if (!machine.Data.IsGenerator && !machine.Data.IsResearch && !machine.Data.IsCrafting && machine.Data.Function != ObjectRanges.TurretFunction)
+            return null;
 
         return MachineSnapshot.Of(machine, Items);
     }
 
     /// <summary>
-    /// What the last frame of <paramref name="grid"/> granted the pseudo consumer <paramref name="key"/>, batteries included (<see cref="Share"/>),
+    /// What the last tick's frame of <paramref name="grid"/> granted the pseudo consumer <paramref name="key"/>, batteries included (<see cref="Share"/>),
     /// else one of its draw on that frame; null when the grid holds no player machine (no frame ran).
     /// </summary>
     float? Recorded(World world, string key, int grid, float demand)
@@ -1093,8 +1095,23 @@ public sealed partial class ProductionSystem
     {
         if (!m.Active) return 0;
 
-        float share = m.Data.Farm is null && m.Data.PowerOperators > 0 ? (float)m.LastOperators / m.Data.PowerOperators : 1;
+        float share = m.Data.Farm is null && m.Data.PowerOperators > 0 ? (float)Users(world, m) / m.Data.PowerOperators : 1;
         return MathF.Abs(Rated(world, m)) * share;
+    }
+
+    /// <summary>
+    /// The count the draw shares by (<c>+0x3e0</c>, <b>Verified</b>): a bed's occupants (the set slot 158 <c>FUN_1400f7bf0</c> tests against
+    /// <c>max operators</c>), so a powered bed draws only while someone lies in it; any other machine's operators of the last tick.
+    /// </summary>
+    static int Users(World world, Machine m)
+    {
+        if (m.Data.Function is not (TownBuildings.BedFunction or TownBuildings.SkeletonBedFunction)) return m.LastOperators;
+
+        int held = 0;
+        foreach (var f in world.Fixtures.OfBuilding(m.Site))
+            if (f.Kind == Locks.FixtureKind.Bed) held += Locks.FixtureRegistry.HeldCount(world.Characters, f);
+
+        return held;
     }
 
     /// <summary>

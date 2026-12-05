@@ -458,6 +458,40 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     public bool FixDyingLabel { get; set; } = true;
 
     /// <summary>
+    /// Formation drag (<see cref="UserConfig.FormationDrag"/>, docs/game/formations.md): a right drag on open ground lays the selection out along
+    /// it (<see cref="Formations"/>), and the world keeps each squad's spacing while it follows (<see cref="Simulation.World.FormationDrag"/>).
+    /// </summary>
+    public bool FormationDrag
+    {
+        get => Session.IsRemote && Session.AuthorityRules is { } rules ? rules.FormationDrag : field;
+        set
+        {
+            field = value;
+            if (Session is WorldSession local) local.World.FormationDrag = value;
+            if (!FormationDrag) Formations.Cancel();
+        }
+    }
+
+    /// <summary>
+    /// Advanced squad formations (<see cref="UserConfig.SquadFormations"/>): each squad's shape and leader-ahead choice on the Squads tab, used by
+    /// the drag and the world (<see cref="Simulation.World.SquadFormations"/>).
+    /// </summary>
+    public bool SquadFormations
+    {
+        get => Session.IsRemote && Session.AuthorityRules is { } rules ? rules.SquadFormations : field;
+        set
+        {
+            field = value;
+            if (Session is WorldSession local) local.World.SquadFormations = value;
+        }
+    }
+
+    /// <summary>
+    /// The formation drag (<see cref="FormationDrag"/>).
+    /// </summary>
+    internal Formations.FormationInput Formations => field ??= new(this);
+
+    /// <summary>
     /// A selected building's own window opens above the information panel extended, and follows its ^ button, instead of over its state lines
     /// (<see cref="UserConfig.FixBuildingWindowClear"/>); off, it sits above the collapsed panel as in the original.
     /// </summary>
@@ -473,11 +507,6 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// The button during play (<see cref="UserConfig.FeedbackButton"/>); off, it still shows on the title and with the game menu open.
     /// </summary>
     public bool FeedbackButtonInPlay { get; set; } = true;
-
-    /// <summary>
-    /// The Squad XP label during play ("XP x10", <see cref="Settings.SkillXp.Label"/>); null while Show Squad XP is off.
-    /// </summary>
-    public string? XpLabel { get; set; }
 
     /// <summary>
     /// The original's <c>Show names</c> option (<c>FUN_1406e2fd0</c>): off, the name tag keeps only its icons.
@@ -737,14 +766,15 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// <summary>
     /// Adds a text panel's lines over the arranged widget <paramref name="panel"/>: one row per line from <paramref name="top"/> down, the label
     /// from 3 % of the width, the value right-aligned to 96 %; the value takes <paramref name="valueFont"/> at <paramref name="valuePixels"/> when
-    /// given.
+    /// given. With <paramref name="view"/> (a scrolled panel's, <see cref="Ui.StatsTextScroll"/>) the rows lie across it and are cut to it.
     /// </summary>
     internal void AddLines(List<UiControl> controls, string panel, IReadOnlyList<HudLine> lines, float rowHeight, float? fontPixels = null,
-        string font = "Kenshi_StandardFont_Medium", string? valueFont = null, float? valuePixels = null, float top = 0)
+        string font = "Kenshi_StandardFont_Medium", string? valueFont = null, float? valuePixels = null, float top = 0, UiRect? view = null)
     {
         if (FindControl(controls, panel) is not { } host) return;
 
-        var area = host.Bounds;
+        var area = view ?? host.Bounds;
+        var clip = view is { } cut ? host.Clip?.Intersect(cut) ?? cut : host.Clip;
         var labelProperties = Face(font, fontPixels);
         var valueProperties = valueFont is null ? labelProperties : Face(valueFont, valuePixels);
         for (int i = 0; i < lines.Count; i++)
@@ -754,13 +784,13 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
             var row = new UiRect(area.X + area.Width * 0.03f, area.Y + top + i * rowHeight, area.Width * 0.93f, rowHeight);
             if (line.Fill is { } fill)
             {
-                AddProgressLine(controls, $"{panel}-progress-{i}", row, line, fill, valueProperties, host.Clip);
+                AddProgressLine(controls, $"{panel}-progress-{i}", row, line, fill, valueProperties, clip);
                 continue;
             }
 
             if (line.Action is { } action)
             {
-                AddLineButton(controls, $"{panel}-button-{i}", row, line, action, valueProperties, tipProperties, host.Clip);
+                AddLineButton(controls, $"{panel}-button-{i}", row, line, action, valueProperties, tipProperties, clip);
                 if (line.Label.Length == 0) continue;
             }
 
@@ -768,10 +798,9 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
 
             // A label beside a button keeps to its left: added after the button, a full-row label with a tooltip would take its clicks.
             var labelArea = line.Action is not null ? row with { Width = row.Width * (1 - Math.Clamp(line.ButtonWidth, 0.1f, 1)) } : labelBox;
-            AddLineText(controls, $"{panel}-label-{i}", labelArea, line.Label, line.LabelColour, "Left Top", labelProperties, tipProperties,
-                host.Clip);
+            AddLineText(controls, $"{panel}-label-{i}", labelArea, line.Label, line.LabelColour, "Left Top", labelProperties, tipProperties, clip);
             AddLineText(controls, $"{panel}-value-{i}", valueBox, line.Action is null ? line.Value : "", line.ValueColour, "Right Top",
-                valueProperties, tipProperties, host.Clip);
+                valueProperties, tipProperties, clip);
         }
 
         static Dictionary<string, string> Face(string name, float? pixels)
@@ -842,29 +871,48 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     }
 
     /// <summary>
-    /// A text line's label and value boxes in <paramref name="row"/>. The value sits right of the label's column (35 % of the row), so a long one
-    /// (a French weather notice) is cut short instead of running over the label. When the label is wider than that column, as "Total Weight:" in
-    /// the inventory's narrow data panel at a small interface scale (#1038), the value starts after the label as measured; when both do not fit,
-    /// the value stays whole and the label is cut.
+    /// A text line's label and value boxes in <paramref name="row"/> (<see cref="TextColumns"/>); a line without a label gives both the row.
     /// </summary>
     (UiRect Label, UiRect Value) LineColumns(UiRect row, HudLine line, string labelFont, string valueFont)
     {
-        var value = row with { X = row.X + row.Width * 0.35f, Width = row.Width * 0.65f };
         if (line.Label.Length == 0) return (row, row);
-        if (line.Value.Length == 0 || line.Action is not null || UiPainter is not { } painter) return (row, value);
+        if (line.Action is not null) return (row, ValueColumn(row));
 
-        float minimum = TitleOpen ? 0 : StandardPixels;
-        float labelWidth = painter.MeasureText(labelFont, Loc.Tr(line.Label), Height, 0, minimum).Width;
-        float valueWidth = painter.MeasureText(valueFont, Loc.Tr(line.Value), Height, 0, minimum).Width;
+        return TextColumns(row, row.X, line.Label, line.Value, labelFont, valueFont);
+    }
+
+    /// <summary>
+    /// The label and value boxes of <paramref name="label"/>, starting at <paramref name="labelStart"/> (after an icon), and
+    /// <paramref name="value"/> in <paramref name="row"/>. The value sits right of the label's column (35 % of the row), so a long one (a French
+    /// weather notice) is cut short instead of running over the label. When the label is wider than that column, as "Total Weight:" in the
+    /// inventory's narrow data panel at a small interface scale (#1038), the value starts after the label as measured; when both do not fit, the
+    /// value stays whole and the label is cut. Both texts are measured at <paramref name="textScale"/> (a control's <c>TextScale</c>; null: the
+    /// HUD's) and no smaller than <paramref name="minimumPixels"/> (null: the frame's minimum text size).
+    /// </summary>
+    internal (UiRect Label, UiRect Value) TextColumns(UiRect row, float labelStart, string label, string value, string labelFont, string valueFont,
+        float? textScale = null, float? minimumPixels = null)
+    {
+        var labelBox = row with { X = labelStart, Width = row.X + row.Width - labelStart };
+        var column = ValueColumn(row);
+        if (value.Length == 0 || UiPainter is not { } painter) return (labelBox, column);
+
+        float minimum = minimumPixels ?? (TitleOpen ? 0 : StandardPixels);
+        float labelEnd = labelStart + painter.MeasureText(labelFont, Loc.Tr(label), Height, 0, minimum, textScale).Width;
+        float valueWidth = painter.MeasureText(valueFont, Loc.Tr(value), Height, 0, minimum, textScale).Width;
         float gap = 4 * UiScale;
         float right = row.X + row.Width;
-        float start = Math.Max(value.X, row.X + labelWidth + gap);
+        float start = Math.Max(column.X, labelEnd + gap);
         start = Math.Max(row.X, Math.Min(start, right - valueWidth));
-        if (start == value.X) return (row, value);
+        if (start == column.X) return (labelBox, column);
 
-        var label = row with { Width = Math.Max(0, start - gap - row.X) };
-        return (labelWidth + gap + valueWidth > row.Width ? label : row, row with { X = start, Width = right - start });
+        var cut = labelBox with { Width = Math.Max(0, start - gap - labelStart) };
+        return (labelEnd + gap + valueWidth > right ? cut : labelBox, row with { X = start, Width = right - start });
     }
+
+    /// <summary>
+    /// A line's value column: from 35 % of <paramref name="row"/> to its end.
+    /// </summary>
+    static UiRect ValueColumn(UiRect row) => row with { X = row.X + row.Width * 0.35f, Width = row.Width * 0.65f };
 
     /// <summary>
     /// A progress line over <paramref name="row"/>: the bar filled by <paramref name="fill"/>, then the line's value centred over it.
@@ -1043,6 +1091,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         UiInput++;
         (InventoryWindows.PressShift, InventoryWindows.PressCtrl, InventoryWindows.PressAlt) = (shift, ctrl, alt);
         TooltipRuntime.HideTooltip();   // a press captures the mouse, which hides a tooltip (MyGUI)
+        if (button == MouseButton.Left && Formations.CancelPress()) return true;   // a formation drag's cancel: the selection stays
         if (button == MouseButton.Left && FeedbackPanel.FeedbackButtonDown(p)) return true;
         if (CharacterEditor.EditorPointerDown(button, p)) return true;
         if (button != MouseButton.Left && ModButtonDown(button, p)) return true;
@@ -1156,6 +1205,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         if (kind == WorldPicking.Picked.TownMachine && TownMachines.Press(p)) return;
         if (kind == WorldPicking.Picked.ModObject && ModPicks.Press(p)) return;
         if (kind is WorldPicking.Picked.None && ModPicks.GroundPress(p, shift)) return;
+        if (kind is WorldPicking.Picked.None && Formations.Press(p, shift)) return;
         if (kind == WorldPicking.Picked.Rock && Furniture.RockPress(p)) return;
         if (kind is WorldPicking.Picked.Site or WorldPicking.Picked.None && Build.SitePress(p)) return;
         if (Ray(p) is { } ray && Picking.MoveHit(ray.Origin, ray.Direction) is { } hit)
@@ -1263,7 +1313,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
                 bool robot = c.Body is { NeedsRobotAid: true };
                 return ("med", id,
                     Do(() => SquadWindows.OrderOrJob(robot ? Data.Gameplay.Ai.TaskType.FirstAidRobot : Data.Gameplay.Ai.TaskType.FirstAidOrder, id,
-                    () => Say(new Simulation.FirstAid.TreatOrder(selection, id) { Tick = tick }))));
+                    () => Say(new Simulation.FirstAid.TreatOrder(selection, id) { Tick = tick, Robot = robot }))));
             }
             // A standing member of an independent squad keeping a shop a code mod gave it trades, as a trader with no line to say (Meitou only).
             if (!down && c.IsTrader && Independent(id))
@@ -1520,6 +1570,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         Furniture.UpdateSeat();
         WorldMap.UpdateMap();
         if (!final) Build.UpdateBuild();
+        if (!final) Formations.Update();
         // Instant movement is applied once on the press, not on every frame while the button stays held.
         if (!Steering || Session is WorldSession local && local.World.Player.InstantMove || OverHud(Mouse)) return;
         if (Ray(Mouse) is not { } ray || Picking.MoveHit(ray.Origin, ray.Direction) is not { } hit) return;
@@ -1643,6 +1694,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         _dragFrom = null;
         Dragging = false;
         Steering = false;
+        Formations.Cancel();
         WorldMap.MapDrag = null;
         (InventoryWindows.Held, InventoryWindows.LiftPress, InventoryWindows.Lifting, InventoryWindows.HeldSerial) = (null, null, null, 0);
         _selectedFor = null;

@@ -495,7 +495,7 @@ public sealed partial class ProductionSystem
     /// </summary>
     void Train(ref CharacterHot n, CharacterCold cold, BuildSite site, Machine m, float dt)
     {
-        if (n.Velocity.X == 0 && n.Velocity.Z == 0) n.Yaw = MathF.Atan2(site.Position.X - n.Position.X, site.Position.Z - n.Position.Z);
+        if (n.Velocity.X == 0 && n.Velocity.Z == 0) n.Yaw = StrictMathF.Atan2(site.Position.X - n.Position.X, site.Position.Z - n.Position.Z);
         HoldForTraining(cold, m.Data.Stat);
         m.Operators++;
         cold.Operating = true;
@@ -789,9 +789,12 @@ public sealed partial class ProductionSystem
         var job = cold.Jobs[k];
         if (!TaskStart.Eligible(world, cold, job.Type)) return false;
         if (PermaJobs.Follows(job.Type))
-            return ((cold.Orders & CharacterOrders.Jobs) != 0 || job.Type != TaskType.Unnamed289) && FollowedBy(world, slot, cold, k) is not null;
+        {
+            bool switchedOn = (cold.Orders & CharacterOrders.Jobs) != 0;
+            return (switchedOn || PermaJobs.IgnoresSwitch(world, job.Type)) && FollowedBy(world, slot, cold, k) is not null;
+        }
 
-        if (!PermaJobs.Runs(job.Type) || ((cold.Orders & CharacterOrders.Jobs) == 0 && !PermaJobs.IgnoresSwitch(job.Type))) return false;
+        if (!PermaJobs.Runs(job.Type) || ((cold.Orders & CharacterOrders.Jobs) == 0 && !PermaJobs.IgnoresSwitch(world, job.Type))) return false;
 
         // The walk to a job needs state 27, false while the character gets up (FUN_1405a3370).
         if (CharacterFacts.GettingUp(cold, world.Tick)) return false;
@@ -1216,7 +1219,7 @@ public sealed partial class ProductionSystem
         ref var n = ref table.Next[slot];
         TaskStart.Stand(table, slot);
         n.Task = (byte)CharacterTask.Haul;
-        n.Mode = cold.RunSpeed;
+        n.Mode = MoveStart.Start(cold);
         n.TaskTime = 0;
         bool carries = cold.Inventory is { } inv && Delivered(world, cold, inv, store, ditch).Any();
         cold.HaulTo = storage.Id;
@@ -1401,7 +1404,7 @@ public sealed partial class ProductionSystem
 
         n.Goal = new Vector2(loose.Position.X, loose.Position.Z);
         (cold.GoalHeight, cold.GoalHeightAt) = (loose.Position.Y, n.Goal);
-        n.Mode = cold.RunSpeed;
+        n.Mode = MoveStart.Start(cold);
         n.Flags |= (ushort)MoveFlags.NeedPath;
         n.TaskTime = PursuitSystem.RepathSeconds;
     }

@@ -59,6 +59,10 @@ public sealed record WorldBootOptions(GameInstall Install, GameDatabase Database
     /// Subscribed to <see cref = "NavSystem.ZoneReady"/> before the navmesh starts building zones.
     /// </summary>
     public Action<NavZoneReady>? ZoneReady { get; init; }
+    /// <summary>
+    /// Optional isolated terrain edit layer for headless hosts; null uses <see cref="TerrainEditLayer.Shared"/>.
+    /// </summary>
+    public TerrainEditLayer? TerrainLayer { get; init; }
 }
 
 /// <summary>
@@ -140,7 +144,7 @@ public sealed class WorldBoot
         {
             IWalkability walkability = nav is null ? new OpenGroundWalkability(o.HeightAt) : new NavAdapter(nav.Walkability);
             // Ragdolls land on the terrain and the buildings' collision (gathered per zone on a worker when a ragdoll comes near).
-            ragdollGeometry = nav is null ? null : new RagdollGeometry(o.Install, o.Database, levels!, o.HeightAt, nav.Runtime);
+            ragdollGeometry = nav is null ? null : new RagdollGeometry(o.Install, o.Database, levels!, o.HeightAt, nav.Runtime, terrainLayer: o.TerrainLayer);
             var towns = levels is null ? [] : levels.Towns().ToList();
             var data = CreateData(o, levels, layouts, towns);
             // One road network for both: on-screen long routes take the roads as the off-screen squads do.
@@ -182,7 +186,7 @@ public sealed class WorldBoot
     /// </summary>
     static NavSystem StartNav(WorldBootOptions o, WorldLevelData levels)
     {
-        var nav = new NavSystem(o.Install, o.Database, levels, o.HeightAt, deferPublication: o.DeferredNavigation);
+        var nav = new NavSystem(o.Install, o.Database, levels, o.HeightAt, deferPublication: o.DeferredNavigation, terrainLayer: o.TerrainLayer);
         if (o.ZoneReady is { } ready)
         {
             nav.ZoneReady += ready;
@@ -258,6 +262,6 @@ public sealed class WorldBoot
             Console.Error.WriteLine($"resource rocks without the layout cache: {e.Message}");
         }
 
-        return new FoliageResourceNodes(new FoliageWorld(o.Install, o.Database, levels, catalog, cache: cache), o.Database, name => o.Assets.Find(name));
+        return new FoliageResourceNodes(new FoliageWorld(o.Install, o.Database, levels, catalog, cache: cache) { Terrain = o.TerrainLayer ?? TerrainEditLayer.Shared }, o.Database, name => o.Assets.Find(name));
     }
 }

@@ -236,13 +236,39 @@ public sealed record TownSite(int Index, TownData Record, Vector3 Position, Zone
     public TownData? Replacement { get; private set; }
 
     /// <summary>
+    /// The saved <c>replacementTown</c> of a TOWN the data lacks (a removed mod's): the town stands as its own record, and a save writes this id back
+    /// so the version returns with the mod, as a saved faction the data lacks is kept (docs/formats/save.md "Towns"); null: none. Any change of
+    /// version forgets it.
+    /// </summary>
+    public string? UnknownReplacement { get; private set; }
+
+    /// <summary>
     /// Puts <paramref name="replacement"/> in the town's place (null: back to its own record) and keeps it as <see cref="Replacement"/>.
     /// </summary>
     internal void Replace(TownData? replacement)
     {
         Town = replacement is null ? Record : TakenOver(replacement);
         Replacement = replacement;
+        UnknownReplacement = null;
     }
+
+    /// <summary>
+    /// Keeps a saved <c>replacementTown</c> the data has no TOWN for (<see cref="UnknownReplacement"/>).
+    /// </summary>
+    internal void KeepUnknownReplacement(string id) => UnknownReplacement = id;
+
+    /// <summary>
+    /// <paramref name="replacement"/> as the town from its own <see cref="Record"/> without changing <see cref="Town"/> (for read-only save
+    /// inspection before a load replaces the world).
+    /// </summary>
+    internal TownData WithReplacement(TownData replacement) => replacement with
+    {
+        Id = Record.Id,
+        Name = replacement.NameOverride ? replacement.Name : Record.Name,
+        NameRecord = replacement.NameOverride ? replacement.Id : Record.NameRecord,
+        UnexploredName = Record.UnexploredName,
+        Faction = replacement.Faction ?? Record.Faction,
+    };
 
     /// <summary>
     /// <paramref name="replacement"/> as the town: the placement's id and names (the replacement's name when it sets <c>town name override</c>)
@@ -302,6 +328,12 @@ public sealed record TownSite(int Index, TownData Record, Vector3 Position, Zone
         list[index] = relaid;
         SetBuildings(list);
     }
+
+    /// <summary>
+    /// The town's buildings as the boot laid them out (without mutating <see cref="_buildings"/> or <see cref="_booted"/>).
+    /// </summary>
+    internal IReadOnlyList<TownBuilding> BootedBuildings() =>
+        _booted.Count == 0 ? _buildings : [.. _buildings.Select(x => _booted.GetValueOrDefault(x.Key, x))];
 
     /// <summary>
     /// The buildings laid out afresh go back to the boot's (a building the level editor cleared since stays cleared).
@@ -452,7 +484,7 @@ public sealed class PopulationData
     {
         foreach (var s in Sites)
         {
-            if (s.Replacement is not null) SetReplacement(s.Index, null);
+            if (s.Replacement is not null || s.UnknownReplacement is not null) SetReplacement(s.Index, null);
         }
 
         Guests.Clear();

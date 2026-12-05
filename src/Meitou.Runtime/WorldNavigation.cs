@@ -31,6 +31,7 @@ public sealed class WorldNavigation : IRuntimeWorldService
         if (_active is not null && !ReferenceEquals(_active, world))
             throw new InvalidOperationException("Navigation is still bound to another world.");
         _active = world;
+        _navigation.FollowTerrain();
         var before = _navigation.Walkability.World;
         long incarnation = _navigation.Incarnation;
         // Only an observed publication within one incarnation can prove that a zone is newly added.

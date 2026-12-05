@@ -541,7 +541,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     /// <summary>
     /// Gives a Talk order: a player character gets order 12 on an awake NPC through its queue (<see cref="PlayerOrders.Give"/>, the queue cleared
     /// unless <see cref="OrderCommand.Queued"/>); the order check (<c>FUN_1405d1940</c>, before the giver's clear) refuses a dumb talker, and a
-    /// hostile NPC without a pending interrupt is attacked instead.
+    /// hostile NPC without a pending interrupt, prison hold, diplomat status or state-1 slavery is attacked instead.
     /// </summary>
     void StartApproach(World world, TalkOrder order, Interaction state)
     {
@@ -555,10 +555,11 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
             return;
         }
         if (!Talkable(table, n) || SleepsThrough(table, n, DialogueEvents.PlayerTalkToMe)) return;
-        // A campaign member with a pending interrupt (its negotiation) talks even when its faction is hostile (docs/game/factions-squads-towns.md
-        // "Campaigns", announcement), and so does a caged one (its menu's Talk To, #737).
+        // A campaign member with a pending interrupt (its negotiation), a caged NPC (#737), a diplomat (such as a Pacifier) and a state-1 slave talk
+        // even when their faction is hostile (FUN_1407fb410, docs/game/ui-input.md "Quick right click on a character").
         if (_data.Relations.Contains(nc.Faction) && _data.Relations.Contains(pc.Faction) && _data.Relations.IsHostile(nc.Faction, pc.Faction)
-            && !HasInterrupt(order.Target, state.Attributed ? state.Actor : null, state.Faction) && !nc.IsImprisoned)
+            && !HasInterrupt(order.Target, state.Attributed ? state.Actor : null, state.Faction) && !nc.IsImprisoned
+            && nc.NpcClass != Data.Gameplay.FundamentalType.Diplomat && nc.SlaveState != 1)
         {
             if (state.Attributed) { world.Post(state.Actor, "This character will not talk right now."); return; }
             var context = Context(world, new Conversation { Npc = order.Target, Player = order.Talker, Event = DialogueEvents.PlayerTalkToMe }, state);
@@ -692,7 +693,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
             world.DialogueLines.Line(world, "talk", $"{pair}: not opened, the talker is too far from the camera");
             return;
         }
-        if (StarterRefuses(npc, ev))
+        if (StarterRefuses(world, npc, ev))
         {
             world.DialogueLines.Line(world, "talk", $"{pair}: not opened, the starter of its last conversation still talks");
             return;

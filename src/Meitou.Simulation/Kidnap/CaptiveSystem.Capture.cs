@@ -213,7 +213,7 @@ public sealed partial class CaptiveSystem
         if (Busy(id)) return false;
 
         if (!capture)
-            return c.SlaveState != 0 && c.SlaveOwner == me.Faction && Carriable(c);
+            return c.SlaveState == 1 && c.SlaveOwner == me.Faction && Carriable(c);
 
         if (c.SlaveState == 1 || c.NpcClass is FundamentalType.LawEnforcement or FundamentalType.Trader or FundamentalType.Diplomat
                 || Maimed(c.Medical!) || LockSystem.WornShackles(c) is not null)
@@ -337,8 +337,8 @@ public sealed partial class CaptiveSystem
     /// <summary>
     /// Whether the capture's or carry's target got up so that the job is given up. A capture's: a caged one is beaten down first (196 Beat prisoner,
     /// <c>Task_KillPrisoner</c>: B list 78 imprisoned, 5 weapon drawn; effect 7 target down) by an armed worker, any other is given up. A carry's:
-    /// one the carry finder no longer takes (<see cref="Carriable"/>), as an NPC lifts only the knocked out
-    /// (<see cref="CarrySystem.CanBeLifted(CharacterCold)"/>), so a carrier does not trail a slave that walks off (#1382); a treatment under way runs
+    /// one the carry finder no longer takes (<see cref="Carriable"/>: knocked out or crawling out of combat,
+    /// <see cref="CarrySystem.CanBeLifted(CharacterCold)"/>), so a carrier does not trail a slave that walks off (#1382); a treatment under way runs
     /// on (the lift then gives up).
     /// </summary>
     bool GotUp(World world, CaptiveJob j, int w, CharacterCold wc, CharacterCold cc)
@@ -412,7 +412,7 @@ public sealed partial class CaptiveSystem
 
         // Capture at the captive: facing it, strip, then cuff.
         var face = table.Next[c].Position - table.Next[w].Position;
-        if (face.X * face.X + face.Z * face.Z > 1e-4f) table.Next[w].Yaw = MathF.Atan2(face.X, face.Z);
+        if (face.X * face.X + face.Z * face.Z > 1e-4f) table.Next[w].Yaw = StrictMathF.Atan2(face.X, face.Z);
         if (!Down(cc))
         {
             // Beating it down: one blow per chop clip at 0.55 of it, as the kill; the KO ends it, a death ends the job.

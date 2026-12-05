@@ -334,7 +334,7 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
                 SetShop(world, shop);
                 continue;
             }
-            if (command is not (OpenTrade or OpenTradeNow or TradeCommand)) continue;
+            if (command is not (OpenTrade or OpenTradeNow or TradeCommand or SelectCommand)) continue;
             var actor = command.Issuer ?? PlayerId.Local;
             if (world.Players.Find(actor) is null) continue;
             if (!_interactions.TryGetValue(actor, out var interaction))

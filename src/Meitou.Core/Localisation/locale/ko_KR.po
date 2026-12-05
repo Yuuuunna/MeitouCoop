@@ -1050,6 +1050,18 @@ msgstr "원작 캐스케이드"
 msgid "Faithful shows the game's logos at startup (Faithful UI); a key or a click skips each one. Meitou shows the menu as soon as the game has loaded."
 msgstr "원작은 시작할 때 게임 로고를 표시합니다(원작 UI). 키나 클릭으로 하나씩 건너뜁니다. Meitou는 게임이 로드되자마자 메뉴를 표시합니다."
 
+msgid "Mod loading screens"
+msgstr "모드 로딩 화면"
+
+msgid "Loading screens"
+msgstr "로딩 화면"
+
+msgid "Shows this mod's loading screen pictures on the Meitou loading screen (Interface setting Mod loading screens on Meitou)."
+msgstr "이 모드의 로딩 화면 그림을 Meitou 로딩 화면에 표시합니다(인터페이스 설정 '모드 로딩 화면'이 Meitou일 때)."
+
+msgid "Faithful shows only the game's loading screen pictures. Meitou also shows the pictures that enabled mods add (Meitou UI)."
+msgstr "원작은 게임의 로딩 화면 그림만 표시합니다. Meitou는 활성화된 모드가 추가한 그림도 표시합니다(Meitou UI)."
+
 msgid "Faithful, as in the game: when the camera comes to places that are not loaded yet (a jump to a squad far away), the game pauses and shows Loading... until they are. Meitou: the game runs on while they load."
 msgstr "원작, 게임과 동일: 카메라가 아직 로드되지 않은 곳에 오면(멀리 있는 분대로 이동 등) 게임이 일시 정지하고 로드될 때까지 로딩 중...을 표시합니다. Meitou: 로드하는 동안에도 게임이 계속 진행됩니다."
 
@@ -2163,6 +2175,9 @@ msgstr "없음"
 msgid "Near tree fade"
 msgstr "가까운 나무 흐리기"
 
+msgid "Needs a bench of tech level {1,num}"
+msgstr "기술 수준 {1,num} 작업대 필요"
+
 msgid "Needs first aid"
 msgstr "응급 처치 필요"
 
@@ -2619,15 +2634,14 @@ msgstr "자유 카메라 모드에서 카메라를 올립니다."
 msgid "Raise the nearby ground into real bumps and ridges that cast shadows."
 msgstr "가까운 지면을 그림자를 드리우는 실제 요철과 능선으로 솟아오르게 합니다."
 
-msgid "Ray traced + cascades"
-msgstr "레이 트레이싱 + 캐스케이드"
+msgid "Ray traced"
+msgstr "레이 트레이싱"
 
 msgid "Ray-traced probes, or the probes moved out of walls with a fine cache of traced rays near the camera."
 msgstr "레이 트레이싱 프로브, 또는 카메라 근처에 추적 광선의 세밀한 캐시를 둔, 벽 밖으로 옮긴 프로브."
 
-#. machine-translated
-msgid "Ray-traced sun shadows near the camera, sharp at contact and soft with distance; soft cascades further away. Needs ray tracing."
-msgstr "카메라 근처의 레이 트레이싱 태양 그림자: 접촉부에서는 선명하고 거리에 따라 부드러워집니다. 먼 곳은 부드러운 캐스케이드. 레이 트레이싱이 필요합니다."
+msgid "Ray-traced sun shadows: sharp at contact, soft with distance. Needs ray tracing."
+msgstr "레이 트레이싱 태양 그림자: 접촉부에서는 선명하고 거리에 따라 부드러워집니다. 레이 트레이싱이 필요합니다."
 
 msgid "Rays gather the bounced light on each character instead of the probes'. Needs GTAO."
 msgstr "프로브 대신 광선이 각 캐릭터의 반사광을 모읍니다. GTAO가 필요합니다."
@@ -3049,18 +3063,14 @@ msgstr "소형 식생 범위"
 msgid "Small pits in the ground are filled and thin needles of ground standing above flat land are lowered, such as the pit near the Dead Workshop and some needles in the Crater. Off, the ground is exactly as the game's map file has it."
 msgstr "땅의 작은 구덩이를 메우고 평지 위로 솟은 가는 바늘 모양 지면을 낮춥니다. Dead Workshop 근처의 구덩이와 Crater의 바늘 일부 등입니다. 끄면 지면이 게임의 지도 파일 그대로입니다."
 
-msgid "Smooth the outline of hills and crests against the sky."
-msgstr "하늘을 배경으로 한 언덕과 능선의 윤곽을 매끄럽게 합니다."
-
 msgid "Smooths edges and upscales the render. Active: {1}"
 msgstr "가장자리를 부드럽게 하고 렌더링을 확대합니다. 활성: {1}"
 
 msgid "Sneak attack"
 msgstr "기습 공격"
 
-#. machine-translated
-msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel near the camera, as sharp as the caster is close, grass shadows too, and soft cascades further away (needs ray tracing, turns on indirect light)."
-msgstr "지평선까지 이어지는 부드러운 캐스케이드 맵, 또는 카메라 근처 각 픽셀에서 태양으로 가는 광선: 드리우는 물체가 가까울수록 선명하고 풀 그림자도 생기며, 먼 곳은 부드러운 캐스케이드(레이 트레이싱 필요, 간접광 켬)."
+msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel: as sharp as the caster is close, grass shadows too (needs ray tracing)."
+msgstr "지평선까지 이어지는 부드러운 캐스케이드 맵, 또는 각 픽셀에서 태양으로 가는 광선: 드리우는 물체가 가까울수록 선명하고 풀 그림자도 생깁니다(레이 트레이싱 필요)."
 
 msgid "Soft cascades"
 msgstr "부드러운 캐스케이드"
@@ -3245,9 +3255,6 @@ msgstr "지형 디테일: 오차 px(작을수록 세밀함)"
 msgid "Terrain material distance"
 msgstr "지형 재질 거리"
 
-msgid "Terrain outline refinement (tessellation)"
-msgstr "지형 윤곽 세분화(테셀레이션)"
-
 msgid "Terrain relief"
 msgstr "지형 기복"
 
@@ -3335,9 +3342,8 @@ msgstr "두 번째 속도 버튼(화살표 두 개)과 그 키의 게임 속도(
 msgid "The game speed of the third speed button (three arrows) and its key (the game: 5x). High speeds need a fast processor; when it cannot keep up the game runs slower than chosen."
 msgstr "세 번째 속도 버튼(화살표 세 개)과 그 키의 게임 속도(게임: 5x). 빠른 속도에는 빠른 프로세서가 필요하며, 따라가지 못하면 게임이 고른 속도보다 느리게 진행됩니다."
 
-#. machine-translated
-msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced near and soft cascades further away (needs ray tracing and turns on global illumination)."
-msgstr "게임의 캐스케이드, 지평선까지 닿는 Meitou의 부드러운 캐스케이드, 또는 가까이는 레이 트레이싱이고 멀리는 부드러운 캐스케이드(레이 트레이싱이 필요하며 전역 조명을 켭니다)."
+msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced shadows (need ray tracing)."
+msgstr "게임의 캐스케이드, 지평선까지 닿는 Meitou의 부드러운 캐스케이드, 또는 레이 트레이싱 그림자(레이 트레이싱이 필요합니다)."
 
 msgid "The green marker on the camera's pivot while you turn it (the game: on)."
 msgstr "카메라를 돌리는 동안 회전축에 표시되는 초록 마커(게임: 켬)."
@@ -3414,12 +3420,12 @@ msgstr "전체 화면에서 장면을 렌더링하는 크기로, 최근접 픽�
 msgid "The sky's light in shade, at night and indoors."
 msgstr "그늘, 밤, 실내에서의 하늘빛."
 
-#. machine-translated
-msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced near the camera. The lamps' shadows are inside."
-msgstr "태양 그림자: 끔, 게임의 캐스케이드, 또는 Meitou의 그림자(지평선까지 닿는 부드러운 그림자나 카메라 근처의 레이 트레이싱). 램프 그림자는 실내에 있습니다."
+msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced. The lamps' shadows are inside."
+msgstr "태양 그림자: 끔, 게임의 캐스케이드, 또는 Meitou의 그림자(지평선까지 닿는 부드러운 그림자나 레이 트레이싱). 램프 그림자는 실내에 있습니다."
 
-msgid "The unit of the run speed in the character's information panel (the game: mph)."
-msgstr "캐릭터 정보 패널의 달리기 속도 단위(게임: mph)."
+#. machine-translated
+msgid "The unit of the run speed in the character's information panel, and with it of weapon ranges and bolt speeds: yards and ft/s with mph, metres and m/s with km/h (the game: mph, the weapons metric)."
+msgstr "캐릭터 정보 패널의 달리기 속도 단위이며, 무기 사거리와 볼트 속도 단위도 이를 따릅니다: mph는 야드와 ft/s, km/h는 미터와 m/s(게임: mph, 무기는 미터법)."
 
 msgid "The wind's sound ends when the wind dies down. The game asks for a stop sound that does not exist, so once the wind has blown it never goes quiet."
 msgstr "바람이 잦아들면 바람 소리도 끝납니다. 게임은 존재하지 않는 정지 소리를 요청하므로, 한 번 바람이 불면 결코 조용해지지 않습니다."
@@ -3490,11 +3496,11 @@ msgstr "마을이 일과를 지킴"
 msgid "Townspeople you come back to after an hour or more are where their day puts them: in bed at night, at the counter, at their posts and seats. In the game they are where they stood when you left."
 msgstr "한 시간 이상 지나 돌아오면 마을 사람들은 하루 일과에 맞는 곳에 있습니다. 밤에는 침대에, 카운터에, 자기 자리와 좌석에. 게임에서는 떠날 때 서 있던 곳에 그대로 있습니다."
 
+msgid "Traced (ray tracing)"
+msgstr "트레이스(레이 트레이싱)"
+
 msgid "Traced grass shadows"
 msgstr "레이 트레이싱 풀 그림자"
-
-msgid "Traced near, cascades far"
-msgstr "가까이는 레이 트레이싱, 멀리는 캐스케이드"
 
 msgid "Traced sun shadows"
 msgstr "레이 트레이싱 태양 그림자"
@@ -3983,9 +3989,6 @@ msgstr "luckyren 모드"
 msgid "metal textures"
 msgstr "금속 텍스처"
 
-msgid "near, cascades far"
-msgstr "가까이, 멀리는 캐스케이드"
-
 msgid "night only"
 msgstr "밤에만"
 
@@ -4139,9 +4142,8 @@ msgstr "게임의 아지랑이는 더운 날씨에 먼 물체를 몇 픽셀씩 �
 msgid "the game's shadows stop at the cascades' resolution, so small objects float; Meitou adds short sun shadows from the depth, at full resolution, with no noise, on characters too (armour plates, straps, feet on the ground). Off by default: what the screen does not show casts nothing; for the cascades, the Traced sun shadows hold theirs"
 msgstr "게임의 그림자는 캐스케이드 해상도에서 멈추므로 작은 물체가 떠 보입니다. Meitou는 깊이로부터 짧은 태양 그림자를 전체 해상도로, 노이즈 없이 더하며 캐릭터에도 적용합니다(장갑판, 끈, 땅에 닿은 발). 기본값은 끔: 화면에 보이지 않는 것은 그림자를 드리우지 않습니다. 캐스케이드의 경우, 레이 트레이싱 태양 그림자가 자체 그림자를 유지합니다"
 
-#. machine-translated
-msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel near the camera, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground; soft cascades take over further away (needs a GPU with ray tracing and Indirect light; off by default)"
-msgstr "게임의 태양 그림자는 캐스케이드 맵에서 나오며 텍셀에 따라 부드럽거나 각지게 됩니다. Meitou는 카메라 근처에서 빛을 받는 각 픽셀로부터 태양을 향해 광선을 추적하고, 태양의 실제 크기로 부드럽게 하며, 매 프레임 같게 유지합니다. 그림자는 드리우는 물체에 가까울수록 선명하고, 캐릭터는 자기 자신에게 정확히 그림자를 드리우며, 풀은 지면에 그림자를 드리웁니다. 먼 곳은 부드러운 캐스케이드가 이어받습니다(레이 트레이싱 GPU와 간접광 필요. 기본값은 끔)"
+msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel at every distance, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground (needs a GPU with ray tracing and Indirect light; off by default)"
+msgstr "게임의 태양 그림자는 캐스케이드 맵에서 나오며 텍셀에 따라 부드럽거나 각지게 됩니다. Meitou는 모든 거리에서 빛을 받는 각 픽셀로부터 태양을 향해 광선을 추적하고, 태양의 실제 크기로 부드럽게 하며, 매 프레임 같게 유지합니다. 그림자는 드리우는 물체에 가까울수록 선명하고, 캐릭터는 자기 자신에게 정확히 그림자를 드리우며, 풀은 지면에 그림자를 드리웁니다(레이 트레이싱 GPU와 간접광 필요. 기본값은 끔)"
 
 msgid "the game's water is a flat plane with scrolled normal maps; Meitou adds wind-driven waves, breakers that roll in along the depth, break into foam and run up the beach, and foam on the crests (visual only: the water stays at its height for the game)"
 msgstr "게임의 물은 노멀 맵을 스크롤하는 평평한 면입니다. Meitou는 바람에 밀리는 파도, 깊이를 따라 밀려와 거품으로 부서지며 해변을 타고 오르는 쇄파, 파도 마루의 거품을 더합니다(시각 효과만: 게임에서 물의 높이는 그대로입니다)"
@@ -4631,12 +4633,12 @@ msgid "Faithful, as in the game: to talk or trade with a shopkeeper behind a cou
 msgstr "원작(게임과 동일): 카운터 뒤의 상인과 대화하거나 거래하려면 캐릭터가 종종 카운터를 돌아 상인 뒤에 섭니다. Meitou: 카운터의 손님 쪽에서도 상인에게 닿을 수 있습니다."
 
 #. machine-translated
-msgid "its multipliers are now Squad XP in the Advanced settings (open it for each skill's own) and Show Squad XP"
-msgstr "해당 배수는 이제 고급 설정의 분대 XP(각 기술별 배수는 펼쳐서 확인)와 분대 XP 표시로 옮겨졌습니다"
+msgid "its multipliers are now Squad XP in the Advanced settings (open it for each skill's own)"
+msgstr "해당 배수는 이제 고급 설정의 분대 XP(각 기술별 배수는 펼쳐서 확인)로 옮겨졌습니다"
 
 #. machine-translated
-msgid "its per-skill multipliers are now under Squad XP in the Advanced settings, and its XP label is Show Squad XP"
-msgstr "기술별 배수는 이제 고급 설정의 분대 XP 아래에 있으며, XP 표시는 분대 XP 표시입니다"
+msgid "its per-skill multipliers are now under Squad XP in the Advanced settings"
+msgstr "기술별 배수는 이제 고급 설정의 분대 XP 아래에 있습니다"
 
 #. machine-translated
 msgid "How fast your characters and the rest of your faction learn: every skill and stat gain is multiplied by this (the game: 1x). 0 stops it. Click the number to type an exact value. A training dummy still stops at its level. Open it to give single skills their own multiplier."
@@ -4645,14 +4647,6 @@ msgstr "당신의 캐릭터와 나머지 세력원이 배우는 속도: 모든 �
 #. machine-translated
 msgid "This skill's own multiplier for your faction, in place of Squad XP. At the far left (Squad XP) it follows Squad XP."
 msgstr "분대 XP 대신 당신의 세력에 적용되는 이 기술만의 배수. 맨 왼쪽(분대 XP)에서는 분대 XP를 따릅니다."
-
-#. machine-translated
-msgid "Show Squad XP"
-msgstr "분대 XP 표시"
-
-#. machine-translated
-msgid "Shows the Squad XP multiplier (\"XP x10\") at the top left of the screen during play."
-msgstr "플레이 중 화면 왼쪽 위에 분대 XP 배수(\"XP x10\")를 표시합니다."
 
 #. machine-translated
 msgid "STRENGTH"
@@ -6573,8 +6567,8 @@ msgid "Builders fetch all they need"
 msgstr "건설자가 필요한 만큼 모두 가져옴"
 
 #. machine-translated
-msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
-msgstr "창고에서 자재를 가져오는 건설자는 건물에 아직 필요한 양 중 들 수 있는 만큼 모두 가져갑니다. 게임에서는 한 번에 두 개씩만 가져가므로 철판이나 작물 두 개마다 창고를 오갑니다."
+msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
+msgstr "창고에서 자재를 가져오는 건설자는 건물에 아직 필요한 양 중 들 수 있는 만큼 모두 가져가 한 번에 넘겨줍니다. 게임에서는 한 번에 두 개씩만 가져가므로 철판이나 작물 두 개마다 창고를 오갑니다."
 
 #. machine-translated
 msgid "Building window above the information panel"
@@ -6802,3 +6796,69 @@ msgstr "게임으로 모니터를 채웁니다."
 #. machine-translated
 msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
 msgstr "테두리 없는 창 대신 모니터를 게임 자체 해상도(게임 내 디스플레이 설정)로 바꿉니다. 테두리 없음이 제대로 동작하지 않을 때 사용하세요."
+
+#. machine-translated
+msgid "{1}yd"
+msgstr "{1}야드"
+
+#. machine-translated
+msgid "{1,num} yd"
+msgstr "{1,num} 야드"
+
+#. machine-translated
+msgid "{1}ft/s"
+msgstr "{1}피트/초"
+
+msgid "Animal bodyguards keep following"
+msgstr "경호하는 동물이 계속 따라감"
+
+msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
+msgstr "누군가를 경호하도록 한 동물은 작업을 꺼도 사람처럼 계속 따라갑니다. 게임에서는 작업을 다시 켤 때까지 따라가지 않습니다."
+
+msgid "Talk past ambient speech"
+msgstr "주변 대사 중에도 대화하기"
+
+msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
+msgstr "주변 인물이 상대에게 대사를 말하고 있는 동안에도 말을 걸 수 있습니다. 게임에서는 말하는 사람이 끝낼 때까지 대화를 클릭해도 아무 일도 일어나지 않습니다."
+
+msgid "Steady slave hunger"
+msgstr "노예 배고픔 수치 안정화"
+
+msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
+msgstr "배고픔 100의 노예나 200의 죄수처럼 게임이 자동으로 먹이를 주는 캐릭터가 매 틱마다 기준 아래로 살짝 떨어졌다가 되돌아오는 대신 그 수치를 유지합니다. 게임에서는 노예의 상태가 굶주림과 배고픔 또는 부상 사이에서 깜빡입니다."
+
+msgid "Formation drag"
+msgstr "대형 드래그"
+
+msgid "Advanced squad formations"
+msgstr "분대별 대형"
+
+msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
+msgstr "캐릭터를 두 명 이상 선택한 채 트인 땅에서 오른쪽 마우스 버튼을 누르고 끌면, 그린 선을 따라 늘어서고, 길게 끌수록 간격이 넓어지며, 도착하면 앞쪽을 향합니다. 놓기 전에 왼쪽 클릭하면 취소됩니다. 각 분대는 리더를 따라가는 동안에도 그 간격을 유지하며, 불러온 뒤에도 유지됩니다. 그냥 오른쪽 클릭은 게임처럼 이동입니다."
+
+msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
+msgstr "분대 탭의 각 분대 칸에 대형 선택(횡대, 방진, 원진, 쐐기, 종대)과 리더를 혼자 앞에 세우는 체크 상자가 생기며, 그 분대를 끌 때와 리더를 따라갈 때 쓰입니다. AI 탭에서 모든 분대에 정하는 대형 대신입니다. 대형 드래그가 필요합니다. 끄면 모든 분대가 횡대로 끌립니다."
+
+msgid "FORMATION: {1}"
+msgstr "대형: {1}"
+
+msgid "LINE"
+msgstr "횡대"
+
+msgid "BOX"
+msgstr "방진"
+
+msgid "CIRCLE"
+msgstr "원진"
+
+msgid "WEDGE"
+msgstr "쐐기"
+
+msgid "COLUMN"
+msgstr "종대"
+
+msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
+msgstr "이 분대를 오른쪽 드래그할 때와 리더를 따라갈 때의 대형입니다. 클릭해서 고릅니다."
+
+msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
+msgstr "리더 앞장: 분대가 리더를 따라갈 때 리더가 혼자 앞서 걷고 대형은 그 뒤를 따라갑니다."

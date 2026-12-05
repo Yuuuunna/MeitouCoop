@@ -364,8 +364,8 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         if (item is null) return;
         ref readonly var hot = ref world.Characters.Next[slot];
         float side = limb is 0 or 2 ? -1 : 1, forward = limb < 2 ? 0.5f : -1.5f;
-        var right = new Vector3(MathF.Cos(hot.Yaw), 0, -MathF.Sin(hot.Yaw));
-        var ahead = new Vector3(MathF.Sin(hot.Yaw), 0, MathF.Cos(hot.Yaw));
+        var right = new Vector3(StrictMathF.Cos(hot.Yaw), 0, -StrictMathF.Sin(hot.Yaw));
+        var ahead = new Vector3(StrictMathF.Sin(hot.Yaw), 0, StrictMathF.Cos(hot.Yaw));
         float yaw = Rng.Float(Rng.Hash(world.Seed, (ulong)slot, RngPurpose.Loot, (ulong)world.Tick)) * MathF.Tau;
 
         var at = LimbSpot(world, hot.Position, right * (5 * side) + ahead * forward);
@@ -638,7 +638,10 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         foreach (var (zone, t) in _loadedUntil) if (t < now) (gone ??= []).Add(zone);
         if (gone is not null) foreach (var zone in gone) _loadedUntil.Remove(zone);
         var loaded = PublishReadyZones(world);
-        Buildings?.HoldZones(loaded);
+
+        // The requested zones, not only the loaded ones: the original keeps a building's collision while its zone is requested or loaded, and a
+        // requested zone's gather dropped to make room could be gathered again at each look and never load, its characters frozen (#1860).
+        Buildings?.HoldZones(_loadedUntil.Keys);
 
         // The original hides its Loading... panel once the load list is all loaded (FUN_140a0f820 state 5 to 0) or had nothing to load
         // (FUN_140a0f590).
@@ -920,7 +923,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// <summary>
     /// The original's <c>ZoneManager::checkForRepopulateTown</c> at a town's load (docs/game/factions-squads-towns.md "Town overrides"): not behind
     /// the loading screen, nor for a town of the player's faction, a town replaced whose new residents have not been made yet (the original's
-    /// <c>updatedTownOverrides</c>) answers yes again without looking; else, not for a town a code mod holds (<see cref="HoldTown"/>), the winning
+    /// <c>updatedTownOverrides</c>) answers yes again without looking; else, not for a town held (<see cref="Held"/>), the winning
     /// <c>override town</c> (<see cref="TownOverrides.Choose"/>) takes the town's place (<see cref="ApplyVersion"/>). Either way its zone is reset
     /// (<see cref="ResetZone"/>). A change made away from a load (<see cref="SiteState.SwitchedAway"/>), and in Meitou mode
     /// (<see cref="OffscreenOverrides"/>) any pending change, is made behind the loading screen and for the player's town too. Whether the town is
@@ -936,7 +939,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
             return true;
         }
 
-        if (gated || _overrides.IsHeld(site.Index)) return false;
+        if (gated || Held(site.Index)) return false;
         if (_overrides.Choose(site, States) is not { } best) return false;
 
         ApplyVersion(world, site, best, offscreen: false);
@@ -1226,8 +1229,14 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         if ((uint)site >= (uint)_data.Sites.Count || _loadingScreen || _states[site].Status != SiteStatus.Unloaded) return false;
         if (_active.Contains(_data.Sites[site].Zone)) return false;
 
-        return byMod || (!_overrides.IsHeld(site) && !PlayersTown(world, _data.Sites[site]));
+        return byMod || (!Held(site) && !PlayersTown(world, _data.Sites[site]));
     }
+
+    /// <summary>
+    /// Whether no override check may switch the town: a code mod holds it (<see cref="HoldTown"/>), or it stands in for a saved version the data
+    /// lacks (<see cref="TownSite.UnknownReplacement"/>, a removed mod's), kept unchanged for that mod's return.
+    /// </summary>
+    bool Held(int site) => _overrides.IsHeld(site) || _data.Sites[site].UnknownReplacement is not null;
 
     /// <summary>
     /// The off-screen look, after the zones' loads (<see cref="PopulationSettings.OffscreenOverrides"/>): in Meitou mode, each switchable town
@@ -1394,6 +1403,8 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
                 Stored = stored,
                 Regenerate = refresh,
                 IntactFlag = squad.Ai?.Intact ?? true,
+                CanRegenerate = !squad.SlaveCreated,
+                SlaveCreated = squad.SlaveCreated,
                 BaseTown = TownIdOf(_data.Sites[site]),
             });
         }
@@ -1437,6 +1448,8 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
             Package = stored.Package,
             Stored = stored,
             IntactFlag = squad.Ai?.Intact ?? true,
+            CanRegenerate = !squad.SlaveCreated,
+            SlaveCreated = squad.SlaveCreated,
             State = PlatoonState.Loaded,
             SquadId = squad.Id,
             BaseTown = TownIdOf(_data.Sites[site]),
@@ -1677,7 +1690,95 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// squad. Each obeys the owner squad (job 187: its Slave AI Goals, <see cref="CharacterCold.SlaveMaster"/>), even when its template lists no AI
     /// package (the AI runs such a squad of slaves, #938).
     /// </summary>
-    void MakeSlaves(World world, BuiltSquad owner, Squad squad, TownSite site, float radius, SiteState state)
+    void MakeSlaves(World world, BuiltSquad owner, Squad squad, TownSite site, float radius, SiteState state) =>
+        SpawnSlaveSquads(world, owner, squad, site, radius, withPlatoon: false, pinned: false, wild: false,
+            onCreated: (slaves, _) => state.Squads.Add(slaves.Id));
+
+    /// <summary>
+    /// Spawns each <c>slaves</c> squad of a platoon-backed squad (<c>FinishRoamer</c>, <c>RenewRoamer</c>, <c>Regenerate</c>,
+    /// <c>MakeUnmade</c>, and their wild counterparts; <c>FUN_140583a10</c>): into its loaded wild site when the owner is a site's
+    /// wild platoon, else each in a platoon of its own with <c>canref</c> false and its owner's persistence and pinning.
+    /// </summary>
+    void MakeSlavesForPlatoon(World world, BuiltSquad owner, Squad squad, Platoon master, TownSite? site, float radius,
+        Vector2? wildCentre = null, float wildRadius = 0, TownData? nest = null, int wildSite = -1)
+    {
+        if (owner.Plan.Slaves.Count == 0) return;
+        if (owner.Home is not null && master.Origin >= 0) world.Fixtures.RegisterSite(world, _data, master.Origin);
+        if (master.Wild && wildSite >= 0 && _wildSites is not null && wildSite < _wildSites.Count && _wildStates is not null
+            && _wildStates[wildSite].Status != SiteStatus.Unloaded)
+        {
+            var centre = wildCentre ?? new Vector2(squad.Position.X, squad.Position.Z);
+            MakeSlavesWild(world, owner, squad, _wildSites[wildSite], centre, wildRadius, _wildStates[wildSite]);
+            return;
+        }
+
+        SpawnSlaveSquads(world, owner, squad, site, radius, withPlatoon: true, pinned: master.Pinned, wild: master.Wild,
+            onCreated: (slaves, plan) => RegisterSlavePlatoon(world, slaves, plan, master, site, wildCentre, wildRadius, nest, wildSite));
+    }
+
+    /// <summary>
+    /// Spawns each <c>slaves</c> squad of a wild site's squad (<c>SpawnWildSquad</c>), homed with its site and tracked for
+    /// unloading and saves.
+    /// </summary>
+    void MakeSlavesWild(World world, BuiltSquad owner, Squad squad, WildSite site, Vector2 centre, float homeRadius, SiteState state) =>
+        SpawnSlaveSquads(world, owner, squad, null, 0, withPlatoon: false, pinned: false, wild: false, onCreated: (slaves, _) =>
+        {
+            slaves.HomeRadius = homeRadius;
+            if (site.Kind == WildKind.Nest)
+            {
+                slaves.HomeCentre = centre;
+                BindNest(slaves, site.Nest, site.Index);
+            }
+
+            state.Squads.Add(slaves.Id);
+        });
+
+    /// <summary>
+    /// Registers a <see cref="Platoon"/> for a newly spawned <c>slaves</c> squad (<see cref="MakeSlavesForPlatoon"/>), keeping the
+    /// owner's persistence, pinning and base town and disabling pool regeneration (<c>canref</c> false).
+    /// </summary>
+    void RegisterSlavePlatoon(World world, Squad slaves, SquadPlan plan, Platoon master, TownSite? site, Vector2? wildCentre,
+        float wildRadius, TownData? nest, int wildSite)
+    {
+        if (wildCentre is { } centre)
+        {
+            slaves.HomeCentre = centre;
+            slaves.HomeRadius = wildRadius;
+            BindNest(slaves, nest, wildSite);
+        }
+
+        if (site is not null) MoveOutOfPlayerWalls(world, slaves);
+        var (package, job) = Ai.PlatoonJobs.For(_data.Ai, plan.Template, _data.FactionId(slaves.Faction));
+        world.Platoons.Add(new Platoon
+        {
+            Id = slaves.PlatoonId,
+            Origin = master.Origin,
+            TemplateId = slaves.TemplateId,
+            Faction = slaves.Faction,
+            Key = Rng.Mix(master.Key ^ (ulong)slaves.Id ^ SeedSalts.SlaveSquad),
+            Size = slaves.Members.Count,
+            Position = new Vector2(slaves.Position.X, slaves.Position.Z),
+            Package = package?.Id,
+            Job = job,
+            State = PlatoonState.Loaded,
+            SquadId = slaves.Id,
+            Persistent = PersistentPlatoon(master),
+            CanRegenerate = false,
+            SlaveCreated = true,
+            MasterPlatoon = master.Pinned || master.Origin < 0 ? -1 : master.Id,
+            ModSpawned = master.ModSpawned,
+            BaseTown = master.BaseTown ?? (site is not null ? TownIdOf(site) : null),
+            Stored = master.Pinned ? new StoredSquad { Name = slaves.Name, Pinned = true } : null,
+        });
+    }
+
+    /// <summary>
+    /// Shared <c>slaves</c> squad builder: spawns each non-empty planned slave squad at <paramref name="owner"/>'s spot, enslaves,
+    /// shaves and chains its members, cages them into any free cages of <paramref name="owner"/>'s home, and invokes
+    /// <paramref name="onCreated"/>.
+    /// </summary>
+    void SpawnSlaveSquads(World world, BuiltSquad owner, Squad squad, TownSite? site, float radius, bool withPlatoon, bool pinned,
+        bool wild, Action<Squad, SquadPlan> onCreated)
     {
         if (owner.Plan.Slaves.Count == 0) return;
         var table = world.Characters;
@@ -1698,14 +1799,21 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
                 members.Add(new BuiltMember(m, look));
             }
 
-            var slaves = SpawnSquad(world, new BuiltSquad(plan with { Slaves = [] }, owner.Position, faction, members, owner.NearY), site, radius);
-            state.Squads.Add(slaves.Id);
+            int platoonId = withPlatoon ? world.Platoons.NextId() : -1;
+            var slaveBuilt = new BuiltSquad(plan with { Slaves = [] }, owner.Position, faction, members, owner.NearY)
+            {
+                Grounded = owner.Grounded,
+            };
+            var slaves = SpawnSquad(world, slaveBuilt, site, radius, platoonId: platoonId, pinned: pinned, wild: wild);
+            slaves.SlaveCreated = true;
+            onCreated(slaves, plan);
             foreach (var id in slaves.Members)
             {
                 if (table.Cold(id.Slot) is not { } c) continue;
 
                 // Every member, the leader too, gets member type 4 after the recursive squad is made (FUN_140583a10); the squad's leader pointer stays.
                 (c.SlaveState, c.SlaveOwner, c.SlaveMaster, c.Role) = (1, squad.Faction, squad.Id, (int)SquadRole.Slave);
+                ObedientSlave.StateChanged(world, c, 1);
 
                 // Then shaven and chained (FUN_140583a10: shaveHead, setChainedMode), so the owner's watchers see a processed slave and leave it
                 // be (#356).

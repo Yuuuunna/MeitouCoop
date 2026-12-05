@@ -70,6 +70,7 @@ public static class CommandProtocol
         [59] = typeof(SquadAiCommand),
         [60] = typeof(SetSquadAutonomy),
         [61] = typeof(SetSquadHome),
+        [62] = typeof(SquadShapeCommand),
         [70] = typeof(PutInMachine),
         [71] = typeof(TakeFromMachine),
         [72] = typeof(QueueCraft),
@@ -183,6 +184,7 @@ public static class CommandProtocol
         result.Converters.Add(new FiniteSingle());
         result.Converters.Add(new KnownEnums());
         result.Converters.Add(new CommandAppearanceJson());
+        result.Converters.Add(new CharacterMaps());
         return result;
     }
 
@@ -274,7 +276,22 @@ public static class CommandProtocol
                 throw new InvalidDataException("Invalid shown machine sites.");
             case MoveOrder move:
                 Position(move.Target);
+                if (move.Points is { } points)
+                {
+                    if (points.Count > 256 || points.Keys.Any(k => k.IsNone || k.Slot < 0 || k.Generation < 0 || move.Characters.Count > 0 && !move.Characters.Contains(k)))
+                        throw new InvalidDataException("Invalid formation move points.");
+                    foreach (var point in points.Values)
+                        Position(point);
+                }
+                if (move.Facings is { } facings && (facings.Count > 256
+                    || facings.Any(p => p.Key.IsNone || p.Key.Slot < 0 || p.Key.Generation < 0 || !float.IsFinite(p.Value)
+                        || move.Characters.Count > 0 && !move.Characters.Contains(p.Key))))
+                {
+                    throw new InvalidDataException("Invalid formation move facings.");
+                }
                 break;
+            case SquadShapeCommand shape when shape.Squad < 0 || shape.Gap is { } gap && (!float.IsFinite(gap) || gap < 0 || gap > 10000):
+                throw new InvalidDataException("Invalid squad shape command.");
             case NewSquadCommand squad:
                 Position(squad.At);
                 break;
@@ -384,6 +401,37 @@ public static class CommandProtocol
         {
             Validate(value);
             JsonSerializer.Serialize(writer, value);
+        }
+    }
+
+    sealed record CharacterEntry<T>(CharacterId Character, T Value);
+    sealed class CharacterMaps : JsonConverterFactory
+    {
+        public override bool CanConvert(Type type) =>
+            type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>) && type.GetGenericArguments()[0] == typeof(CharacterId);
+        public override JsonConverter CreateConverter(Type type, JsonSerializerOptions options) =>
+            (JsonConverter)Activator.CreateInstance(typeof(CharacterMap<>).MakeGenericType(type.GetGenericArguments()[1]))!;
+    }
+
+    sealed class CharacterMap<T> : JsonConverter<IReadOnlyDictionary<CharacterId, T>>
+    {
+        public override IReadOnlyDictionary<CharacterId, T> Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            var entries = JsonSerializer.Deserialize<CharacterEntry<T>[]>(ref reader, options) ?? throw new JsonException("Missing character map.");
+            if (entries.Length > 256)
+                throw new JsonException("Oversized character map.");
+            var result = new Dictionary<CharacterId, T>(entries.Length);
+            foreach (var entry in entries)
+                if (entry is null || entry.Character.Slot < 0 || entry.Character.Generation < 0 || entry.Value is null || !result.TryAdd(entry.Character, entry.Value))
+                    throw new JsonException("Invalid or duplicate character map entry.");
+            return result;
+        }
+
+        public override void Write(Utf8JsonWriter writer, IReadOnlyDictionary<CharacterId, T> value, JsonSerializerOptions options)
+        {
+            if (value.Count > 256 || value.Any(p => p.Key.Slot < 0 || p.Key.Generation < 0 || p.Value is null))
+                throw new JsonException("Invalid character map entry.");
+            JsonSerializer.Serialize(writer, value.OrderBy(p => p.Key.Slot).ThenBy(p => p.Key.Generation).Select(p => new CharacterEntry<T>(p.Key, p.Value)).ToArray(), options);
         }
     }
 

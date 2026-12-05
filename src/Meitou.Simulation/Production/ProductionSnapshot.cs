@@ -204,8 +204,8 @@ public sealed record CraftOptionView(string Key, string Name, CraftKind Kind, in
     public float FabricsCost { get; init; } = -1;
 
     /// <summary>
-    /// Whether the ITEMS list shows the row: false for a weapon of a model the original's list leaves out (<c>FUN_1402bbd20</c>, see
-    /// <c>ProductionSystem.ListedModels</c>). Such an option is still published, so a queued craft of it keeps its description.
+    /// Whether the ITEMS list shows the row. The item must be researched and a weapon's model must be one the bench lists
+    /// (<c>FUN_1402bbd20</c>, see <c>ProductionSystem.ListedModels</c>). A hidden option still supplies its queued craft's description.
     /// </summary>
     public bool Listed { get; init; } = true;
 }
@@ -614,6 +614,10 @@ public readonly record struct ResearchOption(string Id, string Name, string Cate
     /// </summary>
     public IReadOnlyList<(string Name, bool Finished, bool Queued)> Requirements { get; init; } = [];
     /// <summary>
+    /// At least one requirement is neither finished nor in the queue (<c>FUN_1408359e0</c>, <b>Verified</b>): the row is red and cannot be queued.
+    /// </summary>
+    public bool RequirementsUnmet { get; init; }
+    /// <summary>
     /// The records it unlocks by name, with their <see cref="Meitou.Data.Gameplay.Construction.ResearchData.UnlockFields"/> field.
     /// </summary>
     public IReadOnlyList<(string Field, string Name)> Unlocks { get; init; } = [];
@@ -665,4 +669,12 @@ public sealed record OutpostSnapshot(int Number, string Name, System.Numerics.Ve
     /// Whether it is a placed town's twin (<see cref="Construction.PlayerTown.Twin"/>), which the world map shows as that town, not as an outpost.
     /// </summary>
     public bool Twin { get; init; }
+    /// <summary>
+    /// Its town level (Town +0x388, <see cref="Population.PopulationSystem.TownLevel"/>), which picks its world map marker.
+    /// </summary>
+    public int Level { get; init; }
+    /// <summary>
+    /// The placed town a twin stands for (its site index), -1 for an outpost the player built.
+    /// </summary>
+    public int Site { get; init; } = -1;
 }

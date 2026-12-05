@@ -65,18 +65,6 @@ public static class GroundRelief
     public static float ParallaxScale { get; set; } = 1;
 
     /// <summary>
-    /// The terrain's outline refinement (docs/render-terrain.md, "Refinement"): every main-view patch is tessellated, an edge split where the terrain
-    /// leaves it by more than this many pixels and the new points put on the terrain, so crests stay smooth over a coarse mesh; 0 off (the Tab
-    /// panel's toggle). Needs tessellation. Off by default (on from the Ultra preset): about 0.5 ms of GPU time for crests a pixel or two apart.
-    /// </summary>
-    public static float RefinePixels { get; set; }
-
-    /// <summary>
-    /// <see cref="RefinePixels"/> when the refinement is on.
-    /// </summary>
-    public const float DefaultRefinePixels = 0.5f;
-
-    /// <summary>
     /// The root-mean-square slope every layer's relief is given at its tile's size (rise over run).
     /// </summary>
     public static float TargetSlope { get; set; } = 0.2f;
@@ -103,6 +91,40 @@ public static class GroundRelief
     /// The cliff layer's depth (and its cap) as a multiple of the ground's.
     /// </summary>
     public static float CliffScale { get; set; } = 1;
+
+    /// <summary>
+    /// Steep mountain and cliffside displacement depth in world units (1 unit = 10 cm; 0 disables extended steep-cliff relief). Active when
+    /// <see cref="DisplaceActive"/> is on (<c>--relief CliffDisplaceDepth=</c>).
+    /// </summary>
+    public static float CliffDisplaceDepth { get; set; } = 6;
+
+    /// <summary>
+    /// Where steep cliffside tessellation ends, in world units from the eye (full to 60 % of it; <c>--relief CliffDisplaceDistance=</c>).
+    /// </summary>
+    public static float CliffDisplaceDistance { get; set; } = 2400;
+
+    /// <summary>
+    /// Slope (<c>1 - normal.y</c>) where steep cliffside relief begins ramping in, reaching full weight 0.16 steeper
+    /// (<c>--relief CliffSlopeStart=</c>).
+    /// </summary>
+    public static float CliffSlopeStart { get; set; } = 0.22f;
+
+    /// <summary>
+    /// Segment density multiplier for steep cliffside tessellation edges (<c>--relief CliffDetail=</c>).
+    /// </summary>
+    public static float CliffDetail { get; set; } = 0.75f;
+
+    /// <summary>
+    /// Minimum vertical height span over patch side (<c>(high - low) / size</c>) needed to promote a terrain patch beyond
+    /// <see cref="TessellatedRadius"/> onto the tessellated cliffside path (<c>--relief CliffPatchRatio=</c>). Flat valley patches stay plain.
+    /// </summary>
+    public static float CliffPatchRatio { get; set; } = 0.04f;
+
+    /// <summary>
+    /// Silhouette refinement tolerance in pixels on steep cliff edges (0 disables;
+    /// <c>--relief CliffRidgeRefinePixels=</c>).
+    /// </summary>
+    public static float CliffRidgeRefinePixels { get; set; } = 0.85f;
 
     /// <summary>
     /// Biomes whose relief is scaled (BIOMES string id, so a translation mod keeps it; the rest 1): ground and cliff depth times this. ForestLand,
@@ -140,9 +162,9 @@ public static class GroundRelief
     public const float Tilt = 0.5f;
 
     /// <summary>
-    /// Patches within this horizontal distance of the eye are drawn tessellated: just beyond the end of the displacement (all with the refinement).
+    /// Patches within this horizontal distance of the eye are drawn tessellated: just beyond the end of the displacement.
     /// </summary>
-    public static float TessellatedRadius => RefinePixels > 0 ? float.MaxValue : DisplaceDistance + 10;
+    public static float TessellatedRadius => DisplaceDistance + 10;
 
     /// <summary>
     /// The texture field of the terrain sandbox (the game's and the viewer's <c>--terrain-sandbox</c>): the centre of a square of tiles, one per

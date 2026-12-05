@@ -466,7 +466,6 @@ static partial class WorldFrame
         GroundParallaxSwitch = "Ground parallax",
         GroundDisplaceSwitch = "Ground displacement (tessellation)",
         RockSmoothingSwitch = "Rock smoothing (tessellation)",
-        OutlineRefineSwitch = "Terrain outline refinement (tessellation)",
 
         // The simple terrain material for weak GPUs (TerrainSimpleShading), on at Low.
         SimpleTerrainSwitch = "Simple terrain shading";
@@ -631,10 +630,10 @@ static partial class WorldFrame
     }
 
     /// <summary>
-    /// Sun shadows (Off / Faithful cascades / Meitou cascades / Traced near, cascades far), ambient occlusion (Off / SSAO / GTAO) and
+    /// Sun shadows (Off / Faithful cascades / Meitou cascades / Traced), ambient occlusion (Off / SSAO / GTAO) and
     /// global illumination (Off / Probes / Probes + hybrid) as choices: each reads and writes the Faithful / Meitou switches and the shadow distance
-    /// it stands for, so a settings file of the switches still loads. Both settings panels have them (each where it has the switches). Traced needs
-    /// the indirect light (the rays use its scene), so choosing it turns the GI on, and the GI off leaves the cascades.
+    /// it stands for, so a settings file of the switches still loads. Both settings panels have them (each where it has the switches). Traced and the
+    /// indirect light are independent: either keeps the traced scene.
     /// </summary>
     internal static void AddChoiceSliders(List<Slider> sliders, List<Toggle> toggles, WorldGpu g)
     {
@@ -675,15 +674,14 @@ static partial class WorldFrame
     static int ChoiceIndex(float v) => (int)MathF.Round(v);
 
     /// <summary>
-    /// The <see cref="SunShadowsChoice"/> the switches stand for: 0 off, 1 Faithful cascades, 2 Meitou cascades, 3 traced near and cascades far.
+    /// The <see cref="SunShadowsChoice"/> the switches stand for: 0 off, 1 Faithful cascades, 2 Meitou cascades, 3 traced.
     /// </summary>
     static float SunShadowsMode(List<Toggle> toggles, ShadowPass shadow) =>
         ChoiceFromSwitches(SunShadowsChoice, label => ChoiceOn(toggles, label), shadow.Enabled);
 
     /// <summary>
     /// The value of the technique choice <paramref name="choice"/> the switches stand for (<paramref name="on"/>: a switch is on its Meitou side;
-    /// <paramref name="shadows"/>: the sun's shadows are drawn): sun shadows 0 off, 1 Faithful cascades, 2 Meitou cascades, 3 traced near and
-    /// cascades far; ambient occlusion 0 off, 1 SSAO, 2 GTAO; global illumination 0 off, 1 probes, 2 probes and hybrid.
+    /// <paramref name="shadows"/>: the sun's shadows are drawn): sun shadows 0 off, 1 Faithful cascades, 2 Meitou cascades, 3 traced; ambient occlusion 0 off, 1 SSAO, 2 GTAO; global illumination 0 off, 1 probes, 2 probes and hybrid.
     /// </summary>
     internal static float ChoiceFromSwitches(string choice, Func<string, bool> on, bool shadows) => choice switch
     {
@@ -700,8 +698,7 @@ static partial class WorldFrame
     };
 
     /// <summary>
-    /// Sets the switches and the shadow distance for the <see cref="SunShadowsChoice"/> <paramref name="mode"/>; an older settings file's 4 (its
-    /// traced near, cascades far, past the pure traced 3) is traced as 3 is.
+    /// Sets the switches and the shadow distance for the <see cref="SunShadowsChoice"/> <paramref name="mode"/>.
     /// </summary>
     static void SetSunShadowsMode(List<Toggle> toggles, ShadowPass shadow, Slider distance, int mode)
     {
@@ -722,7 +719,6 @@ static partial class WorldFrame
         }
 
         ChoiceSet(toggles, "Shadows", mode >= 2);
-        if (mode >= 3) ChoiceSet(toggles, "Indirect light", true);
     }
 
     /// <summary>
@@ -745,11 +741,10 @@ static partial class WorldFrame
     static float GiMode(List<Toggle> toggles) => ChoiceFromSwitches(GiChoice, label => ChoiceOn(toggles, label), shadows: true);
 
     /// <summary>
-    /// Sets the switches for the <see cref="GiChoice"/> <paramref name="mode"/>: off also leaves the traced sun.
+    /// Sets the switches for the <see cref="GiChoice"/> <paramref name="mode"/>.
     /// </summary>
     static void SetGiMode(List<Toggle> toggles, int mode)
     {
-        if (mode == 0) ChoiceSet(toggles, "Traced sun shadows", false);
         ChoiceSet(toggles, "Indirect light", mode > 0);
         ChoiceSet(toggles, "Hybrid GI", mode == 2);
     }
@@ -1155,7 +1150,7 @@ static partial class WorldFrame
     /// <summary>
     /// The Faithful / Meitou switches as checkboxes (ticked: Meitou), the F-key toggles' state (the displacement switch only where the device has
     /// tessellation shaders), then the optional effects: bloom (off in both looks, docs/render-post.md "Bloom"; a look preset may
-    /// turn it on), and with tessellation the rock smoothing and outline refinement.
+    /// turn it on), and with tessellation the rock smoothing.
     /// </summary>
     static List<Toggle> SettingsToggles(WorldGpu g, IReadOnlyList<Enhancement>? switches)
     {
@@ -1185,9 +1180,6 @@ static partial class WorldFrame
         {
             toggles.Add(new Toggle(RockSmoothingSwitch, () => RockSmoothing.TessellateActive, v => RockSmoothing.TessellateActive = v, Remaster: true,
                 OnOff: true));
-            toggles.Add(new Toggle(OutlineRefineSwitch, () => GroundRelief.RefinePixels > 0,
-                v => GroundRelief.RefinePixels = v ? GroundRelief.DefaultRefinePixels : 0,
-                Remaster: true, OnOff: true));
         }
         return toggles;
     }
@@ -1514,7 +1506,7 @@ static partial class WorldFrame
                 (_, worldToClip, planes, lodEye) => lo.DrawLandmarksDepth(worldToClip, lodEye, planes, render, gpu.Terrain))
             : (ShadowPass.LandmarkCasters?)null;
         shadow.CameraFlying = gpu.CameraFlying;
-        shadow.Traced = gpu.Traced;   // the rays take the sun, characters included (Gi.TracedCharacters), as far as the handoff
+        shadow.Traced = gpu.Traced;   // the rays take the sun, characters included (Gi.TracedCharacters)
         shadow.Render(view, light.SunDirection, casters.Draw, sunHeight, landmarks, casters.Prepare);
         shadow.CasterStats = casters.Stats();
     }

@@ -117,7 +117,7 @@ packet once, only when above 0 and not 1, and the weapon skill is read raw).
 
 ## Hunger, blood and parts
 
-**Verified** hunger thresholds: starts3, >=2 unpenalized, <2 penalized, <1 starving, <=0 death.
+**Verified** hunger thresholds: starts3, >=2 unpenalized, <2 penalized, <1 starving, <0 death ([Blood and KO](#blood-and-ko)).
 **Observed** (1.0.68 `FUN_140581770`, fresh-character factory): a squad template's `malnourished` flag sets an organic member's initial hunger to
 1.7 (170 on the HUD, constant `0x3fd9999a`), separately from its later free-food floor. `startoff- rebirth` (`1532935-rebirth.mod`) has the flag;
 The Slaves starts at 170. Changing between organic races in the creator keeps hunger; robots are reset to 3 (`FUN_14064e410`, `FUN_1405e9f40`).
@@ -158,7 +158,7 @@ NPCs never without a camera in legacy local worlds. **Observed** (implementation
 
 ### Part tick (`FUN_14064f5c0`, **Verified** decompile)
 
-In order, per part: the hit multiplier falls 0.01 a second while h >= 0 (reset to 1 below). Self healing (RACE `self healing`: in the base data only animal races and the robot spiders, no playable race, **Verified** merged data probe; conscious, alive,
+In order, per part: the hit multiplier, only while above 1, falls 0.01 a second while h >= 0 (no floor at 1) and is reset to 1 below; a part a blow left at 0 keeps 0 (**Verified**, `FUN_14064f5c0`). Self healing (RACE `self healing`: in the base data only animal races and the robot spiders, no playable race, **Verified** merged data probe; conscious, alive,
 h - s < M - b) adds 0.05 dt `heal rate mult` R 0.4 to b and skips degeneration that tick; otherwise, while h < M and h > -3M,
 h -= 0.05 dt `bodypart degeneration rate` ChanceOfDeath degMult D 1.2 with D = clamp(((M-h-b)100/M - 20)/70, 0, 1), quartered
 when h + b > 0; degMult lerps 1.7..0.03 by toughness and is 0 for a non-vital robotic part (robot race or limb replacement)
@@ -178,10 +178,14 @@ probe of the same fight gives 1.4 a game hour.
 Character state 1 (in something): degeneration 0 for every part. A BF_BED (6) scales the organic rate by the Building's
 +0x3c0 = `output rate` x the functionality's `production mult` x the research production multiplier (`FUN_140297b30`; base
 data: Bed 8, Camp Bed 4, Fish Bed 2, Old Bed 1); a BF_SKELETON_BED (25) the robotic rate and the repair rate by that value
-times a slot 0x368 of its slot-0x300 object (taken as 1). Blood recovers x `resting heal rate mult` only in
+times slot 0x368 of its slot-0x300 object: the factory (`FUN_14057cc70`) makes function 25 a `UseableStuff`, whose slot 0x300 is itself and 0x368
+`FUN_140296e00`, condition x power share ([buildings](buildings-production.md#construction-state)), so a damaged bed repairs slower and an unpowered
+one not at all (UWE's Prototype Skeleton Repair Bed has `output rate` 0.13, `power output` -3, #1997). Its draw is |`power output`| x occupants /
+`max operators` (`FUN_140299630`, +0x3e0 the occupant set's count), so only while someone lies in it. Blood recovers x `resting heal rate mult` only in
 state 1; hunger takes `bed hunger rate` in state 1 or KO or dead. State 2 (held in a cage) doubles the organic rate; a
 third x2 (both rates) needs a character slot 0x248 that returns 0 for `Character` and `CharacterHuman`.
-Meitou: `BodySystem.BedOf`, the bed fixture a character is held in (`BedSystem`) or an AI sleeps at.
+Meitou: `BodySystem.BedOf`, the bed fixture a character is held in (`BedSystem`) or an AI sleeps at; `RepairShare` the bed machine's
+`Health` x `Power` (1 for a town's placed bed, which has no machine).
 
 ### Blood and KO
 
@@ -204,8 +208,28 @@ word and the Toughness XP multiplier ([ui-screens.md](ui-screens.md#4-hud-mainba
 `KO mult` x 100 |h - s|/M + 50 x missing blood / capacity), k as in the [expression reference](#expression-reference). So a part n % below 0 adds
 k x (25 + 2.25 n) for the head, k x (25 + 1.25 n) for the chest or stomach, k x 0.5 n for a limb. In game (1.0.65, issue #134: whole body 20 at
 toughness 0/50/100; head, chest, stomach, arm, leg rows, two parts at once and missing blood, toughness 0/50/100) every reading fits within 0.02
-(0.2 for a part still sinking). Meitou: `MedicalState.KoTime`.
-Death: vital h-s<-M, blood<=-capacity or hunger<=0. Preserve KO/coma/death distinctions.
+(0.2 for a part still sinking). Meitou: `MedicalState.KoTime`. The blood term is not guarded (`divss` at `14064493f`): at capacity 0 it is 0 / 0, the
+timer NaN, and the next update's `timer > 0` test fails and writes 0 (`140652453`..`140652470`), so such a knock-out ends on that update (**Verified**,
+disassembly; Meitou: `KoTime` 0 at capacity 0).
+
+**Blood capacity** (`FUN_1406440a0`, **Verified** disassembly): `min blood` + (`max blood` - `min blood`) x strength x 0.01 x k x z (strength through
+stats slot 0x10, strength x scale, [stat getter](#the-stat-getter)), not clamped. The STATS reader `FUN_14064b6a0` copies each record float into
+CharStats unclamped (`strength` straight into `+0x80`; the function has no float compare, min or max), so a negative stat lowers the capacity below
+`min blood`: at strength -100 the 75 / 150 races (Greenlander, Flayed) have 0, Scorchlander (x0.9 strength) 7.5, Shek (x1.1) -7.5, and races of equal
+min and max (Hive 50) keep theirs. Meitou: `MedicalState.BloodCapacity`.
+
+**Death** (`FUN_140652000` after the bleeding step, **Verified** disassembly at `14065247e`..`140652490`): blood < -capacity or hunger < 0, both
+strict; a vital part with h-s<-M also kills. So at capacity 0 a body lives on at blood 0 (the bleeding step holds blood at the capacity, and a blood
+KO needs blood below 0), and any blood lost then kills on the next update; at a negative capacity the clamp itself puts blood below -capacity and the
+first update kills. The death message (`FUN_1407a6200`) tests blood <= -capacity, then hunger <= 0. Meitou: `CheckBlood` (also run after a blow,
+so a blow's blood loss kills there a tick before the original's next update), `Tick`, `SquadManagement.DeathMessage`. Preserve KO/coma/death distinctions.
+**Observed** in Meitou: the start "Inside Peeler Machine" (Workshop 3796118486: STATS -100 but toughness 0, -200 `starting health` on the left arm and
+both legs) makes a character of a 75 / 150 race with strength -100: capacity 0, blood 0, no bleeding; he lives until the start town's Skin Bandits draw
+blood.
+
+**Blood KO** (**Verified** disassembly): the bleeding step `FUN_140646140` knocks out (`FUN_1406447d0`, sets `+0x163`) when blood, after the clamp, is
+below the threshold (0, -25 with `+0x163`) and was not below it before this step's bleeding, unless `FUN_1407d1440` holds for the character; a blow
+(`FUN_14064f300` at `14064f56d`) knocks out whenever blood is below that threshold. Both strict. Meitou: `CheckBlood`.
 
 **Observed** (decompile; names KenshiLib 1ce4a16). The KO point (`pointOfNoReturn`, `140643ae0`) is read only by
 `getCollapseStage` (`140644450`), the GUI and `AI::myLegsAreMessedUpButCouldBeFixed`. Knock-out:
@@ -341,7 +365,7 @@ skill x 0.8 when treating oneself and q = min(skill, kit quality):
   takes the item of that function with 0 < charges < 99999 and the fewest charges (the first of equals). No squad mates, no buildings.
   The task keeps the kit it found (task `+0x80`, **Verified**: `FUN_14033c7e0`, called from `FUN_1403563a0`): it searches again only when the stored kit is null or of another
   function (`+0x124`); a found kit that `FUN_14032dff0` calls invalid (not an item, or no charges: it is then removed from its holder) is dropped and the search runs once more, firing event 0x16 (EV_FIRSTAID_KIT_EMPTY)
-  when that finds none (a first search that finds none is left to `FUN_1403563a0`: the robot phase, else the end); `FUN_14033c5a0` clears it when it is used up. Meitou: `CharacterCold.TreatKit` (`FirstAidSystem.KitOf`; runtime, derived), also dropped when no longer held. A used-up kit leaves its stack and the next unit starts with full charges (`FirstAidSystem.Drain`), as an eaten stack's does; a save holding a stack at no charges (older Meitou) loads with that unit gone and the next full (`SavedKit.DropSpentUnit`).
+  when that finds none. A search finds only items with charges above zero, which that check passes, so the event is not said in play: a search that finds none (null passes the check too) is left to `FUN_1403563a0`, the robot phase, else the task ends with no line (**Verified**, `FUN_14033c7e0`, `FUN_14032dff0`, `FUN_140746480`); `FUN_14033c5a0` clears the kit when it is used up. Meitou never says it (#2006). Meitou: `CharacterCold.TreatKit` (`FirstAidSystem.KitOf`; runtime, derived), also dropped when no longer held. A used-up kit leaves its stack and the next unit starts with full charges (`FirstAidSystem.Drain`), as an eaten stack's does; a save holding a stack at no charges (older Meitou) loads with that unit gone and the next full (`SavedKit.DropSpentUnit`).
 - **Stuck bolts.** The same function sets the patient's bolt-clear flag whenever it runs with no open wound (see [Bolt visuals](combat.md#bolt-visuals)).
 - **Unknown**: while no wound is open but bleeding (medical +0x78) is positive, `FUN_14064d800` bandages an extra time and lowers it
   by q x 0.01 x dt; it is recomputed every medical tick, so Meitou leaves it out.
@@ -354,7 +378,7 @@ the HUD's yellow layer shows the treated damage awaiting passive recovery.
 **Observed** (play, 2026-10-21): a first-aid order (self included) given to a character without a medkit is refused before
 any movement or animation, with the bubble "I don't have a medkit." Whether a squad mate's kit nearby or a robot repair kit
 avoids the refusal: the kit search ([below](#first-aid-update)) reads only the medic's own inventory and backpack, so a squad
-mate's kit should not (**Observed**: the same vtable slot). Meitou: the order's check (`FirstAidSystem.CanRun`) and the running treatment (`KitOf`) use this search alone (`OwnKit`), so a medic whose kit runs out stops with the empty-kit line even when the patient or a mate carries one (#1407).
+mate's kit should not (**Observed**: the same vtable slot). Meitou: the order's check (`FirstAidSystem.CanRun`) and the running treatment (`KitOf`) use this search alone (`OwnKit`), so a medic whose kit runs out stops, with no line, even when the patient or a mate carries one (#1407).
 
 **Verified** carried person adds CONSTANTS weight30, independent of body/race/inventory.
 **Verified** in game (1.0.65, scripted harness, issue #45; strength -20..45, W 15/16.4/46.4 kg, torso wounds, hunger):
@@ -387,7 +411,8 @@ counts as health in the fraction, the down (h-s+rig<0) and sever tests, so a spl
   that a kit is held (`FUN_14034ef20`, **Verified**). Ends when no part qualifies.
 - No time decay and hits do not touch rig. **Observed** (`FUN_14064f5c0`): once h-s+rig>50, rig=max(0, 50-(h-s)).
 - Kit: the rig task takes a splint kit (function 2) from the medic's own inventory or backpack by the [kit search](#first-aid-update),
-  keeps it until empty, removes it then and searches again; with none left it says event 22 (**Verified**, `FUN_14034ef20`, `FUN_14032dff0`).
+  keeps it until empty, removes it then and searches again; with none left the task ends with no line (event 22 only for an invalid found kit, as
+  in [Kit search](#first-aid-update)) (**Verified**, `FUN_14034ef20`, `FUN_14032dff0`).
 - Order 249 refuses without such a kit ("I don't have a splint kit."). The job 250 "Splint Rigging" (finder `FUN_14099e240`, may pick the medic
   itself): [perma-jobs](ai-tasks.md#perma-jobs); Meitou runs it as a splint treatment (`FirstAidSystem.FindSplint`, the decision step's job).
 - Meitou: `SplintOrder` (the Treat task with `TreatSplint`), `MedicalState.NeedsSplint` / `Splint`, `FirstAidSystem.OwnKit` (own kit,
@@ -462,16 +487,43 @@ The earlier Coop-only unarmed-hit override is removed. Upstream's verified `XpSe
 | Toughness from losing a limb | `FUN_14064edc0` via `FUN_1408c7310` | generic entry with dt 1, amount 300 into stat 21 (a large one-off gain) |
 | Weapon-weight strength factor | `FUN_1408838e0` / `FUN_1408839a0` | `min strength xp mult` (0.1) + clamp((weapon weight - strength x injury multiplier) / `weight strength diff 1x` (20), 0, `weight strength diff max` (1)); stored at +0x184 |
 | Strength from carrying | `FUN_1408c60c0` (from the movement tick `FUN_1408c6660`) | (1 - encumbrance factor)^2 capped at 0.5, x2 while carrying something (Character +0x388, the `carryingObject` handle's type, is not 11 NULL_ITEM; KenshiLib 1ce4a16, **Observed**; Meitou: carrying a character), x `xp rate strength from walking` (0.5) |
-| Athletics (moving) | `FUN_1408c6660` | **Verified** gate (`FUN_140660dc0`): player faction only, not fight steering (movement mode 1) or swinging (+0x37c), moving faster than 2 (walking trains too). `FUN_1408c5ec0` (the encumbrance factor, x1.5 when the speed is over 80% of the run value V, not the current maximum) x `xp rate athletics` (stored 0.5) via the generic entry, with strength from carrying; in deep water only swimming (stat 23): 5, or 10 when carrying. Meitou: `BodySystem.TrainOnTheMove` (the Attack task stands for steering and swings) |
-| Stealth (sneaking) | `FUN_1408c65a0` (from the sense update `FUN_1408586d0`) | continuous entry into stat 16 with amount 0.2; 1.5 when observed (enemies about, Observed) and a watcher is noticing or detecting, 0.9 when observed but none is; x0.1 when not moving (the 5th argument is the moving flag); 0 when down (KO, dead, carried) or in a bed or cage. Gates (`FUN_1408586d0`, **Verified**): the player's faction only, sneaking, someone sensed (enemies + neutrals, or a valid watcher of the last 4 s, `DAT_14168bf24`), and moving, a hostile targeting it, or Character +0x148 (the pending crime code, [ui-screens](ui-screens.md); **Observed** reading of field [0x29]); a pending crime also forces the 'observed' argument. Meitou: `BodySystem.SneakXp` (sensed = a conscious NPC within 1500, engine stand-in; a sneaker standing still gets XP only with a pending crime, at x0.1 and at least the Near rate; the building trigger is not pinned and not modelled; held, carried, down, bed and cage already pay nothing). Resets the exposure factor +0x174 to 1 (**Verified** literals). The rate is stored in +0x170, which is the Stealth tooltip's `XP rate:` (`FUN_1408c73e0`, **Verified**); Meitou shows the exposure's rate from `BodySystem.PaidExposureOf`, the one its XP pays at (no x0.1 for standing still, which the original's stored rate carries) |
+| Athletics (moving) | `FUN_1408c6660` | **Verified** gate (`FUN_140660dc0`): player faction only, not fight steering (movement mode 1) or swinging (+0x37c), moving faster than 2 (walking trains too). The mover runs only for a character not carried or ragdolled and not in a bed or cage (`FUN_1405d00b0`, Character update vtable slot 80: `FUN_1407d1440` false and `+0x2f8` 0; [medic jobs](ai-tasks.md#medic-jobs)), so a body on a carrier's shoulder trains nothing, awake or not. `FUN_1408c5ec0` (the encumbrance factor, x1.5 when the speed is over 80% of the run value V, not the current maximum) x `xp rate athletics` (stored 0.5) via the generic entry, with strength from carrying; in deep water only swimming (stat 23): 5, or 10 when carrying. Cadence (**Verified**, `FUN_140786e30`, `FUN_1405d00b0`): the mover trains once per periodic update (8 characters a frame, round robin over the list) over Character `+0xcc`, the frame time summed since the last one, so with N listed characters a gain covers about N/8 frames. One frame's gain of a high stat is under half a float step and rounds away: per tick at 30 Hz strength from carrying stalls near 82.5 (issue #1968, Verified on its save: 85.55 stood still, with turns of 14 ticks for 105 characters it rose 7.8e-5/s). The original stalls likewise where few characters are listed. Meitou: `BodySystem.MovementXp` on `MedicalTimeBudget`'s periodic turns (the Attack task stands for steering and swings; `RagdollSystem.IsRagdoll`, `InSomething`) |
+| Stealth (sneaking) | `FUN_1408c65a0` (from the sense update `FUN_1408586d0`) | continuous entry into stat 16 with amount 0.2; 1.5 when observed (enemies about, Observed) and a watcher is noticing or detecting, 0.9 when observed but none is; x0.1 when not moving (the 5th argument is the moving flag); 0 when down (KO, dead, carried) or in a bed or cage. Gates (`FUN_1408586d0`, **Verified**): the player's faction only, sneaking, someone sensed (enemies + neutrals, or a valid watcher of the last 4 s, `DAT_14168bf24`), and moving, a hostile targeting it, or Character +0x148 (the pending crime code, [ui-screens](ui-screens.md); **Observed** reading of field [0x29]); a pending crime also forces the 'observed' argument. Time (**Verified**, `FUN_1405cf130`, `FUN_140786e30`, `FUN_1405c7d40`): the sense update passes Character `+0xc8`, the medical clock's sum, which the medical turn (`FUN_1405c7d40`) clears after the frame's update has read it (the job runs after the loop, **Observed**, [game loop](game-loop.md#the-character-update-budget)); a frame pays the time since the last turn, its own included, and a turn's frame its extra time too, so with a turn every P frames the mean is ((P + 1) / 2 + 1 / P) x dt: 2 for P 1 and 2, 2.33 for 3, 2.75 for 4. Meitou: `BodySystem.SneakXp` on `BodySystem.SenseTime` (sensed = a conscious NPC within 1500, engine stand-in; a sneaker standing still gets XP only with a pending crime, at x0.1 and at least the Near rate; the building trigger is not pinned and not modelled; held, carried, down, bed and cage already pay nothing). Resets the exposure factor +0x174 to 1 (**Verified** literals). The rate is stored in +0x170, which is the Stealth tooltip's `XP rate:` (`FUN_1408c73e0`, **Verified**); Meitou shows the exposure's rate from `BodySystem.PaidExposureOf`, the one its XP pays at (no x0.1 for standing still, which the original's stored rate carries) |
 | Stealth (heard check) | `FUN_1408c7330` (from hearing `FUN_140857500`) | generic entry (stat 16), dt 1 (`DAT_14167c308`), amount (2 if a + 2 if b), x20 (`DAT_141683188`) if heard, times the exposure factor `+0x174` (**Verified** `FUN_1408c7330`), then the factor x0.7 (`DAT_1416ae650`); amount 0 when the character is down, carried or in a bed or cage (the factor still falls). `FUN_1408c65a0` resets the factor to 1 (the sneak update, player faction only: any other character's factor only falls). Reached by a check of `canHear` `FUN_140857500` (**Verified**, its end): not by a pair that both belong to the player, a cooldown replay, a building-rule refusal or the sure hearing of a fighter in the listener's place; the heard character must be a mover not in combat mode, or in posture 1 or 2, staying low or crippled (`FUN_1406643d0`; Meitou `MedicalState.Prone`), and its noise range above 0; a miss reaches it too (heard 0). a = the listener regards the heard as an enemy (slot 125 `FUN_14079c950`). b (**Observed**): the heard stands in the building of the listener's home handle unless that building is public and a squad byte `+0xe8`  is clear, or the heard is in a bed or cage; else b = the heard is a slave (status 1, `FUN_1405c8aa0`). Not gated to the player's side. Meitou: `AggroSystem.Roll` emits the check, `AggroSystem.HearingXp` sums it into `CharacterCold.HearingXp` (factor `StealthFactor`), `BodySystem` pays it; the factor and the pending XP are not saved (no loader writes `+0x174`, **Observed**); every look's sense of an unseen character makes the check; a is `AggroSystem.Regards` or a fight between the two, and the byte `+0xe8` is read as clear |
 | Lockpicking | `FUN_1408c62e0` | stat 37 gains 1.2 x `map[37]` on success, 0.24 x on failure |
-| Engineering | `FUN_1408c6250` | stat 5 gains `0.02 * dt * 0.75 * map[5] * 0.75` |
+| Engineering | `FUN_1408c6250` | stat 5 gains `0.02 * dt * 0.75 * map[5] * 0.75`, dt the update time `+0xc4` (building `FUN_14034a440`, dismantling `FUN_1403518c0`, **Verified**) |
 | Medic | `FUN_1408c6130` | **Verified**: `dt / T * 0.75 * map[patient race's heal stat]` added straight to the stat (no core curve, no cap); T = lerp(`XP rate medic 1`, `XP rate medic 99`, skill x 0.01) (the ends' order from the field names; editor text "seconds of usage per point"); nothing when T <= 0 |
 | Mass combat | `FUN_1408c5e80` | **Verified**: +0x9c rises by 0.75 x 0.05 per call, straight; one caller, the answer to a slot ask `FUN_140666a30` ([combat](combat.md#attack-slots-and-circling): the asked character's, while stumbling or fighting; nothing reads the stat; not called in Meitou) |
-| Other crafting and machine skills | callers of `FUN_1408c7250` / `FUN_1408c7310` | `FUN_1408c7250(stat)` picks a per-stat base `amount` and calls the generic entry with a global float as `dt` (`DAT_142133794`, the game-speed-scaled frame time, the third time value of [game-loop.md](game-loop.md#the-three-time-values)): 0.5 by default, thievery and lockpicking 0.1, turrets 1.0, perception 3.0, farming 0.75, crossbows 1.2 (**Observed**; the farming and crossbows values come from a switch fall-through, 0.5 x 1.5 and 0.8 x 1.5). `FUN_1408c7310(stat, amount)` is the same with dt 1 |
+| Other crafting and machine skills | callers of `FUN_1408c7250` / `FUN_1408c7310` | `FUN_1408c7250(stat)` picks a per-stat base `amount` and calls the generic entry with a global float as `dt` (`DAT_142133794`, the game-speed-scaled frame time, the third time value of [game-loop.md](game-loop.md#the-three-time-values)): 0.5 by default, thievery and lockpicking 0.1, turrets 1.0, perception 3.0, farming 0.75, crossbows 1.2 (**Observed**; the farming and crossbows values come from a switch fall-through, 0.5 x 1.5 and 0.8 x 1.5). Callers (**Verified**, a scan of the decompile): operating a machine or seat (`FUN_14035bc90`), the ranged reload (`FUN_140437ce0`: the weapon's stat, crossbows or turrets, and dexterity) and aim (`FUN_140438c70`: perception and the weapon's stat). `FUN_1408c7310(stat, amount)` is the same with dt 1 |
 
-Meitou ("Squad XP" and "Others' XP", Advanced settings, 1x; not the original's): `BodySystem` sets `CharacterStats.XpRate` on each body step, the squad rate for the player's characters and faction, the other for everyone else. `CharacterStats.Gain` multiplies an amount the core would take by it, held to 20 so a multiplied gain is never dropped, and gives no raise to a stat at or past the gain's cap (a training dummy's level stands); Medic multiplies its time (a raise only below 100), Mass combat its step. A rate below 1 always applies; 0 stops XP. Squad XP opens to a slider per skill (the 33 of the skills window, `SkillXp`, saved by STATS field name in `meitou.user.json` `squadSkillXp`): a skill given its own rate takes it in place of Squad XP (`CharacterStats.SkillXpRates`, by storage, so hive medic and vet follow Field medic); one at the slider's left end (a quarter below 0, so the arrow keys step to 0) follows Squad XP; Mass combat and a code mod's skill always take Squad XP. "Show Squad XP" (off) shows "XP x<Squad XP>" at the top left during play.
+Meitou ("Squad XP" and "Others' XP", Advanced settings, 1x; not the original's): `BodySystem` sets `CharacterStats.XpRate` on each body step, the squad rate for the player's characters and faction, the other for everyone else. `CharacterStats.Gain` multiplies an amount the core would take by it, held to 20 so a multiplied gain is never dropped, and gives no raise to a stat at or past the gain's cap (a training dummy's level stands); Medic multiplies its time (a raise only below 100), Mass combat its step. A rate below 1 always applies; 0 stops XP. Squad XP opens to a slider per skill (the 33 of the skills window, `SkillXp`, saved by STATS field name in `meitou.user.json` `squadSkillXp`): a skill given its own rate takes it in place of Squad XP (`CharacterStats.SkillXpRates`, by storage, so hive medic and vet follow Field medic); one at the slider's left end (a quarter below 0, so the arrow keys step to 0) follows Squad XP; Mass combat and a code mod's skill always take Squad XP.
+
+#### XP below a float step
+
+**Verified** (`FUN_1408c5df0`): the core adds amount x ((cap - stat) / cap)^2 to the stat in float, so a gain under half a float step of the stat
+(2^-18 from 64 to 128) rounds away and each continuous source stops rising where one call's gain gets that small. What one call pays (**Verified**, decompile):
+- one frame's scaled time `DAT_142133794` (real dt x speed, the dt at most 0.05): operating (`FUN_1408c7250`), the training dummy (`FUN_140297530` ->
+  `FUN_1408c64f0`), a meal's toughness (`FUN_1404356f0`);
+- the update time `+0xc4`, one frame's time plus what gathered unvisited ([game loop](game-loop.md#update-time-off-screen)): engineering;
+- the medical clock's sum `+0xc8`: sneaking; the periodic update's sum `+0xcc`: athletics, strength from carrying, swimming (their rows above).
+
+Meitou pays a tick (1/30 s) where the original pays a frame, so its stops are the original's at 30 fps and 1x: at 60 fps the original stops lower, at 5x
+higher (a frame then pays 5 x its time where Meitou runs 5 ticks). The stops at race multiplier 1 (float32 arithmetic of the core; a multiplier under 1 lowers them):
+
+| Source (amount) | 1/30 s (Meitou) | 1/60 s | 5/60 s |
+| --- | --- | --- | --- |
+| sneaking unobserved (0.2) | 80.5; 86.2 on 2 ticks (a medical turn every tick) | 72.4 | 87.7 |
+| sneaking near / seen (0.9 / 1.5) | 90.8 / 92.9 | 87.0 / 89.9 | 94.2 / 95.5 |
+| thievery, lockpicking (0.1) | 72.4 | 64.0 | 82.5 |
+| operating, reload dexterity (0.5) | 87.7 | 82.5 | 92.2 |
+| engineering (0.5625) | 88.4 | 83.5 | 92.6 |
+| farming (0.75) | 89.9 | 85.7 | 93.6 |
+| turrets / crossbows (1.0 / 1.2) | 91.3 / 92.0 | 87.7 / 88.7 | 94.5 / 95.0 |
+| perception (3.0) | 95.0 | 92.9 | 96.8 |
+| a meal's toughness (10) | 97.2 | 96.1 | 98.3 |
+| training dummy (2; cap 6 / 11 / 16) | 5.9 / 10.8 / 15.7 | 5.9 / 10.7 / 15.5 | |
+
+Medic (added straight, no curve) does not stop this way; a per-event gain (0.075 x its factors) only near 99.3 at factor 1.
 
 ### Effective stats: injuries and hunger
 
@@ -516,7 +568,9 @@ panel `FUN_14088a8f0`, the hunger term of the stat multiplier `FUN_1406457e0` an
 **Verified** (decompile of `FUN_14088a8f0` and `FUN_14064da70`): the HUD word reads the live hunger with a strict `< 1`, no margin or
 hysteresis, and a slave's [free food](#free-food) floor is the same 1, so a slave starving and wounded hovers across it: the word alternates
 "Starving" / "Wounded" as in Meitou (#756). **Verified** in game (1.0.65, harness, vanilla Slaves start at hunger 100, unwounded):
-the word read "Starving" in 63 of 120 frames and "Hungry" in 57, alternating frame to frame at 1x and 5x.
+the word read "Starving" in 63 of 120 frames and "Hungry" in 57, alternating frame to frame at 1x and 5x. With Fixes "Steady slave hunger"
+(`World.HungerFloorFix`, on by default, [optional-fixes](../optional-fixes.md#slave-hunger-flickers-at-the-floor-756-1931)), positive hunger drain
+stops at the free-food floor instead of dipping below it on every other tick.
 
 ### Eating
 
@@ -750,7 +804,8 @@ drops and the part stays drawn. **Observed** (2026-11-17, scratch run of a Green
 - `canIkick` (`FUN_140883fa0`): crippled byte `+0x160` clear and both leg parts (`+0x80`, `+0x88`) at flesh - stun + rig (`+0x40` - `+0x44` +
   `+0x4c`) of at least 0. `isCrippled` (`FUN_14051c790`) returns `+0x160`; `isInBloodlossTrauma` (`FUN_1408836e0`) returns `+0x163`.
 - `pointOfCollapseBloodloss` (`FUN_140643980`): -25 (`DAT_1416fb68c`) while `+0x163` is set, else 0.
-- **Observed** (the Vital Read DLL's state log): `+0x74` is logged as extra blood loss beside the bleed rate `+0x78`; its writer is **Unknown**.
+- `+0x74` (extra blood loss) and `+0x78` (bleeding): the bleeding step `FUN_140646140` zeroes both, sums each part's stump term into `+0x74`, then
+  stores the bleeding in `+0x78` (**Verified**, disassembly).
 
 ### Limb replacements and robots
 
@@ -779,9 +834,10 @@ replaced, 3 crushed) and the fitted item (holder `FUN_1400cd3f0`; **Verified** b
 - Sever (`FUN_14064edc0`) returns for a replaced slot; from state 0 or 3 it makes a stump, awards toughness,
   drops the RACE `severed limbs` item of the slot at `bone name 2` (the first entry of that slot whose target resolved; a reference to a
   missing record is skipped, and with no entry nothing drops: no default item) and opens a wound. The item takes that bone's pose and falls from it ([collision](../formats/collision.md#item-physics)).
-- CHARACTER `starting health` (LOCATIONAL_DAMAGE, val0), applied to a new (not loaded) character (`FUN_140645ef0`, **Observed**): with
+- CHARACTER `starting health` (LOCATIONAL_DAMAGE, val0), applied to a new (not loaded) character (`FUN_140645ef0`): with
   M the part's maximum, val0 < -M makes the limb a stump (flesh 0, bandaged pool 5); else flesh = clamp(val0, -M, M) and the
-  bandaged pool M - flesh. **Verified** by probe: Rock Bottom's `Naked dude` has Left Arm -150, a left-arm stump. Meitou ignores it on non-limbs. **Verified** (decompile): an arm or leg entry with val0 >= -M also becomes a stump when that limb is already not original (an earlier entry or fit changed it); a non-limb entry below -M is a stump in the original too (it writes past its 4-slot limb table, not copied; the base game has none: all 8 entries are arms or legs).
+  bandaged pool M - flesh. **Verified** (disassembly): the stump is written directly (limb table `0x1400cfdd0`, base HP 5), not through the sever:
+  no blood loss, wound, XP, line or dropped limb, and with h + b = 5 it does not bleed. **Verified** by probe: Rock Bottom's `Naked dude` has Left Arm -150, a left-arm stump. Meitou ignores it on non-limbs. **Verified** (decompile): an arm or leg entry with val0 >= -M also becomes a stump when that limb is already not original (an earlier entry or fit changed it); a non-limb entry below -M is a stump in the original too (it writes past its 4-slot limb table, not copied; the base game has none: all 8 entries are arms or legs).
 - CHARACTER `robot limbs` (LIMB_REPLACEMENT, `fcs.def` default (50, 100)), rolled for a new character after the backpack and before
   `clothing` (`CharacterHuman::setupInventorySections` `FUN_14062c4e0`, **Verified** by decompile and disassembly): an entry whose record
   resolves joins the option list of limb `slot` - 50 with weight v1 (weight <= 0 dropped). v0 < 0 is a "natural limb" option; v0 >= 0 counts

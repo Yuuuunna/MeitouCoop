@@ -1,4 +1,5 @@
 using System.Numerics;
+using CoreMathSharp;
 using Meitou.Data;
 using Meitou.Data.Gameplay;
 using Meitou.Data.Gameplay.Ai;
@@ -73,7 +74,7 @@ public class AggroTests
         /// only movers.
         /// </summary>
         public Squad FacingSquad(int faction, Vector2 home, Vector2? face, params Vector2[] at) =>
-            SquadOf(faction, home, false, [.. at.Select(p => (p, face is { } f ? MathF.Atan2(f.X - p.X, f.Y - p.Y) : 0f))]);
+            SquadOf(faction, home, false, [.. at.Select(p => (p, face is { } f ? StrictMathF.Atan2(f.X - p.X, f.Y - p.Y) : 0f))]);
 
         /// <summary>
         /// A squad with each member's position and yaw; <paramref name="idle"/> makes them stand (no wandering, so they make no noise).
@@ -398,6 +399,7 @@ public class AggroTests
         // A raider walking across in front, 60 from the hold point at its nearest.
         var walker = a.SquadOf(0, o, true, (o + new Vector2(-300, 60), 0f)).Members[0];
         Docile(a, walker);
+        a.World.Characters.Cold(walker.Slot)!.RunSpeed = SpeedMode.Free;   // it runs across: an NPC's own mode is walk
         a.World.Commands.Enqueue(new MoveOrder([walker], new Vector3(o.X + 300, 150, o.Y + 60)) { Tick = a.World.Tick });
         for (int k = 0; k < (int)(10 / a.World.TickSeconds) && !a.Fighting(me); k++) a.World.RunTicks(1);
 
@@ -419,6 +421,83 @@ public class AggroTests
             _done = true;
             TaskStart.Start(world, slot, new TaskRequest(CharacterTask.Idle, TaskType.OperateMachinery, TaskSource.Job) { Job = 0 });
         }
+    }
+
+    /// <summary>
+    /// A list job for one character (row 87 in its job list, with a contributor that can always run it), started at its first slow world;
+    /// <see cref="Starts"/> counts its starts.
+    /// </summary>
+    sealed class ListJob(Func<CharacterId> who) : ITickSystem, IJobSource
+    {
+        bool _done;
+
+        /// <summary>
+        /// How often the job was started.
+        /// </summary>
+        public int Starts;
+
+        public void SlowWorld(SimWorld world)
+        {
+            if (_done || !world.Characters.TryResolveNext(who(), out int slot)) return;
+
+            _done = true;
+            world.Decisions.RegisterJob(TaskType.OperateMachinery, this);
+            world.Characters.Cold(slot)!.Jobs.Add(new Meitou.Simulation.Production.PermaJob(TaskType.OperateMachinery, null, default));
+            Start(world, slot, 0);
+        }
+
+        public DecisionCheck CanRun(SimWorld world, int slot, int k) =>
+            world.Characters.Cold(slot)!.Running is { Source: TaskSource.Job } ? DecisionCheck.Runs : DecisionCheck.Run;
+
+        public void Start(SimWorld world, int slot, int k)
+        {
+            Starts++;
+            TaskStart.Start(world, slot, new TaskRequest(CharacterTask.Idle, TaskType.OperateMachinery, TaskSource.Job) { Job = k });
+        }
+    }
+
+    /// <summary>
+    /// An NPC on its list job whose attack goal picks an enemy 800 away takes its plan's Moving step first (docs/game/combat.md "Leaving a
+    /// fight"): the think ends the job's task, the next tick starts the walk, and the fight starts once the enemy is within 500, the job started
+    /// only once. Catches a fight asked from where the worker stands, and a job's start alternating with the leave.
+    /// </summary>
+    [Fact]
+    public void An_npc_on_a_list_job_leaves_it_and_runs_to_an_enemy_beyond_50_m()
+    {
+        var worker = CharacterId.None;
+        var job = new ListJob(() => worker);
+        using var a = Make(16, 1, TownRelations(), extra: job, ai: true);
+        a.Aggro.Combat = a.Combat;
+        var o = new Vector2(2000, 2000);
+        var town = a.FacingSquad(Town, o, o + new Vector2(0, 300), o);
+        Lists(town, [Goal(TaskType.AttackEnemies)], [Goal(TaskType.AttackEnemies)]);
+        worker = town.Members[0];
+        a.World.RunTicks(40);
+        var cold = a.World.Characters.Cold(worker.Slot)!;
+
+        Assert.True(cold.Running is { Source: TaskSource.Job }, "on its job's task");
+
+        var bandit = a.FacingSquad(Bandits, o + new Vector2(0, 800), o, o + new Vector2(0, 800)).Members[0];
+        for (int t = 0; t < 60 && cold.Running is { Source: TaskSource.Job }; t++) a.World.RunTick();
+
+        Assert.Equal((CharacterTask.Idle, TaskSource.Goal), (cold.Running!.Task, cold.Running!.Source));
+        Assert.False(cold.InCombat);
+
+        a.World.RunTick();
+
+        Assert.Equal((CharacterTask.GoTo, TaskSource.Goal, TaskType.AttackEnemies), (cold.Running!.Task, cold.Running!.Source, cold.Running!.Row));
+
+        for (int t = 0; t < 600 && !cold.InCombat; t++)
+        {
+            a.World.RunTick();
+
+            Assert.False(cold.Running is { Source: TaskSource.Job }, "back on the job before the fight");
+        }
+
+        var (mine, theirs) = (a.World.Characters.Next[worker.Slot].Position, a.World.Characters.Next[bandit.Slot].Position);
+        Assert.True(cold.InCombat, "the fight starting");
+        Assert.Equal(1, job.Starts);
+        Assert.InRange(Vector2.Distance(new(mine.X, mine.Z), new(theirs.X, theirs.Z)), 400, 500);
     }
 
     /// <summary>
@@ -444,6 +523,7 @@ public class AggroTests
 
         var walker = a.SquadOf(0, o, true, (o + new Vector2(-300, 60), 0f)).Members[0];
         Docile(a, walker);
+        a.World.Characters.Cold(walker.Slot)!.RunSpeed = SpeedMode.Free;   // it runs across: an NPC's own mode is walk
         a.World.Commands.Enqueue(new MoveOrder([walker], new Vector3(o.X + 300, 150, o.Y + 60)) { Tick = a.World.Tick });
         for (int k = 0; k < (int)(10 / a.World.TickSeconds) && !a.Fighting(me); k++) a.World.RunTicks(1);
 
@@ -819,9 +899,10 @@ public class AggroTests
         CharacterId member = squad.Members[1];
         Lists(squad, [], [Goal(TaskType.FollowSquadleader, 0.5f, target: TaskTargetType.Leader)]);
         Think(a);
-        var bandit = a.SquadOf(Bandits, o, true, (o + new Vector2(5, 30), MathF.PI)).Members[0];
-        a.World.RunTicks(2 * 15 + 5);   // its looks have sensed the bandit (an entry before the attack); its next look is 10 ticks off
+        a.World.RunTicks(2 * 15);   // it walks to its formation slot and stops there
         var table = a.World.Characters;
+        var bandit = a.SquadOf(Bandits, o, true, InFrontOf(table.Previous[member.Slot], 30)).Members[0];
+        a.World.RunTicks(2 * 15 + 5);   // its looks have sensed the bandit (an entry before the attack); its next look is 10 ticks off
 
         Assert.True(a.Aggro.SensesOf(member.Slot)!.IndexOf(bandit.Slot, bandit.Generation) >= 0, "the bandit is sensed before the attack");
         Assert.False(a.Fighting(member));
@@ -846,6 +927,17 @@ public class AggroTests
             Assert.True(a.Fighting(member), $"its fight ended at tick {a.World.Tick}");
             Assert.Equal(from, cold.Running!.Tick);
         }
+    }
+
+    /// <summary>
+    /// A spot <paramref name="distance"/> ahead of a character, facing it.
+    /// </summary>
+    static (Vector2 At, float Yaw) InFrontOf(in CharacterHot c, float distance)
+    {
+        var ahead = new Vector2(StrictMathF.Sin(c.Yaw), StrictMathF.Cos(c.Yaw));
+        var at = new Vector2(c.Position.X, c.Position.Z) + distance * ahead;
+
+        return (at, c.Yaw + MathF.PI);
     }
 
     /// <summary>
@@ -989,14 +1081,19 @@ public class AggroTests
             a.World.Commands.Enqueue(new AttackOrder([bandits.Members[1]], squad.Members[0]) { Tick = a.World.Tick });
             a.World.Commands.Enqueue(new AttackOrder([shooter], squad.Members[2]) { Tick = a.World.Tick });
             var hashes = new List<ulong>();
+            var defended = new bool[squad.Members.Count];
             foreach (int ticks in new[] { 10, 50, 180 })
             {
-                a.World.RunTicks(ticks);
+                for (int t = 0; t < ticks; t++)
+                {
+                    a.World.RunTicks(1);
+                    for (int k = 0; k < defended.Length; k++) defended[k] |= a.Fighting(squad.Members[k]);
+                }
+
                 hashes.Add(a.World.StateHash());
             }
 
-            Assert.All(squad.Members,
-                    m => Assert.True(a.Fighting(m) || a.World.Characters.Cold(m.Slot)!.Medical!.Incapacitated, "each member defends itself"));
+            Assert.All(defended, d => Assert.True(d, "each member defends itself"));
 
             return hashes;
         }
