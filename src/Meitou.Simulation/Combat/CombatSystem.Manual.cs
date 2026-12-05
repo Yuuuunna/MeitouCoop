@@ -100,14 +100,18 @@ public sealed partial class CombatSystem
     /// </summary>
     void HoldWindup(ref CombatSlot slot, int now)
     {
-        int strike = BlowTick(slot, _techniques[slot.AttackTech]) - slot.AttackStart;
-        int windup = Math.Max(0, Math.Min(strike - 1, (int)(slot.AttackTicks * 0.15f)));
-        int shift = now - slot.AttackStart - windup;
+        int shift = now - slot.AttackStart - WindupTicks(slot);
         if (shift <= 0) return;
 
         slot.AttackStart += shift;
         slot.AttackEnd += shift;
     }
+
+    /// <summary>
+    /// The held pose in clip ticks, capped strictly before the blow.
+    /// </summary>
+    internal int WindupTicks(in CombatSlot slot) =>
+        Math.Clamp(BlowTick(slot, _techniques[slot.AttackTech]) - slot.AttackStart - 1, 0, (int)(slot.AttackTicks * 0.15f));
 
     /// <summary>
     /// Cancels an unfinished melee swing and permits a new action immediately.
