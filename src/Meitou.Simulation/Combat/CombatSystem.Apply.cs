@@ -104,6 +104,7 @@ public sealed partial class CombatSystem
             return;
 
         var tech = _techniques[(int)e.Position.X];
+        bool scoped = e.Position.Y != 0;
         var prev = table.Previous;
         float facing = dc.DirectMotion is { Active: true, LockFacing: true } direct ? direct.FacingYaw : prev[d].Yaw;
         bool behind = HitOutcomes.Behind(prev[a].Position, prev[d].Position, facing);
@@ -119,7 +120,7 @@ public sealed partial class CombatSystem
 
         // A hit's packet, which a code mod's filter may change, or cancel the hit, which makes it a miss (CombatHitFilters).
         var packet = outcome == BlowOutcome.Hit ? BlowPacket(world, a, ac, dc, ac.Fighter, dc.Fighter, tech, blow) : default;
-        if (outcome == BlowOutcome.Hit && !FiltersPass(world, a, d, seq, blow, aSlot, ref packet)) outcome = BlowOutcome.Missed;
+        if (outcome == BlowOutcome.Hit && !FiltersPass(world, a, d, seq, blow, aSlot, scoped, ref packet)) outcome = BlowOutcome.Missed;
 
         bool live = aSlot.AttackSeq == seq && aSlot.AttackTech >= 0;
         if (live) aSlot.LastOutcome = outcome;
@@ -139,7 +140,7 @@ public sealed partial class CombatSystem
                 return;
             case BlowOutcome.Blocked:
                 bool parry = ApplyBlocked(world, a, d, blow, ac, dc, tech, live, now);
-                ReportDefence(world, a, d, seq, blow, CombatDefenceKind.Blocked, parry);
+                ReportDefence(world, a, d, seq, blow, CombatDefenceKind.Blocked, parry, scoped);
                 return;
             case BlowOutcome.Dodged:
                 aSlot.Evaded++;
@@ -147,7 +148,7 @@ public sealed partial class CombatSystem
                 GainCombatXp(world, a, d, ac, dc, XpEvent.GlancingHit, null);
                 Punch(world, a, ac, dc, tech, blow, 0);
                 Record(now, a, d, blow, outcome, -1, default, false, false);
-                ReportDefence(world, a, d, seq, blow, CombatDefenceKind.Dodged, parry: false);
+                ReportDefence(world, a, d, seq, blow, CombatDefenceKind.Dodged, parry: false, scoped);
                 return;
         }
 
@@ -157,12 +158,12 @@ public sealed partial class CombatSystem
     /// <summary>
     /// Asks the code mods' hit filters about a melee blow about to land (<see cref="ICombatHitFilter"/>); false when one cancels it.
     /// </summary>
-    static bool FiltersPass(World world, int a, int d, int seq, int blow, in CombatSlot aSlot, ref DamagePacket packet)
+    static bool FiltersPass(World world, int a, int d, int seq, int blow, in CombatSlot aSlot, bool scoped, ref DamagePacket packet)
     {
         if (!world.CombatHitFilters.Active) return true;
 
         var table = world.Characters;
-        bool intended = d == aSlot.TargetSlot && table.Previous[d].Generation == aSlot.TargetGeneration;
+        bool intended = scoped || (d == aSlot.TargetSlot && table.Previous[d].Generation == aSlot.TargetGeneration);
         return world.CombatHitFilters.Pass(world, CombatHitSource.Melee, table.IdOf(a), table.IdOf(d), seq, blow, intended, ref packet);
     }
 
@@ -170,13 +171,13 @@ public sealed partial class CombatSystem
     /// Tells the code mods' defence observers of a blocked or dodged blow (<see cref="ICombatDefenceObserver"/>); nothing without one. Serial
     /// (Commit), after the block's or dodge's own consequences.
     /// </summary>
-    void ReportDefence(World world, int a, int d, int seq, int blow, CombatDefenceKind kind, bool parry)
+    void ReportDefence(World world, int a, int d, int seq, int blow, CombatDefenceKind kind, bool parry, bool scoped)
     {
         if (!world.CombatDefenceObservers.Active) return;
 
         var table = world.Characters;
         ref readonly var aSlot = ref _write[a];
-        bool intended = d == aSlot.TargetSlot && table.Previous[d].Generation == aSlot.TargetGeneration;
+        bool intended = scoped || (d == aSlot.TargetSlot && table.Previous[d].Generation == aSlot.TargetGeneration);
         var defence = new CombatDefence(world.Tick, table.IdOf(a), table.IdOf(d), seq, blow, kind, parry, intended);
         world.CombatDefenceObservers.Observe(world, defence);
     }
@@ -226,7 +227,7 @@ public sealed partial class CombatSystem
         bool defenderWasDown = Bodies.CharacterFacts.Down(dc);
         bool observe = world.WantsCombatHits;
         bool wasAlive = observe && !medical.Dead, wasIncapacitated = observe && medical.Incapacitated;
-        bool intended = observe && d == aSlot.TargetSlot && prev[d].Generation == aSlot.TargetGeneration;
+        bool intended = e.Position.Y != 0 || (d == aSlot.TargetSlot && prev[d].Generation == aSlot.TargetGeneration);
         Bodies.HealthObservers.Before(world, d);
         var (part, damage, absorbed, struck) = world.Player.OnePunch && ac.IsPlayer
             ? HitResolver.LandLethal(medical, ctx, DebugCheats.OnePunchDamage, tech.LowStrike, direction == 6, events)

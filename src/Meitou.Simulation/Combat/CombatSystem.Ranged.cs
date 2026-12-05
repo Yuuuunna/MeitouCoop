@@ -797,7 +797,7 @@ public sealed partial class CombatSystem : IProjectileSource
     /// Launches a bolt with the common damage, skill, ammunition, scatter and projectile rules.
     /// </summary>
     void LaunchBolt(World world, int a, int t, int shot, CharacterCold ac, CrossbowInstance x, AmmoData? ammo, Vector3 barrel,
-        Vector3 direction, float aimHeight, float spreadScale)
+        Vector3 direction, float aimHeight, float spreadScale, bool protectBystanders = false)
     {
         var table = world.Characters;
         var prev = table.Previous;
@@ -828,6 +828,7 @@ public sealed partial class CombatSystem : IProjectileSource
             TargetGeneration = t < 0 ? 0 : prev[t].Generation,
             ShooterFaction = ac.Faction,
             ShooterIsPlayer = ac.IsPlayer,
+            ProtectBystanders = protectBystanders,
             ShooterPlayer = world.PresentationOwner(table.IdOf(a)),
             ShooterSkill = Eff(ac, StatsEnumerated.Crossbows),
             Position = barrel,
@@ -840,7 +841,7 @@ public sealed partial class CombatSystem : IProjectileSource
             Mesh = ammo is { LiveAmmoMesh.Length: > 0 } ? ammo.LiveAmmoMesh : x.Data.LiveAmmoMesh,
             Ammo = ammo,
         });
-        if (t >= 0) ShotAt(world, t, ac.Faction);
+        if (t >= 0 && !protectBystanders) ShotAt(world, t, ac.Faction);
         Sound(world, SoundKind.Shot, a, -1, prev[a].Position);
     }
 
@@ -999,7 +1000,7 @@ public sealed partial class CombatSystem : IProjectileSource
             Crimes?.Assault(world, p.Shooter, v);
 
         // Meitou (TurretAssault): a player gunner's turret harpoon is an assault, as Attack Unprovoked is; the original books none.
-        if (shooterAlive && intended && p.Turret && p.ShooterIsPlayer && TurretAssault)
+        if (shooterAlive && intended && p.ShooterIsPlayer && (p.ProtectBystanders || (p.Turret && TurretAssault)))
             Crimes?.Assault(world, p.Shooter, v, VictimFighting(world.Characters, world.Characters.IdOf(v)));
 
         if (shooterAlive && !medical.Incapacitated)
@@ -1123,10 +1124,25 @@ public sealed partial class CombatSystem : IProjectileSource
     /// <summary>
     /// Fires the manually held crossbow at a point using deterministic, skill-based scatter.
     /// </summary>
-    public bool FireManualBolt(World world, CharacterId actor, Vector3 aimTargetPoint, float steadyFactor)
+    public bool FireManualBolt(World world, CharacterId actor, Vector3 aimTargetPoint, float steadyFactor) =>
+        FireManualBolt(world, actor, aimTargetPoint, steadyFactor, false, null);
+
+    /// <summary>
+    /// Fires a manual bolt. Protected bolts stop harmlessly on non-enemies, or on anyone other than the exclusive target if supplied.
+    /// </summary>
+    public bool FireManualBolt(World world, CharacterId actor, Vector3 aimTargetPoint, float steadyFactor, bool protectBystanders,
+        CharacterId? exclusiveTarget)
     {
         RequireSerial(world);
         if (!float.IsFinite(steadyFactor) || steadyFactor < 0) return false;
+
+        int victim = -1;
+        if (exclusiveTarget is { } target)
+        {
+            if (!protectBystanders || target == actor || !world.Characters.TryResolveNext(target, out victim)) return false;
+            var previous = world.Characters.Previous[victim];
+            if (!previous.Alive || previous.Generation != target.Generation) return false;
+        }
 
         var cold = ManualActor(world, actor, out var slots);
         if (cold?.Fighter?.Crossbow is not { } crossbow) return false;
@@ -1143,7 +1159,8 @@ public sealed partial class CombatSystem : IProjectileSource
         float distance = delta.Length();
         if (!float.IsFinite(distance) || distance <= 0) return false;
 
-        LaunchBolt(world, actor.Slot, -1, s.Shots, cold, crossbow, s.LoadedKind, barrel, delta / distance, aimTargetPoint.Y, steadyFactor);
+        LaunchBolt(world, actor.Slot, victim, s.Shots, cold, crossbow, s.LoadedKind, barrel, delta / distance, aimTargetPoint.Y, steadyFactor,
+            protectBystanders);
         s.Shots++;
         s.Loaded--;
         cold.CrossbowShots = s.Loaded;

@@ -35,6 +35,11 @@ public struct CombatSlot
     internal bool ManualSwing;
 
     /// <summary>
+    /// The only character a scoped manual swing may hit, without changing the fighter's engagement target.
+    /// </summary>
+    public CharacterId? ManualSwingTarget { get; internal set; }
+
+    /// <summary>
     /// Whether the manual swing advances only to its held windup pose.
     /// </summary>
     internal bool ManualWindup;
@@ -384,7 +389,15 @@ public struct CombatSlot
     /// </summary>
     readonly void HashManual(ref StateHasher hash)
     {
-        if (ManualSwing && AttackTech >= 0) hash.Add(0x4D535747);
+        if (ManualSwing && AttackTech >= 0)
+        {
+            hash.Add(0x4D535747);
+            if (ManualSwingTarget is { } target)
+            {
+                hash.Add(0x4D535754);
+                hash.Add(target);
+            }
+        }
         if (ManualWindup && AttackTech >= 0) hash.Add(0x4D574E44);
         if (ManualReaction && ReactTech >= 0) hash.Add(0x4D524541);
         if (ManualWeapon != 0)

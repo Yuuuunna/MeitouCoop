@@ -37,13 +37,21 @@ public sealed partial class CombatSystem
     /// <summary>
     /// Starts a swing, optionally replacing an active manual swing after validating the new technique and actor.
     /// </summary>
-    public bool StartManualSwing(World world, CharacterId actor, int techniqueIndex, float speedScale, int startBlow, bool replaceSwing)
+    public bool StartManualSwing(World world, CharacterId actor, int techniqueIndex, float speedScale, int startBlow, bool replaceSwing) =>
+        StartManualSwing(world, actor, techniqueIndex, speedScale, startBlow, replaceSwing, null);
+
+    /// <summary>
+    /// Starts a manual swing; an exclusive target bypasses the enemy test for that character alone, not reach or defence.
+    /// </summary>
+    public bool StartManualSwing(World world, CharacterId actor, int techniqueIndex, float speedScale, int startBlow, bool replaceSwing,
+        CharacterId? exclusiveTarget)
     {
         if (!CombatAttackFilters.IsAttack(_techniques, techniqueIndex) || !float.IsFinite(speedScale) || speedScale <= 0) return false;
         if (startBlow < 1 || startBlow > _techniques[techniqueIndex].Blows) return false;
 
         var cold = ManualActor(world, actor, out var slots);
         if (cold is null || !cold.Fighter!.CanAttack) return false;
+        if (exclusiveTarget is { } target && (target == actor || !world.Characters.TryResolveNext(target, out _))) return false;
 
         ref var s = ref slots[actor.Slot];
         if (s.ReactTech >= 0 || world.Tick < s.StunUntil) return false;
@@ -56,6 +64,7 @@ public sealed partial class CombatSystem
         DrawManualMelee(ref s, cold);
         s.ManualSwing = true;
         s.ManualWindup = false;
+        s.ManualSwingTarget = exclusiveTarget;
         BeginSwing(world, actor.Slot, ref s, cold, techniqueIndex, (int)world.Tick, world.TickSeconds, speedScale, startBlow);
         return true;
     }
@@ -125,6 +134,7 @@ public sealed partial class CombatSystem
         s.NextBlow = 0;
         s.ManualSwing = false;
         s.ManualWindup = false;
+        s.ManualSwingTarget = null;
         s.PauseUntil = 0;
         s.ReadyTick = tick;
     }

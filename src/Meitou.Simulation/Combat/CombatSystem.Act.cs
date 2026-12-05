@@ -876,6 +876,7 @@ public sealed partial class CombatSystem
         // In reach with a technique: ask the target (and hold an attack slot).
         if (!HasSlot(world, i, t, tc, now) || !HasInitiative(world, i, ref s, t, cold, tc, now, effects)) return;
         s.ManualSwing = false;
+        s.ManualSwingTarget = null;
         BeginSwing(world, i, ref s, cold, pick, now, dt, 1, 1);
         RecordZone(world, i, in s, cold, _techniques[pick], 1);
     }

@@ -23,6 +23,11 @@ struct Projectile
     public bool ShooterIsPlayer;
 
     /// <summary>
+    /// Stop without damage on bystanders: non-enemies without a target, or anyone except the explicit target.
+    /// </summary>
+    public bool ProtectBystanders;
+
+    /// <summary>
     /// A turret's harpoon (<see cref="CombatSystem.TurretAssault"/>).
     /// </summary>
     public bool Turret;
@@ -86,6 +91,7 @@ struct Projectile
         h.Add(Avoidance);
         h.Add(Stuck);
         h.Add(Passed);
+        if (ProtectBystanders) h.Add(0x53414645);
         if (Ammo is not null) h.Add(Rng.StableHash(Ammo.StringId));
     }
 
@@ -316,6 +322,12 @@ sealed class ProjectileFlight
             {
                 bool intended = v == p.Target && prev[v].Generation == p.TargetGeneration;
                 bool enemy = intended || combat.Hostile(world, p.Shooter, p.ShooterGeneration, p.ShooterFaction, p.Target, v);
+                if (p.ProtectBystanders && !(p.Target >= 0 ? intended : enemy))
+                {
+                    _projectiles.RemoveAt(k--);
+                    return true;
+                }
+
                 if (!enemy && FriendPasses(world, combat, p, v))
                 {
                     p.Passed = v;
