@@ -35,6 +35,53 @@ public sealed partial class WorldPlayers
     }
 
     /// <summary>
+    /// Whether an account can take over a legacy profile instead of an unused, disconnected placeholder.
+    /// </summary>
+    public bool CanClaimAccount(AccountIdentity account) => FindAccount(account) is not { } player ||
+        player.RoleHistory == PlayerRoleHistory.NeverAssigned && !player.Memberships.Any() &&
+        !AccountRequiresCheckpoint(account) && !_world.Authority.HasConnection(player.Id);
+
+    /// <summary>
+    /// Binds the entire original profile at the world boundary and rolls back if checkpoint publication fails.
+    /// </summary>
+    public bool ClaimAccount(PlayerId target, AccountIdentity account, Action persist)
+    {
+        if (!_world.AtTickBoundary || _world.HasPendingDurableMutation || !CanClaimAccount(account)) return false;
+        if (Find(target) is not { Account: null } || !KnownRoles(target).Any()) return false;
+
+        var previous = FindAccount(account);
+        if (previous is not null) RemoveClaimBinding(previous, account);
+        try
+        {
+            BindAccount(target, account);
+            persist();
+        }
+        catch
+        {
+            RemoveClaimBinding(Required(target), account);
+            if (previous is not null)
+            {
+                previous.Account = account;
+                _accounts.Add(account, previous.Id);
+            }
+            throw;
+        }
+
+        ConfirmAccountCheckpoint(account);
+        return true;
+    }
+
+    /// <summary>
+    /// Removes only the account index, leaving the profile's character and permission records unchanged.
+    /// </summary>
+    void RemoveClaimBinding(WorldPlayer player, AccountIdentity account)
+    {
+        player.Account = null;
+        _accounts.Remove(account);
+        _uncommittedAccounts.Remove(account);
+    }
+
+    /// <summary>
     /// Explicit administrative binding for an unbound/imported player. Never matches by nickname, and never overwrites a binding.
     /// </summary>
     public void BindAccount(PlayerId playerId, AccountIdentity account)

@@ -6862,3 +6862,99 @@ msgstr "この部隊を右ドラッグしたときと、リーダーについて
 
 msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
 msgstr "リーダーが先頭: 部隊がリーダーについて行くとき、リーダーが単独で前を歩き、隊形はその後ろについて行きます。"
+
+msgid "Enter host:port to sign in or register."
+msgstr "ログインまたは登録するにはホスト:ポートを入力してください。"
+
+msgid "Could not verify the server identity. No credentials were sent."
+msgstr "サーバーの身元を確認できませんでした。認証情報は送信していません。"
+
+msgid "Could not reach the account service. Check the server address and try again."
+msgstr "アカウントサービスに接続できませんでした。サーバーアドレスを確認して再試行してください。"
+
+msgid "The server ended sign-in early. Update the server or try again."
+msgstr "サーバーがログイン処理を中断しました。サーバーを更新するか、再試行してください。"
+
+msgid "Update the selected game to use launcher accounts."
+msgstr "ランチャーのアカウントを使うには、選択したゲームを更新してください。"
+
+msgid "Trust this server?"
+msgstr "このサーバーを信頼しますか？"
+
+msgid "Trust server"
+msgstr "サーバーを信頼する"
+
+msgid "Confirm this fingerprint with your host before signing in to {1}:"
+msgstr "{1} にログインする前に、ホストにこのフィンガープリントを確認してください。"
+
+msgid "Account name"
+msgstr "アカウント名"
+
+msgid "Upgrade old login"
+msgstr "旧ログインを移行"
+
+msgid "Register new account"
+msgstr "新規アカウント登録"
+
+msgid "Sign in to existing account"
+msgstr "既存のアカウントでログイン"
+
+msgid "Server account"
+msgstr "サーバーアカウント"
+
+msgid "Choose an old credential file"
+msgstr "旧認証ファイルを選択"
+
+msgid "Signed in as {1}."
+msgstr "{1} でログインしました。"
+
+msgid "Signed in as {1}. No characters in this save."
+msgstr "{1} でログインしました。このセーブデータにキャラクターがいません。"
+
+msgid "Switch account"
+msgstr "アカウント切替"
+
+msgid "Claim old characters"
+msgstr "旧キャラクターを引き継ぐ"
+
+msgid "Enter game"
+msgstr "ゲームに入る"
+
+msgid "Search character, faction or squad"
+msgstr "キャラクター名・勢力・部隊で検索"
+
+msgid "Review profile"
+msgstr "プロフィールを確認"
+
+msgid "Claim this entire profile?"
+msgstr "このプロフィール全体を引き継ぎますか？"
+
+msgid "Claim and enter game"
+msgstr "引き継いでゲームに入る"
+
+msgid "Unnamed character"
+msgstr "名前のないキャラクター"
+
+msgid "Sign-in failed. Check your account name and password."
+msgstr "ログインできませんでした。アカウント名とパスワードを確認してください。"
+
+msgid "That account name is already in use."
+msgstr "そのアカウント名はすでに使われています。"
+
+msgid "Enter an account name and password."
+msgstr "アカウント名とパスワードを入力してください。"
+
+msgid "The server has closed this account action."
+msgstr "サーバーでこのアカウント操作は無効です。"
+
+msgid "This old login was already upgraded. Sign in with your account name and password."
+msgstr "この旧ログインは移行済みです。アカウント名とパスワードでログインしてください。"
+
+msgid "No matching unclaimed profile is available. Refresh to see the remaining profiles."
+msgstr "該当する未引き継ぎのプロフィールがありません。残りの一覧を更新してください。"
+
+msgid "The server is saving. Try again shortly."
+msgstr "サーバーが保存中です。しばらくしてから再試行してください。"
+
+msgid "The server could not save the account change. Try again."
+msgstr "サーバーがアカウントの変更を保存できませんでした。再試行してください。"

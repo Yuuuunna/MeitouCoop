@@ -2,12 +2,12 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
+using Meitou.Connections;
 using Meitou.Networking;
 
 namespace Meitou.Server;
 
-/// <summary>Public bootstrap only. This listener cannot authenticate accounts, execute commands,
-/// or publish state. TCP and QUIC may share a port number without sharing a transport connection.</summary>
+/// <summary>TCP TLS bootstrap for public metadata, mod downloads and launcher account management, never gameplay.</summary>
 public sealed class TcpDiscoveryServer : IAsyncDisposable
 {
     readonly TcpListener _listener;
@@ -17,13 +17,23 @@ public sealed class TcpDiscoveryServer : IAsyncDisposable
     /// Optional immutable mod snapshot; the gameplay protocol remains independent of file downloads.
     /// </summary>
     readonly ServerModPackage? _mods;
+    /// <summary>
+    /// Optional launcher account operations for a production dedicated server.
+    /// </summary>
+    readonly LauncherAccounts? _accounts;
     readonly CancellationTokenSource _stop = new();
     readonly ConcurrentDictionary<long, TaskCompletionSource> _peers = new();
     readonly int _maximumConnections;
     long _nextPeer;
     Task? _disposal;
     public TcpDiscoveryServer(IPEndPoint address, X509Certificate2 certificate, ServerInformation information, int maximumConnections = 32,
-        ServerModPackage? mods = null)
+        ServerModPackage? mods = null) : this(address, certificate, information, maximumConnections, mods, null) { }
+
+    /// <summary>
+    /// Hosts launcher account management on the same persistent certificate as discovery.
+    /// </summary>
+    internal TcpDiscoveryServer(IPEndPoint address, X509Certificate2 certificate, ServerInformation information, int maximumConnections,
+        ServerModPackage? mods, LauncherAccounts? accounts)
     {
         if (maximumConnections is < 1 or > 1024)
             throw new ArgumentOutOfRangeException(nameof(maximumConnections));
@@ -31,6 +41,7 @@ public sealed class TcpDiscoveryServer : IAsyncDisposable
         this._certificate = certificate;
         this._information = ServerDiscovery.Encode(information);
         _mods = mods;
+        _accounts = accounts;
         _listener = new(address);
         try
         {
@@ -90,6 +101,8 @@ public sealed class TcpDiscoveryServer : IAsyncDisposable
                 var request = await WireFrame.ReadAsync(tls, deadline.Token).ConfigureAwait(false);
                 if (request is { Kind: WireMessage.ServerInformationQuery, Payload.IsEmpty: true })
                     await WireFrame.WriteAsync(tls, _information, deadline.Token).ConfigureAwait(false);
+                else if (request is { Kind: WireMessage.LauncherAccountRequest } && _accounts is not null)
+                    await ServeAccount(tls, request.Payload, deadline).ConfigureAwait(false);
                 else if (request is { Kind: WireMessage.ModManifestQuery or WireMessage.ModArchiveQuery } && _mods is not null)
                 {
                     if (request.Kind == WireMessage.ModArchiveQuery) deadline.CancelAfter(TimeSpan.FromMinutes(30));
@@ -105,6 +118,43 @@ public sealed class TcpDiscoveryServer : IAsyncDisposable
                 _peers.TryRemove(id, out _);
                 completion.TrySetResult();
             }
+        }
+    }
+
+    /// <summary>
+    /// Treats malformed input and account-store failures distinctly without logging password or token fields.
+    /// </summary>
+    async Task ServeAccount(Stream tls, ReadOnlyMemory<byte> payload, CancellationTokenSource deadline)
+    {
+        var reply = await AccountReply(payload, deadline).ConfigureAwait(false);
+        await WireFrame.WriteAsync(tls, new(WireMessage.LauncherAccountReply, LauncherAccountProtocol.EncodeReply(reply)), deadline.Token)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Decodes before dispatch; once accepted, a claim may finish its checkpoint even if its client disconnects.
+    /// </summary>
+    async Task<LauncherAccountReply> AccountReply(ReadOnlyMemory<byte> payload, CancellationTokenSource deadline)
+    {
+        LauncherAccountRequest request;
+        try
+        {
+            request = LauncherAccountProtocol.ReadRequest(payload.Span);
+        }
+        catch (Exception error) when (error is System.Text.Json.JsonException or InvalidDataException)
+        {
+            return new(AccountResult.InvalidInput);
+        }
+
+        if (request.Action == AccountAction.Claim) deadline.CancelAfter(TimeSpan.FromMinutes(2));
+        try
+        {
+            return await _accounts!.HandleAsync(request, deadline.Token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Console.Error.WriteLine("Launcher account operation failed: " + error.GetType().Name);
+            return new(AccountResult.SaveFailed);
         }
     }
 

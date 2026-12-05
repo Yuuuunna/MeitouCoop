@@ -90,39 +90,46 @@ Profiles contain endpoint, account/token, expected Hello, rules and explicit rel
 See [networking](networking.md) for the content included in admission. Explicit assets are resolved from the installation without mod rebinds.
 The required shared build identity is recorded in [networking](networking.md); it is a compatibility boundary, not a reproducible release fingerprint.
 
-**Observed** (implementation): `AllowDeviceRegistration` defaults to true. Compatible TLS clients may
-register a random device credential; an existing GUID must authenticate its unchanged digest, including
-when registration is disabled. Disabled accounts cannot re-register. New registrations are capped at 32
-per minute per process and the account store retains its 10000-account limit. Only token digests are
-stored; account-to-player binding still crosses the durable checkpoint boundary. Retrying after a lost
-registration reply reuses the client's saved credential. Discovery publishes rules/assets/Hello only.
-**Verified** by `SecureServerTests.Devices`: TLS discovery, registration/reconnect identity, wrong-token
-and disabled-account rejection, and existing login with registration closed.
+## Accounts and legacy claims
 
-`TokenAccountStore` issues a random 256-bit bearer token and GUID account ID. The label is not an identity.
-Only SHA-256 token digests are stored; comparisons use fixed-time byte comparison. Credential/request
-ToString values redact tokens. Rotation and disable/re-enable advance a credential revision, invalidating
-previous authenticated handles. IsCurrent checks the issuer and an account index cached for at most one
-second; local writes invalidate it immediately and login always reads fresh data. The peer polls it and
-closes revoked sessions. Authentication never grants faction rights.
+**Observed** (`LauncherAccounts`, `TokenAccountStore`, `Program`): the launcher signs in by account name
+(case insensitive) and password over TCP TLS. Registration is explicit: `AllowAccountRegistration` defaults
+to the old `AllowDeviceRegistration` setting (true by default); the game cannot auto-register on the dedicated
+server. Accounts keep their internal GUID. The store keeps the salt and SHA-256 digest of the password-derived
+bearer token, never the password or raw token. Upgrading proves the old token, then adds a name and password to
+that same GUID; it neither removes the old digest nor changes its world bindings. Existing legacy tokens and
+CLI profiles still authenticate. Revocation advances the credential revision; the peer closes revoked sessions.
+
+The server prints the SHA-256 fingerprint of its persistent `server.pfx`. When moving IP, domain or port,
+keep that file and `accounts.json`. To switch saves, stop the server and set `WorldDirectory` (default `world`,
+relative to `DataDirectory` unless absolute), leaving `DataDirectory` unchanged. Account-to-player bindings
+live in each world's own checkpoint, not in `accounts.json`.
+
+`AllowLegacyClaims` defaults to true. An authenticated launcher can list all player profiles with roles and
+no bound account. Claims are first come first served; anyone with an account may claim an unbound profile.
+The server checks the preview against the active world and original roster, binds the player ID intact and
+commits under the serialized world owner before replying. If the save fails, the old binding state is restored.
+Claiming preserves roles, squads and permissions; it never transfers roles between profiles. An account can
+replace only a disconnected placeholder that has never held a role and has no memberships. Switching back to
+an older checkpoint restores its bindings, including whether a profile had been claimed.
 
 The bounded/versioned store rejects malformed/duplicate records and JSON fields. Changes hold a writer
 file lock, flush a temporary file and rename it over the prior file; a failed pre-publication write leaves
 the prior credential valid. Corrupt existing data fails closed. Atomic replacement is a process-interruption
 contract, not a hardware/power-loss durability guarantee. Store files and certificate private keys belong
-in server state outside source control. There is no password login or public registration endpoint.
+in server state outside source control.
 
-`AuthenticationProtocol` accepts only account GUID/token, at most 512 bytes, with no PlayerId. Production
-hosts must accept it after TLS and compatibility. `GameTls` allows TLS 1.2/1.3 and accepts self-signed server
-certificates without SHA-256 pinning while keeping TLS encryption and account/device authentication enabled.
-Hosts supply handshake/IO deadlines and connection/rate limits.
+Gameplay `AuthenticationProtocol` accepts only account GUID/token, at most 512 bytes, with no PlayerId.
+The QUIC peer accepts it after TLS and compatibility. Launcher connections verify the pinned TCP certificate
+before sending credentials; the game uses that same certificate to bootstrap QUIC. Public discovery and legacy
+profile bootstrap can still use encrypted TLS without a previously pinned identity.
 PFX loading uses a temporary user-key container on Windows (Schannel rejects ephemeral keys), ephemeral
 keys elsewhere. Callers own/dispose certificates and streams.
 
 `ServerAccountSessions.Open` runs on the serialized world owner. The verified local-token account subject
 resolves through World.Players, not client identity or nickname. Unknown subjects receive a new unprivileged
-player; an imported/unbound player needs explicit administrative BindAccount. A binding never changes owner
-and one subject cannot bind two players. New bindings require a successful world checkpoint before Open
+player when entering gameplay, not when signing in at the launcher. An imported/unbound profile can be claimed
+from the launcher or bound by trusted world-owner code. One subject cannot bind two players in a world. New bindings require a successful world checkpoint before Open
 returns an authority connection. Pending status lives on the world, so recreating the resolver after a save
 failure cannot bypass it. The public constructor requires a checkpoint coordinator and verifies that it owns
 the same active runtime before committing; it does not accept an optional/no-op persistence callback.
@@ -178,7 +185,7 @@ serializing and parsing them twice during capture; mutable collections remain de
 costs world-thread time; see [local acceptance](networking.md#local-latency-results-protocol-20-baseline-historical).
 
 `QuicGameServer` accepts protocol 21 connections through the pinned native QUIC transport; TCP is used
-only by `TcpDiscoveryServer` to obtain compatibility metadata and native transport configuration. The client
+by `TcpDiscoveryServer` for compatibility metadata, mod downloads and launcher account operations. The client
 validates discovery metadata and certificate policy before opening QUIC, then `SecureServerPeer` requires
 compatibility, authentication and private admission in order. Wrong credentials close without a world view.
 The listener defaults to 32 concurrent connections. Control, lifecycle, bulk and state use separate reliable

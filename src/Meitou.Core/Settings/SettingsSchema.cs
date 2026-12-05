@@ -34,6 +34,11 @@ public sealed class SettingsSchema
     /// Supported isolated server-mod profile format; zero in clients predating launcher synchronization.
     /// </summary>
     public int ServerModSyncFormat { get; set; }
+
+    /// <summary>
+    /// Nonzero when the executable can read the launcher-managed account selection.
+    /// </summary>
+    public int LauncherAccountFormat { get; set; }
     /// <summary>
     /// The sections, one launcher tab each, in the game's page order.
     /// </summary>

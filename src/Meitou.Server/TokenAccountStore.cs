@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meitou.Connections;
 using Meitou.Networking;
 using Meitou.Simulation;
 
@@ -22,7 +23,7 @@ public sealed record IssuedCredential(Guid Account, string Token)
 
 public sealed record ServerAccount(Guid Id, string Name, ulong Revision, bool Enabled);
 /// <summary>
-/// Random bearer credentials, issued by the server or enrolled by a device over compatible TLS. No passwords or plaintext tokens are stored.
+/// Server-wide account names and credential digests, separate from the world checkpoints.
 /// </summary>
 public sealed class TokenAccountStore
 {
@@ -42,7 +43,11 @@ public sealed class TokenAccountStore
     long _cacheUntil;
     readonly Queue<long> _deviceRegistrations = new();
     public TokenAccountStore(string path, Action? beforePublish = null) => (this._path, this._beforePublish) = (Path.GetFullPath(path), beforePublish);
-    sealed record Entry(Guid Id, string Name, ulong Revision, bool Enabled, string Digest);
+    sealed record Entry(Guid Id, string Name, ulong Revision, bool Enabled, string Digest)
+    {
+        public string? PasswordSalt { get; init; }
+        public string? LauncherDigest { get; init; }
+    }
     sealed record Document(int Version, Entry[] Accounts);
     public IReadOnlyList<ServerAccount> List() => Read().Accounts.Select(e => new ServerAccount(e.Id, e.Name, e.Revision, e.Enabled)).ToArray();
     public IssuedCredential Create(string name)
@@ -95,6 +100,62 @@ public sealed class TokenAccountStore
         return Authenticate(request)is not null;
     }
 
+    /// <summary>
+    /// Logs in by name without changing the account GUID or invalidating other devices' remembered tokens.
+    /// </summary>
+    internal LauncherCredential? Login(string name, string password)
+    {
+        var entry = Read().Accounts.FirstOrDefault(a => a.Enabled && a.PasswordSalt is not null && NameMatches(a, name));
+        if (entry?.PasswordSalt is not { } salt) return null;
+
+        string token = PasswordToken(password, salt);
+        return Matches(Digest(token), entry.LauncherDigest) ? new(entry.Id, token) : null;
+    }
+
+    /// <summary>
+    /// Explicitly registers an account, or adds password login to the exact GUID proven by a legacy credential.
+    /// </summary>
+    internal (AccountResult Result, LauncherCredential? Credential) SetPassword(string name, string password, LauncherCredential? legacy)
+    {
+        string salt = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        string token = PasswordToken(password, salt);
+        LauncherCredential? issued = null;
+        var result = AccountResult.Ok;
+        Mutate(doc =>
+        {
+            var old = legacy is null ? null : doc.Accounts.FirstOrDefault(a => a.Id == legacy.Account && a.Enabled &&
+                Matches(Digest(legacy.Token), a.Digest));
+            if (legacy is not null && old is null) result = AccountResult.LoginFailed;
+            else if (old?.PasswordSalt is not null) result = AccountResult.AlreadyUpgraded;
+            else if (doc.Accounts.Any(a => a.Id != old?.Id && NameMatches(a, name))) result = AccountResult.NameUnavailable;
+            else if (old is null && doc.Accounts.Length >= MaximumAccounts) result = AccountResult.Closed;
+            if (result != AccountResult.Ok) return doc;
+
+            var entry = old ?? new Entry(Guid.NewGuid(), name, 1, true, Digest(Convert.ToHexString(RandomNumberGenerator.GetBytes(32))));
+            entry = entry with { Name = name, PasswordSalt = salt, LauncherDigest = Digest(token) };
+            issued = new(entry.Id, token);
+            return old is null ? doc with { Accounts = [.. doc.Accounts, entry] } : Replace(doc, old.Id, _ => entry);
+        });
+        return (result, issued);
+    }
+
+    /// <summary>
+    /// Credential derivation needs no password policy, plaintext password or server-side plaintext token.
+    /// </summary>
+    static string PasswordToken(string password, string salt) => Convert.ToHexString(
+        Rfc2898DeriveBytes.Pbkdf2(password, Convert.FromHexString(salt), 100_000, HashAlgorithmName.SHA256, 32));
+
+    /// <summary>
+    /// Account labels are case-insensitive but keep their chosen spelling.
+    /// </summary>
+    static bool NameMatches(Entry entry, string name) => entry.Name.Equals(name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Checks the stored digest without exposing the supplied token.
+    /// </summary>
+    static bool Matches(string supplied, string? expected) => expected is not null &&
+        CryptographicOperations.FixedTimeEquals(Convert.FromHexString(supplied), Convert.FromHexString(expected));
+
     public IssuedCredential Rotate(Guid account)
     {
         var credential = new IssuedCredential(account, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
@@ -103,19 +164,22 @@ public sealed class TokenAccountStore
     }
 
     public void SetEnabled(Guid account, bool enabled) => Mutate(doc => Replace(doc, account, e => e.Enabled == enabled ? e : e with { Enabled = enabled, Revision = checked(e.Revision + 1) }));
-    public AuthenticatedAccount? Authenticate(AuthenticationRequest request)
+    public AuthenticatedAccount? Authenticate(AuthenticationRequest request) => AuthenticateNamed(request).Principal;
+
+    /// <summary>
+    /// Returns the current canonical label only after authenticating an internal token.
+    /// </summary>
+    internal (AuthenticatedAccount? Principal, string? Name) AuthenticateNamed(AuthenticationRequest request)
     {
-        if (!AuthenticationProtocol.ValidCredential(request))
-            return null;
+        if (!AuthenticationProtocol.ValidCredential(request)) return default;
+
         var entry = Read().Accounts.FirstOrDefault(e => e.Id == request.Account);
-        byte[] supplied = SHA256.HashData(Convert.FromHexString(request.Token));
-        byte[] expected = entry is not null ? Convert.FromHexString(entry.Digest) : new byte[32];
-        bool matches = CryptographicOperations.FixedTimeEquals(supplied, expected);
-        if (!matches || entry is not { Enabled: true })
-            return null;
+        string supplied = Digest(request.Token);
+        if (entry is not { Enabled: true } || !Matches(supplied, entry.Digest) && !Matches(supplied, entry.LauncherDigest)) return default;
+
         lock (_cacheGate)
             _cached = null; // a freshly verified login must be rechecked against current revisions
-        return new(_issuer, entry.Id, entry.Revision);
+        return (new(_issuer, entry.Id, entry.Revision), entry.Name);
     }
 
     public bool IsCurrent(AuthenticatedAccount principal)
@@ -189,14 +253,38 @@ public sealed class TokenAccountStore
     {
         if (doc.Version != 1 || doc.Accounts is null || doc.Accounts.Length > MaximumAccounts || doc.Accounts.Any(e => e is null || e.Id == Guid.Empty || !ValidName(e.Name) || e.Revision == 0 || e.Digest is not { Length: 64 } || e.Digest.Any(c => !char.IsAsciiHexDigitUpper(c))) || doc.Accounts.Select(e => e.Id).Distinct().Count() != doc.Accounts.Length || doc.Accounts.Select(e => e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != doc.Accounts.Length || doc.Accounts.Select(e => e.Digest).Distinct(StringComparer.Ordinal).Count() != doc.Accounts.Length)
             throw new InvalidDataException("Invalid account-store records.");
+        if (doc.Accounts.Any(e => (e.PasswordSalt, e.LauncherDigest) != (null, null) &&
+            (!ValidHex(e.PasswordSalt, 32) || !ValidHex(e.LauncherDigest, 64))))
+            throw new InvalidDataException("Invalid password records.");
     }
 
+    /// <summary>
+    /// Only canonical fixed-size hex is stored for salts and digests.
+    /// </summary>
+    static bool ValidHex(string? value, int length) => value?.Length == length && value.All(char.IsAsciiHexDigitUpper);
+
+    /// <summary>
+    /// Serializes in-process writers before taking the existing cross-process lock.
+    /// </summary>
+    readonly Lock _writeGate = new();
+
     void Mutate(Func<Document, Document> change)
+    {
+        lock (_writeGate) WriteChange(change);
+    }
+
+    /// <summary>
+    /// Publishes the new account database after flushing it.
+    /// </summary>
+    void WriteChange(Func<Document, Document> change)
     {
         string directory = Path.GetDirectoryName(_path)!;
         Directory.CreateDirectory(directory);
         using var gate = new FileStream(_path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        var updated = change(Read());
+        var current = Read();
+        var updated = change(current);
+        if (ReferenceEquals(current, updated)) return;
+
         Validate(updated);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(updated, Json);
         if (bytes.Length > MaximumBytes)

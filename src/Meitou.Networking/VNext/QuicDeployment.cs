@@ -1,14 +1,13 @@
-using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using Meitou.Connections;
 
 namespace Meitou.Networking.VNext;
 
-/// <summary>Trusted local deployment plus public bootstrap. TCP carries public metadata only;
-/// credentials, commands and game state use the independently authenticated QUIC connection.</summary>
+/// <summary>Trusted local deployment and certificate bootstrap for the authenticated QUIC game connection.</summary>
 public static class QuicDeployment
 {
     public static (string Directory, string ShimSha256) ResolveNative()
@@ -30,7 +29,13 @@ public static class QuicDeployment
         return (directory, hash);
     }
 
-    public static async Task<QuicGameTransportOptions> ClientOptionsAsync(string host, int port, CancellationToken cancellationToken)
+    public static Task<QuicGameTransportOptions> ClientOptionsAsync(string host, int port, CancellationToken cancellationToken) =>
+        ClientOptionsAsync(host, port, null, cancellationToken);
+
+    /// <summary>
+    /// Uses the launcher-verified certificate as the QUIC trust anchor when supplied.
+    /// </summary>
+    public static async Task<QuicGameTransportOptions> ClientOptionsAsync(string host, int port, string? identity, CancellationToken cancellationToken)
     {
         var deployment = ResolveNative();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -40,21 +45,13 @@ public static class QuicDeployment
             NoDelay = true
         };
         await tcp.ConnectAsync(host, port, deadline.Token).ConfigureAwait(false);
-        byte[]? certificateBytes = null;
-        await using var tls = new SslStream(tcp.GetStream(), false, (_, certificate, _, _) =>
-        {
-            if (certificate is null)
-                return false;
-            certificateBytes = certificate.GetRawCertData();
-            return true;
-        });
-        await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host, EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13, AllowRenegotiation = false, CertificateRevocationCheckMode = X509RevocationMode.NoCheck, }, deadline.Token).ConfigureAwait(false);
+        await using var tls = await LauncherAccountProtocol.ConnectAsync(tcp.GetStream(), host, identity, deadline.Token).ConfigureAwait(false);
         await WireFrame.WriteAsync(tls, new(WireMessage.ServerInformationQuery, ReadOnlyMemory<byte>.Empty), deadline.Token).ConfigureAwait(false);
         var frame = await WireFrame.ReadAsync(tls, deadline.Token).ConfigureAwait(false) ?? throw new EndOfStreamException("Discovery closed before metadata.");
         var info = ServerDiscovery.Decode(frame);
         if (info.Hello.Protocol != 21)
             throw new InvalidDataException("This client requires the paired protocol 21 server.");
-        using var remote = X509CertificateLoader.LoadCertificate(certificateBytes ?? throw new AuthenticationException("Server certificate missing."));
+        using var remote = X509CertificateLoader.LoadCertificate(tls.RemoteCertificate!.GetRawCertData());
         string? name = null;
         foreach (var extension in remote.Extensions)
         {

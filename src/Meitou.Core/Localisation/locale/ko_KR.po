@@ -6862,3 +6862,99 @@ msgstr "이 분대를 오른쪽 드래그할 때와 리더를 따라갈 때의 �
 
 msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
 msgstr "리더 앞장: 분대가 리더를 따라갈 때 리더가 혼자 앞서 걷고 대형은 그 뒤를 따라갑니다."
+
+msgid "Enter host:port to sign in or register."
+msgstr "로그인하거나 가입하려면 호스트:포트를 입력하세요."
+
+msgid "Could not verify the server identity. No credentials were sent."
+msgstr "서버의 신원을 확인하지 못했습니다. 인증 정보는 보내지 않았습니다."
+
+msgid "Could not reach the account service. Check the server address and try again."
+msgstr "계정 서비스에 연결할 수 없습니다. 서버 주소를 확인하고 다시 시도하세요."
+
+msgid "The server ended sign-in early. Update the server or try again."
+msgstr "서버에서 로그인을 중단했습니다. 서버를 업데이트하거나 다시 시도하세요."
+
+msgid "Update the selected game to use launcher accounts."
+msgstr "런처 계정을 사용하려면 선택한 게임을 업데이트하세요."
+
+msgid "Trust this server?"
+msgstr "이 서버를 신뢰하시겠습니까?"
+
+msgid "Trust server"
+msgstr "서버 신뢰"
+
+msgid "Confirm this fingerprint with your host before signing in to {1}:"
+msgstr "{1}에 로그인하기 전에 호스트에게 이 지문을 확인하세요."
+
+msgid "Account name"
+msgstr "계정 이름"
+
+msgid "Upgrade old login"
+msgstr "이전 로그인 이전"
+
+msgid "Register new account"
+msgstr "새 계정 만들기"
+
+msgid "Sign in to existing account"
+msgstr "기존 계정으로 로그인"
+
+msgid "Server account"
+msgstr "서버 계정"
+
+msgid "Choose an old credential file"
+msgstr "이전 인증 파일 선택"
+
+msgid "Signed in as {1}."
+msgstr "{1}(으)로 로그인했습니다."
+
+msgid "Signed in as {1}. No characters in this save."
+msgstr "{1}(으)로 로그인했습니다. 이 저장에 캐릭터가 없습니다."
+
+msgid "Switch account"
+msgstr "계정 전환"
+
+msgid "Claim old characters"
+msgstr "이전 캐릭터 인수"
+
+msgid "Enter game"
+msgstr "게임 입장"
+
+msgid "Search character, faction or squad"
+msgstr "캐릭터, 세력 또는 분대 검색"
+
+msgid "Review profile"
+msgstr "프로필 확인"
+
+msgid "Claim this entire profile?"
+msgstr "이 프로필 전체를 인수하시겠습니까?"
+
+msgid "Claim and enter game"
+msgstr "인수하고 입장"
+
+msgid "Unnamed character"
+msgstr "이름 없는 캐릭터"
+
+msgid "Sign-in failed. Check your account name and password."
+msgstr "로그인에 실패했습니다. 계정 이름과 비밀번호를 확인하세요."
+
+msgid "That account name is already in use."
+msgstr "이미 사용 중인 계정 이름입니다."
+
+msgid "Enter an account name and password."
+msgstr "계정 이름과 비밀번호를 입력하세요."
+
+msgid "The server has closed this account action."
+msgstr "서버에서 이 계정 기능을 닫았습니다."
+
+msgid "This old login was already upgraded. Sign in with your account name and password."
+msgstr "이미 이전된 로그인입니다. 계정 이름과 비밀번호로 로그인하세요."
+
+msgid "No matching unclaimed profile is available. Refresh to see the remaining profiles."
+msgstr "조건에 맞는 미인수 프로필이 없습니다. 목록을 새로 고쳐 나머지를 확인하세요."
+
+msgid "The server is saving. Try again shortly."
+msgstr "서버가 저장 중입니다. 잠시 후 다시 시도하세요."
+
+msgid "The server could not save the account change. Try again."
+msgstr "서버가 계정 변경을 저장하지 못했습니다. 다시 시도하세요."

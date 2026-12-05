@@ -25,18 +25,17 @@ Framework-dependent local clients use an already installed matching runtime (env
 Only the child process receives `DOTNET_ROOT`/`DOTNET_ROOT_<architecture>`; no runtime is downloaded and global settings are unchanged.
 Published self-contained clients need no installed runtime.
 
-**Observed** (source): **Connect** passes normalized `--connect host:port` through `ProcessStartInfo.ArgumentList`, remembering up to ten
-addresses after process start. `ServerAddress` (Core) shares parsing with `DeviceConnection`. Local-world and duplicate connection options
-are refused. Admission failures appear on the game's connection form.
+**Observed** (`ServerSignIn`, `LauncherAccountFiles`): **Connect** verifies the server's certificate before signing in. Compare a new
+or changed fingerprint with the host. The launcher and game share the last account and its internal token per server under `LocalApplicationData/Meitou/accounts`,
+independent of the launcher install and server address. Passwords are not remembered. Without a cached login, choose **Sign in to existing account**
+or **Register new account**. **Upgrade old login** uses the old address-keyed device file or an imported private JSON profile and leaves it intact.
 
-**Verified** (Windows Vulkan client and dedicated server on loopback): the supplied address starts in-game admission. An eligible new player
-can choose a start and create a character. Reconnecting with the same device identity resumes the role directly.
-Online entry uses Vulkan; macOS requires its loader rather than falling back to Metal.
+A successful sign-in shows whether the active save has characters. Choose **Claim old characters** to search by name, faction or squad;
+confirmation shows the full player profile. A successful claim starts the selected game using your current account. Login, registration and claims
+stay in the launcher; character creation and entry stay in the game. Launcher accounts require an updated game and dedicated server.
 
-Coop configuration, release/news caches, schemas, default installed versions and the game's working directory are independent of upstream.
-Kenshi's `mods.cfg` and language still apply to the original installation. Existing device identities, creation recovery and game caches retain
-their game-owned `Meitou` locations. No identity migration occurs; `MEITOU_IDENTITY_DIRECTORY` is inherited unchanged.
-See [launch options](launch-options.md) and [server](server.md).
+The launcher remembers up to ten addresses after process start, rejecting duplicate connection and local-world launch options. Online entry
+uses Vulkan. See [launch options](launch-options.md) and [server accounts and legacy claims](server.md#accounts-and-legacy-claims).
 
 ## Hosting and CPU rendering
 

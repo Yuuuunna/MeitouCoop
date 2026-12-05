@@ -2,6 +2,11 @@
 
 Released with tags `launcher-v<version>` by `.github/workflows/launcher-release.yml`; each release needs its `## v<version>` section.
 
+## Unreleased
+
+- Coop: sign in, register or upgrade an old login in the launcher. The last account follows the verified server when it moves.
+- Coop: search for unclaimed characters and restore the entire old player profile before joining.
+
 ## v1.24.0
 
 - Meitou's data (settings, saves, caches) follows the install folder; moving the install offers to delete the caches

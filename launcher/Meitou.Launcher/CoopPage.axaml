@@ -34,7 +34,7 @@
         <Border Classes="row">
           <StackPanel Spacing="10">
             <TextBlock Classes="name" Text="Join a server" />
-            <TextBlock Classes="desc" TextWrapping="Wrap" Text="Enter host:port. The game remembers your existing player identity and checks server compatibility." />
+            <TextBlock Classes="desc" TextWrapping="Wrap" Text="Enter host:port to sign in or register." />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <TextBox x:Name="AddressBox" PlaceholderText="localhost:27800" KeyDown="Address_KeyDown" />
               <Button x:Name="ConnectButton" Grid.Column="1" Content="Connect" Click="Connect_Click" />
@@ -46,7 +46,6 @@
                        Text="Downloads the server's exact mod set into an isolated profile. Your local mod list stays unchanged; code mods require approval." />
             <Button x:Name="CancelModSyncButton" Content="Cancel mod sync" Click="CancelModSync_Click" IsVisible="False"
                     HorizontalAlignment="Left" />
-            <TextBlock Classes="desc" TextWrapping="Wrap" Text="Connect starts the selected client. Admission, character creation and reconnection take place in the game." />
           </StackPanel>
         </Border>
         <TextBlock x:Name="ProblemText" Classes="desc" TextWrapping="Wrap" />

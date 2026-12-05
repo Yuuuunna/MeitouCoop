@@ -1,8 +1,6 @@
 using System.Net.Security;
 using System.Net.Sockets;
-using System.Security.Authentication;
 using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace Meitou.Connections;
@@ -15,13 +13,18 @@ public static class ServerModClient
     /// <summary>
     /// Queries the exact enabled list before the launcher creates any game process.
     /// </summary>
-    public static async Task<ServerModManifest> QueryAsync(string address, CancellationToken token)
+    public static Task<ServerModManifest> QueryAsync(string address, CancellationToken token) => QueryAsync(address, null, token);
+
+    /// <summary>
+    /// Reads the exact mod list from the previously verified server.
+    /// </summary>
+    public static async Task<ServerModManifest> QueryAsync(string address, string? identity, CancellationToken token)
     {
         var (host, port) = ServerAddress.Parse(address);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
         using var tcp = new TcpClient { NoDelay = true };
-        await using var tls = await ConnectAsync(tcp, host, port, timeout.Token).ConfigureAwait(false);
+        await using var tls = await ConnectAsync(tcp, host, port, identity, timeout.Token).ConfigureAwait(false);
         try
         {
             await ServerModProtocol.WriteAsync(tls, ServerModProtocol.ManifestQuery, ReadOnlyMemory<byte>.Empty, timeout.Token).ConfigureAwait(false);
@@ -36,15 +39,21 @@ public static class ServerModClient
     /// <summary>
     /// Streams only the advertised immutable archive, rejecting stale descriptors, truncated data and mismatched SHA-256 before extraction.
     /// </summary>
+    public static Task DownloadAsync(string address, ServerModManifest manifest, string destination, IProgress<long>? progress,
+        CancellationToken token) => DownloadAsync(address, manifest, destination, progress, null, token);
+
+    /// <summary>
+    /// Streams the verified snapshot from the launcher-pinned server.
+    /// </summary>
     public static async Task DownloadAsync(string address, ServerModManifest manifest, string destination, IProgress<long>? progress,
-        CancellationToken token)
+        string? identity, CancellationToken token)
     {
         manifest.Validate();
         var (host, port) = ServerAddress.Parse(address);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(30));
         using var tcp = new TcpClient { NoDelay = true };
-        await using var tls = await ConnectAsync(tcp, host, port, timeout.Token).ConfigureAwait(false);
+        await using var tls = await ConnectAsync(tcp, host, port, identity, timeout.Token).ConfigureAwait(false);
         await ServerModProtocol.WriteAsync(tls, ServerModProtocol.ArchiveQuery, Encoding.ASCII.GetBytes(manifest.ArchiveSha256), timeout.Token)
             .ConfigureAwait(false);
         var current = await ServerModProtocol.ReadAsync(tls, ServerModProtocol.ArchiveReply, timeout.Token).ConfigureAwait(false);
@@ -77,25 +86,9 @@ public static class ServerModClient
     /// <summary>
     /// Keeps TLS policy consistent with public game discovery; archive hashes verify content, not the server operator's identity.
     /// </summary>
-    static async Task<SslStream> ConnectAsync(TcpClient tcp, string host, int port, CancellationToken token)
+    static async Task<SslStream> ConnectAsync(TcpClient tcp, string host, int port, string? identity, CancellationToken token)
     {
         await tcp.ConnectAsync(host, port, token).ConfigureAwait(false);
-        var tls = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false, static (_, certificate, _, _) => certificate is not null);
-        try
-        {
-            await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
-            {
-                TargetHost = host,
-                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
-                AllowRenegotiation = false,
-                CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
-            }, token).ConfigureAwait(false);
-            return tls;
-        }
-        catch
-        {
-            await tls.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
+        return await LauncherAccountProtocol.ConnectAsync(tcp.GetStream(), host, identity, token).ConfigureAwait(false);
     }
 }

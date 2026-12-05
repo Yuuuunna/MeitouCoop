@@ -463,11 +463,11 @@ flow, including quiet screenshot setup. **Verified** by `PlayerMessageTests`, `D
 
 ## Graphical admission
 
-**Observed** (implementation): both title styles expose Multiplayer. The form accepts only host[:port]
-(bracketed IPv6, default port 27800). No account/profile file is required. `DeviceConnection` discovers
-public compatibility metadata, validates local content and atomically persists a random per-endpoint
-GUID/256-bit credential before registration. LocalApplicationData/Meitou/identities is private client state;
-missing state creates a new identity, but malformed state or rejected credentials never silently replace it.
+**Observed** (`OnlineBootstrap`, `DeviceConnection`): the [launcher](launcher.md#coop-client-selection-and-connections)
+starts the game with an address plus a verified server/account selection. The game reads the shared token,
+verifies the same server certificate and opens private admission. The direct Multiplayer form still accepts
+host[:port] (bracketed IPv6, default port 27800) for legacy address credentials. A missing device file does
+not register an account on the dedicated server; sign in or register through the launcher.
 **Observed** (source): clicking Connect stores the trimmed address in `meitou.user.json`'s
 `lastServerAddress`; reopening Multiplayer restores it even if the previous connection failed.
 Discovery retries a transport IO/socket failure once on a fresh connection; cancellation, malformed
@@ -485,9 +485,8 @@ and `LocalApplicationData/Meitou/identities-player2` respectively; legacy profil
 The menu omits the initial faction name; the server derives a unique name from its player-faction template
 and player ID, adding a suffix on collision. Explicit names still reject duplicates. Vulkan only; Metal online entry remains unsupported.
 
-Discovery sends no credentials and runs over encrypted TLS without server certificate pinning, so replacing
-a self-signed server certificate does not block clients.
-ServerInformation is bounded to 128 KiB, 128 rules and 1024 relative install asset paths. No assets or
+Public discovery sends no credentials. Launcher-managed connections pin the verified certificate for discovery
+and QUIC bootstrap. ServerInformation is bounded to 128 KiB, 128 rules and 1024 relative install asset paths. No assets or
 credentials are downloaded. Old servers without discovery must be updated. Legacy CLI profiles still work.
 **Verified** by `SecureServerTests.Devices`: address parsing, traversal rejection, public metadata discovery,
 and installed-content identity persistence without silently replacing corrupt local state.
@@ -509,7 +508,8 @@ authentication, admission preparation and appearance preview, without credential
 of the reported connection/start-preview slowdown; stage timings and server preparation logs are needed.
 
 Before commit, a flushed atomic journal under LocalApplicationData/Meitou/connections stores the request
-without credentials, keyed by endpoint/account. A per-key lock excludes concurrent launchers.
+without credentials, keyed by certificate identity and account for launcher-managed joins; existing endpoint/account
+journals remain readable. A per-key lock excludes concurrent launchers.
 Reconnect queries/resumes that exact request; unknown outcomes retain it, definite non-persistence
 rejections release it. Once admitted, the lobby transfers connection ownership to a fresh graphical host;
 the online exit menu disposes that host and returns to the title.

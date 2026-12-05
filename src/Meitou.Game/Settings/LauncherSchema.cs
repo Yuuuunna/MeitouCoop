@@ -494,6 +494,7 @@ static class LauncherSchema
         {
             SettingsVersion = UserConfig.CurrentVersion,
             ServerModSyncFormat = 1,
+            LauncherAccountFormat = 1,
             Renderers = OperatingSystem.IsMacOS() ? ["vulkan", "metal"] : ["vulkan"],
             // The game's Graphics sub-pages (the look tabs, then the quality tabs), each with its switches first, as in the settings menu.
             Sections =

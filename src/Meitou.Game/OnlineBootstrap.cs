@@ -1,7 +1,9 @@
 using System.Text.Json;
+using Meitou.Connections;
 using Meitou.Content;
 using Meitou.Data;
 using Meitou.Networking;
+using Meitou.Networking.VNext;
 using Meitou.Modding;
 using Meitou.Simulation;
 
@@ -33,8 +35,7 @@ internal static class OnlineBootstrap
         var database = dataPhase.LoadData();
         token.ThrowIfCancellationRequested();
         Console.WriteLine("Online: connecting and authenticating...");
-        var session = await RemoteGameSession.ConnectAsync(profile.Host, profile.Port, hello,
-            new AuthenticationRequest(profile.Account, profile.Token), new WorldViewCodec(database), token, deviceIdentity: device).ConfigureAwait(false);
+        var session = await OpenSessionAsync(profile, hello, database, device, token).ConfigureAwait(false);
         try
         {
             await PrepareRoleAsync(session, profile, profileFile, createFaction, role, token).ConfigureAwait(false);
@@ -59,8 +60,7 @@ internal static class OnlineBootstrap
     internal static async Task<(ServerConnectionProfile Profile, CompatibilityHello Hello)> PrepareConnectionAsync(GameInstall install,
         string profileFile, bool device, CancellationToken token)
     {
-        var profile = device
-            ? await DeviceConnection.PrepareAsync(install, profileFile, token).ConfigureAwait(false)
+        var profile = device ? await PrepareAddressAsync(install, profileFile, token).ConfigureAwait(false)
             : ServerConnectionProfile.Read(profileFile);
         token.ThrowIfCancellationRequested();
         var hello = ServerCompatibility.CreateHello(install, ServerCompatibility.EngineBuild, profile.Rules, profile.GameplayAssets);
@@ -72,16 +72,49 @@ internal static class OnlineBootstrap
     }
 
     /// <summary>
+    /// Reads the launcher selection without accepting any password or substituting another remembered player.
+    /// </summary>
+    static Task<ServerConnectionProfile> PrepareAddressAsync(GameInstall install, string address, CancellationToken token)
+    {
+        string? identity = Environment.GetEnvironmentVariable(LauncherAccountFiles.ServerEnvironment);
+        if (identity is null) return DeviceConnection.PrepareAsync(install, address, token);
+
+        if (!Guid.TryParse(Environment.GetEnvironmentVariable(LauncherAccountFiles.AccountEnvironment), out var account))
+            throw new InvalidDataException("Start the game again from the launcher.");
+
+        return DeviceConnection.PrepareLauncherAsync(address, identity, account, token);
+    }
+
+    /// <summary>
+    /// Authenticates over QUIC using the same server identity verified by the launcher.
+    /// </summary>
+    internal static async Task<RemoteGameSession> OpenSessionAsync(ServerConnectionProfile profile, CompatibilityHello hello, GameDatabase database,
+        bool device, CancellationToken token)
+    {
+        var options = profile.ServerIdentity is { } identity
+            ? await QuicDeployment.ClientOptionsAsync(profile.Host, profile.Port, identity, token).ConfigureAwait(false) : null;
+        return await RemoteGameSession.ConnectAsync(profile.Host, profile.Port, hello, new(profile.Account, profile.Token), new WorldViewCodec(database),
+            token, deviceIdentity: device && profile.ServerIdentity is null, transportOptions: options).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Returns the durable device creation-journal prefix without writing a connection credential profile.
     /// </summary>
     internal static string DeviceJournalPath(ServerConnectionProfile profile)
     {
         string identity = $"{profile.Host.ToLowerInvariant()}:{profile.Port}/{profile.Account}";
-        string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)));
         string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meitou", "connections");
         Directory.CreateDirectory(folder);
-        return Path.Combine(folder, key);
+        string legacy = Path.Combine(folder, JournalKey(identity));
+        if (profile.ServerIdentity is null || File.Exists(legacy + ".creation.json")) return legacy;
+
+        return Path.Combine(folder, JournalKey($"{profile.ServerIdentity}/{profile.Account}"));
     }
+
+    /// <summary>
+    /// Keeps journal file names independent of user-provided paths.
+    /// </summary>
+    static string JournalKey(string value) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
 
     /// <summary>
     /// Recovers either the original profile-wrapped request or the graphical lobby's device-scoped request.

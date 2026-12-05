@@ -8,11 +8,17 @@ public sealed record ServerConnectionProfile(string Host, int Port, Guid Account
     public IReadOnlyDictionary<string, string> Rules { get; init; } = new Dictionary<string, string>();
     public string[] GameplayAssets { get; init; } = [];
 
+    /// <summary>
+    /// Optional launcher-verified identity for this connection, independent of its address.
+    /// </summary>
+    public string? ServerIdentity { get; init; }
+
     public override string ToString() => $"ServerConnectionProfile {{ Host = {Host}, Port = {Port}, Account = {Account}, Token = [redacted] }}";
     public static ServerConnectionProfile Read(string path)
     {
         var profile = JsonSerializer.Deserialize<ServerConnectionProfile>(File.ReadAllBytes(path)) ?? throw new InvalidDataException("Missing connection profile.");
-        if (string.IsNullOrWhiteSpace(profile.Host) || profile.Port is < 1 or > 65535 || profile.Account == Guid.Empty || !AuthenticationProtocol.ValidCredential(new(profile.Account, profile.Token)) || profile.Hello is null || profile.Rules is null || profile.GameplayAssets is null)
+        if (string.IsNullOrWhiteSpace(profile.Host) || profile.Port is < 1 or > 65535 || profile.Account == Guid.Empty || !AuthenticationProtocol.ValidCredential(new(profile.Account, profile.Token)) || profile.Hello is null || profile.Rules is null || profile.GameplayAssets is null
+            || profile.ServerIdentity is not null && !Meitou.Connections.LauncherAccountProtocol.ValidIdentity(profile.ServerIdentity))
             throw new InvalidDataException("Invalid connection profile.");
         return profile;
     }

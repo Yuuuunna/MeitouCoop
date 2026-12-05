@@ -7290,3 +7290,99 @@ msgstr "Formação deste esquadrão ao arrastar com o botão direito e enquanto 
 
 msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
 msgstr "Líder à frente: quando o esquadrão segue seu líder, o líder anda sozinho à frente e a formação o segue atrás."
+
+msgid "Enter host:port to sign in or register."
+msgstr "Digite host:porta para entrar ou criar uma conta."
+
+msgid "Could not verify the server identity. No credentials were sent."
+msgstr "Não foi possível verificar a identidade do servidor. Nenhuma credencial foi enviada."
+
+msgid "Could not reach the account service. Check the server address and try again."
+msgstr "Não foi possível acessar o serviço de contas. Verifique o endereço do servidor e tente de novo."
+
+msgid "The server ended sign-in early. Update the server or try again."
+msgstr "O servidor interrompeu a entrada. Atualize o servidor ou tente de novo."
+
+msgid "Update the selected game to use launcher accounts."
+msgstr "Atualize o jogo selecionado para usar as contas do inicializador."
+
+msgid "Trust this server?"
+msgstr "Confiar neste servidor?"
+
+msgid "Trust server"
+msgstr "Confiar no servidor"
+
+msgid "Confirm this fingerprint with your host before signing in to {1}:"
+msgstr "Confirme esta impressão digital com o anfitrião antes de entrar em {1}:"
+
+msgid "Account name"
+msgstr "Nome da conta"
+
+msgid "Upgrade old login"
+msgstr "Migrar acesso antigo"
+
+msgid "Register new account"
+msgstr "Criar conta"
+
+msgid "Sign in to existing account"
+msgstr "Entrar com conta existente"
+
+msgid "Server account"
+msgstr "Conta do servidor"
+
+msgid "Choose an old credential file"
+msgstr "Escolha um arquivo antigo de credenciais"
+
+msgid "Signed in as {1}."
+msgstr "Você entrou como {1}."
+
+msgid "Signed in as {1}. No characters in this save."
+msgstr "Você entrou como {1}. Não há personagens seus neste save."
+
+msgid "Switch account"
+msgstr "Trocar de conta"
+
+msgid "Claim old characters"
+msgstr "Recuperar personagens antigos"
+
+msgid "Enter game"
+msgstr "Entrar no jogo"
+
+msgid "Search character, faction or squad"
+msgstr "Buscar personagem, facção ou esquadrão"
+
+msgid "Review profile"
+msgstr "Ver perfil"
+
+msgid "Claim this entire profile?"
+msgstr "Recuperar este perfil inteiro?"
+
+msgid "Claim and enter game"
+msgstr "Recuperar e entrar"
+
+msgid "Unnamed character"
+msgstr "Personagem sem nome"
+
+msgid "Sign-in failed. Check your account name and password."
+msgstr "Não foi possível entrar. Confira o nome da conta e a senha."
+
+msgid "That account name is already in use."
+msgstr "Esse nome de conta já está em uso."
+
+msgid "Enter an account name and password."
+msgstr "Digite um nome de conta e uma senha."
+
+msgid "The server has closed this account action."
+msgstr "O servidor desativou esta ação de conta."
+
+msgid "This old login was already upgraded. Sign in with your account name and password."
+msgstr "O acesso antigo já foi migrado. Entre com o nome da conta e a senha."
+
+msgid "No matching unclaimed profile is available. Refresh to see the remaining profiles."
+msgstr "Não há perfil livre que corresponda. Atualize a lista para ver os restantes."
+
+msgid "The server is saving. Try again shortly."
+msgstr "O servidor está salvando. Tente de novo em instantes."
+
+msgid "The server could not save the account change. Try again."
+msgstr "O servidor não conseguiu salvar a alteração da conta. Tente de novo."

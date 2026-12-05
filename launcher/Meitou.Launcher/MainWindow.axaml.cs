@@ -2706,7 +2706,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Connect uses the same process path as Play while leaving admission and credentials to the game.
+    /// Connect signs in at the launcher before using the same process path as Play.
     /// </summary>
     Task<bool> ConnectAsync(string server) => StartGame(continueSave: false, server);
 
@@ -2745,22 +2745,40 @@ public sealed partial class MainWindow : Window
         if (_gameProcess.Running is { HasExited: false }) return false;
 
         var install = _install;
-        string? modDirectory = synchronize ? await PrepareServerModsAsync(target, server!) : null;
-        if (synchronize && modDirectory is null || _install != install || ResolveTarget(out _) != target) return false;
+        if (server is null) return LaunchTarget(target, save, null);
 
-        return LaunchTarget(target, save, server, modDirectory);
+        return await StartOnlineAsync(target, install, server, synchronize);
+    }
+
+    /// <summary>
+    /// Finishes launcher-only sign-in and mod sync before the selected game may read the shared credential.
+    /// </summary>
+    async Task<bool> StartOnlineAsync(GameTarget target, GameInstall install, string server, bool synchronize)
+    {
+        if (target.Local) await target.RefreshSchemaAsync();
+        if (target.ReadSchema()?.LauncherAccountFormat != 1)
+            throw new InvalidOperationException("Update the selected game to use launcher accounts.");
+
+        var signIn = await new ServerSignIn(this, server).RunAsync();
+        if (signIn is not { } selection) return false;
+
+        string? modDirectory = synchronize ? await PrepareServerModsAsync(target, server, selection.Identity) : null;
+        if (synchronize && modDirectory is null || _install != install || ResolveTarget(out _) != target) return false;
+        if (_gameProcess.Running is { HasExited: false }) return false;
+
+        return LaunchTarget(target, null, server, modDirectory, selection);
     }
 
     /// <summary>
     /// Keeps synchronization failures on the page and checks the selected executable's declared profile support before downloading.
     /// </summary>
-    async Task<string?> PrepareServerModsAsync(GameTarget target, string server)
+    async Task<string?> PrepareServerModsAsync(GameTarget target, string server, string identity)
     {
         CoopControls.ShowModSync(true);
         try
         {
             return await _serverMods.PrepareAsync(target, server, manifest => ConsentServerModsAsync(server, manifest),
-                new Progress<string>(ShowModSyncStatus));
+                new Progress<string>(ShowModSyncStatus), identity);
         }
         catch (OperationCanceledException)
         {
@@ -2830,7 +2848,8 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// Prepares renderer and direct arguments, then starts exactly the selected executable.
     /// </summary>
-    bool LaunchTarget(GameTarget target, SaveModSlot? save, string? server, string? modDirectory = null)
+    bool LaunchTarget(GameTarget target, SaveModSlot? save, string? server, string? modDirectory = null,
+        (string Identity, Guid Account)? account = null)
     {
         try
         {
@@ -2839,6 +2858,15 @@ public sealed partial class MainWindow : Window
 
             GameArguments.Add(start, _config.LaunchArguments, renderer, save?.Folder, server);
             if (modDirectory is not null) ServerModSync.Configure(start, modDirectory);
+            start.Environment.Remove(LauncherAccountFiles.ServerEnvironment);
+            start.Environment.Remove(LauncherAccountFiles.AccountEnvironment);
+            if (account is { } selection)
+            {
+                start.Environment[LauncherAccountFiles.ServerEnvironment] = selection.Identity;
+                start.Environment[LauncherAccountFiles.AccountEnvironment] = selection.Account.ToString("N");
+            }
+
+
             _gameProcess.Start(start, target, _install!, _config.LaunchAsSteamKenshi);
             ShowStarted(target, renderer, metalFallback, save, server);
             return true;

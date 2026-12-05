@@ -33,8 +33,7 @@ internal sealed class OnlineLobby(GameInstall install, GameDatabase database) : 
         _journalLock = new FileStream(_journal + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         LogStep("client compatibility check", watch);
 
-        _connection = await RemoteGameSession.ConnectAsync(profile.Host, profile.Port, hello,
-            new(profile.Account, profile.Token), new WorldViewCodec(database), Token, deviceIdentity: true).ConfigureAwait(false);
+        _connection = await OnlineBootstrap.OpenSessionAsync(profile, hello, database, device: true, Token).ConfigureAwait(false);
         LogStep("authentication", watch);
 
         await PrepareAdmissionAsync(_connection, _journal, profile).ConfigureAwait(false);

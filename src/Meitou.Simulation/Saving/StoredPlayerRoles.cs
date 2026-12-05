@@ -64,6 +64,12 @@ public sealed class StoredPlayerRoles
     /// </summary>
     internal SaveCharacter? Source(EntityId entity) => _entities.GetValueOrDefault(entity)?.Source;
 
+    /// <summary>
+    /// Reads a saved role's label without activating its region or spawning the character.
+    /// </summary>
+    public (string Name, string Squad)? DescribeLegacyRole(EntityId entity) => _entities.TryGetValue(entity, out var entry)
+        ? (entry.Source.Name, entry.Group.Squad.Name) : null;
+
     internal void MarkLoaded(SaveCharacter source)
     {
         if (_sources.TryGetValue(source, out var entry)) SetConsumed(entry, true);

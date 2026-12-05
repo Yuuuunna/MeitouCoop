@@ -7659,3 +7659,99 @@ msgstr "该小队右键拖动时以及跟随队长时使用的阵型。单击选
 
 msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
 msgstr "队长在前：小队跟随队长时，队长独自走在前面，阵型跟在其后。"
+
+msgid "Enter host:port to sign in or register."
+msgstr "输入服务器地址和端口以登录或注册。"
+
+msgid "Could not verify the server identity. No credentials were sent."
+msgstr "无法验证服务器身份，未发送登录凭证。"
+
+msgid "Could not reach the account service. Check the server address and try again."
+msgstr "无法连接账号服务。请检查服务器地址后重试。"
+
+msgid "The server ended sign-in early. Update the server or try again."
+msgstr "服务器提前结束了登录。请更新服务器或重试。"
+
+msgid "Update the selected game to use launcher accounts."
+msgstr "请更新选中的游戏客户端以使用启动器账号。"
+
+msgid "Trust this server?"
+msgstr "信任此服务器吗？"
+
+msgid "Trust server"
+msgstr "信任服务器"
+
+msgid "Confirm this fingerprint with your host before signing in to {1}:"
+msgstr "登录 {1} 前，请向服主核对此指纹："
+
+msgid "Account name"
+msgstr "账号名"
+
+msgid "Upgrade old login"
+msgstr "升级旧凭证"
+
+msgid "Register new account"
+msgstr "注册新账号"
+
+msgid "Sign in to existing account"
+msgstr "登录已有账号"
+
+msgid "Server account"
+msgstr "服务器账号"
+
+msgid "Choose an old credential file"
+msgstr "选择旧版凭证文件"
+
+msgid "Signed in as {1}."
+msgstr "已登录：{1}。"
+
+msgid "Signed in as {1}. No characters in this save."
+msgstr "已登录：{1}。当前存档没有角色。"
+
+msgid "Switch account"
+msgstr "切换账号"
+
+msgid "Claim old characters"
+msgstr "认领旧角色"
+
+msgid "Enter game"
+msgstr "进入游戏"
+
+msgid "Search character, faction or squad"
+msgstr "搜索角色名、势力或小队"
+
+msgid "Review profile"
+msgstr "查看整份档案"
+
+msgid "Claim this entire profile?"
+msgstr "认领整份玩家档案吗？"
+
+msgid "Claim and enter game"
+msgstr "认领并进入游戏"
+
+msgid "Unnamed character"
+msgstr "未命名角色"
+
+msgid "Sign-in failed. Check your account name and password."
+msgstr "登录失败，请检查账号名和密码。"
+
+msgid "That account name is already in use."
+msgstr "该账号名已被使用。"
+
+msgid "Enter an account name and password."
+msgstr "请输入账号名和密码。"
+
+msgid "The server has closed this account action."
+msgstr "服务器未开放此操作。"
+
+msgid "This old login was already upgraded. Sign in with your account name and password."
+msgstr "此旧凭证已升级，请用账号名和密码登录。"
+
+msgid "No matching unclaimed profile is available. Refresh to see the remaining profiles."
+msgstr "没有可认领的对应档案。请重新打开列表查看剩余档案。"
+
+msgid "The server is saving. Try again shortly."
+msgstr "服务器正在保存，请稍后重试。"
+
+msgid "The server could not save the account change. Try again."
+msgstr "服务器未能保存账号变更，请重试。"

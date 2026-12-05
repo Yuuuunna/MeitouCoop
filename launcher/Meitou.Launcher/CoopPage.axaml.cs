@@ -8,7 +8,7 @@ using Meitou.Content;
 namespace Meitou.Launcher;
 
 /// <summary>
-/// Explicit client selection and server history; credentials and server admission remain owned by the game.
+/// Explicit client selection and address history. The launcher handles account sign-in before starting admission.
 /// </summary>
 public sealed partial class CoopPage : UserControl
 {
@@ -263,7 +263,7 @@ public sealed partial class CoopPage : UserControl
     }
 
     /// <summary>
-    /// Remembers at most ten server addresses; never loads or copies game credentials.
+    /// Signs in and remembers at most ten server addresses after the game starts.
     /// </summary>
     async Task ConnectAsync()
     {
@@ -283,6 +283,18 @@ public sealed partial class CoopPage : UserControl
             AddressBox.Text = address;
             ShowHistory();
             ShowProblem("");
+        }
+        catch (System.Security.Authentication.AuthenticationException)
+        {
+            ShowProblem("Could not verify the server identity. No credentials were sent.");
+        }
+        catch (Exception error) when (error is System.Net.Sockets.SocketException or OperationCanceledException)
+        {
+            ShowProblem("Could not reach the account service. Check the server address and try again.");
+        }
+        catch (EndOfStreamException)
+        {
+            ShowProblem("The server ended sign-in early. Update the server or try again.");
         }
         catch (Exception error) when (IsClientError(error))
         {

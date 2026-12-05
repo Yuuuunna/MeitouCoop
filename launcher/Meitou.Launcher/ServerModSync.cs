@@ -25,7 +25,8 @@ sealed class ServerModSync
     /// <summary>
     /// Queries, obtains explicit executable-code consent and publishes the verified server profile before any client is started.
     /// </summary>
-    public async Task<string?> PrepareAsync(GameTarget target, string address, Func<ServerModManifest, Task<bool>> consent, IProgress<string> status)
+    public async Task<string?> PrepareAsync(GameTarget target, string address, Func<ServerModManifest, Task<bool>> consent, IProgress<string> status,
+        string? identity = null)
     {
         if (IsBusy) throw new InvalidOperationException("Server mods are already synchronizing.");
 
@@ -33,13 +34,13 @@ sealed class ServerModSync
         _stop = stop;
         try
         {
-            if (target.Local) await target.RefreshSchemaAsync();
+            if (target.Local && identity is null) await target.RefreshSchemaAsync();
             stop.Token.ThrowIfCancellationRequested();
             if (target.ReadSchema()?.ServerModSyncFormat != 1)
                 throw new InvalidOperationException("Update the selected client to support isolated server mod synchronization.");
 
             status.Report(LauncherText.Translate("Reading the server mod list…"));
-            var manifest = await ServerModClient.QueryAsync(address, stop.Token);
+            var manifest = await ServerModClient.QueryAsync(address, identity, stop.Token);
             if (!manifest.Available) throw new InvalidOperationException("This server has disabled mod downloads (ShareMods).");
             if (manifest.Mods.Any(m => m.ExecuteCode) && !await consent(manifest)) return null;
 
@@ -52,7 +53,7 @@ sealed class ServerModSync
             });
             var cache = new ServerModCache(Path.Combine(LauncherConfig.DataDirectory, "server-mods"));
             return await cache.PrepareAsync(manifest,
-                (path, token) => ServerModClient.DownloadAsync(address, manifest, path, progress, token), stop.Token);
+                (path, token) => ServerModClient.DownloadAsync(address, manifest, path, progress, identity, token), stop.Token);
         }
         finally
         {

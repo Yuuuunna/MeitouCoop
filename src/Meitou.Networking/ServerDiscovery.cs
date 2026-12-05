@@ -1,11 +1,12 @@
 using System.Net.Sockets;
+using Meitou.Connections;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Meitou.Networking;
 public sealed record ServerInformation(CompatibilityHello Hello, Dictionary<string, string> Rules, string[] GameplayAssets, bool DeviceRegistration);
 /// <summary>
-/// Public connection metadata over encrypted TLS, without server certificate pinning.
+/// Public connection metadata over TLS; launcher-managed sessions verify a previously pinned certificate.
 /// </summary>
 public static class ServerDiscovery
 {
@@ -51,11 +52,16 @@ public static class ServerDiscovery
             throw new InvalidDataException("Server rules do not match its compatibility digest.");
     }
 
-    public static async Task<ServerInformation> QueryAsync(string host, int port, CancellationToken token)
+    public static Task<ServerInformation> QueryAsync(string host, int port, CancellationToken token) => QueryAsync(host, port, null, token);
+
+    /// <summary>
+    /// Reads metadata from the previously verified server when an identity is supplied.
+    /// </summary>
+    public static async Task<ServerInformation> QueryAsync(string host, int port, string? identity, CancellationToken token)
     {
         try
         {
-            return await QueryOnceAsync(host, port, token).ConfigureAwait(false);
+            return await QueryOnceAsync(host, port, identity, token).ConfigureAwait(false);
         }
         catch (Exception e)when (!token.IsCancellationRequested && e is IOException or SocketException)
         {
@@ -63,11 +69,14 @@ public static class ServerDiscovery
             // metadata, authentication failures or state-changing creation requests.
             Console.WriteLine($"network   {DateTime.UtcNow:O} discovery transport interrupted ({e.GetType().Name}); retrying once");
             await Task.Delay(250, token).ConfigureAwait(false);
-            return await QueryOnceAsync(host, port, token).ConfigureAwait(false);
+            return await QueryOnceAsync(host, port, identity, token).ConfigureAwait(false);
         }
     }
 
-    static async Task<ServerInformation> QueryOnceAsync(string host, int port, CancellationToken token)
+    /// <summary>
+    /// Rejects a changed pinned certificate before processing metadata.
+    /// </summary>
+    static async Task<ServerInformation> QueryOnceAsync(string host, int port, string? identity, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
@@ -76,7 +85,7 @@ public static class ServerDiscovery
             NoDelay = true
         };
         await tcp.ConnectAsync(host, port, deadline.Token).ConfigureAwait(false);
-        await using var tls = await GameTls.ConnectAsync(tcp.GetStream(), host, deadline.Token).ConfigureAwait(false);
+        await using var tls = await LauncherAccountProtocol.ConnectAsync(tcp.GetStream(), host, identity, deadline.Token).ConfigureAwait(false);
         await WireFrame.WriteAsync(tls, new(WireMessage.ServerInformationQuery, ReadOnlyMemory<byte>.Empty), deadline.Token).ConfigureAwait(false);
         var frame = await WireFrame.ReadAsync(tls, deadline.Token).ConfigureAwait(false) ?? throw new EndOfStreamException("Server does not support address-only connection. Update the server.");
         return Decode(frame);

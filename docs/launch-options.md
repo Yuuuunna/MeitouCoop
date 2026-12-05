@@ -320,6 +320,7 @@ The launcher accepts no command-line options of its own. When launching the game
 
 The Coop Play page selects an installed release or explicit local client in both Debug and Release. **Connect** appends
 `--renderer vulkan --connect <host:port>` after user arguments, rejecting duplicate connection and local-world options.
+The launcher signs in before launch; the game reads the shared token rather than receiving a password or token in arguments.
 See [launcher](launcher.md#coop-client-selection-and-connections).
 
 - Sets `KENSHI_PATH`.
@@ -336,6 +337,7 @@ Internal tools with no separate user docs:
 
 | Variable | Read by (file) | Effect |
 |---|---|---|
+| `MEITOU_ACCOUNT_SERVER`, `MEITOU_ACCOUNT_ID` | `src/Meitou.Game/OnlineBootstrap.cs` | Internal launcher selection: verified server fingerprint and expected account ID. The game reads the shared local account cache. |
 | `MEITOU_IDENTITY_DIRECTORY` | `src/Meitou.Networking/DeviceConnection.cs` | Directory for per-server device credentials, for both menu and CLI address connections; blank/unset uses the existing default. Legacy JSON profiles are unaffected. Packaged `start-client-player1.cmd` uses the default; `start-client-player2.cmd` uses `%LOCALAPPDATA%/Meitou/identities-player2`. |
 | `KENSHI_PATH` | `src/Meitou.Core/Content/GameInstall.cs`, `tools/scripts/*.ps1` | Kenshi install folder. Also used by the test suite through `GameInstall.Locate`; tests skip when it is missing. |
 | `MEITOU_LOG_TIMES` | `src/Meitou.Game/Host/GameLog.cs` | `1`: every log line starts with the seconds since the process started (to time a start or a load). |

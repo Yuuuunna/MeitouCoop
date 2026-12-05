@@ -105,7 +105,7 @@ static class Program
                 new WorldSettings { Seed = config.WorldSeed, Threads = config.SimulationThreads, PublishSnapshots = false },
                 trustedCodeMods: trustedCodeMods, modSettings: config.ModSettings, gameplay: config.Gameplay, notifyReady: false);
             host.Population.Relations.PlayerFaction = -1;
-            var store = new CheckpointStore(Path.Combine(config.DataDirectory, "world"), config.MaxCheckpointBytes);
+            var store = new CheckpointStore(Path.GetFullPath(config.WorldDirectory, config.DataDirectory), config.MaxCheckpointBytes);
             var checkpoints = host.CreateCheckpointCoordinator(store);
             var saved = store.LoadCurrent();
             if (saved is not null)
@@ -142,15 +142,18 @@ static class Program
             var creation = services.Creation;
             var invitations = services.Invitations;
             var sessions = services.Sessions;
-            var handler = new SecureServerPeer(loop, sessions, hello, new WorldViewCodec(host.Population.Db), entry.PrepareAsync, creation: creation, invitations: invitations, information: new(hello, rules.ToDictionary(), config.GameplayAssets, config.AllowDeviceRegistration));
+            var information = new ServerInformation(hello, rules.ToDictionary(), config.GameplayAssets, DeviceRegistration: false);
+            var handler = new SecureServerPeer(loop, sessions, hello, new WorldViewCodec(host.Population.Db), entry.PrepareAsync,
+                creation: creation, invitations: invitations, information: information);
             var native = QuicDeployment.ResolveNative();
             var address = new IPEndPoint(IPAddress.Parse(config.BindAddress), config.Port);
             await using var listener = new QuicGameServer(address, native.Directory, native.ShimSha256, Path.Combine(config.DataDirectory, "server.pfx"), handler, config.MaximumPlayers);
             Console.WriteLine("Preparing enabled mod downloads.");
             using var modPackage = ServerModPackage.Create(install, Path.Combine(config.DataDirectory, "mod-downloads"), config.ShareMods,
                 trustedCodeMods, config.ModSettings);
-            await using var discovery = new TcpDiscoveryServer(address, certificate,
-                new(hello, rules.ToDictionary(), config.GameplayAssets, config.AllowDeviceRegistration), mods: modPackage);
+            var launcherAccounts = new LauncherAccounts(accounts, loop, checkpoints, config.AllowAccountRegistration ?? config.AllowDeviceRegistration,
+                config.AllowLegacyClaims);
+            await using var discovery = new TcpDiscoveryServer(address, certificate, information, config.MaximumPlayers, modPackage, launcherAccounts);
             using var stop = new CancellationTokenSource();
             if (runSeconds is { } seconds)
                 stop.CancelAfter(TimeSpan.FromSeconds(seconds));
@@ -160,7 +163,8 @@ static class Program
                 stop.Cancel();
             };
             Console.CancelKeyPress += cancel;
-            Console.WriteLine($"Listening on {listener.Endpoint} (QUIC/UDP game, TCP public discovery); maximum {config.MaximumPlayers} connections. Enter help for console commands.");
+            Console.WriteLine($"Listening on {listener.Endpoint} (QUIC/UDP game, TCP discovery/accounts); maximum {config.MaximumPlayers} connections. Enter help for console commands.");
+            Console.WriteLine("Server fingerprint (SHA-256): " + certificate.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256));
             Console.WriteLine("Compatibility covers the base database and " + config.GameplayAssets.Length + " configured gameplay assets.");
             using var saves = new SemaphoreSlim(1, 1);
             async Task Save()

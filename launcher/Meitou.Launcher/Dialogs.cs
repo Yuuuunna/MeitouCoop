@@ -25,20 +25,20 @@ public sealed partial class MainWindow
     /// <summary>
     /// Asks; true for <paramref name="yes"/>. No, Escape and closing the question answer false.
     /// </summary>
-    Task<bool> AskAsync(string title, string text, string yes, string no) =>
+    internal Task<bool> AskAsync(string title, string text, string yes, string no) =>
         ChooseAsync(title, [Wrapped(text)], [(no, false), (yes, true)], cancel: false);
 
     /// <summary>
     /// A question's text: wrapped, medium weight.
     /// </summary>
-    static TextBlock Wrapped(string text) =>
+    internal static TextBlock Wrapped(string text) =>
         new() { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontWeight = Avalonia.Media.FontWeight.Medium };
 
     /// <summary>
     /// Shows <paramref name="body"/> with a row of buttons, the last one the main one; answers the clicked button's value, or
     /// <paramref name="cancel"/> for Escape.
     /// </summary>
-    Task<T> ChooseAsync<T>(string title, IReadOnlyList<Control> body, IReadOnlyList<(string Label, T Value)> choices, T cancel)
+    internal Task<T> ChooseAsync<T>(string title, IReadOnlyList<Control> body, IReadOnlyList<(string Label, T Value)> choices, T cancel)
     {
         var answer = new TaskCompletionSource<T>();
         void Close(T result)
@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         var header = new Border { Classes = { "header" }, Margin = new(0, 0, 0, 10), Child = new TextBlock { Text = title } };
         var content = new StackPanel { Children = { header } };
         content.Children.AddRange(body);
-        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 16, 0, 0) };
+        var row = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 16, 0, 0) };
         row.Children.AddRange(buttons);
         content.Children.Add(row);
         var plate = new Border

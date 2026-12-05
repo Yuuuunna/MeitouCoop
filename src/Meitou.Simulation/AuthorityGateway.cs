@@ -122,6 +122,19 @@ public sealed class AuthorityGateway : IDisposable
         ledger.NeedsCleanup = false;
     }
 
+    /// <summary>
+    /// Identifies the active world instance, including across checkpoint replacements.
+    /// </summary>
+    public Guid Incarnation => _incarnation;
+
+    /// <summary>
+    /// Whether this profile currently has an admission connection.
+    /// </summary>
+    public bool HasConnection(PlayerId player)
+    {
+        lock (_gate) return _players.TryGetValue(player, out var ledger) && ledger.Connection is not null;
+    }
+
     public AdmissionPhase? GetPhase(AuthorityConnection connection)
     {
         lock (_gate) return Current(connection) ? connection.Phase : null;

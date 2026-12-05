@@ -54,18 +54,27 @@ public static class ServerModProtocol
     /// </summary>
     public static async Task<ServerModManifest> ReadAsync(Stream stream, ushort expectedKind, CancellationToken token)
     {
-        byte[] header = new byte[12];
-        await stream.ReadExactlyAsync(header, token).ConfigureAwait(false);
-        int length = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(8));
-        if (BinaryPrimitives.ReadUInt32LittleEndian(header) != 0x314E544D || BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(4)) != 1
-            || BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(6)) != expectedKind || length < 0 || length > MaximumManifestBytes)
-            throw new InvalidDataException("Unsupported server mod response. Update the server and launcher, then reconnect.");
-
-        byte[] bytes = new byte[length];
-        await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+        byte[] bytes = await ReadPayloadAsync(stream, expectedKind, MaximumManifestBytes, token).ConfigureAwait(false);
         var manifest = JsonSerializer.Deserialize(bytes, ModSyncJson.Default.ServerModManifest)
             ?? throw new InvalidDataException("Missing server mod manifest.");
         manifest.Validate();
         return manifest;
+    }
+
+    /// <summary>
+    /// Reads one bounded TCP bootstrap response before allocating its payload.
+    /// </summary>
+    internal static async Task<byte[]> ReadPayloadAsync(Stream stream, ushort expectedKind, int limit, CancellationToken token)
+    {
+        byte[] header = new byte[12];
+        await stream.ReadExactlyAsync(header, token).ConfigureAwait(false);
+        int length = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(8));
+        if (BinaryPrimitives.ReadUInt32LittleEndian(header) != 0x314E544D || BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(4)) != 1
+            || BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(6)) != expectedKind || length < 0 || length > limit)
+            throw new InvalidDataException("Unsupported server response. Update the server and launcher, then reconnect.");
+
+        byte[] bytes = new byte[length];
+        await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+        return bytes;
     }
 }

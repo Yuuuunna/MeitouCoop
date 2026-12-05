@@ -6868,3 +6868,99 @@ msgstr "Строй этого отряда при протяжке правой 
 
 msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
 msgstr "Лидер впереди: когда отряд следует за лидером, лидер идёт один впереди, а строй следует позади."
+
+msgid "Enter host:port to sign in or register."
+msgstr "Введите хост:порт, чтобы войти или зарегистрироваться."
+
+msgid "Could not verify the server identity. No credentials were sent."
+msgstr "Не удалось подтвердить подлинность сервера. Данные для входа не отправлены."
+
+msgid "Could not reach the account service. Check the server address and try again."
+msgstr "Служба учётных записей недоступна. Проверьте адрес сервера и повторите попытку."
+
+msgid "The server ended sign-in early. Update the server or try again."
+msgstr "Сервер прервал вход. Обновите сервер или повторите попытку."
+
+msgid "Update the selected game to use launcher accounts."
+msgstr "Обновите выбранную версию игры для входа через лаунчер."
+
+msgid "Trust this server?"
+msgstr "Доверять этому серверу?"
+
+msgid "Trust server"
+msgstr "Доверять серверу"
+
+msgid "Confirm this fingerprint with your host before signing in to {1}:"
+msgstr "Сверьте этот отпечаток с владельцем сервера перед входом на {1}:"
+
+msgid "Account name"
+msgstr "Имя учётной записи"
+
+msgid "Upgrade old login"
+msgstr "Перенести старый вход"
+
+msgid "Register new account"
+msgstr "Создать учётную запись"
+
+msgid "Sign in to existing account"
+msgstr "Войти в существующую запись"
+
+msgid "Server account"
+msgstr "Учётная запись сервера"
+
+msgid "Choose an old credential file"
+msgstr "Выберите старый файл для входа"
+
+msgid "Signed in as {1}."
+msgstr "Вы вошли как {1}."
+
+msgid "Signed in as {1}. No characters in this save."
+msgstr "Вы вошли как {1}. В этом сохранении у вас нет персонажей."
+
+msgid "Switch account"
+msgstr "Сменить учётную запись"
+
+msgid "Claim old characters"
+msgstr "Забрать старых персонажей"
+
+msgid "Enter game"
+msgstr "Войти в игру"
+
+msgid "Search character, faction or squad"
+msgstr "Поиск по персонажу, фракции или отряду"
+
+msgid "Review profile"
+msgstr "Просмотреть профиль"
+
+msgid "Claim this entire profile?"
+msgstr "Забрать весь профиль?"
+
+msgid "Claim and enter game"
+msgstr "Забрать и войти в игру"
+
+msgid "Unnamed character"
+msgstr "Безымянный персонаж"
+
+msgid "Sign-in failed. Check your account name and password."
+msgstr "Не удалось войти. Проверьте имя учётной записи и пароль."
+
+msgid "That account name is already in use."
+msgstr "Это имя учётной записи уже занято."
+
+msgid "Enter an account name and password."
+msgstr "Введите имя учётной записи и пароль."
+
+msgid "The server has closed this account action."
+msgstr "Сервер отключил это действие с учётной записью."
+
+msgid "This old login was already upgraded. Sign in with your account name and password."
+msgstr "Старые данные уже перенесены. Войдите с именем учётной записи и паролем."
+
+msgid "No matching unclaimed profile is available. Refresh to see the remaining profiles."
+msgstr "Подходящих свободных профилей нет. Обновите список оставшихся профилей."
+
+msgid "The server is saving. Try again shortly."
+msgstr "Сервер сохраняет игру. Повторите попытку чуть позже."
+
+msgid "The server could not save the account change. Try again."
+msgstr "Сервер не смог сохранить изменение учётной записи. Повторите попытку."

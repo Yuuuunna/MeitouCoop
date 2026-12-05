@@ -7,7 +7,7 @@ using Meitou.Content;
 namespace Meitou.Networking;
 
 /// <summary>
-/// Persistent per-server device identity, saved before the server can register it. Never a user-managed connection profile.
+/// Builds an address-based connection from the shared launcher account or legacy device credentials.
 /// </summary>
 public static class DeviceConnection
 {
@@ -20,6 +20,26 @@ public static class DeviceConnection
     /// Parses the address with the same syntax the launcher accepts.
     /// </summary>
     public static (string Host, int Port) ParseAddress(string address) => ServerAddress.Parse(address);
+
+    /// <summary>
+    /// Loads the shared launcher credential and requests metadata only from the verified server.
+    /// </summary>
+    public static async Task<ServerConnectionProfile> PrepareLauncherAsync(string address, string identity, Guid account,
+        CancellationToken token)
+    {
+        if (LauncherAccountFiles.TrustedIdentity(address) != identity || LauncherAccountFiles.Read(identity) is not { } remembered
+            || remembered.Credential.Account != account)
+            throw new InvalidOperationException("The saved account has changed. Connect again from the launcher.");
+
+        var (host, port) = ParseAddress(address);
+        var information = await ServerDiscovery.QueryAsync(host, port, identity, token).ConfigureAwait(false);
+        return new(host, port, account, remembered.Credential.Token, information.Hello)
+        {
+            Rules = information.Rules,
+            GameplayAssets = information.GameplayAssets,
+            ServerIdentity = identity
+        };
+    }
 
     /// <summary>
     /// Checks base-game compatibility before persisting a new device identity. Legacy code-mod arguments are retained for callers.
@@ -47,7 +67,7 @@ public static class DeviceConnection
 
         var information = await ServerDiscovery.QueryAsync(host, port, token).ConfigureAwait(false);
         if (!information.DeviceRegistration && identity is null)
-            throw new InvalidOperationException("This server has disabled automatic player registration.");
+            throw new InvalidOperationException("Sign in or register in the launcher before connecting to this server.");
         var hello = ServerCompatibility.CreateHello(install, ServerCompatibility.EngineBuild, information.Rules, information.GameplayAssets);
         if (new CompatibilityHandshake(hello).Receive(information.Hello)is var mismatch && mismatch != CompatibilityFailure.None)
             throw new InvalidDataException($"Local game content does not match the server: {mismatch}.");

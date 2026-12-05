@@ -3,6 +3,10 @@
 What changed in each release, newest first. The release workflow copies the section of the version it builds into the GitHub release
 notes and refuses to release a version without one: add a `## vX.Y.Z` section with one `- ` line per change before running it.
 
+## Unreleased
+
+- Coop: use the launcher’s account to join. Server accounts stay available when switching to a different world save.
+
 ## v0.26.3
 
 - Code mods can read where and why a bounty was cleared or a pending crime ended.
