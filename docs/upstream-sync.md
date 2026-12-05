@@ -5,7 +5,7 @@
 [`025776760`](https://github.com/VlcekM/MeitouClient/commit/025776760)（含 `v0.25.0` 发布与启动器 `v1.24.0` 更新日志），
 相对上一同步基线 `05924da69735de1f6eeb9d5290396bd730b9248a` 共纳入 54 个非合并提交。
 
-**Observed**（当前实现）：客户端与服务器共同使用 `meitou-upstream-02577676-authority-1`；旧构建拒绝准入，
+**Observed**（当前实现）：客户端与服务器共同使用 `meitou-upstream-02577676-authority-2`；旧构建拒绝准入，
 两端须同时更新。传输 framing 仍为 protocol 21。权限、接收者隔离和编码见[网络契约](networking.md)
 及 [wire 契约](networking-next.md)。
 

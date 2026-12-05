@@ -11,7 +11,12 @@ namespace Meitou.Game.Ui;
 sealed class ModWindows(PlayerInterface player)
 {
     /// <summary>
-    /// Opens a mod's window centred, its combo boxes' choices cleared; false when no mod has it.
+    /// The render-only animation preview shared by the mod windows.
+    /// </summary>
+    internal ModAnimationStage Preview { get; } = new(player);
+
+    /// <summary>
+    /// Opens a mod's window centred, with fresh list and combo box selections and scroll offsets; false when no mod has it.
     /// </summary>
     internal bool Open(string screen)
     {
@@ -20,7 +25,12 @@ sealed class ModWindows(PlayerInterface player)
         var screens = player.FaithfulScreens;
         if (!screens.IsRegistered(screen)) screens.Register(screen, window.Layout);
 
-        foreach (var combo in window.Layout.Widgets.Where(w => w.Type == "ComboBox")) screens.ClearSelection(screen, combo.Name);
+        foreach (var list in window.Layout.Widgets.Where(w => w.Type is "ComboBox" or "ListBox" or "MultiListBox"))
+        {
+            screens.ClearSelection(screen, list.Name);
+            screens.SetScroll(screen, list.Name, 0);
+        }
+        Preview.Clear(screen);
         screens.Open(screen);
         screens.SetOffset(screen, Vector2.Zero);
         return true;
@@ -31,6 +41,7 @@ sealed class ModWindows(PlayerInterface player)
     /// </summary>
     internal void Close(string screen)
     {
+        Preview.Clear(screen);
         if (player.FaithfulScreens.IsRegistered(screen)) player.FaithfulScreens.Close(screen);
     }
 
@@ -49,6 +60,7 @@ sealed class ModWindows(PlayerInterface player)
         try
         {
             window.Bind(new UiWindowBind(b, new Vector2(player.Width, player.Height), player.UiScale, v => HudPanels.SpeedText(v, player.SpeedUnit)));
+            Preview.Bind(screen, b);
         }
         catch (Exception e)
         {

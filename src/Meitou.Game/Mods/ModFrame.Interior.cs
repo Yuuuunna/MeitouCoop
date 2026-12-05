@@ -37,7 +37,7 @@ public sealed partial class ModFrame
     /// <summary>
     /// The building whose indoor hull holds <paramref name="point"/> and the floor there, or null outdoors.
     /// </summary>
-    public ModInterior? InteriorAt(Vector3 point) => _host.InteriorAt(point);
+    public ModInterior? InteriorVolumeAt(Vector3 point) => _host.InteriorVolumeAt(point);
 
     /// <summary>
     /// This mod's surface-hiding hold (a building's placement id, or null). Each mod holds its own value: reading returns this mod's hold, setting
@@ -72,7 +72,7 @@ public sealed partial class ModFrame
 }
 
 /// <summary>
-/// A building's indoor place (<see cref="ModFrame.InteriorAt"/>): its placement id, the floor at the point, its lowest and highest floors, its
+/// A building's indoor place (<see cref="ModFrame.InteriorVolumeAt"/>): its placement id, the floor at the point, its lowest and highest floors, its
 /// <c>cavernous</c> flag, and its footprint's centre (X, Z) and radius.
 /// </summary>
 public sealed record ModInterior(string Building, int Floor, int BottomFloor, int TopFloor, bool Cavernous, Vector2 Centre, float Radius);

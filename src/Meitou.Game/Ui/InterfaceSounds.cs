@@ -298,6 +298,12 @@ sealed class InterfaceSounds(PlayerInterface player)
     {
         if (UiSound is null || player.ScrollBars.IsScrollAction(e.Action)) return;
 
+        if (player.ModObjects?.WindowOf(e.Screen) is not null)
+        {
+            if (e.Action is not ("accept" or "text")) Sound("General_Click");
+            return;
+        }
+
         if (e.Screen is "new-game" or "import" && SoundForAdvancedSlider(e)) return;
         if (e.Screen == "message" && SoundForSplitSlider(e)) return;
 

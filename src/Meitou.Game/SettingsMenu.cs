@@ -1857,7 +1857,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// </summary>
     void RebindKey(InputAction action, Key key)
     {
-        bool modAction = Bindings.ModAction(action) is not null;
+        var modAction = Bindings.ModAction(action);
         if (key == Key.Escape) Rebinding = null;
         else if (key == Key.Delete || key == Key.Backspace)
         {
@@ -1865,15 +1865,13 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             Rebinding = null;
             Notice = "Binding cleared.";
         }
-        else if (modAction && IsModifier(key)) return;
-        else SetBinding(action, modAction && _heldModifiers != KeyModifiers.None ? Binding.Of(key).With(_heldModifiers) : key);
+        else if (InputBindings.ModifierKey(key))
+        {
+            var otherModifiers = _heldModifiers & ~InputBindings.ModifierOf(key);
+            if (modAction is { Captured: true } && otherModifiers == KeyModifiers.None) SetBinding(action, key);
+        }
+        else SetBinding(action, modAction is not null && _heldModifiers != KeyModifiers.None ? Binding.Of(key).With(_heldModifiers) : key);
     }
-
-    /// <summary>
-    /// Whether <paramref name="key"/> is a Ctrl, Shift or Alt key.
-    /// </summary>
-    static bool IsModifier(Key key) =>
-        key is Key.LeftControl or Key.RightControl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt;
 
     /// <summary>
     /// Binds <paramref name="action"/> to <paramref name="binding"/>, taking it from the actions of its key map that have it; a reserved key is
@@ -1881,7 +1879,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// </summary>
     void SetBinding(InputAction action, Binding binding)
     {
-        if (RefusedBinding(action, binding, Bindings.ModAction(action) is not null) is { } refusal)
+        if (RefusedBinding(action, binding, Bindings.ModAction(action)) is { } refusal)
         {
             Notice = refusal;
             return;
@@ -1918,12 +1916,12 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// (<paramref name="modAction"/>) also the keys the game keeps (Insert reaches this page on the Metal host, which has no console key), and a
     /// mouse button for a build map action (build mode takes only keys there; its buttons place and clear).
     /// </summary>
-    static string? RefusedBinding(InputAction action, Binding binding, bool modAction)
+    static string? RefusedBinding(InputAction action, Binding binding, ModKeyAction? modAction)
     {
         if (binding.IsMouse && InputBindings.IsBuildMap(action)) return "Build keys take a key, not a mouse button. Choose a key, or Esc to cancel.";
         if (binding.IsMouse) return null;
 
-        bool reserved = InputBindings.Reserved(binding) || (modAction && InputBindings.HostKey(binding));
+        bool reserved = InputBindings.ReservedFor(binding, modAction is { Captured: true }) || (modAction is not null && InputBindings.HostKey(binding));
         return reserved ? "That key is reserved. Choose another key, or Esc to cancel." : null;
     }
 

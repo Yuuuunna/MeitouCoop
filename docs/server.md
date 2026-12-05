@@ -30,9 +30,7 @@ places construction, creates characters, restores checkpoints and reconnects ove
 13,410 files / 4,149,401,765 bytes (3.86 GiB); core database/mod-list SHA-256 values match the full install.
 The copied heightmap timestamp was changed to invalidate navigation/foliage caches. Keep TIFF height,
 PNG biome/overlay and TGA region maps; these supply gameplay inputs, not just appearance.
-**Observed** (`ServerCompatibility.CodeEvidence` / `CreateHello`): trusted code mods hash every file in their
-folder, and `GameplayAssets` explicitly hashes listed files. DDS exclusion must preserve these contracts;
-this check supports stripping base-game DDS, not arbitrary mod folders or explicitly fingerprinted DDS.
+**Observed** (`ServerCompatibility.CreateHello`): `GameplayAssets` includes the declared installation files in admission, including any listed DDS.
 **Unknown:** the smallest safe subset, whole-world/mod coverage and VPS acceptance.
 
 ## Dedicated executable
@@ -77,13 +75,19 @@ The selection starts at 1 on process startup and is not persisted in configurati
 Startup restores the latest complete checkpoint; corruption fails startup rather than resetting the world.
 New accounts use private initial-start qualifications and durable creation, never `StartPlayer`. Periodic
 and final saves run on the world owner after peer teardown. Failed critical persistence prevents a final
-snapshot and reports failure; the last complete checkpoint remains authoritative. Checkpoint retention is
-currently manual; immutable checkpoint directories accumulate.
+snapshot and reports failure; the last complete checkpoint remains authoritative.
+
+**Observed** (`CheckpointStore`, `CheckpointRetention`): top-level `MaxCheckpointSizeGiB` in `server.json` defaults to `2`
+(`0` disables pruning). After startup restore and each successful save, the server totals managed directories under
+`world/checkpoints` and deletes the oldest removable ones only while over the target. It always keeps the current checkpoint
+and the latest published checkpoint of each server-local calendar date, using manifest modification times. Legacy sealed
+bundles without a temporary pointer count as published. Abandoned staging directories may be removed; unrelated names are
+ignored. Pruning holds the save writer lock and never touches `world/current.json`. The target is soft: protected snapshots
+and an incoming save can put usage above it. Keep independent backups outside `world/checkpoints`.
 
 Profiles contain endpoint, account/token, expected Hello, rules and explicit relative
 `GameplayAssets`. Both executables call `ServerCompatibility.CreateHello` against their own installation.
-The default hashes database load order and all database bytes; optional paths add selected gameplay assets.
-This intentionally avoids a whole-install scan and does not prove mesh/navigation/animation asset parity.
+See [networking](networking.md) for the content included in admission. Explicit assets are resolved from the installation without mod rebinds.
 The required shared build identity is recorded in [networking](networking.md); it is a compatibility boundary, not a reproducible release fingerprint.
 
 **Observed** (implementation): `AllowDeviceRegistration` defaults to true. Compatible TLS clients may

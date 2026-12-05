@@ -158,7 +158,7 @@ public sealed class PlayerTradeService(Func<PlayerId, bool> isActive)
     }
     public void Prune(World world)
     {
-        foreach (var session in _sessions.Values.ToArray())
+        foreach (var session in _sessions.Values)
             if (!Valid(world, session)) _sessions.Remove(session.Id);
             else if (session.First.Accepted && !InventoryValid(world, session.First) || session.Second.Accepted && !InventoryValid(world, session.Second)) InvalidateOffers(world, session);
     }

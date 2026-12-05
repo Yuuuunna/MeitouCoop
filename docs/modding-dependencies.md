@@ -28,7 +28,8 @@ character/job-panel contracts use that same shared assembly. `ModFrame`, `ModInt
 `BuildingPanelRows` and screen-control contracts are shared without a renderer dependency; their rendering and UI callbacks remain client-owned.
 The UI callbacks submit supported typed
 commands through the recipient's session. World-state sidecars restore with the mod context scoped to the candidate world; strict failures
-abort replacement without changing the active world.
+abort replacement without changing the active world. Client-only initialization and local settings use the same entry point and add no manifest
+keys; see [client presentation](modding.md#direct-movement-combat-and-client-presentation).
 
 ## Manifest
 

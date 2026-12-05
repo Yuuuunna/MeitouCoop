@@ -309,6 +309,11 @@ public sealed partial class World
     /// </summary>
     public event Action<World>? RuntimeBoundary;
 
+    /// <summary>
+    /// Distinguishes ordinary tick notifications from paused or explicit synchronization.
+    /// </summary>
+    internal RuntimeBoundaryPhase BoundaryPhase { get; private set; }
+
 
     /// <summary>
     /// Trusted owner resets a newly authenticated player's transient windows before replacing its connection.
@@ -445,11 +450,21 @@ public sealed partial class World
 
     public ulong InventoryRevision(Items.Inventory inventory) => _inventoryVersions.Read(inventory);
 
+    /// <summary>
+    /// Gets the intrinsic item reference at the serialized world boundary.
+    /// </summary>
+    internal ulong ReferenceOf(Items.ItemInstance item) => _inventoryVersions.ReferenceOf(item);
+
+    /// <summary>
+    /// Rechecks the intrinsic reference issued for one candidate item.
+    /// </summary>
+    internal bool MatchesReference(Items.ItemInstance item, ulong reference) => _inventoryVersions.MatchesReference(item, reference);
+
     public ulong JobsRevision(CharacterId character) => Characters.TryResolveNext(character, out int slot) ? _jobVersions.Read(Characters.Cold(slot)!) : 0;
 
     public ulong MachineControlRevision(Production.Machine machine) => _machineVersions.ReadControl(machine);
 
-    public ulong MachineRevision(Production.Machine machine) => _machineVersions.Read(this, machine);
+    public ulong MachineRevision(Production.Machine machine) => _machineVersions.Read(_inventoryVersions, machine);
 
     public ulong TownRevision(Construction.PlayerTown town) => _townVersions.Read(town);
 

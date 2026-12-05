@@ -78,6 +78,11 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     HashSet<ZoneCoordinate> _active = [], _spareActive = [];
 
     /// <summary>
+    /// Scratch set used to compare ready zones before publishing a changed set.
+    /// </summary>
+    readonly HashSet<ZoneCoordinate> _readyZones = [];
+
+    /// <summary>
     /// The player's characters, whose box is asked for at each look, and the zones of that box (a scratch set).
     /// </summary>
     readonly List<Vector3> _players = [];
@@ -283,6 +288,11 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// The zones active as of the last look: the loaded zones (<see cref="RefreshLoaded"/>), where the squads, the items and the navmesh are kept.
     /// </summary>
     public IReadOnlyCollection<ZoneCoordinate> ActiveZones => _active;
+
+    /// <summary>
+    /// Changes only when the requested population zones change.
+    /// </summary>
+    internal long ActiveZoneRevision { get; private set; }
     /// <summary>
     /// The camera's focus of the last <see cref="FocusCommand"/> (null: none yet).
     /// </summary>
@@ -613,7 +623,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         long boxUntil = now + (long)Math.Ceiling(ZoneActivation.BoxLingerSeconds * LingerSpeed(world) / world.TickSeconds);
         _boxZones.Clear();
         if (world.Players.RequiresExplicitControl)
-            _boxZones.UnionWith(world.Regions.Capture(ring: _settings.FastZoneHopping ? 1 : 0).Keys);
+            world.Regions.AddDemandZones(_boxZones, simulation: true, ring: _settings.FastZoneHopping ? 1 : 0);
         else
         {
             foreach (var p in _players) ZoneActivation.AddZonesAround(p, _settings.FastZoneHopping ? 1 : 0, _boxZones);
@@ -627,7 +637,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         List<ZoneCoordinate>? gone = null;
         foreach (var (zone, t) in _loadedUntil) if (t < now) (gone ??= []).Add(zone);
         if (gone is not null) foreach (var zone in gone) _loadedUntil.Remove(zone);
-        world.LoadedZones = Ready(world, _loadedUntil.Keys);
+        var loaded = PublishReadyZones(world);
 
         // The requested zones, not only the loaded ones: the original keeps a building's collision while its zone is requested or loaded, and a
         // requested zone's gather dropped to make room could be gathered again at each look and never load, its characters frozen (#1860).
@@ -635,7 +645,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
 
         // The original hides its Loading... panel once the load list is all loaded (FUN_140a0f820 state 5 to 0) or had nothing to load
         // (FUN_140a0f590).
-        if (world.LoadedZones.Count == _loadedUntil.Count) CameraLoading = false;
+        if (loaded.Count == _loadedUntil.Count) CameraLoading = false;
     }
 
     /// <summary>
@@ -652,7 +662,16 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// loaded flags only once every zone of the load list is accepted, state 4 to 5, <b>Verified</b>). Characters, corpses and zone content follow
     /// this set; the squads' own relevance and the host's navmesh loading follow the requested one.
     /// </summary>
-    HashSet<ZoneCoordinate> Ready(World world, IEnumerable<ZoneCoordinate> requested) => [.. requested.Where(z => Accepted(world, z))];
+    IReadOnlyCollection<ZoneCoordinate> PublishReadyZones(World world)
+    {
+        _readyZones.Clear();
+        foreach (var zone in _loadedUntil.Keys)
+            if (Accepted(world, zone)) _readyZones.Add(zone);
+
+        if (world.LoadedZones is { } previous && _readyZones.SetEquals(previous)) return previous;
+
+        return world.LoadedZones = new HashSet<ZoneCoordinate>(_readyZones);
+    }
 
     /// <summary>
     /// Whether a requested zone is ready: the host's navmesh for it exists (<see cref="ZoneGate"/>; none set: yes) and its buildings' collision is
@@ -763,9 +782,14 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     void PublishZones(World world, Vector3? camera)
     {
         RefreshLoaded(world, camera);
-        (_active, _spareActive) = (_spareActive, _active);
-        _active.Clear();
-        foreach (var zone in _loadedUntil.Keys) _active.Add(zone);
+        _spareActive.Clear();
+        foreach (var zone in _loadedUntil.Keys) _spareActive.Add(zone);
+        if (!_active.SetEquals(_spareActive))
+        {
+            (_active, _spareActive) = (_spareActive, _active);
+            ActiveZoneRevision++;
+        }
+
         world.ActiveZones = world.LoadedZones;   // the ready ones (RefreshLoaded)
         world.VisitedZones.UnionWith(world.ActiveZones!);
     }

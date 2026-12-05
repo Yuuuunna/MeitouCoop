@@ -21,7 +21,7 @@ internal sealed class TalkPauses(World world)
     /// <summary>
     /// Active pauses in stable character order.
     /// </summary>
-    readonly SortedDictionary<CharacterId, Pause> _active =
+    readonly SortedList<CharacterId, Pause> _active =
         new(Comparer<CharacterId>.Create((a, b) => a.Slot != b.Slot ? a.Slot.CompareTo(b.Slot) : a.Generation.CompareTo(b.Generation)));
 
     /// <summary>
@@ -62,14 +62,23 @@ internal sealed class TalkPauses(World world)
     public void Prune()
     {
         if (!Active) return;
+
         var table = world.Characters;
-        foreach (var (who, p) in _active.ToArray())
-        {
-            if (p.Until <= world.Tick || !table.TryResolveNext(who, out int slot) || !table.TryResolveNext(p.Target, out int target)
-                || table.Cold(target) is not { DiedTick: < 0 } speaker || speaker.Medical is { Incapacitated: true }
-                || world.StarterAvatars.IsProtected(who) || !Available(table.Cold(slot)!, table.Next[slot])
-                || table.Next[slot].Health < p.Health) Cancel(who);
-        }
+        for (int i = _active.Count - 1; i >= 0; i--)
+            if (!StillAvailable(table, _active.Keys[i], _active.Values[i])) _active.RemoveAt(i);
+    }
+
+    /// <summary>
+    /// Checks both sides of a dialogue pause against the current simulation state.
+    /// </summary>
+    bool StillAvailable(CharacterTable table, CharacterId who, Pause pause)
+    {
+        if (pause.Until <= world.Tick || !table.TryResolveNext(who, out int slot) || !table.TryResolveNext(pause.Target, out int target))
+            return false;
+        if (table.Cold(target) is not { DiedTick: < 0 } speaker || speaker.Medical is { Incapacitated: true }) return false;
+        if (world.StarterAvatars.IsProtected(who) || !Available(table.Cold(slot)!, table.Next[slot])) return false;
+
+        return !(table.Next[slot].Health < pause.Health);
     }
 
     /// <summary>

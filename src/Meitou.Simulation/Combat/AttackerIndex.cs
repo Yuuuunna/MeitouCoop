@@ -18,6 +18,16 @@ sealed class AttackerIndex
     /// </summary>
     (int Target, int Slot)[] _yielders = [];
     /// <summary>
+    /// Active manual swings, in slot order, collected in the same pass as the targeted attackers.
+    /// </summary>
+    readonly List<int> _manual = [];
+
+    /// <summary>
+    /// The actors with manual blows on the way.
+    /// </summary>
+    internal IReadOnlyList<int> ManualActors => _manual;
+
+    /// <summary>
     /// How many entries of <see cref="_attackers"/> and <see cref="_yielders"/> are used, and the slots indexed (the table's high water at the
     /// last <see cref="Build"/>).
     /// </summary>
@@ -53,6 +63,7 @@ sealed class AttackerIndex
             _yieldersAt = new int[_cells.Length + 1];
         }
         _attackerCount = _yielderCount = 0;
+        _manual.Clear();
         _size = n;
         Array.Clear(_attackersAt, 0, n + 1);
         for (int o = 0; o < n && o < read.Length; o++)
@@ -60,6 +71,8 @@ sealed class AttackerIndex
             if (!prev[o].Alive) continue;
             var cell = _cells[o] = grid.Cell(prev[o].Position);
             ref readonly var s = ref read[o];
+            if (s.ManualSwing && s.AttackTech >= 0 && s.NextBlow > 0) _manual.Add(o);
+
             if ((uint)s.TargetSlot < (uint)n)
             {
                 _gathered[_attackerCount++] = (s.TargetSlot, cell.X, cell.Z, o);

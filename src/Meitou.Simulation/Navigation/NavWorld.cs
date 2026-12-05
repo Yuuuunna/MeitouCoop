@@ -136,31 +136,49 @@ public sealed class NavWorld
     /// </summary>
     public NavWorld Without(ZoneCoordinate zone)
     {
-        if (!_slots.TryGetValue(zone, out int removed))
-            return this;
-        var kept = _slots.Where(kv => kv.Key != zone).OrderBy(kv => kv.Value).ToList();
-        var remap = new Dictionary<int, int>();
-        var newMeshes = new List<ZoneNavMesh>();
+        if (!_slots.ContainsKey(zone)) return this;
+
+        return WithoutZones([zone]);
+    }
+
+    /// <summary>
+    /// Removes the loaded zones and remaps surviving links in one pass.
+    /// </summary>
+    internal NavWorld WithoutZones(HashSet<ZoneCoordinate> zones)
+    {
+        var remap = new int[_meshes.Length];
+        var newMeshes = new ZoneNavMesh[_meshes.Length - zones.Count];
         var newSlots = new Dictionary<ZoneCoordinate, int>();
-        foreach (var(z, old)in kept)
+        int next = 0;
+        for (int old = 0; old < _meshes.Length; old++)
         {
-            remap[old] = newMeshes.Count;
-            newSlots[z] = newMeshes.Count;
-            newMeshes.Add(_meshes[old]);
+            var mesh = _meshes[old];
+            var zone = new ZoneCoordinate(mesh.ZoneX, mesh.ZoneZ);
+            remap[old] = -1;
+            if (zones.Contains(zone)) continue;
+
+            remap[old] = next;
+            newSlots.Add(zone, next);
+            newMeshes[next++] = mesh;
         }
+
+        if (next == 0) return Empty;
 
         var newLinks = new Dictionary<long, NavLink[]>();
-        foreach (var(key, value)in _links)
+        var links = new List<NavLink>();
+        foreach (var (key, value) in _links)
         {
-            int zoneOfKey = (int)(key >> 32);
-            if (zoneOfKey == removed)
-                continue;
-            var ls = value.Where(l => l.To.Zone != removed).Select(l => l with { To = new NavRef(remap[l.To.Zone], l.To.Polygon) }).ToArray();
-            if (ls.Length > 0)
-                newLinks[new NavRef(remap[zoneOfKey], (int)(key & 0xffffffff)).Key] = ls;
+            int slot = remap[(int)(key >> 32)];
+            if (slot < 0) continue;
+
+            links.Clear();
+            foreach (var link in value)
+                if (remap[link.To.Zone] >= 0) links.Add(link with { To = new NavRef(remap[link.To.Zone], link.To.Polygon) });
+
+            if (links.Count > 0) newLinks[new NavRef(slot, unchecked((int)key)).Key] = links.ToArray();
         }
 
-        return new NavWorld([..newMeshes], newSlots, newLinks);
+        return new NavWorld(newMeshes, newSlots, newLinks);
     }
 
     /// <summary>

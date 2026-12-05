@@ -63,6 +63,11 @@ public sealed record ConversationView(CharacterId Npc, CharacterId Player, Chara
     public bool FundsVisible { get; init; } = true;
 
     /// <summary>
+    /// Index of the engine's Leave choice, or -1 when the line has none.
+    /// </summary>
+    public int LeaveChoiceIndex { get; init; } = -1;
+
+    /// <summary>
     /// Whether the player started it: opened by a player character's talk order (the menu's Talk, a walk to the NPC ending in it); false for a
     /// conversation an NPC's approach, a bail or any other event opened (docs/modding.md "Dialogue replies").
     /// </summary>
@@ -476,6 +481,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
                     if (conversation.Ended) End(world, state);
                     break;
                 case EndConversation:
+                    state.Handoff = state.View;
                     End(world, state, followups: false);
                     CancelApproach(world, state);
                     break;
@@ -1078,7 +1084,10 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
             string speaker = world.ShownName(c.Speaker.IsNone ? c.Npc : c.Speaker, ShownPlace.Dialogue);
             state.View = new ConversationView(c.Npc, c.Player, c.Speaker, speaker, world.ShownName(c.Player, ShownPlace.Dialogue), c.Text,
                 [.. c.Choices.Select(Shown)], [.. c.Log], visible ? Funds(world, c)?.Money ?? 0 : 0)
-            { SessionId = state.Id, ChoiceRevision = c.Revision, FundsVisible = visible, PlayerStarted = c.PlayerStarted };
+            {
+                SessionId = state.Id, ChoiceRevision = c.Revision, FundsVisible = visible, PlayerStarted = c.PlayerStarted,
+                LeaveChoiceIndex = c.Choices.FindIndex(choice => choice.Reply is null && choice.Text == LeaveChoice)
+            };
         }
     }
 

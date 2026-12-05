@@ -111,7 +111,7 @@ sealed partial class GameHost
         if (before is null || before.Animations.Count == 0) return count;
 
         ulong used = 0;
-        for (int i = 0; i < count; i++) used |= MatchedBefore(before, c.Animations[i].Name, used, out int k) ? 1UL << k : 0;
+        for (int i = 0; i < count; i++) used |= MatchedBefore(before, c.Animations[i], used, out int k) ? 1UL << k : 0;
         for (int k = 0; k < Math.Min(before.Animations.Count, 64); k++)
         {
             if ((used >> k & 1) == 0 && before.Animations[k].Weight > 0) count++;
@@ -121,14 +121,14 @@ sealed partial class GameHost
     }
 
     /// <summary>
-    /// Finds the first of the last tick's layers (of its first 64) named <paramref name="name"/> and not yet in <paramref name="used"/>; its index
-    /// in <paramref name="index"/>, else the count searched.
+    /// Finds the first unused layer from the last tick with the same name and swing instance.
     /// </summary>
-    static bool MatchedBefore(CharacterSnapshot before, string name, ulong used, out int index)
+    static bool MatchedBefore(CharacterSnapshot before, in AnimationLayer layer, ulong used, out int index)
     {
         for (index = 0; index < before.Animations.Count && index < 64; index++)
         {
-            if ((used >> index & 1) == 0 && before.Animations[index].Name == name) return true;
+            var old = before.Animations[index];
+            if ((used >> index & 1) == 0 && old.Name == layer.Name && old.SwingSequence == layer.SwingSequence) return true;
         }
 
         return false;
@@ -177,7 +177,7 @@ sealed partial class GameHost
     }
 
     /// <summary>
-    /// Pairs each current layer with the last tick's layer of its name (<paramref name="current"/>: its index there, or -1) and gives each of the last
+    /// Pairs each current layer by name and swing instance (<paramref name="current"/>: its index last tick, or -1) and gives each of the last
     /// tick's layers its anchor (<paramref name="anchors"/>: the current layer it follows, -1 before the first); returns the paired last-tick layers as
     /// bits.
     /// </summary>
@@ -188,7 +188,7 @@ sealed partial class GameHost
         anchors.Fill(-1);
         for (int i = 0; i < current.Length; i++)
         {
-            current[i] = MatchedBefore(before, c.Animations[i].Name, used, out int k) ? k : -1;
+            current[i] = MatchedBefore(before, c.Animations[i], used, out int k) ? k : -1;
             if (current[i] >= 0) used |= 1UL << k;
         }
 
@@ -435,6 +435,7 @@ sealed partial class GameHost
         {
             FillPortraits();
             FillDrawListCore(list);
+            Player.ModWindows.Preview.Add(this, list);
         }
         finally
         {
@@ -629,13 +630,13 @@ sealed partial class GameHost
             var inBar = editing is { } shown ? CharacterEditor.Bar.EditorBarPlace(c.Id, shown) : null;
             if (c.Appearance is null || editing is { } edited && c.Id != edited && inBar is null) continue;
             // The snapshot's place: a tick's motion is well inside InReach's margin.
-            if (reachOf is not null && !reachOf.InReach(c.Position, eye, c.DrawDistanceScale) && !PortraitWanted(c.Id)
-                    && c.Id != Sandbox.SandboxHero)
+            var presentation = Modding.Controls.Characters.GetValueOrDefault(c.Id);
+            if (UseDistant(c, reachOf, eye, presentation.FullRate))
             {
                 if (distant) AddDistant(list, c);
                 continue;
             }
-            AddCharacter(list, current, c, editing, reachOf, inBar, alpha);
+            AddCharacter(list, current, c, editing, reachOf, inBar, alpha, presentation);
         }
         if (editing is null)
         {
@@ -647,6 +648,18 @@ sealed partial class GameHost
             CharacterEditor.Bar.AddEditorCrowd(list);
         }
     }
+
+    /// <summary>
+    /// Whether this world character can use the distant draw list.
+    /// </summary>
+    bool UseDistant(CharacterSnapshot character, CharacterRenderer? renderer, Vector3 eye, bool fullRate) =>
+        !fullRate && renderer is not null && !TreatAsNear(character, renderer, eye);
+
+    /// <summary>
+    /// Whether the character needs its near instance or portrait.
+    /// </summary>
+    bool TreatAsNear(CharacterSnapshot character, CharacterRenderer renderer, Vector3 eye) =>
+        renderer.InReach(character.Position, eye, character.DrawDistanceScale) || PortraitWanted(character.Id) || character.Id == Sandbox.SandboxHero;
 
     /// <summary>
     /// The portrait requests' keys, and the distant list begun again when the snapshot changed (or emptied when everything is posed); whether
@@ -679,13 +692,13 @@ sealed partial class GameHost
     /// ragdoll and the hidden next looks.
     /// </summary>
     void AddCharacter(CharacterDrawList list, WorldSnapshot current, CharacterSnapshot c, CharacterId? editing, CharacterRenderer? reachOf,
-        (Vector3 Position, float Yaw, string? Clip)? inBar, float alpha)
+        (Vector3 Position, float Yaw, string? Clip)? inBar, float alpha, in Meitou.Modding.ModCharacterPresentation presentation)
     {
         var (position, yaw, rotation, before) = DrawnPlace(current, c, alpha);
         // A character hidden indoors is not drawn (CharacterRenderer: as one out of reach) unless for its portrait: its poses are not read
         // either.
-        bool posed = reachOf is null || !Interiors.HiddenIndoors.Contains(c.Id) || PortraitWanted(c.Id);
-        var poses = LayerPoses(c, before, alpha, posed, posed ? HeadPose(c, before, position, yaw, alpha) : null);
+        bool posed = presentation.FullRate || NeedsPose(c, reachOf);
+        var poses = LayerPoses(c, before, alpha, posed, posed ? HeadPose(c, before, position, yaw, alpha, presentation.LookAt) : null);
         if (Player.CharacterEditor.EditorIdle(c.Id) is { } stance) poses = EditorStances.EditorStancePoses(c.Id, stance);
         // The animal the editor shows plays an idle drawn when it was shown, in real time (the world stands paused behind the editor).
         else if (Player.CharacterEditor.IsEditorAnimal(c.Id)) poses = EditorAnimalIdles.Poses(c.Id, c.RecordId, poses);
@@ -718,7 +731,16 @@ sealed partial class GameHost
         bool fullRated = editing is not null || _fullRate.Contains(c.Id) || photoPosed && !hidden
             || c.Id == Sandbox.SandboxHero && Sandbox.SandboxPicker?.Current is not null;
         var instance = Drawn(c, look, position, yaw, poses, rotation, bones, hidden, fullRated)
-            with { Anchor = AnchorOf(before, c, alpha), UnitMovement = c.InBed };
+                with
+            {
+                Anchor = AnchorOf(before, c, alpha),
+                UnitMovement = c.InBed,
+                UpperBodyTechniques = c.UpperBodyTechniques,
+                SceneCharacter = c.Id,
+                HideHeadInView = presentation.HideHeadInView,
+                FullRatePresentation = presentation.FullRate,
+                HeadPitch = presentation.HeadPitch,
+            };
         if (photoLook.Weapon is { } weaponDrawn) instance = instance with { WeaponDrawn = weaponDrawn };
         if (photoLook.NoWeapon || photoLook.HeadPitch != 0) instance = instance with { WeaponsHidden = photoLook.NoWeapon, HeadPitch = photoLook.HeadPitch };
         if (glide is { } mixed) instance = instance with { BlendFrom = mixed.From, Blend = mixed.Blend };
@@ -793,6 +815,12 @@ sealed partial class GameHost
     }
 
     /// <summary>
+    /// Whether the world or portrait needs this character's pose.
+    /// </summary>
+    bool NeedsPose(CharacterSnapshot character, CharacterRenderer? renderer) =>
+        renderer is null || !Interiors.HiddenIndoors.Contains(character.Id) || PortraitWanted(character.Id);
+
+    /// <summary>
     /// The drawn head turning (<see cref="HeadTurning"/>), kept per character slot.
     /// </summary>
     readonly HeadTurning _headTurning = new();
@@ -802,10 +830,12 @@ sealed partial class GameHost
     /// turning"): toward the point its task looks at, between the last two snapshots' points; released (fading out) while it is down, carried or in a
     /// ragdoll, and, with the Fixes option, once nothing is looked at. Null when none.
     /// </summary>
-    CharacterPose? HeadPose(CharacterSnapshot c, CharacterSnapshot? before, Vector3 position, float yaw, float alpha)
+    CharacterPose? HeadPose(CharacterSnapshot c, CharacterSnapshot? before, Vector3 position, float yaw, float alpha, Vector3? modLookAt = null)
     {
         if (c.Appearance is not { Animal: null }) return null;
         Vector3? at = c.LookAt is { } now ? before?.LookAt is { } then ? Vector3.Lerp(then, now, alpha) : now : null;
+        if (modLookAt is { } look) return HeadTurning.ModPose(look, position, yaw);
+
         bool released = c.Down || !c.CarriedBy.IsNone || c.Ragdoll is not null || Config.FixHeadTurnBack && at is null;
         double clock = Session.Clock.GameSeconds + alpha * Session.SimulationStepSeconds;
         return _headTurning.Pose(c, at, position, yaw, clock, PopData?.Bodies.Constants.AnimationBlendRate ?? 4, released);

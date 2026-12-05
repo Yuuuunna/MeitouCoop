@@ -19,6 +19,17 @@ public sealed class WorldRuntime : IDisposable
     readonly List<(World World, IRuntimeWorldService Service)> _pendingSuspensions = [];
     readonly Lock _checkpointGate = new();
     long _checkpointOwner;
+
+    /// <summary>
+    /// Runtime services of the currently bound world, in tick system order.
+    /// </summary>
+    IRuntimeWorldService[] _services = [];
+
+    /// <summary>
+    /// World and system count used to build the service array. Systems can be added before tick one.
+    /// </summary>
+    (World? World, int Count) _serviceOwner;
+
     public WorldRuntime(WorldSettings settings, IWalkability walkability, IEnumerable<ITickSystem>? systems = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -103,7 +114,23 @@ public sealed class WorldRuntime : IDisposable
     /// <summary>
     /// One complete tick. The graphical host may supply its existing calendar values; no scheduler debt is consumed.
     /// </summary>
-    public void Step(bool publish = true, double? gameHours = null, bool? daytime = null, bool views = true)
+    public void Step(bool publish = true, double? gameHours = null, bool? daytime = null, bool views = true) =>
+        StepCore(publish, gameHours, daytime, views, null);
+
+    /// <summary>
+    /// Runs one tick with both boundaries of the graphical host's double-precision calendar.
+    /// </summary>
+    public void Step(bool publish, double gameHours, double endGameHours, bool daytime, bool views)
+    {
+        if (!double.IsFinite(endGameHours)) throw new ArgumentOutOfRangeException(nameof(endGameHours));
+
+        StepCore(publish, gameHours, daytime, views, endGameHours);
+    }
+
+    /// <summary>
+    /// Runs the shared pipeline and faults the owning runtime on an incomplete tick.
+    /// </summary>
+    void StepCore(bool publish, double? gameHours, bool? daytime, bool views, double? endGameHours)
     {
         EnsureUsable();
         if (gameHours is { } hours)
@@ -113,14 +140,10 @@ public sealed class WorldRuntime : IDisposable
             World.GameHours = hours;
         }
 
-        double hour = ((World.GameHours % 24) + 24) % 24;
-        float sunrise = _settings.Sunrise, sunset = _settings.Sunset;
-        if (sunset <= sunrise)
-            (sunrise, sunset) = (6, 20);
-        World.Daytime = daytime ?? (hour > sunrise && hour < sunset);
+        World.Daytime = daytime ?? IsDaytime();
         try
         {
-            World.RunTick(publish, views);
+            World.RunTick(publish, views, endGameHours);
         }
         catch
         {
@@ -128,6 +151,18 @@ public sealed class WorldRuntime : IDisposable
             World.Authority.MarkFaulted();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Computes daylight only for hosts that leave the calendar to the runtime.
+    /// </summary>
+    bool IsDaytime()
+    {
+        double hour = ((World.GameHours % 24) + 24) % 24;
+        float sunrise = _settings.Sunrise, sunset = _settings.Sunset;
+        if (sunset <= sunrise) (sunrise, sunset) = (6, 20);
+
+        return hour > sunrise && hour < sunset;
     }
 
     public void ApplyPausedInterfaceCommands()
@@ -304,6 +339,7 @@ public sealed class WorldRuntime : IDisposable
     void Bind(World world)
     {
         DrainSuspensions();
+        CacheServices(world);
         world.RuntimeBoundary -= OnBoundary;
         world.RuntimeBoundary += OnBoundary;
         OnBoundary(world);
@@ -313,7 +349,8 @@ public sealed class WorldRuntime : IDisposable
     {
         try
         {
-            foreach (var service in world.Systems.OfType<IRuntimeWorldService>())
+            CacheServices(world);
+            foreach (var service in _services)
                 service.Synchronize(world);
         }
         catch
@@ -324,11 +361,24 @@ public sealed class WorldRuntime : IDisposable
         }
     }
 
+    /// <summary>
+    /// Rebuilds runtime dispatch only when the world or its system list changes.
+    /// </summary>
+    void CacheServices(World world)
+    {
+        var owner = (world, world.Systems.Count);
+        if (_serviceOwner == owner) return;
+
+        _services = world.Systems.OfType<IRuntimeWorldService>().ToArray();
+        _serviceOwner = owner;
+    }
+
     void Unbind(World world)
     {
         world.RuntimeBoundary -= OnBoundary;
         List<Exception>? errors = null;
-        foreach (var service in world.Systems.OfType<IRuntimeWorldService>())
+        CacheServices(world);
+        foreach (var service in _services)
             try
             {
                 service.Suspend(world);

@@ -43,6 +43,16 @@ public interface IPlayerSession
     /// </summary>
     long CommandTick { get; }
 
+    /// <summary>
+    /// The number of submitted commands awaiting the remote authority's reply.
+    /// </summary>
+    int PendingCommands => 0;
+
+    /// <summary>
+    /// Whether the presented character accepts orders from this session.
+    /// </summary>
+    bool CanControlCharacter(CharacterSnapshot character) => character.IsPlayer && character.Faction == ActiveFaction;
+
     float SimulationStepSeconds => 1f / 30;
 
     CameraRig Camera { get; }

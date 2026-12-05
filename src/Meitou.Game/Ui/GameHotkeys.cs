@@ -35,9 +35,14 @@ sealed class GameHotkeys(PlayerInterface player)
     ];
 
     /// <summary>
-    /// Whether <paramref name="key"/> is one of <paramref name="action"/>'s bindings.
+    /// Whether <paramref name="key"/> can run the native action rather than a mod's captured world action.
     /// </summary>
-    internal bool Bound(InputAction action, EngineKey key) => player.Session.Bindings.Get(action).Contains(Binding.Of(key));
+    internal bool Bound(InputAction action, EngineKey key)
+    {
+        var bindings = player.Session.Bindings;
+        Binding binding = key;
+        return !bindings.WorldOwns(binding) && bindings.Get(action).Contains(binding);
+    }
 
     /// <summary>
     /// Whether <paramref name="key"/> opens a window: inventory, character, help, map, faction, research or crafting.

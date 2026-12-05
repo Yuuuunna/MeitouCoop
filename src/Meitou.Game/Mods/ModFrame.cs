@@ -11,6 +11,51 @@ namespace Meitou.Modding;
 internal interface IModFrameHost
 {
     /// <summary>
+    /// The input collected since the previous rendered frame.
+    /// </summary>
+    TickInput RealInput { get; }
+    /// <summary>
+    /// Sets relative pointer capture and world click routing.
+    /// </summary>
+    void SetPointerLock(bool locked, bool hideCursor, bool suppressWorldClicks);
+    /// <summary>
+    /// Sets the local camera override.
+    /// </summary>
+    void SetCamera(in ModCameraPose pose);
+    /// <summary>
+    /// Restores the host camera.
+    /// </summary>
+    void ClearCamera();
+    /// <summary>
+    /// Changes one character's local presentation.
+    /// </summary>
+    void SetCharacterPresentation(in ModCharacterPresentation presentation);
+    /// <summary>
+    /// Finds the first contact along a world ray.
+    /// </summary>
+    ModRayHit? Raycast(Vector3 origin, Vector3 direction, float maxDistance, ModRayMask mask, CharacterId ignoreCharacter);
+    /// <summary>
+    /// Finds the building interior and floor containing a world point.
+    /// </summary>
+    (int Floor, string? BuildingId, bool Covered) InteriorAt(Vector3 point);
+    /// <summary>
+    /// Sets or releases the viewed floor override.
+    /// </summary>
+    void SetInteriorFloorOverride(int? floor);
+    /// <summary>
+    /// Reads the character's interpolated world root.
+    /// </summary>
+    Vector3? DrawnPosition(CharacterId character);
+    /// <summary>
+    /// Reads the most recent world-space bone position.
+    /// </summary>
+    Vector3? BonePosition(CharacterId character, string bone);
+    /// <summary>
+    /// Reads the most recent crossbow muzzle position.
+    /// </summary>
+    Vector3? MuzzlePosition(CharacterId character);
+
+    /// <summary>
     /// The authorized presented world snapshot.
     /// </summary>
     WorldSnapshot Snapshot { get; }
@@ -30,6 +75,22 @@ internal interface IModFrameHost
     /// The next command tick.
     /// </summary>
     long Tick { get; }
+    /// <summary>
+    /// Commands awaiting remote acknowledgement.
+    /// </summary>
+    int PendingCommands => 0;
+    /// <summary>
+    /// Whether commands go to a remote authority.
+    /// </summary>
+    bool IsRemoteSession => false;
+    /// <summary>
+    /// Whether a screen, console or platform condition owns world input.
+    /// </summary>
+    bool WorldInputBlocked => false;
+    /// <summary>
+    /// Whether the presented character accepts commands from this session.
+    /// </summary>
+    bool CanControlCharacter(CharacterSnapshot character) => character.IsPlayer;
     /// <summary>
     /// The currently selected characters.
     /// </summary>
@@ -149,7 +210,7 @@ internal interface IModFrameHost
     /// <summary>
     /// The building whose indoor hull holds <paramref name="point"/>, or null outdoors.
     /// </summary>
-    ModInterior? InteriorAt(Vector3 point) => null;
+    ModInterior? InteriorVolumeAt(Vector3 point) => null;
     /// <summary>
     /// Reads <paramref name="mod"/>'s surface-hiding hold.
     /// </summary>
@@ -205,6 +266,115 @@ public sealed partial class ModFrame
     internal ModFrame(IModFrameHost host) => _host = host;
 
     /// <summary>
+    /// Relative pointer displacement in pixels since the previous rendered frame.
+    /// </summary>
+    public Vector2 MouseDelta => _host.RealInput.MouseDelta;
+
+    /// <summary>
+    /// Wheel notches since the previous rendered frame.
+    /// </summary>
+    public float MouseWheel => _host.RealInput.Wheel;
+
+    /// <summary>
+    /// Monotonic real time in seconds, independent of simulation speed.
+    /// </summary>
+    public double RealTimeSeconds { get; private set; }
+
+    /// <summary>
+    /// Whether the key is held.
+    /// </summary>
+    public bool KeyDown(Key key) => _host.RealInput.IsDown(key);
+
+    /// <summary>
+    /// Whether the key was pressed since the previous rendered frame.
+    /// </summary>
+    public bool KeyPressed(Key key) => _host.RealInput.WasPressed(key);
+
+    /// <summary>
+    /// Whether the key was released since the previous rendered frame.
+    /// </summary>
+    public bool KeyReleased(Key key) => _host.RealInput.WasReleased(key);
+
+    /// <summary>
+    /// Whether the pointer button is held.
+    /// </summary>
+    public bool MouseDown(MouseButton button) => _host.RealInput.IsDown(button);
+
+    /// <summary>
+    /// Whether the pointer button was pressed since the previous rendered frame.
+    /// </summary>
+    public bool MousePressed(MouseButton button) => _host.RealInput.WasPressed(button);
+
+    /// <summary>
+    /// Whether the pointer button was released since the previous rendered frame.
+    /// </summary>
+    public bool MouseReleased(MouseButton button) => _host.RealInput.WasReleased(button);
+
+    /// <summary>
+    /// Requests relative mouse mode until unlocked or a blocking interface takes the pointer.
+    /// </summary>
+    public void SetPointerLock(bool locked, bool hideCursor = true, bool suppressWorldClicks = true) =>
+        _host.SetPointerLock(locked, hideCursor, suppressWorldClicks);
+
+    /// <summary>
+    /// Overrides the client view for the current world until cleared.
+    /// </summary>
+    public void SetCamera(in ModCameraPose pose) => _host.SetCamera(pose);
+
+    /// <summary>
+    /// Restores the client camera.
+    /// </summary>
+    public void ClearCamera() => _host.ClearCamera();
+
+    /// <summary>
+    /// Sets local presentation for the current frame.
+    /// </summary>
+    public void SetCharacterPresentation(in ModCharacterPresentation presentation) => _host.SetCharacterPresentation(presentation);
+
+    /// <summary>
+    /// Returns the nearest scene contact across all geometry.
+    /// </summary>
+    public ModRayHit? Raycast(Vector3 origin, Vector3 direction, float maxDistance) =>
+        _host.Raycast(origin, direction, maxDistance, ModRayMask.All, CharacterId.None);
+
+    /// <summary>
+    /// Returns the nearest scene contact for the selected geometry.
+    /// </summary>
+    public ModRayHit? Raycast(Vector3 origin, Vector3 direction, float maxDistance, ModRayMask mask) =>
+        _host.Raycast(origin, direction, maxDistance, mask, CharacterId.None);
+
+    /// <summary>
+    /// Returns the nearest selected scene contact, excluding the given character.
+    /// </summary>
+    public ModRayHit? Raycast(Vector3 origin, Vector3 direction, float maxDistance, ModRayMask mask = ModRayMask.All,
+        CharacterId ignoreCharacter = default) => _host.Raycast(origin, direction, maxDistance, mask, ignoreCharacter);
+
+    /// <summary>
+    /// Returns the floor, building placement id and overhead cover at a point.
+    /// </summary>
+    public (int Floor, string? BuildingId, bool Covered) InteriorAt(Vector3 point) => _host.InteriorAt(point);
+
+    /// <summary>
+    /// Overrides the interior cut floor until cleared.
+    /// </summary>
+    public void SetInteriorFloorOverride(int? floor) => _host.SetInteriorFloorOverride(floor);
+
+    /// <summary>
+    /// Returns a presented character's interpolated root.
+    /// </summary>
+    public Vector3? DrawnPosition(CharacterId character) => _host.DrawnPosition(character);
+
+    /// <summary>
+    /// Returns a character's last posed bone position in world space.
+    /// </summary>
+    public Vector3? BonePosition(CharacterId character, string bone) => _host.BonePosition(character, bone);
+
+    /// <summary>
+    /// Returns a character's last posed crossbow muzzle position.
+    /// </summary>
+    public Vector3? MuzzlePosition(CharacterId character) => _host.MuzzlePosition(character);
+
+    /// <summary>
     /// The world snapshot on screen.
     /// </summary>
     public WorldSnapshot Snapshot => _host.Snapshot;
@@ -237,6 +407,7 @@ public sealed partial class ModFrame
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         Seconds = _lastStamp == 0 ? 0 : (now - _lastStamp) / (double)System.Diagnostics.Stopwatch.Frequency;
         _lastStamp = now;
+        RealTimeSeconds = now / (double)System.Diagnostics.Stopwatch.Frequency;
     }
 
     /// <summary>
@@ -253,6 +424,26 @@ public sealed partial class ModFrame
     /// The tick the next command is due at.
     /// </summary>
     public long Tick => _host.Tick;
+
+    /// <summary>
+    /// Commands awaiting remote acknowledgement.
+    /// </summary>
+    public int PendingCommands => _host.PendingCommands;
+
+    /// <summary>
+    /// Whether the presented world is driven by a remote authority.
+    /// </summary>
+    public bool IsRemoteSession => _host.IsRemoteSession;
+
+    /// <summary>
+    /// Whether the platform or an open interface owns world input this frame.
+    /// </summary>
+    public bool WorldInputBlocked => _host.WorldInputBlocked;
+
+    /// <summary>
+    /// Whether this session can order the character as of the presented snapshot.
+    /// </summary>
+    public bool CanControlCharacter(CharacterSnapshot character) => _host.CanControlCharacter(character);
 
     /// <summary>
     /// The selected characters, the first the lead.

@@ -26,10 +26,8 @@ previous target (**Verified** by `SecureServerTests.EarlyRemotePublicationContin
 The remote clock accumulates authoritative time changes rather than resetting animation seconds on
 every publication; local pause keys do not change the server clock. **Verified** by `TickAheadTests` and
 `SecureServerTests.PlayerSession`. Windows Vulkan `--connect <profile.json>` boots a RemotePlayerSession
-with static presentation content and no local World. Optional `--create-faction` uses the server's default
-start/appearance; `--role` selects a persistent role, and `--connection-check` validates admission without GPU.
-**Verified** by published Release account entry and an offscreen GPU/HUD capture (2026-10-31). Full connection
-menus, creation editing UI and complete interactive gameplay acceptance remain unfinished.
+with static presentation content and no local World. **Verified** by published Release account entry and
+an offscreen GPU/HUD capture (2026-10-31). See [online launch options](launch-options.md#online-entry).
 **Observed** (`OnlineGame.BootOnline`, `GameHost.ConnectPicking`): remote Vulkan door picking reads collision
 from compatible local content without a navigation owner; door identity, placement and motion come from the
 authorized snapshot. Graphical door hover/menu/open-close acceptance remains **Unknown**.

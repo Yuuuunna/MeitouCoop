@@ -56,6 +56,11 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
     bool _selecting;
 
     /// <summary>
+    /// The ordinary button held under the pointer.
+    /// </summary>
+    (string Screen, string Widget)? _pressedButton;
+
+    /// <summary>
     /// The last list line clicked and when, for the double click that accepts it; the window a double click has (the system's default, 500 ms).
     /// </summary>
     (string Screen, string List, int Line, long At)? _lastListClick;
@@ -391,7 +396,9 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
             var b = bind(id);
             foreach (var t in s.Tabs) b.SelectedTabs[t.Key] = t.Value;
             foreach (var t in s.Text) b.Text[t.Key] = t.Value;
-            foreach (var t in s.Selected) b.SelectedItems[t.Key] = t.Value;
+            bool boundSelection = id.StartsWith("mod:", StringComparison.Ordinal);
+            foreach (var t in s.Selected)
+                if (!boundSelection || !b.SelectedItems.ContainsKey(t.Key)) b.SelectedItems[t.Key] = t.Value;
             foreach (var t in s.Scroll) b.ScrollOffsets[t.Key] = t.Value;
             PushWidgetState(id, s, b);
             ApplyCaret(id, s, b);
@@ -506,6 +513,7 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
     internal bool PointerDown(Vector2 p, Func<string, UiControl, Vector2, bool>? beginButtonDrag)
     {
         _keyButton = null;
+        _pressedButton = null;
         if (Pick(p) is not { } picked)
         {
             _focus = null;
@@ -519,6 +527,7 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
         if (!s.Panel) Raise(id);
         if (!c.Enabled) return true;
         if (PressWidget(id, c, p)) return true;
+        if (id.StartsWith("mod:", StringComparison.Ordinal) && !c.Properties.ContainsKey("ListOwner")) _lastListClick = null;
 
         if (c.Action.StartsWith("mygui:", StringComparison.Ordinal))
         {
@@ -537,7 +546,10 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
         _edit = null;
         if (c.Type == "Button")
         {
-            if (beginButtonDrag?.Invoke(id, c, p) != true) Activated?.Invoke(new(id, c.Name, c.Action));
+            if (beginButtonDrag?.Invoke(id, c, p) == true) return true;
+
+            _pressedButton = (id, c.Name);
+            Activated?.Invoke(new(id, c.Name, c.Action));
             return true;
         }
 
@@ -666,6 +678,8 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
     /// </summary>
     public bool PointerMove(Vector2 p)
     {
+        if (_pressedButton is { } held && !ButtonUnderPointer(held, p)) _pressedButton = null;
+
         if (_selecting && _edit is not null && CaretAt?.Invoke(p) is { } at)
         {
             _edit.Place(at, extend: true);
@@ -684,6 +698,7 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
     /// </summary>
     public void PointerUp()
     {
+        _pressedButton = null;
         _drag = null;
         _selecting = false;
         ReleaseWidget();

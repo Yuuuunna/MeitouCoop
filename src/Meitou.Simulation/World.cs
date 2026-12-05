@@ -285,6 +285,8 @@ public sealed partial class World : IDisposable
             CombatEngageFilters.Register(this._systems[k], k);
             BlowReactionFilters.Register(this._systems[k], k);
             CombatDefenceFilters.Register(this._systems[k], k);
+            CombatOutcomeFilters.Register(this._systems[k], k);
+            CombatAttackFilters.Register(this._systems[k], k);
             ArrangeFilters.Register(this._systems[k], k);
             TargetScoreFilters.Register(this._systems[k], k);
             DitchItemFilters.Register(this._systems[k], k);
@@ -792,6 +794,16 @@ public sealed partial class World : IDisposable
     /// The systems asked about a defender's choice of defence (<see cref="Combat.ICombatDefenceFilter"/>).
     /// </summary>
     internal Combat.CombatDefenceFilters CombatDefenceFilters { get; } = new();
+
+    /// <summary>
+    /// The systems adjusting a melee blow's outcome in the commit.
+    /// </summary>
+    internal Combat.CombatOutcomeFilters CombatOutcomeFilters { get; } = new();
+
+    /// <summary>
+    /// The systems adjusting attack technique choice in the combat act phase.
+    /// </summary>
+    internal Combat.CombatAttackFilters CombatAttackFilters { get; } = new();
     /// <summary>
     /// The systems asked about the scores of target choice candidates (<see cref="Combat.ITargetScoreFilter"/>).
     /// </summary>
@@ -906,7 +918,27 @@ public sealed partial class World : IDisposable
     /// The zones active as of the population's last look, which are the loaded zones (null before one, so no zone is judged inactive): squads, loose
     /// items and the navmesh are kept there. The collection is the population's own and swapped by it: read within a tick only. Not hashed.
     /// </summary>
-    public IReadOnlyCollection<Meitou.Data.World.ZoneCoordinate>? ActiveZones { get; set; }
+    public IReadOnlyCollection<Meitou.Data.World.ZoneCoordinate>? ActiveZones
+    {
+        get => _activeZones;
+        set
+        {
+            if (ReferenceEquals(_activeZones, value)) return;
+
+            _activeZones = value;
+            ActiveZoneRevision++;
+        }
+    }
+
+    /// <summary>
+    /// Ready simulation zones published by the population owner or host.
+    /// </summary>
+    IReadOnlyCollection<Meitou.Data.World.ZoneCoordinate>? _activeZones;
+
+    /// <summary>
+    /// Changes to the ready simulation zone collection.
+    /// </summary>
+    internal long ActiveZoneRevision { get; private set; }
     /// <summary>
     /// The zones the original has loaded as of the population's last look (<see cref="PopulationSystem"/>: the camera's block and the player's box;
     /// docs/game/character-stats.md "Corpses"; null before one): a corpse in a zone not in it is removed at once (<see cref="BodySystem"/>, "corpse
@@ -1163,6 +1195,8 @@ public sealed partial class World : IDisposable
         CombatEngageFilters.Register(system, _systems.Count - 1);
         BlowReactionFilters.Register(system, _systems.Count - 1);
         CombatDefenceFilters.Register(system, _systems.Count - 1);
+        CombatOutcomeFilters.Register(system, _systems.Count - 1);
+        CombatAttackFilters.Register(system, _systems.Count - 1);
         ArrangeFilters.Register(system, _systems.Count - 1);
         TargetScoreFilters.Register(system, _systems.Count - 1);
         DitchItemFilters.Register(system, _systems.Count - 1);
@@ -1273,11 +1307,17 @@ public sealed partial class World : IDisposable
     /// <paramref name="views"/> false publishes only what the host interpolates from (a frame's second-to-last tick, docs/simulation.md
     /// "Snapshots").
     /// </summary>
-    public void RunTick(bool publish = true, bool views = true)
+    public void RunTick(bool publish = true, bool views = true) => RunTick(publish, views, null);
+
+    /// <summary>
+    /// Runs the shared tick and publishes the host's exact end time when its calendar supplies one.
+    /// </summary>
+    internal void RunTick(bool publish, bool views, double? endGameHours)
     {
         using var tickThread = Physical.EnterTick();
         RequireNoDurableMutation();
         Authority.ProcessPending();
+        double startGameHours = GameHours;
         var table = Characters;
         var prof = Profile.Enabled ? Profile : null;
         prof?.Begin(_systems.Count);
@@ -1323,11 +1363,16 @@ public sealed partial class World : IDisposable
         prof?.Part("end tick");   // F12: the squads, the prune, the table's end and the logs, apart from the snapshot
         Tick++;
         StateRevision = checked(StateRevision + 1);
-        GameHours += TickSeconds / SecondsPerGameHour;
+        GameHours = GameHours == startGameHours && endGameHours is { } end ? end : GameHours + TickSeconds / SecondsPerGameHour;
         MovementTrace?.AfterTick();
-        RuntimeBoundary?.Invoke(this);
+        NotifyTickBoundary(RuntimeBoundaryPhase.TickEnd, prof);
         FlushPostedSounds();
-        if (publish && Settings.PublishSnapshots) Publish(prof, farShared: true, views);
+        if (publish && Settings.PublishSnapshots)
+        {
+            long start = prof is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+            Publish(prof, farShared: true, views);
+            prof?.Span("snapshot publication", start);
+        }
 
         prof?.Lap(TickProfile.Publish);
     }
@@ -1369,7 +1414,29 @@ public sealed partial class World : IDisposable
             prof?.Lap(TickProfile.Inputs, k);
         }
         PlayerOrders.ValidateAuthority(this);
-        RuntimeBoundary?.Invoke(this);
+        NotifyTickBoundary(RuntimeBoundaryPhase.AfterInputs, prof);
+    }
+
+    /// <summary>
+    /// Notifies runtime services and records their combined wall time when profiling.
+    /// </summary>
+    void NotifyTickBoundary(RuntimeBoundaryPhase phase, TickProfile? profile)
+    {
+        var notify = RuntimeBoundary;
+        if (notify is null) return;
+
+        long start = profile is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+        BoundaryPhase = phase;
+        try
+        {
+            notify(this);
+        }
+        finally
+        {
+            BoundaryPhase = RuntimeBoundaryPhase.Explicit;
+        }
+
+        profile?.Span("runtime boundary", start);
     }
 
     /// <summary>
@@ -2053,6 +2120,8 @@ public sealed partial class World : IDisposable
         CombatEngageFilters.HashFaults(ref h);
         BlowReactionFilters.HashFaults(ref h);
         CombatDefenceFilters.HashFaults(ref h);
+        CombatOutcomeFilters.HashFaults(ref h);
+        CombatAttackFilters.HashFaults(ref h);
         ArrangeFilters.HashFaults(ref h);
         TargetScoreFilters.HashFaults(ref h);
         DitchItemFilters.HashFaults(ref h);

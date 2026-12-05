@@ -42,18 +42,28 @@ sealed class MachineViewCache
     /// published only while <paramref name="shown"/>, with their stolen marks for the storage's owner (<paramref name="holders"/>; null: none); an
     /// unshown storage is reused whatever its items, by its size and emptiness alone.
     /// </summary>
-    internal MachineSnapshot ViewOf(Machine m, ItemFactory items, bool shown, StorageHolders? holders = null)
+    internal MachineSnapshot ViewOf(Machine m, ItemFactory items, bool shown, StorageHolders? holders = null,
+        ulong storageRevision = 0, ulong controlRevision = 0, ulong siteRevision = 0)
     {
         _nextValues.Clear();
         _nextRefs.Clear();
         Record(m, shown, holders);
-        if (_view is not null && _shownRevision == ShownText.Revision && Unchanged()) return _view;
+        if (_view is { } view && _shownRevision == ShownText.Revision && Unchanged())
+            return _view = Stamp(view, storageRevision, controlRevision, siteRevision);
 
         (_values, _nextValues) = (_nextValues, _values);
         (_refs, _nextRefs) = (_nextRefs, _refs);
         _shownRevision = ShownText.Revision;
-        return _view = MachineSnapshot.Of(m, items, shown, holders);
+        return _view = Stamp(MachineSnapshot.Of(m, items, shown, holders), storageRevision, controlRevision, siteRevision);
     }
+
+    /// <summary>
+    /// Shares an unchanged machine view, including its authority revisions.
+    /// </summary>
+    static MachineSnapshot Stamp(MachineSnapshot view, ulong storage, ulong control, ulong site) =>
+        view.StorageRevision == storage && view.ControlRevision == control && view.SiteRevision == site
+            ? view
+            : view with { StorageRevision = storage, ControlRevision = control, SiteRevision = site };
 
     /// <summary>
     /// Whether this publish recorded what the last view was made from.

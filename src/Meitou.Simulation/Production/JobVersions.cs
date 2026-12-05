@@ -1,49 +1,62 @@
-using Meitou.Data;
-using Meitou.Data.Fcs;
-using Meitou.Data.Gameplay;
-using Meitou.Data.Gameplay.Ai;
-using Meitou.Data.Gameplay.Bodies;
-using Meitou.Data.Gameplay.Construction;
-using Meitou.Data.Save;
-using Meitou.Data.World;
-using Meitou.Simulation.Aggro;
-using Meitou.Simulation.Ai;
-using Meitou.Simulation.Bodies;
-using Meitou.Simulation.Carrying;
-using Meitou.Simulation.Combat;
-using Meitou.Simulation.Construction;
-using Meitou.Simulation.Factions;
-using Meitou.Simulation.Items;
-using Meitou.Simulation.Locks;
-using Meitou.Simulation.Movement;
-using Meitou.Simulation.Perception;
-using Meitou.Simulation.Player;
-using Meitou.Simulation.Population;
-using System.Globalization;
-using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace Meitou.Simulation.Production;
 
+/// <summary>
+/// Revisions for permanent job lists, including direct replacement of a job by a code mod.
+/// </summary>
 internal sealed class JobVersions
 {
+    /// <summary>
+    /// The last job identities observed for a character.
+    /// </summary>
     sealed class Stamp
     {
+        /// <summary>
+        /// Jobs in their published order.
+        /// </summary>
         public PermaJob[] Jobs = [];
+
+        /// <summary>
+        /// The revision issued for this list.
+        /// </summary>
         public ulong Revision;
     }
+
+    /// <summary>
+    /// Revisions owned by live character instances.
+    /// </summary>
     readonly ConditionalWeakTable<CharacterCold, Stamp> _stamps = new();
+
+    /// <summary>
+    /// Last issued job list revision.
+    /// </summary>
     ulong _revision;
 
+    /// <summary>
+    /// Returns the current job list revision, allocating a copy only when the list changes.
+    /// </summary>
     public ulong Read(CharacterCold character)
     {
         var stamp = _stamps.GetOrCreateValue(character);
-        if (stamp.Revision == 0 || stamp.Jobs.Length != character.Jobs.Count
-            || stamp.Jobs.Where((job, i) => !ReferenceEquals(job, character.Jobs[i])).Any())
-        {
-            stamp.Jobs = character.Jobs.ToArray();
-            stamp.Revision = _revision = checked(_revision + 1);
-        }
-        return stamp.Revision;
+        var jobs = character.Jobs;
+        if (stamp.Revision != 0 && Matches(stamp.Jobs, jobs)) return stamp.Revision;
+
+        if (stamp.Jobs.Length != jobs.Count) stamp.Jobs = new PermaJob[jobs.Count];
+        jobs.CopyTo(stamp.Jobs);
+        return stamp.Revision = _revision = checked(_revision + 1);
+    }
+
+    /// <summary>
+    /// Compares the ordered job objects by identity.
+    /// </summary>
+    static bool Matches(PermaJob[] saved, List<PermaJob> jobs)
+    {
+        if (saved.Length != jobs.Count) return false;
+
+        for (int i = 0; i < saved.Length; i++)
+            if (!ReferenceEquals(saved[i], jobs[i])) return false;
+
+        return true;
     }
 }

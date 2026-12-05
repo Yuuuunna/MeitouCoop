@@ -821,6 +821,7 @@ sealed class GameLoop(GameHost host)
             {
                 _highlightHeld = false;
                 host.Session.Input.ReleaseAll();
+                host.Modding.Controls.ReleaseInput();
                 _itemLabelGrab?.Update(false);
                 host.Player.GroundItemPicks.LabelPress = null;
             }
@@ -860,9 +861,7 @@ sealed class GameLoop(GameHost host)
             if (_panel is not null) _panel.Visible = true;
         }
         else if (actions.Pressed(InputAction.Quit) && !host.Duel.IsDuel) _quit = true;
-        // Panning (or leaving for the free camera) lets go of the character the camera follows; turning and zooming keep it.
-        if (actions.Held(InputAction.MoveForward) || actions.Held(InputAction.MoveBack) || actions.Held(InputAction.MoveLeft)
-            || actions.Held(InputAction.MoveRight) || actions.Pressed(InputAction.ToggleFreeCamera)) host.Player.Follow = null;
+        if (!host.Session.Camera.SuppressStrategyInput && GameHost.CameraPanInput(actions)) host.Player.Follow = null;
         if (actions.Pressed(InputAction.ToggleSettings) && _panel is not null) _panel.Toggle();
         if (actions.Pressed(InputAction.Screenshot)) host.ScreenshotRequested = true;
         // the foliage triangles are read from its GPU cull while shown
@@ -882,8 +881,10 @@ sealed class GameLoop(GameHost host)
             host.DebugMenu.Profiler.Showing = (FrameProfiler.Mode)(((int)host.DebugMenu.Profiler.Showing + 1) % 3);
         // The camera the cinema left (a cut, a scrub, the end of a flight) goes back to the rig at the first camera input: the free camera at
         // that eye (only it can stand anywhere), or with ; the strategy camera where the view meets the ground. A flight in progress keeps it.
-        if (_tour.Active && GameHost.CameraInput(actions)) EndTour();
-        else if (_cinemaHolds && !_cinema.Playing && GameHost.CameraInput(actions))
+        if (host.Session.Camera.SuppressStrategyInput || !GameHost.CameraInput(actions)) return;
+
+        if (_tour.Active) EndTour();
+        else if (_cinemaHolds && !_cinema.Playing)
         {
             _cinemaHolds = false;
             host.Session.Camera.TakeOver(new CameraState(host.Camera.Eye, host.Camera.Forward, Vector3.UnitY, host.Camera.Target, host.Camera.Yaw,
@@ -997,6 +998,7 @@ sealed class GameLoop(GameHost host)
     {
         kb.KeyDown += (keyboard, k, _) =>
         {
+            if (KeyMap.Map(k) is { } mapped) host.Modding.Controls.Devices.SetKey(mapped, true);
             _heldEditKey = Repeats(k) ? (keyboard, k, Stopwatch.GetTimestamp() + Stopwatch.Frequency / 2) : null;
             OnKeyDown(keyboard, k);
         };
@@ -1010,6 +1012,7 @@ sealed class GameLoop(GameHost host)
             }
             if (KeyMap.Map(k) is { } key)
             {
+                host.Modding.Controls.Devices.SetKey(key, false);
                 host.Session.Input.SetKey(key, false);
                 host.Player.Build.BuildKeyUp(key);
             }
@@ -1054,7 +1057,9 @@ sealed class GameLoop(GameHost host)
             host.Loading?.SkipSplash();
             return;
         }
-        if (ModalKey(keyboard, k) || ChordKey(keyboard, k) || PhotoKey(k) || InterfaceKey(keyboard, k)) return;
+        if (ModalKey(keyboard, k) || ChordKey(keyboard, k)) return;
+        if (KeyMap.Map(k) is { } capturedKey && host.Modding.Controls.ForwardCaptured(capturedKey)) return;
+        if (PhotoKey(k) || InterfaceKey(keyboard, k)) return;
         if (KeyMap.Map(k) is { } uiKey && host.Player.UiKey(uiKey, CtrlDown(keyboard), _shiftDown)) return;
         GameKey(keyboard, k);
     }
@@ -1312,12 +1317,23 @@ sealed class GameLoop(GameHost host)
                 host.Loading?.SkipSplash();
                 return;
             }
-            PointerDown(KeyMap.Map(b), Pixels(_orbitAnchor ?? m.Position));
+            var button = KeyMap.Map(b);
+            if (button is { } mapped) host.Modding.Controls.Devices.SetMouseButton(mapped, true);
+
+            PointerDown(button, Pixels(host.Modding.Controls.Anchor ?? _orbitAnchor ?? m.Position));
         };
-        mouse.MouseUp += (m, b) => PointerUp(KeyMap.Map(b), Pixels(_orbitAnchor ?? m.Position));
+        mouse.MouseUp += (m, b) =>
+        {
+            var button = KeyMap.Map(b);
+            if (button is { } mapped) host.Modding.Controls.Devices.SetMouseButton(mapped, false);
+
+            PointerUp(button, Pixels(host.Modding.Controls.Anchor ?? _orbitAnchor ?? m.Position));
+        };
         mouse.MouseMove += OnMouseMove;
         mouse.Scroll += (m, wheel) =>
         {
+            host.Modding.Controls.Devices.AddWheel(wheel.Y);
+            if (host.Modding.Controls.Locked) return;
             if (host.Covered || PanelLive() && _panel?.Scroll(wheel.Y) == true) return;
             if (_photo.Active)
             {
@@ -1346,6 +1362,12 @@ sealed class GameLoop(GameHost host)
     void PointerDown(EngineButton? physical, Vector2 at)
     {
         if (physical is { } down) host.Session.Input.SetPointer(down, true);
+        var controls = host.Modding.Controls;
+        if (controls.SuppressWorldClicks && !host.Player.ContainsUi(at))
+        {
+            if (physical is { } capturedButton) controls.ForwardCaptured(capturedButton);
+            return;
+        }
         if (_photo.Active)
         {
             PhotoPointerDown(physical, at);
@@ -1423,6 +1445,11 @@ sealed class GameLoop(GameHost host)
     void PointerUp(EngineButton? physical, Vector2 at)
     {
         if (physical is { } up) host.Session.Input.SetPointer(up, false);
+        if (host.Modding.Controls.SuppressWorldClicks && !host.Player.ContainsUi(at))
+        {
+            if (physical is { } held) host.Session.Input.SetMouseButton(held, false);
+            return;
+        }
         if (_photo.Active)
         {
             _photo.Panel.MouseUp();
@@ -1451,6 +1478,14 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     void OnMouseMove(Silk.NET.Input.IMouse m, Vector2 p)
     {
+        var controls = host.Modding.Controls;
+        controls.Move(Pixels(p));
+        if (controls.Locked)
+        {
+            _lastMouse = p;
+            return;
+        }
+
         UpdateItemLabelGrab(m, Pixels(p));
         if (_orbitAnchor is not null)
         {
@@ -1536,18 +1571,23 @@ sealed class GameLoop(GameHost host)
         double now = _frame.Elapsed.TotalSeconds, dt = now - _last;
         _last = now;
         double frameDt = BeginFrameTime(dt);
+        host.Modding.Controls.Begin(ModPointerBlocked());
         AdvanceWorld(frameDt);
         MoveCamera(dt);
         host.AgentChannel.PollControl();
         string? takeFile = _cinema.TakeFrame();
+        var baseTarget = host.Camera.Target;
         PlaceSceneCameras();
+        var followOffset = host.Camera.Target - baseTarget;
+        var size = FramebufferSizeNow();
+        bool modCamera = ApplyModFrame(size, followOffset);
+        if (!modCamera) SendNativeFocus();
         host.PlayBench.BenchLap(3);
         host.Sound.UpdateAudio(dt);
         host.PlayBench.BenchLap(4);
         AdvanceTitleAndArrival(frameDt);
-        KeepEyeAboveGround();
+        if (!modCamera) KeepEyeAboveGround();
         host.SendView();
-        var size = FramebufferSizeNow();
         // Until the warm-up's frames run smoothly the water reflection draws everything and the sky its cloud volume, so their pipelines are made
         // under the cover (ReflectionPass.Warm, SkyClouds.Warm).
         bool warmPasses = host.Warming && host.SmoothSeconds == 0;
@@ -1626,7 +1666,7 @@ sealed class GameLoop(GameHost host)
         }
         // Edge scrolling (the game's default): the pointer at the edge of the window pans the camera, unless something else has the pointer.
         host.Session.Camera.Settings.EdgeScroll = host.Config.EdgeScroll != false;
-        bool edgeOff = host.Covered || host.TitleScreen.TitleVisible || _panel?.Modal == true || host.AgentChannel.InterfaceHidden
+        bool edgeOff = host.Modding.Controls.Locked || host.Covered || host.TitleScreen.TitleVisible || _panel?.Modal == true || host.AgentChannel.InterfaceHidden
             || _cinemaHolds || _cinema.EditorVisible;
         host.Session.Camera.Strategy.EdgePointer = edgeOff ? null : _window is null ? null : WindowPointer.InWindow(_window);
         host.UpdateCameraLeash(_cinemaHolds || _tour.Active);
@@ -1708,16 +1748,24 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     void PlaceSceneCameras()
     {
-        // A flight puts the focus on where it lands from the first frame (the towns there populate during the flight), not on the arc.
-        host.SendFocus(_tour.Active && _tour.Current is { } landing && TourPosition(landing) is { } landingAt ? landingAt
-            : _cinemaHolds ? host.Camera.Target : null);
-        if (!_cinemaHolds) host.Sandbox.SandboxFollowCamera();
-        if (!_cinemaHolds) host.Sandbox.FollowCamera();
+        if (!_cinemaHolds && host.Modding.Controls.Camera is not { SuppressFollow: true })
+        {
+            host.Sandbox.SandboxFollowCamera();
+            host.Sandbox.FollowCamera();
+        }
+
         if (!_cinemaHolds) host.CharacterEditor.EditorCamera();
         host.CharacterEditor.OpenPendingEditor();
         host.CharacterEditor.ResumeAfterCreation();
         if (!_cinemaHolds) host.TitleScreen.ApplyTitleCamera();
     }
+
+    /// <summary>
+    /// Loads the native camera's landing point during a flight and its target at other times.
+    /// </summary>
+    void SendNativeFocus() =>
+        host.SendFocus(_tour.Active && _tour.Current is { } landing && TourPosition(landing) is { } at ? at
+            : _cinemaHolds ? host.Camera.Target : null);
 
     /// <summary>
     /// The title's battle and the sky arrival advance by the frame; during the arrival the camera follows it.
@@ -1731,6 +1779,33 @@ sealed class GameLoop(GameHost host)
             host.TitleScreen.ApplyTitleCamera();
             host.ApplySkyArrival();
         }
+    }
+
+    /// <summary>
+    /// Whether a Vulkan window or overlay blocks raw pointer capture.
+    /// </summary>
+    bool ModPointerBlocked() => !_windowFocused || _panel?.Modal == true || _photo.Active
+        || _cinema.EditorVisible || host.DebugMenu.DebugMenuOpen || host.DebugMenu.InspectorMenuOpen;
+
+    /// <summary>
+    /// Runs graphical mod callbacks and applies their camera and mouse mode before drawing.
+    /// </summary>
+    bool ApplyModFrame(Vector2D<int> size, Vector3 followOffset)
+    {
+        host.Modding.Controls.MatchWorld();
+        if (host.Modding.Mods is { WantsFrames: true }) host.UpdateView(size.X, size.Y);
+
+        host.Modding.UpdateModHits();
+        host.Modding.UpdateModFrames();
+
+        var controls = host.Modding.Controls;
+        if (controls.SyncPointer(_mice.FirstOrDefault(), ref _windowCursor, ref _lastMouse))
+        {
+            _orbitAnchor = null;
+            _itemLabelGrab?.Update(false);
+        }
+
+        return controls.ApplyCamera(followOffset);
     }
 
     /// <summary>
@@ -1769,7 +1844,7 @@ sealed class GameLoop(GameHost host)
             if (pointerMouse is not null) pointerMouse.Cursor.CursorMode = _windowCursor = _cursorBeforeOrbit;
         }
         var pointerAt = _headless ? host.DevConsoleHost.HeadlessMouse ?? Vector2.Zero : pointerMouse is null ? Vector2.Zero
-            : Pixels(_orbitAnchor ?? pointerMouse.Position);
+            : Pixels(host.Modding.Controls.Anchor ?? _orbitAnchor ?? pointerMouse.Position);
         host.DevConsoleHost.ConsolePointer = pointerAt;
         host.Player.CtrlHeld = Held(SilkKey.ControlLeft, SilkKey.ControlRight);
         host.Player.AltHeld = host.HighlightHeld();
@@ -2182,6 +2257,13 @@ sealed class GameLoop(GameHost host)
     void DrawPointer(Vector2D<int> size, FramePointer pointer)
     {
         if (_overlay is null || pointer.Mouse is not { } pointerMouse) return;
+        var controls = host.Modding.Controls;
+        if (controls.Anchor is not null)
+        {
+            if (!controls.HideCursor) host.Player.PointerPanel.DrawPointer("arrow", pointer.At, size.X, size.Y);
+            return;
+        }
+
         bool freeLook = pointer.FreeLook;
         bool byWindow = _frameGen is { Wanted: true } && !host.Config.HardwareMouse && !freeLook;
         var cursorMode = _orbitAnchor is not null ? Silk.NET.Input.CursorMode.Disabled

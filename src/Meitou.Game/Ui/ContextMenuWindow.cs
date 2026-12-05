@@ -969,13 +969,14 @@ sealed class ContextMenuWindow(PlayerInterface player)
     }
 
     /// <summary>
-    /// Closes the menu (true when one was open).
+    /// Closes the menu (true when one was open) and optionally cancels the held right-button move.
     /// </summary>
-    internal bool CloseContextMenu()
+    internal bool CloseContextMenu(bool cancelSteering = false)
     {
         bool open = OpenMenu is not null;
         OpenMenu = null;
         _contextPending = null;
+        player.Steering &= !cancelSteering;
         return open;
     }
 

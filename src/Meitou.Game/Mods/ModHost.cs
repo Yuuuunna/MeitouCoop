@@ -60,6 +60,16 @@ public sealed class LoadedMod
 public sealed record ModHostOptions(IReadOnlyList<ModInfo> Enabled, IReadOnlySet<string> Allowed, GameDatabase Data, PopulationData Population, Func<World?> World, Func<string, IReadOnlyDictionary<string, string>?>? SavedSettings = null, CodeModVersion? GameVersion = null, IReadOnlyList<ModInfo>? Disabled = null, Action<SimCommand>? Enqueue = null, Func<long>? Tick = null, bool StrictSystems = false, Action<SoundEvent>? PostSound = null, bool SharedVisuals = false, Func<string, string?>? ResolveEffect = null)
 {
     /// <summary>
+    /// Whether the host provides a graphical client interface.
+    /// </summary>
+    internal bool IsClientHost { get; init; }
+
+    /// <summary>
+    /// A remote client's local saved settings. Null means the normal settings source is local.
+    /// </summary>
+    internal Func<string, IReadOnlyDictionary<string, string>?>? ClientSettings { get; init; }
+
+    /// <summary>
     /// Loads the enabled code set for an explicit local tool invocation.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Preserves the named arguments of the upstream record constructor.")]
@@ -965,7 +975,11 @@ public sealed class ModHost
         }
 
         var context = new ModContext(mod, _registry, options.Data, options.Population, CurrentWorld,
-            options.SavedSettings?.Invoke(mod.Manifest.Id), Enqueue, CurrentTick, CurrentPopulation, PostLocalSound, options.SharedVisuals, options.ResolveEffect);
+            options.SavedSettings?.Invoke(mod.Manifest.Id), Enqueue, CurrentTick, CurrentPopulation, PostLocalSound, options.SharedVisuals, options.ResolveEffect)
+        {
+            IsClientHost = options.IsClientHost,
+            ClientSettings = options.ClientSettings,
+        };
         ModRenderingBridge.SwitchLightingHook?.Invoke(context.Id, true);
         try
         {

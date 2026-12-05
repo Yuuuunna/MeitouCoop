@@ -248,7 +248,7 @@ public static class TechniqueChooser
     /// does not work, x0.25 for a leg (2, 3) while a leg is down; a kick while prone rules the technique out (0), and so does a product with no blow
     /// above 0.01.
     /// </summary>
-    static float LimbFactor(CombatTechnique t, in AttackQuery q)
+    internal static float LimbFactor(CombatTechnique t, in AttackQuery q)
     {
         float product = 1;
         bool any = false;

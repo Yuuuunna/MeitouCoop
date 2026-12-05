@@ -153,6 +153,11 @@ internal sealed unsafe partial class CharacterRenderer
     bool _depthPass, _motionPass;
 
     /// <summary>
+    /// Whether this is the primary scene view, where local first-person masks apply.
+    /// </summary>
+    internal bool MainPresentationView { get; set; }
+
+    /// <summary>
     /// A view the placed parts are gathered for: its frustum, the shadow LOD floor and smallest caster radius (a depth view), and its batches.
     /// </summary>
     struct GatherView
@@ -773,7 +778,8 @@ internal sealed unsafe partial class CharacterRenderer
         for (int p = 0; p < parts.Count; p++)
         {
             var part = parts[p];
-            if (!ShowsNow(part, in l)) continue;
+            if (!ShowsNow(part, in l) || HideViewPart(part, l, MainViewMask)) continue;
+
             var model = part.Shared ? world : _attach[l.AttachBase + part.AttachIndex] * world;
             float modelScale = part.Shared ? worldScale : model.ScaleLength();
             if (_depthPass && part.BoundsRadius * modelScale < minRadius) continue;
@@ -800,7 +806,7 @@ internal sealed unsafe partial class CharacterRenderer
                     ref gearFlags),
                 BoneBase = (uint)l.BoneBase,
                 Material = (uint)part.Material.Slot,
-                Flags = (interior ? 1u : 0u) | l.Soak | HiddenFlags(part, l.Asset) | gearFlags,
+                Flags = (interior ? 1u : 0u) | l.Soak | HiddenFlags(part, l.Asset, l.HideHeadInView && MainViewMask) | gearFlags,
                 MorphBase = part.Morphed ? l.Asset.MorphBase : 0,
             };
             _staleCheck?.Check(part, Gpu.Frame.Number, _materialEpoch, _updateStamp, PassName(_depthPass, _motionPass));
@@ -861,7 +867,7 @@ internal sealed unsafe partial class CharacterRenderer
     /// <summary>
     /// The instance flags of what the look hides on a part: the body's hidden limbs and parts, the part's hidden side, headless or head only.
     /// </summary>
-    static uint HiddenFlags(AssetPart part, CharacterAsset asset)
+    static uint HiddenFlags(AssetPart part, CharacterAsset asset, bool hideViewHead = false)
     {
         uint flags = (uint)part.HideSide << 16;
         if (asset.Appearance is not { } look) return flags;
@@ -869,7 +875,7 @@ internal sealed unsafe partial class CharacterRenderer
         // Headless and head only reach the worn items skinned to the body too: their head-bone vertices carry bit 14 (CharacterContent.MarkWorn).
         if (part.IsBody || part.Shared)
         {
-            if (look.Headless) flags |= CharacterShaders.Headless;
+            if (look.Headless || hideViewHead) flags |= CharacterShaders.Headless;
             if (look.HeadOnly) flags |= CharacterShaders.HeadOnly;
         }
 
@@ -880,6 +886,16 @@ internal sealed unsafe partial class CharacterRenderer
         flags |= (uint)(look.HiddenHands & 3) << 16;
         return flags;
     }
+
+    /// <summary>
+    /// Whether this pass uses local first-person geometry masking.
+    /// </summary>
+    bool MainViewMask => _portraitLive < 0 && !_depthPass && (MainPresentationView || _motionPass);
+
+    /// <summary>
+    /// Rigid head attachments are omitted while the body mask handles skinned head geometry.
+    /// </summary>
+    static bool HideViewPart(AssetPart part, in Live live, bool apply) => apply && live.HideHeadInView && part.OnHead;
 
     // ------------------------------------------------------------------ parts placed once a frame
 
@@ -1053,7 +1069,8 @@ internal sealed unsafe partial class CharacterRenderer
             for (int p = 0; p < parts.Count; p++)
             {
                 ref readonly var f = ref _partFrames[l.PartBase + p];
-                if (f.Shows) GatherPart(in l, parts[p], in f, c, seen, views, viewCount, depth, motion, bias);
+                if (f.Shows && !HideViewPart(parts[p], l, MainViewMask))
+                    GatherPart(in l, parts[p], in f, c, seen, views, viewCount, depth, motion, bias);
             }
         }
     }
@@ -1087,7 +1104,7 @@ internal sealed unsafe partial class CharacterRenderer
                 ref gearFlags),
             BoneBase = (uint)l.BoneBase,
             Material = (uint)part.Material.Slot,
-            Flags = (l.Interior ? 1u : 0u) | l.Soak | HiddenFlags(part, l.Asset) | gearFlags,
+            Flags = (l.Interior ? 1u : 0u) | l.Soak | HiddenFlags(part, l.Asset, l.HideHeadInView && MainViewMask) | gearFlags,
             MorphBase = part.Morphed ? l.Asset.MorphBase : 0,
             PreviousModel = motion ? f.PreviousModel : default,
         };

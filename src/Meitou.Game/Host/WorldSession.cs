@@ -373,14 +373,13 @@ public sealed partial class WorldSession : IDisposable, IClientSession
     /// </summary>
     void SimulationTick(bool publish, bool views)
     {
-        World.GameHours = Clock.TotalHours;
-        World.Daytime = Clock.IsDaytime;
         World.PhysicsSpeed = (float)(Simulation.Speed > 0 ? Simulation.Speed : Simulation.LastNonZeroSpeed);
         World.ViewPosition = ViewEye ?? Camera.Current.Eye;
         World.ShownInteriors = World.Players.RequiresExplicitControl ? null : ShownInteriors;
         World.StorageLevelsApply = StorageLevelsApply;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        _runtime.Step(publish, Clock.TotalHours, Clock.IsDaytime, views: views);
+        double endHours = Clock.TotalHoursAt(Clock.GameSeconds + Simulation.TickSeconds);
+        _runtime.Step(publish, Clock.TotalHours, endHours, Clock.IsDaytime, views);
         Measure(System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
         Clock.Advance(Simulation.TickSeconds);
     }
@@ -414,16 +413,12 @@ public sealed partial class WorldSession : IDisposable, IClientSession
         // from below. The limit at least 1: under half speed (photo mode's slow motion) it fell below the least.
         int count = (int)Math.Clamp(Math.Floor(_owedPerFrame + 0.1), 1, Math.Max(1, Simulation.MaxTicksPerFrame * Simulation.Speed));
         (_heldPrevious, _heldCurrent, _heldTick, _held) = (World.PreviousSnapshot, World.Snapshot, World.Tick, true);
-        var starts = new (double Hours, bool Daytime)[count];
-        double seconds = Clock.GameSeconds;
-        for (int i = 0; i < count; i++, seconds += Simulation.TickSeconds)
-            starts[i] = (Clock.TotalHoursAt(seconds), Clock.IsDaytimeAt(seconds));
         World.PhysicsSpeed = (float)Simulation.Speed;
         World.ViewPosition = ViewEye ?? Camera.Current.Eye;
         World.ShownInteriors = World.Players.RequiresExplicitControl ? null : ShownInteriors;
         World.StorageLevelsApply = StorageLevelsApply;
         _runner ??= new TickRunner();
-        _runner.Start(_runtime, starts);
+        _runner.Start(_runtime, Clock, Simulation.TickSeconds, count);
         _running = true;
         _aheadTicks = count;
     }
@@ -476,9 +471,13 @@ public sealed partial class WorldSession : IDisposable, IClientSession
         /// </summary>
         readonly SemaphoreSlim _start = new(0), _done = new(0);
         /// <summary>
-        /// Each tick's game hour and daytime, the clock's as the ticks would run in the frame.
+        /// Each tick's calendar boundaries and daylight, filled before releasing the worker.
         /// </summary>
-        (double Hours, bool Daytime)[] _starts = [];
+        (double Hours, double EndHours, bool Daytime)[] _starts = [];
+        /// <summary>
+        /// The number of populated entries for the current batch.
+        /// </summary>
+        int _count;
         /// <summary>
         /// The batch's wall time in ms.
         /// </summary>
@@ -526,10 +525,10 @@ public sealed partial class WorldSession : IDisposable, IClientSession
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 try
                 {
-                    for (int i = 0; i < _starts.Length; i++)
+                    for (int i = 0; i < _count; i++)
                     {
-                        _runtime!.Step(publish: i >= _starts.Length - 2, _starts[i].Hours, _starts[i].Daytime,
-                            views: i == _starts.Length - 1);
+                        var (hours, endHours, daytime) = _starts[i];
+                        _runtime!.Step(publish: i >= _count - 2, hours, endHours, daytime, views: i == _count - 1);
                     }
                 }
                 catch (Exception e)
@@ -556,9 +555,24 @@ public sealed partial class WorldSession : IDisposable, IClientSession
             _done.Dispose();
         }
 
-        public void Start(WorldRuntime w, (double Hours, bool Daytime)[] tickStarts)
+        /// <summary>
+        /// Prepares the same clock increments as the foreground tick, reusing the previous batch's storage.
+        /// </summary>
+        public void Start(WorldRuntime runtime, GameClock clock, double tickSeconds, int count)
         {
-            (_runtime, _starts, _failure) = (w, tickStarts, null);
+            if (_starts.Length < count) Array.Resize(ref _starts, count);
+
+            double seconds = clock.GameSeconds;
+            double hours = clock.TotalHours;
+            for (int i = 0; i < count; i++)
+            {
+                double next = seconds + tickSeconds;
+                double end = clock.TotalHoursAt(next);
+                _starts[i] = (hours, end, clock.IsDaytimeAt(seconds));
+                (seconds, hours) = (next, end);
+            }
+
+            (_runtime, _count, _failure) = (runtime, count, null);
             _start.Release();
         }
     }

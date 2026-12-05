@@ -70,9 +70,8 @@ sealed class ModSettingsRows(SettingsMenu menu)
     /// </summary>
     internal void ResetModSettings()
     {
-        if (menu.Player.IsRemoteSession) return;
         foreach (var group in menu.ModSettings()) ResetModGroup(group);
-        menu.Config.ModSettings.Clear();
+        if (!menu.Player.IsRemoteSession) menu.Config.ModSettings.Clear();
     }
 
     /// <summary>
@@ -291,7 +290,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
         if (_modGroupsSeen.Add(id)) menu.Grouping.OpenGroups.Add(id);
         bool open = menu.Grouping.OpenGroups.Contains(id);
         bool changed = group.Settings.Any(s => !s.IsDefault);
-        Action? reset = changed && !menu.Player.IsRemoteSession ? () => ResetModGroup(group) : null;
+        Action? reset = group.Settings.Any(s => Editable(s) && !s.IsDefault) ? () => ResetModGroup(group) : null;
         lines.Add(new(-1, new(label, "", Changed: changed, Raw: id, Open: open, GroupId: id, Reset: reset)));
         if (!open) return;
 
@@ -332,7 +331,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
         var head = members.FirstOrDefault(s => s.Header && s.Visible);
         var under = members.Where(s => s.Visible && s != head).ToList();
         var changed = members.Where(s => Changed(s, set.Look)).ToList();
-        Action? reset = changed.Count > 0 && !menu.Player.IsRemoteSession ? () => ResetSettings(changed, set.Look) : null;
+        Action? reset = changed.Any(Editable) ? () => ResetSettings(changed, set.Look) : null;
 
         var header = head is null
             ? new SettingsMenu.Entry(set.Group.Shown(subGroup), "", Raw: id, Open: open)
@@ -359,6 +358,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
     /// </summary>
     void ResetSetting(ModSetting setting, HashSet<string>? look)
     {
+        if (!Editable(setting)) return;
         if (!AgainstLook(setting, look))
         {
             ChangeModSetting(setting, setting.Reset);
@@ -386,7 +386,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
     {
         string raw = $"{group}{KeySeparator}{setting.Key}";
         var shown = setting.Group;
-        if (menu.Player.IsRemoteSession)
+        if (!Editable(setting))
             return new(shown.Shown(setting.Label), shown.Shown(setting.Hint) + "\n" + setting.Text, Raw: raw, Depth: depth);
         var entry = new SettingsMenu.Entry(shown.Shown(setting.Label), shown.Shown(setting.Hint), Changed: Changed(setting, look), Raw: raw,
             Depth: depth, Reset: () => ResetSetting(setting, look));
@@ -422,8 +422,14 @@ sealed class ModSettingsRows(SettingsMenu menu)
     /// </summary>
     void ResetModGroup(ModSettingsGroup group)
     {
-        foreach (var setting in group.Settings) ChangeModSetting(setting, setting.Reset);
+        foreach (var setting in group.Settings)
+            if (Editable(setting)) ChangeModSetting(setting, setting.Reset);
     }
+
+    /// <summary>
+    /// Whether this setting can be edited in the current session.
+    /// </summary>
+    bool Editable(ModSetting setting) => setting.ClientLocal || !menu.Player.IsRemoteSession;
 
     /// <summary>
     /// Sets the mod's property to <paramref name="value"/>.
@@ -436,7 +442,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
     /// </summary>
     void ChangeModSetting(ModSetting setting, Action change)
     {
-        if (menu.Player.IsRemoteSession) { menu.Notice = "Mod settings cannot be changed while connected."; return; }
+        if (!Editable(setting)) return;
         try
         {
             change();

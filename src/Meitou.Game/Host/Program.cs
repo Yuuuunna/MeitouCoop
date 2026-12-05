@@ -77,7 +77,7 @@ static class Program
         PlaceDefaultView(game, world);
         var install = LocateInstall();
         if (install is null) return 1;
-        if (game.Continue && ContinueSave(game, install) is { } continueExit) return continueExit;
+        if (game.Connect is null && game.Continue && ContinueSave(game, install) is { } continueExit) return continueExit;
         if (UseModsCfg(game) is { } modsExit) return modsExit;
         if (game.WikiExport is { } wikiDir) return WikiExport.Run(wikiDir, install, game.WikiFactsOnly);
         if (game.DataCheck) return CheckData(install);
@@ -94,7 +94,7 @@ static class Program
         Loc.Use(install);   // the language of settings.cfg: texts from locale/<code>/LC_MESSAGES/main.mo (docs/formats/localisation.md)
         Rendering.Ui.UiFontFallbacks.UseInstall(install.Root);   // Meitou mode draws Chinese, Japanese and Korean mod text (docs/formats/mygui.md)
         RestoreTextureQuality(args, game, world, config);
-        if (game.Connect is not null) return RunOnline(install, world, game, config, splash);
+        if (game.Connect is not null) return RunOnline(install, game, rest, world, config, splash);
         if (game.ConnectionCheck || game.CreateFaction is not null || game.OnlineRole is not null)
         {
             Console.Error.WriteLine("--connection-check, --create-faction and --role require --connect <host:port>.");
@@ -104,11 +104,11 @@ static class Program
     }
 
     /// <summary>
-    /// Joins from the command line, optionally verifying admission without opening a renderer.
+    /// Opens graphical admission for an ordinary address join or runs scripted admission before creating a renderer.
     /// </summary>
-    static int RunOnline(GameInstall install, WorldOptions world, GameOptions game, UserConfig config, IDisposable? splash)
+    static int RunOnline(GameInstall install, GameOptions game, string[] rest, WorldOptions world, UserConfig config, SplashWindow? splash)
     {
-        bool localMode = game.NewGame || game.Load is not null || game.NoPopulation || game.Duel || game.Sandbox != 0
+        bool localMode = game.NewGame || game.Load is not null || game.Continue || game.ListStarts || game.NoPopulation || game.Duel || game.Sandbox != 0
             || game.Battle is not null || game.TerrainSandbox is not null || game.UiShowcase || game.TitlePreview
             || game.Renderer != "vulkan" || game.PlayBench is not null || game.Benchmark is not null;
         if (localMode)
@@ -116,11 +116,16 @@ static class Program
             Console.Error.WriteLine("Online entry requires the normal Vulkan game mode; remove local world/demo options.");
             return 2;
         }
+
+        if (world.Screenshot is null && !world.Headless && !world.HiddenWindow && !game.ConnectionCheck
+            && game.CreateFaction is null && game.OnlineRole is null && !game.Connect!.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            return RunGame(install, game, rest, world, config, splash, initialServer: game.Connect);
+
         Meitou.Networking.RemoteGameSession? connection = null;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            var dataPhase = GameMods.CreateDataPhase(install, config);
+            var dataPhase = GameMods.CreateDataPhase(install, online: true);
             connection = OnlineBootstrap.ConnectAsync(install, game.Connect!, game.CreateFaction, game.OnlineRole, timeout.Token, dataPhase)
                 .GetAwaiter().GetResult();
             var view = connection.State.View ?? throw new IOException("The server withdrew the entry view.");
@@ -353,7 +358,8 @@ static class Program
     /// <summary>
     /// Sets the world up for the scene the options ask for (a sandbox, the duel, a battle, a new game, a save) and runs the game; the exit code.
     /// </summary>
-    static int RunGame(GameInstall install, GameOptions game, string[] rest, WorldOptions world, UserConfig config, SplashWindow? splash)
+    static int RunGame(GameInstall install, GameOptions game, string[] rest, WorldOptions world, UserConfig config, SplashWindow? splash,
+        string? initialServer = null)
     {
         if (game.Battle is not null && (game.NewGame || game.NoPopulation || game.Load is not null || game.Duel || game.Sandbox > 0))
         {
@@ -367,7 +373,7 @@ static class Program
         if (game.Battle is not null) PlaceBattle(game, rest, world);
 
         // The game data is read with the code mods' data phase (docs/modding.md "Data phase").
-        var dataPhase = GameMods.CreateDataPhase(install, config);
+        var dataPhase = GameMods.CreateDataPhase(install, online: initialServer is not null);
         Data.GameDatabase? db = null;
         Data.Gameplay.NewGameStart? start = null;
         if ((game.ListStarts || game.NewGame) && PrepareNewGame(install, dataPhase, game, rest, world, out db, out start) is { } startExit)
@@ -379,7 +385,7 @@ static class Program
         {
             var sceneHost = new GameHost(install, null!, new AssetLocator(install), world, game, config, start)
             {
-                StartSave = save, Splash = splash, DataPhase = dataPhase,
+                StartSave = save, Splash = splash, DataPhase = dataPhase, InitialServerAddress = initialServer,
                 LoadScene = () => WorldFrame.Load(install, world, db, dataPhase.LoadData),
             };
             return sceneHost.Run();
@@ -396,7 +402,7 @@ static class Program
     {
         // The animation sandbox: no world, a flat floor (docs/simulation.md "Sandbox"). The real game data is still loaded for the characters and
         // animations.
-        var dataPhase = GameMods.CreateDataPhase(install, config);
+        var dataPhase = GameMods.CreateDataPhase(install);
         var db = dataPhase.LoadData();
         (world.NoTextures, world.NoObjects, world.NoFoliage, world.NoWater, world.NoFogFeatures,
             world.WaterReflection, world.DistantZones) = (true, true, true, true, true, 0, 0);

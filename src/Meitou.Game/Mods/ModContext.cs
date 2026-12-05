@@ -95,6 +95,16 @@ public sealed class ModContext
     /// The mod's code manifest.
     /// </summary>
     public CodeModManifest Manifest => Mod.Manifest;
+
+    /// <summary>
+    /// Whether this code mod runs in a graphical client host.
+    /// </summary>
+    public bool IsClientHost { get; internal init; }
+
+    /// <summary>
+    /// Local setting values when the normal source is a remote server profile.
+    /// </summary>
+    internal Func<string, IReadOnlyDictionary<string, string>?>? ClientSettings { get; init; }
     /// <summary>
     /// The game data with every enabled mod merged in.
     /// </summary>
@@ -1089,17 +1099,29 @@ public sealed class ModContext
     /// touch the world, only read the context and queue commands. A throw is logged and the action gets no more presses.
     /// </summary>
     public Game.Host.Input.ModKeyAction AddKeyAction(string name, string label, Action<Game.Host.Input.ModKeyContext> pressed,
-        params Game.Host.Input.Binding[] defaults)
+        params Game.Host.Input.Binding[] defaults) => AddKeyAction(name, label, pressed, false, defaults);
+
+    /// <summary>
+    /// A Controls action that shares keys with the normal map and takes precedence only while a mod captures world input.
+    /// </summary>
+    public Game.Host.Input.ModKeyAction AddCapturedKeyAction(string name, string label, Action<Game.Host.Input.ModKeyContext> pressed,
+        params Game.Host.Input.Binding[] defaults) => AddKeyAction(name, label, pressed, true, defaults);
+
+    /// <summary>
+    /// Registers an action in the normal or captured world input map.
+    /// </summary>
+    Game.Host.Input.ModKeyAction AddKeyAction(string name, string label, Action<Game.Host.Input.ModKeyContext> pressed,
+        bool captured, Game.Host.Input.Binding[] defaults)
     {
         CheckOpen();
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(pressed);
         ArgumentNullException.ThrowIfNull(defaults);
-        if (Game.Host.Input.ModKeyAction.Refusal(name, label, defaults, Pending.KeyActions) is { } refusal)
+        if (Game.Host.Input.ModKeyAction.Refusal(name, label, defaults, Pending.KeyActions, captured) is { } refusal)
             throw new ArgumentException(refusal, nameof(name));
 
-        var action = new Game.Host.Input.ModKeyAction(Id, Name, name, label, pressed, [.. defaults]) { Texts = Texts };
+        var action = new Game.Host.Input.ModKeyAction(Id, Name, name, label, pressed, [.. defaults]) { Texts = Texts, Captured = captured };
         Pending.KeyActions.Add(action);
         return action;
     }
@@ -1117,11 +1139,19 @@ public sealed class ModContext
             throw new ArgumentException($"{settings.GetType().Name} is a struct: the page would change a copy. Use a class.", nameof(settings));
         if (Pending.Settings is not null) throw new InvalidOperationException($"{Id}: AddSettings is allowed once per mod.");
         var group = new ModSettingsGroup(Id, Name, settings) { Texts = Texts };
-        if (_savedSettings is not null)
-            foreach (string key in group.Load(_savedSettings))
-                Log($"saved setting '{key}' is not a value of a setting; ignored");
+        if (_savedSettings is not null) LoadSettings(group, _savedSettings, IsClientHost && ClientSettings is null ? null : false);
+        if (ClientSettings?.Invoke(Id) is { } local) LoadSettings(group, local, true);
         Pending.Settings = group;
         return group;
+    }
+
+    /// <summary>
+    /// Applies saved values for the requested setting scope and reports invalid values.
+    /// </summary>
+    void LoadSettings(ModSettingsGroup group, IReadOnlyDictionary<string, string> values, bool? clientLocal)
+    {
+        foreach (string key in group.Load(values, clientLocal))
+            Log($"saved setting '{key}' is not a value of a setting; ignored");
     }
 
     /// <summary>

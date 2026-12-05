@@ -22,7 +22,7 @@ public static class DeviceConnection
     public static (string Host, int Port) ParseAddress(string address) => ServerAddress.Parse(address);
 
     /// <summary>
-    /// Discovers compatible server content with the client's effective code permissions before persisting a new device identity.
+    /// Checks base-game compatibility before persisting a new device identity. Legacy code-mod arguments are retained for callers.
     /// </summary>
     public static async Task<ServerConnectionProfile> PrepareAsync(GameInstall install, string address, CancellationToken token,
         string? identityDirectory = null, IReadOnlySet<string>? trustedCodeMods = null,
@@ -48,8 +48,7 @@ public static class DeviceConnection
         var information = await ServerDiscovery.QueryAsync(host, port, token).ConfigureAwait(false);
         if (!information.DeviceRegistration && identity is null)
             throw new InvalidOperationException("This server has disabled automatic player registration.");
-        var hello = ServerCompatibility.CreateHello(install, ServerCompatibility.EngineBuild, information.Rules, information.GameplayAssets,
-            trustedCodeMods, modSettings, codeEdits);
+        var hello = ServerCompatibility.CreateHello(install, ServerCompatibility.EngineBuild, information.Rules, information.GameplayAssets);
         if (new CompatibilityHandshake(hello).Receive(information.Hello)is var mismatch && mismatch != CompatibilityFailure.None)
             throw new InvalidDataException($"Local game content does not match the server: {mismatch}.");
         if (identity is null)

@@ -1,7 +1,5 @@
 using System.Text.Json;
 using Meitou.Content;
-using Meitou.Connections;
-using Meitou.Game.Host;
 using Meitou.Data;
 using Meitou.Networking;
 using Meitou.Modding;
@@ -26,17 +24,11 @@ internal static class OnlineBootstrap
             throw new ArgumentException("--create-faction requires a name of 1–30 characters.");
 
         bool device = !profileFile.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
-        dataPhase ??= GameMods.CreateDataPhase(install, UserConfig.Load());
-        // Enumerated only after public discovery (or the private profile) supplies the server manifest.
-        IEnumerable<string> CodeEdits()
-        {
-            token.ThrowIfCancellationRequested();
-            foreach (string fingerprint in dataPhase.LoadData().CodeEdits) yield return fingerprint;
-        }
-        var (profile, hello) = await PrepareConnectionAsync(install, profileFile, device, token, CodeEdits()).ConfigureAwait(false);
+        dataPhase ??= GameMods.CreateDataPhase(install, online: true);
+        var (profile, hello) = await PrepareConnectionAsync(install, profileFile, device, token).ConfigureAwait(false);
         if (device) profileFile = DeviceJournalPath(profile);
 
-        Console.WriteLine("Online: checking local content and loading the compatible database...");
+        Console.WriteLine("Online: loading the local database...");
         token.ThrowIfCancellationRequested();
         var database = dataPhase.LoadData();
         token.ThrowIfCancellationRequested();
@@ -62,23 +54,19 @@ internal static class OnlineBootstrap
     }
 
     /// <summary>
-    /// Uses the same effective code permissions for public discovery and final compatibility, including isolated launcher profiles.
+    /// Checks the base game and explicit gameplay files against the discovered or saved server profile.
     /// </summary>
     internal static async Task<(ServerConnectionProfile Profile, CompatibilityHello Hello)> PrepareConnectionAsync(GameInstall install,
-        string profileFile, bool device, CancellationToken token, IEnumerable<string>? codeEdits = null)
+        string profileFile, bool device, CancellationToken token)
     {
-        var userConfig = UserConfig.Load();
-        var modProfile = ServerModProfile.FromEnvironment();
-        var trusted = (modProfile?.TrustedCodeMods ?? [.. userConfig.TrustedCodeMods]).ToHashSet(StringComparer.Ordinal);
-        var modSettings = modProfile?.ModSettings ?? userConfig.ModSettings;
         var profile = device
-            ? await DeviceConnection.PrepareAsync(install, profileFile, token, trustedCodeMods: trusted, modSettings: modSettings, codeEdits: codeEdits).ConfigureAwait(false)
+            ? await DeviceConnection.PrepareAsync(install, profileFile, token).ConfigureAwait(false)
             : ServerConnectionProfile.Read(profileFile);
         token.ThrowIfCancellationRequested();
-        var hello = ServerCompatibility.CreateHello(install, ServerCompatibility.EngineBuild, profile.Rules, profile.GameplayAssets, trusted, modSettings, codeEdits);
+        var hello = ServerCompatibility.CreateHello(install, ServerCompatibility.EngineBuild, profile.Rules, profile.GameplayAssets);
         var compatibility = new CompatibilityHandshake(hello).Receive(profile.Hello);
         if (compatibility != CompatibilityFailure.None)
-            throw new InvalidDataException($"Connection profile does not match this client's local {compatibility}; check the install, mod order and server profile.");
+            throw new InvalidDataException($"Connection profile does not match this client's local {compatibility}; check the installation and server profile.");
 
         return (profile, hello);
     }
@@ -86,13 +74,32 @@ internal static class OnlineBootstrap
     /// <summary>
     /// Returns the durable device creation-journal prefix without writing a connection credential profile.
     /// </summary>
-    static string DeviceJournalPath(ServerConnectionProfile profile)
+    internal static string DeviceJournalPath(ServerConnectionProfile profile)
     {
         string identity = $"{profile.Host.ToLowerInvariant()}:{profile.Port}/{profile.Account}";
         string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)));
         string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meitou", "connections");
         Directory.CreateDirectory(folder);
         return Path.Combine(folder, key);
+    }
+
+    /// <summary>
+    /// Recovers either the original profile-wrapped request or the graphical lobby's device-scoped request.
+    /// </summary>
+    internal static async Task<PlayerCreationRequest> ReadCreationRequestAsync(string journal, ServerConnectionProfile? profile,
+        CancellationToken token)
+    {
+        byte[] bytes = await File.ReadAllBytesAsync(journal, token).ConfigureAwait(false);
+        var saved = JsonSerializer.Deserialize<SavedCreation>(bytes);
+        var request = saved?.Request;
+        if (request is null)
+            request = JsonSerializer.Deserialize<PlayerCreationRequest>(bytes);
+        else if (profile is null || saved!.Host != profile.Host || saved.Port != profile.Port || saved.Account != profile.Account)
+            throw new InvalidDataException("The saved creation request belongs to a different server or account.");
+
+        if (request is null || request.Id == Guid.Empty) throw new InvalidDataException("Invalid saved creation request.");
+
+        return request;
     }
 
     /// <summary>
@@ -174,11 +181,11 @@ internal static class OnlineBootstrap
         SavedCreation saved;
         if (File.Exists(journal))
         {
-            saved = JsonSerializer.Deserialize<SavedCreation>(await File.ReadAllBytesAsync(journal, token).ConfigureAwait(false))
-                ?? throw new InvalidDataException("Invalid saved online creation request.");
-            if (saved.Host != profile.Host || saved.Port != profile.Port || saved.Account != profile.Account
-                || saved.Request is null || saved.Request.Id == Guid.Empty || saved.Request.FactionName != faction)
+            var request = await ReadCreationRequestAsync(journal, profile, token).ConfigureAwait(false);
+            if (request.FactionName != faction)
                 throw new InvalidOperationException("The saved creation request belongs to a different server/account/faction. Retry its original profile and faction name; do not replace an unresolved request.");
+            saved = new(profile.Host, profile.Port, profile.Account, request);
+
             Console.WriteLine("Online: recovering the saved creation request...");
             var recovered = await LookupUntilSettledAsync(session, saved.Request.Id, token).ConfigureAwait(false);
             if (recovered.Outcome == CreationOutcome.Committed) return ReceiptRole(recovered);

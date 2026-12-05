@@ -408,7 +408,7 @@ public sealed class SquadRegistry
     /// In id order for the walks (hash, refresh), and a hash index for the lookups: a find in the tree walked it, and the publish asks several
     /// per character.
     /// </summary>
-    readonly SortedDictionary<int, Squad> _squads = [];
+    readonly SortedList<int, Squad> _squads = [];
     /// <summary>
     /// The squads by id, for the lookups.
     /// </summary>
@@ -492,13 +492,54 @@ public sealed class SquadRegistry
     /// </summary>
     public void Refresh(CharacterTable table, int playerFaction = -1, bool explicitControl = false)
     {
-        foreach (var squad in _squads.Values)
+        var squads = _squads.Values;
+        for (int i = 0; i < squads.Count; i++)
         {
-            squad.Members.RemoveAll(m => !table.TryResolveNext(m, out _));
-            if (squad.Leader.IsNone || !table.TryResolveNext(squad.Leader, out int slot)
-                || (explicitControl ? !squad.PlayerManaged : squad.Faction != playerFaction) && IsDead(table, slot) && squad.Members.Exists(m => !IsDead(table, m.Slot)))
-                squad.Leader = Successor(squad.Members, table);
+            var squad = squads[i];
+            PruneMembers(squad.Members, table);
+            bool managed = explicitControl ? squad.PlayerManaged : squad.Faction == playerFaction;
+            RefreshLeader(squad, table, managed);
         }
+    }
+
+    /// <summary>
+    /// Preserves the two-argument entry point for callers built against the single-player API.
+    /// </summary>
+    public void Refresh(CharacterTable table, int playerFaction) => Refresh(table, playerFaction, explicitControl: false);
+
+    /// <summary>
+    /// Removes invalid member slots in place while preserving member order.
+    /// </summary>
+    static void PruneMembers(List<CharacterId> members, CharacterTable table)
+    {
+        int kept = 0;
+        for (int i = 0; i < members.Count; i++)
+        {
+            var member = members[i];
+            if (!table.TryResolveNext(member, out _)) continue;
+
+            if (kept != i) members[kept] = member;
+            kept++;
+        }
+
+        if (kept != members.Count) members.RemoveRange(kept, members.Count - kept);
+    }
+
+    /// <summary>
+    /// Keeps a living leader or a managed squad's role, otherwise selects the same ordered successor.
+    /// </summary>
+    static void RefreshLeader(Squad squad, CharacterTable table, bool managed)
+    {
+        if (squad.Leader.IsNone || !table.TryResolveNext(squad.Leader, out int slot))
+        {
+            squad.Leader = Successor(squad.Members, table);
+            return;
+        }
+
+        if (managed || !IsDead(table, slot)) return;
+
+        var living = FirstOf(squad.Members, table, living: true, person: true) ?? FirstOf(squad.Members, table, living: true, person: false);
+        if (living is { } successor) squad.Leader = successor;
     }
 
     /// <summary>

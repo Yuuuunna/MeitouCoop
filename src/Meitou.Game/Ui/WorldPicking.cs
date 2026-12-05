@@ -141,6 +141,20 @@ sealed class WorldPicking(PlayerInterface player)
     }
 
     /// <summary>
+    /// The nearest physical collision on a building without interior surfaces.
+    /// </summary>
+    internal float? SceneBuildingHit(Vector3 origin, Vector3 direction, float limit)
+    {
+        if (player.Build.Services is not { } host) return null;
+
+        float? best = null;
+        foreach (var hit in StaticHits(host, origin, direction, limit, includeRoomDoors: true))
+            if (best is null || hit.T < best) best = hit.T;
+
+        return best;
+    }
+
+    /// <summary>
     /// The distance within <paramref name="limit"/> at which the ray first meets a steep building face: of a building with rooms
     /// (<see cref="InteriorFaceHit"/>) or of one without (<see cref="StaticFaceHit"/>).
     /// </summary>
@@ -173,22 +187,25 @@ sealed class WorldPicking(PlayerInterface player)
     /// The first hit of the ray within <paramref name="limit"/> on the collision of each building without rooms it meets: the level ones
     /// (<see cref="LevelHits"/>) and the player's sites (<see cref="SiteHits"/>).
     /// </summary>
-    IEnumerable<StaticHit> StaticHits(BuildServices host, Vector3 origin, Vector3 direction, float limit) =>
-        LevelHits(host, origin, direction, limit).Concat(SiteHits(host, origin, direction, limit));
+    IEnumerable<StaticHit> StaticHits(BuildServices host, Vector3 origin, Vector3 direction, float limit, bool includeRoomDoors = false) =>
+        LevelHits(host, origin, direction, limit, includeRoomDoors).Concat(SiteHits(host, origin, direction, limit, includeRoomDoors));
 
     /// <summary>
     /// The first hit of the ray within <paramref name="limit"/> on the collision of each level building without rooms it meets.
     /// </summary>
-    IEnumerable<StaticHit> LevelHits(BuildServices host, Vector3 origin, Vector3 direction, float limit)
+    IEnumerable<StaticHit> LevelHits(BuildServices host, Vector3 origin, Vector3 direction, float limit, bool includeRoomDoors)
     {
         foreach (var candidate in host.Placement.StaticAlong(origin, direction, limit))
         {
             var b = candidate.Placement;
             // A building with rooms answers for its own collision (InteriorFaceHit): its hidden floors do not count, its walls drop to the floor
             // inside, and a click on a closed house's wall goes in.
-            if (candidate.Plot || HasRooms?.Invoke(b.Key) == true || player.LevelEditorPanel.Services?.IsCleared(b.Key) == true) continue;
+            if (candidate.Plot || player.LevelEditorPanel.Services?.IsCleared(b.Key) == true) continue;
 
-            var mesh = ClosedMeshOf(b.BuildingId, b.Key, host.Placement.LevelDestroyed(b));
+            bool rooms = HasRooms?.Invoke(b.Key) == true;
+            if (rooms && !includeRoomDoors) continue;
+
+            var mesh = ClosedMeshOf(b.BuildingId, b.Key, host.Placement.LevelDestroyed(b), doorsOnly: rooms);
             float y = b.WorldY ?? player.Ground(b.Position.X, b.Position.Z) + b.Position.Y;
             var hull = candidate.Footprint.Place(b.Position, b.Rotation);
             if (mesh.Count == 0 || BuildMode.RayPrism(origin, direction, hull, y + candidate.Footprint.YMin, y + candidate.Footprint.YMax) is null)
@@ -204,10 +221,10 @@ sealed class WorldPicking(PlayerInterface player)
     /// The first hit of the ray within <paramref name="limit"/> on the collision of each of the player's sites without rooms it meets (a wall, a
     /// gate, a machine): placed as <see cref="BuildMode.PickSiteAt"/> places it.
     /// </summary>
-    IEnumerable<StaticHit> SiteHits(BuildServices host, Vector3 origin, Vector3 direction, float limit)
+    IEnumerable<StaticHit> SiteHits(BuildServices host, Vector3 origin, Vector3 direction, float limit, bool includeRoomDoors)
     {
         foreach (var site in player.Session.CurrentSnapshot.Buildings)
-            if (SiteHit(host, site, origin, direction, limit) is { } hit) yield return hit;
+            if (SiteHit(host, site, origin, direction, limit, includeRoomDoors) is { } hit) yield return hit;
     }
 
     /// <summary>
@@ -230,13 +247,16 @@ sealed class WorldPicking(PlayerInterface player)
     /// The first hit of the ray within <paramref name="limit"/> on a site's collision when it has no rooms and is drawn (not above the viewed floor
     /// of an opened house); null for none.
     /// </summary>
-    StaticHit? SiteHit(BuildServices host, BuildingSnapshot site, Vector3 origin, Vector3 direction, float limit)
+    StaticHit? SiteHit(BuildServices host, BuildingSnapshot site, Vector3 origin, Vector3 direction, float limit, bool includeRoomDoors = false)
     {
-        // Not drawn above the viewed floor of an opened house: no face there.
-        if (HasRooms?.Invoke(site.Id) == true || player.Furniture.SiteAboveViewedFloor(site)) return null;
+        bool rooms = HasRooms?.Invoke(site.Id) == true;
+        if (rooms && !includeRoomDoors) return null;
+
+        // Movement picks ignore colliders above the shown cut.
+        if (!includeRoomDoors && player.Furniture.SiteAboveViewedFloor(site)) return null;
         if (host.Placement.Footprint(site.Record) is not { } footprint) return null;
 
-        var mesh = ClosedMeshOf(site.Record, site.Id, site.Destroyed);
+        var mesh = ClosedMeshOf(site.Record, site.Id, site.Destroyed, doorsOnly: rooms);
         var yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, PlacementCheck.YawOf(site.Rotation));
         var hull = footprint.Place(site.Position, yaw);
         float y = site.Position.Y;
@@ -254,14 +274,15 @@ sealed class WorldPicking(PlayerInterface player)
     /// that are open (an open gate's leaves): a click through an open gateway goes to the ground beyond it. A <paramref name="destroyed"/> one's
     /// are its ruin's, which has no doors at all (the Hub's ruined gates).
     /// </summary>
-    IReadOnlyList<(Vector3[] Vertices, int[] Indices)> ClosedMeshOf(string record, string placement, bool destroyed)
+    IReadOnlyList<(Vector3[] Vertices, int[] Indices)> ClosedMeshOf(string record, string placement, bool destroyed, bool doorsOnly = false)
     {
         var mesh = CollisionMeshOf(record, destroyed);
         var doors = CollisionDoorsOf(record, destroyed);
-        if (doors.Count != mesh.Count || !doors.Any(d => d >= 0)) return mesh;
+        if (doors.Count != mesh.Count || !doors.Any(d => d >= 0)) return doorsOnly ? [] : mesh;
 
         var open = player.Session.CurrentSnapshot.Doors;
         bool IsOpen(int door) => door >= 0 && open.TryGetValue((placement, door), out var view) && view.Open >= DoorOpenPast;
+        if (doorsOnly) return [.. mesh.Where((_, i) => doors[i] >= 0 && !IsOpen(doors[i]))];
         if (!doors.Any(IsOpen)) return mesh;
 
         return [.. mesh.Where((_, i) => !IsOpen(doors[i]))];
@@ -299,7 +320,13 @@ sealed class WorldPicking(PlayerInterface player)
     /// <summary>
     /// Where the ray meets the ground: marched in growing steps, then bisected. Null when it leaves the world first.
     /// </summary>
-    public Vector3? GroundHit(Vector3 origin, Vector3 direction, float maxDistance = 40000)
+    public Vector3? GroundHit(Vector3 origin, Vector3 direction, float maxDistance = 40000) =>
+        GroundHit(origin, direction, maxDistance, includeEndpoint: false);
+
+    /// <summary>
+    /// Casts to the ground and optionally checks the remainder of the final march step.
+    /// </summary>
+    internal Vector3? GroundHit(Vector3 origin, Vector3 direction, float maxDistance, bool includeEndpoint)
     {
         if (GroundHidden) return null;
 
@@ -314,6 +341,9 @@ sealed class WorldPicking(PlayerInterface player)
             previous = t;
             step = MathF.Max(2, t * 0.01f);
         }
+
+        if (includeEndpoint && previous < maxDistance && AboveGround(origin, direction, maxDistance) <= 0)
+            return GroundBetween(origin, direction, previous, maxDistance);
 
         return null;
     }

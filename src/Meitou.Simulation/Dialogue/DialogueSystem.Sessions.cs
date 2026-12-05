@@ -20,6 +20,7 @@ public sealed partial class DialogueSystem
 
         public Conversation? Open;
         public ConversationView? View;
+        public ConversationView? Handoff;
         public DialogueRequest? Request;
         public (CharacterId Npc, CharacterId Player, Conversation Context)? BailAfter;
         public List<CharacterId>? BailList;
@@ -45,6 +46,18 @@ public sealed partial class DialogueSystem
     Interaction? Publishable(World world, PlayerId player) => _interactions.GetValueOrDefault(player.Value) is { Attributed: true } state
         && Valid(world, state) && (state.Open is null || Authorized(world, state.Open)) ? state : null;
     public ConversationView? PublishConversation(World world, PlayerId player) => Publishable(world, player)?.View;
+
+    /// <summary>
+    /// Consumes the exact just-closed native dialogue for its authenticated player.
+    /// </summary>
+    internal ConversationView? TakeHandoff(World world, PlayerId player, CharacterId actor, ulong session)
+    {
+        if (!_interactions.TryGetValue(player.Value, out var state) || state.Id != session || !Valid(world, state)) return null;
+        if (state.Handoff is not { } talk || talk.SessionId != session || talk.Player != actor) return null;
+
+        state.Handoff = null;
+        return talk;
+    }
     public DialogueRequest? PublishRequest(World world, PlayerId player) => Publishable(world, player)?.Request;
     public CharacterTradeView? PublishCharacterTrade(World world, PlayerId player)
     {

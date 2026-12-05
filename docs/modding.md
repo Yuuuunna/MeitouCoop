@@ -32,26 +32,26 @@ Resolve entity ids on that thread. The caller checks reach, office jurisdiction,
   `AddOrClearBounty(character, faction, delta)` adjusts the live bounty and clears it when reduced
   to zero. `AdjustRelation(fromFaction, toFaction, delta)` changes directed standing through the relation observer path.
   `SetDisplayName(faction, name)` updates the native faction catalogue. Treasuries and names persist by faction.
-- `Recruit(recruit, payer, fee, contextualRecruit: false)` requires a nearby awake payer, native join eligibility,
-  permission to manage the faction and spend funds, and sufficient funds. Trusted mods can supply a verified contextual
-  recruitment reason for a consenting ordinary NPC. Unique characters and hostile police or military remain ineligible.
+- `Recruit(recruit, payer, fee, contextualRecruit: false)` requires a nearby awake payer, roster space, spending and faction
+  permissions, and sufficient funds. `contextualRecruit: true` lets trusted mods establish NPC consent without native dialogue,
+  unique-character or hostility restrictions; payer and roster checks still apply.
   `JoinNpcPlatoon(actor, platoon, asLeader)` moves a living NPC and its equipment into a loaded NPC platoon, retaining
   its lasting identity. Player avatars and controlled roles cannot be transferred.
+- `Exchange(issuer, player, npc, terms, commit)` plans both parties' goods and the signed cats balance against native inventories and wallets.
+  A named destination squad optionally adds recruitment to the same commit, with roster and permission checks and no substitution of another squad.
+  Space is planned after outgoing goods are removed. A refusal changes neither balance, bag nor roster; the caller establishes mutual consent.
 
-**Observed** (source inspection; runtime acceptance not yet verified): the server loads only enabled code mods approved in
-`ServerConfiguration.TrustedCodeMods`, using its `ModSettings`; an unapproved mod still contributes its ordinary `.mod` data, but no C# executes.
-The same trust gate runs before data-phase assemblies or entry constructors load. Trusted data-phase, initialization or system-factory failure
-aborts startup. Client approval, enabled order, complete mod-folder hashes and code settings must match
-compatibility rules before connection; native and private dependencies are included. Actual `GameDatabase.CodeEdits` fingerprints also enter the
-rules digest: equal files that produce different data-phase edits cannot join. The client codec and renderer share the same edited database;
-the dedicated server derives population, navigation and systems from its edited database.
+**Observed** (source): `server.json` defaults `TrustedCodeMods` to `["*"]`. An entry of `"*"` allows every enabled code mod on the server.
+Without it, use exact mod names or `[]` for data-only loading. Approved code uses the server's `ModSettings`. Data-phase, initialization
+or system-factory failures for approved code abort startup. The mod API and dependency rules still apply.
 
-Launcher [server synchronization](mod-sync.md) supplies per-session client trust/settings after code consent. It does not change saved
-single-player trust; address-only discovery uses the same approved code evidence as subsequent admission.
+The server derives its world from its edited database. The client uses its own edited database for decoding and presentation.
+[Admission](networking.md) accepts differing mod sets. Mods that publish new definitions or assets still need the corresponding client content.
+Launcher [server synchronization](mod-sync.md) supplies per-session client trust and settings after code consent.
 
 Game UI and debug commands use `IPlayerSession.Submit` / `CommandTick`. A remote client has no mutable server `World`;
 custom `SimCommand` types need an authorized typed binding. Commands submitted before a session exists are dropped and logged.
-Remote mod settings are read-only. `ModHostOptions.Enqueue` / `Tick` let a host supply this session boundary.
+Remote mod settings are read-only except for properties marked `[Setting(..., ClientLocal = true)]`, which use the local user config. `ModHostOptions.Enqueue` / `Tick` let a host supply this session boundary.
 
 `WorldCheckpointCoordinator` captures mod data with `CaptureSaveData(strict: true)` at the serialized world boundary and clones it
 before worker IO. Candidate loading restores mod data with `RestoreSaveData(strict: true)` before activation; failure retains the old
@@ -62,8 +62,8 @@ through `ModHost.DeliverCombatHits`. Candidate setup publishes no feed, and susp
 `ModContext.Population` and `Tick` resolve the active/factory/restore world; mods must not cache population across worlds.
 `PrepareWorld` scopes candidate construction and restore: factory/cleanup commands are dropped, restore commands target only
 the candidate. `IWorldReady` runs after restore, ownership reconstruction and missing-mod squad cleanup, with the context scoped to the candidate.
-A dedicated server loading a checkpoint does not notify its temporary empty world as a new game. A failed candidate cannot enqueue into the active world. Compatibility hashes the entire mod directory, so
-runtime settings belong in standard `AddSettings` configuration or sidecars outside that directory.
+A dedicated server loading a checkpoint does not notify its temporary empty world as a new game. A failed candidate cannot enqueue into the active world.
+Runtime settings belong in standard `AddSettings` configuration or sidecars outside the shared mod directory.
 
 ## Why this shape
 
@@ -154,9 +154,9 @@ the game ([Loading](#loading)). The Metal backend's types (macOS builds only) ar
 
 ## Trust
 
-A workshop DLL is arbitrary code running as the user, as with RE_Kenshi. No sandboxing: .NET has none. Installing and enabling a code mod
-is the consent, as in RimWorld: the game loads every enabled code mod's code, with no allow list or question. An older game's
-`trustedCodeMods` in `meitou.user.json` is no longer read.
+**Observed** (source): Code mods run in process as the game user. In local play, enabling a code mod in `mods.cfg` is enough to run it;
+legacy `trustedCodeMods` keys in `meitou.user.json` are ignored. Online, client code permissions come from the launcher's consented
+server profile. See [Multiplayer authority](#multiplayer-authority) for the dedicated server's trust setting.
 
 ## Loading
 
@@ -240,9 +240,7 @@ is the consent, as in RimWorld: the game loads every enabled code mod's code, wi
   assemblies stay bound to its exports). One difference: of two mods with one id, or two incompatible ones, the later is refused once the
   earlier's code loaded, even if the earlier then fails to initialize.
 - `GameDatabase.CodeEdits` holds a fingerprint of each mod's merged changes (the same on every machine and in every language for the same
-  changes); the navmesh cache key takes them ([simulation](simulation.md#navmesh)) as it stamps the data files, so a mod whose changes differ
-  from one start to the next rebuilds the navmesh at every start. Coop independently hashes this ordered list in the compatibility rules;
-  remote discovery never supplies fingerprints on the client's behalf.
+  changes). The [navmesh cache](simulation.md#navmesh) includes those fingerprints and rebuilds when they change.
 - The game's own runs read the data with the phase; `--no-population` runs it but no `Initialize` (no population is made),
   `--list-starts` runs it before listing the starts, and
   `--data-check`, the launcher and the developer tools read the data files without it.
@@ -1608,13 +1606,24 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   Engine API, not in the original.
 - <a id="mod-windows"></a>**Mod windows:** `AddWindow(id, layout, bind, action)` registers a MyGUI layout window. `bind` gets
   `UiWindowBind` (bindings, screen size, UI scale, `SpeedText`) each draw, and `action` gets the widgets' events. `context.Interface.OpenWindow`,
-  `CloseWindow` and `IsWindowOpen` work it; a throw closes it.
+  `CloseWindow` and `IsWindowOpen` work it; a throw closes it. Opening clears list and combo selections and scroll offsets.
+  A selection supplied by the window's bindings takes precedence over the host's last selection. Window buttons and list selections play
+  `General_Click`; held buttons use the skin's pushed state and paper list rows have hover and selection shading.
+  `PreviewTechnique(window, image, actor, technique)` loops a `COMBAT_TECHNIQUE` string id on a render-only copy of a presented character
+  inside the window's named `ImageBox`. It uses the character's own appearance and rig, the editor stage and real time; no world commands.
+  One preview per interface, replaced by a new request. `AnimationPreviewState(window)` reports `Closed`, `Loading`, `Playing` or `Missing`
+  (the clip is not available on that rig); `ClearAnimationPreview(window)` stops it. Closing the window stops drawing. **Observed** by Vulkan
+  and Metal-enabled builds.
 - <a id="ground-effects"></a>**Ground effects:** `GroundEffect(point)` names the particle system of the ground's own dust there, what a
   footstep on that ground kicks up (null under water, on a building's floor, where the ground has none, or with the Dry ground effect off). A
   mod plays it as any effect (`PlayEffect`), on an anchor with `.Lit()`: the particles are then lit by the scene as dust and spray are, not by
   their own colour alone. The effect API does not cull: a mod leaves out what the camera does not see (`ModFrame.Project`).
   `EffectAnchor.Tracked(name, at)` is a point keyed by its name, so a kept effect follows a moving point.
   Effects play on both backends (`GameMods.UpdateModEffects` in the Vulkan and the Metal loop).
+- **Captured world keys:** `AddCapturedKeyAction` registers a Controls row in a separate map. Its keys may overlap native and ordinary mod actions
+  without removing their bindings. While `SetPointerLock(..., suppressWorldClicks: true)` captures world input, captured bindings take precedence
+  over native hotkeys and normal action bindings. Standalone Alt, Ctrl and Shift can also be bound in this map. Rebinding and clearing are saved
+  in the same `modBindings` table.
 - **Key actions:** `AddKeyAction(name, label, pressed, defaults)` (`ModKeyAction`, `src/Meitou.Game/Host/Input`) adds an action the player binds
   like the game's: a row `label [mod name]` on the settings' Controls page after the game's rows, in load order, rebound there as theirs are
   (a key taken from another action, the game's or a mod's, leaves it, with the same notice; Delete or Backspace unbinds). At start the game's
@@ -1865,7 +1874,8 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   `Path.Combine(context.Folder, "rank.png")`) drawn in a square of the row's height before the label, which moves right. Tooltips draw no
   icon. Engine API, not in the original.
 - **Dialogue replies:** in `Register`, `registration.AddDialogueReplies(context => replies)` adds player replies to the open conversation,
-  after the game's own choices, numbered on with them (the number keys pick them too). `UiDialogueContext` gives the `Conversation`
+  after the game's own choices, numbered on with them (the number keys pick them too). `UiDialogueReply.BeforeLeave` inserts a reply just before
+  the engine's Leave choice when present, without altering the native choice index. `UiDialogueContext` gives the `Conversation`
   (`ConversationView`: NPC, player and speaker ids, the line, the game's choices, the log, `PlayerStarted`: opened by a player character's talk
   order, false for an NPC's approach or any other event), the `Npc`, `Player` and `Speaker` snapshots (record
   id, faction, name; null when not in the snapshot), the `Snapshot`, `Tick`, `Enqueue` and `Leave()` (queues `EndConversation`). Answer the
@@ -1874,6 +1884,11 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   or `Leave()`); the conversation goes on unless the press ends it. At most four replies of all mods together; a text is put on one line and
   cut to 200 characters. A source that throws or gives a reply without a text or press is logged once and dropped; a press that throws is
   logged. Without a source the conversation window is as before. Engine API, not in the original.
+- **Native references:** `UiNode.NativeDrop` accepts owned inventory stacks and native stat rows from a pointer drag. The node's action gets
+  `UiEventKind.NativeDrop` and `UiActionContext.NativeReference`; an accepted item drop does not lift or transfer the stack. The token and revision
+  must still be resolved on the simulation owner before using the reference as evidence or payment. Use its `ReferenceStamp` with
+  `World.Physical.ResolveReference`; rearranging the bag does not match a replacement stack. A native conversation exit can be consumed once by
+  `World.Physical.TakeDialogueHandoff` using the authenticated player, speaker and native session id.
 - **Settings:** `AddSettings(object)`, once per mod: the object's public get/set properties marked
   `[Setting(label, Hint, Min, Max, Step, Options, SubGroup, VisibleWhen, Look, Tab, Header)]` (`ModSettings.cs`) become one group, in declaration order (a
   sub-group's settings together at its first one's place), under the mod's row on the Settings screen's Mods page
@@ -2064,8 +2079,8 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   presentation world; they do not submit shared events. Events queued for a replaced world are discarded. Server/world calls resolve anchors
   at the serialized authority boundary and use the ordinary presentation journal and recipient visibility. A shared loose WAV carries the
   code-mod manifest id, a forward-slash path below that mod's folder, and its volume; each client resolves its own enabled mod folder. Absolute
-  paths, parent traversal and symlinks beneath that root are refused. The compatibility manifest includes enabled trusted code-mod content;
-  audio bytes are not sent with each post. A shared playback has a server-issued identity; its stop is a reliable identity-only event with
+  paths, parent traversal and symlinks beneath that root are refused. Clients need a local copy of the WAV file. A shared playback has a
+  server-issued identity; its stop is a reliable identity-only event with
   the requested fade, without disclosing its old anchor or asset. Leaving a world, replacing the device or epoch, or losing a positional
   sound's authorized subject/range stops its local playback. Completed sounds release their client handles. Starts remain transient events
   in the three-second source journal, rather than persistent loop state: late joins and returns after that window do not restart a long loop.
@@ -2763,6 +2778,47 @@ sidecar round trip, and a hashed mod system agreeing at 1 and 4 threads.
   observes native movement, right-click orders, stop, speed and stance inputs against authorized recipients. Deferred simulation orders do not trigger it.
 - **Observed** in `GameModFrameHost` and `PlayerInterface`. `ModFrame` and `UiFrameContext` expose `FocusCamera(Vector2 worldPos)` for a local world X/Z
   jump and `SelectCharacter(CharacterId)` for native selection of a visible, locally controllable role. Each returns whether the request was accepted.
+
+## Direct movement, combat and client presentation
+
+**Observed** in the engine and Coop implementations. On the authority, a system can set `CharacterCold.DirectMotion` during inputs or its
+actor's own simulation phase. Active velocity is world X/Z in units per second, and facing is radians from +Z toward +X. The mover applies
+body speed, water, contact and navigation limits. When `DirectMotionState.Active` is cleared, the navigation agent starts from rest.
+`KeepCombatStance` enables guard and footwork without a target. `UpperBodyTechniques`
+keeps leg locomotion during an attack and masks its below-waist tracks on the client, using a flag in the 50-byte motion record. Dodge
+root motion remains available. Inactive direct motion adds no state-hash data.
+
+`CombatSystem.Techniques` indexes manual swings and reactions. `StartManualSwing` can strike without a target and takes a one-based first blow
+number. Its `replaceSwing` overload validates the next swing before retiring the current manual swing. The old clip fades into the new instance, even for the same clip; it no longer drives movement, hit resolution or clip events. The caller chooses when to replace.
+The `exclusiveTarget` overload limits all blows of that swing to the supplied character identity without changing engagement. Range, line of sight
+and defence still apply; a departed or replaced character is not substituted.
+`SetManualSwingWindup` holds a started swing before its first strike. Releasing the hold continues from that pose. `CancelManualSwing` makes the actor ready immediately. `SetManualReaction` holds a block above the block threshold until cleared,
+interrupted or replaced; a dodge runs to its usual end. Active direct melee stance keeps the weapon drawn during either reaction.
+The native attack chooser asks `ICombatAttackFilter.Attack` in the parallel phase. The commit asks `ICombatOutcomeFilter.DecideOutcome`
+in order and settles the resulting outcome in the regular combat pipeline.
+A faulty outcome hook is disabled and its fault is hashed. `TriggerStagger` runs the hit reaction. `SetInitiativeWaitCap(null)` restores
+ordinary initiative pacing. Serial readers can use `StateOf(World, CharacterId)` to include earlier changes in the current commit.
+`ManualThreatens` reads the projected manual-hit index built at scheduling. `LimbFactor` returns the native chooser's limb factor of a technique for an
+actor (1 sound, below 1 with a hurt limb, 0 ruled out), so a manual picker can apply the same passes as the native one.
+
+`SetManualRangedWeapon` selects a handheld crossbow or melee weapon and preserves partial reloads. The mod advances reloads explicitly
+with `StepManualReload` and calls `FireManualBolt` with a world point. `ClearManualWeapon` restores native weapon selection. The shot uses the authority's muzzle and projectile path.
+With `protectBystanders`, the projectile stops harmlessly on a non-enemy; if also given an `exclusiveTarget`, it stops harmlessly on any other character.
+`steadyFactor` scales the skill-adjusted deviation cone, with zero for no dispersion. Stagger, reload progression and projectile launch
+run in serial world phases.
+
+`ModContext.IsClientHost` is true in a graphical host and false on the dedicated server. `SettingAttribute.ClientLocal` settings are
+editable on the Mods page in a remote session, and read and write `meitou.user.json`. They retain their defaults on headless hosts.
+
+`ModFrame` exposes real-time key and button state, edges, relative mouse movement, scroll and a monotonic clock. A blocking window or
+focus loss releases mod pointer capture. Taking pointer lock with `suppressWorldClicks` cancels held ground movement and pending context clicks.
+`WorldInputBlocked` reports when the host owns world input. `IsRemoteSession` and
+`PendingCommands` allow client input producers to respect the remote queue. `CanControlCharacter` reads the presented session's control grant. Camera and floor overrides persist in the current world until cleared. Camera angles and
+vertical field of view are radians. `ModCameraPose.PreciseEye` supplies optional double-precision coordinates. For one frame,
+`ModCharacterPresentation` can turn and pitch the head, keep its pose updated and hide head meshes in the main view. Shadows and
+portraits use the complete character. `Raycast` returns the nearest contact in its mask from terrain, building surfaces or posed
+characters. `InteriorAt` returns the floor, placement key and cover. Bone and muzzle queries use the last rendered pose. The Metal
+path uses the shared scene and character renderer.
 
 ## Built-in XP settings in Coop
 

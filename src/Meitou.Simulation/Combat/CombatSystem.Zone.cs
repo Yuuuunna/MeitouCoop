@@ -69,6 +69,10 @@ public sealed partial class CombatSystem
         /// </summary>
         public World World;
         /// <summary>
+        /// The combat system for the line-of-sight test on targeted swings.
+        /// </summary>
+        public CombatSystem Combat;
+        /// <summary>
         /// The squads' memory; null: the factions alone decide the enemy test.
         /// </summary>
         public Dialogue.SquadMemory? Memory;
@@ -80,6 +84,10 @@ public sealed partial class CombatSystem
         /// The attacker's slot, its target's, faction and squad, and how many characters are found.
         /// </summary>
         public int Self, Target, Faction, Squad, Count;
+        /// <summary>
+        /// For a targeted manual swing, the exclusive victim's exact identity.
+        /// </summary>
+        public CharacterId? ExclusiveTarget;
         /// <summary>
         /// Whether the attacker's zone takes slaves that are not its allies (an attacker neither of the player's faction nor anti-slavery).
         /// </summary>
@@ -140,7 +148,7 @@ public sealed partial class CombatSystem
         _zones.Keep(i, in scan.Slots, scan.Count);
         int hits = Math.Min(scan.Count, Math.Max(1, tech.MaxSimultaneousHits));
         for (int n = 0; n < hits; n++)
-            effects.Emit(i, scan.Slots[n], BlowEffect, s.AttackSeq, new Vector3(s.AttackTech, 0, 0), blow);
+            effects.Emit(i, scan.Slots[n], BlowEffect, s.AttackSeq, new Vector3(s.AttackTech, scan.ExclusiveTarget.HasValue ? 1 : 0, 0), blow);
 
         // calculateTargetsInAttackZone (FUN_1406087a0) calls the overlap query FUN_1407862e0 with type 1 (characters only, dynamic shapes), so its
         // type 0 (building) branch is never reached and stray melee blows never damage doors or walls; only Task_BashDoor (LockSystem) does.
@@ -159,9 +167,11 @@ public sealed partial class CombatSystem
             Relations = Relations,
             World = world,
             Memory = Memory,
+            Combat = this,
             Cold = cold,
             Self = i,
-            Target = s.TargetSlot,
+            Target = s.ManualSwing && !ManualTargetLive(world, s) ? -1 : s.TargetSlot,
+            ExclusiveTarget = s.ManualSwing ? s.ManualSwingTarget : null,
             Faction = cold.Faction,
             Squad = cold.SquadId,
             From = zone.From,
@@ -181,7 +191,11 @@ public sealed partial class CombatSystem
             var state = z.Table.Previous;
             if (!state[c].Alive || z.Read[c].Down || z.Table.Cold(c) is not { Medical.Incapacitated: false } tc) return;
 
-            if (c != z.Target)
+            if (z.ExclusiveTarget is { } only)
+            {
+                if (c != only.Slot || state[c].Generation != only.Generation) return;
+            }
+            else if (c != z.Target)
             {
                 if (tc.Faction == z.Faction || z.Squad >= 0 && tc.SquadId == z.Squad) return;
 
@@ -202,6 +216,7 @@ public sealed partial class CombatSystem
             float ez = MathF.Max(0, along - z.Deep);
             float radius = CombatTuning.Footprint(tc) * tc.Medical.ScaleK;
             if (ex * ex + ez * ez > radius * radius) return;
+            if (z.ExclusiveTarget.HasValue && !z.Combat.SteersAt(z.World, z.Self, c)) return;
 
             // Kept sorted: the target first, then the nearest, then the lower slot.
             float key = c == z.Target ? -1 : Vector2.DistanceSquared(new Vector2(q.X, q.Z), z.From);
@@ -232,8 +247,9 @@ public sealed partial class CombatSystem
         float scale = WeaponStats.Lerp(k, 0.45f, 1);
         float r = CombatTuning.Footprint(cold);
         float length = cold.Fighter!.WeaponLength;
-        var forward = new Vector2(StrictMathF.Sin(prev[i].Yaw), StrictMathF.Cos(prev[i].Yaw));
-        float moved = Vector3.Distance(p, s.AttackFrom);
+        float yaw = s.ManualSwing ? ManualSwingYaw(world, i, cold) : prev[i].Yaw;
+        var forward = new Vector2(StrictMathF.Sin(yaw), StrictMathF.Cos(yaw));
+        float moved = cold.DirectMotion is { Active: true, IgnoreSwingDrift: true } ? 0 : Vector3.Distance(p, s.AttackFrom);
         float ahead = (length * 0.25f + r + MathF.Max(-1, tech.AttackDistance - moved)) * scale;
         bool sweep = tech.DirectionOf(blow) is 2 or 3;   // CUT_LEFT, CUT_RIGHT
         float deep = length * 0.5f * scale;
@@ -249,6 +265,16 @@ public sealed partial class CombatSystem
             deep,
             p.Y,
             (sweep ? 8 : 25) * scale + 9);
+    }
+
+    /// <summary>
+    /// The manual swing tracks the actor's current aim, including movement completed before the strike.
+    /// </summary>
+    static float ManualSwingYaw(World world, int actor, CharacterCold cold)
+    {
+        if (cold.DirectMotion is { Active: true, LockFacing: true } direct) return direct.FacingYaw;
+
+        return world.Characters.Phase == TablePhase.Parallel ? world.Characters.Next[actor].Yaw : world.Characters.Previous[actor].Yaw;
     }
 
     #endregion

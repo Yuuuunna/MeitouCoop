@@ -83,6 +83,11 @@ public sealed class LayerDef(AnimationClip clip, bool[]? excluded, int[] overrid
     /// the rest.
     /// </summary>
     public readonly int RootMotionBone = rootMotionBone;
+
+    /// <summary>
+    /// Cached variant of an attack layer with lower-body tracks excluded.
+    /// </summary>
+    public LayerDef? UpperBodyAttack { get; internal init; }
 }
 
 /// <summary>
@@ -469,10 +474,26 @@ public sealed class SkeletonRig
             foreach (var bone in mask.DeletedBones)
                 if (Handle(bone) is { } h) (excluded ??= new bool[BoneCount])[h] = true;
             int[] overrides = [.. mask.OverrideBones.Select(Handle).OfType<int>()];
-            def = new LayerDef(clip, excluded, overrides, mask.RecordName is { } r && r != clip.Name ? $"{r} ({clip.Name})" : clip.Name,
-                mask.Relocates && Handle("Bip01") is { } root ? root : -1);
+            string label = mask.RecordName is { } r && r != clip.Name ? $"{r} ({clip.Name})" : clip.Name;
+            int root = mask.Relocates ? Handle("Bip01") ?? -1 : -1;
+            def = new LayerDef(clip, excluded, overrides, label, root)
+            {
+                UpperBodyAttack = mask.MeleeAttack ? UpperAttackLayer(clip, excluded, overrides, label, root) : null,
+            };
         }
         return def;
+    }
+
+    /// <summary>
+    /// Builds the masked variant once per rig and attack clip.
+    /// </summary>
+    LayerDef UpperAttackLayer(AnimationClip clip, bool[]? excluded, int[] overrides, string label, int root)
+    {
+        var lower = excluded is null ? new bool[BoneCount] : (bool[])excluded.Clone();
+        foreach (string bone in AnimationMask.BelowWaist)
+            if (Handle(bone) is { } handle) lower[handle] = true;
+
+        return new LayerDef(clip, lower, [.. overrides.Where(handle => !lower[handle])], label, root);
     }
 
     /// <summary>

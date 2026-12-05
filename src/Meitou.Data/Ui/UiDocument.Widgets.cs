@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 
 namespace Meitou.Data.Ui;
 
@@ -343,9 +344,10 @@ public static partial class MyGuiPresentation
             if (lineSkin is null || props.ContainsKey("TextColour")) rowProperties["TextColour"] = ink;
             if (items[source].Colour is { } own) rowProperties["TextColour"] = own;
             if (lineSkin is not null && selected == source) rowProperties["Checked"] = "true";
+            Vector4? paperHover = lineSkin == "Kenshi_ListBoxItemSkin" ? new(0.20f, 0.14f, 0.08f, 0.13f) : null;
             result.Add(new(w.Name + "@row" + source, "Button", row, CellOf(items[source], column), $"{rowAction}:{sel}:{source}",
                 lineSkin ?? "", enabled, rowProperties, lineSkin is null && selected == source ? new(0.25f, 0.24f, 0.16f, 0.95f) : default,
-                Argument: items[source].Id, Clip: rowClip));
+                HoverColour: paperHover, Argument: items[source].Id, Clip: rowClip));
         }
 
         props["ListKey"] = sel;

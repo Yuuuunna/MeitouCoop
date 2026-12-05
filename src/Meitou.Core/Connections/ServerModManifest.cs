@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace Meitou.Connections;
 
 /// <summary>
-/// One enabled mod, in server load order; code executes only when the server explicitly trusts it.
+/// One enabled mod in server load order and whether the server offers it for execution with client consent.
 /// </summary>
 public sealed record ServerModEntry(string Name, bool HasCode, bool ExecuteCode);
 

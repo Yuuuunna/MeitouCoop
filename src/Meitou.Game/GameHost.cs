@@ -588,6 +588,11 @@ sealed partial class GameHost(
     #region Run
 
     /// <summary>
+    /// The server address this host should connect to as soon as the title interface is ready.
+    /// </summary>
+    internal string? InitialServerAddress { get; init; }
+
+    /// <summary>
     /// A prepared connection the next host takes after the current window closes.
     /// </summary>
     internal Meitou.Networking.RemoteGameSession? NextOnline;
@@ -613,7 +618,7 @@ sealed partial class GameHost(
                 var view = next.State.View;
                 var roles = view?.Roles.Where(r => r.Available && !r.Dead).Select(r => r.Character).ToHashSet();
                 var focus = view?.Snapshot.Characters.FirstOrDefault(c => roles!.Contains(c.Id))?.Position;
-                if (focus is null)
+                if (focus is null || view?.AuthorityRules is not { } rules)
                 {
                     next.DisposeAsync().AsTask().GetAwaiter().GetResult();
                     next = null;
@@ -621,11 +626,19 @@ sealed partial class GameHost(
                 else
                 {
                     (WorldOptions.X, WorldOptions.Z, WorldOptions.Town, WorldOptions.Zone) = (focus.Value.X, focus.Value.Z, null, null);
-                    WorldOptions.Day = (int)Math.Floor(view!.GameHours / 24); WorldOptions.Hour = (float)(view.GameHours % 24);
+                    WorldOptions.Day = (int)Math.Floor(view.GameHours / 24);
+                    WorldOptions.Hour = (float)(view.GameHours % 24);
+                    Data.World.HeightmapRepair.Configure(Install, rules.GroundRepair);
                 }
             }
+
+            if (next is null) Data.World.HeightmapRepair.Configure(Install, Config.FixGround);
+
+            var dataPhase = GameMods.CreateDataPhase(Install, online: next is not null || GameOptions.Connect is not null);
             host = new GameHost(Install, null!, Assets, WorldOptions, GameOptions, Config, null)
-            { OnlineConnection = next, LoadScene = () => WorldFrame.Load(Install, WorldOptions) };
+            {
+                OnlineConnection = next, DataPhase = dataPhase, LoadScene = () => WorldFrame.Load(Install, WorldOptions, loadData: dataPhase.LoadData),
+            };
         }
     }
 
@@ -1061,7 +1074,10 @@ sealed partial class GameHost(
         Player.OnlineInstall = Install;
         Player.LastServerAddress = Config.LastServerAddress;
         Player.RememberServerAddress = address => { Config.LastServerAddress = address; Config.Save(); };
-        if (OpensOnTitle(interactive)) Player.Frontend.ShowTitle();
+        if (!OpensOnTitle(interactive)) return;
+
+        Player.Frontend.ShowTitle();
+        if (InitialServerAddress is { } address) Player.Online.Connect(address);
     }
 
     /// <summary>
@@ -1492,8 +1508,9 @@ sealed partial class GameHost(
     {
         if (Nav is null || Population is null || !wait || Session is not WorldSession local) return;
         local.SynchronizeWorld();
-        var wanted = Population.ActiveZones.Concat(local.World.Regions.Capture(simulation: false).Keys)
-            .Concat(Nav.Walkability.RouteZones(TimeSpan.FromSeconds(30))).Distinct().ToArray();
+        var wanted = Population.ActiveZones.ToHashSet();
+        local.World.Regions.AddNavigationDemand(wanted);
+        wanted.UnionWith(Nav.Walkability.RouteZones(TimeSpan.FromSeconds(30)));
         using var preparation = local.World.Regions.Retain(wanted, simulation: false);
         Task.WaitAll([.. wanted.Where(z => !Nav.IsReady(z)).Select(z => (Task)Nav.PrepareZone(z))]);
         local.SynchronizeWorld();
@@ -1547,6 +1564,7 @@ sealed partial class GameHost(
         FeedFrameClocks();
         UpdateFrameEffects(width / (float)Math.Max(height, 1));
         DrawFrame(width, height);
+        Player.ModWindows.Preview.Draw(ActiveCharacters);
     }
 
     /// <summary>
@@ -1598,8 +1616,6 @@ sealed partial class GameHost(
         Trails.UpdateTrails();
         Wakes.UpdateWakes();
         Splashes.UpdateSplashes(aspect);
-        Modding.UpdateModHits();
-        Modding.UpdateModFrames();
         Modding.UpdateModProjectiles();
         Modding.UpdateModEffects();
         Modding.UpdateModTrails();

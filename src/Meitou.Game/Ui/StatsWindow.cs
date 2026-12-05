@@ -39,6 +39,38 @@ sealed class StatsWindow(PlayerInterface player)
     bool _statsOpen;
 
     /// <summary>
+    /// The stat row pressed while an overlay accepts references, and the pointer start.
+    /// </summary>
+    (UiNativeReference Reference, Vector2 Start)? _referencePress;
+
+    /// <summary>
+    /// Captures the owned stat under a left press without changing the stats window's normal interaction.
+    /// </summary>
+    internal void CaptureReference(Vector2 point)
+    {
+        _referencePress = null;
+        if (!player.HasNativeDrop || player.FaithfulScreens.HasModal) return;
+        if (player.FaithfulScreens.HitTest(point) is not { Screen: "stats", Control.Action: var action }) return;
+        if (!action.StartsWith("stat:", StringComparison.Ordinal) || !int.TryParse(action.AsSpan(5), out int stat)) return;
+        if (stat <= 0 || stat >= StatsInfo.Count || player.Selected().FirstOrDefault() is not { IsPlayer: true } owner) return;
+
+        var skill = (StatsEnumerated)stat;
+        _referencePress = (new UiNativeReference(owner.Id, StatLabel(skill)) { Stat = skill }, point);
+    }
+
+    /// <summary>
+    /// Offers the captured stat to the target under a drag release.
+    /// </summary>
+    internal void DropReference(Vector2 point, bool consumed)
+    {
+        var press = _referencePress;
+        _referencePress = null;
+        if (consumed || press is not { } drag || Vector2.Distance(drag.Start, point) < PlayerInterface.DragThreshold) return;
+
+        player.DropNative(point, drag.Reference);
+    }
+
+    /// <summary>
     /// The category titles are the catalog's own words in dashes ("-Weapons-"): the layout has no text for them (docs/native-ui.md). Each column's
     /// headings: the row they come before and the caption.
     /// </summary>

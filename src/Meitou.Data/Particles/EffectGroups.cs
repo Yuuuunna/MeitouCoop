@@ -175,6 +175,7 @@ public abstract partial class EffectGroup
             Anchor = position,
             Tint = Tint,
             Radius = System.BoundingRadius,
+            NodeOnly = !_world.SimulateParticles,
         };
         if (Effect.GroundColour && _world.GroundColour is { } ground)
             u.Tint = Tint * ground(position.X, position.Z);
@@ -209,6 +210,8 @@ public abstract partial class EffectGroup
         bool near = alwaysActive || u.DistanceToCamera - reach <= range;
         bool far = !alwaysActive && u.DistanceToCamera - reach > range * 1.15f;
         u.RangeFade = alwaysActive ? 1 : Math.Clamp((range - (u.DistanceToCamera - reach)) / (0.15f * range), 0, 1);
+        if (!_world.SimulateParticles) return;
+
         if (!u.Active && near && !u.Done)
         {
             u.Activate();
@@ -258,6 +261,16 @@ public abstract partial class EffectGroup
         _made = state.Made;
         Retiring = state.Retiring;
         _units.Clear();
+        if (!_world.SimulateParticles)
+        {
+            foreach (var u in restored)
+            {
+                u.NodeOnly = true;
+                u.Simulation = null;
+                u.Pending = 0;
+            }
+        }
+
         _units.AddRange(restored);
         if (this is RespawningEffectGroup spawning)
             spawning.CheckpointTimer = state.Timer;
@@ -408,6 +421,21 @@ public sealed class RespawningEffectGroup : EffectGroup
     int Count => Entry!.Count;
 
     /// <summary>
+    /// Whether the spawn timer can consume another random draw without elapsed time.
+    /// </summary>
+    internal bool SpawnDue => CanSpawn();
+
+    /// <summary>
+    /// Whether a wandering unit can turn without elapsed time.
+    /// </summary>
+    internal bool TurnDue(EffectUnit unit) => _wandering && unit.TurnTimer <= 0;
+
+    /// <summary>
+    /// Spawning requires both an expired timer and room for another unit.
+    /// </summary>
+    bool CanSpawn() => !Retiring && _timer <= 0 && _units.Count < MaxUnits && (Count == 0 || _units.Count < Count);
+
+    /// <summary>
     /// Makes a unit: a lightning strike at a random place within 3000 of the camera, else where the world places the effect; a wandering one gets a
     /// random heading.
     /// </summary>
@@ -441,8 +469,7 @@ public sealed class RespawningEffectGroup : EffectGroup
     void Schedule(float dt, in EffectCamera camera)
     {
         _timer -= dt;
-        int guard = 0;
-        while (_timer <= 0 && (Count == 0 || _units.Count < Count) && _units.Count < MaxUnits && guard++ < MaxUnits)
+        while (CanSpawn())
         {
             Spawn(camera);
             _timer += Range(Entry!.RespawnMin, Math.Max(Entry.RespawnMax, Entry.RespawnMin));

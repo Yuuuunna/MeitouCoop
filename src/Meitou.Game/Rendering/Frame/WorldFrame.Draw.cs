@@ -1453,6 +1453,7 @@ static partial class WorldFrame
         if (gpu.Characters is not { } characters) return;
         f.Host.Stage(StageClock.Characters);
         characters.BlendSeeThrough = true;
+        characters.MainPresentationView = true;
         var relative = f.RelativeRotation * s.Jittered;
         if (characters.VisibilityWanted(f.Post))
         {
@@ -1465,6 +1466,7 @@ static partial class WorldFrame
         }
         else characters.Draw(s.ViewProjection, f.Eye, s.Frustum, light.SunDirection, light.FogColour, light.FogDistance, relative);
         characters.BlendSeeThrough = false;
+        characters.MainPresentationView = false;
         f.Post.CharactersDrawn = characters.DrawnCharacters > 0;
         characters.MainViewDrawn();
         StageClock.Lap(StageClock.Characters);   // the colour draw; the motion draw (post chain, upscalers only) laps itself in

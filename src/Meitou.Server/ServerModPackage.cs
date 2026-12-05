@@ -56,10 +56,11 @@ public sealed class ServerModPackage : IDisposable
             var available = ModList.Discover(install).ToDictionary(m => m.Name, StringComparer.Ordinal);
             var mods = ModList.ReadEnabled(install).Select(name => available.TryGetValue(name, out var mod) ? mod
                 : throw new InvalidDataException($"Enabled server mod was not found: {name}.")).ToArray();
+            bool trustAll = trustedCodeMods.Contains("*");
             var files = WriteArchive(archive, mods);
             using var input = File.OpenRead(archive);
             var manifest = new ServerModManifest(1, true, input.Length, Convert.ToHexString(SHA256.HashData(input)),
-                [.. mods.Select(m => new ServerModEntry(m.Name, m.HasCode, m.HasCode && trustedCodeMods.Contains(m.Name)))], files, settings);
+                [.. mods.Select(m => new ServerModEntry(m.Name, m.HasCode, m.HasCode && (trustAll || trustedCodeMods.Contains(m.Name))))], files, settings);
             return new(archive, manifest);
         }
         catch

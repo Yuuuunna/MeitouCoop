@@ -373,10 +373,10 @@ public sealed class ServerModSyncTests : IDisposable
     }
 
     /// <summary>
-    /// Address-only discovery accepts exactly the same approved code evidence/settings used by later game admission.
+    /// Address-only discovery accepts a client without the server's code mod or its settings.
     /// </summary>
     [Fact]
-    public async Task DeviceDiscoveryUsesApprovedCodeEvidenceAndRejectsChangedSettings()
+    public async Task DeviceDiscoveryAcceptsClientWithoutServerCodeMod()
     {
         var install = Install("Code");
         string folder = Path.Combine(install.ModsDirectory, "Code");
@@ -393,8 +393,9 @@ public sealed class ServerModSyncTests : IDisposable
         var profile = await DeviceConnection.PrepareAsync(install, Address(server), TestContext.Current.CancellationToken,
             identities, trusted, settings);
         Assert.Equal(hello, profile.Hello);
-        await Assert.ThrowsAsync<InvalidDataException>(() => DeviceConnection.PrepareAsync(install, Address(server),
-            TestContext.Current.CancellationToken, identities, trusted, new Dictionary<string, Dictionary<string, string>>()));
+        File.WriteAllText(Path.Combine(install.DataDirectory, "mods.cfg"), "");
+        var localProfile = await DeviceConnection.PrepareAsync(install, Address(server), TestContext.Current.CancellationToken, identities);
+        Assert.Equal(hello, localProfile.Hello);
     }
 
     /// <summary>

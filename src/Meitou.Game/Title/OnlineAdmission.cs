@@ -160,38 +160,65 @@ sealed class OnlineAdmission(PlayerInterface player)
         {
             if (player.Session.IsRemote || OnlineInstall is null) return true;
             player.Frontend.CloseTitleWindows();
-            player.FaithfulScreens.Open("online");
-            player.FaithfulScreens.SetText("online", "ServerAddress", LastServerAddress);
+            OpenConnectionForm(LastServerAddress);
             return true;
         }
+
         if (e.Screen != "online") return false;
         if (e.Widget == "OnlineCancel")
         {
             CancelOnline();
             return true;
         }
-        if (e.Widget != "OnlineConnect" || _onlineWork is not null || _lobby is not null || OnlineInstall is null || player.Frontend.GameData is null) return true;
-        string address = player.FaithfulScreens.GetText("online", "ServerAddress").Trim();
+        if (e.Widget == "OnlineConnect") Connect(player.FaithfulScreens.GetText("online", "ServerAddress"));
+
+        return true;
+    }
+
+    /// <summary>
+    /// Starts graphical admission from the connection form or the launcher's server address.
+    /// </summary>
+    internal void Connect(string address)
+    {
+        if (_onlineWork is not null || _lobby is not null || OnlineInstall is null || player.Frontend.GameData is not { } database) return;
+
+        address = address.Trim();
+        OpenConnectionForm(address);
         if (address.Length == 0)
         {
             _onlineStatus = "Enter the server address.";
-            return true;
+            return;
         }
+
         LastServerAddress = address;
         RememberServerAddress?.Invoke(address);
-        _lobby = new(OnlineInstall, player.Frontend.GameData);
-        StartOnlineWork(() => _lobby.ConnectAsync(address), "Connecting and checking content…", () =>
-        {
-            if (_lobby.Ready) return;
-            var all = NewGameStart.LoadAll(player.Frontend.GameData);
-            player.Frontend.Starts = _lobby.Catalog!.Starts.Select(s => all.FirstOrDefault(local => local.Id == s.Id)
-                ?? new NewGameStart { Id = s.Id, Name = s.Name, Description = s.Description, Money = s.StartMoney }).ToArray();
-            player.Frontend.StartIndex = 0;
-            player.AdvancedOptions.AdvancedOpen = false;
-            player.FaithfulScreens.Close("online");
-            player.FaithfulScreens.Open("new-game");
-        });
-        return true;
+        _lobby = new(OnlineInstall, database);
+        StartOnlineWork(() => _lobby.ConnectAsync(address), "Connecting and checking content…", ShowOnlineStarts);
+    }
+
+    /// <summary>
+    /// Opens the connection form with the address that the user can retry after an admission error.
+    /// </summary>
+    void OpenConnectionForm(string address)
+    {
+        player.FaithfulScreens.Open("online");
+        player.FaithfulScreens.SetText("online", "ServerAddress", address);
+    }
+
+    /// <summary>
+    /// Opens the server's starting roster when admission has not already resumed an existing role.
+    /// </summary>
+    void ShowOnlineStarts()
+    {
+        if (_lobby is not { Ready: false, Catalog: { } catalog }) return;
+
+        var all = NewGameStart.LoadAll(player.Frontend.GameData!);
+        player.Frontend.Starts = catalog.Starts.Select(s => all.FirstOrDefault(local => local.Id == s.Id)
+            ?? new NewGameStart { Id = s.Id, Name = s.Name, Description = s.Description, Money = s.StartMoney }).ToArray();
+        player.Frontend.StartIndex = 0;
+        player.AdvancedOptions.AdvancedOpen = false;
+        player.FaithfulScreens.Close("online");
+        player.FaithfulScreens.Open("new-game");
     }
 
     /// <summary>

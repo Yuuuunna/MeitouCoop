@@ -203,7 +203,7 @@ internal static class GameComponentSchema
     {
         Coverage<PlayerWorldView>(ViewFields.Select(f => f.Name), "World Player ConnectionGeneration Publication GameHours TimeScale SimulationStepSeconds Snapshot");
         Coverage<WorldSnapshot>(SnapshotFields.Select(f => f.Name), "Tick StateRevision Characters Extras");
-        Coverage<CharacterSnapshot>(CharacterFields.Select(f => f.Name), "Id Position Yaw DrawYaw Animations");
+        Coverage<CharacterSnapshot>(CharacterFields.Select(f => f.Name), "Id Position Yaw DrawYaw Animations UpperBodyTechniques");
     }
 
     static void Coverage<T>(IEnumerable<string> fields, string external)

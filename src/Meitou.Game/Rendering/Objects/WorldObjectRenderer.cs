@@ -1500,6 +1500,30 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     }
 
     /// <summary>
+    /// The first building collision, including roofs, wall faces, stairs and slab undersides.
+    /// </summary>
+    internal float? SceneStructureHit(Vector3 origin, Vector3 direction, float distance)
+    {
+        float? nearest = null;
+        var mid = origin + direction * (distance * 0.5f);
+        foreach (var zone in _streamer.AllZones)
+        {
+            if (ObjectStreamer.ZoneDistance(zone.X0, zone.Z0, mid) > distance * 0.5f + InteriorOver) continue;
+
+            foreach (var room in zone.Interiors)
+            {
+                float limit = nearest ?? distance;
+                if (!InteriorView.TryGetValue(room.PlacementId, out int floor)) continue;
+
+                var hit = room.StructureHit(origin, direction, limit) ?? room.FaceHit(origin, direction, floor, limit);
+                if (hit is { } t) nearest = t;
+            }
+        }
+
+        return nearest;
+    }
+
+    /// <summary>
     /// <see cref="ClosedBuildingHit(Vector3, Vector3, float, bool)"/> for a target that is not drawn wherever it stands (an item, furniture).
     /// </summary>
     public float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance) => ClosedBuildingHit(origin, direction, maxDistance, false);
@@ -1511,7 +1535,13 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
     /// picks only drawn ones, #1750), else an object of its own drawn while it is closed (<see cref="DrawnFurnitureAt"/>: a bed on its roof, #1376).
     /// Null when none is in the way.
     /// </summary>
-    public float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance, bool drawn)
+    public float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance, bool drawn) =>
+        ClosedBuildingHit(origin, direction, maxDistance, drawn, physical: false);
+
+    /// <summary>
+    /// Queries closed buildings using physical surfaces for a scene ray or the pick mask for UI occlusion.
+    /// </summary>
+    internal float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance, bool drawn, bool physical)
     {
         if (HiddenSurfaceBuilding is not null) return null;
         float? best = null;
@@ -1519,8 +1549,12 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
         {
             foreach (var room in zone.Interiors)
             {
-                if (InteriorView.ContainsKey(room.PlacementId) || room.MaskHit(origin, direction, best ?? maxDistance) is not { } t) continue;
-                if (room.InTheOpen(origin, direction, maxDistance) && (drawn || DrawnFurnitureAt(room, origin + direction * maxDistance))) continue;
+                if (InteriorView.ContainsKey(room.PlacementId)) continue;
+
+                float limit = best ?? maxDistance;
+                var hit = physical ? room.StructureHit(origin, direction, limit) : room.MaskHit(origin, direction, limit);
+                if (hit is not { } t) continue;
+                if (!physical && OpenPickTarget(room, origin, direction, maxDistance, drawn)) continue;
 
                 best = t;
             }
@@ -1528,6 +1562,12 @@ public sealed unsafe partial class WorldObjectRenderer : IDisposable
 
         return best;
     }
+
+    /// <summary>
+    /// Whether an unentered building pick ends in open air on a drawn target or exterior furniture.
+    /// </summary>
+    bool OpenPickTarget(InteriorVolume room, Vector3 origin, Vector3 direction, float maxDistance, bool drawn) =>
+        room.InTheOpen(origin, direction, maxDistance) && (drawn || DrawnFurnitureAt(room, origin + direction * maxDistance));
 
     /// <summary>
     /// Whether the bounds of an object that goes with <paramref name="room"/>'s building and is drawn while it is closed hold <paramref name="at"/>: a

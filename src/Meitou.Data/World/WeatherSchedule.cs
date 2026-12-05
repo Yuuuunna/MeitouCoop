@@ -10,9 +10,14 @@ public sealed class WeatherSchedule(WeatherWorld world)
     {
         if (!double.IsFinite(now.Minutes)) throw new ArgumentOutOfRangeException(nameof(now));
         // Keeping every intervening minute preserves season/choice/wind order across long host stalls.
+        var regions = World.Regions;
         for (double minute = Math.Floor(Time.Minutes) + 1; minute <= now.Minutes; minute++)
-            foreach (var region in World.Regions) region.Update(WeatherTime.FromHours(minute / 60));
-        foreach (var region in World.Regions) region.Update(now);
+        {
+            var boundary = WeatherTime.FromHours(minute / 60);
+            for (int i = 0; i < regions.Count; i++) regions[i].Update(boundary);
+        }
+
+        for (int i = 0; i < regions.Count; i++) regions[i].Update(now);
         Time = now;
     }
 

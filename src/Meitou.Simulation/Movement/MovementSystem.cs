@@ -2130,10 +2130,19 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// </summary>
     void MoveCharacter(World world, int i, float dt, in CharacterHot p, ref CharacterHot n, CharacterCold cold)
     {
+        if (cold.DirectMotion is { Active: true })
+        {
+            n.Flags |= (ushort)MoveFlags.DirectMotionStep;
+            MoveDirect(world, i, dt, p, ref n, cold);
+            return;
+        }
+
+        n.Flags = (ushort)(n.Flags & ~(ushort)MoveFlags.DirectMotionStep);
         if (HeldStill(world, p, ref n, cold) || OnDeck(p, ref n, cold, dt) || world.TalkPauses.Hold(i, p, ref n, cold)) return;
 
         TrackOrderPoints(ref n, cold);
-        var s = new StepState { Dt = dt, Speed = MathF.Sqrt(p.Velocity.X * p.Velocity.X + p.Velocity.Z * p.Velocity.Z) };
+        var velocity = (p.Flags & (ushort)MoveFlags.DirectMotionStep) == 0 ? new Vector2(p.Velocity.X, p.Velocity.Z) : Vector2.Zero;
+        var s = new StepState { Dt = dt, Speed = velocity.Length() };
         s.Water = WaterStateAt(world.Walkability, p.Position, cold);
         cold.WaterState = (byte)s.Water;
 
@@ -2166,7 +2175,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         if (!s.Steering)
         {
             if (s.Finished) FinishPath(world, i, ref n, cold, ref s);
-            else Drive(world.Characters.Previous, p, ref n, cold, ref s);
+            else Drive(world.Characters.Previous, p, ref n, cold, ref s, velocity);
         }
 
         Dodge(p, ref n, cold, ref s);
@@ -2176,6 +2185,69 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         n.Velocity = new Vector3(s.Dir.X * s.Speed, 0, s.Dir.Y * s.Speed);
         n.Animation = (ushort)(s.Speed < 1 ? 0 : s.Speed <= n.WalkSpeed + 1 ? 1 : 2);
         n.AnimationTime = n.Animation == p.Animation ? p.AnimationTime + dt : 0;
+    }
+
+    /// <summary>
+    /// Applies direct velocity through the shared body contact and surface solver.
+    /// </summary>
+    static void MoveDirect(World world, int i, float dt, in CharacterHot p, ref CharacterHot n, CharacterCold cold)
+    {
+        ref readonly var input = ref cold.DirectMotion;
+        if (input.LockFacing)
+        {
+            if (!float.IsFinite(input.FacingYaw)) throw new InvalidOperationException("Direct movement facing must be finite.");
+
+            n.Yaw = input.FacingYaw;
+        }
+
+        if (HeldStill(world, p, ref n, cold) || OnDeck(p, ref n, cold, dt) || world.TalkPauses.Hold(i, p, ref n, cold))
+        {
+            if (input.LockFacing) n.Yaw = input.FacingYaw;
+            return;
+        }
+
+        int water = WaterStateAt(world.Walkability, p.Position, cold);
+        cold.WaterState = (byte)water;
+        float requested = input.MoveVelocity.Length();
+        if (!float.IsFinite(requested)) throw new InvalidOperationException("Direct movement velocity must have a finite length.");
+
+        var step = new StepState { Dt = dt, Water = water, Facing = input.LockFacing };
+        if (requested > 0)
+        {
+            step.Dir = input.MoveVelocity / requested;
+            step.Speed = MathF.Min(requested * WadeFactor(water), DirectSpeedLimit(n, cold));
+            if (!input.LockFacing) n.Yaw = MathF.Atan2(step.Dir.X, step.Dir.Y);
+        }
+
+        StepBody(world, i, p, ref n, cold, ref step);
+        var moved = n.Position - p.Position;
+        n.Velocity = new Vector3(moved.X / dt, 0, moved.Z / dt);
+        float speed = n.Velocity.Length();
+        n.Animation = (ushort)(speed < 1 ? 0 : speed <= n.WalkSpeed + 1 ? 1 : 2);
+        n.AnimationTime = n.Animation == p.Animation ? p.AnimationTime + dt : 0;
+    }
+
+    /// <summary>
+    /// The earlier of the mover's speed cap and the body's current cap.
+    /// </summary>
+    static float DirectSpeedLimit(in CharacterHot next, CharacterCold cold) =>
+        MathF.Max(0, MathF.Min(next.MaxSpeed, cold.TopSpeedNow ?? next.MaxSpeed));
+
+    /// <summary>
+    /// The combat mover's velocity factor for the current water state.
+    /// </summary>
+    static float WadeFactor(int water) => water switch { 0 => 1, 1 => 0.75f, 2 => 0.5f, _ => 0.4f };
+
+    /// <summary>
+    /// Whether a movement-locking clip holds the character's feet.
+    /// </summary>
+    static bool ClipHolds(in CharacterHot n, CharacterCold cold)
+    {
+        if (cold.Animation is not { HoldsStill: true }) return false;
+        if (cold.DirectMotion.Active)
+            return !(cold.DirectMotion.AllowReloadMove && cold.Animation.ReloadHoldsStill);
+
+        return n.Task != (byte)CharacterTask.Attack && ((MoveFlags)n.Flags & MoveFlags.AnyPath) != 0;
     }
 
     /// <summary>
@@ -2251,8 +2323,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
             return true;
         }
 
-        if (n.Task != (byte)CharacterTask.Attack && cold.StaggeredUntil > world.Tick || CharacterFacts.GettingUp(cold, world.Tick)
-            || n.Task != (byte)CharacterTask.Attack && cold.Animation is { HoldsStill: true } && ((MoveFlags)n.Flags & MoveFlags.AnyPath) != 0)
+        bool staggered = cold.StaggeredUntil > world.Tick && (cold.DirectMotion.Active || n.Task != (byte)CharacterTask.Attack);
+        if (staggered || CharacterFacts.GettingUp(cold, world.Tick) || ClipHolds(n, cold))
         {
             // A stagger outside a fight stops the movement while the stumble clip plays (Character::_startStumble), and getting up after a
             // knockout in or out of one (Task_GetUp), and while a clip with <c>disables movement</c> plays (a bow, a reload;
@@ -2272,7 +2344,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
             return true;
         }
 
-        if (cold.NavigationWaiting && n.PathCursor >= cold.Path.Length)
+        if (!cold.DirectMotion.Active && cold.NavigationWaiting && n.PathCursor >= cold.Path.Length)
         {
             n.Velocity = Vector3.Zero;
             cold.AgentSpeed = 0;
@@ -2307,7 +2379,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
 
         // In water the steering's caller scales it by the water state (x0.75 / 0.5 / 0.4 in states 1-3, FUN_14065dba0; docs/game/combat.md
         // "Fight steering").
-        if (s.Water > 0) v *= s.Water switch { 1 => 0.75f, 2 => 0.5f, _ => 0.4f };
+        if (s.Water > 0) v *= WadeFactor(s.Water);
 
         // Then it cuts the velocity to the top speed (the animation's max speed, FUN_14065ffa0), after the race's combat move speed mult: a race
         // whose mult is over 1 chases no faster than it runs (#1584).
@@ -2585,7 +2657,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// The speed and way a walker moves at: a fighter's ramped steering speed, a near follower's desired speed, else the nav agent's velocity; then
     /// its facing.
     /// </summary>
-    static void Drive(ReadOnlySpan<CharacterHot> prev, in CharacterHot p, ref CharacterHot n, CharacterCold cold, ref StepState s)
+    static void Drive(ReadOnlySpan<CharacterHot> prev, in CharacterHot p, ref CharacterHot n, CharacterCold cold, ref StepState s, Vector2 velocity)
     {
         // A path is followed by the nav agent, whose speed moves toward the wanted one at its race's acceleration (PathAcceleration); a
         // fighter goes at its steering speed, which ramps by 15 / s up to its top speed and is kept between ticks (CharacterCold.SteerSpeed),
@@ -2603,7 +2675,6 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         {
             // The agent's velocity vector moves toward the wanted one (path direction x wanted speed) by at most acceleration x dt
             // (FUN_140147ca0), so a turn costs the speed the change of direction takes; the facing is the path direction, not the velocity's.
-            var velocity = new Vector2(p.Velocity.X, p.Velocity.Z);
             var gap = s.Dir * s.Desired - velocity;
             float change = gap.Length(), most = PathAcceleration(cold) * s.Dt;
             velocity = change <= most ? s.Dir * s.Desired : velocity + gap * (most / change);
@@ -2681,7 +2752,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         var step = (drive + push.Sum * SeparationStrength) * dt + outOf;
         var shove = s.Closing || seated ? Vector2.Zero : Contact(world, i, cold, ref push, at + step, walker);
         step += shove;
-        if (cold.NavigationWaiting && cold.Path.Length > 0)
+        if (!cold.DirectMotion.Active && cold.NavigationWaiting && cold.Path.Length > 0)
         {
             var end = new Vector2(cold.Path[^1].X - p.Position.X, cold.Path[^1].Z - p.Position.Z);
             if (n.PathCursor >= cold.Path.Length) step = Vector2.Zero;
@@ -2713,6 +2784,12 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
 
         if (step == Vector2.Zero) return;
 
+        if (cold.DirectMotion.Active)
+        {
+            PlaceDirect(world, i, p, ref n, cold, ref s, step);
+            return;
+        }
+
         if (CrossesWall(walk, p.Position, step))
         {
             if (!OffTheWall(walk, p.Position, n, cold, ref s, ref step, dt))
@@ -2725,6 +2802,24 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         }
 
         Place(world, i, p, ref n, cold, ref s, x, y, z, stands);
+    }
+
+    /// <summary>
+    /// Caps the combined movement and separation step, sweeps it against walls and places the body on its floor.
+    /// </summary>
+    static void PlaceDirect(World world, int i, in CharacterHot previous, ref CharacterHot next, CharacterCold cold, ref StepState state, Vector2 step)
+    {
+        float cap = DirectSpeedLimit(next, cold) * state.Dt;
+        float length = step.Length();
+        if (length > cap) step *= cap / length;
+
+        var walk = world.Walkability;
+        var from = previous.Position;
+        step = walk.Slide(from, step, CutClearance);
+        float x = from.X + step.X, z = from.Z + step.Y;
+        if (!walk.TryStand(x, z, from.Y, out float y)) return;
+
+        Place(world, i, previous, ref next, cold, ref state, x, walk.GroundHeight(x, z, y), z, true);
     }
 
     /// <summary>

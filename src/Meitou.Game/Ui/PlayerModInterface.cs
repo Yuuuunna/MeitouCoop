@@ -1,5 +1,6 @@
 using Meitou.Data.Ui;
 using Meitou.Modding;
+using Meitou.Simulation;
 using Meitou.Simulation.Editing;
 
 namespace Meitou.Game.Ui;
@@ -88,6 +89,22 @@ sealed class PlayerModInterface(PlayerInterface player) : IModInterfaceHost
     /// Opens a mod's window.
     /// </summary>
     public bool OpenWindow(string screen) => player.ModWindows.Open(screen);
+
+    /// <summary>
+    /// Starts a preview in the named mod window.
+    /// </summary>
+    public bool PreviewTechnique(string screen, string image, CharacterId actor, string technique) =>
+        player.ModWindows.Preview.Start(screen, image, actor, technique);
+
+    /// <summary>
+    /// Reads the current preview state for the named mod window.
+    /// </summary>
+    public ModAnimationState AnimationPreviewState(string screen) => player.ModWindows.Preview.State(screen);
+
+    /// <summary>
+    /// Clears the preview if owned by the named window.
+    /// </summary>
+    public void ClearAnimationPreview(string screen) => player.ModWindows.Preview.Clear(screen);
 
     /// <summary>
     /// Sends the selection to open a container.

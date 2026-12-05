@@ -123,17 +123,35 @@ public sealed partial class DialogueSystem
         var table = world.Characters;
         if (!table.TryResolveNext(recruit, out int slot) || table.Cold(slot) is not { IsPlayer: false } npc
             || !table.TryResolveNext(payer, out int actor) || table.Cold(actor) is not { IsPlayer: true } talker
-            || !Awake(table, actor) || !Talkable(table, slot) || !InTalkRange(world, slot, actor)
-            || UniqueCharacters.IsUnique(_data.Db.Find(npc.RecordId))) return false;
-        bool hostile = _data.Relations.IsHostile(npc.Faction, talker.Faction);
-        if (!contextualRecruit && (hostile || !Recruitable(world, _data, slot))) return false;
-        if (hostile && npc.NpcClass is FundamentalType.LawEnforcement or FundamentalType.Military) return false;
+            || !Awake(table, actor) || !Talkable(table, slot) || !InTalkRange(world, slot, actor)) return false;
+        if (!contextualRecruit && (_data.Relations.IsHostile(npc.Faction, talker.Faction)
+            || UniqueCharacters.IsUnique(_data.Db.Find(npc.RecordId)) || !Recruitable(world, _data, slot))) return false;
+
         var context = Context(world, new Conversation { Player = payer, Npc = recruit, Event = 0 });
         if (world.Players.RequiresExplicitControl && (context.Actor is not { } owner || !world.Players.CanControl(owner, payer))) return false;
         if (!CanManage(world, context) || !CanSpend(world, context) || Funds(world, context) is not { } funds || funds.Money < fee) return false;
         if (!JoinPlayer(world, context, slot, talker)) return false;
         funds.Money -= fee;
         return true;
+    }
+
+    /// <summary>
+    /// Checks a consensual recruitment into the specified squad without creating a replacement squad or changing the roster.
+    /// </summary>
+    internal Action? PrepareNegotiatedRecruit(World world, PlayerId issuer, CharacterId recruit, CharacterId payer, int squadId)
+    {
+        var table = world.Characters;
+        if (!table.TryResolveNext(recruit, out int slot) || table.Cold(slot) is not { IsPlayer: false, IsImprisoned: false, SlaveState: not 1 } npc ||
+            !table.TryResolveNext(payer, out int actor) || table.Cold(actor) is not { IsPlayer: true } talker ||
+            !Awake(table, actor) || !Talkable(table, slot) || !InTalkRange(world, slot, actor)) return null;
+
+        bool coop = world.Players.RequiresExplicitControl;
+        if (coop && (!world.Players.CanControl(issuer, payer) || world.Players.KnownControl(npc.Entity) is not null ||
+            world.Players.Find(issuer)?.HasPermission(talker.Faction, FactionPermission.ManageFaction) != true)) return null;
+        if (world.Squads.Find(squadId) is not { Dead: false } squad || squad.Faction != talker.Faction || coop && !squad.PlayerManaged ||
+            squad.Members.Count >= _data.Bodies.MaxSquadSize || PlayerHeads(world, talker.Faction) >= _data.Bodies.MaxFactionSize) return null;
+
+        return () => Join(world, _data, slot, squad, coop ? issuer : null);
     }
 
     /// <summary>
@@ -225,7 +243,10 @@ public sealed partial class DialogueSystem
         world.Saved?.Leave(mc);
         if (world.Squads.Find(mc.SquadId) is not { } old) return;
         old.Members.Remove(me);
-        if (old.Leader == me) old.Leader = SquadRegistry.Successor(old.Members, world.Characters);
+        if (old.Backup == me) old.Backup = CharacterId.None;
+        if (old.Leader != me) return;
+        old.Leader = SquadRegistry.Successor(old.Members, world.Characters);
+        if (Cold(world, old.Leader) is { } successor) successor.Role = (int)SquadRole.Leader;
     }
 
     /// <summary>

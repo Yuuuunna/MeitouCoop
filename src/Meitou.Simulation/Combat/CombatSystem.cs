@@ -381,6 +381,11 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         _projectiles.Hash(ref hasher);
         _turretManning.Hash(ref hasher);
         _modMoves?.Hash(ref hasher);
+        if (_initiativeWaitCap is { } cap)
+        {
+            hasher.Add(0x494E4341);
+            hasher.Add(cap);
+        }
     }
 
     /// <summary>
@@ -873,6 +878,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         if (cold.InCombat) s.ListEpoch++;
 
         s.TaskSlot = -1;
+        s.InitiativeWait = 0;
         EndFight(table, slot);
     }
 
@@ -913,10 +919,12 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     {
         Sync(world.Characters);
         Array.Copy(_read, _write, world.Characters.HighWater);
+        _scheduledTick = world.Tick;
         _zones.Copy(world.Characters.HighWater);
         _projectiles.Fly(world, this);
         TickTurrets(world);
         _index.Build(_read, world.Characters, world.Grid);
+        IndexManualSwings(world);
     }
 
     /// <summary>
@@ -939,6 +947,8 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
             if (t < 0 || t >= prev.Length || !prev[t].Alive || prev[t].Generation != s.TargetGeneration) continue;
 
             var cold = table.Cold(i)!;
+            if (cold.DirectMotion.Active) continue;
+
             var from = new Vector2(prev[i].Position.X, prev[i].Position.Z);
             var to = new Vector2(prev[t].Position.X, prev[t].Position.Z);
             var delta = to - from;

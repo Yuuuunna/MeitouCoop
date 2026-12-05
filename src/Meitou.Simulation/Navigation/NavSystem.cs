@@ -560,16 +560,36 @@ public sealed class NavSystem : IDisposable
     public IReadOnlyCollection<ZoneCoordinate> TrackedZones => _service.TrackedZones;
     public long Incarnation => _service.Incarnation;
 
+    /// <summary>
+    /// Adds loaded and outstanding zones to a caller-owned buffer.
+    /// </summary>
+    internal void AddTrackedZones(HashSet<ZoneCoordinate> zones) => _service.AddTrackedZones(zones);
+
+    /// <summary>
+    /// True when navigation has work ready for the serialized publisher.
+    /// </summary>
+    public bool HasPrepared
+    {
+        get
+        {
+            if (_service.HasPrepared) return true;
+
+            lock (_routeResultGate) return _preparedRoute is { } ready && ready.Revision == _routeRevision;
+        }
+    }
+
     public bool KeepAt(System.Numerics.Vector3 position) => _service.KeepAt(position);
     public IReadOnlySet<ZoneCoordinate> CommitPrepared()
     {
-        var changed = _service.CommitPrepared().ToHashSet();
+        var changed = _service.CommitPrepared();
         lock (_routeResultGate)
         {
             if (_preparedRoute is { } ready && ready.Revision == _routeRevision)
             {
                 Walkability.Coarse.SetPlayerObstacles(ready.Obstacles);
-                changed.UnionWith(_routeChanges);
+                var combined = changed as HashSet<ZoneCoordinate> ?? new HashSet<ZoneCoordinate>(changed);
+                combined.UnionWith(_routeChanges);
+                changed = combined;
                 _routeChanges.Clear();
                 _preparedRoute = null;
             }
@@ -636,8 +656,7 @@ public sealed class NavSystem : IDisposable
     {
         var mesh = Walkability.World;
         long revision = Runtime.Revision;
-        if (_gateInput is not null && ReferenceEquals(_gateInputWorld, mesh) && _gateInputRevision == revision && _gateInputEditRevision == _levels.EditRevision)
-            return _gateInput;
+        if (_gateInput is { } input && GateInputsMatch(mesh, revision)) return input;
         float footprint = GateFootprint;
         _gateInputEditRevision = _levels.EditRevision;
         _gateInputWorld = mesh;
@@ -651,4 +670,16 @@ public sealed class NavSystem : IDisposable
             }
         });
     }
+
+    /// <summary>
+    /// True while an applied gate build still describes the mesh and building overlays.
+    /// </summary>
+    internal bool IsCurrentGateInput(object? applied) => _gateInput is { } input && ReferenceEquals(input.Identity, applied)
+        && GateInputsMatch(Walkability.World, Runtime.Revision);
+
+    /// <summary>
+    /// Checks the sources that define gate connectivity without capturing any geometry.
+    /// </summary>
+    bool GateInputsMatch(NavWorld mesh, long revision) => ReferenceEquals(_gateInputWorld, mesh)
+        && _gateInputRevision == revision && _gateInputEditRevision == _levels.EditRevision;
 }

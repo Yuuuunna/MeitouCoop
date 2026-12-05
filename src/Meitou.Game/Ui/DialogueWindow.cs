@@ -170,7 +170,12 @@ sealed class DialogueWindow(PlayerInterface player)
     IReadOnlyList<string> Choices(ConversationView talk)
     {
         var replies = ModReplies(talk);
-        return replies.Count == 0 ? talk.Choices : [.. talk.Choices, .. replies.Select(r => r.Text)];
+        if (replies.Count == 0) return talk.Choices;
+        int leave = talk.LeaveChoiceIndex;
+        if (leave < 0) return [.. talk.Choices, .. replies.Select(reply => reply.Text)];
+
+        return [.. talk.Choices.Take(leave), .. replies.Where(reply => reply.BeforeLeave).Select(reply => reply.Text),
+            .. talk.Choices.Skip(leave), .. replies.Where(reply => !reply.BeforeLeave).Select(reply => reply.Text)];
     }
 
     /// <summary>
@@ -199,14 +204,25 @@ sealed class DialogueWindow(PlayerInterface player)
         if (index < 0 || player.Session.CurrentSnapshot.Conversation is not { } current
             || current.SessionId != talk.SessionId || current.ChoiceRevision != talk.ChoiceRevision) return;
 
-        if (index < talk.Choices.Count)
+        var replies = ModReplies(talk);
+        int leave = talk.LeaveChoiceIndex;
+        int inserted = leave < 0 ? 0 : replies.Count(reply => reply.BeforeLeave);
+        if (inserted > 0 && index >= leave && index - leave < inserted)
         {
-            player.Say(new DialogueChoice(index) { Tick = player.Session.CommandTick, SessionId = talk.SessionId, ChoiceRevision = talk.ChoiceRevision });
+            replies.Where(reply => reply.BeforeLeave).ElementAt(index - leave).Press();
             return;
         }
 
-        var replies = ModReplies(talk);
-        if (index - talk.Choices.Count < replies.Count) replies[index - talk.Choices.Count].Press();
+        int nativeIndex = inserted > 0 && index >= leave ? index - inserted : index;
+        if (nativeIndex < talk.Choices.Count)
+        {
+            player.Say(new DialogueChoice(nativeIndex)
+            { Tick = player.Session.CommandTick, SessionId = talk.SessionId, ChoiceRevision = talk.ChoiceRevision });
+            return;
+        }
+
+        var trailing = inserted == 0 ? replies : replies.Where(reply => !reply.BeforeLeave);
+        trailing.ElementAtOrDefault(nativeIndex - talk.Choices.Count)?.Press();
     }
 
     /// <summary>

@@ -87,7 +87,7 @@ internal sealed class NavBuildQueue<T>(Func<T, ZoneCoordinate> zoneOf) : IDispos
 
         var ranking = new Ranking([], []);
         var table = world.Characters;
-        for (int i = 0; i < table.HighWater; i++)
+        foreach (int i in table.PlayerSlots)
         {
             ref readonly var n = ref table.Previous[i];
             if (!n.Alive || table.Cold(i) is not { IsPlayer: true } cold) continue;

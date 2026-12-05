@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Meitou.Content;
 using Meitou.Data;
@@ -31,10 +29,7 @@ internal sealed class OnlineLobby(GameInstall install, GameDatabase database) : 
         var watch = Stopwatch.StartNew();
         var (profile, hello) = await OnlineBootstrap.PrepareConnectionAsync(install, address, device: true, Token).ConfigureAwait(false);
         LogStep("discovery and content check", watch);
-        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{profile.Host.ToLowerInvariant()}:{profile.Port}/{profile.Account}")));
-        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meitou", "connections");
-        Directory.CreateDirectory(folder);
-        _journal = Path.Combine(folder, key + ".creation.json");
+        _journal = OnlineBootstrap.DeviceJournalPath(profile) + ".creation.json";
         _journalLock = new FileStream(_journal + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         LogStep("client compatibility check", watch);
 
@@ -42,11 +37,14 @@ internal sealed class OnlineLobby(GameInstall install, GameDatabase database) : 
             new(profile.Account, profile.Token), new WorldViewCodec(database), Token, deviceIdentity: true).ConfigureAwait(false);
         LogStep("authentication", watch);
 
-        await PrepareAdmissionAsync(_connection, _journal).ConfigureAwait(false);
+        await PrepareAdmissionAsync(_connection, _journal, profile).ConfigureAwait(false);
         LogStep("admission preparation", watch);
     }
 
-    internal async Task PrepareAdmissionAsync(RemoteGameSession authenticated, string journalPath)
+    /// <summary>
+    /// Resumes an assigned role or a pending creation before asking the server for its allowed starts.
+    /// </summary>
+    internal async Task PrepareAdmissionAsync(RemoteGameSession authenticated, string journalPath, ServerConnectionProfile? profile = null)
     {
         _connection = authenticated;
         _journal = journalPath;
@@ -55,8 +53,7 @@ internal sealed class OnlineLobby(GameInstall install, GameDatabase database) : 
         { await EnterAsync(role).ConfigureAwait(false); return; }
         if (File.Exists(_journal))
         {
-            Request = JsonSerializer.Deserialize<PlayerCreationRequest>(await File.ReadAllBytesAsync(_journal, Token).ConfigureAwait(false))
-                ?? throw new InvalidDataException("Invalid saved creation request.");
+            Request = await OnlineBootstrap.ReadCreationRequestAsync(_journal, profile, Token).ConfigureAwait(false);
             var recovered = await OnlineBootstrap.LookupUntilSettledAsync(_connection, Request.Id, Token).ConfigureAwait(false);
             if (recovered.Outcome == CreationOutcome.Committed) { await EnterAsync(recovered.Receipt!.Roles[0]).ConfigureAwait(false); return; }
             if (recovered.Outcome != CreationOutcome.Unknown) throw Failure(recovered);

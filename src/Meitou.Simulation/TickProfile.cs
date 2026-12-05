@@ -135,6 +135,11 @@ public sealed class TickProfile
     }
 
     /// <summary>
+    /// Adds a timed section independently of the current phase and its parts.
+    /// </summary>
+    internal void Span(string name, long start) => Add(name, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+
+    /// <summary>
     /// The time since the last lap goes to <paramref name="phase"/> and, given one, to <paramref name="system"/>.
     /// </summary>
     internal void Lap(int phase, int system = -1)

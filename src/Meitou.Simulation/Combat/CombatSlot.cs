@@ -30,6 +30,46 @@ public struct CombatSlot
     public int AttackTech;
 
     /// <summary>
+    /// Whether the current swing is controlled by a mod.
+    /// </summary>
+    internal bool ManualSwing;
+
+    /// <summary>
+    /// The only character a scoped manual swing may hit, without changing the fighter's engagement target.
+    /// </summary>
+    public CharacterId? ManualSwingTarget { get; internal set; }
+
+    /// <summary>
+    /// Whether the manual swing advances only to its held windup pose.
+    /// </summary>
+    internal bool ManualWindup;
+
+    /// <summary>
+    /// Whether the current reaction is controlled by a mod.
+    /// </summary>
+    internal bool ManualReaction;
+
+    /// <summary>
+    /// Weapon selection override: 0 automatic, 1 melee, 2 ranged.
+    /// </summary>
+    internal byte ManualWeapon;
+
+    /// <summary>
+    /// First tick of the current consecutive initiative wait, plus one, or zero when clear.
+    /// </summary>
+    internal int InitiativeWait;
+
+    /// <summary>
+    /// Target of the current initiative wait.
+    /// </summary>
+    internal CharacterId InitiativeTarget;
+
+    /// <summary>
+    /// The sequence cancelled by the manual API, for effects already queued in this tick.
+    /// </summary>
+    internal int ManualCancelledSequence;
+
+    /// <summary>
     /// The tick the attack started, its length in ticks, and the tick after which a new action may start.
     /// </summary>
     public int AttackStart, AttackTicks, AttackEnd;
@@ -327,6 +367,8 @@ public struct CombatSlot
         h.Add(BlockTimerTick);
         h.Add(SlotsCleared);
 
+        HashManual(ref h);
+
         // The ranged controller goes in only once it has been used, so worlds without crossbows hash as they did before it existed.
         if (!RangedUsed) return;
         h.Add(Ranged);
@@ -340,6 +382,37 @@ public struct CombatSlot
         h.Add(ClearTime);
         h.Add(ShotTick);
         if (LoadedKind is not null) h.Add(Rng.StableHash(LoadedKind.StringId));   // only from a list, so base-game crossbows hash as before
+    }
+
+    /// <summary>
+    /// Hashes the manual controller only when it has state.
+    /// </summary>
+    readonly void HashManual(ref StateHasher hash)
+    {
+        if (ManualSwing && AttackTech >= 0)
+        {
+            hash.Add(0x4D535747);
+            if (ManualSwingTarget is { } target)
+            {
+                hash.Add(0x4D535754);
+                hash.Add(target);
+            }
+        }
+        if (ManualWindup && AttackTech >= 0) hash.Add(0x4D574E44);
+        if (ManualReaction && ReactTech >= 0) hash.Add(0x4D524541);
+        if (ManualWeapon != 0)
+        {
+            hash.Add(0x4D57504E);
+            hash.Add(ManualWeapon);
+        }
+
+        if (InitiativeWait != 0)
+        {
+            hash.Add(0x494E4957);
+            hash.Add(InitiativeWait);
+            hash.Add(InitiativeTarget.Slot);
+            hash.Add(InitiativeTarget.Generation);
+        }
     }
 
     /// <summary>

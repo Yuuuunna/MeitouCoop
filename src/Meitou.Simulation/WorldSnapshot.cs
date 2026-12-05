@@ -26,6 +26,11 @@ public readonly record struct AnimationLayer(string Name, float Time, float Weig
     /// The animation library index of the record playing it (-1: none; see <see cref="Length"/>).
     /// </summary>
     public int Definition { get; init; } = -1;
+
+    /// <summary>
+    /// Separates consecutive instances of the same swing when interpolating local snapshots.
+    /// </summary>
+    internal int SwingSequence { get; init; }
 }
 
 /// <summary>
@@ -277,6 +282,10 @@ public sealed record InventoryItemView(int Index, string Record, string Name, st
     float Weight, float Quality)
 {
     /// <summary>
+    /// Host-issued reference for the stack's intrinsic state in an owned character inventory.
+    /// </summary>
+    public ulong ReferenceStamp { get; init; }
+    /// <summary>
     /// The item's material record (<c>material sid</c>; "" none), which picks its icon.
     /// </summary>
     public string Material { get; init; } = "";
@@ -441,6 +450,11 @@ public sealed record CharacterSnapshot
     /// character has none yet (draw <see cref="Yaw"/>).
     /// </summary>
     public float DrawYaw { get; internal set; } = float.NaN;
+
+    /// <summary>
+    /// Whether to mask lower-body bones from melee attack layers.
+    /// </summary>
+    public bool UpperBodyTechniques { get; internal set; }
     /// <summary>
     /// The owner faction (a position in the world's faction list; -1 none), for debug markers.
     /// </summary>

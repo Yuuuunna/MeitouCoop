@@ -10,6 +10,7 @@
   <ItemGroup>
     <Using Include="Meitou.Localisation" />
     <Using Include="CoreMathSharp" />
+    <InternalsVisibleTo Include="Meitou.Runtime" />
   </ItemGroup>
 
   <ItemGroup>

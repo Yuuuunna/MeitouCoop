@@ -219,6 +219,8 @@ public sealed partial class MyGuiScreenHost
         foreach (var (combo, alpha, enabled) in _comboFades.Shown(id, _openCombo)) b.OpenCombos[combo] = (alpha, enabled);
         if (_grab is { } g && g.Screen == id) b.States[g.Control] = "pushed";
 
+        if (_pressedButton is { } held && held.Screen == id) b.States[held.Widget] = "pushed";
+
         _lastBindings[id] = b;
     }
 
@@ -227,6 +229,7 @@ public sealed partial class MyGuiScreenHost
     /// </summary>
     void ForgetWidgets(string id)
     {
+        if (_pressedButton?.Screen == id) _pressedButton = null;
         if (_grab?.Screen == id) _grab = null;
         if (_legacy?.Screen == id) _legacy = null;
         if (_windowGrab?.Screen == id) _windowGrab = null;
@@ -236,6 +239,12 @@ public sealed partial class MyGuiScreenHost
 
         _lastBindings.Remove(id);
     }
+
+    /// <summary>
+    /// Whether the held button is still under the pointer.
+    /// </summary>
+    bool ButtonUnderPointer((string Screen, string Widget) held, Vector2 p) =>
+        Pick(p) is { } hit && hit.Id == held.Screen && hit.Control.Name == held.Widget;
 
     // ---- pointer
 

@@ -14,7 +14,13 @@ sealed partial class InteriorView(GameHost host)
     /// <summary>
     /// The value behind <see cref="ViewedFloor"/> (0..3 for vanilla buildings; wider when an open or followed building reaches below 0 or above 3).
     /// </summary>
-    internal int ViewedFloorValue;
+    internal int ViewedFloorValue => host.Modding.Controls.Floor is { } floor
+        ? Math.Clamp(floor, _minFloor, _maxFloor) : _nativeFloor;
+
+    /// <summary>
+    /// The native floor selection restored when a mod releases the cut.
+    /// </summary>
+    int _nativeFloor;
     /// <summary>
     /// The lowest floor the view can show this frame: at most 0, the lowest bottom floor among the viewed, furnished, held-open and followed
     /// buildings.
@@ -116,7 +122,7 @@ sealed partial class InteriorView(GameHost host)
     internal int ViewedFloor
     {
         get => ViewedFloorValue;
-        set => ViewedFloorValue = Math.Clamp(value, _minFloor, _maxFloor);
+        set => _nativeFloor = Math.Clamp(value, _minFloor, _maxFloor);
     }
 
     /// <summary>
@@ -140,7 +146,7 @@ sealed partial class InteriorView(GameHost host)
     /// <summary>
     /// The game's floor_up / floor_down (PageUp / PageDown): one floor up or down, clamped to the active floor bounds.
     /// </summary>
-    internal void StepFloor(int step) => ViewedFloor = ViewedFloorValue + step;
+    internal void StepFloor(int step) => ViewedFloor = _nativeFloor + step;
 
     /// <summary>
     /// Every frame: each non-destroyed building that holds a player character (its indoor hull contains the character) is put in the interior view at
@@ -212,7 +218,7 @@ sealed partial class InteriorView(GameHost host)
     /// </summary>
     void ShowViewedFloor()
     {
-        ViewedFloorValue = Math.Clamp(ViewedFloorValue, _minFloor, _maxFloor);
+        _nativeFloor = Math.Clamp(_nativeFloor, _minFloor, _maxFloor);
         foreach (var room in _viewed) InteriorFloors[room.PlacementId] = Math.Max(ViewedFloorValue, room.BottomFloor);
         foreach (var room in _furnished) InteriorFloors[room.PlacementId] = Math.Max(ViewedFloorValue, room.BottomFloor);
     }

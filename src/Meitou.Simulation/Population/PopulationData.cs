@@ -455,6 +455,11 @@ public sealed class PopulationData
     int[] _siteFactions = [];
 
     /// <summary>
+    /// Changes when a placed town takes a new faction through a town override.
+    /// </summary>
+    internal long SiteFactionRevision { get; private set; }
+
+    /// <summary>
     /// Puts <paramref name="replacement"/> in the town's place, or the town's own record back (null): the original's <c>FUN_1409fe7a0</c>, whose town
     /// then reads everything from it and takes its <c>faction</c> when it names one (docs/game/factions-squads-towns.md "Town overrides").
     /// </summary>
@@ -462,7 +467,13 @@ public sealed class PopulationData
     {
         var s = Sites[site];
         s.Replace(replacement);
-        if (site < _siteFactions.Length) _siteFactions[site] = s.Town.Faction is { } fid ? FactionIndex(fid) : -1;
+        if (site >= _siteFactions.Length) return;
+
+        int faction = s.Town.Faction is { } fid ? FactionIndex(fid) : -1;
+        if (_siteFactions[site] == faction) return;
+
+        _siteFactions[site] = faction;
+        SiteFactionRevision++;
     }
 
     /// <summary>

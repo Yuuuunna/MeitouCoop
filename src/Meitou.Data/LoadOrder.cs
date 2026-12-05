@@ -35,10 +35,13 @@ public sealed class LoadOrder
     /// </summary>
     public static LoadOrder BaseGame(GameInstall install)
     {
-        var order = FromInstall(install);
-        order.Entries.RemoveAll(e => !BaseFiles.Contains(e.Name));
-        order.Issues.Clear();
-        order.Language = GameLanguage.English;
+        var order = new LoadOrder();
+        foreach (var name in BaseFiles)
+        {
+            var path = Path.Combine(install.DataDirectory, name);
+            if (File.Exists(path)) order.Entries.Add(new LoadOrderEntry(name, path));
+        }
+
         return order;
     }
 
@@ -58,14 +61,7 @@ public sealed class LoadOrder
     /// </summary>
     static LoadOrder FromInstallFiles(GameInstall install)
     {
-        var order = new LoadOrder();
-        foreach (var name in BaseFiles)
-        {
-            var path = Path.Combine(install.DataDirectory, name);
-            if (File.Exists(path))
-                order.Entries.Add(new LoadOrderEntry(name, path));
-        }
-
+        var order = BaseGame(install);
         var modsCfg = ModList.ModsCfgPath(install);
         if (ModList.NoMods || !File.Exists(modsCfg))
             return order;

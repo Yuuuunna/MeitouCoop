@@ -84,6 +84,10 @@ internal sealed class NavMeshService : IDisposable
     readonly object _gate = new();
     readonly Dictionary<ZoneCoordinate, RequestState> _failed = [];
     readonly HashSet<ZoneCoordinate> _dirty = [], _removed = [];
+    /// <summary>
+    /// Loaded meshes to withdraw at the next deferred commit and completed builds ready to publish.
+    /// </summary>
+    readonly HashSet<ZoneCoordinate> _withdrawals = [], _prepared = [];
     readonly HashSet<Vector3> _keepRequests = [];
     readonly Dictionary<Vector3, long> _keepChecked = [];
     long _generation, _incarnation, _publication;
@@ -181,6 +185,7 @@ internal sealed class NavMeshService : IDisposable
             {
                 request.Generation = checked(++_generation);
                 request.Result = null;
+                _prepared.Remove(zone);
                 if (request.Prepared.Task.IsCompleted)
                     request.Prepared = Completion();
                 Queue(request);
@@ -190,6 +195,7 @@ internal sealed class NavMeshService : IDisposable
             else
                 return Task.FromCanceled<NavZoneReady>(new CancellationToken(true));
             _dirty.Add(zone);
+            if (_deferred && Walkability.World.Contains(zone)) _withdrawals.Add(zone);
             return request.Published.Task;
         }
     }
@@ -247,10 +253,12 @@ internal sealed class NavMeshService : IDisposable
             {
                 if (_pending.Remove(zone, out var request))
                     Cancel(request);
+                _prepared.Remove(zone);
                 _failed.Remove(zone);
                 _fresh.Remove(zone);
                 _removed.Add(zone);
                 _dirty.Remove(zone);
+                _withdrawals.Remove(zone);
             }
         }
 
@@ -317,6 +325,7 @@ internal sealed class NavMeshService : IDisposable
                         if (!Current(attempt))
                             continue;
                         attempt.Request.Result = result;
+                        _prepared.Add(attempt.Request.Zone);
                         attempt.Request.Prepared.TrySetResult(new(attempt.Request.Zone, result.Origin, result.Milliseconds, result.Mesh.PolygonCount));
                     }
 
@@ -331,6 +340,7 @@ internal sealed class NavMeshService : IDisposable
                         if (!Current(attempt))
                             continue;
                         _pending.Remove(attempt.Request.Zone);
+                        _prepared.Remove(attempt.Request.Zone);
                         _failed[attempt.Request.Zone] = attempt.Request;
                         attempt.Request.Prepared.TrySetException(error);
                         attempt.Request.Published.TrySetException(error);
@@ -418,6 +428,19 @@ internal sealed class NavMeshService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Adds the zones owned by this builder without allocating a tracking snapshot.
+    /// </summary>
+    internal void AddTrackedZones(HashSet<ZoneCoordinate> zones)
+    {
+        lock (_gate)
+        {
+            zones.UnionWith(_full.Keys);
+            zones.UnionWith(_pending.Keys);
+            zones.UnionWith(_failed.Keys);
+        }
+    }
+
     public bool IsReady(ZoneCoordinate zone)
     {
         lock (_gate)
@@ -467,6 +490,7 @@ internal sealed class NavMeshService : IDisposable
             foreach (var request in _pending.Values)
                 Cancel(request);
             _pending.Clear();
+            _prepared.Clear();
             _failed.Clear();
             _fresh.Clear();
             _keepRequests.Clear();
@@ -489,41 +513,62 @@ internal sealed class NavMeshService : IDisposable
     {
         lock (_gate)
         {
-            if (_disposed || expectedIncarnation != _incarnation || !IsReady(WorldLayout.ZoneOf(at.X, at.Z)) || _keepChecked.GetValueOrDefault(at, -1) == _publication)
+            if (_disposed || expectedIncarnation != _incarnation || !IsReady(WorldLayout.ZoneOf(at.X, at.Z)))
                 return false;
-            _keepRequests.Add(at);
+            if (_keepChecked.GetValueOrDefault(at, -1) == _publication || !_keepRequests.Add(at))
+                return false;
         }
 
         return _deferred || CommitPrepared().Count > 0;
     }
 
     /// <summary>
+    /// True when a boundary can publish geometry changes or resolve new standing positions.
+    /// </summary>
+    internal bool HasPrepared
+    {
+        get
+        {
+            lock (_gate) return HasPreparedLocked();
+        }
+    }
+
+    /// <summary>
+    /// Inspects the ready queues while their lock is held.
+    /// </summary>
+    bool HasPreparedLocked() => _keptDirty || _keepRequests.Count != 0 || _prepared.Count != 0
+        || _removed.Count != 0 || _withdrawals.Count != 0;
+
+    /// <summary>
     /// Only this method changes published meshes, including unloads and kept-region expansion.
     /// </summary>
     public IReadOnlySet<ZoneCoordinate> CommitPrepared()
     {
-        var changed = new HashSet<ZoneCoordinate>();
-        var completed = new List<(RequestState Request, NavBuildResult Result)>();
+        HashSet<ZoneCoordinate> changed;
+        List<(RequestState Request, NavBuildResult Result)> completed;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var world = Walkability.World;
-            foreach (var zone in _removed.Concat(_deferred ? _dirty : []).Distinct())
-            {
-                if (world.Contains(zone))
-                {
-                    world = world.Without(zone);
-                    changed.Add(zone);
-                }
+            if (!HasPreparedLocked()) return System.Collections.Frozen.FrozenSet<ZoneCoordinate>.Empty;
 
+            changed = [];
+            completed = [];
+            var world = Walkability.World;
+            _withdrawals.UnionWith(_removed);
+            foreach (var zone in _withdrawals)
+            {
+                if (world.Contains(zone)) changed.Add(zone);
                 _keptDirty |= _full.Remove(zone);
                 _live.Remove(zone);
                 _standing.Remove(zone);
             }
 
+            if (changed.Count > 0) world = world.WithoutZones(changed);
+            _withdrawals.Clear();
             _removed.Clear();
-            foreach (var request in _pending.Values.Where(r => r.Result is not null).OrderBy(r => r.Zone.X).ThenBy(r => r.Zone.Y).ToArray())
+            foreach (var zone in _prepared.OrderBy(static z => z.X).ThenBy(static z => z.Y))
             {
+                var request = _pending[zone];
                 var result = request.Result!;
                 _full[request.Zone] = result.Mesh;
                 _keptDirty = true;
@@ -532,6 +577,7 @@ internal sealed class NavMeshService : IDisposable
                 _pending.Remove(request.Zone);
                 completed.Add((request, result));
             }
+            _prepared.Clear();
 
             if (_keptDirty && _keepRequests.Count > 0)
             {

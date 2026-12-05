@@ -191,10 +191,17 @@ public sealed class CameraRig
     public CameraLeash Leash { get; } = new();
 
     /// <summary>
+    /// Whether an active local mod camera owns strategy input.
+    /// </summary>
+    internal bool SuppressStrategyInput { get; set; }
+
+    /// <summary>
     /// One simulation tick of <paramref name="dt"/> seconds; the leash pulls the camera back before the tick's state is kept.
     /// </summary>
     public void Update(float dt, ActionState actions)
     {
+        if (SuppressStrategyInput) return;
+
         bool cut = false;
         if (actions.Pressed(InputAction.ToggleFreeCamera))
         {

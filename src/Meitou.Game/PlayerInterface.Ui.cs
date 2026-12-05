@@ -1197,6 +1197,17 @@ sealed partial class PlayerInterface
     #region Clicks and actions
 
     /// <summary>
+    /// Whether a mod overlay currently accepts native references.
+    /// </summary>
+    internal bool HasNativeDrop => _uiHost.HasNativeDrop;
+
+    /// <summary>
+    /// Offers a native window's read-only reference to the overlay drop target.
+    /// </summary>
+    internal bool DropNative(Vector2 point, UiNativeReference reference) => UiVisible && !FaithfulScreens.HasModal &&
+        _uiHost.DropNative(point, reference);
+
+    /// <summary>
     /// The squad bar member last clicked, for the double click (-1 for none).
     /// </summary>
     int _lastMemberClick = -1;
@@ -1225,6 +1236,7 @@ sealed partial class PlayerInterface
         var controls = ArrangeUi();
         if (ModScreenPointerDown(p, MouseButton.Left)) return true;
         if (InventoryWindows.InventoryPointerDown(p)) return true;
+        StatsWindow.CaptureReference(p);
         if (ItemsWindow.PointerDown(p)) return true;
         if (WorldMap.MapPointerDown(p, MouseButton.Left)) return true;
         if (SquadWindows.SquadPointerDown(p)) return true;
