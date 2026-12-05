@@ -855,6 +855,7 @@ public sealed class AnimationSystem(
         return new CombatView(technique, progress, slot.HitTick, slot.HitHeavy, slot.HitBehind, part, slot.StumbleClip, slot.StumbleStart)
         {
             ProgressRate = progressRate,
+            WindupEnd = slot.ManualWindup && slot.AttackTech >= 0 ? combat.WindupTicks(slot) / (float)slot.AttackTicks : null,
             Reloading = reloading,
             SwingSequence = slot.ManualSwing && slot.AttackTech >= 0 ? slot.AttackSeq : 0,
         };
@@ -1854,9 +1855,9 @@ public sealed class AnimationSystem(
             layer.Length = length;
             bool synched = d.Synchs && d.MoveSpeed != 0;
             layer.BlendSpeed = dt > 0 ? step / dt : BlendStep(d, RateOf(layer.Definition, d.PlaySpeed), layer.Target > 0, a.Rate, speed);
-            layer.PlaybackLoops = d.Loop || synched || IsStrafe(d);
-            layer.PlaybackEnd = length * 0.999f;
             bool drivesTechnique = layer.Definition == technique && layer.SwingSequence == fight.SwingSequence;
+            layer.PlaybackLoops = (!drivesTechnique || !fight.WindupEnd.HasValue) && (d.Loop || synched || IsStrafe(d));
+            layer.PlaybackEnd = length * (drivesTechnique ? fight.WindupEnd ?? 0.999f : 0.999f);
             // A replaced swing keeps playing its recovery as it fades, but no longer drives movement.
             bool recovering = !drivesTechnique && fight.SwingSequence != 0 && layer.SwingSequence != 0;
             layer.PlaybackPredictable = layer.Definition != lift && !drivesTechnique;
@@ -1875,7 +1876,7 @@ public sealed class AnimationSystem(
                 layer.PlaybackRate = fight.ProgressRate * length;
             }
             if (layer.Definition == lift) layer.Time = liftTime;
-            else if (drivesTechnique) layer.Time = fight.Progress * length;   // the combat system's timing: the blow lands at its frame
+            else if (drivesTechnique) layer.Time = MathF.Min(fight.Progress, fight.WindupEnd ?? 1) * length;
             else if (recovering) layer.Time += dt * layer.PlaybackRate;
             // held at the start while getting up blends out of a ragdoll
             else if (layer.Definition == a.Action) layer.Time = MathF.Max(a.ActionTime, 0);
@@ -2478,6 +2479,11 @@ public readonly record struct CombatView(
     /// No technique, no hit, no hit reaction.
     /// </summary>
     public float ProgressRate { get; init; } = float.NaN;
+
+    /// <summary>
+    /// The normalized clip endpoint while holding a windup, or null for normal playback.
+    /// </summary>
+    internal float? WindupEnd { get; init; }
 
     /// <summary>
     /// Whether the active pose is a ranged reload.
