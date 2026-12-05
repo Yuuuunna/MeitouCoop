@@ -27,6 +27,8 @@ Mod API: [modding](../modding.md#terrain-patches). Heightmap units: [terrain](..
   a save does not count as a change.
 - A load publishes the save's patches before its navmesh stage, so the zones round the player are built on its ground; a failed load
   publishes the old world's again.
+- **Observed** (`WorldCheckpointCoordinator`, `ModTerrain`): on dedicated checkpoint restore, mod save readers and world-ready callbacks
+  sample the candidate's patches. The live terrain layer switches to the candidate only after world replacement succeeds.
 
 ## Followers
 

@@ -2358,6 +2358,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         "Squad size multiplier" or "Global population multiplier" or "Town raid events: size" or "Town raid events: frequency" or
         "Fast zone hopping" or "Turret gunners turn" or "Animals pick up items" or "Fast speed" or "Fastest speed" or "Town attacks frequency" or "Dismemberment" or "Auto save" or "Auto save time (minutes)" or
         "Interior lamps" or "Attackers per target" or "Harpoon limit" or "Late dodges and blocks" or
+        "Formation drag" or "Advanced squad formations" or
         "Squads keep their people" or "Fights far away" or "Healing far away" or "Wild squads stay" or
         "Towns keep their schedule" or "Production far away" or "Guards spare their own" or "Decapitation" or
         "Advanced ragdolls" or "luckyren Mode" or "Dropped items kept" or "Raids as written" or "Weak punch reach" or "Bench facing"

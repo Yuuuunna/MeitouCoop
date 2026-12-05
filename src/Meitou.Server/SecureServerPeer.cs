@@ -142,6 +142,7 @@ public sealed class SecureServerPeer
                 var componentCharacters = new Dictionary<CharacterId, ulong>();
                 var retainedEvents = new PendingPresentationEvents(_codec);
                 (IReadOnlyList<GameStatePublication> Batches, LatencyTraceEvent Trace, ulong Events, int Index)? pendingCritical = null;
+                LatencyTraceEvent? pendingTerrain = null;
                 LatencyTraceEvent bulkTrace = default;
                 int bulkTotalBytes = 0;
                 transport.StateSendObserved = (payload, released) =>
@@ -151,7 +152,7 @@ public sealed class SecureServerPeer
                             released ? LatencyStage.MotionWriteComplete : LatencyStage.MotionWriteStarted);
                 };
                 var replicationGate = new SemaphoreSlim(1);
-                var bulkQueue = new Queue<(byte[] Bytes, WireMessage? Business, Guid Query, ulong Publication, ulong Tick, LatencyTraceEvent Trace)>();
+                var bulkQueue = new Queue<(byte[] Bytes, WireMessage? Business, Guid Query, ulong Publication, ulong Tick, LatencyTraceEvent Trace, bool MoreTerrain)>();
                 WireMessage? activeBusiness = null;
                 Guid activeBusinessQuery = default;
                 int queuedBulkBytes = 0;
@@ -351,6 +352,8 @@ public sealed class SecureServerPeer
                                 return;
                             if (ready.Session != sessionEpoch || ready.View != viewEpoch || ready.Publication != baselinePublication)
                                 throw new InvalidDataException("Invalid view readiness.");
+                            if (pendingTerrain is not null)
+                                throw new InvalidDataException("View readiness preceded the final terrain transfer.");
                             if (viewActive)
                                 return; // Duplicate Ready cannot enqueue repeated owner checks.
                             bool activated = await _loop.InvokeAsync(() => source.Authority.CanRetainPublishedView(session.Connection, baselinePublication) && (source.Authority.GetPhase(session.Connection) == AdmissionPhase.Active || source.Authority.ActivateAfterView(session.Connection, baselinePublication)), stop.Token).ConfigureAwait(false);
@@ -542,11 +545,12 @@ public sealed class SecureServerPeer
                     }
                 }
 
-                void QueueBulk(byte[] bytes, WireMessage? business, Guid query, ulong publication, ulong tick, LatencyTraceEvent trace)
+                void QueueBulk(byte[] bytes, WireMessage? business, Guid query, ulong publication, ulong tick, LatencyTraceEvent trace,
+                    bool moreTerrain = false)
                 {
                     if (bytes.Length == 0 || bytes.Length > BulkTransferSender.MaximumTransferBytes || bulkQueue.Count >= 8 || (bulkSender?.Active == true && bytes.Length + (long)queuedBulkBytes > 256 * 1024) || bulkTotalBytes + (long)queuedBulkBytes + bytes.Length > BulkTransferSender.MaximumTransferBytes)
                         throw new IOException("Bounded shared bulk response queue is full; accepted durable operations can be recovered by request identity.");
-                    bulkQueue.Enqueue((bytes, business, query, publication, tick, trace));
+                    bulkQueue.Enqueue((bytes, business, query, publication, tick, trace, moreTerrain));
                     queuedBulkBytes += bytes.Length;
                     StartNextBulk();
                 }
@@ -573,7 +577,7 @@ public sealed class SecureServerPeer
                     {
                         LatencyTrace.Emit(LatencyTrace.Sink, work.Trace with { Stage = LatencyStage.PublicationSendQueued });
                         transport.SendControl(GameViewProtocol.Manifest(manifest));
-                        transport.SendControl(GameViewProtocol.Epoch(WireMessage.ViewCommit, sessionEpoch, viewEpoch, work.Publication));
+                        transport.SendControl(GameViewProtocol.Commit(sessionEpoch, viewEpoch, work.Publication, work.MoreTerrain));
                     }
                 }
 
@@ -607,6 +611,7 @@ public sealed class SecureServerPeer
                     begunView = viewEpoch;
                     viewInitialized = false;
                     pendingCritical = null;
+                    pendingTerrain = null;
                     retainedEvents.Reset();
                     source.Authority.ReleasePublishedView(session.Connection, pinnedAuthorizationPublication);
                     pinnedAuthorizationPublication = 0;
@@ -658,6 +663,30 @@ public sealed class SecureServerPeer
                     ReleaseCompletedPin();
                 }
 
+                async Task FlushTerrain()
+                {
+                    if (pendingTerrain is not { } trace || bulkSender?.Active == true || bulkQueue.Count != 0)
+                        return;
+
+                    bool retain = await _loop.InvokeAsync(() => _sessions.IsCurrent(session)
+                        && source.Authority.CanRetainPublishedView(session.Connection, trace.Publication), stop.Token).ConfigureAwait(false);
+                    if (!retain)
+                    {
+                        publisher = null;
+                        viewActive = false;
+                        viewEpoch = checked(viewEpoch + 1);
+                        BeginView();
+                        return;
+                    }
+
+                    var encodingPublisher = publisher ?? throw new InvalidOperationException("Missing terrain publisher.");
+                    var publication = await Task.Run(encodingPublisher.ContinueTerrain, stop.Token).ConfigureAwait(false);
+                    if (!publication.MoreTerrain) pendingTerrain = null;
+
+                    QueueBulk(GameViewProtocol.Pack(publication.Frames), null, default, trace.Publication,
+                        checked((ulong)trace.Tick), trace, publication.MoreTerrain);
+                }
+
                 async Task Publish()
                 {
                     try
@@ -673,6 +702,7 @@ public sealed class SecureServerPeer
                                 if (bulkSender?.Active == true)
                                     await PumpAuthorizedBulk().ConfigureAwait(false);
                                 await FlushCritical().ConfigureAwait(false);
+                                await FlushTerrain().ConfigureAwait(false);
                                 var captureNow = Stopwatch.GetElapsedTime(captureOrigin);
                                 bool componentsDue = captureNow >= nextComponents;
                                 if (componentsDue)
@@ -848,7 +878,9 @@ public sealed class SecureServerPeer
                                         }
 
                                         pinnedAuthorizationPublication = baselinePublication;
-                                        QueueBulk(GameViewProtocol.Pack(publication.Frames), null, default, capturedView.Publication, checked((ulong)capturedView.Snapshot.Tick), publicationTrace);
+                                        if (publication.MoreTerrain) pendingTerrain = publicationTrace;
+                                        QueueBulk(GameViewProtocol.Pack(publication.Frames), null, default, capturedView.Publication,
+                                            checked((ulong)capturedView.Snapshot.Tick), publicationTrace, publication.MoreTerrain);
                                         if (publication.Baseline)
                                             retainedEvents.Admit(capturedView.Events.HighWater);
                                         if (publication.Baseline)

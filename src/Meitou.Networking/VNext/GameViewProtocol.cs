@@ -23,6 +23,28 @@ public static class GameViewProtocol
         return result;
     }
 
+    /// <summary>
+    /// Commits one bulk transfer, with a trailing marker when the same publication has more terrain batches.
+    /// </summary>
+    public static WireFrame Commit(ulong session, ulong view, ulong publication, bool moreTerrain)
+    {
+        var frame = Epoch(WireMessage.ViewCommit, session, view, publication);
+        if (!moreTerrain) return frame;
+
+        byte[] bytes = [.. frame.Payload.Span, 1];
+        return new(WireMessage.ViewCommit, bytes);
+    }
+
+    /// <summary>
+    /// Reads the view stamp and whether the client should wait for another transfer before acknowledging readiness.
+    /// </summary>
+    internal static (ulong Session, ulong View, ulong Publication, bool MoreTerrain) ReadCommit(WireFrame frame)
+    {
+        bool moreTerrain = frame.Payload.Length == 25 && frame.Payload.Span[24] == 1;
+        var (session, view, publication) = ReadEpoch(moreTerrain ? frame with { Payload = frame.Payload[..24] } : frame);
+        return (session, view, publication, moreTerrain);
+    }
+
     public static WireFrame Manifest(BulkTransferManifest manifest)
     {
         byte[] bytes = new byte[76];

@@ -1586,7 +1586,7 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   patch of that id; `Remove(id)` queues its removal. The world applies them at its next tick, or before the next frame while paused. `Ids`
   and `Find(id)` read the mod's patches in force; a loaded save brings its patches back, so a mod reads them rather than keeping a list.
   `ReadSamples` and `HeightAt` read the ground with every patch in force, `ReadBaseSamples` and `BaseHeightAt` as the world was made.
-  **Observed** (Coop source): dedicated worlds isolate their terrain layer (`TerrainSource.Layer`), persist `meitou-terrain.dat` in checkpoints, and replicate patches in order through keyed collection `1078` (lossless planar-predicted Brotli deltas with 500 ms coalescing on oversized dynamic sculpts) to remote clients' `TerrainEditLayer.Shared`.
+  Dedicated checkpoint callback and terrain layer behaviour is described in [terrain patches](game/terrain-patches.md#state-and-timing).
 - <a id="world-objects"></a>**World objects:** `AddWorldObjects(pick)` gives the nearest of the mod's objects along a pick's ray
   (`UiWorldObject(id, name, position, t) { Quick }`). For a right click's target and the pointer it competes with the game's own targets: its
   menu has the rows mods add through `AddMenuVerbs` for a `UiMenuTargetKind.ModObject` target (`Id`: the object's, `Record`: the mod's id),

@@ -90,7 +90,8 @@ public sealed class ModTerrain
     /// The raw samples of <paramref name="columns"/> × <paramref name="rows"/> heightmap points from (<paramref name="column0"/>,
     /// <paramref name="row0"/>), row-major, with every patch in force: the ground a new patch is shaped from. Points past the edge take the edge's.
     /// </summary>
-    public ushort[] ReadSamples(int column0, int row0, int columns, int rows) => Read(_host.Patched, column0, row0, columns, rows);
+    public ushort[] ReadSamples(int column0, int row0, int columns, int rows) =>
+        Read(_host.Patched, column0, row0, columns, rows, _host.PreparedPatches?.Invoke());
 
     /// <summary>
     /// <see cref="ReadSamples"/> as the world was made, without any patch.
@@ -100,7 +101,11 @@ public sealed class ModTerrain
     /// <summary>
     /// The ground's height at world (<paramref name="x"/>, <paramref name="z"/>) with every patch in force (bilinear between the samples).
     /// </summary>
-    public float HeightAt(float x, float z) => _host.Patched.HeightAt(x, z);
+    public float HeightAt(float x, float z)
+    {
+        var map = _host.Patched;
+        return _host.PreparedPatches?.Invoke() is { } patches ? map.HeightAt(x, z, patches) : map.HeightAt(x, z);
+    }
 
     /// <summary>
     /// <see cref="HeightAt"/> as the world was made, without any patch.
@@ -110,13 +115,15 @@ public sealed class ModTerrain
     /// <summary>
     /// The window's samples, checked for size.
     /// </summary>
-    static ushort[] Read(TerrainHeightmap map, int column0, int row0, int columns, int rows)
+    static ushort[] Read(TerrainHeightmap map, int column0, int row0, int columns, int rows, TerrainPatches? patches = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(columns, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(columns, MaxSide);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxSide);
-        return map.ReadWindow(column0, row0, columns, rows).Raw;
+        return (patches is null
+            ? map.ReadWindow(column0, row0, columns, rows)
+            : map.ReadWindow(column0, row0, columns, rows, patches, step: 1)).Raw;
     }
 
     #endregion
@@ -142,6 +149,11 @@ sealed class ModTerrainHost : IDisposable
     /// The terrain edit layer read by <see cref="Patched"/>; defaults to <see cref="TerrainEditLayer.Shared"/> on the client.
     /// </summary>
     internal TerrainEditLayer Layer { get; set; } = TerrainEditLayer.Shared;
+
+    /// <summary>
+    /// The candidate world's patches during a scoped restore callback.
+    /// </summary>
+    internal Func<TerrainPatches?>? PreparedPatches { get; set; }
 
     /// <summary>
     /// The heightmap with the host's patches, once opened.

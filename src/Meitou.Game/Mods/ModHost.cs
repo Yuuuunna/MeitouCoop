@@ -132,6 +132,7 @@ public sealed class ModHost
     /// </summary>
     ModHost()
     {
+        _registry.Terrain.PreparedPatches = () => _preparingData.Value is null ? null : _scopedWorld.Value?.Terrain.Patches;
     }
 
     /// <summary>

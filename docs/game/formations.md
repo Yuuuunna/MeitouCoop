@@ -5,6 +5,8 @@ squad formations** (`UserConfig.SquadFormations`). Neither is in the original ga
 `World.SquadFormations` (copied on a world swap). Code: `Game/Formations` (input, figures, Squads tab controls), `Simulation/Movement/Formations`
 (layout maths). Ported from the Formations code mod (Meitou-Modding-Ecosystem/Formations); idea from the Meitou Discord.
 
+**Observed** (`SettingsMenu`, `ServerRuleValues`): in Coop, both Advanced rows are read-only and show the server's values in their hints.
+
 ## Formation drag
 
 With two or more characters selected, hold the right mouse button on open ground (nothing else took the press) and drag sideways: the dragged

@@ -42,6 +42,8 @@ static class ServerRuleValues
             "Attackers per target" => rules.AttackSlots ?? UserConfig.FaithfulAttackSlots,
             "Harpoon limit" => rules.HarpoonLimit,
             "Late dodges and blocks" => rules.LateDefences,
+            "Formation drag" => rules.FormationDrag,
+            "Advanced squad formations" => rules.SquadFormations,
             "Squads keep their people" => rules.KeepRoamers,
             "Fights far away" => rules.OffscreenFights,
             "Healing far away" => rules.OffscreenHealing,

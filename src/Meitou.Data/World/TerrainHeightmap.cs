@@ -220,7 +220,13 @@ public sealed class TerrainHeightmap : IDisposable
     /// sample from (<paramref name="column0"/>, <paramref name="row0"/>), reading each needed row once. Points past the
     /// heightmap's edge take the nearest edge sample.
     /// </summary>
-    public HeightWindow ReadWindow(int column0, int row0, int columns, int rows, int step = 1)
+    public HeightWindow ReadWindow(int column0, int row0, int columns, int rows, int step = 1) =>
+        ReadWindow(column0, row0, columns, rows, Patches, step);
+
+    /// <summary>
+    /// Reads a window with the given patches in place of the layer's current patches.
+    /// </summary>
+    public HeightWindow ReadWindow(int column0, int row0, int columns, int rows, TerrainPatches patches, int step)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(step, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(columns, 1);
@@ -228,7 +234,6 @@ public sealed class TerrainHeightmap : IDisposable
         var raw = new ushort[columns * rows];
         var bytes = new byte[Image.BytesPerRow];
         var row = new ushort[Size];
-        var patches = Patches;
         int lastRow = -1;
         for (int j = 0; j < rows; j++)
         {

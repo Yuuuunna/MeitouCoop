@@ -454,6 +454,11 @@ pieces before granting any joint collision pass. `ShacklesOff` and `Victory` fit
 require the [current engine build identity](networking.md), without changing protocol 21 framing. Scope and measurements are documented
 in [the interaction bandwidth increment](networking.md#crafting-and-interaction-increment).
 
+**Observed** (`TerrainPatchPublication`, `SecureServerPeer`, `RemoteGameSession`): terrain field 1078 charges changed entries and its ordered
+manifest to each transfer's 32 MiB expanded limit. Larger captures keep one authority stamp across successive bulk transfers. Intermediate
+`ViewCommit` payloads append a `01` byte to the usual epoch stamp. The final manifest commits the staged patches together, and the client
+acknowledges readiness after the final transfer. The terrain codec and save format are unchanged.
+
 **Observed** (`JsonComponentCompression`, schema encode/decode): ordinary JSON fields and keyed collection entries of at least 1 KiB use independent
 Brotli streams (quality 1, window 22) only when the complete envelope saves at least 128 bytes and 12.5%. The envelope is `00 4D 4A 43`,
 version byte `01`, exact uncompressed length (little-endian int32), then the stream; a field's existing presence byte remains outside it.

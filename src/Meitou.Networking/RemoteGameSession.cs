@@ -41,6 +41,10 @@ public sealed class RemoteGameSession : IAsyncDisposable
     BulkTransferReceiver? _bulk;
     StagedBulkTransfer? _staged;
     ulong _sessionEpoch, _viewEpoch, _commitPublication;
+    /// <summary>
+    /// Whether the current bulk commit is followed by another terrain transfer for the same publication.
+    /// </summary>
+    bool _commitMoreTerrain;
     bool _active;
     EntityId? _desiredEntry;
     PlayerViewRequest? _desiredObservation;
@@ -593,16 +597,17 @@ public sealed class RemoteGameSession : IAsyncDisposable
                             QueueTransportAck(GameViewProtocol.Epoch(WireMessage.BulkManifestAck, _sessionEpoch, _viewEpoch, manifest.Identity.BaselineId));
                             break;
                         case WireMessage.ViewCommit:
-                            var commit = GameViewProtocol.ReadEpoch(frame);
+                            var commit = GameViewProtocol.ReadCommit(frame);
                             CheckEpoch(commit.Session, commit.View);
                             _commitPublication = commit.Publication;
+                            _commitMoreTerrain = commit.MoreTerrain;
                             lock (_replicaGate)
                                 TryReady();
                             break;
                         case WireMessage.ViewActive:
                             var activation = GameViewProtocol.ReadEpoch(frame);
                             CheckEpoch(activation.Session, activation.View);
-                            if (_replica?.View is null || activation.Publication != _commitPublication)
+                            if (_replica?.View is null || activation.Publication != _commitPublication || _commitMoreTerrain)
                                 throw new InvalidDataException("Activation preceded baseline readiness.");
                             _active = true;
                             PublishReplica();
@@ -739,7 +744,8 @@ public sealed class RemoteGameSession : IAsyncDisposable
         // Publish atomically after checksum/commit validation; only initial/new views await Active.
         if (_active)
             PublishReplica();
-        QueueTransportAck(GameViewProtocol.Epoch(WireMessage.ViewReady, _sessionEpoch, _viewEpoch, _commitPublication));
+        if (!_commitMoreTerrain)
+            QueueTransportAck(GameViewProtocol.Epoch(WireMessage.ViewReady, _sessionEpoch, _viewEpoch, _commitPublication));
     }
 
     void PublishReplica()

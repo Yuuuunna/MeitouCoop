@@ -14,6 +14,10 @@ internal sealed class GameCollectionState
     internal byte[] ManifestDigest = [];
     internal CollectionManifest Manifest = new(false, false, []);
     /// <summary>
+    /// The terrain manifest already applied to the exposed snapshot.
+    /// </summary>
+    internal ulong AppliedTerrainRevision;
+    /// <summary>
     /// Current visual membership lets its manifest revision replace unbounded per-event deletion tombstones.
     /// </summary>
     internal IReadOnlySet<string> VisualKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -311,7 +315,6 @@ public sealed partial class GameStatePublisher
     /// </summary>
     readonly HashSet<string> _criticalVisualDirty = new(StringComparer.Ordinal);
     bool _criticalVisualMembershipDirty;
-    readonly Dictionary<string, (ulong Hash, byte[] Bytes, long SentAt)> _terrainPatchCache = new(StringComparer.Ordinal);
     sealed class EncodedCollection(CollectionManifest manifest, Dictionary<string, byte[]> items)
     {
         internal CollectionManifest Manifest = manifest;
@@ -323,11 +326,10 @@ public sealed partial class GameStatePublisher
         long total = 0;
         foreach (var schema in GameCollectionSchema.All)
         {
+            if (schema.Id == TerrainPatchPublication.Field) continue;
             if (onlyField is { } field && field != schema.Id) continue;
             _collections.TryGetValue(schema.Id, out var previousCollection);
-            var captured = schema.Id == 1078
-                ? CaptureTerrainPatches(view, previousCollection?.Items)
-                : schema.Capture(codec, view, previousCollection?.Items);
+            var captured = schema.Capture(codec, view, previousCollection?.Items);
             var current = captured.Items.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
             byte[]? encodedManifest = null;
             bool criticalVisuals = schema.Id == 1068 && onlyField == 1068;
@@ -373,62 +375,6 @@ public sealed partial class GameStatePublisher
     /// <summary>
     /// Membership equality does not depend on allocation identity.
     /// </summary>
-    (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items) CaptureTerrainPatches(
-        PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous)
-    {
-        var patches = view.Snapshot.TerrainPatches ?? TerrainPatches.Empty;
-        TerrainPatchCodec.Validate(patches);
-        var all = patches.All;
-        if (all.Count == 0)
-        {
-            _terrainPatchCache.Clear();
-            return (new(true, true, []), []);
-        }
-
-        long now = _timeProvider.GetTimestamp();
-        var activeIds = new HashSet<string>(all.Count, StringComparer.Ordinal);
-        var keys = new string[all.Count];
-        var entries = new (string Key, byte[] Value)[all.Count];
-        for (int i = 0; i < all.Count; i++)
-        {
-            var patch = all[i];
-            GameCollectionSchema.ValidateKey(patch.Id);
-            if (!activeIds.Add(patch.Id))
-                throw new InvalidDataException("Duplicate terrain patch id.");
-
-            ulong hash = patch.Hash;
-            byte[] encoded;
-            if (_terrainPatchCache.TryGetValue(patch.Id, out var cached) && cached.Hash == hash)
-            {
-                encoded = cached.Bytes;
-            }
-            else
-            {
-                byte[] fresh = TerrainPatchCodec.Encode(patch);
-                if (previous is not null && previous.TryGetValue(patch.Id, out var priorBytes)
-                    && fresh.Length > TerrainPatchCodec.LargePatchBytes
-                    && cached.Bytes is not null
-                    && _timeProvider.GetElapsedTime(cached.SentAt, now) < TerrainPatchCodec.LargePatchInterval)
-                {
-                    encoded = priorBytes;
-                }
-                else
-                {
-                    encoded = fresh;
-                    _terrainPatchCache[patch.Id] = (hash, fresh, now);
-                }
-            }
-
-            keys[i] = patch.Id;
-            entries[i] = (patch.Id, encoded);
-        }
-
-        foreach (string gone in _terrainPatchCache.Keys.Where(k => !activeIds.Contains(k)).ToArray())
-            _terrainPatchCache.Remove(gone);
-
-        return (new(true, true, keys), entries);
-    }
-
     static bool SameManifest(CollectionManifest value, CollectionManifest? previous) => previous is not null
         && value.Present == previous.Present && value.Enabled == previous.Enabled && value.Keys.SequenceEqual(previous.Keys);
 
@@ -505,9 +451,11 @@ public sealed partial class GameStateReplica
         else
         {
             var entry = GameCollectionSchema.ReadEntry(value);
+            bool terrain = field == TerrainPatchPublication.Field;
             // A newer manifest already withdrew this transient ID. Its global revision fences late bulk without keeping one tombstone per effect.
             if (field == 1068 && state.Revision >= revision && !state.VisualKeys.Contains(entry.Key)) return;
             if (field == 1069 && !ItemTagCollection.Accepts(state, entry.Key, revision)) return;
+            if (terrain && revision < state.Revision) return;
             state.Items.TryGetValue(entry.Key, out var old);
             if (old.Revision > revision)
                 return;
@@ -521,7 +469,9 @@ public sealed partial class GameStateReplica
 
             bool pendingVisual = field == 1068 && !state.VisualKeys.Contains(entry.Key);
             bool tagBucket = field == 1069 && ItemTagCollection.IsBucket(entry.Key);
-            if (field != 1068 && !tagBucket && LiveCollectionItems() >= 65536 && !state.Items.ContainsKey(entry.Key))
+            if (terrain && !state.Items.ContainsKey(entry.Key) && state.Items.Count >= 2 * GameCollectionSchema.MaximumKeys(field))
+                throw new InvalidDataException("Terrain staging exceeds collection bounds.");
+            if (field != 1068 && !terrain && !tagBucket && LiveCollectionItems() >= 65536 && !state.Items.ContainsKey(entry.Key))
                 throw new InvalidDataException("Keyed entry fence bound exceeded.");
             if (kind == 8 && entry.Value.Length != 0 || kind == 7 && entry.Value.Length == 0)
                 throw new InvalidDataException("Invalid keyed entry operation.");
@@ -538,10 +488,15 @@ public sealed partial class GameStateReplica
     }
 
     /// <summary>
-    /// Pending visual values do not consume the active-collection identity allowance; they have their own bounded staging ledger.
+    /// Visual and terrain entries staged ahead of their manifest have separate staging bounds.
     /// </summary>
-    int LiveCollectionItems() => _collections.Sum(pair => pair.Key == 1068 ? pair.Value.VisualKeys.Count / 2
-        : pair.Key == 1069 ? pair.Value.Items.Count - pair.Value.ItemTagBuckets : pair.Value.Items.Count);
+    int LiveCollectionItems() => _collections.Sum(pair => pair.Key switch
+    {
+        1068 => pair.Value.VisualKeys.Count / 2,
+        1069 => pair.Value.Items.Count - pair.Value.ItemTagBuckets,
+        TerrainPatchPublication.Field => pair.Value.Manifest.Keys.Count,
+        _ => pair.Value.Items.Count,
+    });
 
     /// <summary>
     /// A complete new manifest may activate staged entries, retire old live values or leave newer out-of-scope entries pending.
@@ -577,9 +532,24 @@ public sealed partial class GameStateReplica
         foreach (var schema in GameCollectionSchema.All)
             if (_collections.TryGetValue(schema.Id, out var state) && state.Revision != 0)
             {
+                bool terrain = schema.Id == TerrainPatchPublication.Field;
+                if (terrain && state.Revision <= state.AppliedTerrainRevision) continue;
                 if (requireComplete && state.Manifest.Keys.Any(k => !state.Items.TryGetValue(k, out var item) || item.Value is null))
                     throw new InvalidDataException("Incomplete keyed collection baseline.");
+                if (terrain && LiveCollectionItems() > 65536) throw new InvalidDataException("Keyed entry fence bound exceeded.");
                 _view = schema.Build(_view!, state);
+                if (terrain) CommitTerrainManifest(state);
             }
+    }
+
+    /// <summary>
+    /// Keeps the committed keys and any entries already staged for a later manifest.
+    /// </summary>
+    static void CommitTerrainManifest(GameCollectionState state)
+    {
+        var keys = state.Manifest.Keys.ToHashSet(StringComparer.Ordinal);
+        foreach (var pair in state.Items.Where(pair => pair.Value.Revision < state.Revision && !keys.Contains(pair.Key)).ToArray())
+            state.Items.Remove(pair.Key);
+        state.AppliedTerrainRevision = state.Revision;
     }
 }

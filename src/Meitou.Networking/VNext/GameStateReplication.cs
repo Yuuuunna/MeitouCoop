@@ -20,7 +20,11 @@ public sealed record GameStateMotionPublication(IReadOnlyList<GameMotionCapture>
 public sealed record GameStatePublication(ulong Sequence, bool Baseline, IReadOnlyList<byte[]> Frames)
 {
     public IReadOnlyDictionary<ushort, long> ComponentBytes { get; init; } = new Dictionary<ushort, long>();
-    public bool RequiresBulk => Baseline || Frames.Sum(f => (long)f.Length) > 64 * 1024;
+    public bool RequiresBulk => Baseline || MoreTerrain || Frames.Sum(f => (long)f.Length) > 64 * 1024;
+    /// <summary>
+    /// A subsequent bulk transfer will finish this publication's terrain before the view can be acknowledged.
+    /// </summary>
+    public bool MoreTerrain { get; init; }
     public IReadOnlyList<GameMotionCapture> Motion { get; init; } = [];
     public IReadOnlyList<(ulong Entity, uint Generation)> WithdrawnMotion { get; init; } = [];
 }
@@ -44,6 +48,16 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
     /// A monotonic clock, optionally supplied by a host that needs deterministic presentation scheduling.
     /// </summary>
     readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+
+    /// <summary>
+    /// Terrain batches use the same authority capture and authorization as the first bulk transfer.
+    /// </summary>
+    readonly TerrainPatchPublication _terrain = new();
+
+    /// <summary>
+    /// The publication clock and recipient for terrain continuations.
+    /// </summary>
+    PlayerWorldView? _terrainSource;
 
     /// <summary>
     /// Authority-owner copies of this recipient's observed ragdolls, independent of the worker's publication baseline.
@@ -92,6 +106,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
     public PlayerWorldView DetachForEncoding(PlayerWorldView view) => _ragdollCapture.Detach(codec, view);
     public GameStatePublication Capture(PlayerWorldView view, IReadOnlyDictionary<ulong, AnimationPlaybackState>? animations = null, IReadOnlySet<ulong>? destroyedEntities = null)
     {
+        if (_terrain.Pending) throw new InvalidOperationException("Finish the terrain publication before taking another bulk capture.");
         WorldViewCodec.Validate(view);
         view = ItemTagProjection.Capture(view);
         if (view.Snapshot.Characters.Count > 4096)
@@ -248,7 +263,49 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
             }
         }
 
-        records = records.OrderBy(r => r.Kind == 9 ? 0 : 1).ToList();
+        byte[]? emptyTerrain = baseline ? TerrainPatchPublication.Manifest([]) : null;
+        long terrainPlaceholder = emptyTerrain is null ? 0 : emptyTerrain.Length + 19L;
+        ReserveCaptured(terrainPlaceholder);
+        long wireBytes = stream.Length + sizeof(int) + terrainPlaceholder + records.Sum(record => 19L + record.Data.Length);
+        long terrainBudget = Math.Min(GameStateWire.MaximumBytes - capturedBytes, GameStateWire.MaximumBulkPayloadBytes - wireBytes);
+        _terrain.Begin(view.Snapshot.TerrainPatches);
+        _terrain.Append(terrainBudget, _timeProvider, (kind, field, value) => records.Add((kind, 0, 0, field, value)));
+        if (_terrain.Pending)
+        {
+            _terrainSource = view;
+            if (emptyTerrain is not null) records.Add((6, 0, 0, TerrainPatchPublication.Field, emptyTerrain));
+        }
+
+        return EncodePublication(revision, baseline, stream, writer, records.OrderBy(record => record.Kind == 9 ? 0 : 1).ToList()) with
+        {
+            Motion = captures.AsReadOnly(),
+            WithdrawnMotion = withdrawals.AsReadOnly(),
+        };
+    }
+
+    /// <summary>
+    /// Encodes the next terrain batch from the same authority capture. Call while the last bulk publication reports more terrain.
+    /// </summary>
+    public GameStatePublication ContinueTerrain()
+    {
+        var view = _terrainSource ?? throw new InvalidOperationException("There is no terrain publication to continue.");
+        ulong revision = checked(++_sequence);
+        using var stream = new BoundedBuffer(GameStateWire.MaximumBytes);
+        using var writer = new BinaryWriter(stream);
+        WritePublicationClock(writer, view);
+        var records = new List<(byte Kind, ulong Entity, uint Generation, ushort Field, byte[] Data)>();
+        _terrain.Append(GameStateWire.MaximumBulkPayloadBytes - stream.Length - sizeof(int), _timeProvider,
+            (kind, field, value) => records.Add((kind, 0, 0, field, value)));
+        if (!_terrain.Pending) _terrainSource = null;
+        return EncodePublication(revision, false, stream, writer, records);
+    }
+
+    /// <summary>
+    /// Serializes one bounded set of records into the bulk publication's frames.
+    /// </summary>
+    GameStatePublication EncodePublication(ulong revision, bool baseline, BoundedBuffer stream, BinaryWriter writer,
+        List<(byte Kind, ulong Entity, uint Generation, ushort Field, byte[] Data)> records)
+    {
         writer.Write(records.Count);
         foreach (var r in records)
         {
@@ -263,8 +320,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
             throw new InvalidDataException("Game publication exceeds bulk bound.");
         return new(revision, baseline, GameStateWire.Split(sessionEpoch, viewEpoch, revision, baseline, stream.ToArray()))
         {
-            Motion = captures.AsReadOnly(),
-            WithdrawnMotion = withdrawals.AsReadOnly(),
+            MoreTerrain = _terrain.Pending,
             ComponentBytes = records.GroupBy(r => r.Field).ToDictionary(g => g.Key, g => g.Sum(r => 19L + r.Data.Length))
         };
     }
@@ -608,6 +664,12 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
 internal static class GameStateWire
 {
     internal const int MaximumBytes = 32 * 1024 * 1024, FrameBytes = 4096, HeaderBytes = 76;
+
+    /// <summary>
+    /// Leaves room in a bulk transfer for every game frame header and the per-frame length prefix.
+    /// </summary>
+    internal const int MaximumBulkPayloadBytes = MaximumBytes
+        - ((MaximumBytes + FrameBytes - HeaderBytes - 1) / (FrameBytes - HeaderBytes)) * (HeaderBytes + sizeof(int));
     internal static IReadOnlyList<byte[]> Split(ulong session, ulong view, ulong sequence, bool baseline, byte[] payload, bool compress = false)
     {
         byte flags = (byte)(baseline ? 1 : 0);
@@ -826,7 +888,8 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
             if (_view is not null && (_view.World != world || _view.Player != player || _view.ConnectionGeneration != connection))
                 throw new InvalidDataException("Game recipient changed.");
             _view ??= new(world, player, connection, 0, hours, new(tick, []), [], []);
-            if (revision > _clockRevision)
+            // Terrain continuations keep their original authority stamp while the lifecycle lane can advance the clock.
+            if (revision > _clockRevision && publication >= _view.Publication)
             {
                 _view = _view with
                 {
