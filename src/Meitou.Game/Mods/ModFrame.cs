@@ -126,16 +126,61 @@ internal interface IModFrameHost
     /// Shows a local interface notice.
     /// </summary>
     void Notify(string text, bool error);
+    /// <summary>
+    /// Whether <paramref name="button"/> is physically held now.
+    /// </summary>
+    bool Held(MouseButton button) => false;
+    /// <summary>
+    /// The floor or terrain point a right click at <paramref name="pixel"/> sends the selection to.
+    /// </summary>
+    Vector3? MovePoint(Vector2 pixel) => null;
+    /// <summary>
+    /// Releases every view and camera hold owned by <paramref name="mod"/>.
+    /// </summary>
+    void ReleaseMod(string mod) { }
+    /// <summary>
+    /// The viewed floor (PageUp / PageDown).
+    /// </summary>
+    int ViewedFloor { get => 0; set { } }
+    /// <summary>
+    /// Buildings in the interior view by placement id, with the floor each shows.
+    /// </summary>
+    IReadOnlyDictionary<string, int> ShownFloors => EmptyShownFloors;
+    /// <summary>
+    /// The building whose indoor hull holds <paramref name="point"/>, or null outdoors.
+    /// </summary>
+    ModInterior? InteriorAt(Vector3 point) => null;
+    /// <summary>
+    /// Reads <paramref name="mod"/>'s surface-hiding hold.
+    /// </summary>
+    string? SurfaceHideOf(string mod) => null;
+    /// <summary>
+    /// Sets <paramref name="mod"/>'s surface-hiding hold.
+    /// </summary>
+    void SetSurfaceHide(string mod, string? building) { }
+    /// <summary>
+    /// Reads <paramref name="mod"/>'s strategy camera bounds.
+    /// </summary>
+    ModCameraBounds? CameraBoundsOf(string mod) => null;
+    /// <summary>
+    /// Sets <paramref name="mod"/>'s strategy camera bounds.
+    /// </summary>
+    void SetCameraBounds(string mod, ModCameraBounds? bounds) { }
+
+    /// <summary>
+    /// Shared empty floor dictionary for headless frame hosts.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, int> EmptyShownFloors = new Dictionary<string, int>();
 }
 
 /// <summary>
 /// What the host shows this frame, for a code mod's host-side code (docs/modding.md "Frame"): the snapshot on screen, the selection, the
-/// character under the pointer, the modifiers held, the game speed, the screen, the camera, the projection of world points, the open screens and
-/// the player's bindings, read when asked; and the interface's notice line. Given to <see cref="ModContext.AddFrame"/> callbacks once a frame
-/// and to key presses (<see cref="ModKeyContext.Frame"/>). Host thread only, valid during the call that got it: a tick may be in flight, so a
-/// mod must not touch the world, and keeps copies, not the frame.
+/// character under the pointer, the modifiers held, the game speed, the screen, the camera, the projection of world points, the open screens, the
+/// player's bindings, the interface's notice line, and per-mod interior view and strategy camera controls. Given to
+/// <see cref="ModContext.AddFrame"/> callbacks once a frame and to key presses (<see cref="ModKeyContext.Frame"/>). Host thread only, valid during
+/// the call that got it: a tick may be in flight, so a mod must not touch the world, and keeps copies, not the frame.
 /// </summary>
-public sealed class ModFrame
+public sealed partial class ModFrame
 {
     /// <summary>
     /// The host the reads come from.
@@ -326,4 +371,15 @@ public sealed class ModFrame
         _host.Notify(text, error);
     }
 
+    /// <summary>
+    /// Whether the mouse button <paramref name="button"/> is physically held now, also the right button of a drag a mod's ground press took
+    /// (which the interface took, so the game's own handlers and the camera never see it held).
+    /// </summary>
+    public bool Held(MouseButton button) => _host.Held(button);
+
+    /// <summary>
+    /// The floor or terrain point a right click at <paramref name="pixel"/> sends the selection to (as the game's move order picks it); null where the
+    /// ray meets neither, or without a camera.
+    /// </summary>
+    public Vector3? MovePoint(Vector2 pixel) => _host.MovePoint(pixel);
 }

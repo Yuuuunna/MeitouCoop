@@ -150,7 +150,10 @@ sealed class OrdersPanel(PlayerInterface player)
             if (job.Type == Data.Gameplay.Ai.TaskType.SlaveObedience && ObedienceJob < 0) ObedienceJob = i;
 
             string id = FormattableString.Invariant($"job:{lead.Id.Slot}:{lead.Id.Generation}:{lead.JobsRevision}:{i}");
-            if (!switchedOn && !Simulation.Production.PermaJobs.IgnoresSwitch(job.Type)) _dimmedJobs.Add(id);
+            bool animalStayClose = player.Session.IsRemote
+                ? player.Session.AuthorityRules?.AnimalStayCloseFix ?? true
+                : player.Session is Host.WorldSession local ? local.World.AnimalStayCloseFix : true;
+            if (!switchedOn && !Simulation.Production.PermaJobs.IgnoresSwitch(job.Type, animalStayClose)) _dimmedJobs.Add(id);
 
             jobs.Add(new(id, (i + 1).ToString(CultureInfo.InvariantCulture) + ": " + JobRowText(job)));
         }

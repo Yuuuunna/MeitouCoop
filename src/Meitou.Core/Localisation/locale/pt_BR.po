@@ -540,8 +540,9 @@ msgstr "Escolha as aparências originais do Kenshi ou os materiais do Meitou."
 msgid "Speed units"
 msgstr "Unidades de velocidade"
 
-msgid "The unit of the run speed in the character's information panel (the game: mph)."
-msgstr "Unidade de velocidade de corrida exibida no painel de informações do personagem (no jogo: milhas por hora)."
+#. machine-translated
+msgid "The unit of the run speed in the character's information panel, and with it of weapon ranges and bolt speeds: yards and ft/s with mph, metres and m/s with km/h (the game: mph, the weapons metric)."
+msgstr "Unidade de velocidade de corrida exibida no painel de informações do personagem e, com ela, do alcance das armas e da velocidade dos virotes: jardas e pés/s com mph, metros e m/s com km/h (no jogo: milhas por hora, armas no sistema métrico)."
 
 msgid "Damage floaters"
 msgstr "Indicadores flutuantes de dano"
@@ -1293,6 +1294,18 @@ msgstr "Telas de abertura"
 
 msgid "Faithful shows the game's logos at startup (Faithful UI); a key or a click skips each one. Meitou shows the menu as soon as the game has loaded."
 msgstr "O modo Faithful exibe os logotipos do jogo ao iniciar (interface Faithful); uma tecla ou um clique pula cada tela. O modo Meitou exibe o menu assim que o jogo termina de carregar."
+
+msgid "Mod loading screens"
+msgstr "Telas de carregamento de mods"
+
+msgid "Loading screens"
+msgstr "Telas de carregamento"
+
+msgid "Shows this mod's loading screen pictures on the Meitou loading screen (Interface setting Mod loading screens on Meitou)."
+msgstr "Exibe as imagens de carregamento deste mod na tela de carregamento do Meitou (configuração de interface Telas de carregamento de mods no modo Meitou)."
+
+msgid "Faithful shows only the game's loading screen pictures. Meitou also shows the pictures that enabled mods add (Meitou UI)."
+msgstr "O modo Faithful exibe apenas as imagens de carregamento do jogo. O modo Meitou também exibe as imagens que os mods ativados adicionam (interface Meitou)."
 
 msgid "Main menu scene transitions"
 msgstr "Transições de cena do menu principal"
@@ -2677,6 +2690,9 @@ msgstr "Mods: {1} de {2} carregados"
 msgid "No character selected"
 msgstr "Nenhum personagem selecionado"
 
+msgid "Needs a bench of tech level {1,num}"
+msgstr "Requer uma bancada de nível tecnológico {1,num}"
+
 msgid "Needs first aid"
 msgstr "Precisa de primeiros socorros"
 
@@ -2953,9 +2969,8 @@ msgstr "as superfícies brilhantes e molhadas de chuva do jogo refletem uma imag
 msgid "Traced sun shadows"
 msgstr "Sombras do sol traçadas"
 
-#. machine-translated
-msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel near the camera, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground; soft cascades take over further away (needs a GPU with ray tracing and Indirect light; off by default)"
-msgstr "as sombras do sol do jogo vêm de mapas em cascata, suaves ou serrilhadas conforme seus texels; o Meitou traça um raio até o sol a partir de cada pixel iluminado perto da câmera, suavizado pelo tamanho real do sol, igual em todo quadro: uma sombra é tão nítida quanto próxima de quem a projeta, os personagens se sombreiam com exatidão e a grama sombreia o chão; mais longe, cascatas suaves assumem (requer GPU com ray tracing e Luz indireta; desligado por padrão)"
+msgid "the game's sun shadows come from cascaded maps, soft or blocky by their texels; Meitou traces a ray to the sun from every lit pixel at every distance, softened by the sun's real size, the same every frame: a shadow is as sharp as it is close to its caster, characters shadow themselves exactly and grass shadows the ground (needs a GPU with ray tracing and Indirect light; off by default)"
+msgstr "as sombras do sol do jogo vêm de mapas em cascata, suaves ou serrilhadas conforme seus texels; o Meitou traça um raio até o sol a partir de cada pixel iluminado em qualquer distância, suavizado pelo tamanho real do sol, igual em todo quadro: uma sombra é tão nítida quanto próxima de quem a projeta, os personagens se sombreiam com exatidão e a grama sombreia o chão (requer GPU com ray tracing e Luz indireta; desligado por padrão)"
 
 msgid "Portrait and editor sun"
 msgstr "Sol do retrato e do editor"
@@ -3206,9 +3221,6 @@ msgstr "Efeitos de câmera na câmera de estratégia"
 msgid "Rock smoothing (tessellation)"
 msgstr "Suavização de rochas (tesselação)"
 
-msgid "Terrain outline refinement (tessellation)"
-msgstr "Refinamento do contorno do terreno (tesselação)"
-
 msgid "Sun shadows"
 msgstr "Sombras do sol"
 
@@ -3271,9 +3283,6 @@ msgstr "Ultra"
 
 msgid "Delete billboard cache"
 msgstr "Excluir cache de billboards"
-
-msgid "near, cascades far"
-msgstr "perto, cascatas longe"
 
 msgid "off while the HDR output is on"
 msgstr "desligado enquanto a saída HDR estiver ligada"
@@ -3701,8 +3710,8 @@ msgstr "Cascatas Faithful"
 msgid "Meitou cascades"
 msgstr "Cascatas Meitou"
 
-msgid "Traced near, cascades far"
-msgstr "Traçadas perto, cascatas longe"
+msgid "Traced (ray tracing)"
+msgstr "Traçadas (ray tracing)"
 
 msgid "Off (flat ambient)"
 msgstr "Desligado (ambiente plano)"
@@ -3964,9 +3973,8 @@ msgstr "Segmentos da malha da água: menos é mais barato, ondas distantes perde
 msgid "Size of the wave simulation: smaller is cheaper and coarser."
 msgstr "Tamanho da simulação de ondas: menor é mais barato e mais grosseiro."
 
-#. machine-translated
-msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced near and soft cascades further away (needs ray tracing and turns on global illumination)."
-msgstr "As cascatas do jogo, as cascatas suaves do Meitou até o horizonte, ou ray tracing perto e cascatas suaves mais longe (requer ray tracing e ativa a iluminação global)."
+msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced shadows (need ray tracing)."
+msgstr "As cascatas do jogo, as cascatas suaves do Meitou até o horizonte, ou sombras com ray tracing (requerem ray tracing)."
 
 msgid "Darkening in creases and under objects: screen-space (SSAO) or ground-truth (GTAO, more accurate)."
 msgstr "Escurecimento em dobras e sob objetos: em espaço de tela (SSAO) ou realista (GTAO, mais preciso)."
@@ -4082,9 +4090,6 @@ msgstr "Eleva o solo próximo em saliências e cristas reais que projetam sombra
 msgid "Round off the flat facets of rocks and cliffs up close."
 msgstr "Arredonda as faces planas de rochas e penhascos de perto."
 
-msgid "Smooth the outline of hills and crests against the sky."
-msgstr "Suaviza o contorno de colinas e cristas contra o céu."
-
 msgid "Use generated simpler meshes for distant characters."
 msgstr "Usa malhas simplificadas geradas para personagens distantes."
 
@@ -4160,9 +4165,8 @@ msgstr "Esmaece os relevos da superfície onde o sol apenas roça, para que o ch
 msgid "Glossy and wet surfaces mirror their surroundings instead of one sky picture."
 msgstr "Superfícies brilhantes e molhadas espelham o ambiente em vez de uma imagem do céu."
 
-#. machine-translated
-msgid "Ray-traced sun shadows near the camera, sharp at contact and soft with distance; soft cascades further away. Needs ray tracing."
-msgstr "Sombras do sol com ray tracing perto da câmera, nítidas no contato e suaves com a distância; cascatas suaves mais longe. Requer ray tracing."
+msgid "Ray-traced sun shadows: sharp at contact, soft with distance. Needs ray tracing."
+msgstr "Sombras do sol com ray tracing: nítidas no contato, suaves com a distância. Requer ray tracing."
 
 msgid "Light portraits and the character editor with a fixed warm sun and its shadows."
 msgstr "Ilumina os retratos e o editor de personagem com um sol quente fixo e suas sombras."
@@ -4275,12 +4279,11 @@ msgstr "Técnica de sombras do sol"
 msgid "Soft cascades"
 msgstr "Cascatas suaves"
 
-msgid "Ray traced + cascades"
-msgstr "Ray tracing + cascatas"
+msgid "Ray traced"
+msgstr "Ray tracing"
 
-#. machine-translated
-msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel near the camera, as sharp as the caster is close, grass shadows too, and soft cascades further away (needs ray tracing, turns on indirect light)."
-msgstr "Mapas em cascata suaves até o horizonte, ou um raio até o sol a partir de cada pixel perto da câmera, tão nítido quanto próximo de quem projeta, a grama também, e cascatas suaves mais longe (requer ray tracing, ativa a luz indireta)."
+msgid "Soft cascaded maps to the horizon, or a ray to the sun from every pixel: as sharp as the caster is close, grass shadows too (needs ray tracing)."
+msgstr "Mapas em cascata suaves até o horizonte, ou um raio até o sol a partir de cada pixel: tão nítido quanto próximo de quem projeta, a grama também (requer ray tracing)."
 
 msgid "Ambient occlusion technique"
 msgstr "Técnica de oclusão de ambiente"
@@ -4351,9 +4354,8 @@ msgstr "MetalFX temporal é o padrão em todos os níveis; as linhas espaciais s
 msgid ": technique"
 msgstr ": técnica"
 
-#. machine-translated
-msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced near the camera. The lamps' shadows are inside."
-msgstr "As sombras do sol: desligadas, as cascatas do jogo, ou as do Meitou, suaves até o horizonte ou com ray tracing perto da câmera. As sombras das lâmpadas estão aqui dentro."
+msgid "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced. The lamps' shadows are inside."
+msgstr "As sombras do sol: desligadas, as cascatas do jogo, ou as do Meitou, suaves até o horizonte ou com ray tracing. As sombras das lâmpadas estão aqui dentro."
 
 msgid "Frame generation"
 msgstr "Geração de quadros"
@@ -5070,12 +5072,12 @@ msgid "Faithful, as in the game: to talk or trade with a shopkeeper behind a cou
 msgstr "Faithful, como no jogo: para conversar ou negociar com um lojista atrás de um balcão, seu personagem muitas vezes contorna o balcão para ficar atrás dele. Meitou: os lojistas podem ser alcançados pelo lado do cliente no balcão."
 
 #. machine-translated
-msgid "its multipliers are now Squad XP in the Advanced settings (open it for each skill's own) and Show Squad XP"
-msgstr "seus multiplicadores agora são Squad XP nas configurações Avançadas (abra-o para ver o de cada habilidade) e Mostrar Squad XP"
+msgid "its multipliers are now Squad XP in the Advanced settings (open it for each skill's own)"
+msgstr "seus multiplicadores agora são Squad XP nas configurações Avançadas (abra-o para ver o de cada habilidade)"
 
 #. machine-translated
-msgid "its per-skill multipliers are now under Squad XP in the Advanced settings, and its XP label is Show Squad XP"
-msgstr "seus multiplicadores por habilidade agora estão em Squad XP nas configurações Avançadas, e seu indicador de XP é Mostrar Squad XP"
+msgid "its per-skill multipliers are now under Squad XP in the Advanced settings"
+msgstr "seus multiplicadores por habilidade agora estão em Squad XP nas configurações Avançadas"
 
 #. machine-translated
 msgid "How fast your characters and the rest of your faction learn: every skill and stat gain is multiplied by this (the game: 1x). 0 stops it. Click the number to type an exact value. A training dummy still stops at its level. Open it to give single skills their own multiplier."
@@ -5084,14 +5086,6 @@ msgstr "A velocidade com que seus personagens e o restante da sua facção apren
 #. machine-translated
 msgid "This skill's own multiplier for your faction, in place of Squad XP. At the far left (Squad XP) it follows Squad XP."
 msgstr "O multiplicador próprio desta habilidade para sua facção, no lugar do Squad XP. Na extrema esquerda (Squad XP), ele segue o Squad XP."
-
-#. machine-translated
-msgid "Show Squad XP"
-msgstr "Mostrar Squad XP"
-
-#. machine-translated
-msgid "Shows the Squad XP multiplier (\"XP x10\") at the top left of the screen during play."
-msgstr "Mostra o multiplicador de Squad XP (\"XP x10\") no canto superior esquerdo da tela durante o jogo."
 
 #. machine-translated
 msgid "STRENGTH"
@@ -7001,8 +6995,8 @@ msgid "Builders fetch all they need"
 msgstr "Construtores pegam tudo o que precisam"
 
 #. machine-translated
-msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
-msgstr "Um construtor que busca materiais num armazém pega tudo o que a construção ainda precisa deles e que cabe com ele. No jogo ele pega dois de cada vez, então vai e volta ao armazém a cada duas placas de ferro ou colheitas."
+msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
+msgstr "Um construtor que busca materiais num armazém pega tudo o que a construção ainda precisa deles e que cabe com ele, e entrega tudo de uma vez. No jogo ele pega dois de cada vez, então vai e volta ao armazém a cada duas placas de ferro ou colheitas."
 
 #. machine-translated
 msgid "Building window above the information panel"
@@ -7230,3 +7224,69 @@ msgstr "Preenche o monitor com o jogo."
 #. machine-translated
 msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
 msgstr "Muda o monitor para a resolução do próprio jogo (configurações de Exibição no jogo) em vez de uma janela sem borda. Use se sem borda não funcionar para você."
+
+#. machine-translated
+msgid "{1}yd"
+msgstr "{1}jd"
+
+#. machine-translated
+msgid "{1,num} yd"
+msgstr "{1,num} jd"
+
+#. machine-translated
+msgid "{1}ft/s"
+msgstr "{1}pés/s"
+
+msgid "Animal bodyguards keep following"
+msgstr "Animais guarda-costas continuam seguindo"
+
+msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
+msgstr "Um animal que você pôs como guarda-costas de alguém continua seguindo essa pessoa quando você desliga os trabalhos dele, como as pessoas fazem. No jogo ele para de seguir até que os trabalhos sejam ligados de novo."
+
+msgid "Talk past ambient speech"
+msgstr "Falar apesar de falas ambientes"
+
+msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
+msgstr "Você pode falar com alguém mesmo enquanto outra pessoa por perto está dizendo uma fala para ela. No jogo, clicar em Falar não faz nada até quem está falando terminar."
+
+msgid "Steady slave hunger"
+msgstr "Fome estável de escravos"
+
+msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
+msgstr "Personagens alimentados pelo jogo, como escravos com 100 de fome e prisioneiros com 200, permanecem nesse nível em vez de cair logo abaixo e voltar a cada tick. No jogo, o estado de um escravo pisca entre Faminto e Com fome ou Ferido."
+
+msgid "Formation drag"
+msgstr "Arrastar formação"
+
+msgid "Advanced squad formations"
+msgstr "Formações avançadas de esquadrão"
+
+msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
+msgstr "Segure o botão direito do mouse em terreno aberto com dois ou mais personagens selecionados e arraste: eles se alinham ao longo da linha que você traça, mais afastados quanto mais você arrasta, e se viram para a frente ao chegar. Um clique esquerdo antes de soltar cancela. Cada esquadrão mantém esse espaçamento enquanto segue seu líder, também depois de carregar. Um clique direito simples continua sendo um movimento, como no jogo."
+
+msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
+msgstr "Cada quadro de esquadrão da aba Esquadrões ganha uma lista de formação (linha, bloco, círculo, cunha ou coluna) e uma caixa que põe o líder sozinho à frente, para o arraste desse esquadrão e enquanto ele segue seu líder, no lugar da formação única que a aba IA define para todos. Requer Arrastar formação. Desligado, todo esquadrão é arrastado em linha."
+
+msgid "FORMATION: {1}"
+msgstr "FORMAÇÃO: {1}"
+
+msgid "LINE"
+msgstr "LINHA"
+
+msgid "BOX"
+msgstr "BLOCO"
+
+msgid "CIRCLE"
+msgstr "CÍRCULO"
+
+msgid "WEDGE"
+msgstr "CUNHA"
+
+msgid "COLUMN"
+msgstr "COLUNA"
+
+msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
+msgstr "Formação deste esquadrão ao arrastar com o botão direito e enquanto segue seu líder. Clique para escolher."
+
+msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
+msgstr "Líder à frente: quando o esquadrão segue seu líder, o líder anda sozinho à frente e a formação o segue atrás."

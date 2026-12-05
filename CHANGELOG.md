@@ -3,6 +3,61 @@
 What changed in each release, newest first. The release workflow copies the section of the version it builds into the GitHub release
 notes and refuses to release a version without one: add a `## vX.Y.Z` section with one `- ` line per change before running it.
 
+## v0.26.3
+
+- Code mods can read where and why a bounty was cleared or a pending crime ended.
+- Code mods can observe the outcome of a hostile campaign against a player town.
+- Code mods: told of bounty payments made at a desk or cage (#1989)
+- Characters with no blood to spare (strength -100) no longer die at once: blood loss and starvation kill only past the limit, as in the original (#1937)
+- A character carried by a squadmate no longer gains Athletics XP, even after it comes round on the shoulder (#1940)
+- Code mods: a status of their own in the character panel's status box, for a character the game shows no status for (#1941)
+- Rock smoothing (Ultra) works again, now with sculpted relief on rocks and steep cliffsides (#1939)
+- Wall and gate lines close on the wall end they snap to instead of leaving a gap; a leftover too short for a piece gets the shortest one (#1942)
+- The jobs list names the carrying-out jobs of Throw out of town and home (Throwing out, Intruder out) instead of their internal names (#1943)
+- Medics put their weapon away once they reach their patient instead of treating with a blade in hand (#1946)
+- Player towns can reach levels 2 and 3 (for dialogue and raids): wall gates count as gates, walls not as houses, unfinished buildings count (#1945)
+- The world map shows a player town's marker by its level (Village, Outpost, Town) at every zoom, as the original does (#1945)
+- Code mods' character panel lines use the stats lines' label and value columns instead of cutting the label at a third of the row
+- The HUD stats panel scrolls like the original's once its lines pass the bottom (bar, arrows, wheel), so mod lines below the stats show
+- Code mods: character panel lines take a text size (`TextScale`, 0.5 to 3); smaller text may go below the HUD's minimum, to 8 pixels
+- Big player bases no longer go dark at night when the camera is over them: a crowded lamp grid leaves out its farthest lamps, not all
+
+## v0.26.2
+
+- Residents staying home at ruins with camp furniture (such as Hub squatters) no longer loop back and forth on outer pieces (#1936)
+- Emissive lamps without vertex tangents (such as Spotlight and Gas Lamp) glow properly again
+
+## v0.26.1
+
+- Slavers no longer loop dropping and picking up woken shackled escaped slaves (#1933)
+- Slave and prisoner hunger stops at its free-food floor instead of flickering Starving (Steady slave hunger, Fixes option) (#1931)
+- Gate and town guards keep their posts across idle gaps and save loads (#1929)
+- Cage and disposal finders check the host building's ownership, so roaming slavers use allied slave shops over neutral police stations (#1923)
+- Characters within 300 of a town's nearest gate count as in that town (#1932)
+- Residents on a roof count as inside the building so Staying Home does not loop; NPCs no longer stall in Moving without a path (#1922, #1927)
+- Chinese settings call the Faithful look 原版 and the original game 原版游戏 (#1925)
+- Armour tooltips show Dexterity effect, Fist protection, Melee defence (and combined attack/defence) and Perception bonuses (#1934)
+- Code mods (API v5): runtime terrain patches (`context.Terrain`), saved per save, updating navmesh, physics, terrain and foliage (#1930)
+
+## v0.26.0
+
+- Combat and raids: raids assault gates and walls (goal 270); melee is blocked across shut gates and unreached gate targets are dropped; combat bands and crowded attack slots no longer stall attackers; goal fights end when no target is chosen, leave jobs/treatments first and close in past 50 m; crossbows aim at animal hull centres (#1851, #1906, #1909, #1915)
+- Guards and towns: guards spread across unheld home guard posts without clustering, keep their home gate post across town duty and drop ruined gate posts; town turrets show gun stats, ammo and power when selected and gunners take the turret stance; Remove Intruder drops outside town gates and keeps carried intruders when Stand Still preempts; bounty guards take handed-over bodies even when cages are full and snatch conscious carried bounties (#1817, #1820, #1827, #1852, #1866, #1889, #1890, #1908)
+- Slavers and slaves: roaming, regenerated and wild squads spawn their planned slave squads following their masters; newly enslaved NPCs obey their master; player-faction slaves released via Set Free keep Obedient Slave under FreedSlaveFix; slaves caught lockpicking are tagged escaping instead of booked for Burglary (#1816, #1826, #1900, #1901)
+- Jobs, movement and AI: animals set to bodyguard keep following with jobs off (Animal bodyguards keep following, Fixes option); haulers deliver carried output before taking more; staying-home plans finish and redraw furniture after commitment ends; right-click orders regroup and non-move tasks leave speed groups; movers run under threat, on carry-out-of-town, and for NPC first aid, lifts and smashing, while looting walks; sense fades clear counts only when empty; robot repair orders use FirstAidRobot (#1812, #1818, #1819, #1853, #1878, #1898, #1910)
+- Dialogue: talk past ambient speech (Talk past ambient speech, Fixes option) and talk to hostile diplomats (#1899)
+- Crafting and research: workbenches list only learned item recipes, name required tech levels on red rows, hide descriptions on hidden recipes, and honour `output per day` speeds; Item Furnace shows Total Metals and Active below the progress bar; research prerequisites must be finished or queued, and queues with a research ahead of its prerequisite can be reordered (#1797, #1804, #1828, #1829, #1861)
+- Building and construction: engineers finish furniture saved just below the room floor; door Repair orders persist until full progress at the door's floor height; snaps-to-foliage buildings such as Ore Drills tilt to slope; queued indoor furniture uses 3D footprints (#1811, #1903, #1904, #1907)
+- Navigation and zone loading: roads join only where their ends touch; zone borders claim polygons within seed distance and keep pruned regions only along unloaded borders; zones walked into always finish loading; partial inner seams check the full edge and doorless interior lobes join along the hull (#1860, #1864, #1871, #1891, #1892, #1913)
+- World, weather and bodies: wild nest fixtures survive player building sync and cannibals retreat to nests; artifacts sort towns and entries descending as the original; Venge lasers stop at 23:00; dust medical penalties clear at the start of weather updates; slow hunger settings accumulate sub-ULP drain without stalling (#1854, #1855, #1902, #1916, #1919)
+- Saves: towns saved in a removed mod's version keep their version and residents for the mod's return; off-screen fights skip dead squads so carried corpses reload; ground bag items keep `backpack_content`; research repetition copy ids map on load and save (#1810, #1813, #1880)
+- Loading and rendering: squad portraits, build-menu pictures, water reflections, terrain resolve and see-through pipelines prepare under the loading screen so lifting it or turning the camera no longer freezes; object vertex buffer slack and LOD guards stop building flicker; hybrid tone map and grade contrast preserve dark values; held-ground ruins terrain gets indoor GI fill and room exposure; title screen no longer drops staged plateau and buildings when `CLiff_Curved.mesh` is missing (#1857, #1884, #1886, #1905, #1911)
+- Lights and Vulkan: switched-off player lamps and their glowing shades go dark; indoor lamps no longer light ground outside walls with lamp shadows off; integrated GPUs with 512 MB or less device-local memory keep character and world textures (#1799, #1805, #1874)
+- Characters and audio: trousers under a coat keep parts above the waist or below the hem; posing a rig with a shape made for fewer bones no longer throws; animal alert voices play when senses find a threat after none (#1814, #1832)
+- UI and settings: selecting a character with a pinned inventory raises it and the inventory button closes it; trade opens with the talker's inventory after a selection change; no attack pointer on a hostile quick right-click cannot order (such as a caged hostile with only animals selected); squad portraits' Key light uses neutral lighting; character editor standing bar figures keep clear of seated ones and the feedback button clears the Hair tab; crossbow velocity and crossbow/turret ranges follow the Speed units setting; mods' loading screen pictures are shown with a per-mod toggle on the Mods page (#1793, #1794, #1842, #1856, #1867, #1912, #1914)
+- Simulation and console: simulation math is correctly rounded so scripted replays hash the same on Windows and Linux; `spawn-at` in the player faction joins the player squad as a player character (#1656, #1896)
+- Code mods: bed filters (`IBedFilter`) admit NPC beds and `BedSystem.PlayerBedRent` is removed; custom skill groups get their own stats heading with scrolling columns; held-state notices report how and by whom a hold changed; `SkeletonRig.WithExtraBones` appends mod bones while keeping clips; `EffectAnchor.OnBlade` and `ModContext.DrawnAt`; `replacesScripts` lets a port replace KenshiLua scripts; stackable underground view, camera bounds and exposure overrides; custom values beside the character panel's status (#1798, #1801, #1824, #1835, #1882, #1883, #1897, #1917)
+
 ## v0.25.0
 
 - Stealth: a staggered failed KO no longer restarts, so the target fights back; a landed blow on a sneaking victim ends its sneaking (#1792)

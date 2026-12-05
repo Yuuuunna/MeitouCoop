@@ -44,9 +44,10 @@ original's behaviour), or is to get one.
   0-24, so a slave the player sets free walks back in at once and the cage locks behind it. The event-13 chain's second line, whose three variants
   (3470, 3472, 3474-dialogue-01.mod) carry `change AI` `Escaping slave- run away solo`, comes 2 + 0.12 x length seconds after "I'm free..."
   ([timing](game/dialogue.md)), when the slave is already locked in.
-- **Fix** (Fixes setting "Freed slaves stay free", `World.FreedSlaveFix`, on by default): a release by a player-faction character ends the
-  slave's obedience (job 187, as DA 28's split does), and 172's finder gives such a slave no cage while it is marked freed, so it stays out until
-  its line runs. The finder half is for the slavers' shop slaves (Slave Traders' `slaves` squads), whose own package `Slave only squad`
+- **Fix** (Fixes setting "Freed slaves stay free", `World.FreedSlaveFix`, on by default): a release by a player-faction character ends an NPC
+  slave's obedience (job 187, as DA 28's split does; a player-faction slave has no thanks-and-escape dialogue and keeps its job), and 172's finder
+  gives such a slave no cage while it is marked freed, so it stays out until its line runs. The finder half is for the slavers' shop slaves (Slave
+  Traders' `slaves` squads), whose own package `Slave only squad`
   (5344-gamedata.base) lists `Slave get in Cage` 0-24 in its Leader and Slave lists: **Observed** (headless probe of a player save, a Slave
   Traders' slave let out of its cage with obedience ended), it was back in the cage 17 ticks later, before its line switched its package to
   `Escaping slave- work together` (about 110 ticks), after which it follows its releaser.
@@ -85,15 +86,31 @@ original's behaviour), or is to get one.
 
 ## Research queue stuck by a missing prerequisite (#1703)
 
-- **Original** (**Verified**, decompile of 1.0.68 `kenshi_x64.exe`; a headless probe of #1703's save): the queue click (`FUN_1404976c0`) checks
-  requirements leniently, so a research whose requirement is unfinished but itself available queues alone (`FUN_1408348a0` queues only the one;
-  [research](game/buildings-production.md#research)). The drop check (`FUN_14049f320`, [queue drag](game/ui-screens.md#research-tab)) refuses a drop
-  when a queued research's unmet requirement is not found earlier in the queue, so one queued research with an unqueued unfinished requirement
-  refuses every drop. In #1703's save Rain Collector (needs Wells II) and Crossbow Turret Spotlight Fitting (needs Mounted Crossbows II) are queued
-  without their requirements, and moving Electrical Crafting from last to first is refused.
-- **Fix** (Fixes setting "Reorder research freely", `World.ResearchOrderFix`, on by default): the drop check passes over an unmet requirement that is not
-  queued, which no order can satisfy; a research still cannot move ahead of a queued requirement. **Observed** (the same probe with the fix): the move
-  puts Electrical Crafting first.
+- **Original** (**Verified**, decompile of 1.0.68 `kenshi_x64.exe`; a headless probe of #1703's save): the drop check (`FUN_14049f320`,
+  [queue drag](game/ui-screens.md#research-tab)) refuses a drop when a queued research's unmet requirement is not found earlier in the queue, so
+  one queued research with an unqueued unfinished requirement (such as in a loaded save before the queue is pruned) refuses every drop. In #1703's
+  save Rain Collector (needs Wells II) and Crossbow Turret Spotlight Fitting (needs Mounted Crossbows II) are queued without their requirements,
+  and moving Electrical Crafting from last to first is refused.
+- **Also stuck** (#1861, **Verified**: the same decompile; a headless probe of the report's save with the fix off): the check tests the swap of the
+  drop's two endpoints, but the drop removes and reinserts, so it accepts dragging a research ahead of a queued prerequisite. In the report's queue
+  (Tech Level 2 first, its prerequisite Small House seventh) every drop is refused. From a queue with Small House second and Tech Level 2 third,
+  dropping Tech Level 2 onto the first entry is accepted and puts it ahead of Small House; the next drop is then refused.
+- **Fix** (Fixes setting "Reorder research freely", `World.ResearchOrderFix`, on by default): a drop is judged by the order it makes
+  (`ProductionSystem.KeepsQueuedOrder`): it is refused only when it puts a research ahead of a queued prerequisite that stood ahead of it before.
+  An unmet requirement that is not queued, which no order can satisfy, and a queue already out of order no longer block a drop, and a drop may put
+  such a queue right. **Observed** (the same probes with the fix): #1703's move puts Electrical Crafting first; in #1861's queue Indoor Lighting
+  dropped onto Storage Boxes: Ore goes second, Small House dropped onto Tech Level 2 goes ahead of it, and Tech Level 2 dropped back onto the
+  first entry (ahead of Small House) is refused.
+
+## Animal bodyguards stop with jobs off
+
+- **Original** (**Verified**, decompile, [perma-jobs](game/ai-tasks.md#perma-jobs)): Bodyguard (45) on a character adds a
+  Bodyguard job and a Staying close companion on the same target; for an animal receiver the companion is 289 instead of 31. Row 45 has no act of
+  its own: it only fights for its charge, and the companion does the following. The jobs switch gates every job but 16, 31, 45, 57, 58 and 250
+  (`FUN_14050c1c0`), so with the switch off a person's 31 keeps following and an animal's 289 does not; the jobs list draws the animal's "Staying close" row at
+  half alpha ([jobs list](game/ui-screens.md)).
+- **Fix** (Fixes setting "Animal bodyguards keep following", `World.AnimalStayCloseFix`, on by default): 289 also runs with the switch off
+  (`PermaJobs.IgnoresSwitch(World, TaskType)`), in the job passes and the jobs list's alpha alike.
 
 ## Upgrades that owe nothing (#1786)
 
@@ -106,3 +123,23 @@ original's behaviour), or is to get one.
 - **Fix** (Fixes setting "Builders finish free upgrades", `World.CoveredUpgradeFix`, on by default): an unfinished site whose materials are all delivered
   is not stalled (`ConstructionSystem.Stalled`), so the engineer job takes it and its first build step completes it; a save with such a site stuck
   is finished the same way.
+
+## Ambient lines block talking to their target (#1899)
+
+- **Original** (**Verified**, decompile of 1.0.68 `kenshi_x64.exe` `FUN_140683f90`, `FUN_140684990`, `FUN_140671c60` and `FUN_14067aa50`):
+  even an ambient monologue records its speaker in the target's starter field (`+0x2a0`, [speakers](game/dialogue.md#speakers)), and
+  `FUN_140684990` refuses event 1 (`EV_PLAYER_TALK_TO_ME`) without a pending interrupt while that speaker still talks (`FUN_140671c60`).
+  `FUN_14067aa50` does not test `+0x2a0`, so the context menu and cursor still offer Talk even while order 12 silently fails.
+- **Fix** (Fixes setting "Talk past ambient speech", `World.TalkOverStarterFix`, on by default): event 1 ignores an ambient starter on the
+  target and refuses only when an open player conversation with that starter is active (`DialogueSystem.StarterRefuses`).
+
+## Slave hunger flickers at the floor (#756, #1931)
+
+- **Original** (**Verified**, decompile of `FUN_14088a8f0` and `FUN_14064da70`, and in-game harness on 1.0.65,
+  [hunger and starvation](game/character-stats.md#hunger-and-starvation)): the free-food check runs before hunger drain, so a character at its
+  floor (`1.0` for a slave, `2.0` for an NPC prisoner) drains just below the floor on one tick and digests back to it on the next. The HUD reads
+  live hunger with `< 1` and `(int)(hunger * 100)`, so a slave at 100 alternates frame to frame between "Starving" (99) and "Hungry" or "Wounded"
+  (100).
+- **Fix** (Fixes setting "Steady slave hunger", `World.HungerFloorFix`, on by default): `MedicalState.TickHunger`
+  (`MedicalContext.HoldHungerFloor`) stops positive hunger drain at `HungerFloor` when hunger is already at or above the floor, so characters kept
+  fed by free food stay at their floor without dipping below it. Characters below the floor still recover through the stomach buffer as normal.

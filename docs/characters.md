@@ -370,7 +370,8 @@ exe decompile unless marked; Meitou: `CharacterDraft` (data), `EditCharacter` / 
   arrows, value name, "n/count"; captions "Face", "Hair", "Beard"), a slider `Kenshi_Slider` (name box, `Kenshi_ScrollBar` with arrows, value
   box), the hair colour one `Kenshi_MultiSlider` "Hair colour" with "Colour", "Saturation", "Brightness". Captions are catalog messages, not
   upper-cased. The rows scale with the screen (55 layout px = 73 px at 1440p in the vanilla screenshot). Meitou: a code mod's rows follow the
-  game's on their tab, in those templates ([modding](modding.md), "Character editor rows").
+  game's on their tab, in those templates ([modding](modding.md), "Character editor rows"). Meitou: the wheel over a list row steps its choice as
+  its arrows do (wheel down: the next); over a slider's bar it moves the bar, elsewhere on the rows it scrolls them.
 - **Tabs** (`FUN_1405ebd50`, Body first): FACE = head list (if more than one) + XML Face ranges + colours; BODY = "Idle stance" slider, then
   `Skin Tone` (vec3 interpolated; only with more than one colour), then XML Body ranges, then other colours (order also seen in the original's
   screen); HAIR = Hair (attach slot 2) and Beard (13) lists with
@@ -427,7 +428,7 @@ exe decompile unless marked; Meitou: `CharacterDraft` (data), `EditCharacter` / 
   shadow cascades), short of the world 3000 below; headless 1280x960 Release: 4.0-4.2 ms a frame capped, 5-29 ms uncapped (**Observed**, noisy machine). The shown character stands at a fixed spot of the building's frame facing the counter; up to 5 other
   characters of the editor's list sit on the seats nearest the far tables behind it, each over 41 across from it (beyond the orbit's reach; the source's chair spots and sitting clips). Night shows
   in the dark windows. The bar's own people stand and sit in it: its residents' leader (Barman) at a shopkeeper node and first squad member (Ninja Guard) at a guard
-  node, 3 patrons of the town's `bar squads` on the next seats and 3 at general nodes, all beyond the same 41, rolled with fixed seeds. Their clips run at the
+  node, 3 patrons of the town's `bar squads` on the next seats and 3 at general nodes, all beyond the same 41, rolled with fixed seeds. A standing person (barman, guard, patron) keeps 9 across from the 5 seats reserved for the editor's characters (taken or not), from the seated patrons and from every person placed before it, a node that would crowd one being passed over (so a standing figure never stands on a sitter's feet; #1856; Meitou's own rule, 9 chosen as a body's width plus outstretched legs). Their clips run at the
   record's `play speed`, a seat's at the sitter's 0.55 of it ([animation](animation.md#at-a-machine-or-on-a-seat)); one without `loop` holds its last frame, as the simulation holds a one-shot clip, so a mod's sit-down seat clip is not replayed (#242);
   the edited character's stance preview follows the same rule.
   Base data has none: its seat clips loop (`sitting chair` a 0.033 s pose at speed 0.01, `sitting idle` 10.9 s at 1; **Verified** by probe on base data).

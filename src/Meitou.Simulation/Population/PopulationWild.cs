@@ -123,7 +123,8 @@ public sealed partial class PopulationSystem
     /// <summary>
     /// A kept wild squad: its characters, what it was made from and the circle it keeps to.
     /// </summary>
-    internal sealed record KeptWild(StoredSquad Stored, string TemplateId, int Faction, long Money, int SpawnSize, Vector2 Centre, float Radius);
+    internal sealed record KeptWild(StoredSquad Stored, string TemplateId, int Faction, long Money, int SpawnSize, Vector2 Centre, float Radius,
+        bool SlaveCreated = false);
 
     /// <summary>
     /// The squads an unloaded wild site keeps (empty: none, or the site is loaded).
@@ -178,9 +179,12 @@ public sealed partial class PopulationSystem
     /// </summary>
     public IReadOnlyList<int> WildSquadsOf(int site) => _wildStates[site].Squads;
     /// <summary>
-    /// Where a nest site stood when it last loaded (null: never loaded, or not a nest).
+    /// Where a nest site stands: its centre when it last loaded, else its saved position for a save's nest (null: unplaced rolled nest, or not a
+    /// nest).
     /// </summary>
-    internal Vector2? WildCentreOf(int site) => site >= 0 && site < _wildCentres.Length ? _wildCentres[site] : null;
+    internal Vector2? WildCentreOf(int site) => site >= 0 && site < _wildCentres.Length
+        ? _wildCentres[site] ?? (_wildSites![site] is { Kind: WildKind.Nest, SaveInstance: not null, Spots.Count: > 0 } s ? s.Spots[0] : null)
+        : null;
 
     /// <summary>
     /// The nests standing in the world as towns (the original's town list keeps its <c>Nest</c> objects in a second list, <c>TownList +0x88</c>,
@@ -199,7 +203,8 @@ public sealed partial class PopulationSystem
         : -1;
 
     /// <summary>
-    /// Lists the nests with a decided centre for <see cref="PlacedNests"/>.
+    /// Lists the nests with a decided centre (or a saved position, as the original's <c>TownList +0x88</c> holds every saved nest from load time)
+    /// for <see cref="PlacedNests"/>.
     /// </summary>
     PlacedNest[] BuildPlacedNests()
     {
@@ -207,8 +212,10 @@ public sealed partial class PopulationSystem
         var sites = WildSites;
         for (int i = 0; i < sites.Count && i < _wildCentres.Length; i++)
         {
-            if (sites[i] is { Kind: WildKind.Nest, Nest.Type: not TownType.NestMarker } && _wildCentres[i] is { } centre)
-                nests.Add(new PlacedNest(i, centre));
+            if (sites[i] is not { Kind: WildKind.Nest, Nest.Type: not TownType.NestMarker } site) continue;
+
+            var centre = _wildCentres[i] ?? (site.SaveInstance is not null && site.Spots.Count > 0 ? site.Spots[0] : (Vector2?)null);
+            if (centre is { } c) nests.Add(new PlacedNest(i, c));
         }
 
         return [.. nests];
@@ -338,34 +345,24 @@ public sealed partial class PopulationSystem
     sealed record WildHold(int Squads, int Members, Dictionary<string, int> Templates);
 
     /// <summary>
-    /// What the homeless maker reads of the world: the living platoons per template, and the zones loaded (<c>FUN_1408f8060</c>,
-    /// <c>FUN_1406b9d10</c>).
+    /// What the homeless maker reads of the world: the loaded squads with someone alive per template and faction, and the zones loaded
+    /// (<c>FUN_1408f8060</c>, <c>FUN_1406b9d10</c>).
     /// </summary>
-    sealed record WorldShare(Dictionary<string, int> Counts, int Zones);
+    sealed record WorldShare(Dictionary<(string Template, int Faction), int> Counts, int Zones);
 
     /// <summary>
-    /// The world's share now: the living squads and the unmade or saved platoons per template, the wild squads kept for unloaded sites, and the
-    /// zones loaded (the active ones, at least the sectors loaded or loading).
+    /// The world's share now: the squads in the world with someone alive, per template and faction, and the zones loaded (the active ones, at least
+    /// the sectors loaded or loading). Unloaded platoons (a save's, a nest's kept squads) do not count: the original counts only a faction's platoons
+    /// with a squad object (+0x1d8; #1969: counting the nests' kept squads all over the map held their templates back, so the rare soldiers won).
     /// </summary>
     WorldShare WorldShareOf(World world)
     {
-        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        void Add(string id) => counts[id] = counts.GetValueOrDefault(id) + 1;
-
+        var counts = new Dictionary<(string, int), int>();
         foreach (var squad in world.Squads.All)
         {
-            if (squad.Members.Any(m => Living(world, m))) Add(squad.TemplateId);
-        }
-
-        foreach (var p in world.Platoons.All)
-        {
-            if (p.SquadId >= 0 || p.Dead) continue;
-            if (p.Stored is not null || p.Saved is { } sp && sp.Members.Any(m => !m.Dead && !m.Gone)) Add(p.TemplateId);
-        }
-
-        foreach (var list in _keptWild.Values)
-        {
-            foreach (var k in list) Add(k.TemplateId);
+            if (!squad.Members.Any(m => Living(world, m))) continue;
+            var key = (squad.TemplateId, squad.Faction);
+            counts[key] = counts.GetValueOrDefault(key) + 1;
         }
 
         // The zone manager's loaded zones: the active ones, at least the sectors loaded (or loading) now.
@@ -787,7 +784,8 @@ public sealed partial class PopulationSystem
             Store(world, squad, stored);
             world.Squads.Remove(id);
             if (stored.Members.Count == 0) continue;
-            (kept ??= []).Add(new KeptWild(stored, squad.TemplateId, squad.Faction, squad.Money, squad.SpawnSize, squad.HomeCentre, squad.HomeRadius));
+            (kept ??= []).Add(new KeptWild(stored, squad.TemplateId, squad.Faction, squad.Money, squad.SpawnSize, squad.HomeCentre,
+                squad.HomeRadius, squad.SlaveCreated));
         }
 
         if (kept is not null) _keptWild[site] = kept;
@@ -838,6 +836,7 @@ public sealed partial class PopulationSystem
                 continue;
 
             squad.Money = k.Money;
+            squad.SlaveCreated = k.SlaveCreated;
             state.Squads.Add(squad.Id);
             if (_wildSites![site].Kind == WildKind.Nest) BindNest(squad, _wildSites[site].Nest, site);
         }
@@ -1012,6 +1011,8 @@ public sealed partial class PopulationSystem
             _wildLog.Add(new WildSpawn(world.Tick, site.Kind, site.Kind == WildKind.Nest ? site.Nest!.Name : _data.Biomes!.Groups[site.Group].Name,
                 squad.Name, squad.Members.Count));
         }
+
+        MakeSlavesWild(world, built, squad, site, site.Kind == WildKind.Nest ? b.Centre : default, squad.HomeRadius, state);
     }
 
     /// <summary>
@@ -1049,8 +1050,8 @@ public sealed partial class PopulationSystem
 
     /// <summary>
     /// The template weights of 6.2's homeless branch for one sector (<c>FUN_1408f7e80</c>, <b>Verified</b>): <c>max(0, v0 - k x count)</c>, k = (sum
-    /// of v0) / (zones x P x amount) with <paramref name="zones"/> the zones loaded and <paramref name="counts"/> the living platoons of each entry's
-    /// template in the whole world; entries that are no template or are gated get 0.
+    /// of v0) / (zones x P x amount) with <paramref name="zones"/> the zones loaded and <paramref name="counts"/> the loaded squads with someone
+    /// alive of each entry's template and spawn faction; entries that are no template or are gated get 0.
     /// </summary>
     public static float[] HomelessWeights(
         BiomeGroupData group, float populationMultiplier, IReadOnlyList<int> counts, Func<string, bool> usable, int zones = 1)
@@ -1121,8 +1122,8 @@ public sealed partial class PopulationSystem
         int n = HomelessCount(group, _settings.PopulationMultiplier);
         var counts = new int[group.HomelessSpawns.Count];
 
-        // The maker counts the living platoons of each entry's template in the whole world (FUN_1406b9d10, Verified), loaded or not.
-        for (int i = 0; i < counts.Length; i++) counts[i] = worldShare.Counts.GetValueOrDefault(group.HomelessSpawns[i].Id);
+        // The maker counts the faction's platoons of each entry's template that have a squad in the world (FUN_1406b9d10, Verified).
+        for (int i = 0; i < counts.Length; i++) counts[i] = LoadedCount(worldShare, group.HomelessSpawns[i].Id);
         int first = hold?.Squads ?? 0;
         if (topUp < 0 && room < n - first) n = first + Math.Max(0, room);
         // A refill's key follows the load's (n of them) and the refills before it.
@@ -1141,6 +1142,17 @@ public sealed partial class PopulationSystem
             if (BuildOne(template, faction, owner, key, seed, spot) is { } one) squads.Add(one with { Grounded = true });
         }
         return topUp >= 0 ? new BuiltWild(site.Index, loadId, centre, squads, Rolls: 1, TopUp: true) : new BuiltWild(site.Index, loadId, centre, squads);
+    }
+
+    /// <summary>
+    /// The squads in the world of template <paramref name="id"/> and the faction it spawns for (the spawn entry's faction); 0 when it is no template.
+    /// </summary>
+    int LoadedCount(WorldShare share, string id)
+    {
+        if (_data.Db.Find(id) is not { } record || !SquadFactory.IsTemplate(record)) return 0;
+
+        int faction = _data.SpawnFactionOf(SquadTemplate.From(record));
+        return share.Counts.GetValueOrDefault((id, faction));
     }
 
     /// <summary>

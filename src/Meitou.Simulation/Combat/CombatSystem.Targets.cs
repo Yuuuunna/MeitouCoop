@@ -150,8 +150,6 @@ public sealed partial class CombatSystem
                 if ((uint)t.Slot < (uint)prev.Length && prev[t.Slot].Generation == t.Generation && !Crippled(table, t.Slot))
                     Consider(world, ref q, t.Slot, false);
 
-        if (TroubleMaker(world, i, in s, cold) is >= 0 and var maker) Consider(world, ref q, maker, false);
-
         if (q.Best >= 0 || senses is not { Enemies: > 0 }) return q.Best;
 
         q.BestScore = float.NegativeInfinity;
@@ -179,49 +177,31 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// Engine choice (#1122, the original's rule not worked out): the character a 34 Attacking trouble makers fight was started on, a candidate of
-    /// the fight's target choice while the fighter's AI still holds that goal as its own fight's; -1 otherwise. The goal holds only while its finder
-    /// picks a trouble maker, so the fight lets go once the target stops. Without it a neutral shooting someone else is on none of the guard's
-    /// lists, and the guard stood in its stance without a target until the victim fell.
-    /// </summary>
-    static int TroubleMaker(World world, int i, in CombatSlot s, CharacterCold cold)
-    {
-        if (cold.Ai is not { Goal.Task.Type: Data.Gameplay.Ai.TaskType.AttackTroubleMakers } mind || !Ai.AiSystem.OwnsFight(cold, mind))
-            return -1;
-
-        var table = world.Characters;
-        int t = s.TaskSlot;
-        if ((uint)t >= (uint)table.Previous.Length || table.Previous[t].Generation != s.TaskGeneration || Crippled(table, t)) return -1;
-
-        return CharacterFacts.Knows(world, i, new CharacterId(t, s.TaskGeneration)) ? t : -1;
-    }
-
-    /// <summary>
     /// The chooser's lists leave out a crippled candidate (Character vslot 0x360, the crippled flag: <see cref="Bodies.MedicalState.Crawling"/>).
     /// </summary>
     static bool Crippled(CharacterTable table, int c) => table.Cold(c)?.Medical is { Crawling: true };
 
     /// <summary>
-    /// Whether a fighter without a target leaves its fight (<c>Task_MeleeAttack</c> update <c>FUN_14034ca40</c>, <b>Verified</b>; docs/game/combat.md
-    /// "Leaving a fight"): its senses count no enemy (<see cref="SenseBlock.Enemies"/>) and no threat to its allies
-    /// (<see cref="SenseBlock.ThreatToAllies"/>), nobody fights it (<see cref="AttackerCount"/>, the engaged list), and its task target
-    /// (<see cref="CombatSlot.TaskSlot"/>) is gone or down (dead or knocked out; carried too, engine reading). Engine choice: a task target its
-    /// senses hold no entry of counts as gone, so a fighter does not wait for ever on a live target it lost (the entry decays 30 to 120 sense units
-    /// after it was last sensed); a world without senses never holds it. Engine choice: an enemy in a cage is not counted and a task target in a cage
-    /// counts as gone. The original ends such a fight through its goal (an arrest's effect 129 holds once the target is imprisoned), which the
-    /// engine's own fights (an arrest's, a joiner's) do not have: left in it, guards stood in combat mode at the cage and turned on the prisoner
-    /// once it was let out (#629). A player character's fight that its own goal started ends sooner (<see cref="GoalSpent"/>), and a follow row's
-    /// fight skips the enemy count (<see cref="FollowStep"/>). Reads the last tick's fights and the senses of the last look.
+    /// Whether a fighter without a target leaves its fight (docs/game/combat.md "Leaving a fight"). The AI's own fight (<see cref="OwnFight"/>), an
+    /// arrest's fight (<see cref="ArrestFight"/>) and an Assault order's (<see cref="AssaultOrderFight"/>) end at once. Any other one by
+    /// <c>Task_MeleeAttack</c>'s test (update <c>FUN_14034ca40</c>, <b>Verified</b>): its senses count no enemy (<see cref="SenseBlock.Enemies"/>)
+    /// and no threat to its allies (<see cref="SenseBlock.ThreatToAllies"/>), nobody fights it (<see cref="AttackerCount"/>, the engaged list), and
+    /// its task target (<see cref="CombatSlot.TaskSlot"/>) is gone or down (dead or knocked out; carried too, engine reading). Engine choice: a task
+    /// target its senses hold no entry of counts as gone, so a fighter does not wait for ever on a live target it lost (the entry decays 30 to 120
+    /// sense units after it was last sensed); a world without senses never holds it. Engine choice: an enemy in a cage is not counted and a task
+    /// target in a cage counts as gone. The original ends such a fight through its goal (an arrest's effect 129 holds once the target is imprisoned), which the
+    /// engine's own fights (a joiner's) do not have: left in it, guards stood in combat mode at the cage and turned on the prisoner once it was let
+    /// out (#629). A follow row's fight skips the enemy count (<see cref="FollowStep"/>). Reads the last tick's fights and the senses of the last
+    /// look.
     /// </summary>
     bool NothingLeft(World world, int i, in CombatSlot s)
     {
+        var cold = world.Characters.Cold(i)!;
+        if (OwnFight(cold) || ArrestFight(cold) || AssaultOrderFight(cold)) return true;
         if (AttackerCount(world, i) > 0) return false;
 
         var senses = CharacterFacts.Senses(world, i);
         if (senses is { ThreatToAllies: > 0 }) return false;
-
-        var cold = world.Characters.Cold(i)!;
-        if (GoalSpent(cold, senses)) return true;
         if (senses is not null && senses.Enemies > senses.CagedEnemies && !FollowStep(cold)) return false;
 
         var table = world.Characters;
@@ -235,15 +215,46 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// Whether a player character's targetless fight is one its own goal started (32 Self preservation or 15 Protect allies, row 13) and that goal has
-    /// nothing left: no threat on it (<see cref="SenseBlock.ThreatToMe"/>; the caller has checked its attackers and the allies' threat). The original
-    /// ends it there through the goal: its desire falls to 0 and the AI's next choice replaces the fight, while enemies it only knows of (an entry not
-    /// yet decayed, a crawler) still count in <c>numEnemies</c> (<b>Observed</b>, original 1.0.65 via the harness, #695: a player character left a
-    /// fight for Aimless with a crawling, conscious bandit 45 away).
+    /// Whether the fight is the task of the fighter's own goal, which its AI started and will ask again (<see cref="Ai.AiSystem.OwnsFight"/>: an
+    /// attack goal's, a protect goal's or Self preservation's; a player character's row 13 fight of a goal's provenance too, which a load leaves
+    /// without the AI's start tick). Such a fight ends as soon as its target choice finds no one, whatever its senses
+    /// hold: the original's fight without a choice (<c>CombatClassAI</c> state 9) sets the task system's task-ended flag once no attack animation
+    /// runs (<c>FUN_14060ce30</c> -> <c>FUN_14060cd80</c> -> <c>FUN_14050c730</c>, <b>Verified</b>, the same code in 1.0.65), the goal is cleared
+    /// and the next choice plans afresh: the goal's own pick again (which a player character's in-fight 400 clamp does not bound, and which
+    /// need not be on the in-fight choice's lists), with the Moving step in front of a target beyond 50 m (<c>AiSystem.ClosesIn</c>;
+    /// docs/game/combat.md "Leaving a fight").
     /// </summary>
-    static bool GoalSpent(CharacterCold cold, SenseBlock? senses) =>
-        cold.IsPlayer && cold.Running is { Source: Ai.TaskSource.Goal, Row: Data.Gameplay.Ai.TaskType.AttackAttackersOf }
-        && senses is not { ThreatToMe: > 0 };
+    static bool OwnFight(CharacterCold cold) =>
+        cold.Ai is { } mind && Ai.AiSystem.OwnsFight(cold, mind)
+        || cold.IsPlayer && cold.Running is { Source: Ai.TaskSource.Goal, Row: Data.Gameplay.Ai.TaskType.AttackAttackersOf };
+
+    /// <summary>
+    /// Whether the fight is the attack step of an arrest (order 240/213, <see cref="Crime.ArrestSystem"/>, or goal 204,
+    /// <see cref="Crime.ArrestGoals"/>). Like an AI goal's own fight, the arrest asks it again (or gives up on a lost target) once it ends; left
+    /// running without a target, the guard stood still in <see cref="Movement.CharacterTask.Attack"/> until the target's sense entry decayed
+    /// (#1957).
+    /// </summary>
+    static bool ArrestFight(CharacterCold cold) =>
+        cold.Running is { Source: Ai.TaskSource.Order, Row: Data.Gameplay.Ai.TaskType.MeleeAttack }
+            && cold.OrderQueue.Front is
+            {
+                Started: true,
+                Row: Data.Gameplay.Ai.TaskType.LiftPersonSnatchingAllowedInTownOnly or Data.Gameplay.Ai.TaskType.LiftPersonSnatchingAllowed,
+            }
+        || cold.Running is { Source: Ai.TaskSource.Goal, Row: Data.Gameplay.Ai.TaskType.MeleeAttack or Data.Gameplay.Ai.TaskType.RangedAttack }
+            && cold.Ai is { Goal.Task.Type: Data.Gameplay.Ai.TaskType.HuntBounties };
+
+    /// <summary>
+    /// Whether the fight is the step of an NPC's Assault order (101, 248: the dialogue's attack, <see cref="Ai.EngineOrders"/>). The order plans its
+    /// fight again on the member its finder picks, or leaves the queue when it picks no one; left running without a target, a speaker whose target
+    /// ran out of its sight stood still in <see cref="Movement.CharacterTask.Attack"/> until the target's sense entry decayed (#1970).
+    /// </summary>
+    static bool AssaultOrderFight(CharacterCold cold) =>
+        cold.Running is
+        {
+            Source: Ai.TaskSource.Order,
+            Row: Data.Gameplay.Ai.TaskType.DefeatSquad or Data.Gameplay.Ai.TaskType.DefeatSquadLimitChaseRange,
+        };
 
     /// <summary>
     /// Whether the fight is a step of a follow row (45 Bodyguard, 31 Staying close, 289) for its job or order (<see cref="Ai.FollowDefence"/>). Such a

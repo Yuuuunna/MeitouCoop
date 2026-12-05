@@ -192,7 +192,27 @@ public static class GpuVertex
     /// <summary>
     /// The object layout's attributes at locations 0 to 4 (position, normal, uv, tangent, colour) over <paramref name="vertices"/>.
     /// </summary>
-    public static LegacyProgram.Attribute?[] ObjectAttributes(DeviceBuffer vertices) =>
+    public static LegacyProgram.Attribute?[] ObjectAttributes(DeviceBuffer vertices) => ObjectAttributes(vertices.Handle);
+
+    /// <summary>
+    /// The object layout's attributes over no buffer: their formats alone, for a pipeline made before any part is drawn with it.
+    /// </summary>
+    public static LegacyProgram.Attribute?[] ObjectFormats() => ObjectAttributes(default(GpuBuffer));
+
+    /// <summary>
+    /// The character layout's attributes at locations 0 to 6 (the object's five, bones, weights) over <paramref name="vertices"/>.
+    /// </summary>
+    public static LegacyProgram.Attribute?[] CharacterAttributes(DeviceBuffer vertices) => CharacterAttributes(vertices.Handle);
+
+    /// <summary>
+    /// The character layout's attributes over no buffer, as <see cref="ObjectFormats"/>.
+    /// </summary>
+    public static LegacyProgram.Attribute?[] CharacterFormats() => CharacterAttributes(default(GpuBuffer));
+
+    /// <summary>
+    /// The object layout's attributes over <paramref name="vertices"/>.
+    /// </summary>
+    static LegacyProgram.Attribute?[] ObjectAttributes(GpuBuffer vertices) =>
     [
         Attribute(vertices, 0, InternalFormat.Rgb32F, ObjectSize), Attribute(vertices, 12, InternalFormat.Rgba16Snorm, ObjectSize),
         Attribute(vertices, 20, InternalFormat.Rg32F, ObjectSize), Attribute(vertices, 28, InternalFormat.Rgba16Snorm, ObjectSize),
@@ -200,9 +220,9 @@ public static class GpuVertex
     ];
 
     /// <summary>
-    /// The character layout's attributes at locations 0 to 6 (the object's five, bones, weights) over <paramref name="vertices"/>.
+    /// The character layout's attributes over <paramref name="vertices"/>.
     /// </summary>
-    public static LegacyProgram.Attribute?[] CharacterAttributes(DeviceBuffer vertices) =>
+    static LegacyProgram.Attribute?[] CharacterAttributes(GpuBuffer vertices) =>
     [
         Attribute(vertices, 0, InternalFormat.Rgb32F, CharacterSize), Attribute(vertices, 12, InternalFormat.Rgba16Snorm, CharacterSize),
         Attribute(vertices, 20, InternalFormat.Rg32F, CharacterSize), Attribute(vertices, 28, InternalFormat.Rgba16Snorm, CharacterSize),
@@ -211,8 +231,23 @@ public static class GpuVertex
     ];
 
     /// <summary>
+    /// Byte size to allocate for an object vertex buffer holding <paramref name="vertexBytes"/> of packed vertices, with one trailing slack
+    /// vertex: attributes bind at separate offsets, and AMD drivers read vertex N - 1 of an exact buffer as zeros (#168, #1911).
+    /// </summary>
+    public static ulong ObjectBufferSize(int vertexBytes) => (ulong)(vertexBytes > 0 ? vertexBytes + ObjectSize : 0);
+
+    /// <summary>
+    /// Unique vertices stored in an object vertex buffer of <paramref name="bufferSize"/> bytes, excluding its trailing slack vertex.
+    /// </summary>
+    public static uint ObjectVertexCount(ulong bufferSize, int stride = ObjectSize)
+    {
+        ulong bytes = bufferSize > (ulong)ObjectSize ? bufferSize - (ulong)ObjectSize : bufferSize;
+        return bufferSize > 0 ? Math.Max(1u, (uint)(bytes / (ulong)stride)) : 0;
+    }
+
+    /// <summary>
     /// A per-vertex attribute at byte <paramref name="offset"/> of each <paramref name="stride"/>-byte vertex in <paramref name="vertices"/>.
     /// </summary>
-    static LegacyProgram.Attribute Attribute(DeviceBuffer vertices, int offset, InternalFormat format, int stride) =>
-        new(new GpuBufferBinding(vertices.Handle, (ulong)offset), format, (uint)stride, false);
+    static LegacyProgram.Attribute Attribute(GpuBuffer vertices, int offset, InternalFormat format, int stride) =>
+        new(new GpuBufferBinding(vertices, (ulong)offset), format, (uint)stride, false);
 }

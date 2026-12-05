@@ -16,6 +16,9 @@ all draw/ray-geometry references before retiring replaced buffers.
 
 Mesh vertex buffers use `GpuVertex` layouts, packed at upload from the CPU's 84-byte `Vertex`: objects, foliage, debris and impostor
 bakes 44 bytes (normal and tangent snorm16, colour half), characters 64 (colour stays float: its X carries the morph slot bits).
+Object-layout buffers (`BuildingLodMesh`, `FoliageRenderer`, `DebrisRenderer`, `ImpostorPreview`, `ImpostorBaker`) allocate one trailing 44-byte
+slack vertex (`GpuVertex.ObjectBufferSize`, excluded from ray-tracing vertex counts by `GpuVertex.ObjectVertexCount`, matching `CharacterContent`
+and `TracedCharacters`), because each attribute binds at its own offset and AMD drivers read vertex N - 1 of an exact-sized buffer as zeros (#168, #197, #1911).
 **Verified** (viewer, The Hub, two cameras): renders differ from the float layout less than two float-layout runs differ from each
 other; resident object meshes 174 → 98 MB.
 
@@ -54,6 +57,17 @@ compared the jump with the part's mean UV density let tiled decks (Shield Bridge
 planks and diagonal patches from about 700 units. Now a corner takes the vertex whose UV best matches the triangle's mapping
 extended to the new position, and the collapse is refused when none is within 0.01 UV. **Verified** (Shield Bridge at 34816,-112031,
 offscreen at distance 700: the deck matches a build without generated levels). Cost: such meshes keep about half their triangles at most.
+The simplifier also refuses collapses that crush a surviving triangle to zero area or break the manifold link condition (every common
+neighbour of the edge's points must share a live triangle with that edge); `ObjectLodGen` passes `MinBoundaryCos = 0.99` (~8 degrees) so open
+borders only collapse along nearly collinear edges and keep corners, rims and doorway borders pinned. `ObjectLodGen` (`Version` 6;
+`FoliageLodBuilder.Version` 4) leaves meshes under `MinTriangles` 1500 un-simplified (modular shells such as `Storm-House_04_Exterior_BASE.mesh`,
+595 triangles), caps generated levels at `MaxRelativeError` 0.03 and `MaxNormalAngle` 0.7 rad (reachable under `TwoSided = true`, where
+dot-magnitude angles stay in 0..pi/2; before, 3.2 rad never triggered and 0.25 relative error accepted multi-unit tears), selects by
+`Tolerance` 0.5 px (`TriPixels` 1, `Multiple` 1.5), and keys cached plans by pixel scale so resolution changes do not keep old distances.
+**Observed** (desert outpost round target -11034, 318, 22005 with Storm-Houses, L-Houses, Watchtowers, a Snailhouse and Outpost walls, 1080p and
+4K at zoom 1100 and 2200, plus The Hub `--view hub`): modular shells and `Wall3.mesh` keep intact seams (`aa0` static pixel diff max 0),
+compared with 467 of 970 prior v5 object LODs across decoded game meshes over 1.0 unit and 580 over 0.8 rad (`Storm-House_04_Exterior_BASE.mesh`
+1.384, `Wall3.mesh` 12.355, `Outpost_PRISON_AWNINGS.mesh` 114.681).
 
 ## Arrival prefetch
 
@@ -69,6 +83,24 @@ biome pairs and foliage layouts rank by distance from the arrival, and what is o
 (`ObjectStreamer.Rank`). Object textures the arrival view uses are touched first and decode ahead of the other streaming work
 (`WorldTextureCache.Urgent`, `BackgroundWork.RunUrgent`). The terrain height window and the grass pages still follow only the eye.
 The simulation focus moves to the landing character at once, so its towns populate during the flight. On budgets up to 4, 6 and 8 GiB the world keeps at most zero, one and two other areas respectively.
+
+## Arriving buildings
+
+**Verified** (decompile): a building part's entity is made through the resource loader with its mesh loading in the background
+(`FUN_140449e60`, called from the part builder `FUN_14055e150`), hidden at once (`setVisible(false)`), and the building's count of loading
+parts (+0x230) goes up. The loader (`FUN_14044bf40`, each update) initialises up to 20 entities whose mesh is in and calls their callback; a
+part's (`FUN_140558b40`) counts it down, shows the part and sets its material (`Entity::setMaterial` → `SubEntity::setMaterial` →
+`Material::load(false)` → `Technique::_load` → `Pass::_load` → `TextureUnitState::_load`, OgreMain): the textures load on the main thread before
+the part is ever drawn. At 0 the building is marked loaded (+0x234) and its virtual +0x490 runs (`FUN_140559320`, navmesh/link upkeep). Each
+part shows when its own mesh is in; furniture, items and characters are separate objects with no wait on the building.
+
+Meitou (`LoadingBuildings`, `WorldObjectRenderer.Arriving`): an instance is not drawn (nor in shadows or the rays) until its textures are
+resident or known missing, as the game's part never shows untextured. Engine choice: a building with a part in range still waiting for its mesh
+or textures is held whole, with its layout's furniture, the items and contained buildings in its hull, the characters standing in it (not the
+player's, `InteriorView.HideInArriving`) and its interior mask (`MaskUsed`, which cut the ground to an untextured hole). Meitou's streaming
+orders meshes by distance and loads textures apart, so without this a town's small pieces and NPCs stood for seconds in the dark over bare,
+cut-away ground before the walls. **Observed** (new game, Stack's bar, tp from Spring, interior view held): before, NPCs, mugs, furniture and a
+grey hole for ~3 s; after, nothing of the bar until it appears whole.
 
 ## Shared texture images
 
@@ -167,6 +199,8 @@ see-through: the map's red channel is the opacity (1 solid, 0 clear), on the ite
     (the item's fragments dropped) and 2 in the blended pass, which draws again only the batches that have held such a part and drops everything
     else in them. The worn cut-out on normal alpha stays.
   - Not sorted within a mesh or between objects and characters (objects first). A see-through item under a water surface is drawn over it.
+  - The two blended pipelines (objects, characters; one vertex layout each, the glass state differs only in dynamic state) are made with the first
+    frame, item in view or not (#1857: made when the first item came into view, a frame held 4-7 s with a cold driver cache).
 - **Elsewhere: a dither** (`opacityDither()`, the LOD cross-fade's interleaved gradient noise, never moving): the shadow casters (the shadow's
   filter blurs it into a lighter shadow), the water reflection, the objects' selection mask, icons (supersampled ones average 4 x 4 samples
   into alpha) and portraits. Hover and pick are solid; the GI's and the traced sun's rays take the item as solid (`RayCut`).
@@ -317,10 +351,19 @@ Motion vectors (temporal upscalers): an instance with a door, turret joint or ro
   - 1 820 objects with the flag (yard tents, torches) stay.
 - A building inside another (`PlacedMesh.Contained`) is hidden while the building whose hull holds it is closed (`ClosedAround`); a player site takes its parent's hull over a neighbour's within the 2-unit margin (`PlacedMesh.ContainerId`). These are player sites with a parent (saved with `flags` 0), zone states with `is inside building` and no outside flag, and a residents' camp's pieces standing on their home (its parent; outside only on a destroyed home, [nest furniture](formats/zones.md)), which take no uncovered test and no stored floor. As a neighbour's parts they took the viewed home's mask cut, so a Bast ruin's camp beds and campfire were not drawn while it was open (#1790).
   - A player site is outside, and not hidden, when nothing of its holder's floor, stairs or roof collision stands straight over it (`PlacedMesh.OutsideWhenUncovered`, `InteriorVolume.Covered`), decided while drawing rather than stored. Engine choice: only the holder's collision is tested, where the original's ray meets any building. **Not done:** the parent being destroyed at placement, and the outside bit in the save (`flags` is still 0 for every site with a parent).
-- A building of its own standing in the hull of a building in the view is hidden above the viewed floor (`WorldObjectRenderer.StandsAbove`), as the original tests its stored floor (`+0xa4`, `FUN_14054a8f0`, `FUN_140547140`): a player's building placed in or on another by the floor it stores (`PlacedMesh.OwnFloor`, the site's `floornum`), so a ceiling lamp, on its room's floor ([build placement](game/buildings-production.md)) but hanging under the slab above, shows with its room (#1408); any other (a town's wall turret) by the floor under where it stands (`InteriorVolume.FloorAt`).
+- A building of its own standing in the hull of a building in the view is hidden above the viewed floor (`WorldObjectRenderer.StandsAbove`), as the original tests its stored floor (`+0xa4`, `FUN_14054a8f0`, `FUN_140547140`): a player's building placed in or on another by the floor it stores (`PlacedMesh.OwnFloor`, the site's `floornum`), so a ceiling lamp, on its room's floor ([build placement](game/buildings-production.md)) but hanging under the slab above, shows with its room (#1408); any other (a town's wall turret) by the floor under where it stands (`InteriorVolume.FloorAt`). One that is `is interior furniture` (a level-editor piece) takes no cut of the viewed building's mask ([interior cut](render-interior-cut.md), #1964).
 - Shadow passes keep what the floor view hides above the viewed floor (parts, objects standing above it; `WorldObjectRenderer.DrawReal`), so a lower
-  floor stays shaded under its ceiling (a watchtower's floor 0 was sunlit). The traced scene keeps them too (`WorldObjectRenderer.LeftOutOfRays`): the rays stand for the sun and the sky, so a roof the view hides still shades the room and blocks the sky. Faithful shadows leave them out (`HiddenFloorsCast`), as the game does: **Verified** (decompile) `Building::setFloorVisibility` (`FUN_1405482e0`) calls the scene node's `setVisible(vis, cascade)` for each physical entity of the floor, and an invisible object is in no camera's queue, the shadow cameras' included.
+  floor stays shaded under its ceiling (a watchtower's floor 0 was sunlit). The traced scene keeps them too (`WorldObjectRenderer.LeftOutOfRays`): the rays stand for the sun and the sky, so a roof the view hides still shades the room and blocks the sky. Faithful shadows keep them too, as the game does: **Observed** (Kenshi harness, original 1.0.65, its own save in Sho-Battai, a Y-House (Storm House 03) at 15:34 with a character on floor 0 and the roof hidden): floor 0 stays shaded throughout and the building's ground shadow is the same as with the roof shown. Storm House 03's floor-0 ceiling (`Storm_House_03_Interior-Floor&CEIL`, a child of its interior part) is open under the roof dome; the dome and the black upper ceiling closing it are floor-1 parts, so leaving them out let a disk of sun onto floor 0 (#1977).
 - **Not done:** interior lamps still light a closed interior.
+
+## Hidden surface
+
+**Engine API** for code mods ([modding](modding.md#interior-view-and-camera)), the original has none: while a building held in
+`ModFrame.HideSurfaceOutside` is open in the interior view (viewed, furnished or held open; `InteriorView.ShowHiddenSurface`), the main view draws
+no terrain, foliage, sky, water, water reflection or weather particles, and skips objects outside the building's footprint or above its roof while
+keeping the building's own parts and furniture (`WorldRenderOptions.SurfaceHiddenOutside`, `WorldRenderOptions.SurfaceHiddenBuilding`,
+`WorldObjectRenderer.MirrorCull`, `WorldObjectRenderer.MirrorCullKeep`); it clears to black, and ground picks pass through the terrain
+(`WorldPicking.GroundHidden`). Shadow passes are unchanged.
 
 ## Lean lighting
 

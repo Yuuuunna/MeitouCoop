@@ -281,7 +281,7 @@ sealed class PointerView(PlayerInterface player)
     internal bool Hostile(CharacterSnapshot c) => c.HostileToPlayer;
 
     /// <summary>
-    /// Another faction's hostile character on its feet (not downed, dead or carried): the attack pointer and red outline whatever is selected.
+    /// Another faction's hostile character on its feet (not downed, dead or carried): a target of Attack All.
     /// </summary>
     internal bool StandingHostile(CharacterSnapshot c) => !c.IsPlayer && c.Conscious && c.HostileToPlayer;
 

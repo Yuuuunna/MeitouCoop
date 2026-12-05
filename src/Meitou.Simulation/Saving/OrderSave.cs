@@ -415,6 +415,20 @@ public static partial class OrderSave
                 throw new JsonException("Queued-order role has no stable identity.");
             writer.WriteNumberValue(cold.Entity.Value);
         }
+        public override CharacterId ReadAsPropertyName(ref Utf8JsonReader reader, System.Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (!ulong.TryParse(reader.GetString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ulong entity))
+                throw new JsonException("Invalid queued-order character key.");
+            if (entity == 0) return CharacterId.None;
+            return world.Entities.TryResolve(new EntityId(entity), out var id) ? id : throw new JsonException("Queued-order role is not loaded.");
+        }
+        public override void WriteAsPropertyName(Utf8JsonWriter writer, CharacterId value, JsonSerializerOptions options)
+        {
+            if (value.IsNone) { writer.WritePropertyName("0"); return; }
+            if (!world.Characters.TryResolveNext(value, out int slot) || world.Characters.Cold(slot) is not { Entity.IsNone: false } cold)
+                throw new JsonException("Queued-order role has no stable identity.");
+            writer.WritePropertyName(cold.Entity.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
     }
 
 

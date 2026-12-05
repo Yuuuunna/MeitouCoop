@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Meitou.Diagnostics;
 
 namespace Meitou.Simulation;
@@ -67,7 +68,7 @@ public sealed class AuthorityGateway : IDisposable
     readonly Dictionary<PlayerId, Ledger> _players = [];
     readonly Queue<Pending> _pending = [];
     readonly Dictionary<PlayerId, ulong> _closed = [];
-    static readonly JsonSerializerOptions Json = new() { IncludeFields = true, RespectNullableAnnotations = true, Converters = { new CommandAppearanceJson() } };
+    static readonly JsonSerializerOptions Json = new() { IncludeFields = true, RespectNullableAnnotations = true, Converters = { new CommandAppearanceJson(), new CommandCharacterMaps() } };
     const int MaxPayload = 1024 * 1024, MaxPending = 256, MaxBytes = 8 * MaxPayload, MaxReceipts = 128;
     int _queuedBytes;
     ulong _operation;
@@ -667,6 +668,36 @@ public sealed class AuthorityGateway : IDisposable
             _disposed = true;
             Drain(AuthorityStatus.WorldClosed);
             _players.Clear();
+        }
+    }
+
+    sealed record CommandCharacterEntry<T>(CharacterId Character, T Value);
+    sealed class CommandCharacterMaps : JsonConverterFactory
+    {
+        public override bool CanConvert(Type type) =>
+            type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>) && type.GetGenericArguments()[0] == typeof(CharacterId);
+        public override JsonConverter CreateConverter(Type type, JsonSerializerOptions options) =>
+            (JsonConverter)Activator.CreateInstance(typeof(CommandCharacterMap<>).MakeGenericType(type.GetGenericArguments()[1]))!;
+    }
+
+    sealed class CommandCharacterMap<T> : JsonConverter<IReadOnlyDictionary<CharacterId, T>>
+    {
+        public override IReadOnlyDictionary<CharacterId, T> Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            var entries = JsonSerializer.Deserialize<CommandCharacterEntry<T>[]>(ref reader, options) ?? throw new JsonException("Missing character map.");
+            if (entries.Length > 256) throw new JsonException("Oversized character map.");
+            var result = new Dictionary<CharacterId, T>(entries.Length);
+            foreach (var entry in entries)
+                if (entry is null || entry.Character.Slot < 0 || entry.Character.Generation < 0 || entry.Value is null || !result.TryAdd(entry.Character, entry.Value))
+                    throw new JsonException("Invalid character map entry.");
+            return result;
+        }
+
+        public override void Write(Utf8JsonWriter writer, IReadOnlyDictionary<CharacterId, T> value, JsonSerializerOptions options)
+        {
+            if (value.Count > 256 || value.Any(p => p.Key.Slot < 0 || p.Key.Generation < 0 || p.Value is null))
+                throw new JsonException("Invalid character map entry.");
+            JsonSerializer.Serialize(writer, value.OrderBy(p => p.Key.Slot).ThenBy(p => p.Key.Generation).Select(p => new CommandCharacterEntry<T>(p.Key, p.Value)).ToArray(), options);
         }
     }
 

@@ -52,10 +52,6 @@ sealed partial class PlayerInterface
     /// </summary>
     IDisposable? _uiRegistration;
     /// <summary>
-    /// The Squad XP label's registration (<see cref="SquadXpLabel"/>), removed in <see cref="DisposeUi"/>.
-    /// </summary>
-    IDisposable? _xpLabelRegistration;
-    /// <summary>
     /// Paints the arranged controls; null before <see cref="CreateUiPainter"/> or after <see cref="DisposeUi"/>.
     /// </summary>
     internal UiPainter? UiPainter;
@@ -238,7 +234,6 @@ sealed partial class PlayerInterface
         _uiHost.SelectCharacter = SelectModCharacter;
         _uiHost.ReadModView = id => Session.CurrentSnapshot.ModViews.FirstOrDefault(view => view.ModId == id)?.Text;
         _uiRegistration = _uiHost.Register(new PlayerUiExtension(ExecuteUiAction));
-        _xpLabelRegistration = _uiHost.Register(new SquadXpLabel(() => XpLabel));
     }
 
     /// <summary>
@@ -285,9 +280,8 @@ sealed partial class PlayerInterface
         UiPainter = null;
         _uiRegistration?.Dispose();
         _uiRegistration = null;
-        _xpLabelRegistration?.Dispose();
-        _xpLabelRegistration = null;
         ShownText.Remove(_uiHost);
+        DialogueTokens.Remove(_uiHost);
     }
 
     /// <summary>
@@ -447,6 +441,25 @@ sealed partial class PlayerInterface
     /// </summary>
     internal IReadOnlyList<UiCharacterLine> ModCharacterLines(CharacterSnapshot character) =>
         _uiHost.CharacterPanelLines(CharacterContext(character));
+
+    /// <summary>
+    /// The value the interface extensions add to the character panel's status line for <paramref name="character"/>, or null
+    /// (<see cref="UiHost.CharacterStatusValue"/>).
+    /// </summary>
+    internal string? ModCharacterStatus(CharacterSnapshot character) =>
+        _uiHost.HasCharacterStatusValues ? _uiHost.CharacterStatusValue(CharacterContext(character)) : null;
+
+    /// <summary>
+    /// The status the interface extensions give <paramref name="character"/> when the game shows none for it (no status, slave state, kidnapping or
+    /// bounty: <see cref="TooltipRuntime.ShowsBountyPanel"/>), or null (<see cref="UiHost.CharacterStatus"/>).
+    /// </summary>
+    internal UiCharacterStatus? ModOwnStatus(CharacterSnapshot character) =>
+        _uiHost.HasCharacterStatuses && !TooltipRuntime.ShowsBountyPanel(character) ? _uiHost.CharacterStatus(CharacterContext(character)) : null;
+
+    /// <summary>
+    /// Whether the bounty panel shows for <paramref name="character"/>: what the game shows it for, or a status a code mod gives it.
+    /// </summary>
+    internal bool ShowsStatusPanel(CharacterSnapshot character) => TooltipRuntime.ShowsBountyPanel(character) || ModOwnStatus(character) is not null;
 
     /// <summary>
     /// Whether any UI extension adds buttons beside the jobs list.
@@ -664,6 +677,7 @@ sealed partial class PlayerInterface
         _dragFrom = null;
         Dragging = false;
         Steering = false;
+        Formations.Cancel();
         WorldMap.MapDrag = null;
         InventoryWindows.CancelInventoryDrag();
         UpdateMenuPause();
@@ -796,8 +810,8 @@ sealed partial class PlayerInterface
         b.Actions["BuildButton"] = "meitou:build";
         if (Build.Active) foreach (string name in BuildMode.BuildHiddenHud) b.Hidden.Add(name);
 
-        // A bounty, a status line (Slave, Leader, Committing Crime!...) or the kidnap victim flag shows the bounty panel.
-        if (lead is null || !TooltipRuntime.ShowsBountyPanel(lead)) b.Hidden.Add("BountyPanel");
+        // A bounty, a status line (Slave, Leader, Committing Crime!...), the kidnap victim flag or a code mod's status shows the bounty panel.
+        if (lead is null || !ShowsStatusPanel(lead)) b.Hidden.Add("BountyPanel");
 
         // The information panel starts collapsed (as the original's, docs/game/ui-screens.md section 4): the extending part (name, state lines,
         // extended stats) slid down
@@ -1286,6 +1300,34 @@ sealed partial class PlayerInterface
     }
 
     /// <summary>
+    /// The inventory or stats button: opens the window, or closes it when it is open. The inventory button acts on the lead's window, whichever
+    /// shows it: the lead's pinned window closes too (the original's toggle finds the window in its per-character table and closes it,
+    /// <c>FUN_1406e6f10</c>, Verified by decompile), and a closed one opens as one window, never a second beside the pinned one.
+    /// </summary>
+    void ToggleWindow(string action)
+    {
+        // toggle_inventory does nothing, opening or closing, without a living lead of the player's (FUN_140724980); the selection holds only
+        // player characters.
+        var lead = InventoryWindows.InventoryOwner();
+        bool inventory = action == "inventory";
+        if (inventory && (lead is null || lead.Body is { Dead: true })) return;
+
+        if (inventory && InventoryWindows.PinnedWindowOf(lead!.Id) is { } slot) FaithfulScreens.Close(slot);
+        else if (inventory && FaithfulScreens.IsOpen(action)) InventoryWindows.CloseCharacterWindow();
+        else if (FaithfulScreens.IsOpen(action)) FaithfulScreens.Close(action);
+        else OpenWindow(action);
+    }
+
+    /// <summary>
+    /// Opens the closed window of the inventory or stats button.
+    /// </summary>
+    void OpenWindow(string action)
+    {
+        FaithfulScreens.Open(action);
+        if (action == "inventory") InventoryLayout.PlaceCharacterWindow();
+    }
+
+    /// <summary>
     /// Runs an interface action: the speed buttons, the windows, the orders and the rest of the HUD's buttons.
     /// </summary>
     internal void ExecuteUiAction(string action, string argument)
@@ -1293,32 +1335,7 @@ sealed partial class PlayerInterface
         InterfaceSounds.SoundForAction(action, argument);
         if (action.StartsWith("speed:", StringComparison.Ordinal))
             PressButton(int.Parse(action[6..], CultureInfo.InvariantCulture));
-        else if (action is "inventory" or "stats")
-        {
-            // toggle_inventory does nothing, opening or closing, without a living lead of the player's (FUN_140724980); the selection holds only
-            // player characters.
-            if (action == "inventory" && (InventoryWindows.InventoryOwner() is not { } owner || owner.Body is { Dead: true }))
-                return;
-            if (FaithfulScreens.IsOpen(action))
-            {
-                FaithfulScreens.Close(action);
-                if (action == "inventory")
-                {
-                    FaithfulScreens.Close("bag");
-                    FaithfulScreens.Close("limbs");
-                }
-            }
-
-            // The lead's pinned window comes to the front instead of a second window on them.
-            else if (action == "inventory" && InventoryWindows.InventoryOwner() is { } lead
-                && InventoryWindows.PinnedInventories.FirstOrDefault(p => p.Value == lead.Id).Key is { } slot)
-                FaithfulScreens.Open(slot);
-            else
-            {
-                FaithfulScreens.Open(action);
-                if (action == "inventory") InventoryLayout.PlaceCharacterWindow();
-            }
-        }
+        else if (action is "inventory" or "stats") ToggleWindow(action);
         else if (action == "help") ToggleHelpWindow();
         else if (action == "extendedstats") ToggleInfoPanel();
         else if (action is "floor-up" or "floor-down") Floor?.Step(action == "floor-up" ? 1 : -1);
@@ -1830,6 +1847,8 @@ sealed partial class PlayerInterface
         if (Production.ResearchWheel(p, steps)) return true;
         if (Production.CraftWheel(p, steps)) return true;
         if (!FaithfulScreens.Contains(p) && HudPanels.MedicalWheel(p, steps)) return true;
+        if (!FaithfulScreens.Contains(p) && HudPanels.StatsScroll.Wheel(p, steps)) return true;
+        if (StatsWindow.StatsWheel(p, steps)) return true;
         return CharacterEditor.EditorWheel(p, steps) || FaithfulScreens.Wheel(p, steps);
     }
 

@@ -75,6 +75,12 @@ public sealed class NavQuery(NavWorld world, NavDoors? doors = null)
     /// </summary>
     public const float StartSnap = 60, GoalSnap = 30;
     /// <summary>
+    /// How far (units, X/Z) a start polygon is looked for when none lies within <see cref="StartSnap"/>: a walker stranded off the mesh (made on a
+    /// ridge the mesh leaves out) starts its path at the nearest polygon and walks there first (engine choice, after the original, <b>Observed</b>:
+    /// #1995's raid leader made on a ridge 300 from the nearest ground walked straight to it and on to the target).
+    /// </summary>
+    public const float StrandedStartReach = 600;
+    /// <summary>
     /// How far (units) above or below the goal a polygon is still on the goal's floor (<see cref="NavWorld.TryFindGoalPolygon"/>; engine choice:
     /// about half a storey of about 78, over the up to 31 a polygon sags under a hillside or a stair's mesh lies off its steps).
     /// </summary>
@@ -286,7 +292,7 @@ public sealed class NavQuery(NavWorld world, NavDoors? doors = null)
         {
             previous.Exhaustive = false;
         }
-        if (!World.TryFindPolygon(from, StartSnap, out start, out var startPoint, skipStart))
+        if (!TryFindStart(from, out start, out var startPoint, skipStart))
         {
             start = new NavRef(-1, -1);
             return PathResult.NotFound;
@@ -299,8 +305,16 @@ public sealed class NavQuery(NavWorld world, NavDoors? doors = null)
     }
 
     /// <summary>
-    /// When the last search on this thread failed after reaching all it could, adds the polygons it reached to <paramref name = "into"/>
-    /// (<see cref = "NavRef.Key"/>): a search from any of them fails too.
+    /// The start polygon of a search from <paramref name="from"/>: the nearest within <see cref="StartSnap"/>, else within
+    /// <see cref="StrandedStartReach"/>, skipping those <paramref name="skip"/> rules out.
+    /// </summary>
+    bool TryFindStart(Vector3 from, out NavRef start, out Vector3 startPoint, Func<NavRef, bool>? skip = null) =>
+        World.TryFindPolygon(from, StartSnap, out start, out startPoint, skip)
+        || World.TryFindPolygon(from, StrandedStartReach, out start, out startPoint, skip);
+
+    /// <summary>
+    /// When the last search on this thread failed after reaching all it could, adds the polygons it reached to <paramref name="into"/>
+    /// (<see cref="NavRef.Key"/>): a search from any of them fails too.
     /// </summary>
     public static void AddReachedByFailed(HashSet<long> into)
     {
@@ -337,8 +351,7 @@ public sealed class NavQuery(NavWorld world, NavDoors? doors = null)
         {
             previous.Exhaustive = false;
         }
-        if (!World.TryFindPolygon(from, StartSnap, out var start, out var startPoint))
-            return PathResult.NotFound;
+        if (!TryFindStart(from, out var start, out var startPoint)) return PathResult.NotFound;
         if (!World.TryFindGoalPolygon(to, out var goal, out var goalPoint))
             (goal, goalPoint) = (new NavRef(-1, -1), to);
         var corridor = FindCorridor(start, startPoint, goal, goalPoint, agent, true, StartDoorAt(start, from));
@@ -550,36 +563,26 @@ public sealed class NavQuery(NavWorld world, NavDoors? doors = null)
     /// </summary>
     static Vector3 BestCrossing(Vector3 prev, Vector3 left, Vector3 right, Vector3 goal)
     {
-        // Golden-section search (the detour is convex along the portal): each step keeps one of its two probes, so 12 steps cost 14 detours and
-        // narrow the interval to 0.3 % as the 14 ternary steps (28 detours) before did; the A* spends most of its time here (docs/game/pathfinding.md
-        // "Search cost").
-        const float invPhi = 0.618034f;
-        float lo = 0, hi = 1;
-        float a = hi - invPhi * (hi - lo), b = lo + invPhi * (hi - lo);
-        float fa = Detour(prev, Vector3.Lerp(left, right, a), goal), fb = Detour(prev, Vector3.Lerp(left, right, b), goal);
-        for (int i = 0; i < 12; i++)
-        {
-            if (fa < fb)
-            {
-                (hi, b, fb) = (b, a, fa);
-                a = hi - invPhi * (hi - lo);
-                fa = Detour(prev, Vector3.Lerp(left, right, a), goal);
-            }
-            else
-            {
-                (lo, a, fa) = (a, b, fb);
-                b = lo + invPhi * (hi - lo);
-                fb = Detour(prev, Vector3.Lerp(left, right, b), goal);
-            }
-        }
+        // Exact 3D minimum of |P(t) - prev| + |P(t) - goal| along the portal line: projecting both points onto the edge yields two right triangles
+        // of perpendicular distances h1 and h2 whose legs along the edge balance at t = (t1 * h2 + t2 * h1) / (h1 + h2), clamped to [0, 1] because
+        // the sum of distances is convex along the line (docs/game/pathfinding.md "Search cost").
+        var edge = right - left;
+        float e2 = edge.LengthSquared();
+        if (e2 < 1e-12f) return left;
 
-        return Vector3.Lerp(left, right, (lo + hi) / 2);
+        float invE2 = 1f / e2;
+        var d1 = prev - left;
+        var d2 = goal - left;
+        float t1 = Vector3.Dot(d1, edge) * invE2;
+        float t2 = Vector3.Dot(d2, edge) * invE2;
+        float h1 = (d1 - edge * t1).Length();
+        float h2 = (d2 - edge * t2).Length();
+        float denom = h1 + h2;
+        float t = denom > 1e-12f ? (t1 * h2 + t2 * h1) / denom : 0.5f * (t1 + t2);
+
+        return Vector3.Lerp(left, right, Math.Clamp(t, 0f, 1f));
     }
 
-    /// <summary>
-    /// The length of the way from <paramref name = "a"/> through <paramref name = "p"/> to <paramref name = "b"/>.
-    /// </summary>
-    static float Detour(Vector3 a, Vector3 p, Vector3 b) => Vector3.Distance(a, p) + Vector3.Distance(p, b);
     /// <summary>
     /// The cost factor of a polygon of <paramref name = "area"/> for <paramref name = "agent"/>: its water cost for the polygon's wet state, 1 on
     /// dry ground.

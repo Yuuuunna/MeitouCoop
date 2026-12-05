@@ -104,7 +104,7 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
     /// The bed a character lies in (character state 1; <c>FUN_140652000</c>, character-stats.md "Beds"): the one it is held in (the player's beds,
     /// <see cref="Locks.BedSystem"/>), else for an AI asleep at its home's bed spot the bed fixture there. Its kind is the functionality's
     /// <c>function</c> (6 BF_BED, 25 BF_SKELETON_BED) and its factor the Building's <c>+0x3c0</c>: <c>output rate</c> x <c>production mult</c> x the
-    /// research production multiplier. None outside a bed.
+    /// research production multiplier, for a repair bed times its condition x power share (<see cref="RepairShare"/>). None outside a bed.
     /// </summary>
     (BedKind Kind, float Factor) BedOf(World world, CharacterCold cold, in CharacterHot n)
     {
@@ -120,8 +120,18 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
                     return ((BedKind)f.GetInt("function"), bed.GetFloat("output rate", 1) * f.GetFloat("production mult", 1));
             return (BedKind.Bed, bed.GetFloat("output rate", 1));
         });
-        return (kind, factor * world.Research.Upgrade(world, fixture.RecordId, fixture.Owner).ProductionMult);
+        factor *= world.Research.Upgrade(world, fixture.RecordId, fixture.Owner).ProductionMult;
+        if (kind == BedKind.RepairBed) factor *= RepairShare(world, fixture);
+        return (kind, factor);
     }
+
+    /// <summary>
+    /// A repair bed's slot 0x368 (<c>FUN_140296e00</c> of the <c>UseableStuff</c> the factory makes for function 25, <b>Verified</b>): its
+    /// condition (construction progress / target, at most 1) x the granted share of its draw, 1 with no draw; so a damaged bed repairs slower and an
+    /// unpowered one not at all. A bed with no machine (a town's placed one) reads 1.
+    /// </summary>
+    static float RepairShare(World world, Locks.Fixture bed) =>
+        world.Machines.Find(bed.Building) is { } m ? m.Health * m.Power : 1;
 
     /// <summary>
     /// A living animal grows (<c>CharacterAnimal</c> slot 0xe8, <c>FUN_1405cdf00</c>, docs/game/animals.md "Ageing", <b>Observed</b>): while its age
@@ -229,9 +239,10 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
 
     /// <summary>
     /// The get-up test cannot be asked yet (<see cref="MedicalContext.GetUpUnasked"/>): the knocked-out person's last look faded its senses, so the
-    /// counts would always read safe. A vital part or the blood ends a knockout on the tick it heals, which no window foresees; the character lies on
-    /// until its next look (<c>AggroSystem.AwakeLying</c>). Not for one whose look always fades (carried) or that needs no senses (a slave), nor
-    /// without senses at all.
+    /// counts are those of its last pass before the knockout, or none, where the original's test reads the pass of the tick its medical update
+    /// ended the knockout (docs/game/ragdolls.md "Playing dead"). A vital part or the blood ends a knockout on the tick it heals, which no window
+    /// foresees; the character lies on until its next look (<c>AggroSystem.AwakeLying</c>). Not for one that is never asked (carried, a slave),
+    /// nor without senses at all.
     /// </summary>
     static bool Unasked(World world, Combat.CombatSystem? combat, int me, CharacterCold cold) =>
         combat is not null && !cold.Medical!.PlayingDead && cold.SlaveState != 1 && cold.CarriedBy.IsNone
@@ -239,11 +250,12 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
 
     /// <summary>
     /// <c>Character::isItSafeToGetUp</c> (docs/game/ragdolls.md "Playing dead", <b>Observed</b>): a slave, or no enemy sensed, or a conscious ally
-    /// sensed.
+    /// sensed. A carried character is not asked: the original's get-up test fails for it (<c>FUN_140598c20</c>, <b>Verified</b>), and its senses
+    /// only fade, so the counts it keeps are not for this test.
     /// </summary>
     static bool SafeToGetUp(World world, Combat.CombatSystem? combat, int me, CharacterCold cold)
     {
-        if (cold.SlaveState == 1 || combat is null) return true;
+        if (cold.SlaveState == 1 || combat is null || !cold.CarriedBy.IsNone) return true;
         var (enemies, _, allies) = Senses(world, combat, me, cold);
         return enemies == 0 || allies > 0;
     }
@@ -324,6 +336,7 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
         bool carrying = !cold.Carrying.IsNone;
         float encumbrance = EncumbranceOf(world, cold, medical, stats, carrying);
         var ctx = ContextOf(world, i, cold, medical, race, stats, in n, encumbrance, dt: dt);
+        float senseDt = SenseTime(cold, dt);
         cold.MedicalBudgetSeconds = 0;
 
         // The combat system's own context (hits) reads the encumbrance from the fighter, so it matches the one used here.
@@ -342,7 +355,7 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
         TopSpeedDelay.Stats(cold, now);
         n.MaxSpeed = TopSpeedDelay.Mover(cold);
 
-        TrainOnTheStep(world, i, cold, stats, race, medical, in n, carrying, encumbrance, dt);
+        TrainOnTheStep(world, i, cold, stats, race, medical, in n, carrying, encumbrance, dt, senseDt);
 
         // The panel reads the stats' S (CharStats +0x17c), which takes a change one periodic update before the mover does.
         if (cold.IsPlayer || _inspected.Contains(table.IdOf(i)))
@@ -432,6 +445,7 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
             RepairRate = bed == BedKind.RepairBed ? bedFactor : 0,
             Resting = bed != BedKind.None,
             HungerFloor = HungerFloor(world, cold, medical),
+            HoldHungerFloor = world.HungerFloorFix,
             HealMult = cold.InSomething == Locks.HeldState.Imprisoned ? 2 : 1,
             PlayDead = i < _playDead.Length && _playDead[i],
             GetUpUnasked = i < _unasked.Length && _unasked[i],
@@ -447,16 +461,30 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
     }
 
     /// <summary>
-    /// The XP of one character's step: moving, the listeners' hearing checks, and sneaking.
+    /// The time the sense update's sneak XP pays this step (<c>FUN_1405cf130</c> hands it Character <c>+0xc8</c>, the medical clock's running sum,
+    /// <b>Verified</b>): this step's time, its medical turn's extra time, and what gathered since the last turn, which that turn clears
+    /// (<c>FUN_1405c7d40</c>, after the update has read it). With a turn every P steps a call pays ((P + 1) / 2 + 1 / P) steps on average, 2 with a
+    /// turn every step; one step's gain of a high stealth is under half a float step and rounds away (docs/game/character-stats.md "XP below a float
+    /// step").
+    /// </summary>
+    static float SenseTime(CharacterCold cold, float dt)
+    {
+        float time = cold.SenseSeconds + dt + cold.MedicalBudgetSeconds;
+
+        cold.SenseSeconds = cold.MedicalBudgetSeconds > 0 ? 0 : time;
+
+        return time;
+    }
+
+    /// <summary>
+    /// The XP of one character's step: moving (on its periodic update), the listeners' hearing checks, and sneaking (on <paramref name="senseDt"/>,
+    /// <see cref="SenseTime"/>).
     /// </summary>
     void TrainOnTheStep(
         World world, int i, CharacterCold cold, CharacterStats stats, RaceData race, MedicalState medical, in CharacterHot n, bool carrying,
-        float encumbrance, float dt)
+        float encumbrance, float dt, float senseDt)
     {
-        // Movement XP only for the player's faction and not while fight steering or swinging (FUN_140660dc0, Verified; Meitou: not on the Attack
-        // task).
-        if ((cold.IsPlayer || world.IsPlayerFaction(cold.Faction)) && n.Task != (byte)CharacterTask.Attack)
-            TrainOnTheMove(stats, race, medical, in n, cold.WaterState == 3, carrying, encumbrance, dt);
+        MovementXp(world, cold, stats, race, medical, in n, carrying, encumbrance, dt);
 
         // The stealth XP the listeners' hearing checks gave since the last tick (FUN_1408c7330, summed by AggroSystem.Apply;
         // docs/game/character-stats.md "Stealth (heard check)").
@@ -473,8 +501,33 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
             && (cold.IsPlayer || world.IsPlayerFaction(cold.Faction))
             && cold.InSomething == Locks.HeldState.None && cold.CarriedBy.IsNone)
         {
-            SneakXp(world, i, cold, stats, race, n.Velocity.X * n.Velocity.X + n.Velocity.Z * n.Velocity.Z > SneakMoving * SneakMoving, dt);
+            SneakXp(world, i, cold, stats, race, n.Velocity.X * n.Velocity.X + n.Velocity.Z * n.Velocity.Z > SneakMoving * SneakMoving, senseDt);
         }
+    }
+
+    /// <summary>
+    /// Movement XP, trained on a periodic update over the time since the last one (FUN_1405d00b0 hands Character +0xcc to the mover and clears it,
+    /// <b>Verified</b>): the gates are read at that update, as there. One tick's gain of a high stat is under half a float step of it and would round
+    /// away (strength from carrying stalled near 82, issue #1968).
+    /// </summary>
+    void MovementXp(
+        World world, CharacterCold cold, CharacterStats stats, RaceData race, MedicalState medical, in CharacterHot n, bool carrying,
+        float encumbrance, float dt)
+    {
+        cold.PeriodicSeconds += dt;
+        if (!cold.PeriodicDue) return;
+
+        float since = cold.PeriodicSeconds;
+        cold.PeriodicSeconds = 0;
+        cold.PeriodicDue = false;
+
+        // Only for the player's faction and not while fight steering or swinging (FUN_140660dc0, Verified; Meitou: not on the Attack task). The
+        // mover that pays it runs only for a character neither carried nor ragdolled, and not in a bed or cage (FUN_1405d00b0, Verified): a body
+        // awake on its carrier's shoulder trains nothing.
+        bool player = cold.IsPlayer || world.IsPlayerFaction(cold.Faction);
+        bool moves = !Ragdolls.RagdollSystem.IsRagdoll(cold) && cold.InSomething == Locks.HeldState.None;
+        if (player && moves && n.Task != (byte)CharacterTask.Attack)
+            TrainOnTheMove(stats, race, medical, in n, cold.WaterState == 3, carrying, encumbrance, since);
     }
 
     /// <summary>
@@ -631,7 +684,7 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
         if (load <= 0 && !carrying) return 1;
 
         float strengthMult = medical.StatMultiplier(StatsEnumerated.Strength);
-        return Encumbrance.Factor(Constants, load, carrying, stats.Strength, strengthMult, stats.CarryModifiersOrNull);
+        return Encumbrance.Factor(Constants, load, carrying, stats.Strength, strengthMult, stats.CarryModifiersOrNull, stats.Terms);
     }
 
     /// <summary>
@@ -725,8 +778,7 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
 
     /// <summary>
     /// XP outside combat (character-stats.md "Levelling"; the movement tick <c>FUN_1408c6660</c>): athletics while running, strength while carrying a
-    /// load. A character counts as running when it moves faster than its race walk speed (+1); whether walking trains too is <b>Unknown</b> (the doc
-    /// names running). In deep water (<paramref name="deepWater"/>) swimming trains instead of athletics (<b>Verified</b>, <c>FUN_1408c6660</c>).
+    /// load, walking included: any speed above <see cref="MoveXpSpeed"/> trains (<b>Verified</b>, <c>FUN_140660dc0</c>). In deep water (<paramref name="deepWater"/>) swimming trains instead of athletics (<b>Verified</b>, <c>FUN_1408c6660</c>).
     /// Strength rises only when the load encumbers it, and only while it moves. The speed the stat sees is the velocity the movement system left this
     /// tick.
     /// </summary>
@@ -907,7 +959,7 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
                 float far = MathF.Sqrt(Rng.Float(Rng.Hash(world.Seed, Rng.Key(id), RngPurpose.Luckyren, n++))) * BurstSpread;
                 float yaw = Rng.Float(Rng.Hash(world.Seed, Rng.Key(id), RngPurpose.Luckyren, n++)) * MathF.Tau;
                 item.Section = "main";
-                var spot = at + new Vector3(MathF.Sin(angle), 0, MathF.Cos(angle)) * far;
+                var spot = at + new Vector3(StrictMathF.Sin(angle), 0, StrictMathF.Cos(angle)) * far;
                 spot.Y = world.Walkability.GroundHeight(spot.X, spot.Z, at.Y);
                 world.GroundItems.Drop(item, spot, yaw);
             }

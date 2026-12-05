@@ -210,14 +210,20 @@ public readonly record struct GatePost(TownBuilding Building, Vector3 Door, Vect
 }
 
 /// <summary>
-/// A seat a member sitting around claimed: the piece <paramref name="Index"/> (<see cref="TownBuilding.SeatAt"/>) of <paramref name="Building"/>.
+/// A seat a member sitting around claimed: the piece <paramref name="Index"/> (<see cref="TownBuilding.SeatAt"/>) of <paramref name="Building"/>;
+/// for a town guard post (<see cref="Post"/>), the <paramref name="Index"/>-th guard post off <paramref name="Building"/>'s doors.
 /// </summary>
 public readonly record struct SeatClaim(TownBuilding Building, int Index)
 {
     /// <summary>
-    /// The seat piece the claim names.
+    /// A guard post made off one of the building's doors (<see cref="AiMind.TownPost"/>), not one of its seats; null for a seat.
     /// </summary>
-    public HomeSpot Spot => Building.SeatAt(Index);
+    public HomeSpot? Post { get; init; }
+
+    /// <summary>
+    /// The seat piece or door post the claim names.
+    /// </summary>
+    public HomeSpot Spot => Post ?? Building.SeatAt(Index);
 }
 
 /// <summary>
@@ -1175,6 +1181,13 @@ public sealed class AiMind
     public bool CommitEnded { get; set; }
 
     /// <summary>
+    /// Its staying-home (<c>43</c>) task commitment ended (<see cref="TierRungs"/>): the next seat-claim pass
+    /// (<see cref="TownPlaceClaims.ClaimSeats"/>) draws a fresh piece of furniture instead of keeping the one it just finished, even if staying home
+    /// won again in the same think. Cleared by the next seat-claim pass; hashed while set.
+    /// </summary>
+    internal bool RedrawStaySeat { get; set; }
+
+    /// <summary>
     /// The tick its current goal was taken up (<see cref="AiSystem"/>'s act-out): an engine task started before it does not displace that goal's plan.
     /// Runtime only: not saved or hashed.
     /// </summary>
@@ -1289,10 +1302,18 @@ public sealed class AiMind
     public bool SeatUnreachable { get; set; }
 
     /// <summary>
-    /// The guard post of its town it holds for 157 Static town guard (<see cref="AiSystem"/>'s serial step draws it on the package
-    /// cadence); null on another goal or when no post was free. Not saved: a load draws again (derived, not hashed).
+    /// The guard post of its town it holds for 157 Static town guard, one made off a town building's door (<see cref="SeatClaim.Post"/>;
+    /// <see cref="AiSystem"/>'s serial step draws it on the package cadence); null on another goal or when no post
+    /// was free. Not saved: a load draws again (derived, not hashed).
     /// </summary>
     public SeatClaim? TownPost { get; set; }
+
+    /// <summary>
+    /// The guard (or fallback general) post of its home building it holds for 38 / 268 Static guard
+    /// (<see cref="TownPlaceClaims.ClaimHomeGuardPosts"/>); null when another goal is active or when none was free. Not saved: a load draws again
+    /// (derived, not hashed).
+    /// </summary>
+    public SeatClaim? HomeGuardPost { get; set; }
 
     /// <summary>
     /// The post of its squad's gate it holds (an index of <see cref="GatePost.Posts"/>) for a guard post goal of a gate it lives in (the serial step
@@ -1598,6 +1619,12 @@ public sealed class AiMind
     public CharacterId FightTarget { get; set; } = CharacterId.None;
 
     /// <summary>
+    /// <see cref="FightTarget"/> is asked over the AI's own running fight, for a combat goal chosen in it that was not the current one: the serial
+    /// step starts it though the character fights. Set and cleared with <see cref="FightTarget"/> (never set between ticks; not hashed).
+    /// </summary>
+    public bool FightOver { get; set; }
+
+    /// <summary>
     /// The turret 234's finder took for Self preservation's plan [146, 234, 32] at this tick's think (<see cref="AiSystem"/>'s
     /// <c>GuardTurretPick</c>), for the serial claim of the same tick (<c>ClaimGuards</c>), which clears it; never set between ticks (not hashed).
     /// </summary>
@@ -1642,6 +1669,12 @@ public sealed class AiMind
     /// hashed while set.
     /// </summary>
     public bool ReplanAsked { get; set; }
+
+    /// <summary>
+    /// Its last think used up a replan request (<see cref="ReplanAsked"/>): the task that ended asked for it. Written by every think and read only
+    /// with the fight that think asked (<see cref="FightTarget"/>, <c>AiSystem.SendFights</c>), so it carries nothing between ticks (not hashed).
+    /// </summary>
+    public bool Replanned { get; set; }
 
     /// <summary>
     /// The original's replan request (vfunc 3: an order added or pushed to the front, a job or second-list entry added, a plan or task that ended
@@ -1734,6 +1767,7 @@ public sealed class AiMind
         hasher.Add(CommitUntil);
         if (TaskCommitUntil != 0) hasher.Add(TaskCommitUntil);
         if (CommitEnded) hasher.Add(0x436D4564);   // "CmEd": only between the think that ended an +0x21 commitment and the next
+        if (RedrawStaySeat) hasher.Add(0x52645374);   // "RdSt": only between a staying-home commitment end and the next seat-claim pass
         hasher.Add(Target ?? new Vector3(float.NaN));
         if (WorkActive || WorkEpoch != 0)
         {

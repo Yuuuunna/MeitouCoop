@@ -516,11 +516,11 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
                 case FocusCommand look:
                     _focuses[look.Issuer ?? PlayerId.Local] = look.Position;
                     break;
-                case QueueResearch queue when CommandResearch(world, queue)is { } faction:
+                case QueueResearch queue when CommandResearch(world, queue) is { } faction:
                     Queue(world, queue.Research, faction.Index, queue.Issuer);
                     break;
-                case CancelResearch cancel when CommandResearch(world, cancel)is { } faction:
-                    faction.Research.Dequeue(cancel.Research);
+                case CancelResearch cancel when CommandResearch(world, cancel) is { } faction:
+                    CancelQueuedResearch(faction.Research, cancel.Research);
                     break;
                 case MoveResearch move:
                     MoveResearchTo(world, move);
@@ -975,7 +975,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     float FacingTo(in CharacterHot n, BuildSite site)
     {
         var at = _naturalBounds.TryGetValue(site.Id, out var rock) ? rock.Flat : new Vector2(site.Position.X, site.Position.Z);
-        return MathF.Atan2(at.X - n.Position.X, at.Y - n.Position.Z);
+        return StrictMathF.Atan2(at.X - n.Position.X, at.Y - n.Position.Z);
     }
 
     /// <summary>
@@ -1039,7 +1039,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         ref var n = ref table.Next[slot];
         TaskStart.Stand(table, slot);
         n.Task = (byte)CharacterTask.Operate;
-        n.Mode = cold.RunSpeed;
+        n.Mode = MoveStart.Start(cold);
         n.TaskTime = 0;
         cold.OperateSite = site.Id;
         // A gunner holds "combatstance" (Verified, Task_UseTurret FUN_1403474f0), not its functionality's clip.
@@ -1054,8 +1054,13 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         cold.Operating = false;
         cold.HaulTo = null;
         cold.HaulItem = null;
-        var goal = GoalOf(world, site, m, n.Position);
-        if (!AtSite(world, n, site, m)) WalkToSite(ref n, cold, site, goal);
+
+        // Row 152's plan is 93 (Task_FillMachine) into the target storage or machine: when the hauler already carries output that a target takes
+        // (state 67 already met), go straight there instead of walking back to the automatic machine to take more (#1812).
+        bool autoHaul = cold.Running is { Row: TaskType.OperateAutomaticMachinery } && !AutoHaulDropped(cold, site.Id);
+        if (autoHaul && OutputStorage(world, site, m, cold, n.Position) is { } carryInto) Go(cold, carryInto, null);
+        else if (!AtSite(world, n, site, m)) WalkToSite(ref n, cold, site, GoalOf(world, site, m, n.Position));
+
         _sweep = true;
     }
 
@@ -1188,7 +1193,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         n.TaskTime -= dt;
         if (n.TaskTime > 0) return;
         WalkToSite(ref n, cold, site, GoalOf(world, site, m, n.Position));
-        n.Mode = cold.RunSpeed;
+        n.Mode = MoveStart.Start(cold);
         n.TaskTime = PursuitSystem.RepathSeconds;
     }
 
@@ -2125,11 +2130,18 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     }
 
     /// <summary>
-    /// The original drop check (<c>FUN_14049f320</c>): look up prerequisites with the endpoints swapped and compare against each dependent's
-    /// original index. An unmet prerequisite not in the queue refuses every drop there; <paramref name="skipUnqueued"/> (the Fixes setting,
-    /// <see cref="World.ResearchOrderFix"/>) passes over it instead.
+    /// Whether a drop is allowed. The game's check (<see cref="OriginalDropCheck"/>) is used as it is; with the Fixes setting
+    /// (<see cref="World.ResearchOrderFix"/>) the drop is judged by the order it makes (<see cref="KeepsQueuedOrder"/>).
     /// </summary>
-    bool CanMoveResearch(ResearchState state, Dictionary<string, int> positions, int from, int to, bool skipUnqueued)
+    bool CanMoveResearch(ResearchState state, Dictionary<string, int> positions, int from, int to, bool fixOrder) =>
+        fixOrder ? KeepsQueuedOrder(state, positions, from, to) : OriginalDropCheck(state, positions, from, to);
+
+    /// <summary>
+    /// The original drop check (<c>FUN_14049f320</c>): look up prerequisites with the endpoints swapped and compare against each dependent's
+    /// original index. An unmet prerequisite not in the queue refuses every drop there, and so does a queue that already has a research ahead of
+    /// a queued prerequisite of its own (the check allows a drop that puts a research ahead of one it needs, as the move is not the swap it tests).
+    /// </summary>
+    bool OriginalDropCheck(ResearchState state, Dictionary<string, int> positions, int from, int to)
     {
         var queue = state.Queue;
         for (int i = 0; i < queue.Count; i++)
@@ -2139,13 +2151,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             foreach (string id in data.Requirements)
             {
                 if (_db.Find(id) is not { } record || RequirementMet(state, record)) continue;
-
-                if (!positions.TryGetValue(id, out int index))
-                {
-                    if (skipUnqueued) continue;
-
-                    return false;
-                }
+                if (!positions.TryGetValue(id, out int index)) return false;
 
                 int swapped = index == from ? to
                     : index == to ? from
@@ -2155,6 +2161,43 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The Fixes setting's drop check (<see cref="World.ResearchOrderFix"/>): the drop is refused only when the order it makes puts a research ahead
+    /// of a queued prerequisite it had behind it. An unmet prerequisite that is not queued, or a queue already out of order (the game's check lets a
+    /// research be dragged ahead of its prerequisite), no longer blocks a drop, which may also put such a queue right.
+    /// </summary>
+    bool KeepsQueuedOrder(ResearchState state, Dictionary<string, int> positions, int from, int to)
+    {
+        var queue = state.Queue;
+        for (int i = 0; i < queue.Count; i++)
+        {
+            if (Research(queue[i].Id) is not { } data) continue;
+
+            foreach (string id in data.Requirements)
+            {
+                if (_db.Find(id) is not { } record || RequirementMet(state, record)) continue;
+                if (!positions.TryGetValue(id, out int index) || index >= i) continue;
+
+                if (IndexAfterMove(index, from, to) >= IndexAfterMove(i, from, to)) return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Where the queue entry at <paramref name="index"/> stands after the entry at <paramref name="from"/> is taken out and put back at
+    /// <paramref name="to"/> (<see cref="ResearchState.Move"/>).
+    /// </summary>
+    static int IndexAfterMove(int index, int from, int to)
+    {
+        if (index == from) return to;
+        if (from < to && index > from && index <= to) return index - 1;
+        if (from > to && index >= to && index < from) return index + 1;
+
+        return index;
     }
 
     /// <summary>
@@ -2181,7 +2224,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         item.Seconds += c * dt;
         if (Research(item.Id)is not { } data)
         {
-            research.Dequeue(item.Id);
+            CancelQueuedResearch(research, item.Id);
             return false;
         }
 
@@ -2260,6 +2303,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             Paid = paid,
             Cost = paid ? [] : ResearchCost(world, r, times, faction, viewer),
             Requirements = ResearchRequirements(state, r, times),
+            RequirementsUnmet = !MetForQueue(state, r),
             Unlocks = [.. r.UnlocksAt(times).Select(u => (u.Field, Name: _db.Find(u.Id)?.ShownName()))
                 .Where(u => u.Name is not null)
                 .Select(u => (u.Field, u.Name!))],
@@ -2308,8 +2352,10 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         var owner = root.Items.Contains(item) ? root : root.Backpack?.Contents;
         if (owner is null) return;
 
+        string section = GroundBags.IsKey(put.Site) ? "backpack_content" : "main";
+        if (section == "backpack_content" && !InventoryCommands.FitsInBag(item)) return;
         bool worn = InventoryCommands.IsEquipmentSection(item.Section);
-        if (!PutInGrid(owner, item, storage, put, container.Owner)) return;
+        if (!PutInGrid(owner, item, storage, put, container.Owner, section)) return;
 
         world.Machines.Touch();
         if (worn) Assembly?.RefreshEquipment(cold);
@@ -2320,11 +2366,11 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// units), else at the free cell asked for. False when nothing moved. The units put in take <see cref="Player.HeldItemTheft.PutMark"/> for the
     /// grid's <paramref name="faction"/> (back with the faction they were stolen from, unmarked) before they stack; what stays keeps its mark.
     /// </summary>
-    static bool PutInGrid(Inventory owner, ItemInstance item, Inventory storage, PutInMachine put, int faction)
+    static bool PutInGrid(Inventory owner, ItemInstance item, Inventory storage, PutInMachine put, int faction, string section = "main")
     {
         var mark = item.Mark;
         item.Mark = Player.HeldItemTheft.PutMark(item, faction);
-        bool moved = MoveIntoGrid(owner, item, storage, put);
+        bool moved = MoveIntoGrid(owner, item, storage, put, section);
         if (owner.Items.Contains(item)) item.Mark = mark;   // what stayed keeps its mark
         return moved;
     }
@@ -2332,10 +2378,10 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// <summary>
     /// The move of <see cref="PutInGrid"/>.
     /// </summary>
-    static bool MoveIntoGrid(Inventory owner, ItemInstance item, Inventory storage, PutInMachine put)
+    static bool MoveIntoGrid(Inventory owner, ItemInstance item, Inventory storage, PutInMachine put, string section)
     {
-        if (put.X < 0) return InventoryCommands.MoveUnits(owner, item, InventoryCommands.ClickCount(item, put.Count), storage) > 0;
-        return PutAt(owner, item, put.Count, storage, put.X, put.Y);
+        if (put.X < 0) return InventoryCommands.MoveUnits(owner, item, InventoryCommands.ClickCount(item, put.Count), storage, section) > 0;
+        return PutAt(owner, item, put.Count, storage, put.X, put.Y, section);
     }
 
     /// <summary>

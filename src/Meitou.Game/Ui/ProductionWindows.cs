@@ -4,6 +4,7 @@ using Meitou.Data.Gameplay;
 using Meitou.Data.Gameplay.Construction;
 using Meitou.Data.Ui;
 using Meitou.Game.Building;
+using Meitou.Game.Host;
 using Meitou.Game.Rendering.Ui;
 using Meitou.Game.Tutorials;
 using Meitou.Simulation.Items;
@@ -28,6 +29,11 @@ namespace Meitou.Game.Ui;
 /// </summary>
 sealed class ProductionWindows(PlayerInterface player)
 {
+    /// <summary>
+    /// A DatapanelGUI's rows per screen height: a panel of height h fits (int)(55 x h / the screen's) rows (FUN_1406fce20's default).
+    /// </summary>
+    internal const int DataRowsPerScreen = 55;
+
     /// <summary>
     /// The site whose machine window is shown (null: none), and a site whose window the player closed (not reopened until the selection changes).
     /// </summary>
@@ -616,6 +622,7 @@ sealed class ProductionWindows(PlayerInterface player)
         b.Text["Input1Text"] = "";
         b.Text["Input1StatusText"] = "";
         b.Hidden.Add("Input1ProgressBar");
+        b.Properties["OutputDataPanel"] = new Dictionary<string, string> { ["Visible"] = "true" };
     }
 
     /// <summary>
@@ -730,9 +737,30 @@ sealed class ProductionWindows(PlayerInterface player)
 
         for (int k = 0; k < Math.Min(2, m.Inputs.Count); k++) AddSlot(controls, m, $"in{k + 1}", m.Inputs[k], 10 + k);
 
-        if (FurnaceSize(m) is { } size && m.Furnace is { } burn) AddFurnaceGrid(controls, m, size, burn);
+        if (FurnaceSize(m) is { } size && m.Furnace is { } burn)
+        {
+            AddFurnaceGrid(controls, m, size, burn);
+            AddFurnaceData(controls, m, burn);
+        }
 
         AddOutputSlot(controls, m);
+    }
+
+    /// <summary>
+    /// A furnace window's Total Metals and Active rows in its <c>OutputDataPanel</c>; the button only where the selected-building panel shows it
+    /// (<see cref="ButtonsAct"/>).
+    /// </summary>
+    void AddFurnaceData(List<UiControl> controls, MachineSnapshot m, FurnaceView burn)
+    {
+        var detail = player.Session.CurrentSnapshot.InspectedBuilding;
+        bool inspected = detail is not null && m.Site == detail.Instance;
+        bool mine = player.Session.CurrentSnapshot.Buildings.FirstOrDefault(s => s.Id == m.Site)?.Owner == player.Session.ActiveFaction
+            || (inspected && detail is { Owned: true });
+        bool manage = m.ControlRevision != 0 && (player.Session.IsRemote || mine);
+        var rows = new List<PlayerInterface.HudLine>(2);
+
+        AddFurnaceLines(burn, rows, manage);
+        DatapanelLines(controls, "OutputDataPanel", rows);
     }
 
     /// <summary>
@@ -906,7 +934,8 @@ sealed class ProductionWindows(PlayerInterface player)
     internal void MachineAction(MyGuiEvent e)
     {
         string kind = MachineKind(e.Screen);
-        var machine = Machine(SiteOf(e.Screen));
+        var site = SiteOf(e.Screen);
+        var machine = Machine(site);
         if (kind == "bench" && e.Widget == "ResearchButton" && machine is { ControlRevision: > 0 })
         {
             player.FaithfulScreens.Open("overview");
@@ -921,6 +950,18 @@ sealed class ProductionWindows(PlayerInterface player)
             });
         else if (kind == "building" && e.Widget == "QueueButton" && machine is { ControlRevision: > 0 })
             OpenCraftTab(machine.Site);
+        else if (e.Action == "meitou:machine-incinerate" && site is not null) Incinerate(site);
+    }
+
+    /// <summary>
+    /// Toggles the furnace belonging to the window or selected-building panel that received the click.
+    /// </summary>
+    internal void Incinerate(string site)
+    {
+        if (Machine(site) is not { Furnace: not null, ControlRevision: > 0 } furnace) return;
+
+        player.InterfaceSounds.Sound("General_Click");
+        player.Say(new IncinerateFurnace(site) { ControlRevision = furnace.ControlRevision, Tick = player.Session.CommandTick });
     }
 
     /// <summary>
@@ -1111,7 +1152,8 @@ sealed class ProductionWindows(PlayerInterface player)
     /// int((M - 0.99) x 100), so +1% with no wall (kept); the deviation's skill term is 50 x the Turrets level x 0.01 + 50 x perception, so any
     /// gunner with perception shows 0 (kept); "Total speed" leaves out M while the line has it (kept).
     /// </summary>
-    static void AddGunLines(MachineSnapshot m, EfficiencyView e, Simulation.Combat.TurretPanelView g, List<PlayerInterface.HudLine> stats)
+    static void AddGunLines(MachineSnapshot m, EfficiencyView e, Simulation.Combat.TurretPanelView g, List<PlayerInterface.HudLine> stats,
+        SpeedUnit unit)
     {
         static string I(float v) => ((int)v).ToString(CultureInfo.InvariantCulture);
 
@@ -1134,7 +1176,7 @@ sealed class ProductionWindows(PlayerInterface player)
         var wall = (Loc.Tr("Wall bonus:"), (mount > 1 ? GoodTag : BadTag) + "+" + Pc((int)((mount - 0.99f) * 100)));
         var height = (Loc.Tr("Height advantage:"), "+" + Pc((int)((h - 1) * 100)));
 
-        static string Metres(int v) => Loc.Tr("{1,num} m", v);
+        string Range(int v) => WeaponUnits.Spaced(v, unit);
 
         stats.Add(new("Damage:", I(damage), PlayerInterface.MainColour,
             TooltipRows: [(Loc.Tr("Default damage:"), I(d)), .. shared, wall, height, (Loc.Tr("Total damage:"), I(damage))]));
@@ -1143,9 +1185,9 @@ sealed class ProductionWindows(PlayerInterface player)
                 (Loc.Tr("User Skill:"), I(g.UserSkill * 100)),
                 (Loc.Tr("User Accuracy Deviation:"), deviation.ToString("F1", CultureInfo.InvariantCulture) + "*"),
                 (Loc.Tr("The amount of accuracy error, in degrees. Higher numbers are poor, 0 is perfect accuracy."), "")]));
-        stats.Add(new("Range:", Metres(Round(range * 0.1f)), PlayerInterface.MainColour,
-            TooltipRows: [(Loc.Tr("Default range:"), Metres((int)(g.Range * 0.1f))), .. shared, wall, height,
-                (Loc.Tr("Total range:"), Metres((int)(range * 0.1f)))]));
+        stats.Add(new("Range:", Range(Round(WeaponUnits.Of(range, unit))), PlayerInterface.MainColour,
+            TooltipRows: [(Loc.Tr("Default range:"), Range((int)WeaponUnits.Of(g.Range, unit))), .. shared, wall, height,
+                (Loc.Tr("Total range:"), Range((int)WeaponUnits.Of(range, unit)))]));
         stats.Add(new("Aim speed:", R(p * g.AimSpeed * mount) + "x", PlayerInterface.MainColour,
             TooltipRows: [(Loc.Tr("Default aim speed:"), I(g.AimSpeed) + "x"), .. shared, wall,
                 (Loc.Tr("Total speed:"), (p * g.AimSpeed).ToString("F2", CultureInfo.InvariantCulture) + "x")]));
@@ -1156,7 +1198,7 @@ sealed class ProductionWindows(PlayerInterface player)
     /// <paramref name="stats"/>, Stats 2 (section 7, only a turret's) in <paramref name="extended"/>. <paramref name="active"/> is slot 164.
     /// </summary>
     static void AddClassLines(MachineSnapshot m, EfficiencyView e, int resource, List<PlayerInterface.HudLine> stats,
-        List<PlayerInterface.HudLine> extended, bool active, Simulation.Combat.TurretPanelView? gun = null)
+        List<PlayerInterface.HudLine> extended, bool active, Simulation.Combat.TurretPanelView? gun = null, SpeedUnit unit = SpeedUnit.Mph)
     {
         switch (m.Panel)
         {
@@ -1178,8 +1220,14 @@ sealed class ProductionWindows(PlayerInterface player)
                 break;
             case MachinePanel.Turret:
                 // TurretBuilding slot 40 (FUN_14030c2a0): section 6 the gun's lines and Efficiency, section 7 Workers and Efficiency.
-                if (gun is { } g) AddGunLines(m, e, g, stats);
+                if (gun is { } g)
+                {
+                    AddGunLines(m, e, g, stats, unit);
+                    e = e with { Operators = g.Manned ? 1 : 0 };
+                }
 
+                // Slot 119 of a turret is its research production multiplier. Its output rate is the gun's damage.
+                e = e with { Rate = m.Research };
                 AddEfficiencyLines(e, resource, stats, active);
                 extended.Add(WorkersLine(e.Operators, e.MaxOperators));
                 AddEfficiencyLines(e, resource, extended, active);
@@ -1206,10 +1254,14 @@ sealed class ProductionWindows(PlayerInterface player)
         // RainCollectorBuilding slot 114 (FUN_140301410): unless the output is full, Collecting while it rains, else Not Raining.
         if (m.Efficiency is { Rain: { } rain } && m.Status != 1)
             (status, bad) = rain > 0 ? ("Collecting", false) : ("Not Raining", true);
-        if (m.Efficiency is { } e) AddClassLines(m, e, rich?.Resource ?? 0, stats, extended, e.Active, gun);
+        if (m.Efficiency is { } e) AddClassLines(m, e, rich?.Resource ?? 0, stats, extended, e.Active, gun, player.SpeedUnit);
 
         // Power, in the original's words where it has them (GeneratorBuilding vfunc_114, vfunc_153); "No power" and "Low power" are Meitou's.
-        if (m.Power is { } pw) AddPowerLines(m, pw, stats, ref status, ref bad);
+        if (m.Panel == MachinePanel.Turret)
+        {
+            if (status == "Normal") (status, bad) = TurretStatus(m, gun);
+        }
+        else if (m.Power is { } pw) AddPowerLines(m, pw, stats, ref status, ref bad);
 
         // getGUIPower section 6 on the player's machine with a power figure: a consumer's Battery toggle, then Power (FUN_140307bf0).
         if (own && m.ControlRevision != 0 && m.Power is { } toggled) AddPowerToggles(m, toggled, stats);
@@ -1218,6 +1270,21 @@ sealed class ProductionWindows(PlayerInterface player)
 
         // FurnaceBuilding::getGUIData section 0xf (FUN_14030b750): Total Metals (one decimal, Good from 1), then the Active button with its warning.
         if (m.Furnace is { } furnace) AddFurnaceLines(furnace, stats, own && m.ControlRevision != 0);
+    }
+
+    /// <summary>
+    /// A complete turret's status (TurretBuilding slot 114). An empty gun reloading takes precedence over its operator and turning speed; it stays Normal until the simulation publishes the gun.
+    /// </summary>
+    static (string, bool) TurretStatus(MachineSnapshot m, Simulation.Combat.TurretPanelView? gun)
+    {
+        if (m.Broken) return ("Broken", true);
+        if (gun is not { } g) return ("Normal", false);
+        if (g.Loaded == 0 && g.ReloadLeft is > 0 and < 1) return ("Reloading...", false);
+        if (!g.Manned) return ("Unused", false);
+
+        var e = m.Efficiency;
+        float rate = Simulation.Combat.TurretFormulas.TurnRate((e?.Health ?? 1) * (e?.Power ?? 1), g.AimSpeed, m.OutputValue * m.Research);
+        return (rate > 0 ? "Tracking" : "Ready", false);
     }
 
     /// <summary>
@@ -1637,7 +1704,7 @@ sealed class ProductionWindows(PlayerInterface player)
             {
                 var r = rows[i];
                 float top = area.Y + i * pitch + 0.15f * unit - scroll, height = 0.97f * unit;
-                var colour = MyGuiColours.Parse(r.BenchTooLow || !r.Affordable ? PlayerInterface.BadColour : PlayerInterface.MainColour, ink);
+                var colour = MyGuiColours.Parse(r.BenchTooLow || !r.Affordable || r.RequirementsUnmet ? PlayerInterface.BadColour : PlayerInterface.MainColour, ink);
                 controls.Add(new($"research-row-{i}", "Button", new(area.X + 0.01f * w, top, 0.98f * w, height), "", "research-queue:" + r.Id,
                     "Kenshi_Button1Skin", true, new Dictionary<string, string>(), Vector4.Zero, Pickable: true, Clip: clip));
 
@@ -1724,7 +1791,7 @@ sealed class ProductionWindows(PlayerInterface player)
         if (controls.FirstOrDefault(c => c.Name == panel) is not { } host) return;
 
         float view = host.Bounds.Height;
-        player.AddLines(controls, panel, lines, 0.94f / Math.Max(1, (int)(55 * view / Math.Max(1, player.Height))) * view, top: 0.03f * view);
+        player.AddLines(controls, panel, lines, 0.94f / Math.Max(1, (int)(DataRowsPerScreen * view / Math.Max(1, player.Height))) * view, top: 0.03f * view);
     }
 
     /// <summary>
@@ -1772,7 +1839,7 @@ sealed class ProductionWindows(PlayerInterface player)
     #endregion
 
     // The overview's Craft tab (docs/game/ui-screens.md "Selected building", docs/game/buildings-production.md "Crafting"): STATIONS lists the
-    // player's crafting benches, ITEMS what the selected one can craft (a click queues one; locked or too advanced rows are red and do nothing),
+    // player's crafting benches, ITEMS its researched crafts (a click queues one; a row above the bench's tech level is red),
     // QUEUE its queue (the original's list items, QueueRow: the X takes one off), Repeat Queue its repeat toggle, DESCRIPTION the hovered or last
     // clicked craft's product (OptionDescription).
     /// <summary>
@@ -1968,8 +2035,12 @@ sealed class ProductionWindows(PlayerInterface player)
         }
 
         string? hovered = controls.LastOrDefault(IsHoveredCraftRow)?.Action;
-        string? focus = hovered is { } h ? h.StartsWith("craft-queue:", StringComparison.Ordinal) ? Uri.UnescapeDataString(h[(h.LastIndexOf(':') + 1)..]) : h[(h.IndexOf(':') + 1)..] : _craftFocus;
-        if (focus is null || options.FirstOrDefault(o => o.Key == focus) is not { } option) return;
+        string? focus = hovered is { } h
+            ? h.StartsWith("craft-queue:", StringComparison.Ordinal) ? Uri.UnescapeDataString(h[(h.LastIndexOf(':') + 1)..]) : h[(h.IndexOf(':') + 1)..]
+            : _craftFocus;
+
+        // A row clicked earlier may since have been hidden (another save, another bench's options): only a listed row has a description.
+        if (focus is null || options.FirstOrDefault(o => o.Key == focus && o.Listed) is not { } option) return;
 
         OptionDescription(controls, _craftStation, option);
     }
@@ -1981,7 +2052,8 @@ sealed class ProductionWindows(PlayerInterface player)
     /// writes the item's first tooltip rows and the ingredients to Panel 1 and, for all but weapons, its second tooltip rows to Panel 2. Meitou:
     /// Panel 1 takes the item tooltip's rows to the weight, then the recipe's inputs; Panel 2 the rest of the tooltip without its paragraphs.
     /// Meitou's additions: while the bench has a smith, armour, crossbows and robotic limbs show at the quality he makes (his <c>-Predicted Result:</c>, as a
-    /// queued craft's) and <c>-Critical Success Chance:</c> for the row's level; "Needs research" in Bad for a locked row.
+    /// queued craft's) and <c>-Critical Success Chance:</c> for the row's level; "Needs a bench of tech level {1,num}" in Bad for a row above the
+    /// bench's tech level (only researched rows are listed).
     /// </summary>
     void OptionDescription(List<UiControl> controls, string site, CraftOptionView option)
     {
@@ -1996,7 +2068,7 @@ sealed class ProductionWindows(PlayerInterface player)
         first.Add(new(Loc.Tr("Ingredients"), ""));
         foreach (var (item, per) in option.Inputs)
             first.Add(new(item, per.ToString("0.##", CultureInfo.InvariantCulture), PlayerInterface.MainColour));
-        if (!option.Unlocked) first.Add(new("Needs research", "", PlayerInterface.BadColour));
+        if (!option.Unlocked) first.Add(new(Loc.Tr("Needs a bench of tech level {1,num}", option.Level), "", PlayerInterface.BadColour));
         DatapanelLines(controls, "QueueDescriptionPanel1", first);
 
         var second = CraftCostLines(option);

@@ -58,6 +58,11 @@ sealed class EditorBar
     /// </summary>
     static readonly string[] Stances = ["idle_stand_relax", "idle_stand_normal", "idle_stand_confident", "idle_stand_timid", "idle_stand_stiff"];
     /// <summary>
+    /// The least distance across between a bar person and any seat taken or any other person placed (units): a body's width plus a sitter's legs
+    /// stretched out in front of the chair, so nobody stands on a sitter's feet or in another's body.
+    /// </summary>
+    const float FigureClearance = 9;
+    /// <summary>
     /// The staged ground: a flat-topped rock block under the bar, its top this far across at least, so the doorways and windows look out on ground.
     /// </summary>
     const string GroundMesh = "FLatTop_Pillar01.mesh";
@@ -155,7 +160,7 @@ sealed class EditorBar
         Seats = [.. seats.Take(MaxSeated).Select(s => (s.Position, s.Yaw, s.SitClip!))];
         SeatClips = seats.Select(s => s.SitClip!).ToHashSet(StringComparer.Ordinal);
         Crowd = MakeCrowd(db, seats.Skip(MaxSeated), Spots(s => s.Kind == HomeSpotKind.Shopkeeper), Spots(s => s.Kind == HomeSpotKind.Guard),
-            Spots(s => s.Kind == HomeSpotKind.General));
+            Spots(s => s.Kind == HomeSpotKind.General), [.. Seats.Select(s => s.Position)]);
         Ground = MakeGround(world.Install, db, origin);
     }
 
@@ -181,13 +186,14 @@ sealed class EditorBar
     /// <summary>
     /// The bar's people: its residents' leader (the barman) at a shopkeeper node, the first of their squad (the guard) at a guard node, and patrons
     /// drawn from the town's bar squads, some on the seats left after the editor's characters' and some standing at the room's nodes. Rolled the same
-    /// each time (fixed seeds).
+    /// each time (fixed seeds). Every person keeps <see cref="FigureClearance"/> from the seats of the editor's characters (<paramref name="taken"/>,
+    /// all of them, whether or not a character sits there) and from the people placed before: a node that would crowd one is passed over.
     /// </summary>
-    static List<(string Record, string? Faction, Vector3 Position, float Yaw, string Clip, int Seed)> MakeCrowd(
-        GameDatabase db, IEnumerable<HomeSpot> seats, IEnumerable<HomeSpot> counter, IEnumerable<HomeSpot> posts, IEnumerable<HomeSpot> nodes)
+    static List<(string Record, string? Faction, Vector3 Position, float Yaw, string Clip, int Seed)> MakeCrowd(GameDatabase db,
+        IEnumerable<HomeSpot> seats, IEnumerable<HomeSpot> counter, IEnumerable<HomeSpot> posts, IEnumerable<HomeSpot> nodes, List<Vector3> taken)
     {
         var crowd = new List<(string, string?, Vector3, float, string, int)>();
-        AddResidents(db, crowd, counter, posts);
+        AddResidents(db, crowd, counter, posts, taken);
         var patrons = BarPatrons(db);
         if (patrons.Count == 0) return crowd;
 
@@ -198,33 +204,56 @@ sealed class EditorBar
         {
             var (id, faction) = Patron();
             crowd.Add((id, faction, seat.Position, seat.Yaw, seat.SitClip!, 20 + next));
+            taken.Add(seat.Position);
         }
 
-        foreach (var node in nodes.Take(StandingPatrons))
+        foreach (var node in ClearOf(nodes, taken).Take(StandingPatrons))
         {
             var (id, faction) = Patron();
             crowd.Add((id, faction, node.Position, node.Yaw, Stances[random.Next(Stances.Length)], 40 + next));
+            taken.Add(node.Position);
         }
 
         return crowd;
     }
 
     /// <summary>
-    /// The residents' leader (the barman) at the first shopkeeper node and the first character of their squad (the guard) at the first guard node.
+    /// The residents' leader (the barman) at the first clear shopkeeper node and the first character of their squad (the guard) at the first clear
+    /// guard node.
     /// </summary>
-    static void AddResidents(
-        GameDatabase db, List<(string, string?, Vector3, float, string, int)> crowd, IEnumerable<HomeSpot> counter, IEnumerable<HomeSpot> posts)
+    static void AddResidents(GameDatabase db, List<(string, string?, Vector3, float, string, int)> crowd, IEnumerable<HomeSpot> counter,
+        IEnumerable<HomeSpot> posts, List<Vector3> taken)
     {
         if (db.Find(ResidentsId) is not { } residentRecord) return;
 
         var residents = SquadTemplate.From(residentRecord);
 
-        if (residents.Leader is { } barman && IsBaseCharacter(db, barman.Id) && counter.FirstOrDefault() is { Position: var at } spot && at != default)
+        if (residents.Leader is { } barman && IsBaseCharacter(db, barman.Id) && ClearOf(counter, taken).FirstOrDefault() is { Position: var at } spot
+            && at != default)
+        {
             crowd.Add((barman.Id, residents.Faction, at, spot.Yaw, "idle_stand_confident", 11));
+            taken.Add(at);
+        }
+
         if (residents.Squad.FirstOrDefault(m => IsBaseCharacter(db, m.Id)) is { Id: { } guard }
-            && posts.FirstOrDefault() is { Position: var post } postSpot && post != default)
+            && ClearOf(posts, taken).FirstOrDefault() is { Position: var post } postSpot && post != default)
+        {
             crowd.Add((guard, residents.Faction, post, postSpot.Yaw, "idle_stand_guard", 12));
+            taken.Add(post);
+        }
     }
+
+    /// <summary>
+    /// The spots that keep <see cref="FigureClearance"/> from every position in <paramref name="taken"/>, judged as the sequence is read, so a
+    /// position added to <paramref name="taken"/> meanwhile rules out the spots after it.
+    /// </summary>
+    static IEnumerable<HomeSpot> ClearOf(IEnumerable<HomeSpot> spots, List<Vector3> taken) =>
+        spots.Where(s => taken.TrueForAll(t => !IsNear(s.Position, t)));
+
+    /// <summary>
+    /// Whether two places are closer across than <see cref="FigureClearance"/>.
+    /// </summary>
+    static bool IsNear(Vector3 a, Vector3 b) => new Vector2(a.X - b.X, a.Z - b.Z).Length() < FigureClearance;
 
     /// <summary>
     /// The town's bar squads' characters (leader, squads, then the pick list), each once, with their squad's faction.

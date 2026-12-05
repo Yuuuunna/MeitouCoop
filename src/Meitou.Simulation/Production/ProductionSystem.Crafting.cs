@@ -492,7 +492,10 @@ public sealed partial class ProductionSystem
         var listed = ListedModels(world, bench, faction);
         return [.. bench.Options
             .Where(EverOffered)
-            .Select(o => OptionView(world, m, bench, o) with { Listed = o.Model is null || listed.Contains(o.Model) })];
+            .Select(o => OptionView(world, m, bench, o) with
+            {
+                Listed = Unlocked(world, o.Kind, o.Item, faction) && (o.Model is null || listed.Contains(o.Model)),
+            })];
     }
 
     /// <summary>
@@ -724,13 +727,21 @@ public sealed partial class ProductionSystem
             return;
         }
 
+        var state = ResearchFor(world, faction);
+        int times = state.Times(id);
         if (!Affordable(world, r, faction, recipient))
         {
-            world.Post(recipient ?? PlayerId.Local, $"Not enough materials in the research benches for {ShownText.Record(r.Id, r.Name)}.");
+            world.Post(recipient ?? PlayerId.Local, $"Not enough materials in the research benches for {ShownResearchName(r, times)}.");
             return;
         }
 
-        if (!ResearchFor(world, faction).Paid.Contains(id, StringComparer.Ordinal))
+        if (!MetForQueue(state, r))
+        {
+            world.Post(recipient ?? PlayerId.Local, Loc.Tr("Cannot research '{1}'. Requirements not met.", ShownResearchName(r, times)));
+            return;
+        }
+
+        if (!state.Paid.Contains(id, StringComparer.Ordinal))
             foreach (var(item, count)in r.CostAt(ResearchFor(world, faction).Times(id)))
             {
                 int left = count;
@@ -748,8 +759,49 @@ public sealed partial class ProductionSystem
                     }
             }
 
-        ResearchFor(world, faction).Enqueue(id);
+        state.Enqueue(id);
+        PruneUnmetQueue(state);
         world.Machines.Touch();
+    }
+
+    bool MetForQueue(ResearchState state, ResearchData r)
+    {
+        foreach (var req in r.Requirements)
+        {
+            var record = _db.Find(req);
+            if (record is null) continue;
+            if (RequirementMet(state, record)) continue;
+            if (record.Type == FcsRecordType.Research && state.IsQueued(record.StringId)) continue;
+            return false;
+        }
+
+        return true;
+    }
+
+    void CancelQueuedResearch(ResearchState state, string id)
+    {
+        if (!state.Dequeue(id)) return;
+        PruneUnmetQueue(state);
+    }
+
+    void PruneUnmetQueue(ResearchState state)
+    {
+        bool removed;
+        do
+        {
+            removed = false;
+            for (int i = 0; i < state.Queue.Count; i++)
+            {
+                var queuedId = state.Queue[i].Id;
+                if (Research(queuedId) is { } r && !MetForQueue(state, r))
+                {
+                    state.Dequeue(queuedId);
+                    removed = true;
+                    break;
+                }
+            }
+        }
+        while (removed);
     }
 
     /// <summary>Validates a faction research queue command without binding it to per-tick progress.</summary>
@@ -810,10 +862,10 @@ public sealed partial class ProductionSystem
         return false;
     }
 
-    static bool PutAt(Inventory owner, ItemInstance item, int count, Inventory storage, int x, int y)
+    static bool PutAt(Inventory owner, ItemInstance item, int count, Inventory storage, int x, int y, string section = "main")
     {
         int n = count == 0 ? item.Quantity : Math.Min(count, item.Quantity);
-        if (n <= 0 || item.Width <= 0 || item.Height <= 0 || x < 0 || y < 0 || x > storage.Width - item.Width || y > storage.Height - item.Height || n > storage.LimitOf(item) || !storage.IsFree("main", x, y, item.Width, item.Height) || !owner.Items.Contains(item) || n < item.Quantity && item.Contents is not null)
+        if (n <= 0 || item.Width <= 0 || item.Height <= 0 || x < 0 || y < 0 || x > storage.Width - item.Width || y > storage.Height - item.Height || n > storage.LimitOf(item) || !storage.IsFree(section, x, y, item.Width, item.Height) || !owner.Items.Contains(item) || n < item.Quantity && item.Contents is not null)
             return false;
         var unit = n == item.Quantity ? item : item.WithQuantity(n);
         if (ReferenceEquals(unit, item))
@@ -825,7 +877,7 @@ public sealed partial class ProductionSystem
                 unit.Charges = unit.MaxCharges;
         }
 
-        unit.Section = "main";
+        unit.Section = section;
         unit.X = x;
         unit.Y = y;
         unit.Death = false;
@@ -925,7 +977,12 @@ public sealed partial class ProductionSystem
                 || access.Player != command.Issuer || access.Id != command.ContainerSessionId || access.Fixture != container
                 || !access.Valid(world) || !access.InRange(world) || command.ControlRevision == 0)) return;
             if (command.ControlRevision != 0 && world.InventoryRevision(storage) != command.ControlRevision) return;
-            if (InventoryCommands.Arrange(world, storage, ItemOwner.AtSite(command.Site), InventoryArrangeReason.Button)) world.Machines.Touch();
+            string arrangedSection = GroundBags.IsKey(command.Site) ? "backpack_content" : "main";
+            if (InventoryCommands.ArrangeSection(world, storage, arrangedSection, ItemOwner.AtSite(command.Site), InventoryArrangeReason.Button))
+            {
+                world.Fixtures.Touch(container);
+                world.Machines.Touch();
+            }
             return;
         }
         if (MayControlMachine(world, command, command.Site) && world.Machines.Find(command.Site) is { Storage: { } grid, Closed: false }

@@ -36,7 +36,9 @@ an unloaded platoon's file is written only with its loaded flag set (`FUN_14036b
 another folder, the working folder, then the loaded save's folder without overwriting (fail-if-exists). So a file the session did not rewrite
 reaches the new save byte for byte. An NPC platoon made with no members is declared dead on its next step, unless its template `regenerates`
 and its town is not `ded` (then remade at its next activation, [declareDead](../game/factions-squads-towns.md)); a zone made fresh is written
-from its state.
+from its state. Meitou: a save's platoon whose characters all left the world or joined other squads (recruited, split off) and that does
+not regenerate is declared dead and left out of the next save (`PopulationRoaming.RemoveWiped`), so the load
+after does not make it afresh from its template.
 
 Meitou: `SaveGame.Load` keeps a platoon or zone file whose type is outside 8..17 or that is under 4 bytes in `RejectedFiles`, adds the
 `Problems` entry "File rejected, loaded as none (...): <name>" and loads the platoon or zone as having no file: a zone as fresh, a platoon by
@@ -79,7 +81,8 @@ base placements and saved targets for IDs present in both.
 
 **Research** (RESEARCH record in `quick.save`, **Verified**: five sample saves): float `num finished`, strings `finished<k>` (RESEARCH ids in the
 order finished; every sample holds only `finished0` = `5359-gamedata.base`), float `num currents` (0); in progress, strings `current<k>` and floats
-`current prog<k>`, and `paid<k>` (**Observed**, [research](../game/buildings-production.md#research)). Meitou (`Saving/ResearchSave`) round-trips all of them;
+`current prog<k>`, and `paid<k>` (**Observed**, [research](../game/buildings-production.md#research)). Meitou (`Saving/ResearchSave`) round-trips all of them,
+mapping original-game repetition copy ids (`<id>.<j+1>`, j >= 1) on load and writing them on save;
 progress of research taken off the queue is not saved (as the original).
 
 <a id="variables"></a>**Variables** (BFrizz's Extra Extensions, [dialogue](../game/dialogue.md#variables); **Observed**: the plugin's source and
@@ -278,6 +281,7 @@ a loaded record; `bluff`, `climbing`, `doctor` and `tracking` are not written fo
   meitou-mods/<id>.dat       Meitou only: code-mod state       (see Mod data)
   meitou-mods/environment.json  Meitou only: code mods in use  (see Mod data)
   meitou-mods/character-ids.json  Meitou only: characters' lasting ids  (see Character ids)
+  meitou-terrain.dat         Meitou only: terrain patches      (see Terrain patches)
 ```
 
 ### Mod data
@@ -299,6 +303,16 @@ An import (`SaveImport.Filter`) builds a new save without them, so mods start fr
 ### Weapon blood
 
 Meitou only (optional "Blood on weapons and gear", [blood-decals.md](../game/blood-decals.md#on-weapons-and-gear-meitou)): `meitou-weapon-blood.json` at the save folder's root, written with the other files (`SaveWeaponBlood`, `SaveGame.WeaponBlood`), kept by a clone, not a field of any original file. UTF-8 JSON `{ "format": 1, "weapons": [ { "hand": [type, C, CS, I, S], "amount", "wet", "colour": [r, g, b], "back", "worn": [8 levels] } ] }`: `hand` is the character's save handle (the identity that survives a load), `amount` 0..1, `wet` 0..1, `colour` the victim's blood (0..1), `worn` (optional) the stain the character's worn items keep on each of the body's first 8 parts (0..1). An entry with only worn stains has an amount of 0; an entry with neither is dropped. Older files have no `worn` and read as before, and older builds skip it. Missing, unreadable or another format reads as no entries. **Observed** (2026-11-12, a scratch save written and read back, win-x64).
+
+
+### Terrain patches
+
+Meitou only ([terrain patches](../game/terrain-patches.md)): `meitou-terrain.dat` at the save folder's root, written with the other files
+(`SaveTerrainPatches`, `SaveGame.TerrainPatches`) only while a patch is in force; a clone keeps it. Little-endian: magic `MTRP`, format (int32 1),
+patch count (int32, at most 4096), then each patch in force order: the id's UTF-8 byte count (int32, 1..1024) and bytes, first column, first row,
+columns and rows (int32 each, sides 1..2049, inside the heightmap), whether every sample applies (byte 1 or 0), the raw samples (uint16 each,
+row-major), and when not every one applies a bit per sample (row-major, lowest bit first) marking those that do. Missing reads as no
+patches; unreadable or another format loads none, with a note.
 
 ### Character ids
 
@@ -559,6 +573,8 @@ in cats) and `meitou purse owner` (string: the mod's manifest id), each only whi
 (float: the next restock in absolute game hours), `meitou shop owner` and `meitou shop template` (string, each while named), all only while it
 has one; its purse is `meitou purse`. Each code mod's tag on the squad (`Squad.ModTags`, `Saving/ModTagSave`):
 `meitou mod tag <mod id>` (string), one key per mod, only while set.
+A squad's [formation](../game/formations.md) (`Saving/FormationSave`): `meitou formation` (int: `FormationShape`, a value not known loads as a line),
+`meitou formation ahead` (bool) and `meitou formation gap` (float: 0 to 32), each only while not the default (Line, false, none).
 
 ### Missing character records
 
@@ -608,7 +624,8 @@ out of the town's free homes. **Unknown:** how the original reuses the saved pac
 
 PLATOON keys (**Verified**):
 - `sqt` is the town pool the platoon counts against (platoon +0xa8; by code: written by `FUN_140372ef0`, read by `FUN_1407ed0f0`, setter `FUN_1409c44b0` makes 0 into 1
-  and 3+ into 2, default 2): 1 residents (and bar squads), 2 roaming; every wild platoon of the samples has 2 (nests have only pool 2).
+  and 3+ into 2, default 2): 1 residents (and bar squads, and factory `slaves` squads unless `roaming military` sets 2, **Verified** `FUN_140583a10`), 2 roaming (and factory `prisoners`, **Verified** `FUN_140583a10`); every wild platoon of the samples has 2 (nests have only pool 2).
+- `canref` (bool, platoon +0xd8, **Verified** by code): cleared on factory `slaves` and `prisoners` (`FUN_140583a10`) and separated captives (`FUN_14079c1c0`); pool regeneration checks it (`FUN_1408f6a40`). Meitou reads and writes it via `Platoon.CanRegenerate` (clearing it on slave-created platoons).
 - `persistent` (platoon +0x115, [persistent platoons](../game/factions-squads-towns.md#1-object-model)) is true on every `sqt` 1 platoon (census of nine
   saves: residents, bar squads and the player's, 0 exceptions) and false on most `sqt` 2 ones (some `sqt` 2
   town platoons are persistent; an occupation sets it, [ai.md](../game/ai.md#package-classes)). Meitou writes true with `sqt` 1 and false
@@ -1085,7 +1102,7 @@ instance id, or a new `<n>-quick.save-INGAME` (kept on the town, so later saves 
 record (`player_town_template`); position = the town's, absolute; quaternion (0, 0, 0, 0); state `<id>-S5e`. Its
 full runtime GAMESTATE_TOWN (`Town::vfunc_85` `140376b80` and the TownBase writer) is labeled `Town state <name>` and stores the display name in string `name` (restored by `FUN_14036fc30`, **Observed**). It has the base
 towns' keys: `instance` = the entry id, `is nest` false, `building material`, `public` (Town +0x380, the [town panel](../game/ui-screens.md#town-panel)'s Open to public, false when made; **Verified**, `param_1[0x70]`; Meitou round-trips it as `PlayerTown.Public`), `plevel` (Town +0x388, the [town level](../game/factions-squads-towns.md#campaigns); every town's state has it, a level town's included, and a load reads it when present),
-`replacementTown` (the string id of the TOWN in the town's place, "" none: [town overrides](../game/factions-squads-towns.md#town-overrides)), `trade goods`, optionally `faction` = the player faction, `factions here<i>`, `discovered` / `explored` /
+`replacementTown` (the string id of the TOWN in the town's place, "" none: [town overrides](../game/factions-squads-towns.md#town-overrides); one the data has no TOWN for, as a removed mod's, is kept in the save only: Meitou stands the town as its own record, lets no override switch it and writes the id back, `TownSite.UnknownReplacement`, engine choice, as for a saved faction the data lacks), `trade goods`, optionally `faction` = the player faction, `factions here<i>`, `discovered` / `explored` /
 `recently discovered`, `artifacts count`, the handle `hand*` (type 13 TOWN) and the population floats; Meitou adds each code mod's tag on the outpost (`PlayerTown.ModTags`) as
 `meitou mod tag <mod id>` (string, `Saving/ModTagSave`), only while set; plus float
 `override` (Town+0x51c, the player town's [reassessed radius](../game/buildings-production.md#placement); 0 when made), written only for a town

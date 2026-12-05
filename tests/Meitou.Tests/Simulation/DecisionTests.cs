@@ -170,6 +170,50 @@ public class DecisionTests
     }
 
     /// <summary>
+    /// A combat goal over a job's task whose pick is 500 or more away takes its plan's Moving step first (docs/game/combat.md "Leaving a fight"):
+    /// the think ends the job's task, the next tick starts the walk, and the fight starts once the pick is within 500, the job not started again
+    /// meanwhile. Catches a fight asked from the well (the character in its stance 900 from its target) and a job that takes the character back
+    /// between the leave and the walk.
+    /// </summary>
+    [Fact]
+    public void A_protect_goal_over_a_job_leaves_it_and_walks_to_a_fight_beyond_50_m()
+    {
+        using var rig = Quiet(senses: true);
+        var f = rig.Fighter;
+        var table = rig.World.Characters;
+        rig.Cold(rig.Enemy).Medical!.KnockOut(100000);
+        rig.Say(new AddJob([f], TaskType.OperateMachinery, rig.WellSite) { Tick = rig.World.Tick });
+        RunUntil(rig, () => rig.Task(f) == CharacterTask.Operate && table.Next[f.Slot].Position.X < 720, 600, "operating the well");
+
+        // A mate 900 north of the well, away from the rig's other characters, attacked from beside it.
+        var at = table.Next[f.Slot].Position;
+        var mate = rig.Add(at.X, at.Z + 900, player: true);
+        var foe = rig.Add(at.X + 12, at.Z + 900, player: false);
+        rig.Say(new AttackOrder([foe], mate) { Tick = rig.World.Tick });
+        RunUntil(rig, () => rig.Cold(f).Running is not { Source: TaskSource.Job }, 60, "the job's task ending");
+
+        Assert.Equal((CharacterTask.Idle, TaskSource.Goal), (rig.Cold(f).Running!.Task, rig.Cold(f).Running!.Source));
+        Assert.False(rig.Cold(f).InCombat);
+
+        rig.World.RunTick();
+
+        var walk = rig.Cold(f).Running!;
+        Assert.Equal((CharacterTask.GoTo, TaskSource.Goal, TaskType.ProtectAllies), (walk.Task, walk.Source, walk.Row));
+
+        for (int t = 0; t < 600 && !rig.Cold(f).InCombat; t++)
+        {
+            rig.World.RunTick();
+
+            Assert.False(rig.Cold(f).Running is { Source: TaskSource.Job }, "back on the job before the fight");
+        }
+
+        var (mine, theirs) = (table.Next[f.Slot].Position, table.Next[foe.Slot].Position);
+        Assert.True(rig.Cold(f).InCombat, "the fight starting");
+        Assert.Equal(foe.Slot, rig.Combat.StateOf(f).TargetSlot);
+        Assert.InRange(System.Numerics.Vector2.Distance(new(mine.X, mine.Z), new(theirs.X, theirs.Z)), 400, 500);
+    }
+
+    /// <summary>
     /// A player character's own list starts with its faction's <c>AI Goals</c> (<c>setupAI</c> <c>FUN_140621b70</c>, <c>AiSystem.PlayerOwnGoals</c>):
     /// the player's faction 204 Nameless lists 15 Protect allies (AI_TASK 957, weight 1; docs/game/ai-tasks.md "Combat goals"), so a player character's
     /// mind holds goal 15 at weight 1, ahead of 243 Getting food. Catches the faction's list going missing from a player mind, which only the protect
@@ -249,6 +293,58 @@ public class DecisionTests
 
         Assert.Equal((TaskType.JobMedic, 1), (rig.Cold(f).Running!.Row, rig.Cold(f).Running!.Job));
         Assert.Contains($"5 Jobs [0] {(int)TaskType.OperateMachinery}: jobs switch off", rig.Cold(f).Decision!.Lines);
+    }
+
+    /// <summary>
+    /// The rig's fighter made an animal and set to bodyguard its mate: the jobs are 45 Bodyguard and 289, the animals' Staying close
+    /// (docs/game/ai-tasks.md "Perma-jobs"), and 289 runs the follow (45 has nothing to do while nobody is threatened).
+    /// </summary>
+    static TaskStartTests.Rig AnimalBodyguard(bool fix)
+    {
+        var rig = Quiet();
+        rig.World.AnimalStayCloseFix = fix;
+        var (guard, charge) = (rig.Fighter, rig.Mate);
+        rig.Cold(guard).Fighter = new Fighter(null) { IsAnimal = true };
+        rig.Say(new AddOrderJob([guard], TaskType.Bodyguard, charge) { Tick = rig.World.Tick });
+        RunUntil(rig, () => rig.Task(guard) == CharacterTask.Follow, 2 * ProductionSystem.JobCheckTicks + 2, "following its charge");
+
+        Assert.Equal(new[] { TaskType.Bodyguard, TaskType.Unnamed289 }, rig.Cold(guard).Jobs.Select(j => j.Type));
+        Assert.Equal((TaskType.Unnamed289, TaskSource.Job), (rig.Cold(guard).Running!.Row, rig.Cold(guard).Running!.Source));
+        return rig;
+    }
+
+    /// <summary>
+    /// The game's rule (<see cref="World.AnimalStayCloseFix"/> off): the jobs switch gates 289, so an animal bodyguard stops following when its
+    /// jobs are turned off (docs/optional-fixes.md "Animal bodyguards stop with jobs off"). Catches 289 treated as one of the exempt types.
+    /// </summary>
+    [Fact]
+    public void An_animal_bodyguard_stops_following_with_the_jobs_switch_off_as_in_the_game()
+    {
+        using var rig = AnimalBodyguard(fix: false);
+        var guard = rig.Fighter;
+        rig.Say(new OrdersCommand([guard], CharacterOrders.Jobs, On: false) { Tick = rig.World.Tick });
+        RunUntil(rig, () => rig.Task(guard) != CharacterTask.Follow, 2 * ProductionSystem.JobCheckTicks + 2, "the follow stopping");
+
+        Assert.False(PermaJobs.IgnoresSwitch(rig.World, TaskType.Unnamed289));
+        Assert.Contains($"5 Jobs [1] {(int)TaskType.Unnamed289}: jobs switch off", rig.Cold(guard).Decision!.Lines);
+    }
+
+    /// <summary>
+    /// The Fixes setting (<see cref="World.AnimalStayCloseFix"/> on): 289 runs with the jobs switch off as a person's 31 does, so an animal
+    /// bodyguard keeps following its charge. Catches the setting not reaching the job passes.
+    /// </summary>
+    [Fact]
+    public void An_animal_bodyguard_keeps_following_with_the_jobs_switch_off_under_the_fix()
+    {
+        using var rig = AnimalBodyguard(fix: true);
+        var guard = rig.Fighter;
+        rig.Say(new OrdersCommand([guard], CharacterOrders.Jobs, On: false) { Tick = rig.World.Tick });
+        for (int t = 0; t < 2 * ProductionSystem.JobCheckTicks + 2; t++) rig.World.RunTick();
+
+        Assert.True(PermaJobs.IgnoresSwitch(rig.World, TaskType.Unnamed289));
+        Assert.Equal(CharacterTask.Follow, rig.Task(guard));
+        Assert.Equal((TaskType.Unnamed289, TaskSource.Job), (rig.Cold(guard).Running!.Row, rig.Cold(guard).Running!.Source));
+        Assert.Equal(0, (int)(rig.Cold(guard).Orders & CharacterOrders.Jobs));
     }
 
     /// <summary>

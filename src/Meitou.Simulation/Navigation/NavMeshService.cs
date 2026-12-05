@@ -56,7 +56,7 @@ internal sealed class NavMeshService : IDisposable
     /// </summary>
     readonly Dictionary<ZoneCoordinate, RequestState> _pending = [];
     /// <summary>
-    /// The worker thread that loads and builds the queued zones (<see cref="Work"/>), below normal priority.
+    /// The worker thread that loads and builds the queued zones (<see cref="Work"/>), at normal priority (not below: see NavBuildScheduler).
     /// </summary>
     readonly Thread _worker;
     /// <summary>
@@ -213,10 +213,22 @@ internal sealed class NavMeshService : IDisposable
     /// <summary>
     /// Keeps the region of a loaded zone's pruned polygons that <paramref name="at"/> stands on, and what it reaches across the loaded borders, and
     /// publishes it: a walker on ground its zone's own seeds do not reach, whose way to a seed leads through a zone that is not loaded (a save loaded
-    /// in the middle of a zone, docs/game/pathfinding.md "Zone borders"). Not cached: the cache holds the zone's own pruning. True when the kept set
-    /// grew.
+    /// in the middle of a zone, docs/game/pathfinding.md "Zone borders"). A closed island that reaches no unloaded border (a roof parapet, wall top or
+    /// rock) stays pruned so the walker snaps back onto the connected mesh instead of being trapped on it (#1891). Not cached: the cache holds the
+    /// zone's own pruning. True when the kept set grew.
     /// </summary>
     public bool KeepAt(Vector3 at) => KeepAt(at, Incarnation);
+
+    /// <summary>
+    /// A copy of <see cref="_standing"/> with <paramref name="at"/> added to <paramref name="zone"/>, for testing whether it reaches an unloaded
+    /// border before committing it.
+    /// </summary>
+    Dictionary<ZoneCoordinate, List<Vector3>> WithStanding(ZoneCoordinate zone, Vector3 at)
+    {
+        var copy = new Dictionary<ZoneCoordinate, List<Vector3>>(_standing);
+        copy[zone] = _standing.TryGetValue(zone, out var points) ? [.. points, at] : [at];
+        return copy;
+    }
     /// <summary>
     /// Drops a zone's mesh from the loaded world (the cache file stays). A queued build of it is skipped and a running one is cached but not
     /// published; their task is cancelled.
@@ -324,6 +336,7 @@ internal sealed class NavMeshService : IDisposable
                         attempt.Request.Published.TrySetException(error);
                     }
                 }
+
             }
         }
         catch (Exception error)
@@ -380,7 +393,7 @@ internal sealed class NavMeshService : IDisposable
         {
             Name = "NavMeshBuilder",
             IsBackground = true,
-            Priority = ThreadPriority.BelowNormal
+            Priority = ThreadPriority.Normal
         };
         thread.Start();
         return thread;
@@ -520,13 +533,30 @@ internal sealed class NavMeshService : IDisposable
                 completed.Add((request, result));
             }
 
+            if (_keptDirty && _keepRequests.Count > 0)
+            {
+                foreach (var (zone, keep) in ZoneKeptClosure.Resolve(_full, Settings, _standing))
+                {
+                    if (_live.TryGetValue(zone, out var before) && before.AsSpan().SequenceEqual(keep) && world.Contains(zone))
+                        continue;
+                    _live[zone] = keep;
+                    world = world.With(_full[zone].WithKept(keep).WithoutPruned());
+                    changed.Add(zone);
+                }
+
+                _keptDirty = false;
+            }
+
             foreach (var at in _keepRequests)
             {
                 var zone = WorldLayout.ZoneOf(at.X, at.Z);
                 if (!_full.TryGetValue(zone, out var mesh) || !world.Contains(zone) || !_live.TryGetValue(zone, out var kept))
                     continue;
                 var test = (bool[])kept.Clone();
-                if (!SeedPruner.Extend(mesh, test, [at], Settings))
+                if (!SeedPruner.ExtendAcross(mesh, test, [at], Settings))
+                    continue;
+                var trial = ZoneKeptClosure.Resolve(_full, Settings, WithStanding(zone, at));
+                if (!ZoneKeptClosure.ReachesUnloadedBorder(_full, _live, trial))
                     continue;
                 if (!_standing.TryGetValue(zone, out var points))
                     _standing[zone] = points = [];

@@ -43,6 +43,11 @@ public sealed record InteriorVolume(string PlacementId, Vector2[] Footprint, flo
     public IReadOnlyList<string> MaskMeshes { get; init; } = [];
 
     /// <summary>
+    /// Whether the building has <c>interior terrain</c> set (its ground is walked on).
+    /// </summary>
+    public bool InteriorTerrain { get; init; }
+
+    /// <summary>
     /// An <c>interior terrain</c> building with a mask mesh reaching under the terrain it stands in (the Ash Dome Ruins): its mask holds the ground
     /// the building is walked on (docs/render-interior-cut.md, "Interior terrain").
     /// </summary>
@@ -227,6 +232,26 @@ public sealed record InteriorVolume(string PlacementId, Vector2[] Footprint, flo
     /// The building's roofs and ceilings as drawn, made the first time they are asked for; null for a volume made by hand.
     /// </summary>
     Lazy<RoofCover>? _roofCover;
+    /// <summary>
+    /// Cached surface-cull test for <see cref="SurfaceCull"/> (zero per-frame allocation).
+    /// </summary>
+    Func<Vector3, float, bool>? _surfaceCull;
+
+    /// <summary>
+    /// Margin above <see cref="YMax"/> kept when hiding the surface around this volume, world units.
+    /// </summary>
+    const float SurfaceCullMargin = 2;
+
+    /// <summary>
+    /// Per-instance visibility test when the surface is hidden around this volume: keeps instances inside the footprint at or below
+    /// <see cref="YMax"/> (plus a small margin), hiding surface objects both outside the footprint and standing on the ground above a buried room.
+    /// </summary>
+    public Func<Vector3, float, bool> SurfaceCull => _surfaceCull ??= KeepInsideSurfaceHide;
+
+    /// <summary>
+    /// Whether an object centred at <paramref name="centre"/> belongs inside or under this volume when the surface around it is hidden.
+    /// </summary>
+    bool KeepInsideSurfaceHide(Vector3 centre, float _) => centre.Y <= YMax + SurfaceCullMargin && ContainsGround(centre.X, centre.Z);
 
     /// <summary>
     /// How far above a point the search for something over it starts (the floor it stands on is not its cover).
@@ -481,7 +506,8 @@ public sealed record InteriorVolume(string PlacementId, Vector2[] Footprint, flo
         if (hull.Length < 3) return null;
 
         // The terrain is such a building's floor (docs/render-interior-cut.md, "Interior terrain"): a mask holding it cuts the ground walked on.
-        bool holdsGround = ground is { } level && building.GetBool("interior terrain") && meshes.Any(m => ReachesUnder(collision, m, node, level));
+        bool interiorTerrain = building.GetBool("interior terrain");
+        bool holdsGround = ground is { } level && interiorTerrain && meshes.Any(m => ReachesUnder(collision, m, node, level));
 
         return new InteriorVolume(placementId, hull, yMin, yMax)
         {
@@ -490,6 +516,7 @@ public sealed record InteriorVolume(string PlacementId, Vector2[] Footprint, flo
             Cavernous = building.GetBool("cavernous"),
             IsGateway = gateway,
             MaskMeshes = meshes,
+            InteriorTerrain = interiorTerrain,
             MaskHoldsGround = holdsGround,
             ShellHoldsRooms = meshes.Count > 0 && !building.GetReferences("interior").Any(r => DrawsMesh(db, r.TargetStringId, 0)),
             Node = node,
@@ -605,6 +632,11 @@ public sealed record InteriorVolume(string PlacementId, Vector2[] Footprint, flo
 /// </summary>
 public sealed partial class FloorSurfaces
 {
+    /// <summary>
+    /// The normal's minimum vertical fraction for a face within 40 degrees of horizontal.
+    /// </summary>
+    static readonly float FloorNormalY = StrictMathF.Cos(40 * MathF.PI / 180);
+
     /// <summary>
     /// One part's triangles (three corners each) with its floor, whether it is stairs, its height range, its X/Z box and its triangles binned by X/Z
     /// (<see cref="TriangleGrid"/>).
@@ -748,7 +780,7 @@ public sealed partial class FloorSurfaces
             var b = Vector3.Transform(mesh.Vertices[mesh.Indices[t + 1]], node);
             var c = Vector3.Transform(mesh.Vertices[mesh.Indices[t + 2]], node);
             var normal = Vector3.Cross(b - a, c - a);
-            bool underside = !roof && mesh.Outward[t / 3] && normal.Y < 0 && -normal.Y >= normal.Length() * MathF.Cos(40 * MathF.PI / 180);
+            bool underside = !roof && mesh.Outward[t / 3] && normal.Y < 0 && -normal.Y >= normal.Length() * FloorNormalY;
             var list = underside ? under : kept;
             list.Add(a);
             list.Add(b);

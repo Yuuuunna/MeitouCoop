@@ -214,15 +214,23 @@ public sealed partial class LockSystem
     /// The start of Task_ReleasePrisoner (<c>FUN_1403570a0</c>, Verified): the prisoner is marked freed (status <c>+0xea</c>, set unconditionally;
     /// the status update drops it outside every town, <see cref="Crime.ArrestSystem"/>), released, then a releaser of a faction that books bounties
     /// tells it it may go (event 46 from the releaser), else a releaser of the player's faction is thanked (event 13 from the prisoner); in those two
-    /// cases the prisoner gets order 133 (<see cref="FreedPrisoner"/>). With <see cref="World.FreedSlaveFix"/> (Meitou fix) a slave a player-faction
-    /// releaser frees stops obeying its owner.
+    /// cases the prisoner gets order 133 (<see cref="FreedPrisoner"/>). With <see cref="World.FreedSlaveFix"/> (Meitou fix) an NPC slave a
+    /// player-faction releaser frees stops obeying its owner (a player-faction slave has no thanks-and-escape dialogue and keeps its Obedient Slave
+    /// job).
     /// </summary>
-    internal static bool FreeBy(World world, CharacterId releaser, int faction, CharacterId prisoner, CrimeSystem? crimes)
+    internal static bool FreeBy(World world, CharacterId releaser, int faction, CharacterId prisoner, CrimeSystem? crimes) =>
+        FreeBy(world, releaser, faction, prisoner, crimes, CrimeEndReason.Released);
+
+    /// <summary>
+    /// Frees a prisoner, carrying the cause through to any bounty clearing.
+    /// </summary>
+    internal static bool FreeBy(World world, CharacterId releaser, int faction, CharacterId prisoner, CrimeSystem? crimes, CrimeEndReason reason)
     {
         if (world.Characters.TryResolveNext(prisoner, out int p) && world.Characters.Cold(p) is { } pc) pc.Freed = true;
-        if (!world.Fixtures.Release(world, prisoner, faction, crimes, jailer: true)) return false;
+        if (!world.Fixtures.Release(world, prisoner, faction, crimes, jailer: true, reason)) return false;
+        world.Fixtures.NoteHeld(world, prisoner, HeldCause.Released, releaser);
 
-        if (faction == world.Player.Faction && world.FreedSlaveFix && world.Characters.Cold(p) is { SlaveState: 1 } slave)
+        if (world.IsPlayerFaction(faction) && world.FreedSlaveFix && world.Characters.Cold(p) is { IsPlayer: false, SlaveState: 1 } slave)
             Kidnap.ObedientSlave.Disobey(world, slave);
 
         // The release message goes with Create_Character on the interface, for a player-faction prisoner with no slave state.

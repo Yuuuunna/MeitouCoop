@@ -584,12 +584,13 @@ static class AtmosphereShaders
             return normalize(mix(atmoSurfaceNormal, n, smoothstep(0.1, 0.4, dot(atmoSurfaceNormal, uAtmoLight.xyz))));
         }
         float atmoTranslucency = 0.0;   // how much sun a cut-out surface lets through from behind (objects.hlsl TRANSPARENCY)
-        // The character editor's stage (a fog distance of -2): the game's rtt.hlsl (docs/characters.md "Character editor"): one punctual light of colour 0.6 (CalcPunctualLight: diffuse
-        // pi * N.L * (1 - 0.04), GGX specular for roughness 1 - 0.99 * gloss, specular colour 0.04) plus the environment light of the irradiance and specular cubes
-        // (CalcEnvironmentLight), times the exposure 0.5, stored as it is in an 8-bit target (UNORM, as the icons). l: towards the light, v: towards the eye.
-        // hdr (Meitou's stage and portraits, a fog distance of -3, CharacterRenderer.Look): unclamped, for the preview resolve's tone map.
+        // The character editor's stage and the portraits: the game's rtt.hlsl (docs/characters.md "Character editor"): one punctual light of colour key, 0.6 on
+        // the stage and 0.7 for portraits (CalcPunctualLight: diffuse pi * N.L * (1 - 0.04), GGX specular for roughness 1 - 0.99 * gloss, specular colour 0.04)
+        // plus the environment light of the irradiance and specular cubes (CalcEnvironmentLight), times the exposure 0.5, stored as it is in an 8-bit target
+        // (UNORM, as the icons). l: towards the light, v: towards the eye.
+        // hdr (Meitou's stage and the portraits, CharacterRenderer.Look and PortraitKeyView): unclamped, for the preview resolve's tone map.
         // diffuseNl: the sun's diffuse term in place of the clamped N.L (the Meitou skin, CharacterShaders.skinDiffuse).
-        vec3 stageLight(vec3 albedo, vec3 n, vec3 v, vec3 l, float gloss, bool hdr, vec3 diffuseNl)
+        vec3 rttLight(vec3 albedo, vec3 n, vec3 v, vec3 l, float gloss, bool hdr, vec3 diffuseNl, float key)
         {
             const float PI = 3.14159265;
             vec3 specColour = mix(vec3(0.04), albedo, atmoMetalness);   // metalness as in kenshiLight (rtt.hlsl)
@@ -602,8 +603,8 @@ static class AtmosphereShaders
             float D = alphaSqr / (PI * denom * denom);
             float fresnel = exp2((-5.55473 * lh - 6.98316) * lh);
             float k = alpha * 0.5, k2 = k * k, vis = 1.0 / (lh * lh * (1.0 - k2) + k2);
-            vec3 sunSpecular = 0.6 * nl * D * (specColour + (1.0 - specColour) * fresnel) * vis / PI;
-            vec3 sunDiffuse = PI * diffuseNl * 0.6 * fresnelDiffuse;
+            vec3 sunSpecular = key * nl * D * (specColour + (1.0 - specColour) * fresnel) * vis / PI;
+            vec3 sunDiffuse = PI * diffuseNl * key * fresnelDiffuse;
             vec3 envDiffuse = atmoIrradiance(n) * fresnelDiffuse;
             vec3 envSpecular = vec3(0.0);
             if (uAtmoMaps.y > 0.5)
@@ -615,7 +616,7 @@ static class AtmosphereShaders
             vec3 lit = (albedo * (sunDiffuse + envDiffuse) + sunSpecular + envSpecular) * 0.5;
             return hdr ? lit : clamp(lit, 0.0, 1.0);
         }
-        vec3 stageLight(vec3 albedo, vec3 n, vec3 v, vec3 l, float gloss, bool hdr) { return stageLight(albedo, n, v, l, gloss, hdr, vec3(clamp(dot(n, l), 0.0, 1.0))); }
+        vec3 stageLight(vec3 albedo, vec3 n, vec3 v, vec3 l, float gloss, bool hdr) { return rttLight(albedo, n, v, l, gloss, hdr, vec3(clamp(dot(n, l), 0.0, 1.0)), 0.6); }
         // What a lit fragment writes to the GI resolve's surface target (GiResolveShaders.WithAlbedo; RGBA32UI, 0: no probes here), set by kenshiLight:
         // x, y the shading normal's octahedral position (16 bits each), z sqrt(albedo) red | green << 8, w blue | takes the probes << 8 | interior << 9 | gloss << 10
         // (with the reflections on: 1 + gloss * 62, else 0) | traced << 16 | receiver << 17 (with the traced sun, docs/render-shadows.md "Traced sun": also from the
@@ -638,17 +639,15 @@ static class AtmosphereShaders
         float ambientGlossOut = 0.0;
         int atmoReceiver = 0;
         // How much of the sun at a world point is written apart (tracedSunOut), on every receiver but the impostors: all of it while the contact shadows take the sun alone (bit 8:
-        // with its cascades, PostProcess.ContactSun); while this view traces (uGiParams.z bit 4, uMsFlags.w above 0; the traced sun is the main view's) all of it at every depth with
-        // no cascade under a short set range, else (ShadowPass.Handoff) handed to the cascades over the band from cascade 0's first depth to where the rays end (msHandoff).
+        // with its cascades, PostProcess.ContactSun); while this view traces (uGiParams.z bit 4, uMsFlags.w above 0; the traced sun is the main view's) all of it at every depth.
         float atmoTracedShare(vec3 world)
         {
             int bits = int(uGiParams.z + 0.5);
             if (atmoReceiver < 0) return 0.0;
             if ((bits & 8) != 0) return 1.0;
             if ((bits & 4) == 0 || uMsFlags.w < 0.5) return 0.0;
-            if (int(uShadowForward.w) == 0) return 1.0;
 
-            return 1.0 - smoothstep(uMsSlice[0].x, msHandoff(), dot(world - uShadowOrigin.xyz, uShadowForward.xyz));
+            return 1.0;
         }
         float atmoSelfShadow = 1.0;   // a surface's own shadow on the sun (the terrain's relief, GroundRelief), set before kenshiLight; 1 none
         float atmoShadowLift = 0.0;   // world units above the point the sun shadow is looked up from (a ground trough under its flat casters, GroundRelief)
@@ -743,12 +742,15 @@ static class AtmosphereShaders
             #ifndef GI_IN_SHADER
             // The GI resolve (uGiParams.z, docs/render-gi.md "Resolve"): the sky's ambient here, the albedo out for the post pass that swaps in the probes.
             // z is bits: 1 the resolve, 2 the reflections, which want every lit surface and its gloss too (docs/render-gi.md "Reflections"), 4 the traced sun.
+            // With the lamps traced and the probes not lighting (16 and 64: no resolve runs) every lit fragment stores its surface marked as the
+            // resolve's (bit 8), the lamps' receivers (docs/render-lights.md "Traced lamp shadows").
             int giFlags = int(uGiParams.z + 0.5);
-            if (useGi ? (giFlags & 3) != 0 : (giFlags & 2) != 0)
+            bool lampSurface = !useGi && (giFlags & 80) == 80;
+            if (useGi ? (giFlags & 3) != 0 : (giFlags & 2) != 0 || lampSurface)
             {
                 uvec2 o = uvec2((giOct(n) * 0.5 + 0.5) * 65535.0 + 0.5);
                 uvec3 c = uvec3(sqrt(clamp(albedo, 0.0, 1.0)) * 255.0 + 0.5);
-                uint stored = c.b | (useGi ? 256u : 0u) | (giInterior ? 512u : 0u);
+                uint stored = c.b | (useGi || lampSurface ? 256u : 0u) | (giInterior ? 512u : 0u);
                 if ((giFlags & 2) != 0) stored |= (uint(gloss * 62.0 + 0.5) + 1u) << 10;
                 stored |= giAlbedoOut.w & 458752u;   // the traced sun's bits 16-18, written above
                 // A metal's specular colour beside its gloss (red and green over the albedo's, blue and bit 28 in the fourth word): the reflections weigh

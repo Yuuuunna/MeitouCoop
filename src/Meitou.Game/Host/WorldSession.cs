@@ -79,6 +79,7 @@ public sealed partial class WorldSession : IDisposable, IClientSession
         // The game keeps its cameras above the water surface too (docs/formats/camera.md): the lowest ground is the sea.
         Camera = new CameraRig((x, z) => MathF.Max(ground(x, z), Meitou.Data.World.WorldWater.Height));
         _runtime = new WorldRuntime(settings with { StartHours = Clock.TotalHours }, walkability ?? new OpenGroundWalkability(ground), systems);
+        World.Terrain.PublishTo(Meitou.Data.World.TerrainEditLayer.Shared);
     }
 
     /// <summary>
@@ -189,36 +190,61 @@ public sealed partial class WorldSession : IDisposable, IClientSession
         bool coveredUpgrade = World.CoveredUpgradeFix;
         bool freedSlave = World.FreedSlaveFix;
         bool sleepersStay = World.SleepersStayFix;
+        bool formationDrag = World.FormationDrag;
+        bool squadFormations = World.SquadFormations;
         bool researchOrder = World.ResearchOrderFix;
+        bool animalStayClose = World.AnimalStayCloseFix;
+        bool talkOverStarter = World.TalkOverStarterFix;
+        bool hungerFloor = World.HungerFloorFix;
         bool counterTalk = World.CounterTalk;
         bool animalsEatLimbs = World.AnimalsEatLimbs;
         bool takeIntoBackpack = World.TakeIntoBackpack;
         bool dropFromLoot = World.DropFromLoot;
-        var next = _runtime.ReplaceWorld(systems, candidate =>
+        var ground = World.Terrain.Ground;
+        World.Terrain.PublishTo(null);
+        World next;
+        try
         {
-            candidate.Floaters = floaters;
-            candidate.NearRadius = nearRadius;
-            candidate.BenchFacingFix = benchFacing;
-            candidate.PrisonPoseFix = prisonPose;
-            candidate.SeatBedFix = seatBed;
-            candidate.PickUpTheftFix = pickUpTheft;
-            candidate.CagedAnimalFix = cagedAnimal;
-            candidate.GroundRepair = fixGround;
-            candidate.BagSearchFix = bagSearch;
-            candidate.WokenCarryFix = wokenCarry;
-            candidate.MissingMaterialsFix = missingMaterials;
-            candidate.FetchAllFix = fetchAll;
-            candidate.KeepMaterialsFix = keepMaterials;
-            candidate.CoveredUpgradeFix = coveredUpgrade;
-            candidate.FreedSlaveFix = freedSlave;
-            candidate.SleepersStayFix = sleepersStay;
-            candidate.ResearchOrderFix = researchOrder;
-            candidate.CounterTalk = counterTalk;
-            candidate.AnimalsEatLimbs = animalsEatLimbs;
-            candidate.TakeIntoBackpack = takeIntoBackpack;
-            candidate.DropFromLoot = dropFromLoot;
-            setup?.Invoke(candidate);
-        });
+            next = _runtime.ReplaceWorld(systems, candidate =>
+            {
+                candidate.Floaters = floaters;
+                candidate.NearRadius = nearRadius;
+                candidate.BenchFacingFix = benchFacing;
+                candidate.PrisonPoseFix = prisonPose;
+                candidate.SeatBedFix = seatBed;
+                candidate.PickUpTheftFix = pickUpTheft;
+                candidate.CagedAnimalFix = cagedAnimal;
+                candidate.FormationDrag = formationDrag;
+                candidate.SquadFormations = squadFormations;
+                candidate.GroundRepair = fixGround;
+                candidate.BagSearchFix = bagSearch;
+                candidate.WokenCarryFix = wokenCarry;
+                candidate.MissingMaterialsFix = missingMaterials;
+                candidate.FetchAllFix = fetchAll;
+                candidate.KeepMaterialsFix = keepMaterials;
+                candidate.CoveredUpgradeFix = coveredUpgrade;
+                candidate.FreedSlaveFix = freedSlave;
+                candidate.SleepersStayFix = sleepersStay;
+                candidate.ResearchOrderFix = researchOrder;
+                candidate.AnimalStayCloseFix = animalStayClose;
+                candidate.TalkOverStarterFix = talkOverStarter;
+                candidate.HungerFloorFix = hungerFloor;
+                candidate.CounterTalk = counterTalk;
+                candidate.AnimalsEatLimbs = animalsEatLimbs;
+                candidate.TakeIntoBackpack = takeIntoBackpack;
+                candidate.DropFromLoot = dropFromLoot;
+                candidate.Terrain.Ground = ground;
+                setup?.Invoke(candidate);
+            });
+        }
+        catch
+        {
+            World.Terrain.PublishTo(Meitou.Data.World.TerrainEditLayer.Shared);
+            throw;
+        }
+
+        next.Terrain.PublishTo(Meitou.Data.World.TerrainEditLayer.Shared);
+        Camera.Bounds = null;
         // A tick the old world ran ahead goes with it.
         _presentationIdentity = new();
         (_aheadTicks, _held, _heldPrevious, _heldCurrent) = (0, false, null, null);

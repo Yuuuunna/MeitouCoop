@@ -187,6 +187,18 @@ sealed partial class GameHost(
     /// The animations' dust kicks on dry ground.
     /// </summary>
     internal DryGroundEffects DryGround = null!;
+    /// <summary>
+    /// The animations' ground effects in the water and puddles.
+    /// </summary>
+    internal GroundSplashes Splashes = null!;
+    /// <summary>
+    /// The ground trails and real body-contact imprints.
+    /// </summary>
+    internal GroundTrails Trails = null!;
+    /// <summary>
+    /// The posed bodies' water wakes.
+    /// </summary>
+    internal WaterWakes Wakes = null!;
 
     /// <summary>
     /// The character editor's host side.
@@ -234,6 +246,18 @@ sealed partial class GameHost(
     /// </summary>
     internal AgentWorld AgentWorld = null!;
     /// <summary>
+    /// The agent control channel's graphics commands.
+    /// </summary>
+    internal AgentGraphics AgentGraphics = null!;
+    /// <summary>
+    /// The agent control channel's interior view, lamp and render debug commands.
+    /// </summary>
+    internal AgentInterior AgentInterior = null!;
+    /// <summary>
+    /// The agent control channel's spawn debug commands.
+    /// </summary>
+    internal AgentSpawns AgentSpawns = null!;
+    /// <summary>
     /// The play benchmark (<c>--play-bench</c>).
     /// </summary>
     internal PlayBench PlayBench = null!;
@@ -277,6 +301,9 @@ sealed partial class GameHost(
         Decapitation = new(this);
         CorpseFlies = new(this);
         DryGround = new(this);
+        Splashes = new(this);
+        Trails = new(this);
+        Wakes = new(this);
 
         CharacterEditor = new(this);
         LevelEditorHost = new(this);
@@ -290,6 +317,9 @@ sealed partial class GameHost(
         AgentPlay = new(this);
         AgentTowns = new(this);
         AgentWorld = new(this);
+        AgentGraphics = new(this);
+        AgentInterior = new(this);
+        AgentSpawns = new(this);
         PlayBench = new(this);
         ScreenshotScenes = new(this);
         FeedbackCapture = new(this);
@@ -636,6 +666,7 @@ sealed partial class GameHost(
                 Nav?.Dispose();
                 RagdollGeometry?.Dispose();
             }
+            _terrainGround?.Dispose();
             if (Session is not RemotePlayerSession) OnlineConnection?.DisposeAsync().AsTask().GetAwaiter().GetResult();
             OwnedScene?.Dispose();
         }
@@ -683,7 +714,8 @@ sealed partial class GameHost(
         // made here, a step at a time with a loading frame between the steps (docs/engine.md "Loading").
         var simulation = Task.Run(() =>
         {
-            var grid = new Meitou.Data.World.GroundHeights(Scene.Window, Scene.Coarse, Scene.CoarseSize, WorldFrame.CoarseStep);
+            var grid = new Meitou.Data.World.GroundHeights(Scene.Window, Scene.Coarse, Scene.CoarseSize, WorldFrame.CoarseStep,
+                Meitou.Data.World.TerrainEditLayer.Shared);
             return (Grid: grid, Parts: BootSimulation(grid, interactive));
         });
         CreateRenderer(display, interactive);
@@ -713,6 +745,27 @@ sealed partial class GameHost(
     }
 
     /// <summary>
+    /// The install's heightmap as the world was made, which the world in play reads when a terrain patch changes the ground under its characters;
+    /// opened on the first change.
+    /// </summary>
+    Data.World.TerrainHeightmap? _terrainGround;
+
+    /// <summary>
+    /// Lets the session's world move the characters standing on ground a terrain patch changes (docs/game/terrain-patches.md,
+    /// <see cref="Simulation.Ground.WorldTerrain.Ground"/>); the worlds loaded after it keep the reader.
+    /// </summary>
+    internal void FollowTerrainGround()
+    {
+        if (Session is WorldSession local)
+            local.World.Terrain.Ground = (x, z, patches) => (_terrainGround ??= OpenTerrainGround()).HeightAt(x, z, patches);
+    }
+
+    /// <summary>
+    /// Opens the install's heightmap without patches.
+    /// </summary>
+    Data.World.TerrainHeightmap OpenTerrainGround() => Data.World.TerrainHeightmap.OpenBase(Data.World.TerrainHeightmap.PathOf(Install));
+
+    /// <summary>
     /// Makes the world session: its clock from the game constants (read from the data when the population did not), its simulation settings
     /// and systems.
     /// </summary>
@@ -724,7 +777,6 @@ sealed partial class GameHost(
         var settings = new WorldSettings
         {
             Seed = GameOptions.Seed,
-            MinPartitionSize = 32,
             Threads = Math.Max(1, Config.SimThreads ?? Math.Clamp(Environment.ProcessorCount / 2, 1, 8)),
             Sunrise = (float)clock.Sunrise,
             Sunset = (float)clock.Sunset,
@@ -752,11 +804,15 @@ sealed partial class GameHost(
         LocalSession.World.FreedSlaveFix = Config.FixFreedSlaves;
         LocalSession.World.SleepersStayFix = Config.FixSleepersStay;
         LocalSession.World.ResearchOrderFix = Config.FixResearchOrder;
+        LocalSession.World.AnimalStayCloseFix = Config.FixAnimalStayClose;
+        LocalSession.World.TalkOverStarterFix = Config.FixTalkOverStarter;
+        LocalSession.World.HungerFloorFix = Config.FixHungerFloor;
         LocalSession.World.CounterTalk = Config.CounterTalk;
         LocalSession.World.AnimalsEatLimbs = Config.AnimalsEatLimbs;
         LocalSession.World.TakeIntoBackpack = Config.TakeIntoBackpack;
         LocalSession.World.DropFromLoot = Config.DropFromLoot;
         LocalSession.World.ActionLog = ActionLogs.Log;
+        FollowTerrainGround();
         LocalSession.Simulation.SetFastSpeeds(Config.FastSpeed, Config.FastestSpeed);
         if (Gpu.Characters is { } nearChars)
             LocalSession.World.NearRadius = nearChars.NearReach;   // every drawn character steps every tick (docs/simulation.md "Far cadence")
@@ -922,12 +978,14 @@ sealed partial class GameHost(
         Player.GreyUnavailableVerbs = Config.GreyUnavailableVerbs;
         Player.FixLockpickLabel = Config.FixLockpickLabel;
         Player.FixDyingLabel = Config.FixDyingLabel;
+        Player.FormationDrag = Config.FormationDrag;
+        Player.SquadFormations = Config.SquadFormations;
         Player.FixBuildingWindowClear = Config.FixBuildingWindowClear;
         Player.FixReplaceTargetWindow = Config.FixReplaceTargetWindow;
         Player.FeedbackButtonInPlay = Config.FeedbackButton;
         Player.MemoryWarning.GuardActive = () => Gpu.Guard?.Active == true;
         Player.MemoryWarning.Enabled = Config.MemoryWarning;
-        Player.XpLabel = SkillXp.Label(Config, Session.IsRemote ? Session.AuthorityRules : null);
+
         Player.Frontend.FixLoadButton = Config.FixLoadButton;
         Player.BuildingSelection.DeselectBuildings = Config.DeselectBuildings;
         Player.InventoryWindows.RotateItems = Config.RotateItems;
@@ -939,7 +997,7 @@ sealed partial class GameHost(
 
         Player.Markers = Gpu.Markers ??= MarkerRenderer.Create(context, Assets.Find);
         BloodDecals.SetUpBlood(context);
-        SetUpTrails(context);
+        Trails.SetUpTrails(context);
         Gpu.HoverOutline ??= new HoverOutlineRenderer(context);
         Gpu.NavmeshOverlay ??= new NavmeshOverlayRenderer(context);
         DebugOverlays.NavOverlayRenderer = Gpu.NavmeshOverlay;
@@ -996,7 +1054,7 @@ sealed partial class GameHost(
         Player.TitleMenu.DataProblems = dataIssues + (Scene.Objects?.Levels.Problems().Count ?? 0);
         if (Scene.Database is { } db)
         {
-            Player.TitleMenu.Mods = ModReport.Build(Install, db, Modding.Mods?.Refused);
+            Player.TitleMenu.Mods = ModReport.Build(Install, db, Modding.Mods?.Refused, LoadingPictures);
             LogMods(Player.TitleMenu.Mods);
         }
 
@@ -1028,7 +1086,7 @@ sealed partial class GameHost(
     /// </summary>
     void LoadStartZones(bool interactive)
     {
-        if (Nav is null || start is null && interactive) return;
+        if (Nav is null || StartSave is not null || start is null && interactive) return;
 
         var watch = Stopwatch.StartNew();
         var zones = Simulation.Population.ZoneActivation.ZonesAround(Scene.Focus, 0);
@@ -1123,15 +1181,20 @@ sealed partial class GameHost(
         Saves.ReadingFolder = folder;
         var read = Task.FromResult(save);
 
-        // The mesh round the player first, as the menu's load: the save's characters are seated on it when they are made.
+        // Seed the save's runtime buildings, player towns, ruins, bought houses and terrain patches before loading the mesh round the player so the
+        // initial load hits the on-disk cache with the final hash and seats characters on the real mesh.
         LoadingStep("navmesh");
-        AwaitLoading(Saves.NavmeshOfPlayer(read));
+        GameSaves.NavRollback? rollback = null;
+        Task initialNav = PopData is not null
+            ? Saves.PrepareSaveNavmesh(read, PopData, GameSaves.FirstPlayerPosition(save), out rollback)
+            : Saves.NavmeshOfPlayer(read);
+        AwaitLoading(initialNav);
 
         Task navmesh;
         string summary;
         try
         {
-            navmesh = Saves.SwapInSave(read, interactive, out summary);
+            navmesh = Saves.SwapInSave(read, interactive, out summary, rollback: rollback);
         }
         catch (SceneLoadFailed e)
         {
@@ -1441,11 +1504,6 @@ sealed partial class GameHost(
     #region Frame
 
     /// <summary>
-    /// The frame's aspect ratio, kept by <see cref="UpdateFrameEffects"/> for the splashes' frustum.
-    /// </summary>
-    float _frameAspect = 16f / 9;
-
-    /// <summary>
     /// Draws one frame of the world with the mods' overrides of the look settings laid over the options for the time of the draw alone
     /// (docs/modding.md "Graphics overrides").
     /// </summary>
@@ -1472,11 +1530,13 @@ sealed partial class GameHost(
 
         if (TitleScreen.TitleVisible)
         {
+            Interiors.ClearSurfaceHide();
             TitleScreen.DrawTitleWorld(width, height);
             return;
         }
         if (Player.CharacterEditor.EditorOpen)
         {
+            Interiors.ClearSurfaceHide();
             CharacterEditor.Bar.DrawEditorScene(width, height);
             return;
         }
@@ -1532,13 +1592,12 @@ sealed partial class GameHost(
     /// </summary>
     void UpdateFrameEffects(float aspect)
     {
-        _frameAspect = aspect;
         // The profiler: the host's frame so far, then the blood marks apart from the terrain's update.
         Rendering.Profiling.StageClock.Lap(Rendering.Profiling.StageClock.Host);
         BloodDecals.UpdateBlood();
-        UpdateTrails();
-        UpdateWakes();
-        UpdateSplashes();
+        Trails.UpdateTrails();
+        Wakes.UpdateWakes();
+        Splashes.UpdateSplashes(aspect);
         Modding.UpdateModHits();
         Modding.UpdateModFrames();
         Modding.UpdateModProjectiles();

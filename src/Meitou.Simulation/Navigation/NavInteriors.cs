@@ -36,7 +36,8 @@ internal static class NavInteriors
 
     /// <summary>
     /// The zone's exterior mesh with the interior meshes appended and joined; both kept and pruned polygons are carried over. A doorless interior (an
-    /// intact building without doors, or a ruin) is joined along its hull instead of at its doors, a ruin within <see cref="RuinHullJoinDistance"/>.
+    /// intact building without doors, or a ruin) is joined along its hull instead of at its doors, a ruin within <see cref="RuinHullJoinDistance"/>;
+    /// a building with doors also joins any walkable interior component unreachable from its door polygons along the hull.
     /// </summary>
     public static ZoneNavMesh Combine(ZoneNavMesh exterior, IReadOnlyList<InteriorMesh> interiors, Action<string>? log = null)
     {
@@ -227,7 +228,7 @@ internal static class NavInteriors
 
     /// <summary>
     /// Links the door polygons of one interior (polygons [first, first + count)) to the exterior's door polygons of the same door, or a doorless one
-    /// along its hull.
+    /// (and any separate doorless component of a doored interior) along its hull.
     /// </summary>
     static void Join(
         List<Vector3> v,
@@ -260,15 +261,72 @@ internal static class NavInteriors
         }
 
         // A doorless interior (an open doorway): the hull cuts the exterior and the interior along the same line, so their edges meet there.
-        if (doorless) join.JoinDoorless(count, name, hullDistance);
+        // A building with doors can also hold a separate doorless room or open porch lobe inside its trigger hull: any walkable interior polygons
+        // unreachable from its door polygons are joined along the hull over edges at least a portal wide (SeedPruner.MinPortalWidth), without
+        // touching the doored rooms or narrow pockets behind furniture.
+        if (doorless)
+        {
+            var inside = Enumerable.Range(first, count).Where(p => areas[p] != NavArea.Null).ToList();
+            join.JoinDoorless(inside, name, hullDistance);
+        }
+        else if (DoorlessParts(neighbours, links, areas, first, count) is { Count: > 0 } isolated)
+            join.JoinDoorless(isolated, name, hullDistance, minOverlap: SeedPruner.MinPortalWidth);
+    }
+
+    /// <summary>
+    /// The walkable polygons in [<paramref name="first"/>, <paramref name="first"/> + <paramref name="count"/>) that cannot be reached within the
+    /// interior from any of its door polygons: separate doorless rooms or open porch lobes of a building that also has doors. Returns empty when the
+    /// interior has no door polygons, leaving a building whose doors failed to paint untouched.
+    /// </summary>
+    static List<int> DoorlessParts(List<int[]> neighbours, List<List<int>?> links, List<byte> areas, int first, int count)
+    {
+        int end = first + count;
+        var reached = new bool[count];
+        var queue = new Queue<int>();
+        for (int p = first; p < end; p++)
+        {
+            if (areas[p] != NavArea.Door) continue;
+
+            reached[p - first] = true;
+            queue.Enqueue(p);
+        }
+
+        if (queue.Count == 0) return [];
+
+        while (queue.Count > 0)
+        {
+            int p = queue.Dequeue();
+            foreach (int n in neighbours[p]) Visit(n);
+
+            if (links[p] is { } l)
+            {
+                for (int i = 1; i < l.Count; i += 2) Visit(l[i]);
+            }
+        }
+
+        var isolated = new List<int>();
+        for (int p = first; p < end; p++)
+        {
+            if (areas[p] != NavArea.Null && !reached[p - first]) isolated.Add(p);
+        }
+
+        return isolated;
+
+        void Visit(int n)
+        {
+            if (n < first || n >= end || areas[n] == NavArea.Null || reached[n - first]) return;
+            reached[n - first] = true;
+            queue.Enqueue(n);
+        }
     }
 
     /// <summary>
     /// Two edges that run along each other: their midpoints and both ends within <paramref name="distance"/> in plan and <see cref="JoinHeight"/> in
-    /// height, overlapping by more than 0.5 and by at least <paramref name="minOverlap"/>.
+    /// height, overlapping by more than 0.5 and by at least <paramref name="minOverlap"/>; <paramref name="overlap"/> is how far they overlap.
     /// </summary>
-    static bool Facing(Vector3 a0, Vector3 a1, Vector3 b0, Vector3 b1, float distance = JoinDistance, float minOverlap = 0)
+    static bool Facing(Vector3 a0, Vector3 a1, Vector3 b0, Vector3 b1, float distance, float minOverlap, out float overlap)
     {
+        overlap = 0;
         var ma = (a0 + a1) * 0.5f;
         var mb = (b0 + b1) * 0.5f;
         if (MathF.Abs(ma.Y - mb.Y) > JoinHeight) return false;
@@ -284,7 +342,7 @@ internal static class NavInteriors
 
         float lo = Math.Min(Along(b0), Along(b1));
         float hi = Math.Max(Along(b0), Along(b1));
-        float overlap = Math.Min(hi, len) - Math.Max(lo, 0);
+        overlap = Math.Min(hi, len) - Math.Max(lo, 0);
         return overlap > 0.5f && overlap >= minOverlap;
     }
 
@@ -295,8 +353,8 @@ internal static class NavInteriors
 
     /// <summary>
     /// The combined mesh's lists <see cref="CarryKeep"/> reads; polygons from <paramref name="ExteriorCount"/> on are the interiors'.
-    /// <paramref name="Uncarried"/>: the links (<see cref="LinkKey"/>) a doorless interior made to exterior ground its pruning had not kept, which
-    /// CarryKeep does not cross.
+    /// <paramref name="Uncarried"/>: the hull-join links (<see cref="LinkKey"/>) a doorless interior or doorless lobe made to exterior ground its
+    /// pruning had not kept, which CarryKeep does not cross.
     /// </summary>
     readonly record struct KeptSet(
         List<Vector3> Vertices,
@@ -341,7 +399,12 @@ internal static class NavInteriors
             // half of the doorway). Its links are still made, as before.
             var counted = KeptOrAll(inside);
             int linksBefore = LinkCount(inside);
-            if (Link(openInside, OpenEdges(outside), doorId, counted) > 0) return;
+
+            // The kept exterior door polygons end the search only where they meet the doorway over a portal's width in all: when the rest of the
+            // door's exterior polygons are pruned behind narrow edges, the kept one can be a sliver beside the doorway (Observed: a player's flat
+            // Storm House whose doorway strip a tile seam split into pieces 8 and 6 wide, each meeting the street under a portal, while the
+            // kept door triangle beside them met the doorway over 0.7). Those links are still made.
+            if (Link(openInside, OpenEdges(outside), doorId, out float width, counted) > 0 && width >= SeedPruner.MinPortalWidth) return;
 
             // A landing whose edge along the doorway is split into pieces shorter than a portal: the seed flood stops there, so the door's own
             // exterior polygons are pruned and the kept landing's edges toward them are not open (Observed: the Waystation's L-House
@@ -381,11 +444,13 @@ internal static class NavInteriors
         }
 
         /// <summary>
-        /// Links a doorless interior's <paramref name="count"/> polygons to the exterior along its hull, within <paramref name="hullDistance"/>.
+        /// Links a doorless interior's (or doorless interior lobe's) walkable <paramref name="inside"/> polygons to the exterior along its hull,
+        /// within <paramref name="hullDistance"/> and overlapping by at least <paramref name="minOverlap"/>.
         /// </summary>
-        public void JoinDoorless(int count, string name, float hullDistance)
+        public void JoinDoorless(List<int> inside, string name, float hullDistance, float minOverlap = 0)
         {
-            var inside = Enumerable.Range(first, count).Where(p => areas[p] != NavArea.Null).ToList();
+            if (inside.Count == 0) return;
+
             var (lo, hi) = Bounds(inside);
             lo -= new Vector2(JoinDistance);
             hi += new Vector2(JoinDistance);
@@ -397,7 +462,7 @@ internal static class NavInteriors
             // or the closure decide, so ground only the interior touches stays pruned.
             var near = Near(lo, hi, keptOnly: false).Where(q => kept[q] || areas[q] != NavArea.Door).ToList();
             var openInside = inside.SelectMany(p => Enumerable.Range(0, polygons[p].Length).Where(e => Free(p, e)).Select(e => (p, e))).ToList();
-            Link(openInside, OpenEdges(near), $"{name} (doorless hull edge)", distance: hullDistance, uncarried: uncarried);
+            Link(openInside, OpenEdges(near), $"{name} (doorless hull edge)", distance: hullDistance, minOverlap: minOverlap, uncarried: uncarried);
         }
 
         /// <summary>
@@ -502,9 +567,18 @@ internal static class NavInteriors
         /// null).
         /// </summary>
         int Link(List<(int, int)> openInside, List<(int, int)> openOutside, string kind, HashSet<int>? counted = null, float distance = JoinDistance,
-            float minOverlap = 0, HashSet<long>? uncarried = null)
+            float minOverlap = 0, HashSet<long>? uncarried = null) =>
+            Link(openInside, openOutside, kind, out _, counted, distance, minOverlap, uncarried);
+
+        /// <summary>
+        /// <see cref="Link(List{ValueTuple{int, int}}, List{ValueTuple{int, int}}, string, HashSet{int}?, float, float, HashSet{long}?)"/>, with
+        /// <paramref name="width"/> the summed overlap of the links it counts.
+        /// </summary>
+        int Link(List<(int, int)> openInside, List<(int, int)> openOutside, string kind, out float width, HashSet<int>? counted = null,
+            float distance = JoinDistance, float minOverlap = 0, HashSet<long>? uncarried = null)
         {
             int joined = 0;
+            width = 0;
             foreach (var (p, e) in openInside)
             {
                 foreach (var (q, f) in openOutside)
@@ -513,13 +587,16 @@ internal static class NavInteriors
                     var a1 = v[polygons[p][(e + 1) % polygons[p].Length]];
                     var b0 = v[polygons[q][f]];
                     var b1 = v[polygons[q][(f + 1) % polygons[q].Length]];
-                    if (!Facing(a0, a1, b0, b1, distance, minOverlap)) continue;
+                    if (!Facing(a0, a1, b0, b1, distance, minOverlap, out float overlap)) continue;
 
                     log?.Invoke($"    door join {kind}: interior polygon {p - first} edge {e} to exterior {q} edge {f}");
                     (links[p] ??= []).AddRange([e, q]);
                     (links[q] ??= []).AddRange([f, p]);
                     if (uncarried is not null && !kept[q]) uncarried.Add(LinkKey(p, q));
-                    if (counted is null || counted.Contains(p)) joined++;
+                    if (counted is not null && !counted.Contains(p)) continue;
+
+                    joined++;
+                    width += overlap;
                 }
             }
 
@@ -530,7 +607,7 @@ internal static class NavInteriors
 
 /// <summary>
 /// One built interior for <see cref="NavInteriors.Combine"/>: its mesh, its building's placement key (labels the join log and names it in the tool),
-/// whether it is joined along its hull (an intact building without doors, or a ruin) and whether it is a ruin (joined within
-/// <see cref="NavInteriors.RuinHullJoinDistance"/>).
+/// whether the whole interior is joined along its hull (an intact building without doors, or a ruin; a doored building still hull-joins any separate
+/// doorless component) and whether it is a ruin (joined within <see cref="NavInteriors.RuinHullJoinDistance"/>).
 /// </summary>
 internal sealed record InteriorMesh(ZoneNavMesh Mesh, string? Key = null, bool Doorless = false, bool Ruin = false);

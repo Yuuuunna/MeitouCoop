@@ -571,7 +571,8 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
                 ? (TaskType.AttackAttackersOf, TaskSource.Reaction)
                 : (TaskType.AttackEnemies, TaskSource.Goal);
         var request = new TaskRequest(CharacterTask.Attack, order.Row ?? row, order.Source ?? source) { Target = target, Job = order.Job };
-        bool again = table.Next[a].Task == (byte)CharacterTask.Attack && cold.Running?.Target == target;   // a fight re-ordered: not news
+        // a fight re-ordered, or its goal's asked again after an end without a choice: not news
+        bool again = order.Resumes || table.Next[a].Task == (byte)CharacterTask.Attack && cold.Running?.Target == target;
 
         if (TaskStart.Start(world, a, request) != StartResult.Started) return false;
         if (!again) world.Events.Fight(world, a, t, order.Cause ?? DefaultCause(order));
@@ -780,6 +781,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         table.Next[a].Task = (byte)CharacterTask.Attack;
         cold.InCombat = true;
         cold.DrawnWeapon = s.Ranged ? HandHold.OfCategory((int)WeaponCategory.Bow).Weapon : MeleeDrawn(cold.Fighter!);
+        world.SystemOf<AggroSystem>()?.MarkFighting(world, a, t);
     }
 
     /// <summary>
@@ -951,7 +953,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
             if (!Settings.SelfApproach && ((n.Flags & (ushort)MoveFlags.HasPath) != 0 || cold.Steer is { Active: true, LeadSeconds: > 0 }))
                 continue;
 
-            n.Yaw = MathF.Atan2(dir.X, dir.Y);
+            n.Yaw = StrictMathF.Atan2(dir.X, dir.Y);
             if (!Settings.SelfApproach) continue;
 
             // A crossbowman stands while it aims or reloads and walks up only while closing in.
@@ -995,6 +997,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         {
             Toughness = cold.Stats!.ScaledToughness,
             Strength = cold.Stats[StatsEnumerated.Strength],
+            DamageTaken = Bodies.ModifierTable.Apply(cold, Bodies.BodyNumber.DamageTaken, 1),
             EncumbranceFactor = cold.Fighter?.EncumbranceFactor ?? 1,
             Seed = world.Seed,
             CharacterKey = Rng.Key(world.Characters.IdOf(slot)),

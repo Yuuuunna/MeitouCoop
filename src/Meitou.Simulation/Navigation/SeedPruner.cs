@@ -111,15 +111,19 @@ internal static class SeedPruner
     }
 
     /// <summary>
-    /// Also marks in <paramref name = "keep"/> (a kept set over <paramref name = "mesh"/>'s polygons) the regions that <paramref name = "seeds"/> reach (no
-    /// fallback); true when a polygon was added.
+    /// Also marks in <paramref name="keep"/> the regions that <paramref name="seeds"/> reach within <see cref="NavBuildSettings.SeedDistance"/> in
+    /// plan and in height, as the original's region pruning takes its built neighbours' border midpoints (minDistanceToSeedPoints 0.4 Havok), without
+    /// the authored seeds' height slack: neither a border edge nor a standing walker claims a balustrade or parapet beside or above it (#1871, #1891).
+    /// True when a polygon was added.
     /// </summary>
-    public static bool Extend(ZoneNavMesh mesh, bool[] keep, IReadOnlyList<Vector3> seeds, NavBuildSettings s)
+    public static bool ExtendAcross(ZoneNavMesh mesh, bool[] keep, IReadOnlyList<Vector3> seeds, NavBuildSettings s)
     {
         if (mesh.PolygonCount == 0 || seeds.Count == 0)
             return false;
         var queue = new Queue<int>();
-        Match(mesh, seeds, s, s.SeedHeightSlack, s.SeedHeightSlack, keep, queue);
+        var ix = mesh.Index;
+        foreach (var seed in seeds)
+            MatchWithin(mesh, ix, seed, s.SeedDistance, s.SeedDistance, s.SeedDistance, keep, queue);
         if (queue.Count == 0) return false;
 
         Spread(mesh, keep, queue, mesh.InteriorStart);

@@ -49,7 +49,10 @@ sealed class NewGameLaunch(GameHost host)
         host.StartSceneLoad(mainMenuTransition: true, host.TitleScreen.TitleHour, GameHost.Stage("build", () =>
         {
             var built = host.Saves.BuildSystems(interactive: true);
+            // Unload any loaded zones that held the old world's base before clearing Nav.Runtime so their on-disk cache files stay intact.
+            host.Saves.PrepareEmptyNavmesh(null, out _);
             host.LocalSession.ReplaceWorld(built.Systems);
+            host.BuildingSync.AdoptPreparedNav(host.LocalSession.World);
             host.Population = built.Population;
             host.PlayerSquad = null;
             if (host.Nav is not null) host.Population!.ZoneGate = host.Nav.IsReady;
@@ -91,6 +94,7 @@ sealed class NewGameLaunch(GameHost host)
         if (host.Scene.Database is not { } database || NewGameStart.Find(NewGameStart.LoadAll(database), id) is not { } chosen) return;
 
         StandardSystemSet? built = null;
+        Host.GameSaves.NavRollback? rollback = null;
         var nextDifficulty = host.Player.AdvancedOptions.NewGameOptions;
         var nextData = nextDifficulty.Apply(host.PopData!, host.Saves.Gameplay.Dismemberment);
 
@@ -102,9 +106,11 @@ sealed class NewGameLaunch(GameHost host)
             {
                 built = host.Saves.BuildSystems(interactive: true, nextData, nextDifficulty);
 
-                // The navmesh round the place the squad will stand, drawn with the same seed as StartPlayer.
+                // Clear the old world's navmesh overlay before loading the start's mesh, drawn with the same seed as StartPlayer.
                 var at = PopulationSystem.StartPlace(nextData, seed, chosen).Centre;
-                return host.Saves.NavmeshAround(new(at.X, 0, at.Y));
+                var task = host.Saves.PrepareEmptyNavmesh(new(at.X, 0, at.Y), out rollback);
+                if (host.ActiveSceneLoad is { } load) load.Rollback = () => host.Saves.RestoreNavmesh(rollback);
+                return task;
             }, duringAscent: true),
             GameHost.Stage("people", () =>
             {
@@ -121,9 +127,14 @@ sealed class NewGameLaunch(GameHost host)
                 }
                 catch (Exception e)
                 {
+                    host.Saves.RestoreNavmesh(rollback);
+                    if (host.ActiveSceneLoad is { } load) load.Rollback = null;
                     Console.Error.WriteLine($"new game  {e}");
                     throw new GameHost.SceneLoadFailed($"New game failed: {e.Message}");
                 }
+
+                if (host.ActiveSceneLoad is { } activeLoad) activeLoad.Rollback = null;
+                host.BuildingSync.AdoptPreparedNav(host.LocalSession.World);
 
                 var worldStart = new Simulation.WorldStart(Simulation.WorldStartKind.NewGame);
                 if (host.Modding.Mods is { } readyMods) readyMods.TellReady(host.LocalSession.World, worldStart);

@@ -300,7 +300,8 @@ sealed class UserConfig
     /// </summary>
     public Meitou.Data.Ui.UiMode UiMode { get; set; } = Data.Ui.UiMode.Meitou;
     /// <summary>
-    /// The unit of the run speed in the information panel (Interface settings): mph as the game, or km/h.
+    /// The unit of the run speed in the information panel (Interface settings): mph as the game, or km/h; weapon ranges and bolt velocities follow it
+    /// (yards and ft/s with mph, metres and m/s with km/h, <see cref="Ui.WeaponUnits"/>).
     /// </summary>
     public SpeedUnit SpeedUnit { get; set; } = SpeedUnit.Mph;
     /// <summary>
@@ -352,6 +353,36 @@ sealed class UserConfig
     /// soon as the game has loaded.
     /// </summary>
     public bool SplashScreens { get; set; }
+    /// <summary>
+    /// The Meitou loading screen also shows the other <c>loading_screen*.dds</c> pictures of the enabled mods (Interface settings: the switch's Meitou
+    /// side), on by default; off, only the game's numbered pictures (<see cref="LoadingPictures"/>).
+    /// </summary>
+    public bool ModLoadingScreens { get; set; } = true;
+    /// <summary>
+    /// The mods (by <c>mods.cfg</c> name) whose loading screen pictures the player turned off on the Mods page.
+    /// </summary>
+    public List<string> HiddenLoadingScreenMods { get; set; } = [];
+
+    /// <summary>
+    /// Whether the Meitou loading screen shows <paramref name="picture"/>: with <see cref="ModLoadingScreens"/> on, unless its mod is in
+    /// <see cref="HiddenLoadingScreenMods"/>.
+    /// </summary>
+    public bool ShowsLoadingPicture(LoadingPicture picture) =>
+        ModLoadingScreens && (picture.Mod is not { } mod || !LoadingPicturesOff(mod));
+
+    /// <summary>
+    /// Whether the player turned mod <paramref name="mod"/>'s loading screen pictures off.
+    /// </summary>
+    public bool LoadingPicturesOff(string mod) => HiddenLoadingScreenMods.Contains(mod, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Turns mod <paramref name="mod"/>'s loading screen pictures on or off.
+    /// </summary>
+    public void ShowLoadingPictures(string mod, bool on)
+    {
+        HiddenLoadingScreenMods.RemoveAll(m => m.Equals(mod, StringComparison.OrdinalIgnoreCase));
+        if (!on) HiddenLoadingScreenMods.Add(mod);
+    }
     /// <summary>
     /// The sky arrival's flight over a load from the title (Meitou main menu only; <see cref="Title.SkyArrival"/>), on by default.
     /// </summary>
@@ -519,6 +550,16 @@ sealed class UserConfig
     /// </summary>
     public bool AdvancedRagdolls { get; set; } = true;
     /// <summary>
+    /// A right drag on open ground with two or more characters selected lays them out along it, facing its front, and each squad keeps the drag's
+    /// spacing while it follows (Advanced settings, off by default; docs/game/formations.md).
+    /// </summary>
+    public bool FormationDrag { get; set; }
+    /// <summary>
+    /// With <see cref="FormationDrag"/>, each squad's shape and leader-ahead choice on the Squads tab (Advanced settings, off by default; off: every
+    /// squad is a line).
+    /// </summary>
+    public bool SquadFormations { get; set; }
+    /// <summary>
     /// What the XP gains of the player's characters and faction are multiplied by (Advanced settings "Squad XP"; 1, as in the game;
     /// docs/game/character-stats.md "Levelling (XP)").
     /// </summary>
@@ -528,10 +569,6 @@ sealed class UserConfig
     /// (<c>strength</c>, <c>attack</c>...; <see cref="SkillXp"/>); a skill not listed follows Squad XP.
     /// </summary>
     public Dictionary<string, float> SquadSkillXp { get; set; } = [];
-    /// <summary>
-    /// The Squad XP multiplier ("XP x10") at the top left of the screen during play (Advanced settings "Show Squad XP"; off).
-    /// </summary>
-    public bool ShowSquadXp { get; set; }
     /// <summary>
     /// What every other character's XP gains are multiplied by (Advanced settings "Others' XP"; 1, as in the game).
     /// </summary>
@@ -672,8 +709,8 @@ sealed class UserConfig
     /// </summary>
     public bool FixMissingMaterials { get; set; } = true;
     /// <summary>
-    /// A builder fetching a material from a storage or a machine takes all the site still owes of it that fits (Fixes settings; off: 2 units a
-    /// trip, as the game does; docs/game/buildings-production.md "Material delivery").
+    /// A builder fetching a material from a storage or a machine takes all the site still owes of it that fits and delivers it in one go (Fixes
+    /// settings; off: 2 units a trip and one unit per delivery, as the game does; docs/game/buildings-production.md "Material delivery").
     /// </summary>
     public bool FixFetchAll { get; set; } = true;
     /// <summary>
@@ -699,11 +736,29 @@ sealed class UserConfig
     /// </summary>
     public bool FixSleepersStay { get; set; } = true;
     /// <summary>
-    /// A research queue entry can be dragged while a queued research waits on one that is neither finished nor queued (Fixes settings,
-    /// <see cref="Simulation.World.ResearchOrderFix"/>; off: such a queue refuses every drop, as the game does; docs/optional-fixes.md "Research queue
-    /// stuck by a missing prerequisite").
+    /// A research queue entry can be dragged while a queued research waits on one that is neither finished nor queued, or stands ahead of the one it
+    /// needs (Fixes settings, <see cref="Simulation.World.ResearchOrderFix"/>; off: such a queue refuses every drop, as the game does;
+    /// docs/optional-fixes.md "Research queue stuck by a missing prerequisite").
     /// </summary>
     public bool FixResearchOrder { get; set; } = true;
+    /// <summary>
+    /// An animal bodyguard keeps following its charge with its jobs switch off, as a person does (Fixes settings,
+    /// <see cref="Simulation.World.AnimalStayCloseFix"/>; off: its Staying close stops with the switch, as the game does; docs/optional-fixes.md
+    /// "Animal bodyguards stop with jobs off").
+    /// </summary>
+    public bool FixAnimalStayClose { get; set; } = true;
+    /// <summary>
+    /// You can talk to someone even while a bystander is speaking a line at them (Fixes settings,
+    /// <see cref="Simulation.World.TalkOverStarterFix"/>; off: clicking Talk does nothing until the bystander finishes talking, as the game does;
+    /// docs/optional-fixes.md "Ambient lines block talking to their target").
+    /// </summary>
+    public bool FixTalkOverStarter { get; set; } = true;
+    /// <summary>
+    /// Characters kept fed by the game stop draining at their hunger floor instead of dipping below it and bouncing back every tick (Fixes settings,
+    /// <see cref="Simulation.World.HungerFloorFix"/>; off: a slave at 100 hunger flickers between Starving and Hungry or Wounded, as in the game;
+    /// docs/optional-fixes.md "Slave hunger flickers at the floor").
+    /// </summary>
+    public bool FixHungerFloor { get; set; } = true;
     /// <summary>
     /// A shopkeeper at its counter is talked to from the counter's front (Gameplay settings, Meitou; off: the game's talk reach, so the customer
     /// walks round behind the counter; <c>World.CounterTalk</c>).

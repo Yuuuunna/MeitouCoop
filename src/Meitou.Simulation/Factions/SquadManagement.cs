@@ -25,6 +25,15 @@ public sealed record NewSquadCommand(Vector3 At) : SquadCommand;
 public sealed record RenameSquadCommand(int Squad, string Name) : SquadCommand;
 
 /// <summary>
+/// Sets a player squad's formation (docs/game/formations.md): its <paramref name="Shape"/> and whether its leader walks ahead
+/// (<paramref name="LeaderAhead"/>; the Squads tab, Advanced squad formations), and the gap between bodies its last formation drag gave it
+/// (<paramref name="Gap"/>, clamped to 0..<see cref="Movement.Formations.SquadSpacing.MaxGap"/>; Formation drag). Null leaves that part. Applied at
+/// once while paused. <b>Engine</b>, not in the original.
+/// </summary>
+public sealed record SquadShapeCommand(int Squad, Movement.Formations.FormationShape? Shape = null, bool? LeaderAhead = null, float? Gap = null)
+    : SquadCommand;
+
+/// <summary>
 /// DELETE: removes an empty squad that is not the player's last.
 /// </summary>
 public sealed record RemoveSquadCommand(int Squad) : SquadCommand;
@@ -172,7 +181,7 @@ public static class SquadManagement
             return;
         }
         if (world.CommandPlayer(command) is not { } player) return;
-        var permission = command is ActiveSquadCommand ? FactionPermission.None
+        var permission = command is ActiveSquadCommand or SquadShapeCommand { Shape: null, LeaderAhead: null } ? FactionPermission.None
             : command is MoveToSquadCommand or DismissCommand ? FactionPermission.AssignCharacters : FactionPermission.ManageSquads;
         if (world.CommandFaction(command, permission) is not { Index: >= 0 } state) return;
         int faction = state.Index;
@@ -194,6 +203,20 @@ public static class SquadManagement
             case RenameSquadCommand rename:
                 if (Own(world, faction, rename.Squad) is { } named)
                     named.Name = rename.Name.Length > NameLength ? rename.Name[..NameLength] : rename.Name;
+                break;
+            case SquadShapeCommand shape:
+                if (Own(world, faction, shape.Squad) is not { } shaped) return;
+                if (shape.Shape is null && shape.LeaderAhead is null
+                    && command.Issuer is { } shapeIssuer
+                    && world.Players.Find(shapeIssuer)?.HasPermission(faction, FactionPermission.ManageSquads) != true
+                    && shaped.Members.Count(m => world.Players.CanControl(shapeIssuer, m)) < 2)
+                {
+                    return;
+                }
+
+                if (shape.Shape is { } chosen && Enum.IsDefined(chosen)) shaped.Shape = chosen;
+                if (shape.LeaderAhead is { } ahead) shaped.LeaderAhead = ahead;
+                if (shape.Gap is { } gap && float.IsFinite(gap)) shaped.FormationGap = Math.Clamp(gap, 0, Movement.Formations.SquadSpacing.MaxGap);
                 break;
             case RemoveSquadCommand remove:
                 if (Own(world, faction, remove.Squad) is not { } doomed) return;
@@ -678,7 +701,9 @@ public static class SquadManagement
         cold.RoadPreference = data.RoadPreferenceOf(faction);
         cold.SquadId = squad.Id;
         cold.Role = (int)SquadRole.Leader;
+        byte mode = cold.RunSpeed;
         cold.IsPlayer = false;
+        cold.RunSpeed = mode;   // the mover keeps its mode: none of the mode's writers is a faction change (Observed, decompile)
         cold.Orders = CharacterOrders.None;
         cold.Ai = null;
         cold.Fleeing = false;

@@ -152,11 +152,11 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
             && !CharacterFacts.CrouchingOrLying(cold) && TaskStart.Eligible(world, cold, row);
 
     /// <summary>
-    /// A character that may be lifted: knocked out or dead, of a <c>carriable</c> race (every base race but the Leviathan, <b>Verified</b>), not
-    /// carried already, not in a cage.
+    /// A character that may be lifted: knocked out, dead or crawling (state 7 <c>isTargetDown</c>, <see cref="CharacterFacts.TargetDown"/>), of a
+    /// <c>carriable</c> race (every base race but the Leviathan, <b>Verified</b>), not carried already, not in a cage.
     /// </summary>
     public static bool CanBeLifted(CharacterCold cold) =>
-        cold is { Medical.Incapacitated: true, Race.Carriable: true, IsImprisoned: false } && cold.CarriedBy.IsNone;
+        cold is { Medical: { Incapacitated: true } or { Crawling: true }, Race.Carriable: true, IsImprisoned: false } && cold.CarriedBy.IsNone;
 
     /// <summary>
     /// <see cref="CanBeLifted"/>, or the occupant of a cage that is not effectively locked, of a <c>carriable</c> race, awake or not (the lift out of
@@ -167,11 +167,11 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     public static bool CanBeLifted(World world, CharacterCold cold) => CanBeLifted(cold) || InOpenCage(world, cold) is not null || AwakeMate(cold);
 
     /// <summary>
-    /// A down body of a <c>carriable</c> race that someone else carries: what a snatching lift (<see cref="CharacterCold.Snatching"/>) may take from
-    /// its carrier.
+    /// A body of a <c>carriable</c> race that someone else carries (down or conscious: being carried satisfies state 7 <c>isTargetDown</c>,
+    /// <see cref="Bodies.CharacterFacts.TargetDown"/>): what a snatching lift (<see cref="CharacterCold.Snatching"/>) may take from its carrier.
     /// </summary>
     static bool Snatchable(CharacterCold cold) =>
-        cold is { Medical.Incapacitated: true, Race.Carriable: true, IsImprisoned: false } && !cold.CarriedBy.IsNone;
+        cold is { Race.Carriable: true, IsImprisoned: false } && !cold.CarriedBy.IsNone;
 
     /// <summary>
     /// Whether the lift of the carrier in <paramref name="carrier"/> may still take the body in <paramref name="body"/>:
@@ -862,7 +862,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     void ITaskHandler.Start(World world, int slot, in TaskRequest request)
     {
         if (request.Task == CharacterTask.PutDown) PutDownStart(world.Characters, slot);
-        else Approach(world.Characters, slot, request.Target, request.Task);
+        else Approach(world, slot, request.Target, request.Task);
     }
 
     /// <summary>
@@ -889,13 +889,14 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     /// <summary>
     /// The act-out's start of a pick-up, a loot or a stealth knock-out (serial phases): the character stands, then walks to the target.
     /// </summary>
-    static void Approach(CharacterTable table, int slot, CharacterId target, CharacterTask task)
+    static void Approach(World world, int slot, CharacterId target, CharacterTask task)
     {
+        var table = world.Characters;
         var cold = table.Cold(slot)!;
         ref var n = ref table.Next[slot];
         TaskStart.Stand(table, slot);
         n.Task = (byte)task;
-        n.Mode = cold.RunSpeed;
+        n.Mode = ApproachMode(cold, task == CharacterTask.PickUp);
         n.TaskTime = 0;
         cold.CarryTarget = target;
         cold.LiftTime = -1;
@@ -905,6 +906,13 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         cold.Foraging = false;
         cold.LootFlags = LootStart.None;
     }
+
+    /// <summary>
+    /// The mode of the walk to the body: a lift's plan runs there (row 67 Running, the lift rows need state 46), a loot's moves there (row 1
+    /// Moving, state 1; docs/game/pathfinding.md "Running after a moving target").
+    /// </summary>
+    static byte ApproachMode(CharacterCold cold, bool lifting) =>
+        lifting ? MoveStart.Start(cold, MoveStart.Running) : MoveStart.Start(cold);
 
     /// <summary>
     /// Ends a pick-up, put-down, loot or knock-out by itself (serial phases; <see cref="TaskEnd.Done"/>): back to the task before it.
@@ -979,7 +987,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
 
             n.Goal = goal;
             (cold.GoalHeight, cold.GoalHeightAt) = (spot.Y, goal);
-            n.Mode = cold.RunSpeed;
+            n.Mode = ApproachMode(cold, lifting);
             n.Flags |= (ushort)MoveFlags.NeedPath;
             n.TaskTime = PursuitSystem.RepathSeconds;
         }
@@ -1232,11 +1240,11 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
 
             // A snatch: the body's carrier lets go of it first (FUN_14034fbe0's unlink, as a drop: no put-down knock-out).
             if (table.TryResolveNext(body.CarriedBy, out int holder)) Unlink(world, holder, b, drop: true);
-            if (body.Medical is { Incapacitated: false } && RegardsBody(world, i, b))
+            if (body.Medical is { Incapacitated: false })
             {
-                // A squad mate (or a friend) lifted awake: it leaves its fight and task and rides until put down.
+                // An awake body (a crawler, a squad mate or friend, or a prisoner out of a cage): it leaves its fight and task cleanly.
                 TaskStart.End(world, b, TaskEnd.Stopped);
-                body.CarriedAwake = true;
+                if (RegardsBody(world, i, b)) body.CarriedAwake = true;
             }
             Link(table, i, b);
         }
@@ -1310,7 +1318,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         if (!drop)
         {
             // Beside the carrier, on its left (engine choice), when that ground is walkable.
-            var side = new Vector2(MathF.Cos(cn.Yaw), -MathF.Sin(cn.Yaw)) * Settings.PutDownSide;
+            var side = new Vector2(StrictMathF.Cos(cn.Yaw), -StrictMathF.Sin(cn.Yaw)) * Settings.PutDownSide;
             float x = cn.Position.X + side.X, z = cn.Position.Z + side.Y;
             if (world.Walkability.IsWalkable(x, z, cn.Position.Y))
                 bn.Position = new Vector3(x, world.Walkability.GroundHeight(x, z, cn.Position.Y), z);
@@ -2013,8 +2021,8 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     /// <summary>
     /// Goal 142's finder (<c>FUN_140598540</c>) with its list B state 101 (<c>isLeaderDown</c>) and the lift row's state 7: the slot of the
     /// character's squad leader when it is not the character itself, not dead, down and one the lift can take
-    /// (<see cref="CanBeLifted(CharacterCold)"/>: out cold, a carriable race, free; engine cap: the original's state 101 also counts a crippled or
-    /// carried leader and its state 7 a crawling one, which Meitou's lift does not take), and the character carries nothing (the goal's done state
+    /// (<see cref="CanBeLifted(CharacterCold)"/>: out cold or crawling, a carriable race, free; engine cap: the original's state 101 also counts a
+    /// carried leader), and the character carries nothing (the goal's done state
     /// 48); -1 for none.
     /// </summary>
     public static int LeaderToRescue(World world, int slot)

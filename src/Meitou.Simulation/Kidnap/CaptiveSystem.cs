@@ -892,7 +892,7 @@ public sealed partial class CaptiveSystem(PopulationData data, CombatSystem? com
         {
             foreach (var f in CagesOf(world, data, town))
             {
-                if (!world.Fixtures.CanUse(world, who, f)) continue;
+                if (!world.Fixtures.CanUseGathered(world, who, f)) continue;
                 if (OccupantSlot(world, f) < 0) return false;
                 any = true;
             }
@@ -1258,7 +1258,7 @@ public sealed partial class CaptiveSystem(PopulationData data, CombatSystem? com
 
         // Facing the captive while it works.
         var to = table.Next[c].Position - table.Next[w].Position;
-        if (to.X * to.X + to.Z * to.Z > 1e-4f) table.Next[w].Yaw = MathF.Atan2(to.X, to.Z);
+        if (to.X * to.X + to.Z * to.Z > 1e-4f) table.Next[w].Yaw = StrictMathF.Atan2(to.X, to.Z);
 
         return WorkAtCage(world, j, w, wc, c, cc, dt);
     }
@@ -1299,7 +1299,7 @@ public sealed partial class CaptiveSystem(PopulationData data, CombatSystem? com
             case CaptiveJobKind.Liberate:
                 {
                     // At once: Task_ReleasePrisoner frees the prisoner in its start and its update ends it (FUN_1403570a0 / FUN_140337c90, Verified).
-                    world.Fixtures.Release(world, j.Captive);
+                    if (world.Fixtures.Release(world, j.Captive)) world.Fixtures.NoteHeld(world, j.Captive, Locks.HeldCause.Released, j.Worker);
                     Note(world, CaptiveEventKind.Liberated, j);
                     return End(world, j, null);
                 }
@@ -1353,7 +1353,7 @@ public sealed partial class CaptiveSystem(PopulationData data, CombatSystem? com
         }
 
         var face = table.Next[c].Position - n.Position;
-        if (face.X * face.X + face.Z * face.Z > 1e-4f) n.Yaw = MathF.Atan2(face.X, face.Z);
+        if (face.X * face.X + face.Z * face.Z > 1e-4f) n.Yaw = StrictMathF.Atan2(face.X, face.Z);
         if (j.Time < Settings.ProcessSeconds) return true;
         Process(world, w, wc, c, cc);
         Note(world, CaptiveEventKind.Enslaved, j);
@@ -1531,7 +1531,7 @@ public sealed partial class CaptiveSystem(PopulationData data, CombatSystem? com
         }
 
         var to = body - n.Position;
-        if (to.X * to.X + to.Z * to.Z > 1e-4f) n.Yaw = MathF.Atan2(to.X, to.Z);
+        if (to.X * to.X + to.Z * to.Z > 1e-4f) n.Yaw = StrictMathF.Atan2(to.X, to.Z);
         if (j.Time >= j.NextBark)
         {
             j.NextBark = j.Time + Settings.BarkSeconds;

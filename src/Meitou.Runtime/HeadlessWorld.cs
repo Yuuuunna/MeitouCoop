@@ -270,6 +270,11 @@ public sealed class HeadlessWorld : IDisposable
         world.GroundItems.Limit = rules.GroundItemLimit;
         world.Sight.InteriorLampsAllDay = rules.InteriorLampsAllDay;
         world.AuthorityAutoSaveSeconds = rules.AutoSaveSeconds;
+        world.FormationDrag = rules.FormationDrag;
+        world.SquadFormations = rules.SquadFormations;
+        world.AnimalStayCloseFix = rules.AnimalStayCloseFix;
+        world.TalkOverStarterFix = rules.TalkOverStarterFix;
+        world.HungerFloorFix = rules.HungerFloorFix;
     }
 
     static IEnumerable<ITickSystem> WithModFeeds(IEnumerable<ITickSystem> systems, ModHost? mods) =>

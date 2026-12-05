@@ -34,6 +34,19 @@ public sealed class NavSystem : IDisposable
     /// </summary>
     readonly Func<double, double, float> _placementHeight;
     /// <summary>
+    /// The game install the long-range grid's terrain is read from.
+    /// </summary>
+    readonly GameInstall _install;
+    /// <summary>
+    /// The simulation's terrain height, which the long-range grid falls back to off its window.
+    /// </summary>
+    readonly Func<float, float, float> _terrainHeight;
+    /// <summary>
+    /// The terrain patch layer this navigation instance follows.
+    /// </summary>
+    readonly TerrainEditLayer _sourceTerrain;
+
+    /// <summary>
     /// Runs the player-route updates one at a time.
     /// </summary>
     readonly object _playerRouteGate = new();
@@ -50,21 +63,27 @@ public sealed class NavSystem : IDisposable
     (long Revision, IReadOnlyList<System.Numerics.Vector2[]> Obstacles)? _preparedRoute;
     long _routeRevision;
     volatile bool _disposed;
-    public NavSystem(GameInstall install, GameDatabase db, WorldLevelData levels, Func<float, float, float> terrainHeight, NavBuildSettings? settings = null, NavMeshCache? cache = null, bool deferPublication = false)
+    public NavSystem(GameInstall install, GameDatabase db, WorldLevelData levels, Func<float, float, float> terrainHeight, NavBuildSettings? settings = null, NavMeshCache? cache = null, bool deferPublication = false, TerrainEditLayer? terrainLayer = null)
     {
         this._levels = levels;
         this._db = db;
         DeferredPublication = deferPublication;
+        this._install = install;
+        this._terrainHeight = terrainHeight;
+        this._sourceTerrain = terrainLayer ?? TerrainEditLayer.Shared;
         _placementHeight = (x, z) => terrainHeight((float)x, (float)z);
         _footprints = new(() => new BuildingFootprints(install, db, levels));
-        // The long-range grid reads every second heightmap sample (36 units) when it is first needed: the simulation's own grid is coarse far from the start.
-        Walkability = new NavmeshWalkability(terrainHeight, routeTerrain: () =>
-        {
-            using var map = TerrainHeightmap.Open(install);
-            var raw = map.Downsample(2, out int size);
-            var grid = new HeightWindow(0, 0, 2, size, size, raw);
-            return (x, z) => grid.TryHeightAt(x, z, out float h) ? h : terrainHeight(x, z);
-        }, routeObstacles: () => [.._footprints.Value.Obstacles(levels.Buildings(), levels, _placementHeight), .._footprints.Value.FeatureObstacles(_placementHeight)]);
+
+        // The long-range grid reads every second heightmap sample (36 units) when it is first needed: the simulation's own grid is coarse far from
+        // the start.
+        Walkability = new NavmeshWalkability(
+            terrainHeight,
+            routeTerrain: ReadRouteTerrain,
+            routeObstacles: () =>
+                [.. _footprints.Value.Obstacles(levels.Buildings(), levels, _placementHeight),
+                .. _footprints.Value.FeatureObstacles(_placementHeight)]);
+        _terrainSeen = _sourceTerrain.Current;
+        Runtime.PublishTerrain(_terrainSeen);
         _service = new NavMeshService(install, db, levels, Walkability, settings, cache, Runtime, deferPublication);
         Walkability.AllowUnloadedFallback = !deferPublication;
         Walkability.StreamsZones = deferPublication;
@@ -141,35 +160,172 @@ public sealed class NavSystem : IDisposable
     /// </summary>
     public Task<NavZoneReady> RebuildZoneFresh(ZoneCoordinate zone) => _service.RebuildFresh(zone);
 
+
     /// <summary>
-    /// The long-range grid's terrain: the heightmap downsampled by 2, read once, falling back to <paramref name="terrainHeight"/> off its window.
+    /// Heightmap samples past a changed patch whose zones are built again: the gather's margin (72 units) and the sample past it.
     /// </summary>
-    static Func<float, float, float> ReadRouteTerrain(GameInstall install, Func<float, float, float> terrainHeight)
+    const int TerrainReach = 6;
+
+    /// <summary>
+    /// Serialises <see cref="FollowTerrain"/>.
+    /// </summary>
+    readonly object _terrainGate = new();
+    /// <summary>
+    /// The game's terrain patches <see cref="FollowTerrain"/> last took up.
+    /// </summary>
+    TerrainPatches _terrainSeen;
+
+    /// <summary>
+    /// Serialises the long-range grid's terrain reads and updates.
+    /// </summary>
+    readonly object _routeTerrainGate = new();
+    /// <summary>
+    /// The terrain patches the long-range grid stands on; null until its terrain is read (<see cref="ReadRouteTerrain"/>).
+    /// </summary>
+    TerrainPatches? _routePatches;
+
+    /// <summary>
+    /// Takes up the game's terrain patches now in force (<see cref="TerrainEditLayer.Shared"/>, docs/game/terrain-patches.md): the zones loaded under a
+    /// changed patch are built again on the new ground, and the long-range grid there is worked out again in the background. Cheap when nothing
+    /// changed; the host calls it every frame and before a load asks for its zones.
+    /// </summary>
+    public void FollowTerrain()
     {
-        using var map = TerrainHeightmap.Open(install);
-        var raw = map.Downsample(2, out int size);
-        var grid = new HeightWindow(0, 0, 2, size, size, raw);
-        return (x, z) => grid.TryHeightAt(x, z, out float h) ? h : terrainHeight(x, z);
+        var current = _sourceTerrain.Current;
+        TerrainPatches seen;
+        lock (_terrainGate)
+        {
+            seen = _terrainSeen;
+            if (ReferenceEquals(seen, current)) return;
+
+            _terrainSeen = current;
+            Runtime.PublishTerrain(current);
+        }
+
+        var changed = current.ChangedSince(seen);
+        foreach (var zone in ZonesUnder(changed)) RebuildZone(zone);
+
+        _ = Task.Run(UpdateRouteTerrain);
     }
 
     /// <summary>
-    /// The buildings the player placed, which every zone build sees (<see cref = "AddRuntimeBuilding"/>).
+    /// The zones whose gather reads a sample of <paramref name="rectangles"/> (heightmap samples, ends excluded).
+    /// </summary>
+    static IEnumerable<ZoneCoordinate> ZonesUnder(IEnumerable<(int Column0, int Row0, int Column1, int Row1)> rectangles)
+    {
+        var zones = new HashSet<ZoneCoordinate>();
+        foreach (var (column0, row0, column1, row1) in rectangles)
+        {
+            int x0 = ZoneOfSample(column0 - TerrainReach - 1), x1 = ZoneOfSample(column1 - 1 + TerrainReach);
+            int z0 = ZoneOfSample(row0 - TerrainReach - 1), z1 = ZoneOfSample(row1 - 1 + TerrainReach);
+            for (int z = z0; z <= z1; z++)
+            {
+                for (int x = x0; x <= x1; x++) zones.Add(new ZoneCoordinate(x, z));
+            }
+        }
+
+        return zones;
+    }
+
+    /// <summary>
+    /// The zone column or row of heightmap column or row <paramref name="sample"/>, clamped into the grid.
+    /// </summary>
+    static int ZoneOfSample(int sample) => Math.Clamp(sample / WorldLayout.SamplesPerZone, 0, WorldLayout.ZoneCount - 1);
+
+    /// <summary>
+    /// The long-range grid's terrain: the heightmap downsampled by 2 under the navmesh's terrain patches, read once, falling back to the simulation's
+    /// terrain height off its window.
+    /// </summary>
+    Func<float, float, float> ReadRouteTerrain()
+    {
+        var layer = new TerrainEditLayer();
+        lock (_routeTerrainGate)
+        {
+            _routePatches = Runtime.Terrain.Current;
+            layer.Publish(_routePatches);
+        }
+
+        using var map = TerrainHeightmap.Open(TerrainHeightmap.PathOf(_install), layer);
+        var raw = map.Downsample(2, out int size);
+        var grid = new HeightWindow(0, 0, 2, size, size, raw);
+        return (x, z) => grid.TryHeightAt(x, z, out float h) ? h : _terrainHeight(x, z);
+    }
+
+    /// <summary>
+    /// Works the long-range grid out again where the navmesh's terrain patches changed since it last stood on them; nothing before its terrain is
+    /// read, which reads them then.
+    /// </summary>
+    void UpdateRouteTerrain()
+    {
+        lock (_routeTerrainGate)
+        {
+            if (_routePatches is null) return;
+        }
+
+        // Waits for a build under way, outside the gate the build's terrain read takes.
+        var coarse = Walkability.Coarse;
+        coarse.Warm();
+        lock (_routeTerrainGate)
+        {
+            if (_routePatches is not { } seen) return;
+
+            var current = Runtime.Terrain.Current;
+            var changed = current.ChangedSince(seen);
+            if (changed.Count == 0) return;
+
+            var layer = new TerrainEditLayer();
+            layer.Publish(current);
+            using var map = TerrainHeightmap.Open(TerrainHeightmap.PathOf(_install), layer);
+            foreach (var rectangle in changed) UpdateRouteCells(coarse, map, rectangle);
+
+            _routePatches = current;
+        }
+    }
+
+    /// <summary>
+    /// Works <paramref name="coarse"/>'s cells over heightmap <paramref name="rectangle"/> out again from <paramref name="map"/>.
+    /// </summary>
+    void UpdateRouteCells(CoarseRoute coarse, TerrainHeightmap map, (int Column0, int Row0, int Column1, int Row1) rectangle)
+    {
+        int reach = 2 * CoarseRoute.Cell / WorldLayout.SampleSpacing + 2;
+        int column0 = Math.Max(0, (rectangle.Column0 - reach) & ~1), row0 = Math.Max(0, (rectangle.Row0 - reach) & ~1);
+        int column1 = Math.Min(map.Size - 1, rectangle.Column1 + reach), row1 = Math.Min(map.Size - 1, rectangle.Row1 + reach);
+        var window = map.ReadWindow(column0, row0, (column1 - column0) / 2 + 1, (row1 - row0) / 2 + 1, 2);
+
+        var (minX, minZ) = WorldLayout.FromSample(rectangle.Column0, rectangle.Row0);
+        var (maxX, maxZ) = WorldLayout.FromSample(rectangle.Column1, rectangle.Row1);
+        coarse.TerrainChanged(new((float)minX, (float)minZ), new((float)maxX, (float)maxZ),
+            (x, z) => window.TryHeightAt(x, z, out float h) ? h : _terrainHeight(x, z));
+    }
+
+    /// <summary>
+    /// <see cref="LevelTownRange"/>'s value once read.
+    /// </summary>
+    float? _levelTownRange;
+
+    /// <summary>
+    /// The buildings the player placed, which every zone build sees (<see cref="AddRuntimeBuilding"/>).
     /// </summary>
     public NavRuntimeBuildings Runtime { get; } = new();
 
     /// <summary>
+    /// The largest <c>no-foliage range</c> of the level's towns, read once (<see cref="PlayerFoliageTowns.LevelRange"/>).
+    /// </summary>
+    float LevelTownRange => _levelTownRange ??= FoliageWorld.ReadTowns(_db, _levels).Select(t => t.Range).DefaultIfEmpty(0).Max();
+
+    /// <summary>
     /// A building the player placed (or finished) takes part in the navmesh from the next build of the zones it reaches; the zones loaded now are
-    /// built again, and <see cref = "ZoneReady"/> fires for each when it goes live.
+    /// built again, and <see cref="ZoneReady"/> fires for each when it goes live. Unchanged placements are a no-op.
     /// </summary>
     public void AddRuntimeBuilding(BuildingPlacement placement)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var previous = Runtime.Replace(placement);
-        if (previous == placement)
-            return;
+        if (!Runtime.TryAdd(placement, out var old)) return;
+
         var changed = NavRuntimeBuildings.ZonesReached(placement.Position).ToHashSet();
-        if (previous is not null)
-            changed.UnionWith(NavRuntimeBuildings.ZonesReached(previous.Position));
+        if (old is not null && old.Position != placement.Position)
+            changed.UnionWith(NavRuntimeBuildings.ZonesReached(old.Position));
+
         foreach (var zone in changed)
             RebuildZone(zone);
         UpdatePlayerRoute(changed);
@@ -181,27 +337,121 @@ public sealed class NavSystem : IDisposable
     /// </summary>
     public Task AddRuntimeBuildings(IReadOnlyCollection<BuildingPlacement> placements)
     {
-        foreach (var placement in placements) Runtime.Add(placement);
-        var rebuilds = placements
-            .SelectMany(p => NavRuntimeBuildings.ZonesReached(p.Position))
-            .Distinct()
+        var zones = Runtime.Update([], placements, out bool changed);
+        if (!changed) return Task.CompletedTask;
+
+        var rebuilds = zones
             .Where(zone => Walkability.World.Find(zone) is not null)
             .Select(zone => (Task)_service.Rebuild(zone))
             .ToList();
 
-        UpdatePlayerRoute();
+        UpdatePlayerRoute([]);
         return Task.WhenAll(rebuilds);
     }
 
     /// <summary>
-    /// <see cref="LevelTownRange"/>'s value once read.
+    /// Removes <paramref name="remove"/> and adds or updates <paramref name="add"/> in one snapshot swap, rebuilding each loaded zone affected once
+    /// and updating the long-range route obstacles once. Unchanged placements are skipped.
     /// </summary>
-    float? _levelTownRange;
+    public void UpdateRuntimeBuildings(IReadOnlyCollection<string> remove, IReadOnlyCollection<BuildingPlacement> add)
+    {
+        if (remove.Count == 0 && add.Count == 0) return;
+
+        var zones = Runtime.Update(remove, add, out bool changed);
+        if (!changed) return;
+
+        foreach (var zone in zones)
+            RebuildZone(zone);
+
+        UpdatePlayerRoute([]);
+    }
 
     /// <summary>
-    /// The largest <c>no-foliage range</c> of the level's towns, read once (<see cref="PlayerFoliageTowns.LevelRange"/>).
+    /// Captures the current runtime buildings, player foliage towns and shapes so a failed scene load can restore them.
     /// </summary>
-    float LevelTownRange => _levelTownRange ??= FoliageWorld.ReadTowns(_db, _levels).Select(t => t.Range).DefaultIfEmpty(0).Max();
+    public NavRuntimeSnapshot CaptureRuntime() =>
+        new(Runtime.All(), [.. Runtime.FoliageTowns.Towns], Runtime.Shapes.All());
+
+    /// <summary>
+    /// The zones whose mesh would change if the runtime buildings, player foliage towns, shapes and terrain patches were replaced by the given ones,
+    /// without mutating <see cref="Runtime"/>.
+    /// </summary>
+    public HashSet<ZoneCoordinate> ChangedRuntimeZones(
+        IReadOnlyCollection<BuildingPlacement> buildings,
+        IReadOnlyList<FoliageTown> towns,
+        IReadOnlyCollection<NavRuntimeShape> shapes,
+        TerrainPatches terrain)
+    {
+        var zones = Runtime.DiffZones(buildings);
+        var changedTowns = PlayerFoliageTowns.Difference(Runtime.FoliageTowns.Towns, towns);
+        if (changedTowns.Count > 0)
+        {
+            var probe = new PlayerFoliageTowns(towns, LevelTownRange);
+            foreach (var town in changedTowns) zones.UnionWith(probe.ZonesOf(town));
+        }
+
+        zones.UnionWith(Runtime.Shapes.DiffZones(shapes));
+        TerrainPatches seen;
+        lock (_terrainGate)
+            seen = _terrainSeen;
+        if (!ReferenceEquals(seen, terrain)) zones.UnionWith(ZonesUnder(terrain.ChangedSince(seen)));
+
+        return zones;
+    }
+
+    /// <summary>
+    /// Atomically replaces the runtime buildings, player foliage towns, shapes and terrain patches (taking <see cref="TerrainEditLayer.Shared"/>),
+    /// rebuilding each affected loaded zone at most once when <paramref name="rebuildLoaded"/> is true.
+    /// </summary>
+    public void ReplaceRuntime(
+        IReadOnlyCollection<BuildingPlacement> buildings,
+        IReadOnlyList<FoliageTown> towns,
+        IReadOnlyCollection<NavRuntimeShape> shapes,
+        bool rebuildLoaded = true)
+    {
+        var zones = Runtime.ReplaceAll(buildings, out bool buildingsChanged);
+        var changedTowns = PlayerFoliageTowns.Difference(Runtime.FoliageTowns.Towns, towns);
+        if (changedTowns.Count > 0)
+        {
+            var after = new PlayerFoliageTowns(towns, LevelTownRange);
+            Runtime.SetFoliageTowns(after);
+            foreach (var town in changedTowns) zones.UnionWith(after.ZonesOf(town));
+        }
+
+        var shapeZones = Runtime.Shapes.ReplaceAll(shapes);
+        if (shapeZones.Count > 0) Runtime.NoteShapesChanged(shapeZones);
+        zones.UnionWith(shapeZones);
+        bool terrainChanged = TakeSharedTerrain(zones);
+
+        if (rebuildLoaded)
+        {
+            foreach (var zone in zones) RebuildZone(zone);
+        }
+
+        if (buildingsChanged) UpdatePlayerRoute([]);
+        if (terrainChanged) _ = Task.Run(UpdateRouteTerrain);
+    }
+
+    /// <summary>
+    /// Takes up <see cref="TerrainEditLayer.Shared"/> into <see cref="NavRuntimeBuildings.Terrain"/> and adds any zones under changed patches to
+    /// <paramref name="zones"/>; returns whether the patches changed.
+    /// </summary>
+    bool TakeSharedTerrain(HashSet<ZoneCoordinate> zones)
+    {
+        var current = _sourceTerrain.Current;
+        TerrainPatches seen;
+        lock (_terrainGate)
+        {
+            seen = _terrainSeen;
+            if (ReferenceEquals(seen, current)) return false;
+
+            _terrainSeen = current;
+            Runtime.PublishTerrain(current);
+        }
+
+        zones.UnionWith(ZonesUnder(current.ChangedSince(seen)));
+        return true;
+    }
 
     /// <summary>
     /// The player's towns now (founded, moved or gone ones differ from the last call): they keep <c>avoid towns</c> foliage away from the next
@@ -332,7 +582,7 @@ public sealed class NavSystem : IDisposable
     {
         _gateInput = null;
         _service.NewIncarnation(requeuePending);
-        UpdatePlayerRoute();
+        UpdatePlayerRoute([]);
     }
 
     /// <summary>

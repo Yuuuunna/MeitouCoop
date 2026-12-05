@@ -133,7 +133,8 @@ public sealed partial class PlayerSystem(PopulationData? data = null) : ITickSys
         }
     }
     /// <summary>
-    /// Applies each command against its authorized personal state.
+    /// Applies each command against its authorized personal state; a right-click order first gets its characters up (<see cref="WantsToGetUp"/>) and
+    /// regroups their speed groups (<see cref="OrderGiver.AssignSpeedGroup(World, SimCommand, IReadOnlyList{CharacterId})"/>, Bodyguard excepted).
     /// </summary>
     public void Inputs(World world, IReadOnlyList<SimCommand> commands)
     {
@@ -141,7 +142,11 @@ public sealed partial class PlayerSystem(PopulationData? data = null) : ITickSys
         {
             if (world.CommandPlayer(command) is not { } player) continue;
             if (command.ManualInput) world.ObservePlayerOrder(command);
-            if (OrderGiver.Ordered(command) is { } ordered) WantsToGetUp(world, player, command, ordered);
+            if (OrderGiver.Ordered(command) is { } ordered)
+            {
+                WantsToGetUp(world, player, command, ordered);
+                if (command is not FollowOrder { Guard: true }) OrderGiver.AssignSpeedGroup(world, command, ordered);
+            }
             if (!ApplyViewCommand(world, player, command)) ApplyActionCommand(world, player, command);
         }
     }

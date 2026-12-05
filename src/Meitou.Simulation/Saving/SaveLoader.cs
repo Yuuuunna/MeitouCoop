@@ -96,6 +96,7 @@ public static class SaveLoader
         var camera = save.Camera;
         var loaded = new LoadedSave { Source = save, Clock = new SaveClock(camera.Day, camera.Hour, camera.Minute) };
         RestoreLastingIds(world, save, loaded);
+        RestoreTerrain(world, save, loaded);
 
         // Saved shops and AI timers resolve their absolute hours against this clock from the first load step.
         world.GameHours = options.GameHoursOverride ?? camera.Day * 24 + loaded.Clock.HourOfDay;
@@ -123,6 +124,9 @@ public static class SaveLoader
         LoadTowns(world, save, data, context);
         TownTwins.Make(world, data);   // the twins the save does not hold, and the radius of those it does
         LoadPlatoons(world, save, data, options, loaded, playerIndex, races, parts, bySource, assembly, context);
+        LinkSlavePlatoons(world, context);
+
+        // Stolen items name their owners once those are made (the rest as NPC platoons are).
         context.ResolveOwners(world);
         if (context.Memory is { } memory)
             foreach (var lp in loaded.PlayerPlatoons) memory.Restore(lp.Squad.Id, MemorySave.Read(lp.Platoon.Record, context.CharacterOf));
@@ -158,6 +162,16 @@ public static class SaveLoader
 
         if (SaveLastingIds.Read(save.LastingIds) is { } contents) world.LastingIds.Load(contents, save);
         else loaded.Notes.Add($"{SaveFolder.LastingIdsName} could not be read; the characters have no lasting ids.");
+    }
+
+    /// <summary>
+    /// The terrain patches the save keeps (docs/game/terrain-patches.md), before anything is stood on the ground. A save without the file has none; an
+    /// unreadable file gives none, with a note.
+    /// </summary>
+    static void RestoreTerrain(World world, SaveGame save, LoadedSave loaded)
+    {
+        if (!world.Terrain.Load(save.TerrainPatches))
+            loaded.Notes.Add($"{SaveFolder.TerrainPatchesName} could not be read; the ground is as the world was made.");
     }
 
     /// <summary>
@@ -348,11 +362,13 @@ public static class SaveLoader
             if (site.InstanceId.Length == 0 || !context.TownStates.TryGetValue(site.InstanceId, out var state)) continue;
 
             data.Guests.Read(site.Index, state);
-            if (state.Strings.GetValueOrDefault("replacementTown") is { Length: > 0 } replacement
-                && data.Db.Find(replacement) is { Type: FcsRecordType.Town } record)
-            {
+            if (state.Strings.GetValueOrDefault("replacementTown") is not { Length: > 0 } replacement) continue;
+
+            // A replacement the data lacks (a removed mod's TOWN) is kept in the save only: the town stands as its own record meanwhile.
+            if (data.Db.Find(replacement) is { Type: FcsRecordType.Town } record)
                 data.SetReplacement(site.Index, TownData.From(record));
-            }
+            else
+                site.KeepUnknownReplacement(replacement);
         }
 
         world.Fixtures.LayoutsFromSave(world, data, save, context.Handles);   // the layouts the original furnished the saved buildings with
@@ -607,6 +623,7 @@ public static class SaveLoader
             HomeRadius = 100,
         };
         AutonomySave.Read(platoon.Record, squad);
+        FormationSave.Read(platoon.Record, squad);
         ModSquadSave.Read(platoon.Record, squad);
         if (squad.OwnOptions is not null) world.Squads.OwnOptionsSeen = true;
         squad.Shop = ShopSave.ReadPlayer(world, squad, platoon.Record, data);
@@ -677,6 +694,9 @@ public static class SaveLoader
         {
             loaded.Notes.Add($"{platoon.Name}: no placed town for its base town '{baseTown}' or no squad template; "
                 + "its platoon stays in the save only.");
+            if (IsResident(platoon) && HometownSite(platoon, context) is >= 0 and var home)
+                context.UnplacedResidents.Add(home);
+
             return;
         }
 
@@ -755,8 +775,7 @@ public static class SaveLoader
 
         // Several placed towns can be one TOWN (the four Waystations of 44854-rebirth.mod): the platoon's `hometown` handle names its own. A captive
         // the original split off a town's squad has that town's `hometown` and no `basetown` (#1271).
-        var named = Hand.Read(platoon.Record, "hometown");
-        int namedSite = named.Type == (int)FcsRecordType.Town && context.TownSites.TryGetValue((named.C, named.Cs), out int s) ? s : -1;
+        int namedSite = HometownSite(platoon, context);
         if (namedSite >= 0 && (baseTown.Length == 0 || IsBaseTown(data.Sites[namedSite], baseTown))) return namedSite;
 
         for (int i = 0; i < data.Sites.Count && baseTown.Length > 0; i++)
@@ -774,6 +793,21 @@ public static class SaveLoader
             origin = homeSite;
 
         return origin;
+    }
+
+    /// <summary>
+    /// Whether a saved platoon is a town's resident: it names a BUILDING as its <c>homebuilding</c>.
+    /// </summary>
+    static bool IsResident(SavePlatoon platoon) =>
+        Hand.Read(platoon.Record, "homebuilding") is { IsNull: false, Type: (int)FcsRecordType.Building };
+
+    /// <summary>
+    /// The placed town site the platoon's <c>hometown</c> handle names; -1 when it names none.
+    /// </summary>
+    static int HometownSite(SavePlatoon platoon, SavedPopulation context)
+    {
+        var named = Hand.Read(platoon.Record, "hometown");
+        return named.Type == (int)FcsRecordType.Town && context.TownSites.TryGetValue((named.C, named.Cs), out int s) ? s : -1;
     }
 
     /// <summary>
@@ -869,7 +903,7 @@ public static class SaveLoader
     /// </summary>
     internal static bool Unmade(SavePlatoon platoon) =>
         !platoon.IsLoaded && platoon.Record.Bools.GetValueOrDefault("never been activated") && platoon.CharCount > 0
-        && Hand.Read(platoon.Record, "homebuilding") is { IsNull: false, Type: (int)FcsRecordType.Building };
+        && IsResident(platoon);
 
     /// <summary>
     /// Whether a saved NPC platoon travels and so gets a roaming stand-in (<b>engine rule</b>, from the five saves of docs/formats/save.md: residents
@@ -1011,6 +1045,9 @@ public static class SaveLoader
         p.CagedAtLoad = AllCaged(platoon);
         p.Dead = record.Bools.GetValueOrDefault("dead");
         p.IntactFlag = record.Bools.GetValueOrDefault("intact", true);
+        p.CanRegenerate = record.Bools.GetValueOrDefault("canref", true);
+        p.SlaveCreated = !p.CanRegenerate && record.Strings.GetValueOrDefault("currentPackage") != PopulationSystem.CapturedPackage
+            && Hand.Read(record, "separated").IsNull;
         p.ModSpawned = ModPlatoonSave.Spawned(record);
         p.MemberCap = p.ModSpawned ? ModPlatoonSave.Cap(record) : 0;
         p.ModTag = ModPlatoonSave.Tag(record);
@@ -1030,6 +1067,37 @@ public static class SaveLoader
     /// </summary>
     static ulong KeyOf(SavePlatoon platoon) =>
         (ModPlatoonSave.Spawned(platoon.Record) ? ModPlatoonSave.Key(platoon.Record) : null) ?? Rng.Mix(Rng.StableHash(platoon.Name));
+
+    /// <summary>
+    /// Links each roaming slave platoon to the roaming master platoon whose saved slave list names a living slave member of it, so stand-ins
+    /// continue following their master platoon off screen after loading.
+    /// </summary>
+    static void LinkSlavePlatoons(World world, SavedPopulation context)
+    {
+        foreach (var sp in world.Platoons.All)
+        {
+            if (sp.Pinned || sp.Wild || sp.Saved is not { Members.Count: > 0 } saved) continue;
+
+            int master = MasterPlatoonOf(world, saved, sp.Id, context);
+            if (master >= 0) sp.MasterPlatoon = master;
+        }
+    }
+
+    /// <summary>
+    /// The roaming master platoon named by any living slave in <paramref name="saved"/> (-1: none).
+    /// </summary>
+    static int MasterPlatoonOf(World world, SavedPlatoon saved, int selfId, SavedPopulation context)
+    {
+        foreach (var m in saved.Members)
+        {
+            if (m.Dead || m.Gone || m.Source.GameState?.Ints.GetValueOrDefault(SlaveSave.StateKey) != 1) continue;
+            if (!context.ListedSlaves.TryGetValue((m.Source.Handle.C, m.Source.Handle.I), out var ownerHand)) continue;
+            if (!context.PlatoonIds.TryGetValue(ownerHand, out int ownerId) || ownerId == selfId) continue;
+            if (world.Platoons.Find(ownerId) is { Pinned: false }) return ownerId;
+        }
+
+        return -1;
+    }
 
     /// <summary>
     /// Whether a saved wild platoon with no file is one the game never made (<c>never been activated</c> and a <c>char count</c>): the original

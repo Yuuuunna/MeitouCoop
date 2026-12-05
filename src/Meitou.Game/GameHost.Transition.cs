@@ -44,6 +44,10 @@ sealed partial class GameHost
         /// The load is the main menu's (<see cref="NewGameLaunch.LeaveForMainMenu"/>).
         /// </summary>
         public bool ToMainMenu;
+        /// <summary>
+        /// Restores host state (such as pre-seeded navmesh runtime and terrain patches) when the load fails before <see cref="From"/> is replaced.
+        /// </summary>
+        public Action? Rollback;
     }
 
     /// <summary>
@@ -220,7 +224,9 @@ sealed partial class GameHost
             Player.Notice(e is SceneLoadFailed ? e.Message : $"Load failed: {e.Message}", true);
 
             // A world swapped in before the failure (its first tick threw, #1198) stopped mid-phase: the main menu's world replaces it.
+            // Otherwise restore any navmesh/terrain state pre-seeded for the failed load so the running world stays intact.
             if (!Session.IsRemote && !ReferenceEquals(Session.WorldIdentity, load.From) && !load.ToMainMenu) NewGame.LeaveForMainMenu();
+            else if (!Session.IsRemote && ReferenceEquals(Session.WorldIdentity, load.From)) load.Rollback?.Invoke();
         }
     }
 

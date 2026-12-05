@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Numerics;
 using Meitou.Data.World;
 using Meitou.Simulation;
@@ -8,7 +9,7 @@ namespace Meitou.Game.Host.WorldSync;
 /// The interior view (docs/render-objects.md, "Closed interiors"): buildings with a player character inside show their interior and hide their upper
 /// floors.
 /// </summary>
-sealed class InteriorView(GameHost host)
+sealed partial class InteriorView(GameHost host)
 {
     /// <summary>
     /// The value behind <see cref="ViewedFloor"/> (0..3 for vanilla buildings; wider when an open or followed building reaches below 0 or above 3).
@@ -29,6 +30,14 @@ sealed class InteriorView(GameHost host)
     /// placement id; handed to the object renderer.
     /// </summary>
     internal readonly Dictionary<string, int> InteriorFloors = new(StringComparer.Ordinal);
+    /// <summary>
+    /// A read-only wrapper over <see cref="InteriorFloors"/> for code mods (<c>ModFrame.ShownFloors</c>), so mods cannot mutate the host's table.
+    /// </summary>
+    ReadOnlyDictionary<string, int>? _readOnlyInteriorFloors;
+    /// <summary>
+    /// A read-only view of <see cref="InteriorFloors"/>.
+    /// </summary>
+    internal IReadOnlyDictionary<string, int> ReadOnlyInteriorFloors => _readOnlyInteriorFloors ??= new(InteriorFloors);
     /// <summary>
     /// The buildings that hold a player character this frame, shown at the viewed floor.
     /// </summary>
@@ -65,7 +74,8 @@ sealed class InteriorView(GameHost host)
     /// <summary>
     /// The characters not drawn: those above the shown floor of a building in the view (game: <c>FUN_1409fb540</c> hides objects above their
     /// building's floor). One inside a building seen from outside stays drawn, as in the game: that sweep shows every floor of a building not in the
-    /// view (<c>FUN_14092bf70</c> gives 4), and closing an interior hides only its furniture, buildings and item slots, never a character.
+    /// view (<c>FUN_14092bf70</c> gives 4), and closing an interior hides only its furniture, buildings and item slots, never a character. Also those
+    /// standing in a building still streaming in (<see cref="HideInArriving"/>).
     /// </summary>
     internal readonly HashSet<CharacterId> HiddenIndoors = [];
     /// <summary>
@@ -140,7 +150,11 @@ sealed class InteriorView(GameHost host)
     /// </summary>
     internal void UpdateInteriorView()
     {
-        if (host.ActiveObjects is not { } objects) return;
+        if (host.ActiveObjects is not { } objects)
+        {
+            ClearSurfaceHide();
+            return;
+        }
         InteriorFloors.Clear();
         _viewed.Clear();
         _furnished.Clear();
@@ -151,12 +165,13 @@ sealed class InteriorView(GameHost host)
                     && InteriorFloors.TryAdd(building.PlacementId, 0))
                 _viewed.Add(building);
         OpenForFurniture(objects);
-        host.ApplyForcedInteriorView(objects);
+        host.AgentInterior.ApplyForcedInteriorView(objects);
         HoldLeftOpen(objects);
         UpdateFloorBounds(objects);
         FollowFloor(objects);
-        host.ApplyForcedFloor();
+        host.AgentInterior.ApplyForcedFloor();
         ShowViewedFloor();
+        ShowHiddenSurface(objects);
         PublishShown();
         objects.InteriorView = InteriorFloors;
         objects.CutIntoViewed = host.Config.FixPartsInBuildings;
@@ -174,7 +189,22 @@ sealed class InteriorView(GameHost host)
             int shown = InteriorFloors[inView.PlacementId];
             if (shown < inView.TopFloor && inView.FloorAt(at) > shown) HiddenIndoors.Add(c.Id);
         }
+        HideInArriving(objects, characters);
         host.GroundItemSync.UpdateGroundVisibility();
+    }
+
+    /// <summary>
+    /// Leaves out the characters standing in a building still streaming in, the player's excepted: they appear with it, as its furniture does
+    /// (docs/render-objects.md "Arriving buildings").
+    /// </summary>
+    void HideInArriving(Rendering.Objects.WorldObjectRenderer objects, IReadOnlyList<CharacterSnapshot> characters)
+    {
+        if (!objects.AnyArriving) return;
+        foreach (var c in characters)
+        {
+            if (c.IsPlayer || objects.InteriorAt(host.TrackedPosition(c), InsideMargin) is not { } building) continue;
+            if (objects.BuildingArriving(building.PlacementId)) HiddenIndoors.Add(c.Id);
+        }
     }
 
     /// <summary>
@@ -543,6 +573,7 @@ sealed class InteriorView(GameHost host)
                 var at = new System.Numerics.Vector3(p.X, h, p.Z);
                 // Inside the rooms only under a ceiling: an open deck or roof walk is picked here, unless its building is opened with that floor
                 // hidden above the viewed one (including a deck whose trigger stops under it so standing on it counts as outdoors).
+                if (SurfaceHiddenAround is { } hidden && !hidden.SurfaceCull(at, 0)) continue;
                 if (host.ActiveObjects?.InteriorAt(at, InsideMargin) is { } room && (room.Covered(at) || FloorHiddenAt(room, at))) continue;
                 if (!HiddenOpenedSurface(at)) return at;
             }

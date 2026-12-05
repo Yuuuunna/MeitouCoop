@@ -325,9 +325,10 @@ public sealed record DebugUnlockResearch : DebugCommand;
 
 /// <summary>
 /// Spawns a character of record <see cref="Record"/> (of the RACE <see cref="Race"/> when given: control channel `spawn-at --race`) at
-/// <see cref="At"/>, alone in a squad of <see cref="Faction"/> when it names one ("player": the player's faction; <see cref="HostileFaction"/>: the
-/// first faction hostile to the player's; else a faction id or name), else of the faction its record lists (the first hostile one for a record that
-/// lists none). <see cref="PopulationSystem"/> applies it.
+/// <see cref="At"/>: into the player's active squad (or a new blank squad when none exists or it is full) as a player character when
+/// <see cref="Faction"/> (or the record's own faction) is the player's ("player", its id or its name), else alone in a squad of
+/// <see cref="Faction"/> (<see cref="HostileFaction"/>: the first faction hostile to the player's; else a faction id or name), else of the
+/// faction its record lists (the first hostile one for a record that lists none). <see cref="PopulationSystem"/> applies it.
 /// </summary>
 public sealed record DebugSpawn(string Record, Vector2 At, string? Faction = null, string? Race = null) : DebugCommand
 {
@@ -671,7 +672,8 @@ static class DebugCheats
             for (int k = 0; k < 8; k++)
             {
                 float a = k * MathF.PI / 4;
-                marks.Enqueue(new BloodMark(BloodMarkKind.Splash, default, centre, new Vector2(MathF.Cos(a), MathF.Sin(a)) * 3, 1, 0x8A0303));
+                var splash = new Vector2(StrictMathF.Cos(a), StrictMathF.Sin(a)) * 3;
+                marks.Enqueue(new BloodMark(BloodMarkKind.Splash, default, centre, splash, 1, 0x8A0303));
             }
         }
     }
@@ -1207,7 +1209,7 @@ static class DebugCheats
             {
                 var e = ledger.Entries[k];
                 if (clear.Faction is { } only && e.Faction != only) continue;
-                Crime.CrimeSystem.ClearBounty(world, slot, c, ledger, e);
+                Crime.CrimeSystem.ClearBounty(world, slot, c, ledger, e, Crime.CrimeEndReason.Debug);
                 removed++;
             }
 

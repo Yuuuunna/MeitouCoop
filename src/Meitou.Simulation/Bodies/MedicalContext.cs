@@ -51,6 +51,12 @@ public readonly struct MedicalContext(GameConstants constants, BodyOptions optio
     public float Toughness { get; init; } = 1;
 
     /// <summary>
+    /// What the damage of a blow is multiplied by once armour and toughness have taken theirs: the code mods' modifiers on
+    /// <see cref="BodyNumber.DamageTaken"/> (docs/modding.md "Modifiers"); 1 without them.
+    /// </summary>
+    public float DamageTaken { get; init; } = 1;
+
+    /// <summary>
     /// The strength stat, for the blood capacity.
     /// </summary>
     public float Strength { get; init; } = 50;
@@ -112,9 +118,9 @@ public readonly struct MedicalContext(GameConstants constants, BodyOptions optio
     public bool PlayDead { get; init; }
 
     /// <summary>
-    /// The get-up test could not be asked: the character's senses faded while it was knocked out (engine: the original asks on the waking frame,
-    /// Meitou's look is staggered). A knockout that ends keeps it down, still unconscious, until it has looked and <see cref="PlayDead"/> is decided
-    /// (<see cref="BodySystem.Schedule"/>).
+    /// The get-up test could not be asked: the character's senses faded while it was knocked out (engine: the original runs its sense pass on the
+    /// tick its medical update ends the knockout and asks on the next, Meitou's look is staggered). A knockout that ends keeps it down, still
+    /// unconscious, until it has looked and <see cref="PlayDead"/> is decided (<see cref="BodySystem.Schedule"/>).
     /// </summary>
     public bool GetUpUnasked { get; init; }
 
@@ -124,6 +130,12 @@ public readonly struct MedicalContext(GameConstants constants, BodyOptions optio
     /// -10 (the default) for the player's characters: they must eat.
     /// </summary>
     public float HungerFloor { get; init; } = NoHungerFloor;
+
+    /// <summary>
+    /// Whether hunger drain stops at <see cref="HungerFloor"/> instead of dipping below it on one tick and bouncing back on the next
+    /// (<see cref="World.HungerFloorFix"/>; docs/optional-fixes.md "Slave hunger flickers at the floor").
+    /// </summary>
+    public bool HoldHungerFloor { get; init; }
 
     /// <summary>
     /// The world whose need rate filters the character's rates go through (<see cref="INeedRateFilter"/>); null while none is registered.

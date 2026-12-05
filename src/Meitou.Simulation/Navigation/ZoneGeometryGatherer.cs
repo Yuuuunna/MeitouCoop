@@ -73,9 +73,14 @@ internal sealed partial class ZoneGeometryGatherer : IDisposable
     /// </summary>
     readonly CollisionCache _collision;
     /// <summary>
-    /// This gatherer's handle on the terrain heightmap (the reason one instance serves one thread).
+    /// This gatherer's handle on the terrain heightmap (the reason one instance serves one thread), under <see cref="_gatherTerrain"/>'s patches.
     /// </summary>
     readonly TerrainHeightmap _map;
+    /// <summary>
+    /// The terrain patches of the gather under way: the navmesh's (<see cref="NavRuntimeBuildings.Terrain"/>) as <see cref="TakeTerrain"/> last took
+    /// them, so a zone's hash and its triangles stand on the same ground while the game's patches change.
+    /// </summary>
+    readonly TerrainEditLayer _gatherTerrain = new();
     /// <summary>
     /// The seeds.def points by zone; null when the install has no seeds file.
     /// </summary>
@@ -113,11 +118,12 @@ internal sealed partial class ZoneGeometryGatherer : IDisposable
         this._levels = levels;
         this._collision = collision;
         this._runtime = runtime;
-        _map = TerrainHeightmap.Open(install);
+        _map = TerrainHeightmap.Open(TerrainHeightmap.PathOf(install), _gatherTerrain);
         _seedsByZone = NavSeeds.Load(install);
         _layouts = new BuildingLayouts(db, levels.Interiors);
+        _layouts.UseSwaps(levels);
         levels.ConfigurePreparedLayouts(_layouts);
-        _foliage = new FoliageObstacles(install, db, levels, runtime);
+        _foliage = new FoliageObstacles(install, db, levels, runtime, _gatherTerrain);
     }
 
     /// <summary>
@@ -140,7 +146,13 @@ internal sealed partial class ZoneGeometryGatherer : IDisposable
     }
 
     /// <summary>
-    /// The terrain heightmap's height at world (<paramref name = "x"/>, <paramref name = "z"/>).
+    /// Takes the navmesh's terrain patches now in force (<see cref="NavRuntimeBuildings.Terrain"/>; none without a runtime overlay) for the reads of
+    /// the gather that follows.
+    /// </summary>
+    void TakeTerrain() => _gatherTerrain.Publish(_runtime?.Terrain.Current ?? TerrainPatches.Empty);
+
+    /// <summary>
+    /// The terrain heightmap's height at world (<paramref name="x"/>, <paramref name="z"/>).
     /// </summary>
     public float TerrainHeight(double x, double z) => _map.HeightAt(x, z);
     /// <summary>
@@ -153,12 +165,14 @@ internal sealed partial class ZoneGeometryGatherer : IDisposable
     public (double Terrain, double Buildings, double Foliage) Phases { get; private set; }
 
     /// <summary>
-    /// Gathers the zone. <paramref name = "buildingHash"/> is <see cref = "BuildingHash"/> of the zone when the caller has it already (it is the cache
-    /// key), so that it is not computed twice.
+    /// Gathers the zone. <paramref name="buildingHash"/> is <see cref="BuildingHash"/> of the zone when the caller has it already (it is the cache
+    /// key), so that it is not computed twice and the gather stands on the terrain patches the hash was taken with.
     /// </summary>
     public ZoneGeometry Gather(ZoneCoordinate zone, float margin = DefaultMargin, uint? buildingHash = null)
     {
-        var(ox, oz) = WorldLayout.ZoneOrigin(zone);
+        if (buildingHash is null) TakeTerrain();
+
+        var (ox, oz) = WorldLayout.ZoneOrigin(zone);
         var g = new ZoneGeometry
         {
             Zone = zone,

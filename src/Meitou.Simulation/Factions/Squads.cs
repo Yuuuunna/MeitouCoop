@@ -136,6 +136,10 @@ public sealed class Squad
     /// </summary>
     public bool DebugAggro { get; set; }
     /// <summary>
+    /// Created as a child <c>slaves</c> squad (<c>FUN_140583a10</c>), whose platoon clears <c>canref</c>. Not saved or hashed.
+    /// </summary>
+    public bool SlaveCreated { get; set; }
+    /// <summary>
     /// The members.
     /// </summary>
     public List<CharacterId> Members { get; } = [];
@@ -342,7 +346,39 @@ public sealed class Squad
     /// Explicitly managed by players; faction membership alone never claims resident or roaming NPC squads.
     /// </summary>
     public bool PlayerManaged { get; set; }
+    /// <summary>
+    /// A mod's slots for some of its followers (<see cref="SquadFormationSlots"/>), laid over the faction formation's when
+    /// <see cref="FormationSlots"/> is rebuilt; null: none. Runtime only: not saved or hashed. <b>Engine</b>.
+    /// </summary>
+    public IReadOnlyDictionary<CharacterId, Vector2>? ModFormationSlots { get; set; }
+    /// <summary>
+    /// Changes with each <see cref="ModFormationSlots"/> given, so the formation is rebuilt.
+    /// </summary>
+    public ulong ModFormationVersion { get; set; }
+    /// <summary>
+    /// The shape the squad's formation drag lays it in and it follows its leader in (docs/game/formations.md; Advanced squad formations): a line
+    /// unless chosen on the Squads tab. Saved on the platoon (<see cref="Saving.FormationSave"/>). <b>Engine</b>.
+    /// </summary>
+    public Movement.Formations.FormationShape Shape { get; set; }
+    /// <summary>
+    /// Whether the squad's leader walks alone ahead of its shape when the squad follows (Advanced squad formations). Saved. <b>Engine</b>.
+    /// </summary>
+    public bool LeaderAhead { get; set; }
+    /// <summary>
+    /// The gap between bodies of the squad's last formation drag, which its followers keep (Formation drag); below 0: none. Saved. <b>Engine</b>.
+    /// </summary>
+    public float FormationGap { get; set; } = -1;
+    /// <summary>
+    /// The followers <see cref="FormationSlots"/> gives a shape's slot (<see cref="Shape"/>, <see cref="LeaderAhead"/>, <see cref="FormationGap"/>);
+    /// null: none. Runtime only. <b>Engine</b>.
+    /// </summary>
+    public IReadOnlySet<CharacterId>? ShapeSlots { get; set; }
 
+    /// <summary>
+    /// Whether <paramref name="member"/> keeps station at a slot of a shape or a mod (<see cref="ShapeSlots"/>, <see cref="ModFormationSlots"/>)
+    /// rather than the faction formation's.
+    /// </summary>
+    public bool HasOwnSlot(CharacterId member) => ShapeSlots?.Contains(member) == true || ModFormationSlots?.ContainsKey(member) == true;
 }
 
 /// <summary>

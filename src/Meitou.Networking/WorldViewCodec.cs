@@ -67,6 +67,12 @@ public sealed partial class WorldViewCodec
                 info.Properties.Single(p => p.Name == nameof(Meitou.Simulation.Bodies.StatusEffectView.HoursLeft)).CustomConverter = new EffectHours();
             if (info.Type == typeof(SoundEvent))
                 info.Properties.Single(p => p.Name == nameof(SoundEvent.Posted)).ShouldSerialize = (_, value) => value is not null;
+            if (info.Type == typeof(SquadView))
+            {
+                info.Properties.Single(p => p.Name == nameof(SquadView.TemplateId)).ShouldSerialize = (_, value) => value is string { Length: > 0 };
+                info.Properties.Single(p => p.Name == nameof(SquadView.Shape)).ShouldSerialize = (_, value) => value is not Meitou.Simulation.Movement.Formations.FormationShape.Line;
+                info.Properties.Single(p => p.Name == nameof(SquadView.LeaderAhead)).ShouldSerialize = (_, value) => value is true;
+            }
             if (info.Type == typeof(Meitou.Simulation.Construction.BuildingSnapshot))
             {
                 var defaults = new Meitou.Simulation.Construction.BuildingSnapshot("", "", default, Quaternion.Identity, 0, null, 0, 0, 0, [], false, false);
@@ -481,11 +487,15 @@ public sealed partial class WorldViewCodec
                 || p.Value.Length > SimulationExtensions.MaximumJobNameLength))
             throw new InvalidDataException("Invalid job labels or inventory close serial.");
 
+        if (view.Snapshot.PlayerSquads is null || view.Snapshot.PlayerSquads.Any(s => s is null || !Enum.IsDefined(s.Shape)))
+            throw new InvalidDataException("Invalid player squad shape.");
         CheckSquads(view.Snapshot.IndependentSquads);
         if (view.Snapshot.FactionHeads < 0 || view.Snapshot.CappedHeads < 0)
             throw new InvalidDataException("Invalid faction head counts.");
         foreach (var faction in view.Factions)
         {
+            if (faction.Squads is null || faction.Squads.Any(s => s is null || !Enum.IsDefined(s.Shape)))
+                throw new InvalidDataException("Invalid faction squad shape.");
             CheckSquads(faction.IndependentSquads);
             if (faction.FactionHeads < 0 || faction.CappedHeads < 0 || faction.CappedHeads > faction.FactionHeads)
                 throw new InvalidDataException("Invalid faction head counts.");
@@ -494,7 +504,7 @@ public sealed partial class WorldViewCodec
         static void CheckSquads(IReadOnlyList<SquadView>? squads)
         {
             if (squads is null || squads.Count > 65536 || squads.Any(s => s is null || s.Id < 0 || s.Name is null
-                || s.Name.Length > 4096 || s.Members is null || s.Members.Count > 65536
+                || !Enum.IsDefined(s.Shape) || s.Name.Length > 4096 || s.Members is null || s.Members.Count > 65536
                 || s.Members.Any(c => c.IsNone || c.Slot < 0 || c.Generation < 0)
                 || s.Members.Distinct().Count() != s.Members.Count) || squads.Select(s => s.Id).Distinct().Count() != squads.Count)
                 throw new InvalidDataException("Invalid independent squad presentation.");

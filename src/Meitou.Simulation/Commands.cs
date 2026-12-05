@@ -67,7 +67,20 @@ public sealed record ModClientInput(string ModId, string Action, CharacterId Act
 /// <summary>
 /// Move order: the characters walk to <see cref="Target"/> (world units; the height is taken from the ground).
 /// </summary>
-public sealed record MoveOrder(IReadOnlyList<CharacterId> Characters, Vector3 Target) : OrderCommand;
+public sealed record MoveOrder(IReadOnlyList<CharacterId> Characters, Vector3 Target) : OrderCommand
+{
+    /// <summary>
+    /// Points of their own for some of the characters (a formation): each listed character walks to its point and draws no scatter; the others
+    /// scatter around <see cref="Target"/> as without it. One order keeps them in one speed group. <b>Engine</b>, not in the original.
+    /// </summary>
+    public IReadOnlyDictionary<CharacterId, Vector3>? Points { get; init; }
+
+    /// <summary>
+    /// The yaw (radians, <c>atan2(x, z)</c>) some of the characters turn to when their walk reaches its point (a formation's front); the others
+    /// keep the way they walked. Not saved. <b>Engine</b>, not in the original.
+    /// </summary>
+    public IReadOnlyDictionary<CharacterId, float>? Facings { get; init; }
+}
 
 /// <summary>
 /// The context menu's Follow (order 31, <c>Task_Follow</c>; docs/game/ui-input.md "Context menu verbs"): the characters (the selection when empty)
@@ -83,6 +96,14 @@ public sealed record FollowOrder(IReadOnlyList<CharacterId> Characters, Characte
     /// </summary>
     public bool Guard { get; init; }
 }
+
+/// <summary>
+/// A mod's formation for a squad's followers (<see cref="Factions.Squad.ModFormationSlots"/>): each listed member keeps station at its slot instead
+/// of the faction formation's, in the slot frame of <see cref="Movement.Formation.Layout"/> (X behind the head, Y across; world units); the head
+/// and members not listed keep the faction formation's. Null or empty slots give the squad back the faction formation. Not saved: a mod sends it
+/// again after a load. <b>Engine</b>, not in the original.
+/// </summary>
+public sealed record SquadFormationSlots(int Squad, IReadOnlyDictionary<CharacterId, Vector2>? Slots) : SimCommand;
 
 /// <summary>
 /// Sandbox only: fixes a character's speed mode (null: leave) and/or its walking speed in units per second (null: leave; 0: the speed chain's again).
@@ -422,7 +443,7 @@ public static class PlayerCommandRouting
         or Combat.AttackOrder or Combat.ShootAtOrder or Trading.OpenTrade or Trading.BuyItem or Trading.SellItem or Trading.CloseTrade or Trading.ArrangeStock
         or Items.ArrangeInventory or Items.RotateItem or Items.QuickMoveItem or Items.ReadMapItem or Items.TransferInventoryItem or OrdersCommand or RunSpeedCommand or StandUpCommand or ManoeuvreCommand
         or Dialogue.AreaArrival or Dialogue.TalkOrder or Dialogue.DialogueChoice or Dialogue.EndConversation or Dialogue.ConfirmCharacterTrade or Dialogue.CloseCharacterTrade
-        or NewSquadCommand or RenameSquadCommand or RemoveSquadCommand or MoveToSquadCommand or ReorderSquadCommand or ActiveSquadCommand or DismissCommand
+        or NewSquadCommand or RenameSquadCommand or SquadShapeCommand or RemoveSquadCommand or MoveToSquadCommand or ReorderSquadCommand or ActiveSquadCommand or DismissCommand
         or Ai.SetSquadAutonomy or Ai.SetSquadHome
         or RenameFactionCommand or SquadFormationCommand or SquadAiCommand or Items.OpenContainerOrder or Items.CloseContainer
         or Production.PutInMachine or Production.TakeFromMachine or Production.QueueCraft or Production.CancelCraft

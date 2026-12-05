@@ -24,7 +24,8 @@ public static class RangedTuning
     public const float BarrelHeight = 15, BarrelForward = 8;
 
     /// <summary>
-    /// Height above the feet the aim point (the original's bone <c>Bip01 Spine2</c>) stands for.
+    /// Height above the feet the aim point (the original's bone <c>Bip01 Spine2</c>) stands for on a standing human of standard height (hull height
+    /// 17; scaled with hull height for other upright people, while animals and lying bodies aim at <see cref="CombatSystem.HullHalf"/>'s Y).
     /// </summary>
     public const float AimHeight = 13;
 
@@ -167,21 +168,37 @@ public sealed partial class CombatSystem : IProjectileSource
     /// at <see cref="RangedTuning.BarrelHeight"/>.
     /// </summary>
     static Vector3 Barrel(in CharacterHot c) =>
-        c.Position + new Vector3(MathF.Sin(c.Yaw) * RangedTuning.BarrelForward, RangedTuning.BarrelHeight,
-            MathF.Cos(c.Yaw) * RangedTuning.BarrelForward);
+        c.Position + new Vector3(StrictMathF.Sin(c.Yaw) * RangedTuning.BarrelForward, RangedTuning.BarrelHeight,
+            StrictMathF.Cos(c.Yaw) * RangedTuning.BarrelForward);
 
     /// <summary>
-    /// The aim point (<c>FUN_140436d10</c>): the target's spine (here <see cref="RangedTuning.AimHeight"/> above its feet) plus its velocity times
-    /// the bolt's flight time over the distance from the barrel (the lead, <b>Verified</b> in the disassembly).
+    /// The aim point (<c>FUN_140436d10</c>): the target's spine (<c>Bip01 Spine2</c> for people, <c>Bip01 Spine1</c> for animals) plus its velocity
+    /// times the bolt's flight time over the distance from the barrel (the lead, <b>Verified</b> in the disassembly). Meitou has no posed simulation
+    /// skeleton: an animal or lying body aims at the vertical centre of its click hull (<see cref="HullHalf"/> Y), an upright person at
+    /// <see cref="RangedTuning.AimHeight"/> scaled by its hull height relative to the 17-unit human hull.
     /// </summary>
     static Vector3 AimPoint(Vector3 barrel, in CharacterHot target, CharacterCold? cold, float shotSpeed)
     {
-        // A lying body's spine is near the ground: the middle of its lying hull (Meitou; the original reads the posed Bip01 Spine2).
-        float height = cold is { Race: not null } && Lying(cold) ? HullHalf(cold).Y : RangedTuning.AimHeight;
+        float height = AimHeightOf(cold);
         var spine = target.Position + new Vector3(0, height, 0);
         float flight = Vector3.Distance(barrel, spine) / MathF.Max(shotSpeed, 1);
 
         return spine + target.Velocity * flight;
+    }
+
+    /// <summary>
+    /// Height above the feet to aim at for <paramref name="cold"/>: the hull centre for animals (whose <c>Bip01 Spine1</c> lies mid-hull and whose
+    /// hulls can be shorter than 13, such as bonedogs and goats) and lying bodies; for upright people, <see cref="RangedTuning.AimHeight"/> scaled
+    /// with the hull height relative to a standard 17-unit human hull.
+    /// </summary>
+    static float AimHeightOf(CharacterCold? cold)
+    {
+        if (cold is not { Race: not null }) return RangedTuning.AimHeight;
+
+        float halfY = HullHalf(cold).Y;
+        if (Lying(cold) || Factions.SquadRegistry.IsAnimal(cold)) return halfY;
+
+        return RangedTuning.AimHeight * (halfY / 8.5f);
     }
 
     /// <summary>
@@ -842,7 +859,7 @@ public sealed partial class CombatSystem : IProjectileSource
         bool second = template.BoneName2.Length > 0 && Rng.Float(Rng.Hash(world.Seed, (ulong)(uint)p.Id, RngPurpose.Ranged, 0x426F6E65)) < 0.5f;
         string bone = second ? template.BoneName2 : template.BoneName;
         float yaw = world.Characters.Previous[v].Yaw;
-        var local = Vector3.TransformNormal(p.Direction, Matrix4x4.CreateRotationY(-yaw));
+        var local = Vector3.TransformNormal(p.Direction, SimRotation.AroundY(-yaw));
         (dc.StuckBolts ??= []).Add(new StuckBolt(p.Id, p.Mesh, bone, local));
     }
 
@@ -892,7 +909,7 @@ public sealed partial class CombatSystem : IProjectileSource
         d.HitHeavy = false;
 
         // From behind: the bolt flies the way the victim faces.
-        d.HitBehind = p.Direction.X * MathF.Sin(prev[v].Yaw) + p.Direction.Z * MathF.Cos(prev[v].Yaw) > 0;
+        d.HitBehind = p.Direction.X * StrictMathF.Sin(prev[v].Yaw) + p.Direction.Z * StrictMathF.Cos(prev[v].Yaw) > 0;
         var (knockout, death) = HitEvents(world, v, dc, dc.Medical, dc.Race, events, shooter);
         if (knockout || death) Knockdown(world, v, dc, new Vector2(p.Direction.X, p.Direction.Z), damage.Cut + damage.Blunt + damage.Pierce, part);
 
@@ -978,7 +995,8 @@ public sealed partial class CombatSystem : IProjectileSource
             // the victim senses the shooter, with the alarm flag (FUN_140999d50)
             world.SystemOf<AggroSystem>()?.Alarm(world, world.Characters.IdOf(v), world.Characters.IdOf(p.Shooter));
             HitReplan(dc, world.Tick);
-            if (!dc.InCombat && !CharacterFacts.GettingUp(dc, world.Tick))
+            if (!dc.InCombat && !CharacterFacts.GettingUp(dc, world.Tick) && dc.Bashing is null
+                    && dc.Ai?.Goal?.Task.Type != Meitou.Data.Gameplay.Ai.TaskType.AssaultFortificationsPreferGates)
                 RetaliationSystem.FightOffAttacked(world, v, p.Shooter);
         }
 

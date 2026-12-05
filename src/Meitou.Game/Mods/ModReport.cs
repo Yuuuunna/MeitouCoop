@@ -11,7 +11,12 @@ namespace Meitou.Modding;
 sealed record ModRow(string Name, int? Version, string Author, string Description, IReadOnlyList<string> Issues, bool Separator = false)
 {
     /// <summary>
-    /// The row of mod <paramref name = "name"/>: its file's header (none when the file was not found) and the problems filed under its file.
+    /// The mod's own loading screen pictures (<see cref="Meitou.Game.Host.LoadingPictures.OfMod"/>), which the Mods page can turn off.
+    /// </summary>
+    public IReadOnlyList<string> LoadingScreens { get; init; } = [];
+
+    /// <summary>
+    /// The row of mod <paramref name="name"/>: its file's header (none when the file was not found) and the problems filed under its file.
     /// </summary>
     public static ModRow Of(string name, GameDatabase db, ILookup<string, GameDataIssue> issues, IReadOnlyDictionary<string, string>? refused = null)
     {
@@ -76,8 +81,11 @@ sealed class ModReport(List<ModRow> rows, List<string> otherIssues, int enabled,
     /// A "[1]---[...]---" dummy mod file that groups the load order; a mod that merely starts with a bracket is a mod.
     /// </summary>
     static bool IsSeparator(string name) => name.StartsWith('[') && name.Contains("---", StringComparison.Ordinal);
-    /// <param name = "refused">The code mods the game refused to load, by mod name, with the reason; each counts as an issue of its row.</param>
-    public static ModReport Build(GameInstall install, GameDatabase db, IReadOnlyDictionary<string, string>? refused = null)
+
+    /// <param name="refused">The code mods the game refused to load, by mod name, with the reason; each counts as an issue of its row.</param>
+    /// <param name="pictures">The loading screen pictures, so each row lists its mod's own.</param>
+    public static ModReport Build(GameInstall install, GameDatabase db, IReadOnlyDictionary<string, string>? refused = null,
+        Meitou.Game.Host.LoadingPictures? pictures = null)
     {
         var issues = db.Issues.ToLookup(i => i.File, StringComparer.Ordinal);
         var rows = new List<ModRow>();
@@ -85,9 +93,11 @@ sealed class ModReport(List<ModRow> rows, List<string> otherIssues, int enabled,
         var path = ModList.ModsCfgPath(install);
         foreach (var line in File.Exists(path) ? ModList.ReadLines(path) : [])
         {
-            if (ModList.ParseModsCfg([line]).FirstOrDefault()is not { } name || !seen.Add(name))
-                continue;
-            rows.Add(IsSeparator(name) ? new(name + ".mod", null, "", "", [], true) : ModRow.Of(name, db, issues, refused));
+            if (ModList.ParseModsCfg([line]).FirstOrDefault() is not { } name || !seen.Add(name)) continue;
+
+            rows.Add(IsSeparator(name)
+                ? new(name + ".mod", null, "", "", [], true)
+                : ModRow.Of(name, db, issues, refused) with { LoadingScreens = pictures?.OfMod(name) ?? [] });
         }
 
         var shown = rows.Where(r => !r.Separator).Select(r => r.Name + ".mod").ToHashSet(StringComparer.Ordinal);

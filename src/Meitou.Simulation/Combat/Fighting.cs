@@ -3,6 +3,7 @@ using Meitou.Simulation.Aggro;
 using Meitou.Simulation.Ai;
 using Meitou.Simulation.Bodies;
 using Meitou.Simulation.Combat;
+using Meitou.Simulation.Locks;
 using Meitou.Simulation.Movement;
 using Meitou.Simulation.Perception;
 using Meitou.Simulation.Player;
@@ -94,7 +95,7 @@ public sealed class PursuitSystem(CombatSystem combat) : ITickSystem
         var st = combat.StateOf(new CharacterId(i, n.Generation));
         int t = st.TargetSlot;
         if (t < 0 || t >= table.HighWater || !next[t].Alive || next[t].Generation != st.TargetGeneration) return;
-        if (BashesFirst(world, self, st, n.Position, next[t].Position)) return;
+        if (BashesFirst(world, combat, self, in st, i, t)) return;
 
         Chase(world, table, i, ref n, st, t, dt);
     }
@@ -105,8 +106,8 @@ public sealed class PursuitSystem(CombatSystem combat) : ITickSystem
     /// melee task starts (<b>Verified</b>, TaskData rows 4, 122, 123), and no chase path through the gate fails and marks the target unreachable. When
     /// the check plans no bash the lock system gives the target up (<see cref="GiveUp"/>).
     /// </summary>
-    bool BashesFirst(World world, CharacterCold? self, in CombatSlot st, Vector3 from, Vector3 to) =>
-        self is not null && PlansThroughLocks(self, st) && combat.Locks is { } locks && locks.LockedBetween(world, from, to);
+    internal static bool BashesFirst(World world, CombatSystem combat, CharacterCold? self, in CombatSlot st, int s, int t) =>
+        self is not null && PlansThroughLocks(self, st) && combat.Locks is { } locks && locks.BlockedForFight(world, s, t, self);
 
     /// <summary>
     /// Whether the fighter's melee plan reaches its target through a locked route only by bashing (<see cref="BashesFirst"/>): an NPC person's melee
@@ -172,7 +173,7 @@ public sealed class PursuitSystem(CombatSystem combat) : ITickSystem
         // A path that ends short of the target is no path to it (the walkability answers an unreachable goal with the way to the reachable point
         // nearest it, an engine choice): the way the original's chase reports it, the target goes into the path failures and the fighter stands to be
         // given another (FUN_14060d6a0 -> FUN_140796ed0, docs/game/combat.md "Target score").
-        if (!cold.NavigationWaiting && !behind && GaveUpShortPath(world, i, ref n, cold, tc, new CharacterId(t, next[t].Generation), endReach)) return;
+        if (!cold.NavigationWaiting && !behind && GaveUpShortPath(world, i, ref n, cold, tc, new CharacterId(t, next[t].Generation), st.Ranged, endReach)) return;
 
         if (cold.NavigationWaiting || (n.Flags & (ushort)(MoveFlags.NeedPath | MoveFlags.Pending)) != 0 || n.TaskTime > 0) return;
 
@@ -240,20 +241,23 @@ public sealed class PursuitSystem(CombatSystem combat) : ITickSystem
 
     /// <summary>
     /// Whether the path the chaser holds, its request answered, was asked for the target's present place and ends short of a swing
-    /// (<see cref="EndsShort"/>).
+    /// (<see cref="Unreached"/>).
     /// </summary>
-    static bool PathEndsShort(in CharacterHot n, CharacterCold cold, CharacterCold? tc, float endReach) =>
+    bool PathEndsShort(World world, in CharacterHot n, CharacterCold cold, CharacterCold? tc, bool ranged, float endReach) =>
         (n.Flags & (ushort)(MoveFlags.NeedPath | MoveFlags.Pending)) == 0 && (n.Flags & (ushort)MoveFlags.HasPath) != 0
         && cold.Path.Length > 0 && cold.PursuitGoal.X == n.Goal.X && cold.PursuitGoal.Z == n.Goal.Y
-        && EndsShort(cold.PathExact >= cold.Path.Length ? cold.Path[^1] : cold.PathExact > 0 ? cold.Path[cold.PathExact - 1] : n.Position, cold.PursuitGoal, cold, tc, endReach);
+        && Unreached(world, combat.Locks, cold, tc, n.Position,
+            cold.PathExact >= cold.Path.Length ? cold.Path[^1] : cold.PathExact > 0 ? cold.Path[cold.PathExact - 1] : n.Position,
+            cold.PursuitGoal, ranged, endReach);
 
     /// <summary>
     /// A path held that ends short of <paramref name="target"/> (<see cref="PathEndsShort"/>) is dropped and noted as a path failure, the next
     /// request <see cref="RepathSeconds"/> away. True when it was.
     /// </summary>
-    static bool GaveUpShortPath(World world, int i, ref CharacterHot n, CharacterCold cold, CharacterCold? tc, CharacterId target, float endReach)
+    bool GaveUpShortPath(World world, int i, ref CharacterHot n, CharacterCold cold, CharacterCold? tc, CharacterId target, bool ranged,
+        float endReach)
     {
-        if (!PathEndsShort(n, cold, tc, endReach)) return false;
+        if (!PathEndsShort(world, in n, cold, tc, ranged, endReach)) return false;
 
         cold.PathFailed = true;
         NotePathFailure(world, i, cold, target, endReach);
@@ -374,7 +378,9 @@ public sealed class PursuitSystem(CombatSystem combat) : ITickSystem
     bool OnPathChase(World world, int i, CharacterCold cold, SteerState steer, int t, int band)
     {
         bool chasing = steer.ChaseTarget == t;
-        if (chasing || world.Tick >= steer.LineTick || steer.Target != band)
+        int gen = world.Characters.Previous[t].Generation;
+
+        if (chasing || world.Tick >= steer.LineTick || steer.Target != band || steer.LineTarget != t || steer.LineGeneration != gen)
         {
             bool clear = combat.SteersAt(world, i, t);
             if (!clear && !chasing)
@@ -382,6 +388,8 @@ public sealed class PursuitSystem(CombatSystem combat) : ITickSystem
 
             // the band tested for, so a runner, which sets no band, tests again only on its cadence
             steer.LineClear = clear;
+            steer.LineTarget = t;
+            steer.LineGeneration = gen;
             steer.LineTick = world.Tick + (long)MathF.Ceiling(RepathSeconds / world.TickSeconds);
             steer.Target = band;
         }
@@ -406,12 +414,13 @@ public sealed class PursuitSystem(CombatSystem combat) : ITickSystem
     void SetBand(World world, CharacterCold cold, SteerState steer, in CombatSlot st, int t, int band)
     {
         float r = CombatTuning.Footprint(cold);
+        float m = 1.5f * r * (cold.Medical?.ScaleK ?? 1);
         float reach = CombatTuning.StandGap(st.Reach, cold.Fighter?.WeaponLength ?? 0, false);
         bool waiting = InWait(world, in st);
         var held = WaitBand(world, t);
 
         var (near, far, through, limit) = st.ReactTech >= 0 ? (r + 7.5f, r + 19, st.Picked, st.Picked ? 18f : 16f)
-            : st.Engaged && !waiting ? (1.4f * r, reach, !st.CircleState, 200f)
+            : st.Engaged && !waiting ? (m, reach + m, !st.CircleState, 200f)
             : (held.Near, held.Far, false, 200f);
         (steer.Min, steer.Max) = CombatSteering.Band(near, far, r * (cold.Medical?.ScaleK ?? 1));
         (steer.PowerThrough, steer.Limit, steer.Target) = (through, limit, band);
@@ -468,6 +477,31 @@ public sealed class PursuitSystem(CombatSystem combat) : ITickSystem
     /// </summary>
     internal static bool EndsShort(Vector3 end, Vector3 goal, CharacterCold me, CharacterCold? target, float reach) =>
         CombatTuning.Gap(end, goal, me, target) > reach;
+
+    /// <summary>
+    /// Whether a path ending at <paramref name="end"/> leaves <paramref name="me"/> unable to strike <paramref name="goal"/>: either farther than
+    /// <paramref name="reach"/> (<see cref="EndsShort"/>), or a melee path stopped short of a wall or unbreachable shut door/gate.
+    /// </summary>
+    static bool Unreached(World world, LockSystem? locks, CharacterCold me, CharacterCold? target, Vector3 from, Vector3 end, Vector3 goal,
+        bool ranged, float reach)
+    {
+        if (EndsShort(end, goal, me, target, reach)) return true;
+        if (ranged || world.Walkability.LineOfSight(end, goal)) return false;
+
+        return !CanBreachBlock(world, locks, me, from, goal);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="me"/> can open or bash a shut door/gate between <paramref name="from"/> and <paramref name="goal"/> rather than
+    /// giving up the target.
+    /// </summary>
+    static bool CanBreachBlock(World world, LockSystem? locks, CharacterCold me, Vector3 from, Vector3 goal)
+    {
+        if (locks is null || locks.NotBlocked(world, from, goal)) return false;
+        if (!me.IsPlayer) return true;
+
+        return me.Fighter?.IsAnimal != true && !locks.LockedBetween(world, from, goal);
+    }
 
     #endregion
 
@@ -538,7 +572,13 @@ public sealed class PursuitSystem(CombatSystem combat) : ITickSystem
             ? agent.FindPath(next[i].Position, prev[t].Position, CombatSteering.Radius(cold), water, cold.RoadPreference)
             : world.Walkability.FindPath(next[i].Position, prev[t].Position);
 
-        return path.Points.Count > 0 && !EndsShort(path.Points[^1], prev[t].Position, cold, table.Cold(t), endReach);
+        if (path.Points.Count == 0) return false;
+
+        var cs = world.SystemOf<CombatSystem>();
+        var locks = cs?.Locks ?? world.SystemOf<LockSystem>();
+        bool ranged = cs?.StateOf(table.IdOf(i)).Ranged == true;
+
+        return !Unreached(world, locks, cold, table.Cold(t), next[i].Position, path.Points[^1], prev[t].Position, ranged, endReach);
     }
 
     /// <summary>

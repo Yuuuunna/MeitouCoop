@@ -98,7 +98,7 @@ sealed class GameModMeshHost : IModMeshHost
     }
 
     /// <inheritdoc/>
-    public string? GroundEffectAt(Vector3 at) => Host?.GroundEffectAt(at);
+    public string? GroundEffectAt(Vector3 at) => Host?.Splashes.GroundEffectAt(at);
 
     /// <summary>
     /// Shows a key's meshes at this draw's transforms: as moving meshes, else as loose pieces.

@@ -1,4 +1,5 @@
 using Meitou.Simulation.Construction;
+using Meitou.Simulation.Population;
 
 namespace Meitou.Simulation.Production;
 
@@ -15,12 +16,26 @@ sealed class OutpostViews
     OutpostSnapshot[] _published = [];
 
     /// <summary>
-    /// The outposts of <paramref name="towns"/> with their grids' totals from <paramref name="power"/>: the last list while nothing in it changed.
+    /// Each town's level and twin site by town number, rebuilt only when buildings, player faction, placed town levels or town count change
+    /// (<see cref="_levelsKey"/>).
     /// </summary>
-    public IReadOnlyList<OutpostSnapshot> Of(IReadOnlyList<PlayerTown> towns, Func<PlayerTown, TownPower> power, Func<PlayerTown, ulong> revision)
+    readonly Dictionary<int, (int Level, int Site)> _levels = [];
+
+    /// <summary>
+    /// The building version, player faction, placed town level version and town count <see cref="_levels"/> was built for.
+    /// </summary>
+    (long BuildingsVersion, int PlayerFaction, int TownLevelVersion, int TownCount) _levelsKey = (-1, int.MinValue, -1, -1);
+
+    /// <summary>
+    /// The outposts of <paramref name="towns"/> with their grids' totals from <paramref name="power"/> and their levels from
+    /// <paramref name="population"/> (0 without one): the last list while nothing in it changed.
+    /// </summary>
+    public IReadOnlyList<OutpostSnapshot> Of(World world, IReadOnlyList<PlayerTown> towns, Func<PlayerTown, TownPower> power,
+        Func<PlayerTown, ulong> revision, PopulationSystem? population)
     {
         if (towns.Count == 0) return [];
 
+        UpdateLevels(world, towns, population);
         var published = _published;
         if (Same(published, towns, power, revision)) return published;
 
@@ -33,15 +48,38 @@ sealed class OutpostViews
     }
 
     /// <summary>
+    /// Works out <see cref="_levels"/> again only when buildings, player faction, placed town levels or the town count changed.
+    /// </summary>
+    void UpdateLevels(World world, IReadOnlyList<PlayerTown> towns, PopulationSystem? population)
+    {
+        var key = (world.Buildings.Version, world.Player.Faction, population?.TownLevelVersion ?? 0, towns.Count);
+        if (_levelsKey == key) return;
+
+        _levelsKey = key;
+        _levels.Clear();
+        foreach (var t in towns)
+            _levels[t.Number] = population is null ? (0, -1) : (population.TownLevel(world, t.Number), population.TwinSite(t));
+    }
+
+    /// <summary>
     /// The snapshot of town <paramref name="t"/>.
     /// </summary>
-    static OutpostSnapshot SnapshotOf(PlayerTown t, Func<PlayerTown, TownPower> power, Func<PlayerTown, ulong> revision) =>
-        new(t.Number, t.Name, t.Position, t.Radius, t.Owner, t.Public, power(t)) { Revision = revision(t), Twin = t.Twin };
+    OutpostSnapshot SnapshotOf(PlayerTown t, Func<PlayerTown, TownPower> power, Func<PlayerTown, ulong> revision)
+    {
+        var (level, site) = _levels.GetValueOrDefault(t.Number, (0, -1));
+        return new(t.Number, t.Name, t.Position, t.Radius, t.Owner, t.Public, power(t))
+        {
+            Revision = revision(t),
+            Twin = t.Twin,
+            Level = level,
+            Site = site,
+        };
+    }
 
     /// <summary>
     /// Whether <paramref name="published"/> holds exactly the snapshots <paramref name="towns"/> would give now.
     /// </summary>
-    static bool Same(OutpostSnapshot[] published, IReadOnlyList<PlayerTown> towns, Func<PlayerTown, TownPower> power, Func<PlayerTown, ulong> revision)
+    bool Same(OutpostSnapshot[] published, IReadOnlyList<PlayerTown> towns, Func<PlayerTown, TownPower> power, Func<PlayerTown, ulong> revision)
     {
         if (published.Length != towns.Count) return false;
 
@@ -54,7 +92,8 @@ sealed class OutpostViews
     /// <summary>
     /// Whether snapshot <paramref name="o"/> is the one town <paramref name="t"/> would give now.
     /// </summary>
-    static bool Matches(OutpostSnapshot o, PlayerTown t, Func<PlayerTown, TownPower> power, Func<PlayerTown, ulong> revision) =>
+    bool Matches(OutpostSnapshot o, PlayerTown t, Func<PlayerTown, TownPower> power, Func<PlayerTown, ulong> revision) =>
         o.Number == t.Number && o.Name == t.Name && o.Position == t.Position && o.Radius == t.Radius && o.Owner == t.Owner && o.Public == t.Public
-        && o.Twin == t.Twin && o.Power == power(t) && o.Revision == revision(t);
+        && o.Twin == t.Twin && o.Power == power(t) && o.Revision == revision(t)
+        && (o.Level, o.Site) == _levels.GetValueOrDefault(t.Number, (0, -1));
 }

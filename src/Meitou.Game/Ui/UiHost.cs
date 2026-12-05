@@ -637,7 +637,17 @@ public sealed partial class UiHost
     /// <summary>
     /// Routes the text sources' failures to the interface that added them.
     /// </summary>
-    static UiHost() => ShownText.Dropped += ReportDroppedSource;
+    static UiHost()
+    {
+        ShownText.Dropped += ReportDroppedSource;
+        DialogueTokens.Dropped += ReportDroppedResolver;
+    }
+
+    /// <summary>
+    /// Reports a dialogue token resolver that threw (<see cref="DialogueTokens.Dropped"/>) as its interface's <see cref="Diagnostic"/>.
+    /// </summary>
+    static void ReportDroppedResolver(object host, string owner, DialogueTokenContext context, Exception error) =>
+        (host as UiHost)?.Diagnostic?.Invoke(new UiDiagnostic(owner, $"dialogue token ({context.Token} in {context.Line}, dropped)", error));
 
     /// <summary>
     /// Reports a text source that threw (<see cref="ShownText.Dropped"/>) as its interface's <see cref="Diagnostic"/>.
@@ -788,6 +798,7 @@ public sealed partial class UiHost
         _townLines.RemoveAll(l => l.Owner == owner);
         ItemTips.Remove(owner);
         ShownText.Remove(this, owner);
+        DialogueTokens.Remove(this, owner);
         BuildingBars.Remove(owner);
         CharacterPanel.Remove(owner);
         Screens.Remove(owner);
@@ -1161,6 +1172,28 @@ public sealed partial class UiHost
     /// </summary>
     public IReadOnlyList<UiCharacterLine> CharacterPanelLines(UiCharacterContext context) =>
         CharacterPanel.Lines(context, GuardedPress, Diagnostic);
+
+    /// <summary>
+    /// Whether any extension adds a value to the character panel's status line (<see cref="CharacterStatusValue"/>).
+    /// </summary>
+    public bool HasCharacterStatusValues => CharacterPanel.AnyStatuses;
+
+    /// <summary>
+    /// The value the extensions add to the character panel's status line (<see cref="CharacterPanelHooks.Status"/>), with the town panel lines'
+    /// rules: the first source's, cut, a failing source reported as a <see cref="Diagnostic"/> once and dropped; null for none.
+    /// </summary>
+    public string? CharacterStatusValue(UiCharacterContext context) => CharacterPanel.Status(context, Diagnostic);
+
+    /// <summary>
+    /// Whether any extension may give characters statuses of its own (<see cref="CharacterStatus"/>).
+    /// </summary>
+    public bool HasCharacterStatuses => CharacterPanel.AnyOwnStatuses;
+
+    /// <summary>
+    /// The status the extensions give a character (<see cref="CharacterPanelHooks.OwnStatus"/>), with the status value's rules: the first source's,
+    /// cut, a failing source reported as a <see cref="Diagnostic"/> once and dropped; null for none.
+    /// </summary>
+    public UiCharacterStatus? CharacterStatus(UiCharacterContext context) => CharacterPanel.OwnStatus(context, Diagnostic);
 
     /// <summary>
     /// Whether any extension adds job panel buttons (<see cref="JobPanelButtons"/>).
@@ -1823,6 +1856,31 @@ public sealed class UiRegistration : IDisposable
     }
 
     /// <summary>
+    /// <see cref="AddText(Func{ShownTextContext, string?})"/>; with <paramref name="dialogue"/>, the source is also told who says a dialogue line
+    /// to whom and in which conversation (<see cref="ShownTextContext.Dialogue"/>), and dialogue lines are then asked once per speaker, listener and
+    /// conversation rather than once per text (docs/modding.md "Shown text").
+    /// </summary>
+    public void AddText(Func<ShownTextContext, string?> source, bool dialogue)
+    {
+        Check();
+        ArgumentNullException.ThrowIfNull(source);
+        ShownText.Add(_host, Id, source, dialogue);
+    }
+
+    /// <summary>
+    /// Gives dialogue tokens of the mod's own (docs/modding.md "Shown text"): <paramref name="resolver"/> is asked for a <c>/NAME/</c> in a
+    /// dialogue line as shown that the game gives no value, with the token, the line and who says it to whom, and returns its text or null (the
+    /// next resolver is asked; none: empty). Display only. It runs each time a line is said, on any thread, one call at a time, so it must read
+    /// only its context and the mod's own state, safely across threads.
+    /// </summary>
+    public void AddDialogueToken(Func<DialogueTokenContext, string?> resolver)
+    {
+        Check();
+        ArgumentNullException.ThrowIfNull(resolver);
+        DialogueTokens.Add(_host, Id, resolver);
+    }
+
+    /// <summary>
     /// Asks every text source again (<see cref="AddText"/>): call it when the mod's answers change, e.g. a word it teaches was learned. Text
     /// already handed out (a dialogue line said, a notice posted) keeps what it was given.
     /// </summary>
@@ -1856,6 +1914,32 @@ public sealed class UiRegistration : IDisposable
         Check();
         ArgumentNullException.ThrowIfNull(lines);
         _host.CharacterPanel.AddLines(Id, lines);
+    }
+
+    /// <summary>
+    /// Gives characters a status in the HUD character panel's status box (docs/modding.md "Character panel status"): a labelled status of the
+    /// extension's own, shown only for a character the game shows no status, slave state, kidnapping or bounty for, or a value only
+    /// (<see cref="UiCharacterStatus.Beside"/>) beside a game status without one of its own. <paramref name="status"/> runs on the host's thread
+    /// whenever the panel is arranged, so it must be cheap and must not touch the world; null is none, and of each kind the first registered source
+    /// with one is shown.
+    /// </summary>
+    public void AddCharacterStatus(Func<UiCharacterContext, UiCharacterStatus?> status)
+    {
+        Check();
+        ArgumentNullException.ThrowIfNull(status);
+        _host.CharacterPanel.AddStatus(Id, status);
+    }
+
+    /// <summary>
+    /// Adds a value beside the HUD character panel's status (docs/modding.md "Character panel status"): as <see cref="AddCharacterStatus"/> giving
+    /// <see cref="UiCharacterStatus.Beside"/>, in the same order as the other status sources, but asked only for a game status without a value of
+    /// its own. Null or blank is none.
+    /// </summary>
+    public void AddCharacterStatusValue(Func<UiCharacterContext, string?> value)
+    {
+        Check();
+        ArgumentNullException.ThrowIfNull(value);
+        _host.CharacterPanel.AddStatus(Id, context => value(context) is { } v ? UiCharacterStatus.Beside(v) : null, valueOnly: true);
     }
 
     /// <summary>

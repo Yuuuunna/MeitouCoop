@@ -484,6 +484,20 @@ public sealed class ModContext
     }
 
     /// <summary>
+    /// A check asked whether a wearer may wear an item (docs/modding.md "Wear rules"): <paramref name="check"/> gets a
+    /// <see cref="Data.Gameplay.WearAsk"/> (the item, the wearer's race, character, faction and whether it is the player's, and the section) and
+    /// answers allow, refuse or no opinion. A refusal from any rule wins; an allow lets the item on past its race lists and the race's closed
+    /// hat, shirt and boots sections. It may run on any thread, so it must be quick, read no world state and answer the same for the same ask.
+    /// A throw counts as no opinion and is logged once.
+    /// </summary>
+    public void AddWearRule(Data.Gameplay.WearCheck check)
+    {
+        CheckOpen();
+        ArgumentNullException.ThrowIfNull(check);
+        Pending.WearChecks.Add(check);
+    }
+
+    /// <summary>
     /// Rows in the character editor (docs/modding.md "Character editor rows"): <paramref name="source"/> is asked, on the interface's thread, for the
     /// rows of each character the editor shows (its race, sex, look and whether it is a new game's creation) and answers sliders, lists and colours
     /// for any tab, shown after the game's own. Their values are kept on the look record under this mod's id, so the editor's CONFIRM, the save and
@@ -540,9 +554,10 @@ public sealed class ModContext
     }
 
     /// <summary>
-    /// A skill (docs/modding.md "Skills") listed at the foot of its <see cref="Simulation.Bodies.ModSkill.Column"/> on the stats window, with its
-    /// own description pane; the mod's systems read, set and train each character's level through it, and saves keep the levels. An id another
-    /// skill has, or a column without room, refuses it.
+    /// A skill (docs/modding.md "Skills") listed at the foot of its <see cref="Simulation.Bodies.ModSkill.Column"/> on the stats window (under its
+    /// <see cref="Simulation.Bodies.ModSkill.Group"/>'s heading when it names one), with its own description pane; the mod's systems read, set and
+    /// train each character's level through it, and saves keep the levels. An id another skill has refuses it; a column of more lines than it
+    /// shows scrolls.
     /// </summary>
     public Simulation.Bodies.ModSkill AddSkill(Simulation.Bodies.ModSkill skill)
     {
@@ -902,6 +917,18 @@ public sealed class ModContext
         : _registry.Effects.Has(effect);
 
     /// <summary>
+    /// Where <paramref name="anchor"/> is drawn now (its frame's origin, scale aside), so a mod can keep an effect only where it shows, e.g. on a
+    /// second blade (<see cref="EffectAnchor.OnBlade"/>). Null when it is not there, the anchor is not valid, or off the host's thread (a frame
+    /// callback, <see cref="AddFrame"/>, is on it).
+    /// </summary>
+    public System.Numerics.Vector3? DrawnAt(EffectAnchor anchor)
+    {
+        if (!_registry.Effects.OnHostThread || ModEffects.AnchorProblem(anchor) is not null) return null;
+
+        return _registry.Effects.Locate?.Invoke(anchor);
+    }
+
+    /// <summary>
     /// Arranges the faction tab's relations list (docs/modding.md "Faction list"): <paramref name="arrange"/> gets the rows the tab would show,
     /// sorted by name, and returns the rows to show in order: reordered, renamed, left out, or with headings (<see cref="FactionListRow.Faction"/>
     /// -1). Called on the host's thread whenever the tab is drawn, so it must not touch the world; mods chain in load order. A throw or a null is
@@ -973,6 +1000,11 @@ public sealed class ModContext
     /// The mod's shapes in the navmesh (docs/modding.md "Navmesh shapes"), set from its frame.
     /// </summary>
     public ModNavigation Navigation => field ??= new ModNavigation(_registry.Navigation, Id);
+
+    /// <summary>
+    /// The mod's terrain patches (docs/modding.md "Terrain patches"): reshaping the ground, set from its frame or hooks.
+    /// </summary>
+    public ModTerrain Terrain => field ??= new ModTerrain(_registry.Terrain, _world, Id);
 
     /// <summary>
     /// The mod's objects in the world under the pointer (docs/modding.md "World objects"): <paramref name="pick"/> answers the nearest of them along
