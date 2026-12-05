@@ -186,6 +186,14 @@ public sealed partial class PopulationSystem
     internal void FenceCreationBuilds(World world)
     {
         CreationBoundary(world);
+        FenceFactionBuilds();
+    }
+
+    /// <summary>
+    /// Waits for background population readers before a serialized faction append.
+    /// </summary>
+    internal void FenceFactionBuilds()
+    {
         if (_work is null) return;
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _work.Add(() => done.TrySetResult());

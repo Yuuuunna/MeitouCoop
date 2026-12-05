@@ -410,7 +410,12 @@ public sealed class PopulationData
     /// it); it starts as the data's (section 3.2), a loaded save replaces its values, and the player's deeds change it
     /// (<see cref="Combat.CombatSystem"/>). Worlds built on the same data share it.
     /// </summary>
-    public FactionRelations Relations { get; init; } = FactionRelations.Build([]);
+    public FactionRelations Relations { get => _relations; init => _relations = value; }
+
+    /// <summary>
+    /// This world's diplomacy and index catalogue.
+    /// </summary>
+    FactionRelations _relations = FactionRelations.Build([]);
 
     /// <summary>
     /// The faction of every placed town, a position in <see cref="Factions"/> (-1: none); a <see cref="SetReplacement"/> changes it.
@@ -592,6 +597,20 @@ public sealed class PopulationData
     /// The options behind <see cref="BodyOptions"/>.
     /// </summary>
     BodyOptions _bodyOptions = BodyOptions.Default;
+
+    /// <summary>
+    /// Starts an independent faction catalogue from the same static content, without carrying over another world's runtime identities.
+    /// </summary>
+    public PopulationData WithFreshFactionCatalogue()
+    {
+        var copy = (PopulationData)MemberwiseClone();
+        copy._relations = FactionRelations.Build(Factions.Take(Relations.ContentCount).ToArray());
+        copy._relations.PlayerFaction = Relations.PlayerFaction;
+        copy._factions = copy._relations.Factions;
+        copy._factionIndex = null;
+        copy._siteFactions = (int[])_siteFactions.Clone();
+        return copy;
+    }
 
     /// <summary>
     /// A new world's body options without changing the data retained by the running world's systems: a shallow copy sharing every other member and

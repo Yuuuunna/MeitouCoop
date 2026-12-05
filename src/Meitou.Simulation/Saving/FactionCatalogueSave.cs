@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Meitou.Data.Fcs;
 using Meitou.Simulation.Population;
 namespace Meitou.Simulation.Saving;
 
@@ -9,6 +11,30 @@ public sealed record FactionCatalogueState(int Version, int ContentCount, SavedF
 /// </summary>
 public static class FactionCatalogueSave
 {
+    /// <summary>
+    /// Optional CAMERA field for native local saves with runtime factions; checkpoints carry the catalogue separately.
+    /// </summary>
+    const string CameraKey = "meitou faction catalogue";
+
+    /// <summary>
+    /// Writes the local catalogue only when it contains runtime identities.
+    /// </summary>
+    internal static void WriteCamera(World world, PopulationData data, FcsRecord camera)
+    {
+        camera.Strings.Remove(CameraKey);
+        if (!world.Players.RequiresExplicitControl && data.Factions.Count > data.Relations.ContentCount)
+            camera.Strings[CameraKey] = JsonSerializer.Serialize(Capture(data));
+    }
+
+    /// <summary>
+    /// Prepares the local catalogue on candidate data before reading native world records. Safe to repeat on that candidate.
+    /// </summary>
+    public static void PrepareCamera(PopulationData data, FcsRecord camera)
+    {
+        if (!camera.Strings.TryGetValue(CameraKey, out var text)) return;
+        Restore(data, JsonSerializer.Deserialize<FactionCatalogueState>(text) ?? throw new InvalidDataException("Missing faction catalogue."));
+    }
+
     public static FactionCatalogueState Capture(PopulationData data)
     {
         var state = new FactionCatalogueState(1, data.Relations.ContentCount,

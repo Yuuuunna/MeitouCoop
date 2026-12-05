@@ -32,6 +32,9 @@ Resolve entity ids on that thread. The caller checks reach, office jurisdiction,
   `AddOrClearBounty(character, faction, delta)` adjusts the live bounty and clears it when reduced
   to zero. `AdjustRelation(fromFaction, toFaction, delta)` changes directed standing through the relation observer path.
   `SetDisplayName(faction, name)` updates the native faction catalogue. Treasuries and names persist by faction.
+  API 5 adds `RegisterNpcFaction(identity, name, templateIndex)` on the same serial world thread. It appends a unique, mod-scoped
+  identity without moving existing indices or copying the template's live state or authority. The host restores the catalogue before
+  loading world records; the static faction count and order must still match.
 - `Recruit(recruit, payer, fee, contextualRecruit: false)` requires a nearby awake payer, roster space, spending and faction
   permissions, and sufficient funds. `contextualRecruit: true` lets trusted mods establish NPC consent without native dialogue,
   unique-character or hostility restrictions; payer and roster checks still apply.
@@ -2550,7 +2553,7 @@ come back. Last, it runs the game without mods: if that differs too, the fault i
   Harmony update that rewords it needs the rule checked. A throwing `Prepare`, `TargetMethod` or transpiler is wrapped the same way but comes
   from the mod (a `TargetInvocationException` over the mod's fault) and keeps its own notice; so does a parameter of a changed type ("The
   boxed value cannot have the requested type").
-- The manifest's `apiVersion` must lie in `ModApi.MinimumVersion` (1) to `ModApi.Version` (4); otherwise the mod is refused at load with a
+- The manifest's `apiVersion` must lie in `ModApi.MinimumVersion` (1) to `ModApi.Version` (5); otherwise the mod is refused at load with a
   message. 2 added `version`, `dependencies`, `loadAfter`, `incompatible`, `gameVersion`, `ModContext.Dependency<T>` and
   `IModDependents`. 3 added the chooser surface ("Chooser goals and jobs", `World.GiveOrder`) and removed `CharacterCold.Engaged`,
   `AiMind.Engine` / `EngineGoals` and `HoldPlatoon`'s in-world hold, so a mod on that surface declares 3 and an older game refuses it at load.

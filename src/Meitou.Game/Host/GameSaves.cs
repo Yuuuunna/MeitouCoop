@@ -88,7 +88,9 @@ sealed class GameSaves(GameHost host)
         // Once the loading screen is gone: a large save's copy is seconds of a worker, which the warm-up wants (nothing saves under the screen).
         if (PreparedBase is null && !host.Warming && host.ActiveSceneLoad is null && SavesAvailable(out _) && host.LocalSession.World.Player.Exists)
         {
-            var (data, from, options) = (host.PopData!, LoadedSave, CaptureOptions());
+            var from = LoadedSave;
+            var data = from is null ? host.PopData!.WithFreshFactionCatalogue() : host.PopData!;
+            var options = CaptureOptions();
             (PreparedBase, _preparedFor) = (Task.Run(() => SaveCapture.PrepareBase(data, from, options)), from);
         }
     }
@@ -516,9 +518,10 @@ sealed class GameSaves(GameHost host)
             throw new GameHost.SceneLoadFailed($"Load failed: {read.Exception?.GetBaseException().Message ?? "cancelled"}");
         }
         var nextDifficulty = NewGameSettings.Read(read.Result.Camera);
-        var nextData = nextDifficulty.Apply(host.PopData!, Gameplay.Dismemberment);
+        var nextData = nextDifficulty.Apply(host.PopData!, Gameplay.Dismemberment).WithFreshFactionCatalogue();
         try
         {
+            FactionCatalogueSave.PrepareCamera(nextData, read.Result.Camera.Record);
             return new(BuildSystems(interactive, nextData, nextDifficulty), nextData, nextDifficulty);
         }
         catch (Exception e)

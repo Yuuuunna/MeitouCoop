@@ -401,6 +401,18 @@ public sealed class PhysicalWorld
     #region Factions, crime and recruitment
 
     /// <summary>
+    /// Appends an independent NPC faction on the serial world thread. The stable identity must be unique and should be scoped to the mod.
+    /// The template supplies content and initial diplomacy; neither its live state nor player authority is copied.
+    /// </summary>
+    public int RegisterNpcFaction(string identity, string name, int template)
+    {
+        RequireSerial();
+        var population = _world.SystemOf<PopulationSystem>() ?? throw new InvalidOperationException("Faction registration requires population.");
+        population.FenceFactionBuilds();
+        return population.Data.RegisterFaction(identity, name, template);
+    }
+
+    /// <summary>
     /// Adjusts a faction's native bounty entry. Reductions down to zero remove the entry.
     /// </summary>
     public bool AddOrClearBounty(CharacterId id, int faction, int delta)

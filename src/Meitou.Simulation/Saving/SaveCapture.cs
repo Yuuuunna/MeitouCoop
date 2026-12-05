@@ -148,6 +148,7 @@ public static partial class SaveCapture
         SavedKit.Factions = data.Factions;
 
         WriteCamera(game, world, data, clock, options);
+        FactionCatalogueSave.WriteCamera(world, data, camera.Record);
 
         var factionsPopulation = world.SystemOf<PopulationSystem>();
         factionsPopulation?.CaptureProsperity(world);
@@ -214,7 +215,7 @@ public static partial class SaveCapture
     static void WriteFactionsAndTowns(SaveBuilder builder, World world, PopulationData data, LoadedSave? loaded, PopulationSystem? population)
     {
         var game = builder.Game;
-        if (loaded is not null) AddMissingFactions(builder, data, world, population);
+        AddMissingFactions(builder, data, world, population);
         UpdateFactions(game, data, loaded, world, population);
         WriteKnownFactions(game, data, world.Player);
         WriteTownKnowledge(builder, data, world.Player);
@@ -783,14 +784,15 @@ public static partial class SaveCapture
 
             // The population's running prosperity (it started at the loaded value or the cap).
             if (population is not null && index.TryGetValue(f.Id, out int own)) f.Prosperity = (float)population.ProsperityOf(world, own);
-            if (loaded is null || !index.TryGetValue(f.Id, out int a) || loaded.RelationBaseline.Length != index.Count * index.Count) continue;
+            if (!index.TryGetValue(f.Id, out int a)) continue;
 
-            if (a < loaded.TrustBaseline.Length && data.Relations.GlobalTrust(a) != loaded.TrustBaseline[a])
+            if (loaded is null || a >= loaded.TrustBaseline.Length || data.Relations.GlobalTrust(a) != loaded.TrustBaseline[a])
                 f.GlobalTrust = data.Relations.GlobalTrust(a);
 
             if (f.IsPlayer) continue;
 
-            if (a < loaded.RankBaseline.Length && data.Relations.Rank(a) != loaded.RankBaseline[a]) f.Rank = data.Relations.Rank(a);
+            if (loaded is null || a >= loaded.RankBaseline.Length || data.Relations.Rank(a) != loaded.RankBaseline[a])
+                f.Rank = data.Relations.Rank(a);
             UpdateRelations(f, data, loaded, index, a);
         }
     }
@@ -799,7 +801,7 @@ public static partial class SaveCapture
     /// The relations of a faction the world changed since loading: a value it changed is written, one it did not touch stays as the save had it.
     /// A faction the saved table lacks (all of them after an import without relations) gets an entry once the world changes its relation.
     /// </summary>
-    static void UpdateRelations(SaveFaction f, PopulationData data, LoadedSave loaded, Dictionary<string, int> index, int a)
+    static void UpdateRelations(SaveFaction f, PopulationData data, LoadedSave? loaded, Dictionary<string, int> index, int a)
     {
         var table = f.Relations;
         var updated = new List<SaveRelation>(table.Count);
@@ -811,8 +813,8 @@ public static partial class SaveCapture
             bool war = r.War;
             if (index.TryGetValue(r.FactionId, out int b))
             {
-                if (RelationChanged(data, loaded, index.Count, a, b)) value = data.Relations.Get(a, b);
-                if (WarChanged(data, loaded, index.Count, a, b)) war = data.Relations.AtWar(a, b);
+                if (RelationChanged(data, loaded, a, b)) value = data.Relations.Get(a, b);
+                if (WarChanged(data, loaded, a, b)) war = data.Relations.AtWar(a, b);
             }
 
             changed |= value != r.Relation || war != r.War;
@@ -827,14 +829,14 @@ public static partial class SaveCapture
     /// Appends to <paramref name="table"/> an entry for every faction it lacks whose relation or war state with faction <paramref name="a"/> the
     /// world changed since loading. Returns whether it added one.
     /// </summary>
-    static bool AddChangedMissing(List<SaveRelation> table, PopulationData data, LoadedSave loaded, int count, int a)
+    static bool AddChangedMissing(List<SaveRelation> table, PopulationData data, LoadedSave? loaded, int count, int a)
     {
         var present = table.Select(r => r.FactionId).ToHashSet(StringComparer.Ordinal);
         bool added = false;
         for (int b = 0; b < count; b++)
         {
             string id = data.Factions[b].Id;
-            if (present.Contains(id) || !RelationChanged(data, loaded, count, a, b) && !WarChanged(data, loaded, count, a, b)) continue;
+            if (present.Contains(id) || !RelationChanged(data, loaded, a, b) && !WarChanged(data, loaded, a, b)) continue;
 
             table.Add(new SaveRelation(id, data.Relations.Get(a, b), 0, 0, data.Relations.AtWar(a, b)));
             present.Add(id);
@@ -847,15 +849,23 @@ public static partial class SaveCapture
     /// <summary>
     /// Whether the world changed faction <paramref name="a"/>'s relation to <paramref name="b"/> since loading.
     /// </summary>
-    static bool RelationChanged(PopulationData data, LoadedSave loaded, int count, int a, int b) =>
-        data.Relations.Get(a, b) != loaded.RelationBaseline[a * count + b];
+    static bool RelationChanged(PopulationData data, LoadedSave? loaded, int a, int b) =>
+        BaselinePair(loaded, a, b) is not int pair || data.Relations.Get(a, b) != loaded!.RelationBaseline[pair];
 
     /// <summary>
-    /// Whether the world changed the war state of faction <paramref name="a"/> with <paramref name="b"/> since loading (false for a save loaded
-    /// without war baselines).
+    /// Whether a pair has changed war state or is not present in the pre-append catalogue.
     /// </summary>
-    static bool WarChanged(PopulationData data, LoadedSave loaded, int count, int a, int b) =>
-        loaded.WarBaseline.Length == loaded.RelationBaseline.Length && data.Relations.AtWar(a, b) != loaded.WarBaseline[a * count + b];
+    static bool WarChanged(PopulationData data, LoadedSave? loaded, int a, int b) =>
+        BaselinePair(loaded, a, b) is not int pair || pair < loaded!.WarBaseline.Length && data.Relations.AtWar(a, b) != loaded.WarBaseline[pair];
+
+    /// <summary>
+    /// Looks up a pre-append pair using the original matrix stride, never the live catalogue size.
+    /// </summary>
+    static int? BaselinePair(LoadedSave? loaded, int a, int b)
+    {
+        int count = loaded?.RankBaseline.Length ?? 0;
+        return a < count && b < count && loaded!.RelationBaseline.Length == count * count ? a * count + b : null;
+    }
 
     /// <summary>
     /// The player faction's <c>known</c> list (on the record a load reads it from, <see cref="SaveGame.PlayerFaction"/>): the factions met, in

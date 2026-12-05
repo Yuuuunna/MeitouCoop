@@ -1181,6 +1181,10 @@ yet, is left out. Round trip checked with a throwaway probe (write, read, clear)
 
 ### Faction trust, war flags, bed rent and turrets
 
+Meitou-only: local saves with runtime factions store `meitou faction catalogue` in CAMERA (JSON, version 1). It records the
+ordered IDs, creation names and content template IDs used to restore the runtime suffix before reading native world state.
+Multiplayer checkpoints keep the same catalogue in their authority metadata instead.
+
 - **Global trust**: the original writes no `+0x18` (the float DC_REPUTATION reads and DA_AFFECT_REPUTATION raises). the relation table writes `relation`, `trust`, `trustNeg` and `relationSID` per entry and
   `rank` (`FUN_1406b37b0`, `FUN_1406b3300`, **Observed**). Meitou saves `+0x18` of every faction as `meitou global trust` (float on the GAMESTATE_FACTION, only while not 0).
 - **Player faction**: the GAMESTATE_FACTION with a `known` list, else `204-gamedata.base` (`SaveGame.PlayerFaction`, `SaveFaction.IsPlayer`); a

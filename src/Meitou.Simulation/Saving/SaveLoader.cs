@@ -88,6 +88,7 @@ public static class SaveLoader
             throw new InvalidOperationException("A save is loaded into a world that has not started and has no characters.");
         if (world.Squads.Count != 0 || world.Squads.NextAvailableId != 0)
             throw new InvalidOperationException("A save requires an empty squad registry.");
+        if (options.MultiplayerMetadata is null) FactionCatalogueSave.PrepareCamera(data, save.Camera.Record);
         int? squadAllocation = PlayerSquadSave.ValidateLoad(save, data, multiplayerFactions);
         EntitySave.Restore(world, save);
         if (squadAllocation is { } nextSquad) world.Squads.RestoreAllocation(nextSquad);

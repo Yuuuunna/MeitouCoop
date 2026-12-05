@@ -92,7 +92,7 @@ sealed class NewGameLaunch(GameHost host)
 
         StandardSystemSet? built = null;
         var nextDifficulty = host.Player.AdvancedOptions.NewGameOptions;
-        var nextData = nextDifficulty.Apply(host.PopData!, host.Saves.Gameplay.Dismemberment);
+        var nextData = nextDifficulty.Apply(host.PopData!, host.Saves.Gameplay.Dismemberment).WithFreshFactionCatalogue();
 
         // A fresh seed per game, as the original rolls its names and squads anew each time (docs/characters.md "Names"); --seed keeps one.
         ulong seed = host.GameOptions.SeedGiven ? host.GameOptions.Seed : (ulong)Random.Shared.NextInt64(1, long.MaxValue);
