@@ -2096,7 +2096,9 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             _gpuCaptureRequested = true;
             return;
         }
-        if (ConsoleKey(keyboard, key, ctrl) || MenuKey(key, ctrl) || ChordKey(key, ctrl) || PhotoKey(key)) return;
+        if (ConsoleKey(keyboard, key, ctrl) || MenuKey(key, ctrl) || ChordKey(key, ctrl)) return;
+        if (KeyMap.Map(key) is { } capturedKey && host.Modding.Controls.ForwardCaptured(capturedKey)) return;
+        if (PhotoKey(key)) return;
         // With the interface hidden (F7) Esc brings it back with the game menu open, as the Vulkan host does.
         if (key == SilkKey.Escape && _hud is { UiVisible: false })
         {
@@ -2307,7 +2309,11 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             var controls = host.Modding.Controls;
             controls.Devices.SetMouseButton(mapped, true);
             var at = Pixels(controls.Anchor ?? mouse.Position);
-            if (controls.SuppressWorldClicks && _hud?.ContainsUi(at) != true) return;
+            if (controls.SuppressWorldClicks && _hud?.ContainsUi(at) != true)
+            {
+                controls.ForwardCaptured(mapped);
+                return;
+            }
             if (_settings?.MouseDown(at, mapped) == true) return;
             if (_settings?.Contains(at) == true) return;
             if (_photo is { Active: true } photo)

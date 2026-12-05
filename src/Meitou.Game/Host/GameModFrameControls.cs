@@ -56,6 +56,7 @@ sealed class GameModFrameControls(GameHost host)
         if (ReferenceEquals(_world, host.Session.WorldIdentity)) return;
 
         _world = host.Session.WorldIdentity;
+        host.Session.Bindings.WorldCaptured = CapturesWorldInput;
         Floor = null;
         ClearCamera();
         _pointerRequested = false;
@@ -115,6 +116,25 @@ sealed class GameModFrameControls(GameHost host)
     /// Whether clicks are reserved for mod input.
     /// </summary>
     internal bool SuppressWorldClicks => Locked && _suppressWorldClicks;
+
+    /// <summary>
+    /// Supplies the current capture state to the session's input bindings.
+    /// </summary>
+    bool CapturesWorldInput() => SuppressWorldClicks;
+
+    /// <summary>
+    /// Feeds a captured press to the action resolver and keeps it from the native input handlers.
+    /// </summary>
+    internal bool ForwardCaptured(Binding binding)
+    {
+        if (!host.Session.Bindings.WorldOwns(binding)) return false;
+
+        var input = host.Session.Input;
+        if (binding.IsMouse) input.SetMouseButton(binding.Button, true);
+        else input.SetKey(binding.Key, true);
+
+        return true;
+    }
 
     /// <summary>
     /// Requests relative mouse mode and cancels pending world move input when the mod takes over world clicks.

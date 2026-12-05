@@ -1561,6 +1561,10 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   their own colour alone. The effect API does not cull: a mod leaves out what the camera does not see (`ModFrame.Project`).
   `EffectAnchor.Tracked(name, at)` is a point keyed by its name, so a kept effect follows a moving point.
   Effects play on both backends (`GameMods.UpdateModEffects` in the Vulkan and the Metal loop).
+- **Captured world keys:** `AddCapturedKeyAction` registers a Controls row in a separate map. Its keys may overlap native and ordinary mod actions
+  without removing their bindings. While `SetPointerLock(..., suppressWorldClicks: true)` captures world input, captured bindings take precedence
+  over native hotkeys and normal action bindings. Standalone Alt, Ctrl and Shift can also be bound in this map. Rebinding and clearing are saved
+  in the same `modBindings` table.
 - **Key actions:** `AddKeyAction(name, label, pressed, defaults)` (`ModKeyAction`, `src/Meitou.Game/Host/Input`) adds an action the player binds
   like the game's: a row `label [mod name]` on the settings' Controls page after the game's rows, in load order, rebound there as theirs are
   (a key taken from another action, the game's or a mod's, leaves it, with the same notice; Delete or Backspace unbinds). At start the game's

@@ -1054,7 +1054,9 @@ sealed class GameLoop(GameHost host)
             host.Loading?.SkipSplash();
             return;
         }
-        if (ModalKey(keyboard, k) || ChordKey(keyboard, k) || PhotoKey(k) || InterfaceKey(keyboard, k)) return;
+        if (ModalKey(keyboard, k) || ChordKey(keyboard, k)) return;
+        if (KeyMap.Map(k) is { } capturedKey && host.Modding.Controls.ForwardCaptured(capturedKey)) return;
+        if (PhotoKey(k) || InterfaceKey(keyboard, k)) return;
         if (KeyMap.Map(k) is { } uiKey && host.Player.UiKey(uiKey, CtrlDown(keyboard), _shiftDown)) return;
         GameKey(keyboard, k);
     }
@@ -1356,7 +1358,12 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     void PointerDown(EngineButton? physical, Vector2 at)
     {
-        if (host.Modding.Controls.SuppressWorldClicks && !host.Player.ContainsUi(at)) return;
+        var controls = host.Modding.Controls;
+        if (controls.SuppressWorldClicks && !host.Player.ContainsUi(at))
+        {
+            if (physical is { } capturedButton) controls.ForwardCaptured(capturedButton);
+            return;
+        }
         if (_photo.Active)
         {
             PhotoPointerDown(physical, at);

@@ -1067,17 +1067,29 @@ public sealed class ModContext
     /// touch the world, only read the context and queue commands. A throw is logged and the action gets no more presses.
     /// </summary>
     public Game.Host.Input.ModKeyAction AddKeyAction(string name, string label, Action<Game.Host.Input.ModKeyContext> pressed,
-        params Game.Host.Input.Binding[] defaults)
+        params Game.Host.Input.Binding[] defaults) => AddKeyAction(name, label, pressed, false, defaults);
+
+    /// <summary>
+    /// A Controls action that shares keys with the normal map and takes precedence only while a mod captures world input.
+    /// </summary>
+    public Game.Host.Input.ModKeyAction AddCapturedKeyAction(string name, string label, Action<Game.Host.Input.ModKeyContext> pressed,
+        params Game.Host.Input.Binding[] defaults) => AddKeyAction(name, label, pressed, true, defaults);
+
+    /// <summary>
+    /// Registers an action in the normal or captured world input map.
+    /// </summary>
+    Game.Host.Input.ModKeyAction AddKeyAction(string name, string label, Action<Game.Host.Input.ModKeyContext> pressed,
+        bool captured, Game.Host.Input.Binding[] defaults)
     {
         CheckOpen();
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(pressed);
         ArgumentNullException.ThrowIfNull(defaults);
-        if (Game.Host.Input.ModKeyAction.Refusal(name, label, defaults, Pending.KeyActions) is { } refusal)
+        if (Game.Host.Input.ModKeyAction.Refusal(name, label, defaults, Pending.KeyActions, captured) is { } refusal)
             throw new ArgumentException(refusal, nameof(name));
 
-        var action = new Game.Host.Input.ModKeyAction(Id, Name, name, label, pressed, [.. defaults]) { Texts = Texts };
+        var action = new Game.Host.Input.ModKeyAction(Id, Name, name, label, pressed, [.. defaults]) { Texts = Texts, Captured = captured };
         Pending.KeyActions.Add(action);
         return action;
     }
