@@ -902,7 +902,7 @@ public sealed partial class CombatSystem
         s.AttackStart = now;
         s.AttackTicks = Ticks(tech, PlayRate(world, i, cold, tech, attack: true) * speedScale, dt, cold);
         int firstStrike = (int)MathF.Ceiling(tech.StrikeProgress(startBlow) * s.AttackTicks);
-        s.AttackWindup = SwingWindupTiming.AtLeast(firstStrike, minimumWindupTicks);
+        s.AttackWindup = SwingWindupTiming.AtLeast(firstStrike, Math.Max(_minimumMeleeWindupTicks, minimumWindupTicks));
         s.AttackEnd = Math.Max(now + 1, s.AttackMarkerTick(Math.Max(tech.EndProgress, CombatTuning.SwingFinished)));
         s.NextBlow = startBlow;
         s.LastOutcome = BlowOutcome.Missed;

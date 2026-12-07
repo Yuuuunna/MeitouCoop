@@ -86,6 +86,11 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     bool _punchReachFix;
 
     /// <summary>
+    /// The world's minimum active windup, in simulation ticks; zero preserves normal attack timing.
+    /// </summary>
+    int _minimumMeleeWindupTicks;
+
+    /// <summary>
     /// The tick whose slow world swapped the state arrays last.
     /// </summary>
     long _swappedTick = -1;
@@ -148,6 +153,17 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     /// <c>FUN_1406661d0</c>, <b>Verified</b>).
     /// </summary>
     public void UseAttackSlots(int? slots) => AttackSlots = Math.Max(1, slots ?? _combat.MaxNumAttackSlots);
+
+    /// <summary>
+    /// Sets the minimum windup for new melee swings in this world, whether automatic or manually started. Zero disables the floor.
+    /// Existing swings keep their clocks. Call in a serial world phase.
+    /// </summary>
+    public void SetMinimumMeleeWindupTicks(World world, int ticks)
+    {
+        RequireSerial(world);
+        ArgumentOutOfRangeException.ThrowIfNegative(ticks);
+        _minimumMeleeWindupTicks = ticks;
+    }
 
     /// <summary>
     /// Stuck bolts kept in the world per bolt mesh (the settings' <c>harpoonLimit</c>, <see cref="CombatOptions.StuckLimit"/>): past it the one that
@@ -381,6 +397,11 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         _projectiles.Hash(ref hasher);
         _turretManning.Hash(ref hasher);
         _modMoves?.Hash(ref hasher);
+        if (_minimumMeleeWindupTicks > 0)
+        {
+            hasher.Add(0x57494E44);
+            hasher.Add(_minimumMeleeWindupTicks);
+        }
         if (_initiativeWaitCap is { } cap)
         {
             hasher.Add(0x494E4341);
