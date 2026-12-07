@@ -1,5 +1,6 @@
 using System.Numerics;
 using Meitou.Data.Gameplay;
+using Meitou.Data.Gameplay.Ai;
 using Meitou.Data.Gameplay.Bodies;
 using Meitou.Data.Gameplay.Combat;
 using Meitou.Simulation.Aggro;
@@ -227,7 +228,10 @@ public sealed partial class CombatSystem
         bool defenderWasDown = Bodies.CharacterFacts.Down(dc);
         bool observe = world.WantsCombatHits;
         bool wasAlive = observe && !medical.Dead, wasIncapacitated = observe && medical.Incapacitated;
-        bool intended = e.Position.Y != 0 || (d == aSlot.TargetSlot && prev[d].Generation == aSlot.TargetGeneration);
+        bool scoped = e.Position.Y != 0;
+        bool intended = scoped || (d == aSlot.TargetSlot && prev[d].Generation == aSlot.TargetGeneration);
+        bool canAssault = scoped && !medical.Dead;
+        bool victimFighting = canAssault && VictimFighting(table, table.IdOf(d));
         Bodies.HealthObservers.Before(world, d);
         var (part, damage, absorbed, struck) = world.Player.OnePunch && ac.IsPlayer
             ? HitResolver.LandLethal(medical, ctx, DebugCheats.OnePunchDamage, tech.LowStrike, direction == 6, events)
@@ -262,7 +266,8 @@ public sealed partial class CombatSystem
         if (death && world.Luckyren) dc.Burst = -new Vector2(toAttacker.X, toAttacker.Y);
         if (medical.Incapacitated) Sound(world, SoundKind.Down, d, a, prev[d].Position, fatal: death);
 
-        BlowConsequences(world, a, d, ac, dc, medical, death, defenderWasDown);
+        bool? assaultVictimFighting = canAssault && Damaging(damage) ? victimFighting : null;
+        BlowConsequences(world, a, d, ac, dc, medical, death, defenderWasDown, assaultVictimFighting);
         Record(now, a, d, blow, BlowOutcome.Hit, part, damage, knockout, death);
         if (observe && part >= 0)
         {
@@ -421,13 +426,17 @@ public sealed partial class CombatSystem
     /// <summary>
     /// What a hit means beyond the fighters: the police-hit rule first (the game's hit outcome runs before the damage), then the victim's alarm,
     /// replan and broken-off conversation and its faction's relation events (docs/game/factions-squads-towns.md 3.5), and a unique's death.
-    /// <paramref name="defenderWasDown"/>: the defender was down before the blow landed.
+    /// <paramref name="defenderWasDown"/>: the defender was down before the blow landed. <paramref name="assaultVictimFighting"/> supplies
+    /// the defender's pre-hit combat state for a damaging manual unprovoked hit only.
     /// </summary>
-    void BlowConsequences(World world, int a, int d, CharacterCold ac, CharacterCold dc, MedicalState medical, bool death, bool defenderWasDown)
+    void BlowConsequences(World world, int a, int d, CharacterCold ac, CharacterCold dc, MedicalState medical, bool death, bool defenderWasDown,
+        bool? assaultVictimFighting = null)
     {
         var table = world.Characters;
-        Crimes?.Hit(world, a, d, defenderWasDown);
-        if (!medical.Incapacitated)
+        Crimes?.Hit(world, a, d, defenderWasDown, assaultVictimFighting);
+        if (assaultVictimFighting.HasValue && world.SystemOf<RetaliationSystem>() is { } retaliation)
+            retaliation.ManualHit(world, a, d, melee: true);
+        else if (!medical.Incapacitated)
         {
             // the victim senses its attacker, with the alarm flag (FUN_140999f00)
             world.SystemOf<AggroSystem>()?.Alarm(world, table.IdOf(d), table.IdOf(a));
@@ -442,7 +451,8 @@ public sealed partial class CombatSystem
             }
         }
 
-        Deeds?.Blow(world, a, d, medical.Incapacitated, death);
+        Deeds?.Blow(world, a, d, medical.Incapacitated, death, bolt: false, aimed: true,
+            orderedAs: assaultVictimFighting.HasValue ? TaskType.UnprovokedFocusedMeleeAttack : null);
         if (medical.Incapacitated) SquadDefeat.After(world, Memory, a, d);
 
         // A blow that leaves the victim out cold or dead names the striker its defeater (FUN_1404394f0, Character +0x2c0)
@@ -451,6 +461,11 @@ public sealed partial class CombatSystem
         // A unique killed: dead in the registry, with the player flag when the killer is the player's (the body pass would mark it dead without).
         if (death && world.Uniques.RecordOf(world.Characters.IdOf(d)) is { } unique) world.Uniques.Died(unique, ac.IsPlayer, world.Players.RequiresExplicitControl ? ac.Faction : null);
     }
+
+    /// <summary>
+    /// Whether a resolved hit did damage after armour and damage modifiers, including stun damage.
+    /// </summary>
+    static bool Damaging(in HitDamage damage) => damage.Cut + damage.Blunt + damage.Pierce + damage.ExtraStun > 0;
 
     /// <summary>
     /// Meitou (docs/modding.md "Carriers"): a blow a mod dealt in <paramref name="attacker"/>'s name landed on <paramref name="victim"/> (it was

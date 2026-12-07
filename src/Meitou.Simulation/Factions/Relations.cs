@@ -1,4 +1,5 @@
 using Meitou.Data.Gameplay;
+using Meitou.Data.Gameplay.Ai;
 using Meitou.Simulation.Population;
 
 namespace Meitou.Simulation.Factions;
@@ -226,13 +227,20 @@ public sealed class FactionDeeds(FactionRelations relations, PopulationData? dat
     /// victim) and, dead, <see cref="RelationEventKind.KillingBlow"/>. A stray bolt never counts as a hit. The test is the victim's state after the
     /// blow, so a blow on one already down counts again.
     /// </summary>
-    public void Blow(World world, int striker, int victim, bool down, bool dead, bool bolt = false, bool aimed = true)
+    public void Blow(World world, int striker, int victim, bool down, bool dead, bool bolt = false, bool aimed = true) =>
+        Blow(world, striker, victim, down, dead, bolt, aimed, null);
+
+    /// <summary>
+    /// A directed manual hit borrows the equivalent attack order's aggression without starting that order.
+    /// </summary>
+    internal void Blow(World world, int striker, int victim, bool down, bool dead, bool bolt, bool aimed,
+        TaskType? orderedAs)
     {
         if (dead) Remember(world, striker, victim);
         float x = Weight(world, victim);
         if (x == 0 || world.Characters.Cold(striker) is not { } doer) return;
 
-        float rating = Ai.TaskAggression.OfGoal(doer);
+        float rating = orderedAs is { } row ? Ai.TaskAggression.Of(row) : Ai.TaskAggression.OfGoal(doer);
         if (dead) Apply(world, striker, victim, RelationEventKind.Killed, x);
         if (aimed && rating > 0.1f) Apply(world, striker, victim, RelationEventKind.Hit, x);
         if (!down && !dead) return;

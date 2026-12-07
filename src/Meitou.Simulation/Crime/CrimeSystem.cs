@@ -180,12 +180,18 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
     /// hostile to the attacker's is not booked for. An NPC attacker counts too, but not an animal (engine choice), and the victim may be one of the
     /// player's characters.
     /// </summary>
-    public void Assault(World world, int attacker, int victim, bool victimFighting = false)
+    public void Assault(World world, int attacker, int victim, bool victimFighting = false) =>
+        Assault(world, attacker, victim, victimFighting, markOrdered: true);
+
+    /// <summary>
+    /// The same assault rules for a landed manual attack, which has no attack order to mark or later clear.
+    /// </summary>
+    internal void Assault(World world, int attacker, int victim, bool victimFighting, bool markOrdered)
     {
         var table = world.Characters;
         if (table.Cold(attacker) is not { } a || a.Fighter?.IsAnimal == true || table.Cold(victim) is not { } v || a.IsPlayer && v.IsPlayer && a.Faction == v.Faction) return;
         if (IsWantedBy(v, a.Faction) || v.NpcClass == FundamentalType.Bandit || v.Pending is not null || victimFighting || v.Ordered) return;
-        a.Ordered = true;
+        if (markOrdered) a.Ordered = true;
         if (AggroSystem.IsEnemy(Relations, v.Faction, a.Faction)) return;
         SetPending(world, attacker, CrimeCode.Assault, v.Faction, table.IdOf(victim), MinTimer);
     }
@@ -276,13 +282,21 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
     /// faction through the setter's wrapper, and whatever crime it has pending is booked with that faction at once, whichever way the blow went
     /// (being hit by the police counts too). <paramref name="defenderWasDown"/>: the defender was down before the blow.
     /// </summary>
-    public void Hit(World world, int attacker, int defender, bool defenderWasDown = false)
+    public void Hit(World world, int attacker, int defender, bool defenderWasDown = false) =>
+        Hit(world, attacker, defender, defenderWasDown, null);
+
+    /// <summary>
+    /// A manual unprovoked hit also tries the order's assault rule, with the victim's combat state before the hit and no running order.
+    /// </summary>
+    internal void Hit(World world, int attacker, int defender, bool defenderWasDown, bool? assaultVictimFighting)
     {
         var table = world.Characters;
         if (table.Cold(attacker) is not { } a || table.Cold(defender) is not { } d) return;
-        // Engine choice: an NPC's landed blow renews its Assault, which its attack order set with 3 s that often run out before the attacker reaches
-        // its victim.
-        if (!a.IsPlayer) Assault(world, attacker, defender);
+
+        if (assaultVictimFighting is { } fighting) Assault(world, attacker, defender, fighting, markOrdered: false);
+        // Engine choice: an NPC's landed blow renews the Assault its order set, which may expire before reaching its victim.
+        else if (!a.IsPlayer) Assault(world, attacker, defender);
+
         bool pa = IsPoliceLike(world, a), pd = IsPoliceLike(world, d);
         if (pa == pd) return;
         int culprit = pd ? attacker : defender, police = pd ? defender : attacker;

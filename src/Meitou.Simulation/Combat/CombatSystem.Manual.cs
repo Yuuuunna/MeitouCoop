@@ -42,6 +42,7 @@ public sealed partial class CombatSystem
 
     /// <summary>
     /// Starts a manual swing; an exclusive target bypasses the enemy test for that character alone, not reach or defence.
+    /// Damage to that target counts as an unprovoked melee attack without starting an order.
     /// </summary>
     public bool StartManualSwing(World world, CharacterId actor, int techniqueIndex, float speedScale, int startBlow, bool replaceSwing,
         CharacterId? exclusiveTarget)

@@ -1,6 +1,7 @@
 using System.Numerics;
 using Meitou.Data.Characters;
 using Meitou.Data.Gameplay;
+using Meitou.Data.Gameplay.Ai;
 using Meitou.Data.Gameplay.Bodies;
 using Meitou.Data.Gameplay.Combat;
 using Meitou.Simulation.Aggro;
@@ -923,6 +924,8 @@ public sealed partial class CombatSystem : IProjectileSource
         var cover = new BoltCover(world.Seed, Rng.Key(table.IdOf(v)), p.Id);
         bool observe = world.WantsCombatHits;
         bool wasAlive = observe && !dc.Medical.Dead, wasIncapacitated = observe && dc.Medical.Incapacitated;
+        bool canAssault = intended && p.ProtectBystanders && !dc.Medical.Dead;
+        bool victimFighting = canAssault && VictimFighting(table, table.IdOf(v));
         Bodies.HealthObservers.Before(world, v);
         var (part, damage, absorbed, _) = world.Player.OnePunch && p.ShooterIsPlayer
             ? HitResolver.LandLethal(dc.Medical, ctx, DebugCheats.OnePunchDamage, false, true, events)
@@ -950,7 +953,8 @@ public sealed partial class CombatSystem : IProjectileSource
             if (vf.Unarmed && dc.Race is not null) DodgeXp(dc, p.ShooterSkill, dodged: false);   // stat-set kind 5 (FUN_1408c6980 event 4)
         }
 
-        BoltShooterEffects(world, p, v, dc, dc.Medical, intended, death);
+        bool? assaultVictimFighting = canAssault && Damaging(damage) ? victimFighting : null;
+        BoltShooterEffects(world, p, v, dc, dc.Medical, intended, death, assaultVictimFighting);
         if (Settings.RecordLog)
         {
             _log.Add(new CombatLogEntry(now, p.Shooter, v, 0, BlowOutcome.Hit, part, damage.Cut, damage.Blunt, damage.Pierce,
@@ -1001,40 +1005,62 @@ public sealed partial class CombatSystem : IProjectileSource
     }
 
     /// <summary>
-    /// What a bolt hit means for a shooter that still lives: a landed hit when it was meant for the victim, an NPC shooter's renewed Assault, the
-    /// victim's alarm, replan and broken-off conversation, the relation events; then a unique's death and the Luckyren burst.
+    /// The bolt's consequences for a shooter whose identity still resolves, and the victim's death effects.
     /// </summary>
-    void BoltShooterEffects(World world, in Projectile p, int v, CharacterCold dc, MedicalState medical, bool intended, bool death)
+    void BoltShooterEffects(World world, in Projectile p, int v, CharacterCold dc, MedicalState medical, bool intended, bool death,
+        bool? assaultVictimFighting)
     {
         var prev = world.Characters.Previous;
         bool shooterAlive = p.Shooter < prev.Length && prev[p.Shooter].Alive && prev[p.Shooter].Generation == p.ShooterGeneration;
-        if (shooterAlive && intended) _write[p.Shooter].Landed++;
+        if (shooterAlive) LandedBolt(world, p, v, dc, medical, intended, death, assaultVictimFighting);
 
-        // No police-hit rule: the original's bolt hit (FUN_140439c90) does not call the hit outcome FUN_140665fa0 that holds it, nor the crime
-        // setter directly (docs/game/economy.md "Hitting the police"), so a stray bolt from a guard does not make its victim the culprit. An NPC
-        // shooter's aimed hit still renews its Assault, as its landed blow does (CrimeSystem.Hit; an engine choice).
-        if (shooterAlive && intended && world.Characters.Cold(p.Shooter) is { IsPlayer: false })
-            Crimes?.Assault(world, p.Shooter, v);
+        if (death && world.Uniques.RecordOf(world.Characters.IdOf(v)) is { } unique)
+            world.Uniques.Died(unique, p.ShooterIsPlayer, world.Players.RequiresExplicitControl ? p.ShooterFaction : null);
+        if (death && world.Luckyren) dc.Burst = new Vector2(p.Direction.X, p.Direction.Z);
+    }
 
-        // Meitou (TurretAssault): a player gunner's turret harpoon is an assault, as Attack Unprovoked is; the original books none.
-        if (shooterAlive && intended && p.ShooterIsPlayer && (p.ProtectBystanders || (p.Turret && TurretAssault)))
-            Crimes?.Assault(world, p.Shooter, v, VictimFighting(world.Characters, world.Characters.IdOf(v)));
-
-        if (shooterAlive && !medical.Incapacitated)
+    /// <summary>
+    /// The living shooter's hit: aiming credit, assault, the victim's alert, and the faction deeds of the shot.
+    /// </summary>
+    void LandedBolt(World world, in Projectile p, int v, CharacterCold dc, MedicalState medical, bool intended, bool death,
+        bool? assaultVictimFighting)
+    {
+        if (intended)
         {
-            // the victim senses the shooter, with the alarm flag (FUN_140999d50)
+            _write[p.Shooter].Landed++;
+            BoltAssault(world, p, v, assaultVictimFighting);
+        }
+
+        if (assaultVictimFighting.HasValue && world.SystemOf<RetaliationSystem>() is { } retaliation)
+            retaliation.ManualHit(world, p.Shooter, v, melee: false);
+        else if (!medical.Incapacitated)
+        {
             world.SystemOf<AggroSystem>()?.Alarm(world, world.Characters.IdOf(v), world.Characters.IdOf(p.Shooter));
             HitReplan(dc, world.Tick);
-            if (!dc.InCombat && !CharacterFacts.GettingUp(dc, world.Tick) && dc.Bashing is null
-                    && dc.Ai?.Goal?.Task.Type != Meitou.Data.Gameplay.Ai.TaskType.AssaultFortificationsPreferGates)
+            if (!dc.InCombat && !CharacterFacts.GettingUp(dc, world.Tick) && !AssaultingGate(dc))
                 RetaliationSystem.FightOffAttacked(world, v, p.Shooter);
         }
 
-        // The bolt hit's relation events (FUN_140439c90: none without a shooter; a bolt that was not meant for the victim is a minor knock-out and
-        // no hit).
-        if (shooterAlive) Deeds?.Blow(world, p.Shooter, v, medical.Incapacitated, death, bolt: true, aimed: intended);
-        if (death && world.Uniques.RecordOf(world.Characters.IdOf(v)) is { } unique) world.Uniques.Died(unique, p.ShooterIsPlayer, world.Players.RequiresExplicitControl ? p.ShooterFaction : null);
-        if (death && world.Luckyren) dc.Burst = new Vector2(p.Direction.X, p.Direction.Z);
+        // A bolt not meant for the victim counts as a minor knock-out, not a hit.
+        Deeds?.Blow(world, p.Shooter, v, medical.Incapacitated, death, bolt: true, aimed: intended,
+            orderedAs: assaultVictimFighting.HasValue ? TaskType.RangedAttackFocusedUnprovoked : null);
+    }
+
+    /// <summary>
+    /// A gate assault keeps its objective when a bolt hits it outside a fight.
+    /// </summary>
+    static bool AssaultingGate(CharacterCold cold) => cold.Bashing is not null || cold.Ai?.Goal?.Task.Type == TaskType.AssaultFortificationsPreferGates;
+
+    /// <summary>
+    /// An aimed bolt uses the assault booking, not the melee police-hit rule (docs/game/economy.md "Hitting the police"). An NPC renews its
+    /// assault as for a blow; a player turret does so only with TurretAssault. A damaging directed manual bolt needs no running attack order.
+    /// </summary>
+    void BoltAssault(World world, in Projectile p, int victim, bool? assaultVictimFighting)
+    {
+        if (assaultVictimFighting is { } fighting) Crimes?.Assault(world, p.Shooter, victim, fighting, markOrdered: false);
+        else if (world.Characters.Cold(p.Shooter) is { IsPlayer: false }) Crimes?.Assault(world, p.Shooter, victim);
+        else if (p.ShooterIsPlayer && p.Turret && TurretAssault)
+            Crimes?.Assault(world, p.Shooter, victim, VictimFighting(world.Characters, world.Characters.IdOf(victim)));
     }
 
     /// <summary>
@@ -1147,6 +1173,7 @@ public sealed partial class CombatSystem : IProjectileSource
 
     /// <summary>
     /// Fires a manual bolt. Protected bolts stop harmlessly on non-enemies, or on anyone other than the exclusive target if supplied.
+    /// Damage to that exclusive target counts as an unprovoked ranged attack without starting an order.
     /// </summary>
     public bool FireManualBolt(World world, CharacterId actor, Vector3 aimTargetPoint, float steadyFactor, bool protectBystanders,
         CharacterId? exclusiveTarget)

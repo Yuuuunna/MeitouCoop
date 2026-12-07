@@ -2794,8 +2794,9 @@ root motion remains available. Inactive direct motion adds no state-hash data.
 
 `CombatSystem.Techniques` indexes manual swings and reactions. `StartManualSwing` can strike without a target and takes a one-based first blow
 number. Its `replaceSwing` overload validates the next swing before retiring the current manual swing. The old clip fades into the new instance, even for the same clip; it no longer drives movement, hit resolution or clip events. The caller chooses when to replace.
-The `exclusiveTarget` overload limits all blows of that swing to the supplied character identity without changing engagement. Range, line of sight
-and defence still apply; a departed or replaced character is not substituted.
+The `exclusiveTarget` overload limits all blows of that swing to the supplied character identity. Range, line of sight and defence still apply;
+a departed or replaced character is not substituted. A damaging hit on that target uses the unprovoked attack's Assault and aggression rules and
+alerts the victim's squad through the normal combat alert. It starts no attack order and does not declare faction war.
 `SetManualSwingWindup` holds a started swing before its first strike. Releasing the hold continues from that pose. `CancelManualSwing` makes the actor ready immediately. `SetManualReaction` holds a block above the block threshold until cleared,
 interrupted or replaced; a dodge runs to its usual end. Active direct melee stance keeps the weapon drawn during either reaction.
 The native attack chooser asks `ICombatAttackFilter.Attack` in the parallel phase. The commit asks `ICombatOutcomeFilter.DecideOutcome`
@@ -2808,6 +2809,7 @@ actor (1 sound, below 1 with a hurt limb, 0 ruled out), so a manual picker can a
 `SetManualRangedWeapon` selects a handheld crossbow or melee weapon and preserves partial reloads. The mod advances reloads explicitly
 with `StepManualReload` and calls `FireManualBolt` with a world point. `ClearManualWeapon` restores native weapon selection. The shot uses the authority's muzzle and projectile path.
 With `protectBystanders`, the projectile stops harmlessly on a non-enemy; if also given an `exclusiveTarget`, it stops harmlessly on any other character.
+Damage to the exclusive target uses the same unprovoked attack rules as a directed swing, with a ranged alert.
 `steadyFactor` scales the skill-adjusted deviation cone, with zero for no dispersion. Stagger, reload progression and projectile launch
 run in serial world phases.
 

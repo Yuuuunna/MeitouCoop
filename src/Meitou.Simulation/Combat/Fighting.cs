@@ -775,31 +775,39 @@ public sealed class RetaliationSystem(CombatSystem combat) : ITickSystem
     }
 
     /// <summary>
+    /// A directed manual hit has no fight target to send the alert. Use the same alert at impact, and ask the protectors to think.
+    /// </summary>
+    internal void ManualHit(World world, int attacker, int target, bool melee)
+    {
+        Alert(world, attacker, target, melee, landed: true);
+        AskProtectors(world, world.Characters, attacker, target);
+    }
+
+    /// <summary>
     /// The target's side of an alert (<c>AI::underMeleeAttack</c> for a melee attacker, the shot handler <c>FUN_140999d50</c> for a shooter): it
     /// senses the attacker (seen), stops sneaking, its squad tags the attacker TEMP_ENEMY, and with its fight off it replans and its conversation breaks
     /// off. Only a melee attacker makes one staying low stand and rolls the knock-down of one getting up.
     /// </summary>
-    void Alert(World world, int a, int t, bool melee)
+    void Alert(World world, int a, int t, bool melee, bool landed = false)
     {
         var aggro = world.SystemOf<AggroSystem>();
         aggro?.Force(world, t, a);
 
-        // The shot handler's forced sense carries the alarm flag (the bolt hit's FUN_140999d50 call does the same, CombatSystem's bolt hit).
-        if (!melee) aggro?.Alarm(world, world.Characters.IdOf(t), world.Characters.IdOf(a));
+        // Shots and landed blows carry the alarm flag. Even a downed victim's squad remembers who attacked it.
+        if (!melee || landed) aggro?.Alarm(world, world.Characters.IdOf(t), world.Characters.IdOf(a));
         world.SystemOf<Dialogue.DialogueSystem>()?.TagEnemy(world, t, a);
-        if (world.Characters.Cold(t) is not { } tc) return;
+        if (world.Characters.Cold(t) is not { } tc || landed && tc.Medical is { Incapacitated: true }) return;
+
+        // A shooter with a fight target already counts on its target's list; a manual bolt has no such target.
+        if (melee || landed) combat.PushAlerted(world, t, a);
 
         tc.Orders &= ~CharacterOrders.Sneak;
         bool gettingUp = CharacterFacts.GettingUp(tc, world.Tick);
         if (melee)
         {
-            // The attacker goes on the target's engaged list (FUN_140666e20), where its row 13 and its fight's target choice find it. The shot
-            // handler pushes the shooter too and takes it off when it aims elsewhere (FUN_1404371f0), which the fighters whose target it is stand for.
-            combat.PushAlerted(world, t, a);
-
-            // Under melee attack (Character +0x2b0) one staying low stands.
+            // Under melee attack (Character +0x2b0) one staying low stands. The landed blow already resolved its knock-down roll.
             if (tc.Medical is { } medical) medical.StayingLow = false;
-            combat.UnderAttackGettingUp(world, t, tc, (ulong)(uint)a);
+            if (!landed) combat.UnderAttackGettingUp(world, t, tc, (ulong)(uint)a);
         }
 
         // With its fight off it replans, unless it is getting up or is player-side and moving (docs/game/combat.md "Being targeted"): an NPC's AI
