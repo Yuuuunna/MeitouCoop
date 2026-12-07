@@ -532,7 +532,8 @@ public sealed partial class ModFrame
     public bool SelectCharacter(CharacterId character) => _host.SelectCharacter(character);
 
     /// <summary>
-    /// The screen pixel of world point <paramref name="point"/> as the last frame was drawn; null behind the camera.
+    /// The screen pixel of world point <paramref name="point"/> for the active camera, including any pose set via <see cref="SetCamera"/> earlier in
+    /// the frame; null behind the camera.
     /// </summary>
     public Vector2? Project(Vector3 point) => _host.Project(point);
 

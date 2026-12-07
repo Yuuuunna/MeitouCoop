@@ -3213,20 +3213,26 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     /// </summary>
     bool ApplyModFrame(Vector3 followOffset)
     {
-        host.Modding.Controls.MatchWorld();
+        var controls = host.Modding.Controls;
+        controls.MatchWorld();
         if (_hud is null) return false;
 
-        if (host.Modding.Mods is { WantsFrames: true })
+        var screen = _window.FramebufferSize;
+        var (width, height) = _upscaling.UiSize(screen.X, screen.Y);
+        controls.BeginView(width, height, followOffset);
+        try
         {
-            var screen = _window.FramebufferSize;
-            var (width, height) = _upscaling.UiSize(screen.X, screen.Y);
-            host.UpdateView(width, height);
+            if (host.Modding.Mods is { WantsFrames: true }) host.UpdateView(width, height);
+
+            host.Modding.UpdateModHits();
+            host.Modding.UpdateModFrames();
+            host.Modding.WriteModSettings();
+        }
+        finally
+        {
+            controls.EndView();
         }
 
-        host.Modding.UpdateModHits();
-        host.Modding.UpdateModFrames();
-        host.Modding.WriteModSettings();
-        var controls = host.Modding.Controls;
         controls.SyncPointer(_input.Mice.FirstOrDefault(), ref _windowCursor, ref _lastMouse);
         return controls.ApplyCamera(followOffset);
     }

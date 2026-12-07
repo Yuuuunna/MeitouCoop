@@ -1792,13 +1792,21 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     bool ApplyModFrame(Vector2D<int> size, Vector3 followOffset)
     {
-        host.Modding.Controls.MatchWorld();
-        if (host.Modding.Mods is { WantsFrames: true }) host.UpdateView(size.X, size.Y);
-
-        host.Modding.UpdateModHits();
-        host.Modding.UpdateModFrames();
-
         var controls = host.Modding.Controls;
+        controls.MatchWorld();
+        controls.BeginView(size.X, size.Y, followOffset);
+        try
+        {
+            if (host.Modding.Mods is { WantsFrames: true }) host.UpdateView(size.X, size.Y);
+
+            host.Modding.UpdateModHits();
+            host.Modding.UpdateModFrames();
+        }
+        finally
+        {
+            controls.EndView();
+        }
+
         if (controls.SyncPointer(_mice.FirstOrDefault(), ref _windowCursor, ref _lastMouse))
         {
             _orbitAnchor = null;

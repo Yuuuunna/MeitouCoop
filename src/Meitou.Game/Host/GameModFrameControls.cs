@@ -192,9 +192,35 @@ sealed class GameModFrameControls(GameHost host)
     #region Camera and interior
 
     /// <summary>
+    /// The host camera state captured before mod overrides run during frame presentation.
+    /// </summary>
+    readonly record struct NativeCamera(Vector3 Target, (double X, double Y, double Z)? PreciseEye,
+        float Yaw, float Pitch, float Distance, float Roll, float FieldOfView);
+
+    /// <summary>
     /// Preserves the host lens while a mod holds it.
     /// </summary>
     float? _nativeFov;
+
+    /// <summary>
+    /// The host camera state saved while a mod camera can take and release the view mid-frame.
+    /// </summary>
+    NativeCamera? _nativeCamera;
+
+    /// <summary>
+    /// The viewport width in pixels during <see cref="BeginView"/>.
+    /// </summary>
+    int _viewWidth;
+
+    /// <summary>
+    /// The viewport height in pixels during <see cref="BeginView"/>.
+    /// </summary>
+    int _viewHeight;
+
+    /// <summary>
+    /// The followed-character offset supplied for this frame's mod view.
+    /// </summary>
+    Vector3 _followOffset;
 
     /// <summary>
     /// The camera override, valid for the currently presented world.
@@ -207,7 +233,30 @@ sealed class GameModFrameControls(GameHost host)
     internal int? Floor { get; set; }
 
     /// <summary>
-    /// Stores the current camera request for drawing.
+    /// Captures the host camera for mid-frame mod changes and reapplies any held mod pose for projection queries.
+    /// </summary>
+    internal void BeginView(int width, int height, Vector3 followOffset)
+    {
+        var camera = host.Camera;
+        _nativeCamera = new(camera.Target, camera.PreciseEye, camera.Yaw, camera.Pitch, camera.Distance, camera.Roll, camera.FieldOfView);
+        _viewWidth = width;
+        _viewHeight = height;
+        _followOffset = followOffset;
+        ApplyPose(followOffset);
+    }
+
+    /// <summary>
+    /// Ends the mid-frame view window after mod frame callbacks finish.
+    /// </summary>
+    internal void EndView()
+    {
+        _viewWidth = 0;
+        _viewHeight = 0;
+        _nativeCamera = null;
+    }
+
+    /// <summary>
+    /// Stores the current camera request for drawing and updates the live view if inside a frame pass.
     /// </summary>
     internal void SetCamera(in ModCameraPose pose)
     {
@@ -225,10 +274,12 @@ sealed class GameModFrameControls(GameHost host)
 
         Camera = pose;
         host.Session.Camera.SuppressStrategyInput = pose.SuppressStrategyInput;
+        if (_viewWidth > 0 && _viewHeight > 0 && ApplyPose(_followOffset))
+            host.UpdateView(_viewWidth, _viewHeight);
     }
 
     /// <summary>
-    /// Releases the override and returns the native lens to the host.
+    /// Releases the override and returns the native lens and camera state to the host.
     /// </summary>
     internal void ClearCamera()
     {
@@ -238,12 +289,37 @@ sealed class GameModFrameControls(GameHost host)
         if (host.Session is { } session) session.Camera.SuppressStrategyInput = false;
         if (_nativeFov is { } fov) host.Camera.FieldOfView = fov;
         _nativeFov = null;
+        if (_nativeCamera is { } saved)
+        {
+            var camera = host.Camera;
+            camera.Target = saved.Target;
+            camera.Yaw = saved.Yaw;
+            camera.Pitch = saved.Pitch;
+            camera.Distance = saved.Distance;
+            camera.Roll = saved.Roll;
+            camera.FieldOfView = saved.FieldOfView;
+            camera.PreciseEye = saved.PreciseEye;
+        }
+
+        if (_viewWidth > 0 && _viewHeight > 0) host.UpdateView(_viewWidth, _viewHeight);
     }
 
     /// <summary>
     /// Places the drawn camera after the host has computed its ordinary and followed states.
     /// </summary>
     internal bool ApplyCamera(Vector3 followOffset)
+    {
+        if (!ApplyPose(followOffset)) return false;
+
+        if (host.Session is WorldSession local) local.ViewEye = host.Camera.Eye;
+        host.SendFocus(host.Camera.Target);
+        return true;
+    }
+
+    /// <summary>
+    /// Applies the stored mod camera pose to the host camera when active and unobstructed by cover or menus.
+    /// </summary>
+    bool ApplyPose(Vector3 followOffset)
     {
         if (Camera is not { } pose || host.Covered || host.SkyArrival is not null) return false;
         if (host.TitleScreen.TitleVisible) return false;
@@ -261,9 +337,6 @@ sealed class GameModFrameControls(GameHost host)
         var (x, y, z) = pose.PreciseEye ?? ((double)pose.Eye.X, pose.Eye.Y, pose.Eye.Z);
         camera.PreciseEye = (x + shift.X, y + shift.Y, z + shift.Z);
         if (!pose.SuppressGroundClearance) KeepEyeAboveGround();
-
-        if (host.Session is WorldSession local) local.ViewEye = camera.Eye;
-        host.SendFocus(camera.Target);
         return true;
     }
 
