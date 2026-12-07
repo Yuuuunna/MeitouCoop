@@ -272,10 +272,32 @@ sealed class GameModFrameControls(GameHost host)
         if (pose.PreciseEye is { } p && !Finite(p))
             throw new ArgumentException("The exact camera eye must be finite.", nameof(pose));
 
+        if (pose.StrategyFocus is { } focus && !Finite(focus))
+            throw new ArgumentException("The strategy camera focus must be finite.", nameof(pose));
+
         Camera = pose;
         host.Session.Camera.SuppressStrategyInput = pose.SuppressStrategyInput;
+        if (!CanApplyPose) return;
+
+        if (pose.StrategyFocus is { } center) CenterStrategy(center, pose.Yaw, pose.Pitch);
+
         if (_viewWidth > 0 && _viewHeight > 0 && ApplyPose(_followOffset))
             host.UpdateView(_viewWidth, _viewHeight);
+    }
+
+    /// <summary>
+    /// Updates the native rig and the view to restore if the override is released during this frame.
+    /// </summary>
+    void CenterStrategy(Vector3 focus, float yaw, float pitch)
+    {
+        var rig = host.Session.Camera;
+        rig.CenterStrategy(focus, yaw, pitch);
+        if (host.Player is { } player) player.Follow = null;
+
+        if (_nativeCamera is not { } saved) return;
+
+        var state = rig.Current;
+        _nativeCamera = new(state.Target, null, state.Yaw, state.Pitch, state.Distance, 0, _nativeFov ?? saved.FieldOfView);
     }
 
     /// <summary>
@@ -317,12 +339,16 @@ sealed class GameModFrameControls(GameHost host)
     }
 
     /// <summary>
+    /// Whether a mod camera can be shown over the current scene.
+    /// </summary>
+    bool CanApplyPose => !host.Covered && host.SkyArrival is null && !host.TitleScreen.TitleVisible;
+
+    /// <summary>
     /// Applies the stored mod camera pose to the host camera when active and unobstructed by cover or menus.
     /// </summary>
     bool ApplyPose(Vector3 followOffset)
     {
-        if (Camera is not { } pose || host.Covered || host.SkyArrival is not null) return false;
-        if (host.TitleScreen.TitleVisible) return false;
+        if (Camera is not { } pose || !CanApplyPose) return false;
 
         var camera = host.Camera;
         _nativeFov ??= camera.FieldOfView;

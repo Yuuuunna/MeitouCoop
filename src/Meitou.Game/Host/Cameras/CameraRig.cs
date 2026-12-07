@@ -141,6 +141,16 @@ public sealed class CameraRig
     public void Place(Vector2 pivotXz, float yaw, float pitch, float distance) => Place(pivotXz, yaw, pitch, distance, null);
 
     /// <summary>
+    /// Aligns the strategy camera behind a mod override without taking its view or changing the strategy zoom.
+    /// </summary>
+    internal void CenterStrategy(Vector3 focus, float yaw, float pitch)
+    {
+        IsFree = false;
+        Strategy.Center(focus, yaw, pitch);
+        _states.Snap(Strategy.State);
+    }
+
+    /// <summary>
     /// Cuts to the free camera at <paramref name="from"/>'s eye looking the same way (a host's camera handed back, e.g. after the
     /// cinematic camera flew it: only the free camera can stand at any eye); with <paramref name="strategy"/> it then leaves free flight
     /// as <c>;</c> does (the pivot where the view meets the ground).

@@ -13,6 +13,12 @@ public readonly record struct ModCameraPose(Vector3 Eye, Vector3 Target, float Y
     /// Optional exact eye coordinates for eye-relative rendering.
     /// </summary>
     public (double X, double Y, double Z)? PreciseEye { get; init; }
+
+    /// <summary>
+    /// Optional world point for the native strategy camera to track behind this override, using this pose's yaw and pitch and its own zoom.
+    /// This replaces any previous native character follow. Clearing the override reveals the aligned strategy camera.
+    /// </summary>
+    public Vector3? StrategyFocus { get; init; }
 }
 
 /// <summary>

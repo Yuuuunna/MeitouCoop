@@ -140,14 +140,32 @@ public sealed class StrategyCamera
     /// </summary>
     public void Place(Vector2 pivotXz, float yaw, float pitch, float distance, float? height = null)
     {
+        SetPlacement(pivotXz, yaw, pitch, distance, height);
+        SettleHeight(height);
+        State = Compute();
+    }
+
+    /// <summary>
+    /// Places the pivot at the focus, raised only as needed for ground and eye clearance and subject to the strategy bounds.
+    /// </summary>
+    internal void Center(Vector3 focus, float yaw, float pitch)
+    {
+        SetPlacement(new Vector2(focus.X, focus.Z), yaw, pitch, Distance, focus.Y);
+        SettleHeight(focus.Y, focus.Y);
+        State = Compute();
+    }
+
+    /// <summary>
+    /// Sets the position and angles shared by both ground placement and centring on a world point.
+    /// </summary>
+    void SetPlacement(Vector2 pivotXz, float yaw, float pitch, float distance, float? height)
+    {
         PivotXz = pivotXz;
         _placedHeight = height ?? float.NegativeInfinity;
         Yaw = Interp.WrapAngle(yaw);
         Pitch = Math.Clamp(pitch, MinPitch, MaxPitch);
         Distance = Math.Clamp(distance, KenshiCamera.MinDistance, KenshiCamera.MaxDistance);
         KeepInBounds();
-        SettleHeight(height);
-        State = Compute();
     }
 
     /// <summary>
@@ -372,14 +390,16 @@ public sealed class StrategyCamera
     float EyeGround(Vector3 eye) => _ground(eye.X, eye.Z, eye.Y + KenshiCamera.FeatureRayLift);
 
     /// <summary>
-    /// Puts the pivot at its goal height at once (a placement, not a frame), its feature ray first cast from above <paramref name="height"/>, else
-    /// from above the ground without features.
+    /// Puts the pivot at its goal height at once, starting at the ground under <paramref name="height"/> (or under the pivot if absent),
+    /// or at <paramref name="minimumY"/> itself when centring on a world point.
     /// </summary>
-    void SettleHeight(float? height)
+    void SettleHeight(float? height, float? minimumY = null)
     {
         float start = height ?? _ground(PivotXz.X, PivotXz.Y, float.NegativeInfinity);
-        _pivotY = _ground(PivotXz.X, PivotXz.Y, start + KenshiCamera.FeatureRayLift);
-        for (int i = 0; i < 3; i++) _pivotY = HeightGoal(_pivotY);
+        float lowerBound = minimumY ?? float.NegativeInfinity;
+        _pivotY = minimumY ?? _ground(PivotXz.X, PivotXz.Y, start + KenshiCamera.FeatureRayLift);
+        for (int i = 0; i < 3; i++) _pivotY = MathF.Max(lowerBound, HeightGoal(_pivotY));
+
         _heightGoal = _pivotY;
         _heightSpeed = 0;
     }

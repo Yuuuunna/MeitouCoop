@@ -2818,8 +2818,10 @@ editable on the Mods page in a remote session, and read and write `meitou.user.j
 focus loss releases mod pointer capture. Taking pointer lock with `suppressWorldClicks` cancels held ground movement and pending context clicks.
 `WorldInputBlocked` reports when the host owns world input. `IsRemoteSession` and
 `PendingCommands` allow client input producers to respect the remote queue. `CanControlCharacter` reads the presented session's control grant. Camera and floor overrides persist in the current world until cleared. Camera angles and
-vertical field of view are radians. `ModCameraPose.PreciseEye` supplies optional double-precision coordinates. For one frame,
-`ModCharacterPresentation` can turn and pitch the head, keep its pose updated and hide head meshes in the main view. Shadows and
+vertical field of view are radians. `ModCameraPose.PreciseEye` supplies optional double-precision coordinates. `ModCameraPose.StrategyFocus`
+optionally updates the hidden native strategy camera to a world point and the pose's yaw and pitch, keeping native zoom and camera limits.
+It replaces any previous native character follow; `ClearCamera` reveals the aligned view in the same frame. With no focus, the native
+camera is not repositioned by the override. For one frame, `ModCharacterPresentation` can turn and pitch the head, keep its pose updated and hide head meshes in the main view. Shadows and
 portraits use the complete character. `Raycast` returns the nearest contact in its mask from terrain, building surfaces or posed
 characters. `InteriorAt` returns the floor, placement key and cover. Bone and muzzle queries use the last rendered pose. The Metal
 path uses the shared scene and character renderer.
