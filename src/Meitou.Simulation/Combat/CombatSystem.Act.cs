@@ -755,7 +755,7 @@ public sealed partial class CombatSystem
         {
             // A swing that ran to its end waits in state 6 (FUN_14060d6a0): no deciding, so no attack and no defence, until the pause is out.
             float finishProgress = Math.Max(_techniques[s.AttackTech].EndProgress, CombatTuning.SwingFinished);
-            bool ran = s.AttackEnd >= s.AttackStart + Math.Max(1, (int)MathF.Ceiling(finishProgress * s.AttackTicks));
+            bool ran = s.AttackEnd >= Math.Max(s.AttackStart + 1, s.AttackMarkerTick(finishProgress));
             s.AttackTech = -1;
             s.NextBlow = 0;
             float pause = s.LastOutcome switch
@@ -892,7 +892,8 @@ public sealed partial class CombatSystem
     /// <summary>
     /// Starts either kind of swing with the same technique timing, attack rating and origin.
     /// </summary>
-    void BeginSwing(World world, int i, ref CombatSlot s, CharacterCold cold, int pick, int now, float dt, float speedScale, int startBlow)
+    void BeginSwing(World world, int i, ref CombatSlot s, CharacterCold cold, int pick, int now, float dt, float speedScale, int startBlow,
+        int minimumWindupTicks = 0)
     {
         var tech = _techniques[pick];
         s.AttackSeq++;
@@ -900,7 +901,9 @@ public sealed partial class CombatSystem
         s.LastTech = pick;
         s.AttackStart = now;
         s.AttackTicks = Ticks(tech, PlayRate(world, i, cold, tech, attack: true) * speedScale, dt, cold);
-        s.AttackEnd = now + Math.Max(1, (int)MathF.Ceiling(Math.Max(tech.EndProgress, CombatTuning.SwingFinished) * s.AttackTicks));
+        int firstStrike = (int)MathF.Ceiling(tech.StrikeProgress(startBlow) * s.AttackTicks);
+        s.AttackWindup = SwingWindupTiming.AtLeast(firstStrike, minimumWindupTicks);
+        s.AttackEnd = Math.Max(now + 1, s.AttackMarkerTick(Math.Max(tech.EndProgress, CombatTuning.SwingFinished)));
         s.NextBlow = startBlow;
         s.LastOutcome = BlowOutcome.Missed;
         s.AttackFrom = s.ManualSwing ? world.Characters.Next[i].Position : world.Characters.Previous[i].Position;
@@ -1072,7 +1075,7 @@ public sealed partial class CombatSystem
         if (s.AttackTech < 0 || s.AttackTicks <= 0 || now >= s.AttackEnd) return false;
         if ((uint)s.TargetSlot >= (uint)prev.Length || prev[s.TargetSlot].Generation != s.TargetGeneration) return false;
 
-        float clip = (now - s.AttackStart) / (float)s.AttackTicks;
+        float clip = s.AttackClipTicksAt(now) / s.AttackTicks;
         return clip < _techniques[s.AttackTech].EndProgress;
     }
 
@@ -1086,8 +1089,11 @@ public sealed partial class CombatSystem
     {
         if (a.AttackTech < 0 || a.AttackTicks <= 0) return 0;
         if (a.NextBlow == 0) return 1;
-        float clip = Math.Clamp((now - a.AttackStart) / (float)a.AttackTicks, 0, 1);
         float strike = _techniques[a.AttackTech].StrikeProgress(a.NextBlow);
+        if (a.AttackWindup.Extra != 0 && (int)MathF.Ceiling(strike * a.AttackTicks) == a.AttackWindup.Original)
+            return (float)(now - a.AttackStart) / (a.AttackWindup.Original + a.AttackWindup.Extra);
+
+        float clip = Math.Clamp(a.AttackClipTicksAt(now) / a.AttackTicks, 0, 1);
         return strike > 0 ? clip / strike : 1;
     }
 

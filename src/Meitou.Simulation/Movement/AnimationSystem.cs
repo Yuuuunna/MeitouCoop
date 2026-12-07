@@ -841,7 +841,8 @@ public sealed class AnimationSystem(
         if (combat.Playing(id, tick) is { } playing)
         {
             int ticks = playing.IsAttack ? slot.AttackTicks : slot.ReactTicks;
-            progressRate = progress >= 1 ? 0 : 1 / (ticks * tickSeconds);
+            float slope = playing.IsAttack ? slot.AttackWindup.Rate(tick - slot.AttackStart) : 1;
+            progressRate = progress >= 1 ? 0 : slope / (ticks * tickSeconds);
         }
         else if (combat.RangedPoseOf(id, tick, tickSeconds) is { } pose)
         {
@@ -856,7 +857,9 @@ public sealed class AnimationSystem(
         return new CombatView(technique, progress, slot.HitTick, slot.HitHeavy, slot.HitBehind, part, slot.StumbleClip, slot.StumbleStart)
         {
             ProgressRate = progressRate,
-            WindupEnd = slot.ManualWindup && slot.AttackTech >= 0 ? combat.WindupTicks(slot) / (float)slot.AttackTicks : null,
+            WindupEnd = slot.ManualWindup && slot.AttackTech >= 0
+                ? slot.AttackWindup.ClipTicks(combat.WindupTicks(slot)) / slot.AttackTicks
+                : null,
             Reloading = reloading,
             SwingSequence = slot.ManualSwing && slot.AttackTech >= 0 ? slot.AttackSeq : 0,
         };

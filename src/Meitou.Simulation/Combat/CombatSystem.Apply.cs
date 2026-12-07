@@ -683,7 +683,7 @@ public sealed partial class CombatSystem
     {
         // A blocked blow stops the swing at its "stop frame": the rest of the combo is not thrown.
         float stop = tech.StopProgress(blow);
-        if (stop < 1) attacker.AttackEnd = Math.Min(attacker.AttackEnd, attacker.AttackStart + (int)MathF.Ceiling(stop * attacker.AttackTicks));
+        if (stop < 1) attacker.AttackEnd = Math.Min(attacker.AttackEnd, attacker.AttackMarkerTick(stop));
 
         attacker.NextBlow = 0;
     }

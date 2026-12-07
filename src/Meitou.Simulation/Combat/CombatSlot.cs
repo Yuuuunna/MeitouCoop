@@ -3,7 +3,7 @@ namespace Meitou.Simulation.Combat;
 /// <summary>
 /// One character's combat state, small enough to copy by block: the target, the attack in progress, the reaction in progress, timers and counters.
 /// The <see cref="CombatSystem"/> keeps two arrays of these (the last tick's, which every phase reads, and the one being computed, where a phase
-/// writes only its own characters), like <see cref="CharacterTable"/>. Times are simulation ticks; progress is (now - start) / ticks.
+/// writes only its own characters), like <see cref="CharacterTable"/>. Times are simulation ticks.
 /// </summary>
 public struct CombatSlot
 {
@@ -70,9 +70,24 @@ public struct CombatSlot
     internal int ManualCancelledSequence;
 
     /// <summary>
-    /// The tick the attack started, its length in ticks, and the tick after which a new action may start.
+    /// The tick the attack started, its unstretched clip length in ticks, and the tick after which a new action may start.
     /// </summary>
     public int AttackStart, AttackTicks, AttackEnd;
+
+    /// <summary>
+    /// The optional stretch requested when a mod started this attack.
+    /// </summary>
+    internal SwingWindupTiming AttackWindup;
+
+    /// <summary>
+    /// Elapsed attack time in original clip ticks, accounting for any requested windup stretch.
+    /// </summary>
+    public readonly float AttackClipTicksAt(long tick) => AttackWindup.ClipTicks(tick - AttackStart);
+
+    /// <summary>
+    /// The actual simulation tick of a normalized attack marker, including any windup stretch.
+    /// </summary>
+    internal readonly int AttackMarkerTick(float progress) => AttackStart + AttackWindup.Offset((int)MathF.Ceiling(progress * AttackTicks));
 
     /// <summary>
     /// The blow (1 or 2) that arrives next, 0 when all have; the attack number (raised per attack, part of the roll keys).
@@ -316,6 +331,11 @@ public struct CombatSlot
         h.Add(AttackStart);
         h.Add(AttackTicks);
         h.Add(AttackEnd);
+        if (AttackTech >= 0 && AttackWindup.Extra > 0)
+        {
+            h.Add(AttackWindup.Original);
+            h.Add(AttackWindup.Extra);
+        }
         h.Add(NextBlow);
         h.Add(AttackSeq);
         h.Add(AttackFrom.X);

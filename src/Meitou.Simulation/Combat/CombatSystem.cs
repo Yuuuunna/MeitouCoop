@@ -309,7 +309,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     {
         var s = StateOf(id);
         if (s.AttackTech >= 0 && s.AttackTicks > 0)
-            return (_techniques[s.AttackTech], Math.Clamp((tick - s.AttackStart) / (float)s.AttackTicks, 0, 1), true);
+            return (_techniques[s.AttackTech], Math.Clamp(s.AttackClipTicksAt(tick) / s.AttackTicks, 0, 1), true);
 
         if (s.ReactTech >= 0 && s.ReactTicks > 0)
             return (_techniques[s.ReactTech], Math.Clamp((tick - s.ReactStart) / (float)s.ReactTicks, 0, 1), false);

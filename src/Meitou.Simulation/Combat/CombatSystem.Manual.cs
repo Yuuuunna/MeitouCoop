@@ -45,8 +45,17 @@ public sealed partial class CombatSystem
     /// Damage to that target counts as an unprovoked melee attack without starting an order.
     /// </summary>
     public bool StartManualSwing(World world, CharacterId actor, int techniqueIndex, float speedScale, int startBlow, bool replaceSwing,
-        CharacterId? exclusiveTarget)
+        CharacterId? exclusiveTarget) =>
+        StartManualSwing(world, actor, techniqueIndex, speedScale, startBlow, replaceSwing, exclusiveTarget, 0);
+
+    /// <summary>
+    /// Starts a manual swing with an optional minimum number of active windup ticks before its first executed blow.
+    /// It stretches only the windup; any held charge time is separate and later strike intervals are unchanged.
+    /// </summary>
+    public bool StartManualSwing(World world, CharacterId actor, int techniqueIndex, float speedScale, int startBlow, bool replaceSwing,
+        CharacterId? exclusiveTarget, int minimumWindupTicks)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(minimumWindupTicks);
         if (!CombatAttackFilters.IsAttack(_techniques, techniqueIndex) || !float.IsFinite(speedScale) || speedScale <= 0) return false;
         if (startBlow < 1 || startBlow > _techniques[techniqueIndex].Blows) return false;
 
@@ -66,7 +75,7 @@ public sealed partial class CombatSystem
         s.ManualSwing = true;
         s.ManualWindup = false;
         s.ManualSwingTarget = exclusiveTarget;
-        BeginSwing(world, actor.Slot, ref s, cold, techniqueIndex, (int)world.Tick, world.TickSeconds, speedScale, startBlow);
+        BeginSwing(world, actor.Slot, ref s, cold, techniqueIndex, (int)world.Tick, world.TickSeconds, speedScale, startBlow, minimumWindupTicks);
         return true;
     }
 
@@ -109,10 +118,14 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// The held pose in clip ticks, capped strictly before the blow.
+    /// The elapsed simulation ticks at the held pose, capped strictly before the blow.
     /// </summary>
-    internal int WindupTicks(in CombatSlot slot) =>
-        Math.Clamp(BlowTick(slot, _techniques[slot.AttackTech]) - slot.AttackStart - 1, 0, (int)(slot.AttackTicks * 0.15f));
+    internal int WindupTicks(in CombatSlot slot)
+    {
+        float strike = _techniques[slot.AttackTech].StrikeProgress(slot.NextBlow);
+        int pose = Math.Clamp((int)MathF.Ceiling(strike * slot.AttackTicks) - 1, 0, (int)(slot.AttackTicks * 0.15f));
+        return pose == 0 ? 0 : slot.AttackWindup.Offset(pose);
+    }
 
     /// <summary>
     /// Cancels an unfinished melee swing and permits a new action immediately.
@@ -350,7 +363,7 @@ public sealed partial class CombatSystem
     /// The tick a swing's next blow reaches its strike frame.
     /// </summary>
     static int BlowTick(in CombatSlot slot, CombatTechnique technique) =>
-        slot.AttackStart + (int)MathF.Ceiling(technique.StrikeProgress(slot.NextBlow) * slot.AttackTicks);
+        slot.AttackMarkerTick(technique.StrikeProgress(slot.NextBlow));
 
     /// <summary>
     /// Whether the defender is ready to choose a reaction.

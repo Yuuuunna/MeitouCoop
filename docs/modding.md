@@ -2797,6 +2797,9 @@ number. Its `replaceSwing` overload validates the next swing before retiring the
 The `exclusiveTarget` overload limits all blows of that swing to the supplied character identity. Range, line of sight and defence still apply;
 a departed or replaced character is not substituted. A damaging hit on that target uses the unprovoked attack's Assault and aggression rules and
 alerts the victim's squad through the normal combat alert. It starts no attack order and does not declare faction war.
+The `minimumWindupTicks` overload lets a mod guarantee a reaction window before the first executed blow, even when speed modifiers shorten it.
+Only the windup is stretched. Existing overloads pass zero; charge hold time and later strike intervals are unchanged, and AI swings never opt in.
+Use `CombatSlot.AttackClipTicksAt` for stretched clip progress; `AttackTicks` is the unstretched clip length.
 `SetManualSwingWindup` holds a started swing before its first strike. Releasing the hold continues from that pose. `CancelManualSwing` makes the actor ready immediately. `SetManualReaction` holds a block above the block threshold until cleared,
 interrupted or replaced; a dodge runs to its usual end. Active direct melee stance keeps the weapon drawn during either reaction.
 The native attack chooser asks `ICombatAttackFilter.Attack` in the parallel phase. The commit asks `ICombatOutcomeFilter.DecideOutcome`
