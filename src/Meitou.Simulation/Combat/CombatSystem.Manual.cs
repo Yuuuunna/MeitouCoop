@@ -80,6 +80,22 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
+    /// Sets recovery timing for a manually controlled actor, or restores native timing with null. Call in a serial phase.
+    /// </summary>
+    public void SetManualMeleeRecovery(World world, CharacterId actor, ManualMeleeRecovery? recovery)
+    {
+        RequireSerial(world);
+        if (recovery is { IsValid: false }) throw new ArgumentOutOfRangeException(nameof(recovery));
+        var table = world.Characters;
+        if (!table.TryResolveNext(actor, out int i)) return;
+
+        if (_read.Length <= i) GrowStateArrays(table.HighWater);
+        ref var slot = ref ManualSlots(world)[i];
+        if (slot.Generation != actor.Generation) slot = CombatSlot.Fresh(actor.Generation);
+        slot.ManualRecovery = recovery;
+    }
+
+    /// <summary>
     /// The native chooser's limb factor of a technique for the actor's current body: 1 sound, below 1 with a hurt limb, 0 ruled out.
     /// </summary>
     public float LimbFactor(World world, CharacterId actor, int techniqueIndex)

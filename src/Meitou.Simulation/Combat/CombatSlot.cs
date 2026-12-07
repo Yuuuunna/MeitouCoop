@@ -35,6 +35,11 @@ public struct CombatSlot
     internal bool ManualSwing;
 
     /// <summary>
+    /// Recovery timing for a fighter under manual control, or null for native timing.
+    /// </summary>
+    internal ManualMeleeRecovery? ManualRecovery;
+
+    /// <summary>
     /// The only character a scoped manual swing may hit, without changing the fighter's engagement target.
     /// </summary>
     public CharacterId? ManualSwingTarget { get; internal set; }
@@ -417,6 +422,11 @@ public struct CombatSlot
                 hash.Add(0x4D535754);
                 hash.Add(target);
             }
+        }
+        if (ManualRecovery is { } recovery)
+        {
+            hash.Add(0x4D524543);
+            recovery.Hash(ref hash);
         }
         if (ManualWindup && AttackTech >= 0) hash.Add(0x4D574E44);
         if (ManualReaction && ReactTech >= 0) hash.Add(0x4D524541);

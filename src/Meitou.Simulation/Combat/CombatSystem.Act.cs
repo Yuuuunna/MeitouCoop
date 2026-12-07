@@ -758,16 +758,28 @@ public sealed partial class CombatSystem
             bool ran = s.AttackEnd >= Math.Max(s.AttackStart + 1, s.AttackMarkerTick(finishProgress));
             s.AttackTech = -1;
             s.NextBlow = 0;
-            float pause = s.LastOutcome switch
-            {
-                BlowOutcome.Blocked => CombatTuning.BlockedPause,
-                BlowOutcome.Dodged => CombatTuning.DodgedPause,
-                BlowOutcome.Missed => CombatTuning.MissedPause,
-                _ => CombatTuning.HitPause,
-            };
-            s.ReadyTick = now + Math.Max(1, (int)MathF.Ceiling(pause / dt));
+            s.ReadyTick = now + SwingRecoveryTicks(s, s.LastOutcome, dt);
             if (ran) s.PauseUntil = s.ReadyTick;
+            else if (s.ManualSwing && s.ManualRecovery is not null) s.PauseUntil = 0;
         }
+    }
+
+    /// <summary>
+    /// The outcome's recovery after a swing, allowing zero ticks for a manual override.
+    /// </summary>
+    static int SwingRecoveryTicks(in CombatSlot s, BlowOutcome outcome, float dt)
+    {
+        if (s.ManualSwing && s.ManualRecovery is { } recovery)
+            return (int)MathF.Ceiling(recovery.After(outcome) / dt);
+
+        float pause = outcome switch
+        {
+            BlowOutcome.Blocked => CombatTuning.BlockedPause,
+            BlowOutcome.Dodged => CombatTuning.DodgedPause,
+            BlowOutcome.Missed => CombatTuning.MissedPause,
+            _ => CombatTuning.HitPause,
+        };
+        return Math.Max(1, (int)MathF.Ceiling(pause / dt));
     }
 
     /// <summary>

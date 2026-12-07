@@ -124,8 +124,7 @@ public sealed partial class CombatSystem
         if (outcome == BlowOutcome.Hit && !FiltersPass(world, a, d, seq, blow, aSlot, scoped, ref packet)) outcome = BlowOutcome.Missed;
 
         bool live = aSlot.AttackSeq == seq && aSlot.AttackTech >= 0;
-        if (live) aSlot.LastOutcome = outcome;
-        else if (aSlot.AttackSeq == seq) Pause(world, ref aSlot, outcome, now);
+        if (aSlot.AttackSeq == seq) UpdateSwingOutcome(world, ref aSlot, outcome, live, now);
 
         // A blow that lands or is blocked takes the defender off the attacker's list of fighters it lets close in (attackImpactCheck →
         // CombatClass::removeAttackerH on the attacker's own list, docs/game/combat.md "Attack slots and circling"): a defender fighting the attacker
@@ -632,7 +631,8 @@ public sealed partial class CombatSystem
         }
         else
         {
-            dSlot.ReadyTick = Math.Max(dSlot.ReadyTick, now + (int)MathF.Ceiling(CombatTuning.InterruptPause / world.TickSeconds));
+            float pause = dSlot.ManualRecovery?.Interrupted ?? CombatTuning.InterruptPause;
+            dSlot.ReadyTick = Math.Max(dSlot.ReadyTick, now + (int)MathF.Ceiling(pause / world.TickSeconds));
         }
     }
 
@@ -654,24 +654,22 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// The pause after a swing whose last blow was resolved after Act ended the swing (on the same tick): Act chose it from the blow before, so it is
-    /// chosen again from this outcome.
+    /// Records a live swing's outcome, or corrects its recovery when the blow resolves on the tick the swing ends in Act.
     /// </summary>
-    void Pause(World world, ref CombatSlot attacker, BlowOutcome outcome, int now)
+    static void UpdateSwingOutcome(World world, ref CombatSlot attacker, BlowOutcome outcome, bool live, int now)
     {
-        // the swing ended with no pause of its own
-        if (attacker.ReadyTick <= now) return;
-
-        float pause = outcome switch
+        bool manualRecovery = attacker.ManualSwing && attacker.ManualRecovery is not null;
+        // A blocked swing stopped at contact, even if the same blow also struck another target.
+        if (manualRecovery && attacker.LastOutcome == BlowOutcome.Blocked) outcome = BlowOutcome.Blocked;
+        if (!live)
         {
-            BlowOutcome.Blocked => CombatTuning.BlockedPause,
-            BlowOutcome.Dodged => CombatTuning.DodgedPause,
-            BlowOutcome.Missed => CombatTuning.MissedPause,
-            _ => CombatTuning.HitPause,
-        };
-        bool held = attacker.PauseUntil == attacker.ReadyTick;
-        attacker.ReadyTick = now + Math.Max(1, (int)MathF.Ceiling(pause / world.TickSeconds));
-        if (held) attacker.PauseUntil = attacker.ReadyTick;
+            // A natural end can initially have zero wait. A hit or perfect parry cancelling the swing is not a natural end.
+            if (manualRecovery ? attacker.CancelTick == now || attacker.AttackEnd > now : attacker.ReadyTick <= now) return;
+
+            bool held = attacker.PauseUntil == attacker.ReadyTick;
+            attacker.ReadyTick = now + SwingRecoveryTicks(attacker, outcome, world.TickSeconds);
+            if (held) attacker.PauseUntil = attacker.ReadyTick;
+        }
 
         attacker.LastOutcome = outcome;
     }

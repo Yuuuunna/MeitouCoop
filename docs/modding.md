@@ -2803,6 +2803,8 @@ A manual swing may request a higher per-swing minimum. Only the windup is stretc
 Use `CombatSlot.AttackClipTicksAt` for stretched clip progress; `AttackTicks` is the unstretched clip length.
 `SetManualSwingWindup` holds a started swing before its first strike. Releasing the hold continues from that pose. `CancelManualSwing` makes the actor ready immediately. `SetManualReaction` holds a block above the block threshold until cleared,
 interrupted or replaced; a dodge runs to its usual end. Active direct melee stance keeps the weapon drawn during either reaction.
+`SetManualMeleeRecovery` overrides an actor's manual swing cooldown by outcome and the interruption wait for a hit without a stumble clip.
+Durations are in seconds; zero adds no wait. Pass `null` when releasing the actor to restore native timing. Stumble clips and `TriggerStagger` retain their stun.
 The native attack chooser asks `ICombatAttackFilter.Attack` in the parallel phase. The commit asks `ICombatOutcomeFilter.DecideOutcome`
 in order and settles the resulting outcome in the regular combat pipeline.
 A faulty outcome hook is disabled and its fault is hashed. `TriggerStagger` runs the hit reaction. `SetInitiativeWaitCap(null)` restores
