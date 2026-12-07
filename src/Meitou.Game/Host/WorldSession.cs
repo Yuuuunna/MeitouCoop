@@ -424,15 +424,16 @@ public sealed partial class WorldSession : IDisposable, IClientSession
     }
 
     /// <summary>
-    /// Waits for the ticks <see cref = "BeginTickAhead"/> started (rethrowing what they threw); they then wait to fall due.
+    /// Waits for the ticks <see cref = "BeginTickAhead"/> started (rethrowing what they threw); returns whether a running batch was waited on.
     /// </summary>
-    public void EndTickAhead()
+    public bool EndTickAhead()
     {
         if (!_running)
-            return;
+            return false;
         _running = false;
         _aheadMs = _runner!.Wait(); // one batch a frame at most: the last one, whether or not the profiler took the one before
         Measure(_aheadMs / _aheadTicks);
+        return true;
     }
 
     /// <summary>

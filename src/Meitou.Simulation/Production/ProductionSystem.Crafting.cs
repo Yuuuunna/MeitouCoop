@@ -1207,11 +1207,33 @@ public sealed partial class ProductionSystem
     bool NaturalSourceAvailable(World world, BuildSite site)
     {
         if (_nodes is null) return !world.Players.RequiresExplicitControl;
-        var at = site.Position;
-        if (_nodes.Near(0, at.X, at.Z, 1).FirstOrDefault(n => NaturalId(n.Record, n.Position) == site.Id) is not { Record.Length: > 0 } rock)
-            return false;
-        _naturalBounds[site.Id] = new RockBounds(rock.Centre ?? rock.Position, rock.Radius, rock.Shape?.Footprint(rock.Transform));
-        return true;
+        if (_nodes is FoliageResourceNodes foliage) return FoliageSourceAvailable(foliage, site);
+        return GenericSourceAvailable(_nodes, site);
+    }
+
+    bool FoliageSourceAvailable(FoliageResourceNodes foliage, BuildSite site)
+    {
+        int revision = foliage.CurrentRevision();
+        if (_naturalAvailability.TryGetValue(site.Id, out var cached) && cached.Revision == revision)
+            return cached.Available;
+
+        bool found = foliage.TryFind(site.Record, site.Position, out var rock, out revision);
+        if (found) SetNaturalBounds(site.Id, in rock);
+        _naturalAvailability[site.Id] = (revision, found);
+        return found;
+    }
+
+    bool GenericSourceAvailable(IResourceNodes nodes, BuildSite site)
+    {
+        var near = nodes.Near(0, site.Position.X, site.Position.Z, 1);
+        for (int i = 0; i < near.Count; i++)
+        {
+            var rock = near[i];
+            if (rock.Record.Length == 0 || rock.Record != site.Record || rock.Position != site.Position) continue;
+            SetNaturalBounds(site.Id, in rock);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>

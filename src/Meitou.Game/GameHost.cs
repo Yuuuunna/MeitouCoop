@@ -1651,7 +1651,8 @@ sealed partial class GameHost(
         }
         finally
         {
-            if (Session is WorldSession local) local.EndTickAhead();
+            if (Session is WorldSession local && local.EndTickAhead())
+                Rendering.Profiling.StageClock.Lap(Rendering.Profiling.StageClock.Sim, "tick-ahead wait", gpuTimestamp: false);
         }
 
         if (TickAhead) NoteAheadTick();

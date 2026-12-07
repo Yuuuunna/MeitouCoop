@@ -313,11 +313,12 @@ public partial class ProductionTests
         /// Creates machines on town 1 so power fixtures use a shared grid; town 0 models furniture without a player outpost.
         /// </summary>
         public Rig(GameDatabase db, GameConstants constants, string[] records, int threads = 1, bool snapshots = false, int town = 1,
-            PopulationData? population = null, float spacing = 30, ITickSystem? beforeProduction = null, ITickSystem[]? extra = null)
+            PopulationData? population = null, float spacing = 30, ITickSystem? beforeProduction = null, ITickSystem[]? extra = null,
+            IResourceNodes? nodes = null)
         {
             Items = new ItemFactory(db, constants);
             var walk = new OpenGroundWalkability(SyntheticTown.Ground);
-            Production = new ProductionSystem(db, constants, BodyOptions.Default, Items, null);
+            Production = new ProductionSystem(db, constants, BodyOptions.Default, Items, null, nodes: nodes);
             var systems = new List<ITickSystem> { new PlayerSystem(), new MovementSystem(new PathService(walk, true)) };
             if (beforeProduction is not null) systems.Add(beforeProduction);
             systems.Add(Production);
@@ -2627,6 +2628,115 @@ public partial class ProductionTests
         Assert.Equal(1 + 2f / 48, dry.Farm!.Growth, 4);
         Assert.Equal(0.0395f, dry.Farm.Death, 4);
         Assert.Equal(0, dry.Inputs[0].Level);
+    }
+
+    sealed class MutableNodes(ResourceNode? initial) : IResourceNodes
+    {
+        public ResourceNode? Current { get; set; } = initial;
+
+        public IReadOnlyList<ResourceNode> Near(int resource, float x, float z, float range) =>
+            Current is { } n && (resource == 0 || n.Resource == resource)
+            && Vector2.Distance(new(n.Position.X, n.Position.Z), new(x, z)) <= range
+                ? [n]
+                : [];
+    }
+
+    /// <summary>
+    /// Repeated lookups of the same natural rock reuse its cached <see cref="RockShape"/> footprint instead of recomputing it, while still
+    /// invalidating when the node disappears or reappears with a new transform.
+    /// </summary>
+    [Fact]
+    public void Natural_rock_reuses_cached_footprint_across_ticks_and_updates_on_change()
+    {
+        var db = Database();
+        var rockFn = Rec("89-t", FcsRecordType.BuildingFunctionality, "Rock Mine");
+        rockFn.Ints["function"] = MachineData.MineFunction;
+        rockFn.Ints["world resource mining"] = ResourceField.IronResource;
+        rockFn.References["produces"] = [new FcsReference(Crop, 10, 0, 0)];
+        var rockRecord = Rec("90-t", FcsRecordType.Building, "Test Rock");
+        rockRecord.Bools["is foliage"] = true;
+        rockRecord.References["functionality"] = [new FcsReference("89-t", 0, 0, 0)];
+        var file = new FcsFile();
+        file.Records.AddRange([rockFn, rockRecord]);
+        db.Apply(file, "rock.mod");
+
+        var corners = new Vector3[300];
+        for (int i = 0; i < corners.Length; i++)
+        {
+            float a = i * (MathF.Tau / corners.Length);
+            corners[i] = new Vector3(MathF.Cos(a) * 5f, 0, MathF.Sin(a) * 5f);
+        }
+        var shape = new RockShape(corners, new(-5, 0, -5), new(5, 0, 5));
+        var rockPos = At + new Vector3(0, 0, 20);
+        var node = new ResourceNode(rockPos, ResourceField.IronResource, 25, "90-t", Centre: rockPos, Shape: shape,
+            Transform: Matrix4x4.CreateTranslation(rockPos));
+        var nodes = new MutableNodes(node);
+        using var rig = new Rig(db, Constants, [Well], nodes: nodes);
+        string rock = ProductionSystem.NaturalId("90-t", rockPos);
+
+        // Warm up once, then verify repeated calls do not rebuild the 300-corner convex hull.
+        Assert.Equal(-1, rig.Production.RichnessOf(rig.World, rock)!.Value.Owner);
+        long beforeBytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++)
+            _ = rig.Production.RichnessOf(rig.World, rock);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - beforeBytes;
+        Assert.InRange(allocated, 0, 64 * 1024);
+
+        var worker = rig.Add(0, StatsEnumerated.Labouring, Unit);
+        rig.World.Commands.Enqueue(new OperateOrder([worker], rock) { Tick = rig.World.Tick });
+        for (int t = 0; t < 300 && rig.World.Characters.Cold(worker.Slot)!.Operating == false; t++) rig.World.RunTick();
+        Assert.Equal(PlayerFaction, rig.Production.RichnessOf(rig.World, rock)!.Value.Owner);
+
+        // Removing the backing node suspends natural availability; restoring with an updated transform recovers it.
+        nodes.Current = null;
+        rig.World.RunTick();
+        Assert.Equal(-1, rig.Production.RichnessOf(rig.World, rock)!.Value.Owner);
+
+        nodes.Current = node with { Transform = Matrix4x4.CreateScale(2f) * Matrix4x4.CreateTranslation(rockPos) };
+        rig.World.RunTick();
+        Assert.Equal(PlayerFaction, rig.Production.RichnessOf(rig.World, rock)!.Value.Owner);
+    }
+
+    /// <summary>
+    /// <see cref="FoliageResourceNodes.TryFind"/> locates an installed rock without allocating and invalidates its revision when player towns
+    /// suppress the zone or foliage ownership changes.
+    /// </summary>
+    [Fact, Slow]
+    public void FoliageResourceNodes_TryFind_tracks_revision_and_invalidates_on_town_or_ownership_change()
+    {
+        var db = InstallData.BaseGame;
+        Assert.SkipWhen(db is null || InstallData.Levels is null, "Kenshi install not found");
+
+        var foliageWorld = new FoliageWorld(InstallData.Install!, db!, InstallData.Levels!);
+        using var nodes = new FoliageResourceNodes(foliageWorld, db!);
+        Assert.False(foliageWorld.RefreshOwnership());
+        Assert.False(foliageWorld.RefreshOwnership());
+
+        var (x, z) = WorldLayout.ZoneOrigin(new ZoneCoordinate(32, 32));
+        var rocks = nodes.Near(ResourceField.IronResource, (float)x + WorldLayout.ZoneSize / 2f, (float)z + WorldLayout.ZoneSize / 2f,
+            WorldLayout.ZoneSize / 2f);
+        Assert.NotEmpty(rocks);
+
+        var target = rocks[0];
+        int rev1 = nodes.CurrentRevision();
+        int rev2 = nodes.CurrentRevision();
+        Assert.Equal(rev1, rev2);
+
+        Assert.True(nodes.TryFind(target.Record, target.Position, out var found, out int findRev));
+        Assert.Equal(rev1, findRev);
+        Assert.Equal(target.Position, found.Position);
+        Assert.Equal(target.Record, found.Record);
+
+        long beforeBytes = GC.GetAllocatedBytesForCurrentThread();
+        bool stillThere = nodes.TryFind(target.Record, target.Position, out _, out _);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - beforeBytes;
+        Assert.True(stillThere);
+        Assert.InRange(allocated, 0, 256);
+
+        nodes.SetPlayerTowns([new FoliageTown(new(target.Position.X, target.Position.Z), 500, false)]);
+        int rev3 = nodes.CurrentRevision();
+        Assert.True(rev3 > rev1);
+        Assert.False(nodes.TryFind(target.Record, target.Position, out _, out _));
     }
 
     #endregion

@@ -66,12 +66,21 @@ public sealed partial class ProductionSystem
     /// A rock site's centre and bounds radius from the host's rock source, with its mesh's footprint as the instance places it
     /// (<see cref="RockShape.Footprint"/>) when the source has the mesh: an operator at the footprint has reached the rock (<see cref="RockReach"/>).
     /// </summary>
-    readonly record struct RockBounds(Vector3 Centre, float Radius, Vector2[]? Footprint)
+    readonly record struct RockBounds(Vector3 Centre, float Radius, Vector2[]? Footprint, RockShape? Shape = null, Matrix4x4 Transform = default)
     {
         /// <summary>
         /// The rock's centre on the ground plane (X, Z).
         /// </summary>
         public Vector2 Flat => new(Centre.X, Centre.Z);
+
+        /// <summary>
+        /// Whether <paramref name="rock"/> keeps these bounds unchanged so its mesh footprint can be reused.
+        /// </summary>
+        public bool Matches(in ResourceNode rock) =>
+            (rock.Centre ?? rock.Position) == Centre
+            && rock.Radius == Radius
+            && ReferenceEquals(rock.Shape, Shape)
+            && rock.Transform == Transform;
 
         /// <summary>
         /// The X/Z gap from <paramref name="from"/> to the rock: to its footprint, else to its bounds circle. The footprint, not the bounds box: a
@@ -89,6 +98,20 @@ public sealed partial class ProductionSystem
     /// The rocks' bounds by site id, from the host's rock source.
     /// </summary>
     readonly Dictionary<string, RockBounds> _naturalBounds = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Cached per-revision rock presence from <see cref="FoliageResourceNodes"/> so repeated <see cref="Natural"/> lookups avoid zone scans.
+    /// </summary>
+    readonly Dictionary<string, (int Revision, bool Available)> _naturalAvailability = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Updates <see cref="_naturalBounds"/> for <paramref name="id"/> when the rock is new or its bounds changed.
+    /// </summary>
+    void SetNaturalBounds(string id, in ResourceNode rock)
+    {
+        if (_naturalBounds.TryGetValue(id, out var known) && known.Matches(in rock)) return;
+        _naturalBounds[id] = new RockBounds(rock.Centre ?? rock.Position, rock.Radius, rock.Shape?.Footprint(rock.Transform), rock.Shape, rock.Transform);
+    }
 
     /// <summary>
     /// The site id of the rock of BUILDING <paramref name="record"/> at <paramref name="at"/>.
@@ -181,28 +204,6 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
-    /// The rock a natural id names (<see cref="ParseNatural"/>); with a rock source, one of that BUILDING must stand within a unit of the position.
-    /// A rock restored from a save (<see cref="RestoreRock"/>) keeps its owner and town.
-    /// </summary>
-    BuildSite? Natural(string id)
-    {
-        if (!IsNatural(id)) return null;
-        if (_naturalSites.TryGetValue(id, out var known)) return known;
-        if (ParseNatural(id) is not { } site) return _naturalSites[id] = null;
-
-        // No rock there is not remembered: the host's rock source may not have placed that zone yet.
-        if (_nodes is not null)
-        {
-            var at = site.Position;
-            if (_nodes.Near(0, at.X, at.Z, 1).FirstOrDefault(n => n.Record == site.Record) is not { Record.Length: > 0 } rock) return null;
-            _naturalBounds[id] = new RockBounds(rock.Centre ?? rock.Position, rock.Radius, rock.Shape?.Footprint(rock.Transform));
-        }
-
-        if (_restoredRocks.Remove(id, out var restored)) site = restored;
-        return _naturalSites[id] = site;
-    }
-
-    /// <summary>
     /// The site a natural id describes, whether or not a rock stands there yet: a BUILDING whose machine is operable, whatever its <c>world
     /// resource mining</c> (0: yield 1). The placer makes the rock building natural (+0xc0) whether or not it has <c>is foliage</c> (<b>Verified</b>,
     /// <c>FUN_1406d2410</c> passes the factory <c>FUN_14057cc70</c> the flag that sets it). Owned by no faction (-1: the original's <c>nofac</c> of
@@ -241,6 +242,7 @@ public sealed partial class ProductionSystem
 
         _restoredRocks[id] = site;
         _naturalSites.Remove(id);
+        _naturalAvailability.Remove(id);
 
         world.Machines.Add(m);
         return m;

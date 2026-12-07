@@ -377,7 +377,12 @@ public sealed class FoliageWorld : IDisposable
     public bool RefreshOwnership()
     {
         var next = _source.FoliageOwnership;
-        if (Ownership.SetEquals(next)) return false;
+        if (ReferenceEquals(Ownership, next)) return false;
+        if (Ownership.SetEquals(next))
+        {
+            Ownership = next;
+            return false;
+        }
 
         Ownership = next;
         _towns.Clear();

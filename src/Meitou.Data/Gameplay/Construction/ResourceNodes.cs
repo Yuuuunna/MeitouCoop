@@ -226,6 +226,11 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
     TerrainPatches _placedOn = TerrainPatches.Empty;
 
     /// <summary>
+    /// Incremented whenever cached resource zones are invalidated. Under <see cref="_gate"/>.
+    /// </summary>
+    int _revision = 1;
+
+    /// <summary>
     /// Each rock BUILDING's resource, function and operability by string id (<see cref="What"/>), cached.
     /// </summary>
     readonly Dictionary<string, (int Resource, int Function, bool Operable)> _machines = new(StringComparer.Ordinal);
@@ -246,6 +251,7 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
 
             world.ExtraTowns = towns.ToArray();
             _zones.Clear();
+            _revision++;
         }
     }
 
@@ -275,28 +281,113 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
         return _meshBounds[meshPath] = ((shape.Min + shape.Max) / 2, Math.Max(size.X, Math.Max(size.Y, size.Z)) / 2, shape);
     }
 
+    /// <summary>
+    /// Refreshes cached resource inputs and returns the current invalidation revision.
+    /// </summary>
+    public int CurrentRevision()
+    {
+        lock (_gate)
+        {
+            Refresh();
+            return _revision;
+        }
+    }
+
+    /// <summary>
+    /// Finds the rock of <paramref name="record"/> at <paramref name="position"/> without allocating, returning the refreshed revision.
+    /// </summary>
+    public bool TryFind(string record, Vector3 position, out ResourceNode found, out int revision)
+    {
+        if (record.Length == 0)
+        {
+            found = default;
+            revision = CurrentRevision();
+            return false;
+        }
+        lock (_gate)
+        {
+            Refresh();
+            revision = _revision;
+            return TryFindUnlocked(record, position, out found);
+        }
+    }
+
     /// <inheritdoc/>
     public IReadOnlyList<ResourceNode> Near(int resource, float x, float z, float range)
     {
         var found = new List<ResourceNode>();
         lock (_gate)
         {
-            if (world.RefreshOwnership() || _levelRevision != world.LevelRevision)
-            {
-                _zones.Clear();
-                _levelRevision = world.LevelRevision;
-            }
-            UseTerrain(world.Terrain?.Current ?? TerrainPatches.Empty);
-            var first = WorldLayout.ZoneOf(x - range, z - range);
-            var last = WorldLayout.ZoneOf(x + range, z + range);
-            for (int zx = first.X; zx <= last.X; zx++)
-                for (int zy = first.Y; zy <= last.Y; zy++)
-                    foreach (var node in Zone(new ZoneCoordinate(zx, zy)))
-                        if ((resource == 0 || node.Resource == resource) && Vector2.DistanceSquared(new(node.Position.X, node.Position.Z), new(x, z)) <= range * range)
-                            found.Add(node);
+            Refresh();
+            CollectNear(resource, x, z, range, found);
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// Invalidates cached zones when ownership, level edits, or terrain patches have changed. Under <see cref="_gate"/>.
+    /// </summary>
+    void Refresh()
+    {
+        if (world.RefreshOwnership() || _levelRevision != world.LevelRevision)
+        {
+            _zones.Clear();
+            _levelRevision = world.LevelRevision;
+            _revision++;
+        }
+        UseTerrain(world.Terrain?.Current ?? TerrainPatches.Empty);
+    }
+
+    bool TryFindUnlocked(string record, Vector3 position, out ResourceNode found)
+    {
+        var first = WorldLayout.ZoneOf(position.X - 1, position.Z - 1);
+        var last = WorldLayout.ZoneOf(position.X + 1, position.Z + 1);
+        for (int zx = first.X; zx <= last.X; zx++)
+            for (int zy = first.Y; zy <= last.Y; zy++)
+                if (TryFindInZone(new ZoneCoordinate(zx, zy), record, position, out found))
+                    return true;
+
+        found = default;
+        return false;
+    }
+
+    bool TryFindInZone(ZoneCoordinate zone, string record, Vector3 position, out ResourceNode found)
+    {
+        var nodes = Zone(zone);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var node = nodes[i];
+            if (node.Record == record && node.Position == position)
+            {
+                found = node;
+                return true;
+            }
+        }
+        found = default;
+        return false;
+    }
+
+    void CollectNear(int resource, float x, float z, float range, List<ResourceNode> found)
+    {
+        var first = WorldLayout.ZoneOf(x - range, z - range);
+        var last = WorldLayout.ZoneOf(x + range, z + range);
+        float rangeSq = range * range;
+        var center = new Vector2(x, z);
+        for (int zx = first.X; zx <= last.X; zx++)
+            for (int zy = first.Y; zy <= last.Y; zy++)
+                CollectZone(new ZoneCoordinate(zx, zy), resource, center, rangeSq, found);
+    }
+
+    void CollectZone(ZoneCoordinate zone, int resource, Vector2 center, float rangeSq, List<ResourceNode> found)
+    {
+        var nodes = Zone(zone);
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var node = nodes[i];
+            if ((resource == 0 || node.Resource == resource) && Vector2.DistanceSquared(new(node.Position.X, node.Position.Z), center) <= rangeSq)
+                found.Add(node);
+        }
     }
 
     /// <summary>
@@ -308,16 +399,17 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
         if (ReferenceEquals(patches, _placedOn)) return;
 
         foreach (var (column0, row0, column1, row1) in patches.ChangedSince(_placedOn))
-        {
-            var first = ZoneOfSample(column0 - 2, row0 - 2);
-            var last = ZoneOfSample(column1, row1);
-            for (int zx = first.X; zx <= last.X; zx++)
-            {
-                for (int zy = first.Y; zy <= last.Y; zy++) _zones.Remove(new ZoneCoordinate(zx, zy));
-            }
-        }
+            DropZones(ZoneOfSample(column0 - 2, row0 - 2), ZoneOfSample(column1, row1));
 
         _placedOn = patches;
+        _revision++;
+    }
+
+    void DropZones(ZoneCoordinate first, ZoneCoordinate last)
+    {
+        for (int zx = first.X; zx <= last.X; zx++)
+            for (int zy = first.Y; zy <= last.Y; zy++)
+                _zones.Remove(new ZoneCoordinate(zx, zy));
     }
 
     /// <summary>
