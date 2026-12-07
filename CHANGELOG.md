@@ -6,6 +6,7 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 ## Unreleased
 
 - Coop: use the launcher’s account to join. Server accounts stay available when switching to a different world save.
+- Coop: restarting or switching computers no longer blocks left-click inventory drags because of an older local clock.
 
 ## v0.26.3
 

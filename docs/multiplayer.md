@@ -687,7 +687,8 @@ authorization still need integration.
 source/destination inventory revisions and shop/loot/container/site sessions. Regranting control cannot revive
 old custody. Refused payment never transfers goods; cancellation returns custody without refunding an
 uncommitted payment. Missing/replaced sources recover items onto the ground. Disconnect/replacement closes
-personal interactions; checkpoint capture returns every player's held items before saving.
+personal interactions; checkpoint capture returns every player's held items before saving. New drag commands advance
+from the published or pending held serial, independently of the client's clock.
 
 Loot inventories publish only while the recipient's original actor grant/session remains valid. Medical,
 carrying and facility work rechecks authority during execution; sharing medicine requires the same controller.

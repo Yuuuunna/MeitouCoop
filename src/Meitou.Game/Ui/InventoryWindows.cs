@@ -34,9 +34,14 @@ sealed class InventoryWindows(PlayerInterface player)
     Vector2 _heldGrab;
 
     /// <summary>
-    /// The serial of the held command the world has not applied yet (0: none), when it was sent, and the last serial used.
+    /// The serial of the held command awaiting confirmation (0: none), and its send timestamp.
     /// </summary>
-    internal long HeldSerial, HeldSentAt, HeldCounter;
+    internal long HeldSerial, HeldSentAt;
+
+    /// <summary>
+    /// The last serial sent by this interface, including requests the authority refused.
+    /// </summary>
+    long _heldCounter;
 
     /// <summary>
     /// Where the press that lifted the held item was, while the button is down (null otherwise).
@@ -461,8 +466,8 @@ sealed class InventoryWindows(PlayerInterface player)
             ContainerSessionId = machine?.ContainerSessionId ?? snapshot.Machines.FirstOrDefault(m => m.Site == Held?.From.Site)?.ContainerSessionId ?? 0,
             SiteRevision = machine?.SiteRevision ?? 0
         };
-        HeldCounter = Math.Max(HeldCounter + 1, Stopwatch.GetTimestamp());
-        HeldSerial = HeldCounter;
+        // The server retains the player's last applied serial across reconnects; local clocks are not comparable.
+        HeldSerial = _heldCounter = checked(Math.Max(_heldCounter, expected) + 1);
         HeldSentAt = Stopwatch.GetTimestamp();
         player.Say(command with { Serial = HeldSerial });
     }
