@@ -311,6 +311,11 @@ public sealed partial class ModFrame
     public bool MouseReleased(MouseButton button) => _host.RealInput.WasReleased(button);
 
     /// <summary>
+    /// Latest press of this physical binding since the previous rendered frame, in strictly ordered Stopwatch ticks; zero if absent.
+    /// </summary>
+    public long PressTimestamp(Binding binding) => _host.RealInput.PressTimestamp(binding);
+
+    /// <summary>
     /// Requests relative mouse mode until unlocked or a blocking interface takes the pointer.
     /// </summary>
     public void SetPointerLock(bool locked, bool hideCursor = true, bool suppressWorldClicks = true) =>

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 
 namespace Meitou.Game.Host.Input;
@@ -41,6 +42,10 @@ public sealed class TickInput
     /// Each mouse button went up since the previous tick.
     /// </summary>
     internal readonly bool[] ButtonReleased = new bool[ButtonCount];
+    /// <summary>
+    /// Timestamp of the latest down edge for each key or button in this sample, zero when absent.
+    /// </summary>
+    internal readonly long[] KeyPressStamps = new long[KeyCount], ButtonPressStamps = new long[ButtonCount];
 
     /// <summary>
     /// Mouse movement in pixels since the previous tick (x right, y down).
@@ -94,6 +99,11 @@ public sealed class TickInput
     public bool WasReleased(Binding b) => b.IsMouse ? WasReleased(b.Button) : WasReleased(b.Key);
 
     /// <summary>
+    /// Latest press in this sample, in Stopwatch ticks and strictly ordered across bindings; zero if not pressed.
+    /// </summary>
+    public long PressTimestamp(Binding b) => b.IsMouse ? ButtonPressStamps[(int)b.Button] : KeyPressStamps[(int)b.Key];
+
+    /// <summary>
     /// An empty input (nothing down, nothing moved): for ticks driven without a host.
     /// </summary>
     public static TickInput None { get; } = new();
@@ -132,6 +142,16 @@ public sealed class InputState
     Vector2 _mousePosition;
 
     /// <summary>
+    /// Breaks ties between input events recorded on the same clock tick.
+    /// </summary>
+    long _pressStamp;
+
+    /// <summary>
+    /// Orders all down edges by arrival and retains their monotonic time.
+    /// </summary>
+    long StampPress() => _pressStamp = Math.Max(_pressStamp + 1, Stopwatch.GetTimestamp());
+
+    /// <summary>
     /// A key went down or up; a repeated report of the same state (OS key repeat) is no edge.
     /// </summary>
     public void SetKey(Key key, bool down)
@@ -140,6 +160,7 @@ public sealed class InputState
         if (_keyHeld[i] == down) return;
         _keyHeld[i] = down;
         (down ? _pending.KeyPressed : _pending.KeyReleased)[i] = true;
+        if (down) _pending.KeyPressStamps[i] = StampPress();
     }
 
     /// <summary>
@@ -151,6 +172,7 @@ public sealed class InputState
         if (_buttonHeld[i] == down) return;
         _buttonHeld[i] = down;
         (down ? _pending.ButtonPressed : _pending.ButtonReleased)[i] = true;
+        if (down) _pending.ButtonPressStamps[i] = StampPress();
     }
 
     /// <summary>
@@ -204,6 +226,8 @@ public sealed class InputState
         TransferEdges(_pending.KeyReleased, frame.KeyReleased);
         TransferEdges(_pending.ButtonPressed, frame.ButtonPressed);
         TransferEdges(_pending.ButtonReleased, frame.ButtonReleased);
+        TransferEdges(_pending.KeyPressStamps, frame.KeyPressStamps);
+        TransferEdges(_pending.ButtonPressStamps, frame.ButtonPressStamps);
 
         (frame.MouseDelta, frame.Wheel, frame.MousePosition) = (_pending.MouseDelta, _pending.Wheel, _mousePosition);
         (_pending.MouseDelta, _pending.Wheel) = (Vector2.Zero, 0);
@@ -212,7 +236,7 @@ public sealed class InputState
     /// <summary>
     /// Transfers and clears an accumulated set of input edges.
     /// </summary>
-    static void TransferEdges(bool[] pending, bool[] frame)
+    static void TransferEdges<T>(T[] pending, T[] frame)
     {
         pending.CopyTo(frame, 0);
         Array.Clear(pending);

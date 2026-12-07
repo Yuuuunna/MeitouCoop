@@ -2816,7 +2816,8 @@ run in serial world phases.
 `ModContext.IsClientHost` is true in a graphical host and false on the dedicated server. `SettingAttribute.ClientLocal` settings are
 editable on the Mods page in a remote session, and read and write `meitou.user.json`. They retain their defaults on headless hosts.
 
-`ModFrame` exposes real-time key and button state, edges, relative mouse movement, scroll and a monotonic clock. A blocking window or
+`ModFrame` exposes real-time key and button state, edges, relative mouse movement, scroll and a monotonic clock. `PressTimestamp(Binding)`
+returns the latest press since the previous rendered frame in ordered Stopwatch ticks, or zero if absent. A blocking window or
 focus loss releases mod pointer capture. Taking pointer lock with `suppressWorldClicks` cancels held ground movement and pending context clicks.
 `WorldInputBlocked` reports when the host owns world input. `IsRemoteSession` and
 `PendingCommands` allow client input producers to respect the remote queue. `CanControlCharacter` reads the presented session's control grant. Camera and floor overrides persist in the current world until cleared. Camera angles and
