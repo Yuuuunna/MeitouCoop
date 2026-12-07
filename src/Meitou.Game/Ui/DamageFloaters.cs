@@ -38,6 +38,12 @@ sealed class DamageFloaters(PlayerInterface player)
         /// The large floater font (a shopper's price passes font 2, <c>Kenshi_FloaterFont_Large</c>), whatever <see cref="Mode"/> says.
         /// </summary>
         public bool Large { get; init; }
+
+        /// <summary>
+        /// Whether to place character status text a line above the damage number lane.
+        /// </summary>
+        public bool StatusLine { get; init; }
+
         /// <summary>
         /// The anchor's last position (the character's as drawn).
         /// </summary>
@@ -79,7 +85,11 @@ sealed class DamageFloaters(PlayerInterface player)
 
             // A machine label starts at its own point.
             float height = f.Kind == FloaterKind.Label ? 0 : FloaterHeight;
-            var live = new Live(f.Target, text, FloaterText.Colour(f), FontMode(f.Kind), height) { Large = f.Kind == FloaterKind.Price };
+            var live = new Live(f.Target, text, FloaterText.Colour(f), FontMode(f.Kind), height)
+            {
+                Large = f.Kind == FloaterKind.Price,
+                StatusLine = f.Kind == FloaterKind.Text,
+            };
             live.Last = f.Kind == FloaterKind.Building ? Jittered(f.Position) : f.Position;
             Floaters.Add(live);
         }
@@ -129,7 +139,7 @@ sealed class DamageFloaters(PlayerInterface player)
     /// The floaters as the original draws them (<c>FUN_1406ea9f0</c>, <b>Verified</b>): a plain MyGUI text box (the <c>Kenshi_TextboxStandardText</c>
     /// template: no shadow) in <c>Kenshi_FloaterFont_Medium</c> for Simple info, <c>Kenshi_FloaterFont_Small</c> for Full info, its top left at the
     /// screen point of the rising anchor, sized to the text plus 20 pixels at the UI scale. Blows landing together print over each other, as in the
-    /// original.
+    /// original. Meitou places character status text one line above that point so it and a simultaneous damage number are both readable.
     /// </summary>
     internal void AddFloaters(List<UiControl> controls)
     {
@@ -149,7 +159,8 @@ sealed class DamageFloaters(PlayerInterface player)
                 ["FontName"] = FontName(l),
                 ["TextAlign"] = "Left Top",
             };
-            controls.Add(new($"floater-{n++}", "TextBox", new(at.X, at.Y, 600 * scale, 40 * scale), l.Text, "", "", true, properties,
+            float y = l.StatusLine ? at.Y - 22 * scale : at.Y;
+            controls.Add(new($"floater-{n++}", "TextBox", new(at.X, y, 600 * scale, 40 * scale), l.Text, "", "", true, properties,
                 Vector4.Zero, l.Colour with { W = l.Colour.W * alpha }, Pickable: false));
         }
     }

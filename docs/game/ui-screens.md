@@ -1762,9 +1762,10 @@ Full info "separate numbers for each damage type". Built at the end of `MedicalS
   A shopper's purchase is another (**Verified**, `FUN_1409a14b0`, the call's arguments read by disassembly): `c.{1,num}` with the unit's price over the shopper, 15 units
   up, colour (1, 1, 0.6) at alpha 0.9, font 2 (`Kenshi_FloaterFont_Large`), speed 1 (4/s), only while the GUI's shown flag is set ([economy](economy.md)).
 
-Meitou (`PlayerInterface.AddFloaters`): text, font, motion and fade as above; colour: red when a player's character is hit, green when one lands the
-blow, else grey. No healing floater, as in the original. The shopper's price is `FloaterKind.Price` (`NpcTrade.Buy`). Floaters are drawn with the interface,
-so one queued while it is hidden shows when it is shown again.
+Meitou (`DamageFloaters.AddFloaters`): text, font, motion and fade as above; colour: red when a player's character is hit, green when one lands the
+blow, else grey. Character status text (`FloaterKind.Text`) draws a UI-scaled line above hit numbers so both remain readable. No healing floater, as in
+the original. The shopper's price is `FloaterKind.Price` (`NpcTrade.Buy`). Floaters are drawn with the interface, so one queued while it is hidden shows
+when it is shown again.
 
 **Layer** (**Verified**, the install's `core_layer.xml`): floaters and speech bubbles are on `Dialog`, above `Wallpaper`, `Back` (name tags, task bars) and
 `Overlapped` but below `Middle` (the HUD, `Kenshi_MainPanel`) and every later layer, so under the HUD and all windows, the map included. The option `floaters` gates

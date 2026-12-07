@@ -9,6 +9,7 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 - Coop: restarting or switching computers no longer blocks left-click inventory drags because of an older local clock.
 - Code mods: camera overrides can keep the native strategy camera aligned for a handoff without snapping to the old view.
 - Code mods: directed manual attacks count as unprovoked attacks when they damage their target, alerting the victim's squad.
+- Character status floaters appear one line above damage numbers so both remain readable.
 
 ## v0.26.3
 
