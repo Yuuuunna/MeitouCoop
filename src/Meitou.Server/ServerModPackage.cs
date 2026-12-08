@@ -22,6 +22,16 @@ public sealed class ServerModPackage : IDisposable
     readonly byte[] _descriptor;
 
     /// <summary>
+    /// Exact snapshot and ordered member table for selective downloads.
+    /// </summary>
+    readonly byte[] _identity;
+
+    /// <summary>
+    /// Version inventories indexed by the manifest's load-order slots.
+    /// </summary>
+    readonly ServerModVersion[] _versions;
+
+    /// <summary>
     /// Limits simultaneous archive uploads independently of the discovery connection limit.
     /// </summary>
     readonly SemaphoreSlim _uploads = new(2, 2);
@@ -39,6 +49,8 @@ public sealed class ServerModPackage : IDisposable
         _archive = archive;
         Manifest = manifest;
         _descriptor = manifest.Encode();
+        _identity = SHA256.HashData(_descriptor);
+        _versions = ServerModVersion.FromManifest(manifest);
     }
 
     /// <summary>
@@ -159,19 +171,43 @@ public sealed class ServerModPackage : IDisposable
             return;
         }
 
-        if (kind != ServerModProtocol.ArchiveQuery || _archive is null || payload.Length != 64
+        if (_archive is null) return;
+
+        int[]? slots = null;
+        if (kind == ServerModProtocol.ModsQuery) slots = ServerModProtocol.ReadModsQuery(payload.Span, _identity, _versions.Length);
+        else if (kind != ServerModProtocol.ArchiveQuery || payload.Length != 64
             || Encoding.ASCII.GetString(payload.Span) != Manifest.ArchiveSha256) return;
 
         await _uploads.WaitAsync(token).ConfigureAwait(false);
         try
         {
             await using var input = File.OpenRead(_archive);
-            await ServerModProtocol.WriteAsync(stream, ServerModProtocol.ArchiveReply, _descriptor, token).ConfigureAwait(false);
-            await input.CopyToAsync(stream, token).ConfigureAwait(false);
+            if (slots is null)
+            {
+                await ServerModProtocol.WriteAsync(stream, ServerModProtocol.ArchiveReply, _descriptor, token).ConfigureAwait(false);
+                await input.CopyToAsync(stream, token).ConfigureAwait(false);
+            }
+            else await ServeVersionsAsync(stream, input, slots, token).ConfigureAwait(false);
         }
         finally
         {
             _uploads.Release();
+        }
+    }
+
+    /// <summary>
+    /// Streams only selected versions from the immutable startup snapshot, not the live mod folders.
+    /// </summary>
+    async Task ServeVersionsAsync(Stream stream, Stream input, int[] slots, CancellationToken token)
+    {
+        using var archive = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
+        await ServerModProtocol.WriteAsync(stream, ServerModProtocol.ModsReply, _identity, token).ConfigureAwait(false);
+        await using var compressed = new DeflateStream(stream, CompressionLevel.Fastest, leaveOpen: true);
+        foreach (var file in slots.SelectMany(slot => _versions[slot].Files))
+        {
+            var entry = archive.GetEntry(file.Path) ?? throw new InvalidDataException("Server mod snapshot is missing a member.");
+            await using var source = entry.Open();
+            await source.CopyToAsync(compressed, token).ConfigureAwait(false);
         }
     }
 

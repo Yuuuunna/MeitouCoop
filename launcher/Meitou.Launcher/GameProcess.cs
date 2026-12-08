@@ -47,7 +47,7 @@ sealed class GameProcess
     /// <summary>
     /// Starts the selected executable, registers exit tracking and removes temporary files if starting fails.
     /// </summary>
-    public void Start(ProcessStartInfo start, GameTarget target, GameInstall install, bool launchAsSteamKenshi)
+    public void Start(ProcessStartInfo start, GameTarget target, GameInstall install, bool launchAsSteamKenshi, ServerModSession? mods = null)
     {
         lock (_gate)
         {
@@ -56,14 +56,14 @@ sealed class GameProcess
             SteamAppIdFiles.RemoveAll(_steamAppIdFiles);
             Running?.Dispose();
             Running = null;
-            StartPrepared(start, target, install, launchAsSteamKenshi);
+            StartPrepared(start, target, install, launchAsSteamKenshi, mods);
         }
     }
 
     /// <summary>
     /// Registers temporary files and exit notification while holding the launch gate.
     /// </summary>
-    void StartPrepared(ProcessStartInfo start, GameTarget target, GameInstall install, bool launchAsSteamKenshi)
+    void StartPrepared(ProcessStartInfo start, GameTarget target, GameInstall install, bool launchAsSteamKenshi, ServerModSession? mods)
     {
         bool launched = false;
         try
@@ -72,6 +72,7 @@ sealed class GameProcess
             var game = Process.Start(start) ?? throw new InvalidOperationException("The game did not start.");
             Running = game;
             launched = true;
+            mods?.Attach(game);
             game.Exited += (_, _) => GameExited(game, target.LogPath);
             game.EnableRaisingEvents = true;
 #if DEBUG

@@ -4,15 +4,15 @@
 mod lists, presets and graphics settings. `LauncherIdentity` selects `Yuuuunna/MeitouCoop`, news branch `master` and the Coop data directory.
 Styled after the Meitou UI kit ([meitou-ui](meitou-ui.md)) with its own title bar; Exo 2
 is read from the Kenshi install, nothing is shipped. The local mod list reads `mods/` and downloaded Workshop items.
-Connect can download the server's exact mod snapshot into an [isolated profile](mod-sync.md), without changing the local list or Steam subscriptions.
+Connect selects exact versions from a separate [server Mod library](mod-sync.md), without changing the local list or Steam subscriptions.
 
 ## Coop client selection and connections
 
 Runtime diagnostic switches, local incident/recovery ZIP export and private submission retries are in the Coop page's Diagnostics panel;
 see [diagnostics](diagnostics.md) for storage, collector configuration and retention.
 
-**Observed** (source): **Synchronize server mods before connecting** defaults on. Connect queries the enabled order, downloads and verifies
-the server snapshot, then starts a client advertising profile support. Data mods apply automatically; executable code requires consent per
+**Observed** (source): **Synchronize server mods before connecting** defaults on. Connect reads the server's enabled order, verifies local
+matches and downloads missing versions, then starts a client advertising profile support. Data mods apply automatically; executable code requires consent per
 server/content set. Progress and cancellation are on the Coop page. Turn it off for manually configured or older servers. See [mod-sync](mod-sync.md).
 
 **Observed** (source): Play explicitly selects **Installed release** or **Local client** in Debug and Release. Choose a local folder/executable;

@@ -62,7 +62,8 @@ public sealed record ServerModManifest(int Format, bool Available, long ArchiveB
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var mod in Mods)
         {
-            if (mod is null || !PortablePart(mod.Name) || !names.Add(mod.Name) || Content.ModList.CoreModNames.Contains(mod.Name)
+            if (mod is null || !PortablePart(mod.Name) || mod.Name[0] is '#' or ';' || !names.Add(mod.Name)
+                || Content.ModList.CoreModNames.Contains(mod.Name)
                 || mod.ExecuteCode && !mod.HasCode)
                 throw new InvalidDataException("Invalid or duplicate server mod name.");
         }
@@ -83,7 +84,7 @@ public sealed record ServerModManifest(int Format, bool Available, long ArchiveB
         foreach (var file in Files)
         {
             if (file is null || !PortablePath(file.Path) || file.Length < 0 || file.Length > MaximumBytes || !ValidHash(file.Sha256)
-                || !paths.Add(file.Path) || file.Path.Split('/') is not ["mods", var name, ..] || !names.Contains(name))
+                || !paths.Add(file.Path) || file.Path.Split('/') is not ["mods", var name, _, ..] || !names.Contains(name))
                 throw new InvalidDataException("Invalid server mod file path or fingerprint.");
             total = checked(total + file.Length);
             if (total > MaximumBytes) throw new InvalidDataException("Server mods exceed the unpacked size limit.");

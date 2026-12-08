@@ -97,15 +97,17 @@ public sealed class TcpDiscoveryServer : IAsyncDisposable
             deadline.CancelAfter(TimeSpan.FromSeconds(15));
             try
             {
-                await using var tls = await GameTls.AcceptAsync(socket.GetStream(), _certificate, deadline.Token).ConfigureAwait(false);
+                await using var tls = await GameTls.AcceptAsync(socket.GetStream(), _certificate,
+                    _mods is null ? null : [ServerModProtocol.SelectiveTransfer], deadline.Token).ConfigureAwait(false);
                 var request = await WireFrame.ReadAsync(tls, deadline.Token).ConfigureAwait(false);
                 if (request is { Kind: WireMessage.ServerInformationQuery, Payload.IsEmpty: true })
                     await WireFrame.WriteAsync(tls, _information, deadline.Token).ConfigureAwait(false);
                 else if (request is { Kind: WireMessage.LauncherAccountRequest } && _accounts is not null)
                     await ServeAccount(tls, request.Payload, deadline).ConfigureAwait(false);
-                else if (request is { Kind: WireMessage.ModManifestQuery or WireMessage.ModArchiveQuery } && _mods is not null)
+                else if (request is { Kind: WireMessage.ModManifestQuery or WireMessage.ModArchiveQuery or WireMessage.ModVersionsQuery }
+                    && _mods is not null)
                 {
-                    if (request.Kind == WireMessage.ModArchiveQuery) deadline.CancelAfter(TimeSpan.FromMinutes(30));
+                    if (request.Kind is WireMessage.ModArchiveQuery or WireMessage.ModVersionsQuery) deadline.CancelAfter(TimeSpan.FromMinutes(30));
                     await _mods.ServeAsync(tls, (ushort)request.Kind, request.Payload, deadline.Token).ConfigureAwait(false);
                 }
             }

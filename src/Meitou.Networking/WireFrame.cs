@@ -55,6 +55,8 @@ public enum WireMessage : ushort
     ModArchive = Meitou.Connections.ServerModProtocol.ArchiveReply,
     LauncherAccountRequest = Meitou.Connections.LauncherAccountProtocol.Request,
     LauncherAccountReply = Meitou.Connections.LauncherAccountProtocol.Reply,
+    ModVersionsQuery = Meitou.Connections.ServerModProtocol.ModsQuery,
+    ModVersions = Meitou.Connections.ServerModProtocol.ModsReply,
 }
 
 public sealed record WireFrame(WireMessage Kind, ReadOnlyMemory<byte> Payload)

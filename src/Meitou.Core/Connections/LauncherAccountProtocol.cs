@@ -97,7 +97,14 @@ public static class LauncherAccountProtocol
     /// <summary>
     /// Opens TLS to inspect the server identity, or verifies a known identity before sending anything.
     /// </summary>
-    public static async Task<SslStream> ConnectAsync(Stream stream, string host, string? identity, CancellationToken token)
+    public static Task<SslStream> ConnectAsync(Stream stream, string host, string? identity, CancellationToken token)
+        => ConnectAsync(stream, host, identity, null, token);
+
+    /// <summary>
+    /// Offers a bootstrap capability during TLS negotiation without weakening certificate pinning.
+    /// </summary>
+    internal static async Task<SslStream> ConnectAsync(Stream stream, string host, string? identity,
+        List<SslApplicationProtocol>? protocols, CancellationToken token)
     {
         var tls = new SslStream(stream, false, (_, certificate, _, _) => certificate is not null &&
             (identity is null || certificate.GetCertHashString(HashAlgorithmName.SHA256) == identity));
@@ -106,6 +113,7 @@ public static class LauncherAccountProtocol
             await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
             {
                 TargetHost = host,
+                ApplicationProtocols = protocols,
                 EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
                 AllowRenegotiation = false,
                 CertificateRevocationCheckMode = X509RevocationMode.NoCheck

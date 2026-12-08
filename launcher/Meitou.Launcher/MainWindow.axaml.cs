@@ -2762,17 +2762,17 @@ public sealed partial class MainWindow : Window
         var signIn = await new ServerSignIn(this, server).RunAsync();
         if (signIn is not { } selection) return false;
 
-        string? modDirectory = synchronize ? await PrepareServerModsAsync(target, server, selection.Identity) : null;
-        if (synchronize && modDirectory is null || _install != install || ResolveTarget(out _) != target) return false;
+        using var modSession = synchronize ? await PrepareServerModsAsync(target, server, selection.Identity) : null;
+        if (synchronize && modSession is null || _install != install || ResolveTarget(out _) != target) return false;
         if (_gameProcess.Running is { HasExited: false }) return false;
 
-        return LaunchTarget(target, null, server, modDirectory, selection);
+        return LaunchTarget(target, null, server, modSession, selection);
     }
 
     /// <summary>
     /// Keeps synchronization failures on the page and checks the selected executable's declared profile support before downloading.
     /// </summary>
-    async Task<string?> PrepareServerModsAsync(GameTarget target, string server, string identity)
+    async Task<ServerModSession?> PrepareServerModsAsync(GameTarget target, string server, string identity)
     {
         CoopControls.ShowModSync(true);
         try
@@ -2848,7 +2848,7 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// Prepares renderer and direct arguments, then starts exactly the selected executable.
     /// </summary>
-    bool LaunchTarget(GameTarget target, SaveModSlot? save, string? server, string? modDirectory = null,
+    bool LaunchTarget(GameTarget target, SaveModSlot? save, string? server, ServerModSession? modSession = null,
         (string Identity, Guid Account)? account = null)
     {
         try
@@ -2857,7 +2857,7 @@ public sealed partial class MainWindow : Window
             if (!SetUpRenderer(start, server is not null, out string? renderer, out bool metalFallback)) return false;
 
             GameArguments.Add(start, _config.LaunchArguments, renderer, save?.Folder, server);
-            if (modDirectory is not null) ServerModSync.Configure(start, modDirectory);
+            modSession?.Configure(start);
             start.Environment.Remove(LauncherAccountFiles.ServerEnvironment);
             start.Environment.Remove(LauncherAccountFiles.AccountEnvironment);
             if (account is { } selection)
@@ -2867,7 +2867,7 @@ public sealed partial class MainWindow : Window
             }
 
 
-            _gameProcess.Start(start, target, _install!, _config.LaunchAsSteamKenshi);
+            _gameProcess.Start(start, target, _install!, _config.LaunchAsSteamKenshi, modSession);
             ShowStarted(target, renderer, metalFallback, save, server);
             return true;
         }

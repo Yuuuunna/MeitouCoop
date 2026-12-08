@@ -10,14 +10,28 @@ namespace Meitou.Networking;
 public static class GameTls
 {
     public static X509Certificate2 LoadServerCertificate(string path, string? password = null) => X509CertificateLoader.LoadPkcs12FromFile(path, password, OperatingSystem.IsWindows() ? X509KeyStorageFlags.UserKeySet : X509KeyStorageFlags.EphemeralKeySet);
-    public static async Task<SslStream> AcceptAsync(Stream stream, X509Certificate2 certificate, CancellationToken cancellationToken)
+    public static Task<SslStream> AcceptAsync(Stream stream, X509Certificate2 certificate, CancellationToken cancellationToken)
+        => AcceptAsync(stream, certificate, null, cancellationToken);
+
+    /// <summary>
+    /// Accepts TLS and optionally negotiates a capability for this bootstrap endpoint.
+    /// </summary>
+    public static async Task<SslStream> AcceptAsync(Stream stream, X509Certificate2 certificate, List<SslApplicationProtocol>? protocols,
+        CancellationToken cancellationToken)
     {
         if (!certificate.HasPrivateKey)
             throw new ArgumentException("Server certificate needs a private key.", nameof(certificate));
         var tls = new SslStream(stream, leaveInnerStreamOpen: false);
         try
         {
-            await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate, ClientCertificateRequired = false, EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13, AllowRenegotiation = false, }, cancellationToken).ConfigureAwait(false);
+            await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+            {
+                ServerCertificate = certificate,
+                ApplicationProtocols = protocols,
+                ClientCertificateRequired = false,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                AllowRenegotiation = false,
+            }, cancellationToken).ConfigureAwait(false);
             return tls;
         }
         catch

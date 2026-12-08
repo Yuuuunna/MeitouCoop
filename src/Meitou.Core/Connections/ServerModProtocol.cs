@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Net.Security;
 using System.Text.Json;
 
 namespace Meitou.Connections;
@@ -27,6 +28,56 @@ public static class ServerModProtocol
     /// Repeats the archive's manifest before streaming exactly ArchiveBytes bytes.
     /// </summary>
     public const ushort ArchiveReply = 83;
+
+    /// <summary>
+    /// Requests a subset of mod slots in the exact advertised manifest.
+    /// </summary>
+    public const ushort ModsQuery = 86;
+
+    /// <summary>
+    /// Acknowledges the selected snapshot before streaming the requested mod files in inventory order.
+    /// </summary>
+    public const ushort ModsReply = 87;
+
+    /// <summary>
+    /// Advertises selective transfer without changing the strict legacy JSON manifest.
+    /// </summary>
+    public static SslApplicationProtocol SelectiveTransfer { get; } = new("meitou-mods/1");
+
+    /// <summary>
+    /// Encodes a snapshot identity followed by a strictly increasing subset of its mod slots.
+    /// </summary>
+    public static byte[] EncodeModsQuery(string identity, IReadOnlyList<int> slots)
+    {
+        byte[] payload = new byte[32 + sizeof(ushort) * slots.Count];
+        Convert.FromHexString(identity).CopyTo(payload, 0);
+        for (int i = 0; i < slots.Count; i++)
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(32 + sizeof(ushort) * i), checked((ushort)slots[i]));
+
+        return payload;
+    }
+
+    /// <summary>
+    /// Validates the entire selection before the server streams anything.
+    /// </summary>
+    public static int[] ReadModsQuery(ReadOnlySpan<byte> payload, ReadOnlySpan<byte> identity, int modCount)
+    {
+        int count = (payload.Length - 32) / sizeof(ushort);
+        if (payload.Length <= 32 || (payload.Length - 32) % sizeof(ushort) != 0 || count > modCount || !payload[..32].SequenceEqual(identity))
+            throw new InvalidDataException("Invalid or stale server mod request.");
+
+        var slots = new int[count];
+        int previous = -1;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            int slot = BinaryPrimitives.ReadUInt16LittleEndian(payload[(32 + sizeof(ushort) * i)..]);
+            if (slot <= previous || slot >= modCount) throw new InvalidDataException("Invalid server mod slot.");
+
+            slots[i] = previous = slot;
+        }
+
+        return slots;
+    }
 
     /// <summary>
     /// File inventories can exceed the ordinary gameplay frame limit and use this separately bounded bootstrap response.

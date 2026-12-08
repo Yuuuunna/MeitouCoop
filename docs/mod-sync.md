@@ -1,6 +1,6 @@
 # Server mod synchronization
 
-**Observed** (source: `ServerModPackage`, `ServerModProtocol`, `ServerModClient`, `ServerModCache`, launcher `ServerModSync`):
+**Observed** (source: `ServerModPackage`, `ServerModProtocol`, `ServerModClient`, `ServerModLibrary`, launcher `ServerModSync`):
 Connect defaults to querying and synchronizing the server's exact enabled mod set before starting the selected client.
 The Coop checkbox can disable synchronization and keep the client's local mod list, including for servers with server-only mods.
 Play and Continue retain their local mod list.
@@ -23,6 +23,11 @@ The existing TCP/TLS discovery port serves these additive MTN1 bootstrap message
 | 81 | Mod manifest | Format 1 JSON inventory, order, code permissions/settings, archive size/SHA-256 |
 | 82 | Mod archive query | The advertised SHA-256 as 64 ASCII bytes; never a path |
 | 83 | Mod archive | The same manifest, followed by exactly `ArchiveBytes` raw ZIP bytes |
+| 86 | Mod versions query | 32-byte manifest digest, then strictly increasing little-endian UInt16 mod slots |
+| 87 | Mod versions | The same digest, then a deflate stream of the selected file bodies, by slot and ordinal path |
+
+TLS ALPN `meitou-mods/1` negotiates selective transfer without changing the legacy manifest. A connection without the capability uses the
+full ZIP only if it needs a missing version; a failed selective transfer does not retry as a full ZIP.
 
 Manifest JSON is capped at 16 MiB, 1,024 mods and 100,000 files. Both compressed and expanded content are capped at 64 GiB.
 Queries have a 20-second client deadline; downloads have 30 minutes and at most two concurrent server uploads. The usual discovery connection
@@ -31,12 +36,15 @@ These descriptors use a separate bounded reader/writer because inventories can e
 
 ## Client isolation and verification
 
-Profiles live under the launcher data folder's `server-mods/<manifest SHA-256>/`. The identity includes order, settings, executable-code
-permissions, file lengths/hashes and the archive hash. Downloads go to a unique staging folder; archive and every member pass SHA-256
-before publication. Members must match the inventory exactly and stay under declared `mods/<name>/` folders. Directory/symlink entries,
-duplicate or unexpected files and traversal/device/alternate-stream names are refused. Cancellation/failure removes staging and retains
-previous verified profiles. Existing caches are rehashed and checked for extra files before reuse; damaged caches are replaced after verification.
-Updated sets download a complete archive; partial-download resume and per-file delta transfer are not implemented. Cache generations are retained.
+The launcher's persistent Mod library is `server-mods/library/<name>/<version SHA-256>/`. A version hashes its sorted paths, lengths and file
+hashes, not the archive encoding, server, load order or settings. Same-name versions coexist. Connect looks up each exact version from the
+server manifest and materializes it in `server-mods/sessions/<id>/`; only one version per name is selected. Verified files from an exact legacy
+snapshot can seed the library. The local mod list and Workshop are not part of the server library.
+
+Each cached file is verified as it is copied. A selective download publishes a version only after all its files verify; a legacy download checks
+the full archive and inventory before import. Members must stay under their advertised mod folder; links and unexpected files are not reused.
+Cancellation removes the unfinished selection and retains completed versions. The launcher removes an abandoned selection or the exited game's
+session, not its installed versions. If the game outlives the launcher, the next synchronization cleans up that session once the game has exited.
 
 **Observed** (source: `ServerModCache`, `ModList`): the profile's `mods.cfg` uses the client's [game name encoding](formats/overview.md#name-encoding).
 Names unavailable in the client's code page are refused before downloading, rather than replaced with `?`.

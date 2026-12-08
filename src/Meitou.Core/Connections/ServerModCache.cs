@@ -15,11 +15,8 @@ public sealed class ServerModCache(string root)
     /// </summary>
     public async Task<string> PrepareAsync(ServerModManifest manifest, Func<string, CancellationToken, Task> download, CancellationToken token)
     {
-        manifest.Validate();
+        ValidateProfile(manifest);
         token.ThrowIfCancellationRequested();
-        if (!manifest.Available) throw new InvalidOperationException("This server has disabled mod downloads (ShareMods).");
-        if (manifest.Mods.Any(mod => !GameNameEncoding.CanEncode(mod.Name)))
-            throw new InvalidDataException("A server mod name cannot be represented in the system code page.");
 
         string cache = Path.GetFullPath(root);
         Directory.CreateDirectory(cache);
@@ -52,9 +49,20 @@ public sealed class ServerModCache(string root)
     }
 
     /// <summary>
+    /// Checks that the advertised profile can be installed and written in the game's code page.
+    /// </summary>
+    internal static void ValidateProfile(ServerModManifest manifest)
+    {
+        manifest.Validate();
+        if (!manifest.Available) throw new InvalidOperationException("This server has disabled mod downloads (ShareMods).");
+        if (manifest.Mods.Any(mod => !GameNameEncoding.CanEncode(mod.Name)))
+            throw new InvalidDataException("A server mod name cannot be represented in the system code page.");
+    }
+
+    /// <summary>
     /// Verifies the archive even when the downloader is supplied by another caller, then checks all headers before extracting anything.
     /// </summary>
-    static async Task ExtractAsync(string path, string staging, ServerModManifest manifest, CancellationToken token)
+    internal static async Task ExtractAsync(string path, string staging, ServerModManifest manifest, CancellationToken token)
     {
         await using var input = File.OpenRead(path);
         if (input.Length != manifest.ArchiveBytes || !Convert.ToHexString(await SHA256.HashDataAsync(input, token).ConfigureAwait(false))
@@ -99,23 +107,33 @@ public sealed class ServerModCache(string root)
     /// <summary>
     /// Enforces declared uncompressed length while hashing, so forged ZIP metadata cannot expand beyond its allowed output.
     /// </summary>
-    static async Task CopyVerifiedAsync(Stream source, Stream output, ServerModFile file, CancellationToken token)
+    internal static async Task CopyVerifiedAsync(Stream source, Stream output, ServerModFile file, CancellationToken token, bool contiguous = false)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer = new byte[65536];
-        long done = 0;
-        int count;
-        while ((count = await source.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(65536);
+        try
         {
-            done += count;
-            if (done > file.Length) throw new InvalidDataException("Server mod member exceeds its declared size.");
+            long remaining = file.Length;
+            while (remaining > 0)
+            {
+                int count = await source.ReadAsync(buffer.AsMemory(0, (int)Math.Min(remaining, buffer.Length)), token).ConfigureAwait(false);
+                if (count == 0) throw new InvalidDataException("Server mod member is shorter than advertised: " + file.Path);
 
-            hash.AppendData(buffer, 0, count);
-            await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                remaining -= count;
+                hash.AppendData(buffer, 0, count);
+                await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+            }
+
+            if (!contiguous && await source.ReadAsync(buffer.AsMemory(0, 1), token).ConfigureAwait(false) != 0)
+                throw new InvalidDataException("Server mod member exceeds its declared size: " + file.Path);
+
+            if (!Convert.ToHexString(hash.GetHashAndReset()).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Server mod file failed SHA-256 verification: " + file.Path);
         }
-
-        if (done != file.Length || !Convert.ToHexString(hash.GetHashAndReset()).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Server mod file failed SHA-256 verification: " + file.Path);
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     /// <summary>
@@ -143,7 +161,7 @@ public sealed class ServerModCache(string root)
     /// <summary>
     /// Inventories cached files without following a symbolic link or junction.
     /// </summary>
-    static bool CollectFiles(string directory, string rootDirectory, HashSet<string> files)
+    internal static bool CollectFiles(string directory, string rootDirectory, HashSet<string> files)
     {
         if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return false;
         foreach (string path in Directory.EnumerateFileSystemEntries(directory))
@@ -163,7 +181,7 @@ public sealed class ServerModCache(string root)
     /// <summary>
     /// Keeps per-server order, settings and explicit code trust outside shared game configuration.
     /// </summary>
-    static void WriteProfile(string directory, ServerModManifest manifest)
+    internal static void WriteProfile(string directory, ServerModManifest manifest)
     {
         File.WriteAllText(Path.Combine(directory, "mods.cfg"), string.Concat(manifest.Mods.Select(m => m.Name + ".mod\r\n")),
             GameNameEncoding.Encoding);
@@ -174,7 +192,7 @@ public sealed class ServerModCache(string root)
     /// <summary>
     /// Replaces a damaged generation only after the staged generation is complete, rolling back a failed rename.
     /// </summary>
-    static void Publish(string staging, string target)
+    internal static void Publish(string staging, string target)
     {
         string old = target + ".old-" + Guid.NewGuid().ToString("N");
         if (Directory.Exists(target)) Directory.Move(target, old);

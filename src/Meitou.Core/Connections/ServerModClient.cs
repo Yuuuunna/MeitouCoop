@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -19,16 +20,30 @@ public static class ServerModClient
     /// Reads the exact mod list from the previously verified server.
     /// </summary>
     public static async Task<ServerModManifest> QueryAsync(string address, string? identity, CancellationToken token)
+        => (await QueryAsync(address, identity, false, token).ConfigureAwait(false)).Manifest;
+
+    /// <summary>
+    /// Reads the manifest and negotiates selective transfer without probing or retrying a failed request.
+    /// </summary>
+    public static async Task<(ServerModManifest Manifest, bool Selective)> QueryLibraryAsync(string address, string? identity,
+        CancellationToken token) => await QueryAsync(address, identity, true, token).ConfigureAwait(false);
+
+    /// <summary>
+    /// Uses the same format-1 manifest on both negotiated protocols.
+    /// </summary>
+    static async Task<(ServerModManifest Manifest, bool Selective)> QueryAsync(string address, string? identity, bool offerSelective,
+        CancellationToken token)
     {
         var (host, port) = ServerAddress.Parse(address);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
         using var tcp = new TcpClient { NoDelay = true };
-        await using var tls = await ConnectAsync(tcp, host, port, identity, timeout.Token).ConfigureAwait(false);
+        await using var tls = await ConnectAsync(tcp, host, port, identity, timeout.Token, offerSelective).ConfigureAwait(false);
         try
         {
             await ServerModProtocol.WriteAsync(tls, ServerModProtocol.ManifestQuery, ReadOnlyMemory<byte>.Empty, timeout.Token).ConfigureAwait(false);
-            return await ServerModProtocol.ReadAsync(tls, ServerModProtocol.ManifestReply, timeout.Token).ConfigureAwait(false);
+            var manifest = await ServerModProtocol.ReadAsync(tls, ServerModProtocol.ManifestReply, timeout.Token).ConfigureAwait(false);
+            return (manifest, tls.NegotiatedApplicationProtocol == ServerModProtocol.SelectiveTransfer);
         }
         catch (EndOfStreamException error)
         {
@@ -84,11 +99,41 @@ public static class ServerModClient
     }
 
     /// <summary>
+    /// Streams the requested versions from the same pinned snapshot; the receiver verifies each file before installing its version.
+    /// </summary>
+    public static async Task DownloadVersionsAsync(string address, string? identity, ServerModManifest manifest,
+        IReadOnlyList<ServerModVersion> versions, Func<ServerModVersion, Stream, CancellationToken, Task> receive, CancellationToken token)
+    {
+        var (host, port) = ServerAddress.Parse(address);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(30));
+        using var tcp = new TcpClient { NoDelay = true };
+        await using var tls = await ConnectAsync(tcp, host, port, identity, timeout.Token, true).ConfigureAwait(false);
+        if (tls.NegotiatedApplicationProtocol != ServerModProtocol.SelectiveTransfer)
+            throw new InvalidDataException("Server mod download capability changed. Reconnect to refresh it.");
+
+        string snapshot = manifest.Identity;
+        byte[] request = ServerModProtocol.EncodeModsQuery(snapshot, [.. versions.Select(version => version.Slot)]);
+        await ServerModProtocol.WriteAsync(tls, ServerModProtocol.ModsQuery, request, timeout.Token).ConfigureAwait(false);
+        byte[] reply = await ServerModProtocol.ReadPayloadAsync(tls, ServerModProtocol.ModsReply, 32, timeout.Token).ConfigureAwait(false);
+        if (!reply.AsSpan().SequenceEqual(request.AsSpan(0, 32)))
+            throw new InvalidDataException("Server mods changed during synchronization. Reconnect to refresh them.");
+
+        await using var contents = new DeflateStream(tls, CompressionMode.Decompress, leaveOpen: true);
+        foreach (var version in versions) await receive(version, contents, timeout.Token).ConfigureAwait(false);
+
+        if (await contents.ReadAsync(new byte[1], timeout.Token).ConfigureAwait(false) != 0)
+            throw new InvalidDataException("Unexpected server mod data after the requested versions.");
+    }
+
+    /// <summary>
     /// Keeps TLS policy consistent with public game discovery; archive hashes verify content, not the server operator's identity.
     /// </summary>
-    static async Task<SslStream> ConnectAsync(TcpClient tcp, string host, int port, string? identity, CancellationToken token)
+    static async Task<SslStream> ConnectAsync(TcpClient tcp, string host, int port, string? identity, CancellationToken token,
+        bool offerSelective = false)
     {
         await tcp.ConnectAsync(host, port, token).ConfigureAwait(false);
-        return await LauncherAccountProtocol.ConnectAsync(tcp.GetStream(), host, identity, token).ConfigureAwait(false);
+        return await LauncherAccountProtocol.ConnectAsync(tcp.GetStream(), host, identity,
+            offerSelective ? [ServerModProtocol.SelectiveTransfer] : null, token).ConfigureAwait(false);
     }
 }

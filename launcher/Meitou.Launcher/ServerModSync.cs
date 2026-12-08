@@ -25,7 +25,7 @@ sealed class ServerModSync
     /// <summary>
     /// Queries, obtains explicit executable-code consent and publishes the verified server profile before any client is started.
     /// </summary>
-    public async Task<string?> PrepareAsync(GameTarget target, string address, Func<ServerModManifest, Task<bool>> consent, IProgress<string> status,
+    public async Task<ServerModSession?> PrepareAsync(GameTarget target, string address, Func<ServerModManifest, Task<bool>> consent, IProgress<string> status,
         string? identity = null)
     {
         if (IsBusy) throw new InvalidOperationException("Server mods are already synchronizing.");
@@ -40,25 +40,56 @@ sealed class ServerModSync
                 throw new InvalidOperationException("Update the selected client to support isolated server mod synchronization.");
 
             status.Report(LauncherText.Translate("Reading the server mod list…"));
-            var manifest = await ServerModClient.QueryAsync(address, identity, stop.Token);
+            var (manifest, selective) = await ServerModClient.QueryLibraryAsync(address, identity, stop.Token);
             if (!manifest.Available) throw new InvalidOperationException("This server has disabled mod downloads (ShareMods).");
             if (manifest.Mods.Any(m => m.ExecuteCode) && !await consent(manifest)) return null;
 
             stop.Token.ThrowIfCancellationRequested();
             status.Report(LauncherText.Translate("Checking {1} server mods…", manifest.Mods.Length));
-            var progress = new Progress<long>(done =>
-            {
-                status.Report(LauncherText.Translate("Downloading server mods: {1} / {2} MiB",
-                    done / (1024 * 1024), manifest.ArchiveBytes / (1024 * 1024)));
-            });
-            var cache = new ServerModCache(Path.Combine(LauncherConfig.DataDirectory, "server-mods"));
-            return await cache.PrepareAsync(manifest,
-                (path, token) => ServerModClient.DownloadAsync(address, manifest, path, progress, identity, token), stop.Token);
+            string root = Path.Combine(LauncherConfig.DataDirectory, "server-mods");
+            string directory = await Task.Run(() => PrepareLibraryAsync(root, address, identity, manifest, selective, status, stop.Token),
+                stop.Token);
+            return new(directory);
         }
         finally
         {
             _stop = null;
         }
+    }
+
+    /// <summary>
+    /// Chooses the transfer once from negotiated capability; a failed selective transfer is never retried as a full archive.
+    /// </summary>
+    static Task<string> PrepareLibraryAsync(string root, string address, string? identity, ServerModManifest manifest, bool selective,
+        IProgress<string> status, CancellationToken token)
+    {
+        const long mib = 1024 * 1024;
+        Task DownloadArchive(string path, CancellationToken cancellation)
+        {
+            var progress = new Progress<long>(done => status.Report(LauncherText.Translate("Downloading server mods: {1} / {2} MiB",
+                done / mib, manifest.ArchiveBytes / mib)));
+            return ServerModClient.DownloadAsync(address, manifest, path, progress, identity, cancellation);
+        }
+
+        Task DownloadVersions(IReadOnlyList<ServerModVersion> versions, Func<ServerModVersion, Stream, CancellationToken, Task> receive,
+            CancellationToken cancellation)
+        {
+            long total = versions.SelectMany(version => version.Files).Sum(file => file.Length);
+            long done = 0;
+            async Task Receive(ServerModVersion version, Stream stream, CancellationToken transfer)
+            {
+                await receive(version, stream, transfer).ConfigureAwait(false);
+                done += version.Files.Sum(file => file.Length);
+                status.Report(LauncherText.Translate("Downloading server mods: {1} / {2} MiB", done / mib, total / mib));
+            }
+
+            status.Report(LauncherText.Translate("Downloading server mods: {1} / {2} MiB", 0, total / mib));
+            return ServerModClient.DownloadVersionsAsync(address, identity, manifest, versions, Receive, cancellation);
+        }
+
+        token.ThrowIfCancellationRequested();
+        ServerModSession.ReapExited(root);
+        return new ServerModLibrary(root).PrepareAsync(manifest, DownloadArchive, selective ? DownloadVersions : null, token);
     }
 
     /// <summary>
