@@ -31,6 +31,12 @@ public interface IConstructionPlacement
     PlacementFailure Check(World world, PlayerId? actor, int faction, PlannedBuilding plan);
 
     /// <summary>
+    /// Checks a relocated plan against the current authoritative world while excluding <paramref name="ignoreSite"/> from self-collision.
+    /// </summary>
+    PlacementFailure Check(World world, PlayerId? actor, int faction, PlannedBuilding plan, string? ignoreSite) =>
+        Check(world, actor, faction, plan);
+
+    /// <summary>
     /// Creates command-local geometry context for wall lines and previously accepted queued ghosts.
     /// </summary>
     IConstructionPlacementBatch? BeginBatch(World world, PlayerId? actor, int faction, PlaceBuildings command) => null;

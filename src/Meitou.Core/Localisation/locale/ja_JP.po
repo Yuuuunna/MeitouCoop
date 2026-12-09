@@ -611,9 +611,6 @@ msgstr "医療の仕事を持つキャラクターは、あなたのキャラク
 msgid "Characters with the medic job will heal any downed character, enemies included"
 msgstr "医療の仕事を持つキャラクターは、敵を含むあらゆる倒れたキャラクターを治療します"
 
-msgid "Charge:"
-msgstr "充電："
-
 msgid "Chase"
 msgstr "追跡"
 
@@ -1259,6 +1256,24 @@ msgstr "ゲーム内時間"
 
 msgid "Gear sway"
 msgstr "装備の揺れ"
+
+msgid "Big head mode"
+msgstr "ビッグヘッドモード"
+
+msgid "big heads"
+msgstr "大きな頭"
+
+msgid "classic arcade big-head mode: enlarges every character's head (humans, custom races and animals), along with jaws, hair, beards, helmets and head-attached gear, around the neck-head joint (drawing only; off by default)"
+msgstr "クラシックなアーケード風ビッグヘッドモード：すべてのキャラクター（人間・カスタム種族・動物）の頭部（顎・髪・髭・兜・頭部装備を含む）を首関節を中心に拡大します（描画のみ、デフォルトは無効）"
+
+msgid "Bobblehead wobble"
+msgstr "ボブルヘッド揺れ"
+
+msgid "spring wobble"
+msgstr "バネ揺れ"
+
+msgid "optional spring-damper wobble for Big head mode: heads bobble in response to movement, turns and combat, stepped in game time and paused cleanly with the game (drawing only; off by default)"
+msgstr "ビッグヘッドモード用のバネ減衰揺れオプション：移動・旋回・戦闘に応じて頭部が揺れ、ゲーム時間で進行し一時停止で正確に止まります（描画のみ、デフォルトは無効）"
 
 msgid "German"
 msgstr "ドイツ語"
@@ -2421,9 +2436,6 @@ msgstr "カーソル下のキャラクターに、右クリックで行う操作
 msgid "Outline and tint the selected building, and the building under the cursor in the colour of what a right click would do, like a character under the cursor, except while its interior is shown."
 msgstr "選択中の建物と、カーソル下の建物に右クリックで行う操作の色で輪郭と色付けをします。カーソル下のキャラクターと同様ですが、内部表示中は除きます。"
 
-msgid "Output:"
-msgstr "出力："
-
 msgid "Overlaymaps"
 msgstr "オーバーレイマップ"
 
@@ -3447,9 +3459,6 @@ msgstr "この Meitou のバージョンには Metal が含まれていません
 
 msgid "This Meitou version has no Metal renderer and no Vulkan loader; install a newer version or MoltenVK."
 msgstr "この Meitou のバージョンには Metal レンダラーも Vulkan ローダーもありません。新しいバージョンか MoltenVK をインストールしてください。"
-
-msgid "This machine is switched Off"
-msgstr "この機械の電源はオフです"
 
 msgid "This save file is currently in use and cannot be deleted"
 msgstr "このセーブファイルは使用中のため削除できません"
@@ -4788,8 +4797,8 @@ msgstr "ゲームの範囲"
 msgid "follows the shade"
 msgstr "日陰に追従"
 
-msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.7 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
-msgstr "ゲームの露出は画面の明るさに日中の最小値までしか追従しないため、正午でも峡谷や崖の影になった通りは暗いままです。Meitou は日中、ゲームの昼と夜の最小値の中間まで露出を合わせます（深い日陰で最大 1.7 倍明るく）。夜、開けた晴れの景色、室内は従来どおりです (docs/render-post.md \"Adaptive exposure\")"
+msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.2 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
+msgstr "ゲームの露出は画面の明るさに日中の最小値までしか追従しないため、正午でも峡谷や崖の影になった通りは暗いままです。Meitou は日中、ゲームの昼と夜の最小値の中間まで露出を合わせます（深い日陰で最大 1.2 倍明るく）。夜、開けた晴れの景色、室内は従来どおりです (docs/render-post.md \"Adaptive exposure\")"
 
 msgid "Brighten the picture in deep shade by day, such as a canyon at noon; nights and sunny views stay as they are."
 msgstr "日中の深い日陰（正午の峡谷など）で画面を明るくします。夜と晴れた景色は変わりません。"
@@ -5633,12 +5642,6 @@ msgid "Submitted {1} sessions."
 msgstr "{1} セッションを送信しました。"
 
 #. machine-translated
-msgid "Apply to server"
-msgstr "サーバーに適用"
-
-msgid "Saved"
-msgstr "保存しました"
-
 msgid "Submission failed."
 msgstr "送信に失敗しました。"
 
@@ -5806,9 +5809,1411 @@ msgstr "優先"
 msgid "Important"
 msgstr "重要"
 
+msgid "Take off Shackles"
+msgstr "枷を外す"
+
 #. machine-translated
+msgid "High Altitude Clouds"
+msgstr "高い雲"
+
+#. machine-translated
+msgid "altocumulus and cirrus"
+msgstr "高積雲と巻雲"
+
+#. machine-translated
+msgid "the game's sky has only its one low cloud layer; Meitou can add altocumulus 10 km up and faint cirrus 26 km up that drift and change shape over time, bend down to a real horizon, glow at sunset after the land is dark and hide the stars at night; the lower clouds pass in front of them (Vulkan; docs/render-clouds.md \"High clouds\")"
+msgstr "ゲームの空には低い雲の層が一つあるだけです。Meitou は高度 10 km の高積雲と高度 26 km の淡い巻雲を加えられます。雲は流れながら時間とともに形を変え、本物の地平線へと下に曲がり、地上が暗くなった後も夕焼けに輝き、夜には星を隠します。低い雲はその手前を通ります(Vulkan、docs/render-clouds.md \"High clouds\")"
+
+#. machine-translated
+msgid "Adds high altitude clouds to the skybox. From ImpulseSpecifix's Dynamic Skies."
+msgstr "スカイボックスに高層の雲を加えます。ImpulseSpecifix の Dynamic Skies より。"
+
+#. machine-translated
+msgid "Altocumulus amount"
+msgstr "高積雲の量"
+
+#. machine-translated
+msgid "Controls the coverage of the thicker Altocumulus clouds."
+msgstr "厚めの高積雲が空を覆う量を調整します。"
+
+#. machine-translated
+msgid "Altocumulus density"
+msgstr "高積雲の密度"
+
+#. machine-translated
+msgid "Controls the density (thickness/visibility) of the Altocumulus clouds."
+msgstr "高積雲の密度（厚さ／見え方）を調整します。"
+
+#. machine-translated
+msgid "Cirrus amount"
+msgstr "巻雲の量"
+
+#. machine-translated
+msgid "Controls the coverage of the thinner Cirrus clouds."
+msgstr "薄い巻雲が空を覆う量を調整します。"
+
+#. machine-translated
+msgid "Cirrus density"
+msgstr "巻雲の密度"
+
+#. machine-translated
+msgid "Controls the density (thickness/visibility) of the Cirrus clouds."
+msgstr "巻雲の密度（厚さ／見え方）を調整します。"
+
+#. machine-translated
+msgid "Drop from loot"
+msgstr "戦利品から落とす"
+
+#. machine-translated
+msgid "An item dragged out of a knocked-out or dead character's inventory onto the ground drops there, as a take from that character: it can be seen as theft, and a body whose meat or parts are dropped is butchered. In the game it goes back to the body."
+msgstr "気絶または死亡したキャラクターのインベントリから地面へドラッグしたアイテムはそこに落ち、そのキャラクターから取ったものとして扱われる。窃盗と見なされることがあり、肉やパーツを落とされた体は解体される。ゲームでは体に戻る。"
+
+#. machine-translated
+msgid "Mod: {1}"
+msgstr "MOD：{1}"
+
+#. machine-translated
+msgid "Mods: {1}"
+msgstr "MOD：{1}"
+
+msgid "SMAA quality"
+msgstr "SMAAの品質"
+
+#. machine-translated
+msgid "Higher finds fainter and longer edges and costs more; Ultra also softens texture detail."
+msgstr "高いほど弱く長いエッジまで検出しますが負荷が増えます。Ultraではテクスチャの細部も少し柔らかくなります。"
+
+#. machine-translated
+msgid "Native"
+msgstr "ネイティブ"
+
+#. machine-translated
+msgid "Native AA"
+msgstr "ネイティブAA"
+
+#. machine-translated
+msgid "• Full screen at 1920×1080 render resolution, Metal, VSync & frame limit off, HDR off"
+msgstr "• フルスクリーン、レンダリング解像度 1920×1080、Metal、垂直同期・FPS上限オフ、HDRオフ"
+
+#. machine-translated
+msgid "• Chosen quality tier (Meitou look), no upscaler or anti-aliasing"
+msgstr "• 選択した品質ティア（Meitou ルック）、アップスケーラーとアンチエイリアスなし"
+
+#. machine-translated
+msgid "• No ray tracing: Low, Medium and High only"
+msgstr "• レイトレーシングなし：低・中・高のみ"
+
+#. machine-translated
+msgid "Character texture quality"
+msgstr "キャラクターのテクスチャ品質"
+
+#. machine-translated
+msgid "Terrain texture quality"
+msgstr "地形のテクスチャ品質"
+
+#. machine-translated
+msgid "Object & foliage texture quality"
+msgstr "オブジェクトと植生のテクスチャ品質"
+
+#. machine-translated
+msgid "Armour clipping"
+msgstr "防具の貫通修正"
+
+#. machine-translated
+msgid "Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is supplied. Applies to newly loaded or re-equipped characters."
+msgstr "女性キャラクターが装備した男性専用防具メッシュを体に干渉しないよう調整し、重複メッシュがない場合は長いコートの下でかさばる脚防具を内側に収めます。新しく読み込まれたキャラクターや装備し直したキャラクターに適用されます。"
+
+#. machine-translated
+msgid "Letterbox"
+msgstr "レターボックス"
+
+#. machine-translated
+msgid "Letterbox aspect"
+msgstr "レターボックスのアスペクト比"
+
+#. machine-translated
+msgid "black bars"
+msgstr "黒帯"
+
+#. machine-translated
+msgid "Frame the world between black bars at the chosen picture shape, as a cinema screen, in every camera."
+msgstr "すべてのカメラで、選んだ画面比率になるようワールドを映画のスクリーンのように黒帯で囲みます。"
+
+#. machine-translated
+msgid "the game's picture fills the screen; Meitou can frame the world between black bars at the Letterbox aspect (2.39 to 1, the cinema's widescreen, unless changed), under the interface, in every camera (docs/render-post.md \"Letterbox\")"
+msgstr "ゲームの画面は画面全体に表示されます。Meitou はレターボックスのアスペクト比（変更しない限り 2.39:1、映画のワイドスクリーン）でワールドを黒帯で囲めます。インターフェースの下に描かれ、すべてのカメラで有効です（docs/render-post.md \"Letterbox\"）"
+
+#. machine-translated
+msgid "Search buildings"
+msgstr "建物を検索"
+
+#. machine-translated
+msgid "Categories"
+msgstr "カテゴリー"
+
+#. machine-translated
+msgid "Subtypes"
+msgstr "サブタイプ"
+
+#. machine-translated
+msgid "I don't have any {1}."
+msgstr "{1}を持っていない。"
+
+#. machine-translated
+msgid "Builders name missing materials"
+msgstr "建築者が不足資材を名指しする"
+
+#. machine-translated
+msgid "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. The game always says it has no building materials, even when it carries Building Materials and the site wants something else."
+msgstr "資材を持たずに建設を命じられた建築者は、鉄板など、どの資材が足りないかを言います。ゲームでは、建築資材を持っていて現場が別の物を必要としている場合でも、常に建築資材がないと言います。"
+
+#. machine-translated
+msgid "Shots into buildings"
+msgstr "建物内への射撃"
+
+#. machine-translated
+msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
+msgstr "タレットとクロスボウ兵は、見えていない別の建物内の相手を撃ちません。クロスボウ兵は代わりに近づきます。本来のゲームでは多くの建物の壁が床付近の射撃しか防がないため、外のタレットが壁越しに屋内の人に当て続けます。"
+
+#. machine-translated
+msgid "Freed slaves stay free"
+msgstr "解放した奴隷は自由のまま"
+
+msgid "A slave you set free from a cage stops obeying its owner and is marked an escaped slave, so it can run off. In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it."
+msgstr "檻から解放した奴隷は持ち主に従わなくなり、脱走奴隷として扱われるため、逃げ出せるようになります。ゲームでは従い続け、農場の奴隷はすぐに自分の檻へ戻り、背後で檻が施錠されます。"
+
+#. machine-translated
+msgid "Sleepers stay in bed"
+msgstr "寝ている者はベッドに留まる"
+
+#. machine-translated
+msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
+msgstr "ベッドに入った者は、危険で目を覚まさない限り、ゲームをロードした後も朝まで眠り続けます。ゲームでは、玉座を持つ町のリーダーが夜中に起き上がって玉座に座り、ロード直後にも起き上がります。"
+
+#. machine-translated
+msgid "Reorder research freely"
+msgstr "研究を自由に並べ替え"
+
+#. machine-translated
+msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
+msgstr "キューに入っている研究が、キューに入れていない研究を必要としていても、キュー内の研究をドラッグして別の位置へ移動できます。必要とするキュー内の研究より前に移動することは引き続きできません。ゲームでは、このようなキューはまったく並べ替えられません。"
+
+#. machine-translated
+msgid "Base game, changed by: {1}"
+msgstr "ベースゲーム、変更元：{1}"
+
+#. machine-translated
+msgid "Mod: {1}, changed by: {2}"
+msgstr "MOD：{1}、変更元：{2}"
+
+#. machine-translated
+msgid "Builders fetch all they need"
+msgstr "建築者が必要な分をすべて運ぶ"
+
+#. machine-translated
+msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
+msgstr "倉庫から資材を取りに行く建築者は、建物にまだ必要な分のうち持てるだけすべてを取り、一度にまとめて納めます。ゲームでは一度に2個しか取らないため、鉄板や作物2個ごとに倉庫との間を往復します。"
+
+#. machine-translated
+msgid "Building window above the information panel"
+msgstr "建物ウィンドウを情報パネルの上に表示"
+
+#. machine-translated
+msgid "A building's window opens above the information panel while the panel is extended, and moves with it, so it does not cover the building's buttons such as Upgrade. The game always places it above the collapsed panel."
+msgstr "情報パネルを広げている間、建物のウィンドウはその上に開き、パネルと一緒に動くので、アップグレードなどの建物のボタンを隠しません。ゲームでは常に畳んだパネルの上に置かれます。"
+
+#. machine-translated
+msgid "One storage window at a time"
+msgstr "保管庫ウィンドウは一度に一つ"
+
+#. machine-translated
+msgid "Selecting a building while a storage or container is open beside a character's inventory closes them and shows the selected building's window alone. The game opens the selected building's window as well, so two storage windows show at once."
+msgstr "キャラクターのインベントリの横に保管庫やコンテナが開いているときに建物を選択すると、それらを閉じて選択した建物のウィンドウだけを表示します。ゲームでは選択した建物のウィンドウも開くため、保管庫のウィンドウが二つ同時に表示されます。"
+
+#. machine-translated
+msgid "Graphics card"
+msgstr "グラフィックカード"
+
+#. machine-translated
+msgid "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU."
+msgstr "ゲームが描画に使うグラフィックカード。自動：利用できる最も速い種類を選び、プロセッサー内蔵のものより専用カードを優先し、CPUは使いません。"
+
+#. machine-translated
+msgid "Meitou is drawing on your CPU ({1}), not your graphics card, so it runs very slowly. Install or update the graphics card's driver, or choose the card under Settings, Display, Graphics card."
+msgstr "Meitouはグラフィックカードではなく CPU（{1}）で描画しているため、非常に遅くなっています。グラフィックカードのドライバーをインストールまたは更新するか、設定 > ディスプレイ > グラフィックカードでカードを選んでください。"
+
+#. machine-translated
+msgid "{1} deleted; the look is Faithful."
+msgstr "{1} を削除しました。ルックはオリジナルです。"
+
+#. machine-translated
+msgid "Delete {1}? Its file goes; the look goes back to {2}."
+msgstr "{1} を削除しますか？ファイルも消え、ルックは {2} に戻ります。"
+
+#. machine-translated
+msgid "The game as it ships, or Meitou; either with a look preset."
+msgstr "出荷時のままのゲーム、または Meitou。どちらにもルックプリセットを適用できます。"
+
+#. machine-translated
+msgid "Meitou look: {1}."
+msgstr "Meitou ルック：{1}。"
+
+#. machine-translated
+msgid "Faithful look: {1}."
+msgstr "オリジナルのルック：{1}。"
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
+msgstr "現在のルック：{1}{2}。設定しない項目は出荷時のゲームのままです。"
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set keeps following Meitou."
+msgstr "現在のルック：{1}{2}。設定しない項目は引き続き Meitou に従います。"
+
+#. machine-translated
+msgid "Stress base"
+msgstr "負荷テスト拠点"
+
+#. machine-translated
+msgid "Camera and simulation on a large base"
+msgstr "大規模な拠点でのカメラとシミュレーション"
+
+#. machine-translated
+msgid "Stress base: camera and simulation on a large base"
+msgstr "負荷テスト拠点：大規模な拠点でのカメラとシミュレーション"
+
+#. machine-translated
+msgid "Builders keep what they fetch"
+msgstr "建築者は取ってきた資材を手放さない"
+
+#. machine-translated
+msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
+msgstr "建築者は、最後の資材を他の誰かが運んできても、建築を手伝う間は取ってきた資材を持ち続け、建物が完成したら運搬の仕事がそれを片付けます。資材を入れる空きがない建築者は、「アイテムを預ける」がオンならまず資源を倉庫へ運びます。これがないと、建築の仕事より上の運搬の仕事が資材を持った途端に何度も倉庫へ戻し、所持品がいっぱいの建築者は空きができるまで他の仕事をします。"
+
+#. machine-translated
+msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
+msgstr "ビデオメモリが不足しています。設定でテクスチャ品質か描画距離を下げてください。"
+
+#. machine-translated
+msgid "Low video memory warning"
+msgstr "ビデオメモリ不足の警告"
+
+#. machine-translated
+msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
+msgstr "ビデオメモリが不足したときに左上に表示される警告。オフにしても、ゲームは収まるように描画距離を下げますが、通知はしません。"
+
+#. machine-translated
+msgid "Carried squad mates are put down"
+msgstr "担がれた部隊の仲間を降ろす"
+
+#. machine-translated
+msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
+msgstr "同じ部隊の仲間を担いでいる者は、その仲間が意識を取り戻して歩けるようになると降ろします。ゲームではほとんどの部隊が降ろさないため、リーダーが肩の上で目を覚ました襲撃は、攻撃しないまま拠点の外で待ち続けます。"
+
+#. machine-translated
+msgid "Kidnappers are fought"
+msgstr "誘拐犯と戦う"
+
+#. machine-translated
+msgid "Your characters fight raiders or slavers carrying one of your knocked-out characters away, once they see them. In the game nobody reacts, so a raider can walk into your base and carry off a wounded character in front of everyone."
+msgstr "気絶した仲間を運び去ろうとする襲撃者や奴隷商人を見つけると、あなたのキャラクターが戦います。ゲームでは誰も反応しないため、襲撃者が拠点に入り込み、皆の目の前で負傷したキャラクターを連れ去れてしまいます。"
+
+#. machine-translated
+msgid "Followers fight back"
+msgstr "追従中の仲間も反撃する"
+
+#. machine-translated
+msgid "A character told to follow someone stops following and fights back when it is attacked itself. In the game it keeps following and takes the hits until the one it follows is attacked."
+msgstr "誰かに追従するよう命じられたキャラクターは、自分が攻撃されると追従をやめて反撃します。ゲームでは、追従している相手が攻撃されるまで、追従を続けて攻撃を受け続けます。"
+
+#. machine-translated
+msgid "Dying only while bleeding"
+msgstr "出血中のみ「瀕死」"
+
+#. machine-translated
+msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
+msgstr "手足を失って血液がゼロを下回り気絶しているキャラクターは、まだ出血している間だけ「瀕死」と表示されます。出血が止まれば血液は自然に戻るため、代わりに気絶の残り時間を表示します。ゲームでは血液がゼロを上回るまで「瀕死」と表示されます。"
+
+#. machine-translated
+msgid "Animals eat severed limbs"
+msgstr "動物が切断された手足を食べる"
+
+#. machine-translated
+msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
+msgstr "空腹の動物は、ほかに食べ物がないとき、近くに落ちている切断された手足を生肉と同じように食べます。ゲームでは手足を拾うのはボーンドッグとボーンヤードウルフだけで、ほかの動物は放置します。"
+
+#. machine-translated
+msgid "Downloaded {1}"
+msgstr "ダウンロード: {1}"
+
+#. machine-translated
+msgid "Last changed {1}"
+msgstr "最終変更: {1}"
+
+#. machine-translated
+msgid "Updated on the workshop {1}"
+msgstr "ワークショップ更新: {1}"
+
+#. machine-translated
+msgid "Output device"
+msgstr "出力デバイス"
+
+#. machine-translated
+msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
+msgstr "音を再生するスピーカーまたはヘッドホン。自動：システムの既定の出力で、変更されると追従します。"
+
+#. machine-translated
+msgid "Keep each mod and its port both enabled."
+msgstr "各MODとその移植版は両方とも有効にしておいてください。"
+
+#. machine-translated
+msgid "Its Meitou port {1} is disabled: enable both"
+msgstr "Meitou 移植版 {1} が無効です：両方を有効にしてください"
+
+#. machine-translated
+msgid "Meitou port of {1}, which is disabled: enable both"
+msgstr "{1} の Meitou 移植版ですが、{1} が無効です：両方を有効にしてください"
+
+#. machine-translated
+msgid "Get missing ports"
+msgstr "不足している移植版を入手"
+
+#. machine-translated
+msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
+msgstr "一覧で移植版が入っていない RE_Kenshi MOD すべての Meitou 移植版をサブスクライブするか、そのページを開きます"
+
+#. machine-translated
+msgid "Meitou's settings, saves and caches: {1}"
+msgstr "Meitou の設定・セーブ・キャッシュ：{1}"
+
+#. machine-translated
+msgid "Close the game first."
+msgstr "先にゲームを閉じてください。"
+
+#. machine-translated
+msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
+msgstr "Meitou の設定・セーブ・キャッシュ・インストール済みのバージョンを {1} から {2} に移動しますか？そのままにすると元の場所に残り、新しいフォルダーには既にある内容だけが入ります。"
+
+#. machine-translated
+msgid "Move, delete caches ({1})"
+msgstr "移動してキャッシュを削除（{1}）"
+
+#. machine-translated
+msgid "Moving Meitou's data…"
+msgstr "Meitou のデータを移動中…"
+
+#. machine-translated
+msgid "Could not move Meitou's data to {1}: {2}"
+msgstr "Meitou のデータを {1} に移動できませんでした：{2}"
+
+#. machine-translated
+msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
+msgstr "Meitou は設定・セーブ・キャッシュを {2} ではなくインストールフォルダー {1} に置けます。そこへ移動しますか？"
+
+#. machine-translated
+msgid "Later"
+msgstr "後で"
+
+#. machine-translated
+msgid "Moved to {1}; some files stayed in {2}: {3}"
+msgstr "{1} に移動しました。一部のファイルは {2} に残っています：{3}"
+
+#. machine-translated
+msgid "Builders finish free upgrades"
+msgstr "建築者が追加資材不要のアップグレードを完了する"
+
+#. machine-translated
+msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
+msgstr "建物がすでに持っている以上の資材を必要としないアップグレード（Hybrid Stone Mine II など）を建築者が完了させます。ゲームでは、そのようなアップグレードは決して届かない資材を待ち続けるため、未完成のままになります。"
+
+msgid "Resolution"
+msgstr "解像度"
+
+#. machine-translated
+msgid "Exclusive"
+msgstr "排他"
+
+#. machine-translated
+msgid "Exclusive full screen"
+msgstr "排他フルスクリーン"
+
+#. machine-translated
+msgid "{1} x {2}"
+msgstr "{1} x {2}"
+
+#. machine-translated
+msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
+msgstr "ボーダーレスはモニター本来の解像度で画面を埋め、すぐに他のウィンドウへ切り替えられます。排他はモニターを下の解像度に切り替えます。ボーダーレスがうまく動かない場合に使ってください。"
+
+#. machine-translated
+msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
+msgstr "ウィンドウのサイズと、排他フルスクリーンでのモニターのモード。自動: 最大化したウィンドウ、モニター本来のモード。"
+
+#. machine-translated
+msgid "Fill the monitor with the game."
+msgstr "ゲームでモニターを埋めます。"
+
+#. machine-translated
+msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
+msgstr "ボーダーレスウィンドウの代わりに、モニターをゲーム自身の解像度（ゲーム内のディスプレイ設定）に切り替えます。ボーダーレスがうまく動かない場合に使ってください。"
+
+#. machine-translated
+msgid "{1}yd"
+msgstr "{1}ヤード"
+
+#. machine-translated
+msgid "{1,num} yd"
+msgstr "{1,num} ヤード"
+
+#. machine-translated
+msgid "{1}ft/s"
+msgstr "{1}フィート/秒"
+
+msgid "Animal bodyguards keep following"
+msgstr "護衛の動物がついて来続ける"
+
+msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
+msgstr "誰かの護衛にした動物は、仕事をオフにしても人間と同じようについて行き続けます。ゲームでは、仕事を再びオンにするまでついて行くのをやめます。"
+
+msgid "Animals get out of bed to fight"
+msgstr "動物が戦うためにベッドから出る"
+
+msgid "An animal lying in a bed gets out and fights back when it is attacked or an enemy is near, as people do. In the game an animal put in a bed never gets out on its own, so it can be beaten without fighting back."
+msgstr "ベッドに横たわる動物は、攻撃されたり敵が近くにいたりすると、人間と同じようにベッドから出て反撃します。ゲームでは、ベッドに寝かされた動物は自分からは決して出てこないため、反撃されずに殴り続けられます。"
+
+msgid "Squads relax with their leader"
+msgstr "分隊がリーダーと一緒にくつろぐ"
+
+msgid "When a squad's leader sits down for a drink in a bar, the rest of the squad takes seats there too. In the game they stand around the seated leader until it gets up."
+msgstr "分隊のリーダーがバーに座って一杯やるとき、残りの隊員もそこで席に着きます。ゲームでは、リーダーが立ち上がるまで隊員はその周りに立ったままです。"
+
+msgid "Talk past ambient speech"
+msgstr "周囲の会話中でも話しかける"
+
+msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
+msgstr "そばにいる人物が相手にセリフを話している最中でも話しかけられます。ゲームでは、話し手が話し終えるまで「話す」をクリックしても何も起きません。"
+
+msgid "Freed prisoners always thank you"
+msgstr "解放した捕虜は必ず礼を言う"
+
+msgid "A prisoner you free right after talking to them thanks you, and joins you if they offer to. In the game they stay silent while their last line is still showing, and stand where they were freed."
+msgstr "話しかけた直後に解放した捕虜も礼を言い、申し出があれば仲間に加わります。ゲームでは最後の台詞が表示されている間は何も言わず、解放された場所に立ち尽くします。"
+
+msgid "Steady slave hunger"
+msgstr "奴隷の空腹度を安定させる"
+
+msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
+msgstr "空腹度100の奴隷や200の囚人など、ゲームから自動で食事を与えられるキャラクターが、毎ティックわずかに下回って元に戻るのを防ぎ、その値に保ちます。ゲーム本編では奴隷の状態が餓死寸前と空腹または負傷の間でちらつきます。"
+
+msgid "Formation drag"
+msgstr "隊形ドラッグ"
+
+msgid "Advanced squad formations"
+msgstr "部隊ごとの隊形"
+
+msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
+msgstr "2人以上のキャラクターを選択した状態で、開けた地面で右ボタンを押したままドラッグすると、描いた線に沿って並び、長くドラッグするほど間隔が広がり、到着すると前方を向きます。離す前に左クリックすると取り消せます。各部隊はリーダーについて行く間もその間隔を保ち、ロード後も保たれます。普通の右クリックはゲームと同じく移動です。"
+
+msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
+msgstr "部隊タブの各部隊欄に隊形の選択（横隊、方陣、円陣、楔形、縦隊）と、リーダーを単独で先頭に立たせるチェックボックスが加わり、その部隊のドラッグとリーダーについて行く間に使われます。AIタブで全部隊に設定する隊形の代わりです。隊形ドラッグが必要です。オフにすると全部隊が横隊でドラッグされます。"
+
+msgid "FORMATION: {1}"
+msgstr "隊形: {1}"
+
+msgid "LINE"
+msgstr "横隊"
+
+msgid "BOX"
+msgstr "方陣"
+
+msgid "CIRCLE"
+msgstr "円陣"
+
+msgid "WEDGE"
+msgstr "楔形"
+
+msgid "COLUMN"
+msgstr "縦隊"
+
+msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
+msgstr "この部隊を右ドラッグしたときと、リーダーについて行く間の隊形です。クリックして選択します。"
+
+msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
+msgstr "リーダーが先頭: 部隊がリーダーについて行くとき、リーダーが単独で前を歩き、隊形はその後ろについて行きます。"
+
+msgid "Haulers carry full loads"
+msgstr "運搬者が満載で運ぶ"
+
+msgid "Faithful, as in the game: a worker takes 5 of a full farm's, mine's or machine's output to a storage per trip. Meitou: as much as the storage has room for and the worker can carry."
+msgstr "Faithful（ゲームと同じ）：作業者は満杯になった農場・鉱山・機械の産出物を1往復につき5個ずつ倉庫へ運びます。Meitou：倉庫に入る分と作業者が持てる分だけまとめて運びます。"
+
+msgid "Stats & Vitals"
+msgstr "能力値と状態"
+
+msgid "Combat XP"
+msgstr "戦闘XP"
+
+msgid "Toggle Stats & Vitals drawer"
+msgstr "能力値と状態パネルを開閉"
+
+msgid "Floor down"
+msgstr "下の階へ"
+
+msgid "Floor up"
+msgstr "上の階へ"
+
+msgid "Floor {1}"
+msgstr "{1}階"
+
+msgid "Day {1}"
+msgstr "{1}日目"
+
+msgid "Bld"
+msgstr "建築"
+
+msgid "SQD"
+msgstr "部隊"
+
+msgid "WIKI"
+msgstr "WIKI"
+
+msgid "Open Kenshi Wiki"
+msgstr "Kenshi Wikiを開く"
+
+msgid "[No jobs assigned]"
+msgstr "[仕事は未設定]"
+
+msgid "Raise priority"
+msgstr "優先度を上げる"
+
+msgid "Remove job"
+msgstr "仕事を削除"
+
+msgid "Tier {1}"
+msgstr "ティア {1}"
+
+msgid "Battery charge"
+msgstr "バッテリー残量"
+
+msgid "Inspector"
+msgstr "インスペクター"
+
+msgid "Banners"
+msgstr "バナー"
+
+msgid "Snap: On"
+msgstr "スナップ: オン"
+
+msgid "Snap: Off"
+msgstr "スナップ: オフ"
+
+msgid "Reset all"
+msgstr "すべてリセット"
+
+msgid "Theme"
+msgstr "テーマ"
+
+msgid "Colour and material theme for the native Meitou HUD."
+msgstr "ネイティブMeitou HUDの配色と質感テーマ。"
+
+msgid "Meitou Rust"
+msgstr "Meitouラスト"
+
+msgid "HUD layout"
+msgstr "HUDレイアウト"
+
+msgid "Choose a built-in dock layout preset for the native Meitou HUD."
+msgstr "ネイティブMeitou HUDの標準ドック配置プリセットを選択。"
+
+msgid "Ultrawide Centered"
+msgstr "ウルトラワイド中央寄せ"
+
+msgid "Edit HUD layout"
+msgstr "HUDレイアウトを編集"
+
+msgid "Drag, snap, scale, and toggle individual HUD docks directly over the world."
+msgstr "ゲーム画面上で各HUDドックを移動・スナップ・拡大縮小・表示切替します。"
+
+msgid "Copy HUD layout code"
+msgstr "HUDレイアウトコードをコピー"
+
+msgid "Copies a compact MH1 share code of your current HUD dock layout to the clipboard."
+msgstr "現在のHUD配置のMH1共有コードをクリップボードにコピーします。"
+
+msgid "Paste HUD layout code"
+msgstr "HUDレイアウトコードを貼り付け"
+
+msgid "Applies a copied MH1 HUD layout share code from the clipboard."
+msgstr "クリップボードのMH1共有コードからHUD配置を適用します。"
+
+msgid "Medical bars"
+msgstr "医療バー"
+
+msgid "Choose the classic rib-cage overlay or crisp clean health bars in the Left Inspector."
+msgstr "左インスペクターの医療バーをクラシックな肋骨枠またはクリーンバーから選択。"
+
+msgid "Rib cage"
+msgstr "肋骨枠"
+
+msgid "Clean bars"
+msgstr "クリーンバー"
+
+msgid "Squad bar"
+msgstr "部隊バー"
+
+msgid "Solid rust plate behind portraits or frameless floating portraits."
+msgstr "顔アイコン背面の錆プレート表示または枠なし表示を選択。"
+
+msgid "Solid plate"
+msgstr "プレートあり"
+
+msgid "Frameless"
+msgstr "枠なし"
+
+msgid "Squad switcher"
+msgstr "部隊切替"
+
+msgid "Place squad tabs above or below portraits, or use a compact stepper pill."
+msgstr "部隊タブの位置（上・下）またはコンパクト切替を選択。"
+
+msgid "Tabs top"
+msgstr "上部タブ"
+
+msgid "Tabs bottom"
+msgstr "下部タブ"
+
+msgid "Stepper"
+msgstr "ステッパー"
+
+msgid "Plate opacity"
+msgstr "プレート不透明度"
+
+msgid "Overall opacity of the Meitou HUD rust plates."
+msgstr "Meitou HUD錆プレート全体の不透明度。"
+
+msgid "Rust grain"
+msgstr "錆の質感"
+
+msgid "Intensity of the weathered rust texture blended onto HUD plates."
+msgstr "HUDプレートに重ねる錆テクスチャの強さ。"
+
+msgid "Corner vignette"
+msgstr "コーナービネット"
+
+msgid "Subtle dark gradient behind the bottom HUD docks for contrast over bright sand."
+msgstr "明るい砂地上で下部HUDを見やすくする暗めのグラデーション。"
+
+msgid "Header katana ornament"
+msgstr "刀オーナメント"
+
+msgid "Decorative katana motif seated on the Left Inspector parchment header."
+msgstr "左インスペクターの羊皮紙ヘッダー上の刀装飾。"
+
+msgid "Athletics XP"
+msgstr "運動XP"
+
+msgid "Bleached Parchment"
+msgstr "漂白羊皮紙"
+
+msgid "BLOCK"
+msgstr "防御"
+
+msgid "Command"
+msgstr "コマンド"
+
+msgid "Compact"
+msgstr "コンパクト"
+
+msgid "Dark Iron"
+msgstr "黒鉄"
+
+msgid "GROUP"
+msgstr "集団"
+
+msgid "High Contrast"
+msgstr "ハイコントラスト"
+
+msgid "HOLD"
+msgstr "待機"
+
+msgid "INV"
+msgstr "所持"
+
+msgid "JOBS"
+msgstr "仕事"
+
+msgid "JOG"
+msgstr "小走り"
+
+msgid "KO"
+msgstr "気絶"
+
+msgid "MAP"
+msgstr "地図"
+
+msgid "Open to public"
+msgstr "一般公開"
+
+msgid "Owned"
+msgstr "所有"
+
+msgid "PASSIVE"
+msgstr "受動"
+
+msgid "PAUSED"
+msgstr "一時停止"
+
+msgid "PROSPECT"
+msgstr "探査"
+
+msgid "RANGED"
+msgstr "遠距離"
+
+msgid "RUN"
+msgstr "走る"
+
+msgid "RESCUE"
+msgstr "救助"
+
+msgid "Research"
+msgstr "研究"
+
+msgid "SNEAK"
+msgstr "隠密"
+
+msgid "Speed"
+msgstr "速度"
+
+msgid "Squad"
+msgstr "部隊"
+
+msgid "Squads"
+msgstr "部隊一覧"
+
+msgid "STA"
+msgstr "能力"
+
+msgid "Stats"
+msgstr "能力値"
+
+msgid "Strength XP"
+msgstr "筋力XP"
+
+msgid "TAUNT"
+msgstr "挑発"
+
+msgid "TEC"
+msgstr "技術"
+
+msgid "Technology"
+msgstr "テクノロジー"
+
+msgid "Toughness XP"
+msgstr "打たれ強さXP"
+
+msgid "WALK"
+msgstr "歩行"
+
+msgid "Map"
+msgstr "地図"
+
+msgid "Katana"
+msgstr "刀飾り"
+
+msgid "Left"
+msgstr "左"
+
+msgid "Center"
+msgstr "中央"
+
+msgid "Right"
+msgstr "右"
+
+msgid "Align left"
+msgstr "左揃え"
+
+msgid "Align center"
+msgstr "中央揃え"
+
+msgid "Align right"
+msgstr "右揃え"
+
+msgid "Squad alignment"
+msgstr "部隊の配置"
+
+msgid "Align squad portraits to the left, center, or right inside the squad bar."
+msgstr "部隊バー内の肖像画を左、中央、または右に揃えます。"
+
+msgid "Auto size"
+msgstr "自動サイズ"
+
+msgid "Reset the squad bar size to fit the current squad automatically."
+msgstr "部隊バーのサイズを現在の部隊に合わせて自動調整に戻します。"
+
+msgid "Drag edge or corner to resize."
+msgstr "端または角をドラッグしてサイズを変更します。"
+
+msgid "Expanded"
+msgstr "展開"
+
+msgid "Collapsed"
+msgstr "折りたたみ"
+
+msgid "Start the outpost panel expanded or collapsed."
+msgstr "拠点パネルを展開または折りたたみ状態で表示します。"
+
+msgid "Show or hide this HUD element."
+msgstr "このHUD要素を表示または非表示にします。"
+
+msgid "Decrease element scale."
+msgstr "要素の拡大率を下げます。"
+
+msgid "Increase element scale."
+msgstr "要素の拡大率を上げます。"
+
+msgid "Align top"
+msgstr "上揃え"
+
+msgid "Align middle"
+msgstr "上下中央"
+
+msgid "Align bottom"
+msgstr "下揃え"
+
+msgid "Align squad portraits to the top, middle, or bottom inside the squad bar."
+msgstr "部隊バー内の肖像画を上、中央、または下に揃えます。"
+
+msgid "Edges: Fade"
+msgstr "端: フェード"
+
+msgid "Edges: Hard"
+msgstr "端: 切り抜き"
+
+msgid "Edges: Overflow"
+msgstr "端: はみ出し"
+
+msgid "Control portrait edges: smooth fade, hard cut-off, or overflow beyond the tile."
+msgstr "肖像画の端の表示を切り替えます：フェード、切り抜き、または枠外へのはみ出し。"
+
+msgid "Save game"
+msgstr "セーブ"
+
+msgid "Load game"
+msgstr "ロード"
+
+msgid "New game"
+msgstr "ニューゲーム"
+
+msgid "Exit game"
+msgstr "ゲームを終了"
+
+msgid "Resume"
+msgstr "再開"
+
+msgid "Return to main menu?"
+msgstr "メインメニューに戻りますか？"
+
+msgid "Unsaved progress will be lost."
+msgstr "保存されていない進行状況は失われます。"
+
+msgid "Are you sure you want to exit?"
+msgstr "本当に終了しますか？"
+
+msgid "Are you sure you want to exit? Unsaved progress will be lost."
+msgstr "本当に終了しますか？保存されていない進行状況は失われます。"
+
+msgid "Changes apply live. Click any slider number to type an exact value."
+msgstr "変更は即座に反映されます。数値をクリックして正確な値を入力できます。"
+
+msgid "MEITOU MODE"
+msgstr "MEITOUモード"
+
+msgid "Load"
+msgstr "ロード"
+
+msgid "Water"
+msgstr "水面"
+
+msgid "Exit"
+msgstr "終了"
+
+msgid "Soft shadow cascades or per-pixel ray-traced sun shadows."
+msgstr "ソフトカスケード影、またはピクセル単位のレイトレース太陽光影。"
+
+msgid "Fast screen-space SSAO or accurate horizon-based GTAO."
+msgstr "高速なスクリーンスペースSSAO、または高精度なホライズンGTAO。"
+
+msgid "Ray-traced light probes, or probes with a near-camera cache."
+msgstr "レイトレース光プローブ、またはカメラ近傍キャッシュ付きプローブ。"
+
+msgid "Sun and lamp shadows across terrain, buildings and characters."
+msgstr "地形・建物・キャラクターに落ちる太陽光とランプの影。"
+
+msgid "Maximum shadow draw distance; zero disables shadows."
+msgstr "影の最大描画距離。0で影を無効化します。"
+
+msgid "Shadow texture resolution; higher gives sharper edges."
+msgstr "影テクスチャの解像度。高いほど輪郭が鮮明になります。"
+
+msgid "Softens shadow edges with extra filter samples."
+msgstr "追加サンプルで影の輪郭を滑らかにします。"
+
+msgid "Number of shadow distance splits; more improves sharpness."
+msgstr "影の距離分割数。多いほど近景から遠景まで鮮明になります。"
+
+msgid "Darkens crevices, corners and contact areas."
+msgstr "隙間や角、接地部分に自然な陰影を加えます。"
+
+msgid "Bounced ambient light from ray-traced light probes."
+msgstr "レイトレース光プローブによる間接反射光。"
+
+msgid "Buildings, rocks and characters block lamp light (needs ray tracing)."
+msgstr "建物・岩・キャラクターがランプの光を遮ります（レイトレーシング必須）。"
+
+msgid "Short sharp shadows where small objects meet surfaces."
+msgstr "小さな物体が面に接する部分の短く鮮明な影。"
+
+msgid "Softens bump lighting at low sun angles to avoid harsh patches."
+msgstr "低い太陽角度での凹凸の明暗むらを和らげます。"
+
+msgid "Sleepers lie along mod beds"
+msgstr "Mod製ベッドでも寝る向きを揃える"
+
+msgid "A character sleeping in a bed that a mod copied from the base Bed, such as Town Furniture Variety's, lies along the mattress as in the base bed. The game lies it at the copy's middle, because the copy lost the base bed's sleeping spots, so it lies across the foot of the bed."
+msgstr "基本の「ベッド」をMODが複製したベッド（Town Furniture Variety のものなど）で眠るキャラクターは、基本のベッドと同じようにマットレスに沿って横たわります。ゲームでは複製が基本ベッドの就寝位置を失っているため、複製の中央に寝かされ、ベッドの足元側に横向きに寝てしまいます。"
+
+msgid "Dock left"
+msgstr "左にドッキング"
+
+msgid "Dock right"
+msgstr "右にドッキング"
+
+msgid "Advanced stats"
+msgstr "詳細ステータス"
+
+msgid "XP hairlines"
+msgstr "経験値ライン"
+
+msgid "Show thin XP progress hairlines beneath character combat stats."
+msgstr "キャラクターの戦闘ステータスの下に細い経験値進捗ラインを表示します。"
+
+msgid "Hover a stat to inspect its effects and training"
+msgstr "ステータスにカーソルを合わせると効果と鍛え方を確認できます"
+
+msgid "Attributes"
+msgstr "能力値"
+
+msgid "Skills"
+msgstr "スキル"
+
+msgid "Kick with an arm out"
+msgstr "腕が使えないときは蹴る"
+
+msgid "Unarmed fighters whose only attacks need an arm that is out, such as a weak puncher with a broken left arm, kick instead. The game finds no attack for them, so they stand facing their enemy and never strike."
+msgstr "使えない腕を必要とする攻撃しか持たない素手の戦士（左腕が折れた弱いパンチの使い手など）は、代わりに蹴ります。ゲームでは攻撃が見つからず、敵と向き合ったまま一度も攻撃しません。"
+
+msgid "Floating text only nearby"
+msgstr "浮かぶテキストは近くのみ"
+
+msgid "Text that floats up over characters and things, such as a harvest's Failed, a lock pick's result or a price paid, shows only near the camera, as damage numbers do. The game shows it at any distance, even over a base across the map."
+msgstr "キャラクターや物の上に浮かぶテキスト（収穫の失敗、ピッキングの結果、支払った価格など）は、ダメージ数値と同じくカメラの近くでのみ表示されます。ゲームではどれだけ離れていても表示され、マップの反対側の拠点の上にも現れます。"
+
+msgid "Run speed: {1}"
+msgstr "移動速度: {1}"
+
+msgid "How the HUD's run speed control shows Walk, Jog, Run and Group: the icon and the name, the icon only, or the name only."
+msgstr "HUDの移動速度ボタンで歩行・小走り・走る・集団をどう表示するか：アイコンと名前、アイコンのみ、または名前のみ。"
+
+msgid "Icon and text"
+msgstr "アイコンとテキスト"
+
+msgid "Icon only"
+msgstr "アイコンのみ"
+
+msgid "Text only"
+msgstr "テキストのみ"
+
+msgid "Undo"
+msgstr "元に戻す"
+
+msgid "Precision"
+msgstr "精密"
+
+msgid "< > Rotate  |  + - Height  |  [ ] Slope  |  RMB Clear"
+msgstr "< > 回転  |  + - 高さ  |  [ ] 傾き  |  右クリック 解除"
+
+msgid "Gizmo"
+msgstr "ギズモ"
+
+msgid "1mm Grid"
+msgstr "1mmグリッド"
+
+msgid "Click a placed item to move"
+msgstr "配置済みの物をクリックして移動"
+
+msgid "+ New folder"
+msgstr "+ 新規フォルダ"
+
+msgid "... and {1} more"
+msgstr "... 他 {1} 件"
+
+msgid "< Back"
+msgstr "< 戻る"
+
+msgid "Advanced settings"
+msgstr "詳細設定"
+
+msgid "All saves"
+msgstr "すべてのセーブ"
+
+msgid "Are you sure you want to permanently delete empty folder '{1}'?"
+msgstr "空のフォルダ「{1}」を完全に削除してもよろしいですか？"
+
+msgid "Are you sure you want to permanently delete folder '{1}' and all {2} save(s) inside it? This cannot be undone."
+msgstr "フォルダ「{1}」とその中の {2} 件のセーブをすべて完全に削除してもよろしいですか？この操作は元に戻せません。"
+
+msgid "Are you sure you want to permanently delete this save? This cannot be undone."
+msgstr "このセーブを完全に削除してもよろしいですか？この操作は元に戻せません。"
+
+msgid "Are you sure you want to permanently delete {1} saves? This cannot be undone."
+msgstr "{1} 件のセーブを完全に削除してもよろしいですか？この操作は元に戻せません。"
+
+msgid "Carry over from save"
+msgstr "セーブから引き継ぐ項目"
+
+msgid "Cash"
+msgstr "所持金"
+
+msgid "Choose a destination folder for '{1}':"
+msgstr "「{1}」の移動先フォルダを選択:"
+
+msgid "Choose a destination folder for {1} selected saves:"
+msgstr "選択した {1} 件のセーブの移動先フォルダを選択:"
+
+msgid "Clear"
+msgstr "クリア"
+
+msgid "Create a real playthrough folder inside your Meitou save directory."
+msgstr "Meitouのセーブディレクトリ内に実際のプレイ用フォルダを作成します。"
+
+msgid "Create playthrough folder in save directory:"
+msgstr "セーブディレクトリにプレイ用フォルダを作成:"
+
+msgid "Create subfolder inside '{1}':"
+msgstr "「{1}」内にサブフォルダを作成:"
+
+msgid "Create"
+msgstr "作成"
+
+msgid "Currently loaded save"
+msgstr "現在ロード中のセーブ"
+
+msgid "Custom difficulty settings active"
+msgstr "カスタム難易度設定が有効"
+
+msgid "Day {1} | {2}"
+msgstr "{1}日目 | {2}"
+
+msgid "Delete ({1})"
+msgstr "削除 ({1})"
+
+msgid "Delete folder"
+msgstr "フォルダを削除"
+
+msgid "Delete save"
+msgstr "セーブを削除"
+
+msgid "Delete saves"
+msgstr "セーブを削除"
+
+msgid "Difficulty"
+msgstr "難易度"
+
+msgid "Empty folder"
+msgstr "空のフォルダ"
+
+msgid "Faction"
+msgstr "派閥"
+
+msgid "Hide Kenshi saves"
+msgstr "Kenshiのセーブを隠す"
+
+msgid "Hide saves from the original Kenshi save directories (remembered across sessions)."
+msgstr "オリジナル版Kenshiのセーブフォルダにあるデータを非表示にします（設定は保存されます）。"
+
+msgid "Hover any setting above to see a detailed explanation of what it changes in the world."
+msgstr "上の項目にカーソルを合わせると、世界への影響の詳細な説明が表示されます。"
+
+msgid "Import game..."
+msgstr "ゲームをインポート..."
+
+msgid "Import save"
+msgstr "セーブをインポート"
+
+msgid "Keeps all completed technologies, unlocked blueprints, and your active research queue."
+msgstr "完了した研究、習得済みの設計図、進行中の研究キューをすべて引き継ぎます。"
+
+msgid "Keeps built outposts, bought town houses, furniture, and stored items. Uncheck to wipe all player buildings."
+msgstr "建設した拠点、購入した家、家具、保管アイテムを維持します。外すとプレイヤーの建物はすべて消去されます。"
+
+msgid "Keeps faction standings and bounties. Uncheck to reset all faction relations back to default."
+msgstr "派閥との友好度と賞金額を維持します。外すとすべての派閥関係が初期状態に戻ります。"
+
+msgid "Keeps unique NPC deaths and resulting town world-state overrides. Uncheck to revive unique NPCs and reset towns."
+msgstr "固有NPCの死亡とそれによる街の状態変化を維持します。外すと固有NPCが復活し、街が初期化されます。"
+
+msgid "Kenshi save"
+msgstr "Kenshiセーブ"
+
+msgid "Legacy option from original Kenshi kept for save compatibility. It has no gameplay effect in either original Kenshi (1.0.68) or Meitou."
+msgstr "セーブ互換性のために残されているオリジナル版Kenshiの旧オプションです。オリジナル版Kenshi (1.0.68) でもMeitouでもゲーム上の効果はありません。"
+
+msgid "Legacy option with no gameplay effect"
+msgstr "ゲーム効果なしの旧オプション"
+
+msgid "Loading preview..."
+msgstr "プレビューを読み込み中..."
+
+msgid "Main save folder (Root)"
+msgstr "メインセーブフォルダ（ルート）"
+
+msgid "Meitou save"
+msgstr "Meitouセーブ"
+
+msgid "Move all player squads to the saved camera position on load."
+msgstr "ロード時にプレイヤーの全部隊を保存されたカメラ位置へ移動します。"
+
+msgid "Move saves to folder"
+msgstr "セーブをフォルダへ移動"
+
+msgid "Move to folder"
+msgstr "フォルダへ移動"
+
+msgid "Move..."
+msgstr "移動..."
+
+msgid "Moves all player squads back to the saved camera spot. Helpful if a squad is stuck or mods changed terrain."
+msgstr "プレイヤーの全部隊を保存時のカメラ地点へ移動します。部隊がスタックした場合やMODで地形が変わった場合に有効です。"
+
+msgid "Multiplies all combat damage dealt across the world and scales combat XP accordingly."
+msgstr "世界全体で発生する戦闘ダメージを乗算し、戦闘経験値もそれに応じて変化させます。"
+
+msgid "Multiplies bleeding rate and wound degeneration. Does not change starvation speed."
+msgstr "出血速度と傷の悪化速度を乗算します。飢餓速度には影響しません。"
+
+msgid "Multiplies how long characters take to get hungry. Higher values mean slower hunger drain."
+msgstr "キャラクターが空腹になるまでの時間を乗算します。値が大きいほど空腹の進行が遅くなります。"
+
+msgid "Multiplies the construction speed of buildings and furniture."
+msgstr "建物や家具の建設速度を乗算します。"
+
+msgid "Multiplies the number of wildlife and bandit nests spawned in each region."
+msgstr "各地域に出現する野生動物や盗賊の巣の数を乗算します。"
+
+msgid "Multiplies the speed at which research technologies complete."
+msgstr "技術研究の完了速度を乗算します。"
+
+msgid "Multiplies the speed of crafting and production machines."
+msgstr "クラフト設備や生産機械の稼働速度を乗算します。"
+
+msgid "New save folder"
+msgstr "新規セーブフォルダ"
+
+msgid "No game starts available"
+msgstr "利用可能なゲーム開始シナリオがありません"
+
+msgid "No matching starts"
+msgstr "一致する開始シナリオがありません"
+
+msgid "No preview screenshot yet"
+msgstr "プレビュー画像なし"
+
+msgid "No save selected"
+msgstr "セーブ未選択"
+
+msgid "No saves match your search."
+msgstr "検索条件に一致するセーブがありません。"
+
+msgid "Original Kenshi save"
+msgstr "オリジナル版Kenshiセーブ"
+
+msgid "Play Style"
+msgstr "プレイスタイル"
+
+msgid "Playthrough name..."
+msgstr "プレイ名を入力..."
+
+msgid "Reading save details..."
+msgstr "セーブ詳細を読み込み中..."
+
+msgid "Reset defaults"
+msgstr "初期値に戻す"
+
+msgid "Save: {1} | Day {2} | {3}"
+msgstr "セーブ: {1} | {2}日目 | {3}"
+
+msgid "Save: {1}"
+msgstr "セーブ: {1}"
+
+msgid "Saved"
+msgstr "保存日時"
+
+msgid "Saves older than 0.90.0 can only carry over faction relations."
+msgstr "バージョン 0.90.0 より古いセーブは派閥関係のみ引き継げます。"
+
+msgid "Search saves..."
+msgstr "セーブを検索..."
+
+msgid "Search starts..."
+msgstr "開始シナリオを検索..."
+
+msgid "Select a save to inspect"
+msgstr "詳細を見るセーブを選択"
+
+msgid "Select all saves"
+msgstr "すべてのセーブを選択"
+
+msgid "Start a fresh world carrying over your squads and selected progress from this save."
+msgstr "部隊と選択した進行状況を引き継いで新しい世界を開始します。"
+
+msgid "Steals food and weapons; never Cats or living armour"
+msgstr "食料と武器を奪う（キャットや生存中の防具は奪わない）"
+
+msgid "This folder contains the save currently in use and cannot be deleted."
+msgstr "このフォルダには現在使用中のセーブが含まれているため削除できません。"
+
+msgid "This folder is empty. Move saves here from the main save list."
+msgstr "このフォルダは空です。メインの一覧からセーブを移動してください。"
+
+msgid "This save is currently in use and cannot be deleted."
+msgstr "このセーブは現在使用中のため削除できません。"
+
+msgid "Type {1} below to confirm:"
+msgstr "確認のため下に「{1}」と入力してください:"
+
+msgid "Unable to read save: {1}"
+msgstr "セーブを読み込めません: {1}"
+
+msgid "Unreadable save"
+msgstr "読込不可のセーブ"
+
+msgid "When enabled, hostile and bandit NPCs can loot your downed living characters: they steal food from inventory and backpacks and, if unarmed, take one weapon from hip or back. They never steal Cats (money) or strip armour from living player characters. When disabled, NPCs leave downed living player characters untouched. Dead characters and police confiscation of stolen goods are unaffected."
+msgstr "有効にすると、敵対NPCや盗賊が気絶中の生存プレイヤーキャラクターから略奪できるようになります。所持品やバックパックから食料を奪い、武器を持っていない場合は腰または背中から武器を1本奪います。キャット（所持金）を奪ったり、生存中のプレイヤーから防具を剥ぎ取ったりすることはありません。無効にすると気絶中の生存キャラクターは略奪されません。死亡キャラクターや警察による盗品没収には影響しません。"
+
+msgid "World & difficulty settings"
+msgstr "世界と難易度の設定"
+
+msgid "{1} matching save(s)"
+msgstr "{1} 件の一致するセーブ"
+
+msgid "{1} of {2} starts"
+msgstr "{2} 件中 {1} 件の開始シナリオ"
+
+msgid "{1} save(s)"
+msgstr "{1} 件のセーブ"
+
+msgid "{1} selected"
+msgstr "{1} 件選択中"
+
+msgid "{1} starts"
+msgstr "{1} 件の開始シナリオ"
+
+msgid "+ - Height  |  [ ] Slope  |  Ctrl+Z / Ctrl+Y"
+msgstr "+ - 高さ  |  [ ] 傾き  |  Ctrl+Z / Ctrl+Y"
+
+msgid "Click to place  |  Drag to rotate"
+msgstr "クリックで配置  |  ドラッグで回転"
+
+msgid "Drag to rotate  |  < > Rotate  |  RMB Clear"
+msgstr "ドラッグで回転  |  < > 回転  |  右クリック 解除"
+
+msgid "Redo"
+msgstr "やり直し"
+
+msgid "Redo (Ctrl+Y)"
+msgstr "やり直し (Ctrl+Y)"
+
+msgid "Release to place  |  {1}°"
+msgstr "離して配置  |  {1}°"
+
+msgid "Undo (Ctrl+Z)"
+msgstr "元に戻す (Ctrl+Z)"
+
+msgid "Grid view"
+msgstr "グリッド表示"
+
+msgid "List view"
+msgstr "リスト表示"
+
+msgid "Only Meitou saves can be moved into folders."
+msgstr "フォルダーへ移動できるのは Meitou のセーブのみです。"
+
 msgid "Rename"
 msgstr "名前を変更"
+
+msgid "Rename folder"
+msgstr "フォルダー名を変更"
+
+msgid "Rename playthrough folder '{1}':"
+msgstr "プレイフォルダー「{1}」の名前を変更:"
+
+msgid "This save is currently in use."
+msgstr "このセーブは現在使用中です。"
+
+msgid "Grid Snap"
+msgstr "グリッドスナップ"
+
+msgid "Save name..."
+msgstr "セーブ名..."
+
+msgid "Saving to: Main save folder"
+msgstr "保存先: メインセーブフォルダ"
+
+msgid "Saving to: {1}"
+msgstr "保存先: {1}"
+
+msgid "Max range"
+msgstr "最大範囲"
+
+msgid "Drag to move (X/Z)"
+msgstr "ドラッグで移動 (X/Z)"
+
+msgid "Drag to rotate"
+msgstr "ドラッグで回転"
+
+msgid "Right-click to pick up"
+msgstr "右クリックで拾い直す"
+
+msgid "Limit building move distance"
+msgstr "建物の移動距離を制限"
+
+msgid "Limits how far a building can be moved with the gizmo in build mode to half its size. Off, buildings can be moved freely without a distance limit."
+msgstr "建築モードでギズモを使って建物を移動できる距離を、建物の大きさの半分までに制限します。オフにすると距離制限なしで自由に移動できます。"
+
+msgid "Remove queued building"
+msgstr "予約中の建物を削除"
+
+msgid "Delete placed furniture"
+msgstr "配置済みの家具を削除"
+
+msgid "Days"
+msgstr "日数"
+
+msgid "Charge:"
+msgstr "充電："
+
+msgid "Output:"
+msgstr "出力："
+
+msgid "This machine is switched Off"
+msgstr "この機械の電源はオフです"
+
+msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.7 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
+msgstr "ゲームの露出は画面の明るさに日中の最小値までしか追従しないため、正午でも峡谷や崖の影になった通りは暗いままです。Meitou は日中、ゲームの昼と夜の最小値の中間まで露出を合わせます（深い日陰で最大 1.7 倍明るく）。夜、開けた晴れの景色、室内は従来どおりです (docs/render-post.md \"Adaptive exposure\")"
+
+#. machine-translated
+msgid "Apply to server"
+msgstr "サーバーに適用"
 
 #. machine-translated
 msgid "Give the building a name of your own, shown on its panel, its inventory and the jobs that use it."
@@ -6370,504 +7775,9 @@ msgstr "このキャラクターは今は話せません。"
 msgid "You do not have permission to spend this faction's funds."
 msgstr "この勢力の資金を使う権限がありません。"
 
-msgid "Take off Shackles"
-msgstr "枷を外す"
-
-#. machine-translated
-msgid "High Altitude Clouds"
-msgstr "高い雲"
-
-#. machine-translated
-msgid "altocumulus and cirrus"
-msgstr "高積雲と巻雲"
-
-#. machine-translated
-msgid "the game's sky has only its one low cloud layer; Meitou can add altocumulus 10 km up and faint cirrus 26 km up that drift and change shape over time, bend down to a real horizon, glow at sunset after the land is dark and hide the stars at night; the lower clouds pass in front of them (Vulkan; docs/render-clouds.md \"High clouds\")"
-msgstr "ゲームの空には低い雲の層が一つあるだけです。Meitou は高度 10 km の高積雲と高度 26 km の淡い巻雲を加えられます。雲は流れながら時間とともに形を変え、本物の地平線へと下に曲がり、地上が暗くなった後も夕焼けに輝き、夜には星を隠します。低い雲はその手前を通ります(Vulkan、docs/render-clouds.md \"High clouds\")"
-
-#. machine-translated
-msgid "Adds high altitude clouds to the skybox. From ImpulseSpecifix's Dynamic Skies."
-msgstr "スカイボックスに高層の雲を加えます。ImpulseSpecifix の Dynamic Skies より。"
-
-#. machine-translated
-msgid "Altocumulus amount"
-msgstr "高積雲の量"
-
-#. machine-translated
-msgid "Controls the coverage of the thicker Altocumulus clouds."
-msgstr "厚めの高積雲が空を覆う量を調整します。"
-
-#. machine-translated
-msgid "Altocumulus density"
-msgstr "高積雲の密度"
-
-#. machine-translated
-msgid "Controls the density (thickness/visibility) of the Altocumulus clouds."
-msgstr "高積雲の密度（厚さ／見え方）を調整します。"
-
-#. machine-translated
-msgid "Cirrus amount"
-msgstr "巻雲の量"
-
-#. machine-translated
-msgid "Controls the coverage of the thinner Cirrus clouds."
-msgstr "薄い巻雲が空を覆う量を調整します。"
-
-#. machine-translated
-msgid "Cirrus density"
-msgstr "巻雲の密度"
-
-#. machine-translated
-msgid "Controls the density (thickness/visibility) of the Cirrus clouds."
-msgstr "巻雲の密度（厚さ／見え方）を調整します。"
-
-#. machine-translated
-msgid "Drop from loot"
-msgstr "戦利品から落とす"
-
-#. machine-translated
-msgid "An item dragged out of a knocked-out or dead character's inventory onto the ground drops there, as a take from that character: it can be seen as theft, and a body whose meat or parts are dropped is butchered. In the game it goes back to the body."
-msgstr "気絶または死亡したキャラクターのインベントリから地面へドラッグしたアイテムはそこに落ち、そのキャラクターから取ったものとして扱われる。窃盗と見なされることがあり、肉やパーツを落とされた体は解体される。ゲームでは体に戻る。"
-
-#. machine-translated
-msgid "Mod: {1}"
-msgstr "MOD：{1}"
-
-#. machine-translated
-msgid "Mods: {1}"
-msgstr "MOD：{1}"
-
-msgid "SMAA quality"
-msgstr "SMAAの品質"
-
-#. machine-translated
-msgid "Higher finds fainter and longer edges and costs more; Ultra also softens texture detail."
-msgstr "高いほど弱く長いエッジまで検出しますが負荷が増えます。Ultraではテクスチャの細部も少し柔らかくなります。"
-
-#. machine-translated
-msgid "Native"
-msgstr "ネイティブ"
-
-#. machine-translated
-msgid "Native AA"
-msgstr "ネイティブAA"
-
-#. machine-translated
-msgid "• Full screen at 1920×1080 render resolution, Metal, VSync & frame limit off, HDR off"
-msgstr "• フルスクリーン、レンダリング解像度 1920×1080、Metal、垂直同期・FPS上限オフ、HDRオフ"
-
-#. machine-translated
-msgid "• Chosen quality tier (Meitou look), no upscaler or anti-aliasing"
-msgstr "• 選択した品質ティア（Meitou ルック）、アップスケーラーとアンチエイリアスなし"
-
-#. machine-translated
-msgid "• No ray tracing: Low, Medium and High only"
-msgstr "• レイトレーシングなし：低・中・高のみ"
-
-#. machine-translated
-msgid "Character texture quality"
-msgstr "キャラクターのテクスチャ品質"
-
-#. machine-translated
-msgid "Terrain texture quality"
-msgstr "地形のテクスチャ品質"
-
-#. machine-translated
-msgid "Object & foliage texture quality"
-msgstr "オブジェクトと植生のテクスチャ品質"
-
-#. machine-translated
-msgid "Armour clipping"
-msgstr "防具の貫通修正"
-
-#. machine-translated
-msgid "Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is supplied. Applies to newly loaded or re-equipped characters."
-msgstr "女性キャラクターが装備した男性専用防具メッシュを体に干渉しないよう調整し、重複メッシュがない場合は長いコートの下でかさばる脚防具を内側に収めます。新しく読み込まれたキャラクターや装備し直したキャラクターに適用されます。"
-
-#. machine-translated
-msgid "Letterbox"
-msgstr "レターボックス"
-
-#. machine-translated
-msgid "Letterbox aspect"
-msgstr "レターボックスのアスペクト比"
-
-#. machine-translated
-msgid "black bars"
-msgstr "黒帯"
-
-#. machine-translated
-msgid "Frame the world between black bars at the chosen picture shape, as a cinema screen, in every camera."
-msgstr "すべてのカメラで、選んだ画面比率になるようワールドを映画のスクリーンのように黒帯で囲みます。"
-
-#. machine-translated
-msgid "the game's picture fills the screen; Meitou can frame the world between black bars at the Letterbox aspect (2.39 to 1, the cinema's widescreen, unless changed), under the interface, in every camera (docs/render-post.md \"Letterbox\")"
-msgstr "ゲームの画面は画面全体に表示されます。Meitou はレターボックスのアスペクト比（変更しない限り 2.39:1、映画のワイドスクリーン）でワールドを黒帯で囲めます。インターフェースの下に描かれ、すべてのカメラで有効です（docs/render-post.md \"Letterbox\"）"
-
-#. machine-translated
-msgid "Search buildings"
-msgstr "建物を検索"
-
-#. machine-translated
-msgid "Categories"
-msgstr "カテゴリー"
-
-#. machine-translated
-msgid "Subtypes"
-msgstr "サブタイプ"
-
-#. machine-translated
-msgid "I don't have any {1}."
-msgstr "{1}を持っていない。"
-
-#. machine-translated
-msgid "Builders name missing materials"
-msgstr "建築者が不足資材を名指しする"
-
-#. machine-translated
-msgid "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. The game always says it has no building materials, even when it carries Building Materials and the site wants something else."
-msgstr "資材を持たずに建設を命じられた建築者は、鉄板など、どの資材が足りないかを言います。ゲームでは、建築資材を持っていて現場が別の物を必要としている場合でも、常に建築資材がないと言います。"
-
-#. machine-translated
-msgid "Shots into buildings"
-msgstr "建物内への射撃"
-
-#. machine-translated
-msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
-msgstr "タレットとクロスボウ兵は、見えていない別の建物内の相手を撃ちません。クロスボウ兵は代わりに近づきます。本来のゲームでは多くの建物の壁が床付近の射撃しか防がないため、外のタレットが壁越しに屋内の人に当て続けます。"
-
-#. machine-translated
-msgid "Freed slaves stay free"
-msgstr "解放した奴隷は自由のまま"
-
 #. machine-translated
 msgid "A slave you set free from a cage stops obeying its owner, so it can run off. In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it."
 msgstr "檻から解放した奴隷は持ち主に従わなくなり、逃げ出せるようになります。ゲームでは従い続け、農場の奴隷はすぐに自分の檻へ戻り、背後で檻が施錠されます。"
-
-#. machine-translated
-msgid "Sleepers stay in bed"
-msgstr "寝ている者はベッドに留まる"
-
-#. machine-translated
-msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
-msgstr "ベッドに入った者は、危険で目を覚まさない限り、ゲームをロードした後も朝まで眠り続けます。ゲームでは、玉座を持つ町のリーダーが夜中に起き上がって玉座に座り、ロード直後にも起き上がります。"
-
-#. machine-translated
-msgid "Reorder research freely"
-msgstr "研究を自由に並べ替え"
-
-#. machine-translated
-msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
-msgstr "キューに入っている研究が、キューに入れていない研究を必要としていても、キュー内の研究をドラッグして別の位置へ移動できます。必要とするキュー内の研究より前に移動することは引き続きできません。ゲームでは、このようなキューはまったく並べ替えられません。"
-
-#. machine-translated
-msgid "Base game, changed by: {1}"
-msgstr "ベースゲーム、変更元：{1}"
-
-#. machine-translated
-msgid "Mod: {1}, changed by: {2}"
-msgstr "MOD：{1}、変更元：{2}"
-
-#. machine-translated
-msgid "Builders fetch all they need"
-msgstr "建築者が必要な分をすべて運ぶ"
-
-#. machine-translated
-msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
-msgstr "倉庫から資材を取りに行く建築者は、建物にまだ必要な分のうち持てるだけすべてを取り、一度にまとめて納めます。ゲームでは一度に2個しか取らないため、鉄板や作物2個ごとに倉庫との間を往復します。"
-
-#. machine-translated
-msgid "Building window above the information panel"
-msgstr "建物ウィンドウを情報パネルの上に表示"
-
-#. machine-translated
-msgid "A building's window opens above the information panel while the panel is extended, and moves with it, so it does not cover the building's buttons such as Upgrade. The game always places it above the collapsed panel."
-msgstr "情報パネルを広げている間、建物のウィンドウはその上に開き、パネルと一緒に動くので、アップグレードなどの建物のボタンを隠しません。ゲームでは常に畳んだパネルの上に置かれます。"
-
-#. machine-translated
-msgid "One storage window at a time"
-msgstr "保管庫ウィンドウは一度に一つ"
-
-#. machine-translated
-msgid "Selecting a building while a storage or container is open beside a character's inventory closes them and shows the selected building's window alone. The game opens the selected building's window as well, so two storage windows show at once."
-msgstr "キャラクターのインベントリの横に保管庫やコンテナが開いているときに建物を選択すると、それらを閉じて選択した建物のウィンドウだけを表示します。ゲームでは選択した建物のウィンドウも開くため、保管庫のウィンドウが二つ同時に表示されます。"
-
-#. machine-translated
-msgid "Graphics card"
-msgstr "グラフィックカード"
-
-#. machine-translated
-msgid "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU."
-msgstr "ゲームが描画に使うグラフィックカード。自動：利用できる最も速い種類を選び、プロセッサー内蔵のものより専用カードを優先し、CPUは使いません。"
-
-#. machine-translated
-msgid "Meitou is drawing on your CPU ({1}), not your graphics card, so it runs very slowly. Install or update the graphics card's driver, or choose the card under Settings, Display, Graphics card."
-msgstr "Meitouはグラフィックカードではなく CPU（{1}）で描画しているため、非常に遅くなっています。グラフィックカードのドライバーをインストールまたは更新するか、設定 > ディスプレイ > グラフィックカードでカードを選んでください。"
-
-#. machine-translated
-msgid "{1} deleted; the look is Faithful."
-msgstr "{1} を削除しました。ルックはオリジナルです。"
-
-#. machine-translated
-msgid "Delete {1}? Its file goes; the look goes back to {2}."
-msgstr "{1} を削除しますか？ファイルも消え、ルックは {2} に戻ります。"
-
-#. machine-translated
-msgid "The game as it ships, or Meitou; either with a look preset."
-msgstr "出荷時のままのゲーム、または Meitou。どちらにもルックプリセットを適用できます。"
-
-#. machine-translated
-msgid "Meitou look: {1}."
-msgstr "Meitou ルック：{1}。"
-
-#. machine-translated
-msgid "Faithful look: {1}."
-msgstr "オリジナルのルック：{1}。"
-
-#. machine-translated
-msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
-msgstr "現在のルック：{1}{2}。設定しない項目は出荷時のゲームのままです。"
-
-#. machine-translated
-msgid "Your look as it is now: {1}{2}. What it does not set keeps following Meitou."
-msgstr "現在のルック：{1}{2}。設定しない項目は引き続き Meitou に従います。"
-
-#. machine-translated
-msgid "Stress base"
-msgstr "負荷テスト拠点"
-
-#. machine-translated
-msgid "Camera and simulation on a large base"
-msgstr "大規模な拠点でのカメラとシミュレーション"
-
-#. machine-translated
-msgid "Stress base: camera and simulation on a large base"
-msgstr "負荷テスト拠点：大規模な拠点でのカメラとシミュレーション"
-
-#. machine-translated
-msgid "Builders keep what they fetch"
-msgstr "建築者は取ってきた資材を手放さない"
-
-#. machine-translated
-msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
-msgstr "建築者は、最後の資材を他の誰かが運んできても、建築を手伝う間は取ってきた資材を持ち続け、建物が完成したら運搬の仕事がそれを片付けます。資材を入れる空きがない建築者は、「アイテムを預ける」がオンならまず資源を倉庫へ運びます。これがないと、建築の仕事より上の運搬の仕事が資材を持った途端に何度も倉庫へ戻し、所持品がいっぱいの建築者は空きができるまで他の仕事をします。"
-
-#. machine-translated
-msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
-msgstr "ビデオメモリが不足しています。設定でテクスチャ品質か描画距離を下げてください。"
-
-#. machine-translated
-msgid "Low video memory warning"
-msgstr "ビデオメモリ不足の警告"
-
-#. machine-translated
-msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
-msgstr "ビデオメモリが不足したときに左上に表示される警告。オフにしても、ゲームは収まるように描画距離を下げますが、通知はしません。"
-
-#. machine-translated
-msgid "Carried squad mates are put down"
-msgstr "担がれた部隊の仲間を降ろす"
-
-#. machine-translated
-msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
-msgstr "同じ部隊の仲間を担いでいる者は、その仲間が意識を取り戻して歩けるようになると降ろします。ゲームではほとんどの部隊が降ろさないため、リーダーが肩の上で目を覚ました襲撃は、攻撃しないまま拠点の外で待ち続けます。"
-
-#. machine-translated
-msgid "Dying only while bleeding"
-msgstr "出血中のみ「瀕死」"
-
-#. machine-translated
-msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
-msgstr "手足を失って血液がゼロを下回り気絶しているキャラクターは、まだ出血している間だけ「瀕死」と表示されます。出血が止まれば血液は自然に戻るため、代わりに気絶の残り時間を表示します。ゲームでは血液がゼロを上回るまで「瀕死」と表示されます。"
-
-#. machine-translated
-msgid "Animals eat severed limbs"
-msgstr "動物が切断された手足を食べる"
-
-#. machine-translated
-msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
-msgstr "空腹の動物は、ほかに食べ物がないとき、近くに落ちている切断された手足を生肉と同じように食べます。ゲームでは手足を拾うのはボーンドッグとボーンヤードウルフだけで、ほかの動物は放置します。"
-
-#. machine-translated
-msgid "Downloaded {1}"
-msgstr "ダウンロード: {1}"
-
-#. machine-translated
-msgid "Last changed {1}"
-msgstr "最終変更: {1}"
-
-#. machine-translated
-msgid "Updated on the workshop {1}"
-msgstr "ワークショップ更新: {1}"
-
-#. machine-translated
-msgid "Output device"
-msgstr "出力デバイス"
-
-#. machine-translated
-msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
-msgstr "音を再生するスピーカーまたはヘッドホン。自動：システムの既定の出力で、変更されると追従します。"
-
-#. machine-translated
-msgid "Keep each mod and its port both enabled."
-msgstr "各MODとその移植版は両方とも有効にしておいてください。"
-
-#. machine-translated
-msgid "Its Meitou port {1} is disabled: enable both"
-msgstr "Meitou 移植版 {1} が無効です：両方を有効にしてください"
-
-#. machine-translated
-msgid "Meitou port of {1}, which is disabled: enable both"
-msgstr "{1} の Meitou 移植版ですが、{1} が無効です：両方を有効にしてください"
-
-#. machine-translated
-msgid "Get missing ports"
-msgstr "不足している移植版を入手"
-
-#. machine-translated
-msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
-msgstr "一覧で移植版が入っていない RE_Kenshi MOD すべての Meitou 移植版をサブスクライブするか、そのページを開きます"
-
-#. machine-translated
-msgid "Meitou's settings, saves and caches: {1}"
-msgstr "Meitou の設定・セーブ・キャッシュ：{1}"
-
-#. machine-translated
-msgid "Close the game first."
-msgstr "先にゲームを閉じてください。"
-
-#. machine-translated
-msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
-msgstr "Meitou の設定・セーブ・キャッシュ・インストール済みのバージョンを {1} から {2} に移動しますか？そのままにすると元の場所に残り、新しいフォルダーには既にある内容だけが入ります。"
-
-#. machine-translated
-msgid "Move, delete caches ({1})"
-msgstr "移動してキャッシュを削除（{1}）"
-
-#. machine-translated
-msgid "Moving Meitou's data…"
-msgstr "Meitou のデータを移動中…"
-
-#. machine-translated
-msgid "Could not move Meitou's data to {1}: {2}"
-msgstr "Meitou のデータを {1} に移動できませんでした：{2}"
-
-#. machine-translated
-msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
-msgstr "Meitou は設定・セーブ・キャッシュを {2} ではなくインストールフォルダー {1} に置けます。そこへ移動しますか？"
-
-#. machine-translated
-msgid "Later"
-msgstr "後で"
-
-#. machine-translated
-msgid "Moved to {1}; some files stayed in {2}: {3}"
-msgstr "{1} に移動しました。一部のファイルは {2} に残っています：{3}"
-
-#. machine-translated
-msgid "Builders finish free upgrades"
-msgstr "建築者が追加資材不要のアップグレードを完了する"
-
-#. machine-translated
-msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
-msgstr "建物がすでに持っている以上の資材を必要としないアップグレード（Hybrid Stone Mine II など）を建築者が完了させます。ゲームでは、そのようなアップグレードは決して届かない資材を待ち続けるため、未完成のままになります。"
-
-msgid "Resolution"
-msgstr "解像度"
-
-#. machine-translated
-msgid "Exclusive"
-msgstr "排他"
-
-#. machine-translated
-msgid "Exclusive full screen"
-msgstr "排他フルスクリーン"
-
-#. machine-translated
-msgid "{1} x {2}"
-msgstr "{1} x {2}"
-
-#. machine-translated
-msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
-msgstr "ボーダーレスはモニター本来の解像度で画面を埋め、すぐに他のウィンドウへ切り替えられます。排他はモニターを下の解像度に切り替えます。ボーダーレスがうまく動かない場合に使ってください。"
-
-#. machine-translated
-msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
-msgstr "ウィンドウのサイズと、排他フルスクリーンでのモニターのモード。自動: 最大化したウィンドウ、モニター本来のモード。"
-
-#. machine-translated
-msgid "Fill the monitor with the game."
-msgstr "ゲームでモニターを埋めます。"
-
-#. machine-translated
-msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
-msgstr "ボーダーレスウィンドウの代わりに、モニターをゲーム自身の解像度（ゲーム内のディスプレイ設定）に切り替えます。ボーダーレスがうまく動かない場合に使ってください。"
-
-#. machine-translated
-msgid "{1}yd"
-msgstr "{1}ヤード"
-
-#. machine-translated
-msgid "{1,num} yd"
-msgstr "{1,num} ヤード"
-
-#. machine-translated
-msgid "{1}ft/s"
-msgstr "{1}フィート/秒"
-
-msgid "Animal bodyguards keep following"
-msgstr "護衛の動物がついて来続ける"
-
-msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
-msgstr "誰かの護衛にした動物は、仕事をオフにしても人間と同じようについて行き続けます。ゲームでは、仕事を再びオンにするまでついて行くのをやめます。"
-
-msgid "Talk past ambient speech"
-msgstr "周囲の会話中でも話しかける"
-
-msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
-msgstr "そばにいる人物が相手にセリフを話している最中でも話しかけられます。ゲームでは、話し手が話し終えるまで「話す」をクリックしても何も起きません。"
-
-msgid "Steady slave hunger"
-msgstr "奴隷の空腹度を安定させる"
-
-msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
-msgstr "空腹度100の奴隷や200の囚人など、ゲームから自動で食事を与えられるキャラクターが、毎ティックわずかに下回って元に戻るのを防ぎ、その値に保ちます。ゲーム本編では奴隷の状態が餓死寸前と空腹または負傷の間でちらつきます。"
-
-msgid "Formation drag"
-msgstr "隊形ドラッグ"
-
-msgid "Advanced squad formations"
-msgstr "部隊ごとの隊形"
-
-msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
-msgstr "2人以上のキャラクターを選択した状態で、開けた地面で右ボタンを押したままドラッグすると、描いた線に沿って並び、長くドラッグするほど間隔が広がり、到着すると前方を向きます。離す前に左クリックすると取り消せます。各部隊はリーダーについて行く間もその間隔を保ち、ロード後も保たれます。普通の右クリックはゲームと同じく移動です。"
-
-msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
-msgstr "部隊タブの各部隊欄に隊形の選択（横隊、方陣、円陣、楔形、縦隊）と、リーダーを単独で先頭に立たせるチェックボックスが加わり、その部隊のドラッグとリーダーについて行く間に使われます。AIタブで全部隊に設定する隊形の代わりです。隊形ドラッグが必要です。オフにすると全部隊が横隊でドラッグされます。"
-
-msgid "FORMATION: {1}"
-msgstr "隊形: {1}"
-
-msgid "LINE"
-msgstr "横隊"
-
-msgid "BOX"
-msgstr "方陣"
-
-msgid "CIRCLE"
-msgstr "円陣"
-
-msgid "WEDGE"
-msgstr "楔形"
-
-msgid "COLUMN"
-msgstr "縦隊"
-
-msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
-msgstr "この部隊を右ドラッグしたときと、リーダーについて行く間の隊形です。クリックして選択します。"
-
-msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
-msgstr "リーダーが先頭: 部隊がリーダーについて行くとき、リーダーが単独で前を歩き、隊形はその後ろについて行きます。"
 
 msgid "Enter host:port to sign in or register."
 msgstr "ログインまたは登録するにはホスト:ポートを入力してください。"

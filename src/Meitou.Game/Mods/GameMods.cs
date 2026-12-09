@@ -17,7 +17,7 @@ using Meitou.Simulation.Population;
 namespace Meitou.Modding;
 
 /// <summary>
-/// Code mods (docs/modding.md): loaded and initialized once in <see cref="GameHost.BootSimulation"/>, after the data and before the first world's
+/// Code mods (docs/modding.md): loaded and initialized once in <see cref="GameBoot.BootSimulation"/>, after the data and before the first world's
 /// systems; their simulation extensions go into every <see cref="GameSaves.BuildSystems"/>, their interface extensions and notices to the interface,
 /// their debug rows to the F10 menu, and their systems' save data into and out of the save's sidecar files.
 /// </summary>
@@ -450,7 +450,7 @@ sealed class GameMods(GameHost host)
     /// Once a frame: writes <c>meitou.user.json</c> when a mod's setting changed and none has for <see cref="SettingsWriteSeconds"/>, so a
     /// value a mod sets from its own window or key is on disk before the game closes (a crash loses no more than those seconds).
     /// </summary>
-    internal void WriteModSettings()
+    void WriteModSettings()
     {
         ApplyDmSettings();
         long changed = Volatile.Read(ref _settingsChangedAt);
@@ -564,18 +564,36 @@ sealed class GameMods(GameHost host)
         Lua?.AttachUi(ui);
         if (Mods is null) return;
         Mods.RegisterUi((extension, folder, texts) => ui.RegisterUiExtension(extension, folder, texts));
+        if (ui.HudComposer is { } composer) Mods.RegisterMeitouUi(composer.ModHost);
         Mods.AttachInterface(new Game.Ui.PlayerModInterface(ui));
         if (!Mods.Objects.IsEmpty) ui.ModObjects = Mods.Objects;
         if (Mods.ArrangesFactionList) ui.FactionWindow.ArrangeList = Mods.ArrangeFactionList;
         if (Mods.JobTypeTexts.Count > 0) ui.OrdersPanel.JobTypeTexts = Mods.JobTypeTexts;
+        if (Mods.JobTypeLabels.Count > 0) ui.OrdersPanel.JobTypeLabels = Mods.JobTypeLabels;
         foreach (var notice in Mods.Notices) ui.Notice(notice, true);
+    }
+
+    /// <summary>
+    /// Once a frame before the draw, in both loops (after the blood, the trails and the wakes): the mods' hits, frames, projectiles, effects, trails
+    /// and glows, a pending write of their settings, and their faults' notices.
+    /// </summary>
+    internal void UpdateModsFrame()
+    {
+        UpdateModHits();
+        UpdateModFrames();
+        UpdateModProjectiles();
+        UpdateModEffects();
+        UpdateModTrails();
+        UpdateModGlows();
+        WriteModSettings();
+        UpdateModFaults();
     }
 
     /// <summary>
     /// Once a frame, after the blood: the combat hits the world published since the last frame to the mods' feeds (docs/modding.md "Hit feed"). A new
     /// world gets a new queue, so the old world's hits never reach it.
     /// </summary>
-    internal void UpdateModHits()
+    void UpdateModHits()
     {
         bool wantsCode = Mods is { WantsCombatHits: true };
         bool wantsLua = Lua is { HasRunningMods: true };
@@ -599,7 +617,7 @@ sealed class GameMods(GameHost host)
     /// Once a frame, after the hits: the bolts' changes between the shown snapshots to the mods' projectile feeds (docs/modding.md "Projectile
     /// feed"). Nothing without a feed; a new world is taken as it is, telling nothing of its bolts already there.
     /// </summary>
-    internal void UpdateModProjectiles()
+    void UpdateModProjectiles()
     {
         if (Mods is not { WantsProjectiles: true }) return;
         if (host.Session is not { HasWorldView: true } session)
@@ -632,7 +650,7 @@ sealed class GameMods(GameHost host)
     /// Once a frame, after the hits: the mods' queued effects start and the playing ones follow their characters (docs/modding.md "Visual
     /// effects"). Shared requests also play without client code mods; a new world drops the old world's effects.
     /// </summary>
-    internal void UpdateModEffects()
+    void UpdateModEffects()
     {
         if (host.Session is not { HasWorldView: true })
         {
@@ -662,7 +680,7 @@ sealed class GameMods(GameHost host)
     /// Once a frame, after the effects: the mods' trails sample their anchors by the particles' frame clock and hand their quads to the particles
     /// (docs/modding.md "Trails"). Shared trails also render without client code mods; a new world drops the old world's trails.
     /// </summary>
-    internal void UpdateModTrails()
+    void UpdateModTrails()
     {
         if (host.Gpu?.Particles is not { } particles) return;
         particles.Ribbons.Clear();
@@ -693,7 +711,7 @@ sealed class GameMods(GameHost host)
     /// Once a frame: ages the mods' glows by the game clock (pause and game speed hold and hasten them) and hands them to the character
     /// renderer by draw key (docs/modding.md "Glow"). Shared requests do not require client code mods; a new world drops local glows.
     /// </summary>
-    internal void UpdateModGlows()
+    void UpdateModGlows()
     {
         if (host.Gpu?.Characters is { } crowd) crowd.Glows.Clear();
         host.Gpu?.ThroughKeys.Clear();
@@ -730,7 +748,7 @@ sealed class GameMods(GameHost host)
         glows.Current(_frameGlows);
         foreach (var (target, glow) in _frameGlows)
         {
-            long key = host.DrawKey(target.On);
+            long key = host.Characters.DrawKey(target.On);
             crowd.SetGlow(key, target, glow.Colour, glow.Strength, glow.Mode);
             if (glow.ThroughWalls) host.Gpu.ThroughKeys.Add((key, new Vector4(glow.Colour, Math.Clamp(glow.Strength, 0, 1))));
         }
@@ -740,7 +758,7 @@ sealed class GameMods(GameHost host)
     /// Once a frame: a notice for each mod system the world stopped after a fault (docs/modding.md "Tick systems") and one for each mod that
     /// failed anywhere as built for another version of the game (<see cref="Content.CodeModFaults.Tell"/>).
     /// </summary>
-    internal void UpdateModFaults()
+    void UpdateModFaults()
     {
         if (Mods is null) return;
 
@@ -813,7 +831,7 @@ sealed class GameMods(GameHost host)
     /// drawn (the formation drag's figures, the mods'). Nothing over the title (no world shown). The built-in KenshiLua mods (<see cref="Lua"/>)
     /// step first, whether or not code mods want frames.
     /// </summary>
-    internal void UpdateModFrames()
+    void UpdateModFrames()
     {
         if (host.Player is null || host.Player.TitleOpen || host.Session is not { HasWorldView: true }) return;
 
@@ -822,6 +840,7 @@ sealed class GameMods(GameHost host)
         var meshes = Mods?.Meshes ?? (_meshes ??= new());
         if (meshes is GameModMeshHost gameMeshes) gameMeshes.Host ??= host;
         host.Player.Formations.Draw(meshes);
+        Mods?.Outlines.BeginFrame();
         if (Mods is { WantsFrames: true } mods)
         {
             if (mods.Navigation is GameModNavigationHost navigation) navigation.Host ??= host;
@@ -842,6 +861,12 @@ sealed class GameMods(GameHost host)
     /// The frame the mods read, made with the first callback (its reads are live).
     /// </summary>
     ModFrame? _frame;
+
+    /// <summary>
+    /// The objects the mods' frame callbacks outlined (docs/modding.md "Object outlines"), appended to <paramref name="into"/>: what the host's
+    /// outline step adds to the building outline.
+    /// </summary>
+    internal void AppendModOutlines(List<(string Key, float Floor, System.Numerics.Vector4 Colour)> into) => Mods?.Outlines.AppendTo(into);
 
     /// <summary>
     /// A save folder was written: its full path to the mods' save-written listeners (docs/modding.md "Persistence"); on the host's thread.
@@ -917,7 +942,7 @@ sealed class GameMods(GameHost host)
     }
 
     /// <summary>
-    /// The mods' key actions, in load order (none without code mods), for the bindings (<see cref="GameHost.UseSavedBindings"/>).
+    /// The mods' key actions, in load order (none without code mods), for the bindings (<see cref="GameBoot.UseSavedBindings"/>).
     /// </summary>
     internal IReadOnlyList<Game.Host.Input.ModKeyAction> KeyActions => Mods?.KeyActions ?? [];
 
@@ -930,7 +955,7 @@ sealed class GameMods(GameHost host)
         var keyActions = KeyActions;
         if (keyActions.Count == 0) return;
 
-        bool playing = host.Player is { TitleOpen: false } && !host.Covered;
+        bool playing = host.Player is { TitleOpen: false } && !host.Transitions.Covered;
         Game.Host.Input.ModKeyContext? context = null;
         foreach (var action in keyActions)
         {

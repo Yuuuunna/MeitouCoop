@@ -44,9 +44,20 @@ original's behaviour), or is to get one.
   0-24, so a slave the player sets free walks back in at once and the cage locks behind it. The event-13 chain's second line, whose three variants
   (3470, 3472, 3474-dialogue-01.mod) carry `change AI` `Escaping slave- run away solo`, comes 2 + 0.12 x length seconds after "I'm free..."
   ([timing](game/dialogue.md)), when the slave is already locked in.
+  **Observed** in the original (Kenshi harness, 1.0.65, a Slave Traders' pen loaded from a Meitou-made feedback save, #2144): a player character's Set Free on a
+  caged slave left it back in its cage within seconds, its panel `[SLAVE]` (not `[ESCAPED SLAVE]`); a freed slave the save held out in the street (state 1, running
+  home) was locked in a pen cage again 1.8 game hours later, still `[SLAVE]`. It becomes an escaped slave only when a looker of its owner's faction sees it escape
+  ([escaping slave spotted](game/ai-tasks.md#slave-work-shout-and-capture)) or it leaves its owner's reach.
 - **Fix** (Fixes setting "Freed slaves stay free", `World.FreedSlaveFix`, on by default): a release by a player-faction character ends an NPC
-  slave's obedience (job 187, as DA 28's split does; a player-faction slave has no thanks-and-escape dialogue and keeps its job), and 172's finder
-  gives such a slave no cage while it is marked freed, so it stays out until its line runs. The finder half is for the slavers' shop slaves (Slave
+  slave's obedience, splits it into a squad of its own (job 187 and the split as DA 28 does; a player-faction slave has no thanks-and-escape
+  dialogue and keeps its job) and marks it an escaped slave at once (#2144: state 2 through the setter, `FixtureRegistry.TagEscaped`, as DA 25 does: the
+  owner kept, wanted marker 250 s, the hour stamped). It is then treated as any escaped slave: the owner's guards and slavers who see it
+  while marked wanted call it out (event 36) and catch it, its owner's watchers take it up for processing, and it lies low into an ex-slave
+  after 12 hours ([carry-loot](game/carry-loot.md#escaped-slaves-lie-low)). 172's finder gives such a slave no cage while it is marked freed, in state 1 or once tagged escaping (2), so it
+  stays out until its line runs. Without the split the line's `change AI` went to the shop's whole slave squad, whose leader may still be caged,
+  and the freed slave stood still; a slaver who sees it while the `slave escape` dialogue's 0.33 h repetition limit runs tags it escaping in
+  silence (state 2 resets the obedience mark), and it walked back into a cage (#2054). **Observed** (headless probe of the #2054 save, a
+  Slave Traders' shop slave let out next to the Slaver Boss): with the fix it runs off out of town (goal 127 Run away hometown). The finder half is for the slavers' shop slaves (Slave
   Traders' `slaves` squads), whose own package `Slave only squad`
   (5344-gamedata.base) lists `Slave get in Cage` 0-24 in its Leader and Slave lists: **Observed** (headless probe of a player save, a Slave
   Traders' slave let out of its cage with obedience ended), it was back in the cage 17 ticks later, before its line switched its package to
@@ -112,6 +123,28 @@ original's behaviour), or is to get one.
 - **Fix** (Fixes setting "Animal bodyguards keep following", `World.AnimalStayCloseFix`, on by default): 289 also runs with the switch off
   (`PermaJobs.IgnoresSwitch(World, TaskType)`), in the job passes and the jobs list's alpha alike.
 
+## Animals never leave a bed
+
+- **Original** (**Verified** by the TaskData tables, [animals in beds](game/ai-tasks.md#animals-in-beds)): no row of the animal repertoire provides
+  not-in-bed, so an animal laid in a bed knocked out lies on once it wakes, fights nobody and is hit freely (the "gorillo boxing" exploit).
+- **Fix** (Fixes setting "Animals get out of bed to fight", `World.AnimalBedFix`, on by default): while its danger score is above 0 (the bed danger
+  that gets a person up through goal 208: attacked, an enemy sensed, an alarm of its town near, a stranger in its home), an animal in a bed plans the
+  get-out-of-bed rows as a person does (`Repertoire.CanLeaveBed`, `Repertoire.ProvidersOf`) and gets up to fight; out of danger it lies on as in the
+  original, so an animal laid in a bed to heal stays there.
+
+## Squads stand by their relaxing leader (#2203)
+
+- **Original** (**Verified** by the merged base data and the decompile): rebirth.mod's `town thugs night patrol + day bar` (signal 17, the United
+  Heroes League's `UC town racists`) lists Relaxing (214, `obey the AI package (non urgent)`, 8-19 h, weight 100) for the leader only; its Squad list
+  holds Protect squad and Follow leader (141). So the members follow the relaxing leader at 0.5 x its `followMe` of 0.1
+  ([desires](game/ai-tasks.md#desire-and-commitment)), and the follow update (`14033b350`) reads no seated state: they stand at their formation
+  slots round the seated leader ([following](game/pathfinding.md#squads-travelling-together)). **Observed** (headless, #2203's save, Meitou with
+  the setting off): the three City Heroes stand 35 to 57 from their seated Hero Boss.
+- **Fix** (Fixes setting "Squads relax with their leader", `World.RelaxWithLeaderFix`, on by default): under a package whose Leader list has 214 and
+  whose Squad or Squad2 list has 141 without 214, a member's list also holds the leader's 214 goal (its hours and weight) while the acting leader's
+  current goal is 214 (`RelaxWithLeader`, `AiSystem.PackageRoles`), so it takes a seat of the squad's bar as a relaxing member does and gets up to
+  follow again when the leader leaves. A member with no free seat, or that cannot relax (an animal), follows as in the original.
+
 ## Upgrades that owe nothing (#1786)
 
 - **Original** (**Verified**, decompile of 1.0.68 `kenshi_x64.exe` and the base data): an upgrade keeps each delivered amount and caps progress at 50
@@ -133,6 +166,19 @@ original's behaviour), or is to get one.
 - **Fix** (Fixes setting "Talk past ambient speech", `World.TalkOverStarterFix`, on by default): event 1 ignores an ambient starter on the
   target and refuses only when an open player conversation with that starter is active (`DialogueSystem.StarterRefuses`).
 
+## Freed prisoners talked to just before stay silent (#2060)
+
+- **Original** (**Verified**, decompile of 1.0.68 `kenshi_x64.exe` `FUN_14067fd80`, `FUN_140685090`, `FUN_140671c60`, `FUN_140684990`): a line
+  said as a bubble, also a player conversation's childless last line, clears the owner's ended byte `+0x148` and holds its line object `+0x228`
+  until both line timers run out, so the owner counts as talking for the line's time; `FUN_140684990` refuses any event at a talking owner, the
+  interrupting set included ([firing an event](game/dialogue.md#firing-an-event)). Event 13, the freed prisoner's thanks, fires once at the
+  release, so a prisoner freed while its last line to the talker shows says nothing. Cat (45493-Dialogue.mod, Tower of the Dust King) joins only
+  through his event-13 lines (45343 / 45348, DA 18); freed within that line's time after "Then let's get you on that date!" he stands where he
+  was freed. **Observed** (headless, #2060's save, Cat put back on his pole): with the talk and Set Free 1 or 100 ticks apart he stayed silent;
+  300 or more ticks apart he thanked, followed and joined.
+- **Fix** (Fixes setting "Freed prisoners always thank you", `World.FreedThanksFix`, on by default): event 13 goes through the cut-in
+  (`DialogueSystem.ThanksCutIn`, `CutIn`), which ends the freed character's own conversation still running and then fires the event.
+
 ## Slave hunger flickers at the floor (#756, #1931)
 
 - **Original** (**Verified**, decompile of `FUN_14088a8f0` and `FUN_14064da70`, and in-game harness on 1.0.65,
@@ -143,3 +189,35 @@ original's behaviour), or is to get one.
 - **Fix** (Fixes setting "Steady slave hunger", `World.HungerFloorFix`, on by default): `MedicalState.TickHunger`
   (`MedicalContext.HoldHungerFloor`) stops positive hunger drain at `HungerFloor` when hunger is already at or above the floor, so characters kept
   fed by free food stay at their floor without dipping below it. Characters below the floor still recover through the stomach buffer as normal.
+
+## Beds without use nodes (#2129)
+
+- **Original** (**Observed**: decompile reading of `FUN_140549720` and a headless probe of #2129's save under its load order, no harness run;
+  [lie spot](game/locks.md#beds)): a bed is lain in at its nearest `Node Use` instance, or at its position marker facing its own yaw when it has none.
+  `sleepinbed` holds the pelvis 11.8 to the body's side, which the base `Bed`'s two nodes (Z +11.18 and -11.05) cancel; from the origin the body lies
+  across the foot of the mattress. Town Furniture Variety (workshop 3847396949) swaps the town's `Bed` for 102 `Bed (lived-in, ...)` copies that keep
+  `bed1_part` and the `sleeping` functionality but hold no instance, so their sleepers lie across. Old Bed, Camp Bed and Fish Bed have none either.
+- **Fix** (Fixes setting "Sleepers lie along mod beds", `World.BedNodeFix`, on by default; Meitou's, not the original's behaviour): a bed with no nodes
+  of its own uses the nodes of the bed that lists the same first part and plays the same clip (the lowest record id when several do), placed by its own
+  `scale` (`BedNodeDonors`). The probe's `sleeper` mode shows the lent nodes. It catches the 102 `Bed (lived-in, ...)` copies; Old Bed, Camp Bed, Fish
+  Bed and Town Furniture Variety's 103 `Camp Bed (lived-in, ...)` copies have no such donor and stay as they are, and so does a bed with nodes. Off keeps
+  the original's lie spot.
+
+## One-armed brawlers never strike (#2189)
+
+- **Original** (**Observed**: decompile of the chooser `FUN_140888030` / `FUN_1408876d0`, limbs `FUN_140886030`, arm bytes `FUN_140649320`, and a headless
+  probe of #2189's save with the base load order, no harness run): an unarmed person under martial arts 5 whose left arm is out has no attack, so it and a
+  foe in the same state face each other and never swing ([consequences](game/combat.md#attack-technique-choice)).
+- **Fix** (Fixes setting "Kick with an arm out", `CombatSystem.ArmOutKickFix`, on by default): such a fighter kicks ([the fallback](game/combat.md#attack-technique-choice)).
+  **Observed** (the same probe, its `fight` mode run with the fix set on the combat system): the Dust Bandit's first "ma kicklow" landed and the fight ended. Off keeps the standoff.
+
+## Floaters across the map (#2192)
+
+- **Original** (**Verified**, decompile of 1.0.68 `kenshi_x64.exe`): a hit's floater is made only within 4000 units of the camera
+  (`FUN_1406508d0`, [damage floaters](game/ui-screens.md#8-damage-floaters)). A farm harvest's "Failed" (`FUN_1400e59e0`) and the "Ate"
+  label (`FUN_1405d0780`, whose camera-distance test gates only the eating sound) are made with no distance test, and neither the label's update
+  (`FUN_1406ea9f0`, run for every label by `FUN_1406ea070`) nor the world-to-screen step (`FUN_1409b2190`) culls by distance.
+  **Observed** in Meitou (the #2192 feedback save): a farm being harvested at the player's base about 45 km from the camera floated "Failed"
+  near the horizon in its direction.
+- **Fix** (Fixes setting "Floating text only nearby", `UserConfig.FixFloaterRange`, on by default): every floater kind is held to the hit's
+  4000 units from the camera eye when the interface takes it from the world's queue (`DamageFloaters.OutOfRange`); off, only a hit's is, as in the original.

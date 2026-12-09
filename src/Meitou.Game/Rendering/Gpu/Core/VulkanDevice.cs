@@ -143,9 +143,18 @@ public sealed unsafe class VulkanDevice : IDisposable
     /// </summary>
     public bool IsSoftware => GpuChoice.IsSoftware(Properties.DeviceType, DeviceName);
     /// <summary>
+    /// The device in use is Intel's (PCI vendor 0x8086).
+    /// </summary>
+    public bool IsIntel => Properties.VendorID == 0x8086;
+    /// <summary>
     /// The driver's name and version as the driver reports them ("NVIDIA 581.80"); empty when it reports neither.
     /// </summary>
     public string DriverName { get; private set; } = "";
+    /// <summary>
+    /// The driver's version number as its vendor numbers it (<see cref="PackedVersion.Driver"/>): Intel's Windows driver names none in
+    /// <see cref="DriverName"/>.
+    /// </summary>
+    public string DriverVersion => PackedVersion.Driver(Properties.VendorID, Properties.DriverVersion, OperatingSystem.IsWindows());
     /// <summary>
     /// The physical device's Vulkan API version.
     /// </summary>
@@ -874,8 +883,7 @@ public sealed unsafe class VulkanDevice : IDisposable
     public string DescribeFeatures()
     {
         var sb = new StringBuilder();
-        var v = Properties.ApiVersion;
-        sb.AppendLine($"Device: {DeviceName}, Vulkan {v >> 22}.{(v >> 12) & 0x3FF}.{v & 0xFFF}, type {Properties.DeviceType}, " +
+        sb.AppendLine($"Device: {DeviceName}, Vulkan {PackedVersion.Vulkan(Properties.ApiVersion)}, type {Properties.DeviceType}, " +
             $"validation {(ValidationEnabled ? SyncValidationEnabled ? "on (sync)" : _options.GpuValidation ? "on (gpu)" : "on" : "off")}");
         sb.AppendLine($"Queues: graphics family {GraphicsFamily} ({1 + ExtraQueues.Length}), " +
             $"compute family {ComputeFamily} ({ComputeQueues.Length}), transfer family {TransferFamily}{(HasDedicatedTransfer ? " (dedicated)" : " (shared with graphics)")}");
@@ -916,22 +924,7 @@ public sealed unsafe class VulkanDevice : IDisposable
             throw new ArgumentOutOfRangeException(nameof(o), "FramesInFlight must be 2..3");
         }
 
-        if (OperatingSystem.IsMacOS())
-        {
-            // macOS finds the Vulkan loader through DYLD_LIBRARY_PATH, which SIP-restricted launchers
-            // (nohup among them) silently strip; what breaks then reads like a missing OS feature -
-            // GLFW "doesn't support Vulkan", or a FileNotFoundException deep inside Silk.NET. Name
-            // the real cause here, at first touch, while the launch environment is still in question.
-            if (!NativeLibrary.TryLoad("libvulkan.1.dylib", out _))
-            {
-                throw new InvalidOperationException(
-                    $"the Vulkan loader (libvulkan.1.dylib) is not findable on this macOS: " +
-                    $"DYLD_LIBRARY_PATH='{Environment.GetEnvironmentVariable("DYLD_LIBRARY_PATH")}' - the variable is absent from the launch " +
-                    $"environment, or a restricted launcher stripped it (nohup does); export DYLD_LIBRARY_PATH=/opt/homebrew/lib and launch " +
-                    $"plainly (a script, a shell function or 'cmd &', not 'nohup cmd &')");
-            }
-        }
-
+        RequireMacLoader();
         var d = new VulkanDevice(o);
 
         try
@@ -944,6 +937,28 @@ public sealed unsafe class VulkanDevice : IDisposable
             d.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Reports a missing macOS loader before either GLFW or Silk.NET tries to use Vulkan. A probe releases its own library reference.
+    /// </summary>
+    internal static void RequireMacLoader()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+
+        // macOS finds this loader through DYLD_LIBRARY_PATH, which SIP-restricted launchers (nohup among them) can strip. Check before GLFW
+        // turns a missing loader into its generic "doesn't support Vulkan" error, or Silk.NET fails deeper in startup.
+        if (NativeLibrary.TryLoad("libvulkan.1.dylib", out nint library))
+        {
+            NativeLibrary.Free(library);
+            return;
+        }
+
+        throw new InvalidOperationException("The Vulkan loader (libvulkan.1.dylib) is not findable on this macOS. "
+            + "Install it with 'brew install molten-vk vulkan-loader' and start through the Meitou launcher, or set DYLD_LIBRARY_PATH "
+            + "to the loader folder (/usr/local/lib on Intel, /opt/homebrew/lib on Apple silicon). "
+            + "Restricted launchers such as nohup can strip that variable. "
+            + $"Current DYLD_LIBRARY_PATH='{Environment.GetEnvironmentVariable("DYLD_LIBRARY_PATH")}'.");
     }
 
     /// <summary>
@@ -1063,11 +1078,11 @@ public sealed unsafe class VulkanDevice : IDisposable
         bool layerSettings = ValidationEnabled && (_options.SyncValidation || _options.GpuValidation)
             && InstanceExtensionAvailable("VK_EXT_layer_settings", ValidationLayer);
 
-        // macOS: the loader hides portability drivers (MoltenVK) from instances that do not opt in
-        // (VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR).
-        bool portability = OperatingSystem.IsMacOS();
-        var extNames = InstanceExtensionNames(debugExt, layerSettings, portability);
-        CreateVkInstance(extNames, layerSettings, portability);
+        // Opt in when the Mac loader advertises portability enumeration; requesting it from a loader without it fails instance creation.
+        var extensions = VulkanInstanceExtensions.Select(_options, OperatingSystem.IsMacOS(), OperatingSystem.IsWindows(), debugExt,
+            layerSettings, EnabledInstanceExtensionAvailable);
+        _surfaceCapabilities2 = extensions.SurfaceCapabilities2;
+        CreateVkInstance(extensions, layerSettings);
 
         if (debugExt)
         {
@@ -1078,62 +1093,19 @@ public sealed unsafe class VulkanDevice : IDisposable
     }
 
     /// <summary>
-    /// The instance extensions to enable: debug utils, layer settings, the caller's, the surface's and (macOS) portability enumeration.
+    /// Required extensions may be supplied by either the loader or the validation layer that will be enabled on this instance.
     /// </summary>
-    List<string> InstanceExtensionNames(bool debugExt, bool layerSettings, bool portability)
-    {
-        var extNames = new List<string>();
-
-        if (debugExt)
-        {
-            extNames.Add("VK_EXT_debug_utils");
-        }
-
-        if (layerSettings)
-        {
-            extNames.Add("VK_EXT_layer_settings");
-        }
-
-        if (_options.InstanceExtensions != null)
-        {
-            foreach (var e in _options.InstanceExtensions)
-            {
-                if (!extNames.Contains(e))
-                {
-                    extNames.Add(e);
-                }
-            }
-        }
-
-        if (_options.CreateSurface != null && !extNames.Contains("VK_KHR_surface"))
-        {
-            extNames.Add("VK_KHR_surface");
-        }
-
-        // Required by VK_EXT_full_screen_exclusive, which only Windows drivers offer.
-        _surfaceCapabilities2 = _options.CreateSurface != null && OperatingSystem.IsWindows()
-            && InstanceExtensionAvailable("VK_KHR_get_surface_capabilities2");
-        if (_surfaceCapabilities2 && !extNames.Contains("VK_KHR_get_surface_capabilities2"))
-        {
-            extNames.Add("VK_KHR_get_surface_capabilities2");
-        }
-
-        if (portability && !extNames.Contains("VK_KHR_portability_enumeration"))
-        {
-            extNames.Add("VK_KHR_portability_enumeration");
-        }
-
-        return extNames;
-    }
+    bool EnabledInstanceExtensionAvailable(string name) => InstanceExtensionAvailable(name)
+        || (ValidationEnabled && InstanceExtensionAvailable(name, ValidationLayer));
 
     /// <summary>
-    /// Creates the Vulkan 1.3 instance with <paramref name="extNames"/>, the validation layer when enabled and its settings.
+    /// Creates the Vulkan 1.3 instance with <paramref name="extensions"/>, the validation layer when enabled and its settings.
     /// </summary>
-    void CreateVkInstance(List<string> extNames, bool layerSettings, bool portability)
+    void CreateVkInstance(VulkanInstanceExtensions extensions, bool layerSettings)
     {
         var appName = (byte*)SilkMarshal.StringToPtr("Meitou");
         var layerPtrs = ValidationEnabled ? (byte**)SilkMarshal.StringArrayToPtr(new[] { ValidationLayer }) : null;
-        var extPtrs = (byte**)SilkMarshal.StringArrayToPtr(extNames.ToArray());
+        var extPtrs = (byte**)SilkMarshal.StringArrayToPtr(extensions.Names);
         var layerName = (byte*)SilkMarshal.StringToPtr(ValidationLayer);
         var syncName = (byte*)SilkMarshal.StringToPtr("validate_sync");
         var gpuName = (byte*)SilkMarshal.StringToPtr("gpuav_enable");
@@ -1181,12 +1153,12 @@ public sealed unsafe class VulkanDevice : IDisposable
             var ci = new InstanceCreateInfo
             {
                 SType = StructureType.InstanceCreateInfo,
-                Flags = portability ? InstanceCreateFlags.EnumeratePortabilityBitKhr : 0,
+                Flags = extensions.Flags,
                 PNext = settingCount > 0 ? &layerInfo : null,
                 PApplicationInfo = &app,
                 EnabledLayerCount = ValidationEnabled ? 1u : 0,
                 PpEnabledLayerNames = layerPtrs,
-                EnabledExtensionCount = (uint)extNames.Count,
+                EnabledExtensionCount = (uint)extensions.Names.Length,
                 PpEnabledExtensionNames = extPtrs,
             };
             CheckInstanceCreated(Vk.CreateInstance(in ci, null, out var instance));
@@ -1408,7 +1380,7 @@ public sealed unsafe class VulkanDevice : IDisposable
     /// </summary>
     string? Unusable(PhysicalDevice d, PhysicalDeviceProperties props)
     {
-        if (props.ApiVersion < Vk.Version13) return "its driver offers Vulkan " + VersionText(props.ApiVersion) + ", the game needs 1.3";
+        if (props.ApiVersion < Vk.Version13) return "its driver offers Vulkan " + PackedVersion.Vulkan(props.ApiVersion) + ", the game needs 1.3";
 
         var v13 = new PhysicalDeviceVulkan13Features { SType = StructureType.PhysicalDeviceVulkan13Features };
         var v12 = new PhysicalDeviceVulkan12Features { SType = StructureType.PhysicalDeviceVulkan12Features, PNext = &v13 };
@@ -1425,11 +1397,6 @@ public sealed unsafe class VulkanDevice : IDisposable
 
         return null;
     }
-
-    /// <summary>
-    /// A Vulkan version as major.minor.patch.
-    /// </summary>
-    static string VersionText(uint v) => $"{v >> 22}.{(v >> 12) & 0x3FF}.{v & 0xFFF}";
 
     /// <summary>
     /// The queue families of a physical device.

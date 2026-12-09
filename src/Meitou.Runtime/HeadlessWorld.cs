@@ -90,7 +90,9 @@ public sealed class HeadlessWorld : IDisposable
         if (!ReferenceEquals(previous, World))
         {
             previous.Terrain.PublishTo(null);
+        previous.Maps.PublishTo(null);
             World.Terrain.PublishTo(Terrain.Layer);
+        World.Maps.PublishTo(Terrain.Layer);
         }
         return result;
     }
@@ -175,6 +177,7 @@ public sealed class HeadlessWorld : IDisposable
             runtime = new WorldRuntime(worldSettings, content.Walkability, WithModFeeds(systems.Systems, mods));
             runtime.World.Terrain.Ground = terrain.HeightAt;
             runtime.World.Terrain.PublishTo(terrain.Layer);
+                    runtime.World.Maps.PublishTo(terrain.Layer);
             if (gameplay is not null)
                 ApplyWorldRules(runtime.World, gameplay);
             if (notifyReady) mods.TellReady(runtime.World, new WorldStart(WorldStartKind.NewGame));
@@ -214,6 +217,7 @@ public sealed class HeadlessWorld : IDisposable
             LateDefences = rules.LateDefences,
             GunnerFacesBarrel = rules.GunnerFacesBarrel,
             PunchReachFix = rules.PunchReachFix,
+            ArmOutKickFix = rules.ArmOutKickFix,
             AnimalMovesFix = rules.AnimalMovesFix,
             TurretAssault = rules.TurretAssault,
             IndoorTargetsNeedSight = rules.IndoorTargetsNeedSight,
@@ -264,6 +268,14 @@ public sealed class HeadlessWorld : IDisposable
     {
         world.BenchFacingFix = rules.BenchFacingFix;
         world.SeatBedFix = rules.SeatBedFix;
+        world.BedNodeFix = rules.BedNodeFix;
+        world.KidnapRescueFix = rules.KidnapRescueFix;
+        world.FollowerDefenceFix = rules.FollowerDefenceFix;
+        world.AnimalBedFix = rules.AnimalBedFix;
+        world.RelaxWithLeaderFix = rules.RelaxWithLeaderFix;
+        world.FreedThanksFix = rules.FreedThanksFix;
+        world.FullHaulLoads = rules.FullHaulLoads;
+        world.TakeIntoBackpack = rules.TakeIntoBackpack;
         world.WokenCarryFix = rules.WokenCarryFix;
         world.PickUpTheftFix = rules.PickUpTheftFix;
         world.PrisonPoseFix = rules.PrisonPoseFix;

@@ -24,11 +24,11 @@ sealed class OnlineGame(GameHost host)
     {
         if (_disconnectShown || host.Session is not RemotePlayerSession remote || remote.Connection.State.Disconnection is null) return;
         _disconnectShown = true;
-        host.Warming = false;
-        host.SkyArrival = null;
-        host.PresentationHour = null;
-        if (host.Gpu.Characters is { } characters) characters.LoadingFocus = null;
-        host.Loading?.Finish();
+        host.Transitions.Warming = false;
+        host.Transitions.SkyArrival = null;
+        host.Transitions.PresentationHour = null;
+        if (host.Gpu?.Characters is { } characters) characters.LoadingFocus = null;
+        host.Loader.Screen?.Finish();
         host.Player.Notice("Connection lost. Return to the main menu and reconnect. See log.txt for details.", true);
     }
 
@@ -37,7 +37,7 @@ sealed class OnlineGame(GameHost host)
     /// </summary>
     internal void BootOnline(VulkanDisplay display, bool interactive, RemoteGameSession connection)
     {
-        host.CreateRenderer(display, interactive);
+        host.BootHost.CreateRenderer(display, interactive);
         var db = host.Scene.Database ?? throw new InvalidDataException("Online presentation requires compatible game content.");
         var levels = host.Scene.Objects?.Levels ?? WorldLevelData.Load(host.Install, includeInteriors: true);
         // Static tooltip/editor/map content only. No World, navigation owner or simulation systems exist on this client.
@@ -47,13 +47,13 @@ sealed class OnlineGame(GameHost host)
         host.PopData = PopulationData.Create(db, levels.Towns(), new GeneratedAppearances(db, host.Install.Root), buildings: buildings);
         host.AnimationLibrary = AnimationLibrary.FromDatabase(db);
         var constants = GameConstants.FromDatabase(db);
-        var clock = GameHost.GameClockFor(constants, host.WorldOptions.Hour, host.WorldOptions.Day ?? 0);
+        var clock = GameBoot.GameClockFor(constants, host.WorldOptions.Hour, host.WorldOptions.Day ?? 0);
         host.Session = new RemotePlayerSession(connection, host.Gpu.Terrain.HeightAt, clock: clock, tickRate: host.Config.TickRate);
         host.Modding.StartMods(db, host.PopData);
         host.Modding.StartDeferredWarmup();
         host.Session.Advance(0);
         if (!host.Session.HasWorldView) throw new IOException("The server withdrew the world while scene content loaded. Reconnect to prepare entry again.");
-        host.BootPlayer(display, interactive);
+        host.BootHost.BootPlayer(display.Context, interactive);
     }
 
     /// <summary>

@@ -53,6 +53,24 @@ sealed partial class InteriorView
     }
 
     /// <summary>
+    /// The carriers <paramref name="mod"/> holds cut away from view (<see cref="Carriers"/>; empty when none).
+    /// </summary>
+    internal IReadOnlyCollection<Meitou.Simulation.Carriers.CarrierId> HiddenCarriersOf(string mod)
+    {
+        SyncHoldsWorld();
+        return Carriers.Of(mod);
+    }
+
+    /// <summary>
+    /// Sets <paramref name="mod"/>'s carriers cut away from view in place of its last (null or empty releases them).
+    /// </summary>
+    internal void SetHiddenCarriers(string mod, IReadOnlyCollection<Meitou.Simulation.Carriers.CarrierId>? carriers)
+    {
+        SyncHoldsWorld();
+        Carriers.Set(mod, carriers);
+    }
+
+    /// <summary>
     /// Sets or releases <paramref name="mod"/>'s surface-hiding hold (null or empty releases only that mod's hold).
     /// </summary>
     internal void SetSurfaceHide(string mod, string? building)
@@ -74,13 +92,15 @@ sealed partial class InteriorView
     }
 
     /// <summary>
-    /// Releases every view and camera hold owned by <paramref name="mod"/> (for example when its frame or key callback faults).
+    /// Releases every view and camera hold owned by <paramref name="mod"/>, its hidden carriers too (for example when its frame or key callback
+    /// faults).
     /// </summary>
     internal void ReleaseMod(string mod)
     {
         SyncHoldsWorld();
         RemoveMod(_surfaceHolds, mod);
         RemoveMod(_cameraHolds, mod);
+        Carriers.Release(mod);
         if (host.Session is { } session) session.Camera.Bounds = _cameraHolds.Count > 0 ? _cameraHolds[^1].Bounds : null;
     }
 
@@ -93,7 +113,7 @@ sealed partial class InteriorView
         host.Render.SurfaceHiddenOutside = null;
         host.Render.SurfaceHiddenBuilding = null;
         if (host.Player is { } player) player.Picking.GroundHidden = false;
-        if (host.ActiveObjects is { } objects) objects.HiddenSurfaceBuilding = null;
+        if (host.ObjectSpace is { } objects) objects.HiddenSurfaceBuilding = null;
     }
 
     /// <summary>
@@ -107,6 +127,7 @@ sealed partial class InteriorView
         _holdsWorld = world;
         _surfaceHolds.Clear();
         _cameraHolds.Clear();
+        Carriers.Clear();
         ClearSurfaceHide();
         if (host.Session is { } session) session.Camera.Bounds = null;
     }
@@ -115,7 +136,7 @@ sealed partial class InteriorView
     /// Sets <see cref="SurfaceHiddenAround"/> from the last mod whose held building is currently open in the interior view (viewed, furnished or
     /// held open) and hands it to the renderer and picking.
     /// </summary>
-    void ShowHiddenSurface(Rendering.Objects.WorldObjectRenderer objects)
+    void ShowHiddenSurface(Rendering.Objects.IObjectSpace objects)
     {
         SyncHoldsWorld();
         SurfaceHiddenAround = null;
@@ -157,5 +178,5 @@ sealed partial class InteriorView
     /// <summary>
     /// The building whose hull holds <paramref name="at"/> among the loaded ones, or null.
     /// </summary>
-    internal InteriorVolume? InteriorAt(System.Numerics.Vector3 at) => host.ActiveObjects?.InteriorAt(at, InsideMargin);
+    internal InteriorVolume? InteriorAt(System.Numerics.Vector3 at) => host.ObjectSpace?.InteriorAt(at, InsideMargin);
 }

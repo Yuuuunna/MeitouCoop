@@ -184,6 +184,15 @@ public sealed partial class PlayerSystem(PopulationData? data = null) : ITickSys
 
                 player.ShownMachines = [.. sites];
                 break;
+            case Items.ShowContainers show:
+                if (show.Sites is not { Count: <= Items.ShowContainers.MaximumSites } containerSites
+                    || containerSites.Any(s => string.IsNullOrWhiteSpace(s) || s.Length > 1024)
+                    || containerSites.Distinct(StringComparer.Ordinal).Count() != containerSites.Count)
+                    break;
+
+                player.ShownContainers.Clear();
+                player.ShownContainers.AddRange(containerSites);
+                break;
             case Items.OpenContainerOrder open:
                 ContainerAccess.OpenContainerInput(world, open, _pickUps);
                 break;

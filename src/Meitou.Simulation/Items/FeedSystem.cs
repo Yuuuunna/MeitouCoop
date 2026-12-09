@@ -177,7 +177,7 @@ public sealed class FeedSystem(ItemFactory items, FeedSettings? settings = null)
     /// <see cref="NpcWantsBelow"/>.
     /// </summary>
     static bool WantsFood(World world, CharacterCold c, MedicalState med) =>
-        PlayerSide(world, c) || c.SlaveState == 1 || med.Hunger < NpcWantsBelow;
+        world.Player.Includes(c) || c.SlaveState == 1 || med.Hunger < NpcWantsBelow;
 
     /// <summary>
     /// 259's finder, pass 1 (<c>FUN_14099a930</c>, <b>Verified</b>; the goal's look and act-out are <see cref="Kidnap.CaptiveGoals"/>): the nearest food
@@ -221,7 +221,7 @@ public sealed class FeedSystem(ItemFactory items, FeedSettings? settings = null)
     /// squad feeds its animals (Feed Animals).
     /// </summary>
     internal static bool EatsLimbs(World world, CharacterCold cold) => world.AnimalsEatLimbs && cold.Medical is { HasStatsObject: false }
-            && cold.Mouth is null && PlayerSide(world, cold) && (SquadAiRules.For(world, cold) & SquadAi.Feed) != 0;
+            && cold.Mouth is null && world.Player.Includes(cold) && (SquadAiRules.For(world, cold) & SquadAi.Feed) != 0;
 
     /// <summary>
     /// A loose severed limb (<c>item function</c> <see cref="LimbFunction"/>) in no shop slot.

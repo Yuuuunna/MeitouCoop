@@ -269,6 +269,10 @@ public sealed class CraftState
     /// </summary>
     public List<CraftJob> Queue { get; } = [];
     /// <summary>
+    /// Changes when jobs are added, removed or reordered, even when their recipes are identical. Not saved; guards a pending UI drag.
+    /// </summary>
+    internal long QueueRevision { get; set; }
+    /// <summary>
     /// Whether a finished craft is queued again (the save's <c>repeat</c>).
     /// </summary>
     public bool Repeat { get; set; }
@@ -466,6 +470,32 @@ public sealed class Machine : IPowerDraw
     /// A battery's capacity now (data + research), for the view.
     /// </summary>
     public float Store { get; set; }
+    /// <summary>
+    /// A generator's or battery's rated output (<c>UseableStuff::getMaxPower</c> <c>FUN_1402976a0</c>: <c>power output</c> + the research
+    /// increase, no health), for its panel's bars. Derived each tick; not saved, not hashed.
+    /// </summary>
+    public float Rated { get; set; }
+    /// <summary>
+    /// A generator's output now (slot 166, <c>GeneratorBuilding::getPowerOutput</c>), whether or not a town frame ran it this tick, for its panel's
+    /// <c>Power Output</c> bar. Derived each tick; not saved, not hashed.
+    /// </summary>
+    public float OutputNow { get; set; }
+    /// <summary>
+    /// The power share its work is scaled by (slot 109 <c>FUN_140296e00</c>: the grant over the demand of slot 163 <c>FUN_140299630</c>, 1 with no
+    /// demand, <b>Verified</b>): <see cref="Power"/>; a battery below its capacity now (<see cref="Store"/>) asks its whole |rated output|, so it works
+    /// at its grant over that (0 while it charges from nothing, negative while it drains), and at its capacity it asks nothing and works at 1. A
+    /// battery's reads <see cref="Rated"/> and <see cref="Store"/> of this tick.
+    /// </summary>
+    public float PowerShare
+    {
+        get
+        {
+            if (!Data.IsBattery) return Power;
+
+            float rate = MathF.Abs(Rated);
+            return rate > 0 && Charge < Store ? Granted / rate : 1;
+        }
+    }
     /// <summary>
     /// The save's <c>gets battery</c>: a consumer short of generator power draws from batteries (default on).
     /// </summary>

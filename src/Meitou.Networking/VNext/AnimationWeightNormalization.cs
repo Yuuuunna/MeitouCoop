@@ -61,9 +61,13 @@ internal static class AnimationWeightNormalization
 
     static (float Wanted, float Fading) Fill(float wanted, float fading, float total)
     {
-        float wantedScale = wanted > 0 && total - fading > wanted ? (total - fading) / wanted : 1;
-        float sum = wanted * wantedScale + fading;
-        float down = sum > total && sum > 0 ? total / sum : 1;
-        return (wantedScale * down, down);
+        if (wanted > 0)
+        {
+            float wantedScale = wanted > total || fading <= 0 ? total / wanted : 1;
+            float fadingScale = fading > 0 ? MathF.Max(0, total - wanted * wantedScale) / fading : 1;
+            return (wantedScale, fadingScale);
+        }
+
+        return (1, fading > total && fading > 0 ? total / fading : 1);
     }
 }

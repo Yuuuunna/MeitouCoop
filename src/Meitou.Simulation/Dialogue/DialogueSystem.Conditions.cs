@@ -23,6 +23,7 @@ public sealed partial class DialogueSystem
     /// </summary>
     bool Condition(World world, Conversation c, DialogueCondition dc, CharacterId me, CharacterCold mc, CharacterId other)
     {
+        var passedTarget = other;
         var subjectId = dc.Who == 0 ? me : other;
         var s = Cold(world, subjectId);
         if (dc.Condition == 76) return Bool(dc, s is not null);
@@ -36,6 +37,12 @@ public sealed partial class DialogueSystem
             if (!c.DryRun) c.Player = found;
             other = subjectId = found;
             s = Cold(world, found);
+        }
+
+        if (subjectId == me && AsksAboutAnother(dc.Condition))
+        {
+            subjectId = AnotherThanSpeaker(world, c, me, passedTarget);
+            s = Cold(world, subjectId);
         }
 
         if (dc.Condition >= SimulationExtensions.FirstModCode) return ModCondition(world, me, s is null ? CharacterId.None : subjectId, dc);
@@ -59,6 +66,26 @@ public sealed partial class DialogueSystem
             77 => Bool(dc, IsRecruitable(world, c, s)),
             _ => true,
         };
+    }
+
+    /// <summary>
+    /// The conditions that never ask about the speaker itself (<c>FUN_140676950</c> runs <c>FUN_1406717c0</c> for them, <b>Verified</b>): near, last
+    /// seen, met before, mission target, love, hate, screw over, help, slave of my faction, same race.
+    /// </summary>
+    static bool AsksAboutAnother(int condition) => condition is 16 or 18 or 20 or 50 or 52 or 53 or 54 or 55 or 61 or 65;
+
+    /// <summary>
+    /// The subject such a condition takes in place of the speaker (<c>FUN_1406717c0</c>): the target the line check was given (none: no subject),
+    /// else, when that is the speaker too, the conversation's target, else the speaker's starter (<see cref="ConversationStarters"/>).
+    /// </summary>
+    CharacterId AnotherThanSpeaker(World world, Conversation c, CharacterId me, CharacterId passedTarget)
+    {
+        if (passedTarget != me) return passedTarget;
+
+        // The target handle (+0x158) is the speaker's own state's: only the conversation's NPC has it here.
+        if (c.Npc == me && c.Player != me && Cold(world, c.Player) is not null) return c.Player;
+        if (_starters.Of(me) is { } starter && Cold(world, starter) is not null) return starter;
+        return me;
     }
 
     /// <summary>
@@ -174,16 +201,26 @@ public sealed partial class DialogueSystem
             // Carrying nobody it is the value's negation (value 0 true); carrying someone only value 1 can pass (FUN_140676950 case 0x2e).
             case 46:
                 return Cold(world, s.Carrying) is not { } carried ? !b
-                : b && carried is
-                {
-                    Medical.Dead: false,
-                    NpcClass: FundamentalType.Adventurer or FundamentalType.Bandit or FundamentalType.Slave or FundamentalType.Civilian
-                } && !HandedTo(world, me, s.Carrying);
+                : b && CanOfferBody(world, me, s.Carrying, carried);
             case 47: return Num2(dc, s.Bounties?.BookedAmount(_data.Relations, meF) ?? 0);
             case 63: return Bool(dc, s.IsImprisoned && s.InWhat is { } cage && world.Fixtures.Find(cage)?.Lock is { EffectivelyLocked: true });
             case 66: return Bool(dc, s.IsPlayer && (CanReadFunds(world, c) ? Funds(world, c)?.Money ?? 0 : 0) >= (s.Bounties?.BookedAmount(_data.Relations, meF) ?? 0));
             default: return Bool(dc, false);
         }
+    }
+
+    /// <summary>
+    /// DC 46's carried body: a living eligible class that the buyer does not regard as an enemy (FUN_1405a0f10, docs/game/dialogue.md
+    /// "Conditions"), including temporary squad-memory hostility. Meitou also refuses a body already awaiting this buyer's handover.
+    /// </summary>
+    bool CanOfferBody(World world, CharacterId buyer, CharacterId id, CharacterCold body)
+    {
+        bool eligible = body is { Medical.Dead: false,
+            NpcClass: FundamentalType.Adventurer or FundamentalType.Bandit or FundamentalType.Slave or FundamentalType.Civilian };
+        if (!eligible) return false;
+        if (!world.Characters.TryResolveNext(buyer, out int slot) || world.Characters.Cold(slot) is not { } cold) return false;
+
+        return !CharacterFacts.RegardsEnemy(world, Memory, _data.Relations, slot, cold, id.Slot, body) && !HandedTo(world, buyer, id);
     }
 
     /// <summary>
@@ -236,7 +273,6 @@ public sealed partial class DialogueSystem
     {
         switch (dc.Condition)
         {
-            // `who` 0 asks the squad about its own speaker: never noted
             case 18: return Num2(dc, (int)Memory.HoursSince(world, mc.SquadId, subjectId));
             case 20: return Bool(dc, Memory.Find(world, mc.SquadId, subjectId) is not null);
             case 50: return Bool(dc, world.Squads.Find(mc.SquadId)?.Ai is { } board && board.MissionTarget == subjectId);
@@ -278,7 +314,7 @@ public sealed partial class DialogueSystem
         switch (dc.Condition)
         {
             case 11: return Bool(dc, HouseLocked(world, mc));   // the speaker's squad, whatever `who` says
-            case 16: return Bool(dc, InTalkingRange(world, subjectId == me ? other : subjectId, me));
+            case 16: return Bool(dc, InTalkingRange(world, subjectId, me));
             case 17: return Bool(dc,
                 mc.SquadId >= 0 && world.Squads.Find(mc.SquadId)?.HomeBuilding is { } home && Position(world, subjectId) is { } inside
                 && InBuilding(home, inside));

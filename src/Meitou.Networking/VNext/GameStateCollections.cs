@@ -14,9 +14,10 @@ internal sealed class GameCollectionState
     internal byte[] ManifestDigest = [];
     internal CollectionManifest Manifest = new(false, false, []);
     /// <summary>
-    /// The terrain manifest already applied to the exposed snapshot.
+    /// The terrain or map manifest already applied to the exposed snapshot.
     /// </summary>
     internal ulong AppliedTerrainRevision;
+    internal ulong AppliedMapRevision;
     /// <summary>
     /// Current visual membership lets its manifest revision replace unbounded per-event deletion tombstones.
     /// </summary>
@@ -65,13 +66,16 @@ internal static class GameCollectionSchema
             (view, towns, _, _) => view with { Snapshot = view.Snapshot with { OwnedTowns = towns } }),
         new CarrierFloorCollection(),
         new TerrainPatchCollection(),
+        new MapPatchCollection(),
+        new Collection<ContainerView>(1080, v => v.Snapshot.ContainerSections, c => c.Site,
+            (view, sections, _, _) => view with { Snapshot = view.Snapshot with { ContainerSections = sections } }),
         new ModVisualCollection(), new ItemTagCollection(), ];
     internal static readonly IReadOnlySet<ushort> Ids = All.Select(s => s.Id).ToHashSet();
 
     /// <summary>
     /// Shared visuals have two independently revisioned records per logical identity; other collections retain one record per identity.
     /// </summary>
-    internal static int MaximumKeys(ushort field) => field == 1068 ? ModVisualCollection.MaximumKeys : field == 1069 ? ItemTagCollection.BucketCount : field == 1078 ? Meitou.Simulation.Ground.WorldTerrain.MaxPatches : 65536;
+    internal static int MaximumKeys(ushort field) => field == 1068 ? ModVisualCollection.MaximumKeys : field == 1069 ? ItemTagCollection.BucketCount : field == 1078 ? Meitou.Simulation.Ground.WorldTerrain.MaxPatches : field == 1079 ? Meitou.Simulation.Ground.WorldMaps.MaxPatches * 3 : field == 1080 ? ShowContainers.MaximumSites : 65536;
 
     sealed class Collection<T>(ushort id, Func<PlayerWorldView, IReadOnlyList<T>> get, Func<T, string> key,
         Func<PlayerWorldView, IReadOnlyList<T>, bool, bool, PlayerWorldView> set, Func<PlayerWorldView, bool>? present = null,
@@ -118,9 +122,11 @@ internal static class GameCollectionSchema
         public PlayerWorldView Build(PlayerWorldView view, GameCollectionState state) => set(view, state.Manifest.Keys.Where(k => state.Items.TryGetValue(k, out var item) && item.Value is not null).Select(k => (T)state.Items[k].Value!).ToArray(), state.Manifest.Present, state.Manifest.Enabled);
     }
 
+    internal const int MaxKeyBytes = 1026;
+
     internal static void ValidateKey(string key)
     {
-        if (string.IsNullOrEmpty(key) || Encoding.UTF8.GetByteCount(key) > 1024)
+        if (string.IsNullOrEmpty(key) || Encoding.UTF8.GetByteCount(key) > MaxKeyBytes)
             throw new InvalidDataException("Invalid keyed collection identity.");
     }
 
@@ -139,7 +145,7 @@ internal static class GameCollectionSchema
         if (bytes.Length < 3)
             throw new InvalidDataException("Truncated keyed entry.");
         int length = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(bytes);
-        if (length > 1024 || length > bytes.Length - 2)
+        if (length > MaxKeyBytes || length > bytes.Length - 2)
             throw new InvalidDataException("Invalid keyed entry bounds.");
         string key = StrictUtf8.GetString(bytes, 2, length);
         ValidateKey(key);
@@ -154,7 +160,7 @@ internal static class GameCollectionSchema
         if (bytes.Length < 3) throw new InvalidDataException("Truncated keyed entry.");
 
         int length = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(bytes);
-        if (length > 1024 || length >= bytes.Length - 2)
+        if (length > MaxKeyBytes || length >= bytes.Length - 2)
             throw new InvalidDataException("Invalid keyed entry bounds.");
 
         return 2 + length + ExpandedItemSize(field, bytes[(2 + length)..]);
@@ -164,6 +170,7 @@ internal static class GameCollectionSchema
     /// Binary visual and tag records have no nested JSON compression; their complete publication may use its bounded compression envelope.
     /// </summary>
     internal static int ExpandedItemSize(ushort field, ReadOnlySpan<byte> bytes) => field == 1078 ? TerrainPatchCodec.ExpandedSize(bytes)
+        : field == 1079 ? MapPatchCodec.ExpandedSize(bytes)
         : field is 1068 or 1069 or 1077 ? bytes.Length
         : Math.Max(bytes.Length, JsonComponentCompression.DecodedLength(bytes));
 
@@ -326,7 +333,7 @@ public sealed partial class GameStatePublisher
         long total = 0;
         foreach (var schema in GameCollectionSchema.All)
         {
-            if (schema.Id == TerrainPatchPublication.Field) continue;
+            if (schema.Id is TerrainPatchPublication.Field or MapPatchPublication.Field) continue;
             if (onlyField is { } field && field != schema.Id) continue;
             _collections.TryGetValue(schema.Id, out var previousCollection);
             var captured = schema.Capture(codec, view, previousCollection?.Items);
@@ -451,7 +458,7 @@ public sealed partial class GameStateReplica
         else
         {
             var entry = GameCollectionSchema.ReadEntry(value);
-            bool terrain = field == TerrainPatchPublication.Field;
+            bool terrain = field is TerrainPatchPublication.Field or MapPatchPublication.Field;
             // A newer manifest already withdrew this transient ID. Its global revision fences late bulk without keeping one tombstone per effect.
             if (field == 1068 && state.Revision >= revision && !state.VisualKeys.Contains(entry.Key)) return;
             if (field == 1069 && !ItemTagCollection.Accepts(state, entry.Key, revision)) return;
@@ -494,7 +501,7 @@ public sealed partial class GameStateReplica
     {
         1068 => pair.Value.VisualKeys.Count / 2,
         1069 => pair.Value.Items.Count - pair.Value.ItemTagBuckets,
-        TerrainPatchPublication.Field => pair.Value.Manifest.Keys.Count,
+        TerrainPatchPublication.Field or MapPatchPublication.Field => pair.Value.Manifest.Keys.Count,
         _ => pair.Value.Items.Count,
     });
 
@@ -533,12 +540,19 @@ public sealed partial class GameStateReplica
             if (_collections.TryGetValue(schema.Id, out var state) && state.Revision != 0)
             {
                 bool terrain = schema.Id == TerrainPatchPublication.Field;
+                bool maps = schema.Id == MapPatchPublication.Field;
                 if (terrain && state.Revision <= state.AppliedTerrainRevision) continue;
+                if (maps && state.Revision <= state.AppliedMapRevision) continue;
                 if (requireComplete && state.Manifest.Keys.Any(k => !state.Items.TryGetValue(k, out var item) || item.Value is null))
                     throw new InvalidDataException("Incomplete keyed collection baseline.");
-                if (terrain && LiveCollectionItems() > 65536) throw new InvalidDataException("Keyed entry fence bound exceeded.");
+                if ((terrain || maps) && LiveCollectionItems() > 65536) throw new InvalidDataException("Keyed entry fence bound exceeded.");
                 _view = schema.Build(_view!, state);
                 if (terrain) CommitTerrainManifest(state);
+                if (maps)
+                {
+                    CommitTerrainManifest(state);
+                    state.AppliedMapRevision = state.Revision;
+                }
             }
     }
 

@@ -30,6 +30,10 @@ the file allows).
   the physics costs the same per real second at every speed; a step's cost hardly depends on its length (**Observed**, a few ragdolls 0.5 ms a tick at 1x and 5x). The buoyancy (`FUN_1407d3c00`) is an
   acceleration handed to the actor (`+0x240`, mode 5, not multiplied by dt) that the physics step integrates, so `Buoy` uses the real step too; only the freeze timer's half speed in water
   (`param_3` x `DAT_14167e8d8`) is on the scaled dt.
+- Meitou: Bepu does not check its inputs, and one body with a NaN or infinite pose, velocity or inverse inertia corrupts its memory (a later step crashes
+  in the island sleeper or the tree refit; **Verified** by a stress run of Bepu 2.4.0). `RagdollSystem.DropUnfinite` checks every body just before and just
+  after each step and removes a ragdoll with such a body that tick (logged once per character); a step makes bounds only at the start of the next, so
+  that is before any are made from it. A file shape of zero size (no finite inertia) is simulated as a sphere of the body's reach, at least 0.05.
 
 ## Collision groups
 
@@ -213,7 +217,10 @@ one's); that its Medic job then treats it where it lies is **Observed** (#870, t
   effect. `Task_GetUp`'s start (`FUN_14033ca10`) with posture 0 and `playerWantsMeToGetUp` calls `FUN_1408c6780`: no
   enemy or neutral sensed: dialogue event 0x17; else with no conscious ally sensed: toughness gains
   core(f x (`numEnemies` + 10) x 0.075 x race[toughness]) ([character-stats](character-stats.md)) and event 0x19; else
-  event 0x18. Without the order the get-up only says 0x17 / 0x18.
+  event 0x18. Without the order the get-up only says 0x17 / 0x18. A slave (state 1) is always safe to get up (**Verified**,
+  `FUN_1405ca450`: status `+0` == 1 returns safe), so it never plays dead and never earns this XP: #2098's player character, made
+  the Fogmen's slave, stood up by itself among 34 fogmen (headless, the report's save; with its state cleared it played dead and the
+  order paid toughness).
 - Meitou: `MedicalState.PlayingDead` (not saved): a knockout that ends while `MedicalContext.PlayDead` is set keeps the
   character `Unconscious` (so everyone treats it as down) with no timer. The get-up line (`DialogueSystem.SeeGettingUp`) is 23 / 25 / 24 by these counts. `BodySystem.Schedule` sets it serially from the last
   tick by the character's senses' counts (`BodySystem.Senses`, [senses](perception.md#senses); the character looks while playing dead or about to wake, standing for the pass of the tick the medical update ends the knockout: a faded block's counts are its last pass's from before the knockout, or none; a carried one is not asked); the waking window is Act's longest step, so a far character is asked too. A vital part or
@@ -437,6 +444,10 @@ within 300 units of the camera (330 once dangling); farther it follows the anima
 - `FUN_1407d36e0` → `FUN_1407d3130`: heading = root→`Bip01 Head` direction flattened to the ground
   (rotation from +Z); each bone blends from its ragdoll pose to the clip's first key over 0.75 s
   (`FUN_1407d28e0`: nlerp rotation, lerp translation), then the bones return to animation.
+- Meitou (`RagdollSystem.StartGetUp`): the character stands on the ground under the root, wherever the root is; only over a carrier's floor
+  off the walkable surface it stays at the root. A knock-out by stun alone ends as soon as the stun wears under the KO point (no KO timer), so
+  a body can wake within ticks, its root still falling (40 above the ground for a Beak Thing); kept at the root, it stood in the air (#2118,
+  **Observed**: its feedback save, a forced wake 6 ticks after the knock-out, headless render).
 - The task ends (**Verified** decompile of `FUN_140334a20`) once the ragdoll blend object (AnimationClass `+0x2f0`) is absent or its blending
   flag (`+0x61`, `FUN_1407d1400`) is clear, and either the task's posture flag (`+0x78`, set at the start from posture > 0) is set or the clip
   passed 0.86. The blend's end plays the clip as the action (`FUN_1407d28e0` → `playAction` `FUN_1405203b0`, rate 1 x the record's

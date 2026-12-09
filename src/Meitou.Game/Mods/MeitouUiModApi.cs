@@ -1,0 +1,404 @@
+using System.Numerics;
+using Meitou.Content;
+using Meitou.Data.Ui;
+using Meitou.Game.Ui.Hud;
+using Meitou.Game.Ui.Kit;
+using Meitou.Simulation;
+
+namespace Meitou.Modding;
+
+/// <summary>
+/// Inspector target for <see cref="MeitouUiApi.AddInspectorSection"/>.
+/// </summary>
+public enum MeitouInspectorTarget
+{
+    /// <summary>
+    /// Character inspector mode.
+    /// </summary>
+    Character,
+
+    /// <summary>
+    /// Building / world-object inspector mode.
+    /// </summary>
+    Building,
+}
+
+/// <summary>
+/// Options for a mod-registered floating HUD dock (<see cref="MeitouUiApi.AddHudDock"/>), automatically enrolled in HUD Edit Mode.
+/// </summary>
+/// <param name="Title">Display label shown in HUD Edit Mode and optional card header.</param>
+/// <param name="Width">Logical width in 1x HUD units.</param>
+/// <param name="Height">Logical height in 1x HUD units.</param>
+/// <param name="Anchor">Default viewport anchor.</param>
+/// <param name="OffsetX">Default logical X offset from anchor.</param>
+/// <param name="OffsetY">Default logical Y offset from anchor.</param>
+/// <param name="Collapsible">Whether the dock shows a collapse toggle.</param>
+public sealed record MeitouDockOptions(
+    string Title,
+    float Width = 240f,
+    float Height = 120f,
+    HudAnchor Anchor = HudAnchor.TopRight,
+    float OffsetX = -16f,
+    float OffsetY = 64f,
+    bool Collapsible = false)
+{
+    /// <summary>
+    /// Whether the user can resize this dock in HUD Edit Mode by dragging its edges or corners.
+    /// </summary>
+    public bool Resizable { get; init; }
+
+    /// <summary>
+    /// Minimum logical width when <see cref="Resizable"/> is true.
+    /// </summary>
+    public float MinWidth { get; init; } = 120f;
+
+    /// <summary>
+    /// Maximum logical width when <see cref="Resizable"/> is true.
+    /// </summary>
+    public float MaxWidth { get; init; } = 1200f;
+
+    /// <summary>
+    /// Minimum logical height when <see cref="Resizable"/> is true.
+    /// </summary>
+    public float MinHeight { get; init; } = 72f;
+
+    /// <summary>
+    /// Maximum logical height when <see cref="Resizable"/> is true.
+    /// </summary>
+    public float MaxHeight { get; init; } = 520f;
+
+    /// <summary>
+    /// Optional customization controls shown near this dock while HUD Edit Mode is active.
+    /// </summary>
+    public IReadOnlyList<MeitouDockOption>? EditOptions { get; init; }
+}
+
+/// <summary>
+/// Modular per-dock customization option rendered as an interactive toggle or cycle button (with hover tooltip)
+/// near its dock during HUD Edit Mode. Used by both built-in docks and mod-registered HUD widgets.
+/// </summary>
+public sealed class MeitouDockOption
+{
+    /// <summary>
+    /// Stable option identifier within its dock.
+    /// </summary>
+    public string Id { get; }
+
+    /// <summary>
+    /// Hover tooltip describing what this option changes.
+    /// </summary>
+    public string Tooltip { get; }
+
+    /// <summary>
+    /// Returns the short display caption shown on the option button.
+    /// </summary>
+    public Func<string> GetDisplay { get; }
+
+    /// <summary>
+    /// Optional predicate returning whether the option should render in its highlighted active state.
+    /// </summary>
+    public Func<bool>? IsActive { get; }
+
+    /// <summary>
+    /// Optional predicate controlling whether this option is currently shown in HUD Edit Mode.
+    /// </summary>
+    public Func<bool>? IsVisible { get; }
+
+    /// <summary>
+    /// Callback invoked when the user clicks the option button to toggle or cycle the setting.
+    /// </summary>
+    public Action OnClick { get; }
+
+    /// <summary>
+    /// Creates a custom dock option.
+    /// </summary>
+    public MeitouDockOption(string id, string tooltip, Func<string> getDisplay, Action onClick,
+        Func<bool>? isActive = null, Func<bool>? isVisible = null)
+    {
+        Id = id;
+        Tooltip = tooltip;
+        GetDisplay = getDisplay;
+        OnClick = onClick;
+        IsActive = isActive;
+        IsVisible = isVisible;
+    }
+
+    /// <summary>
+    /// Creates a boolean toggle option shown near its dock in HUD Edit Mode.
+    /// </summary>
+    public static MeitouDockOption Toggle(string id, string label, string tooltip, Func<bool> get, Action<bool> set,
+        string? onLabel = null, string? offLabel = null, Func<bool>? isVisible = null) =>
+        new(
+            id,
+            tooltip,
+            () => get() ? (onLabel ?? label) : (offLabel ?? label),
+            () => set(!get()),
+            get,
+            isVisible);
+
+    /// <summary>
+    /// Creates a multi-value cycling option shown near its dock in HUD Edit Mode.
+    /// </summary>
+    public static MeitouDockOption Cycle(string id, string tooltip, Func<string> getDisplay, Action cycle,
+        Func<bool>? isActive = null, Func<bool>? isVisible = null) =>
+        new(id, tooltip, getDisplay, cycle, isActive, isVisible);
+}
+
+/// <summary>
+/// Options for a standalone floating Meitou mod window (<see cref="MeitouUiApi.AddPanel"/>).
+/// </summary>
+/// <param name="Title">Window title drawn in the parchment header.</param>
+/// <param name="Width">Logical width.</param>
+/// <param name="Height">Logical height.</param>
+/// <param name="Draggable">Whether the user can drag the window by its header.</param>
+/// <param name="Closable">Whether the window shows a close button and closes on Escape.</param>
+/// <param name="HoldPause">Whether opening this panel pauses the simulation.</param>
+public sealed record MeitouPanelOptions(
+    string Title,
+    float Width = 420f,
+    float Height = 320f,
+    bool Draggable = true,
+    bool Closable = true,
+    bool HoldPause = false);
+
+/// <summary>
+/// Read-only HUD frame context passed to Meitou UI mod callbacks (mutations enqueue <see cref="SimCommand"/>s via <see cref="Enqueue"/>).
+/// </summary>
+/// <param name="Snapshot">Current immutable world snapshot.</param>
+/// <param name="Lead">Currently inspected or lead selected character (null if none).</param>
+/// <param name="SelectedBuildingKey">Currently inspected building instance key (null if none).</param>
+/// <param name="ViewportWidth">Framebuffer width in pixels.</param>
+/// <param name="ViewportHeight">Framebuffer height in pixels.</param>
+/// <param name="Scale">Current HUD scale factor.</param>
+/// <param name="Enqueue">Queues a <see cref="SimCommand"/> into the simulation.</param>
+public sealed record MeitouHudContext(
+    WorldSnapshot Snapshot,
+    CharacterSnapshot? Lead,
+    string? SelectedBuildingKey,
+    int ViewportWidth,
+    int ViewportHeight,
+    float Scale,
+    Action<SimCommand> Enqueue);
+
+/// <summary>
+/// Public MyGUI-free Meitou UI kit canvas exposed to code mods for drawing native GPU plates, buttons, meters, stat rows, and tooltips.
+/// </summary>
+public interface IMeitouCanvas
+{
+    /// <summary>
+    /// Current logical-to-pixel scale factor.
+    /// </summary>
+    float Scale { get; }
+
+    /// <summary>
+    /// Current active theme tokens.
+    /// </summary>
+    UiTokens Tokens { get; }
+
+    /// <summary>
+    /// Draws a floating rust plate (<c>.m-plate</c>).
+    /// </summary>
+    void Plate(UiRect rect, float radius = -1f);
+
+    /// <summary>
+    /// Draws a worn parchment card (<c>.m-paper</c>).
+    /// </summary>
+    void PaperCard(UiRect rect, float radius = -1f);
+
+    /// <summary>
+    /// Draws a recessed well (<c>.m-well</c>).
+    /// </summary>
+    void Well(UiRect rect, float radius = -1f);
+
+    /// <summary>
+    /// Draws a 1px horizontal divider rule.
+    /// </summary>
+    void Rule(float x, float y, float width, bool soft = false);
+
+    /// <summary>
+    /// Draws single-line text.
+    /// </summary>
+    float Text(string text, float x, float y, float size = 12f, Vector4? colour = null, bool uppercase = false);
+
+    /// <summary>
+    /// Draws a left-label / right-value key-value row.
+    /// </summary>
+    void KeyValue(UiRect rect, string label, string value, Vector4? valueColour = null, float size = 12f, string? tooltip = null);
+
+    /// <summary>
+    /// Draws a two-lane stat row with optional delta column and 2px XP hairline.
+    /// </summary>
+    void StatRow(UiRect rect, string label, string baseValue, string? delta = null, bool deltaGood = true, float xpFraction = 0f, string? tooltip = null);
+
+    /// <summary>
+    /// Draws a forged 9-slice button; returns <see langword="true"/> when clicked.
+    /// </summary>
+    bool Button(string id, UiRect rect, string label, bool selected = false, bool danger = false, bool disabled = false, string? tooltip = null);
+
+    /// <summary>
+    /// Draws a primary worn-paper button; returns <see langword="true"/> when clicked.
+    /// </summary>
+    bool PaperButton(string id, UiRect rect, string label, bool disabled = false, string? tooltip = null);
+
+    /// <summary>
+    /// Draws a stance toggle with glowing status pip; returns <see langword="true"/> when toggled.
+    /// </summary>
+    bool StanceToggle(string id, UiRect rect, string label, bool isOn, bool disabled = false, string? tooltip = null);
+
+    /// <summary>
+    /// Draws a Kenshi tickbox; returns <see langword="true"/> when clicked.
+    /// </summary>
+    bool Tick(string id, UiRect rect, bool isChecked, string? tooltip = null);
+
+    /// <summary>
+    /// Draws a horizontal forged slider; returns the updated value.
+    /// </summary>
+    float Slider(string id, UiRect rect, float value, float min, float max, string? tooltip = null);
+
+    /// <summary>
+    /// Draws a Kenshi progress meter (<c>0..1</c>).
+    /// </summary>
+    void ProgressBar(string id, UiRect rect, float fraction);
+
+    /// <summary>
+    /// Draws a multi-layer Kenshi medical bar.
+    /// </summary>
+    void MedicalBar(string id, UiRect trackRect, UiRect valueRect, in MedicalBarSpec spec, bool cleanStyle = true);
+
+    /// <summary>
+    /// Pushes a scissor clip for a scrollable well and returns the current vertical scroll offset.
+    /// </summary>
+    float BeginScrollWell(string id, UiRect rect, float contentHeight);
+
+    /// <summary>
+    /// Ends the active <see cref="BeginScrollWell"/> clip.
+    /// </summary>
+    void EndScrollWell();
+
+    /// <summary>
+    /// Sets a hover tooltip when the pointer is inside <paramref name="rect"/>.
+    /// </summary>
+    void Tooltip(UiRect rect, string text);
+}
+
+/// <summary>
+/// First-class MyGUI-free Meitou UI modding API exposed via <see cref="ModContext.MeitouUi"/>.
+/// Every callback is fault-isolated per mod via <see cref="CodeModFaults"/> so a throwing mod disables only its own seam.
+/// </summary>
+public sealed class MeitouUiApi
+{
+    /// <summary>
+    /// Owning mod ID for fault isolation and dock namespacing (<c>&lt;modId&gt;:&lt;dockId&gt;</c>).
+    /// </summary>
+    readonly string _modId;
+
+    /// <summary>
+    /// Backing registry storing pending registrations until committed to <see cref="ModHudHost"/>.
+    /// </summary>
+    internal readonly List<Action<IMeitouUiHost>> Pending = [];
+
+    /// <summary>
+    /// Creates a mod-scoped Meitou UI API surface for <paramref name="modId"/>.
+    /// </summary>
+    internal MeitouUiApi(string modId) => _modId = modId;
+
+    /// <summary>
+    /// Registers a custom floating HUD dock automatically enrolled in user HUD Edit Mode.
+    /// </summary>
+    public void AddHudDock(string id, MeitouDockOptions options, Action<MeitouHudContext, IMeitouCanvas> draw) =>
+        Pending.Add(h => h.RegisterDock(_modId, id, options, draw));
+
+    /// <summary>
+    /// Attaches a modular customization option (toggle or cycle control with tooltip) to a HUD dock in HUD Edit Mode.
+    /// Pass your own dock ID (auto-namespaced to this mod) or a built-in dock ID such as <c>left-inspector</c> or <c>squad</c>.
+    /// </summary>
+    public void AddHudDockOption(string dockId, MeitouDockOption option) =>
+        Pending.Add(h => h.RegisterDockOption(_modId, dockId, option));
+
+    /// <summary>
+    /// Registers a custom expandable drawer on the Left Inspector.
+    /// </summary>
+    public void AddInspectorDrawer(string id, string buttonCaption, Action<MeitouHudContext, IMeitouCanvas, UiRect> draw) =>
+        Pending.Add(h => h.RegisterInspectorDrawer(_modId, id, buttonCaption, draw));
+
+    /// <summary>
+    /// Registers an inline section inside the Character or Building inspector.
+    /// </summary>
+    public void AddInspectorSection(MeitouInspectorTarget target, int order, Action<MeitouHudContext, IMeitouCanvas, UiRect> draw) =>
+        Pending.Add(h => h.RegisterInspectorSection(_modId, target, order, draw));
+
+    /// <summary>
+    /// Registers a compact status/button pill in the Command Dock utility strip.
+    /// </summary>
+    public void AddUtilityPill(string id, int order, Action<MeitouHudContext, IMeitouCanvas, UiRect> draw) =>
+        Pending.Add(h => h.RegisterUtilityPill(_modId, id, order, draw));
+
+    /// <summary>
+    /// Registers an extra navigation button in Command Dock Column 1.
+    /// </summary>
+    public void AddNavButton(string id, string label, Func<MeitouHudContext, bool> isActive, Action<MeitouHudContext> onClick, string? tooltip = null) =>
+        Pending.Add(h => h.RegisterNavButton(_modId, id, label, isActive, onClick, tooltip));
+
+    /// <summary>
+    /// Registers an extra stance toggle in Command Dock Column 2.
+    /// </summary>
+    public void AddStanceToggle(string id, string label, Func<MeitouHudContext, bool> isOn, Action<MeitouHudContext> onToggle, string? tooltip = null) =>
+        Pending.Add(h => h.RegisterStanceToggle(_modId, id, label, isOn, onToggle, tooltip));
+
+    /// <summary>
+    /// Registers an extra field action button in Command Dock Column 3.
+    /// </summary>
+    public void AddFieldAction(string id, string label, Func<MeitouHudContext, bool> isActive, Action<MeitouHudContext> onClick, string? tooltip = null) =>
+        Pending.Add(h => h.RegisterFieldAction(_modId, id, label, isActive, onClick, tooltip));
+
+    /// <summary>
+    /// Registers a custom overlay drawn over each squad portrait tile.
+    /// </summary>
+    public void AddPortraitOverlay(Action<MeitouHudContext, CharacterSnapshot, IMeitouCanvas, UiRect> draw) =>
+        Pending.Add(h => h.RegisterPortraitOverlay(_modId, draw));
+
+    /// <summary>
+    /// Registers a custom badge drawn over each squad tab.
+    /// </summary>
+    public void AddSquadTabBadge(Action<MeitouHudContext, SquadView, IMeitouCanvas, UiRect> draw) =>
+        Pending.Add(h => h.RegisterSquadTabBadge(_modId, draw));
+
+    /// <summary>
+    /// Registers a standalone draggable, Esc-closable floating Meitou window operable via <see cref="ModInterface.OpenWindow"/>.
+    /// </summary>
+    public void AddPanel(string id, MeitouPanelOptions options, Action<MeitouHudContext, IMeitouCanvas, UiRect> draw) =>
+        Pending.Add(h => h.RegisterPanel(_modId, id, options, draw));
+
+    /// <summary>
+    /// Registers a custom Meitou UI theme entry selectable in Settings -> Interface.
+    /// </summary>
+    public void AddTheme(UiThemeEntry theme) => Pending.Add(h => h.RegisterTheme(theme));
+
+    /// <summary>
+    /// Registers a custom Meitou UI theme from a <c>ui-theme.json</c> string.
+    /// </summary>
+    public void AddThemeJson(string json)
+    {
+        if (UiThemeCatalog.ParseJson(json, _modId) is { } entry)
+            Pending.Add(h => h.RegisterTheme(entry));
+    }
+}
+
+/// <summary>
+/// GPU-free host sink for native Meitou UI mod registrations, implemented by the graphical HUD host.
+/// </summary>
+internal interface IMeitouUiHost
+{
+    void RegisterDock(string modId, string id, MeitouDockOptions options, Action<MeitouHudContext, IMeitouCanvas> draw);
+    void RegisterDockOption(string modId, string dockId, MeitouDockOption option);
+    void RegisterInspectorDrawer(string modId, string id, string buttonCaption, Action<MeitouHudContext, IMeitouCanvas, UiRect> draw);
+    void RegisterInspectorSection(string modId, MeitouInspectorTarget target, int order, Action<MeitouHudContext, IMeitouCanvas, UiRect> draw);
+    void RegisterUtilityPill(string modId, string id, int order, Action<MeitouHudContext, IMeitouCanvas, UiRect> draw);
+    void RegisterNavButton(string modId, string id, string label, Func<MeitouHudContext, bool> isActive, Action<MeitouHudContext> onClick, string? tooltip);
+    void RegisterStanceToggle(string modId, string id, string label, Func<MeitouHudContext, bool> isOn, Action<MeitouHudContext> onToggle, string? tooltip);
+    void RegisterFieldAction(string modId, string id, string label, Func<MeitouHudContext, bool> isActive, Action<MeitouHudContext> onClick, string? tooltip);
+    void RegisterPortraitOverlay(string modId, Action<MeitouHudContext, CharacterSnapshot, IMeitouCanvas, UiRect> draw);
+    void RegisterSquadTabBadge(string modId, Action<MeitouHudContext, SquadView, IMeitouCanvas, UiRect> draw);
+    void RegisterPanel(string modId, string id, MeitouPanelOptions options, Action<MeitouHudContext, IMeitouCanvas, UiRect> draw);
+    void RegisterTheme(UiThemeEntry theme);
+}

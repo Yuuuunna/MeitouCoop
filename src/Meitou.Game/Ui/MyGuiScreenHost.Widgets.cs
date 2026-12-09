@@ -249,8 +249,8 @@ public sealed partial class MyGuiScreenHost
     // ---- pointer
 
     /// <summary>
-    /// A press on a control of <paramref name="id"/>: the scroll bar parts, combo box, header buttons, slider tracks and window grips; false: not a
-    /// widget action (the screen goes on).
+    /// A press on a control of <paramref name="id"/>: the scroll bar parts, combo box, header buttons (they sort on the release over them,
+    /// <see cref="ClickSortHeader"/>), slider tracks and window grips; false: not a widget action (the screen goes on).
     /// </summary>
     bool PressWidget(string id, UiControl c, Vector2 p)
     {
@@ -264,15 +264,10 @@ public sealed partial class MyGuiScreenHost
             {
                 case "list": _keyFocus = (id, parts[2]); return false;
                 case "bar": BarPress(id, c, parts[2], parts[3], p); return true;
-                case "combo": ComboPress(id, parts[2], parts[3]); return true;
+                case "combo": ComboPress(id, c, parts[2], parts[3]); return true;
                 case "sort":
-                    if (_lastBindings.TryGetValue(id, out var b))
-                    {
-                        bool same = b.Sorts.TryGetValue(parts[2], out var now) && now.Column == int.Parse(parts[3], CultureInfo.InvariantCulture);
-                        s.Sorts[parts[2]] = same ? (now.Column, !now.Ascending) : (int.Parse(parts[3], CultureInfo.InvariantCulture), true);
-                    }
-
                     _keyFocus = (id, parts[2]);
+                    _pressedButton = (id, c.Name, c.Action);
                     return true;
                 case "step":
                     Activated?.Invoke(new(id, parts[2], "step", parts[3], parts[3] == "start" ? -1 : 1));
@@ -293,6 +288,18 @@ public sealed partial class MyGuiScreenHost
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// A click on a multi-list's column header (MyGUI MultiListBox: the header button's click): sorts by that column, ascending; the sorted column
+    /// again turns the order round.
+    /// </summary>
+    void ClickSortHeader(string id, string list, int column)
+    {
+        if (!_lastBindings.TryGetValue(id, out var b)) return;
+
+        bool same = b.Sorts.TryGetValue(list, out var now) && now.Column == column;
+        _screens[id].Sorts[list] = same ? (now.Column, !now.Ascending) : (column, true);
     }
 
     /// <summary>
@@ -543,20 +550,27 @@ public sealed partial class MyGuiScreenHost
     }
 
     /// <summary>
-    /// A press on combo box <paramref name="combo"/>: its toggle opens or closes the list, an item selects it and closes the list.
+    /// A press on control <paramref name="c"/> of combo box <paramref name="combo"/>: its toggle opens or closes the list; an item waits for the
+    /// release over it (MyGUI's ComboBox sets its list's <c>ActivateOnClick</c>), <see cref="ClickComboItem"/>.
     /// </summary>
-    void ComboPress(string id, string combo, string what)
+    void ComboPress(string id, UiControl c, string combo, string what)
     {
         _keyFocus = (id, combo);
-
-        if (what == "toggle")
+        if (what != "toggle")
         {
-            if (_openCombo == (id, combo)) CloseOpenCombo();
-            else OpenCombo(id, combo);
-
+            _pressedButton = (id, c.Name, c.Action);
             return;
         }
 
+        if (_openCombo == (id, combo)) CloseOpenCombo();
+        else OpenCombo(id, combo);
+    }
+
+    /// <summary>
+    /// A click on item <paramref name="what"/> of combo box <paramref name="combo"/>'s list: selects it and closes the list.
+    /// </summary>
+    void ClickComboItem(string id, string combo, string what)
+    {
         CloseOpenCombo();
         SelectItem(id, combo, int.Parse(what, CultureInfo.InvariantCulture));
     }
@@ -687,8 +701,9 @@ public sealed partial class MyGuiScreenHost
     public float WindowScale { get; set; } = 1;
 
     /// <summary>
-    /// Places the screen's window roots: centred plus the screen's offset, as large as the layout (or a resize grip) says within <c>MinSize</c> /
-    /// <c>MaxSize</c> and the viewport, fully on screen (a dragged one partly, <see cref="OnScreen"/>). A viewport change moves a moved window by its alignment (Verified against MyGUI 3.2.2
+    /// Places the screen's window roots: centred (or where the bindings put them, <see cref="BaseOrigin"/>) plus the screen's offset, as large as
+    /// the layout (or a resize grip) says within <c>MinSize</c> / <c>MaxSize</c> and the viewport, fully on screen (a dragged one partly,
+    /// <see cref="OnScreen"/>). A viewport change moves a moved centred window by its alignment (Verified against MyGUI 3.2.2
     /// Window.cpp for the properties; Meitou's approximation for the move: the window keeps its distance from the edges its Right / Bottom / centre
     /// flags name, the left / top ones by default, a Stretch edge keeps both); Stretch roots with pixel positions grow by the viewport's change.
     /// </summary>
@@ -696,7 +711,7 @@ public sealed partial class MyGuiScreenHost
     {
         var viewport = new Vector2(width, height);
 
-        if (b.WindowPosition is null && s.Viewport != default && s.Viewport != viewport && s.Offset != Vector2.Zero)
+        if (b.WindowPosition is null && b.WindowTop is null && s.Viewport != default && s.Viewport != viewport && s.Offset != Vector2.Zero)
         {
             var d = viewport - s.Viewport;
             bool stretchX = s.Align.Contains("Stretch") && !s.Align.Contains("VStretch"), stretchY = s.Align.Contains("Stretch")
@@ -728,7 +743,8 @@ public sealed partial class MyGuiScreenHost
             (w, h) = (sized.X, sized.Y);
             // A resize grip sizes the window after it was made (MyGUI's setCoord): its children align from the size it was made at.
             if (sized != made) b.MadeSizes[root.Name] = (made.X, made.Y);
-            var position = (b.WindowPosition ?? new Vector2((width - w) / 2, (height - h) / 2)) + s.Offset;
+            var origin = BaseOrigin(b, viewport, new(w, h));
+            var position = origin + s.Offset;
             var (x, y) = b.FitWindowToViewport || s.Dragged
                 ? OnScreen(s, viewport, new(w, h), position.X, position.Y)
                 : (position.X, position.Y);
@@ -736,6 +752,7 @@ public sealed partial class MyGuiScreenHost
             if (!first) continue;
 
             first = false;
+            if (b.WindowTop is not null && b.WindowPosition is null) s.FixedOrigin = origin;
             s.Placed = new(x, y);
             s.PlacedSize = new(w, h);
             s.Align = root.Align;
@@ -744,6 +761,18 @@ public sealed partial class MyGuiScreenHost
         }
 
         s.Viewport = viewport;
+    }
+
+    /// <summary>
+    /// A window's top-left before the screen's offset as the bindings place it: <see cref="UiBindings.WindowPosition"/>, else centred across and
+    /// <see cref="UiBindings.WindowTop"/> of the height down in whole pixels, else centred both ways.
+    /// </summary>
+    static Vector2 BaseOrigin(UiBindings b, Vector2 viewport, Vector2 size)
+    {
+        if (b.WindowPosition is { } fixedAt) return fixedAt;
+        if (b.WindowTop is not { } top) return (viewport - size) / 2;
+
+        return new((int)((viewport.X - size.X) * 0.5f), (int)(viewport.Y * top));
     }
 
     /// <summary>

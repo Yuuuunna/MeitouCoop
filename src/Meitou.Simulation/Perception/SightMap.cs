@@ -851,9 +851,38 @@ public sealed class SightMap
     }
 
     /// <summary>
+    /// <see cref="FloorOf"/> for a character standing at <paramref name="at"/>, worked out afresh from the room holding the point (for a caller
+    /// with no slot): its floor there, on top of the building too; 0 outdoors.
+    /// </summary>
+    public int FloorAt(Vector3 at) => RoomAt(at) is var room and >= 0 ? _rooms[room].Volume.FloorAt(at) : 0;
+
+    /// <summary>
     /// The floor of <paramref name="building"/> at <paramref name="at"/> (an object's <c>getFloor</c>); 0 for a building the map does not hold.
     /// </summary>
     public int FloorAt(string building, Vector3 at) => _roomOf.TryGetValue(building, out int r) ? _rooms[r].Volume.FloorAt(at) : 0;
+
+    /// <summary>
+    /// The room (<see cref="PlaceAt"/>'s numbering) of the building holding <paramref name="site"/>, found by its parent building rather than its
+    /// position (a saved origin can lie under its floor or in a wall, #1811); -1 when it has no parent or the map holds no room for it.
+    /// </summary>
+    public int RoomOfSite(Construction.BuildSite site) =>
+        site.Parent is { } parent && _roomOf.TryGetValue(ParentKey(site, parent), out int room) ? room : -1;
+
+    /// <summary>
+    /// Whether <paramref name="place"/> (<see cref="PlaceAt"/>'s numbering) is the room of the building holding <paramref name="site"/>; true for a
+    /// site in a building the map holds no room for. For a site outside any building it is outdoors or the room its position lies in (a roof). A
+    /// worker measures to a site's footprint hull, the stand-in for the original's touching its collision, only from its room, as no touching
+    /// happens through a wall, and its ring-searched work spot keeps to the room: the terrain beside a house's wall lies within its ground floor's
+    /// height limit, and builders built an indoor piece from outside the wall (#2038); a house's ground floor lies within an outdoor site's, and a
+    /// corpse carrier walked into a house to feed a furnace standing outside its wall through the wall (#2156).
+    /// </summary>
+    public bool InRoomOfSite(Construction.BuildSite site, int place)
+    {
+        if (!Construction.SiteReach.InBuilding(site)) return place < 0 || place == PlaceAt(site.Position);
+
+        int room = RoomOfSite(site);
+        return room < 0 || place == room;
+    }
 
     /// <summary>
     /// The height of floor <see cref="Construction.BuildSite.Floor"/> of the building holding <paramref name="site"/> at its X/Z position, or null
@@ -899,6 +928,13 @@ public sealed class SightMap
     /// that building, else none.
     /// </summary>
     public bool HasRoom(string building) => _roomOf.ContainsKey(building);
+
+    /// <summary>
+    /// Whether <paramref name="at"/> lies in the indoor volume of <paramref name="building"/>, widened by <paramref name="margin"/>
+    /// (<see cref="InteriorVolume.Contains"/>); false when the map holds none for it.
+    /// </summary>
+    public bool InRoomOf(string building, Vector3 at, float margin) =>
+        _roomOf.TryGetValue(building, out int room) && _rooms[room].Volume.Contains(at, margin);
 
     /// <summary>
     /// The <see cref="TownBuilding.Key"/> of the building the character is <see cref="Inside"/>; null outdoors or on top.

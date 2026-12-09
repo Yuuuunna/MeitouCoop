@@ -231,6 +231,11 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
     int _revision = 1;
 
     /// <summary>
+    /// The map patches the kept zones' rocks were placed with (docs/game/map-patches.md).
+    /// </summary>
+    GroundMaps _placedWithMaps = GroundMaps.Empty;
+
+    /// <summary>
     /// Each rock BUILDING's resource, function and operability by string id (<see cref="What"/>), cached.
     /// </summary>
     readonly Dictionary<string, (int Resource, int Function, bool Operable)> _machines = new(StringComparer.Ordinal);
@@ -337,6 +342,7 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
             _revision++;
         }
         UseTerrain(world.Terrain?.Current ?? TerrainPatches.Empty);
+        UseMaps(world.Terrain?.Maps ?? GroundMaps.Empty);
     }
 
     bool TryFindUnlocked(string record, Vector3 position, out ResourceNode found)
@@ -410,6 +416,19 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
         for (int zx = first.X; zx <= last.X; zx++)
             for (int zy = first.Y; zy <= last.Y; zy++)
                 _zones.Remove(new ZoneCoordinate(zx, zy));
+    }
+
+    /// <summary>
+    /// Drops the kept zones a map patch set, changed or removed since they were placed reaches (<see cref="FoliageMapReach"/>): their rocks are placed
+    /// again with the maps as they are now. Under <see cref="_gate"/>.
+    /// </summary>
+    void UseMaps(GroundMaps maps)
+    {
+        if (ReferenceEquals(maps, _placedWithMaps)) return;
+
+        foreach (var zone in FoliageMapReach.ChangedSince(maps, _placedWithMaps)) _zones.Remove(zone);
+        _placedWithMaps = maps;
+        _revision++;
     }
 
     /// <summary>

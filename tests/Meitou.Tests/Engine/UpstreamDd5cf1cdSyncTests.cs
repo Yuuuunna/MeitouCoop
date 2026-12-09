@@ -30,7 +30,7 @@ public sealed class UpstreamDd5cf1cdSyncTests(ITestOutputHelper output)
     [Fact]
     public void GameplayRulesCaptureAndEngineBuildReflectUpstreamDd5cf1cd()
     {
-        Assert.Equal("meitou-upstream-dd5cf1cd-authority-3", ServerCompatibility.EngineBuild);
+        Assert.Equal("meitou-upstream-140c8e58-authority-1", ServerCompatibility.EngineBuild);
 
         using var world = new SimWorld(new WorldSettings { PublishSnapshots = false }, new OpenGroundWalkability((_, _) => 0), []);
         world.FormationDrag = true;

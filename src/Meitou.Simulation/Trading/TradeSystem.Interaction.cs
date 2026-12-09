@@ -275,7 +275,7 @@ public sealed partial class TradeSystem
         {
             var item = inventory.All().ElementAtOrDefault(token.Index);
             return item is not null && item.Record == token.Record && item.Section == token.Section && item.X == token.X && item.Y == token.Y && item.Quantity == token.Quantity
-                && item.Quality == token.Quality && token.MatchesTag(item.ModTag) && (item.Contents is null || item.Quantity == 1) ? item : null;
+                && item.Quality == token.Quality && token.MarksOf(item) && (item.Contents is null || item.Quantity == 1) ? item : null;
         }
 
         // ------------------------------------------------------------------ the held item (PlayerSystem, Items/HeldItems.cs)
@@ -515,8 +515,8 @@ public sealed partial class TradeSystem
             long price = Price(world, m, item, units, true, shop.Terms, cold.Faction);
             bool equipped = InventoryCommands.IsEquipmentSection(item.Section);
             int placed = item.Contents is not null
-                ? TransferContainer(cold.Inventory!, sell.Item, shop.Window, sell.X is not null ? "main" : null, sell.X ?? 0, sell.Y, false, null)
-                : sell.X is { } sx ? PlaceAt(shop.Window, sold, units, "main", sx, sell.Y) : Place(shop.Window, sold, units);
+                ? TransferContainer(cold.Inventory!, sell.Item, shop.Window, sell.X is not null ? "main" : null, sell.X ?? 0, sell.Y, false, null, grow: true)
+                : sell.X is { } sx ? PlaceAt(shop.Window, sold, units, "main", sx, sell.Y, grow: true) : PlaceStock(shop.Window, sold, units);
             if (placed == 0)
             {
                 world.Post(playerId, "No room for that item.");
@@ -562,7 +562,7 @@ public sealed partial class TradeSystem
             int from = item.StolenFrom;
             CampaignTown? home = null;
 
-            if (!item.Owner.IsNone)
+            if (item.Mark.KnowsOwner)
             {
                 if (!table.TryResolveNext(item.Owner, out int o) || table.Cold(o) is not { } owner) return 1;
                 if (item.OwnerSquad == table.Cold(seller)!.SquadId) return 1;
@@ -609,7 +609,7 @@ public sealed partial class TradeSystem
         }
 
         // Containers move whole: stack copies intentionally omit Contents. Transfer validates the destination before changing either inventory.
-        static int TransferContainer(Inventory from, InventoryItemToken token, Inventory into, string? section, int x, int y, bool equip, CharacterCold? wearer)
+        static int TransferContainer(Inventory from, InventoryItemToken token, Inventory into, string? section, int x, int y, bool equip, CharacterCold? wearer, bool grow = false)
         {
             if (section is not (null or "main" or "backpack_attach")) return 0;
             if (section == "backpack_attach") return InventoryCommands.Transfer(from, token, into, section, 0, 0, wearer: wearer) ? 1 : 0;
@@ -617,8 +617,11 @@ public sealed partial class TradeSystem
             if (InventoryCommands.MainClosed(wearer)) return 0;
             if (section == "main" && InventoryCommands.Transfer(from, token, into, section, x, y)) return 1;
             var item = Find(from, token);
-            return item is not null && into.FindCell("main", item.Width, item.Height, out int cx, out int cy)
-                && InventoryCommands.Transfer(from, token, into, "main", cx, cy) ? 1 : 0;
+            if (item is null) return 0;
+            bool found = grow
+                ? ShopView.FindCell(into, item.Width, item.Height, out int cx, out int cy)
+                : into.FindCell("main", item.Width, item.Height, out cx, out cy);
+            return found && InventoryCommands.Transfer(from, token, into, "main", cx, cy) ? 1 : 0;
         }
 
         bool IsBuyback(ItemInstance item, bool sell) => item.Buyback is { } r && ReferenceEquals(r.Session, _session) && r.Sell == sell;
@@ -631,7 +634,7 @@ public sealed partial class TradeSystem
         {
             if (!world.TradePriceFilters.Active) return price;
             int shopSquad = world.Characters.TryResolveNext(_trader, out int t) ? world.Characters.Cold(t)?.SquadId ?? -1 : -1;
-            return world.TradePriceFilters.Pass(world, new TradeDeal(world.Tick, item.Record, units, sell, _customer, shopSquad), price);
+            return world.TradePriceFilters.Pass(world, new TradeDeal(world.Tick, item.Record, units, sell, _customer, shopSquad) { Item = item }, price);
         }
 
         TradeReceipt? Receipt(World world, Market market, ItemInstance item, int units, bool sell, Trader terms, int holder)
@@ -652,7 +655,7 @@ public sealed partial class TradeSystem
         /// Puts the units at the cell they were dropped on (the trade window's <c>placeItemFromMouse</c>): the cell of <paramref name="section"/> in <paramref name="root"/> (the backpack's
         /// contents for <c>backpack_content</c>) when the footprint is inside the grid, free and the stack within the limit; otherwise wherever they fit, as <see cref="Place"/>.
         /// </summary>
-        static int PlaceAt(Inventory root, ItemInstance copy, int units, string section, int x, int y, bool mainShut = false)
+        static int PlaceAt(Inventory root, ItemInstance copy, int units, string section, int x, int y, bool mainShut = false, bool grow = false)
         {
             var grid = section == "main" && !mainShut ? root : section == "backpack_content" ? root.Backpack?.Contents : null;
             if (grid is not null && x >= 0 && y >= 0 && x + copy.Width <= grid.Width && y + copy.Height <= grid.Height && units <= grid.LimitOf(copy)
@@ -664,8 +667,10 @@ public sealed partial class TradeSystem
                 grid.Items.Add(copy);
                 return units;
             }
-            return Place(root, copy, units, mainShut);
+            return grow ? PlaceStock(root, copy, units) : Place(root, copy, units, mainShut);
         }
+
+        static int PlaceStock(Inventory window, ItemInstance copy, int units) => ShopView.Put(window, copy) ? units : units - copy.Quantity;
 
         static string Units(int n, string name) => n == 1 ? name : $"{n} x {name}";
 
@@ -714,6 +719,7 @@ public sealed partial class TradeSystem
                     StolenOwner = stolen ? world.ShownOwnerNameOf(item.Owner, ShownPlace.Tooltip) : null,
                     Uniform = item.Uniform,
                     ModTag = item.ModTag,
+                    Tags = item.Tags,
                     FenceChance = odds is { } shown ? Math.Clamp(shown, 0, 1) : null,
                     FenceOdds = odds is < 1 ? Math.Max(odds.Value, 0) : null,
                     Illegal = sell && !owner.PlayersFaction(world, squad.Faction) && (uint)shop.Terms.Site < (uint)Data.SiteFactions.Count && m.FactionCulture(Data.SiteFactions[shop.Terms.Site]) is { } culture && culture.Illegal.Contains(item.Record),

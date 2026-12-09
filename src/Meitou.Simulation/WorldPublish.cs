@@ -255,7 +255,9 @@ public sealed partial class World
 
             try
             {
+                using var setup = BeginCharacterSetup();
                 if (source.Publish(this) is { } view) list.Add(view);
+                setup.Complete();
             }
             catch (Exception e) when (ModFaults.IsMod(index))
             {
@@ -350,12 +352,15 @@ public sealed partial class World
             OpenLoot = Player.OpenLoot,
             LootOpener = Player.LootOpener,
             ContainerOpener = Player.OpenContainer is null ? CharacterId.None : Player.ContainerOpener,
+            OpenContainer = Player.OpenContainer,
+            ContainerOpenings = Player.ContainerOpenings,
             Held = Player.Held is { } held ? Items.HeldItemView.Of(held) : null,
             HeldSerial = Player.HeldSerial,
             InventoriesClosed = Player.InventoriesClosed,
             Buildings = Buildings.Published(BuildingRevision),
             CarrierFloors = CarrierSpaces.Floors,
             TerrainPatches = Terrain.Patches,
+            MapPatches = Maps.Patches,
             BuildingsRevision = Buildings.Revision,
             NestBuildings = NestBuildings.Published(),
             NestMeshes = NestBuildings.Meshes(),
@@ -369,6 +374,7 @@ public sealed partial class World
             UnlockedBuildings = Research.Unlocked,
             Doors = Fixtures.PublishedDoors(),
             Containers = Fixtures.ContainerSpots,
+            TheftContainers = Crime.CrimeSystem.TheftContainers(this),
             Beds = Fixtures.BedSpots,
             Dummies = _trainingViews.Read(this, Fixtures.TrainingSpots, static spot => (spot.Id, spot.SiteRevision),
                 static (spot, revision) => spot with { SiteRevision = revision }),
@@ -385,6 +391,7 @@ public sealed partial class World
             InspectedTurret = combat?.TurretPanelOf(this, Player.InspectedBuilding),
             Machines = PublishLocalMachines(),
             MachinesVersion = Machines.Version,
+            ContainerSections = Items.ContainerSections.Published(this),
             Research = _production?.ResearchView(this) ?? Production.ResearchSnapshot.Empty,
             Outposts = _production?.OutpostView(this) ?? [],
             FoliageOutposts = OutpostFoliage(population),
@@ -975,7 +982,7 @@ public sealed partial class World
     /// </summary>
     int LocalFaction(CharacterCold c, Vector3 at, PopulationData? data) =>
         c.IsImprisoned ? c.InWhat is { } cage && Fixtures.Find(cage) is { } f ? f.Owner : -1
-        : data is not null && data.TownAt(at) is >= 0 and var site && site < data.SiteFactions.Count ? data.SiteFactions[site] : -1;
+        : data is not null && data.TownAt(at) is >= 0 and var site ? data.FactionOfSite(site) : -1;
 
     /// <summary>
     /// The build a character is drawn with: the normal maps follow the live stats, the bone shape is made once and rebuilt only while the character
@@ -1077,10 +1084,13 @@ public sealed partial class World
             .. Items.InventoryCommands.MainClosed(cold) ? MainGrid : []];
 
     /// <summary>
-    /// The health panel's rows: each body part's name as the mods' text sources show it, flesh, stun, bandage and rig.
+    /// The health panel's rows: each body part's name as the mods' text sources show it, flesh, stun, bandage and rig. In the medical order, parts of
+    /// one place (chest, stomach) the one without a move-speed effect first, so the chest shows above the stomach (the original's order of those is
+    /// per character, docs/game/character-stats.md "Part order"); other ties keep the medical state's order.
     /// </summary>
     static IReadOnlyList<HealthPartView> HealthPartsOf(MedicalState health, RaceData anatomy) =>
         Array.AsReadOnly(health.Parts
+            .OrderBy(p => p.Template, BodyPartTemplate.PanelOrder)
             .Select(p => new HealthPartView(p.Template.StringId, ShownText.Record(p.Template.StringId, p.Template.Name), p.Flesh, p.Stun, p.Bandage,
                 p.Rig, p.MaxHp, p.IsRobotic(anatomy)) { Vital = p.Template.Vital, Type = p.Template.Type, Limb = p.Limb, Wear = p.Wear })
             .ToArray());
@@ -1315,10 +1325,13 @@ public sealed partial class World
             BleedRate = race.BleedRate,
             Fed = med.Fed,
             Robot = race.IsRobot,
+            RaceHungerRate = race.HungerRate,
             ExtendedTips = extended is { } x ? HudTips.Extended(cold, med, race, stats, x, constants, stealthMode) : null,
             Skill = SkillLine(id, cold, med, race, stats, hot, combat, mode),
             KoPoint = constants is null ? null : MedicalState.KoPoint(constants, stats.ScaledToughness),
-            StatReadouts = HudTips.StatsWindow(cold, med, race, stats, hc, constants, db, rawExtended)
+            StatReadouts = HudTips.StatsWindow(cold, med, race, stats, hc, constants, db, rawExtended),
+            RaceName = race.Name,
+            EffectiveSkills = Array.AsReadOnly(HudTips.EffectiveSkills(cold, med, stats, hc, constants, inBuilding, inside, rawExtended)),
         };
     }
 
@@ -1624,9 +1637,11 @@ public sealed partial class World
             ? Crime.CrimeSystem.StealChanceOf(this, thief, Crime.StealSource.Of(f))
             : null;
         var population = SystemOf<PopulationSystem>()?.Data;
-        var storage = new InventoryView(grid.Width, grid.Height, 0, 0,
-            Array.AsReadOnly(grid.Items.Select((item, index) => WithStolenMark(InventoryItemView.Of(index, item), item, f.Owner, population) with
-            { Section = "main", StealChance = steal }).ToArray()));
+        var sections = Items.ContainerSections.Of(this, id, out _);
+        var items = grid.Items.Select((item, index) => WithStolenMark(InventoryItemView.Of(index, item), item, f.Owner, population) with
+            { Section = "main", StealChance = steal });
+        if (sections.Count > 0) items = items.Where(view => !sections.Any(s => s.Name == grid.Items[view.Index].Section));
+        var storage = new InventoryView(grid.Width, grid.Height, 0, 0, Array.AsReadOnly(items.ToArray()));
         return new Production.MachineSnapshot(id, f.RecordId, [], null, storage, null, 0, 0, 0)
         { IsContainer = true, ContainerSessionId = player.ContainerSessionId, ContainerOpener = player.ContainerOpener, StorageRevision = InventoryRevision(grid) };
     }

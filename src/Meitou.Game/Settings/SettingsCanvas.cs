@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Numerics;
 using Meitou.Data.Ui;
+using Meitou.Data.World;
+using Meitou.Game.Rendering.Frame;
 using Meitou.Game.Ui;
 
 namespace Meitou.Game.Settings;
@@ -26,9 +28,34 @@ sealed class SettingsCanvas(SettingsMenu menu)
     internal static readonly Vector4 MutedInk = new(0.52f, 0.49f, 0.43f, 1);
 
     /// <summary>
+    /// Readable label ink for nested child rows inside a feature card.
+    /// </summary>
+    static readonly Vector4 ChildInk = Vector4.Lerp(MainInk, LightInk, 0.45f);
+
+    /// <summary>
+    /// Clear, legible muted ink for one-line setting descriptions.
+    /// </summary>
+    static readonly Vector4 HintInk = new(0.62f, 0.59f, 0.53f, 1);
+
+    /// <summary>
+    /// Vertical breathing room inserted before each top-level feature card (except the first).
+    /// </summary>
+    const float FeatureGap = 3;
+
+    /// <summary>
+    /// Symmetric horizontal inner padding inside setting cards, the Look bar and the page title strip.
+    /// </summary>
+    internal const float CardPadX = 12;
+
+    /// <summary>
     /// The brass ink (the Meitou mark).
     /// </summary>
     internal static readonly Vector4 Brass = new(196 / 255f, 160 / 255f, 98 / 255f, 1);
+
+    /// <summary>
+    /// Danger ink (crimson-rust accent for Exit game and High impact badges).
+    /// </summary>
+    internal static readonly Vector4 DangerInk = new(224 / 255f, 114 / 255f, 94 / 255f, 1);
 
     /// <summary>
     /// The Faithful mark's ink.
@@ -39,6 +66,11 @@ sealed class SettingsCanvas(SettingsMenu menu)
     /// Measured text heights by text, width, size, viewport height, scale and language.
     /// </summary>
     readonly Dictionary<(string Text, int Width, int Size, int Height, int Scale, string Language), float> _textHeights = [];
+
+    /// <summary>
+    /// Measured unwrapped text widths by text, size, viewport height, scale and language.
+    /// </summary>
+    readonly Dictionary<(string Text, int Size, int Height, int Scale, string Language), float> _textWidths = [];
 
     /// <summary>
     /// The window's pixel height (part of the text height cache's key).
@@ -61,14 +93,14 @@ sealed class SettingsCanvas(SettingsMenu menu)
     float _choiceProgress;
 
     /// <summary>
-    /// A picture under an entry's row: 560 units wide, the luckyren Mode image's proportions, with 8 units above it.
+    /// A picture under an entry's row: 560 units wide, the luckyren Mode image's proportions, with 6 units above it.
     /// </summary>
-    const float PictureWidth = 560, PictureHeight = 72, PictureGap = 8;
+    const float PictureWidth = 560, PictureHeight = 72, PictureGap = 6;
 
     /// <summary>
     /// The width of a row's tag ("Restart to apply").
     /// </summary>
-    const float TagWidth = 104;
+    const float TagWidth = 112;
 
     /// <summary>
     /// The Meitou UI mode is on.
@@ -76,16 +108,46 @@ sealed class SettingsCanvas(SettingsMenu menu)
     internal bool Meitou => menu.Player.UiMode == UiMode.Meitou;
 
     /// <summary>
-    /// A rectangle in the window's 1120-unit space, in pixels.
+    /// Whether the content column is in its narrow docked layout.
+    /// </summary>
+    bool Compact => menu.ContentWidth < 680;
+
+    /// <summary>
+    /// Logical width reserved for the right-hand control column inside a card.
+    /// </summary>
+    float ControlColumnWidth => Compact ? 224 : 340;
+
+    /// <summary>
+    /// Logical width available for the left-hand label, hint, impact and reset link inside a card.
+    /// </summary>
+    float LabelColumnWidth => Math.Max(180, menu.ContentWidth - CardPadX * 2 - ControlColumnWidth - (Compact ? 12 : 16));
+
+    /// <summary>
+    /// A rectangle in the window's logical space, in pixels.
     /// </summary>
     internal UiRect R(float x, float y, float w, float h) =>
         new(MathF.Round(menu.Bounds.X + x * menu.Scale), menu.Bounds.Y + y * menu.Scale, MathF.Round(w * menu.Scale), MathF.Round(h * menu.Scale));
+
+    /// <summary>
+    /// A rectangle positioned relative to the content column's left edge (<see cref="SettingsMenu.ContentLeft"/>).
+    /// </summary>
+    internal UiRect C(float dx, float y, float w, float h) => R(menu.ContentLeft + dx, y, w, h);
 
     /// <summary>
     /// A filled rectangle.
     /// </summary>
     internal void Rect(UiRect at, Vector4 colour, UiRect? clip = null) =>
         menu.Controls.Add(new("settings-fill", "Panel", at, "", "", "", true, new Dictionary<string, string>(), colour, Clip: clip, Pickable: false));
+
+    /// <summary>
+    /// Effective pixel size for a logical settings font <paramref name="size"/>.
+    /// </summary>
+    internal int FontPixels(float size) => (int)MathF.Round(size * menu.Scale);
+
+    /// <summary>
+    /// Effective text scale factor for a logical settings font <paramref name="size"/>.
+    /// </summary>
+    internal float FontTextScale(float size) => size * menu.Scale / 16;
 
     /// <summary>
     /// A text box in the standard font at <paramref name="size"/> units (translated unless <paramref name="translate"/> is false).
@@ -98,11 +160,11 @@ sealed class SettingsCanvas(SettingsMenu menu)
         {
             ["TextAlign"] = align,
             ["FontName"] = "Kenshi_StandardFont",
-            ["FontPixels"] = ((int)MathF.Round(size * menu.Scale)).ToString(CultureInfo.InvariantCulture),
+            ["FontPixels"] = FontPixels(size).ToString(CultureInfo.InvariantCulture),
         };
         if (wrap) properties["WordWrap"] = "true";
         menu.Controls.Add(new("settings-text", "TextBox", at, caption, "", "", true, properties, Vector4.Zero, colour ?? MainInk, Clip: clip,
-            Pickable: false, TextScale: size * menu.Scale / 16));
+            Pickable: false, TextScale: FontTextScale(size)));
     }
 
     /// <summary>
@@ -147,7 +209,8 @@ sealed class SettingsCanvas(SettingsMenu menu)
     /// <summary>
     /// A button with its hover fade and press offset; a hit is added when it is not clipped.
     /// </summary>
-    internal void Button(string label, UiRect at, Action action, bool selected = false, bool primary = false, UiRect? clip = null, float textInset = 0)
+    internal void Button(string label, UiRect at, Action action, bool selected = false, bool primary = false, UiRect? clip = null,
+        float textInset = 0, bool uppercase = false, string? prefix = null)
     {
         bool hovered = at.Contains(menu.Pointer.X, menu.Pointer.Y) && (clip is null || clip.Value.Contains(menu.Pointer.X, menu.Pointer.Y));
         float hover = menu.Motion.Hover(label, hovered);
@@ -160,11 +223,94 @@ sealed class SettingsCanvas(SettingsMenu menu)
             Surface(drawn, primary ? "primary" : "button", selected || pressed, true, clip);
             menu.Motion.Opacity(first, hover);
         }
+
         var ink = primary && Meitou ? PaperInk.On(menu.Player) : Vector4.Lerp(MainInk, LightInk, selected ? 1 : hover);
-        var textAt = new UiRect(drawn.X + 10 * menu.Scale, drawn.Y, drawn.Width - (20 + textInset) * menu.Scale, drawn.Height);
-        Text(label, textAt, primary ? 15 : 13, ink, "Center", clip);
+        var textAt = new UiRect(drawn.X + 8 * menu.Scale, drawn.Y, drawn.Width - (16 + textInset) * menu.Scale, drawn.Height);
+        string caption = uppercase ? Loc.Tr(label).ToUpperInvariant() : Loc.Tr(label);
+        if (prefix is not null) caption = prefix + caption;
+        Text(caption, textAt, primary ? 14 : 13, ink, "Center", clip, translate: false);
         if (clip is null || at.Intersect(clip.Value).Height >= at.Height - 1)
             menu.Hits.Add(new(at, action, Label: label));
+    }
+
+    /// <summary>
+    /// A clean borderless sidebar navigation item with a subtle active wash and 2.5px brass left accent.
+    /// </summary>
+    internal void SidebarNavItem(string label, UiRect at, Action action, bool selected = false, string? badge = null, bool interactive = true)
+    {
+        bool hovered = interactive && at.Contains(menu.Pointer.X, menu.Pointer.Y);
+        float hover = menu.Motion.Hover("nav:" + label, hovered);
+
+        if (selected)
+        {
+            Rect(at, MainInk with { W = 0.14f });
+        }
+        else if (hover > 0.01f)
+        {
+            Rect(at, MainInk with { W = 0.06f * hover });
+        }
+
+        var ink = Vector4.Lerp(MainInk, LightInk, selected ? 1 : hover * 0.85f);
+        string caption = Loc.Tr(label).ToUpperInvariant();
+        float badgeRoom = badge is not null ? 24 * menu.Scale : 0;
+        var textAt = new UiRect(at.X + 10 * menu.Scale, at.Y, at.Width - 16 * menu.Scale - badgeRoom, at.Height);
+        Text(caption, textAt, 13, ink, "Left VCenter", translate: false);
+
+        if (badge is not null)
+        {
+            var badgeAt = new UiRect(at.X + at.Width - 28 * menu.Scale, at.Y, 22 * menu.Scale, at.Height);
+            Text(badge, badgeAt, 12, selected ? Brass : MutedInk, "Right VCenter", translate: false);
+        }
+
+        if (interactive) menu.Hits.Add(new(at, action, Label: label));
+    }
+
+    /// <summary>
+    /// A prominent sidebar action button for the integrated Esc game menu (Save game, Load game, New game, Main menu, Exit game).
+    /// </summary>
+    internal void SidebarAction(string label, UiRect at, Action action, bool danger = false, bool interactive = true)
+    {
+        bool hovered = interactive && at.Contains(menu.Pointer.X, menu.Pointer.Y);
+        float hover = menu.Motion.Hover("act:" + label, hovered);
+
+        var wash = danger
+            ? DangerInk with { W = 0.07f + 0.14f * hover }
+            : MainInk with { W = 0.05f + 0.09f * hover };
+        var border = danger
+            ? DangerInk with { W = 0.22f + 0.34f * hover }
+            : MainInk with { W = 0.14f + 0.24f * hover };
+        Rect(at, wash);
+        float line = MathF.Max(1, MathF.Round(menu.Scale));
+        Rect(at with { Height = line }, border);
+        Rect(at with { Y = at.Y + at.Height - line, Height = line }, border);
+        Rect(at with { Width = line }, border);
+        Rect(at with { X = at.X + at.Width - line, Width = line }, border);
+
+        var ink = Vector4.Lerp(danger ? DangerInk : MainInk, LightInk, hover * 0.90f);
+        var textAt = new UiRect(at.X + 12 * menu.Scale, at.Y, at.Width - 20 * menu.Scale, at.Height);
+        Text(Loc.Tr(label), textAt, 15.5f, ink, "Left VCenter", translate: false);
+        if (interactive) menu.Hits.Add(new(at, action, Label: label));
+    }
+
+    /// <summary>
+    /// A flat horizontal underline tab (used for Graphics sub-tabs to avoid rows of heavy boxed buttons).
+    /// </summary>
+    internal void UnderlineTab(string label, UiRect at, Action action, bool selected)
+    {
+        bool hovered = at.Contains(menu.Pointer.X, menu.Pointer.Y);
+        float hover = menu.Motion.Hover("tab:" + label, hovered);
+        if (hover > 0.01f && !selected) Rect(at, MainInk with { W = 0.05f * hover });
+
+        var ink = selected ? LightInk : Vector4.Lerp(MutedInk, MainInk, hover);
+        Text(label, at, 13, ink, "Center");
+
+        if (selected)
+        {
+            float line = MathF.Max(2, MathF.Round(2 * menu.Scale));
+            Rect(at with { Y = at.Y + at.Height - line, Height = line }, LightInk with { W = 0.85f });
+        }
+
+        menu.Hits.Add(new(at, action, Label: label));
     }
 
     /// <summary>
@@ -173,14 +319,24 @@ sealed class SettingsCanvas(SettingsMenu menu)
     internal void DrawEntries(float top)
     {
         var entries = menu.Entries();
-        menu.MaxScroll = Math.Max(0, entries.Sum(EntryHeight) * menu.Scale - menu.Viewport.Height);
+        float total = 0;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (i > 0 && entries[i].Depth == 0) total += FeatureGap;
+            total += EntryHeight(entries[i]);
+        }
+
+        menu.MaxScroll = Math.Max(0, total * menu.Scale - menu.Viewport.Height);
         menu.Motion.AdvanceScroll();
         float entryY = top - menu.ScrollOffset / menu.Scale;
-        foreach (var entry in entries)
+        for (int i = 0; i < entries.Count; i++)
         {
+            var entry = entries[i];
+            if (i > 0 && entry.Depth == 0) entryY += FeatureGap;
             float row = EntryHeight(entry);
+            bool lastInCard = i == entries.Count - 1 || entries[i + 1].Depth == 0;
             menu.Motion.AnimationScope = entry.Label;
-            if (entryY + row >= top && entryY <= 666) DrawEntry(entry, entryY);
+            if (entryY + row >= top && entryY <= menu.ViewportBottom) DrawEntry(entry, entryY, lastInCard);
             entryY += row;
         }
     }
@@ -191,13 +347,30 @@ sealed class SettingsCanvas(SettingsMenu menu)
     internal float TextHeight(string text, float width, float size)
     {
         if (text.Length == 0) return 0;
-        int px = (int)MathF.Round(size * menu.Scale);
-        var key = (text, (int)width, (int)size, textViewportHeight: TextViewportHeight, (int)MathF.Round(menu.Scale * 1000), Loc.Language.Code);
+        int px = FontPixels(size);
+        var key = (text, (int)width, (int)MathF.Round(size * 10), textViewportHeight: TextViewportHeight,
+            (int)MathF.Round(menu.Scale * 1000), Loc.Language.Code);
         if (_textHeights.TryGetValue(key, out float cached)) return cached;
         if (menu.Player.SettingsPainter is not { } painter) return size * 1.25f;
-        var pixels = painter.MeasurePixelText(text, MathF.Round(width * menu.Scale), Math.Clamp(px, 8, 96), size * menu.Scale / 16);
+        var pixels = painter.MeasurePixelText(text, MathF.Round(width * menu.Scale), Math.Clamp(px, 8, 96), FontTextScale(size));
         float measured = pixels.Height / menu.Scale;
         _textHeights[key] = measured;
+        return measured;
+    }
+
+    /// <summary>
+    /// Measures the unwrapped logical width of <paramref name="text"/> at font <paramref name="size"/> so buttons fit their labels without ellipsis.
+    /// </summary>
+    internal float TextWidth(string text, float size)
+    {
+        if (text.Length == 0) return 0;
+        int px = FontPixels(size);
+        var key = (text, (int)MathF.Round(size * 10), TextViewportHeight, (int)MathF.Round(menu.Scale * 1000), Loc.Language.Code);
+        if (_textWidths.TryGetValue(key, out float cached)) return cached;
+        if (menu.Player.SettingsPainter is not { } painter) return text.Length * size * 0.58f;
+        var pixels = painter.MeasurePixelText(text, 0, Math.Clamp(px, 8, 96), FontTextScale(size));
+        float measured = pixels.Width / menu.Scale;
+        _textWidths[key] = measured;
         return measured;
     }
 
@@ -214,9 +387,10 @@ sealed class SettingsCanvas(SettingsMenu menu)
     }
 
     /// <summary>
-    /// The hint's width: the column less the indent, and less the Reset link's room on a changed row.
+    /// The hint's width: the label column less the indent, and less the Reset link's room on a changed row.
     /// </summary>
-    static float HintWidth(SettingsMenu.Entry entry) => 456 - Indent(entry) - (entry is { Changed: true, Reset: not null } ? 56 : 0);
+    float HintWidth(SettingsMenu.Entry entry) =>
+        Math.Max(80, LabelColumnWidth - Indent(entry) - (entry is { Changed: true, Reset: not null } ? 48 : 0));
 
     /// <summary>
     /// The game's own arrow (the floor selector's: a grey chevron on a dark plate, gold when highlighted, <c>Kenshi_FloorArrowUpSkin</c> /
@@ -232,28 +406,36 @@ sealed class SettingsCanvas(SettingsMenu menu)
     }
 
     /// <summary>
-    /// Collapse all and Expand all at the page title's right end.
+    /// Collapse all and Expand all controls with chevron icons seated on the right end of the parchment page title strip.
     /// </summary>
     internal void FoldButtons(Action collapse, Action expand)
     {
-        FoldButton("Collapse all", R(1016, 60, 38, 26), false, collapse);
-        FoldButton("Expand all", R(1058, 60, 38, 26), true, expand);
+        float right = menu.ContentWidth - CardPadX;
+        float top = SettingsMenu.TitleTop + 3;
+        float expandW = Math.Max(96, MathF.Ceiling(TextWidth(Loc.Tr("Expand all"), 12)) + 30);
+        float collapseW = Math.Max(104, MathF.Ceiling(TextWidth(Loc.Tr("Collapse all"), 12)) + 30);
+        PaperFoldButton("Collapse all", C(right - expandW - collapseW - 6, top, collapseW, 18), collapse, down: false);
+        PaperFoldButton("Expand all", C(right - expandW, top, expandW, 18), expand, down: true);
     }
 
     /// <summary>
-    /// An Expand all or Collapse all button: two small arrows pointing away from a line between them (expand) or at it (collapse).
+    /// A parchment-strip fold button with a chevron icon and subtle dark translucent frame.
     /// </summary>
-    void FoldButton(string label, UiRect at, bool expand, Action action)
+    void PaperFoldButton(string label, UiRect at, Action action, bool down)
     {
         bool hovered = at.Contains(menu.Pointer.X, menu.Pointer.Y);
-        Surface(at, "button", hovered && menu.PointerDown, hovered);
+        float line = MathF.Max(1, MathF.Round(menu.Scale));
+        var wash = new Vector4(20 / 255f, 8 / 255f, 6 / 255f, hovered ? 0.22f : 0.10f);
+        var border = new Vector4(20 / 255f, 8 / 255f, 6 / 255f, hovered ? 0.42f : 0.24f);
+        Rect(at, wash);
+        Rect(at with { Height = line }, border);
+        Rect(at with { Y = at.Y + at.Height - line, Height = line }, border);
+        Rect(at with { Width = line }, border);
+        Rect(at with { X = at.X + at.Width - line, Width = line }, border);
 
-        float x = at.X + at.Width / 2, y = at.Y + at.Height / 2, offset = 7 * menu.Scale;
-        Arrow(x, y - offset, !expand, hovered, size: 0.7f);
-        Arrow(x, y + offset, expand, hovered, size: 0.7f);
-        float line = MathF.Max(1, MathF.Round(1.5f * menu.Scale));
-        Rect(new(MathF.Round(x - 8 * menu.Scale), MathF.Round(y - line / 2), MathF.Round(16 * menu.Scale), line), hovered ? LightInk : MainInk);
-
+        Arrow(at.X + 10 * menu.Scale, at.Y + at.Height / 2, down, hovered, size: 0.64f);
+        var textAt = new UiRect(at.X + 18 * menu.Scale, at.Y, at.Width - 22 * menu.Scale, at.Height);
+        Text(label, textAt, 12, PaperInk.On(menu.Player) with { W = hovered ? 1f : 0.86f }, "Center");
         menu.Hits.Add(new(at, action, Label: label));
     }
 
@@ -262,25 +444,25 @@ sealed class SettingsCanvas(SettingsMenu menu)
     /// </summary>
     internal void DropDown(string label, UiRect at, Action open, UiRect? clip = null)
     {
-        Button(label, at, open, clip: clip, textInset: 26);
-        Arrow(at.X + at.Width - 18 * menu.Scale, at.Y + at.Height / 2, true, at.Contains(menu.Pointer.X, menu.Pointer.Y), clip);
+        Button(label, at, open, clip: clip, textInset: 20);
+        Arrow(at.X + at.Width - 14 * menu.Scale, at.Y + at.Height / 2, true, at.Contains(menu.Pointer.X, menu.Pointer.Y), clip, size: 0.78f);
     }
 
     /// <summary>
-    /// How far a row's text sits right of the column: a Graphics row's group chevron's room, and one step more inside a group or under the
-    /// switch it depends on (the other pages' sub-rows, clear of the band's edge).
+    /// How far a row's text sits right of the inner left padding: a Graphics row's group chevron's room, and one step more inside a group or under
+    /// the switch it depends on.
     /// </summary>
-    static float Indent(SettingsMenu.Entry entry) => (entry.Raw is not null || entry.GroupId is not null ? 28 : 0) + entry.Depth * 24;
+    static float Indent(SettingsMenu.Entry entry) => (entry.Raw is not null || entry.GroupId is not null ? 22 : 0) + entry.Depth * 18;
 
     /// <summary>
-    /// A row's height: its label and hint, at least 36 units.
+    /// A row's height: its label and hint, dense and scannable (at least 28 units).
     /// </summary>
     float RowHeight(SettingsMenu.Entry entry)
     {
         float indent = Indent(entry);
-        float label = TextHeight(Loc.Tr(entry.Label), 456 - indent, entry.Depth > 0 ? 13 : 14);
-        if (entry.Hint.Length == 0) return Math.Max(36, label + 4);
-        return Math.Max(36, 2 + label + 1 + TextHeight(Loc.Tr(entry.Hint), HintWidth(entry), 11) + 2);
+        float label = TextHeight(Loc.Tr(entry.Label), Math.Max(80, LabelColumnWidth - indent), entry.Depth > 0 ? 13.5f : 14f);
+        if (entry.Hint.Length == 0) return Math.Max(28, label + 6);
+        return Math.Max(28, 3 + label + 1 + TextHeight(Loc.Tr(entry.Hint), HintWidth(entry), 12) + 3);
     }
 
     /// <summary>
@@ -289,18 +471,20 @@ sealed class SettingsCanvas(SettingsMenu menu)
     internal float EntryHeight(SettingsMenu.Entry entry) => RowHeight(entry) + (entry.Picture is null ? 0 : PictureGap + PictureHeight);
 
     /// <summary>
-    /// Draws a row at <paramref name="y"/>: its line, picture, band, group header, name, reset link, hint and control.
+    /// Draws a row at <paramref name="y"/>: its card band, group header, name, reset link, hint and control.
     /// </summary>
-    internal void DrawEntry(SettingsMenu.Entry entry, float y)
+    internal void DrawEntry(SettingsMenu.Entry entry, float y, bool lastInCard = true)
     {
-        float row = RowHeight(entry), buttonY = y + (row - 26) / 2;
-        Rect(R(212, y + EntryHeight(entry) - 1, 888, 1), MainInk with { W = 0.075f }, menu.Viewport);
+        float row = RowHeight(entry), buttonY = y + (row - 22) / 2;
+        DrawFeatureBand(entry, y, row, lastInCard);
+        if (!lastInCard && entry.Depth > 0)
+            Rect(C(CardPadX + 12, y + EntryHeight(entry) - 1, menu.ContentWidth - CardPadX * 2 - 12, 1), MainInk with { W = 0.08f }, menu.Viewport);
         DrawPicture(entry, y, row);
-        float indent = Indent(entry), labelSize = entry.Depth > 0 ? 13 : 14;
+        float indent = Indent(entry), labelSize = entry.Depth > 0 ? 13.5f : 14f;
+        float labelW = Math.Max(80, LabelColumnWidth - indent);
         string translatedLabel = Loc.Tr(entry.Label);
-        float labelHeight = TextHeight(translatedLabel, 456 - indent, labelSize);
-        bool labelWrap = TextLines(translatedLabel, 456 - indent, labelSize) > 1;
-        DrawFeatureBand(entry, y, row);
+        float labelHeight = TextHeight(translatedLabel, labelW, labelSize);
+        bool labelWrap = TextLines(translatedLabel, labelW, labelSize) > 1;
         DrawGroupHeader(entry, y, row);
         DrawName(entry, y, row, indent, labelSize, labelHeight, labelWrap);
         DrawResetLink(entry, y);
@@ -318,26 +502,47 @@ sealed class SettingsCanvas(SettingsMenu menu)
             menu.Art.EnsureLuckyrenImage(painter);
             if (painter.HasTexture(picture))
             {
-                menu.Controls.Add(new("settings-picture", "ImageBox", R(212, y + row - 4, PictureWidth, PictureHeight), "", "", "", true,
+                float w = Math.Min(PictureWidth, menu.ContentWidth - CardPadX * 2);
+                menu.Controls.Add(new("settings-picture", "ImageBox", C(CardPadX, y + row - 2, w, PictureHeight), "", "", "", true,
                     new Dictionary<string, string> { ["ImageTexture"] = picture }, Vector4.Zero, Clip: menu.Viewport, Pickable: false));
             }
         }
     }
 
     /// <summary>
-    /// The band behind a feature's settings and the light on an open header.
+    /// The dark card surface behind a feature group header, its child rows, or a standalone top-level setting.
     /// </summary>
-    void DrawFeatureBand(SettingsMenu.Entry entry, float y, float row)
+    void DrawFeatureBand(SettingsMenu.Entry entry, float y, float row, bool lastInCard)
     {
-        // A feature's settings sit in a darker band with a brass edge under its header; an open header is lightly lit.
+        float line = MathF.Max(1, MathF.Round(menu.Scale));
+        float cw = menu.ContentWidth;
+        var rim = MainInk with { W = 0.16f };
         if (entry.Depth > 0)
         {
-            Rect(R(212, y, 888, EntryHeight(entry)), new(0, 0, 0, 0.28f), menu.Viewport);
-            Rect(R(214, y, 2, EntryHeight(entry)), Brass with { W = 0.55f }, menu.Viewport);
+            var band = C(0, y, cw, EntryHeight(entry));
+            Rect(band, new(15 / 255f, 12 / 255f, 10 / 255f, 0.72f), menu.Viewport);
+            Rect(band with { Width = line }, rim, menu.Viewport);
+            Rect(band with { X = band.X + band.Width - line, Width = line }, rim, menu.Viewport);
+            if (lastInCard) Rect(band with { Y = band.Y + band.Height - line, Height = line }, rim, menu.Viewport);
         }
-        else if (entry.Open == true)
+        else if (entry.Open is not null)
         {
-            Rect(R(212, y, 888, row), MainInk with { W = 0.06f }, menu.Viewport);
+            var head = C(0, y, cw, row);
+            Rect(head, new(26 / 255f, 21 / 255f, 18 / 255f, 0.90f), menu.Viewport);
+            Rect(head with { Height = line }, rim, menu.Viewport);
+            Rect(head with { Width = line }, rim, menu.Viewport);
+            Rect(head with { X = head.X + head.Width - line, Width = line }, rim, menu.Viewport);
+            Rect(head with { Y = head.Y + head.Height - line, Height = line }, lastInCard ? rim : MainInk with { W = 0.11f }, menu.Viewport);
+        }
+        else
+        {
+            var card = C(0, y, cw, EntryHeight(entry));
+            var softRim = MainInk with { W = 0.12f };
+            Rect(card, new(20 / 255f, 16 / 255f, 14 / 255f, 0.68f), menu.Viewport);
+            Rect(card with { Height = line }, softRim, menu.Viewport);
+            Rect(card with { Y = card.Y + card.Height - line, Height = line }, softRim, menu.Viewport);
+            Rect(card with { Width = line }, softRim, menu.Viewport);
+            Rect(card with { X = card.X + card.Width - line, Width = line }, softRim, menu.Viewport);
         }
     }
 
@@ -349,12 +554,12 @@ sealed class SettingsCanvas(SettingsMenu menu)
         if (entry is { Open: { } open, GroupId: { } group })
         {
             // A feature's header: the arrow, and a click anywhere on its text opens or closes its settings.
-            var header = R(212, y, 456, row);
+            var header = C(0, y, CardPadX + LabelColumnWidth, row);
             if (header.Intersect(menu.Viewport).Height >= header.Height - 1)
                 menu.Hits.Add(new(header, () => menu.Grouping.ToggleGroup(group), Label: entry.Label));
 
-            var mark = R(212 + Indent(entry) - 28, y + 2, 22, entry.Hint.Length > 0 ? 20 : 32);
-            Arrow(mark.X + mark.Width / 2, mark.Y + mark.Height / 2, !open, header.Contains(menu.Pointer.X, menu.Pointer.Y), menu.Viewport);
+            var mark = C(CardPadX + Indent(entry) - 22, y + 2, 18, entry.Hint.Length > 0 ? 18 : row - 4);
+            Arrow(mark.X + mark.Width / 2, mark.Y + mark.Height / 2, !open, header.Contains(menu.Pointer.X, menu.Pointer.Y), menu.Viewport, size: 0.78f);
         }
     }
 
@@ -364,30 +569,14 @@ sealed class SettingsCanvas(SettingsMenu menu)
     void DrawName(SettingsMenu.Entry entry, float y, float row, float indent, float labelSize, float labelHeight, bool labelWrap)
     {
         // A setting that differs from the preset: its name in brass and a Reset link back to the preset's value (a header's resets the feature).
-        var nameInk = entry.Changed ? Brass : MainInk;
-        Text(entry.Label, R(212 + indent, y + 2, 456 - indent, entry.Hint.Length > 0 ? labelHeight + 1 : row - 4), labelSize, nameInk,
-            clip: menu.Viewport, wrap: labelWrap);
+        var nameInk = entry.Changed ? Brass : entry.Depth == 0 ? LightInk : ChildInk;
+        Text(entry.Label, C(CardPadX + indent, y + 3, Math.Max(80, LabelColumnWidth - indent), entry.Hint.Length > 0 ? labelHeight + 1 : row - 6),
+            labelSize, nameInk, clip: menu.Viewport, wrap: labelWrap);
 
         // The restart tag at the column's right end, the impact left of it.
         float tagRoom = DrawTag(entry, y);
         if (entry.Impact is { } impact)
-            Text(impact, R(212, y + 2, 456 - tagRoom, 20), 11, ImpactInk(impact), "Right VCenter", menu.Viewport);
-    }
-
-    /// <summary>
-    /// The entry's restart tag at the name column's right end (filled once a restart is due); the width it takes, 0 without one.
-    /// </summary>
-    float DrawTag(SettingsMenu.Entry entry, float y)
-    {
-        if (entry.Tag is not { } tag) return 0;
-
-        var plate = R(668 - TagWidth, y + 4, TagWidth, 16);
-        Rect(plate, entry.TagHot ? Brass : Brass with { W = 0.16f }, menu.Viewport);
-        if (!entry.TagHot) Rect(plate with { Height = menu.Scale }, Brass with { W = 0.5f }, menu.Viewport);
-
-        Text(tag, plate, 11, entry.TagHot ? new Vector4(0.08f, 0.07f, 0.05f, 1) : Brass, "HCenter VCenter", menu.Viewport);
-
-        return TagWidth + 8;
+            Text(impact, C(CardPadX, y + 3, LabelColumnWidth - tagRoom, 16), 12, ImpactInk(impact), "Right VCenter", menu.Viewport);
     }
 
     /// <summary>
@@ -401,16 +590,32 @@ sealed class SettingsCanvas(SettingsMenu menu)
     }
 
     /// <summary>
+    /// The entry's restart tag at the name column's right end (filled once a restart is due); the width it takes, 0 without one.
+    /// </summary>
+    float DrawTag(SettingsMenu.Entry entry, float y)
+    {
+        if (entry.Tag is not { } tag) return 0;
+
+        var plate = C(CardPadX + LabelColumnWidth - TagWidth, y + 3, TagWidth, 16);
+        Rect(plate, entry.TagHot ? Brass : Brass with { W = 0.16f }, menu.Viewport);
+        if (!entry.TagHot) Rect(plate with { Height = menu.Scale }, Brass with { W = 0.5f }, menu.Viewport);
+
+        Text(tag, plate, 12, entry.TagHot ? new Vector4(0.08f, 0.07f, 0.05f, 1) : Brass, "HCenter VCenter", menu.Viewport);
+
+        return TagWidth + 6;
+    }
+
+    /// <summary>
     /// The Reset link of a changed entry, underlined, back to the preset's value.
     /// </summary>
     void DrawResetLink(SettingsMenu.Entry entry, float y)
     {
         if (entry is { Changed: true, Reset: { } reset })
         {
-            var link = R(612, y + 18, 56, 16);
+            var link = C(CardPadX + LabelColumnWidth - 48, y + 17, 48, 15);
             bool over = link.Contains(menu.Pointer.X, menu.Pointer.Y) && menu.Viewport.Contains(menu.Pointer.X, menu.Pointer.Y);
-            Text("Reset", link, 11, over ? LightInk : Brass, "Right VCenter", menu.Viewport);
-            Rect(new(link.X + link.Width - 30 * menu.Scale, link.Y + link.Height - menu.Scale, 30 * menu.Scale, menu.Scale),
+            Text("Reset", link, 12, over ? LightInk : Brass, "Right VCenter", menu.Viewport);
+            Rect(new(link.X + link.Width - 28 * menu.Scale, link.Y + link.Height - menu.Scale, 28 * menu.Scale, menu.Scale),
                 (over ? LightInk : Brass) with { W = 0.6f }, menu.Viewport);
             if (link.Intersect(menu.Viewport).Height >= link.Height - 1)
                 menu.Hits.Add(new(link, reset, Label: "Reset " + entry.Label));
@@ -424,8 +629,9 @@ sealed class SettingsCanvas(SettingsMenu menu)
     {
         if (entry.Hint.Length > 0)
         {
-            float hintHeight = TextHeight(Loc.Tr(entry.Hint), HintWidth(entry), 11);
-            Text(entry.Hint, R(212 + indent, y + 2 + labelHeight + 1, HintWidth(entry), hintHeight + 1), 11, entry.Warn ? Brass : MutedInk,
+            float hintW = HintWidth(entry);
+            float hintHeight = TextHeight(Loc.Tr(entry.Hint), hintW, 12);
+            Text(entry.Hint, C(CardPadX + indent, y + 3 + labelHeight + 1, hintW, hintHeight + 1), 12, entry.Warn ? Brass : HintInk,
                 "Left Top", menu.Viewport, wrap: true);
         }
     }
@@ -435,6 +641,10 @@ sealed class SettingsCanvas(SettingsMenu menu)
     /// </summary>
     void DrawControl(SettingsMenu.Entry entry, float y, float row, float buttonY)
     {
+        float innerRight = menu.ContentWidth - CardPadX;
+        float seg2W = Compact ? 148 : 176;
+        float segMaxW = Compact ? 260 : 380;
+
         if (entry.Toggle is { Remaster: true, Optional: false } remaster)
         {
             // A Faithful / Meitou switch: both sides as buttons, the active one marked.
@@ -442,48 +652,60 @@ sealed class SettingsCanvas(SettingsMenu menu)
             if (remaster.OnOff)
             {
                 string[] sides = ["Faithful (off)", "Meitou (on)"];
-                Segmented(R(860, y + (row - 22) / 2, 240, 22), meitou ? 1 : 0, i => remaster.Set(i == 1), sides, entry.Locked);
+                float w = SegmentedWidth(sides, Compact ? 216 : 244, segMaxW);
+                Segmented(C(innerRight - w, y + (row - 20) / 2, w, 20), meitou ? 1 : 0, i => remaster.Set(i == 1), sides, entry.Locked);
             }
             else
             {
-                Segmented(R(920, y + (row - 22) / 2, 180, 22), meitou ? 1 : 0, i => remaster.Set(i == 1));
+                string[] sides = ["Faithful", "Meitou"];
+                float w = SegmentedWidth(sides, seg2W, segMaxW);
+                Segmented(C(innerRight - w, y + (row - 20) / 2, w, 20), meitou ? 1 : 0, i => remaster.Set(i == 1), sides, entry.Locked);
             }
         }
         // An optional effect (in neither look): Off | On, whatever words its sides have.
         else if (entry.Toggle is { Optional: true } optional)
         {
-            Segmented(R(920, y + (row - 22) / 2, 180, 22), optional.Get() ? 1 : 0, i => optional.Set(i == 1), "Off", "On");
+            string[] sides = ["Off", "On"];
+            float w = SegmentedWidth(sides, seg2W, segMaxW);
+            Segmented(C(innerRight - w, y + (row - 20) / 2, w, 20), optional.Get() ? 1 : 0, i => optional.Set(i == 1), sides);
         }
         // A switch with its own words (Hear from: Character / Camera): one button showing the current side.
         else if (entry.Toggle is { Text: { } words } worded)
         {
-            Button(words(), R(976, buttonY, 124, 26), () => worded.Set(!worded.Get()), worded.Get(), clip: menu.Viewport);
+            string label = words();
+            float w = Math.Max(120, MathF.Ceiling(TextWidth(Loc.Tr(label), 13)) + 26);
+            Button(label, C(innerRight - w, buttonY, w, 22), () => worded.Set(!worded.Get()), worded.Get(), clip: menu.Viewport);
         }
         // An optional effect (bloom, in neither look) or a plain setting: Off | On in the same control.
         else if (entry.Toggle is { } toggle)
         {
-            Segmented(R(920, y + (row - 22) / 2, 180, 22), toggle.Get() ? 1 : 0, i => toggle.Set(i == 1), "Off", "On");
+            string[] sides = ["Off", "On"];
+            float w = SegmentedWidth(sides, seg2W, segMaxW);
+            Segmented(C(innerRight - w, y + (row - 20) / 2, w, 20), toggle.Get() ? 1 : 0, i => toggle.Set(i == 1), sides);
         }
         else if (entry is { Segmented: true, Choice: { } sides })
         {
-            Segmented(R(860, y + (row - 22) / 2, 240, 22), sides.Current(), sides.Choose, [.. sides.Options()]);
+            string[] opts = [.. sides.Options()];
+            float minW = opts.Length <= 2 ? seg2W : Compact ? 216 : 252;
+            float segW = SegmentedWidth(opts, minW, segMaxW);
+            Segmented(C(innerRight - segW, y + (row - 20) / 2, segW, 20), sides.Current(), sides.Choose, opts);
         }
         else if (entry.Choice is { } choice)
         {
-            DrawChoiceButton(choice, buttonY);
+            DrawChoiceButton(choice, buttonY, innerRight);
         }
         else if (entry.Text is { } text)
         {
-            DrawTextBox(text, R(688, buttonY, 412, 26));
+            DrawTextBox(text, C(innerRight - ControlColumnWidth, buttonY, ControlColumnWidth, 22));
         }
         else if (entry.Slider is { } slider)
         {
-            DrawSliderRow(entry, slider, y, row);
+            DrawSliderRow(entry, slider, y, row, innerRight);
         }
         else if (entry.Binding is { } binding)
         {
-            string label = string.Join(" / ", menu.Bindings.Get(binding));
-            Button(label.Length > 0 ? label : "Unbound", R(688, buttonY, 412, 26), () =>
+            string label = menu.Bindings.Format(binding);
+            Button(label.Length > 0 ? label : "Unbound", C(innerRight - ControlColumnWidth, buttonY, ControlColumnWidth, 22), () =>
             {
                 menu.Rebinding = binding;
                 menu.Notice = "";
@@ -491,19 +713,43 @@ sealed class SettingsCanvas(SettingsMenu menu)
         }
         else if (entry.Run is { } run)
         {
-            Button(entry.RunLabel ?? entry.Label, R(944, buttonY, 156, 26), run, clip: menu.Viewport);
+            string label = entry.RunLabel ?? entry.Label;
+            float runW = Math.Max(Compact ? 132 : 150, MathF.Ceiling(TextWidth(Loc.Tr(label), 13)) + 26);
+            Button(label, C(innerRight - runW, buttonY, runW, 22), run, clip: menu.Viewport);
         }
     }
 
     /// <summary>
-    /// A choice's drop-down showing the current option.
+    /// Computes a logical total width for a segmented button row so every option label fits cleanly without ellipsis.
     /// </summary>
-    void DrawChoiceButton(SettingsMenu.Choice choice, float buttonY)
+    float SegmentedWidth(string[] names, float minWidth, float maxWidth)
+    {
+        if (names.Length == 0) return minWidth;
+
+        float sum = 0, widest = 0;
+        for (int i = 0; i < names.Length; i++)
+        {
+            float needed = MathF.Ceiling(TextWidth(Loc.Tr(names[i]), 12.5f)) + 20;
+            sum += needed;
+            if (needed > widest) widest = needed;
+        }
+
+        float gaps = 3 * (names.Length - 1);
+        float equalTotal = widest * names.Length + gaps;
+        float preferred = equalTotal <= maxWidth ? equalTotal : sum + gaps;
+        return Math.Clamp(Math.Max(minWidth, preferred), minWidth, maxWidth);
+    }
+
+    /// <summary>
+    /// A choice's compact right-aligned drop-down showing the current option.
+    /// </summary>
+    void DrawChoiceButton(SettingsMenu.Choice choice, float buttonY, float innerRight)
     {
         var options = choice.Options();
         int index = choice.Current();
         string current = Loc.Tr(index >= 0 && index < options.Count ? options[index] : "Unavailable");
-        var at = R(688, buttonY, 412, 26);
+        float w = Math.Clamp(MathF.Ceiling(TextWidth(current, 13)) + 42, Compact ? 176 : 210, Compact ? 250 : 340);
+        var at = C(innerRight - w, buttonY, w, 22);
         DropDown(current, at, () =>
         {
             menu.ActiveChoice = choice;
@@ -524,7 +770,7 @@ sealed class SettingsCanvas(SettingsMenu menu)
         if (!menu.TextEdit.Edits(entry))
         {
             if (at.Contains(menu.Pointer.X, menu.Pointer.Y)) Rect(at, MainInk with { W = 0.06f }, menu.Viewport);
-            Text(entry.Get(), textAt, 13, LightInk, "Left VCenter", menu.Viewport);
+            Text(entry.Get(), textAt, 13.5f, LightInk, "Left VCenter", menu.Viewport);
             if (at.Intersect(menu.Viewport).Height >= at.Height - 1) menu.Hits.Add(new(at, () => menu.TextEdit.Begin(entry, at)));
             return;
         }
@@ -536,7 +782,7 @@ sealed class SettingsCanvas(SettingsMenu menu)
             {
                 ["Focused"] = "true",
                 ["TextAlign"] = "Left VCenter",
-                ["FontPixels"] = ((int)MathF.Round(13 * menu.Scale)).ToString(CultureInfo.InvariantCulture),
+                ["FontPixels"] = FontPixels(13.5f).ToString(CultureInfo.InvariantCulture),
                 ["SelectionStart"] = field.SelectionStart.ToString(CultureInfo.InvariantCulture),
                 ["SelectionLength"] = field.SelectionLength.ToString(CultureInfo.InvariantCulture),
                 ["CaretIndex"] = field.Caret.ToString(CultureInfo.InvariantCulture),
@@ -544,11 +790,30 @@ sealed class SettingsCanvas(SettingsMenu menu)
     }
 
     /// <summary>
-    /// A slider row: the bar, and its value or the number being typed into it.
+    /// Original Kenshi slider ranges (docs/formats/settings.md) for graphics sliders that Meitou extends uncapped,
+    /// so Faithful mode visually indicates the default Faithful range without capping the slider.
     /// </summary>
-    void DrawSliderRow(SettingsMenu.Entry entry, Rendering.Frame.Slider slider, float y, float row)
+    static (float Min, float Max)? FaithfulRangeOf(string label) => label switch
     {
-        var valueAt = R(908, y, 192, 20);
+        WorldFrame.ShadowDistanceSlider => (KenshiShadows.MinRange, KenshiShadows.MaxRange),
+        WorldFrame.ObjectDistanceSlider => (1000f, 8000f),
+        WorldFrame.DistantTownsSlider => (0f, 8f),
+        WorldFrame.FoliageDistanceSlider => (0.25f, 4f),
+        WorldFrame.GrassDistanceSlider => (0.25f, 3f),
+        WorldFrame.HazeDistanceSlider => (15000f, 120000f),
+        _ => null,
+    };
+
+    /// <summary>
+    /// A slider row: track with knob (and Faithful default range markers when in Faithful look) plus a recessed clickable value box.
+    /// </summary>
+    void DrawSliderRow(SettingsMenu.Entry entry, Rendering.Frame.Slider slider, float y, float row, float innerRight)
+    {
+        bool faithfulLook = menu.Page == SettingsMenu.GraphicsPageIndex && menu.LookPresets.FaithfulLook;
+        bool hasQuickSwitch = !faithfulLook && slider.Faithful is not null && slider.Meitou is not null && entry.Depth == 0;
+        float boxW = Compact ? 62 : 76, boxH = 20;
+        float valueX = innerRight - boxW;
+        var valueAt = C(valueX, y + (row - boxH) / 2, boxW, boxH);
         // By label: the rows (and their sliders) are built again each frame.
         bool editing = menu.EditingNumber?.Label == slider.Label;
         if (editing)
@@ -557,25 +822,43 @@ sealed class SettingsCanvas(SettingsMenu menu)
         }
         else
         {
-            DrawSliderValue(entry, slider, y, valueAt);
+            DrawSliderValue(entry, slider, valueAt);
         }
 
-        var track = R(696, y + row - 9, 396, 3);
-        Rect(track, new(0.10f, 0.08f, 0.07f, 1), menu.Viewport);
-        Rect(track with { Width = track.Width * slider.Fraction }, entry.Locked ? MutedInk with { W = 0.5f } : Brass with { W = 0.75f }, menu.Viewport);
-        if (slider.Faithful is { } faithful) RemasterMark(slider, faithful, track, FaithfulInk);
-        if (slider.Meitou is { } meitou) RemasterMark(slider, meitou, track, Brass);
-        if (slider.Faithful is { } f && slider.Meitou is { } m && entry.Depth == 0)   // inside a feature its header has the switch
+        float trackW = ControlColumnWidth - boxW - 8;
+        float trackX = valueX - 8 - trackW;
+        float trackY = hasQuickSwitch ? y + row - 7 : y + (row - 3.5f) / 2;
+        var track = C(trackX, trackY, trackW, 3.5f);
+        Rect(track, new(10 / 255f, 8 / 255f, 7 / 255f, 0.90f), menu.Viewport);
+
+        // In Faithful look, highlight the original game's default range on the track without capping the slider.
+        if (faithfulLook && FaithfulRangeOf(slider.Label) is { } range)
         {
-            DrawQuickSwitch(slider, f, m, y);
+            float f0 = slider.FractionOf(range.Min), f1 = slider.FractionOf(range.Max);
+            float rx = MathF.Round(track.X + f0 * track.Width);
+            float rw = MathF.Max(2, MathF.Round((f1 - f0) * track.Width));
+            Rect(new(rx, track.Y, rw, track.Height), FaithfulInk with { W = 0.34f }, menu.Viewport);
+            float tickW = MathF.Max(1.5f, MathF.Round(1.5f * menu.Scale));
+            float tickH = MathF.Round(7 * menu.Scale);
+            float tickY = track.Y - MathF.Round(1.5f * menu.Scale);
+            Rect(new(rx, tickY, tickW, tickH), FaithfulInk with { W = 0.72f }, menu.Viewport);
+            Rect(new(rx + rw - tickW, tickY, tickW, tickH), FaithfulInk with { W = 0.72f }, menu.Viewport);
         }
 
-        var knob = new UiRect(track.X + slider.Fraction * track.Width - 3 * menu.Scale, track.Y - 4 * menu.Scale, 6 * menu.Scale, 11 * menu.Scale);
+        Rect(track with { Width = track.Width * slider.Fraction }, entry.Locked ? MutedInk with { W = 0.45f } : LightInk with { W = 0.72f }, menu.Viewport);
+        if (slider.Faithful is { } faithful) RemasterMark(slider, faithful, track, FaithfulInk);
+        if (!faithfulLook && slider.Meitou is { } meitou) RemasterMark(slider, meitou, track, Brass);
+        if (hasQuickSwitch)
+        {
+            DrawQuickSwitch(slider, slider.Faithful!.Value, slider.Meitou!.Value, trackX, trackW, y);
+        }
+
+        var knob = new UiRect(track.X + slider.Fraction * track.Width - 3f * menu.Scale, track.Y - 4 * menu.Scale, 6 * menu.Scale, 11.5f * menu.Scale);
         Rect(knob, entry.Locked ? MutedInk : LightInk, menu.Viewport);
         // A locked slider (a mode's value, SettingModes) shows its value but takes no drag, key or typed value.
         if (entry.Locked) return;
 
-        var hit = R(688, y + row - 16, 412, 16);
+        var hit = C(trackX - 6, trackY - 7, trackW + 12, 18);
         if (hit.Intersect(menu.Viewport).Height >= hit.Height - 1) menu.Hits.Add(new(hit, () => { }, slider, track, entry.Label));
         if (valueAt.Intersect(menu.Viewport).Height >= valueAt.Height - 1) menu.Hits.Add(new(valueAt, () => menu.BeginNumber(slider, valueAt)));
     }
@@ -586,15 +869,17 @@ sealed class SettingsCanvas(SettingsMenu menu)
     void DrawNumberEdit(UiRect valueAt)
     {
         menu.NumberBounds = valueAt;
-        Rect(valueAt, new(0.06f, 0.05f, 0.04f, 0.95f), menu.Viewport);
-        var textAt = valueAt with { X = valueAt.X + 6 * menu.Scale, Width = valueAt.Width - 12 * menu.Scale };
+        Rect(valueAt, new(0.05f, 0.04f, 0.03f, 0.96f), menu.Viewport);
+        float line = MathF.Max(1, MathF.Round(menu.Scale));
+        Rect(valueAt with { Y = valueAt.Y + valueAt.Height - line, Height = line }, Brass with { W = 0.9f }, menu.Viewport);
+        var textAt = valueAt with { X = valueAt.X + 5 * menu.Scale, Width = valueAt.Width - 10 * menu.Scale };
         menu.Controls.Add(new("settings-number", "EditBox", textAt, menu.Number.Text, "", "", true,
             new Dictionary<string, string>
             {
                 ["Focused"] = "true",
                 ["Numeric"] = "true",
                 ["TextAlign"] = "Right VCenter",
-                ["FontPixels"] = ((int)MathF.Round(13 * menu.Scale)).ToString(CultureInfo.InvariantCulture),
+                ["FontPixels"] = FontPixels(13).ToString(CultureInfo.InvariantCulture),
                 ["SelectionStart"] = menu.Number.SelectionStart.ToString(CultureInfo.InvariantCulture),
                 ["SelectionLength"] = menu.Number.SelectionLength.ToString(CultureInfo.InvariantCulture),
                 ["CaretIndex"] = menu.Number.Caret.ToString(CultureInfo.InvariantCulture),
@@ -602,28 +887,33 @@ sealed class SettingsCanvas(SettingsMenu menu)
     }
 
     /// <summary>
-    /// A slider's value at the row's right, lit under the pointer.
+    /// A slider's recessed clickable value box at the row's right, lit under the pointer.
     /// </summary>
-    void DrawSliderValue(SettingsMenu.Entry entry, Rendering.Frame.Slider slider, float y, UiRect valueAt)
+    void DrawSliderValue(SettingsMenu.Entry entry, Rendering.Frame.Slider slider, UiRect valueAt)
     {
-        if (valueAt.Contains(menu.Pointer.X, menu.Pointer.Y))
-        {
-            Rect(valueAt, MainInk with { W = 0.06f }, menu.Viewport);
-            Rect(valueAt with { Y = valueAt.Y + valueAt.Height - menu.Scale, Height = menu.Scale }, MainInk with { W = 0.4f }, menu.Viewport);
-        }
+        bool hovered = !entry.Locked && valueAt.Contains(menu.Pointer.X, menu.Pointer.Y) && menu.Viewport.Contains(menu.Pointer.X, menu.Pointer.Y);
+        Rect(valueAt, new(0.06f, 0.05f, 0.04f, 0.90f), menu.Viewport);
+        float line = MathF.Max(1, MathF.Round(menu.Scale));
+        var rim = hovered ? Brass with { W = 0.72f } : MainInk with { W = 0.20f };
+        Rect(valueAt with { Height = line }, rim, menu.Viewport);
+        Rect(valueAt with { Y = valueAt.Y + valueAt.Height - line, Height = line }, rim, menu.Viewport);
+        Rect(valueAt with { Width = line }, rim, menu.Viewport);
+        Rect(valueAt with { X = valueAt.X + valueAt.Width - line, Width = line }, rim, menu.Viewport);
 
-        Text(slider.Display, R(688, y, 412, 20), 13, entry.Locked ? MutedInk : LightInk, "Right VCenter", menu.Viewport);
+        var textAt = valueAt with { X = valueAt.X + 5 * menu.Scale, Width = valueAt.Width - 10 * menu.Scale };
+        Text(slider.Display, textAt, 13, entry.Locked ? MutedInk : LightInk, "Right VCenter", menu.Viewport, translate: false);
     }
 
     /// <summary>
     /// The switch between the game's value and Meitou's for a slider, the one it is at marked.
     /// </summary>
-    void DrawQuickSwitch(Rendering.Frame.Slider slider, float f, float m, float y)
+    void DrawQuickSwitch(Rendering.Frame.Slider slider, float f, float m, float trackX, float trackW, float y)
     {
         // The quick switch: jump to the game's value or Meitou's; the one the slider is at is marked.
         float now = slider.Get(), near = 0.002f * (slider.Max - slider.Min);
         int at = MathF.Abs(now - m) <= near ? 1 : MathF.Abs(now - f) <= near ? 0 : -1;
-        Segmented(R(696, y + 2, 140, 18), at, i => slider.Set(i == 1 ? m : f));
+        float quickW = Math.Min(SegmentedWidth(["Faithful", "Meitou"], 136, 176), trackW);
+        Segmented(C(trackX, y + 2, quickW, 16), at, i => slider.Set(i == 1 ? m : f));
     }
 
     /// <summary>
@@ -649,55 +939,62 @@ sealed class SettingsCanvas(SettingsMenu menu)
     internal void Segmented(UiRect at, int selected, Action<int> choose, string[] names) => Segmented(at, selected, choose, names, false);
 
     /// <summary>
-    /// The same switch, greyed and taking no clicks while <paramref name="locked"/> (a fix a mod's file stands in for).
+    /// HUD-style forged segmented switch (matching <see cref="KitCanvas.SegmentedSwitch"/>): individual crisp forged buttons separated by a 3px gap.
     /// </summary>
     internal void Segmented(UiRect at, int selected, Action<int> choose, string[] names, bool locked)
     {
-        float line = MathF.Max(1, MathF.Round(menu.Scale));
-        Rect(at, new(0.07f, 0.06f, 0.05f, 0.9f), menu.Viewport);
-        var inks = names.Select(n => n == "Off" || n.Contains("Faithful", StringComparison.Ordinal) ? FaithfulInk : Brass).ToArray();
-        float half = MathF.Round(at.Width / names.Length);
+        if (names.Length == 0) return;
+
+        float gap = MathF.Round(3 * menu.Scale);
+        float avail = MathF.Max(1, at.Width - gap * (names.Length - 1));
+        float equalW = avail / names.Length;
+
+        Span<float> needed = names.Length <= 8 ? stackalloc float[names.Length] : new float[names.Length];
+        float sumNeeded = 0;
+        bool fitsEqual = true;
         for (int i = 0; i < names.Length; i++)
         {
-            var part = new UiRect(at.X + i * half, at.Y, i < names.Length - 1 ? half : at.Width - half * i, at.Height);
-            DrawSegmentPart(part, names[i], locked ? MutedInk : inks[i], selected == i, line, locked ? null : choose, i);
+            needed[i] = (TextWidth(Loc.Tr(names[i]), 12.5f) + 14) * menu.Scale;
+            sumNeeded += needed[i];
+            if (needed[i] > equalW) fitsEqual = false;
         }
 
-        // The frame and the dividers.
-        DrawSegmentFrame(at, line, half, names.Length);
+        float x = at.X;
+        for (int i = 0; i < names.Length; i++)
+        {
+            float w = i == names.Length - 1
+                ? at.X + at.Width - x
+                : fitsEqual
+                    ? MathF.Round(equalW)
+                    : MathF.Round(avail * (needed[i] / MathF.Max(1, sumNeeded)));
+            DrawSegmentPart(new(x, at.Y, w, at.Height), names[i], selected == i, locked ? null : choose, i);
+            x += w + gap;
+        }
     }
 
     /// <summary>
-    /// One part of a <see cref="Segmented"/> switch: filled in <paramref name="inkOn"/> when <paramref name="chosen"/>, lit while hovered, its
-    /// name, and the click that chooses <paramref name="index"/> (none, and no hover, without <paramref name="choose"/>).
+    /// One forged HUD button inside a <see cref="Segmented"/> switch.
     /// </summary>
-    void DrawSegmentPart(UiRect part, string name, Vector4 inkOn, bool chosen, float line, Action<int>? choose, int index)
+    void DrawSegmentPart(UiRect part, string name, bool chosen, Action<int>? choose, int index)
     {
         bool pointed = part.Contains(menu.Pointer.X, menu.Pointer.Y) && menu.Viewport.Contains(menu.Pointer.X, menu.Pointer.Y);
         bool hovered = choose is not null && pointed;
+        bool pressed = hovered && menu.PointerDown;
         float hover = menu.Motion.Hover(name, hovered);
-        if (chosen) Rect(part, inkOn with { W = 0.28f }, menu.Viewport);
-        else if (hover > 0) Rect(part, MainInk with { W = 0.08f * hover }, menu.Viewport);
+        var drawn = part with { Y = part.Y + (pressed ? menu.Scale : 0) };
 
-        if (chosen) Rect(part with { Y = part.Y + part.Height - 2 * line, Height = 2 * line }, inkOn with { W = 0.9f }, menu.Viewport);
+        Surface(drawn, "button", selected: chosen || pressed, hover: false, clip: menu.Viewport);
+        if (hover > 0 && !chosen)
+        {
+            int first = menu.Controls.Count;
+            Surface(drawn, "button", selected: false, hover: true, clip: menu.Viewport);
+            menu.Motion.Opacity(first, hover);
+        }
 
-        var ink = chosen && choose is not null ? LightInk : Vector4.Lerp(MutedInk, MainInk, hover);
-        Text(name, part, 12, ink, "Center", menu.Viewport);
+        var ink = chosen && choose is not null ? LightInk : Vector4.Lerp(MainInk, LightInk, hover);
+        Text(name, drawn, 12.5f, ink, "Center", menu.Viewport);
         if (choose is null) return;
         if (part.Intersect(menu.Viewport).Height >= part.Height - 1) menu.Hits.Add(new(part, () => choose(index), Label: name));
-    }
-
-    /// <summary>
-    /// The frame of a <see cref="Segmented"/> switch of <paramref name="parts"/> parts <paramref name="half"/> wide, and the dividers between them.
-    /// </summary>
-    void DrawSegmentFrame(UiRect at, float line, float half, int parts)
-    {
-        var edge = MainInk with { W = 0.22f };
-        Rect(at with { Height = line }, edge, menu.Viewport);
-        Rect(at with { Y = at.Y + at.Height - line, Height = line }, edge, menu.Viewport);
-        Rect(at with { Width = line }, edge, menu.Viewport);
-        Rect(at with { X = at.X + at.Width - line, Width = line }, edge, menu.Viewport);
-        for (int i = 1; i < parts; i++) Rect(new(at.X + i * half, at.Y + 3 * menu.Scale, line, at.Height - 6 * menu.Scale), edge, menu.Viewport);
     }
 
     /// <summary>
@@ -717,14 +1014,14 @@ sealed class SettingsCanvas(SettingsMenu menu)
         var options = choice.Options();
         int count = Math.Min(6, options.Count);
         menu.ChoiceScroll = Math.Clamp(menu.ChoiceScroll, 0, Math.Max(0, options.Count - count));
-        float h = (count * 28 + 12) * menu.Scale;
-        float y = Math.Min(ChoiceAnchor.Y + ChoiceAnchor.Height + 6 * menu.Scale, menu.Bounds.Y + menu.Bounds.Height - 24 * menu.Scale - h);
+        float h = (count * 24 + 10) * menu.Scale;
+        float y = Math.Min(ChoiceAnchor.Y + ChoiceAnchor.Height + 4 * menu.Scale, menu.Bounds.Y + menu.Bounds.Height - 20 * menu.Scale - h);
         var at = new UiRect(ChoiceAnchor.X, y, ChoiceAnchor.Width, h);
         Surface(at, "window");
         for (int i = 0; i < count; i++)
         {
             int index = menu.ChoiceScroll + i;
-            Button(options[index], new(at.X + 6 * menu.Scale, at.Y + (6 + i * 28) * menu.Scale, at.Width - 12 * menu.Scale, 24 * menu.Scale),
+            Button(options[index], new(at.X + 5 * menu.Scale, at.Y + (5 + i * 24) * menu.Scale, at.Width - 10 * menu.Scale, 20 * menu.Scale),
                 () =>
                 {
                     choice.Choose(index);
@@ -743,16 +1040,18 @@ sealed class SettingsCanvas(SettingsMenu menu)
     {
         menu.Hits.Clear();
         Rect(menu.Bounds, new(8 / 255f, 6 / 255f, 5 / 255f, 0.8f));
-        var at = R(290, 250, 540, 220);
+        float mw = Math.Min(460, menu.WindowWidth - 32), mh = 188;
+        float mx = (menu.WindowWidth - mw) / 2, my = (menu.WindowHeight - mh) / 2;
+        var at = R(mx, my, mw, mh);
         Surface(at, "window");
-        Text(title, R(316, 264, 488, 30), 20, LightInk);
-        menu.Controls.Add(new("settings-message", "TextBox", R(316, 306, 488, 94), body, "", "", true,
+        Text(title, R(mx + 20, my + 12, mw - 40, 26), 18, LightInk);
+        menu.Controls.Add(new("settings-message", "TextBox", R(mx + 20, my + 46, mw - 40, 84), body, "", "", true,
             new Dictionary<string, string>
             {
                 ["WordWrap"] = "true",
-                ["FontPixels"] = ((int)MathF.Round(14 * menu.Scale)).ToString(CultureInfo.InvariantCulture),
-            }, Vector4.Zero, MainInk, Pickable: false, TextScale: menu.Scale));
-        Button("Cancel", R(500, 420, 138, 32), cancel);
-        if (confirm is not null) Button("Confirm", R(650, 420, 154, 32), confirm, primary: true);
+                ["FontPixels"] = FontPixels(14.5f).ToString(CultureInfo.InvariantCulture),
+            }, Vector4.Zero, MainInk, Pickable: false, TextScale: FontTextScale(14.5f)));
+        Button("Cancel", R(mx + mw - 266, my + mh - 42, 114, 26), cancel);
+        if (confirm is not null) Button("Confirm", R(mx + mw - 144, my + mh - 42, 124, 26), confirm, primary: true);
     }
 }

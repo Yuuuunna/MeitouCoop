@@ -68,6 +68,10 @@ sealed class ModRegistrations
     /// </summary>
     public Dictionary<Data.Gameplay.Ai.TaskType, Localisation.ModTranslations> JobTypeTexts { get; } = [];
     /// <summary>
+    /// Optional host-thread row label callbacks for the mod's job types (<see cref="ModContext.AddJobType(Data.Gameplay.Ai.TaskType, string, Func{Simulation.Production.PermaJob, string?}?)"/>).
+    /// </summary>
+    public Dictionary<Data.Gameplay.Ai.TaskType, Func<Simulation.Production.PermaJob, string?>> JobTypeLabels { get; } = [];
+    /// <summary>
     /// The mod's offers of its job types on the player's buildings, in registration order.
     /// </summary>
     public List<ModJobOffer> JobOffers { get; } = [];
@@ -114,11 +118,16 @@ sealed class ModRegistrations
     /// <summary>
     /// The status effects, in registration order, each with its stat amounts as copied when the mod asked.
     /// </summary>
-    public List<(StatusEffect Effect, StatusEffectModifier[] Modifiers)> StatusEffects { get; } = [];
+    public List<(StatusEffect Effect, StatusEffectModifier[] Modifiers, StatusEffectTerm[] Terms)> StatusEffects { get; } = [];
     /// <summary>
     /// The player interface extensions.
     /// </summary>
     public List<IUiExtension> Ui { get; } = [];
+
+    /// <summary>
+    /// Native Meitou UI registrations queued via <see cref="ModContext.MeitouUi"/>.
+    /// </summary>
+    internal List<Action<IMeitouUiHost>> MeitouUi { get; } = [];
     /// <summary>
     /// The folder of the mod each interface extension belongs to (its map marker images are files under it).
     /// </summary>
@@ -277,10 +286,6 @@ sealed class ModRegistry
     /// </summary>
     readonly Dictionary<(ModCodeKind Kind, int Code), string> _owners = BuiltInCodes();
     /// <summary>
-    /// The owner of each item record's use, by record string id.
-    /// </summary>
-    readonly Dictionary<string, string> _itemUseOwners = new(StringComparer.Ordinal);
-    /// <summary>
     /// The owner of each mod job type.
     /// </summary>
     readonly Dictionary<Data.Gameplay.Ai.TaskType, string> _jobTypeOwners = [];
@@ -291,7 +296,7 @@ sealed class ModRegistry
     /// <summary>
     /// The world states mods claimed, by WORLD_EVENT_STATE string id.
     /// </summary>
-    readonly Dictionary<string, Simulation.Factions.ModWorldState> _worldStates = new(StringComparer.Ordinal);
+    readonly List<Simulation.Factions.ModWorldState> _worldStates = [];
     /// <summary>
     /// The mod and name each world's mod system was made under (weakly held, gone with the world).
     /// </summary>
@@ -305,6 +310,11 @@ sealed class ModRegistry
     /// Every mod's interface extensions, in load order.
     /// </summary>
     public List<IUiExtension> Ui { get; } = [];
+
+    /// <summary>
+    /// Native Meitou UI registrations queued via <see cref="ModContext.MeitouUi"/>.
+    /// </summary>
+    internal List<Action<IMeitouUiHost>> MeitouUi { get; } = [];
     /// <summary>
     /// The folder of the mod each interface extension belongs to.
     /// </summary>
@@ -321,6 +331,10 @@ sealed class ModRegistry
     /// The translations of the mod each custom job type belongs to.
     /// </summary>
     public Dictionary<Data.Gameplay.Ai.TaskType, Localisation.ModTranslations> JobTypeTexts { get; } = [];
+    /// <summary>
+    /// The guarded host-thread row label callbacks of custom job types that registered one.
+    /// </summary>
+    public Dictionary<Data.Gameplay.Ai.TaskType, Func<Simulation.Production.PermaJob, string?>> JobTypeLabels { get; } = [];
     /// <summary>
     /// Every mod's debug menu commands, in load order.
     /// </summary>
@@ -395,6 +409,10 @@ sealed class ModRegistry
     /// </summary>
     public ModGlows Glows { get; } = new();
     /// <summary>
+    /// The mods' object outlines of this frame (<see cref="ModFrame.Outline"/>).
+    /// </summary>
+    public ModOutlines Outlines { get; } = new();
+    /// <summary>
     /// Every mod's post passes (<see cref="ModContext.AddPostPass"/>), in running order.
     /// </summary>
     public ModPostPasses PostPasses { get; } = new();
@@ -466,8 +484,8 @@ sealed class ModRegistry
         foreach (var source in r.CombatMoves) Simulation.CombatMoves.Add(new ModCombatMove(mod, source));
         foreach (var (record, handler) in r.ItemUses)
         {
-            _itemUseOwners[record] = mod;
-            Simulation.ItemUses[record] = Guarded(mod, record, handler);
+            var guarded = Guarded(mod, record, handler);
+            Simulation.ItemUses[record] = Simulation.ItemUses.TryGetValue(record, out var earlier) ? Chained(earlier, guarded) : guarded;
         }
         foreach (var (type, name) in r.JobTypes)
         {
@@ -475,6 +493,7 @@ sealed class ModRegistry
             Simulation.JobTypes[type] = name;
             Simulation.TaskOwners[type] = mod;
             if (r.JobTypeTexts.TryGetValue(type, out var texts)) JobTypeTexts[type] = texts;
+            if (r.JobTypeLabels.TryGetValue(type, out var label)) JobTypeLabels[type] = GuardedJobLabel(mod, type, label);
         }
         Simulation.JobOffers.AddRange(r.JobOffers);
         foreach (var (type, name) in r.GoalTypes)
@@ -496,8 +515,9 @@ sealed class ModRegistry
         foreach (var source in r.LookExtras) Data.Characters.ModLooks.AddExtras(mod, source);
         foreach (var meter in r.Meters) ModMeters.Add(meter);
         foreach (var skill in r.Skills) ModSkills.Add(skill);
-        foreach (var (effect, modifiers) in r.StatusEffects) StatusEffects.Add(effect, modifiers);
+        foreach (var (effect, modifiers, terms) in r.StatusEffects) StatusEffects.Add(effect, modifiers, terms);
         Ui.AddRange(r.Ui);
+        MeitouUi.AddRange(r.MeitouUi);
         foreach (var (extension, folder) in r.UiFolders) UiFolders[extension] = folder;
         foreach (var extension in r.Ui) UiOwners[extension] = mod;
         foreach (var (extension, texts) in r.UiTexts) UiTexts[extension] = texts;
@@ -506,7 +526,7 @@ sealed class ModRegistry
         Objects.Take(r.Objects);
         foreach (var state in r.WorldStates)
         {
-            _worldStates[state.Record] = state;
+            _worldStates.Add(state);
             global::Meitou.Simulation.Factions.ModWorldStates.Claim(state);
         }
         foreach (var action in r.KeyActions)
@@ -527,15 +547,14 @@ sealed class ModRegistry
     /// <summary>
     /// The world states mods claimed.
     /// </summary>
-    public IReadOnlyCollection<Simulation.Factions.ModWorldState> WorldStates => _worldStates.Values;
+    public IReadOnlyCollection<Simulation.Factions.ModWorldState> WorldStates => _worldStates;
 
     /// <summary>
-    /// Throws when another mod (or this one) claimed the world state <paramref name="record"/> already.
+    /// Throws when this mod claimed the world state <paramref name="record"/> already (other mods may: the latest in load order with a value
+    /// answers).
     /// </summary>
-    public void CheckWorldStateFree(string record, ModRegistrations pending, string mod)
+    public static void CheckWorldStateFree(string record, ModRegistrations pending, string mod)
     {
-        if (_worldStates.TryGetValue(record, out var owner))
-            throw new InvalidOperationException($"World state '{record}' is claimed by mod '{owner.Owner}'.");
         if (pending.WorldStates.Any(s => s.Record == record))
             throw new InvalidOperationException($"World state '{record}' is claimed twice by mod '{mod}'.");
     }
@@ -552,12 +571,10 @@ sealed class ModRegistry
     }
 
     /// <summary>
-    /// Throws when another mod (or this one) handles the use of <paramref name="record"/> already.
+    /// Throws when this mod handles the use of <paramref name="record"/> already (other mods may: <see cref="Chained"/>).
     /// </summary>
-    public void CheckItemUseFree(string record, ModRegistrations pending, string mod)
+    public static void CheckItemUseFree(string record, ModRegistrations pending, string mod)
     {
-        if (_itemUseOwners.TryGetValue(record, out var owner))
-            throw new InvalidOperationException($"The use of item '{record}' is taken by mod '{owner}'.");
         if (pending.ItemUses.ContainsKey(record))
             throw new InvalidOperationException($"The use of item '{record}' is registered twice by mod '{mod}'.");
     }
@@ -616,13 +633,50 @@ sealed class ModRegistry
     }
 
     /// <summary>
+    /// Two mods' uses of one record, the <paramref name="earlier"/> in load order first: the <paramref name="later"/> is asked only when the earlier
+    /// lets the click go on and the item is still in the inventory.
+    /// </summary>
+    static ItemUseHandler Chained(ItemUseHandler earlier, ItemUseHandler later) => use =>
+        earlier(use) || use.Inventory.All().Contains(use.Item) && later(use);
+
+    /// <summary>
+    /// A custom job type's row label callback with its throws caught: a fault is logged once and stops the callback for the session, falling back to
+    /// the engine's default row text.
+    /// </summary>
+    static Func<Simulation.Production.PermaJob, string?> GuardedJobLabel(string mod, Data.Gameplay.Ai.TaskType type,
+        Func<Simulation.Production.PermaJob, string?> label)
+    {
+        int faulted = 0;
+        return job =>
+        {
+            if (Volatile.Read(ref faulted) != 0) return null;
+
+            try
+            {
+                return label(job);
+            }
+            catch (Exception e)
+            {
+                if (Interlocked.Exchange(ref faulted, 1) == 0)
+                    Console.Error.WriteLine($"mod       {mod}: job label for type {(int)type} stopped after an error: {e}");
+
+                CodeModFaults.Tell(mod, e);
+                return null;
+            }
+        };
+    }
+
+    /// <summary>
     /// The handler with its throws caught: a mod's fault is logged and the click counts as used, so the item stays where it is.
     /// </summary>
     static ItemUseHandler Guarded(string mod, string record, ItemUseHandler handler) => use =>
     {
         try
         {
-            return handler(use);
+            using var setup = use.World.BeginCharacterSetup();
+            bool used = handler(use);
+            setup.Complete();
+            return used;
         }
         catch (Exception e)
         {
@@ -667,7 +721,9 @@ sealed class ModRegistry
         {
             try
             {
+                using var setup = act.World.BeginCharacterSetup();
                 handler(act);
+                setup.Complete();
             }
             catch (Exception e)
             {

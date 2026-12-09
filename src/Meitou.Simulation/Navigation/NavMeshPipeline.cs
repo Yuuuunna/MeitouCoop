@@ -34,8 +34,9 @@ internal static class NavMeshPipeline
         var exterior = ZoneNavMeshBuilder.Build(geometry, settings, out times);
         exterior.Surfaces = new NavSurfaces(NavSurfaces.From(geometry, geometry.ZoneMin, geometry.ZoneMax));
         exterior.Terrain ??= geometry.Ground;
-        if (!interiors)
-            return exterior;
+        exterior.PortalWidths = NavPortalMeasure.Measure(exterior, geometry, settings);
+        if (!interiors) return exterior;
+
         var watch = Stopwatch.StartNew();
         // An interior is one tile: a stair across a tile line inside a building came out cut (the two tiles' contours put their vertices at different
         // heights along a steep ramp, docs/game/pathfinding.md "Interiors"), and the boxes are small. Its regions stay monotone with edges of at most

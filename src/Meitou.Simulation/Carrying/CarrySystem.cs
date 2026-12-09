@@ -160,7 +160,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
 
     /// <summary>
     /// <see cref="CanBeLifted"/>, or the occupant of a cage that is not effectively locked, of a <c>carriable</c> race, awake or not (the lift out of
-    /// a cage, locks.md "Cages and beds"; <b>engine choice</b>: whether the original lifts an awake prisoner is Unknown), or one of the player's own
+    /// a cage, locks.md "Cages and beds"; <b>Observed</b> in the original: Pick Up on an awake caged slave of an unlocked cage), or one of the player's own
     /// standing characters that carries no one (the original's Pick Up on a squad mate, ui-input.md "Context menu verbs"). The player's lift; the
     /// rescue and the arrest lift only the downed and free.
     /// </summary>
@@ -1104,7 +1104,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
             bool mutual = SameCharacterHandle(partnerSave.CarryPartner, link.Source.Handle) && partnerSave.CarryIsCarrier != link.CarryIsCarrier;
             var (carrier, body) = link.CarryIsCarrier ? (i, b) : (b, i);
             if (mutual) partnerSave.CarryPartner = Meitou.Data.Save.Hand.Null;
-            else if (PlayerSide(world, cold) || PlayerSide(world, partnerCold)) continue;
+            else if (world.Player.Includes(cold) || world.Player.Includes(partnerCold)) continue;
             else if (SameCharacterHandle(partnerSave.CarryPartner, link.Source.Handle)) partnerSave.CarryPartner = Meitou.Data.Save.Hand.Null;
 
             Relink(world, carrier, body);
@@ -1145,7 +1145,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
             var (carrier, body) = cold.CarryRelinkIsCarrier ? (i, p) : (p, i);
             cold.CarryRelink = null;
             if (mutual) partner.CarryRelink = null;
-            else if (PlayerSide(world, cold) || PlayerSide(world, partner)) continue;
+            else if (world.Player.Includes(cold) || world.Player.Includes(partner)) continue;
             else if (ReferenceEquals(partner.CarryRelink, cold)) partner.CarryRelink = null;
 
             Relink(world, carrier, body);
@@ -1565,15 +1565,16 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     }
 
     /// <summary>
-    /// A right click on an item of the open loot (its grids, bag or worn gear): units into the looter's inventory
-    /// (<see cref="InventoryCommands.MoveInto"/>; what does not fit stays), marked stolen when the take marks
-    /// (<see cref="Crime.CrimeSystem.MarksTheft"/>, an unmarked item only). Gear changing hands re-dresses both.
+    /// A right click on an item of the open loot (its grids, bag or worn gear): units into the looter's inventory, or the
+    /// <see cref="TakeLootItem.Receiver"/>'s (<see cref="InventoryCommands.MoveInto"/>; what does not fit stays), marked stolen when the looter's
+    /// take marks (<see cref="Crime.CrimeSystem.MarksTheft"/>, an unmarked item only). Gear changing hands re-dresses both.
     /// </summary>
     void TakeLoot(World world, TakeLootItem take)
     {
-        if (OpenLootPair(world, take.Issuer) is not var (i, t) || !ValidTransfer(world, take, i, t)) return;
+        if (OpenLootPair(world, take.Issuer) is not var (i, t) || LootPartner(world, take.Receiver, i, t) is not { } cold
+            || !ValidTransfer(world, take, i, t, cold)) return;
         var table = world.Characters;
-        var cold = table.Cold(i)!;
+        var looter = table.Cold(i)!;
         var victim = table.Cold(t)!;
         var from = victim.Inventory!;
         var token = take.Item;
@@ -1590,11 +1591,11 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         }
 
         bool bagFirst = take.BagFirst || cold.IsPlayer && world.TakeIntoBackpack;
-        var arriving = Crime.CrimeSystem.MarksTheft(world, cold, victim) && item.Mark == StolenMark.None
+        var arriving = Crime.CrimeSystem.MarksTheft(world, looter, victim) && item.Mark == StolenMark.None
             ? StolenMark.Of(victim, table.IdOf(t))
             : item.Mark;
         int units = InventoryCommands.ClickCount(item, take.Count);
-        if (RefusedTake(world, i, t, item, units, LootRoom(world, cold, item, arriving, bagFirst))) return;
+        if (RefusedTake(world, i, t, cold, item, units, LootRoom(world, cold, item, arriving, bagFirst))) return;
         int fitted = InventoryCommands.LimbSlotOf(item.Section);
         if (fitted >= 0 && (victim.Medical?.LimbPart(fitted) is not { Limb: LimbState.Replaced } limb || limb.ReplacementItem != item))
             return;
@@ -1625,16 +1626,17 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     }
 
     /// <summary>
-    /// The crime side of a right-click take out of the open loot: the right click's crime and the steal roll (the owner watching unless down), or,
-    /// when the looter has no <paramref name="room"/>, the crime alone and "no room" (no roll, no thievery XP: the original asks for room first,
-    /// <see cref="InventoryCommands.HasRoomFor(Inventory, ItemInstance, bool, CharacterCold?)"/>, #796). True: caught or no room, the item stays.
+    /// The crime side of a right-click take out of the open loot: the looter's crime and steal roll (the owner watching unless down), or, when the
+    /// <paramref name="receiver"/> has no <paramref name="room"/>, the crime alone and "no room" (no roll, no thievery XP: the original asks for
+    /// room first, <see cref="InventoryCommands.HasRoomFor(Inventory, ItemInstance, bool, CharacterCold?)"/>, #796). True: caught or no room, the
+    /// item stays.
     /// </summary>
-    bool RefusedTake(World world, int looter, int body, ItemInstance item, int units, bool room)
+    bool RefusedTake(World world, int looter, int body, CharacterCold receiver, ItemInstance item, int units, bool room)
     {
         var table = world.Characters;
-        var cold = table.Cold(looter)!;
         var owner = table.Cold(body)!;
-        bool npcOwner = owner.Faction != cold.Faction && (!world.InventoryAccessFilters.Active || !OwnInventory(world, looter, body));
+        var looterCold = table.Cold(looter)!;
+        bool npcOwner = owner.Faction != looterCold.Faction && (!world.InventoryAccessFilters.Active || !OwnInventory(world, looter, body));
         const Crime.CrimeSystem.TakeKind kind = Crime.CrimeSystem.TakeKind.RightClick;
         if (room)
         {
@@ -1644,7 +1646,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         }
 
         if (npcOwner) Crimes?.PendPickpocket(world, looter, body, kind);
-        if (cold.IsPlayer) world.PostCharacter(cold, $"{world.ShownName(cold, ShownPlace.Notice)} has no room for {item.ShownName()}.");
+        if (receiver.IsPlayer) world.PostCharacter(receiver, $"{world.ShownName(receiver, ShownPlace.Notice)} has no room for {item.ShownName()}.");
         return true;
     }
 
@@ -1755,14 +1757,44 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     }
 
     /// <summary>
-    /// A right click on one of the looter's items: units into the open loot (<see cref="InventoryCommands.MoveInto"/>); a worn bag with contents
-    /// stays.
+    /// The character on the inventory side of the open loot of slot <paramref name="body"/>: the looter (<paramref name="looter"/>) for
+    /// <paramref name="who"/> none, else <paramref name="who"/> when it may work the loot (<see cref="MayWorkLoot"/>); null otherwise.
+    /// </summary>
+    static CharacterCold? LootPartner(World world, CharacterId who, int looter, int body)
+    {
+        var table = world.Characters;
+        if (who.IsNone) return table.Cold(looter);
+        if (!MayWorkLoot(world, who, table.IdOf(looter), table.IdOf(body))) return null;
+
+        return table.TryResolveNext(who, out int slot) ? table.Cold(slot) : null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="who"/> may take from and put into the open loot of <paramref name="body"/> that <paramref name="looter"/> opened: the
+    /// looter, or (the original keeps the loot open when the selection changes, <b>Observed</b>) another of the player's characters with an
+    /// inventory that is not the body and that may open it itself (<see cref="Openable(World, int, CharacterId)"/>, the inventory access filters
+    /// asked for it). The one test of who works an open loot; the take and put commands and a held item's windows ask it.
+    /// </summary>
+    internal static bool MayWorkLoot(World world, CharacterId who, CharacterId looter, CharacterId body)
+    {
+        if (who == looter) return true;
+        if (who == body) return false;
+
+        var table = world.Characters;
+        if (!table.TryResolveNext(who, out int slot) || table.Cold(slot) is not { IsPlayer: true, Inventory: not null }) return false;
+
+        return table.TryResolveNext(body, out int b) && Openable(world, b, who);
+    }
+
+    /// <summary>
+    /// A right click on one of the looter's items (or the shown character's, <see cref="LootPartner"/>): units into the open loot
+    /// (<see cref="InventoryCommands.MoveInto"/>); a worn bag with contents stays.
     /// </summary>
     void PutLoot(World world, PutLootItem put)
     {
-        if (OpenLootPair(world, put.Issuer) is not var (i, t) || put.Character != world.Characters.IdOf(i) || !ValidTransfer(world, put, i, t)) return;
+        if (OpenLootPair(world, put.Issuer) is not var (i, t) || LootPartner(world, put.Character, i, t) is not { } looter
+            || !ValidTransfer(world, put, i, t, looter)) return;
         var table = world.Characters;
-        var looter = table.Cold(i)!;
         var body = table.Cold(t)!;
         var item = looter.Inventory!.All().ElementAtOrDefault(put.Item.Index);
         if (item is null || item.Contents is not null && item.Section == "backpack_attach") return;
@@ -1897,9 +1929,11 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
             var cold = table.Cold(slot)!;
             var type = cold.Jobs[k].Type;
             var task = type == TaskType.LootAnimalsJob ? CharacterTask.Loot : CharacterTask.PickUp;
-            if (cold.Running is { Source: TaskSource.Job } run && run.Job == k && run.Task == task
+            if (!world.Decisions.ExtraRuns(world, slot) && cold.Running is { Source: TaskSource.Job } run && run.Job == k && run.Task == task
                 && run.Runs((CharacterTask)table.Next[slot].Task))
+            {
                 return DecisionCheck.Runs;
+            }
             if (cold.Fleeing || !CanCarry(world, cold, type)) return DecisionCheck.No("cannot carry");
             int body;
             if (type == TaskType.LootAnimalsJob) body = cold.Inventory is null ? -1 : owner.FindForage(world, slot, Looting(table));

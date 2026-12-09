@@ -15,6 +15,7 @@ internal interface IPostPassUniforms
     void Set(string uniform, Vector3 value);
     void Set(string uniform, Vector4 value);
     void Set(string uniform, in Matrix4x4 value);
+    int Sampler(string sampler);
 }
 
 /// <summary>
@@ -53,8 +54,8 @@ internal interface ICharacterSurfaceHandle
 /// </summary>
 internal interface IModMeshHost
 {
-    void Draw(string key, IReadOnlyList<ModMesh> meshes, Vector3? tint);
-    bool DrawBuilding(string key, string record, Matrix4x4 transform, string? turret);
+    void Draw(string key, IReadOnlyList<ModMesh> meshes, Vector3? tint, Meitou.Simulation.Carriers.CarrierId? carrier = null);
+    bool DrawBuilding(string key, string record, Matrix4x4 transform, string? turret, Meitou.Simulation.Carriers.CarrierId? carrier = null);
     void EndFrame();
     string? GroundEffectAt(Vector3 at);
 }
@@ -115,8 +116,8 @@ sealed class EmptyGraphicsOverrideStore : IGraphicsOverrideStore
 /// </summary>
 sealed class EmptyModMeshHost : IModMeshHost
 {
-    public void Draw(string key, IReadOnlyList<ModMesh> meshes, Vector3? tint) { }
-    public bool DrawBuilding(string key, string record, Matrix4x4 transform, string? turret) => false;
+    public void Draw(string key, IReadOnlyList<ModMesh> meshes, Vector3? tint, Meitou.Simulation.Carriers.CarrierId? carrier = null) { }
+    public bool DrawBuilding(string key, string record, Matrix4x4 transform, string? turret, Meitou.Simulation.Carriers.CarrierId? carrier = null) => false;
     public void EndFrame() { }
     public string? GroundEffectAt(Vector3 at) => null;
 }

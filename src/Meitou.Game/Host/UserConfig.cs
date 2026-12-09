@@ -12,6 +12,25 @@ using Meitou.Modding;
 namespace Meitou.Game.Host;
 
 /// <summary>
+/// How the Graphics settings page positions the settings window (<see cref="UserConfig.GraphicsWindowDock"/>).
+/// </summary>
+enum GraphicsDockMode
+{
+    /// <summary>
+    /// Stays at the settings window's normal size and position (the default).
+    /// </summary>
+    Normal,
+    /// <summary>
+    /// Docks as a narrow full-height panel on the left edge of the screen.
+    /// </summary>
+    Left,
+    /// <summary>
+    /// Docks as a narrow full-height panel on the right edge of the screen.
+    /// </summary>
+    Right
+}
+
+/// <summary>
 /// The unit the run speed is shown in.
 /// </summary>
 enum SpeedUnit
@@ -24,6 +43,25 @@ enum SpeedUnit
     /// Kilometres per hour.
     /// </summary>
     Kmh
+}
+
+/// <summary>
+/// How the Meitou HUD's run speed control labels the mode it shows (Walk, Jog, Run, Group; <see cref="UserConfig.RunSpeedLabels"/>).
+/// </summary>
+enum RunSpeedLabelMode
+{
+    /// <summary>
+    /// The mode's icon and its name beside it (the default).
+    /// </summary>
+    IconAndText,
+    /// <summary>
+    /// The icon alone; the name where the icon is missing.
+    /// </summary>
+    IconOnly,
+    /// <summary>
+    /// The name alone.
+    /// </summary>
+    TextOnly
 }
 
 /// <summary>
@@ -299,11 +337,95 @@ sealed class UserConfig
     /// The interface style: Meitou (the default) or Faithful, the game's.
     /// </summary>
     public Meitou.Data.Ui.UiMode UiMode { get; set; } = Data.Ui.UiMode.Meitou;
+
+    /// <summary>
+    /// Medical bar style in the native Meitou HUD: <c>cage</c> (Rib Cage, default) or <c>clean</c> (Clean Bars).
+    /// </summary>
+    [BenchmarkNeutral]
+    public string HudBarStyle { get; set; } = "cage";
+
+    /// <summary>
+    /// Rust grain blend opacity on Meitou HUD plates (<c>0.25..0.90</c>, default <c>0.65</c>).
+    /// </summary>
+    [BenchmarkNeutral]
+    public float HudRustOpacity { get; set; } = 0.65f;
+
+    /// <summary>
+    /// Overall Meitou HUD plate opacity (<c>0.50..1.00</c>, default <c>1.00</c>).
+    /// </summary>
+    [BenchmarkNeutral]
+    public float HudPlateOpacity { get; set; } = 1.00f;
+
+    /// <summary>
+    /// Squad bar background style: <c>frameless</c> (default) or <c>solid</c>.
+    /// </summary>
+    [BenchmarkNeutral]
+    public string HudSquadBackground { get; set; } = "frameless";
+
+    /// <summary>
+    /// Squad switcher layout: <c>bottom</c> (default), <c>top</c>, or <c>stepper</c>.
+    /// </summary>
+    [BenchmarkNeutral]
+    public string HudSquadTabs { get; set; } = "bottom";
+
+    /// <summary>
+    /// Horizontal alignment of portraits inside the squad bar: <c>left</c>, <c>center</c> (default), or <c>right</c>.
+    /// </summary>
+    [BenchmarkNeutral]
+    public string HudSquadAlign { get; set; } = "center";
+
+    /// <summary>
+    /// Vertical alignment of portraits inside the squad bar: <c>top</c>, <c>center</c> (default), or <c>bottom</c>.
+    /// </summary>
+    [BenchmarkNeutral]
+    public string HudSquadVAlign { get; set; } = "center";
+
+    /// <summary>
+    /// Squad bar portrait edge framing mode: <c>fade</c> (default), <c>clip</c> (hard cut-off), or <c>overflow</c>.
+    /// </summary>
+    [BenchmarkNeutral]
+    public string HudSquadPortraitEdge { get; set; } = "fade";
+
+    /// <summary>
+    /// Whether the directional dark corner vignette draws behind the Meitou HUD docks.
+    /// </summary>
+    [BenchmarkNeutral]
+    public bool HudVignette { get; set; } = true;
+
+    /// <summary>
+    /// Whether the katana ornament draws over the Left Inspector parchment header.
+    /// </summary>
+    [BenchmarkNeutral]
+    public bool HudKatanaDecor { get; set; } = true;
+
+    /// <summary>
+    /// Whether the 2px XP progress hairline draws beneath character combat stats in the Left Inspector.
+    /// </summary>
+    [BenchmarkNeutral]
+    public bool HudStatHairlines { get; set; } = true;
+
+    /// <summary>
+    /// Active Meitou UI theme ID (<c>meitou</c> default, built-in or mod-supplied).
+    /// </summary>
+    [BenchmarkNeutral]
+    public string UiTheme { get; set; } = "meitou";
+
+    /// <summary>
+    /// Per-dock layout overrides and active HUD preset for the native Meitou HUD.
+    /// </summary>
+    [BenchmarkNeutral]
+    public Ui.Hud.HudLayoutConfig? HudLayout { get; set; }
     /// <summary>
     /// The unit of the run speed in the information panel (Interface settings): mph as the game, or km/h; weapon ranges and bolt velocities follow it
     /// (yards and ft/s with mph, metres and m/s with km/h, <see cref="Ui.WeaponUnits"/>).
     /// </summary>
     public SpeedUnit SpeedUnit { get; set; } = SpeedUnit.Mph;
+    /// <summary>
+    /// How the Meitou HUD's run speed control labels its mode (Interface settings, Meitou's own): icon and text, icon only or text only. The classic
+    /// bar keeps the game's icon.
+    /// </summary>
+    [BenchmarkNeutral]
+    public RunSpeedLabelMode RunSpeedLabels { get; set; } = RunSpeedLabelMode.IconAndText;
     /// <summary>
     /// The Interface scale (Interface settings, Meitou's own; 1 = 100%): the whole UI, its text, skins and layout-sized windows, is this much
     /// larger than the window height alone makes it.
@@ -314,6 +436,11 @@ sealed class UserConfig
     /// </summary>
     [BenchmarkNeutral]
     public float SettingsOpacity { get; set; } = 1;
+    /// <summary>
+    /// How the Graphics settings page positions the settings window: normal size and position (default), docked left, or docked right.
+    /// </summary>
+    [BenchmarkNeutral]
+    public GraphicsDockMode GraphicsWindowDock { get; set; } = GraphicsDockMode.Normal;
     /// <summary>
     /// The damage floaters (Interface settings): the original's <c>floaters</c> option, Simple by default; Meitou also floats a green "+N" over a
     /// player character that heals.
@@ -560,6 +687,10 @@ sealed class UserConfig
     /// </summary>
     public bool SquadFormations { get; set; }
     /// <summary>
+    /// Caps how far an already-placed building or furniture piece can be moved in build mode to half its size (Advanced settings, on by default).
+    /// </summary>
+    public bool LimitBuildMoveDistance { get; set; } = true;
+    /// <summary>
     /// What the XP gains of the player's characters and faction are multiplied by (Advanced settings "Squad XP"; 1, as in the game;
     /// docs/game/character-stats.md "Levelling (XP)").
     /// </summary>
@@ -665,6 +796,10 @@ sealed class UserConfig
     /// </summary>
     public bool FixAnimalMoves { get; set; } = true;
     /// <summary>
+    /// An unarmed fighter whose only attacks need an arm that is out kicks instead (Fixes settings; off: it never strikes, as in the game).
+    /// </summary>
+    public bool FixArmOutKick { get; set; } = true;
+    /// <summary>
     /// A player gunner's turret harpoon that hits its target is an Assault, as an unprovoked attack is (Fixes settings; off: no crime, as the game
     /// does; docs/game/economy.md "Turret fire").
     /// </summary>
@@ -680,10 +815,25 @@ sealed class UserConfig
     /// </summary>
     public bool FixSeatBeds { get; set; } = true;
     /// <summary>
+    /// A bed with no use nodes that shares its mattress part and clip with one that has some (a mod's copy of the base Bed) lies its sleeper at that
+    /// bed's nodes (Fixes settings; off: on the bed's position marker, across the foot of the bed, as the game does; <c>World.BedNodeFix</c>).
+    /// </summary>
+    public bool FixBedNodes { get; set; } = true;
+    /// <summary>
     /// An NPC puts down a member of its own squad that came round on its shoulder and can walk, whatever its AI package (Fixes settings; off:
     /// only where the package lists the put-down goal, as the game does; docs/game/carry-loot.md "Goal 169").
     /// </summary>
     public bool FixWokenCarry { get; set; } = true;
+    /// <summary>
+    /// The player's awake characters fight a kidnapper carrying one of them off (Fixes settings; off: nobody reacts, as in the game;
+    /// docs/game/carry-loot.md "The kidnap victim flag").
+    /// </summary>
+    public bool FixKidnapRescue { get; set; } = true;
+    /// <summary>
+    /// A follower under attack ends its follow order and fights back (Fixes settings; off: it keeps following until the followed character is
+    /// attacked, as in the game; docs/game/ai-tasks.md "Precedence").
+    /// </summary>
+    public bool FixFollowerDefence { get; set; } = true;
     /// <summary>
     /// A prisoner in a cage or on a pole plays only the fixture's pose (Fixes settings; off: it holds its wounds there, as the game does;
     /// docs/animation.md "Injury holds").
@@ -748,11 +898,28 @@ sealed class UserConfig
     /// </summary>
     public bool FixAnimalStayClose { get; set; } = true;
     /// <summary>
+    /// An animal lying in a bed gets out to fight when it is attacked or an enemy is near, as a person does (Fixes settings,
+    /// <see cref="Simulation.World.AnimalBedFix"/>; off: it never gets out on its own and is hit freely, as in the game; docs/optional-fixes.md
+    /// "Animals never leave a bed").
+    /// </summary>
+    public bool FixAnimalBed { get; set; } = true;
+    /// <summary>
+    /// The members of a squad whose leader alone relaxes in a bar sit down in the bar with it (Fixes settings,
+    /// <see cref="Simulation.World.RelaxWithLeaderFix"/>; off: they stand round the seated leader, as in the game; docs/optional-fixes.md
+    /// "Squads stand by their relaxing leader").
+    /// </summary>
+    public bool FixRelaxWithLeader { get; set; } = true;
+    /// <summary>
     /// You can talk to someone even while a bystander is speaking a line at them (Fixes settings,
     /// <see cref="Simulation.World.TalkOverStarterFix"/>; off: clicking Talk does nothing until the bystander finishes talking, as the game does;
     /// docs/optional-fixes.md "Ambient lines block talking to their target").
     /// </summary>
     public bool FixTalkOverStarter { get; set; } = true;
+    /// <summary>
+    /// A prisoner you free thanks you even while its last line to you is still showing (Fixes settings, <see cref="Simulation.World.FreedThanksFix"/>;
+    /// off: it says nothing and stays put, as the game does; docs/optional-fixes.md "Freed prisoners talked to just before stay silent").
+    /// </summary>
+    public bool FixFreedThanks { get; set; } = true;
     /// <summary>
     /// Characters kept fed by the game stop draining at their hunger floor instead of dipping below it and bouncing back every tick (Fixes settings,
     /// <see cref="Simulation.World.HungerFloorFix"/>; off: a slave at 100 hunger flickers between Starving and Hungry or Wounded, as in the game;
@@ -769,6 +936,11 @@ sealed class UserConfig
     /// the game does; <c>World.AnimalsEatLimbs</c>).
     /// </summary>
     public bool AnimalsEatLimbs { get; set; } = true;
+    /// <summary>
+    /// Workers carry a full load of output to a storage (Advanced settings, a Faithful / Meitou switch; Faithful: 5 per trip, as the game does;
+    /// <c>World.FullHaulLoads</c>).
+    /// </summary>
+    public bool FullHaulLoads { get; set; } = true;
     /// <summary>
     /// Other buildings' parts (the Hub's wall in the Shinobi Thieves tower) are cut inside a building in the interior view (Fixes settings; off:
     /// drawn, as the game does; docs/render-interior-cut.md).
@@ -819,6 +991,11 @@ sealed class UserConfig
     /// the collapsed panel, over the extended panel's state lines, as the game does; docs/optional-fixes.md).
     /// </summary>
     public bool FixBuildingWindowClear { get; set; } = true;
+    /// <summary>
+    /// Every floater shows only within 4000 units of the camera, as a hit's does (Fixes settings; off: the other floaters at any distance, a harvest's
+    /// "Failed" over a base across the map, as the game does; docs/optional-fixes.md).
+    /// </summary>
+    public bool FixFloaterRange { get; set; } = true;
     /// <summary>
     /// Selecting another building while an order's storage or container is open beside the inventory closes them and shows the selected building's
     /// window alone (Fixes settings; off: its window opens beside them, two storage windows at once, as the game does; docs/optional-fixes.md).
@@ -951,6 +1128,15 @@ sealed class UserConfig
     /// by default, not part of the all Faithful / all Meitou switches; docs/game/luckyren.md).
     /// </summary>
     public bool LuckyrenMode { get; set; }
+    /// <summary>
+    /// Classic arcade big-head mode: enlarges every character's head (humans, custom races and animals) around the neck-head joint
+    /// (Advanced settings; an easter egg, off by default; <see cref="Rendering.Characters.BigHeadMode"/>).
+    /// </summary>
+    public bool BigHeadMode { get; set; }
+    /// <summary>
+    /// Optional spring-damper wobble for <see cref="BigHeadMode"/> (Advanced settings; off by default).
+    /// </summary>
+    public bool BobbleheadWobble { get; set; }
     /// <summary>
     /// With "Blood on weapons and gear" on, worn items keep their blood stains after the wound heals and wash clean (Advanced settings, a Faithful /
     /// Meitou switch; on by default, Meitou; <c>GearBlood.KeptStains</c>, docs/game/blood-decals.md "On weapons and gear").
@@ -1493,6 +1679,18 @@ sealed class UserConfig
         MetalRenderScale = Math.Clamp(MetalRenderScale, 0.33f, 1f);
         if (!Enum.IsDefined(MetalUpscaler) || MetalUpscaler == MetalUpscalerMode.Disabled) MetalUpscaler = MetalUpscalerMode.Temporal;
         if (MetalUpscaler is MetalUpscalerMode.Temporal or MetalUpscalerMode.Spatial) MetalRenderScale = Math.Clamp(MetalRenderScale, 0.4f, 1f);
+        if (!float.IsFinite(HudRustOpacity)) HudRustOpacity = 0.65f;
+        HudRustOpacity = Math.Clamp(HudRustOpacity, 0.25f, 0.90f);
+        if (!float.IsFinite(HudPlateOpacity)) HudPlateOpacity = 1.00f;
+        HudPlateOpacity = Math.Clamp(HudPlateOpacity, 0.50f, 1.00f);
+        if (HudBarStyle is not ("cage" or "clean")) HudBarStyle = "cage";
+        if (HudSquadBackground is not ("solid" or "frameless")) HudSquadBackground = "frameless";
+        if (HudSquadTabs is not ("top" or "bottom" or "stepper")) HudSquadTabs = "bottom";
+        if (HudSquadAlign is not ("left" or "center" or "right")) HudSquadAlign = "center";
+        if (HudSquadVAlign is not ("top" or "center" or "bottom")) HudSquadVAlign = "center";
+        if (HudSquadPortraitEdge is not ("fade" or "clip" or "overflow")) HudSquadPortraitEdge = "fade";
+        if (string.IsNullOrWhiteSpace(UiTheme)) UiTheme = "meitou";
+        if (HudLayout is not null) foreach (var dock in HudLayout.Docks.Values) dock.Normalize();
         MetalRenderDivisor = MetalRenderDivisor is { } divisor ? Math.Clamp(divisor, 1, MetalRenderDivisorMax) : null;
         ModSettings ??= [];
         ModSettingPresets ??= [];

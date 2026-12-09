@@ -27,10 +27,21 @@ sealed class ModDecisionFaults
     int _faults;
 
     /// <summary>
-    /// <paramref name="source"/>, the contributor mod <paramref name="mod"/> registered for job type <paramref name="type"/>, with its calls caught.
+    /// How many registrations are guarded so far (<see cref="TruncateTo"/>).
     /// </summary>
-    public IJobSource Wrap(IJobSource source, string mod, TaskType type) =>
-        new GuardedJobs(source, Add(mod, $"job contributor for type {(int)type}"));
+    public int Count => _guards.Count;
+
+    /// <summary>
+    /// <paramref name="source"/>, the contributor mod <paramref name="mod"/> registered for job type <paramref name="type"/> (<paramref name="extra"/>:
+    /// through <see cref="ChooserRegistry.JobWork"/>), with its calls caught.
+    /// </summary>
+    public IJobSource Wrap(IJobSource source, string mod, TaskType type, bool extra = false) =>
+        new GuardedJobs(source, Add(mod, $"{(extra ? "extra job contributor" : "job contributor")} for type {(int)type}"));
+
+    /// <summary>
+    /// Drops the guards registered from <paramref name="count"/> on (a mod system's registration that threw before finishing).
+    /// </summary>
+    public void TruncateTo(int count) => _guards.RemoveRange(count, _guards.Count - count);
 
     /// <summary>
     /// Adds the dropped registrations to <paramref name="hasher"/>; nothing while none has dropped.
@@ -97,7 +108,10 @@ sealed class ModDecisionFaults
 
             try
             {
-                return inner.CanRun(world, slot, k);
+                using var setup = world.BeginCharacterSetup();
+                var answer = inner.CanRun(world, slot, k);
+                setup.Complete();
+                return answer;
             }
             catch (Exception e)
             {
@@ -115,7 +129,9 @@ sealed class ModDecisionFaults
 
             try
             {
+                using var setup = world.BeginCharacterSetup();
                 inner.Start(world, slot, k);
+                setup.Complete();
             }
             catch (Exception e)
             {
@@ -132,7 +148,10 @@ sealed class ModDecisionFaults
 
             try
             {
-                return inner.Urgent(world, slot, k);
+                using var setup = world.BeginCharacterSetup();
+                bool urgent = inner.Urgent(world, slot, k);
+                setup.Complete();
+                return urgent;
             }
             catch (Exception e)
             {
@@ -150,7 +169,9 @@ sealed class ModDecisionFaults
 
             try
             {
+                using var setup = world.BeginCharacterSetup();
                 inner.Stop(world, slot, k);
+                setup.Complete();
             }
             catch (Exception e)
             {

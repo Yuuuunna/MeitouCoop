@@ -8,7 +8,7 @@ using Meitou.Data.World;
 /// <summary>
 /// <c>meitou-tools objects &lt;x&gt; &lt;z&gt; &lt;radius&gt;</c>: what stands near a world point under the install's or a report's load order: the towns that keep
 /// foliage away (with their <c>no-foliage range</c>), the foliage meshes the placer puts in the point's zone, the mineable rocks among them, the
-/// level's building list entries and the map features.
+/// level's building list entries, the map features and the roads.
 /// Tells a foliage rock from a level-placed one when a report shows something in the way.
 /// </summary>
 static class PlaceProbe
@@ -41,6 +41,7 @@ static class PlaceProbe
         PrintRocks(install, db, world, at, radius);
         PrintBuildings(db, world, at, radius);
         PrintFeatures(install, db, at, radius);
+        PrintRoads(world, at, radius);
         return 0;
     }
 
@@ -161,6 +162,26 @@ static class PlaceProbe
     }
 
     /// <summary>
+    /// The roads with a point within <paramref name="radius"/> (the ROAD records a far trip routes by): their junction numbers, <c>length</c> and
+    /// those points, numbered along the road.
+    /// </summary>
+    static void PrintRoads(WorldLevelData world, Vector2 at, float radius)
+    {
+        foreach (var road in world.Roads())
+        {
+            var near = road.Points
+                .Select((p, i) => (Point: p, Index: i))
+                .Where(p => Vector2.Distance(new(p.Point.X, p.Point.Z), at) < radius)
+                .Select(p => $"{p.Index}:{p.Point:F0}")
+                .ToList();
+            if (near.Count == 0) continue;
+
+            Console.WriteLine($"road {road.StringId} junctions {road.Start}-{road.End} length={road.Length:F0} width={road.Width:F0} "
+                + $"points={road.Points.Count}: {string.Join(" ", near)}");
+        }
+    }
+
+    /// <summary>
     /// The level's building list entries within <paramref name="radius"/>.
     /// </summary>
     static void PrintBuildings(GameDatabase db, WorldLevelData world, Vector2 at, float radius)
@@ -177,13 +198,16 @@ static class PlaceProbe
     }
 
     /// <summary>
-    /// The owner and lock keys of a placement's level state (" owner=... lock lvl=..."); empty without a state.
+    /// The owner, lock keys, stored floor and flags of a placement's level state (" owner=... lock lvl=... floornum=... flags=..."); empty without
+    /// a state.
     /// </summary>
     static string StateText(WorldLevelData world, BuildingPlacement b)
     {
         if (b.StateId is null || !world.Zones.TryGetValue(b.Zone, out var zoneDb) || zoneDb.Find(b.StateId) is not { } state) return "";
 
         var locks = state.Ints.Where(k => k.Key.StartsWith("lock lvl", StringComparison.Ordinal)).Select(k => $" {k.Key}={k.Value}");
-        return $" owner={state.GetString("owner faction ID")}{string.Concat(locks)}";
+        string stored = $" floornum={state.GetInt("floornum")} flags={state.GetInt("flags")}";
+
+        return $" owner={state.GetString("owner faction ID")}{string.Concat(locks)}{stored}";
     }
 }

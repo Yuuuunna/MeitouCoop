@@ -1,0 +1,622 @@
+using System.Globalization;
+using System.Numerics;
+using Meitou.Data.Ui;
+using Meitou.Game.Building;
+using Meitou.Game.Host;
+using Meitou.Game.Ui.Kit;
+using Meitou.Localisation;
+using Meitou.Simulation;
+using Meitou.Simulation.Bodies;
+
+namespace Meitou.Game.Ui.Hud;
+
+/// <summary>
+/// Bottom-left native Meitou HUD Inspector dock (<c>428 x 248</c> logical units).
+/// Renders Character mode (bounty/status badge, expandable Stats &amp; Vitals drawer, parchment header with optional katana ornament,
+/// left state/stats with two-lane deltas and 2px XP hairlines, right Rib Cage or Clean Bars medical rows)
+/// and, while a building is selected, its panel instead (<see cref="BuildingInspector"/>).
+/// Tracks its live top edge so <see cref="PlayerInterface.OwnWindowAnchor"/> keeps building windows cleanly docked above it.
+/// </summary>
+internal sealed class InspectorDock
+{
+    #region Constants & Fields
+
+    /// <summary>
+    /// Logical width of the inspector dock.
+    /// </summary>
+    public const float LogicalWidth = 428f;
+
+    /// <summary>
+    /// Logical height of the inspector dock when the Stats &amp; Vitals drawer is collapsed (<c>38 + 6 + 204</c>).
+    /// </summary>
+    public const float LogicalHeight = 248f;
+
+    /// <summary>
+    /// Logical height of the parchment header card.
+    /// </summary>
+    const float HeadHeight = 38f;
+
+    /// <summary>
+    /// Logical height of the rust body plate.
+    /// </summary>
+    const float BodyHeight = 204f;
+
+    /// <summary>
+    /// Logical width of the left stats column inside the body.
+    /// </summary>
+    internal const float LeftColumnWidth = 192f;
+
+    /// <summary>
+    /// Exact normalized (top, height) spans of the 9 transparent bar holes inside the cropped <c>272x240</c> rib-cage texture
+    /// (measured directly from <c>Kenshi_HealthPanelTopSkin</c> in <c>Kenshi_UI.png</c>).
+    /// </summary>
+    static readonly (float Top, float Height)[] RibHoles =
+    [
+        (6f / 240f, 19f / 240f),
+        (33f / 240f, 16f / 240f),
+        (60f / 240f, 18f / 240f),
+        (86f / 240f, 16f / 240f),
+        (112f / 240f, 19f / 240f),
+        (138f / 240f, 18f / 240f),
+        (164f / 240f, 19f / 240f),
+        (190f / 240f, 18f / 240f),
+        (218f / 240f, 16f / 240f),
+    ];
+
+    /// <summary>
+    /// Pooled list of medical/building bars reused every frame to avoid allocations.
+    /// </summary>
+    readonly List<PlayerInterface.MedicalRow> _medicalRows = new(12);
+
+    /// <summary>
+    /// The Building / World-Object mode, drawn instead of the character's while a building is selected.
+    /// </summary>
+    readonly BuildingInspector _building = new();
+
+    /// <summary>
+    /// Live top Y coordinate (framebuffer pixels) of the inspector stack, including open drawer or bounty badge.
+    /// </summary>
+    public float LiveTopY { get; private set; }
+
+    /// <summary>
+    /// Live screen-space bounding rectangle of the main inspector plate (header + body).
+    /// </summary>
+    public UiRect LastBounds { get; private set; }
+
+    #endregion
+
+    #region Entry Point
+
+    /// <summary>
+    /// Draws the left inspector dock for either the focused building or the lead character.
+    /// </summary>
+    public void Draw(KitCanvas canvas, PlayerInterface player, HudDockPlacement placement, float viewportW, float viewportH,
+        float baseScale, bool cleanBars, bool katanaDecor, bool statHairlines = true, Action<UiRect, bool>? drawModSections = null)
+    {
+        if (!placement.Visible) return;
+
+        var building = player.BuildingSelection.BuildingFocus();
+        var lead = building is null ? player.Lead() : null;
+        if (building is null && lead is null)
+        {
+            LastBounds = default;
+            LiveTopY = viewportH;
+            return;
+        }
+
+        float prevScale = canvas.Scale;
+        float s = baseScale * placement.Scale;
+        canvas.Scale = s;
+
+        var bounds = placement.ResolveRect(viewportW, viewportH, LogicalWidth, LogicalHeight, baseScale);
+        LastBounds = bounds;
+        LiveTopY = bounds.Y;
+        canvas.Input.RegisterHitArea(bounds);
+
+        float headH = HeadHeight * s;
+        float gap = 6f * s;
+        var headR = new UiRect(bounds.X, bounds.Y, bounds.Width, headH);
+        var bodyR = new UiRect(bounds.X, bounds.Y + headH + gap, bounds.Width, BodyHeight * s);
+
+        if (building is not null) _building.Draw(canvas, player, building, headR, bodyR, s, drawModSections);
+        else DrawCharacter(canvas, player, lead!, headR, bodyR, s, viewportH, cleanBars, katanaDecor, statHairlines, drawModSections);
+
+        canvas.Scale = prevScale;
+    }
+
+    #endregion
+
+    #region Character Mode
+
+    /// <summary>
+    /// Draws the lead character's header, body and Stats &amp; Vitals drawer.
+    /// </summary>
+    void DrawCharacter(KitCanvas canvas, PlayerInterface player, CharacterSnapshot lead, UiRect headR, UiRect bodyR, float s, float viewportH,
+        bool cleanBars, bool katanaDecor, bool statHairlines, Action<UiRect, bool>? drawModSections)
+    {
+        float fullDrawerH = 114f * s;
+        bool dropDown = headR.Y < fullDrawerH + 20f * s && (viewportH - (bodyR.Y + bodyR.Height)) > headR.Y;
+
+        DrawCharacterExtras(canvas, player, lead, headR, bodyR, s, dropDown);
+        DrawCharacterInspector(canvas, player, lead, headR, bodyR, s, cleanBars, katanaDecor, statHairlines, dropDown, drawModSections);
+    }
+
+    /// <summary>
+    /// Draws the optional floating Bounty/Status badge and expandable Stats &amp; Vitals drawer,
+    /// opening upward above the parchment header or dropping downward below the body when near the top edge.
+    /// </summary>
+    void DrawCharacterExtras(KitCanvas canvas, PlayerInterface player, CharacterSnapshot lead, UiRect headR, UiRect bodyR, float s, bool dropDown)
+    {
+        float topCursorY = headR.Y;
+        float bottomCursorY = bodyR.Y + bodyR.Height;
+
+        float drawerOpen = canvas.Motion.Approach(KitMotion.Id(0x101u), player.InfoExpanded ? 1f : 0f, KitMotion.DrawerTau);
+        if (drawerOpen > 0.02f && lead.Hud?.Extended is { } ext)
+        {
+            float drawerH = 114f * s * drawerOpen;
+            float drawerY = dropDown ? bottomCursorY + 6f * s : topCursorY - drawerH - 14f * s;
+            var drawerR = new UiRect(headR.X, drawerY, headR.Width, drawerH);
+            canvas.Input.RegisterHitArea(drawerR);
+            canvas.Plate(drawerR, tileOffset: new Vector2(-120f, -140f));
+
+            if (drawerOpen > 0.45f) DrawVitalsDrawerContent(canvas, player, lead, ext, drawerR, s);
+            if (dropDown) bottomCursorY = drawerR.Y + drawerR.Height;
+            else topCursorY = drawerR.Y;
+        }
+
+        if (player.HudPanels.StatusPanelLine(lead) is { } statusLine)
+        {
+            float badgeH = 26f * s;
+            bool badgeBelow = dropDown && topCursorY < badgeH + 10f * s;
+            float badgeY = badgeBelow ? bottomCursorY + 6f * s : topCursorY - badgeH - 6f * s;
+            var badgeR = new UiRect(headR.X, badgeY, headR.Width, badgeH);
+            canvas.Input.RegisterHitArea(badgeR);
+            canvas.Plate(badgeR, radius: 5f, dropShadow: true);
+            canvas.KeyValueRow(new UiRect(badgeR.X + 12f * s, badgeR.Y, badgeR.Width - 24f * s, badgeR.Height),
+                statusLine.Label, statusLine.Value, canvas.Tokens.BadBright, 12f, BadgeTooltip(player, lead, statusLine));
+            if (!badgeBelow) topCursorY = badgeR.Y;
+        }
+
+        LiveTopY = topCursorY;
+    }
+
+    /// <summary>
+    /// The badge's tooltip: the classic bounty panel's rows (each faction's bounty and crimes, or the status and slave rows) or a code mod's own status
+    /// tooltip, else the line's own.
+    /// </summary>
+    static string? BadgeTooltip(PlayerInterface player, CharacterSnapshot lead, PlayerInterface.HudLine statusLine)
+    {
+        var rows = player.TooltipRuntime.BountyPanelRows(lead);
+        string? text = statusLine.Tooltip ?? (rows is null ? player.ModOwnStatus(lead)?.Tooltip : null);
+
+        return FormatTooltip(text, rows);
+    }
+
+    /// <summary>
+    /// Draws the expandable <c>Stats &amp; Vitals</c> (<c>xp-popout</c>) content: 4 XP rate bars + 3-column vitals strip.
+    /// </summary>
+    void DrawVitalsDrawerContent(KitCanvas canvas, PlayerInterface player, CharacterSnapshot lead, ExtendedStats ext, UiRect r, float s)
+    {
+        float padX = 14f * s;
+        float y = r.Y + 9f * s;
+        float innerW = r.Width - padX * 2f;
+
+        var headRow = new UiRect(r.X + padX, y, innerW, 15f * s);
+        canvas.Renderer.DrawText(Loc.Tr("Stats & Vitals"), headRow.X, headRow.Y, 12f * s, canvas.Tokens.BrassLight, 0.8f * s, uppercase: true);
+        y += 19f * s;
+
+        var extLines = HudPanels.ExtendedLines(lead, player.SpeedUnit);
+        string? ExtTip(int idx) => idx < extLines.Length ? FormatTooltip(extLines[idx].Tooltip, extLines[idx].TooltipRows) : null;
+
+        // 2x2 XP rate progress bars
+        float colGap = 18f * s;
+        float colW = (innerW - colGap) * 0.5f;
+        float cellH = 22f * s;
+        DrawXpCell(canvas, KitMotion.Id(0x110u, 0), new UiRect(r.X + padX, y, colW, cellH),
+            Loc.Tr("Athletics XP"), $"{(int)(ext.AthleticsXp * 100)}%", ext.AthleticsXp, s, ExtTip(0));
+        DrawXpCell(canvas, KitMotion.Id(0x110u, 1), new UiRect(r.X + padX + colW + colGap, y, colW, cellH),
+            Loc.Tr("Strength XP"), $"{(int)(ext.StrengthXp * 100)}%", ext.StrengthXp, s, ExtTip(1));
+        y += cellH + 5f * s;
+
+        DrawXpCell(canvas, KitMotion.Id(0x110u, 2), new UiRect(r.X + padX, y, colW, cellH),
+            Loc.Tr("Toughness XP"), $"{(int)MathF.Round(ext.ToughnessXp)}x", Math.Clamp(ext.ToughnessXp / 4f, 0f, 1f), s, ExtTip(2));
+        float skillXp = lead.Hud?.Skill is { } curSkill ? Math.Clamp(curSkill.Value - MathF.Floor(curSkill.Value), 0f, 1f) : 0f;
+        string skillName = lead.Hud?.Skill is { } sk ? HudPanels.WithoutColon(HudPanels.SkillLabel(sk)) : Loc.Tr("Combat XP");
+        string skillVal = lead.Hud?.Skill is { } sk2 ? $"{(int)sk2.Value}" : "-";
+        DrawXpCell(canvas, KitMotion.Id(0x110u, 3), new UiRect(r.X + padX + colW + colGap, y, colW, cellH),
+            skillName, skillVal, skillXp, s);
+        y += cellH + 7f * s;
+
+        // 3-column vitals strip
+        float runDisplay = ConvertSpeed(ext.RunSpeed, player.SpeedUnit);
+        string unitLbl = player.SpeedUnit == SpeedUnit.Kmh ? "km/h" : "mph";
+        canvas.Rule(r.X + padX, y, innerW, soft: true);
+        y += 5f * s;
+        float vColW = (innerW - 20f * s) / 3f;
+        float vH = 16f * s;
+        canvas.KeyValueRow(new UiRect(r.X + padX, y, vColW, vH), Loc.Tr("KO"), $"{(int)MathF.Round(ext.KoPoint)}", fontSize: 12f, tooltip: ExtTip(3));
+        canvas.KeyValueRow(new UiRect(r.X + padX + vColW + 10f * s, y, vColW, vH),
+            Loc.Tr("Hunger"), $"{(int)(ext.HungerRate * 100)}%", fontSize: 12f, tooltip: ExtTip(5));
+        canvas.KeyValueRow(new UiRect(r.X + padX + (vColW + 10f * s) * 2f, y, vColW, vH),
+            Loc.Tr("Speed"), $"{(int)MathF.Round(runDisplay)} {unitLbl}", fontSize: 12f, tooltip: ExtTip(4));
+    }
+
+    /// <summary>
+    /// Draws a single XP rate cell with slim 5px Kenshi progress bar.
+    /// </summary>
+    static void DrawXpCell(KitCanvas canvas, ulong id, UiRect r, string label, string value, float frac, float s, string? tooltip = null)
+    {
+        var topR = new UiRect(r.X, r.Y, r.Width, 14f * s);
+        canvas.KeyValueRow(topR, label, value, fontSize: 12f, tooltip: tooltip);
+        var barR = new UiRect(r.X, r.Y + 15f * s, r.Width, 5f * s);
+        canvas.ProgressBar(id, barR, frac);
+    }
+
+    /// <summary>
+    /// Draws the character parchment header (with optional katana ornament) and unified rust body.
+    /// </summary>
+    void DrawCharacterInspector(KitCanvas canvas, PlayerInterface player, CharacterSnapshot lead,
+        UiRect headR, UiRect bodyR, float s, bool cleanBars, bool katanaDecor, bool statHairlines, bool dropDown,
+        Action<UiRect, bool>? drawModSections)
+    {
+        var (healthText, healthCol, healthTip) = lead.Body is not null
+            ? HudPanels.HealthWord(lead, player.FixDyingLabel)
+            : ("", null, "");
+        bool isBadHealth = healthCol == PlayerInterface.BadColour;
+
+        DrawHeaderCard(canvas, headR, s, player.ShownName(lead, ShownPlace.Panel), player.ShownFactionName(lead.Faction),
+            healthText, isBadHealth, healthTip, katanaDecor);
+
+        // Unified rust body plate
+        canvas.Plate(bodyR, tileOffset: new Vector2(-280f, -270f));
+
+        float leftW = LeftColumnWidth * s;
+        var leftR = new UiRect(bodyR.X, bodyR.Y, leftW, bodyR.Height);
+        var rightR = new UiRect(bodyR.X + leftW, bodyR.Y, bodyR.Width - leftW, bodyR.Height);
+
+        // Vertical column divider
+        canvas.Renderer.Rect(new UiRect(bodyR.X + leftW, bodyR.Y + 1f, 1f, bodyR.Height - 2f), canvas.Tokens.PlateRim);
+
+        DrawCharacterLeftColumn(canvas, player, lead, leftR, s, statHairlines, dropDown, drawModSections);
+        DrawCharacterMedicalColumn(canvas, player, lead, rightR, s, cleanBars);
+    }
+
+    /// <summary>
+    /// Draws the 192px left column: State/Goal/Encumbrance/Skill, 1px rule, 6 two-lane stat rows with optional 2px XP hairlines,
+    /// and the bottom speed / Advanced stats toggle button.
+    /// </summary>
+    void DrawCharacterLeftColumn(KitCanvas canvas, PlayerInterface player, CharacterSnapshot lead, UiRect r, float s,
+        bool statHairlines, bool dropDown, Action<UiRect, bool>? drawModSections)
+    {
+        float padX = 12f * s;
+        float x = r.X + padX;
+        float w = r.Width - padX * 2f;
+        float y = r.Y + 6f * s;
+
+        var stateLines = HudPanels.StateLines(lead, player.SpeedUnit);
+        float kvH = 15f * s;
+        int stateCount = Math.Min(stateLines.Length, 4);
+        for (int i = 0; i < stateCount; i++)
+        {
+            var line = stateLines[i];
+            var col = ResolveLineColour(line.ValueColour, canvas.Tokens);
+            canvas.KeyValueRow(new UiRect(x, y, w, kvH), HudPanels.WithoutColon(line.Label), line.Value, col, 12.5f,
+                FormatTooltip(line.Tooltip, line.TooltipRows));
+            y += kvH;
+        }
+
+        y += 2f * s;
+        canvas.Rule(x, y, w);
+        y += 3f * s;
+
+        // 6 combat/skill rows with two-lane delta alignment (+N / -N, no parens) + optional 2px XP hairline
+        var stats = lead.Hud?.Stats;
+        bool hasAnyDelta = false;
+        if (stats is not null)
+        {
+            for (int i = 0; i < stats.Count; i++)
+            {
+                if (StatRow(lead, stats[i]).Delta != 0)
+                {
+                    hasAnyDelta = true;
+                    break;
+                }
+            }
+        }
+
+        float btnH = 23f * s;
+        float btnTopMargin = statHairlines ? 5f * s : 6f * s;
+        float bottomY = r.Y + r.Height - (statHairlines ? 4f : 5f) * s - btnH;
+        float statsAvailH = MathF.Max(16f, bottomY - y - btnTopMargin);
+        var modLines = player.ModCharacterLines(lead);
+        int statCount = stats?.Count ?? 0;
+        int totalRows = statCount + modLines.Count;
+        float rowGap = statHairlines ? 2f * s : 1f * s;
+        float rowDrawH = (statHairlines ? 15f : 15.5f) * s;
+        float rowStep = rowDrawH + rowGap;
+        float contentH = totalRows > 0 ? totalRows * rowDrawH + (totalRows - 1) * rowGap : 0f;
+
+        var statsArea = new UiRect(x, y, w, statsAvailH);
+        ulong statsScrollId = KitMotion.Id(0x120u);
+        float scroll = canvas.Input.Scroll(statsScrollId, statsArea, contentH, barPadY: 2f * s, barHitW: 12f * s);
+        canvas.Renderer.PushClip(statsArea);
+
+        float rowY = y - scroll;
+        for (int i = 0; i < statCount; i++)
+        {
+            var st = stats![i];
+            var (baseStr, delta, xpFrac) = StatRow(lead, st);
+            string? deltaStr = delta > 0 ? $"+{delta}" : delta < 0 ? $"{delta}" : null;
+            canvas.TwoLaneStatRow(new UiRect(x, rowY, w, rowDrawH), HudPanels.WithoutColon(Loc.Tr(st.Label)), baseStr,
+                deltaStr, delta > 0, hasAnyDelta, xpFrac, FormatTooltip(null, st.Tip), statHairlines);
+            rowY += rowStep;
+        }
+
+        for (int i = 0; i < modLines.Count; i++)
+        {
+            var ml = modLines[i];
+            canvas.KeyValueRow(new UiRect(x, rowY, w, rowDrawH), ml.Label, ml.Value ?? "", fontSize: 12f, tooltip: ml.Tooltip);
+            rowY += rowStep;
+        }
+
+        drawModSections?.Invoke(new UiRect(x, rowY, w, MathF.Max(0f, statsArea.Y + statsArea.Height - rowY)), false);
+        canvas.Renderer.PopClip();
+        canvas.Scrollbar(statsScrollId, statsArea, contentH, insetRight: 1f, padY: 2f);
+
+        DrawAdvancedStatsButton(canvas, player, lead, new UiRect(x, bottomY, w, btnH), s, dropDown);
+    }
+
+    /// <summary>
+    /// A stat row's left number, change and XP fraction: for a line with a stat the trained level and its change to the effective value, read as
+    /// the stats window reads them (<see cref="MeitouStatsWindow.ReadStat"/>), so the two show the same numbers; a line without a stat its unhurt
+    /// value and change; a word line its word alone.
+    /// </summary>
+    static (string Base, int Delta, float XpFrac) StatRow(CharacterSnapshot lead, HudStatLine line)
+    {
+        if (line.Text is { } word) return (word, 0, 0f);
+        if (line.Stat is not { } stat)
+            return (((int)line.Base).ToString(CultureInfo.InvariantCulture), (int)line.Value - (int)line.Base, line.Base - MathF.Floor(line.Base));
+
+        var (_, baseInt, delta, xpFrac, _) = MeitouStatsWindow.ReadStat(lead, stat);
+        return (baseInt.ToString(CultureInfo.InvariantCulture), delta, xpFrac);
+    }
+
+    /// <summary>
+    /// Draws the bottom speed / Advanced stats toggle button with a left-aligned speed readout,
+    /// centered "Advanced stats" label, and the right-aligned vanilla expand icon.
+    /// </summary>
+    static void DrawAdvancedStatsButton(KitCanvas canvas, PlayerInterface player, CharacterSnapshot lead, UiRect btnR, float s, bool dropDown)
+    {
+        var (clicked, hovered, pressed, drawR, textCol) = canvas.ForgedButtonFrame(
+            KitMotion.Id(0x130u), btnR, selected: player.InfoExpanded, tooltip: Loc.Tr("Toggle Stats & Vitals drawer"));
+
+        float spd = lead.Hud?.Extended is { } ext ? ConvertSpeed(ext.RunSpeed, player.SpeedUnit) : 0f;
+        string unit = player.SpeedUnit == SpeedUnit.Kmh ? "km/h" : "mph";
+        string speedText = string.Format(CultureInfo.InvariantCulture, "{0} {1}", (int)MathF.Round(spd), unit);
+
+        float fontPx = 10.5f * s;
+        float marginX = 7f * s;
+        float textY = drawR.Y + (drawR.Height - canvas.Renderer.LineHeight(fontPx)) * 0.5f;
+
+        float speedX = drawR.X + marginX;
+        float speedW = canvas.Renderer.MeasureText(speedText, fontPx);
+        canvas.Renderer.DrawText(speedText, speedX, textY, fontPx, textCol);
+
+        float iconH = 15f * s;
+        float iconW = iconH * (37f / 36f);
+        float iconX = drawR.X + drawR.Width - marginX - iconW;
+        float iconY = drawR.Y + (drawR.Height - iconH) * 0.5f;
+        var iconR = new UiRect(iconX, iconY, iconW, iconH);
+
+        bool pointDown = dropDown ? !player.InfoExpanded : player.InfoExpanded;
+        var atlas = canvas.Renderer.Atlas;
+        var iconRegion = pointDown
+            ? (pressed ? atlas.ExpandDownPressed : hovered ? atlas.ExpandDownHover : atlas.ExpandDownNormal)
+            : (pressed ? atlas.ExpandUpPressed : hovered ? atlas.ExpandUpHover : atlas.ExpandUpNormal);
+
+        if (atlas.HasAtlas && iconRegion.Valid)
+            canvas.Renderer.Sprite(iconRegion, iconR, Vector4.One);
+        else
+            canvas.DrawCenteredText(pointDown ? "v" : "^", iconR, fontPx, textCol);
+
+        float labelAreaX = speedX + speedW + 6f * s;
+        float labelAreaW = MathF.Max(10f, iconX - 4f * s - labelAreaX);
+        string label = canvas.Renderer.FitText(Loc.Tr("Advanced stats"), labelAreaW, fontPx);
+        float labelW = canvas.Renderer.MeasureText(label, fontPx);
+        float labelX = labelAreaX + (labelAreaW - labelW) * 0.5f;
+        canvas.Renderer.DrawText(label, labelX, textY, fontPx, textCol);
+
+        if (clicked) player.ToggleInfoPanel();
+    }
+
+    /// <summary>
+    /// Draws the 236px right medical column in either Rib Cage or Clean Bars style, wheel-scrollable when >9 rows.
+    /// </summary>
+    void DrawCharacterMedicalColumn(KitCanvas canvas, PlayerInterface player, CharacterSnapshot lead, UiRect r, float s, bool cleanBars)
+    {
+        _medicalRows.Clear();
+        if (lead.Body is { } body) player.HudPanels.AddCharacterRows(_medicalRows, lead, body);
+        if (_medicalRows.Count == 0) return;
+
+        bool useRibCage = !cleanBars && _medicalRows.Count <= 9 && canvas.Renderer.Atlas.RibCage is not null;
+
+        if (useRibCage)
+        {
+            float ribPadLeft = 6f * s, ribPadRight = 14f * s, ribPadY = 5f * s;
+            float ribValW = 34f * s;
+            var ribR = new UiRect(r.X + ribPadLeft, r.Y + ribPadY, r.Width - ribPadLeft - ribPadRight - ribValW - 4f * s, r.Height - ribPadY * 2f);
+            float ribTrackX = ribR.X + ribR.Width * (16f / 285f);
+            float ribTrackW = ribR.Width * (258f / 285f);
+            float ribValX = ribR.X + ribR.Width + 4f * s;
+
+            for (int i = 0; i < _medicalRows.Count && i < RibHoles.Length; i++)
+            {
+                var row = _medicalRows[i];
+                var (topF, hF) = RibHoles[i];
+                float ry = ribR.Y + topF * ribR.Height - 1f;
+                float rh = hF * ribR.Height + 2f;
+                var trackR = new UiRect(ribTrackX, ry, ribTrackW, rh);
+                var valR = new UiRect(ribValX, ry, ribValW, rh);
+                canvas.MedicalBar(KitMotion.Id(0x140u, i), trackR, valR, ToSpec(row), cleanStyle: false, drawText: false);
+            }
+
+            if (canvas.Renderer.Atlas.RibCage is { } ribTex)
+                canvas.Renderer.Texture(ribTex, ribR, new Vector4(0f, 0f, 1f, 1f), Vector4.One);
+
+            for (int i = 0; i < _medicalRows.Count && i < RibHoles.Length; i++)
+            {
+                var row = _medicalRows[i];
+                var (topF, hF) = RibHoles[i];
+                float ry = ribR.Y + topF * ribR.Height;
+                float rh = hF * ribR.Height;
+                var trackR = new UiRect(ribTrackX, ry, ribTrackW, rh);
+                var valR = new UiRect(ribValX, ry, ribValW, rh);
+                var spec = ToSpec(row);
+                canvas.MedicalBarText(trackR, valR, spec, spec.LifeFrac, cleanStyle: false);
+            }
+            return;
+        }
+
+        // Clean Bars mode (or >9 rows scrollable)
+        float padLeft = 12f * s, padRight = 14f * s, padY = 9f * s;
+        var listR = new UiRect(r.X + padLeft, r.Y + padY, r.Width - padLeft - padRight, r.Height - padY * 2f);
+        float rowH = 17f * s;
+        float gap = _medicalRows.Count <= 9 ? (listR.Height - _medicalRows.Count * rowH) / Math.Max(1, _medicalRows.Count - 1) : 3f * s;
+        float contentH = _medicalRows.Count * (rowH + MathF.Max(gap, 3f * s));
+        ulong medScrollId = KitMotion.Id(0x145u);
+        float scroll = canvas.Input.Scroll(medScrollId, listR, contentH, barPadY: 2f * s, barHitW: 12f * s);
+
+        canvas.Renderer.PushClip(listR);
+        float curY = listR.Y - scroll;
+        float valW = 34f * s;
+        float trackW = listR.Width - valW - 8f * s;
+        for (int i = 0; i < _medicalRows.Count; i++)
+        {
+            var row = _medicalRows[i];
+            var trackR = new UiRect(listR.X, curY, trackW, rowH);
+            var valR = new UiRect(listR.X + trackW + 8f * s, curY, valW, rowH);
+            canvas.MedicalBar(KitMotion.Id(0x140u, i), trackR, valR, ToSpec(row), cleanStyle: true);
+            curY += rowH + MathF.Max(gap, 3f * s);
+        }
+
+        canvas.Renderer.PopClip();
+        canvas.Scrollbar(medScrollId, listR, contentH, insetRight: 1f, padY: 2f);
+    }
+
+    #endregion
+
+    #region Helpers
+
+    /// <summary>
+    /// Draws the inspector parchment header card (optional katana ornament, name, owner/faction subtitle, and right-aligned status text with tooltip),
+    /// shared between character mode and building mode.
+    /// </summary>
+    internal static void DrawHeaderCard(KitCanvas canvas, UiRect headR, float s, string titleText, string? subtitle,
+        string statusText, bool statusBad, string? statusTooltip, bool katanaDecor = false)
+    {
+        canvas.PaperCard(headR);
+        if (katanaDecor && canvas.Renderer.Atlas.Katana is { } katanaTex)
+        {
+            float kh = 18f * s;
+            float kw = kh * canvas.Renderer.Atlas.KatanaAspect;
+            var katanaR = new UiRect(headR.X + 18f * s, headR.Y - kh + 2f * s, kw, kh);
+            canvas.Renderer.Texture(katanaTex, katanaR, new Vector4(0f, 0f, 1f, 1f), Vector4.One);
+        }
+
+        float statusW = string.IsNullOrEmpty(statusText) ? 0f : canvas.Renderer.MeasureText(statusText, 13f * s);
+        float padX = 14f * s;
+        float nameMaxW = headR.Width - padX * 2f - statusW - 10f * s;
+        string name = canvas.Renderer.FitText(titleText, nameMaxW, 16f * s);
+        float nameW = canvas.Renderer.DrawText(name, headR.X + padX, headR.Y + (headR.Height - canvas.Renderer.LineHeight(16f * s)) * 0.5f,
+            16f * s, canvas.Tokens.Secondary);
+
+        if (!string.IsNullOrEmpty(subtitle))
+        {
+            float subMaxW = nameMaxW - nameW - 8f * s;
+            if (subMaxW > 24f * s)
+            {
+                string fittedSub = canvas.Renderer.FitText(subtitle, subMaxW, 13f * s);
+                canvas.Renderer.DrawText(fittedSub, headR.X + padX + nameW + 8f * s,
+                    headR.Y + (headR.Height - canvas.Renderer.LineHeight(13f * s)) * 0.5f + 1f * s,
+                    13f * s, canvas.Tokens.Title);
+            }
+        }
+
+        if (statusW > 0f)
+        {
+            var statusR = new UiRect(headR.X + headR.Width - padX - statusW, headR.Y, statusW, headR.Height);
+            canvas.DrawRightText(statusText, statusR, 13f * s, statusBad ? canvas.Tokens.Bad : canvas.Tokens.Title);
+            if (!canvas.Input.BlockedByWindow && !string.IsNullOrEmpty(statusTooltip)
+                && statusR.Contains(canvas.Input.Pointer.X, canvas.Input.Pointer.Y))
+            {
+                canvas.Input.HoveredTooltip = statusTooltip;
+                canvas.Input.HoveredRect = statusR;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Maps a <see cref="PlayerInterface.HudLine"/> colour string onto theme tokens, preserving custom hex colours such as richness gradients.
+    /// </summary>
+    internal static Vector4 ResolveLineColour(string? colour, UiTokens tokens)
+    {
+        if (string.IsNullOrEmpty(colour) || colour == PlayerInterface.MainColour) return tokens.PaperLight;
+        if (colour == PlayerInterface.BadColour || colour == PlayerInterface.BadBrightColour) return tokens.BadBright;
+        if (colour == PlayerInterface.GoodColour) return tokens.Good;
+        if (colour == PlayerInterface.TitleColour) return tokens.BrassLight;
+        return UiTokens.ParseHex(colour, tokens.PaperLight);
+    }
+
+    /// <summary>
+    /// Converts a <see cref="PlayerInterface.MedicalRow"/> into a <see cref="MedicalBarSpec"/>.
+    /// </summary>
+    internal static MedicalBarSpec ToSpec(PlayerInterface.MedicalRow row)
+    {
+        float wearCap = row.Red > 0.001f ? Math.Clamp(1f - row.Red, 0f, 1f) : 0f;
+        string rate = row.Arrows.Trim();
+        bool badRate = rate.Contains('<') || rate.Contains('!');
+        return new MedicalBarSpec(
+            Label: row.Robot ? $"{row.Name} [R]" : row.Name,
+            ValueText: row.Value,
+            LifeFrac: Math.Clamp(row.Green, 0f, 1f),
+            HealedFrac: Math.Clamp(row.Yellow, 0f, 1f),
+            HurtFrac: Math.Clamp(row.Red, 0f, 1f),
+            StunFrac: 0f,
+            SplintFrac: Math.Clamp(row.White, 0f, 1f),
+            WearCapFrac: wearCap,
+            IsRobot: row.Robot,
+            IsCrushed: row.Crushed,
+            RateText: rate,
+            RateBad: badRate,
+            Tooltip: row.Tooltip);
+    }
+
+    /// <summary>
+    /// Converts simulation run speed to player-chosen units (<c>mph</c> or <c>km/h</c>).
+    /// </summary>
+    static float ConvertSpeed(float raw, SpeedUnit unit) => raw * (unit == SpeedUnit.Kmh ? 0.36f : 0.22369362f);
+
+    /// <summary>
+    /// Formats a plain tooltip or structured key-value tooltip rows into a newline/tab string for <see cref="TooltipRuntime"/>.
+    /// </summary>
+    internal static string? FormatTooltip(string? text, IReadOnlyList<(string Key, string Value)>? rows)
+    {
+        if (rows is { Count: > 0 })
+        {
+            var sb = new System.Text.StringBuilder();
+            if (!string.IsNullOrEmpty(text)) sb.Append(text).Append('\n');
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (i > 0) sb.Append('\n');
+                sb.Append(rows[i].Key);
+                if (!string.IsNullOrEmpty(rows[i].Value)) sb.Append('\t').Append(rows[i].Value);
+            }
+
+            return sb.ToString();
+        }
+
+        return string.IsNullOrEmpty(text) ? null : text;
+    }
+
+    #endregion
+}

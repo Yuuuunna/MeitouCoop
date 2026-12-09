@@ -611,9 +611,6 @@ msgstr "Les personnages ayant le travail de médecin soigneront aussi les person
 msgid "Characters with the medic job will heal any downed character, enemies included"
 msgstr "Les personnages ayant la tâche de médecin soignent tout personnage à terre, ennemis compris"
 
-msgid "Charge:"
-msgstr "Charge :"
-
 msgid "Chase"
 msgstr "Poursuivre"
 
@@ -1259,6 +1256,24 @@ msgstr "Heure du jeu"
 
 msgid "Gear sway"
 msgstr "Balancement de l'équipement"
+
+msgid "Big head mode"
+msgstr "Mode grosse tête"
+
+msgid "big heads"
+msgstr "grosses têtes"
+
+msgid "classic arcade big-head mode: enlarges every character's head (humans, custom races and animals), along with jaws, hair, beards, helmets and head-attached gear, around the neck-head joint (drawing only; off by default)"
+msgstr "mode grosse tête arcade classique : agrandit la tête de chaque personnage (humains, races personnalisées et animaux), avec mâchoire, cheveux, barbe, casques et accessoires de tête, autour de l'articulation du cou (visuel uniquement ; désactivé par défaut)"
+
+msgid "Bobblehead wobble"
+msgstr "Oscillation bobblehead"
+
+msgid "spring wobble"
+msgstr "ressort oscillant"
+
+msgid "optional spring-damper wobble for Big head mode: heads bobble in response to movement, turns and combat, stepped in game time and paused cleanly with the game (drawing only; off by default)"
+msgstr "oscillation à ressort optionnelle pour le mode grosse tête : les têtes ballottent selon les déplacements, les rotations et le combat, calculée en temps de jeu et figée en pause (visuel uniquement ; désactivé par défaut)"
 
 msgid "German"
 msgstr "Allemand"
@@ -2421,9 +2436,6 @@ msgstr "Détoure et teinte le personnage sous le curseur, dans la couleur de ce 
 msgid "Outline and tint the selected building, and the building under the cursor in the colour of what a right click would do, like a character under the cursor, except while its interior is shown."
 msgstr "Détoure et teinte le bâtiment sélectionné, et le bâtiment sous le curseur dans la couleur de ce que ferait un clic droit, comme un personnage sous le curseur, sauf quand son intérieur est affiché."
 
-msgid "Output:"
-msgstr "Production :"
-
 msgid "Overlaymaps"
 msgstr "Cartes superposées"
 
@@ -3447,9 +3459,6 @@ msgstr "Cette version de Meitou n'inclut pas Metal ; choisissez Vulkan ou instal
 
 msgid "This Meitou version has no Metal renderer and no Vulkan loader; install a newer version or MoltenVK."
 msgstr "Cette version de Meitou n'a ni moteur Metal ni chargeur Vulkan ; installez une version plus récente ou MoltenVK."
-
-msgid "This machine is switched Off"
-msgstr "Cette machine est éteinte"
 
 msgid "This save file is currently in use and cannot be deleted"
 msgstr "Ce fichier de sauvegarde est en cours d'utilisation et ne peut pas être supprimé"
@@ -4790,8 +4799,8 @@ msgstr "plage du jeu"
 msgid "follows the shade"
 msgstr "suit l'ombre"
 
-msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.7 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
-msgstr "l'exposition du jeu ne suit la luminosité de l'image que jusqu'à un minimum de jour, si bien qu'un canyon ou une rue à l'ombre d'une falaise reste sombre à midi ; Meitou la laisse s'adapter de jour jusqu'à mi-chemin entre les minimums de jour et de nuit du jeu (jusqu'à 1,7 fois plus clair dans l'ombre profonde) ; les nuits, les vues ouvertes ensoleillées et les pièces restent comme avant (docs/render-post.md \"Adaptive exposure\")"
+msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.2 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
+msgstr "l'exposition du jeu ne suit la luminosité de l'image que jusqu'à un minimum de jour, si bien qu'un canyon ou une rue à l'ombre d'une falaise reste sombre à midi ; Meitou la laisse s'adapter de jour jusqu'à mi-chemin entre les minimums de jour et de nuit du jeu (jusqu'à 1,2 fois plus clair dans l'ombre profonde) ; les nuits, les vues ouvertes ensoleillées et les pièces restent comme avant (docs/render-post.md \"Adaptive exposure\")"
 
 msgid "Brighten the picture in deep shade by day, such as a canyon at noon; nights and sunny views stay as they are."
 msgstr "Éclaircit l'image de jour dans l'ombre profonde, comme un canyon à midi ; les nuits et les vues ensoleillées ne changent pas."
@@ -5635,12 +5644,6 @@ msgid "Submitted {1} sessions."
 msgstr "{1} sessions envoyées."
 
 #. machine-translated
-msgid "Apply to server"
-msgstr "Appliquer au serveur"
-
-msgid "Saved"
-msgstr "Enregistré"
-
 msgid "Submission failed."
 msgstr "Échec de l’envoi."
 
@@ -5809,9 +5812,1411 @@ msgstr "Préféré"
 msgid "Important"
 msgstr "Important"
 
+msgid "Take off Shackles"
+msgstr "Retirer les fers"
+
 #. machine-translated
+msgid "High Altitude Clouds"
+msgstr "Nuages d'altitude"
+
+#. machine-translated
+msgid "altocumulus and cirrus"
+msgstr "altocumulus et cirrus"
+
+#. machine-translated
+msgid "the game's sky has only its one low cloud layer; Meitou can add altocumulus 10 km up and faint cirrus 26 km up that drift and change shape over time, bend down to a real horizon, glow at sunset after the land is dark and hide the stars at night; the lower clouds pass in front of them (Vulkan; docs/render-clouds.md \"High clouds\")"
+msgstr "le ciel du jeu n'a que sa seule couche de nuages bas ; Meitou peut ajouter des altocumulus à 10 km et de fins cirrus à 26 km d'altitude qui dérivent et changent de forme au fil du temps, s'incurvent vers un véritable horizon, rougeoient au coucher du soleil quand le sol est déjà sombre et cachent les étoiles la nuit ; les nuages plus bas passent devant (Vulkan ; docs/render-clouds.md \"High clouds\")"
+
+#. machine-translated
+msgid "Adds high altitude clouds to the skybox. From ImpulseSpecifix's Dynamic Skies."
+msgstr "Ajoute des nuages d'altitude à la skybox. Issu de Dynamic Skies d'ImpulseSpecifix."
+
+#. machine-translated
+msgid "Altocumulus amount"
+msgstr "Quantité d'altocumulus"
+
+#. machine-translated
+msgid "Controls the coverage of the thicker Altocumulus clouds."
+msgstr "Règle la couverture des altocumulus, plus épais."
+
+#. machine-translated
+msgid "Altocumulus density"
+msgstr "Densité des altocumulus"
+
+#. machine-translated
+msgid "Controls the density (thickness/visibility) of the Altocumulus clouds."
+msgstr "Règle la densité (épaisseur/visibilité) des altocumulus."
+
+#. machine-translated
+msgid "Cirrus amount"
+msgstr "Quantité de cirrus"
+
+#. machine-translated
+msgid "Controls the coverage of the thinner Cirrus clouds."
+msgstr "Règle la couverture des cirrus, plus fins."
+
+#. machine-translated
+msgid "Cirrus density"
+msgstr "Densité des cirrus"
+
+#. machine-translated
+msgid "Controls the density (thickness/visibility) of the Cirrus clouds."
+msgstr "Règle la densité (épaisseur/visibilité) des cirrus."
+
+#. machine-translated
+msgid "Drop from loot"
+msgstr "Lâcher depuis le butin"
+
+#. machine-translated
+msgid "An item dragged out of a knocked-out or dead character's inventory onto the ground drops there, as a take from that character: it can be seen as theft, and a body whose meat or parts are dropped is butchered. In the game it goes back to the body."
+msgstr "Un objet glissé de l'inventaire d'un personnage inconscient ou mort vers le sol y tombe, comme pris à ce personnage : cela peut être vu comme un vol, et un corps dont la viande ou les pièces sont lâchées est dépecé. Dans le jeu, il retourne au corps."
+
+#. machine-translated
+msgid "Mod: {1}"
+msgstr "Mod : {1}"
+
+#. machine-translated
+msgid "Mods: {1}"
+msgstr "Mods : {1}"
+
+msgid "SMAA quality"
+msgstr "Qualité du SMAA"
+
+#. machine-translated
+msgid "Higher finds fainter and longer edges and costs more; Ultra also softens texture detail."
+msgstr "Plus haut trouve des bords plus faibles et plus longs et coûte plus ; Ultra adoucit aussi le détail des textures."
+
+#. machine-translated
+msgid "Native"
+msgstr "Native"
+
+#. machine-translated
+msgid "Native AA"
+msgstr "AA natif"
+
+#. machine-translated
+msgid "• Full screen at 1920×1080 render resolution, Metal, VSync & frame limit off, HDR off"
+msgstr "• Plein écran avec un rendu en 1920×1080, Metal, VSync et limite de FPS désactivés, HDR désactivé"
+
+#. machine-translated
+msgid "• Chosen quality tier (Meitou look), no upscaler or anti-aliasing"
+msgstr "• Niveau de qualité choisi (style Meitou), sans upscaler ni anticrénelage"
+
+#. machine-translated
+msgid "• No ray tracing: Low, Medium and High only"
+msgstr "• Pas de ray tracing : uniquement Bas, Moyen et Élevé"
+
+#. machine-translated
+msgid "Character texture quality"
+msgstr "Qualité des textures des personnages"
+
+#. machine-translated
+msgid "Terrain texture quality"
+msgstr "Qualité des textures du terrain"
+
+#. machine-translated
+msgid "Object & foliage texture quality"
+msgstr "Qualité des textures des objets et du feuillage"
+
+#. machine-translated
+msgid "Armour clipping"
+msgstr "Chevauchement d'armure"
+
+#. machine-translated
+msgid "Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is supplied. Applies to newly loaded or re-equipped characters."
+msgstr "Adapte les maillages d'armure uniquement masculins portés par des personnages féminins pour qu'ils ne traversent pas le corps et rentre les armures de jambes volumineuses sous les longs manteaux lorsqu'aucun maillage de chevauchement n'est fourni. S'applique aux personnages nouvellement chargés ou rééquipés."
+
+#. machine-translated
+msgid "Letterbox"
+msgstr "Bandes noires"
+
+#. machine-translated
+msgid "Letterbox aspect"
+msgstr "Format des bandes noires"
+
+#. machine-translated
+msgid "black bars"
+msgstr "bandes noires"
+
+#. machine-translated
+msgid "Frame the world between black bars at the chosen picture shape, as a cinema screen, in every camera."
+msgstr "Encadre le monde entre des bandes noires au format d'image choisi, comme un écran de cinéma, dans toutes les caméras."
+
+#. machine-translated
+msgid "the game's picture fills the screen; Meitou can frame the world between black bars at the Letterbox aspect (2.39 to 1, the cinema's widescreen, unless changed), under the interface, in every camera (docs/render-post.md \"Letterbox\")"
+msgstr "l'image du jeu remplit l'écran ; Meitou peut encadrer le monde entre des bandes noires au Format des bandes noires (2,39:1, le format large du cinéma, sauf changement), sous l'interface, dans toutes les caméras (docs/render-post.md \"Letterbox\")"
+
+#. machine-translated
+msgid "Search buildings"
+msgstr "Rechercher des bâtiments"
+
+#. machine-translated
+msgid "Categories"
+msgstr "Catégories"
+
+#. machine-translated
+msgid "Subtypes"
+msgstr "Sous-types"
+
+#. machine-translated
+msgid "I don't have any {1}."
+msgstr "Je n'ai pas de {1}."
+
+#. machine-translated
+msgid "Builders name missing materials"
+msgstr "Les bâtisseurs nomment les matériaux manquants"
+
+#. machine-translated
+msgid "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. The game always says it has no building materials, even when it carries Building Materials and the site wants something else."
+msgstr "Un bâtisseur à qui l'on ordonne de construire quelque chose sans en avoir les matériaux dit lesquels manquent, comme des plaques de fer. Le jeu dit toujours qu'il n'a pas de matériaux de construction, même quand il porte des matériaux de construction et que le chantier demande autre chose."
+
+#. machine-translated
+msgid "Shots into buildings"
+msgstr "Tirs dans les bâtiments"
+
+#. machine-translated
+msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
+msgstr "Les tourelles et les arbalétriers ne tirent pas sur quelqu'un qui se trouve dans un autre bâtiment et qu'ils ne voient pas ; un arbalétrier s'approche plutôt. Dans le jeu, les murs de nombreux bâtiments n'arrêtent les tirs qu'au ras du sol, si bien que les tourelles extérieures continuent de toucher les gens à l'intérieur à travers les murs."
+
+#. machine-translated
+msgid "Freed slaves stay free"
+msgstr "Les esclaves libérés restent libres"
+
+msgid "A slave you set free from a cage stops obeying its owner and is marked an escaped slave, so it can run off. In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it."
+msgstr "Un esclave que vous libérez d'une cage cesse d'obéir à son propriétaire et est marqué comme esclave évadé, il peut donc s'enfuir. Dans le jeu, il obéit toujours, et un esclave de ferme retourne aussitôt dans sa cage, qui se verrouille derrière lui."
+
+#. machine-translated
+msgid "Sleepers stay in bed"
+msgstr "Les dormeurs restent au lit"
+
+#. machine-translated
+msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
+msgstr "Quelqu'un qui s'est couché dort toute la nuit, même après le chargement d'une partie, sauf si un danger le réveille. Dans le jeu, un chef de ville qui a un trône se lève en pleine nuit pour s'y asseoir, et aussitôt après un chargement."
+
+#. machine-translated
+msgid "Reorder research freely"
+msgstr "Réorganiser la recherche librement"
+
+#. machine-translated
+msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
+msgstr "Vous pouvez faire glisser une recherche de la file vers un autre emplacement même si un élément de la file a besoin d'une recherche que vous n'avez pas mise en file. Une recherche ne peut toujours pas passer devant une recherche en file dont elle a besoin. Dans le jeu, une telle file ne peut pas du tout être réorganisée."
+
+#. machine-translated
+msgid "Base game, changed by: {1}"
+msgstr "Jeu de base, modifié par : {1}"
+
+#. machine-translated
+msgid "Mod: {1}, changed by: {2}"
+msgstr "Mod : {1}, modifié par : {2}"
+
+#. machine-translated
+msgid "Builders fetch all they need"
+msgstr "Les bâtisseurs prennent tout le nécessaire"
+
+#. machine-translated
+msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
+msgstr "Un bâtisseur qui va chercher des matériaux dans un stockage prend tout ce dont le bâtiment a encore besoin et qu'il a la place de porter, et le dépose en une seule fois. Dans le jeu, il en prend deux à la fois et fait l'aller-retour au stockage pour chaque paire de plaques de fer ou de récoltes."
+
+#. machine-translated
+msgid "Building window above the information panel"
+msgstr "Fenêtre du bâtiment au-dessus du panneau d'informations"
+
+#. machine-translated
+msgid "A building's window opens above the information panel while the panel is extended, and moves with it, so it does not cover the building's buttons such as Upgrade. The game always places it above the collapsed panel."
+msgstr "La fenêtre d'un bâtiment s'ouvre au-dessus du panneau d'informations quand il est déplié, et se déplace avec lui, pour ne pas masquer les boutons du bâtiment comme Améliorer. Le jeu la place toujours au-dessus du panneau replié."
+
+#. machine-translated
+msgid "One storage window at a time"
+msgstr "Une seule fenêtre de stockage à la fois"
+
+#. machine-translated
+msgid "Selecting a building while a storage or container is open beside a character's inventory closes them and shows the selected building's window alone. The game opens the selected building's window as well, so two storage windows show at once."
+msgstr "Sélectionner un bâtiment pendant qu'un stockage ou un conteneur est ouvert à côté de l'inventaire d'un personnage les ferme et affiche seule la fenêtre du bâtiment sélectionné. Le jeu ouvre aussi la fenêtre du bâtiment sélectionné, si bien que deux fenêtres de stockage s'affichent en même temps."
+
+#. machine-translated
+msgid "Graphics card"
+msgstr "Carte graphique"
+
+#. machine-translated
+msgid "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU."
+msgstr "La carte graphique sur laquelle le jeu dessine. Automatique : le type le plus rapide disponible, une carte dédiée avant celle intégrée au processeur, jamais le CPU."
+
+#. machine-translated
+msgid "Meitou is drawing on your CPU ({1}), not your graphics card, so it runs very slowly. Install or update the graphics card's driver, or choose the card under Settings, Display, Graphics card."
+msgstr "Meitou dessine avec votre CPU ({1}) et non votre carte graphique, il est donc très lent. Installez ou mettez à jour le pilote de la carte graphique, ou choisissez la carte dans Paramètres, Affichage, Carte graphique."
+
+#. machine-translated
+msgid "{1} deleted; the look is Faithful."
+msgstr "{1} supprimé ; le style est Original."
+
+#. machine-translated
+msgid "Delete {1}? Its file goes; the look goes back to {2}."
+msgstr "Supprimer {1} ? Son fichier est effacé ; le style revient à {2}."
+
+#. machine-translated
+msgid "The game as it ships, or Meitou; either with a look preset."
+msgstr "Le jeu tel qu'il est livré, ou Meitou ; l'un comme l'autre avec un préréglage de style."
+
+#. machine-translated
+msgid "Meitou look: {1}."
+msgstr "Style Meitou : {1}."
+
+#. machine-translated
+msgid "Faithful look: {1}."
+msgstr "Style Original : {1}."
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
+msgstr "Ton style tel qu'il est maintenant : {1}{2}. Ce qu'il ne règle pas reste tel que le jeu le livre."
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set keeps following Meitou."
+msgstr "Ton style tel qu'il est maintenant : {1}{2}. Ce qu'il ne règle pas continue de suivre Meitou."
+
+#. machine-translated
+msgid "Stress base"
+msgstr "Base de stress"
+
+#. machine-translated
+msgid "Camera and simulation on a large base"
+msgstr "Caméra et simulation sur une grande base"
+
+#. machine-translated
+msgid "Stress base: camera and simulation on a large base"
+msgstr "Base de stress : caméra et simulation sur une grande base"
+
+#. machine-translated
+msgid "Builders keep what they fetch"
+msgstr "Les bâtisseurs gardent ce qu’ils vont chercher"
+
+#. machine-translated
+msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
+msgstr "Un bâtisseur garde les matériaux qu’il est allé chercher tant qu’il aide à construire, même si quelqu’un d’autre a apporté les derniers, et une tâche de transport les range une fois le bâtiment terminé. Un bâtisseur sans place pour un matériau dépose d’abord des ressources au stockage si « Se débarrasser des objets » est activé. Sans cela, une tâche de transport placée avant la construction remet les matériaux en place dès qu’il les porte, encore et encore, et un bâtisseur à l’inventaire plein fait ses autres tâches jusqu’à ce qu’une place se libère."
+
+#. machine-translated
+msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
+msgstr "La mémoire vidéo devient insuffisante. Baissez la qualité des textures ou les distances d'affichage dans les Paramètres."
+
+#. machine-translated
+msgid "Low video memory warning"
+msgstr "Alerte de mémoire vidéo faible"
+
+#. machine-translated
+msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
+msgstr "L'alerte en haut à gauche quand la mémoire vidéo devient insuffisante. Désactivée, le jeu baisse toujours les distances d'affichage pour tenir, sans vous prévenir."
+
+#. machine-translated
+msgid "Carried squad mates are put down"
+msgstr "Les membres d'escouade portés sont déposés"
+
+#. machine-translated
+msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
+msgstr "Quiconque porte un membre de sa propre escouade le dépose dès qu'il a repris connaissance et peut marcher. Dans le jeu, la plupart des escouades ne le font jamais, si bien qu'un raid dont le chef s'est réveillé sur une épaule attend devant votre base sans jamais attaquer."
+
+#. machine-translated
+msgid "Kidnappers are fought"
+msgstr "Les ravisseurs sont combattus"
+
+#. machine-translated
+msgid "Your characters fight raiders or slavers carrying one of your knocked-out characters away, once they see them. In the game nobody reacts, so a raider can walk into your base and carry off a wounded character in front of everyone."
+msgstr "Tes personnages combattent les pillards ou les esclavagistes qui emportent l'un de tes personnages assommés, dès qu'ils les voient. Dans le jeu, personne ne réagit : un pillard peut entrer dans ta base et emporter un personnage blessé sous les yeux de tous."
+
+#. machine-translated
+msgid "Followers fight back"
+msgstr "Les suiveurs se défendent"
+
+#. machine-translated
+msgid "A character told to follow someone stops following and fights back when it is attacked itself. In the game it keeps following and takes the hits until the one it follows is attacked."
+msgstr "Un personnage à qui l'on a dit de suivre quelqu'un cesse de le suivre et se défend quand il est lui-même attaqué. Dans le jeu, il continue de suivre et encaisse les coups jusqu'à ce que celui qu'il suit soit attaqué."
+
+#. machine-translated
+msgid "Dying only while bleeding"
+msgstr "Mourant seulement en cas de saignement"
+
+#. machine-translated
+msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
+msgstr "Un personnage inconscient qui a perdu un membre et dont le sang est sous zéro n'est affiché Mourant que tant qu'il saigne encore. Une fois le saignement arrêté, le sang revient de lui-même, donc l'en-tête affiche plutôt la durée de l'inconscience. Le jeu affiche Mourant jusqu'à ce que le sang repasse au-dessus de zéro."
+
+#. machine-translated
+msgid "Animals eat severed limbs"
+msgstr "Les animaux mangent les membres tranchés"
+
+#. machine-translated
+msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
+msgstr "Vos animaux affamés mangent un membre tranché qui traîne près d'eux quand il n'y a pas d'autre nourriture, comme ils mangent de la viande crue. Dans le jeu, seuls les chiens d'os et les loups des ossuaires ramassent les membres, et vos autres animaux les laissent où ils sont."
+
+#. machine-translated
+msgid "Downloaded {1}"
+msgstr "Téléchargé le {1}"
+
+#. machine-translated
+msgid "Last changed {1}"
+msgstr "Modifié le {1}"
+
+#. machine-translated
+msgid "Updated on the workshop {1}"
+msgstr "Mis à jour sur le workshop le {1}"
+
+#. machine-translated
+msgid "Output device"
+msgstr "Périphérique de sortie"
+
+#. machine-translated
+msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
+msgstr "Les haut-parleurs ou le casque sur lesquels le son est joué. Automatique : la sortie par défaut du système, suivie quand elle change."
+
+#. machine-translated
+msgid "Keep each mod and its port both enabled."
+msgstr "Gardez chaque mod et son portage activés tous les deux."
+
+#. machine-translated
+msgid "Its Meitou port {1} is disabled: enable both"
+msgstr "Son portage Meitou {1} est désactivé : activez les deux"
+
+#. machine-translated
+msgid "Meitou port of {1}, which is disabled: enable both"
+msgstr "Portage Meitou de {1}, qui est désactivé : activez les deux"
+
+#. machine-translated
+msgid "Get missing ports"
+msgstr "Obtenir les portages manquants"
+
+#. machine-translated
+msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
+msgstr "S'abonner aux portages Meitou de chaque mod RE_Kenshi de la liste qui n'en a pas, ou ouvrir leurs pages"
+
+#. machine-translated
+msgid "Meitou's settings, saves and caches: {1}"
+msgstr "Réglages, sauvegardes et caches de Meitou : {1}"
+
+#. machine-translated
+msgid "Close the game first."
+msgstr "Fermez d'abord le jeu."
+
+#. machine-translated
+msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
+msgstr "Déplacer les réglages, sauvegardes, caches et versions installées de Meitou de {1} vers {2} ? Conservés, ils restent où ils sont et le nouveau dossier ne contient que ce qu'il contient déjà."
+
+#. machine-translated
+msgid "Move, delete caches ({1})"
+msgstr "Déplacer, supprimer les caches ({1})"
+
+#. machine-translated
+msgid "Moving Meitou's data…"
+msgstr "Déplacement des données de Meitou…"
+
+#. machine-translated
+msgid "Could not move Meitou's data to {1}: {2}"
+msgstr "Impossible de déplacer les données de Meitou vers {1} : {2}"
+
+#. machine-translated
+msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
+msgstr "Meitou peut garder ses réglages, sauvegardes et caches dans le dossier d'installation, {1}, au lieu de {2}. Les y déplacer ?"
+
+#. machine-translated
+msgid "Later"
+msgstr "Plus tard"
+
+#. machine-translated
+msgid "Moved to {1}; some files stayed in {2}: {3}"
+msgstr "Déplacé vers {1} ; certains fichiers sont restés dans {2} : {3}"
+
+#. machine-translated
+msgid "Builders finish free upgrades"
+msgstr "Les bâtisseurs terminent les améliorations gratuites"
+
+#. machine-translated
+msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
+msgstr "Les bâtisseurs terminent une amélioration qui ne demande pas plus de matériaux que le bâtiment n'en a déjà, comme Hybrid Stone Mine II. Dans le jeu, une telle amélioration attend des matériaux qui n'arrivent jamais et reste donc inachevée."
+
+msgid "Resolution"
+msgstr "Résolution"
+
+#. machine-translated
+msgid "Exclusive"
+msgstr "Exclusif"
+
+#. machine-translated
+msgid "Exclusive full screen"
+msgstr "Plein écran exclusif"
+
+#. machine-translated
+msgid "{1} x {2}"
+msgstr "{1} x {2}"
+
+#. machine-translated
+msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
+msgstr "Sans bordure remplit l'écran à sa propre résolution et permet de basculer instantanément. Exclusif passe l'écran à la résolution ci-dessous : à utiliser si le mode sans bordure ne fonctionne pas chez vous."
+
+#. machine-translated
+msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
+msgstr "La taille de la fenêtre, et le mode de l'écran en plein écran exclusif. Automatique : une fenêtre agrandie, le mode propre de l'écran."
+
+#. machine-translated
+msgid "Fill the monitor with the game."
+msgstr "Remplir l'écran avec le jeu."
+
+#. machine-translated
+msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
+msgstr "Passer l'écran à la résolution propre du jeu (paramètres Affichage dans le jeu) au lieu d'une fenêtre sans bordure. À utiliser si le mode sans bordure ne fonctionne pas chez vous."
+
+#. machine-translated
+msgid "{1}yd"
+msgstr "{1}yd"
+
+#. machine-translated
+msgid "{1,num} yd"
+msgstr "{1,num} yd"
+
+#. machine-translated
+msgid "{1}ft/s"
+msgstr "{1}ft/s"
+
+msgid "Animal bodyguards keep following"
+msgstr "Les animaux gardes du corps continuent de suivre"
+
+msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
+msgstr "Un animal que vous avez chargé de protéger quelqu'un continue de le suivre quand vous désactivez ses tâches, comme le font les personnes. Dans le jeu, il cesse de le suivre jusqu'à ce que ses tâches soient réactivées."
+
+msgid "Animals get out of bed to fight"
+msgstr "Les animaux sortent du lit pour se battre"
+
+msgid "An animal lying in a bed gets out and fights back when it is attacked or an enemy is near, as people do. In the game an animal put in a bed never gets out on its own, so it can be beaten without fighting back."
+msgstr "Un animal couché dans un lit en sort et se défend quand on l'attaque ou qu'un ennemi est proche, comme le font les gens. Dans le jeu, un animal mis dans un lit n'en sort jamais de lui-même, on peut donc le frapper sans qu'il riposte."
+
+msgid "Squads relax with their leader"
+msgstr "Les escouades se détendent avec leur chef"
+
+msgid "When a squad's leader sits down for a drink in a bar, the rest of the squad takes seats there too. In the game they stand around the seated leader until it gets up."
+msgstr "Quand le chef d'une escouade s'assoit pour boire un verre dans un bar, le reste de l'escouade s'y installe aussi. Dans le jeu, ils restent debout autour du chef assis jusqu'à ce qu'il se lève."
+
+msgid "Talk past ambient speech"
+msgstr "Parler malgré les répliques ambiantes"
+
+msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
+msgstr "Vous pouvez parler à quelqu'un même pendant qu'un passant lui adresse une réplique. Dans le jeu, cliquer sur Parler ne fait rien tant que l'orateur n'a pas fini de parler."
+
+msgid "Freed prisoners always thank you"
+msgstr "Les prisonniers libérés remercient toujours"
+
+msgid "A prisoner you free right after talking to them thanks you, and joins you if they offer to. In the game they stay silent while their last line is still showing, and stand where they were freed."
+msgstr "Un prisonnier que vous libérez juste après lui avoir parlé vous remercie, et vous rejoint s'il le propose. Dans le jeu, il reste muet tant que sa dernière réplique est affichée, et reste planté là où il a été libéré."
+
+msgid "Steady slave hunger"
+msgstr "Faim stable des esclaves"
+
+msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
+msgstr "Les personnages nourris par le jeu, comme les esclaves à 100 de faim et les prisonniers à 200, restent à ce niveau au lieu de descendre juste en dessous et de remonter à chaque tick. Dans le jeu, l'état d'un esclave clignote entre Affamé et Faim ou Blessé."
+
+msgid "Formation drag"
+msgstr "Glisser en formation"
+
+msgid "Advanced squad formations"
+msgstr "Formations d'escouade avancées"
+
+msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
+msgstr "Maintenez le bouton droit de la souris sur un terrain dégagé avec au moins deux personnages sélectionnés et faites glisser : ils s'alignent le long de la ligne tracée, d'autant plus espacés que vous glissez loin, et se tournent vers l'avant à l'arrivée. Un clic gauche avant de relâcher annule. Chaque escouade garde cet espacement en suivant son chef, même après un chargement. Un simple clic droit reste un déplacement, comme dans le jeu."
+
+msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
+msgstr "Chaque cadre d'escouade de l'onglet Escouades reçoit une liste de formation (ligne, carré, cercle, coin ou colonne) et une case qui place le chef seul devant, pour le glisser de cette escouade et quand elle suit son chef, au lieu de la formation unique que l'onglet IA fixe pour toutes. Nécessite Glisser en formation. Désactivé, chaque escouade est glissée en ligne."
+
+msgid "FORMATION: {1}"
+msgstr "FORMATION : {1}"
+
+msgid "LINE"
+msgstr "LIGNE"
+
+msgid "BOX"
+msgstr "CARRÉ"
+
+msgid "CIRCLE"
+msgstr "CERCLE"
+
+msgid "WEDGE"
+msgstr "COIN"
+
+msgid "COLUMN"
+msgstr "COLONNE"
+
+msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
+msgstr "Formation de cette escouade pour un glisser au clic droit et quand elle suit son chef. Cliquez pour choisir."
+
+msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
+msgstr "Chef devant : quand l'escouade suit son chef, celui-ci marche seul devant et la formation le suit derrière."
+
+msgid "Haulers carry full loads"
+msgstr "Les porteurs prennent des charges pleines"
+
+msgid "Faithful, as in the game: a worker takes 5 of a full farm's, mine's or machine's output to a storage per trip. Meitou: as much as the storage has room for and the worker can carry."
+msgstr "Faithful, comme dans le jeu : un ouvrier porte 5 unités de la production pleine d'une ferme, d'une mine ou d'une machine vers un entrepôt à chaque trajet. Meitou : autant que l'entrepôt peut en recevoir et que l'ouvrier peut en porter."
+
+msgid "Stats & Vitals"
+msgstr "Stats et signes vitaux"
+
+msgid "Combat XP"
+msgstr "EXP de combat"
+
+msgid "Toggle Stats & Vitals drawer"
+msgstr "Afficher ou masquer les stats et signes vitaux"
+
+msgid "Floor down"
+msgstr "Étage inférieur"
+
+msgid "Floor up"
+msgstr "Étage supérieur"
+
+msgid "Floor {1}"
+msgstr "Étage {1}"
+
+msgid "Day {1}"
+msgstr "Jour {1}"
+
+msgid "Bld"
+msgstr "Cst"
+
+msgid "SQD"
+msgstr "ESC"
+
+msgid "WIKI"
+msgstr "WIKI"
+
+msgid "Open Kenshi Wiki"
+msgstr "Ouvrir le Wiki Kenshi"
+
+msgid "[No jobs assigned]"
+msgstr "[Aucune tâche assignée]"
+
+msgid "Raise priority"
+msgstr "Augmenter la priorité"
+
+msgid "Remove job"
+msgstr "Supprimer la tâche"
+
+msgid "Tier {1}"
+msgstr "Rang {1}"
+
+msgid "Battery charge"
+msgstr "Charge des batteries"
+
+msgid "Inspector"
+msgstr "Inspecteur"
+
+msgid "Banners"
+msgstr "Bannières"
+
+msgid "Snap: On"
+msgstr "Aimant : Oui"
+
+msgid "Snap: Off"
+msgstr "Aimant : Non"
+
+msgid "Reset all"
+msgstr "Tout réinitialiser"
+
+msgid "Theme"
+msgstr "Thème"
+
+msgid "Colour and material theme for the native Meitou HUD."
+msgstr "Thème de couleurs et matériaux du HUD natif Meitou."
+
+msgid "Meitou Rust"
+msgstr "Rouille Meitou"
+
+msgid "HUD layout"
+msgstr "Disposition du HUD"
+
+msgid "Choose a built-in dock layout preset for the native Meitou HUD."
+msgstr "Choisir un préréglage de disposition pour le HUD natif Meitou."
+
+msgid "Ultrawide Centered"
+msgstr "Ultrawide centré"
+
+msgid "Edit HUD layout"
+msgstr "Modifier le HUD"
+
+msgid "Drag, snap, scale, and toggle individual HUD docks directly over the world."
+msgstr "Déplacer, aimanter, redimensionner et masquer chaque bloc du HUD directement en jeu."
+
+msgid "Copy HUD layout code"
+msgstr "Copier le code HUD"
+
+msgid "Copies a compact MH1 share code of your current HUD dock layout to the clipboard."
+msgstr "Copie un code MH1 compact de la disposition actuelle du HUD dans le presse-papiers."
+
+msgid "Paste HUD layout code"
+msgstr "Coller le code HUD"
+
+msgid "Applies a copied MH1 HUD layout share code from the clipboard."
+msgstr "Applique un code de disposition HUD MH1 depuis le presse-papiers."
+
+msgid "Medical bars"
+msgstr "Barres médicales"
+
+msgid "Choose the classic rib-cage overlay or crisp clean health bars in the Left Inspector."
+msgstr "Choisir la cage thoracique classique ou des barres de santé épurées dans l'inspecteur gauche."
+
+msgid "Rib cage"
+msgstr "Cage thoracique"
+
+msgid "Clean bars"
+msgstr "Barres épurées"
+
+msgid "Squad bar"
+msgstr "Barre d'escouade"
+
+msgid "Solid rust plate behind portraits or frameless floating portraits."
+msgstr "Plaque rouillée pleine derrière les portraits ou portraits flottants sans cadre."
+
+msgid "Solid plate"
+msgstr "Plaque pleine"
+
+msgid "Frameless"
+msgstr "Sans cadre"
+
+msgid "Squad switcher"
+msgstr "Sélecteur d'escouade"
+
+msgid "Place squad tabs above or below portraits, or use a compact stepper pill."
+msgstr "Placer les onglets au-dessus ou en dessous des portraits, ou utiliser un sélecteur compact."
+
+msgid "Tabs top"
+msgstr "Onglets en haut"
+
+msgid "Tabs bottom"
+msgstr "Onglets en bas"
+
+msgid "Stepper"
+msgstr "Sélecteur"
+
+msgid "Plate opacity"
+msgstr "Opacité des plaques"
+
+msgid "Overall opacity of the Meitou HUD rust plates."
+msgstr "Opacité globale des plaques rouillées du HUD Meitou."
+
+msgid "Rust grain"
+msgstr "Grain de rouille"
+
+msgid "Intensity of the weathered rust texture blended onto HUD plates."
+msgstr "Intensité de la texture de rouille appliquée aux plaques du HUD."
+
+msgid "Corner vignette"
+msgstr "Vignette d'angle"
+
+msgid "Subtle dark gradient behind the bottom HUD docks for contrast over bright sand."
+msgstr "Léger dégradé sombre derrière les blocs inférieurs pour contraster sur le sable clair."
+
+msgid "Header katana ornament"
+msgstr "Ornement katana"
+
+msgid "Decorative katana motif seated on the Left Inspector parchment header."
+msgstr "Motif décoratif de katana sur l'en-tête parchemin de l'inspecteur gauche."
+
+msgid "Athletics XP"
+msgstr "EXP d'athlétisme"
+
+msgid "Bleached Parchment"
+msgstr "Parchemin blanchi"
+
+msgid "BLOCK"
+msgstr "PARER"
+
+msgid "Command"
+msgstr "Ordres"
+
+msgid "Compact"
+msgstr "Compact"
+
+msgid "Dark Iron"
+msgstr "Fer sombre"
+
+msgid "GROUP"
+msgstr "GROUPE"
+
+msgid "High Contrast"
+msgstr "Contraste élevé"
+
+msgid "HOLD"
+msgstr "TENIR"
+
+msgid "INV"
+msgstr "INV"
+
+msgid "JOBS"
+msgstr "TÂCHES"
+
+msgid "JOG"
+msgstr "TROTTER"
+
+msgid "KO"
+msgstr "KO"
+
+msgid "MAP"
+msgstr "CARTE"
+
+msgid "Open to public"
+msgstr "Ouvert au public"
+
+msgid "Owned"
+msgstr "Possédé"
+
+msgid "PASSIVE"
+msgstr "PASSIF"
+
+msgid "PAUSED"
+msgstr "EN PAUSE"
+
+msgid "PROSPECT"
+msgstr "PROSPECTER"
+
+msgid "RANGED"
+msgstr "DISTANCE"
+
+msgid "RUN"
+msgstr "COURIR"
+
+msgid "RESCUE"
+msgstr "SECOURIR"
+
+msgid "Research"
+msgstr "Recherche"
+
+msgid "SNEAK"
+msgstr "FURTIF"
+
+msgid "Speed"
+msgstr "Vitesse"
+
+msgid "Squad"
+msgstr "Escouade"
+
+msgid "Squads"
+msgstr "Escouades"
+
+msgid "STA"
+msgstr "STAT"
+
+msgid "Stats"
+msgstr "Statistiques"
+
+msgid "Strength XP"
+msgstr "EXP de force"
+
+msgid "TAUNT"
+msgstr "PROVOQUER"
+
+msgid "TEC"
+msgstr "TECH"
+
+msgid "Technology"
+msgstr "Technologie"
+
+msgid "Toughness XP"
+msgstr "EXP d'endurance"
+
+msgid "WALK"
+msgstr "MARCHER"
+
+msgid "Map"
+msgstr "Carte"
+
+msgid "Katana"
+msgstr "Katana"
+
+msgid "Left"
+msgstr "Gauche"
+
+msgid "Center"
+msgstr "Centre"
+
+msgid "Right"
+msgstr "Droite"
+
+msgid "Align left"
+msgstr "Aligner à gauche"
+
+msgid "Align center"
+msgstr "Centrer"
+
+msgid "Align right"
+msgstr "Aligner à droite"
+
+msgid "Squad alignment"
+msgstr "Alignement de l'escouade"
+
+msgid "Align squad portraits to the left, center, or right inside the squad bar."
+msgstr "Aligne les portraits d'escouade à gauche, au centre ou à droite dans la barre."
+
+msgid "Auto size"
+msgstr "Taille auto"
+
+msgid "Reset the squad bar size to fit the current squad automatically."
+msgstr "Réinitialise la taille de la barre d'escouade pour s'ajuster automatiquement."
+
+msgid "Drag edge or corner to resize."
+msgstr "Faites glisser un bord ou un coin pour redimensionner."
+
+msgid "Expanded"
+msgstr "Déplié"
+
+msgid "Collapsed"
+msgstr "Replié"
+
+msgid "Start the outpost panel expanded or collapsed."
+msgstr "Affiche le panneau d'avant-poste déplié ou replié."
+
+msgid "Show or hide this HUD element."
+msgstr "Afficher ou masquer cet élément du HUD."
+
+msgid "Decrease element scale."
+msgstr "Réduire l'échelle de l'élément."
+
+msgid "Increase element scale."
+msgstr "Augmenter l'échelle de l'élément."
+
+msgid "Align top"
+msgstr "Aligner en haut"
+
+msgid "Align middle"
+msgstr "Centrer vert."
+
+msgid "Align bottom"
+msgstr "Aligner en bas"
+
+msgid "Align squad portraits to the top, middle, or bottom inside the squad bar."
+msgstr "Aligne les portraits d'escouade en haut, au milieu ou en bas dans la barre."
+
+msgid "Edges: Fade"
+msgstr "Bords : Fondu"
+
+msgid "Edges: Hard"
+msgstr "Bords : Net"
+
+msgid "Edges: Overflow"
+msgstr "Bords : Débord."
+
+msgid "Control portrait edges: smooth fade, hard cut-off, or overflow beyond the tile."
+msgstr "Contrôle les bords du portrait : fondu doux, découpe nette ou débordement hors de la case."
+
+msgid "Save game"
+msgstr "Sauvegarder"
+
+msgid "Load game"
+msgstr "Charger"
+
+msgid "New game"
+msgstr "Nouvelle partie"
+
+msgid "Exit game"
+msgstr "Quitter le jeu"
+
+msgid "Resume"
+msgstr "Reprendre"
+
+msgid "Return to main menu?"
+msgstr "Retourner au menu principal ?"
+
+msgid "Unsaved progress will be lost."
+msgstr "Toute progression non sauvegardée sera perdue."
+
+msgid "Are you sure you want to exit?"
+msgstr "Voulez-vous vraiment quitter ?"
+
+msgid "Are you sure you want to exit? Unsaved progress will be lost."
+msgstr "Voulez-vous vraiment quitter ? Toute progression non sauvegardée sera perdue."
+
+msgid "Changes apply live. Click any slider number to type an exact value."
+msgstr "Les changements s'appliquent en direct. Cliquez sur un nombre pour saisir une valeur."
+
+msgid "MEITOU MODE"
+msgstr "MODE MEITOU"
+
+msgid "Load"
+msgstr "Charger"
+
+msgid "Water"
+msgstr "Eau"
+
+msgid "Exit"
+msgstr "Quitter"
+
+msgid "Soft shadow cascades or per-pixel ray-traced sun shadows."
+msgstr "Cascades d'ombres douces ou ombres solaires ray-tracées par pixel."
+
+msgid "Fast screen-space SSAO or accurate horizon-based GTAO."
+msgstr "SSAO rapide à l'écran ou GTAO précis basé sur l'horizon."
+
+msgid "Ray-traced light probes, or probes with a near-camera cache."
+msgstr "Sondes lumineuses ray-tracées, ou sondes avec cache proche de la caméra."
+
+msgid "Sun and lamp shadows across terrain, buildings and characters."
+msgstr "Ombres du soleil et des lampes sur le terrain, les bâtiments et les personnages."
+
+msgid "Maximum shadow draw distance; zero disables shadows."
+msgstr "Distance maximale d'affichage des ombres ; zéro les désactive."
+
+msgid "Shadow texture resolution; higher gives sharper edges."
+msgstr "Résolution des textures d'ombre ; plus élevée affine les contours."
+
+msgid "Softens shadow edges with extra filter samples."
+msgstr "Adoucit les bords d'ombre avec davantage d'échantillons de filtrage."
+
+msgid "Number of shadow distance splits; more improves sharpness."
+msgstr "Nombre de tranches de distance d'ombre ; plus améliore la netteté."
+
+msgid "Darkens crevices, corners and contact areas."
+msgstr "Assombrit les crevasses, les coins et les zones de contact."
+
+msgid "Bounced ambient light from ray-traced light probes."
+msgstr "Lumière ambiante rebondie issue des sondes ray-tracées."
+
+msgid "Buildings, rocks and characters block lamp light (needs ray tracing)."
+msgstr "Bâtiments, rochers et personnages bloquent les lampes (ray tracing requis)."
+
+msgid "Short sharp shadows where small objects meet surfaces."
+msgstr "Ombres courtes et nettes au contact des petits objets."
+
+msgid "Softens bump lighting at low sun angles to avoid harsh patches."
+msgstr "Adoucit l'éclairage du relief en lumière rasante pour éviter les taches."
+
+msgid "Sleepers lie along mod beds"
+msgstr "Dormeurs allongés dans le sens des lits de mod"
+
+msgid "A character sleeping in a bed that a mod copied from the base Bed, such as Town Furniture Variety's, lies along the mattress as in the base bed. The game lies it at the copy's middle, because the copy lost the base bed's sleeping spots, so it lies across the foot of the bed."
+msgstr "Un personnage qui dort dans un lit qu'un mod a copié du lit de base, comme ceux de Town Furniture Variety, s'allonge dans le sens du matelas comme dans le lit de base. Le jeu le couche au milieu de la copie, parce que celle-ci a perdu les emplacements de couchage du lit de base, si bien qu'il se retrouve en travers, au pied du lit."
+
+msgid "Dock left"
+msgstr "Ancrer à gauche"
+
+msgid "Dock right"
+msgstr "Ancrer à droite"
+
+msgid "Advanced stats"
+msgstr "Stats avancées"
+
+msgid "XP hairlines"
+msgstr "Lignes d'EXP"
+
+msgid "Show thin XP progress hairlines beneath character combat stats."
+msgstr "Affiche de fines lignes de progression d'EXP sous les statistiques de combat du personnage."
+
+msgid "Hover a stat to inspect its effects and training"
+msgstr "Survolez une statistique pour voir ses effets et son entraînement"
+
+msgid "Attributes"
+msgstr "Attributs"
+
+msgid "Skills"
+msgstr "Compétences"
+
+msgid "Kick with an arm out"
+msgstr "Coup de pied avec un bras hors d'usage"
+
+msgid "Unarmed fighters whose only attacks need an arm that is out, such as a weak puncher with a broken left arm, kick instead. The game finds no attack for them, so they stand facing their enemy and never strike."
+msgstr "Les combattants à mains nues dont les seules attaques exigent un bras hors d'usage, comme un piètre cogneur au bras gauche cassé, donnent des coups de pied à la place. Le jeu ne leur trouve aucune attaque : ils restent face à leur ennemi sans jamais frapper."
+
+msgid "Floating text only nearby"
+msgstr "Texte flottant seulement à proximité"
+
+msgid "Text that floats up over characters and things, such as a harvest's Failed, a lock pick's result or a price paid, shows only near the camera, as damage numbers do. The game shows it at any distance, even over a base across the map."
+msgstr "Le texte qui s'élève au-dessus des personnages et des objets, comme une récolte ratée, le résultat d'un crochetage ou un prix payé, n'apparaît que près de la caméra, comme les chiffres de dégâts. Le jeu l'affiche à toute distance, même au-dessus d'une base à l'autre bout de la carte."
+
+msgid "Run speed: {1}"
+msgstr "Allure : {1}"
+
+msgid "How the HUD's run speed control shows Walk, Jog, Run and Group: the icon and the name, the icon only, or the name only."
+msgstr "Comment le sélecteur d'allure du HUD affiche Marcher, Trotter, Courir et Groupe : l'icône et le nom, l'icône seule ou le nom seul."
+
+msgid "Icon and text"
+msgstr "Icône et texte"
+
+msgid "Icon only"
+msgstr "Icône seule"
+
+msgid "Text only"
+msgstr "Texte seul"
+
+msgid "Undo"
+msgstr "Annuler"
+
+msgid "Precision"
+msgstr "Précision"
+
+msgid "< > Rotate  |  + - Height  |  [ ] Slope  |  RMB Clear"
+msgstr "< > Pivoter  |  + - Hauteur  |  [ ] Pente  |  Clic droit Effacer"
+
+msgid "Gizmo"
+msgstr "Gizmo"
+
+msgid "1mm Grid"
+msgstr "Grille 1mm"
+
+msgid "Click a placed item to move"
+msgstr "Cliquez sur un objet placé pour le déplacer"
+
+msgid "+ New folder"
+msgstr "+ Nouveau dossier"
+
+msgid "... and {1} more"
+msgstr "... et {1} de plus"
+
+msgid "< Back"
+msgstr "< Retour"
+
+msgid "Advanced settings"
+msgstr "Paramètres avancés"
+
+msgid "All saves"
+msgstr "Toutes les sauvegardes"
+
+msgid "Are you sure you want to permanently delete empty folder '{1}'?"
+msgstr "Voulez-vous vraiment supprimer définitivement le dossier vide « {1} » ?"
+
+msgid "Are you sure you want to permanently delete folder '{1}' and all {2} save(s) inside it? This cannot be undone."
+msgstr "Voulez-vous vraiment supprimer définitivement le dossier « {1} » et ses {2} sauvegarde(s) ? Cette action est irréversible."
+
+msgid "Are you sure you want to permanently delete this save? This cannot be undone."
+msgstr "Voulez-vous vraiment supprimer définitivement cette sauvegarde ? Cette action est irréversible."
+
+msgid "Are you sure you want to permanently delete {1} saves? This cannot be undone."
+msgstr "Voulez-vous vraiment supprimer définitivement {1} sauvegardes ? Cette action est irréversible."
+
+msgid "Carry over from save"
+msgstr "Conserver de la sauvegarde"
+
+msgid "Cash"
+msgstr "Argent"
+
+msgid "Choose a destination folder for '{1}':"
+msgstr "Choisissez un dossier de destination pour « {1} » :"
+
+msgid "Choose a destination folder for {1} selected saves:"
+msgstr "Choisissez un dossier de destination pour les {1} sauvegardes sélectionnées :"
+
+msgid "Clear"
+msgstr "Effacer"
+
+msgid "Create a real playthrough folder inside your Meitou save directory."
+msgstr "Crée un véritable dossier de partie dans votre répertoire de sauvegardes Meitou."
+
+msgid "Create playthrough folder in save directory:"
+msgstr "Créer un dossier de partie dans le répertoire des sauvegardes :"
+
+msgid "Create subfolder inside '{1}':"
+msgstr "Créer un sous-dossier dans « {1} » :"
+
+msgid "Create"
+msgstr "Créer"
+
+msgid "Currently loaded save"
+msgstr "Sauvegarde actuellement chargée"
+
+msgid "Custom difficulty settings active"
+msgstr "Paramètres de difficulté personnalisés actifs"
+
+msgid "Day {1} | {2}"
+msgstr "Jour {1} | {2}"
+
+msgid "Delete ({1})"
+msgstr "Supprimer ({1})"
+
+msgid "Delete folder"
+msgstr "Supprimer le dossier"
+
+msgid "Delete save"
+msgstr "Supprimer la sauvegarde"
+
+msgid "Delete saves"
+msgstr "Supprimer les sauvegardes"
+
+msgid "Difficulty"
+msgstr "Difficulté"
+
+msgid "Empty folder"
+msgstr "Dossier vide"
+
+msgid "Faction"
+msgstr "Faction"
+
+msgid "Hide Kenshi saves"
+msgstr "Masquer les sauvegardes Kenshi"
+
+msgid "Hide saves from the original Kenshi save directories (remembered across sessions)."
+msgstr "Masque les sauvegardes des dossiers originaux de Kenshi (mémorisé entre les sessions)."
+
+msgid "Hover any setting above to see a detailed explanation of what it changes in the world."
+msgstr "Survolez un paramètre ci-dessus pour afficher une explication détaillée de ses effets."
+
+msgid "Import game..."
+msgstr "Importer la partie..."
+
+msgid "Import save"
+msgstr "Importer la sauvegarde"
+
+msgid "Keeps all completed technologies, unlocked blueprints, and your active research queue."
+msgstr "Conserve toutes les technologies terminées, les plans débloqués et votre file de recherche active."
+
+msgid "Keeps built outposts, bought town houses, furniture, and stored items. Uncheck to wipe all player buildings."
+msgstr "Conserve vos avant-postes, maisons achetées, meubles et objets stockés. Décochez pour supprimer tous les bâtiments du joueur."
+
+msgid "Keeps faction standings and bounties. Uncheck to reset all faction relations back to default."
+msgstr "Conserve vos relations avec les factions et vos primes. Décochez pour tout réinitialiser par défaut."
+
+msgid "Keeps unique NPC deaths and resulting town world-state overrides. Uncheck to revive unique NPCs and reset towns."
+msgstr "Conserve la mort des PNJ uniques et les changements d'état des villes. Décochez pour les ressusciter et réinitialiser les villes."
+
+msgid "Kenshi save"
+msgstr "Sauvegarde Kenshi"
+
+msgid "Legacy option from original Kenshi kept for save compatibility. It has no gameplay effect in either original Kenshi (1.0.68) or Meitou."
+msgstr "Option héritée du Kenshi original conservée pour la compatibilité des sauvegardes. Elle n'a aucun effet en jeu, ni dans Kenshi (1.0.68) ni dans Meitou."
+
+msgid "Legacy option with no gameplay effect"
+msgstr "Option héritée sans effet en jeu"
+
+msgid "Loading preview..."
+msgstr "Chargement de l'aperçu..."
+
+msgid "Main save folder (Root)"
+msgstr "Dossier principal des sauvegardes (Racine)"
+
+msgid "Meitou save"
+msgstr "Sauvegarde Meitou"
+
+msgid "Move all player squads to the saved camera position on load."
+msgstr "Déplace toutes les escouades du joueur vers la position enregistrée de la caméra au chargement."
+
+msgid "Move saves to folder"
+msgstr "Déplacer les sauvegardes"
+
+msgid "Move to folder"
+msgstr "Déplacer..."
+
+msgid "Move..."
+msgstr "Déplacer..."
+
+msgid "Moves all player squads back to the saved camera spot. Helpful if a squad is stuck or mods changed terrain."
+msgstr "Replace toutes vos escouades à la position enregistrée de la caméra. Utile en cas de blocage ou de mods modifiant le terrain."
+
+msgid "Multiplies all combat damage dealt across the world and scales combat XP accordingly."
+msgstr "Multiplie tous les dégâts de combat dans le monde et ajuste l'XP de combat en conséquence."
+
+msgid "Multiplies bleeding rate and wound degeneration. Does not change starvation speed."
+msgstr "Multiplie la vitesse de saignement et de dégradation des blessures. N'affecte pas la vitesse de famine."
+
+msgid "Multiplies how long characters take to get hungry. Higher values mean slower hunger drain."
+msgstr "Multiplie le temps nécessaire pour que les personnages aient faim. Des valeurs élevées ralentissent la faim."
+
+msgid "Multiplies the construction speed of buildings and furniture."
+msgstr "Multiplie la vitesse de construction des bâtiments et des meubles."
+
+msgid "Multiplies the number of wildlife and bandit nests spawned in each region."
+msgstr "Multiplie le nombre de nids d'animaux sauvages et de camps de bandits dans chaque région."
+
+msgid "Multiplies the speed at which research technologies complete."
+msgstr "Multiplie la vitesse d'achèvement des recherches technologiques."
+
+msgid "Multiplies the speed of crafting and production machines."
+msgstr "Multiplie la vitesse des ateliers d'artisanat et des machines de production."
+
+msgid "New save folder"
+msgstr "Nouveau dossier de sauvegardes"
+
+msgid "No game starts available"
+msgstr "Aucun départ disponible"
+
+msgid "No matching starts"
+msgstr "Aucun départ correspondant"
+
+msgid "No preview screenshot yet"
+msgstr "Aucun aperçu pour le moment"
+
+msgid "No save selected"
+msgstr "Aucune sauvegarde sélectionnée"
+
+msgid "No saves match your search."
+msgstr "Aucune sauvegarde ne correspond à votre recherche."
+
+msgid "Original Kenshi save"
+msgstr "Sauvegarde Kenshi originale"
+
+msgid "Play Style"
+msgstr "Style de jeu"
+
+msgid "Playthrough name..."
+msgstr "Nom de la partie..."
+
+msgid "Reading save details..."
+msgstr "Lecture des détails de la sauvegarde..."
+
+msgid "Reset defaults"
+msgstr "Réinitialiser"
+
+msgid "Save: {1} | Day {2} | {3}"
+msgstr "Sauvegarde : {1} | Jour {2} | {3}"
+
+msgid "Save: {1}"
+msgstr "Sauvegarde : {1}"
+
+msgid "Saved"
+msgstr "Enregistré"
+
+msgid "Saves older than 0.90.0 can only carry over faction relations."
+msgstr "Les sauvegardes antérieures à 0.90.0 ne peuvent conserver que les relations de faction."
+
+msgid "Search saves..."
+msgstr "Rechercher des sauvegardes..."
+
+msgid "Search starts..."
+msgstr "Rechercher un départ..."
+
+msgid "Select a save to inspect"
+msgstr "Sélectionnez une sauvegarde à consulter"
+
+msgid "Select all saves"
+msgstr "Tout sélectionner"
+
+msgid "Start a fresh world carrying over your squads and selected progress from this save."
+msgstr "Démarre un nouveau monde en conservant vos escouades et les progrès choisis de cette sauvegarde."
+
+msgid "Steals food and weapons; never Cats or living armour"
+msgstr "Vole nourriture et armes ; jamais les Cats ni l'armure des vivants"
+
+msgid "This folder contains the save currently in use and cannot be deleted."
+msgstr "Ce dossier contient la sauvegarde en cours d'utilisation et ne peut pas être supprimé."
+
+msgid "This folder is empty. Move saves here from the main save list."
+msgstr "Ce dossier est vide. Déplacez des sauvegardes ici depuis la liste principale."
+
+msgid "This save is currently in use and cannot be deleted."
+msgstr "Cette sauvegarde est en cours d'utilisation et ne peut pas être supprimée."
+
+msgid "Type {1} below to confirm:"
+msgstr "Saisissez {1} ci-dessous pour confirmer :"
+
+msgid "Unable to read save: {1}"
+msgstr "Impossible de lire la sauvegarde : {1}"
+
+msgid "Unreadable save"
+msgstr "Sauvegarde illisible"
+
+msgid "When enabled, hostile and bandit NPCs can loot your downed living characters: they steal food from inventory and backpacks and, if unarmed, take one weapon from hip or back. They never steal Cats (money) or strip armour from living player characters. When disabled, NPCs leave downed living player characters untouched. Dead characters and police confiscation of stolen goods are unaffected."
+msgstr "Une fois activée, les PNJ hostiles et bandits peuvent piller vos personnages vivants à terre : ils volent la nourriture dans l'inventaire et les sacs à dos et, s'ils sont désarmés, prennent une arme à la hanche ou dans le dos. Ils ne volent jamais de Cats (argent) et ne retirent pas d'armure aux personnages vivants du joueur. Désactivée, les PNJ ne touchent pas vos personnages vivants à terre. Les personnages morts et la confiscation policière des biens volés ne sont pas concernés."
+
+msgid "World & difficulty settings"
+msgstr "Paramètres du monde et de difficulté"
+
+msgid "{1} matching save(s)"
+msgstr "{1} sauvegarde(s) correspondante(s)"
+
+msgid "{1} of {2} starts"
+msgstr "{1} sur {2} départs"
+
+msgid "{1} save(s)"
+msgstr "{1} sauvegarde(s)"
+
+msgid "{1} selected"
+msgstr "{1} sélectionné(s)"
+
+msgid "{1} starts"
+msgstr "{1} départs"
+
+msgid "+ - Height  |  [ ] Slope  |  Ctrl+Z / Ctrl+Y"
+msgstr "+ - Hauteur  |  [ ] Pente  |  Ctrl+Z / Ctrl+Y"
+
+msgid "Click to place  |  Drag to rotate"
+msgstr "Cliquer pour placer  |  Glisser pour pivoter"
+
+msgid "Drag to rotate  |  < > Rotate  |  RMB Clear"
+msgstr "Glisser pour pivoter  |  < > Pivoter  |  Clic droit Effacer"
+
+msgid "Redo"
+msgstr "Rétablir"
+
+msgid "Redo (Ctrl+Y)"
+msgstr "Rétablir (Ctrl+Y)"
+
+msgid "Release to place  |  {1}°"
+msgstr "Relâcher pour placer  |  {1}°"
+
+msgid "Undo (Ctrl+Z)"
+msgstr "Annuler (Ctrl+Z)"
+
+msgid "Grid view"
+msgstr "Vue en grille"
+
+msgid "List view"
+msgstr "Vue en liste"
+
+msgid "Only Meitou saves can be moved into folders."
+msgstr "Seules les sauvegardes Meitou peuvent être déplacées dans des dossiers."
+
 msgid "Rename"
 msgstr "Renommer"
+
+msgid "Rename folder"
+msgstr "Renommer le dossier"
+
+msgid "Rename playthrough folder '{1}':"
+msgstr "Renommer le dossier de partie « {1} » :"
+
+msgid "This save is currently in use."
+msgstr "Cette sauvegarde est actuellement utilisée."
+
+msgid "Grid Snap"
+msgstr "Grille aimantée"
+
+msgid "Save name..."
+msgstr "Nom de la sauvegarde..."
+
+msgid "Saving to: Main save folder"
+msgstr "Enregistrement dans : Dossier principal"
+
+msgid "Saving to: {1}"
+msgstr "Enregistrement dans : {1}"
+
+msgid "Max range"
+msgstr "Portée max."
+
+msgid "Drag to move (X/Z)"
+msgstr "Glisser pour déplacer (X/Z)"
+
+msgid "Drag to rotate"
+msgstr "Glisser pour pivoter"
+
+msgid "Right-click to pick up"
+msgstr "Clic droit pour reprendre"
+
+msgid "Limit building move distance"
+msgstr "Limiter le déplacement des bâtiments"
+
+msgid "Limits how far a building can be moved with the gizmo in build mode to half its size. Off, buildings can be moved freely without a distance limit."
+msgstr "Limite la distance sur laquelle un bâtiment peut être déplacé avec le gizmo en mode construction à la moitié de sa taille. Désactivé, les bâtiments se déplacent librement sans limite."
+
+msgid "Remove queued building"
+msgstr "Retirer le bâtiment en attente"
+
+msgid "Delete placed furniture"
+msgstr "Supprimer le meuble placé"
+
+msgid "Days"
+msgstr "Jours"
+
+msgid "Charge:"
+msgstr "Charge :"
+
+msgid "Output:"
+msgstr "Production :"
+
+msgid "This machine is switched Off"
+msgstr "Cette machine est éteinte"
+
+msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.7 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
+msgstr "l'exposition du jeu ne suit la luminosité de l'image que jusqu'à un minimum de jour, si bien qu'un canyon ou une rue à l'ombre d'une falaise reste sombre à midi ; Meitou la laisse s'adapter de jour jusqu'à mi-chemin entre les minimums de jour et de nuit du jeu (jusqu'à 1,7 fois plus clair dans l'ombre profonde) ; les nuits, les vues ouvertes ensoleillées et les pièces restent comme avant (docs/render-post.md \"Adaptive exposure\")"
+
+#. machine-translated
+msgid "Apply to server"
+msgstr "Appliquer au serveur"
 
 #. machine-translated
 msgid "Give the building a name of your own, shown on its panel, its inventory and the jobs that use it."
@@ -6373,504 +7778,9 @@ msgstr "Ce personnage ne peut pas parler pour le moment."
 msgid "You do not have permission to spend this faction's funds."
 msgstr "Vous n’avez pas l’autorisation de dépenser les fonds de cette faction."
 
-msgid "Take off Shackles"
-msgstr "Retirer les fers"
-
-#. machine-translated
-msgid "High Altitude Clouds"
-msgstr "Nuages d'altitude"
-
-#. machine-translated
-msgid "altocumulus and cirrus"
-msgstr "altocumulus et cirrus"
-
-#. machine-translated
-msgid "the game's sky has only its one low cloud layer; Meitou can add altocumulus 10 km up and faint cirrus 26 km up that drift and change shape over time, bend down to a real horizon, glow at sunset after the land is dark and hide the stars at night; the lower clouds pass in front of them (Vulkan; docs/render-clouds.md \"High clouds\")"
-msgstr "le ciel du jeu n'a que sa seule couche de nuages bas ; Meitou peut ajouter des altocumulus à 10 km et de fins cirrus à 26 km d'altitude qui dérivent et changent de forme au fil du temps, s'incurvent vers un véritable horizon, rougeoient au coucher du soleil quand le sol est déjà sombre et cachent les étoiles la nuit ; les nuages plus bas passent devant (Vulkan ; docs/render-clouds.md \"High clouds\")"
-
-#. machine-translated
-msgid "Adds high altitude clouds to the skybox. From ImpulseSpecifix's Dynamic Skies."
-msgstr "Ajoute des nuages d'altitude à la skybox. Issu de Dynamic Skies d'ImpulseSpecifix."
-
-#. machine-translated
-msgid "Altocumulus amount"
-msgstr "Quantité d'altocumulus"
-
-#. machine-translated
-msgid "Controls the coverage of the thicker Altocumulus clouds."
-msgstr "Règle la couverture des altocumulus, plus épais."
-
-#. machine-translated
-msgid "Altocumulus density"
-msgstr "Densité des altocumulus"
-
-#. machine-translated
-msgid "Controls the density (thickness/visibility) of the Altocumulus clouds."
-msgstr "Règle la densité (épaisseur/visibilité) des altocumulus."
-
-#. machine-translated
-msgid "Cirrus amount"
-msgstr "Quantité de cirrus"
-
-#. machine-translated
-msgid "Controls the coverage of the thinner Cirrus clouds."
-msgstr "Règle la couverture des cirrus, plus fins."
-
-#. machine-translated
-msgid "Cirrus density"
-msgstr "Densité des cirrus"
-
-#. machine-translated
-msgid "Controls the density (thickness/visibility) of the Cirrus clouds."
-msgstr "Règle la densité (épaisseur/visibilité) des cirrus."
-
-#. machine-translated
-msgid "Drop from loot"
-msgstr "Lâcher depuis le butin"
-
-#. machine-translated
-msgid "An item dragged out of a knocked-out or dead character's inventory onto the ground drops there, as a take from that character: it can be seen as theft, and a body whose meat or parts are dropped is butchered. In the game it goes back to the body."
-msgstr "Un objet glissé de l'inventaire d'un personnage inconscient ou mort vers le sol y tombe, comme pris à ce personnage : cela peut être vu comme un vol, et un corps dont la viande ou les pièces sont lâchées est dépecé. Dans le jeu, il retourne au corps."
-
-#. machine-translated
-msgid "Mod: {1}"
-msgstr "Mod : {1}"
-
-#. machine-translated
-msgid "Mods: {1}"
-msgstr "Mods : {1}"
-
-msgid "SMAA quality"
-msgstr "Qualité du SMAA"
-
-#. machine-translated
-msgid "Higher finds fainter and longer edges and costs more; Ultra also softens texture detail."
-msgstr "Plus haut trouve des bords plus faibles et plus longs et coûte plus ; Ultra adoucit aussi le détail des textures."
-
-#. machine-translated
-msgid "Native"
-msgstr "Native"
-
-#. machine-translated
-msgid "Native AA"
-msgstr "AA natif"
-
-#. machine-translated
-msgid "• Full screen at 1920×1080 render resolution, Metal, VSync & frame limit off, HDR off"
-msgstr "• Plein écran avec un rendu en 1920×1080, Metal, VSync et limite de FPS désactivés, HDR désactivé"
-
-#. machine-translated
-msgid "• Chosen quality tier (Meitou look), no upscaler or anti-aliasing"
-msgstr "• Niveau de qualité choisi (style Meitou), sans upscaler ni anticrénelage"
-
-#. machine-translated
-msgid "• No ray tracing: Low, Medium and High only"
-msgstr "• Pas de ray tracing : uniquement Bas, Moyen et Élevé"
-
-#. machine-translated
-msgid "Character texture quality"
-msgstr "Qualité des textures des personnages"
-
-#. machine-translated
-msgid "Terrain texture quality"
-msgstr "Qualité des textures du terrain"
-
-#. machine-translated
-msgid "Object & foliage texture quality"
-msgstr "Qualité des textures des objets et du feuillage"
-
-#. machine-translated
-msgid "Armour clipping"
-msgstr "Chevauchement d'armure"
-
-#. machine-translated
-msgid "Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is supplied. Applies to newly loaded or re-equipped characters."
-msgstr "Adapte les maillages d'armure uniquement masculins portés par des personnages féminins pour qu'ils ne traversent pas le corps et rentre les armures de jambes volumineuses sous les longs manteaux lorsqu'aucun maillage de chevauchement n'est fourni. S'applique aux personnages nouvellement chargés ou rééquipés."
-
-#. machine-translated
-msgid "Letterbox"
-msgstr "Bandes noires"
-
-#. machine-translated
-msgid "Letterbox aspect"
-msgstr "Format des bandes noires"
-
-#. machine-translated
-msgid "black bars"
-msgstr "bandes noires"
-
-#. machine-translated
-msgid "Frame the world between black bars at the chosen picture shape, as a cinema screen, in every camera."
-msgstr "Encadre le monde entre des bandes noires au format d'image choisi, comme un écran de cinéma, dans toutes les caméras."
-
-#. machine-translated
-msgid "the game's picture fills the screen; Meitou can frame the world between black bars at the Letterbox aspect (2.39 to 1, the cinema's widescreen, unless changed), under the interface, in every camera (docs/render-post.md \"Letterbox\")"
-msgstr "l'image du jeu remplit l'écran ; Meitou peut encadrer le monde entre des bandes noires au Format des bandes noires (2,39:1, le format large du cinéma, sauf changement), sous l'interface, dans toutes les caméras (docs/render-post.md \"Letterbox\")"
-
-#. machine-translated
-msgid "Search buildings"
-msgstr "Rechercher des bâtiments"
-
-#. machine-translated
-msgid "Categories"
-msgstr "Catégories"
-
-#. machine-translated
-msgid "Subtypes"
-msgstr "Sous-types"
-
-#. machine-translated
-msgid "I don't have any {1}."
-msgstr "Je n'ai pas de {1}."
-
-#. machine-translated
-msgid "Builders name missing materials"
-msgstr "Les bâtisseurs nomment les matériaux manquants"
-
-#. machine-translated
-msgid "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. The game always says it has no building materials, even when it carries Building Materials and the site wants something else."
-msgstr "Un bâtisseur à qui l'on ordonne de construire quelque chose sans en avoir les matériaux dit lesquels manquent, comme des plaques de fer. Le jeu dit toujours qu'il n'a pas de matériaux de construction, même quand il porte des matériaux de construction et que le chantier demande autre chose."
-
-#. machine-translated
-msgid "Shots into buildings"
-msgstr "Tirs dans les bâtiments"
-
-#. machine-translated
-msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
-msgstr "Les tourelles et les arbalétriers ne tirent pas sur quelqu'un qui se trouve dans un autre bâtiment et qu'ils ne voient pas ; un arbalétrier s'approche plutôt. Dans le jeu, les murs de nombreux bâtiments n'arrêtent les tirs qu'au ras du sol, si bien que les tourelles extérieures continuent de toucher les gens à l'intérieur à travers les murs."
-
-#. machine-translated
-msgid "Freed slaves stay free"
-msgstr "Les esclaves libérés restent libres"
-
 #. machine-translated
 msgid "A slave you set free from a cage stops obeying its owner, so it can run off. In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it."
 msgstr "Un esclave que vous libérez d'une cage cesse d'obéir à son propriétaire et peut s'enfuir. Dans le jeu, il obéit toujours, et un esclave de ferme retourne aussitôt dans sa cage, qui se verrouille derrière lui."
-
-#. machine-translated
-msgid "Sleepers stay in bed"
-msgstr "Les dormeurs restent au lit"
-
-#. machine-translated
-msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
-msgstr "Quelqu'un qui s'est couché dort toute la nuit, même après le chargement d'une partie, sauf si un danger le réveille. Dans le jeu, un chef de ville qui a un trône se lève en pleine nuit pour s'y asseoir, et aussitôt après un chargement."
-
-#. machine-translated
-msgid "Reorder research freely"
-msgstr "Réorganiser la recherche librement"
-
-#. machine-translated
-msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
-msgstr "Vous pouvez faire glisser une recherche de la file vers un autre emplacement même si un élément de la file a besoin d'une recherche que vous n'avez pas mise en file. Une recherche ne peut toujours pas passer devant une recherche en file dont elle a besoin. Dans le jeu, une telle file ne peut pas du tout être réorganisée."
-
-#. machine-translated
-msgid "Base game, changed by: {1}"
-msgstr "Jeu de base, modifié par : {1}"
-
-#. machine-translated
-msgid "Mod: {1}, changed by: {2}"
-msgstr "Mod : {1}, modifié par : {2}"
-
-#. machine-translated
-msgid "Builders fetch all they need"
-msgstr "Les bâtisseurs prennent tout le nécessaire"
-
-#. machine-translated
-msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
-msgstr "Un bâtisseur qui va chercher des matériaux dans un stockage prend tout ce dont le bâtiment a encore besoin et qu'il a la place de porter, et le dépose en une seule fois. Dans le jeu, il en prend deux à la fois et fait l'aller-retour au stockage pour chaque paire de plaques de fer ou de récoltes."
-
-#. machine-translated
-msgid "Building window above the information panel"
-msgstr "Fenêtre du bâtiment au-dessus du panneau d'informations"
-
-#. machine-translated
-msgid "A building's window opens above the information panel while the panel is extended, and moves with it, so it does not cover the building's buttons such as Upgrade. The game always places it above the collapsed panel."
-msgstr "La fenêtre d'un bâtiment s'ouvre au-dessus du panneau d'informations quand il est déplié, et se déplace avec lui, pour ne pas masquer les boutons du bâtiment comme Améliorer. Le jeu la place toujours au-dessus du panneau replié."
-
-#. machine-translated
-msgid "One storage window at a time"
-msgstr "Une seule fenêtre de stockage à la fois"
-
-#. machine-translated
-msgid "Selecting a building while a storage or container is open beside a character's inventory closes them and shows the selected building's window alone. The game opens the selected building's window as well, so two storage windows show at once."
-msgstr "Sélectionner un bâtiment pendant qu'un stockage ou un conteneur est ouvert à côté de l'inventaire d'un personnage les ferme et affiche seule la fenêtre du bâtiment sélectionné. Le jeu ouvre aussi la fenêtre du bâtiment sélectionné, si bien que deux fenêtres de stockage s'affichent en même temps."
-
-#. machine-translated
-msgid "Graphics card"
-msgstr "Carte graphique"
-
-#. machine-translated
-msgid "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU."
-msgstr "La carte graphique sur laquelle le jeu dessine. Automatique : le type le plus rapide disponible, une carte dédiée avant celle intégrée au processeur, jamais le CPU."
-
-#. machine-translated
-msgid "Meitou is drawing on your CPU ({1}), not your graphics card, so it runs very slowly. Install or update the graphics card's driver, or choose the card under Settings, Display, Graphics card."
-msgstr "Meitou dessine avec votre CPU ({1}) et non votre carte graphique, il est donc très lent. Installez ou mettez à jour le pilote de la carte graphique, ou choisissez la carte dans Paramètres, Affichage, Carte graphique."
-
-#. machine-translated
-msgid "{1} deleted; the look is Faithful."
-msgstr "{1} supprimé ; le style est Original."
-
-#. machine-translated
-msgid "Delete {1}? Its file goes; the look goes back to {2}."
-msgstr "Supprimer {1} ? Son fichier est effacé ; le style revient à {2}."
-
-#. machine-translated
-msgid "The game as it ships, or Meitou; either with a look preset."
-msgstr "Le jeu tel qu'il est livré, ou Meitou ; l'un comme l'autre avec un préréglage de style."
-
-#. machine-translated
-msgid "Meitou look: {1}."
-msgstr "Style Meitou : {1}."
-
-#. machine-translated
-msgid "Faithful look: {1}."
-msgstr "Style Original : {1}."
-
-#. machine-translated
-msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
-msgstr "Ton style tel qu'il est maintenant : {1}{2}. Ce qu'il ne règle pas reste tel que le jeu le livre."
-
-#. machine-translated
-msgid "Your look as it is now: {1}{2}. What it does not set keeps following Meitou."
-msgstr "Ton style tel qu'il est maintenant : {1}{2}. Ce qu'il ne règle pas continue de suivre Meitou."
-
-#. machine-translated
-msgid "Stress base"
-msgstr "Base de stress"
-
-#. machine-translated
-msgid "Camera and simulation on a large base"
-msgstr "Caméra et simulation sur une grande base"
-
-#. machine-translated
-msgid "Stress base: camera and simulation on a large base"
-msgstr "Base de stress : caméra et simulation sur une grande base"
-
-#. machine-translated
-msgid "Builders keep what they fetch"
-msgstr "Les bâtisseurs gardent ce qu’ils vont chercher"
-
-#. machine-translated
-msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
-msgstr "Un bâtisseur garde les matériaux qu’il est allé chercher tant qu’il aide à construire, même si quelqu’un d’autre a apporté les derniers, et une tâche de transport les range une fois le bâtiment terminé. Un bâtisseur sans place pour un matériau dépose d’abord des ressources au stockage si « Se débarrasser des objets » est activé. Sans cela, une tâche de transport placée avant la construction remet les matériaux en place dès qu’il les porte, encore et encore, et un bâtisseur à l’inventaire plein fait ses autres tâches jusqu’à ce qu’une place se libère."
-
-#. machine-translated
-msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
-msgstr "La mémoire vidéo devient insuffisante. Baissez la qualité des textures ou les distances d'affichage dans les Paramètres."
-
-#. machine-translated
-msgid "Low video memory warning"
-msgstr "Alerte de mémoire vidéo faible"
-
-#. machine-translated
-msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
-msgstr "L'alerte en haut à gauche quand la mémoire vidéo devient insuffisante. Désactivée, le jeu baisse toujours les distances d'affichage pour tenir, sans vous prévenir."
-
-#. machine-translated
-msgid "Carried squad mates are put down"
-msgstr "Les membres d'escouade portés sont déposés"
-
-#. machine-translated
-msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
-msgstr "Quiconque porte un membre de sa propre escouade le dépose dès qu'il a repris connaissance et peut marcher. Dans le jeu, la plupart des escouades ne le font jamais, si bien qu'un raid dont le chef s'est réveillé sur une épaule attend devant votre base sans jamais attaquer."
-
-#. machine-translated
-msgid "Dying only while bleeding"
-msgstr "Mourant seulement en cas de saignement"
-
-#. machine-translated
-msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
-msgstr "Un personnage inconscient qui a perdu un membre et dont le sang est sous zéro n'est affiché Mourant que tant qu'il saigne encore. Une fois le saignement arrêté, le sang revient de lui-même, donc l'en-tête affiche plutôt la durée de l'inconscience. Le jeu affiche Mourant jusqu'à ce que le sang repasse au-dessus de zéro."
-
-#. machine-translated
-msgid "Animals eat severed limbs"
-msgstr "Les animaux mangent les membres tranchés"
-
-#. machine-translated
-msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
-msgstr "Vos animaux affamés mangent un membre tranché qui traîne près d'eux quand il n'y a pas d'autre nourriture, comme ils mangent de la viande crue. Dans le jeu, seuls les chiens d'os et les loups des ossuaires ramassent les membres, et vos autres animaux les laissent où ils sont."
-
-#. machine-translated
-msgid "Downloaded {1}"
-msgstr "Téléchargé le {1}"
-
-#. machine-translated
-msgid "Last changed {1}"
-msgstr "Modifié le {1}"
-
-#. machine-translated
-msgid "Updated on the workshop {1}"
-msgstr "Mis à jour sur le workshop le {1}"
-
-#. machine-translated
-msgid "Output device"
-msgstr "Périphérique de sortie"
-
-#. machine-translated
-msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
-msgstr "Les haut-parleurs ou le casque sur lesquels le son est joué. Automatique : la sortie par défaut du système, suivie quand elle change."
-
-#. machine-translated
-msgid "Keep each mod and its port both enabled."
-msgstr "Gardez chaque mod et son portage activés tous les deux."
-
-#. machine-translated
-msgid "Its Meitou port {1} is disabled: enable both"
-msgstr "Son portage Meitou {1} est désactivé : activez les deux"
-
-#. machine-translated
-msgid "Meitou port of {1}, which is disabled: enable both"
-msgstr "Portage Meitou de {1}, qui est désactivé : activez les deux"
-
-#. machine-translated
-msgid "Get missing ports"
-msgstr "Obtenir les portages manquants"
-
-#. machine-translated
-msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
-msgstr "S'abonner aux portages Meitou de chaque mod RE_Kenshi de la liste qui n'en a pas, ou ouvrir leurs pages"
-
-#. machine-translated
-msgid "Meitou's settings, saves and caches: {1}"
-msgstr "Réglages, sauvegardes et caches de Meitou : {1}"
-
-#. machine-translated
-msgid "Close the game first."
-msgstr "Fermez d'abord le jeu."
-
-#. machine-translated
-msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
-msgstr "Déplacer les réglages, sauvegardes, caches et versions installées de Meitou de {1} vers {2} ? Conservés, ils restent où ils sont et le nouveau dossier ne contient que ce qu'il contient déjà."
-
-#. machine-translated
-msgid "Move, delete caches ({1})"
-msgstr "Déplacer, supprimer les caches ({1})"
-
-#. machine-translated
-msgid "Moving Meitou's data…"
-msgstr "Déplacement des données de Meitou…"
-
-#. machine-translated
-msgid "Could not move Meitou's data to {1}: {2}"
-msgstr "Impossible de déplacer les données de Meitou vers {1} : {2}"
-
-#. machine-translated
-msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
-msgstr "Meitou peut garder ses réglages, sauvegardes et caches dans le dossier d'installation, {1}, au lieu de {2}. Les y déplacer ?"
-
-#. machine-translated
-msgid "Later"
-msgstr "Plus tard"
-
-#. machine-translated
-msgid "Moved to {1}; some files stayed in {2}: {3}"
-msgstr "Déplacé vers {1} ; certains fichiers sont restés dans {2} : {3}"
-
-#. machine-translated
-msgid "Builders finish free upgrades"
-msgstr "Les bâtisseurs terminent les améliorations gratuites"
-
-#. machine-translated
-msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
-msgstr "Les bâtisseurs terminent une amélioration qui ne demande pas plus de matériaux que le bâtiment n'en a déjà, comme Hybrid Stone Mine II. Dans le jeu, une telle amélioration attend des matériaux qui n'arrivent jamais et reste donc inachevée."
-
-msgid "Resolution"
-msgstr "Résolution"
-
-#. machine-translated
-msgid "Exclusive"
-msgstr "Exclusif"
-
-#. machine-translated
-msgid "Exclusive full screen"
-msgstr "Plein écran exclusif"
-
-#. machine-translated
-msgid "{1} x {2}"
-msgstr "{1} x {2}"
-
-#. machine-translated
-msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
-msgstr "Sans bordure remplit l'écran à sa propre résolution et permet de basculer instantanément. Exclusif passe l'écran à la résolution ci-dessous : à utiliser si le mode sans bordure ne fonctionne pas chez vous."
-
-#. machine-translated
-msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
-msgstr "La taille de la fenêtre, et le mode de l'écran en plein écran exclusif. Automatique : une fenêtre agrandie, le mode propre de l'écran."
-
-#. machine-translated
-msgid "Fill the monitor with the game."
-msgstr "Remplir l'écran avec le jeu."
-
-#. machine-translated
-msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
-msgstr "Passer l'écran à la résolution propre du jeu (paramètres Affichage dans le jeu) au lieu d'une fenêtre sans bordure. À utiliser si le mode sans bordure ne fonctionne pas chez vous."
-
-#. machine-translated
-msgid "{1}yd"
-msgstr "{1}yd"
-
-#. machine-translated
-msgid "{1,num} yd"
-msgstr "{1,num} yd"
-
-#. machine-translated
-msgid "{1}ft/s"
-msgstr "{1}ft/s"
-
-msgid "Animal bodyguards keep following"
-msgstr "Les animaux gardes du corps continuent de suivre"
-
-msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
-msgstr "Un animal que vous avez chargé de protéger quelqu'un continue de le suivre quand vous désactivez ses tâches, comme le font les personnes. Dans le jeu, il cesse de le suivre jusqu'à ce que ses tâches soient réactivées."
-
-msgid "Talk past ambient speech"
-msgstr "Parler malgré les répliques ambiantes"
-
-msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
-msgstr "Vous pouvez parler à quelqu'un même pendant qu'un passant lui adresse une réplique. Dans le jeu, cliquer sur Parler ne fait rien tant que l'orateur n'a pas fini de parler."
-
-msgid "Steady slave hunger"
-msgstr "Faim stable des esclaves"
-
-msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
-msgstr "Les personnages nourris par le jeu, comme les esclaves à 100 de faim et les prisonniers à 200, restent à ce niveau au lieu de descendre juste en dessous et de remonter à chaque tick. Dans le jeu, l'état d'un esclave clignote entre Affamé et Faim ou Blessé."
-
-msgid "Formation drag"
-msgstr "Glisser en formation"
-
-msgid "Advanced squad formations"
-msgstr "Formations d'escouade avancées"
-
-msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
-msgstr "Maintenez le bouton droit de la souris sur un terrain dégagé avec au moins deux personnages sélectionnés et faites glisser : ils s'alignent le long de la ligne tracée, d'autant plus espacés que vous glissez loin, et se tournent vers l'avant à l'arrivée. Un clic gauche avant de relâcher annule. Chaque escouade garde cet espacement en suivant son chef, même après un chargement. Un simple clic droit reste un déplacement, comme dans le jeu."
-
-msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
-msgstr "Chaque cadre d'escouade de l'onglet Escouades reçoit une liste de formation (ligne, carré, cercle, coin ou colonne) et une case qui place le chef seul devant, pour le glisser de cette escouade et quand elle suit son chef, au lieu de la formation unique que l'onglet IA fixe pour toutes. Nécessite Glisser en formation. Désactivé, chaque escouade est glissée en ligne."
-
-msgid "FORMATION: {1}"
-msgstr "FORMATION : {1}"
-
-msgid "LINE"
-msgstr "LIGNE"
-
-msgid "BOX"
-msgstr "CARRÉ"
-
-msgid "CIRCLE"
-msgstr "CERCLE"
-
-msgid "WEDGE"
-msgstr "COIN"
-
-msgid "COLUMN"
-msgstr "COLONNE"
-
-msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
-msgstr "Formation de cette escouade pour un glisser au clic droit et quand elle suit son chef. Cliquez pour choisir."
-
-msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
-msgstr "Chef devant : quand l'escouade suit son chef, celui-ci marche seul devant et la formation le suit derrière."
 
 msgid "Enter host:port to sign in or register."
 msgstr "Saisissez hôte:port pour vous connecter ou créer un compte."

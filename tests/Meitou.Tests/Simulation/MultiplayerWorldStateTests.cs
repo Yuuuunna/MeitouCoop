@@ -162,13 +162,15 @@ public class MultiplayerWorldStateTests
         Assert.True(f.States.IsTrue("variable-only"));
         Assert.False(f.States.IsTrue("invalid-variable"));
 
+        var claim = new ModWorldState("multiplayer-test", "variable-only");
+        ModWorldStates.Claim(claim);
         variables.Set("progress", 0);
-        mods.Set("variable-only", true);
+        mods.Set(claim, true);
         f.States.Refresh(f.Uniques, Array.Empty<int>(), mods: mods, variables: variables);
         Assert.True(f.States.IsTrue("variable-only"));
         Assert.True(f.States.IsTrueForFaction("variable-only", f.A));
 
-        mods.Clear("variable-only");
+        mods.Clear(claim);
         f.States.Refresh(f.Uniques, f.A, mods, variables);
         Assert.False(f.States.IsTrue("variable-only"));
         variables.Set("progress", 1);

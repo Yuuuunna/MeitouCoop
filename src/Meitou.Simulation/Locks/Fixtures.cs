@@ -112,6 +112,17 @@ public readonly record struct BedData(int Function, string? Clip, float Material
     /// Below 1 counts as 1 (<see cref="Fixture.Capacity"/>).
     /// </summary>
     public int Operators { get; init; } = 1;
+
+    /// <summary>
+    /// For a bed with no <see cref="Nodes"/>: the nodes <see cref="BedNodeDonors"/> lends it (a bed sharing its mattress part and clip that has
+    /// some), placed by this bed's own <c>scale</c>; null for a bed with nodes or with no donor.
+    /// </summary>
+    public UseNode[]? LentNodes { get; init; }
+
+    /// <summary>
+    /// The nodes a sleeper lies at: the bed's own, else with <paramref name="borrow"/> the lent ones (null: none, the position marker then).
+    /// </summary>
+    public UseNode[]? NodesFor(bool borrow) => Nodes ?? (borrow ? LentNodes : null);
 }
 
 /// <summary>
@@ -258,6 +269,12 @@ public sealed class LockState
     public bool EffectivelyLocked => Locked && !Broken && !OwnerBroken && Level >= 1;
 
     /// <summary>
+    /// A lock with the same level, hardness, locked and broken flags, for a copied item (<see cref="Items.ItemInstance.Copy"/>); picking starts
+    /// over on it.
+    /// </summary>
+    internal LockState Copy() => new() { Level = Level, Hardness = Hardness, Locked = Locked, Broken = Broken, OwnerBroken = OwnerBroken };
+
+    /// <summary>
     /// Adds the lock's state to the world's state hash.
     /// </summary>
     internal void Hash(ref StateHasher h)
@@ -329,13 +346,21 @@ public sealed class Fixture
     /// </summary>
     public int Wild { get; set; } = -1;
     /// <summary>
+    /// Backing fields for <see cref="Position"/>, <see cref="Yaw"/> and <see cref="Rotation"/> so a moved player building updates its fixtures in
+    /// place (<see cref="MoveTo"/>).
+    /// </summary>
+    Vector3 _position;
+    float _yaw;
+    Quaternion? _rotation;
+
+    /// <summary>
     /// Where an occupant is held, and which way it faces (the item's origin: the cage's attach node is not read, an engine choice).
     /// </summary>
-    public Vector3 Position { get; init; }
+    public Vector3 Position { get => _position; init => _position = value; }
     /// <summary>
     /// The way an occupant faces (see <see cref="Position"/>).
     /// </summary>
-    public float Yaw { get; init; }
+    public float Yaw { get => _yaw; init => _yaw = value; }
     /// <summary>
     /// The building's position marker (<see cref="Meitou.Data.World.WorldObjectLayout.PositionMarker"/>) where it differs from
     /// <see cref="Position"/>: what <c>getPositionMarker</c> gives when the building has no use node.
@@ -428,7 +453,20 @@ public sealed class Fixture
     /// <see cref="Yaw"/> about +Y); it places the leaf (<see cref="FixtureRegistry.DoorSpotOf"/>) and leans the sleeper
     /// (<see cref="FixtureRegistry.LeanOf"/>). Derived from the data, not hashed or saved.
     /// </summary>
-    public Quaternion? Rotation { get; init; }
+    public Quaternion? Rotation { get => _rotation; init => _rotation = value; }
+
+    /// <summary>
+    /// Updates the fixture's world transform when its owning building or furniture piece is moved (<see cref="Construction.MoveBuilding"/>).
+    /// </summary>
+    internal void MoveTo(Vector3 position, float yaw, Quaternion? rotation)
+    {
+        _position = position;
+        _yaw = yaw;
+        _rotation = rotation;
+        Spot = null;
+        SpotAsked = false;
+        BadNodes = null;
+    }
     /// <summary>
     /// Doors: where the leaf is in the world, once the door gate has told it (<see cref="FixtureRegistry.DoorSpotOf"/>); derived from the data, not
     /// hashed or saved.
@@ -553,7 +591,7 @@ public sealed class Fixture
     public bool Indoors { get; init; }
 
     /// <summary>
-    /// Its state came from a loaded save (the squad's <c>initial door state</c> then does not apply).
+    /// Its state came from a loaded save, or is a gate's level-data state (the squad's <c>initial door state</c> then does not apply).
     /// </summary>
     public bool Restored { get; set; }
 

@@ -388,6 +388,7 @@ public static class PlayerCommandRouting
             Construction.DowngradeSite q => q.Site,
             Construction.SetBuildingPublic q => q.Building,
             Construction.RenameSite q => q.Site,
+            Construction.MoveBuilding q => q.Site,
             _ => "",
         }),
         Items.OpenContainerOrder c => new(CommandFactionSource.Container, Site: c.Fixture),
@@ -405,6 +406,7 @@ public static class PlayerCommandRouting
         {
             Production.QueueCraft q => q.Site,
             Production.CancelCraft q => q.Site,
+            Production.MoveCraft q => q.Site,
             Production.RepeatCrafts q => q.Site,
             Production.SetMachinePower q => q.Site,
             Production.SetStoragePriority q => q.Site,
@@ -446,13 +448,13 @@ public static class PlayerCommandRouting
         or NewSquadCommand or RenameSquadCommand or SquadShapeCommand or RemoveSquadCommand or MoveToSquadCommand or ReorderSquadCommand or ActiveSquadCommand or DismissCommand
         or Ai.SetSquadAutonomy or Ai.SetSquadHome
         or RenameFactionCommand or SquadFormationCommand or SquadAiCommand or Items.OpenContainerOrder or Items.CloseContainer
-        or Production.PutInMachine or Production.TakeFromMachine or Production.QueueCraft or Production.CancelCraft
+        or Production.PutInMachine or Production.TakeFromMachine or Production.QueueCraft or Production.CancelCraft or Production.MoveCraft
         or Production.RepeatCrafts or Production.SetMachinePower or Production.SetStoragePriority or Production.IncinerateFurnace or Production.ArrangeMachine
         or Production.RemoveJob or Production.MoveJob or Production.AddOrderJob or Production.ProspectOrder
         or Production.OperateOrder or Production.UseTurretOrder or Production.AddJob
         or Construction.BuildOrder or Construction.DismantleOrder or Construction.ConfirmDismantle or Construction.CancelSite
         or Construction.PauseSite or Construction.UpgradeSite or Construction.DowngradeSite or Construction.SetBuildingPublic
-        or Construction.RenameTown or Construction.RenameSite or Construction.SetTownPublic or Construction.PlaceBuildings or Locks.BuyBuilding
+        or Construction.RenameTown or Construction.RenameSite or Construction.SetTownPublic or Construction.PlaceBuildings or Construction.MoveBuilding or Locks.BuyBuilding
         or FirstAid.TreatOrder or FirstAid.SplintOrder or FirstAid.RestOrder or FirstAid.MedicJobCommand
         or Editing.EditCharacter or Editing.InPlayEditorOpened
         or Carrying.PickUpOrder or Carrying.PutDownOrder or Carrying.LootOrder or Carrying.OpenLootOrder
@@ -463,7 +465,7 @@ public static class PlayerCommandRouting
         or Locks.ToggleDoorsOrder or Locks.ToggleDoorLocksOrder
         or Items.LiftItem or Items.PlaceHeld or Items.GiveHeld or Items.DropHeld or Items.ReturnHeld or Items.RotateHeld
         or Items.PickUpItemOrder
-        or PointedCommand or InspectCommand or InspectBuildingCommand or ShowInventoryCommand or ShowMachinesCommand
+        or PointedCommand or InspectCommand or InspectBuildingCommand or ShowInventoryCommand or ShowMachinesCommand or Items.ShowContainers
         or Trading.OpenPlayerTrade or Trading.AcceptPlayerTrade or Trading.RevisePlayerTrade or Trading.ConfirmPlayerTrade or Trading.CancelPlayerTrade
         or ModClientInput;
 }

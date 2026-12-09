@@ -9,9 +9,12 @@ namespace Meitou.Simulation.Ai;
 /// The beds of a squad's home its sleepers take: the first step of the NPC bed search (<c>FUN_1408cfe00</c>, docs/game/locks.md "Bed search, other
 /// characters", <b>Verified</b>). Its candidates are the home building's BF_BED furniture (function 6, not skeleton beds) in the building's order, and
 /// a sleeper takes the first that is free and that no squad mate has as its target. A home with such beds gives no other candidates, so with all of
-/// them taken the search finds no bed and going to bed is not wanted. The thinks run in parallel, so the targets are claimed on the package cadence
-/// (serial, member order, <see cref="Claim"/>) for every member that may go to bed at this hour, and the thinks only read them (engine choice for
-/// which members get the beds). Derived, not hashed.
+/// them taken the search finds no bed and going to bed is not wanted. A bed a bed filter refuses a sleeper (<see cref="IBedFilter"/>, engine API) is
+/// not its candidate: with all of them refused it searches as a sleeper whose home has none. The thinks run in parallel, so the targets are
+/// claimed on the package cadence (serial, member order, <see cref="Claim"/>) for every member that may go to bed at this hour, and the thinks only
+/// read them (engine choice for which members get the beds). An NPC member whose sleeping desire is 0 (row 98, <see cref="AiSystem.SleepingDesire"/>:
+/// danger near it, or carrying someone) runs no bed search in the original, so it holds no bed unless it lies in one: a mate away from home
+/// then gets the bed of one kept awake by an alarm there. Derived, not hashed.
 /// </summary>
 sealed class HomeBedClaims
 {
@@ -26,15 +29,23 @@ sealed class HomeBedClaims
     readonly HashSet<string> _taken = [];
 
     /// <summary>
+    /// The AI whose sleeping desire the pass reads; set by <see cref="Claim"/>.
+    /// </summary>
+    AiSystem? _ai;
+
+    /// <summary>
     /// Claims the squad's home beds in member order: the bed a member lies in, then the bed a member that may sleep keeps (the search keeps a target
     /// already set, while the bed is still free), then for each other member that may sleep the first free bed no one claimed. A member that may
-    /// sleep is going to bed, or its role list has going to bed open at this hour; any other holds none.
+    /// sleep is going to bed, or its role list has going to bed open at this hour, and wants to sleep now (<see cref="MaySleep"/>); any other holds
+    /// none.
     /// </summary>
-    public void Claim(World world, Blackboard board, Squad squad)
+    public void Claim(World world, Blackboard board, Squad squad, AiSystem ai)
     {
+        _ai = ai;
         _kept.Clear();
         foreach (var (slot, bed) in board.BedClaims) _kept[slot] = bed;
         board.BedClaims.Clear();
+        board.BedAwake.Clear();
         _taken.Clear();
         if (board.Home is not { } home) return;
 
@@ -44,14 +55,15 @@ sealed class HomeBedClaims
     }
 
     /// <summary>
-    /// Whether the home's beds are the sleeper's candidates: it has a home within reach with at least one BF_BED bed.
+    /// Whether the home's beds are the candidates of the sleeper in <paramref name="slot"/>: it has a home within reach with at least one BF_BED bed
+    /// the bed filters let it take.
     /// </summary>
-    internal static bool HasBeds(World world, Blackboard board, AiMind mind)
+    internal static bool HasBeds(World world, Blackboard board, AiMind mind, int slot)
     {
         if (board.Home is not { } home || mind.HomeUnreachable) return false;
 
         foreach (var f in world.Fixtures.OfBuilding(home.Key))
-            if (IsHomeBed(f)) return true;
+            if (IsHomeBed(f) && Allows(world, slot, f)) return true;
 
         return false;
     }
@@ -59,20 +71,22 @@ sealed class HomeBedClaims
     /// <summary>
     /// The home bed the sleeper in <paramref name="slot"/> goes to: the one it claimed while that is still free (or its own), else the free bed of the
     /// home no squad mate claimed that the next pass would give it (the members before it that may sleep at this hour and hold none take the ones
-    /// before); null when it has none (no home within reach, no beds, or all taken).
+    /// before); null when it has none (no home within reach, no beds, or all taken). Only beds the bed filters let it take count; with a filter
+    /// that refuses some members some beds, the guess for one that claimed none can differ from what the next pass gives it, which then settles it.
     /// </summary>
     internal static Fixture? Of(World world, Blackboard board, AiMind mind, int slot)
     {
         if (board.Home is not { } home || mind.HomeUnreachable) return null;
 
         var table = world.Characters;
-        if (board.BedClaims.TryGetValue(slot, out var id) && world.Fixtures.Find(id) is { } claimed && FreeFor(table, claimed, slot))
+        if (board.BedClaims.TryGetValue(slot, out var id) && world.Fixtures.Find(id) is { } claimed && FreeFor(table, claimed, slot)
+            && Allows(world, slot, claimed))
             return claimed;
 
         int before = UnclaimedBefore(world, board, mind.Squad, slot);
         foreach (var f in world.Fixtures.OfBuilding(home.Key))
         {
-            if (!IsHomeBed(f) || !FixtureRegistry.IsFree(table, f) || ClaimedByMate(board, slot, f.Id)) continue;
+            if (!IsHomeBed(f) || !FixtureRegistry.IsFree(table, f) || ClaimedByMate(board, slot, f.Id) || !Allows(world, slot, f)) continue;
             if (before-- == 0) return f;
         }
 
@@ -80,8 +94,9 @@ sealed class HomeBedClaims
     }
 
     /// <summary>
-    /// How many members before the one in <paramref name="slot"/> (member order) hold no bed, lie in none and have going to bed open at this hour in
-    /// their list. Only what no parallel think writes is read: the claims, the beds lain in and the role lists.
+    /// How many members before the one in <paramref name="slot"/> (member order) hold no bed, lie in none, were not left out awake by the last pass
+    /// (<see cref="Blackboard.BedAwake"/>) and have going to bed open at this hour in their list. Only what no parallel think writes is read: the
+    /// claims, the beds lain in and the role lists.
     /// </summary>
     static int UnclaimedBefore(World world, Blackboard board, Squad squad, int slot)
     {
@@ -91,7 +106,8 @@ sealed class HomeBedClaims
         {
             if (!table.TryResolveNext(id, out int s)) continue;
             if (s == slot) return count;
-            if (board.BedClaims.ContainsKey(s) || table.Cold(s) is not { Ai: not null, InSomething: not HeldState.Bed } cold) continue;
+            if (board.BedClaims.ContainsKey(s) || board.BedAwake.Contains(s)) continue;
+            if (table.Cold(s) is not { Ai: not null, InSomething: not HeldState.Bed } cold) continue;
             if (BedOpen(world, board, squad, id, cold)) count++;
         }
 
@@ -114,16 +130,16 @@ sealed class HomeBedClaims
     }
 
     /// <summary>
-    /// A member going to bed keeps the bed it claimed while that is free and no one before it took it.
+    /// A member going to bed keeps the bed it claimed while that is free, no one before it took it and the bed filters still let it take it.
     /// </summary>
     void ClaimKept(World world, Blackboard board, Squad squad)
     {
         var table = world.Characters;
         foreach (var id in squad.Members)
         {
-            if (!table.TryResolveNext(id, out int s) || board.BedClaims.ContainsKey(s) || !MaySleep(world, board, squad, id, table.Cold(s))) continue;
+            if (!table.TryResolveNext(id, out int s) || board.BedClaims.ContainsKey(s) || !MaySleep(world, board, squad, id, s)) continue;
             if (!_kept.TryGetValue(s, out var bed) || _taken.Contains(bed)) continue;
-            if (world.Fixtures.Find(bed) is not { } kept || !FixtureRegistry.IsFree(table, kept)) continue;
+            if (world.Fixtures.Find(bed) is not { } kept || !FixtureRegistry.IsFree(table, kept) || !Allows(world, s, kept)) continue;
 
             board.BedClaims[s] = bed;
             _taken.Add(bed);
@@ -131,7 +147,7 @@ sealed class HomeBedClaims
     }
 
     /// <summary>
-    /// Each other member that may sleep claims the first free bed of the home no one claimed.
+    /// Each other member that may sleep claims the first free bed of the home no one claimed that the bed filters let it take.
     /// </summary>
     void ClaimNew(World world, Blackboard board, Squad squad, TownBuilding home)
     {
@@ -139,8 +155,8 @@ sealed class HomeBedClaims
         foreach (var id in squad.Members)
         {
             if (!table.TryResolveNext(id, out int s) || board.BedClaims.ContainsKey(s)) continue;
-            if (table.Cold(s) is not { Ai: { HomeUnreachable: false } } cold || !MaySleep(world, board, squad, id, cold)) continue;
-            if (FirstFree(world, home) is not { } bed) return;
+            if (table.Cold(s) is not { Ai: { HomeUnreachable: false } } || !MaySleep(world, board, squad, id, s)) continue;
+            if (FirstFree(world, home, s) is not { } bed) continue;
 
             board.BedClaims[s] = bed.Id;
             _taken.Add(bed.Id);
@@ -148,29 +164,39 @@ sealed class HomeBedClaims
     }
 
     /// <summary>
-    /// The first bed of the home that is free and not claimed in this pass.
+    /// The first bed of the home that is free, not claimed in this pass and that the bed filters let the member in <paramref name="slot"/> take.
     /// </summary>
-    Fixture? FirstFree(World world, TownBuilding home)
+    Fixture? FirstFree(World world, TownBuilding home, int slot)
     {
         foreach (var f in world.Fixtures.OfBuilding(home.Key))
-            if (IsHomeBed(f) && !_taken.Contains(f.Id) && FixtureRegistry.IsFree(world.Characters, f)) return f;
+            if (IsHomeBed(f) && !_taken.Contains(f.Id) && FixtureRegistry.IsFree(world.Characters, f) && Allows(world, slot, f)) return f;
 
         return null;
     }
 
     /// <summary>
     /// Whether the member may go to bed: its current goal is going to bed (153, 239), or the list it plans with (its role's, or its master squad's
-    /// Slave AI Goals when it obeys one) has going to bed open at this hour.
+    /// Slave AI Goals when it obeys one) has going to bed open at this hour; and, for an NPC, its sleeping desire is above 0, without which the
+    /// original's plan for going to bed dead-ends before its bed search (<c>FUN_1405a0880</c>, docs/game/ai-tasks.md "Row 98 Sleeping's desire"); one
+    /// left out for that is noted in <see cref="Blackboard.BedAwake"/>. A player-faction member (<see cref="DecisionSystem.Decides"/>, Meitou's own
+    /// squads that run themselves) is not gated: its row 98 is the player branch, which no bed search of the original's NPC path reads.
     /// </summary>
-    static bool MaySleep(World world, Blackboard board, Squad squad, CharacterId id, CharacterCold? cold) =>
-        cold?.Ai is not null && (IsBedGoal(cold.Ai.Goal?.Task.Type) || BedOpen(world, board, squad, id, cold));
+    bool MaySleep(World world, Blackboard board, Squad squad, CharacterId id, int slot)
+    {
+        if (world.Characters.Cold(slot) is not { Ai: not null } cold) return false;
+        if (!IsBedGoal(cold.Ai.Goal?.Task.Type) && !BedOpen(world, board, squad, id, cold)) return false;
+        if (DecisionSystem.Decides(cold) || _ai!.SleepingDesire(world, board, slot) > 0) return true;
+
+        board.BedAwake.Add(slot);
+        return false;
+    }
 
     /// <summary>
     /// Whether the list the member plans with has going to bed open at this hour.
     /// </summary>
     static bool BedOpen(World world, Blackboard board, Squad squad, CharacterId id, CharacterCold cold)
     {
-        var roles = AiSystem.ObeyedRoles(world, squad, cold) ?? board.Roles[(int)AiSystem.RoleOf(world, squad, id, cold)];
+        var roles = AiSystem.ObeyedRoles(world, squad, cold) ?? AiSystem.PackageRoles(world, squad, board, id, cold);
         int hour = world.Hour;
         foreach (var goal in roles)
             if (IsBedGoal(goal.Task.Type) && goal.InWindow(hour)) return true;
@@ -188,6 +214,12 @@ sealed class HomeBedClaims
     /// of function 6 or 25, so it is any bed but a skeleton bed.
     /// </summary>
     static bool IsHomeBed(Fixture f) => f.Kind == FixtureKind.Bed && f.Bed.Function != TownBuildings.SkeletonBedFunction;
+
+    /// <summary>
+    /// Whether the bed filters (<see cref="IBedFilter"/>) let the sleeper in <paramref name="slot"/> take the home bed <paramref name="bed"/>, which
+    /// the game takes; true without a filter.
+    /// </summary>
+    static bool Allows(World world, int slot, Fixture bed) => world.BedFilters.Pass(world, slot, bed, true);
 
     /// <summary>
     /// Whether the bed is free, or the character in <paramref name="slot"/> lies in it.

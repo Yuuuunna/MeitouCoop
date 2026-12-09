@@ -61,6 +61,37 @@ public partial class ProductionTests
     /// </summary>
     const int GearCount = 165;
 
+    /// <summary>
+    /// A manual furnace order given at the machine keeps the body until character removal is safe (#2116).
+    /// </summary>
+    [Fact]
+    public void Disposing_of_a_carried_corpse_at_the_furnace_completes_the_order()
+    {
+        const string furnace = "furnace-t";
+        var db = Database();
+        var file = new FcsFile();
+        file.Records.Add(Function("disposal-t", TownBuildings.CorpseDisposalFunction, 0));
+        file.Records.Add(Building(furnace, "Corpse Furnace", "disposal-t"));
+        db.Apply(file, "furnace.mod");
+        var carry = new Meitou.Simulation.Carrying.CarrySystem(Constants, BodyOptions.Default);
+        using var rig = new Rig(db, Constants, [furnace], extra: [carry]);
+        rig.Production.Carry = carry;
+        var carrier = rig.Add(0, StatsEnumerated.Engineering, Unit);
+        var body = rig.Add(0, StatsEnumerated.Engineering, Unit);
+        var world = rig.World;
+        var table = world.Characters;
+        table.Cold(body.Slot)!.Medical!.Kill();
+        table.Cold(body.Slot)!.CarriedBy = carrier;
+        table.Cold(carrier.Slot)!.Carrying = body;
+        world.RunTick();
+
+        world.Commands.Enqueue(new DisposeCorpseOrder([carrier], rig.Sites[0]) { Tick = world.Tick });
+        world.RunTicks(60);
+
+        Assert.False(table.IsAlive(body));
+        Assert.True(table.Cold(carrier.Slot)!.Carrying.IsNone);
+    }
+
     #region Test setup
 
     static FcsRecord Rec(string id, FcsRecordType type, string name) => new() { StringId = id, Flags = 0x10, Name = name, RecordType = type };
@@ -1092,6 +1123,85 @@ public partial class ProductionTests
     // ------------------------------------------------------------------ crafting
 
     /// <summary>
+    /// A paused drag moves the job with its stored work and binds the new front's ingredient. A drop from an obsolete queue does nothing (#2117).
+    /// </summary>
+    [Fact]
+    public void Moving_a_paused_crafting_queue_preserves_jobs_and_rebinds_the_front()
+    {
+        using var rig = new Rig(Database(), Constants, [Workshop], snapshots: true);
+        var world = rig.World;
+        world.RunTick();
+        var machine = rig.Machine(0);
+        var craft = machine.Craft!;
+        string site = rig.Sites[0];
+        long tick = world.Tick;
+        world.Commands.Enqueue(new QueueCraft(site, Gadget, 2) { Tick = tick });
+        world.ApplyPausedInterfaceCommands();
+        var first = craft.Queue[0];
+        var second = craft.Queue[1];
+        var last = new CraftJob(first.Recipe with { Option = first.Option with { Item = Book }, Inputs = [new(Water, 1)] })
+            { Progress = 0.4f, Critical = 1 };
+        craft.Queue.Add(last);
+        string[] original = [Gadget, Gadget, Book];
+
+        world.Commands.Enqueue(new MoveCraft(site, 2, 0, original) { Tick = tick });
+        world.ApplyPausedInterfaceCommands();
+
+        Assert.Equal(tick, world.Tick);
+        Assert.Equal([last, first, second], craft.Queue);
+        Assert.Equal((0.4f, 1), (last.Progress, (int)last.Critical));
+        Assert.Equal((Book, Water), (craft.Bound, machine.Inputs[0].Item));
+        Assert.Equal([Book, Gadget, Gadget], world.Snapshot.Machines.Single(m => m.Site == site).Craft!.Queue.Select(j => j.Key));
+
+        world.Commands.Enqueue(new MoveCraft(site, 0, 2, original) { Tick = tick });
+        world.ApplyPausedInterfaceCommands();
+        Assert.Same(last, craft.Queue[0]);
+
+        world.Commands.Enqueue(new MoveCraft(site, 0, 2, [Book, Gadget, Gadget]) { Tick = tick });
+        world.ApplyPausedInterfaceCommands();
+        Assert.Equal([first, second, last], craft.Queue);
+        Assert.Equal((Gadget, Crop), (craft.Bound, machine.Inputs[0].Item));
+    }
+
+    /// <summary>
+    /// A repeated identical recipe can replace the front job without changing the recipe sequence; a drag from before that completion is stale.
+    /// </summary>
+    [Fact]
+    public void A_crafting_drag_is_rejected_when_identical_repeated_jobs_have_changed()
+    {
+        using var rig = new Rig(Database(), Constants, [Workshop], snapshots: true);
+        var worker = rig.Add(0, StatsEnumerated.Engineering, Unit, (Crop, 5));
+        var world = rig.World;
+        world.RunTick();
+        string site = rig.Sites[0];
+        world.Commands.Enqueue(new QueueCraft(site, Gadget, 3) { Tick = world.Tick });
+        world.Commands.Enqueue(new RepeatCrafts(site, true) { Tick = world.Tick });
+        world.RunTick();
+        rig.Put(worker, Crop, 0, 0);
+        world.Commands.Enqueue(new OperateOrder([worker], site) { Tick = world.Tick });
+        var craft = rig.Machine(0).Craft!;
+        var finished = craft.Queue[0];
+        var pressed = world.Snapshot.Machines.Single(m => m.Site == site).Craft!;
+        string[] expected = [.. pressed.Queue.Select(j => j.Key)];
+
+        for (int i = 0; i < 4000 && craft.Queue.Contains(finished); i++) world.RunTick();
+
+        Assert.DoesNotContain(finished, craft.Queue);
+        Assert.Equal(expected, craft.Queue.Select(j => j.Option.Key));
+        var afterCompletion = craft.Queue.ToArray();
+        world.Commands.Enqueue(new MoveCraft(site, 2, 0, expected) { Tick = world.Tick, ExpectedRevision = pressed.QueueRevision });
+        world.ApplyPausedInterfaceCommands();
+
+        Assert.Equal(afterCompletion, craft.Queue);
+        var current = world.Snapshot.Machines.Single(m => m.Site == site).Craft!;
+        Assert.NotEqual(pressed.QueueRevision, current.QueueRevision);
+        world.Commands.Enqueue(new MoveCraft(site, 2, 0, expected) { Tick = world.Tick, ExpectedRevision = current.QueueRevision });
+        world.ApplyPausedInterfaceCommands();
+        Assert.Equal([afterCompletion[2], afterCompletion[0], afterCompletion[1]], craft.Queue);
+        Assert.NotEqual(current.QueueRevision, world.Snapshot.Machines.Single(m => m.Site == site).Craft!.QueueRevision);
+    }
+
+    /// <summary>
     /// A crafting bench with output per day set still works in recipe hours (#1829). At output rate 0.2 and production mult 48 the operator
     /// consumes a crop and finishes the gadget within its normal craft time.
     /// </summary>
@@ -1122,6 +1232,45 @@ public partial class ProductionTests
         Assert.Equal(Gadget, Assert.Single(machine.Craft!.Done).Record);
         Assert.Empty(machine.Craft.Queue);
         Assert.Equal(0, machine.Inputs[0].Count);
+    }
+
+    /// <summary>
+    /// A weapon type learned through research can be listed and queued even when the player's manufacturer omits it (#2112).
+    /// </summary>
+    [Fact]
+    public void The_smith_can_queue_a_researched_weapon_outside_the_manufacturers_list()
+    {
+        var db = Database();
+        var weapon = Rec("training-sword", FcsRecordType.Weapon, "Training Sword");
+        var model = Rec("smith-model", FcsRecordType.MaterialSpecsWeapon, "Smith Model");
+        var maker = Rec(CraftBench.PlayerWeapons, FcsRecordType.WeaponManufacturer, "Homemade");
+        maker.References["weapon models"] = [new FcsReference(model.StringId, 5, 0, 0)];
+        var function = WorkshopFunction();
+        function.References["weapon crafts"] = [new FcsReference(model.StringId, 0, 0, 0)];
+        var smithing = Rec("smithing", FcsRecordType.Research, "Smithing");
+        smithing.References["enable weapon model"] = [new FcsReference(model.StringId, 0, 0, 0)];
+        var training = Rec("training", FcsRecordType.Research, "Training");
+        training.References["enable weapon type"] = [new FcsReference(weapon.StringId, 0, 0, 0)];
+        var file = new FcsFile();
+        file.Records.AddRange([weapon, model, maker, function, smithing, training]);
+        db.Apply(file, "training.mod");
+
+        using var rig = new Rig(db, Constants, [Workshop], snapshots: true);
+        string site = rig.Sites[0];
+        string key = weapon.StringId + "|" + model.StringId;
+        rig.World.Research.Set(db, [smithing.StringId]);
+        rig.World.RunTick();
+        rig.World.Commands.Enqueue(new QueueCraft(site, key) { Tick = rig.World.Tick });
+        rig.World.RunTick();
+        Assert.DoesNotContain(rig.World.Snapshot.Crafts[site], o => o.Key == key && o.Listed);
+        Assert.Empty(rig.Machine(0).Craft!.Queue);
+
+        rig.World.Research.Set(db, [smithing.StringId, training.StringId]);
+        rig.World.RunTick();
+        Assert.Single(rig.World.Snapshot.Crafts[site], o => o.Key == key && o.Listed && o.Unlocked);
+        rig.World.Commands.Enqueue(new QueueCraft(site, key) { Tick = rig.World.Tick });
+        rig.World.RunTick();
+        Assert.Equal(key, Assert.Single(rig.Machine(0).Craft!.Queue).Option.Key);
     }
 
     /// <summary>
@@ -1388,6 +1537,9 @@ public partial class ProductionTests
         var worker = rig.Add(1, StatsEnumerated.Engineering, Unit);
         var town = rig.World.Buildings.AddTown(At + new Vector3(100, 0, 0), PlayerFaction);
         rig.World.RunTick();
+
+        // A fed workshop: an empty input refuses the order before its power is asked (row 87's !62 precedes 93).
+        rig.Production.Ensure(rig.World, rig.World.Buildings.Find(rig.Sites[1])!)!.Inputs[0].Count = 10;
         if (generatorInNearestTown)
         {
             rig.World.Buildings.Find(rig.Sites[0])!.Town = town.Number;
@@ -2737,6 +2889,131 @@ public partial class ProductionTests
         int rev3 = nodes.CurrentRevision();
         Assert.True(rev3 > rev1);
         Assert.False(nodes.TryFind(target.Record, target.Position, out _, out _));
+    }
+
+    #endregion
+
+    #region Production holds
+
+    /// <summary>
+    /// A code mod's production hold that pauses every (site, item) in <see cref="Paused"/>, or throws with <see cref="Broken"/>.
+    /// </summary>
+    sealed class TestHold : IProductionHold
+    {
+        /// <summary>
+        /// The paused (site, item) pairs.
+        /// </summary>
+        public HashSet<(string Site, string Item)> Paused { get; } = [];
+
+        /// <summary>
+        /// Whether every ask throws.
+        /// </summary>
+        public bool Broken { get; init; }
+
+        public bool Holds(SimWorld world, in ProductionHoldAsk ask) =>
+            Broken ? throw new InvalidOperationException("broken hold") : Paused.Contains((ask.Site, ask.Item));
+    }
+
+    /// <summary>
+    /// A well a mod holds makes nothing, and its labourer, whose jobs are that well then another, goes on to the other. Catches a hold that
+    /// stopped the output but kept the operator standing at it.
+    /// </summary>
+    [Fact]
+    public void A_held_well_makes_nothing_and_its_operator_goes_on_to_the_next_job()
+    {
+        var hold = new TestHold();
+        using var rig = new Rig(Database(), Constants, [Well, Well], extra: [hold]);
+        rig.World.Buildings.AddTown(At, PlayerFaction);
+        var labourer = rig.Add(0, StatsEnumerated.Labouring, Unit);
+        rig.World.RunTick();
+        hold.Paused.Add((rig.Sites[0], Water));
+        rig.World.Commands.Enqueue(new AddJob([labourer], Data.Gameplay.Ai.TaskType.OperateMachinery, rig.Sites[0]) { Tick = rig.World.Tick });
+        rig.World.Commands.Enqueue(new AddJob([labourer], Data.Gameplay.Ai.TaskType.OperateMachinery, rig.Sites[1]) { Tick = rig.World.Tick });
+        var cold = rig.World.Characters.Cold(labourer.Slot)!;
+        var well = rig.Machine(0);
+        rig.World.RunTick();
+        var (count, progress) = (well.Output!.Count, well.Output.Progress);
+        int atHeld = 0;
+        for (int t = 0; t < 3000 && !(cold.Operating && cold.OperateSite == rig.Sites[1]); t++)
+        {
+            rig.World.RunTick();
+            if (cold.OperateSite == rig.Sites[0]) atHeld++;
+        }
+
+        Assert.Equal((count, progress), (well.Output!.Count, well.Output.Progress));
+        Assert.True(cold.Operating && cold.OperateSite == rig.Sites[1] && atHeld == 0, $"operating {cold.OperateSite}, {atHeld} ticks at the held well");
+    }
+
+    /// <summary>
+    /// A bench whose queued item a mod holds works no craft; released, its crafter finishes it. Catches a hold that only production machines obeyed.
+    /// </summary>
+    [Fact]
+    public void A_held_bench_works_no_craft()
+    {
+        var hold = new TestHold();
+        using var rig = new Rig(Database(), Constants, [Workshop], extra: [hold]);
+        rig.World.Buildings.AddTown(At, PlayerFaction);
+        var worker = rig.Add(0, StatsEnumerated.Engineering, Unit, (Crop, 5));
+        rig.World.RunTick();
+        rig.World.Commands.Enqueue(new QueueCraft(rig.Sites[0], Gadget, 2) { Tick = rig.World.Tick });
+        hold.Paused.Add((rig.Sites[0], Gadget));
+        rig.World.RunTick();
+        rig.Put(worker, Crop, 0, 0);
+        rig.World.Commands.Enqueue(new OperateOrder([worker], rig.Sites[0]) { Tick = rig.World.Tick });
+        var craft = rig.Machine(0).Craft!;
+        for (int t = 0; t < 600; t++) rig.World.RunTick();
+
+        Assert.Equal((2, 0f), (craft.Queue.Count, craft.Queue[0].Progress));
+
+        hold.Paused.Clear();
+        rig.World.Commands.Enqueue(new OperateOrder([worker], rig.Sites[0]) { Tick = rig.World.Tick });
+        for (int t = 0; t < 4000 && craft.Done.Count == 0; t++) rig.World.RunTick();
+
+        Assert.NotEmpty(craft.Done);
+    }
+
+    /// <summary>
+    /// A farm whose crop a mod holds, all harvested, is not replanted until the hold lets go. Catches a hold that let the farm replant and grow a
+    /// crop nobody may harvest.
+    /// </summary>
+    [Fact]
+    public void A_held_farm_waits_to_replant()
+    {
+        var hold = new TestHold();
+        using var rig = new Rig(Database(), Constants, [Farm], extra: [hold]);
+        rig.World.Buildings.AddTown(At, PlayerFaction);
+        rig.World.RunTick();
+        var farm = rig.Machine(0);
+        hold.Paused.Add((rig.Sites[0], farm.Output!.Recipe.Item));
+        farm.Farm!.Harvested = farm.Farm.Plants.Length;
+        for (int t = 0; t < 200; t++) rig.World.RunTick();
+
+        Assert.Equal(farm.Farm.Plants.Length, farm.Farm.Harvested);
+
+        hold.Paused.Clear();
+        rig.World.RunTick();
+        rig.World.RunTick();
+
+        Assert.Equal(0, farm.Farm.Harvested);
+    }
+
+    /// <summary>
+    /// A hold that throws pauses nothing, and its fault enters the state hash. Catches one broken mod stopping or crashing the world's machines.
+    /// </summary>
+    [Fact]
+    public void A_throwing_hold_pauses_nothing_and_is_hashed()
+    {
+        using var broken = new Rig(Database(), Constants, [Well], extra: [new TestHold { Broken = true }]);
+        using var plain = new Rig(Database(), Constants, [Well], extra: [new TestHold()]);
+        foreach (var rig in new[] { broken, plain })
+        {
+            rig.World.Buildings.AddTown(At, PlayerFaction);
+            for (int t = 0; t < 60; t++) rig.World.RunTick();
+        }
+
+        Assert.Equal((plain.Machine(0).Output!.Count, plain.Machine(0).Output!.Progress),
+            (broken.Machine(0).Output!.Count, broken.Machine(0).Output!.Progress));
+        Assert.NotEqual(plain.World.StateHash(), broken.World.StateHash());
     }
 
     #endregion

@@ -57,25 +57,28 @@ public sealed class ItemTagProjection
     static IEnumerable<(string Value, string Digest)> VisibleTags(WorldSnapshot snapshot)
     {
         foreach (var character in snapshot.Characters)
-            foreach (var item in character.ItemGrid?.Items ?? []) yield return (item.ModTag, item.ModTagDigest);
+            foreach (var item in character.ItemGrid?.Items ?? []) yield return (string.IsNullOrEmpty(item.Tags) ? item.ModTag : item.Tags, item.ModTagDigest);
         foreach (var machine in snapshot.Machines)
             foreach (var tag in MachineTags(machine)) yield return tag;
         if (snapshot.InspectedTownMachine is { } inspected)
             foreach (var tag in MachineTags(inspected)) yield return tag;
         foreach (var options in snapshot.Crafts.Values)
             foreach (var option in options)
-                if (option.Product is { } item) yield return (item.ModTag, item.ModTagDigest);
-        foreach (var ground in snapshot.GroundItems) yield return (ground.ModTag ?? "", ground.ModTagDigest ?? "");
-        if (snapshot.Held is { } held) yield return (held.ModTag, held.ModTagDigest);
+                if (option.Product is { } item) yield return (string.IsNullOrEmpty(item.Tags) ? item.ModTag : item.Tags, item.ModTagDigest);
+        foreach (var ground in snapshot.GroundItems) yield return (!string.IsNullOrEmpty(ground.Tags) ? ground.Tags : ground.ModTag ?? "", ground.ModTagDigest ?? "");
+        foreach (var box in snapshot.ContainerSections)
+            foreach (var sec in box.Sections)
+                if (sec.Item is { } sItem) yield return (string.IsNullOrEmpty(sItem.Tags) ? sItem.ModTag : sItem.Tags, sItem.ModTagDigest);
+        if (snapshot.Held is { } held) yield return (string.IsNullOrEmpty(held.Tags) ? held.ModTag : held.Tags, held.ModTagDigest);
         if (snapshot.Trade is { } trade)
         {
             foreach (var item in trade.Stock.Concat(trade.Goods).Concat(trade.GoodsOf.Values.SelectMany(v => v)))
-                yield return (item.ModTag, item.ModTagDigest);
-            if (trade.Held is { } heldTrade) yield return (heldTrade.ModTag, heldTrade.ModTagDigest);
+                yield return (string.IsNullOrEmpty(item.Tags) ? item.ModTag : item.Tags, item.ModTagDigest);
+            if (trade.Held is { } heldTrade) yield return (string.IsNullOrEmpty(heldTrade.Tags) ? heldTrade.ModTag : heldTrade.Tags, heldTrade.ModTagDigest);
         }
         if (snapshot.PlayerTrade is { } barter)
             foreach (var goods in barter.Own.Items.Concat(barter.Other.Items).Concat(barter.Available))
-                yield return (goods.Item.ModTag, goods.Item.ModTagDigest);
+                yield return (string.IsNullOrEmpty(goods.Item.Tags) ? goods.Item.ModTag : goods.Item.Tags, goods.Item.ModTagDigest);
     }
 
     /// <summary>
@@ -83,11 +86,11 @@ public sealed class ItemTagProjection
     /// </summary>
     static IEnumerable<(string Value, string Digest)> MachineTags(MachineSnapshot machine)
     {
-        foreach (var item in machine.Storage?.Items ?? []) yield return (item.ModTag, item.ModTagDigest);
+        foreach (var item in machine.Storage?.Items ?? []) yield return (string.IsNullOrEmpty(item.Tags) ? item.ModTag : item.Tags, item.ModTagDigest);
         foreach (var slot in machine.Inputs)
-            if (slot.Held is { } item) yield return (item.ModTag, item.ModTagDigest);
-        if (machine.Output?.Held is { } output) yield return (output.ModTag, output.ModTagDigest);
-        foreach (var item in machine.Craft?.Done ?? []) yield return (item.ModTag, item.ModTagDigest);
+            if (slot.Held is { } item) yield return (string.IsNullOrEmpty(item.Tags) ? item.ModTag : item.Tags, item.ModTagDigest);
+        if (machine.Output?.Held is { } output) yield return (string.IsNullOrEmpty(output.Tags) ? output.ModTag : output.Tags, output.ModTagDigest);
+        foreach (var item in machine.Craft?.Done ?? []) yield return (string.IsNullOrEmpty(item.Tags) ? item.ModTag : item.Tags, item.ModTagDigest);
     }
 
     /// <summary>
@@ -151,9 +154,10 @@ public sealed class ItemTagProjection
             p => (IReadOnlyList<CraftOptionView>)p.Value.Select(c => c.Product is null ? c : c with { Product = JoinItem(c.Product) }).ToArray()),
         GroundItems = snapshot.GroundItems.Select(i => i with
         {
-            ModTag = Value(i.ModTag, i.ModTagDigest), ModTagDigest = i.ModTagDigest ?? ""
+            Tags = Value(string.IsNullOrEmpty(i.Tags) ? i.ModTag : i.Tags, i.ModTagDigest), ModTag = Meitou.Content.ItemTags.Shared(Value(string.IsNullOrEmpty(i.Tags) ? i.ModTag : i.Tags, i.ModTagDigest)), ModTagDigest = i.ModTagDigest ?? ""
         }).ToArray(),
-        Held = snapshot.Held is { } held ? held with { ModTag = Value(held.ModTag, held.ModTagDigest) } : null,
+        Held = snapshot.Held is { } held ? held with { Tags = Value(string.IsNullOrEmpty(held.Tags) ? held.ModTag : held.Tags, held.ModTagDigest), ModTag = Meitou.Content.ItemTags.Shared(Value(string.IsNullOrEmpty(held.Tags) ? held.ModTag : held.Tags, held.ModTagDigest)) } : null,
+        ContainerSections = snapshot.ContainerSections.Count == 0 ? snapshot.ContainerSections : snapshot.ContainerSections.Select(c => c with { Sections = c.Sections.Select(s => s.Item is null ? s : s with { Item = JoinItem(s.Item) }).ToArray() }).ToArray(),
         Trade = snapshot.Trade is { } trade ? JoinTrade(trade) : null,
         PlayerTrade = snapshot.PlayerTrade is { } barter ? JoinBarter(barter) : null,
     };
@@ -171,7 +175,7 @@ public sealed class ItemTagProjection
     /// </summary>
     InventoryItemView JoinItem(InventoryItemView item) => Cached(item, source => source with
     {
-        ModTag = Value(source.ModTag, source.ModTagDigest)
+        Tags = Value(string.IsNullOrEmpty(source.Tags) ? source.ModTag : source.Tags, source.ModTagDigest), ModTag = Meitou.Content.ItemTags.Shared(Value(string.IsNullOrEmpty(source.Tags) ? source.ModTag : source.Tags, source.ModTagDigest))
     });
 
     /// <summary>
@@ -201,7 +205,7 @@ public sealed class ItemTagProjection
     /// </summary>
     TradeItemView JoinTradeItem(TradeItemView item) => Cached(item, source => source with
     {
-        ModTag = Value(source.ModTag, source.ModTagDigest)
+        Tags = Value(string.IsNullOrEmpty(source.Tags) ? source.ModTag : source.Tags, source.ModTagDigest), ModTag = Meitou.Content.ItemTags.Shared(Value(string.IsNullOrEmpty(source.Tags) ? source.ModTag : source.Tags, source.ModTagDigest))
     });
 
     /// <summary>
@@ -219,6 +223,6 @@ public sealed class ItemTagProjection
     /// </summary>
     PlayerTradeGoods JoinGoods(PlayerTradeGoods goods) => goods with
     {
-        Item = goods.Item with { ModTag = Value(goods.Item.ModTag, goods.Item.ModTagDigest) }
+        Item = goods.Item with { Tags = Value(string.IsNullOrEmpty(goods.Item.Tags) ? goods.Item.ModTag : goods.Item.Tags, goods.Item.ModTagDigest), ModTag = Meitou.Content.ItemTags.Shared(Value(string.IsNullOrEmpty(goods.Item.Tags) ? goods.Item.ModTag : goods.Item.Tags, goods.Item.ModTagDigest)) }
     };
 }

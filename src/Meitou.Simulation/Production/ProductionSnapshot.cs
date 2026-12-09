@@ -158,6 +158,11 @@ public sealed record CraftView(IReadOnlyList<(string Key, string Name, float Pro
     IReadOnlyList<InventoryItemView> Done)
 {
     /// <summary>
+    /// The queue's structural revision, captured when a drag starts so completing and repeating an identical recipe invalidates the drop.
+    /// </summary>
+    public long QueueRevision { get; init; }
+
+    /// <summary>
     /// The output section's width in cells (<c>CraftBench.OutputWidth</c>).
     /// </summary>
     public int OutputWidth { get; init; } = 1;
@@ -173,6 +178,10 @@ public sealed record CraftView(IReadOnlyList<(string Key, string Name, float Pro
     /// The footprint height in cells of the item the queue's front makes (1 with an empty queue).
     /// </summary>
     public int FrontHeight { get; init; } = 1;
+    /// <summary>
+    /// The name of the item the queue's front makes, a weapon's without its model (<c>CraftRecipe.ItemName</c>); null with an empty queue.
+    /// </summary>
+    public string? FrontName { get; init; }
 }
 
 /// <summary>
@@ -273,6 +282,14 @@ public readonly record struct PowerView(PowerKind Kind, float Demand, float Gran
     /// Whether the battery's town grid drained its batteries this tick (see <see cref="OnGrid"/>).
     /// </summary>
     public bool GridDraining { get; init; }
+    /// <summary>
+    /// A generator's or battery's rated output (<see cref="Machine.Rated"/>), the divisor of its panel's power bars.
+    /// </summary>
+    public float Rated { get; init; }
+    /// <summary>
+    /// A generator's output now (<see cref="Machine.OutputNow"/>), its panel's <c>Power Output</c>.
+    /// </summary>
+    public float Output { get; init; }
 }
 
 /// <summary>
@@ -543,7 +560,8 @@ public sealed record MachineSnapshot(string Site, string Record, IReadOnlyList<M
             Broken = m.Broken,
             Hydroponic = m.Data.Farm is { Indoor: true },
             Furnace = m.Data.IsFurnace ? new FurnaceView(m.Burning, m.Metal) : null,
-            Efficiency = new(m.Operators, m.Data.PowerOperators, m.Health, m.Power, m.Data.IsConsumer, m.Data.OutputRate * m.ProductionMult, m.Yield)
+            Efficiency = new(m.Operators, m.Data.PowerOperators, m.Health, m.PowerShare, m.Data.IsConsumer,
+                m.Data.OutputRate * m.ProductionMult, m.Yield)
             {
                 Starved = m.Farm is { Status: FarmStatus.NoWater },
                 Drought = m.Data.Farm?.DroughtMultiplier ?? 1,
@@ -563,7 +581,9 @@ public sealed record MachineSnapshot(string Site, string Record, IReadOnlyList<M
             OnGrid = m.OnGrid,
             GridCharging = m.GridCharging,
             GridDraining = m.GridDraining,
-            NoTown = m.NoTown
+            NoTown = m.NoTown,
+            Rated = m.Rated,
+            Output = m.OutputNow
         }
         : null;
 
@@ -574,10 +594,12 @@ public sealed record MachineSnapshot(string Site, string Record, IReadOnlyList<M
         ? new CraftView([.. c.Queue.Select(j => (j.Option.Key, j.Recipe.ShownName(items.Db), Math.Clamp(j.Progress, 0, 1), j.Recipe.Hours))],
             c.Repeat, [.. c.Done.Select((item, index) => InventoryItemView.Of(index, item) with { Section = "out", X = 0, Y = 0 })])
         {
+            QueueRevision = c.QueueRevision,
             OutputWidth = m.Data.Craft?.OutputWidth ?? 1,
             OutputHeight = m.Data.Craft?.OutputHeight ?? 1,
             FrontWidth = c.Queue is [var front, ..] ? items.Info(front.Option.Item)?.Width ?? 1 : 1,
             FrontHeight = c.Queue is [var first, ..] ? items.Info(first.Option.Item)?.Height ?? 1 : 1,
+            FrontName = c.Queue is [var made, ..] ? made.Recipe.ItemName(items.Db) : null,
         }
         : null;
 

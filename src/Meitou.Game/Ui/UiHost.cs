@@ -116,7 +116,14 @@ public sealed class UiSquadAiContext(Simulation.WorldSnapshot snapshot, Func<lon
 /// A button an extension adds to the selected building's panel (<see cref="UiRegistration.AddBuildingActions"/>): its caption, its tooltip (null:
 /// none) and what pressing it does (on the host's thread; it changes the world only by queueing commands).
 /// </summary>
-public sealed record UiBuildingAction(string Caption, string? Tooltip, Action Press);
+public sealed record UiBuildingAction(string Caption, string? Tooltip, Action Press)
+{
+    /// <summary>
+    /// Where the button stands among all the mods' buttons on the panel: a higher priority shows higher up; buttons of the same priority keep
+    /// registration order (mods in load order). Default 0.
+    /// </summary>
+    public int Priority { get; init; }
+}
 
 /// <summary>
 /// What an extension's building panel buttons get: the selected building or placed piece, the snapshot the panel is laid out from, the tick read
@@ -575,7 +582,7 @@ public sealed partial class UiHost
     /// <summary>
     /// The extensions whose town panel lines were left out past <see cref="MaxTownLines"/>, each reported once.
     /// </summary>
-    readonly HashSet<string> _townLinesCut = new(StringComparer.Ordinal);
+    readonly HashSet<(string Owner, string What)> _townLinesCut = [];
 
     /// <summary>
     /// The extensions' character panel line and job panel button sources (<see cref="UiRegistration.AddCharacterPanelLines"/>,
@@ -627,11 +634,6 @@ public sealed partial class UiHost
     /// The contributions: owner, slot, mode (null: every mode), order and factory.
     /// </summary>
     readonly List<(string Owner, string Slot, UiMode? Mode, int Order, Func<UiFrameContext, UiNode> Factory)> _contributions = [];
-
-    /// <summary>
-    /// The right-click menu row sources, with their owners, in registration order.
-    /// </summary>
-    readonly List<(string Owner, Func<UiMenuContext, IEnumerable<UiMenuVerb>> Verbs)> _menuVerbs = [];
 
     /// <summary>
     /// The registered extensions' ids.
@@ -815,11 +817,6 @@ public sealed partial class UiHost
     internal void AddMapMarkerFilter(string owner, Func<UiMapMarkerAsk, System.Numerics.Vector4?> filter) => _mapFilters.Add((owner, filter));
 
     /// <summary>
-    /// Adds a right-click menu row source for <paramref name="owner"/>.
-    /// </summary>
-    internal void AddMenuVerbs(string owner, Func<UiMenuContext, IEnumerable<UiMenuVerb>> verbs) => _menuVerbs.Add((owner, verbs));
-
-    /// <summary>
     /// Removes everything <paramref name="owner"/> registered.
     /// </summary>
     internal void Remove(string owner)
@@ -849,7 +846,6 @@ public sealed partial class UiHost
         _mapMarkers.RemoveAll(m => m.Owner == owner);
         _mapFilters.RemoveAll(f => f.Owner == owner);
         _markerImages.Remove(owner);
-        _menuVerbs.RemoveAll(v => v.Owner == owner);
         RemovePointerState(owner);
         _extensions.Remove(owner);
     }
@@ -859,37 +855,48 @@ public sealed partial class UiHost
     #region Lookup
 
     /// <summary>
-    /// Whether any extension adds rows to the right-click menu (<see cref="CharacterMenuVerbs"/>).
+    /// Diagnostic label for world map marker sources.
     /// </summary>
-    public bool HasMenuVerbs => _menuVerbs.Count > 0;
+    static readonly UiHookDiagnostic MapMarkersDiagnostic = new("map markers");
 
     /// <summary>
-    /// The rows the extensions add to a character's right-click menu, in registration order (a copy of the sources is walked, so a source may
-    /// register or dispose). A source that throws, or names a row without a caption or action, is reported once as a <see cref="Diagnostic"/> and
-    /// dropped (it is asked every frame a character is under the cursor). A row's action that throws is reported each time.
+    /// Diagnostic texts for squad AI tab option sources.
     /// </summary>
-    public IReadOnlyList<UiMenuVerb> CharacterMenuVerbs(UiMenuContext context)
+    static readonly UiHookDiagnostic SquadAiOptionsDiagnostic = new("squad AI options")
     {
-        var rows = new List<UiMenuVerb>();
-        foreach (var entry in _menuVerbs.ToArray())
-        {
-            try
-            {
-                var added = entry.Verbs(context).ToList();
-                if (added.Any(v => v is null || string.IsNullOrWhiteSpace(v.Caption) || v.Choose is null))
-                    throw new InvalidOperationException("A menu row needs a caption and an action.");
+        Invalid = static () => new InvalidOperationException("A squad AI option needs a caption and a press."),
+    };
 
-                rows.AddRange(added.Select(v => v with { Caption = ModText(entry.Owner, v.Caption), Choose = Guarded(entry.Owner, v) }));
-            }
-            catch (Exception e)
-            {
-                _menuVerbs.Remove(entry);
-                Diagnostic?.Invoke(new UiDiagnostic(entry.Owner, "menu verbs (dropped)", e));
-            }
-        }
+    /// <summary>
+    /// Diagnostic texts for building panel button sources.
+    /// </summary>
+    static readonly UiHookDiagnostic BuildingActionsDiagnostic = new("building panel buttons")
+    {
+        Invalid = static () => new InvalidOperationException("A building panel button needs a caption and a press."),
+    };
 
-        return rows;
-    }
+    /// <summary>
+    /// Diagnostic texts for town panel line sources.
+    /// </summary>
+    static readonly UiHookDiagnostic TownLinesDiagnostic = new("town panel lines")
+    {
+        Invalid = static () => new InvalidOperationException("A town panel line needs a label."),
+        Cut = static () =>
+            new InvalidOperationException($"The town panel holds {MaxTownLines} lines of all extensions together; the rest are left out."),
+    };
+
+    /// <summary>
+    /// Whether any extension adds rows to right-click menus (<see cref="MenuVerbs"/>); a character's rows are among them
+    /// (<see cref="UiRegistration.AddCharacterMenuVerbs"/>).
+    /// </summary>
+    public bool HasMenuVerbs => TargetVerbs.Any;
+
+    /// <summary>
+    /// The rows the extensions add to a character's right-click menu (<see cref="MenuVerbs"/> for the character as the target).
+    /// </summary>
+    public IReadOnlyList<UiMenuVerb> CharacterMenuVerbs(UiMenuContext context) =>
+        MenuVerbs(new UiMenuTargetContext(UiMenuTarget.Of(context.Target), context.Selected, context.Cursor, () => context.Shift,
+            () => context.Tick, context.Enqueue));
 
     /// <summary>
     /// Whether any extension adds rows to the right-click menus of any target (<see cref="MenuVerbs"/>).
@@ -1039,27 +1046,19 @@ public sealed partial class UiHost
         Func<string, string?>? imageProblem)
     {
         var markers = new List<(string Owner, UiMapMarker Marker)>();
-        foreach (var entry in _mapMarkers.ToArray())
+        UiHookSources.Walk(_mapMarkers, MapMarkersDiagnostic, Diagnostic, entry =>
         {
-            try
+            var added = entry.Source(context).ToList();
+            int bad = added.FindIndex(m => !ValidMarker(m, knownGroup));
+            if (bad >= 0)
             {
-                var added = entry.Markers(context).ToList();
-                int bad = added.FindIndex(m => !ValidMarker(m, knownGroup));
-                if (bad >= 0)
-                {
-                    throw new InvalidOperationException(
-                        $"A map marker needs a known group or an image, a finite point and tint, and a size: {added[bad]}.");
-                }
+                throw new InvalidOperationException(
+                    $"A map marker needs a known group or an image, a finite point and tint, and a size: {added[bad]}.");
+            }
 
-                foreach (var m in added)
-                    if (Shown(entry.Owner, m, imageProblem) is { } shown) markers.Add((entry.Owner, shown));
-            }
-            catch (Exception e)
-            {
-                _mapMarkers.Remove(entry);
-                Diagnostic?.Invoke(new UiDiagnostic(entry.Owner, "map markers (dropped)", e));
-            }
-        }
+            foreach (var m in added)
+                if (Shown(entry.Owner, m, imageProblem) is { } shown) markers.Add((entry.Owner, shown));
+        });
 
         return markers;
     }
@@ -1102,33 +1101,16 @@ public sealed partial class UiHost
     /// dispose). A source that throws, or names an option without a caption or press, is reported once as a <see cref="Diagnostic"/> and dropped
     /// (it is asked on every layout pass while the tab is open). An option's press that throws is reported each time.
     /// </summary>
-    public IReadOnlyList<UiSquadAiOption> SquadAiOptions(UiSquadAiContext context)
-    {
-        var options = new List<UiSquadAiOption>();
-        foreach (var entry in _squadAiOptions.ToArray())
-        {
-            try
+    public IReadOnlyList<UiSquadAiOption> SquadAiOptions(UiSquadAiContext context) =>
+        UiHookSources.Collect(_squadAiOptions, context, SquadAiOptionsDiagnostic,
+            static o => o is not null && !string.IsNullOrWhiteSpace(o.Caption) && o.Press is not null,
+            (owner, o) => o with
             {
-                var added = entry.Options(context).ToList();
-                if (added.Any(o => o is null || string.IsNullOrWhiteSpace(o.Caption) || o.Press is null))
-                    throw new InvalidOperationException("A squad AI option needs a caption and a press.");
-
-                options.AddRange(added.Select(o => o with
-                {
-                    Caption = ModText(entry.Owner, o.Caption),
-                    Tooltip = ModText(entry.Owner, o.Tooltip ?? ""),
-                    Press = GuardedPress(entry.Owner, $"squad AI option {o.Caption}", o.Press),
-                }));
-            }
-            catch (Exception e)
-            {
-                _squadAiOptions.Remove(entry);
-                Diagnostic?.Invoke(new UiDiagnostic(entry.Owner, "squad AI options (dropped)", e));
-            }
-        }
-
-        return options;
-    }
+                Caption = ModText(owner, o.Caption),
+                Tooltip = ModText(owner, o.Tooltip ?? ""),
+                Press = GuardedPress(owner, $"squad AI option {o.Caption}", o.Press),
+            },
+            Diagnostic);
 
     /// <summary>
     /// Whether any extension adds building panel buttons (<see cref="BuildingActions"/>).
@@ -1136,36 +1118,26 @@ public sealed partial class UiHost
     public bool HasBuildingActions => _buildingActions.Count > 0;
 
     /// <summary>
-    /// The buttons the extensions add to the selected building's panel, in registration order (a copy of the sources is walked, so a source may
-    /// register or dispose). A source that throws, or names a button without a caption or press, is reported once as a <see cref="Diagnostic"/>
-    /// and dropped (it is asked whenever the panel is laid out). A press that throws is reported each time.
+    /// The buttons the extensions add to the selected building's panel, highest <see cref="UiBuildingAction.Priority"/> first and in registration
+    /// order within a priority (a copy of the sources is walked, so a source may register or dispose). A source that throws, or names a button
+    /// without a caption or press, is reported once as a <see cref="Diagnostic"/> and dropped (it is asked whenever the panel is laid out). A press
+    /// that throws is reported each time.
     /// </summary>
     public IReadOnlyList<UiBuildingAction> BuildingActions(UiBuildingContext context)
     {
-        var actions = new List<UiBuildingAction>();
-        foreach (var entry in _buildingActions.ToArray())
-        {
-            try
+        var actions = UiHookSources.Collect(_buildingActions, context, BuildingActionsDiagnostic,
+            static a => a is not null && !string.IsNullOrWhiteSpace(a.Caption) && a.Press is not null,
+            (owner, a) => a with
             {
-                var added = entry.Actions(context).ToList();
-                if (added.Any(a => a is null || string.IsNullOrWhiteSpace(a.Caption) || a.Press is null))
-                    throw new InvalidOperationException("A building panel button needs a caption and a press.");
+                Caption = ModText(owner, a.Caption),
+                Tooltip = ModTextOrNull(owner, a.Tooltip),
+                Press = GuardedPress(owner, $"building panel button {a.Caption}", a.Press),
+            },
+            Diagnostic);
+        if (actions.All(a => a.Priority == 0)) return actions;
 
-                actions.AddRange(added.Select(a => a with
-                {
-                    Caption = ModText(entry.Owner, a.Caption),
-                    Tooltip = ModTextOrNull(entry.Owner, a.Tooltip),
-                    Press = GuardedPress(entry.Owner, $"building panel button {a.Caption}", a.Press),
-                }));
-            }
-            catch (Exception e)
-            {
-                _buildingActions.Remove(entry);
-                Diagnostic?.Invoke(new UiDiagnostic(entry.Owner, "building panel buttons (dropped)", e));
-            }
-        }
-
-        return actions;
+        // OrderByDescending is stable: equal priorities keep registration order.
+        return [.. actions.OrderByDescending(a => a.Priority)];
     }
 
     /// <summary>
@@ -1302,34 +1274,10 @@ public sealed partial class UiHost
     /// label, is reported once as a <see cref="Diagnostic"/> and dropped (it is asked whenever the panel is laid out); one whose lines pass the limit
     /// keeps the lines that fit, the rest left out and reported once. A press that throws is reported each time.
     /// </summary>
-    public IReadOnlyList<UiTownLine> TownLines(UiTownContext context)
-    {
-        var lines = new List<UiTownLine>();
-        foreach (var entry in _townLines.ToArray())
-        {
-            try
-            {
-                var added = entry.Lines(context)
-                    .Take(MaxTownLines + 1)
-                    .ToList();
-                if (added.Any(l => l is null || string.IsNullOrWhiteSpace(l.Label)))
-                    throw new InvalidOperationException("A town panel line needs a label.");
-
-                int room = MaxTownLines - lines.Count;
-                if (added.Count > room) ReportTownLinesCut(entry.Owner);
-                lines.AddRange(added
-                    .Take(room)
-                    .Select(l => ShownTownLine(entry.Owner, l)));
-            }
-            catch (Exception e)
-            {
-                _townLines.Remove(entry);
-                Diagnostic?.Invoke(new UiDiagnostic(entry.Owner, "town panel lines (dropped)", e));
-            }
-        }
-
-        return lines;
-    }
+    public IReadOnlyList<UiTownLine> TownLines(UiTownContext context) =>
+        UiHookSources.Collect(_townLines, context, MaxTownLines, TownLinesDiagnostic,
+            static l => l is not null && !string.IsNullOrWhiteSpace(l.Label),
+            ShownTownLine, _townLinesCut, Diagnostic);
 
     /// <summary>
     /// <paramref name="line"/> as the panel shows it: its label and value cut and on one line each (<see cref="OneLine"/>), a blank value none, its
@@ -1372,17 +1320,6 @@ public sealed partial class UiHost
 
         int length = char.IsHighSurrogate(text[max - 1]) ? max - 1 : max;
         return text[..length];
-    }
-
-    /// <summary>
-    /// Reports once per extension that some of its town panel lines were left out past <see cref="MaxTownLines"/>.
-    /// </summary>
-    void ReportTownLinesCut(string owner)
-    {
-        if (!_townLinesCut.Add(owner)) return;
-
-        var error = new InvalidOperationException($"The town panel holds {MaxTownLines} lines of all extensions together; the rest are left out.");
-        Diagnostic?.Invoke(new UiDiagnostic(owner, "town panel lines (past the limit, left out)", error));
     }
 
     /// <summary>
@@ -1531,7 +1468,7 @@ public sealed partial class UiHost
         ValidateLooks(node);
         bool enabled = scope.Enabled && node.Enabled;
         float opacity = scope.Opacity * Math.Clamp(node.Opacity, 0, 1);
-        var control = Control(node, b, visible, enabled, opacity, into.Owner);
+        var control = Control(node, b, visible, clip, enabled, opacity, into.Owner);
         result.Add(control);
         int index = into.Add(node, control, scope.Parent);
 
@@ -1579,13 +1516,14 @@ public sealed partial class UiHost
 
     /// <summary>
     /// <paramref name="node"/>'s control: its <paramref name="visible"/> part, or for an image the whole of <paramref name="bounds"/> clipped to
-    /// it (a picture is cut off, not squeezed); the node's own looks (<see cref="AddLooks"/>) over the style's; its text (not a text box's) in the
-    /// translation of <paramref name="owner"/>'s mod.
+    /// it (a picture is cut off, not squeezed; a turned one is clipped to <paramref name="scopeClip"/> so its own box does not cut its corners);
+    /// the node's own looks (<see cref="AddLooks"/>) over the style's; its text (not a text box's) in the translation of <paramref name="owner"/>'s mod.
     /// </summary>
-    UiControl Control(UiNode node, UiRect bounds, UiRect visible, bool enabled, float opacity, string owner)
+    UiControl Control(UiNode node, UiRect bounds, UiRect visible, UiRect scopeClip, bool enabled, float opacity, string owner)
     {
         var style = Style(node.Style);
         bool image = node.Kind == UiNodeKind.Image;
+        bool rotated = image && !IsPortrait(node) && node.ImageAngle != 0;
         var properties = new Dictionary<string, string>
         {
             ["TextAlign"] = style.TextAlign,
@@ -1609,7 +1547,7 @@ public sealed partial class UiHost
         string text = textBox ? node.Text : ModText(owner, node.Text);
         return new(node.Id, ControlType(node.Kind), image ? bounds : visible, text, node.Action, skin, enabled, properties,
             style.Background, node.TextColour ?? style.Text, style.Hover, style.Active, style.Disabled, node.Pickable, node.Argument,
-            node.TextScale ?? style.TextScale, image ? visible : null);
+            node.TextScale ?? style.TextScale, image ? (rotated ? scopeClip : visible) : null);
     }
 
     /// <summary>
@@ -2155,8 +2093,20 @@ public sealed class UiRegistration : IDisposable
     {
         Check();
         ArgumentNullException.ThrowIfNull(verbs);
-        _host.AddMenuVerbs(Id, verbs);
+        _host.TargetVerbs.Add(Id, CharacterRows(verbs));
     }
+
+    /// <summary>
+    /// <paramref name="verbs"/> as a row source of the one target list (<see cref="AddMenuVerbs"/>): asked for a character's menu only, with the
+    /// character as <see cref="UiMenuContext.Target"/>.
+    /// </summary>
+    static Func<UiMenuTargetContext, IEnumerable<UiMenuVerb>> CharacterRows(Func<UiMenuContext, IEnumerable<UiMenuVerb>> verbs) =>
+        context =>
+        {
+            if (context.Target is not { Kind: UiMenuTargetKind.Character, Character: { } character }) return [];
+
+            return verbs(new UiMenuContext(character, context.Selected, context.Cursor, () => context.Shift, () => context.Tick, context.Enqueue));
+        };
 
     /// <summary>
     /// Removes everything the extension registered (once).

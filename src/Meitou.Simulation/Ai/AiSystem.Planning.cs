@@ -234,6 +234,13 @@ public sealed partial class AiSystem
         public int Category => _world.Characters.Cold(_slot) is { } c ? Repertoire.Of(_world, c) : Repertoire.Human;
 
         /// <summary>
+        /// The repertoire whose rows provide <paramref name="state"/> (<see cref="Repertoire.ProvidersOf"/>: an animal that may leave its bed also
+        /// plans the get-out-of-bed rows).
+        /// </summary>
+        public int ProviderCategory(TaskCondition state) =>
+            _world.Characters.Cold(_slot) is { } c ? Repertoire.ProvidersOf(_world, c, Category, state) : Category;
+
+        /// <summary>
         /// Restricted rows are offered: the character's faction is not the player's (the name is the old reading, kept; see
         /// <see cref="IPlanWorld.Squadless"/>).
         /// </summary>
@@ -850,8 +857,8 @@ public sealed partial class AiSystem
             StateType.IsCrouchingOrLying => CharacterFacts.CrouchingOrLying(cold),
             // 141 (FUN_14060e640): the building to sleep in is private and a stranger stands in the home. 108 (FUN_14060e5e0): the same finder
             // without the public test.
-            StateType.StrangersInHouseP => _system.StrangersInHouseP(_world, _board, _slot),
-            StateType.StrangersInHouse => _system.StrangersInHouse(_world, _board, _slot),
+            StateType.StrangersInHouseP => _system.StrangersInHouseP(_world, _mind.Squad, _slot),
+            StateType.StrangersInHouse => _system.StrangersInHouse(_world, _mind.Squad, _slot),
             StateType.AllDoorsLocked => Locks.WardenGoals.AllDoorsLocked(_world, _slot, cold, _board),
             StateType.AtPackageTarget => AtPackageTarget(),
             // 76 (FUN_140792190): its announcement was delivered in the town it stands in and it says nothing now (129's list A).

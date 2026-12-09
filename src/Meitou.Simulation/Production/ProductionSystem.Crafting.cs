@@ -95,14 +95,15 @@ public sealed partial class ProductionSystem
     {
         if (!MayControlMachine(world, order, order.Site) || order.Issuer is not null && (order.Count <= 0 || order.Count > MaxCraftQueue))
             return;
-        if (world.Machines.Find(order.Site)is not { Craft: { } state, Data.Craft: { } bench } m)
+        if (world.Machines.Find(order.Site) is not { Craft: { } state, Data.Craft: { } bench } m)
             return;
-        if (Site(world, order.Site)is not { Owner: >= 0 } site || !world.MayManage(order, site.Owner, FactionPermission.ManageAssets))
+        if (Site(world, order.Site) is not { Owner: >= 0 } site || !world.MayManage(order, site.Owner, FactionPermission.ManageAssets))
             return;
-        if (bench.Options.FirstOrDefault(o => o.Key == order.Option)is not { } option || !CanCraft(world, bench, option, site.Owner))
+        if (bench.Options.FirstOrDefault(o => o.Key == order.Option) is not { } option || !CanCraft(world, bench, option, site.Owner))
             return;
         for (int i = 0; i < Math.Max(1, order.Count) && state.Queue.Count < MaxCraftQueue; i++)
             state.Queue.Add(new CraftJob(RecipeOf(m, option)));
+        state.QueueRevision++;
         Bind(world, m, state, state.Queue[0]);
         world.Machines.Touch();
     }
@@ -117,8 +118,30 @@ public sealed partial class ProductionSystem
         if (world.Machines.Find(order.Site)is not { Craft: { } state } m || order.Index < 0 || order.Index >= state.Queue.Count)
             return;
         state.Queue.RemoveAt(order.Index);
-        if (state.Queue.Count > 0)
-            Bind(world, m, state, state.Queue[0]);
+        state.QueueRevision++;
+        if (state.Queue.Count > 0) Bind(world, m, state, state.Queue[0]);
+        world.Machines.Touch();
+    }
+
+    /// <summary>
+    /// Moves the existing job, retaining its progress and critical roll. A craft finishing between the press and drop can invalidate the row indices.
+    /// </summary>
+    void MoveCraft(World world, MoveCraft order)
+    {
+        if (!MayControlMachine(world, order, order.Site)) return;
+        if (order.Issuer is not null && (order.ExpectedRevision is null || order.Expected.Count > MaxCraftQueue)) return;
+        if (world.Machines.Find(order.Site) is not { Craft: { } state } machine) return;
+        if (order.ExpectedRevision is { } revision && state.QueueRevision != revision) return;
+
+        var queue = state.Queue;
+        bool inRange = (uint)order.From < (uint)queue.Count && (uint)order.To < (uint)queue.Count;
+        if (order.From == order.To || !inRange || !queue.Select(job => job.Option.Key).SequenceEqual(order.Expected)) return;
+
+        var job = queue[order.From];
+        queue.RemoveAt(order.From);
+        queue.Insert(order.To, job);
+        state.QueueRevision++;
+        Bind(world, machine, state, queue[0]);
         world.Machines.Touch();
     }
 
@@ -279,6 +302,29 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
+    /// Each bench whose first queued craft a code mod holds gets its first craft whose item is free moved to the front of the queue and its sections
+    /// bound to it (docs/modding.md "Production holds"); nothing without a hold, while the front craft is free, or when every queued item is held.
+    /// </summary>
+    void FrontUnheld(World world)
+    {
+        if (!world.ProductionHolds.Active) return;
+
+        foreach (var m in world.Machines.All)
+        {
+            if (m.Craft is not { Queue.Count: > 1 } state || !Held(world, m, state.Queue[0].Option.Item)) continue;
+
+            int k = state.Queue.FindIndex(j => !Held(world, m, j.Option.Item));
+            if (k <= 0) continue;
+
+            var job = state.Queue[k];
+            state.Queue.RemoveAt(k);
+            state.Queue.Insert(0, job);
+            Bind(world, m, state, job);
+            world.Machines.Touch();
+        }
+    }
+
+    /// <summary>
     /// One operator's work on a bench (<b>Observed</b>, <c>CraftingBuilding::vfunc_150</c>): <c>rate x s x option x P x dt / seconds</c> of the first
     /// craft, clamped to the inputs; the critical is rolled when the craft first gets work; at 0.999 the item is made.
     /// </summary>
@@ -292,6 +338,10 @@ public sealed partial class ProductionSystem
         }
 
         var job = state.Queue[0];
+
+        // Every queued item held (FrontUnheld brought any other forward): the bench waits (a code mod's production hold).
+        if (Held(world, m, job.Option.Item)) return false;
+
         if (OutputFull(state, job.Option))
         {
             m.Status = 1;
@@ -379,6 +429,7 @@ public sealed partial class ProductionSystem
         }
 
         state.Queue.RemoveAt(0);
+        state.QueueRevision++;
         if (made is not null)
         {
             ItemCreatedObservers.Report(world, ItemCreatedKind.Crafted, made, m.Smith);
@@ -482,7 +533,10 @@ public sealed partial class ProductionSystem
 
     /// <summary>
     /// Every option of a crafting machine's bench with its recipe, whether it can be queued now and whether the ITEMS list shows it
-    /// (<see cref="ListedModels"/>; <see cref="CraftOptionsCache"/> keeps them).
+    /// (<see cref="ListedModels"/>; <see cref="CraftOptionsCache"/> keeps them), in the ITEMS list's order (<c>FUN_1402bbd20</c>, <b>Verified</b>,
+    /// decompile and disassembly of <c>FUN_1402ca390</c>): the kinds' blocks (<see cref="CraftBench.ListBlock"/>), the other kinds' records in their
+    /// bench list's order, each weapon type's models best first. The original takes the weapon types in the order of the research manager's
+    /// unlocked list, which it fills by walking a hash set of record addresses (<c>FUN_1408333b0</c>), so no data gives it; Meitou sorts them by name.
     /// </summary>
     IReadOnlyList<CraftOptionView> BuildCraftOptions(World world, Machine m)
     {
@@ -492,6 +546,9 @@ public sealed partial class ProductionSystem
         var listed = ListedModels(world, bench, faction);
         return [.. bench.Options
             .Where(EverOffered)
+            .OrderBy(o => CraftBench.ListBlock(o.Kind))
+            .ThenBy(o => o.Kind == CraftKind.Weapon ? RecordName(o.Item) : "", StringComparer.Ordinal)
+            .ThenByDescending(o => o.Kind == CraftKind.Weapon ? o.Level : 0)
             .Select(o => OptionView(world, m, bench, o) with
             {
                 Listed = Unlocked(world, o.Kind, o.Item, faction) && (o.Model is null || listed.Contains(o.Model)),
@@ -576,6 +633,7 @@ public sealed partial class ProductionSystem
         string key = model is null ? item : item + "|" + model;
         if (m.Craft is not { } state || m.Data.Craft?.Options.FirstOrDefault(o => o.Key == key) is not { } option) return;
         state.Queue.Add(new CraftJob(RecipeOf(m, option)) { Progress = Math.Clamp(progress, 0, 1), Critical = critical });
+        state.QueueRevision++;
         if (state.Queue.Count == 1) Apply(m, state, state.Queue[0]);
     }
 
@@ -821,7 +879,7 @@ public sealed partial class ProductionSystem
             && _publishedResearch.QueueRevision == state.QueueRevision && _shownRevision == ShownText.Revision;
         if (currentScope && _researchVersion == state.Version && _machinesVersion == (world.Machines.Version, world.Machines.Worked)
             && _researchZone == zone) return _publishedResearch!;
-        var lists = (state.Completed.Count, state.Queue.Count, state.Paid.Count, state.BenchLevel);
+        var lists = (state.Completed.Count, state.Queue.Count, state.Paid.Count, state.BenchLevel, state.Reorders);
         if (currentScope && _researchLists == lists && (ulong)(world.Tick - _researchBuilt) is > 0 and < ResearchRefreshTicks)
             return _publishedResearch!;
         _researchLists = lists;
@@ -886,7 +944,7 @@ public sealed partial class ProductionSystem
     }
 
     static bool ContainerRevisionsMatch(World world, StorageTransferCommand command, CharacterCold actor, Locks.Fixture container) => world.InventoryMatches(command, actor.Inventory!) && (command.Issuer is null && command.StorageRevision == 0 || command.StorageRevision != 0 && world.InventoryRevision(container.Contents!) == command.StorageRevision);
-    internal int StorageOwner(World world, string site) => world.Fixtures.Find(site)?.Owner ?? Site(world, site)?.Owner ?? -1;
+    internal int StorageOwner(World world, string site) => world.Fixtures.Find(site)?.Owner ?? Site(world, site)?.Owner ?? Meitou.Simulation.Items.ContainerSources.Find(world, site)?.Owner ?? -1;
     internal BuildSite? SaveWorkSite(World world, string key) => Site(world, key);
     public ulong WorkSiteRevision(World world, string id) => Site(world, id)is { } site ? world.BuildingRevision(site) : 0;
     /// <summary>

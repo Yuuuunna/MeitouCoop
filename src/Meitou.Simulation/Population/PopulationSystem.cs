@@ -99,6 +99,10 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// The zone the 3 x 3 block round the camera is centred on (null: none yet; recentred when the camera strays).
     /// </summary>
     ZoneCoordinate? _loadCentre;
+    /// <summary>
+    /// The loose items that go with their zone when it unloads.
+    /// </summary>
+    readonly Items.GroundItemUnload _itemUnload = new();
 
     /// <summary>
     /// The GAMESTATE_TOWN key of a town whose new residents are still to be made (the original makes them in the load that replaced the town, so it
@@ -330,9 +334,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         {
             var state = _states[b.Site];
             if (state.Status != SiteStatus.Loading || state.LoadId != b.LoadId) continue;   // no longer wanted
-            Spawn(world, b);
-            state.Status = SiteStatus.Loaded;
-            state.UnloadAtTick = -1;
+            CommitTown(world, b, state);
         }
 
         if (_drainAll) { while (DrainRoamers(world)) { } while (DrainWild(world)) { } }
@@ -422,6 +424,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         StepCampaigns(world);
         StepWarManager(world);
         world.ItemSlots.Step(world, _data);
+        _itemUnload.Step(world, _data, _active);
     }
 
     /// <summary>
@@ -879,13 +882,23 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         var admit = _data.ResidentAdmit(site.Index, player);
         if (_work is null)
         {
-            Spawn(world, BuildTown(site, loadId, seed, walk, held, owned, admit));
-            state.Status = SiteStatus.Loaded;
+            CommitTown(world, BuildTown(site, loadId, seed, walk, held, owned, admit), state);
         }
         else
         {
             _work.Add(() => _built.Enqueue(BuildTown(site, loadId, seed, walk, held, owned, admit)));
         }
+    }
+
+    /// <summary>
+    /// Finishes a placed site's population on the simulation thread after its build has been accepted.
+    /// </summary>
+    void CommitTown(World world, BuiltTown town, SiteState state)
+    {
+        Spawn(world, town);
+        state.Status = SiteStatus.Loaded;
+        state.UnloadAtTick = -1;
+        world.TownSwitchObservers.Lifecycle?.Loaded(world, town.Site);
     }
 
     /// <summary>
@@ -1360,6 +1373,8 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// </summary>
     void Unload(World world, int site, SiteState state)
     {
+        if (state.Status == SiteStatus.Loaded) world.TownSwitchObservers.Lifecycle?.Unloading(world, site);
+
         foreach (int id in state.Squads)
         {
             if (world.Squads.Find(id) is not { } squad) continue;
@@ -1595,10 +1610,12 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
             // (engine choice).
             var built = made.Home is { IsGate: true } gate && !HasNode(gate) && Ai.AiSystem.PostOf(world, gate, centre) is { } post
                 && Ai.AiSystem.FrontOf(post) is var front ? made with { Position = new Vector2(front.X, front.Z), NearY = front.Y + SpotLift } : made;
+            using var setup = world.BeginCharacterSetup();
             var squad = SpawnSquad(world, built, site, radius);
             state.Squads.Add(squad.Id);
             MakePrisoners(world, built, squad, site, radius, state);
             MakeSlaves(world, built, squad, site, radius, state);
+            setup.Complete();
         }
 
         if (town.Squads.Count > 0) MadeTown(world, town.Site, town.Squads.Where(s => s.Home is not null).Select(s => s.Members.Count));
@@ -2048,7 +2065,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         int state = record?.GetInt("slave") ?? 0;
         if (state is not (>= 1 and <= 3)) return;
         cold.SlaveState = (byte)state;
-        cold.SlaveOwner = site is not null && site.Index < _data.SiteFactions.Count ? _data.SiteFactions[site.Index] : -1;
+        cold.SlaveOwner = site is not null ? _data.FactionOfSite(site.Index) : -1;
         if (state == 1) ObedientSlave.StateChanged(world, cold, 1);
         if (state == 2) cold.RecentlyWanted = Crime.CrimeSystem.RecentlyWantedSeconds;
     }

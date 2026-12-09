@@ -325,6 +325,31 @@ sealed class FrontendScreens(PlayerInterface player)
     public Func<string, string?>? DeleteSave { get; set; }
 
     /// <summary>
+    /// Writable Meitou save root directory used for playthrough folder management (the host's).
+    /// </summary>
+    public string? SaveRoot { get; set; }
+
+    /// <summary>
+    /// Creates a playthrough folder under <see cref="SaveRoot"/> (the host's); returns an error to show, or null.
+    /// </summary>
+    public Func<string, string?>? CreateSaveFolder { get; set; }
+
+    /// <summary>
+    /// Deletes a playthrough folder under <see cref="SaveRoot"/> (the host's); returns an error to show, or null.
+    /// </summary>
+    public Func<string, string?>? DeleteSaveFolder { get; set; }
+
+    /// <summary>
+    /// Renames a playthrough folder under <see cref="SaveRoot"/> (the host's: relative path, new leaf name); returns an error to show, or null.
+    /// </summary>
+    public Func<string, string, string?>? RenameSaveFolder { get; set; }
+
+    /// <summary>
+    /// Moves a writable save into a playthrough folder under <see cref="SaveRoot"/> (the host's); returns an error to show, or null.
+    /// </summary>
+    public Func<string, string, string?>? MoveSaveToFolder { get; set; }
+
+    /// <summary>
     /// The load window's tick that leaves the base game's saves out is set (restored by the host from <c>meitou.user.json</c>).
     /// </summary>
     public bool HideKenshiSaves { get; set; }
@@ -333,6 +358,74 @@ sealed class FrontendScreens(PlayerInterface player)
     /// Keeps the Hide Kenshi saves tick when the player changes it (the host's: writes it to meitou.user.json).
     /// </summary>
     public Action<bool>? HideKenshiSavesChanged { get; set; }
+
+    /// <summary>
+    /// Updates <see cref="HideKenshiSaves"/> and persists it through <see cref="HideKenshiSavesChanged"/>.
+    /// </summary>
+    internal void SetHideKenshiSaves(bool hide)
+    {
+        HideKenshiSaves = hide;
+        HideKenshiSavesChanged?.Invoke(hide);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="folder"/> is the save currently in play.
+    /// </summary>
+    internal bool IsSlotInUse(string folder) => SaveInUse?.Invoke(folder) == true;
+
+    /// <summary>
+    /// Re-enumerates save slots and updates <see cref="ContinueSlot"/>.
+    /// </summary>
+    internal void RefreshSaveSlots() => RefreshSlots();
+
+    /// <summary>
+    /// Whether <paramref name="info"/> comes from a save older than 0.90.0 that only supports importing faction relations.
+    /// </summary>
+    internal bool IsOldImportSave(SaveSlotInfo? info) =>
+        info is not null && Simulation.Saving.SaveImport.AllowedFor(Simulation.Saving.ImportOptions.ResetPositions, info.Version) == 0;
+
+    /// <summary>
+    /// Loads the difficulty sliders of <paramref name="slot"/> into <see cref="PlayerInterface.AdvancedOptions"/> for an import.
+    /// </summary>
+    internal void ReadSlotDifficultyFor(SaveSlot slot)
+    {
+        SelectedSlot = slot;
+        ReadSlotDifficulty();
+    }
+
+    /// <summary>
+    /// Starts a new game with <paramref name="start"/>, asking for confirmation when a world is already in play.
+    /// </summary>
+    internal void BeginNewGame(NewGameStart start)
+    {
+        void Start() => player.RaiseScreenAction(new("new-game", "BeginButton", "new-game", start.Id));
+
+        if (player.Session.HasPlayer)
+            player.Confirm("NEW GAME", "Start a new game? Unsaved progress will be lost.", Start);
+        else
+            Start();
+    }
+
+    /// <summary>
+    /// Loads <paramref name="slot"/> with <paramref name="resetSquads"/>, asking for confirmation when a world is already in play.
+    /// </summary>
+    internal void LoadSaveSlot(SaveSlot slot, bool resetSquads)
+    {
+        SelectedSlot = slot;
+        _slotTicks[0] = resetSquads;
+        LoadSlot(slot);
+    }
+
+    /// <summary>
+    /// Imports <paramref name="slot"/> using the five flag states in <paramref name="ticks"/>, asking for confirmation when in play.
+    /// </summary>
+    internal void ImportSaveSlot(SaveSlot slot, bool[] ticks)
+    {
+        SelectedSlot = slot;
+        ReadSlotDetails();
+        Array.Copy(ticks, _slotTicks, Math.Min(ticks.Length, _slotTicks.Length));
+        ImportSlot(slot);
+    }
 
     /// <summary>
     /// The load window's Delete / Backspace (<b>Verified</b>, <c>LoadSaveWindow::keyPressed</c>): the save in use cannot be deleted; any other asks
@@ -485,7 +578,7 @@ sealed class FrontendScreens(PlayerInterface player)
 
     /// <summary>
     /// A button of the message box: ButtonA confirms, ButtonB takes the middle choice when there is one; any button closes it. The split stack
-    /// dialog's slider and arrows only change its amount; the rename dialog's text box only its text.
+    /// dialog's slider and arrows only change its amount.
     /// </summary>
     void MessageAction(MyGuiEvent e)
     {
@@ -523,12 +616,7 @@ sealed class FrontendScreens(PlayerInterface player)
         }
         else if (e.Widget == "BeginButton" && Starts.Count > 0)
         {
-            void Start() => player.RaiseScreenAction(new("new-game", "BeginButton", "new-game", Starts[StartIndex].Id));
-
-            if (player.Session.HasPlayer)
-                player.Confirm("NEW GAME", "Start a new game? Unsaved progress will be lost.", Start);
-            else
-                Start();
+            BeginNewGame(Starts[StartIndex]);
         }
     }
 
@@ -622,28 +710,45 @@ sealed class FrontendScreens(PlayerInterface player)
     /// </summary>
     void SaveToSlot()
     {
-        string name = player.FaithfulScreens.GetText("save", "SaveEditBox");
+        if (SaveToSlot(player.FaithfulScreens.GetText("save", "SaveEditBox"), "") is { } err)
+            player.Notice(err, true);
+    }
 
+    /// <summary>
+    /// Validates <paramref name="name"/> and saves into playthrough folder <paramref name="relativeGroup"/> (empty for root), asking confirmation
+    /// when a writable save of that name already exists in the target folder. Returns a validation error message, or null when accepted.
+    /// </summary>
+    internal string? SaveToSlot(string name, string relativeGroup)
+    {
         try
         {
             SaveCatalog.ValidateName(name);
         }
         catch (ArgumentException ex)
         {
-            player.Notice(ex.Message, true);
-            return;
+            return ex.Message;
         }
+
+        string relative = string.IsNullOrEmpty(relativeGroup) ? name : relativeGroup + "/" + name;
 
         void Save()
         {
-            player.RaiseScreenAction(new("save", "SaveButton", "save", name));
+            player.RaiseScreenAction(new("save", "SaveButton", "save", relative));
             player.FaithfulScreens.Close("save");
+            player.UpdateMenuPause();
         }
 
-        if (Slots.Any(s => s.Writable && string.Equals(s.Name, name, StringComparison.Ordinal)))
+        bool exists = Slots.Any(s => s.Writable
+            && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(SaveRoot is { Length: > 0 } root ? SaveCatalog.RelativeGroup(root, s.Folder) : "",
+                relativeGroup, StringComparison.OrdinalIgnoreCase));
+
+        if (exists)
             player.Confirm("OVERWRITE SAVE", Loc.Tr("Overwrite save '{1}'?", name), Save);
         else
             Save();
+
+        return null;
     }
 
     /// <summary>
@@ -994,25 +1099,26 @@ sealed class FrontendScreens(PlayerInterface player)
     }
 
     /// <summary>
-    /// The lines of a DatapanelGUI over the arranged widget <paramref name="panel"/> (FUN_1406f62a0, FUN_1406f9ab0, FUN_1406f7cb0): rows of 0.94 /
-    /// max(1, (int)(<paramref name="rows"/> × panel height / screen height)) of its height from 0.03 of it (rows 55 by default, FUN_1406fce20; the
-    /// start window sets 40), the label from 3 % of the width and 96 % wide, a value right-aligned in 93 % from the same place. The last label of a
-    /// <paramref name="lastWraps"/> panel is a wrapped paragraph down to the panel's bottom (the start's description).
+    /// The lines of a DatapanelGUI over the arranged widget <paramref name="panel"/>, in its rows (<see cref="DatapanelRows"/>;
+    /// <paramref name="rows"/> a screen, 55 by default, the start window sets 40), the label from 3 % of the width and 96 % wide, a value
+    /// right-aligned in 93 % from the same place. The last label of a <paramref name="lastWraps"/> panel is a wrapped paragraph down to the
+    /// panel's bottom (the start's description).
     /// </summary>
     internal void AddDatapanel(List<UiControl> controls, string panel, IReadOnlyList<(string Label, string Value)> lines, bool lastWraps,
-        float rows = 55)
+        float rows = DatapanelRows.DefaultPerScreen)
     {
         if (controls.FirstOrDefault(c => c.Name == panel) is not { } host) return;
 
         var area = host.Bounds;
-        float view = area.Height, width = area.Width;
-        float pitch = 0.94f / Math.Max(1, (int)(rows * view / Math.Max(1, player.Height))) * view;
+        float width = area.Width;
+        var grid = DatapanelRows.For(area.Height, rows, player.Height);
+        float pitch = grid.Pitch;
         var clip = area.Intersect(host.Clip ?? area);
 
         for (int i = 0; i < lines.Count; i++)
         {
             var (label, value) = lines[i];
-            float top = area.Y + i * pitch + 0.03f * view;
+            float top = area.Y + grid.Top(i);
             bool wrap = lastWraps && i == lines.Count - 1;
             var labelBounds = new UiRect(area.X + 0.03f * width, top, (wrap ? 0.96f : value.Length > 0 ? 0.93f : 0.96f) * width,
                 wrap ? area.Y + area.Height - top : pitch);

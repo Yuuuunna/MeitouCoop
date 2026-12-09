@@ -281,6 +281,7 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
             {
                 _publishedTerrain = TerrainPatches.Empty;
                 TerrainEditLayer.Shared.Publish(TerrainPatches.Empty);
+        TerrainEditLayer.Shared.PublishMaps(GroundMaps.Empty);
             }
             PreviousSnapshot = CurrentSnapshot = WorldSnapshot.Empty;
         }
@@ -461,6 +462,7 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
             ClearCombatVisuals();
             _publishedTerrain = TerrainPatches.Empty;
             TerrainEditLayer.Shared.Publish(TerrainPatches.Empty);
+        TerrainEditLayer.Shared.PublishMaps(GroundMaps.Empty);
             PreviousSnapshot = CurrentSnapshot = WorldSnapshot.Empty;
         }
     }

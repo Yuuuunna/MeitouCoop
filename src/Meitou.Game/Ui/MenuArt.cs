@@ -39,26 +39,30 @@ static class MenuArt
     /// line, 1px faint line, 10px wear), corners rounded to 10, over a drop shadow (6 down, ~14 soft, 55% black) in a margin of
     /// <paramref name="margin"/> pixels.
     /// </summary>
-    public static RgbaImage Card(RgbaImage atlas, UiRect paper, int width, int height, float s, float margin, float bright)
+    public static RgbaImage Card(RgbaImage atlas, UiRect paper, int width, int height, float s, float margin, float bright,
+        float cornerRadius = 10, float shadowSpread = 14, float wearWidth = 10)
     {
         int m = (int)MathF.Ceiling(margin), w = width + 2 * m, h = height + 2 * m;
         var image = new RgbaImage(w, h);
-        float radius = 10 * s;
+        float radius = cornerRadius * s;
+        float shadowY = shadowSpread * (6f / 14f) * s;
+        float shadowAlpha = shadowSpread < 10 ? 0.40f : 0.55f;
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
                 float px = x + 0.5f - m, py = y + 0.5f - m;
                 float d = RoundedDistance(px, py, width, height, radius);
 
-                // The shadow: the card's shape 6 lower, faded over ~14.
-                float shadow = 0.55f * Smooth(1 - Math.Clamp((RoundedDistance(px, py - 6 * s, width, height, radius) + 3 * s) / (14 * s), 0, 1));
+                float shadow = margin > 0
+                    ? shadowAlpha * Smooth(1 - Math.Clamp((RoundedDistance(px, py - shadowY, width, height, radius) + shadowSpread * 0.2f * s) / (shadowSpread * s), 0, 1))
+                    : 0;
                 var colour = Vector4.Zero;
                 float cover = Math.Clamp(0.5f - d, 0, 1);
                 if (cover > 0)
                 {
                     var c = Sample(atlas, paper, px / width, py / height) * bright;
                     float inside = -d;
-                    c = Mix(c, new(60, 35, 20), 0.35f * Math.Clamp(1 - inside / (10 * s), 0, 1));
+                    if (wearWidth > 0) c = Mix(c, new(60, 35, 20), 0.30f * Math.Clamp(1 - inside / (wearWidth * s), 0, 1));
                     if (inside < 3 * s) c = Mix(c, new(20, 8, 6), 0.25f);
                     if (inside < 2 * s) c = Mix(c, new(20, 8, 6), 0.9f);
                     colour = new(c, cover);
@@ -74,10 +78,10 @@ static class MenuArt
     /// A plate button (kit .mt-btn): the 9-slice skin (6-pixel slices) stretched to size at <paramref name="bright"/> brightness, corners rounded to
     /// 7.
     /// </summary>
-    public static RgbaImage Plate(RgbaImage atlas, UiRect skin, int width, int height, float s, float bright)
+    public static RgbaImage Plate(RgbaImage atlas, UiRect skin, int width, int height, float s, float bright, float cornerRadius = 7)
     {
         var image = new RgbaImage(width, height);
-        float slice = 6 * s, radius = 7 * s;
+        float slice = 6 * s, radius = cornerRadius * s;
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
             {
@@ -223,24 +227,53 @@ static class MenuArt
     /// A window plate of <paramref name="width"/> by <paramref name="height"/> at scale <paramref name="s"/>: the rust sheet under the dark tint, a
     /// rounded rim and a soft drop shadow in a 16-unit margin.
     /// </summary>
-    public static RgbaImage WindowSurface(RgbaImage atlas, int width, int height, float s)
+    public static RgbaImage WindowSurface(RgbaImage atlas, int width, int height, float s) =>
+        Surface(atlas, width, height, s, margin: (int)(16 * s), shadowAlpha: 0.55f, shadowOffsetY: 6 * s, shadowSpread: 14 * s, shadowInset: 3 * s);
+
+    /// <summary>
+    /// A tooltip plate of <paramref name="width"/> by <paramref name="height"/> at scale <paramref name="s"/>: the same dark rust surface as
+    /// <see cref="WindowSurface"/> with a lighter, tighter drop shadow in an 8-unit margin.
+    /// </summary>
+    public static RgbaImage TooltipSurface(RgbaImage atlas, int width, int height, float s) =>
+        Surface(atlas, width, height, s, margin: (int)(8 * s), shadowAlpha: 0.26f, shadowOffsetY: 2 * s, shadowSpread: 6 * s, shadowInset: 1 * s);
+
+    /// <summary>
+    /// Renders a rounded dark-rust plate with a configurable drop shadow inside <paramref name="margin"/> pixels around
+    /// <paramref name="width"/> by <paramref name="height"/>.
+    /// </summary>
+    static RgbaImage Surface(RgbaImage atlas, int width, int height, float s, int margin, float shadowAlpha, float shadowOffsetY,
+        float shadowSpread, float shadowInset)
     {
-        int margin = (int)(16 * s);
         var image = new RgbaImage(width + margin * 2, height + margin * 2);
         for (int y = 0; y < image.Height; y++)
             for (int x = 0; x < image.Width; x++)
             {
                 float px = x + 0.5f - margin, py = y + 0.5f - margin;
-                float distance = RoundedDistance(px, py, width, height, 10 * s);
-                float shadow = 0.55f * Smooth(1 - Math.Clamp((RoundedDistance(px, py - 6 * s, width, height, 10 * s) + 3 * s) / (14 * s), 0, 1));
+                float distance = RoundedDistance(px, py, width, height, 6 * s);
+                float shadowDist = RoundedDistance(px, py - shadowOffsetY, width, height, 6 * s);
+                float shadow = shadowAlpha * Smooth(1 - Math.Clamp((shadowDist + shadowInset) / shadowSpread, 0, 1));
 
-                // The full rust crop contains a welded T joint. Use the uninterrupted sheet to its right.
-                var texture = Sample(atlas, new(1620, 136, 200, 510), px / width, py / height);
-                var colour = Vector3.Lerp(texture, new Vector3(14, 11, 9) / 255, 0.86f);
-                if (distance > -s) colour = Vector3.Lerp(colour, new Vector3(175, 166, 139) / 255, 0.12f);
+                // Seamless mirrored tiling of the 200x510 rust sheet at its native aspect ratio (zero horizontal stretch)
+                float u = MirrorTile(px, 80f * s);
+                float v = MirrorTile(py, 204f * s);
+                var texture = Sample(atlas, new(1620, 136, 200, 510), u, v);
+                float luma = 0.299f * texture.X + 0.587f * texture.Y + 0.114f * texture.Z;
+                var mutedRust = Vector3.Lerp(new Vector3(luma), texture, 0.45f) * 0.78f;
+                var colour = Vector3.Lerp(mutedRust, new Vector3(29, 25, 23) / 255f, 0.66f);
+                if (distance > -s) colour = Vector3.Lerp(colour, new Vector3(196, 174, 140) / 255f, 0.22f);
                 Put(image, x, y, Over(new(colour, Math.Clamp(0.5f - distance, 0, 1)), new(0, 0, 0, shadow)));
             }
 
         return image;
+    }
+
+    /// <summary>
+    /// Seamless mirrored 0..1 tile coordinate for <paramref name="pos"/> with period <paramref name="tileSize"/>.
+    /// </summary>
+    static float MirrorTile(float pos, float tileSize)
+    {
+        float p = pos / MathF.Max(tileSize, 1f) * 0.5f;
+        p = (p - MathF.Floor(p)) * 2f;
+        return 1f - MathF.Abs(p - 1f);
     }
 }

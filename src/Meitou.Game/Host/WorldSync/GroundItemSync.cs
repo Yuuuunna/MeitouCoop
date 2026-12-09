@@ -28,6 +28,19 @@ sealed class GroundItemSync(GameHost host)
     /// Where each shown ground item is drawn (a falling limb: where it comes to rest), for <see cref="GroundShape"/>.
     /// </summary>
     readonly Dictionary<int, (Vector3 At, Quaternion Rotation, string Key)> _groundPoses = [];
+    /// <summary>
+    /// Where the simulation had each shown ground item when last shown, and its rotation when first shown: one moved since
+    /// (<see cref="GroundItems.Move(int, Vector3, Quaternion)"/>) is shown again there, laid as at first and turned as it was turned since.
+    /// </summary>
+    readonly Dictionary<int, (Vector3 Position, Quaternion Rotation, Quaternion First)> _groundAt = [];
+    /// <summary>
+    /// The ids in the snapshot being diffed (reused).
+    /// </summary>
+    readonly HashSet<int> _current = [];
+    /// <summary>
+    /// The shown ids gone from the snapshot being diffed (reused).
+    /// </summary>
+    readonly List<int> _gone = [];
 
     /// <summary>
     /// A ground item's runtime placement key: the renderer's ground prefix and its id.
@@ -43,10 +56,19 @@ sealed class GroundItemSync(GameHost host)
         if (host.Session is WorldSession local) local.World.GroundItems.Limit = host.Config.GroundItemLimit;   // the setting, applied at the next drop
         if (snapshot.GroundItemsRevision == _groundRevision) return;
         _groundRevision = snapshot.GroundItemsRevision;
-        var current = snapshot.GroundItems.Select(g => g.Id).ToHashSet();
-        foreach (int id in _shownGround.Where(id => !current.Contains(id)).ToArray())
+        _current.Clear();
+        var items = snapshot.GroundItems;
+        for (int i = 0; i < items.Count; i++) _current.Add(items[i].Id);
+        _gone.Clear();
+        foreach (int id in _shownGround)
         {
-            host.ActiveObjects?.RemoveRuntime(GroundId(id));
+            if (!_current.Contains(id)) _gone.Add(id);
+        }
+
+        for (int i = 0; i < _gone.Count; i++)
+        {
+            int id = _gone[i];
+            host.ObjectSpace?.RemoveRuntime(GroundId(id));
             _shownGround.Remove(id);
             host.Debris.Falls.RemoveAll(f => f.Ground.Id == id);
             host.Debris.RestLimbs.Remove(id);
@@ -54,24 +76,76 @@ sealed class GroundItemSync(GameHost host)
             HiddenGround.Remove(id);
             HiddenGroundKeys.Remove(GroundId(id));
             _groundFloors.Remove(id);
+            _groundAt.Remove(id);
         }
-        foreach (var g in snapshot.GroundItems)
+
+        for (int i = 0; i < items.Count; i++)
         {
-            if (!_shownGround.Add(g.Id)) continue;
-            var (rotation, y) = !g.Dropped ? (g.Rotation, g.Position.Y)
-                : host.Debris.LimbLookOf(g.Record) is not null ? LaidFlat(g)
-                : PlacedPose(g);
-            _groundPoses[g.Id] = (new Vector3(g.Position.X, y, g.Position.Z), rotation, GroundId(g.Id));
-            if (host.Debris.LimbLookOf(g.Record) is not null)
+            var g = items[i];
+            if (!_shownGround.Add(g.Id))
             {
-                // A severed limb is drawn by the debris renderer (its SeveredLimb look: skin tone and blood), falling and at rest.
-                if (g.Fall is { } cut && StartFall(g, cut, rotation, y)) continue;
-                host.Debris.RestLimb(g, rotation, y);
+                if (_groundAt.TryGetValue(g.Id, out var was) && (was.Position != g.Position || was.Rotation != g.Rotation))
+                    ShowMoved(g, was.First);
                 continue;
             }
-            if (g.Fall is { } stump && StartFall(g, stump, rotation, y)) continue;   // shown once it has landed (UpdateFalls)
-            ShowGround(g, rotation, y);
+
+            _groundAt[g.Id] = (g.Position, g.Rotation, g.Rotation);
+            Show(g, null);
         }
+    }
+
+    /// <summary>
+    /// A ground item moved by the simulation, shown again where it lies now (a falling limb landed there at once). A dropped item moved on terrain
+    /// with a yaw-only turn is laid afresh at its new yaw so it stays flush with the slope; one with a 3D turn or off terrain is laid from its first
+    /// rotation and turned by the delta since (<paramref name="first"/>).
+    /// </summary>
+    void ShowMoved(GroundItemSnapshot g, Quaternion first)
+    {
+        _groundAt[g.Id] = (g.Position, g.Rotation, first);
+        host.ObjectSpace?.RemoveRuntime(GroundId(g.Id));
+        if (host.Debris.Falls.Count > 0) host.Debris.Falls.RemoveAll(f => f.Ground.Id == g.Id);
+        host.Debris.RestLimbs.Remove(g.Id);
+        if (!g.Dropped)
+        {
+            Show(g with { Fall = null }, null);
+            return;
+        }
+
+        var delta = Quaternion.Normalize(g.Rotation * Quaternion.Conjugate(first));
+        bool onTerrain = MathF.Abs(host.ActiveGround(g.Position.X, g.Position.Z) - g.Position.Y) < 3;
+        bool yawOnly = MathF.Abs(delta.X) < 1e-4f && MathF.Abs(delta.Z) < 1e-4f;
+        if (onTerrain && yawOnly)
+        {
+            Show(g with { Fall = null }, null);
+            return;
+        }
+
+        Show(g with { Fall = null, Rotation = first }, delta);
+    }
+
+    /// <summary>
+    /// A ground item shown: laid down (a dropped one) at its place, then turned by <paramref name="turn"/> (null: not), as a placement, a falling
+    /// limb or a limb at rest.
+    /// </summary>
+    void Show(GroundItemSnapshot g, Quaternion? turn)
+    {
+        var (rotation, y) = !g.Dropped ? (g.Rotation, g.Position.Y)
+            : host.Debris.LimbLookOf(g.Record) is not null ? LaidFlat(g)
+            : PlacedPose(g);
+        if (turn is { } by) rotation = Quaternion.Normalize(by * rotation);
+        _groundPoses[g.Id] = (new Vector3(g.Position.X, y, g.Position.Z), rotation, GroundId(g.Id));
+        if (host.Debris.LimbLookOf(g.Record) is not null)
+        {
+            // A severed limb is drawn by the debris renderer (its SeveredLimb look: skin tone and blood), falling and at rest.
+            if (g.Fall is { } cut && StartFall(g, cut, rotation, y)) return;
+
+            host.Debris.RestLimb(g, rotation, y);
+            return;
+        }
+
+        if (g.Fall is { } stump && StartFall(g, stump, rotation, y)) return;   // shown once it has landed (UpdateFalls)
+
+        ShowGround(g, rotation, y);
     }
 
     /// <summary>
@@ -85,7 +159,7 @@ sealed class GroundItemSync(GameHost host)
     /// The placement of a ground item: its record's mesh at its place, turned by <paramref name="rotation"/> and set at height <paramref name="y"/>.
     /// </summary>
     internal void ShowGround(GroundItemSnapshot g, Quaternion rotation, float y) =>
-        host.ActiveObjects?.AddRuntime(new BuildingPlacement(WorldLayout.ZoneOf(g.Position.X, g.Position.Z), GroundId(g.Id), g.Record, g.Position,
+        host.ObjectSpace?.AddRuntime(new BuildingPlacement(WorldLayout.ZoneOf(g.Position.X, g.Position.Z), GroundId(g.Id), g.Record, g.Position,
             rotation, null, y) { Key = GroundId(g.Id), ItemMaterial = g.Material });
 
     /// <summary>
@@ -100,6 +174,7 @@ sealed class GroundItemSync(GameHost host)
         HiddenGround.Clear();
         HiddenGroundKeys.Clear();
         _groundFloors.Clear();
+        _groundAt.Clear();
         _groundRevision = -1;
     }
 
@@ -237,7 +312,7 @@ sealed class GroundItemSync(GameHost host)
     internal bool StartFall(GroundItemSnapshot g, FallSource stump, Quaternion lying, float y)
     {
         if (host.Scene.Database?.Find(g.Record) is not { } record || WorldObjectLayout.ItemMesh(record) is not { Length: > 0 } mesh) return false;
-        if (host.Gpu.Debris?.Extent(mesh, null, host.Debris.LimbLookOf(g.Record)) is null)
+        if (host.Gpu?.Debris?.Extent(mesh, null, host.Debris.LimbLookOf(g.Record)) is null)
             return false;   // the debris renderer draws only meshes it has loaded
         // Hanging: the mesh's long axis down, turned by the item's yaw (the same yaw the rest pose keeps).
         var yaw = new Quaternion(0, g.Rotation.Y, 0, g.Rotation.W);
@@ -285,8 +360,8 @@ sealed class GroundItemSync(GameHost host)
     /// <summary>
     /// After the interior view each frame: which ground items are above their building's shown floor (as <see
     /// cref="InteriorView.AboveViewedFloor"/>, the building the one <see cref="InteriorView.ViewedUnder"/> finds: on furniture on an open deck an item
-    /// lies above the hull). An item's floor is worked out again only when it is drawn somewhere else or found in another building: a still item stays
-    /// on its floor, only the shown floor changes.
+    /// lies above the hull), and which lie on the floor of a carrier cut away from view (<see cref="InteriorView.Carriers"/>). An item's floor is worked
+    /// out again only when it is drawn somewhere else or found in another building: a still item stays on its floor, only the shown floor changes.
     /// </summary>
     internal void UpdateGroundVisibility()
     {
@@ -294,6 +369,12 @@ sealed class GroundItemSync(GameHost host)
         HiddenGroundKeys.Clear();
         foreach (var (id, pose) in _groundPoses)
         {
+            if (host.Interiors.Carriers.Hides(pose.At))
+            {
+                if (HiddenGround.Add(id)) HiddenGroundKeys.Add(pose.Key);
+                continue;
+            }
+
             if (host.Interiors.ViewedUnder(pose.At) is not { } inView) continue;
             int shown = host.Interiors.InteriorFloors[inView.PlacementId];
             if (shown >= inView.TopFloor) continue;

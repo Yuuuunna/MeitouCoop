@@ -307,6 +307,7 @@ public sealed partial class ProductionSystem
             bool built = site is { Complete: true };
             m.Health = site is { Target: > 0 } s ? Math.Clamp(s.Progress / s.Target, 0, 1) : 1;
             m.ProductionMult = UpgradeOf(world, m).ProductionMult;
+            if (m.Data.IsGenerator || m.Data.IsBattery) PanelPower(world, m);
             m.Efficiency = built ? Efficiency(world, m) : 0;
             m.HasPower = built && Powered(world, site!, m);
             m.NoTown = built && !site!.LevelMachine && PowerTown(world, site) == NoPowerTown;
@@ -322,6 +323,17 @@ public sealed partial class ProductionSystem
                 m.GridDraining = grid.Draining > 0;
             }
         }
+    }
+
+    /// <summary>
+    /// What a generator's or battery's panel reads live, finished or not and on a frame or not (<c>UseableStuff::getGUIPower</c>
+    /// <c>FUN_140307bf0</c>): the rated output, a generator's output now and a battery's capacity now.
+    /// </summary>
+    void PanelPower(World world, Machine m)
+    {
+        m.Rated = Rated(world, m);
+        m.OutputNow = m.Data.IsGenerator ? Output(world, m) : 0;
+        if (m.Data.IsBattery) m.Store = Capacity(world, m);
     }
 
     /// <summary>
@@ -543,14 +555,15 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
-    /// The selected town turret, generator, research bench or crafting bench, projected from its canonical machine and inventory.
+    /// The selected town turret, generator, battery bank, research bench or crafting bench, projected from its canonical machine and inventory.
     /// No separate temporary machine is created by a view request.
     /// </summary>
     public MachineSnapshot? TownMachineOf(World world, string? key)
     {
         if (key is null || world.Buildings.Find(key) is not { LevelMachine: true, Destroyed: false } site) return null;
         if (!world.Fixtures.CurrentTownMachine(site) || world.Machines.Find(key) is not { } machine) return null;
-        if (!machine.Data.IsGenerator && !machine.Data.IsResearch && !machine.Data.IsCrafting && machine.Data.Function != ObjectRanges.TurretFunction)
+        if (!machine.Data.IsGenerator && !machine.Data.IsBattery && !machine.Data.IsResearch && !machine.Data.IsCrafting
+            && machine.Data.Function != ObjectRanges.TurretFunction)
             return null;
 
         return MachineSnapshot.Of(machine, Items);
@@ -933,14 +946,7 @@ public sealed partial class ProductionSystem
     {
         if (m.Data.IsWind) return m.Wind;
         float share = m.Data.PowerOperators > 0 ? (float)m.Operators / m.Data.PowerOperators : 1;
-        float saturation = m.Power;
-        if (m.Data.IsBattery)
-        {
-            float rate = Rated(world, m);
-            saturation = rate > 0 && m.Charge < Capacity(world, m) ? m.Granted / rate : 1;
-        }
-
-        return m.Active ? share * m.Health * saturation * m.Yield * m.Data.OutputRate * m.ProductionMult : 0;
+        return m.Active ? share * m.Health * m.PowerShare * m.Yield * m.Data.OutputRate * m.ProductionMult : 0;
     }
 
     /// <summary>

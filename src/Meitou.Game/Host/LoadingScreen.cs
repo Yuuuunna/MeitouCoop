@@ -1,19 +1,22 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using Meitou.Data.Textures;
 using Meitou.Data.Ui;
 using Meitou.Game.Rendering.Overlays;
 using Meitou.Game.Rendering.Ui;
+using Meitou.Game.Settings;
+using Meitou.Game.Ui;
 
 namespace Meitou.Game.Host;
 
 /// <summary>
 /// The loading screen drawn while the game starts and between scenes (docs/engine.md "Loading", docs/game/ui-screens.md "Loading screen"). <see
 /// cref="Faithful"/>: the original's <c>Kenshi_LoadingScreen</c> as it shows it (a picture of the <c>Kenshi_LoadingScreen</c> image set, the layout's
-/// own panel with "Loading" and its dots and a tip, hidden at once when done). Meitou: one of the pictures (<see cref="LoadingPictures"/>), the layout's
-/// panel made small at the bottom right with the tip, and Meitou's panel at the bottom left: LOADING..., a spinner and an approximate progress bar
-/// under it (engine choice); both slide out when done. The bar eases towards the end of the running step by the time the step usually takes, so it
-/// moves while a step runs; it never goes back.
+/// own panel with "Loading" and its dots and a tip, hidden at once when done). Meitou: one of the pictures (<see cref="LoadingPictures"/>), a
+/// parchment tip card at the bottom right, and Meitou's panel at the bottom left: LOADING... and an approximate progress bar under it with the
+/// running step on the left and percentage on the right (engine choice); both slide out when done. The bar eases towards the end of the running step
+/// by the time the step usually takes, so it moves while a step runs; it never goes back.
 /// </summary>
 sealed class LoadingScreen : IDisposable
 {
@@ -23,6 +26,7 @@ sealed class LoadingScreen : IDisposable
     /// The overlay the screen draws its rectangles and text with.
     /// </summary>
     readonly DebugOverlay _overlay;
+
     /// <summary>
     /// The original's LOADING... face (Kenshi_UI_Messages: MailartRubberstamp-Regular.ttf); null without the font.
     /// </summary>
@@ -89,6 +93,41 @@ sealed class LoadingScreen : IDisposable
     /// The original's image set of the Faithful pictures.
     /// </summary>
     const string ImageSet = "Kenshi_LoadingScreen";
+
+    /// <summary>
+    /// Texture name of the baked Meitou dark rust plate surface used by the loading panel.
+    /// </summary>
+    const string MeitouWindowTexture = "meitou:loading:window";
+
+    /// <summary>
+    /// Texture name of the baked Meitou worn parchment surface used by the tip panel.
+    /// </summary>
+    const string MeitouTipTexture = "meitou:loading:tip";
+
+    /// <summary>
+    /// Nine-slice border in pixels for <see cref="MeitouTipTexture"/> (shadow margin + worn edge).
+    /// </summary>
+    const int TipBorder = (int)((16 + 10) * SettingsMenuArt.WindowDensity);
+
+    /// <summary>
+    /// Logical header height of the bottom-left loading panel at 1080 rows.
+    /// </summary>
+    const float LoadingHeaderHeight = 60;
+
+    /// <summary>
+    /// Resolved path to <c>Kenshi_UI.png</c> for baking the Meitou plate and parchment surfaces; null when absent.
+    /// </summary>
+    readonly string? _atlasPath;
+
+    /// <summary>
+    /// True once baking <see cref="MeitouWindowTexture"/> and <see cref="MeitouTipTexture"/> has been attempted since the last texture release.
+    /// </summary>
+    bool _meitouArtReady;
+
+    /// <summary>
+    /// Ink colour for the tip text on <see cref="MeitouTipTexture"/>, picked for contrast against the atlas's paper.
+    /// </summary>
+    Vector4 _tipInk = new(20 / 255f, 8 / 255f, 6 / 255f, 1);
     /// <summary>
     /// Windows-1252, its code page provider registered once.
     /// </summary>
@@ -112,11 +151,11 @@ sealed class LoadingScreen : IDisposable
     /// A screen with its resources and what it picks from, the first showing's tip and picture picked.
     /// </summary>
     LoadingScreen(DebugOverlay overlay, UiPainter? painter, MyGuiResources? resources, MyGuiLayout? layout, string[] tips,
-        LoadingPictures pictures, string[] groups, Func<LoadingPicture, bool> shows)
+        LoadingPictures pictures, string[] groups, Func<LoadingPicture, bool> shows, string? atlasPath = null)
     {
         (this._overlay, this._painter, this._resources, this._layout,
-            this._tips, this._pictures, this._extraPictures, this._groups) =
-            (overlay, painter, resources, layout, tips, [.. pictures.Numbered], pictures.Extra, groups);
+            this._tips, this._pictures, this._extraPictures, this._groups, _atlasPath) =
+            (overlay, painter, resources, layout, tips, [.. pictures.Numbered], pictures.Extra, groups, atlasPath);
         _shows = shows;
         Pick();
     }
@@ -156,9 +195,9 @@ sealed class LoadingScreen : IDisposable
             string[] groups = resources.Resources.TryGetValue(ImageSet, out var set)
                 ? [.. set.Elements("Group").Select(g => (string?)g.Attribute("name")).OfType<string>()] : [];
             var painter = new UiPainter(overlay, resources, resolve);
-            var stamp = resolve("MailartRubberstamp-Regular.ttf") is { } stampFile ? DebugOverlay.FromFont(overlay.Gpu, stampFile, 64) : null;
+            var stamp = resolve("MailartRubberstamp-Regular.ttf") is { } stampFile ? DebugOverlay.FromFont(overlay.Gpu, stampFile, 96) : null;
             var step = DebugOverlay.TryCreate(overlay.Gpu, resolve, StepBakedPixels);
-            return new(overlay, painter, resources, layout, tips, pictures, groups, shows)
+            return new(overlay, painter, resources, layout, tips, pictures, groups, shows, resolve("Kenshi_UI.png"))
             {
                 _stamp = stamp,
                 _step = step,
@@ -203,6 +242,8 @@ sealed class LoadingScreen : IDisposable
         _exitStart = null;
         _drawn = false;
         _released = false;
+        if (_painter is not null && (!_painter.HasTexture(MeitouWindowTexture) || !_painter.HasTexture(MeitouTipTexture)))
+            _meitouArtReady = false;
         Pick();
     }
 
@@ -234,102 +275,163 @@ sealed class LoadingScreen : IDisposable
             _overlay.Flush(width, height);
         }
         float progress = _exitStart is null ? Progress : 1;
-        // Two panels along the bottom (engine choice): the loading panel on the left (LOADING..., the spinner, the bar, the step), the layout's own
-        // panel on the right, made small and holding only the tip. Sizes at 1080 rows, scaled with the height.
-        float s = height / 1080f, margin = 40 * s, panelHeight = 120 * s, top = height - margin - panelHeight;
+        // Two Meitou rust plates along the bottom: the loading panel on the left (header, progress bar, running step) and the tip panel on the
+        // right. Sizes at 1080 rows, scaled with the height.
+        float s = height / 1080f, margin = 40 * s, panelHeight = 108 * s, top = height - margin - panelHeight;
         float half = Math.Max(width / 2f - 1.5f * margin, 1);
         var box = new UiRect(margin, top, Math.Min(480 * s, half), panelHeight);
         var tipBox = new UiRect(width - margin - Math.Min(480 * s, half), top, Math.Min(480 * s, half), panelHeight);
-        float slide = (box.Width + margin + 8 * s) * departure;
+        float slide = (box.Width + margin + 24 * s) * departure;
         box = box with { X = box.X - slide };
         tipBox = tipBox with { X = tipBox.X + slide };
         DrawPanels(width, height, background, opacity, s, box, tipBox);
-        DrawProgressRow(width, height, s, box, progress);
+        DrawProgressRow(width, height, s, box, progress, opacity);
     }
 
     /// <summary>
-    /// The layout's panels round <paramref name="box"/> (the loading panel) and <paramref name="tipBox"/> (the tip), over the picture; a plain
-    /// panel without the layout.
+    /// Bakes <see cref="MeitouWindowTexture"/> and <see cref="MeitouTipTexture"/> from <see cref="_atlasPath"/> when not already uploaded.
+    /// </summary>
+    void EnsureMeitouArt()
+    {
+        if (_meitouArtReady || _painter is null) return;
+        _meitouArtReady = true;
+        if (_atlasPath is null || !File.Exists(_atlasPath)) return;
+
+        try
+        {
+            var atlas = TextureLoader.LoadFile(_atlasPath, allMips: false).Levels[0];
+            float d = SettingsMenuArt.WindowDensity;
+            int w = (int)(224 * d), h = (int)(144 * d);
+            _painter.SetImage(MeitouWindowTexture, MenuArt.WindowSurface(atlas, w, h, d), srgb: false);
+            _painter.SetImage(MeitouTipTexture, MenuArt.Card(atlas, MenuArt.PaperCrop, w, h, d, 16 * d, 1, cornerRadius: 6, shadowSpread: 14,
+                wearWidth: 10), srgb: false);
+            string skinInk = _resources is not null ? MyGuiColours.TemplateInk(_resources, "Kenshi_GenericTextBoxSkin") : "";
+            _tipInk = PaperInk.Pick(MenuArt.MeanLuminance(atlas, MenuArt.PaperCrop), skinInk);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Adds a nine-sliced Meitou dark rust plate covering <paramref name="r"/> (falling back to a dark rimmed panel without the atlas).
+    /// </summary>
+    void AddMeitouPlate(List<UiControl> controls, string name, UiRect r, float s, float opacity)
+    {
+        if (_painter is not null && _painter.HasTexture(MeitouWindowTexture))
+        {
+            float margin = 16 * s;
+            var props = new Dictionary<string, string>
+            {
+                ["ImageTexture"] = MeitouWindowTexture,
+                ["ImageBorder"] = SettingsMenuArt.WindowBorder.ToString(CultureInfo.InvariantCulture),
+                ["ImageBorderScale"] = (s / SettingsMenuArt.WindowDensity).ToString(CultureInfo.InvariantCulture),
+                ["Alpha"] = opacity.ToString(CultureInfo.InvariantCulture),
+            };
+            controls.Add(new(name, "ImageBox", new(r.X - margin, r.Y - margin, r.Width + margin * 2, r.Height + margin * 2),
+                "", "", "", true, props, Vector4.Zero, Pickable: false));
+            return;
+        }
+
+        controls.Add(new(name, "Panel", r, "", "", "", true, new Dictionary<string, string>(),
+            new Vector4(25 / 255f, 20 / 255f, 18 / 255f, 0.94f * opacity), Pickable: false));
+    }
+
+    /// <summary>
+    /// Adds a nine-sliced Meitou worn parchment card covering <paramref name="r"/> (falling back to a warm parchment panel without the atlas).
+    /// </summary>
+    void AddMeitouParchment(List<UiControl> controls, string name, UiRect r, float s, float opacity)
+    {
+        if (_painter is not null && _painter.HasTexture(MeitouTipTexture))
+        {
+            float margin = 16 * s;
+            var props = new Dictionary<string, string>
+            {
+                ["ImageTexture"] = MeitouTipTexture,
+                ["ImageBorder"] = TipBorder.ToString(CultureInfo.InvariantCulture),
+                ["ImageBorderScale"] = (s / SettingsMenuArt.WindowDensity).ToString(CultureInfo.InvariantCulture),
+                ["Alpha"] = opacity.ToString(CultureInfo.InvariantCulture),
+            };
+            controls.Add(new(name, "ImageBox", new(r.X - margin, r.Y - margin, r.Width + margin * 2, r.Height + margin * 2),
+                "", "", "", true, props, Vector4.Zero, Pickable: false));
+            return;
+        }
+
+        controls.Add(new(name, "Panel", r, "", "", "", true, new Dictionary<string, string>(),
+            new Vector4(182 / 255f, 168 / 255f, 138 / 255f, 0.96f * opacity), Pickable: false));
+    }
+
+    /// <summary>
+    /// The Meitou dark rust plate round <paramref name="box"/> (the loading panel) and worn parchment card round <paramref name="tipBox"/> (the tip),
+    /// over the picture.
     /// </summary>
     void DrawPanels(int width, int height, bool background, float opacity, float s, UiRect box, UiRect tipBox)
     {
         if (_painter is null || _layout is null || _resources is null)
         {
-            _overlay.Rect(box.X, box.Y, box.X + box.Width, box.Y + box.Height, new Vector4(0.08f, 0.07f, 0.06f, 0.85f));
+            _overlay.Rect(box.X, box.Y, box.X + box.Width, box.Y + box.Height, new Vector4(0.09f, 0.075f, 0.068f, 0.92f * opacity));
             return;
         }
 
-        // A tip wrapped to more lines than the text box holds (three at 120 rows) grows its panel upwards, so the last line is not cut off; never
-        // past the top of the screen.
-        var controls = ArrangePanels(width, height, background, opacity, s, tipBox);
-        float overflow = Math.Min(TipOverflow(controls, s), tipBox.Y);
+        EnsureMeitouArt();
+
+        // A tip wrapped to more lines than the text box holds grows its panel upwards, so the last line is not cut off; never past the top.
+        var tipTextArea = new UiRect(tipBox.X + 18 * s, tipBox.Y + 12 * s, tipBox.Width - 36 * s, tipBox.Height - 24 * s);
+        float overflow = Math.Min(TipOverflow(tipTextArea, s), tipBox.Y);
         if (overflow > 0)
-        {
             tipBox = tipBox with { Y = tipBox.Y - overflow, Height = tipBox.Height + overflow };
-            controls = ArrangePanels(width, height, background, opacity, s, tipBox);
+
+        var controls = new List<UiControl>(12);
+        if (background && _picture is not null)
+        {
+            controls.Add(new("BackgroundImage", "ImageBox", new(0, 0, width, height), "", "", "", true,
+                new Dictionary<string, string>
+                {
+                    ["ImageTexture"] = _picture,
+                    ["Alpha"] = opacity.ToString(CultureInfo.InvariantCulture),
+                }, Vector4.Zero, Pickable: false));
         }
 
-        // The loading panel in the tip panel's frame (Kenshi_FloatingPanelSkin, the layout's LoadingPanel skin).
-        controls.Add(new UiControl("LoadingBox", "Widget", box, "", "", "Kenshi_FloatingPanelSkin", true,
-            new Dictionary<string, string>(), Vector4.Zero));
+        float line = MathF.Max(1, MathF.Round(s));
+        var rim = new Vector4(196 / 255f, 174 / 255f, 140 / 255f, 0.22f * opacity);
+
+        // Bottom-left loading plate with dark header band and warm bronze divider (matching Settings chrome).
+        AddMeitouPlate(controls, "LoadingBox", box, s, opacity);
+        float headH = LoadingHeaderHeight * s;
+        controls.Add(new("LoadingHeader", "Panel", new(box.X + line, box.Y + line, box.Width - line * 2, headH), "", "", "", true,
+            new Dictionary<string, string>(), new Vector4(10 / 255f, 8 / 255f, 7 / 255f, 0.46f * opacity), Pickable: false));
+        controls.Add(new("LoadingHeaderRule", "Panel", new(box.X + line, box.Y + headH, box.Width - line * 2, line), "", "", "", true,
+            new Dictionary<string, string>(), rim, Pickable: false));
+
+        // Bottom-right worn parchment tip card with dark-ink wrapped tip text.
+        if (_tip.Length > 0)
+        {
+            AddMeitouParchment(controls, "TipBox", tipBox, s, opacity);
+
+            var textR = new UiRect(tipBox.X + 18 * s, tipBox.Y + 12 * s, tipBox.Width - 36 * s, tipBox.Height - 24 * s);
+            controls.Add(new("MessageText", "TextBox", textR, _tip, "", "", true,
+                new Dictionary<string, string>
+                {
+                    ["Static"] = "true",
+                    ["WordWrap"] = "true",
+                    ["TextAlign"] = "Center",
+                    ["FontName"] = "Kenshi_StandardFont_Medium",
+                    ["FontPixels"] = TipPixels(s).ToString(CultureInfo.InvariantCulture),
+                }, Vector4.Zero, _tipInk with { W = _tipInk.W * opacity }, Pickable: false));
+        }
+
         _painter.Draw(controls, width, height, new Vector2(-1, -1), null);
     }
 
     /// <summary>
-    /// The layout arranged for the Meitou screen: the picture, and the layout's panel at <paramref name="tipBox"/> holding only the tip.
+    /// The rows the tip's wrapped lines need beyond <paramref name="area"/>, measured as the painter draws the caption; 0 when they fit.
     /// </summary>
-    List<UiControl> ArrangePanels(int width, int height, bool background, float opacity, float s, UiRect tipBox)
+    float TipOverflow(UiRect area, float s)
     {
-        var b = new UiBindings();
-        if (!background) b.Hidden.Add("BackgroundImage");
-        var image = new Dictionary<string, string> { ["Alpha"] = opacity.ToString(CultureInfo.InvariantCulture) };
-        if (_picture is not null) image["ImageTexture"] = _picture;
-        b.Properties["BackgroundImage"] = image;
-        b.Positions["LoadingPanel"] = tipBox;
-        b.Positions["MessageText"] = new UiRect(tipBox.X + 8 * s, tipBox.Y + 8 * s, tipBox.Width - 16 * s, tipBox.Height - 16 * s);
-        b.Hidden.Add("LoadingText");
-        b.Text["MessageText"] = _tip;
-        b.Properties["MessageText"] = new Dictionary<string, string>
-        {
-            ["Static"] = "true",
-            ["WordWrap"] = "true",
-            ["TextAlign"] = "Center",
-            ["FontName"] = "Kenshi_StandardFont_Medium",
-            ["FontPixels"] = TipPixels(s).ToString(CultureInfo.InvariantCulture)
-        };
-        return MyGuiPresentation.Arrange(_layout!, width, height, b, _resources!.Layers).ToList();
-    }
+        if (_tip.Length == 0 || _painter is null) return 0;
 
-    /// <summary>
-    /// The rows the tip's wrapped lines need beyond <c>MessageText</c>'s text box (its skin's text part), measured as the painter draws the caption;
-    /// 0 when they fit.
-    /// </summary>
-    float TipOverflow(List<UiControl> controls, float s)
-    {
-        int text = controls.FindIndex(c => c.Name == "MessageText");
-        if (text < 0 || _tip.Length == 0) return 0;
-
-        var area = UiTextLayout.ContentRect(_resources!, controls[text]);
-        float needed = _painter!.MeasurePixelText(_tip, area.Width, TipPixels(s), s).Height;
+        float needed = _painter.MeasurePixelText(_tip, area.Width, TipPixels(s), s).Height;
         return MathF.Ceiling(Math.Max(0, needed - area.Height));
-    }
-
-    /// <summary>
-    /// The running step's text between <paramref name="left"/> and <paramref name="right"/>, centred on <paramref name="cy"/>: 16 pixels at 1080
-    /// rows, scaled with the height like the rest of the panel (a Retina screen's pixels too), in <see cref="_step"/>'s face where it was made;
-    /// left out when it does not fit.
-    /// </summary>
-    void DrawStep(int width, int height, float s, float left, float right, float cy)
-    {
-        if (_label.Length == 0) return;
-
-        var face = _step ?? _overlay;
-        float scale = 16 * s / (_step is null ? 16 : StepBakedPixels);
-        if (left + _label.Length * face.CharWidth * scale > right) return;
-
-        face.Target = _overlay.Target;
-        face.TextScaled(_label, left, cy - face.LineHeight * scale / 2, new Vector4(0.62f, 0.6f, 0.52f, 1), scale);
-        if (_step is not null) _step.Flush(width, height);
     }
 
     /// <summary>
@@ -338,49 +440,81 @@ sealed class LoadingScreen : IDisposable
     static int TipPixels(float s) => Math.Max(8, (int)MathF.Round(16 * s));
 
     /// <summary>
-    /// The loading panel's row: LOADING... and the running step, the spinner and the progress bar along the panel's bottom.
+    /// The loading panel's content: large stamp <c>LOADING...</c> header, and a single bottom row with the running step on the left, forged Meitou
+    /// progress bar in the middle, and percentage on the right.
     /// </summary>
-    void DrawProgressRow(int width, int height, float s, UiRect box, float progress)
+    void DrawProgressRow(int width, int height, float s, UiRect box, float progress, float opacity)
     {
-        // The bar along the panel's bottom; above it LOADING... and the running step on the left, the spinner on the right.
-        float pad = 16 * s, barHeight = 10 * s;
-        float x0 = box.X + pad, x1 = box.X + box.Width - pad, barTop = box.Y + box.Height - pad - barHeight;
-        float rowTop = box.Y + pad * 0.75f, rowHeight = barTop - pad * 0.5f - rowTop, cy = rowTop + rowHeight / 2;
-        float textEnd = x0;
+        float pad = 16 * s, headH = LoadingHeaderHeight * s, barHeight = 9 * s;
+        float x0 = box.X + pad, x1 = box.X + box.Width - pad;
+        float headCy = box.Y + headH * 0.5f;
+
+        var face = _step ?? _overlay;
+        float baseDiv = _step is null ? 16 : StepBakedPixels;
+        face.Target = _overlay.Target;
+
+        // Header: large Kenshi rubber-stamp LOADING... face (falling back to the step face without the font).
         if (_stamp is not null)
         {
-            float scale = rowHeight * 0.52f / _stamp.LineHeight, textTop = cy - _stamp.LineHeight * scale / 2;
+            float stampScale = headH * 0.78f / _stamp.LineHeight;
+            float stampTop = headCy - _stamp.LineHeight * stampScale * 0.5f;
             _stamp.Target = _overlay.Target;
-            _stamp.TextScaled("LOADING...", x0 + 2, textTop + 2, new Vector4(0, 0, 0, 0.8f), scale);
-            textEnd = x0 + _stamp.TextScaled("LOADING...", x0, textTop, new Vector4(0.87f, 0.85f, 0.81f, 1), scale);
+            _stamp.TextScaled("LOADING...", x0 + 2f * s, stampTop + 2f * s, new Vector4(0, 0, 0, 0.75f * opacity), stampScale);
+            _stamp.TextScaled("LOADING...", x0, stampTop, new Vector4(217 / 255f, 206 / 255f, 184 / 255f, opacity), stampScale);
             _stamp.Flush(width, height);
         }
-        else textEnd = x0 + _overlay.Text("LOADING...", x0, cy - _overlay.LineHeight / 2, DebugOverlay.TextColour);
-
-        float outer = Math.Min(rowHeight * 0.45f, 22 * s), inner = outer * 0.45f, cx = x1 - outer;
-        DrawSpinner(cx, cy, outer, inner, s);
-        DrawStep(width, height, s, textEnd + 12 * s, cx - outer - 12 * s, cy);
-        _overlay.Rect(x0 - 2, barTop - 2, x1 + 2, barTop + barHeight + 2, new Vector4(0.35f, 0.31f, 0.24f, 1));
-        _overlay.Rect(x0, barTop, x1, barTop + barHeight, new Vector4(0.08f, 0.07f, 0.06f, 1));
-        _overlay.Rect(x0, barTop, x0 + (x1 - x0) * progress, barTop + barHeight, new Vector4(0.78f, 0.66f, 0.42f, 1));
-        _overlay.Flush(width, height);
-    }
-
-    /// <summary>
-    /// The spinner at the right end: twelve spokes, the bright one going round once a second.
-    /// </summary>
-    void DrawSpinner(float cx, float cy, float outer, float inner, float s)
-    {
-        double turn = _clock.Elapsed.TotalSeconds % 1;
-        const int spokes = 12;
-        for (int i = 0; i < spokes; i++)
+        else
         {
-            float a = i * MathF.Tau / spokes;
-            float behind = (float)(((turn * spokes - i) % spokes + spokes) % spokes) / spokes;   // 0 at the head, towards 1 behind it
-            var colour = new Vector4(0.9f, 0.84f, 0.7f, 0.15f + 0.85f * (1 - behind));
-            _overlay.Line(cx + MathF.Sin(a) * inner, cy - MathF.Cos(a) * inner, cx + MathF.Sin(a) * outer,
-                cy - MathF.Cos(a) * outer, Math.Max(2, 3 * s), colour);
+            float titleScale = 36 * s / baseDiv;
+            face.TextScaled("LOADING...", x0, headCy - face.LineHeight * titleScale * 0.5f,
+                new Vector4(217 / 255f, 206 / 255f, 184 / 255f, opacity), titleScale);
         }
+
+        // Bottom row: [running step] [progress bar] [percentage], vertically centred in the body band.
+        float rowCy = box.Y + headH + (box.Height - headH) * 0.5f;
+        float textScale = 14 * s / baseDiv;
+        float textY = rowCy - face.LineHeight * textScale * 0.5f;
+
+        float barX0 = x0;
+        if (_label.Length > 0)
+        {
+            float maxLabelW = MathF.Max(20, (x1 - x0) * 0.36f);
+            string fitted = face.FitText(_label, maxLabelW, textScale);
+            face.TextScaled(fitted, x0, textY, new Vector4(175 / 255f, 166 / 255f, 139 / 255f, 0.92f * opacity), textScale);
+            barX0 = x0 + face.MeasureText(fitted, textScale) + 12 * s;
+        }
+
+        string pct = ((int)Math.Clamp(MathF.Round(progress * 100), 0, 100)).ToString(CultureInfo.InvariantCulture) + "%";
+        float pctSlotW = face.MeasureText("100%", textScale);
+        float pctW = face.MeasureText(pct, textScale);
+        face.TextScaled(pct, x1 - pctW, textY, new Vector4(196 / 255f, 160 / 255f, 98 / 255f, opacity), textScale);
+
+        if (_step is not null) _step.Flush(width, height);
+
+        float barX1 = MathF.Max(barX0 + 12 * s, x1 - pctSlotW - 10 * s);
+        float barTop = rowCy - barHeight * 0.5f;
+
+        // Forged Meitou recessed progress bar with brass-bone bevelled fill and bright leading edge.
+        float border = MathF.Max(1, MathF.Round(s));
+        _overlay.Rect(barX0 - border, barTop - border, barX1 + border, barTop + barHeight + border,
+            new Vector4(196 / 255f, 174 / 255f, 140 / 255f, 0.24f * opacity));
+        _overlay.Rect(barX0, barTop, barX1, barTop + barHeight, new Vector4(10 / 255f, 8 / 255f, 7 / 255f, 0.92f * opacity));
+
+        float fillW = (barX1 - barX0) * Math.Clamp(progress, 0, 1);
+        if (fillW > 0.5f)
+        {
+            float fx1 = barX0 + fillW;
+            _overlay.Rect(barX0, barTop, fx1, barTop + barHeight, new Vector4(196 / 255f, 160 / 255f, 98 / 255f, opacity));
+            _overlay.Rect(barX0, barTop, fx1, barTop + border, new Vector4(232 / 255f, 213 / 255f, 168 / 255f, 0.60f * opacity));
+            _overlay.Rect(barX0, barTop + barHeight - border, fx1, barTop + barHeight, new Vector4(94 / 255f, 74 / 255f, 40 / 255f, 0.70f * opacity));
+            if (progress is > 0.01f and < 0.995f)
+            {
+                float capW = MathF.Min(fillW, MathF.Max(2, 2.5f * s));
+                _overlay.Rect(fx1 - capW, barTop, fx1, barTop + barHeight, new Vector4(244 / 255f, 239 / 255f, 226 / 255f, 0.90f * opacity));
+            }
+        }
+
+        _overlay.Flush(width, height);
     }
 
     /// <summary>
@@ -514,6 +648,7 @@ sealed class LoadingScreen : IDisposable
     {
         if (_released || _exitStart is null || ExitProgress < 1) return;
         _painter?.ReleaseTextures();
+        _meitouArtReady = false;
         _released = true;
     }
 

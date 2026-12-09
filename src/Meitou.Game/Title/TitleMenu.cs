@@ -11,7 +11,7 @@ namespace Meitou.Game.Title;
 /// <summary>
 /// The Meitou title's main menu, after the Meitou UI kit (docs/meitou-ui.md, "Layout and states"): a stack 320 wide, 56 from the left and 36
 /// from the bottom of a 1600×900 frame, scaled with the height. On top, the save card: worn paper with its dark edge and a drop shadow, the
-/// CONTINUE with an ENTER key badge, and the save's name, day, place, squad and money. Below it, plate buttons (the game's
+/// CONTINUE with an ENTER key badge, a katana ornament on top, and the save's name, day and member count. Below it, plate buttons (the game's
 /// Button1Skin at 70% brightness, the pushed skin at 85% under the mouse) with the order-sprite icons. The surfaces are baked once per size
 /// from crops of the game's Kenshi_UI.png (rounded corners, edges and shadow included) and drawn as images; the original title's buttons
 /// stay in place, invisible, as the hit targets, so input is the faithful screen's.
@@ -33,16 +33,17 @@ sealed class TitleMenu(PlayerInterface player)
     }
 
     /// <summary>
-    /// The texture names of the menu's surfaces: the card, the plates, the key chip and the vignette (with their hover states).
+    /// The texture names of the menu's surfaces: the card, the katana ornament, the backing plate, the forged buttons, the key chip and the vignette.
     /// </summary>
-    const string MenuCard = "meitou:menu:card", MenuCardHover = "meitou:menu:card-hover", MenuPlate = "meitou:menu:plate",
-        MenuPlateHover = "meitou:menu:plate-hover:v2", MenuKey = "meitou:menu:key", MenuVignette = "meitou:menu:vignette";
+    const string MenuCard = "meitou:menu:card:v6", MenuCardHover = "meitou:menu:card-hover:v6",
+        MenuKatana = "meitou:menu:katana:v3", MenuPanel = "meitou:menu:panel:v2", MenuPlate = "meitou:menu:plate:v4",
+        MenuPlateHover = "meitou:menu:plate-hover:v4", MenuKey = "meitou:menu:key:v5", MenuVignette = "meitou:menu:vignette";
 
     /// <summary>
     /// The kit's numbers at 1600×900.
     /// </summary>
-    const float MenuLeft = 56, MenuBottom = 36, MenuWidth = 320, MenuButton = 38, MenuGap = 6, MenuExitGap = 4,
-        MenuCardGap = 8, MenuCardHeight = 78, MenuShadow = 22;
+    const float MenuLeft = 48, MenuBottom = 32, MenuWidth = 286, MenuButton = 31, MenuGap = 3, MenuExitGap = 6,
+        MenuCardGap = 15, MenuCardHeight = 50, MenuShadow = 8, MenuPanelPad = 6;
 
     /// <summary>
     /// The title's buttons and the catalog messages their captions are (FUN_140918ef0, upper-cased).
@@ -63,13 +64,12 @@ sealed class TitleMenu(PlayerInterface player)
     ];
 
     /// <summary>
-    /// The Meitou menu's buttons below the card: widget, caption and icon crop in the UI atlas.
+    /// The Meitou menu's buttons below the card: widget, caption and icon crop in the UI atlas (Import game is merged into Load game).
     /// </summary>
     static readonly (string Widget, string Caption, UiRect Icon)[] MenuButtons =
     [
         ("MultiplayerButton", "MULTIPLAYER", new(49, 0, 44, 36)),
         ("NewGameButton", "NEW GAME", new(108, 88, 33, 37)), ("LoadGameButton", "LOAD GAME", new(222, 90, 32, 23)),
-        ("ImportGameButton", "IMPORT GAME", new(73, 88, 32, 32)),   // pic_PointerPickupItem
         ("OptionsButton", "OPTIONS", new(146, 88, 34, 37)), ("CreditsButton", "CREDITS", new(49, 0, 44, 36)),
         ("ExitButton", "EXIT", new(202, 126, 30, 36)),
     ];
@@ -80,14 +80,20 @@ sealed class TitleMenu(PlayerInterface player)
     static Vector4 Hex(int r, int g, int b, float a = 1) => new(r / 255f, g / 255f, b / 255f, a);
 
     /// <summary>
-    /// The kit's inks: main, light and danger (text on paper takes PaperInk).
+    /// The kit's inks: main, light, title and danger (text on paper takes PaperInk).
     /// </summary>
-    static readonly Vector4 InkMain = Hex(175, 166, 139), InkLight = Hex(217, 206, 184), InkDanger = Hex(191, 72, 52);
+    static readonly Vector4 InkMain = Hex(175, 166, 139), InkLight = Hex(217, 206, 184), InkTitle = Hex(73, 38, 32),
+        InkDanger = Hex(224, 114, 94);
 
     /// <summary>
     /// The scale the menu's surfaces were baked at (<see cref="MenuArtReady"/>).
     /// </summary>
     float _menuArtScale;
+
+    /// <summary>
+    /// Aspect ratio (width / height) of <see cref="MenuKatana"/>; 0 when unavailable.
+    /// </summary>
+    float _katanaAspect;
 
     /// <summary>
     /// Each button's hover progress (0..1) and when it was last updated (Stopwatch).
@@ -187,9 +193,47 @@ sealed class TitleMenu(PlayerInterface player)
             new(name, "TextBox", at, text, "", "", true, new Dictionary<string, string> { ["TextAlign"] = align }, Vector4.Zero, colour,
                 Pickable: false, TextScale: pixels * s / 16);
 
+        UiControl Fill(string name, UiRect at, Vector4 colour) =>
+            new(name, "Panel", at, "", "", "", true, new Dictionary<string, string>(), colour, Pickable: false);
+
+        void AddBorder(string prefix, UiRect r, Vector4 rim, float topHighlightAlpha)
+        {
+            float line = MathF.Max(1, MathF.Round(s));
+            art.Add(Fill(prefix + "T", r with { Height = line }, rim));
+            art.Add(Fill(prefix + "B", r with { Y = r.Y + r.Height - line, Height = line }, rim));
+            art.Add(Fill(prefix + "L", r with { Width = line }, rim));
+            art.Add(Fill(prefix + "R", r with { X = r.X + r.Width - line, Width = line }, rim));
+            if (topHighlightAlpha > 0)
+            {
+                art.Add(Fill(prefix + "H", new(r.X + line, r.Y + line, MathF.Max(0, r.Width - line * 2), line),
+                    InkLight with { W = topHighlightAlpha }));
+            }
+        }
+
         // The vignette behind the stack (kit: an ellipse 620×470 at 4% across, on the bottom edge).
         var vignette = new UiRect(0, player.Height - 470 * 0.8f * s, player.Width * 0.04f + 620 * 0.8f * s, 470 * 0.8f * s);
         art.Add(Image("MeitouMenuVignette", vignette, MenuVignette));
+
+        // Unified dark rust backing plate behind the 6 forged menu buttons (matching Settings and HUD docks).
+        var stackButtons = controls.Where(c => c.Type == "Button" && c.Name != "ContinueButton"
+            && Array.FindIndex(MenuButtons, m => m.Widget == c.Name) >= 0).ToList();
+        if (stackButtons.Count > 0)
+        {
+            float pad = MenuPanelPad * s, shadowM = 16 * s;
+            float left = stackButtons.Min(b => b.Bounds.X) - pad;
+            float top = stackButtons.Min(b => b.Bounds.Y) - pad;
+            float right = stackButtons.Max(b => b.Bounds.X + b.Bounds.Width) + pad;
+            float bottom = stackButtons.Max(b => b.Bounds.Y + b.Bounds.Height) + pad;
+            var panelBounds = new UiRect(left - shadowM, top - shadowM, right - left + shadowM * 2, bottom - top + shadowM * 2);
+            var panelProps = new Dictionary<string, string>
+            {
+                ["ImageTexture"] = MenuPanel,
+                ["ImageBorder"] = Settings.SettingsMenuArt.WindowBorder.ToString(CultureInfo.InvariantCulture),
+                ["ImageBorderScale"] = (s / Settings.SettingsMenuArt.WindowDensity).ToString(CultureInfo.InvariantCulture),
+            };
+            art.Add(new("MeitouMenuBacking", "ImageBox", panelBounds, "", "", "", true, panelProps, Vector4.Zero, Pickable: false));
+        }
+
         for (int i = 0; i < controls.Count; i++)
         {
             var c = controls[i];
@@ -199,40 +243,63 @@ sealed class TitleMenu(PlayerInterface player)
             float hoverAmount = TitleHover(c.Name, hover);
             if (c.Name == "ContinueButton")
             {
+                float pad = MenuPanelPad * s;
+                var card = new UiRect(b.X - pad, b.Y, b.Width + pad * 2, b.Height);
                 float m = MenuShadow * s;
-                var cardBounds = new UiRect(b.X - m, b.Y - m, b.Width + 2 * m, b.Height + 2 * m);
+                var cardBounds = new UiRect(card.X - m, card.Y - m, card.Width + 2 * m, card.Height + 2 * m);
                 art.Add(Image("MeitouMenuCard", cardBounds, MenuCard));
                 if (hoverAmount > 0) art.Add(Image("MeitouMenuCardHover", cardBounds, MenuCardHover,
                     colour: FormattableString.Invariant($"1 1 1 {hoverAmount}")));
-                var (line, meta) = ContinueText();
+                if (_katanaAspect > 0)
+                {
+                    float kh = 18 * s;
+                    float kw = kh * _katanaAspect;
+                    art.Add(Image("MeitouMenuKatana", new(card.X + 18 * s, card.Y - kh + 2 * s, kw, kh), MenuKatana));
+                }
+
+                string line = ContinueText();
                 var paperInk = PaperInk.On(player);
-                art.Add(Text("MeitouMenuContinue", new(b.X + 16 * s, b.Y + 11 * s, b.Width - 80 * s, 26 * s), UpperTr("CONTINUE"), 22, paperInk));
-                art.Add(Image("MeitouMenuKey", new(b.X + b.Width - 60 * s, b.Y + 15 * s, 44 * s, 16 * s), MenuKey));
-                art.Add(Text("MeitouMenuKeyText", new(b.X + b.Width - 60 * s, b.Y + 15 * s, 44 * s, 16 * s), "ENTER", 10, InkLight, "Center"));
-                art.Add(Text("MeitouMenuSaveLine", new(b.X + 16 * s, b.Y + 37 * s, b.Width - 32 * s, 16 * s), line, 12, paperInk));
-                var metaAt = new UiRect(b.X + 16 * s, b.Y + 52 * s, b.Width - 32 * s, 16 * s);
-                art.Add(Text("MeitouMenuSaveMeta", metaAt, meta, 12, paperInk with { W = 0.75f }));
-                controls[i] = Hollow(c) with { Properties = new Dictionary<string, string>(c.Properties) { ["DefaultAction"] = "true" } };
+                bool darkPaper = paperInk.X > 0.5f;
+                var metaInk = darkPaper ? paperInk with { W = 0.78f } : InkTitle;
+                art.Add(Text("MeitouMenuContinue", new(card.X + 14 * s, card.Y + 7 * s, card.Width - 74 * s, 20 * s), UpperTr("CONTINUE"), 17.5f, paperInk));
+                art.Add(Image("MeitouMenuKey", new(card.X + card.Width - 58 * s, card.Y + 9 * s, 44 * s, 16 * s), MenuKey));
+                art.Add(Text("MeitouMenuKeyText", new(card.X + card.Width - 58 * s, card.Y + 9 * s, 44 * s, 16 * s), "ENTER", 10, InkLight, "Center"));
+                art.Add(Text("MeitouMenuSaveLine", new(card.X + 14 * s, card.Y + 29 * s, card.Width - 28 * s, 14 * s), line, 11.5f, metaInk));
+                controls[i] = Hollow(c) with { Bounds = card, Properties = new Dictionary<string, string>(c.Properties) { ["DefaultAction"] = "true" } };
                 continue;
             }
 
             if (Array.FindIndex(MenuButtons, m => m.Widget == c.Name) is not (>= 0 and var index)) continue;
             var (_, caption, icon) = MenuButtons[index];
-            art.Add(Image("MeitouMenuPlate" + index, b, MenuPlate, colour: c.Enabled ? null : "0.7 0.7 0.7 1"));
+            bool isExit = c.Name == "ExitButton";
+            if (isExit)
+            {
+                float ruleY = b.Y - (MenuGap + MenuExitGap) * 0.5f * s;
+                art.Add(Fill("MeitouMenuExitRule", new(b.X + 4 * s, ruleY, b.Width - 8 * s, MathF.Max(1, MathF.Round(s))),
+                    InkMain with { W = 0.16f }));
+            }
+
+            art.Add(Image("MeitouMenuPlate" + index, b, MenuPlate, colour: c.Enabled ? null : "0.65 0.65 0.65 1"));
             if (hoverAmount > 0) art.Add(Image("MeitouMenuPlateHover" + index, b, MenuPlateHover,
                 colour: FormattableString.Invariant($"1 1 1 {hoverAmount}")));
-            // Use the sprite's tight visible box (stray pixels from neighbouring sprites dropped), fit it into the shared 24×20 slot
+
+            var rim = !c.Enabled
+                ? InkMain with { W = 0.09f }
+                : Vector4.Lerp(InkMain with { W = 0.16f }, isExit ? InkDanger with { W = 0.45f } : InkLight with { W = 0.30f }, hoverAmount);
+            AddBorder("MeitouMenuRim" + index, b, rim, c.Enabled ? 0.08f : 0f);
+
+            // Use the sprite's tight visible box (stray pixels from neighbouring sprites dropped), fit it into the shared 18×16 slot
             // without upscaling, and centre it on the slot.
             var tight = TightIconBounds(icon);
-            float fit = Math.Min(1f, Math.Min(24 / tight.Width, 20 / tight.Height)) * s;
-            float iconX = b.X + 24 * s - tight.Width * fit / 2;
-            float iconY = b.Y + b.Height / 2 - tight.Height * fit / 2 + 1.0f * s;
+            float fit = Math.Min(1f, Math.Min(18 / tight.Width, 16 / tight.Height)) * s;
+            float iconX = b.X + 20 * s - tight.Width * fit / 2;
+            float iconY = b.Y + b.Height / 2 - tight.Height * fit / 2 + 0.5f * s;
             string crop = FormattableString.Invariant($"{tight.X} {tight.Y} {tight.Width} {tight.Height}");
-            string iconColour = FormattableString.Invariant($"1 1 1 {0.8f + 0.2f * hoverAmount}");
+            string iconColour = FormattableString.Invariant($"1 1 1 {0.78f + 0.22f * hoverAmount}");
             art.Add(Image("MeitouMenuIcon" + index, new(iconX, iconY, tight.Width * fit, tight.Height * fit), "Kenshi_UI.png", crop, iconColour));
-            var ink = !c.Enabled ? Hex(119, 119, 119) : Vector4.Lerp(InkMain, c.Name == "ExitButton" ? InkDanger : InkLight, hoverAmount);
-            var labelBounds = new UiRect(b.X + 48 * s, b.Y, b.Width - 60 * s, b.Height);
-            art.Add(Text("MeitouMenuLabel" + index, labelBounds, UpperTr(caption), 14, ink));
+            var ink = !c.Enabled ? Hex(119, 119, 119) : Vector4.Lerp(InkMain, isExit ? InkDanger : InkLight, hoverAmount);
+            var labelBounds = new UiRect(b.X + 40 * s, b.Y, b.Width - 48 * s, b.Height);
+            art.Add(Text("MeitouMenuLabel" + index, labelBounds, UpperTr(caption), 13.5f, ink));
             controls[i] = Hollow(c);
         }
         // Drawn first: the buttons themselves are only hit targets now.
@@ -320,11 +387,11 @@ sealed class TitleMenu(PlayerInterface player)
     }
 
     /// <summary>
-    /// The save card's lines, from the save Continue loads: "Save · Day N · Place" and "Squad · c.N · M members" (the squad when it is not the save's name).
+    /// The save card's summary line, from the save Continue loads: "Save | Day N | M members".
     /// </summary>
-    (string Line, string Meta) ContinueText()
+    string ContinueText()
     {
-        if (player.Frontend.ContinueSlot is not { } slot) return ("", "");
+        if (player.Frontend.ContinueSlot is not { } slot) return "";
         if (_continueInfo.Folder != slot.Folder || _continueInfo.Modified != slot.ModifiedUtc)
         {
             SaveSlotInfo? info = null;
@@ -339,12 +406,9 @@ sealed class TitleMenu(PlayerInterface player)
             _continueInfo = (slot.Folder, slot.ModifiedUtc, info);
         }
 
-        if (_continueInfo.Info is not { } i) return (slot.Name, "");
-        var line = string.Join(" · ", new[] { slot.Name, $"Day {i.Day}", i.Area }.Where(p => !string.IsNullOrWhiteSpace(p)));
-        string squad = string.Equals(i.Faction, slot.Name, StringComparison.OrdinalIgnoreCase) ? "" : i.Faction;
-        string money = $"c.{i.Funds.ToString("N0", CultureInfo.InvariantCulture)} · {i.Members} {(i.Members == 1 ? "member" : "members")}";
-        string meta = string.IsNullOrWhiteSpace(squad) ? money : $"{squad} · {money}";
-        return (line, meta);
+        if (_continueInfo.Info is not { } i) return slot.Name;
+        string members = $"{i.Members} {(i.Members == 1 ? "member" : "members")}";
+        return string.Join(" | ", new[] { slot.Name, $"Day {i.Day}", members }.Where(p => !string.IsNullOrWhiteSpace(p)));
     }
 
     /// <summary>
@@ -361,14 +425,24 @@ sealed class TitleMenu(PlayerInterface player)
         int W(float v) => Math.Max(1, (int)MathF.Round(v * s));
 
         var paper = MenuArt.PaperCrop;
-        painter.SetImage(MenuCard, MenuArt.Card(uiAtlas, paper, W(MenuWidth), W(MenuCardHeight), s, MenuShadow * s, 1), srgb: false);
-        painter.SetImage(MenuCardHover, MenuArt.Card(uiAtlas, paper, W(MenuWidth), W(MenuCardHeight), s, MenuShadow * s, 1.1f), srgb: false);
+        int cardW = W(MenuWidth + MenuPanelPad * 2), cardH = W(MenuCardHeight);
+        painter.SetImage(MenuCard, MenuArt.Card(uiAtlas, paper, cardW, cardH, s, MenuShadow * s, 1, cornerRadius: 4, shadowSpread: 6, wearWidth: 5), srgb: false);
+        painter.SetImage(MenuCardHover, MenuArt.Card(uiAtlas, paper, cardW, cardH, s, MenuShadow * s, 1.1f, cornerRadius: 4, shadowSpread: 6, wearWidth: 5), srgb: false);
+        if (Rendering.Ui.MeitouAtlas.BuildKatanaTexture(uiAtlas, player.UiResources) is { } katanaCrop)
+        {
+            painter.SetImage(MenuKatana, katanaCrop, srgb: false);
+            _katanaAspect = katanaCrop.Width / (float)Math.Max(katanaCrop.Height, 1);
+        }
 
-        // Button1Skin
+        // Unified dark rust backing plate (matching SettingsMenuArt.WindowSurface).
+        float d = Settings.SettingsMenuArt.WindowDensity;
+        painter.SetImage(MenuPanel, MenuArt.WindowSurface(uiAtlas, (int)(224 * d), (int)(144 * d), d), srgb: false);
+
+        // Button1Skin: crisp forged square-cornered plates (matching SettingsCanvas.Button).
         var plateSkin = new UiRect(612, 766, 118, 45);
-        painter.SetImage(MenuPlate, MenuArt.Plate(uiAtlas, plateSkin, W(MenuWidth), W(MenuButton), s, 0.7f), srgb: false);
-        painter.SetImage(MenuPlateHover, MenuArt.Plate(uiAtlas, plateSkin, W(MenuWidth), W(MenuButton), s, 0.85f), srgb: false);
-        painter.SetImage(MenuKey, MenuArt.Chip(W(44), W(16), 4 * s, Hex(20, 8, 6, 0.6f), null), srgb: false);
+        painter.SetImage(MenuPlate, MenuArt.Plate(uiAtlas, plateSkin, W(MenuWidth), W(MenuButton), s, 0.76f, cornerRadius: 0), srgb: false);
+        painter.SetImage(MenuPlateHover, MenuArt.Plate(uiAtlas, plateSkin, W(MenuWidth), W(MenuButton), s, 0.92f, cornerRadius: 0), srgb: false);
+        painter.SetImage(MenuKey, MenuArt.Chip(W(44), W(16), 2 * s, Hex(18, 12, 10, 0.85f), Hex(217, 206, 184, 0.35f)), srgb: false);
         painter.SetImage(MenuVignette, MenuArt.Vignette(256, 160), srgb: false);
         _menuArtScale = s;
         return true;

@@ -227,6 +227,19 @@ internal interface IModFrameHost
     /// Sets <paramref name="mod"/>'s strategy camera bounds.
     /// </summary>
     void SetCameraBounds(string mod, ModCameraBounds? bounds) { }
+    /// <summary>
+    /// Reads <paramref name="mod"/>'s hidden carriers.
+    /// </summary>
+    IReadOnlyCollection<Meitou.Simulation.Carriers.CarrierId> HiddenCarriersOf(string mod) =>
+        Array.Empty<Meitou.Simulation.Carriers.CarrierId>();
+    /// <summary>
+    /// Sets <paramref name="mod"/>'s hidden carriers.
+    /// </summary>
+    void SetHiddenCarriers(string mod, IReadOnlyCollection<Meitou.Simulation.Carriers.CarrierId> carriers) { }
+    /// <summary>
+    /// Outlines an object in <paramref name="colour"/> for this frame.
+    /// </summary>
+    bool Outline(string? mod, string objectId, Vector4 colour) => false;
 
     /// <summary>
     /// Shared empty floor dictionary for headless frame hosts.
@@ -579,4 +592,13 @@ public sealed partial class ModFrame
     /// ray meets neither, or without a camera.
     /// </summary>
     public Vector3? MovePoint(Vector2 pixel) => _host.MovePoint(pixel);
+
+    /// <summary>
+    /// Outlines the building, furniture piece or container <paramref name="objectId"/> in <paramref name="colour"/> for this frame, as the
+    /// selected building is outlined (docs/modding.md "Object outlines"): rgb 0 to 1, alpha the outline's strength 0 to 1. The id is its
+    /// placement id, as <see cref="Simulation.Locks.ContainerSpot.Id"/>, <see cref="Simulation.Construction.BuildingSnapshot.Id"/> and a
+    /// level building's key name it. Call it every frame the outline should show; a frame callback only. False when rejected (logged once per
+    /// mod and problem).
+    /// </summary>
+    public bool Outline(string objectId, Vector4 colour) => _host.Outline(CurrentMod, objectId, colour);
 }

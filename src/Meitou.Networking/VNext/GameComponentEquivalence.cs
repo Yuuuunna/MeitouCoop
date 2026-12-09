@@ -330,4 +330,17 @@ internal static class GameComponentEquivalence
             return true;
         return double.TryParse(span, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
     }
+
+    static bool SameEffectiveSkills(IReadOnlyDictionary<Meitou.Data.Gameplay.Bodies.StatsEnumerated, (float Level, int Penalty)> a,
+        IReadOnlyDictionary<Meitou.Data.Gameplay.Bodies.StatsEnumerated, (float Level, int Penalty)> b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a.Count != b.Count) return false;
+        foreach (var (k, va) in a)
+        {
+            if (!b.TryGetValue(k, out var vb) || (int)va.Level != (int)vb.Level || va.Penalty != vb.Penalty)
+                return false;
+        }
+        return true;
+    }
 }

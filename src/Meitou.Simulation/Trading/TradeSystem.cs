@@ -99,9 +99,15 @@ public sealed record TradeItemView(int Index, string Record, string Name, string
     float Quality, long Price, long UnitPrice, bool Stolen)
 {
     /// <summary>
-    /// The item's code-mod tag ("" none; the mods' shown text, docs/modding.md "Shown text").
+    /// The item's shared code-mod mark ("" none; the mods' shown text, docs/modding.md "Shown text").
     /// </summary>
     public string ModTag { get; init; } = "";
+
+    /// <summary>
+    /// The item's code-mod marks as stored (<see cref="Meitou.Content.ItemTags"/>: the shared <see cref="ModTag"/> and each mod's own; "" none),
+    /// which the engine copies, compares and passes on.
+    /// </summary>
+    public string Tags { get; init; } = "";
 
     /// <summary>
     /// The current transfer reverses a purchase or sale from this trade window at its original price.
@@ -205,7 +211,12 @@ public sealed record TradeItemView(int Index, string Record, string Name, string
     /// <summary>The fixed-size identity of a network item tag.</summary>
     public string ModTagDigest { get; init; } = "";
     /// <summary>The token addressing the item in its inventory.</summary>
-    public InventoryItemToken Token => new(Index, Record, Section, X, Y, Quantity, Quality) { ModTag = ModTagDigest.Length == 0 ? ModTag : "", ModTagDigest = ModTagDigest };
+    public InventoryItemToken Token => new(Index, Record, Section, X, Y, Quantity, Quality)
+    {
+        ModTag = ModTagDigest.Length == 0 ? ModTag : "",
+        Tags = ModTagDigest.Length == 0 ? Tags : "",
+        ModTagDigest = ModTagDigest
+    };
 }
 
 /// <summary>
@@ -456,10 +467,19 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     const ulong SpreadSalt = 0x5EEDB0C5UL;
 
     /// <summary>
-    /// The player-occupied home buildings seen this tick, kept between checks to avoid allocation.
+    /// The buildings the player's characters stand in or on at this check (<see cref="MarkShownHomes"/>), kept to spare an allocation.
     /// </summary>
-    readonly HashSet<string> _playerBuildings = [];
+    readonly HashSet<string> _playerBuildings = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Whether any squad currently has <see cref="Squad.HomeInteriorShown"/> set, so <see cref="MarkShownHomes"/> keeps counting down its keep-open
+    /// timer after all player characters leave buildings.
+    /// </summary>
+    bool _anyShownHome;
+
+    /// <summary>
+    /// The template of <paramref name="id"/> when it is a squad template with a shop, cached; null otherwise.
+    /// </summary>
     SquadTemplate? TemplateOf(string id)
     {
         if (!_templates.TryGetValue(id, out var t))
@@ -525,23 +545,44 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     bool PlayersFaction(World world, int faction) => faction >= 0 && (world.IsPlayerFaction(faction) || faction == _data.PlayerFaction);
 
     /// <summary>
-    /// Marks the squads whose standing home building a player character is in or on (<see cref="Squad.HomeInteriorShown"/>): the original's interior
-    /// view (<c>FUN_1407f7230</c>, every frame over the player's characters, <c>PlayerInterface</c> <c>+0x2b0</c>) builds the interior parts of each
-    /// building such a character's location (slot 59) names (<c>FUN_140562540</c>, <c>FUN_140561d10</c>), and they stay until the building unloads.
+    /// Tracks the squads whose standing home building a player character is in or on, or left within
+    /// <see cref="World.InteriorKeepOpenSeconds"/> (<see cref="Squad.HomeInteriorShown"/>): the original's interior view (<c>FUN_1407f7230</c>,
+    /// every frame over the player's characters, <c>PlayerInterface</c> <c>+0x2b0</c>) builds the interior parts of each building such a character's
+    /// location (slot 59) names (<c>FUN_140562540</c>, <c>FUN_140561d10</c>) and resets its keep-open timer (<c>BuildingInterior +0x28</c>) to 10 s;
+    /// once none is there, <c>FUN_14054a790</c> counts it down by game time and <c>FUN_14054b690</c> frees the parts (<c>FUN_14054b130</c>) below 0.
     /// Every tick, as the original's every frame; a squad only once a stock pass has looked at it (<see cref="Squad.StockChecked"/>).
     /// </summary>
     void MarkShownHomes(World world)
     {
         PlayerBuildings(world);
-        if (_playerBuildings.Count == 0) return;
+        if (_playerBuildings.Count == 0 && !_anyShownHome) return;
+
+        long keepOpenUntil = world.Tick + (long)Math.Ceiling(World.InteriorKeepOpenSeconds / world.TickSeconds);
+        bool anyShown = false;
 
         foreach (var squad in world.Squads.All)
         {
-            if (!squad.StockChecked || squad.HomeInteriorShown || squad.HomeBuilding is not { } home || !_playerBuildings.Contains(home.Key))
-                continue;
+            if (!squad.StockChecked) continue;
 
-            if (!world.Fixtures.IsDestroyed(home)) squad.HomeInteriorShown = true;
+            if (squad.HomeBuilding is { } home && _playerBuildings.Contains(home.Key) && !world.Fixtures.IsDestroyed(home))
+            {
+                squad.HomeInteriorShown = true;
+                squad.HomeInteriorUntilTick = keepOpenUntil;
+                anyShown = true;
+                continue;
+            }
+
+            if (!squad.HomeInteriorShown) continue;
+
+            if (squad.HomeBuilding is null || world.Fixtures.IsDestroyed(squad.HomeBuilding) || world.Tick > squad.HomeInteriorUntilTick)
+            {
+                squad.HomeInteriorShown = false;
+                squad.HomeInteriorUntilTick = 0;
+            }
+            else anyShown = true;
         }
+
+        _anyShownHome = anyShown;
     }
 
     /// <summary>

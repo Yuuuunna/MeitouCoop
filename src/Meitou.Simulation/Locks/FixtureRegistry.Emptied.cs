@@ -72,10 +72,7 @@ public sealed partial class FixtureRegistry
             _byId.Remove(f.Id);
         }
 
-        _containerSpots = null;
-        _bedSpots = null;
-        _cageList = null;
-        _dummySpots = null;
+        DropDerivedLists();
     }
 
     /// <summary>

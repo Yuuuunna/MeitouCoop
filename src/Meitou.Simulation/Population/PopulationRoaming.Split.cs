@@ -271,5 +271,5 @@ public sealed partial class PopulationSystem
     string? PackageNamed(string name) =>
         _data.Db.Find(name) is { Type: FcsRecordType.AiPackage } r
             ? r.StringId
-            : _data.Db.OfType(FcsRecordType.AiPackage).FirstOrDefault(x => x.Name == name)?.StringId;
+            : _data.Db.OfType(FcsRecordType.AiPackage).FirstOrDefault(x => x.BaseName == name)?.StringId;
 }

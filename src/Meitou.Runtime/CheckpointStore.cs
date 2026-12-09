@@ -75,6 +75,7 @@ public sealed class CheckpointStore
         if (world.LastingIds is not null) Add("world/" + SaveFolder.LastingIdsName, world.LastingIds);
         if (world.WeaponBlood is not null) Add("world/" + SaveFolder.WeaponBloodName, world.WeaponBlood);
         if (world.TerrainPatches is not null) Add("world/" + SaveFolder.TerrainPatchesName, world.TerrainPatches);
+        if (world.MapPatches is not null) Add("world/" + SaveFolder.MapPatchesName, world.MapPatches);
         foreach (var (zone, bytes) in world.LevelEdits) Add("world/" + SaveFolder.LevelEditsName(zone), bytes);
         Add(MetadataName, metadata.Span);
         ValidateWorld(SaveGame.Load(Path.Combine(stage, "world")));

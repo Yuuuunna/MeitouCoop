@@ -80,6 +80,7 @@ public sealed partial class WorldSession : IDisposable, IClientSession
         Camera = new CameraRig((x, z) => MathF.Max(ground(x, z), Meitou.Data.World.WorldWater.Height));
         _runtime = new WorldRuntime(settings with { StartHours = Clock.TotalHours }, walkability ?? new OpenGroundWalkability(ground), systems);
         World.Terrain.PublishTo(Meitou.Data.World.TerrainEditLayer.Shared);
+        World.Maps.PublishTo(Meitou.Data.World.TerrainEditLayer.Shared);
     }
 
     /// <summary>
@@ -151,6 +152,7 @@ public sealed partial class WorldSession : IDisposable, IClientSession
     /// Whether the storages' own put and take levels count (<see cref="World.StorageLevelsApply"/>, taken at each tick's start).
     /// </summary>
     public bool StorageLevelsApply { get; set; } = true;
+    public Func<(float Near, float Gigantic)?>? NearReach { get; set; }
     /// <summary>
     /// Where the frame is between the previous and the current control tick (camera interpolation).
     /// </summary>
@@ -202,6 +204,7 @@ public sealed partial class WorldSession : IDisposable, IClientSession
         bool dropFromLoot = World.DropFromLoot;
         var ground = World.Terrain.Ground;
         World.Terrain.PublishTo(null);
+        World.Maps.PublishTo(null);
         World next;
         try
         {
@@ -240,10 +243,13 @@ public sealed partial class WorldSession : IDisposable, IClientSession
         catch
         {
             World.Terrain.PublishTo(Meitou.Data.World.TerrainEditLayer.Shared);
+            World.Maps.PublishTo(Meitou.Data.World.TerrainEditLayer.Shared);
+        World.Maps.PublishTo(Meitou.Data.World.TerrainEditLayer.Shared);
             throw;
         }
 
         next.Terrain.PublishTo(Meitou.Data.World.TerrainEditLayer.Shared);
+        next.Maps.PublishTo(Meitou.Data.World.TerrainEditLayer.Shared);
         Camera.Bounds = null;
         // A tick the old world ran ahead goes with it.
         _presentationIdentity = new();

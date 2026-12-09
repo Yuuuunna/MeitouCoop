@@ -22,7 +22,8 @@ custom value. A row its effect hides is not found. The box (`TextField`) selects
 End and Ctrl+A, and cuts, copies and pastes with Ctrl+X / C / V; focusing it selects its text. Esc in the box empties it, then leaves it; outside it, Esc ends the search before
 closing; a page button ends it too.
 
-Mods (`ModsPage`): the mods of the load order with each `.mod` header and its game data problems (`ModReport`), a Copy
+Mods (`ModsPage`): the mods of the load order with each `.mod` header and its game data problems (`ModReport`; as on the title, a record defined again or changed before any file defines it is only
+logged: `GameDataIssue.IsProblem`), a Copy
 button for the selected mod and one for all problems; a summary line under the version text opens it. Separator files (`[1]---[...]---.mod`) are listed without detail.
 Under a mod's row, a Settings group holds the settings its code registered (`ModSettingsRows`, [modding](modding.md), "Settings"),
 open the first time it is shown, its rows the page's own switches, sliders and lists; a changed row is brass with a Reset link. A setting's
@@ -38,6 +39,8 @@ Probes + hybrid). Each reads and writes the switches it stands for, which keep t
 their own; the screen-space contact shadows, in the Shadows group, have no row where the device traces rays. The looks and the tiers set the switches, not the choices.
 
 A row whose setting is read at start-up only (`SettingsMenu.RestartKeys`: HDR output, texture quality, the water grid and its wave resolution) carries a tag beside its name: "Needs restart", and a filled "Restart to apply" once its value is no longer the one the game started with. The Display page folds the upscaler's and the HDR output's settings under their rows, as the Graphics features, and the Advanced page folds a slider per skill under Squad XP. An optional effect's switch is Off | On.
+
+Options relating to a specific Meitou HUD widget (such as `CommandDock`'s `runSpeedLabels`, `InspectorDock`'s bar style/decorations, or `SquadDock`'s layout/edges) go next to that widget in HUD Edit Mode (`MeitouDockOption`, [meitou-ui](meitou-ui.md)), not in Settings -> Interface.
 
 Graphics (`LookPresets`, `QualityTiers`, `FeatureGrouping`; `--settings-showcase` with `--screenshot` captures it) has two
 rows above its tabs:
@@ -180,7 +183,7 @@ AddMapMarkers adds world map markers from a per-frame source (modding.md "Map ma
 AddSquadAiOptions adds tick buttons to the overview's AI tab, AddBuildingActions button lines to the
 selected building's panel after the game's own, AddBuildingRows bars under its Condition, AddTownPanelLines lines (text or buttons) to the
 town panel under the game's own, AddCharacterPanelLines lines under the HUD's stats lines,
-AddJobPanelButtons buttons above the jobs list; a press queues SimCommands
+AddJobPanelButtons buttons above the jobs list; a click queues SimCommands
 ([modding](modding.md#registration-surface)).
 Source/test interfaces are authoritative for signatures; samples in Ui extension tests.
 

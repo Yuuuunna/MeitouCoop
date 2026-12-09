@@ -484,7 +484,7 @@ public sealed partial class PopulationSystem
         bool far = d > _settings.StandInFarDistance;
         float speed = p.Job switch
         {
-            PlatoonJob.TravelTarget => 25,
+            PlatoonJob.TravelTarget => TravelTargetSpeed,
             PlatoonJob.TravelTargetFast => far ? 90 : 60,
             PlatoonJob.PatrolShortRange => _settings.StandInSpeed,
             _ => far ? _settings.StandInFarSpeed : _settings.StandInSpeed,
@@ -790,6 +790,18 @@ public sealed partial class PopulationSystem
     /// </summary>
     static bool InView(World world, Vector3 at) =>
         !world.Players.RequiresExplicitControl && world.View is { } view && Bodies.MedicalClock.OnScreen(view, at);
+
+    /// <summary>
+    /// Debug (the save probe's <c>cycle</c> mode): takes a loaded platoon's squad out of the world now, as its unload timer running out does. False
+    /// when the platoon has no squad in the world. Serial phases only.
+    /// </summary>
+    internal bool ForceUnload(World world, Platoon p)
+    {
+        if (p.State != PlatoonState.Loaded || world.Squads.Find(p.SquadId) is not { } squad) return false;
+
+        Unload(world, p, squad);
+        return true;
+    }
 
     /// <summary>
     /// The platoon leaves the world: its prisoners split off, its package and target kept, its characters kept or despawned (Faithful: a
@@ -1159,6 +1171,7 @@ public sealed partial class PopulationSystem
         // dropped (its record stays in the save, which will try again at the next load).
         if (p.Unmade)
         {
+            using var setup = world.BeginCharacterSetup();
             p.Regenerate = false;   // built from its template either way (FUN_1404ffad0)
             if (MakeUnmade(world, p) is null)
             {
@@ -1166,6 +1179,7 @@ public sealed partial class PopulationSystem
                 world.Platoons.Remove(p.Id, PlatoonGone.NoMembers);
             }
 
+            setup.Complete();
             return;
         }
 
@@ -1175,9 +1189,11 @@ public sealed partial class PopulationSystem
         if (p.Regenerate && !_preparingLoad && !encounter && !_encounterSites.ContainsKey(p.Origin))
         {
             p.Regenerate = false;
+            using var setup = world.BeginCharacterSetup();
             var remade = p.Origin < 0 ? RegenerateWild(world, p)
                 : p.Pinned ? Regenerate(world, p)
                 : RenewRoamer(world, p);
+            setup.Complete();
             if (remade is not null) return;   // else (the template plans no one now) it comes back as it is
         }
 
@@ -1308,6 +1324,16 @@ public sealed partial class PopulationSystem
     {
         var p = world.Platoons.Find(b.Platoon);
         if (p is null || p.State != PlatoonState.Activating) return;
+        using var setup = world.BeginCharacterSetup();
+        SpawnRoamer(world, b, p);
+        setup.Complete();
+    }
+
+    /// <summary>
+    /// Makes this accepted platoon's members and finishes their native squad, home and slave links.
+    /// </summary>
+    void SpawnRoamer(World world, BuiltRoamer b, Platoon p)
+    {
         Squad? squad;
         if (p.Stored is { } stored) squad = SpawnStored(world, p, stored);
         else if (p.Saved is { Wild: not null } wild)
@@ -1677,11 +1703,13 @@ public sealed partial class PopulationSystem
         if (!options.IgnoreCaps && PlayerSquadFull(world, squad)) return CharacterId.None;
         if (UniqueCharacters.IsUnique(record) && !world.Uniques.TryClaim(recordId)) return CharacterId.None;
 
+        using var setup = world.BeginCharacterSetup();
         var built = ModMember(world, squad, record, at, age);
         var id = SpawnMember(world, built, squad, built.Members[0], !squad.Leader.IsNone, player: true, idle: false, yaw: 0, site: null, creationSeed: null, spawned: null, bindUniques: true);
         squad.Members.Add(id);
         if (squad.Leader.IsNone) squad.Leader = id;
         if (owner is { } player) world.Players.AssignInitial(player, id);
+        setup.Complete();
         return id;
     }
 

@@ -102,7 +102,7 @@ public static class DestinationAccess
         if (BuildingAt(world, point) is not { } building) return false;
 
         var cold = world.Characters.Cold(slot)!;
-        bool restricted = !PlayerSide(world, cold);
+        bool restricted = !world.Player.Includes(cold);
         return !Accessible(world, slot, building, animalDefault: false, restricted);
     }
 

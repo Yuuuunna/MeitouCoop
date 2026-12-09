@@ -63,7 +63,7 @@ public static class SiteReach
     /// <summary>
     /// The height difference below which a worker has arrived at a building when it is not on the building's floor (<c>AI::isWithinChoppingRange</c>,
     /// <b>Verified</b> <c>FUN_14059c6d0</c>): 130 for a door or a building with a door, else 45 for a building standing outside any building, else 15
-    /// (the original's ceiling-mounted class, <c>vfunc 0x428</c>, also gets 45; it is not read).
+    /// (a BUILDING with <c>ceiling placement</c>, <c>vfunc 0x428</c> <c>FUN_1400f81b0</c>, also gets 45; it is not read).
     /// </summary>
     public static float HeightLimit(bool door, bool inBuilding) => door ? 130 : inBuilding ? 15 : 45;
 
@@ -150,20 +150,38 @@ public static class SiteReach
     /// beside it, where the arrival's height limit (<see cref="HeightLimit"/>, 15 inside a building) is never met.
     /// </summary>
     public static Vector3 WorkSpot(IWalkability walk, Func<BuildSite, Vector2, float?>? edge, BuildSite site, float floorY, float heightLimit,
-        float reach, Vector3 from)
+        float reach, Vector3 from) =>
+        WorkSpot(walk, edge, site, floorY, heightLimit, reach, from, null);
+
+    /// <summary>
+    /// <see cref="WorkSpot(IWalkability, Func{BuildSite, Vector2, float?}?, BuildSite, float, float, float, Vector3)"/> taking only spots that
+    /// <paramref name="inRoom"/> passes (all when null): for a site inside a building, its room's. The terrain outside a house's wall lies within a
+    /// few units of its ground floor, so the ring search sent builders to the outside of the wall, and they built the piece through it (#2038).
+    /// </summary>
+    public static Vector3 WorkSpot(IWalkability walk, Func<BuildSite, Vector2, float?>? edge, BuildSite site, float floorY, float heightLimit,
+        float reach, Vector3 from, Func<Vector3, bool>? inRoom) =>
+        SpotOnFloor(walk, edge, site, floorY, heightLimit, reach, from, inRoom) ?? site.Position;
+
+    /// <summary>
+    /// <see cref="WorkSpot(IWalkability, Func{BuildSite, Vector2, float?}?, BuildSite, float, float, float, Vector3, Func{Vector3, bool}?)"/>
+    /// without its last fallback: null when no spot lies on the floor.
+    /// </summary>
+    internal static Vector3? SpotOnFloor(IWalkability walk, Func<BuildSite, Vector2, float?>? edge, BuildSite site, float floorY,
+        float heightLimit, float reach, Vector3 from, Func<Vector3, bool>? inRoom)
     {
         var at = site.Position;
-        if (OnFloor(walk, at.X, at.Z, floorY, heightLimit, out float y)) return new Vector3(at.X, y, at.Z);
+        if (OnFloor(walk, at.X, at.Z, floorY, heightLimit, out float y) && inRoom?.Invoke(new Vector3(at.X, y, at.Z)) != false)
+            return new Vector3(at.X, y, at.Z);
 
-        return NearestOnFloor(walk, edge, site, floorY, heightLimit, reach, from) ?? at;
+        return NearestOnFloor(walk, edge, site, floorY, heightLimit, reach, from, inRoom);
     }
 
     /// <summary>
-    /// <see cref="WorkSpot"/>'s ring search: the point on its rings nearest <paramref name="from"/> that lies on the floor and within the reach; null
-    /// when none does.
+    /// <see cref="WorkSpot"/>'s ring search: the point on its rings nearest <paramref name="from"/> that lies on the floor, within the reach and in
+    /// the room (<paramref name="inRoom"/>, any when null); null when none does.
     /// </summary>
     static Vector3? NearestOnFloor(IWalkability walk, Func<BuildSite, Vector2, float?>? edge, BuildSite site, float floorY, float heightLimit,
-        float reach, Vector3 from)
+        float reach, Vector3 from, Func<Vector3, bool>? inRoom)
     {
         var at = site.Position;
         Vector3? best = null;
@@ -177,6 +195,7 @@ public static class SiteReach
                 if (!OnFloor(walk, x, z, floorY, heightLimit, out float y)) continue;
                 var spot = new Vector3(x, y, z);
                 if (Gap(edge, site, spot) >= reach) continue;
+                if (inRoom?.Invoke(spot) == false) continue;
 
                 float d = Vector3.DistanceSquared(spot, from);
                 if (d >= bestDistance) continue;

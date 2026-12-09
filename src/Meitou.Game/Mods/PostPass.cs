@@ -180,6 +180,11 @@ public sealed class PostPassFrame
     IPostPassUniforms? _program;
 
     /// <summary>
+    /// Custom textures bound during this <see cref="PostPass.Prepare"/> call.
+    /// </summary>
+    internal readonly List<(int Slot, PostTexture? Texture)> CustomTextures = [];
+
+    /// <summary>
     /// The stage the pass runs in.
     /// </summary>
     public PostStage Stage { get; internal set; }
@@ -287,17 +292,46 @@ public sealed class PostPassFrame
     public void Set(string uniform, Matrix4x4 value) { ArgumentNullException.ThrowIfNull(uniform); _program?.Set(uniform, in value); }
 
     /// <summary>
+    /// Binds a mod-owned 2D texture to <c>uniform sampler2D</c> <paramref name="sampler"/> (null binds the stand-in). Reserved names
+    /// (<c>uImage</c>, <c>uDepth</c>, <c>uNormal</c>) and samplers not used by the shader are ignored.
+    /// </summary>
+    public void Bind(string sampler, PostTexture? texture)
+    {
+        ArgumentNullException.ThrowIfNull(sampler);
+        if (_program is null || sampler is "uImage" or "uDepth" or "uNormal") return;
+
+        int slot = _program.Sampler(sampler);
+        if (slot < 0) return;
+
+        for (int i = 0; i < CustomTextures.Count; i++)
+        {
+            if (CustomTextures[i].Slot == slot)
+            {
+                CustomTextures[i] = (slot, texture);
+                return;
+            }
+        }
+
+        CustomTextures.Add((slot, texture));
+    }
+
+    /// <summary>
     /// Opens the frame for one pass's <see cref="PostPass.Prepare"/>: the program its uniforms are set on.
     /// </summary>
     internal void Open(IPostPassUniforms program)
     {
         _program = program;
         Skip = false;
+        CustomTextures.Clear();
     }
 
     /// <summary>
     /// Closes the frame after the call: a kept reference sets nothing.
     /// </summary>
-    internal void Close() => _program = null;
+    internal void Close()
+    {
+        _program = null;
+        CustomTextures.Clear();
+    }
 
 }

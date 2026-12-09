@@ -350,13 +350,14 @@ public sealed class NavRuntimeBuildings
     }
 
     /// <summary>
-    /// Publishes <paramref name="patches"/> to <see cref="Terrain"/> and bumps <see cref="Revision"/> so snapshots see it.
+    /// Publishes <paramref name="patches"/> and optional <paramref name="maps"/> to <see cref="Terrain"/> and bumps <see cref="Revision"/> so snapshots see it.
     /// </summary>
-    internal void PublishTerrain(TerrainPatches patches)
+    internal void PublishTerrain(TerrainPatches patches, GroundMaps? maps = null)
     {
         lock (_gate)
         {
             Terrain.Publish(patches);
+            if (maps is not null) Terrain.PublishMaps(maps);
             Interlocked.Increment(ref _revision);
         }
     }
@@ -382,6 +383,7 @@ public sealed class NavRuntimeBuildings
             copy._foliageTowns = _foliageTowns;
             copy.Shapes.CopyFrom(Shapes);
             copy.Terrain.Publish(Terrain.Current);
+            copy.Terrain.PublishMaps(Terrain.Maps);
             return copy;
         }
     }

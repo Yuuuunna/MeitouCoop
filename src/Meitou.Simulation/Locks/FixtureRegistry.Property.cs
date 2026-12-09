@@ -332,7 +332,7 @@ public sealed partial class FixtureRegistry
     {
         foreach (var site in data.Sites)
         {
-            int townFaction = site.Index < data.SiteFactions.Count ? data.SiteFactions[site.Index] : -1;
+            int townFaction = data.FactionOfSite(site.Index);
             foreach (var b in site.Buildings)
             {
                 if (!states.TryGetValue(b.Key, out var state)) continue;
@@ -519,12 +519,7 @@ public sealed partial class FixtureRegistry
 
         // Every door is opened (FUN_1407ad6c0 calls FUN_140297040, from closed; Verified); sleepers leave when the interior is emptied.
         foreach (var f in OfBuilding(key).ToList()) OpenDoor(f);
-        _containerSpots = null;
-        _doorPicks = null;
-        _bedSpots = null;
-        _bedList = null;
-        _cageList = null;
-        _dummySpots = null;
+        DropDerivedLists();
         world.ItemSlots.TransferBuilding(world, p.Building, owner);
         SetPublic(key, false);
         RegisterTownConstruction(world, p, ruin);
@@ -558,13 +553,7 @@ public sealed partial class FixtureRegistry
 
         RegisterAgain(world, data, site, reset, rebuilt);
         Bind(world);
-        _ownedProperties = null;
-        _containerSpots = null;
-        _doorPicks = null;
-        _bedSpots = null;
-        _bedList = null;
-        _cageList = null;
-        _dummySpots = null;
+        DropDerivedLists();
     }
 
     /// <summary>
@@ -575,7 +564,7 @@ public sealed partial class FixtureRegistry
     HashSet<string> HousedHomes(World world, PopulationData data, int site)
     {
         var town = data.Sites[site];
-        int factionIndex = site < data.SiteFactions.Count ? data.SiteFactions[site] : -1;
+        int factionIndex = data.FactionOfSite(site);
         var faction = factionIndex >= 0 ? data.Factions[factionIndex] : null;
         string? playerId = data.PlayerFaction >= 0 ? data.Factions[data.PlayerFaction].Id : null;
         int player = world.Player.Faction >= 0 ? world.Player.Faction : data.PlayerFaction;
@@ -594,7 +583,7 @@ public sealed partial class FixtureRegistry
     void ResetState(World world, PopulationData data, int site, HashSet<string> reset)
     {
         var town = data.Sites[site];
-        int townFaction = site < data.SiteFactions.Count ? data.SiteFactions[site] : -1;
+        int townFaction = data.FactionOfSite(site);
         if (Saved is { } saved && reset.Any(saved.ContainsKey))
             Saved = saved.Where(s => !reset.Contains(s.Key)).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal);
         foreach (string key in reset) _residentStamps.Remove(key);
@@ -624,7 +613,7 @@ public sealed partial class FixtureRegistry
     void RegisterAgain(World world, PopulationData data, int site, HashSet<string> reset, HashSet<string> rebuilt)
     {
         var town = data.Sites[site];
-        int townFaction = site < data.SiteFactions.Count ? data.SiteFactions[site] : -1;
+        int townFaction = data.FactionOfSite(site);
         int player = world.Player.Faction >= 0 ? world.Player.Faction : data.PlayerFaction;
         foreach (var b in town.Buildings)
         {
@@ -902,9 +891,7 @@ public sealed partial class FixtureRegistry
         }
 
         // A stale door list keeps the new doors out of the snapshot: the renderer then draws them shut while walkers pass (#522).
-        _doorPicks = null;
-        _doorsByBuilding = null;
-        _doorList = null;
+        DropDerivedLists();
         SyncDoors(site.Id);
     }
 

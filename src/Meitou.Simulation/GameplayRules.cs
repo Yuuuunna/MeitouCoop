@@ -47,6 +47,8 @@ public sealed record GameplayRules
     public bool LateDefences { get; init; } = false;
     public bool GunnerFacesBarrel { get; init; } = true;
     public bool PunchReachFix { get; init; } = true;
+    public bool ArmOutKickFix { get; init; } = true;
+    public bool TakeIntoBackpack { get; init; }
     public bool BenchFacingFix { get; init; } = true;
     /// <summary>
     /// Positions a sitter using a bed clip at the fixture's use node.
@@ -116,6 +118,13 @@ public sealed record GameplayRules
     /// Freed slaves end obedience to their former owner instead of returning to cages.
     /// </summary>
     public bool FreedSlaveFix { get; init; } = true;
+    public bool BedNodeFix { get; init; } = true;
+    public bool KidnapRescueFix { get; init; } = true;
+    public bool FollowerDefenceFix { get; init; } = true;
+    public bool AnimalBedFix { get; init; } = true;
+    public bool RelaxWithLeaderFix { get; init; } = true;
+    public bool FreedThanksFix { get; init; } = true;
+    public bool FullHaulLoads { get; init; } = true;
     public bool WokenCarryFix { get; init; } = true;
     public bool KeepMaterialsFix { get; init; } = true;
     /// <summary>
@@ -210,6 +219,8 @@ public sealed record GameplayRules
             LateDefences = combat?.LateDefences ?? false,
             GunnerFacesBarrel = combat?.GunnerFacesBarrel ?? true,
             PunchReachFix = combat?.PunchReachFix ?? true,
+            ArmOutKickFix = combat?.ArmOutKickFix ?? true,
+            TakeIntoBackpack = world.TakeIntoBackpack,
             BenchFacingFix = world.BenchFacingFix,
             SeatBedFix = world.SeatBedFix,
             PickUpTheftFix = world.PickUpTheftFix,
@@ -228,6 +239,13 @@ public sealed record GameplayRules
             MissingMaterialsFix = world.MissingMaterialsFix,
             FetchAllFix = world.FetchAllFix,
             FreedSlaveFix = world.FreedSlaveFix,
+        BedNodeFix = world.BedNodeFix,
+        KidnapRescueFix = world.KidnapRescueFix,
+        FollowerDefenceFix = world.FollowerDefenceFix,
+        AnimalBedFix = world.AnimalBedFix,
+        RelaxWithLeaderFix = world.RelaxWithLeaderFix,
+        FreedThanksFix = world.FreedThanksFix,
+        FullHaulLoads = world.FullHaulLoads,
             WokenCarryFix = world.WokenCarryFix,
             KeepMaterialsFix = world.KeepMaterialsFix,
             CoveredUpgradeFix = world.CoveredUpgradeFix,

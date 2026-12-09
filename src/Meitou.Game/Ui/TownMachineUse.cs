@@ -94,7 +94,7 @@ sealed class TownMachineUse(PlayerInterface player)
     /// <summary>
     /// Opens the canonical machine through the authority's normal approach and inventory path.
     /// </summary>
-    void Loot(MachineHit hit) => player.Build.OpenMachineWindow(hit.Selection.SiteId!, hit.Selection.Position, hit.Selection);
+    void Loot(MachineHit hit) => player.Build.OpenMachineWindow(hit.Selection.SiteId!, hit.Selection);
 
     /// <summary>
     /// Submits only the revision supplied by the authority; no client-provided record or position creates a work target.
@@ -104,9 +104,9 @@ sealed class TownMachineUse(PlayerInterface player)
         string site = hit.Selection.SiteId!;
         ulong revision = player.Production.WorkRevisionOf(site);
         if (hit.Data.IsAutomatic) return;
-        var task = TaskType.OperateMachinery;
+        var task = Meitou.Data.Gameplay.Ai.TaskType.OperateMachinery;
         player.Say(player.SlowModifier
-            ? new AddJob(player.SelectedIds(), task, site) { SiteRevision = revision, Tick = player.Session.CommandTick }
-            : new OperateOrder(player.SelectedIds(), site) { SiteRevision = revision, Tick = player.Session.CommandTick, Clicked = clicked });
+            ? new Meitou.Simulation.Production.AddJob(player.SelectedIds(), task, site) { SiteRevision = revision, Tick = player.Session.CommandTick }
+            : new Meitou.Simulation.Production.OperateOrder(player.SelectedIds(), site) { SiteRevision = revision, Tick = player.Session.CommandTick, Clicked = clicked });
     }
 }

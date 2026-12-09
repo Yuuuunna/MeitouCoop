@@ -529,6 +529,7 @@ sealed class InventoryWindows(PlayerInterface player)
     {
         if (!RotateItems || !player.UiVisible || player.FaithfulScreens.HasModal) return false;
         if (Held is { } held) return RotateHeldItem(held);
+        if (player.OverPopupOverlay(p)) return false;
         if (player.FaithfulScreens.HitTest(p) is not { } picked || !picked.Control.Enabled) return false;
         if (!picked.Control.Properties.TryGetValue("InventoryItem", out var index)) return false;
 
@@ -575,6 +576,7 @@ sealed class InventoryWindows(PlayerInterface player)
         Lift? lift = control.Properties.TryGetValue("TradeItem", out var stockIndex) ? StockLift(stockIndex)
             : control.Properties.TryGetValue("MachineItem", out var raw) ? MachineLift(screen, raw)
             : control.Properties.TryGetValue("InventoryItem", out var index) ? InventoryLift(screen, index)
+            : control.Properties.TryGetValue(ModWindowSlots.ItemProperty, out var slotItem) ? SlotLift(screen, slotItem)
             : null;
         if (lift is not { } chosen) return false;
 
@@ -635,9 +637,31 @@ sealed class InventoryWindows(PlayerInterface player)
 
         count = Math.Clamp(count, 1, view.Quantity);
         bool whole = count >= view.Quantity;
-        SayHeld(new LiftItem(actor, window, token, count) { Tick = player.Session.CommandTick });
-        Held = view with { Quantity = count };
+        var command = new LiftItem(actor, window, token, count) { Tick = player.Session.CommandTick };
+        Hold(command, view with { Quantity = count }, cellBounds, p, held);
         Lifting = whole ? (window, code) : null;
+    }
+
+    /// <summary>
+    /// Puts a new item on the mouse as a lift does, its picture <paramref name="view"/> (the debug menu's Items window: <see cref="DebugHoldItem"/>,
+    /// from <see cref="ItemOwner.Nowhere"/>); the button is down, so its release after a drag places it. Nothing while an item is held.
+    /// </summary>
+    internal void HoldNew(DebugHoldItem command, HeldItemView view, UiRect cellBounds, Vector2 p)
+    {
+        if (Held is not null) return;
+
+        Hold(command, view, cellBounds, p, held: true);
+        Lifting = null;
+    }
+
+    /// <summary>
+    /// Sends <paramref name="command"/>, which puts <paramref name="view"/> on the mouse, and draws it there at once, grabbed where
+    /// <paramref name="p"/> is in its cell <paramref name="cellBounds"/>. <paramref name="held"/>: the button is still down.
+    /// </summary>
+    void Hold(HeldCommand command, HeldItemView view, UiRect cellBounds, Vector2 p, bool held)
+    {
+        SayHeld(command);
+        Held = view;
         var cell = new Vector2(view.Width > 0 ? cellBounds.Width / view.Width : player.InventoryCell,
             view.Height > 0 ? cellBounds.Height / view.Height : player.InventoryCellHeight);
         _heldGrab = ClampGrab((p - new Vector2(cellBounds.X, cellBounds.Y)) / Vector2.Max(cell, Vector2.One), view);
@@ -719,6 +743,19 @@ sealed class InventoryWindows(PlayerInterface player)
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// An item of a mod window's slot (<see cref="ModWindowSlots"/>), taken by the inventory's or the selected character.
+    /// </summary>
+    Lift? SlotLift(string screen, string code)
+    {
+        if (player.ModWindowSlots.ItemOf(screen, code) is not var (slot, item) || InventoryOwner() is not { } who)
+            return null;
+
+        var window = ItemOwner.AtSite(slot.Slot.Site);
+        var view = View(item.Record, item.Name, item.Material, item.Quantity, item.Width, item.Height, item.Charge, window, item.Rotated);
+        return new(ModWindowSlots.LiftCode(item.Index), window, who.Id, InventoryItemToken.Of(item), view);
     }
 
     /// <summary>
@@ -811,6 +848,7 @@ sealed class InventoryWindows(PlayerInterface player)
         var topLeft = p - _heldGrab * cell;
         var centre = topLeft + new Vector2(h.Width, h.Height) * cell / 2;
         if ((player.FaithfulScreens.HitTest(p) ?? player.FaithfulScreens.HitTest(centre)) is not { } over) return none;
+        if (player.ModWindowSlots.Has(over.Screen)) return SlotSpot(over.Screen, p) ?? none with { Kind = DropKind.Window };
         if (WindowOf(over.Screen) is not { } window) return none with { Kind = DropKind.Window };
 
         var controls = player.FaithfulScreens.LastFrame.FirstOrDefault(f => f.Id == over.Screen)?.Controls ?? [];
@@ -898,6 +936,15 @@ sealed class InventoryWindows(PlayerInterface player)
     }
 
     /// <summary>
+    /// The drop in the mod window slot under <paramref name="p"/> (<see cref="ModWindowSlots"/>), which takes the item whole as an equipment
+    /// slot; null with no slot there. It shows where the world says the section takes the held item (<see cref="ContainerSectionView.TakesHeld"/>).
+    /// </summary>
+    DropSpot? SlotSpot(string screen, Vector2 p) =>
+        player.ModWindowSlots.SlotAt(screen, p) is { } slot
+            ? new(DropKind.Section, ItemOwner.AtSite(slot.Slot.Site), slot.Slot.Section, 0, 0, slot.Bounds, slot.Clip, slot.View.TakesHeld)
+            : null;
+
+    /// <summary>
     /// A section's size in cells; 0 x 0 for one that holds one item whatever its footprint (clothing, the bag slot, prosthetics, machine slots).
     /// </summary>
     (int Columns, int Rows) GridOf(ItemOwner window, string section)
@@ -931,8 +978,8 @@ sealed class InventoryWindows(PlayerInterface player)
         player.ArrangeUi();
         var spot = DropAt(p);
 
-        // Meitou: let go over a squad bar portrait, it is given to that character as one in the world would be.
-        if (spot.Kind == DropKind.World && player.PortraitBar.SquadBarMemberAt(p) is { } member)
+        // Meitou: let go over a squad portrait (bar or Meitou HUD dock), it is given to that character as one in the world would be.
+        if (spot.Kind == DropKind.World && player.PortraitBar.PortraitMemberAt(p) is { } member)
         {
             if (h.From == ItemOwner.Of(member)) ReturnHeldItem();
             else
@@ -941,6 +988,14 @@ sealed class InventoryWindows(PlayerInterface player)
                 Held = null;
             }
 
+            return;
+        }
+
+        // Meitou: let go over the debug menu's Items window, it is destroyed.
+        if (player.ItemsWindow.Over(p))
+        {
+            SayHeld(new DebugDestroyHeld { Tick = player.Session.CommandTick });
+            Held = null;
             return;
         }
 
@@ -1012,7 +1067,7 @@ sealed class InventoryWindows(PlayerInterface player)
                 h.Width * cell, h.Height * player.InventoryCellHeight);
             player.ItemCells.AddItemCell(controls, "held-item", bounds,
                 h.Record, h.Material, h.Name, h.Quantity, null, "HeldItem", 0, null, pickable: false, charge: h.Charge, colour: h.Colour,
-                rotated: h.Rotated, modTag: h.ModTag);
+                rotated: h.Rotated, tags: h.Tags);
         }
 
         player.TradeWindows.AddFencePrompt(controls);
@@ -1200,9 +1255,17 @@ sealed class InventoryWindows(PlayerInterface player)
     }
 
     /// <summary>
-    /// Whether an open item window or pinned inventory shows <paramref name="from"/>, the window the held item came from.
+    /// Whether an open item window, pinned inventory or mod window's slot shows <paramref name="from"/>, the window the held item came from; for
+    /// an item made on the mouse (<see cref="ItemOwner.Nowhere"/>), whether the debug menu's Items window that made it is open (closed, the item
+    /// is deleted).
     /// </summary>
-    bool SourceWindowOpen(ItemOwner from) => ItemScreens.Concat(PinnedInventories.Keys)
-        .Where(player.FaithfulScreens.IsOpen)
-        .Any(screen => WindowOf(screen) == from);
+    bool SourceWindowOpen(ItemOwner from)
+    {
+        if (from.Holder == ItemHolder.Nowhere) return player.ItemsWindow.Shown;
+
+        return player.ModWindowSlots.Shows(from)
+            || ItemScreens.Concat(PinnedInventories.Keys)
+                .Where(player.FaithfulScreens.IsOpen)
+                .Any(screen => WindowOf(screen) == from);
+    }
 }

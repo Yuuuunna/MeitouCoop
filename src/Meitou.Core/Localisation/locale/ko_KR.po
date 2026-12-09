@@ -611,9 +611,6 @@ msgstr "의무병 작업을 가진 캐릭터가 당신의 캐릭터가 운반 �
 msgid "Characters with the medic job will heal any downed character, enemies included"
 msgstr "의무병 작업을 가진 캐릭터는 적을 포함한 모든 쓰러진 캐릭터를 치료합니다"
 
-msgid "Charge:"
-msgstr "충전:"
-
 msgid "Chase"
 msgstr "추격"
 
@@ -1259,6 +1256,24 @@ msgstr "게임 시간"
 
 msgid "Gear sway"
 msgstr "장비 흔들림"
+
+msgid "Big head mode"
+msgstr "대두 모드"
+
+msgid "big heads"
+msgstr "큰 머리"
+
+msgid "classic arcade big-head mode: enlarges every character's head (humans, custom races and animals), along with jaws, hair, beards, helmets and head-attached gear, around the neck-head joint (drawing only; off by default)"
+msgstr "클래식 아케이드 대두 모드: 모든 캐릭터(인간, 커스텀 종족, 동물)의 머리와 턱, 머리카락, 수염, 투구 및 머리 부착 장비를 목 관절 기준으로 확대합니다(표시 전용, 기본값 꺼짐)"
+
+msgid "Bobblehead wobble"
+msgstr "보블헤드 흔들림"
+
+msgid "spring wobble"
+msgstr "스프링 흔들림"
+
+msgid "optional spring-damper wobble for Big head mode: heads bobble in response to movement, turns and combat, stepped in game time and paused cleanly with the game (drawing only; off by default)"
+msgstr "대두 모드용 선택형 스프링 흔들림: 이동, 회전, 전투에 반응하여 머리가 흔들리며 게임 시간으로 계산되고 일시정지 시 깔끔하게 멈춥니다(표시 전용, 기본값 꺼짐)"
 
 msgid "German"
 msgstr "독일어"
@@ -2421,9 +2436,6 @@ msgstr "커서 아래 캐릭터에 오른쪽 클릭으로 할 동작의 색으�
 msgid "Outline and tint the selected building, and the building under the cursor in the colour of what a right click would do, like a character under the cursor, except while its interior is shown."
 msgstr "선택된 건물과, 커서 아래 건물에 오른쪽 클릭으로 할 동작의 색으로 윤곽선과 색조를 입힙니다. 커서 아래 캐릭터와 같지만 내부를 표시하는 동안은 제외합니다."
 
-msgid "Output:"
-msgstr "생산:"
-
 msgid "Overlaymaps"
 msgstr "오버레이 맵"
 
@@ -3447,9 +3459,6 @@ msgstr "이 Meitou 버전에는 Metal이 포함되어 있지 않습니다. Vulka
 
 msgid "This Meitou version has no Metal renderer and no Vulkan loader; install a newer version or MoltenVK."
 msgstr "이 Meitou 버전에는 Metal 렌더러도 Vulkan 로더도 없습니다. 새 버전이나 MoltenVK를 설치하세요."
-
-msgid "This machine is switched Off"
-msgstr "이 기계는 꺼져 있습니다"
 
 msgid "This save file is currently in use and cannot be deleted"
 msgstr "이 저장 파일은 사용 중이라 삭제할 수 없습니다"
@@ -4788,8 +4797,8 @@ msgstr "게임의 범위"
 msgid "follows the shade"
 msgstr "그늘을 따름"
 
-msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.7 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
-msgstr "게임의 노출은 화면 밝기를 낮 최솟값까지만 따라가므로 정오에도 협곡이나 절벽 그늘의 거리는 어둡게 남습니다. Meitou는 낮에 게임의 낮과 밤 최솟값의 중간까지 노출을 맞춥니다(깊은 그늘에서 최대 1.7배 밝게). 밤, 탁 트인 맑은 풍경, 실내는 이전과 같습니다 (docs/render-post.md \"Adaptive exposure\")"
+msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.2 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
+msgstr "게임의 노출은 화면 밝기를 낮 최솟값까지만 따라가므로 정오에도 협곡이나 절벽 그늘의 거리는 어둡게 남습니다. Meitou는 낮에 게임의 낮과 밤 최솟값의 중간까지 노출을 맞춥니다(깊은 그늘에서 최대 1.2배 밝게). 밤, 탁 트인 맑은 풍경, 실내는 이전과 같습니다 (docs/render-post.md \"Adaptive exposure\")"
 
 msgid "Brighten the picture in deep shade by day, such as a canyon at noon; nights and sunny views stay as they are."
 msgstr "낮의 깊은 그늘(정오의 협곡 등)에서 화면을 밝게 합니다. 밤과 맑은 풍경은 그대로입니다."
@@ -5633,12 +5642,6 @@ msgid "Submitted {1} sessions."
 msgstr "세션 {1}개를 제출했습니다."
 
 #. machine-translated
-msgid "Apply to server"
-msgstr "서버에 적용"
-
-msgid "Saved"
-msgstr "저장됨"
-
 msgid "Submission failed."
 msgstr "제출에 실패했습니다."
 
@@ -5806,9 +5809,1411 @@ msgstr "선호"
 msgid "Important"
 msgstr "중요"
 
+msgid "Take off Shackles"
+msgstr "족쇄 벗기기"
+
 #. machine-translated
+msgid "High Altitude Clouds"
+msgstr "높은 구름"
+
+#. machine-translated
+msgid "altocumulus and cirrus"
+msgstr "고적운과 권운"
+
+#. machine-translated
+msgid "the game's sky has only its one low cloud layer; Meitou can add altocumulus 10 km up and faint cirrus 26 km up that drift and change shape over time, bend down to a real horizon, glow at sunset after the land is dark and hide the stars at night; the lower clouds pass in front of them (Vulkan; docs/render-clouds.md \"High clouds\")"
+msgstr "게임의 하늘에는 낮은 구름층 하나만 있습니다. Meitou는 고도 10km의 고적운과 고도 26km의 옅은 권운을 더할 수 있으며, 구름은 흘러가며 시간이 지남에 따라 모양이 바뀌고, 실제 지평선으로 휘어 내려가며, 땅이 어두워진 뒤에도 해질녘에 빛나고, 밤에는 별을 가리며; 낮은 구름은 그 앞을 지나갑니다(Vulkan; docs/render-clouds.md \"High clouds\")"
+
+#. machine-translated
+msgid "Adds high altitude clouds to the skybox. From ImpulseSpecifix's Dynamic Skies."
+msgstr "스카이박스에 높은 고도의 구름을 추가합니다. ImpulseSpecifix의 Dynamic Skies에서 가져왔습니다."
+
+#. machine-translated
+msgid "Altocumulus amount"
+msgstr "고적운 양"
+
+#. machine-translated
+msgid "Controls the coverage of the thicker Altocumulus clouds."
+msgstr "더 두꺼운 고적운이 하늘을 덮는 정도를 조절합니다."
+
+#. machine-translated
+msgid "Altocumulus density"
+msgstr "고적운 밀도"
+
+#. machine-translated
+msgid "Controls the density (thickness/visibility) of the Altocumulus clouds."
+msgstr "고적운의 밀도(두께/가시성)를 조절합니다."
+
+#. machine-translated
+msgid "Cirrus amount"
+msgstr "권운 양"
+
+#. machine-translated
+msgid "Controls the coverage of the thinner Cirrus clouds."
+msgstr "더 얇은 권운이 하늘을 덮는 정도를 조절합니다."
+
+#. machine-translated
+msgid "Cirrus density"
+msgstr "권운 밀도"
+
+#. machine-translated
+msgid "Controls the density (thickness/visibility) of the Cirrus clouds."
+msgstr "권운의 밀도(두께/가시성)를 조절합니다."
+
+#. machine-translated
+msgid "Drop from loot"
+msgstr "전리품에서 떨어뜨리기"
+
+#. machine-translated
+msgid "An item dragged out of a knocked-out or dead character's inventory onto the ground drops there, as a take from that character: it can be seen as theft, and a body whose meat or parts are dropped is butchered. In the game it goes back to the body."
+msgstr "기절했거나 죽은 캐릭터의 인벤토리에서 땅으로 끌어 놓은 아이템은 그 자리에 떨어지며, 그 캐릭터에게서 가져간 것으로 취급됩니다: 절도로 보일 수 있고, 고기나 부품을 떨어뜨린 몸은 도축됩니다. 게임에서는 몸으로 돌아갑니다."
+
+#. machine-translated
+msgid "Mod: {1}"
+msgstr "모드: {1}"
+
+#. machine-translated
+msgid "Mods: {1}"
+msgstr "모드: {1}"
+
+msgid "SMAA quality"
+msgstr "SMAA 품질"
+
+#. machine-translated
+msgid "Higher finds fainter and longer edges and costs more; Ultra also softens texture detail."
+msgstr "높을수록 더 약하고 긴 가장자리를 찾지만 비용이 늘어납니다. Ultra는 텍스처 디테일도 부드럽게 만듭니다."
+
+#. machine-translated
+msgid "Native"
+msgstr "네이티브"
+
+#. machine-translated
+msgid "Native AA"
+msgstr "네이티브 AA"
+
+#. machine-translated
+msgid "• Full screen at 1920×1080 render resolution, Metal, VSync & frame limit off, HDR off"
+msgstr "• 전체 화면, 렌더 해상도 1920×1080, Metal, VSync 및 프레임 제한 끕, HDR 끕"
+
+#. machine-translated
+msgid "• Chosen quality tier (Meitou look), no upscaler or anti-aliasing"
+msgstr "• 선택한 품질 등급(Meitou 스타일), 업스케일러 및 안티에일리어싱 없음"
+
+#. machine-translated
+msgid "• No ray tracing: Low, Medium and High only"
+msgstr "• 레이 트레이싱 없음: 낮음, 중간, 높음만 가능"
+
+#. machine-translated
+msgid "Character texture quality"
+msgstr "캐릭터 텍스처 품질"
+
+#. machine-translated
+msgid "Terrain texture quality"
+msgstr "지형 텍스처 품질"
+
+#. machine-translated
+msgid "Object & foliage texture quality"
+msgstr "오브젝트 및 식생 텍스처 품질"
+
+#. machine-translated
+msgid "Armour clipping"
+msgstr "방어구 겹침 수정"
+
+#. machine-translated
+msgid "Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is supplied. Applies to newly loaded or re-equipped characters."
+msgstr "여성 캐릭터가 착용한 남성 전용 방어구 메시가 몸을 뚫지 않도록 맞추고, 겹침 메시가 없을 때 긴 코트 아래의 두꺼운 다리 방어구를 안쪽으로 정리합니다. 새로 불러오거나 다시 장착한 캐릭터에 적용됩니다."
+
+#. machine-translated
+msgid "Letterbox"
+msgstr "레터박스"
+
+#. machine-translated
+msgid "Letterbox aspect"
+msgstr "레터박스 화면비"
+
+#. machine-translated
+msgid "black bars"
+msgstr "검은 띠"
+
+#. machine-translated
+msgid "Frame the world between black bars at the chosen picture shape, as a cinema screen, in every camera."
+msgstr "모든 카메라에서 선택한 화면비에 맞춰 영화 스크린처럼 월드를 검은 띠로 감쌉니다."
+
+#. machine-translated
+msgid "the game's picture fills the screen; Meitou can frame the world between black bars at the Letterbox aspect (2.39 to 1, the cinema's widescreen, unless changed), under the interface, in every camera (docs/render-post.md \"Letterbox\")"
+msgstr "게임의 화면은 화면 전체를 채웁니다. Meitou는 레터박스 화면비(바꾸지 않으면 2.39:1, 영화의 와이드스크린)에 맞춰 월드를 검은 띠로 감쌀 수 있으며, 인터페이스 아래에 그려지고 모든 카메라에 적용됩니다(docs/render-post.md \"Letterbox\")"
+
+#. machine-translated
+msgid "Search buildings"
+msgstr "건물 검색"
+
+#. machine-translated
+msgid "Categories"
+msgstr "카테고리"
+
+#. machine-translated
+msgid "Subtypes"
+msgstr "하위 유형"
+
+#. machine-translated
+msgid "I don't have any {1}."
+msgstr "{1}이(가) 없어."
+
+#. machine-translated
+msgid "Builders name missing materials"
+msgstr "건설자가 부족한 자재를 말함"
+
+#. machine-translated
+msgid "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. The game always says it has no building materials, even when it carries Building Materials and the site wants something else."
+msgstr "자재 없이 건설을 지시받은 건설자가 철판 등 어떤 자재가 부족한지 말합니다. 게임에서는 건설 자재를 들고 있고 현장에 다른 것이 필요할 때도 항상 건설 자재가 없다고 말합니다."
+
+#. machine-translated
+msgid "Shots into buildings"
+msgstr "건물 안으로 사격"
+
+#. machine-translated
+msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
+msgstr "포탑과 석궁병은 보이지 않는 다른 건물 안의 대상을 쏘지 않으며, 석궁병은 대신 더 가까이 다가갑니다. 원래 게임에서는 많은 건물의 벽이 바닥 근처의 사격만 막기 때문에 바깥의 포탑이 벽 너머로 실내의 사람을 계속 맞힙니다."
+
+#. machine-translated
+msgid "Freed slaves stay free"
+msgstr "풀어준 노예는 자유로 남음"
+
+msgid "A slave you set free from a cage stops obeying its owner and is marked an escaped slave, so it can run off. In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it."
+msgstr "우리에서 풀어준 노예는 더 이상 주인에게 복종하지 않고 탈출한 노예로 표시되어 달아날 수 있습니다. 게임에서는 계속 복종하며, 농장 노예는 곧장 자기 우리로 돌아가고 우리는 뒤에서 잠깁니다."
+
+#. machine-translated
+msgid "Sleepers stay in bed"
+msgstr "잠든 사람은 침대에 머묾"
+
+#. machine-translated
+msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
+msgstr "잠자리에 든 사람은 위험이 깨우지 않는 한, 게임을 불러온 뒤에도 밤새 잠을 잡니다. 게임에서는 왕좌가 있는 마을 지도자가 한밤중에 일어나 왕좌에 앉고, 불러온 직후에도 바로 일어납니다."
+
+#. machine-translated
+msgid "Reorder research freely"
+msgstr "연구 자유롭게 재정렬"
+
+#. machine-translated
+msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
+msgstr "대기열에 있는 연구가 대기열에 넣지 않은 연구를 필요로 하더라도 대기열의 연구를 끌어서 다른 위치로 옮길 수 있습니다. 연구는 여전히 자신이 필요로 하는 대기열의 연구보다 앞으로 갈 수 없습니다. 게임에서는 이런 대기열을 전혀 재정렬할 수 없습니다."
+
+#. machine-translated
+msgid "Base game, changed by: {1}"
+msgstr "기본 게임, 변경한 모드: {1}"
+
+#. machine-translated
+msgid "Mod: {1}, changed by: {2}"
+msgstr "모드: {1}, 변경한 모드: {2}"
+
+#. machine-translated
+msgid "Builders fetch all they need"
+msgstr "건설자가 필요한 만큼 모두 가져옴"
+
+#. machine-translated
+msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
+msgstr "창고에서 자재를 가져오는 건설자는 건물에 아직 필요한 양 중 들 수 있는 만큼 모두 가져가 한 번에 넘겨줍니다. 게임에서는 한 번에 두 개씩만 가져가므로 철판이나 작물 두 개마다 창고를 오갑니다."
+
+#. machine-translated
+msgid "Building window above the information panel"
+msgstr "건물 창을 정보 패널 위에 표시"
+
+#. machine-translated
+msgid "A building's window opens above the information panel while the panel is extended, and moves with it, so it does not cover the building's buttons such as Upgrade. The game always places it above the collapsed panel."
+msgstr "정보 패널이 펼쳐져 있으면 건물 창이 그 위에 열리고 패널을 따라 움직여 업그레이드 같은 건물 버튼을 가리지 않습니다. 게임에서는 항상 접힌 패널 위에 놓입니다."
+
+#. machine-translated
+msgid "One storage window at a time"
+msgstr "저장고 창은 한 번에 하나"
+
+#. machine-translated
+msgid "Selecting a building while a storage or container is open beside a character's inventory closes them and shows the selected building's window alone. The game opens the selected building's window as well, so two storage windows show at once."
+msgstr "캐릭터의 인벤토리 옆에 저장고나 컨테이너가 열려 있을 때 건물을 선택하면 그것들을 닫고 선택한 건물의 창만 표시합니다. 게임에서는 선택한 건물의 창도 함께 열려 저장고 창 두 개가 동시에 표시됩니다."
+
+#. machine-translated
+msgid "Graphics card"
+msgstr "그래픽 카드"
+
+#. machine-translated
+msgid "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU."
+msgstr "게임이 그리는 데 쓰는 그래픽 카드입니다. 자동: 가장 빠른 종류를 고르며, 프로세서에 내장된 것보다 전용 카드를 먼저 쓰고, CPU는 쓰지 않습니다."
+
+#. machine-translated
+msgid "Meitou is drawing on your CPU ({1}), not your graphics card, so it runs very slowly. Install or update the graphics card's driver, or choose the card under Settings, Display, Graphics card."
+msgstr "Meitou가 그래픽 카드가 아닌 CPU({1})로 그리고 있어 매우 느립니다. 그래픽 카드 드라이버를 설치하거나 업데이트하거나, 설정 > 디스플레이 > 그래픽 카드에서 카드를 고르세요."
+
+#. machine-translated
+msgid "{1} deleted; the look is Faithful."
+msgstr "{1} 삭제됨. 룩은 원작입니다."
+
+#. machine-translated
+msgid "Delete {1}? Its file goes; the look goes back to {2}."
+msgstr "{1}을(를) 삭제할까요? 파일이 지워지고 룩은 {2}(으)로 돌아갑니다."
+
+#. machine-translated
+msgid "The game as it ships, or Meitou; either with a look preset."
+msgstr "출시된 그대로의 게임, 또는 Meitou. 어느 쪽이든 룩 프리셋을 적용할 수 있습니다."
+
+#. machine-translated
+msgid "Meitou look: {1}."
+msgstr "Meitou 룩: {1}."
+
+#. machine-translated
+msgid "Faithful look: {1}."
+msgstr "원작 룩: {1}."
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
+msgstr "현재 룩: {1}{2}. 설정하지 않은 항목은 출시된 게임 그대로 유지됩니다."
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set keeps following Meitou."
+msgstr "현재 룩: {1}{2}. 설정하지 않은 항목은 계속 Meitou를 따릅니다."
+
+#. machine-translated
+msgid "Stress base"
+msgstr "스트레스 기지"
+
+#. machine-translated
+msgid "Camera and simulation on a large base"
+msgstr "대규모 기지에서의 카메라와 시뮬레이션"
+
+#. machine-translated
+msgid "Stress base: camera and simulation on a large base"
+msgstr "스트레스 기지: 대규모 기지에서의 카메라와 시뮬레이션"
+
+#. machine-translated
+msgid "Builders keep what they fetch"
+msgstr "건축가가 가져온 자재를 지킴"
+
+#. machine-translated
+msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
+msgstr "건축가는 다른 누군가가 마지막 자재를 가져왔더라도 건축을 돕는 동안 가져온 자재를 지니고 있으며, 건물이 완성되면 운반 작업이 그것을 치웁니다. 자재를 넣을 공간이 없는 건축가는 \"아이템 버리기\"가 켜져 있으면 먼저 자원을 창고에 가져다 둡니다. 이것이 없으면 건축 작업보다 위의 운반 작업이 자재를 드는 순간 계속 도로 넣고, 인벤토리가 가득 찬 건축가는 공간이 생길 때까지 다른 작업을 합니다."
+
+#. machine-translated
+msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
+msgstr "비디오 메모리가 부족합니다. 설정에서 텍스처 품질이나 그리기 거리를 낮추세요."
+
+#. machine-translated
+msgid "Low video memory warning"
+msgstr "비디오 메모리 부족 경고"
+
+#. machine-translated
+msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
+msgstr "비디오 메모리가 부족할 때 왼쪽 위에 표시되는 경고입니다. 끄면 게임은 여전히 맞추기 위해 그리기 거리를 낮추지만 알려 주지 않습니다."
+
+#. machine-translated
+msgid "Carried squad mates are put down"
+msgstr "업힌 분대원 내려놓기"
+
+#. machine-translated
+msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
+msgstr "같은 분대의 일원을 업고 있는 캐릭터는 그 일원이 의식을 되찾고 걸을 수 있게 되면 내려놓습니다. 게임에서는 대부분의 분대가 내려놓지 않아서, 지휘관이 어깨 위에서 깨어난 습격대는 공격하지 않고 기지 밖에서 계속 기다립니다."
+
+#. machine-translated
+msgid "Kidnappers are fought"
+msgstr "납치범과 싸움"
+
+#. machine-translated
+msgid "Your characters fight raiders or slavers carrying one of your knocked-out characters away, once they see them. In the game nobody reacts, so a raider can walk into your base and carry off a wounded character in front of everyone."
+msgstr "기절한 아군을 데려가는 습격자나 노예상을 보면 캐릭터들이 맞서 싸웁니다. 게임에서는 아무도 반응하지 않아, 습격자가 기지에 들어와 모두가 보는 앞에서 부상당한 캐릭터를 데려갈 수 있습니다."
+
+#. machine-translated
+msgid "Followers fight back"
+msgstr "따라가는 동료도 반격함"
+
+#. machine-translated
+msgid "A character told to follow someone stops following and fights back when it is attacked itself. In the game it keeps following and takes the hits until the one it follows is attacked."
+msgstr "누군가를 따라가라는 명령을 받은 캐릭터가 자신이 공격받으면 따라가기를 멈추고 반격합니다. 게임에서는 따라가는 대상이 공격받을 때까지 계속 따라가며 공격을 받기만 합니다."
+
+#. machine-translated
+msgid "Dying only while bleeding"
+msgstr "출혈 중일 때만 '죽어감'"
+
+#. machine-translated
+msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
+msgstr "팔다리를 잃고 혈액이 0 아래로 떨어져 기절한 캐릭터는 아직 출혈 중일 때만 '죽어감'으로 표시됩니다. 출혈이 멈추면 혈액이 저절로 회복되므로 대신 기절 시간을 표시합니다. 게임에서는 혈액이 다시 0을 넘을 때까지 '죽어감'으로 표시됩니다."
+
+#. machine-translated
+msgid "Animals eat severed limbs"
+msgstr "동물이 잘린 팔다리를 먹음"
+
+#. machine-translated
+msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
+msgstr "배고픈 동물은 다른 음식이 없을 때 근처에 떨어진 잘린 팔다리를 날고기처럼 먹습니다. 게임에서는 본독과 본야드 울프만 팔다리를 줍고, 다른 동물은 그대로 둡니다."
+
+#. machine-translated
+msgid "Downloaded {1}"
+msgstr "다운로드: {1}"
+
+#. machine-translated
+msgid "Last changed {1}"
+msgstr "마지막 변경: {1}"
+
+#. machine-translated
+msgid "Updated on the workshop {1}"
+msgstr "창작마당 업데이트: {1}"
+
+#. machine-translated
+msgid "Output device"
+msgstr "출력 장치"
+
+#. machine-translated
+msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
+msgstr "소리가 재생되는 스피커 또는 헤드폰입니다. 자동: 시스템의 기본 출력이며, 바뀌면 따라갑니다."
+
+#. machine-translated
+msgid "Keep each mod and its port both enabled."
+msgstr "각 모드와 그 이식판을 모두 활성화해 두세요."
+
+#. machine-translated
+msgid "Its Meitou port {1} is disabled: enable both"
+msgstr "Meitou 이식판 {1}이(가) 비활성화되어 있습니다: 둘 다 활성화하세요"
+
+#. machine-translated
+msgid "Meitou port of {1}, which is disabled: enable both"
+msgstr "{1}의 Meitou 이식판이지만 {1}이(가) 비활성화되어 있습니다: 둘 다 활성화하세요"
+
+#. machine-translated
+msgid "Get missing ports"
+msgstr "없는 이식판 받기"
+
+#. machine-translated
+msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
+msgstr "목록에서 이식판이 없는 모든 RE_Kenshi 모드의 Meitou 이식판을 구독하거나 해당 페이지를 엽니다"
+
+#. machine-translated
+msgid "Meitou's settings, saves and caches: {1}"
+msgstr "Meitou 설정, 저장 파일, 캐시: {1}"
+
+#. machine-translated
+msgid "Close the game first."
+msgstr "먼저 게임을 닫으세요."
+
+#. machine-translated
+msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
+msgstr "Meitou의 설정, 저장 파일, 캐시, 설치된 버전을 {1}에서 {2}(으)로 옮길까요? 그대로 두면 지금 위치에 남고, 새 폴더는 이미 들어 있는 것만으로 시작합니다."
+
+#. machine-translated
+msgid "Move, delete caches ({1})"
+msgstr "옮기고 캐시 삭제 ({1})"
+
+#. machine-translated
+msgid "Moving Meitou's data…"
+msgstr "Meitou 데이터를 옮기는 중…"
+
+#. machine-translated
+msgid "Could not move Meitou's data to {1}: {2}"
+msgstr "Meitou 데이터를 {1}(으)로 옮길 수 없습니다: {2}"
+
+#. machine-translated
+msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
+msgstr "Meitou는 설정, 저장 파일, 캐시를 {2} 대신 설치 폴더 {1}에 둘 수 있습니다. 그곳으로 옮길까요?"
+
+#. machine-translated
+msgid "Later"
+msgstr "나중에"
+
+#. machine-translated
+msgid "Moved to {1}; some files stayed in {2}: {3}"
+msgstr "{1}(으)로 옮겼습니다. 일부 파일은 {2}에 남아 있습니다: {3}"
+
+#. machine-translated
+msgid "Builders finish free upgrades"
+msgstr "건설자가 무료 업그레이드를 완료"
+
+#. machine-translated
+msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
+msgstr "건물에 이미 있는 것보다 더 많은 자재가 필요 없는 업그레이드(예: Hybrid Stone Mine II)를 건설자가 완료합니다. 게임에서는 이런 업그레이드가 오지 않는 자재를 기다리기 때문에 미완성으로 남습니다."
+
+msgid "Resolution"
+msgstr "해상도"
+
+#. machine-translated
+msgid "Exclusive"
+msgstr "전용"
+
+#. machine-translated
+msgid "Exclusive full screen"
+msgstr "전용 전체 화면"
+
+#. machine-translated
+msgid "{1} x {2}"
+msgstr "{1} x {2}"
+
+#. machine-translated
+msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
+msgstr "테두리 없음은 모니터 고유 해상도로 화면을 채우고 다른 창으로 즉시 전환됩니다. 전용은 모니터를 아래 해상도로 바꿉니다. 테두리 없음이 제대로 동작하지 않을 때 사용하세요."
+
+#. machine-translated
+msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
+msgstr "창의 크기, 그리고 전용 전체 화면에서의 모니터 모드. 자동: 최대화된 창, 모니터 고유 모드."
+
+#. machine-translated
+msgid "Fill the monitor with the game."
+msgstr "게임으로 모니터를 채웁니다."
+
+#. machine-translated
+msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
+msgstr "테두리 없는 창 대신 모니터를 게임 자체 해상도(게임 내 디스플레이 설정)로 바꿉니다. 테두리 없음이 제대로 동작하지 않을 때 사용하세요."
+
+#. machine-translated
+msgid "{1}yd"
+msgstr "{1}야드"
+
+#. machine-translated
+msgid "{1,num} yd"
+msgstr "{1,num} 야드"
+
+#. machine-translated
+msgid "{1}ft/s"
+msgstr "{1}피트/초"
+
+msgid "Animal bodyguards keep following"
+msgstr "경호하는 동물이 계속 따라감"
+
+msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
+msgstr "누군가를 경호하도록 한 동물은 작업을 꺼도 사람처럼 계속 따라갑니다. 게임에서는 작업을 다시 켤 때까지 따라가지 않습니다."
+
+msgid "Animals get out of bed to fight"
+msgstr "동물이 싸우려고 침대에서 나옴"
+
+msgid "An animal lying in a bed gets out and fights back when it is attacked or an enemy is near, as people do. In the game an animal put in a bed never gets out on its own, so it can be beaten without fighting back."
+msgstr "침대에 누운 동물은 공격받거나 적이 가까이 있으면 사람처럼 침대에서 나와 반격합니다. 게임에서는 침대에 눕힌 동물이 스스로 나오지 않아서, 반격당하지 않고 계속 때릴 수 있습니다."
+
+msgid "Squads relax with their leader"
+msgstr "분대가 리더와 함께 쉰다"
+
+msgid "When a squad's leader sits down for a drink in a bar, the rest of the squad takes seats there too. In the game they stand around the seated leader until it gets up."
+msgstr "분대 리더가 술집에 앉아 한잔할 때 나머지 분대원도 그곳에 자리를 잡습니다. 게임에서는 리더가 일어날 때까지 분대원들이 앉아 있는 리더 주위에 서 있습니다."
+
+msgid "Talk past ambient speech"
+msgstr "주변 대사 중에도 대화하기"
+
+msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
+msgstr "주변 인물이 상대에게 대사를 말하고 있는 동안에도 말을 걸 수 있습니다. 게임에서는 말하는 사람이 끝낼 때까지 대화를 클릭해도 아무 일도 일어나지 않습니다."
+
+msgid "Freed prisoners always thank you"
+msgstr "풀려난 포로는 항상 감사 인사를 한다"
+
+msgid "A prisoner you free right after talking to them thanks you, and joins you if they offer to. In the game they stay silent while their last line is still showing, and stand where they were freed."
+msgstr "대화한 직후에 풀어 준 포로도 감사 인사를 하고, 합류를 제안하면 동료가 됩니다. 게임에서는 마지막 대사가 아직 표시되는 동안 아무 말도 하지 않고, 풀려난 자리에 서 있기만 합니다."
+
+msgid "Steady slave hunger"
+msgstr "노예 배고픔 수치 안정화"
+
+msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
+msgstr "배고픔 100의 노예나 200의 죄수처럼 게임이 자동으로 먹이를 주는 캐릭터가 매 틱마다 기준 아래로 살짝 떨어졌다가 되돌아오는 대신 그 수치를 유지합니다. 게임에서는 노예의 상태가 굶주림과 배고픔 또는 부상 사이에서 깜빡입니다."
+
+msgid "Formation drag"
+msgstr "대형 드래그"
+
+msgid "Advanced squad formations"
+msgstr "분대별 대형"
+
+msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
+msgstr "캐릭터를 두 명 이상 선택한 채 트인 땅에서 오른쪽 마우스 버튼을 누르고 끌면, 그린 선을 따라 늘어서고, 길게 끌수록 간격이 넓어지며, 도착하면 앞쪽을 향합니다. 놓기 전에 왼쪽 클릭하면 취소됩니다. 각 분대는 리더를 따라가는 동안에도 그 간격을 유지하며, 불러온 뒤에도 유지됩니다. 그냥 오른쪽 클릭은 게임처럼 이동입니다."
+
+msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
+msgstr "분대 탭의 각 분대 칸에 대형 선택(횡대, 방진, 원진, 쐐기, 종대)과 리더를 혼자 앞에 세우는 체크 상자가 생기며, 그 분대를 끌 때와 리더를 따라갈 때 쓰입니다. AI 탭에서 모든 분대에 정하는 대형 대신입니다. 대형 드래그가 필요합니다. 끄면 모든 분대가 횡대로 끌립니다."
+
+msgid "FORMATION: {1}"
+msgstr "대형: {1}"
+
+msgid "LINE"
+msgstr "횡대"
+
+msgid "BOX"
+msgstr "방진"
+
+msgid "CIRCLE"
+msgstr "원진"
+
+msgid "WEDGE"
+msgstr "쐐기"
+
+msgid "COLUMN"
+msgstr "종대"
+
+msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
+msgstr "이 분대를 오른쪽 드래그할 때와 리더를 따라갈 때의 대형입니다. 클릭해서 고릅니다."
+
+msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
+msgstr "리더 앞장: 분대가 리더를 따라갈 때 리더가 혼자 앞서 걷고 대형은 그 뒤를 따라갑니다."
+
+msgid "Haulers carry full loads"
+msgstr "운반자가 가득 실어 나름"
+
+msgid "Faithful, as in the game: a worker takes 5 of a full farm's, mine's or machine's output to a storage per trip. Meitou: as much as the storage has room for and the worker can carry."
+msgstr "Faithful(게임과 동일): 작업자는 가득 찬 농장, 광산, 기계의 산출물을 한 번에 5개씩 창고로 나릅니다. Meitou: 창고에 들어가고 작업자가 들 수 있는 만큼 나릅니다."
+
+msgid "Stats & Vitals"
+msgstr "능력치 및 상태"
+
+msgid "Combat XP"
+msgstr "전투 XP"
+
+msgid "Toggle Stats & Vitals drawer"
+msgstr "능력치 및 상태 서랍 열기/닫기"
+
+msgid "Floor down"
+msgstr "아래층"
+
+msgid "Floor up"
+msgstr "위층"
+
+msgid "Floor {1}"
+msgstr "{1}층"
+
+msgid "Day {1}"
+msgstr "{1}일차"
+
+msgid "Bld"
+msgstr "건설"
+
+msgid "SQD"
+msgstr "분대"
+
+msgid "WIKI"
+msgstr "WIKI"
+
+msgid "Open Kenshi Wiki"
+msgstr "Kenshi 위키 열기"
+
+msgid "[No jobs assigned]"
+msgstr "[지정된 작업 없음]"
+
+msgid "Raise priority"
+msgstr "우선순위 올리기"
+
+msgid "Remove job"
+msgstr "작업 제거"
+
+msgid "Tier {1}"
+msgstr "티어 {1}"
+
+msgid "Battery charge"
+msgstr "배터리 충전량"
+
+msgid "Inspector"
+msgstr "정보창"
+
+msgid "Banners"
+msgstr "배너"
+
+msgid "Snap: On"
+msgstr "스냅: 켜짐"
+
+msgid "Snap: Off"
+msgstr "스냅: 꺼짐"
+
+msgid "Reset all"
+msgstr "모두 초기화"
+
+msgid "Theme"
+msgstr "테마"
+
+msgid "Colour and material theme for the native Meitou HUD."
+msgstr "네이티브 Meitou HUD의 색상 및 재질 테마."
+
+msgid "Meitou Rust"
+msgstr "Meitou 녹"
+
+msgid "HUD layout"
+msgstr "HUD 배치"
+
+msgid "Choose a built-in dock layout preset for the native Meitou HUD."
+msgstr "네이티브 Meitou HUD의 기본 도크 배치 프리셋을 선택합니다."
+
+msgid "Ultrawide Centered"
+msgstr "울트라와이드 중앙"
+
+msgid "Edit HUD layout"
+msgstr "HUD 배치 편집"
+
+msgid "Drag, snap, scale, and toggle individual HUD docks directly over the world."
+msgstr "게임 화면 위에서 각 HUD 도크를 드래그, 스냅, 크기 조절 및 표시 전환합니다."
+
+msgid "Copy HUD layout code"
+msgstr "HUD 배치 코드 복사"
+
+msgid "Copies a compact MH1 share code of your current HUD dock layout to the clipboard."
+msgstr "현재 HUD 배치의 MH1 공유 코드를 클립보드에 복사합니다."
+
+msgid "Paste HUD layout code"
+msgstr "HUD 배치 코드 붙여넣기"
+
+msgid "Applies a copied MH1 HUD layout share code from the clipboard."
+msgstr "클립보드에 복사된 MH1 HUD 배치 코드를 적용합니다."
+
+msgid "Medical bars"
+msgstr "의료 막대"
+
+msgid "Choose the classic rib-cage overlay or crisp clean health bars in the Left Inspector."
+msgstr "좌측 정보창에서 클래식 갈비뼈 프레임 또는 깔끔한 체력 막대를 선택합니다."
+
+msgid "Rib cage"
+msgstr "갈비뼈 프레임"
+
+msgid "Clean bars"
+msgstr "깔끔한 막대"
+
+msgid "Squad bar"
+msgstr "분대 바"
+
+msgid "Solid rust plate behind portraits or frameless floating portraits."
+msgstr "초상화 뒤 녹슨 판 배경 또는 프레임 없는 초상화를 선택합니다."
+
+msgid "Solid plate"
+msgstr "배경 판"
+
+msgid "Frameless"
+msgstr "프레임 없음"
+
+msgid "Squad switcher"
+msgstr "분대 전환기"
+
+msgid "Place squad tabs above or below portraits, or use a compact stepper pill."
+msgstr "분대 탭을 초상화 위/아래에 배치하거나 컴팩트 전환기를 사용합니다."
+
+msgid "Tabs top"
+msgstr "상단 탭"
+
+msgid "Tabs bottom"
+msgstr "하단 탭"
+
+msgid "Stepper"
+msgstr "스텝퍼"
+
+msgid "Plate opacity"
+msgstr "플레이트 불투명도"
+
+msgid "Overall opacity of the Meitou HUD rust plates."
+msgstr "Meitou HUD 녹 플레이트의 전체 불투명도."
+
+msgid "Rust grain"
+msgstr "녹 질감"
+
+msgid "Intensity of the weathered rust texture blended onto HUD plates."
+msgstr "HUD 플레이트에 혼합되는 녹 텍스처의 강도."
+
+msgid "Corner vignette"
+msgstr "모서리 비네트"
+
+msgid "Subtle dark gradient behind the bottom HUD docks for contrast over bright sand."
+msgstr "밝은 모래 위에서 하단 HUD 대비를 높이는 어두운 그라데이션."
+
+msgid "Header katana ornament"
+msgstr "헤더 카타나 장식"
+
+msgid "Decorative katana motif seated on the Left Inspector parchment header."
+msgstr "좌측 정보창 양피지 헤더 위의 장식용 카타나 문양."
+
+msgid "Athletics XP"
+msgstr "운동 XP"
+
+msgid "Bleached Parchment"
+msgstr "표백 양피지"
+
+msgid "BLOCK"
+msgstr "방어"
+
+msgid "Command"
+msgstr "명령"
+
+msgid "Compact"
+msgstr "컴팩트"
+
+msgid "Dark Iron"
+msgstr "흑철"
+
+msgid "GROUP"
+msgstr "그룹"
+
+msgid "High Contrast"
+msgstr "고대비"
+
+msgid "HOLD"
+msgstr "대기"
+
+msgid "INV"
+msgstr "소지"
+
+msgid "JOBS"
+msgstr "작업"
+
+msgid "JOG"
+msgstr "조깅"
+
+msgid "KO"
+msgstr "기절"
+
+msgid "MAP"
+msgstr "지도"
+
+msgid "Open to public"
+msgstr "일반 공개"
+
+msgid "Owned"
+msgstr "소유"
+
+msgid "PASSIVE"
+msgstr "수동"
+
+msgid "PAUSED"
+msgstr "일시정지"
+
+msgid "PROSPECT"
+msgstr "탐사"
+
+msgid "RANGED"
+msgstr "원거리"
+
+msgid "RUN"
+msgstr "달리기"
+
+msgid "RESCUE"
+msgstr "구조"
+
+msgid "Research"
+msgstr "연구"
+
+msgid "SNEAK"
+msgstr "은신"
+
+msgid "Speed"
+msgstr "속도"
+
+msgid "Squad"
+msgstr "분대"
+
+msgid "Squads"
+msgstr "분대 목록"
+
+msgid "STA"
+msgstr "능력"
+
+msgid "Stats"
+msgstr "능력치"
+
+msgid "Strength XP"
+msgstr "힘 XP"
+
+msgid "TAUNT"
+msgstr "도발"
+
+msgid "TEC"
+msgstr "기술"
+
+msgid "Technology"
+msgstr "기술"
+
+msgid "Toughness XP"
+msgstr "강인함 XP"
+
+msgid "WALK"
+msgstr "걷기"
+
+msgid "Map"
+msgstr "지도"
+
+msgid "Katana"
+msgstr "카타나"
+
+msgid "Left"
+msgstr "왼쪽"
+
+msgid "Center"
+msgstr "가운데"
+
+msgid "Right"
+msgstr "오른쪽"
+
+msgid "Align left"
+msgstr "왼쪽 정렬"
+
+msgid "Align center"
+msgstr "가운데 정렬"
+
+msgid "Align right"
+msgstr "오른쪽 정렬"
+
+msgid "Squad alignment"
+msgstr "분대 정렬"
+
+msgid "Align squad portraits to the left, center, or right inside the squad bar."
+msgstr "분대 바 안에서 초상화를 왼쪽, 가운데 또는 오른쪽으로 정렬합니다."
+
+msgid "Auto size"
+msgstr "자동 크기"
+
+msgid "Reset the squad bar size to fit the current squad automatically."
+msgstr "분대 바 크기를 현재 분대에 맞게 자동 조절로 초기화합니다."
+
+msgid "Drag edge or corner to resize."
+msgstr "가장자리나 모서리를 끌어 크기를 조절합니다."
+
+msgid "Expanded"
+msgstr "펼침"
+
+msgid "Collapsed"
+msgstr "접힘"
+
+msgid "Start the outpost panel expanded or collapsed."
+msgstr "전초기지 패널을 펼친 상태 또는 접힌 상태로 시작합니다."
+
+msgid "Show or hide this HUD element."
+msgstr "이 HUD 요소를 표시하거나 숨깁니다."
+
+msgid "Decrease element scale."
+msgstr "요소 크기를 줄입니다."
+
+msgid "Increase element scale."
+msgstr "요소 크기를 키웁니다."
+
+msgid "Align top"
+msgstr "위쪽 정렬"
+
+msgid "Align middle"
+msgstr "세로 가운데"
+
+msgid "Align bottom"
+msgstr "아래쪽 정렬"
+
+msgid "Align squad portraits to the top, middle, or bottom inside the squad bar."
+msgstr "분대 바 안에서 초상화를 위쪽, 가운데 또는 아래쪽으로 정렬합니다."
+
+msgid "Edges: Fade"
+msgstr "가장자리: 흐림"
+
+msgid "Edges: Hard"
+msgstr "가장자리: 자름"
+
+msgid "Edges: Overflow"
+msgstr "가장자리: 넘침"
+
+msgid "Control portrait edges: smooth fade, hard cut-off, or overflow beyond the tile."
+msgstr "초상화 가장자리를 부드럽게 흐리기, 깔끔하게 자르기 또는 타일 밖으로 넘치기로 전환합니다."
+
+msgid "Save game"
+msgstr "게임 저장"
+
+msgid "Load game"
+msgstr "게임 불러오기"
+
+msgid "New game"
+msgstr "새 게임"
+
+msgid "Exit game"
+msgstr "게임 종료"
+
+msgid "Resume"
+msgstr "계속하기"
+
+msgid "Return to main menu?"
+msgstr "메인 메뉴로 돌아가시겠습니까?"
+
+msgid "Unsaved progress will be lost."
+msgstr "저장하지 않은 진행 내용은 사라집니다."
+
+msgid "Are you sure you want to exit?"
+msgstr "정말 종료하시겠습니까?"
+
+msgid "Are you sure you want to exit? Unsaved progress will be lost."
+msgstr "정말 종료하시겠습니까? 저장하지 않은 진행 내용은 사라집니다."
+
+msgid "Changes apply live. Click any slider number to type an exact value."
+msgstr "변경 사항은 즉시 적용됩니다. 슬라이더 숫자를 클릭해 값을 직접 입력할 수 있습니다."
+
+msgid "MEITOU MODE"
+msgstr "MEITOU 모드"
+
+msgid "Load"
+msgstr "불러오기"
+
+msgid "Water"
+msgstr "물"
+
+msgid "Exit"
+msgstr "종료"
+
+msgid "Soft shadow cascades or per-pixel ray-traced sun shadows."
+msgstr "부드러운 캐스케이드 그림자 또는 픽셀별 레이 트레이싱 태양 그림자."
+
+msgid "Fast screen-space SSAO or accurate horizon-based GTAO."
+msgstr "빠른 화면 공간 SSAO 또는 정확한 지평선 기반 GTAO."
+
+msgid "Ray-traced light probes, or probes with a near-camera cache."
+msgstr "레이 트레이싱 광원 프로브 또는 카메라 근접 캐시 포함 프로브."
+
+msgid "Sun and lamp shadows across terrain, buildings and characters."
+msgstr "지형, 건물, 캐릭터에 드리우는 태양 및 램프 그림자."
+
+msgid "Maximum shadow draw distance; zero disables shadows."
+msgstr "최대 그림자 표시 거리. 0이면 그림자를 끕니다."
+
+msgid "Shadow texture resolution; higher gives sharper edges."
+msgstr "그림자 텍스처 해상도. 높을수록 경계가 선명해집니다."
+
+msgid "Softens shadow edges with extra filter samples."
+msgstr "추가 필터 샘플로 그림자 경계를 부드럽게 합니다."
+
+msgid "Number of shadow distance splits; more improves sharpness."
+msgstr "그림자 거리 분할 수. 많을수록 선명도가 높아집니다."
+
+msgid "Darkens crevices, corners and contact areas."
+msgstr "틈새, 모서리, 접촉 부위에 음영을 더합니다."
+
+msgid "Bounced ambient light from ray-traced light probes."
+msgstr "레이 트레이싱 광원 프로브의 간접 반사광."
+
+msgid "Buildings, rocks and characters block lamp light (needs ray tracing)."
+msgstr "건물, 바위, 캐릭터가 램프 빛을 가립니다(레이 트레이싱 필요)."
+
+msgid "Short sharp shadows where small objects meet surfaces."
+msgstr "작은 물체가 표면에 닿는 곳의 짧고 선명한 그림자."
+
+msgid "Softens bump lighting at low sun angles to avoid harsh patches."
+msgstr "낮은 태양 각도에서 요철 조명을 부드럽게 하여 거친 얼룩을 줄입니다."
+
+msgid "Sleepers lie along mod beds"
+msgstr "모드 침대에서 침대 방향으로 눕기"
+
+msgid "A character sleeping in a bed that a mod copied from the base Bed, such as Town Furniture Variety's, lies along the mattress as in the base bed. The game lies it at the copy's middle, because the copy lost the base bed's sleeping spots, so it lies across the foot of the bed."
+msgstr "모드가 기본 침대를 복사해 만든 침대(Town Furniture Variety의 침대 등)에서 자는 캐릭터는 기본 침대처럼 매트리스를 따라 눕습니다. 게임에서는 복사본이 기본 침대의 취침 위치를 잃었기 때문에 복사본의 한가운데에 눕혀져 침대 발치 쪽에 가로로 눕습니다."
+
+msgid "Dock left"
+msgstr "왼쪽에 고정"
+
+msgid "Dock right"
+msgstr "오른쪽에 고정"
+
+msgid "Advanced stats"
+msgstr "상세 능력치"
+
+msgid "XP hairlines"
+msgstr "경험치 선"
+
+msgid "Show thin XP progress hairlines beneath character combat stats."
+msgstr "캐릭터 전투 능력치 아래에 얇은 경험치 진행 선을 표시합니다."
+
+msgid "Hover a stat to inspect its effects and training"
+msgstr "능력치에 커서를 올려 효과와 훈련 방법을 확인하세요"
+
+msgid "Attributes"
+msgstr "능력치"
+
+msgid "Skills"
+msgstr "기술"
+
+msgid "Kick with an arm out"
+msgstr "팔을 못 쓸 때 발차기"
+
+msgid "Unarmed fighters whose only attacks need an arm that is out, such as a weak puncher with a broken left arm, kick instead. The game finds no attack for them, so they stand facing their enemy and never strike."
+msgstr "쓸 수 없는 팔이 필요한 공격만 가진 맨손 전투원(왼팔이 부러진 약한 주먹꾼 등)은 대신 발차기를 합니다. 게임에서는 공격을 찾지 못해 적과 마주 선 채 한 번도 때리지 않습니다."
+
+msgid "Floating text only nearby"
+msgstr "떠오르는 글자는 가까이에서만"
+
+msgid "Text that floats up over characters and things, such as a harvest's Failed, a lock pick's result or a price paid, shows only near the camera, as damage numbers do. The game shows it at any distance, even over a base across the map."
+msgstr "캐릭터와 사물 위로 떠오르는 글자(수확 실패, 자물쇠 따기 결과, 지불한 가격 등)는 피해 수치처럼 카메라 가까이에서만 표시됩니다. 게임에서는 거리와 상관없이 표시되어 지도 반대편 기지 위에도 나타납니다."
+
+msgid "Run speed: {1}"
+msgstr "이동 속도: {1}"
+
+msgid "How the HUD's run speed control shows Walk, Jog, Run and Group: the icon and the name, the icon only, or the name only."
+msgstr "HUD의 이동 속도 버튼이 걷기, 조깅, 달리기, 그룹을 표시하는 방식: 아이콘과 이름, 아이콘만, 또는 이름만."
+
+msgid "Icon and text"
+msgstr "아이콘과 텍스트"
+
+msgid "Icon only"
+msgstr "아이콘만"
+
+msgid "Text only"
+msgstr "텍스트만"
+
+msgid "Undo"
+msgstr "실행 취소"
+
+msgid "Precision"
+msgstr "정밀"
+
+msgid "< > Rotate  |  + - Height  |  [ ] Slope  |  RMB Clear"
+msgstr "< > 회전  |  + - 높이  |  [ ] 기울기  |  우클릭 해제"
+
+msgid "Gizmo"
+msgstr "기즈모"
+
+msgid "1mm Grid"
+msgstr "1mm 그리드"
+
+msgid "Click a placed item to move"
+msgstr "배치된 항목을 클릭하여 이동"
+
+msgid "+ New folder"
+msgstr "+ 새 폴더"
+
+msgid "... and {1} more"
+msgstr "... 외 {1}개"
+
+msgid "< Back"
+msgstr "< 뒤로"
+
+msgid "Advanced settings"
+msgstr "고급 설정"
+
+msgid "All saves"
+msgstr "모든 저장 파일"
+
+msgid "Are you sure you want to permanently delete empty folder '{1}'?"
+msgstr "빈 폴더 '{1}'을(를) 영구적으로 삭제하시겠습니까?"
+
+msgid "Are you sure you want to permanently delete folder '{1}' and all {2} save(s) inside it? This cannot be undone."
+msgstr "폴더 '{1}'과(와) 그 안의 저장 파일 {2}개를 모두 영구적으로 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다."
+
+msgid "Are you sure you want to permanently delete this save? This cannot be undone."
+msgstr "이 저장 파일을 영구적으로 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다."
+
+msgid "Are you sure you want to permanently delete {1} saves? This cannot be undone."
+msgstr "저장 파일 {1}개를 영구적으로 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다."
+
+msgid "Carry over from save"
+msgstr "저장 파일에서 이어받기"
+
+msgid "Cash"
+msgstr "소지금"
+
+msgid "Choose a destination folder for '{1}':"
+msgstr "'{1}'을(를) 이동할 대상 폴더 선택:"
+
+msgid "Choose a destination folder for {1} selected saves:"
+msgstr "선택한 저장 파일 {1}개를 이동할 대상 폴더 선택:"
+
+msgid "Clear"
+msgstr "지우기"
+
+msgid "Create a real playthrough folder inside your Meitou save directory."
+msgstr "Meitou 저장 디렉터리 안에 실제 플레이스루 폴더를 만듭니다."
+
+msgid "Create playthrough folder in save directory:"
+msgstr "저장 디렉터리에 플레이스루 폴더 만들기:"
+
+msgid "Create subfolder inside '{1}':"
+msgstr "'{1}' 안에 하위 폴더 만들기:"
+
+msgid "Create"
+msgstr "만들기"
+
+msgid "Currently loaded save"
+msgstr "현재 불러온 저장 파일"
+
+msgid "Custom difficulty settings active"
+msgstr "사용자 지정 난이도 설정 적용됨"
+
+msgid "Day {1} | {2}"
+msgstr "{1}일차 | {2}"
+
+msgid "Delete ({1})"
+msgstr "삭제 ({1})"
+
+msgid "Delete folder"
+msgstr "폴더 삭제"
+
+msgid "Delete save"
+msgstr "저장 파일 삭제"
+
+msgid "Delete saves"
+msgstr "저장 파일 삭제"
+
+msgid "Difficulty"
+msgstr "난이도"
+
+msgid "Empty folder"
+msgstr "빈 폴더"
+
+msgid "Faction"
+msgstr "세력"
+
+msgid "Hide Kenshi saves"
+msgstr "Kenshi 저장 파일 숨기기"
+
+msgid "Hide saves from the original Kenshi save directories (remembered across sessions)."
+msgstr "원본 Kenshi 저장 폴더의 파일을 숨깁니다 (다음 실행 시에도 기억됨)."
+
+msgid "Hover any setting above to see a detailed explanation of what it changes in the world."
+msgstr "위 설정에 마우스를 올리면 세계에 미치는 영향을 자세히 볼 수 있습니다."
+
+msgid "Import game..."
+msgstr "게임 불러오기(임포트)..."
+
+msgid "Import save"
+msgstr "저장 파일 임포트"
+
+msgid "Keeps all completed technologies, unlocked blueprints, and your active research queue."
+msgstr "완료한 기술, 해금된 설계도, 진행 중인 연구 대기열을 모두 유지합니다."
+
+msgid "Keeps built outposts, bought town houses, furniture, and stored items. Uncheck to wipe all player buildings."
+msgstr "건설한 전초기지, 구매한 집, 가구 및 보관 아이템을 유지합니다. 해제하면 모든 플레이어 건물이 제거됩니다."
+
+msgid "Keeps faction standings and bounties. Uncheck to reset all faction relations back to default."
+msgstr "세력 관계와 현상금을 유지합니다. 해제하면 모든 세력 관계가 기본값으로 초기화됩니다."
+
+msgid "Keeps unique NPC deaths and resulting town world-state overrides. Uncheck to revive unique NPCs and reset towns."
+msgstr "고유 NPC의 사망 상태와 그에 따른 도시 세계 상태 변화를 유지합니다. 해제하면 고유 NPC가 부활하고 도시가 초기화됩니다."
+
+msgid "Kenshi save"
+msgstr "Kenshi 저장 파일"
+
+msgid "Legacy option from original Kenshi kept for save compatibility. It has no gameplay effect in either original Kenshi (1.0.68) or Meitou."
+msgstr "저장 파일 호환성을 위해 유지된 원본 Kenshi의 구 옵션입니다. 원본 Kenshi(1.0.68)와 Meitou 모두에서 게임플레이 효과가 없습니다."
+
+msgid "Legacy option with no gameplay effect"
+msgstr "게임플레이 효과가 없는 구 옵션"
+
+msgid "Loading preview..."
+msgstr "미리보기 불러오는 중..."
+
+msgid "Main save folder (Root)"
+msgstr "기본 저장 폴더 (최상위)"
+
+msgid "Meitou save"
+msgstr "Meitou 저장 파일"
+
+msgid "Move all player squads to the saved camera position on load."
+msgstr "불러올 때 모든 플레이어 분대를 저장된 카메라 위치로 이동합니다."
+
+msgid "Move saves to folder"
+msgstr "저장 파일을 폴더로 이동"
+
+msgid "Move to folder"
+msgstr "폴더로 이동"
+
+msgid "Move..."
+msgstr "이동..."
+
+msgid "Moves all player squads back to the saved camera spot. Helpful if a squad is stuck or mods changed terrain."
+msgstr "모든 플레이어 분대를 저장된 카메라 지점으로 되돌립니다. 분대가 끼었거나 모드로 지형이 바뀐 경우 유용합니다."
+
+msgid "Multiplies all combat damage dealt across the world and scales combat XP accordingly."
+msgstr "세계 전역의 모든 전투 피해를 배수로 조정하며 전투 경험치도 이에 맞춰 변경됩니다."
+
+msgid "Multiplies bleeding rate and wound degeneration. Does not change starvation speed."
+msgstr "출혈 속도와 상처 악화 속도를 배수로 조정합니다. 굶주림 속도에는 영향을 주지 않습니다."
+
+msgid "Multiplies how long characters take to get hungry. Higher values mean slower hunger drain."
+msgstr "캐릭터가 배고파지는 데 걸리는 시간을 배수로 조정합니다. 값이 높을수록 배고픔이 천천히 줄어듭니다."
+
+msgid "Multiplies the construction speed of buildings and furniture."
+msgstr "건물과 가구의 건설 속도를 배수로 조정합니다."
+
+msgid "Multiplies the number of wildlife and bandit nests spawned in each region."
+msgstr "각 지역에 생성되는 야생동물과 도적 둥지의 수를 배수로 조정합니다."
+
+msgid "Multiplies the speed at which research technologies complete."
+msgstr "기술 연구가 완료되는 속도를 배수로 조정합니다."
+
+msgid "Multiplies the speed of crafting and production machines."
+msgstr "제작대와 생산 기계의 작업 속도를 배수로 조정합니다."
+
+msgid "New save folder"
+msgstr "새 저장 폴더"
+
+msgid "No game starts available"
+msgstr "사용 가능한 게임 시작 시나리오가 없습니다"
+
+msgid "No matching starts"
+msgstr "일치하는 시작 시나리오가 없습니다"
+
+msgid "No preview screenshot yet"
+msgstr "미리보기 스크린샷 없음"
+
+msgid "No save selected"
+msgstr "선택된 저장 파일 없음"
+
+msgid "No saves match your search."
+msgstr "검색어와 일치하는 저장 파일이 없습니다."
+
+msgid "Original Kenshi save"
+msgstr "원본 Kenshi 저장 파일"
+
+msgid "Play Style"
+msgstr "플레이 스타일"
+
+msgid "Playthrough name..."
+msgstr "플레이스루 이름..."
+
+msgid "Reading save details..."
+msgstr "저장 파일 정보 읽는 중..."
+
+msgid "Reset defaults"
+msgstr "기본값 복원"
+
+msgid "Save: {1} | Day {2} | {3}"
+msgstr "저장 파일: {1} | {2}일차 | {3}"
+
+msgid "Save: {1}"
+msgstr "저장 파일: {1}"
+
+msgid "Saved"
+msgstr "저장 시각"
+
+msgid "Saves older than 0.90.0 can only carry over faction relations."
+msgstr "0.90.0 이전 버전 저장 파일은 세력 관계만 이어받을 수 있습니다."
+
+msgid "Search saves..."
+msgstr "저장 파일 검색..."
+
+msgid "Search starts..."
+msgstr "시작 시나리오 검색..."
+
+msgid "Select a save to inspect"
+msgstr "확인할 저장 파일을 선택하세요"
+
+msgid "Select all saves"
+msgstr "모든 저장 파일 선택"
+
+msgid "Start a fresh world carrying over your squads and selected progress from this save."
+msgstr "이 저장 파일의 분대와 선택한 진행 사항을 유지한 채 새 세계를 시작합니다."
+
+msgid "Steals food and weapons; never Cats or living armour"
+msgstr "식량과 무기만 약탈 (캣이나 생존 캐릭터의 방어구는 제외)"
+
+msgid "This folder contains the save currently in use and cannot be deleted."
+msgstr "이 폴더에는 현재 사용 중인 저장 파일이 포함되어 있어 삭제할 수 없습니다."
+
+msgid "This folder is empty. Move saves here from the main save list."
+msgstr "이 폴더는 비어 있습니다. 기본 목록에서 저장 파일을 이곳으로 이동하세요."
+
+msgid "This save is currently in use and cannot be deleted."
+msgstr "이 저장 파일은 현재 사용 중이므로 삭제할 수 없습니다."
+
+msgid "Type {1} below to confirm:"
+msgstr "확인하려면 아래에 {1}을(를) 입력하세요:"
+
+msgid "Unable to read save: {1}"
+msgstr "저장 파일을 읽을 수 없습니다: {1}"
+
+msgid "Unreadable save"
+msgstr "읽을 수 없는 저장 파일"
+
+msgid "When enabled, hostile and bandit NPCs can loot your downed living characters: they steal food from inventory and backpacks and, if unarmed, take one weapon from hip or back. They never steal Cats (money) or strip armour from living player characters. When disabled, NPCs leave downed living player characters untouched. Dead characters and police confiscation of stolen goods are unaffected."
+msgstr "활성화하면 적대적 NPC와 도적이 쓰러진 생존 플레이어 캐릭터를 약탈할 수 있습니다. 인벤토리와 배낭의 식량을 훔치고, 무기가 없다면 허리나 등에서 무기 한 자루를 가져갑니다. 캣(돈)을 훔치거나 살아 있는 플레이어 캐릭터의 방어구를 벗기지는 않습니다. 비활성화하면 NPC가 쓰러진 생존 플레이어 캐릭터를 건드리지 않습니다. 사망한 캐릭터와 경찰의 장물 압수에는 영향을 주지 않습니다."
+
+msgid "World & difficulty settings"
+msgstr "세계 및 난이도 설정"
+
+msgid "{1} matching save(s)"
+msgstr "일치하는 저장 파일 {1}개"
+
+msgid "{1} of {2} starts"
+msgstr "{2}개 중 {1}개 시작 시나리오"
+
+msgid "{1} save(s)"
+msgstr "저장 파일 {1}개"
+
+msgid "{1} selected"
+msgstr "{1}개 선택됨"
+
+msgid "{1} starts"
+msgstr "{1}개 시작 시나리오"
+
+msgid "+ - Height  |  [ ] Slope  |  Ctrl+Z / Ctrl+Y"
+msgstr "+ - 높이  |  [ ] 기울기  |  Ctrl+Z / Ctrl+Y"
+
+msgid "Click to place  |  Drag to rotate"
+msgstr "클릭하여 배치  |  드래그하여 회전"
+
+msgid "Drag to rotate  |  < > Rotate  |  RMB Clear"
+msgstr "드래그하여 회전  |  < > 회전  |  우클릭 취소"
+
+msgid "Redo"
+msgstr "다시 실행"
+
+msgid "Redo (Ctrl+Y)"
+msgstr "다시 실행 (Ctrl+Y)"
+
+msgid "Release to place  |  {1}°"
+msgstr "놓아서 배치  |  {1}°"
+
+msgid "Undo (Ctrl+Z)"
+msgstr "실행 취소 (Ctrl+Z)"
+
+msgid "Grid view"
+msgstr "그리드 보기"
+
+msgid "List view"
+msgstr "목록 보기"
+
+msgid "Only Meitou saves can be moved into folders."
+msgstr "Meitou 저장 파일만 폴더로 이동할 수 있습니다."
+
 msgid "Rename"
-msgstr "이름 바꾸기"
+msgstr "이름 변경"
+
+msgid "Rename folder"
+msgstr "폴더 이름 변경"
+
+msgid "Rename playthrough folder '{1}':"
+msgstr "플레이 폴더 '{1}' 이름 변경:"
+
+msgid "This save is currently in use."
+msgstr "이 저장 파일은 현재 사용 중입니다."
+
+msgid "Grid Snap"
+msgstr "격자 맞춤"
+
+msgid "Save name..."
+msgstr "저장 파일 이름..."
+
+msgid "Saving to: Main save folder"
+msgstr "저장 위치: 기본 저장 폴더"
+
+msgid "Saving to: {1}"
+msgstr "저장 위치: {1}"
+
+msgid "Max range"
+msgstr "최대 범위"
+
+msgid "Drag to move (X/Z)"
+msgstr "드래그하여 이동 (X/Z)"
+
+msgid "Drag to rotate"
+msgstr "드래그하여 회전"
+
+msgid "Right-click to pick up"
+msgstr "우클릭하여 다시 들기"
+
+msgid "Limit building move distance"
+msgstr "건물 이동 거리 제한"
+
+msgid "Limits how far a building can be moved with the gizmo in build mode to half its size. Off, buildings can be moved freely without a distance limit."
+msgstr "건설 모드에서 기즈모로 건물을 이동할 수 있는 거리를 건물 크기의 절반으로 제한합니다. 끄면 거리 제한 없이 자유롭게 이동할 수 있습니다."
+
+msgid "Remove queued building"
+msgstr "예약된 건물 제거"
+
+msgid "Delete placed furniture"
+msgstr "배치된 가구 삭제"
+
+msgid "Days"
+msgstr "일차"
+
+msgid "Charge:"
+msgstr "충전:"
+
+msgid "Output:"
+msgstr "생산:"
+
+msgid "This machine is switched Off"
+msgstr "이 기계는 꺼져 있습니다"
+
+msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.7 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
+msgstr "게임의 노출은 화면 밝기를 낮 최솟값까지만 따라가므로 정오에도 협곡이나 절벽 그늘의 거리는 어둡게 남습니다. Meitou는 낮에 게임의 낮과 밤 최솟값의 중간까지 노출을 맞춥니다(깊은 그늘에서 최대 1.7배 밝게). 밤, 탁 트인 맑은 풍경, 실내는 이전과 같습니다 (docs/render-post.md \"Adaptive exposure\")"
+
+#. machine-translated
+msgid "Apply to server"
+msgstr "서버에 적용"
 
 #. machine-translated
 msgid "Give the building a name of your own, shown on its panel, its inventory and the jobs that use it."
@@ -6370,504 +7775,9 @@ msgstr "이 캐릭터는 지금 대화할 수 없습니다."
 msgid "You do not have permission to spend this faction's funds."
 msgstr "이 세력의 자금을 사용할 권한이 없습니다."
 
-msgid "Take off Shackles"
-msgstr "족쇄 벗기기"
-
-#. machine-translated
-msgid "High Altitude Clouds"
-msgstr "높은 구름"
-
-#. machine-translated
-msgid "altocumulus and cirrus"
-msgstr "고적운과 권운"
-
-#. machine-translated
-msgid "the game's sky has only its one low cloud layer; Meitou can add altocumulus 10 km up and faint cirrus 26 km up that drift and change shape over time, bend down to a real horizon, glow at sunset after the land is dark and hide the stars at night; the lower clouds pass in front of them (Vulkan; docs/render-clouds.md \"High clouds\")"
-msgstr "게임의 하늘에는 낮은 구름층 하나만 있습니다. Meitou는 고도 10km의 고적운과 고도 26km의 옅은 권운을 더할 수 있으며, 구름은 흘러가며 시간이 지남에 따라 모양이 바뀌고, 실제 지평선으로 휘어 내려가며, 땅이 어두워진 뒤에도 해질녘에 빛나고, 밤에는 별을 가리며; 낮은 구름은 그 앞을 지나갑니다(Vulkan; docs/render-clouds.md \"High clouds\")"
-
-#. machine-translated
-msgid "Adds high altitude clouds to the skybox. From ImpulseSpecifix's Dynamic Skies."
-msgstr "스카이박스에 높은 고도의 구름을 추가합니다. ImpulseSpecifix의 Dynamic Skies에서 가져왔습니다."
-
-#. machine-translated
-msgid "Altocumulus amount"
-msgstr "고적운 양"
-
-#. machine-translated
-msgid "Controls the coverage of the thicker Altocumulus clouds."
-msgstr "더 두꺼운 고적운이 하늘을 덮는 정도를 조절합니다."
-
-#. machine-translated
-msgid "Altocumulus density"
-msgstr "고적운 밀도"
-
-#. machine-translated
-msgid "Controls the density (thickness/visibility) of the Altocumulus clouds."
-msgstr "고적운의 밀도(두께/가시성)를 조절합니다."
-
-#. machine-translated
-msgid "Cirrus amount"
-msgstr "권운 양"
-
-#. machine-translated
-msgid "Controls the coverage of the thinner Cirrus clouds."
-msgstr "더 얇은 권운이 하늘을 덮는 정도를 조절합니다."
-
-#. machine-translated
-msgid "Cirrus density"
-msgstr "권운 밀도"
-
-#. machine-translated
-msgid "Controls the density (thickness/visibility) of the Cirrus clouds."
-msgstr "권운의 밀도(두께/가시성)를 조절합니다."
-
-#. machine-translated
-msgid "Drop from loot"
-msgstr "전리품에서 떨어뜨리기"
-
-#. machine-translated
-msgid "An item dragged out of a knocked-out or dead character's inventory onto the ground drops there, as a take from that character: it can be seen as theft, and a body whose meat or parts are dropped is butchered. In the game it goes back to the body."
-msgstr "기절했거나 죽은 캐릭터의 인벤토리에서 땅으로 끌어 놓은 아이템은 그 자리에 떨어지며, 그 캐릭터에게서 가져간 것으로 취급됩니다: 절도로 보일 수 있고, 고기나 부품을 떨어뜨린 몸은 도축됩니다. 게임에서는 몸으로 돌아갑니다."
-
-#. machine-translated
-msgid "Mod: {1}"
-msgstr "모드: {1}"
-
-#. machine-translated
-msgid "Mods: {1}"
-msgstr "모드: {1}"
-
-msgid "SMAA quality"
-msgstr "SMAA 품질"
-
-#. machine-translated
-msgid "Higher finds fainter and longer edges and costs more; Ultra also softens texture detail."
-msgstr "높을수록 더 약하고 긴 가장자리를 찾지만 비용이 늘어납니다. Ultra는 텍스처 디테일도 부드럽게 만듭니다."
-
-#. machine-translated
-msgid "Native"
-msgstr "네이티브"
-
-#. machine-translated
-msgid "Native AA"
-msgstr "네이티브 AA"
-
-#. machine-translated
-msgid "• Full screen at 1920×1080 render resolution, Metal, VSync & frame limit off, HDR off"
-msgstr "• 전체 화면, 렌더 해상도 1920×1080, Metal, VSync 및 프레임 제한 끕, HDR 끕"
-
-#. machine-translated
-msgid "• Chosen quality tier (Meitou look), no upscaler or anti-aliasing"
-msgstr "• 선택한 품질 등급(Meitou 스타일), 업스케일러 및 안티에일리어싱 없음"
-
-#. machine-translated
-msgid "• No ray tracing: Low, Medium and High only"
-msgstr "• 레이 트레이싱 없음: 낮음, 중간, 높음만 가능"
-
-#. machine-translated
-msgid "Character texture quality"
-msgstr "캐릭터 텍스처 품질"
-
-#. machine-translated
-msgid "Terrain texture quality"
-msgstr "지형 텍스처 품질"
-
-#. machine-translated
-msgid "Object & foliage texture quality"
-msgstr "오브젝트 및 식생 텍스처 품질"
-
-#. machine-translated
-msgid "Armour clipping"
-msgstr "방어구 겹침 수정"
-
-#. machine-translated
-msgid "Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is supplied. Applies to newly loaded or re-equipped characters."
-msgstr "여성 캐릭터가 착용한 남성 전용 방어구 메시가 몸을 뚫지 않도록 맞추고, 겹침 메시가 없을 때 긴 코트 아래의 두꺼운 다리 방어구를 안쪽으로 정리합니다. 새로 불러오거나 다시 장착한 캐릭터에 적용됩니다."
-
-#. machine-translated
-msgid "Letterbox"
-msgstr "레터박스"
-
-#. machine-translated
-msgid "Letterbox aspect"
-msgstr "레터박스 화면비"
-
-#. machine-translated
-msgid "black bars"
-msgstr "검은 띠"
-
-#. machine-translated
-msgid "Frame the world between black bars at the chosen picture shape, as a cinema screen, in every camera."
-msgstr "모든 카메라에서 선택한 화면비에 맞춰 영화 스크린처럼 월드를 검은 띠로 감쌉니다."
-
-#. machine-translated
-msgid "the game's picture fills the screen; Meitou can frame the world between black bars at the Letterbox aspect (2.39 to 1, the cinema's widescreen, unless changed), under the interface, in every camera (docs/render-post.md \"Letterbox\")"
-msgstr "게임의 화면은 화면 전체를 채웁니다. Meitou는 레터박스 화면비(바꾸지 않으면 2.39:1, 영화의 와이드스크린)에 맞춰 월드를 검은 띠로 감쌀 수 있으며, 인터페이스 아래에 그려지고 모든 카메라에 적용됩니다(docs/render-post.md \"Letterbox\")"
-
-#. machine-translated
-msgid "Search buildings"
-msgstr "건물 검색"
-
-#. machine-translated
-msgid "Categories"
-msgstr "카테고리"
-
-#. machine-translated
-msgid "Subtypes"
-msgstr "하위 유형"
-
-#. machine-translated
-msgid "I don't have any {1}."
-msgstr "{1}이(가) 없어."
-
-#. machine-translated
-msgid "Builders name missing materials"
-msgstr "건설자가 부족한 자재를 말함"
-
-#. machine-translated
-msgid "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. The game always says it has no building materials, even when it carries Building Materials and the site wants something else."
-msgstr "자재 없이 건설을 지시받은 건설자가 철판 등 어떤 자재가 부족한지 말합니다. 게임에서는 건설 자재를 들고 있고 현장에 다른 것이 필요할 때도 항상 건설 자재가 없다고 말합니다."
-
-#. machine-translated
-msgid "Shots into buildings"
-msgstr "건물 안으로 사격"
-
-#. machine-translated
-msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
-msgstr "포탑과 석궁병은 보이지 않는 다른 건물 안의 대상을 쏘지 않으며, 석궁병은 대신 더 가까이 다가갑니다. 원래 게임에서는 많은 건물의 벽이 바닥 근처의 사격만 막기 때문에 바깥의 포탑이 벽 너머로 실내의 사람을 계속 맞힙니다."
-
-#. machine-translated
-msgid "Freed slaves stay free"
-msgstr "풀어준 노예는 자유로 남음"
-
 #. machine-translated
 msgid "A slave you set free from a cage stops obeying its owner, so it can run off. In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it."
 msgstr "우리에서 풀어준 노예는 더 이상 주인에게 복종하지 않아 달아날 수 있습니다. 게임에서는 계속 복종하며, 농장 노예는 곧장 자기 우리로 돌아가고 우리는 뒤에서 잠깁니다."
-
-#. machine-translated
-msgid "Sleepers stay in bed"
-msgstr "잠든 사람은 침대에 머묾"
-
-#. machine-translated
-msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
-msgstr "잠자리에 든 사람은 위험이 깨우지 않는 한, 게임을 불러온 뒤에도 밤새 잠을 잡니다. 게임에서는 왕좌가 있는 마을 지도자가 한밤중에 일어나 왕좌에 앉고, 불러온 직후에도 바로 일어납니다."
-
-#. machine-translated
-msgid "Reorder research freely"
-msgstr "연구 자유롭게 재정렬"
-
-#. machine-translated
-msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
-msgstr "대기열에 있는 연구가 대기열에 넣지 않은 연구를 필요로 하더라도 대기열의 연구를 끌어서 다른 위치로 옮길 수 있습니다. 연구는 여전히 자신이 필요로 하는 대기열의 연구보다 앞으로 갈 수 없습니다. 게임에서는 이런 대기열을 전혀 재정렬할 수 없습니다."
-
-#. machine-translated
-msgid "Base game, changed by: {1}"
-msgstr "기본 게임, 변경한 모드: {1}"
-
-#. machine-translated
-msgid "Mod: {1}, changed by: {2}"
-msgstr "모드: {1}, 변경한 모드: {2}"
-
-#. machine-translated
-msgid "Builders fetch all they need"
-msgstr "건설자가 필요한 만큼 모두 가져옴"
-
-#. machine-translated
-msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
-msgstr "창고에서 자재를 가져오는 건설자는 건물에 아직 필요한 양 중 들 수 있는 만큼 모두 가져가 한 번에 넘겨줍니다. 게임에서는 한 번에 두 개씩만 가져가므로 철판이나 작물 두 개마다 창고를 오갑니다."
-
-#. machine-translated
-msgid "Building window above the information panel"
-msgstr "건물 창을 정보 패널 위에 표시"
-
-#. machine-translated
-msgid "A building's window opens above the information panel while the panel is extended, and moves with it, so it does not cover the building's buttons such as Upgrade. The game always places it above the collapsed panel."
-msgstr "정보 패널이 펼쳐져 있으면 건물 창이 그 위에 열리고 패널을 따라 움직여 업그레이드 같은 건물 버튼을 가리지 않습니다. 게임에서는 항상 접힌 패널 위에 놓입니다."
-
-#. machine-translated
-msgid "One storage window at a time"
-msgstr "저장고 창은 한 번에 하나"
-
-#. machine-translated
-msgid "Selecting a building while a storage or container is open beside a character's inventory closes them and shows the selected building's window alone. The game opens the selected building's window as well, so two storage windows show at once."
-msgstr "캐릭터의 인벤토리 옆에 저장고나 컨테이너가 열려 있을 때 건물을 선택하면 그것들을 닫고 선택한 건물의 창만 표시합니다. 게임에서는 선택한 건물의 창도 함께 열려 저장고 창 두 개가 동시에 표시됩니다."
-
-#. machine-translated
-msgid "Graphics card"
-msgstr "그래픽 카드"
-
-#. machine-translated
-msgid "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU."
-msgstr "게임이 그리는 데 쓰는 그래픽 카드입니다. 자동: 가장 빠른 종류를 고르며, 프로세서에 내장된 것보다 전용 카드를 먼저 쓰고, CPU는 쓰지 않습니다."
-
-#. machine-translated
-msgid "Meitou is drawing on your CPU ({1}), not your graphics card, so it runs very slowly. Install or update the graphics card's driver, or choose the card under Settings, Display, Graphics card."
-msgstr "Meitou가 그래픽 카드가 아닌 CPU({1})로 그리고 있어 매우 느립니다. 그래픽 카드 드라이버를 설치하거나 업데이트하거나, 설정 > 디스플레이 > 그래픽 카드에서 카드를 고르세요."
-
-#. machine-translated
-msgid "{1} deleted; the look is Faithful."
-msgstr "{1} 삭제됨. 룩은 원작입니다."
-
-#. machine-translated
-msgid "Delete {1}? Its file goes; the look goes back to {2}."
-msgstr "{1}을(를) 삭제할까요? 파일이 지워지고 룩은 {2}(으)로 돌아갑니다."
-
-#. machine-translated
-msgid "The game as it ships, or Meitou; either with a look preset."
-msgstr "출시된 그대로의 게임, 또는 Meitou. 어느 쪽이든 룩 프리셋을 적용할 수 있습니다."
-
-#. machine-translated
-msgid "Meitou look: {1}."
-msgstr "Meitou 룩: {1}."
-
-#. machine-translated
-msgid "Faithful look: {1}."
-msgstr "원작 룩: {1}."
-
-#. machine-translated
-msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
-msgstr "현재 룩: {1}{2}. 설정하지 않은 항목은 출시된 게임 그대로 유지됩니다."
-
-#. machine-translated
-msgid "Your look as it is now: {1}{2}. What it does not set keeps following Meitou."
-msgstr "현재 룩: {1}{2}. 설정하지 않은 항목은 계속 Meitou를 따릅니다."
-
-#. machine-translated
-msgid "Stress base"
-msgstr "스트레스 기지"
-
-#. machine-translated
-msgid "Camera and simulation on a large base"
-msgstr "대규모 기지에서의 카메라와 시뮬레이션"
-
-#. machine-translated
-msgid "Stress base: camera and simulation on a large base"
-msgstr "스트레스 기지: 대규모 기지에서의 카메라와 시뮬레이션"
-
-#. machine-translated
-msgid "Builders keep what they fetch"
-msgstr "건축가가 가져온 자재를 지킴"
-
-#. machine-translated
-msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
-msgstr "건축가는 다른 누군가가 마지막 자재를 가져왔더라도 건축을 돕는 동안 가져온 자재를 지니고 있으며, 건물이 완성되면 운반 작업이 그것을 치웁니다. 자재를 넣을 공간이 없는 건축가는 \"아이템 버리기\"가 켜져 있으면 먼저 자원을 창고에 가져다 둡니다. 이것이 없으면 건축 작업보다 위의 운반 작업이 자재를 드는 순간 계속 도로 넣고, 인벤토리가 가득 찬 건축가는 공간이 생길 때까지 다른 작업을 합니다."
-
-#. machine-translated
-msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
-msgstr "비디오 메모리가 부족합니다. 설정에서 텍스처 품질이나 그리기 거리를 낮추세요."
-
-#. machine-translated
-msgid "Low video memory warning"
-msgstr "비디오 메모리 부족 경고"
-
-#. machine-translated
-msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
-msgstr "비디오 메모리가 부족할 때 왼쪽 위에 표시되는 경고입니다. 끄면 게임은 여전히 맞추기 위해 그리기 거리를 낮추지만 알려 주지 않습니다."
-
-#. machine-translated
-msgid "Carried squad mates are put down"
-msgstr "업힌 분대원 내려놓기"
-
-#. machine-translated
-msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
-msgstr "같은 분대의 일원을 업고 있는 캐릭터는 그 일원이 의식을 되찾고 걸을 수 있게 되면 내려놓습니다. 게임에서는 대부분의 분대가 내려놓지 않아서, 지휘관이 어깨 위에서 깨어난 습격대는 공격하지 않고 기지 밖에서 계속 기다립니다."
-
-#. machine-translated
-msgid "Dying only while bleeding"
-msgstr "출혈 중일 때만 '죽어감'"
-
-#. machine-translated
-msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
-msgstr "팔다리를 잃고 혈액이 0 아래로 떨어져 기절한 캐릭터는 아직 출혈 중일 때만 '죽어감'으로 표시됩니다. 출혈이 멈추면 혈액이 저절로 회복되므로 대신 기절 시간을 표시합니다. 게임에서는 혈액이 다시 0을 넘을 때까지 '죽어감'으로 표시됩니다."
-
-#. machine-translated
-msgid "Animals eat severed limbs"
-msgstr "동물이 잘린 팔다리를 먹음"
-
-#. machine-translated
-msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
-msgstr "배고픈 동물은 다른 음식이 없을 때 근처에 떨어진 잘린 팔다리를 날고기처럼 먹습니다. 게임에서는 본독과 본야드 울프만 팔다리를 줍고, 다른 동물은 그대로 둡니다."
-
-#. machine-translated
-msgid "Downloaded {1}"
-msgstr "다운로드: {1}"
-
-#. machine-translated
-msgid "Last changed {1}"
-msgstr "마지막 변경: {1}"
-
-#. machine-translated
-msgid "Updated on the workshop {1}"
-msgstr "창작마당 업데이트: {1}"
-
-#. machine-translated
-msgid "Output device"
-msgstr "출력 장치"
-
-#. machine-translated
-msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
-msgstr "소리가 재생되는 스피커 또는 헤드폰입니다. 자동: 시스템의 기본 출력이며, 바뀌면 따라갑니다."
-
-#. machine-translated
-msgid "Keep each mod and its port both enabled."
-msgstr "각 모드와 그 이식판을 모두 활성화해 두세요."
-
-#. machine-translated
-msgid "Its Meitou port {1} is disabled: enable both"
-msgstr "Meitou 이식판 {1}이(가) 비활성화되어 있습니다: 둘 다 활성화하세요"
-
-#. machine-translated
-msgid "Meitou port of {1}, which is disabled: enable both"
-msgstr "{1}의 Meitou 이식판이지만 {1}이(가) 비활성화되어 있습니다: 둘 다 활성화하세요"
-
-#. machine-translated
-msgid "Get missing ports"
-msgstr "없는 이식판 받기"
-
-#. machine-translated
-msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
-msgstr "목록에서 이식판이 없는 모든 RE_Kenshi 모드의 Meitou 이식판을 구독하거나 해당 페이지를 엽니다"
-
-#. machine-translated
-msgid "Meitou's settings, saves and caches: {1}"
-msgstr "Meitou 설정, 저장 파일, 캐시: {1}"
-
-#. machine-translated
-msgid "Close the game first."
-msgstr "먼저 게임을 닫으세요."
-
-#. machine-translated
-msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
-msgstr "Meitou의 설정, 저장 파일, 캐시, 설치된 버전을 {1}에서 {2}(으)로 옮길까요? 그대로 두면 지금 위치에 남고, 새 폴더는 이미 들어 있는 것만으로 시작합니다."
-
-#. machine-translated
-msgid "Move, delete caches ({1})"
-msgstr "옮기고 캐시 삭제 ({1})"
-
-#. machine-translated
-msgid "Moving Meitou's data…"
-msgstr "Meitou 데이터를 옮기는 중…"
-
-#. machine-translated
-msgid "Could not move Meitou's data to {1}: {2}"
-msgstr "Meitou 데이터를 {1}(으)로 옮길 수 없습니다: {2}"
-
-#. machine-translated
-msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
-msgstr "Meitou는 설정, 저장 파일, 캐시를 {2} 대신 설치 폴더 {1}에 둘 수 있습니다. 그곳으로 옮길까요?"
-
-#. machine-translated
-msgid "Later"
-msgstr "나중에"
-
-#. machine-translated
-msgid "Moved to {1}; some files stayed in {2}: {3}"
-msgstr "{1}(으)로 옮겼습니다. 일부 파일은 {2}에 남아 있습니다: {3}"
-
-#. machine-translated
-msgid "Builders finish free upgrades"
-msgstr "건설자가 무료 업그레이드를 완료"
-
-#. machine-translated
-msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
-msgstr "건물에 이미 있는 것보다 더 많은 자재가 필요 없는 업그레이드(예: Hybrid Stone Mine II)를 건설자가 완료합니다. 게임에서는 이런 업그레이드가 오지 않는 자재를 기다리기 때문에 미완성으로 남습니다."
-
-msgid "Resolution"
-msgstr "해상도"
-
-#. machine-translated
-msgid "Exclusive"
-msgstr "전용"
-
-#. machine-translated
-msgid "Exclusive full screen"
-msgstr "전용 전체 화면"
-
-#. machine-translated
-msgid "{1} x {2}"
-msgstr "{1} x {2}"
-
-#. machine-translated
-msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
-msgstr "테두리 없음은 모니터 고유 해상도로 화면을 채우고 다른 창으로 즉시 전환됩니다. 전용은 모니터를 아래 해상도로 바꿉니다. 테두리 없음이 제대로 동작하지 않을 때 사용하세요."
-
-#. machine-translated
-msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
-msgstr "창의 크기, 그리고 전용 전체 화면에서의 모니터 모드. 자동: 최대화된 창, 모니터 고유 모드."
-
-#. machine-translated
-msgid "Fill the monitor with the game."
-msgstr "게임으로 모니터를 채웁니다."
-
-#. machine-translated
-msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
-msgstr "테두리 없는 창 대신 모니터를 게임 자체 해상도(게임 내 디스플레이 설정)로 바꿉니다. 테두리 없음이 제대로 동작하지 않을 때 사용하세요."
-
-#. machine-translated
-msgid "{1}yd"
-msgstr "{1}야드"
-
-#. machine-translated
-msgid "{1,num} yd"
-msgstr "{1,num} 야드"
-
-#. machine-translated
-msgid "{1}ft/s"
-msgstr "{1}피트/초"
-
-msgid "Animal bodyguards keep following"
-msgstr "경호하는 동물이 계속 따라감"
-
-msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
-msgstr "누군가를 경호하도록 한 동물은 작업을 꺼도 사람처럼 계속 따라갑니다. 게임에서는 작업을 다시 켤 때까지 따라가지 않습니다."
-
-msgid "Talk past ambient speech"
-msgstr "주변 대사 중에도 대화하기"
-
-msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
-msgstr "주변 인물이 상대에게 대사를 말하고 있는 동안에도 말을 걸 수 있습니다. 게임에서는 말하는 사람이 끝낼 때까지 대화를 클릭해도 아무 일도 일어나지 않습니다."
-
-msgid "Steady slave hunger"
-msgstr "노예 배고픔 수치 안정화"
-
-msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
-msgstr "배고픔 100의 노예나 200의 죄수처럼 게임이 자동으로 먹이를 주는 캐릭터가 매 틱마다 기준 아래로 살짝 떨어졌다가 되돌아오는 대신 그 수치를 유지합니다. 게임에서는 노예의 상태가 굶주림과 배고픔 또는 부상 사이에서 깜빡입니다."
-
-msgid "Formation drag"
-msgstr "대형 드래그"
-
-msgid "Advanced squad formations"
-msgstr "분대별 대형"
-
-msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
-msgstr "캐릭터를 두 명 이상 선택한 채 트인 땅에서 오른쪽 마우스 버튼을 누르고 끌면, 그린 선을 따라 늘어서고, 길게 끌수록 간격이 넓어지며, 도착하면 앞쪽을 향합니다. 놓기 전에 왼쪽 클릭하면 취소됩니다. 각 분대는 리더를 따라가는 동안에도 그 간격을 유지하며, 불러온 뒤에도 유지됩니다. 그냥 오른쪽 클릭은 게임처럼 이동입니다."
-
-msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
-msgstr "분대 탭의 각 분대 칸에 대형 선택(횡대, 방진, 원진, 쐐기, 종대)과 리더를 혼자 앞에 세우는 체크 상자가 생기며, 그 분대를 끌 때와 리더를 따라갈 때 쓰입니다. AI 탭에서 모든 분대에 정하는 대형 대신입니다. 대형 드래그가 필요합니다. 끄면 모든 분대가 횡대로 끌립니다."
-
-msgid "FORMATION: {1}"
-msgstr "대형: {1}"
-
-msgid "LINE"
-msgstr "횡대"
-
-msgid "BOX"
-msgstr "방진"
-
-msgid "CIRCLE"
-msgstr "원진"
-
-msgid "WEDGE"
-msgstr "쐐기"
-
-msgid "COLUMN"
-msgstr "종대"
-
-msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
-msgstr "이 분대를 오른쪽 드래그할 때와 리더를 따라갈 때의 대형입니다. 클릭해서 고릅니다."
-
-msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
-msgstr "리더 앞장: 분대가 리더를 따라갈 때 리더가 혼자 앞서 걷고 대형은 그 뒤를 따라갑니다."
 
 msgid "Enter host:port to sign in or register."
 msgstr "로그인하거나 가입하려면 호스트:포트를 입력하세요."

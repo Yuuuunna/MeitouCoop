@@ -2083,6 +2083,8 @@ msgstr "每日构建每天用最新代码生成两次，而且未经过测试。
 msgid "No"
 msgstr "否"
 
+# ---- the launcher's texts built at run time, its tooltips and the 1.5.0 page ----
+
 msgid "latest nightly"
 msgstr "最新的每日构建"
 
@@ -2854,6 +2856,8 @@ msgstr "{1}因{3}被{2}悬赏：赏金{4}开币"
 msgid "{1} has been caught committing {2}!"
 msgstr "{1}被抓住正在{2}！"
 
+# ---- the launcher's 1.6.0 texts: Continue, mods from a save, code mods, the update rows ----
+
 msgid "Continue"
 msgstr "继续"
 
@@ -2971,6 +2975,8 @@ msgstr "Vulkan（MoltenVK）"
 msgid "How to get Kenshi on this Mac"
 msgstr "如何在这台 Mac 上获取 Kenshi"
 
+# ---- the status lines the launcher writes while it reads and moves the versions ----
+
 msgid "Wait for the download to finish first."
 msgstr "请先等下载完成。"
 
@@ -2979,6 +2985,8 @@ msgstr "正在移动已安装的版本…"
 
 msgid "Choose a full path for the install folder."
 msgstr "请为安装目录选择完整路径。"
+
+# ---- render scale modes, and launcher status lines that had no entry ----
 
 msgid "Ultra performance"
 msgstr "超级性能"
@@ -3018,6 +3026,8 @@ msgstr "启动参数中包含 --benchmark-baseline：只要它生效，游戏就
 
 msgid "The Vulkan loader is already installed. Select Vulkan to use it."
 msgstr "Vulkan 加载器已安装。选择 Vulkan 即可使用。"
+
+# ---- messages the code builds at run time (saves, crime, arrests, locks, trade): {1} holes, the game's terms and spacing ----
 
 msgid "Saved"
 msgstr "已保存"
@@ -3110,6 +3120,8 @@ msgstr "勾选搜索显示的所有模组"
 
 msgid "Untick every mod the search shows"
 msgstr "取消勾选搜索显示的所有模组"
+
+# Added by the first full pass (machine-translated, awaiting review by a native speaker).
 
 msgid "(started with Play), and a change here creates it. Until then the game uses its defaults."
 msgstr "（点击“开始游戏”时创建），在此处更改也会创建它。在此之前游戏使用默认值。"
@@ -3776,6 +3788,24 @@ msgstr "刀刃、护甲、衣物"
 
 msgid "Gear sway"
 msgstr "装备摆动"
+
+msgid "Big head mode"
+msgstr "大头模式"
+
+msgid "big heads"
+msgstr "大头"
+
+msgid "classic arcade big-head mode: enlarges every character's head (humans, custom races and animals), along with jaws, hair, beards, helmets and head-attached gear, around the neck-head joint (drawing only; off by default)"
+msgstr "经典街机大头模式：以颈部关节为中心放大所有角色（人类、自定义种族与动物）的头部，包括下巴、头发、胡须、头盔及头部挂件（仅视觉效果；默认关闭）"
+
+msgid "Bobblehead wobble"
+msgstr "摇头公仔晃动"
+
+msgid "spring wobble"
+msgstr "弹簧晃动"
+
+msgid "optional spring-damper wobble for Big head mode: heads bobble in response to movement, turns and combat, stepped in game time and paused cleanly with the game (drawing only; off by default)"
+msgstr "大头模式的可选弹簧阻尼晃动：头部会随移动、转身与战斗晃动，按游戏时间步进并在暂停时自然静止（仅视觉效果；默认关闭）"
 
 msgid "Soft grazing sun"
 msgstr "柔和掠射阳光"
@@ -5125,17 +5155,8 @@ msgstr "可以收获"
 msgid "Idle"
 msgstr "闲置"
 
-msgid "Output:"
-msgstr "产出："
-
-msgid "Charge:"
-msgstr "电量："
-
 msgid "Low power"
 msgstr "电力不足"
-
-msgid "This machine is switched Off"
-msgstr "此机器已关闭"
 
 msgid "Time:"
 msgstr "时间："
@@ -5624,8 +5645,8 @@ msgstr "游戏的范围"
 msgid "follows the shade"
 msgstr "随阴影调整"
 
-msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.7 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
-msgstr "游戏的曝光只会随画面亮度降到白天的最小值，因此正午时峡谷或悬崖阴影中的街道仍然很暗；Meitou 让它在白天降到游戏白天与夜晚最小值的中间（深阴影中最多亮 1.7 倍）；夜晚、开阔的晴天景色和室内保持不变 (docs/render-post.md \"Adaptive exposure\")"
+msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.2 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
+msgstr "游戏的曝光只会随画面亮度降到白天的最小值，因此正午时峡谷或悬崖阴影中的街道仍然很暗；Meitou 让它在白天降到游戏白天与夜晚最小值的中间（深阴影中最多亮 1.2 倍）；夜晚、开阔的晴天景色和室内保持不变 (docs/render-post.md \"Adaptive exposure\")"
 
 msgid "Brighten the picture in deep shade by day, such as a canyon at noon; nights and sunny views stay as they are."
 msgstr "白天在深阴影中（如正午的峡谷）提亮画面；夜晚和晴天景色保持不变。"
@@ -6454,9 +6475,6 @@ msgid "Submitted {1} sessions."
 msgstr "已提交 {1} 组结果。"
 
 #. machine-translated
-msgid "Apply to server"
-msgstr "应用到服务器"
-
 msgid "Submission failed."
 msgstr "提交失败。"
 
@@ -6624,9 +6642,1399 @@ msgstr "优先"
 msgid "Important"
 msgstr "重要"
 
+msgid "Take off Shackles"
+msgstr "取下镣铐"
+
 #. machine-translated
+msgid "High Altitude Clouds"
+msgstr "高空云"
+
+#. machine-translated
+msgid "altocumulus and cirrus"
+msgstr "高积云与卷云"
+
+#. machine-translated
+msgid "the game's sky has only its one low cloud layer; Meitou can add altocumulus 10 km up and faint cirrus 26 km up that drift and change shape over time, bend down to a real horizon, glow at sunset after the land is dark and hide the stars at night; the lower clouds pass in front of them (Vulkan; docs/render-clouds.md \"High clouds\")"
+msgstr "游戏的天空只有一层低云;Meitou 可以在 10 公里高处加入高积云,并在 26 公里高处加入淡淡的卷云,它们会飘动并随时间改变形状,向真实的地平线弯下,在地面变暗后仍在日落时发光,并在夜晚遮住星星;较低的云会从它们前方经过(Vulkan;docs/render-clouds.md \"High clouds\")"
+
+#. machine-translated
+msgid "Adds high altitude clouds to the skybox. From ImpulseSpecifix's Dynamic Skies."
+msgstr "为天空盒添加高空云。来自 ImpulseSpecifix 的 Dynamic Skies。"
+
+#. machine-translated
+msgid "Altocumulus amount"
+msgstr "高积云数量"
+
+#. machine-translated
+msgid "Controls the coverage of the thicker Altocumulus clouds."
+msgstr "控制较厚的高积云的覆盖范围。"
+
+#. machine-translated
+msgid "Altocumulus density"
+msgstr "高积云密度"
+
+#. machine-translated
+msgid "Controls the density (thickness/visibility) of the Altocumulus clouds."
+msgstr "控制高积云的密度（厚度/可见度）。"
+
+#. machine-translated
+msgid "Cirrus amount"
+msgstr "卷云数量"
+
+#. machine-translated
+msgid "Controls the coverage of the thinner Cirrus clouds."
+msgstr "控制较薄的卷云的覆盖范围。"
+
+#. machine-translated
+msgid "Cirrus density"
+msgstr "卷云密度"
+
+#. machine-translated
+msgid "Controls the density (thickness/visibility) of the Cirrus clouds."
+msgstr "控制卷云的密度（厚度/可见度）。"
+
+#. machine-translated
+msgid "Drop from loot"
+msgstr "从战利品丢弃"
+
+#. machine-translated
+msgid "An item dragged out of a knocked-out or dead character's inventory onto the ground drops there, as a take from that character: it can be seen as theft, and a body whose meat or parts are dropped is butchered. In the game it goes back to the body."
+msgstr "从昏迷或死亡角色的物品栏拖到地上的物品会落在那里，视为从该角色处拿取：可能被视为偷窃，被丢下肉或部件的尸体会被屠宰。原版游戏中物品会回到尸体上。"
+
+#. machine-translated
+msgid "Mod: {1}"
+msgstr "模组：{1}"
+
+#. machine-translated
+msgid "Mods: {1}"
+msgstr "模组：{1}"
+
+msgid "SMAA quality"
+msgstr "SMAA 质量"
+
+#. machine-translated
+msgid "Higher finds fainter and longer edges and costs more; Ultra also softens texture detail."
+msgstr "越高能找到越弱、越长的边缘，开销也越大；Ultra 还会柔化纹理细节。"
+
+#. machine-translated
+msgid "Native"
+msgstr "原生"
+
+#. machine-translated
+msgid "Native AA"
+msgstr "原生抗锯齿"
+
+#. machine-translated
+msgid "• Full screen at 1920×1080 render resolution, Metal, VSync & frame limit off, HDR off"
+msgstr "• 全屏，渲染分辨率 1920×1080，Metal，关闭垂直同步与帧率上限，关闭 HDR"
+
+#. machine-translated
+msgid "• Chosen quality tier (Meitou look), no upscaler or anti-aliasing"
+msgstr "• 所选画质档位（Meitou 风格），不使用超分和抗锯齿"
+
+#. machine-translated
+msgid "• No ray tracing: Low, Medium and High only"
+msgstr "• 无光线追踪：仅限低、中、高档位"
+
+#. machine-translated
+msgid "Character texture quality"
+msgstr "角色贴图质量"
+
+#. machine-translated
+msgid "Terrain texture quality"
+msgstr "地形贴图质量"
+
+#. machine-translated
+msgid "Object & foliage texture quality"
+msgstr "物体与植被贴图质量"
+
+#. machine-translated
+msgid "Armour clipping"
+msgstr "护甲穿模修复"
+
+#. machine-translated
+msgid "Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is supplied. Applies to newly loaded or re-equipped characters."
+msgstr "调整女性角色穿戴的仅男性护甲网格以避免与身体穿模，并在未提供重叠网格时将长外套下的厚重腿甲向内收拢。适用于新加载或重新装备的角色。"
+
+#. machine-translated
+msgid "Letterbox"
+msgstr "黑边遮幅"
+
+#. machine-translated
+msgid "Letterbox aspect"
+msgstr "黑边画面比例"
+
+#. machine-translated
+msgid "black bars"
+msgstr "黑边"
+
+#. machine-translated
+msgid "Frame the world between black bars at the chosen picture shape, as a cinema screen, in every camera."
+msgstr "按所选画面比例用黑边框住世界画面，如同电影银幕，在所有镜头中。"
+
+#. machine-translated
+msgid "the game's picture fills the screen; Meitou can frame the world between black bars at the Letterbox aspect (2.39 to 1, the cinema's widescreen, unless changed), under the interface, in every camera (docs/render-post.md \"Letterbox\")"
+msgstr "原版游戏的画面铺满屏幕；Meitou 可以按黑边画面比例（默认 2.39:1，电影宽银幕）用黑边框住世界画面，绘制在界面之下，适用于所有相机（docs/render-post.md \"Letterbox\"）"
+
+#. machine-translated
+msgid "Search buildings"
+msgstr "搜索建筑"
+
+#. machine-translated
+msgid "Categories"
+msgstr "类别"
+
+#. machine-translated
+msgid "Subtypes"
+msgstr "子类型"
+
+#. machine-translated
+msgid "I don't have any {1}."
+msgstr "我没有{1}。"
+
+#. machine-translated
+msgid "Builders name missing materials"
+msgstr "建造者说出缺少的材料"
+
+#. machine-translated
+msgid "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. The game always says it has no building materials, even when it carries Building Materials and the site wants something else."
+msgstr "被命令建造却没有材料的建造者会说出缺少哪些材料，例如铁板。游戏中他总是说自己没有建筑材料，即使他带着建筑材料而工地需要的是别的东西。"
+
+#. machine-translated
+msgid "Shots into buildings"
+msgstr "射击建筑内目标"
+
+#. machine-translated
+msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
+msgstr "炮塔和弩手不会射击位于另一座建筑内且自己看不见的人；弩手会改为靠近。原版游戏中许多建筑的墙壁只在靠近地面处挡住射击，因此外面的炮塔会持续隔墙击中室内的人。"
+
+#. machine-translated
+msgid "Freed slaves stay free"
+msgstr "被释放的奴隶保持自由"
+
+msgid "A slave you set free from a cage stops obeying its owner and is marked an escaped slave, so it can run off. In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it."
+msgstr "你从笼子里释放的奴隶不再服从主人，并被标记为逃跑的奴隶，因此可以逃走。在游戏中它仍会服从，农场奴隶会径直走回笼子，笼子随即在它身后锁上。"
+
+#. machine-translated
+msgid "Sleepers stay in bed"
+msgstr "睡觉者留在床上"
+
+#. machine-translated
+msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
+msgstr "上床睡觉的人会一觉睡到天亮，读取存档后也是如此，除非有危险把他们吵醒。在游戏中，拥有王座的城镇首领会在半夜起床去坐王座，读档后也会立刻起床。"
+
+#. machine-translated
+msgid "Reorder research freely"
+msgstr "自由调整研究顺序"
+
+#. machine-translated
+msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
+msgstr "即使队列中的某项研究需要你未加入队列的研究，你也可以将队列中的研究拖到新位置。研究仍然不能移到它所需的、已在队列中的研究之前。在游戏中，这样的队列完全无法调整顺序。"
+
+#. machine-translated
+msgid "Base game, changed by: {1}"
+msgstr "原版游戏，修改者：{1}"
+
+#. machine-translated
+msgid "Mod: {1}, changed by: {2}"
+msgstr "模组：{1}，修改者：{2}"
+
+#. machine-translated
+msgid "Builders fetch all they need"
+msgstr "建造者取足所需材料"
+
+#. machine-translated
+msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
+msgstr "从仓库取材料的建造者会拿走建筑仍需要的、且自己装得下的全部材料，并一次性交付。游戏中一次只拿两个，因此每两块铁板或作物都要在仓库之间来回跑一趟。"
+
+#. machine-translated
+msgid "Building window above the information panel"
+msgstr "建筑窗口位于信息面板上方"
+
+#. machine-translated
+msgid "A building's window opens above the information panel while the panel is extended, and moves with it, so it does not cover the building's buttons such as Upgrade. The game always places it above the collapsed panel."
+msgstr "信息面板展开时，建筑的窗口在其上方打开并随之移动，不会遮住建筑的按钮（如升级）。游戏中它总是放在收起的面板上方。"
+
+#. machine-translated
+msgid "One storage window at a time"
+msgstr "一次只开一个储存窗口"
+
+#. machine-translated
+msgid "Selecting a building while a storage or container is open beside a character's inventory closes them and shows the selected building's window alone. The game opens the selected building's window as well, so two storage windows show at once."
+msgstr "在角色物品栏旁打开着储存或容器时选择一座建筑，会将它们关闭，只显示所选建筑的窗口。游戏中所选建筑的窗口会一并打开，因此同时出现两个储存窗口。"
+
+#. machine-translated
+msgid "Graphics card"
+msgstr "显卡"
+
+#. machine-translated
+msgid "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU."
+msgstr "游戏用来绘制的显卡。自动：选择可用的最快类型，独立显卡优先于处理器内置显卡，绝不使用 CPU。"
+
+#. machine-translated
+msgid "Meitou is drawing on your CPU ({1}), not your graphics card, so it runs very slowly. Install or update the graphics card's driver, or choose the card under Settings, Display, Graphics card."
+msgstr "Meitou 正在用 CPU（{1}）而不是显卡绘制，因此运行非常缓慢。请安装或更新显卡驱动，或在 设置 > 显示 > 显卡 中选择显卡。"
+
+#. machine-translated
+msgid "{1} deleted; the look is Faithful."
+msgstr "{1} 已删除；外观回到原版。"
+
+#. machine-translated
+msgid "Delete {1}? Its file goes; the look goes back to {2}."
+msgstr "删除 {1}？其文件将被删除；外观回到 {2}。"
+
+#. machine-translated
+msgid "The game as it ships, or Meitou; either with a look preset."
+msgstr "按原版游戏的样子，或 Meitou；两者都可用外观预设。"
+
+#. machine-translated
+msgid "Meitou look: {1}."
+msgstr "Meitou 外观：{1}。"
+
+#. machine-translated
+msgid "Faithful look: {1}."
+msgstr "原版外观：{1}。"
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
+msgstr "你当前的外观：{1}{2}。它未设置的部分保持游戏原样。"
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set keeps following Meitou."
+msgstr "你当前的外观：{1}{2}。它未设置的部分继续跟随 Meitou。"
+
+#. machine-translated
+msgid "Stress base"
+msgstr "压力测试基地"
+
+#. machine-translated
+msgid "Camera and simulation on a large base"
+msgstr "大型基地中的镜头与模拟"
+
+#. machine-translated
+msgid "Stress base: camera and simulation on a large base"
+msgstr "压力测试基地：大型基地中的镜头与模拟"
+
+#. machine-translated
+msgid "Builders keep what they fetch"
+msgstr "建造者保留取来的材料"
+
+#. machine-translated
+msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
+msgstr "建造者在帮忙建造时会一直带着取来的材料，即使最后的材料已由别人送到；建筑完工后，运送工作再把它们收好。没有空间装材料的建造者，若开启了“丢弃物品”，会先把资源送到仓库。否则，排在建造之前的运送工作会在建造者一拿起材料时就一次又一次把它们放回，背包已满的建造者则会去做其他工作，直到腾出空间。"
+
+#. machine-translated
+msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
+msgstr "显存即将不足。请在设置中降低贴图质量或绘制距离。"
+
+#. machine-translated
+msgid "Low video memory warning"
+msgstr "显存不足警告"
+
+#. machine-translated
+msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
+msgstr "显存即将不足时左上角显示的警告。关闭后，游戏仍会降低绘制距离以适应显存，但不再提示。"
+
+#. machine-translated
+msgid "Carried squad mates are put down"
+msgstr "放下被扛着的队友"
+
+#. machine-translated
+msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
+msgstr "扛着本小队成员的角色，会在对方恢复意识且能够行走后将其放下。游戏中大多数小队从不这样做，因此首领在肩上醒来的袭击队伍会一直等在你的基地外，始终不发起进攻。"
+
+#. machine-translated
+msgid "Kidnappers are fought"
+msgstr "与绑架者战斗"
+
+#. machine-translated
+msgid "Your characters fight raiders or slavers carrying one of your knocked-out characters away, once they see them. In the game nobody reacts, so a raider can walk into your base and carry off a wounded character in front of everyone."
+msgstr "你的角色一旦看到劫掠者或奴隶贩子扛走你昏迷的角色，就会与之战斗。原版游戏中没有人会反应，劫掠者可以走进你的基地，当着所有人的面扛走受伤的角色。"
+
+#. machine-translated
+msgid "Followers fight back"
+msgstr "跟随者会还手"
+
+#. machine-translated
+msgid "A character told to follow someone stops following and fights back when it is attacked itself. In the game it keeps following and takes the hits until the one it follows is attacked."
+msgstr "被命令跟随他人的角色在自己遭到攻击时会停止跟随并还手。原版游戏中，它会继续跟随并挨打，直到被跟随的人遭到攻击。"
+
+#. machine-translated
+msgid "Dying only while bleeding"
+msgstr "仅在流血时显示“垂死”"
+
+#. machine-translated
+msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
+msgstr "失去肢体、血量低于零而昏迷的角色只在仍在流血时显示“垂死”。流血停止后血量会自行恢复，因此标题改为显示昏迷时间。游戏会一直显示“垂死”，直到血量回到零以上。"
+
+#. machine-translated
+msgid "Animals eat severed limbs"
+msgstr "动物吃断肢"
+
+#. machine-translated
+msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
+msgstr "没有其他食物时，你饥饿的动物会像吃生肉一样吃掉附近地上的断肢。在游戏中只有骨犬和骨场狼会捡起断肢，你的其他动物会把它们留在原地。"
+
+#. machine-translated
+msgid "Downloaded {1}"
+msgstr "下载于 {1}"
+
+#. machine-translated
+msgid "Last changed {1}"
+msgstr "最后更改于 {1}"
+
+#. machine-translated
+msgid "Updated on the workshop {1}"
+msgstr "创意工坊更新于 {1}"
+
+#. machine-translated
+msgid "Output device"
+msgstr "输出设备"
+
+#. machine-translated
+msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
+msgstr "播放声音的扬声器或耳机。自动：系统的默认输出，变化时随之切换。"
+
+#. machine-translated
+msgid "Keep each mod and its port both enabled."
+msgstr "请同时启用每个模组及其移植版。"
+
+#. machine-translated
+msgid "Its Meitou port {1} is disabled: enable both"
+msgstr "其 Meitou 移植版 {1} 已禁用：请同时启用两者"
+
+#. machine-translated
+msgid "Meitou port of {1}, which is disabled: enable both"
+msgstr "{1} 的 Meitou 移植版，但 {1} 已禁用：请同时启用两者"
+
+#. machine-translated
+msgid "Get missing ports"
+msgstr "获取缺少的移植版"
+
+#. machine-translated
+msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
+msgstr "订阅列表中每个缺少移植版的 RE_Kenshi 模组的 Meitou 移植版，或打开它们的页面"
+
+#. machine-translated
+msgid "Meitou's settings, saves and caches: {1}"
+msgstr "Meitou 的设置、存档与缓存：{1}"
+
+#. machine-translated
+msgid "Close the game first."
+msgstr "请先关闭游戏。"
+
+#. machine-translated
+msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
+msgstr "把 Meitou 的设置、存档、缓存和已安装的版本从 {1} 移动到 {2}？保留的话它们留在原处，新文件夹只有它已有的内容。"
+
+#. machine-translated
+msgid "Move, delete caches ({1})"
+msgstr "移动并删除缓存（{1}）"
+
+#. machine-translated
+msgid "Moving Meitou's data…"
+msgstr "正在移动 Meitou 的数据…"
+
+#. machine-translated
+msgid "Could not move Meitou's data to {1}: {2}"
+msgstr "无法把 Meitou 的数据移动到 {1}：{2}"
+
+#. machine-translated
+msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
+msgstr "Meitou 可以把设置、存档和缓存放在安装文件夹 {1}，而不是 {2}。要移动过去吗？"
+
+#. machine-translated
+msgid "Later"
+msgstr "稍后"
+
+#. machine-translated
+msgid "Moved to {1}; some files stayed in {2}: {3}"
+msgstr "已移动到 {1}；部分文件留在 {2}：{3}"
+
+#. machine-translated
+msgid "Builders finish free upgrades"
+msgstr "建造者完成无需额外材料的升级"
+
+#. machine-translated
+msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
+msgstr "建造者会完成所需材料不超过建筑已有材料的升级，例如 Hybrid Stone Mine II。在游戏中，这种升级会一直等待永远不会到来的材料，因此始终无法完工。"
+
+msgid "Resolution"
+msgstr "分辨率"
+
+#. machine-translated
+msgid "Exclusive"
+msgstr "独占"
+
+#. machine-translated
+msgid "Exclusive full screen"
+msgstr "独占全屏"
+
+#. machine-translated
+msgid "{1} x {2}"
+msgstr "{1} x {2}"
+
+#. machine-translated
+msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
+msgstr "无边框以显示器自身的分辨率铺满屏幕，并可立即切换到其他窗口。独占会把显示器切换到下方的分辨率：如果无边框无法正常工作，请使用它。"
+
+#. machine-translated
+msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
+msgstr "窗口的大小，以及独占全屏时显示器的模式。自动：最大化的窗口，显示器自身的模式。"
+
+#. machine-translated
+msgid "Fill the monitor with the game."
+msgstr "用游戏铺满显示器。"
+
+#. machine-translated
+msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
+msgstr "将显示器切换为游戏自己的分辨率（游戏内的显示设置），而不是无边框窗口。如果无边框无法正常工作，请使用它。"
+
+#. machine-translated
+msgid "{1}yd"
+msgstr "{1}码"
+
+#. machine-translated
+msgid "{1,num} yd"
+msgstr "{1,num} 码"
+
+#. machine-translated
+msgid "{1}ft/s"
+msgstr "{1}英尺/秒"
+
+msgid "Animal bodyguards keep following"
+msgstr "护卫动物继续跟随"
+
+msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
+msgstr "被你设为某人护卫的动物在你关闭其工作后仍会像人一样继续跟随。原版游戏中，它会停止跟随，直到重新开启工作。"
+
+msgid "Animals get out of bed to fight"
+msgstr "动物会下床战斗"
+
+msgid "An animal lying in a bed gets out and fights back when it is attacked or an enemy is near, as people do. In the game an animal put in a bed never gets out on its own, so it can be beaten without fighting back."
+msgstr "躺在床上的动物在受到攻击或附近有敌人时会像人一样下床反击。在游戏中，被放到床上的动物永远不会自己下床，所以可以随意殴打它而它不会还手。"
+
+msgid "Squads relax with their leader"
+msgstr "小队与队长一起休息"
+
+msgid "When a squad's leader sits down for a drink in a bar, the rest of the squad takes seats there too. In the game they stand around the seated leader until it gets up."
+msgstr "当小队队长在酒吧坐下喝一杯时，小队其他成员也会在那里找座位坐下。在原版游戏中，他们会一直站在坐着的队长周围，直到队长起身。"
+
+msgid "Talk past ambient speech"
+msgstr "无视环境台词直接交谈"
+
+msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
+msgstr "即使旁人正在对某人说话，你也可以与其交谈。原版游戏中，在说话者讲完之前点击交谈没有任何反应。"
+
+msgid "Freed prisoners always thank you"
+msgstr "获释的囚犯总会道谢"
+
+msgid "A prisoner you free right after talking to them thanks you, and joins you if they offer to. In the game they stay silent while their last line is still showing, and stand where they were freed."
+msgstr "刚和囚犯说完话就放他出来，他也会向你道谢，并在主动提出时加入你。原版游戏中，只要他的最后一句话还显示着，他就一言不发，被放出后呆站在原地。"
+
+msgid "Steady slave hunger"
+msgstr "奴隶饥饿度保持稳定"
+
+msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
+msgstr "由游戏自动供食的角色（例如饥饿度100的奴隶和200的囚犯）会保持在该数值，而不会每帧略微跌破后又弹回。原版游戏中，奴隶的状态会在饥饿至死与饥饿或受伤之间不停闪烁。"
+
+msgid "Formation drag"
+msgstr "拖动布阵"
+
+msgid "Advanced squad formations"
+msgstr "分队独立阵型"
+
+msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
+msgstr "选中两名或更多角色后，在空地上按住鼠标右键拖动：他们会沿你画出的线排开，拖得越长间隔越大，到达后转向正前方。松开前左键单击可取消。每支小队跟随队长时会保持这个间隔，读档后也一样。普通的右键单击仍是移动，与原版游戏相同。"
+
+msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
+msgstr "小队页签上的每个小队框会多出一个阵型下拉框（横队、方阵、圆阵、楔形或纵队）和一个让队长独自走在最前的勾选框，用于该小队的拖动布阵和跟随队长时，取代AI页签为所有小队设定的统一阵型。需要开启拖动布阵。关闭时每支小队都按横队拖动。"
+
+msgid "FORMATION: {1}"
+msgstr "阵型：{1}"
+
+msgid "LINE"
+msgstr "横队"
+
+msgid "BOX"
+msgstr "方阵"
+
+msgid "CIRCLE"
+msgstr "圆阵"
+
+msgid "WEDGE"
+msgstr "楔形"
+
+msgid "COLUMN"
+msgstr "纵队"
+
+msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
+msgstr "该小队右键拖动时以及跟随队长时使用的阵型。单击选择。"
+
+msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
+msgstr "队长在前：小队跟随队长时，队长独自走在前面，阵型跟在其后。"
+
+msgid "Haulers carry full loads"
+msgstr "搬运工满载搬运"
+
+msgid "Faithful, as in the game: a worker takes 5 of a full farm's, mine's or machine's output to a storage per trip. Meitou: as much as the storage has room for and the worker can carry."
+msgstr "Faithful（与游戏相同）：工人每趟只把农场、矿井或机器已满的产出搬 5 个到仓库。Meitou：仓库放得下、工人拿得动多少就搬多少。"
+
+msgid "Stats & Vitals"
+msgstr "属性与体征"
+
+msgid "Combat XP"
+msgstr "战斗经验"
+
+msgid "Toggle Stats & Vitals drawer"
+msgstr "展开或收起属性与体征面板"
+
+msgid "Floor down"
+msgstr "下一层"
+
+msgid "Floor up"
+msgstr "上一层"
+
+msgid "Floor {1}"
+msgstr "第 {1} 层"
+
+msgid "Day {1}"
+msgstr "第 {1} 天"
+
+msgid "Bld"
+msgstr "建造"
+
+msgid "SQD"
+msgstr "小队"
+
+msgid "WIKI"
+msgstr "维基"
+
+msgid "Open Kenshi Wiki"
+msgstr "打开 Kenshi 维基"
+
+msgid "[No jobs assigned]"
+msgstr "[未分配工作]"
+
+msgid "Raise priority"
+msgstr "提高优先级"
+
+msgid "Remove job"
+msgstr "移除工作"
+
+msgid "Tier {1}"
+msgstr "{1} 级"
+
+msgid "Battery charge"
+msgstr "电池电量"
+
+msgid "Inspector"
+msgstr "信息面板"
+
+msgid "Banners"
+msgstr "横幅"
+
+msgid "Snap: On"
+msgstr "吸附：开"
+
+msgid "Snap: Off"
+msgstr "吸附：关"
+
+msgid "Reset all"
+msgstr "全部重置"
+
+msgid "Theme"
+msgstr "主题"
+
+msgid "Colour and material theme for the native Meitou HUD."
+msgstr "原生 Meitou HUD 的配色与材质主题。"
+
+msgid "Meitou Rust"
+msgstr "Meitou 铁锈"
+
+msgid "HUD layout"
+msgstr "HUD 布局"
+
+msgid "Choose a built-in dock layout preset for the native Meitou HUD."
+msgstr "为原生 Meitou HUD 选择内置面板布局预设。"
+
+msgid "Ultrawide Centered"
+msgstr "超宽屏居中"
+
+msgid "Edit HUD layout"
+msgstr "编辑 HUD 布局"
+
+msgid "Drag, snap, scale, and toggle individual HUD docks directly over the world."
+msgstr "直接在游戏画面上拖动、吸附、缩放和切换各个 HUD 面板。"
+
+msgid "Copy HUD layout code"
+msgstr "复制 HUD 布局码"
+
+msgid "Copies a compact MH1 share code of your current HUD dock layout to the clipboard."
+msgstr "将当前 HUD 布局的 MH1 分享码复制到剪贴板。"
+
+msgid "Paste HUD layout code"
+msgstr "粘贴 HUD 布局码"
+
+msgid "Applies a copied MH1 HUD layout share code from the clipboard."
+msgstr "应用剪贴板中复制的 MH1 HUD 布局分享码。"
+
+msgid "Medical bars"
+msgstr "医疗血条"
+
+msgid "Choose the classic rib-cage overlay or crisp clean health bars in the Left Inspector."
+msgstr "在左侧信息面板中选择经典肋骨罩或简洁血条。"
+
+msgid "Rib cage"
+msgstr "肋骨罩"
+
+msgid "Clean bars"
+msgstr "简洁血条"
+
+msgid "Squad bar"
+msgstr "小队栏"
+
+msgid "Solid rust plate behind portraits or frameless floating portraits."
+msgstr "头像后方的实心铁锈底板或无框悬浮头像。"
+
+msgid "Solid plate"
+msgstr "实心底板"
+
+msgid "Frameless"
+msgstr "无框"
+
+msgid "Squad switcher"
+msgstr "小队切换器"
+
+msgid "Place squad tabs above or below portraits, or use a compact stepper pill."
+msgstr "将小队标签放在头像上方或下方，或使用紧凑步进器。"
+
+msgid "Tabs top"
+msgstr "顶部标签"
+
+msgid "Tabs bottom"
+msgstr "底部标签"
+
+msgid "Stepper"
+msgstr "步进器"
+
+msgid "Plate opacity"
+msgstr "底板不透明度"
+
+msgid "Overall opacity of the Meitou HUD rust plates."
+msgstr "Meitou HUD 铁锈底板的整体不透明度。"
+
+msgid "Rust grain"
+msgstr "铁锈纹理"
+
+msgid "Intensity of the weathered rust texture blended onto HUD plates."
+msgstr "叠加在 HUD 底板上的风化铁锈纹理强度。"
+
+msgid "Corner vignette"
+msgstr "角落暗角"
+
+msgid "Subtle dark gradient behind the bottom HUD docks for contrast over bright sand."
+msgstr "底部 HUD 面板后方的柔和暗角渐变，提升亮沙背景上的对比度。"
+
+msgid "Header katana ornament"
+msgstr "标题武士刀装饰"
+
+msgid "Decorative katana motif seated on the Left Inspector parchment header."
+msgstr "左侧信息面板羊皮纸标题上的装饰性武士刀纹样。"
+
+msgid "Athletics XP"
+msgstr "运动经验"
+
+msgid "Bleached Parchment"
+msgstr "漂白羊皮纸"
+
+msgid "BLOCK"
+msgstr "格挡"
+
+msgid "Compact"
+msgstr "紧凑"
+
+msgid "Dark Iron"
+msgstr "暗铁"
+
+msgid "GROUP"
+msgstr "编队"
+
+msgid "High Contrast"
+msgstr "高对比度"
+
+msgid "HOLD"
+msgstr "原地"
+
+msgid "INV"
+msgstr "背包"
+
+msgid "JOBS"
+msgstr "工作"
+
+msgid "JOG"
+msgstr "慢跑"
+
+msgid "KO"
+msgstr "昏迷"
+
+msgid "MAP"
+msgstr "地图"
+
+msgid "Map"
+msgstr "地图"
+
+msgid "Open to public"
+msgstr "对外开放"
+
+msgid "Owned"
+msgstr "已拥有"
+
+msgid "PASSIVE"
+msgstr "被动"
+
+msgid "PAUSED"
+msgstr "已暂停"
+
+msgid "PROSPECT"
+msgstr "勘探"
+
+msgid "RANGED"
+msgstr "远程"
+
+msgid "RUN"
+msgstr "奔跑"
+
+msgid "RESCUE"
+msgstr "救援"
+
+msgid "Research"
+msgstr "研究"
+
+msgid "SNEAK"
+msgstr "潜行"
+
+msgid "Speed"
+msgstr "速度"
+
+msgid "Squad"
+msgstr "小队"
+
+msgid "Squads"
+msgstr "小队管理"
+
+msgid "STA"
+msgstr "属性"
+
+msgid "Stats"
+msgstr "属性"
+
+msgid "Strength XP"
+msgstr "力量经验"
+
+msgid "TAUNT"
+msgstr "嘲讽"
+
+msgid "TEC"
+msgstr "科技"
+
+msgid "Technology"
+msgstr "科技"
+
+msgid "Toughness XP"
+msgstr "韧性经验"
+
+msgid "WALK"
+msgstr "行走"
+
+msgid "Katana"
+msgstr "武士刀饰"
+
+msgid "Left"
+msgstr "左"
+
+msgid "Center"
+msgstr "居中"
+
+msgid "Right"
+msgstr "右"
+
+msgid "Align left"
+msgstr "左对齐"
+
+msgid "Align center"
+msgstr "居中对齐"
+
+msgid "Align right"
+msgstr "右对齐"
+
+msgid "Squad alignment"
+msgstr "小队对齐方式"
+
+msgid "Align squad portraits to the left, center, or right inside the squad bar."
+msgstr "将小队栏内的角色头像左对齐、居中对齐或右对齐。"
+
+msgid "Auto size"
+msgstr "自动大小"
+
+msgid "Reset the squad bar size to fit the current squad automatically."
+msgstr "将小队栏尺寸重置为根据当前小队自动适配。"
+
+msgid "Drag edge or corner to resize."
+msgstr "拖动边缘或角落以调整大小。"
+
+msgid "Expanded"
+msgstr "展开"
+
+msgid "Collapsed"
+msgstr "折叠"
+
+msgid "Start the outpost panel expanded or collapsed."
+msgstr "设置据点面板初始为展开或折叠状态。"
+
+msgid "Show or hide this HUD element."
+msgstr "显示或隐藏此HUD元素。"
+
+msgid "Decrease element scale."
+msgstr "缩小元素比例。"
+
+msgid "Increase element scale."
+msgstr "放大元素比例。"
+
+msgid "Align top"
+msgstr "顶部对齐"
+
+msgid "Align middle"
+msgstr "垂直居中"
+
+msgid "Align bottom"
+msgstr "底部对齐"
+
+msgid "Align squad portraits to the top, middle, or bottom inside the squad bar."
+msgstr "将小队栏内的角色头像顶部对齐、垂直居中或底部对齐。"
+
+msgid "Edges: Fade"
+msgstr "边缘: 渐隐"
+
+msgid "Edges: Hard"
+msgstr "边缘: 裁切"
+
+msgid "Edges: Overflow"
+msgstr "边缘: 溢出"
+
+msgid "Control portrait edges: smooth fade, hard cut-off, or overflow beyond the tile."
+msgstr "控制头像边缘显示：平滑渐隐、硬裁切或超出边框溢出。"
+
+msgid "Save game"
+msgstr "保存游戏"
+
+msgid "Load game"
+msgstr "读取游戏"
+
+msgid "New game"
+msgstr "新游戏"
+
+msgid "Resume"
+msgstr "继续游戏"
+
+msgid "Return to main menu?"
+msgstr "返回主菜单？"
+
+msgid "Unsaved progress will be lost."
+msgstr "未保存的进度将会丢失。"
+
+msgid "Are you sure you want to exit?"
+msgstr "确定要退出吗？"
+
+msgid "Are you sure you want to exit? Unsaved progress will be lost."
+msgstr "确定要退出吗？未保存的进度将会丢失。"
+
+msgid "Changes apply live. Click any slider number to type an exact value."
+msgstr "更改会立即生效。点击滑块数值可直接输入精确数字。"
+
+msgid "MEITOU MODE"
+msgstr "MEITOU 模式"
+
+msgid "Load"
+msgstr "读取"
+
+msgid "Exit"
+msgstr "退出"
+
+msgid "Soft shadow cascades or per-pixel ray-traced sun shadows."
+msgstr "柔和级联阴影，或逐像素光线追踪太阳阴影。"
+
+msgid "Fast screen-space SSAO or accurate horizon-based GTAO."
+msgstr "快速的屏幕空间 SSAO，或更精准的地平线 GTAO。"
+
+msgid "Ray-traced light probes, or probes with a near-camera cache."
+msgstr "光线追踪光照探针，或带相机近处缓存的探针。"
+
+msgid "Sun and lamp shadows across terrain, buildings and characters."
+msgstr "地形、建筑与角色上的太阳及灯光阴影。"
+
+msgid "Maximum shadow draw distance; zero disables shadows."
+msgstr "阴影最大绘制距离；设为 0 可关闭阴影。"
+
+msgid "Shadow texture resolution; higher gives sharper edges."
+msgstr "阴影贴图分辨率；越高边缘越锐利。"
+
+msgid "Softens shadow edges with extra filter samples."
+msgstr "通过更多滤波采样柔化阴影边缘。"
+
+msgid "Number of shadow distance splits; more improves sharpness."
+msgstr "阴影距离级联分段数；越多越清晰。"
+
+msgid "Darkens crevices, corners and contact areas."
+msgstr "加深缝隙、角落与物体接触处的阴影。"
+
+msgid "Bounced ambient light from ray-traced light probes."
+msgstr "来自光线追踪探针的间接反射环境光。"
+
+msgid "Buildings, rocks and characters block lamp light (needs ray tracing)."
+msgstr "建筑、岩石和角色会遮挡灯光（需要光线追踪）。"
+
+msgid "Short sharp shadows where small objects meet surfaces."
+msgstr "小物体接触表面时的短而锐利的阴影。"
+
+msgid "Softens bump lighting at low sun angles to avoid harsh patches."
+msgstr "柔化低太阳角度下的凹凸光照，避免出现生硬色块。"
+
+msgid "Sleepers lie along mod beds"
+msgstr "模组床上的睡眠者顺着床躺"
+
+msgid "A character sleeping in a bed that a mod copied from the base Bed, such as Town Furniture Variety's, lies along the mattress as in the base bed. The game lies it at the copy's middle, because the copy lost the base bed's sleeping spots, so it lies across the foot of the bed."
+msgstr "在模组从基础“床”复制出来的床（例如 Town Furniture Variety 的床）上睡觉的角色，会像在基础床上一样顺着床垫躺下。游戏会把他放在副本的正中，因为副本丢失了基础床的睡眠位置，所以他会横躺在床尾。"
+
+msgid "Dock left"
+msgstr "停靠在左侧"
+
+msgid "Dock right"
+msgstr "停靠在右侧"
+
+msgid "Advanced stats"
+msgstr "高级属性"
+
+msgid "XP hairlines"
+msgstr "经验细线"
+
+msgid "Show thin XP progress hairlines beneath character combat stats."
+msgstr "在角色战斗属性下方显示细长的经验进度线。"
+
+msgid "Hover a stat to inspect its effects and training"
+msgstr "将鼠标悬停在属性上以查看其效果和训练方式"
+
+msgid "Attributes"
+msgstr "基础属性"
+
+msgid "Skills"
+msgstr "技能"
+
+msgid "Kick with an arm out"
+msgstr "手臂失能时改用踢击"
+
+msgid "Unarmed fighters whose only attacks need an arm that is out, such as a weak puncher with a broken left arm, kick instead. The game finds no attack for them, so they stand facing their enemy and never strike."
+msgstr "徒手战斗者若仅有的攻击都需要一条已失能的手臂（例如左臂骨折、只会弱拳的人），会改用踢击。游戏中找不到可用的攻击，他们只会与敌人对峙，始终不出手。"
+
+msgid "Floating text only nearby"
+msgstr "浮动文字仅在近处显示"
+
+msgid "Text that floats up over characters and things, such as a harvest's Failed, a lock pick's result or a price paid, shows only near the camera, as damage numbers do. The game shows it at any distance, even over a base across the map."
+msgstr "角色和物体上方浮起的文字（如收获失败、撬锁结果或支付的价格）与伤害数字一样，只在镜头附近显示。游戏中无论多远都会显示，甚至会出现在地图另一端的基地上方。"
+
+msgid "Run speed: {1}"
+msgstr "移动速度：{1}"
+
+msgid "How the HUD's run speed control shows Walk, Jog, Run and Group: the icon and the name, the icon only, or the name only."
+msgstr "HUD 的移动速度控件如何显示行走、慢跑、奔跑和编队：图标加名称、仅图标或仅名称。"
+
+msgid "Icon and text"
+msgstr "图标和文字"
+
+msgid "Icon only"
+msgstr "仅图标"
+
+msgid "Text only"
+msgstr "仅文字"
+
+msgid "Undo"
+msgstr "撤销"
+
+msgid "Precision"
+msgstr "精确"
+
+msgid "< > Rotate  |  + - Height  |  [ ] Slope  |  RMB Clear"
+msgstr "< > 旋转  |  + - 高度  |  [ ] 坡度  |  右键 取消"
+
+msgid "Gizmo"
+msgstr "坐标轴"
+
+msgid "1mm Grid"
+msgstr "1mm网格"
+
+msgid "Click a placed item to move"
+msgstr "点击已放置的物体以移动"
+
+msgid "+ New folder"
+msgstr "+ 新建文件夹"
+
+msgid "... and {1} more"
+msgstr "... 以及另外 {1} 项"
+
+msgid "< Back"
+msgstr "< 返回"
+
+msgid "Advanced settings"
+msgstr "高级设置"
+
+msgid "All saves"
+msgstr "所有存档"
+
+msgid "Are you sure you want to permanently delete empty folder '{1}'?"
+msgstr "确定要永久删除空文件夹“{1}”吗？"
+
+msgid "Are you sure you want to permanently delete folder '{1}' and all {2} save(s) inside it? This cannot be undone."
+msgstr "确定要永久删除文件夹“{1}”及其中的全部 {2} 个存档吗？此操作无法撤销。"
+
+msgid "Are you sure you want to permanently delete this save? This cannot be undone."
+msgstr "确定要永久删除此存档吗？此操作无法撤销。"
+
+msgid "Are you sure you want to permanently delete {1} saves? This cannot be undone."
+msgstr "确定要永久删除 {1} 个存档吗？此操作无法撤销。"
+
+msgid "Carry over from save"
+msgstr "从存档继承"
+
+msgid "Cash"
+msgstr "初始资金"
+
+msgid "Choose a destination folder for '{1}':"
+msgstr "为“{1}”选择目标文件夹："
+
+msgid "Choose a destination folder for {1} selected saves:"
+msgstr "为已选的 {1} 个存档选择目标文件夹："
+
+msgid "Clear"
+msgstr "清除"
+
+msgid "Create a real playthrough folder inside your Meitou save directory."
+msgstr "在 Meitou 存档目录中创建一个实际的周目文件夹。"
+
+msgid "Create playthrough folder in save directory:"
+msgstr "在存档目录中创建周目文件夹："
+
+msgid "Create subfolder inside '{1}':"
+msgstr "在“{1}”内创建子文件夹："
+
+msgid "Create"
+msgstr "创建"
+
+msgid "Currently loaded save"
+msgstr "当前已加载的存档"
+
+msgid "Custom difficulty settings active"
+msgstr "已启用自定义难度设置"
+
+msgid "Day {1} | {2}"
+msgstr "第 {1} 天 | {2}"
+
+msgid "Delete ({1})"
+msgstr "删除 ({1})"
+
+msgid "Delete folder"
+msgstr "删除文件夹"
+
+msgid "Delete save"
+msgstr "删除存档"
+
+msgid "Delete saves"
+msgstr "删除多个存档"
+
+msgid "Difficulty"
+msgstr "难度"
+
+msgid "Empty folder"
+msgstr "空文件夹"
+
+msgid "Faction"
+msgstr "派系"
+
+msgid "Hide Kenshi saves"
+msgstr "隐藏原版 Kenshi 存档"
+
+msgid "Hide saves from the original Kenshi save directories (remembered across sessions)."
+msgstr "隐藏原版 Kenshi 存档目录中的存档（跨会话记住此设置）。"
+
+msgid "Hover any setting above to see a detailed explanation of what it changes in the world."
+msgstr "将鼠标悬停在上方任意设置上，查看其对世界的详细影响说明。"
+
+msgid "Import game..."
+msgstr "导入游戏..."
+
+msgid "Import save"
+msgstr "导入存档"
+
+msgid "Keeps all completed technologies, unlocked blueprints, and your active research queue."
+msgstr "保留所有已完成科技、已解锁蓝图以及当前研究队列。"
+
+msgid "Keeps built outposts, bought town houses, furniture, and stored items. Uncheck to wipe all player buildings."
+msgstr "保留已建造的据点、已购买的城镇房屋、家具及储存物品。取消勾选将清除所有玩家建筑。"
+
+msgid "Keeps faction standings and bounties. Uncheck to reset all faction relations back to default."
+msgstr "保留派系声望与悬赏。取消勾选将把所有派系关系重置为默认状态。"
+
+msgid "Keeps unique NPC deaths and resulting town world-state overrides. Uncheck to revive unique NPCs and reset towns."
+msgstr "保留独特 NPC 的死亡状态及由此触发的城镇世界状态变化。取消勾选将复活独特 NPC 并重置城镇。"
+
+msgid "Kenshi save"
+msgstr "Kenshi 存档"
+
+msgid "Legacy option from original Kenshi kept for save compatibility. It has no gameplay effect in either original Kenshi (1.0.68) or Meitou."
+msgstr "为兼容存档而保留的原版 Kenshi 遗留选项。无论在原版 Kenshi (1.0.68) 还是 Meitou 中均无实际游戏效果。"
+
+msgid "Legacy option with no gameplay effect"
+msgstr "无游戏效果的遗留选项"
+
+msgid "Loading preview..."
+msgstr "正在加载预览图..."
+
+msgid "Main save folder (Root)"
+msgstr "主存档文件夹（根目录）"
+
+msgid "Meitou save"
+msgstr "Meitou 存档"
+
+msgid "Move all player squads to the saved camera position on load."
+msgstr "加载时将所有玩家小队移动至存档记录的摄像机位置。"
+
+msgid "Move saves to folder"
+msgstr "移动存档到文件夹"
+
+msgid "Move to folder"
+msgstr "移至文件夹"
+
+msgid "Move..."
+msgstr "移动..."
+
+msgid "Moves all player squads back to the saved camera spot. Helpful if a squad is stuck or mods changed terrain."
+msgstr "将所有玩家小队移回存档时的摄像机位置。适用于小队卡住或模组更改地形的情况。"
+
+msgid "Multiplies all combat damage dealt across the world and scales combat XP accordingly."
+msgstr "按倍率缩放全球所有战斗伤害，并同步缩放战斗经验值。"
+
+msgid "Multiplies bleeding rate and wound degeneration. Does not change starvation speed."
+msgstr "按倍率缩放流血速度与伤口恶化速度，不影响饥饿速度。"
+
+msgid "Multiplies how long characters take to get hungry. Higher values mean slower hunger drain."
+msgstr "按倍率缩放角色感到饥饿所需的时间。数值越高，饥饿消耗越慢。"
+
+msgid "Multiplies the construction speed of buildings and furniture."
+msgstr "按倍率缩放建筑和家具的建造速度。"
+
+msgid "Multiplies the number of wildlife and bandit nests spawned in each region."
+msgstr "按倍率缩放每个区域生成的野生动物巢穴与强盗营地数量。"
+
+msgid "Multiplies the speed at which research technologies complete."
+msgstr "按倍率缩放科技研究的完成速度。"
+
+msgid "Multiplies the speed of crafting and production machines."
+msgstr "按倍率缩放制作台和生产机器的工作速度。"
+
+msgid "New save folder"
+msgstr "新建存档文件夹"
+
+msgid "No game starts available"
+msgstr "没有可用的开局剧本"
+
+msgid "No matching starts"
+msgstr "没有匹配的开局剧本"
+
+msgid "No preview screenshot yet"
+msgstr "暂无预览截图"
+
+msgid "No save selected"
+msgstr "未选择存档"
+
+msgid "No saves match your search."
+msgstr "没有符合搜索条件的存档。"
+
+msgid "Original Kenshi save"
+msgstr "原版 Kenshi 存档"
+
+msgid "Play Style"
+msgstr "游玩风格"
+
+msgid "Playthrough name..."
+msgstr "输入周目名称..."
+
+msgid "Reading save details..."
+msgstr "正在读取存档详情..."
+
+msgid "Reset defaults"
+msgstr "恢复默认"
+
+msgid "Save: {1} | Day {2} | {3}"
+msgstr "存档：{1} | 第 {2} 天 | {3}"
+
+msgid "Save: {1}"
+msgstr "存档：{1}"
+
+msgid "Saves older than 0.90.0 can only carry over faction relations."
+msgstr "早于 0.90.0 版本的存档仅支持继承派系关系。"
+
+msgid "Search saves..."
+msgstr "搜索存档..."
+
+msgid "Search starts..."
+msgstr "搜索开局剧本..."
+
+msgid "Select a save to inspect"
+msgstr "请选择一个存档以查看详情"
+
+msgid "Select all saves"
+msgstr "全选存档"
+
+msgid "Start a fresh world carrying over your squads and selected progress from this save."
+msgstr "开启一个新世界，并从该存档继承您的小队及选中的进度。"
+
+msgid "Steals food and weapons; never Cats or living armour"
+msgstr "掠夺食物与武器；绝不偷取猫币或活人护甲"
+
+msgid "This folder contains the save currently in use and cannot be deleted."
+msgstr "此文件夹包含当前正在使用的存档，无法删除。"
+
+msgid "This folder is empty. Move saves here from the main save list."
+msgstr "此文件夹为空。您可以从主存档列表将存档移入此处。"
+
+msgid "This save is currently in use and cannot be deleted."
+msgstr "此存档当前正在使用，无法删除。"
+
+msgid "Type {1} below to confirm:"
+msgstr "请在下方输入 {1} 以确认："
+
+msgid "Unable to read save: {1}"
+msgstr "无法读取存档：{1}"
+
+msgid "Unreadable save"
+msgstr "无法读取的存档"
+
+msgid "When enabled, hostile and bandit NPCs can loot your downed living characters: they steal food from inventory and backpacks and, if unarmed, take one weapon from hip or back. They never steal Cats (money) or strip armour from living player characters. When disabled, NPCs leave downed living player characters untouched. Dead characters and police confiscation of stolen goods are unaffected."
+msgstr "启用后，敌对 NPC 与强盗可以搜刮您倒地但存活的角色：他们会偷取物品栏和背包中的食物，若自身未持武器，还会从腰间或背部拿走一把武器。他们绝不会偷取猫币（金钱），也不会剥取存活玩家角色的护甲。禁用后，NPC 不会搜刮倒地的存活玩家角色。已死亡角色以及警方没收赃物不受此选项影响。"
+
+msgid "World & difficulty settings"
+msgstr "世界与难度设置"
+
+msgid "{1} matching save(s)"
+msgstr "{1} 个匹配存档"
+
+msgid "{1} of {2} starts"
+msgstr "{1} / {2} 个开局"
+
+msgid "{1} save(s)"
+msgstr "{1} 个存档"
+
+msgid "{1} selected"
+msgstr "已选 {1} 项"
+
+msgid "{1} starts"
+msgstr "{1} 个开局"
+
+msgid "+ - Height  |  [ ] Slope  |  Ctrl+Z / Ctrl+Y"
+msgstr "+ - 高度  |  [ ] 坡度  |  Ctrl+Z / Ctrl+Y"
+
+msgid "Click to place  |  Drag to rotate"
+msgstr "点击放置  |  拖动旋转"
+
+msgid "Drag to rotate  |  < > Rotate  |  RMB Clear"
+msgstr "拖动旋转  |  < > 旋转  |  右键清除"
+
+msgid "Redo"
+msgstr "重做"
+
+msgid "Redo (Ctrl+Y)"
+msgstr "重做 (Ctrl+Y)"
+
+msgid "Release to place  |  {1}°"
+msgstr "松开放置  |  {1}°"
+
+msgid "Undo (Ctrl+Z)"
+msgstr "撤销 (Ctrl+Z)"
+
+msgid "Grid view"
+msgstr "网格视图"
+
+msgid "List view"
+msgstr "列表视图"
+
+msgid "Only Meitou saves can be moved into folders."
+msgstr "只有 Meitou 存档可以移动到文件夹中。"
+
 msgid "Rename"
 msgstr "重命名"
+
+msgid "Rename folder"
+msgstr "重命名文件夹"
+
+msgid "Rename playthrough folder '{1}':"
+msgstr "重命名游玩文件夹“{1}”："
+
+msgid "This save is currently in use."
+msgstr "此存档当前正在使用中。"
+
+msgid "Grid Snap"
+msgstr "网格吸附"
+
+msgid "Save name..."
+msgstr "存档名称..."
+
+msgid "Saving to: Main save folder"
+msgstr "保存位置：主存档文件夹"
+
+msgid "Saving to: {1}"
+msgstr "保存位置：{1}"
+
+msgid "Max range"
+msgstr "最大范围"
+
+msgid "Drag to move (X/Z)"
+msgstr "拖动移动 (X/Z)"
+
+msgid "Drag to rotate"
+msgstr "拖动旋转"
+
+msgid "Right-click to pick up"
+msgstr "右键重新拾起"
+
+msgid "Limit building move distance"
+msgstr "限制建筑移动距离"
+
+msgid "Limits how far a building can be moved with the gizmo in build mode to half its size. Off, buildings can be moved freely without a distance limit."
+msgstr "将建造模式下使用坐标轴移动建筑的距离限制在其自身尺寸的一半以内。关闭后可无距离限制自由移动建筑。"
+
+msgid "Remove queued building"
+msgstr "移除待建建筑"
+
+msgid "Delete placed furniture"
+msgstr "删除已放置家具"
+
+msgid "Days"
+msgstr "天数"
+
+msgid "Output:"
+msgstr "产出："
+
+msgid "Charge:"
+msgstr "电量："
+
+msgid "This machine is switched Off"
+msgstr "此机器已关闭"
+
+msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.7 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
+msgstr "游戏的曝光只会随画面亮度降到白天的最小值，因此正午时峡谷或悬崖阴影中的街道仍然很暗；Meitou 让它在白天降到游戏白天与夜晚最小值的中间（深阴影中最多亮 1.7 倍）；夜晚、开阔的晴天景色和室内保持不变 (docs/render-post.md \"Adaptive exposure\")"
+
+#. machine-translated
+msgid "Apply to server"
+msgstr "应用到服务器"
 
 #. machine-translated
 msgid "Give the building a name of your own, shown on its panel, its inventory and the jobs that use it."
@@ -7164,504 +8572,9 @@ msgstr "此角色现在无法交谈。"
 msgid "You do not have permission to spend this faction's funds."
 msgstr "你没有使用此派系资金的权限。"
 
-msgid "Take off Shackles"
-msgstr "取下镣铐"
-
-#. machine-translated
-msgid "High Altitude Clouds"
-msgstr "高空云"
-
-#. machine-translated
-msgid "altocumulus and cirrus"
-msgstr "高积云与卷云"
-
-#. machine-translated
-msgid "the game's sky has only its one low cloud layer; Meitou can add altocumulus 10 km up and faint cirrus 26 km up that drift and change shape over time, bend down to a real horizon, glow at sunset after the land is dark and hide the stars at night; the lower clouds pass in front of them (Vulkan; docs/render-clouds.md \"High clouds\")"
-msgstr "游戏的天空只有一层低云;Meitou 可以在 10 公里高处加入高积云,并在 26 公里高处加入淡淡的卷云,它们会飘动并随时间改变形状,向真实的地平线弯下,在地面变暗后仍在日落时发光,并在夜晚遮住星星;较低的云会从它们前方经过(Vulkan;docs/render-clouds.md \"High clouds\")"
-
-#. machine-translated
-msgid "Adds high altitude clouds to the skybox. From ImpulseSpecifix's Dynamic Skies."
-msgstr "为天空盒添加高空云。来自 ImpulseSpecifix 的 Dynamic Skies。"
-
-#. machine-translated
-msgid "Altocumulus amount"
-msgstr "高积云数量"
-
-#. machine-translated
-msgid "Controls the coverage of the thicker Altocumulus clouds."
-msgstr "控制较厚的高积云的覆盖范围。"
-
-#. machine-translated
-msgid "Altocumulus density"
-msgstr "高积云密度"
-
-#. machine-translated
-msgid "Controls the density (thickness/visibility) of the Altocumulus clouds."
-msgstr "控制高积云的密度（厚度/可见度）。"
-
-#. machine-translated
-msgid "Cirrus amount"
-msgstr "卷云数量"
-
-#. machine-translated
-msgid "Controls the coverage of the thinner Cirrus clouds."
-msgstr "控制较薄的卷云的覆盖范围。"
-
-#. machine-translated
-msgid "Cirrus density"
-msgstr "卷云密度"
-
-#. machine-translated
-msgid "Controls the density (thickness/visibility) of the Cirrus clouds."
-msgstr "控制卷云的密度（厚度/可见度）。"
-
-#. machine-translated
-msgid "Drop from loot"
-msgstr "从战利品丢弃"
-
-#. machine-translated
-msgid "An item dragged out of a knocked-out or dead character's inventory onto the ground drops there, as a take from that character: it can be seen as theft, and a body whose meat or parts are dropped is butchered. In the game it goes back to the body."
-msgstr "从昏迷或死亡角色的物品栏拖到地上的物品会落在那里，视为从该角色处拿取：可能被视为偷窃，被丢下肉或部件的尸体会被屠宰。原版游戏中物品会回到尸体上。"
-
-#. machine-translated
-msgid "Mod: {1}"
-msgstr "模组：{1}"
-
-#. machine-translated
-msgid "Mods: {1}"
-msgstr "模组：{1}"
-
-msgid "SMAA quality"
-msgstr "SMAA 质量"
-
-#. machine-translated
-msgid "Higher finds fainter and longer edges and costs more; Ultra also softens texture detail."
-msgstr "越高能找到越弱、越长的边缘，开销也越大；Ultra 还会柔化纹理细节。"
-
-#. machine-translated
-msgid "Native"
-msgstr "原生"
-
-#. machine-translated
-msgid "Native AA"
-msgstr "原生抗锯齿"
-
-#. machine-translated
-msgid "• Full screen at 1920×1080 render resolution, Metal, VSync & frame limit off, HDR off"
-msgstr "• 全屏，渲染分辨率 1920×1080，Metal，关闭垂直同步与帧率上限，关闭 HDR"
-
-#. machine-translated
-msgid "• Chosen quality tier (Meitou look), no upscaler or anti-aliasing"
-msgstr "• 所选画质档位（Meitou 风格），不使用超分和抗锯齿"
-
-#. machine-translated
-msgid "• No ray tracing: Low, Medium and High only"
-msgstr "• 无光线追踪：仅限低、中、高档位"
-
-#. machine-translated
-msgid "Character texture quality"
-msgstr "角色贴图质量"
-
-#. machine-translated
-msgid "Terrain texture quality"
-msgstr "地形贴图质量"
-
-#. machine-translated
-msgid "Object & foliage texture quality"
-msgstr "物体与植被贴图质量"
-
-#. machine-translated
-msgid "Armour clipping"
-msgstr "护甲穿模修复"
-
-#. machine-translated
-msgid "Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is supplied. Applies to newly loaded or re-equipped characters."
-msgstr "调整女性角色穿戴的仅男性护甲网格以避免与身体穿模，并在未提供重叠网格时将长外套下的厚重腿甲向内收拢。适用于新加载或重新装备的角色。"
-
-#. machine-translated
-msgid "Letterbox"
-msgstr "黑边遮幅"
-
-#. machine-translated
-msgid "Letterbox aspect"
-msgstr "黑边画面比例"
-
-#. machine-translated
-msgid "black bars"
-msgstr "黑边"
-
-#. machine-translated
-msgid "Frame the world between black bars at the chosen picture shape, as a cinema screen, in every camera."
-msgstr "按所选画面比例用黑边框住世界画面，如同电影银幕，在所有镜头中。"
-
-#. machine-translated
-msgid "the game's picture fills the screen; Meitou can frame the world between black bars at the Letterbox aspect (2.39 to 1, the cinema's widescreen, unless changed), under the interface, in every camera (docs/render-post.md \"Letterbox\")"
-msgstr "原版游戏的画面铺满屏幕；Meitou 可以按黑边画面比例（默认 2.39:1，电影宽银幕）用黑边框住世界画面，绘制在界面之下，适用于所有相机（docs/render-post.md \"Letterbox\"）"
-
-#. machine-translated
-msgid "Search buildings"
-msgstr "搜索建筑"
-
-#. machine-translated
-msgid "Categories"
-msgstr "类别"
-
-#. machine-translated
-msgid "Subtypes"
-msgstr "子类型"
-
-#. machine-translated
-msgid "I don't have any {1}."
-msgstr "我没有{1}。"
-
-#. machine-translated
-msgid "Builders name missing materials"
-msgstr "建造者说出缺少的材料"
-
-#. machine-translated
-msgid "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. The game always says it has no building materials, even when it carries Building Materials and the site wants something else."
-msgstr "被命令建造却没有材料的建造者会说出缺少哪些材料，例如铁板。游戏中他总是说自己没有建筑材料，即使他带着建筑材料而工地需要的是别的东西。"
-
-#. machine-translated
-msgid "Shots into buildings"
-msgstr "射击建筑内目标"
-
-#. machine-translated
-msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
-msgstr "炮塔和弩手不会射击位于另一座建筑内且自己看不见的人；弩手会改为靠近。原版游戏中许多建筑的墙壁只在靠近地面处挡住射击，因此外面的炮塔会持续隔墙击中室内的人。"
-
-#. machine-translated
-msgid "Freed slaves stay free"
-msgstr "被释放的奴隶保持自由"
-
 #. machine-translated
 msgid "A slave you set free from a cage stops obeying its owner, so it can run off. In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it."
 msgstr "你从笼子里释放的奴隶不再服从主人，因此可以逃走。在游戏中它仍会服从，农场奴隶会径直走回笼子，笼子随即在它身后锁上。"
-
-#. machine-translated
-msgid "Sleepers stay in bed"
-msgstr "睡觉者留在床上"
-
-#. machine-translated
-msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
-msgstr "上床睡觉的人会一觉睡到天亮，读取存档后也是如此，除非有危险把他们吵醒。在游戏中，拥有王座的城镇首领会在半夜起床去坐王座，读档后也会立刻起床。"
-
-#. machine-translated
-msgid "Reorder research freely"
-msgstr "自由调整研究顺序"
-
-#. machine-translated
-msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
-msgstr "即使队列中的某项研究需要你未加入队列的研究，你也可以将队列中的研究拖到新位置。研究仍然不能移到它所需的、已在队列中的研究之前。在游戏中，这样的队列完全无法调整顺序。"
-
-#. machine-translated
-msgid "Base game, changed by: {1}"
-msgstr "原版游戏，修改者：{1}"
-
-#. machine-translated
-msgid "Mod: {1}, changed by: {2}"
-msgstr "模组：{1}，修改者：{2}"
-
-#. machine-translated
-msgid "Builders fetch all they need"
-msgstr "建造者取足所需材料"
-
-#. machine-translated
-msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
-msgstr "从仓库取材料的建造者会拿走建筑仍需要的、且自己装得下的全部材料，并一次性交付。游戏中一次只拿两个，因此每两块铁板或作物都要在仓库之间来回跑一趟。"
-
-#. machine-translated
-msgid "Building window above the information panel"
-msgstr "建筑窗口位于信息面板上方"
-
-#. machine-translated
-msgid "A building's window opens above the information panel while the panel is extended, and moves with it, so it does not cover the building's buttons such as Upgrade. The game always places it above the collapsed panel."
-msgstr "信息面板展开时，建筑的窗口在其上方打开并随之移动，不会遮住建筑的按钮（如升级）。游戏中它总是放在收起的面板上方。"
-
-#. machine-translated
-msgid "One storage window at a time"
-msgstr "一次只开一个储存窗口"
-
-#. machine-translated
-msgid "Selecting a building while a storage or container is open beside a character's inventory closes them and shows the selected building's window alone. The game opens the selected building's window as well, so two storage windows show at once."
-msgstr "在角色物品栏旁打开着储存或容器时选择一座建筑，会将它们关闭，只显示所选建筑的窗口。游戏中所选建筑的窗口会一并打开，因此同时出现两个储存窗口。"
-
-#. machine-translated
-msgid "Graphics card"
-msgstr "显卡"
-
-#. machine-translated
-msgid "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU."
-msgstr "游戏用来绘制的显卡。自动：选择可用的最快类型，独立显卡优先于处理器内置显卡，绝不使用 CPU。"
-
-#. machine-translated
-msgid "Meitou is drawing on your CPU ({1}), not your graphics card, so it runs very slowly. Install or update the graphics card's driver, or choose the card under Settings, Display, Graphics card."
-msgstr "Meitou 正在用 CPU（{1}）而不是显卡绘制，因此运行非常缓慢。请安装或更新显卡驱动，或在 设置 > 显示 > 显卡 中选择显卡。"
-
-#. machine-translated
-msgid "{1} deleted; the look is Faithful."
-msgstr "{1} 已删除；外观回到原版。"
-
-#. machine-translated
-msgid "Delete {1}? Its file goes; the look goes back to {2}."
-msgstr "删除 {1}？其文件将被删除；外观回到 {2}。"
-
-#. machine-translated
-msgid "The game as it ships, or Meitou; either with a look preset."
-msgstr "按原版游戏的样子，或 Meitou；两者都可用外观预设。"
-
-#. machine-translated
-msgid "Meitou look: {1}."
-msgstr "Meitou 外观：{1}。"
-
-#. machine-translated
-msgid "Faithful look: {1}."
-msgstr "原版外观：{1}。"
-
-#. machine-translated
-msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
-msgstr "你当前的外观：{1}{2}。它未设置的部分保持游戏原样。"
-
-#. machine-translated
-msgid "Your look as it is now: {1}{2}. What it does not set keeps following Meitou."
-msgstr "你当前的外观：{1}{2}。它未设置的部分继续跟随 Meitou。"
-
-#. machine-translated
-msgid "Stress base"
-msgstr "压力测试基地"
-
-#. machine-translated
-msgid "Camera and simulation on a large base"
-msgstr "大型基地中的镜头与模拟"
-
-#. machine-translated
-msgid "Stress base: camera and simulation on a large base"
-msgstr "压力测试基地：大型基地中的镜头与模拟"
-
-#. machine-translated
-msgid "Builders keep what they fetch"
-msgstr "建造者保留取来的材料"
-
-#. machine-translated
-msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
-msgstr "建造者在帮忙建造时会一直带着取来的材料，即使最后的材料已由别人送到；建筑完工后，运送工作再把它们收好。没有空间装材料的建造者，若开启了“丢弃物品”，会先把资源送到仓库。否则，排在建造之前的运送工作会在建造者一拿起材料时就一次又一次把它们放回，背包已满的建造者则会去做其他工作，直到腾出空间。"
-
-#. machine-translated
-msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
-msgstr "显存即将不足。请在设置中降低贴图质量或绘制距离。"
-
-#. machine-translated
-msgid "Low video memory warning"
-msgstr "显存不足警告"
-
-#. machine-translated
-msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
-msgstr "显存即将不足时左上角显示的警告。关闭后，游戏仍会降低绘制距离以适应显存，但不再提示。"
-
-#. machine-translated
-msgid "Carried squad mates are put down"
-msgstr "放下被扛着的队友"
-
-#. machine-translated
-msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
-msgstr "扛着本小队成员的角色，会在对方恢复意识且能够行走后将其放下。游戏中大多数小队从不这样做，因此首领在肩上醒来的袭击队伍会一直等在你的基地外，始终不发起进攻。"
-
-#. machine-translated
-msgid "Dying only while bleeding"
-msgstr "仅在流血时显示“垂死”"
-
-#. machine-translated
-msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
-msgstr "失去肢体、血量低于零而昏迷的角色只在仍在流血时显示“垂死”。流血停止后血量会自行恢复，因此标题改为显示昏迷时间。游戏会一直显示“垂死”，直到血量回到零以上。"
-
-#. machine-translated
-msgid "Animals eat severed limbs"
-msgstr "动物吃断肢"
-
-#. machine-translated
-msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
-msgstr "没有其他食物时，你饥饿的动物会像吃生肉一样吃掉附近地上的断肢。在游戏中只有骨犬和骨场狼会捡起断肢，你的其他动物会把它们留在原地。"
-
-#. machine-translated
-msgid "Downloaded {1}"
-msgstr "下载于 {1}"
-
-#. machine-translated
-msgid "Last changed {1}"
-msgstr "最后更改于 {1}"
-
-#. machine-translated
-msgid "Updated on the workshop {1}"
-msgstr "创意工坊更新于 {1}"
-
-#. machine-translated
-msgid "Output device"
-msgstr "输出设备"
-
-#. machine-translated
-msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
-msgstr "播放声音的扬声器或耳机。自动：系统的默认输出，变化时随之切换。"
-
-#. machine-translated
-msgid "Keep each mod and its port both enabled."
-msgstr "请同时启用每个模组及其移植版。"
-
-#. machine-translated
-msgid "Its Meitou port {1} is disabled: enable both"
-msgstr "其 Meitou 移植版 {1} 已禁用：请同时启用两者"
-
-#. machine-translated
-msgid "Meitou port of {1}, which is disabled: enable both"
-msgstr "{1} 的 Meitou 移植版，但 {1} 已禁用：请同时启用两者"
-
-#. machine-translated
-msgid "Get missing ports"
-msgstr "获取缺少的移植版"
-
-#. machine-translated
-msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
-msgstr "订阅列表中每个缺少移植版的 RE_Kenshi 模组的 Meitou 移植版，或打开它们的页面"
-
-#. machine-translated
-msgid "Meitou's settings, saves and caches: {1}"
-msgstr "Meitou 的设置、存档与缓存：{1}"
-
-#. machine-translated
-msgid "Close the game first."
-msgstr "请先关闭游戏。"
-
-#. machine-translated
-msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
-msgstr "把 Meitou 的设置、存档、缓存和已安装的版本从 {1} 移动到 {2}？保留的话它们留在原处，新文件夹只有它已有的内容。"
-
-#. machine-translated
-msgid "Move, delete caches ({1})"
-msgstr "移动并删除缓存（{1}）"
-
-#. machine-translated
-msgid "Moving Meitou's data…"
-msgstr "正在移动 Meitou 的数据…"
-
-#. machine-translated
-msgid "Could not move Meitou's data to {1}: {2}"
-msgstr "无法把 Meitou 的数据移动到 {1}：{2}"
-
-#. machine-translated
-msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
-msgstr "Meitou 可以把设置、存档和缓存放在安装文件夹 {1}，而不是 {2}。要移动过去吗？"
-
-#. machine-translated
-msgid "Later"
-msgstr "稍后"
-
-#. machine-translated
-msgid "Moved to {1}; some files stayed in {2}: {3}"
-msgstr "已移动到 {1}；部分文件留在 {2}：{3}"
-
-#. machine-translated
-msgid "Builders finish free upgrades"
-msgstr "建造者完成无需额外材料的升级"
-
-#. machine-translated
-msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
-msgstr "建造者会完成所需材料不超过建筑已有材料的升级，例如 Hybrid Stone Mine II。在游戏中，这种升级会一直等待永远不会到来的材料，因此始终无法完工。"
-
-msgid "Resolution"
-msgstr "分辨率"
-
-#. machine-translated
-msgid "Exclusive"
-msgstr "独占"
-
-#. machine-translated
-msgid "Exclusive full screen"
-msgstr "独占全屏"
-
-#. machine-translated
-msgid "{1} x {2}"
-msgstr "{1} x {2}"
-
-#. machine-translated
-msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
-msgstr "无边框以显示器自身的分辨率铺满屏幕，并可立即切换到其他窗口。独占会把显示器切换到下方的分辨率：如果无边框无法正常工作，请使用它。"
-
-#. machine-translated
-msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
-msgstr "窗口的大小，以及独占全屏时显示器的模式。自动：最大化的窗口，显示器自身的模式。"
-
-#. machine-translated
-msgid "Fill the monitor with the game."
-msgstr "用游戏铺满显示器。"
-
-#. machine-translated
-msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
-msgstr "将显示器切换为游戏自己的分辨率（游戏内的显示设置），而不是无边框窗口。如果无边框无法正常工作，请使用它。"
-
-#. machine-translated
-msgid "{1}yd"
-msgstr "{1}码"
-
-#. machine-translated
-msgid "{1,num} yd"
-msgstr "{1,num} 码"
-
-#. machine-translated
-msgid "{1}ft/s"
-msgstr "{1}英尺/秒"
-
-msgid "Animal bodyguards keep following"
-msgstr "护卫动物继续跟随"
-
-msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
-msgstr "被你设为某人护卫的动物在你关闭其工作后仍会像人一样继续跟随。原版游戏中，它会停止跟随，直到重新开启工作。"
-
-msgid "Talk past ambient speech"
-msgstr "无视环境台词直接交谈"
-
-msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
-msgstr "即使旁人正在对某人说话，你也可以与其交谈。原版游戏中，在说话者讲完之前点击交谈没有任何反应。"
-
-msgid "Steady slave hunger"
-msgstr "奴隶饥饿度保持稳定"
-
-msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
-msgstr "由游戏自动供食的角色（例如饥饿度100的奴隶和200的囚犯）会保持在该数值，而不会每帧略微跌破后又弹回。原版游戏中，奴隶的状态会在饥饿至死与饥饿或受伤之间不停闪烁。"
-
-msgid "Formation drag"
-msgstr "拖动布阵"
-
-msgid "Advanced squad formations"
-msgstr "分队独立阵型"
-
-msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
-msgstr "选中两名或更多角色后，在空地上按住鼠标右键拖动：他们会沿你画出的线排开，拖得越长间隔越大，到达后转向正前方。松开前左键单击可取消。每支小队跟随队长时会保持这个间隔，读档后也一样。普通的右键单击仍是移动，与原版游戏相同。"
-
-msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
-msgstr "小队页签上的每个小队框会多出一个阵型下拉框（横队、方阵、圆阵、楔形或纵队）和一个让队长独自走在最前的勾选框，用于该小队的拖动布阵和跟随队长时，取代AI页签为所有小队设定的统一阵型。需要开启拖动布阵。关闭时每支小队都按横队拖动。"
-
-msgid "FORMATION: {1}"
-msgstr "阵型：{1}"
-
-msgid "LINE"
-msgstr "横队"
-
-msgid "BOX"
-msgstr "方阵"
-
-msgid "CIRCLE"
-msgstr "圆阵"
-
-msgid "WEDGE"
-msgstr "楔形"
-
-msgid "COLUMN"
-msgstr "纵队"
-
-msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
-msgstr "该小队右键拖动时以及跟随队长时使用的阵型。单击选择。"
-
-msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
-msgstr "队长在前：小队跟随队长时，队长独自走在前面，阵型跟在其后。"
 
 msgid "Enter host:port to sign in or register."
 msgstr "输入服务器地址和端口以登录或注册。"

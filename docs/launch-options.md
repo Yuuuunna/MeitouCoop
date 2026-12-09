@@ -49,12 +49,12 @@ The Vulkan title also offers [Multiplayer](networking.md#graphical-admission): e
 | `--no-precompile` | | off | Disables background JIT precompilation; methods compile on first use instead. |
 | `--play-bench <dir>` | folder | none | Runs a scripted benchmark, logs every frame to `frames.csv` and `summary.md`, and exits. Forces unlimited FPS and vsync off (a later `--vsync` turns vsync back on). Works with `--load` or `--new-game` on Vulkan and Metal ([bench](bench.md#play-benchmark)). |
 | `--benchmark <tier>` | `low`, `medium`, `high`, `ultra`, `extreme` | none | Runs the launcher benchmark at the given quality tier using default settings (ignores and doesn't touch `meitou.user.json`). Requires `--benchmark-out`. On macOS runs on Vulkan or, with `--renderer metal`, in a full-screen Space with a fixed 1920x1080 scene. Exit codes: `0` ok, `5` GPU lacks ray queries required by tier, `6` wrong save for scenario, `7` unknown scenario ([bench](bench.md#launcher-benchmark)). |
-| `--benchmark-scenario <id>` | `bases`, `shark-flyby` | `bases` | Selects the benchmark scenario. `bases` requires `--load` with its save; `shark-flyby` forbids `--load`. |
+| `--benchmark-scenario <id>` | `bases`, `shark-flyby`, `stress-base` | `bases` | Selects the benchmark scenario. `bases` and `stress-base` require `--load` with their saves; `shark-flyby` forbids `--load`. |
 | `--benchmark-out <dir>` | folder | none | Output directory for `--benchmark` (`frames.csv`, `summary.md`, `result.json`). |
 | `--benchmark-list <file>` | file path | | Writes benchmark version, the renderers it runs on and available scenarios as JSON and exits. Must be the only arguments. |
 | `--benchmark-probe <file> [--renderer metal]` | file path | | Probes hardware via a headless Vulkan device (with `--renderer metal` the Mac's Metal device), writes a JSON report, and exits. Must be the only arguments. |
-| `--settings-schema <file>` | file path | | Writes the launcher's settings schema and exits. Must be the first two arguments; creates no log or window. |
-| `--recommend-preset <file>` | file path | | Writes the recommended graphics preset for this hardware (`HardwareProbe`, [launcher](launcher.md#graphics)) as JSON and exits. Must be the first two arguments; creates no log or window. |
+| `--settings-schema <file>` | file path | | Writes the launcher's settings schema and exits. Must be the only two arguments; creates no log or window. |
+| `--recommend-preset <file>` | file path | | Writes the recommended graphics preset for this hardware (`HardwareProbe`, [launcher](launcher.md#graphics)) as JSON and exits. Must be the only two arguments; creates no log or window. |
 | `--wiki-export <dir>` | folder | | Exports game data (zones, towns, factions, squads, NPCs, items, buildings, shops, characters, research, animals, spawns, including active mods) as JSON for agent playtesting and exits ([agent playtest](agent-playtest.md)). |
 | `--facts-only` | | off | With `--wiki-export`: strips description text and exports only names, IDs, numbers, coordinates, conditions, and relations. |
 
@@ -68,6 +68,27 @@ Used by automated playtesting ([agent playtest](agent-playtest.md)); not intende
 | `--exec "<cmd; cmd>"` | console commands | none | Runs console commands in order once the world loads and settles. If a command fails, prints `setup failed: ...`, skips the rest, and exits with code `3`. Alias: `--setup`. |
 | `--screenshot-after <s>` | seconds | none | Waits `s` seconds after setup, saves a screenshot, and exits (`0` ok, `3` setup failed, `4` screenshot failed). |
 | `--screenshot-out <png>` | file path | `<control-dir>/shot.png` or `./meitou-shot.png` | Output file for `--screenshot-after`. |
+
+### Without a GPU
+
+`--no-gpu` (or `MEITOU_NO_GPU=1`) runs the whole game with no graphics device, window or sound (`HeadlessGameLoop`); `--renderer` is ignored.
+No native Vulkan, Metal, GLFW, OpenAL, FreeType or Steam library is loaded (**Verified**: `/proc/<pid>/maps` of a Linux `--no-gpu --new-game`
+run lists none; only their managed wrapper assemblies are mapped).
+
+- Each frame steps what the drawn loops step besides drawing: the world's ticks, saves, loads, a new game and the main menu, the camera rig, the
+  interface's screens and control-tick actions, the code and Lua mods' frames, the interior view, the weather scheduler and the hazards the
+  simulation reads, the effect groups (weather effects, map placers, building effects) and the control channel. Frames run at `--fps-limit`
+  (default 30, `0` uncapped; `--play-bench` uncapped).
+- Buildings: the zones within one zone width (4608 units) of the camera's target and of each player character are laid out on workers as the
+  object renderer lays them out, and kept for their indoor volumes; a runtime building lays its zone out again (once a frame, not for ground
+  items). The interior view, the picks on building floors, the floor ground types and the interiors shown to the simulation are asked of them.
+  The interior view opens the buildings a drawn run opens (**Verified**: in a `--headless` new game `interior-view 0` over 40 of The Hub's
+  buildings opens one Small Shack; in a `--no-gpu` one that shack, the leader ordered into it, a building placed with `place-building` and the
+  same after a quicksave and quickload all show in `state`'s `interior.views`, and none after `clear-building`).
+- Scene changes have no sky arrival and no loading cover wait.
+- No pictures: `--screenshot` and `--benchmark` are refused (exit `2`); the channel's `screenshot` and `--screenshot-after` fail with
+  `--no-gpu draws no picture`; a feedback report is taken without one. `--play-bench` writes its summary with the GPU columns at 0.
+- The pointer moves only through the control channel (`mouse`, `click`, `press`, `release`). The run never writes `meitou.user.json`.
 
 ### Graphics and UI
 
@@ -123,6 +144,10 @@ Mode dispatch: `--world`, `--view`, and `--bench-compare` launch the world viewe
 | `--tour-distance <u>` | units | `120` | Camera distance during `--field-tour`. |
 | `--tour-pitch <deg>` | degrees | `30` | Camera pitch during `--field-tour`. |
 | `--relief <Name=value>` | repeatable | default values | Overrides a `GroundRelief` or `RockSmoothing` parameter for the run (e.g. `TargetSlope=0.3`). |
+| `--sequence <n>` | frames | `0` | With `--screenshot`: saves `n` additional consecutive frames (`name-01.png`, ...) after the main image. |
+| `--zoom-step <f>` | fraction | `0` | With `--screenshot`: multiplies camera boom distance by `1 + f` each frame (negative zooms in). |
+| `--pan-frames <n>` | frames | `0` | With `--screenshot`: stops camera motion (orbit, zoom, and pan) after sequence frame `n` (`0` = never stops). |
+| `--pan-step <x>,<z>` | world X,Z | `0,0` | With `--screenshot`: world-space camera pan delta applied each frame. |
 
 ### Impostor tool (`--impostor-preview`, `--impostor-bake-all`)
 
@@ -138,9 +163,9 @@ Mode dispatch: `--world`, `--view`, and `--bench-compare` launch the world viewe
 
 ## Shared world options
 
-Parsed in `src/Meitou.Game/Rendering/Frame/WorldCommandLine.cs`, `PostProcessOptions.cs`, and `Enhancements.cs`. Supported by both the game and the viewer.
+Parsed in `src/Meitou.Game/Rendering/Frame/WorldCommandLine.cs`, `src/Meitou.Game/Rendering/Post/PostProcessOptions.cs`, and `Enhancements.cs`. Supported by both the game and the viewer.
 
-When an option maps to a settings row, it overrides that setting for the current session only without reading or overwriting `meitou.user.json` (`GameHost.RunOnlyKeys`). Startup-only settings (like water grid and ocean FFT resolution) are read before loading the world; all others can change live.
+When an option maps to a settings row, it overrides that setting for the current session only without reading or overwriting `meitou.user.json` (`RunOnlySettings.Keys`). Startup-only settings (like water grid and ocean FFT resolution) are read before loading the world; all others can change live.
 
 ### Location, camera, and window
 
@@ -155,8 +180,10 @@ When an option maps to a settings row, it overrides that setting for the current
 | `--distance <u>` | units | matches radius | Camera boom distance. |
 | `--fly-to <x>,<z>` | world X,Z | | With `--screenshot`: moves the camera to `(x, z)` before capturing. |
 | `--windowed` | | off (fullscreen) | Opens a bordered window (at `--size`, else the Resolution setting, else maximized). |
+| `--background` | | off | Shows the window behind the others without taking the focus; it comes forward when the user brings it there (taskbar, Dock icon, Alt/Cmd+Tab), and full screen (or maximising) waits until then. On Linux the window manager may still focus it. On macOS without it, the game takes the focus once at start, and a window the user left while it loads is shown behind the others the same way. |
 | `--hidden-window` | | off | Creates an invisible window (implies `--windowed`) for unattended runs like `--play-bench`. Renders and presents normally. |
 | `--headless` | | off | Runs without a window, swapchain, or audio, rendering offscreen at `--size` (default `1920x1080`, 30 FPS unless `--fps-limit` is set). Designed for the agent channel. Also enabled by `MEITOU_HEADLESS=1`. |
+| `--no-gpu` | | off | Game only: runs without any graphics device ([Without a GPU](#without-a-gpu)). Implies `--headless` and `--no-audio`. Also enabled by `MEITOU_NO_GPU=1`. |
 | `--gpu <n or name>` | number in log.txt's `gpu` list, or a part of the name | the Graphics card setting | Draws on that Vulkan device for this run; a missing or unusable one falls back to the best ([native renderer](renderer-native.md#which-gpu)). |
 | `--monitor <n>` | 1-based index | the Monitor setting | Starts the window and its full screen on monitor `n` (GLFW's order) for this run; a missing one is automatic ([viewer](viewer.md), Alt+Enter). |
 | `--show-keys` | | off | Opens the F10 key list on startup. |
@@ -174,7 +201,7 @@ When an option maps to a settings row, it overrides that setting for the current
 | `--sway-step <s>` | seconds | | Advances grass sway by `s` seconds per frame (for motion checks with screenshots or benchmarks). |
 | `--orbit-step <deg>` | degrees | | With `--screenshot`: orbits the camera by `deg` each frame to test upscaler motion vectors. |
 | `--wireframe` | | off | Renders geometry in wireframe mode. |
-| `--action-log <who>` | `off`, `squad`, or `everyone` | `off` | Logs character task changes and reasons to `log_actions.txt` next to `log.txt` ([simulation](simulation.md), "Action log"); can also be toggled in the F10 menu. |
+| `--action-log <who>` | `off`, `squad`, or `everyone` | `everyone` | Logs character task changes and reasons to `log_actions.txt` next to `log.txt` ([simulation](simulation.md), "Action log"): `everyone` every character's, `squad` the player's characters' with each decision's trace; can also be toggled in the F10 menu. |
 | `--debug <n>` | `1` or `2` | off | Terrain debug visualization: `1` = blend-map slot weights, `2` = layer weights. |
 | `--debug-shadows <n>` | `1` to `4` | off | Shadow debug view: `1` = four cascade maps, `2` = shadow factor by cascade, `3` = shadow factor multiplied on scene, `4` = ray-traced sun view (blue cascades, green lit, red shadowed) with trace reason logs. |
 | `--help` / `-h` | | | Prints command-line usage. |
@@ -190,7 +217,7 @@ When an option maps to a settings row, it overrides that setting for the current
 | `--clouds <0..1>` | density | from weather | Overrides cloud cover density. |
 | `--no-particles` | | off | Disables weather particles. |
 | `--particle-prewarm <s>` | seconds | longest particle life | Simulates particles for `s` seconds before the first frame (`0` starts empty). |
-| `--particle-density <x>` | `0.1` to `1` | `1` | Scales weather particle emission rate. |
+| `--particle-density <x>` | `0.1` to `1` | `1` | Scales weather particle emission rate (effects placed on the map and on buildings keep theirs). |
 | `--no-audio` | | off | Disables all audio. |
 | `--audio-gain <dB>` | dB | `0` | Adjusts overall audio mix volume (`0` = default game level). |
 | `--no-objects` | | off | Hides buildings and map features. |
@@ -202,6 +229,9 @@ When an option maps to a settings row, it overrides that setting for the current
 | `--water-reflection <0..4>` | `0` to `4` | `4` | Water reflection detail (`0` = sky only, `4` = includes trees and rocks). |
 | `--reflection-samples <n>` | samples | `4` | Samples per texel for half-res reflections (Reflection samples: off, 2x, 4x, 8x, live). |
 | `--texture-quality <0..4>` | `0` to `4` | `0` | Drops `n` top mip levels from compressed textures (`0` = full resolution). |
+| `--character-texture-quality <0..4>` | `0` to `4` | `--texture-quality` | Overrides texture mip drop for character textures only. |
+| `--terrain-texture-quality <0..4>` | `0` to `4` | `--texture-quality` | Overrides texture mip drop for terrain textures only. |
+| `--object-texture-quality <0..4>` | `0` to `4` | `--texture-quality` | Overrides texture mip drop for building and object textures only. |
 | `--anisotropy <n>` | `1` to `16` | `16` | Maximum anisotropic texture filtering. |
 | `--shadow-quality <0\|1\|2>` | `0`, `1`, or `2` | `2` | Shadow map resolution: `1024`, `2048`, or `4096`. |
 | `--shadow-range <u>` | units (`0` = off) | `5000` (`10000` with Meitou shadows) | Shadow draw distance, clamped to `1000..9000` (or `1000..15000` with Meitou shadows). |
@@ -242,7 +272,7 @@ When an option maps to a settings row, it overrides that setting for the current
 | `--meitou <ids>` | comma list or `all` | `all` | Enables the listed Meitou visual enhancements. |
 | `--faithful <ids>` | comma list or `all` | | Disables the listed enhancements to match original Kenshi's look. |
 
-Available switch IDs (`Enhancements.cs`): `ao`, `contact`, `dither`, `haze`, `aa`, `shadows`, `range`, `impostors`, `reach`, `water`, `particles`, `lod`, `gi`, `tonemap`, `shafts`, `heathaze`, `night`, `planetshine`, `stars`, `nightgrade`, `clouds`, `cloudshadows`, `cloudfog`, `interiorgi`, `charlod`, `skin`, `interiorlamps`, `icons`, `blood`, `bloodsurfaces`, `footprints`, `parallax`, `displace`, `weld`, `tracers`, `dustlight`, `fog`, `gihybrid`, `chars2` (off by default), `trails`, `contactfoam`, `dof`, `letterbox` (off by default), `gtao` (off by default; requires `ao`; enabled by `--meitou all`), `lampshadows` (off by default, not in any preset), `ssr` (off by default), `traced`, `lampwarmth`, `glass`, `exposure`, `highclouds` (off by default, not enabled by `--meitou all`). Each switch's strength can also be adjusted from the Tab overlay.
+Available switch IDs (`Enhancements.cs`): `ao`, `contact` (off by default, not enabled by `--meitou all`), `dither`, `haze`, `aa`, `shadows`, `range`, `impostors`, `reach`, `water`, `particles`, `lod`, `gi`, `tonemap`, `shafts`, `heathaze`, `night`, `planetshine`, `stars`, `nightgrade`, `clouds`, `cloudshadows`, `cloudfog`, `interiorgi`, `charlod`, `skin`, `interiorlamps`, `icons`, `blood`, `bloodsurfaces`, `footprints`, `parallax`, `displace`, `weld`, `tracers`, `dustlight`, `fog`, `gihybrid`, `chars2` (off by default), `trails`, `contactfoam`, `objmetal` (off by default, not enabled by `--meitou all`), `gearblood` (off by default; enabled by `--meitou all`), `sway` (off by default, not enabled by `--meitou all`), `grazesun` (off by default; enabled by `--meitou all`), `dof` (off by default, not enabled by `--meitou all`), `vignette` (off by default, not enabled by `--meitou all`), `grain` (off by default, not enabled by `--meitou all`), `letterbox` (off by default, not enabled by `--meitou all`), `gtao` (off by default; requires `ao`; enabled by `--meitou all`), `lampshadows` (off by default, not in any preset), `ssr` (off by default), `traced` (off by default; enabled by `--meitou all`), `lampwarmth`, `glass`, `exposure`, `previewsun`, `editorbar` (off by default; enabled by `--meitou all`), `highclouds` (off by default, not enabled by `--meitou all`). Each switch's strength can also be adjusted from the Tab overlay.
 
 ### Offscreen benchmarks and A/B comparisons (`--screenshot`)
 
@@ -266,7 +296,7 @@ Available switch IDs (`Enhancements.cs`): `ao`, `contact`, `dither`, `haze`, `aa
 
 ## Meitou.Tools (`meitou-tools`)
 
-Parsed in `tools/Meitou.Tools/Program.cs`, `NavmeshOptions.cs`, `WeatherTool.cs`, and `AudioTool.cs`. Every subcommand except `image-diff` and `world-map` reads your Kenshi installation.
+Parsed in `tools/Meitou.Tools/Program.cs`, `NavmeshOptions.cs`, `WeatherTool.cs`, and `AudioTool.cs`. Every subcommand except `image-diff` and `bench-import` reads your Kenshi installation (`fcs` only falls back to it if the given path does not exist locally).
 
 | Subcommand | Arguments | What it does |
 |---|---|---|
@@ -277,6 +307,11 @@ Parsed in `tools/Meitou.Tools/Program.cs`, `NavmeshOptions.cs`, `WeatherTool.cs`
 | `meshes` / `skeletons` / `materials` | | Parses and reports on every mesh, skeleton, or material script. |
 | `fcs-types` | | Maps numeric FCS record types to `fcs.def` names. |
 | `fcs-records <N>` | type number | Prints fields for the first records of type `N`. |
+| `record <name> [...]` | record name | Prints every field and reference list of all records matching `<name>` (any type). |
+| `biomes` | | Lists every `BIOMES` record's five footstep ground types and layer textures. |
+| `items` | | Resolves materials of worn `ARMOUR` and carried `CONTAINER` items and reports missing specs or textures. |
+| `specs` | | Compares paint factors of `MATERIAL_SPECS_CLOTHING` records (base game vs. mods). |
+| `characters [...]` | | Builds looks for every `ANIMAL_CHARACTER` and one character per humanoid race and reports missing meshes, skeletons, or textures. |
 | `world` | | Cross-checks the heightmap, zone files, and `features.dat`. |
 | `particles [effects]` | optional `effects` | Surveys particle scripts (`effects` also lists `EFFECT` records). |
 | `particles weathers` | | Lists all fog volumes and `WEATHER` records with their effects, fog, and lights. |
@@ -285,7 +320,12 @@ Parsed in `tools/Meitou.Tools/Program.cs`, `NavmeshOptions.cs`, `WeatherTool.cs`
 | `weather [...]` | see below | Simulates season and weather timelines for a region. |
 | `audio [bank] [...]` | see below | Surveys Wwise sound banks, dumps bank info, or decodes WAVs. |
 | `image-diff <a.png> <b.png> [diff.png]` | | Reports mean pixel difference and percentage of pixels differing by more than 12/255. |
+| `mod-check <save folder> [...]` | `[--ticks n] [--threads n] [--mod <dir>]...` | Runs headless single-thread vs. multi-thread determinism checks with code mods enabled (defaults: 600 ticks, 4 threads). |
+| `probe <save folder> <mode> [...]` | `[args] [--ticks n] [--nav]` | Loads a save headless and inspects state (e.g. `near`, `watch`, `slaves`, `cages`, `talk`, `storage`, `resave`; with `--nav`: `heights`, `path`, `places`; run `meitou-tools probe` alone for the full list). |
+| `objects <x> <z> <radius>` | world X, Z, radius | Lists towns, foliage meshes, and level buildings near a point under the active load order. |
+| `icons <folder> [...]` | `[--enhanced] [--mods]` | Exports every item's inventory icon PNG and `icons.json` to `<folder>`. |
 | `world-map <png> [step]` | `step` (default `16`) | Generates a top-down world map PNG. |
+| `bench-import [...]` | `[--commit c] (--url <url> --token <tok> \| --dry)` | Imports legacy benchmark sessions from git history into the reports service (or prints them with `--dry`). |
 
 ### `navmesh` options
 
@@ -324,19 +364,23 @@ The launcher signs in before launch; the game reads the shared token rather than
 See [launcher](launcher.md#coop-client-selection-and-connections).
 
 - Sets `KENSHI_PATH`.
-- On Windows with `steam_api64.dll` and **Launch as Kenshi on Steam** enabled, sets `SteamAppId`, `SteamGameId`, and creates a temporary `steam_appid.txt`.
+- On Windows and Linux, for a Kenshi install with `steam_api64.dll` and **Launch as Kenshi on Steam** enabled, sets `SteamAppId`, `SteamGameId`, and creates a temporary `steam_appid.txt`.
 - On macOS, clears any inherited `MEITOU_METAL_GPU_BUDGET_MB`, then sets it (when using Metal with a non-Auto budget) or the Vulkan loader path (`DYLD_LIBRARY_PATH`, `MacSupport.cs`). The Benchmark page clears every inherited `MEITOU_METAL_*` variable (the result must not depend on them).
 
 ## Development executables
 
 Internal tools with no separate user docs:
 
-- `tools/Meitou.MetalHost/Program.cs` (Metal sky backend test harness): `--hour <h>` (default `12`), `--hold` (1800 frames instead of 300), `--shot <png>` (saves after 10 frames), `--world` (uses the install's sky), `--tri` (triangle test), `--table` (bindless table triangle test; implies `--tri`).
+- `tools/Meitou.MetalHost/Program.cs` (Metal sky backend test harness): `--hour <h>` (default `12`), `--hold` (1800 frames instead of 300), `--shot <bmp>` (sets frame count to 10 unless a later `--hold` overrides it, saving a BMP at frame 4, or frames 2 and 4 with `--table` where the second goes to `<name>.swap.bmp`), `--world` (uses the install's sky), `--tri` (triangle test), `--table` (bindless table triangle test; implies `--tri`).
 
 ## Environment variables
 
 | Variable | Read by (file) | Effect |
 |---|---|---|
+| `KENSHI_PATH` | `src/Meitou.Core/Content/GameInstall.cs`, `tools/scripts/*.ps1` | Path to your Kenshi install folder. Also used by the test suite via `GameInstall.Locate`. |
+| `MEITOU_LOG_TIMES` | `src/Meitou.Game/Host/GameConsole.cs` | Any non-empty value: prefixes every log line with elapsed seconds since startup. |
+| `MEITOU_MODS_CFG` | `src/Meitou.Game/Host/Program.cs` | Same as `--mods-cfg <file>` (the CLI flag wins if both are set). |
+| `MEITOU_CONTROL_DIR` | `src/Meitou.Game/DevTools/Agents/AgentChannel.cs` | Same as `--control-dir <dir>` (the CLI flag wins). |
 | `MEITOU_ACCOUNT_SERVER`, `MEITOU_ACCOUNT_ID` | `src/Meitou.Game/OnlineBootstrap.cs` | Internal launcher selection: verified server fingerprint and expected account ID. The game reads the shared local account cache. |
 | `MEITOU_IDENTITY_DIRECTORY` | `src/Meitou.Networking/DeviceConnection.cs` | Directory for per-server device credentials, for both menu and CLI address connections; blank/unset uses the existing default. Legacy JSON profiles are unaffected. Packaged `start-client-player1.cmd` uses the default; `start-client-player2.cmd` uses `%LOCALAPPDATA%/Meitou/identities-player2`. |
 | `KENSHI_PATH` | `src/Meitou.Core/Content/GameInstall.cs`, `tools/scripts/*.ps1` | Kenshi install folder. Also used by the test suite through `GameInstall.Locate`; tests skip when it is missing. |
@@ -344,8 +388,10 @@ Internal tools with no separate user docs:
 | `MEITOU_MODS_CFG` | `src/Meitou.Game/Host/Program.cs` | Same as `--mods-cfg <file>`; the option wins. |
 | `MEITOU_CONTROL_DIR` | `src/Meitou.Game/DevTools/Agents/AgentChannel.cs` | Same as `--control-dir <dir>`; the option wins. |
 | `MEITOU_HEADLESS` | `src/Meitou.Game/Rendering/Frame/WorldCommandLine.cs` | `1`: same as `--headless`. |
+| `MEITOU_NO_GPU` | `src/Meitou.Game/Rendering/Frame/WorldCommandLine.cs` | `1`: same as `--no-gpu`. |
 | `DYLD_LIBRARY_PATH` | `src/Meitou.Game/Rendering/Gpu/Core/VulkanDevice.cs`, `launcher/Meitou.Launcher/MacSupport.cs` | macOS Vulkan loader search path (set by the launcher). |
-| `SteamAppId` | `src/Meitou.Game/Host/SteamSession.cs` | Steam app ID (set by the launcher on Windows). |
+| `SteamAppId` | `src/Meitou.Game/Host/SteamSession.cs` | Steam app ID (set by the launcher on Windows and Linux). |
+| `MEITOU_STEAM_API_PATH` | `src/Meitou.Game/Host/SteamApiLibrary.cs` | Linux: the Steamworks SDK's `libsteam_api.so` or its folder, tried after a copy beside the executable ([launcher](launcher.md#linux-steam-api-library)). |
 | `SteamGameId` | launcher only | Set for the Steam overlay; not read by game code. |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_DATA_DIRS` | `src/Meitou.Core/Content/GameInstallSources.cs` | Linux/macOS install lookup and `meitou/config.json` path. |
 | `MTL_CAPTURE_ENABLED` | macOS Metal framework | Enables Metal GPU capture (triggered by `Ctrl+/` per game usage text). |
@@ -364,7 +410,7 @@ Internal tools with no separate user docs:
 | `MEITOU_VRAM_BUDGET_MB` | `src/Meitou.Game/Rendering/Gpu/Core/VulkanDevice.cs` | Caps reported VRAM (for testing the memory guard). |
 | `MEITOU_VK_VALIDATION` | `src/Meitou.Game/Rendering/Gpu/Core/VulkanDeviceOptions.cs` | Vulkan validation layers: `1` = standard, `sync` = +synchronization, `gpu` = +GPU-assisted, `0` = off. |
 | `MEITOU_DLSS_FAIL_AT` | `src/Meitou.Game/Rendering/Upscalers/DlssUpscaler.cs` | Test hook: simulates a DLSS failure after `n` frames to verify fallback to TAA. |
-| `MEITOU_DIAG_SUBMIT` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs`, `GameLoop.cs` | `1`: diagnostic (issue #108) - waits for world rendering before drawing UI, and UI before presenting. Slower. |
+| `MEITOU_DIAG_SUBMIT` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: diagnostic (issue #108) - waits for world rendering before drawing UI, and UI before presenting. Slower. |
 | `MEITOU_DIAG_IDLE` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: diagnostic (issue #108) - waits for all in-flight frames before starting the next. Slower. |
 | `MEITOU_DIAG_NO_MATERIAL_CACHE` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: diagnostic (issue #319) - disables the terrain material cache so every pixel shades all layers. |
 | `MEITOU_DIAG_NO_GROW` | `src/Meitou.Game/Rendering/Gpu/FrameLoop.cs` | `1`: diagnostic (issue #319) - prevents terrain layer arrays and grass buffers from growing. |
@@ -376,14 +422,28 @@ Internal tools with no separate user docs:
 | `MEITOU_IMPOSTOR_CACHE` | `src/Meitou.Game/Rendering/Impostors/ImpostorCache.cs` | Custom folder for the impostor cache. |
 | `MEITOU_SSAO_STAMPS` | `src/Meitou.Game/Rendering/Post/AmbientOcclusion.cs` | `1`: records GPU timestamps around the SSAO pass (diagnostic). |
 | `MEITOU_SHAFT_STAMPS` | `src/Meitou.Game/Rendering/Post/LightShafts.cs` | `1`: records GPU timestamps around the light-shaft pass (diagnostic). |
-| `MEITOU_UPSCALER_LOG` | `src/Meitou.Game/Rendering/Upscalers/Streamline.cs`, `FsrUpscaler.cs` | `1`: logs verbose upscaler info (errors are always logged). |
+| `MEITOU_UPSCALER_LOG` | `src/Meitou.Game/Rendering/Upscalers/Streamline.cs`, `FsrUpscaler.cs`, `FrameGeneration.cs` | `1`: logs verbose upscaler info (errors are always logged). |
 | `MEITOU_DLSS_PATH` | `src/Meitou.Game/Rendering/Upscalers/VendorUpscalers.cs` | Folder containing the DLSS runtime (Streamline DLLs on Windows; DLSS model and `libmeitou_ngx.so` on Linux). |
 | `MEITOU_STREAMLINE_PATH` | `src/Meitou.Game/Rendering/Upscalers/VendorUpscalers.cs` | Legacy alias for `MEITOU_DLSS_PATH` (used if that is unset). |
 | `MEITOU_FFX_PATH` | `src/Meitou.Game/Rendering/Upscalers/FsrUpscaler.cs` | Path to the AMD FidelityFX library (FSR). |
 | `MEITOU_DLSS_PRESET` | `src/Meitou.Game/Rendering/Upscalers/VendorUpscalers.cs` | Overrides the DLSS preset number from settings. |
 | `MEITOU_NGX_LOG` | `src/Meitou.Game/Rendering/Upscalers/Ngx.cs` | `1`: prints the full NGX log (DLSS on Linux). |
 | `MEITOU_DLSS` | `src/Meitou.Game/Rendering/Upscalers/Ngx.cs` | `0`: disables NGX/DLSS loading on Linux (falls back to TAA). |
-| `MEITOU_BENCH_ONLY` | `src/Meitou.Game/PlayBench` | Comma list of `--play-bench` segments to run (e.g. `settle,zoom`). |
+| `MEITOU_BENCH_ONLY` | `src/Meitou.Game/DevTools/PlayBench.cs` | Comma list of `--play-bench` segments to run (e.g. `settle,zoom`). |
+| `MEITOU_CHARACTER_PREPASS` | `src/Meitou.Game/Rendering/Characters/CharacterPrepass.cs` | `0`: disables the character depth prepass on backends that use it (A/B test). |
+| `MEITOU_CHARACTER_VISIBILITY` | `src/Meitou.Game/Rendering/Characters/CharacterRenderer.Draw.cs` | `0` = never use the character visibility buffer, `1` = always, unset = automatic by triangle count. |
+| `MEITOU_FOG_SHADOW_LATE` | `src/Meitou.Game/Rendering/Post/PostProcess.LateFogShadow.cs` | `0`: disables applying fog volume shadow after temporal upscaling (A/B test). |
+| `MEITOU_GRAPHICS_QUEUES` | `src/Meitou.Game/Rendering/Gpu/Core/VulkanDevice.cs` | Caps the number of Vulkan graphics-family queues created (for testing single-queue devices). |
+| `MEITOU_GRASS_OCCLUSION` | `src/Meitou.Game/Rendering/Foliage/FoliageGrassGpu.cs` | `0`: disables depth-pyramid occlusion culling for grass pages (A/B test). |
+| `MEITOU_GTAO_LEVELS` | `src/Meitou.Game/Rendering/Post/PostProcess.Gtao.cs` | `0`: reads full-resolution depth on every GTAO tap instead of coarser mip levels (A/B test). |
+| `MEITOU_NO_ALIAS` | `src/Meitou.Game/Rendering/Gpu/Core/TransientImagePool.cs` | `1`: disables transient render-target memory aliasing. |
+| `MEITOU_SHADER_DIR` | `src/Meitou.Game/Rendering/Gpu/Shaders/ShaderOverrides.cs` | Folder to dump and hot-override GLSL shader sources at startup. |
+| `MEITOU_SKY_FIRST` | `src/Meitou.Game/Rendering/Frame/WorldFrame.Draw.cs` | `1`: draws the sky before opaque geometry instead of behind it (A/B test). |
+| `MEITOU_STUDIO_DEBUG` | `src/Meitou.Game/Rendering/Characters/CharacterShaders.cs`, `src/Meitou.Game/Rendering/Objects/BuildingLodShaders.cs` | `1`: visualizes studio/portrait lighting shadow and sky terms as colours. |
+| `MEITOU_SUN_MAP_CACHE` | `src/Meitou.Game/Rendering/Gi/TracedSunCache.cs` | `0`: disables caching of static traced sun-map texels (A/B test). |
+| `MEITOU_SUN_MAP_SPREAD` | `src/Meitou.Game/Rendering/Shadows/ShadowPass.Meitou.cs` | `0`: updates every traced sun-map layer every frame instead of spreading updates (A/B test). |
+| `MEITOU_TERRAIN_RESOLVE` | `src/Meitou.Game/Rendering/Post/PostProcess.TerrainResolve.cs` | `0`: draws terrain patches twice instead of resolving terrain colour in a post pass (A/B test). |
+| `MEITOU_TITLE_AMBUSH` | `src/Meitou.Game/Title/TitleAmbush.cs` | `1`: forces the rare title-screen ambush event; `0`: disables it (unset rolls 1 in 5000). |
 | `MEITOU_TERRAIN_RELIEF_PASS` | `src/Meitou.Game/Rendering/Terrain/TerrainLateColour.cs` | `0`: the ground parallax marches in the terrain's resolve instead of a pass of its own (A/B). |
 | `MEITOU_TERRAIN_PREPASS_DEPTH` | `src/Meitou.Game/Rendering/Terrain/TerrainLateColour.cs` | `1`/`0`: the terrain resolve's prepass writes its depth from the fragment's z, or leaves the rasteriser's (default: on for macOS; A/B). |
 | `MEITOU_TERRAIN_NO_NORMAL` | `src/Meitou.Game/Host/MetalGameLoop.cs` | `1`/`true`: uses a terrain shader without normal maps (A/B test; fixed before first draw). |
@@ -404,7 +464,7 @@ Internal tools with no separate user docs:
 | `MEITOU_METAL_NO_FOLIAGE_MESHES` | `Host/MetalGameLoop.cs` | `1`: disables foliage meshes on Metal (keeps grass). |
 | `MEITOU_METAL_GPU_CULL` | `Rendering/Foliage/MetalGpuCull.cs` (read by `MetalGameLoop.cs`, `MetalFrame.cs`, `FoliageRenderer.cs`) | GPU foliage culling is the default on Metal; `0`/`false`: the CPU cull. |
 | `MEITOU_METAL_CPU_CULL` | `Rendering/Foliage/MetalGpuCull.cs` | `1`: forces CPU foliage culling over GPU culling. |
-| `MEITOU_METAL_TRACE` | `Host/MetalGameLoop.cs`, `MetalPipelines.cs`, `MetalStage.cs` | `1`: traces the Metal frame loop plus pipeline state and shader library compile times. |
+| `MEITOU_METAL_TRACE` | `Host/MetalGameLoop.cs`, `MetalPipelines.cs` | `1`: traces the Metal frame loop plus pipeline state and shader library compile times. |
 | `MEITOU_METAL_NO_BUILDINGS` | `Host/MetalGameLoop.cs` | `1`: skips runtime building, ground-item, and lamp updates (freeze diagnostic). |
 | `MEITOU_METAL_NO_PARTICLE_COVERAGE` | `src/Meitou.Game/Rendering/Metal/MetalPostChain.cs` | `1`/`true`: stops particles from writing TAA coverage alpha. |
 | `MEITOU_METAL_SETTINGS` | `Host/MetalGameLoop.cs` | `1`/`true`: opens the Settings panel automatically for still captures. |

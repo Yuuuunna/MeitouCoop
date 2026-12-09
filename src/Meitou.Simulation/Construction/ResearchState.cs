@@ -115,6 +115,11 @@ public sealed class ResearchState
     void QueueChanged() => QueueRevision = checked(QueueRevision + 1);
 
     /// <summary>
+    /// Bumped on every reorder of the queue, so the host shows a drop at once (#2049).
+    /// </summary>
+    public long Reorders { get; private set; }
+
+    /// <summary>
     /// Notes a change: bumps <see cref="Version"/> and marks the state changed in play.
     /// </summary>
     internal void Touch()
@@ -334,6 +339,7 @@ public sealed class ResearchState
         _queue.RemoveAt(from);
         _queue.Insert(to, item);
         QueueChanged();
+        Reorders++;
         Touch();
     }
 

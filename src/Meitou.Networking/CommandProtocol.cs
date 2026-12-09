@@ -75,6 +75,7 @@ public static class CommandProtocol
         [71] = typeof(TakeFromMachine),
         [72] = typeof(QueueCraft),
         [73] = typeof(CancelCraft),
+        [89] = typeof(Meitou.Simulation.Production.MoveCraft),
         [74] = typeof(RepeatCrafts),
         [75] = typeof(SetMachinePower),
         [76] = typeof(IncinerateFurnace),
@@ -103,6 +104,7 @@ public static class CommandProtocol
         [100] = typeof(PlaceBuildings),
         [101] = typeof(BuyBuilding),
         [102] = typeof(RenameSite),
+        [104] = typeof(Meitou.Simulation.Construction.MoveBuilding),
         [103] = typeof(BuildModeClosed),
         [110] = typeof(TreatOrder),
         [111] = typeof(SplintOrder),
@@ -150,6 +152,7 @@ public static class CommandProtocol
         [183] = typeof(PointedCommand),
         [184] = typeof(AreaArrival),
         [185] = typeof(ShowMachinesCommand),
+        [186] = typeof(Meitou.Simulation.Items.ShowContainers),
         [190] = typeof(ModClientInput),
         [170] = typeof(OpenPlayerTrade),
         [171] = typeof(AcceptPlayerTrade),
@@ -274,6 +277,24 @@ public static class CommandProtocol
             case ShowMachinesCommand shown when shown.Sites is null || shown.Sites.Count > ShowMachinesCommand.MaximumSites
                 || shown.Sites.Any(string.IsNullOrWhiteSpace) || shown.Sites.Distinct(StringComparer.Ordinal).Count() != shown.Sites.Count:
                 throw new InvalidDataException("Invalid shown machine sites.");
+            case Meitou.Simulation.Items.ShowContainers shownContainers when shownContainers.Sites is null
+                || shownContainers.Sites.Count > Meitou.Simulation.Items.ShowContainers.MaximumSites
+                || shownContainers.Sites.Any(s => string.IsNullOrWhiteSpace(s) || s.Length > 1024)
+                || shownContainers.Sites.Distinct(StringComparer.Ordinal).Count() != shownContainers.Sites.Count:
+                throw new InvalidDataException("Invalid shown mod container sites.");
+            case Meitou.Simulation.Production.MoveCraft moveCraft when string.IsNullOrWhiteSpace(moveCraft.Site)
+                || moveCraft.From < 0 || moveCraft.To < 0
+                || moveCraft.Expected is null || moveCraft.Expected.Count > Meitou.Simulation.Production.ProductionSystem.MaxCraftQueue
+                || moveCraft.Expected.Any(string.IsNullOrEmpty):
+                throw new InvalidDataException("Invalid craft reorder command.");
+            case Meitou.Simulation.Construction.MoveBuilding moveBuilding:
+                if (string.IsNullOrWhiteSpace(moveBuilding.Site) || moveBuilding.Floor is < 0 or > 3)
+                    throw new InvalidDataException("Invalid building relocation target.");
+                Position(moveBuilding.Position);
+                float moveNorm = moveBuilding.Rotation.LengthSquared();
+                if (!float.IsFinite(moveNorm) || MathF.Abs(moveNorm - 1) > .01f)
+                    throw new InvalidDataException("Relocated building rotation must be a unit quaternion.");
+                break;
             case MoveOrder move:
                 Position(move.Target);
                 if (move.Points is { } points)

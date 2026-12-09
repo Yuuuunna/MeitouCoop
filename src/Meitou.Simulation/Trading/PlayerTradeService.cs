@@ -134,7 +134,7 @@ public sealed class PlayerTradeService(Func<PlayerId, bool> isActive)
     }
 
     static bool Matches(ItemInstance item, InventoryItemToken token) => item.Record == token.Record && item.Section == token.Section
-        && item.X == token.X && item.Y == token.Y && item.Quantity == token.Quantity && item.Quality == token.Quality && token.MatchesTag(item.ModTag);
+        && item.X == token.X && item.Y == token.Y && item.Quantity == token.Quantity && item.Quality == token.Quality && token.MarksOf(item);
     static bool Movable(Inventory root, ItemInstance item, out Inventory? holder)
     {
         holder = root.Items.Contains(item) && item.Section == "main" ? root
@@ -175,12 +175,12 @@ public sealed class PlayerTradeService(Func<PlayerId, bool> isActive)
         var own = session.First.Player == player ? session.First : session.Second;
         var other = ReferenceEquals(own, session.First) ? session.Second : session.First;
         PlayerTradeSideView View(Side side) => new(side.Player, side.Actor, side.Faction, side.Accepted, side.Confirmed, side.Money, side.InventoryRevision,
-            Array.AsReadOnly(side.Items.Select(row => new PlayerTradeGoods(row.Token with { ModTag = row.Item.ModTag, ModTagDigest = "" }, row.Item.Name, row.Count)).ToArray()));
+            Array.AsReadOnly(side.Items.Select(row => new PlayerTradeGoods(row.Token with { ModTag = row.Item.ModTag, Tags = row.Item.Tags, ModTagDigest = "" }, row.Item.Name, row.Count)).ToArray()));
         var inventory = own.Inventory;
         if (inventory is null && world.Characters.TryResolveNext(own.Actor, out int slot)) inventory = world.Characters.Cold(slot)?.Inventory;
         PlayerTradeGoods[] available = inventory is null ? [] : inventory.All().Select((item, index) => (item, index)).Where(p => Movable(inventory, p.item, out _))
             .Select(p => new PlayerTradeGoods(
-                new(p.index, p.item.Record, p.item.Section, p.item.X, p.item.Y, p.item.Quantity, p.item.Quality) { ModTag = p.item.ModTag },
+                new(p.index, p.item.Record, p.item.Section, p.item.X, p.item.Y, p.item.Quantity, p.item.Quality) { ModTag = p.item.ModTag, Tags = p.item.Tags },
                 p.item.Name, p.item.Quantity)).ToArray();
         var factions = world.Players.Find(player)?.Memberships.Where(p => (p.Value & FactionPermission.SpendFunds) != 0).Select(p => p.Key).ToArray() ?? [];
         return new(session.Id, session.Revision, View(own), View(other), Array.AsReadOnly(available), Array.AsReadOnly(factions));

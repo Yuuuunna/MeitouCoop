@@ -9,6 +9,12 @@ Released with tags `launcher-v<version>` by `.github/workflows/launcher-release.
 - Coop: search for unclaimed characters and restore the entire old player profile before joining.
 - Coop: keep multiple versions of a server mod and reuse exact matches across servers; supported servers send only missing versions.
 
+## v1.24.1
+
+- Linux: passes Kenshi's Steam app ID when launching the game so Steam play time is tracked (#2106)
+- Code mods: recognizes API v5 and v6 manifests (`replacesScripts`, runtime terrain and map patches) (#1930, #2072)
+- Localisation: updated translations for v0.26-v0.27 settings, including Chinese Faithful/original wording (#1925)
+
 ## v1.24.0
 
 - Meitou's data (settings, saves, caches) follows the install folder; moving the install offers to delete the caches
@@ -119,17 +125,9 @@ Released with tags `launcher-v<version>` by `.github/workflows/launcher-release.
 
 ## v1.11.1
 
-- First start immediately lists the bundled releases even without a cache or API access.
-- Release refresh prefers a public static catalog, then the API, then the newest valid saved or bundled snapshot.
-- Corrupt responses keep the last valid list; rate-limited API requests honor the server's retry time.
 - A workshop mod's row on the Mods page has a link icon that opens its Steam workshop page with one click, in place of the double click.
 
 ## v1.11.0
-
-- Coop releases, news, settings, installed versions and launcher updates use an independent repository and installation identity.
-- The Play page explicitly selects a local client or installed release; graphics, hardware detection and logs follow that same client.
-- Join a server by address with ten recent entries, retaining the game's existing device identities and admission flow.
-- Local clients generate their settings schema in the launcher's cache; multiplayer exports include schema and versioned build metadata.
 
 - **Legacy macOS 13 packages**: separate `MeitouLauncherLegacy` installers for Intel and Apple silicon, built on .NET 10. The
   README's legacy download links work from this release on.

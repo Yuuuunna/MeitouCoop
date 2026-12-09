@@ -115,8 +115,8 @@ public sealed partial class CarrySystem
     /// The chance in per cent that a stealth knock-out lands (<c>FUN_1408852f0</c>, <b>Verified</b> literals; docs/game/combat.md "Stealth
     /// knock-out"). X = the attacker's assassination minus the target's best of: assassination, half its thievery, half its stealth term x 100, half
     /// its melee defence, its toughness (each skill times its injury multiplier); then 100 x (X + K) / 2K with K = 30 for X >= 0 and 15 below,
-    /// unclamped (50 at X = 0, 100 at +30, 0 at -15). 0 when the target has spotted the attacker, or is fighting, aware of it and the attacker is not
-    /// unseen (<paramref name="noticedInFight"/>); halved when it only heard the attacker.
+    /// unclamped (50 at X = 0, 100 at +30, 0 at -15). 0 when the target sees the attacker (<paramref name="spotted"/>: <see cref="TargetSees"/>),
+    /// or is fighting, aware of it and the attacker is not unseen (<paramref name="noticedInFight"/>); halved when it only heard the attacker.
     /// </summary>
     public static float StealthKoChance(CharacterCold attacker, CharacterCold target, bool spotted = false, bool heard = false,
         bool noticedInFight = false)
@@ -289,6 +289,19 @@ public sealed partial class CarrySystem
     /// original's update; a hit cancels the task silently. A remembered full spot meter or a combat target alone does not satisfy it.
     /// </summary>
     static bool Senses(World world, int target, int attacker) => StealthKoAwareness.Read(world, attacker, target).Seen;
+
+    /// <summary>
+    /// Whether <paramref name="target"/> sees <paramref name="attacker"/> as the stealth knock-out asks (<c>FUN_140855830</c>, read by the task and
+    /// by the chance <c>FUN_1408852f0</c>): its last look saw it (<see cref="Perception.SenseBlock.Sees"/>); false without senses. A full block
+    /// holding no entry of the attacker may have refused it (<see cref="Perception.SenseBlock.Cap"/>), so there its spot meter answers.
+    /// </summary>
+    public static bool TargetSees(Aggro.AggroSystem? aggro, int target, CharacterId attacker)
+    {
+        if (aggro?.SensesOf(target) is not { } senses) return false;
+        if (senses.Knows(attacker)) return senses.Sees(attacker);
+
+        return senses.Entries.Count >= Perception.SenseBlock.Cap && aggro.Spotted(target, attacker);
+    }
 
     /// <summary>
     /// Turns <paramref name="n"/> to face <paramref name="target"/> (unchanged when they stand on one spot).

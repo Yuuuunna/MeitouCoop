@@ -136,7 +136,7 @@ sealed partial class BloodDecals(GameHost host)
         {
             var m = visual.Mark;
             if (m.Kind == BloodMarkKind.Splash && m.Attacker is { } attacker && host.Gpu.Characters is { } crowd)
-                crowd.WeaponHit(host.DrawKey(attacker), m.Colour, m.Amount);
+                crowd.WeaponHit(host.Characters.DrawKey(attacker), m.Colour, m.Amount);
             if (m.Kind == BloodMarkKind.Explosion)
             {
                 host.Debris.Burst(visual);
@@ -313,7 +313,7 @@ sealed partial class BloodDecals(GameHost host)
         }
         host.Session.EnableBlockSparks(true);
         while (host.Session.TryDequeueBlockSpark(out var who))
-            if (characters.BonePosition(host.DrawKey(who), "Bip01 Prop2") is { } at)
+            if (characters.BonePosition(host.Characters.DrawKey(who), "Bip01 Prop2") is { } at)
                 particles.Burst(SparksSystem, at + new Vector3(0, BloodRandom.Next(2), 0), Quaternion.Identity, 0.1f);
     }
 

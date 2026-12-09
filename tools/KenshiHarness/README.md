@@ -43,7 +43,7 @@ taskbar entry, the launcher dialog included) and muted; a hidden game still rend
 | `camera <x> <y> <z>`, `camera <character>` | Moves the camera's centre, keeping angle and zoom |
 | `select <character>...`, `select none` | The selection |
 | `standing <character> <order> [0\|1]` | Sets a standing order by its `MessageForB::StandingOrder` number (9 NEAR, 8 FAR: orders no button gives) |
-| `track <character>...`, `track dump`, `track off` | Records the characters (by name, or `@address` from `state --addr`) every frame while other commands run: a line each time one's reading changes (game clock, current goal and its text, body task, order queue front and length, default task and target, manoeuvre mode, centre of movement, stumble clip, moving, damage taken, the AI status others' senses read: intended target `aim` and the running task's and goal's intended aggression `aggr`, and its own threats list: count, first, aggression sum); `dump` hands the lines over |
+| `track <character>... [--motion]`, `track dump`, `track off` | Records the characters (by name, or `@address` from `state --addr`) every frame while other commands run: a line each time one's reading changes (game clock, current goal and its text, body task, order queue front and length, default task and target, manoeuvre mode, centre of movement, stumble clip, moving, damage taken, the AI status others' senses read: intended target `aim` and the running task's and goal's intended aggression `aggr`, and its own threats list: count, first, aggression sum); `--motion` also writes every frame each one's movement (position, facing, speed, destination) and nav agent (position, goal and steering direction in tenths of units, the way it moved, state, pushing hand type: 11 none); `dump` hands the lines over |
 | `order <task type> <character> [--queue]` | Gives the selected characters an order on a character (name or `@address`) as the right click does (`PlayerInterface::addOrderSelectedCharacters`, at its position): 228 stealth KO, 5 attack (a crossbowman with Ranged on shoots) |
 | `window back [handle]`, `window front` | Gives away or takes the keyboard focus (a hidden window cannot take it) |
 | `window hide\|show` | Hides the window or shows it again (without taking the focus) |
@@ -53,6 +53,7 @@ taskbar entry, the launcher dialog included) and muted; a hidden game still rend
 | `scores <character>` | The last look's candidate map: each candidate's key and goal type |
 | `machines <character> [function] [mask]`, `finders <character>` | The local machines the AI sees (users, capacity, complete, path impossible); what the corpse and corpse-disposal finders pick |
 | `peek <address> [bytes]`, `sym <dll> <export>`, `fault` | For working on the harness: memory dump (`peek ou+580*+2B0 24`), an export's address, the fault guard's test |
+| `poke <address> <hex bytes>` | Writes bytes at an address (an expression as `peek`'s), to try what a value does: `poke <character>+640*+320*+74 0000003f` sets the water cost factor to 0.5 |
 
 `--stall=<seconds>` (any command): how long the game may render no frame before the command fails (default 30).
 

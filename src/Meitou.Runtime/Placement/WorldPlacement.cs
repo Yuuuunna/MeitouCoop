@@ -36,7 +36,10 @@ public sealed class WorldPlacement(GameDatabase db, Func<World, PlacementService
     }
 
     public PlacementFailure Check(World world, PlayerId? actor, int faction, PlannedBuilding plan) =>
-        Check(world, actor, faction, plan, null, -1);
+        Check(world, actor, faction, plan, null, -1, null);
+
+    public PlacementFailure Check(World world, PlayerId? actor, int faction, PlannedBuilding plan, string? ignoreSite) =>
+        Check(world, actor, faction, plan, null, -1, ignoreSite);
 
     /// <summary>
     /// Retains line intent and accepted sites for this command only; every check still reads live authority state.
@@ -47,11 +50,11 @@ public sealed class WorldPlacement(GameDatabase db, Func<World, PlacementService
     /// <summary>
     /// The ordinary authority check with a command-local wall geometry context.
     /// </summary>
-    internal PlacementFailure Check(World world, PlayerId? actor, int faction, PlannedBuilding plan, WorldPlacementBatch? batch, int index)
+    internal PlacementFailure Check(World world, PlayerId? actor, int faction, PlannedBuilding plan, WorldPlacementBatch? batch, int index, string? ignoreSite = null)
     {
         try
         {
-            return CheckCore(world, actor, faction, plan, batch, index);
+            return CheckCore(world, actor, faction, plan, batch, index, ignoreSite);
         }
         catch (Exception error)when (error is IOException || error is InvalidDataException)
         {
@@ -59,7 +62,7 @@ public sealed class WorldPlacement(GameDatabase db, Func<World, PlacementService
         }
     }
 
-    PlacementFailure CheckCore(World world, PlayerId? actor, int faction, PlannedBuilding plan, WorldPlacementBatch? batch, int index)
+    PlacementFailure CheckCore(World world, PlayerId? actor, int faction, PlannedBuilding plan, WorldPlacementBatch? batch, int index, string? ignoreSite)
     {
         if (Data(plan.Record)is not { } data || !Finite(plan.Position) || !float.IsFinite(plan.Rotation.LengthSquared()) || MathF.Abs(plan.Rotation.LengthSquared() - 1) > 0.01f || plan.Floor is < 0 or > 3 || !WorldLayout.ZoneOf(plan.Position.X, plan.Position.Z).IsInsideGrid)
             return PlacementFailure.InvalidPlan;
@@ -136,7 +139,7 @@ public sealed class WorldPlacement(GameDatabase db, Func<World, PlacementService
 
         if (!float.IsFinite(surface) || MathF.Abs(plan.Position.Y - surface) > MaxLift)
             return PlacementFailure.InvalidGround;
-        var sites = world.Buildings.All.Select(s => new BuildingSnapshot(s.Id, s.Record, s.Position, s.Rotation, s.Floor, s.Parent, s.Owner, s.Progress, s.Target, [], s.Complete, s.Paused) { Destroyed = s.Destroyed, Outside = s.Outside }).ToArray();
+        var sites = world.Buildings.All.Where(s => s.Id != ignoreSite).Select(s => new BuildingSnapshot(s.Id, s.Record, s.Position, s.Rotation, s.Floor, s.Parent, s.Owner, s.Progress, s.Target, [], s.Complete, s.Paused) { Destroyed = s.Destroyed, Outside = s.Outside }).ToArray();
         if (sites.Any(s => s.Record == plan.Record && Vector3.DistanceSquared(s.Position, plan.Position) < 0.01f))
             return PlacementFailure.TooCloseToBuilding;
         var characters = new List<CharacterSnapshot>();

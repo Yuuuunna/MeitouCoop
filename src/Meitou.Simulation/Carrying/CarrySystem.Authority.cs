@@ -51,14 +51,15 @@ public sealed partial class CarrySystem
         return player;
     }
 
-    bool ValidTransfer(World world, LootTransferCommand command, int actor, int target)
+    bool ValidTransfer(World world, LootTransferCommand command, int looter, int target, CharacterCold partner)
     {
         if (command.Issuer is null) return true;
         var table = world.Characters;
-        if (!world.MayOrder(command, table.IdOf(actor)) || command.Actor != table.IdOf(actor) || command.Target != table.IdOf(target)
+        var partnerId = partner.Id;
+        if (partnerId.IsNone || !world.MayOrder(command, partnerId) || command.Actor != partnerId || command.Target != table.IdOf(target)
             || world.CommandPlayer(command) is not { } player || player.LootSessionId != command.SessionId || command.SessionId <= 0) return false;
-        var source = command is TakeLootItem ? table.Cold(target)!.Inventory! : table.Cold(actor)!.Inventory!;
-        var destination = command is TakeLootItem ? table.Cold(actor)!.Inventory! : table.Cold(target)!.Inventory!;
+        var source = command is TakeLootItem ? table.Cold(target)!.Inventory! : partner.Inventory!;
+        var destination = command is TakeLootItem ? partner.Inventory! : table.Cold(target)!.Inventory!;
         return command.InventoryRevision != 0 && command.DestinationRevision != 0
             && world.InventoryRevision(source) == command.InventoryRevision && world.InventoryRevision(destination) == command.DestinationRevision;
     }

@@ -282,8 +282,10 @@ below the threshold (0, -25 with `+0x163`) and was not below it before this step
   Meitou: `MedicalState.KoBlood`, used by `PutDownKoSeconds` ([carry-loot](carry-loot.md)).
 - The KO toughness XP (`FUN_1408c6720`) is paid only on the vital-part branch of `FUN_14064f300`, not for a leg or blood KO (**Verified**).
   Meitou pays it for every KO event: a gap.
-- **Unknown**: vtable slot 0x410 that `FUN_14064edc0` calls after a leg's line; the fifth argument of
-  `FUN_14064f300` (a blow is taken to sever under the setting rule).
+- **Unknown**: vtable slot 0x410 that `FUN_14064edc0` calls after a leg's line.
+- Every combat blow takes the sever test (**Verified**, disassembly of `FUN_1406508d0`: its call of `FUN_14064f300` passes 1 as the fifth
+  argument), a blunt one too. Blunt damage lands in stun (`blunt permanent organ damage` 0), so a limb cut off by stun keeps its flesh
+  ([stumps](#first-aid-update)).
 - Meitou: `MedicalState.ApplyHit`, `CheckPart`, `Sever`, `LegCollapse` (after a blow, the tick's part loop and a bite; `LegLossKoSeconds`), the posture of the last
   tick's end (`Standing` then; not saved, the live `Standing` before the first tick).
 
@@ -330,6 +332,14 @@ skill x 0.8 when treating oneself and q = min(skill, kit quality):
   Meitou (engine choice, `FirstAidSystem.RoomLeft`): a part counts as bandaged up within 1e-4 of its M. A growing animal's parts gain HP every
   tick (its size, [animals](animals.md)), about 2.5e-6 of M for a Skin Spider, so a fully bandaged animal otherwise always had a new sliver
   to bandage and its medic treated it for ever, a kit drained each update.
+  A part whose bandaged pool is at 100000 or more takes nothing (**Verified**, `FUN_140649a00`; never reached in play).
+- **Stumps** (**Verified**, decompile of the sever `FUN_14064edc0`, the limb table setter `FUN_1400cfdd0`, `FUN_14064f5c0`, `FUN_140649a00`,
+  `FUN_140644e60`): cutting a limb off writes neither its flesh nor its wear, and the part tick forces its base HP to 5, so its M is 5 x multiplier
+  x scale - wear: zero or less on a robotic limb with wear 5 or more. Bandaging and healing stop at M and nothing lowers a flesh above it, so a
+  limb cut off by stun keeps its old flesh, and the row's number (h - s) climbs back to it as the stun wears off. With M <= 0 and h + b > 0 the
+  [need score](#first-aid-need-score)'s 100 / M x (h + b) is negative, so the patient keeps a need that no bandaging can meet: each treatment
+  ends at once and the medic's job picks the patient again, with no kit drained (**Observed** in Meitou: a skeleton's robotics medic on a worn
+  leg stump cut off by stun).
 - **Drain** = lerp(`medkit drain 99`, `medkit drain 1`, (100 - skill) / 100) x dt (skill, not q), x `robot medic speed mult` for a
   robot kit (function 12).
 - **Reach.** **Observed** (one run, an original save with a prisoner caged upstairs in the Rebirth
@@ -359,6 +369,8 @@ skill x 0.8 when treating oneself and q = min(skill, kit quality):
   robot repair kit phase; the skill is CharStats +0x98 (`medic`) in the first, +0xdc (`robotics`) in the second, and the trained stat 9
   or 6 likewise; the race's `heal stat` is not read here. The task reads the raw field, no injury/hunger stat multiplier (**Verified**,
   `FUN_14033c5a0`, x0.8 for self; the splint passes the raw field too, `FUN_14034ef20`); Meitou matches (`FirstAidSystem.SkillOf`).
+  The step pays the medic XP (`FUN_1408c6130`) on every update, also one that closes no wound and bandages nothing (**Verified**,
+  `FUN_14033c5a0`); Meitou pays it only on an update that closes a wound or bandages: a gap.
 - **Kit search** (**Verified**): vtable +0x38 of `Task_FirstAid` and `Task_FirstAidRig` is `FUN_14033c740` (the rig task passes
   function 2). It searches the medic's main grid, else its worn backpack's contents (`FUN_1405cb320`: the item with slot id 12 at +0xb8,
   type 46 CONTAINER; Meitou's `Backpack` is the `backpack_attach` section). `FUN_140746480`
@@ -667,7 +679,7 @@ for every operator, real (87) or pretend (221), and set back to 1 by the task's 
 decompile)); with food: moved = min(stomach,
 dt/T x slot 0x390 x `fed recovery rate mult` x race rate). Hunger is capped at 3 before the update. The tick
 is skipped while `DAT_142134690` +0x2f0 is set. Meitou: `MedicalContext.HungerFloor`
-(`BodySystem.HungerFloor`; no floor in a world without data); Meitou: a character standing still out of combat on a machine it works, a chair, or (an NPC worker, goals 189 / 190) at its town building's work clip takes the functionality's rate (the original keeps it until the operate task ends, so also between strokes; Meitou's tasks end with the work); standing still out of combat with no task (`CharacterTask.Idle`, `BodySystem.AmIdle`) 0.8; standing still with
+(`BodySystem.HungerFloor`; no floor in a world without data); Meitou: a character standing still out of combat on a machine it works, a chair, or (an NPC worker, goals 189 / 190) at its town building's work clip takes the functionality's rate (the original keeps it until the operate task ends, so also between strokes; Meitou's tasks end with the work); standing still out of combat with no task (`CharacterTask.Idle`, `BodySystem.AmIdle`) or sitting on Meitou's rest order (`L`, which the original lacks: engine choice) 0.8; standing still with
 another task 1, the +0x178 default.
 `amIdle` is written only by `CharBody::update` (`FUN_1405c6d20`, **Verified** decompile): cleared, then set when `currentAction` (CharBody +0x68, the running
 task) is null, and left alone while the character is down (`FUN_1407d1440`: dead, or the animation state's +0x59 / +0x5a), so a knock-out keeps the value from
@@ -738,8 +750,11 @@ Stomach, two arms, two legs, two forelegs):
 **Verified** (decompilation, `MedicalSystem` setup `FUN_14064e410`): the parts are gathered from a map keyed by their LOCATIONAL_DAMAGE record, each with a
 byte key = table[`body part type`] (`0x1416fc42c`: torso 10, leg 30, arm 20, head 0) + 1 when `collapse part` is 2 or 0x10 (right), sorted ascending
 (`FUN_14065d8e0`) into the part array. That array is the medical panel's row order, `parts[0]` the editor's "Hit Points", and the order saves write: head, torso,
-left then right arm (forelegs too), left then right leg. Parts with one key (chest, stomach) keep the map's order, which is keyed by pointer (vanilla shows stomach first). Meitou: `MedicalState.Create` and `ReadSave` sort the parts by `BodyPartTemplate.MedicalOrder`, ties in `combat anatomy` (or saved) order, so
-the stomach comes first; the panel, splinting's "first part", the hit table and saves all use that list.
+left then right arm (forelegs too), left then right leg. Parts with one key (chest, stomach) keep the map's order, which is keyed by pointer, so it differs per character: **Verified** by the `sid1` of every
+character in an original-written save (many towns): chest 1221, stomach 1067, both orders within one squad file. Meitou: `MedicalState.Create` and
+`ReadSave` sort the parts by `BodyPartTemplate.MedicalOrder`, ties in `combat anatomy` (or saved) order, so the stomach comes first; splinting's "first
+part", the hit table and saves use that list. The medical panel (`WorldPublish.HealthPartsOf`) shows ties with no `affects move speed` first: chest
+above stomach (#2080).
 
 #### Bodies of other shapes (Meitou)
 
@@ -894,7 +909,7 @@ and a consumer that reads the same offset):
 | `stats good<N>`, `stats bad<N>` | x1.2 / x0.8 for the listed stat numbers | map at +0xa0 | all XP code |
 | `weather immunity<N>` | WeatherAffecting kinds ignored | set at +0xe0 | weather |
 | `special food` | extra ITEMs the race can eat | set at +0x00 | eating |
-| `vampiric` | "when eating, sucks nutrition instead of eating limbs" (editor text). **Verified** (`FUN_1404356f0` passes the EATER's flag to `FUN_140650370`): no part is eaten; each update d = rate x dt x 0.5 (rate as for limbs), the victim's hunger level (+0x60) loses d x 0.01 and its blood (+0x70) d x 0.07; at hunger -0.5 the eaten-pass count (death past 5) starts. Robots are untouched. Meitou: `MedicalState.BeingEaten` (no starvation death while being eaten) | +0x7d | eating |
+| `vampiric` | "when eating, sucks nutrition instead of eating limbs" (editor text). **Verified** (`FUN_1404356f0` passes the EATER's flag to `FUN_140650370`): no part is eaten; each update d = rate x dt x 0.5 (rate as for limbs), the victim's hunger level (+0x60) loses d x 0.01 and its blood (+0x70) d x 0.07; at hunger -0.5 the eaten-pass count (death past 5) starts. Robots are untouched. **Verified** by a harness replay of #2169 (a Blood Spider over a knocked-out character): the victim's hunger falls about 1.4 points a game minute, its parts stay as they were; Meitou's probe of the same scene matches. Meitou: `MedicalState.BeingEaten` (no starvation death while being eaten) | +0x7d | eating |
 | `combat anatomy`, `severed limbs`, `limb replacement` | body parts, dropped limbs per slot, default prosthetics | references | see above |
 
 ### New-game advanced options that change these mechanics

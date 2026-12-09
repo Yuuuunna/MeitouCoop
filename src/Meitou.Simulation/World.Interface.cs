@@ -37,7 +37,7 @@ public sealed partial class World
     /// <summary>
     /// Applies the interface's commands between ticks while paused, without advancing time or running simulation phases:
     /// selection, order toggles, job lists, crafting and research queues, squads, inventory, open-shop transactions, building settings,
-    /// the terrain patches (<see cref="Ground.SetTerrainPatch"/>), the Stop order and every order (<see cref="OrderCommand"/>: each goes into
+    /// the terrain and map patches (<see cref="Ground.SetTerrainPatch"/>, <see cref="Ground.SetMapPatch"/>), the Stop order and every order (<see cref="OrderCommand"/>: each goes into
     /// its characters' queues through the one order path, <see cref="PlayerOrders.Give"/>, and sets their tasks; nobody moves or fights until
     /// the next tick), and the commands marked <see cref="IPausedCommand"/> while a system takes them (<see cref="IPausedCommandHandler"/>).
     /// </summary>
@@ -58,6 +58,7 @@ public sealed partial class World
             // The pointer moved onto another character, the selection's grids are wanted or no longer, or a machine window opened or closed:
             // publish again, as what its menu offers with a chance (stealth KO, kidnap) is published only for the character pointed at, selected or
             // inspected (#878), and a storage's items only for a shown machine.
+            StateObservers.Loaded?.TellPending(this);
             bool shownChanged = !ReferenceEquals(Player.ShownMachines, _publishedShownMachines);
             bool gridsChanged = Player.AllSelectedGrids != _publishedAllGrids;
             if (Player.Pointed != _publishedPointed || gridsChanged || shownChanged) PublishPaused();
@@ -89,6 +90,7 @@ public sealed partial class World
             Characters.EndTick();
         }
 
+        StateObservers.Loaded?.TellPending(this);
         Events.EndTick(this);
         ActionLog?.Observe(this);
         foreach (var trade in _systems.OfType<Trading.TradeSystem>()) trade.RefreshView(this);
@@ -104,21 +106,22 @@ public sealed partial class World
             or StandUpCommand or ManoeuvreCommand or SquadCommand or SquadAiCommand
             or SquadFormationCommand or RenameFactionCommand or SeenDiscoveriesCommand
             or Production.AddJob or Production.AddOrderJob or Production.RemoveJob or Production.MoveJob
-            or Production.QueueCraft or Production.CancelCraft or Production.RepeatCrafts or Production.QueueResearch or Production.CancelResearch
+            or Production.QueueCraft or Production.CancelCraft or Production.MoveCraft or Production.RepeatCrafts or Production.QueueResearch or Production.CancelResearch
             or Production.MoveResearch or Production.SetStoragePriority or Production.SetMachinePower or Production.IncinerateFurnace
             or Items.CloseContainer or Locks.BuyBuilding or Construction.UpgradeSite or Construction.DowngradeSite or Construction.SetBuildingPublic
             or InspectCommand or PointedCommand or InspectBuildingCommand or ShowInventoryCommand or ShowMachinesCommand
             or Items.HeldCommand or Items.QuickMoveItem or Items.ReadMapItem
-            or Items.ArrangeInventory or Items.RotateItem or Items.TransferInventoryItem
+            or Items.ArrangeInventory or Items.RotateItem or Items.TransferInventoryItem or Items.ShowContainers
             or Carrying.TakeLootItem or Carrying.PutLootItem or Production.PutInMachine or Production.TakeFromMachine or Production.ArrangeMachine
             or Trading.BuyItem or Trading.SellItem or Trading.ArrangeStock or Trading.CloseTrade or Dialogue.DialogueChoice
             or Dialogue.EndConversation or Dialogue.ConfirmCharacterTrade or Dialogue.CloseCharacterTrade
             or Construction.PlaceBuildings or Construction.CancelSite or Construction.ConfirmDismantle or Construction.PauseSite
-            or Construction.RenameSite or Construction.RenameTown or Construction.SetTownPublic
+            or Construction.RenameSite or Construction.RenameTown or Construction.SetTownPublic or Construction.MoveBuilding
+            or Construction.DebugPlacePlayerBuildings or Construction.DebugRemovePlayerBuilding
             or Editing.EditCharacter or Editing.FinishCreation or Editing.InPlayEditorOpened
             or Locks.ToggleDoorsOrder or Locks.ToggleDoorLocksOrder or DebugGiveItem or DebugPlaceItem or DebugAnimalAge
             or Ai.SetSquadAutonomy or Ai.SetSquadHome or Trading.OpenPlayerTrade or Trading.PlayerTradeCommand or Carrying.CloseLoot
-            or Ground.SetTerrainPatch or Ground.RemoveTerrainPatch;
+            or Ground.SetTerrainPatch or Ground.RemoveTerrainPatch or Ground.SetMapPatch or Ground.RemoveMapPatch;
 
     /// <summary>
     /// The paused step's inputs: the systems that take its commands, in system order (a mod's through its fault isolation).
@@ -136,7 +139,7 @@ public sealed partial class World
                 or IPausedCommandHandler;
             if (!takesCommands) continue;
 
-            if (ModFaults.IsMod(k))
+            if (GuardSerial(k))
                 ModFaults.Run(k, "inputs", system, this, due, static (s, w, d) => s.Inputs(w, d));
             else
                 system.Inputs(this, due);
@@ -447,6 +450,8 @@ public sealed partial class World
     }
 
     public ulong BuildingRevision(Construction.BuildSite site) => _siteVersions.Read(site);
+
+    internal void TouchSiteRevision(Construction.BuildSite site) => _siteVersions.Touch(site);
 
     public ulong InventoryRevision(Items.Inventory inventory) => _inventoryVersions.Read(inventory);
 

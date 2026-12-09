@@ -709,6 +709,10 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         /// See <see cref="Sway"/>.
         /// </summary>
         public double SwayAt = double.NaN;
+        /// <summary>
+        /// Optional bobblehead spring state (<see cref="BigHeadMode"/>).
+        /// </summary>
+        public BigHeadMode.State Bobble;
     }
 
     /// <summary>
@@ -823,7 +827,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// <summary>
     /// Pixels per radian of the view (<see cref="SetView"/>), for <see cref="Live.Pixels"/>.
     /// </summary>
-    float _viewPixelsPerRadian = Data.World.TerrainLod.ProjectionScale(1080, 50 * MathF.PI / 180);
+    float _viewPixelsPerRadian = Data.World.TerrainLod.ProjectionScale(1080, MeshLod.GameLens);
     /// <summary>
     /// With fewer characters than this drawn in the world, none is thinned: every one is posed every frame.
     /// </summary>
@@ -848,8 +852,8 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// with a margin for the largest bodies' size: the host leaves out the poses and the ragdoll of the rest, which <see cref="Update"/> never reads
     /// (only their look and place, for loading).
     /// </summary>
-    public bool InReach(Vector3 position, Vector3 eye, float distanceScale = 1) => Vector3.DistanceSquared(position,
-        eye) <= (DrawDistance * distanceScale + ReachMargin) * (DrawDistance * distanceScale + ReachMargin);
+    public bool InReach(Vector3 position, Vector3 eye, float distanceScale = 1) =>
+        Vector3.DistanceSquared(position, eye) <= NearReachAt(distanceScale) * NearReachAt(distanceScale);
     /// <summary>
     /// The margin added to <see cref="DrawDistance"/> for the largest bodies' size, in world units.
     /// </summary>
@@ -858,7 +862,19 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     /// The distance within which a character may be drawn this frame (<see cref="DrawDistance"/> plus the margin): the simulation's near radius for
     /// its far cadence.
     /// </summary>
-    public float NearReach => DrawDistance + ReachMargin;
+    public float NearReach => NearReachAt(1);
+
+    /// <summary>
+    /// The distance within which a character drawn <paramref name="distanceScale"/> times further (<see cref="CharacterInstance.DrawDistanceScale"/>)
+    /// may be drawn this frame.
+    /// </summary>
+    public float NearReachAt(float distanceScale) => NearReachOf(DrawDistance, distanceScale);
+
+    /// <summary>
+    /// <see cref="NearReachAt"/> for a draw distance, the one place the draw distance and its margin make a reach: also the simulation's near radius
+    /// in a run without the renderer (<c>--no-gpu</c>).
+    /// </summary>
+    internal static float NearReachOf(float drawDistance, float distanceScale) => drawDistance * distanceScale + ReachMargin;
 
     /// <summary>
     /// The planes of the view the characters are shown in this frame (the host sets them before <see cref="Update"/>), for the off-screen rule
@@ -1019,18 +1035,6 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         if (gpu.Bindless is BindlessTable { Freed: { } freed }) _staleCheck = new StaleMaterialCheck(freed);
         _colourTimer = new PassTimer(gpu);
         _depthTimer = new PassTimer(gpu);
-    }
-
-    /// <summary>
-    /// Debug (<c>studio reload</c>): the colour program made again from <c>MEITOU_SURFACE_FILE</c>. The old one stays alive: frames in flight still hold it.
-    /// </summary>
-    internal void ReloadSurface()
-    {
-        string fragment = Gi.GiResolveShaders.WithAlbedo(CharacterShaders.Fragment(Gpu.Shaders.DiscardNeedsLateDepth), inShader: true);
-        _colourProg = new ReflectedProgram(Gpu, _nativeFrame, CharacterShaders.Vertex(), fragment, "characters", CharacterShaders.InstanceLocation);
-        _colourLean = null;   // made again from the new text when next used, as the visibility below
-        (_colourEarly, _colourEarlyLean) = (null, null);
-        _visibility = null;   // made again from the new text when next used; the old one stays alive as the old colour program does
     }
 
     /// <summary>
@@ -1686,6 +1690,16 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         Sway(in l, state, scratch);
         rig.Return(scratch);
 
+        if (BigHeadMode.Enabled)
+        {
+            bool snap = state.Posed < 0 || l.Snap;
+            BigHeadMode.Apply(asset, state.Bones, state.Attach, in l.World, _motionSeconds, snap, l.Bones is not null, ref state.Bobble);
+        }
+        else
+        {
+            state.Bobble.Valid = false;
+        }
+
         if (state.Posed < 0 || l.Snap)
         {
             state.Bones.CopyTo(state.Previous, 0);
@@ -1802,7 +1816,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         }
 
         var inputs = (_content.Textures.Version, textureBias: _textureBias, textureStandIn: _textureStandIn, Gpu.Samplers.Generation,
-            VisibilityBuffer);
+            VisibilityOn);
         if (inputs != _materialInputs) (_materialInputs, _materialEpoch) = (inputs, _materialEpoch + 1);
         var table = _content.Materials;
         table.BeginFrame();

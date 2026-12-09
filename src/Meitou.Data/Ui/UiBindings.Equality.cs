@@ -12,10 +12,10 @@ public sealed partial class UiBindings
     /// </summary>
     public bool ContentEquals(UiBindings other) =>
         TemplateScale == other.TemplateScale && FitWindowToViewport == other.FitWindowToViewport && WindowPosition == other.WindowPosition
-        && TextHeight == other.TextHeight && TextWidths == other.TextWidths && Same(OpenCombos, other.OpenCombos)
+        && WindowTop == other.WindowTop && TextHeight == other.TextHeight && TextWidths == other.TextWidths && Same(OpenCombos, other.OpenCombos)
         && Same(Text, other.Text) && Same(Actions, other.Actions) && Hidden.SetEquals(other.Hidden) && Disabled.SetEquals(other.Disabled)
         && HiddenWidgets.SetEquals(other.HiddenWidgets) && Same(Positions, other.Positions) && Same(MadeSizes, other.MadeSizes)
-        && Same(RelativePositions, other.RelativePositions)
+        && Same(RelativePositions, other.RelativePositions) && Same(LocalPositions, other.LocalPositions)
         && Same(SelectedTabs, other.SelectedTabs) && Same(Progress, other.Progress) && Same(States, other.States)
         && Same(SelectedItems, other.SelectedItems) && Same(ScrollOffsets, other.ScrollOffsets) && Same(Sorts, other.Sorts)
         && Same(Canvas, other.Canvas)

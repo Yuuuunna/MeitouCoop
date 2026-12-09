@@ -62,6 +62,12 @@ internal static class GameComponentSchema
         F(1077, "CarrierFloors", (WorldSnapshot x) => x.CarrierFloors, (x, v) => x with { CarrierFloors = v }),
         new(1078, "TerrainPatches", (_, x) => TerrainPatchCodec.EncodeSet(x.TerrainPatches),
             (_, x, bytes) => x with { TerrainPatches = TerrainPatchCodec.DecodeSet(bytes) }),
+        new(1079, "MapPatches", (_, x) => MapPatchCodec.EncodeSet(x.MapPatches),
+            (_, x, bytes) => x with { MapPatches = MapPatchCodec.DecodeSet(bytes) }),
+        F(1080, "ContainerSections", (WorldSnapshot x) => x.ContainerSections, (x, v) => x with { ContainerSections = v }),
+        F(1081, "OpenContainer", (WorldSnapshot x) => x.OpenContainer, (x, v) => x with { OpenContainer = v }),
+        F(1082, "ContainerOpenings", (WorldSnapshot x) => x.ContainerOpenings, (x, v) => x with { ContainerOpenings = v }),
+        F(1083, "TheftContainers", (WorldSnapshot x) => x.TheftContainers, (x, v) => x with { TheftContainers = v }),
     ];
     /// <summary>
     /// Independently replicated character values; binary codecs retain their own uncompressed format.

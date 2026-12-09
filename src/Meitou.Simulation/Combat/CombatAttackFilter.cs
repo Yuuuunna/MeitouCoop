@@ -22,8 +22,10 @@ public interface ICombatAttackFilter : ITickSystem
 /// <summary>
 /// Ordered, concurrent attack-choice hooks.
 /// </summary>
-sealed class CombatAttackFilters
+sealed class CombatAttackFilters : IHookHolder
 {
+    void IHookHolder.Register(ITickSystem system, int systemIndex) => Register(system, systemIndex);
+    void IHookHolder.HashFaults(ref StateHasher hash) => HashFaults(ref hash);
     /// <summary>
     /// Registrations and fault state.
     /// </summary>

@@ -175,10 +175,13 @@ sealed class FeedbackCapture(GameHost host)
         _feedbackNavRestore = host.DebugOverlays.NavViewMode;
         host.DebugOverlays.NavViewMode = DebugOverlays.NavView.Meitou;
         overlay.Visible = true;
+        host.NavStreamer.FinishNavUnload();
+        long now = Stopwatch.GetTimestamp();
         var loads = new List<Task>();
         foreach (var z in Simulation.Population.ZoneActivation.ZonesAround(host.Camera.Target, 1))
         {
-            if (!host.Nav.IsReady(z)) loads.Add(host.Nav.PrepareZone(z));
+            if (!host.NavStreamer.NavZones.ContainsKey(z)) loads.Add(host.Nav.LoadZone(z));
+            host.NavStreamer.NavZones[z] = now;
         }
         _feedbackNavLoad = Task.WhenAll(loads);
         _feedbackNavSince = Stopwatch.GetTimestamp();
