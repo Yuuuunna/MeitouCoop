@@ -5,6 +5,8 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 
 ## Unreleased
 
+- Coop: characters in dynamically created factions inherit their template’s combat AI and can defend nearby allies.
+
 - Combat: squadmates keep helping against attackers their squads remember as enemies, including Hungry Bandits (#2235).
 - Stealth knock-out: remembered attackers count as noticed in a fight, even if no longer seen or heard.
 - Building: adjust preview height with Alt and slope with Ctrl; rename your own buildings again (#2255, #2263).

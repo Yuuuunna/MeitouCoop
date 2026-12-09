@@ -188,6 +188,10 @@ controller settings. Offline controllers retain settings; unassigned roles use d
 food sharing requires both players' sharing option and the same faction/squad. Transfers change which
 controller supplies options. Personal AI-option commands accept only defined individual flags.
 
+**Observed** (`AiSystem.PlayerOwnGoals`, `PlayerFactionWeigh`; source): runtime player factions read their `AI Goals`, including
+Protect Allies, from their content template. Their live faction identity still determines same-faction aid; cross-faction
+allies, including party teammates, require Help Allies on the helper. Passive still disables the protect goal.
+
 **Observed** (`HungerActivity`, `BodySystem`, `MedicalState.Tick`, `FeedSystem`, `PickUps`, `TownDutySystem`, `CaptiveSystem.Animals`;
 source review): in explicit-control worlds, each tick captures current Active connections and validated
 entity control grants after inputs. A controlled role whose controller is absent, Preparing or Synchronizing

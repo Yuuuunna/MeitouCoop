@@ -4477,10 +4477,10 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
     /// </summary>
     IReadOnlyList<AiGoal> PlayerOwnGoals(CharacterCold cold)
     {
-        string? faction = data.FactionId(cold.Faction);
-        var factionGoals = data.Ai.OwnGoals(null, faction, withFaction: true);
+        string? template = (uint)cold.Faction < (uint)data.Factions.Count ? data.FactionTemplate(cold.Faction) : null;
+        var factionGoals = data.Ai.OwnGoals(null, template, withFaction: true);
         bool animal = Factions.SquadRegistry.IsAnimal(cold);
-        var own = new List<AiGoal>(animal ? data.Ai.OwnGoals(cold.Race?.StringId, faction, withFaction: true) : factionGoals);
+        var own = new List<AiGoal>(animal ? data.Ai.OwnGoals(cold.Race?.StringId, template, withFaction: true) : factionGoals);
         if (!own.Exists(g => g.Task.Type == GettingFood.Task.Type)) own.Insert(factionGoals.Count, GettingFood);
         if (!animal) return own;
 
