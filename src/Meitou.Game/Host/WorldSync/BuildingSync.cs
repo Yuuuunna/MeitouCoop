@@ -78,7 +78,9 @@ sealed class BuildingSync(GameHost host)
     /// </summary>
     internal void UpdateBuildings()
     {
-        if (host.ActiveSceneLoad is not null) return;
+        // Wait while a scene load is in flight: between SwapInSave and SettleNewWorld the new world's snapshot is still empty, and during navmesh
+        // staging the runtime overlay already belongs to the incoming world.
+        if (host.Transitions.ActiveSceneLoad is not null) return;
 
         if (!ReferenceEquals(_buildingsWorld, host.Session.WorldIdentity))
         {
@@ -110,7 +112,7 @@ sealed class BuildingSync(GameHost host)
         UpdateTurretPoses(snapshot);
         UpdateRotors(snapshot);
         host.FarmCrops.UpdateFarms(snapshot);
-        if (host.ActiveObjects is not { } objects) return;
+        if (host.ObjectSpace is not { } objects) return;
         _constructionLook.Clear();
         foreach (var site in snapshot.Buildings)
             if (!site.Complete && !site.Destroyed) _constructionLook[site.Id] = ConstructionLook(site);
@@ -143,9 +145,9 @@ sealed class BuildingSync(GameHost host)
     IReadOnlyList<FoliageTown>? _foliageOutposts;
 
     /// <summary>
-    /// Gives the navmesh the player's outposts (centre, the template's <c>no-foliage range</c>, owned by the player's faction or not) as towns that
-    /// keep <c>avoid towns</c> foliage away, and the foliage renderer the same list. Before the sites are diffed, so a building added in the same
-    /// snapshot is built with them. A new list whose towns are the same (only a grid's power moved) is not given again.
+    /// Gives the navmesh the player's outposts as towns that keep <c>avoid towns</c> foliage away, then the foliage renderer the navmesh's list, so
+    /// the renderer is never handed a list the same frame replaces. Before the sites are diffed, so a building added in the same snapshot is built
+    /// with them.
     /// </summary>
     void UpdateFoliageTowns(WorldSnapshot snapshot)
     {
@@ -227,10 +229,9 @@ sealed class BuildingSync(GameHost host)
         foreach (var site in snapshot.NestBuildings) current[site.Id] = site;   // the loaded nests' buildings, complete
         foreach (string id in ShownBuildings.Keys.Where(id => !current.ContainsKey(id)).ToArray())
         {
-            host.ActiveObjects?.RemoveRuntime(id);
-
+            host.ObjectSpace?.RemoveRuntime(id);
             if (_litBuildings.Remove(id)) host.ActiveLamps?.RemoveRuntime(id);
-            if (_effectBuildings.Remove(id)) host.Gpu?.Particles?.RemoveBuildingEffects(id);
+            if (_effectBuildings.Remove(id)) host.ActiveEffects?.RemoveBuildingEffects(id);
             ShownBuildings.Remove(id);
         }
         foreach (var site in current.Values)
@@ -247,8 +248,8 @@ sealed class BuildingSync(GameHost host)
                 continue;
             }
             if (shown is not null && _litBuildings.Remove(site.Id)) host.ActiveLamps?.RemoveRuntime(site.Id);
-            if (shown is not null && _effectBuildings.Remove(site.Id)) host.Gpu?.Particles?.RemoveBuildingEffects(site.Id);
-            host.ActiveObjects?.AddRuntime(placement);
+            if (shown is not null && _effectBuildings.Remove(site.Id)) host.ActiveEffects?.RemoveBuildingEffects(site.Id);
+            host.ObjectSpace?.AddRuntime(placement);
             UpdateLamps(site);
             UpdateEffects(site);
             ShownBuildings[site.Id] = site;
@@ -265,14 +266,14 @@ sealed class BuildingSync(GameHost host)
         foreach (var m in snapshot.NestMeshes) current.TryAdd(NestMeshId(m), m);
         foreach (string id in _shownNestMeshes.Where(id => !current.ContainsKey(id)).ToArray())
         {
-            host.ActiveObjects?.RemoveRuntime(id);
+            host.ObjectSpace?.RemoveRuntime(id);
             _shownNestMeshes.Remove(id);
         }
         foreach (var (id, m) in current)
         {
             if (!_shownNestMeshes.Add(id)) continue;
             var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, m.Yaw);
-            host.ActiveObjects?.AddRuntime(new BuildingPlacement(WorldLayout.ZoneOf(m.Position.X, m.Position.Z), id, m.Record, m.Position, rotation,
+            host.ObjectSpace?.AddRuntime(new BuildingPlacement(WorldLayout.ZoneOf(m.Position.X, m.Position.Z), id, m.Record, m.Position, rotation,
                 null, m.Position.Y)
             {
                 Key = id, ItemMesh = m.Mesh, ItemScale = m.Scale,
@@ -331,7 +332,7 @@ sealed class BuildingSync(GameHost host)
     /// </summary>
     void UpdateEffects(BuildingSnapshot site)
     {
-        if (host.Gpu.Particles is not { } particles) return;
+        if (host.ActiveEffects is not { } particles) return;
         if (!site.Complete)
         {
             if (_effectBuildings.Remove(site.Id)) particles.RemoveBuildingEffects(site.Id);
@@ -374,9 +375,9 @@ sealed class BuildingSync(GameHost host)
     /// </summary>
     internal void ForgetBuildings(bool keepNav = false)
     {
-        host.ActiveObjects?.ClearRuntime();
+        host.ObjectSpace?.ClearRuntime();
         host.ActiveLamps?.ClearRuntime();
-        foreach (string id in _effectBuildings) host.Gpu?.Particles?.RemoveBuildingEffects(id);   // the world's own building effects stay
+        foreach (string id in _effectBuildings) host.ActiveEffects?.RemoveBuildingEffects(id);   // the world's own building effects stay
         _effectBuildings.Clear();
         _litBuildings.Clear();
         _levelOwners = null;
@@ -391,7 +392,7 @@ sealed class BuildingSync(GameHost host)
         _buildingsRevision = -1;
         _nestBuildingsRevision = -1;
         _shownNestMeshes.Clear();
-        if (host.ActiveObjects is { } objects) objects.Construction = null;
+        if (host.ObjectSpace is { } objects) objects.Construction = null;
     }
 
     #endregion
@@ -425,7 +426,7 @@ sealed class BuildingSync(GameHost host)
             host.Sandbox.IsSandbox || host.Duel.IsDuel || host.Battle.IsBattle ? null : host.Scene.Objects?.Levels);
 
         // The walls and posts standing in the water stop the shore waves and the wakes (docs/render-water.md "Shore waves").
-        if (host.Gpu.Water is { } water)
+        if (host.Gpu?.Water is { } water)
             water.Walls = (centre, radius) => footprints.PlaneCut(centre, radius, Data.World.WorldWater.Height);
 
         var parts = new Dictionary<string, IReadOnlyList<PlacedMesh>>(StringComparer.Ordinal);
@@ -596,14 +597,20 @@ sealed class BuildingSync(GameHost host)
     /// What the mods' placement rules are asked about a ghost (docs/modding.md "Placement rules").
     /// </summary>
     static Modding.PlacementAsk Ask(Meitou.Runtime.Placement.PlacementQuery q) =>
-        new(q.Building, q.Position, q.Yaw, q.On?.Building ?? q.SnappedOn?.Id, q.Floor, q.WallPiece) { Carrier = q.Carrier };
+        new(q.Building, q.Position, q.Yaw, q.On?.Building ?? q.SnappedOn?.Id, q.Floor, q.WallPiece)
+        {
+            Carrier = q.Carrier,
+            Rotation = q.Rotation,
+            Hull = Meitou.Runtime.Placement.PlacementCheck.Hull(q),
+            Boxes = Meitou.Runtime.Placement.PlacementCheck.FootprintBoxes(q),
+        };
 
     /// <summary>
     /// The movement pick's floors up to the viewed one: the build window's floor arrows choose the floor the ghost stands on.
     /// </summary>
     (Vector3 Position, GhostFloor Floor)? GhostFloorAlong(Vector3 origin, Vector3 direction, float length)
     {
-        if (host.Gpu.Objects?.FloorHit(origin, direction, host.Interiors.ViewedFloorValue, length) is not { } hit) return null;
+        if (host.ObjectSpace?.FloorHit(origin, direction, host.Interiors.ViewedFloorValue, length) is not { } hit) return null;
 
         int floorIndex = hit.Room.FloorAt(hit.Position);
         var floor = GhostFloorOf(hit.Room, floorIndex) with
@@ -694,7 +701,7 @@ sealed class BuildingSync(GameHost host)
         Dictionary<(ZoneCoordinate, string), (string Town, int Owner, int Site, int Index)> townOf = [];
         foreach (var site in d.Sites)
         {
-            int townFaction = site.Index < d.SiteFactions.Count ? d.SiteFactions[site.Index] : -1;
+            int townFaction = d.FactionOfSite(site.Index);
             for (int i = 0; i < site.Buildings.Count; i++)
             {
                 var b = site.Buildings[i];
@@ -718,9 +725,9 @@ sealed class BuildingSync(GameHost host)
     /// </summary>
     internal string? OwnerName(int owner, FixtureTown town)
     {
-        if (owner < 0) return null;
-        if (owner == host.Session.ActiveFaction) return host.Player.ShownFactionName(owner);
-        if (host.PopData is not { } d || owner >= d.Factions.Count) return null;
+        if (host.PopData is not { } d || owner < 0 || owner >= d.Factions.Count) return null;
+        if (owner == host.Session.ActiveFaction)
+            return host.InterfaceServices.FactionNameOf(owner) is { } own ? d.ShownFactionName(owner, own) : null;
 
         var snapshot = host.Session.CurrentSnapshot;
         bool shown = town switch
@@ -868,7 +875,7 @@ sealed class BuildingSync(GameHost host)
             if (!site.Complete) _unbuiltSites.Add(site.Id);
         objects.Rotors.Output ??= RotorOutputOf;
         objects.Rotors.Unbuilt ??= placed => _unbuiltSites.Contains(placed.PlacementId);
-        objects.Rotors.Wind ??= (x, z) => host.Gpu.Weather?.World is { } weather ? weather.WindAt(x, z) : (0, Vector2.Zero);
+        objects.Rotors.Wind ??= (x, z) => host.ActiveWeather?.World is { } weather ? weather.WindAt(x, z) : (0, Vector2.Zero);
         float real = _rotorClock.IsRunning ? (float)Math.Min(_rotorClock.Elapsed.TotalSeconds, 0.25) : 0;
         _rotorClock.Restart();
         objects.Rotors.Advance(host.Session.IsPaused ? 0 : real * (float)host.Session.TimeScale);

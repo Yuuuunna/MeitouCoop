@@ -60,10 +60,6 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
     /// The body options every character's medical tick gets.
     /// </summary>
     public BodyOptions Options { get; } = options ?? BodyOptions.Default;
-    /// <summary>
-    /// The last camera view the client sent (also put in <see cref="World.View"/>).
-    /// </summary>
-    CameraViewCommand? _view;
 
     /// <summary>
     /// Takes the camera view commands: the last one is kept and set as the world's view.
@@ -71,7 +67,7 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
     public void Inputs(World world, IReadOnlyList<SimCommand> commands)
     {
         foreach (var c in commands)
-            if (c is CameraViewCommand v) (_view, world.View) = (v, v);
+            if (c is CameraViewCommand v) world.View = v;
     }
 
     /// <summary>
@@ -137,7 +133,8 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
     /// A living animal grows (<c>CharacterAnimal</c> slot 0xe8, <c>FUN_1405cdf00</c>, docs/game/animals.md "Ageing", <b>Observed</b>): while its age
     /// is below <see cref="AnimalData.GrowUntil"/> it gains <paramref name="dt"/> / (day length x <c>lifespan</c>) per update. The age is its stats
     /// multiplier; its size lerp(age, scale min, scale max) is the parts' HP multiplier, the blood capacity's and the hunger rate's k at once (the
-    /// original reads slot 0x390 each time). The drawn size follows only in steps: once the age has moved more than 0.05 past
+    /// original reads slot 0x390 each time); a multiplier a code mod raised grows with it (<see cref="MedicalState.SetAnimalBody"/>). The drawn size
+    /// follows only in steps: once the age has moved more than 0.05 past
     /// <see cref="CharacterCold.ShownAge"/> it is noted, and below 0.95 the look is refreshed to it.
     /// </summary>
     static void Age(CharacterCold cold, AnimalData animal, CharacterStats stats, float dt)
@@ -181,11 +178,6 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
     /// How often a character playing dead looks again whether it is safe (engine choice, in ticks; the first test, as its knockout ends, is at once).
     /// </summary>
     const int PlayDeadRecheckTicks = 15;
-
-    /// <summary>
-    /// The vision range inside a building (<c>FUN_140851bc0</c>, Verified literal, no race multiplier).
-    /// </summary>
-    const float InsideSight = 500;
 
     /// <summary>
     /// Whether the character in <paramref name="slot"/> had an update budget's turn this tick (<see cref="MedicalTimeBudget.HadTurn"/>): its sight
@@ -324,7 +316,7 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
         StopIncapacitated(table, i, cold, medical, ref n);
         SheatheRagdolled(cold);
         if (medical.Dead) return;
-        bool squad = AggroSystem.PlayerSide(world, cold);
+        bool squad = world.Player.Includes(cold);
         stats.XpRate = squad ? Options.SquadXp : Options.OthersXp;
         stats.SkillXpRates = squad ? Options.SquadSkillXp : null;
         if (!TryStartStep(world, i, cold, medical, out float dt)) return;
@@ -350,7 +342,9 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
         medical.Tick(dt, ctx, events);
         HealthObservers.After(world, i, HealthChangeKind.Body);
         cold.SwimSpeed = Speed.Swim(race, stats, medical, encumbrance);
-        float now = TopSpeedNow(world, i, cold, race, stats, medical, encumbrance);
+        float dry = DryTopSpeed(world, i, cold, race, stats, medical, encumbrance);
+        cold.WaterTime = WaterTime(dry, cold, race, medical);
+        float now = TopSpeedIn(cold.WaterState, dry, cold, race, medical);
         cold.TopSpeedNow = now;
         TopSpeedDelay.Stats(cold, now);
         n.MaxSpeed = TopSpeedDelay.Mover(cold);
@@ -606,23 +600,57 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
         medical.Incapacitated ? cold.AmIdle : IdleNow(world, cold, in n);
 
     /// <summary>
-    /// Whether a character is idle now: still, with no task, and not getting up.
+    /// Whether a character is idle now: still, with no task or sitting on the player's rest order (<see cref="FirstAid.RestOrder"/>, which the
+    /// original does not have: engine choice, sitting down to rest counts as doing nothing), and not getting up.
     /// </summary>
     static bool IdleNow(World world, CharacterCold cold, in CharacterHot n) =>
-        Still(cold, in n) && n.Task == (byte)CharacterTask.Idle && !CharacterFacts.GettingUp(cold, world.Tick);
+        Still(cold, in n) && (n.Task == (byte)CharacterTask.Idle || RestingOnOrder(cold, in n)) && !CharacterFacts.GettingUp(cold, world.Tick);
+
+    /// <summary>
+    /// Sitting on the player's rest order (<see cref="FirstAid.RestOrder"/>), not an AI sitting or sleeping with <see cref="CharacterTask.Rest"/>.
+    /// </summary>
+    static bool RestingOnOrder(CharacterCold cold, in CharacterHot n) =>
+        n.Task == (byte)CharacterTask.Rest && cold.Running is { Row: TaskType.Rest, Source: TaskSource.Order };
 
     /// <summary>
     /// The top speed S as a recompute would make it now (<c>FUN_140886460</c>, docs/game/pathfinding.md "Speed and orders"): the run speed, in
     /// stealth mode with the sneaking cap (<see cref="Orders.TopSpeed"/>), then the water state (<see cref="Speed.InWater"/>, of the last movement
     /// step), a crawler's speed overriding both.
     /// </summary>
-    static float TopSpeedNow(World world, int i, CharacterCold cold, RaceData race, CharacterStats stats, MedicalState medical, float encumbrance)
+    static float TopSpeedNow(World world, int i, CharacterCold cold, RaceData race, CharacterStats stats, MedicalState medical, float encumbrance) =>
+        TopSpeedIn(cold.WaterState, DryTopSpeed(world, i, cold, race, stats, medical, encumbrance), cold, race, medical);
+
+    /// <summary>
+    /// The top speed S out of the water: the run speed, in stealth mode with the sneaking cap (<see cref="Orders.TopSpeed"/>); a crawler's speed.
+    /// </summary>
+    static float DryTopSpeed(World world, int i, CharacterCold cold, RaceData race, CharacterStats stats, MedicalState medical, float encumbrance)
     {
         float run = Speed.Run(race, stats, medical, encumbrance, statsFactor: cold.Fighter?.AthleticsFactor ?? 1);
         if (medical.Crawling || medical.Prone) return run;
 
-        float top = Orders.TopSpeed(run, cold, CharacterFacts.StealthMode(world, i, cold));
-        return Speed.InWater(cold.WaterState, top, race, cold.SwimSpeed);
+        return Orders.TopSpeed(run, cold, CharacterFacts.StealthMode(world, i, cold));
+    }
+
+    /// <summary>
+    /// The top speed S in water state <paramref name="waterState"/> of a character whose top speed out of the water is <paramref name="dry"/>
+    /// (<see cref="Speed.InWater"/>); a crawler keeps its speed.
+    /// </summary>
+    static float TopSpeedIn(int waterState, float dry, CharacterCold cold, RaceData race, MedicalState medical) =>
+        medical.Crawling || medical.Prone ? dry : Speed.InWater(waterState, dry, race, cold.SwimSpeed);
+
+    /// <summary>
+    /// <see cref="CharacterCold.WaterTime"/>: <paramref name="dry"/> over the top speed in each wet state. A race that does not <c>swim</c> has no
+    /// shallow state (<see cref="Speed.WaterState"/>): the shallows take it no longer than dry ground.
+    /// </summary>
+    static WaterCost WaterTime(float dry, CharacterCold cold, RaceData race, MedicalState medical)
+    {
+        return new(race.Swims ? Time(1) : 1, Time(2), Time(3));
+
+        float Time(int state)
+        {
+            float speed = TopSpeedIn(state, dry, cold, race, medical);
+            return speed > 0 ? dry / speed : 0;
+        }
     }
 
     /// <summary>

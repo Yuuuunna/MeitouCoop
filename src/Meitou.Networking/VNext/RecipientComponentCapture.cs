@@ -128,10 +128,10 @@ public sealed class RecipientComponentCapture
         (CaptureFamily.Scene,
             "FoliageOwnedTowns Buildings BuildingsRevision NestBuildings NestMeshes NestBuildingsRevision Ruins RuinsRevision "
             + "EmptiedHouses EmptiedHousesRevision GroundItems GroundItemsRevision Containers Beds Dummies Seats Cages DoorPicks Doors "
-            + "DoorGroupRevisions WorkSites FoliageOutposts CarrierFloors TerrainPatches"),
+            + "DoorGroupRevisions WorkSites FoliageOutposts CarrierFloors TerrainPatches MapPatches TheftContainers"),
         (CaptureFamily.Interaction,
             "VerbLead Verbs ArrivalSerial ArrivalForget Trade Conversation CharacterTrade DialogueRequest CameraCut OpenLoot LootOpener "
-            + "LootSessionId ContainerOpener Held HeldSerial InventoriesClosed PlayerTrade InspectedBuilding InspectedRichness "
+            + "LootSessionId ContainerOpener OpenContainer ContainerOpenings ContainerSections Held HeldSerial InventoriesClosed PlayerTrade InspectedBuilding InspectedRichness "
             + "InspectedLevelPower InspectedTownMachine InspectedOwnMachine InspectedTurret"),
         (CaptureFamily.Knowledge, "Towns Camps KnownFactions TutorialFacts MapSquads ModViews"),
         (CaptureFamily.Economy,

@@ -157,3 +157,22 @@ public abstract record TownCommand : FactionCommand
 
 /// <summary>The town panel's Open to public tick on the player's outpost <see cref="Town"/> (<see cref="PlayerTown.Public"/>).</summary>
 public sealed record SetTownPublic(int Town, bool Public) : TownCommand;
+
+/// <summary>
+/// Moves an already-placed player building or furniture piece in build mode (Meitou UI): updates its world transform, floor, parent and outside
+/// flag in place while keeping its construction progress, machine inventory, locks and occupants intact.
+/// </summary>
+public sealed record MoveBuilding(string Site, Vector3 Position, Quaternion Rotation, int Floor = 0, string? Parent = null,
+    bool Outside = false) : ConstructionSiteCommand;
+
+/// <summary>
+/// Level editor's Confirm inside a player outpost or player-owned building (docs/game/level-editor.md): creates each plan as an already-complete
+/// player-owned site without research, material or town-block checks and without sending builders.
+/// </summary>
+public sealed record DebugPlacePlayerBuildings(IReadOnlyList<PlannedBuilding> Plans) : SimCommand;
+
+/// <summary>
+/// Level editor's right-click clear on a player-built site (docs/game/level-editor.md): removes the site and its mounted/interior children at once
+/// without a material refund.
+/// </summary>
+public sealed record DebugRemovePlayerBuilding(string Site) : SimCommand;

@@ -190,7 +190,7 @@ public sealed partial class ProductionSystem
             var pieces = new Dictionary<string, (TownBuilding House, TownLayoutBuilding Piece, int Owner, int Site)>(StringComparer.Ordinal);
             foreach (var site in data.Sites)
             {
-                int owner = site.Index < data.SiteFactions.Count ? data.SiteFactions[site.Index] : -1;
+                int owner = data.FactionOfSite(site.Index);
                 foreach (var b in site.Buildings)
                 {
                     buildings[b.Key] = (b, owner, site.Index);
@@ -262,7 +262,7 @@ public sealed partial class ProductionSystem
         {
             if (!world.Fixtures.IsRegistered(site.Index) || !_townSitesMade.Add(site.Index)) continue;
 
-            int owner = site.Index < data.SiteFactions.Count ? data.SiteFactions[site.Index] : -1;
+            int owner = data.FactionOfSite(site.Index);
             foreach (var b in site.Buildings) WaitForMachines(b, owner);
         }
 
@@ -498,13 +498,6 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
-    /// State 82 <c>gotInventoryRoomForResources</c> of a machine (<c>FUN_14059bd80</c>, <b>Verified</b>): the inventory or the worn backpack has room
-    /// for a unit of its output item.
-    /// </summary>
-    internal bool RoomForOutput(CharacterCold cold, Machine m) =>
-        m.Output is { } o && cold.Inventory is { } inv && _items.Create(o.Recipe.Item, 1) is { } unit && inv.HasRoomFor(unit);
-
-    /// <summary>
     /// Whether a worker stands at the town building (<see cref="Ai.AiSystem.AtWorkplace"/>), idle or resting; in a world without the AI system
     /// (nothing reads the building's use nodes there), within <paramref name="reach"/> of the building's position.
     /// </summary>
@@ -550,10 +543,11 @@ public sealed partial class ProductionSystem
 
     /// <summary>
     /// The residents pretend-operating a workstation or training dummy of their home (row 221, <see cref="Ai.AiMind.PretendAt"/>, set once the seat
-    /// act has them there): at a dummy its training; at a workstation <see cref="TownOperate"/> on the piece's own machine (<see cref="PieceWork"/>),
-    /// as <c>Task_OperateMachine</c>'s update does for any machine (<c>FUN_14035bc90</c>: the operating XP, then the building's work step, slot
-    /// <c>0x4b0</c>), so a refinery or hydroponic farm at home fills its output; a research or crafting piece's step makes nothing for them (the
-    /// player's faction only, a queued craft only). A piece with no machine data gives the operating XP alone.
+    /// act has them there), or relaxing at an outdoor table they operate (a Campfire; row 87 under 214): at a dummy its training; at a workstation
+    /// <see cref="TownOperate"/> on the piece's own machine (<see cref="PieceWork"/>), as <c>Task_OperateMachine</c>'s update does for any machine
+    /// (<c>FUN_14035bc90</c>: the operating XP, then the building's work step, slot <c>0x4b0</c>), so a refinery or hydroponic farm at home fills its
+    /// output; a research or crafting piece's step makes nothing for them (the player's faction only, a queued craft only). A piece with no machine
+    /// data, or none of the house's layout (an outdoor table), gives the operating XP alone.
     /// </summary>
     void HomePretenders(World world, float dt)
     {
@@ -562,7 +556,7 @@ public sealed partial class ProductionSystem
         {
             if (!table.Next[i].Alive || table.Cold(i) is not { Ai: { PretendAt: { Record: { } record } spot } mind } cold) continue;
 
-            bool there = mind.Behaviour == Ai.AiBehaviour.Sit && (CharacterTask)table.Next[i].Task == CharacterTask.Idle;
+            bool there = mind.Behaviour is Ai.AiBehaviour.Sit or Ai.AiBehaviour.Relax && (CharacterTask)table.Next[i].Task == CharacterTask.Idle;
             if (!Able(cold) || !there || Data(record) is not { } data) continue;
 
             if (data.IsTraining) TrainingXp(cold, data, dt);

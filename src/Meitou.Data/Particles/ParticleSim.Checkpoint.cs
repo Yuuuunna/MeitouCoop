@@ -7,7 +7,7 @@ namespace Meitou.Data.Particles;
 /// Emitter clocks and emission history, including the one-shot and finite-duration decisions.
 /// </summary>
 public sealed record ParticleEmitterState(float Accumulator, float Clock, float? Cycle, bool Resting, float Age,
-    bool Forced = false, bool CycleEmitted = false);
+    bool Forced = false, bool CycleEmitted = false, bool? Started = null, float? Left = null);
 /// <summary>
 /// Live particle channels and the technique's emitter and affector state.
 /// </summary>

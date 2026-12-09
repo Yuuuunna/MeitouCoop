@@ -65,6 +65,7 @@ public sealed partial class PopulationSystem
 
         var at = StandingPlace(world, centre, key);
         DiscoverBiomeTowns(world, centre);
+        using var setup = world.BeginCharacterSetup();
         var squads = SpawnStartSquads(world, start, key, at, town);
 
         // A player squad reads like its platoon, the faction's name and its number ("Nameless_0", docs/game/ui-screens.md "Squad tabs").
@@ -78,6 +79,7 @@ public sealed partial class PopulationSystem
 
         SetStartPlayer(world, start, squads[0]);
         world.StartProvenance.NoteBirths(PlayerId.Local, squads.SelectMany(s => s.Members));
+        setup.Complete();
         return squads[0];
     }
 
@@ -244,7 +246,7 @@ public sealed partial class PopulationSystem
     /// </summary>
     void SetStartSlaves(World world, Squad squad, TownSite? town)
     {
-        int owner = town is not null && town.Index < _data.SiteFactions.Count ? _data.SiteFactions[town.Index] : -1;
+        int owner = town is not null ? _data.FactionOfSite(town.Index) : -1;
         if (owner < 0) return;
 
         foreach (var id in squad.Members)

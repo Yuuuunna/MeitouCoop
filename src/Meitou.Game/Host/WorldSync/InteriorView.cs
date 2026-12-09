@@ -74,16 +74,17 @@ sealed partial class InteriorView(GameHost host)
     /// </summary>
     readonly List<string> _expired = [];
     /// <summary>
-    /// The keep-open time (game seconds) after the last player character leaves a building: the game's 10 s.
-    /// </summary>
-    const double KeepOpenSeconds = 10;
-    /// <summary>
     /// The characters not drawn: those above the shown floor of a building in the view (game: <c>FUN_1409fb540</c> hides objects above their
     /// building's floor). One inside a building seen from outside stays drawn, as in the game: that sweep shows every floor of a building not in the
     /// view (<c>FUN_14092bf70</c> gives 4), and closing an interior hides only its furniture, buildings and item slots, never a character. Also those
     /// standing in a building still streaming in (<see cref="HideInArriving"/>).
     /// </summary>
     internal readonly HashSet<CharacterId> HiddenIndoors = [];
+    /// <summary>
+    /// The carriers the mods cut away from view (<see cref="Modding.ModFrame.HiddenCarriers"/>): what stands on their floors is treated as what
+    /// stands above a building's shown floor.
+    /// </summary>
+    internal readonly CarrierCutaway Carriers = new();
     /// <summary>
     /// The buildings last handed to the simulation as shown (<see cref="WorldSession.ShownInteriors"/>), a new set each time the view changes.
     /// </summary>
@@ -156,7 +157,7 @@ sealed partial class InteriorView(GameHost host)
     /// </summary>
     internal void UpdateInteriorView()
     {
-        if (host.ActiveObjects is not { } objects)
+        if (host.ObjectSpace is not { } objects)
         {
             ClearSurfaceHide();
             return;
@@ -167,7 +168,7 @@ sealed partial class InteriorView(GameHost host)
         HiddenIndoors.Clear();
         var characters = host.Session.CurrentSnapshot.Characters;
         foreach (var c in characters)
-            if (c.IsPlayer && objects.InteriorAt(host.DrawnPosition(c), InsideMargin) is { } building
+            if (c.IsPlayer && objects.InteriorAt(host.Characters.DrawnPosition(c), InsideMargin) is { } building
                     && InteriorFloors.TryAdd(building.PlacementId, 0))
                 _viewed.Add(building);
         OpenForFurniture(objects);
@@ -178,25 +179,32 @@ sealed partial class InteriorView(GameHost host)
         host.AgentInterior.ApplyForcedFloor();
         ShowViewedFloor();
         ShowHiddenSurface(objects);
+        Carriers.Update(host.Session.CurrentSnapshot);
         PublishShown();
         objects.InteriorView = InteriorFloors;
-        objects.CutIntoViewed = host.Config.FixPartsInBuildings;
-        objects.CutRainOverViewed = host.Config.FixRainInBuildings;
-        objects.KeepHeldGround = host.Config.FixRuinGround;
-        objects.HiddenItems = host.GroundItemSync.HiddenGroundKeys;
+        objects.HiddenCarrierSites = Carriers.Sites;
+        ShowOnRenderer();
         host.Session.Camera.Floors ??= CameraFloor;
         host.Session.Camera.BasementFloors ??= CameraBasementFloor;
         host.Session.Camera.Features ??= CameraFeature;
         foreach (var c in characters)
-        {
-            var at = host.TrackedPosition(c);
-            if (ViewedAt(at) is not { } inView) continue;
-
-            int shown = InteriorFloors[inView.PlacementId];
-            if (shown < inView.TopFloor && inView.FloorAt(at) > shown) HiddenIndoors.Add(c.Id);
-        }
-        HideInArriving(objects, characters);
+            if (FloorAboveViewed(host.Characters.TrackedPosition(c), null)) HiddenIndoors.Add(c.Id);
+        if (host.ActiveObjects is { } drawn) HideInArriving(drawn, characters);
         host.GroundItemSync.UpdateGroundVisibility();
+    }
+
+    /// <summary>
+    /// What only the object renderer reads of the view: the carriers' moving parts cut away, the cut and rain switches and the hidden ground items.
+    /// </summary>
+    void ShowOnRenderer()
+    {
+        if (host.ActiveObjects is not { } objects) return;
+
+        objects.Moving.CutAway(Carriers.Hidden);
+        objects.CutIntoViewed = host.Config.FixPartsInBuildings;
+        objects.CutRainOverViewed = host.Config.FixRainInBuildings;
+        objects.KeepHeldGround = host.Config.FixRuinGround;
+        objects.HiddenItems = host.GroundItemSync.HiddenGroundKeys;
     }
 
     /// <summary>
@@ -208,7 +216,7 @@ sealed partial class InteriorView(GameHost host)
         if (!objects.AnyArriving) return;
         foreach (var c in characters)
         {
-            if (c.IsPlayer || objects.InteriorAt(host.TrackedPosition(c), InsideMargin) is not { } building) continue;
+            if (c.IsPlayer || objects.InteriorAt(host.Characters.TrackedPosition(c), InsideMargin) is not { } building) continue;
             if (objects.BuildingArriving(building.PlacementId)) HiddenIndoors.Add(c.Id);
         }
     }
@@ -226,7 +234,7 @@ sealed partial class InteriorView(GameHost host)
     /// <summary>
     /// Computes <see cref="_minFloor"/> and <see cref="_maxFloor"/> from the viewed, furnished, held-open and followed buildings (at least 0..3).
     /// </summary>
-    void UpdateFloorBounds(Rendering.Objects.WorldObjectRenderer objects)
+    void UpdateFloorBounds(Rendering.Objects.IObjectSpace objects)
     {
         int min = 0;
         int max = 3;
@@ -251,12 +259,12 @@ sealed partial class InteriorView(GameHost host)
     /// <summary>
     /// The building the camera's followed character is in, or null.
     /// </summary>
-    InteriorVolume? FollowedBuilding(Rendering.Objects.WorldObjectRenderer objects)
+    InteriorVolume? FollowedBuilding(Rendering.Objects.IObjectSpace objects)
     {
         if (host.Player?.Follow is not { } id) return null;
 
         foreach (var c in host.Session.CurrentSnapshot.Characters)
-            if (c.Id == id) return objects.InteriorAt(host.DrawnPosition(c), InsideMargin);
+            if (c.Id == id) return objects.InteriorAt(host.Characters.DrawnPosition(c), InsideMargin);
 
         return null;
     }
@@ -300,7 +308,7 @@ sealed partial class InteriorView(GameHost host)
     /// cref="Meitou.Data.Gameplay.TownData.Radius"/>) and the player's outposts; the player's buildings are its complete sites within the town's
     /// radius and the town houses it owns. They take no keep-open: the original's branch writes no timer. Per frame, only while such a ghost is out.
     /// </summary>
-    void OpenForFurniture(Rendering.Objects.WorldObjectRenderer objects)
+    void OpenForFurniture(Rendering.Objects.IObjectSpace objects)
     {
         if (host.Player?.Build is not { Active: true, Ghost: { } ghost } || !(ghost.Building.IsInteriorFurniture || ghost.Building.IsNode)) return;
 
@@ -359,7 +367,7 @@ sealed partial class InteriorView(GameHost host)
     /// <summary>
     /// Opens at the viewed floor each loaded interior in <see cref="_furnishIds"/> whose first footprint corner lies within the town.
     /// </summary>
-    void AddFurnishedInteriors(Rendering.Objects.WorldObjectRenderer objects, Vector3 centre, float radius)
+    void AddFurnishedInteriors(Rendering.Objects.IObjectSpace objects, Vector3 centre, float radius)
     {
         foreach (var room in objects.LoadedInteriors())
         {
@@ -375,7 +383,8 @@ sealed partial class InteriorView(GameHost host)
     static float FlatLengthSquared(Vector3 v) => v.X * v.X + v.Z * v.Z;
 
     /// <summary>
-    /// Whether a place is above the shown floor of a building in the interior view, so what stands there is not drawn (as a character there).
+    /// Whether a place is above the shown floor of a building in the interior view, or on the floor of a carrier cut away from view
+    /// (<see cref="Carriers"/>), so what stands there is not drawn (as a character there).
     /// </summary>
     internal bool AboveViewedFloor(System.Numerics.Vector3 at) => FloorAboveViewed(at, null);
 
@@ -383,8 +392,12 @@ sealed partial class InteriorView(GameHost host)
     /// <see cref="AboveViewedFloor"/> for an object on <paramref name="floor"/> when it is known (a player building placed in another stores it, as
     /// the game tests it), else on the floor of where it stands.
     /// </summary>
-    internal bool FloorAboveViewed(System.Numerics.Vector3 at, int? floor) => ViewedAt(at) is { } inView
-        && InteriorFloors[inView.PlacementId] is var shown && shown < inView.TopFloor && (floor ?? inView.FloorAt(at)) > shown;
+    internal bool FloorAboveViewed(System.Numerics.Vector3 at, int? floor) =>
+        ViewedAt(at) is { } inView
+        && InteriorFloors[inView.PlacementId] is var shown
+        && shown < inView.TopFloor
+        && (floor ?? inView.FloorAt(at)) > shown
+        || Carriers.Hides(at);
 
     /// <summary>
     /// Whether a layout object on <paramref name="floor"/> of <paramref name="building"/> (its placement id) is not drawn, as the object renderer
@@ -456,7 +469,7 @@ sealed partial class InteriorView(GameHost host)
     /// closes. Game time is the simulation's (it stops while paused and runs faster at higher speeds); a time ahead of now (a loaded save's clock
     /// went back) closes at once.
     /// </summary>
-    void HoldLeftOpen(Rendering.Objects.WorldObjectRenderer objects)
+    void HoldLeftOpen(Rendering.Objects.IObjectSpace objects)
     {
         _held.Clear();
         _expired.Clear();
@@ -465,7 +478,7 @@ sealed partial class InteriorView(GameHost host)
         foreach (var (id, open) in _keepOpen)
         {
             if (InteriorFloors.ContainsKey(id)) continue;   // occupied: in the view already
-            if (now - open.Occupied > KeepOpenSeconds && objects.Construction?.ContainsKey(id) != true || open.Occupied > now
+            if (now - open.Occupied > World.InteriorKeepOpenSeconds && objects.Construction?.ContainsKey(id) != true || open.Occupied > now
                     || objects.LoadedInterior(open.Room) is not { } room)
                 _expired.Add(id);
             else
@@ -497,7 +510,7 @@ sealed partial class InteriorView(GameHost host)
     /// PageUp / PageDown in between stays until then (game: FUN_1407f5400 and the per-frame FUN_140801630). Outside a building a character is on
     /// floor 0.
     /// </summary>
-    void FollowFloor(Rendering.Objects.WorldObjectRenderer objects)
+    void FollowFloor(Rendering.Objects.IObjectSpace objects)
     {
         var follow = host.Player?.Follow;
         if (follow is not { } id || host.Session.CurrentSnapshot.Characters.FirstOrDefault(c => c.Id == id) is not { } c)
@@ -505,7 +518,7 @@ sealed partial class InteriorView(GameHost host)
             (_floorFollow, _followedFloor) = (null, NoFloor);
             return;
         }
-        var at = host.DrawnPosition(c);
+        var at = host.Characters.DrawnPosition(c);
         int floor = objects.InteriorAt(at, InsideMargin) is { } building ? building.FloorAt(at) : 0;
         if (_floorFollow != id || floor != _followedFloor) ViewedFloor = floor;
         (_floorFollow, _followedFloor) = (id, floor);
@@ -517,7 +530,7 @@ sealed partial class InteriorView(GameHost host)
     /// building, which would snap the camera to the roof when leaving), so a followed character's floor stays the view's centre when panning lets go
     /// of it.
     /// </summary>
-    float? CameraFloor(float x, float z) => host.ActiveObjects?.FloorHeightAt(x, z, _cameraFloorOf ??= CameraFloorOf);
+    float? CameraFloor(float x, float z) => host.ObjectSpace?.FloorHeightAt(x, z, _cameraFloorOf ??= CameraFloorOf);
 
     /// <summary>
     /// The floor <see cref="CameraFloor"/> rides on in a building (its placement id): its shown floor, the viewed one (0 at the least) for one held
@@ -533,7 +546,7 @@ sealed partial class InteriorView(GameHost host)
     /// <summary>
     /// The highest map feature surface at (x, z) at or under a height, or null: the camera's group-14 ray (docs/formats/camera.md "Height").
     /// </summary>
-    float? CameraFeature(float x, float z, float top) => host.ActiveObjects?.FeatureHeightBelow(x, z, top);
+    float? CameraFeature(float x, float z, float top) => host.ObjectSpace?.FeatureHeightBelow(x, z, top);
 
     /// <summary>
     /// Whether <paramref name="at"/> lies on a hidden floor of a viewed or furnished building: an open deck or walkable roof whose trigger stops
@@ -559,7 +572,8 @@ sealed partial class InteriorView(GameHost host)
     /// Where a click ray first comes down onto a walkable navmesh surface clear of the terrain (a wall top, a ramp, a deck) within <paramref
     /// name="distance"/>; the terrain and room picks do not see those, so a click there went to the blocked ground under it. A surface inside a
     /// building's rooms and under its ceiling is left to the room pick (it honours the viewed floor); an open deck or roof walk, whether inside or
-    /// above its building's trigger hull, is picked here unless its building is opened and that floor hidden. Null when there is none.
+    /// above its building's trigger hull, is picked here unless its building is opened and that floor hidden, or it is the floor of a carrier cut
+    /// away from view. Null when there is none.
     /// </summary>
     internal System.Numerics.Vector3? SurfaceMoveHit(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float distance)
     {
@@ -580,7 +594,8 @@ sealed partial class InteriorView(GameHost host)
                 // Inside the rooms only under a ceiling: an open deck or roof walk is picked here, unless its building is opened with that floor
                 // hidden above the viewed one (including a deck whose trigger stops under it so standing on it counts as outdoors).
                 if (SurfaceHiddenAround is { } hidden && !hidden.SurfaceCull(at, 0)) continue;
-                if (host.ActiveObjects?.InteriorAt(at, InsideMargin) is { } room && (room.Covered(at) || FloorHiddenAt(room, at))) continue;
+                if (Carriers.Hides(at)) continue;   // the floor of a carrier cut away from view
+                if (host.ObjectSpace?.InteriorAt(at, InsideMargin) is { } room && (room.Covered(at) || FloorHiddenAt(room, at))) continue;
                 if (!HiddenOpenedSurface(at)) return at;
             }
             previousY = p.Y;

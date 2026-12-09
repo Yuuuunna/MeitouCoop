@@ -71,10 +71,22 @@ sealed class StatsWindow(PlayerInterface player)
     }
 
     /// <summary>
+    /// The description panels' scroll views (<see cref="ScrollBars.DatapanelView"/> ids, and their bars' prefixes): the original makes both
+    /// panels DatapanelGUIs with the scroll flag (<c>FUN_1408ba700</c>).
+    /// </summary>
+    const string AffectsView = "stats-description-1", BodyView = "stats-description-2";
+
+    /// <summary>
+    /// The stat the description panels were last filled for: the original fills them anew only when the stat pointed at changes
+    /// (<c>FUN_1408b9270</c>), and a panel filled anew shows its top.
+    /// </summary>
+    string _describedStat = "";
+
+    /// <summary>
     /// The category titles are the catalog's own words in dashes ("-Weapons-"): the layout has no text for them (docs/native-ui.md). Each column's
     /// headings: the row they come before and the caption.
     /// </summary>
-    static readonly (int Before, string Caption)[][] StatHeadings =
+    internal static readonly (int Before, string Caption)[][] StatHeadings =
     [
         [], [(0, "Weapons")], [(0, "Combat"), (4, "Ranged")],
         [(0, "Thievery"), (4, "Athletics")], [(0, "Sciences"), (4, "Trades")],
@@ -113,7 +125,7 @@ sealed class StatsWindow(PlayerInterface player)
     /// <summary>
     /// The prefix of a code mod's skill in <see cref="SelectedStat"/> and its rows' actions, before its index in <see cref="ModSkills.All"/>.
     /// </summary>
-    const string ModSkillPrefix = "mod:";
+    internal const string ModSkillPrefix = "mod:";
 
     /// <summary>
     /// The stats window's geometry: 980 x 650 at the inventory scale, the attributes and skills titles placed, the derived stats hidden.
@@ -144,12 +156,17 @@ sealed class StatsWindow(PlayerInterface player)
     }
 
     /// <summary>
-    /// The wheel over a skill column with more lines than it shows: a line a step (up shows earlier lines); false elsewhere, and always while the
-    /// column fits.
+    /// The wheel over a skill column with more lines than it shows: a line a step (up shows earlier lines); over a description panel whose bar
+    /// shows, 50 pixels a step, as MyGUI's ScrollView (docs/formats/mygui.md "ScrollView"); false elsewhere, and always while the column or the
+    /// panel fits.
     /// </summary>
     internal bool StatsWheel(Vector2 p, float steps)
     {
         if (steps == 0 || !player.FaithfulScreens.IsOpen("stats")) return false;
+
+        var bars = player.ScrollBars;
+        float wheelStep = 50 * player.UiScale;
+        if (bars.ViewWheel(AffectsView, p, steps, wheelStep) || bars.ViewWheel(BodyView, p, steps, wheelStep)) return true;
 
         for (int column = 0; column < StatPanels.Length; column++)
         {
@@ -199,7 +216,7 @@ sealed class StatsWindow(PlayerInterface player)
             float rowHeight = RowHeight(column, panel);
             Scroll(column, panel, rowHeight);
             var rows = new StatColumn(controls, panel, name, player.UiScale, rowHeight, attributeInk, _firstLine[column]);
-            rows.Add(column, lead, statInk);
+            rows.Add(column, lead, statInk, stat => WrapsLabel(column, stat, panel));
             rows.AddArrows(_hiddenLines[column]);
         }
 
@@ -209,13 +226,13 @@ sealed class StatsWindow(PlayerInterface player)
     /// <summary>
     /// A column's row height (<see cref="ColumnScroll.RowHeight"/>); a column of more lines than it shows scrolls (<see cref="StatsWheel"/>).
     /// </summary>
-    float RowHeight(int column, UiControl panel) => ColumnScroll.RowHeight(Lines(column), panel.Bounds.Height, player.UiScale);
+    float RowHeight(int column, UiControl panel) => ColumnScroll.RowHeight(Lines(column, panel), panel.Bounds.Height, player.UiScale);
 
     /// <summary>
     /// A column's lines: the game's rows and headings, then the code mods' skills and group headings.
     /// </summary>
-    static int Lines(int column) =>
-        column == 0 ? VanillaLines(0) : VanillaLines(column) + ModSkills.Lines(ModSkills.All, (SkillColumn)column);
+    int Lines(int column, UiControl panel) =>
+        column == 0 ? VanillaLines(0, panel) : VanillaLines(column, panel) + ModSkills.Lines(ModSkills.All, (SkillColumn)column);
 
     /// <summary>
     /// How far <paramref name="column"/> may scroll at <paramref name="rowHeight"/>: the lines the panel cannot show, its first line kept within
@@ -224,7 +241,7 @@ sealed class StatsWindow(PlayerInterface player)
     void Scroll(int column, UiControl panel, float rowHeight)
     {
         int shown = ColumnScroll.Shown(panel.Bounds.Height, rowHeight);
-        _hiddenLines[column] = column == 0 ? 0 : Math.Max(0, Lines(column) - shown);
+        _hiddenLines[column] = column == 0 ? 0 : Math.Max(0, Lines(column, panel) - shown);
         _firstLine[column] = Math.Clamp(_firstLine[column], 0, _hiddenLines[column]);
         _scrolledPanels[column] = _hiddenLines[column] > 0 ? panel.Bounds : null;
     }
@@ -232,12 +249,21 @@ sealed class StatsWindow(PlayerInterface player)
     /// <summary>
     /// The lines the game's rows of <paramref name="column"/> take: its stats, the two-line ones once more, and its headings.
     /// </summary>
-    static int VanillaLines(int column) => StatPanels[column].Length + StatPanels[column].Count(WrapsLabel) + StatHeadings[column].Length;
+    int VanillaLines(int column, UiControl panel) =>
+        StatPanels[column].Length + StatPanels[column].Count(stat => WrapsLabel(column, stat, panel)) + StatHeadings[column].Length;
 
     /// <summary>
-    /// Whether a stat's label is long enough to take two lines.
+    /// Whether a skill's label is wider than its place beside the value in <paramref name="panel"/>, so it takes two lines; the attributes' never
+    /// do. Measured in the label's font, so a label that fits stays one line in every language and scale ("Crossbow smith" stood alone in a
+    /// two-line row, #2091).
     /// </summary>
-    static bool WrapsLabel(StatsEnumerated stat) => stat is StatsEnumerated.FriendlyFire or StatsEnumerated.SmithingBow;
+    bool WrapsLabel(int column, StatsEnumerated stat, UiControl panel)
+    {
+        if (column == 0 || player.UiPainter is not { } painter) return false;
+
+        float width = StatColumn.LabelWidth(panel.Bounds.Width, player.UiScale);
+        return painter.MeasureText(StatColumn.SkillFont, StatLabel(stat), player.Height, 0, player.StandardPixels).Width > width;
+    }
 
     /// <summary>
     /// One column's rows as they are laid down from the panel's top: the game's stats under their headings, then the code mods' skills of the
@@ -247,6 +273,11 @@ sealed class StatsWindow(PlayerInterface player)
     sealed class StatColumn(List<UiControl> controls, UiControl panel, string name, float scale, float rowHeight, string attributeInk,
         int firstLine)
     {
+        /// <summary>
+        /// The skill rows' font.
+        /// </summary>
+        public const string SkillFont = "Kenshi_StandardFont_Medium";
+
         /// <summary>
         /// The clip of every row: the panel within its own clip.
         /// </summary>
@@ -260,12 +291,12 @@ sealed class StatsWindow(PlayerInterface player)
         /// <summary>
         /// Adds the column's rows for <paramref name="lead"/>.
         /// </summary>
-        public void Add(int column, Simulation.CharacterSnapshot? lead, string statInk)
+        public void Add(int column, Simulation.CharacterSnapshot? lead, string statInk, Func<StatsEnumerated, bool> wraps)
         {
             for (int i = 0; i < StatPanels[column].Length; i++)
             {
                 foreach (var heading in StatHeadings[column].Where(h => h.Before == i)) AddHeading($"{name}-heading-{i}", heading.Caption);
-                AddStat(column, i, lead, statInk);
+                AddStat(column, i, lead, statInk, wraps(StatPanels[column][i]));
             }
 
             foreach (var (index, heading) in ModSkills.Listed(ModSkills.All, (SkillColumn)column))
@@ -314,14 +345,13 @@ sealed class StatsWindow(PlayerInterface player)
         /// <summary>
         /// The game's stat <paramref name="i"/> of the column: its label and whole level.
         /// </summary>
-        void AddStat(int column, int i, Simulation.CharacterSnapshot? lead, string statInk)
+        void AddStat(int column, int i, Simulation.CharacterSnapshot? lead, string statInk, bool wrapLabel)
         {
             var stat = StatPanels[column][i];
             string id = ((int)stat).ToString(CultureInfo.InvariantCulture), action = "stat:" + id;
             string label = column == 0 ? StatLabel(stat).ToUpperInvariant() : StatLabel(stat);
-            string font = column == 0 ? "Kenshi_PaintedTextFont_Medium" : "Kenshi_StandardFont_Medium";
+            string font = column == 0 ? "Kenshi_PaintedTextFont_Medium" : SkillFont;
             string colour = column == 0 ? attributeInk : statInk;
-            bool wrapLabel = WrapsLabel(stat);
             Text($"{name}-label-{i}", label, font, colour, "Left VCenter", action, wrap: wrapLabel);
 
             // The whole level, truncated like the next-level bar's split (rounding showed 12.5 as 13 with the bar at 50 %, #514).
@@ -337,8 +367,8 @@ sealed class StatsWindow(PlayerInterface player)
         {
             string action = "stat:" + ModSkillPrefix + index.ToString(CultureInfo.InvariantCulture);
             string level = MathF.Floor(lead?.ModSkills.ElementAtOrDefault(index) ?? 0).ToString("0", CultureInfo.InvariantCulture);
-            Text($"{name}-mod-label-{index}", Loc.Tr(ModSkills.All[index].Label), "Kenshi_StandardFont_Medium", statInk, "Left VCenter", action);
-            Text($"{name}-mod-value-{index}", level, "Kenshi_StandardFont_Medium", statInk, "Right VCenter", action);
+            Text($"{name}-mod-label-{index}", Loc.Tr(ModSkills.All[index].Label), SkillFont, statInk, "Left VCenter", action);
+            Text($"{name}-mod-value-{index}", level, SkillFont, statInk, "Right VCenter", action);
             _y += rowHeight;
         }
 
@@ -358,26 +388,42 @@ sealed class StatsWindow(PlayerInterface player)
             // Runtime category titles are larger than the surrounding standard text.
             if (heading) properties["FontPixels"] = Math.Max(8, (int)MathF.Round(18 * scale)).ToString(CultureInfo.InvariantCulture);
             bool value = align.StartsWith("Right", StringComparison.Ordinal);
-            float valueWidth = 32 * scale;
+            float valueWidth = ValueWidth(scale);
             controls.Add(new(controlName, action.Length > 0 ? "Button" : "TextBox",
                 new(panel.Bounds.X + (heading ? 5 * scale : value ? panel.Bounds.Width - valueWidth : 0), _y - (heading ? 2 * scale : 0),
-                    heading ? panel.Bounds.Width - 5 * scale : value ? valueWidth : Math.Max(0, panel.Bounds.Width - valueWidth - 4 * scale),
+                    heading ? panel.Bounds.Width - 5 * scale : value ? valueWidth : LabelWidth(panel.Bounds.Width, scale),
                     heading ? 24 * scale : rowHeight * (wrap ? 2 : 1)), caption, action, "", true,
                 properties,
                 Vector4.Zero, Pickable: action.Length > 0, Clip: _clip));
         }
+
+        /// <summary>
+        /// A row's value width at the right of the panel.
+        /// </summary>
+        static float ValueWidth(float scale) => 32 * scale;
+
+        /// <summary>
+        /// A row's label width in a panel <paramref name="panelWidth"/> wide: left of the value, with a gap.
+        /// </summary>
+        public static float LabelWidth(float panelWidth, float scale) => Math.Max(0, panelWidth - ValueWidth(scale) - 4 * scale);
     }
 
     /// <summary>
     /// The selected stat's description panels: the left one lists what the stat affects (with the lead's numbers) and how it trains, the right
-    /// one shows the progress to the next level, the description and the lead's XP multiplier. Nothing when no stat is selected or the panels
-    /// are missing.
+    /// one shows the progress to the next level, the description and the lead's XP multiplier; each scrolls once its lines pass its bottom.
+    /// Nothing when no stat is selected or the panels are missing.
     /// </summary>
     void AddStatDescription(List<UiControl> controls)
     {
+        if (SelectedStat != _describedStat) ForgetDescriptionScroll();
+        _describedStat = SelectedStat;
+
         if (controls.FirstOrDefault(c => c.Name == "Description1Panel") is not { } left
             || controls.FirstOrDefault(c => c.Name == "Description2Panel") is not { } right)
+        {
+            ForgetDescriptionScroll();
             return;
+        }
 
         var lead = player.Selected().FirstOrDefault();
         if (SelectedModSkill() is { } index)
@@ -385,7 +431,11 @@ sealed class StatsWindow(PlayerInterface player)
             AddModSkillDescription(controls, left, right, lead, index);
             return;
         }
-        if (!int.TryParse(SelectedStat, out int selected) || selected <= 0 || selected >= StatsInfo.Count) return;
+        if (!int.TryParse(SelectedStat, out int selected) || selected <= 0 || selected >= StatsInfo.Count)
+        {
+            ForgetDescriptionScroll();
+            return;
+        }
 
         var stat = (StatsEnumerated)selected;
         var readouts = lead?.Hud?.StatReadouts?.GetValueOrDefault(stat) ?? [];
@@ -397,12 +447,38 @@ sealed class StatsWindow(PlayerInterface player)
     /// <summary>
     /// The index in <see cref="ModSkills.All"/> of the selected code mod's skill; null when a game stat (or none) is selected.
     /// </summary>
-    int? SelectedModSkill() =>
+    internal int? SelectedModSkill() =>
         SelectedStat.StartsWith(ModSkillPrefix, StringComparison.Ordinal)
         && int.TryParse(SelectedStat.AsSpan(ModSkillPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int index)
         && index < ModSkills.All.Count
             ? index
             : null;
+
+    /// <summary>
+    /// Formats a signed race XP bonus percentage (e.g. <c>+20%</c>, <c>-20%</c>) when <paramref name="multiplier"/> differs from 1; null otherwise.
+    /// </summary>
+    internal static string? FormatRaceBonus(float multiplier) =>
+        multiplier > 0 && Math.Abs(multiplier - 1) > 0.001f
+            ? ((multiplier - 1) * 100).ToString("+0;-0;0", CultureInfo.InvariantCulture) + "%"
+            : null;
+
+    /// <summary>
+    /// Builds the full description body (placeholders stripped, optional physical effect, optional race XP bonus paragraph) and records
+    /// <see cref="_raceBonusLine"/> for screen state extensions.
+    /// </summary>
+    internal string FormatDescriptionBody(StatHelpCatalog.Help help, float multiplier)
+    {
+        _raceBonusLine = "";
+        string description = System.Text.RegularExpressions.Regex.Replace(help.Description, @"\{[12]\}", "");
+        if (help.PhysicalEffect.Length > 0) description += "\n\n" + help.PhysicalEffect;
+        if (FormatRaceBonus(multiplier) is { } bonus)
+        {
+            _raceBonusLine = StatHelp.TextAt(451) + " " + bonus;
+            description += "\n\n" + _raceBonusLine;
+        }
+
+        return description;
+    }
 
     /// <summary>
     /// A code mod's skill's description panels: its name, the mod's Affects and Training lines, the lead's progress and the mod's description.
@@ -423,27 +499,82 @@ sealed class StatsWindow(PlayerInterface player)
     {
         string statInk = MyGuiColours.TemplateInk(player.UiResources, "Kenshi_GenericTextBoxSkin");
         float scale = player.UiScale;
-        float row = Math.Min(20 * scale, (left.Bounds.Height - 4 * scale) / Math.Max(1, 3 + help.Affected.Count + help.Training.Count));
-        AddStatHelpRows(controls, left, title, readouts, help, statInk, scale, row);
 
-        var rightClip = right.Bounds.Intersect(right.Clip ?? right.Bounds);
-        var bar = AddNextLevelBar(controls, right, value, scale, row, rightClip);
-        AddStatDescriptionBody(controls, right, bar, help, multiplier, statInk, scale, row, rightClip);
+        // The left panel's lines stand at its DatapanelGUI's pitch: the constructor's 55 lines a screen (FUN_1408ba700 gives the right one 80).
+        float row = DatapanelRows.For(left.Bounds.Height, DatapanelRows.DefaultPerScreen, 1080 * scale).Pitch;
+        int lines = 3 + help.Affected.Count + help.Training.Count;
+        var leftCanvas = DescriptionCanvas(controls, AffectsView, left, 4 * scale + lines * row);
+        AddStatHelpRows(controls, leftCanvas, CanvasClip(left), title, readouts, help, statInk, scale, row);
+
+        string description = FormatDescriptionBody(help, multiplier);
+        float bodyHeight = BodyHeight(description, BarWidth(CanvasWidth(right), scale) - 20 * scale, scale);
+        var rightCanvas = DescriptionCanvas(controls, BodyView, right, 36 * scale + bodyHeight);
+        var bar = AddNextLevelBar(controls, rightCanvas, value, scale, row, CanvasClip(right));
+        AddStatDescriptionBody(controls, bar, description, Math.Max(bodyHeight, right.Bounds.Height - 36 * scale), statInk, scale, row,
+            CanvasClip(right));
     }
 
     /// <summary>
-    /// The left description panel: the stat's title, what it affects (each with the lead's number right-aligned when it has one) and how it trains.
+    /// Forgets both description panels' scroll views (no stat described, or another one: the panels show their tops).
     /// </summary>
-    void AddStatHelpRows(List<UiControl> controls, UiControl left, string title, IReadOnlyList<Simulation.StatReadout> readouts,
+    void ForgetDescriptionScroll()
+    {
+        player.ScrollBars.ForgetView(AffectsView);
+        player.ScrollBars.ForgetView(BodyView);
+    }
+
+    /// <summary>
+    /// Where a description panel's lines, <paramref name="content"/> pixels high together, are laid out: the panel less its bar's width whether
+    /// the bar shows or not (the scroll flag's canvas, <c>FUN_1406fb740</c>), moved up by the panel's scroll; adds the bar once the lines pass the
+    /// panel's bottom (<see cref="ScrollBars.DatapanelView"/>, the arrows 16 pixels a step).
+    /// </summary>
+    UiRect DescriptionCanvas(List<UiControl> controls, string view, UiControl panel, float content)
+    {
+        var area = panel.Bounds;
+        float scroll = player.ScrollBars.DatapanelView(view, view, controls, ref area, content, 16 * player.UiScale, PanelClip(panel));
+        return panel.Bounds with { Y = panel.Bounds.Y - scroll, Width = CanvasWidth(panel) };
+    }
+
+    /// <summary>
+    /// A description panel's canvas width: the panel's less its bar's.
+    /// </summary>
+    float CanvasWidth(UiControl panel) => Math.Max(0, panel.Bounds.Width - player.ScrollBars.DatapanelBarWidth);
+
+    /// <summary>
+    /// A panel's rectangle within its own clip.
+    /// </summary>
+    static UiRect PanelClip(UiControl panel) => panel.Bounds.Intersect(panel.Clip ?? panel.Bounds);
+
+    /// <summary>
+    /// A description panel's lines' clip: the panel within its own clip, left of its bar.
+    /// </summary>
+    UiRect CanvasClip(UiControl panel) => PanelClip(panel).Intersect(panel.Bounds with { Width = CanvasWidth(panel) });
+
+    /// <summary>
+    /// The height of the description body wrapped to <paramref name="width"/>, as the painter draws it (its <c>FontPixels</c> no smaller than the
+    /// standard text's); 0 without a painter.
+    /// </summary>
+    float BodyHeight(string description, float width, float scale)
+    {
+        if (player.UiPainter is not { } painter) return 0;
+
+        int pixels = Math.Max(DescriptionPixels(14, scale), (int)MathF.Round(player.StandardPixels));
+        return painter.MeasurePixelText(description, width, pixels, scale).Height;
+    }
+
+    /// <summary>
+    /// The left description panel, laid out on <paramref name="canvas"/>: the stat's title, what it affects (each with the lead's number
+    /// right-aligned when it has one) and how it trains.
+    /// </summary>
+    void AddStatHelpRows(List<UiControl> controls, UiRect canvas, UiRect clip, string title, IReadOnlyList<Simulation.StatReadout> readouts,
         StatHelpCatalog.Help help, string statInk, float scale, float row)
     {
-        float y = left.Bounds.Y + 4 * scale;
-        var leftClip = left.Bounds.Intersect(left.Clip ?? left.Bounds);
+        float y = canvas.Y + 4 * scale;
 
         void Line(string name, string text, string colour, int pixels = 14)
         {
-            DescriptionText(controls, scale, name, new(left.Bounds.X + 19 * scale, y, left.Bounds.Width - 27 * scale, pixels == 18 ? 24 * scale : row),
-                text, colour, pixels, leftClip);
+            DescriptionText(controls, scale, name, new(canvas.X + 19 * scale, y, canvas.Width - 27 * scale, pixels == 18 ? 24 * scale : row),
+                text, colour, pixels, clip);
             y += row;
         }
 
@@ -455,9 +586,9 @@ sealed class StatsWindow(PlayerInterface player)
         {
             var readout = readouts.FirstOrDefault(r => Loc.Tr(r.Label) == help.Affected[i]);
             string ink = readout.Main ? PlayerInterface.MainColour : statInk;
-            var valueBox = new UiRect(left.Bounds.X + 19 * scale, y, left.Bounds.Width - 27 * scale, row);
+            var valueBox = new UiRect(canvas.X + 19 * scale, y, canvas.Width - 27 * scale, row);
             if (readout.Value is { Length: > 0 } number)
-                DescriptionText(controls, scale, $"stat-affected-value-{i}", valueBox, number, ink, 14, leftClip, "Right Top");
+                DescriptionText(controls, scale, $"stat-affected-value-{i}", valueBox, number, ink, 14, clip, "Right Top");
             Line($"stat-affected-{i}", "-" + help.Affected[i].TrimEnd(':'), ink);
         }
 
@@ -467,55 +598,51 @@ sealed class StatsWindow(PlayerInterface player)
     }
 
     /// <summary>
-    /// The right panel's next-level bar (track, fill by the fraction of <paramref name="value"/> past its whole level, frame) with its label and
-    /// percent; returns the bar's rectangle.
+    /// The width of the right panel's next-level bar on a canvas <paramref name="canvasWidth"/> wide.
     /// </summary>
-    UiRect AddNextLevelBar(List<UiControl> controls, UiControl right, float value, float scale, float row, UiRect rightClip)
+    static float BarWidth(float canvasWidth, float scale) => Math.Max(0, canvasWidth - 30 * scale);
+
+    /// <summary>
+    /// The right panel's next-level bar on <paramref name="canvas"/> (track, fill by the fraction of <paramref name="value"/> past its whole
+    /// level, frame) with its label and percent; returns the bar's rectangle.
+    /// </summary>
+    UiRect AddNextLevelBar(List<UiControl> controls, UiRect canvas, float value, float scale, float row, UiRect clip)
     {
         float progress = float.IsFinite(value) ? value - MathF.Floor(value) : 0;
-        var bar = new UiRect(right.Bounds.X + 17 * scale, right.Bounds.Y + 8 * scale, Math.Max(0, right.Bounds.Width - 30 * scale), 12 * scale);
+        var bar = new UiRect(canvas.X + 17 * scale, canvas.Y + 8 * scale, BarWidth(canvas.Width, scale), 12 * scale);
         controls.Add(new("stat-next-level-track", "Widget", bar, "", "", "Kenshi_ProgressBarEmptySkin", true,
-            new Dictionary<string, string>(), Vector4.Zero, Pickable: false, Clip: rightClip));
+            new Dictionary<string, string>(), Vector4.Zero, Pickable: false, Clip: clip));
         if (progress > 0)
         {
             controls.Add(new("stat-next-level-fill", "Widget", bar with { Width = bar.Width * progress }, "", "", "Kenshi_ProgressBarFilledSkin", true,
-                new Dictionary<string, string>(), Vector4.Zero, Pickable: false, Clip: rightClip));
+                new Dictionary<string, string>(), Vector4.Zero, Pickable: false, Clip: clip));
         }
 
         controls.Add(new("stat-next-level-frame", "Widget", bar, "", "", "Kenshi_ProgressBarSkin", true,
-            new Dictionary<string, string>(), Vector4.Zero, Pickable: false, Clip: rightClip));
+            new Dictionary<string, string>(), Vector4.Zero, Pickable: false, Clip: clip));
         var barText = new UiRect(bar.X + 10 * scale, bar.Y - 4 * scale, bar.Width - 20 * scale, row);
-        DescriptionText(controls, scale, "stat-next-level-label", barText, StatHelp.TextAt(220), PlayerInterface.MainColour, 14, rightClip);
+        DescriptionText(controls, scale, "stat-next-level-label", barText, StatHelp.TextAt(220), PlayerInterface.MainColour, 14, clip);
         string percent = ((int)(progress * 100)).ToString(CultureInfo.InvariantCulture) + "%";
-        DescriptionText(controls, scale, "stat-next-level-percent", barText, percent, PlayerInterface.MainColour, 14, rightClip, "Right Top");
+        DescriptionText(controls, scale, "stat-next-level-percent", barText, percent, PlayerInterface.MainColour, 14, clip, "Right Top");
         return bar;
     }
 
     /// <summary>
-    /// The right panel's description under the bar: the catalog text (its {1}/{2} slots dropped), the physical effect, and the XP multiplier as a
-    /// percent when it is not 1.
+    /// The right panel's description under the bar: <paramref name="description"/> (<see cref="FormatDescriptionBody"/>) in a box
+    /// <paramref name="height"/> high.
     /// </summary>
-    void AddStatDescriptionBody(List<UiControl> controls, UiControl right, UiRect bar, StatHelpCatalog.Help help, float multiplier, string statInk,
-        float scale, float row, UiRect rightClip)
+    void AddStatDescriptionBody(List<UiControl> controls, UiRect bar, string description, float height, string statInk, float scale, float row,
+        UiRect clip)
     {
         DescriptionText(controls, scale, "stat-description-heading", new(bar.X + 10 * scale, bar.Y + 12 * scale, bar.Width - 20 * scale, row),
-            StatHelp.TextAt(440), PlayerInterface.MainColour, 14, rightClip);
+            StatHelp.TextAt(440), PlayerInterface.MainColour, 14, clip);
 
-        string description = System.Text.RegularExpressions.Regex.Replace(help.Description, @"\{[12]\}", "");
-        if (help.PhysicalEffect.Length > 0) description += "\n\n" + help.PhysicalEffect;
-        if (multiplier > 0 && Math.Abs(multiplier - 1) > 0.001f)
-        {
-            _raceBonusLine = StatHelp.TextAt(451) + " " + ((multiplier - 1) * 100).ToString("+0;-0;0", CultureInfo.InvariantCulture) + "%";
-            description += "\n\n" + _raceBonusLine;
-        }
-
-        var body = new UiRect(bar.X + 10 * scale, bar.Y + 28 * scale, bar.Width - 20 * scale, Math.Max(0, right.Bounds.Height - 36 * scale));
-        DescriptionText(controls, scale, "stat-description-body", body, description, statInk, 14, rightClip, wrap: true);
+        var body = new UiRect(bar.X + 10 * scale, bar.Y + 28 * scale, bar.Width - 20 * scale, Math.Max(0, height));
+        DescriptionText(controls, scale, "stat-description-body", body, description, statInk, 14, clip, wrap: true);
     }
 
     /// <summary>
-    /// One unpickable text box of the description panels; <paramref name="pixels"/> is the font size at 1080p, scaled by
-    /// <paramref name="scale"/> (8 at least).
+    /// One unpickable text box of the description panels; <paramref name="pixels"/> is the font size at 1080p (<see cref="DescriptionPixels"/>).
     /// </summary>
     static void DescriptionText(List<UiControl> controls, float scale, string name, UiRect bounds, string caption, string colour, int pixels,
         UiRect clip, string align = "Left Top", bool wrap = false)
@@ -523,13 +650,18 @@ sealed class StatsWindow(PlayerInterface player)
         controls.Add(new(name, "TextBox", bounds, caption, "", "", true,
             new Dictionary<string, string>
             {
-                ["FontPixels"] = Math.Max(8, (int)MathF.Round(pixels * scale)).ToString(CultureInfo.InvariantCulture),
+                ["FontPixels"] = DescriptionPixels(pixels, scale).ToString(CultureInfo.InvariantCulture),
                 ["TextColour"] = colour,
                 ["TextAlign"] = align,
                 ["WordWrap"] = wrap ? "true" : "false"
             },
             Vector4.Zero, Pickable: false, Clip: clip));
     }
+
+    /// <summary>
+    /// A description text's <c>FontPixels</c>: <paramref name="pixels"/> at 1080p scaled by <paramref name="scale"/>, 8 at least.
+    /// </summary>
+    static int DescriptionPixels(int pixels, float scale) => Math.Max(8, (int)MathF.Round(pixels * scale));
 
     /// <summary>
     /// A stat's label, translated.

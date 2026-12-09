@@ -193,6 +193,10 @@ static class SaveProbe
             case ("heights", >= 2) when probe.Nav is not null: HeightsAt(probe, a); return true;
             case ("path", >= 3) when probe.Nav is not null: PathTo(probe, a); return true;
             case ("walk", >= 1) when probe.Nav is not null: Walk(probe, a); return true;
+            case ("cycle", >= 1):
+                CycleProbe.Run(probe, a[0], a.Count > 1 ? double.Parse(a[1]) : 0, a.Count > 2 ? float.Parse(a[2]) : 0,
+                    a.Count > 3 ? int.Parse(a[3]) : 2000);
+                return true;
             case ("ray", >= 6) when probe.Nav is not null: Ray(probe, Point(a, 0), Point(a, 3)); return true;
             case ("sees", >= 1) when probe.Nav is not null: SeesLeader(probe, float.Parse(a[0])); return true;
             case ("light", _): LeaderLight(probe); return true;
@@ -374,7 +378,7 @@ static class SaveProbe
             + $"houseLocked={locks?.IsHouseLocked(world, key)} doors=[{string.Join(", ", doors)}]");
         foreach (var q in world.Squads.All.Where(q => (q.Ai?.OwnHome ?? q.HomeBuilding)?.Key == key))
         {
-            Console.WriteLine($"  resident squad {q.Id} '{q.Name}' fac={probe.Faction(q.Faction)} template={q.TemplateId} homePublic={q.Ai?.HomePublic} "
+            Console.WriteLine($"  resident squad {q.Id} '{q.Name}' fac={probe.Faction(q.Faction)} template={q.TemplateId} public={world.Fixtures.IsPublic(key)} "
                 + $"package={q.Ai?.Current?.Name}");
         }
 
@@ -944,7 +948,8 @@ static class SaveProbe
 
     /// <summary>
     /// The leader sneaks and is ordered to knock out the character in <paramref name="slot"/>; every 20 ticks, <paramref name="rounds"/> times, the
-    /// chance shown, whether the target has spotted the leader, the leader's task and the swings rolled.
+    /// chance shown, whether the target's spot meter on the leader is full and whether it sees the leader (what the chance reads), the leader's task
+    /// and the swings rolled.
     /// </summary>
     static void Knockout(ProbeWorld probe, int slot, int rounds)
     {
@@ -960,11 +965,12 @@ static class SaveProbe
         {
             probe.Tick(20);
             bool spotted = aggro?.Spotted(slot, leader) == true;
-            float chance = Meitou.Simulation.Carrying.CarrySystem.StealthKoChance(probe.World, leader.Slot, slot);
+            bool sees = Meitou.Simulation.Carrying.CarrySystem.TargetSees(aggro, slot, leader);
+            float chance = Meitou.Simulation.Carrying.CarrySystem.StealthKoChance(t.Cold(leader.Slot)!, t.Cold(slot)!, sees);
             float gap = Vector3.Distance(t.Next[leader.Slot].Position, t.Next[slot].Position);
             var task = (CharacterTask)t.Next[leader.Slot].Task;
             var targetTask = (CharacterTask)t.Next[slot].Task;
-            Console.WriteLine($"tick {probe.World.Tick} leader task={task} gap={gap:F0} spotted={spotted} unseen={aggro?.Unseen(t, leader)} "
+            Console.WriteLine($"tick {probe.World.Tick} leader task={task} gap={gap:F0} spotted={spotted} sees={sees} unseen={aggro?.Unseen(t, leader)} "
                 + $"chance={chance:F0} target task={targetTask} senses={SensesOfLeader(probe, slot)}");
             foreach (var k in carry.TakeKnockouts()) Console.WriteLine($"  swing chance={k.Chance:F0} hit={k.Success}");
             probe.PrintMessages();
@@ -1242,10 +1248,11 @@ static class SaveProbe
         if (what is not null && probe.World.Fixtures.Find(what) is null) probe.Tick(1);
         if (what is null || probe.World.Fixtures.Find(what) is not { Kind: FixtureKind.Bed } bed) return;
 
-        var nodes = string.Join(", ", bed.Bed.Nodes?.Select(n => $"{n.At:F1} yaw {Degrees(n.Yaw):F1}") ?? []);
-        var (spot, yaw) = FixtureRegistry.LieSpot(bed, me.Position, probe.World.GameHours);
+        bool borrow = probe.World.BedNodeFix;
+        var nodes = string.Join(", ", bed.Bed.NodesFor(borrow)?.Select(n => $"{n.At:F1} yaw {Degrees(n.Yaw):F1}") ?? []);
+        var (spot, yaw) = FixtureRegistry.LieSpot(bed, me.Position, probe.World.GameHours, borrow);
         Console.WriteLine($"bed {bed.Id} '{probe.Db.Find(bed.RecordId)?.Name}' at {bed.Position:F1} marker={bed.Marker:F1} yaw={Degrees(bed.Yaw):F1} "
-            + $"clip={bed.Bed.Clip} nodes=[{nodes}]");
+            + $"clip={bed.Bed.Clip} nodes=[{nodes}] lent={bed.Bed.Nodes is null && bed.Bed.LentNodes is not null}");
         float up = bed.Rotation is { } whole ? Vector3.Transform(Vector3.UnitY, whole).Y : 1;
         Console.WriteLine($"lie spot {spot:F1} yaw={Degrees(yaw):F1} tilt={Degrees(MathF.Acos(Math.Clamp(up, -1, 1))):F1} "
             + $"lean={FixtureRegistry.LeanOf(bed)?.ToString() ?? "none"}");
@@ -2486,6 +2493,8 @@ static class SaveProbe
               places <radius> [step]   the place test over the walkable surface round the leader (needs --nav): outdoor-mesh points it puts indoors, and the reverse
               path [x y z] <x y z>     the path a walker gets from the leader (or a point) to a point (needs --nav): points, end, provisional part; short of it, the polygon chain
               walk <name> [x y z] [rounds]  a character walks (to a point, at its height): position, goal, goal height, walk end (needs --nav)
+              cycle <squad> [hours] [away] [ticks]  a loaded squad out of the world at once, hours on (the player's squad away along X meanwhile),
+                           back in: its stand-in against its anchor, its members each tick round the return (#2024)
               pick <eye x y z> [radius]  the mouse ray from a camera eye to each player site near it (needs --nav): the site's and the terrain's
                                        distance, and its house's mask cut, box exit, shown floors' first hit and the site's floor (#1049); then each
                                        character near it with the building masks before its middle and whether it is in the open (#1750)

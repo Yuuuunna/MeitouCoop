@@ -283,7 +283,7 @@ sealed class GameModFrameControls(GameHost host)
         if (pose.StrategyFocus is { } center) CenterStrategy(center, pose.Yaw, pose.Pitch);
 
         if (_viewWidth > 0 && _viewHeight > 0 && ApplyPose(_followOffset))
-            host.UpdateView(_viewWidth, _viewHeight);
+            host.CameraSync.UpdateView(_viewWidth, _viewHeight);
     }
 
     /// <summary>
@@ -324,7 +324,7 @@ sealed class GameModFrameControls(GameHost host)
             camera.PreciseEye = saved.PreciseEye;
         }
 
-        if (_viewWidth > 0 && _viewHeight > 0) host.UpdateView(_viewWidth, _viewHeight);
+        if (_viewWidth > 0 && _viewHeight > 0) host.CameraSync.UpdateView(_viewWidth, _viewHeight);
     }
 
     /// <summary>
@@ -335,14 +335,14 @@ sealed class GameModFrameControls(GameHost host)
         if (!ApplyPose(followOffset)) return false;
 
         if (host.Session is WorldSession local) local.ViewEye = host.Camera.Eye;
-        host.SendFocus(host.Camera.Target);
+        host.CameraSync.SendFocus(host.Camera.Target);
         return true;
     }
 
     /// <summary>
     /// Whether a mod camera can be shown over the current scene.
     /// </summary>
-    bool CanApplyPose => !host.Covered && host.SkyArrival is null && !host.TitleScreen.TitleVisible;
+    bool CanApplyPose => !host.Covered && host.Transitions.SkyArrival is null && !host.TitleScreen.TitleVisible;
 
     /// <summary>
     /// Applies the stored mod camera pose to the host camera when active and unobstructed by cover or menus.

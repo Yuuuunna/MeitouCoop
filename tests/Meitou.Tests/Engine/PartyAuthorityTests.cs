@@ -281,7 +281,7 @@ public sealed class PartyAuthorityTests
         view = view with { Snapshot = view.Snapshot with { Characters = [.. view.Snapshot.Characters.Select(c => c with { Animations = [] })] } };
         var publisher = new GameStatePublisher(codec, id => (ulong)id.Slot + 1, 11, 22);
         var baseline = publisher.Capture(view);
-        Assert.Contains((ushort)1079, baseline.ComponentBytes.Keys);
+        Assert.Contains((ushort)1084, baseline.ComponentBytes.Keys);
         var replica = new GameStateReplica(codec, 11, 22);
         foreach (var frame in baseline.Frames) replica.Apply(frame);
         Assert.Equal(marker, Assert.Single(replica.View!.Snapshot.Party!.Markers));

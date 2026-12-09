@@ -36,6 +36,11 @@ sealed class WorldPicking(PlayerInterface player)
     public Func<Vector3, Vector3, float, Vector3?>? SurfaceMoveHit { get; set; }
 
     /// <summary>
+    /// Whether a carrier is cut away from view this frame (docs/modding.md "Interior view and camera"; the host sets it; null: none is).
+    /// </summary>
+    public Func<Simulation.Carriers.CarrierId, bool>? CarrierHidden { get; set; }
+
+    /// <summary>
     /// The host's test for where a ray first meets the collision of a building with rooms on a face nobody stands on (a foundation's side), within
     /// a distance; null when none.
     /// </summary>
@@ -428,24 +433,12 @@ sealed class WorldPicking(PlayerInterface player)
     public CharacterId? PickTarget(Vector2 pixel) => PickWhere(pixel, c => !c.IsPlayer && c.Standing);
 
     /// <summary>
-    /// A living trader under the pixel (a member of a squad with a shop): a right click trades with it, or attacks it when its faction is hostile
-    /// (the world decides).
-    /// </summary>
-    public CharacterId? PickTrader(Vector2 pixel) => PickWhere(pixel, c => c.IsTrader && c.Standing);
-
-    /// <summary>
     /// A knocked-out or dead character under the pixel that nobody carries (what a pick-up or a loot is for); <paramref name="ownOnly"/> takes only
     /// the player's.
     /// </summary>
     public CharacterId? PickDowned(Vector2 pixel, bool ownOnly = false) =>
         PickWhere(pixel, c => c.Body is { } b && (b.Unconscious || b.Dead) && c.CarriedBy.IsNone && (!ownOnly || c.IsPlayer))
         ?? (ownOnly ? null : PickWhere(pixel, c => !c.CarriedBy.IsNone));
-
-    /// <summary>
-    /// One of the player's own living characters under the pixel that first aid has something to bandage on (a right click on it orders the selection
-    /// to treat it).
-    /// </summary>
-    public CharacterId? PickHurtAlly(Vector2 pixel) => PickWhere(pixel, c => c.IsPlayer && c.Body is { Dead: false, NeedsAid: true });
 
     /// <summary>
     /// The id of the nearest character under <paramref name="pixel"/> that <paramref name="accept"/> takes (<see cref="PickWhereAt"/>).

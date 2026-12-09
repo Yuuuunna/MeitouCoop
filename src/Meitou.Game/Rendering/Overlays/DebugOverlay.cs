@@ -329,7 +329,14 @@ public sealed unsafe class DebugOverlay : IDisposable
     /// <summary>
     /// Lines of at most <paramref name="width"/>, broken at spaces and, in scripts written without them (CJK), between characters.
     /// </summary>
-    public IReadOnlyList<string> WrapText(string text, float width, float scale = 1)
+    public IReadOnlyList<string> WrapText(string text, float width, float scale = 1) =>
+        WrapLines(text, width, s => MeasureText(s, scale), (s, w) => FitText(s, w, scale));
+
+    /// <summary>
+    /// Wraps <paramref name="text"/> into lines fitting within <paramref name="width"/> using caller-supplied measurement and fitting delegates,
+    /// breaking at spaces and between CJK pieces.
+    /// </summary>
+    internal static IReadOnlyList<string> WrapLines(string text, float width, Func<string, float> measure, Func<string, float, string> fit)
     {
         var result = new List<string>();
         foreach (string paragraph in text.ReplaceLineEndings("\n").Split('\n'))
@@ -341,16 +348,16 @@ public sealed unsafe class DebugOverlay : IDisposable
                 foreach (string piece in Pieces(word))
                 {
                     string next = line.Length == 0 ? piece : glued ? line + piece : line + " " + piece;
-                    if (line.Length > 0 && MeasureText(next, scale) > width)
+                    if (line.Length > 0 && measure(next) > width)
                     {
-                        result.Add(FitText(line, width, scale));
+                        result.Add(fit(line, width));
                         line = piece;
                     }
                     else line = next;
                     glued = true;
                 }
             }
-            result.Add(FitText(line, width, scale));
+            result.Add(fit(line, width));
         }
         return result;
     }
@@ -638,21 +645,27 @@ public sealed unsafe class DebugOverlay : IDisposable
     {
         var (s, x, top, scale, colour) = key;
         int first = _batch.Count, generation = ui.Generation;
+
+        // A whole-pixel line starts on a whole pixel, a half rounded down as MyGUI's integer centring does: rounding each glyph's pen instead
+        // sends the glyphs of a line starting on a half pixel alternately left and right (to the even pixel), a pixel more or less per gap.
+        if (ui.Snapped && ui.Phases == 1) x = MathF.Ceiling(x - 0.5f);
+
         float start = x, baseline = top + ui.Baseline * scale, side = ui.Side;
+        float gy = ui.Snapped ? MathF.Round(baseline) : baseline;
         int previous = -1;
         foreach (var rune in MyGuiText.Runes(s))
         {
             int codePoint = rune.Value;
             if (previous >= 0) x += ui.Kern(previous, codePoint) * scale;
             previous = codePoint;
-            var g = ui.Lookup(codePoint);
+            var (gx, phase) = PenPlace(ui, x, scale);
+            var g = ui.Lookup(codePoint, phase);
             if (g.PixelWidth > 0)
             {
                 NoteAtlas(ui);
 
                 // The atlas can have been replaced by the lookup of a glyph the line needed after all (it was too full): the side is read again.
                 side = ui.Side;
-                float gx = ui.Snapped ? MathF.Round(x) : x, gy = ui.Snapped ? MathF.Round(baseline) : baseline;
                 Quad(gx + g.OffsetX * scale, gy + g.OffsetY * scale, gx + (g.OffsetX + g.Width) * scale, gy + (g.OffsetY + g.Height) * scale,
                     g.X / side, g.Y / side, (g.X + g.PixelWidth) / side, (g.Y + g.PixelHeight) / side, colour);
             }
@@ -664,6 +677,14 @@ public sealed unsafe class DebugOverlay : IDisposable
         if (ui.Generation == generation) Remember(key, first, width);
         return width;
     }
+
+    /// <summary>
+    /// Where a UI-font glyph with its pen at <paramref name="x"/> is drawn from, and the phase of its bitmap (<see cref="UiFont.Place"/>): the
+    /// pen itself for glyphs placed freely, and for glyphs drawn at another <paramref name="scale"/> than 1 (resampled anyway).
+    /// </summary>
+    static (float X, int Phase) PenPlace(UiFont ui, float x, float scale) => ui.Snapped && (ui.Phases == 1 || scale == 1) ? ui.Place(x) : (x, 0);
+
+
 
     /// <summary>
     /// Draws everything queued since the last flush over <see cref="Target"/> (viewport <paramref name="width"/> × <paramref name="height"/>).

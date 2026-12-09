@@ -159,6 +159,10 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// </summary>
     internal ModWindows ModWindows => field ??= new(this);
     /// <summary>
+    /// The item slots of the code mods' windows (docs/modding.md "Item slots").
+    /// </summary>
+    internal ModWindowSlots ModWindowSlots => field ??= new(this);
+    /// <summary>
     /// Squad management (docs/game/ui-screens.md "Squads tab", the original's SquadManagementScreen).
     /// </summary>
     internal SquadPanel SquadWindows => field ??= new(this);
@@ -312,9 +316,8 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// The split stack dialog of Meitou's stack splitting (Shift + Alt on a stack, <see cref="InventoryWindows.SplitStacks"/>).
     /// </summary>
     internal StackSplitDialog StackSplitDialog => field ??= new(this);
-
     /// <summary>
-    /// Meitou's rename dialog for a building the player built.
+    /// The rename dialog for a player-built site (<see cref="Building.RenameBuildingDialog"/>).
     /// </summary>
     internal Building.RenameBuildingDialog RenameBuildingDialog => field ??= new(this);
 
@@ -497,10 +500,22 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     internal Formations.FormationInput Formations => field ??= new(this);
 
     /// <summary>
+    /// Caps how far an already-placed building or furniture piece can be moved in build mode to half its size
+    /// (<see cref="UserConfig.LimitBuildMoveDistance"/>).
+    /// </summary>
+    public bool LimitBuildMoveDistance { get; set; } = true;
+
+    /// <summary>
     /// A selected building's own window opens above the information panel extended, and follows its ^ button, instead of over its state lines
     /// (<see cref="UserConfig.FixBuildingWindowClear"/>); off, it sits above the collapsed panel as in the original.
     /// </summary>
     public bool FixBuildingWindowClear { get; set; } = true;
+
+    /// <summary>
+    /// Every floater (a harvest's "Failed", a pick's result, a price, a label...) shows only within a hit's 4000 units of the camera
+    /// (<see cref="UserConfig.FixFloaterRange"/>); off, only a hit's is held to it, as in the original.
+    /// </summary>
+    public bool FixFloaterRange { get; set; } = true;
 
     /// <summary>
     /// Selecting another building replaces an order's storage or container window and the looter's inventory with the selected building's window
@@ -640,23 +655,18 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// <summary>
     /// Gives the interface a texture drawn at run time (the portrait atlas) under <paramref name="name"/>.
     /// </summary>
-    public void SetUiTexture(string name, GpuTexture texture, SampledTexture sampled) => UiPainter?.SetTexture(name, texture, sampled);
+    public void SetUiTexture(string name, GpuTexture texture, SampledTexture sampled)
+    {
+        UiPainter?.SetTexture(name, texture, sampled);
+        if (name == PortraitBar.PortraitTexture) HudComposer?.SetPortraitAtlas(texture, sampled);
+    }
 
     /// <summary>
     /// The HUD and the drag box, over the finished picture.
     /// </summary>
     public void Draw(DebugOverlay o, int width, int height, DebugOverlay.OverlayPass? pass = null)
     {
-        PollSessionMessages();
-        InterfaceSounds.PollUiSounds();
-        StatsWindow.PollStatHover();
-        Width = width;
-        Height = height;
-        BiomeBanner.PollBiome();
-        MessageRoller.PollNotice();
-        Prospecting.PollProspect();
-        TutorialWindow.PollTutorials();
-        StealthView.UpdateStealthArrows();
+        PollFrame(width, height);
         DamageFloaters.DrawFloaters(o);
 
         // The box.
@@ -673,6 +683,23 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
 
         DrawGameUi(o, width, height, pass);
         o.Flush(width, height, null, pass);
+    }
+
+    /// <summary>
+    /// The interface's frame before anything is drawn: its size, then what it follows each frame (sounds, the stat hover, the biome banner, the
+    /// notices, prospecting, the tutorials and the stealth arrows). A <c>--no-gpu</c> run calls it alone, then arranges the controls.
+    /// </summary>
+    public void PollFrame(int width, int height)
+    {
+        InterfaceSounds.PollUiSounds();
+        StatsWindow.PollStatHover();
+        Width = width;
+        Height = height;
+        BiomeBanner.PollBiome();
+        MessageRoller.PollNotice();
+        Prospecting.PollProspect();
+        TutorialWindow.PollTutorials();
+        StealthView.UpdateStealthArrows();
     }
 
     /// <summary>
@@ -741,6 +768,12 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         public string? Argument { get; init; }
 
         /// <summary>
+        /// With a value, the button line is a switch: a <c>Kenshi_TickButton2</c> (the DatapanelGUI adder <c>FUN_1406ff190</c>) captioned
+        /// <see cref="Value"/>, its light lit and caption bright while true (MyGUI's selected state).
+        /// </summary>
+        public bool? Switched { get; init; }
+
+        /// <summary>
         /// The line's tooltip user strings (the HUD's Fixed tooltip), null for none; a text tooltip wins over rows.
         /// </summary>
         public Dictionary<string, string>? TipProperties => Tooltip is { Length: > 0 } tip ? UiTooltips.TextProperties(Loc.Tr(tip), "fixed")
@@ -766,15 +799,23 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         /// A key / value tooltip in place of <see cref="Tooltip"/> (the Hunger row's).
         /// </summary>
         public IReadOnlyList<(string Key, string Value)>? TooltipRows { get; init; }
+        /// <summary>
+        /// A mod's bar: its index in the bars the panel last showed (<see cref="Building.BuildingModButtons.Bar"/>), for its click and its - and +
+        /// buttons; null for the game's own rows.
+        /// </summary>
+        public int? ModBar { get; init; }
     }
 
     /// <summary>
     /// Adds a text panel's lines over the arranged widget <paramref name="panel"/>: one row per line from <paramref name="top"/> down, the label
     /// from 3 % of the width, the value right-aligned to 96 %; the value takes <paramref name="valueFont"/> at <paramref name="valuePixels"/> when
-    /// given. With <paramref name="view"/> (a scrolled panel's, <see cref="Ui.StatsTextScroll"/>) the rows lie across it and are cut to it.
+    /// given. With <paramref name="view"/> (a scrolled panel's, <see cref="Ui.StatsTextScroll"/>) the rows lie across it and are cut to it. With
+    /// <paramref name="rows"/> the lines are the DatapanelGUI's: each row's top is its (<see cref="Ui.DatapanelRows.Top"/>) below
+    /// <paramref name="top"/>, and on a panel-wide canvas (<see cref="Ui.DatapanelRows.PanelWideCanvas"/>) the parts stand across as its.
     /// </summary>
     internal void AddLines(List<UiControl> controls, string panel, IReadOnlyList<HudLine> lines, float rowHeight, float? fontPixels = null,
-        string font = "Kenshi_StandardFont_Medium", string? valueFont = null, float? valuePixels = null, float top = 0, UiRect? view = null)
+        string font = "Kenshi_StandardFont_Medium", string? valueFont = null, float? valuePixels = null, float top = 0, UiRect? view = null,
+        Ui.DatapanelRows? rows = null)
     {
         if (FindControl(controls, panel) is not { } host) return;
 
@@ -782,27 +823,33 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         var clip = view is { } cut ? host.Clip?.Intersect(cut) ?? cut : host.Clip;
         var labelProperties = Face(font, fontPixels);
         var valueProperties = valueFont is null ? labelProperties : Face(valueFont, valuePixels);
+        var tops = rows is { } panelRows ? LineTops(panelRows, lines) : null;
         for (int i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
             var tipProperties = line.TipProperties;
-            var row = new UiRect(area.X + area.Width * 0.03f, area.Y + top + i * rowHeight, area.Width * 0.93f, rowHeight);
+            // A DatapanelGUI's lines stand on whole pixels, down and across (FUN_1406f9ab0).
+            float rowTop = tops?[i] ?? i * rowHeight;
+            var row = new UiRect(area.X, area.Y + top + rowTop, area.Width, rowHeight);
+            bool across = rows is { PanelWideCanvas: true };
+            var text = TextBox(row, across, rows is not null);
             if (line.Fill is { } fill)
             {
-                AddProgressLine(controls, $"{panel}-progress-{i}", row, line, fill, valueProperties, clip);
+                AddProgressLine(controls, $"{panel}-progress-{i}", across ? ProgressBox(row) : text, line, fill, valueProperties, clip);
                 continue;
             }
 
+            var button = line.Action is null ? text : LineButtonBox(row, text, line, across, rows);
             if (line.Action is { } action)
             {
-                AddLineButton(controls, $"{panel}-button-{i}", row, line, action, valueProperties, tipProperties, clip);
+                AddLineButton(controls, $"{panel}-button-{i}", button, line, action, valueProperties, tipProperties, clip);
                 if (line.Label.Length == 0) continue;
             }
 
-            var (labelBox, valueBox) = LineColumns(row, line, labelProperties["FontName"], valueProperties["FontName"]);
+            var (labelBox, valueBox) = LineColumns(text, line, labelProperties["FontName"], valueProperties["FontName"]);
 
             // A label beside a button keeps to its left: added after the button, a full-row label with a tooltip would take its clicks.
-            var labelArea = line.Action is not null ? row with { Width = row.Width * (1 - Math.Clamp(line.ButtonWidth, 0.1f, 1)) } : labelBox;
+            var labelArea = line.Action is not null ? text with { Width = Math.Max(0, button.X - text.X) } : labelBox;
             AddLineText(controls, $"{panel}-label-{i}", labelArea, line.Label, line.LabelColour, "Left Top", labelProperties, tipProperties, clip);
             AddLineText(controls, $"{panel}-value-{i}", valueBox, line.Action is null ? line.Value : "", line.ValueColour, "Right Top",
                 valueProperties, tipProperties, clip);
@@ -818,6 +865,13 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     }
 
     /// <summary>
+    /// Each of <paramref name="lines"/>' tops in a DatapanelGUI's <paramref name="rows"/>, then the list's end
+    /// (<see cref="Ui.DatapanelRows.Tops"/>; a line with an action is a button line).
+    /// </summary>
+    internal static float[] LineTops(Ui.DatapanelRows rows, IReadOnlyList<HudLine> lines) =>
+        rows.Tops(lines.Count, i => lines[i].Action is not null);
+
+    /// <summary>
     /// The first control named <paramref name="name"/>, or null.
     /// </summary>
     static UiControl? FindControl(List<UiControl> controls, string name)
@@ -831,18 +885,82 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     }
 
     /// <summary>
-    /// A button line's button: it holds the value; the row's label (if any) stays text on its left.
+    /// A text line's label and value box in the panel-wide <paramref name="row"/>: the original's (<see cref="Ui.DatapanelRows.Text"/>) when
+    /// <paramref name="across"/>, else Meitou's from 3 % of the width, 93 % wide (its left on a whole pixel in a DatapanelGUI's rows).
     /// </summary>
-    void AddLineButton(List<UiControl> controls, string name, UiRect row, HudLine line, string action, Dictionary<string, string> face,
+    static UiRect TextBox(UiRect row, bool across, bool datapanel)
+    {
+        if (across)
+        {
+            var (left, width) = Ui.DatapanelRows.Text(row.Width);
+            return row with { X = row.X + left, Width = width };
+        }
+
+        float start = datapanel ? MathF.Truncate(row.Width * 0.03f) : row.Width * 0.03f;
+        return row with { X = row.X + start, Width = row.Width * 0.93f };
+    }
+
+    /// <summary>
+    /// A progress line's box in the panel-wide <paramref name="row"/> of a panel-wide canvas (<see cref="Ui.DatapanelRows.Progress"/>).
+    /// </summary>
+    static UiRect ProgressBox(UiRect row)
+    {
+        var (left, width) = Ui.DatapanelRows.Progress(row.Width);
+        return row with { X = row.X + left, Width = width };
+    }
+
+    /// <summary>
+    /// Where a button line's button stands in the panel-wide <paramref name="row"/>: across, as the original's button lines when
+    /// <paramref name="across"/> (<see cref="Ui.DatapanelRows.Button"/>, the widest without a label), else across the line's
+    /// <paramref name="text"/> box without a label and over its right <see cref="HudLine.ButtonWidth"/> with one; down, from the row's top
+    /// <see cref="Ui.DatapanelRows.ButtonHeight"/> high in a DatapanelGUI's <paramref name="rows"/>, else inset a pixel in the row.
+    /// </summary>
+    static UiRect LineButtonBox(UiRect row, UiRect text, HudLine line, bool across, Ui.DatapanelRows? rows)
+    {
+        var box = rows is { } panelRows ? row with { Height = panelRows.ButtonHeight } : row with { Y = row.Y + 1, Height = row.Height - 2 };
+        float share = line.Label.Length == 0 ? 1 : line.ButtonWidth;
+        if (across)
+        {
+            var (left, width) = Ui.DatapanelRows.Button(row.Width, share);
+            return box with { X = row.X + left, Width = width };
+        }
+
+        float wide = Math.Clamp(share, 0.1f, 1);
+        return box with { X = text.X + text.Width * (1 - wide), Width = text.Width * wide };
+    }
+
+    /// <summary>
+    /// A button line's button over <paramref name="button"/> (<see cref="LineButtonBox"/>): it holds the value; the row's label (if any) stays
+    /// text on its left.
+    /// </summary>
+    void AddLineButton(List<UiControl> controls, string name, UiRect button, HudLine line, string action, Dictionary<string, string> face,
         Dictionary<string, string>? tipProperties, UiRect? clip)
     {
-        float width = Math.Clamp(line.ButtonWidth, 0.1f, 1);
-        var button = line.Label.Length == 0 ? row : row with { X = row.X + row.Width * (1 - width), Width = row.Width * width };
+        if (line.Switched is { } on)
+        {
+            AddLineSwitch(controls, name, button, line, action, on, face, tipProperties, clip);
+            return;
+        }
+
         var buttonProperties = LineProperties(face, "Center", line.ValueColour ?? MyGuiColours.InkText, tipProperties);
 
         // Kenshi_Button2 is a template (kenshi_templates.xml) whose root widget has the Kenshi_Button1Skin skin.
-        controls.Add(new(name, "Button", button with { Y = button.Y + 1, Height = button.Height - 2 }, Loc.Tr(line.Value), action,
-            "Kenshi_Button1Skin", true, buttonProperties, Vector4.Zero, Argument: line.Argument ?? "", Clip: clip));
+        controls.Add(new(name, "Button", button, Loc.Tr(line.Value), action, "Kenshi_Button1Skin", true, buttonProperties, Vector4.Zero,
+            Argument: line.Argument ?? "", Clip: clip));
+    }
+
+    /// <summary>
+    /// A switch line's button (<see cref="HudLine.Switched"/>): Kenshi_TickButton2 is a template whose root widget has the Kenshi_TickButton1Skin
+    /// skin; its light and caption colour are the skin's own (normal: dark, caption #66615b; normal_checked: lit, caption #b0ad98).
+    /// </summary>
+    void AddLineSwitch(List<UiControl> controls, string name, UiRect button, HudLine line, string action, bool on,
+        Dictionary<string, string> face, Dictionary<string, string>? tipProperties, UiRect? clip)
+    {
+        var properties = LineProperties(face, "Center", null, tipProperties);
+        properties["Checked"] = on ? "true" : "false";
+        properties["StateSelected"] = on ? "true" : "false";
+        controls.Add(new(name, "Button", button, Loc.Tr(line.Value), action, "Kenshi_TickButton1Skin", true, properties, Vector4.Zero,
+            Argument: line.Argument ?? "", Clip: clip));
     }
 
     /// <summary>
@@ -861,15 +979,16 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     }
 
     /// <summary>
-    /// A line part's properties: <paramref name="face"/>, its alignment and colour, then the line's tooltip, in one map sized for them all.
+    /// A line part's properties: <paramref name="face"/>, its alignment and colour (null: the skin's), then the line's tooltip, in one map sized for
+    /// them all.
     /// </summary>
-    static Dictionary<string, string> LineProperties(Dictionary<string, string> face, string align, string colour,
+    static Dictionary<string, string> LineProperties(Dictionary<string, string> face, string align, string? colour,
         Dictionary<string, string>? tipProperties)
     {
-        var properties = new Dictionary<string, string>(face.Count + 2 + (tipProperties?.Count ?? 0));
+        var properties = new Dictionary<string, string>(face.Count + 4 + (tipProperties?.Count ?? 0));
         foreach (var (key, value) in face) properties[key] = value;
         properties["TextAlign"] = align;
-        properties["TextColour"] = colour;
+        if (colour is not null) properties["TextColour"] = colour;
         if (tipProperties is not null) foreach (var (key, value) in tipProperties) properties[key] = value;
 
         return properties;
@@ -1087,6 +1206,20 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         UiVisible && MyGuiPresentation.HitTest(ArrangeUi(), p.X, p.Y) is { } c && BuildingSelection.PriorityRightClick(c.Action);
 
     /// <summary>
+    /// Whether a <paramref name="button"/> press at <paramref name="p"/> passes the Meitou HUD by. Any press while a context menu is open: its rows,
+    /// drawn over the HUD, act on the release and a press beside it does nothing (<see cref="LeftDown"/>). On a squad portrait
+    /// (<see cref="PortraitBar.PortraitMemberAt"/>), a right press, which is the portrait's hold for the context menu (<see cref="PortraitRightDown"/>)
+    /// as on the classic bar, and any press while an item is held, which gives the item to that member; the dock would select or focus it at once.
+    /// </summary>
+    bool PressPassesHud(MouseButton button, Vector2 p)
+    {
+        if (NativeFrontendDialogActive) return false;
+        if (ContextMenuWindow.OpenMenu is not null) return true;
+
+        return (button == MouseButton.Right || InventoryWindows.Held is not null) && PortraitBar.PortraitMemberAt(p) is not null;
+    }
+
+    /// <summary>
     /// Returns true when the click belonged to the HUD or the interface (the camera input should not see it).
     /// </summary>
     public bool MouseDown(MouseButton button, Vector2 p, bool shift, bool ctrl = false, bool alt = false)
@@ -1096,8 +1229,21 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         UiInput++;
         (InventoryWindows.PressShift, InventoryWindows.PressCtrl, InventoryWindows.PressAlt) = (shift, ctrl, alt);
         TooltipRuntime.HideTooltip();   // a press captures the mouse, which hides a tooltip (MyGUI)
+        if (button == MouseButton.Left) _hudPress = null;
         if (button == MouseButton.Left && Formations.CancelPress()) return true;   // a formation drag's cancel: the selection stays
         if (button == MouseButton.Left && FeedbackPanel.FeedbackButtonDown(p)) return true;
+        bool overPopup = OverPopupOverlay(p);
+        if (NativeMeitouHud)
+        {
+            if (HudComposerTakesPointer(p, overPopup) && !PressPassesHud(button, p))
+            {
+                if (HudComposer!.MouseDown(button, p, shift, ctrl)) return true;
+            }
+            else
+            {
+                HudComposer!.CommitEdit();
+            }
+        }
         if (CharacterEditor.EditorPointerDown(button, p)) return true;
         if (button != MouseButton.Left && ModButtonDown(button, p)) return true;
         if (Session.Bindings.Get(InputAction.RotateItem).Contains(Binding.Of(button)) && InventoryWindows.RotateAt(p)) return true;
@@ -1108,13 +1254,15 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         if (button == MouseButton.Right && !OverHud(p) && Build.BuildDiscard()) return true;
         if (button == MouseButton.Right && !OverHud(p) && Build.BuildPickUp(p)) return true;
         if (button == MouseButton.Left) return LeftDown(p);
-        if (button == MouseButton.Right && WorldMap.InventoryRightClick(p, shift)) return true;
+        if (!overPopup && button == MouseButton.Right && WorldMap.InventoryRightClick(p, shift)) return true;
         if (button == MouseButton.Right && ContextMenuWindow.CloseContextMenu()) return true;
+        if (overPopup) return true;
         if (button == MouseButton.Right && WorldMap.MapRightDown(p)) return true;
 
-        // A right press on a squad bar portrait held 0.25 s opens the member's context menu; a quicker release over it selects the member and
-        // focuses the camera on it, as the double click (FUN_140413d80, FUN_140415630, docs/game/ui-input.md "Squad bar portraits").
-        if (button == MouseButton.Right && PortraitBar.SquadBarMemberAt(p) is { } member) return PortraitRightDown(p, member, shift);
+        // A right press on a squad portrait (the classic bar's or the Meitou HUD dock's) held 0.25 s opens the member's context menu; a quicker
+        // release over it selects the member and focuses the camera on it, as the double click (FUN_140413d80, FUN_140415630,
+        // docs/game/ui-input.md "Squad bar portraits").
+        if (button == MouseButton.Right && PortraitBar.PortraitMemberAt(p) is { } member) return PortraitRightDown(p, member, shift);
         if (button == MouseButton.Right && PriorityRightDown(p)) return true;
         if (button == MouseButton.Middle && UiVisible && WorldMap.MapPointerDown(p, MouseButton.Middle)) return true;
         if (button == MouseButton.Right && !OverHud(p)) return WorldRightDown(p, shift, ctrl, alt);
@@ -1151,7 +1299,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     }
 
     /// <summary>
-    /// A right press on squad bar portrait <paramref name="member"/>: the context press on it, else the press a quick release selects; always
+    /// A right press on squad portrait <paramref name="member"/>: the context press on it, else the press a quick release selects; always
     /// taken.
     /// </summary>
     bool PortraitRightDown(Vector2 p, CharacterId member, bool shift)
@@ -1267,6 +1415,15 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     }
 
     /// <summary>
+    /// The sneaking quick click on a standing character that is not imprisoned: loot (26) on a slave (state 1), else stealth KO (228). Engine:
+    /// the slave's loot only when its inventory opens (<see cref="CharacterSnapshot.CanOpenInventory"/>, a slave asleep in a bed), else the
+    /// stealth KO; the original gives the loot only on a slave the lead is not an enemy of, a test Meitou does not model, and loot is refused on a
+    /// standing slave, so the click did nothing (docs/game/ui-input.md "Quick right click on a character").
+    /// </summary>
+    static (string Pointer, CharacterId Target, Action? Do) SneakOrder(CharacterSnapshot c, Action? loot, Action? knockOut) =>
+        c.Slave is { State: 1 } && c.CanOpenInventory ? ("scavenge", c.Id, loot) : ("knockout", c.Id, knockOut);
+
+    /// <summary>
     /// The talk pointer:<c>s_talk</c> while the character holds a line for the player (Dialogue <c>playerInterruptionDialog</c> +0xc8,
     /// <c>FUN_1407fb410</c>), else <c>talk</c>.
     /// </summary>
@@ -1338,8 +1495,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
                     Say(new Simulation.Locks.PickLockOrder([doer], id) { Tick = tick });
                     Say(new Simulation.Locks.ShackleOrder([doer], id, Simulation.Locks.ShackleWork.Pick) { Tick = tick });
                 }));
-            return c.Slave is { State: 1 } ? ("scavenge", id, loot)
-                : ("knockout", id, Do(() => Say(new Simulation.Carrying.StealthKoOrder(selection, id) { Tick = tick })));
+            return SneakOrder(c, loot, Do(() => Say(new Simulation.Carrying.StealthKoOrder(selection, id) { Tick = tick })));
         }
 
         // Order 12 (Task_PlayerTalkto) walks over and starts the conversation, a trader's included: its trade window is a reply of that conversation
@@ -1353,7 +1509,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
 
     /// <summary>
     /// The quick right click's rows for a hostile <paramref name="c"/> (<c>FUN_1407fb410</c>): down, loot; standing and the lead sneaking, stealth KO
-    /// (or loot of a slave); a prisoner, loot; fighting or without a talk, attack; else talk. With only animals selected
+    /// (or loot of a slave, <see cref="SneakOrder"/>); a prisoner, loot; fighting or without a talk, attack; else talk. With only animals selected
     /// (<paramref name="animalsOnly"/>) a downed or imprisoned one gives nothing and a standing one is attacked even when it would talk.
     /// </summary>
     (string Pointer, CharacterId Target, Action? Do)? HostileQuickOrder(CharacterSnapshot c, IReadOnlyList<CharacterId> selection,
@@ -1365,9 +1521,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         Action? One(Action a) => doer.IsNone ? null : Do(a);
 
         if (c.Down) return animalsOnly ? null : ("search", id, loot);
-        if (!animalsOnly && c.CanStealthKo)
-            return c.Slave is { State: 1 } ? ("scavenge", id, loot)
-                : ("knockout", id, Do(() => Say(new Simulation.Carrying.StealthKoOrder(selection, id) { Tick = tick })));
+        if (!animalsOnly && c.CanStealthKo) return SneakOrder(c, loot, Do(() => Say(new Simulation.Carrying.StealthKoOrder(selection, id) { Tick = tick })));
         if (c.Prison is not null) return animalsOnly ? null : ("search", id, loot);
         if (animalsOnly) return ("attk", id, selection.Count == 0 ? null : AttackClick(c, selection, lead, tick));
 
@@ -1412,7 +1566,8 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     public void MouseMove(Vector2 p)
     {
         Mouse = p;
-        Production.ResearchPointerMove(p);
+        if (NativeMeitouHud) HudComposer!.MouseMove(p);
+        Production.QueuePointerMove(p);
         if (CharacterEditor.EditorPointerMove(p)) return;
         if (ScrollBars.ScrollThumbMove(p)) return;
         if (UiVisible && _uiHost.PointerMove(p)) return;
@@ -1429,13 +1584,11 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     {
         Mouse = p;
         UiInput++;
+        if (NativeMeitouHud) HudComposer!.MouseUp(button, p, shift);
+        if (button == MouseButton.Left) FeedbackPanel.FeedbackButtonUp(p);
         CharacterEditor.EditorPointerUp(button);
         bool contextRelease = ContextMenuWindow.ContextMenuRelease(button, p);
-        if (button == MouseButton.Left)
-        {
-            Production.ResearchPointerUp(p, contextRelease);
-            StatsWindow.DropReference(p, contextRelease);
-        }
+        if (button == MouseButton.Left) Production.QueuePointerUp(p, contextRelease);
 
         // A left release the context menu took still ends a job row's drag (its copy would follow the pointer on).
         if (button == MouseButton.Left && contextRelease) OrdersPanel.JobDrag = null;
@@ -1446,23 +1599,26 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
             if (GroundItemPicks.LabelAt(p) == labelled) GroundItemPicks.LabelPickUp(labelled);
             return;
         }
+        if (button == MouseButton.Left && Build.BuildRelease()) return;
         if (button == MouseButton.Left)
         {
             WorldMap.MapPickUp(p);
-            ItemsWindow.PointerUp(p, shift);
+            ItemsWindow.PointerUp(p);
             InventoryWindows.InventoryPointerUp(p);
             OrdersPanel.JobDragEnd(p);
             _uiHost.PointerUp(p);
+            ClickHudControl(p);
             SquadWindows.SquadPointerUp(p, shift);
             CharactersWindow.PointerUp();
-            FaithfulScreens.PointerUp();
+            FaithfulScreens.PointerUp(p);
+            UpdateMenuPause();
             WorldMap.MapDrag = null;
         }
         if (button == MouseButton.Middle) WorldMap.MapDrag = null;
         if (button == MouseButton.Right && _memberPress is { } pressed)
         {
             _memberPress = null;
-            if (PortraitBar.SquadBarMemberAt(p) == pressed) FocusMember(pressed, shift);
+            if (PortraitBar.PortraitMemberAt(p) == pressed) FocusMember(pressed, shift);
             return;
         }
         if (button == MouseButton.Right && WorldMap.MapRightUp(p)) return;
@@ -1589,7 +1745,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// <summary>
     /// A portrait's right click: selects the member (Shift toggles) and focuses the camera on it, as the double click.
     /// </summary>
-    void FocusMember(CharacterId member, bool shift)
+    internal void FocusMember(CharacterId member, bool shift)
     {
         Select([member], shift, toggle: true);
         if (FlyTo?.Invoke(member) != true) CentreOn(member);

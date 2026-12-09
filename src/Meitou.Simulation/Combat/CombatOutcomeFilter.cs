@@ -22,8 +22,10 @@ public interface ICombatOutcomeFilter : ITickSystem
 /// <summary>
 /// The ordered serial outcome hooks.
 /// </summary>
-sealed class CombatOutcomeFilters
+sealed class CombatOutcomeFilters : IHookHolder
 {
+    void IHookHolder.Register(ITickSystem system, int systemIndex) => Register(system, systemIndex);
+    void IHookHolder.HashFaults(ref StateHasher hash) => HashFaults(ref hash);
     /// <summary>
     /// Registrations and fault state.
     /// </summary>

@@ -166,9 +166,13 @@ public sealed class ModHost
     /// </summary>
     public IReadOnlyList<IUiExtension> UiExtensions => _registry.Ui;
     /// <summary>
-    /// The translations of each custom job type's owning mod (<see cref="ModContext.AddJobType"/>).
+    /// The translations of each custom job type's owning mod (<see cref="ModContext.AddJobType(Data.Gameplay.Ai.TaskType, string)"/>).
     /// </summary>
     internal IReadOnlyDictionary<Data.Gameplay.Ai.TaskType, Localisation.ModTranslations> JobTypeTexts => _registry.JobTypeTexts;
+    /// <summary>
+    /// The optional row label callbacks of custom job types (<see cref="ModContext.AddJobType(Data.Gameplay.Ai.TaskType, string, Func{Simulation.Production.PermaJob, string?}?)"/>).
+    /// </summary>
+    internal IReadOnlyDictionary<Data.Gameplay.Ai.TaskType, Func<Simulation.Production.PermaJob, string?>> JobTypeLabels => _registry.JobTypeLabels;
     /// <summary>
     /// Every mod's debug menu commands, in load order.
     /// </summary>
@@ -327,6 +331,11 @@ public sealed class ModHost
     /// The mods' display-only glows (docs/modding.md "Glow"), handed to the renderer by the host once a frame.
     /// </summary>
     internal ModGlows Glows => _registry.Glows;
+
+    /// <summary>
+    /// The mods' object outlines of this frame.
+    /// </summary>
+    internal ModOutlines Outlines => _registry.Outlines;
 
     /// <summary>
     /// The mods' post passes (docs/modding.md "Post passes"), which the post chain runs each frame.
@@ -1265,6 +1274,14 @@ public sealed class ModHost
     /// Registers the mods' interface extensions with a new interface; one that throws is logged and skipped.
     /// </summary>
     public List<IDisposable> RegisterUi(Func<IUiExtension, IDisposable> register) => RegisterUi((extension, _) => register(extension));
+
+    /// <summary>
+    /// Commits all native Meitou UI mod registrations (<see cref="ModContext.MeitouUi"/>) into <paramref name="host"/>.
+    /// </summary>
+    internal void RegisterMeitouUi(IMeitouUiHost host)
+    {
+        foreach (var apply in _registry.MeitouUi) apply(host);
+    }
 
     /// <summary>
     /// Registers the mods' interface extensions with a new interface, each with its mod's folder (null when unknown); one that throws is logged and

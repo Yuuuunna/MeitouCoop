@@ -267,7 +267,7 @@ public sealed class AuthorityGateway : IDisposable
                 .Concat(view.Snapshot.Beds.Select(b => b.Id)).Concat(view.Snapshot.Cages.Select(c => c.Id))
                 .Concat(view.Snapshot.Containers.Select(c => c.Id)).Concat(view.Snapshot.Dummies.Select(d => d.Id))
                 .Concat(view.Snapshot.Seats.Select(s => s.Id)).Concat(view.Snapshot.WorkSites.Select(s => s.Id))
-                .Concat(view.Snapshot.Machines.Select(m => m.Site)).ToHashSet(StringComparer.Ordinal);
+                .Concat(view.Snapshot.Machines.Select(m => m.Site)).Concat(view.Snapshot.ContainerSections.Select(c => c.Site)).ToHashSet(StringComparer.Ordinal);
             connection.ViewSequence = checked(connection.ViewSequence + 1);
             connection.PublishedGrants.Add(connection.ViewSequence, new(view.Roles.ToArray(),
                 view.Factions.Select(f => new ViewMembership(f.Faction, f.Permissions, f.MembershipRevision)).ToArray()));
@@ -621,6 +621,8 @@ public sealed class AuthorityGateway : IDisposable
         if (!HasRole(connection.Player)) { connection.Phase = AdmissionPhase.Preparing; return AuthorityStatus.NoActiveRole; }
         if (request.Command is ShowMachinesCommand shown && !ShownMachinesValid(connection, shown))
             return AuthorityStatus.InvalidRequest;
+        if (request.Command is Items.ShowContainers shownContainers && !ShownContainersValid(shownContainers))
+            return AuthorityStatus.InvalidRequest;
         if (request.Command is PointedCommand pointed && !pointed.Target.IsNone && !connection.PublishedCharacters.Contains(pointed.Target)
             || request.Command is InspectCommand inspect && !inspect.Target.IsNone && !connection.PublishedCharacters.Contains(inspect.Target)
             || request.Command is InspectBuildingCommand { Instance: { } site } && !connection.PublishedSites.Contains(site)
@@ -658,6 +660,11 @@ public sealed class AuthorityGateway : IDisposable
     static bool ShownMachinesValid(AuthorityConnection connection, ShowMachinesCommand command) =>
         command.Sites is { Count: <= ShowMachinesCommand.MaximumSites } sites
         && sites.All(site => !string.IsNullOrWhiteSpace(site) && connection.PublishedSites.Contains(site))
+        && sites.Distinct(StringComparer.Ordinal).Count() == sites.Count;
+
+    static bool ShownContainersValid(Items.ShowContainers command) =>
+        command.Sites is { Count: <= Items.ShowContainers.MaximumSites } sites
+        && sites.All(site => !string.IsNullOrWhiteSpace(site) && site.Length <= 1024)
         && sites.Distinct(StringComparer.Ordinal).Count() == sites.Count;
 
     bool HasRole(PlayerId player) => _world.Players.KnownRoles(player).Any(_world.Players.Validate);

@@ -45,16 +45,18 @@ internal sealed class BuildingViews
     {
         ulong stamp = revision?.Invoke(site) ?? 0;
         ulong root = RootRevision(registry, site, revision, stamp);
-        string? town = site.LevelTown?.Name ?? registry.FindTown(site.Town)?.Name;
+        var townRoot = registry.TownRoot(site);
+        string? town = townRoot.LevelTown?.Name ?? registry.FindTown(townRoot.Town)?.Name;
+        string? townRecord = townRoot.LevelTown?.Id;
         var materials = ReadMaterials(site, previous?.Materials);
-        if (previous is not null && ReferenceEquals(materials, previous.Materials) && Matches(previous, site, town, stamp, root))
+        if (previous is not null && ReferenceEquals(materials, previous.Materials) && Matches(previous, site, town, townRecord, stamp, root))
             return previous;
 
         return new(site.Id, site.Record, site.Position, site.Rotation, site.Floor, site.Parent, site.Owner, site.Progress, site.Target, materials,
             site.Complete, site.Paused)
         {
             SiteRevision = stamp, RootRevision = root, Dismantling = site.Dismantling, WallParent = site.WallParent,
-            Public = site.Public, TownName = town, TownRecord = site.LevelTown?.Id, LevelPlacement = site.LevelPlacement,
+            Public = site.Public, TownName = town, TownRecord = townRecord, LevelPlacement = site.LevelPlacement,
             Destroyed = site.Destroyed, Name = site.Name, CustomName = site.CustomName, Outside = site.Outside,
             Carrier = site.Carried?.Carrier, CarriedAt = site.Carried?.Local ?? default, CarriedTurn = site.Carried?.Turn ?? Quaternion.Identity,
             Stowed = site.Stowed
@@ -74,7 +76,7 @@ internal sealed class BuildingViews
     /// <summary>
     /// Checks the live projection against the old one, including fields code mods can set directly.
     /// </summary>
-    static bool Matches(BuildingSnapshot view, BuildSite site, string? town, ulong stamp, ulong root)
+    static bool Matches(BuildingSnapshot view, BuildSite site, string? town, string? townRecord, ulong stamp, ulong root)
     {
         var geometry = (view.Id, view.Record, view.Position, view.Rotation, view.Floor, view.Parent, view.WallParent, view.LevelPlacement);
         if (geometry != (site.Id, site.Record, site.Position, site.Rotation, site.Floor, site.Parent, site.WallParent, site.LevelPlacement)) return false;
@@ -83,7 +85,7 @@ internal sealed class BuildingViews
         if (work != (site.Owner, site.Progress, site.Target, site.Complete, site.Paused, site.Dismantling, site.Public, site.Destroyed)) return false;
 
         var names = (view.TownName, view.TownRecord, view.Name, view.CustomName, view.SiteRevision, view.RootRevision);
-        if (names != (town, site.LevelTown?.Id, site.Name, site.CustomName, stamp, root)) return false;
+        if (names != (town, townRecord, site.Name, site.CustomName, stamp, root)) return false;
 
         return (view.Outside, view.Carrier, view.CarriedAt, view.CarriedTurn, view.Stowed)
             == (site.Outside, site.Carried?.Carrier, site.Carried?.Local ?? default, site.Carried?.Turn ?? Quaternion.Identity, site.Stowed);

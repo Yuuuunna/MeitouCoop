@@ -155,7 +155,8 @@ public enum UiPointerEvents
 public enum UiEventKind
 {
     /// <summary>
-    /// The left button pressed on the node: the click every action gets.
+    /// The click every action gets: the left button pressed and released on the node; on a node held for <see cref="UiPointerEvents.Release"/> or
+    /// <see cref="UiPointerEvents.Drag"/>, the press itself.
     /// </summary>
     Press,
 
@@ -395,6 +396,12 @@ public sealed class UiNode(string id, UiNodeKind kind = UiNodeKind.Panel)
     /// The part of an image node's <see cref="Image"/> it shows (an atlas cell); null: the whole picture. Not for a portrait.
     /// </summary>
     public UiImageCrop? ImageCrop { get; init; }
+
+    /// <summary>
+    /// Clockwise rotation of an image node's <see cref="Image"/> about its box's centre, in radians; 0 by default (upright). Finite; not for a
+    /// portrait.
+    /// </summary>
+    public float ImageAngle { get; init; }
 
     /// <summary>
     /// On a contribution's root in <see cref="UiSlots.Overlay"/>: it is drawn also while the interface is hidden (F7), without input and

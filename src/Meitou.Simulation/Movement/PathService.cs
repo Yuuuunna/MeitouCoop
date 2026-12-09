@@ -19,8 +19,8 @@ public readonly record struct PathAnswer(long Id, CharacterId Character, PathRes
 /// Runs path queries off the tick (docs/simulation.md, "Threading": asynchronous services). In <c>synchronous</c> mode a query runs inside
 /// <see cref="Submit"/> and its answer is waiting at once, which is what the determinism tests use; otherwise <see cref="Threads"/> threads of its
 /// own answer, and an answer is taken in at the first tick after it is ready, so timing can differ between runs (as for the original, whose queries
-/// go to a NavMesh thread). Queued requests coalesce per character without losing their original place. Player queries have bounded priority over
-/// NPC work; one worker stays reserved for players, so slow NPC searches cannot occupy every worker. Running searches finish normally.
+/// go to a NavMesh thread). Queued requests coalesce per character without losing their original place, short requests run ahead of long routes, and
+/// player queries have bounded priority over NPC work with one worker reserved for players. Running searches finish normally.
 /// <see cref="IWalkability.FindPath"/> must be safe to call from several threads at once.
 /// </summary>
 public sealed class PathService : IDisposable
@@ -33,14 +33,17 @@ public sealed class PathService : IDisposable
     /// The surface the paths are found on (its <c>FindPath</c> runs on the path threads).
     /// </summary>
     readonly IWalkability _walkability;
+
     /// <summary>
-    /// The requests waiting for a path thread; null for a synchronous service.
+    /// Coalesced priority and short/long lane queue for background workers (null for a synchronous service).
     /// </summary>
     readonly PathRequestQueue? _requests;
+
     /// <summary>
     /// The answers ready, taken by <see cref="Drain"/>.
     /// </summary>
     readonly ConcurrentQueue<PathAnswer> _answers = new();
+
     /// <summary>
     /// Bounded path IDs whose queue, execution and terminal stages are being sampled.
     /// </summary>
@@ -50,14 +53,17 @@ public sealed class PathService : IDisposable
     /// The path threads (none for a synchronous service).
     /// </summary>
     readonly Thread[] _threads = [];
+
     /// <summary>
     /// The last request id handed out (ids count from 1), and the requests dropped as replaced.
     /// </summary>
     long _nextId, _skipped;
+
     /// <summary>
     /// Requests asked and not answered or dropped yet.
     /// </summary>
     int _pending;
+
     /// <summary>
     /// Set by <see cref="Dispose"/>, which runs once.
     /// </summary>
@@ -112,7 +118,7 @@ public sealed class PathService : IDisposable
     /// Asks for a path; returns the request id.
     /// </summary>
     public long Submit(CharacterId character, Vector3 from, Vector3 to, float radius = 0, WaterCost water = default, float roadPreference = 0)
-    => SubmitObserved(character, from, to, radius, water, roadPreference, observeLatency: false);
+        => SubmitObserved(character, from, to, radius, water, roadPreference, observeLatency: false);
 
     /// <summary>
     /// The path for one request: through <see cref="IAgentWalkability"/> when the request has a radius, water costs or a road preference and the
@@ -146,7 +152,10 @@ public sealed class PathService : IDisposable
         }
     }
 
-    /// <summary>A failed asynchronous search answers no path without terminating its worker or leaving the actor waiting forever.</summary>
+    /// <summary>
+    /// <see cref="Answer"/> on a path thread, where a search that throws would end the process: it is answered as no path (the walker hears what
+    /// it hears of an unreachable goal) and the first <see cref="ReportedFailures"/> are reported.
+    /// </summary>
     PathAnswer AnswerOrNone(PathRequest request)
     {
         bool traced = _traced.ContainsKey(request.Id);

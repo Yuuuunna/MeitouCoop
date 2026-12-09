@@ -26,11 +26,15 @@ public readonly record struct AnimationLayer(string Name, float Time, float Weig
     /// The animation library index of the record playing it (-1: none; see <see cref="Length"/>).
     /// </summary>
     public int Definition { get; init; } = -1;
-
     /// <summary>
     /// Separates consecutive instances of the same swing when interpolating local snapshots.
     /// </summary>
     internal int SwingSequence { get; init; }
+
+    /// <summary>
+    /// Whether the clip loops across <see cref="Length"/> (false for one-shot actions and combat techniques, which never wrap around their end).
+    /// </summary>
+    public bool Loops { get; init; } = true;
 }
 
 /// <summary>
@@ -138,6 +142,12 @@ public readonly record struct HudStatLine(string Label, float Value, float Base)
     /// A word the line shows in place of the number (an animal's age), null for a number.
     /// </summary>
     public string? Text { get; init; }
+
+    /// <summary>
+    /// The stat the line's number stands for, null for a word line: the Meitou inspector shows its trained level and effective change from it,
+    /// as the stats window does.
+    /// </summary>
+    public Meitou.Data.Gameplay.Bodies.StatsEnumerated? Stat { get; init; }
 }
 
 /// <summary>
@@ -165,9 +175,14 @@ public sealed record HudView(float Blood, float BloodCapacity, float Bleeding, f
     /// </summary>
     public float Fed { get; init; }
     /// <summary>
-    /// The race's <c>is robot</c>: the medical panel has no Hunger row.
+    /// The race's <c>is robot</c>: the medical panel shows Oil and skips the Hunger row unless <see cref="RaceHungerRate"/> is above 0.
     /// </summary>
     public bool Robot { get; init; }
+    /// <summary>
+    /// The race's <c>hunger rate</c> after modifiers (<see cref="Meitou.Data.Gameplay.Bodies.RaceData.HungerRate"/>): a robot race above 0 still
+    /// gets hungry and shows the Hunger row.
+    /// </summary>
+    public float RaceHungerRate { get; init; }
     /// <summary>
     /// The extended lines' tooltips; null when <see cref="Extended"/> is.
     /// </summary>
@@ -185,6 +200,15 @@ public sealed record HudView(float Blood, float BloodCapacity, float Bleeding, f
     /// The stats window's "Stats Affected" numbers by stat (<see cref="HudTips.StatsWindow"/>); stats without numbers are absent.
     /// </summary>
     public IReadOnlyDictionary<Meitou.Data.Gameplay.Bodies.StatsEnumerated, IReadOnlyList<StatReadout>>? StatReadouts { get; init; }
+    /// <summary>
+    /// The character's race display name (<see cref="Meitou.Data.Gameplay.Bodies.RaceData.Name"/>).
+    /// </summary>
+    public string? RaceName { get; init; }
+    /// <summary>
+    /// Effective skill values by stat number after gear, injury, hunger, encumbrance, weather and stance modifiers
+    /// (<see cref="HudTips.EffectiveSkills"/>); empty when unavailable.
+    /// </summary>
+    public IReadOnlyList<float> EffectiveSkills { get; init; } = [];
 }
 
 /// <summary>
@@ -311,9 +335,13 @@ public sealed record InventoryItemView(int Index, string Record, string Name, st
     /// </summary>
     public string Crafter { get; init; } = "";
     /// <summary>
-    /// The item's code-mod tag (<see cref="Items.ItemInstance.ModTag"/>; "" none), hydrated from shared definitions for remote shown text.
+    /// The item's shared code-mod mark (<see cref="Items.ItemInstance.ModTag"/>; "" none), hydrated from shared definitions for remote shown text.
     /// </summary>
     public string ModTag { get; init; } = "";
+    /// <summary>
+    /// The item's code-mod marks as stored (<see cref="Items.ItemInstance.Tags"/>; "" none), carried into the window's click tokens.
+    /// </summary>
+    public string Tags { get; init; } = "";
     /// <summary>
     /// Changing item payloads and remote click tokens carry this bounded identity; the recipient's shared table supplies display text.
     /// </summary>
@@ -372,6 +400,7 @@ public sealed record InventoryItemView(int Index, string Record, string Name, st
             Company = item.CompanyId,
             Crafter = item.Crafter,
             ModTag = item.ModTag,
+            Tags = item.Tags,
             Level = item.Level,
             Charges = item.Charges,
             MaxCharges = item.MaxCharges,
@@ -1173,6 +1202,15 @@ public sealed record WorldSnapshot(long Tick, IReadOnlyList<CharacterSnapshot> C
     /// </summary>
     public CharacterId ContainerOpener { get; init; } = CharacterId.None;
     /// <summary>
+    /// The open container's id or machine's site (<see cref="PlayerState.OpenContainer"/>), null while none is open: the host shows a machine's
+    /// window when the world opens it.
+    /// </summary>
+    public string? OpenContainer { get; init; }
+    /// <summary>
+    /// How many container or machine windows the world has opened (<see cref="PlayerState.ContainerOpenings"/>).
+    /// </summary>
+    public int ContainerOpenings { get; init; }
+    /// <summary>
     /// The item on the mouse (<see cref="PlayerState.Held"/>), null for none, and the serial of the last held-item command applied
     /// (<see cref="PlayerState.HeldSerial"/>).
     /// </summary>
@@ -1197,6 +1235,10 @@ public sealed record WorldSnapshot(long Tick, IReadOnlyList<CharacterSnapshot> C
     /// The runtime terrain height patches currently in force (<see cref="Ground.WorldTerrain.Patches"/>).
     /// </summary>
     public Meitou.Data.World.TerrainPatches TerrainPatches { get; init; } = Meitou.Data.World.TerrainPatches.Empty;
+    /// <summary>
+    /// The runtime paint, biome and area map patches currently in force (<see cref="Ground.WorldMaps.Patches"/>).
+    /// </summary>
+    public Meitou.Data.World.GroundMaps MapPatches { get; init; } = Meitou.Data.World.GroundMaps.Empty;
     /// <summary>
     /// Bumped when a building is added, completed, destroyed or removed (not on progress): the host diffs <see cref="Buildings"/> by id when it
     /// changes.
@@ -1252,6 +1294,12 @@ public sealed record WorldSnapshot(long Tick, IReadOnlyList<CharacterSnapshot> C
     /// The containers with an inventory (a building interior's chests and boxes), where they stand.
     /// </summary>
     public IReadOnlyList<Locks.ContainerSpot> Containers { get; init; } = [];
+    /// <summary>
+    /// The containers of <see cref="Containers"/> a take by the player's faction would steal from, by id (<see cref="Crime.CrimeSystem.TakeIsTheft"/>:
+    /// another faction's, not of a <c>not real</c> faction nor a camp, in a building someone of a faction not the player's lives in). Display
+    /// only.
+    /// </summary>
+    public IReadOnlySet<string> TheftContainers { get; init; } = EmptySet;
     /// <summary>
     /// Every bed fixture, for picking (<see cref="Locks.FixtureRegistry.BedSpots"/>).
     /// </summary>
@@ -1328,6 +1376,10 @@ public sealed record WorldSnapshot(long Tick, IReadOnlyList<CharacterSnapshot> C
     /// Bumped on every machine change (items, progress, status).
     /// </summary>
     public long MachinesVersion { get; init; }
+    /// <summary>
+    /// The sections of the mod containers the open mod windows show (<see cref="Items.ShowContainers"/>); empty while none is shown.
+    /// </summary>
+    public IReadOnlyList<Items.ContainerView> ContainerSections { get; init; } = [];
     /// <summary>
     /// The player's research: levels, queue, rate and what may be queued.
     /// </summary>

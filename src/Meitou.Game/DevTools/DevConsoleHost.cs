@@ -52,7 +52,7 @@ sealed class DevConsoleHost(GameHost host)
     }
 
     /// <summary>
-    /// The console that ran <c>explode</c> and waits for its result line (see <see cref="GameHost.WorldNews"/>).
+    /// The console that ran <c>explode</c> and waits for its result line (see <see cref="WorldNews.Pump"/>).
     /// </summary>
     internal DevConsole? ExplodeAsker;
 
@@ -801,7 +801,7 @@ sealed class DevConsoleHost(GameHost host)
         }
 
         Send(t => new DebugAnimalAge(targets, age) { Tick = t });
-        if (host.LocalSession.ApplyPausedCommandsNow()) host.WorldNews();
+        if (host.Session is Host.WorldSession local && local.ApplyPausedCommandsNow()) host.News.Pump();
         else con.Print("animalage: queued for the next simulation tick");
     }
 
@@ -1077,7 +1077,7 @@ sealed class DevConsoleHost(GameHost host)
         bool missing = args.Contains("--missing");
         foreach (var c in host.Session.CurrentSnapshot.Characters)
         {
-            string what = host.Gpu?.Characters is { } r ? r.DrawReport(host.DrawKey(c.Id)) : "no renderer";
+            string what = host.Gpu?.Characters is { } r ? r.DrawReport(host.Characters.DrawKey(c.Id)) : "no renderer";
             if (missing && what.StartsWith("live ") && !what.Contains("FAILED") && what.Contains("inFrustum=True") && what.Contains("partsShown=")
                 && !what.Contains("partsShown=0/") && what.Contains("badBones=0/"))
             {

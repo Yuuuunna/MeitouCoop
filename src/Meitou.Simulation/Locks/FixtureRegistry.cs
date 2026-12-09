@@ -486,7 +486,7 @@ public sealed partial class FixtureRegistry
     public void RegisterSite(World world, PopulationData data, int site)
     {
         if (site < 0 || site >= data.Sites.Count || !_sites.Add(site)) return;
-        int townFaction = site < data.SiteFactions.Count ? data.SiteFactions[site] : -1;
+        int townFaction = data.FactionOfSite(site);
         foreach (var b in data.Sites[site].Buildings) RegisterWithSight(world, data, site, b, townFaction);
         Bind(world);
         EmptyPurchased(world, site);
@@ -531,7 +531,7 @@ public sealed partial class FixtureRegistry
         _editing = true;
         try
         {
-            RegisterWithSight(world, data, site, b, site < data.SiteFactions.Count ? data.SiteFactions[site] : -1);
+            RegisterWithSight(world, data, site, b, data.FactionOfSite(site));
         }
         finally
         {
@@ -704,7 +704,7 @@ public sealed partial class FixtureRegistry
     }
 
     /// <summary>
-    /// Indexes the building's fixtures and drops the lists derived from them.
+    /// Indexes the building's fixtures and drops the lists derived from them (<see cref="DropDerivedLists"/>).
     /// </summary>
     void IndexBuilding(string building, List<Fixture> list)
     {
@@ -716,14 +716,7 @@ public sealed partial class FixtureRegistry
             _byId[f.Id] = f;
         }
 
-        _containerSpots = null;
-        _doorPicks = null;
-        _doorsByBuilding = null;
-        _bedSpots = null;
-        _bedList = null;
-        _cageList = null;
-        _doorList = null;
-        _dummySpots = null;
+        DropDerivedLists();
     }
 
     /// <summary>
@@ -827,27 +820,26 @@ public sealed partial class FixtureRegistry
         }
 
         if (bed is { } b) list.Add(BedOf(data.Db, site.Id, record, -1, site.Owner, site.Position, site.Rotation, b));
-        _byBuilding[site.Id] = list;
-        _buildings.Add(site.Id);
-        foreach (var f in list)
-        {
-            _all.Add(f);
-            _byId[f.Id] = f;
-        }
-
-        _containerSpots = null;
-        _doorPicks = null;
-        _doorsByBuilding = null;
-        _bedSpots = null;
-        _bedList = null;
-        _cageList = null;
-        _doorList = null;
-        _dummySpots = null;
+        IndexBuilding(site.Id, list);
         if (Saved?.GetValueOrDefault(BuildingKey.Of(site.Zone, site.Id)) is { } state)
             Restore(StateKeys.Of(state), site.Id, list, level: false);
 
         SyncDoors(site.Id);
         if (bed is not null) Bind(world);
+    }
+
+    /// <summary>
+    /// Updates the position and rotation of every fixture belonging to a moved player building or furniture piece (<see cref="Construction.MoveBuilding"/>).
+    /// </summary>
+    internal void RelocateBuilding(string building, Vector3 position, Quaternion rotation)
+    {
+        if (!_byBuilding.TryGetValue(building, out var list) || list.Count == 0) return;
+
+        float yaw = TownBuildings.YawOf(rotation);
+        Quaternion? whole = Whole(rotation);
+        foreach (var f in list) f.MoveTo(position, yaw, whole);
+
+        SyncDoors(building);
     }
 
     /// <summary>
@@ -876,16 +868,7 @@ public sealed partial class FixtureRegistry
             f.Nest = site < 0;
             f.Wild = wild;
         }
-        _byBuilding[piece.Id] = list;
-        _buildings.Add(piece.Id);
-        foreach (var f in list)
-        {
-            _all.Add(f);
-            _byId[f.Id] = f;
-        }
-
-        _containerSpots = null;
-        _cageList = null;
+        IndexBuilding(piece.Id, list);
         Bind(world);
     }
 
@@ -942,10 +925,26 @@ public sealed partial class FixtureRegistry
 
     /// <summary>
     /// A BUILDING's bed data when one of its functionalities is a bed (<c>function</c> 6 BF_BED or 25 BF_SKELETON_BED): the function, the
-    /// functionality's <c>animation</c> (the clip it is lain in) and the sum of its construction materials
-    /// (<see cref="Meitou.Data.Gameplay.Construction.BuildingBuildData.Target"/>). Null for anything else.
+    /// functionality's <c>animation</c> (the clip it is lain in), the sum of its construction materials
+    /// (<see cref="Meitou.Data.Gameplay.Construction.BuildingBuildData.Target"/>) and its use nodes; a bed with none also carries the nodes
+    /// <see cref="BedNodeDonors"/> would lend it (<see cref="BedData.LentNodes"/>). Null for anything else.
     /// </summary>
     public static BedData? BedDataOf(GameDatabase db, GameRecord building)
+    {
+        if (BedFunctionOf(db, building) is not { } f) return null;
+
+        var nodes = UseNodes(db, building);
+        return new BedData(f.GetInt("function"), BedClip(db, f), Data.Gameplay.Construction.BuildingBuildData.From(building).Target, nodes)
+        {
+            Operators = BedOperators(building, f),
+            LentNodes = nodes is null ? BedNodeDonors.For(db, building) : null,
+        };
+    }
+
+    /// <summary>
+    /// The first bed functionality (<c>function</c> 6 BF_BED or 25 BF_SKELETON_BED) the BUILDING lists, null when it has none.
+    /// </summary>
+    internal static GameRecord? BedFunctionOf(GameDatabase db, GameRecord building)
     {
         foreach (var list in building.ReferenceLists)
         {
@@ -953,19 +952,18 @@ public sealed partial class FixtureRegistry
             {
                 if (db.Find(r.TargetStringId) is { Type: FcsRecordType.BuildingFunctionality } f && f.GetInt("function") is TownBuildings.BedFunction
                         or TownBuildings.SkeletonBedFunction)
-                {
-                    return new BedData(f.GetInt("function"),
-                            f.GetReferences("animation").Select(a => db.Find(a.TargetStringId)?.Name).FirstOrDefault(n => n is not null),
-                        Data.Gameplay.Construction.BuildingBuildData.From(building).Target, UseNodes(db, building))
-                    {
-                        Operators = BedOperators(building, f),
-                    };
-                }
+                    return f;
             }
         }
 
         return null;
     }
+
+    /// <summary>
+    /// The name of the first <c>animation</c> a bed functionality lists: the clip its sleeper lies in.
+    /// </summary>
+    internal static string? BedClip(GameDatabase db, GameRecord functionality) =>
+        functionality.GetReferences("animation").Select(a => db.Find(a.TargetStringId)?.BaseName).FirstOrDefault(n => n is not null);
 
     /// <summary>
     /// A bed's raw <c>max operators</c> (the exe's <c>+0x3ac</c>, as for machines, <c>FUN_1402a3750</c>): the BUILDING's unless below 0, then its bed
@@ -982,24 +980,45 @@ public sealed partial class FixtureRegistry
     /// A BUILDING's NODE_USE instances (<see cref="UseNode"/>) in instance id order, placed by the building's <c>scale</c> as its parts are; null with
     /// none (a bed with none is lain in at its position marker, <see cref="Fixture.Marker"/>).
     /// </summary>
-    internal static UseNode[]? UseNodes(GameDatabase db, GameRecord building)
+    internal static UseNode[]? UseNodes(GameDatabase db, GameRecord building) => Scaled(UnscaledUseNodes(db, building), ScaleOf(building));
+
+    /// <summary>
+    /// A BUILDING's NODE_USE instances in instance id order, as the record holds them (before its <c>scale</c>); null with none.
+    /// </summary>
+    internal static UseNode[]? UnscaledUseNodes(GameDatabase db, GameRecord building)
     {
-        float scale = building.GetFloat("scale", 1) is > 0 and var s ? s : 1;
         UseNode[] nodes = [.. building.Instances.Values.Where(i => !i.IsCleared && db.Find(i.Target) is { } n && n.GetBool("is node")
                 && n.GetInt("node type") == UseNodeType)
             .OrderBy(i => i.Id, StringComparer.Ordinal)
-            .Select(i => new UseNode(i.Position * scale, TownBuildings.YawOf(i.Rotation) - MathF.PI / 2))];
+            .Select(i => new UseNode(i.Position, TownBuildings.YawOf(i.Rotation) - MathF.PI / 2))];
         return nodes.Length > 0 ? nodes : null;
     }
+
+    /// <summary>
+    /// A BUILDING's <c>scale</c> (1 when it has none or it is not positive), which places its parts and use nodes.
+    /// </summary>
+    internal static float ScaleOf(GameRecord building) => building.GetFloat("scale", 1) is > 0 and var s ? s : 1;
+
+    /// <summary>
+    /// <paramref name="nodes"/> placed by <paramref name="scale"/>; null stays null.
+    /// </summary>
+    internal static UseNode[]? Scaled(UseNode[]? nodes, float scale) =>
+        nodes is null ? null : [.. nodes.Select(n => n with { At = n.At * scale })];
 
     /// <summary>
     /// Where a sleeper is put in a bed and the way it faces (<c>Building::getPositionMarker</c> / <c>getDirectionMarkerQuat</c>, docs/game/locks.md
     /// "Beds"): the use node nearest <paramref name="from"/>, facing its way (a lone node is the position marker the original reads with fewer than
     /// 2: Forgotten Buildings' one-node "Bed with Pillow", #718), else the bed's position marker (its origin without a flagged part) facing the bed's way.
     /// </summary>
-    public static (Vector3 At, float Yaw) LieSpot(Fixture bed, Vector3 from, double now = 0)
+    public static (Vector3 At, float Yaw) LieSpot(Fixture bed, Vector3 from, double now = 0) => LieSpot(bed, from, now, borrowNodes: false);
+
+    /// <summary>
+    /// <see cref="LieSpot(Fixture, Vector3, double)"/> where a bed with no use nodes of its own may lie its sleeper at the ones
+    /// <see cref="BedNodeDonors"/> lends it when <paramref name="borrowNodes"/> (<see cref="World.BedNodeFix"/>, Meitou; off: the original's rule).
+    /// </summary>
+    public static (Vector3 At, float Yaw) LieSpot(Fixture bed, Vector3 from, double now, bool borrowNodes)
     {
-        if (bed.Bed.Nodes is not { Length: > 0 } nodes) return (bed.Marker ?? bed.Position, bed.Yaw);
+        if (bed.Bed.NodesFor(borrowNodes) is not { Length: > 0 } nodes) return (bed.Marker ?? bed.Position, bed.Yaw);
 
         Func<int, bool>? skip = bed.BadNodes is { Count: > 0 } ? i => IsBad(bed, i, now) : null;
         return Nearest(bed, nodes, from, skip)!.Value;
@@ -1022,7 +1041,7 @@ public sealed partial class FixtureRegistry
     /// </summary>
     public static void MarkBadNode(World world, Fixture bed, Vector3 at)
     {
-        if (bed.Bed.Nodes is not { Length: >= 2 } nodes) return;
+        if (bed.Bed.NodesFor(world.Fixtures.BorrowBedNodes) is not { Length: >= 2 } nodes) return;
         var turn = NodeTurn(bed);
         int best = -1;
         float bestD = BadNodeReach * BadNodeReach;
@@ -1053,7 +1072,7 @@ public sealed partial class FixtureRegistry
     public Vector3? PositionMarker(string fixtureId, Vector3 from, double now = 0)
     {
         if (Find(fixtureId) is not { } f) return null;
-        if (f.Kind == FixtureKind.Bed) return LieSpot(f, from, now).At;
+        if (f.Kind == FixtureKind.Bed) return LieSpot(f, from, now, BorrowBedNodes).At;
         return Nearest(f, f.UseNodes, from)?.At ?? f.Marker ?? f.Position;
     }
 
@@ -1080,6 +1099,28 @@ public sealed partial class FixtureRegistry
         }
 
         return best ?? PositionMarker(fixtureId, from, now);
+    }
+
+    /// <summary>
+    /// The use node of a fixture's record (<see cref="UseNodes"/>, loaded only for cages, so read here from the record) nearest
+    /// <paramref name="from"/> (squared 3D distance) that <paramref name="stand"/> turns into a standing point; that point, null when none does.
+    /// </summary>
+    internal static Vector3? NodeNear(GameDatabase db, Fixture f, Vector3 from, Func<Vector3, Vector3?> stand)
+    {
+        if (db.Find(f.RecordId) is not { } record || UseNodes(db, record) is not { } nodes) return null;
+
+        var turn = NodeTurn(f);
+        Vector3? best = null;
+        float bestD = float.MaxValue;
+        foreach (var node in nodes)
+        {
+            var at = f.Position + Vector3.Transform(node.At, turn);
+            float d = Vector3.DistanceSquared(at, from);
+            if (d >= bestD || stand(at) is not { } spot) continue;
+            (best, bestD) = (spot, d);
+        }
+
+        return best;
     }
 
     /// <summary>
@@ -1113,6 +1154,23 @@ public sealed partial class FixtureRegistry
     }
 
     /// <summary>
+    /// Drops every list built from the fixtures and properties, each built again on its next read. Every step that adds, removes or re-owns
+    /// fixtures calls it, so none can leave one list stale (a stale door list once drew new doors shut while people walked through them).
+    /// </summary>
+    void DropDerivedLists()
+    {
+        _ownedProperties = null;
+        _containerSpots = null;
+        _doorPicks = null;
+        _doorsByBuilding = null;
+        _bedSpots = null;
+        _bedList = null;
+        _cageList = null;
+        _doorList = null;
+        _dummySpots = null;
+    }
+
+    /// <summary>
     /// Forgets a building's fixtures (a player building dismantled); its doors are opened in the navmesh.
     /// </summary>
     public void Unregister(string buildingInstance)
@@ -1126,14 +1184,7 @@ public sealed partial class FixtureRegistry
             _byId.Remove(f.Id);
         }
 
-        _containerSpots = null;
-        _doorPicks = null;
-        _doorsByBuilding = null;
-        _bedSpots = null;
-        _bedList = null;
-        _cageList = null;
-        _doorList = null;
-        _dummySpots = null;
+        DropDerivedLists();
         _initialApplied.Remove(buildingInstance);
         _doors?.SetDoorsBlocked(buildingInstance, false);
     }
@@ -1153,7 +1204,7 @@ public sealed partial class FixtureRegistry
     /// The name of the first animation the functionality's <paramref name="list"/> names (null: none).
     /// </summary>
     static string? FirstClip(GameDatabase db, GameRecord functionality, string list) =>
-        functionality.GetReferences(list) is [var first, ..] ? db.Find(first.TargetStringId)?.Name : null;
+        functionality.GetReferences(list) is [var first, ..] ? db.Find(first.TargetStringId)?.BaseName : null;
 
     /// <summary>
     /// A fixture of a record: its kind, place, owner, lock and storage as the record and its functionality say.
@@ -1259,7 +1310,7 @@ public sealed partial class FixtureRegistry
             // and a fade from that one (held while a load stays paused) twisted the body across the mattress.
             if (c.InSomething == HeldState.Bed)
             {
-                var (at, yaw) = LieSpot(f, next[s].Position, world.GameHours);
+                var (at, yaw) = LieSpot(f, next[s].Position, world.GameHours, BorrowBedNodes);
                 table.Place(s, at, yaw, CharacterTask.Sleep);
                 c.OperateClip = f.Bed.Clip;
                 if (c.Animation is { } shown) shown.Count = 0;
@@ -1670,6 +1721,12 @@ public sealed partial class FixtureRegistry
     public const float InsideWallsBedFactor = 4;
 
     /// <summary>
+    /// Whether a bed with no use nodes of its own lies its sleeper at the ones <see cref="BedNodeDonors"/> lends it (<see cref="World.BedNodeFix"/>,
+    /// Meitou, on by default); off, such a bed is lain in at its position marker, as the game does (docs/game/locks.md "Beds").
+    /// </summary>
+    public bool BorrowBedNodes { get; set; } = true;
+
+    /// <summary>
     /// Raised (serially) by every <see cref="Imprison"/> once the captive is held and its sentence set: where a captive's bounty is claimed
     /// (economy.md 11.4).
     /// </summary>
@@ -1924,8 +1981,9 @@ public sealed partial class FixtureRegistry
     /// <summary>
     /// <see cref="FindBed"/> for a carrier: a character that is not the player's and whose squad has no town takes only beds of its own faction or
     /// an ally's within <see cref="BedSearchRange"/> (<see cref="OutOfTownlessReach"/>, the limit of the AI's sleep search,
-    /// <c>AiSystem.SpareBed</c>), and never one of the player's (engine choice: a roaming squad does not fill the player's beds with its wounded).
-    /// Any other character searches as <see cref="FindBed"/> does (a squad with a town keeps to its town's beds, which no player bed is).
+    /// <c>AiSystem.SpareBed</c>), and never one of the player's (engine choice: a roaming squad does not fill the player's beds with its wounded);
+    /// both are the search's refusals, which a bed filter (<see cref="IBedFilter"/>) may admit. Any other character searches as
+    /// <see cref="FindBed"/> does (a squad with a town keeps to its town's beds, which no player bed is).
     /// </summary>
     public Fixture? FindBedInReach(World world, int slot, FactionRelations relations, Func<Fixture, bool>? skip = null)
     {
@@ -1934,8 +1992,7 @@ public sealed partial class FixtureRegistry
 
         var p = world.Characters.Next[slot].Position;
         var at = new Vector2(p.X, p.Z);
-        return FindBed(world, slot, relations,
-            f => skip?.Invoke(f) == true || world.IsPlayerFaction(f.Owner) || OutOfTownlessReach(at, c.Faction, relations, f));
+        return FindBed(world, slot, relations, skip, f => world.IsPlayerFaction(f.Owner) || OutOfTownlessReach(at, c.Faction, relations, f));
     }
 
     /// <summary>
@@ -2057,19 +2114,21 @@ public sealed partial class FixtureRegistry
         SetSentence(world, c, cage, prisonTime);
 
         // FUN_140330600 assigns the cage's owner handle as well as slave state 1. The resident squad stands in for that handle here.
-        if (TakesSlave(c, cage)) Enslave(world, c, cage.Owner, CageMaster(world, cage));
+        int master = CageMaster(world, cage);
+        if (TakesSlave(c, cage, master)) Enslave(world, c, cage.Owner, master);
 
         NoteCaging(world, prisoner, cage, carrier);
         return true;
     }
 
     /// <summary>
-    /// Whether caging <paramref name="c"/> makes it the cage owner's slave (<c>FUN_140330600</c>, <b>Observed</b>): it has an owner already, the
-    /// cage has one, and the cage's building (its parent, <c>+0xc4</c>) is no police station. A slaver's captive or an ex-slave jailed there keeps
-    /// its owner and state.
+    /// Whether caging <paramref name="c"/> makes it the cage owner's slave (<c>FUN_140330600</c>, <b>Verified</b>, docs/game/locks.md "Cages and
+    /// beds"): it has an owner already, the cage's building has residents (<paramref name="master"/>, <see cref="CageMaster"/>: the original's
+    /// <c>residents</c> hand must name a character or squad that resolves) and that building (<c>+0xc4</c>) is no police station. A slaver's captive
+    /// or an ex-slave jailed there keeps its owner and state, and so does one in a cage no squad lives at: a fog nest's Prisoner Pole (#2097).
     /// </summary>
-    bool TakesSlave(CharacterCold c, Fixture cage) =>
-        c.SlaveOwner >= 0 && cage.Owner >= 0 && RecordOf(cage.Building)?.Designation != PoliceDesignation;
+    bool TakesSlave(CharacterCold c, Fixture cage, int master) =>
+        c.SlaveOwner >= 0 && cage.Owner >= 0 && master >= 0 && RecordOf(cage.Building)?.Designation != PoliceDesignation;
 
     /// <summary>
     /// A caged character's sentence from the captor faction's booked bounty, or no sentence when it has none.
@@ -2105,7 +2164,8 @@ public sealed partial class FixtureRegistry
     }
 
     /// <summary>
-    /// The resident squad that owns a cage's building; -1 when its owner has no loaded squad (the existing slave master is kept).
+    /// The resident squad that owns a cage's building; -1 when its owner has no squad living there (caging then changes no owner,
+    /// <see cref="TakesSlave"/>).
     /// </summary>
     static int CageMaster(World world, Fixture cage)
     {
@@ -2203,7 +2263,7 @@ public sealed partial class FixtureRegistry
 
         c.BedUsedHours = world.GameHours;   // Task_UseBed's update stamps the status clock (+0xc0)
         ref var n = ref table.Next[s];
-        var (at, yaw) = LieSpot(f, n.Position, world.GameHours);
+        var (at, yaw) = LieSpot(f, n.Position, world.GameHours, world.Fixtures.BorrowBedNodes);
         if (n.Position == at && n.Yaw == yaw) return;
         (byte task, var time) = (n.Task, n.TaskTime);
         table.Place(s, at, yaw);
@@ -2392,7 +2452,7 @@ public sealed partial class FixtureRegistry
         c.InSomething = HeldState.Bed;
         c.InWhat = bed.Id;
         TaskStart.Stand(table, s);
-        var (at, yaw) = LieSpot(bed, table.Next[s].Position, world.GameHours);
+        var (at, yaw) = LieSpot(bed, table.Next[s].Position, world.GameHours, BorrowBedNodes);
         Hold(table, s, c, at, yaw);
         TaskStart.Step(table, s, CharacterTask.Sleep);
         table.Next[s].Velocity = Vector3.Zero;
@@ -2513,6 +2573,7 @@ public sealed partial class FixtureRegistry
         // FUN_14035aa20): its job names the new one.
         if (handed)
         {
+            c.SlaveOwnerCharacter = CharacterId.None;
             Kidnap.ObedientSlave.Reset(world, c);
             c.Save?.DropSlaver();   // the save's owner character is not its owner any more
         }
@@ -2528,6 +2589,27 @@ public sealed partial class FixtureRegistry
         if (c.Role == (int)Factions.SquadRole.Slave) c.Role = (int)Factions.SquadRole.Squad1;
         SetSlave(world, c, 0, -1);
     }
+
+    /// <summary>
+    /// Makes <paramref name="owner"/> the character owning <paramref name="slave"/> (a slave or escaped slave; the original's owner handle names a
+    /// character, docs/modding.md "Slave owners"): the far-escape rule measures to it, its going down frees the slave when no member of the master
+    /// squad stands, and the Obedient Slave job names it. <see cref="CharacterId.None"/>, or a character that is not alive, gives the stand-in back
+    /// (the master squad's leader). Nothing for a free character. Serial phases or between ticks.
+    /// </summary>
+    public static void SetSlaveOwner(World world, CharacterCold slave, CharacterId owner)
+    {
+        if (slave.SlaveState == 0) return;
+
+        slave.SlaveOwnerCharacter = world.Characters.IsAlive(owner) ? owner : CharacterId.None;
+        slave.Save?.DropSlaver();   // the save's owner character is not its owner any more
+        Kidnap.ObedientSlave.Retarget(world, slave);
+    }
+
+    /// <summary>
+    /// The character owning <paramref name="slave"/> (<see cref="SetSlaveOwner"/>, else the master squad's leader); <see cref="CharacterId.None"/> when
+    /// neither is known or alive.
+    /// </summary>
+    public static CharacterId SlaveOwnerOf(World world, CharacterCold slave) => Kidnap.ObedientSlave.OwnerOf(world, slave) ?? CharacterId.None;
 
     /// <summary>
     /// <c>DA_TAG_ESCAPED_SLAVE</c> (25): the character becomes an escaped slave (state 2), keeping its owner (<c>FUN_140680560</c>).
@@ -2564,14 +2646,14 @@ public sealed partial class FixtureRegistry
     static void SetSlave(World world, CharacterCold c, byte state, int owner)
     {
         byte before = c.SlaveState;
-        if (c.SlaveState == 0 && state == 1 && (c.IsPlayer || world.IsPlayerFaction(c.Faction)))
+        if (c.SlaveState == 0 && state == 1 && (c.IsPlayer || world.Player.Includes(c)))
             world.PostCharacter(c, Loc.Tr("{1} has been enslaved", world.ShownName(c, ShownPlace.Notice)));
 
         if (state == 2) c.RecentlyWanted = CrimeSystem.RecentlyWantedSeconds;
         if (state > 1 && before != state) c.SlaveSince = world.GameHours;
         c.SlaveState = state;
         c.SlaveOwner = state == 0 ? -1 : owner;
-        if (state == 0) c.SlaveMaster = -1;
+        if (state == 0) (c.SlaveMaster, c.SlaveOwnerCharacter) = (-1, CharacterId.None);
         if (state == 0 && before != 0) c.Save?.DropSlaver();
 
         // The state setter then fixes the orders object of one that changed (FUN_14032e0d0): a slave gets job 187 Obedient Slave, one that stops
@@ -2591,15 +2673,20 @@ public sealed partial class FixtureRegistry
     {
         if (c.SlaveState <= 1) return;
         double elapsed = world.GameHours - c.SlaveSince;
-        if (elapsed < 0) (c.SlaveState, c.SlaveOwner, c.SlaveMaster) = (0, -1, -1);
+        if (elapsed < 0) Unowned(c);
         else if (c.SlaveState == 3 && elapsed / 24 > 4)
         {
-            (c.SlaveState, c.SlaveOwner, c.SlaveMaster) = (0, -1, -1);
+            Unowned(c);
             c.Shaved = false;   // CharacterHuman::shaveHead(false)
             world.SystemOf<Kidnap.CaptiveSystem>()?.MatchShave(c);
         }
         else if (c.SlaveState == 2 && elapsed > 12) (c.SlaveState, c.SlaveSince) = (3, world.GameHours);
     }
+
+    /// <summary>
+    /// A character lying low is free: no slave state, owner faction, master squad or owner character.
+    /// </summary>
+    static void Unowned(CharacterCold c) => (c.SlaveState, c.SlaveOwner, c.SlaveMaster, c.SlaveOwnerCharacter) = (0, -1, -1, CharacterId.None);
 
     /// <summary>
     /// The whole game hours an escaped slave or ex-slave has left to lie low (<c>FUN_140598b10</c>, <b>Verified</b> by decompile, constants read
@@ -2664,8 +2751,8 @@ public sealed partial class FixtureRegistry
     /// <c>wants lock</c>, <c>lock lvl</c>, <c>locked</c>, <c>hardness</c>, and the gate code set to -1 (<c>gatecode</c> is written, not read). Interior fixtures (whose save ids are not mapped) keep
     /// their rolls but count as restored, apart from Meitou's own <c>meitou lock</c> key (see <see cref="InteriorKey"/>); a container's contents come
     /// from Meitou's <c>meitou container</c> key, else from the original's entry of it (<see cref="ReadOriginalContents"/>). A <paramref name="level"/>
-    /// state (the level data's, for a building no save has) marks restored only the doors it has a <c>state</c> for, so the squad's <c>initial door
-    /// state</c> still applies to the rest.
+    /// state (the level data's, for a building no save has) marks restored only a gate's door it has a <c>state</c> for
+    /// (<see cref="KeepsLevelDoorState"/>), so the squad's <c>initial door state</c> still applies to every other door.
     /// </summary>
     void Restore(StateKeys state, string building, List<Fixture> list, bool level)
     {
@@ -2678,7 +2765,7 @@ public sealed partial class FixtureRegistry
                 continue;
             }
 
-            f.Restored = !level || f.Kind == FixtureKind.Door && state.Ints.ContainsKey("state" + f.DoorIndex.ToString(CultureInfo.InvariantCulture));
+            f.Restored = !level || KeepsLevelDoorState(f, state);
             if (f.Contents is { } grid && Items is { } factory && ContainerSave.KeyOf(f, building) is { } contentsKey)
             {
                 if (state.Strings.TryGetValue(contentsKey, out var saved)) ContainerSave.Read(saved, grid, factory, FactionIndexOf);
@@ -2707,6 +2794,15 @@ public sealed partial class FixtureRegistry
             }
         }
     }
+
+    /// <summary>
+    /// Whether a door keeps the level data's state against the squad's <c>initial door state</c>: a gate door that has a <c>state</c> key. A house door
+    /// does not: the original's new game applies the template's initial state after the building's own (<c>FUN_140553210</c>, docs/game/locks.md
+    /// "Initial door state"), so the Settled Nomads' huts, level-locked, stand closed and unlocked in a save the original wrote (<b>Observed</b>).
+    /// A gate keeps its level state as before (the original's saves cannot tell: its guards open it either way).
+    /// </summary>
+    static bool KeepsLevelDoorState(Fixture f, StateKeys state) =>
+        f is { Kind: FixtureKind.Door, IsGate: true } && state.Ints.ContainsKey("state" + f.DoorIndex.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>
     /// A saved door's own construction progress, <c>construction progress&lt;i&gt;</c> in material units (the door's Building writer runs with the

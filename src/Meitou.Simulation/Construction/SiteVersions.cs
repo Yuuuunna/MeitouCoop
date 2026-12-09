@@ -52,4 +52,15 @@ internal sealed class SiteVersions
         stamp.State = state;
         return stamp.Revision = _revision = checked(_revision + 1);
     }
+
+    /// <summary>
+    /// Advances the site's authoritative revision after an explicit relocation (<see cref="MoveBuilding"/>).
+    /// </summary>
+    public void Touch(BuildSite site)
+    {
+        var stamp = _stamps.GetOrCreateValue(site);
+        stamp.State = new State(site.Owner, site.Record, site.Complete, site.Destroyed, site.Upgrading, site.Paused, site.Public,
+            site.Parent, site.WallParent, site.CustomName);
+        stamp.Revision = _revision = checked(_revision + 1);
+    }
 }

@@ -58,6 +58,14 @@ public sealed class SavedMember
     /// </summary>
     public MedicalState? Medical { get; set; }
     /// <summary>
+    /// Whether the member is dead, using its saved record until a medical state has been built.
+    /// </summary>
+    internal bool IsDead => Dead || (Medical?.Dead ?? Source.Medical?.Bools.GetValueOrDefault("dead") == true);
+    /// <summary>
+    /// Whether the member is knocked out, using its saved record until a medical state has been built.
+    /// </summary>
+    internal bool Unconscious => Medical?.Unconscious ?? Source.Medical?.Bools.GetValueOrDefault("unconcious") == true;
+    /// <summary>
     /// Its inventory when its platoon left the world (null: the save's).
     /// </summary>
     public Inventory? Inventory { get; set; }
@@ -691,9 +699,10 @@ internal static class SavedCharacters
     }
 
     /// <summary>
-    /// The race of a saved character: its appearance's race, else its record's (cached by id); null when it has none.
+    /// The race of a saved character: its appearance's race, else its record's (cached by id); null when it has none. The one place a saved
+    /// character's race is chosen: never read the record's race list for one directly.
     /// </summary>
-    static RaceData? RaceOf(SaveCharacter sc, GameRecord record, GameDatabase db, Dictionary<string, RaceData?> cache)
+    internal static RaceData? RaceOf(SaveCharacter sc, GameRecord record, GameDatabase db, Dictionary<string, RaceData?> cache)
     {
         string? id = sc.Appearance is { } a && a.References.TryGetValue("race", out var list) && list.Count > 0 ? list[0].TargetStringId : null;
         id ??= CharacterAssembly.RaceId(record);

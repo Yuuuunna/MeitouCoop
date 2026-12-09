@@ -1,0 +1,424 @@
+using System.Collections.Concurrent;
+using Meitou.Data;
+using Meitou.Data.Fcs;
+using Meitou.Data.Gameplay.Bodies;
+using Meitou.Data.Gameplay.Construction;
+using Meitou.Data.Gameplay.Economy;
+using Meitou.Game.Ui;
+using Meitou.Simulation.Construction;
+using Meitou.Simulation.Items;
+using Meitou.Simulation.Trading;
+
+namespace Meitou.Game.Host;
+
+/// <summary>
+/// Wires the callbacks <see cref="PlayerInterface"/> asks the host for: saves, info panel, factions, buildings, world map, items, tooltips and the
+/// character editor. Shared by the Vulkan and Metal loops so both expose the same interaction layer.
+/// </summary>
+sealed class PlayerInterfaceServices(GameHost host)
+{
+    /// <summary>
+    /// Connects the host's data and UI callbacks to <paramref name="ui"/>.
+    /// </summary>
+    internal void Configure(PlayerInterface ui)
+    {
+        host.Modding.ConnectModUi(ui);
+        ConnectSaves(ui);
+        ConnectInfoPanel(ui);
+        ui.InventoryWindows.SplitStacks = host.Config.SplitStacks;
+
+        // The region (BIOME_GROUP) under a point, for the biome banner.
+        ui.BiomeBanner.RegionAt = (x, z) => host.ActiveWeather?.World.RegionAt(x, z).Def is { } def ? (def.StringId, def.Name) : null;
+        ui.Build.BuildHost = host.BuildingSync.MakeBuildServices();
+        ui.SquadWindows.SquadLimits = () => host.PopData?.Bodies;
+        ui.Furniture.Rocks = () => host.PopData?.ResourceNodes;
+
+        ConnectFactions(ui);
+        ConnectBuildings(ui);
+        ConnectWorldMap(ui);
+        ConnectItems(ui);
+        host.CharacterEditor.ConfigureEditor(ui);
+    }
+
+    /// <summary>
+    /// A faction's name: the player's own as they renamed it, else the data's.
+    /// </summary>
+    internal string? FactionNameOf(int faction) =>
+        host.Session.DescribeFaction(faction)?.Name is { Length: > 0 } name ? name
+            : host.PopData is { } d && faction >= 0 && faction < d.Factions.Count ? d.Factions[faction].Name : null;
+
+    /// <summary>
+    /// The save windows' services: the Load button fix, the Hide Kenshi saves tick (kept in the config), the save in use, deleting saves and
+    /// managing playthrough folders.
+    /// </summary>
+    void ConnectSaves(PlayerInterface ui)
+    {
+        ui.Frontend.FixLoadButton = host.Config.FixLoadButton;
+        ui.Frontend.HideKenshiSaves = host.Config.HideKenshiSaves;
+        ui.Frontend.HideKenshiSavesChanged = KeepHideKenshiSaves;
+        ui.Frontend.SaveInUse = SaveInUse;
+        ui.Frontend.DeleteSave = DeleteSave;
+        ui.Frontend.SaveRoot = Simulation.Saving.QuickSave.DefaultRoot;
+        ui.Frontend.CreateSaveFolder = CreateSaveFolder;
+        ui.Frontend.DeleteSaveFolder = DeleteSaveFolder;
+        ui.Frontend.RenameSaveFolder = RenameSaveFolder;
+        ui.Frontend.MoveSaveToFolder = MoveSaveToFolder;
+    }
+
+    /// <summary>
+    /// The information panel opens as it was last left while the fix keeps it (<see cref="UserConfig.KeepInfoPanel"/>); each press is kept.
+    /// </summary>
+    void ConnectInfoPanel(PlayerInterface ui)
+    {
+        ui.InfoExpanded = host.Config.KeepInfoPanel && host.Config.InfoPanelExtended;
+        ui.InfoExpandedChanged = KeepInfoPanelState;
+    }
+
+    /// <summary>
+    /// Writes the information panel's state to the config at once, so a quit or crash keeps it.
+    /// </summary>
+    void KeepInfoPanelState(bool extended)
+    {
+        host.Config.InfoPanelExtended = extended;
+        host.Config.Save();
+    }
+
+    /// <summary>
+    /// Writes the load window's Hide Kenshi saves tick to the config at once, so a closed window or crash keeps it.
+    /// </summary>
+    void KeepHideKenshiSaves(bool hide)
+    {
+        host.Config.HideKenshiSaves = hide;
+        host.Config.Save();
+    }
+
+    /// <summary>
+    /// The save folder is the one the running world was loaded from or last saved to.
+    /// </summary>
+    bool SaveInUse(string folder)
+    {
+        if (!host.Session.CanSaveWorld || !host.Session.HasPlayer || host.Saves.SaveInUse is not { } used) return false;
+
+        return string.Equals(Path.GetFullPath(used), Path.GetFullPath(folder), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Deletes a save folder; returns the message to show when that failed, else null.
+    /// </summary>
+    static string? DeleteSave(string folder)
+    {
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return "Failed to delete save: " + e.Message;
+        }
+    }
+
+    /// <summary>
+    /// Creates a playthrough folder under Meitou's writable save root; returns an error message on failure, else null.
+    /// </summary>
+    static string? CreateSaveFolder(string relativeGroup)
+    {
+        try
+        {
+            string target = Data.Save.SaveCatalog.GroupFolder(Simulation.Saving.QuickSave.DefaultRoot, relativeGroup);
+            if (Directory.Exists(target)) return "A folder with that name already exists.";
+
+            Directory.CreateDirectory(target);
+            return null;
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return e.Message;
+        }
+    }
+
+    /// <summary>
+    /// Deletes a playthrough folder under Meitou's writable save root (refusing if any save inside is currently in use); returns an error message
+    /// on failure, else null.
+    /// </summary>
+    string? DeleteSaveFolder(string relativeGroup)
+    {
+        try
+        {
+            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Simulation.Saving.QuickSave.DefaultRoot));
+            string target = Path.TrimEndingDirectorySeparator(Data.Save.SaveCatalog.GroupFolder(root, relativeGroup));
+            if (string.Equals(target, root, StringComparison.OrdinalIgnoreCase)) return "Cannot delete the main save folder.";
+
+            if (host.Session.CanSaveWorld && host.Session.HasPlayer && host.Saves.SaveInUse is { } used)
+            {
+                string usedFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(used));
+                if (string.Equals(usedFull, target, StringComparison.OrdinalIgnoreCase)
+                    || usedFull.StartsWith(target + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                {
+                    return "This folder contains the save currently in use and cannot be deleted.";
+                }
+            }
+
+            if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
+            return null;
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return "Failed to delete folder: " + e.Message;
+        }
+    }
+
+    /// <summary>
+    /// Renames a playthrough folder under Meitou's writable save root (refusing if any save inside is in use or the destination already exists),
+    /// updating <see cref="UserConfig.ContinueSave"/> if it pointed inside the renamed folder. Returns an error message on failure, else null.
+    /// </summary>
+    string? RenameSaveFolder(string relativeGroup, string newLeafName)
+    {
+        try
+        {
+            string validated = Data.Save.SaveCatalog.ValidateName(newLeafName.Trim());
+            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Simulation.Saving.QuickSave.DefaultRoot));
+            string source = Path.TrimEndingDirectorySeparator(Data.Save.SaveCatalog.GroupFolder(root, relativeGroup));
+            if (string.Equals(source, root, StringComparison.OrdinalIgnoreCase)) return "Cannot rename the main save folder.";
+            if (!Directory.Exists(source)) return "Folder does not exist.";
+
+            string? parent = Path.GetDirectoryName(source);
+            if (string.IsNullOrEmpty(parent)) return "Invalid folder path.";
+
+            string dest = Path.TrimEndingDirectorySeparator(Path.Combine(parent, validated));
+            if (string.Equals(source, dest, StringComparison.Ordinal)) return null;
+
+            if (host.Session.CanSaveWorld && host.Session.HasPlayer && host.Saves.SaveInUse is { } used)
+            {
+                string usedFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(used));
+                if (string.Equals(usedFull, source, StringComparison.OrdinalIgnoreCase)
+                    || usedFull.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                {
+                    return "This folder contains the save currently in use and cannot be renamed.";
+                }
+            }
+
+            bool caseOnly = string.Equals(source, dest, StringComparison.OrdinalIgnoreCase);
+            if (!caseOnly && Directory.Exists(dest)) return "A folder with that name already exists.";
+
+            if (caseOnly)
+            {
+                string temp = Path.Combine(parent, "_rename_" + Guid.NewGuid().ToString("N")[..8]);
+                Directory.Move(source, temp);
+                Directory.Move(temp, dest);
+            }
+            else
+            {
+                Directory.Move(source, dest);
+            }
+
+            if (host.Config.ContinueSave is { Length: > 0 } cont)
+            {
+                string contFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(cont));
+                if (string.Equals(contFull, source, StringComparison.OrdinalIgnoreCase))
+                {
+                    host.Config.ContinueSave = dest;
+                    host.Config.Save();
+                }
+                else if (contFull.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                {
+                    host.Config.ContinueSave = dest + contFull[source.Length..];
+                    host.Config.Save();
+                }
+            }
+
+            return null;
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return "Failed to rename folder: " + e.Message;
+        }
+    }
+
+    /// <summary>
+    /// Moves a writable Meitou save folder into playthrough folder <paramref name="targetGroup"/> (empty for root), updating
+    /// <see cref="UserConfig.ContinueSave"/> when it pointed at the moved save. Returns an error message on failure, else null.
+    /// </summary>
+    string? MoveSaveToFolder(string slotFolder, string targetGroup)
+    {
+        try
+        {
+            if (SaveInUse(slotFolder)) return "This save is currently in use and cannot be moved.";
+
+            string root = Simulation.Saving.QuickSave.DefaultRoot;
+            string source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(slotFolder));
+            string name = Path.GetFileName(source);
+            string destParent = Data.Save.SaveCatalog.GroupFolder(root, targetGroup);
+            Directory.CreateDirectory(destParent);
+            string dest = Path.Combine(destParent, name);
+
+            if (string.Equals(source, Path.TrimEndingDirectorySeparator(Path.GetFullPath(dest)), StringComparison.OrdinalIgnoreCase))
+                return null;
+            if (Directory.Exists(dest)) return "A save with that name already exists in the destination folder.";
+
+            Directory.Move(source, dest);
+
+            if (host.Config.ContinueSave is { Length: > 0 } cont
+                && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(cont)), source, StringComparison.OrdinalIgnoreCase))
+            {
+                host.Config.ContinueSave = dest;
+                host.Config.Save();
+            }
+
+            return null;
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return "Failed to move save: " + e.Message;
+        }
+    }
+
+    /// <summary>
+    /// The faction services: names, the rename's test, the faction tab's list and its info panel.
+    /// </summary>
+    void ConnectFactions(PlayerInterface ui)
+    {
+        ui.FactionName = FactionNameOf;
+        ui.OwnerName = (faction, town) => host.BuildingSync.OwnerName(faction, town);
+        ui.PlayerFactionName = () => ui.ShownFactionName(host.Session.ActiveFaction) ?? "";
+        ui.FactionWindow.FactionNameTaken = name =>
+            host.Session.FactionCatalogue.Any(f => f.Faction != host.Session.ActiveFaction && f.Name == name);
+        ui.FactionWindow.FactionInfo = () => host.Session.FactionInformation;
+        ui.FactionWindow.FactionRelations = () => host.Session.ActiveFaction < 0 ? [] : host.Session.FactionCatalogue
+            .Where(f => f.Faction != host.Session.ActiveFaction && host.Session.CurrentSnapshot.KnownFactions.Contains(f.Faction)
+                && !f.NotReal && f.RecordId != "GENERATION_TEMPLATE_FACTION")
+            .Select(f => (Faction: f, Standing: host.Session.StandingTowards(f.Faction)))
+            .Where(p => p.Standing is not null)
+            .Select(p => new FactionListRow(p.Faction.Faction, ui.ShownFactionName(p.Faction.Faction) ?? p.Faction.Name, p.Standing!.Relation)).ToArray();
+    }
+
+    /// <summary>
+    /// The building panel's services: the build target, the upgrade chain, the build data and the power output.
+    /// </summary>
+    void ConnectBuildings(PlayerInterface ui)
+    {
+        var selection = ui.BuildingSelection;
+
+        // A BUILDING's construction target (its Condition rows): the sum of its materials' required amounts.
+        selection.BuildTarget = record => BuildingDataOf(record)?.Materials.Sum(m => m.Required);
+
+        // The upgrade chain of a BUILDING (the panel's [UPGRADE] / [DOWNGRADE]) and its build data (their tooltips' materials).
+        selection.UnlockedUpgradeOf = (record, wall, unlocked) =>
+            host.PopData is { } d ? BuildingUpgrades.UnlockedUpgradeOf(d.Db, record, wall, unlocked.Contains) : null;
+        selection.DowngradeOf = record => host.PopData is { } d ? BuildingUpgrades.DowngradeOf(d.Db, record) : null;
+        selection.BuildingData = BuildingDataOf;
+        selection.PowerOutput = record => host.PopData?.Db.Find(record)?.GetInt("power output");
+        selection.Useable.MachineData = record => host.PopData is { } d && d.Db.Find(record) is { Type: FcsRecordType.Building } r
+            ? MachineData.From(d.Db, r)
+            : null;
+    }
+
+    /// <summary>
+    /// The build data of a BUILDING record; null for another record or without data.
+    /// </summary>
+    BuildingBuildData? BuildingDataOf(string record) =>
+        host.PopData?.Db.Find(record) is { Type: FcsRecordType.Building } r ? BuildingBuildData.From(r) : null;
+
+    /// <summary>
+    /// The world map's services: the towns, their factions and the towns a map item reveals.
+    /// </summary>
+    void ConnectWorldMap(PlayerInterface ui)
+    {
+        ui.WorldMap.MapTowns = () => host.PopData?.Sites ?? [];
+        ui.WorldMap.MapFactionOf = MapFactionOf;
+        ui.WorldMap.MapFactionId = faction => host.Session.DescribeFaction(faction)?.RecordId;
+        ui.WorldMap.MapItemTowns = record =>
+        {
+            if (host.Session.IsRemote) return null;
+            if (host.PopData is not { } d || d.Db.Find(record) is not { Type: FcsRecordType.MapItem } map)
+                return null;
+
+            var revealed = MapItems.Reveals(d, map, host.Session.CurrentSnapshot.Towns, host.LocalSession.World.Seed);
+            return [.. revealed.Select(i => ShownText.Record(d.Sites[i].Town.Id, d.Sites[i].Town.Name))];
+        };
+    }
+
+    /// <summary>
+    /// A town's faction on the map, with the player's standing towards it.
+    /// </summary>
+    MapFaction? MapFactionOf(string? id)
+    {
+        if (id is null || host.Session.DescribeFaction(id) is not { } faction) return null;
+        var relation = host.Session.StandingTowards(faction.Faction);
+        var standing = faction.Faction == host.Session.ActiveFaction ? MapStanding.Player
+            : relation?.Ally == true ? MapStanding.Ally
+            : relation?.Relation < -30 ? MapStanding.Enemy : MapStanding.Neutral;
+        return new MapFaction(host.PopData?.ShownFactionName(faction.Faction, faction.Name) ?? faction.Name, relation?.Relation ?? 0, standing, faction.NotReal);
+    }
+
+    /// <summary>
+    /// The item services: armour, names, prices and the rest the interface asks of the data.
+    /// </summary>
+    void ConnectItems(PlayerInterface ui)
+    {
+        ui.ArmourOf = record => host.PopData?.Combat.Armour(record);
+        ui.RecordName = id => host.PopData?.Db.Find(id)?.ShownName();
+        ui.PopulationOf = () => host.PopData;
+        ui.PricesOf = PriceLookup();
+        ui.GroundItemPicks.ArtifactOf = id => host.PopData?.Db.Find(id)?.GetBool("artifact") == true;
+
+        // Kept per item with the shown text revision it was made at, since the race names in it are shown text.
+        var specialFoodRaces = new ConcurrentDictionary<string, (int Revision, string Text)>(StringComparer.Ordinal);
+        ui.TooltipRuntime.ItemRecordOf = id => host.PopData?.Db.Find(id);
+        ui.TooltipRuntime.RecordModsLine = record => host.PopData?.Db is { } db ? RecordModsText.Of(db, record) : "";
+        ui.TooltipRuntime.SpecialFoodRaces = id =>
+        {
+            if (host.PopData is not { } d) return "";
+            int revision = ShownText.Revision;
+            if (specialFoodRaces.TryGetValue(id, out var known) && known.Revision == revision) return known.Text;
+            string text = SpecialFood.EatenBy(d.Db, id);
+            specialFoodRaces[id] = (revision, text);
+            return text;
+        };
+        ui.TooltipRuntime.CombatOf = () => host.PopData?.Combat;
+        ui.TooltipRuntime.RangedDamageMultiplier = () => host.Session.AuthorityRules?.GlobalDamageMultiplier ?? host.PopData?.BodyOptions.GlobalDamageMultiplier ?? 1;
+    }
+
+    /// <summary>
+    /// The tooltips' prices of an item: gear by its own price rules, anything else at a shelf with no trader. The price constants and the shelf are
+    /// made on first use.
+    /// </summary>
+    Func<TooltipRuntime.ItemTip, (int Value, int Sell, int? Average)?> PriceLookup()
+    {
+        PriceConstants? priceConstants = null;
+        Market? shelf = null;
+        return tip =>
+        {
+            if (host.PopData is not { } d || d.Db.Find(tip.Record) is not { } r) return null;
+
+            if (r.Type is FcsRecordType.Armour or FcsRecordType.Weapon or FcsRecordType.Crossbow)
+            {
+                priceConstants ??= PriceConstants.FromDatabase(d.Db);
+                return Market.GearPrices(d.Db, priceConstants, tip.Record, tip.Level, tip.Company) is { } gear
+                    ? (gear.Value, gear.Sell, null) : null;
+            }
+
+            // No trader, so no town or culture factor (the seed only rolls those).
+            var market = shelf ??= new Market(d, 0);
+            var item = ShelfItem(d.Db, r.Type, tip);
+            var none = Trader.None;
+            return (market.UnitPrice(item, false, none, -1), market.UnitPrice(item, true, none, -1), market.AveragePrice(item));
+        };
+    }
+
+    /// <summary>
+    /// The item a tooltip shows, as a shelf would hold it. StolenFrom is set only when the item is stolen for its holder; holder -1 keeps that.
+    /// </summary>
+    static ItemInstance ShelfItem(GameDatabase db, FcsRecordType type, TooltipRuntime.ItemTip tip) => new()
+    {
+        Record = tip.Record,
+        Type = db.Find(tip.Company) is { Type: FcsRecordType.Research } ? FcsRecordType.Blueprint : type,
+        Quality = tip.Quality,
+        CompanyId = tip.Company,
+        Level = tip.Level,
+        Charges = tip.Charges,
+        MaxCharges = tip.MaxCharges,
+        Quantity = tip.Quantity,
+        StolenFrom = tip.StolenFrom,
+    };
+}

@@ -237,8 +237,9 @@ public sealed partial class ProductionSystem
             var cold = table.Cold(slot)!;
             var task = (CharacterTask)table.Next[slot].Task;
             var type = cold.Jobs[k].Type;
-            bool runs = PermaJobs.ListJob(cold, task) is { Implicit: false } on && on.Job == k;
-            if (PermaJobs.Follows(type) && cold.Running is { Source: TaskSource.Job, Implicit: false } follow && follow.Job == k
+            bool extraRuns = world.Decisions.ExtraRuns(world, slot);
+            bool runs = !extraRuns && PermaJobs.ListJob(cold, task) is { Implicit: false } on && on.Job == k;
+            if (!extraRuns && PermaJobs.Follows(type) && cold.Running is { Source: TaskSource.Job, Implicit: false } follow && follow.Job == k
                 && PermaJobs.Follows(follow.Row))
             {
                 // Its fight is a step of the row (31 and 45 need state 16, which 13 gives): it runs; once over, the follow is taken up again.
@@ -863,7 +864,7 @@ public sealed partial class ProductionSystem
                 return !HasWorkingArm(cold);
             case TaskType.OperateAutomaticMachinery:
                 // The job pass skips 152 at desire x finder 0 or less (its list A is empty, and it has an effect): the trip under way goes on.
-                if (!m.Data.IsHauledAutomatic) return true;
+                if (!m.Data.IsHauledAutomatic || Held(world, m, m.Output?.Recipe.Item)) return true;
                 if (cold.HaulSite is not null && cold.OperateSite == id) return false;
                 return AutoHaulScore(world, slot, cold, id) <= 0;
             case TaskType.OperateStorage:
@@ -921,8 +922,11 @@ public sealed partial class ProductionSystem
             return m.HasEmptyInputs && Supplied(world, site, m, cold);
         }
 
-        if (m.Craft is not { } craft) return Supplied(world, site, m, cold) && Room(world, site, m, cold);
-        if (craft.Queue.Count == 0 || !Supplied(world, site, m, cold)) return false;
+        // A held output is no work: the operator goes on to the next job (a code mod's production hold). A bench's front craft is held only when
+        // every queued item is (FrontUnheld brings a free one forward).
+        if (m.Craft is not { } craft)
+            return !Held(world, m, m.Output?.Recipe.Item) && Supplied(world, site, m, cold) && Room(world, site, m, cold);
+        if (craft.Queue.Count == 0 || Held(world, m, craft.Queue[0].Option.Item) || !Supplied(world, site, m, cold)) return false;
 
         // Leftovers in a drawn section (state 169): row 92's desire (FUN_1405a6860) needs room for the bench's first listed record.
         if (Array.Exists(m.Inputs, i => i.Invalid))
@@ -969,7 +973,7 @@ public sealed partial class ProductionSystem
     /// </summary>
     bool AutoWork(World world, BuildSite site, Machine m, CharacterCold cold)
     {
-        if (cold.Inventory is not { } inv) return false;
+        if (cold.Inventory is not { } inv || Held(world, m, m.Output?.Recipe.Item)) return false;
         if (cold.HaulSite is not null && cold.OperateSite == site.Id) return true;
         foreach (var input in m.Inputs)
         {
@@ -1063,8 +1067,8 @@ public sealed partial class ProductionSystem
     /// The record the storage filters are asked about for a ditch trip: the one every ditchable item shares, else null; none without a filter.
     /// </summary>
     static string? DitchRecord(World world, CharacterCold cold, Items.Inventory inv) =>
-        world.StorageFilters.Active || world.StoragePriorities.Active
-            ? Meitou.Simulation.Items.StorageFilters.OneRecord(Ditchable(world, cold, inv))
+        world.StorageHooks.Active
+            ? Meitou.Simulation.Items.StorageHooks.OneRecord(Ditchable(world, cold, inv))
             : null;
 
     /// <summary>
@@ -1241,6 +1245,26 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
+    /// Puts what the hauler delivers into <paramref name="store"/> until one does not fit, which goes back into its inventory (or onto the ground).
+    /// A storage that clears marks (<see cref="Player.HeldItemTheft.ClearsMarks"/>) takes each item unmarked.
+    /// </summary>
+    static void Deposit(World world, CharacterCold cold, Items.Inventory inv, Machine store)
+    {
+        bool clears = Player.HeldItemTheft.ClearsMarks(world, store.Site);
+        foreach (var item in Delivered(world, cold, inv, store, Ditching(cold)).ToList())
+        {
+            var mark = item.Mark;
+            inv.Remove(item);
+            if (clears) item.Mark = StolenMark.None;
+            if (store.Storage!.Add(item)) continue;
+
+            item.Mark = mark;
+            if (!inv.Add(item)) world.GroundItems.Drop(item, store.Position, 0);
+            break;
+        }
+    }
+
+    /// <summary>
     /// The haul trip is a ditching (242): the implicit job's, or a builder making room (<see cref="MakeRoom"/>).
     /// </summary>
     static bool Ditching(CharacterCold cold) => cold.Running is { Row: TaskType.DitchAllResources } run && run.Runs(CharacterTask.Haul);
@@ -1288,15 +1312,7 @@ public sealed partial class ProductionSystem
             return;
         }
 
-        foreach (var item in Delivered(world, cold, inv, store, Ditching(cold)).ToList())
-        {
-            inv.Remove(item);
-            if (store.Storage!.Add(item))
-                continue;
-            if (!inv.Add(item))
-                world.GroundItems.Drop(item, store.Position, 0);
-            break;
-        }
+        Deposit(world, cold, inv, store);
 
         // The hauler stands the beat at the storage (Linger) before the trip ends.
         world.Machines.Touch();
@@ -1307,22 +1323,25 @@ public sealed partial class ProductionSystem
     /// <summary>
     /// A "Hauling to" job's take at its source (row 92, <c>Task_EmptyMachine</c> with flag 0, <see cref="FillDemand"/>): of what
     /// <paramref name="store"/> accepts, a producer's output, or while a bench's output holds an item (<see cref="BenchOffers"/>) the entry of its
-    /// list the source pick offered (<see cref="HaulOffer"/>), up to <see cref="FillDemand.ElsewhereCount"/>: the original's count for a storage
-    /// that takes the item, which the job's storage is, so the hauler carries no more than the storage was asked for.
+    /// list the source pick offered (<see cref="HaulOffer"/>), up to <see cref="StorageLoad"/>: the original's count for a storage that takes the
+    /// item, which the job's storage is.
     /// </summary>
     void TakeForHaul(World world, Inventory inv, Machine there, Machine store)
     {
         if (there.Output is { Count: > 0 } output && Accepts(store, output.Recipe.Item))
         {
             int before = output.Count;
-            TakeOutput(there, output.Recipe.Item, FillDemand.ElsewhereCount, inv);
+            TakeOutput(there, output.Recipe.Item, StorageLoad(world, store, output.Recipe.Item, before), inv);
             if (output.Count != before) world.Machines.Touch();
         }
 
         if (there.Craft is not { Done.Count: > 0 }) return;
 
         var entry = HaulOffer(there, store, inv);
-        if (entry.Item is not null) TakeListed(world, inv, there, entry.Slot, entry.Item, FillDemand.ElsewhereCount);
+        if (entry.Item is null) return;
+
+        int count = StorageLoad(world, store, entry.Item, DoneCount(there.Craft, entry.Item));
+        TakeListed(world, inv, there, entry.Slot, entry.Item, count);
     }
 
     /// <summary>

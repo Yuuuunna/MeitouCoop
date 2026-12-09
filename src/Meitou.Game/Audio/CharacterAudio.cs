@@ -238,7 +238,7 @@ sealed class CharacterAudio(GameHost host)
 
         sounds.BeginFrame(eye);
         _soundFrame++;
-        host.IndexPrevious();
+        host.Characters.IndexPrevious();
         UpdateCharacters(sounds, db);
         sounds.EndFrame();
         ForgetStaleMemos();
@@ -326,14 +326,14 @@ sealed class CharacterAudio(GameHost host)
 
             var position = c.Position;
             float yaw = c.Yaw, speed = 0;
-            if (host.PreviousById.TryGetValue(c.Id, out var before))
+            if (host.Characters.PreviousById.TryGetValue(c.Id, out var before))
             {
                 position = Simulation.Session.Interp.Lerp(before.Position, c.Position, alpha);
                 yaw = Simulation.Session.Interp.LerpAngle(before.Yaw, c.Yaw, alpha);
                 speed = new Vector2(c.Position.X - before.Position.X, c.Position.Z - before.Position.Z).Length() / tick;
             }
 
-            position += GameHost.CarriedOffset(c, yaw);
+            position += CharacterPoseBlending.CarriedOffset(c, yaw);
             if (!_soundProfiles.TryGetValue(look, out var profile))
                 _soundProfiles.Add(look, profile = CharacterSoundProfile.From(look, db));
             ulong key = SoundKey(c.Id);

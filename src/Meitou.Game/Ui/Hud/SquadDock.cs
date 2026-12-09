@@ -1,0 +1,418 @@
+using System.Globalization;
+using System.Numerics;
+using Meitou.Data.Ui;
+using Meitou.Game.Host.Input;
+using Meitou.Game.Rendering.Gpu;
+using Meitou.Game.Ui.Kit;
+using Meitou.Localisation;
+using Meitou.Simulation;
+using Meitou.Simulation.Factions;
+using Meitou.Simulation.Player;
+
+namespace Meitou.Game.Ui.Hud;
+
+/// <summary>
+/// Bottom-center native Meitou Squad dock.
+/// Supports Solid vs Frameless backgrounds, Tabs Top / Tabs Bottom / Stepper squad switchers, off-screen <see cref="SquadTabAlerts"/> combat pulses,
+/// live <c>PortraitAtlas</c> tiles (standard 68x60 up to 9 members, compact 60x52 multi-row grid with wheel scroll for large squads),
+/// click / Shift-click selection, double-click camera focus, and mod portrait overlays / squad tab badges. A right press on a tile never reaches the
+/// dock: it is the portrait's hold for the context menu, as on the classic bar (<c>PlayerInterface.PortraitRightDown</c>).
+/// </summary>
+internal sealed class SquadDock
+{
+    #region Constants & Fields
+
+    /// <summary>
+    /// Minimum logical width of the squad dock when resized.
+    /// </summary>
+    public const float MinLogicalWidth = 140f;
+
+    /// <summary>
+    /// Maximum logical width of the squad dock.
+    /// </summary>
+    public const float MaxLogicalWidth = 1280f;
+
+    /// <summary>
+    /// Minimum logical height of the squad dock when resized.
+    /// </summary>
+    public const float MinLogicalHeight = 96f;
+
+    /// <summary>
+    /// Maximum logical height of the squad dock when resized.
+    /// </summary>
+    public const float MaxLogicalHeight = 420f;
+
+    /// <summary>
+    /// Live screen-space bounding rectangle of the squad dock.
+    /// </summary>
+    public UiRect LastBounds { get; private set; }
+
+    /// <summary>
+    /// Pooled per-frame shown squad names reused across width measurement and tab rendering.
+    /// </summary>
+    readonly List<string> _tabNames = new(8);
+
+    /// <summary>
+    /// The portrait tiles drawn last frame: each member's screen rectangle, cut to the grid when it scrolls (<see cref="MemberAt"/>).
+    /// </summary>
+    readonly List<(UiRect Rect, CharacterId Id)> _tiles = [];
+
+    #endregion
+
+    #region Entry Point
+
+    /// <summary>
+    /// Draws the squad dock at <paramref name="placement"/>.
+    /// </summary>
+    public void Draw(KitCanvas canvas, PlayerInterface player, HudDockPlacement placement, float viewportW, float viewportH,
+        float baseScale, bool solidDock, string tabMode, string alignMode, string vAlignMode, string portraitEdgeMode,
+        SampledTexture? portraitAtlas, int atlasW, int atlasH,
+        Action<CharacterSnapshot, UiRect>? drawPortraitOverlay = null, Action<SquadView, UiRect>? drawTabBadge = null)
+    {
+        if (!placement.Visible) return;
+
+        var squads = player.SquadWindows.SquadTabSquads();
+        var members = player.PortraitBar.SquadBarMembers();
+        if (squads.Count == 0 && members.Count == 0)
+        {
+            LastBounds = default;
+            return;
+        }
+
+        float prevScale = canvas.Scale;
+        float s = baseScale * placement.Scale;
+        canvas.Scale = s;
+
+        bool large = members.Count > 9;
+        float tileW = members.Count <= 3 ? 112f : members.Count <= 5 ? 94f : large ? 62f : 74f;
+        float frameH = members.Count <= 3 ? 104f : members.Count <= 5 ? 86f : large ? 52f : (solidDock ? 64f : 68f);
+        float capH = members.Count <= 5 ? 18f : 16f;
+        float tileH = frameH + capH;
+        float tileGap = members.Count <= 3 ? (solidDock ? 10f : 14f) : members.Count <= 5 ? (solidDock ? 9f : 12f) : large ? 6f : (solidDock ? 7f : 10f);
+
+        float padX = solidDock ? 10f : 2f;
+        float padTop = solidDock ? 8f : 2f;
+        float padBot = solidDock ? 6f : 2f;
+
+        bool stepper = tabMode.Equals("stepper", StringComparison.OrdinalIgnoreCase);
+        bool tabsBottom = tabMode.Equals("bottom", StringComparison.OrdinalIgnoreCase);
+        bool showTabs = squads.Count > 1 && !stepper;
+        float tabsH = showTabs ? 28f : 0f;
+        float tabsGap = showTabs && !solidDock ? 5f : 0f;
+        float stepperW = stepper && squads.Count > 1 ? 148f : 0f;
+        float stepperGap = stepperW > 0 ? 10f : 0f;
+
+        float tabsRequiredW = 0f;
+        if (showTabs)
+        {
+            _tabNames.Clear();
+            for (int i = 0; i < squads.Count; i++) _tabNames.Add(player.ShownName(squads[i]));
+            tabsRequiredW = MeasureTabsLogicalWidth(canvas, squads, _tabNames);
+        }
+
+        bool hasCustomW = placement.Width is { };
+        float availWidth = hasCustomW
+            ? MathF.Max(tileW, Math.Clamp(placement.Width!.Value, MinLogicalWidth, MaxLogicalWidth) - stepperW - stepperGap - padX * 2f)
+            : 880f;
+        int maxCols = Math.Max(1, (int)((availWidth + tileGap) / (tileW + tileGap)));
+        int cols = hasCustomW
+            ? Math.Clamp(members.Count, 1, maxCols)
+            : Math.Clamp(members.Count, 1, large ? Math.Min(11, maxCols) : Math.Min(9, maxCols));
+        int totalRows = (members.Count + cols - 1) / cols;
+
+        bool hasCustomH = placement.Height is { };
+        float customPlateH = hasCustomH
+            ? MathF.Max(tileH + padTop + padBot, Math.Clamp(placement.Height!.Value, MinLogicalHeight, MaxLogicalHeight) - tabsH - tabsGap)
+            : 0f;
+        int maxVisibleRows = hasCustomH
+            ? Math.Max(1, (int)((customPlateH - padTop - padBot + tileGap) / (tileH + tileGap)))
+            : 2;
+        int visibleRows = Math.Min(totalRows, maxVisibleRows);
+
+        float autoGridW = cols * tileW + Math.Max(0, cols - 1) * tileGap;
+        float autoGridH = visibleRows * tileH + Math.Max(0, visibleRows - 1) * tileGap;
+
+        float autoPlateW = MathF.Max(autoGridW + padX * 2f, MathF.Min(MaxLogicalWidth, tabsRequiredW));
+        float plateW = hasCustomW ? MathF.Max(tileW + padX * 2f, availWidth + padX * 2f) : autoPlateW;
+        float plateH = hasCustomH ? customPlateH : autoGridH + padTop + padBot;
+        float gridW = plateW - padX * 2f;
+        float gridH = plateH - padTop - padBot;
+
+        float logicalW = MathF.Min(MaxLogicalWidth, plateW + stepperW + stepperGap);
+        float logicalH = plateH + tabsH + tabsGap;
+
+        var bounds = placement.ResolveRect(viewportW, viewportH, logicalW, logicalH, baseScale);
+        LastBounds = bounds;
+        canvas.Input.RegisterHitArea(bounds);
+
+        if (solidDock)
+            canvas.Plate(bounds, tileOffset: new Vector2(-140f, -320f));
+
+        float plateX = bounds.X + (stepperW > 0 ? (stepperW + stepperGap) * s : 0f);
+        float plateY = showTabs && !tabsBottom ? bounds.Y + (tabsH + tabsGap) * s : bounds.Y;
+        var plateR = new UiRect(plateX, plateY, plateW * s, plateH * s);
+
+        if (showTabs)
+        {
+            float ty = tabsBottom ? plateR.Y + plateR.Height + tabsGap * s : bounds.Y;
+            var tabsR = new UiRect(bounds.X, ty, bounds.Width, tabsH * s);
+            DrawSquadTabs(canvas, player, squads, _tabNames, tabsR, solidDock, tabsBottom, alignMode, s, drawTabBadge);
+        }
+        else if (stepperW > 0)
+        {
+            var stepR = new UiRect(bounds.X, bounds.Y + bounds.Height - 42f * s, stepperW * s, 28f * s);
+            DrawSquadStepper(canvas, player, squads, stepR, s);
+        }
+
+        // Portrait grid (wheel-scrollable when > visibleRows, aligned horizontally and vertically)
+        var gridR = new UiRect(plateR.X + padX * s, plateR.Y + padTop * s, gridW * s, gridH * s);
+        float contentH = (totalRows * tileH + Math.Max(0, totalRows - 1) * tileGap) * s;
+        ulong squadScrollId = KitMotion.Id(0x210u);
+        float scroll = canvas.Input.Scroll(squadScrollId, gridR, contentH, (tileH + tileGap) * s, barPadY: 3f * s, barHitW: 12f * s);
+
+        if (totalRows > visibleRows) canvas.Renderer.PushClip(gridR);
+
+        bool alignLeft = alignMode.Equals("left", StringComparison.OrdinalIgnoreCase);
+        bool alignRight = alignMode.Equals("right", StringComparison.OrdinalIgnoreCase);
+        float vOffsetY = totalRows > visibleRows
+            ? 0f
+            : vAlignMode.Equals("top", StringComparison.OrdinalIgnoreCase)
+                ? 0f
+                : vAlignMode.Equals("bottom", StringComparison.OrdinalIgnoreCase)
+                    ? MathF.Max(0f, gridR.Height - contentH)
+                    : MathF.Max(0f, (gridR.Height - contentH) * 0.5f);
+
+        var cam = player.Session.Camera.Current;
+        int cellSize = player.PortraitBar.PortraitSize;
+        for (int i = 0; i < members.Count; i++)
+        {
+            int col = i % cols;
+            int row = i / cols;
+            int rowCount = Math.Min(cols, members.Count - row * cols);
+            float rowW = (rowCount * tileW + Math.Max(0, rowCount - 1) * tileGap) * s;
+            float rowOffsetX = alignLeft
+                ? 0f
+                : alignRight
+                    ? MathF.Max(0f, gridR.Width - rowW)
+                    : MathF.Max(0f, (gridR.Width - rowW) * 0.5f);
+            float tx = gridR.X + rowOffsetX + col * (tileW + tileGap) * s;
+            float ty = gridR.Y + vOffsetY + row * (tileH + tileGap) * s - scroll;
+            var tileR = new UiRect(tx, ty, tileW * s, tileH * s);
+            if (totalRows > visibleRows && (ty + tileR.Height < gridR.Y || ty > gridR.Y + gridR.Height)) continue;
+
+            var m = members[i];
+            Vector4 uv = default;
+            SampledTexture? tex = null;
+            if (portraitAtlas is { } atlas && atlasW > 0 && atlasH > 0 && i < 30)
+            {
+                int px = (i % 16) * 256;
+                int py = (i / 16) * 256;
+                uv = new Vector4(px / (float)atlasW, py / (float)atlasH, (px + cellSize) / (float)atlasW, (py + cellSize) / (float)atlasH);
+                tex = atlas;
+            }
+
+            bool isDowned = m.Body is { Dead: true } or { Unconscious: true } || !m.CarriedBy.IsNone || m.InBed;
+            bool isHurt = PortraitBar.InDangerAway(m, cam.Eye, cam.Target);
+            bool isCombat = m.CombatMode;
+
+            string shownName = player.ShownName(m, ShownPlace.Squad);
+            bool inGrid = totalRows <= visibleRows || gridR.Contains(canvas.Input.Pointer.X, canvas.Input.Pointer.Y);
+            string? portraitTip = i < 10 && inGrid
+                ? HudHotkeyTips.For(canvas, tileR, player, shownName, InputAction.SelectMember1 + i, onlyWhenBound: true)
+                : null;
+
+            var (clicked, dbl, _) = canvas.PortraitTile(
+                KitMotion.Id(0x220u, i), tileR, frameH * s, tex, uv, flipV: true,
+                shownName, m.Selected, solidDock, isHurt, isCombat, isDowned, portraitEdgeMode, portraitTip);
+
+            drawPortraitOverlay?.Invoke(m, new UiRect(tileR.X, tileR.Y, tileR.Width, frameH * s));
+            _tiles.Add((totalRows > visibleRows ? tileR.Intersect(gridR) : tileR, m.Id));
+
+            if (dbl)
+            {
+                player.FocusMember(m.Id, false);
+            }
+            else if (clicked)
+            {
+                player.Select([m.Id], canvas.Input.ShiftHeld);
+            }
+        }
+
+        if (totalRows > visibleRows)
+        {
+            canvas.Renderer.PopClip();
+            canvas.Scrollbar(squadScrollId, plateR with { Y = gridR.Y, Height = gridR.Height }, contentH, gridR.Height, insetRight: 3f, padY: 3f);
+        }
+
+        canvas.Scale = prevScale;
+    }
+
+    /// <summary>
+    /// The member whose portrait tile was drawn under screen point <paramref name="p"/> last frame; null over none (an item let go there is given
+    /// to that member, as over a classic squad bar portrait, <see cref="PortraitBar.SquadBarMemberAt"/>).
+    /// </summary>
+    public CharacterId? MemberAt(Vector2 p)
+    {
+        foreach (var (rect, id) in _tiles)
+            if (rect.Contains(p.X, p.Y)) return id;
+
+        return null;
+    }
+
+    /// <summary>
+    /// Forgets last frame's portrait tiles: called at the start of every HUD frame, so a frame that does not draw the dock (the HUD hidden) leaves
+    /// none for <see cref="MemberAt"/>.
+    /// </summary>
+    public void ForgetTiles() => _tiles.Clear();
+
+    #endregion
+
+    #region Squad Switchers
+
+    /// <summary>
+    /// Draws the horizontal squad tab strip (top or bottom) with <see cref="SquadTabAlerts"/> off-screen combat pulses.
+    /// </summary>
+    static void DrawSquadTabs(KitCanvas canvas, PlayerInterface player, List<SquadView> squads, List<string> tabNames, UiRect r,
+        bool solidDock, bool tabsBottom, string alignMode, float s, Action<SquadView, UiRect>? drawTabBadge)
+    {
+        if (solidDock)
+        {
+            canvas.Renderer.Rect(r, UiTokens.Rgba(10, 8, 7, 0.44f));
+            float ruleY = tabsBottom ? r.Y : r.Y + r.Height - 1f;
+            canvas.Rule(r.X, ruleY, r.Width);
+        }
+        else
+        {
+            canvas.Renderer.Rect(r, UiTokens.Rgba(12, 10, 8, 0.78f), 6f * s, canvas.Tokens.Main with { W = 0.16f }, 1f);
+        }
+
+        var alerts = player.SquadTabAlerts.AlertingTabs();
+        int activeSquad = player.Session.CurrentSnapshot.ActiveSquad;
+        float fontPx = 11f * s;
+        float gap = 3f * s;
+        float padX = 6f * s;
+        float availW = MathF.Max(20f * s, r.Width - padX * 2f);
+        float totalW = 0f;
+        float rawSum = 0f;
+
+        Span<float> tabWidths = squads.Count <= 32 ? stackalloc float[squads.Count] : new float[squads.Count];
+        for (int i = 0; i < squads.Count; i++)
+        {
+            string lbl = $"{tabNames[i]} {squads[i].Members.Count}";
+            tabWidths[i] = MathF.Max(46f * s, canvas.Renderer.MeasureText(lbl, fontPx, 0.5f * s, uppercase: true) + 20f * s);
+            rawSum += tabWidths[i];
+            totalW += tabWidths[i] + (i > 0 ? gap : 0f);
+        }
+
+        // Proportionally shrink tabs when constrained by a narrow custom width or many squads
+        if (totalW > availW && rawSum > 0f)
+        {
+            float gapsTotal = gap * Math.Max(0, squads.Count - 1);
+            float ratio = MathF.Max(0.25f, (availW - gapsTotal) / rawSum);
+            totalW = 0f;
+            for (int i = 0; i < squads.Count; i++)
+            {
+                tabWidths[i] = MathF.Max(24f * s, tabWidths[i] * ratio);
+                totalW += tabWidths[i] + (i > 0 ? gap : 0f);
+            }
+        }
+
+        float curX = alignMode.Equals("left", StringComparison.OrdinalIgnoreCase)
+            ? r.X + padX
+            : alignMode.Equals("right", StringComparison.OrdinalIgnoreCase)
+                ? r.X + MathF.Max(padX, r.Width - totalW - padX)
+                : r.X + MathF.Max(padX, (r.Width - totalW) * 0.5f);
+        float tabH = 22f * s;
+        float tabY = r.Y + (r.Height - tabH) * 0.5f;
+
+        canvas.Renderer.PushClip(r);
+        for (int i = 0; i < squads.Count; i++)
+        {
+            var sq = squads[i];
+            var tabR = new UiRect(curX, tabY, tabWidths[i], tabH);
+            curX += tabWidths[i] + gap;
+
+            bool isActive = sq.Id == activeSquad;
+            bool hasAlert = false;
+            for (int a = 0; a < alerts.Count; a++)
+            {
+                if (alerts[a].Squad == sq.Id)
+                {
+                    hasAlert = true;
+                    break;
+                }
+            }
+
+            var (hovered, _, clicked, _, _) = canvas.Input.Interact(KitMotion.Id(0x230u, i), tabR, focusable: true);
+            if (isActive)
+            {
+                canvas.PaperCard(tabR, 3f, dropShadow: false);
+            }
+            else if (hasAlert)
+            {
+                float pulse = 0.25f + 0.45f * canvas.Motion.Pulse(1.8f);
+                canvas.Renderer.Rect(tabR, canvas.Tokens.BadBright with { W = pulse }, 3f * s, canvas.Tokens.BadBright with { W = 0.85f }, 1f);
+            }
+            else if (hovered)
+            {
+                canvas.Renderer.Rect(tabR, canvas.Tokens.Main with { W = 0.14f }, 3f * s);
+            }
+
+            string cap = string.Format(CultureInfo.InvariantCulture, "{0} {1}", tabNames[i], sq.Members.Count);
+            string fittedCap = canvas.Renderer.FitText(cap, MathF.Max(12f, tabR.Width - 10f * s), fontPx, 0.5f * s, uppercase: true);
+            var col = isActive ? canvas.Tokens.Secondary : hovered ? canvas.Tokens.PaperLight : canvas.Tokens.GreyedBright;
+            canvas.DrawCenteredText(fittedCap, tabR, fontPx, col, 0.5f * s, uppercase: true);
+            drawTabBadge?.Invoke(sq, tabR);
+
+            if (clicked && !isActive)
+                player.Say(new ActiveSquadCommand(sq.Id) { Tick = player.Session.CommandTick });
+        }
+
+        canvas.Renderer.PopClip();
+    }
+
+    /// <summary>
+    /// Measures the logical (1x scale) width needed to display all squad tabs comfortably without overflow.
+    /// </summary>
+    static float MeasureTabsLogicalWidth(KitCanvas canvas, List<SquadView> squads, List<string> tabNames)
+    {
+        float total = 12f;
+        for (int i = 0; i < squads.Count; i++)
+        {
+            string lbl = $"{tabNames[i]} {squads[i].Members.Count}";
+            float tw = MathF.Max(46f, canvas.Renderer.MeasureText(lbl, 11f, 0.5f, uppercase: true) + 20f);
+            total += tw + (i > 0 ? 3f : 0f);
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// Draws the compact squad stepper switcher.
+    /// </summary>
+    static void DrawSquadStepper(KitCanvas canvas, PlayerInterface player, List<SquadView> squads, UiRect r, float s)
+    {
+        int activeSquad = player.Session.CurrentSnapshot.ActiveSquad;
+        int idx = 0;
+        for (int i = 0; i < squads.Count; i++)
+        {
+            if (squads[i].Id == activeSquad)
+            {
+                idx = i;
+                break;
+            }
+        }
+
+        var cur = squads[idx];
+        string lbl = string.Format(CultureInfo.InvariantCulture, "{0} ({1})", player.ShownName(cur), cur.Members.Count);
+        string? tip = HudHotkeyTips.For(canvas, r, player, Loc.Tr("Cycle squads"), InputAction.ChangeSquad);
+        int delta = canvas.StepperPill(KitMotion.Id(0x240u), r, lbl, canPrev: squads.Count > 1, canNext: squads.Count > 1, tooltip: tip);
+        if (delta != 0)
+        {
+            int next = (idx + delta + squads.Count) % squads.Count;
+            player.Say(new ActiveSquadCommand(squads[next].Id) { Tick = player.Session.CommandTick });
+        }
+    }
+
+    #endregion
+}

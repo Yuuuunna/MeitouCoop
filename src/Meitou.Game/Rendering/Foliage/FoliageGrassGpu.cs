@@ -68,7 +68,17 @@ public sealed unsafe class FoliageGrassGpu : IDisposable
     /// <summary>
     /// The view block of the kernels: the planes, the eye and the counts (160 bytes), then the depth pyramid's vectors.
     /// </summary>
-    const int ViewBytes = 160 + HizPyramid.ViewVectors * 16;
+    const int ViewBytes = 160 + HizPyramid.ViewVectors * 16 + 16;
+
+    /// <summary>
+    /// The tick <see cref="Clock"/> counts from.
+    /// </summary>
+    static readonly long ClockStart = Environment.TickCount64;
+
+    /// <summary>
+    /// The seconds the slots' <see cref="GrassSlot.Born"/> and the cull's view count in (since the first use).
+    /// </summary>
+    public static float Clock => (Environment.TickCount64 - ClockStart) / 1000f;
 
     /// <summary>
     /// Whether the cull kernels exist (<see cref="Supported"/>): without them the store is only the blade arena and the CPU chooses the draws.
@@ -79,7 +89,16 @@ public sealed unsafe class FoliageGrassGpu : IDisposable
     /// Compiles the kernels and makes the per-view memory when the device has them, then the blade arena (<paramref name="arenaBytes"/>), the slot
     /// table and its prefixes (<paramref name="slotCapacity"/> slots) and the counters' read-backs.
     /// </summary>
-    public FoliageGrassGpu(IGpuContext ctx, ulong arenaBytes, int slotCapacity)
+    public FoliageGrassGpu(IGpuContext ctx, ulong arenaBytes, int slotCapacity) : this(ctx, arenaBytes, slotCapacity, null)
+    {
+    }
+
+    /// <summary>
+    /// A store of another size that takes over <paramref name="from"/>'s blades and slots where they are (<see cref="Fits"/> must hold), so its
+    /// pages keep drawing: the bytes are copied on the GPU before the frame's work, and what <paramref name="from"/> frees from now on is freed
+    /// here (<see cref="Current"/>). Without <paramref name="from"/>, an empty store.
+    /// </summary>
+    public FoliageGrassGpu(IGpuContext ctx, ulong arenaBytes, int slotCapacity, FoliageGrassGpu? from)
     {
         this._ctx = ctx;
         SlotCapacity = slotCapacity;
@@ -97,13 +116,17 @@ public sealed unsafe class FoliageGrassGpu : IDisposable
         }
 
         // Storage: the traced sun's kernel reads the blades (Gi.TracedGrass).
-        var arenaUse = BufferUse.Vertex | BufferUse.TransferDst | (ctx is GpuContext ? BufferUse.Storage : 0);
-        _arena = new BufferArena(ctx, arenaBytes, arenaUse, "foliage grass blades");
-        _slots = DeviceBuffer.Create(ctx, (ulong)slotCapacity * GrassSlot.Size, BufferUse.Storage | BufferUse.TransferDst, "foliage grass slots");
-        _prefixes = DeviceBuffer.Create(ctx, (ulong)slotCapacity * PrefixStride * 4, BufferUse.Storage | BufferUse.TransferDst,
-            "foliage grass prefixes");
+        // TransferSrc: a store of another size copies them (TakeOver).
+        var arenaUse = BufferUse.Vertex | BufferUse.TransferDst | BufferUse.TransferSrc | (ctx is GpuContext ? BufferUse.Storage : 0);
+        _arena = from is null
+            ? new BufferArena(ctx, arenaBytes, arenaUse, "foliage grass blades")
+            : new BufferArena(ctx, arenaBytes, arenaUse, "foliage grass blades", from._arena);
+        const BufferUse tableUse = BufferUse.Storage | BufferUse.TransferDst | BufferUse.TransferSrc;
+        _slots = DeviceBuffer.Create(ctx, (ulong)slotCapacity * GrassSlot.Size, tableUse, "foliage grass slots");
+        _prefixes = DeviceBuffer.Create(ctx, (ulong)slotCapacity * PrefixStride * 4, tableUse, "foliage grass prefixes");
         _counted = new ReadbackBuffer?[ctx.FramesInFlight];
         _countedWritten = new int[ctx.FramesInFlight];
+        if (from is not null) TakeOver(from);
     }
 
     /// <summary>
@@ -232,9 +255,18 @@ public sealed unsafe class FoliageGrassGpu : IDisposable
     /// </summary>
     readonly List<int> _freeSlots = [];
     /// <summary>
+    /// Slots freed while no frame was open (for instance when <see cref="FoliageRenderer.SetPlayerTowns"/> drops a zone between frames): their
+    /// blade counts are zeroed in one batch before the next write, copy or dispatch (<see cref="FlushZeroes"/>).
+    /// </summary>
+    readonly List<int> _pendingZero = [];
+    /// <summary>
     /// Whether the slot table has been cleared (<see cref="Initialise"/>).
     /// </summary>
     bool _initialised;
+    /// <summary>
+    /// The store that took over this one's blades and slots (<see cref="TakeOver"/>); null while this one is in use.
+    /// </summary>
+    FoliageGrassGpu? _successor;
     /// <summary>
     /// How many slots the table holds.
     /// </summary>
@@ -275,32 +307,131 @@ public sealed unsafe class FoliageGrassGpu : IDisposable
     {
         if (prefix.Length != PrefixStride) throw new ArgumentException($"{PrefixStride} prefix counts", nameof(prefix));
         Initialise();
+        FlushZeroes();
         using var batch = _ctx.Uploads.Begin();
         batch.Write(_slots, (ulong)slot * GrassSlot.Size, MemoryMarshal.AsBytes(new ReadOnlySpan<GrassSlot>(in record)));
         batch.Write(_prefixes, (ulong)slot * PrefixStride * 4, MemoryMarshal.AsBytes(prefix));
     }
 
     /// <summary>
-    /// Stops a slot drawing now (its blade count written as 0, when a frame is open) and gives it back after the frames in flight.
+    /// Stops a slot drawing (its blade count written as 0, or queued for the next open frame when freed between frames) and gives it back after
+    /// the frames in flight.
     /// </summary>
     public void FreeSlot(int slot)
     {
-        if (_ctx.Frame.Open && _initialised)
+        if (_initialised)
         {
-            uint zero = 0;
+            if (_ctx.Frame.Open)
+            {
+                uint zero = 0;
 
-            // The count is the sixth field of the record.
-            using var batch = _ctx.Uploads.Begin();
-            batch.Write(_slots, (ulong)slot * GrassSlot.Size + 20, MemoryMarshal.AsBytes(new ReadOnlySpan<uint>(in zero)));
+                // The count is the sixth field of the record.
+                using var batch = _ctx.Uploads.Begin();
+                batch.Write(_slots, (ulong)slot * GrassSlot.Size + 20, MemoryMarshal.AsBytes(new ReadOnlySpan<uint>(in zero)));
+            }
+            else _pendingZero.Add(slot);
         }
-        _ctx.DeferDelete(() =>
+        _ctx.DeferDelete(() => ReturnSlot(slot));
+    }
+
+    /// <summary>
+    /// The store in use now: this one, or the one that took over its blades and slots (and so on).
+    /// </summary>
+    public FoliageGrassGpu Current
+    {
+        get
         {
-            lock (_gate)
+            var store = this;
+            while (true)
+            {
+                FoliageGrassGpu? next;
+                lock (store._gate) next = store._successor;
+                if (next is null) return store;
+                store = next;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether a store of <paramref name="arenaBytes"/> and <paramref name="slotCapacity"/> slots can take this one's blades and slots over where
+    /// they are (<see cref="FoliageGrassGpu(IGpuContext, ulong, int, FoliageGrassGpu?)"/>): every blade range and slot in use lies below them
+    /// (always, for a store not smaller).
+    /// </summary>
+    public bool Fits(ulong arenaBytes, int slotCapacity)
+    {
+        if (!_arena.Fits(arenaBytes)) return false;
+        lock (_gate)
+        {
+            if (SlotHigh <= slotCapacity) return true;
+            int freeAbove = _freeSlots.Count(slot => slot >= slotCapacity);
+            return freeAbove == SlotHigh - slotCapacity;
+        }
+    }
+
+    /// <summary>
+    /// A slot back in the free list once its frames have finished; once another store took this one's over, back there.
+    /// </summary>
+    void ReturnSlot(int slot)
+    {
+        FoliageGrassGpu? successor;
+        lock (_gate)
+        {
+            successor = _successor;
+            if (successor is null)
             {
                 _freeSlots.Add(slot);
                 SlotsUsed--;
             }
-        });
+        }
+        successor?.ReturnSlot(slot);
+    }
+
+    /// <summary>
+    /// Takes <paramref name="from"/>'s slots (their numbers, the free list and counts) and copies its slot table, prefixes and blades on the GPU,
+    /// after the uploads already recorded and before the frame's work (the upload batch's commands); the table past the copy starts as zeros.
+    /// </summary>
+    void TakeOver(FoliageGrassGpu from)
+    {
+        lock (from._gate)
+        {
+            SlotHigh = Math.Min(from.SlotHigh, SlotCapacity);
+            SlotsUsed = from.SlotsUsed;
+            _freeSlots.AddRange(from._freeSlots.Where(slot => slot < SlotHigh));
+            Misses = from.Misses;
+            from._successor = this;
+        }
+
+        from.FlushZeroes();
+        using var batch = _ctx.Uploads.Begin();
+        var cmd = batch.Commands;
+        cmd.FillBuffer(_slots.Handle, 0, _slots.Size, 0);
+        Barrier(cmd, Access.TransferDst, Access.TransferDst);
+        if (from._initialised) CopyHead(cmd, from._slots, _slots);
+        CopyHead(cmd, from._prefixes, _prefixes);
+        CopyHead(cmd, from._arena.Buffer, _arena.Buffer);
+        Barrier(cmd, Access.TransferDst, Access.TransferSrc | Access.TransferDst);
+        _initialised = true;
+    }
+
+    /// <summary>
+    /// Copies the start of <paramref name="from"/> that fits into <paramref name="to"/>.
+    /// </summary>
+    static void CopyHead(IGpuCommandList cmd, DeviceBuffer from, DeviceBuffer to) =>
+        cmd.CopyBuffer(from.Handle, to.Handle, new GpuBufferCopy(0, 0, Math.Min(from.Size, to.Size)));
+
+    /// <summary>
+    /// Writes 0 into the blade count of every slot freed between frames (<see cref="_pendingZero"/>) in one upload batch.
+    /// </summary>
+    void FlushZeroes()
+    {
+        if (_pendingZero.Count == 0) return;
+
+        uint zero = 0;
+        var bytes = MemoryMarshal.AsBytes(new ReadOnlySpan<uint>(in zero));
+        using var batch = _ctx.Uploads.Begin();
+        foreach (int slot in _pendingZero)
+            batch.Write(_slots, (ulong)slot * GrassSlot.Size + 20, bytes);
+        _pendingZero.Clear();
     }
 
     /// <summary>
@@ -384,12 +515,21 @@ public sealed unsafe class FoliageGrassGpu : IDisposable
     /// occlusion test). The draws are read by this frame's draw.
     /// </summary>
     public GrassResult Dispatch(ReadOnlySpan<Vector4> planes, Vector2 eye, float pageSize, int prefixIndex, float fraction, in GrassTables tables,
-        float motionScale = 0, in OcclusionView occlusion = default)
+        float motionScale = 0, in OcclusionView occlusion = default) =>
+        Dispatch(planes, eye, pageSize, prefixIndex, fraction, in tables, motionScale, in occlusion, 0);
+
+    /// <summary>
+    /// <see cref="Dispatch(ReadOnlySpan{Vector4}, Vector2, float, int, float, in GrassTables, float, in OcclusionView)"/> with
+    /// <paramref name="appearFade"/>: the seconds a page's blades take to rise once they are in (0: at once).
+    /// </summary>
+    public GrassResult Dispatch(ReadOnlySpan<Vector4> planes, Vector2 eye, float pageSize, int prefixIndex, float fraction, in GrassTables tables,
+        float motionScale, in OcclusionView occlusion, float appearFade)
     {
         int n = SlotHigh;
         if (n == 0 || tables.PatchCount == 0) return default;
         if (planes.Length > 8) throw new ArgumentException("at most 8 planes", nameof(planes));
         Initialise();
+        FlushZeroes();
         CollectTimes();
         NewFrame();
         var scratch = this._scratch!;
@@ -404,6 +544,7 @@ public sealed unsafe class FoliageGrassGpu : IDisposable
         var counters = (Buffer: countersBuffer, Offset: countersOffset);
         var boundsBinding = new GpuBufferBinding(boundsBuffer, boundsOffset, (ulong)n * 16);
         var viewData = WriteCullView(planes, eye, n, pageSize, prefixIndex, fraction, motionScale, in occlusion);
+        *(Vector4*)(viewData.Pointer + ViewBytes - 16) = new Vector4(Clock, appearFade, 0, 0);
 
         Span<GpuBufferBinding> b = stackalloc GpuBufferBinding[11];
         b[0] = new GpuBufferBinding(viewData.Handle, viewData.Offset, ViewBytes);

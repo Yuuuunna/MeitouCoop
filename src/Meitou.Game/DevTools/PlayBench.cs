@@ -279,7 +279,7 @@ sealed class PlayBench(GameHost host)
         if (_benchScript is null)
         {
             var players = host.Session.CurrentSnapshot.Characters.Where(c => c.IsPlayer).ToList();
-            if (host.Covered || host.TitleScreen.TitleVisible || players.Count == 0)
+            if (host.Transitions.Covered || host.TitleScreen.TitleVisible || players.Count == 0)
             {
                 _benchReadyFor = 0;
                 return true;
@@ -538,7 +538,7 @@ sealed class PlayBench(GameHost host)
         var sb = new StringBuilder();
         var stages = StageClock.Names;
         sb.Append(ci, $"# Play benchmark\n\n{_benchFrames.Count} frames, {sz.X}x{sz.Y}, {RunLine()}.\n\n");
-        if (host.Gpu.Shadow is { Meitou: true } shadowPass)
+        if (host.Gpu?.Shadow is { Meitou: true } shadowPass)
             sb.Append(ci, $"Shadows: {shadowPass.DescribeMeitou()}.\n\n");
         sb.Append("| segment | frames | fps | frame ms p50 | p95 | p99 | max | update ms | ticks/frame | sim ms/tick | gpu ms | render cpu ms | "
             + "alloc MB/s | gen2 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");

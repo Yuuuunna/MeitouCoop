@@ -48,16 +48,19 @@ public sealed partial class WorldViewCodec
                     info.Properties.Single(p => p.Name == nameof(InventoryItemView.StealChance)).ShouldSerialize = (_, value) => value is not null;
                 if (info.Type == typeof(InventoryItemView) || info.Type == typeof(Meitou.Simulation.Trading.TradeItemView))
                     info.Properties.Single(p => p.Name == nameof(InventoryItemView.StolenOwner)).ShouldSerialize = (_, value) => value is not null;
-                info.Properties.Single(p => p.Name == nameof(InventoryItemView.ModTag)).ShouldSerialize = (_, _) => false;
-                info.Properties.Single(p => p.Name == nameof(InventoryItemView.ModTag)).CustomConverter = new ItemTagCodec.NoInlineTag();
+                foreach (var inlineTag in info.Properties.Where(p => p.Name is nameof(InventoryItemView.ModTag) or nameof(InventoryItemView.Tags)))
+                {
+                    inlineTag.ShouldSerialize = (_, _) => false;
+                    inlineTag.CustomConverter = new ItemTagCodec.NoInlineTag();
+                }
                 var tag = info.Properties.Single(p => p.Name == nameof(InventoryItemView.ModTagDigest));
                 tag.Get = value => value switch
                 {
-                    InventoryItemView item => !string.IsNullOrEmpty(item.ModTag) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.ModTag) : item.ModTagDigest ?? "",
-                    Meitou.Simulation.Trading.TradeItemView item => !string.IsNullOrEmpty(item.ModTag) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.ModTag) : item.ModTagDigest ?? "",
-                    Meitou.Simulation.Items.InventoryItemToken item => !string.IsNullOrEmpty(item.ModTag) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.ModTag) : item.ModTagDigest ?? "",
-                    Meitou.Simulation.Items.GroundItemSnapshot item => !string.IsNullOrEmpty(item.ModTag) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.ModTag) : item.ModTagDigest ?? "",
-                    Meitou.Simulation.Items.HeldItemView item => !string.IsNullOrEmpty(item.ModTag) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.ModTag) : item.ModTagDigest ?? "",
+                    InventoryItemView item => !string.IsNullOrEmpty(item.Tags) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.Tags) : !string.IsNullOrEmpty(item.ModTag) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.ModTag) : item.ModTagDigest ?? "",
+                    Meitou.Simulation.Trading.TradeItemView item => !string.IsNullOrEmpty(item.Tags) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.Tags) : !string.IsNullOrEmpty(item.ModTag) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.ModTag) : item.ModTagDigest ?? "",
+                    Meitou.Simulation.Items.InventoryItemToken item => !string.IsNullOrEmpty(item.Tags) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.Tags) : !string.IsNullOrEmpty(item.ModTag) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.ModTag) : item.ModTagDigest ?? "",
+                    Meitou.Simulation.Items.GroundItemSnapshot item => !string.IsNullOrEmpty(item.Tags) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.Tags) : !string.IsNullOrEmpty(item.ModTag) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.ModTag) : item.ModTagDigest ?? "",
+                    Meitou.Simulation.Items.HeldItemView item => !string.IsNullOrEmpty(item.Tags) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.Tags) : !string.IsNullOrEmpty(item.ModTag) ? Meitou.Simulation.Items.ItemTagIdentity.Digest(item.ModTag) : item.ModTagDigest ?? "",
                     _ => "",
                 };
                 tag.ShouldSerialize = (_, value) => value is string { Length: > 0 };
@@ -143,6 +146,7 @@ public sealed partial class WorldViewCodec
         _json.Converters.Add(new CharacterMaps());
         _json.Converters.Add(new ModPresentationJson.Meters());
         _json.Converters.Add(new TerrainPatchSetJson());
+        _json.Converters.Add(new GroundMapsJson());
     }
 
     // Mutable presentation objects are detached on the owner before worker encoding. The recipient's
@@ -182,6 +186,25 @@ public sealed partial class WorldViewCodec
 
         public override void Write(Utf8JsonWriter writer, TerrainPatches value, JsonSerializerOptions options) =>
             writer.WriteBase64StringValue(value.IsEmpty ? [] : TerrainPatchCodec.EncodeSet(value));
+    }
+
+    sealed class GroundMapsJson : JsonConverter<Meitou.Data.World.GroundMaps>
+    {
+        public override Meitou.Data.World.GroundMaps Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            byte[] bytes = reader.GetBytesFromBase64();
+            try
+            {
+                return MapPatchCodec.DecodeSet(bytes);
+            }
+            catch (InvalidDataException e)
+            {
+                throw new JsonException("Invalid map patches.", e);
+            }
+        }
+
+        public override void Write(Utf8JsonWriter writer, Meitou.Data.World.GroundMaps value, JsonSerializerOptions options) =>
+            writer.WriteBase64StringValue(value.IsEmpty ? [] : MapPatchCodec.EncodeSet(value));
     }
 
     sealed record TownDisplay(string Instance, string Record, string Name, Meitou.Data.World.BuildingPlacement Placement, bool Destroyed, string? Owner, string Interior, string Exterior, Meitou.Data.World.BuildingNaming? Naming);
@@ -497,6 +520,19 @@ public sealed partial class WorldViewCodec
         foreach (var floor in snapshot.CarrierFloors)
             CarrierFloorCodec.Validate(floor);
         TerrainPatchCodec.Validate(snapshot.TerrainPatches);
+        MapPatchCodec.Validate(snapshot.MapPatches);
+        if (snapshot.ContainerSections is null || snapshot.ContainerSections.Count > Meitou.Simulation.Items.ShowContainers.MaximumSites
+            || snapshot.ContainerSections.Any(c => c is null || string.IsNullOrEmpty(c.Site) || c.Site.Length > 1024
+                || c.Sections is null || c.Sections.Count > 256
+                || c.Sections.Any(s => s?.Section is null || string.IsNullOrEmpty(s.Section.Name) || s.Section.Name.Length > 256
+                    || s.Section.Width <= 0 || s.Section.Height <= 0))
+            || snapshot.ContainerSections.Select(c => c.Site).Distinct(StringComparer.Ordinal).Count() != snapshot.ContainerSections.Count)
+            throw new InvalidDataException("Invalid container sections presentation.");
+        if (snapshot.TheftContainers is null || snapshot.TheftContainers.Count > 65536
+            || snapshot.TheftContainers.Any(id => string.IsNullOrEmpty(id) || id.Length > 1024))
+            throw new InvalidDataException("Invalid theft containers set.");
+        if (snapshot.OpenContainer is { Length: 0 or > 1024 } || snapshot.ContainerOpenings < 0)
+            throw new InvalidDataException("Invalid open container presentation.");
         if (snapshot.Buildings is null || snapshot.Buildings.Count > 65536
             || snapshot.Buildings.Any(b => b is null || string.IsNullOrEmpty(b.Id) || b.Id.Length > 1024
                 || !Finite(b.Position) || !Finite(b.Rotation) || !Finite(b.CarriedAt) || !Finite(b.CarriedTurn)

@@ -36,10 +36,11 @@ internal readonly record struct StealthKoAwareness
         var senses = aggro?.SensesOf(target);
         var entry = default(SenseEntry);
         bool known = senses is not null && senses.TryGet(id, out entry);
+        bool overflowSpotted = !known && senses is not null && senses.Entries.Count >= SenseBlock.Cap && aggro!.Spotted(target, id);
 
         return new StealthKoAwareness
         {
-            Seen = entry.Seen,
+            Seen = entry.Seen || overflowSpotted,
             Heard = entry.Heard,
             Known = known,
             NoticedInFight = table.Cold(target) is { InCombat: true } && known && aggro?.Unseen(table, id) == false,

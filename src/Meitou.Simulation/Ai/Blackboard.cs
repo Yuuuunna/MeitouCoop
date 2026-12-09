@@ -289,6 +289,12 @@ public sealed class Blackboard
     public IReadOnlyList<AiGoal>[] Roles { get; private set; } = NoRoles;
 
     /// <summary>
+    /// The members' lists widened with the leader's Relaxing goal while the leader relaxes (Fixes setting, <see cref="World.RelaxWithLeaderFix"/>), made
+    /// from <see cref="Roles"/> when a package starts.
+    /// </summary>
+    public RelaxWithLeader RelaxWithLeader { get; } = new();
+
+    /// <summary>
     /// How many members act out each goal type (the crowding count of the original's <c>TaskInfo</c>), as counted on the last package cadence.
     /// </summary>
     public Dictionary<TaskType, int> Crowd { get; } = [];
@@ -411,6 +417,12 @@ public sealed class Blackboard
     public Dictionary<int, string> BedClaims { get; } = [];
 
     /// <summary>
+    /// The members (slots) the last bed claim pass left out for a sleeping desire of 0 although going to bed was open to them
+    /// (<see cref="HomeBedClaims"/>; derived, not hashed).
+    /// </summary>
+    public HashSet<int> BedAwake { get; } = [];
+
+    /// <summary>
     /// The slots of <see cref="SeatClaims"/> whose seat is a workstation without power (state 93 false for row 221 there, so staying home has no
     /// plan; derived with the claims, not hashed).
     /// </summary>
@@ -445,8 +457,8 @@ public sealed class Blackboard
     public TownBuilding? OwnHome { get; set; }
 
     /// <summary>
-    /// The template's <c>public day</c>, which the original writes over <see cref="OwnHome"/>'s public flag (docs/game/locks.md "Data"): what
-    /// trespassing reads.
+    /// Whether the squad's given home was open to the public when attached (true when the squad has no given home); live checks read
+    /// <see cref="Locks.FixtureRegistry.IsPublic"/> on the building itself.
     /// </summary>
     public bool HomePublic { get; init; } = true;
     /// <summary>
@@ -697,6 +709,7 @@ public sealed class Blackboard
         CurrentSlot = slot;
         CurrentIndex = slot >= 0 && _slots.TryGetValue(slot, out var list) ? list.IndexOf(package) : -1;
         Roles = package.Roles;
+        RelaxWithLeader.Load(Roles);
         Version++;
         Home = OwnHome;
         BarTable = -1;
@@ -1309,11 +1322,28 @@ public sealed class AiMind
     public SeatClaim? TownPost { get; set; }
 
     /// <summary>
-    /// The guard (or fallback general) post of its home building it holds for 38 / 268 Static guard
-    /// (<see cref="TownPlaceClaims.ClaimHomeGuardPosts"/>); null when another goal is active or when none was free. Not saved: a load draws again
-    /// (derived, not hashed).
+    /// The guard (or fallback general) post of its home building it goes to for 38 / 268 Static guard
+    /// (<see cref="TownPlaceClaims.ClaimHomeGuardPosts"/>); walkers may share one, only <see cref="HomeGuardHeld"/> holds it. Null when another
+    /// goal is active, when none was free or when another guard held it on arrival. Not saved: a load draws again (derived, not hashed).
     /// </summary>
     public SeatClaim? HomeGuardPost { get; set; }
+
+    /// <summary>
+    /// Whether it holds <see cref="HomeGuardPost"/>: it reached the post while nobody else held it (<c>Task_StandAtNode</c>'s update
+    /// <c>FUN_140354b90</c> writes the holder), until its goal ends (<c>FUN_140354d30</c> clears it). Derived, not hashed.
+    /// </summary>
+    public bool HomeGuardHeld { get; set; }
+
+    /// <summary>
+    /// The tick <see cref="HomeGuardPost"/> was chosen on for the current 38 / 268 goal; a goal taken up after it chooses again. Derived, not hashed.
+    /// </summary>
+    public long HomeGuardPostTick { get; set; } = -1;
+
+    /// <summary>
+    /// Set when it reached its home guard post and another guard held it (<c>FUN_140354b90</c> sets the task's failed flag): the next think ends the
+    /// goal (<see cref="AiSystem.EndStep"/>), which clears it. Derived, not hashed.
+    /// </summary>
+    public bool HomeGuardPostLost { get; set; }
 
     /// <summary>
     /// The post of its squad's gate it holds (an index of <see cref="GatePost.Posts"/>) for a guard post goal of a gate it lives in (the serial step

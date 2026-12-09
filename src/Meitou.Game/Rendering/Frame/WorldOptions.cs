@@ -432,10 +432,10 @@ sealed class WorldOptions
     public bool NoAudio;
 
     /// <summary>
-    /// <c>--action-log off|squad|everyone</c>: whose task changes go to log_actions.txt from the start (<see cref="Host.ActionLogHost"/>; off by
-    /// default, F10 switches it).
+    /// <c>--action-log off|squad|everyone</c>: whose task changes go to log_actions.txt from the start (<see cref="Host.ActionLogHost"/>; everyone
+    /// by default, so a report's log shows what the characters did; F10 switches it).
     /// </summary>
-    public Simulation.Ai.ActionLogScope ActionLog = Simulation.Ai.ActionLogScope.Off;
+    public Simulation.Ai.ActionLogScope ActionLog = Simulation.Ai.ActionLogScope.Everyone;
 
     /// <summary>
     /// <c>--audio-gain</c>: the whole mix raised or lowered, in dB (0: the game's levels).
@@ -597,10 +597,23 @@ sealed class WorldOptions
     public bool HiddenWindow;
 
     /// <summary>
+    /// Interactive window: shown behind the other windows without taking the focus (<c>--background</c>); full screen (and a maximised window)
+    /// waits until it first gets the focus.
+    /// </summary>
+    public bool Background;
+
+    /// <summary>
     /// Interactive loop without a window, swapchain or presentation (<c>--headless</c> or <c>MEITOU_HEADLESS=1</c>; the control channel and
     /// screenshots work); the size is <c>--size</c>, else 1920x1080.
     /// </summary>
     public bool Headless;
+
+    /// <summary>
+    /// The game without a graphics device (<c>--no-gpu</c> or <c>MEITOU_NO_GPU=1</c>; implies <see cref="Headless"/> and <see cref="NoAudio"/>): no
+    /// Vulkan, Metal, window or sound is loaded and no texture, mesh or shader is read; the world, the mods, the saves, the interface's controls and
+    /// the control channel run on the CPU alone (docs/launch-options.md "Without a GPU").
+    /// </summary>
+    public bool NoGpu;
 
     /// <summary>
     /// Offscreen pictures: seconds the grass sway advances every frame (tests the grass motion under a temporal upscaler; 0 holds it still).
@@ -696,10 +709,11 @@ sealed class WorldOptions
     }
 
     /// <summary>
-    /// <c>--low-end</c>'s values, which the Low graphics preset sets too (<c>SettingsMenu.Presets</c>).
+    /// <c>--low-end</c>'s values, which the Low graphics preset sets too (<c>SettingsMenu.Presets</c>). The large impostor distance stays past the
+    /// camera's 2000 boom, or the boulders round the pivot are billboards (docs/impostors.md, #2044).
     /// </summary>
     public const float LowEndObjectDistance = 5000, LowEndObjectLod = 0.25f, LowEndLargeRange = 5050,
-        LowEndImpostorDistance = 1150, LowEndLargeImpostorDistance = 1100,
+        LowEndImpostorDistance = 1150, LowEndLargeImpostorDistance = 4000,
         LowEndGrassDensity = 0.1f, LowEndRenderScale = 0.83f, LowEndParticleDensity = 0.1f, LowEndMaterialDistance = 15000;
 
     /// <summary>

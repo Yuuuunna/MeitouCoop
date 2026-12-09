@@ -38,6 +38,13 @@ public sealed partial class UiBindings
     /// A window's base top-left before its kept drag offset; null centres the window. Inventory windows use the original's opening margin.
     /// </summary>
     public Vector2? WindowPosition { get; set; }
+
+    /// <summary>
+    /// Without <see cref="WindowPosition"/>: the window's top as a share of the viewport's height, its left centred across, both cut to whole pixels
+    /// (the overview's 0.05); null centres the window both ways.
+    /// </summary>
+    public float? WindowTop { get; set; }
+
     /// <summary>
     /// Captions the code sets, by widget name; <see cref="Coded"/> translates a message of the game's catalog.
     /// </summary>
@@ -78,6 +85,11 @@ public sealed partial class UiBindings
     /// Parent-relative runtime geometry, including anonymous layout panels.
     /// </summary>
     public Dictionary<MyGuiWidget, UiRect> RelativePositions { get; } = [];
+    /// <summary>
+    /// Rectangles in pixels from the top-left corner of the widget's parent as it is placed now (a window's direct child: of its inside), by
+    /// widget name: the widget follows its window when that is dragged. <see cref="Positions"/> of the same name comes first.
+    /// </summary>
+    public Dictionary<string, UiRect> LocalPositions { get; } = new(StringComparer.Ordinal);
     /// <summary>
     /// The selected tab of each TabControl, by widget name; 0 when unset.
     /// </summary>
@@ -247,7 +259,8 @@ public static partial class MyGuiPresentation
     /// <summary>
     /// A widget's screen rectangle as MyGUI's history of it gives (docs/formats/mygui.md "Align and pixel rounding"): its rectangle when made
     /// (<see cref="MadeRect"/>) aligned by its parent's sizes since, in whole pixels when the parents are, unless the code placed it (bound
-    /// <see cref="UiBindings.Positions"/> as given, or <see cref="UiBindings.RelativePositions"/> in the parent's size now as
+    /// <see cref="UiBindings.Positions"/> as given, <see cref="UiBindings.LocalPositions"/> from the parent's corner now, or
+    /// <see cref="UiBindings.RelativePositions"/> in the parent's size now as
     /// <c>Widget::setRealCoord</c> converts them; <see cref="MadeAt"/>).
     /// </summary>
     static UiPlaced Place(UiBindings bindings, MyGuiWidget w, Dictionary<string, string> props, UiParent parent)
@@ -260,6 +273,8 @@ public static partial class MyGuiPresentation
 
         if (bindings.Positions.TryGetValue(w.Name, out var positioned))
             return MadeAt(placed, positioned, bindings.MadeSizes.TryGetValue(w.Name, out var size) ? size : null);
+        if (bindings.LocalPositions.Count > 0 && bindings.LocalPositions.TryGetValue(w.Name, out var local))
+            return MadeAt(placed, new(chain.Parent.X + local.X, chain.Parent.Y + local.Y, local.Width, local.Height), null);
         if (bindings.RelativePositions.TryGetValue(w, out var relative)) return MadeAt(placed, relative.RelativeTo(chain.Parent, true), null);
 
         return placed;
@@ -360,13 +375,19 @@ public static partial class MyGuiPresentation
         string caption = bindings.Coded(w.Name) ?? PartText(bindings, props) ?? Loc.TrCaption(layoutCaption);
         if (props.TryGetValue("CaptionOwner", out string? owner))
         {
-            caption = bindings.Coded(owner) ?? Loc.TrCaption(layout.Find(owner)?.Properties.GetValueOrDefault("Caption") ?? "");
+            var ownerWidget = layout.Find(owner);
+            caption = bindings.Coded(owner) ?? Loc.TrCaption(ownerWidget?.Properties.GetValueOrDefault("Caption") ?? "");
             // An EditBox's WordWrap is its text's, which the template's client draws.
             if (!props.ContainsKey("WordWrap") && OwnerProperty(layout, bindings, owner, "WordWrap") is { } wrap)
                 props["WordWrap"] = wrap;
             // So is its TextAlign (MyGUI EditBox::setTextAlign aligns the client's text): the editor's NameText is centred.
-            if (OwnerProperty(layout, bindings, owner, "TextAlign") is { } textAlign && layout.Find(owner)?.Type == "EditBox")
-                props["TextAlign"] = textAlign;
+            if (ownerWidget?.Type == "EditBox")
+            {
+                if (OwnerProperty(layout, bindings, owner, "TextAlign") is { } textAlign)
+                    props["TextAlign"] = textAlign;
+                if (OwnerProperty(layout, bindings, owner, "Static") != "true")
+                    props["EditCaption"] = "true";
+            }
         }
 
         // A TabItem's caption is its tab button's, never drawn on the page.

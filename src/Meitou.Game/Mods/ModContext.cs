@@ -582,20 +582,21 @@ public sealed class ModContext
     /// <summary>
     /// A named, timed status effect (docs/modding.md "Status effects"): the mod's systems put it on and take it off characters with
     /// <see cref="Simulation.Bodies.StatusEffect.Apply"/> and <see cref="Simulation.Bodies.StatusEffect.Remove"/>; the game shows it on the HUD's
-    /// State line, adds its stat amounts while it lasts, ends it when its time runs out and saves it with the character. Its stat amounts are copied
-    /// here. An id another effect has refuses it.
+    /// State line, adds its stat amounts and terms while it lasts, ends it when its time runs out and saves it with the character. Its stat amounts
+    /// and terms are copied here. An id another effect has refuses it.
     /// </summary>
     public Simulation.Bodies.StatusEffect AddStatusEffect(Simulation.Bodies.StatusEffect effect)
     {
         CheckOpen();
         ArgumentNullException.ThrowIfNull(effect);
-        // The stat amounts are copied now: a later change of the mod's list, even inside Initialize, does nothing.
+        // The stat amounts and terms are copied now: a later change of the mod's lists, even inside Initialize, does nothing.
         Simulation.Bodies.StatusEffectModifier[]? modifiers = effect.Modifiers is null ? null : [.. effect.Modifiers];
-        var asked = modifiers is null ? effect : effect with { Modifiers = modifiers };
+        Simulation.Bodies.StatusEffectTerm[]? terms = effect.Terms is null ? null : [.. effect.Terms];
+        var asked = effect with { Modifiers = modifiers!, Terms = terms! };
         if (Simulation.Bodies.StatusEffects.Refusal(asked, Pending.StatusEffects.Select(p => p.Effect)) is { } refusal)
             throw new ArgumentException(refusal, nameof(effect));
 
-        Pending.StatusEffects.Add((effect, modifiers!));
+        Pending.StatusEffects.Add((effect, modifiers!, terms!));
         return effect;
     }
 
@@ -615,15 +616,16 @@ public sealed class ModContext
     /// <summary>
     /// A right click on an item of <paramref name="record"/> (an item record's string id) in a player character's own inventory window, with no
     /// other character's window open (docs/modding.md "Item use"): <paramref name="handler"/> runs in a serial step of the tick and may change the
-    /// world. It returns true when it used the click (removing a used-up item itself), false to let the click equip or move the item as usual. One
-    /// mod per record; a throw is logged and leaves the item where it is.
+    /// world. It returns true when it used the click (removing a used-up item itself), false to let the click equip or move the item as usual.
+    /// Several mods may handle one record, asked in load order until one uses the click; one mod registers a record once. A throw is logged and
+    /// leaves the item where it is.
     /// </summary>
     public void AddItemUse(string record, ItemUseHandler handler)
     {
         CheckOpen();
         ArgumentNullException.ThrowIfNull(handler);
         if (string.IsNullOrWhiteSpace(record)) throw new ArgumentException("An item use needs a record id.", nameof(record));
-        _registry.CheckItemUseFree(record, Pending, Id);
+        ModRegistry.CheckItemUseFree(record, Pending, Id);
         Pending.ItemUses[record] = handler;
     }
 
@@ -633,7 +635,15 @@ public sealed class ModContext
     /// it in its place in the list under Meitou keys (the original's list never holds it), and a load puts it back while the type is registered.
     /// One mod per number, whether claimed as a job or a goal type (a mod may claim one number as both).
     /// </summary>
-    public void AddJobType(Data.Gameplay.Ai.TaskType type, string name)
+    public void AddJobType(Data.Gameplay.Ai.TaskType type, string name) => AddJobType(type, name, null);
+
+    /// <summary>
+    /// A job type of the mod's own (docs/modding.md "Mod jobs") with an optional host-thread <paramref name="label"/> callback (called while a tick
+    /// may be in flight) for the part of the jobs panel row after <paramref name="name"/> (<c>"{name}: {label}"</c>), translated through the mod's
+    /// catalogues and kept on one line. A null or blank return falls through to the engine's target lookup (building, rock, machine, dummy or
+    /// character) and then plain <paramref name="name"/>; a callback that throws is logged once and disabled for the session.
+    /// </summary>
+    public void AddJobType(Data.Gameplay.Ai.TaskType type, string name, Func<Simulation.Production.PermaJob, string?>? label)
     {
         CheckOpen();
         if (string.IsNullOrWhiteSpace(name) || name.Length > SimulationExtensions.MaximumJobNameLength)
@@ -642,13 +652,15 @@ public sealed class ModContext
         _registry.CheckJobTypeFree(type, Pending, Id);
         Pending.JobTypes[type] = name;
         Pending.JobTypeTexts[type] = Texts;
+        if (label is not null) Pending.JobTypeLabels[type] = label;
     }
 
     /// <summary>
     /// An offer of one of the mod's job types on the player's buildings (docs/modding.md "Mod jobs"): the right-click menu of a finished building
     /// of the player's faction whose record the offer names shows its caption to a selection holding a character it is for, and choosing it gives
-    /// each such character the job on that building, in the place of the one of that type it held. After the type's <see cref="AddJobType"/>; one
-    /// offer per type. Refused: what <see cref="Simulation.Production.ModJobOffer.Refusal"/> names, a caption that is the label of one of the
+    /// each such character the job on that building, in the place of the one of that type it held. After the type's
+    /// <see cref="AddJobType(Data.Gameplay.Ai.TaskType, string)"/>; one offer per type. Refused: what
+    /// <see cref="Simulation.Production.ModJobOffer.Refusal"/> names, a caption that is the label of one of the
     /// game's own verbs, and a building that is no BUILDING of the loaded data.
     /// </summary>
     public void AddJobOffer(Simulation.Production.ModJobOffer offer)
@@ -729,6 +741,25 @@ public sealed class ModContext
     /// what shows, read and choose the build window's buildings. Host thread only.
     /// </summary>
     public ModInterface Interface => field ??= new ModInterface(_registry.Interface, Id);
+
+    /// <summary>
+    /// First-class MyGUI-free Meitou UI API for registering native HUD docks, inspector drawers/sections, utility pills, command extensions,
+    /// portrait overlays, standalone floating Meitou panels, and UI themes.
+    /// </summary>
+    public MeitouUiApi MeitouUi => field ??= CreateMeitouUiApi();
+
+    /// <summary>
+    /// Creates the mod's <see cref="MeitouUiApi"/> and binds its pending list into <see cref="Pending"/>.
+    /// </summary>
+    MeitouUiApi CreateMeitouUiApi()
+    {
+        var api = new MeitouUiApi(Id);
+        Pending.MeitouUi.Add(host =>
+        {
+            foreach (var apply in api.Pending) apply(host);
+        });
+        return api;
+    }
 
     /// <summary>
     /// Tells <paramref name="written"/> the full path of each save folder the game finishes writing (docs/modding.md "Persistence"), on the host's
@@ -1017,6 +1048,11 @@ public sealed class ModContext
     public ModTerrain Terrain => field ??= new ModTerrain(_registry.Terrain, _world, Id);
 
     /// <summary>
+    /// The mod's map patches (docs/modding.md "Map patches"): painting the ground, the biomes and the areas, set from its frame or hooks.
+    /// </summary>
+    public ModMaps Maps => field ??= new ModMaps(_world, Id);
+
+    /// <summary>
     /// The mod's objects in the world under the pointer (docs/modding.md "World objects"): <paramref name="pick"/> answers the nearest of them along
     /// the context's ray (null: none) for a right click's target and the pointer, and for a left click's selection; the nearest of every mod's and
     /// the game's own targets takes the click. Host thread.
@@ -1066,6 +1102,24 @@ public sealed class ModContext
     }
 
     /// <summary>
+    /// Puts the item record <paramref name="record"/> (a weapon, crossbow, armour, item, container, limb replacement or map item record's string
+    /// id) under <paramref name="category"/> and <paramref name="subCategory"/> ("" none) in the debug menu's item picker (docs/modding.md
+    /// "Item picker categories"), in place of the game's grouping by record type and <c>item function</c>; nothing else reads it. The names are
+    /// shown as given: the mod translates them. A category no game category has is listed after the game's, in the order the mods first name
+    /// them; several mods may share one by its name. A record named again (by this or a later mod) takes the later answer. A record the picker
+    /// does not offer is left out as before.
+    /// </summary>
+    public void AddItemPickerCategory(string record, string category, string subCategory = "")
+    {
+        CheckOpen();
+        ArgumentException.ThrowIfNullOrWhiteSpace(record);
+        ArgumentException.ThrowIfNullOrWhiteSpace(category);
+        ArgumentNullException.ThrowIfNull(subCategory);
+        // The picker joins a category and its sub-category with a bar in its row ids.
+        Pending.Objects.AddItemCategory(record, category.Trim().Replace('|', '/'), subCategory.Trim().Replace('|', '/'));
+    }
+
+    /// <summary>
     /// The particle system of the ground's own dust at <paramref name="at"/> (docs/modding.md "Ground effects"), what a footstep there kicks up,
     /// to play as any effect (<see cref="PlayEffect(string, EffectAnchor, float, System.Numerics.Vector3?)"/>, its anchor
     /// <see cref="EffectAnchor.Lit"/>). Null under water, on a building's floor, where the ground has none, or with the Dry ground effect off.
@@ -1076,8 +1130,8 @@ public sealed class ModContext
     /// <summary>
     /// Claims the WORLD_EVENT_STATE <paramref name="record"/> (docs/modding.md "World states"): while the mod has set a value on it in a world
     /// (<see cref="Simulation.Factions.ModWorldState.Set"/>, in a serial phase), every data record that tests the state reads that value; until then,
-    /// and without the mod, its own conditions answer. The values are saved in the mod's save data. A record that is no WORLD_EVENT_STATE, or one
-    /// another mod claimed, refuses the mod.
+    /// and without the mod, its own conditions answer. The values are saved in the mod's save data. Several mods may claim one state: the latest in
+    /// load order that has a value set answers. A record that is no WORLD_EVENT_STATE, or one this mod claimed already, refuses the mod.
     /// </summary>
     public Simulation.Factions.ModWorldState AddWorldState(string record)
     {
@@ -1085,7 +1139,7 @@ public sealed class ModContext
         ArgumentNullException.ThrowIfNull(record);
         if (Data.Find(record) is not { Type: global::Meitou.Data.Fcs.FcsRecordType.WorldEventState })
             throw new ArgumentException($"'{record}' is not a WORLD_EVENT_STATE of the loaded data.", nameof(record));
-        _registry.CheckWorldStateFree(record, Pending, Id);
+        ModRegistry.CheckWorldStateFree(record, Pending, Id);
 
         var state = new Simulation.Factions.ModWorldState(Id, record);
         Pending.WorldStates.Add(state);

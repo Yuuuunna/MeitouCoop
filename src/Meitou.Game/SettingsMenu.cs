@@ -123,9 +123,82 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// </summary>
     internal bool MenuOpen, ResetPending;
     /// <summary>
-    /// The page shown (<see cref="Pages"/>), the Graphics tab, and the row the keys focus (-1: none).
+    /// The page shown (<see cref="Pages"/>), the Graphics tab, the last non-Graphics page (for returning from docked Graphics), and the row the keys
+    /// focus (-1: none).
     /// </summary>
     internal int Page, GraphicsPage, Focus = -1;
+    /// <summary>
+    /// The page to return to when leaving the docked Graphics view.
+    /// </summary>
+    int _lastNonGraphicsPage;
+    /// <summary>
+    /// The centered window's logical width and height (16:9; renders at 1600x900 on 1080p and the same proportion on smaller/larger screens).
+    /// </summary>
+    internal const float FullWidth = 1440, FullHeight = 810;
+    /// <summary>
+    /// The docked Graphics panel's logical width (~29% of a 16:9 screen at 1080p scale).
+    /// </summary>
+    internal const float DockedWidth = 560;
+    /// <summary>
+    /// The left navigation sidebar's logical width when centered.
+    /// </summary>
+    internal const float SidebarWidth = 176;
+    /// <summary>
+    /// Symmetric outer horizontal margin around the content column (left and right).
+    /// </summary>
+    internal const float OuterMargin = 16;
+    /// <summary>
+    /// The header and footer bars' logical heights.
+    /// </summary>
+    internal const float HeaderHeight = 36, FooterHeight = 38;
+    /// <summary>
+    /// The page title strip's logical top and height, and the first content row's top below it.
+    /// </summary>
+    internal const float TitleTop = HeaderHeight + 8, TitleHeight = 24, PageContentTop = TitleTop + TitleHeight + 6;
+    /// <summary>
+    /// The window's current logical height (810 when centered; stretches to viewport height when docked on Graphics).
+    /// </summary>
+    internal float WindowHeight { get; private set; } = FullHeight;
+    /// <summary>
+    /// Whether the Graphics settings page is currently active (not searching or minimized).
+    /// </summary>
+    internal bool OnGraphicsPage => Page == GraphicsPageIndex && !Search.Active && !Window.Minimized;
+    /// <summary>
+    /// Whether the Graphics live-preview docked layout is active (hides the HUD and nav sidebar, docks the panel on the left or right edge).
+    /// </summary>
+    internal bool GraphicsDocked => OnGraphicsPage && Window.DockMode != GraphicsDockMode.Normal;
+    /// <summary>
+    /// Eased dock progress (0: full centered window with sidebar; 1: docked narrow Graphics panel without sidebar).
+    /// </summary>
+    internal float Dock => MenuMotion.Ease(Motion.DockProgress);
+    /// <summary>
+    /// Eased dock side progress (0: docked on the left edge; 1: docked on the right edge).
+    /// </summary>
+    internal float DockSide => MenuMotion.Ease(Motion.DockSideProgress);
+    /// <summary>
+    /// Current logical window width (1440 centered, 560 when docked on Graphics).
+    /// </summary>
+    internal float WindowWidth => FullWidth + (DockedWidth - FullWidth) * Dock;
+    /// <summary>
+    /// Left logical X of the content column (SidebarWidth + OuterMargin when centered, OuterMargin when docked).
+    /// </summary>
+    internal float ContentLeft => OuterMargin + SidebarWidth * (1f - Dock);
+    /// <summary>
+    /// Logical width of the content column, leaving symmetric <see cref="OuterMargin"/> on both sides.
+    /// </summary>
+    internal float ContentWidth => WindowWidth - ContentLeft - OuterMargin;
+    /// <summary>
+    /// Top logical Y of the footer bar.
+    /// </summary>
+    internal float FooterTop => WindowHeight - FooterHeight;
+    /// <summary>
+    /// Bottom logical Y of the scrolled settings list viewport.
+    /// </summary>
+    internal float ViewportBottom => FooterTop - 6;
+    /// <summary>
+    /// Syncs <see cref="PlayerInterface.HideHudForSettings"/> so the game HUD hides cleanly whenever Graphics settings is active.
+    /// </summary>
+    internal void SyncHudVisibility() => Player.HideHudForSettings = MenuOpen && GraphicsDocked;
     /// <summary>
     /// The page's scroll (shown and aimed at), its limit, and the window's scale (1 at 1120 × 720).
     /// </summary>
@@ -150,6 +223,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// While the scroll bar's thumb is dragged, the grab point's distance below the thumb's top, pixels; null when it is not.
     /// </summary>
     float? _thumbGrab;
+    /// <summary>
+    /// The widget a left press went down on (its bounds and label, as <see cref="Hits"/> is rebuilt each frame): it acts on the release over it;
+    /// null when none.
+    /// </summary>
+    (UiRect Bounds, string Label)? _pressedHit;
     /// <summary>
     /// The action waiting for a key or button to bind; null when none.
     /// </summary>
@@ -178,6 +256,26 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// Where the typed value's box is.
     /// </summary>
     internal UiRect NumberBounds;
+
+    /// <summary>
+    /// The text field currently being drag-selected by the pointer; null when none.
+    /// </summary>
+    TextField? _selectingField;
+
+    /// <summary>
+    /// The bounds of the text field being drag-selected, for resolving a pointer move before the next focused draw.
+    /// </summary>
+    UiRect? _selectingFieldBounds;
+
+    /// <summary>
+    /// The last press in a text field and when, for the double click that selects a word.
+    /// </summary>
+    (TextField Field, long At)? _lastFieldPress;
+
+    /// <summary>
+    /// A text field's double-click time, seconds.
+    /// </summary>
+    const double FieldDoubleClickSeconds = 0.25;
 
     /// <summary>
     /// Groups the look switches into features.
@@ -351,12 +449,16 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             {
                 Window.SetMinimized(false);
                 Motion.LastFrameAt = 0;
+                Motion.DockProgress = GraphicsDocked ? 1f : 0f;
+                Motion.DockSideProgress = Window.DockRight ? 1f : 0f;
                 Player.SetSettingsOpen(true);
                 Player.CloseOptions = () => Visible = false;
+                SyncHudVisibility();
             }
             else
             {
                 Window.SetMinimized(false);
+                SyncHudVisibility();
                 save();
             }
         }
@@ -379,7 +481,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// <summary>
     /// Set by the showcase: presets are neither read from nor written to disk.
     /// </summary>
-    internal bool NoDiskWrites { get; init; }
+    internal bool NoDiskWrites { get; set; }
 
     /// <summary>
     /// Opens the menu on the Graphics page's tab <paramref name="tab"/>.
@@ -387,12 +489,15 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     internal void ShowGraphicsTab(int tab)
     {
         Visible = true;
-        Page = 1;
+        Page = GraphicsPageIndex;
         GraphicsPage = tab;
         ActiveChoice = null;
         PresetNaming.Open = false;
         Search.Clear();
         ScrollOffset = ScrollTarget = 0;
+        Motion.DockProgress = GraphicsDocked ? 1f : 0f;
+        Motion.DockSideProgress = Window.DockRight ? 1f : 0f;
+        SyncHudVisibility();
     }
 
     /// <summary>
@@ -412,6 +517,9 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// </summary>
     internal void Navigate(int next)
     {
+        if (Page != GraphicsPageIndex && next == GraphicsPageIndex) _lastNonGraphicsPage = Page;
+        else if (next != GraphicsPageIndex) _lastNonGraphicsPage = next;
+
         Page = next;
         ScrollOffset = ScrollTarget = 0;
         Motion.ContentProgress = 0;
@@ -420,6 +528,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         Rebinding = null;
         Notice = "";
         Search.Clear();
+        SyncHudVisibility();
     }
 
     /// <summary>
@@ -488,218 +597,123 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// <summary>
     /// Applies a new attackers-per-target setting to the running combat system.
     /// </summary>
-    public Action<int?>? AttackSlotsChanged { get; init; }
+    public Action<int?>? AttackSlotsChanged { get; set; }
 
     /// <summary>
     /// Applies the late-dodges setting to the running combat system.
     /// </summary>
-    public Action<bool>? LateDefencesChanged { get; init; }
+    public Action<bool>? LateDefencesChanged { get; set; }
 
     /// <summary>
     /// Applies the turret gunner facing fix to the running combat system.
     /// </summary>
-    public Action<bool>? GunnerFacingChanged { get; init; }
+    public Action<bool>? GunnerFacingChanged { get; set; }
 
     /// <summary>
     /// Applies the punch reach fix (<see cref="UserConfig.FixPunchReach"/>) to the running combat system.
     /// </summary>
-    public Action<bool>? PunchReachChanged { get; init; }
+    public Action<bool>? PunchReachChanged { get; set; }
 
     /// <summary>
     /// Applies the indoor shots fix (<see cref="UserConfig.FixIndoorShots"/>) to the running combat system.
     /// </summary>
-    public Action<bool>? IndoorShotsChanged { get; init; }
+    public Action<bool>? IndoorShotsChanged { get; set; }
 
     /// <summary>
     /// Applies the animal moves fix (<see cref="UserConfig.FixAnimalMoves"/>) to the running combat system.
     /// </summary>
-    public Action<bool>? AnimalMovesChanged { get; init; }
+    public Action<bool>? AnimalMovesChanged { get; set; }
+
+    /// <summary>
+    /// Applies the arm-out kick fix (<see cref="UserConfig.FixArmOutKick"/>) to the running combat system.
+    /// </summary>
+    public Action<bool>? ArmOutKickChanged { get; set; }
 
     /// <summary>
     /// Applies the turret assault fix (<see cref="UserConfig.FixTurretAssault"/>) to the running combat system.
     /// </summary>
-    public Action<bool>? TurretAssaultChanged { get; init; }
+    public Action<bool>? TurretAssaultChanged { get; set; }
 
     /// <summary>
-    /// Applies the bench facing fix (<see cref="UserConfig.FixBenchFacing"/>).
+    /// Sets a switch of the world on the running world (<see cref="WorldSwitch"/>) when its toggle or Restore defaults changes it.
     /// </summary>
-    public Action<bool>? BenchFacingChanged { get; init; }
-
-    /// <summary>
-    /// Applies the seat bed fix (<see cref="UserConfig.FixSeatBeds"/>).
-    /// </summary>
-    public Action<bool>? SeatBedsChanged { get; init; }
-
-    /// <summary>
-    /// Applies the woken carry fix (<see cref="UserConfig.FixWokenCarry"/>).
-    /// </summary>
-    public Action<bool>? WokenCarryChanged { get; init; }
-
-    /// <summary>
-    /// Applies the prisoner pose fix (<see cref="UserConfig.FixPrisonPose"/>).
-    /// </summary>
-    public Action<bool>? PrisonPoseChanged { get; init; }
-
-    /// <summary>
-    /// Applies the caged animal fix (<see cref="UserConfig.FixCagedAnimals"/>).
-    /// </summary>
-    public Action<bool>? CagedAnimalsChanged { get; init; }
-
-    /// <summary>
-    /// Applies the bag search fix (<see cref="UserConfig.FixBagSearch"/>).
-    /// </summary>
-    public Action<bool>? BagSearchChanged { get; init; }
-
-    /// <summary>
-    /// Applies the pick-up theft fix (<see cref="UserConfig.FixPickUpTheft"/>).
-    /// </summary>
-    public Action<bool>? PickUpTheftChanged { get; init; }
-
-    /// <summary>
-    /// Applies the missing-materials line fix (<see cref="UserConfig.FixMissingMaterials"/>).
-    /// </summary>
-    public Action<bool>? MissingMaterialsChanged { get; init; }
-
-    /// <summary>
-    /// Applies the builders' full fetch fix (<see cref="UserConfig.FixFetchAll"/>).
-    /// </summary>
-    public Action<bool>? FetchAllChanged { get; init; }
-
-    /// <summary>
-    /// Applies the builders' kept-materials fix (<see cref="UserConfig.FixKeepMaterials"/>).
-    /// </summary>
-    public Action<bool>? KeepMaterialsChanged { get; init; }
-
-    /// <summary>
-    /// Applies the covered-upgrade fix (<see cref="UserConfig.FixCoveredUpgrade"/>).
-    /// </summary>
-    public Action<bool>? CoveredUpgradeChanged { get; init; }
-
-    /// <summary>
-    /// Applies the freed-slave fix (<see cref="UserConfig.FixFreedSlaves"/>).
-    /// </summary>
-    public Action<bool>? FreedSlavesChanged { get; init; }
-
-    /// <summary>
-    /// Applies the sleepers' stay-in-bed fix (<see cref="UserConfig.FixSleepersStay"/>).
-    /// </summary>
-    public Action<bool>? SleepersStayChanged { get; init; }
-
-    /// <summary>
-    /// Applies the research queue order fix (<see cref="UserConfig.FixResearchOrder"/>).
-    /// </summary>
-    public Action<bool>? ResearchOrderChanged { get; init; }
-
-    /// <summary>
-    /// Applies the animals' staying close fix (<see cref="UserConfig.FixAnimalStayClose"/>).
-    /// </summary>
-    public Action<bool>? AnimalStayCloseChanged { get; init; }
-
-    /// <summary>
-    /// Applies the talk-over-ambient-starter fix (<see cref="UserConfig.FixTalkOverStarter"/>).
-    /// </summary>
-    public Action<bool>? TalkOverStarterChanged { get; init; }
-
-    /// <summary>
-    /// Applies the free-food hunger-floor fix (<see cref="UserConfig.FixHungerFloor"/>).
-    /// </summary>
-    public Action<bool>? HungerFloorChanged { get; init; }
-
-    /// <summary>
-    /// Applies the shop counter talk reach (<see cref="UserConfig.CounterTalk"/>).
-    /// </summary>
-    public Action<bool>? CounterTalkChanged { get; init; }
-
-    /// <summary>
-    /// Applies the animals' limb eating (<see cref="UserConfig.AnimalsEatLimbs"/>).
-    /// </summary>
-    public Action<bool>? AnimalsEatLimbsChanged { get; init; }
-
-    /// <summary>
-    /// Applies the drop out of loot windows (<see cref="UserConfig.DropFromLoot"/>).
-    /// </summary>
-    public Action<bool>? DropFromLootChanged { get; init; }
+    public Action<WorldSwitch, bool>? WorldSwitchChanged { get; set; }
 
     /// <summary>
     /// Called when an off-screen switch changes (the config holds the new values).
     /// </summary>
-    public Action? OffscreenChanged { get; init; }
+    public Action? OffscreenChanged { get; set; }
 
     /// <summary>
     /// The Tutorials option changed (the config holds it).
     /// </summary>
-    public Action<bool>? TutorialsChanged { get; init; }
+    public Action<bool>? TutorialsChanged { get; set; }
 
     /// <summary>
     /// The Reset Tutorials button.
     /// </summary>
-    public Action? ResetTutorials { get; init; }
+    public Action? ResetTutorials { get; set; }
 
     /// <summary>
     /// The animals' pick-up switch changed (<see cref="UserConfig.AnimalsPickUp"/>).
     /// </summary>
-    public Action<bool>? AnimalsPickUpChanged { get; init; }
-
-    /// <summary>
-    /// The loot-into-backpack switch changed (<see cref="UserConfig.TakeIntoBackpack"/>).
-    /// </summary>
-    public Action<bool>? TakeIntoBackpackChanged { get; init; }
+    public Action<bool>? AnimalsPickUpChanged { get; set; }
 
     /// <summary>
     /// The fast speeds changed (<see cref="UserConfig.FastSpeed"/>, <see cref="UserConfig.FastestSpeed"/>).
     /// </summary>
-    public Action? TimeSpeedsChanged { get; init; }
+    public Action? TimeSpeedsChanged { get; set; }
 
     /// <summary>
     /// Applies a new camera rotation speed (<see cref="UserConfig.CameraRotateSpeed"/>) to the camera.
     /// </summary>
-    public Action<float>? CameraRotateSpeedChanged { get; init; }
+    public Action<float>? CameraRotateSpeedChanged { get; set; }
 
     /// <summary>
     /// A camera option other than the rotation speed changed (invert X / Y, smoothing, move speed, zoom speed; <see cref="UserConfig.ApplyCamera"/>).
     /// </summary>
-    public Action? CameraChanged { get; init; }
+    public Action? CameraChanged { get; set; }
 
     /// <summary>
     /// The person races of the loaded data with their skin default (<c>CharacterRenderer.PersonRaces</c>), listed on Graphics > Skin.
     /// </summary>
-    public IReadOnlyList<(string Id, string Name, bool Default)> SkinRaceList { get; init; } = [];
+    public IReadOnlyList<(string Id, string Name, bool Default)> SkinRaceList { get; set; } = [];
 
     /// <summary>
     /// A race's skin was turned on or off (the config's <see cref="UserConfig.SkinRaces"/> holds it); the game hands it to the character renderer.
     /// </summary>
-    public Action? SkinRacesChanged { get; init; }
+    public Action? SkinRacesChanged { get; set; }
 
     /// <summary>
     /// Called when a Gameplay setting changes (the config holds the new values); the game hands them to the running world.
     /// </summary>
-    public Action? GameplayChanged { get; init; }
+    public Action? GameplayChanged { get; set; }
 
     /// <summary>
     /// Called when an audio slider changes (the config holds the new values); the game applies them to the running sound.
     /// </summary>
-    public Action? AudioChanged { get; init; }
+    public Action? AudioChanged { get; set; }
 
     /// <summary>
     /// The Output device row's choices: the outputs the sound can play on (<see cref="Audio.AudioSystem.OutputDevices"/>); null or empty hides
     /// the row (a host without sound).
     /// </summary>
-    public Func<IReadOnlyList<string>>? AudioDevices { get; init; }
+    public Func<IReadOnlyList<string>>? AudioDevices { get; set; }
 
     /// <summary>
     /// Moves the sound to the newly chosen output (<see cref="UserConfig.AudioDevice"/>).
     /// </summary>
-    public Action? AudioDeviceChanged { get; init; }
+    public Action? AudioDeviceChanged { get; set; }
 
     /// <summary>
     /// The registered settings; read each time the page is drawn, since mods load after the menu may be made.
     /// </summary>
-    public Func<IReadOnlyList<ModSettingsGroup>> ModSettings { get; init; } = () => [];
+    public Func<IReadOnlyList<ModSettingsGroup>> ModSettings { get; set; } = () => [];
 
     /// <summary>
     /// The enabled mods' names and folders, in load order: where the look bar finds the look presets mods ship.
     /// </summary>
-    public Func<IReadOnlyList<(string Name, string Folder)>> ModFolders { get; init; } = () => [];
+    public Func<IReadOnlyList<(string Name, string Folder)>> ModFolders { get; set; } = () => [];
 
     #endregion
 
@@ -793,14 +807,13 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     static readonly (string Choice, int First, string Label, string[] Options, string Hint, string Section)[] Techniques =
     [
         (WorldFrame.SunShadowsChoice, 2, "Sun shadow technique", ["Soft cascades", "Ray traced"],
-            "Soft cascaded maps to the horizon, or a ray to the sun from every pixel: as sharp as the caster is close, grass shadows too "
-                + "(needs ray tracing).",
+            "Soft shadow cascades or per-pixel ray-traced sun shadows.",
             "Lighting"),
         (WorldFrame.OcclusionChoice, 1, "Ambient occlusion technique", ["SSAO", "GTAO"],
-            "SSAO is a cheap estimate; GTAO measures how much sky each pixel sees and keeps the colour of the light bounced in corners. Costs more.",
+            "Fast screen-space SSAO or accurate horizon-based GTAO.",
             "Lighting"),
         (WorldFrame.GiChoice, 1, "Indirect light technique", ["Probes", "Probes and cache"],
-            "Ray-traced probes, or the probes moved out of walls with a fine cache of traced rays near the camera.", "Lighting"),
+            "Ray-traced light probes, or probes with a near-camera cache.", "Lighting"),
     ];
     /// <summary>
     /// The technique each effect had when it was last on (this session), by its choice: turning the effect back on returns to it.
@@ -1107,13 +1120,36 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     }
 
     /// <summary>
-    /// The sun shadows' master switch, the head of the Shadows feature (the lamps' and the contact shadows are under it): off, the game's cascades,
-    /// or Meitou's (their technique is the row under it).
+    /// Original Kenshi graphics sliders kept visible when the Faithful look is selected (uncapped, with Faithful default range markers).
+    /// </summary>
+    static readonly HashSet<string> FaithfulGraphicsSliders =
+    [
+        WorldFrame.SunShadowsChoice, WorldFrame.ShadowDistanceSlider, WorldFrame.ShadowMapSlider,
+        WorldFrame.WaterReflectionSlider, WorldFrame.ReflectionRangeSlider,
+        WorldFrame.TerrainErrorSlider, WorldFrame.MaterialDistanceSlider,
+        WorldFrame.FoliageDistanceSlider, WorldFrame.FoliageLodSlider, WorldFrame.GrassDistanceSlider, WorldFrame.GrassDensitySlider,
+        WorldFrame.ObjectDistanceSlider, WorldFrame.DistantTownsSlider, WorldFrame.ObjectLodSlider,
+        WorldFrame.CharacterDistanceSlider,
+        WorldFrame.ParticleSliders[0], WorldFrame.ParticleSliders[1], WorldFrame.HazeDistanceSlider,
+    ];
+
+    /// <summary>
+    /// Indices into <see cref="GraphicsPages"/> that hold Faithful (base Kenshi) graphics settings (omitting Meitou-only Colour, Post FX, Interface).
+    /// </summary>
+    static readonly int[] FaithfulGraphicsTabs = [0, 1, 2, 3, 4, 5, 6];
+
+    /// <summary>
+    /// The sun shadows' master switch, the head of the Shadows feature: Off | On in Faithful look, or Off | Faithful | Meitou in Meitou look.
     /// </summary>
     Entry SunShadowsRow(Slider choice)
     {
-        const string hint = "The sun's shadows: off, the game's cascades, or Meitou's, soft and to the horizon or ray traced. "
-            + "The lamps' shadows are inside.";
+        const string hint = "Sun and lamp shadows across terrain, buildings and characters.";
+        if (LookPresets.FaithfulLook)
+        {
+            var faithfulShadows = new Choice(() => ["Off", "On"], () => choice.Get() >= 0.5f ? 1 : 0, i => choice.Set(i == 0 ? 0 : 1));
+            return new("Shadows", hint, Segmented: true, Choice: faithfulShadows, Raw: choice.Label);
+        }
+
         var shadows = new Choice(() => ["Off", "Faithful", "Meitou"], () => Math.Min((int)MathF.Round(choice.Get()), 2), i => SetEffect(choice, 2, i));
 
         return new("Shadows", hint, Segmented: true, Choice: shadows, Raw: choice.Label);
@@ -1224,20 +1260,24 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     List<Entry> GraphicsRows(string section)
     {
         var changes = LookPresets.LookChanges();
-        var result = Values.Toggles
-            .Where(toggle => ToggleSection(toggle.Label) == section && ShownSwitch(toggle.Label))
-            .OrderBy(toggle => LauncherSchema.Order(SwitchKey(toggle.Label)))
-            .Select(toggle => LookSwitchRow(toggle, changes))
-            .Concat(Values.Sliders
-                .Where(s => GraphicsSliderShown(s, section))
-                .OrderBy(s => LauncherSchema.Order(s.Label))
-                .Select(s => LookSliderRow(s, changes)))
-            .Concat(TechniqueRows(section))
+        bool faithfulLook = LookPresets.FaithfulLook;
+        var switches = faithfulLook
+            ? Enumerable.Empty<Entry>()
+            : Values.Toggles
+                .Where(toggle => ToggleSection(toggle.Label) == section && ShownSwitch(toggle.Label))
+                .OrderBy(toggle => LauncherSchema.Order(SwitchKey(toggle.Label)))
+                .Select(toggle => LookSwitchRow(toggle, changes));
+        var sliders = Values.Sliders
+            .Where(s => GraphicsSliderShown(s, section) && (!faithfulLook || FaithfulGraphicsSliders.Contains(s.Label)))
+            .OrderBy(s => LauncherSchema.Order(s.Label))
+            .Select(s => LookSliderRow(s, changes));
+        var result = switches
+            .Concat(sliders)
+            .Concat(faithfulLook ? [] : TechniqueRows(section))
             .ToList();
 
-        // Graphics > Characters, in the Skin feature: after the switch, one row per person race of the loaded data (mods too), on or off against its
-        // default.
-        if (section == "Characters")
+        // Graphics > Characters, in the Skin feature (Meitou look only): one row per person race of the loaded data (mods too).
+        if (section == "Characters" && !faithfulLook)
         {
             foreach (var (id, name, byDefault) in SkinRaceList)
             {
@@ -1507,12 +1547,14 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     public bool Contains(Vector2 at) => Visible && (!Window.Minimized || Window.MinimizedBounds.Contains(at.X, at.Y));
 
     /// <summary>
-    /// A button press: a binding being set takes it, a typed value is committed first, then the hit widget acts (a slider starts its drag); true
-    /// while the menu takes the point.
+    /// A button press: a binding being set takes it, a typed value is committed first, then a slider starts its drag and any other widget acts on
+    /// the release over it (<see cref="MouseUp(Vector2, MouseButton?)"/>); true while the menu takes the point.
     /// </summary>
     public bool MouseDown(Vector2 at, MouseButton button = MouseButton.Left)
     {
         if (!Visible) return false;
+
+        _pressedHit = null;
 
         if (Window.Minimized)
         {
@@ -1523,7 +1565,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             if (button != MouseButton.Left) return true;
 
             var barHit = Hits.LastOrDefault(h => h.Bounds.Contains(at.X, at.Y));
-            if (barHit is not null) barHit.Activate();
+            if (barHit is not null) _pressedHit = (barHit.Bounds, barHit.Label);
             else Window.BeginDrag(at);
             return true;
         }
@@ -1536,7 +1578,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         {
             if (button == MouseButton.Left && Hits.LastOrDefault(h => h.Bounds.Contains(at.X, at.Y)) is { } cancel)
             {
-                cancel.Activate();
+                _pressedHit = (cancel.Bounds, cancel.Label);
                 return true;
             }
 
@@ -1546,19 +1588,38 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
 
         if (button != MouseButton.Left) return true;
 
+        if (PresetNaming.Open && PresetNaming.BoxBounds.Contains(at.X, at.Y))
+        {
+            PressTextField(PresetNaming.Field, PresetNaming.BoxBounds, at);
+            return true;
+        }
+
         // A press anywhere leaves the search and filter boxes; one on them focuses them again.
         Search.Focused = false;
         ModsPage.FilterFocused = false;
 
         if (EditingNumber is not null)
         {
-            if (NumberBounds.Contains(at.X, at.Y)) return true;
+            if (NumberBounds.Contains(at.X, at.Y))
+            {
+                PressTextField(Number, NumberBounds, at);
+                return true;
+            }
             if (!CommitNumber()) return true;
         }
         if (TextEdit.Editing is not null)
         {
-            if (TextEdit.Bounds.Contains(at.X, at.Y)) return true;
+            if (TextEdit.Bounds.Contains(at.X, at.Y))
+            {
+                PressTextField(TextEdit.Field, TextEdit.Bounds, at);
+                return true;
+            }
             TextEdit.Commit();
+        }
+
+        if (!PresetNaming.Open && !ResetPending && PendingAction is null && ActiveChoice is null)
+        {
+            if (Search.PressIfHit(at) || ModsPage.PressFilterIfHit(at)) return true;
         }
 
         if (GrabScrollBar(at)) return true;
@@ -1578,10 +1639,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
 
         if (hit.Slider is not null)
         {
+            Player.InterfaceSounds.Sound("Slider");
             _dragging = hit;
             MouseMove(at);
         }
-        else hit.Activate();
+        else _pressedHit = (hit.Bounds, hit.Label);
 
         return true;
     }
@@ -1601,6 +1663,12 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         }
 
         if (Window.Minimized) return Window.MinimizedBounds.Contains(at.X, at.Y);
+        if (_selectingField is not null)
+        {
+            if (Player.SettingsPainter?.EditCaretAt(at, _selectingFieldBounds, preferFocused: true) is { } caret)
+                _selectingField.Place(caret, extend: true);
+            return true;
+        }
         if (_dragging is { Slider: { } slider, Track: { } track }) slider.SetFraction((at.X - track.X) / track.Width);
         else if (_thumbGrab is not null) DragScrollBar(at);
 
@@ -1608,15 +1676,63 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     }
 
     /// <summary>
-    /// The button's release ends a slider's, the scroll bar's or the window's drag; true when one was dragged.
+    /// A press inside a settings <see cref="TextField"/>: places the caret for a drag selection, or on a second press soon after selects the word
+    /// there.
     /// </summary>
-    public bool MouseUp()
+    internal void PressTextField(TextField field, UiRect bounds, Vector2 at)
     {
-        bool had = _dragging is not null || _thumbGrab is not null || Window.EndDrag();
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool twice = _lastFieldPress is { } last && ReferenceEquals(last.Field, field)
+            && System.Diagnostics.Stopwatch.GetElapsedTime(last.At, now).TotalSeconds < FieldDoubleClickSeconds;
+        _lastFieldPress = twice ? null : (field, now);
+        if (Player.SettingsPainter?.EditCaretAt(at, bounds, preferFocused: false) is not { } index) return;
+
+        if (twice)
+        {
+            field.SelectWord(index);
+            return;
+        }
+
+        field.Place(index);
+        _selectingField = field;
+        _selectingFieldBounds = bounds;
+    }
+
+    /// <summary>
+    /// The button's release ends a slider's, text selection's, the scroll bar's or the window's drag; true when one was dragged. Without a position
+    /// a pressed button does not act.
+    /// </summary>
+    public bool MouseUp() => MouseUp(Pointer, null);
+
+    /// <summary>
+    /// The release of <paramref name="button"/> at <paramref name="at"/>: as <see cref="MouseUp()"/>, and a left release over the widget the press
+    /// went down on makes it act (a click, as the game's buttons).
+    /// </summary>
+    public bool MouseUp(Vector2 at, MouseButton? button)
+    {
+        bool had = _selectingField is not null || _dragging is not null || _thumbGrab is not null || Window.EndDrag();
+        _selectingField = null;
+        _selectingFieldBounds = null;
         _dragging = null;
         _thumbGrab = null;
         PointerDown = false;
+        if (button == MouseButton.Left) ClickPressedHit(at);
         return had;
+    }
+
+    /// <summary>
+    /// Makes the pressed widget act when <paramref name="at"/> is on it, and forgets it.
+    /// </summary>
+    void ClickPressedHit(Vector2 at)
+    {
+        if (_pressedHit is not { } pressed) return;
+
+        _pressedHit = null;
+        if (!Visible || Hits.LastOrDefault(h => h.Bounds.Contains(at.X, at.Y)) is not { } hit) return;
+        if (hit.Bounds != pressed.Bounds || hit.Label != pressed.Label) return;
+
+        Player.InterfaceSounds.Sound("General_Click");
+        hit.Activate();
     }
 
     /// <summary>
@@ -1723,7 +1839,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             var hit = Hits[Focus];
             if (hit.Slider is { } slider && key is Key.Left or Key.Right)
                 slider.SetFraction(slider.Fraction + (key == Key.Left ? -1 : 1) * slider.KeyStep);
-            else if (key is Key.Enter or Key.Space) hit.Activate();
+            else if (key is Key.Enter or Key.Space)
+            {
+                Player.InterfaceSounds.Sound("General_Click");
+                hit.Activate();
+            }
         }
 
         return true;
@@ -1737,7 +1857,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     {
         if (!Modal) return false;
         _heldModifiers = InputBindings.Modifiers(ctrl, shift, alt);
-        if (PresetNaming.Open) return PresetNaming.OnKey(key);
+        if (PresetNaming.Open) return PresetNaming.OnKey(key, shift, ctrl);
         if (Search.Focused) return Search.OnKey(key, shift, ctrl);
         if (ModsPage.FilterFocused) return ModsPage.OnFilterKey(key, shift, ctrl);
         if (TextEdit.Editing is not null) return TextEdit.OnKey(key, shift, ctrl);
@@ -1897,7 +2017,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             Bindings.Set(other, [.. Bindings.Get(other).Where(b => b != binding), previous]);
             Bindings.Set(action, binding);
             Rebinding = null;
-            Notice = $"{Label(action)} bound to {binding}; {Label(other)} moved to {previous}.";
+            Notice = $"{Label(action)} bound to {binding.DisplayName()}; {Label(other)} moved to {previous.DisplayName()}.";
             return;
         }
 
@@ -1907,8 +2027,8 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         Bindings.Set(action, binding);
         Rebinding = null;
         Notice = conflicts.Length == 0
-            ? $"{Label(action)} bound to {binding}."
-            : $"{Label(action)} bound to {binding}, taken from {string.Join(", ", conflicts.Select(Label))}.";
+            ? $"{Label(action)} bound to {binding.DisplayName()}."
+            : $"{Label(action)} bound to {binding.DisplayName()}, taken from {string.Join(", ", conflicts.Select(Label))}.";
     }
 
     /// <summary>
@@ -1923,6 +2043,15 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
 
         bool reserved = InputBindings.ReservedFor(binding, modAction is { Captured: true }) || (modAction is not null && InputBindings.HostKey(binding));
         return reserved ? "That key is reserved. Choose another key, or Esc to cancel." : null;
+    }
+
+    /// <summary>
+    /// Stores <paramref name="on"/> as <paramref name="worldSwitch"/>'s setting and sets it on the running world (<see cref="WorldSwitchChanged"/>).
+    /// </summary>
+    internal void SetWorldSwitch(WorldSwitch worldSwitch, bool on)
+    {
+        worldSwitch.Store(Config, on);
+        WorldSwitchChanged?.Invoke(worldSwitch, on);
     }
 
     /// <summary>
@@ -1969,14 +2098,10 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         if (!Player.IsRemoteSession)
         {
             Config.AnimalsPickUp = false;
-            Config.CagesSpareOwn = false;
-            Config.CounterTalk = true;
-            Config.AnimalsEatLimbs = true;
-            Config.DropFromLoot = true;
-            CounterTalkChanged?.Invoke(true);
-            AnimalsEatLimbsChanged?.Invoke(true);
-            DropFromLootChanged?.Invoke(true);
             AnimalsPickUpChanged?.Invoke(false);
+            Config.CagesSpareOwn = false;
+            var defaults = new UserConfig();
+            foreach (var worldSwitch in Host.WorldSwitch.All) SetWorldSwitch(worldSwitch, worldSwitch.Setting(defaults));
         }
         Config.FixDoorBreak = Config.FixAmbienceSuffix = Config.FixWindStop = true;
         Player.Frontend.FixLoadButton = Config.FixLoadButton = true;
@@ -1990,42 +2115,10 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
             IndoorShotsChanged?.Invoke(true);
             Config.FixAnimalMoves = true;
             AnimalMovesChanged?.Invoke(true);
+            Config.FixArmOutKick = true;
+            ArmOutKickChanged?.Invoke(true);
             Config.FixTurretAssault = true;
             TurretAssaultChanged?.Invoke(true);
-            Config.FixBenchFacing = true;
-            BenchFacingChanged?.Invoke(true);
-            Config.FixSeatBeds = true;
-            SeatBedsChanged?.Invoke(true);
-            Config.FixWokenCarry = true;
-            WokenCarryChanged?.Invoke(true);
-            Config.FixPrisonPose = true;
-            PrisonPoseChanged?.Invoke(true);
-            Config.FixCagedAnimals = true;
-            CagedAnimalsChanged?.Invoke(true);
-            Config.FixBagSearch = true;
-            BagSearchChanged?.Invoke(true);
-            Config.FixPickUpTheft = true;
-            PickUpTheftChanged?.Invoke(true);
-            Config.FixMissingMaterials = true;
-            MissingMaterialsChanged?.Invoke(true);
-            Config.FixFetchAll = true;
-            FetchAllChanged?.Invoke(true);
-            Config.FixKeepMaterials = true;
-            KeepMaterialsChanged?.Invoke(true);
-            Config.FixCoveredUpgrade = true;
-            CoveredUpgradeChanged?.Invoke(true);
-            Config.FixFreedSlaves = true;
-            FreedSlavesChanged?.Invoke(true);
-            Config.FixSleepersStay = true;
-            SleepersStayChanged?.Invoke(true);
-            Config.FixResearchOrder = true;
-            ResearchOrderChanged?.Invoke(true);
-            Config.FixAnimalStayClose = true;
-            AnimalStayCloseChanged?.Invoke(true);
-            Config.FixTalkOverStarter = true;
-            TalkOverStarterChanged?.Invoke(true);
-            Config.FixHungerFloor = true;
-            HungerFloorChanged?.Invoke(true);
             Config.FixRaidClocks = true;
             Config.FixArrestLifts = true;
             Config.FixArrestChases = true;
@@ -2039,6 +2132,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         Player.FixLockpickLabel = Config.FixLockpickLabel = true;
         Player.FixDyingLabel = Config.FixDyingLabel = true;
         Player.FixBuildingWindowClear = Config.FixBuildingWindowClear = true;
+        Player.FixFloaterRange = Config.FixFloaterRange = true;
         Player.FixReplaceTargetWindow = Config.FixReplaceTargetWindow = true;
         Config.Audio = new();
         AudioChanged?.Invoke();
@@ -2054,8 +2148,6 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         Config.EdgeScroll = true;
         Config.CameraSmoothing = true;
         Config.ShiftPanBoost = true;
-        Config.TakeIntoBackpack = false;
-        TakeIntoBackpackChanged?.Invoke(false);
         Config.ShiftPanMultiplier = UserConfig.DefaultShiftPanMultiplier;
         Config.InvertX = false;
         Config.InvertY = true;
@@ -2083,10 +2175,12 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         Player.SetUiMode(UiMode.Meitou);
         Player.MeitouMainMenu = Config.MeitouMainMenu = true;
         Player.SpeedUnit = Config.SpeedUnit = SpeedUnit.Mph;
+        Config.RunSpeedLabels = RunSpeedLabelMode.IconAndText;
         Player.Floaters = Config.Floaters = FloaterMode.Simple;
         Player.GreyUnavailableVerbs = Config.GreyUnavailableVerbs = true;
         Player.InterfaceScale = Config.InterfaceScale = 1;
         Config.SettingsOpacity = 1;
+        Config.GraphicsWindowDock = GraphicsDockMode.Normal;
         Window.ResetPosition();
         Player.ShowNames = Config.ShowNames = true;
         Player.FeedbackButtonInPlay = Config.FeedbackButton = true;
@@ -2113,6 +2207,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     {
         if (!Visible || Player.SettingsPainter is not { } painter) return;
 
+        SyncHudVisibility();
         Motion.AdvanceMotion();
         Art.Ensure(painter, Canvas.Meitou, Player.UiAtlas);
         PlaceWindow(width, height);
@@ -2146,99 +2241,248 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     }
 
     /// <summary>
-    /// The window's scale and bounds for a <paramref name="width"/> x <paramref name="height"/> screen (physical pixels, so a high-DPI display's is
-    /// larger than its points: Retina's twice), slid by the opening motion and offset by any title-bar drag. The scale has no upper limit: the
-    /// window keeps its share of the screen at any resolution.
+    /// The window's scale and bounds for a <paramref name="width"/> x <paramref name="height"/> screen (dense centered window; smoothly transitions
+    /// to a 1/4-to-1/3-width full-height panel docked on the left or right edge on the Graphics tab so the live world shows unobstructed).
     /// </summary>
     void PlaceWindow(int width, int height)
     {
-        Scale = Math.Max(0.35f, Math.Min(height / 900f, width / 1280f));
+        float fullScale = Math.Max(0.35f, Math.Min(width / (FullWidth * 1.2f), height / (FullHeight * 1.2f)));
+        float dockScale = Math.Max(0.35f, Math.Min(fullScale, (width * 0.34f) / DockedWidth));
+        float dock = Dock;
+        Scale = fullScale + (dockScale - fullScale) * dock;
+        float targetDockHeight = Math.Clamp((height - 24f) / Math.Max(0.35f, dockScale), FullHeight, 1140f);
+        WindowHeight = FullHeight + (targetDockHeight - FullHeight) * dock;
         Canvas.TextViewportHeight = height;
         float slide = (1 - MenuMotion.Ease(Motion.MenuProgress)) * 8 * Scale;
         Bounds = Window.Place(width, height, Scale, slide);
     }
 
     /// <summary>
-    /// The window's chrome: the surface, the header with its opacity slider, search box, minimize and close buttons, the page buttons, the mode
-    /// and version and the mods summary.
+    /// The window's chrome: the surface, the header with its back button (when docked), opacity slider, search box, dock-side toggle, minimize and
+    /// close buttons, and the fading left navigation sidebar.
     /// </summary>
     void DrawFrame()
     {
+        float w = WindowWidth, footerY = FooterTop, dock = Dock;
         Canvas.Surface(Bounds, "window");
 
-        if (!Canvas.Meitou)
+        if (Canvas.Meitou)
         {
-            Controls.Add(new("settings-header", "Panel", Canvas.R(6, 4, 1108, 36), "", "", "Kenshi_GenericWindowHeaderSkin", true,
+            var rim = new Vector4(196 / 255f, 174 / 255f, 140 / 255f, 0.22f);
+            Canvas.Rect(Canvas.R(0, 0, w, HeaderHeight), new(10 / 255f, 8 / 255f, 7 / 255f, 0.46f));
+            if (dock < 0.99f)
+            {
+                float sideAlpha = 1f - dock;
+                Canvas.Rect(Canvas.R(0, HeaderHeight, SidebarWidth, footerY - HeaderHeight), new(12 / 255f, 10 / 255f, 9 / 255f, 0.44f * sideAlpha));
+                Canvas.Rect(Canvas.R(SidebarWidth, HeaderHeight, 1, footerY - HeaderHeight), rim with { W = rim.W * sideAlpha });
+            }
+
+            Canvas.Rect(Canvas.R(0, footerY, w, FooterHeight), new(10 / 255f, 8 / 255f, 7 / 255f, 0.46f));
+            Canvas.Rect(Canvas.R(0, HeaderHeight, w, 1), rim);
+            Canvas.Rect(Canvas.R(0, footerY, w, 1), rim);
+        }
+        else
+        {
+            Controls.Add(new("settings-header", "Panel", Canvas.R(6, 3, w - 12, HeaderHeight - 6), "", "", "Kenshi_GenericWindowHeaderSkin", true,
                 new Dictionary<string, string>(), Vector4.Zero, Pickable: false));
+            Canvas.Rect(Canvas.R(OuterMargin, HeaderHeight - 1, w - OuterMargin * 2, 1), SettingsCanvas.MainInk with { W = 0.12f });
+            if (dock < 0.99f)
+                Canvas.Rect(Canvas.R(SidebarWidth, HeaderHeight + 8, 1, footerY - HeaderHeight - 14), SettingsCanvas.MainInk with { W = 0.12f * (1f - dock) });
         }
 
-        Canvas.Text("Settings", Canvas.R(20, 4, 520, 32), 22, SettingsCanvas.LightInk);
+        if (dock > 0.01f)
+        {
+            int backStart = Controls.Count;
+            var backR = Canvas.R(12, 7, 82, 22);
+            Canvas.Button("Settings", backR, () => Navigate(_lastNonGraphicsPage), prefix: "< ");
+            Canvas.Text("Graphics", Canvas.R(100, 4, 100, 28), 18, SettingsCanvas.LightInk);
+            Motion.Opacity(backStart, dock);
+        }
+
+        if (dock < 0.99f)
+        {
+            int titleStart = Controls.Count;
+            Canvas.Text("Settings", Canvas.R(OuterMargin, 4, 240, 28), 18, SettingsCanvas.LightInk);
+            Motion.Opacity(titleStart, 1f - dock);
+        }
+
         Window.DrawHeaderControls();
-        var close = Canvas.R(1069, 6, 31, 32);
+        var close = Canvas.R(w - 36, 6, 24, 24);
         Controls.Add(new("settings-close", "Button", close, "", "settings:close", "Kenshi_CloseButtonSkin", true,
             new Dictionary<string, string>(), Vector4.Zero));
         Hits.Add(new(close, () => Visible = false, Label: "Close"));
         Search.DrawBox();
-        Canvas.Rect(Canvas.R(20, 44, 1080, 1), SettingsCanvas.MainInk with { W = 0.12f });
-        Canvas.Rect(Canvas.R(192, 56, 1, 610), SettingsCanvas.MainInk with { W = 0.12f });
 
-        for (int i = 0; i < Pages.Length; i++)
+        if (dock < 0.99f)
         {
-            int index = i;
-            Canvas.Button(Pages[i], Canvas.R(20, 58 + i * 38, 156, 32), () => Navigate(index), Page == i && !Search.Active);
-        }
+            int sidebarStart = Controls.Count;
+            bool interactive = dock < 0.5f;
+            for (int i = 0; i < Pages.Length; i++)
+            {
+                int index = i;
+                string? badge = i == ModsPageIndex && Player.TitleMenu.Mods is { } mods && mods.Rows.Count > 0
+                    ? mods.Rows.Count(r => !r.Separator).ToString(CultureInfo.InvariantCulture)
+                    : null;
+                Canvas.SidebarNavItem(Pages[i], Canvas.R(10, TitleTop + i * 26, SidebarWidth - 20, 24), () => Navigate(index),
+                    selected: Page == i && !Search.Active, badge: badge, interactive: interactive);
+            }
 
-        Canvas.Text(Canvas.Meitou ? "MEITOU" : "FAITHFUL", Canvas.R(28, 592, 148, 18), 11, SettingsCanvas.MutedInk);
-        Canvas.Text(BuildVersion.Tag, Canvas.R(28, 612, 148, 16), 11, SettingsCanvas.MutedInk);
-        Canvas.Text(BuildVersion.Commit, Canvas.R(28, 628, 148, 16), 11, SettingsCanvas.MutedInk);
-        ModsPage.DrawModsSummary();
+            if (!Player.TitleOpen) DrawGameMenuActions(interactive);
+            Motion.Opacity(sidebarStart, 1f - dock);
+        }
     }
 
     /// <summary>
-    /// The page's title, the Graphics page's look bar and tabs, its entries (or the mods, or the search's results) and the scroll bar.
+    /// Draws the integrated Esc-menu gameplay actions as larger, prominent rows at the bottom of the left sidebar.
+    /// </summary>
+    void DrawGameMenuActions(bool interactive)
+    {
+        const float rowH = 34, step = 38;
+        float baseY = FooterTop - step * 5 - 12;
+        Canvas.Rect(Canvas.R(12, baseY - 10, SidebarWidth - 24, 1), SettingsCanvas.MainInk with { W = 0.16f });
+
+        Canvas.SidebarAction("Save game", Canvas.R(10, baseY, SidebarWidth - 20, rowH), () =>
+        {
+            Visible = false;
+            Player.Frontend.HandleFrontendAction(new("menu", "SaveGameButton", "save-menu"));
+        }, interactive: interactive);
+        Canvas.SidebarAction("Load game", Canvas.R(10, baseY + step, SidebarWidth - 20, rowH), () =>
+        {
+            Visible = false;
+            Player.Frontend.HandleFrontendAction(new("menu", "LoadGameButton", "load-menu"));
+        }, interactive: interactive);
+        Canvas.SidebarAction("New game", Canvas.R(10, baseY + step * 2, SidebarWidth - 20, rowH), () =>
+        {
+            Visible = false;
+            Player.Frontend.HandleFrontendAction(new("menu", "NewGameButton", "new-game"));
+        }, interactive: interactive);
+        Canvas.SidebarAction("Main menu", Canvas.R(10, baseY + step * 3, SidebarWidth - 20, rowH), () =>
+        {
+            ConfirmTitle = "Return to main menu?";
+            Confirmation = !Player.Session.IsRemote && Player.Session.HasPlayer ? "Unsaved progress will be lost." : "";
+            PendingAction = () =>
+            {
+                Visible = false;
+                Player.RaiseScreenAction(new("menu", "MainMenuButton", "main-menu"));
+                return "";
+            };
+            ActiveChoice = null;
+            Focus = -1;
+        }, interactive: interactive);
+        Canvas.SidebarAction("Exit game", Canvas.R(10, baseY + step * 4, SidebarWidth - 20, rowH), () =>
+        {
+            ConfirmTitle = "Exit game";
+            Confirmation = !Player.Session.IsRemote && Player.Session.HasPlayer
+                ? "Are you sure you want to exit? Unsaved progress will be lost."
+                : "Are you sure you want to exit?";
+            PendingAction = () =>
+            {
+                Visible = false;
+                Player.RaiseScreenAction(new("menu", "ExitGameButton", "exit"));
+                return "";
+            };
+            ActiveChoice = null;
+            Focus = -1;
+        }, danger: true, interactive: interactive);
+    }
+
+    /// <summary>
+    /// Short display labels for the Graphics underline tab strip (matching <see cref="GraphicsPages"/>).
+    /// </summary>
+    static readonly string[] GraphicsTabLabels =
+        ["Lighting", "Water", "Terrain", "Vegetation", "Objects", "Characters", "Sky", "Colour", "Post FX", "Interface"];
+
+    /// <summary>
+    /// The page's title, the Graphics page's look bar and underline tabs, its entries (or the mods, or the search's results) and the scroll bar.
     /// </summary>
     void DrawPage()
     {
-        Canvas.Surface(Canvas.R(212, 56, 888, 34), "paper");
-        Canvas.Text(Search.Active ? "Search results" : Pages[Page], Canvas.R(224, 56, 864, 34), 18, PaperInk.On(Player));
+        float cw = ContentWidth;
+        var titleR = Canvas.C(0, TitleTop, cw, TitleHeight);
+        Canvas.Surface(titleR, "paper");
+
+        Canvas.Text(Search.Active ? "Search results" : Pages[Page], Canvas.C(SettingsCanvas.CardPadX, TitleTop, cw - 200, TitleHeight), 15.5f,
+            PaperInk.On(Player));
         DrawFoldButtons();
-        float top = 98;
+        float top = PageContentTop;
 
         if (Page == GraphicsPageIndex && !Search.Active)
         {
-            // The Look and Quality rows (LookBar), then the tabs, one per subject, on two rows across the page.
-            LookBar.DrawLookBar();
-            const float tabGap = 6, tabHeight = 26;
-            int perRow = (GraphicsPages.Length + 1) / 2;
-            float tabWidth = (888 - tabGap * (perRow - 1)) / perRow;
+            bool faithfulLook = LookPresets.FaithfulLook;
+            if (faithfulLook && !FaithfulGraphicsTabs.Contains(GraphicsPage)) GraphicsPage = 0;
 
-            for (int i = 0; i < GraphicsPages.Length; i++)
+            float afterLook = LookBar.DrawLookBar();
+            float tabY = afterLook + 5;
+            const float tabHeight = 22;
+            int[] visibleTabs = faithfulLook ? FaithfulGraphicsTabs : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+            bool twoRows = cw < 680 && visibleTabs.Length > 5;
+            int rows = twoRows ? 2 : 1;
+            int firstRowCount = twoRows ? (visibleTabs.Length + 1) / 2 : visibleTabs.Length;
+
+            for (int r = 0; r < rows; r++)
             {
-                int index = i;
-                var bounds = Canvas.R(212 + i % perRow * (tabWidth + tabGap), 174 + i / perRow * (tabHeight + 4), tabWidth, tabHeight);
-                Canvas.Button(GraphicsPages[i], bounds, () =>
+                int start = r == 0 ? 0 : firstRowCount;
+                int count = r == 0 ? firstRowCount : visibleTabs.Length - firstRowCount;
+                float rowY = tabY + r * tabHeight;
+                float tabWidth = cw / count;
+                Canvas.Rect(Canvas.C(0, rowY + tabHeight - 1, cw, 1), SettingsCanvas.MainInk with { W = 0.14f });
+                for (int i = 0; i < count; i++)
                 {
-                    GraphicsPage = index;
-                    ScrollOffset = ScrollTarget = 0;
-                    Motion.ContentProgress = 0;
-                    Focus = -1;
-                }, GraphicsPage == i);
+                    int tabIndex = visibleTabs[start + i];
+                    var bounds = Canvas.C(i * tabWidth, rowY, tabWidth, tabHeight);
+                    Canvas.UnderlineTab(GraphicsTabLabels[tabIndex], bounds, () =>
+                    {
+                        GraphicsPage = tabIndex;
+                        ScrollOffset = ScrollTarget = 0;
+                        Motion.ContentProgress = 0;
+                        Focus = -1;
+                    }, GraphicsPage == tabIndex);
+                }
             }
 
-            top = 238;
+            top = tabY + rows * tabHeight + 6;
         }
 
-        Viewport = Canvas.R(212, top, 888, 666 - top);
+        Viewport = Canvas.C(0, top, cw, ViewportBottom - top);
         if (Page == ModsPageIndex && !Search.Active) ModsPage.DrawMods();
         else Canvas.DrawEntries(top);
 
         Motion.AnimationScope = "chrome";
 
-        if (MaxScroll > 0)
-        {
-            Canvas.Rect(ScrollTrack(), SettingsCanvas.MainInk with { W = 0.1f });
-            Canvas.Rect(ScrollThumb(), SettingsCanvas.Brass with { W = 0.75f });
-        }
+        if (MaxScroll > 0) DrawScrollbar();
+    }
+
+    /// <summary>
+    /// Draws the unified expanding vertical scrollbar along the right edge of the scrolled viewport (widens and brightens on hover/drag to match
+    /// <see cref="Ui.Kit.KitCanvas.Scrollbar"/>).
+    /// </summary>
+    void DrawScrollbar()
+    {
+        var baseTrack = ScrollTrack();
+        var zone = new UiRect(baseTrack.X - 8 * Scale, baseTrack.Y, baseTrack.Width + 16 * Scale, baseTrack.Height);
+        bool dragging = _thumbGrab is not null;
+        bool hovered = dragging || (ActiveChoice is null && !ResetPending && PendingAction is null && !PresetNaming.Open
+            && zone.Contains(Pointer.X, Pointer.Y));
+
+        float hover = Motion.Hover("scrollbar-hover", hovered);
+        float drag = Motion.Hover("scrollbar-drag", dragging);
+        float expand = MathF.Max(hover * 0.55f, drag);
+        float width = (3.5f + 4.5f * expand) * Scale;
+        float rightEdge = baseTrack.X + baseTrack.Width + 2f * Scale;
+        var track = new UiRect(rightEdge - width, baseTrack.Y, width, baseTrack.Height);
+
+        float thumbH = Math.Max(24 * Scale, track.Height * track.Height / (track.Height + MaxScroll));
+        float thumbY = MaxScroll > 0 ? track.Y + (track.Height - thumbH) * ScrollOffset / MaxScroll : track.Y;
+        var thumb = track with { Y = thumbY, Height = thumbH };
+
+        var trackCol = SettingsCanvas.MainInk with { W = 0.08f + 0.12f * expand };
+        var restThumb = SettingsCanvas.LightInk with { W = 0.54f };
+        var hoverThumb = SettingsCanvas.LightInk with { W = 0.86f };
+        var dragThumb = SettingsCanvas.Brass with { W = 0.96f };
+        var thumbCol = Vector4.Lerp(Vector4.Lerp(restThumb, hoverThumb, expand), dragThumb, drag);
+
+        Canvas.Rect(track, trackCol);
+        Canvas.Rect(thumb, thumbCol);
     }
 
     /// <summary>
@@ -2259,9 +2503,9 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     }
 
     /// <summary>
-    /// The page's scroll bar, right of the scrolled area, pixels.
+    /// The page's scroll bar, seated cleanly inside the right outer margin, pixels.
     /// </summary>
-    UiRect ScrollTrack() => new(Viewport.X + Viewport.Width + 12 * Scale, Viewport.Y, 3 * Scale, Viewport.Height);
+    UiRect ScrollTrack() => new(Viewport.X + Viewport.Width + 5 * Scale, Viewport.Y, 4 * Scale, Viewport.Height);
 
     /// <summary>
     /// The scroll bar's thumb: as tall as the shown share of the page (24 at least), placed by the scroll.
@@ -2275,20 +2519,50 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     }
 
     /// <summary>
-    /// The footer: Restore defaults, the notice and Save.
+    /// The footer: Restore defaults, the centered notice or single-row version + mods summary, and Resume / Save.
     /// </summary>
     void DrawFooter()
     {
-        Canvas.Rect(Canvas.R(20, 676, 1080, 1), SettingsCanvas.MainInk with { W = 0.12f });
-        Canvas.Button("Restore defaults", Canvas.R(20, 686, 150, 28), () =>
+        float w = WindowWidth, fy = FooterTop;
+        bool narrow = w < 700;
+        float pad = narrow ? 12 : OuterMargin;
+        float resetW = Math.Max(narrow ? 148 : 168, MathF.Ceiling(Canvas.TextWidth(Loc.Tr("Restore defaults").ToUpperInvariant(), 13)) + 26);
+        string saveLabel = Player.TitleOpen ? "Save" : "Resume";
+        float saveW = Math.Max(narrow ? 96 : 116, MathF.Ceiling(Canvas.TextWidth(Loc.Tr(saveLabel).ToUpperInvariant(), 14)) + 26);
+
+        if (!Canvas.Meitou) Canvas.Rect(Canvas.R(pad, fy + 3, w - pad * 2, 1), SettingsCanvas.MainInk with { W = 0.12f });
+        Canvas.Button("Restore defaults", Canvas.R(pad, fy + 7, resetW, 24), () =>
         {
             ResetPending = true;
             ActiveChoice = null;
             Focus = -1;
-        });
-        if (Notice.Length > 0) Canvas.Text(Notice, Canvas.R(188, 686, 744, 28), 11, SettingsCanvas.Brass);
+        }, uppercase: true);
 
-        Canvas.Button("Save", Canvas.R(960, 684, 140, 32), () => Visible = false, primary: true);
+        float midX = pad + resetW + 8;
+        float midW = Math.Max(60, w - pad * 2 - resetW - saveW - 16);
+        var mid = Canvas.R(midX, fy + 7, midW, 24);
+        if (Notice.Length > 0)
+        {
+            Canvas.Text(Notice, mid, 12.5f, SettingsCanvas.Brass, "Center");
+        }
+        else
+        {
+            string version = $"{BuildVersion.Tag} {BuildVersion.Commit}";
+            if (ModsPage.FooterSummary is { } mods)
+            {
+                bool over = mid.Contains(Pointer.X, Pointer.Y);
+                var ink = over ? SettingsCanvas.LightInk : ModsPage.HasProblems ? SettingsCanvas.Brass : SettingsCanvas.MutedInk;
+                Canvas.Text($"{version}  |  {mods}", mid, 12.5f, ink, "Center", translate: false);
+                Hits.Add(new(mid, () => Navigate(ModsPageIndex), Label: "Mods"));
+            }
+            else
+            {
+                Canvas.Text(version, mid, 12.5f, SettingsCanvas.MutedInk, "Center", translate: false);
+            }
+        }
+
+        Canvas.Button(saveLabel, Canvas.R(w - pad - saveW, fy + 6, saveW, 26), () => Visible = false, primary: true,
+            uppercase: true);
     }
 
     #endregion

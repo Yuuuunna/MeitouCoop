@@ -192,13 +192,14 @@ public sealed partial class CombatSystem
         ref var dSlot = ref _write[d];
         aSlot.Parried++;
         dSlot.Blocks++;
+        dSlot.ReactCheckTick = now + 1;
         GainCombatXp(world, a, d, ac, dc, XpEvent.GlancingHit, XpEvent.Defended);
 
-        bool parry = IsParry(ac, dc, tech, blow);
-        Sound(world, SoundKind.Blocked, d, a, prev[d].Position, unarmed: !parry, robot: false);
+        bool dodgeBlock = dSlot.ReactTech >= 0 && _techniques[dSlot.ReactTech].IsDodge;
+        bool parry = !dodgeBlock && IsParry(ac, dc, tech, blow);
+        if (!dodgeBlock) Sound(world, SoundKind.Blocked, d, a, prev[d].Position, unarmed: !parry, robot: false);
         if (parry) world.EmitBlockSpark(Id(world, d));
-
-        if (live) Stop(ref aSlot, tech, blow);
+        if (live && aSlot.ManualSwing) Stop(ref aSlot, tech, blow);
 
         Punch(world, a, ac, dc, tech, blow, 5);
         Record(now, a, d, blow, BlowOutcome.Blocked, -1, default, false, false);
@@ -675,11 +676,10 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// Stops the swing at the blow's stop frame (a blocked blow: the rest of the combo is not thrown).
+    /// Stops a manual swing at the blow's stop frame when blocked.
     /// </summary>
     static void Stop(ref CombatSlot attacker, CombatTechnique tech, int blow)
     {
-        // A blocked blow stops the swing at its "stop frame": the rest of the combo is not thrown.
         float stop = tech.StopProgress(blow);
         if (stop < 1) attacker.AttackEnd = Math.Min(attacker.AttackEnd, attacker.AttackMarkerTick(stop));
 

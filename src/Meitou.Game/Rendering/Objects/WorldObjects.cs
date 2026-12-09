@@ -205,12 +205,20 @@ sealed class WorldObjects : IDisposable
     /// <summary>
     /// Adds (or replaces, by <see cref="BuildingPlacement.Key"/>) a runtime placement or town-house override; zones laid out from now on include it.
     /// </summary>
-    public void AddRuntime(BuildingPlacement placement)
+    public void AddRuntime(BuildingPlacement placement) => PutRuntime(placement);
+
+    /// <summary>
+    /// Adds (or replaces, by <see cref="BuildingPlacement.Key"/>) a runtime placement or town-house override, returning the replaced placement (null
+    /// when new).
+    /// </summary>
+    internal BuildingPlacement? PutRuntime(BuildingPlacement placement)
     {
         lock (_runtimeLock)
         {
+            _runtime.TryGetValue(placement.Key, out var previous);
             _runtime[placement.Key] = placement;
             Reindex(placement.Key);
+            return previous;
         }
     }
 
@@ -572,9 +580,10 @@ sealed class WorldObjects : IDisposable
         if (b.Contained || state is not null && state.GetBool("is inside building") && !BuildingLayouts.IsOutside(state))
             for (int k = 0; k < parts.Count; k++) parts[k] = parts[k] with { Contained = true, ContainerId = b.ContainerId, OutsideWhenUncovered = b.OutsideWhenUncovered };
 
-        // A player building placed in or on another: the floor view tests the floor it stores (WorldObjectRenderer.StandsAbove).
+        // A player building placed in or on another: the floor view tests the floor it stores against the viewed floor of the building it was
+        // placed in, for all its parts alike (WorldObjectRenderer.StandsAbove), so it needs that building even when it stands outside.
         if (b.OwnFloor is { } own)
-            for (int k = 0; k < parts.Count; k++) parts[k] = parts[k] with { OwnFloor = own };
+            for (int k = 0; k < parts.Count; k++) parts[k] = parts[k] with { OwnFloor = own, ContainerId = b.ContainerId };
 
         var (bottomFloor, topFloor) = WorldObjectLayout.FloorRange(record, parts);
         result.Items.AddRange(parts);
@@ -641,8 +650,13 @@ sealed class WorldObjects : IDisposable
             }
 
             Interlocked.Increment(ref _layouts);
+            int index = 0;
             foreach (var item in Layouts.Items(layout, b))
             {
+                // The town's contents name each layout object by its order in the layout (TownBuildingContents), so its container or piece is
+                // outlined by that id too.
+                string pieceId = exterior ? $"{b.Key}/exterior/{index}" : $"{b.Key}/{index}";
+                index++;
                 var (at, rotation) = BuildingLayouts.Place(position, b.Rotation, item);
                 var placed = WorldObjectLayout.Building(Database, item.Building, $"{b.InstanceId}/{item.InstanceId}", at, rotation,
                     new BuildingState(false, townMaterial) { Identity = $"{b.Key}/{item.InstanceId}" });
@@ -655,6 +669,7 @@ sealed class WorldObjects : IDisposable
                         IsBottomFloor = itemFloor == bottomFloor,
                         Interior = insideOnly,
                         ParentPlacementId = b.Key,
+                        PieceId = pieceId,
                     });
                 if (placed.Count > 0) Interlocked.Increment(ref _layoutObjects);
             }

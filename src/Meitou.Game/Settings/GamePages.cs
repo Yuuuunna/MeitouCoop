@@ -434,6 +434,7 @@ sealed class GamePages(SettingsMenu menu)
     {
         result.Add(new("UI style", "Choose original Kenshi skins or Meitou materials.",
             Choice: new(() => ["Faithful", "Meitou"], () => (int)menu.Player.UiMode, i => menu.Player.SetUiMode((UiMode)i))));
+        if (menu.Player.UiMode == UiMode.Meitou) AddMeitouHudRows(result);
         result.Add(new("Main menu style", "Choose the original Kenshi title screen or the Meitou main menu over a live world scene, whatever the UI style.",
             Choice: new(() => ["Faithful", "Meitou"], () => menu.Player.MeitouMainMenu ? 1 : 0, i => menu.Player.MeitouMainMenu = menu.Config.MeitouMainMenu = i == 1)));
         result.Add(new("Speed units", "The unit of the run speed in the character's information panel, and with it of weapon ranges and "
@@ -486,6 +487,87 @@ sealed class GamePages(SettingsMenu menu)
                     OnOff: true),
                 Depth: 1));
         }
+    }
+
+    /// <summary>
+    /// Adds the folded Meitou HUD customization rows under <c>UI style</c> while <see cref="UiMode.Meitou"/> is active.
+    /// </summary>
+    void AddMeitouHudRows(List<SettingsMenu.Entry> result)
+    {
+        var composer = menu.Player.HudComposer;
+        var themes = composer?.Themes.Themes;
+
+        if (themes is { Count: > 1 })
+        {
+            result.Add(new("Theme", "Colour and material theme for the native Meitou HUD.",
+                Choice: new(
+                    () => [.. themes.Select(t => t.Name)],
+                    () =>
+                    {
+                        for (int i = 0; i < themes.Count; i++)
+                            if (themes[i].Id.Equals(menu.Config.UiTheme, StringComparison.OrdinalIgnoreCase)) return i;
+                        return 0;
+                    },
+                    i =>
+                    {
+                        if (i >= 0 && i < themes.Count) menu.Config.UiTheme = themes[i].Id;
+                    }),
+                Depth: 1));
+        }
+
+        string[] layoutPresets = ["Default", "Compact", "Ultrawide Centered"];
+        result.Add(new("HUD layout", "Choose a built-in dock layout preset for the native Meitou HUD.",
+            Choice: new(
+                () => layoutPresets,
+                () =>
+                {
+                    string cur = menu.Config.HudLayout?.Preset ?? "Default";
+                    int idx = Array.FindIndex(layoutPresets, p => p.Equals(cur, StringComparison.OrdinalIgnoreCase));
+                    return idx >= 0 ? idx : 0;
+                },
+                i =>
+                {
+                    menu.Config.HudLayout ??= new();
+                    menu.Config.HudLayout.ApplyBuiltInPreset(layoutPresets[Math.Clamp(i, 0, layoutPresets.Length - 1)]);
+                }),
+            Depth: 1));
+
+        result.Add(new("Edit HUD layout", "Drag, snap, scale, and toggle individual HUD docks directly over the world.",
+            Run: () =>
+            {
+                if (composer is null) return;
+                menu.Visible = false;
+                composer.OpenEditMode(() => menu.Visible = true);
+            },
+            Depth: 1));
+
+        result.Add(new("Copy HUD layout code", "Copies a compact MH1 share code of your current HUD dock layout to the clipboard.",
+            Run: () =>
+            {
+                var layout = menu.Config.HudLayout ?? new();
+                menu.Player.ClipboardWrite?.Invoke(layout.ToShareCode());
+            },
+            Depth: 1));
+
+        result.Add(new("Paste HUD layout code", "Applies a copied MH1 HUD layout share code from the clipboard.",
+            Run: () =>
+            {
+                string? code = menu.Player.ClipboardRead?.Invoke();
+                if (Ui.Hud.HudLayoutConfig.FromShareCode(code) is { } parsed) menu.Config.HudLayout = parsed;
+            },
+            Depth: 1));
+
+        result.Add(new("Plate opacity", "Overall opacity of the Meitou HUD rust plates.",
+            Slider: new("Plate opacity", 0.50f, 1.00f, () => menu.Config.HudPlateOpacity,
+                v => menu.Config.HudPlateOpacity = Math.Clamp(MathF.Round(v * 20f) / 20f, 0.50f, 1.00f),
+                "0.00", Text: v => $"{v * 100:0}%", Meitou: 1.00f, Scale: 100, Step: 0.05f),
+            Depth: 1));
+
+        result.Add(new("Rust grain", "Intensity of the weathered rust texture blended onto HUD plates.",
+            Slider: new("Rust grain", 0.25f, 0.90f, () => menu.Config.HudRustOpacity,
+                v => menu.Config.HudRustOpacity = Math.Clamp(MathF.Round(v * 20f) / 20f, 0.25f, 0.90f),
+                "0.00", Text: v => $"{v * 100:0}%", Meitou: 0.65f, Scale: 100, Step: 0.05f),
+            Depth: 1));
     }
 
     /// <summary>
@@ -543,7 +625,8 @@ sealed class GamePages(SettingsMenu menu)
         if (!menu.Player.IsRemoteSession) result.Add(new("Loot into backpack",
             "Picked-up and looted items go into the character's backpack first, then its slots and inventory (the game: only while the bag "
             + "window is open).",
-            Toggle: new("Loot into backpack", () => menu.Config.TakeIntoBackpack, SetTakeIntoBackpack, OnOff: true)));
+            Toggle: new("Loot into backpack", () => menu.Config.TakeIntoBackpack,
+                v => menu.SetWorldSwitch(WorldSwitch.TakeIntoBackpack, v), OnOff: true)));
         var shown = Enum.GetValues<InputAction>().Where(a => a != InputAction.Quit && a != InputAction.ToggleFps).ToArray();
         var mods = menu.Bindings.ModActions;
         foreach (var action in shown)
@@ -581,8 +664,7 @@ sealed class GamePages(SettingsMenu menu)
     {
         if (menu.Player.IsRemoteSession) return;
 
-        menu.Config.TakeIntoBackpack = on;
-        menu.TakeIntoBackpackChanged?.Invoke(on);
+        menu.SetWorldSwitch(Host.WorldSwitch.TakeIntoBackpack, on);
     }
 
     /// <summary>
@@ -756,6 +838,11 @@ sealed class GamePages(SettingsMenu menu)
             + "The game's data gives it a negative reach, so they throw it only when nearly touching their target.",
             Toggle: new("Weak punch reach", () => menu.Config.FixPunchReach,
                 v => { menu.Config.FixPunchReach = v; menu.PunchReachChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+        result.Add(new("Kick with an arm out",
+            "Unarmed fighters whose only attacks need an arm that is out, such as a weak puncher with a broken left arm, kick instead. "
+            + "The game finds no attack for them, so they stand facing their enemy and never strike.",
+            Toggle: new("Kick with an arm out", () => menu.Config.FixArmOutKick,
+                v => { menu.Config.FixArmOutKick = v; menu.ArmOutKickChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
         result.Add(new("Shots into buildings",
             "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. "
             + "In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls.",
@@ -775,27 +862,42 @@ sealed class GamePages(SettingsMenu menu)
             "A character on a bench with the table behind it sits facing away from the table. "
             + "The game mirrors the bench's look point through the middle of the world map, so the sitter faces an unrelated direction.",
             Toggle: new("Bench facing", () => menu.Config.FixBenchFacing,
-                v => { menu.Config.FixBenchFacing = v; menu.BenchFacingChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.BenchFacing, v), Remaster: true, OnOff: true)));
         result.Add(new("Beds used as seats",
             "A character sleeping on furniture that works as a seat, such as Bed (job), lies along the mattress as in a real bed. "
             + "The game seats it on the furniture's middle, so it lies across the foot of the bed.",
             Toggle: new("Beds used as seats", () => menu.Config.FixSeatBeds,
-                v => { menu.Config.FixSeatBeds = v; menu.SeatBedsChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.SeatBeds, v), Remaster: true, OnOff: true)));
+        result.Add(new("Sleepers lie along mod beds",
+            "A character sleeping in a bed that a mod copied from the base Bed, such as Town Furniture Variety's, lies along the mattress as in the base bed. "
+            + "The game lies it at the copy's middle, because the copy lost the base bed's sleeping spots, so it lies across the foot of the bed.",
+            Toggle: new("Sleepers lie along mod beds", () => menu.Config.FixBedNodes,
+                v => menu.SetWorldSwitch(WorldSwitch.BedNodes, v), Remaster: true, OnOff: true)));
         result.Add(new("Carried squad mates are put down",
             "Someone carrying a member of their own squad puts them down once they have come round and can walk. "
             + "In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking.",
             Toggle: new("Carried squad mates are put down", () => menu.Config.FixWokenCarry,
-                v => { menu.Config.FixWokenCarry = v; menu.WokenCarryChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.WokenCarry, v), Remaster: true, OnOff: true)));
+        result.Add(new("Kidnappers are fought",
+            "Your characters fight raiders or slavers carrying one of your knocked-out characters away, once they see them. "
+            + "In the game nobody reacts, so a raider can walk into your base and carry off a wounded character in front of everyone.",
+            Toggle: new("Kidnappers are fought", () => menu.Config.FixKidnapRescue,
+                v => menu.SetWorldSwitch(WorldSwitch.KidnapRescue, v), Remaster: true, OnOff: true)));
+        result.Add(new("Followers fight back",
+            "A character told to follow someone stops following and fights back when it is attacked itself. "
+            + "In the game it keeps following and takes the hits until the one it follows is attacked.",
+            Toggle: new("Followers fight back", () => menu.Config.FixFollowerDefence,
+                v => menu.SetWorldSwitch(WorldSwitch.FollowerDefence, v), Remaster: true, OnOff: true)));
         result.Add(new("Prisoners hold still",
             "A wounded prisoner on a pole or in a cage keeps the pole's or cage's pose. "
             + "In the game it clutches its wounds there instead.",
             Toggle: new("Prisoners hold still", () => menu.Config.FixPrisonPose,
-                v => { menu.Config.FixPrisonPose = v; menu.PrisonPoseChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.PrisonPose, v), Remaster: true, OnOff: true)));
         result.Add(new("Caged animals idle",
             "An animal in a cage or on a pole breathes, looks around and lies down when knocked out. "
             + "In the game it stands frozen there, since the cage's poses are for people only.",
             Toggle: new("Caged animals idle", () => menu.Config.FixCagedAnimals,
-                v => { menu.Config.FixCagedAnimals = v; menu.CagedAnimalsChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.CagedAnimals, v), Remaster: true, OnOff: true)));
         result.Add(new("Walls inside buildings",
             "Seen into a building your characters are in, parts of other buildings that run through it are left out, such as the Hub's town wall "
             + "in the Shinobi Thieves tower. The game's world places them there and draws them inside the room.",
@@ -815,22 +917,22 @@ sealed class GamePages(SettingsMenu menu)
             "Guards searching for smuggled or stolen goods and bandits after food or loot also look inside bags carried in the inventory, and guards "
             + "confiscating stolen goods inside the worn backpack. The game misses those bags, so goods hidden in them are never found.",
             Toggle: new("Bags in the inventory", () => menu.Config.FixBagSearch,
-                v => { menu.Config.FixBagSearch = v; menu.BagSearchChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.BagSearch, v), Remaster: true, OnOff: true)));
         result.Add(new("Pick-up thefts from the owner",
             "Taking someone else's item from the floor of a building is a theft from the item's owner. "
             + "The game counts it as stolen from whoever owns the building you stand in, even when the item belongs to someone else.",
             Toggle: new("Pick-up thefts from the owner", () => menu.Config.FixPickUpTheft,
-                v => { menu.Config.FixPickUpTheft = v; menu.PickUpTheftChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.PickUpTheft, v), Remaster: true, OnOff: true)));
         result.Add(new("Builders name missing materials",
             "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. "
             + "The game always says it has no building materials, even when it carries Building Materials and the site wants something else.",
             Toggle: new("Builders name missing materials", () => menu.Config.FixMissingMaterials,
-                v => { menu.Config.FixMissingMaterials = v; menu.MissingMaterialsChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.MissingMaterials, v), Remaster: true, OnOff: true)));
         result.Add(new("Builders fetch all they need",
             "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. "
             + "The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops.",
             Toggle: new("Builders fetch all they need", () => menu.Config.FixFetchAll,
-                v => { menu.Config.FixFetchAll = v; menu.FetchAllChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.FetchAll, v), Remaster: true, OnOff: true)));
         result.Add(new("Builders keep what they fetch",
             "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, "
             + "and a hauling job puts them away once the building is done. "
@@ -838,42 +940,57 @@ sealed class GamePages(SettingsMenu menu)
             + "Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, "
             + "and a builder with a full inventory does its other jobs until something makes room.",
             Toggle: new("Builders keep what they fetch", () => menu.Config.FixKeepMaterials,
-                v => { menu.Config.FixKeepMaterials = v; menu.KeepMaterialsChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.KeepMaterials, v), Remaster: true, OnOff: true)));
         result.Add(new("Builders finish free upgrades",
             "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. "
             + "In the game such an upgrade waits for materials that never come, so it stays unfinished.",
             Toggle: new("Builders finish free upgrades", () => menu.Config.FixCoveredUpgrade,
-                v => { menu.Config.FixCoveredUpgrade = v; menu.CoveredUpgradeChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.CoveredUpgrade, v), Remaster: true, OnOff: true)));
         result.Add(new("Freed slaves stay free",
-            "A slave you set free from a cage stops obeying its owner, so it can run off. "
+            "A slave you set free from a cage stops obeying its owner and is marked an escaped slave, so it can run off. "
             + "In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it.",
             Toggle: new("Freed slaves stay free", () => menu.Config.FixFreedSlaves,
-                v => { menu.Config.FixFreedSlaves = v; menu.FreedSlavesChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.FreedSlaves, v), Remaster: true, OnOff: true)));
         result.Add(new("Sleepers stay in bed",
             "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. "
             + "In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load.",
             Toggle: new("Sleepers stay in bed", () => menu.Config.FixSleepersStay,
-                v => { menu.Config.FixSleepersStay = v; menu.SleepersStayChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.SleepersStay, v), Remaster: true, OnOff: true)));
         result.Add(new("Reorder research freely",
             "You can drag research in the queue to a new place even when something queued needs research you have not queued. "
             + "Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all.",
             Toggle: new("Reorder research freely", () => menu.Config.FixResearchOrder,
-                v => { menu.Config.FixResearchOrder = v; menu.ResearchOrderChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.ResearchOrder, v), Remaster: true, OnOff: true)));
         result.Add(new("Animal bodyguards keep following",
             "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. "
             + "In the game it stops following until its jobs are turned back on.",
             Toggle: new("Animal bodyguards keep following", () => menu.Config.FixAnimalStayClose,
-                v => { menu.Config.FixAnimalStayClose = v; menu.AnimalStayCloseChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.AnimalStayClose, v), Remaster: true, OnOff: true)));
+        result.Add(new("Animals get out of bed to fight",
+            "An animal lying in a bed gets out and fights back when it is attacked or an enemy is near, as people do. "
+            + "In the game an animal put in a bed never gets out on its own, so it can be beaten without fighting back.",
+            Toggle: new("Animals get out of bed to fight", () => menu.Config.FixAnimalBed,
+                v => menu.SetWorldSwitch(WorldSwitch.AnimalBed, v), Remaster: true, OnOff: true)));
+        result.Add(new("Squads relax with their leader",
+            "When a squad's leader sits down for a drink in a bar, the rest of the squad takes seats there too. "
+            + "In the game they stand around the seated leader until it gets up.",
+            Toggle: new("Squads relax with their leader", () => menu.Config.FixRelaxWithLeader,
+                v => menu.SetWorldSwitch(WorldSwitch.RelaxWithLeader, v), Remaster: true, OnOff: true)));
         result.Add(new("Talk past ambient speech",
             "You can talk to someone even while a bystander is speaking a line at them. "
             + "In the game, clicking Talk does nothing until the speaker finishes talking.",
             Toggle: new("Talk past ambient speech", () => menu.Config.FixTalkOverStarter,
-                v => { menu.Config.FixTalkOverStarter = v; menu.TalkOverStarterChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.TalkOverStarter, v), Remaster: true, OnOff: true)));
+        result.Add(new("Freed prisoners always thank you",
+            "A prisoner you free right after talking to them thanks you, and joins you if they offer to. "
+            + "In the game they stay silent while their last line is still showing, and stand where they were freed.",
+            Toggle: new("Freed prisoners always thank you", () => menu.Config.FixFreedThanks,
+                v => menu.SetWorldSwitch(WorldSwitch.FreedThanks, v), Remaster: true, OnOff: true)));
         result.Add(new("Steady slave hunger",
             "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below "
             + "it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded.",
             Toggle: new("Steady slave hunger", () => menu.Config.FixHungerFloor,
-                v => { menu.Config.FixHungerFloor = v; menu.HungerFloorChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.HungerFloor, v), Remaster: true, OnOff: true)));
         result.Add(new("Guards spare their own",
             "Slavers and other cage guards leave their own faction's people in their cages alone instead of making them slaves. "
             + "In the game they enslave them too. Arrests that end in slavery are not affected.",
@@ -914,6 +1031,11 @@ sealed class GamePages(SettingsMenu menu)
             + "back above zero.",
             Toggle: new("Dying only while bleeding", () => menu.Config.FixDyingLabel,
                 v => menu.Player.FixDyingLabel = menu.Config.FixDyingLabel = v, Remaster: true, OnOff: true)));
+        result.Add(new("Floating text only nearby",
+            "Text that floats up over characters and things, such as a harvest's Failed, a lock pick's result or a price paid, shows only near "
+            + "the camera, as damage numbers do. The game shows it at any distance, even over a base across the map.",
+            Toggle: new("Floating text only nearby", () => menu.Config.FixFloaterRange,
+                v => menu.Player.FixFloaterRange = menu.Config.FixFloaterRange = v, Remaster: true, OnOff: true)));
         result.Add(GroundRow());
         if (!menu.Player.IsRemoteSession) result.Insert(0, menu.PageSidesEntry(result, "All fixes", "Every bug on this page as the game ships it, or every fix.", "fix"));
     }
@@ -943,6 +1065,18 @@ sealed class GamePages(SettingsMenu menu)
     /// </summary>
     internal void AdvancedRows(List<SettingsMenu.Entry> result)
     {
+        result.Add(new("Big head mode",
+            "classic arcade big-head mode: enlarges every character's head (humans, custom races and animals), along with jaws, hair, beards, "
+            + "helmets and head-attached gear, around the neck-head joint (drawing only; off by default)",
+            Toggle: new("Big head mode", () => menu.Config.BigHeadMode,
+                v => Rendering.Characters.BigHeadMode.Enabled = menu.Config.BigHeadMode = v)));
+        if (menu.Config.BigHeadMode)
+            result.Add(new("Bobblehead wobble",
+                "optional spring-damper wobble for Big head mode: heads bobble in response to movement, turns and combat, stepped in game time "
+                + "and paused cleanly with the game (drawing only; off by default)",
+                Toggle: new("Bobblehead wobble", () => menu.Config.BobbleheadWobble,
+                    v => Rendering.Characters.BigHeadMode.Wobble = menu.Config.BobbleheadWobble = v)));
+
         // A graphics switch that changes play: the stealth sight counts the lamps it lights, so no look preset or Faithful sets it.
         if (menu.Values.Toggles.FirstOrDefault(t => t.Label == "Interior lamps") is { } lamps)
             result.Add(new("Interior lamps", SettingHints.ToggleHint(lamps.Label), Toggle: lamps));
@@ -1123,7 +1257,12 @@ sealed class GamePages(SettingsMenu menu)
             "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. "
             + "In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie.",
             Toggle: new("Animals eat severed limbs", () => menu.Config.AnimalsEatLimbs,
-                v => { menu.Config.AnimalsEatLimbs = v; menu.AnimalsEatLimbsChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.AnimalsEatLimbs, v), Remaster: true, OnOff: true)));
+        result.Add(new("Haulers carry full loads",
+            "Faithful, as in the game: a worker takes 5 of a full farm's, mine's or machine's output to a storage per trip. "
+            + "Meitou: as much as the storage has room for and the worker can carry.",
+            Toggle: new("Haulers carry full loads", () => menu.Config.FullHaulLoads,
+                v => menu.SetWorldSwitch(WorldSwitch.FullHaulLoads, v), Remaster: true)));
         result.Add(new("Clothes keep blood stains",
             "With Blood on weapons and gear on, blood soaks into worn clothes and armour slowly, stays when the wound heals, and washes out in "
             + "water and rain or fades with time. Off, the clothes show only the blood of the wound under them.",
@@ -1133,12 +1272,12 @@ sealed class GamePages(SettingsMenu menu)
             "Faithful, as in the game: to talk or trade with a shopkeeper behind a counter, your character often walks round the counter to stand "
             + "behind them. Meitou: shopkeepers can be reached from the customer's side of the counter.",
             Toggle: new("Talk across shop counters", () => menu.Config.CounterTalk,
-                v => { menu.Config.CounterTalk = v; menu.CounterTalkChanged?.Invoke(v); }, Remaster: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.CounterTalk, v), Remaster: true)));
         result.Add(new("Drop from loot",
             "An item dragged out of a knocked-out or dead character's inventory onto the ground drops there, as a take from that character: "
             + "it can be seen as theft, and a body whose meat or parts are dropped is butchered. In the game it goes back to the body.",
             Toggle: new("Drop from loot", () => menu.Config.DropFromLoot,
-                v => { menu.Config.DropFromLoot = v; menu.DropFromLootChanged?.Invoke(v); }, Remaster: true, OnOff: true)));
+                v => menu.SetWorldSwitch(WorldSwitch.DropFromLoot, v), Remaster: true, OnOff: true)));
         result.Add(new("Hover outline", "Outline and tint the character under the cursor, in the colour of what a right click would do.",
             Toggle: new("Hover outline", () => menu.Config.HoverOutline, v => menu.Config.HoverOutline = v, Remaster: true, OnOff: true)));
         result.Add(new("Building outline",
@@ -1196,6 +1335,10 @@ sealed class GamePages(SettingsMenu menu)
             + "item under the pointer in a character's grid, so long items fit across. Worn items are never turned. In the game items "
             + "cannot be turned. From ErasmianFolly's GetRotatedIdiot.",
             Toggle: new("Item rotation", () => menu.Config.RotateItems, SetRotateItems)));
+        result.Add(new("Limit building move distance",
+            "Limits how far a building can be moved with the gizmo in build mode to half its size. Off, buildings can be moved freely without a "
+            + "distance limit.",
+            Toggle: new("Limit building move distance", () => menu.Config.LimitBuildMoveDistance, SetLimitBuildMoveDistance, OnOff: true)));
         AddHideHatsRows(result);
     }
 
@@ -1239,11 +1382,17 @@ sealed class GamePages(SettingsMenu menu)
     void SetRotateItems(bool on) => menu.Player.InventoryWindows.RotateItems = menu.Config.RotateItems = on;
 
     /// <summary>
+    /// The Limit building move distance switch, into the config and the player interface.
+    /// </summary>
+    void SetLimitBuildMoveDistance(bool on) => menu.Player.LimitBuildMoveDistance = menu.Config.LimitBuildMoveDistance = on;
+
+    /// <summary>
     /// Restore defaults for the optional rows: all off, the follow camera's values as shipped.
     /// </summary>
     internal void ResetOptional()
     {
         SetRotateItems(false);
+        SetLimitBuildMoveDistance(true);
         (menu.Config.FollowCameraOffset, menu.Config.FollowCameraHeadLock) = (false, false);
         (menu.Config.FollowCameraRaise, menu.Config.FollowCameraSide) = (FollowFocus.DefaultRaise, 0);
         (menu.Config.HideHats, menu.Config.HideHatsOfOthers) = (HideHats.Off, false);

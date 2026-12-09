@@ -22,9 +22,9 @@ sealed class TitleComposition
     internal const string Spot = "01D8183CC7662DD3442850C8C60D2BA740BE448EBDEE49D345";
 
     /// <summary>
-    /// The viewer's lens, which the spot was chosen with.
+    /// The title's lens: the game's.
     /// </summary>
-    internal const float FieldOfView = 50 * MathF.PI / 180;
+    internal const float FieldOfView = Data.World.KenshiCamera.FieldOfView;
 
     /// <summary>
     /// The near plane's cap: the eye is ~350 units over the ground, which would put the near plane past the wanderer.
@@ -234,7 +234,7 @@ sealed class TitleComposition
         var left = -Vector3.Normalize(Vector3.Cross(view.Forward, Vector3.UnitY) with { Y = 0 });
         Ruins = new(RuinCentre, RuinRadius, left * RuinMove, name => name.StartsWith("Ghost", StringComparison.Ordinal), ground);
         var gear = new[] { "Iron Hat", "Dustcoat", "Drifter's Leather Pants", "Drifter's Boots", "Katana", "Small Backpack" }
-            .Where(n => database.Records.Values.Any(r => r.Name == n)).ToArray();
+            .Where(n => database.Records.Values.Any(r => r.BaseName == n)).ToArray();
         Appearance = savedCharacter
             ?? CharacterAppearance.Build(database, install.Root, character, new CharacterOptions { Female = false, Naked = true, Equip = gear });
 
@@ -275,7 +275,7 @@ sealed class TitleComposition
             {
                 // A building record by name, laid out as the game lays out a placed one: its origin on the plateau's top under its screen point,
                 // or with a distance ahead, on the ground that far along the ray.
-                if (database.Records.Values.FirstOrDefault(r => r.Type == Data.Fcs.FcsRecordType.Building && r.Name == name) is not { } building)
+                if (database.Records.Values.FirstOrDefault(r => r.Type == Data.Fcs.FcsRecordType.Building && r.BaseName == name) is not { } building)
                     continue;
 
                 var toward = RayThrough(view, screen);
@@ -398,7 +398,7 @@ sealed class TitleComposition
     }
 
     /// <summary>
-    /// The title's camera: the spot exactly as the camera code gives it, with the viewer's lens.
+    /// The title's camera: the spot exactly as the camera code gives it, with the game's lens.
     /// </summary>
     public static void Place(WorldCamera camera)
     {

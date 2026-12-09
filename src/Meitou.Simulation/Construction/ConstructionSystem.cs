@@ -398,6 +398,15 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
                 else
                     Remove(world, cancelled);
                 break;
+            case MoveBuilding move:
+                RelocateSite(world, move);
+                break;
+            case DebugPlacePlayerBuildings editorPlace:
+                if (editorPlace.Issuer is null) PlaceEditorSites(world, editorPlace);
+                break;
+            case DebugRemovePlayerBuilding editorRemove:
+                if (editorRemove.Issuer is null) RemoveEditorSite(world, editorRemove);
+                break;
             case PauseSite pause:
                 if (CommandSite(world, pause, pause.Site)is { } paused && paused.Paused != pause.Paused)
                 {
@@ -451,6 +460,107 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
                 break;
         }
     }
+
+    /// <summary>
+    /// Relocates an already-placed player building or furniture piece in place (<see cref="MoveBuilding"/>), keeping its construction progress,
+    /// machine inventory and fixture locks intact while updating the host's runtime geometry and navmesh via <see cref="BuildingRegistry.Changed"/>.
+    /// </summary>
+    void RelocateSite(World world, MoveBuilding move)
+    {
+        if (!float.IsFinite(move.Position.X) || !float.IsFinite(move.Position.Y) || !float.IsFinite(move.Position.Z)) return;
+        if (!float.IsFinite(move.Rotation.X) || !float.IsFinite(move.Rotation.Y) || !float.IsFinite(move.Rotation.Z)
+            || !float.IsFinite(move.Rotation.W) || move.Floor < 0) return;
+        if (CommandSite(world, move, move.Site, root: false) is not { LevelPlacement: null } site || !world.IsPlayerFaction(site.Owner)) return;
+        if (site.Destroyed || site.Carried is not null || IsWallBuilding(site) || site.WallParent is not null) return;
+        if (move.Parent is { } parentId)
+        {
+            if (parentId == site.Id) return;
+            var parentSite = world.Buildings.Find(parentId);
+            int? propOwner = world.Fixtures.PropertyOwner(parentId);
+            if ((parentSite is null || parentSite.Owner != site.Owner) && propOwner != site.Owner) return;
+        }
+
+        var rot = move.Rotation.LengthSquared() > 1e-6f ? Quaternion.Normalize(move.Rotation) : Quaternion.Identity;
+        if (move.Issuer is not null && Settings.Placement is { } placement)
+        {
+            var plan = new PlannedBuilding(site.Record, move.Position, rot, move.Floor, move.Parent, default, move.Outside);
+            var failure = CheckRelocatedSite(world, move.Issuer, site, plan, placement);
+            if (failure != PlacementFailure.None)
+            {
+                world.Post(move.Issuer.Value, PlacementRules.Message(failure));
+                return;
+            }
+        }
+        else if (Data(site.Record) is { } data && PlacementRules.TownBlock(data, new Vector2(move.Position.X, move.Position.Z),
+            TownsWithOutposts(world, site.Owner), FactionRecordOf(site.Owner), move.Parent is not null) != PlacementFailure.None)
+        {
+            return;
+        }
+
+        site.Relocate(move.Position, rot, move.Floor, move.Parent, move.Outside);
+        if (world.Machines.Find(site.Id) is { } machine) machine.MoveTo(move.Position);
+        world.Fixtures.RelocateBuilding(site.Id, move.Position, rot);
+        world.TouchSiteRevision(site);
+        world.Buildings.Changed();
+    }
+
+    static PlacementFailure CheckRelocatedSite(World world, PlayerId? actor, BuildSite moving, PlannedBuilding plan, IConstructionPlacement placement) =>
+        placement.Check(world, actor, moving.Owner, plan, moving.Id);
+
+    string FactionRecordOf(int faction) =>
+        _population is not null && (uint)faction < (uint)_population.Factions.Count
+            ? _population.Factions[faction].Id
+            : faction >= 0 ? _playerFactionId : "";
+
+    /// <summary>
+    /// Level editor placements inside a player outpost or owned building (<see cref="DebugPlacePlayerBuildings"/>).
+    /// </summary>
+    void PlaceEditorSites(World world, DebugPlacePlayerBuildings place)
+    {
+        if (world.Player.Faction < 0) return;
+
+        var placed = new List<BuildSite>(place.Plans.Count);
+        foreach (var plan in place.Plans)
+        {
+            if (!float.IsFinite(plan.Position.X) || !float.IsFinite(plan.Position.Y) || !float.IsFinite(plan.Position.Z)) continue;
+            if (Data(plan.Record) is not { } data) continue;
+
+            placed.Add(NewSite(world, plan, data, world.Player.Faction, complete: true));
+        }
+
+        TownForWalls(world, placed, world.Player.Faction);
+        AssignFinalTowns(world, placed);
+        AttachWalls(world.Buildings, Data, placed);
+        if (placed.Count > 0 && !placed[^1].InNoTown)
+            TownRefit.Reassess(world, TownLookup.PlayerTownOf(world, placed[^1]), this);
+    }
+
+    /// <summary>
+    /// Level editor right-click clear on a player-built site (<see cref="DebugRemovePlayerBuilding"/>).
+    /// </summary>
+    void RemoveEditorSite(World world, DebugRemovePlayerBuilding remove)
+    {
+        var reg = world.Buildings;
+        if (Root(reg, reg.Find(remove.Site)) is not { LevelPlacement: null } doomed || doomed.Owner != world.Player.Faction) return;
+
+        var pending = new Queue<BuildSite>();
+        var toRemove = new List<BuildSite>();
+        var seen = new HashSet<string>(StringComparer.Ordinal) { doomed.Id };
+        pending.Enqueue(doomed);
+        while (pending.Count > 0)
+        {
+            var current = pending.Dequeue();
+            toRemove.Add(current);
+            foreach (var child in reg.All)
+            {
+                if (child.Container == current.Id && seen.Add(child.Id)) pending.Enqueue(child);
+            }
+        }
+
+        for (int i = toRemove.Count - 1; i >= 0; i--) Remove(world, toRemove[i]);
+        reg.Touch();
+    }
+
 
     /// <summary>
     /// The BUILDING a site of the player's can be upgraded to (docs/game/buildings-production.md "Upgrades"): its record's upgrade, unlocked by
@@ -1045,11 +1155,15 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     /// Whether the worker is near enough its goal (<see cref="SiteReach.Within"/>): a site by its footprint, a ground item by its position (within
     /// <see cref="PickUps.PickUpReach"/>, twice that once stopped); for a site also on its floor (<see cref="OnSiteFloor"/>).
     /// </summary>
-    bool Arrived(World world, int slot, in CharacterHot n, (Vector3 At, BuildSite? Site, float Reach) goal) =>
-        SiteReach.Within(n, goal.Site is { } site
-            ? SiteReach.Gap(Settings.EdgeGap, site, n.Position)
-            : Vector2.Distance(new(n.Position.X, n.Position.Z), new(goal.At.X, goal.At.Z)), goal.Reach)
-        && (goal.Site is not { } high || OnSiteFloor(world, slot, n, high));
+    bool Arrived(World world, int slot, in CharacterHot n, (Vector3 At, BuildSite? Site, float Reach) goal)
+    {
+        if (goal.Site is not { } site)
+            return SiteReach.Within(n, Vector2.Distance(new(n.Position.X, n.Position.Z), new(goal.At.X, goal.At.Z)), goal.Reach);
+
+        // The footprint hull only from the site's room (Perception.SightMap.InRoomOfSite, #2038).
+        var edge = world.Sight.InRoomOfSite(site, world.Sight.LocationOf(slot)) ? Settings.EdgeGap : null;
+        return SiteReach.Within(n, SiteReach.Gap(edge, site, n.Position), goal.Reach) && OnSiteFloor(world, slot, n, site);
+    }
 
     /// <summary>
     /// The floor half of <c>AI::isWithinChoppingRange</c>: the same floor whatever the height, else within <see cref="SiteReach.HeightLimit"/>
@@ -1061,9 +1175,15 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     /// </summary>
     bool OnSiteFloor(World world, int slot, in CharacterHot n, BuildSite site)
     {
-        if ((site.Parent is null || site.Outside) && site.Floor == 0 && world.Sight.Outdoors(slot)) return true;
+        if (OutdoorGroundSite(site) && world.Sight.Outdoors(slot)) return true;
         return SiteReach.AtHeight(n, site, FloorHeight(world, site), HasDoor(world, site));
     }
+
+    /// <summary>
+    /// A floor-0 site outside any building (no parent, or snapped to a building's outside): an outdoor worker is on its floor whatever the height
+    /// (<see cref="OnSiteFloor"/>).
+    /// </summary>
+    static bool OutdoorGroundSite(BuildSite site) => (site.Parent is null || site.Outside) && site.Floor == 0;
 
     /// <summary>
     /// Whether the site is a building with a door, for <see cref="SiteReach.HeightLimit"/>.
@@ -1071,22 +1191,34 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     static bool HasDoor(World world, BuildSite site) => world.Fixtures.DoorsByBuilding[site.Id].Any();
 
     /// <summary>
-    /// Sends the worker toward its goal: for a site, to the spot on the site's floor within its reach nearest the worker
-    /// (<see cref="SiteReach.WorkSpot"/>), which <see cref="Arrived"/> then passes; for a ground item, to the item. The spot's height is the walk's
-    /// floor: a site upstairs is walked to, not stood under (#353).
+    /// Sends the worker toward its goal: for a site, to its work spot (<see cref="SiteSpot"/>), which <see cref="Arrived"/> then passes; for a ground
+    /// item, to the item. The spot's height is the walk's floor: a site upstairs is walked to, not stood under (#353).
     /// </summary>
     void WalkTo(World world, ref CharacterHot n, CharacterCold cold, (Vector3 At, BuildSite? Site, float Reach) goal)
     {
-        var spot = goal.At;
-        if (goal.Site is { } site)
-        {
-            float limit = SiteReach.HeightLimit(HasDoor(world, site), SiteReach.InBuilding(site));
-            spot = SiteReach.WorkSpot(world.Walkability, Settings.EdgeGap, site, FloorHeight(world, site), limit, goal.Reach, n.Position);
-        }
-
+        var spot = goal.Site is { } site ? SiteSpot(world, site, goal.Reach, n.Position) : goal.At;
         n.Goal = new Vector2(spot.X, spot.Z);
         (cold.GoalHeight, cold.GoalHeightAt) = (spot.Y, n.Goal);
         n.Flags |= (ushort)MoveFlags.NeedPath;
+    }
+
+    /// <summary>
+    /// The spot on the site's floor within <paramref name="reach"/> nearest <paramref name="from"/> (<see cref="SiteReach.WorkSpot"/>). With none, an
+    /// outdoor ground site's (<see cref="OutdoorGroundSite"/>) on the surface under it, whose outdoor worker is on its floor at any height; else the
+    /// site's position. A Searchlight on a gate's top, 90 over the ground, was walked to at its own height, which no path reaches, so the walk was
+    /// impossible at once and the Engineer put its fetched materials back, again and again (#2200, docs/game/buildings-production.md "Work distance").
+    /// </summary>
+    Vector3 SiteSpot(World world, BuildSite site, float reach, Vector3 from)
+    {
+        var walk = world.Walkability;
+        var at = site.Position;
+        float limit = SiteReach.HeightLimit(HasDoor(world, site), SiteReach.InBuilding(site));
+        bool InRoom(Vector3 spot) => world.Sight.InRoomOfSite(site, world.Sight.PlaceAt(spot));
+        if (SiteReach.SpotOnFloor(walk, Settings.EdgeGap, site, FloorHeight(world, site), limit, reach, from, InRoom) is { } onFloor) return onFloor;
+        if (!OutdoorGroundSite(site)) return at;
+
+        float ground = walk.GroundHeight(at.X, at.Z, at.Y);
+        return SiteReach.SpotOnFloor(walk, Settings.EdgeGap, site, ground, limit, reach, from, InRoom) ?? at;
     }
 
     /// <summary>
@@ -1134,6 +1266,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         n.TaskTime = 0;
         cold.BuildSite = site.Id;
         cold.BuildBar = 0;
+        cold.BuildWorkTick = -1;
         ClearFetch(cold);
         _sweep = true;
         if (task == CharacterTask.Build && FetchFirst(world, slot, cold, site)) return;
@@ -1173,6 +1306,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         var cold = world.Characters.Cold(slot)!;
         cold.BuildSite = null;
         cold.BuildBar = 0;
+        cold.BuildWorkTick = -1;
         ClearFetch(cold);
     }
 
@@ -1231,6 +1365,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         var cold = world.Characters.Cold(slot)!;
         cold.BuildSite = null;
         cold.BuildBar = 0;
+        cold.BuildWorkTick = -1;
         ClearFetch(cold);
     }
 
@@ -1267,7 +1402,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
 
             if (world.Fixtures.Find(id) is { Kind: Locks.FixtureKind.Door } door)
             {
-                doorWork |= ScheduleDoor(world, i, cold, door, dt);
+                doorWork |= ScheduleDoor(world, i, cold, door);
                 continue;
             }
 
@@ -1343,12 +1478,18 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         bool fetch = world.Characters.Next[slot].Task == (byte)CharacterTask.FetchMaterials;
         string? key = !fetch ? site.Id : cold.FetchItem is { } item ? LooseSource.Key(item) : null;
         if (key is null) return false;
-        cold.NoteUnreachable(key, world.Tick + (long)MathF.Ceiling(UnreachableSeconds / world.TickSeconds));
+        IgnoreTarget(world, cold, key);
 
         if (fetch) FetchFailed(world, slot, cold, site);
         else End(world, slot);
         return true;
     }
+
+    /// <summary>
+    /// Records a construction target whose walk ended short, shared by sites, fetched loose materials and door repairs.
+    /// </summary>
+    static void IgnoreTarget(World world, CharacterCold cold, string key) =>
+        cold.NoteUnreachable(key, world.Tick + (long)MathF.Ceiling(UnreachableSeconds / world.TickSeconds));
 
     /// <summary>
     /// Whether the worker still ignores the target <paramref name="key"/>.
@@ -1435,6 +1576,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         if (!Arrived(world, i, n, goal)) return;
         if (cold.StaggeredUntil > world.Tick) return;   // a stagger interrupts the work
 
+        if (n.Task != (byte)CharacterTask.FetchMaterials) cold.BuildWorkTick = world.Tick;
         if (n.Velocity.X == 0 && n.Velocity.Z == 0) n.Yaw = StrictMathF.Atan2(goal.At.X - n.Position.X, goal.At.Z - n.Position.Z);
         switch ((CharacterTask)n.Task)
         {
@@ -1522,6 +1664,9 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         world.Buildings.Changed();
         SyncChildren(world, site);
         SetBroken(world, site, false);
+        // Completion (slot 72, FUN_140562340) switches the machine on (slot 99 with 1), one switched off while unfinished included.
+        if (world.Machines.Find(site.Id) is { } machine) machine.PowerOn = true;
+
         if (world.IsPlayerFaction(site.Owner))
             world.PostFaction(site.Owner, Loc.Tr("Building '{1}' construction complete.", world.ShownName("place", site.Record, site.Name)));
     }
@@ -1598,6 +1743,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         n.TaskTime = 0;
         cold.BuildSite = door.Id;
         cold.BuildBar = 0;
+        cold.BuildWorkTick = -1;
         ClearFetch(cold);
         if (!Locks.LockSystem.AtWorkSpot(world, door, n, out var at, out _)) WalkDoor(world, slot, door, at);
 
@@ -1605,10 +1751,10 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     }
 
     /// <summary>
-    /// One <see cref = "Schedule"/> step of a door repairer: ends when the door is whole or the worker cannot work, else walks it to the door. True
-    /// while it works.
+    /// One <see cref="Schedule"/> step of a door repairer: ends when the door is whole, the worker cannot work or its path ended short; else walks
+    /// it to the door. True while it works or walks there.
     /// </summary>
-    bool ScheduleDoor(World world, int slot, CharacterCold cold, Locks.Fixture door, float dt)
+    bool ScheduleDoor(World world, int slot, CharacterCold cold, Locks.Fixture door)
     {
         var table = world.Characters;
         ref var n = ref table.Next[slot];
@@ -1633,10 +1779,14 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
             return true;
         }
 
-        if ((n.Flags & path) != 0)
-            return true;
-        n.TaskTime -= dt;
-        if (n.TaskTime > 0) return true;
+        if ((n.Flags & path) != 0) return true;
+        if (n.TaskTime > 0)
+        {
+            IgnoreTarget(world, cold, door.Id);
+            End(world, slot);
+            return false;
+        }
+
         WalkDoor(world, slot, door, at);
         n.TaskTime = PursuitSystem.RepathSeconds;
         return true;
@@ -1668,6 +1818,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         ref var n = ref table.Next[slot];
         if (!Able(cold) || !MayRepairDoor(world, slot, cold, door) || !DoorNeedsWork(door) || n.Task != (byte)CharacterTask.Build) return;   // Schedule ends it
         if (!Locks.LockSystem.AtWorkSpot(world, door, n, out _, out _) || cold.StaggeredUntil > world.Tick) return;
+        cold.BuildWorkTick = world.Tick;
         if (world.Fixtures.DoorSpotOf(door) is { } spot && n.Velocity.X == 0 && n.Velocity.Z == 0)
             n.Yaw = StrictMathF.Atan2(spot.Centre.X - n.Position.X, spot.Centre.Z - n.Position.Z);
 

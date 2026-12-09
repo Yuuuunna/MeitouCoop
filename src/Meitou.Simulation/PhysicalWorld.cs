@@ -391,7 +391,7 @@ public sealed class PhysicalWorld
     {
         RequireSerial();
         if (Cold(actor) is not { DiedTick: < 0 } cold || cold.Medical is { Dead: true } || _world.StarterAvatars.IsProtected(actor)) return false;
-        _world.SystemOf<CombatSystem>()?.Disengage(_world.Characters, actor);
+        _world.SystemOf<CombatSystem>()?.Disengage(_world, actor);
         PlayerOrders.Stop(_world, actor.Slot, cold);
         return true;
     }

@@ -56,9 +56,9 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
     bool _selecting;
 
     /// <summary>
-    /// The ordinary button held under the pointer.
+    /// The bounds of the edit box being drag-selected, for resolving a pointer move before the next focused draw.
     /// </summary>
-    (string Screen, string Widget)? _pressedButton;
+    UiRect? _selectingBounds;
 
     /// <summary>
     /// The last list line clicked and when, for the double click that accepts it; the window a double click has (the system's default, 500 ms).
@@ -92,10 +92,21 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
     public Func<string, bool>? PassThrough { get; set; }
 
     /// <summary>
-    /// The text index under the pointer in the one-line edit box the renderer last drew there (null: none); a press places the caret, a drag selects
+    /// The text index under the pointer in the edit box the renderer last drew there (null: none); a press places the caret, a drag selects
     /// (Meitou: MyGUI does both).
     /// </summary>
     public Func<Vector2, int?>? CaretAt { get; set; }
+
+    /// <summary>
+    /// Like <see cref="CaretAt"/>, with the pressed box's bounds (for border clicks) and a flag to track the focused box outside its bounds while
+    /// dragging.
+    /// </summary>
+    internal Func<Vector2, UiRect?, bool, int?>? CaretAtBox { get; set; }
+
+    /// <summary>
+    /// Optional predicate of open screen IDs rendered natively outside MyGUI so <see cref="Arrange"/> omits them from layout and hit-testing.
+    /// </summary>
+    internal Func<string, bool>? SkipScreen { get; set; }
 
     #endregion
 
@@ -392,6 +403,7 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
         RepeatTick();
         foreach (string id in _open.OrderBy(i => _screens[i].Modal ? 1 : 0).ToArray())
         {
+            if (SkipScreen?.Invoke(id) == true) continue;
             var s = _screens[id];
             var b = bind(id);
             foreach (var t in s.Tabs) b.SelectedTabs[t.Key] = t.Value;
@@ -502,13 +514,20 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
     #region Pointer and keys
 
     /// <summary>
+    /// The button or window chrome (close, pin, a tab) a left press went down on, which acts when the release is over it (MyGUI's click,
+    /// docs/formats/mygui.md "Clicks"); null: none.
+    /// </summary>
+    (string Screen, string Widget, string Action)? _pressedButton;
+
+    /// <summary>
     /// Presses the screen at <paramref name="p"/>. False outside every screen.
     /// </summary>
     public bool PointerDown(Vector2 p) => PointerDown(p, null);
 
     /// <summary>
     /// A press at <paramref name="p"/>: raises the window and presses its widget, chrome, edit box (placing the caret) or button, else starts a drag;
-    /// false outside every screen. <paramref name="beginButtonDrag"/> can take a button press and handle its release.
+    /// false outside every screen. A button and the window's close, pin and tabs act on the release over them (<see cref="PointerUp(Vector2)"/>).
+    /// <paramref name="beginButtonDrag"/> can take a button press and handle its release.
     /// </summary>
     internal bool PointerDown(Vector2 p, Func<string, UiControl, Vector2, bool>? beginButtonDrag)
     {
@@ -546,10 +565,7 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
         _edit = null;
         if (c.Type == "Button")
         {
-            if (beginButtonDrag?.Invoke(id, c, p) == true) return true;
-
-            _pressedButton = (id, c.Name);
-            Activated?.Invoke(new(id, c.Name, c.Action));
+            if (beginButtonDrag?.Invoke(id, c, p) != true) _pressedButton = (id, c.Name, c.Action);
             return true;
         }
 
@@ -587,8 +603,8 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
         bool twice = _lastEditPress is { } last && last.Screen == id && last.Widget == c.Name
             && System.Diagnostics.Stopwatch.GetElapsedTime(last.At, now).TotalSeconds < EditDoubleClickSeconds;
         _lastEditPress = twice ? null : (id, c.Name, now);
-        if (!twice || _focus != (id, c.Name)) FocusEdit(id, c);
-        if (CaretAt?.Invoke(p) is not { } at) return;
+        if (_focus != (id, c.Name) || _edit is null) FocusEdit(id, c);
+        if (ResolveCaret(p, c.Bounds, preferFocused: false) is not { } at) return;
 
         if (twice)
         {
@@ -598,22 +614,46 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
 
         _edit!.Place(at);
         _selecting = true;
+        _selectingBounds = c.Bounds;
     }
 
     /// <summary>
-    /// The window's own chrome: close, pin, a tab or a list line (<c>mygui:list:</c>).
+    /// Resolves the caret index at <paramref name="p"/> through <see cref="CaretAtBox"/> when set, else <see cref="CaretAt"/>.
+    /// </summary>
+    int? ResolveCaret(Vector2 p, UiRect? within, bool preferFocused) =>
+        CaretAtBox is { } box ? box(p, within, preferFocused) : CaretAt?.Invoke(p);
+
+    /// <summary>
+    /// A press on the window's own chrome: a list line (<c>mygui:list:</c>) is picked at once (MyGUI's ListBox selects on the press); close, pin
+    /// and a tab wait for the release over them.
     /// </summary>
     void PressChrome(string id, Screen s, UiControl c)
     {
         var parts = c.Action.Split(':');
+        if (parts[1] != "list")
+        {
+            _pressedButton = (id, c.Name, c.Action);
+            return;
+        }
+
+        if (parts.Length != 4) return;
+
+        int selected = int.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture);
+        ListLinePressed(id, s, c, parts[2], selected);
+    }
+
+    /// <summary>
+    /// A click on the window's own chrome: close, pin, a tab, a list's column header or a combo box's list item.
+    /// </summary>
+    void ClickChrome(string id, Screen s, UiControl c)
+    {
+        var parts = c.Action.Split(':');
+        int index = parts.Length == 4 && int.TryParse(parts[3], System.Globalization.CultureInfo.InvariantCulture, out int at) ? at : -1;
         if (parts[1] == "close") Close(id);
         else if (parts[1] == "pin") s.Pinned = !s.Pinned;
-        else if (parts[1] == "tab" && parts.Length == 4) s.Tabs[parts[2]] = int.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture);
-        else if (parts[1] == "list" && parts.Length == 4)
-        {
-            int selected = int.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture);
-            ListLinePressed(id, s, c, parts[2], selected);
-        }
+        else if (parts[1] == "tab" && index >= 0) s.Tabs[parts[2]] = index;
+        else if (parts[1] == "sort" && index >= 0) ClickSortHeader(id, parts[2], index);
+        else if (parts[1] == "combo" && parts.Length == 4) ClickComboItem(id, parts[2], parts[3]);
     }
 
     /// <summary>
@@ -678,9 +718,7 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
     /// </summary>
     public bool PointerMove(Vector2 p)
     {
-        if (_pressedButton is { } held && !ButtonUnderPointer(held, p)) _pressedButton = null;
-
-        if (_selecting && _edit is not null && CaretAt?.Invoke(p) is { } at)
+        if (_selecting && _edit is not null && ResolveCaret(p, _selectingBounds, preferFocused: true) is { } at)
         {
             _edit.Place(at, extend: true);
             return true;
@@ -694,14 +732,41 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
     }
 
     /// <summary>
-    /// The pointer is released: the drag, the selecting and the captured widget end.
+    /// The pointer is released without a position: the drag, the selecting and the captured widget end, and a pressed button does not act.
     /// </summary>
     public void PointerUp()
     {
         _pressedButton = null;
         _drag = null;
         _selecting = false;
+        _selectingBounds = null;
+        _pressedButton = null;
         ReleaseWidget();
+    }
+
+    /// <summary>
+    /// The left button is released at <paramref name="p"/>: as <see cref="PointerUp()"/>, and the pressed button or chrome acts when the release is
+    /// over it (MyGUI's click; moved off before the release, nothing happens).
+    /// </summary>
+    public void PointerUp(Vector2 p)
+    {
+        var pressed = _pressedButton;
+        PointerUp();
+        if (pressed is not { } b || Pick(p) is not { } hit || !hit.Control.Enabled) return;
+        if (hit.Id != b.Screen || hit.Control.Name != b.Widget || hit.Control.Action != b.Action) return;
+
+        Click(hit.Id, hit.Control);
+    }
+
+    /// <summary>
+    /// A click on a button or the window's chrome: the chrome acts, a button raises <see cref="Activated"/>.
+    /// </summary>
+    void Click(string id, UiControl c)
+    {
+        if (c.Action.StartsWith("mygui:", StringComparison.Ordinal))
+            ClickChrome(id, _screens[id], c);
+        else
+            Activated?.Invoke(new(id, c.Name, c.Action));
     }
 
     /// <summary>

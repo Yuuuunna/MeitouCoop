@@ -229,6 +229,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             : data.IsFurnace ? shared ?? FurnaceGrid() : null,
             Farm = data.Farm is { } fd ? new FarmState(FarmLayout.Count(fd)) : null,
             Craft = data.IsCrafting ? new CraftState() : null,
+            PowerOn = site.Complete,
             Status = (byte)(data.IsProducer ? 2 : 0),
         };
         var p = site.Position;
@@ -260,15 +261,20 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     }
 
     /// <summary>
-    /// Machines follow the sites: a complete player site gets one, a gone site loses its own (items dropped where it stood).
+    /// Machines follow the sites: a complete player site gets one, and so does an unfinished fuel generator or battery (<see cref="Unfinished"/>);
+    /// a gone site loses its own (items dropped where it stood).
     /// </summary>
     void Sync(World world)
     {
         var reg = world.Buildings;
         foreach (var site in reg.All)
         {
-            if (site.Complete && !site.LevelMachine && world.IsPlayerFaction(site.Owner) && site.WallParent is null && world.Machines.Find(site.Id)is null && Data(site.Record)is not null)
-                Ensure(world, site);
+            if (!site.LevelMachine && world.IsPlayerFaction(site.Owner) && site.WallParent is null && world.Machines.Find(site.Id) is null
+                && Data(site.Record) is { } data)
+            {
+                if (site.Complete) Ensure(world, site);
+                else if (PanelsUnfinished(data)) Unfinished(world, site);
+            }
         }
 
         if (world.Machines.Count == 0)
@@ -291,6 +297,19 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             _sweep = true;
         }
     }
+
+    /// <summary>
+    /// Whether a site of <paramref name="data"/> gets its machine before it is finished: a fuel generator or battery, whose panel draws its power rows,
+    /// Workers, Efficiency and Power switch with no completion test (GeneratorBuilding slot 40 <c>FUN_1402ffeb0</c>, <b>Verified</b>).
+    /// </summary>
+    static bool PanelsUnfinished(MachineData data) => data.IsBattery || data.IsGenerator && !data.IsWind;
+
+    /// <summary>
+    /// Makes the machine of an unfinished site, switched off: the UseableStuff constructor leaves <c>power on</c> 0 and only completion (slot 72
+    /// <c>FUN_140562340</c>), the switch and loading write it (slot 99 <c>FUN_1402973f0</c>, <b>Verified</b>); completion switches it on
+    /// (<see cref="Construction.ConstructionSystem"/>).
+    /// </summary>
+    void Unfinished(World world, BuildSite site) => Ensure(world, site);
 
     /// <summary>
     /// The machine of a building upgraded or downgraded in place (docs/game/buildings-production.md "Upgrades"; engine reading: the original keeps
@@ -343,6 +362,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             if (m.Craft is { } nc)
             {
                 nc.Queue.AddRange(oc.Queue);
+                nc.QueueRevision = oc.QueueRevision + 1;
                 nc.Done.AddRange(oc.Done);
                 (nc.Repeat, nc.Bound, nc.Rolls) = (oc.Repeat, oc.Bound, oc.Rolls);
             }
@@ -432,7 +452,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// whether the spot was found on the stand-in of a zone whose navmesh was not loaded (<see cref="IWalkability.AwaitsMesh"/>; derived from the
     /// site and the ground; not saved, not hashed).
     /// </summary>
-    readonly Dictionary<string, (Vector3 Spot, Vector3 Marker, float Range, bool Provisional)> _turretSpots = [];
+    readonly Dictionary<string, (Vector3 Spot, Meitou.Data.World.TurretPost Post, bool Provisional)> _turretSpots = [];
 
     /// <summary>
     /// The seats that play a bed's clip, lain on at their use nodes with <see cref="World.SeatBedFix"/>.
@@ -544,6 +564,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
                 case CancelCraft cancel:
                     CancelCraft(world, cancel);
                     break;
+                case MoveCraft moveCraft:
+                    MoveCraft(world, moveCraft);
+                    break;
                 case RepeatCrafts repeat:
                     if (MayControlMachine(world, repeat, repeat.Site) && world.Machines.Find(repeat.Site)?.Craft is { } state)
                     {
@@ -588,7 +611,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     void UseTurret(World world, UseTurretOrder order)
     {
-        if (Site(world, order.Site)is not { Complete: true } site || !MayStartWork(world, order, site) || TurretPostOf(site)is not { } post || Ensure(world, site)is not { } m)
+        if (Site(world, order.Site)is not { Complete: true } site || !MayStartWork(world, order, site) || TurretPostOf(world, site) is not { } post || Ensure(world, site)is not { } m)
             return;
         var spot = Ai.AiSystem.TurretSpot(world, post);
         var table = world.Characters;
@@ -624,7 +647,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             return OrderCheck.Gone;
         if (order.Row == TaskType.Prospecting)
             return Able(cold) && cold.WaterState != 3 ? OrderCheck.Run : OrderCheck.Blocked();
-        if (order.Site is not { } id || Site(world, id) is not { Complete: true } site || world.Machines.Find(id) is not { } m || order.Row == TaskType.UseTurret && TurretPostOf(site) is null)
+        if (order.Site is not { } id || Site(world, id) is not { Complete: true } site || world.Machines.Find(id) is not { } m || order.Row == TaskType.UseTurret && TurretPostOf(world, site) is null)
             return OrderCheck.Gone;
         if (!MayWork(world, cold, site) || order.SourceCommand is SiteWorkCommand command && !MayStartWork(world, command, site))
             return OrderCheck.Gone;
@@ -634,16 +657,24 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             return Able(cold) ? OrderCheck.Run : OrderCheck.Blocked();
         }
         if (order.Row == TaskType.OperateMachinery && FarmNeedsNoWork(m)) return OrderCheck.Blocked();
-        if (cold.OperateSite == id)
-            return OrderCheck.Run;
-        if (order.Row == TaskType.UseTurret ? !AbleToMan(cold) : !Able(cold))
-            return OrderCheck.Blocked();
-        if (IsSeat(m) && SeatOccupied(world, site))
+        if (order.Row == TaskType.OperateMachinery && EmptyUnfilled(world, site, m, cold))
+            return OrderCheck.Blocked(StateFailureLines.Of(StateType.MachineHasEmptyInputs));
+        if (cold.OperateSite == id) return OrderCheck.Run;
+        if (order.Row == TaskType.UseTurret ? !AbleToMan(cold) : !Able(cold)) return OrderCheck.Blocked();
+        if ((IsSeat(m) && SeatOccupied(world, site)) || OperatorsOf(world, id) >= m.Data.MaxOperators)
             return OrderCheck.Blocked($"{world.ShownName("place", site.Record, site.Name)} is already in use.", posted: true);
-        if (OperatorsOf(world, id) >= m.Data.MaxOperators) return OrderCheck.Blocked($"{world.ShownName("place", site.Record, site.Name)} is already in use.", posted: true);
 
         return Unpowered(world, order, site, m) ? OrderCheck.Blocked(Loc.Tr("It needs electricity.")) : OrderCheck.Run;
     }
+
+    /// <summary>
+    /// Row 87's <c>!62</c> (<c>machineHasEmptyInputs</c>, building slot 149: <c>FUN_140298b70</c> for the production family, crafting benches
+    /// included, <b>Verified</b> by the vtables; a farm's is its own) that the operator cannot meet: an input is empty (<see cref="Machine.HasEmptyInputs"/>)
+    /// and it neither carries the item nor, with AutoHaul, can fetch it (<see cref="Supplied"/>, the engine reading of the plan's 93 Filling
+    /// machine). The plan step ends a running 87 when its list B fails (row 87 has no <c>+0x16</c>; docs/game/buildings-production.md "Blocked output").
+    /// </summary>
+    bool EmptyUnfilled(World world, BuildSite site, Machine m, CharacterCold cold) =>
+        m.Farm is null && m.HasEmptyInputs && !Supplied(world, site, m, cold);
 
     /// <summary>
     /// Whether the order operates or mans a machine (rows 87 and 146, which need state 93) that has no power (<see cref="Powered"/>).
@@ -687,9 +718,15 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     }
 
     /// <summary>
-    /// A player turret's post (its functionality's <c>use range</c> and <c>gun turret</c>), null for a building that is no turret.
+    /// A turret site's post (its functionality's <c>use range</c> and <c>gun turret</c>): a town turret's own (its level state's floor and mount,
+    /// which its <c>townwork:</c> site lacks), else the placed building's; null for a building that is no turret.
     /// </summary>
-    Meitou.Data.World.TurretPost? TurretPostOf(BuildSite site) => PlacedTurrets.PostOf(_db, site);
+    Meitou.Data.World.TurretPost? TurretPostOf(World world, BuildSite site)
+    {
+        if (site.LevelMachine && TownBuildingOf(world, site.Id) is { Building.Turret: { } town }) return town;
+
+        return PlacedTurrets.PostOf(_db, site);
+    }
 
     /// <summary>
     /// Where a character at <paramref name="from"/> walks to for a machine, and the height of the floor it walks on: a turret's gunner spot
@@ -699,10 +736,10 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     Vector3 GoalOf(World world, BuildSite site, Machine m, Vector3 from)
     {
-        if (m.Data.Function == Meitou.Data.World.ObjectRanges.TurretFunction && TurretPostOf(site) is { } post)
+        if (m.Data.Function == Meitou.Data.World.ObjectRanges.TurretFunction && TurretPostOf(world, site) is { } post)
         {
             var spot = AiSystem.TurretSpot(world, post);
-            _turretSpots[site.Id] = (spot, post.Marker, post.UseRange, world.Walkability.AwaitsMesh(post.Position.X, post.Position.Z));
+            _turretSpots[site.Id] = (spot, post, world.Walkability.AwaitsMesh(post.Position.X, post.Position.Z));
             return spot;
         }
 
@@ -710,7 +747,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
 
         float limit = SiteReach.HeightLimit(world.Fixtures.DoorsByBuilding[site.Id].Any(), SiteReach.InBuilding(site));
         if (UseNodeMarker(world, site, from, limit) is { } node) return node;
-        return SiteReach.WorkSpot(world.Walkability, Settings.EdgeGap, site, site.Position.Y, limit, m.Data.UseRange, from);
+
+        bool InRoom(Vector3 at) => world.Sight.InRoomOfSite(site, world.Sight.PlaceAt(at));
+        return SiteReach.WorkSpot(world.Walkability, Settings.EdgeGap, site, site.Position.Y, limit, m.Data.UseRange, from, InRoom);
     }
 
     /// <summary>
@@ -902,9 +941,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     static bool IsIndoors(MachineData data, BuildSite? site) => data.InteriorFurniture && site is { Parent: not null, Outside: false };
 
     /// <summary>
-    /// Whether the operator is at the machine: a turret's gunner at its spot or within the turret's use range, a rock's within
-    /// <see cref="RockReach"/> of its footprint or stopped at its walk's end (<see cref="AtRockWalkEnd"/>), else within reach of the site; a gunner
-    /// also at its spot's height, a machine's operator at the site's.
+    /// Whether the operator is at the machine: a turret's gunner at its spot or within the turret's reach (<see cref="TurretReach"/>), a rock's
+    /// within <see cref="RockReach"/> of its footprint or stopped at its walk's end (<see cref="AtRockWalkEnd"/>), else within reach of the site; a
+    /// gunner also on the turret's floor, a machine's operator at the site's height.
     /// </summary>
     bool AtSite(World world, in CharacterHot n, BuildSite site, Machine m)
     {
@@ -913,19 +952,20 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         // the deck manned it); the other machines wait for the deck to open.
         if (site.Stowed)
         {
-            if (m.Data.Function != Meitou.Data.World.ObjectRanges.TurretFunction || TurretPostOf(site) is not { } carried) return false;
+            if (m.Data.Function != Meitou.Data.World.ObjectRanges.TurretFunction || TurretPostOf(world, site) is not { } carried) return false;
 
             return SiteReach.Within(n, Gap(n.Position, site.Position), carried.UseRange)
                 && MathF.Abs(n.Position.Y - site.Position.Y) < SiteReach.HeightLimit(door: false, inBuilding: true);
         }
 
-        // A turret's gunner walks to its spot (once its walk has found it) and mans the turret from within its use range of the turret's marker (its
-        // usage node), doubled when stopped, as any machine (AI::isWithinChoppingRange has no settle slack; a 150 slack let gunners man turrets from
-        // 15 m off, #580). The height is the spot's, which may stand above the turret's origin.
+        // A turret's gunner walks to its spot (once its walk has found it) and mans the turret from its spot or from within the turret's reach
+        // (TurretReach: its use range of the marker, doubled when stopped, on the turret's floor; AI::isWithinChoppingRange has no settle slack, and
+        // a 150 slack let gunners man turrets from 15 m off, #580).
         if (_turretSpots.TryGetValue(site.Id, out var turret))
         {
-            bool near = Gap(n.Position, turret.Spot) <= AiSystem.TurretSlack || SiteReach.Within(n, Gap(n.Position, turret.Marker), turret.Range);
-            return near && MathF.Abs(n.Position.Y - turret.Spot.Y) < SiteReach.HeightLimit(door: false, site.Parent is not null && !site.Outside);
+            bool stopped = (n.Flags & (ushort)MoveFlags.AnyPath) == 0;
+            bool atSpot = Gap(n.Position, turret.Spot) <= AiSystem.TurretSlack && TurretReach.OnFloor(world, n.Position, turret.Post);
+            return atSpot || TurretReach.Within(world, n.Position, turret.Post, stopped);
         }
 
         // A rock: at its footprint (engine choice, #587: the original's use range of the position marker, doubled when stopped, has a copper
@@ -945,7 +985,10 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
                 && (!inside || SameRoom(world.Walkability, n.Position, marker));
         }
 
-        if (!SiteReach.Within(n, GapTo(site, n.Position), m.Data.UseRange)) return false;
+        // The footprint hull only from the site's room (Perception.SightMap.InRoomOfSite, #2038).
+        bool inRoom = world.Sight.InRoomOfSite(site, world.Sight.PlaceAt(n.Position));
+        float gap = inRoom ? GapTo(site, n.Position) : SiteReach.Gap(null, site, n.Position);
+        if (!SiteReach.Within(n, gap, m.Data.UseRange)) return false;
         return SiteReach.AtHeight(n, site, door) || OffFloor(world, n, site);
     }
 
@@ -961,6 +1004,32 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     internal bool AtMachine(World world, in CharacterHot n, string siteId) =>
         world.Machines.Find(siteId) is { } m && Site(world, siteId) is { } site && AtSite(world, n, site, m);
+
+    /// <summary>
+    /// Whether the character reaches machine <paramref name="siteId"/> to open its inventory (the loot order 26): its operators' test
+    /// (<see cref="AtSite"/>); for a site stowed in a carrier's closed space, whose machine waits but whose storage is still used (docs/modding.md
+    /// "Carriers"), where its items move (<see cref="InTradingReach"/>).
+    /// </summary>
+    internal bool AtInventory(World world, in CharacterHot n, string siteId)
+    {
+        if (world.Machines.Find(siteId) is not { } m || Site(world, siteId) is not { } site) return false;
+
+        return site.Stowed ? InTradingReach(site, n.Position) : AtSite(world, n, site, m);
+    }
+
+    /// <summary>
+    /// The complete site of machine <paramref name="siteId"/> (a player's, a rock's or a town's), whose inventory the loot order (26) opens; null
+    /// when there is no such machine.
+    /// </summary>
+    internal BuildSite? MachineSite(World world, string siteId) =>
+        world.Machines.Find(siteId) is not null && Site(world, siteId) is { Complete: true } site ? site : null;
+
+    /// <summary>
+    /// Where a character at <paramref name="from"/> walks to reach machine <paramref name="siteId"/>, as its operators do (<see cref="GoalOf"/>); null
+    /// when there is no such machine.
+    /// </summary>
+    internal Vector3? MachineGoal(World world, string siteId, Vector3 from) =>
+        world.Machines.Find(siteId) is { } m && Site(world, siteId) is { } site ? GoalOf(world, site, m, from) : null;
 
     /// <summary>
     /// A character stopped within reach of a site whose height has no floor (furniture placed on an upper storey the navmesh lacks, #388: a Hub
@@ -1315,6 +1384,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         if (world.Machines.Count == 0)
             return;
         float dt = world.TickSeconds;
+        FrontUnheld(world);
         FarmsStep(world, dt);
         ClearBlocked(world);
         UnattendedStep(world, dt);
@@ -1488,7 +1558,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
 
         if (UseSpecial(world, i, ref n, cold, site, m, dt)) return;
         if (Settings.AutoHaul && StartHaul(world, cold, n.Position, site, m)) return;
-        if (FarmNeedsNoWork(m))
+
+        // An empty input nobody can fill ends the operating (the plan step on 87's !62): the order leaves, a job is blocked (#2084).
+        if (FarmNeedsNoWork(m) || EmptyUnfilled(world, site, m, cold))
         {
             End(world, i);
             return;
@@ -1677,12 +1749,23 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     static float Lerp(float a, float b, float t) => a + (b - a) * t;
 
     /// <summary>
+    /// Whether a code mod's hold pauses production of <paramref name="item"/> at <paramref name="m"/> (<see cref="IProductionHold"/>); false
+    /// without an item or a hold. Any thread.
+    /// </summary>
+    static bool Held(World world, Machine m, string? item) =>
+        item is not null && world.ProductionHolds.Active && world.ProductionHolds.Holds(world, m.Site, item);
+
+    /// <summary>
     /// One operator's work on a producer (<b>Observed</b>, <c>FUN_140298700</c>): <c>yield x rate x dt x P x s x option</c>, clamped to what the
     /// inputs hold and the output has room for (<c>vfunc_185</c>); the inputs are drawn and each 0.999 of progress makes one output item.
     /// </summary>
     bool ProduceStep(World world, Machine m, float s, float dt)
     {
         if (m.Output is not { } output) return false;
+
+        // A held item is not made: the machine waits as it is (a code mod's production hold).
+        if (Held(world, m, output.Recipe.Item)) return false;
+
         float amount = m.Yield * m.Data.Rate * WorkFactor(world, m) * dt * _constants.ProductionSpeed * s * Settings.ProductionOption;
         foreach (var input in m.Inputs)
         {
@@ -1936,7 +2019,8 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             if (f.Death > 0) changed = true;
         }
 
-        if (f.Death >= 1 || f.Harvested >= f.Plants.Length) Replant(world, m);
+        // A farm whose crop a code mod holds is not replanted until the hold lets go; the harvest itself goes on.
+        if ((f.Death >= 1 || f.Harvested >= f.Plants.Length) && !Held(world, m, m.Output?.Recipe.Item)) Replant(world, m);
         _ = changed;
         bool harvestable = f.Growth >= 1 && f.Death < fd.DeathThreshold && f.Harvested < f.Plants.Length;
         if (harvestable) f.Status = f.Status == FarmStatus.OutputFull && m.Output is { Full: true } ? FarmStatus.OutputFull : FarmStatus.Harvest;
@@ -2101,9 +2185,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     Meitou.Data.World.ZoneCoordinate? _researchZone;
 
     /// <summary>
-    /// The research lists' sizes <see cref="_publishedResearch"/> was built with (<see cref="ResearchView"/>).
+    /// The research lists' sizes and queue reorders <see cref="_publishedResearch"/> was built with (<see cref="ResearchView"/>).
     /// </summary>
-    (int, int, int, int) _researchLists;
+    (int, int, int, int, long) _researchLists;
 
     /// <summary>
     /// The tick <see cref="_publishedResearch"/> was built at.
@@ -2351,6 +2435,17 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
 
 
     /// <summary>
+    /// The one test of a flagged item move's reach of a site (<see cref="Near"/>, and the loot order at a stowed storage, <see cref="AtInventory"/>):
+    /// <paramref name="at"/> within <see cref="ProductionSettings.TransferReach"/> of the footprint or <see cref="ContainerAccess.TradingRange"/> of
+    /// the position on the X/Z plane.
+    /// </summary>
+    bool InTradingReach(BuildSite site, Vector3 at)
+    {
+        float centre = Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(site.Position.X, site.Position.Z));
+        return GapTo(site, at) <= Settings.TransferReach || centre <= ContainerAccess.TradingRange;
+    }
+
+    /// <summary>
     /// Puts a carried item into a reachable container, including a shop's stock container. Returning stolen goods clears their mark only on the
     /// units actually transferred; a worn item refreshes the character's equipment after moving.
     /// </summary>
@@ -2360,7 +2455,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         var storage = container.Contents!;
         var item = root.All().ElementAtOrDefault(put.Item.Index);
         var token = put.Item;
-        if (item is null || item.Record != token.Record || item.Section != token.Section || item.X != token.X || item.Y != token.Y || item.Quantity != token.Quantity || item.Quality != token.Quality || !token.MatchesTag(item.ModTag) || item.LockedOn || !InventoryCommands.IsMovableSection(item.Section) || item.Contents is not null && item.Section == "backpack_attach")
+        if (item is null || item.Record != token.Record || item.Section != token.Section || item.X != token.X || item.Y != token.Y || item.Quantity != token.Quantity || item.Quality != token.Quality || !token.MarksOf(item) || item.LockedOn || !InventoryCommands.IsMovableSection(item.Section) || item.Contents is not null && item.Section == "backpack_attach")
             return;
         var owner = root.Items.Contains(item) ? root : root.Backpack?.Contents;
         if (owner is null) return;
@@ -2368,7 +2463,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         string section = GroundBags.IsKey(put.Site) ? "backpack_content" : "main";
         if (section == "backpack_content" && !InventoryCommands.FitsInBag(item)) return;
         bool worn = InventoryCommands.IsEquipmentSection(item.Section);
-        if (!PutInGrid(owner, item, storage, put, container.Owner, section)) return;
+        if (!PutInGrid(owner, item, storage, put, Player.HeldItemTheft.PutMark(item, container.Owner), section)) return;
 
         world.Machines.Touch();
         if (worn) Assembly?.RefreshEquipment(cold);
@@ -2376,13 +2471,13 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
 
     /// <summary>
     /// Moves an item from <paramref name="owner"/> into a storage grid: with X below 0 where it first fits (<see cref="PutInMachine.Count"/>
-    /// units), else at the free cell asked for. False when nothing moved. The units put in take <see cref="Player.HeldItemTheft.PutMark"/> for the
-    /// grid's <paramref name="faction"/> (back with the faction they were stolen from, unmarked) before they stack; what stays keeps its mark.
+    /// units), else at the free cell asked for. False when nothing moved. The units put in take the stolen mark <paramref name="arriving"/>
+    /// (<see cref="Player.HeldItemTheft.PutMark"/>, <see cref="Player.HeldItemTheft.StoreMark"/>) before they stack; what stays keeps its mark.
     /// </summary>
-    static bool PutInGrid(Inventory owner, ItemInstance item, Inventory storage, PutInMachine put, int faction, string section = "main")
+    static bool PutInGrid(Inventory owner, ItemInstance item, Inventory storage, PutInMachine put, StolenMark arriving, string section = "main")
     {
         var mark = item.Mark;
-        item.Mark = Player.HeldItemTheft.PutMark(item, faction);
+        item.Mark = arriving;
         bool moved = MoveIntoGrid(owner, item, storage, put, section);
         if (owner.Items.Contains(item)) item.Mark = mark;   // what stayed keeps its mark
         return moved;
@@ -2478,7 +2573,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         var root = cold.Inventory!;
         var item = root.All().ElementAtOrDefault(put.Item.Index);
         var token = put.Item;
-        if (item is null || item.Record != token.Record || item.Section != token.Section || item.X != token.X || item.Y != token.Y || item.Quantity != token.Quantity || item.Quality != token.Quality || !token.MatchesTag(item.ModTag) || item.LockedOn || !InventoryCommands.IsMovableSection(item.Section))
+        if (item is null || item.Record != token.Record || item.Section != token.Section || item.X != token.X || item.Y != token.Y || item.Quantity != token.Quantity || item.Quality != token.Quality || !token.MarksOf(item) || item.LockedOn || !InventoryCommands.IsMovableSection(item.Section))
             return;
         var owner = root.Items.Contains(item) ? root : root.Backpack?.Contents;
         if (owner is null) return;
@@ -2521,7 +2616,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             return false;
         }
 
-        return PutInGrid(owner, item, storage, put, Player.HeldItemTheft.OwnerOf(world, put.Site));
+        return PutInGrid(owner, item, storage, put, Player.HeldItemTheft.StoreMark(world, put.Site, item));
     }
 
     /// <summary>

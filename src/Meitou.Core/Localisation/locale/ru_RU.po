@@ -611,9 +611,6 @@ msgstr "Персонажи с работой медика будут лечит�
 msgid "Characters with the medic job will heal any downed character, enemies included"
 msgstr "Персонажи с работой медика будут лечить любого упавшего персонажа, включая врагов"
 
-msgid "Charge:"
-msgstr "Заряд:"
-
 msgid "Chase"
 msgstr "Преследовать"
 
@@ -1259,6 +1256,24 @@ msgstr "Игровое время"
 
 msgid "Gear sway"
 msgstr "Покачивание снаряжения"
+
+msgid "Big head mode"
+msgstr "Режим больших голов"
+
+msgid "big heads"
+msgstr "большие головы"
+
+msgid "classic arcade big-head mode: enlarges every character's head (humans, custom races and animals), along with jaws, hair, beards, helmets and head-attached gear, around the neck-head joint (drawing only; off by default)"
+msgstr "классический аркадный режим больших голов: увеличивает голову каждого персонажа (людей, пользовательских рас и животных) вместе с челюстью, волосами, бородой, шлемом и надетым на голову снаряжением относительно шеи (только отображение; выключен по умолчанию)"
+
+msgid "Bobblehead wobble"
+msgstr "Покачивание головы"
+
+msgid "spring wobble"
+msgstr "пружинное покачивание"
+
+msgid "optional spring-damper wobble for Big head mode: heads bobble in response to movement, turns and combat, stepped in game time and paused cleanly with the game (drawing only; off by default)"
+msgstr "дополнительное пружинное покачивание для режима больших голов: головы качаются при движении, поворотах и в бою, считаются в игровом времени и останавливаются на паузе (только отображение; выключено по умолчанию)"
 
 msgid "German"
 msgstr "Немецкий"
@@ -2421,9 +2436,6 @@ msgstr "Обводить и подсвечивать персонажа под �
 msgid "Outline and tint the selected building, and the building under the cursor in the colour of what a right click would do, like a character under the cursor, except while its interior is shown."
 msgstr "Обводить и подсвечивать выбранное здание и здание под курсором цветом действия правой кнопки, как персонажа под курсором, кроме случаев, когда показан его интерьер."
 
-msgid "Output:"
-msgstr "Выход:"
-
 msgid "Overlaymaps"
 msgstr "Наложенные карты"
 
@@ -3447,9 +3459,6 @@ msgstr "Эта версия Meitou не включает Metal; выберите
 
 msgid "This Meitou version has no Metal renderer and no Vulkan loader; install a newer version or MoltenVK."
 msgstr "В этой версии Meitou нет рендерера Metal и нет загрузчика Vulkan; установите более новую версию или MoltenVK."
-
-msgid "This machine is switched Off"
-msgstr "Этот механизм выключен"
 
 msgid "This save file is currently in use and cannot be deleted"
 msgstr "Этот файл сохранения сейчас используется и не может быть удалён"
@@ -4792,8 +4801,8 @@ msgstr "диапазон игры"
 msgid "follows the shade"
 msgstr "следует за тенью"
 
-msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.7 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
-msgstr "экспозиция игры следует за яркостью картинки только до дневного минимума, поэтому каньон или улица в тени утёса остаётся тёмной даже в полдень; Meitou позволяет ей днём опускаться до середины между дневным и ночным минимумами игры (до 1,7 раза светлее в глубокой тени); ночи, открытые солнечные виды и помещения остаются прежними (docs/render-post.md \"Adaptive exposure\")"
+msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.2 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
+msgstr "экспозиция игры следует за яркостью картинки только до дневного минимума, поэтому каньон или улица в тени утёса остаётся тёмной даже в полдень; Meitou позволяет ей днём опускаться до середины между дневным и ночным минимумами игры (до 1,2 раза светлее в глубокой тени); ночи, открытые солнечные виды и помещения остаются прежними (docs/render-post.md \"Adaptive exposure\")"
 
 msgid "Brighten the picture in deep shade by day, such as a canyon at noon; nights and sunny views stay as they are."
 msgstr "Осветляет картинку днём в глубокой тени, например в каньоне в полдень; ночи и солнечные виды не меняются."
@@ -5637,12 +5646,6 @@ msgid "Submitted {1} sessions."
 msgstr "Отправлено сессий: {1}."
 
 #. machine-translated
-msgid "Apply to server"
-msgstr "Применить на сервере"
-
-msgid "Saved"
-msgstr "Сохранено"
-
 msgid "Submission failed."
 msgstr "Не удалось отправить."
 
@@ -5812,9 +5815,1411 @@ msgstr "Предпочтительно"
 msgid "Important"
 msgstr "Важно"
 
+msgid "Take off Shackles"
+msgstr "Снять кандалы"
+
 #. machine-translated
+msgid "High Altitude Clouds"
+msgstr "Высокие облака"
+
+#. machine-translated
+msgid "altocumulus and cirrus"
+msgstr "высококучевые и перистые облака"
+
+#. machine-translated
+msgid "the game's sky has only its one low cloud layer; Meitou can add altocumulus 10 km up and faint cirrus 26 km up that drift and change shape over time, bend down to a real horizon, glow at sunset after the land is dark and hide the stars at night; the lower clouds pass in front of them (Vulkan; docs/render-clouds.md \"High clouds\")"
+msgstr "в небе игры есть только один нижний слой облаков; Meitou может добавить высококучевые облака на высоте 10 км и тонкие перистые на высоте 26 км, которые плывут и со временем меняют форму, изгибаются к настоящему горизонту, светятся на закате, когда земля уже темна, и закрывают звёзды ночью; облака нижнего яруса проходят перед ними (Vulkan; docs/render-clouds.md \"High clouds\")"
+
+#. machine-translated
+msgid "Adds high altitude clouds to the skybox. From ImpulseSpecifix's Dynamic Skies."
+msgstr "Добавляет высотные облака в скайбокс. Из Dynamic Skies от ImpulseSpecifix."
+
+#. machine-translated
+msgid "Altocumulus amount"
+msgstr "Количество высококучевых облаков"
+
+#. machine-translated
+msgid "Controls the coverage of the thicker Altocumulus clouds."
+msgstr "Задаёт покрытие неба более плотными высококучевыми облаками."
+
+#. machine-translated
+msgid "Altocumulus density"
+msgstr "Плотность высококучевых облаков"
+
+#. machine-translated
+msgid "Controls the density (thickness/visibility) of the Altocumulus clouds."
+msgstr "Задаёт плотность (толщину/видимость) высококучевых облаков."
+
+#. machine-translated
+msgid "Cirrus amount"
+msgstr "Количество перистых облаков"
+
+#. machine-translated
+msgid "Controls the coverage of the thinner Cirrus clouds."
+msgstr "Задаёт покрытие неба более тонкими перистыми облаками."
+
+#. machine-translated
+msgid "Cirrus density"
+msgstr "Плотность перистых облаков"
+
+#. machine-translated
+msgid "Controls the density (thickness/visibility) of the Cirrus clouds."
+msgstr "Задаёт плотность (толщину/видимость) перистых облаков."
+
+#. machine-translated
+msgid "Drop from loot"
+msgstr "Бросать из добычи"
+
+#. machine-translated
+msgid "An item dragged out of a knocked-out or dead character's inventory onto the ground drops there, as a take from that character: it can be seen as theft, and a body whose meat or parts are dropped is butchered. In the game it goes back to the body."
+msgstr "Предмет, перетащенный из инвентаря персонажа без сознания или мёртвого на землю, падает туда, как взятый у этого персонажа: это могут счесть кражей, а тело, чьё мясо или части брошены, разделывается. В игре он возвращается к телу."
+
+#. machine-translated
+msgid "Mod: {1}"
+msgstr "Мод: {1}"
+
+#. machine-translated
+msgid "Mods: {1}"
+msgstr "Моды: {1}"
+
+msgid "SMAA quality"
+msgstr "Качество SMAA"
+
+#. machine-translated
+msgid "Higher finds fainter and longer edges and costs more; Ultra also softens texture detail."
+msgstr "Чем выше, тем более слабые и длинные края находятся и тем дороже; Ultra также смягчает детали текстур."
+
+#. machine-translated
+msgid "Native"
+msgstr "Нативное"
+
+#. machine-translated
+msgid "Native AA"
+msgstr "Нативное AA"
+
+#. machine-translated
+msgid "• Full screen at 1920×1080 render resolution, Metal, VSync & frame limit off, HDR off"
+msgstr "• Полный экран, разрешение рендера 1920×1080, Metal, без VSync и лимита FPS, без HDR"
+
+#. machine-translated
+msgid "• Chosen quality tier (Meitou look), no upscaler or anti-aliasing"
+msgstr "• Выбранный уровень качества (стиль Meitou), без апскейлера и сглаживания"
+
+#. machine-translated
+msgid "• No ray tracing: Low, Medium and High only"
+msgstr "• Без трассировки лучей: только Низкий, Средний и Высокий"
+
+#. machine-translated
+msgid "Character texture quality"
+msgstr "Качество текстур персонажей"
+
+#. machine-translated
+msgid "Terrain texture quality"
+msgstr "Качество текстур местности"
+
+#. machine-translated
+msgid "Object & foliage texture quality"
+msgstr "Качество текстур объектов и растительности"
+
+#. machine-translated
+msgid "Armour clipping"
+msgstr "Пересечение брони"
+
+#. machine-translated
+msgid "Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is supplied. Applies to newly loaded or re-equipped characters."
+msgstr "Подгоняет только мужские модели брони на женских персонажах, чтобы они не проваливались в тело, и убирает объёмную броню ног под длинные плащи, если нет модели перекрытия. Применяется к новым или переодетым персонажам."
+
+#. machine-translated
+msgid "Letterbox"
+msgstr "Чёрные полосы"
+
+#. machine-translated
+msgid "Letterbox aspect"
+msgstr "Формат кадра с полосами"
+
+#. machine-translated
+msgid "black bars"
+msgstr "чёрные полосы"
+
+#. machine-translated
+msgid "Frame the world between black bars at the chosen picture shape, as a cinema screen, in every camera."
+msgstr "Обрамлять мир чёрными полосами под выбранный формат кадра, как на киноэкране, во всех камерах."
+
+#. machine-translated
+msgid "the game's picture fills the screen; Meitou can frame the world between black bars at the Letterbox aspect (2.39 to 1, the cinema's widescreen, unless changed), under the interface, in every camera (docs/render-post.md \"Letterbox\")"
+msgstr "картинка игры занимает весь экран; Meitou может обрамлять мир чёрными полосами под «Формат кадра с полосами» (2,39:1, широкий экран кино, если не изменён), под интерфейсом, в любой камере (docs/render-post.md \"Letterbox\")"
+
+#. machine-translated
+msgid "Search buildings"
+msgstr "Поиск построек"
+
+#. machine-translated
+msgid "Categories"
+msgstr "Категории"
+
+#. machine-translated
+msgid "Subtypes"
+msgstr "Подтипы"
+
+#. machine-translated
+msgid "I don't have any {1}."
+msgstr "У меня нет: {1}."
+
+#. machine-translated
+msgid "Builders name missing materials"
+msgstr "Строители называют недостающие материалы"
+
+#. machine-translated
+msgid "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. The game always says it has no building materials, even when it carries Building Materials and the site wants something else."
+msgstr "Строитель, которому велели строить без материалов, называет, каких материалов не хватает, например железных пластин. В игре он всегда говорит, что у него нет стройматериалов, даже когда несёт стройматериалы, а стройке нужно другое."
+
+#. machine-translated
+msgid "Shots into buildings"
+msgstr "Стрельба в здания"
+
+#. machine-translated
+msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
+msgstr "Турели и арбалетчики не стреляют в того, кто находится в другом здании и кого они не видят; арбалетчик вместо этого подходит ближе. В игре стены многих зданий задерживают выстрелы только у самого пола, поэтому турели снаружи продолжают попадать сквозь стены в тех, кто внутри."
+
+#. machine-translated
+msgid "Freed slaves stay free"
+msgstr "Освобождённые рабы остаются свободными"
+
+msgid "A slave you set free from a cage stops obeying its owner and is marked an escaped slave, so it can run off. In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it."
+msgstr "Раб, которого вы выпустили из клетки, перестаёт подчиняться хозяину и помечается как беглый раб, поэтому может сбежать. В игре он продолжает подчиняться, и раб с фермы сразу возвращается в свою клетку, которая запирается за ним."
+
+#. machine-translated
+msgid "Sleepers stay in bed"
+msgstr "Спящие остаются в постели"
+
+#. machine-translated
+msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
+msgstr "Тот, кто лёг спать, спит всю ночь, в том числе после загрузки игры, если его не разбудит опасность. В игре глава города с троном встаёт посреди ночи, чтобы сесть на него, и сразу же после загрузки."
+
+#. machine-translated
+msgid "Reorder research freely"
+msgstr "Свободный порядок исследований"
+
+#. machine-translated
+msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
+msgstr "Можно перетащить исследование в очереди на другое место, даже если чему-то в очереди нужно исследование, которое вы не поставили в очередь. Исследование по-прежнему нельзя поставить перед исследованием в очереди, которое ему нужно. В игре такую очередь вообще нельзя переупорядочить."
+
+#. machine-translated
+msgid "Base game, changed by: {1}"
+msgstr "Базовая игра, изменения: {1}"
+
+#. machine-translated
+msgid "Mod: {1}, changed by: {2}"
+msgstr "Мод: {1}, изменения: {2}"
+
+#. machine-translated
+msgid "Builders fetch all they need"
+msgstr "Строители берут всё нужное"
+
+#. machine-translated
+msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
+msgstr "Строитель, берущий материалы со склада, забирает всё, что ещё нужно зданию и на что у него есть место, и сдаёт всё разом. В игре он берёт по два за раз и ходит к складу и обратно за каждыми двумя железными пластинами или урожаем."
+
+#. machine-translated
+msgid "Building window above the information panel"
+msgstr "Окно постройки над панелью сведений"
+
+#. machine-translated
+msgid "A building's window opens above the information panel while the panel is extended, and moves with it, so it does not cover the building's buttons such as Upgrade. The game always places it above the collapsed panel."
+msgstr "Окно постройки открывается над панелью сведений, пока она развёрнута, и движется вместе с ней, чтобы не закрывать кнопки постройки, например «Улучшить». В игре оно всегда стоит над свёрнутой панелью."
+
+#. machine-translated
+msgid "One storage window at a time"
+msgstr "Одно окно хранилища за раз"
+
+#. machine-translated
+msgid "Selecting a building while a storage or container is open beside a character's inventory closes them and shows the selected building's window alone. The game opens the selected building's window as well, so two storage windows show at once."
+msgstr "Если выбрать здание, пока рядом с инвентарём персонажа открыто хранилище или контейнер, они закрываются и окно выбранного здания показывается одно. В игре окно выбранного здания открывается вдобавок, и на экране сразу два окна хранилищ."
+
+#. machine-translated
+msgid "Graphics card"
+msgstr "Видеокарта"
+
+#. machine-translated
+msgid "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU."
+msgstr "Видеокарта, на которой рисует игра. Автоматически: самый быстрый доступный вид, отдельная видеокарта раньше встроенной в процессор, никогда не процессор."
+
+#. machine-translated
+msgid "Meitou is drawing on your CPU ({1}), not your graphics card, so it runs very slowly. Install or update the graphics card's driver, or choose the card under Settings, Display, Graphics card."
+msgstr "Meitou рисует на процессоре ({1}), а не на видеокарте, поэтому работает очень медленно. Установите или обновите драйвер видеокарты или выберите её в разделе Настройки, Экран, Видеокарта."
+
+#. machine-translated
+msgid "{1} deleted; the look is Faithful."
+msgstr "{1} удалён; стиль — Оригинал."
+
+#. machine-translated
+msgid "Delete {1}? Its file goes; the look goes back to {2}."
+msgstr "Удалить {1}? Его файл будет удалён; стиль вернётся к {2}."
+
+#. machine-translated
+msgid "The game as it ships, or Meitou; either with a look preset."
+msgstr "Игра как в оригинале или Meitou; любой из них — со своим стилем."
+
+#. machine-translated
+msgid "Meitou look: {1}."
+msgstr "Стиль Meitou: {1}."
+
+#. machine-translated
+msgid "Faithful look: {1}."
+msgstr "Стиль Оригинал: {1}."
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
+msgstr "Ваш стиль сейчас: {1}{2}. То, что он не задаёт, остаётся как в оригинальной игре."
+
+#. machine-translated
+msgid "Your look as it is now: {1}{2}. What it does not set keeps following Meitou."
+msgstr "Ваш стиль сейчас: {1}{2}. То, что он не задаёт, по-прежнему следует Meitou."
+
+#. machine-translated
+msgid "Stress base"
+msgstr "Стресс-база"
+
+#. machine-translated
+msgid "Camera and simulation on a large base"
+msgstr "Камера и симуляция на большой базе"
+
+#. machine-translated
+msgid "Stress base: camera and simulation on a large base"
+msgstr "Стресс-база: камера и симуляция на большой базе"
+
+#. machine-translated
+msgid "Builders keep what they fetch"
+msgstr "Строители не отдают то, что принесли"
+
+#. machine-translated
+msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
+msgstr "Строитель держит принесённые материалы, пока помогает строить, даже если последние принёс кто-то другой, а работа по переноске убирает их, когда здание готово. Строитель без места для материала сначала относит ресурсы на склад, если включено «Сбрасывать предметы». Без этого переноска, стоящая выше работы строителя, снова и снова возвращает материалы, как только он их взял, а строитель с полным инвентарём выполняет другие работы, пока не освободится место."
+
+#. machine-translated
+msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
+msgstr "Видеопамять заканчивается. Снизьте качество текстур или дальность прорисовки в настройках."
+
+#. machine-translated
+msgid "Low video memory warning"
+msgstr "Предупреждение о нехватке видеопамяти"
+
+#. machine-translated
+msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
+msgstr "Предупреждение в левом верхнем углу, когда видеопамять заканчивается. Если выключить, игра всё равно снижает дальность прорисовки, чтобы уложиться, но не сообщает об этом."
+
+#. machine-translated
+msgid "Carried squad mates are put down"
+msgstr "Очнувшихся бойцов отряда опускают на землю"
+
+#. machine-translated
+msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
+msgstr "Тот, кто несёт бойца своего отряда, опускает его на землю, как только тот приходит в себя и может идти. В игре большинство отрядов этого не делает, поэтому набег, чей командир очнулся на чужом плече, ждёт у вашей базы и так и не нападает."
+
+#. machine-translated
+msgid "Kidnappers are fought"
+msgstr "С похитителями сражаются"
+
+#. machine-translated
+msgid "Your characters fight raiders or slavers carrying one of your knocked-out characters away, once they see them. In the game nobody reacts, so a raider can walk into your base and carry off a wounded character in front of everyone."
+msgstr "Ваши персонажи нападают на налётчиков или работорговцев, уносящих одного из ваших персонажей без сознания, как только их заметят. В игре никто не реагирует, поэтому налётчик может зайти на вашу базу и унести раненого персонажа у всех на глазах."
+
+#. machine-translated
+msgid "Followers fight back"
+msgstr "Следующие за кем-то дают отпор"
+
+#. machine-translated
+msgid "A character told to follow someone stops following and fights back when it is attacked itself. In the game it keeps following and takes the hits until the one it follows is attacked."
+msgstr "Персонаж, которому велели следовать за кем-то, перестаёт следовать и даёт отпор, когда нападают на него самого. В игре он продолжает идти следом и пропускает удары, пока не нападут на того, за кем он идёт."
+
+#. machine-translated
+msgid "Dying only while bleeding"
+msgstr "«При смерти» только при кровотечении"
+
+#. machine-translated
+msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
+msgstr "Персонаж без сознания, потерявший конечность и с кровью ниже нуля, показывается «При смерти» только пока ещё истекает кровью. Когда кровотечение остановилось, кровь восстанавливается сама, поэтому вместо этого в заголовке показывается время без сознания. Игра показывает «При смерти», пока кровь не поднимется выше нуля."
+
+#. machine-translated
+msgid "Animals eat severed limbs"
+msgstr "Животные едят отрубленные конечности"
+
+#. machine-translated
+msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
+msgstr "Ваши голодные животные съедают отрубленную конечность, лежащую рядом, когда другой еды нет, как они едят сырое мясо. В игре конечности подбирают только костяные псы и волки костяных полей, а остальные ваши животные оставляют их лежать."
+
+#. machine-translated
+msgid "Downloaded {1}"
+msgstr "Загружен {1}"
+
+#. machine-translated
+msgid "Last changed {1}"
+msgstr "Последнее изменение {1}"
+
+#. machine-translated
+msgid "Updated on the workshop {1}"
+msgstr "Обновлён в мастерской {1}"
+
+#. machine-translated
+msgid "Output device"
+msgstr "Устройство вывода"
+
+#. machine-translated
+msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
+msgstr "Динамики или наушники, на которых воспроизводится звук. Автоматически: устройство вывода системы по умолчанию, за которым игра следует при его смене."
+
+#. machine-translated
+msgid "Keep each mod and its port both enabled."
+msgstr "Держите включёнными и каждый мод, и его порт."
+
+#. machine-translated
+msgid "Its Meitou port {1} is disabled: enable both"
+msgstr "Его порт для Meitou {1} отключён: включите оба"
+
+#. machine-translated
+msgid "Meitou port of {1}, which is disabled: enable both"
+msgstr "Порт для Meitou мода {1}, который отключён: включите оба"
+
+#. machine-translated
+msgid "Get missing ports"
+msgstr "Получить недостающие порты"
+
+#. machine-translated
+msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
+msgstr "Подписаться на порты для Meitou всех модов RE_Kenshi в списке, у которых их нет, или открыть их страницы"
+
+#. machine-translated
+msgid "Meitou's settings, saves and caches: {1}"
+msgstr "Настройки, сохранения и кэши Meitou: {1}"
+
+#. machine-translated
+msgid "Close the game first."
+msgstr "Сначала закройте игру."
+
+#. machine-translated
+msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
+msgstr "Переместить настройки, сохранения, кэши и установленные версии Meitou из {1} в {2}? Если оставить, они останутся на месте, а в новой папке будет только то, что в ней уже есть."
+
+#. machine-translated
+msgid "Move, delete caches ({1})"
+msgstr "Переместить, удалить кэши ({1})"
+
+#. machine-translated
+msgid "Moving Meitou's data…"
+msgstr "Перемещение данных Meitou…"
+
+#. machine-translated
+msgid "Could not move Meitou's data to {1}: {2}"
+msgstr "Не удалось переместить данные Meitou в {1}: {2}"
+
+#. machine-translated
+msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
+msgstr "Meitou может хранить настройки, сохранения и кэши в папке установки {1} вместо {2}. Переместить их туда?"
+
+#. machine-translated
+msgid "Later"
+msgstr "Позже"
+
+#. machine-translated
+msgid "Moved to {1}; some files stayed in {2}: {3}"
+msgstr "Перемещено в {1}; некоторые файлы остались в {2}: {3}"
+
+#. machine-translated
+msgid "Builders finish free upgrades"
+msgstr "Строители завершают бесплатные улучшения"
+
+#. machine-translated
+msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
+msgstr "Строители завершают улучшение, которому не нужно больше материалов, чем уже есть у здания, например Hybrid Stone Mine II. В игре такое улучшение ждёт материалов, которые никогда не придут, и остаётся недостроенным."
+
+msgid "Resolution"
+msgstr "Разрешение"
+
+#. machine-translated
+msgid "Exclusive"
+msgstr "Эксклюзивный"
+
+#. machine-translated
+msgid "Exclusive full screen"
+msgstr "Эксклюзивный полноэкранный режим"
+
+#. machine-translated
+msgid "{1} x {2}"
+msgstr "{1} x {2}"
+
+#. machine-translated
+msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
+msgstr "Без рамки заполняет монитор в его собственном разрешении и мгновенно переключается на другие окна. Эксклюзивный переводит монитор в разрешение ниже: используйте его, если режим без рамки у вас не работает."
+
+#. machine-translated
+msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
+msgstr "Размер окна и режим монитора в эксклюзивном полноэкранном режиме. Автоматически: развёрнутое окно, собственный режим монитора."
+
+#. machine-translated
+msgid "Fill the monitor with the game."
+msgstr "Заполнить монитор игрой."
+
+#. machine-translated
+msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
+msgstr "Перевести монитор в собственное разрешение игры (настройки экрана в игре) вместо окна без рамки. Используйте его, если режим без рамки у вас не работает."
+
+#. machine-translated
+msgid "{1}yd"
+msgstr "{1} ярд."
+
+#. machine-translated
+msgid "{1,num} yd"
+msgstr "{1,num} ярд."
+
+#. machine-translated
+msgid "{1}ft/s"
+msgstr "{1} фут/с"
+
+msgid "Animal bodyguards keep following"
+msgstr "Животные-телохранители продолжают следовать"
+
+msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
+msgstr "Животное, которое вы назначили телохранителем, продолжает следовать за подопечным, когда вы отключаете ему работы, как это делают люди. В игре оно перестаёт следовать, пока работы снова не включат."
+
+msgid "Animals get out of bed to fight"
+msgstr "Животные встают с кровати, чтобы драться"
+
+msgid "An animal lying in a bed gets out and fights back when it is attacked or an enemy is near, as people do. In the game an animal put in a bed never gets out on its own, so it can be beaten without fighting back."
+msgstr "Животное, лежащее в кровати, встаёт и даёт отпор, когда на него нападают или рядом враг, как это делают люди. В игре животное, уложенное в кровать, никогда не встаёт само, поэтому его можно бить, а оно не отвечает."
+
+msgid "Squads relax with their leader"
+msgstr "Отряды отдыхают вместе с лидером"
+
+msgid "When a squad's leader sits down for a drink in a bar, the rest of the squad takes seats there too. In the game they stand around the seated leader until it gets up."
+msgstr "Когда лидер отряда садится выпить в баре, остальные бойцы отряда тоже занимают там места. В игре они стоят вокруг сидящего лидера, пока он не встанет."
+
+msgid "Talk past ambient speech"
+msgstr "Говорить поверх фоновых реплик"
+
+msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
+msgstr "Вы можете заговорить с персонажем, даже если прохожий сейчас произносит ему реплику. В игре нажатие «Говорить» ничего не делает, пока говорящий не закончит."
+
+msgid "Freed prisoners always thank you"
+msgstr "Освобождённые пленники всегда благодарят"
+
+msgid "A prisoner you free right after talking to them thanks you, and joins you if they offer to. In the game they stay silent while their last line is still showing, and stand where they were freed."
+msgstr "Пленник, которого вы освободили сразу после разговора с ним, благодарит вас и присоединяется, если сам это предлагает. В игре он молчит, пока его последняя реплика ещё на экране, и стоит там, где его освободили."
+
+msgid "Steady slave hunger"
+msgstr "Стабильный голод рабов"
+
+msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
+msgstr "Персонажи, которых кормит игра, такие как рабы при 100 сытости и пленники при 200, остаются на этом уровне вместо того, чтобы каждый тик опускаться чуть ниже и возвращаться обратно. В игре статус раба мигает между Голодает и Голоден или Ранен."
+
+msgid "Formation drag"
+msgstr "Построение протяжкой"
+
+msgid "Advanced squad formations"
+msgstr "Строй для каждого отряда"
+
+msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
+msgstr "Удерживайте правую кнопку мыши на открытой земле, выбрав двух или более персонажей, и тяните: они выстраиваются вдоль проведённой линии, тем шире, чем дальше вы тянете, и по прибытии поворачиваются лицом вперёд. Левый щелчок до отпускания отменяет. Каждый отряд сохраняет этот интервал, следуя за своим лидером, и после загрузки тоже. Обычный правый щелчок по-прежнему отдаёт приказ идти, как в игре."
+
+msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
+msgstr "Каждая рамка отряда на вкладке «Отряды» получает выбор строя (шеренга, каре, круг, клин или колонна) и флажок, ставящий лидера одного впереди, — для протяжки этого отряда и пока он следует за лидером, вместо единого строя, который вкладка ИИ задаёт для всех. Требует «Построение протяжкой». Если выключено, каждый отряд строится шеренгой."
+
+msgid "FORMATION: {1}"
+msgstr "СТРОЙ: {1}"
+
+msgid "LINE"
+msgstr "ШЕРЕНГА"
+
+msgid "BOX"
+msgstr "КАРЕ"
+
+msgid "CIRCLE"
+msgstr "КРУГ"
+
+msgid "WEDGE"
+msgstr "КЛИН"
+
+msgid "COLUMN"
+msgstr "КОЛОННА"
+
+msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
+msgstr "Строй этого отряда при протяжке правой кнопкой и пока он следует за лидером. Щёлкните, чтобы выбрать."
+
+msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
+msgstr "Лидер впереди: когда отряд следует за лидером, лидер идёт один впереди, а строй следует позади."
+
+msgid "Haulers carry full loads"
+msgstr "Носильщики носят полный груз"
+
+msgid "Faithful, as in the game: a worker takes 5 of a full farm's, mine's or machine's output to a storage per trip. Meitou: as much as the storage has room for and the worker can carry."
+msgstr "Faithful, как в игре: работник относит на склад по 5 единиц из заполненной продукции фермы, шахты или машины за один заход. Meitou: столько, сколько поместится на складе и сколько работник сможет унести."
+
+msgid "Stats & Vitals"
+msgstr "Характеристики и состояние"
+
+msgid "Combat XP"
+msgstr "Боевой опыт"
+
+msgid "Toggle Stats & Vitals drawer"
+msgstr "Открыть или скрыть панель характеристик"
+
+msgid "Floor down"
+msgstr "Этаж ниже"
+
+msgid "Floor up"
+msgstr "Этаж выше"
+
+msgid "Floor {1}"
+msgstr "Этаж {1}"
+
+msgid "Day {1}"
+msgstr "День {1}"
+
+msgid "Bld"
+msgstr "Стр"
+
+msgid "SQD"
+msgstr "ОТР"
+
+msgid "WIKI"
+msgstr "ВИКИ"
+
+msgid "Open Kenshi Wiki"
+msgstr "Открыть Kenshi Wiki"
+
+msgid "[No jobs assigned]"
+msgstr "[Задачи не назначены]"
+
+msgid "Raise priority"
+msgstr "Повысить приоритет"
+
+msgid "Remove job"
+msgstr "Удалить задачу"
+
+msgid "Tier {1}"
+msgstr "Уровень {1}"
+
+msgid "Battery charge"
+msgstr "Заряд батарей"
+
+msgid "Inspector"
+msgstr "Инспектор"
+
+msgid "Banners"
+msgstr "Баннеры"
+
+msgid "Snap: On"
+msgstr "Привязка: Вкл"
+
+msgid "Snap: Off"
+msgstr "Привязка: Выкл"
+
+msgid "Reset all"
+msgstr "Сбросить всё"
+
+msgid "Theme"
+msgstr "Тема"
+
+msgid "Colour and material theme for the native Meitou HUD."
+msgstr "Цветовая и текстурная тема нативного HUD Meitou."
+
+msgid "Meitou Rust"
+msgstr "Ржавчина Meitou"
+
+msgid "HUD layout"
+msgstr "Раскладка HUD"
+
+msgid "Choose a built-in dock layout preset for the native Meitou HUD."
+msgstr "Выбрать встроенный пресет расположения панелей HUD Meitou."
+
+msgid "Ultrawide Centered"
+msgstr "Ультраширокий по центру"
+
+msgid "Edit HUD layout"
+msgstr "Редактировать HUD"
+
+msgid "Drag, snap, scale, and toggle individual HUD docks directly over the world."
+msgstr "Перетаскивайте, выравнивайте, масштабируйте и скрывайте панели HUD прямо поверх мира."
+
+msgid "Copy HUD layout code"
+msgstr "Копировать код HUD"
+
+msgid "Copies a compact MH1 share code of your current HUD dock layout to the clipboard."
+msgstr "Копирует компактный код MH1 текущей раскладки HUD в буфер обмена."
+
+msgid "Paste HUD layout code"
+msgstr "Вставить код HUD"
+
+msgid "Applies a copied MH1 HUD layout share code from the clipboard."
+msgstr "Применяет скопированный код раскладки HUD MH1 из буфера обмена."
+
+msgid "Medical bars"
+msgstr "Шкалы здоровья"
+
+msgid "Choose the classic rib-cage overlay or crisp clean health bars in the Left Inspector."
+msgstr "Классическая рамка рёбер или чёткие полосы здоровья в левом инспекторе."
+
+msgid "Rib cage"
+msgstr "Рёбра"
+
+msgid "Clean bars"
+msgstr "Чистые полосы"
+
+msgid "Squad bar"
+msgstr "Панель отряда"
+
+msgid "Solid rust plate behind portraits or frameless floating portraits."
+msgstr "Сплошная ржавая подложка за портретами или портреты без рамки."
+
+msgid "Solid plate"
+msgstr "Сплошная пластина"
+
+msgid "Frameless"
+msgstr "Без рамки"
+
+msgid "Squad switcher"
+msgstr "Переключатель отрядов"
+
+msgid "Place squad tabs above or below portraits, or use a compact stepper pill."
+msgstr "Вкладки отрядов сверху или снизу портретов либо компактный переключатель."
+
+msgid "Tabs top"
+msgstr "Вкладки сверху"
+
+msgid "Tabs bottom"
+msgstr "Вкладки снизу"
+
+msgid "Stepper"
+msgstr "Переключатель"
+
+msgid "Plate opacity"
+msgstr "Прозрачность пластин"
+
+msgid "Overall opacity of the Meitou HUD rust plates."
+msgstr "Общая непрозрачность ржавых пластин HUD Meitou."
+
+msgid "Rust grain"
+msgstr "Зерно ржавчины"
+
+msgid "Intensity of the weathered rust texture blended onto HUD plates."
+msgstr "Интенсивность текстуры ржавчины на пластинах HUD."
+
+msgid "Corner vignette"
+msgstr "Угловая виньетка"
+
+msgid "Subtle dark gradient behind the bottom HUD docks for contrast over bright sand."
+msgstr "Мягкое затемнение за нижними панелями для контраста на светлом песке."
+
+msgid "Header katana ornament"
+msgstr "Орнамент катаны"
+
+msgid "Decorative katana motif seated on the Left Inspector parchment header."
+msgstr "Декоративный мотив катаны на пергаментном заголовке левого инспектора."
+
+msgid "Athletics XP"
+msgstr "Опыт атлетики"
+
+msgid "Bleached Parchment"
+msgstr "Выбеленный пергамент"
+
+msgid "BLOCK"
+msgstr "БЛОК"
+
+msgid "Command"
+msgstr "Команды"
+
+msgid "Compact"
+msgstr "Компактный"
+
+msgid "Dark Iron"
+msgstr "Тёмное железо"
+
+msgid "GROUP"
+msgstr "ГРУППА"
+
+msgid "High Contrast"
+msgstr "Высокий контраст"
+
+msgid "HOLD"
+msgstr "СТОЯТЬ"
+
+msgid "INV"
+msgstr "ИНВ"
+
+msgid "JOBS"
+msgstr "ЗАДАЧИ"
+
+msgid "JOG"
+msgstr "ТРУСЦА"
+
+msgid "KO"
+msgstr "КО"
+
+msgid "MAP"
+msgstr "КАРТА"
+
+msgid "Open to public"
+msgstr "Открыть для всех"
+
+msgid "Owned"
+msgstr "Владение"
+
+msgid "PASSIVE"
+msgstr "ПАССИВ."
+
+msgid "PAUSED"
+msgstr "ПАУЗА"
+
+msgid "PROSPECT"
+msgstr "РАЗВЕДКА"
+
+msgid "RANGED"
+msgstr "СТРЕЛЬБА"
+
+msgid "RUN"
+msgstr "БЕГ"
+
+msgid "RESCUE"
+msgstr "СПАСТИ"
+
+msgid "Research"
+msgstr "Исследования"
+
+msgid "SNEAK"
+msgstr "СКРЫТН."
+
+msgid "Speed"
+msgstr "Скорость"
+
+msgid "Squad"
+msgstr "Отряд"
+
+msgid "Squads"
+msgstr "Отряды"
+
+msgid "STA"
+msgstr "СТАТ"
+
+msgid "Stats"
+msgstr "Характеристики"
+
+msgid "Strength XP"
+msgstr "Опыт силы"
+
+msgid "TAUNT"
+msgstr "ПРОВОК."
+
+msgid "TEC"
+msgstr "ТЕХ"
+
+msgid "Technology"
+msgstr "Технологии"
+
+msgid "Toughness XP"
+msgstr "Опыт крепости"
+
+msgid "WALK"
+msgstr "ШАГ"
+
+msgid "Map"
+msgstr "Карта"
+
+msgid "Katana"
+msgstr "Катана"
+
+msgid "Left"
+msgstr "Слева"
+
+msgid "Center"
+msgstr "По центру"
+
+msgid "Right"
+msgstr "Справа"
+
+msgid "Align left"
+msgstr "По левому краю"
+
+msgid "Align center"
+msgstr "По центру"
+
+msgid "Align right"
+msgstr "По правому краю"
+
+msgid "Squad alignment"
+msgstr "Выравнивание отряда"
+
+msgid "Align squad portraits to the left, center, or right inside the squad bar."
+msgstr "Выравнивает портреты отряда по левому краю, центру или правому краю панели."
+
+msgid "Auto size"
+msgstr "Авторазмер"
+
+msgid "Reset the squad bar size to fit the current squad automatically."
+msgstr "Сбрасывает размер панели отряда на автоматическую подгонку."
+
+msgid "Drag edge or corner to resize."
+msgstr "Потяните край или угол для изменения размера."
+
+msgid "Expanded"
+msgstr "Развёрнуто"
+
+msgid "Collapsed"
+msgstr "Свёрнуто"
+
+msgid "Start the outpost panel expanded or collapsed."
+msgstr "Отображать панель аванпоста развёрнутой или свёрнутой."
+
+msgid "Show or hide this HUD element."
+msgstr "Показать или скрыть этот элемент HUD."
+
+msgid "Decrease element scale."
+msgstr "Уменьшить масштаб элемента."
+
+msgid "Increase element scale."
+msgstr "Увеличить масштаб элемента."
+
+msgid "Align top"
+msgstr "По верхнему краю"
+
+msgid "Align middle"
+msgstr "По вертикали"
+
+msgid "Align bottom"
+msgstr "По нижнему краю"
+
+msgid "Align squad portraits to the top, middle, or bottom inside the squad bar."
+msgstr "Выравнивает портреты отряда по верхнему краю, центру или нижнему краю панели."
+
+msgid "Edges: Fade"
+msgstr "Края: Плавные"
+
+msgid "Edges: Hard"
+msgstr "Края: Обрезка"
+
+msgid "Edges: Overflow"
+msgstr "Края: Выступ"
+
+msgid "Control portrait edges: smooth fade, hard cut-off, or overflow beyond the tile."
+msgstr "Режим краёв портрета: плавное затухание, чёткая обрезка или выход за пределы рамки."
+
+msgid "Save game"
+msgstr "Сохранить игру"
+
+msgid "Load game"
+msgstr "Загрузить игру"
+
+msgid "New game"
+msgstr "Новая игра"
+
+msgid "Exit game"
+msgstr "Выход из игры"
+
+msgid "Resume"
+msgstr "Продолжить"
+
+msgid "Return to main menu?"
+msgstr "Вернуться в главное меню?"
+
+msgid "Unsaved progress will be lost."
+msgstr "Несохранённый прогресс будет потерян."
+
+msgid "Are you sure you want to exit?"
+msgstr "Вы уверены, что хотите выйти?"
+
+msgid "Are you sure you want to exit? Unsaved progress will be lost."
+msgstr "Вы уверены, что хотите выйти? Несохранённый прогресс будет потерян."
+
+msgid "Changes apply live. Click any slider number to type an exact value."
+msgstr "Изменения применяются сразу. Нажмите на число, чтобы ввести точное значение."
+
+msgid "MEITOU MODE"
+msgstr "РЕЖИМ MEITOU"
+
+msgid "Load"
+msgstr "Загрузить"
+
+msgid "Water"
+msgstr "Вода"
+
+msgid "Exit"
+msgstr "Выход"
+
+msgid "Soft shadow cascades or per-pixel ray-traced sun shadows."
+msgstr "Мягкие каскады теней или попиксельная трассировка солнечных теней."
+
+msgid "Fast screen-space SSAO or accurate horizon-based GTAO."
+msgstr "Быстрый экранный SSAO или точный горизонтный GTAO."
+
+msgid "Ray-traced light probes, or probes with a near-camera cache."
+msgstr "Световые зонды с трассировкой лучей или зонды с кэшем у камеры."
+
+msgid "Sun and lamp shadows across terrain, buildings and characters."
+msgstr "Тени от солнца и ламп на рельефе, зданиях и персонажах."
+
+msgid "Maximum shadow draw distance; zero disables shadows."
+msgstr "Максимальная дальность теней; ноль отключает тени."
+
+msgid "Shadow texture resolution; higher gives sharper edges."
+msgstr "Разрешение текстур теней; выше делает края чётче."
+
+msgid "Softens shadow edges with extra filter samples."
+msgstr "Смягчает края теней дополнительными выборками фильтра."
+
+msgid "Number of shadow distance splits; more improves sharpness."
+msgstr "Число каскадов теней; больше повышает чёткость."
+
+msgid "Darkens crevices, corners and contact areas."
+msgstr "Затемняет щели, углы и места соприкосновения."
+
+msgid "Bounced ambient light from ray-traced light probes."
+msgstr "Отражённый рассеянный свет от зондов трассировки лучей."
+
+msgid "Buildings, rocks and characters block lamp light (needs ray tracing)."
+msgstr "Здания, скалы и персонажи перекрывают свет ламп (нужна трассировка)."
+
+msgid "Short sharp shadows where small objects meet surfaces."
+msgstr "Короткие чёткие тени в местах касания мелких объектов."
+
+msgid "Softens bump lighting at low sun angles to avoid harsh patches."
+msgstr "Смягчает освещение рельефа при низком солнце без резких пятен."
+
+msgid "Sleepers lie along mod beds"
+msgstr "Спящие лежат вдоль кроватей из модов"
+
+msgid "A character sleeping in a bed that a mod copied from the base Bed, such as Town Furniture Variety's, lies along the mattress as in the base bed. The game lies it at the copy's middle, because the copy lost the base bed's sleeping spots, so it lies across the foot of the bed."
+msgstr "Персонаж, спящий на кровати, которую мод скопировал с базовой кровати, например в Town Furniture Variety, лежит вдоль матраса, как на базовой кровати. Игра кладёт его посередине копии, потому что у копии пропали места для сна базовой кровати, и он лежит поперёк, в ногах кровати."
+
+msgid "Dock left"
+msgstr "Закрепить слева"
+
+msgid "Dock right"
+msgstr "Закрепить справа"
+
+msgid "Advanced stats"
+msgstr "Доп. параметры"
+
+msgid "XP hairlines"
+msgstr "Полоски опыта"
+
+msgid "Show thin XP progress hairlines beneath character combat stats."
+msgstr "Показывать тонкие полоски прогресса опыта под боевыми характеристиками персонажа."
+
+msgid "Hover a stat to inspect its effects and training"
+msgstr "Наведите курсор на характеристику, чтобы увидеть эффекты и способ тренировки"
+
+msgid "Attributes"
+msgstr "Характеристики"
+
+msgid "Skills"
+msgstr "Навыки"
+
+msgid "Kick with an arm out"
+msgstr "Удар ногой при выведенной из строя руке"
+
+msgid "Unarmed fighters whose only attacks need an arm that is out, such as a weak puncher with a broken left arm, kick instead. The game finds no attack for them, so they stand facing their enemy and never strike."
+msgstr "Безоружные бойцы, чьи единственные атаки требуют выведенной из строя руки (например, слабый боец со сломанной левой рукой), вместо этого бьют ногой. Игра не находит для них ни одной атаки, и они стоят лицом к противнику, так и не нанося ударов."
+
+msgid "Floating text only nearby"
+msgstr "Всплывающий текст только вблизи"
+
+msgid "Text that floats up over characters and things, such as a harvest's Failed, a lock pick's result or a price paid, shows only near the camera, as damage numbers do. The game shows it at any distance, even over a base across the map."
+msgstr "Текст, всплывающий над персонажами и предметами, например неудачный сбор урожая, результат взлома замка или уплаченная цена, показывается только рядом с камерой, как числа урона. В игре он виден на любом расстоянии, даже над базой на другом конце карты."
+
+msgid "Run speed: {1}"
+msgstr "Скорость передвижения: {1}"
+
+msgid "How the HUD's run speed control shows Walk, Jog, Run and Group: the icon and the name, the icon only, or the name only."
+msgstr "Как переключатель скорости на HUD показывает шаг, трусцу, бег и группу: значок и название, только значок или только название."
+
+msgid "Icon and text"
+msgstr "Значок и текст"
+
+msgid "Icon only"
+msgstr "Только значок"
+
+msgid "Text only"
+msgstr "Только текст"
+
+msgid "Undo"
+msgstr "Отменить"
+
+msgid "Precision"
+msgstr "Точность"
+
+msgid "< > Rotate  |  + - Height  |  [ ] Slope  |  RMB Clear"
+msgstr "< > Поворот  |  + - Высота  |  [ ] Наклон  |  ПКМ Сброс"
+
+msgid "Gizmo"
+msgstr "Гизмо"
+
+msgid "1mm Grid"
+msgstr "Сетка 1мм"
+
+msgid "Click a placed item to move"
+msgstr "Нажмите на объект, чтобы переместить его"
+
+msgid "+ New folder"
+msgstr "+ Новая папка"
+
+msgid "... and {1} more"
+msgstr "... и ещё {1}"
+
+msgid "< Back"
+msgstr "< Назад"
+
+msgid "Advanced settings"
+msgstr "Расширенные настройки"
+
+msgid "All saves"
+msgstr "Все сохранения"
+
+msgid "Are you sure you want to permanently delete empty folder '{1}'?"
+msgstr "Вы уверены, что хотите навсегда удалить пустую папку «{1}»?"
+
+msgid "Are you sure you want to permanently delete folder '{1}' and all {2} save(s) inside it? This cannot be undone."
+msgstr "Вы уверены, что хотите навсегда удалить папку «{1}» и все {2} сохранений в ней? Это действие нельзя отменить."
+
+msgid "Are you sure you want to permanently delete this save? This cannot be undone."
+msgstr "Вы уверены, что хотите навсегда удалить это сохранение? Это действие нельзя отменить."
+
+msgid "Are you sure you want to permanently delete {1} saves? This cannot be undone."
+msgstr "Вы уверены, что хотите навсегда удалить {1} сохранений? Это действие нельзя отменить."
+
+msgid "Carry over from save"
+msgstr "Перенести из сохранения"
+
+msgid "Cash"
+msgstr "Деньги"
+
+msgid "Choose a destination folder for '{1}':"
+msgstr "Выберите папку назначения для «{1}»:"
+
+msgid "Choose a destination folder for {1} selected saves:"
+msgstr "Выберите папку назначения для {1} выбранных сохранений:"
+
+msgid "Clear"
+msgstr "Очистить"
+
+msgid "Create a real playthrough folder inside your Meitou save directory."
+msgstr "Создаёт настоящую папку прохождения в каталоге сохранений Meitou."
+
+msgid "Create playthrough folder in save directory:"
+msgstr "Создать папку прохождения в каталоге сохранений:"
+
+msgid "Create subfolder inside '{1}':"
+msgstr "Создать подпапку в «{1}»:"
+
+msgid "Create"
+msgstr "Создать"
+
+msgid "Currently loaded save"
+msgstr "Текущее загруженное сохранение"
+
+msgid "Custom difficulty settings active"
+msgstr "Активны пользовательские настройки сложности"
+
+msgid "Day {1} | {2}"
+msgstr "День {1} | {2}"
+
+msgid "Delete ({1})"
+msgstr "Удалить ({1})"
+
+msgid "Delete folder"
+msgstr "Удалить папку"
+
+msgid "Delete save"
+msgstr "Удалить сохранение"
+
+msgid "Delete saves"
+msgstr "Удалить сохранения"
+
+msgid "Difficulty"
+msgstr "Сложность"
+
+msgid "Empty folder"
+msgstr "Пустая папка"
+
+msgid "Faction"
+msgstr "Фракция"
+
+msgid "Hide Kenshi saves"
+msgstr "Скрыть сохранения Kenshi"
+
+msgid "Hide saves from the original Kenshi save directories (remembered across sessions)."
+msgstr "Скрывает сохранения из исходных папок Kenshi (настройка запоминается)."
+
+msgid "Hover any setting above to see a detailed explanation of what it changes in the world."
+msgstr "Наведите курсор на любой параметр выше, чтобы увидеть подробное описание его влияния на мир."
+
+msgid "Import game..."
+msgstr "Импорт игры..."
+
+msgid "Import save"
+msgstr "Импортировать"
+
+msgid "Keeps all completed technologies, unlocked blueprints, and your active research queue."
+msgstr "Сохраняет все завершённые технологии, открытые чертежи и текущую очередь исследований."
+
+msgid "Keeps built outposts, bought town houses, furniture, and stored items. Uncheck to wipe all player buildings."
+msgstr "Сохраняет построенные аванпосты, купленные дома, мебель и вещи в хранилищах. Снимите флажок, чтобы удалить все постройки игрока."
+
+msgid "Keeps faction standings and bounties. Uncheck to reset all faction relations back to default."
+msgstr "Сохраняет отношения с фракциями и награды за голову. Снимите флажок, чтобы сбросить все отношения."
+
+msgid "Keeps unique NPC deaths and resulting town world-state overrides. Uncheck to revive unique NPCs and reset towns."
+msgstr "Сохраняет гибель уникальных НИП и вызванные ей изменения городов. Снимите флажок, чтобы воскресить НИП и сбросить города."
+
+msgid "Kenshi save"
+msgstr "Сохранение Kenshi"
+
+msgid "Legacy option from original Kenshi kept for save compatibility. It has no gameplay effect in either original Kenshi (1.0.68) or Meitou."
+msgstr "Устаревшая опция из оригинальной Kenshi, сохранённая для совместимости сохранений. Не влияет на игровой процесс ни в Kenshi (1.0.68), ни в Meitou."
+
+msgid "Legacy option with no gameplay effect"
+msgstr "Устаревшая опция без игрового эффекта"
+
+msgid "Loading preview..."
+msgstr "Загрузка предпросмотра..."
+
+msgid "Main save folder (Root)"
+msgstr "Основная папка сохранений (корень)"
+
+msgid "Meitou save"
+msgstr "Сохранение Meitou"
+
+msgid "Move all player squads to the saved camera position on load."
+msgstr "При загрузке переносит все отряды игрока к сохранённой позиции камеры."
+
+msgid "Move saves to folder"
+msgstr "Переместить сохранения в папку"
+
+msgid "Move to folder"
+msgstr "В папку..."
+
+msgid "Move..."
+msgstr "Переместить..."
+
+msgid "Moves all player squads back to the saved camera spot. Helpful if a squad is stuck or mods changed terrain."
+msgstr "Переносит все отряды игрока в сохранённую точку камеры. Помогает, если отряд застрял или моды изменили рельеф."
+
+msgid "Multiplies all combat damage dealt across the world and scales combat XP accordingly."
+msgstr "Умножает весь боевой урон в мире и соответственно масштабирует боевой опыт."
+
+msgid "Multiplies bleeding rate and wound degeneration. Does not change starvation speed."
+msgstr "Умножает скорость кровотечения и ухудшения ран. Не влияет на скорость голодания."
+
+msgid "Multiplies how long characters take to get hungry. Higher values mean slower hunger drain."
+msgstr "Умножает время до наступления голода. Чем выше значение, тем медленнее тратится сытость."
+
+msgid "Multiplies the construction speed of buildings and furniture."
+msgstr "Умножает скорость строительства зданий и мебели."
+
+msgid "Multiplies the number of wildlife and bandit nests spawned in each region."
+msgstr "Умножает количество гнёзд диких зверей и лагерей бандитов в каждом регионе."
+
+msgid "Multiplies the speed at which research technologies complete."
+msgstr "Умножает скорость завершения технологических исследований."
+
+msgid "Multiplies the speed of crafting and production machines."
+msgstr "Умножает скорость работы ремесленных станков и производственных машин."
+
+msgid "New save folder"
+msgstr "Новая папка сохранений"
+
+msgid "No game starts available"
+msgstr "Нет доступных сценариев начала игры"
+
+msgid "No matching starts"
+msgstr "Подходящие сценарии не найдены"
+
+msgid "No preview screenshot yet"
+msgstr "Снимок предпросмотра отсутствует"
+
+msgid "No save selected"
+msgstr "Сохранение не выбрано"
+
+msgid "No saves match your search."
+msgstr "Нет сохранений, подходящих под поиск."
+
+msgid "Original Kenshi save"
+msgstr "Оригинальное сохранение Kenshi"
+
+msgid "Play Style"
+msgstr "Стиль игры"
+
+msgid "Playthrough name..."
+msgstr "Название прохождения..."
+
+msgid "Reading save details..."
+msgstr "Чтение данных сохранения..."
+
+msgid "Reset defaults"
+msgstr "Сбросить"
+
+msgid "Save: {1} | Day {2} | {3}"
+msgstr "Сохранение: {1} | День {2} | {3}"
+
+msgid "Save: {1}"
+msgstr "Сохранение: {1}"
+
+msgid "Saved"
+msgstr "Сохранено"
+
+msgid "Saves older than 0.90.0 can only carry over faction relations."
+msgstr "Сохранения старше 0.90.0 позволяют перенести только отношения с фракциями."
+
+msgid "Search saves..."
+msgstr "Поиск сохранений..."
+
+msgid "Search starts..."
+msgstr "Поиск сценариев..."
+
+msgid "Select a save to inspect"
+msgstr "Выберите сохранение для просмотра"
+
+msgid "Select all saves"
+msgstr "Выбрать все сохранения"
+
+msgid "Start a fresh world carrying over your squads and selected progress from this save."
+msgstr "Создаёт новый мир, перенося ваши отряды и выбранный прогресс из этого сохранения."
+
+msgid "Steals food and weapons; never Cats or living armour"
+msgstr "Забирают еду и оружие; не берут кэты и броню живых"
+
+msgid "This folder contains the save currently in use and cannot be deleted."
+msgstr "Эта папка содержит используемое сейчас сохранение и не может быть удалена."
+
+msgid "This folder is empty. Move saves here from the main save list."
+msgstr "Эта папка пуста. Переместите сюда сохранения из основного списка."
+
+msgid "This save is currently in use and cannot be deleted."
+msgstr "Это сохранение сейчас используется и не может быть удалено."
+
+msgid "Type {1} below to confirm:"
+msgstr "Введите {1} ниже для подтверждения:"
+
+msgid "Unable to read save: {1}"
+msgstr "Не удалось прочитать сохранение: {1}"
+
+msgid "Unreadable save"
+msgstr "Повреждённое сохранение"
+
+msgid "When enabled, hostile and bandit NPCs can loot your downed living characters: they steal food from inventory and backpacks and, if unarmed, take one weapon from hip or back. They never steal Cats (money) or strip armour from living player characters. When disabled, NPCs leave downed living player characters untouched. Dead characters and police confiscation of stolen goods are unaffected."
+msgstr "Если включено, враждебные НИП и бандиты могут грабить сбитых с ног живых персонажей игрока: они забирают еду из инвентаря и рюкзаков, а если безоружны, берут одно оружие с пояса или спины. Они никогда не крадут кэты (деньги) и не снимают броню с живых персонажей игрока. Если выключено, НИП не трогают сбитых с ног живых персонажей игрока. На погибших персонажей и конфискацию краденого полицией эта настройка не влияет."
+
+msgid "World & difficulty settings"
+msgstr "Настройки мира и сложности"
+
+msgid "{1} matching save(s)"
+msgstr "Найдено сохранений: {1}"
+
+msgid "{1} of {2} starts"
+msgstr "{1} из {2} сценариев"
+
+msgid "{1} save(s)"
+msgstr "Сохранений: {1}"
+
+msgid "{1} selected"
+msgstr "Выбрано: {1}"
+
+msgid "{1} starts"
+msgstr "Сценариев: {1}"
+
+msgid "+ - Height  |  [ ] Slope  |  Ctrl+Z / Ctrl+Y"
+msgstr "+ - Высота  |  [ ] Наклон  |  Ctrl+Z / Ctrl+Y"
+
+msgid "Click to place  |  Drag to rotate"
+msgstr "ЛКМ: разместить  |  Тяните для поворота"
+
+msgid "Drag to rotate  |  < > Rotate  |  RMB Clear"
+msgstr "Тяните: поворот  |  < > Поворот  |  ПКМ Сброс"
+
+msgid "Redo"
+msgstr "Повторить"
+
+msgid "Redo (Ctrl+Y)"
+msgstr "Повторить (Ctrl+Y)"
+
+msgid "Release to place  |  {1}°"
+msgstr "Отпустите для размещения  |  {1}°"
+
+msgid "Undo (Ctrl+Z)"
+msgstr "Отменить (Ctrl+Z)"
+
+msgid "Grid view"
+msgstr "Сетка"
+
+msgid "List view"
+msgstr "Список"
+
+msgid "Only Meitou saves can be moved into folders."
+msgstr "В папки можно перемещать только сохранения Meitou."
+
 msgid "Rename"
 msgstr "Переименовать"
+
+msgid "Rename folder"
+msgstr "Переименовать папку"
+
+msgid "Rename playthrough folder '{1}':"
+msgstr "Переименовать папку прохождения «{1}»:"
+
+msgid "This save is currently in use."
+msgstr "Это сохранение сейчас используется."
+
+msgid "Grid Snap"
+msgstr "Привязка к сетке"
+
+msgid "Save name..."
+msgstr "Имя сохранения..."
+
+msgid "Saving to: Main save folder"
+msgstr "Сохранение в: Основная папка"
+
+msgid "Saving to: {1}"
+msgstr "Сохранение в: {1}"
+
+msgid "Max range"
+msgstr "Макс. дистанция"
+
+msgid "Drag to move (X/Z)"
+msgstr "Перетащите для перемещения (X/Z)"
+
+msgid "Drag to rotate"
+msgstr "Перетащите для поворота"
+
+msgid "Right-click to pick up"
+msgstr "ПКМ, чтобы снова поднять"
+
+msgid "Limit building move distance"
+msgstr "Ограничить дальность сдвига построек"
+
+msgid "Limits how far a building can be moved with the gizmo in build mode to half its size. Off, buildings can be moved freely without a distance limit."
+msgstr "Ограничивает расстояние, на которое можно сдвинуть постройку гизмо в режиме строительства, половиной её размера. Если выключено, постройки можно двигать свободно без ограничения."
+
+msgid "Remove queued building"
+msgstr "Удалить запланированную постройку"
+
+msgid "Delete placed furniture"
+msgstr "Удалить размещённую мебель"
+
+msgid "Days"
+msgstr "Дни"
+
+msgid "Charge:"
+msgstr "Заряд:"
+
+msgid "Output:"
+msgstr "Выход:"
+
+msgid "This machine is switched Off"
+msgstr "Этот механизм выключен"
+
+msgid "the game's exposure follows the picture's brightness only down to a daytime minimum, so a canyon or a street in a cliff's shadow at noon stays dark; Meitou lets it adapt by day to halfway between the game's day and night minimums (up to 1.7 times brighter in deep shade); nights, open sunny views and rooms are as before (docs/render-post.md \"Adaptive exposure\")"
+msgstr "экспозиция игры следует за яркостью картинки только до дневного минимума, поэтому каньон или улица в тени утёса остаётся тёмной даже в полдень; Meitou позволяет ей днём опускаться до середины между дневным и ночным минимумами игры (до 1,7 раза светлее в глубокой тени); ночи, открытые солнечные виды и помещения остаются прежними (docs/render-post.md \"Adaptive exposure\")"
+
+#. machine-translated
+msgid "Apply to server"
+msgstr "Применить на сервере"
 
 #. machine-translated
 msgid "Give the building a name of your own, shown on its panel, its inventory and the jobs that use it."
@@ -6376,504 +7781,9 @@ msgstr "Этот персонаж сейчас не может говорить.
 msgid "You do not have permission to spend this faction's funds."
 msgstr "У вас нет права расходовать средства этой фракции."
 
-msgid "Take off Shackles"
-msgstr "Снять кандалы"
-
-#. machine-translated
-msgid "High Altitude Clouds"
-msgstr "Высокие облака"
-
-#. machine-translated
-msgid "altocumulus and cirrus"
-msgstr "высококучевые и перистые облака"
-
-#. machine-translated
-msgid "the game's sky has only its one low cloud layer; Meitou can add altocumulus 10 km up and faint cirrus 26 km up that drift and change shape over time, bend down to a real horizon, glow at sunset after the land is dark and hide the stars at night; the lower clouds pass in front of them (Vulkan; docs/render-clouds.md \"High clouds\")"
-msgstr "в небе игры есть только один нижний слой облаков; Meitou может добавить высококучевые облака на высоте 10 км и тонкие перистые на высоте 26 км, которые плывут и со временем меняют форму, изгибаются к настоящему горизонту, светятся на закате, когда земля уже темна, и закрывают звёзды ночью; облака нижнего яруса проходят перед ними (Vulkan; docs/render-clouds.md \"High clouds\")"
-
-#. machine-translated
-msgid "Adds high altitude clouds to the skybox. From ImpulseSpecifix's Dynamic Skies."
-msgstr "Добавляет высотные облака в скайбокс. Из Dynamic Skies от ImpulseSpecifix."
-
-#. machine-translated
-msgid "Altocumulus amount"
-msgstr "Количество высококучевых облаков"
-
-#. machine-translated
-msgid "Controls the coverage of the thicker Altocumulus clouds."
-msgstr "Задаёт покрытие неба более плотными высококучевыми облаками."
-
-#. machine-translated
-msgid "Altocumulus density"
-msgstr "Плотность высококучевых облаков"
-
-#. machine-translated
-msgid "Controls the density (thickness/visibility) of the Altocumulus clouds."
-msgstr "Задаёт плотность (толщину/видимость) высококучевых облаков."
-
-#. machine-translated
-msgid "Cirrus amount"
-msgstr "Количество перистых облаков"
-
-#. machine-translated
-msgid "Controls the coverage of the thinner Cirrus clouds."
-msgstr "Задаёт покрытие неба более тонкими перистыми облаками."
-
-#. machine-translated
-msgid "Cirrus density"
-msgstr "Плотность перистых облаков"
-
-#. machine-translated
-msgid "Controls the density (thickness/visibility) of the Cirrus clouds."
-msgstr "Задаёт плотность (толщину/видимость) перистых облаков."
-
-#. machine-translated
-msgid "Drop from loot"
-msgstr "Бросать из добычи"
-
-#. machine-translated
-msgid "An item dragged out of a knocked-out or dead character's inventory onto the ground drops there, as a take from that character: it can be seen as theft, and a body whose meat or parts are dropped is butchered. In the game it goes back to the body."
-msgstr "Предмет, перетащенный из инвентаря персонажа без сознания или мёртвого на землю, падает туда, как взятый у этого персонажа: это могут счесть кражей, а тело, чьё мясо или части брошены, разделывается. В игре он возвращается к телу."
-
-#. machine-translated
-msgid "Mod: {1}"
-msgstr "Мод: {1}"
-
-#. machine-translated
-msgid "Mods: {1}"
-msgstr "Моды: {1}"
-
-msgid "SMAA quality"
-msgstr "Качество SMAA"
-
-#. machine-translated
-msgid "Higher finds fainter and longer edges and costs more; Ultra also softens texture detail."
-msgstr "Чем выше, тем более слабые и длинные края находятся и тем дороже; Ultra также смягчает детали текстур."
-
-#. machine-translated
-msgid "Native"
-msgstr "Нативное"
-
-#. machine-translated
-msgid "Native AA"
-msgstr "Нативное AA"
-
-#. machine-translated
-msgid "• Full screen at 1920×1080 render resolution, Metal, VSync & frame limit off, HDR off"
-msgstr "• Полный экран, разрешение рендера 1920×1080, Metal, без VSync и лимита FPS, без HDR"
-
-#. machine-translated
-msgid "• Chosen quality tier (Meitou look), no upscaler or anti-aliasing"
-msgstr "• Выбранный уровень качества (стиль Meitou), без апскейлера и сглаживания"
-
-#. machine-translated
-msgid "• No ray tracing: Low, Medium and High only"
-msgstr "• Без трассировки лучей: только Низкий, Средний и Высокий"
-
-#. machine-translated
-msgid "Character texture quality"
-msgstr "Качество текстур персонажей"
-
-#. machine-translated
-msgid "Terrain texture quality"
-msgstr "Качество текстур местности"
-
-#. machine-translated
-msgid "Object & foliage texture quality"
-msgstr "Качество текстур объектов и растительности"
-
-#. machine-translated
-msgid "Armour clipping"
-msgstr "Пересечение брони"
-
-#. machine-translated
-msgid "Fits male-only armour meshes worn by female characters clear of the body and tucks bulky leg armour under long coats when no overlap mesh is supplied. Applies to newly loaded or re-equipped characters."
-msgstr "Подгоняет только мужские модели брони на женских персонажах, чтобы они не проваливались в тело, и убирает объёмную броню ног под длинные плащи, если нет модели перекрытия. Применяется к новым или переодетым персонажам."
-
-#. machine-translated
-msgid "Letterbox"
-msgstr "Чёрные полосы"
-
-#. machine-translated
-msgid "Letterbox aspect"
-msgstr "Формат кадра с полосами"
-
-#. machine-translated
-msgid "black bars"
-msgstr "чёрные полосы"
-
-#. machine-translated
-msgid "Frame the world between black bars at the chosen picture shape, as a cinema screen, in every camera."
-msgstr "Обрамлять мир чёрными полосами под выбранный формат кадра, как на киноэкране, во всех камерах."
-
-#. machine-translated
-msgid "the game's picture fills the screen; Meitou can frame the world between black bars at the Letterbox aspect (2.39 to 1, the cinema's widescreen, unless changed), under the interface, in every camera (docs/render-post.md \"Letterbox\")"
-msgstr "картинка игры занимает весь экран; Meitou может обрамлять мир чёрными полосами под «Формат кадра с полосами» (2,39:1, широкий экран кино, если не изменён), под интерфейсом, в любой камере (docs/render-post.md \"Letterbox\")"
-
-#. machine-translated
-msgid "Search buildings"
-msgstr "Поиск построек"
-
-#. machine-translated
-msgid "Categories"
-msgstr "Категории"
-
-#. machine-translated
-msgid "Subtypes"
-msgstr "Подтипы"
-
-#. machine-translated
-msgid "I don't have any {1}."
-msgstr "У меня нет: {1}."
-
-#. machine-translated
-msgid "Builders name missing materials"
-msgstr "Строители называют недостающие материалы"
-
-#. machine-translated
-msgid "A builder told to build something it has no materials for says which materials are missing, such as Iron Plates. The game always says it has no building materials, even when it carries Building Materials and the site wants something else."
-msgstr "Строитель, которому велели строить без материалов, называет, каких материалов не хватает, например железных пластин. В игре он всегда говорит, что у него нет стройматериалов, даже когда несёт стройматериалы, а стройке нужно другое."
-
-#. machine-translated
-msgid "Shots into buildings"
-msgstr "Стрельба в здания"
-
-#. machine-translated
-msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
-msgstr "Турели и арбалетчики не стреляют в того, кто находится в другом здании и кого они не видят; арбалетчик вместо этого подходит ближе. В игре стены многих зданий задерживают выстрелы только у самого пола, поэтому турели снаружи продолжают попадать сквозь стены в тех, кто внутри."
-
-#. machine-translated
-msgid "Freed slaves stay free"
-msgstr "Освобождённые рабы остаются свободными"
-
 #. machine-translated
 msgid "A slave you set free from a cage stops obeying its owner, so it can run off. In the game it still obeys, and a farm slave walks straight back into its cage, which locks behind it."
 msgstr "Раб, которого вы выпустили из клетки, перестаёт подчиняться хозяину и может сбежать. В игре он продолжает подчиняться, и раб с фермы сразу возвращается в свою клетку, которая запирается за ним."
-
-#. machine-translated
-msgid "Sleepers stay in bed"
-msgstr "Спящие остаются в постели"
-
-#. machine-translated
-msgid "Someone who went to bed sleeps through the night, also after you load a game, unless danger wakes them. In the game a town leader with a throne gets up in the middle of the night to sit on it, and right away after a load."
-msgstr "Тот, кто лёг спать, спит всю ночь, в том числе после загрузки игры, если его не разбудит опасность. В игре глава города с троном встаёт посреди ночи, чтобы сесть на него, и сразу же после загрузки."
-
-#. machine-translated
-msgid "Reorder research freely"
-msgstr "Свободный порядок исследований"
-
-#. machine-translated
-msgid "You can drag research in the queue to a new place even when something queued needs research you have not queued. Research still cannot move ahead of queued research it needs. In the game such a queue cannot be reordered at all."
-msgstr "Можно перетащить исследование в очереди на другое место, даже если чему-то в очереди нужно исследование, которое вы не поставили в очередь. Исследование по-прежнему нельзя поставить перед исследованием в очереди, которое ему нужно. В игре такую очередь вообще нельзя переупорядочить."
-
-#. machine-translated
-msgid "Base game, changed by: {1}"
-msgstr "Базовая игра, изменения: {1}"
-
-#. machine-translated
-msgid "Mod: {1}, changed by: {2}"
-msgstr "Мод: {1}, изменения: {2}"
-
-#. machine-translated
-msgid "Builders fetch all they need"
-msgstr "Строители берут всё нужное"
-
-#. machine-translated
-msgid "A builder fetching materials from a storage takes all the building still needs of them that it has room for, and hands them over in one go. The game takes two at a time, so a builder walks back and forth to the storage for every two Iron Plates or crops."
-msgstr "Строитель, берущий материалы со склада, забирает всё, что ещё нужно зданию и на что у него есть место, и сдаёт всё разом. В игре он берёт по два за раз и ходит к складу и обратно за каждыми двумя железными пластинами или урожаем."
-
-#. machine-translated
-msgid "Building window above the information panel"
-msgstr "Окно постройки над панелью сведений"
-
-#. machine-translated
-msgid "A building's window opens above the information panel while the panel is extended, and moves with it, so it does not cover the building's buttons such as Upgrade. The game always places it above the collapsed panel."
-msgstr "Окно постройки открывается над панелью сведений, пока она развёрнута, и движется вместе с ней, чтобы не закрывать кнопки постройки, например «Улучшить». В игре оно всегда стоит над свёрнутой панелью."
-
-#. machine-translated
-msgid "One storage window at a time"
-msgstr "Одно окно хранилища за раз"
-
-#. machine-translated
-msgid "Selecting a building while a storage or container is open beside a character's inventory closes them and shows the selected building's window alone. The game opens the selected building's window as well, so two storage windows show at once."
-msgstr "Если выбрать здание, пока рядом с инвентарём персонажа открыто хранилище или контейнер, они закрываются и окно выбранного здания показывается одно. В игре окно выбранного здания открывается вдобавок, и на экране сразу два окна хранилищ."
-
-#. machine-translated
-msgid "Graphics card"
-msgstr "Видеокарта"
-
-#. machine-translated
-msgid "The graphics card the game draws on. Automatic: the fastest kind there is, a dedicated card before one built into the processor, never the CPU."
-msgstr "Видеокарта, на которой рисует игра. Автоматически: самый быстрый доступный вид, отдельная видеокарта раньше встроенной в процессор, никогда не процессор."
-
-#. machine-translated
-msgid "Meitou is drawing on your CPU ({1}), not your graphics card, so it runs very slowly. Install or update the graphics card's driver, or choose the card under Settings, Display, Graphics card."
-msgstr "Meitou рисует на процессоре ({1}), а не на видеокарте, поэтому работает очень медленно. Установите или обновите драйвер видеокарты или выберите её в разделе Настройки, Экран, Видеокарта."
-
-#. machine-translated
-msgid "{1} deleted; the look is Faithful."
-msgstr "{1} удалён; стиль — Оригинал."
-
-#. machine-translated
-msgid "Delete {1}? Its file goes; the look goes back to {2}."
-msgstr "Удалить {1}? Его файл будет удалён; стиль вернётся к {2}."
-
-#. machine-translated
-msgid "The game as it ships, or Meitou; either with a look preset."
-msgstr "Игра как в оригинале или Meitou; любой из них — со своим стилем."
-
-#. machine-translated
-msgid "Meitou look: {1}."
-msgstr "Стиль Meitou: {1}."
-
-#. machine-translated
-msgid "Faithful look: {1}."
-msgstr "Стиль Оригинал: {1}."
-
-#. machine-translated
-msgid "Your look as it is now: {1}{2}. What it does not set stays as the game ships it."
-msgstr "Ваш стиль сейчас: {1}{2}. То, что он не задаёт, остаётся как в оригинальной игре."
-
-#. machine-translated
-msgid "Your look as it is now: {1}{2}. What it does not set keeps following Meitou."
-msgstr "Ваш стиль сейчас: {1}{2}. То, что он не задаёт, по-прежнему следует Meitou."
-
-#. machine-translated
-msgid "Stress base"
-msgstr "Стресс-база"
-
-#. machine-translated
-msgid "Camera and simulation on a large base"
-msgstr "Камера и симуляция на большой базе"
-
-#. machine-translated
-msgid "Stress base: camera and simulation on a large base"
-msgstr "Стресс-база: камера и симуляция на большой базе"
-
-#. machine-translated
-msgid "Builders keep what they fetch"
-msgstr "Строители не отдают то, что принесли"
-
-#. machine-translated
-msgid "A builder keeps the materials it fetched while it helps build, even when someone else brought the last ones, and a hauling job puts them away once the building is done. A builder with no room for a material first takes resources to storage when Ditch items is on. Without this, a hauling job above the building job puts the materials back as soon as the builder carries them, over and over, and a builder with a full inventory does its other jobs until something makes room."
-msgstr "Строитель держит принесённые материалы, пока помогает строить, даже если последние принёс кто-то другой, а работа по переноске убирает их, когда здание готово. Строитель без места для материала сначала относит ресурсы на склад, если включено «Сбрасывать предметы». Без этого переноска, стоящая выше работы строителя, снова и снова возвращает материалы, как только он их взял, а строитель с полным инвентарём выполняет другие работы, пока не освободится место."
-
-#. machine-translated
-msgid "Video memory is running low. Lower Texture quality or the draw distances in Settings."
-msgstr "Видеопамять заканчивается. Снизьте качество текстур или дальность прорисовки в настройках."
-
-#. machine-translated
-msgid "Low video memory warning"
-msgstr "Предупреждение о нехватке видеопамяти"
-
-#. machine-translated
-msgid "The warning at the top left when video memory runs low. Off, the game still lowers the draw distances to fit, without telling you."
-msgstr "Предупреждение в левом верхнем углу, когда видеопамять заканчивается. Если выключить, игра всё равно снижает дальность прорисовки, чтобы уложиться, но не сообщает об этом."
-
-#. machine-translated
-msgid "Carried squad mates are put down"
-msgstr "Очнувшихся бойцов отряда опускают на землю"
-
-#. machine-translated
-msgid "Someone carrying a member of their own squad puts them down once they have come round and can walk. In the game most squads never do, so a raid whose leader woke up on a shoulder waits outside your base without ever attacking."
-msgstr "Тот, кто несёт бойца своего отряда, опускает его на землю, как только тот приходит в себя и может идти. В игре большинство отрядов этого не делает, поэтому набег, чей командир очнулся на чужом плече, ждёт у вашей базы и так и не нападает."
-
-#. machine-translated
-msgid "Dying only while bleeding"
-msgstr "«При смерти» только при кровотечении"
-
-#. machine-translated
-msgid "A knocked-out character who has lost a limb and whose blood is below zero shows Dying only while still bleeding. Once the bleeding has stopped the blood comes back on its own, so the header shows the knockout time instead. The game shows Dying until the blood is back above zero."
-msgstr "Персонаж без сознания, потерявший конечность и с кровью ниже нуля, показывается «При смерти» только пока ещё истекает кровью. Когда кровотечение остановилось, кровь восстанавливается сама, поэтому вместо этого в заголовке показывается время без сознания. Игра показывает «При смерти», пока кровь не поднимется выше нуля."
-
-#. machine-translated
-msgid "Animals eat severed limbs"
-msgstr "Животные едят отрубленные конечности"
-
-#. machine-translated
-msgid "Your hungry animals eat a severed limb lying near them when there is no other food about, as they eat raw meat. In the game only bonedogs and boneyard wolves pick limbs up, and your other animals leave them where they lie."
-msgstr "Ваши голодные животные съедают отрубленную конечность, лежащую рядом, когда другой еды нет, как они едят сырое мясо. В игре конечности подбирают только костяные псы и волки костяных полей, а остальные ваши животные оставляют их лежать."
-
-#. machine-translated
-msgid "Downloaded {1}"
-msgstr "Загружен {1}"
-
-#. machine-translated
-msgid "Last changed {1}"
-msgstr "Последнее изменение {1}"
-
-#. machine-translated
-msgid "Updated on the workshop {1}"
-msgstr "Обновлён в мастерской {1}"
-
-#. machine-translated
-msgid "Output device"
-msgstr "Устройство вывода"
-
-#. machine-translated
-msgid "The speakers or headphones the sound plays on. Automatic: the system's default output, followed when it changes."
-msgstr "Динамики или наушники, на которых воспроизводится звук. Автоматически: устройство вывода системы по умолчанию, за которым игра следует при его смене."
-
-#. machine-translated
-msgid "Keep each mod and its port both enabled."
-msgstr "Держите включёнными и каждый мод, и его порт."
-
-#. machine-translated
-msgid "Its Meitou port {1} is disabled: enable both"
-msgstr "Его порт для Meitou {1} отключён: включите оба"
-
-#. machine-translated
-msgid "Meitou port of {1}, which is disabled: enable both"
-msgstr "Порт для Meitou мода {1}, который отключён: включите оба"
-
-#. machine-translated
-msgid "Get missing ports"
-msgstr "Получить недостающие порты"
-
-#. machine-translated
-msgid "Subscribe to the Meitou ports of every RE_Kenshi mod in the list that lacks one, or open their pages"
-msgstr "Подписаться на порты для Meitou всех модов RE_Kenshi в списке, у которых их нет, или открыть их страницы"
-
-#. machine-translated
-msgid "Meitou's settings, saves and caches: {1}"
-msgstr "Настройки, сохранения и кэши Meitou: {1}"
-
-#. machine-translated
-msgid "Close the game first."
-msgstr "Сначала закройте игру."
-
-#. machine-translated
-msgid "Move Meitou's settings, saves, caches and installed versions from {1} to {2}? Kept, they stay where they are and the new folder starts with only what it holds."
-msgstr "Переместить настройки, сохранения, кэши и установленные версии Meitou из {1} в {2}? Если оставить, они останутся на месте, а в новой папке будет только то, что в ней уже есть."
-
-#. machine-translated
-msgid "Move, delete caches ({1})"
-msgstr "Переместить, удалить кэши ({1})"
-
-#. machine-translated
-msgid "Moving Meitou's data…"
-msgstr "Перемещение данных Meitou…"
-
-#. machine-translated
-msgid "Could not move Meitou's data to {1}: {2}"
-msgstr "Не удалось переместить данные Meitou в {1}: {2}"
-
-#. machine-translated
-msgid "Meitou can keep its settings, saves and caches in the install folder, {1}, instead of {2}. Move them there?"
-msgstr "Meitou может хранить настройки, сохранения и кэши в папке установки {1} вместо {2}. Переместить их туда?"
-
-#. machine-translated
-msgid "Later"
-msgstr "Позже"
-
-#. machine-translated
-msgid "Moved to {1}; some files stayed in {2}: {3}"
-msgstr "Перемещено в {1}; некоторые файлы остались в {2}: {3}"
-
-#. machine-translated
-msgid "Builders finish free upgrades"
-msgstr "Строители завершают бесплатные улучшения"
-
-#. machine-translated
-msgid "Builders finish an upgrade that needs no more materials than the building already has, such as Hybrid Stone Mine II. In the game such an upgrade waits for materials that never come, so it stays unfinished."
-msgstr "Строители завершают улучшение, которому не нужно больше материалов, чем уже есть у здания, например Hybrid Stone Mine II. В игре такое улучшение ждёт материалов, которые никогда не придут, и остаётся недостроенным."
-
-msgid "Resolution"
-msgstr "Разрешение"
-
-#. machine-translated
-msgid "Exclusive"
-msgstr "Эксклюзивный"
-
-#. machine-translated
-msgid "Exclusive full screen"
-msgstr "Эксклюзивный полноэкранный режим"
-
-#. machine-translated
-msgid "{1} x {2}"
-msgstr "{1} x {2}"
-
-#. machine-translated
-msgid "Borderless fills the monitor at its own resolution and switches away instantly. Exclusive changes the monitor to the Resolution below: use it if borderless does not work for you."
-msgstr "Без рамки заполняет монитор в его собственном разрешении и мгновенно переключается на другие окна. Эксклюзивный переводит монитор в разрешение ниже: используйте его, если режим без рамки у вас не работает."
-
-#. machine-translated
-msgid "The window's size, and the monitor's mode in exclusive full screen. Automatic: a maximized window, the monitor's own mode."
-msgstr "Размер окна и режим монитора в эксклюзивном полноэкранном режиме. Автоматически: развёрнутое окно, собственный режим монитора."
-
-#. machine-translated
-msgid "Fill the monitor with the game."
-msgstr "Заполнить монитор игрой."
-
-#. machine-translated
-msgid "Change the monitor to the game's own resolution (Display settings in the game) instead of a borderless window. Use it if borderless does not work for you."
-msgstr "Перевести монитор в собственное разрешение игры (настройки экрана в игре) вместо окна без рамки. Используйте его, если режим без рамки у вас не работает."
-
-#. machine-translated
-msgid "{1}yd"
-msgstr "{1} ярд."
-
-#. machine-translated
-msgid "{1,num} yd"
-msgstr "{1,num} ярд."
-
-#. machine-translated
-msgid "{1}ft/s"
-msgstr "{1} фут/с"
-
-msgid "Animal bodyguards keep following"
-msgstr "Животные-телохранители продолжают следовать"
-
-msgid "An animal you set to bodyguard someone keeps following them when you turn its jobs off, as people do. In the game it stops following until its jobs are turned back on."
-msgstr "Животное, которое вы назначили телохранителем, продолжает следовать за подопечным, когда вы отключаете ему работы, как это делают люди. В игре оно перестаёт следовать, пока работы снова не включат."
-
-msgid "Talk past ambient speech"
-msgstr "Говорить поверх фоновых реплик"
-
-msgid "You can talk to someone even while a bystander is speaking a line at them. In the game, clicking Talk does nothing until the speaker finishes talking."
-msgstr "Вы можете заговорить с персонажем, даже если прохожий сейчас произносит ему реплику. В игре нажатие «Говорить» ничего не делает, пока говорящий не закончит."
-
-msgid "Steady slave hunger"
-msgstr "Стабильный голод рабов"
-
-msgid "Characters kept fed by the game, such as slaves at 100 hunger and prisoners at 200, stay at that level instead of dipping just below it and bouncing back every tick. In the game a slave's status flickers between Starving and Hungry or Wounded."
-msgstr "Персонажи, которых кормит игра, такие как рабы при 100 сытости и пленники при 200, остаются на этом уровне вместо того, чтобы каждый тик опускаться чуть ниже и возвращаться обратно. В игре статус раба мигает между Голодает и Голоден или Ранен."
-
-msgid "Formation drag"
-msgstr "Построение протяжкой"
-
-msgid "Advanced squad formations"
-msgstr "Строй для каждого отряда"
-
-msgid "Hold the right mouse button on open ground with two or more characters selected and drag: they line up along the line you draw, further apart the longer you drag, and turn to face its front when they arrive. A left click before you let go cancels it. Each squad keeps that spacing while it follows its leader, also after loading. A plain right click is still a move, as in the game."
-msgstr "Удерживайте правую кнопку мыши на открытой земле, выбрав двух или более персонажей, и тяните: они выстраиваются вдоль проведённой линии, тем шире, чем дальше вы тянете, и по прибытии поворачиваются лицом вперёд. Левый щелчок до отпускания отменяет. Каждый отряд сохраняет этот интервал, следуя за своим лидером, и после загрузки тоже. Обычный правый щелчок по-прежнему отдаёт приказ идти, как в игре."
-
-msgid "Each squad box on the Squads tab gets a Formation drop-down (line, box, circle, wedge or column) and a tick box that puts the leader alone in front, for that squad's drag and while it follows its leader, in place of the one formation the AI tab sets for all. Needs Formation drag. Off, every squad is dragged as a line."
-msgstr "Каждая рамка отряда на вкладке «Отряды» получает выбор строя (шеренга, каре, круг, клин или колонна) и флажок, ставящий лидера одного впереди, — для протяжки этого отряда и пока он следует за лидером, вместо единого строя, который вкладка ИИ задаёт для всех. Требует «Построение протяжкой». Если выключено, каждый отряд строится шеренгой."
-
-msgid "FORMATION: {1}"
-msgstr "СТРОЙ: {1}"
-
-msgid "LINE"
-msgstr "ШЕРЕНГА"
-
-msgid "BOX"
-msgstr "КАРЕ"
-
-msgid "CIRCLE"
-msgstr "КРУГ"
-
-msgid "WEDGE"
-msgstr "КЛИН"
-
-msgid "COLUMN"
-msgstr "КОЛОННА"
-
-msgid "Formation for a right drag of this squad and while it follows its leader. Click to choose."
-msgstr "Строй этого отряда при протяжке правой кнопкой и пока он следует за лидером. Щёлкните, чтобы выбрать."
-
-msgid "Leader in front: when the squad follows its leader, the leader walks alone ahead and the formation follows behind."
-msgstr "Лидер впереди: когда отряд следует за лидером, лидер идёт один впереди, а строй следует позади."
 
 msgid "Enter host:port to sign in or register."
 msgstr "Введите хост:порт, чтобы войти или зарегистрироваться."

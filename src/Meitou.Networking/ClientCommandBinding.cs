@@ -238,10 +238,27 @@ public static class ClientCommandBinding
                 && ManagedFaction(named.Owner) is not null && ManagedFaction(named.AuthorityFaction) is not null =>
                 rename with { SiteRevision = rename.SiteRevision == 0 ? named.SiteRevision : rename.SiteRevision,
                     RootRevision = rename.RootRevision == 0 ? named.RootRevision : rename.RootRevision },
+            MoveBuilding moveBuilding when (moveBuilding.SiteRevision == 0 || moveBuilding.RootRevision == 0)
+                && view.Snapshot.Buildings.FirstOrDefault(b => b.Id == moveBuilding.Site) is { LevelPlacement: null } movedSite
+                && ManagedFaction(movedSite.Owner) is not null && ManagedFaction(movedSite.AuthorityFaction) is not null =>
+                moveBuilding with { SiteRevision = moveBuilding.SiteRevision == 0 ? movedSite.SiteRevision : moveBuilding.SiteRevision,
+                    RootRevision = moveBuilding.RootRevision == 0 ? movedSite.RootRevision : moveBuilding.RootRevision },
+            MoveCraft { ControlRevision: 0 } moveCraft
+                when view.Snapshot.Machines.FirstOrDefault(m => m.Site == moveCraft.Site) is { } craftMachine
+                && ManagedFaction(craftMachine.AuthorityFaction) is not null =>
+                moveCraft with { ControlRevision = craftMachine.ControlRevision },
             SetStoragePriority { ControlRevision: 0 } storage
                 when view.Snapshot.Machines.FirstOrDefault(m => m.Site == storage.Site) is { IsStorage: true } machine
                 && ManagedFaction(machine.AuthorityFaction) is not null =>
                 storage with { ControlRevision = machine.ControlRevision },
+            LiftItem { From.Holder: ItemHolder.Site, InventoryRevision: 0 } liftSection
+                when !InventoryCommands.IsGridSection(liftSection.Item.Section)
+                && view.Snapshot.ContainerSections.FirstOrDefault(c => c.Site == liftSection.From.Site) is { Revision: not 0 } sectionContainer =>
+                liftSection with { InventoryRevision = sectionContainer.Revision },
+            PlaceHeld { Into.Holder: ItemHolder.Site, DestinationRevision: 0 } placeSection
+                when !InventoryCommands.IsGridSection(placeSection.Section)
+                && view.Snapshot.ContainerSections.FirstOrDefault(c => c.Site == placeSection.Into.Site) is { Revision: not 0 } sectionContainer =>
+                placeSection with { DestinationRevision = sectionContainer.Revision },
             _ => command,
         };
 
@@ -350,6 +367,8 @@ public static class ClientCommandBinding
                 return seat.Owner;
             if (view.Snapshot.DoorPicks.FirstOrDefault(d => d.Id == site) is { } door)
                 return door.Owner;
+            if (view.Snapshot.ContainerSections.FirstOrDefault(c => c.Site == site) is { } sectionContainer)
+                return sectionContainer.Owner;
             foreach (var workSite in view.Snapshot.WorkSites)
                 if (workSite.Id == site) return workSite.Owner;
             throw Missing();

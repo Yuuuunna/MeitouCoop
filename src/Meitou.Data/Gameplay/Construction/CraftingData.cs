@@ -18,7 +18,7 @@ public enum CraftKind : byte
     /// </summary>
     Armour,
     /// <summary>
-    /// <c>weapon crafts</c>: weapon models, each crossed with the player manufacturer's weapon types.
+    /// <c>weapon crafts</c>: weapon models, each offered for the weapon types unlocked by research.
     /// </summary>
     Weapon,
     /// <summary>
@@ -59,16 +59,22 @@ public readonly record struct CraftInput(string Item, float PerItem);
 public sealed record CraftRecipe(CraftOption Option, string Name, float Hours, IReadOnlyList<CraftInput> Inputs, float Quality)
 {
     /// <summary>
-    /// <see cref="Name"/> as the mods' text sources show it (<see cref="ShownText.Record"/>): the item's record name, after
-    /// its weapon model's when it has one. Display only.
+    /// <see cref="Name"/> as the mods' text sources show it (<see cref="ShownText.Record"/>): the item's record name, then for a weapon ", " and its
+    /// model's (<see cref="CraftBench.RowName"/>). Display only: the ITEMS and QUEUE rows.
     /// </summary>
     public string ShownName(GameDatabase db)
     {
         if (!ShownText.Any || db.Find(Option.Item) is not { } item) return Name;
 
-        string name = item.ShownName();
-        return Option.Model is { } model && db.Find(model) is { } spec ? spec.ShownName() + " " + name : name;
+        string? model = Option.Model is { } id && db.Find(id) is { } spec ? spec.ShownName() : null;
+        return CraftBench.RowName(item.ShownName(), model);
     }
+
+    /// <summary>
+    /// The made item's own name, as the mods' text sources show it: its record's, for a weapon the WEAPON type's without the model (the item's
+    /// name and record, <c>FUN_1400d3ce0</c> / <c>FUN_1400d1d70</c>). The bench's <c>Crafting:</c> line, <c>CraftingName</c> and <c>OutputText</c>.
+    /// </summary>
+    public string ItemName(GameDatabase db) => db.Find(Option.Item) is { } item ? item.ShownName() : Option.Item;
 }
 
 /// <summary>
@@ -78,7 +84,7 @@ public sealed record CraftRecipe(CraftOption Option, string Name, float Hours, I
 public sealed record CraftBench
 {
     /// <summary>
-    /// The WEAPON_MANUFACTURER whose <c>weapon types</c> and <c>weapon models</c> a weapon bench crafts.
+    /// The WEAPON_MANUFACTURER that supplies the smith's model levels.
     /// </summary>
     public const string PlayerWeapons = "PLAYER_WEAPONS";
 
@@ -89,7 +95,7 @@ public sealed record CraftBench
 
     /// <summary>
     /// The Fabrics item, which armour draws at <c>fabrics amount</c> of its main material (<b>Verified</b>: the id is hard-coded in
-    /// <c>CraftingBuilding::vfunc_182</c>).
+    /// <c>CraftingBuilding::setProductionItem</c>, vtable slot 182).
     /// </summary>
     public const string Fabrics = "584-gamedata.base";
 
@@ -154,8 +160,14 @@ public sealed record CraftBench
     public int InputHeight { get; init; } = 1;
 
     /// <summary>
+    /// How many input sections the original bench has (<b>Verified</b>, <c>FUN_1402b9aa0</c>): min(the largest count its records draw, 2), at
+    /// least 1. Armour takes Fabrics at <c>fabrics amount</c> only on a bench with 2 (<see cref="Recipe"/>).
+    /// </summary>
+    public int Sections { get; init; } = 1;
+
+    /// <summary>
     /// The bench of BUILDING_FUNCTIONALITY <paramref name="function"/>, null when its <c>function</c> is not <see cref="CraftingFunction"/>: every
-    /// listed record the database has, a weapon bench's models crossed with the <see cref="PlayerWeapons"/> weapon types, and the tech level.
+    /// listed record the database has, the candidate weapon recipes and the tech level.
     /// </summary>
     public static CraftBench? From(GameDatabase db, GameRecord function)
     {
@@ -172,19 +184,8 @@ public sealed record CraftBench
         List("crossbow crafts", CraftKind.Crossbow);
         List("backpack crafts", CraftKind.Backpack);
         List("robotics crafts", CraftKind.Robotics);
-        // A weapon bench lists models; it crafts every weapon type of the player's manufacturer in each (Observed, the WEAPON scan of FUN_1402b9aa0;
-        // the types come from PLAYER_WEAPONS).
-        var models = function.GetReferences("weapon crafts").Select(r => r.TargetStringId).ToHashSet(StringComparer.Ordinal);
-        List<WeaponModelEntry> makerModels = [];
-        if (models.Count > 0 && db.Find(PlayerWeapons) is { } maker)
-        {
-            makerModels = [.. maker.GetReferences("weapon models").Select(m => new WeaponModelEntry(m.TargetStringId, m.Values.Value0, m.Values.Value1))];
-            var levels = maker.GetReferences("weapon models").Where(m => models.Contains(m.TargetStringId)).OrderBy(m => m.Values.Value0).ToList();
-            foreach (var type in maker.GetReferences("weapon types"))
-                if (db.Find(type.TargetStringId) is { Type: FcsRecordType.Weapon })
-                    foreach (var m in levels)
-                        options.Add(new CraftOption(CraftKind.Weapon, type.TargetStringId, m.TargetStringId, m.Values.Value0, 1));
-        }
+
+        var makerModels = AddWeapons(db, function, options);
         int tech = function.GetInt("tech level");
         bool overrides = function.GetBool("overrides ingredients");
         var made = Made(db, function);
@@ -201,7 +202,35 @@ public sealed record CraftBench
             PresetInputs = inputs.Preset,
             InputWidth = inputs.Width,
             InputHeight = inputs.Height,
+            Sections = inputs.Sections,
         };
+    }
+
+    /// <summary>
+    /// Adds candidate recipes for the bench's models and returns the manufacturer's full model list for critical crafts. Research can unlock types
+    /// absent from the manufacturer (#2112). Keep its existing options as well so saved queues can still bind their recipes.
+    /// </summary>
+    static IReadOnlyList<WeaponModelEntry> AddWeapons(GameDatabase db, GameRecord function, List<CraftOption> options)
+    {
+        var models = function.GetReferences("weapon crafts").Select(r => r.TargetStringId).ToHashSet(StringComparer.Ordinal);
+        if (models.Count == 0 || db.Find(PlayerWeapons) is not { } maker) return [];
+
+        var makerModels = maker.GetReferences("weapon models")
+            .Select(m => new WeaponModelEntry(m.TargetStringId, m.Values.Value0, m.Values.Value1)).ToList();
+        var levels = makerModels.Where(m => models.Contains(m.ModelStringId)).OrderBy(m => m.Level).ToList();
+        if (levels.Count == 0) return makerModels;
+
+        var learned = db.OfType(FcsRecordType.Research).SelectMany(r => r.GetReferences("enable weapon type"));
+        var types = maker.GetReferences("weapon types").Concat(learned).Select(r => r.TargetStringId).Distinct(StringComparer.Ordinal);
+        foreach (string type in types)
+        {
+            if (db.Find(type)?.Type != FcsRecordType.Weapon) continue;
+
+            foreach (var model in levels)
+                options.Add(new CraftOption(CraftKind.Weapon, type, model.ModelStringId, model.Level, 1));
+        }
+
+        return makerModels;
     }
 
     /// <summary>
@@ -241,7 +270,7 @@ public sealed record CraftBench
     /// first record's items only when every record draws that many and all draw the same ones; otherwise every section is as large as the largest
     /// footprint (width and height each on its own) of all the drawn items.
     /// </summary>
-    static (bool Preset, int Width, int Height) InputSections(GameDatabase db, GameRecord function, List<GameRecord> made, bool overrides)
+    static (bool Preset, int Width, int Height, int Sections) InputSections(GameDatabase db, GameRecord function, List<GameRecord> made, bool overrides)
     {
         var drawn = new HashSet<string>(StringComparer.Ordinal);
         int most = 0, least = 10;
@@ -271,7 +300,7 @@ public sealed record CraftBench
 
         int sections = Math.Max(1, Math.Min(most, 2));
         var (width, height) = Footprint(drawn.Select(db.Find).OfType<GameRecord>());
-        return (least == sections && drawn.Count == sections, width, height);
+        return (least == sections && drawn.Count == sections, width, height, sections);
     }
 
     /// <summary>
@@ -313,17 +342,37 @@ public sealed record CraftBench
     }
 
     /// <summary>
-    /// The craft's inputs and hours (<b>Observed</b>): each <c>ingredients</c> entry at v0 / 100 per item (the bench's <c>consumes</c> at v1 / 100
-    /// when the bench overrides ingredients or the item has none), times the item's material cost (a weapon's <c>material cost</c>, else 1); armour
-    /// draws its <c>total coverage</c> / 100 of the main material and that times <c>fabrics amount</c> of Fabrics. Hours: an ITEM's <c>production
-    /// time</c>, a crossbow's or robotic limb's <c>craft time hrs</c> / P, a weapon's clamp(q^2 x 100 x <c>value</c> / 300 x 2 / P, 2, 32) at q = its
+    /// A craft's ITEMS and QUEUE row text (<b>Verified</b>, <c>FUN_1402be110</c> and <c>FUN_1402b5ca0</c>, and the original's Craft tab): the item's
+    /// record name, for a weapon then ", " and its model's name ("Flesh Cleaver, Refitted Blade").
+    /// </summary>
+    public static string RowName(string item, string? model) => model is null ? item : item + ", " + model;
+
+    /// <summary>
+    /// The block of the ITEMS list a kind's rows stand in (<b>Verified</b>, <c>FUN_1402bbd20</c>, decompile): the weapons first, then the
+    /// <c>item crafts</c>, <c>armour crafts</c>, <c>crossbow crafts</c>, <c>backpack crafts</c> and <c>robotics crafts</c>.
+    /// </summary>
+    public static int ListBlock(CraftKind kind) => kind switch
+    {
+        CraftKind.Weapon => 0,
+        CraftKind.Item => 1,
+        CraftKind.Armour => 2,
+        CraftKind.Crossbow => 3,
+        CraftKind.Backpack => 4,
+        _ => 5,
+    };
+
+    /// <summary>
+    /// The craft's inputs and hours (<b>Verified</b>, decompile of <c>setProductionItem</c> <c>FUN_1402bb470</c>, vtable slot 182): the first
+    /// <see cref="Sections"/> <c>ingredients</c> entries at v0 / 100 per item (the bench's <c>consumes</c> at v1 / 100 when the bench overrides
+    /// ingredients or the item has none), times the item's material cost (a weapon's <c>material cost</c>, else 1); armour draws the same items, each
+    /// at its <c>total coverage</c> / 100 whatever the list's value, Fabrics at that times <c>fabrics amount</c> on a bench of 2 sections. Hours: an
+    /// ITEM's <c>production time</c>, a crossbow's or robotic limb's <c>craft time hrs</c> / P, a weapon's clamp(q^2 x 100 x <c>value</c> / 300 x 2 / P, 2, 32) at q = its
     /// level / 100 (<c>FUN_1402b76f0</c>), armour's below; a container's 4 (the field default, engine reading).
     /// </summary>
     public CraftRecipe Recipe(GameDatabase db, GameConstants constants, CraftOption option, IReadOnlyList<RecipeInput> consumes)
     {
         var record = db.Find(option.Item);
-        string name = record?.Name ?? option.Item;
-        if (option.Model is { } model && db.Find(model) is { } spec) name = spec.Name + " " + name;
+        string name = RowName(record?.Name ?? option.Item, option.Model is { } model ? db.Find(model)?.Name : null);
         float p = constants.ProductionSpeed > 0 ? constants.ProductionSpeed : 2;
         float quality = option.Kind == CraftKind.Weapon ? option.Level : option.Kind == CraftKind.Armour ? ArmourQuality(50, false) : 0;
         float hours = option.Kind switch
@@ -336,20 +385,34 @@ public sealed record CraftBench
             _ => 4,
         };
         float cost = option.Kind == CraftKind.Weapon ? record?.GetInt("material cost", 4) ?? 4 : 1;
-        var inputs = new List<CraftInput>();
-        var ingredients = record?.GetReferences("ingredients") ?? [];
-        if (option.Kind == CraftKind.Armour)
-        {
-            float coverage = TotalCoverage(record) * 0.01f;
-            float fabrics = record?.GetFloat("fabrics amount", 0.2f) ?? 0.2f;
-            foreach (var c in consumes)
-                inputs.Add(new CraftInput(c.Item, c.Item == Fabrics && consumes.Count > 1 ? coverage * fabrics : coverage));
-        }
-        else if (!OverridesIngredients && ingredients.Count > 0)
-            foreach (var i in ingredients) inputs.Add(new CraftInput(i.TargetStringId, i.Values.Value0 * 0.01f * cost));
-        else
-            foreach (var c in consumes) inputs.Add(new CraftInput(c.Item, c.Rate * cost));
+        var inputs = Drawn(record, consumes, cost);
+        if (option.Kind == CraftKind.Armour) inputs = ArmourAmounts(record, inputs);
         return new CraftRecipe(option, name, hours, inputs, quality);
+    }
+
+    /// <summary>
+    /// The items a craft draws and their amounts per item: the record's <c>ingredients</c> at v0 / 100, or the bench's <c>consumes</c> at v1 / 100 when
+    /// the bench overrides ingredients or the record has none, times <paramref name="cost"/>. Section k takes entry k, so entries past the bench's
+    /// <see cref="Sections"/> are never charged (<b>Verified</b>, <c>FUN_1402bb470</c>).
+    /// </summary>
+    List<CraftInput> Drawn(GameRecord? record, IReadOnlyList<RecipeInput> consumes, float cost)
+    {
+        var ingredients = record?.GetReferences("ingredients") ?? [];
+        if (OverridesIngredients || ingredients.Count == 0)
+            return [.. consumes.Take(Sections).Select(c => new CraftInput(c.Item, c.Rate * cost))];
+
+        return [.. ingredients.Take(Sections).Select(i => new CraftInput(i.TargetStringId, i.Values.Value0 * 0.01f * cost))];
+    }
+
+    /// <summary>
+    /// Armour's amounts (<b>Verified</b>, <c>FUN_1402bb470</c> after it picks the items): every drawn item at <c>total coverage</c> / 100 per item,
+    /// Fabrics at that times <c>fabrics amount</c> when the bench has 2 sections; the items stay the ones <see cref="Drawn"/> picked.
+    /// </summary>
+    List<CraftInput> ArmourAmounts(GameRecord? armour, List<CraftInput> drawn)
+    {
+        float coverage = TotalCoverage(armour) * 0.01f;
+        float fabrics = armour?.GetFloat("fabrics amount", 0.2f) ?? 0.2f;
+        return [.. drawn.Select(i => i with { PerItem = i.Item == Fabrics && Sections > 1 ? coverage * fabrics : coverage })];
     }
 
     /// <summary>

@@ -3,24 +3,62 @@ using Meitou.Data.Ui;
 namespace Meitou.Game.Settings;
 
 /// <summary>
-/// The Look and Quality rows above the Graphics tabs; Save as opens the <see cref="PresetNamingDialog"/>.
+/// Compact single-row Look &amp; Quality preset strip above the Graphics tabs, with an optional expandable Preset Actions row
+/// (<c>Revert</c>, <c>Save</c>/<c>Delete</c>, <c>Save as</c>, <c>Share</c>, <c>Paste</c>) when opened or when changes are pending.
 /// </summary>
 sealed class LookBar(SettingsMenu menu)
 {
     /// <summary>
+    /// Whether the secondary preset-management actions row (<c>Save as</c>, <c>Share</c>, <c>Paste</c>) is expanded.
+    /// </summary>
+    bool _manageOpen;
+
+    /// <summary>
+    /// Top logical Y of the Look bar (directly below the page title strip).
+    /// </summary>
+    static float BarTop => SettingsMenu.PageContentTop;
+
+    /// <summary>
+    /// Logical width of the Look drop-down button.
+    /// </summary>
+    const float LookDropWidth = 156;
+
+    /// <summary>
+    /// Logical width of the Quality drop-down button.
+    /// </summary>
+    const float QualityDropWidth = 152;
+
+    /// <summary>
     /// Where the look drop-down is drawn.
     /// </summary>
-    UiRect LookDropDown => menu.Canvas.R(474, 99, 150, 28);
+    UiRect LookDropDown => menu.Canvas.C(SettingsCanvas.CardPadX + 42, BarTop + 5, LookDropWidth, 22);
 
     /// <summary>
     /// Where the look list opens: under the drop-down, wider than it, so a preset's name keeps room beside its source and side.
     /// </summary>
-    UiRect LookList => menu.Canvas.R(474, 99, 260, 28);
+    UiRect LookList => menu.Canvas.C(SettingsCanvas.CardPadX + 42, BarTop + 5, 240, 22);
 
     /// <summary>
-    /// Where the row's notes start, where Save as starts, the width of a preset's own Save or Delete and of Revert, and the gap between them.
+    /// Where the quality drop-down is drawn, right-aligned to the card's inner right edge.
     /// </summary>
-    const float NoteLeft = 632, ShareLeft = 872, OwnWidth = 64, RevertWidth = 64, Gap = 6;
+    UiRect QualityDropDown => menu.Canvas.C(menu.ContentWidth - SettingsCanvas.CardPadX - QualityDropWidth, BarTop + 5, QualityDropWidth, 22);
+
+    /// <summary>
+    /// Minimum widths and gap for the expanded preset actions row, laid out right-to-left from the card's inner right edge.
+    /// </summary>
+    const float Gap = 5;
+
+    /// <summary>
+    /// Measured logical button width for <paramref name="label"/> with comfortable horizontal padding so it never truncates with ellipsis.
+    /// </summary>
+    float ButtonWidth(string label, float minWidth) =>
+        Math.Max(minWidth, MathF.Ceiling(menu.Canvas.TextWidth(Loc.Tr(label), 13)) + 24);
+
+    /// <summary>
+    /// Logical X of the Save as button relative to the content column.
+    /// </summary>
+    float ShareLeft => menu.ContentWidth - SettingsCanvas.CardPadX
+        - (ButtonWidth("Save as", 72) + ButtonWidth("Share", 62) + ButtonWidth("Paste", 62) + Gap * 2);
 
     /// <summary>
     /// For the screenshot scenes: the look drop-down opened.
@@ -33,67 +71,102 @@ sealed class LookBar(SettingsMenu menu)
     internal void ShowcaseNaming() => menu.PresetNaming.Begin();
 
     /// <summary>
-    /// The Look and Quality rows above the Graphics tabs.
+    /// Draws the compact Look &amp; Quality strip (1 row normally, 2 rows when Preset actions are expanded or changes/Low notes show)
+    /// and returns the logical Y coordinate directly below it.
     /// </summary>
-    internal void DrawLookBar()
+    internal float DrawLookBar()
     {
-        var keep = menu.Viewport;
-        menu.Viewport = menu.Canvas.R(212, 96, 888, 72);
         menu.Tiers.SyncTier();
-        DrawLookRow();
-        DrawQualityRow();
-        menu.Viewport = keep;
-    }
-
-    /// <summary>
-    /// The Look row: Faithful | Meitou, then the active look's drop-down (every look, either side's), its changes, and its save, delete, share and
-    /// paste buttons.
-    /// </summary>
-    void DrawLookRow()
-    {
-        bool faithful = menu.LookPresets.FaithfulLook;
-        menu.Canvas.Text("Look", menu.Canvas.R(212, 98, 70, 30), 15, SettingsCanvas.LightInk);
-        menu.Canvas.Segmented(menu.Canvas.R(286, 101, 172, 24), faithful ? 0 : 1, i => menu.LookPresets.SetFaithful(i == 0));
-        DrawNamedLook();
-    }
-
-    /// <summary>
-    /// The active look's drop-down and beside it its unsaved changes with Revert, or where the look comes from. Revert sits left of the
-    /// player's own preset's Save, each with its own place: a changed preset of the player's shows both.
-    /// </summary>
-    void DrawNamedLook()
-    {
-        // Save as, Share and Paste keep the row's right end; a preset of the player's has Save or Delete before them.
-        var look = menu.LookPresets.ActiveLook;
-        menu.Canvas.DropDown(look.Name, LookDropDown, () => menu.OpenChoice(menu.LookPresets.LookChoice, LookList));
         int changes = menu.LookPresets.LookChanges().Count;
+        string cut = menu.LookPresets.LowCutList();
+        bool showSubRow = _manageOpen || changes > 0 || cut.Length > 0;
+        float barH = showSubRow ? 60 : 32;
+
+        var keep = menu.Viewport;
+        var card = menu.Canvas.C(0, BarTop, menu.ContentWidth, barH);
+        menu.Viewport = card;
+        menu.Canvas.Rect(card, new(15 / 255f, 12 / 255f, 10 / 255f, 0.58f));
+        float line = MathF.Max(1, MathF.Round(menu.Scale));
+        var rim = SettingsCanvas.MainInk with { W = 0.12f };
+        menu.Canvas.Rect(card with { Height = line }, rim);
+        menu.Canvas.Rect(card with { Y = card.Y + card.Height - line, Height = line }, rim);
+        menu.Canvas.Rect(card with { Width = line }, rim);
+        menu.Canvas.Rect(card with { X = card.X + card.Width - line, Width = line }, rim);
+
+        DrawMainRow();
+        if (showSubRow) DrawSubRow(changes, cut);
+
+        menu.Viewport = keep;
+        return BarTop + barH;
+    }
+
+    /// <summary>
+    /// Single calm row: <c>Look</c> dropdown + <c>Presets</c> toggle on the left, <c>Quality</c> dropdown on the right.
+    /// </summary>
+    void DrawMainRow()
+    {
+        float pad = SettingsCanvas.CardPadX;
+        float right = menu.ContentWidth - pad;
+        var look = menu.LookPresets.ActiveLook;
+        menu.Canvas.Text("Look", menu.Canvas.C(pad, BarTop + 4, 40, 24), 13.5f, SettingsCanvas.LightInk);
+        menu.Canvas.DropDown(look.Name, LookDropDown, () => menu.OpenChoice(menu.LookPresets.LookChoice, LookList));
+        float presetsW = ButtonWidth("Presets", 74);
+        menu.Canvas.Button("Presets", menu.Canvas.C(pad + 42 + LookDropWidth + 6, BarTop + 5, presetsW, 22), () => _manageOpen = !_manageOpen,
+            selected: _manageOpen);
+
+        menu.Canvas.Text("Quality", menu.Canvas.C(right - QualityDropWidth - 62, BarTop + 4, 56, 24), 13.5f, SettingsCanvas.LightInk,
+            "Right VCenter");
+        int current = menu.Tiers.CurrentPreset();
+        string tierLabel = QualityTiers.PresetNames[Math.Clamp(current, 0, QualityTiers.PresetNames.Length - 1)];
+        menu.Canvas.DropDown(tierLabel, QualityDropDown, () => menu.OpenChoice(menu.LookPresets.QualityChoice, QualityDropDown));
+    }
+
+    /// <summary>
+    /// Optional second row revealed when <c>Presets</c> is toggled open, unsaved look changes exist, or Low holds features off.
+    /// </summary>
+    void DrawSubRow(int changes, string cut)
+    {
+        float pad = SettingsCanvas.CardPadX;
+        float subY = BarTop + 34;
+        menu.Canvas.Rect(menu.Canvas.C(pad, BarTop + 31, menu.ContentWidth - pad * 2, 1), SettingsCanvas.MainInk with { W = 0.08f });
+        var look = menu.LookPresets.ActiveLook;
         bool mine = look.Source == "mine";
+
         if (changes > 0)
         {
-            DrawChanges(look, changes, mine);
+            DrawChanges(look, changes, mine, subY);
+        }
+        else if (cut.Length > 0)
+        {
+            menu.Canvas.Text(Loc.Tr("Low holds off: {1}.", cut), menu.Canvas.C(pad, subY, Math.Max(80, ShareLeft - pad - Gap), 20), 12.5f,
+                SettingsCanvas.Brass, translate: false);
         }
         else
         {
-            string source = look.Source == "built in" ? "Built in" : mine ? $"Mine · Meitou {look.Made}" : look.Source;
-            menu.Canvas.Text(source, menu.Canvas.R(NoteLeft, 98, ShareLeft - OwnWidth - Gap - Gap - NoteLeft, 30), 12, SettingsCanvas.MutedInk);
+            string source = look.Source == "built in" ? Loc.Tr("Built in") : mine ? Loc.Tr("Mine") + " " + look.Made : look.Source;
+            menu.Canvas.Text(source, menu.Canvas.C(pad, subY, Math.Max(80, ShareLeft - pad - Gap), 20), 12.5f, SettingsCanvas.MutedInk,
+                translate: false);
         }
 
-        if (mine) DrawOwnButton(look, changes);
-        DrawShareButtons(look);
+        if (mine) DrawOwnButton(look, changes, subY);
+        DrawShareButtons(look, subY);
     }
 
     /// <summary>
     /// The look's changes, counted from the game (plain Faithful) or as unsaved, and Revert, back to the look.
     /// </summary>
-    void DrawChanges(LookPresets.LookPreset look, int changes, bool mine)
+    void DrawChanges(LookPresets.LookPreset look, int changes, bool mine, float subY)
     {
+        float pad = SettingsCanvas.CardPadX;
         bool plain = menu.LookPresets.PlainFaithful;
         string count = plain
             ? changes == 1 ? "1 change from the game" : $"{changes} changes from the game"
             : changes == 1 ? "1 unsaved change" : $"{changes} unsaved changes";
-        float revertLeft = (mine ? ShareLeft - OwnWidth : ShareLeft) - Gap - RevertWidth;
-        menu.Canvas.Text(count, menu.Canvas.R(NoteLeft, 98, revertLeft - Gap - NoteLeft, 30), 12, SettingsCanvas.Brass);
-        menu.Canvas.Button("Revert", menu.Canvas.R(revertLeft, 100, RevertWidth, 26), () =>
+        float ownW = ButtonWidth(changes > 0 ? "Save" : "Delete", 64);
+        float revertW = ButtonWidth("Revert", 66);
+        float revertLeft = (mine ? ShareLeft - ownW - Gap : ShareLeft) - Gap - revertW;
+        menu.Canvas.Text(count, menu.Canvas.C(pad, subY, Math.Max(60, revertLeft - Gap - pad), 20), 12.5f, SettingsCanvas.Brass);
+        menu.Canvas.Button("Revert", menu.Canvas.C(revertLeft, subY, revertW, 20), () =>
         {
             if (plain)
             {
@@ -107,13 +180,14 @@ sealed class LookBar(SettingsMenu menu)
     }
 
     /// <summary>
-    /// A preset of the player's: Save while it has changes, else Delete (asked first; the look goes back to its side's built-in one).
+    /// A preset of the player's: Save while it has changes, else Delete.
     /// </summary>
-    void DrawOwnButton(LookPresets.LookPreset look, int changes)
+    void DrawOwnButton(LookPresets.LookPreset look, int changes, float subY)
     {
         if (changes > 0)
         {
-            menu.Canvas.Button("Save", menu.Canvas.R(ShareLeft - 64, 100, 58, 26), () =>
+            float saveW = ButtonWidth("Save", 64);
+            menu.Canvas.Button("Save", menu.Canvas.C(ShareLeft - saveW - Gap, subY, saveW, 20), () =>
             {
                 if (menu.LookPresets.SaveLook(look.Name) is not null) menu.Notice = $"{look.Name} saved.";
             });
@@ -121,7 +195,8 @@ sealed class LookBar(SettingsMenu menu)
         }
 
         string builtIn = LookPresets.BuiltIn(look.Faithful).Name;
-        menu.Canvas.Button("Delete", menu.Canvas.R(ShareLeft - 70, 100, 64, 26), () =>
+        float delW = ButtonWidth("Delete", 64);
+        menu.Canvas.Button("Delete", menu.Canvas.C(ShareLeft - delW - Gap, subY, delW, 20), () =>
         {
             menu.PendingAction = () =>
             {
@@ -139,26 +214,20 @@ sealed class LookBar(SettingsMenu menu)
     /// <summary>
     /// Save as, Share (the code of the look as it is now on the clipboard) and Paste.
     /// </summary>
-    void DrawShareButtons(LookPresets.LookPreset look)
+    void DrawShareButtons(LookPresets.LookPreset look, float subY)
     {
-        menu.Canvas.Button("Save as", menu.Canvas.R(ShareLeft, 100, 72, 26), menu.PresetNaming.Begin);
-        menu.Canvas.Button("Share", menu.Canvas.R(ShareLeft + 78, 100, 70, 26), () =>
+        float saveAsW = ButtonWidth("Save as", 72);
+        float shareW = ButtonWidth("Share", 62);
+        float pasteW = ButtonWidth("Paste", 62);
+        float x = ShareLeft;
+        menu.Canvas.Button("Save as", menu.Canvas.C(x, subY, saveAsW, 20), menu.PresetNaming.Begin);
+        x += saveAsW + Gap;
+        menu.Canvas.Button("Share", menu.Canvas.C(x, subY, shareW, 20), () =>
         {
             menu.Player.ClipboardWrite?.Invoke(menu.LookPresets.ShareCode());
             menu.Notice = $"{look.Name}'s code is on the clipboard: paste it on Discord, or in Paste.";
         });
-        menu.Canvas.Button("Paste", menu.Canvas.R(ShareLeft + 154, 100, 74, 26), menu.LookPresets.PasteLook);
-    }
-
-    /// <summary>
-    /// The Quality drop-down and, beside it, what the Low preset holds off.
-    /// </summary>
-    void DrawQualityRow()
-    {
-        menu.Canvas.Text("Quality", menu.Canvas.R(212, 134, 70, 30), 15, SettingsCanvas.LightInk);
-        var q = menu.Canvas.R(286, 136, 172, 28);
-        menu.Canvas.DropDown(QualityTiers.PresetNames[menu.Tiers.CurrentPreset()], q, () => menu.OpenChoice(menu.LookPresets.QualityChoice, q));
-        string cut = menu.LookPresets.LowCutList();
-        if (cut.Length > 0) menu.Canvas.Text(Loc.Tr("Low holds off: {1}.", cut), menu.Canvas.R(474, 134, 626, 30), 12, SettingsCanvas.Brass);
+        x += shareW + Gap;
+        menu.Canvas.Button("Paste", menu.Canvas.C(x, subY, pasteW, 20), menu.LookPresets.PasteLook);
     }
 }

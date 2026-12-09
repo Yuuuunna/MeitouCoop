@@ -543,6 +543,13 @@ public sealed class CharacterCold
     public float WaterFactor { get; set; }
 
     /// <summary>
+    /// How long a unit of path through water takes the character, by depth, in units of path on dry ground: its top speed out of the water over its
+    /// top speed in that water state, set by <see cref="BodySystem"/> (unset before its first body step). Its <see cref="WaterCost"/> is no less.
+    /// Derived each tick: not hashed, not saved.
+    /// </summary>
+    public WaterCost WaterTime { get; set; }
+
+    /// <summary>
     /// Its faction's FACTION <c>road preference</c> (0: none), with which a long trip takes the roads (<see cref="RoadNetwork.Route"/>).
     /// </summary>
     public float RoadPreference { get; set; }
@@ -1391,6 +1398,13 @@ public sealed class CharacterCold
     public int SlaveOwner { get; set; } = -1;
 
     /// <summary>
+    /// The character owning a slave or escaped slave (the original's owner handle names a character, saved as <c>slaver</c>); none: the leader of
+    /// <see cref="SlaveMaster"/> stands in (<see cref="Kidnap.ObedientSlave.OwnerOf"/>). Set by a mod (<see cref="Locks.FixtureRegistry.SetSlaveOwner"/>)
+    /// or from the save's <c>slaver</c>; cleared when the slave is freed or handed to another master. Hashed with <see cref="SlaveState"/>.
+    /// </summary>
+    public CharacterId SlaveOwnerCharacter { get; set; } = CharacterId.None;
+
+    /// <summary>
     /// The last character whose melee blow left this one knocked out or dead (Character <c>+0x2c0</c>, written only by the melee take-hit
     /// <c>FUN_1404394f0</c>, <b>Verified</b>; the bolt hit <c>FUN_140439c90</c> has no write to it). Read by a slave's escape as its savior
     /// (<see cref="Kidnap.SlaveEscape"/>). Not saved; hashed while set.
@@ -1445,8 +1459,9 @@ public sealed class CharacterCold
     public string? PickingLock { get; set; }
 
     /// <summary>
-    /// The picker's work this update (Task_PickLock, <c>FUN_140359160</c>): the tick, the cage's <c>animation lockpick</c> clip (null: the medic
-    /// clip) and the play speed 0.55 + 1.45 x 0.01 x skill (cosmetic). Not hashed: it follows from <see cref="PickingLock"/>.
+    /// The picker's or cutter's work this update (Task_PickLock, <c>FUN_140359160</c>; Task_CutLock, <c>FUN_140359f80</c>): the tick, the cage's
+    /// <c>animation lockpick</c> clip (null: the medic clip) and the play speed 0.55 + 1.45 x 0.01 x skill (cosmetic). Not hashed: it follows
+    /// from <see cref="PickingLock"/>, <see cref="ForcingLock"/> and <see cref="Shackles"/>.
     /// </summary>
     public (long Tick, string? Clip, float Rate) PickWork { get; set; } = (-1, null, 1);
 
@@ -1576,6 +1591,12 @@ public sealed class CharacterCold
     /// <see cref="BuildSite"/>.
     /// </summary>
     public float BuildBar { get; set; }
+
+    /// <summary>
+    /// The last tick of construction work in reach (building, repairing, delivering or dismantling); -1 before any work. The animation uses it
+    /// to leave waiting walkers idle. Not saved or hashed: it follows from the construction task's work.
+    /// </summary>
+    public long BuildWorkTick { get; set; } = -1;
 
     /// <summary>
     /// The player building (<see cref="Construction.BuildSite.Id"/>) a <see cref="CharacterTask.FetchMaterials"/> builder takes
@@ -2057,11 +2078,16 @@ public sealed class CharacterTable
         _free.Count > 0 ? new CharacterId(_free.Peek(), Current[_free.Peek()].Generation + 1) : new CharacterId(_highWater, 0);
 
     /// <summary>
+    /// Whether it is safe to remove a character before the next phase reads the table.
+    /// </summary>
+    internal bool CanRemove => _phase is not (TablePhase.Parallel or TablePhase.Inputs or TablePhase.Schedule);
+
+    /// <summary>
     /// Removes a character in the state being computed; false when <paramref name="id"/> is not alive there. Serial phases only.
     /// </summary>
     public bool Remove(CharacterId id, bool unloaded = false)
     {
-        if (_phase is TablePhase.Parallel or TablePhase.Inputs or TablePhase.Schedule)
+        if (!CanRemove)
             throw new InvalidOperationException("characters are removed in the commit or the slow world only (a phase reads them as alive)");
 
         if (!TryResolveNext(id, out int slot)) return false;
@@ -2524,6 +2550,7 @@ public sealed class CharacterTable
             hasher.Add(0x536C7653);
             hasher.Add(k.SlaveState);
             hasher.Add(k.SlaveOwner);
+            if (!k.SlaveOwnerCharacter.IsNone) hasher.Add(k.SlaveOwnerCharacter);
             if (k.SlaveState > 1) hasher.Add(k.SlaveSince);
         }
 

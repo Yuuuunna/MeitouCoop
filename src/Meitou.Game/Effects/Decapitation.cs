@@ -150,8 +150,8 @@ sealed class Decapitation(GameHost host)
     /// </summary>
     internal void CutHead(CharacterSnapshot c, CharacterAppearance look)
     {
-        if (!look.Headless || host.Gpu.Characters is not { } characters || !_headsSeen.Add(c.Id)) return;
-        long from = host.DrawKey(c.Id), key = from ^ (1L << 54);
+        if (!look.Headless || host.ActiveCharacters is not { } characters || !_headsSeen.Add(c.Id)) return;
+        long from = host.Characters.DrawKey(c.Id), key = from ^ (1L << 54);
         if (characters.LastDrawn(from, "Bip01 Head") is not ({ } world, { Headless: false } before, var start) || !characters.HoldPose(key, from))
             return;
         // A look, not the simulation's: no world roll.
@@ -197,7 +197,8 @@ sealed class Decapitation(GameHost host)
         }
 
         UpdateSpurts();
-        if (_heads.Count == 0 || host.Gpu.Characters is not { } characters) return;
+        if (_heads.Count == 0 || host.ActiveCharacters is not { } characters) return;
+
         double clock = host.Session.PresentationTick;
         float tick = host.Session.SimulationStepSeconds;
         foreach (var h in _heads)
@@ -290,7 +291,7 @@ sealed class Decapitation(GameHost host)
         foreach (var c in host.Session.CurrentSnapshot.Characters)
         {
             if (Vector2.DistanceSquared(new Vector2(c.Position.X, c.Position.Z), at) > 30 * 30) continue;
-            long key = host.DrawKey(c.Id);
+            long key = host.Characters.DrawKey(c.Id);
             foreach (var (bone, radius) in BodyBones)
             {
                 if (key == head.From && bone is "Bip01 Neck" or "Bip01 Head") continue;
@@ -383,8 +384,8 @@ sealed class Decapitation(GameHost host)
         if (race.BleedRate <= 0) return;
         var recolour = BloodDecals.BloodRecolour(race.BloodColour);
         _spurts.Add(new NeckSpurt { From = from, Colour = 0xFF000000 | BloodDecals.Abgr(race.BloodColour), Recolour = recolour,
-            Neck = host.Gpu.Characters?.BonePosition(from, "Bip01 Neck") ?? head });
-        host.Gpu.Particles?.Burst(Debris.BurstSplash, head, Quaternion.Identity, 0.2f, 1.2f, 1.5f, recolour);
+            Neck = host.ActiveCharacters?.BonePosition(from, "Bip01 Neck") ?? head });
+        host.Gpu?.Particles?.Burst(Debris.BurstSplash, head, Quaternion.Identity, 0.2f, 1.2f, 1.5f, recolour);
     }
 
     /// <summary>
@@ -407,7 +408,7 @@ sealed class Decapitation(GameHost host)
                 s.Left--;
             }
             else if (s.Emitting is { Stopped: false } unit)
-                host.Gpu.Particles?.MoveBurst(unit, s.Neck, Debris.Turn(Vector3.UnitZ, SprayDirection(s)));
+                host.Gpu?.Particles?.MoveBurst(unit, s.Neck, Debris.Turn(Vector3.UnitZ, SprayDirection(s)));
             // Done once the last pulse has emitted (or a gap after it: particles turned off stop the units' clock).
             if (s.Left <= 0 && (s.Emitting is null or { Stopped: true } || clock >= s.Next)) _spurts.RemoveAt(i);
         }
@@ -418,7 +419,7 @@ sealed class Decapitation(GameHost host)
     /// </summary>
     void TrackNeck(NeckSpurt s)
     {
-        if (host.Gpu.Characters is not { } characters || characters.BonePosition(s.From, "Bip01 Neck") is not { } neck) return;
+        if (host.ActiveCharacters is not { } characters || characters.BonePosition(s.From, "Bip01 Neck") is not { } neck) return;
         s.Neck = neck;
         if (characters.BonePosition(s.From, "Bip01 Spine2") is { } spine && Vector3.DistanceSquared(neck, spine) > 1e-4f)
             s.Along = Vector3.Normalize(neck - spine);
@@ -438,7 +439,7 @@ sealed class Decapitation(GameHost host)
         s.Jitter = new Vector3(host.BloodDecals.BloodRandom.NextSingle() - 0.5f, host.BloodDecals.BloodRandom.NextSingle() * 0.5f,
             host.BloodDecals.BloodRandom.NextSingle() - 0.5f) * 0.6f;
         var dir = SprayDirection(s);
-        s.Emitting = host.Gpu.Particles?.Burst(Debris.BurstSpray, s.Neck, Debris.Turn(Vector3.UnitZ, dir), 0.15f + 0.25f * strength,
+        s.Emitting = host.Gpu?.Particles?.Burst(Debris.BurstSpray, s.Neck, Debris.Turn(Vector3.UnitZ, dir), 0.15f + 0.25f * strength,
             0.8f + 0.6f * strength, 1.5f, s.Recolour);
         SpurtSplash(s, dir, strength);
     }
@@ -455,9 +456,9 @@ sealed class Decapitation(GameHost host)
         var at = s.Neck + new Vector3(flat.X, 0, flat.Y) * far;
         at.Y = PresentationGround(at.X, at.Z, s.Neck.Y);
         float size = 0.15f + 0.25f * strength;
-        if (host.Gpu.Decals is { Surfaces: true } surfaces)
+        if (host.Gpu?.Decals is { Surfaces: true } surfaces)
             surfaces.AddSurface(TerrainDecalType.Splash, at, flat, size, s.Colour, host.BloodDecals.BloodRandom);
-        if (at.Y <= host.Gpu.Terrain.HeightAt(at.X, at.Z) + BloodDecals.BloodAboveGround)
+        if (at.Y <= host.ActiveGround(at.X, at.Z) + BloodDecals.BloodAboveGround)
             store.Add(TerrainDecalType.Splash, at, flat, size, s.Colour, TerrainDecalStore.NewLife, host.BloodDecals.BloodRandom);
     }
 

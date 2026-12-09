@@ -97,7 +97,7 @@ public sealed class AnimationLibrary
     readonly List<AnimationDefinition> _all;
 
     /// <summary>
-    /// An ANIMATION record's string id to its place in the original's list order.
+    /// An ANIMATION record's string id to its place in the original's list order (<see cref="GameDatabase.OfTypeInGameOrder"/>).
     /// </summary>
     readonly Dictionary<string, int> _dataOrder = new(StringComparer.Ordinal);
 
@@ -196,12 +196,9 @@ public sealed class AnimationLibrary
                 .OrderBy(r => r.StringId, StringComparer.Ordinal)
                 .Select(r => AnimationDefinition.From(r) with { StumbleCategory = r.GetInt("category"), Category = WeatherCategory })));
         library.BuildAnimals(db);
-        // The order the original lists ANIMATION records in: its per-type map of records by string id (GameDataContainer +0x90), a boost hash map
-        // filled in load order.
         int rank = 0;
-        var animationIds = db.OfType(FcsRecordType.Animation).Select(r => r.StringId);
-        foreach (var id in BoostHashOrder.Of(animationIds, BoostHashOrder.StringHash))
-            library._dataOrder[id] = rank++;
+        foreach (var record in db.OfTypeInGameOrder(FcsRecordType.Animation))
+            library._dataOrder[record.StringId] = rank++;
         return library;
     }
 
@@ -333,10 +330,10 @@ public sealed class AnimationLibrary
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < _all.Count; i++)
             if (_all[i].Category == AnimalCategory && !_all[i].Technique) index.TryAdd(_all[i].Id, i);
-        var lying = db.OfType(FcsRecordType.AnimalAnimation).Where(r => r.Name == AnimalLyingRecord && index.ContainsKey(r.StringId))
+        var lying = db.OfType(FcsRecordType.AnimalAnimation).Where(r => r.BaseName == AnimalLyingRecord && index.ContainsKey(r.StringId))
             .OrderBy(r => r.StringId, StringComparer.Ordinal).ToList();
         int[] Pick(IEnumerable<GameRecord> own, bool loop) =>
-            [.. own.Concat(lying).Where(r => r.Name == AnimalLyingRecord && r.GetBool("loop") == loop).Select(r => index[r.StringId]).Distinct()];
+            [.. own.Concat(lying).Where(r => r.BaseName == AnimalLyingRecord && r.GetBool("loop") == loop).Select(r => index[r.StringId]).Distinct()];
         foreach (var a in db.OfType(FcsRecordType.AnimalCharacter))
         {
             var listed = a.GetReferences("animations").Select(r => db.Find(r.TargetStringId))
@@ -351,7 +348,7 @@ public sealed class AnimationLibrary
                 [.. defs.Where(i => _all[i].MoveSpeed != 0).OrderBy(i => _all[i].Id, StringComparer.Ordinal)],
                 [.. defs.Where(i => _all[i].Idle && _all[i].MoveSpeed == 0).Select(i => (i, (float)Math.Max(_all[i].IdleChance, 0)))],
                 Pick(listed, loop: false), Pick(listed, loop: true),
-                [.. listed.Where(r => r.Name != AnimalLyingRecord).Select(r => (r.Name, index[r.StringId])).Where(x => !_all[x.Item2].Idle && _all[x.Item2].MoveSpeed == 0)]);
+                [.. listed.Where(r => r.BaseName != AnimalLyingRecord).Select(r => (r.BaseName, index[r.StringId])).Where(x => !_all[x.Item2].Idle && _all[x.Item2].MoveSpeed == 0)]);
         }
     }
 

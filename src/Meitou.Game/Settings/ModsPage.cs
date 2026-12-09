@@ -18,7 +18,7 @@ sealed class ModsPage(SettingsMenu menu)
     /// <summary>
     /// A mod row's height, in the menu's units.
     /// </summary>
-    const float ModRowHeight = 26;
+    const float ModRowHeight = 22;
 
     /// <summary>
     /// Most issue lines the text area shows; Copy takes them all.
@@ -26,15 +26,34 @@ sealed class ModsPage(SettingsMenu menu)
     const int ModIssueCap = 200;
 
     /// <summary>
-    /// The text area's height, about eight lines (it scrolls), and its top over the page's bottom (666), in the menu's units; the list takes the
-    /// page above the Copy buttons.
+    /// The text area's height, about eight lines (it scrolls), and its top above the viewport bottom, in the menu's units.
     /// </summary>
-    const float DetailHeight = 130, DetailTop = 666 - DetailHeight;
+    const float DetailHeight = 116;
 
     /// <summary>
-    /// The toolbar's top, the Copy buttons' top, and the list's top and bottom, in the menu's units.
+    /// The text area's top, Copy buttons' top, and the list's top and bottom, in the menu's units.
     /// </summary>
-    const float ToolbarTop = 96, ButtonsTop = DetailTop - 38, ListTop = 130, ListBottom = ButtonsTop - 8;
+    float DetailTop => menu.ViewportBottom - DetailHeight;
+
+    /// <summary>
+    /// The toolbar's top, in the menu's units.
+    /// </summary>
+    static float ToolbarTop => SettingsMenu.PageContentTop;
+
+    /// <summary>
+    /// The Copy buttons' top, in the menu's units.
+    /// </summary>
+    float ButtonsTop => DetailTop - 30;
+
+    /// <summary>
+    /// The mod list's top and bottom, in the menu's units.
+    /// </summary>
+    static float ListTop => ToolbarTop + 28;
+
+    /// <summary>
+    /// The mod list's bottom, above the Copy buttons, in the menu's units.
+    /// </summary>
+    float ListBottom => ButtonsTop - 6;
 
     /// <summary>
     /// The filter text typed, at most 40 characters.
@@ -67,6 +86,11 @@ sealed class ModsPage(SettingsMenu menu)
     internal bool FilterFocused;
 
     /// <summary>
+    /// Where the mod filter box was last drawn.
+    /// </summary>
+    UiRect _filterBounds;
+
+    /// <summary>
     /// How far the text area is scrolled, in the menu's units.
     /// </summary>
     internal float ModsDetailScroll;
@@ -79,21 +103,33 @@ sealed class ModsPage(SettingsMenu menu)
     /// <summary>
     /// The text area under the list (and its Copy buttons), in pixels.
     /// </summary>
-    internal UiRect ModsDetail => menu.Canvas.R(212, DetailTop, 888, DetailHeight);
+    internal UiRect ModsDetail => menu.Canvas.C(0, DetailTop, menu.ContentWidth, DetailHeight);
 
     #endregion
 
     #region Filter input
 
     /// <summary>
-    /// Focuses the mod filter box with its text selected.
+    /// If the Mods page is open and <paramref name="at"/> is inside the filter box, focuses it and places the caret there for a drag selection;
+    /// false otherwise.
     /// </summary>
-    internal void BeginFilter()
+    internal bool PressFilterIfHit(Vector2 at)
+    {
+        if (menu.Page != SettingsMenu.ModsPageIndex || menu.Search.Active || !_filterBounds.Contains(at.X, at.Y)) return false;
+
+        PressFilter(at);
+        return true;
+    }
+
+    /// <summary>
+    /// Focuses the mod filter box on a pointer press at <paramref name="at"/>, placing the caret there for a drag selection.
+    /// </summary>
+    void PressFilter(Vector2 at)
     {
         FilterFocused = true;
-        _filter.SelectAll();
         menu.ActiveChoice = null;
         menu.Focus = -1;
+        menu.PressTextField(_filter, _filterBounds, at);
     }
 
     /// <summary>
@@ -166,16 +202,26 @@ sealed class ModsPage(SettingsMenu menu)
     #region Drawing
 
     /// <summary>
+    /// The compact mods summary text (e.g. "Mods: 0 loaded"), or null when no mod report is loaded.
+    /// </summary>
+    internal string? FooterSummary => menu.Player.TitleMenu.Mods?.Summary;
+
+    /// <summary>
+    /// Whether the loaded mod report has any data problems.
+    /// </summary>
+    internal bool HasProblems => (menu.Player.TitleMenu.Mods?.Problems ?? 0) > 0;
+
+    /// <summary>
     /// The summary line under the version text, left of the page buttons' divider; a click opens the MODS page.
     /// </summary>
     internal void DrawModsSummary()
     {
         if (menu.Player.TitleMenu.Mods is not { } mods) return;
 
-        var at = menu.Canvas.R(28, 646, 160, 16);
+        var at = menu.Canvas.R(24, 640, 156, 16);
         bool lit = at.Contains(menu.Pointer.X, menu.Pointer.Y) || menu.Page == SettingsMenu.ModsPageIndex;
         var ink = lit ? SettingsCanvas.LightInk : mods.Problems > 0 ? SettingsCanvas.Brass : SettingsCanvas.MutedInk;
-        menu.Canvas.Text(mods.Summary, at, 10, ink, translate: false);
+        menu.Canvas.Text(mods.Summary, at, 12, ink, translate: false);
         menu.Hits.Add(new(at, () => menu.Navigate(SettingsMenu.ModsPageIndex)));
     }
 
@@ -189,14 +235,15 @@ sealed class ModsPage(SettingsMenu menu)
         var lines = Settings.ModsLines(rows, _filter.Text, _filterMode, _sort, out int matched, out int total);
         DrawToolbar(matched, total);
 
-        menu.Viewport = menu.Canvas.R(212, ListTop, 888, ListBottom - ListTop);
+        menu.Viewport = menu.Canvas.C(0, ListTop, menu.ContentWidth, ListBottom - ListTop);
         menu.MaxScroll = Math.Max(0, lines.Sum(LineHeight) * menu.Scale - menu.Viewport.Height);
         ApplyPendingScroll(lines);
         menu.Motion.AdvanceScroll();
 
         if (lines.Count == 0)
         {
-            menu.Canvas.Text("No mod matches the filter.", menu.Canvas.R(224, ListTop + 8, 864, 24), 13, SettingsCanvas.MutedInk);
+            menu.Canvas.Text("No mod matches the filter.", menu.Canvas.C(SettingsCanvas.CardPadX, ListTop + 6, menu.ContentWidth - 24, 22), 13.5f,
+                SettingsCanvas.MutedInk);
         }
         else
         {
@@ -209,8 +256,8 @@ sealed class ModsPage(SettingsMenu menu)
             }
         }
 
-        menu.Canvas.Button("Copy", menu.Canvas.R(212, ButtonsTop, 120, 28), CopyMod);
-        menu.Canvas.Button("Copy all problems", menu.Canvas.R(340, ButtonsTop, 200, 28), CopyProblems);
+        menu.Canvas.Button("Copy", menu.Canvas.C(0, ButtonsTop, 108, 24), CopyMod);
+        menu.Canvas.Button("Copy all problems", menu.Canvas.C(116, ButtonsTop, 172, 24), CopyProblems);
         DrawFoldButtons();
         DrawModsDetail(report);
     }
@@ -242,20 +289,21 @@ sealed class ModsPage(SettingsMenu menu)
     void DrawToolbar(int matched, int total)
     {
         DrawFilterBox();
-        menu.Canvas.Button("All", menu.Canvas.R(480, ToolbarTop, 56, 26), () => SetFilterMode(ModListFilter.All),
+        menu.Canvas.Button("All", menu.Canvas.C(248, ToolbarTop, 50, 22), () => SetFilterMode(ModListFilter.All),
             selected: _filterMode == ModListFilter.All);
-        menu.Canvas.Button("Settings", menu.Canvas.R(540, ToolbarTop, 88, 26), () => SetFilterMode(ModListFilter.WithSettings),
+        menu.Canvas.Button("Settings", menu.Canvas.C(302, ToolbarTop, 76, 22), () => SetFilterMode(ModListFilter.WithSettings),
             selected: _filterMode == ModListFilter.WithSettings);
-        menu.Canvas.Button("Issues", menu.Canvas.R(632, ToolbarTop, 74, 26), () => SetFilterMode(ModListFilter.WithIssues),
+        menu.Canvas.Button("Issues", menu.Canvas.C(382, ToolbarTop, 64, 22), () => SetFilterMode(ModListFilter.WithIssues),
             selected: _filterMode == ModListFilter.WithIssues);
 
         string sortLabel = _sort == ModListSort.LoadOrder ? "Load order" : "Name A-Z";
-        menu.Canvas.Button(sortLabel, menu.Canvas.R(714, ToolbarTop, 114, 26), ToggleSort);
+        menu.Canvas.Button(sortLabel, menu.Canvas.C(454, ToolbarTop, 98, 22), ToggleSort);
 
         string count = matched == total
             ? Loc.Plural("{1} mod", "{1} mods", total, total)
             : Loc.Tr("{1} of {2}", matched, total);
-        menu.Canvas.Text(count, menu.Canvas.R(836, ToolbarTop, 264, 26), 12, SettingsCanvas.MutedInk, "Right VCenter", translate: false);
+        menu.Canvas.Text(count, menu.Canvas.C(560, ToolbarTop, menu.ContentWidth - 560 - SettingsCanvas.CardPadX, 22), 13, SettingsCanvas.MutedInk,
+            "Right VCenter", translate: false);
     }
 
     /// <summary>
@@ -264,30 +312,29 @@ sealed class ModsPage(SettingsMenu menu)
     void DrawFilterBox()
     {
         var canvas = menu.Canvas;
-        var box = canvas.R(212, ToolbarTop, 260, 26);
+        var box = _filterBounds = canvas.C(0, ToolbarTop, 240, 22);
         bool lit = FilterFocused || box.Contains(menu.Pointer.X, menu.Pointer.Y);
         canvas.Rect(box, new(0.06f, 0.05f, 0.04f, 0.95f));
         canvas.Rect(box with { Y = box.Y + box.Height - menu.Scale, Height = menu.Scale },
             SettingsCanvas.Brass with { W = lit ? 0.9f : 0.45f });
-        menu.Hits.Add(new(box, BeginFilter, Label: "Filter mods"));
+        menu.Hits.Add(new(box, () => PressFilter(menu.Pointer), Label: "Filter mods"));
 
-        var textAt = box with { X = box.X + 8 * menu.Scale, Width = box.Width - 16 * menu.Scale };
-        if (FilterFocused) DrawFilterEdit(textAt);
-        else if (_filter.Text.Length > 0) canvas.Text(_filter.Text, textAt, 13, SettingsCanvas.LightInk, translate: false);
-        else canvas.Text("Filter mods", textAt, 13, SettingsCanvas.MutedInk);
+        var textAt = box with { X = box.X + 7 * menu.Scale, Width = box.Width - 14 * menu.Scale };
+        if (FilterFocused || _filter.Text.Length > 0) DrawFilterEdit(textAt);
+        else canvas.Text("Filter mods", textAt, 13.5f, SettingsCanvas.MutedInk);
     }
 
     /// <summary>
-    /// The focused mod filter box's text, caret and selection.
+    /// The mod filter box's text, and while focused its caret and selection.
     /// </summary>
     void DrawFilterEdit(UiRect at)
     {
         menu.Controls.Add(new("mods-filter", "EditBox", at, _filter.Text, "", "", true,
             new Dictionary<string, string>
             {
-                ["Focused"] = "true",
+                ["Focused"] = FilterFocused ? "true" : "false",
                 ["TextAlign"] = "Left VCenter",
-                ["FontPixels"] = ((int)MathF.Round(13 * menu.Scale)).ToString(CultureInfo.InvariantCulture),
+                ["FontPixels"] = menu.Canvas.FontPixels(13.5f).ToString(CultureInfo.InvariantCulture),
                 ["CaretIndex"] = _filter.Caret.ToString(CultureInfo.InvariantCulture),
                 ["SelectionStart"] = _filter.SelectionStart.ToString(CultureInfo.InvariantCulture),
                 ["SelectionLength"] = _filter.SelectionLength.ToString(CultureInfo.InvariantCulture),
@@ -359,11 +406,13 @@ sealed class ModsPage(SettingsMenu menu)
     /// </summary>
     void DrawModRow(ModRow row, int index, float y)
     {
-        var at = menu.Canvas.R(212, y, 888, ModRowHeight);
+        float cw = menu.ContentWidth, pad = SettingsCanvas.CardPadX;
+        var at = menu.Canvas.C(0, y, cw, ModRowHeight);
         if (row.Separator)
         {
             menu.Canvas.Rect(at, SettingsCanvas.MainInk with { W = 0.06f }, menu.Viewport);
-            menu.Canvas.Text(row.Name, menu.Canvas.R(224, y, 864, ModRowHeight), 12, SettingsCanvas.Brass, clip: menu.Viewport, translate: false);
+            menu.Canvas.Text(row.Name, menu.Canvas.C(pad, y, cw - pad * 2, ModRowHeight), 13, SettingsCanvas.Brass, clip: menu.Viewport,
+                translate: false);
             return;
         }
 
@@ -377,21 +426,21 @@ sealed class ModsPage(SettingsMenu menu)
             menu.Canvas.Rect(at, SettingsCanvas.MainInk with { W = 0.06f }, menu.Viewport);
         }
 
-        menu.Canvas.Rect(menu.Canvas.R(212, y + ModRowHeight - 1, 888, 1), SettingsCanvas.MainInk with { W = 0.075f }, menu.Viewport);
+        menu.Canvas.Rect(menu.Canvas.C(0, y + ModRowHeight - 1, cw, 1), SettingsCanvas.MainInk with { W = 0.075f }, menu.Viewport);
         var nameInk = index == _modsSelected || hovered ? SettingsCanvas.LightInk : SettingsCanvas.MainInk;
-        menu.Canvas.Text(row.Name, menu.Canvas.R(224, y, 520, ModRowHeight), 14, nameInk, clip: menu.Viewport, translate: false);
+        menu.Canvas.Text(row.Name, menu.Canvas.C(pad, y, cw - 340, ModRowHeight), 14, nameInk, clip: menu.Viewport, translate: false);
         if (row.Issues.Count > 0)
         {
             string issues = Loc.Plural("{1} issue", "{1} issues", row.Issues.Count, row.Issues.Count);
-            var issuesAt = menu.Canvas.R(750, y, 200, ModRowHeight);
-            menu.Canvas.Text(issues, issuesAt, 12, SettingsCanvas.Brass, "Right VCenter", menu.Viewport, translate: false);
+            var issuesAt = menu.Canvas.C(cw - pad - 310, y, 180, ModRowHeight);
+            menu.Canvas.Text(issues, issuesAt, 13, SettingsCanvas.Brass, "Right VCenter", menu.Viewport, translate: false);
         }
 
         if (row.Version is { } version)
         {
             string text = $"{Loc.Tr("Version")}: {version.ToString(CultureInfo.InvariantCulture)}";
-            var versionAt = menu.Canvas.R(960, y, 128, ModRowHeight);
-            menu.Canvas.Text(text, versionAt, 12, SettingsCanvas.MutedInk, "Right VCenter", menu.Viewport, translate: false);
+            var versionAt = menu.Canvas.C(cw - pad - 120, y, 120, ModRowHeight);
+            menu.Canvas.Text(text, versionAt, 13, SettingsCanvas.MutedInk, "Right VCenter", menu.Viewport, translate: false);
         }
 
         if (at.Intersect(menu.Viewport).Height >= at.Height - 1)
@@ -409,19 +458,22 @@ sealed class ModsPage(SettingsMenu menu)
     /// </summary>
     void DrawModsDetail(ModReport? report)
     {
+        float cw = menu.ContentWidth, pad = SettingsCanvas.CardPadX;
         var area = ModsDetail;
         menu.Canvas.Rect(area, new(0.07f, 0.06f, 0.05f, 0.6f));
         string text = SelectedMod(report) is { } row ? ModText(row, ModIssueCap) : SummaryText(report);
-        float height = menu.Canvas.TextHeight(text, 864, 12);
-        float max = Math.Max(0, height + 12 - DetailHeight);
+        float textW = cw - pad * 2;
+        float height = menu.Canvas.TextHeight(text, textW, 13);
+        float max = Math.Max(0, height + 10 - DetailHeight);
         ModsDetailScroll = Math.Clamp(ModsDetailScroll, 0, max);
-        var textAt = menu.Canvas.R(224, DetailTop + 6 - ModsDetailScroll, 864, height + 2);
-        menu.Canvas.Text(text, textAt, 12, SettingsCanvas.MainInk, "Left Top", area, wrap: true, translate: false);
+        var textAt = menu.Canvas.C(pad, DetailTop + 5 - ModsDetailScroll, textW, height + 2);
+        menu.Canvas.Text(text, textAt, 13, SettingsCanvas.MainInk, "Left Top", area, wrap: true, translate: false);
         if (max <= 0) return;
 
-        float thumb = Math.Max(24, DetailHeight * DetailHeight / (DetailHeight + max));
-        menu.Canvas.Rect(menu.Canvas.R(1092, DetailTop, 3, DetailHeight), SettingsCanvas.MainInk with { W = 0.1f });
-        menu.Canvas.Rect(menu.Canvas.R(1092, DetailTop + (DetailHeight - thumb) * ModsDetailScroll / max, 3, thumb), SettingsCanvas.Brass with { W = 0.75f });
+        float thumb = Math.Max(22, DetailHeight * DetailHeight / (DetailHeight + max));
+        menu.Canvas.Rect(menu.Canvas.C(cw - 6, DetailTop, 3, DetailHeight), SettingsCanvas.MainInk with { W = 0.1f });
+        menu.Canvas.Rect(menu.Canvas.C(cw - 6, DetailTop + (DetailHeight - thumb) * ModsDetailScroll / max, 3, thumb),
+            SettingsCanvas.Brass with { W = 0.75f });
     }
 
     /// <summary>

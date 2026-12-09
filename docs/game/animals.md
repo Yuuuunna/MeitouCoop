@@ -40,7 +40,7 @@ Pose/LOD distances can scale by animal size in engine, not original scheduler pr
   chance above 0, found none and built no look: the animal was invisible (a blue square far off). Now `CharacterAppearance.AnimalRaceId`: first entry with a chance above 0, else the
   first entry. **Verified** (decompile, `Faction::chooseARace` `FUN_1407ff1a0`, whose `param_2 + 0x50 == 0x4c` test is the ANIMAL_CHARACTER type 76): the weighted map is built by
   `FUN_1409b9400`, which adds only entries with a value above 0; with the map empty and the list non-empty, `FUN_1400b64b0(record, "race", 0, ...)` returns the list's entry 0
-  (no draw), and only if that does not resolve does it fall back to the faction's races. No race at all: Greenlander by id (the person rule). A character with no look draws as a faction-coloured square (`GameHost.DrawMarkers`),
+  (no draw), and only if that does not resolve does it fall back to the faction's races. No race at all: Greenlander by id (the person rule). A character with no look draws as a faction-coloured square (`CharacterFeed.DrawMarkers`),
   so a failed look is logged once (`warning   no appearance for ...`); an animal without a race now takes the Greenlander RACE instead of a square.
 - The `race` is an ordinary RACE record (Beak Thing, Bonedog, Garru, Bull, Goat, Leviathan, Spider, Crab...), with
   the anatomy, blood, speeds and footprint of [character-stats.md "Races"](character-stats.md#races); the
@@ -156,6 +156,8 @@ moving an item out of its inventory clears it, and a loot take (or an item moved
   The update is lumpy in the original (8 characters a frame round robin for the logic tick, 6 for the full update with the accumulated time) and, while paused, one flagged character a frame still ages at 0.01 game-s a rendered frame (**Verified**, `FUN_140786a40`); Meitou steps every animal every tick and ages nothing while paused ([engine choices](../simulation.md#engine-choices-against-the-originals-frame-loop)).
 - So the stats multiplier (= age) keeps growing to 1.1, the size to lerp(1.1). Spawn ages come from the squad template ([factions 5.1](factions-squads-towns.md));
   ages above 1.1 do not grow.
+- **Observed** (original executable, `FUN_1405cdf00` and `FUN_14064f5c0` disassembly): growth changes the maximum's size multiplier without
+  adding flesh. The ordinary [self-healing tick](character-stats.md) fills the difference; Meitou's self-healing keeps up the same way. A code mod's raised part multiplier (Limb Toughness, `HealthPart.HpMultiplier`) grows with the size instead of being overwritten by it: overwritten, the medical tick healed only to the plain maximum and a growing animal showed a permanent wound of the mod's bonus (#2133, **Observed** with the port loaded on the reporter's save: a Golden Wolf teen's stomach and chest stuck 5 HP under the raised maximum, healing again after the change).
 - Saves: GAMESTATE_CHARACTER float `age` = slot 0x398 (`FUN_1406280a0`), read back through slot 0x388 (**Verified**: 159 828 vanilla platoon
   records all have it, people 1, animals 0.00002 .. 2.07). Loading an animal below 0.99 rebuilds its look (`FUN_140627b30`).
 - Age word (slot 0x3a0, `FUN_1408882b0`): below 0.4 "Pup", below 0.6 "Teen", up to 1.1 "Adult", above "Elder".
@@ -164,7 +166,7 @@ moving an item out of its inventory clears it, and a loot take (or an item moved
   `FUN_1405c8150`). Gameplay reads the live age (slot 0x398, `FUN_1405e2010` returns `+0x700`): the mouth-food update `FUN_1405dc650`, the dog-play scores
   `FUN_140599720` / `FUN_140599800` and the limb finder `FUN_1409993a0`.
 
-Meitou: `BodySystem.Age` grows `CharacterStats.Scale` (`CharacterCold.Age`, what gameplay reads) and resets the body's size each tick, `CharacterCold.ShownAge`
+Meitou: `BodySystem.Age` grows `CharacterStats.Scale` (`CharacterCold.Age`, what gameplay reads) and sets the body's size each tick (`MedicalState.SetAnimalBody`: a part's multiplier at the old size takes the new one, a mod's changed one is carried along by the size ratio), `CharacterCold.ShownAge`
 is `+0x6fc` (the drawn size only; it is not refreshed above 0.95, unlike the original), the save writes and reads `age`.
 Growth and the Meitou-only [`animalage` console command](ui-input.md#dev-console) share `BodySystem.SetAnimalAge`; explicit edits also refresh
 `ShownAge` immediately, including shrinking an animal and setting an adult or elder. Natural growth retains the step gate described above.

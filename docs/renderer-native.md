@@ -9,6 +9,10 @@ Feature algorithms: render-* docs/[index](README.md).
 GpuContext owns device/libraries/bindless/uploads/frame/globals. GpuFeatures.Require needs
 bindless descriptor indexing, multiDrawIndirect/drawIndirectFirstInstance. VulkanDevice requires
 Vulkan1.3/dynamic-rendering/synchronization2/timeline; check optional capabilities before use.
+Instance extensions: **Verified** (`VulkanInstanceExtensions`, `InstanceExtensionTests`): caller and surface requirements are checked against
+the loader and enabled validation layer, with missing names reported before instance creation. On macOS the portability extension and its
+flag are enabled together only when advertised. Vulkan [rejects unavailable requested extensions](https://docs.vulkan.org/refpages/latest/refpages/source/vkCreateInstance.html);
+the [portability opt-in](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_portability_enumeration.html) is a loader extension.
 FrameLoop: two default slots, pre-frame primary (uploads/culls/bakes) then draw primary, full
 barriers around pre-frame. Reuse/retire only after GPU completion. Updating uploads while
 recording affects the whole submitted frame; never overwrite a used DeviceBuffer range.
@@ -29,7 +33,9 @@ streamed) and device-local buffers of 1 MB or more prefer that heap's host-only 
 textures stay local, and resizable BAR is not used for uploads. **Observed** in #1805's save on Low, on an RTX 4090 Laptop with
 `MEITOU_FORCE_INTEGRATED=1` and `MEITOU_VRAM_BUDGET_MB` giving a 455 MB effective budget: the character editor used 433 MB locally with
 13 character textures, versus 889 MB and zero before.
-PipelineLibrary caches explicit descriptions and records late creation (LatePipelines). `Prepare` has no caller: the loading warm-up draws what makes them, with the reflection (water in view or not) and cloud passes forced on and the portraits requested though the interface is hidden; parts a view may not draw (the terrain resolve's, the see-through items', the build menu's icons) make theirs at the first frame ([bench](bench.md) "Play benchmark").
+PipelineLibrary caches explicit descriptions and records late creation (LatePipelines). Before it makes one it writes a `pipeline` line to
+log.txt (name, program, model, target formats, samples, vertex inputs, topology, blend and raster state; `compute` for a compute one): a driver
+that faults in the call ends the game with nothing thrown, so the last line names the pipeline (#2142). `Prepare` has no caller: the loading warm-up draws what makes them, with the reflection (water in view or not) and cloud passes forced on and the portraits requested though the interface is hidden; parts a view may not draw (the terrain resolve's, the see-through items', the build menu's icons) make theirs at the first frame ([bench](bench.md) "Play benchmark").
 CommandList records bindings/draw/dispatch/transfer/dynamic rendering, preserving host pass order.
 
 Lost device: submissions, fence waits, acquire and present go through `VulkanDevice.Check`, which writes `DeviceFault`'s report to the log once
@@ -52,9 +58,13 @@ device-local memory. A software renderer is a CPU device or one named llvmpipe, 
 Driver. Ranking by kind first matters: llvmpipe reports one device-local heap the size of system memory (**Verified** Mesa 25 llvmpipe in a
 16 GB container: CPU type, one 15.7 GB device-local heap), so memory alone would put it above an integrated GPU's shared heap. A device that
 fails a requirement (above) is skipped with its reason. A software renderer is still used when nothing else is (CI and cloud runs on llvmpipe).
-log.txt lists every device (`gpu       1: <name>, <kind>, <GB> (in use | skipped: <why>)`), why an asked-for card is not in use, and a
+log.txt names the device in use (`vulkan    <name>, driver <its name and info> (<version>), Vulkan <API version>`), lists
+every device (`gpu       1: <name>, <kind>, <GB> (in use | skipped: <why>)`), why an asked-for card is not in use, and a
 `warning` line on a software renderer; the game then shows the player a notice after every load and new game (`SoftwareRendererNotice`), and the
 launcher's preset detection names it and recommends Low. Metal (macOS) has one GPU and no such choice.
+The driver's version is `driverVersion` unpacked the vendor's way (`PackedVersion.Driver`): NVIDIA 10, 8, 8 and 6 bits, Intel on Windows 18 and
+14, else a Vulkan version. **Observed**: vulkan.gpuinfo.org's HD Graphics 620 report 50395 (plain unpacking 0.404.2140) gives Intel's
+101.2140, and an RTX 4070 on Linux gives 620.85.2.0 beside the driver's own "620.85.02".
 
 **Observed** (current `GpuAllocator`): streamed textures use separate fixed-size pools, rounded to
 64 KB, with approximately 16 MB blocks; allocations of at least 4 MB are dedicated. Empty blocks
@@ -117,6 +127,14 @@ Metal keeps `discard`.
   receiver plane (`cross(dFdx(world), dFdy(world))`) is taken after the `discard`; terrain, whose shaders have no `discard`, is clean.
   With FSR every edge kept its render-resolution steps; with TAA edges were smooth.
 - **Unknown**: whether that driver renders the demote build correctly (no AMD hardware to test on), and why FSR did not accumulate there.
+
+### Unculled draws
+
+`CommandList.SetRaster` sets back-face culling just before it sets "no culling". **Observed** (#2094, Radeon RX 7600, AMD driver 26.8.1,
+two diagnostic builds reading targets back): with `vkCmdSetCullMode(NONE)` alone that driver went on culling back faces on some frames. The
+interior mask's unculled draw lost its eye-facing faces every other frame, and the interface layer stayed empty for frames in which about 80
+draws went into it (up to 359 of 599 frames in 10 seconds); with the culling set first, 0 empty frames in every 10 seconds measured, in the
+same run. Culled draws were never affected.
 
 ### Vertex bindings
 

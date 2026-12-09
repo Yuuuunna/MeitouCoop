@@ -61,7 +61,20 @@ sealed partial class PlayerInterface
     internal bool SettingsOpen;
 
     /// <summary>
+    /// The game HUD is hidden while the Settings window is docked on the Graphics tab so the live world shows unobstructed.
+    /// </summary>
+    internal bool HideHudForSettings;
+
+    /// <summary>
     /// Closes the settings panel (the original's options panel) for Esc's close-all; set by the panel when it opens.
+    /// </summary>
+    /// <summary>
+    /// Opens the settings menu (set by <see cref="Host.SettingsLink"/>; used by Escape in Meitou mode).
+    /// </summary>
+    internal Action? OpenOptions;
+
+    /// <summary>
+    /// Closes the settings menu when Esc runs close-all.
     /// </summary>
     internal Action? CloseOptions;
     /// <summary>
@@ -112,7 +125,20 @@ sealed partial class PlayerInterface
     /// <summary>
     /// The share of the screen under fully opaque controls in the last drawn UI frame (<see cref="UiPainter.OpaqueCoverage"/>); 0 without a painter.
     /// </summary>
-    public float OpaqueUiCoverage => UiPainter?.OpaqueCoverage ?? 0;
+    /// <summary>
+    /// The native GPU Meitou HUD composer (<see cref="UiMode.Meitou"/>); null until <see cref="CreateUiPainter"/> runs.
+    /// </summary>
+    internal Ui.Hud.HudComposer? HudComposer { get; private set; }
+
+    /// <summary>
+    /// Whether the native GPU Meitou HUD is active in place of the MyGUI HUD layout.
+    /// </summary>
+    internal bool NativeMeitouHud => UiMode == UiMode.Meitou && HudComposer is not null;
+
+    /// <summary>
+    /// The fraction of the viewport covered by opaque UI plates and widgets.
+    /// </summary>
+    public float OpaqueUiCoverage => Math.Clamp((UiPainter?.OpaqueCoverage ?? 0f) + (NativeMeitouHud ? HudComposer!.OpaqueCoverage : 0f), 0f, 1f);
 
     /// <summary>
     /// The controls this frame, arranged (<see cref="ArrangeUi"/>).
@@ -198,6 +224,7 @@ sealed partial class PlayerInterface
             ClipboardReader = () => ClipboardRead?.Invoke(),
             ClipboardWriter = text => ClipboardWrite?.Invoke(text),
             CaretAt = p => UiPainter?.EditCaretAt(p),
+            CaretAtBox = (p, within, preferFocused) => UiPainter?.EditCaretAt(p, within, preferFocused),
         };
         foreach (var (id, file, modal) in FaithfulScreenFiles)
         {
@@ -263,6 +290,8 @@ sealed partial class PlayerInterface
     public void CreateUiPainter(DebugOverlay overlay, Func<string, string?> resolve)
     {
         UiPainter = new(overlay, UiResources, resolve) { Mode = UiMode, FontSizeSetting = _fontSize, InterfaceScale = _interfaceScale };
+        HudComposer?.Dispose();
+        HudComposer = new(overlay.Gpu, UiResources, resolve, UiAtlas());
         CharacterEditor.FindAsset = resolve;
 
         // The screens' pictures are read ahead (the overview's map is 43 MB), so that opening a screen only uploads them.
@@ -278,6 +307,8 @@ sealed partial class PlayerInterface
         DisposeOnline();
         UiPainter?.Dispose();
         UiPainter = null;
+        HudComposer?.Dispose();
+        HudComposer = null;
         _uiRegistration?.Dispose();
         _uiRegistration = null;
         ShownText.Remove(_uiHost);
@@ -340,6 +371,11 @@ sealed partial class PlayerInterface
     internal string ShownName(CharacterSnapshot c, ShownPlace place) => ShownName("character", c.RecordId, c.Name, c.LastingId.Value, place);
 
     /// <summary>
+    /// Squad <paramref name="squad"/>'s name as shown (<see cref="ShownName(string, string, string)"/>, with its template id).
+    /// </summary>
+    internal string ShownName(SquadView squad) => ShownName("squad", squad.TemplateId, squad.Name);
+
+    /// <summary>
     /// <paramref name="lead"/>'s name as shown at <paramref name="place"/> (<see cref="ShownName(CharacterSnapshot, ShownPlace)"/>); null when
     /// there is no character.
     /// </summary>
@@ -350,7 +386,7 @@ sealed partial class PlayerInterface
     /// (<see cref="ShownItemName"/>); null when there is none.
     /// </summary>
     internal string? ShownBackpackName(CharacterSnapshot? lead) =>
-        lead?.ItemGrid?.Items.FirstOrDefault(i => i.Section == "backpack_attach") is { } bag ? ShownItemName(bag.Record, bag.Name, bag.ModTag) : null;
+        lead?.ItemGrid?.Items.FirstOrDefault(i => i.Section == "backpack_attach") is { } bag ? ShownItemName(bag.Record, bag.Name, bag.Tags) : null;
 
     /// <summary>
     /// Faction <paramref name="faction"/>'s name (<see cref="FactionName"/>: the player's as renamed, else the data's) as shown, with its record;
@@ -409,8 +445,9 @@ sealed partial class PlayerInterface
     {
         if (!_uiHost.ItemTips.Any) return [];
 
-        var item = new UiItemTooltipContext(t.Record, t.Name, t.ModTag, t.Quantity, t.Level, t.Quality)
+        var item = new UiItemTooltipContext(t.Record, t.Name, Meitou.Content.ItemTags.Shared(t.Tags), t.Quantity, t.Level, t.Quality)
         {
+            Tags = t.Tags,
             Owner = t.Owner,
             Index = t.Owner is null ? -1 : t.Index,
             First = first,
@@ -460,6 +497,13 @@ sealed partial class PlayerInterface
     /// Whether the bounty panel shows for <paramref name="character"/>: what the game shows it for, or a status a code mod gives it.
     /// </summary>
     internal bool ShowsStatusPanel(CharacterSnapshot character) => TooltipRuntime.ShowsBountyPanel(character) || ModOwnStatus(character) is not null;
+
+    /// <summary>
+    /// Whether the HUD's bounty panel shows this frame: only while no building is focused (the panels then speak for the building, which has no
+    /// status) and <paramref name="lead"/> has a status (<see cref="ShowsStatusPanel"/>).
+    /// </summary>
+    internal bool ShowsBountyPanel(CharacterSnapshot? lead) =>
+        lead is not null && BuildingSelection.BuildingFocus() is null && ShowsStatusPanel(lead);
 
     /// <summary>
     /// Whether any UI extension adds buttons beside the jobs list.
@@ -601,19 +645,10 @@ sealed partial class PlayerInterface
         _uiHost.MapMarkers(context, knownGroup, imageProblem);
 
     /// <summary>
-    /// The rows the interface extensions add to <paramref name="target"/>'s right-click menu (<see cref="UiHost.CharacterMenuVerbs"/>); none
-    /// without such an extension.
+    /// The rows the interface extensions add to <paramref name="target"/>'s right-click menu (<see cref="ModTargetVerbs"/> with the character as
+    /// the target); none without such an extension or a selection.
     /// </summary>
-    internal IEnumerable<(string Caption, Action Give)> ModMenuVerbs(CharacterSnapshot target)
-    {
-        var targetRows = ModTargetVerbs(UiMenuTarget.Of(target));
-        if (!_uiHost.HasMenuVerbs) return targetRows;
-
-        var context = new UiMenuContext(target, SelectedIds(), Mouse, () => SlowModifier, () => Session.CommandTick, Say);
-        return _uiHost.CharacterMenuVerbs(context)
-            .Select(v => ContextMenuWindow.Inked(ContextMenuWindow.Available(v.Caption, v.Choose, !v.Unavailable), v.Colour))
-            .Concat(targetRows);
-    }
+    internal IEnumerable<(string Caption, Action Give)> ModMenuVerbs(CharacterSnapshot target) => ModTargetVerbs(UiMenuTarget.Of(target));
 
     /// <summary>
     /// The rows the interface extensions add to the right-click menu of <paramref name="target"/> (<see cref="UiHost.MenuVerbs"/>); none without
@@ -625,8 +660,14 @@ sealed partial class PlayerInterface
         if (!_uiHost.HasTargetMenuVerbs || SelectedIds() is not { Count: > 0 } selected) return [];
 
         var context = new UiMenuTargetContext(target, selected, Mouse, () => SlowModifier, () => Session.CommandTick, Say);
-        return [.. _uiHost.MenuVerbs(context).Select(v => ContextMenuWindow.Inked((v.Caption, v.Choose), v.Colour))];
+        return [.. _uiHost.MenuVerbs(context).Select(ModRow)];
     }
+
+    /// <summary>
+    /// A mod's menu row as the menu shows it: greyed while <see cref="UiMenuVerb.Unavailable"/> (as the Interface setting says), in its colour.
+    /// </summary>
+    (string Caption, Action Give) ModRow(UiMenuVerb v) =>
+        ContextMenuWindow.Inked(ContextMenuWindow.Available(v.Caption, v.Choose, !v.Unavailable), v.Colour);
 
     /// <summary>
     /// The interface extensions' changes to one row of a right-click menu as it is built (<see cref="UiHost.MenuRowOverride"/>); null without
@@ -810,8 +851,9 @@ sealed partial class PlayerInterface
         b.Actions["BuildButton"] = "meitou:build";
         if (Build.Active) foreach (string name in BuildMode.BuildHiddenHud) b.Hidden.Add(name);
 
-        // A bounty, a status line (Slave, Leader, Committing Crime!...), the kidnap victim flag or a code mod's status shows the bounty panel.
-        if (lead is null || !ShowsStatusPanel(lead)) b.Hidden.Add("BountyPanel");
+        // A bounty, a status line (Slave, Leader, Committing Crime!...), the kidnap victim flag or a code mod's status shows the bounty panel;
+        // a focused building hides it (MainBarGUI's check needs a character as the focus, docs/game/ui-screens.md "Information panel").
+        if (!ShowsBountyPanel(lead)) b.Hidden.Add("BountyPanel");
 
         // The information panel starts collapsed (as the original's, docs/game/ui-screens.md section 4): the extending part (name, state lines,
         // extended stats) slid down
@@ -840,7 +882,7 @@ sealed partial class PlayerInterface
     /// <summary>
     /// The information panel's ^ button: extends or collapses it and reports the new state.
     /// </summary>
-    void ToggleInfoPanel()
+    internal void ToggleInfoPanel()
     {
         var anchor = OwnWindowAnchor();
         InfoExpanded = !InfoExpanded;
@@ -876,6 +918,7 @@ sealed partial class PlayerInterface
     /// </summary>
     internal Vector2? OwnWindowAnchor()
     {
+        if (NativeMeitouHud && HudComposer!.OwnWindowAnchor(Height) is { } nativeAnchor) return nativeAnchor;
         bool collapsed = !(FixBuildingWindowClear && InfoExpanded);
         return ExtendingPanel(collapsed) is { } panel ? new(panel.X, panel.Y - 0.01f * Height) : null;
     }
@@ -980,6 +1023,31 @@ sealed partial class PlayerInterface
     /// The frame's floaters and speech bubbles while they are gathered (<see cref="AddUnderLayers"/>); empty between frames.
     /// </summary>
     readonly List<UiControl> _dialogLayer = [];
+    /// <summary>
+    /// The last arranged name tags, labels, task bars, floaters and speech bubbles while the native Meitou HUD is on: it draws in a pass of its own, so
+    /// they are painted before it (<see cref="DrawGameUi"/>) instead of leading the controls; empty otherwise.
+    /// </summary>
+    readonly List<UiControl> _underHudLayer = [];
+    /// <summary>
+    /// Index in <see cref="_uiBase"/> where modal <see cref="FaithfulScreens"/> start (-1 when none are shown), so <see cref="DrawGameUi"/> paints
+    /// them above <see cref="HudComposer.DrawOverlayLayer"/>.
+    /// </summary>
+    int _modalControlsStart = -1;
+
+    /// <summary>
+    /// Index in <see cref="_uiBase"/> where the <c>"message"</c> confirmation box starts (-1 when none is shown), so <see cref="DrawGameUi"/>
+    /// paints it above <see cref="HudComposer.DrawFrontendLayer"/>.
+    /// </summary>
+    int _messageControlsStart = -1;
+
+    /// <summary>
+    /// True while a native Meitou frontend modal dialog (<c>new-game</c>, <c>load</c>, <c>import</c>, or <c>save</c>) is open and not covered by a
+    /// message box.
+    /// </summary>
+    internal bool NativeFrontendDialogActive => NativeMeitouHud
+        && (FaithfulScreens.IsOpen("new-game") || FaithfulScreens.IsOpen("load")
+            || FaithfulScreens.IsOpen("import") || FaithfulScreens.IsOpen("save"))
+        && !FaithfulScreens.IsOpen("message");
 
     /// <summary>
     /// What a base was arranged from: when it changes, the base is arranged again.
@@ -988,20 +1056,26 @@ sealed partial class PlayerInterface
         int Input, int Town, int? Tutorial, double Speed, bool Paused, bool Hud, bool Ctrl, bool Alt, bool ShotWithoutMenus);
 
     /// <summary>
+    /// Whether the pointer lay over a <see cref="UiOverlayLayer.Popup"/> mod overlay control in the last <see cref="ArrangeUi"/> frame.
+    /// </summary>
+    internal bool PointerOverPopupOverlay { get; private set; }
+
+    /// <summary>
     /// Arranges this frame's controls: the base (reused while nothing it is made from changed), then what moves every frame on top.
     /// </summary>
     internal IReadOnlyList<UiControl> ArrangeUi()
     {
         PollSessionMessages();
         SyncScreens();
-        // The conversation panel covers the HUD bar (engine reading of its layout).
-        bool hud = !TitleOpen && !CharacterEditor.EditorOpen && !DialogueWindow.ConversationShown;
+        // The conversation panel covers the HUD bar (engine reading of its layout); Graphics settings also hides the HUD for live preview.
+        bool hud = !TitleOpen && !CharacterEditor.EditorOpen && !DialogueWindow.ConversationShown && !HideHudForSettings;
         TownPanel.SyncTownPanel(hud);
         if (!TitleOpen) TitleMenu.ReleaseTitleLogo();
         var controls = ArrangedBase(hud);
         AddFrameControls(controls, hud);
         var top = MyGuiPresentation.HitTest(controls, Mouse.X, Mouse.Y);
-        PointerPanel.PointerOverUi = FaithfulScreens.Contains(Mouse) || top is not null;
+        PointerOverPopupOverlay = _uiHost.HasOverlayNodes && top is not null && UiHost.LayerOf(top) == UiOverlayLayer.Popup;
+        PointerPanel.PointerOverMyGui = FaithfulScreens.Contains(Mouse) || top is not null;
         PointerPanel.PointerOverButton = top is { Enabled: true } && (top.Type == "Button" || top.Action.Length > 0);
         _uiHost.Hover(top, Mouse);
         TooltipRuntime.AddHoverLabel(controls);
@@ -1020,6 +1094,7 @@ sealed partial class PlayerInterface
         Production.ShareShownMachines();
         TradeWindows.SyncLootScreen();
         InventoryWindows.SyncPinnedInventories();
+        ModWindowSlots.Sync();
         TradeWindows.SyncInventoryLayouts();
         InventoryWindows.SyncLimbsScreen();
         DialogueWindow.SyncDialogueScreen();
@@ -1036,8 +1111,11 @@ sealed partial class PlayerInterface
     /// </summary>
     List<UiControl> ArrangeBase(bool hud)
     {
-        var b = BindUi();
-        var controls = hud ? ArrangeHud(b) : [];
+        bool faithfulHud = hud && !NativeMeitouHud;
+        var b = faithfulHud ? BindUi() : new UiBindings();
+        var controls = faithfulHud ? ArrangeHud(b) : [];
+        if (hud && NativeMeitouHud && (Session.IsPaused || Session is Host.WorldSession { Simulation.LoadingHold: true }))
+            AddVanillaPausedPanel(controls);
         UiRect FaithfulSlot(string name) => FindControl(controls, name)?.Bounds ?? default;
         var slots = new Dictionary<string, UiRect>
         {
@@ -1051,14 +1129,14 @@ sealed partial class PlayerInterface
         controls.InsertRange(0, layers[UiOverlayLayer.Back]);
         controls.AddRange(layers[UiOverlayLayer.Hud]);
         PortraitBar.SquadBarRow = 0;
-        if (FindControl(controls, "SquadPanel") is { } squadPanel)
+        if (faithfulHud && FindControl(controls, "SquadPanel") is { } squadPanel)
             PortraitBar.AddSquadPortraits(controls, squadPanel.Bounds);
-        SquadTabAlerts.AddTabImages(controls);
-        HudPanels.AddHudText(controls);
-        if (hud) OrdersPanel.AddJobScrollBar(controls);
-        OrdersPanel.AddJobRowParts(controls);
-        if (hud) OrdersPanel.ModButtons.AddContent(controls);
-        if (hud) AddModScreenControls(UiScreens.Hud, controls);
+        if (faithfulHud) SquadTabAlerts.AddTabImages(controls);
+        if (faithfulHud) HudPanels.AddHudText(controls);
+        if (faithfulHud) OrdersPanel.AddJobScrollBar(controls);
+        if (faithfulHud) OrdersPanel.AddJobRowParts(controls);
+        if (faithfulHud) OrdersPanel.ModButtons.AddContent(controls);
+        if (faithfulHud) AddModScreenControls(UiScreens.Hud, controls);
         if (hud) TutorialWindow.AddTutorialPanel(controls);
         AddScreens(controls);
         controls.AddRange(layers[UiOverlayLayer.Popup]);
@@ -1071,14 +1149,38 @@ sealed partial class PlayerInterface
     }
 
     /// <summary>
+    /// Adds the vanilla <c>PausedPanel</c> (<c>Kenshi_FloatingPanelSkin</c> + <c>Kenshi_UI_Messages</c> "PAUSED" label)
+    /// when the native Meitou HUD is active and the simulation is paused.
+    /// </summary>
+    void AddVanillaPausedPanel(List<UiControl> controls)
+    {
+        var bounds = new UiRect(Width * 0.403646f, Height * 0.00462963f, Width * 0.192708f, Height * 0.101852f);
+        controls.Add(new("PausedPanel", "Widget", bounds, "", "", "Kenshi_FloatingPanelSkin", true,
+            new Dictionary<string, string>(), Vector4.Zero, Pickable: false));
+        controls.Add(new("lbPaused", "TextBox", bounds, Loc.Tr("PAUSED"), "", "Kenshi_TextBoxEmptySkin", true,
+            new Dictionary<string, string>
+            {
+                ["FontName"] = "Kenshi_UI_Messages",
+                ["TextColour"] = "0.871345 0.845139 0.810198",
+                ["TextAlign"] = "Center",
+            },
+            Vector4.Zero, Pickable: false));
+    }
+
+    /// <summary>
     /// The open screens over <paramref name="controls"/>.
     /// </summary>
     void AddScreens(List<UiControl> controls)
     {
         FaithfulScreens.WindowScale = InterfaceScale;
+        FaithfulScreens.SkipScreen = NativeMeitouHud ? static id => id is "stats" or "build" or "new-game" or "load" or "import" or "save" : null;
+        _modalControlsStart = -1;
+        _messageControlsStart = -1;
         foreach (var screen in FaithfulScreens.Arrange(Width, Height, ScreenRouter.BindFaithfulScreen, ScreenRouter.AddFaithfulContent))
         {
             if (FeedbackPanel.ShotWithoutMenus && FeedbackPanel.FeedbackShotHides.Contains(screen.Id)) continue;
+            if (_modalControlsStart < 0 && FaithfulScreens.IsModal(screen.Id)) _modalControlsStart = controls.Count;
+            if (_messageControlsStart < 0 && screen.Id == "message") _messageControlsStart = controls.Count;
             if (screen.Id == "editor") controls.AddRange(CharacterEditor.EditorBackdrop());
             controls.AddRange(screen.Controls.Where(c => !MeitouMainMenu ||
                 !c.Properties.TryGetValue("ImageResource", out var resource) || resource != "Kenshi_TitleScreen"));
@@ -1111,10 +1213,11 @@ sealed partial class PlayerInterface
     void AddFrameControls(List<UiControl> controls, bool hud)
     {
         if (hud) TutorialWindow.AddTutorialHighlight(controls);
-        MessageRoller.AddNotice(controls);
+        if (!NativeMeitouHud) MessageRoller.AddNotice(controls);
         InventoryWindows.AddInventoryDrag(controls);
         ItemsWindow.AddDrag(controls);
         OrdersPanel.AddJobDrag(controls);
+        Production.AddQueueDrag(controls);
 
         AddUnderLayers(controls);
 
@@ -1129,7 +1232,8 @@ sealed partial class PlayerInterface
 
     /// <summary>
     /// Puts the name tags, ground item labels and task bars, then the floaters and speech bubbles, under <paramref name="controls"/> (gathered in
-    /// lists kept across frames, inserted with one move).
+    /// lists kept across frames, inserted with one move). With the native Meitou HUD, whose docks are painted before the controls, they are kept
+    /// in <see cref="_underHudLayer"/> for <see cref="DrawGameUi"/> to paint before the docks.
     /// </summary>
     void AddUnderLayers(List<UiControl> controls)
     {
@@ -1142,7 +1246,9 @@ sealed partial class PlayerInterface
         SpeechBubbles.AddSpeech(_dialogLayer);
 
         _nameTagLayer.AddRange(_dialogLayer);
-        controls.InsertRange(0, _nameTagLayer);
+        _underHudLayer.Clear();
+        if (NativeMeitouHud) _underHudLayer.AddRange(_nameTagLayer);
+        else controls.InsertRange(0, _nameTagLayer);
         _nameTagLayer.Clear();
         _dialogLayer.Clear();
     }
@@ -1218,23 +1324,112 @@ sealed partial class PlayerInterface
     long _lastMemberClickAt;
 
     /// <summary>
+    /// The interface control a left press went down on that acts on the release over it (a click, as the original's buttons:
+    /// docs/formats/mygui.md "Clicks"): its name, action and argument, and where the press was; null: none.
+    /// </summary>
+    (string Name, string Action, string Argument, Vector2 Start)? _hudPress;
+
+    /// <summary>
     /// Whether a point is over the interface: an open screen or an arranged control.
     /// </summary>
     public bool ContainsUi(Vector2 p)
     {
         if (!UiVisible) return false;
+        if (NativeMeitouHud && HudComposer!.Contains(p)) return true;
         var controls = ArrangeUi();
         return FaithfulScreens.Contains(p) || MyGuiPresentation.HitTest(controls, p.X, p.Y) is not null;
     }
 
     /// <summary>
-    /// A button press on the interface: to the first that takes it (the inventory, the map, the squad windows, the screens, the HUD's controls);
-    /// false when none did.
+    /// The topmost <see cref="UiOverlayLayer.Popup"/> mod overlay control at <paramref name="p"/> in <paramref name="controls"/>, or null.
+    /// Popup overlays draw over <see cref="FaithfulScreens"/> and the native Meitou HUD, so their input is tested before either.
+    /// </summary>
+    UiControl? PopupOverlayAt(IReadOnlyList<UiControl> controls, Vector2 p) =>
+        _uiHost.HasOverlayNodes && MyGuiPresentation.HitTest(controls, p.X, p.Y) is { } c && UiHost.LayerOf(c) == UiOverlayLayer.Popup ? c : null;
+
+    /// <summary>
+    /// Whether <paramref name="p"/> lies over a <see cref="UiOverlayLayer.Popup"/> mod overlay control.
+    /// </summary>
+    internal bool OverPopupOverlay(Vector2 p) => UiVisible && PopupOverlayAt(ArrangeUi(), p) is not null;
+
+    /// <summary>
+    /// Whether the native Meitou HUD composer may take pointer or wheel input at <paramref name="p"/>: always over an active native frontend modal
+    /// dialog or floating overlay layer, otherwise only when neither a faithful screen nor a popup mod overlay covers <paramref name="p"/>.
+    /// </summary>
+    internal bool HudComposerTakesPointer(Vector2 p, bool overPopup) =>
+        NativeFrontendDialogActive || !ModalOpen && (HudComposer!.ContainsOverlay(p) || !FaithfulScreens.Contains(p) && !overPopup);
+
+    /// <summary>
+    /// A left press on interface control <paramref name="c"/>: an overlay edit box takes it, else any focused edit box is blurred. A squad portrait
+    /// (selected on the press, docs/game/ui-input.md "Squad bar portraits") and a mod node held for the release or drags get the press at once;
+    /// any other control waits for the release over it (<see cref="ClickHudControl"/>).
+    /// </summary>
+    void PressHudControl(UiControl c, Vector2 p)
+    {
+        if (FaithfulScreens.PressOverlayEdit(c, p)) return;
+
+        FaithfulScreens.Blur();
+        if (c.Action == "member" || _uiHost.ActsOnPress(c))
+            _uiHost.Press(c, p);
+        else
+            _hudPress = (c.Name, c.Action, c.Argument, p);
+    }
+
+    /// <summary>
+    /// The left button's release at <paramref name="p"/>: the control pressed acts when the release is over it (moved off, nothing happens).
+    /// </summary>
+    void ClickHudControl(Vector2 p)
+    {
+        if (_hudPress is not { } pressed) return;
+
+        _hudPress = null;
+        if (!UiVisible || MyGuiPresentation.HitTest(ArrangeUi(), p.X, p.Y) is not { } c) return;
+        if (c.Name != pressed.Name || c.Action != pressed.Action || c.Argument != pressed.Argument) return;
+
+        if (SquadWindows.SquadTabClick(c)) return;
+        if (c.Action.StartsWith("faithful:", StringComparison.Ordinal))
+        {
+            ToggleOverviewTab(c);
+            return;
+        }
+
+        _uiHost.Click(c, pressed.Start, p);
+    }
+
+    /// <summary>
+    /// An overview shortcut button (research, squads, or the overview's first tab): opens the overview on its tab; a click on the open tab's button
+    /// closes it.
+    /// </summary>
+    void ToggleOverviewTab(UiControl c)
+    {
+        int tab = c.Name == "ShortcutTechButton" ? 2 : c.Name == "ShortcutSquadButton" ? 4 : 0;
+        if (FaithfulScreens.IsOpen("overview") && FaithfulScreens.GetTab("overview", "TabsMain") == tab)
+        {
+            FaithfulScreens.Close("overview");
+        }
+        else
+        {
+            FaithfulScreens.Open("overview");
+            FaithfulScreens.SetTab("overview", "TabsMain", tab);
+        }
+
+        UpdateMenuPause();
+    }
+
+    /// <summary>
+    /// A button press on the interface: to the first that takes it (popup mod overlays, then the inventory, the map, the squad windows, the screens,
+    /// and the HUD's controls); false when none did.
     /// </summary>
     bool UiMouseDown(Vector2 p)
     {
         if (!UiVisible) return false;
         var controls = ArrangeUi();
+        if (PopupOverlayAt(controls, p) is { } popup)
+        {
+            PressHudControl(popup, p);
+            return true;
+        }
+
         if (Session.IsRemote && PartyPanel.Click(MyGuiPresentation.HitTest(controls, p.X, p.Y))) return true;
         if (ModScreenPointerDown(p, MouseButton.Left)) return true;
         if (InventoryWindows.InventoryPointerDown(p)) return true;
@@ -1242,7 +1437,7 @@ sealed partial class PlayerInterface
         if (ItemsWindow.PointerDown(p)) return true;
         if (WorldMap.MapPointerDown(p, MouseButton.Left)) return true;
         if (SquadWindows.SquadPointerDown(p)) return true;
-        if (FaithfulScreens.PointerDown(p, Production.ResearchPointerDown))
+        if (FaithfulScreens.PointerDown(p, Production.QueuePointerDown))
         {
             UpdateMenuPause();
             return true;
@@ -1273,8 +1468,7 @@ sealed partial class PlayerInterface
             else ScrollBars.HudScrollAction(key, c.Action);
             return true;
         }
-        if (FaithfulScreens.PressOverlayEdit(c, p)) return true;
-        _uiHost.Press(c, p);
+        PressHudControl(c, p);
         return true;
     }
 
@@ -1286,12 +1480,13 @@ sealed partial class PlayerInterface
         _uiHost.HasScreenControls && FaithfulScreens.HitTest(p) is { } hit && _uiHost.PressScreen(hit.Screen, hit.Control.Name, p, button);
 
     /// <summary>
-    /// A press of another button than the left on an extension's node asking for it (<see cref="UiPointerEvents.Buttons"/>): in a faithful
-    /// screen, else on the overlay. False when none takes it, so the game handles the press.
+    /// A press of another button than the left on an extension's node asking for it (<see cref="UiPointerEvents.Buttons"/>): on a popup overlay,
+    /// then in a faithful screen, else on the HUD overlay. False when none takes it, so the game handles the press.
     /// </summary>
     bool ModButtonDown(MouseButton button, Vector2 p)
     {
         if (!UiVisible) return false;
+        if (_uiHost.HasOverlayNodes && PopupOverlayAt(ArrangeUi(), p) is { } popup) return _uiHost.ButtonPress(popup, p, button);
         if (FaithfulScreens.HitTest(p) is not null) return ModScreenPointerDown(p, button);
 
         return _uiHost.HasOverlayNodes && MyGuiPresentation.HitTest(ArrangeUi(), p.X, p.Y) is { } c && _uiHost.ButtonPress(c, p, button);
@@ -1318,7 +1513,7 @@ sealed partial class PlayerInterface
     /// shows it: the lead's pinned window closes too (the original's toggle finds the window in its per-character table and closes it,
     /// <c>FUN_1406e6f10</c>, Verified by decompile), and a closed one opens as one window, never a second beside the pinned one.
     /// </summary>
-    void ToggleWindow(string action)
+    internal void ToggleWindow(string action)
     {
         // toggle_inventory does nothing, opening or closing, without a living lead of the player's (FUN_140724980); the selection holds only
         // player characters.
@@ -1371,6 +1566,7 @@ sealed partial class PlayerInterface
         else if (action == "rescue") Say(new Simulation.Carrying.RescueJobCommand(SelectedIds(), SlowModifier) { Tick = Session.CommandTick });
         else if (action == "prospect") Prospecting.ProspectAction();
         else if (action == BuildingModButtons.Action) BuildingSelection.ModButtons.Press(argument);
+        else if (action == BuildingModButtons.BarAction) BuildingSelection.ModButtons.PressBar(argument);
         else if (action == CharacterModLines.Action) HudPanels.ModLines.Press(argument);
         else if (action == JobModButtons.Action) OrdersPanel.ModButtons.Press(argument);
         else if (action.StartsWith("building-", StringComparison.Ordinal) || action.StartsWith("machine-", StringComparison.Ordinal))
@@ -1390,7 +1586,8 @@ sealed partial class PlayerInterface
     /// Whether the interface takes the pointer: a screen or drag that captures it, or an item lifted.
     /// </summary>
     public bool UiCapturesPointer => UiVisible && (FaithfulScreens.CapturesPointer || WorldMap.MapDrag is not null
-        || InventoryWindows.LiftPress is not null || ScrollBars.ScrollDrag is not null || Production.ResearchCapturesPointer || _uiHost.CapturesPointer);
+        || InventoryWindows.LiftPress is not null || ScrollBars.ScrollDrag is not null || Production.QueueCapturesPointer
+        || _uiHost.CapturesPointer || (NativeMeitouHud && HudComposer!.CapturesPointer));
 
     /// <summary>
     /// A modal screen (the Esc menu, a message box) is up: the pointer is the interface's, even in the free camera.
@@ -1467,16 +1664,39 @@ sealed partial class PlayerInterface
     internal ResourceLoadBar? LoadBar { get; set; }
 
     /// <summary>
-    /// Draws the interface: the camera grid, the arranged controls and the Faithful background-loading bar.
+    /// Draws the interface: the camera grid, with the native Meitou HUD the name tags and the like under its docks, the arranged controls and the
+    /// Faithful background-loading bar.
     /// </summary>
     void DrawGameUi(DebugOverlay overlay, int width, int height, DebugOverlay.OverlayPass? pass = null)
     {
         IReadOnlyList<UiControl> controls = ArrangeUi();
         if (_cameraGrid) DrawCameraGrid(overlay, width, height);
+
+        // The same text size as the main call below: the painter's recordings are kept only while it stays the same.
+        float minimumTextPixels = TitleOpen ? 0 : StandardPixels;
+        if (_underHudLayer.Count > 0)
+            UiPainter?.Draw(_underHudLayer, width, height, Mouse, SpeedButtonAction, minimumTextPixels, pass);
+        if (NativeMeitouHud) HudComposer!.DrawHudLayer(this, overlay.Target, width, height);
         if (UiMode == UiMode.Faithful && LoadBar is { Visible: true } bar)
             controls = [.. controls, .. bar.Controls(UiResources, width, height)];
-        UiPainter?.Draw(controls, width, height, Mouse, SpeedButtonAction,
-            minimumTextPixels: TitleOpen ? 0 : StandardPixels, pass: pass);
+        if (NativeMeitouHud)
+        {
+            int modalStart = _modalControlsStart >= 0 ? Math.Min(_modalControlsStart, controls.Count) : controls.Count;
+            int messageStart = _messageControlsStart >= 0 ? Math.Min(_messageControlsStart, controls.Count) : controls.Count;
+            if (modalStart > 0)
+                UiPainter?.Draw([.. controls.Take(modalStart)], width, height, Mouse, SpeedButtonAction, minimumTextPixels, pass);
+            HudComposer!.DrawOverlayLayer(this, overlay.Target, width, height);
+            if (messageStart > modalStart)
+                UiPainter?.Draw([.. controls.Skip(modalStart).Take(messageStart - modalStart)], width, height, Mouse, SpeedButtonAction, minimumTextPixels, pass);
+            HudComposer!.DrawFrontendLayer(this, overlay.Target, width, height);
+            if (messageStart < controls.Count)
+                UiPainter?.Draw([.. controls.Skip(messageStart)], width, height, Mouse, SpeedButtonAction, minimumTextPixels, pass);
+            HudComposer!.EndFrame();
+        }
+        else
+        {
+            UiPainter?.Draw(controls, width, height, Mouse, SpeedButtonAction, minimumTextPixels, pass);
+        }
     }
 
     /// <summary>
@@ -1608,8 +1828,11 @@ sealed partial class PlayerInterface
         }
         if (panel is not ("inventory" or "stats" or "limbs"))
             throw new ArgumentException("Unknown UI panel.", nameof(panel));
-        var control = ArrangeUi().First(c => c.Action == $"meitou:{(panel == "limbs" ? "inventory" : panel)}");
-        _uiHost.Dispatch(control);
+        string target = panel == "limbs" ? "inventory" : panel;
+        if (ArrangeUi().FirstOrDefault(c => c.Action == $"meitou:{target}") is { } control)
+            _uiHost.Dispatch(control);
+        else
+            ExecuteUiAction(target, "");
         if (panel == "limbs")
         {
             InventoryWindows.LimbsOwner = InventoryWindows.InventoryOwner()?.Id ?? CharacterId.None;
@@ -1640,6 +1863,8 @@ sealed partial class PlayerInterface
         if (key == Key.Escape) TalkRequests.Cancel();
         UiInput++;
         if (!UiVisible) return false;
+        if (NativeMeitouHud && (!ModalOpen || NativeFrontendDialogActive) && HudComposer!.KeyDown(key, ctrl, shift)) return true;
+        if (!ModalOpen && !UiEditing && Build.BuildShortcutKey(key, ctrl, shift)) return true;
         if (ModKeyInput(key, ctrl, shift)) return true;
         if (key == Key.Escape && (InventoryWindows.CancelInventoryDrag() || ItemsWindow.CancelDrag())) return true;
 
@@ -1649,6 +1874,7 @@ sealed partial class PlayerInterface
             _cameraGrid = !_cameraGrid;
             return true;
         }
+        if (key == Key.Escape && Build.CancelPlaceDrag()) return true;
         if (key == Key.Escape && Build.Search.Escape()) return true;
         if (key == Key.Escape && LevelEditorPanel.LevelEscape()) return true;
         if (key == Key.Escape) return EscapeKey();
@@ -1693,7 +1919,8 @@ sealed partial class PlayerInterface
         // The editor stays under the game menu (the original's Esc in the editor; it has no cancel: CONFIRM closes it).
         if (CharacterEditor.EditorOpen && FaithfulScreens.OpenScreens[^1] == "editor")
         {
-            FaithfulScreens.Open("menu");
+            if (UiMode == UiMode.Meitou && OpenOptions is not null) OpenOptions();
+            else FaithfulScreens.Open("menu");
             UpdateMenuPause();
             return true;
         }
@@ -1705,7 +1932,8 @@ sealed partial class PlayerInterface
         }
         else if (!FaithfulScreens.Escape())
         {
-            FaithfulScreens.Open("menu");
+            if (UiMode == UiMode.Meitou && OpenOptions is not null) OpenOptions();
+            else FaithfulScreens.Open("menu");
         }
         UpdateMenuPause();
         return true;
@@ -1840,7 +2068,9 @@ sealed partial class PlayerInterface
     public void UiText(char value)
     {
         UiInput++;
-        if (UiVisible) FaithfulScreens.TextInput(value);
+        if (!UiVisible) return;
+        if (NativeMeitouHud && (!ModalOpen || NativeFrontendDialogActive) && HudComposer!.TextInput(value)) return;
+        FaithfulScreens.TextInput(value);
     }
 
     /// <summary>
@@ -1848,10 +2078,13 @@ sealed partial class PlayerInterface
     /// </summary>
     public bool UiScroll(Vector2 p, float steps)
     {
-        UiInput++;
         if (!UiVisible) return false;
         var controls = ArrangeUi();
+        UiInput++;
+        bool overPopup = PopupOverlayAt(controls, p) is not null;
+        if (NativeMeitouHud && HudComposerTakesPointer(p, overPopup) && HudComposer!.Wheel(p, steps)) return true;
         if (_uiHost.HasOverlayNodes && _uiHost.Wheel(MyGuiPresentation.HitTest(controls, p.X, p.Y), p, steps)) return true;
+        if (overPopup) return true;
         if (ScrollBars.InventoryWheel(p, steps)) return true;
         if (WorldMap.MapWheel(p, steps)) return true;
         if (!FaithfulScreens.Contains(p) && PortraitBar.SquadBarWheel(p, steps)) return true;
@@ -1884,7 +2117,7 @@ sealed partial class PlayerInterface
     /// <summary>
     /// An edit box has the keyboard: Ctrl+C and Ctrl+V are its, not the free camera's.
     /// </summary>
-    public bool UiEditing => UiVisible && FaithfulScreens.HasKeyboardFocus;
+    public bool UiEditing => UiVisible && (FaithfulScreens.HasKeyboardFocus || (NativeMeitouHud && HudComposer!.CapturesKeyboard));
 
     /// <summary>
     /// The edit command of a key (MyGUI's key table for Windows and Linux; Meitou uses Ctrl on every system): Ctrl+C / X / V / A / Z / Y, Ctrl+Insert

@@ -81,7 +81,7 @@ is the carrier's; no slave-state test), so a chained slave of the carrier's fact
 **Verified** placement (decompile `FUN_1405cda20`, `FUN_1405b5980`, `FUN_1405b1a30`, constants read): node position = carrier node position + carrier rotation x the attach bone's model-space position
 (`FUN_1405b1ec0`) + the bone's world rotation x O; rotation = bone world rotation x 90 degrees about x x 14 degrees about z; O lerps by t = 2 x (Height - 80) x 0.025 from (-1.4, 0, 1) through (-1.9, -1, 2.6)
 to (-3, -0.4, 5), not clamped (Meitou `CarryPose` matches). The body's node is its feet origin, so a carried body's head hangs down in front of the carrier and its hips ride on the shoulder.
-Meitou draws the body on the carrier's attach bone as the renderer poses it that frame ([bone anchors](../character-renderer.md#bone-anchors-meitou-engine-choice): the simulation publishes the node in the bone's frame, `CarryAttach.OnBone`, for a person the offset O and the two fixed turns, for an animal what its pinned carry body gives). The simulation's own placement, on the carrier's **drawn** facing with the attach interpolated between ticks (`GameHost.CarrierYaw`, `MixCarry`), poses the ragdoll and draws the body while its carrier is not drawn. Measured (carry scene, a standing carrier): shoulder bone y 14.5, node y 17 to 20,
+Meitou draws the body on the carrier's attach bone as the renderer poses it that frame ([bone anchors](../character-renderer.md#bone-anchors-meitou-engine-choice): the simulation publishes the node in the bone's frame, `CarryAttach.OnBone`, for a person the offset O and the two fixed turns, for an animal what its pinned carry body gives). The simulation's own placement, on the carrier's **drawn** facing with the attach interpolated between ticks (`CharacterFeed.CarrierYaw`, `MixCarry`), poses the ragdoll and draws the body while its carrier is not drawn. Measured (carry scene, a standing carrier): shoulder bone y 14.5, node y 17 to 20,
 carried pelvis 8 to 16, head 14 to 16 above the carrier's feet; a crawling carrier's shoulder is at 3 to 5 and so is its body.
 
 ### A carrier in a fight
@@ -140,6 +140,24 @@ Meitou: `GroundItemSync.PlacedPose` (a limb keeps `GroundItemSync.LaidFlat`, eng
 writes a drop where it is drawn (`GroundItemSave.PoseOf`). A loaded WEAPON, ARMOUR or CONTAINER turned about Y only, a pose the placement never
 leaves, is placed again as a drop (`GroundItems.Load`).
 
+## Ground items and zone unload
+
+**Verified** (decompile of `ZoneMapContent::deactivate` `FUN_1409fe980`, its item list writer `FUN_14036b850`, the placement step `FUN_14075e5d0`, Item
+slot 68 of the `Item` and `SeveredLimbItem` vftables, and the setter `FUN_140336d10`): a zone that unloads writes its loose items to the zone file and
+then destroys every one of them. Only items whose `persist` handle (item `+0x198`, type `+0x1a0`) is not null are written (the full save,
+`FUN_14036e450`, writes them all), so every other item is gone for good. An item held by a building's item slot (`+0x188`) is neither written nor
+destroyed here.
+
+The handle is set when an item is put in the world, by its record's int `persistent`:
+- 3: the item's own handle (saved as `persistant` true);
+- 1: its own while it lies in a building (`insideBuilding` set), else null;
+- 2: its own while a town (not a nest; `FUN_140928890` answering a `Town`, player towns too) holds its position, else null;
+- any other value leaves the handle as it is: null for a drop. A handle naming another object (a nest's or town's debris and loot) is never changed.
+
+The merged base-game data has the key only on ITEM records: 307 with 0, the two rugs with 1. So a drop or severed limb vanishes when its zone
+unloads, wherever it lies, and a save's item does once its zone is loaded and unloaded again. Meitou: `GroundItemUnload` weighs each item once its
+zone is loaded and takes those not kept off the ground when their zone is no longer requested; slot and camp items stay.
+
 ## Theft and witnesses
 
 **Observed** pending crime stores code, victim faction/handle, timer and booked state. Own/lawless
@@ -174,6 +192,7 @@ building's `isInsideBuilding` parent (`TownBuilding.InsideOf`). The resident squ
 (scratch harness, `PendSteal` on the #808 save): a Rebirth bar's barrels book against its Barman, not its guard housemates; a Hub bar the town's
 faction owns books against its blackmarket residents' faction; an empty Hub house's chest, Rebirth's wells and farms and Farming Village's
 outdoor Biofuel Distillery (interior furniture) book nothing.
+`WorldSnapshot.TheftContainers` publishes the containers whose take by the player's faction passes these gates (`CrimeSystem.TakeIsTheft`; display only, for mods).
 
 **Observed** steal roll (`FUN_140794810`, chance `FUN_1407944d0`; virtual names KenshiLib 1ce4a16): both inventory transfers above and the give
 set their pending crime, then roll; caught refuses the move. **Verified** (`FUN_140713d20` decompile): the right click asks the taker's
@@ -202,6 +221,20 @@ or loot path). Thievery XP 2 x 20, caught 2 x 80, none when p >= 0.98, the thief
 The draw (`FUN_1409b1c10`, `rand()`, **Verified** decompile) is fresh for each roll, so a retry is a new chance; Meitou keys it on the tick
 and a count of the theft rolls drawn (`CrimeSystem.DrawCounter`, shared with the fence roll), since the paused interface's commands all run on
 one tick.
+Meitou uses `CharacterFacts.Down` for the owner in `TakeCode` and the thief in both roll chances: being carried counts even while conscious.
+**Verified** by `CrimeTests` (carried civilian / bandit, right click / drag / give) and `TheftContainersTests` (carried / knocked-out thief,
+container / character, pending crime preserved without a caught result).
+
+What a caught thief meets is the watcher's event-8 dialogue, not the roll. **Verified** (`meitou-tools record` / `probe talk` on the base load
+order): the skeletons' root `Steal from skeleton` (41882-Dialogue.mod, monologue, `repetition limit` 6 = 0.33 h, global per line) needs the thief
+not of an animals-only squad, not in combat, not running, not knocked out and in talking range (same floor, 260); its line "Thief." runs DA 6 and
+DA 33. So a thief caught again within 0.33 h of the last "Thief.", or out of those conditions, is told nothing and not attacked. A crawling thief
+(a leg down or a stump) is talked to but not fought: DA 6's Assault row ends on state 7 `isTargetDown`, true for a crawler, and the chooser leaves
+crippled candidates out ([combat](combat.md#crippled-flag)), so the watcher only runs to it (DA 33's order 67) and stands (**Observed** with a
+probe on #2121's save: the same watcher fights the thief once its leg is restored; **Verified** in the original 1.0.65 with the kh harness on that
+save, in Black Desert City: a crawling thief (right leg a stump) putting an item into a Skeleton-owned container and taking it out again was caught, its
+watcher said "Thieves deserve no mercy." (a variant of the line) and the town raised an alarm, but no one took Assault (goal 101) or attacked, and the
+watchers went back to Static guard; a healthy thief doing the same was attacked at once by the watchers (goal 101 Assault, knocked out in seconds)).
 
 Witnesses must be eligible and care about victim for theft/fencing/looting/kidnapping;
 assault/murder have separate branches. Ordinary witness reacts; only police-like witness with
@@ -209,8 +242,8 @@ faction+0x40 books bounty. Kind7 is a squad-level suspect tag, not a faction rel
 Friendly/hostile/slave-owner/lawless/bandit faction gates matter. Carrying past witnesses has
 its own victim/captor ownership checks.
 
-Meitou: the open loot body's limbs window uses the looter for drag and right-click transfers. Taking a fitted prosthetic leaves a stump and
-keeps its damage, wear and stun on the item; a refused right-click move leaves it fitted.
+Meitou: the open loot body's limbs window uses the looter, or the character the inventory window shows, for drag and right-click transfers.
+Taking a fitted prosthetic leaves a stump and keeps its damage, wear and stun on the item; a refused right-click move leaves it fitted.
 
 ## Stolen ownership
 
@@ -240,7 +273,9 @@ body gives its own owner; for a BUILDING source a hand kept on the building (`+0
 (**Observed**, plain game: a town mine's ore has no fencing chance). Meitou: `CrimeSystem.GoodsMark` (the resident squad's leader, whatever its faction; none without residents). **Verified** (harness, 1.0.65, Stack): the building's hand names a character (item `+0x148` type 1 after
 the take): a clothes shop's goods read "Stolen from: Clothing trader holy", a home's chest "Stolen from: Holy Citizen", a knocked-out guard's kit
 "Stolen from: Holy Sentinel"; the player's own clean item put into such a container shows no owner there and is marked the same way when taken back.
-How the marks stack: [stack test](ui-screens.md#6-inventory-trade-dialogue-build).
+How the marks stack: [stack test](ui-screens.md#6-inventory-trade-dialogue-build). Meitou's mark (`StolenMark.Of`) names the robbed character by its
+state, which it keeps while its squad is out of the world and comes back under a new id, so goods taken from the same shopkeeper before and after
+the town unloads still stack (#2037), and a save writes the owner's handle even while its squad is away.
 Right click and drag mark only an item with no owner yet; a give to a portrait (`FUN_140712490`) calls `notifyTheftFrom` whatever the owner (**Verified** call sites).
 `isStealing` also holds for a move out of the player's window into another faction's (a container, #851); the crime and roll are skipped for a source of
 the player's faction (`FUN_1407916d0`), an ownerless item stays unmarked, and a marked one put into the window of its from-owner, or of an owner of the
@@ -249,6 +284,10 @@ owner is the mark's faction (the drag through `MarkFor`, the right click in `Pro
 A drag out of a window not the player's into a container or storage machine (another faction's or the player's) marks an ownerless item from the source's owner and leaves a marked one
 as it is, whatever its owner (**Observed**, `FUN_140715560`: the mark needs the source window not the player's, the clearing the player's); Meitou
 `HeldItemTheft.MarkFor` / `TheftMark`.
+An item added to the inventory of a player-faction building the original makes a `ProductionBuilding` (its vfunc 0x2f8 cast non-null: functions 1, 2, 4,
+10, 14, 26, so a resource storage such as the Weapon Cabinet, a crafting bench or a furnace, not a function 13 general storage) loses its mark, whoever
+puts it in: the section auto-add `FUN_14074c8b0` and a drag's drop `FUN_140715560` set the null owner (**Verified**, decompile; the classes from the
+factory `FUN_14057cc70` and the vtables). Meitou: `HeldItemTheft.ClearsMarks` (drag, right click `StoreMark`, a hauler's `Deposit`), #2066.
 
 Meitou: `CrimeSystem.IsStealing` (character and container overloads) gates `Pickpocket`, `Steal` and the marks (`MarksTheft`, container takes);
 the player's-windows and trade terms are the callers' own-faction tests and the separate trade window.
@@ -349,7 +388,7 @@ leader package `Cannibal Raid Retreat` lists 112 and 130, so they walk home and 
   2. Food: items of type 4 with `item function` 3, then 15, repeated until none moves; then the same from the target's worn backpack (function 3).
      A bag carried in the grid is not searched (**Observed**, player report 2026-11-15); Meitou fix "Bags in the inventory" (on by default,
      `World.BagSearchFix`) also takes the function 3 food of carried bags, and in step 3 their items.
-  3. With `notPlayerSide` and not `foodOnly`: every item (type 4) and armour (type 3), and every item of the backpack. An armour piece with the uniform field set (`+0x1e8`) is skipped outright; one taken and not worn replaces a worn non-uniform piece of its section when the worn level is lower (the worn piece's unknown `+0x2c8` term taken as false), the old one going into the inventory (**Verified** `FUN_140342de0`:128-157; Meitou `CarrySystem.WearIfBetter`).
+  3. With `notPlayerSide` and not `foodOnly`: every item (type 4) and armour (type 3), and every item of the backpack. An armour piece with the uniform field set (`+0x1e8`) is skipped outright; one taken and not worn that lists `part coverage` replaces a worn non-uniform piece of its section whose level is lower or that lists no coverage (Armour `+0x2c8`, the size of the piece's coverage map, filled from `part coverage` by the loader `FUN_140898e90`), the old one going into the inventory (**Verified** `FUN_140342de0`:128-157; Meitou `CarrySystem.WearIfBetter`).
   An item goes into the looter's inventory, else its worn backpack, else back. Then the looter's squad tags the target short-term 6 (`FUN_1406744a0`) and the task ends.
 - **Confiscation** (the update with the confiscate flag, **Observed**): an animal target waits the 20 s and gets the take above (weapons, food); otherwise past 0.8 s
   `Inventory::getAllStolenItems(target's inventory, includeUnknown 0)` (`FUN_140748bc0`: the inventory's whole item list, then its equipped weapons and armour, each passing
@@ -404,7 +443,14 @@ Status `+0xe9`, saved as `kidn` ([save](../formats/save.md)). **Verified** by de
   setters are `Task_Kidnapping`'s two slots, the witness function below and the put-down, the last two only for a load with the flag; so an NPC kidnapper's victim is
   never flagged and its carrier is booked for nothing, by the lift or by those who see it carry the victim off. Meitou: `KidnapSystem` books nothing for a downed
   victim; a sleeper it takes from a bed it lifts through the kidnap roll (`CarrySystem.BeginPickUp` with `kidnap`, engine choice), which books the Kidnapping
-  but does not flag the victim.
+  but does not flag the victim. **Verified** in the original (Kenshi harness, 1.0.65, METARU in open desert: a Re_Dev "reaver patrol" spawned 200 from two
+  player characters, its leader given `Cannibal Raid Retreat`, one character knocked out by blunt hits): the leader took 254 within a second, lifted the
+  knocked-out character and walked off with it; the awake squad mate beside it never targeted the carrier (it fought only a Reaver that attacked it, #2057).
+  Meitou fix (Fixes page `Kidnappers are fought`, on by default, `World.KidnapRescueFix`, `Kidnap.KidnapRescue`): a kidnapper (an NPC whose lists
+  weigh 254) carrying off a player character is witnessed, as a crime's culprit by its victim, by every awake, free, non-Passive player character
+  that senses it, refreshed each kidnap look; it stays on their threats list, counted in the 0.7 band, while it carries a living body of their
+  faction, so Self preservation fights it. Arrest and rescue carriers are not included. **Observed** (headless, #2057's save, the carrier already
+  holding the victim): the player's characters near it took Self preservation and knocked it out inside the base; without the fix it walked off.
 - **Cleared** by the per-update `FUN_140852a30`: not carried (`+0x3d4` clear) and in a bed (`+0x2f8` = 1) while its status town (`+0x88`) is its
   home town (`FUN_1407956a0` `+0x30`); or carried by someone it regards as friendly (vfunc `0x3f0`) or loves (`FUN_140599590`), else it tags its
   carrier TEMP ENEMY (4) each update. Also by the separated-squad merge ([locks](locks.md#cages-and-beds)). Caging, release and escape do not touch it.
@@ -416,6 +462,15 @@ Status `+0xe9`, saved as `kidn` ([save](../formats/save.md)). **Verified** by de
   (vfunc `0x3e8`); a looker that does not regard the victim as friendly (`0x3f0`) acts only while the carrier's status town is set, the
   victim's faction is real and the victim has no bounty with the looker's faction. Then, for a carrier that is not down, no animal, and a real
   victim faction: the carrier's `+0x110` = 250 and a wrapper-set pending Kidnapping (timer 20, freed flag cleared).
+  The same function has a **slave arm** for a body whose kidnap flag reads false and whose slave state (`FUN_1405c8aa0`) is 1 or 2 (**Verified**, decompile;
+  **Observed**, Kenshi harness, 1.0.65, a Slave Traders slave lifted out of its opened cage at Sho-Battai and carried towards the Slaver Boss): a looker
+  of the slave's owner faction (`FUN_14032e2a0`: chained, owner handle set, owner faction the looker's; no slave-state test) gives the carrier a wrapper-set
+  pending code 7 (the "Committing Crime!" line) against the looker's own faction and hand, timer 20, so the looker is the crime's victim and its guards
+  beat the carrier down, the sale of the body ([economy](economy.md#117-arrest), DA 40) untouched. Another faction's slave gives a pending Kidnapping against the slave's faction when the
+  looker's faction is the player's or `anti slavery` (faction `+0x250` / `+8`), the looker regards the slave as friendly and, standing in a town, its
+  faction is allied to that town's (`FUN_1406b2630`). In the harness the 3 s crime of the lift lapsed unwitnessed (code 0, timer below 0) and was set
+  again at timer 20 as the carrier came into the slavers' sight; with no sale and no talk the guards beat it to unconsciousness all the same.
+  Meitou: `CrimeSystem.MindCarried` (the player's carriers, as the kidnap arm), both arms; the own-slave test is `FirstAidSystem.OwnedChained`.
 - No sentence, bail or escape rule reads it.
 
 Meitou: `CharacterCold.KidnapVictim`, set by `CarrySystem.Kidnap` on a roll of order 246 (the player's) that took, kept up by `ArrestSystem.UpdateKidnapVictims` (the bed
@@ -457,8 +512,10 @@ The same update (1.0.68 `FUN_1405a4f50`, **Verified** by decompile) makes a slav
 When the handle's character does not resolve, its platoon is looked up and the slave is measured to it the same way. A squad handle (0x5b) is resolved to its platoon.
 **Observed** (1.0.68 `FUN_1405a4f50` and `FUN_1404fe6e0`): with neither found, the slave escapes unless the handle still names a registered object.
 A null handle (type 11) fails that check, so an ownerless slave becomes escaped even inside town; only the resolved-owner distance branch checks the town.
-A cage or a carry is not tested. Meitou keeps an unloaded master squad or pending saved `slaver` handle until it can resolve, and a slave whose Meitou save lost its owner
-([save](../formats/save.md) "Slave state") until it finds one. A saved handle (or job 187's) whose platoon is not in the world, the owner's squad gone before the save,
+A cage or a carry is not tested. Meitou measures a pending saved owner to its platoon's ground-plane position: the authoritative slave list,
+else the `slaver` handle or job 187's target (**Verified**, `SlaveMasterLoadTests`, with an unloaded owner and in-town / nearby controls).
+An unloaded master with no known position waits to resolve, and a slave whose Meitou save lost its owner
+([save](../formats/save.md) "Slave state") waits to find one. A saved handle (or job 187's) whose platoon is not in the world, the owner's squad gone before the save,
 names no registered object: it is dropped and the slave escapes (`CaptiveSystem.OwnerGone`; **Observed** on #1073's save, whose Reaver owner platoon was no longer saved).
 
 A master squad that left the world is no longer kept by the next rule: 45 s on, the slave escapes ([below](#a-slave-whose-masters-are-beaten-escapes)).
@@ -562,7 +619,6 @@ Meitou: `FixtureRegistry.LayLow` runs from the crime sweep (engine choice) and a
    and the size of the sensed list, which is the search range of every finder.
 6. **Witness timing**: how often `FUN_1408580d0` runs per sensed character, with what range and line of sight, and how the pending timer `+0x90`
    counts down (`FUN_140851f40` sets it; the decrement was not found).
-9. A **despawn timer** for ground items.
 13. The put-down KO time: `FUN_140644980` has no roll and only the blood term (**Verified**, [character-stats](character-stats.md#cut-off-and-leg-loss)); Meitou's `PutDownKoSeconds` follows it (`MedicalState.KoBlood`). The relation test `FUN_1406b27b0` of "friendly".
 
 ## Expression reference

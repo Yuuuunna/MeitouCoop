@@ -1,6 +1,9 @@
 using System.Numerics;
+using Meitou.Data.Save;
 using Meitou.Data.World;
 using Meitou.Simulation.Factions;
+using Meitou.Simulation.Locks;
+using Meitou.Simulation.Saving;
 
 namespace Meitou.Simulation.Population;
 
@@ -65,9 +68,12 @@ public sealed partial class PopulationSystem
         }
 
         // A copy, as the tick's own loop: activating can change the registry (a town's squad that lost too many is made afresh as a new platoon).
+        // One held with only its dead (Platoon.AwaitsLeave) stays out, as in the tick: activated again it came back held each frame, so a save
+        // with one in the loaded area never left the loading screen.
         foreach (var platoon in world.Platoons.All.ToList())
         {
-            if (platoon.State == PlatoonState.Unloaded && !platoon.Unmade && Wanted(world, platoon) && Ready(world, platoon))
+            if (platoon.State == PlatoonState.Unloaded && !platoon.Unmade && !platoon.AwaitsLeave
+                && WantedAtLoad(world, platoon) && ReadyAtLoad(world, platoon))
                 Activate(world, platoon);
         }
 
@@ -87,7 +93,7 @@ public sealed partial class PopulationSystem
             }
         }
 
-        if (world.Platoons.All.Any(p => p.State == PlatoonState.Activating && Wanted(world, p))) return false;
+        if (world.Platoons.All.Any(p => p.State == PlatoonState.Activating && WantedAtLoad(world, p))) return false;
 
         // A save's never-made squads that come in at load are made last, once everything else is, so that they take no squad id or character slot that
         // another squad would have had (made at once from the template, they leave nothing activating).
@@ -97,7 +103,45 @@ public sealed partial class PopulationSystem
                 Activate(world, platoon);
         }
 
-        return !world.Platoons.All.Any(p => p.State == PlatoonState.Activating && Wanted(world, p));
+        return !world.Platoons.All.Any(p => p.State == PlatoonState.Activating && WantedAtLoad(world, p));
+    }
+
+    /// <summary>
+    /// Loading restores the kept roamer that <see cref="MemberDownInZone"/> held before saving, even with its leader outside the active zones.
+    /// </summary>
+    bool WantedAtLoad(World world, Platoon p) => Wanted(world, p) || DownAtLoad(world, p) is not null;
+
+    /// <summary>
+    /// A squad brought in for a nearby wounded member waits for that member's navigation zone, not its distant leader's.
+    /// </summary>
+    bool ReadyAtLoad(World world, Platoon p)
+    {
+        if (Wanted(world, p)) return Ready(world, p);
+
+        return DownAtLoad(world, p) is { } at && (ZoneGate is not { } gate || gate(WorldLayout.ZoneOf(at.X, at.Z)));
+    }
+
+    /// <summary>
+    /// A free, living, unconscious member whose saved place holds a Meitou-kept roamer in the loaded zones. Captives follow their cage or carrier;
+    /// this does not move the squad's anchor or apply to the original's persistent squads.
+    /// </summary>
+    Vector3? DownAtLoad(World world, Platoon p)
+    {
+        if (p.Pinned || p.Saved is not { StoredTick: < 0 } saved || !Kept(world, p) || OriginalKeeps(p)) return null;
+
+        foreach (var member in saved.Members)
+        {
+            if (member.Gone || member.IsDead || !member.Unconscious) continue;
+
+            var state = member.Source.GameState;
+            if (HeldSave.StateOf(state) == HeldState.Imprisoned) continue;
+            if (state is not null && !state.Bools.GetValueOrDefault("carrying") && !Hand.Read(state, "carrying").IsNull) continue;
+
+            var at = member.Source.Position;
+            if (!OutOfZone(at)) return at;
+        }
+
+        return null;
     }
 
     /// <summary>

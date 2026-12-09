@@ -335,6 +335,10 @@ public enum InputAction
     /// Escape's action (default Escape).
     /// </summary>
     Quit,
+    /// <summary>
+    /// Meitou's own: opens or closes interactive HUD Edit Mode (unbound by default).
+    /// </summary>
+    EditHud,
 }
 
 /// <summary>
@@ -476,6 +480,20 @@ public sealed class InputBindings
     /// An action's bindings; none when it has none.
     /// </summary>
     public IReadOnlyList<Binding> Get(InputAction action) => _map.TryGetValue(action, out var b) ? b : [];
+
+    /// <summary>
+    /// The one way to format an action's bindings for display (joined with <c>" / "</c>, empty when unbound); never join <see cref="Get"/> by hand.
+    /// </summary>
+    public string Format(InputAction action)
+    {
+        var list = Get(action);
+        return list.Count switch
+        {
+            0 => "",
+            1 => list[0].DisplayName(),
+            _ => string.Join(" / ", list.Select(b => b.DisplayName())),
+        };
+    }
 
     /// <summary>
     /// Replaces an action's bindings (none unbinds it).

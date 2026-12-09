@@ -1,0 +1,234 @@
+using Meitou.Game.Rendering.Characters;
+using Meitou.Game.Rendering.Frame;
+using Meitou.Game.Rendering.Profiling;
+
+namespace Meitou.Game.Host;
+
+/// <summary>
+/// Drives each world frame (mod graphics overrides, clocks, per-frame effects, tick-ahead overlap), the host's steps between the world's ticks, and
+/// decides dynamic tick-ahead.
+/// </summary>
+sealed class WorldFrameRunner(GameHost host)
+{
+    #region Frame
+
+    /// <summary>
+    /// Draws one frame of the world with the mods' overrides of the look settings laid over the options for the time of the draw alone
+    /// (docs/modding.md "Graphics overrides").
+    /// </summary>
+    internal void DrawWorld(int width, int height)
+    {
+        host.Modding.ApplyGraphicsOverrides();
+        try
+        {
+            DrawWorldFrame(width, height);
+        }
+        finally
+        {
+            host.Modding.RestoreGraphicsOverrides();
+        }
+    }
+
+    /// <summary>
+    /// The world frame's animation time (particles, water, wet surfaces) in <see cref="WorldFrame.Draw"/>'s 1/600 s units, and the wet surfaces'
+    /// seconds set from it: game time, so still while paused and faster at higher speeds, as the original's effect clock (dt × speed, 0 paused).
+    /// The clock moves in whole 1/30 s ticks, so it runs on by the alpha the characters are drawn at; at 1x the weather particles otherwise moved
+    /// at 30 Hz. Both hosts' world frames read it.
+    /// </summary>
+    internal float ShownGameTime()
+    {
+        double shownSeconds = host.Session.Clock.GameSeconds + host.Session.SimulationAlpha * host.Session.SimulationStepSeconds;
+
+        if (host.Gpu?.Surfaces is { } wetSurfaces) wetSurfaces.Seconds = (float)(shownSeconds % 4096);
+
+        return (float)(shownSeconds / 600 % 1e4);
+    }
+
+    /// <summary>
+    /// Draws one frame of the world: the title's, the character editor's scene, or the world with its clocks and per-frame effects.
+    /// </summary>
+    void DrawWorldFrame(int width, int height)
+    {
+        SyncPreviewLook();
+        if (!host.Player.CharacterEditor.EditorOpen) host.CharacterEditor.Bar.ClearEditorBar();
+
+        if (host.TitleScreen.TitleVisible)
+        {
+            host.Interiors.ClearSurfaceHide();
+            host.TitleScreen.DrawTitleWorld(width, height);
+            return;
+        }
+        if (host.Player.CharacterEditor.EditorOpen)
+        {
+            host.Interiors.ClearSurfaceHide();
+            host.CharacterEditor.Bar.DrawEditorScene(width, height);
+            return;
+        }
+
+        if (host.Gpu.Characters is { StageRequest: not null } staged) staged.StageRequest = null;
+        host.CharacterEditor.ClearEditorStage();
+
+        PrepareWorldFrame(width / (float)Math.Max(height, 1));
+        host.Interiors.UpdateInteriorView();
+        DrawFrame(width, height);
+    }
+
+    /// <summary>
+    /// A world frame's clocks and per-frame effects, before its draw; the Metal loop, which draws the world itself, calls it too (it updates the
+    /// interior view earlier in its frame).
+    /// </summary>
+    internal void PrepareWorldFrame(float aspect)
+    {
+        FeedFrameClocks();
+        UpdateFrameEffects(aspect);
+    }
+
+    /// <summary>
+    /// The stage and the portraits finished as the world is (a change of the options redraws the portraits).
+    /// </summary>
+    void SyncPreviewLook()
+    {
+        if (host.Gpu.Characters is not { } previews) return;
+
+        previews.Look = PreviewLook.Of(host.WorldOptions.Post);
+        previews.SquadPortraitDistanceScale = host.Player.NativeMeitouHud
+            && string.Equals(host.Player.HudComposer?.Config?.HudSquadPortraitEdge, "overflow", StringComparison.OrdinalIgnoreCase)
+            ? 1.28f : 1f;
+        host.Player.PortraitBar.PortraitSize = CharacterRenderer.PortraitSizeFor(previews.Look);
+        host.ItemIconFiles.SyncIconLook();
+    }
+
+    /// <summary>
+    /// Hands the renderers and the sim's sight this frame's times: the foliage sway, the heat haze, the interior lamps and the weather's time bases
+    /// (a <c>--no-gpu</c> run's weather too).
+    /// </summary>
+    internal void FeedFrameClocks()
+    {
+        double seconds = host.EffectSeconds;
+        if (host.Gpu?.Foliage is { } foliage && host.WorldOptions.Screenshot is null) foliage.SwaySeconds = seconds;
+
+        // The heat haze's gameTime: game hours since the start (it stops while paused, as in the game).
+        if (host.Gpu is { } gpu) gpu.GameHours = host.Session.Clock.HoursSinceStart;
+
+        // The sim's sight counts the interior lamps the renderer shows (the interiorlamps switch).
+        if (host.Session is WorldSession localSession)
+            localSession.World.Sight.InteriorLampsAllDay = host.ActiveLamps?.InteriorAllDay ?? host.WorldOptions.InteriorLamps;
+
+        // The weather's three time bases: the game day and time of day (the hour DrawFrame passes), the game speed (the last non-zero one while
+        // paused) and the paused flag.
+        if (host.ActiveWeather is { } weather)
+        {
+            weather.Day = (int)host.Session.Clock.Day;
+            weather.Paused = host.Session.IsPaused || host.Transitions.SkyArrival is not null;
+            weather.GameSpeed = host.Session is WorldSession ws
+                ? (float)(ws.Simulation.Speed > 0 ? ws.Simulation.Speed : ws.Simulation.LastNonZeroSpeed)
+                : (float)Math.Max(host.Session.TimeScale, 1.0);
+        }
+    }
+
+    /// <summary>
+    /// The per-frame effects before the draw, each lapped on the profiler: blood marks, the mods' hits, birds, then the weather source.
+    /// </summary>
+    void UpdateFrameEffects(float aspect)
+    {
+        // The profiler: the host's frame so far, then the blood marks apart from the terrain's update.
+        StageClock.Lap(StageClock.Host);
+        host.BloodDecals.UpdateBlood();
+        host.Trails.UpdateTrails();
+        host.Wakes.UpdateWakes();
+        host.Splashes.UpdateSplashes(aspect);
+        host.Modding.UpdateModsFrame();
+        StageClock.Lap(StageClock.Blood, "blood marks");
+
+        host.Birds.UpdateBirds(aspect);
+        StageClock.Lap(StageClock.Birds, "birds");
+
+        host.WeatherFeed.UpdateWeatherSource();
+    }
+
+    /// <summary>
+    /// Draws the world at the shown game time, overlapping the next world tick when <see cref="TickAhead"/>.
+    /// </summary>
+    void DrawFrame(int width, int height)
+    {
+        float gameTime = ShownGameTime();
+        float hour = (float)host.Session.Clock.HourOfDay;
+
+        // The next world tick runs on its own thread while the world is drawn from the shown snapshots (docs/simulation.md "Tick ahead"): from here
+        // to the join nothing the renderer calls back may touch the world, only the session's snapshots.
+        var aheadSession = TickAhead ? host.Session as WorldSession : null;
+        aheadSession?.BeginTickAhead();
+        try
+        {
+            WorldFrame.Draw(
+                host.Gpu, host.Scene, host.Camera, host.Render, width, height, host.PhotoHour ?? host.Transitions.PresentationHour ?? hour, gameTime,
+                host.WorldOptions.FogDistance, weatherHour: hour);
+        }
+        finally
+        {
+            aheadSession?.EndTickAhead();
+        }
+
+        if (TickAhead) host.News.NoteAheadTick();
+    }
+
+    #endregion
+
+    #region Between ticks
+
+    /// <summary>
+    /// After the frame's ticks, what the host does between them (the Vulkan and <c>--no-gpu</c> loops): the world's notices, the saves and loads,
+    /// a new game or the main menu, the next stage of a scene load, the navmesh streaming and the player's buildings.
+    /// </summary>
+    internal void StepBetweenTicks(double frameDt)
+    {
+        host.News.Pump();
+        host.Saves.HandleSaves(frameDt);   // a quicksave or quickload asked for by a key, the autosave: between ticks, none in flight
+        host.NewGame.HandleNewGame();
+        host.NewGame.HandleMainMenu();
+        host.Transitions.StepSceneLoad();
+        host.AnimSeconds += frameDt;
+        host.AnimClock = true;
+        host.NavStreamer.UpdateNav();
+    }
+
+    #endregion
+
+    #region Tick ahead
+
+    /// <summary>
+    /// Meitou's dynamic tick ahead (engine choice): on once a world tick takes <see cref="AheadOnMs"/> (smoothed, times the game speed when above
+    /// 1x: a frame at 5x runs that many more ticks), off again under <see cref="AheadOffMs"/>, so a quiet world keeps the game's input delay and a
+    /// big fight or crowd overlaps; a tick run ahead is slower (it shares the cores with the draw), hence the gap.
+    /// </summary>
+    const double AheadOnMs = 4, AheadOffMs = 2;
+
+    /// <summary>
+    /// A world tick took long enough for the dynamic tick ahead (<see cref="AheadOnMs"/>, off again under <see cref="AheadOffMs"/>).
+    /// </summary>
+    bool _worldBusy;
+
+    /// <summary>
+    /// This frame's world draw overlaps the next world tick (set by the interactive loop; never in stills, the duel, recorded flights or the
+    /// play benchmark).
+    /// </summary>
+    internal bool TickAhead;
+
+    /// <summary>
+    /// Whether the next frame's draw should overlap a world tick, by <see cref="UserConfig.TickAhead"/>.
+    /// </summary>
+    internal bool TickAheadWanted() => host.Config.TickAhead switch
+    {
+        TickAheadMode.Always => true,
+        TickAheadMode.Dynamic => _worldBusy = SpeedTickMs() >= (_worldBusy ? AheadOffMs : AheadOnMs),
+        _ => false,
+    };
+
+    /// <summary>
+    /// The smoothed world tick's ms times the game speed (at least 1x), what the dynamic tick ahead weighs: the ticks a frame runs grow with the
+    /// speed.
+    /// </summary>
+    double SpeedTickMs() => host.Session is WorldSession local ? local.TickMs * Math.Max(1.0, local.Simulation.Speed) : 0;
+
+    #endregion
+}

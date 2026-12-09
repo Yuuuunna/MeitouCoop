@@ -8,6 +8,24 @@ namespace Meitou.Data.Ui;
 /// The UI mode (<c>--ui</c>, Tab; docs/native-ui.md): which presentation the title, scene transitions and settings use. Both modes use the installed
 /// MyGUI layouts for the HUD and windows.
 /// </summary>
+/// <summary>
+/// Data for a single multi-layer Kenshi medical/limb bar rendered by Meitou UI canvases.
+/// </summary>
+public readonly record struct MedicalBarSpec(
+    string Label,
+    string ValueText,
+    float LifeFrac,
+    float HealedFrac,
+    float HurtFrac,
+    float StunFrac,
+    float SplintFrac,
+    float WearCapFrac,
+    bool IsRobot,
+    bool IsCrushed,
+    string RateText = "",
+    bool RateBad = false,
+    string? Tooltip = null);
+
 public enum UiMode
 {
     /// <summary>

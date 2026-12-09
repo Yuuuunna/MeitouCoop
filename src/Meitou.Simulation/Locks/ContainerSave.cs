@@ -63,16 +63,25 @@ public static class ContainerSave
         i.Crafter.Length > 0 ? i.Crafter : null, i.Uniform.Length > 0 ? i.Uniform : null, i.ItemFunction,
         (uint)i.StolenFrom < (uint)(SavedKit.Factions?.Count ?? 0) ? SavedKit.Factions![i.StolenFrom].Id : null,
         i.Lock is { } l ? new SaveItemLock(l.Level, l.EffectivelyLocked, l.Broken, l.Hardness) : null,
-        i.LimbDamage, i.LimbWear, i.LimbStun, i.Death, i.ModTag.Length > 0 ? i.ModTag : null))];
+        i.LimbDamage, i.LimbWear, i.LimbStun, i.Death, i.Tags.Length > 0 ? i.Tags : null))];
 
     /// <summary>
     /// Puts the saved items into <paramref name="grid"/>; one whose cell is no longer free (a changed grid) goes to the first that is, dropped when
     /// none is or when the data lacks its record. <paramref name="factionOf"/> resolves saved stolen-from faction ids (null: leave unmarked).
     /// </summary>
     public static void Read(string text, Inventory grid, ItemFactory factory, PopulationData? data) =>
-        Read(text, grid, factory, data is null ? null : (Func<string, int>)data.FactionIndex);
+        Read(text, grid, factory, data is null ? null : (Func<string, int>)data.FactionIndex, []);
 
-    public static void Read(string text, Inventory grid, ItemFactory factory, Func<string, int>? factionOf = null)
+    public static void Read(string text, Inventory grid, ItemFactory factory, Func<string, int>? factionOf = null) =>
+        Read(text, grid, factory, factionOf, []);
+
+    /// <summary>
+    /// As <see cref="Read(string, Inventory, ItemFactory, Func{string, int})"/> for a mod's container with sections of its own
+    /// (<see cref="ContainerSection"/>, docs/modding.md "Container sections"): an item saved in one of <paramref name="sections"/> goes back
+    /// into it at its cell, into the main grid when that cell is taken; every other item into the main grid, as without sections.
+    /// </summary>
+    public static void Read(string text, Inventory grid, ItemFactory factory, Func<string, int>? factionOf,
+        IReadOnlyList<ContainerSection> sections)
     {
         List<Entry>? entries;
         try
@@ -84,18 +93,22 @@ public static class ContainerSave
             return;
         }
 
-        if (entries is not null) Fill(entries, grid, factory, factionOf, topLevel: true);
+        if (entries is not null) Fill(entries, grid, factory, factionOf, topLevel: true, sections);
     }
 
     /// <summary>
     /// Puts saved entries into a grid (a bag's into the bag), each in its cell else the first free one; dropped when none is free or the data lacks
-    /// its record.
+    /// its record. At the top level an item lies in the main grid, or in the one of <paramref name="sections"/> it was saved in.
     /// </summary>
-    static void Fill(List<Entry> entries, Inventory grid, ItemFactory factory, Func<string, int>? factionOf, bool topLevel)
+    static void Fill(List<Entry> entries, Inventory grid, ItemFactory factory, Func<string, int>? factionOf, bool topLevel,
+        IReadOnlyList<ContainerSection> sections)
     {
         foreach (var e in entries)
         {
             string? stealSource = e.StealSource ?? e.Sf;
+            string section = !topLevel ? e.S ?? "main"
+                : e.S is { } kept && sections.Any(s => s.Name == kept) ? kept
+                : "main";
             var saved = new SaveItem
             {
                 BaseId = e.R,
@@ -110,7 +123,7 @@ public static class ContainerSave
                 Uniform = e.Uniform ?? e.Uf ?? "",
                 Charges = e.Ch,
                 ColourId = e.Co ?? "",
-                Section = topLevel ? "main" : e.S ?? "main",
+                Section = section,
                 Unique = e.U,
                 Rotated = e.T,
                 ItemFunction = e.ItemFunction ?? 0,
@@ -126,8 +139,8 @@ public static class ContainerSave
             if (e.ItemFunction is { } function) item.ItemFunction = function;
             if (stealSource is { Length: > 0 } source && factionOf is not null && factionOf(source) is >= 0 and var from)
                 item.Mark = StolenMark.OfFaction(from);
-            if (e.I is { } inner && item.Contents is { } bag) Fill(inner, bag, factory, factionOf, topLevel: false);
-            if (topLevel && !grid.IsFree("main", item.X, item.Y, item.Width, item.Height))
+            if (e.I is { } inner && item.Contents is { } bag) Fill(inner, bag, factory, factionOf, topLevel: false, []);
+            if (topLevel && !grid.IsFree(section, item.X, item.Y, item.Width, item.Height))
             {
                 grid.AddTo("main", item);
                 continue;

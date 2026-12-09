@@ -50,9 +50,10 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
     readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     /// <summary>
-    /// Terrain batches use the same authority capture and authorization as the first bulk transfer.
+    /// Terrain and map patch batches use the same authority capture and authorization as the first bulk transfer.
     /// </summary>
     readonly TerrainPatchPublication _terrain = new();
+    readonly MapPatchPublication _maps = new();
 
     /// <summary>
     /// The publication clock and recipient for terrain continuations.
@@ -106,7 +107,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
     public PlayerWorldView DetachForEncoding(PlayerWorldView view) => _ragdollCapture.Detach(codec, view);
     public GameStatePublication Capture(PlayerWorldView view, IReadOnlyDictionary<ulong, AnimationPlaybackState>? animations = null, IReadOnlySet<ulong>? destroyedEntities = null)
     {
-        if (_terrain.Pending) throw new InvalidOperationException("Finish the terrain publication before taking another bulk capture.");
+        if (_terrain.Pending || _maps.Pending) throw new InvalidOperationException("Finish the terrain publication before taking another bulk capture.");
         WorldViewCodec.Validate(view);
         view = ItemTagProjection.Capture(view);
         if (view.Snapshot.Characters.Count > 4096)
@@ -264,16 +265,26 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
         }
 
         byte[]? emptyTerrain = baseline ? TerrainPatchPublication.Manifest([]) : null;
-        long terrainPlaceholder = emptyTerrain is null ? 0 : emptyTerrain.Length + 19L;
+        byte[]? emptyMaps = baseline ? MapPatchPublication.Manifest([]) : null;
+        long terrainPlaceholder = (emptyTerrain is null ? 0 : emptyTerrain.Length + 19L)
+            + (emptyMaps is null ? 0 : emptyMaps.Length + 19L);
         ReserveCaptured(terrainPlaceholder);
         long wireBytes = stream.Length + sizeof(int) + terrainPlaceholder + records.Sum(record => 19L + record.Data.Length);
         long terrainBudget = Math.Min(GameStateWire.MaximumBytes - capturedBytes, GameStateWire.MaximumBulkPayloadBytes - wireBytes);
         _terrain.Begin(view.Snapshot.TerrainPatches);
-        _terrain.Append(terrainBudget, _timeProvider, (kind, field, value) => records.Add((kind, 0, 0, field, value)));
-        if (_terrain.Pending)
+        _terrain.Append(terrainBudget, _timeProvider, (kind, field, value) =>
+        {
+            records.Add((kind, 0, 0, field, value));
+            terrainBudget -= 19L + value.Length;
+        });
+        _maps.Begin(view.Snapshot.MapPatches);
+        if (!_terrain.Pending && terrainBudget > 0)
+            _maps.Append(terrainBudget, _timeProvider, (kind, field, value) => records.Add((kind, 0, 0, field, value)));
+        if (_terrain.Pending || _maps.Pending)
         {
             _terrainSource = view;
-            if (emptyTerrain is not null) records.Add((6, 0, 0, TerrainPatchPublication.Field, emptyTerrain));
+            if (_terrain.Pending && emptyTerrain is not null) records.Add((6, 0, 0, TerrainPatchPublication.Field, emptyTerrain));
+            if (_maps.Pending && emptyMaps is not null) records.Add((6, 0, 0, MapPatchPublication.Field, emptyMaps));
         }
 
         return EncodePublication(revision, baseline, stream, writer, records.OrderBy(record => record.Kind == 9 ? 0 : 1).ToList()) with
@@ -294,9 +305,18 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
         using var writer = new BinaryWriter(stream);
         WritePublicationClock(writer, view);
         var records = new List<(byte Kind, ulong Entity, uint Generation, ushort Field, byte[] Data)>();
-        _terrain.Append(GameStateWire.MaximumBulkPayloadBytes - stream.Length - sizeof(int), _timeProvider,
-            (kind, field, value) => records.Add((kind, 0, 0, field, value)));
-        if (!_terrain.Pending) _terrainSource = null;
+        long budget = GameStateWire.MaximumBulkPayloadBytes - stream.Length - sizeof(int);
+        if (_terrain.Pending)
+        {
+            _terrain.Append(budget, _timeProvider, (kind, field, value) =>
+            {
+                records.Add((kind, 0, 0, field, value));
+                budget -= 19L + value.Length;
+            });
+        }
+        if (!_terrain.Pending && _maps.Pending && budget > 0)
+            _maps.Append(budget, _timeProvider, (kind, field, value) => records.Add((kind, 0, 0, field, value)));
+        if (!_terrain.Pending && !_maps.Pending) _terrainSource = null;
         return EncodePublication(revision, false, stream, writer, records);
     }
 
@@ -320,7 +340,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
             throw new InvalidDataException("Game publication exceeds bulk bound.");
         return new(revision, baseline, GameStateWire.Split(sessionEpoch, viewEpoch, revision, baseline, stream.ToArray()))
         {
-            MoreTerrain = _terrain.Pending,
+            MoreTerrain = _terrain.Pending || _maps.Pending,
             ComponentBytes = records.GroupBy(r => r.Field).ToDictionary(g => g.Key, g => g.Sum(r => 19L + r.Data.Length))
         };
     }

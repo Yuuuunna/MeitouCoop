@@ -142,6 +142,17 @@ public abstract record MachineControlCommand : SimCommand
 /// <summary>Takes the craft at <paramref name="Index"/> off a bench's queue (its progress is lost, as the original).</summary>
 public sealed record CancelCraft(string Site, int Index) : MachineControlCommand;
 
+/// <summary>
+/// Moves the bench job at From to To if the queue still has the revision and recipe keys seen when the player took the row.
+/// </summary>
+public sealed record MoveCraft(string Site, int From, int To, IReadOnlyList<string> Expected) : MachineControlCommand
+{
+    /// <summary>
+    /// The queue revision at the press. Null keeps the recipe-only check for callers using the original command signature.
+    /// </summary>
+    public long? ExpectedRevision { get; init; }
+}
+
 /// <summary>Sets a bench's repeat flag: a finished craft goes back to the end of the queue.</summary>
 public sealed record RepeatCrafts(string Site, bool Repeat) : MachineControlCommand;
 

@@ -157,7 +157,7 @@ static class HudTips
         /// A stat's line: the stored value plus the gear bonus, times the stat multiplier and <paramref name="factor"/>.
         /// </summary>
         public HudStatLine Line(string label, StatsEnumerated stat, float factor = 1) =>
-            new(label, (Stored(stat) + CombatSystem.GearBonus(Cold, stat)) * Med.StatMultiplier(stat) * factor, Stored(stat));
+            new(label, (Stored(stat) + CombatSystem.GearBonus(Cold, stat)) * Med.StatMultiplier(stat) * factor, Stored(stat)) { Stat = stat };
 
         /// <summary>
         /// The equipment bonus indoors: a positive bonus is dropped under an indoors penalty, then the modifier is added.
@@ -217,6 +217,85 @@ static class HudTips
     }
 
     /// <summary>
+    /// Effective skill levels indexed by <see cref="StatsEnumerated"/>, matching <see cref="Lines"/> for combat/attribute stats and applying
+    /// <see cref="CombatSystem.GearBonus"/> and <see cref="MedicalState.StatMultiplier"/> across all stored stats.
+    /// </summary>
+    public static float[] EffectiveSkills(
+        CharacterCold cold, MedicalState med, CharacterStats stats, HudCombat? hc, GameConstants? constants, bool inBuilding, bool inside,
+        ExtendedStats? extended = null)
+    {
+        var p = new StatPanel(cold, med, stats, hc, constants, inBuilding, inside, extended ?? cold.Extended);
+        var result = new float[StatsInfo.Count];
+
+        for (int i = 1; i < result.Length; i++)
+        {
+            var stat = (StatsEnumerated)i;
+            if (StatsInfo.StorageOf(stat) != stat) continue;
+            result[i] = EffectiveStatValue(p, stat);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// One stat's effective value under gear, injury, hunger, weather, indoors, encumbrance and stance modifiers.
+    /// </summary>
+    static float EffectiveStatValue(in StatPanel p, StatsEnumerated stat) => stat switch
+    {
+        StatsEnumerated.MeleeAttack => EffectiveAttack(p),
+        StatsEnumerated.MeleeDefence => EffectiveDefense(p),
+        StatsEnumerated.MartialArts => EffectiveMartialArts(p),
+        StatsEnumerated.Dodge => EffectiveDodge(p),
+        StatsEnumerated.Toughness => p.Stats.ScaledToughness,
+        StatsEnumerated.Athletics => p.Stored(stat) * p.Med.StatMultiplier(stat, StatUse.All, p.Factors) * (p.Fighter?.AthleticsFactor ?? 1),
+        StatsEnumerated.Stealth => p.Stored(stat) * (p.Fighter?.StealthMult ?? 1) * p.Med.LegItemFactor(stat) * p.Med.ArmItemFactor(stat),
+        _ => (p.Stored(stat) + CombatSystem.GearBonus(p.Cold, stat)) * p.Med.StatMultiplier(stat, StatUse.All, p.Factors),
+    };
+
+    /// <summary>
+    /// Effective Melee Attack matching <see cref="AddAttackAndDefense"/>.
+    /// </summary>
+    static float EffectiveAttack(in StatPanel p)
+    {
+        int gear = (int)((p.Fighter?.AttackBonus ?? 0) + (p.Weapon?.AttackMod ?? 0));
+        int change = p.Indoors(gear, p.IndoorsMod) - p.Dust;
+        return change * p.Age + p.Eff(StatsEnumerated.MeleeAttack);
+    }
+
+    /// <summary>
+    /// Effective Melee Defence matching <see cref="AddDefense"/>.
+    /// </summary>
+    static float EffectiveDefense(in StatPanel p)
+    {
+        int def = (int)((p.Fighter?.DefenceBonus ?? 0) + (p.Weapon?.DefenceMod ?? 0));
+        int defChange = def + (p.Inside ? p.IndoorsMod : 0) + (p.Defensive ? 20 : 0);
+        return defChange + p.Eff(StatsEnumerated.MeleeDefence);
+    }
+
+    /// <summary>
+    /// Effective Martial Arts matching <see cref="AddMartialArts"/>.
+    /// </summary>
+    static float EffectiveMartialArts(in StatPanel p)
+    {
+        int gear = (int)(p.Fighter?.UnarmedBonus ?? 0);
+        int bonus = p.Indoors(gear, p.Fighter?.FistsItem?.Stats.IndoorsMod ?? 8) - p.Dust;
+        return (0.2f + 0.8f * p.E) * (bonus + p.Eff(StatsEnumerated.MartialArts));
+    }
+
+    /// <summary>
+    /// Effective Dodge matching <see cref="AddDodge"/>.
+    /// </summary>
+    static float EffectiveDodge(in StatPanel p)
+    {
+        var fighter = p.Fighter;
+        float dodge = p.Stats[StatsEnumerated.Dodge];
+        float encumbrance = -(1 - Math.Clamp(p.E, 0.4f, 1)) * dodge;
+        float legs = -(1 - Math.Clamp(Speed.LegFactor(p.Med), 0.5f, 1)) * dodge;
+        float gear = dodge * (fighter?.DodgeMult ?? 1) - dodge;
+        return dodge + encumbrance + legs + gear + (p.Defensive && (fighter is null || fighter.Unarmed) ? 20 : 0);
+    }
+
+    /// <summary>
     /// An animal's Age line.
     /// </summary>
     static void AddAge(in StatPanel p, List<HudStatLine> lines)
@@ -273,7 +352,7 @@ static class HudTips
             (Loc.Tr("Strength XP:"), Loc.Tr("{1,num}%", (int)((1 - e) * 100))),
         };
         if (p.Hc is { } fists) tip.Add((Loc.Tr("Damage:"), Int(fists.UnarmedDamage)));
-        lines.Add(new HudStatLine("Martial Arts:", value, value - change) { Tip = tip });
+        lines.Add(new HudStatLine("Martial Arts:", value, value - change) { Tip = tip, Stat = StatsEnumerated.MartialArts });
     }
 
     /// <summary>
@@ -288,6 +367,7 @@ static class HudTips
         int value = (int)(change * p.Age + p.Eff(StatsEnumerated.MeleeAttack));
         lines.Add(new HudStatLine("Attack:", value, value - change)
         {
+            Stat = StatsEnumerated.MeleeAttack,
             Tip =
             [
                 (Loc.Tr("Total equipment bonuses:"), Signed(gear)),
@@ -313,7 +393,7 @@ static class HudTips
         if (p.Defensive) defTip.Add((Loc.Tr("Defensive combat mode:"), Good + "+20"));
         defTip.Add((Loc.Tr("Weapon indoors penalty:"), p.InBuilding ? Signed(p.IndoorsMod) : None));
         defTip.Add((Loc.Tr("Your defense skill is your chance of blocking enemy attacks."), ""));
-        lines.Add(new HudStatLine("Defense:", defValue, defValue - defChange) { Tip = defTip });
+        lines.Add(new HudStatLine("Defense:", defValue, defValue - defChange) { Tip = defTip, Stat = StatsEnumerated.MeleeDefence });
     }
 
     /// <summary>
@@ -369,7 +449,7 @@ static class HudTips
                 (Loc.Tr("Wound degeneration speed:"), Loc.Tr("{1,num=fix,p=2}x", MedicalState.DegenerationMult(constants, tough)))]);
         }
         if (p.Hc is { } r) toughnessTip.Add((Loc.Tr("Damage resistance:"), Loc.Tr("{1,num}%", (int)(r.Resistance * 100))));
-        lines.Add(new HudStatLine("Toughness:", tough, tough) { Tip = toughnessTip });
+        lines.Add(new HudStatLine("Toughness:", tough, tough) { Tip = toughnessTip, Stat = StatsEnumerated.Toughness });
     }
 
     /// <summary>
@@ -395,7 +475,7 @@ static class HudTips
         };
         if (p.Defensive) dodgeTip.Add((Loc.Tr("Defensive mode:"), Signed(20)));
         dodgeTip.Add((Loc.Tr("-End total:"), Signed(Round(total))));
-        lines.Add(new HudStatLine("Dodge:", value, value - change) { Tip = dodgeTip });
+        lines.Add(new HudStatLine("Dodge:", value, value - change) { Tip = dodgeTip, Stat = StatsEnumerated.Dodge });
     }
 
     /// <summary>

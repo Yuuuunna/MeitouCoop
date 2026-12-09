@@ -1,0 +1,781 @@
+using System.Diagnostics;
+using System.Numerics;
+using Meitou.Data.Textures;
+using Meitou.Data.Ui;
+using Meitou.Game.Host;
+using Meitou.Game.Host.Input;
+using Meitou.Game.Rendering.Gpu;
+using Meitou.Game.Rendering.Ui;
+using Meitou.Game.Ui.Kit;
+using Meitou.Localisation;
+using Meitou.Modding;
+
+namespace Meitou.Game.Ui.Hud;
+
+/// <summary>
+/// Orchestrates the native Meitou HUD in <see cref="UiMode.Meitou"/>: owns <see cref="MeitouUiRenderer"/>, <see cref="UiThemeCatalog"/>,
+/// <see cref="KitMotion"/>, <see cref="KitInput"/>, <see cref="KitCanvas"/>, all built-in v12 docks, <see cref="HudEditOverlay"/>, and <see cref="ModHudHost"/>.
+/// Runs cleanly on both Vulkan (<c>UiLayer</c>) and Metal (<c>Backbuffer</c>) with zero MyGUI XML dependency for the HUD.
+/// </summary>
+internal sealed class HudComposer : IDisposable
+{
+    #region Fields
+
+    /// <summary>
+    /// Low-level GPU batch renderer.
+    /// </summary>
+    readonly MeitouUiRenderer _renderer;
+
+    /// <summary>
+    /// Theme catalog (built-in + data-mod <c>ui-theme.json</c> + code-mod themes).
+    /// </summary>
+    public UiThemeCatalog Themes { get; } = new();
+
+    /// <summary>
+    /// Mod HUD seam host (docks, drawers, pills, portrait overlays, panels, themes).
+    /// </summary>
+    public ModHudHost ModHost { get; }
+
+    /// <summary>
+    /// Interactive HUD Edit Mode overlay.
+    /// </summary>
+    public HudEditOverlay EditOverlay { get; } = new();
+
+    /// <summary>
+    /// Animation smoother.
+    /// </summary>
+    readonly KitMotion _motion = new();
+
+    /// <summary>
+    /// Pointer, wheel, focus, and inline-edit state.
+    /// </summary>
+    readonly KitInput _input = new();
+
+    /// <summary>
+    /// High-level kit canvas.
+    /// </summary>
+    readonly KitCanvas _canvas;
+
+    /// <summary>
+    /// Public <see cref="IMeitouCanvas"/> adapter for code/Lua mods.
+    /// </summary>
+    readonly ModKitCanvasAdapter _modCanvas;
+
+    /// <summary>
+    /// Built-in docks.
+    /// </summary>
+    readonly InspectorDock _inspector = new();
+    readonly SquadDock _squad = new();
+    readonly CommandDock _command = new();
+    readonly OutpostDock _outpost = new();
+    readonly HudBanners _banners = new();
+
+    /// <summary>
+    /// Native Meitou floating Character Stats window.
+    /// </summary>
+    readonly MeitouStatsWindow _statsWindow = new();
+
+    /// <summary>
+    /// Native Meitou Build Mode selector, details plate, actions plate, and 3D translation gizmo.
+    /// </summary>
+    readonly MeitouBuildWindow _buildWindow = new();
+
+    /// <summary>
+    /// Native Meitou New Game dialog (rendered when <c>"new-game"</c> is open in <see cref="UiMode.Meitou"/>).
+    /// </summary>
+    readonly Title.MeitouNewGameDialog _newGameDialog = new();
+
+    /// <summary>
+    /// Native Meitou Load &amp; Import Game dialog (rendered when <c>"load"</c> or <c>"import"</c> is open in <see cref="UiMode.Meitou"/>).
+    /// </summary>
+    readonly Title.MeitouLoadDialog _loadDialog = new();
+
+    /// <summary>
+    /// Active player interface reference from the latest frame (used to route frontend dialog shortcuts).
+    /// </summary>
+    PlayerInterface? _lastPlayer;
+
+    /// <summary>
+    /// True while a native Meitou frontend modal dialog (<c>new-game</c>, <c>load</c>, <c>import</c>) is open and not covered by a message box.
+    /// </summary>
+    bool _frontendDialogActive;
+
+    /// <summary>
+    /// Reusable edit-mode dock list (zero per-frame allocation).
+    /// </summary>
+    readonly List<HudEditOverlay.EditableDock> _editableDocks = new(12);
+
+    /// <summary>
+    /// Cached modular per-dock edit options for built-in docks (rebuilt on <see cref="OpenEditMode"/>).
+    /// </summary>
+    readonly List<MeitouDockOption> _inspectorOptions = new(4);
+    readonly List<MeitouDockOption> _squadOptions = new(6);
+    readonly List<MeitouDockOption> _commandOptions = new(4);
+    readonly List<MeitouDockOption> _outpostOptions = new(4);
+    readonly List<MeitouDockOption> _bannersOptions = new(4);
+
+    /// <summary>
+    /// Overlay-layer hovered tooltip carried to the next frame for floating mod panels.
+    /// </summary>
+    string? _overlayTooltip;
+
+    /// <summary>
+    /// Duration (seconds) of the slide transition between the regular HUD and the native Build Mode HUD, and vertical slide distance (logical px).
+    /// </summary>
+    const float BuildOpenDuration = 0.24f, BuildCloseDuration = 0.20f, BuildSlidePx = 56f;
+
+    /// <summary>
+    /// Normalized blend between the regular HUD (<c>0</c>) and the Build Mode HUD (<c>1</c>).
+    /// </summary>
+    float _buildTransition;
+
+    /// <summary>
+    /// Stopwatch timestamp of the previous frame for accurate <c>dt</c>.
+    /// </summary>
+    long _lastTimestamp;
+
+    /// <summary>
+    /// Cached live portrait atlas texture and size from <c>CharacterRenderer.PortraitAtlas</c>.
+    /// </summary>
+    SampledTexture? _portraitAtlas;
+    int _portraitAtlasW, _portraitAtlasH;
+
+    /// <summary>
+    /// Live user configuration (optional; falls back to defaults when null).
+    /// </summary>
+    public UserConfig? Config { get; set; }
+
+    /// <summary>
+    /// Active HUD layout configuration (bound to <see cref="Config"/> or default).
+    /// </summary>
+    public HudLayoutConfig Layout => Config?.HudLayout ?? _defaultLayout;
+
+    /// <summary>
+    /// Fallback layout when <see cref="Config"/> is not bound.
+    /// </summary>
+    readonly HudLayoutConfig _defaultLayout = CreateDefaultLayout();
+
+    /// <summary>
+    /// Fraction (0..1) of the viewport covered by opaque native Meitou HUD plates last frame.
+    /// </summary>
+    public float OpaqueCoverage => _renderer.OpaqueCoverage;
+
+    /// <summary>
+    /// Whether the pointer is currently over a native Meitou HUD dock, mod panel, or build gizmo arrow.
+    /// </summary>
+    public bool PointerOverHud => _input.PointerOverKit || _buildWindow.PointerOverGizmo || EditOverlay.Active;
+
+    /// <summary>
+    /// Whether the pointer is currently hovering an interactive kit control.
+    /// </summary>
+    public bool PointerOverButton => _input.PointerOverInteractive || _buildWindow.PointerOverGizmo;
+
+    /// <summary>
+    /// Whether a native kit widget, inline editor, or build gizmo drag is currently capturing pointer or keyboard input.
+    /// </summary>
+    public bool CapturesPointer => _input.CapturesPointer || _buildWindow.CapturesGizmo || EditOverlay.Active;
+
+    /// <summary>
+    /// Whether an inline editable label (e.g. Outpost name) currently has keyboard focus.
+    /// </summary>
+    public bool CapturesKeyboard => _input.CapturesKeyboard;
+
+    /// <summary>
+    /// Current hovered tooltip text from the native Meitou HUD (consumed by <see cref="TooltipRuntime"/>).
+    /// </summary>
+    public string? HoveredTooltip => EditOverlay.Active ? null : (_input.HoveredTooltip ?? _overlayTooltip);
+
+    /// <summary>
+    /// Current hovered widget rectangle for tooltip anchoring.
+    /// </summary>
+    public UiRect HoveredRect => _input.HoveredRect;
+
+    /// <summary>
+    /// Screen rectangles of all native HUD docks and overlay panels drawn last frame (for non-overlapping tooltip placement).
+    /// </summary>
+    public IReadOnlyList<UiRect> DockBounds => _input.HitRects;
+
+    #endregion
+
+    #region Construction
+
+    /// <summary>
+    /// Creates the native Meitou HUD composer on <paramref name="gpu"/>.
+    /// </summary>
+    public HudComposer(IGpuContext gpu, MyGuiResources resources, Func<string, string?> resolve, RgbaImage? preloadedAtlas = null)
+    {
+        _renderer = new MeitouUiRenderer(gpu, resources, resolve, preloadedAtlas);
+        ModHost = new ModHudHost(Themes);
+        _canvas = new KitCanvas(_renderer, new UiTokens(), _motion, _input);
+        _modCanvas = new ModKitCanvasAdapter(_canvas);
+        _lastTimestamp = Stopwatch.GetTimestamp();
+    }
+
+    /// <summary>
+    /// Updates the live portrait atlas texture sampled by <see cref="SquadDock"/>.
+    /// </summary>
+    public void SetPortraitAtlas(GpuTexture texture, SampledTexture sampled)
+    {
+        _portraitAtlas = sampled;
+        _portraitAtlasW = (int)texture.Desc.Width;
+        _portraitAtlasH = (int)texture.Desc.Height;
+    }
+
+    /// <summary>
+    /// Returns the live bottom-left anchor point above the Left Inspector for selected-building MyGUI windows (<see cref="PlayerInterface.OwnWindowAnchor"/>).
+    /// </summary>
+    public Vector2? OwnWindowAnchor(int viewportHeight)
+    {
+        if (_inspector.LastBounds.Width <= 0) return null;
+        return new Vector2(_inspector.LastBounds.X, _inspector.LiveTopY - 0.01f * viewportHeight);
+    }
+
+    /// <summary>
+    /// Enters interactive HUD Edit Mode (typically invoked from Settings -> Interface or <c>InputAction.EditHud</c>).
+    /// </summary>
+    public void OpenEditMode(Action? onClose = null)
+    {
+        if (EditOverlay.Active) return;
+
+        var cfg = Config;
+        string? prevBarStyle = cfg?.HudBarStyle;
+        bool prevKatana = cfg?.HudKatanaDecor ?? true;
+        bool prevStatHairlines = cfg?.HudStatHairlines ?? true;
+        string? prevSquadBg = cfg?.HudSquadBackground;
+        string? prevSquadTabs = cfg?.HudSquadTabs;
+        string? prevSquadAlign = cfg?.HudSquadAlign;
+        string? prevSquadVAlign = cfg?.HudSquadVAlign;
+        string? prevSquadEdge = cfg?.HudSquadPortraitEdge;
+        bool prevVignette = cfg?.HudVignette ?? true;
+        RunSpeedLabelMode prevRunSpeedLabels = cfg?.RunSpeedLabels ?? RunSpeedLabelMode.IconAndText;
+
+        RebuildBuiltInDockOptions();
+
+        EditOverlay.Open(Layout,
+            onSave: () =>
+            {
+                Config?.Save();
+                _renderer.InvalidateAllDocks();
+                onClose?.Invoke();
+            },
+            onCancel: () =>
+            {
+                if (cfg is not null)
+                {
+                    if (prevBarStyle is not null) cfg.HudBarStyle = prevBarStyle;
+                    cfg.HudKatanaDecor = prevKatana;
+                    cfg.HudStatHairlines = prevStatHairlines;
+                    if (prevSquadBg is not null) cfg.HudSquadBackground = prevSquadBg;
+                    if (prevSquadTabs is not null) cfg.HudSquadTabs = prevSquadTabs;
+                    if (prevSquadAlign is not null) cfg.HudSquadAlign = prevSquadAlign;
+                    if (prevSquadVAlign is not null) cfg.HudSquadVAlign = prevSquadVAlign;
+                    if (prevSquadEdge is not null) cfg.HudSquadPortraitEdge = prevSquadEdge;
+                    cfg.HudVignette = prevVignette;
+                    cfg.RunSpeedLabels = prevRunSpeedLabels;
+                }
+
+                _renderer.InvalidateAllDocks();
+                onClose?.Invoke();
+            });
+    }
+
+    /// <summary>
+    /// The Edit HUD key (<c>InputAction.EditHud</c>): opens HUD Edit Mode, or saves the layout and leaves it when it is open, as its Save does.
+    /// </summary>
+    public void ToggleEditMode()
+    {
+        if (EditOverlay.Active) EditOverlay.Save();
+        else OpenEditMode();
+    }
+
+    #endregion
+
+    #region Frame Drawing
+
+    /// <summary>
+    /// Draws the base native Meitou HUD layer (vignette + built-in docks + mod docks) into <paramref name="target"/>.
+    /// Called before <c>FaithfulScreens</c> floating windows so Inventory/Stats/Map/Build windows layer cleanly on top.
+    /// </summary>
+    public void DrawHudLayer(PlayerInterface player, GpuTexture? target, int width, int height)
+    {
+        long now = Stopwatch.GetTimestamp();
+        float dt = (float)(now - _lastTimestamp) / Stopwatch.Frequency;
+        _lastTimestamp = now;
+        _motion.Step(dt);
+        _squad.ForgetTiles();
+
+        bool blockedByWindow = EditOverlay.Active || player.ModalOpen || _input.ContainsOverlay(player.Mouse)
+            || player.FaithfulScreens.Contains(player.Mouse) || player.PointerOverPopupOverlay;
+        _input.BeginFrame(player.Mouse, _motion.Time, blockedByWindow);
+        _input.PlayClick = () => player.InterfaceSounds.Sound("General_Click");
+        _input.ClipboardRead = player.ClipboardRead;
+        _input.ClipboardWrite = player.ClipboardWrite;
+
+        _renderer.BeginFrame(width, height);
+
+        bool hardHidden = !player.UiVisible
+            || player.TitleOpen
+            || player.CharacterEditor.EditorOpen
+            || player.DialogueWindow.ConversationShown
+            || player.HideHudForSettings;
+
+        if (hardHidden && !EditOverlay.Active)
+        {
+            _buildTransition = player.Build.Active ? 1f : 0f;
+            return;
+        }
+
+        if (EditOverlay.Active)
+            _buildTransition = 0f;
+        else
+            _buildTransition = Math.Clamp(_buildTransition + dt / (player.Build.Active ? BuildOpenDuration : -BuildCloseDuration), 0f, 1f);
+
+        float hudVis = EditOverlay.Active ? 1f : EaseOutCubic(Math.Clamp(1f - _buildTransition / 0.55f, 0f, 1f));
+        if (hudVis <= 0.001f) return;
+
+        var cfg = Config;
+        float rustOp = cfg?.HudRustOpacity ?? 0.65f;
+        float plateOp = cfg?.HudPlateOpacity ?? 1.00f;
+        string? themeId = cfg?.UiTheme;
+        bool vignette = cfg?.HudVignette ?? true;
+        bool cleanBars = string.Equals(cfg?.HudBarStyle, "clean", StringComparison.OrdinalIgnoreCase);
+        bool katana = cfg?.HudKatanaDecor ?? true;
+        bool statHairlines = cfg?.HudStatHairlines ?? true;
+        bool solidSquad = string.Equals(cfg?.HudSquadBackground, "solid", StringComparison.OrdinalIgnoreCase);
+        string squadTabs = cfg?.HudSquadTabs ?? "bottom";
+        string squadAlign = cfg?.HudSquadAlign ?? "center";
+        string squadVAlign = cfg?.HudSquadVAlign ?? "center";
+        string squadPortraitEdge = cfg?.HudSquadPortraitEdge ?? "fade";
+        RunSpeedLabelMode runSpeedLabels = cfg?.RunSpeedLabels ?? RunSpeedLabelMode.IconAndText;
+
+        _canvas.Tokens = Themes.Resolve(themeId, rustOp, plateOp, _renderer.Atlas.PaperInkColour);
+        float baseScale = ComputeBaseScale(width, height, player.InterfaceScale);
+        _canvas.Scale = baseScale;
+
+        bool prevBlocked = _input.BlockedByWindow;
+        if (player.Build.Active) _input.BlockedByWindow = true;
+
+        bool sliding = hudVis < 0.999f;
+        if (sliding)
+        {
+            _renderer.PushOffset(new Vector2(0f, (1f - hudVis) * BuildSlidePx * baseScale));
+            _renderer.PushOpacity(hudVis);
+        }
+
+        if (vignette && !solidSquad) _canvas.Vignette(width, height);
+
+        var layout = Layout;
+        var ctx = new MeitouHudContext(
+            player.Session.CurrentSnapshot,
+            player.Lead(),
+            player.BuildingSelection.SelectedBuildingKey,
+            width, height, baseScale,
+            cmd => player.Say(cmd));
+
+        // Built-in docks
+        _inspector.Draw(_canvas, player, layout.GetOrCreate(HudLayoutConfig.LeftInspectorId), width, height, baseScale,
+            cleanBars, katana, statHairlines, (r, bldg) => ModHost.DrawInspectorSections(_modCanvas, ctx, r, bldg));
+
+        _squad.Draw(_canvas, player, layout.GetOrCreate(HudLayoutConfig.SquadId), width, height, baseScale,
+            solidSquad, squadTabs, squadAlign, squadVAlign, squadPortraitEdge, _portraitAtlas, _portraitAtlasW, _portraitAtlasH,
+            (m, r) => ModHost.DrawPortraitOverlays(_modCanvas, ctx, m, r),
+            (sq, r) => ModHost.DrawSquadTabBadges(_modCanvas, ctx, sq, r));
+
+        _command.Draw(_canvas, player, layout.GetOrCreate(HudLayoutConfig.RightCommandId), width, height, baseScale,
+            runSpeedLabels, r => ModHost.DrawUtilityPills(_modCanvas, ctx, r));
+
+        _outpost.Draw(_canvas, player, layout.GetOrCreate(HudLayoutConfig.OutpostId), width, height, baseScale);
+        _banners.Draw(_canvas, player, layout.GetOrCreate(HudLayoutConfig.BannersId), width, height, baseScale);
+
+        // Mod-registered HUD docks
+        ModHost.DrawDocks(_canvas, _modCanvas, ctx, layout, width, height, baseScale);
+
+        if (sliding)
+        {
+            _renderer.PopOpacity();
+            _renderer.PopOffset();
+        }
+
+        _input.BlockedByWindow = prevBlocked;
+        _renderer.Flush(target);
+    }
+
+    /// <summary>
+    /// Draws the top native Meitou layer (open floating Meitou mod panels + <see cref="HudEditOverlay"/>) above MyGUI floating windows,
+    /// and completes the input frame. Issues zero GPU passes when no mod panels or edit overlay are active.
+    /// </summary>
+    public void DrawOverlayLayer(PlayerInterface player, GpuTexture? target, int width, int height)
+    {
+        float baseScale = ComputeBaseScale(width, height, player.InterfaceScale);
+        var ctx = new MeitouHudContext(
+            player.Session.CurrentSnapshot,
+            player.Lead(),
+            player.BuildingSelection.SelectedBuildingKey,
+            width, height, baseScale,
+            cmd => player.Say(cmd));
+
+        _input.BlockedByWindow = EditOverlay.Active || player.ModalOpen;
+        float buildVis = EditOverlay.Active ? 0f : EaseOutCubic(Math.Clamp((_buildTransition - 0.30f) / 0.70f, 0f, 1f));
+        if (buildVis > 0.001f)
+        {
+            var cfg = Config;
+            _canvas.Tokens = Themes.Resolve(cfg?.UiTheme, cfg?.HudRustOpacity ?? 0.65f, cfg?.HudPlateOpacity ?? 1.00f,
+                _renderer.Atlas.PaperInkColour);
+        }
+
+        string? hudTipBeforeOverlay = _input.HoveredTooltip;
+        bool drewStats = _statsWindow.Draw(_canvas, player, width, height, baseScale);
+        bool drewBuild = _buildWindow.Draw(_canvas, player, width, height, baseScale, buildVis, BuildSlidePx);
+        bool drewPanels = ModHost.DrawOpenPanels(_canvas, _modCanvas, ctx, width, height, baseScale);
+        bool drewEdit = false;
+
+        if (EditOverlay.Active)
+        {
+            _input.BlockedByWindow = false;
+            _input.HoveredTooltip = null;
+            var layout = Layout;
+            _editableDocks.Clear();
+            _editableDocks.Add(new(HudLayoutConfig.LeftInspectorId, Loc.Tr("Inspector"), _inspector.LastBounds,
+                layout.GetOrCreate(HudLayoutConfig.LeftInspectorId), _inspectorOptions));
+            _editableDocks.Add(new(HudLayoutConfig.SquadId, Loc.Tr("Squad"), _squad.LastBounds,
+                layout.GetOrCreate(HudLayoutConfig.SquadId), _squadOptions,
+                Resizable: true, MinWidth: SquadDock.MinLogicalWidth, MaxWidth: SquadDock.MaxLogicalWidth,
+                MinHeight: SquadDock.MinLogicalHeight, MaxHeight: SquadDock.MaxLogicalHeight));
+            _editableDocks.Add(new(HudLayoutConfig.RightCommandId, Loc.Tr("Command"), _command.LastBounds,
+                layout.GetOrCreate(HudLayoutConfig.RightCommandId), _commandOptions));
+            _editableDocks.Add(new(HudLayoutConfig.OutpostId, Loc.Tr("Outpost"), _outpost.LastBounds,
+                layout.GetOrCreate(HudLayoutConfig.OutpostId), _outpostOptions));
+            _editableDocks.Add(new(HudLayoutConfig.BannersId, Loc.Tr("Banners"), _banners.LastBounds,
+                layout.GetOrCreate(HudLayoutConfig.BannersId), _bannersOptions));
+            for (int i = 0; i < ModHost.Docks.Count; i++)
+            {
+                var md = ModHost.Docks[i];
+                if (!md.Faulted)
+                {
+                    _editableDocks.Add(new(md.FullId, md.Options.Title, md.LastBounds, layout.GetOrCreate(md.FullId),
+                        md.EditOptions, md.Options.Resizable, md.Options.MinWidth, md.Options.MaxWidth,
+                        md.Options.MinHeight, md.Options.MaxHeight));
+                }
+            }
+
+            EditOverlay.Draw(_canvas, layout, _editableDocks, width, height, baseScale);
+            drewEdit = true;
+        }
+
+        _overlayTooltip = !EditOverlay.Active && _input.HoveredTooltip != hudTipBeforeOverlay ? _input.HoveredTooltip : null;
+        if (drewStats || drewBuild || drewPanels || drewEdit) _renderer.Flush(target);
+    }
+
+    /// <summary>
+    /// Draws native Meitou frontend modal dialogs (<see cref="Title.MeitouNewGameDialog"/> and <see cref="Title.MeitouLoadDialog"/>) above
+    /// the title menu and in-game HUD, and below any <c>"message"</c> confirmation box.
+    /// </summary>
+    public void DrawFrontendLayer(PlayerInterface player, GpuTexture? target, int width, int height)
+    {
+        _lastPlayer = player;
+        bool hasDialog = player.UiVisible
+            && (player.FaithfulScreens.IsOpen("new-game") || player.FaithfulScreens.IsOpen("load")
+                || player.FaithfulScreens.IsOpen("import") || player.FaithfulScreens.IsOpen("save"));
+        _frontendDialogActive = hasDialog && !player.FaithfulScreens.IsOpen("message");
+
+        var cfg = Config;
+        _canvas.Tokens = Themes.Resolve(cfg?.UiTheme, cfg?.HudRustOpacity ?? 0.65f, cfg?.HudPlateOpacity ?? 1.00f,
+            _renderer.Atlas.PaperInkColour);
+
+        string? tipBefore = _input.HoveredTooltip;
+        bool drewNewGame = _newGameDialog.Draw(_canvas, player, width, height);
+        bool drewLoad = _loadDialog.Draw(_canvas, player, width, height);
+        if (_input.HoveredTooltip != tipBefore) _overlayTooltip = _input.HoveredTooltip;
+
+        if (drewNewGame || drewLoad) _renderer.Flush(target);
+    }
+
+    /// <summary>
+    /// Completes the native Meitou UI input frame after all layers have drawn.
+    /// </summary>
+    public void EndFrame() => _input.EndFrame();
+
+    #endregion
+
+    #region Input Routing
+
+    /// <summary>Returns whether <paramref name="p"/> lies inside any native Meitou HUD dock, panel, frontend dialog, or active build gizmo.</summary>
+    public bool Contains(Vector2 p) => EditOverlay.Active || _frontendDialogActive || _input.Contains(p) || _buildWindow.PointerOverGizmo;
+
+    /// <summary>
+    /// Returns whether <paramref name="p"/> lies inside the overlay layer (open floating mod panels, frontend dialogs, build window/gizmo, or HUD Edit Mode).
+    /// </summary>
+    public bool ContainsOverlay(Vector2 p) => EditOverlay.Active || _frontendDialogActive || _input.ContainsOverlay(p) || _buildWindow.PointerOverGizmo;
+
+    /// <summary>
+    /// Commits any active inline label edit so an outside click on another window releases keyboard focus.
+    /// </summary>
+    public void CommitEdit() => _input.CommitEdit();
+
+    /// <summary>
+    /// The squad dock member whose portrait was drawn under screen point <paramref name="p"/> last frame; null over none, or where the overlay
+    /// layer (floating mod panels, Edit Mode) covers it.
+    /// </summary>
+    public Simulation.CharacterId? SquadMemberAt(Vector2 p) => ContainsOverlay(p) ? null : _squad.MemberAt(p);
+
+    /// <summary>Feeds a mouse press; returns true if consumed by the native HUD, frontend dialog, or build gizmo.</summary>
+    public bool MouseDown(MouseButton button, Vector2 p, bool shift, bool ctrl)
+    {
+        if (button == MouseButton.Left && !EditOverlay.Active && !_frontendDialogActive && _buildWindow.TryStartGizmoDrag(p)) return true;
+        return _input.OnMouseDown(button, p, shift, ctrl, forceConsume: EditOverlay.Active || _frontendDialogActive);
+    }
+
+    /// <summary>Feeds a mouse move.</summary>
+    public void MouseMove(Vector2 p) => _input.OnMouseMove(p);
+
+    /// <summary>Feeds a mouse release; returns true if consumed by the native HUD or build gizmo.</summary>
+    public bool MouseUp(MouseButton button, Vector2 p, bool shift)
+    {
+        if (button == MouseButton.Left && _buildWindow.TryEndGizmoDrag()) return true;
+        return _input.OnMouseUp(button, p, shift);
+    }
+
+    /// <summary>Feeds a mouse wheel scroll; returns true if consumed by a native HUD scroll well or active modal frontend dialog.</summary>
+    public bool Wheel(Vector2 p, float steps)
+    {
+        bool consumed = _input.OnWheel(p, steps);
+        return consumed || _frontendDialogActive;
+    }
+
+    /// <summary>Feeds a key press; handles frontend modal dialogs, Edit Mode, gizmo drag cancel, Esc-closable mod panels, inline editing, and Tab focus.</summary>
+    public bool KeyDown(Key key, bool ctrl, bool shift)
+    {
+        if (_frontendDialogActive && _lastPlayer is { } player)
+        {
+            if ((player.FaithfulScreens.IsOpen("load") || player.FaithfulScreens.IsOpen("import") || player.FaithfulScreens.IsOpen("save"))
+                && _loadDialog.HandleKey(player, _input, key))
+                return true;
+
+            if (player.FaithfulScreens.IsOpen("new-game")
+                && _newGameDialog.HandleKey(player, _input, key))
+                return true;
+
+            if (_input.OnKey(key, ctrl, shift)) return true;
+            return true;
+        }
+
+        if (EditOverlay.Active && key == Key.Escape)
+        {
+            EditOverlay.Cancel(Layout);
+            return true;
+        }
+
+        if (key == Key.Escape && _buildWindow.TryCancelGizmoDrag()) return true;
+        if (key == Key.Escape && ModHost.CloseTopPanelOnEscape()) return true;
+        return _input.OnKey(key, ctrl, shift);
+    }
+
+    /// <summary>Feeds typed characters into inline editable labels.</summary>
+    public bool TextInput(char ch) => _input.OnText(ch);
+
+    #endregion
+
+    #region Helpers
+
+    /// <summary>
+    /// Cubic ease-out curve for smooth HUD slide transitions.
+    /// </summary>
+    static float EaseOutCubic(float t)
+    {
+        float inv = 1f - Math.Clamp(t, 0f, 1f);
+        return 1f - inv * inv * inv;
+    }
+
+    /// <summary>
+    /// Computes the responsive base HUD scale from framebuffer resolution and user <c>UiScale</c>.
+    /// At 1920x1080 with <c>uiScale = 1</c> this evaluates to <c>1.11</c>, scaling smoothly at 1440p/4K and smaller viewports.
+    /// </summary>
+    static float ComputeBaseScale(int width, int height, float userScale)
+    {
+        float auto = MathF.Min(width / 1920f, height / 1080f) * 1.11f;
+        return Math.Clamp(auto * Math.Clamp(userScale, 0.7f, 1.6f), 0.65f, 2.25f);
+    }
+
+    /// <summary>Creates a default v12 <see cref="HudLayoutConfig"/>.</summary>
+    static HudLayoutConfig CreateDefaultLayout()
+    {
+        var cfg = new HudLayoutConfig();
+        cfg.ApplyBuiltInPreset("Default");
+        return cfg;
+    }
+
+    /// <summary>
+    /// Builds modular HUD Edit Mode option lists for each built-in dock and appends any mod-registered options targeting them.
+    /// </summary>
+    void RebuildBuiltInDockOptions()
+    {
+        _inspectorOptions.Clear();
+        _squadOptions.Clear();
+        _commandOptions.Clear();
+        _outpostOptions.Clear();
+        _bannersOptions.Clear();
+
+        if (Config is { } cfg)
+        {
+            _inspectorOptions.Add(MeitouDockOption.Toggle(
+                "bar-style",
+                Loc.Tr("Rib cage"),
+                Loc.Tr("Choose the classic rib-cage overlay or crisp clean health bars in the Left Inspector."),
+                () => !string.Equals(cfg.HudBarStyle, "clean", StringComparison.OrdinalIgnoreCase),
+                rib => cfg.HudBarStyle = rib ? "cage" : "clean",
+                onLabel: Loc.Tr("Rib cage"),
+                offLabel: Loc.Tr("Clean bars")));
+
+            _inspectorOptions.Add(MeitouDockOption.Toggle(
+                "katana-decor",
+                Loc.Tr("Katana"),
+                Loc.Tr("Decorative katana motif seated on the Left Inspector parchment header."),
+                () => cfg.HudKatanaDecor,
+                on => cfg.HudKatanaDecor = on));
+
+            _inspectorOptions.Add(MeitouDockOption.Toggle(
+                "stat-hairlines",
+                Loc.Tr("XP hairlines"),
+                Loc.Tr("Show thin XP progress hairlines beneath character combat stats."),
+                () => cfg.HudStatHairlines,
+                on => cfg.HudStatHairlines = on));
+
+            _squadOptions.Add(MeitouDockOption.Toggle(
+                "squad-bg",
+                Loc.Tr("Frameless"),
+                Loc.Tr("Solid rust plate behind portraits or frameless floating portraits."),
+                () => !string.Equals(cfg.HudSquadBackground, "solid", StringComparison.OrdinalIgnoreCase),
+                frameless => cfg.HudSquadBackground = frameless ? "frameless" : "solid",
+                onLabel: Loc.Tr("Frameless"),
+                offLabel: Loc.Tr("Solid plate")));
+
+            _squadOptions.Add(MeitouDockOption.Cycle(
+                "squad-tabs",
+                Loc.Tr("Place squad tabs above or below portraits, or use a compact stepper pill."),
+                () => cfg.HudSquadTabs switch
+                {
+                    "top" => Loc.Tr("Tabs top"),
+                    "stepper" => Loc.Tr("Stepper"),
+                    _ => Loc.Tr("Tabs bottom"),
+                },
+                () => cfg.HudSquadTabs = cfg.HudSquadTabs switch
+                {
+                    "bottom" => "top",
+                    "top" => "stepper",
+                    _ => "bottom",
+                }));
+
+            _squadOptions.Add(MeitouDockOption.Cycle(
+                "squad-align",
+                Loc.Tr("Align squad portraits to the left, center, or right inside the squad bar."),
+                () => cfg.HudSquadAlign switch
+                {
+                    "left" => Loc.Tr("Align left"),
+                    "right" => Loc.Tr("Align right"),
+                    _ => Loc.Tr("Align center"),
+                },
+                () => cfg.HudSquadAlign = cfg.HudSquadAlign switch
+                {
+                    "left" => "center",
+                    "center" => "right",
+                    _ => "left",
+                }));
+
+            _squadOptions.Add(MeitouDockOption.Cycle(
+                "squad-valign",
+                Loc.Tr("Align squad portraits to the top, middle, or bottom inside the squad bar."),
+                () => cfg.HudSquadVAlign switch
+                {
+                    "top" => Loc.Tr("Align top"),
+                    "bottom" => Loc.Tr("Align bottom"),
+                    _ => Loc.Tr("Align middle"),
+                },
+                () => cfg.HudSquadVAlign = cfg.HudSquadVAlign switch
+                {
+                    "top" => "center",
+                    "center" => "bottom",
+                    _ => "top",
+                }));
+
+            _squadOptions.Add(MeitouDockOption.Cycle(
+                "squad-edges",
+                Loc.Tr("Control portrait edges: smooth fade, hard cut-off, or overflow beyond the tile."),
+                () => cfg.HudSquadPortraitEdge switch
+                {
+                    "clip" => Loc.Tr("Edges: Hard"),
+                    "overflow" => Loc.Tr("Edges: Overflow"),
+                    _ => Loc.Tr("Edges: Fade"),
+                },
+                () => cfg.HudSquadPortraitEdge = cfg.HudSquadPortraitEdge switch
+                {
+                    "fade" => "clip",
+                    "clip" => "overflow",
+                    _ => "fade",
+                }));
+
+            _squadOptions.Add(MeitouDockOption.Toggle(
+                "squad-vignette",
+                Loc.Tr("Vignette"),
+                Loc.Tr("Subtle dark gradient behind the bottom HUD docks for contrast over bright sand."),
+                () => cfg.HudVignette,
+                on => cfg.HudVignette = on,
+                isVisible: () => !string.Equals(cfg.HudSquadBackground, "solid", StringComparison.OrdinalIgnoreCase)));
+
+            _commandOptions.Add(MeitouDockOption.Cycle(
+                "run-speed-labels",
+                Loc.Tr("How the HUD's run speed control shows Walk, Jog, Run and Group: the icon and the name, the icon only, or the name only."),
+                () => Loc.Tr("Run speed: {1}", cfg.RunSpeedLabels switch
+                {
+                    RunSpeedLabelMode.IconOnly => Loc.Tr("Icon only"),
+                    RunSpeedLabelMode.TextOnly => Loc.Tr("Text only"),
+                    _ => Loc.Tr("Icon and text"),
+                }),
+                () => cfg.RunSpeedLabels = cfg.RunSpeedLabels switch
+                {
+                    RunSpeedLabelMode.IconAndText => RunSpeedLabelMode.IconOnly,
+                    RunSpeedLabelMode.IconOnly => RunSpeedLabelMode.TextOnly,
+                    _ => RunSpeedLabelMode.IconAndText,
+                }));
+        }
+
+        _squadOptions.Add(MeitouDockOption.Cycle(
+            "squad-auto-size",
+            Loc.Tr("Reset the squad bar size to fit the current squad automatically."),
+            () => Loc.Tr("Auto size"),
+            () =>
+            {
+                var p = Layout.GetOrCreate(HudLayoutConfig.SquadId);
+                p.Width = null;
+                p.Height = null;
+            },
+            isVisible: () =>
+            {
+                var p = Layout.GetOrCreate(HudLayoutConfig.SquadId);
+                return p.Width is not null || p.Height is not null;
+            }));
+
+        _outpostOptions.Add(MeitouDockOption.Toggle(
+            "outpost-collapsed",
+            Loc.Tr("Expanded"),
+            Loc.Tr("Start the outpost panel expanded or collapsed."),
+            () => !Layout.GetOrCreate(HudLayoutConfig.OutpostId).Collapsed,
+            expanded => Layout.GetOrCreate(HudLayoutConfig.OutpostId).Collapsed = !expanded,
+            onLabel: Loc.Tr("Expanded"),
+            offLabel: Loc.Tr("Collapsed")));
+
+        ModHost.AppendExtraDockOptions(HudLayoutConfig.LeftInspectorId, _inspectorOptions);
+        ModHost.AppendExtraDockOptions(HudLayoutConfig.SquadId, _squadOptions);
+        ModHost.AppendExtraDockOptions(HudLayoutConfig.RightCommandId, _commandOptions);
+        ModHost.AppendExtraDockOptions(HudLayoutConfig.OutpostId, _outpostOptions);
+        ModHost.AppendExtraDockOptions(HudLayoutConfig.BannersId, _bannersOptions);
+    }
+
+    #endregion
+
+    /// <summary>Releases GPU resources.</summary>
+    public void Dispose()
+    {
+        _loadDialog.Dispose();
+        _renderer.Dispose();
+    }
+}

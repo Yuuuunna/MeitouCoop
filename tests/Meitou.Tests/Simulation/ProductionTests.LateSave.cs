@@ -69,6 +69,7 @@ public partial class ProductionTests
         Assert.NotNull(machine);
         Assert.True(machine.Storage!.Add(data.Items.Create(Water, 7)!));
         machine.PowerOn = false;
+        machine.GetsBattery = false;
         var save = SaveCapture.Capture(world, data, new SaveClock(1, 12, 0), prepared: builder);
         var written = save.Zones[house.Zone];
         string inventoryId = written.BuildingList!.Instances.Single().States[0];
@@ -94,7 +95,7 @@ public partial class ProductionTests
             var site = world.Buildings.Find(house.Key)!;
             Assert.Equal(data.FactionIndex("runtime:remote"), site.Owner);
             var machine = world.Machines.Find(house.Key)!;
-            Assert.Equal(7, machine.Storage!.Items.Sum(i => i.Quantity)); Assert.False(machine.PowerOn);
+            Assert.Equal(7, machine.Storage!.Items.Sum(i => i.Quantity)); Assert.False(machine.PowerOn); Assert.False(machine.GetsBattery);
             var production = world.Systems.OfType<ProductionSystem>().Single();
             machine.Storage.Items.Clear();
             Assert.Same(machine, production.Ensure(world, site));
@@ -103,7 +104,7 @@ public partial class ProductionTests
             world.Machines.Remove(site.Id);
             var replacement = production.Ensure(world, site)!;
             Assert.NotSame(machine, replacement); Assert.Empty(replacement.Storage!.Items);
-            Assert.True(replacement.PowerOn);
+            Assert.Equal(site.Complete, replacement.PowerOn); Assert.True(replacement.GetsBattery);
             world.Machines.Remove(site.Id);
             var after = SaveCapture.Capture(world, data, new SaveClock(1, 12, 0), loaded);
             var written = after.Zones[house.Zone];

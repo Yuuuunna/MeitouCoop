@@ -99,7 +99,11 @@ sealed class GameModFrameHost(GameHost host) : IModFrameHost
     /// <inheritdoc/>
     public Vector3? MovePoint(Vector2 pixel) => Ui.Ray(pixel) is { } ray ? Ui.Picking.MoveHit(ray.Origin, ray.Direction) : null;
     /// <inheritdoc/>
-    public void ReleaseMod(string mod) => host.Interiors.ReleaseMod(mod);
+    public void ReleaseMod(string mod)
+    {
+        host.Interiors.ReleaseMod(mod);
+        host.Modding.Mods?.Outlines.Drop(mod);
+    }
     /// <inheritdoc/>
     public int ViewedFloor
     {
@@ -132,6 +136,15 @@ sealed class GameModFrameHost(GameHost host) : IModFrameHost
     /// <inheritdoc/>
     public void SetCameraBounds(string mod, ModCameraBounds? bounds) =>
         host.Interiors.SetCameraBounds(mod, bounds is { } b ? new Cameras.CameraBounds(b.Centre, b.Radius, b.MinPitchDegrees * MathF.PI / 180, b.MaxDistance) : null);
+    /// <inheritdoc/>
+    public IReadOnlyCollection<Meitou.Simulation.Carriers.CarrierId> HiddenCarriersOf(string mod) =>
+        host.Interiors.HiddenCarriersOf(mod);
+    /// <inheritdoc/>
+    public void SetHiddenCarriers(string mod, IReadOnlyCollection<Meitou.Simulation.Carriers.CarrierId> carriers) =>
+        host.Interiors.SetHiddenCarriers(mod, carriers);
+    /// <inheritdoc/>
+    public bool Outline(string? mod, string objectId, Vector4 colour) =>
+        host.Modding.Mods?.Outlines.Add(mod, objectId, colour) == true;
 
     /// <summary>
     /// The frame input collected independently of simulation ticks.

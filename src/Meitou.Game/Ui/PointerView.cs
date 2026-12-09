@@ -18,9 +18,9 @@ sealed class PointerView(PlayerInterface player)
     #region State
 
     /// <summary>
-    /// Whether the mouse was over a control in the last arranged UI (ArrangeUi), so the pointer needs no arrange of its own.
+    /// Whether the mouse was over a MyGUI control in the last arranged UI (ArrangeUi), so the pointer needs no arrange of its own.
     /// </summary>
-    internal bool PointerOverUi;
+    internal bool PointerOverMyGui;
 
     /// <summary>
     /// The last chosen pointer target, without the shorter outline-distance filter.
@@ -91,6 +91,11 @@ sealed class PointerView(PlayerInterface player)
     #endregion
 
     #region Pointer and hover
+
+    /// <summary>
+    /// Whether the mouse is over any interface control (MyGUI or the native Meitou HUD and its floating panels).
+    /// </summary>
+    internal bool PointerOverUi => PointerOverMyGui || player.NativeMeitouHud && player.HudComposer!.Contains(player.Mouse);
 
     /// <summary>
     /// The mouse pointer (kenshi_pointers.xml) for what the right button would do under the cursor (docs/game/ui-input.md, pointers): the quick
@@ -271,12 +276,6 @@ sealed class PointerView(PlayerInterface player)
     }
 
     /// <summary>
-    /// Whether the character's faction is hostile to the player's, or it is fighting one of the player's characters (a neutral squad robbing them):
-    /// only a hostile one gets the attack pointer, the red outline and the quick-attack right click.
-    /// </summary>
-    bool Hostile(CharacterId id) => player.Session.CurrentSnapshot.Characters.FirstOrDefault(c => c.Id == id) is not { } c || Hostile(c);
-
-    /// <summary>
     /// Whether <paramref name="c"/> is hostile to the player.
     /// </summary>
     internal bool Hostile(CharacterSnapshot c) => c.HostileToPlayer;
@@ -405,7 +404,9 @@ sealed class PointerView(PlayerInterface player)
     /// Whether the enhanced Hardware mouse shows the hand for the pointer <paramref name="name"/>: an order a right click would give (not the walk,
     /// the map's pan or ground the characters cannot reach), or an enabled button under the mouse.
     /// </summary>
-    public bool PointsAtClickable(string name) => name is not ("arrow" or "hand" or "invalidmove") || player.UiVisible && PointerOverButton;
+    public bool PointsAtClickable(string name) =>
+        name is not ("arrow" or "hand" or "invalidmove")
+        || player.UiVisible && (PointerOverButton || player.NativeMeitouHud && player.HudComposer!.PointerOverButton);
 
     /// <summary>
     /// The pointer <paramref name="name"/> as a picture with its hot spot, for the window system to draw

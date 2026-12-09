@@ -6,6 +6,7 @@ using Meitou.Game.Rendering.Gi;
 using Meitou.Game.Rendering.Gpu;
 using Meitou.Game.Rendering.Objects;
 using Meitou.Game.Rendering.Overlays;
+using Meitou.Game.Rendering.Particles;
 using Meitou.Game.Rendering.Post;
 using Meitou.Game.Rendering.Profiling;
 using Meitou.Game.Rendering.Shadows;
@@ -594,7 +595,7 @@ static partial class WorldFrame
         if (gpu.Weather is { } weather)
         {
             float scheduleHour = f.WeatherHour ?? f.Hour;
-            weather.Update(f.Eye, scheduleHour, f.Scene.Clock.SunDirection(scheduleHour).Y, held);
+            weather.Update(f.Eye, scheduleHour, f.Scene.Clock, held);
             SkyStep("weather update", ref skyStep);
             weather.Apply(gpu.Sky);
             SkyStep("weather apply", ref skyStep);
@@ -652,7 +653,7 @@ static partial class WorldFrame
     }
 
     /// <summary>
-    /// The buildings' particle effects, handed to the particles once their background read finishes.
+    /// The buildings' particle effects, handed to the world's particles once their background read finishes.
     /// </summary>
     static void TakeBuildingEffects(WorldGpu gpu)
     {
@@ -663,10 +664,22 @@ static partial class WorldFrame
             Console.WriteLine($"building effects not read: {effectsLoad.Exception?.InnerException?.Message}");
             return;
         }
-        if (gpu.Particles is not { } particles) return;
-        foreach (var byBuilding in effectsLoad.Result.GroupBy(e => e.PlacementId)) particles.SetBuildingEffects(byBuilding.Key, byBuilding.ToList());
-        var (buildings, groups) = particles.BuildingEffectCount;
-        Console.WriteLine($"particles {effectsLoad.Result.Count} building effects on {buildings} buildings in {groups} groups");
+
+        // The world's own renderer, not the frame's: the title draws with its particles (TitleScreen.DrawTitleWorld), and a read that finished
+        // under it left the game without any building's fire (#1988).
+        if (gpu.MakeParticles?.Invoke() is not { } particles) return;
+        AddBuildingEffects(particles, effectsLoad.Result);
+    }
+
+    /// <summary>
+    /// The level's building effects, read on a worker, handed to <paramref name="groups"/> by building (the renderer's particles and a
+    /// <c>--no-gpu</c> run's groups).
+    /// </summary>
+    internal static void AddBuildingEffects(IEffectGroups groups, List<PlacedEffect> read)
+    {
+        foreach (var byBuilding in read.GroupBy(e => e.PlacementId)) groups.SetBuildingEffects(byBuilding.Key, byBuilding.ToList());
+        var (buildings, count) = groups.BuildingEffectCount;
+        Console.WriteLine($"particles {read.Count} building effects on {buildings} buildings in {count} groups");
     }
 
     /// <summary>
@@ -1654,6 +1667,7 @@ static partial class WorldFrame
         particles.SunShade = ShaftDarkening(post.Options, f.Light, f.Sun.Y) * ShaftCloudFade(Overcast(gpu));
         float pixelsPerUnit = post.ParticlePixelsPerUnit(f.Camera.Projection(f.Aspect, 1, 10).M22);
         bool late = post.ParticlesAfterUpscale;
+        particles.StreaksAfterUpscale = post.StreaksAfterUpscale ? (f.ParticleLow, f.ParticleLowClose) : null;
         particles.Prepare(f.ParticleView, f.ParticleClose, f.ParticleNear, f.View, f.Eye, f.Sun, pixelsPerUnit,
             (float)post.RenderWidth * post.RenderHeight,
             post.Options.ParticleDivisor, lowViewProjection: late ? f.ParticleLow : null, lowCloseViewProjection: late ? f.ParticleLowClose : null);

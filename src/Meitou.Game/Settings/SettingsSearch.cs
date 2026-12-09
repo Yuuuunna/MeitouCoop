@@ -25,6 +25,11 @@ sealed class SettingsSearch(SettingsMenu menu)
     internal bool Focused;
 
     /// <summary>
+    /// Where the search box was last drawn.
+    /// </summary>
+    UiRect _boxBounds;
+
+    /// <summary>
     /// The text typed.
     /// </summary>
     internal string Query => _field.Text;
@@ -45,6 +50,29 @@ sealed class SettingsSearch(SettingsMenu menu)
         menu.ActiveChoice = null;
         menu.Focus = -1;
         return true;
+    }
+
+    /// <summary>
+    /// If <paramref name="at"/> is inside the search box, focuses it and places the caret there for a drag selection; false otherwise.
+    /// </summary>
+    internal bool PressIfHit(Vector2 at)
+    {
+        if (!_boxBounds.Contains(at.X, at.Y)) return false;
+
+        Press(at);
+        return true;
+    }
+
+    /// <summary>
+    /// Focuses the box on a pointer press at <paramref name="at"/>, placing the caret there for a drag selection.
+    /// </summary>
+    void Press(Vector2 at)
+    {
+        Focused = true;
+        menu.ModsPage.FilterFocused = false;
+        menu.ActiveChoice = null;
+        menu.Focus = -1;
+        menu.PressTextField(_field, _boxBounds, at);
     }
 
     /// <summary>
@@ -260,29 +288,47 @@ sealed class SettingsSearch(SettingsMenu menu)
     internal void DrawBox()
     {
         var canvas = menu.Canvas;
-        var box = canvas.R(758, 9, 262, 26);
+        var (boxX, boxW) = menu.Window.SearchBoxSlot();
+        var box = _boxBounds = canvas.R(boxX, 7, boxW, 22);
         bool lit = Focused || box.Contains(menu.Pointer.X, menu.Pointer.Y);
-        canvas.Rect(box, new(0.06f, 0.05f, 0.04f, 0.95f));
-        canvas.Rect(box with { Y = box.Y + box.Height - menu.Scale, Height = menu.Scale }, SettingsCanvas.Brass with { W = lit ? 0.9f : 0.45f });
-        menu.Hits.Add(new(box, () => Begin(), Label: "Search"));
+        canvas.Rect(box, new(0.06f, 0.05f, 0.04f, 0.94f));
+        float line = MathF.Max(1, MathF.Round(menu.Scale));
+        var rim = lit ? SettingsCanvas.Brass with { W = 0.85f } : SettingsCanvas.MainInk with { W = 0.22f };
+        canvas.Rect(box with { Height = line }, rim);
+        canvas.Rect(box with { Y = box.Y + box.Height - line, Height = line }, rim);
+        canvas.Rect(box with { Width = line }, rim);
+        canvas.Rect(box with { X = box.X + box.Width - line, Width = line }, rim);
+        menu.Hits.Add(new(box, () => Press(menu.Pointer), Label: "Search"));
 
-        var textAt = box with { X = box.X + 8 * menu.Scale, Width = box.Width - 16 * menu.Scale };
-        if (Focused) DrawEdit(textAt);
-        else if (Query.Length > 0) canvas.Text(Query, textAt, 13, SettingsCanvas.LightInk, translate: false);
+        bool showHint = !Focused && Query.Length == 0 && boxW >= 170;
+        var textAt = box with { X = box.X + 7 * menu.Scale, Width = box.Width - (showHint ? 48 : 14) * menu.Scale };
+        if (Focused || Query.Length > 0) DrawEdit(textAt);
         else canvas.Text("Search settings", textAt, 13, SettingsCanvas.MutedInk);
+
+        if (showHint)
+        {
+            var keycap = new UiRect(box.X + box.Width - 40 * menu.Scale, box.Y + 3 * menu.Scale, 36 * menu.Scale, box.Height - 6 * menu.Scale);
+            canvas.Rect(keycap, SettingsCanvas.MainInk with { W = 0.10f });
+            var kRim = SettingsCanvas.MainInk with { W = 0.22f };
+            canvas.Rect(keycap with { Height = line }, kRim);
+            canvas.Rect(keycap with { Y = keycap.Y + keycap.Height - line, Height = line }, kRim);
+            canvas.Rect(keycap with { Width = line }, kRim);
+            canvas.Rect(keycap with { X = keycap.X + keycap.Width - line, Width = line }, kRim);
+            canvas.Text("Ctrl+F", keycap, 11, SettingsCanvas.MutedInk, "Center", translate: false);
+        }
     }
 
     /// <summary>
-    /// The focused box's text, caret and selection.
+    /// The box's text, and while focused its caret and selection.
     /// </summary>
     void DrawEdit(UiRect at)
     {
         menu.Controls.Add(new("settings-search", "EditBox", at, Query, "", "", true,
             new Dictionary<string, string>
             {
-                ["Focused"] = "true",
+                ["Focused"] = Focused ? "true" : "false",
                 ["TextAlign"] = "Left VCenter",
-                ["FontPixels"] = ((int)MathF.Round(13 * menu.Scale)).ToString(CultureInfo.InvariantCulture),
+                ["FontPixels"] = menu.Canvas.FontPixels(13).ToString(CultureInfo.InvariantCulture),
                 ["CaretIndex"] = _field.Caret.ToString(CultureInfo.InvariantCulture),
                 ["SelectionStart"] = _field.SelectionStart.ToString(CultureInfo.InvariantCulture),
                 ["SelectionLength"] = _field.SelectionLength.ToString(CultureInfo.InvariantCulture),

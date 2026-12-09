@@ -5,6 +5,7 @@ using Meitou.Game.Host.WorldSync;
 using Meitou.Game.Rendering.Objects;
 using Meitou.Runtime.Placement;
 using Meitou.Simulation;
+using Meitou.Simulation.Construction;
 
 namespace Meitou.Game.Editor;
 
@@ -74,7 +75,8 @@ sealed class LevelEditorHost(GameHost host)
             return LevelEdits.Added;
         },
         Clear = LevelClear,
-        IsCleared = key => ReferenceEquals(_levelEditsWorld, host.Session.WorldIdentity) && LevelEdits.IsCleared(key),
+        ClearPlayerBuilding = LevelClearPlayerBuilding,
+        IsCleared = key => host.Session is Host.WorldSession local && ReferenceEquals(_levelEditsWorld, local.World) && LevelEdits.IsCleared(key),
         Save = LevelSave,
     };
 
@@ -109,7 +111,7 @@ sealed class LevelEditorHost(GameHost host)
                 TownPlaced(townBuilder, cleared);
             }
         }
-        foreach (var cleared in LevelEdits.Cleared) host.Gpu.Objects?.SetCleared(cleared, false);
+        foreach (var cleared in LevelEdits.Cleared) host.ObjectSpace?.SetCleared(cleared, false);
         LevelEdits.Forget();
     }
 
@@ -118,7 +120,7 @@ sealed class LevelEditorHost(GameHost host)
     /// </summary>
     TownBuildingBuilder? MakeTownBuilder(WorldObjects objects) =>
         host.PopData is null || host.Scene.Database is not { } database ? null
-            : new TownBuildingBuilder(database, objects.Levels, objects.Layouts, (x, z) => host.Gpu.Terrain.HeightAt((float)x, (float)z));
+            : new TownBuildingBuilder(database, objects.Levels, objects.Layouts, (x, z) => host.ActiveGround((float)x, (float)z));
 
     /// <summary>
     /// The edits a game save holds (<see cref="SaveGame.LevelEdits"/>), applied to the world just loaded as the live edits were: Called once the host
@@ -181,21 +183,132 @@ sealed class LevelEditorHost(GameHost host)
     internal string? PlaceInterior, PlaceExterior;
 
     /// <summary>
-    /// Places the confirmed ghosts as level buildings: each an edit with its ground height and layouts, applied to the level data, the world and
-    /// its town.
+    /// Places the confirmed ghosts: inside a player outpost or player-owned building they become completed player sites (matching original Kenshi's
+    /// level editor, docs/game/level-editor.md); elsewhere they are added as level buildings applied to the level data, world and static town.
     /// </summary>
     internal void LevelPlace(IReadOnlyList<QueuedGhost> ghosts)
     {
         if (host.Session.IsRemote) throw new InvalidOperationException("Level placement requires a local simulation session.");
         if (host.Scene.Objects is not { } objects) return;
         LevelEditsFollowWorld();
-        var townBuilder = MakeTownBuilder(objects);
+        List<PlannedBuilding>? playerPlans = null;
+        TownBuildingBuilder? townBuilder = null;
+        bool checkPlayerOutpost = PlaceInterior is null && PlaceExterior is null;
         foreach (var ghost in ghosts)
         {
+            if (checkPlayerOutpost && IsPlayerOutpostTarget(ghost))
+            {
+                playerPlans ??= [];
+                playerPlans.Add(new PlannedBuilding(ghost.Building.Id, ghost.Position, ghost.Rotation, ghost.Floor, ghost.Parent,
+                    host.Player.Build.BoundsSizeOf(ghost.Building), ghost.Outside));
+                continue;
+            }
+
+            townBuilder ??= MakeTownBuilder(objects);
             var placement = LevelEdits.Add(ghost.Building.Id, ghost.Position, ghost.Rotation,
-                host.Gpu.Terrain.HeightAt(ghost.Position.X, ghost.Position.Z), objects.Levels, PlaceInterior, PlaceExterior);
+                host.ActiveGround(ghost.Position.X, ghost.Position.Z), objects.Levels, PlaceInterior, PlaceExterior);
             ApplyPlaced(objects, placement, ghost.Building.PathMode, townBuilder);
         }
+
+        if (playerPlans is { Count: > 0 } && host.Session is Host.WorldSession local)
+            local.World.Commands.Enqueue(new DebugPlacePlayerBuildings(playerPlans) { Tick = local.World.Tick });
+    }
+
+    /// <summary>
+    /// Whether a level-editor ghost belongs to the player: parented inside a player-owned building (site, purchased town house, or player-faction
+    /// level building), or standing outdoors inside a player outpost whose centre is closer than any containing non-nest static town (mirroring
+    /// <see cref="ConstructionSystem"/>'s closest-containing-town rule on the host snapshot).
+    /// </summary>
+    bool IsPlayerOutpostTarget(QueuedGhost ghost)
+    {
+        var snapshot = host.Session.CurrentSnapshot;
+        int playerFaction = host.Session.ActiveFaction;
+        if (playerFaction < 0) return false;
+
+        if (ghost.Parent is { } parent)
+            return IsPlayerOwnedParent(snapshot, playerFaction, parent, ghost.Position);
+
+        float bestPlayerDist = float.MaxValue;
+        foreach (var outpost in snapshot.Outposts)
+        {
+            float d = ConstructionSystem.DistanceXz(outpost.Position, ghost.Position);
+            if (d <= outpost.Radius && d < bestPlayerDist) bestPlayerDist = d;
+        }
+
+        if (bestPlayerDist == float.MaxValue) return false;
+
+        if (host.PopData?.Sites is { } sites)
+        {
+            foreach (var site in sites)
+            {
+                if (site.Town.Type is Data.Gameplay.TownType.Nest or Data.Gameplay.TownType.NestMarker) continue;
+                float d = ConstructionSystem.DistanceXz(site.Position, ghost.Position);
+                if (d <= site.Town.Radius && d < bestPlayerDist) return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="parent"/> names a building owned by the player's faction: a player-built site, a purchased town house (whose
+    /// <see cref="WorldSnapshot.OwnedTownBuildings"/> entry is zone-qualified while the ghost names the bare instance id), or a level building whose
+    /// owning faction is the player's.
+    /// </summary>
+    bool IsPlayerOwnedParent(WorldSnapshot snapshot, int playerFaction, string parent, System.Numerics.Vector3 near)
+    {
+        foreach (var b in snapshot.Buildings)
+            if (b.Id == parent && b.Owner == playerFaction) return true;
+
+        var zone = WorldLayout.ZoneOf(near.X, near.Z);
+        if (snapshot.OwnedTownBuildings.Contains(parent) || snapshot.OwnedTownBuildings.Contains(BuildingKey.Of(zone, parent)))
+            return true;
+
+        if (host.PopData is not { } pop) return false;
+
+        string playerFactionId = playerFaction < pop.Factions.Count ? pop.Factions[playerFaction].Id : "";
+        string? nearestKey = null;
+        string? nearestOwner = null;
+        float bestDist = float.MaxValue;
+        foreach (var site in pop.Sites)
+        {
+            string? townOwner = site.Index < pop.SiteFactions.Count && pop.SiteFactions[site.Index] is >= 0 and var f && f < pop.Factions.Count
+                ? pop.Factions[f].Id : null;
+            foreach (var b in site.Buildings)
+            {
+                if (b.InstanceId != parent) continue;
+                float d = ConstructionSystem.DistanceXz(b.Position, near);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    nearestKey = b.Key;
+                    nearestOwner = b.OwnerFactionId ?? townOwner;
+                }
+            }
+        }
+
+        return nearestKey is not null
+            && (snapshot.OwnedTownBuildings.Contains(nearestKey)
+                || (playerFactionId.Length > 0 && nearestOwner == playerFactionId));
+    }
+
+    /// <summary>
+    /// Clears a player-built site (non-level placement) right-clicked in the level editor; false if it is not a player-built site.
+    /// </summary>
+    internal bool LevelClearPlayerBuilding(string siteId)
+    {
+        if (host.Session is not Host.WorldSession local) return false;
+        int playerFaction = local.World.Player.Faction;
+        foreach (var b in host.Session.CurrentSnapshot.Buildings)
+        {
+            if (b.Id == siteId && b.LevelPlacement is null && b.Owner == playerFaction)
+            {
+                local.World.Commands.Enqueue(new DebugRemovePlayerBuilding(siteId) { Tick = local.World.Tick });
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -206,7 +319,7 @@ sealed class LevelEditorHost(GameHost host)
     {
         objects.Levels.ApplyEdit(placement.Zone,
             LevelEdits.PlacedFile(placement, host.Scene.Database?.Find(placement.BuildingId)?.Name ?? placement.BuildingId), LevelEdits.ModName);
-        host.Gpu.Objects?.AddRuntime(placement);
+        host.ObjectSpace?.AddRuntime(placement);
         if (pathMode != 0) host.Nav?.AddRuntimeBuilding(placement);
         else host.Nav?.LevelChanged(placement.Position);
         LightPlaced(objects, placement);
@@ -233,10 +346,10 @@ sealed class LevelEditorHost(GameHost host)
     {
         if (host.Scene.Database is not { } db
                 || BuildingPlacements.Resolve(placement, db, objects.Levels,
-                (x, z) => host.Gpu.Terrain.HeightAt((float)x, (float)z)) is not { } resolved)
+                (x, z) => host.ActiveGround((float)x, (float)z)) is not { } resolved)
             return;
         host.ActiveLamps?.SetRuntime(placement.InstanceId, WorldLights.ForBuilding(db, objects.Levels, resolved, objects.Layouts));
-        host.Gpu.Particles?.SetBuildingEffects(placement.InstanceId, BuildingEffects.ForBuilding(db, objects.Levels, resolved, objects.Layouts));
+        host.ActiveEffects?.SetBuildingEffects(placement.InstanceId, BuildingEffects.ForBuilding(db, objects.Levels, resolved, objects.Layouts));
     }
 
     /// <summary>
@@ -262,17 +375,17 @@ sealed class LevelEditorHost(GameHost host)
                 // Placed in this session: it leaves the level data again (an entry with no target), the renderer and the navmesh.
                 objects.Levels.ApplyEdit(placement.Zone, LevelEdits.ClearedFile(placement), LevelEdits.ModName);
                 // The renderer's and the navmesh's runtime placements are named by the key.
-                host.Gpu.Objects?.RemoveRuntime(placement.Key);
+                host.ObjectSpace?.RemoveRuntime(placement.Key);
                 if (host.Nav is not null && host.Nav.Runtime.All().Any(p => p.Key == placement.Key)) host.Nav.RemoveRuntimeBuilding(placement.Key);
                 else host.Nav?.LevelChanged(placement.Position);
                 host.ActiveLamps?.RemoveRuntime(placement.InstanceId);
-                host.Gpu.Particles?.RemoveBuildingEffects(placement.InstanceId);
+                host.ActiveEffects?.RemoveBuildingEffects(placement.InstanceId);
                 return true;
             case false:
                 // A level building: gone from the level data (the picking, the panel, the lights), hidden in the renderer, and the navmesh zones it
                 // shaped are built again without it.
                 objects.Levels.ApplyEdit(placement.Zone, LevelEdits.ClearedFile(placement), LevelEdits.ModName);
-                host.Gpu.Objects?.SetCleared(placement, true);
+                host.ObjectSpace?.SetCleared(placement, true);
                 host.Nav?.LevelChanged(placement.Position);
                 host.ActiveLamps?.SetRuntime(placement.InstanceId, []);   // replaces the world's lamps of it with none
                 return true;

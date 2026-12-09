@@ -532,14 +532,15 @@ public static partial class MachineSave
     }
 
     /// <summary>
-    /// Reads a machine's production, power, battery, input and farm keys from its building state (a missing key leaves the default).
+    /// Reads a machine's production, power, battery, input and farm keys from its building state (a missing key leaves the default; a missing
+    /// <c>power on</c> is <paramref name="complete"/>: an unfinished site's machine stays switched off until completion).
     /// </summary>
-    static void ReadKeys(FcsRecord state, Machine m)
+    static void ReadKeys(FcsRecord state, Machine m, bool complete = true)
     {
         if (state.Ints.TryGetValue("meitou machine status", out int status)) m.Status = (byte)Math.Clamp(status, 0, byte.MaxValue);
         if (state.Floats.TryGetValue("resource mult", out float y)) m.Yield = y;
 
-        m.PowerOn = state.Bools.GetValueOrDefault("power on", true);
+        m.PowerOn = state.Bools.GetValueOrDefault("power on", complete);
         m.GetsBattery = state.Bools.GetValueOrDefault("gets battery", true);
         m.Broken = state.Bools.GetValueOrDefault("broken");
         if (m.Data.IsBattery) m.Charge = Math.Max(0, state.Floats.GetValueOrDefault("batterycharge"));
@@ -642,7 +643,7 @@ public static partial class MachineSave
             bool restoreNative = instance is not null && zone is not null
                 && (site.LevelPlacement is null || world.Fixtures.Saved?.ContainsKey(key) == true);
             // Preserve the original native reader even for a state with only a lock/broken flag.
-            if (restoreNative) RestoreSite(zone!, instance!, machine, production, factory);
+            if (restoreNative) RestoreSite(zone!, instance!, machine, production, factory, complete: site.Complete);
             // Payload detection only decides precedence over the obsolete CAMERA row, never whether native fields may load.
             bool nativePayload = restoreNative && HasNativeMachineState(zone!, instance!);
             bool importLegacy = row is not null && !nativePayload && site.LevelPlacement is not null && site.Id == key;
@@ -781,13 +782,13 @@ public static partial class MachineSave
         }
     }
 
-    static void RestoreSite(SaveZone zone, FcsInstance instance, Machine m, ProductionSystem production, ItemFactory factory, bool sharedStorage = false)
+    static void RestoreSite(SaveZone zone, FcsInstance instance, Machine m, ProductionSystem production, ItemFactory factory, bool sharedStorage = false, bool complete = true)
     {
         var state = instance.States.Select(id => zone.File.Records.FirstOrDefault(r => r.StringId == id &&
             r.RecordType == FcsRecordType.GamestateBuilding)).FirstOrDefault(r => r is not null);
         if (state is not null)
         {
-            ReadKeys(state, m);
+            ReadKeys(state, m, complete);
             if (m.Craft is not null) ReadCraft(state, m, production);
         }
         var inventory = instance.States.Select(id => zone.File.Records.FirstOrDefault(r => r.StringId == id && r.RecordType == FcsRecordType.InventoryState)).FirstOrDefault(r => r is not null);

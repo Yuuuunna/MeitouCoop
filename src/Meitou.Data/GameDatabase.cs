@@ -79,6 +79,13 @@ public sealed class GameDatabase
     public IEnumerable<GameRecord> OfType(FcsRecordType type) => _records.Values.Where(r => r.Type == type);
 
     /// <summary>
+    /// Every record of <paramref name="type"/> in the order the original lists them (<c>FUN_1406c0420</c>, <c>GameDataContainer::getDataOfType</c>):
+    /// its per-type map by string id, a boost hash map filled in load order (docs/formats/boost-unordered.md).
+    /// </summary>
+    public List<GameRecord> OfTypeInGameOrder(FcsRecordType type) =>
+        BoostHashOrder.Of(OfType(type).Select(r => r.StringId), BoostHashOrder.StringHash).ConvertAll(id => _records[id]);
+
+    /// <summary>
     /// The mods whose data files (or data phase, which counts as the mod's <c>.mod</c> file) define or change <paramref name="record"/>, by name
     /// (the file without <c>.mod</c>), each once, in load order; empty for a base-game record no mod changed. The core files
     /// (<see cref="LoadOrder.BaseFiles"/>) and translation files are not mods.
@@ -554,5 +561,11 @@ public sealed record FileHeader(int Version, string Author, string Description);
 /// </summary>
 public sealed record GameDataIssue(GameDataIssueKind Kind, string File, string? StringId, string Message)
 {
+    /// <summary>
+    /// Whether the issue is a problem to show the player: any but a record defined again or one changed before any file defines it, which is how
+    /// mods are built and what the game itself merges without a word (docs/formats/fcs-mod.md); those are only logged.
+    /// </summary>
+    public bool IsProblem => Kind is not (GameDataIssueKind.RecordAlreadyDefined or GameDataIssueKind.ModifiedRecordNotFound);
+
     public override string ToString() => StringId is null ? $"{File}: {Message}" : $"{File}: {StringId} {Message}";
 }

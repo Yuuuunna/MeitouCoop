@@ -11,7 +11,7 @@ need to decode and present server state through [mod synchronization](mod-sync.m
 `NetworkingCompatibilityTests` verifies content/order/rule changes, normalization and mismatch handling.
 
 **Observed** (source): `ServerCompatibility.EngineBuild` is the shared client/server identity for the integrated upstream rules.
-The current identity is `meitou-upstream-dd5cf1cd-authority-5`; both endpoints require lasting-character IDs, tag heights, resolved mod tints,
+The current identity is `meitou-upstream-140c8e58-authority-2`; both endpoints require lasting-character IDs, tag heights, resolved mod tints,
 named mod sounds, cage-click commands, item-tag digests, compressed JSON component envelopes,
 experience rules, corpse-machine sound metadata, sparse binary ragdoll poses, shared authority visuals, counted stack lifts,
 shown-machine hints, turret-shot sound selection, shared item-tag definitions, trail/tint/pulse/audio state and portable WAV playback identities,
@@ -23,7 +23,7 @@ The authoritative `AnimalsPickUp` rule is included in gameplay settings and thei
 unknown gameplay rules are not silently accepted. Transport and container framing remain protocol 21.
 
 **Verified** by `PartyAuthorityTests` and `UpstreamDd5cf1cdSyncTests`. Party command 175 carries an action and optional player ID.
-The gateway takes the sender from the active connection. Recipient authority component 1079 carries the player directory, membership,
+The gateway takes the sender from the active connection. Recipient authority component 1084 carries the player directory, membership,
 incoming and outgoing offers, and teammate map positions. Outside character observation, markers carry a persistent entity ID and
 quantized position without a live character ID. See [cross-faction parties](multiplayer.md#cross-faction-parties).
 
@@ -59,9 +59,11 @@ Renaming one station changes only its entry; authorization withdrawal and older 
 `DropFromLoot` joins the authority rule digest and remote read-only settings. Inventory pause/focus and the half-second jobs resume delay
 belong to the actual player's valid inventory session; closing a forged or stale session cannot affect another controller.
 
-**Observed** (source): world field 1074 (`ModViews`) carries mod views published for that recipient. World field 1075 (`OwnedTowns`) carries owned towns, world field 1076 (`CameraCut`) carries announcement camera cuts (including `Day` so repeated announcements on later days emit a fresh wire delta), and character field 2113 (`ModOpensInventory`) carries inventory-access-filter openability; `CommandProtocol` opcode 103 carries faction-scoped `BuildModeClosed` with the closing camera focus; opcode 186 acknowledges the recipient's map discoveries. Original note: World field 1075 (`OwnedTowns`)
-carries the purchased town houses as a keyed collection, one entry per town number. Command 190 (`ModClientInput`)
-validates its envelope and binds the authenticated issuer's control grant for the actor. Both require the current build identity.
+**Observed** (source): world field 1074 (`ModViews`) carries recipient-specific mod views. Field 1075 (`OwnedTowns`) carries purchased town
+houses keyed by town number. Field 1076 (`CameraCut`) includes the announcement day so a later repeat emits a fresh delta. Character field
+2113 (`ModOpensInventory`) carries inventory-access-filter openability. Command 103 (`BuildModeClosed`) carries the closing camera focus and
+faction; command 187 (`SeenDiscoveriesCommand`) acknowledges the recipient's map discoveries. Command 190 (`ModClientInput`) validates its
+envelope and binds the authenticated issuer's control grant for the actor.
 
 Extra Extensions variables and saved character mod tags remain authority-owned script/save state. Dialogue preflight checks identity,
 funds, permissions and recruitment capacity before item or variable effects. Visible results use existing inventory, dialogue and world

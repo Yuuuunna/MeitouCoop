@@ -272,6 +272,12 @@ public sealed partial class World
             BuildingsRevision = Buildings.Revision,
             CarrierFloors = CarrierSpaces.Floors.Count == 0 ? [] : CarrierSpaces.Floors.Where(VisibleCarrierFloor).ToArray(),
             TerrainPatches = Terrain.Patches,
+            MapPatches = Maps.Patches,
+            ContainerSections = Items.ContainerSections.Published(this, state,
+                (siteKey, fixture) => Nearby(fixture.Position) || Manage(fixture.Owner)
+                    || owned.Any(c => Characters.TryResolveNext(c, out int s) && Items.ContainerSources.Reaches(this, s, siteKey))),
+            OpenContainer = openContainer?.Site ?? (state.OpenContainer is { } openSite && machines.Any(m => m.Site == openSite) ? openSite : null),
+            ContainerOpenings = state.ContainerOpenings,
             NestBuildings = NestBuildings.Published().Where(b => Nearby(b.Position)).Select(b => b with { Materials = [] }).ToArray(),
             NestMeshes = NestBuildings.Meshes().Where(m => Nearby(m.Position)).ToArray(),
             NestBuildingsRevision = NestBuildings.Revision,
@@ -288,6 +294,12 @@ public sealed partial class World
             DoorGroupRevisions = doors.Select(d => d.Building).Distinct().ToDictionary(b => b, Fixtures.DoorGroupRevision, StringComparer.Ordinal),
             Beds = Fixtures.BedSpots.Where(b => Nearby(b.Position) || Manage(b.Owner)).ToArray(),
             Containers = Fixtures.ContainerSpots.Where(c => Nearby(c.Position) || Manage(c.Owner)).ToArray(),
+            TheftContainers = activeFaction is not null
+                ? System.Collections.Frozen.FrozenSet.ToFrozenSet(
+                    Crime.CrimeSystem.TheftContainers(this, activeFaction.Faction)
+                        .Where(id => Fixtures.Find(id) is { } box && (Nearby(box.Position) || Manage(box.Owner))),
+                    StringComparer.Ordinal)
+                : System.Collections.Frozen.FrozenSet<string>.Empty,
             Cages = Fixtures.CageSpots(Characters).Where(c => Nearby(c.Position) || Manage(c.Owner))
                 .Select(c => c with { Occupant = visible.Contains(c.Occupant) ? c.Occupant : CharacterId.None }).ToArray(),
             OwnedTownBuildings = player.Memberships.Where(m => Manage(m.Key)).SelectMany(m => Fixtures.OwnedProperties(m.Key)).ToHashSet(StringComparer.Ordinal),

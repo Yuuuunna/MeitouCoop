@@ -511,8 +511,7 @@ public sealed class NavQuery(NavWorld world, NavDoors? doors = null)
 
         // Only an end on a wall takes the radius off the portal (as Pull insets it); a tile-border, seam or area-change end has walkable ground
         // beyond.
-        float width = Vector2.Distance(new(left.X, left.Z), new(right.X, right.Z));
-        bool clears = width >= ((leftWall ? 1 : 0) + (rightWall ? 1 : 0)) * agent.Radius;
+        bool clears = Clears(from.Ref, to, left, right, leftWall, rightWall, agent.Radius);
         if (!clears && !from.Squeezed) return;
         if (clears) from.HasExit = true;
 
@@ -596,18 +595,28 @@ public sealed class NavQuery(NavWorld world, NavDoors? doors = null)
     {
         if (!Portal(from, edge, to, out var left, out var right, out bool leftWall, out bool rightWall)) return false;
 
+        return Clears(from, to, left, right, leftWall, rightWall, radius);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="radius"/> fits the portal from <paramref name="left"/> to <paramref name="right"/>: each end on a wall takes the
+    /// radius off its width. The width is the edge's length, or between two wall ends the distance measured between the collision shapes there
+    /// (<see cref="NavPortalMeasure"/>), which the mesh's cells narrow.
+    /// </summary>
+    bool Clears(NavRef from, NavRef to, Vector3 left, Vector3 right, bool leftWall, bool rightWall, float radius)
+    {
+        float needed = ((leftWall ? 1 : 0) + (rightWall ? 1 : 0)) * radius;
         float width = Vector2.Distance(new(left.X, left.Z), new(right.X, right.Z));
-        return width >= ((leftWall ? 1 : 0) + (rightWall ? 1 : 0)) * radius;
+        if (width >= needed) return true;
+        if (!leftWall || !rightWall || from.Zone != to.Zone) return false;
+
+        return World.Mesh(from.Zone).PortalWidths?.Width(left, right) >= needed;
     }
 
     /// <summary>
     /// The shared segment between a polygon's edge and the polygon behind it: the overlap of the two collinear edges. Left and right are as seen when
-    /// walking from <paramref name = "from"/> into <paramref name = "to"/> (polygons are counter-clockwise on the X/Z plane, so the edge's end is on the
-    /// left).
-    /// </summary>
-    bool Portal(NavRef from, int edge, NavRef to, out Vector3 left, out Vector3 right) => Portal(from, edge, to, out left, out right, out _, out _);
-    /// <summary>
-    /// As the other overload, also telling whether each end of the portal is a wall vertex (where the radius must be left clear).
+    /// walking from <paramref name="from"/> into <paramref name="to"/> (polygons are counter-clockwise on the X/Z plane, so the edge's end is on the
+    /// left); also whether each end of the portal is a wall vertex (where the radius must be left clear).
     /// </summary>
     bool Portal(NavRef from, int edge, NavRef to, out Vector3 left, out Vector3 right, out bool leftWall, out bool rightWall)
     {

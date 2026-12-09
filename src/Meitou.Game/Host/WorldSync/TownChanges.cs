@@ -50,7 +50,9 @@ sealed class TownChanges(GameHost host)
     {
         if (building.Resolved is not { } resolved) return;
         var placement = resolved.Placement with { DestroyedOverride = false, WithoutInterior = true };
-        host.ActiveObjects?.AddRuntime(placement);
+        host.ObjectSpace?.AddRuntime(placement);
+        if (host.Nav is not null && host.BuildingSync.BuildData().TryGetValue(resolved.Record.StringId, out var data) && data.PathMode != 0)
+            host.Nav.AddRuntimeBuilding(placement);
         if (host.ActiveLamps is { } lamps && host.Scene.Database is { } db && host.Scene.Objects is { } objects)
             lamps.SetRuntime(building.Key,
                 WorldLights.ForBuilding(db, objects.Levels, resolved with { Placement = placement, Destroyed = false }, objects.Layouts));
@@ -67,7 +69,8 @@ sealed class TownChanges(GameHost host)
         if (!_shownEmptied.Remove(key, out var building)) return;
         if (host.BuildingSync.ShownBuildings.ContainsKey(key) || ShownRuins.ContainsKey(key)) return;   // another overlay draws it now
         EmptiedEffects(building, emptied: false);
-        host.ActiveObjects?.RemoveRuntime(key);
+        host.ObjectSpace?.RemoveRuntime(key);
+        host.Nav?.RemoveRuntimeBuilding(key);
         host.ActiveLamps?.RemoveRuntime(key);
     }
 
@@ -139,7 +142,9 @@ sealed class TownChanges(GameHost host)
         string key = ruin.Building.Key;
         if (ShownRuins.ContainsKey(key)) HideRuin(key);
         var placement = resolved.Placement with { DestroyedOverride = ruin.Destroyed };
-        host.ActiveObjects?.AddRuntime(placement);
+        host.ObjectSpace?.AddRuntime(placement);
+        if (host.Nav is not null && host.BuildingSync.BuildData().TryGetValue(resolved.Record.StringId, out var data) && data.PathMode != 0)
+            host.Nav.AddRuntimeBuilding(placement);
         if (host.ActiveLamps is { } lamps && host.Scene.Database is { } db && host.Scene.Objects is { } objects)
             lamps.SetRuntime(key,
                 WorldLights.ForBuilding(db, objects.Levels, resolved with { Placement = placement, Destroyed = ruin.Destroyed }, objects.Layouts));
@@ -157,7 +162,8 @@ sealed class TownChanges(GameHost host)
         if (host.BuildingSync.ShownBuildings.ContainsKey(key) || _shownEmptied.ContainsKey(key))
             return;   // the player's site or bought house now: its placement is its own
         RuinEffects(ruin.Building, ruin.Building.Destroyed);   // as the level data has it
-        host.ActiveObjects?.RemoveRuntime(key);
+        host.ObjectSpace?.RemoveRuntime(key);
+        host.Nav?.RemoveRuntimeBuilding(key);
         host.ActiveLamps?.RemoveRuntime(key);
     }
 
@@ -200,18 +206,19 @@ sealed class TownChanges(GameHost host)
 
     /// <summary>
     /// Replaces a town building's particle effects (its own and its layouts', under its key and <c>key/item</c>, as the world's are laid out,
-    /// <see cref="BuildingEffects.ForBuilding"/>) with those of <paramref name="shown"/>, standing; none when null.
+    /// <see cref="BuildingEffects.ForBuilding"/>) with those of <paramref name="shown"/>, standing; none when null. Everything under its key goes,
+    /// whichever layout laid it: the world's read laid the level state's layout, where a loaded save's residents can name another
+    /// (<see cref="BuildingPlacement.InteriorLayout"/>), so the level layout's fires stayed in a bought, emptied house (#2175).
     /// </summary>
     void ReplaceEffects(TownBuilding building, BuildingPlacement? shown)
     {
-        if (host.Gpu?.Particles is not { } particles || building.Resolved is not { } resolved || host.Scene.Database is not { } db
+        if (host.ActiveEffects is not { } particles || building.Resolved is not { } resolved || host.Scene.Database is not { } db
                 || host.Scene.Objects is not { } objects)
             return;
 
-        if (host.Gpu.BuildingEffects is not null) _effectsPending = true;
-        var whole = resolved.Placement with { DestroyedOverride = false, WithoutInterior = false };
-        var every = BuildingEffects.ForBuilding(db, objects.Levels, resolved with { Placement = whole, Destroyed = false }, objects.Layouts);
-        foreach (string id in every.Select(e => e.PlacementId).Append(building.Key).Distinct()) particles.RemoveBuildingEffects(id);
+        if (host.LevelEffectsPending) _effectsPending = true;
+        particles.RemovePlacementEffects(resolved.Placement.Key);
+        if (building.Key != resolved.Placement.Key) particles.RemovePlacementEffects(building.Key);
         if (shown is null) return;
 
         var standing = BuildingEffects.ForBuilding(db, objects.Levels, resolved with { Placement = shown, Destroyed = false }, objects.Layouts);
@@ -223,7 +230,7 @@ sealed class TownChanges(GameHost host)
     /// </summary>
     void RedoPendingEffects()
     {
-        if (!_effectsPending || host.Gpu?.BuildingEffects is not null) return;
+        if (!_effectsPending || host.LevelEffectsPending) return;
 
         _effectsPending = false;
         foreach (var r in ShownRuins.Values) RuinEffects(r.Building, r.Destroyed);

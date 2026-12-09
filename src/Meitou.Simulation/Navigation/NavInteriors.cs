@@ -119,6 +119,7 @@ internal static class NavInteriors
             BuildingIds = buildingIds.Count > 0 ? [.. buildingIds] : null,
             BuildingOf = buildingIds.Count > 0 ? [.. buildingOf] : null,
             CodePoints = exterior.CodePoints,
+            PortalWidths = exterior.PortalWidths,
             Surfaces = new NavSurfaces([.. (exterior.Surfaces?.Corners ?? []).Concat(interiors.SelectMany(i => i.Mesh.Surfaces?.Corners ?? []))]),
             Terrain = exterior.Terrain,
             Heights = ZoneNavMesh.HeightsOf(heights),
@@ -218,13 +219,8 @@ internal static class NavInteriors
     /// Whether exterior polygon <paramref name="p"/>'s edge <paramref name="k"/> is narrower than a portal (an exterior polygon's neighbours
     /// are exterior).
     /// </summary>
-    static bool NarrowExteriorEdge(KeptSet m, int p, int k)
-    {
-        if (p >= m.ExteriorCount) return false;
-
-        var poly = m.Polygons[p];
-        return SeedPruner.Narrow(m.Vertices[poly[k]], m.Vertices[poly[(k + 1) % poly.Length]]);
-    }
+    static bool NarrowExteriorEdge(KeptSet m, int p, int k) =>
+        p < m.ExteriorCount && SeedPruner.Narrow(m.Vertices, m.Polygons, m.Neighbours, p, k);
 
     /// <summary>
     /// Links the door polygons of one interior (polygons [first, first + count)) to the exterior's door polygons of the same door, or a doorless one

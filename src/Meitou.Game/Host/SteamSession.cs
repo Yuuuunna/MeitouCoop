@@ -5,7 +5,7 @@ using Meitou.Localisation;
 namespace Meitou.Game.Host;
 
 /// <summary>
-/// Optional Steamworks lifetime for the Steam copy of Kenshi. No Steam binaries are shipped with Meitou.
+/// Optional Steamworks lifetime for the Steam copy of Kenshi, from the Steam API library <see cref="SteamApiLibrary"/> finds.
 /// </summary>
 sealed unsafe class SteamSession : IDisposable
 {
@@ -15,7 +15,7 @@ sealed unsafe class SteamSession : IDisposable
     const uint KenshiAppId = 233860;
 
     /// <summary>
-    /// The install's Steamworks library; zero after shutdown.
+    /// The Steam API library, loaded; 0 once shut down.
     /// </summary>
     nint _library;
 
@@ -24,9 +24,6 @@ sealed unsafe class SteamSession : IDisposable
     /// </summary>
     readonly delegate* unmanaged[Cdecl]<void> _shutdown;
 
-    /// <summary>
-    /// Takes an initialized Steamworks library.
-    /// </summary>
     SteamSession(nint library, delegate* unmanaged[Cdecl]<void> shutdown)
     {
         _library = library;
@@ -34,20 +31,14 @@ sealed unsafe class SteamSession : IDisposable
     }
 
     /// <summary>
-    /// Starts Steamworks from the Windows install; logs and skips unavailable libraries, conflicting app IDs or failed initialization.
+    /// Starts Steamworks from the Steam API library (<see cref="SteamApiLibrary"/>, Windows and Linux): null, with the reason logged, when the
+    /// library is missing, another App ID is configured or its init fails.
     /// </summary>
     public static SteamSession? TryStart(GameInstall install)
     {
-        if (!OperatingSystem.IsWindows())
+        if (SteamApiLibrary.Find(install, out string? skipped) is not { } path)
         {
-            Console.WriteLine("Steamworks: skipped (currently supported on Windows only).");
-            return null;
-        }
-
-        string path = GameFiles.Resolve(Path.Combine(install.Root, "steam_api64.dll"));
-        if (!File.Exists(path))
-        {
-            Console.WriteLine("Steamworks: skipped (steam_api64.dll is missing from the Kenshi install).");
+            Console.WriteLine($"Steamworks: skipped ({skipped}).");
             return null;
         }
 
@@ -99,7 +90,8 @@ sealed unsafe class SteamSession : IDisposable
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or FileLoadException)
         {
-            Console.WriteLine($"Steamworks: could not load Kenshi's Steam API ({e.Message}).");
+            if (library != 0) NativeLibrary.Free(library);
+            Console.WriteLine($"Steamworks: could not load the Steam API ({e.Message}).");
             return null;
         }
         finally

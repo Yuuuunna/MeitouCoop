@@ -150,7 +150,7 @@ internal sealed class RowDesires(AiSystem ai)
         ([TaskType.EatFoodOnGround], static (_, w, _, a) => Items.FeedSystem.EatDesire(w, a.Slot, a.Cold)),
         ([TaskType.CollectOutputResource], static (r, w, p, a) => r.CollectDesire(w, p, a)),
         ([TaskType.CollectOutputResourceBuildMats], static (r, _, _, a) => r.RoomDesire(a)),
-        ([TaskType.UnlockDoorHere], static (_, w, _, a) => DestinationAccess.PlayerSide(w, a.Cold) ? 0 : 1),
+        ([TaskType.UnlockDoorHere], static (_, w, _, a) => w.Player.Includes(a.Cold) ? 0 : 1),
         ([TaskType.BashDoor, TaskType.BashDoorHere], static (_, w, _, a) => BashDesire(w, a)),
         ([TaskType.BashGate, TaskType.SmashBuilding], static (_, w, _, a) => GateBashDesire(BashDesire(w, a), MatesBashing(w, a))),
         ([TaskType.AssaultFortificationsPreferGates], static (r, w, _, a) => r.AssaultTownDesire(w, a)),
@@ -161,7 +161,7 @@ internal sealed class RowDesires(AiSystem ai)
         ([TaskType.DefeatSquadLimitChaseRange], static (_, w, _, a) => Crime.ArrestGoals.ArrestsHere(w, a.Slot, a.Cold) ? 1 : 0),
         ([TaskType.OperateAutomaticMachinery], static (r, w, _, a) => r.AutomaticDesire(w, a)),
         ([TaskType.ShooStrangersOutOfMyBuildingIfPrivate],
-            static (_, _, _, a) => a.Squad is { HomeBuilding: not null, Ai.HomePublic: false } ? 1 : 0),
+            static (_, w, _, a) => a.Squad is { HomeBuilding: { } home } && !w.Fixtures.IsPublic(home.Key) ? 1 : 0),
     ];
 
     /// <summary>
@@ -295,7 +295,7 @@ internal sealed class RowDesires(AiSystem ai)
         bool block = Orders.Has(cold, CharacterOrders.Block) && CharacterFacts.PostureZero(cold);
         if (block || Orders.Holding(cold)) return CrippledStance;
         bool unique = _ai.Data.Db.Find(cold.RecordId)?.GetBool("unique") == true;
-        return DestinationAccess.PlayerSide(world, cold) || unique ? SelfPreservation.CrippledAttack : 0;
+        return world.Player.Includes(cold) || unique ? SelfPreservation.CrippledAttack : 0;
     }
 
     /// <summary>

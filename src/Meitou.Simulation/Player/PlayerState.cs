@@ -30,6 +30,13 @@ public sealed class PlayerState
     public bool Exists => Faction >= 0;
 
     /// <summary>
+    /// Whether <paramref name="c"/> is of the player's side: one of the player's characters or of the player's faction (the original's
+    /// <c>isWithThePlayer</c>, <c>FUN_140856bc0</c>; its owner path, a slave's or a pet's, is not modelled). False for none.
+    /// </summary>
+    public bool Includes(CharacterCold? c) => c is not null && (c.IsPlayer || Faction >= 0 && c.Faction == Faction
+        || c.Faction >= 0 && _factions.Find(c.Faction)?.PlayerOwned == true);
+
+    /// <summary>
     /// The player faction's name once renamed (the faction tab's name box, <see cref="RenameFactionCommand"/>; docs/game/ui-screens.md "Faction
     /// tab"); null: the faction's own name from the data ("Nameless"). Saved as the CAMERA string <c>pfaction name</c>, the GAMESTATE_FACTION name
     /// and the player platoons' faction name. Hashed only while set.
@@ -179,6 +186,11 @@ public sealed class PlayerState
     public List<CharacterId> InventoryShown { get; } = [];
 
     /// <summary>
+    /// The mod containers whose sections the open mod windows show (<see cref="Items.ShowContainers"/>). Display only: not hashed and not saved.
+    /// </summary>
+    public List<string> ShownContainers { get; } = [];
+
+    /// <summary>
     /// Every selected character's inventory grid is published, not only the inventory window's (the dev console and the agent channel read the
     /// whole selection's). Set by the host each frame (any thread). Display only: not hashed and not saved.
     /// </summary>
@@ -270,7 +282,8 @@ public sealed class PlayerState
     #region Open windows and the held item
 
     /// <summary>
-    /// The container (<see cref="Locks.Fixture.Id"/>) whose window is open and the character who opened it (<see cref="Items.OpenContainerOrder"/>),
+    /// The container (<see cref="Locks.Fixture.Id"/>) or machine (its site id) whose window is open and the character who opened it
+    /// (<see cref="Items.OpenContainerOrder"/>),
     /// and the one a character is still walking to. Display only: not hashed and not saved.
     /// </summary>
     public string? OpenContainer { get; set; }
@@ -289,6 +302,12 @@ public sealed class PlayerState
     /// The character walking to <see cref="OpeningContainer"/>.
     /// </summary>
     public CharacterId ContainerWalker { get; set; } = CharacterId.None;
+
+    /// <summary>
+    /// How many container or machine windows have opened (<see cref="OpenContainer"/>), so the host tells one opened again from one it has just
+    /// closed. Display only, as <see cref="OpenContainer"/>.
+    /// </summary>
+    public int ContainerOpenings { get; set; }
 
     /// <summary>
     /// The downed (or the player's own) character whose inventory window is open and who opened it (<see cref="Carrying.OpenLootOrder"/>), and the

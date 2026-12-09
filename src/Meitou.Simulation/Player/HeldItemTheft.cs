@@ -11,7 +11,8 @@ static class HeldItemTheft
 {
     /// <summary>
     /// Whether the held item came out of one of the player's own windows (theirs or a player-faction character's), so leaving it is not a theft and
-    /// it may be dropped; or of a character an inventory access filter makes the player's own for the one holding it.
+    /// it may be dropped; or of a character an inventory access filter makes the player's own for the one holding it; or made on the mouse
+    /// (<see cref="ItemOwner.Nowhere"/>).
     /// </summary>
     internal static bool FromPlayerWindow(World world, HeldItem held) => held.From.Holder switch
     {
@@ -19,6 +20,7 @@ static class HeldItemTheft
                 : world.Players.ControlOf(held.From.Character)?.Player == (held.ControlGrant?.Player ?? PlayerId.Local))
                 || FilteredOwn(world, held, s)),
         ItemHolder.Site => Goods(world, held.From.Site) is not { } box || MayManage(world, held, box.Owner) || world.Characters.TryResolveNext(held.Actor, out int actor) && world.Characters.Cold(actor)?.Faction == box.Owner,
+        ItemHolder.Nowhere => true,
         _ => false,
     };
 
@@ -51,7 +53,7 @@ static class HeldItemTheft
     /// its owner or a member of the owner's faction). Into the container or storage machine at <paramref name="site"/>: out of a player's window as
     /// <see cref="PutMark"/> with the site's owner (<see cref="OwnerOf"/>), out of another's (a character's, a container's or a town machine's) the
     /// take's mark of an unmarked item whatever the site's owner, a marked one unchanged (<c>FUN_140715560</c>, <b>Observed</b>: the mark needs
-    /// the source window not the player's, the clearing the player's).
+    /// the source window not the player's, the clearing the player's); into a storage that clears marks (<see cref="ClearsMarks"/>) none.
     /// </summary>
     internal static StolenMark MarkFor(World world, HeldItem held, CharacterCold? taker, bool overwrite, string? site = null)
     {
@@ -59,6 +61,7 @@ static class HeldItemTheft
         if (taker is not null)
             return item.StolenFrom >= 0 && item.StolenFrom == taker.Faction ? StolenMark.None : TheftMark(world, held, taker.Faction, overwrite);
         if (site is null) return item.Mark;
+        if (ClearsMarks(world, site)) return StolenMark.None;
 
         return FromPlayerWindow(world, held) ? PutMark(item, OwnerOf(world, site)) : TheftMark(world, held, -1, overwrite);
     }
@@ -101,6 +104,23 @@ static class HeldItemTheft
     /// gets it back; else its own (an unmarked item stays unmarked).
     /// </summary>
     internal static StolenMark PutMark(ItemInstance item, int owner) => item.StolenFrom >= 0 && item.StolenFrom == owner ? StolenMark.None : item.Mark;
+
+    /// <summary>
+    /// The stolen mark <paramref name="item"/> keeps when the player puts it into the machine at <paramref name="site"/>: none in a storage that
+    /// clears marks (<see cref="ClearsMarks"/>), else <see cref="PutMark"/> with the machine's owner.
+    /// </summary>
+    internal static StolenMark StoreMark(World world, string site, ItemInstance item) =>
+        ClearsMarks(world, site) ? StolenMark.None : PutMark(item, OwnerOf(world, site));
+
+    /// <summary>
+    /// Whether an item added to the storage at <paramref name="site"/> loses its stolen mark: a machine of the player's faction that the original
+    /// builds as a <c>ProductionBuilding</c> (<see cref="Data.Gameplay.Construction.MachineData.IsProductionBuilding"/>), so a resource storage such as
+    /// a weapon or armour rack, not a general storage. The original clears the owner of an item added to such a building's inventory section (auto-add
+    /// <c>FUN_14074c8b0</c>, a drag's drop <c>FUN_140715560</c>; <b>Verified</b> in the decompile: the holder's faction has <c>+0x250</c> set and
+    /// its vfunc <c>0x2f8</c> cast is not null), whoever puts it there.
+    /// </summary>
+    internal static bool ClearsMarks(World world, string site) =>
+        world.Machines.Find(site) is { Data.IsProductionBuilding: true } && OwnerOf(world, site) == world.Player.Faction;
 
     /// <summary>
     /// The held item leaves another faction's container or character for another owner: the pending crime of the move (a container: against its

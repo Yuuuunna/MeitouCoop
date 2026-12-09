@@ -1,9 +1,10 @@
 using System.Numerics;
+using Meitou.Simulation.Carriers;
 
 namespace Meitou.Modding;
 
 /// <summary>
-/// A mesh a code mod draws this frame (<see cref="ModMeshes.Draw"/>): its file and its world transform.
+/// A mesh a code mod draws this frame (<see cref="ModMeshes.Draw(string, IReadOnlyList{ModMesh}, Vector3?)"/>): its file and its world transform.
 /// </summary>
 /// <param name="Mesh">The mesh file (a <c>.mesh</c> the game's resources or the mod's own folder hold).</param>
 /// <param name="Transform">Where it is drawn (scale, then turn, then place).</param>
@@ -16,18 +17,9 @@ public readonly record struct ModMesh(string Mesh, Matrix4x4 Transform);
 /// </summary>
 public sealed class ModMeshes
 {
-    /// <summary>
-    /// The host's meshes of every mod.
-    /// </summary>
     readonly IModMeshHost _host;
-    /// <summary>
-    /// The mod's id, which prefixes its keys.
-    /// </summary>
     readonly string _owner;
 
-    /// <summary>
-    /// The facade of mod <paramref name="owner"/> over <paramref name="host"/>.
-    /// </summary>
     internal ModMeshes(IModMeshHost host, string owner) => (_host, _owner) = (host, owner);
 
     /// <summary>
@@ -38,7 +30,19 @@ public sealed class ModMeshes
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(meshes);
-        _host.Draw(_owner + "/" + key, meshes, tint);
+        _host.Draw(_owner + "/" + key, meshes, tint, null);
+    }
+
+    /// <summary>
+    /// Draws <paramref name="meshes"/> as <see cref="Draw(string, IReadOnlyList{ModMesh}, Vector3?)"/> does, standing on
+    /// <paramref name="carrier"/>: while it is cut away from view (<see cref="ModFrame.HiddenCarriers"/>) they are not drawn nor picked, as a
+    /// building's floor above the viewed one, and still cast their shadows.
+    /// </summary>
+    public void Draw(string key, IReadOnlyList<ModMesh> meshes, Vector3? tint, CarrierId carrier)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(meshes);
+        _host.Draw(_owner + "/" + key, meshes, tint, carrier);
     }
 
     /// <summary>
@@ -50,6 +54,17 @@ public sealed class ModMeshes
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(record);
-        return _host.DrawBuilding(_owner + "/" + key, record, transform, turret);
+        return _host.DrawBuilding(_owner + "/" + key, record, transform, turret, null);
+    }
+
+    /// <summary>
+    /// Draws the BUILDING <paramref name="record"/> as <see cref="DrawBuilding(string, string, Matrix4x4, string?)"/> does, standing on
+    /// <paramref name="carrier"/>: cut away with it as <see cref="Draw(string, IReadOnlyList{ModMesh}, Vector3?, CarrierId)"/> is.
+    /// </summary>
+    public bool DrawBuilding(string key, string record, Matrix4x4 transform, string? turret, CarrierId carrier)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(record);
+        return _host.DrawBuilding(_owner + "/" + key, record, transform, turret, carrier);
     }
 }

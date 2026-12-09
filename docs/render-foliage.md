@@ -37,6 +37,23 @@ Stable selection and complementary
 mesh/impostor splits are tested against CPU reference. Prepare resources/constants before parallel
 recording; workers record immutable draw jobs, never upload/allocate or mutate render globals.
 
+## Fade in
+
+Engine choice (the original shows a laid-out plant at once). In the game a tree, bush or rock fades in over 0.5 s (`FoliageRenderer.AppearFade`)
+from the moment it is drawable (`AppearedAt`): its group first laid out (`FoliageGroup.LaidOut`; a zone laid out again at another tier gives
+the groups it already had their first time, `FirstLaidOut`) or its mesh come in (`FoliageMeshAsset.ResidentAt`), the later. The gain
+(`AppearGain`, a smoothstep) multiplies the range fade in both culls (`FoliageGroupRange.Gain`, `FoliageCullChunk.Gain`), so the mesh's dither
+shows it; a TERRAIN-mode rock, which has no dither, comes at the middle of it. In the cascades a group casts whole from the middle of the fade
+(`CollectWork`). The traced sun takes each plant's share: [render-shadows](render-shadows.md#traced-sun). The offscreen pictures have no fade.
+**Observed** (a hidden session, a new game, a tree and rocks on open ground at 16:00 with the traced sun, every group marked as just laid out
+and the fade stretched to 6 s to capture it): the tree and its ground shadow rise together, the rocks arrive halfway.
+
+Grass rises instead: a page whose blades came in less than the fade ago (`GrassSlot.Born` on `FoliageGrassGpu.Clock`; `FoliageGrassPage.Born`
+on the CPU path) is drawn lower by the rest of its patch's tallest blade (`OrderCompute` lowers the draw's page bounds, `GrassSunk` the push's),
+in the colour, depth and motion passes alike, and its traced cards stand lower by the same (`RayGrassPatch.Sunk`, `TracedGrass.Emit`), so the
+shadow grows with the blades. **Observed** (the same session on a grassy slope, every page marked as just come in): tufts and their shadows grow
+out of the ground together.
+
 ## Grass
 
 Worker-built 576-unit pages (8x8 per zone) use placement density and terrain rules from research. A page's blades are generated into pooled arrays
@@ -44,7 +61,7 @@ Worker-built 576-unit pages (8x8 per zone) use placement density and terrain rul
 (**Observed**, allocation trace).
 Near pages draw blades. The shared grass store holds 64 MiB of blades and 32768 slots at the default distance. It scales with distance squared
 and the kept area count, up to eight times the default and 8% of the device budget, with a one-store minimum. Lower settings or fewer kept areas
-shrink the store. Under pressure it uses the eye's effective range and prioritizes the eye's pages. A resize rebuilds pages nearest first. A page that finds the store full keeps its blades and waits; the nearest waiting ones go first, and up to 16 farther pages a frame give way to them, so the store holds the grass nearest the eye (**Observed**, a test scene, x 2: 73,000 pages waiting with nearer ones behind far ones). With 64 of the eye's pages waiting, only pages nearer than the farthest of the 16 nearest waiting are made, and the loading screen stops waiting for grass. **Observed** (a second scene, x 2 in the 160 MB
+shrink the store. Under pressure it uses the eye's effective range and prioritizes the eye's pages. A resize keeps the pages: the new store takes the old one's blade ranges and slots where they are (`FoliageGrassGpu.TakeOver` copies the arena, the slot table and the prefixes on the GPU before the frame's work, and ranges and slots the old store frees afterwards go to the new one). A shrink waits until every range and slot in use lies below the smaller store; under memory pressure one that does not fit drops the pages, which are made again nearest first. Dropping them on every resize made all the grass vanish and grow back whenever a kept place came or went, the store stepping one kept place at a time (**Observed**, a play log: 11 resizes between 128 and 512 MB in one session). A page that finds the store full keeps its blades and waits; the nearest waiting ones go first, and up to 16 farther pages a frame give way to them, so the store holds the grass nearest the eye (**Observed**, a test scene, x 2: 73,000 pages waiting with nearer ones behind far ones). With 64 of the eye's pages waiting, only pages nearer than the farthest of the 16 nearest waiting are made, and the loading screen stops waiting for grass. **Observed** (a second scene, x 2 in the 160 MB
 store): retrying every waiting page each frame cost 15.8 ms of the render thread (trace: `BufferArena.Allocate` and the release of the
 partial allocation), and the pages past the store were never drawn. Pages round kept points ([render-objects.md](render-objects.md#kept-points))
 rank after the eye's; while an eye page waits for room the kept pages queue nothing and the one farthest from its point is freed each frame

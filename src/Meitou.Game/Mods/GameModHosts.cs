@@ -46,7 +46,7 @@ sealed class GameModMeshHost : IModMeshHost
     readonly List<Matrix4x4> _transforms = [];
 
     /// <inheritdoc/>
-    public void Draw(string key, IReadOnlyList<ModMesh> meshes, Vector3? tint)
+    public void Draw(string key, IReadOnlyList<ModMesh> meshes, Vector3? tint, Meitou.Simulation.Carriers.CarrierId? carrier = null)
     {
         string source = string.Join('|', meshes.Select(m => m.Mesh));
         if (Host is null) return;
@@ -55,11 +55,11 @@ sealed class GameModMeshHost : IModMeshHost
         _transforms.Clear();
         foreach (var m in meshes) _transforms.Add(m.Transform);
 
-        Show(key, made, tint is { } colour ? FarmPlants.PackTint(colour) : 0);
+        Show(key, made, tint is { } colour ? FarmPlants.PackTint(colour) : 0, carrier);
     }
 
     /// <inheritdoc/>
-    public bool DrawBuilding(string key, string record, Matrix4x4 transform, string? turret)
+    public bool DrawBuilding(string key, string record, Matrix4x4 transform, string? turret, Meitou.Simulation.Carriers.CarrierId? carrier = null)
     {
         if (Host is not { } host) return false;
         if (!_made.TryGetValue(key, out var made) || made.Source != record)
@@ -69,12 +69,12 @@ sealed class GameModMeshHost : IModMeshHost
             _made[key] = made = built;
         }
 
-        var poses = host.Gpu.Objects?.Joints.Turrets;
+        var poses = host.Gpu?.Objects?.Joints.Turrets;
         var pose = turret is not null && poses is not null && poses.TryGetValue(turret, out var found) ? found : null;
         _transforms.Clear();
         for (int i = 0; i < made.Meshes.Length; i++) _transforms.Add(Turned(made.Meshes[i].Transform, made.Joints[i], pose) * transform);
 
-        Show(key, made, 0);
+        Show(key, made, 0, carrier);
         return true;
     }
 
@@ -103,16 +103,19 @@ sealed class GameModMeshHost : IModMeshHost
     /// <summary>
     /// Shows a key's meshes at this draw's transforms: as moving meshes, else as loose pieces.
     /// </summary>
-    void Show(string key, Made made, float tint)
+    void Show(string key, Made made, float tint, Meitou.Simulation.Carriers.CarrierId? carrier)
     {
         _drawn.Add(key);
         var host = Host!;
-        if (host.Gpu.Objects is { } objects)
+        if (host.Gpu?.Objects is { } objects)
         {
-            objects.Moving.Set(key, made.Meshes, _transforms);
+            objects.Moving.Set(key, made.Meshes, _transforms, carrier);
             objects.Moving.Tint(key, tint);
         }
-        else if (host.Gpu.Debris is { } debris) Loose(host, key, made, debris);
+        else if (host.Gpu?.Debris is { } debris && !(carrier is { } on && host.Interiors.Carriers.Hides(on)))
+        {
+            Loose(host, key, made, debris);
+        }
     }
 
     /// <summary>

@@ -125,6 +125,27 @@ internal sealed unsafe partial class CharacterRenderer
     /// Whether the atlas has been cleared since it was made.
     /// </summary>
     bool _cleared;
+
+    /// <summary>
+    /// Camera distance multiplier applied to squad bar portrait cells (<c>1.0</c> normal, <c>1.28</c> in overflow framing mode).
+    /// </summary>
+    float _squadPortraitDistanceScale = 1f;
+
+    /// <summary>
+    /// Camera distance multiplier for squad bar portrait cells; changing it invalidates cached squad portrait cells so they redraw cleanly.
+    /// </summary>
+    public float SquadPortraitDistanceScale
+    {
+        get => _squadPortraitDistanceScale;
+        set
+        {
+            float clamped = Math.Clamp(value, 1f, 2f);
+            if (MathF.Abs(clamped - _squadPortraitDistanceScale) < 0.001f) return;
+            _squadPortraitDistanceScale = clamped;
+            foreach (int cell in _portraitShown.Keys.Where(c => c < LivePortraitCells - 2).ToArray())
+                _portraitShown.Remove(cell);
+        }
+    }
     /// <summary>
     /// The portraits this frame may still draw (<see cref="PortraitsPerFrame"/>).
     /// </summary>
@@ -158,6 +179,12 @@ internal sealed unsafe partial class CharacterRenderer
     /// Scratch: the still pose's layers (the idle at time 0 and the posture layers).
     /// </summary>
     readonly List<ActiveLayer> _portraitLayers = [];
+    /// <summary>
+    /// A portrait's posture clips in the original's order, each with the clip of the live layer whose slider it takes
+    /// (<see cref="AddPortraitPostures"/>).
+    /// </summary>
+    static readonly (string Clip, string Slider)[] PortraitPostures =
+        [("postures", "postures"), ("shoulder set", "neck set"), ("neck set", "shoulder set")];
 
     /// <summary>
     /// Draws the requested portraits into their cells (after <see cref="Update"/>, outside any pass). Like the original's, a portrait is a still: the
@@ -404,7 +431,8 @@ internal sealed unsafe partial class CharacterRenderer
 
         // Kenshi draws the character unrotated at the origin. Its key and environment maps stay fixed as the portrait camera turns.
         var portraitWorld = studio ? l.World : Matrix4x4.CreateScale(l.World.ScaleLength());
-        var (eye, target) = PortraitCamera(in l, portraitWorld, head, request.Serial);
+        float distScale = request.Cell < LivePortraitCells - 2 ? _squadPortraitDistanceScale : 1f;
+        var (eye, target) = PortraitCamera(in l, portraitWorld, head, request.Serial, distScale);
         var view = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY);
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(PortraitFieldOfView, 1, 0.5f, 400);
 
@@ -451,6 +479,9 @@ internal sealed unsafe partial class CharacterRenderer
         Gpu.SetPassViewport(viewport, rect);
 
         // Both the portrait key and the studio are independent of the world sky. The enhanced resolve finishes the HDR view.
+        // A mod's glow or tint marks the character in the world (docs/modding.md "Glow"), not its portrait: Vital Sense turned the squad green.
+        var glow = _live[index].Glow;
+        _live[index].Glow = null;
         _portraitLive = index;
         try
         {
@@ -459,6 +490,7 @@ internal sealed unsafe partial class CharacterRenderer
         finally
         {
             _portraitLive = -1;
+            _live[index].Glow = glow;
         }
     }
 
@@ -539,13 +571,15 @@ internal sealed unsafe partial class CharacterRenderer
         _portraitLayers.Clear();
         if (rig.Layer(_content.Database, asset.Idle, asset.Animal) is { } idle)
             _portraitLayers.Add(new ActiveLayer(idle, 0, 1));
-        foreach (var (def, time) in asset.Fixed) _portraitLayers.Add(new ActiveLayer(def, time, 1));
+        AddPortraitPostures(asset.Fixed);
         if (_portraitBones.Length < asset.PaletteCount) _portraitBones = new Matrix4x4[asset.PaletteCount];
         if (_portraitAttach.Length < asset.AttachCount) _portraitAttach = new Matrix4x4[asset.AttachCount];
         var scratch = rig.Rent();
         try
         {
-            scratch.Pose(asset.Shape, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_portraitLayers), _portraitBones);
+            // The original's portrait skeleton plays its tracks' translations at scale 1, not at the body shape's movement scale.
+            var layers = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_portraitLayers);
+            scratch.Pose(asset.Shape, layers, _portraitBones, unitMovement: true);
 
             // A still pose: swinging gear hangs as posed, its bones' copies equal the bones (CharacterAsset.SwayPalette).
             if (asset.SwayPalette) _portraitBones.AsSpan(0, rig.BoneCount).CopyTo(_portraitBones.AsSpan(rig.BoneCount));
@@ -564,18 +598,42 @@ internal sealed unsafe partial class CharacterRenderer
     }
 
     /// <summary>
+    /// Adds the posture layers of a portrait in the order the original's portrait routine enables them, each clip with the clip whose slider it is
+    /// held at: <c>shoulder set</c> at the <c>Neck position</c> slider and <c>neck set</c> at <c>Shoulder set</c>, exchanged, unlike the live body
+    /// (docs/game/ui-screens.md "Portrait cells").
+    /// </summary>
+    void AddPortraitPostures(List<(LayerDef Def, float Time)> postures)
+    {
+        foreach (var (clip, slider) in PortraitPostures)
+        {
+            int layer = postures.FindIndex(p => p.Def.Clip.Name == clip);
+            int held = postures.FindIndex(p => p.Def.Clip.Name == slider);
+            if (layer < 0) continue;
+
+            var def = postures[layer].Def;
+            float time = held < 0 ? postures[layer].Time : SliderShare(postures[held]) * def.Clip.Length;
+            _portraitLayers.Add(new ActiveLayer(def, time, 1));
+        }
+    }
+
+    /// <summary>
+    /// The slider a posture layer is held at, as a share of its clip (0 to 1).
+    /// </summary>
+    static float SliderShare((LayerDef Def, float Time) posture) => posture.Def.Clip.Length > 0 ? posture.Time / posture.Def.Clip.Length : 0;
+
+    /// <summary>
     /// The original's portrait camera (docs/character-renderer.md "Portraits"): it looks at the head bone moved by the race's <c>portrait offset</c>
     /// (in the model's axes, times the character's size) from <c>portrait distance</c> along the model's front, turned about the vertical by up to 45
     /// degrees either way and about the side axis by a few degrees, both by the character's serial.
     /// </summary>
-    static (Vector3 Eye, Vector3 Target) PortraitCamera(in Live l, Matrix4x4 world, Vector3 head, uint serial)
+    static (Vector3 Eye, Vector3 Target) PortraitCamera(in Live l, Matrix4x4 world, Vector3 head, uint serial, float distanceScale = 1f)
     {
         var race = l.Asset.Appearance.Race;
         float scale = world.ScaleLength();
         var offset = new Vector3(race.GetFloat("portrait offset x"), race.GetFloat("portrait offset y"), race.GetFloat("portrait offset z"));
         var target = Vector3.Transform(head, world) + Vector3.TransformNormal(offset, world);
         float yaw = (serial % 500 / 1000f - 0.25f) * MathF.PI, pitch = (serial % 252 / 1000f - 0.083f) * MathF.PI;
-        var local = Vector3.Transform(new Vector3(0, 0, race.GetFloat("portrait distance", 10)), Quaternion.CreateFromAxisAngle(Vector3.UnitY,
+        var local = Vector3.Transform(new Vector3(0, 0, race.GetFloat("portrait distance", 10) * distanceScale), Quaternion.CreateFromAxisAngle(Vector3.UnitY,
             yaw) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitch));
         var direction = Vector3.TransformNormal(local, world) / Math.Max(scale, 1e-3f);
         return (target + direction, target);

@@ -137,6 +137,12 @@ internal sealed partial class ZoneGeometryGatherer : IDisposable
     public bool CarveConvexObstacles { get; set; } = true;
 
     /// <summary>
+    /// The one test of whether a gathered shape carves its volume out of the floor: every shape that cannot be walked, while
+    /// <see cref="CarveConvexObstacles"/> is on.
+    /// </summary>
+    bool Carves(bool walkable) => CarveConvexObstacles && !walkable;
+
+    /// <summary>
     /// Closes the heightmap and the foliage data.
     /// </summary>
     public void Dispose()
@@ -146,10 +152,14 @@ internal sealed partial class ZoneGeometryGatherer : IDisposable
     }
 
     /// <summary>
-    /// Takes the navmesh's terrain patches now in force (<see cref="NavRuntimeBuildings.Terrain"/>; none without a runtime overlay) for the reads of
-    /// the gather that follows.
+    /// Takes the navmesh's terrain and map patches now in force (<see cref="NavRuntimeBuildings.Terrain"/>; none without a runtime overlay) for the
+    /// reads of the gather that follows.
     /// </summary>
-    void TakeTerrain() => _gatherTerrain.Publish(_runtime?.Terrain.Current ?? TerrainPatches.Empty);
+    void TakeTerrain()
+    {
+        _gatherTerrain.Publish(_runtime?.Terrain.Current ?? TerrainPatches.Empty);
+        _gatherTerrain.PublishMaps(_runtime?.Terrain.Maps ?? GroundMaps.Empty);
+    }
 
     /// <summary>
     /// The terrain heightmap's height at world (<paramref name="x"/>, <paramref name="z"/>).

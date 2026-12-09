@@ -84,6 +84,13 @@ public sealed record PlacedMesh(
     public string? ParentPlacementId { get; init; }
 
     /// <summary>
+    /// For an object of a town building's layout: the id the town's contents give it (<c>&lt;key&gt;/&lt;index&gt;</c> inside,
+    /// <c>&lt;key&gt;/exterior/&lt;index&gt;</c> outside; Data.World.TownBuildingContents), which names its container or piece; null for
+    /// every other mesh.
+    /// </summary>
+    public string? PieceId { get; init; }
+
+    /// <summary>
     /// A building of its own placed inside another (furniture or a station the player built there, a town's piece with <c>is inside building</c>) and
     /// not flagged outside: hidden while the building whose hull holds it shows its outside (game: an interior's contained objects;
     /// docs/render-objects.md "Closed interiors").
@@ -98,8 +105,8 @@ public sealed record PlacedMesh(
     public bool OutsideWhenUncovered { get; init; }
 
     /// <summary>
-    /// For a <see cref="Contained"/> player building: the building it was placed in (its parent, a site's id or a level building's instance id); null
-    /// when unknown.
+    /// For a <see cref="Contained"/> player building, or one with an <see cref="OwnFloor"/>: the building it was placed in (its parent, a site's id or
+    /// a level building's instance id); null when unknown.
     /// </summary>
     public string? ContainerId { get; init; }
 

@@ -161,6 +161,8 @@ sealed class MachineViewCache
         Flag(m.GridCharging);
         Flag(m.GridDraining);
         Flag(m.NoTown);
+        Real(m.Rated);
+        Real(m.OutputNow);
     }
 
     /// <summary>
@@ -234,6 +236,7 @@ sealed class MachineViewCache
     /// </summary>
     void RecordCraft(CraftState craft)
     {
+        Number(craft.QueueRevision);
         Number(craft.Queue.Count);
         foreach (var job in craft.Queue)
         {
@@ -257,7 +260,7 @@ sealed class MachineViewCache
         Ref(item.MaterialId);
         Ref(item.CompanyId);
         Ref(item.Crafter);
-        Ref(item.ModTag);
+        Ref(item.Tags);
         Ref(item.ColourId);
         Number(item.X);
         Number(item.Y);
@@ -278,7 +281,7 @@ sealed class MachineViewCache
     /// <summary>
     /// Records a whole number.
     /// </summary>
-    void Number(int value) => _nextValues.Add(value);
+    void Number(long value) => _nextValues.Add(value);
 
     /// <summary>
     /// Records a float by its bits (a NaN equals itself).

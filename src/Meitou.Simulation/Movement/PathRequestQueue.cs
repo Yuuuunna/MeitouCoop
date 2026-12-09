@@ -1,8 +1,11 @@
+using System.Numerics;
+
 namespace Meitou.Simulation.Movement;
 
 /// <summary>
 /// Coalesces queued requests in place, so held steering cannot continually move a character to the back of the queue.
-/// Player work has bounded priority; an already running search is never interrupted.
+/// Player work has bounded priority, and short requests (<see cref="NearDistance"/>) run ahead of long cross-map searches within their class;
+/// an already running search is never interrupted.
 /// </summary>
 internal sealed class PathRequestQueue
 {
@@ -12,19 +15,24 @@ internal sealed class PathRequestQueue
     const int UrgentBurstLimit = 4;
 
     /// <summary>
+    /// Straight-line distance up to which a request is short (a follower's catch-up to its slot, or a fighter's way to its target).
+    /// </summary>
+    internal const float NearDistance = 1000;
+
+    /// <summary>
     /// Protects queue membership, replacement, shutdown and blocking consumers.
     /// </summary>
     readonly object _gate = new();
 
     /// <summary>
-    /// Player requests in their original enqueue order.
+    /// Short and long player requests in their original enqueue order.
     /// </summary>
-    readonly LinkedList<PathRequest> _urgent = new();
+    readonly LinkedList<PathRequest> _urgentNear = new(), _urgentFar = new();
 
     /// <summary>
-    /// Other requests in their original enqueue order.
+    /// Short and long ordinary requests in their original enqueue order.
     /// </summary>
-    readonly LinkedList<PathRequest> _ordinary = new();
+    readonly LinkedList<PathRequest> _ordinaryNear = new(), _ordinaryFar = new();
 
     /// <summary>
     /// The sole queued node per character; running requests are no longer members.
@@ -37,6 +45,23 @@ internal sealed class PathRequestQueue
     int _urgentRun;
 
     /// <summary>
+    /// Whether <paramref name="request"/> belongs on the short-distance lane.
+    /// </summary>
+    static bool IsNear(in PathRequest request)
+    {
+        float dx = request.To.X - request.From.X, dz = request.To.Z - request.From.Z;
+        return dx * dx + dz * dz <= NearDistance * NearDistance;
+    }
+
+    int UrgentCount => _urgentNear.Count + _urgentFar.Count;
+    int OrdinaryCount => _ordinaryNear.Count + _ordinaryFar.Count;
+
+    LinkedList<PathRequest> Lane(bool urgent, bool near) =>
+        urgent ? (near ? _urgentNear : _urgentFar) : (near ? _ordinaryNear : _ordinaryFar);
+
+    bool IsUrgentList(LinkedList<PathRequest>? list) => list == _urgentNear || list == _urgentFar;
+
+    /// <summary>
     /// No more submissions are accepted; consumers drain remaining requests before returning null.
     /// </summary>
     bool _completed;
@@ -46,6 +71,7 @@ internal sealed class PathRequestQueue
     /// </summary>
     internal PathRequest? Enqueue(PathRequest request, bool urgent)
     {
+        bool near = IsNear(request);
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_completed, this);
@@ -53,16 +79,18 @@ internal sealed class PathRequestQueue
             {
                 var previous = node.Value;
                 node.Value = request;
-                if (urgent && node.List == _ordinary)
+                bool effectiveUrgent = urgent || IsUrgentList(node.List);
+                var target = Lane(effectiveUrgent, near);
+                if (node.List != target)
                 {
-                    _ordinary.Remove(node);
-                    _urgent.AddLast(node);
+                    node.List!.Remove(node);
+                    target.AddLast(node);
                     Monitor.PulseAll(_gate);
                 }
                 return previous;
             }
 
-            _queued.Add(request.Character, (urgent ? _urgent : _ordinary).AddLast(request));
+            _queued.Add(request.Character, Lane(urgent, near).AddLast(request));
             Monitor.PulseAll(_gate);
             return null;
         }
@@ -75,11 +103,13 @@ internal sealed class PathRequestQueue
     {
         lock (_gate)
         {
-            while ((playerOnly ? _urgent.Count : _queued.Count) == 0 && !_completed) Monitor.Wait(_gate);
-            if ((playerOnly ? _urgent.Count : _queued.Count) == 0) return null;
+            while ((playerOnly ? UrgentCount : _queued.Count) == 0 && !_completed) Monitor.Wait(_gate);
+            if ((playerOnly ? UrgentCount : _queued.Count) == 0) return null;
 
-            bool urgent = _urgent.Count > 0 && (playerOnly || _ordinary.Count == 0 || _urgentRun < UrgentBurstLimit);
-            var list = urgent ? _urgent : _ordinary;
+            bool urgent = UrgentCount > 0 && (playerOnly || OrdinaryCount == 0 || _urgentRun < UrgentBurstLimit);
+            var list = urgent
+                ? (_urgentNear.Count > 0 ? _urgentNear : _urgentFar)
+                : (_ordinaryNear.Count > 0 ? _ordinaryNear : _ordinaryFar);
             var request = list.First!.Value;
             list.RemoveFirst();
             _queued.Remove(request.Character);
