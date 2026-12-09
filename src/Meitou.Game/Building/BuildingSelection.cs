@@ -697,12 +697,18 @@ sealed class BuildingSelection(PlayerInterface player)
     }
 
     /// <summary>
-    /// The construction buttons of a player's site without a level placement: Dismantle, and while unfinished PAUSE CONSTRUCTION
-    /// (or its [PAUSED] caption).
+    /// The Rename button's tooltip.
+    /// </summary>
+    static string RenameTip => Loc.Tr("Give the building a name of your own, shown on its panel, its inventory and the jobs that use it.");
+
+    /// <summary>
+    /// The construction buttons of a player's site without a level placement: Dismantle, Rename (Meitou) when the player's faction owns it (as
+    /// <see cref="Simulation.Construction.RenameSite"/> asks), and while unfinished PAUSE CONSTRUCTION (or its [PAUSED] caption).
     /// </summary>
     static void AddConstructionButtons(Simulation.Construction.BuildingSnapshot site, List<PlayerInterface.HudLine> state)
     {
         state.Add(new("", Loc.Tr("Dismantle"), ValueColour: PlayerInterface.BadBrightColour, Action: "meitou:building-dismantle"));
+        state.Add(new("", Loc.Tr("Rename"), ValueColour: PlayerInterface.MainColour, Tooltip: RenameTip, Action: "meitou:building-rename"));
         if (site.Complete) return;
 
         state.Add(site.Paused
@@ -1210,8 +1216,7 @@ sealed class BuildingSelection(PlayerInterface player)
             player.InterfaceSounds.Sound("General_Click");
             player.Say(new Simulation.Construction.SetBuildingPublic(id, !site.Public) { SiteRevision = site.SiteRevision, RootRevision = site.RootRevision, Tick = player.Session.CommandTick });
         }
-
-        if (action == "building-rename" && site is { LevelPlacement: null })
+        else if (action == "building-rename" && site.LevelPlacement is null)
         {
             player.InterfaceSounds.Sound("General_Click");
             player.RenameBuildingDialog.Ask(id, site.CustomName ?? player.Build.ShownSiteName(site));

@@ -1,6 +1,6 @@
 # 上游同步基准
 
-**Verified**（Git 祖先关系）：当前上游基准为 [VlcekM/MeitouClient `140c8e58a`](https://github.com/VlcekM/MeitouClient/commit/140c8e58a236764afe44a99cc14c99083982d374)。
+**Verified**（Git 祖先关系）：当前上游基准为 [VlcekM/MeitouClient `d6c910840`](https://github.com/VlcekM/MeitouClient/commit/d6c9108409757fcf2d5b4fe9cbf32d258ab6f98e)。
 
 **Observed**（当前实现）：联机双方须使用相同的构建标识，见[网络契约](networking.md)及 [wire 契约](networking-next.md)。
 
@@ -11,6 +11,9 @@
 | 功能 | 权威执行与同步 |
 | --- | --- |
 | 跨派系队伍 | 成员权限、视野和标记见[跨派系组队](multiplayer.md#cross-faction-parties)。 |
+| 建筑改名、建造预览与完工通知 | 改名确认使用界面捕获的站点和根节点修订，服务端复核派系权限；高度和坡度通过既有建造计划坐标和旋转提交。完工通知只发给建筑所属派系，且只附带同派系哨站的名称。 |
+| 援助、暗杀、闯入与家具地面 | 援助选敌、AI 闯入判定和移动由服务端模拟；暗杀判定与界面复用同一份感知结果。无新增协议字段。 |
+| HUD、本地音效及贡献者界面 | HUD 翻译已同步的目标文字；植被音效随已同步的玩家哨站重算。贡献者界面为本地展示。 |
 | 运行时地表贴图／生态域／区域补丁（Code Mod API v6–v8 `GroundMaps` / `MapPatches`） | 服务端 `HeadlessWorld` 与本地 `WorldSession` 将 `World.Maps` 实时投递至世界专属 `TerrainEditLayer`，检查点持久化 `meitou-maps.dat`；网络新增键控集合字段 `1079`（按 `"p:<id>"`、`"b:<id>"`、`"a:<id>"` 键控，采用 2D ClampedGrad 平面预测残差 + Brotli Fastest 无损压缩 + 局部 `Owns` 位掩码与 `Biome` 头 + `ExpandedSize` 解压边界防护），远程客户端由 `RemotePlayerSession` 自动同步至 `TerrainEditLayer.Shared` 并在断开连接时清空。 |
 | 模组自定义容器分区与多容器检视（Code Mod API v6–v8 `ContainerSections` / `ShowContainers`） | `CommandProtocol` 注册会话视角命令 `186`（`ShowContainers`，上限 `64` 个唯一非空站点 ID），`PlayerWorldView` 按玩家会话与可见性投影 `ContainerSections`（字段 `1080`）、`OpenContainer`（`1081`）、`ContainerOpenings`（`1082`）与 `TheftContainers`（`1083`）；`ClientCommandBinding` 为非网格模组容器分区的 `LiftItem`／`PlaceHeld` 自动绑定 `ContainerSections.Revision` 并经 `ProductionSystem.StorageOwner` 校验派系权限。 |
 | 已建建筑平移旋转与制作队列拖拽重排（`MoveBuilding` / `MoveCraft`） | `CommandProtocol` 注册命令 `104`（`MoveBuilding`，单位四元数与有限坐标线校验，绑定 `SiteRevision` + `RootRevision` + `FactionPermission.Build`）与命令 `89`（`MoveCraft`，绑定 `ControlRevision` + `ExpectedRevision` 与预期配方快照）；`WorldPlacement.Check(..., ignoreSite)` 保持纯只读校验，客户端 `BuildGizmo`、`BuildMode` 与 `ProductionWindows` 全量走 `IPlayerSession.Submit` 权威提交。 |

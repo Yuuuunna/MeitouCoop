@@ -96,6 +96,7 @@ Brightness
 Broken
 Build
 Building
+Building '{1}' construction complete at '{2}'.
 Building '{1}' construction complete.
 Building Condition
 Building is in good condition.
@@ -1190,3 +1191,9 @@ Extra Inventory Sections Plugin
 Go Prone
 Guild Escort Contracts
 SHIFT
+
+# Build controls: key combinations and direction symbols, without translatable words.
++ / Alt+↑
+- / Alt+↓
+[ / Ctrl+↓
+] / Ctrl+↑

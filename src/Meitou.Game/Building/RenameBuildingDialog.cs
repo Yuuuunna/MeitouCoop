@@ -41,13 +41,25 @@ sealed class RenameBuildingDialog(PlayerInterface player)
     {
         if (player.Session.CurrentSnapshot.Buildings.FirstOrDefault(value => value.Id == site) is not { LevelPlacement: null } target
             || target.Owner != player.Session.ActiveFaction) return;
-        _name = current;
-        _focusPending = true;
-        var caption = Loc.Tr("Rename").ToUpperInvariant();
-        player.Frontend.PendingConfirmation = new(caption, "", () => Rename(site, target.SiteRevision, target.RootRevision), caption, Cancel: TitleMenu.UpperTr("CANCEL")) { NameEntry = true };
+
+        player.Frontend.PendingConfirmation = Confirmation(target, current);
         player.FaithfulScreens.Open(Screen);
         player.FaithfulScreens.SetText(Screen, Box, current);
         player.UpdateMenuPause();
+    }
+
+    /// <summary>
+    /// The message box for the displayed site revision, with its current name focused on the next frame.
+    /// </summary>
+    internal FrontendScreens.Confirmation Confirmation(BuildingSnapshot target, string current)
+    {
+        _name = current;
+        _focusPending = true;
+        var caption = Loc.Tr("Rename").ToUpperInvariant();
+        return new(caption, "", () => Rename(target.Id, target.SiteRevision, target.RootRevision), caption, Cancel: TitleMenu.UpperTr("CANCEL"))
+        {
+            NameEntry = true,
+        };
     }
 
     /// <summary>

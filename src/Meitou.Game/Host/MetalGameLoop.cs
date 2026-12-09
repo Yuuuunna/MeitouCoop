@@ -2239,7 +2239,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             _lastMouse = p;
             return;
         }
-        if (_lastMouse is { } last) host.Session.Input.AddMouseDelta(p.X - last.X, p.Y - last.Y);
+        if (_lastMouse is { } last) host.Input.AddMouseDelta(p.X - last.X, p.Y - last.Y);
         if (hold)
         {
             host.Input.HoldPointer(m, _lastMouse!.Value);

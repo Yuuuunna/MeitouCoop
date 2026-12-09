@@ -578,7 +578,7 @@ sealed class FrontendScreens(PlayerInterface player)
 
     /// <summary>
     /// A button of the message box: ButtonA confirms, ButtonB takes the middle choice when there is one; any button closes it. The split stack
-    /// dialog's slider and arrows only change its amount.
+    /// dialog's slider and arrows only change its amount; the rename dialog's text box only its text.
     /// </summary>
     void MessageAction(MyGuiEvent e)
     {

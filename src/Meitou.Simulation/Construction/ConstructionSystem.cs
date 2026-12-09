@@ -1667,8 +1667,13 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         // Completion (slot 72, FUN_140562340) switches the machine on (slot 99 with 1), one switched off while unfinished included.
         if (world.Machines.Find(site.Id) is { } machine) machine.PowerOn = true;
 
-        if (world.IsPlayerFaction(site.Owner))
-            world.PostFaction(site.Owner, Loc.Tr("Building '{1}' construction complete.", world.ShownName("place", site.Record, site.Name)));
+        if (!world.IsPlayerFaction(site.Owner)) return;
+
+        string name = world.ShownName("place", site.Record, site.Name);
+        string message = TownLookup.PlayerTownOf(world, site) is { } town && town.Owner == site.Owner
+            ? Loc.Tr("Building '{1}' construction complete at '{2}'.", name, world.ShownName(town))
+            : Loc.Tr("Building '{1}' construction complete.", name);
+        world.PostFaction(site.Owner, message);
     }
 
     /// <summary>

@@ -5,6 +5,13 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 
 ## Unreleased
 
+- Combat: squadmates keep helping against attackers their squads remember as enemies, including Hungry Bandits (#2235).
+- Stealth knock-out: remembered attackers count as noticed in a fight, even if no longer seen or heard.
+- Building: adjust preview height with Alt and slope with Ctrl; rename your own buildings again (#2255, #2263).
+- HUD: translate goal text and include the outpost name in eligible faction-scoped completion notices.
+- Towns: refresh foliage sounds, keep walkers on their floor around furniture, and improve the shoo and intruder checks.
+- Contributors panel redrawn.
+
 - Coop: internal trade supports dragging both ways; switching away from the character who opened trade closes the window.
 - Coop: fixed fast drags between a character's inventory and backpack, and swaps across two controlled inventories.
 - Coop: use NPC town seats and training dummies, and repair or assign repairs to doors your faction manages.

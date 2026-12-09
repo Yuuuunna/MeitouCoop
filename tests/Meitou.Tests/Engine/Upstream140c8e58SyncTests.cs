@@ -27,7 +27,7 @@ public sealed class Upstream140c8e58SyncTests(ITestOutputHelper output)
     [Fact]
     public void GameplayRulesCaptureAllNewUpstream140c8e58Switches()
     {
-        Assert.Equal("meitou-upstream-140c8e58-authority-2", ServerCompatibility.EngineBuild);
+        Assert.Equal("meitou-upstream-d6c910840-authority-1", ServerCompatibility.EngineBuild);
 
         using var world = new SimWorld(new WorldSettings { PublishSnapshots = false }, new OpenGroundWalkability((_, _) => 0), []);
         world.BedNodeFix = false;
