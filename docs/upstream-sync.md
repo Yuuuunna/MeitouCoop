@@ -5,7 +5,7 @@
 [`dd5cf1cdb`](https://github.com/VlcekM/MeitouClient/commit/dd5cf1cdb84d3d2ce6acf4ba47cc132ab7675591)（含 `v0.26.0`、`v0.26.1` 及后续主干提交，启动器对齐 `v1.25.0`），
 相对上一同步基线 `02577676010e01a349da84e8178fcc9fbd3a1525` 共纳入 243 个非合并提交，并合并对齐 Coop 远端最新 `master`（`87669d6b7`）。
 
-**Observed**（当前实现）：客户端与服务器共同使用 `meitou-upstream-dd5cf1cd-authority-3`；旧构建拒绝准入，
+**Observed**（当前实现）：客户端与服务器共同使用 `meitou-upstream-dd5cf1cd-authority-4`；旧构建拒绝准入，
 两端须同时更新。传输 framing 仍为 protocol 21。权限、接收者隔离和编码见[网络契约](networking.md)
 及 [wire 契约](networking-next.md)。
 
@@ -15,6 +15,7 @@
 
 | 功能 | 权威执行与同步 |
 | --- | --- |
+| 跨派系队伍 | 命令 175 与接收者组件 1079。队伍权限、视野和标记见[跨派系组队](multiplayer.md#cross-faction-parties)。 |
 | 运行时地形补丁（Code Mod API v5 `TerrainPatches`） | 服务端 `TerrainSource` 与 `HeadlessWorld` 使用世界独占 `TerrainEditLayer`（导航、布娃娃碰撞地面、植被障碍与 `WorldTerrain.Ground` 实时联动），检查点持久化 `meitou-terrain.dat`；网络新增键控集合字段 `1078`（2D 平面预测残差 + mod-65536 ZigZag + 高低字节面分离 + Brotli 无损压缩），客户端 `RemotePlayerSession` 自动投递至 `TerrainEditLayer.Shared` 并在断开连接时清空。 |
 | 阵型拖拽移动与小队阵型形状 | `CommandProtocol` 注册命令 `62`（`SquadShapeCommand`），形状／领队前置要求 `FactionPermission.ManageSquads`，拖拽间距允许同派系控制该队至少两名存活成员的玩家调整；`MoveOrder.Points` 与 `MoveOrder.Facings` 支持 `CharacterId` 字典序列化与边界校验（`<= 256` 项、有限坐标、键值归属校验）及检查点保存；`SquadView.Shape`／`LeaderAhead` 按接收者视野投影，默认值省略编码。 |
 | 机器人修理指令、副手刀刃特效与交易锁定背包 | `TreatOrder.Robot` 区分修理与急救并通过命令线路完整往返；`ModVisualCodec` 同步 `EffectAnchor.Blade`（`0..MaxBlade`）；`PlayerWorldView` 为交易窗口 `HoldsCustomer` 锁定的客户角色保留 `ItemGrid` 投影，且 `TradeSystem` 按玩家会话消费 `SelectCommand` 解除锁定。 |

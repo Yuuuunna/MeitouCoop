@@ -6955,3 +6955,51 @@ msgstr "サーバーが保存中です。しばらくしてから再試行して
 
 msgid "The server could not save the account change. Try again."
 msgstr "サーバーがアカウントの変更を保存できませんでした。再試行してください。"
+
+msgid "Party"
+msgstr "パーティー"
+
+msgid "Party ({1,num})"
+msgstr "パーティー（{1,num}人）"
+
+msgid "Party invite: {1}"
+msgstr "{1}からのパーティー招待"
+
+msgid "Party members"
+msgstr "パーティーメンバー"
+
+msgid "Online players"
+msgstr "オンラインのプレイヤー"
+
+msgid "Leader"
+msgstr "リーダー"
+
+msgid "Leave party"
+msgstr "パーティーを抜ける"
+
+msgid "Make leader"
+msgstr "リーダーを譲る"
+
+msgid "Kick"
+msgstr "除名"
+
+msgid "Pending"
+msgstr "招待済み"
+
+msgid "Invite to party"
+msgstr "パーティーに招待"
+
+msgid "{1,num}/{2,num}"
+msgstr "{1,num}/{2,num}"
+
+msgid "{1} ({2,num})"
+msgstr "{1}（{2,num}人）"
+
+msgid "{1} · {2}"
+msgstr "{1}・{2}"
+
+msgid "[Ally · {1}] {2}"
+msgstr "［味方・{1}］{2}"
+
+msgid "[Player · {1}] {2}"
+msgstr "［プレイヤー・{1}］{2}"

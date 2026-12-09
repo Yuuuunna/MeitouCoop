@@ -189,7 +189,9 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
     internal void Assault(World world, int attacker, int victim, bool victimFighting, bool markOrdered)
     {
         var table = world.Characters;
-        if (table.Cold(attacker) is not { } a || a.Fighter?.IsAnimal == true || table.Cold(victim) is not { } v || a.IsPlayer && v.IsPlayer && a.Faction == v.Faction) return;
+        if (table.Cold(attacker) is not { } a || a.Fighter?.IsAnimal == true || table.Cold(victim) is not { } v) return;
+        if (world.Parties.AreTeammates(a, v)) return;
+        if (a.IsPlayer && v.IsPlayer && a.Faction == v.Faction) return;
         if (IsWantedBy(v, a.Faction) || v.NpcClass == FundamentalType.Bandit || v.Pending is not null || victimFighting || v.Ordered) return;
         if (markOrdered) a.Ordered = true;
         if (AggroSystem.IsEnemy(Relations, v.Faction, a.Faction)) return;

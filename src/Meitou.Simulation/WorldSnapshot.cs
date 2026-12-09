@@ -1036,6 +1036,11 @@ public readonly record struct SkillSummary(float Attack, float Defence, float Do
 public sealed record WorldSnapshot(long Tick, IReadOnlyList<CharacterSnapshot> Characters)
 {
     /// <summary>
+    /// Cross-faction parties and public player labels for a multiplayer recipient.
+    /// </summary>
+    public PartyView? Party { get; init; }
+
+    /// <summary>
     /// What the tutorial triggers ask of the player's characters (<see cref="Simulation.TutorialFacts"/>).
     /// </summary>
     public TutorialFacts TutorialFacts { get; init; }

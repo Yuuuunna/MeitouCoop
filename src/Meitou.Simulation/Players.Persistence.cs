@@ -2,8 +2,11 @@ using Meitou.Simulation.Player;
 namespace Meitou.Simulation;
 
 public sealed record SavedMembership(int Faction, FactionPermission Permissions, ulong Revision);
+/// <summary>
+/// A persistent world player and the memberships they hold.
+/// </summary>
 public sealed record SavedPlayer(PlayerId Id, int ViewedFaction, SavedMembership[] Memberships,
-    PlayerRoleHistory RoleHistory = (PlayerRoleHistory)(-1), AccountIdentity? Account = null);
+    PlayerRoleHistory RoleHistory = (PlayerRoleHistory)(-1), AccountIdentity? Account = null, string? DisplayName = null);
 public sealed record PlayerRegistryState(int Version, bool ExplicitControl, ulong Revision,
     SavedPlayer[] Players, CharacterControl[] Controls, int[] PlayerOwnedFactions, RetiredRole[]? Retired = null);
 
@@ -20,7 +23,8 @@ public sealed partial class WorldPlayers
         return new PlayerRegistryState(4, _explicitControl, _revision,
             _players.Values.Select(p => new SavedPlayer(p.Id,
                 !_explicitControl || p.IsMember(p.State.Faction) ? p.State.Faction : -1,
-                p.Memberships.Select(m => new SavedMembership(m.Key, m.Value, p.MembershipRevision(m.Key))).ToArray(), p.RoleHistory, p.Account)).ToArray(),
+                p.Memberships.Select(m => new SavedMembership(m.Key, m.Value, p.MembershipRevision(m.Key))).ToArray(),
+                p.RoleHistory, p.Account, p.DisplayName)).ToArray(),
             _controls.Values.OrderBy(c => c.Entity.Value).ToArray(),
             _world.Factions.All.Where(f => f.PlayerOwned).Select(f => f.Index).ToArray(), CaptureRetiredRoles());
     }
@@ -51,6 +55,7 @@ public sealed partial class WorldPlayers
             player.State.Faction = saved.ViewedFaction;
             player.RoleHistory = saved.RoleHistory;
             player.Account = saved.Account;
+            player.DisplayName = saved.DisplayName;
             if (saved.Account is { } account) _accounts.Add(account, player.Id);
             _players.Add(player.Id.Value, player);
         }
@@ -59,6 +64,7 @@ public sealed partial class WorldPlayers
         _revision = state.Revision;
         _explicitControl = state.ExplicitControl;
         _restored = true;
+        _world.Parties.RebuildIndices();
         Prune();
     }
 
@@ -80,6 +86,8 @@ public sealed partial class WorldPlayers
                 throw new InvalidDataException("Invalid or duplicate player identity.");
             if (player.Account is { } account && (!AccountIdentity.IsValid(account) || !boundAccounts.Add(account)))
                 throw new InvalidDataException("Invalid or duplicate account binding.");
+            if (player.DisplayName is { } label && (label.Length > 64 || label.Any(char.IsControl)))
+                throw new InvalidDataException("Invalid player display name.");
             var memberships = new HashSet<int>();
             foreach (var grant in player.Memberships)
                 if (grant is null || !Faction(grant.Faction) || !owned.Contains(grant.Faction) || !memberships.Add(grant.Faction) ||

@@ -1,6 +1,7 @@
 using System.Numerics;
 using Meitou.Data.Ui;
 using Meitou.Game.Rendering.Overlays;
+using Meitou.Localisation;
 using Meitou.Simulation.Player;
 using Meitou.Simulation;
 
@@ -82,7 +83,7 @@ sealed class StealthView(PlayerInterface player)
     /// <summary>
     /// The original's name-tag range: 1.2e8 squared (about 10954 units) from the camera.
     /// </summary>
-    const float NameTagRangeSquared = 1.2e8f;
+    const float NameTagRangeSquared = WorldParties.TagRangeSquared;
 
     /// <summary>
     /// The name tag panel's share of the screen width in the layout; the name's text box (<c>Stretch</c>) lies between its two icons.
@@ -108,6 +109,31 @@ sealed class StealthView(PlayerInterface player)
     /// The measured width of each name tag caption, by caption, screen height and minimum text pixels, so a tag is not measured every frame.
     /// </summary>
     readonly Dictionary<(string Caption, int Height, float Minimum), float> _nameWidths = [];
+
+    /// <summary>
+    /// Player names and party membership are indexed once per received party view.
+    /// </summary>
+    PartyView? _party;
+
+    /// <summary>
+    /// Public account labels by player identity.
+    /// </summary>
+    readonly Dictionary<PlayerId, string> _playerNames = [];
+
+    /// <summary>
+    /// Members of the current player's party.
+    /// </summary>
+    readonly HashSet<PlayerId> _teammates = [];
+
+    /// <summary>
+    /// Friendly remote player's name tag properties.
+    /// </summary>
+    static readonly Dictionary<string, string> AllyTagStyle = RemoteTagStyle("0.361 0.85 0.48");
+
+    /// <summary>
+    /// Other remote player's name tag properties.
+    /// </summary>
+    static readonly Dictionary<string, string> PlayerTagStyle = RemoteTagStyle("0.553 0.804 1");
 
     /// <summary>
     /// The frames of the <c>LightLevel</c> icon in <c>Kenshi_CharacterNameTags</c> (Verified, kenshi_images.xml).
@@ -137,13 +163,15 @@ sealed class StealthView(PlayerInterface player)
     /// </summary>
     internal void AddNameTags(List<UiControl> controls)
     {
+        if (player.CharacterEditor.EditorOpen) return;
+        RefreshParty();
         float layoutWidth = player.Width * NameTagWidth, height = player.Height * 0.0296296f, scale = player.UiScale;
         float icons = layoutWidth * (StealthIconShare + LightIconShare);
         int n = 0;
         foreach (var c in player.Session.CurrentSnapshot.Characters)
         {
-            if (!c.IsPlayer || c.Name.Length == 0 || player.CharacterEditor.EditorOpen) continue;
-            if (c.Body is { Dead: true }) continue;
+            if (c.Name.Length == 0 || c.Body is { Dead: true }) continue;
+            if (!c.IsPlayer && (!player.ShowNames || c.Controller is null)) continue;
 
             // FUN_1406e8100: a carried character's position is its carrier's feet (FUN_1405ce680) and its tag is lifted by one text-box height
             // (0x1406e84fa) so it stacks above the carrier's tag (anchored at the carrier's height so incapacitated/animal loads do not drop to waist height).
@@ -151,7 +179,14 @@ sealed class StealthView(PlayerInterface player)
             var anchor = carried ? player.Carrier(c) : c;
             var feet = player.Where(anchor);
             if (Vector3.DistanceSquared(player.Eye, feet) >= NameTagRangeSquared) continue;
-            if (player.Project(TagAnchor(anchor, feet)) is not { } head) continue;
+            var worldHead = TagAnchor(anchor, feet);
+            if (player.Project(worldHead) is not { } head) continue;
+
+            if (!c.IsPlayer && c.Controller is { } owner)
+            {
+                AddRemoteNameTag(controls, c, owner, head, worldHead, layoutWidth, height, carried);
+                continue;
+            }
 
             string name = player.ShownName(c, ShownPlace.Label), caption = c.Selected ? $"[{name}]" : name;
             float width = player.ShowNames ? PanelWidth(caption, layoutWidth, icons) : layoutWidth;
@@ -173,6 +208,67 @@ sealed class StealthView(PlayerInterface player)
             n++;
         }
     }
+
+    /// <summary>
+    /// Resolves a public account label for the world overlay, party panel and map.
+    /// </summary>
+    internal string OwnerName(PlayerId owner)
+    {
+        RefreshParty();
+        return _playerNames.TryGetValue(owner, out var name) ? name : $"#{owner.Value}";
+    }
+
+    /// <summary>
+    /// Updates the player lookup tables only when replication replaces the party view.
+    /// </summary>
+    void RefreshParty()
+    {
+        var party = player.Session.CurrentSnapshot.Party;
+        if (ReferenceEquals(party, _party)) return;
+
+        _party = party;
+        _playerNames.Clear();
+        _teammates.Clear();
+        if (party is null) return;
+
+        foreach (var entry in party.Players) _playerNames.Add(entry.Id, entry.Name);
+        _teammates.UnionWith(party.Members);
+    }
+
+    /// <summary>
+    /// Draws teammate names through occluders and other player names only with a clear view of the head.
+    /// </summary>
+    void AddRemoteNameTag(List<UiControl> controls, CharacterSnapshot c, PlayerId owner, Vector2 head, Vector3 worldHead,
+        float layoutWidth, float height, bool carried)
+    {
+        bool ally = _teammates.Contains(owner);
+        if (!ally && !CanSeeHead(c.Id, worldHead)) return;
+
+        string name = player.ShownName(c, ShownPlace.Label);
+        string caption = ally ? Loc.Tr("[Ally · {1}] {2}", OwnerName(owner), name) : Loc.Tr("[Player · {1}] {2}", OwnerName(owner), name);
+        float width = PanelWidth(caption, layoutWidth, 0);
+        float y = head.Y - 4 * player.UiScale - height - (carried ? height : 0);
+        controls.Add(new($"nametag-player-{c.Id.Slot}", "TextBox", new(head.X - width / 2, y, width, height), caption, "", "", true,
+            ally ? AllyTagStyle : PlayerTagStyle, Vector4.Zero, Pickable: false));
+    }
+
+    /// <summary>
+    /// Tests a drawn non-teammate against closed building geometry.
+    /// </summary>
+    bool CanSeeHead(CharacterId id, Vector3 head)
+    {
+        if (!IsDrawn(id)) return false;
+
+        var dir = head - player.Eye;
+        float dist = dir.Length();
+        return dist > 1e-3f && !player.Hidden((player.Eye, dir / dist), dist, drawn: true);
+    }
+
+    /// <summary>
+    /// Remote name tags use the same font, alignment and shadow as the local names.
+    /// </summary>
+    static Dictionary<string, string> RemoteTagStyle(string colour) =>
+        new() { ["FontName"] = NameTagFont, ["TextAlign"] = "Center", ["TextShadow"] = "true", ["TextColour"] = colour };
 
     /// <summary>
     /// The name tag panel's width for <paramref name="caption"/>: the layout's, or wider by as much as the name and its one-pixel shadow need to

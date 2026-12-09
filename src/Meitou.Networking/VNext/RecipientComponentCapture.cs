@@ -124,7 +124,7 @@ public sealed class RecipientComponentCapture
     public static IReadOnlyList<CaptureField> SnapshotFields { get; } = Fields(
         (CaptureFamily.Clock, "Tick StateRevision"),
         (CaptureFamily.Container, "Characters Extras"),
-        (CaptureFamily.Authority, "MaxFactionSize MaxSquadSize MaxSquads"),
+        (CaptureFamily.Authority, "MaxFactionSize MaxSquadSize MaxSquads Party"),
         (CaptureFamily.Scene,
             "FoliageOwnedTowns Buildings BuildingsRevision NestBuildings NestMeshes NestBuildingsRevision Ruins RuinsRevision "
             + "EmptiedHouses EmptiedHousesRevision GroundItems GroundItemsRevision Containers Beds Dummies Seats Cages DoorPicks Doors "

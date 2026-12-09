@@ -6958,3 +6958,51 @@ msgstr "Le serveur enregistre la partie. Réessayez dans un instant."
 
 msgid "The server could not save the account change. Try again."
 msgstr "Le serveur n’a pas pu enregistrer la modification du compte. Réessayez."
+
+msgid "Party"
+msgstr "Groupe"
+
+msgid "Party ({1,num})"
+msgstr "Groupe ({1,num})"
+
+msgid "Party invite: {1}"
+msgstr "Invitation au groupe de {1}"
+
+msgid "Party members"
+msgstr "Membres du groupe"
+
+msgid "Online players"
+msgstr "Joueurs en ligne"
+
+msgid "Leader"
+msgstr "Chef du groupe"
+
+msgid "Leave party"
+msgstr "Quitter le groupe"
+
+msgid "Make leader"
+msgstr "Passer chef"
+
+msgid "Kick"
+msgstr "Exclure"
+
+msgid "Pending"
+msgstr "En attente"
+
+msgid "Invite to party"
+msgstr "Inviter au groupe"
+
+msgid "{1,num}/{2,num}"
+msgstr "{1,num}/{2,num}"
+
+msgid "{1} ({2,num})"
+msgstr "{1} ({2,num})"
+
+msgid "{1} · {2}"
+msgstr "{1} · {2}"
+
+msgid "[Ally · {1}] {2}"
+msgstr "[Allié · {1}] {2}"
+
+msgid "[Player · {1}] {2}"
+msgstr "[Joueur · {1}] {2}"

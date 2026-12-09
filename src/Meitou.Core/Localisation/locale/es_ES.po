@@ -6958,3 +6958,51 @@ msgstr "El servidor está guardando. Vuelve a intentarlo en un momento."
 
 msgid "The server could not save the account change. Try again."
 msgstr "El servidor no pudo guardar el cambio de cuenta. Vuelve a intentarlo."
+
+msgid "Party"
+msgstr "Grupo"
+
+msgid "Party ({1,num})"
+msgstr "Grupo ({1,num})"
+
+msgid "Party invite: {1}"
+msgstr "Invitación de grupo de {1}"
+
+msgid "Party members"
+msgstr "Miembros del grupo"
+
+msgid "Online players"
+msgstr "Jugadores en línea"
+
+msgid "Leader"
+msgstr "Líder"
+
+msgid "Leave party"
+msgstr "Salir del grupo"
+
+msgid "Make leader"
+msgstr "Nombrar líder"
+
+msgid "Kick"
+msgstr "Expulsar"
+
+msgid "Pending"
+msgstr "Pendiente"
+
+msgid "Invite to party"
+msgstr "Invitar al grupo"
+
+msgid "{1,num}/{2,num}"
+msgstr "{1,num}/{2,num}"
+
+msgid "{1} ({2,num})"
+msgstr "{1} ({2,num})"
+
+msgid "{1} · {2}"
+msgstr "{1} · {2}"
+
+msgid "[Ally · {1}] {2}"
+msgstr "[Aliado · {1}] {2}"
+
+msgid "[Player · {1}] {2}"
+msgstr "[Jugador · {1}] {2}"

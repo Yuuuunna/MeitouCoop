@@ -171,7 +171,7 @@ public static class CharacterFacts
     /// </summary>
     public static bool RegardsEnemy(World world, SquadMemory? memory, FactionRelations? relations, int a, CharacterCold ac, int b, CharacterCold bc)
     {
-        if (ac.Faction == bc.Faction) return false;
+        if (ac.Faction == bc.Faction || world.Parties.AreTeammates(ac, bc)) return false;
 
         return SquadMemoryEnemy(world, memory, a, ac, b, bc) ?? RegardsEnemy(relations, ac.Faction, bc.Faction);
     }

@@ -48,7 +48,7 @@ public sealed partial class DialogueSystem
     /// </summary>
     internal bool RegardsFriendly(World world, CharacterId a, CharacterCold ac, CharacterId b, CharacterCold bc, bool disguise = false)
     {
-        if (ac.Faction == bc.Faction) return true;
+        if (ac.Faction == bc.Faction || world.Parties.AreTeammates(ac, bc)) return true;
         // One memory lookup each way (A's squad on B, B's on A) for all the tag tests.
         var (ab, abEntry) = Memory.Read(world, ac.SquadId, b);
         if (Has(ab, MemoryTag.TempEnemy)) return false;

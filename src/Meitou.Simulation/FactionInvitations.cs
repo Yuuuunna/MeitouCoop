@@ -198,7 +198,10 @@ public sealed partial class WorldPlayers
         foreach (var previous in offer.Roles)
         {
             var grant = new CharacterControl(offer.Recipient, previous.Entity, offer.Faction, NextRevision());
-            _controls[grant.Entity] = grant; assigned.Add(grant); PruneView(Required(previous.Player));
+            _controls[grant.Entity] = grant;
+            _world.Parties.SyncEntity(grant);
+            assigned.Add(grant);
+            PruneView(Required(previous.Player));
         }
         if (assigned.Count != 0) Required(offer.Recipient).RoleHistory = PlayerRoleHistory.Assigned;
         return assigned.ToArray();

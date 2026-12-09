@@ -316,6 +316,22 @@ roles do not disappear or alias an older generation. `WorldPlayersTests` exercis
 identity allocation, duplicate live identity rejection and selection isolation (synthetic worlds).
 Disk identity/grant persistence is covered under [persistence boundaries](#persistence-boundaries).
 
+## Cross-faction parties
+
+**Verified** by `PartyAuthorityTests`. Players can invite across factions while solo or leading a party of up to 32 members. Mutual offers form a party
+and each inviter can hold up to 16 pending offers. The first member leads. On departure the next member takes over, and a one-person
+remainder disbands. Disconnect clears offers involving the player and keeps established membership. Teammates count as friendly for
+medical and rescue actions, perception and assault checks. Cross-faction theft keeps its existing ownership checks.
+
+**Verified** by `PartyAuthorityTests`. Teammate roles enter recipient observation within one zone along both axes or within squared
+horizontal distance `1.2e8` of an owned living role, subject to the requested zones. That extension publishes the teammate only.
+Living teammate map positions include stored roles, sampled once per second and rounded to world units. The checkpoint preserves
+roster order and authenticated display names in envelope version 10, with authority schema 4. Earlier envelopes migrate with empty parties.
+
+**Observed** in the shared UI source. The party button and context menu can send invitations. Nearby teammate labels show through buildings,
+other players' labels require a drawn character and clear sight to the head, and the world map groups nearby markers per account at every zoom.
+The shared controls build for Metal. Metal rendering has not been tested on a Mac.
+
 ## Authorized world views
 
 `AuthorityGateway.CaptureView` runs on the serialized world owner for a current Synchronizing/Active
@@ -467,7 +483,7 @@ filesystem process-interruption contract, not a guarantee against hardware/power
 The metadata container checks JSON/schema-version presence; schema validation belongs to its consumer.
 
 `PlayerRegistrySave` captures/restores the authority and faction-resource portion of checkpoint metadata.
-Schema 9/authority schema 4 persist account bindings, retired-role state and `PlayerRoleHistory`: NeverAssigned, Assigned or Unknown. Initial grants
+Schema 10/authority schema 4 persist account bindings, retired-role state and `PlayerRoleHistory`: NeverAssigned, Assigned or Unknown. Initial grants
 and transfers mark the recipient Assigned; revocation, dismissal, membership removal and death never clear
 it. Schema-2 metadata migrates players with surviving grants to Assigned and all others to Unknown, since
 absence of a current grant cannot prove that no role ever existed. Current metadata requires the history

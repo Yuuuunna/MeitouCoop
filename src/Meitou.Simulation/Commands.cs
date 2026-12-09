@@ -465,7 +465,7 @@ public static class PlayerCommandRouting
         or Items.PickUpItemOrder
         or PointedCommand or InspectCommand or InspectBuildingCommand or ShowInventoryCommand or ShowMachinesCommand
         or Trading.OpenPlayerTrade or Trading.AcceptPlayerTrade or Trading.RevisePlayerTrade or Trading.ConfirmPlayerTrade or Trading.CancelPlayerTrade
-        or ModClientInput;
+        or ModClientInput or PartyCommand;
 }
 
 

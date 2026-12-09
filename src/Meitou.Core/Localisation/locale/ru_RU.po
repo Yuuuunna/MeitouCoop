@@ -6961,3 +6961,51 @@ msgstr "Сервер сохраняет игру. Повторите попыт�
 
 msgid "The server could not save the account change. Try again."
 msgstr "Сервер не смог сохранить изменение учётной записи. Повторите попытку."
+
+msgid "Party"
+msgstr "Группа"
+
+msgid "Party ({1,num})"
+msgstr "Группа ({1,num})"
+
+msgid "Party invite: {1}"
+msgstr "Приглашение в группу от {1}"
+
+msgid "Party members"
+msgstr "Участники группы"
+
+msgid "Online players"
+msgstr "Игроки в сети"
+
+msgid "Leader"
+msgstr "Лидер"
+
+msgid "Leave party"
+msgstr "Покинуть группу"
+
+msgid "Make leader"
+msgstr "Сменить лидера"
+
+msgid "Kick"
+msgstr "Исключить"
+
+msgid "Pending"
+msgstr "Ожидает ответа"
+
+msgid "Invite to party"
+msgstr "Пригласить в группу"
+
+msgid "{1,num}/{2,num}"
+msgstr "{1,num}/{2,num}"
+
+msgid "{1} ({2,num})"
+msgstr "{1} ({2,num})"
+
+msgid "{1} · {2}"
+msgstr "{1} · {2}"
+
+msgid "[Ally · {1}] {2}"
+msgstr "[Союзник · {1}] {2}"
+
+msgid "[Player · {1}] {2}"
+msgstr "[Игрок · {1}] {2}"

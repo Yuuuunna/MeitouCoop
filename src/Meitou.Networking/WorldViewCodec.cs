@@ -385,6 +385,7 @@ public sealed partial class WorldViewCodec
             throw new InvalidDataException("Invalid view records.");
         ValidateContainerOpener(view);
         ValidateSceneMetadata(view.Snapshot);
+        ValidateParty(view.Snapshot.Party);
         ValidateSquadPresentation(view);
         ValidateDrawAnchors(view.Snapshot);
         ValidateModPresentation(view.Snapshot);
@@ -501,6 +502,63 @@ public sealed partial class WorldViewCodec
                 || !Finite(b.Position) || !Finite(b.Rotation) || !Finite(b.CarriedAt) || !Finite(b.CarriedTurn)
                 || b.Carrier is { IsNone: true }))
             throw new InvalidDataException("Invalid building snapshot.");
+    }
+
+    /// <summary>
+    /// Validates the labels, relationships and positions carried in one recipient party component.
+    /// </summary>
+    static void ValidateParty(PartyView? party)
+    {
+        if (party is null) return;
+        if (party.Players is not { Count: <= 65536 } || party.Markers is not { Count: <= 65536 })
+            throw new InvalidDataException("Invalid party collections.");
+        if (party.Members is null || party.Members.Count == 1 || party.Members.Count > WorldParties.MaxMembers)
+            throw new InvalidDataException("Invalid party membership count.");
+        if (party.IncomingInvites is not { Count: <= 65536 } || party.OutgoingInvites is not { Count: <= WorldParties.MaxInvites })
+            throw new InvalidDataException("Invalid party invite collections.");
+
+        var players = new HashSet<PlayerId>();
+        foreach (var entry in party.Players) ValidatePartyPlayer(entry, players);
+
+        if (!ValidPartyRefs(party.Members, players) || !ValidPartyRefs(party.IncomingInvites, players)
+            || !ValidPartyRefs(party.OutgoingInvites, players))
+            throw new InvalidDataException("Invalid party player references.");
+
+        var members = party.Members.ToHashSet();
+        var entities = new HashSet<EntityId>();
+        foreach (var marker in party.Markers) ValidatePartyMarker(marker, members, entities);
+    }
+
+    /// <summary>
+    /// Validates a distinct directory entry inside a party component.
+    /// </summary>
+    static void ValidatePartyPlayer(PartyPlayerEntry entry, HashSet<PlayerId> players)
+    {
+        if (entry.Id.IsNone || !players.Add(entry.Id))
+            throw new InvalidDataException("Invalid party player entry.");
+        if (entry.Name is not { Length: <= 4096 } || entry.Faction is not { Length: <= 4096 })
+            throw new InvalidDataException("Invalid party player label.");
+    }
+
+    /// <summary>
+    /// Checks that player references are unique and present in the party directory.
+    /// </summary>
+    static bool ValidPartyRefs(IReadOnlyList<PlayerId>? ids, HashSet<PlayerId> players) =>
+        ids is not null && ids.Distinct().Count() == ids.Count && ids.All(players.Contains);
+
+    /// <summary>
+    /// Validates one teammate map marker inside a party component.
+    /// </summary>
+    static void ValidatePartyMarker(PartyMemberMarker marker, HashSet<PlayerId> members, HashSet<EntityId> entities)
+    {
+        if (marker.Entity.IsNone || !entities.Add(marker.Entity) || !members.Contains(marker.Owner))
+            throw new InvalidDataException("Invalid party map marker owner.");
+        if (marker.Name is not { Length: <= 4096 })
+            throw new InvalidDataException("Invalid party map marker name.");
+        if (!float.IsFinite(marker.Position.X) || !float.IsFinite(marker.Position.Y))
+            throw new InvalidDataException("Invalid party map marker position.");
+        if (!marker.Character.IsNone && (marker.Character.Slot < 0 || marker.Character.Generation < 0))
+            throw new InvalidDataException("Invalid party map marker character.");
     }
 
     /// <summary>

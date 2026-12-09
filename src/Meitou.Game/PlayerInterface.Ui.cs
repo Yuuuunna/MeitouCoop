@@ -1123,6 +1123,7 @@ sealed partial class PlayerInterface
         ContextMenuWindow.AddContextMenu(controls);
         PlayerBarter.AddControls(controls);
         FeedbackPanel.AddFeedbackButton(controls);
+        if (Session.IsRemote) PartyPanel.AddControls(controls);
         MemoryWarning.AddMemoryWarning(controls);
     }
 
@@ -1234,6 +1235,7 @@ sealed partial class PlayerInterface
     {
         if (!UiVisible) return false;
         var controls = ArrangeUi();
+        if (Session.IsRemote && PartyPanel.Click(MyGuiPresentation.HitTest(controls, p.X, p.Y))) return true;
         if (ModScreenPointerDown(p, MouseButton.Left)) return true;
         if (InventoryWindows.InventoryPointerDown(p)) return true;
         StatsWindow.CaptureReference(p);

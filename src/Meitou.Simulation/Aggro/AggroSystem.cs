@@ -1817,6 +1817,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
         var tags = SenseTag.None;
         if (CharacterFacts.Down(c) || c.Medical is { Dead: true }) tags |= SenseTag.Ko;
         if (c.IsImprisoned) tags |= SenseTag.Imprisoned;
+        if (s.World.Parties.AreTeammates(s.Cold, c)) return tags | SenseTag.Ally;
         if (Fighting(ref s, slot)) return tags | EnemyUnlessOwnSlave(ref s, slot, c);
 
         // The rest (relations, disguise, squad memory, contracts, campaigns) is worked out again on the looker's full looks only (engine choice, for
@@ -1889,7 +1890,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
     {
         var prev = s.Table.Previous;
         int gen = prev[slot].Generation, selfGen = prev[s.Self].Generation;
-        if (c.Faction == s.Faction) return false;
+        if (c.Faction == s.Faction || s.World.Parties.AreTeammates(s.Cold, c)) return false;
         if (s.War.IsSet && WarEnemy(ref s, c, at)) return true;
 
         int seenAs = Crime.ArrestSystem.SeenFaction(c);
@@ -2310,8 +2311,8 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
             return false;
         }
 
-        if (victim.Faction == looker.Faction || Relations.Contains(victim.Faction) && Relations.IsAlly(looker.Faction, victim.Faction))
-            return true;
+        if (victim.Faction == looker.Faction || world.Parties.AreTeammates(looker, victim)) return true;
+        if (Relations.Contains(victim.Faction) && Relations.IsAlly(looker.Faction, victim.Faction)) return true;
 
         return Innocent(looker, attacker, victim);
     }
@@ -2412,7 +2413,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
 
         // Slot 125 (FUN_14079c950, Verified) compares the real factions before it reads the disguise: a character of the looker's own faction is
         // never an enemy, whatever uniform it wears (#1057: a squad mate in a hostile faction's armour).
-        if (c.Faction == s.Faction) return false;
+        if (c.Faction == s.Faction || s.World.Parties.AreTeammates(s.Cold, c)) return false;
 
         // Wanted characters are the arrest system's (Crime.ArrestSystem): the police spot, fine or arrest them there. A working disguise stands in
         // for the target's faction (slot 125, docs/game/perception.md "Sense tags"; Crime.ArrestSystem.SeenFaction).

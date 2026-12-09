@@ -87,6 +87,7 @@ public sealed partial class World
         var owned = new HashSet<CharacterId>();
         var roles = new List<PlayerRoleView>();
         var anchors = new List<Vector3>();
+        var partyAnchors = Parties.Members(connection.Player).Length == 0 ? null : new List<Vector3>();
         foreach (var grant in Players.KnownRoles(connection.Player))
         {
             bool loaded = Entities.TryResolve(grant.Entity, out var id);
@@ -96,10 +97,12 @@ public sealed partial class World
             roles.Add(new(grant.Entity, id, grant.Faction, grant.Revision, available, location?.Availability == PlayerRoleAvailability.Dead)
             { Availability = location?.Availability ?? PlayerRoleAvailability.Unavailable });
             if (cold is not null && cold.Faction == grant.Faction && player.IsMember(grant.Faction)) owned.Add(id);
+            if (partyAnchors is not null && ObservationAnchor(grant) is { } partyAnchor) partyAnchors.Add(partyAnchor);
             if (!available) continue;
             // Captivity/unconsciousness does not create a new spawn or disable the owner's observation.
             if (ObservationAnchor(grant) is { } anchor) anchors.Add(anchor);
         }
+        var partyZones = partyAnchors is null ? null : WorldParties.NeighborZones(partyAnchors);
         float radiusSquared = rules.Radius * rules.Radius;
         bool Nearby(Vector3 position) => InsideObservation(position, zones, anchors, radiusSquared);
         bool VisibleEffect(Meitou.Data.Particles.EffectNodeSnapshot node)
@@ -113,7 +116,18 @@ public sealed partial class World
             return InsideObservation(floor.Position, zones, anchors, (float)Math.Min(float.MaxValue, reach * reach));
         }
         bool Manage(int faction) => player.HasPermission(faction, FactionPermission.ManageAssets);
-        bool Include(int slot) => owned.Contains(Characters.IdOf(slot)) || Nearby(Characters.Current[slot].Position);
+        bool TeammateNearby(int slot)
+        {
+            var cold = Characters.Cold(slot);
+            if (partyZones is null || cold is null || !Parties.IsTeammateOf(connection.Player, cold)) return false;
+
+            int anchor = Characters.TryResolveNext(cold.CarriedBy, out int carrier) ? carrier : slot;
+            var position = Characters.Current[anchor].Position;
+            var zone = WorldLayout.ZoneOf(position.X, position.Z);
+            if (zones is not null && !zones.Contains(zone)) return false;
+            return partyZones.Contains(zone) || InsideObservation(position, null, partyAnchors!, WorldParties.TagRangeSquared);
+        }
+        bool Include(int slot) => owned.Contains(Characters.IdOf(slot)) || Nearby(Characters.Current[slot].Position) || TeammateNearby(slot);
         var loot = SystemOf<Carrying.CarrySystem>()?.OpenLoot(this, connection.Player);
         var trade = _trades?.PublishTrade(this, connection.Player);
         // A cached interaction view may predate a grant revocation. Never publish it using identity alone.
@@ -236,6 +250,7 @@ public sealed partial class World
                 ? Items.HeldItemView.Of(held) : null,
             HeldSerial = state.HeldSerial,
             PlayerTrade = PlayerTrades.Publish(this, connection.Player),
+            Party = Parties.Publish(this, connection.Player, visible),
             Projectiles = (_projectiles?.PublishProjectiles() ?? []).Where(p => Nearby(p.Position)).Select(p => p with { Shooter = visible.Contains(p.Shooter) ? p.Shooter : CharacterId.None }).ToArray(),
             Speech = PublishSpeech().Where(s => visible.Contains(s.Speaker)).ToArray(),
             Towns = state.Towns.ToArray(),

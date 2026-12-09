@@ -118,7 +118,7 @@ public sealed partial class World
             or Editing.EditCharacter or Editing.FinishCreation or Editing.InPlayEditorOpened
             or Locks.ToggleDoorsOrder or Locks.ToggleDoorLocksOrder or DebugGiveItem or DebugPlaceItem or DebugAnimalAge
             or Ai.SetSquadAutonomy or Ai.SetSquadHome or Trading.OpenPlayerTrade or Trading.PlayerTradeCommand or Carrying.CloseLoot
-            or Ground.SetTerrainPatch or Ground.RemoveTerrainPatch;
+            or Ground.SetTerrainPatch or Ground.RemoveTerrainPatch or PartyCommand;
 
     /// <summary>
     /// The paused step's inputs: the systems that take its commands, in system order (a mod's through its fault isolation).
@@ -126,6 +126,7 @@ public sealed partial class World
     void RunPausedInputs(IReadOnlyList<SimCommand> due)
     {
         PlayerTrades.Inputs(this, due);
+        Parties.Inputs(this, due);
         // The systems that take these commands: every order's owner, and the others' handlers.
         for (int k = 0; k < _systems.Count; k++)
         {
@@ -333,6 +334,7 @@ public sealed partial class World
                 Editing.CharacterEditing.CloseForPlayer(this, id);
                 foreach (var playerSystem in _systems.OfType<PlayerSystem>()) playerSystem.ReturnHeldItem(this, id);
                 PlayerTrades.Disconnect(id);
+                Parties.Disconnect(id);
                 PlayerSystem.CloseContainer(player.State);
                 player.State.OpenLoot = player.State.LootOpener = player.State.LootWalker = player.State.OpeningLoot = CharacterId.None;
                 player.State.ShownMachines = [];
@@ -397,6 +399,7 @@ public sealed partial class World
         {
             IReadOnlyList<SimCommand> single = [command];
             PlayerTrades.Inputs(this, single);
+            Parties.Inputs(this, single);
             foreach (var system in _systems) system.Inputs(this, single);
             StateRevision = checked(StateRevision + 1);
         }
@@ -442,7 +445,11 @@ public sealed partial class World
     {
         if (!AtTickBoundary) throw new InvalidOperationException("Connection cleanup requires the world boundary.");
         if (Authority.GetPhase(connection) is null) return;
-        try { if (!HasPendingDurableMutation) ResetPlayerInteractions(connection.Player); }
+        try
+        {
+            if (!HasPendingDurableMutation) ResetPlayerInteractions(connection.Player);
+            else Parties.Disconnect(connection.Player);
+        }
         finally { Authority.Close(connection); }
     }
 

@@ -7749,3 +7749,51 @@ msgstr "服务器正在保存，请稍后重试。"
 
 msgid "The server could not save the account change. Try again."
 msgstr "服务器未能保存账号变更，请重试。"
+
+msgid "Party"
+msgstr "队伍"
+
+msgid "Party ({1,num})"
+msgstr "队伍（{1,num} 人）"
+
+msgid "Party invite: {1}"
+msgstr "{1} 邀请你组队"
+
+msgid "Party members"
+msgstr "队伍成员"
+
+msgid "Online players"
+msgstr "在线玩家"
+
+msgid "Leader"
+msgstr "队长"
+
+msgid "Leave party"
+msgstr "离开队伍"
+
+msgid "Make leader"
+msgstr "移交队长"
+
+msgid "Kick"
+msgstr "踢出"
+
+msgid "Pending"
+msgstr "等待回应"
+
+msgid "Invite to party"
+msgstr "邀请组队"
+
+msgid "{1,num}/{2,num}"
+msgstr "{1,num}/{2,num}"
+
+msgid "{1} ({2,num})"
+msgstr "{1}（{2,num} 人）"
+
+msgid "{1} · {2}"
+msgstr "{1} · {2}"
+
+msgid "[Ally · {1}] {2}"
+msgstr "[队友 · {1}] {2}"
+
+msgid "[Player · {1}] {2}"
+msgstr "[玩家 · {1}] {2}"

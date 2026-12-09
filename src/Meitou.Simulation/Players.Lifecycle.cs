@@ -14,7 +14,10 @@ public sealed partial class WorldPlayers
     {
         if (cold.Entity.IsNone || !_controls.ContainsKey(cold.Entity)) return;
         bool dead = cold.DiedTick >= 0 || cold.Medical?.Dead == true;
-        if (dead || !unloaded) _retiredRoles[cold.Entity] = dead ? RetiredRoleKind.Dead : RetiredRoleKind.Removed;
+        if (unloaded && !dead) return;
+
+        _retiredRoles[cold.Entity] = dead ? RetiredRoleKind.Dead : RetiredRoleKind.Removed;
+        _world.Parties.RemoveEntity(cold.Entity);
     }
     public PlayerRoleLocation? LocateRole(PlayerId player, EntityId entity)
     {

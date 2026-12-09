@@ -1834,6 +1834,11 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     internal PlayerBarter PlayerBarter => field ??= new(this);
 
     /// <summary>
+    /// Cross-faction party controls for a remote session.
+    /// </summary>
+    internal PlayerPartyPanel PartyPanel => field ??= new(this);
+
+    /// <summary>
     /// Deferred clicks awaiting a server dialogue hint.
     /// </summary>
     internal TalkRequests TalkRequests => field ??= new(this);

@@ -17,6 +17,11 @@ public interface IPlayerSession
 {
     WorldSnapshot CurrentSnapshot { get; }
 
+    /// <summary>
+    /// The player identity represented by this session.
+    /// </summary>
+    PlayerId LocalPlayer => PlayerId.Local;
+
     bool HasWorldView => true;
 
     GameplayRules? AuthorityRules => null;

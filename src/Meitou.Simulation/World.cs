@@ -235,6 +235,7 @@ public sealed partial class World : IDisposable
         PlayerTrades = new Trading.PlayerTradeService(Authority.IsActive);
         CreationQualifications = new CreationQualifications(this);
         Invitations = new FactionInvitations(this);
+        Parties = new WorldParties(this);
         SteeringFilter = CombatSteering.FilterWeights(settings.TickSeconds);
         GameHours = settings.StartHours;
         Walkability = walkability;
@@ -1402,6 +1403,7 @@ public sealed partial class World : IDisposable
         var due = TakeDue();
         TakeTerrain(due);
         PlayerTrades.Inputs(this, due);
+        Parties.Inputs(this, due);
         prof?.Lap(TickProfile.Inputs);
 
         for (int k = 0; k < _systems.Count; k++)
@@ -1978,6 +1980,7 @@ public sealed partial class World : IDisposable
         ("player", static (World w, ref StateHasher h) => w.Player.Hash(ref h)),
         ("creation qualifications", static (World w, ref StateHasher h) => w.CreationQualifications.Hash(ref h)),
         ("invitations", static (World w, ref StateHasher h) => w.Invitations.Hash(ref h)),
+        ("parties", static (World w, ref StateHasher h) => w.Parties.Hash(ref h)),
 
         // only once a unique is tracked
         ("uniques", static (World w, ref StateHasher h) => { if (w.Uniques.Count > 0) w.Uniques.Hash(ref h); }),
@@ -2240,6 +2243,11 @@ public sealed partial class World : IDisposable
     public CreationQualifications CreationQualifications { get; }
 
     public FactionInvitations Invitations { get; }
+
+    /// <summary>
+    /// Cross-faction party membership and invitations for this world.
+    /// </summary>
+    public WorldParties Parties { get; }
 
     public MovementTraceObserver? MovementTrace { get; private set; }
 

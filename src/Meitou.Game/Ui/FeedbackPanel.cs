@@ -244,6 +244,11 @@ sealed class FeedbackPanel(PlayerInterface player)
     #region Button
 
     /// <summary>
+    /// Current feedback button bounds, empty while the button is hidden.
+    /// </summary>
+    internal UiRect ButtonBounds => _feedbackButtonBounds;
+
+    /// <summary>
     /// The button at the top right, over everything; left out of the feedback screenshot and while the form is open, and during play when
     /// <see cref="PlayerInterface.FeedbackButtonInPlay"/> is off unless the title or the game menu is open.
     /// </summary>

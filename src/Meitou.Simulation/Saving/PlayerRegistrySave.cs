@@ -12,7 +12,7 @@ public static class PlayerRegistrySave
 {
     sealed record Document(int Version, FactionCatalogueState Catalogue, FactionDiplomacyState Diplomacy, ulong EntityHighWater,
         ulong[] Entities, PlayerRegistryState Authority, SavedFactionResources[] Resources, CreationQualificationState? Qualifications = null, InvitationState? Invitations = null,
-        CampaignTargetState? Campaigns = null, Dialogue.AreaArrivalMemory[]? AreaArrivals = null);
+        CampaignTargetState? Campaigns = null, Dialogue.AreaArrivalMemory[]? AreaArrivals = null, PartyState? Parties = null);
     static readonly JsonSerializerOptions Json = new()
     {
         RespectNullableAnnotations = true,
@@ -36,8 +36,9 @@ public static class PlayerRegistrySave
         var campaigns = CampaignTargetSave.Capture(world);
         CampaignTargetSave.Validate(campaigns, data);
         var arrivals = world.Systems.OfType<Dialogue.DialogueSystem>().FirstOrDefault()?.CaptureAreaArrivals() ?? [];
-        return JsonSerializer.SerializeToUtf8Bytes(new Document(9, catalogue, diplomacy,
-            world.Entities.LastAllocated, world.Entities.All.Select(e => e.Value).ToArray(), authority, resources, qualifications, invitations, campaigns, arrivals), Json);
+        return JsonSerializer.SerializeToUtf8Bytes(new Document(10, catalogue, diplomacy,
+            world.Entities.LastAllocated, world.Entities.All.Select(e => e.Value).ToArray(), authority, resources, qualifications, invitations, campaigns,
+            arrivals, world.Parties.Capture()), Json);
     }
 
     /// <summary>
@@ -68,7 +69,7 @@ public static class PlayerRegistrySave
         Document document;
         try { document = JsonSerializer.Deserialize<Document>(bytes, Json) ?? throw new InvalidDataException("Empty player registry."); }
         catch (JsonException e) { throw new InvalidDataException("Malformed player registry.", e); }
-        if (document.Version is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 9) || document.Catalogue?.Factions is null || document.Catalogue.Factions.Any(f => f is null) ||
+        if (document.Version is < 2 or > 10 || document.Catalogue?.Factions is null || document.Catalogue.Factions.Any(f => f is null) ||
             document.Diplomacy is null || document.Entities is null || document.Authority is null || document.Resources is null)
             throw new InvalidDataException("Unsupported player registry schema.");
         if (document.Version < 4)
@@ -138,6 +139,14 @@ public static class PlayerRegistrySave
         if (document.Campaigns is null || document.AreaArrivals is null || document.AreaArrivals.Any(a => a is null || a.Leader == 0
             || string.IsNullOrEmpty(a.GroupId) || !document.Entities.Contains(a.Leader)) || document.AreaArrivals.Select(a => a.Leader).Distinct().Count() != document.AreaArrivals.Length)
             throw new InvalidDataException("Missing or invalid campaign/arrival state.");
+        if (document.Version < 10)
+        {
+            if (document.Parties is { Parties.Length: > 0 }) throw new InvalidDataException("Legacy metadata cannot introduce parties.");
+
+            document = document with { Version = 10, Parties = new PartyState(1, []) };
+        }
+        if (document.Parties is null) throw new InvalidDataException("Missing party state.");
+        document.Parties.Validate(document.Authority.Players.Select(p => p.Id));
         FactionRelations.ValidateState(document.Diplomacy, document.Catalogue.Factions.Select(f => f.Id).ToArray());
         return document;
     }
@@ -175,6 +184,7 @@ public static class PlayerRegistrySave
     {
         var document = ValidateWorld(world, data, bytes);
         world.Players.Restore(document.Authority, data.Factions.Count);
+        world.Parties.Restore(document.Parties!);
         FactionResourceSave.Restore(world, document.Resources, data.Db);
         data.Relations.Restore(document.Diplomacy);
         world.CreationQualifications.Restore(document.Qualifications!, data.Factions.Count);

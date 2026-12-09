@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Meitou.Data.Ui;
 using Meitou.Game.Host.Input;
+using Meitou.Localisation;
 using Meitou.Simulation.Carrying;
 using Meitou.Simulation.Combat;
 using Meitou.Simulation.Locks;
@@ -306,6 +307,8 @@ sealed class ContextMenuWindow(PlayerInterface player)
         {
             int paymentFaction = player.Session.ActiveFaction;
             verbs.Add(("Trade with player", () => player.Say(new Meitou.Simulation.Trading.OpenPlayerTrade(selection[0], controller, id, paymentFaction) { Tick = player.Session.CommandTick })));
+            if (player.PartyPanel.CanInvite(controller))
+                verbs.Add((Loc.Tr("Invite to party"), () => player.Say(new PartyCommand(PartyAction.Invite, controller) { Tick = player.Session.CommandTick })));
         }
         // The medic verbs, unless it is dead or a hostile one standing (the original: the lead's enemy test, vtable +0x3e8).
         if (target.Body is { Dead: false } && (down || target.IsPlayer || !player.PointerPanel.Hostile(target)))

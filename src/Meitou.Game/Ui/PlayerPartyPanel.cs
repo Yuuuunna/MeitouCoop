@@ -1,0 +1,204 @@
+using System.Numerics;
+using Meitou.Data.Ui;
+using Meitou.Localisation;
+using Meitou.Simulation;
+
+namespace Meitou.Game.Ui;
+
+/// <summary>
+/// Native party controls and the invitation strip above the world and map.
+/// </summary>
+sealed class PlayerPartyPanel(PlayerInterface player)
+{
+    /// <summary>
+    /// The number of entries per roster or directory page.
+    /// </summary>
+    const int Rows = 6;
+
+    /// <summary>
+    /// Button and label style shared across the party controls.
+    /// </summary>
+    static readonly Dictionary<string, string> TextStyle = new() { ["FontName"] = "Kenshi_StandardFont_Medium", ["TextAlign"] = "HCenter VCenter" };
+
+    /// <summary>
+    /// Click handlers for the controls arranged this frame.
+    /// </summary>
+    readonly Dictionary<string, Action> _actions = [];
+
+    /// <summary>
+    /// Whether the roster and directory are expanded.
+    /// </summary>
+    bool _open;
+
+    /// <summary>
+    /// Current page of the roster and online directory.
+    /// </summary>
+    int _page;
+
+    /// <summary>
+    /// The recipient presenting these controls.
+    /// </summary>
+    PlayerId Self => player.Session.LocalPlayer;
+
+    /// <summary>
+    /// The current party view while the multiplayer overlay is visible.
+    /// </summary>
+    PartyView? View
+    {
+        get
+        {
+            if (!player.Session.IsRemote || player.TitleOpen) return null;
+            if (player.CharacterEditor.EditorOpen || player.FeedbackPanel.ShotWithoutMenus) return null;
+            return player.Session.CurrentSnapshot.Party;
+        }
+    }
+
+    /// <summary>
+    /// Whether the recipient may currently issue party invitations.
+    /// </summary>
+    bool CanSendInvites(PartyView party)
+    {
+        if (party.Members.Count >= WorldParties.MaxMembers || party.OutgoingInvites.Count >= WorldParties.MaxInvites) return false;
+        return party.Members.Count == 0 || party.Members[0] == Self;
+    }
+
+    /// <summary>
+    /// Whether the player can offer membership to this account.
+    /// </summary>
+    internal bool CanInvite(PlayerId target)
+    {
+        if (View is not { } party || target == Self || !CanSendInvites(party)) return false;
+        if (party.Members.Contains(target) || party.OutgoingInvites.Contains(target)) return false;
+        return party.Players.Any(p => p.Id == target && p.Online);
+    }
+
+    /// <summary>
+    /// Arranges the toolbar, first outstanding offer and optional full panel.
+    /// </summary>
+    internal void AddControls(List<UiControl> controls)
+    {
+        _actions.Clear();
+        if (View is not { } party) return;
+
+        float ui = player.UiScale;
+        var feedback = player.FeedbackPanel.ButtonBounds;
+        float right = (feedback.Width > 0 ? feedback.X : player.Width) - 8 * ui;
+        float scale = MathF.Min(ui, right / 500);
+        string title = party.Members.Count == 0 ? Loc.Tr("Party") : Loc.Tr("Party ({1,num})", party.Members.Count);
+        Add(controls, new(right - 150 * scale, 8 * ui, 150 * scale, 36 * ui), title, () => _open = !_open);
+
+        bool invited = party.IncomingInvites.Count > 0;
+        if (invited) AddInvite(controls, party.IncomingInvites[0], right, scale, 48 * ui);
+        if (_open) AddDirectory(controls, party, invited ? 48 * ui + 36 * scale : 48 * ui);
+    }
+
+    /// <summary>
+    /// Handles party presses before the map or other windows can capture them.
+    /// </summary>
+    internal bool Click(UiControl? control)
+    {
+        if (control is null || !control.Name.StartsWith("party-panel-", StringComparison.Ordinal)) return false;
+
+        if (_actions.TryGetValue(control.Name, out var action)) action();
+        return true;
+    }
+
+    /// <summary>
+    /// Shows the current offer directly below the toolbar.
+    /// </summary>
+    void AddInvite(List<UiControl> controls, PlayerId inviter, float right, float scale, float top)
+    {
+        float left = right - 492 * scale;
+        Add(controls, new(left, top, 492 * scale, 34 * scale), "", panel: true);
+        Add(controls, new(left, top, 256 * scale, 34 * scale), Loc.Tr("Party invite: {1}", player.StealthView.OwnerName(inviter)));
+        Add(controls, new(left + 256 * scale, top, 150 * scale, 34 * scale), Loc.Tr("Accept invitation"), () => Send(PartyAction.Accept, inviter));
+        Add(controls, new(left + 406 * scale, top, 86 * scale, 34 * scale), Loc.Tr("Cancel"), () => Send(PartyAction.Decline, inviter));
+    }
+
+    /// <summary>
+    /// Shows the roster and online accounts side by side, with a shared pager.
+    /// </summary>
+    void AddDirectory(List<UiControl> controls, PartyView party, float top)
+    {
+        var online = party.Players.Where(p => p.Online && p.Id != Self && !party.Members.Contains(p.Id)).ToArray();
+        int pages = Math.Max(1, (Math.Max(online.Length, party.Members.Count) + Rows - 1) / Rows);
+        _page = Math.Clamp(_page, 0, pages - 1);
+        float scale = MathF.Min(player.UiScale, (player.Width - 16) / 720f);
+        float left = player.Width - 8 * player.UiScale - 720 * scale;
+
+        Add(controls, Box(left, top, scale, 0, 720, 258), "", panel: true);
+        float headerTop = top + 4 * scale;
+        Add(controls, Box(left, headerTop, scale, 12, 342), Loc.Tr("Party members"));
+        Add(controls, Box(left, headerTop, scale, 368, 254), Loc.Tr("Online players"));
+        Add(controls, Box(left, headerTop, scale, 626, 86), Loc.Tr("Close"), () => _open = false);
+
+        bool canInvite = CanSendInvites(party);
+        for (int i = 0; i < Rows; i++)
+        {
+            int index = _page * Rows + i;
+            float rowTop = top + (38 + 30 * i) * scale;
+            if (index < party.Members.Count) AddMemberRow(controls, party, index, left, rowTop, scale);
+            if (index < online.Length) AddOnlineRow(controls, party, online[index], canInvite, left, rowTop, scale);
+        }
+
+        float footerTop = top + 222 * scale;
+        if (_page > 0) Add(controls, Box(left, footerTop, scale, 275, 44), "‹", () => _page--);
+        if (_page + 1 < pages) Add(controls, Box(left, footerTop, scale, 401, 44), "›", () => _page++);
+        if (pages > 1) Add(controls, Box(left, footerTop, scale, 319, 82), Loc.Tr("{1,num}/{2,num}", _page + 1, pages));
+    }
+
+    /// <summary>
+    /// Draws one member entry and its leader or self action buttons.
+    /// </summary>
+    void AddMemberRow(List<UiControl> controls, PartyView party, int index, float left, float rowTop, float scale)
+    {
+        var id = party.Members[index];
+        string name = player.StealthView.OwnerName(id);
+        Add(controls, Box(left, rowTop, scale, 8, 164), index == 0 ? Loc.Tr("{1} · {2}", name, Loc.Tr("Leader")) : name);
+        if (id == Self)
+        {
+            Add(controls, Box(left, rowTop, scale, 174, 162), Loc.Tr("Leave party"), () => Send(PartyAction.Leave));
+            return;
+        }
+        if (party.Members[0] != Self) return;
+
+        Add(controls, Box(left, rowTop, scale, 174, 112), Loc.Tr("Make leader"), () => Send(PartyAction.Promote, id));
+        Add(controls, Box(left, rowTop, scale, 288, 66), Loc.Tr("Kick"), () => Send(PartyAction.Kick, id));
+    }
+
+    /// <summary>
+    /// Draws one online player entry and its invitation state.
+    /// </summary>
+    void AddOnlineRow(List<UiControl> controls, PartyView party, PartyPlayerEntry entry, bool canInvite, float left, float rowTop, float scale)
+    {
+        string text = entry.Faction.Length == 0 || entry.Name == entry.Faction ? entry.Name : Loc.Tr("{1} · {2}", entry.Name, entry.Faction);
+        Add(controls, Box(left, rowTop, scale, 366, 200), text);
+        if (party.OutgoingInvites.Contains(entry.Id))
+            Add(controls, Box(left, rowTop, scale, 568, 144), Loc.Tr("Pending"));
+        else if (canInvite)
+            Add(controls, Box(left, rowTop, scale, 568, 144), Loc.Tr("Invite to party"), () => Send(PartyAction.Invite, entry.Id));
+    }
+
+    /// <summary>
+    /// Computes a scaled row control box relative to the directory panel origin.
+    /// </summary>
+    static UiRect Box(float left, float top, float scale, float x, float width, float height = 30) =>
+        new(left + x * scale, top, width * scale, height * scale);
+
+    /// <summary>
+    /// Adds a native button, label or panel background.
+    /// </summary>
+    void Add(List<UiControl> controls, UiRect box, string text, Action? action = null, bool panel = false)
+    {
+        string name = $"party-panel-{controls.Count}";
+        if (action is not null) _actions.Add(name, action);
+        controls.Add(new(name, action is not null ? "Button" : panel ? "Window" : "TextBox", box, text, action is null ? "" : name,
+            action is null ? "" : "Kenshi_Button1Skin", true, TextStyle, panel ? new(.09f, .09f, .08f, .98f) : Vector4.Zero,
+            TextColour: new(.9f, .9f, .86f, 1), Pickable: action is not null || panel));
+    }
+
+    /// <summary>
+    /// Sends the selected operation through the remote authority.
+    /// </summary>
+    void Send(PartyAction action, PlayerId target = default) => player.Say(new PartyCommand(action, target) { Tick = player.Session.CommandTick });
+}

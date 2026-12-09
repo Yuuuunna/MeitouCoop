@@ -4,6 +4,7 @@ using System.Numerics;
 using Meitou.Data.Gameplay;
 using Meitou.Data.Ui;
 using Meitou.Game.Host.Input;
+using Meitou.Localisation;
 using Meitou.Simulation;
 using Meitou.Simulation.Carrying;
 using Meitou.Simulation.Items;
@@ -418,6 +419,26 @@ sealed class WorldMap(PlayerInterface player)
         MovementColour = Rgb(0x79b44b), SelectedColour = new(0.652f, 0.903f, 1, 1);
 
     /// <summary>
+    /// Representative marker, screen point and clustered teammate marker count.
+    /// </summary>
+    readonly record struct PartyCluster(PartyMemberMarker Marker, Vector2 At, int Count);
+
+    /// <summary>
+    /// Screen-space cell index to the single cluster representative inside each cell.
+    /// </summary>
+    readonly Dictionary<(PlayerId Owner, int X, int Y), int> _partyCells = [];
+
+    /// <summary>
+    /// Clustered teammate markers built for the current map frame.
+    /// </summary>
+    readonly List<PartyCluster> _partyClusters = [];
+
+    /// <summary>
+    /// Interpolated character snapshots reused across teammate map marker placement.
+    /// </summary>
+    readonly Dictionary<CharacterId, CharacterSnapshot> _partyCharacters = [];
+
+    /// <summary>
     /// A <c>0xrrggbb</c> colour as an opaque RGBA vector.
     /// </summary>
     static Vector4 Rgb(int rgb) => new(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, 1);
@@ -500,6 +521,7 @@ sealed class WorldMap(PlayerInterface player)
             AddSquadMarkers(ref frame, snapshot.MapSquads);
             AddCharacterMarkers(ref frame);
         }
+        AddTeammateMarkers(ref frame, snapshot);
 
         // The movement marker stands on the ordered point (its bottom centre) for 3 s.
         if (Stopwatch.GetTimestamp() < _movementMarkerUntil)
@@ -510,6 +532,72 @@ sealed class WorldMap(PlayerInterface player)
         }
 
         AddCameraMarker(ref frame);
+    }
+
+    /// <summary>
+    /// Draws teammate roles at any zoom, grouping nearby roles owned by the same player.
+    /// </summary>
+    void AddTeammateMarkers(ref MapFrame frame, WorldSnapshot snapshot)
+    {
+        if (snapshot.Party is not { Markers.Count: > 0 } party) return;
+
+        _partyCells.Clear();
+        _partyClusters.Clear();
+        _partyCharacters.Clear();
+        foreach (var c in snapshot.Characters) _partyCharacters[c.Id] = c;
+
+        var size = GroupSize("Character") * frame.Ui * (frame.Level == 0 ? .85f : 1);
+        float range = 28 * frame.Ui;
+        foreach (var marker in party.Markers)
+        {
+            var worldAt = _partyCharacters.TryGetValue(marker.Character, out var c)
+                ? player.Where(c) : new Vector3(marker.Position.X, 0, marker.Position.Y);
+            var at = MapScreen(ref frame, worldAt);
+            if (_mapViewport.Contains(at.X, at.Y)) PlacePartyMarker(marker, at, range);
+        }
+
+        foreach (var (marker, at, count) in _partyClusters)
+        {
+            string owner = player.StealthView.OwnerName(marker.Owner);
+            string label = count > 1 ? Loc.Tr("{1} ({2,num})", owner, count) : Loc.Tr("{1} · {2}", owner, marker.Name);
+            string name = $"map-party-{marker.Entity.Value}";
+            var box = new UiRect(at.X - size.X / 2, at.Y - size.Y / 2, size.X, size.Y);
+            AddMarker(ref frame, name, "Character", box, AllyColour, tooltip: label);
+            AddLabel(ref frame, name + "-label", label, new(at.X, box.Y + box.Height + 3.2f * frame.Ui), AllyColour);
+        }
+    }
+
+    /// <summary>
+    /// Assigns a teammate map marker to a nearby same-owner cluster or starts a new cluster.
+    /// </summary>
+    void PlacePartyMarker(PartyMemberMarker marker, Vector2 at, float range)
+    {
+        float cell = range * .7f;
+        int cx = (int)MathF.Floor(at.X / cell), cy = (int)MathF.Floor(at.Y / cell);
+        if (FindPartyCluster(marker.Owner, cx, cy, at, range * range) is { } hit)
+        {
+            var existing = _partyClusters[hit];
+            _partyClusters[hit] = existing with { Count = existing.Count + 1 };
+            return;
+        }
+
+        _partyCells[(marker.Owner, cx, cy)] = _partyClusters.Count;
+        _partyClusters.Add(new(marker, at, 1));
+    }
+
+    /// <summary>
+    /// Finds an existing same-owner cluster within clustering distance in neighboring screen cells.
+    /// </summary>
+    int? FindPartyCluster(PlayerId owner, int cx, int cy, Vector2 at, float rangeSquared)
+    {
+        for (int n = 0; n < 25; n++)
+        {
+            var key = (owner, cx + n % 5 - 2, cy + n / 5 - 2);
+            if (_partyCells.TryGetValue(key, out int index) && Vector2.DistanceSquared(at, _partyClusters[index].At) < rangeSquared)
+                return index;
+        }
+
+        return null;
     }
 
     /// <summary>

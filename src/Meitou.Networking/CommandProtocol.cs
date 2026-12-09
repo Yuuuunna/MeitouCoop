@@ -156,6 +156,7 @@ public static class CommandProtocol
         [172] = typeof(RevisePlayerTrade),
         [173] = typeof(ConfirmPlayerTrade),
         [174] = typeof(CancelPlayerTrade),
+        [175] = typeof(PartyCommand),
     };
     static readonly IReadOnlyDictionary<Type, ushort> Ids = Types.ToDictionary(p => p.Value, p => p.Key);
     static readonly JsonSerializerOptions Json = Options();
@@ -263,6 +264,8 @@ public static class CommandProtocol
 
         switch (command)
         {
+            case PartyCommand party when !Enum.IsDefined(party.Action):
+                throw new InvalidDataException("Invalid party action.");
             case ModClientInput input when !input.IsValid():
                 throw new InvalidDataException("Invalid code-mod input envelope.");
             case TakeOffShacklesOrder takeOff when takeOff.Wearer.IsNone || takeOff.Wearer.Slot < 0 || takeOff.Wearer.Generation < 0:

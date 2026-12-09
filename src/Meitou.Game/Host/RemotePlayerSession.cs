@@ -81,6 +81,11 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
 
     public bool TryDequeuePublicSpeech(out SaidLine line) => _publicSpeech.TryDequeue(out line);
     public WorldSnapshot CurrentSnapshot { get; private set; } = WorldSnapshot.Empty;
+
+    /// <summary>
+    /// The authenticated recipient of the remote view.
+    /// </summary>
+    public PlayerId LocalPlayer => _connection.State.Admission.Identity.Player;
     public WorldSnapshot PreviousSnapshot { get; private set; } = WorldSnapshot.Empty;
     public float SimulationAlpha => 1;
     public double PresentationTick => _presentationFrame?.Tick ?? 0;

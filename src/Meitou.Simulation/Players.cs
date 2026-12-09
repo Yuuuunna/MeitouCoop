@@ -42,6 +42,11 @@ public sealed class WorldPlayer
 
     public PlayerId Id { get; }
     public AccountIdentity? Account { get; internal set; }
+
+    /// <summary>
+    /// Authenticated account label, when the account has a human-readable name.
+    /// </summary>
+    public string? DisplayName { get; internal set; }
     public PlayerRoleHistory RoleHistory { get; internal set; } = PlayerRoleHistory.NeverAssigned;
     public PlayerState State { get; }
     public IEnumerable<KeyValuePair<int, FactionPermission>> Memberships => _memberships;
@@ -90,6 +95,50 @@ public sealed partial class WorldPlayers
     public bool RequiresExplicitControl => _explicitControl;
     public WorldPlayer? Find(PlayerId id) => _players.GetValueOrDefault(id.Value);
 
+    /// <summary>
+    /// Records a human-readable account name at the authority boundary.
+    /// </summary>
+    public void SetDisplayName(PlayerId id, string? name)
+    {
+        EnsureMutable();
+        if (IsDisplayName(name)) Required(id).DisplayName = name;
+    }
+
+    /// <summary>
+    /// Describes a player without loading any stored roles.
+    /// </summary>
+    public string DescribeName(PlayerId id)
+    {
+        var player = Find(id);
+        if (player?.DisplayName is { } label && IsDisplayName(label)) return label;
+        if (FactionLabel(id) is { Length: > 0 } faction) return faction;
+
+        foreach (var grant in KnownRoles(id))
+            if (DescribeRole(grant.Entity) is { Length: > 0 } role) return role;
+
+        return $"#{id.Value}";
+    }
+
+    /// <summary>
+    /// Public faction label for a player's current membership.
+    /// </summary>
+    internal string FactionLabel(PlayerId id) => _world.DescribeFaction(Find(id)?.State.Faction ?? -1)?.Name ?? "";
+
+    /// <summary>
+    /// Reads the current or checkpoint-backed character label.
+    /// </summary>
+    internal string DescribeRole(EntityId entity) => _world.Entities.TryResolve(entity, out var id)
+        ? _world.Characters.Cold(id.Slot)!.Name : _world.StoredPlayerRoles?.DescribeLegacyRole(entity)?.Name ?? "";
+
+    /// <summary>
+    /// Account labels exclude automatically generated device identities.
+    /// </summary>
+    static bool IsDisplayName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 64) return false;
+        return !name.StartsWith("device-", StringComparison.OrdinalIgnoreCase) && !name.Any(char.IsControl);
+    }
+
     public WorldPlayer Register(PlayerId id)
     {
         EnsureMutable();
@@ -118,7 +167,13 @@ public sealed partial class WorldPlayers
         EnsureMutable();
         var player = Required(id);
         foreach (var (entity, control) in _controls.ToArray())
-            if (control.Player == id && control.Faction == faction) { _controls.Remove(entity); _retiredRoles.Remove(entity); }
+        {
+            if (control.Player != id || control.Faction != faction) continue;
+
+            _controls.Remove(entity);
+            _retiredRoles.Remove(entity);
+            _world.Parties.RemoveEntity(entity);
+        }
         player.RemoveMembership(faction);
         if (player.State.Faction == faction) player.State.Faction = -1;
         PruneView(player);
@@ -144,6 +199,11 @@ public sealed partial class WorldPlayers
     public IEnumerable<CharacterControl> KnownRoles(PlayerId player) => _controls.Values.Where(c => c.Player == player).OrderBy(c => c.Entity.Value);
     internal CharacterControl? KnownControl(EntityId entity) => _controls.TryGetValue(entity, out var grant) ? grant : null;
 
+    /// <summary>
+    /// Persistent grants that have no recorded death or permanent removal.
+    /// </summary>
+    internal IEnumerable<CharacterControl> PartyGrants => _controls.Values.Where(g => !_retiredRoles.ContainsKey(g.Entity));
+
     public bool Validate(CharacterControl grant) =>
         !_retiredRoles.ContainsKey(grant.Entity) && _controls.TryGetValue(grant.Entity, out var current) && current == grant &&
         _world.Entities.TryResolve(grant.Entity, out var character) && LivingCharacter(character, out int faction) &&
@@ -162,6 +222,7 @@ public sealed partial class WorldPlayers
         if (_controls.ContainsKey(entity)) throw new InvalidOperationException("The character already has a controller.");
         var grant = new CharacterControl(id, entity, faction, NextRevision());
         _controls.Add(entity, grant);
+        _world.Parties.SyncEntity(grant);
         Required(id).RoleHistory = PlayerRoleHistory.Assigned;
         return grant;
     }
@@ -175,6 +236,7 @@ public sealed partial class WorldPlayers
             Find(recipient)?.IsMember(faction) != true) return false;
         granted = new CharacterControl(recipient, expected.Entity, faction, NextRevision());
         _controls[expected.Entity] = granted;
+        _world.Parties.SyncEntity(granted);
         Required(recipient).RoleHistory = PlayerRoleHistory.Assigned;
         PruneView(Required(expected.Player));
         return true;
@@ -190,6 +252,7 @@ public sealed partial class WorldPlayers
         var entity = _world.Characters.Cold(slot)!.Entity;
         if (!_controls.Remove(entity, out var grant)) return;
         _retiredRoles.Remove(entity);
+        _world.Parties.RemoveEntity(entity);
         NextRevision();
         PruneView(Required(grant.Player));
     }
@@ -256,10 +319,20 @@ public sealed partial class WorldPlayers
             throw new InvalidOperationException("Player grants change only at setup, input or slow-world boundaries.");
     }
 
+    /// <summary>
+    /// Whether only the unused default local player exists, keeping single-player hashes unchanged.
+    /// </summary>
+    bool IsPristineLocal()
+    {
+        if (_players.Count != 1 || _controls.Count != 0 || _revision != 0) return false;
+        var local = _players[PlayerId.Local.Value];
+        return !local.Memberships.Any() && string.IsNullOrEmpty(local.DisplayName);
+    }
+
     internal void Hash(ref StateHasher h)
     {
         // Leave the single-player golden scenarios unchanged until the multiplayer registry is used.
-        if (_players.Count == 1 && !_players[PlayerId.Local.Value].Memberships.Any() && _controls.Count == 0 && _revision == 0) return;
+        if (IsPristineLocal()) return;
         h.Add(0x506C7273);
         h.Add(_explicitControl);
         h.Add(_revision);
@@ -268,6 +341,7 @@ public sealed partial class WorldPlayers
         {
             h.Add(player.Id.Value);
             h.Add((int)player.RoleHistory);
+            if (player.DisplayName is { Length: > 0 } name) h.Add(Rng.StableHash(name));
             if (player.Account is { } account) { h.Add(0x41636374); h.Add(Rng.StableHash(account.Provider)); h.Add(Rng.StableHash(account.Subject)); }
             if (player.Id != PlayerId.Local) player.State.Hash(ref h);
             var memberships = player.Memberships.ToArray();

@@ -36,9 +36,15 @@ public sealed class ServerAccountSessions
     public AuthenticatedPlayerSession? OpenDevice(AuthenticationRequest request) => _accounts.RegisterDevice(request) ? Open(request) : null;
     public AuthenticatedPlayerSession? Open(AuthenticationRequest request)
     {
-        var principal = _accounts.Authenticate(request);
-        if (principal is null)
-            return null;
+        var (principal, accountName) = _accounts.AuthenticateNamed(request);
+        return principal is null ? null : Open(principal, accountName);
+    }
+
+    /// <summary>
+    /// Binds an authenticated identity and its current label on the world thread.
+    /// </summary>
+    AuthenticatedPlayerSession? Open(AuthenticatedAccount principal, string? accountName)
+    {
         var world = _runtime.World;
         if (!world.AtTickBoundary)
             throw new InvalidOperationException("Authentication binding requires the world boundary.");
@@ -56,6 +62,7 @@ public sealed class ServerAccountSessions
         }
 
         var(player, _) = world.Players.ResolveAccount(principal.Identity);
+        world.Players.SetDisplayName(player.Id, accountName);
         if (world.Players.AccountRequiresCheckpoint(principal.Identity))
         {
             _persistRegistration();
@@ -77,11 +84,12 @@ public sealed class ServerAccountSessions
     /// its authority connection opened only after successful durable commit and current-principal checks.</summary>
     public async Task<AuthenticatedPlayerSession?> OpenAsync(ServerWorldLoop loop, AuthenticationRequest request, bool device, Func<Task> persistencePending, CancellationToken cancellation, Action<AccountBindingPersistenceDiagnostics>? persistenceObserved = null)
     {
-        var principal = await Task.Run(() => device && !_accounts.RegisterDevice(request) ? null : _accounts.Authenticate(request), cancellation).ConfigureAwait(false);
+        var (principal, accountName) = await Task.Run(() => device && !_accounts.RegisterDevice(request)
+            ? default : _accounts.AuthenticateNamed(request), cancellation).ConfigureAwait(false);
         if (principal is null)
             return null;
         if (_checkpoints is null)
-            return await loop.InvokeAsync(() => Open(request), cancellation).ConfigureAwait(false);
+            return await loop.InvokeAsync(() => Open(principal, accountName), cancellation).ConfigureAwait(false);
         bool announced = false;
         async Task Announce()
         {
@@ -112,6 +120,7 @@ public sealed class ServerAccountSessions
                 }
 
                 var player = world.Players.ResolveAccount(principal.Identity).Player;
+                world.Players.SetDisplayName(player.Id, accountName);
                 return (World: world, Player: player.Id, Persist: world.Players.AccountRequiresCheckpoint(principal.Identity));
             }, cancellation).ConfigureAwait(false);
             if (prepared.Persist)
@@ -151,7 +160,10 @@ public sealed class ServerAccountSessions
                 if (cancellation.IsCancellationRequested || !_accounts.IsCurrent(principal))
                     return null;
                 if (!prepared.World.HasPendingDurableMutation)
+                {
+                    prepared.World.Players.SetDisplayName(prepared.Player, accountName);
                     prepared.World.ResetPlayerInteractions(prepared.Player);
+                }
                 return new AuthenticatedPlayerSession(principal, prepared.World.Authority.Open(prepared.Player))
                 {
                     SourceWorld = prepared.World
