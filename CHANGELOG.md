@@ -14,12 +14,13 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 - Towns: refresh foliage sounds, keep walkers on their floor around furniture, and improve the shoo and intruder checks.
 - Contributors panel redrawn.
 
-- Coop: internal trade supports dragging both ways; switching away from the character who opened trade closes the window.
-- Coop: fixed fast drags between a character's inventory and backpack, and swaps across two controlled inventories.
 - Coop: use NPC town seats and training dummies, and repair or assign repairs to doors your faction manages.
 - Coop: mixed-faction selections can use beds and issue lock orders without dropping actors from other controlled factions.
 - Coop: confirming blueprints orders the selected builders to work; closing build mode refreshes eligible town levels.
 - Coop: closing the map clears your new discovery highlights.
+
+- Coop: internal trade supports dragging both ways; switching away from the character who opened trade closes the window.
+- Coop: fixed fast drags between a character's inventory and backpack, and swaps across two controlled inventories.
 - Coop: invite players across factions, manage a shared party, and give teammates friendly medical and rescue orders.
 - Coop: identify players by overhead labels, see nearby teammate labels through buildings, and track teammates at every map zoom.
 - MeitouCoop: fixed a client disconnect when synchronizing a character with an attached light.
