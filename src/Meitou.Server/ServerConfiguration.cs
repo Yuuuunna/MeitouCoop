@@ -29,7 +29,7 @@ public sealed record ServerConfiguration
     public bool? AllowAccountRegistration { get; init; }
 
     /// <summary>
-    /// Allows logged-in players to claim any unbound player profile in the active world, first come first served.
+    /// Allows logged-in players to claim profiles not yet bound to a password account in the active world.
     /// </summary>
     public bool AllowLegacyClaims { get; init; } = true;
     public string DataDirectory { get; init; } = "server-data";
@@ -73,6 +73,9 @@ public sealed record ServerConfiguration
     /// </summary>
     public string[] TrustedCodeMods { get; init; } = ["*"];
     public Dictionary<string, Dictionary<string, string>> ModSettings { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>Server account IDs allowed to edit MountCombat settings; maintained by the operator's dm commands.</summary>
+    public Guid[] DmAccounts { get; init; } = [];
     /// <summary>
     /// Mods whose former XP multiplier has already been adopted into the server's public gameplay rules.
     /// </summary>
@@ -171,6 +174,8 @@ public sealed record ServerConfiguration
         if (config.Version != 1 || !IPAddress.TryParse(config.BindAddress, out _) || string.IsNullOrWhiteSpace(config.AdvertisedHost) || config.Port is < 1 or > 65535 || config.MaximumPlayers is < 1 or > 1024 || string.IsNullOrWhiteSpace(config.DataDirectory) || string.IsNullOrWhiteSpace(config.DefaultStart) || config.CharacterLimit is < 1 or > 1024 || !ValidGameplay(config.Gameplay) || config.SaveIntervalSeconds is < 0 or > 86400 || config.SaveIntervalSeconds is> 0 and < 10 || config.SimulationThreads is < 1 or > 64 || config.GameplayAssets is null || config.TrustedCodeMods is null || config.ModSettings is null || config.AdoptedMods is null || config.AdoptedMods.Any(string.IsNullOrWhiteSpace) || config.ModsCfg is not null && string.IsNullOrWhiteSpace(config.ModsCfg) || config.TrustedCodeMods.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > 255 || name is "." or ".." || name.Any(c => char.IsControl(c) || c is '/' or '\\' or ':')) || config.TrustedCodeMods.Distinct(StringComparer.Ordinal).Count() != config.TrustedCodeMods.Length || config.ModSettings.Any(p => !CodeModManifest.IsValidId(p.Key) || p.Value is null || p.Value.Any(setting => string.IsNullOrWhiteSpace(setting.Key) || setting.Key.Length > 256 || setting.Key.Any(char.IsControl) || setting.Value is null)) || config.GameplayAssets.Any(asset => string.IsNullOrWhiteSpace(asset) || asset.Length > 1024 || Path.IsPathRooted(asset) || asset.Any(c => char.IsControl(c) || c == ':') || asset.Replace('\\', '/').Split('/').Any(part => part is "" or "." or "..")))
             throw new InvalidDataException("Invalid server configuration.");
 
+        if (config.DmAccounts is null || config.DmAccounts.Contains(Guid.Empty) || config.DmAccounts.Distinct().Count() != config.DmAccounts.Length)
+            throw new InvalidDataException("Invalid DM account list.");
         if (string.IsNullOrWhiteSpace(config.WorldDirectory)) throw new InvalidDataException("WorldDirectory must name a checkpoint directory.");
         if (config.MaxCheckpointSizeGiB is < 0 or > (long.MaxValue / BytesPerGiB) ||
             (config.MaxCheckpointSizeGiB > 0 && config.MaxCheckpointBytes == 0))

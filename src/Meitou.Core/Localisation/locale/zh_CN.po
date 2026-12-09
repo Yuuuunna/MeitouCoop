@@ -6454,6 +6454,9 @@ msgid "Submitted {1} sessions."
 msgstr "已提交 {1} 组结果。"
 
 #. machine-translated
+msgid "Apply to server"
+msgstr "应用到服务器"
+
 msgid "Submission failed."
 msgstr "提交失败。"
 

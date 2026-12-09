@@ -65,13 +65,19 @@ sealed class ModSettingsRows(SettingsMenu menu)
     /// </summary>
     readonly HashSet<string> _modGroupsSeen = [];
 
+    /// <summary>Session-authorized edits are staged separately from local preferences.</summary>
+    readonly DmSettingsDraft _dm = new(menu);
+
     /// <summary>
     /// Restore defaults: every mod's settings back to their defaults, and no saved value kept (also of mods not loaded now).
     /// </summary>
     internal void ResetModSettings()
     {
-        foreach (var group in menu.ModSettings()) ResetModGroup(group);
-        if (!menu.Player.IsRemoteSession) menu.Config.ModSettings.Clear();
+        bool remote = menu.Player.IsRemoteSession;
+        foreach (var group in menu.ModSettings())
+            foreach (var setting in group.Settings)
+                if (!remote || setting.ClientLocal) ResetSetting(setting, null);
+        if (!remote) menu.Config.ModSettings.Clear();
     }
 
     /// <summary>
@@ -122,6 +128,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
     internal List<ModsLine> ModsLines(IReadOnlyList<ModRow> rows, string filterText, ModListFilter filter, ModListSort sort,
         out int matchedMods, out int totalMods)
     {
+        _dm.Refresh();
         var groups = menu.ModSettings();
         var placed = new HashSet<ModSettingsGroup>();
         string[] words = filterText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -295,6 +302,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
         if (!open) return;
 
         var rows = new List<SettingsMenu.Entry>();
+        _dm.AddActions(rows, group);
         AddSettingRows(rows, new(group, group.Settings, id, 1));
         lines.AddRange(rows.Select(row => new ModsLine(-1, row)));
     }
@@ -305,7 +313,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
     void AddSettingRows(List<SettingsMenu.Entry> rows, RowSet set)
     {
         var subGroups = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var setting in set.Settings.Where(s => s.Visible))
+        foreach (var setting in set.Settings.Where(_dm.Visible))
         {
             if (setting.SubGroup.Length == 0)
             {
@@ -328,8 +336,8 @@ sealed class ModSettingsRows(SettingsMenu menu)
         if (_modGroupsSeen.Add(id)) menu.Grouping.OpenGroups.Add(id);
         bool open = menu.Grouping.OpenGroups.Contains(id);
         var members = set.Settings.Where(s => s.SubGroup == subGroup).ToList();
-        var head = members.FirstOrDefault(s => s.Header && s.Visible);
-        var under = members.Where(s => s.Visible && s != head).ToList();
+        var head = members.FirstOrDefault(s => s.Header && _dm.Visible(s));
+        var under = members.Where(s => s != head && _dm.Visible(s)).ToList();
         var changed = members.Where(s => Changed(s, set.Look)).ToList();
         Action? reset = changed.Any(Editable) ? () => ResetSettings(changed, set.Look) : null;
 
@@ -359,6 +367,11 @@ sealed class ModSettingsRows(SettingsMenu menu)
     void ResetSetting(ModSetting setting, HashSet<string>? look)
     {
         if (!Editable(setting)) return;
+        if (_dm.Editable(setting))
+        {
+            _dm.Set(setting, setting.Default!);
+            return;
+        }
         if (!AgainstLook(setting, look))
         {
             ChangeModSetting(setting, setting.Reset);
@@ -392,7 +405,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
             Depth: depth, Reset: () => ResetSetting(setting, look));
         return setting.Kind switch
         {
-            ModSettingKind.Switch => entry with { Toggle = new Toggle(raw, () => setting.Get() is true, v => SetModSetting(setting, v)) },
+            ModSettingKind.Switch => entry with { Toggle = new Toggle(raw, () => _dm.Value(setting) == "true", v => SetModSetting(setting, v)) },
             ModSettingKind.Slider => entry with { Slider = ModSlider(setting, raw) },
             ModSettingKind.Text => entry with { Text = new(raw, () => setting.Text, v => SetModSetting(setting, v), setting.MaxLength) },
             ModSettingKind.Action => entry with { Run = () => ChangeModSetting(setting, setting.Press), RunLabel = shown.Shown(setting.Button) },
@@ -412,7 +425,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
     Slider ModSlider(ModSetting setting, string raw)
     {
         string format = setting.Whole ? "0" : "0.##";
-        float Get() => Convert.ToSingle(setting.Get(), CultureInfo.InvariantCulture);
+        float Get() => float.Parse(_dm.Value(setting), CultureInfo.InvariantCulture);
         return new Slider(raw, (float)setting.Min, (float)setting.Max, Get, v => SetModSetting(setting, (double)v), format,
             Faithful: Convert.ToSingle(setting.Default, CultureInfo.InvariantCulture), Step: (float)setting.Step);
     }
@@ -423,18 +436,22 @@ sealed class ModSettingsRows(SettingsMenu menu)
     void ResetModGroup(ModSettingsGroup group)
     {
         foreach (var setting in group.Settings)
-            if (Editable(setting)) ChangeModSetting(setting, setting.Reset);
+            ResetSetting(setting, null);
     }
 
     /// <summary>
     /// Whether this setting can be edited in the current session.
     /// </summary>
-    bool Editable(ModSetting setting) => setting.ClientLocal || !menu.Player.IsRemoteSession;
+    bool Editable(ModSetting setting) => setting.ClientLocal || !menu.Player.IsRemoteSession || _dm.Editable(setting);
 
     /// <summary>
     /// Sets the mod's property to <paramref name="value"/>.
     /// </summary>
-    void SetModSetting(ModSetting setting, object value) => ChangeModSetting(setting, () => setting.Set(value));
+    void SetModSetting(ModSetting setting, object value)
+    {
+        if (_dm.Editable(setting)) _dm.Set(setting, value);
+        else ChangeModSetting(setting, () => setting.Set(value));
+    }
 
     /// <summary>
     /// Runs a change of the mod's property and keeps the value it has then in the config (a default is not kept). The mod's setter and its
@@ -442,7 +459,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
     /// </summary>
     void ChangeModSetting(ModSetting setting, Action change)
     {
-        if (!Editable(setting)) return;
+        if (menu.Player.IsRemoteSession && !setting.ClientLocal) return;
         try
         {
             change();

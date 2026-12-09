@@ -65,7 +65,25 @@ public sealed class SecureServerPeer
             throw new ArgumentOutOfRangeException(nameof(options));
     }
 
+    /// <summary>Optional MountCombat settings endpoint configured by the dedicated server.</summary>
+    internal ServerDmSettings? DmSettings { get; init; }
+
     internal CancellationToken Stopping => _loop.Stopping;
+
+    /// <summary>DM operations are account-scoped, not tied to an observed character or view.</summary>
+    Task<DmSettingsState?> ApplyDmSettings(AuthenticatedPlayerSession session, WireFrame frame, CancellationToken token)
+    {
+        var dm = DmSettings ?? throw new InvalidDataException("DM settings are unavailable.");
+        var patch = DmSettingsProtocol.ReadPatch(frame);
+        return _loop.InvokeAsync(() => _sessions.IsCurrent(session) ? dm.Apply(session.Account.Id, patch) : null, token);
+    }
+
+    /// <summary>Sends a changed settings revision when the control stream has room; otherwise retains the last sent revision.</summary>
+    ulong PublishDmSettings(NativeGameConnection transport, Guid account, ulong revision)
+    {
+        if (DmSettings?.State(account, revision) is not { } state) return revision;
+        return transport.TrySendProtocolControl(DmSettingsProtocol.State(state)) ? state.Revision : revision;
+    }
 
     public async Task RunAsync(NativeQuicEndpoint endpoint, CancellationToken cancellation = default)
     {
@@ -206,6 +224,13 @@ public sealed class SecureServerPeer
                         break;
                     if (frame.SessionEpoch != sessionEpoch || frame.ViewEpoch > viewEpoch)
                         throw new InvalidDataException("Operation belongs to another control epoch.");
+                    if (frame.Kind == WireMessage.DmSettingsPatch)
+                    {
+                        var applied = await ApplyDmSettings(session, frame, stop.Token).ConfigureAwait(false);
+                        if (applied is null) break;
+                        await Send([DmSettingsProtocol.State(applied)], stop.Token).ConfigureAwait(false);
+                        continue;
+                    }
                     if (frame.ViewEpoch < viewEpoch)
                     {
                         if (frame.Kind is WireMessage.AdmissionQuery)
@@ -693,12 +718,14 @@ public sealed class SecureServerPeer
                     {
                         long captureOrigin = Stopwatch.GetTimestamp();
                         TimeSpan nextComponents = TimeSpan.Zero;
+                        ulong dmRevision = 0;
                         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(Math.Min(50, _options.PublicationInterval.TotalMilliseconds)));
                         while (await timer.WaitForNextTickAsync(stop.Token).ConfigureAwait(false))
                         {
                             await replicationGate.WaitAsync(stop.Token).ConfigureAwait(false);
                             try
                             {
+                                dmRevision = PublishDmSettings(transport, session.Account.Id, dmRevision);
                                 if (bulkSender?.Active == true)
                                     await PumpAuthorizedBulk().ConfigureAwait(false);
                                 await FlushCritical().ConfigureAwait(false);

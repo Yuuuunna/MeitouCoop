@@ -143,8 +143,11 @@ static class Program
             var invitations = services.Invitations;
             var sessions = services.Sessions;
             var information = new ServerInformation(hello, rules.ToDictionary(), config.GameplayAssets, DeviceRegistration: false);
+            var dm = new ServerDmSettings(configFile, accounts, config.DmAccounts,
+                host.Mods?.Settings.SingleOrDefault(g => g.ModId == DmSettingsProtocol.ModId));
+            dm.Initialize();
             var handler = new SecureServerPeer(loop, sessions, hello, new WorldViewCodec(host.Population.Db), entry.PrepareAsync,
-                creation: creation, invitations: invitations, information: information);
+                creation: creation, invitations: invitations, information: information) { DmSettings = dm };
             var native = QuicDeployment.ResolveNative();
             var address = new IPEndPoint(IPAddress.Parse(config.BindAddress), config.Port);
             await using var listener = new QuicGameServer(address, native.Directory, native.ShimSha256, Path.Combine(config.DataDirectory, "server.pfx"), handler, config.MaximumPlayers);
@@ -184,7 +187,8 @@ static class Program
             }
 
             Console.WriteLine(ServerConsole.Help);
-            var console = new ServerConsole(speed, diagnostics, handler.Diagnostics, Save, stop);
+            var console = new ServerConsole(speed, diagnostics, handler.Diagnostics, Save, stop,
+                line => loop.InvokeAsync(() => dm.Execute(line), stop.Token));
             var input = Task.Run(console.RunAsync);
             try
             {

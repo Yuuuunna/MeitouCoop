@@ -364,6 +364,17 @@ public sealed class ModSetting
     /// </summary>
     internal bool Holds(string text) => Kind != ModSettingKind.Action && Parse(text) is { } value && Equals(Convert(value), Get());
 
+    /// <summary>Formats a proposed value without mutating the setting.</summary>
+    internal string FormatChange(object value) => Format(Convert(value));
+
+    /// <summary>Canonicalizes an authoritative switch or slider; rejects invalid or out-of-range input.</summary>
+    internal string? NormalizeServerValue(string text) => Parse(text) switch
+    {
+        bool value when Kind == ModSettingKind.Switch => Format(value),
+        double value when Kind == ModSettingKind.Slider && value >= Min && value <= Max => FormatChange(value),
+        _ => null,
+    };
+
     /// <summary>
     /// Sets the property and tells the group's <see cref="ModSettingsGroup.Changed"/>; nothing when the value is the same.
     /// </summary>

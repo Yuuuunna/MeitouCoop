@@ -7,6 +7,7 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 
 - MeitouCoop: fixed a client disconnect when synchronizing a character with an attached light.
 - Coop: use the launcher’s account to join. Server accounts stay available when switching to a different world save.
+- Coop: server operators can grant DM by login name; DMs can apply MountCombat settings from the in-game Mods page without restarting.
 - Coop: restarting or switching computers no longer blocks left-click inventory drags because of an older local clock.
 - Code mods: camera overrides can keep the native strategy camera aligned for a handoff without snapping to the old view.
 - Code mods: directed manual attacks count as unprovoked attacks when they damage their target, alerting the victim's squad.

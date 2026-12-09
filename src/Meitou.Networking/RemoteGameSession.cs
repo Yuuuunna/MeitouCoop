@@ -64,6 +64,8 @@ public sealed class RemoteGameSession : IAsyncDisposable
     Task _reader = Task.CompletedTask, _writer = Task.CompletedTask, _acknowledger = Task.CompletedTask;
     Task? _disposal;
     RemoteSessionState _state;
+    /// <summary>Newest MountCombat settings snapshot received on the authenticated control stream.</summary>
+    DmSettingsState? _dmSettings;
     int _queuedBytes;
     const int MaximumQueuedBytes = 256 * 1024;
     RemoteGameSession(NativeGameConnection connection, AdmissionMessage admission, WorldViewCodec codec,
@@ -387,6 +389,16 @@ public sealed class RemoteGameSession : IAsyncDisposable
     public Task<DiagnosticReply> CaptureDiagnosticsAsync(Guid report, CancellationToken cancellationToken = default) =>
         Request<DiagnosticReply>(new(WireMessage.DiagnosticReply, report), DiagnosticProtocol.Request(report), cancellationToken);
 
+    /// <summary>Live authoritative settings and the current authenticated account's edit permission.</summary>
+    public DmSettingsState? DmSettings => Volatile.Read(ref _dmSettings);
+
+    /// <summary>Submits one explicit settings change, without retrying any mutation.</summary>
+    public Task<DmSettingsState> ApplyDmSettingsAsync(ulong revision, IReadOnlyDictionary<string, string> values)
+    {
+        var patch = new DmSettingsPatch(Guid.NewGuid(), revision, values);
+        return Request<DmSettingsState>(new(WireMessage.DmSettingsState, patch.Query), DmSettingsProtocol.Patch(patch), _lifetime.Token);
+    }
+
     Task<T> Request<T>(RequestKey key, WireFrame frame, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -457,6 +469,15 @@ public sealed class RemoteGameSession : IAsyncDisposable
         if (!_pending.Remove(key, out var completion))
             throw new InvalidDataException("Unsolicited server reply.");
         completion.TrySetResult(reply);
+    }
+
+    /// <summary>Keeps the newest revision even when a push races with an earlier submission receipt.</summary>
+    void ReadDmSettings(WireFrame frame)
+    {
+        var settings = DmSettingsProtocol.ReadState(frame);
+        if (_dmSettings is null || settings.Revision > _dmSettings.Revision)
+            Volatile.Write(ref _dmSettings, settings with { Query = default, Result = DmSettingsResult.Snapshot });
+        if (settings.Query != Guid.Empty) Complete(new(frame.Kind, settings.Query), settings);
     }
 
     async Task ReadLoop()
@@ -664,6 +685,9 @@ public sealed class RemoteGameSession : IAsyncDisposable
                                     LatencyObserver?.NotDispatched(notDispatched.Request);
                             }
 
+                            break;
+                        case WireMessage.DmSettingsState:
+                            ReadDmSettings(frame);
                             break;
                         case WireMessage.DiagnosticReply:
                             var diagnostic = DiagnosticProtocol.ReadReply(frame);

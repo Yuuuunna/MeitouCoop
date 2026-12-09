@@ -6,13 +6,13 @@ namespace Meitou.Server;
 /// Reads operator commands from standard input, including redirected launcher input, for one server lifetime.
 /// </summary>
 sealed class ServerConsole(ServerGameSpeed speed, DiagnosticSession diagnostics, ServerDiagnosticCollection collection,
-    Func<Task> save, CancellationTokenSource stop)
+    Func<Task> save, CancellationTokenSource stop, Func<string, Task<string>> manageDm)
 {
     /// <summary>
     /// Available operator commands, also printed for unknown input.
     /// </summary>
     public const string Help = "Commands: help; save; stop; " + ServerGameSpeed.Usage
-        + "; diagnostics on | off | status | capture | collect-all.";
+        + "; diagnostics on | off | status | capture | collect-all; " + ServerDmSettings.Usage + ".";
 
     /// <summary>
     /// Reads until EOF or shutdown; a command failure is reported without disabling subsequent commands.
@@ -73,6 +73,9 @@ sealed class ServerConsole(ServerGameSpeed speed, DiagnosticSession diagnostics,
                 return;
             case "save" when parts.Length == 1:
                 await save().ConfigureAwait(false);
+                return;
+            case "dm":
+                Console.WriteLine(await manageDm(line).ConfigureAwait(false));
                 return;
             case "diagnostics":
                 await ServerDiagnosticConsole.ExecuteAsync(line, diagnostics, collection, stop.Token).ConfigureAwait(false);

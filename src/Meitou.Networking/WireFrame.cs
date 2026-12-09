@@ -49,6 +49,8 @@ public enum WireMessage : ushort
     DiagnosticOffer = 77,
     DiagnosticPull = 78,
     DiagnosticFinished = 79,
+    DmSettingsPatch = 100,
+    DmSettingsState = 101,
     ModManifestQuery = Meitou.Connections.ServerModProtocol.ManifestQuery,
     ModManifest = Meitou.Connections.ServerModProtocol.ManifestReply,
     ModArchiveQuery = Meitou.Connections.ServerModProtocol.ArchiveQuery,

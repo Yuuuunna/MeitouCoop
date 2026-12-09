@@ -5637,6 +5637,12 @@ msgid "Submitted {1} sessions."
 msgstr "Отправлено сессий: {1}."
 
 #. machine-translated
+msgid "Apply to server"
+msgstr "Применить на сервере"
+
+msgid "Saved"
+msgstr "Сохранено"
+
 msgid "Submission failed."
 msgstr "Не удалось отправить."
 

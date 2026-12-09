@@ -6060,6 +6060,12 @@ msgid "Submitted {1} sessions."
 msgstr "{1} sessões enviadas."
 
 #. machine-translated
+msgid "Apply to server"
+msgstr "Aplicar no servidor"
+
+msgid "Saved"
+msgstr "Salvo"
+
 msgid "Submission failed."
 msgstr "Falha no envio."
 

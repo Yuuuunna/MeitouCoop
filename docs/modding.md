@@ -54,7 +54,7 @@ Launcher [server synchronization](mod-sync.md) supplies per-session client trust
 
 Game UI and debug commands use `IPlayerSession.Submit` / `CommandTick`. A remote client has no mutable server `World`;
 custom `SimCommand` types need an authorized typed binding. Commands submitted before a session exists are dropped and logged.
-Remote mod settings are read-only except for properties marked `[Setting(..., ClientLocal = true)]`, which use the local user config. `ModHostOptions.Enqueue` / `Tick` let a host supply this session boundary.
+Remote mod settings use the server's values. They are read-only except for properties marked `[Setting(..., ClientLocal = true)]`, which use the local user config, and the operator-granted [MountCombat DM controls](server.md#mountcombat-dm-settings). `ModHostOptions.Enqueue` / `Tick` let a host supply this session boundary.
 
 `WorldCheckpointCoordinator` captures mod data with `CaptureSaveData(strict: true)` at the serialized world boundary and clones it
 before worker IO. Candidate loading restores mod data with `RestoreSaveData(strict: true)` before activation; failure retains the old

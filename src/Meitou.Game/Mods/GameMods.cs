@@ -9,6 +9,7 @@ using Meitou.Game.Effects;
 using Meitou.Game.Host;
 using Meitou.Game.Rendering.Characters;
 using Meitou.Game.Rendering.Sky;
+using Meitou.Networking;
 using Meitou.Simulation;
 using Meitou.Simulation.Combat;
 using Meitou.Simulation.Population;
@@ -451,12 +452,38 @@ sealed class GameMods(GameHost host)
     /// </summary>
     internal void WriteModSettings()
     {
+        ApplyDmSettings();
         long changed = Volatile.Read(ref _settingsChangedAt);
         if (changed == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(changed).TotalSeconds < SettingsWriteSeconds) return;
 
         // A change since the read keeps its own time: the next frames write again.
         Interlocked.CompareExchange(ref _settingsChangedAt, 0, changed);
         host.Config.Save();
+    }
+
+    /// <summary>Last live settings applied to the current client-side mod group.</summary>
+    (ModHost? Host, DmSettingsState? State) _appliedDmSettings;
+
+    /// <summary>Projects authoritative combat values on the interface thread without persisting them to user settings.</summary>
+    void ApplyDmSettings()
+    {
+        if (host.Session is not RemotePlayerSession remote || remote.Connection.DmSettings is not { } state || Mods is not { } mods) return;
+        if (ReferenceEquals(_appliedDmSettings.State, state) && ReferenceEquals(_appliedDmSettings.Host, mods)) return;
+        _appliedDmSettings = (mods, state);
+        if (mods.Settings.FirstOrDefault(g => g.ModId == DmSettingsProtocol.ModId) is not { } group) return;
+        foreach (var setting in group.Settings)
+        {
+            if (setting.ClientLocal || !state.Values.TryGetValue(setting.Key, out var value)) continue;
+            try
+            {
+                if (!setting.Restore(value)) Console.Error.WriteLine($"MountCombat rejected remote setting {setting.Key}.");
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine($"MountCombat setting {setting.Key}: {error}");
+                Content.CodeModFaults.Tell(group.ModId, error);
+            }
+        }
     }
 
     /// <summary>

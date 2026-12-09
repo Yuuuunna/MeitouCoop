@@ -5633,6 +5633,12 @@ msgid "Submitted {1} sessions."
 msgstr "세션 {1}개를 제출했습니다."
 
 #. machine-translated
+msgid "Apply to server"
+msgstr "서버에 적용"
+
+msgid "Saved"
+msgstr "저장됨"
+
 msgid "Submission failed."
 msgstr "제출에 실패했습니다."
 

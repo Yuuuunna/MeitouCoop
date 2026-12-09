@@ -5635,6 +5635,12 @@ msgid "Submitted {1} sessions."
 msgstr "{1} sesiones enviadas."
 
 #. machine-translated
+msgid "Apply to server"
+msgstr "Aplicar en el servidor"
+
+msgid "Saved"
+msgstr "Guardado"
+
 msgid "Submission failed."
 msgstr "Error al enviar."
 

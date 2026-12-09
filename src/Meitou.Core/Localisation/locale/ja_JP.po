@@ -5633,6 +5633,12 @@ msgid "Submitted {1} sessions."
 msgstr "{1} セッションを送信しました。"
 
 #. machine-translated
+msgid "Apply to server"
+msgstr "サーバーに適用"
+
+msgid "Saved"
+msgstr "保存しました"
+
 msgid "Submission failed."
 msgstr "送信に失敗しました。"
 
