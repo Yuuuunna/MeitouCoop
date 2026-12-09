@@ -12,67 +12,97 @@ sealed class ServerSignIn(MainWindow window, string address)
     /// <summary>
     /// Uses the remembered account when available, with an explicit option to switch or register.
     /// </summary>
-    public async Task<(string Identity, Guid Account)?> RunAsync()
+    public async Task<SavedServerLogin?> RunAsync()
     {
-        string? identity = await VerifyServerAsync();
-        if (identity is null) return null;
-
-        var saved = LauncherAccountFiles.Read(identity);
-        var reply = saved is null ? null : await SendAsync(identity, new(AccountAction.Status, Credential: saved.Credential));
+        string identity = await IdentifyServerAsync();
+        ServerAccountPool.Import([address]);
+        var logins = ServerAccountPool.List().Where(login => ServerAccountPool.MatchesAddress(login, address)).ToArray();
+        var saved = logins.FirstOrDefault();
+        var reply = await RestoreAsync(identity, saved);
         string? notice = reply is { Result: not AccountResult.Ok } ? Caption(reply.Result) : null;
         while (true)
         {
             if (reply is not { Result: AccountResult.Ok, Credential: { IsValid: true } credential, Name: { } name })
             {
-                reply = await SignInAsync(identity, saved?.Name, notice);
+                reply = await SignInAsync(identity, saved?.Account.Name, notice);
                 if (reply is null) return null;
 
                 notice = null;
                 continue;
             }
 
-            LauncherAccountFiles.Save(identity, new(name, credential));
+            var login = new SavedServerLogin(address, identity, new(name, credential));
+            ServerAccountPool.Remember(login);
             var action = await ChooseEntryAsync(reply, notice);
-            if (action == AccountAction.Status) return (identity, credential.Account);
+            if (action == AccountAction.Status) return login;
             if (action is null) return null;
             if (action == AccountAction.Claim)
             {
                 var claim = await ClaimAsync(identity, credential);
-                if (claim == AccountResult.Ok) return (identity, credential.Account);
+                if (claim == AccountResult.Ok) return login;
                 notice = claim is { } error ? Caption(error) : null;
                 reply = await SendAsync(identity, new(AccountAction.Status, Credential: credential));
                 continue;
             }
 
-            reply = await SignInAsync(identity, name, null);
+            var (change, selected) = await PickLoginAsync();
+            if (!change) continue;
+
+            saved = selected;
+            reply = await RestoreAsync(identity, saved) ?? await SignInAsync(identity, saved?.Account.Name, null);
             if (reply is null) return null;
 
-            notice = null;
+            notice = reply.Result == AccountResult.Ok ? null : Caption(reply.Result);
         }
     }
 
     /// <summary>
-    /// Checks previously pinned addresses and asks once for unfamiliar server identities, before sending any credentials.
+    /// Adds a persistent login from Settings without launching the game.
     /// </summary>
-    async Task<string?> VerifyServerAsync()
+    internal async Task<SavedServerLogin?> AddAsync()
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        string identity = await LauncherAccountProtocol.IdentifyAsync(address, deadline.Token);
-        string? known = LauncherAccountFiles.TrustedIdentity(address);
-        if (known == identity) return identity;
+        string identity = await IdentifyServerAsync();
+        ServerAccountPool.Import([address]);
+        var reply = await SignInAsync(identity, null, null);
+        if (reply is null) return null;
 
-        if ((known is not null || LauncherAccountFiles.Read(identity) is null) && !await ConfirmServerAsync(identity)) return null;
-
-        LauncherAccountFiles.Trust(address, identity);
-        return identity;
+        var login = new SavedServerLogin(address, identity, new(reply.Name!, reply.Credential!));
+        ServerAccountPool.Remember(login);
+        return login;
     }
 
     /// <summary>
-    /// Shows the fingerprint so first-time players can compare it with the host's console.
+    /// Gets a certificate for the current connection, not for looking up another address's accounts.
     /// </summary>
-    Task<bool> ConfirmServerAsync(string identity) => window.ChooseAsync("Trust this server?",
-        [MainWindow.Wrapped(Tr("Confirm this fingerprint with your host before signing in to {1}:", address)), MainWindow.Wrapped(identity)],
-        [("Cancel", false), ("Trust server", true)], cancel: false);
+    async Task<string> IdentifyServerAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        return await LauncherAccountProtocol.IdentifyAsync(address, deadline.Token);
+    }
+
+    /// <summary>
+    /// A remembered token is only tried against the TLS peer that issued it.
+    /// </summary>
+    async Task<LauncherAccountReply?> RestoreAsync(string identity, SavedServerLogin? login)
+    {
+        if (login?.Identity != identity) return null;
+
+        return await SendAsync(identity, new(AccountAction.Status, Credential: login.Account.Credential));
+    }
+
+    /// <summary>
+    /// Allows a saved account to be selected without re-entering a password, or opens the add-account form.
+    /// </summary>
+    async Task<(bool Change, SavedServerLogin? Login)> PickLoginAsync()
+    {
+        var logins = ServerAccountPool.List().Where(login => ServerAccountPool.MatchesAddress(login, address)).ToArray();
+        var picker = new ComboBox { ItemsSource = logins, SelectedIndex = 0, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+        int choice = await window.ChooseAsync("Switch account", [picker], [("Cancel", 0), ("Add", 1), ("Select", 2)], cancel: 0);
+        if (choice == 1) return (true, null);
+        if (choice == 2 && picker.SelectedItem is SavedServerLogin login) return (true, login);
+
+        return (false, null);
+    }
 
     /// <summary>
     /// The account form never creates an account unless Register or legacy migration was explicitly selected.

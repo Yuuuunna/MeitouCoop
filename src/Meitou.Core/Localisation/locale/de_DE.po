@@ -6881,15 +6881,6 @@ msgstr "Der Server hat die Anmeldung abgebrochen. Aktualisiere den Server oder v
 msgid "Update the selected game to use launcher accounts."
 msgstr "Aktualisiere die ausgewählte Spielversion für die Anmeldung über den Launcher."
 
-msgid "Trust this server?"
-msgstr "Diesem Server vertrauen?"
-
-msgid "Trust server"
-msgstr "Server vertrauen"
-
-msgid "Confirm this fingerprint with your host before signing in to {1}:"
-msgstr "Gleiche diesen Fingerabdruck vor der Anmeldung bei {1} mit dem Host ab:"
-
 msgid "Account name"
 msgstr "Kontoname"
 

@@ -6884,15 +6884,6 @@ msgstr "Сервер прервал вход. Обновите сервер ил
 msgid "Update the selected game to use launcher accounts."
 msgstr "Обновите выбранную версию игры для входа через лаунчер."
 
-msgid "Trust this server?"
-msgstr "Доверять этому серверу?"
-
-msgid "Trust server"
-msgstr "Доверять серверу"
-
-msgid "Confirm this fingerprint with your host before signing in to {1}:"
-msgstr "Сверьте этот отпечаток с владельцем сервера перед входом на {1}:"
-
 msgid "Account name"
 msgstr "Имя учётной записи"
 

@@ -6881,15 +6881,6 @@ msgstr "Il server ha interrotto l’accesso. Aggiorna il server o riprova."
 msgid "Update the selected game to use launcher accounts."
 msgstr "Aggiorna il gioco selezionato per usare gli account del launcher."
 
-msgid "Trust this server?"
-msgstr "Vuoi fidarti di questo server?"
-
-msgid "Trust server"
-msgstr "Considera attendibile"
-
-msgid "Confirm this fingerprint with your host before signing in to {1}:"
-msgstr "Verifica questa impronta con l’host prima di accedere a {1}:"
-
 msgid "Account name"
 msgstr "Nome account"
 

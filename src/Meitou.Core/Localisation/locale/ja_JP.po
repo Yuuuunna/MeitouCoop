@@ -6878,15 +6878,6 @@ msgstr "サーバーがログイン処理を中断しました。サーバーを
 msgid "Update the selected game to use launcher accounts."
 msgstr "ランチャーのアカウントを使うには、選択したゲームを更新してください。"
 
-msgid "Trust this server?"
-msgstr "このサーバーを信頼しますか？"
-
-msgid "Trust server"
-msgstr "サーバーを信頼する"
-
-msgid "Confirm this fingerprint with your host before signing in to {1}:"
-msgstr "{1} にログインする前に、ホストにこのフィンガープリントを確認してください。"
-
 msgid "Account name"
 msgstr "アカウント名"
 

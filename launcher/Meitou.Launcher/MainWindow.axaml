@@ -487,6 +487,7 @@
                 </DockPanel>
               </Grid>
             </Border>
+            <Border Classes="row"><l:ServerAccountsPanel x:Name="ServerAccounts" /></Border>
             <Border Classes="row">
               <Grid ColumnDefinitions="*,460">
                 <StackPanel VerticalAlignment="Center">

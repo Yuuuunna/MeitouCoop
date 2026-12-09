@@ -6881,15 +6881,6 @@ msgstr "El servidor interrumpió el inicio de sesión. Actualiza el servidor o v
 msgid "Update the selected game to use launcher accounts."
 msgstr "Actualiza el juego seleccionado para usar las cuentas del iniciador."
 
-msgid "Trust this server?"
-msgstr "¿Confiar en este servidor?"
-
-msgid "Trust server"
-msgstr "Confiar en el servidor"
-
-msgid "Confirm this fingerprint with your host before signing in to {1}:"
-msgstr "Confirma esta huella con el anfitrión antes de iniciar sesión en {1}:"
-
 msgid "Account name"
 msgstr "Nombre de cuenta"
 

@@ -7675,15 +7675,6 @@ msgstr "服务器提前结束了登录。请更新服务器或重试。"
 msgid "Update the selected game to use launcher accounts."
 msgstr "请更新选中的游戏客户端以使用启动器账号。"
 
-msgid "Trust this server?"
-msgstr "信任此服务器吗？"
-
-msgid "Trust server"
-msgstr "信任服务器"
-
-msgid "Confirm this fingerprint with your host before signing in to {1}:"
-msgstr "登录 {1} 前，请向服主核对此指纹："
-
 msgid "Account name"
 msgstr "账号名"
 

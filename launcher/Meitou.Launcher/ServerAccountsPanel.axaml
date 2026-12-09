@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Meitou.Launcher.ServerAccountsPanel">
+  <StackPanel Spacing="8">
+    <TextBlock Classes="name" Text="Server account" />
+    <ComboBox x:Name="AccountsBox" HorizontalAlignment="Stretch" SelectionChanged="Account_Changed" />
+    <TextBox x:Name="EndpointBox" PlaceholderText="localhost:27800" />
+    <WrapPanel Orientation="Horizontal">
+      <Button Content="Add" Click="Add_Click" Margin="0,0,8,6" />
+      <Button x:Name="UseDefaultButton" Content="Default" Click="Default_Click" Margin="0,0,8,6" />
+      <Button x:Name="SaveAddressButton" Content="Save" Click="Save_Click" Margin="0,0,8,6" />
+      <Button x:Name="RemoveAccountButton" Content="Remove" Click="Remove_Click" Margin="0,0,8,6" />
+    </WrapPanel>
+    <TextBlock x:Name="AccountProblem" Classes="desc" TextWrapping="Wrap" />
+  </StackPanel>
+</UserControl>

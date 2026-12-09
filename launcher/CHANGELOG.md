@@ -4,7 +4,8 @@ Released with tags `launcher-v<version>` by `.github/workflows/launcher-release.
 
 ## Unreleased
 
-- Coop: sign in, register or upgrade an old login in the launcher. The last account follows the verified server when it moves.
+- Coop: sign in, register or upgrade an old login in the launcher, without a server fingerprint prompt.
+- Settings: keep multiple server logins, set a default account and edit its address when a server moves.
 - Coop: search for unclaimed characters and restore the entire old player profile before joining.
 - Coop: keep multiple versions of a server mod and reuse exact matches across servers; supported servers send only missing versions.
 

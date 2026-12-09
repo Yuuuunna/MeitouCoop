@@ -7306,15 +7306,6 @@ msgstr "O servidor interrompeu a entrada. Atualize o servidor ou tente de novo."
 msgid "Update the selected game to use launcher accounts."
 msgstr "Atualize o jogo selecionado para usar as contas do inicializador."
 
-msgid "Trust this server?"
-msgstr "Confiar neste servidor?"
-
-msgid "Trust server"
-msgstr "Confiar no servidor"
-
-msgid "Confirm this fingerprint with your host before signing in to {1}:"
-msgstr "Confirme esta impressão digital com o anfitrião antes de entrar em {1}:"
-
 msgid "Account name"
 msgstr "Nome da conta"
 

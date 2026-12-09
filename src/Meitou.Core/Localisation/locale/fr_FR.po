@@ -6881,15 +6881,6 @@ msgstr "Le serveur a interrompu la connexion. Mettez-le à jour ou réessayez."
 msgid "Update the selected game to use launcher accounts."
 msgstr "Mettez à jour le jeu sélectionné pour utiliser les comptes du lanceur."
 
-msgid "Trust this server?"
-msgstr "Faire confiance à ce serveur ?"
-
-msgid "Trust server"
-msgstr "Faire confiance"
-
-msgid "Confirm this fingerprint with your host before signing in to {1}:"
-msgstr "Vérifiez cette empreinte auprès de votre hôte avant de vous connecter à {1} :"
-
 msgid "Account name"
 msgstr "Nom du compte"
 

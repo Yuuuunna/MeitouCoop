@@ -25,10 +25,12 @@ Framework-dependent local clients use an already installed matching runtime (env
 Only the child process receives `DOTNET_ROOT`/`DOTNET_ROOT_<architecture>`; no runtime is downloaded and global settings are unchanged.
 Published self-contained clients need no installed runtime.
 
-**Observed** (`ServerSignIn`, `LauncherAccountFiles`): **Connect** verifies the server's certificate before signing in. Compare a new
-or changed fingerprint with the host. The launcher and game share the last account and its internal token per server under `LocalApplicationData/Meitou/accounts`,
-independent of the launcher install and server address. Passwords are not remembered. Without a cached login, choose **Sign in to existing account**
-or **Register new account**. **Upgrade old login** uses the old address-keyed device file or an imported private JSON profile and leaves it intact.
+**Observed** (`ServerSignIn`, `ServerAccountPool`): **Settings → Server account** keeps multiple remembered logins in the launcher's
+home directory (`server-accounts.json`). Add a login, make it the default, edit its address after a server move, or remove it locally.
+**Connect** uses the default login for the entered address without asking for a password if its token is still accepted. **Switch account**
+can select another saved login or add one. The launcher does not match accounts across addresses; it checks the server certificate in the
+background before reusing a saved token. Passwords are not saved. The launcher hands only the selected credential to the game using the
+existing per-user connection files. **Upgrade old login** keeps the original device file or imported private profile intact.
 
 A successful sign-in shows whether the active save has characters. Choose **Claim old characters** to search by name, faction or squad;
 confirmation shows the full player profile. A successful claim starts the selected game using your current account. Login, registration and claims

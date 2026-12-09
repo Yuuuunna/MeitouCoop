@@ -569,6 +569,7 @@ public sealed partial class MainWindow : Window
         if (sender == NavGraphics) ShowGraphics();
         if (sender == NavCoop) ShowClient();
         if (sender == NavBenchmark) BenchmarkPage.Shown();
+        if (sender == NavSettings) ServerAccounts.Reload(_config);
         Control? selectedPage = sender == NavCoop ? CoopControls
             : sender == NavHome ? HomePage
             : sender == NavMods ? ModsPage
@@ -2766,7 +2767,9 @@ public sealed partial class MainWindow : Window
         if (synchronize && modSession is null || _install != install || ResolveTarget(out _) != target) return false;
         if (_gameProcess.Running is { HasExited: false }) return false;
 
-        return LaunchTarget(target, null, server, modSession, selection);
+        LauncherAccountFiles.Trust(server, selection.Identity);
+        LauncherAccountFiles.Save(selection.Identity, selection.Account);
+        return LaunchTarget(target, null, server, modSession, (selection.Identity, selection.Account.Credential.Account));
     }
 
     /// <summary>
