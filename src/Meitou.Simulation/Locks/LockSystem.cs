@@ -57,9 +57,9 @@ public sealed partial class LockSystem(GameConstants constants, BodyOptions opti
     /// <summary>
     /// The characters an order names, else the player's selection.
     /// </summary>
-    static IReadOnlyList<CharacterId> Who(World world, SimCommand command, IReadOnlyList<CharacterId> ids) => world.CommandCharacters(command, ids).Where(id =>
-        command.Issuer is not { } issuer || world.Characters.TryResolveNext(id, out int slot)
-        && command.FactionGrantRevision != 0 && world.Players.Find(issuer)?.MembershipRevision(world.Characters.Cold(slot)!.Faction) == command.FactionGrantRevision).ToArray();
+    static IReadOnlyList<CharacterId> Who(World world, SimCommand command, IReadOnlyList<CharacterId> ids) =>
+        world.CommandCharacters(command, ids).Where(id => command.Issuer is null
+            || world.Characters.TryResolveNext(id, out int slot) && world.ActorMembershipCurrent(command, slot)).ToArray();
 
     /// <summary>
     /// The lock orders: buying a house, picking and forcing locks, cages, shackles, doors and the gate regions.
@@ -187,7 +187,7 @@ public sealed partial class LockSystem(GameConstants constants, BodyOptions opti
         var table = world.Characters;
         foreach (var id in Who(world, getOut, getOut.Characters))
             if (table.TryResolveNext(id, out int s) && table.Cold(s) is { IsPlayer: true })
-                PlayerOrders.Give(world, s, world.BindOrder(getOut, CageEscape.Order(world, s)), getOut.Queued);
+                PlayerOrders.Give(world, s, world.BindActorOrder(getOut, s, CageEscape.Order(world, s)), getOut.Queued);
     }
 
     /// <summary>
@@ -219,7 +219,8 @@ public sealed partial class LockSystem(GameConstants constants, BodyOptions opti
             PickLockInput(world, new PickLockOrder(click.Characters, click.Occupant)
             {
                 Tick = click.Tick, Clicked = click.Clicked, Issuer = click.Issuer, ControlGrants = click.ControlGrants,
-                FactionGrantRevision = click.FactionGrantRevision, ExpectedFixtureRevision = click.ExpectedFixtureRevision,
+                FactionGrantRevision = click.FactionGrantRevision, ActorMemberships = click.ActorMemberships,
+                ExpectedFixtureRevision = click.ExpectedFixtureRevision,
             });
         }
         else
@@ -227,7 +228,7 @@ public sealed partial class LockSystem(GameConstants constants, BodyOptions opti
             GetOutInput(world, new GetOutOrder(click.Characters)
             {
                 Tick = click.Tick, Clicked = click.Clicked, Issuer = click.Issuer, ControlGrants = click.ControlGrants,
-                FactionGrantRevision = click.FactionGrantRevision,
+                FactionGrantRevision = click.FactionGrantRevision, ActorMemberships = click.ActorMemberships,
             });
         }
     }

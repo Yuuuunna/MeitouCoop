@@ -5,7 +5,7 @@
 [`dd5cf1cdb`](https://github.com/VlcekM/MeitouClient/commit/dd5cf1cdb84d3d2ce6acf4ba47cc132ab7675591)（含 `v0.26.0`、`v0.26.1` 及后续主干提交，启动器对齐 `v1.25.0`），
 相对上一同步基线 `02577676010e01a349da84e8178fcc9fbd3a1525` 共纳入 243 个非合并提交，并合并对齐 Coop 远端最新 `master`（`87669d6b7`）。
 
-**Observed**（当前实现）：客户端与服务器共同使用 `meitou-upstream-dd5cf1cd-authority-4`；旧构建拒绝准入，
+**Observed**（当前实现）：客户端与服务器共同使用 `meitou-upstream-dd5cf1cd-authority-5`；旧构建拒绝准入，
 两端须同时更新。传输 framing 仍为 protocol 21。权限、接收者隔离和编码见[网络契约](networking.md)
 及 [wire 契约](networking-next.md)。
 

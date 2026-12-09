@@ -70,7 +70,7 @@ public sealed partial class LockSystem : ITaskOwner, ITaskHandler, IOrderOwner
             bool queued = false, SimCommand? command = null, Vector3 point = default)
     {
         var order = WorkOrder(task, row, site, target, detail, point);
-        if (command is not null) world.BindOrder(command, order);
+        if (command is not null) world.BindActorOrder(command, slot, order);
         if (!PlayerOrders.CanRun(world, slot, order).CanRun) return false;
         PlayerOrders.Give(world, slot, order, queued);
         return true;
@@ -81,7 +81,7 @@ public sealed partial class LockSystem : ITaskOwner, ITaskHandler, IOrderOwner
     /// original's giver does.
     /// </summary>
     void GiveWork(World world, int slot, CharacterTask task, TaskType row, string? site, bool queued, Vector3 point, SimCommand command) =>
-        PlayerOrders.Give(world, slot, world.BindOrder(command, WorkOrder(task, row, site, null, null, point)), queued);
+        PlayerOrders.Give(world, slot, world.BindActorOrder(command, slot, WorkOrder(task, row, site, null, null, point)), queued);
 
     /// <summary>
     /// A lock order's entry: its row, fixture or character, act-out and the work's parameter, and its <see cref="OrderEntry.TaskPoint"/>.

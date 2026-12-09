@@ -67,6 +67,11 @@ public sealed record PlannedWallLine(int FirstPlan, int PieceCount, WallLineInte
 public sealed record PlaceBuildings(IReadOnlyList<PlannedBuilding> Plans) : FactionCommand
 {
     /// <summary>
+    /// Selected actors to send to the last accepted site's root after placement. An empty remote list orders no one.
+    /// </summary>
+    public IReadOnlyList<CharacterId> Builders { get; init; } = [];
+
+    /// <summary>
     /// Wall line intents, once per line; ordinary single-building commands leave this empty.
     /// </summary>
     public IReadOnlyList<PlannedWallLine> WallLines { get; init; } = [];
@@ -134,7 +139,13 @@ public sealed record SetBuildingPublic(string Building, bool Public) : Construct
 /// Build mode closed (<c>FUN_1404d1870</c>: Confirm, Esc and the end of a commit): the town of the player's faction nearest the camera's focus has its
 /// level recalculated (<see cref="Population.PopulationSystem"/>).
 /// </summary>
-public sealed record BuildModeClosed : SimCommand;
+public sealed record BuildModeClosed : FactionCommand
+{
+    /// <summary>
+    /// The closing player's camera focus for selecting a town of the authorized faction.
+    /// </summary>
+    public Vector3? Focus { get; init; }
+}
 
 /// <summary>The town panel's name box accepted (<c>FUN_140722d60</c>): the player's outpost <see cref="Town"/> is renamed (no uniqueness test; an empty name is ignored, engine choice).</summary>
 public sealed record RenameTown(int Town, string Name) : TownCommand;

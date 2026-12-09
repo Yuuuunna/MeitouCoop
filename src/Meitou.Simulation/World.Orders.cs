@@ -172,6 +172,33 @@ public sealed partial class World
     }
 
     /// <summary>
+    /// Tests the acting faction's membership independently of the other actors in the selection.
+    /// </summary>
+    internal bool ActorMembershipCurrent(SimCommand command, int slot)
+    {
+        if (command.Issuer is not { } issuer) return true;
+        int faction = Characters.Cold(slot)!.Faction;
+        ulong revision = ActorMembershipRevision(command, faction);
+        return revision != 0 && Players.Find(issuer)?.MembershipRevision(faction) == revision;
+    }
+
+    /// <summary>
+    /// Reduces a validated group membership to the actor's revision for the queued order and its save representation.
+    /// </summary>
+    internal OrderEntry BindActorOrder(SimCommand command, int slot, OrderEntry entry)
+    {
+        if (command.ActorMemberships.Count == 0) return BindOrder(command, entry);
+        ulong revision = ActorMembershipRevision(command, Characters.Cold(slot)!.Faction);
+        return BindOrder(command with { FactionGrantRevision = revision, ActorMemberships = [] }, entry);
+    }
+
+    /// <summary>
+    /// Selects the per-faction fence for mixed actors or the primary fence for ordinary commands.
+    /// </summary>
+    static ulong ActorMembershipRevision(SimCommand command, int faction) => command.ActorMemberships.Count == 0
+        ? command.FactionGrantRevision : command.ActorMemberships.FirstOrDefault(m => m.Faction == faction).Revision;
+
+    /// <summary>
     /// Whether an attributed command has ever bound an order in this world.
     /// </summary>
     internal bool HasAttributedOrders { get; private set; }

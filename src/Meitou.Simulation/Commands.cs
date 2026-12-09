@@ -31,7 +31,16 @@ public abstract record SimCommand
 
     internal ulong FactionGrantRevision { get; init; }
 
+    /// <summary>
+    /// Additional validated memberships for a single command with actors from different factions.
+    /// </summary>
+    internal IReadOnlyList<ActorMembership> ActorMemberships { get; init; } = [];
 }
+
+/// <summary>
+/// The expected membership revision for the actors of one faction in a mixed-faction command.
+/// </summary>
+public readonly record struct ActorMembership(int Faction, ulong Revision);
 
 /// <summary>
 /// An opaque, bounded player input for an installed code mod. The authority verifies the
@@ -205,7 +214,10 @@ public sealed class CommandQueue
             if (_world.Players.ControlOf(id) is { } grant && grant.Player == issuer) grants.Add(grant);
         int faction = PlayerCommandRouting.Faction(_world, command);
         ulong factionRevision = faction >= 0 ? _world.Players.Find(issuer)?.MembershipRevision(faction) ?? 0 : 0;
-        Enqueue(command with { Issuer = issuer, ManualInput = true, ControlGrants = grants.ToArray(), FactionGrantRevision = factionRevision });
+        var memberships = PlayerCommandRouting.ActorFactions(command, grants)
+            .Select(f => new ActorMembership(f, _world.Players.Find(issuer)!.MembershipRevision(f))).ToArray();
+        Enqueue(command with { Issuer = issuer, ManualInput = true, ControlGrants = grants.ToArray(),
+            FactionGrantRevision = factionRevision, ActorMemberships = memberships });
     }
 
     internal CommandQueue(World world) => this._world = world;
@@ -362,6 +374,7 @@ public static class PlayerCommandRouting
         Production.UseTurretOrder c => c.Characters,
         Production.AddJob c => c.Characters,
         Production.DisposeCorpseOrder c => c.Characters,
+        Construction.PlaceBuildings c => c.Builders,
         Construction.BuildOrder c => c.Characters,
         Construction.DismantleOrder c => c.Characters,
         Items.ArrangeInventory c => [c.Character],
@@ -374,6 +387,22 @@ public static class PlayerCommandRouting
         ManoeuvreCommand c => c.Characters,
         _ => [],
     };
+    /// <summary>
+    /// Additional actor factions whose memberships a character-scoped command must fence.
+    /// </summary>
+    public static IReadOnlyList<int> ActorFactions(SimCommand command, IEnumerable<CharacterControl> grants) =>
+        AdditionalActorFactions(command, grants.Select(g => g.Faction));
+
+    /// <summary>
+    /// Returns all actor factions for a mixed selection; single-faction commands use the existing primary scope.
+    /// </summary>
+    public static IReadOnlyList<int> AdditionalActorFactions(SimCommand command, IEnumerable<int> factions)
+    {
+        if (FactionScope(command).Source != CommandFactionSource.Character) return [];
+        var distinct = factions.Distinct().Order().ToArray();
+        return distinct.Length > 1 ? distinct : [];
+    }
+
     public static CommandFactionScope FactionScope(SimCommand command) => command switch
     {
         FactionCommand c => new(CommandFactionSource.Explicit, Faction: c.Faction),
@@ -432,12 +461,19 @@ public static class PlayerCommandRouting
         {
             CommandFactionSource.Explicit => scope.Faction,
             CommandFactionSource.Character when world.Characters.TryResolveNext(scope.Character, out int slot) => world.Characters.Cold(slot)!.Faction,
-            CommandFactionSource.ConstructionRoot => Construction.ConstructionSystem.Root(world.Buildings, world.Buildings.Find(scope.Site!))?.Owner ?? world.Fixtures.DoorOwner(scope.Site!),
+            CommandFactionSource.ConstructionRoot => ConstructionOwner(world, scope.Site!),
             CommandFactionSource.Container => world.Fixtures.Find(scope.Site!)?.Owner ?? -1,
             CommandFactionSource.WorkSite => world.SystemOf<Production.ProductionSystem>()?.StorageOwner(world, scope.Site!) ?? -1,
             _ => -1,
         };
     }
+    /// <summary>
+    /// A repair targets the specific door fixture, while an ordinary construction order targets its building or wall root.
+    /// </summary>
+    static int ConstructionOwner(World world, string site) => world.Fixtures.Find(site) is { Kind: Locks.FixtureKind.Door } door
+        ? door.Owner
+        : Construction.ConstructionSystem.Root(world.Buildings, world.Buildings.Find(site))?.Owner ?? world.Fixtures.DoorOwner(site);
+
     internal static bool Supports(SimCommand command) => command is
         Production.QueueResearch or Production.CancelResearch or Production.MoveResearch or MoveOrder or FollowOrder or StopCommand or SelectCommand
         or Combat.AttackOrder or Combat.ShootAtOrder or Trading.OpenTrade or Trading.BuyItem or Trading.SellItem or Trading.CloseTrade or Trading.ArrangeStock
@@ -452,7 +488,8 @@ public static class PlayerCommandRouting
         or Production.OperateOrder or Production.UseTurretOrder or Production.AddJob
         or Construction.BuildOrder or Construction.DismantleOrder or Construction.ConfirmDismantle or Construction.CancelSite
         or Construction.PauseSite or Construction.UpgradeSite or Construction.DowngradeSite or Construction.SetBuildingPublic
-        or Construction.RenameTown or Construction.RenameSite or Construction.SetTownPublic or Construction.PlaceBuildings or Locks.BuyBuilding
+        or Construction.RenameTown or Construction.RenameSite or Construction.SetTownPublic or Construction.PlaceBuildings
+        or Construction.BuildModeClosed or Locks.BuyBuilding or SeenDiscoveriesCommand
         or FirstAid.TreatOrder or FirstAid.SplintOrder or FirstAid.RestOrder or FirstAid.MedicJobCommand
         or Editing.EditCharacter or Editing.InPlayEditorOpened
         or Carrying.PickUpOrder or Carrying.PutDownOrder or Carrying.LootOrder or Carrying.OpenLootOrder

@@ -168,9 +168,9 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
     /// <summary>
     /// The characters an order names, else the player's selection.
     /// </summary>
-    static IReadOnlyList<CharacterId> Who(World world, SimCommand command, IReadOnlyList<CharacterId> ids) => world.CommandCharacters(command, ids).Where(id =>
-        command.Issuer is not { } issuer || world.Characters.TryResolveNext(id, out int slot)
-        && command.FactionGrantRevision != 0 && world.Players.Find(issuer)?.MembershipRevision(world.Characters.Cold(slot)!.Faction) == command.FactionGrantRevision).ToArray();
+    static IReadOnlyList<CharacterId> Who(World world, SimCommand command, IReadOnlyList<CharacterId> ids) =>
+        world.CommandCharacters(command, ids).Where(id => command.Issuer is null
+            || world.Characters.TryResolveNext(id, out int slot) && world.ActorMembershipCurrent(command, slot)).ToArray();
 
     /// <summary>
     /// The bed orders: use a bed, put someone in a bed.
@@ -192,7 +192,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
                         if (table.TryResolveNext(id, out int slot))
                         {
                             var entry = new OrderEntry(TaskType.UseBed, this) { Site = use.Bed, TaskPoint = point };
-                            PlayerOrders.Give(world, slot, world.BindOrder(use, entry), use.Queued);
+                            PlayerOrders.Give(world, slot, world.BindActorOrder(use, slot, entry), use.Queued);
                         }
                     }
 
@@ -209,7 +209,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
                             {
                                 Site = put.Bed, Detail = put.Bed is not null ? Named : null, TaskPoint = putPoint,
                             };
-                            PlayerOrders.Give(world, slot, world.BindOrder(put, entry), put.Queued);
+                            PlayerOrders.Give(world, slot, world.BindActorOrder(put, slot, entry), put.Queued);
                         }
                     }
 

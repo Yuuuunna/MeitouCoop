@@ -274,8 +274,9 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
             _ => order.Site ?? ""
         })is null)
             return OrderCheck.Gone;
-        if (order.SourceCommand is ConstructionSiteCommand repair && order.Row == TaskType.Repair && world.Fixtures.Find(order.Site ?? "")is { } fixture && (repair.Issuer is not null && (repair.SiteRevision == 0 || repair.SiteRevision != world.Fixtures.RevisionOf(fixture))))
-            return OrderCheck.Gone;
+        if (order.SourceCommand is BuildOrder repair && order.Row == TaskType.Repair
+            && (world.Fixtures.Find(repair.Site) is not { Kind: Locks.FixtureKind.Door } doorTarget
+                || !CanOrderDoorRepair(world, repair, doorTarget))) return OrderCheck.Gone;
         var reg = world.Buildings;
         if (!world.ValidOrderOrQuery(slot, order)) return OrderCheck.Gone;
         if (order.Row == TaskType.JobBuilder) return EngineerEntryCheck(world, slot, cold);
@@ -364,14 +365,13 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
                 AttachWalls(world.Buildings, Data, placed);
                 if (placed.Count > 0 && !placed[^1].InNoTown)
                     TownRefit.Reassess(world, TownLookup.PlayerTownOf(world, placed[^1]), this);
-                if (place.Issuer is null && placed.Count > 0)
-                    OrderBuild(world, world.Player.Selection.ToArray(), Root(reg, placed[^1]), queued: false);
+                if (placed.Count > 0 && Root(reg, placed[^1]) is { } root)
+                    OrderPlacedBuilding(world, place, root);
                 break;
             }
 
             case BuildOrder order when world.Fixtures.Find(order.Site)is { Kind: Locks.FixtureKind.Door } door:
-                if (!world.MayManage(order, door.Owner, FactionPermission.ManageAssets) || (order.Issuer is not null && (order.SiteRevision == 0 || order.SiteRevision != world.Fixtures.RevisionOf(door))) || !DoorNeedsWork(door))
-                    break;
+                if (!CanOrderDoorRepair(world, order, door) || !DoorNeedsWork(door)) break;
                 foreach (var id in world.CommandCharacters(order, order.Characters))
                     if (table.TryResolveNext(id, out int slot))
                         PlayerOrders.Give(world, slot, world.BindOrder(order, new OrderEntry(TaskType.Repair, this) { Site = door.Id }), order.Queued);
@@ -2385,6 +2385,42 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
                 if (UpgradeTarget(world, piece, faction) is { } target) Swap(world, piece, target, UpgradeProgressCap, upgrade: true);
         Swap(world, site, higher, UpgradeProgressCap, upgrade: true);
     }
+    /// <summary>
+    /// Starts the same build order as standalone confirmation, with the accepted root and authenticated actors.
+    /// </summary>
+    void OrderPlacedBuilding(World world, PlaceBuildings place, BuildSite root)
+    {
+        if (place.Issuer is null)
+        {
+            OrderBuild(world, WhoPlaced(world, place), root, queued: false);
+            return;
+        }
+
+        if (root.Owner != place.Faction) return;
+        var builders = world.CommandCharacters(place, place.Builders);
+        if (builders.Count == 0) return;
+        var order = new BuildOrder(builders, root.Id)
+        {
+            Tick = place.Tick, Issuer = place.Issuer, ManualInput = place.ManualInput, ControlGrants = place.ControlGrants,
+            SiteRevision = world.BuildingRevision(root), FactionGrantRevision = place.FactionGrantRevision,
+        };
+        OrderBuild(world, builders, root, queued: false, order);
+    }
+
+    /// <summary>
+    /// Legacy local placement commands without explicit actors use the local selection.
+    /// </summary>
+    static IReadOnlyList<CharacterId> WhoPlaced(World world, PlaceBuildings place) =>
+        place.Builders.Count == 0 ? world.Player.Selection.ToArray() : place.Builders;
+
+    /// <summary>
+    /// A specific door repair requires both the current fixture and its owner's asset grant.
+    /// </summary>
+    static bool CanOrderDoorRepair(World world, BuildOrder order, Locks.Fixture door) => order.Issuer is not { } issuer
+        || order.SiteRevision != 0 && order.SiteRevision == world.Fixtures.RevisionOf(door)
+            && order.FactionGrantRevision != 0 && world.Players.Find(issuer)?.MembershipRevision(door.Owner) == order.FactionGrantRevision
+            && world.MayManage(order, door.Owner, FactionPermission.ManageAssets);
+
     internal static BuildSite? CommandSite(World world, ConstructionSiteCommand command, string id, bool root = true)
     {
         var target = world.Buildings.Find(id);

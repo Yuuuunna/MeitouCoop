@@ -322,13 +322,20 @@ public static class ClientCommandBinding
             CommandFactionSource.None => -1,
             CommandFactionSource.Explicit => scope.Faction,
             CommandFactionSource.Character => view.Snapshot.Characters.FirstOrDefault(c => c.Id == scope.Character)?.Faction ?? throw Missing(),
-            CommandFactionSource.ConstructionRoot => view.Snapshot.Buildings.FirstOrDefault(b => b.Id == scope.Site)?.AuthorityFaction ?? view.Snapshot.DoorPicks.FirstOrDefault(d => d.Building == scope.Site)?.Owner ?? throw Missing(),
+            CommandFactionSource.ConstructionRoot => ConstructionOwner(scope.Site!),
             CommandFactionSource.Container => view.Snapshot.Containers.FirstOrDefault(c => c.Id == scope.Site)?.Owner ?? throw Missing(),
             CommandFactionSource.WorkSite => WorkOwner(scope.Site!),
             _ => throw new InvalidOperationException("Unknown command authority source."),
         };
         var membership = view.Factions.FirstOrDefault(f => f.Faction == owner);
-        return new(command, new(grants.ToArray(), owner, membership?.MembershipRevision ?? 0));
+        var actorMemberships = PlayerCommandRouting.AdditionalActorFactions(command, grants.Select(g => g.Faction))
+            .Select(f => new ActorMembership(f, view.Factions.First(m => m.Faction == f).MembershipRevision)).ToArray();
+        return new(command, new(grants.ToArray(), owner, membership?.MembershipRevision ?? 0) { ActorMemberships = actorMemberships });
+
+        int ConstructionOwner(string site) => view.Snapshot.DoorPicks.FirstOrDefault(d => d.Id == site)?.Owner
+            ?? view.Snapshot.Buildings.FirstOrDefault(b => b.Id == site)?.AuthorityFaction
+            ?? view.Snapshot.DoorPicks.FirstOrDefault(d => d.Building == site)?.Owner ?? throw Missing();
+
         int WorkOwner(string site)
         {
             if (view.Snapshot.Machines.FirstOrDefault(m => m.Site == site)is { } machine)

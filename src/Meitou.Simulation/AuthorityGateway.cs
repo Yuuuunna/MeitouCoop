@@ -22,7 +22,13 @@ public sealed record AuthorityReceipt(ulong Request, AuthorityStatus Status, ulo
 /// <summary>
 /// Grants and target faction observed in the client's authorized baseline, not inferred at submission.
 /// </summary>
-public sealed record AuthorityContext(IReadOnlyList<CharacterControl> Characters, int Faction = -1, ulong MembershipRevision = 0);
+public sealed record AuthorityContext(IReadOnlyList<CharacterControl> Characters, int Faction = -1, ulong MembershipRevision = 0)
+{
+    /// <summary>
+    /// Expected membership revisions for a mixed-faction actor selection.
+    /// </summary>
+    public IReadOnlyList<ActorMembership> ActorMemberships { get; init; } = [];
+}
 public sealed record PlayerAdmissionState(ulong Sequence, AdmissionPhase Phase, bool Busy, PlayerEntryAssessment? Entry,
     PlayerRoleView[] Roles, CreationQualificationView[] Qualifications, ulong CommandHighWater);
 
@@ -257,7 +263,7 @@ public sealed class AuthorityGateway : IDisposable
             connection.Observation = new(request.Zones?.ToArray());
             connection.ObservationRules = rules;
             connection.PublishedCharacters = view.Snapshot.Characters.Select(c => c.Id).ToHashSet();
-            connection.PublishedSites = view.Snapshot.Buildings.Select(b => b.Id).Concat(view.Snapshot.DoorPicks.Select(d => d.Building))
+            connection.PublishedSites = view.Snapshot.Buildings.Select(b => b.Id).Concat(view.Snapshot.DoorPicks.SelectMany(d => new[] { d.Id, d.Building }))
                 .Concat(view.Snapshot.Beds.Select(b => b.Id)).Concat(view.Snapshot.Cages.Select(c => c.Id))
                 .Concat(view.Snapshot.Containers.Select(c => c.Id)).Concat(view.Snapshot.Dummies.Select(d => d.Id))
                 .Concat(view.Snapshot.Seats.Select(s => s.Id)).Concat(view.Snapshot.WorkSites.Select(s => s.Id))
@@ -494,16 +500,21 @@ public sealed class AuthorityGateway : IDisposable
             try
             {
                 // Stamping data never participates in a client's command. Type comes from the trusted decoder, not JSON.
-                command = command with { Tick = 0, Issuer = null, ControlGrants = [], FactionGrantRevision = 0 };
+                command = command with { Tick = 0, Issuer = null, ControlGrants = [], FactionGrantRevision = 0, ActorMemberships = [] };
                 using var payload = new BoundedPayload();
                 JsonSerializer.Serialize(payload, command, command.GetType(), Json);
                 bytes = checked((int)payload.Length);
                 payload.Position = 0;
                 frozen = (SimCommand)JsonSerializer.Deserialize(payload, command.GetType(), Json)!;
-                if (frozen is Construction.PlaceBuildings placement && placement.Plans.Any(p => p is null))
+                if (frozen is Construction.PlaceBuildings placement && (placement.Plans is null || placement.Plans.Any(p => p is null)))
                     return Reject(AuthorityStatus.InvalidRequest);
-                if (context.Characters.Count > 4096) return Reject(AuthorityStatus.InvalidRequest);
-                expected = context with { Characters = context.Characters.OrderBy(c => c.Entity.Value).ToArray() };
+                if (context.Characters.Count > 4096 || context.ActorMemberships is not { Count: <= 4096 })
+                    return Reject(AuthorityStatus.InvalidRequest);
+                expected = context with
+                {
+                    Characters = context.Characters.OrderBy(c => c.Entity.Value).ToArray(),
+                    ActorMemberships = context.ActorMemberships.OrderBy(m => m.Faction).ToArray(),
+                };
                 using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 fingerprint.AppendData(System.Text.Encoding.UTF8.GetBytes(command.GetType().FullName!));
                 fingerprint.AppendData(payload.GetBuffer().AsSpan(0, bytes));
@@ -578,6 +589,7 @@ public sealed class AuthorityGateway : IDisposable
                                     ManualInput = true,
                                     ControlGrants = request.Context.Characters,
                                     FactionGrantRevision = request.Context.MembershipRevision,
+                                    ActorMemberships = request.Context.ActorMemberships,
                                 });
                             }
                             finally { _world.MovementTrace?.End(); }
@@ -631,10 +643,13 @@ public sealed class AuthorityGateway : IDisposable
         foreach (var id in characters)
             if (_world.Players.ControlOf(id) is not { } grant || grant.Player != connection.Player || !expected.Characters.Contains(grant))
                 return AuthorityStatus.StaleAuthority;
+        var player = _world.Players.Find(connection.Player)!;
         int faction = PlayerCommandRouting.Faction(_world, request.Command);
-        if (faction != expected.Faction || expected.MembershipRevision !=
-            (faction >= 0 ? _world.Players.Find(connection.Player)!.MembershipRevision(faction) : 0)) return AuthorityStatus.StaleAuthority;
-        return AuthorityStatus.Evaluated;
+        if (faction != expected.Faction || expected.MembershipRevision != (faction >= 0 ? player.MembershipRevision(faction) : 0))
+            return AuthorityStatus.StaleAuthority;
+        var actorFactions = PlayerCommandRouting.ActorFactions(request.Command, expected.Characters);
+        return expected.ActorMemberships.SequenceEqual(actorFactions.Select(f => new ActorMembership(f, player.MembershipRevision(f))))
+            ? AuthorityStatus.Evaluated : AuthorityStatus.StaleAuthority;
     }
 
     /// <summary>

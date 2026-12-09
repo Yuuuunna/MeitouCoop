@@ -49,7 +49,11 @@ public sealed class AuthoritativeCommandChannel : IDisposable
         var message = CommandProtocol.Decode(frame);
         if (message.World != current.World)
             throw new InvalidDataException("Command belongs to another world instance.");
-        var context = new AuthorityContext(message.Expected.Roles.Select(r => new CharacterControl(current.Player, r.Entity, r.Faction, r.Revision)).ToArray(), message.Expected.Faction, message.Expected.MembershipRevision);
+        var grants = message.Expected.Roles.Select(r => new CharacterControl(current.Player, r.Entity, r.Faction, r.Revision)).ToArray();
+        var context = new AuthorityContext(grants, message.Expected.Faction, message.Expected.MembershipRevision)
+        {
+            ActorMemberships = message.Expected.ActorMemberships,
+        };
         return _authority.Submit(current, message.Request, message.Command, context);
     }
 

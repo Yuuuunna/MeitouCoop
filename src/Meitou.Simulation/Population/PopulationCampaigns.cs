@@ -2,6 +2,7 @@ using System.Numerics;
 using Meitou.Data.Fcs;
 using Meitou.Data.Gameplay;
 using Meitou.Data.Gameplay.Ai;
+using Meitou.Data.World;
 using Meitou.Simulation.Ai;
 using Meitou.Simulation.Bodies;
 using Meitou.Simulation.Factions;
@@ -573,12 +574,37 @@ public sealed partial class PopulationSystem : IStateHashed
     /// </summary>
     void RecalculateLevelAtFocus(World world)
     {
-        if (_focus is not { } focus || PlayerFactionOf(world) is not (>= 0 and var player)) return;
+        if (_focus is { } focus && PlayerFactionOf(world) is >= 0 and var faction)
+            RecalculateTownLevel(world, focus, faction);
+    }
 
-        var owned = world.Fixtures.OwnedProperties(player);
-        bool Bought(TownSite site) => owned.Count > 0 && site.Buildings.Any(b => owned.Contains(b.Key));
-        var town = NearestPlayerFactionTown(world, player, new Vector2(focus.X, focus.Z), Bought);
-        if (town.Site >= 0) _levels.Recalculate(world, town.Site, player);
+    /// <summary>
+    /// Remote players request a refresh for their authorized faction and their own camera focus, never the host's focus or faction.
+    /// </summary>
+    void CloseBuildMode(World world, Construction.BuildModeClosed closed)
+    {
+        if (closed.Issuer is null)
+        {
+            _buildModeClosed = true;
+            return;
+        }
+
+        if (closed.Focus is not { } focus || MathF.Abs(focus.X) > WorldLayout.HalfWorldSize || MathF.Abs(focus.Z) > WorldLayout.HalfWorldSize
+            || !float.IsFinite(focus.X) || !float.IsFinite(focus.Y) || !float.IsFinite(focus.Z)) return;
+        if (world.CommandFaction(closed, FactionPermission.ManageAssets) is { } faction)
+            RecalculateTownLevel(world, focus, faction.Index);
+    }
+
+    /// <summary>
+    /// Selects the nearest eligible town and refreshes its placed level; another player's town cannot be refreshed by a purchase there.
+    /// </summary>
+    void RecalculateTownLevel(World world, Vector3 focus, int faction)
+    {
+        var owned = world.Fixtures.OwnedProperties(faction);
+        bool Bought(TownSite site) => owned.Count > 0 && (!world.Players.RequiresExplicitControl || !world.IsPlayerFaction(_data.SiteFactions[site.Index]))
+            && site.Buildings.Any(b => owned.Contains(b.Key));
+        var town = NearestPlayerFactionTown(world, faction, new Vector2(focus.X, focus.Z), Bought);
+        if (town.Site >= 0) _levels.Recalculate(world, town.Site, faction);
     }
 
     /// <summary>

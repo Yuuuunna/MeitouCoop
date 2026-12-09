@@ -11,7 +11,7 @@ need to decode and present server state through [mod synchronization](mod-sync.m
 `NetworkingCompatibilityTests` verifies content/order/rule changes, normalization and mismatch handling.
 
 **Observed** (source): `ServerCompatibility.EngineBuild` is the shared client/server identity for the integrated upstream rules.
-The current identity is `meitou-upstream-dd5cf1cd-authority-4`; both endpoints require lasting-character IDs, tag heights, resolved mod tints,
+The current identity is `meitou-upstream-dd5cf1cd-authority-5`; both endpoints require lasting-character IDs, tag heights, resolved mod tints,
 named mod sounds, cage-click commands, item-tag digests, compressed JSON component envelopes,
 experience rules, corpse-machine sound metadata, sparse binary ragdoll poses, shared authority visuals, counted stack lifts,
 shown-machine hints, turret-shot sound selection, shared item-tag definitions, trail/tint/pulse/audio state and portable WAV playback identities,
@@ -59,7 +59,7 @@ Renaming one station changes only its entry; authorization withdrawal and older 
 `DropFromLoot` joins the authority rule digest and remote read-only settings. Inventory pause/focus and the half-second jobs resume delay
 belong to the actual player's valid inventory session; closing a forged or stale session cannot affect another controller.
 
-**Observed** (source): world field 1074 (`ModViews`) carries mod views published for that recipient. World field 1075 (`OwnedTowns`) carries owned towns, world field 1076 (`CameraCut`) carries announcement camera cuts (including `Day` so repeated announcements on later days emit a fresh wire delta), and character field 2113 (`ModOpensInventory`) carries inventory-access-filter openability; `CommandProtocol` opcode 103 carries `BuildModeClosed`. Original note: World field 1075 (`OwnedTowns`)
+**Observed** (source): world field 1074 (`ModViews`) carries mod views published for that recipient. World field 1075 (`OwnedTowns`) carries owned towns, world field 1076 (`CameraCut`) carries announcement camera cuts (including `Day` so repeated announcements on later days emit a fresh wire delta), and character field 2113 (`ModOpensInventory`) carries inventory-access-filter openability; `CommandProtocol` opcode 103 carries faction-scoped `BuildModeClosed` with the closing camera focus; opcode 186 acknowledges the recipient's map discoveries. Original note: World field 1075 (`OwnedTowns`)
 carries the purchased town houses as a keyed collection, one entry per town number. Command 190 (`ModClientInput`)
 validates its envelope and binds the authenticated issuer's control grant for the actor. Both require the current build identity.
 

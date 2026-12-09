@@ -21,7 +21,13 @@ using Meitou.Simulation.Trading;
 
 namespace Meitou.Networking;
 public sealed record ExpectedRoleGrant(EntityId Entity, int Faction, ulong Revision);
-public sealed record ExpectedCommandAuthority(ExpectedRoleGrant[] Roles, int Faction, ulong MembershipRevision);
+public sealed record ExpectedCommandAuthority(ExpectedRoleGrant[] Roles, int Faction, ulong MembershipRevision)
+{
+    /// <summary>
+    /// Displayed membership versions for mixed-faction character-scoped commands.
+    /// </summary>
+    public ActorMembership[] ActorMemberships { get; init; } = [];
+}
 public sealed record DecodedPlayerCommand(Guid World, ulong Request, SimCommand Command, ExpectedCommandAuthority Expected);
 public sealed record CommandReceiptMessage(Guid World, AuthorityReceipt Receipt);
 /// <summary>
@@ -150,6 +156,7 @@ public static class CommandProtocol
         [183] = typeof(PointedCommand),
         [184] = typeof(AreaArrival),
         [185] = typeof(ShowMachinesCommand),
+        [186] = typeof(SeenDiscoveriesCommand),
         [190] = typeof(ModClientInput),
         [170] = typeof(OpenPlayerTrade),
         [171] = typeof(AcceptPlayerTrade),
@@ -247,6 +254,13 @@ public static class CommandProtocol
     {
         if (world == Guid.Empty || request == 0 || expected?.Roles is null || expected.Roles.Length > 4096 || expected.Faction < -1 || expected.Faction == -1 && expected.MembershipRevision != 0)
             throw new InvalidDataException("Invalid command scope.");
+        if (expected.ActorMemberships is not { Length: <= 4096 })
+            throw new InvalidDataException("Invalid expected actor memberships.");
+        var factions = new HashSet<int>();
+        foreach (var member in expected.ActorMemberships)
+            if (member.Faction < 0 || member.Revision == 0 || !factions.Add(member.Faction))
+                throw new InvalidDataException("Invalid expected actor membership.");
+
         var entities = new HashSet<EntityId>();
         foreach (var role in expected.Roles)
             if (role is null || role.Entity.IsNone || role.Faction < 0 || role.Revision == 0 || !entities.Add(role.Entity))
@@ -298,8 +312,11 @@ public static class CommandProtocol
             case NewSquadCommand squad:
                 Position(squad.At);
                 break;
+            case BuildModeClosed { Focus: { } focus }:
+                Position(focus);
+                break;
             case PlaceBuildings placement:
-                if (placement.Plans is null || placement.Plans.Count > 2048)
+                if (placement.Builders is null || placement.Plans is null || placement.Plans.Count > 2048)
                     throw new InvalidDataException("Invalid placement batch.");
                 foreach (var plan in placement.Plans)
                 {

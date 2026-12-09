@@ -727,6 +727,6 @@ public sealed partial class ArrestSystem : IOrderOwner
         var point = command.Cage is { } id && world.Fixtures.Find(id) is { } cage
             ? OrderEntry.AtBuilding(world, command, cage.Position) : default;
         var entry = new OrderEntry(TaskType.PutInCage, this) { Site = command.Cage, TaskPoint = point };
-        PlayerOrders.Give(world, slot, world.BindOrder(command, entry), command.Queued);
+        PlayerOrders.Give(world, slot, world.BindActorOrder(command, slot, entry), command.Queued);
     }
 }

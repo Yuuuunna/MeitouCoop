@@ -267,7 +267,12 @@ sealed class BuildMode(PlayerInterface player)
             _buildPausedGame = false;
 
             // ... and recalculate the level of the player's town nearest the camera's focus (FUN_1404d1870).
-            player.Say(new BuildModeClosed { Tick = player.Session.CommandTick });
+            player.Say(new BuildModeClosed
+            {
+                Tick = player.Session.CommandTick,
+                Faction = player.Session.ActiveFaction,
+                Focus = player.Session.Camera.Current.Target,
+            });
         }
     }
 
@@ -1275,6 +1280,7 @@ sealed class BuildMode(PlayerInterface player)
             Tick = player.Session.CommandTick,
             Faction = player.Session.ActiveFaction,
             WallLines = PlannedLines(),
+            Builders = player.SelectedIds(),
         });
         BuildQueue.Clear();
         SetBuildMode(false);

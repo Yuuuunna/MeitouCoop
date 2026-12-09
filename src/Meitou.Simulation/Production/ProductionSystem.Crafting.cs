@@ -892,7 +892,9 @@ public sealed partial class ProductionSystem
     /// <summary>
     /// Town work does not confer ownership or machine configuration rights. Other players' assets keep their explicit grants.
     /// </summary>
-    internal static bool PublicTownWork(World world, BuildSite site) => site.LevelMachine && !world.IsPlayerFaction(site.Owner);
+    internal static bool PublicTownWork(World world, BuildSite site) => !world.IsPlayerFaction(site.Owner)
+        && (site.LevelMachine || world.Fixtures.FindSeat(site.Id) is not null
+            || world.Fixtures.Find(site.Id) is { Kind: Locks.FixtureKind.Training });
 
     /// <summary>
     /// A worker retains its valid character grant and can use its own assets or an ordinary NPC worksite.

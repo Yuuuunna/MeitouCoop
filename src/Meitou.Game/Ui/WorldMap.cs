@@ -351,10 +351,11 @@ sealed class WorldMap(PlayerInterface player)
             _movementMarkerUntil = 0;
         }
 
-        if (!shown && MapShown && !player.FaithfulScreens.IsOpen("overview")
-            && player.Session.CurrentSnapshot.Towns.Any(t => (t & TownKnowledge.Recent) != 0))
+        if (!shown && MapShown && !player.FaithfulScreens.IsOpen("overview"))
         {
-            player.Say(new SeenDiscoveriesCommand { Tick = player.Session.CommandTick });
+            var snapshot = player.Session.CurrentSnapshot;
+            if (snapshot.Towns.Any(t => (t & TownKnowledge.Recent) != 0) || snapshot.Camps.Any(c => (c.Known & TownKnowledge.Recent) != 0))
+                player.Say(new SeenDiscoveriesCommand { Tick = player.Session.CommandTick });
         }
 
         if (!shown && MapShown) ModMapClosed();

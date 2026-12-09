@@ -91,11 +91,13 @@ Player work rechecks the current controller's asset rights during scheduling and
 mutations, including both ends of a hauling trip. Revocation stops work without deleting cargo or job lists;
 an authorized controller transfer preserves work. Offline controllers retain grants. Locked/closed targets
 are excluded from production trips. Delegated mining preserves existing ownership; only unowned natural
-sites are claimed. Ordinary NPC level machines allow work without granting their owner's `ManageAssets`:
+sites are claimed. Ordinary NPC level machines, town seats and training dummies allow use without granting their owner's `ManageAssets`:
 the controlled worker and displayed site revision remain required, and locked, destroyed, replaced or closed
 targets cannot be used. Other player factions' machines retain their asset permissions. Research contributes
 to the machine owner's faction; queue, power and furnace configuration still require that owner's grant.
-Construction-job addition still needs integration.
+Door repairs and their assigned jobs bind the published door fixture's id, revision and owner. Confirming placement issues
+an attributed build order at the last accepted root for the supplied controlled builders. Closing build mode refreshes the eligible
+placed town nearest the closing player's camera, scoped to their authorized faction.
 
 **Observed** (`ObedientSlave.Workplace`, `ProductionSystem.SlaveWorkers`): an obedient player slave at its
 current goal-189 workplace contributes through the town producer's work/XP path. Goal 190 remains pretence.
@@ -708,8 +710,10 @@ from the published or pending held serial, independently of the client's clock.
 
 Loot inventories publish only while the recipient's original actor grant/session remains valid. Medical,
 carrying and facility work rechecks authority during execution; sharing medicine requires the same controller.
-Beds charge the acting faction with spending permission. Fixture/group revisions reject replaced/reowned
-facilities. Disconnect retains role grants and attached carried bodies; it does not revoke ownership.
+Beds charge the acting faction with spending permission. Mixed-faction bed, lock and caging commands bind each acting faction's
+membership revision; queued orders retain their actor's revision. Fixture/group revisions reject replaced/reowned facilities.
+Closing the map acknowledges only the recipient's recent town and camp discoveries. Disconnect retains role grants and attached
+carried bodies; it does not revoke ownership.
 
 Player barter keeps items with their owners until both confirm one offer revision. Offer changes invalidate
 confirmation; control/membership changes, distance, disconnect or inventory changes prevent settlement.

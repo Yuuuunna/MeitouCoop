@@ -320,7 +320,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         {
             if (c is FocusCommand f) _focus = f.Position;
             else if (c is DebugSpawn spawn) SpawnDebug(world, spawn);
-            else if (c is Construction.BuildModeClosed) _buildModeClosed = true;
+            else if (c is Construction.BuildModeClosed closed) CloseBuildMode(world, closed);
         }
 
         var ready = new List<BuiltTown>();
