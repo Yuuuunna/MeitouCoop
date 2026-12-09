@@ -13,7 +13,17 @@ public sealed class AuthenticatedAccount
     internal object Issuer { get; }
     public Guid Id { get; }
     public ulong Revision { get; }
-    public AccountIdentity Identity => new("local-token", Id.ToString("N"));
+    public AccountIdentity Identity => LocalIdentity(Id);
+
+    /// <summary>
+    /// Provider used by both old GUID credentials and launcher accounts.
+    /// </summary>
+    internal const string Provider = "local-token";
+
+    /// <summary>
+    /// Maps the server account ID to its subject in world saves.
+    /// </summary>
+    internal static AccountIdentity LocalIdentity(Guid id) => new(Provider, id.ToString("N"));
 }
 
 public sealed record IssuedCredential(Guid Account, string Token)
@@ -99,6 +109,12 @@ public sealed class TokenAccountStore
 
         return Authenticate(request)is not null;
     }
+
+    /// <summary>
+    /// Accounts that already support password login; a disabled named account is still bound.
+    /// </summary>
+    internal HashSet<AccountIdentity> NamedAccounts() => Read().Accounts.Where(a => a.PasswordSalt is not null)
+        .Select(a => AuthenticatedAccount.LocalIdentity(a.Id)).ToHashSet();
 
     /// <summary>
     /// Logs in by name without changing the account GUID or invalidating other devices' remembered tokens.

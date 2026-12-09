@@ -42,15 +42,21 @@ public sealed partial class WorldPlayers
         !AccountRequiresCheckpoint(account) && !_world.Authority.HasConnection(player.Id);
 
     /// <summary>
-    /// Binds the entire original profile at the world boundary and rolls back if checkpoint publication fails.
+    /// Claims a profile that has no account binding.
     /// </summary>
-    public bool ClaimAccount(PlayerId target, AccountIdentity account, Action persist)
+    public bool ClaimAccount(PlayerId target, AccountIdentity account, Action persist) => ClaimAccount(target, null, account, persist);
+
+    /// <summary>
+    /// Replaces the legacy account binding selected by the host, without changing the profile's roles or permissions.
+    /// </summary>
+    public bool ClaimAccount(PlayerId target, AccountIdentity? legacy, AccountIdentity account, Action persist)
     {
         if (!_world.AtTickBoundary || _world.HasPendingDurableMutation || !CanClaimAccount(account)) return false;
-        if (Find(target) is not { Account: null } || !KnownRoles(target).Any()) return false;
+        if (Find(target) is not { } player || player.Account != legacy || !KnownRoles(target).Any()) return false;
 
         var previous = FindAccount(account);
-        if (previous is not null) RemoveClaimBinding(previous, account);
+        if (previous is not null) SetClaimBinding(previous, null);
+        SetClaimBinding(player, null);
         try
         {
             BindAccount(target, account);
@@ -58,27 +64,27 @@ public sealed partial class WorldPlayers
         }
         catch
         {
-            RemoveClaimBinding(Required(target), account);
-            if (previous is not null)
-            {
-                previous.Account = account;
-                _accounts.Add(account, previous.Id);
-            }
+            SetClaimBinding(player, legacy);
+            if (previous is not null) SetClaimBinding(previous, account);
+            _uncommittedAccounts.Remove(account);
             throw;
         }
 
         ConfirmAccountCheckpoint(account);
+        if (legacy is not null) _uncommittedAccounts.Remove(legacy);
+        _world.Authority.ClosePlayer(target);
         return true;
     }
 
     /// <summary>
-    /// Removes only the account index, leaving the profile's character and permission records unchanged.
+    /// Updates only the binding and its lookup; checkpoint status is finalized separately.
     /// </summary>
-    void RemoveClaimBinding(WorldPlayer player, AccountIdentity account)
+    void SetClaimBinding(WorldPlayer player, AccountIdentity? account)
     {
-        player.Account = null;
-        _accounts.Remove(account);
-        _uncommittedAccounts.Remove(account);
+        if (player.Account is { } old) _accounts.Remove(old);
+
+        player.Account = account;
+        if (account is not null) _accounts.Add(account, player.Id);
     }
 
     /// <summary>

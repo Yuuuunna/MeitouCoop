@@ -13,11 +13,13 @@ internal sealed class LauncherAccounts(TokenAccountStore accounts, ServerWorldLo
     bool registrationOpen, bool claimsOpen)
 {
     /// <summary>
-    /// Checks credentials off the world owner, then reads or commits the requested change on the owner.
+    /// Serializes legacy upgrades with claims so an account cannot be upgraded midway through claiming its profile.
     /// </summary>
     internal async Task<LauncherAccountReply> HandleAsync(LauncherAccountRequest request, CancellationToken token)
     {
-        var (result, credential) = ResolveCredential(request);
+        var (result, credential) = request.Action == AccountAction.Upgrade
+            ? await loop.InvokeAsync(() => ResolveCredential(request), token).ConfigureAwait(false)
+            : ResolveCredential(request);
         if (result != AccountResult.Ok) return new(result);
 
         var (principal, name) = accounts.AuthenticateNamed(new(credential!.Account, credential.Token));
@@ -58,22 +60,29 @@ internal sealed class LauncherAccounts(TokenAccountStore accounts, ServerWorldLo
         var identity = principal.Identity;
         var player = world.Players.FindAccount(identity);
         bool hasRoles = player is not null && world.Players.KnownRoles(player.Id).Any();
-        bool canClaim = claimsOpen && world.Players.CanClaimAccount(identity);
+        var named = accounts.NamedAccounts();
+        bool canClaim = claimsOpen && named.Contains(identity) && world.Players.CanClaimAccount(identity);
         if (request.Action is not (AccountAction.List or AccountAction.Claim)) return new(AccountResult.Ok, name, credential, hasRoles, canClaim);
         if (world.HasPendingDurableMutation) return new(AccountResult.Busy);
         if (!canClaim) return new(claimsOpen ? AccountResult.NotClaimable : AccountResult.Closed);
-        if (request.Action == AccountAction.List) return List(world, request.Profile);
+        if (request.Action == AccountAction.List) return List(world, named, request.Profile);
 
-        return Claim(world, identity, request);
+        return Claim(world, named, identity, request);
     }
+
+    /// <summary>
+    /// A profile is old when it has no account or still points to a GUID without password login.
+    /// </summary>
+    static bool IsLegacy(WorldPlayer player, HashSet<AccountIdentity> named) => player.Account is not { } account ||
+        account.Provider == AuthenticatedAccount.Provider && !named.Contains(account);
 
     /// <summary>
     /// Pages by stable player ID without building a second copy of the profile registry.
     /// </summary>
-    static LauncherAccountReply List(World world, ulong after)
+    static LauncherAccountReply List(World world, HashSet<AccountIdentity> named, ulong after)
     {
         const int pageSize = 8;
-        var profiles = world.Players.All.Where(p => p.Id.Value > after && p.Account is null)
+        var profiles = world.Players.All.Where(p => p.Id.Value > after && IsLegacy(p, named))
             .Select(p => Describe(world, p))
             .OfType<LegacyProfile>()
             .Take(pageSize + 1)
@@ -86,16 +95,16 @@ internal sealed class LauncherAccounts(TokenAccountStore accounts, ServerWorldLo
     /// <summary>
     /// Rejects a stale preview, then persists the whole original player profile without transferring individual roles.
     /// </summary>
-    LauncherAccountReply Claim(World world, AccountIdentity account, LauncherAccountRequest request)
+    LauncherAccountReply Claim(World world, HashSet<AccountIdentity> named, AccountIdentity account, LauncherAccountRequest request)
     {
         var player = world.Players.Find(new(request.Profile));
-        if (player is not { Account: null } || Describe(world, player) is not { } profile || profile.Preview != request.Preview)
+        if (player is null || !IsLegacy(player, named) || Describe(world, player) is not { } profile || profile.Preview != request.Preview)
             return new(AccountResult.NotClaimable);
 
         try
         {
             checkpoints.VerifyOwner(loop.Runtime);
-            return world.Players.ClaimAccount(player.Id, account, () => checkpoints.Commit(checkpoints.Capture()))
+            return world.Players.ClaimAccount(player.Id, player.Account, account, () => checkpoints.Commit(checkpoints.Capture()))
                 ? new(AccountResult.Ok, HasRoles: true) : new(AccountResult.NotClaimable);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)

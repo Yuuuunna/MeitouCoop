@@ -274,6 +274,15 @@ public sealed class AuthorityGateway : IDisposable
         }
     }
 
+    /// <summary>
+    /// Ends the connection to a profile whose saved account binding has changed.
+    /// </summary>
+    internal void ClosePlayer(PlayerId player)
+    {
+        lock (_gate)
+            if (_players.TryGetValue(player, out var ledger) && ledger.Connection is { } connection) Close(connection);
+    }
+
     public void Close(AuthorityConnection connection)
     {
         lock (_gate) if (Current(connection))

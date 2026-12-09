@@ -144,6 +144,8 @@ public sealed class ServerAccountSessions
             {
                 if (!ReferenceEquals(_runtime.World, prepared.World))
                     throw new InvalidOperationException("World changed while persisting account registration.");
+                if (prepared.World.Players.FindAccount(principal.Identity)?.Id != prepared.Player)
+                    return null;
                 if (prepared.Persist)
                     prepared.World.Players.ConfirmAccountCheckpoint(principal.Identity);
                 if (cancellation.IsCancellationRequested || !_accounts.IsCurrent(principal))

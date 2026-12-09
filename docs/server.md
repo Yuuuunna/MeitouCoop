@@ -105,13 +105,12 @@ keep that file and `accounts.json`. To switch saves, stop the server and set `Wo
 relative to `DataDirectory` unless absolute), leaving `DataDirectory` unchanged. Account-to-player bindings
 live in each world's own checkpoint, not in `accounts.json`.
 
-`AllowLegacyClaims` defaults to true. An authenticated launcher can list all player profiles with roles and
-no bound account. Claims are first come first served; anyone with an account may claim an unbound profile.
-The server checks the preview against the active world and original roster, binds the player ID intact and
-commits under the serialized world owner before replying. If the save fails, the old binding state is restored.
-Claiming preserves roles, squads and permissions; it never transfers roles between profiles. An account can
-replace only a disconnected placeholder that has never held a role and has no memberships. Switching back to
-an older checkpoint restores its bindings, including whether a profile had been claimed.
+`AllowLegacyClaims` defaults to true. Profiles with roles are claimable if unbound or still bound to an old
+GUID without password login. A named account claims the entire profile, first come first served, without the
+old token. Upgrading the old login in place removes its profiles from the list. A successful claim replaces
+the binding only in the active save, closes the old connection and preserves roles, squads and permissions.
+If checkpoint publication fails, the old binding stays. Claiming can replace the claimant's own placeholder
+only if disconnected, without memberships and never assigned a role. Each save retains its own bindings.
 
 The bounded/versioned store rejects malformed/duplicate records and JSON fields. Changes hold a writer
 file lock, flush a temporary file and rename it over the prior file; a failed pre-publication write leaves
@@ -128,8 +127,7 @@ keys elsewhere. Callers own/dispose certificates and streams.
 
 `ServerAccountSessions.Open` runs on the serialized world owner. The verified local-token account subject
 resolves through World.Players, not client identity or nickname. Unknown subjects receive a new unprivileged
-player when entering gameplay, not when signing in at the launcher. An imported/unbound profile can be claimed
-from the launcher or bound by trusted world-owner code. One subject cannot bind two players in a world. New bindings require a successful world checkpoint before Open
+player when entering gameplay, not when signing in at the launcher. One subject cannot bind two players in a world. New bindings require a successful world checkpoint before Open
 returns an authority connection. Pending status lives on the world, so recreating the resolver after a save
 failure cannot bypass it. The public constructor requires a checkpoint coordinator and verifies that it owns
 the same active runtime before committing; it does not accept an optional/no-op persistence callback.
