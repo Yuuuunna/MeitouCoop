@@ -184,6 +184,10 @@ internal interface IModFrameHost
     /// </summary>
     bool SelectCharacter(CharacterId character) => false;
     /// <summary>
+    /// Queries actor-scoped world interactions along the ray at <paramref name="pixel"/>.
+    /// </summary>
+    ModInteractionPrompt? QueryInteraction(CharacterId actor, Vector2 pixel, float maxDistance, bool immediate) => null;
+    /// <summary>
     /// Shows a local interface notice.
     /// </summary>
     void Notify(string text, bool error);
@@ -535,6 +539,12 @@ public sealed partial class ModFrame
     /// Requests selection of a visible character controlled by the local player through the native selection path.
     /// </summary>
     public bool SelectCharacter(CharacterId character) => _host.SelectCharacter(character);
+
+    /// <summary>
+    /// Queries the nearest unobstructed world interaction target for <paramref name="actor"/> along the ray at <paramref name="pixel"/>.
+    /// </summary>
+    public ModInteractionPrompt? QueryInteraction(CharacterId actor, Vector2 pixel, float maxDistance, bool immediate = false) =>
+        _host.QueryInteraction(actor, pixel, maxDistance, immediate);
 
     /// <summary>
     /// The screen pixel of world point <paramref name="point"/> for the active camera, including any pose set via <see cref="SetCamera"/> earlier in

@@ -144,6 +144,7 @@ sealed class PointerView(PlayerInterface player)
     (long Tick, Vector2 Mouse, bool Ctrl, bool Alt, string Name, CharacterId? Target,
         (BuildingSelection.SelectedBuilding Building, float T)? Building) Point()
     {
+        if (player.ActorPrompts.TryOverridePoint(out var actorPoint)) return actorPoint;
         if (player.WorldMap.MapDrag is not null) return (-1, player.Mouse, player.CtrlHeld, player.AltHeld, "hand", null, null);   // the map's pan
         if (player.UiVisible && PointerOverUi || player.UiCapturesPointer || player.ContextMenuWindow.ContextMenuOpen || player.ModalOpen
             || player.Dragging || player.SettingsOpen || player.TitleOpen)

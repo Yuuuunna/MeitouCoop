@@ -146,6 +146,7 @@ sealed class GameModFrameControls(GameHost host)
         _hideCursor = hideCursor;
         _suppressWorldClicks = suppressWorldClicks;
 
+        if (!_pointerRequested) host.Player?.ActorPrompts.ClearOverride();
         if (!wasSuppressing && SuppressWorldClicks) host.Player?.ContextMenuWindow.CloseContextMenu(cancelSteering: true);
     }
 

@@ -651,7 +651,7 @@ sealed class WorldPicking(PlayerInterface player)
     /// <summary>
     /// Where a ground item is drawn (<see cref="GroundItemPicks.GroundItemShape"/>), else where it lies; null when it is gone.
     /// </summary>
-    Vector3? ItemAt(int id)
+    internal Vector3? ItemAt(int id)
     {
         foreach (var g in player.Session.CurrentSnapshot.GroundItems)
         {
@@ -665,7 +665,7 @@ sealed class WorldPicking(PlayerInterface player)
     /// Whether a point lies inside the box of a building's collision placed at <paramref name="position"/> turned by <paramref name="yaw"/> (its
     /// footprint, from its lowest to its highest point).
     /// </summary>
-    bool Holds(string record, Vector3 position, float yaw, Vector3 point) =>
+    internal bool Holds(string record, Vector3 position, float yaw, Vector3 point) =>
         player.Build.Services?.Placement.Footprint(record) is { } f && point.Y >= position.Y + f.YMin && point.Y <= position.Y + f.YMax
         && f.Gap(position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw), new Vector2(point.X, point.Z)) == 0;
 

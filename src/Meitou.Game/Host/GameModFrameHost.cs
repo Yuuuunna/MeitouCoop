@@ -78,6 +78,9 @@ sealed class GameModFrameHost(GameHost host) : IModFrameHost
     /// <inheritdoc/>
     public bool SelectCharacter(CharacterId character) => Ui.SelectModCharacter(character);
     /// <inheritdoc/>
+    public ModInteractionPrompt? QueryInteraction(CharacterId actor, Vector2 pixel, float maxDistance, bool immediate) =>
+        Ui.ActorPrompts.Query(actor, pixel, maxDistance, immediate);
+    /// <inheritdoc/>
     public Vector2? Project(Vector3 point) => Ui.Project(point);
     /// <inheritdoc/>
     public (Vector3 Origin, Vector3 Direction)? Ray(Vector2 pixel) => Ui.Ray(pixel);

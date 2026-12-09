@@ -231,6 +231,11 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     internal GroundItemPicks GroundItemPicks => field ??= new(this);
 
     /// <summary>
+    /// Actor-scoped third-person crosshair prompts (Engine API, ModFrame.QueryInteraction).
+    /// </summary>
+    internal ActorWorldPrompts ActorPrompts => field ??= new(this);
+
+    /// <summary>
     /// The New game window's advanced options (docs/game/character-stats.md).
     /// </summary>
     internal AdvancedOptions AdvancedOptions => field ??= new(this);

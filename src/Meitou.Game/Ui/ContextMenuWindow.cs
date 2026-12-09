@@ -162,7 +162,7 @@ sealed class ContextMenuWindow(PlayerInterface player)
     /// <summary>
     /// A verb caption and its chance (the number after a tab); null without one.
     /// </summary>
-    static (string Caption, float? Chance) SplitChance(string caption)
+    internal static (string Caption, float? Chance) SplitChance(string caption)
     {
         int tab = caption.IndexOf('\t');
         if (tab < 0 || !float.TryParse(caption.AsSpan(tab + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float c))
@@ -401,7 +401,7 @@ sealed class ContextMenuWindow(PlayerInterface player)
     /// <summary>
     /// Whether a row's action is an unavailable row's (<see cref="Available"/>), itself or under its colour (<see cref="Inked"/>).
     /// </summary>
-    static bool IsUnavailable(Action give) => give.Target is UnavailableVerb || give.Target is InkedVerb inked && IsUnavailable(inked.Give);
+    internal static bool IsUnavailable(Action give) => give.Target is UnavailableVerb || give.Target is InkedVerb inked && IsUnavailable(inked.Give);
 
     /// <summary>
     /// A row whose caption takes a colour of its own (a code mod's row's <see cref="UiMenuVerb.Colour"/>, a row override's): choosing it gives its

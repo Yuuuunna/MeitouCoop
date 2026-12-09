@@ -83,7 +83,7 @@ sealed class TownMachineUse(PlayerInterface player)
     /// <summary>
     /// Use for an operated machine, followed by its inventory window.
     /// </summary>
-    List<(string Caption, Action Give)> Verbs(MachineHit hit)
+    internal List<(string Caption, Action Give)> Verbs(MachineHit hit)
     {
         var verbs = new List<(string, Action)>();
         if (!hit.Data.IsAutomatic) verbs.Add(("Use", () => Use(hit)));
