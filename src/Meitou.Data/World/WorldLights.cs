@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 using Meitou.Data.Fcs;
 
 namespace Meitou.Data.World;
@@ -85,6 +86,7 @@ public enum WorldLightRule
 /// <c>+0xa4</c>) instead of <see cref="Floor"/> (the parts recursion <c>FUN_140553dc0</c>, <b>Verified</b>); null otherwise.</param>
 /// <param name="PowerOn">The placed building's GAMESTATE_BUILDING <c>power on</c> when its state has one (null for layout objects and states without
 /// it); what it does to the lights is Unknown.</param>
+[method: JsonConstructor]
 public sealed record WorldLight(
     Vector3 Position,
     Vector3 Colour,
