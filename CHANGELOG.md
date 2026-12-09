@@ -5,6 +5,8 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 
 ## Unreleased
 
+- Coop: internal trade supports dragging both ways; switching away from the character who opened trade closes the window.
+- Coop: fixed fast drags between a character's inventory and backpack, and swaps across two controlled inventories.
 - Coop: use NPC town seats and training dummies, and repair or assign repairs to doors your faction manages.
 - Coop: mixed-faction selections can use beds and issue lock orders without dropping actors from other controlled factions.
 - Coop: confirming blueprints orders the selected builders to work; closing build mode refreshes eligible town levels.

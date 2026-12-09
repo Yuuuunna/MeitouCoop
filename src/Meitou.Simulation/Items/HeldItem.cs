@@ -92,6 +92,11 @@ public sealed class HeldItem
 
     public CharacterControl? SourceControl { get; init; }
 
+    /// <summary>
+    /// The character inventory revisions immediately before and after this lift, for a drop sent before the lift is published.
+    /// </summary>
+    internal (ulong Before, ulong After) LiftRevisions { get; set; }
+
     public System.Numerics.Vector3 Origin { get; init; }
 
     public ulong SourceSiteRevision { get; init; }

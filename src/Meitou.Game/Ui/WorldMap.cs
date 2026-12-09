@@ -956,7 +956,12 @@ sealed class WorldMap(PlayerInterface player)
             return true;   // an open question (the fencing prompt) swallows the click, as the original's pending state does
         if (player.FaithfulScreens.HitTest(p) is not { } picked || !picked.Control.Enabled) return false;
 
-        var trade = player.Session.CurrentSnapshot.Trade;
+        var snapshot = player.Session.CurrentSnapshot;
+        var trade = snapshot.Trade;
+
+        // A click between selection and the next window sync must not act as an unrelated inventory operation.
+        if ((picked.Screen is "inventory" or "bag" || player.InventoryWindows.IsLootWindow(picked.Screen))
+            && player.FaithfulScreens.IsOpen("loot") && player.TradeWindows.TradeOpenerDeselected(snapshot)) return true;
 
         if (trade is not null && picked.Control.Properties.TryGetValue("TradeItem", out var stockIndex))
         {

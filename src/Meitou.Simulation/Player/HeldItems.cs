@@ -58,8 +58,7 @@ sealed class HeldItems(PopulationData? data)
                 if (!world.Characters.TryResolveNext(actor, out int slot) || world.Characters.Cold(slot) is not
                     { Medical.Dead: false } acting || !acting.CarriedBy.IsNone
                     || acting.Medical.Incapacitated && !DownedWindowAction(world, command, actor, state)) return;
-                if (command is LiftItem take && (!HeldOwnerMatches(world, take.From, take.InventoryRevision, take)
-                    || take.From.Holder == ItemHolder.Character && world.MayOrder(take, take.From.Character) && take.Actor != take.From.Character)) return;
+                if (command is LiftItem take && (!LiftActorMatches(world, take) || !HeldOwnerMatches(world, take.From, take.InventoryRevision, take))) return;
                 if (state.Held is { } held && command is not ReturnHeld && !HeldSourceValid(world, held)) { ReturnHeldItem(world); return; }
                 if (command is PlaceHeld put && (!HeldOwnerMatches(world, put.Into, put.DestinationRevision, put)
                     || put.Into.Holder == ItemHolder.Character && (!world.Characters.TryResolveNext(put.Into.Character, out int targetSlot)
@@ -75,6 +74,18 @@ sealed class HeldItems(PopulationData? data)
             _heldRequest = previousRequest;
         }
     }
+
+    /// <summary>
+    /// A character lifts from their own inventory, or acts as the opener of a still-valid loot window (including internal trade).
+    /// </summary>
+    bool LiftActorMatches(World world, LiftItem lift) => lift.From.Holder != ItemHolder.Character || lift.Actor == lift.From.Character
+        || LootSessionMatches(world, lift.SessionId, lift.Actor, lift.From.Character);
+
+    /// <summary>
+    /// Checks the original opener, target and reach, not just the numerical session ID.
+    /// </summary>
+    bool LootSessionMatches(World world, ulong session, CharacterId actor, CharacterId target) => session is > 0 and <= long.MaxValue
+        && world.SystemOf<Carrying.CarrySystem>()?.ValidateHeldSession(world, _heldPlayerId, (long)session, actor, target) == true;
 
     /// <summary>
     /// A living downed character may keep using its own inventory or its already-authorized trade window, without reaching another owner.
@@ -226,6 +237,9 @@ sealed class HeldItems(PopulationData? data)
         Hold(world, lift, Split(holder, item, lift.Count), root, section, x, y);
         if (InventoryCommands.IsEquipmentSection(section) || InventoryCommands.IsLimbSection(section))
             _assembly?.RefreshEquipment(cold!);
+
+        if (lift.Issuer is not null)
+            HeldPlayer(world).Held!.LiftRevisions = (lift.InventoryRevision, world.InventoryRevision(root));
     }
 
     /// <summary>
@@ -1127,12 +1141,18 @@ sealed class HeldItems(PopulationData? data)
 
     PlayerState HeldPlayer(World world) => world.Players.Find(_heldPlayerId)!.State;
 
+    /// <summary>
+    /// Validates the requested window and the displayed version before it can take part in the operation.
+    /// </summary>
     bool HeldOwnerMatches(World world, ItemOwner owner, ulong revision, HeldCommand command)
     {
         if (owner.Holder == ItemHolder.Character)
-            return CharacterWindow(world, owner.Character, command is LiftItem lift ? lift.Actor : HeldPlayer(world).Held?.Actor ?? CharacterId.None, out _) is { } root
-                && revision != 0 && world.InventoryRevision(root) == revision
-                && (world.MayOrder(command, owner.Character) || command.SessionId != 0 && command.SessionId == (ulong)Math.Max(0, HeldPlayer(world).LootSessionId));
+        {
+            var actor = command is LiftItem lift ? lift.Actor : HeldPlayer(world).Held?.Actor ?? CharacterId.None;
+            return CharacterWindow(world, owner.Character, actor, out _) is { } root
+                && (world.MayOrder(command, owner.Character) || LootSessionMatches(world, command.SessionId, actor, owner.Character))
+                && CharacterRevisionMatches(world, owner, root, revision, command);
+        }
         if (owner.Holder == ItemHolder.Stock)
             return world.SystemOf<Trading.TradeSystem>() is { } trade && trade.HeldSessionMatches(world, _heldPlayerId, command.SessionId)
                 && trade.OpenStock(world, out _, _heldPlayerId) is { } stock && revision != 0 && world.InventoryRevision(stock) == revision;
@@ -1149,6 +1169,23 @@ sealed class HeldItems(PopulationData? data)
             && command.FactionGrantRevision != 0 && player.MembershipRevision(site.Owner) == command.FactionGrantRevision);
     }
 
+    /// <summary>
+    /// The lift itself may be the only unpublished change when placing back into the same character's main grid or bag.
+    /// </summary>
+    bool CharacterRevisionMatches(World world, ItemOwner owner, Inventory root, ulong revision, HeldCommand command)
+    {
+        if (revision == 0) return false;
+
+        ulong current = world.InventoryRevision(root);
+        if (current == revision) return true;
+
+        return command is PlaceHeld && HeldPlayer(world).Held is { } held && held.From == owner && ReferenceEquals(held.Grid, root)
+            && held.LiftRevisions == (revision, current);
+    }
+
+    /// <summary>
+    /// Revalidates the source captured when the authority lifted or swapped out the item.
+    /// </summary>
     bool HeldSourceValid(World world, HeldItem held)
     {
         if (held.SourceControl is { } sourceControl && !world.Players.Validate(sourceControl)) return false;
@@ -1158,10 +1195,7 @@ sealed class HeldItems(PopulationData? data)
         if (held.From.Holder == ItemHolder.Stock)
             return held.ControlGrant is null ? world.SystemOf<Trading.TradeSystem>()?.OpenStock(world, out _, _heldPlayerId) is not null
                 : world.SystemOf<Trading.TradeSystem>()?.HeldSessionMatches(world, _heldPlayerId, held.SessionId) == true;
-        if (held.From.Holder == ItemHolder.Character)
-            return CharacterWindow(world, held.From.Character, held.Actor, out _) is not null
-                && (held.ControlGrant is null || world.Players.ControlOf(held.From.Character)?.Player == _heldPlayerId
-                    || held.SessionId != 0 && held.SessionId == (ulong)Math.Max(0, HeldPlayer(world).LootSessionId));
+        if (held.From.Holder == ItemHolder.Character) return CharacterSourceValid(world, held);
         if ((held.ContainerSessionId != 0 || world.Machines.Find(held.From.Site) is null)
             && world.Fixtures.Find(held.From.Site) is { Contents: not null })
             return held.ControlGrant is null ? HeldPlayer(world).OpenContainer == held.From.Site
@@ -1169,6 +1203,21 @@ sealed class HeldItems(PopulationData? data)
         return world.Machines.Find(held.From.Site) is { Closed: false } machine && world.SystemOf<Production.ProductionSystem>()?.SaveWorkSite(world, held.From.Site) is { } site
             && world.SystemOf<Production.ProductionSystem>()?.MayAccessMachine(world, _heldPlayerId, site.Id) == true
             && world.SystemOf<Production.ProductionSystem>()?.Reach(world, held.Actor, machine.Site, fromSite: true, out _) is not null;
+    }
+
+    /// <summary>
+    /// A swapped item keeps its authoritative source grant, even when the next command names only the destination and the cursor's actor.
+    /// </summary>
+    bool CharacterSourceValid(World world, HeldItem held)
+    {
+        var table = world.Characters;
+        var who = held.From.Character;
+        if (!table.TryResolveNext(who, out int slot) || table.Cold(slot)?.Inventory is not { } root || !ReferenceEquals(root, held.Grid)) return false;
+
+        if (held.ControlGrant is null) return CharacterWindow(world, who, held.Actor, out _) is not null;
+
+        bool controlled = held.SourceControl?.Player == _heldPlayerId && world.Players.CanControl(_heldPlayerId, who);
+        return controlled || LootSessionMatches(world, held.SessionId, held.Actor, who);
     }
 
     void HeldInputCore(World world, HeldCommand command)
@@ -1227,7 +1276,7 @@ sealed class HeldItems(PopulationData? data)
         bool keep = HeldSourceValid(world, held) && table.TryResolveNext(held.Actor, out int a) && table.Cold(a) is { } actor && (own
                 || actor.Medical is not { Incapacitated: true } || (stock && actor.Medical is not { Dead: true })) && held.From.Holder switch
         {
-            ItemHolder.Character => CharacterWindow(world, held.From.Character, held.Actor, out _) is not null,
+            ItemHolder.Character => true, // Already checked by HeldSourceValid.
             ItemHolder.Stock => world.SystemOf<Trading.TradeSystem>()?.OpenStock(world, out _, _heldPlayerId) is not null,
             _ => HeldPlayer(world).OpenContainer == held.From.Site || world.Machines.Find(held.From.Site) is not null,
         };

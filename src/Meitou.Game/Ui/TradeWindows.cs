@@ -686,9 +686,9 @@ sealed class TradeWindows(PlayerInterface player)
     internal readonly Dictionary<string, bool> AnimalWindow = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The body whose loot window is shown, and one whose window the player closed (not reopened while the sim still has it open).
+    /// The shown and locally dismissed loot sessions; a new session on the same target can open before a close is published.
     /// </summary>
-    CharacterId _shownLoot = CharacterId.None, _closedLoot = CharacterId.None;
+    (CharacterId Target, long Session)? _shownLoot, _closedLoot;
 
     /// <summary>
     /// The loot window opened with the looter's inventory: closing either closes the other (<c>FUN_1406e53d0</c>, <b>Verified</b>: the main and the
@@ -749,56 +749,60 @@ sealed class TradeWindows(PlayerInterface player)
     }
 
     /// <summary>
-    /// Once a frame: the loot windows follow the sim's open loot; the player closing the window closes the loot.
+    /// An internal trade no longer corresponds to the main inventory once its opener leaves the selection.
+    /// </summary>
+    internal bool TradeOpenerDeselected(WorldSnapshot snapshot) => !snapshot.OpenLoot.IsNone && !snapshot.LootOpener.IsNone
+        && !player.Selected().Any(c => c.Id == snapshot.LootOpener)
+        && snapshot.Characters.Any(c => c.Id == snapshot.OpenLoot && c.IsPlayer);
+
+    /// <summary>
+    /// Once a frame: the loot windows follow the sim's open loot until dismissed or an internal trade's opener is deselected.
     /// </summary>
     internal void SyncLootScreen()
     {
-        if (player.FaithfulScreens is null) return;
+        var screens = player.FaithfulScreens;
+        if (screens is null) return;
 
-        if (!LootOpenedBag.IsNone && !player.FaithfulScreens.IsOpen("loot"))
+        var snapshot = player.Session.CurrentSnapshot;
+        (CharacterId Target, long Session)? open = snapshot.OpenLoot.IsNone ? null : (snapshot.OpenLoot, snapshot.LootSessionId);
+        if (_closedLoot != open) _closedLoot = null;
+        if (_shownLoot is not null && _shownLoot != open) CloseLootWindows();
+        if (open is null || _closedLoot == open) return;
+
+        bool dismissed = _shownLoot == open && (!screens.IsOpen("loot") || _lootLinked && !screens.IsOpen("inventory"));
+        if (dismissed || TradeOpenerDeselected(snapshot))
         {
-            player.InventoryWindows.BagOpen.Remove(LootOpenedBag);
-            LootOpenedBag = CharacterId.None;
-        }
-
-        var open = player.Session.CurrentSnapshot.OpenLoot;
-        if (_closedLoot != open) _closedLoot = CharacterId.None;
-
-        // The looter's window closing closes the body's.
-        if (_lootLinked && player.FaithfulScreens.IsOpen("loot") && !player.FaithfulScreens.IsOpen("inventory"))
-            player.FaithfulScreens.Close("loot");
-
-        if (!_shownLoot.IsNone && _shownLoot == open && !player.FaithfulScreens.IsOpen("loot"))
-        {
-            player.Say(new CloseLoot { Tick = player.Session.CommandTick, SessionId = player.Session.CurrentSnapshot.LootSessionId, Actor = player.Session.CurrentSnapshot.LootOpener, Target = open });
-            LootWindowGone();
-            (_closedLoot, _shownLoot) = (open, CharacterId.None);
+            CloseLootWindows();
+            _closedLoot = open;
+            player.Say(new CloseLoot
+            {
+                Tick = player.Session.CommandTick, SessionId = open.Value.Session, Actor = snapshot.LootOpener, Target = open.Value.Target,
+            });
             return;
         }
 
-        if (_shownLoot != open && (open.IsNone || open != _closedLoot))
+        if (_shownLoot is null)
         {
-            if (!_shownLoot.IsNone)
-            {
-                player.FaithfulScreens.Close("loot");
-                LootWindowGone();
-            }
-
             _shownLoot = open;
-            if (!open.IsNone) OpenLootWindows();
+            OpenLootWindows();
         }
 
         SyncLootBag();
     }
 
     /// <summary>
-    /// The loot window closed: the looter's inventory opened with it closes too.
+    /// Closes the loot windows, their linked inventory and the bag opened for the session.
     /// </summary>
-    void LootWindowGone()
+    void CloseLootWindows()
     {
+        player.FaithfulScreens.Close("loot");
+        player.FaithfulScreens.Close("loot-bag");
         if (_lootLinked) player.InventoryWindows.CloseInventory();
+        if (!LootOpenedBag.IsNone) player.InventoryWindows.BagOpen.Remove(LootOpenedBag);
 
+        LootOpenedBag = CharacterId.None;
         _lootLinked = false;
+        _shownLoot = null;
     }
 
     /// <summary>
