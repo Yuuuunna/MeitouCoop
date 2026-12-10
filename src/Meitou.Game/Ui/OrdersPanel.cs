@@ -154,7 +154,7 @@ sealed class OrdersPanel(PlayerInterface player)
             var job = lead!.Jobs[i];
             if (job.Type == Data.Gameplay.Ai.TaskType.SlaveObedience && ObedienceJob < 0) ObedienceJob = i;
 
-            string id = FormattableString.Invariant($"job:{lead.Id.Slot}:{lead.Id.Generation}:{lead.JobsRevision}:{i}");
+            string id = JobArgument((lead.Id, lead.JobsRevision, i));
             bool animalStayClose = player.Session.IsRemote
                 ? player.Session.AuthorityRules?.AnimalStayCloseFix ?? true
                 : player.Session is Host.WorldSession local ? local.World.AnimalStayCloseFix : true;
@@ -447,7 +447,7 @@ sealed class OrdersPanel(PlayerInterface player)
     /// </summary>
     void FindJobDragParts(List<UiControl> controls, (CharacterId Character, ulong Revision, int Index) index)
     {
-        string argument = FormattableString.Invariant($"job:{index.Character.Slot}:{index.Character.Generation}:{index.Revision}:{index.Index}");
+        string argument = JobArgument(index);
         int at = controls.FindIndex(c => c.Properties.GetValueOrDefault("ListOwner") == "JobsPanel" && c.Argument == argument);
         if (at < 0) return;
 
@@ -478,7 +478,7 @@ sealed class OrdersPanel(PlayerInterface player)
         if (JobDrag is not { } from) return;
         JobDrag = null;
         if (JobRowAt(player.ArrangeUi(), p) is { } to && to.Character == from.Character && to.Revision == from.Revision && to.Index != from.Index)
-            player.Say(new Meitou.Simulation.Production.MoveJob(from.Character, from.Index, to.Index) { Tick = player.Session.CommandTick, JobsRevision = from.Revision });
+            MoveJob(from, to.Index);
     }
 
     /// <summary>
@@ -486,11 +486,30 @@ sealed class OrdersPanel(PlayerInterface player)
     /// </summary>
     internal void RemoveJob(string job)
     {
-        if (JobTag(job) is { } displayed)
-            player.Say(new Meitou.Simulation.Production.RemoveJob(displayed.Character, displayed.Index) { Tick = player.Session.CommandTick, JobsRevision = displayed.Revision });
+        if (JobTag(job) is { } displayed) RemoveJob(displayed);
     }
 
+    /// <summary>
+    /// Removes the displayed row, not whatever occupies its index in a newer list.
+    /// </summary>
+    internal void RemoveJob((CharacterId Character, ulong Revision, int Index) row) =>
+        player.Say(new Meitou.Simulation.Production.RemoveJob(row.Character, row.Index)
+        { Tick = player.Session.CommandTick, JobsRevision = row.Revision });
+
+    /// <summary>
+    /// Moves a displayed job to another index in that same list.
+    /// </summary>
+    internal void MoveJob((CharacterId Character, ulong Revision, int Index) row, int to) =>
+        player.Say(new Meitou.Simulation.Production.MoveJob(row.Character, row.Index, to)
+        { Tick = player.Session.CommandTick, JobsRevision = row.Revision });
+
     #endregion
+
+    /// <summary>
+    /// The stable widget identity of a displayed job row, including the list revision.
+    /// </summary>
+    internal static string JobArgument((CharacterId Character, ulong Revision, int Index) row) =>
+        FormattableString.Invariant($"job:{row.Character.Slot}:{row.Character.Generation}:{row.Revision}:{row.Index}");
     /// <summary>
     /// Parses the displayed job row's character identity, list revision and index.
     /// </summary>

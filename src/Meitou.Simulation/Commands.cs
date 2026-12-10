@@ -464,8 +464,8 @@ public static class PlayerCommandRouting
             CommandFactionSource.Explicit => scope.Faction,
             CommandFactionSource.Character when world.Characters.TryResolveNext(scope.Character, out int slot) => world.Characters.Cold(slot)!.Faction,
             CommandFactionSource.ConstructionRoot => ConstructionOwner(world, scope.Site!),
-            CommandFactionSource.Container => world.Fixtures.Find(scope.Site!)?.Owner ?? -1,
-            CommandFactionSource.WorkSite => world.SystemOf<Production.ProductionSystem>()?.StorageOwner(world, scope.Site!) ?? -1,
+            CommandFactionSource.Container or CommandFactionSource.WorkSite => world.SystemOf<Production.ProductionSystem>()?.StorageOwner(world, scope.Site!)
+                ?? world.Fixtures.Find(scope.Site!)?.Owner ?? -1,
             _ => -1,
         };
     }

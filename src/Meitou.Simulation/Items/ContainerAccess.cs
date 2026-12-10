@@ -201,7 +201,7 @@ public static class ContainerAccess
     /// <summary>
     /// Whether <paramref name="id"/> names a machine (<see cref="OpenMachineInput"/>), not a container (<see cref="GroundBags.Find"/>).
     /// </summary>
-    static bool IsMachine(World world, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? id) =>
+    internal static bool IsMachine(World world, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? id) =>
         id is not null && GroundBags.Find(world, id) is null && world.Machines.Find(id) is not null;
 
     /// <summary>

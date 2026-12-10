@@ -65,9 +65,9 @@ internal sealed class CommandDock
     ];
 
     /// <summary>
-    /// Currently dragged job index (-1 when not dragging).
+    /// The dragged job row, bound to its displayed character and list revision.
     /// </summary>
-    int _dragJobIndex = -1;
+    (CharacterId Character, ulong Revision, int Index)? _dragJob;
 
     /// <summary>
     /// Live screen-space bounding rectangle of the command dock.
@@ -508,6 +508,75 @@ internal sealed class CommandDock
     }
 
     /// <summary>
+    /// Draws the visible job rows and handles a drop within the same displayed list.
+    /// </summary>
+    void DrawJobRows(KitCanvas canvas, PlayerInterface player, CharacterSnapshot owner, UiRect bounds, UiRect clip, float gap, float s)
+    {
+        int dropTarget = -1;
+        bool enabled = (owner.Orders & CharacterOrders.Jobs) != 0;
+        bool animalStayClose = player.Session.AuthorityRules?.AnimalStayCloseFix ?? true;
+        var orders = player.OrdersPanel;
+
+        for (int i = 0; i < owner.Jobs.Count; i++, bounds = bounds with { Y = bounds.Y + bounds.Height + gap })
+        {
+            var visible = bounds.Intersect(clip);
+            if (visible.Height == 0) continue;
+
+            var job = owner.Jobs[i];
+            bool muted = !enabled && !PermaJobs.IgnoresSwitch(job.Type, animalStayClose);
+            DrawJobLabel(canvas, orders, job, i, muted, bounds, s);
+
+            // Widget IDs bind a press and release to the same displayed row.
+            var row = (owner.Id, owner.JobsRevision, i);
+            string key = OrdersPanel.JobArgument(row);
+            var handle = bounds with { Width = bounds.Width - 40f * s };
+            var (_, pressed, _, _, _) = canvas.Input.Interact(KitMotion.Id(0x360u, key), handle.Intersect(clip), silent: true);
+            if (pressed && _dragJob is null) _dragJob = row;
+            if (canvas.Input.Hovers(visible)) dropTarget = i;
+
+            DrawJobButtons(canvas, orders, row, key, bounds, s);
+        }
+
+        if (_dragJob is not { } from || canvas.Input.LeftDown) return;
+        _dragJob = null;
+        if (dropTarget >= 0 && dropTarget != from.Index) orders.MoveJob(from, dropTarget);
+    }
+
+    /// <summary>
+    /// Draws the job row background and its numbered label.
+    /// </summary>
+    static void DrawJobLabel(KitCanvas canvas, OrdersPanel orders, PermaJob job, int index, bool muted, UiRect bounds, float s)
+    {
+        bool active = index == 0 && !muted;
+        var bg = active ? UiTokens.Rgba(42, 35, 30, 0.84f) : UiTokens.Rgba(26, 21, 19, muted ? 0.35f : 0.62f);
+        var border = active ? canvas.Tokens.PaperLight with { W = 0.20f } : (Vector4?)null;
+        canvas.Renderer.Rect(bounds, bg, 3f * s, border, active ? 1f : 0f);
+
+        string label = string.Format(CultureInfo.InvariantCulture, "{0}: {1}", index + 1, orders.JobRowText(job));
+        string fitted = canvas.Renderer.FitText(label, bounds.Width - 46f * s, 11.5f * s);
+        var textCol = muted ? canvas.Tokens.GreyedBright with { W = 0.55f } : active ? canvas.Tokens.PaperLight : canvas.Tokens.Main;
+        float y = bounds.Y + (bounds.Height - canvas.Renderer.LineHeight(11.5f * s)) * 0.5f;
+        canvas.Renderer.DrawText(fitted, bounds.X + 7f * s, y, 11.5f * s, textCol);
+    }
+
+    /// <summary>
+    /// Draws the raise-priority and remove buttons for a displayed job row.
+    /// </summary>
+    static void DrawJobButtons(KitCanvas canvas, OrdersPanel orders, (CharacterId Character, ulong Revision, int Index) row,
+        string key, UiRect bounds, float s)
+    {
+        float miniW = 17f * s, miniH = 18f * s;
+        float y = bounds.Y + (bounds.Height - miniH) * 0.5f;
+        var up = new UiRect(bounds.X + bounds.Width - miniW * 2f - 5f * s, y, miniW, miniH);
+        if (row.Index > 0 && canvas.ForgedButton(KitMotion.Id(0x370u, key), up, "^", fontSize: 10f, uppercase: false,
+            tooltip: Loc.Tr("Raise priority"))) orders.MoveJob(row, row.Index - 1);
+
+        var remove = new UiRect(bounds.X + bounds.Width - miniW - 3f * s, y, miniW, miniH);
+        if (canvas.ForgedButton(KitMotion.Id(0x380u, key), remove, "x", danger: true, fontSize: 10f, uppercase: false,
+            tooltip: Loc.Tr("Remove job"))) orders.RemoveJob(row);
+    }
+
+    /// <summary>
     /// Draws Column 3: recessed Jobs Queue well (wheel-scrollable, drag-to-reorder, raise-priority, remove, mod job buttons)
     /// and the bottom field actions (<c>RESCUE</c>, <c>MEDIC</c>, <c>PROSPECT</c>).
     /// </summary>
@@ -522,15 +591,16 @@ internal sealed class CommandDock
         canvas.Well(wellR);
 
         var own = player.Selected().FirstOrDefault() ?? player.Lead();
-        bool jobsEnabled = own is not null && (own.Orders & CharacterOrders.Jobs) != 0;
-        var jobs = own?.Jobs;
+        int jobCount = own?.Jobs.Count ?? 0;
+        if (_dragJob is { } drag && (own is null || own.Id != drag.Character || own.JobsRevision != drag.Revision || jobCount == 0))
+            _dragJob = null;
+
         var modButtons = own is not null && player.HasModJobButtons ? player.ModJobButtons(own) : [];
 
         float innerPad = 5f * s;
         var innerR = new UiRect(wellR.X + innerPad, wellR.Y + innerPad, wellR.Width - innerPad * 2f, wellR.Height - innerPad * 2f);
         float rowH = 24f * s;
         float rowGap = 4f * s;
-        int jobCount = jobs?.Count ?? 0;
         float contentH = (jobCount + (modButtons.Count > 0 ? 1 : 0)) * (rowH + rowGap);
         ulong jobsScrollId = KitMotion.Id(0x350u);
         float scroll = canvas.Input.Scroll(jobsScrollId, wellR, contentH, viewHeight: innerR.Height, barPadY: 4f * s, barHitW: 12f * s);
@@ -542,55 +612,9 @@ internal sealed class CommandDock
         }
         else
         {
-            float cy = innerR.Y - scroll;
-            int dropTarget = -1;
-            for (int i = 0; i < jobCount; i++)
-            {
-                var job = jobs![i];
-                var rowR = new UiRect(innerR.X, cy, innerR.Width, rowH);
-                cy += rowH + rowGap;
-
-                bool animalStayClose = player.Session.AuthorityRules?.AnimalStayCloseFix ?? true;
-                bool muted = !jobsEnabled && !PermaJobs.IgnoresSwitch(job.Type, animalStayClose);
-                bool active = i == 0 && !muted;
-                var bg = active ? UiTokens.Rgba(42, 35, 30, 0.84f) : UiTokens.Rgba(26, 21, 19, muted ? 0.35f : 0.62f);
-                var border = active ? canvas.Tokens.PaperLight with { W = 0.20f } : (Vector4?)null;
-                canvas.Renderer.Rect(rowR, bg, 3f * s, border, active ? 1f : 0f);
-
-                // Drag-to-reorder detection
-                var (_, pressed, _, _, _) = canvas.Input.Interact(KitMotion.Id(0x360u, i),
-                    new UiRect(rowR.X, rowR.Y, rowR.Width - 40f * s, rowR.Height), silent: true);
-                if (pressed && _dragJobIndex < 0) _dragJobIndex = i;
-                if (_dragJobIndex >= 0 && rowR.Contains(canvas.Input.Pointer.X, canvas.Input.Pointer.Y)) dropTarget = i;
-
-                string label = string.Format(CultureInfo.InvariantCulture, "{0}: {1}", i + 1, player.OrdersPanel.JobRowText(job));
-                float textMaxW = rowR.Width - 46f * s;
-                string fitted = canvas.Renderer.FitText(label, textMaxW, 11.5f * s);
-                var textCol = muted ? canvas.Tokens.GreyedBright with { W = 0.55f } : active ? canvas.Tokens.PaperLight : canvas.Tokens.Main;
-                canvas.Renderer.DrawText(fitted, rowR.X + 7f * s, rowR.Y + (rowR.Height - canvas.Renderer.LineHeight(11.5f * s)) * 0.5f,
-                    11.5f * s, textCol);
-
-                // Quick raise-priority (^) and remove (x) buttons
-                float miniW = 17f * s, miniH = 18f * s;
-                float my = rowR.Y + (rowR.Height - miniH) * 0.5f;
-                if (i > 0)
-                {
-                    var upR = new UiRect(rowR.X + rowR.Width - miniW * 2f - 5f * s, my, miniW, miniH);
-                    if (canvas.ForgedButton(KitMotion.Id(0x370u, i), upR, "^", fontSize: 10f, uppercase: false, tooltip: Loc.Tr("Raise priority")))
-                        player.Say(new MoveJob(own!.Id, i, i - 1) { Tick = player.Session.CommandTick });
-                }
-
-                var delR = new UiRect(rowR.X + rowR.Width - miniW - 3f * s, my, miniW, miniH);
-                if (canvas.ForgedButton(KitMotion.Id(0x380u, i), delR, "x", danger: true, fontSize: 10f, uppercase: false, tooltip: Loc.Tr("Remove job")))
-                    player.Say(new RemoveJob(own!.Id, i) { Tick = player.Session.CommandTick });
-            }
-
-            if (_dragJobIndex >= 0 && !canvas.Input.LeftDown)
-            {
-                if (dropTarget >= 0 && dropTarget != _dragJobIndex && own is not null)
-                    player.Say(new MoveJob(own.Id, _dragJobIndex, dropTarget) { Tick = player.Session.CommandTick });
-                _dragJobIndex = -1;
-            }
+            var firstRow = new UiRect(innerR.X, innerR.Y - scroll, innerR.Width, rowH);
+            DrawJobRows(canvas, player, own!, firstRow, innerR, rowGap, s);
+            float cy = firstRow.Y + jobCount * (rowH + rowGap);
 
             // Mod-added job panel buttons (AddJobPanelButtons)
             if (modButtons.Count > 0)

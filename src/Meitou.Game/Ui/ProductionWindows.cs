@@ -350,7 +350,7 @@ sealed class ProductionWindows(PlayerInterface player)
     /// </summary>
     void ShownMachineClosed(MachineSnapshot shown)
     {
-        if (shown.IsContainer) player.Say(new CloseContainer { Tick = player.Session.CommandTick });
+        if (shown.IsContainer) player.Say(new CloseContainer { Tick = player.Session.CommandTick, SessionId = shown.ContainerSessionId });
         else CloseOpenedMachine(shown.Site);
         if (_machineLinked) player.InventoryWindows.CloseInventory();
 

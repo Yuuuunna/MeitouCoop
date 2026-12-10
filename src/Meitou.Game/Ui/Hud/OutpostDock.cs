@@ -31,6 +31,11 @@ internal sealed class OutpostDock
     /// </summary>
     public UiRect LastBounds { get; private set; }
 
+    /// <summary>
+    /// The displayed town when the inline name edit began.
+    /// </summary>
+    OutpostSnapshot? _nameEditTown;
+
     #endregion
 
     #region Entry Point
@@ -82,8 +87,7 @@ internal sealed class OutpostDock
         float tierW = canvas.Renderer.MeasureText(tier, 11f * s, 0.5f * s, uppercase: true);
         float nameW = MathF.Max(40f * s, w - toggleSz - tierW - 14f * s);
         var nameR = new UiRect(x, y, nameW, toggleSz);
-        if (canvas.EditableLabel(KitMotion.Id(0x402u), nameR, town.Name, own, fontSize: 13.5f) is { Length: > 0 } renamed)
-            player.Say(new RenameTown(town.Number, renamed) { Tick = player.Session.CommandTick });
+        DrawTownName(canvas, player.TownPanel, town, nameR, own);
 
         canvas.Renderer.DrawText(tier, x + nameW + 6f * s, y + (toggleSz - canvas.Renderer.LineHeight(11f * s)) * 0.5f,
             11f * s, canvas.Tokens.BrassLight, 0.5f * s, uppercase: true);
@@ -102,8 +106,9 @@ internal sealed class OutpostDock
         canvas.Renderer.DrawText(Loc.Tr("Open to public"), x, y + (checkRowH - canvas.Renderer.LineHeight(12f * s)) * 0.5f,
             12f * s, own ? canvas.Tokens.Main : canvas.Tokens.GreyedBright);
         var tickR = new UiRect(x + w - tickW, y, tickW, tickH);
-        if (own && canvas.TickBox(KitMotion.Id(0x403u), tickR, town.Public))
-            player.Say(new SetTownPublic(town.Number, !town.Public) { Tick = player.Session.CommandTick });
+        string townKey = FormattableString.Invariant($"{town.Number}:{town.Owner}:{town.Revision}");
+        if (own && canvas.TickBox(KitMotion.Id(0x403u, townKey), tickR, town.Public))
+            player.TownPanel.TogglePublic(town);
         else if (!own)
             canvas.TickBox(KitMotion.Id(0x404u), tickR, town.Public);
         y += checkRowH + 7f * s;
@@ -150,6 +155,28 @@ internal sealed class OutpostDock
         }
 
         canvas.Scale = prevScale;
+    }
+
+    /// <summary>
+    /// Submits a name edit against its original town view, never the town that replaces it.
+    /// </summary>
+    void DrawTownName(KitCanvas canvas, TownPanel panel, OutpostSnapshot town, UiRect bounds, bool editable)
+    {
+        ulong id = KitMotion.Id(0x402u, town.Number, town.Owner);
+        if (_nameEditTown is { } prior && (prior.Number != town.Number || prior.Owner != town.Owner))
+        {
+            if (canvas.Input.EditingId == KitMotion.Id(0x402u, prior.Number, prior.Owner)) canvas.Input.CancelEdit();
+            _nameEditTown = null;
+        }
+
+        bool wasEditing = canvas.Input.EditingId == id;
+        var name = canvas.EditableLabel(id, bounds, town.Name, editable, fontSize: 13.5f);
+        if (!wasEditing && canvas.Input.EditingId == id) _nameEditTown = town;
+        if (canvas.Input.EditingId == id) return;
+
+        if (editable && name is { Length: > 0 } && _nameEditTown is { } edited)
+            panel.Rename(edited.Number, edited.Owner, edited.Revision, name);
+        _nameEditTown = null;
     }
 
     /// <summary>

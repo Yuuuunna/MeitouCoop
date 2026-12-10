@@ -165,7 +165,7 @@ sealed class ActorWorldPrompts(PlayerInterface player)
     {
         var pick = PickBestTarget(snapshot, actorSnap.Id, actorRoot, pixel, ray, minT, maxDistance);
         if (pick.Kind == ModInteractionKind.None)
-            return FallbackBuildingPrompt(snapshot, actorRoot, pixel, ray, minT, maxDistance);
+            return FallbackBuildingPrompt(snapshot, actorSnap.Id, actorRoot, pixel, ray, minT, maxDistance);
 
         SyncInspectedBuilding(null);
         _lastBuildingHit = null;
@@ -406,7 +406,7 @@ sealed class ActorWorldPrompts(PlayerInterface player)
     /// <summary>
     /// Handles whole-building fallback for hold-only doors, dismantle, purchase, and mod jobs.
     /// </summary>
-    ModInteractionPrompt? FallbackBuildingPrompt(WorldSnapshot snapshot, Vector3 actorRoot, Vector2 pixel,
+    ModInteractionPrompt? FallbackBuildingPrompt(WorldSnapshot snapshot, CharacterId actor, Vector3 actorRoot, Vector2 pixel,
         (Vector3 Origin, Vector3 Direction) ray, float minT, float maxDistance)
     {
         SyncPointed(CharacterId.None);
@@ -432,13 +432,14 @@ sealed class ActorWorldPrompts(PlayerInterface player)
             return verbs.Count == 0 ? null : new(ModInteractionKind.Building, player.Build.ShownSiteName(site), pt.Point, pt.Distance, -1, verbs);
         }
 
-        return TownHousePrompt(snapshot, b.Building, pt.Point, pt.Distance);
+        return TownHousePrompt(snapshot, actor, b.Building, pt.Point, pt.Distance);
     }
 
     /// <summary>
     /// Offers house purchase or owned town-house door group toggles when aiming inside or at a town building.
     /// </summary>
-    ModInteractionPrompt? TownHousePrompt(WorldSnapshot snapshot, BuildingSelection.SelectedBuilding building, Vector3 point, float distance)
+    ModInteractionPrompt? TownHousePrompt(WorldSnapshot snapshot, CharacterId actor, BuildingSelection.SelectedBuilding building,
+        Vector3 point, float distance)
     {
         if (building.SiteId is not null)
         {
@@ -453,12 +454,8 @@ sealed class ActorWorldPrompts(PlayerInterface player)
         if (detail.SalePrice is { } price)
         {
             string caption = Loc.Tr("For sale:") + " " + Loc.Tr("c.{1,num}", price);
-            string instance = building.Instance;
-            string name = building.Name;
-            verbs.Add(new("For sale:", caption, null, true, false, () =>
-                player.Confirm(name, Loc.Tr("Do you want to buy this building for c.{1,num}?", price),
-                    () => player.Say(new BuyBuilding(instance, price) { Tick = player.Session.CommandTick }),
-                    yes: "Yes", cancel: "No")));
+            verbs.Add(new("For sale:", caption, null, true, false,
+                () => player.BuildingSelection.ConfirmPurchase(building.Name, detail, actor)));
         }
 
         if (detail.Owned && detail.Doors.Count > 0) AddTownHouseDoorVerbs(verbs, detail);

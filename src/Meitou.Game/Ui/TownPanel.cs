@@ -172,7 +172,7 @@ sealed class TownPanel(PlayerInterface player)
             && town.Owner == player.Session.ActiveFaction)
         {
             player.InterfaceSounds.Sound("General_Click");
-            player.Say(new SetTownPublic(town.Number, !town.Public) { Tick = player.Session.CommandTick, Faction = town.Owner, TownRevision = town.Revision });
+            TogglePublic(town);
         }
     }
 
@@ -185,6 +185,19 @@ sealed class TownPanel(PlayerInterface player)
         if (player.FaithfulScreens.Focus is { Screen: TownScreen, Widget: TownNameBox }) return;
 
         _townDraft = null;
-        player.Say(new RenameTown(draft.Town, draft.Name) { Tick = player.Session.CommandTick, Faction = draft.Faction, TownRevision = draft.Revision });
+        Rename(draft.Town, draft.Faction, draft.Revision, draft.Name);
     }
+
+    /// <summary>
+    /// Names the town, faction and revision shown when the name edit began.
+    /// </summary>
+    internal void Rename(int town, int faction, ulong revision, string name) =>
+        player.Say(new RenameTown(town, name) { Tick = player.Session.CommandTick, Faction = faction, TownRevision = revision });
+
+    /// <summary>
+    /// Toggles the displayed town's public flag against that view's revision.
+    /// </summary>
+    internal void TogglePublic(OutpostSnapshot town) =>
+        player.Say(new SetTownPublic(town.Number, !town.Public)
+        { Tick = player.Session.CommandTick, Faction = town.Owner, TownRevision = town.Revision });
 }

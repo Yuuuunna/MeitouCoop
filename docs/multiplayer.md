@@ -73,8 +73,8 @@ Machine configuration commands require the actual owner's `ManageAssets` grant a
 revision. Queue identity/order, repeat, power and furnace toggle changes advance it; work progress does not.
 Old queue-index cancellations and replayed toggle requests are rejected, including while paused.
 Job removal/reorder requires the role's control grant and displayed list revision; equal-looking replacement
-rows still change that revision. Native craft/job rows carry their displayed target and revision, so switching
-selection or changing a list during dragging cannot redirect the operation. Character-order job additions
+rows still change that revision. Both HUD styles bind job rows to the displayed character and revision, so switching
+selection or changing a list during dragging cannot redirect the operation. Craft drags carry the displayed queue revision. Character-order job additions
 accept explicit controlled roles and the supported player order types.
 
 Operation/turret orders and targeted machine/storage/training jobs bind the displayed work-site revision,
@@ -273,7 +273,9 @@ The default single-player trade, held-item and golden scenarios remain covered b
 
 Container open/approach state is per player. Sessions bind the opener's grant, membership revisions,
 fixture instance and owner; lock, consciousness, capture/carry state, range and floor are checked again.
-An attributed close names the displayed session, so an old close cannot dismiss a reopened window.
+Closing a fixture container names the displayed session, so an old close cannot dismiss a reopened window.
+An open order resolves the owner from the displayed container or work site; opening a machine inventory
+uses the same approach order but does not create a fixture-container session.
 Members need `ManageAssets` for their faction's containers; delegated access to another member faction
 does not count as theft. Foreign containers retain gameplay theft rules; unowned containers need no
 faction permission. `PublishContainer(PlayerId)` returns only that player's authorized open view.

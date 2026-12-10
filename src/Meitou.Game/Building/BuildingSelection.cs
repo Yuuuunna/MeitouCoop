@@ -1154,12 +1154,10 @@ sealed class BuildingSelection(PlayerInterface player)
     {
         if (BuildingFocus() is not { } focus) return;
         var detail = player.Session.CurrentSnapshot.InspectedBuilding is { } d && d.Instance == focus.Instance ? d : null;
-        if (action == "building-buy" && detail?.SalePrice is { } price)
+        if (action == "building-buy" && detail is { SalePrice: not null })
         {
-            string instance = focus.Instance;
-            player.InterfaceSounds.Sound("General_Click");
-            player.Confirm(focus.Name, Loc.Tr("Do you want to buy this building for c.{1,num}?", price),
-                () => player.Say(new Simulation.Locks.BuyBuilding(instance, price) { Tick = player.Session.CommandTick }), yes: "Yes", cancel: "No");
+            var buyer = player.Selected().FirstOrDefault()?.Id ?? CharacterId.None;
+            ConfirmPurchase(focus.Name, detail, buyer);
             return;
         }
 
@@ -1173,6 +1171,22 @@ sealed class BuildingSelection(PlayerInterface player)
         if (focus.SiteId is not { } id || Simulation.Production.ProductionSystem.IsNatural(id)) return;
 
         SiteAction(id, action);
+    }
+
+    /// <summary>
+    /// Confirms the displayed quote with the buyer and paying faction fixed before the dialog opens.
+    /// </summary>
+    internal void ConfirmPurchase(string name, Simulation.Locks.BuildingDetail quote, CharacterId buyer)
+    {
+        if (quote.SalePrice is not { } price || player.Session.IsRemote && buyer.IsNone) return;
+        var purchase = new Simulation.Locks.BuyBuilding(quote.Instance, price)
+        {
+            Tick = player.Session.CommandTick, Buyer = buyer, Faction = player.Session.ActiveFaction, PropertyRevision = quote.PropertyRevision,
+        };
+
+        player.InterfaceSounds.Sound("General_Click");
+        player.Confirm(name, Loc.Tr("Do you want to buy this building for c.{1,num}?", price),
+            () => player.Say(purchase with { Tick = player.Session.CommandTick }), yes: "Yes", cancel: "No");
     }
 
     /// <summary>

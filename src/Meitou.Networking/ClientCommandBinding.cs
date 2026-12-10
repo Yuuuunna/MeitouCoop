@@ -340,8 +340,7 @@ public static class ClientCommandBinding
             CommandFactionSource.Explicit => scope.Faction,
             CommandFactionSource.Character => view.Snapshot.Characters.FirstOrDefault(c => c.Id == scope.Character)?.Faction ?? throw Missing(),
             CommandFactionSource.ConstructionRoot => ConstructionOwner(scope.Site!),
-            CommandFactionSource.Container => view.Snapshot.Containers.FirstOrDefault(c => c.Id == scope.Site)?.Owner ?? throw Missing(),
-            CommandFactionSource.WorkSite => WorkOwner(scope.Site!),
+            CommandFactionSource.Container or CommandFactionSource.WorkSite => WorkOwner(scope.Site!),
             _ => throw new InvalidOperationException("Unknown command authority source."),
         };
         var membership = view.Factions.FirstOrDefault(f => f.Faction == owner);
@@ -355,10 +354,10 @@ public static class ClientCommandBinding
 
         int WorkOwner(string site)
         {
-            if (view.Snapshot.Machines.FirstOrDefault(m => m.Site == site)is { } machine)
-                return machine.AuthorityFaction;
-            if (view.Snapshot.Containers.FirstOrDefault(c => c.Id == site)is { } container)
+            if (view.Snapshot.Containers.FirstOrDefault(c => c.Id == site) is { } container)
                 return container.Owner;
+            if (view.Snapshot.Machines.FirstOrDefault(m => m.Site == site) is { } machine)
+                return machine.AuthorityFaction;
             if (view.Snapshot.Buildings.FirstOrDefault(b => b.Id == site)is { } building)
                 return building.Owner;
             if (view.Snapshot.Dummies.FirstOrDefault(d => d.Id == site)is { } dummy)

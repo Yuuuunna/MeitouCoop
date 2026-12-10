@@ -55,31 +55,46 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
                 MovementSystem.GoToFloor(world, slot, MovementSystem.FloorApproach(world, request.Point), MoveStart.Start(walker));
             return;
         }
-        if (world.Fixtures.Find(request.Site!) is not { } fixture) return;
+        StartInventoryApproach(world, slot, request, entry);
+    }
+
+    /// <summary>
+    /// Starts the loot order's walk or opens the inventory in reach. Only fixture containers issue a container session.
+    /// </summary>
+    static void StartInventoryApproach(World world, int slot, in TaskRequest request, OrderEntry? entry)
+    {
+        if (request.Site is not { } site) return;
+        var fixture = world.Fixtures.Find(site);
+        if (fixture is not { Contents: not null } && !ContainerAccess.IsMachine(world, site)) return;
+        if (fixture?.Contents is null) fixture = null;
+
+        var walker = world.Characters.Cold(slot)!;
+        var id = world.Characters.IdOf(slot);
         var command = entry?.SourceCommand;
-        if (command is null && world.Players.RequiresExplicitControl)
+        if (fixture is not null && command is null && world.Players.RequiresExplicitControl)
         {
-            if (entry?.Trusted != true || world.Players.ControlOf(table.IdOf(slot)) is not { } grant
+            if (entry?.Trusted != true || world.Players.ControlOf(id) is not { } grant
                 || !world.Players.Validate(grant) || world.Players.Find(grant.Player) is not { } recipient) return;
-            command = new OpenContainerOrder([table.IdOf(slot)], fixture.Id)
+            command = new OpenContainerOrder([id], fixture.Id)
             {
                 Tick = world.Tick, Issuer = grant.Player, ControlGrants = [grant],
                 FactionGrantRevision = recipient.MembershipRevision(fixture.Owner)
             };
             if (!ContainerAccess.MayOpenContainer(world, slot, (OpenContainerOrder)command)) return;
         }
-        var player = command is null ? world.PlayerOf(table.IdOf(slot)) : world.CommandPlayer(command);
+        var player = command is null ? world.PlayerOf(id) : world.CommandPlayer(command);
         if (player is null) return;
+
         var member = command?.Issuer is { } issuer ? world.Players.Find(issuer) : null;
-        player.ContainerAccess = new(ContainerAccess.NextSession(), command?.Issuer, table.IdOf(slot), fixture, fixture.Owner,
-            command?.Issuer is null ? null : world.Players.ControlOf(table.IdOf(slot)),
+        player.ContainerAccess = fixture is null ? null : new(ContainerAccess.NextSession(), command?.Issuer, id, fixture, fixture.Owner,
+            command?.Issuer is null ? null : world.Players.ControlOf(id),
             member?.MembershipRevision(walker.Faction) ?? 0, member?.MembershipRevision(fixture.Owner) ?? 0);
         walker.PickingLock = null;
         walker.Shackles = null;
         (walker.PickingUpItem, walker.FetchingFood) = (null, false);
         player.OpenContainer = null;
-        player.OpeningContainer = request.Site;
-        player.ContainerWalker = table.IdOf(slot);
+        player.OpeningContainer = site;
+        player.ContainerWalker = id;
         if (request.Task == CharacterTask.GoTo)
             MovementSystem.GoToFloor(world, slot, request.Point, MoveStart.Start(walker));
         else ContainerAccess.ContainerWorker(world, player);

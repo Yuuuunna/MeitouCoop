@@ -5,6 +5,10 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 
 ## Unreleased
 
+- Coop: remove and reorder jobs and edit outpost names and public access from the Meitou HUD.
+- Coop: confirm town-house purchases from the building panel or third-person prompt.
+- Coop: close the actual container session and send characters to open machine inventories.
+
 - Coop: characters in dynamically created factions inherit their template’s combat AI and can defend nearby allies.
 
 - Combat: squadmates keep helping against attackers their squads remember as enemies, including Hungry Bandits (#2235).
