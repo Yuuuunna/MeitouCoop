@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Numerics;
 using Meitou.Data.Ui;
+using Meitou.Game.Host.Input;
+using Meitou.Simulation;
 using Meitou.Simulation.Dialogue;
 
 namespace Meitou.Game.Ui;
@@ -61,6 +63,30 @@ sealed class DialogueWindow(PlayerInterface player)
     (ConversationView? For, IReadOnlyList<UiDialogueReply> Replies) _modReplies = (null, []);
 
     /// <summary>
+    /// The non-modal conversation screen and its edit box.
+    /// </summary>
+    internal const string ModScreen = "mod-dialogue", ModInputWidget = "mod-dialogue-input";
+
+    /// <summary>
+    /// The mod conversation currently shown.
+    /// </summary>
+    UiDialoguePanel? _modPanel;
+    /// <summary>
+    /// The edit control arranged for the current panel.
+    /// </summary>
+    UiControl? _modInput;
+
+    /// <summary>
+    /// The portraits requested by the extension conversation.
+    /// </summary>
+    internal (CharacterId Npc, CharacterId Player)? ModPortraitCharacters => _modPanel is { } panel ? (panel.Npc, panel.Player) : null;
+
+    /// <summary>
+    /// Whether the mod conversation accepts native references.
+    /// </summary>
+    internal bool HasNativeDrop => _modPanel?.OnNativeDrop is not null;
+
+    /// <summary>
     /// Opens the panel when a conversation opens, closes it when it ends, ends the conversation when the player closed the panel; runs a finished
     /// conversation's request.
     /// </summary>
@@ -106,7 +132,22 @@ sealed class DialogueWindow(PlayerInterface player)
                 player.CharacterEditor.OpenEditor(Simulation.Editing.EditKind.Recruit, request.Characters, request.Npc, editSession: request.EditSession, editSessions: request.EditSessions);
         }
 
+        SyncModDialogue(talk is not null);
         CutToAnnouncer(snapshot);
+    }
+
+    /// <summary>
+    /// Refreshes the provider without reopening its screen or resetting focus.
+    /// </summary>
+    void SyncModDialogue(bool native)
+    {
+        bool open = player.FaithfulScreens.IsOpen(ModScreen);
+        bool closed = !native && !open && _modPanel is not null;
+        if (closed) _modPanel?.OnClose?.Invoke();
+
+        _modPanel = native || closed || !player.HasModDialoguePanels ? null : player.ModDialoguePanel();
+        if (_modPanel is null && open) player.FaithfulScreens.Close(ModScreen);
+        if (_modPanel is not null && !open) player.FaithfulScreens.Open(ModScreen);
     }
 
     /// <summary>
@@ -124,31 +165,41 @@ sealed class DialogueWindow(PlayerInterface player)
     /// <summary>
     /// The dialogue window's bindings: the names, the NPC line (scrolled to the top when new) and the choices.
     /// </summary>
-    internal void BindDialogueScreen(UiBindings b)
+    internal void BindDialogueScreen(UiBindings b, string screen)
     {
-        if (player.Session.CurrentSnapshot.Conversation is not { } talk) return;
+        if (screen == ModScreen && _modPanel is { } panel)
+            BindConversation(b, screen, panel.NpcName, panel.PlayerName, panel.Text, ModChoices(), player.Session.Money, InputHeight());
+        else if (player.Session.CurrentSnapshot.Conversation is { } talk)
+            BindConversation(b, screen, talk.SpeakerName, talk.PlayerName, talk.Text, Choices(talk), talk.FundsVisible ? talk.PlayerMoney : null);
+    }
 
-        b.Text["NpcName"] = talk.SpeakerName;
-        b.Text["PlayerName"] = talk.PlayerName;
-        b.Text["NpcDialog"] = talk.Text;
+    /// <summary>
+    /// Binds the same native layout for both conversation sources.
+    /// </summary>
+    void BindConversation(UiBindings b, string screen, string npc, string name, string text, IReadOnlyList<string> choices, long? money,
+        float extraHeight = 0)
+    {
+        b.Text["NpcName"] = npc;
+        b.Text["PlayerName"] = name;
+        b.Text["NpcDialog"] = text;
         b.Properties["NpcDialog"] = new Dictionary<string, string> { ["Static"] = "true", ["WordWrap"] = "true", ["TextAlign"] = "Left Top" };
 
         // A line longer than the NPC box scrolls under the EditBox's own bar (the original grows the frame instead); each new line starts at the top.
-        if (talk.Text != _dialogueText)
+        if (text != _dialogueText)
         {
-            _dialogueText = talk.Text;
-            player.FaithfulScreens.SetScroll("dialogue", "NpcDialog", 0);
+            _dialogueText = text;
+            player.FaithfulScreens.SetScroll(screen, "NpcDialog", 0);
         }
 
         // The choices are drawn as buttons, so the player box's template scroll bar would only be an empty track.
-        var layout = player.FaithfulScreens.Layout("dialogue");
-        _choices.Bind(b, layout, Choices(talk), player.UiPainter, player.Width, player.Height, player.StandardPixels);
+        var layout = player.FaithfulScreens.Layout(screen);
+        _choices.Bind(b, layout, choices, player.UiPainter, player.Width, player.Height, player.StandardPixels, extraHeight);
         var playerBox = layout.Find("PlayerDialog");
         foreach (var bar in playerBox?.Children.Where(w => w.Type == "ScrollBar") ?? [])
             b.HiddenWidgets.Add(bar);
         b.NativeScroll.Add("PlayerDialog");   // the choices are drawn against the box, not scrolled by its canvas
         b.Text["MoneyLabelText"] = Loc.Tr("Money:");
-        b.Text["MoneyAmountText"] = talk.FundsVisible ? "c." + talk.PlayerMoney.ToString("N0", CultureInfo.InvariantCulture) : Loc.Tr("Unavailable");
+        b.Text["MoneyAmountText"] = money is { } cats ? "c." + cats.ToString("N0", CultureInfo.InvariantCulture) : Loc.Tr("Unavailable");
     }
 
     /// <summary>
@@ -162,6 +213,78 @@ sealed class DialogueWindow(PlayerInterface player)
         _displayedConversation = talk;
 
         _choices.AddChoices(controls, area, Choices(talk), ChoiceColour, ChoiceHover, talk.SessionId, talk.ChoiceRevision);
+    }
+
+    /// <summary>
+    /// Captions for the current mod choices.
+    /// </summary>
+    string[] ModChoices() => [.. _modPanel!.Choices.Select(choice => choice.Text)];
+
+    /// <summary>
+    /// The editor row and the optional hint row, in screen pixels.
+    /// </summary>
+    float InputHeight() => _modPanel?.Input is { } input ? (input.Hint.Length == 0 ? 30 : 50) * player.UiScale : 0;
+
+    /// <summary>
+    /// Draws the mod conversation's portraits, choices and editor.
+    /// </summary>
+    internal void AddModDialogueContent(List<UiControl> controls)
+    {
+        _modInput = null;
+        if (_modPanel is null || controls.FirstOrDefault(c => c.Name == "PlayerDialog") is not { } area) return;
+
+        player.PortraitBar.AddDialoguePortraits(controls);
+        _choices.AddChoices(controls, area, ModChoices(), ChoiceColour, ChoiceHover, 0, 0, "mod-dialogue-choice");
+        if (_modPanel.Input is not { } input) return;
+
+        var box = new UiRect(area.Bounds.X + _choices.MarginX, area.Bounds.Y + _choices.ChoicesBottom, _choices.RowWidth, 28 * player.UiScale);
+        var properties = new Dictionary<string, string>
+        {
+            [UiTextInput.EditProperty] = "true",
+            ["MaxTextLength"] = input.MaxLength.ToString(CultureInfo.InvariantCulture),
+            ["TextPadding"] = "8 0 8 0",
+            ["FontName"] = "Kenshi_StandardFont_Medium",
+        };
+        if (input.Focus) properties[UiHost.FocusRequestProperty] = "true";
+        controls.Add(_modInput = new(ModInputWidget, "EditBox", box, input.Text, "", "Kenshi_GenericInputBoxSkin", input.Enabled,
+            properties, Vector4.Zero, TextColour: MyGuiColours.Ink, Pickable: true, Clip: area.Clip ?? area.Bounds));
+        if (input.Hint.Length > 0)
+            controls.Add(new("mod-dialogue-hint", "TextBox", box with { Y = box.Y + box.Height, Height = 20 * player.UiScale }, input.Hint,
+                "", "", true, new Dictionary<string, string> { ["FontName"] = "Kenshi_StandardFont_Medium" },
+                Vector4.Zero, TextColour: ChoiceColour, Pickable: false, Clip: area.Clip ?? area.Bounds));
+    }
+
+    /// <summary>
+    /// Runs the mod choice picked in the native panel.
+    /// </summary>
+    internal void ModDialogueAction(MyGuiEvent e)
+    {
+        if (e.Action.Split(':') is ["mod-dialogue-choice", var choice] &&
+            int.TryParse(choice, NumberStyles.None, CultureInfo.InvariantCulture, out int index))
+            _modPanel?.Choices.ElementAtOrDefault(index)?.Press();
+    }
+
+    /// <summary>
+    /// Routes edit events for the conversation's input.
+    /// </summary>
+    internal bool ModDialogueText(MyGuiEvent e)
+    {
+        if (e is not { Screen: UiTextInput.Screen, Widget: ModInputWidget }) return false;
+        if (_modPanel?.Input is not { Enabled: true } input) return true;
+        if (e.Action == "text") input.Change(e.Text);
+        else if (e.Action == UiHost.SubmitAction) input.Submit(e.Text);
+        return true;
+    }
+
+    /// <summary>
+    /// Delivers a native reference dropped anywhere on the topmost conversation panel.
+    /// </summary>
+    internal bool DropNative(Vector2 point, UiNativeReference reference)
+    {
+        if (_modPanel?.OnNativeDrop is not { } drop || player.FaithfulScreens.HitTest(point)?.Screen != ModScreen) return false;
+
+        drop(reference);
+        return true;
     }
 
     /// <summary>
@@ -242,12 +365,24 @@ sealed class DialogueWindow(PlayerInterface player)
     /// <summary>
     /// The number keys pick a choice while the panel is open (engine convenience).
     /// </summary>
-    internal bool DialogueKey(Host.Input.Key key)
+    internal bool DialogueKey(Key key)
     {
+        int index = key - Key.D1;
+        if (player.FaithfulScreens.IsOpen(ModScreen) && !player.FaithfulScreens.HasKeyboardFocus && !player.FaithfulScreens.HasModal)
+        {
+            if (key == Key.Enter && _modInput is { Enabled: true } input)
+            {
+                player.FaithfulScreens.FocusDecoratedEdit(UiTextInput.Screen, input);
+                return true;
+            }
+            if (index is < 0 or > 8 || _modPanel?.Choices.ElementAtOrDefault(index) is not { } reply) return false;
+            reply.Press();
+            return true;
+        }
+
         if (!player.FaithfulScreens.IsOpen("dialogue") || _displayedConversation is not { } talk) return false;
 
-        int index = key - Host.Input.Key.D1;
-        if (index < 0 || index > 8) return false;
+        if (index is < 0 or > 8) return false;
         Choose(talk, index);
         return true;
     }

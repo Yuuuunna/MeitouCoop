@@ -15,7 +15,7 @@ sealed class ScreenRouter(PlayerInterface player)
     /// </summary>
     internal void FaithfulAction(MyGuiEvent e)
     {
-        if (player.OverlayText(e)) return;
+        if (player.DialogueWindow.ModDialogueText(e) || player.OverlayText(e)) return;
 
         player.InterfaceSounds.SoundForScreen(e);
         if (player.ModScreenAction(e)) return;
@@ -46,6 +46,7 @@ sealed class ScreenRouter(PlayerInterface player)
         else if (e.Screen == "stats" && e.Action.StartsWith("stat:", StringComparison.Ordinal)) player.StatsWindow.SelectedStat = e.Action[5..];
         else if (e.Screen == "build") player.Build.BuildAction(e);
         else if (e.Screen == "leveleditor") player.LevelEditorPanel.LevelEditorAction(e);
+        else if (e.Screen == DialogueWindow.ModScreen) player.DialogueWindow.ModDialogueAction(e);
         else if (e.Screen == "dialogue") player.DialogueWindow.DialogueAction(e);
         else if (e.Screen == TradeWindows.CharacterTradeScreen) player.TradeWindows.CharacterTradeAction(e);
         else if (e.Screen == "prospect") player.Prospecting.ProspectScreenAction(e);
@@ -153,7 +154,7 @@ sealed class ScreenRouter(PlayerInterface player)
     void BindFeatureScreen(string id, string screen, UiBindings b, MyGuiLayout layout, CharacterSnapshot? lead, bool pinned)
     {
         if (id == "trader") player.TradeWindows.BindTraderScreen(b);
-        else if (id == "dialogue") player.DialogueWindow.BindDialogueScreen(b);
+        else if (id is "dialogue" or DialogueWindow.ModScreen) player.DialogueWindow.BindDialogueScreen(b, id);
         else if (id == TradeWindows.CharacterTradeScreen) player.TradeWindows.BindCharacterTradeScreen(b);
         else if (id == "prospect") player.Prospecting.BindProspectScreen(b);
         else if (id == "tutorials") player.TutorialWindow.BindTutorialsWindow(b);
@@ -383,9 +384,10 @@ sealed class ScreenRouter(PlayerInterface player)
             return true;
         }
 
-        if (id == "dialogue")
+        if (id is "dialogue" or DialogueWindow.ModScreen)
         {
-            player.DialogueWindow.AddDialogueChoices(controls);
+            if (id == DialogueWindow.ModScreen) player.DialogueWindow.AddModDialogueContent(controls);
+            else player.DialogueWindow.AddDialogueChoices(controls);
             return true;
         }
 

@@ -644,7 +644,7 @@ sealed class TradeWindows(PlayerInterface player)
             return [];
 
         int next = player.PortraitBar.PortraitMembers().Count;
-        int end = player.Session.CurrentSnapshot.Conversation is null ? PortraitBar.PortraitCells : PortraitBar.DialogueNpcCell;
+        int end = player.PortraitBar.DialoguePortraitCharacters() is null ? PortraitBar.PortraitCells : PortraitBar.DialogueNpcCell;
         var list = new List<(CharacterId, int)>();
 
         foreach (var row in trade.Rows)

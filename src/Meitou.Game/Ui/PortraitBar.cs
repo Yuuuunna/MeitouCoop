@@ -165,7 +165,7 @@ sealed class PortraitBar(PlayerInterface player)
     /// <see cref="DialoguePlayerCell"/>.
     /// </summary>
     public (CharacterId Npc, CharacterId Player)? DialoguePortraitCharacters() =>
-        player.Session.CurrentSnapshot.Conversation is { } talk ? (talk.Speaker.IsNone ? talk.Npc : talk.Speaker, talk.Player) : null;
+        player.Session.CurrentSnapshot.Conversation is { } talk ? (talk.Speaker.IsNone ? talk.Npc : talk.Speaker, talk.Player) : player.DialogueWindow.ModPortraitCharacters;
 
     /// <summary>
     /// The number that turns a character's portrait camera (<see cref="CharacterSnapshot.PortraitSerial"/>; 0 for one not in the snapshot).

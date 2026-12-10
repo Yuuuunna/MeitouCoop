@@ -186,6 +186,7 @@ sealed partial class PlayerInterface
         ("storage", "Kenshi_InventoryGenericWindow", false), ("building-own", "Kenshi_GenericBuildingWindow", false),
         ("bench-own", "Kenshi_InventoryResearchWindow", false), ("storage-own", "Kenshi_InventoryGenericWindow", false),
         ("build", "Kenshi_BuildWindow", false), ("editor", "Kenshi_CharacterEditor", true), ("dialogue", "Kenshi_ConversationPanel", true),
+        (DialogueWindow.ModScreen, "Kenshi_ConversationPanel", false),
         ("file", "Kenshi_OpenSaveFileDialog", true), ("prospect", "Kenshi_ProspectingWindow", false), ("tutorials", "Kenshi_TutorialsWindow", false),
         ("leveleditor", "Kenshi_LevelEditor", false),
         (TradeWindows.CharacterTradeScreen, "Kenshi_CharacterSelectionWindow", false),
@@ -575,6 +576,9 @@ sealed partial class PlayerInterface
         if (IsItemWindow(kind)) return InventoryWindows.WindowCharacter(screen);
         if (kind == "dialogue") return snapshot.Conversation is { } talk ? snapshot.Characters.FirstOrDefault(c => c.Id == talk.Npc) : null;
 
+        if (screen == DialogueWindow.ModScreen && DialogueWindow.ModPortraitCharacters is { } panel)
+            return snapshot.Characters.FirstOrDefault(c => c.Id == panel.Npc);
+
         var selected = Selected().FirstOrDefault();
         return kind == UiScreens.Hud ? selected ?? Lead() : selected;
     }
@@ -604,6 +608,17 @@ sealed partial class PlayerInterface
     /// </summary>
     internal IReadOnlyList<UiDialogueReply> ModDialogueReplies(Simulation.Dialogue.ConversationView talk) =>
         _uiHost.DialogueReplies(new UiDialogueContext(talk, Session.CurrentSnapshot, () => Session.CommandTick, Say));
+
+    /// <summary>
+    /// Whether any UI extension supplies a native conversation panel.
+    /// </summary>
+    internal bool HasModDialoguePanels => _uiHost.HasDialoguePanels;
+
+    /// <summary>
+    /// The extension conversation for the current frame, when gameplay screens are available.
+    /// </summary>
+    internal UiDialoguePanel? ModDialoguePanel() => TitleOpen || CharacterEditor.EditorOpen ? null :
+        _uiHost.DialoguePanel(new(Session.CurrentSnapshot, _uiHost.FrameContext(UiMode, Width, Height), () => Session.CommandTick, Say));
 
     /// <summary>
     /// Future code-mod loader entry point; disposal removes the extension's owned registrations.
@@ -1306,13 +1321,13 @@ sealed partial class PlayerInterface
     /// <summary>
     /// Whether a mod overlay currently accepts native references.
     /// </summary>
-    internal bool HasNativeDrop => _uiHost.HasNativeDrop;
+    internal bool HasNativeDrop => DialogueWindow.HasNativeDrop || _uiHost.HasNativeDrop;
 
     /// <summary>
     /// Offers a native window's read-only reference to the overlay drop target.
     /// </summary>
     internal bool DropNative(Vector2 point, UiNativeReference reference) => UiVisible && !FaithfulScreens.HasModal &&
-        _uiHost.DropNative(point, reference);
+        (DialogueWindow.DropNative(point, reference) || _uiHost.DropNative(point, reference));
 
     /// <summary>
     /// The squad bar member last clicked, for the double click (-1 for none).

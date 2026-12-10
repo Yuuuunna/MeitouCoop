@@ -132,11 +132,139 @@ sealed class DialogueReplies
     /// <summary>
     /// <paramref name="reply"/> as the window shows it: its text on one line and cut, its press guarded.
     /// </summary>
-    static UiDialogueReply Shown(string owner, UiDialogueReply reply, CharacterPanelHooks.PressGuard guard)
+    internal static UiDialogueReply Shown(string owner, UiDialogueReply reply, CharacterPanelHooks.PressGuard guard, int maxText = MaxText)
     {
-        string text = UiHost.Cut(reply.Text, MaxText)
+        string text = UiHost.Cut(reply.Text, maxText)
             .ReplaceLineEndings(" ")
             .Trim();
         return reply with { Text = text, Press = guard(owner, "dialogue reply " + text, reply.Press) };
+    }
+}
+
+/// <summary>
+/// A single-line conversation editor and its host-thread callbacks.
+/// </summary>
+public sealed record UiDialogueInput(string Text, Action<string> Change, Action<string> Submit)
+{
+    /// <summary>
+    /// The maximum number of characters the player can enter.
+    /// </summary>
+    public int MaxLength { get; init; } = 250;
+    /// <summary>
+    /// Whether the editor requests focus on opening.
+    /// </summary>
+    public bool Focus { get; init; } = true;
+    /// <summary>
+    /// Whether the editor takes input.
+    /// </summary>
+    public bool Enabled { get; init; } = true;
+    /// <summary>
+    /// A status line below the editor.
+    /// </summary>
+    public string Hint { get; init; } = "";
+}
+
+/// <summary>
+/// A non-modal conversation shown in the native panel.
+/// </summary>
+public sealed record UiDialoguePanel(CharacterId Npc, CharacterId Player, string NpcName, string PlayerName, string Text,
+    IReadOnlyList<UiDialogueReply> Choices)
+{
+    /// <summary>
+    /// The optional conversation editor.
+    /// </summary>
+    public UiDialogueInput? Input { get; init; }
+    /// <summary>
+    /// Receives a native reference dropped on either conversation panel.
+    /// </summary>
+    public Action<UiNativeReference>? OnNativeDrop { get; init; }
+    /// <summary>
+    /// Runs when the player closes the screen.
+    /// </summary>
+    public Action? OnClose { get; init; }
+}
+
+/// <summary>
+/// The snapshot, UI frame and command queue available to a conversation provider.
+/// </summary>
+public sealed class UiDialoguePanelContext(WorldSnapshot snapshot, UiFrameContext frame, Func<long> tick, Action<SimCommand> enqueue)
+{
+    /// <summary>
+    /// The world shown on screen.
+    /// </summary>
+    public WorldSnapshot Snapshot { get; } = snapshot;
+    /// <summary>
+    /// The current interface mode, viewport and extension views.
+    /// </summary>
+    public UiFrameContext Frame { get; } = frame;
+    /// <summary>
+    /// The current command tick.
+    /// </summary>
+    public long Tick => tick();
+    /// <summary>
+    /// Queues a command on the simulation thread.
+    /// </summary>
+    public void Enqueue(SimCommand command) => enqueue(command);
+}
+
+/// <summary>
+/// Chooses the first extension supplying a valid conversation.
+/// </summary>
+sealed class DialoguePanels
+{
+    /// <summary>
+    /// Caption limits for the transcript and choices.
+    /// </summary>
+    const int MaxText = 4000, MaxChoices = 12, MaxChoiceText = 240;
+
+    /// <summary>
+    /// The providers in registration order.
+    /// </summary>
+    readonly List<(string Owner, Func<UiDialoguePanelContext, UiDialoguePanel?> Provider)> _sources = [];
+
+    /// <summary>
+    /// Whether any extension supplies a panel.
+    /// </summary>
+    public bool Any => _sources.Count > 0;
+
+    /// <summary>
+    /// Appends an extension's provider.
+    /// </summary>
+    public void Add(string owner, Func<UiDialoguePanelContext, UiDialoguePanel?> provider) => _sources.Add((owner, provider));
+
+    /// <summary>
+    /// Removes an extension's providers.
+    /// </summary>
+    public void Remove(string owner) => _sources.RemoveAll(source => source.Owner == owner);
+
+    /// <summary>
+    /// Queries providers and guards the selected panel's callbacks.
+    /// </summary>
+    public UiDialoguePanel? For(UiDialoguePanelContext context, UiHost host)
+    {
+        foreach (var (owner, provider) in _sources.ToArray())
+        {
+            UiDialoguePanel? panel = null;
+            host.GuardedPress(owner, "dialogue panel", () =>
+            {
+                if (provider(context) is not { Npc.IsNone: false, Player.IsNone: false } view) return;
+                panel = view with
+                {
+                    Text = UiHost.Cut(view.Text, MaxText),
+                    Choices = [.. view.Choices.Take(MaxChoices)
+                        .Select(choice => DialogueReplies.Shown(owner, choice, host.GuardedPress, MaxChoiceText))],
+                    Input = view.Input is not { } input ? null : input with
+                    {
+                        Change = host.GuardedAction(owner, "dialogue input", input.Change),
+                        Submit = host.GuardedAction(owner, "dialogue submit", input.Submit),
+                    },
+                    OnNativeDrop = view.OnNativeDrop is { } drop ? host.GuardedAction(owner, "dialogue drop", drop) : null,
+                    OnClose = view.OnClose is { } close ? host.GuardedPress(owner, "dialogue close", close) : null,
+                };
+            })();
+            if (panel is not null) return panel;
+        }
+
+        return null;
     }
 }

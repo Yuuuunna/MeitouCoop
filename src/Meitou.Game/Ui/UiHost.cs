@@ -601,6 +601,11 @@ public sealed partial class UiHost
     internal ScreenOverrides ScreenOverrides { get; } = new();
 
     /// <summary>
+    /// The extensions' native dialogue panels.
+    /// </summary>
+    internal DialoguePanels DialoguePanels { get; } = new();
+
+    /// <summary>
     /// The extensions' player replies in conversations (<see cref="UiRegistration.AddDialogueReplies"/>).
     /// </summary>
     internal DialogueReplies Replies { get; } = new();
@@ -832,6 +837,7 @@ public sealed partial class UiHost
         Screens.Remove(owner);
         ScreenOverrides.Remove(owner);
         Replies.Remove(owner);
+        DialoguePanels.Remove(owner);
         TargetVerbs.Remove(owner);
         MenuRows.Remove(owner);
         Map.Remove(owner);
@@ -1251,6 +1257,21 @@ public sealed partial class UiHost
     }
 
     /// <summary>
+    /// Whether an extension supplies native dialogue panels.
+    /// </summary>
+    public bool HasDialoguePanels => DialoguePanels.Any;
+
+    /// <summary>
+    /// The first applicable extension conversation.
+    /// </summary>
+    public UiDialoguePanel? DialoguePanel(UiDialoguePanelContext context) => DialoguePanels.For(context, this);
+
+    /// <summary>
+    /// The frame context for a provider outside overlay layout.
+    /// </summary>
+    internal UiFrameContext FrameContext(UiMode mode, int width, int height) => new(this, mode, width, height, new UiBindings());
+
+    /// <summary>
     /// Whether any extension adds dialogue replies (<see cref="DialogueReplies"/>).
     /// </summary>
     public bool HasDialogueReplies => Replies.Any;
@@ -1326,7 +1347,7 @@ public sealed partial class UiHost
     /// An extension's press that reports a throw as a <see cref="Diagnostic"/> (<paramref name="what"/> names it) instead of passing it on to the
     /// input, and does nothing once its extension is removed.
     /// </summary>
-    Action GuardedPress(string owner, string what, Action press) => () =>
+    internal Action GuardedPress(string owner, string what, Action press) => () =>
     {
         if (!_extensions.Contains(owner)) return;
 
@@ -1339,6 +1360,12 @@ public sealed partial class UiHost
             Diagnostic?.Invoke(new UiDiagnostic(owner, what, e));
         }
     };
+
+    /// <summary>
+    /// Guards a callback and reports a failure to the extension diagnostic sink.
+    /// </summary>
+    internal Action<T> GuardedAction<T>(string owner, string what, Action<T> action) =>
+        value => GuardedPress(owner, what, () => action(value))();
 
     #endregion
 
@@ -2036,6 +2063,16 @@ public sealed class UiRegistration : IDisposable
         Check();
         ArgumentNullException.ThrowIfNull(input);
         _host.KeyInput.Add(Id, input);
+    }
+
+    /// <summary>
+    /// Offers a conversation in the native non-modal panel.
+    /// </summary>
+    public void AddDialoguePanel(Func<UiDialoguePanelContext, UiDialoguePanel?> provider)
+    {
+        Check();
+        ArgumentNullException.ThrowIfNull(provider);
+        _host.DialoguePanels.Add(Id, provider);
     }
 
     /// <summary>

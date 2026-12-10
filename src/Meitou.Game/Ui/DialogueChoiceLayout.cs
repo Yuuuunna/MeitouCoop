@@ -26,9 +26,9 @@ sealed class DialogueChoiceLayout
     IReadOnlyList<string> _choices = [];
 
     /// <summary>
-    /// The viewport size the rows were laid out for.
+    /// The viewport size and extra content height the rows were laid out for.
     /// </summary>
-    (int Width, int Height) _viewport;
+    (int Width, int Height, float ExtraHeight) _viewport;
 
     /// <summary>
     /// The choice box's canvas height left by the last layout, which sets the next layout's gaps; 0 before the first.
@@ -46,18 +46,31 @@ sealed class DialogueChoiceLayout
     readonly List<UiRect> _rows = [];
 
     /// <summary>
+    /// The input origin and width in the choice box.
+    /// </summary>
+    internal float ChoicesBottom { get; private set; }
+    /// <summary>
+    /// The row's inset from the side of the choice box.
+    /// </summary>
+    internal float MarginX { get; private set; }
+    /// <summary>
+    /// The width within the choice box margins.
+    /// </summary>
+    internal float RowWidth { get; private set; }
+
+    /// <summary>
     /// Lays out the choices when they changed, then binds the grown panels.
     /// </summary>
-    internal void Bind(UiBindings b, MyGuiLayout layout, IReadOnlyList<string> choices, UiPainter? painter, int width, int height, float minimumPixels)
+    internal void Bind(UiBindings b, MyGuiLayout layout, IReadOnlyList<string> choices, UiPainter? painter, int width, int height,
+        float minimumPixels, float extraHeight = 0)
     {
         if (layout.Find("PlayerPanel") is not { } panel || layout.Find("NpcPanel") is not { } npc || painter is null) return;
 
         var screen = new UiRect(0, 0, width, height);
         var panelRect = panel.Position.RelativeTo(screen, panel.RealPosition);
-        if (!choices.SequenceEqual(_choices) || _viewport != (width, height))
-            LayOut(choices, DialogBox(panel, panelRect), painter, height, minimumPixels);
-        _choices = choices;
-        _viewport = (width, height);
+        if (!choices.SequenceEqual(_choices) || _viewport != (width, height, extraHeight))
+            LayOut(choices, DialogBox(panel, panelRect), painter, height, minimumPixels, extraHeight);
+        (_choices, _viewport) = (choices, (width, height, extraHeight));
         if (_grow <= 0) return;
 
         // The player panel keeps its bottom and grows upward, its children kept to their align; the NPC panel keeps its gap above it.
@@ -71,7 +84,7 @@ sealed class DialogueChoiceLayout
     /// The choice buttons in the choice box <paramref name="area"/>.
     /// </summary>
     internal void AddChoices(List<UiControl> controls, UiControl area, IReadOnlyList<string> choices, Vector4 colour, Vector4 hover,
-        ulong sessionId, ulong choiceRevision)
+        ulong sessionId, ulong choiceRevision, string actionPrefix = "dialogue-choice")
     {
         for (int i = 0; i < choices.Count && i < _rows.Count; i++)
         {
@@ -79,7 +92,7 @@ sealed class DialogueChoiceLayout
             var bounds = row with { X = area.Bounds.X + row.X, Y = area.Bounds.Y + row.Y };
             controls.Add(Choice(i, choices[i], bounds) with
             {
-                Action = $"dialogue-choice:{i}:{sessionId}:{choiceRevision}",
+                Action = actionPrefix == "dialogue-choice" ? $"dialogue-choice:{i}:{sessionId}:{choiceRevision}" : $"{actionPrefix}:{i}",
                 TextColour = colour,
                 HoverColour = hover,
                 Clip = area.Clip ?? area.Bounds,
@@ -113,7 +126,7 @@ sealed class DialogueChoiceLayout
     /// <summary>
     /// The rows: each choice's wrapped height, a gap of the margin share of the last canvas height after it; the box grows to hold them.
     /// </summary>
-    void LayOut(IReadOnlyList<string> choices, UiRect box, UiPainter painter, int viewportHeight, float minimumPixels)
+    void LayOut(IReadOnlyList<string> choices, UiRect box, UiPainter painter, int viewportHeight, float minimumPixels, float extraHeight = 0)
     {
         float canvasHeight = _canvasHeight > 0 ? _canvasHeight : box.Height;
         float x = box.Width * Margin, width = box.Width - 2 * x, gap = canvasHeight * Margin, y = 0;
@@ -126,7 +139,8 @@ sealed class DialogueChoiceLayout
             y += rowHeight + gap;
         }
 
-        _grow = Math.Max(0, y - box.Height);
+        (ChoicesBottom, MarginX, RowWidth) = (y, x, width);
+        _grow = Math.Max(0, y + extraHeight - box.Height);
         _canvasHeight = box.Height + _grow;
     }
 

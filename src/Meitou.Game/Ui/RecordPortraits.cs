@@ -104,7 +104,7 @@ sealed class RecordPortraits(PlayerInterface player)
         foreach (var (id, cell) in trade) drawn.TryAdd(id.ToString(), cell);
 
         int next = members.Count + trade.Count;
-        int end = snapshot.Conversation is null ? PortraitBar.PortraitCells : PortraitBar.DialogueNpcCell;
+        int end = player.PortraitBar.DialoguePortraitCharacters() is null ? PortraitBar.PortraitCells : PortraitBar.DialogueNpcCell;
         var ids = controls.Select(c => c.Properties.GetValueOrDefault(LiveProperty)).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var byKey = new Dictionary<string, CharacterId>(StringComparer.Ordinal);
         foreach (var c in snapshot.Characters) byKey.TryAdd(c.Id.ToString(), c.Id);
