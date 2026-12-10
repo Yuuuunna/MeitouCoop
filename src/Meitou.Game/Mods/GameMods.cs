@@ -574,23 +574,38 @@ sealed class GameMods(GameHost host)
     }
 
     /// <summary>
-    /// Once a frame before the draw, in both loops (after the blood, the trails and the wakes): the mods' hits, frames, projectiles, effects, trails
-    /// and glows, a pending write of their settings, and their faults' notices.
+    /// Runs the mod callbacks and updates their effects together in the headless loop.
     /// </summary>
     internal void UpdateModsFrame()
     {
+        UpdateModCallbacks();
+        UpdateModVisuals();
+    }
+
+    /// <summary>
+    /// Delivers hits and frame callbacks, writes pending settings and reports mod faults.
+    /// </summary>
+    internal void UpdateModCallbacks()
+    {
         UpdateModHits();
         UpdateModFrames();
-        UpdateModProjectiles();
-        UpdateModEffects();
-        UpdateModTrails();
-        UpdateModGlows();
         WriteModSettings();
         UpdateModFaults();
     }
 
     /// <summary>
-    /// Once a frame, after the blood: the combat hits the world published since the last frame to the mods' feeds (docs/modding.md "Hit feed"). A new
+    /// Updates the mods' projectiles, effects, trails and glows for the frame.
+    /// </summary>
+    internal void UpdateModVisuals()
+    {
+        UpdateModProjectiles();
+        UpdateModEffects();
+        UpdateModTrails();
+        UpdateModGlows();
+    }
+
+    /// <summary>
+    /// Once a frame: the combat hits the world published since the last frame to the mods' feeds (docs/modding.md "Hit feed"). A new
     /// world gets a new queue, so the old world's hits never reach it.
     /// </summary>
     void UpdateModHits()

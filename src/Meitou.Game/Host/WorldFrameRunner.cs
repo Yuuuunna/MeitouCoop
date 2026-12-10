@@ -127,7 +127,7 @@ sealed class WorldFrameRunner(GameHost host)
     }
 
     /// <summary>
-    /// The per-frame effects before the draw, each lapped on the profiler: blood marks, the mods' hits, birds, then the weather source.
+    /// The per-frame effects before the draw, each lapped on the profiler: blood marks, the mods' effects, birds, then the weather source.
     /// </summary>
     void UpdateFrameEffects(float aspect)
     {
@@ -137,7 +137,7 @@ sealed class WorldFrameRunner(GameHost host)
         host.Trails.UpdateTrails();
         host.Wakes.UpdateWakes();
         host.Splashes.UpdateSplashes(aspect);
-        host.Modding.UpdateModsFrame();
+        host.Modding.UpdateModVisuals();
         StageClock.Lap(StageClock.Blood, "blood marks");
 
         host.Birds.UpdateBirds(aspect);

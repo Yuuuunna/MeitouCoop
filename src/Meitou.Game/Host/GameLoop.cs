@@ -815,7 +815,7 @@ sealed class GameLoop(GameHost host)
             if (_panel is not null) _panel.Visible = true;
         }
         else if (actions.Pressed(InputAction.Quit) && !host.Duel.IsDuel) _quit = true;
-        if (!host.Session.Camera.SuppressStrategyInput && GameHost.CameraPanInput(actions)) host.Player.Follow = null;
+        if (!host.Session.Camera.SuppressStrategyInput && HostInput.CameraPanInput(actions)) host.Player.Follow = null;
         if (actions.Pressed(InputAction.ToggleSettings) && _panel is not null) _panel.Toggle();
         if (actions.Pressed(InputAction.Screenshot)) host.ScreenshotRequested = true;
         // the foliage triangles are read from its GPU cull while shown
@@ -828,10 +828,12 @@ sealed class GameLoop(GameHost host)
         host.Input.TakeGameActions(actions);
         if (actions.Pressed(InputAction.CycleProfiler) && host.DebugMenu.Profiler is not null)
             host.DebugMenu.Profiler.Showing = (FrameProfiler.Mode)(((int)host.DebugMenu.Profiler.Showing + 1) % 3);
+
         // The camera the cinema left (a cut, a scrub, the end of a flight) goes back to the rig at the first camera input: the free camera at
         // that eye (only it can stand anywhere), or with ; the strategy camera where the view meets the ground. A flight in progress keeps it.
-        if (_tour.Active && HostInput.CameraInput(actions)) EndTour();
-        else if (_cinemaHolds && !_cinema.Playing && HostInput.CameraInput(actions))
+        if (host.Session.Camera.SuppressStrategyInput || !HostInput.CameraInput(actions)) return;
+        if (_tour.Active) EndTour();
+        else if (_cinemaHolds && !_cinema.Playing)
         {
             _cinemaHolds = false;
             host.Session.Camera.TakeOver(new CameraState(host.Camera.Eye, host.Camera.Forward, Vector3.UnitY, host.Camera.Target, host.Camera.Yaw,
@@ -1279,6 +1281,8 @@ sealed class GameLoop(GameHost host)
         mouse.MouseMove += OnMouseMove;
         mouse.Scroll += (m, wheel) =>
         {
+            host.Modding.Controls.Devices.AddWheel(wheel.Y);
+            if (host.Modding.Controls.Locked) return;
             if (host.Transitions.Covered || PanelLive() && _panel?.Scroll(wheel.Y) == true) return;
             if (_photo.Active)
             {
@@ -1537,7 +1541,7 @@ sealed class GameLoop(GameHost host)
         host.Sound.UpdateAudio(dt);
         host.PlayBench.BenchLap(4);
         AdvanceTitleAndArrival(frameDt);
-        KeepEyeAboveGround();
+        if (!modCamera) KeepEyeAboveGround();
         host.CameraSync.SendView();
         // Until the warm-up's frames run smoothly the water reflection draws everything and the sky its cloud volume, so their pipelines are made
         // under the cover (ReflectionPass.Warm, SkyClouds.Warm).
@@ -1617,7 +1621,7 @@ sealed class GameLoop(GameHost host)
         // Edge scrolling (the game's default): the pointer at the edge of the window pans the camera, unless something else has the pointer.
         host.Session.Camera.Settings.EdgeScroll = host.Config.EdgeScroll != false;
         bool edgeOff = host.Transitions.Covered || host.TitleScreen.TitleVisible || _panel?.Modal == true || host.AgentChannel.InterfaceHidden
-            || _cinemaHolds || _cinema.EditorVisible;
+            || _cinemaHolds || _cinema.EditorVisible || host.Modding.Controls.Locked;
         host.Session.Camera.Strategy.EdgePointer = edgeOff ? null : _window is null ? null : WindowPointer.InWindow(_window);
         host.CameraSync.UpdateCameraLeash(_cinemaHolds || _tour.Active);
         if (host.Session is WorldSession localProf)
@@ -1688,15 +1692,16 @@ sealed class GameLoop(GameHost host)
     }
 
     /// <summary>
-    /// The focus the world loads round, and the cameras of the scenes that place it themselves (the sandbox, the editor, the title).
+    /// Places the sandbox, editor and title cameras before the mod camera stage.
     /// </summary>
     void PlaceSceneCameras()
     {
-        // A flight puts the focus on where it lands from the first frame (the towns there populate during the flight), not on the arc.
-        host.CameraSync.SendFocus(_tour.Active && _tour.Current is { } landing && TourPosition(landing) is { } landingAt ? landingAt
-            : _cinemaHolds ? host.Camera.Target : null);
-        if (!_cinemaHolds) host.Sandbox.SandboxFollowCamera();
-        if (!_cinemaHolds) host.Sandbox.FollowCamera();
+        if (!_cinemaHolds && host.Modding.Controls.Camera is not { SuppressFollow: true })
+        {
+            host.Sandbox.SandboxFollowCamera();
+            host.Sandbox.FollowCamera();
+        }
+
         if (!_cinemaHolds) host.CharacterEditor.EditorCamera();
         host.CharacterEditor.OpenPendingEditor();
         host.CharacterEditor.ResumeAfterCreation();
@@ -1742,7 +1747,7 @@ sealed class GameLoop(GameHost host)
         {
             if (host.Modding.Mods is { WantsFrames: true }) host.CameraSync.UpdateView(size.X, size.Y);
 
-            host.Modding.UpdateModsFrame();
+            host.Modding.UpdateModCallbacks();
         }
         finally
         {

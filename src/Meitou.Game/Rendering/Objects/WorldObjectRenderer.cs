@@ -1603,8 +1603,10 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
             foreach (var room in zone.Interiors)
             {
                 if (InteriorView.ContainsKey(room.PlacementId) || RoomCutAway(room)) continue;
-                if (room.MaskHit(origin, direction, best ?? maxDistance) is not { } t) continue;
-                if (room.InTheOpen(origin, direction, maxDistance) && (drawn || DrawnFurnitureAt(room, origin + direction * maxDistance))) continue;
+
+                float limit = best ?? maxDistance;
+                float? hit = physical ? room.StructureHit(origin, direction, limit) : room.MaskHit(origin, direction, limit);
+                if (hit is not { } t || !physical && OpenPickTarget(room, origin, direction, maxDistance, drawn)) continue;
 
                 best = t;
             }

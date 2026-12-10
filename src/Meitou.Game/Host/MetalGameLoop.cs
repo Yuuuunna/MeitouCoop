@@ -2083,11 +2083,12 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     void HookMouse(Silk.NET.Input.IMouse mouse)
     {
         mouse.MouseMove += OnMouseMove;
-        mouse.MouseDown += (_, button) => PointerDown(KeyMap.Map(button), Pixels(mouse.Position));
-        mouse.MouseUp += (_, button) => PointerUp(KeyMap.Map(button), Pixels(mouse.Position));
+        mouse.MouseDown += (m, button) => HandleButton(m, button, down: true);
+        mouse.MouseUp += (m, button) => HandleButton(m, button, down: false);
         mouse.Scroll += (_, wheel) =>
         {
-            if (host.Transitions.Covered) return;
+            host.Modding.Controls.Devices.AddWheel(wheel.Y);
+            if (host.Modding.Controls.Locked || host.Transitions.Covered) return;
             if (_settings?.Scroll(wheel.Y) == true) return;
             if (_photo is { Active: true } photo)
             {
@@ -2107,6 +2108,16 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             if (_hud is not null && (_hud.UiScroll(at, wheel.Y) || _hud.ContainsUi(at))) return;
             host.Session.Input.AddWheel(wheel.Y);
         };
+
+        void HandleButton(Silk.NET.Input.IMouse m, Silk.NET.Input.MouseButton b, bool down)
+        {
+            var physical = KeyMap.Map(b);
+            if (physical is { } mapped) host.Modding.Controls.Devices.SetMouseButton(mapped, down);
+
+            var at = Pixels(host.Modding.Controls.Anchor ?? m.Position);
+            if (down) PointerDown(physical, at);
+            else PointerUp(physical, at);
+        }
     }
 
     /// <summary>
@@ -2119,6 +2130,13 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         if (physical is not { } mapped) return;
 
         host.Session.Input.SetPointer(mapped, true);
+        var controls = host.Modding.Controls;
+        if (controls.SuppressWorldClicks && _hud?.ContainsUi(at) != true)
+        {
+            controls.ForwardCaptured(mapped);
+            return;
+        }
+
         if (_settings?.MouseDown(at, mapped) == true) return;
         if (_settings?.Contains(at) == true) return;
 
@@ -2162,6 +2180,12 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     {
         if (physical is { } up) host.Session.Input.SetPointer(up, false);
         if (host.Transitions.Covered) return;
+        if (host.Modding.Controls.SuppressWorldClicks && _hud?.ContainsUi(at) != true)
+        {
+            if (physical is { } held) host.Session.Input.SetMouseButton(held, false);
+            return;
+        }
+
         bool menuClick = _debugMenuClick;
         _debugMenuClick = false;
         bool settingsDrag = _settings?.MouseUp(at, physical) == true;
@@ -2221,7 +2245,9 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     /// </summary>
     void OnMouseMove(Silk.NET.Input.IMouse m, Vector2 p)
     {
-        if (host.Transitions.Covered)
+        var controls = host.Modding.Controls;
+        controls.Move(Pixels(p));
+        if (controls.Locked || host.Transitions.Covered)
         {
             _lastMouse = p;
             return;
@@ -2275,15 +2301,10 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         if (actions.Pressed(InputAction.CycleProfiler) && host.DebugMenu.Profiler is { } profiler)
             profiler.Showing = (FrameProfiler.Mode)(((int)profiler.Showing + 1) % 3);
         host.Input.TakeGameActions(actions);
-        if (_hud is not null)
-        {
-            // Panning, or leaving for the free camera, lets go of the character the camera follows; turning and
-            // zooming keep it, as in the Vulkan host.
-            if (actions.Held(InputAction.MoveForward) || actions.Held(InputAction.MoveBack) ||
-                actions.Held(InputAction.MoveLeft) || actions.Held(InputAction.MoveRight) ||
-                actions.Pressed(InputAction.ToggleFreeCamera)) _hud.Follow = null;
-            if (_tour.Active && HostInput.CameraInput(actions)) EndTour();
-        }
+
+        if (host.Session.Camera.SuppressStrategyInput || _hud is null) return;
+        if (HostInput.CameraPanInput(actions)) _hud.Follow = null;
+        if (_tour.Active && HostInput.CameraInput(actions)) EndTour();
     }
 
     /// <summary>
@@ -2914,8 +2935,9 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     {
         // Edge scrolling only while the world owns the pointer (the interface is visible and not dragging a panel).
         host.Session.Camera.Settings.EdgeScroll = host.Config.EdgeScroll != false;
-        host.Session.Camera.Strategy.EdgePointer = host.Transitions.Covered || _hud is not null && host.TitleScreen.TitleVisible || _settings?.Modal == true ||
-            _hud is { UiVisible: false } or { UiCapturesPointer: true } ? null : WindowPointer.InWindow(_window);
+        bool edgeOff = host.Modding.Controls.Locked || host.Transitions.Covered || _hud is not null && host.TitleScreen.TitleVisible
+            || _settings?.Modal == true || _hud is { UiVisible: false } or { UiCapturesPointer: true };
+        host.Session.Camera.Strategy.EdgePointer = edgeOff ? null : WindowPointer.InWindow(_window);
         host.CameraSync.UpdateCameraLeash(_tourHolds || _tour.Active);
 
         // The duel restarts between ticks when Backspace asks or its measured lap ends; its sun then holds at the lap's hour.
@@ -2991,11 +3013,15 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         // A flight puts the focus where it lands, so the towns there populate during the flight; otherwise the
         // followed character's pivot is already in the rig.
         host.CameraSync.ViewAspect = _window.Size.X / (float)Math.Max(_window.Size.Y, 1);
-        host.CameraSync.SendFocus(_tour.Active && _tour.Current is { } tourLanding && TourPosition(tourLanding) is { } tourAt ? tourAt
-            : _tourHolds ? host.Camera.Target : null);
+        bool modCamera = ApplyModFrame(host.Camera.Target - baseTarget);
+        if (!modCamera)
+        {
+            host.CameraSync.SendFocus(_tour.Active && _tour.Current is { } tourLanding && TourPosition(tourLanding) is { } tourAt ? tourAt
+                : _tourHolds ? host.Camera.Target : null);
+        }
+
         // The strategy camera's eye clearance for the followed character and the tour's arcs over hills.
-        if (host.Transitions.SkyArrival is null && _hud is not null && !host.TitleScreen.TitleVisible
-            && (_tour.Active || !host.Session.Camera.IsFree && !_tourHolds))
+        if (!modCamera && NeedsNativeClearance())
         {
             var clearEye = host.Camera.Eye;
             float shortfall = host.Session.Camera.EyeGroundAt(clearEye.X, clearEye.Z, clearEye.Y) +
@@ -3046,7 +3072,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         {
             if (host.Modding.Mods is { WantsFrames: true }) host.CameraSync.UpdateView(width, height);
 
-            host.Modding.UpdateModsFrame();
+            host.Modding.UpdateModCallbacks();
         }
         finally
         {
@@ -3296,7 +3322,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     }
 
     /// <summary>
-    /// The title scene's game hours and effects: the heat haze's clock, blood, trails, wakes, splashes and the mods' hits.
+    /// The title scene's game hours and effects: the heat haze's clock, blood, trails, wakes, splashes and mod effects.
     /// </summary>
     void PrepareTitleEffects()
     {
@@ -3305,7 +3331,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         host.Trails.UpdateTrails();
         host.Wakes.UpdateWakes();
         host.Splashes.UpdateSplashes(host.CameraSync.ViewAspect);
-        host.Modding.UpdateModsFrame();
+        host.Modding.UpdateModVisuals();
     }
 
     /// <summary>
@@ -3514,32 +3540,37 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     bool DrawPointer(DebugOverlay.OverlayPass overlayPass, Vector2D<int> size, bool feedbackShot, Silk.NET.Input.IMouse? pointerMouse,
         Vector2 pointerAt)
     {
-        bool wrote = false;
-        if (!_still && !_shotFrame && !feedbackShot && pointerMouse is not null && _hud is not null)
+        if (_still || _shotFrame || feedbackShot) return false;
+        if (pointerMouse is null || _hud is null) return false;
+
+        var controls = host.Modding.Controls;
+        if (controls.Anchor is not null)
         {
-            bool pointerWorld = !host.Transitions.Covered && !host.GameOptions.NoPopulation && _settings?.Modal != true && !host.TitleScreen.TitleVisible;
-            // Photo mode flies the free camera too, but its panel is worked with the pointer: hidden only while the view is turned or the panel is.
-            bool freeLook = pointerWorld && host.Session.Camera.IsFree
-                && (_photo is not { Active: true } || !_photo.PanelShown || host.Input.OrbitHeld());
-            var cursorMode = host.Config.HardwareMouse && !freeLook ? Silk.NET.Input.CursorMode.Normal : Silk.NET.Input.CursorMode.Hidden;
-            if (cursorMode != _windowCursor) pointerMouse.Cursor.CursorMode = _windowCursor = cursorMode;
-            string pointerName = pointerWorld && _photo is not { Active: true } ? _hud.PointerPanel.PointerName : "arrow";
-            bool enhanced = host.Config.HardwareMouse && host.Config.EnhancedHardwareMouse && !freeLook;
-            bool hand = enhanced
-                && (pointerWorld ? _hud.PointerPanel.PointsAtClickable(pointerName) : _settings?.OverClickable(pointerAt) == true);
-            _systemPointer.Standard(pointerMouse.Cursor, hand ? Silk.NET.Input.StandardCursor.Hand : Silk.NET.Input.StandardCursor.Default);
-            if (!host.Config.HardwareMouse && !freeLook)
-            {
-                _hud.PointerPanel.DrawPointer(pointerName, pointerAt, size.X, size.Y, overlayPass);
-                wrote = true;
-            }
-            else if (enhanced && pointerName != "arrow")
-            {
-                _hud.PointerPanel.DrawPointerBeside(pointerName, pointerAt, size.X, size.Y, overlayPass);
-                wrote = true;
-            }
+            if (controls.HideCursor) return false;
+            _hud.PointerPanel.DrawPointer("arrow", pointerAt, size.X, size.Y, overlayPass);
+            return true;
         }
-        return wrote;
+
+        bool pointerWorld = !host.Transitions.Covered && !host.GameOptions.NoPopulation && _settings?.Modal != true && !host.TitleScreen.TitleVisible;
+        // Photo mode flies the free camera too, but its panel is worked with the pointer: hidden only while the view is turned or the panel is.
+        bool freeLook = pointerWorld && host.Session.Camera.IsFree
+            && (_photo is not { Active: true } || !_photo.PanelShown || host.Input.OrbitHeld());
+        var cursorMode = host.Config.HardwareMouse && !freeLook ? Silk.NET.Input.CursorMode.Normal : Silk.NET.Input.CursorMode.Hidden;
+        if (cursorMode != _windowCursor) pointerMouse.Cursor.CursorMode = _windowCursor = cursorMode;
+        string pointerName = pointerWorld && _photo is not { Active: true } ? _hud.PointerPanel.PointerName : "arrow";
+        bool enhanced = host.Config.HardwareMouse && host.Config.EnhancedHardwareMouse && !freeLook;
+        bool hand = enhanced
+            && (pointerWorld ? _hud.PointerPanel.PointsAtClickable(pointerName) : _settings?.OverClickable(pointerAt) == true);
+        _systemPointer.Standard(pointerMouse.Cursor, hand ? Silk.NET.Input.StandardCursor.Hand : Silk.NET.Input.StandardCursor.Default);
+        if (!host.Config.HardwareMouse && !freeLook)
+        {
+            _hud.PointerPanel.DrawPointer(pointerName, pointerAt, size.X, size.Y, overlayPass);
+            return true;
+        }
+
+        if (!enhanced || pointerName == "arrow") return false;
+        _hud.PointerPanel.DrawPointerBeside(pointerName, pointerAt, size.X, size.Y, overlayPass);
+        return true;
     }
 
     /// <summary>

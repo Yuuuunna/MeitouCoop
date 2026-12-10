@@ -735,27 +735,6 @@ sealed partial class GameHost(
         return interactive && !startAsked && !GameOptions.NoPopulation;
     }
 
-    /// <summary>
-    /// Panning or switching to the free camera releases the followed character.
-    /// </summary>
-    internal static bool CameraPanInput(Host.Input.ActionState actions) =>
-        actions.Held(Host.Input.InputAction.MoveForward) || actions.Held(Host.Input.InputAction.MoveBack)
-        || actions.Held(Host.Input.InputAction.MoveLeft) || actions.Held(Host.Input.InputAction.MoveRight)
-        || actions.Pressed(Host.Input.InputAction.ToggleFreeCamera);
-
-    /// <summary>
-    /// The player moved, turned, zoomed or switched the camera this tick.
-    /// </summary>
-    internal static bool CameraInput(Host.Input.ActionState a) =>
-        a.Held(Host.Input.InputAction.MoveForward) || a.Held(Host.Input.InputAction.MoveBack)
-        || a.Held(Host.Input.InputAction.MoveLeft) || a.Held(Host.Input.InputAction.MoveRight)
-        || a.Held(Host.Input.InputAction.MoveUp) || a.Held(Host.Input.InputAction.MoveDown)
-        || a.Held(Host.Input.InputAction.RotateLeft) || a.Held(Host.Input.InputAction.RotateRight)
-        || a.Held(Host.Input.InputAction.PitchUp) || a.Held(Host.Input.InputAction.PitchDown)
-        || a.Held(Host.Input.InputAction.ZoomIn) || a.Held(Host.Input.InputAction.ZoomOut)
-        || a.Held(Host.Input.InputAction.Orbit) && a.MouseDelta != System.Numerics.Vector2.Zero || a.Wheel != 0
-        || a.Pressed(Host.Input.InputAction.ToggleFreeCamera);
-
     #endregion
 
 }

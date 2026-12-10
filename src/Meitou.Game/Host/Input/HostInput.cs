@@ -66,13 +66,19 @@ sealed class HostInput(GameHost host)
     }
 
     /// <summary>
+    /// Panning or switching to the free camera releases the followed character.
+    /// </summary>
+    internal static bool CameraPanInput(ActionState a) =>
+        a.Held(InputAction.MoveForward) || a.Held(InputAction.MoveBack) || a.Held(InputAction.MoveLeft) || a.Held(InputAction.MoveRight)
+        || a.Pressed(InputAction.ToggleFreeCamera);
+
+    /// <summary>
     /// The player moved, turned, zoomed or switched the camera this tick (what hands a camera the cinema left back to the rig).
     /// </summary>
     internal static bool CameraInput(ActionState a) =>
-        a.Held(InputAction.MoveForward) || a.Held(InputAction.MoveBack) || a.Held(InputAction.MoveLeft) || a.Held(InputAction.MoveRight) ||
-        a.Held(InputAction.MoveUp) || a.Held(InputAction.MoveDown) || a.Held(InputAction.RotateLeft) || a.Held(InputAction.RotateRight) ||
-        a.Held(InputAction.PitchUp) || a.Held(InputAction.PitchDown) || a.Held(InputAction.ZoomIn) || a.Held(InputAction.ZoomOut) ||
-        a.Held(InputAction.Orbit) && a.MouseDelta != Vector2.Zero || a.Wheel != 0 || a.Pressed(InputAction.ToggleFreeCamera);
+        CameraPanInput(a) || a.Held(InputAction.MoveUp) || a.Held(InputAction.MoveDown) || a.Held(InputAction.RotateLeft)
+        || a.Held(InputAction.RotateRight) || a.Held(InputAction.PitchUp) || a.Held(InputAction.PitchDown) || a.Held(InputAction.ZoomIn)
+        || a.Held(InputAction.ZoomOut) || a.Held(InputAction.Orbit) && a.MouseDelta != Vector2.Zero || a.Wheel != 0;
 
     /// <summary>
     /// A key or button bound to Orbit (middle button or Ctrl by default) is down.
