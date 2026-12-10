@@ -4,93 +4,130 @@ using Meitou.Networking;
 
 namespace Meitou.Game.Settings;
 
-/// <summary>Edits a revision of server settings without touching either the local config or the running mod.</summary>
+/// <summary>Edits independent mod revisions without touching the local config or the running mod.</summary>
 sealed class DmSettingsDraft(SettingsMenu menu)
 {
-    /// <summary>The settings changed since the last authoritative snapshot.</summary>
-    readonly Dictionary<string, string> _changes = new(StringComparer.Ordinal);
+    /// <summary>Only mods with an unsubmitted edit or an outstanding receipt need a draft.</summary>
+    readonly Dictionary<string, Draft> _drafts = new(StringComparer.Ordinal);
 
-    /// <summary>The current UI snapshot, retained while the entries for one frame are built.</summary>
-    DmSettingsState? _state;
+    /// <summary>Connection and authority snapshots used to build this frame's rows.</summary>
+    RemoteGameSession? _connection;
 
-    /// <summary>At most one explicitly applied patch per page.</summary>
-    Task<DmSettingsState>? _pending;
+    /// <summary>One coherent view of the server's settings.</summary>
+    IReadOnlyDictionary<string, DmSettingsState>? _states;
 
-    /// <summary>The remote session providing this page's settings.</summary>
-    RemoteGameSession? Connection => (menu.Player.Session as RemotePlayerSession)?.Connection;
+    /// <summary>A pending edit belongs to the mod and snapshot it was made against.</summary>
+    sealed class Draft(DmSettingsState state)
+    {
+        /// <summary>Authority at the time of the first edit.</summary>
+        internal DmSettingsState State { get; } = state;
 
-    /// <summary>Reads authoritative values and reports the result on the interface's own thread.</summary>
+        /// <summary>Changed keys only.</summary>
+        internal Dictionary<string, string> Changes { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>One outstanding submission for this mod.</summary>
+        internal Task<DmSettingsState>? Pending { get; set; }
+    }
+
+    /// <summary>Refreshes drafts and completes receipts on the interface thread.</summary>
     internal void Refresh()
     {
-        var connection = Connection;
-        var state = connection is not null && connection.State.Disconnection is null ? connection.DmSettings : null;
-        if (_pending is { IsCompleted: true } pending)
+        var connection = (menu.Player.Session as RemotePlayerSession)?.Connection;
+        if (connection?.State.Disconnection is not null) connection = null;
+        if (!ReferenceEquals(connection, _connection)) _drafts.Clear();
+        _connection = connection;
+        _states = connection?.DmSettings;
+
+        foreach (var (id, draft) in _drafts)
         {
-            _pending = null;
-            Finish(pending);
+            if (draft.Pending is { IsCompleted: true } pending) Finish(draft, pending);
+            if (draft.Pending is null && !ReferenceEquals(State(id), draft.State) && draft.Changes.Count != 0)
+            {
+                draft.Changes.Clear();
+                menu.Notice = Loc.Tr("Submission failed.");
+            }
+            if (draft.Pending is null && draft.Changes.Count == 0) _drafts.Remove(id);
         }
-        if (state?.Revision != _state?.Revision && _changes.Count != 0)
-        {
-            _changes.Clear();
-            menu.Notice = Loc.Tr("Submission failed.");
-        }
-        _state = state;
     }
 
-    /// <summary>Checks this setting against the authenticated capability and the server's schema.</summary>
-    internal bool Editable(ModSetting setting) => !setting.ClientLocal &&
-        setting.Group.ModId == DmSettingsProtocol.ModId && _state is { CanEdit: true } state && state.Values.ContainsKey(setting.Key);
+    /// <summary>The snapshot from which this mod's rows are built.</summary>
+    internal DmSettingsState? State(string modId) => _states?.GetValueOrDefault(modId);
 
-    /// <summary>Value shown on a switch or slider, including any unsubmitted draft.</summary>
-    internal string Value(ModSetting setting) => !setting.ClientLocal && setting.Group.ModId == DmSettingsProtocol.ModId &&
-        _changes.TryGetValue(setting.Key, out var text) ? text : setting.Text;
+    /// <summary>Checks edit permission and membership in the server's schema.</summary>
+    internal bool Editable(ModSetting setting) => !setting.ClientLocal && setting.Kind != ModSettingKind.Action
+        && State(setting.Group.ModId) is { CanEdit: true } state && state.Values.ContainsKey(setting.Key);
 
-    /// <summary>Allows a draft switch to reveal or hide its dependent sliders.</summary>
-    internal bool Visible(ModSetting setting) => !setting.ClientLocal && setting.Group.ModId == DmSettingsProtocol.ModId &&
-        _changes.TryGetValue(setting.VisibleWhen, out var text) ? text == "true" : setting.Visible;
+    /// <summary>Value shown on the row, including any unsubmitted edit.</summary>
+    internal string Value(ModSetting setting) => RemoteValue(setting.Group.ModId, setting.Key, setting.ClientLocal) ?? setting.Text;
 
-    /// <summary>Stages a single validated value. Returning to the authoritative value removes that edit.</summary>
-    internal void Set(ModSetting setting, object value)
+    /// <summary>Uses a staged or authoritative switch to show dependent rows.</summary>
+    internal bool Visible(ModSetting setting) =>
+        RemoteValue(setting.Group.ModId, setting.VisibleWhen, setting.ClientLocal) is { } text ? text == "true" : setting.Visible;
+
+    /// <summary>Local-only values always come from the client mod.</summary>
+    string? RemoteValue(string id, string key, bool clientLocal)
     {
-        if (_pending is not null || !Editable(setting)) return;
-        string text = setting.FormatChange(value);
-        if (text == _state!.Values[setting.Key]) _changes.Remove(setting.Key);
-        else _changes[setting.Key] = text;
+        if (clientLocal) return null;
+        var state = State(id);
+        if (_drafts.TryGetValue(id, out var draft) && ReferenceEquals(state, draft.State) && draft.Changes.TryGetValue(key, out var text))
+            return text;
+        return state?.Values.GetValueOrDefault(key);
     }
 
-    /// <summary>Adds the server apply and cancel actions to the existing mod group.</summary>
+    /// <summary>Stages a single value. A text editor may still hold a callback from an earlier snapshot.</summary>
+    internal void Set(ModSetting setting, object value, DmSettingsState? expected = null)
+    {
+        if (!Editable(setting)) return;
+        string id = setting.Group.ModId;
+        var state = State(id)!;
+        if (expected is not null && !ReferenceEquals(state, expected))
+        {
+            menu.Notice = Loc.Tr("Submission failed.");
+            return;
+        }
+
+        if (!_drafts.TryGetValue(id, out var draft)) _drafts.Add(id, draft = new(state));
+        if (draft.Pending is not null) return;
+        string text = setting.FormatChange(value);
+        if (text == state.Values[setting.Key]) draft.Changes.Remove(setting.Key);
+        else draft.Changes[setting.Key] = text;
+    }
+
+    /// <summary>Adds server apply and cancel actions scoped to this mod.</summary>
     internal void AddActions(List<SettingsMenu.Entry> rows, ModSettingsGroup group)
     {
-        if (group.ModId != DmSettingsProtocol.ModId || _state is not { CanEdit: true }) return;
-        rows.Add(new("Server", Run: Apply, RunLabel: "Apply to server", Depth: 1));
-        rows.Add(new("Cancel", Run: Cancel, Depth: 1));
+        string id = group.ModId;
+        if (State(id) is not { CanEdit: true }) return;
+        rows.Add(new("Server", Run: () => Apply(id), RunLabel: "Apply to server", Depth: 1));
+        rows.Add(new("Cancel", Run: () => Cancel(id), Depth: 1));
     }
 
-    /// <summary>Discards edits that have not been submitted.</summary>
-    void Cancel()
+    /// <summary>Discards this mod's unsubmitted draft.</summary>
+    void Cancel(string id)
     {
-        if (_pending is null) _changes.Clear();
+        if (_drafts.GetValueOrDefault(id)?.Pending is null) _drafts.Remove(id);
     }
 
-    /// <summary>Submits only the staged settings and never automatically retries a mutation.</summary>
-    void Apply()
+    /// <summary>Submits only the selected mod's draft.</summary>
+    void Apply(string id)
     {
-        if (_pending is not null || _state is not { CanEdit: true } state || _changes.Count == 0) return;
-        if (Connection is not { } connection) return;
+        if (_connection is not { } connection || !_drafts.TryGetValue(id, out var draft)) return;
+        if (draft.Pending is not null || draft.Changes.Count == 0 || !ReferenceEquals(State(id), draft.State)) return;
         try
         {
-            _pending = connection.ApplyDmSettingsAsync(state.Revision, _changes);
+            draft.Pending = connection.ApplyDmSettingsAsync(id, draft.State.Revision, draft.Changes);
         }
-        catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException)
+        catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or OperationCanceledException)
         {
             Console.Error.WriteLine("DM settings submission failed: " + error.Message);
             menu.Notice = Loc.Tr("Submission failed.");
         }
     }
 
-    /// <summary>Successful or superseded drafts are cleared; storage failure leaves a draft available to retry.</summary>
-    void Finish(Task<DmSettingsState> pending)
+    /// <summary>Clears accepted or superseded drafts and leaves rejected input available for correction.</summary>
+    void Finish(Draft draft, Task<DmSettingsState> pending)
     {
+        draft.Pending = null;
         if (!pending.IsCompletedSuccessfully)
         {
             Console.Error.WriteLine("DM settings submission did not complete: " + pending.Exception?.GetBaseException().Message);
@@ -98,8 +135,8 @@ sealed class DmSettingsDraft(SettingsMenu menu)
             return;
         }
 
-        var reply = pending.Result;
-        if (reply.Result is DmSettingsResult.Saved or DmSettingsResult.Denied or DmSettingsResult.Stale) _changes.Clear();
-        menu.Notice = reply.Result == DmSettingsResult.Saved ? Loc.Tr("Saved") : Loc.Tr("Submission failed.");
+        var result = pending.Result.Result;
+        if (result is DmSettingsResult.Saved or DmSettingsResult.Denied or DmSettingsResult.Stale) draft.Changes.Clear();
+        menu.Notice = result == DmSettingsResult.Saved ? Loc.Tr("Saved") : Loc.Tr("Submission failed.");
     }
 }

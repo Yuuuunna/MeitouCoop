@@ -158,6 +158,9 @@ public sealed class ModSetting
     /// </summary>
     bool _visibleFailed;
 
+    /// <summary>Optional mod-specific normalization of a submitted server text value.</summary>
+    internal Func<string, string?>? ServerTextNormalizer { get; set; }
+
     /// <summary>
     /// Reads the attribute and the property: its kind, choices and range; the value now becomes <see cref="Default"/>. Throws when the property
     /// cannot be a setting, a list's value is not one of its options, or a <c>VisibleWhen</c> is not a public <c>bool</c> property.
@@ -367,13 +370,22 @@ public sealed class ModSetting
     /// <summary>Formats a proposed value without mutating the setting.</summary>
     internal string FormatChange(object value) => Format(Convert(value));
 
-    /// <summary>Canonicalizes an authoritative switch or slider; rejects invalid or out-of-range input.</summary>
+    /// <summary>Canonicalizes an authoritative data value; rejects invalid or out-of-range input.</summary>
     internal string? NormalizeServerValue(string text) => Parse(text) switch
     {
         bool value when Kind == ModSettingKind.Switch => Format(value),
         double value when Kind == ModSettingKind.Slider && value >= Min && value <= Max => FormatChange(value),
+        string value when Kind == ModSettingKind.List => value,
+        string value when Kind == ModSettingKind.Text => NormalizeServerText(value),
         _ => null,
     };
+
+    /// <summary>Checks that a mod's normalized text still fits the registered setting.</summary>
+    string? NormalizeServerText(string text)
+    {
+        if (ServerTextNormalizer is not { } normalize) return text;
+        return normalize(text) is { } value && Parse(value) is string ? value : null;
+    }
 
     /// <summary>
     /// Sets the property and tells the group's <see cref="ModSettingsGroup.Changed"/>; nothing when the value is the same.
@@ -389,6 +401,9 @@ public sealed class ModSetting
     /// The value as saved: invariant text (true/false, a number, a choice's name).
     /// </summary>
     public string Text => Format(Get());
+
+    /// <summary>Default value in the same format as the row or draft text.</summary>
+    internal string DefaultText => Format(Default);
     /// <summary>
     /// Whether the value is the one the mod registered.
     /// </summary>
@@ -397,7 +412,10 @@ public sealed class ModSetting
     /// <summary>
     /// The list's chosen index, -1 when the value is not one of <see cref = "Options"/>.
     /// </summary>
-    public int Choice => Kind == ModSettingKind.List ? Array.IndexOf(_options, Format(Get())) : -1;
+    public int Choice => Kind == ModSettingKind.List ? ChoiceOf(Text) : -1;
+
+    /// <summary>Index of an authoritative or staged choice.</summary>
+    internal int ChoiceOf(string text) => Array.IndexOf(_options, text);
 
     /// <summary>
     /// Sets a saved value; false (nothing changed) when the text is not a value of this setting.
@@ -409,6 +427,9 @@ public sealed class ModSetting
         _write(Convert(value));
         return true;
     }
+
+    /// <summary>Restores a captured value without conversion or a change callback when a server submission fails.</summary>
+    internal void RollBack(object? value) => _write(value);
 
     /// <summary>
     /// The kind a property's type makes; throws for a type that cannot be a setting.
@@ -579,6 +600,19 @@ public sealed class ModSettingsGroup
     /// After the player changed a setting (on the interface's thread).
     /// </summary>
     public event Action<ModSetting>? Changed;
+
+    /// <summary>
+    /// Adds a pure normalizer for DM submissions to a text setting. Return null to reject the submission, or the exact text the setter will keep.
+    /// Register once during initialization.
+    /// </summary>
+    public void SetServerTextNormalizer(string key, Func<string, string?> normalize)
+    {
+        ArgumentNullException.ThrowIfNull(normalize);
+        var setting = Settings.Single(s => s.Key == key);
+        if (setting.Kind != ModSettingKind.Text || setting.ServerTextNormalizer is not null)
+            throw new InvalidOperationException($"{ModId}: '{key}' needs an unconfigured text setting.");
+        setting.ServerTextNormalizer = normalize;
+    }
     /// <summary>
     /// Tells <see cref = "Changed"/> that a setting was changed.
     /// </summary>

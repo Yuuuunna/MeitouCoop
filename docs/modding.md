@@ -54,7 +54,8 @@ Launcher [server synchronization](mod-sync.md) supplies per-session client trust
 
 Game UI and debug commands use `IPlayerSession.Submit` / `CommandTick`. A remote client has no mutable server `World`;
 custom `SimCommand` types need an authorized typed binding. Commands submitted before a session exists are dropped and logged.
-Remote mod settings use the server's values. They are read-only except for properties marked `[Setting(..., ClientLocal = true)]`, which use the local user config, and the operator-granted [MountCombat DM controls](server.md#mountcombat-dm-settings). `ModHostOptions.Enqueue` / `Tick` let a host supply this session boundary.
+Remote mod settings use the server's values. Operators can grant [DM access](server.md#dm-mod-settings) to edit the server's code mod settings.
+Properties marked `[Setting(..., ClientLocal = true)]` use the local user config. `ModHostOptions.Enqueue` / `Tick` let a host supply this session boundary.
 
 `WorldCheckpointCoordinator` captures mod data with `CaptureSaveData(strict: true)` at the serialized world boundary and clones it
 before worker IO. Candidate loading restores mod data with `RestoreSaveData(strict: true)` before activation; failure retains the old
@@ -2081,6 +2082,8 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   id, preset, key, text), not dropped by Restore defaults, and read once the game starts the mods (after `Initialize`). With buttons and a text
   setting for the name a mod builds its own preset slots. A mod copies what its simulation needs in a serial step (its system's `Inputs`). **Verified** by
   `ModdingTests`; the page **Observed** drawn (2026-11-04, Windows, Vulkan, `--settings-showcase` changed locally to open it with a scratch group).
+  `ModSettingsGroup.SetServerTextNormalizer(key, normalize)` registers a pure function during initialization for a text setting that constrains
+  its input further. Return null to reject a DM submission or the exact text the property's setter keeps. DM changes run on the world owner.
 - **Lua settings:** a KenshiLua mod (`scripts/init/*.lua`, `Meitou.Lua`) has `settings.get(key, default)`, `settings.set(key, value)` and
   `settings.register(schema)`, scoped to the mod (`LuaSettingsStore`). A key is 1 to 64 letters, digits, `_ - .`; a value a boolean, a finite
   number or a string of at most 256 characters; at most 64 values a mod. They are kept in `meitou.user.json` (`modSettings` under `lua:` and

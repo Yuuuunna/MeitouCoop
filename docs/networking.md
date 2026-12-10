@@ -11,7 +11,7 @@ need to decode and present server state through [mod synchronization](mod-sync.m
 `NetworkingCompatibilityTests` verifies content/order/rule changes, normalization and mismatch handling.
 
 **Observed** (source): `ServerCompatibility.EngineBuild` is the shared client/server identity for the integrated upstream rules.
-The current identity is `meitou-upstream-d6c910840-authority-1`; both endpoints require lasting-character IDs, tag heights, resolved mod tints,
+The current identity is `meitou-upstream-d6c910840-authority-2`; both endpoints require lasting-character IDs, tag heights, resolved mod tints,
 named mod sounds, cage-click commands, item-tag digests, compressed JSON component envelopes,
 experience rules, corpse-machine sound metadata, sparse binary ragdoll poses, shared authority visuals, counted stack lifts,
 shown-machine hints, turret-shot sound selection, shared item-tag definitions, trail/tint/pulse/audio state and portable WAV playback identities,
@@ -20,7 +20,8 @@ and bounty contracts in [networking-next](networking-next.md).
 Ground-item material IDs and optional blood-event attacker IDs
 travel with their existing state/event components. Attacker IDs are removed when that recipient cannot see the attacker.
 The authoritative `AnimalsPickUp` rule is included in gameplay settings and their digest. Older build identities fail admission;
-unknown gameplay rules are not silently accepted. Transport and container framing remain protocol 21.
+unknown gameplay rules are not silently accepted. DM settings control messages carry the mod ID and its independent revision.
+Transport and container framing remain protocol 21.
 
 **Verified** by `PartyAuthorityTests` and `UpstreamDd5cf1cdSyncTests`. Party command 175 carries an action and optional player ID.
 The gateway takes the sender from the active connection. Recipient authority component 1084 carries the player directory, membership,

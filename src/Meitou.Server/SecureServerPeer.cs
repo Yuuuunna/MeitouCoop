@@ -65,7 +65,7 @@ public sealed class SecureServerPeer
             throw new ArgumentOutOfRangeException(nameof(options));
     }
 
-    /// <summary>Optional MountCombat settings endpoint configured by the dedicated server.</summary>
+    /// <summary>Optional mod settings endpoint configured by the dedicated server.</summary>
     internal ServerDmSettings? DmSettings { get; init; }
 
     internal CancellationToken Stopping => _loop.Stopping;
@@ -76,13 +76,6 @@ public sealed class SecureServerPeer
         var dm = DmSettings ?? throw new InvalidDataException("DM settings are unavailable.");
         var patch = DmSettingsProtocol.ReadPatch(frame);
         return _loop.InvokeAsync(() => _sessions.IsCurrent(session) ? dm.Apply(session.Account.Id, patch) : null, token);
-    }
-
-    /// <summary>Sends a changed settings revision when the control stream has room; otherwise retains the last sent revision.</summary>
-    ulong PublishDmSettings(NativeGameConnection transport, Guid account, ulong revision)
-    {
-        if (DmSettings?.State(account, revision) is not { } state) return revision;
-        return transport.TrySendProtocolControl(DmSettingsProtocol.State(state)) ? state.Revision : revision;
     }
 
     public async Task RunAsync(NativeQuicEndpoint endpoint, CancellationToken cancellation = default)
@@ -718,14 +711,14 @@ public sealed class SecureServerPeer
                     {
                         long captureOrigin = Stopwatch.GetTimestamp();
                         TimeSpan nextComponents = TimeSpan.Zero;
-                        ulong dmRevision = 0;
+                        var dmDelivery = new ServerDmSettings.Delivery();
                         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(Math.Min(50, _options.PublicationInterval.TotalMilliseconds)));
                         while (await timer.WaitForNextTickAsync(stop.Token).ConfigureAwait(false))
                         {
                             await replicationGate.WaitAsync(stop.Token).ConfigureAwait(false);
                             try
                             {
-                                dmRevision = PublishDmSettings(transport, session.Account.Id, dmRevision);
+                                if (DmSettings is { } dm) dmDelivery.Publish(dm, transport, session.Account.Id);
                                 if (bulkSender?.Active == true)
                                     await PumpAuthorizedBulk().ConfigureAwait(false);
                                 await FlushCritical().ConfigureAwait(false);

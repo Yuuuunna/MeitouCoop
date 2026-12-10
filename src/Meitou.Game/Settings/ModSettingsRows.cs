@@ -2,6 +2,7 @@ using System.Globalization;
 using Meitou.Game.Host;
 using Meitou.Game.Rendering.Frame;
 using Meitou.Modding;
+using Meitou.Networking;
 
 namespace Meitou.Game.Settings;
 
@@ -296,8 +297,8 @@ sealed class ModSettingsRows(SettingsMenu menu)
         string id = GroupId(group);
         if (_modGroupsSeen.Add(id)) menu.Grouping.OpenGroups.Add(id);
         bool open = menu.Grouping.OpenGroups.Contains(id);
-        bool changed = group.Settings.Any(s => !s.IsDefault);
-        Action? reset = group.Settings.Any(s => Editable(s) && !s.IsDefault) ? () => ResetModGroup(group) : null;
+        bool changed = group.Settings.Any(s => Changed(s, null));
+        Action? reset = group.Settings.Any(s => Editable(s) && Changed(s, null)) ? () => ResetModGroup(group) : null;
         lines.Add(new(-1, new(label, "", Changed: changed, Raw: id, Open: open, GroupId: id, Reset: reset)));
         if (!open) return;
 
@@ -358,8 +359,9 @@ sealed class ModSettingsRows(SettingsMenu menu)
     /// <summary>
     /// Whether a setting's row is marked as changed: off the active preset's value for a row marked against the look, else off its default.
     /// </summary>
-    static bool Changed(ModSetting setting, HashSet<string>? look) =>
-        AgainstLook(setting, look) ? look!.Contains(LookModSettings.KeyOf(setting)) : !setting.IsDefault;
+    bool Changed(ModSetting setting, HashSet<string>? look) => AgainstLook(setting, look)
+        ? look!.Contains(LookModSettings.KeyOf(setting))
+        : setting.Kind != ModSettingKind.Action && _dm.Value(setting) != setting.DefaultText;
 
     /// <summary>
     /// A setting back to what its row's mark compares with: the active preset's value, else its default.
@@ -400,16 +402,19 @@ sealed class ModSettingsRows(SettingsMenu menu)
         string raw = $"{group}{KeySeparator}{setting.Key}";
         var shown = setting.Group;
         if (!Editable(setting))
-            return new(shown.Shown(setting.Label), shown.Shown(setting.Hint) + "\n" + setting.Text, Raw: raw, Depth: depth);
+            return new(shown.Shown(setting.Label), shown.Shown(setting.Hint) + "\n" + _dm.Value(setting), Raw: raw, Depth: depth);
         var entry = new SettingsMenu.Entry(shown.Shown(setting.Label), shown.Shown(setting.Hint), Changed: Changed(setting, look), Raw: raw,
             Depth: depth, Reset: () => ResetSetting(setting, look));
         return setting.Kind switch
         {
             ModSettingKind.Switch => entry with { Toggle = new Toggle(raw, () => _dm.Value(setting) == "true", v => SetModSetting(setting, v)) },
             ModSettingKind.Slider => entry with { Slider = ModSlider(setting, raw) },
-            ModSettingKind.Text => entry with { Text = new(raw, () => setting.Text, v => SetModSetting(setting, v), setting.MaxLength) },
+            ModSettingKind.Text => entry with { Text = ModText(setting, raw) },
             ModSettingKind.Action => entry with { Run = () => ChangeModSetting(setting, setting.Press), RunLabel = shown.Shown(setting.Button) },
-            _ => entry with { Choice = new(() => ShownOptions(setting), () => setting.Choice, i => SetModSetting(setting, setting.Options[i])) },
+            _ => entry with
+            {
+                Choice = new(() => ShownOptions(setting), () => setting.ChoiceOf(_dm.Value(setting)), i => SetModSetting(setting, setting.Options[i]))
+            },
         };
     }
 
@@ -418,6 +423,13 @@ sealed class ModSettingsRows(SettingsMenu menu)
     /// </summary>
     static IReadOnlyList<string> ShownOptions(ModSetting setting) =>
         setting.Group.Texts is { Any: true } ? [.. setting.Options.Select(setting.Group.Shown)] : setting.Options;
+
+    /// <summary>Captures the revision on which a potentially long-lived text edit was started.</summary>
+    TextEntry ModText(ModSetting setting, string raw)
+    {
+        var state = _dm.Editable(setting) ? _dm.State(setting.Group.ModId) : null;
+        return new(raw, () => _dm.Value(setting), value => SetModSetting(setting, value, state), setting.MaxLength);
+    }
 
     /// <summary>
     /// A number setting's slider; its label is the row's key, so two mods' sliders of one name stay apart.
@@ -447,9 +459,9 @@ sealed class ModSettingsRows(SettingsMenu menu)
     /// <summary>
     /// Sets the mod's property to <paramref name="value"/>.
     /// </summary>
-    void SetModSetting(ModSetting setting, object value)
+    void SetModSetting(ModSetting setting, object value, DmSettingsState? expected = null)
     {
-        if (_dm.Editable(setting)) _dm.Set(setting, value);
+        if (expected is not null || _dm.Editable(setting)) _dm.Set(setting, value, expected);
         else ChangeModSetting(setting, () => setting.Set(value));
     }
 

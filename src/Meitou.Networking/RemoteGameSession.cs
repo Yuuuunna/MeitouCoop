@@ -1,5 +1,6 @@
 using System.Net;
 using System.Collections.Frozen;
+using System.Collections.Immutable;
 using Meitou.Networking.VNext;
 using Meitou.Networking.VNext.Transport;
 using System.Net.Sockets;
@@ -64,8 +65,8 @@ public sealed class RemoteGameSession : IAsyncDisposable
     Task _reader = Task.CompletedTask, _writer = Task.CompletedTask, _acknowledger = Task.CompletedTask;
     Task? _disposal;
     RemoteSessionState _state;
-    /// <summary>Newest MountCombat settings snapshot received on the authenticated control stream.</summary>
-    DmSettingsState? _dmSettings;
+    /// <summary>Latest settings snapshot for each mod on the authenticated control stream.</summary>
+    ImmutableDictionary<string, DmSettingsState> _dmSettings = ImmutableDictionary.Create<string, DmSettingsState>(StringComparer.Ordinal);
     int _queuedBytes;
     const int MaximumQueuedBytes = 256 * 1024;
     RemoteGameSession(NativeGameConnection connection, AdmissionMessage admission, WorldViewCodec codec,
@@ -390,12 +391,12 @@ public sealed class RemoteGameSession : IAsyncDisposable
         Request<DiagnosticReply>(new(WireMessage.DiagnosticReply, report), DiagnosticProtocol.Request(report), cancellationToken);
 
     /// <summary>Live authoritative settings and the current authenticated account's edit permission.</summary>
-    public DmSettingsState? DmSettings => Volatile.Read(ref _dmSettings);
+    public ImmutableDictionary<string, DmSettingsState> DmSettings => Volatile.Read(ref _dmSettings);
 
     /// <summary>Submits one explicit settings change, without retrying any mutation.</summary>
-    public Task<DmSettingsState> ApplyDmSettingsAsync(ulong revision, IReadOnlyDictionary<string, string> values)
+    public Task<DmSettingsState> ApplyDmSettingsAsync(string modId, ulong revision, IReadOnlyDictionary<string, string> values)
     {
-        var patch = new DmSettingsPatch(Guid.NewGuid(), revision, values);
+        var patch = new DmSettingsPatch(modId, Guid.NewGuid(), revision, values);
         return Request<DmSettingsState>(new(WireMessage.DmSettingsState, patch.Query), DmSettingsProtocol.Patch(patch), _lifetime.Token);
     }
 
@@ -475,8 +476,8 @@ public sealed class RemoteGameSession : IAsyncDisposable
     void ReadDmSettings(WireFrame frame)
     {
         var settings = DmSettingsProtocol.ReadState(frame);
-        if (_dmSettings is null || settings.Revision > _dmSettings.Revision)
-            Volatile.Write(ref _dmSettings, settings with { Query = default, Result = DmSettingsResult.Snapshot });
+        if (settings.Values.Count != 0 && settings.Revision > (_dmSettings.GetValueOrDefault(settings.ModId)?.Revision ?? 0))
+            Volatile.Write(ref _dmSettings, _dmSettings.SetItem(settings.ModId, settings with { Query = default, Result = DmSettingsResult.Snapshot }));
         if (settings.Query != Guid.Empty) Complete(new(frame.Kind, settings.Query), settings);
     }
 

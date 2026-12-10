@@ -90,17 +90,18 @@ Profiles contain endpoint, account/token, expected Hello, rules and explicit rel
 See [networking](networking.md) for the content included in admission. Explicit assets are resolved from the installation without mod rebinds.
 The required shared build identity is recorded in [networking](networking.md); it is a compatibility boundary, not a reproducible release fingerprint.
 
-## MountCombat DM settings
+## DM mod settings
 
 **Observed** (`ServerDmSettings`, `DmSettingsDraft`): on the dedicated server console, enter `dm grant <login name>`, `dm list`, or
 `dm revoke <login name>`. In a launcher-hosted server use **Send command**. Names are case-insensitive and may contain spaces; the grant
 is stored by account ID, not by name or character. Grants and revocations take effect for existing sessions without reconnecting.
 
-With MountCombat enabled and trusted on the server and its code loaded on the client, a DM can edit its server-side switches and sliders
-in **Settings → Mods → MountCombat**, then select **Apply to server**. The server checks the authenticated account, current revision and
-submitted values before saving. Edits are written to `ModSettings.mountcombat` in the active server JSON and distributed to connected
-clients without restart; other players see the current values but cannot edit them. Local settings stay local. DM grants no other privileges.
-Both client and server need the updated engine build.
+A DM can edit the server-side switches, sliders, choices and text fields of enabled, trusted code mods whose settings are loaded on the
+client. In **Settings → Mods**, open the mod and select **Apply to server** after editing. The server checks the authenticated account,
+that mod's revision and its declared settings before writing `ModSettings.<mod ID>` in the active server JSON and publishing the new
+values to connected clients. Other players see the server values as read-only. Client-local settings and action buttons are outside the
+DM channel. Each mod's settings snapshot fits in one bounded control message (64 settings and 15 KiB of serialized data).
+Both endpoints need the matching engine build.
 
 ## Accounts and legacy claims
 

@@ -143,8 +143,7 @@ static class Program
             var invitations = services.Invitations;
             var sessions = services.Sessions;
             var information = new ServerInformation(hello, rules.ToDictionary(), config.GameplayAssets, DeviceRegistration: false);
-            var dm = new ServerDmSettings(configFile, accounts, config.DmAccounts,
-                host.Mods?.Settings.SingleOrDefault(g => g.ModId == DmSettingsProtocol.ModId));
+            var dm = new ServerDmSettings(configFile, accounts, config.DmAccounts, host.Mods?.Settings ?? []);
             dm.Initialize();
             var handler = new SecureServerPeer(loop, sessions, hello, new WorldViewCodec(host.Population.Db), entry.PrepareAsync,
                 creation: creation, invitations: invitations, information: information) { DmSettings = dm };

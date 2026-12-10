@@ -1,78 +1,134 @@
 using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Meitou.Modding;
 using Meitou.Networking;
+using Meitou.Networking.VNext;
 
 namespace Meitou.Server;
 
-/// <summary>World-owner DM grants, validation and durable updates for the loaded MountCombat settings.</summary>
-sealed class ServerDmSettings(string configPath, TokenAccountStore accounts, IEnumerable<Guid> granted, ModSettingsGroup? group)
+/// <summary>World-owner DM grants, validation and durable updates for loaded code mod settings.</summary>
+sealed class ServerDmSettings(string configPath, TokenAccountStore accounts, IEnumerable<Guid> granted, IEnumerable<ModSettingsGroup> groups)
 {
     /// <summary>Operator command syntax. A name may contain spaces.</summary>
     internal const string Usage = "dm list | grant <account name> | revoke <account name>";
 
-    /// <summary>Only authoritative switches and sliders of the running MountCombat mod.</summary>
-    readonly FrozenDictionary<string, ModSetting> _settings = (group?.Settings ?? [])
-        .Where(s => !s.ClientLocal && s.Kind is ModSettingKind.Switch or ModSettingKind.Slider)
-        .ToFrozenDictionary(s => s.Key, StringComparer.Ordinal);
+    /// <summary>Authoritative data settings indexed by manifest ID and setting key.</summary>
+    readonly FrozenDictionary<string, FrozenDictionary<string, ModSetting>> _settings = groups
+        .Select(g => (g.ModId, Settings: g.Settings.Where(s => !s.ClientLocal && s.Kind != ModSettingKind.Action)
+            .ToFrozenDictionary(s => s.Key, StringComparer.Ordinal)))
+        .Where(g => g.Settings.Count != 0)
+        .ToFrozenDictionary(g => g.ModId, g => g.Settings, StringComparer.Ordinal);
 
-    /// <summary>Immutable published revision and grants, read by the peer without taking the world owner.</summary>
-    Published _published = new(1, granted.ToFrozenSet(), FrozenDictionary<string, string>.Empty);
+    /// <summary>Immutable published values and grants, read by the peer without taking the world owner.</summary>
+    Published _published = new(granted.ToFrozenSet(), ImmutableDictionary.Create<string, Revision>(StringComparer.Ordinal));
 
     /// <summary>Publishes the initial effective values, including settings left at their defaults.</summary>
     internal void Initialize()
     {
-        if (_settings.Count > DmSettingsProtocol.MaximumSettings) throw new InvalidDataException("Too many DM settings.");
-        _published = _published with { Values = _settings.ToFrozenDictionary(p => p.Key, p => p.Value.Text, StringComparer.Ordinal) };
+        var revisions = _published.Mods.ToBuilder();
+        foreach (var (modId, settings) in _settings)
+        {
+            var values = ReadValues(settings);
+            if (values.Count > DmSettingsProtocol.MaximumSettings || !DmSettingsProtocol.CanPublish(modId, values))
+                throw new InvalidDataException($"{modId}: DM settings exceed the control message limit.");
+            revisions.Add(modId, new(1, values));
+        }
+        _published = _published with { Mods = revisions.ToImmutable() };
     }
 
-    /// <summary>Live settings and permission for this authenticated account.</summary>
-    internal DmSettingsState? State(Guid account, ulong sentRevision)
-    {
-        var current = Volatile.Read(ref _published);
-        return current.Revision == sentRevision || current.Values.Count == 0 ? null : current.For(account);
-    }
+    /// <summary>Reads effective values, including defaults, on the world owner.</summary>
+    static FrozenDictionary<string, string> ReadValues(FrozenDictionary<string, ModSetting> settings) =>
+        settings.ToFrozenDictionary(p => p.Key, p => p.Value.Text, StringComparer.Ordinal);
 
     /// <summary>Validates the whole patch before saving it. Called on the world owner after checking the session again.</summary>
     internal DmSettingsState Apply(Guid account, DmSettingsPatch patch)
     {
         var current = _published;
-        if (!current.CanEdit(account)) return current.For(account, patch.Query, DmSettingsResult.Denied);
-        if (patch.Revision != current.Revision) return current.For(account, patch.Query, DmSettingsResult.Stale);
-        if (Normalize(patch.Values) is not { } changes) return current.For(account, patch.Query, DmSettingsResult.Invalid);
-        if (changes.Count == 0) return current.For(account, patch.Query, DmSettingsResult.Saved);
+        bool canEdit = current.Granted.Contains(account);
+        string modId = patch.ModId;
+        if (!current.Mods.TryGetValue(modId, out var revision))
+            return new(modId, patch.Revision, false, FrozenDictionary<string, string>.Empty,
+                patch.Query, canEdit ? DmSettingsResult.Invalid : DmSettingsResult.Denied);
 
+        DmSettingsState Reply(DmSettingsResult result) => revision.For(modId, canEdit, patch.Query, result);
+        if (!canEdit) return Reply(DmSettingsResult.Denied);
+        if (patch.Revision != revision.Number) return Reply(DmSettingsResult.Stale);
+        var settings = _settings[modId];
+        if (Normalize(settings, patch.Values) is not { } changes) return Reply(DmSettingsResult.Invalid);
+        if (changes.Count == 0) return Reply(DmSettingsResult.Saved);
+
+        ulong nextNumber = checked(revision.Number + 1);
+        var result = Store(modId, settings, changes, out var values);
+        if (result != DmSettingsResult.Saved) return Reply(result);
+
+        var next = new Revision(nextNumber, values!);
+        Volatile.Write(ref _published, current with { Mods = current.Mods.SetItem(modId, next) });
+        foreach (string key in changes.Keys) settings[key].Group.RaiseChanged(settings[key]);
+        Console.WriteLine($"DM settings for {modId} saved by account {account:N}: {string.Join(", ", changes.Keys)}");
+        return next.For(modId, true, patch.Query, DmSettingsResult.Saved);
+    }
+
+    /// <summary>Stages setters on the world owner, rolls back a failure, and leaves callbacks to the committed path.</summary>
+    DmSettingsResult Store(string modId, FrozenDictionary<string, ModSetting> settings, Dictionary<string, string> changes,
+        out FrozenDictionary<string, string>? values)
+    {
+        values = null;
+        var original = new List<(ModSetting Setting, object? Value)>(changes.Count);
+        bool saved = false;
         try
         {
-            Commit(root => WriteSettings(root, changes));
+            foreach (var (key, value) in changes)
+            {
+                var setting = settings[key];
+                original.Add((setting, setting.Get()));
+                if (!setting.Load(value) || setting.Text != value) return DmSettingsResult.Invalid;
+            }
+
+            values = ReadValues(settings);
+            if (!DmSettingsProtocol.CanPublish(modId, values)) return DmSettingsResult.Invalid;
+            saved = Save(modId, changes);
+            return saved ? DmSettingsResult.Saved : DmSettingsResult.StorageFailed;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        finally
+        {
+            if (!saved) RollBack(original);
+        }
+    }
+
+    /// <summary>Unwinds staged values in reverse order without publishing events.</summary>
+    static void RollBack(List<(ModSetting Setting, object? Value)> original)
+    {
+        for (int i = original.Count - 1; i >= 0; i--)
+        {
+            var (setting, value) = original[i];
+            if (!Equals(setting.Get(), value)) setting.RollBack(value);
+        }
+    }
+
+    /// <summary>Writes a validated group, reporting storage errors to the requester.</summary>
+    bool Save(string modId, Dictionary<string, string> changes)
+    {
+        try
+        {
+            Commit(root => WriteSettings(root, modId, changes));
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             Console.Error.WriteLine("DM settings could not be saved: " + error.Message);
-            return current.For(account, patch.Query, DmSettingsResult.StorageFailed);
+            return false;
         }
-
-        foreach (var (key, value) in changes)
-            if (!_settings[key].Restore(value)) throw new InvalidOperationException("Validated DM setting was rejected.");
-
-        var next = current with
-        {
-            Revision = checked(current.Revision + 1),
-            Values = _settings.ToFrozenDictionary(p => p.Key, p => p.Value.Text, StringComparer.Ordinal)
-        };
-        Volatile.Write(ref _published, next);
-        Console.WriteLine($"DM settings saved by account {account:N}: {string.Join(", ", changes.Keys)}");
-        return next.For(account, patch.Query, DmSettingsResult.Saved);
     }
 
     /// <summary>Normalizes allowed values without mutating the mod.</summary>
-    Dictionary<string, string>? Normalize(IReadOnlyDictionary<string, string> submitted)
+    static Dictionary<string, string>? Normalize(FrozenDictionary<string, ModSetting> settings, IReadOnlyDictionary<string, string> submitted)
     {
         var changes = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, text) in submitted)
         {
-            if (!_settings.TryGetValue(key, out var setting)) return null;
+            if (!settings.TryGetValue(key, out var setting)) return null;
             if (setting.NormalizeServerValue(text) is not { } value) return null;
             if (value != setting.Text) changes.Add(key, value);
         }
@@ -115,16 +171,17 @@ sealed class ServerDmSettings(string configPath, TokenAccountStore accounts, IEn
             return grant ? "Already a DM: " + account.Name : "Not a DM: " + account.Name;
 
         Commit(root => root["DmAccounts"] = JsonSerializer.SerializeToNode(ids.Order().ToArray()));
-        Volatile.Write(ref _published, current with { Revision = checked(current.Revision + 1), Granted = ids.ToFrozenSet() });
+        var revised = current.Mods.ToImmutableDictionary(p => p.Key, p => p.Value.Bump(), StringComparer.Ordinal);
+        Volatile.Write(ref _published, new(ids.ToFrozenSet(), revised));
         return (grant ? "Granted DM: " : "Revoked DM: ") + account.Name;
     }
 
     /// <summary>Replaces only this mod's changed keys in the on-disk configuration.</summary>
-    static void WriteSettings(JsonObject root, Dictionary<string, string> changes)
+    static void WriteSettings(JsonObject root, string modId, Dictionary<string, string> changes)
     {
         var mods = SettingsObject(root, "ModSettings");
-        var mount = SettingsObject(mods, DmSettingsProtocol.ModId);
-        foreach (var (key, value) in changes) mount[key] = value;
+        var group = SettingsObject(mods, modId);
+        foreach (var (key, value) in changes) group[key] = value;
     }
 
     /// <summary>Creates a missing settings object, but refuses to replace one with an invalid type.</summary>
@@ -154,14 +211,43 @@ sealed class ServerDmSettings(string configPath, TokenAccountStore accounts, IEn
         }
     }
 
-    /// <summary>One immutable revision of effective values and grants.</summary>
-    sealed record Published(ulong Revision, FrozenSet<Guid> Granted, FrozenDictionary<string, string> Values)
+    /// <summary>One mod's effective values and edit epoch.</summary>
+    sealed record Revision(ulong Number, FrozenDictionary<string, string> Values)
     {
-        /// <summary>Permission has no effect without an enabled, loaded MountCombat group.</summary>
-        internal bool CanEdit(Guid account) => Values.Count != 0 && Granted.Contains(account);
+        /// <summary>Forces a new snapshot when permissions change.</summary>
+        internal Revision Bump() => this with { Number = checked(Number + 1) };
 
-        /// <summary>Builds the recipient's state without disclosing other accounts or grants.</summary>
-        internal DmSettingsState For(Guid account, Guid query = default, DmSettingsResult result = DmSettingsResult.Snapshot) =>
-            new(Revision, CanEdit(account), Values, query, result);
+        /// <summary>Builds the recipient's state without disclosing other accounts.</summary>
+        internal DmSettingsState For(string modId, bool canEdit, Guid query = default, DmSettingsResult result = DmSettingsResult.Snapshot) =>
+            new(modId, Number, canEdit, Values, query, result);
+    }
+
+    /// <summary>One immutable view of all current settings and grants.</summary>
+    sealed record Published(FrozenSet<Guid> Granted, ImmutableDictionary<string, Revision> Mods);
+
+    /// <summary>Per-peer progress publishing each mod's revision on the control stream.</summary>
+    internal sealed class Delivery
+    {
+        /// <summary>Latest revision queued for each group.</summary>
+        readonly Dictionary<string, ulong> _sent = new(StringComparer.Ordinal);
+
+        /// <summary>Latest publication queued in full.</summary>
+        Published? _completed;
+
+        /// <summary>Queues changed groups and resumes later if the control lane is full.</summary>
+        internal void Publish(ServerDmSettings dm, NativeGameConnection transport, Guid account)
+        {
+            var current = Volatile.Read(ref dm._published);
+            if (ReferenceEquals(current, _completed)) return;
+
+            bool canEdit = current.Granted.Contains(account);
+            foreach (var (id, revision) in current.Mods)
+            {
+                if (_sent.GetValueOrDefault(id) == revision.Number) continue;
+                if (!transport.TrySendProtocolControl(DmSettingsProtocol.State(revision.For(id, canEdit)))) return;
+                _sent[id] = revision.Number;
+            }
+            _completed = current;
+        }
     }
 }

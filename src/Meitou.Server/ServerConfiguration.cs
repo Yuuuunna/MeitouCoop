@@ -74,7 +74,7 @@ public sealed record ServerConfiguration
     public string[] TrustedCodeMods { get; init; } = ["*"];
     public Dictionary<string, Dictionary<string, string>> ModSettings { get; init; } = new(StringComparer.Ordinal);
 
-    /// <summary>Server account IDs allowed to edit MountCombat settings; maintained by the operator's dm commands.</summary>
+    /// <summary>Server account IDs allowed to edit server-side code mod settings; maintained by the operator's dm commands.</summary>
     public Guid[] DmAccounts { get; init; } = [];
     /// <summary>
     /// Mods whose former XP multiplier has already been adopted into the server's public gameplay rules.

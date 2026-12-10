@@ -1,30 +1,28 @@
 using System.Collections.Frozen;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meitou.Content;
 
 namespace Meitou.Networking;
 
-/// <summary>Result of a server-side MountCombat settings submission.</summary>
+/// <summary>Result of a server-side mod settings submission.</summary>
 public enum DmSettingsResult { Snapshot, Saved, Denied, Stale, Invalid, StorageFailed }
 
 /// <summary>Authoritative settings for the authenticated session, with an optional submission receipt.</summary>
-public sealed record DmSettingsState(ulong Revision, bool CanEdit, IReadOnlyDictionary<string, string> Values,
+public sealed record DmSettingsState(string ModId, ulong Revision, bool CanEdit, IReadOnlyDictionary<string, string> Values,
     Guid Query = default, DmSettingsResult Result = DmSettingsResult.Snapshot);
 
 /// <summary>A settings-only patch against the revision shown to the DM.</summary>
-public sealed record DmSettingsPatch(Guid Query, ulong Revision, IReadOnlyDictionary<string, string> Values);
+public sealed record DmSettingsPatch(string ModId, Guid Query, ulong Revision, IReadOnlyDictionary<string, string> Values);
 
-/// <summary>Bounded control messages for the MountCombat settings page; no account IDs or credentials travel here.</summary>
+/// <summary>Bounded, per-mod messages on the authenticated control stream.</summary>
 public static class DmSettingsProtocol
 {
-    /// <summary>Only this mod's authoritative switches and sliders are supported.</summary>
-    public const string ModId = "mountcombat";
-
     /// <summary>Maximum number of settings per snapshot or patch.</summary>
     public const int MaximumSettings = 64;
 
     /// <summary>Keep messages well within a single control frame.</summary>
-    const int MaximumBytes = 8192;
+    const int MaximumBytes = 15 * 1024;
 
     /// <summary>Patch and state fields are mandatory except for the snapshot receipt fields.</summary>
     static readonly JsonSerializerOptions Json = new()
@@ -35,6 +33,13 @@ public static class DmSettingsProtocol
 
     /// <summary>Creates a settings snapshot or receipt.</summary>
     public static WireFrame State(DmSettingsState state) => Encode(WireMessage.DmSettingsState, Check(state));
+
+    /// <summary>Checks the whole snapshot with room for any revision and receipt.</summary>
+    public static bool CanPublish(string modId, IReadOnlyDictionary<string, string> values)
+    {
+        var state = Check(new DmSettingsState(modId, ulong.MaxValue, false, values));
+        return JsonSerializer.SerializeToUtf8Bytes(state, Json).Length <= MaximumBytes;
+    }
 
     /// <summary>Creates a settings patch.</summary>
     public static WireFrame Patch(DmSettingsPatch patch) => Encode(WireMessage.DmSettingsPatch, Check(patch));
@@ -52,9 +57,10 @@ public static class DmSettingsProtocol
     /// <summary>Validates snapshot and receipt identity.</summary>
     static DmSettingsState Check(DmSettingsState state)
     {
-        if (state.Revision == 0 || !Enum.IsDefined(state.Result) || (state.Result == DmSettingsResult.Snapshot) != (state.Query == Guid.Empty))
+        bool snapshot = state.Result == DmSettingsResult.Snapshot;
+        if (state.Revision == 0 || !Enum.IsDefined(state.Result) || snapshot != (state.Query == Guid.Empty))
             throw new InvalidDataException("Invalid DM settings state.");
-        CheckValues(state.Values, allowEmpty: true);
+        CheckValues(state.ModId, state.Values, allowEmpty: !snapshot);
         return state;
     }
 
@@ -62,17 +68,18 @@ public static class DmSettingsProtocol
     static DmSettingsPatch Check(DmSettingsPatch patch)
     {
         if (patch.Query == Guid.Empty || patch.Revision == 0) throw new InvalidDataException("Invalid DM settings patch.");
-        CheckValues(patch.Values, allowEmpty: false);
+        CheckValues(patch.ModId, patch.Values, allowEmpty: false);
         return patch;
     }
 
     /// <summary>Rejects payloads outside the narrow settings schema.</summary>
-    static void CheckValues(IReadOnlyDictionary<string, string> values, bool allowEmpty)
+    static void CheckValues(string modId, IReadOnlyDictionary<string, string> values, bool allowEmpty)
     {
-        if (values.Count > MaximumSettings || !allowEmpty && values.Count == 0)
+        if (modId is null || !CodeModManifest.IsValidId(modId)) throw new InvalidDataException("Invalid DM settings mod ID.");
+        if (values is null || values.Count > MaximumSettings || !allowEmpty && values.Count == 0)
             throw new InvalidDataException("Invalid DM settings count.");
         foreach (var (key, value) in values)
-            if (key.Length is 0 or > 64 || value is null || value.Length is 0 or > 32)
+            if (string.IsNullOrWhiteSpace(key) || key.Length > 256 || key.Any(char.IsControl) || value is null || value.Length > 4096)
                 throw new InvalidDataException("Invalid DM settings field.");
     }
 

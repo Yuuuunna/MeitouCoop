@@ -461,26 +461,42 @@ sealed class GameMods(GameHost host)
         host.Config.Save();
     }
 
-    /// <summary>Last live settings applied to the current client-side mod group.</summary>
-    (ModHost? Host, DmSettingsState? State) _appliedDmSettings;
+    /// <summary>Last live settings applied to the current client-side mod host.</summary>
+    (ModHost? Host, IReadOnlyDictionary<string, DmSettingsState>? States) _appliedDmSettings;
 
-    /// <summary>Projects authoritative combat values on the interface thread without persisting them to user settings.</summary>
+    /// <summary>Projects authoritative mod values on the interface thread without persisting them to user settings.</summary>
     void ApplyDmSettings()
     {
-        if (host.Session is not RemotePlayerSession remote || remote.Connection.DmSettings is not { } state || Mods is not { } mods) return;
-        if (ReferenceEquals(_appliedDmSettings.State, state) && ReferenceEquals(_appliedDmSettings.Host, mods)) return;
-        _appliedDmSettings = (mods, state);
-        if (mods.Settings.FirstOrDefault(g => g.ModId == DmSettingsProtocol.ModId) is not { } group) return;
+        if (host.Session is not RemotePlayerSession remote || Mods is not { } mods)
+        {
+            _appliedDmSettings = default;
+            return;
+        }
+
+        var states = remote.Connection.DmSettings;
+        var old = ReferenceEquals(_appliedDmSettings.Host, mods) ? _appliedDmSettings.States : null;
+        if (ReferenceEquals(old, states)) return;
+        _appliedDmSettings = (mods, states);
+        foreach (var group in mods.Settings)
+        {
+            if (!states.TryGetValue(group.ModId, out var state) || ReferenceEquals(state, old?.GetValueOrDefault(group.ModId))) continue;
+            RestoreDmSettings(group, state);
+        }
+    }
+
+    /// <summary>Applies one mod's authority snapshot on the game thread, including its setting change callbacks.</summary>
+    static void RestoreDmSettings(ModSettingsGroup group, DmSettingsState state)
+    {
         foreach (var setting in group.Settings)
         {
             if (setting.ClientLocal || !state.Values.TryGetValue(setting.Key, out var value)) continue;
             try
             {
-                if (!setting.Restore(value)) Console.Error.WriteLine($"MountCombat rejected remote setting {setting.Key}.");
+                if (!setting.Restore(value)) Console.Error.WriteLine($"{group.ModId} rejected remote setting {setting.Key}.");
             }
             catch (Exception error)
             {
-                Console.Error.WriteLine($"MountCombat setting {setting.Key}: {error}");
+                Console.Error.WriteLine($"{group.ModId} setting {setting.Key}: {error}");
                 Content.CodeModFaults.Tell(group.ModId, error);
             }
         }
