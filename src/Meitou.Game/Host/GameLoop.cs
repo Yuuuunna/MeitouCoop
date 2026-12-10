@@ -751,10 +751,10 @@ sealed class GameLoop(GameHost host)
         _keyboards = _silkInput is null ? [] : _silkInput.Keyboards;
         _mice = _silkInput is null ? [] : _silkInput.Mice;
         _itemLabelGrab = X11PointerGrab.ForWindow(_window);
-        host.Player.ClipboardRead = () => _keyboards.Count > 0 ? ClipboardText.Read(_keyboards[0]) : _headless ? _headlessClipboard : null;
+        host.Player.ClipboardRead = () => _keyboards.Count > 0 ? ClipboardText.Read() : _headless ? _headlessClipboard : null;
         host.Player.ClipboardWrite = text =>
         {
-            if (_keyboards.Count > 0) _keyboards[0].ClipboardText = text;
+            if (_keyboards.Count > 0) ClipboardText.Write(text);
             else if (_headless) _headlessClipboard = text;
         };
         _lockOrbit = OperatingSystem.IsLinux();
@@ -1122,7 +1122,7 @@ sealed class GameLoop(GameHost host)
         // Only in the free camera: elsewhere Ctrl+C and Ctrl+V keep their own meaning, and so do they in a focused edit box.
         if (k is SilkKey.C or SilkKey.V && host.Session.Camera.IsFree && !host.Player.UiEditing && CtrlDown(keyboard))
         {
-            CameraCodeKey(keyboard, k);
+            CameraCodeKey(k);
             return true;
         }
         if (_panel is not null && KeyMap.Map(k) is { } settingsToggle
@@ -1150,15 +1150,15 @@ sealed class GameLoop(GameHost host)
     /// Ctrl+C copies the free camera's position as a viewer camera code, Ctrl+V flies the free camera to the code (or a feedback report's camera
     /// location) in the clipboard.
     /// </summary>
-    void CameraCodeKey(Silk.NET.Input.IKeyboard keyboard, SilkKey k)
+    void CameraCodeKey(SilkKey k)
     {
         if (k == SilkKey.C)
         {
             string code = WorldCameraCode.Encode(host.Camera);
-            keyboard.ClipboardText = code;
+            ClipboardText.Write(code);
             Console.WriteLine($"camera    copied {code} ({WorldCameraCode.Describe(host.Camera)})");
         }
-        else if (WorldCameraCode.Decode(ClipboardText.Read(keyboard)) is { } pose)
+        else if (WorldCameraCode.Decode(ClipboardText.Read()) is { } pose)
         {
             // The code's orbit (target, yaw, pitch, distance) as the free camera's eye and look direction.
             Vector3 back = new(MathF.Cos(pose.Pitch) * MathF.Sin(pose.Yaw), MathF.Sin(pose.Pitch), MathF.Cos(pose.Pitch) * MathF.Cos(pose.Yaw));

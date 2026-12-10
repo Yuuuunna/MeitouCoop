@@ -155,8 +155,9 @@ sealed class DevConsoleHost(GameHost host)
             case SilkKey.PageDown:
                 DevConsole.Scroll = Math.Max(0, DevConsole.Scroll - 8);
                 break;
-            case SilkKey.V when ctrl && keyboard.ClipboardText is { } pasted: DevConsole.Paste(pasted);
-            break;
+            case SilkKey.V when ctrl && ClipboardText.Read() is { } pasted:
+                DevConsole.Paste(pasted);
+                break;
         }
     }
 

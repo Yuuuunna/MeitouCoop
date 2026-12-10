@@ -1772,8 +1772,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     {
         if (_hud is not null)
         {
-            _hud.ClipboardRead = () => _input.Keyboards.Count > 0 ? ClipboardText.Read(_input.Keyboards[0]) : null;
-            _hud.ClipboardWrite = text => { if (_input.Keyboards.Count > 0) _input.Keyboards[0].ClipboardText = text; };
+            _hud.ClipboardRead = () => _input.Keyboards.Count > 0 ? ClipboardText.Read() : null;
+            _hud.ClipboardWrite = text => { if (_input.Keyboards.Count > 0) ClipboardText.Write(text); };
         }
     }
 
@@ -1890,7 +1890,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             return;
         }
         if (ViewKey(key)) return;
-        if (CameraCodeKey(keyboard, key, ctrl)) return;
+        if (CameraCodeKey(key, ctrl)) return;
         if (TourKey(key)) return;
         if (KeyMap.Map(key) is not { } mapped) return;
         // The interface's keys come first (I/C, M/T/Y, Esc, B), as in the Vulkan host; what it does not take reaches
@@ -2028,7 +2028,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     /// <summary>
     /// Ctrl+C and Ctrl+V with the free camera: the viewer camera codes (true: taken).
     /// </summary>
-    bool CameraCodeKey(Silk.NET.Input.IKeyboard keyboard, SilkKey key, bool ctrl)
+    bool CameraCodeKey(SilkKey key, bool ctrl)
     {
         // Ctrl+C copies the free camera's position as a viewer camera code; Ctrl+V flies to the clipboard's code or feedback camera location.
         if (key is SilkKey.C or SilkKey.V && host.Session.Camera.IsFree && _hud is not null && !_hud.UiEditing && ctrl)
@@ -2036,10 +2036,10 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             if (key == SilkKey.C)
             {
                 string code = WorldCameraCode.Encode(host.Camera);
-                keyboard.ClipboardText = code;
+                ClipboardText.Write(code);
                 Console.WriteLine($"camera    copied {code} ({WorldCameraCode.Describe(host.Camera)})");
             }
-            else if (WorldCameraCode.Decode(ClipboardText.Read(keyboard)) is { } pose)
+            else if (WorldCameraCode.Decode(ClipboardText.Read()) is { } pose)
             {
                 Vector3 back = new(MathF.Cos(pose.Pitch) * MathF.Sin(pose.Yaw), MathF.Sin(pose.Pitch),
                     MathF.Cos(pose.Pitch) * MathF.Cos(pose.Yaw));
