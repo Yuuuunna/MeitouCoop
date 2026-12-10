@@ -457,6 +457,8 @@ public sealed partial class World
         IsTrader = c.IsTrader,
         Inspected = c.Inspected,
         Skills = c.Inspected ? c.Skills : null,
+        AllSkills = c.Inspected ? c.AllSkills : [],
+        SkillXpMultipliers = c.Inspected ? c.SkillXpMultipliers : [],
         Hud = c.Inspected ? c.Hud : null,
         Meters = c.Inspected ? c.Meters : [],
         Effects = c.Inspected ? c.Effects : [],

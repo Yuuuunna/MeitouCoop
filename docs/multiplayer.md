@@ -371,8 +371,8 @@ Exploration and interface selection come from the recipient, never World.Player.
 consumes serially captured inventory/job revision stamps. Legacy publication uses the same character builder.
 
 **Observed** (source review): inspecting a visible NPC or another player's character publishes the recipient's
-`Inspected` flag and information/medical-panel fields, including stats, status and health parts. It preserves
-own selection without granting control, inventory, jobs or paths. `BodySystem` refreshes extended stats for
+`Inspected` flag, base and effective stats, race XP multipliers, status and health parts. It preserves the
+recipient's selection without granting control, inventory, jobs or paths. `BodySystem` refreshes extended stats for
 every player's inspected target. Visibility filters still apply, and clearing inspection removes these fields.
 
 **Verified** by `PlayerWorldViewTests` and the authorized-publication case in `TradeTests`: independent private
