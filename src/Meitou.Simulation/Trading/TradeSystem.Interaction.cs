@@ -309,7 +309,7 @@ public sealed partial class TradeSystem
         {
             if (!Resolve(world, out int c, out int t, out var shop)) return false;
             var squad = world.Squads.Find(world.Characters.Cold(t)!.SquadId)!;
-            if (!item.IsStolenFor(world.Characters.Cold(c)!.Faction, Data) || !Fences(item, squad, shop!.Terms) || !Caught(world, c, t, item, squad, shop.Terms)) return Smuggling(world, c, item, shop!.Terms);
+            if (!item.IsStolenFor(world.Characters.Cold(c)!.Faction, Data) || !Fences(item, squad, shop!.Terms) || !owner.Caught(world, c, t, item, squad, shop.Terms)) return Smuggling(world, c, item, shop!.Terms);
             var witness = _trader;
             world.Post(playerId, "Got caught selling stolen item.");
             world.CloseInventories(world.Characters.IdOf(c));
@@ -498,7 +498,7 @@ public sealed partial class TradeSystem
                 world.Post(playerId, "The shopkeeper can't afford that.");
                 return;
             }
-            if (item.IsStolenFor(cold.Faction, Data) && Fences(item, squad, shop.Terms) && Caught(world, c, t, item, squad, shop.Terms))
+            if (item.IsStolenFor(cold.Faction, Data) && Fences(item, squad, shop.Terms) && owner.Caught(world, c, t, item, squad, shop.Terms))
             {
                 var witness = _trader;
                 world.Post(playerId, "Got caught selling stolen item.");
@@ -530,74 +530,6 @@ public sealed partial class TradeSystem
             Funds(world).Money += price;
 
             ReportDeal(world, c, t, true, item.Record, placed, price, buyback);
-        }
-
-        /// <summary>
-        /// The chance a shop that is no fence lets a stolen item through (8.4, <c>FUN_140793490</c>): lerp(thievery / 100, 0.4, 1.25) of the seller, halved when the item was stolen from the
-        /// shop's faction; 1 or more never gets caught. The roll is the seller's and the tick's.
-        /// </summary>
-        public static float FenceChance(float thievery, bool stolenFromShopFaction, bool stolenFromShopSquad = false)
-        {
-            float p = 0.4f + (1.25f - 0.4f) * (thievery / 100f);
-            if (stolenFromShopFaction) p *= 0.5f;
-
-            return stolenFromShopSquad ? p * 0.5f : p;
-        }
-
-        /// <summary>The odds <c>FUN_140793490</c> answers for goods nobody looks for (<c>DAT_14169bb44</c>, <b>Verified</b>: 1.1).</summary>
-        const float NeverCaught = 1.1f;
-
-        /// <summary>The faction the shop's squad sits in regards another as its own (the game's <c>FUN_1406b2630</c>: the same faction, or a relation of 50 or more).</summary>
-        bool Allied(int a, int b) => a == b || Data.Relations.Contains(a) && Data.Relations.Contains(b) && Data.Relations.IsAlly(a, b);
-
-        /// <summary>
-        /// The fencing probability (<c>FUN_140793490</c>, <b>Observed</b>): reads the current owner, its faction, squad and town. A missing owner or
-        /// the seller's own squad is safe; a foreign owner is pursued by shops allied to it or in its town. Goods of the shop's own squad halve
-        /// the chance again, including at a shop that knowingly buys stolen goods.
-        /// </summary>
-        float FenceOdds(World world, float thievery, ItemInstance item, int seller, int trader, Squad shopSquad, Trader terms)
-        {
-            if (owner.PlayersFaction(world, shopSquad.Faction)) return NeverCaught;
-            var table = world.Characters;
-            int from = item.StolenFrom;
-            CampaignTown? home = null;
-
-            if (item.Mark.KnowsOwner)
-            {
-                if (!table.TryResolveNext(item.Owner, out int o) || table.Cold(o) is not { } owner) return 1;
-                if (item.OwnerSquad == table.Cold(seller)!.SquadId) return 1;
-
-                from = owner.Faction;
-                home = world.Squads.Find(owner.SquadId) is { Town: >= 0 } squad ? CampaignTown.OfSite(squad.Town) : CampaignTown.None;
-            }
-
-            int shopFaction = shopSquad.Faction;
-
-            if (from != shopFaction && from >= 0)
-            {
-                if (!Fences(item, shopSquad, terms)
-                    || Data.Relations.Factions[from].FundamentalType is FundamentalType.Bandit or FundamentalType.Adventurer)
-                    return 1;
-                if (!Allied(shopFaction, from) && home != AiSystem.TownAt(Data, world, table.Next[trader].Position))
-                    return NeverCaught;
-            }
-
-            return FenceChance(thievery, from == shopFaction, item.OwnerSquad >= 0 && item.OwnerSquad == shopSquad.Id);
-        }
-
-        bool Caught(World world, int seller, int trader, ItemInstance item, Squad shopSquad, Trader terms)
-        {
-            var cold = world.Characters.Cold(seller)!;
-            float p = FenceOdds(world, cold.Stats?[StatsEnumerated.Thieving] ?? 0, item, seller, trader, shopSquad, terms);
-            ulong counter = Crimes?.DrawCounter(world) ?? (ulong)world.Tick;
-            bool caught = p < 1 && Rng.Float(Rng.Hash(world.Seed, Rng.Key(world.Characters.IdOf(seller)), RngPurpose.Trade, counter)) >= p;
-
-            // The seller trains thievery whenever the odds are below 0.98 (<c>FUN_140793770</c>): 5 x 2 for a fence that works, 20 x 2 for one that is
-            // caught.
-            if (p < Crime.CrimeSystem.FenceXpBelow)
-                Crimes?.TrainThievery(world, seller, caught ? Crime.CrimeSystem.FenceCaughtXp : Crime.CrimeSystem.FenceXp);
-
-            return caught;
         }
 
         /// <summary>How many of <paramref name="wanted"/> units the payer's <paramref name="money"/> covers (the trade window splits the stack to what is affordable).</summary>
@@ -694,7 +626,7 @@ public sealed partial class TradeSystem
                 }
                 bool stolen = item.IsStolenFor(holder, Data);
                 float? odds = sell && stolen && Fences(item, squad, shop.Terms)
-                    ? FenceOdds(world, skill ?? thievery, item, seller ?? c, t, squad, shop.Terms) : null;
+                    ? owner.FenceOdds(world, skill ?? thievery, item, seller ?? c, t, squad, shop.Terms) : null;
                 return new(index, item.Record, item.Name, item.Section, item.X, item.Y, item.Width, item.Height, item.Quantity,
                     item.Quality, Price(world, m, item, item.Quantity, sell, shop.Terms, holder), Price(world, m, item, 1, sell, shop.Terms, holder), stolen)
                 {
@@ -764,8 +696,5 @@ public sealed partial class TradeSystem
                 GoodsRevisions = goodsOf.Keys.ToDictionary(id => id, id => world.InventoryRevision(world.Characters.Cold(id.Slot)!.Inventory!)),
             };
         }
-
-        static bool Fences(ItemInstance item, Squad shopSquad, Trader terms) =>
-                !terms.BuysStolen || item.OwnerSquad >= 0 && item.OwnerSquad == shopSquad.Id;
     }
 }

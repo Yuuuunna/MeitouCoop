@@ -977,4 +977,33 @@ public class TradeTests
         Assert.Equal(1000 + goods.Price, b.World.Player.Money);
         Assert.Empty(b.Bag(hero).All());
     }
+
+    [Fact]
+    public void Public_fencing_api_distinguishes_victim_faction_foreign_trader_and_squadless_npc()
+    {
+        using var b = new Bazaar(Rec("f-foreign", FcsRecordType.Faction, r => r.Name = "Shek"));
+        var hero = b.Spawn("hero", new Vector2(0, 0), b.Data.PlayerFaction, true);
+        int victimFaction = b.Data.FactionIndex("f-t");
+        int foreignFaction = b.Data.FactionIndex("f-foreign");
+        var sameFactionTrader = b.Spawn("same", new Vector2(10, 0), victimFaction, false, "shop-t");
+        var foreignTrader = b.Spawn("foreign", new Vector2(20, 0), foreignFaction, false, "shop-t");
+        var squadless = b.World.Characters.Spawn(new CharacterHot { Position = new Vector3(30, 0, 0) }, new CharacterCold { Name = "wanderer", Faction = foreignFaction, SquadId = -1 }, 0);
+        var loot = b.Data.Items.Create("cloth-t", 1)!;
+        loot.StolenFrom = victimFaction;
+        b.Bag(hero).Add(loot);
+        b.World.RunTicks(1);
+
+        float? foreignOdds = TradeSystem.FenceOdds(b.Data, b.World, loot, hero.Slot, foreignTrader.Slot);
+        Assert.NotNull(foreignOdds);
+        Assert.True(foreignOdds!.Value >= 1f);
+        Assert.False(b.Trade.CaughtFencing(b.World, loot, hero.Slot, foreignTrader.Slot));
+
+        float? sameOdds = TradeSystem.FenceOdds(b.Data, b.World, loot, hero.Slot, sameFactionTrader.Slot);
+        Assert.NotNull(sameOdds);
+        Assert.True(sameOdds!.Value < 1f);
+
+        float? squadlessOdds = TradeSystem.FenceOdds(b.Data, b.World, loot, hero.Slot, squadless.Slot);
+        Assert.NotNull(squadlessOdds);
+        Assert.True(squadlessOdds!.Value >= 1f);
+    }
 }

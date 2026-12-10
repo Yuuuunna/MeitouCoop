@@ -450,8 +450,6 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
         if (_interactions.TryGetValue(player, out var interaction)) interaction.ReportHeld(world);
     }
 
-    public static float FenceChance(float thievery, bool stolenFromShopFaction, bool stolenFromShopSquad = false) =>
-        Interaction.FenceChance(thievery, stolenFromShopFaction, stolenFromShopSquad);
     internal const string BagNotEmpty = "That bag isn't empty.";
 
     // CHARACTER `wages` (Character::giveBirth and Character::dailyUpdate, Verified): a character not of the player's faction with wages of 1 or more sets (not adds to) its squad's money
