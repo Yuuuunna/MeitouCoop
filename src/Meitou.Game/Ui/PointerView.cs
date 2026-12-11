@@ -176,11 +176,12 @@ sealed class PointerView(PlayerInterface player)
     (long Tick, Vector2 Mouse, bool Ctrl, bool Alt, string Name, CharacterId? Target,
         (BuildingSelection.SelectedBuilding Building, float T)? Building) Repick(WorldSnapshot snapshot)
     {
-        (string Name, CharacterId? Target) chosen = ChoosePointer();
+        bool hasSelection = player.SelectedIds().Count > 0;
+        (string Name, CharacterId? Target) chosen = ChoosePointer(hasSelection);
         chosen.Target ??= player.Picking.PickWhere(player.Mouse, _ => true);
 
         // A hostile character shows the attack pointer and the red outline even with nobody selected to send at it.
-        if (chosen.Name == "arrow" && chosen.Target is { } over
+        if (!hasSelection && chosen.Name == "arrow" && chosen.Target is { } over
             && snapshot.Characters.FirstOrDefault(c => c.Id == over) is { } overChar && StandingHostile(overChar))
             chosen.Name = "attk";
 
@@ -209,9 +210,9 @@ sealed class PointerView(PlayerInterface player)
     /// <summary>
     /// The pointer with characters selected (<see cref="PickWithSelection"/>), else the quick order's under the mouse, else the arrow.
     /// </summary>
-    (string Name, CharacterId? Target) ChoosePointer()
+    (string Name, CharacterId? Target) ChoosePointer(bool hasSelection)
     {
-        if (player.SelectedIds().Count > 0) return PickWithSelection();
+        if (hasSelection) return PickWithSelection();
 
         // nothing selected: the pointer only, as the original sets it before it looks for orders to give
         if (player.QuickOrder(player.Mouse) is { } over0) return (over0.Pointer, over0.Target);

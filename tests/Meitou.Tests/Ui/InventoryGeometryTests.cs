@@ -31,6 +31,7 @@ public class InventoryGeometryTests
         var production = new ProductionSystem(db!, constants, BodyOptions.Default, new ItemFactory(db!, constants), null);
         using var session = new WorldSession(Vector3.Zero, (-100, -100, 100, 100), (_, _) => 0, systems: [production]);
         var world = session.World;
+        world.Player.Faction = 0;
         const string site = "furnace";
         world.Buildings.Add(new BuildSite { Id = site, Record = "3959-gamedata.base", Owner = world.Player.Faction, Complete = true, Materials = [] });
         world.RunTick();

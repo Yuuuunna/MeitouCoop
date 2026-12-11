@@ -327,8 +327,7 @@ public sealed partial class World
             {
                 InspectedRichness = _production?.RichnessOf(this, inspected),
                 InspectedLevelPower = _production?.LevelPowerOf(this, inspected),
-                InspectedTownMachine = _production?.TownMachineOf(this, inspected) is { } townMachine
-                    ? machines.FirstOrDefault(machine => machine.Site == townMachine.Site) : null,
+                InspectedTownMachine = InspectedTownMachineFor(inspected, machines),
                 InspectedOwnMachine = _production?.OwnTownMachineOf(this, inspected, state.Faction) is { } ownSite
                     && machines.FirstOrDefault(machine => machine.Site == ownSite) is { ControlRevision: not 0 } ? ownSite : null,
                 InspectedTurret = SystemOf<Meitou.Simulation.Combat.CombatSystem>()?.TurretPanelOf(this, inspected),
@@ -509,6 +508,26 @@ public sealed partial class World
         PortraitSerial = c.PortraitSerial,
         Ragdoll = c.Ragdoll,
     };
+
+    /// <summary>
+    /// The selected town machine's recipient-scoped view. A turret also shows public stats before it has a machine.
+    /// </summary>
+    MachineSnapshot? InspectedTownMachineFor(string site, IReadOnlyList<MachineSnapshot> machines)
+    {
+        if (_production?.TownMachineOf(this, site) is not { } inspected) return null;
+
+        var machine = machines.FirstOrDefault(m => m.Site == site);
+        if (inspected.Panel != MachinePanel.Turret) return machine;
+
+        return (machine ?? PublicMachine(inspected)) with
+        {
+            Panel = inspected.Panel,
+            Function = inspected.Function,
+            OutputValue = inspected.OutputValue,
+            Research = inspected.Research,
+            Efficiency = inspected.Efficiency,
+        };
+    }
 
     /// <summary>
     /// Work revisions identify visible machines. Storage items additionally require this recipient's shown window and current stock access;

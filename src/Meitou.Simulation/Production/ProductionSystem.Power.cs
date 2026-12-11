@@ -546,7 +546,14 @@ public sealed partial class ProductionSystem
     {
         if (key is null || LevelObject(world, key) is not { } found) return null;
 
-        var (grid, record, outdoors) = found;
+        return LevelPowerOf(world, key, found.Grid, found.Record, found.Outdoors);
+    }
+
+    /// <summary>
+    /// The power demand and grant for an already resolved level building or layout object.
+    /// </summary>
+    LevelPowerView? LevelPowerOf(World world, string key, int grid, string record, bool outdoors)
+    {
         if (Draw(world, record, outdoors) is not { } demand) return null;
         if (demand <= 0) return new LevelPowerView(key, 0, 0);
         if (grid == NoPowerTown) return new LevelPowerView(key, demand, 0);
@@ -555,18 +562,47 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
-    /// The selected town turret, generator, battery bank, research bench or crafting bench, projected from its canonical machine and inventory.
-    /// No separate temporary machine is created by a view request.
+    /// The selected town turret, generator, battery bank, research bench or crafting bench, projected from its canonical machine when present.
+    /// A turret that has yet to be used shows the state of its level placement.
     /// </summary>
     public MachineSnapshot? TownMachineOf(World world, string? key)
     {
-        if (key is null || world.Buildings.Find(key) is not { LevelMachine: true, Destroyed: false } site) return null;
+        if (key is null) return null;
+        if (world.Buildings.Find(key) is not { } site) return LevelTurretPanel(world, key);
+        if (site is not { LevelMachine: true, Destroyed: false }) return null;
         if (!world.Fixtures.CurrentTownMachine(site) || world.Machines.Find(key) is not { } machine) return null;
         if (!machine.Data.IsGenerator && !machine.Data.IsBattery && !machine.Data.IsResearch && !machine.Data.IsCrafting
             && machine.Data.Function != ObjectRanges.TurretFunction)
             return null;
 
         return MachineSnapshot.Of(machine, Items);
+    }
+
+    /// <summary>
+    /// An unused town turret's stats, from its level placement and power grant. Gun and ammunition state come from the combat snapshot.
+    /// </summary>
+    MachineSnapshot? LevelTurretPanel(World world, string key)
+    {
+        if (LevelBuilding(world, key) is not { } found || LevelDestroyed(world, found.Building)) return null;
+
+        var (town, building) = found;
+        if (Data(building.BuildingId) is not { Function: ObjectRanges.TurretFunction } data) return null;
+
+        var (on, health) = LevelSwitchState(world, town, building);
+        var power = LevelPowerOf(world, key, -town.Index - 1, data.Id, outdoors: true);
+        float share = power is { Demand: > 0 } draw ? draw.Granted / draw.Demand : 1;
+        var saved = world.Fixtures.Saved?.GetValueOrDefault(key);
+        return new MachineSnapshot(key, data.Id, [], null, null, null, 0, 0, data.MaxOperators)
+        {
+            Panel = MachinePanel.Turret,
+            Function = data.Function,
+            OutputValue = data.OutputValue,
+            Broken = saved?.Bools.GetValueOrDefault("broken") ?? building.LevelState?.GetBool("broken") ?? false,
+            Efficiency = new(0, data.PowerOperators, health, share, data.IsConsumer, data.OutputRate, 1),
+            Power = power is { } p
+                ? new PowerView(PowerKind.Consumer, p.Demand, p.Granted, 0, 0, 0, true, on, LevelGetsBattery(world, town, building))
+                : null,
+        };
     }
 
     /// <summary>
@@ -599,7 +635,7 @@ public sealed partial class ProductionSystem
     (int Grid, string Record, bool Outdoors)? LevelObject(World world, string key)
     {
         if (LevelBuilding(world, key) is { } found)
-            return LevelDestroyed(world, found.Building) ? null : (-(found.Town + 1), found.Building.BuildingId, true);
+            return LevelDestroyed(world, found.Building) ? null : (-(found.Town.Index + 1), found.Building.BuildingId, true);
 
         if (world.SystemOf<PopulationSystem>()?.Data.Townless.FirstOrDefault(b => b.Key == key) is { Destroyed: false } townless)
             return (TownlessGrid(world, townless), townless.RecordId, true);
@@ -607,7 +643,7 @@ public sealed partial class ProductionSystem
         if (key.IndexOfAny(['/', '@']) is not (> 0 and var end)) return null;
         if (LevelBuilding(world, key[..end]) is not { } house || LevelDestroyed(world, house.Building)) return null;
 
-        int grid = -(house.Town + 1);
+        int grid = -(house.Town.Index + 1);
         if (key[end] == '@') return LevelSpot(world, key, house.Building) is { } spot ? (grid, spot.Record, spot.Outdoors) : null;
 
         var item = house.Building.LayoutBuildings.FirstOrDefault(i => i.Id == key);
@@ -657,9 +693,9 @@ public sealed partial class ProductionSystem
             ? site.Destroyed : world.Fixtures.IsDestroyed(building);
 
     /// <summary>
-    /// The level building of <paramref name="key"/> with its town's index; null when no town holds one.
+    /// The level building of <paramref name="key"/> with its town; null when no town holds one.
     /// </summary>
-    (int Town, TownBuilding Building)? LevelBuilding(World world, string key)
+    (TownSite Town, TownBuilding Building)? LevelBuilding(World world, string key)
     {
         if (world.SystemOf<PopulationSystem>()?.Data is not { } data) return null;
 
@@ -673,7 +709,7 @@ public sealed partial class ProductionSystem
         }
 
         if (!known.ByKey.TryGetValue(key, out var town) || town.Buildings.FirstOrDefault(b => b.Key == key) is not { } building) return null;
-        return (town.Index, building);
+        return (town, building);
     }
 
     /// <summary>
@@ -755,12 +791,12 @@ public sealed partial class ProductionSystem
     /// A level generator's switched construction fraction. Fresh/reset zones complete and switch on NPC buildings; player ownership bypasses
     /// that reset guard. Otherwise the save's whole state replaces the level state (FUN_1402a1750, FUN_140552b70; "NPC generator state").
     /// </summary>
-    float NpcGeneratorHealth(World world, TownSite town, TownBuilding b) => Switched(NpcGeneratorState(world, town, b));
+    float NpcGeneratorHealth(World world, TownSite town, TownBuilding b) => Switched(LevelSwitchState(world, town, b));
 
     /// <summary>
-    /// A level generator's switch and construction fraction, as <see cref="NpcGeneratorHealth"/> reads them.
+    /// The power switch and construction fraction of a level building.
     /// </summary>
-    (bool On, float Fraction) NpcGeneratorState(World world, TownSite town, TownBuilding b)
+    (bool On, float Fraction) LevelSwitchState(World world, TownSite town, TownBuilding b)
     {
         var saved = world.Fixtures.Saved?.GetValueOrDefault(b.Key);
         if (!world.SavedZones.Contains(b.Zone) && !PlayerGeneratorOwner(world, town, b, saved)) return (true, 1);
