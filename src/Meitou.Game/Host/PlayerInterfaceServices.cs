@@ -325,7 +325,7 @@ sealed class PlayerInterfaceServices(GameHost host)
     void ConnectWorldMap(PlayerInterface ui)
     {
         ui.WorldMap.MapTowns = () => host.PopData?.Sites ?? [];
-        ui.WorldMap.MapFactionOf = MapFactionOf;
+        ui.WorldMap.MapFactionOf = id => MapFactionOf(ui, id);
         ui.WorldMap.MapFactionId = faction => host.Session.DescribeFaction(faction)?.RecordId;
         ui.WorldMap.MapItemTowns = record =>
         {
@@ -339,16 +339,18 @@ sealed class PlayerInterfaceServices(GameHost host)
     }
 
     /// <summary>
-    /// A town's faction on the map, with the player's standing towards it.
+    /// A town's faction on the map, with the session's standing and the display name resolved by record ID.
     /// </summary>
-    MapFaction? MapFactionOf(string? id)
+    MapFaction? MapFactionOf(PlayerInterface ui, string? id)
     {
         if (id is null || host.Session.DescribeFaction(id) is not { } faction) return null;
+
         var relation = host.Session.StandingTowards(faction.Faction);
         var standing = faction.Faction == host.Session.ActiveFaction ? MapStanding.Player
             : relation?.Ally == true ? MapStanding.Ally
             : relation?.Relation < -30 ? MapStanding.Enemy : MapStanding.Neutral;
-        return new MapFaction(host.PopData?.ShownFactionName(faction.Faction, faction.Name) ?? faction.Name, relation?.Relation ?? 0, standing, faction.NotReal);
+
+        return new MapFaction(ui.ShownName("faction", id, faction.Name), relation?.Relation ?? 0, standing, faction.NotReal);
     }
 
     /// <summary>
