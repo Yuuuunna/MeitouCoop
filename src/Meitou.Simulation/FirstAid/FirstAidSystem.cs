@@ -133,10 +133,7 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
                     if (!table.TryResolveNext(order.Patient, out int patient) || table.Cold(patient) is not { Medical: { Dead: false } } patientCold)
                         break;
 
-                    var row = order.Robot || patientCold.Race is { IsRobot: true }
-                            || AidNeed(patientCold, false) <= MedicalState.AidNeedFloor && AidNeed(patientCold, true) > MedicalState.AidNeedFloor
-                        ? TaskType.FirstAidRobot
-                        : TaskType.FirstAidOrder;
+                    var row = TreatmentOrder(patientCold, order.Robot);
                     foreach (var id in world.CommandCharacters(order, order.Medics))
                     {
                         if (table.TryResolveNext(id, out int slot) && AdmittedPatient(world, command, slot, patient))
@@ -169,6 +166,13 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
             }
         }
     }
+
+    /// <summary>
+    /// Selects the native treatment task from the patient's injuries, or honors an explicit repair order.
+    /// </summary>
+    public TaskType TreatmentOrder(CharacterCold patient, bool robot = false) => robot || patient.Race is { IsRobot: true }
+        || AidNeed(patient, false) <= MedicalState.AidNeedFloor && AidNeed(patient, true) > MedicalState.AidNeedFloor
+        ? TaskType.FirstAidRobot : TaskType.FirstAidOrder;
 
     /// <summary>
     /// The Medic button (<c>FUN_1407fac20</c>, <b>Verified</b>; docs/game/ui-input.md): Medic 58 for the characters, and Robotics 57 too when the
