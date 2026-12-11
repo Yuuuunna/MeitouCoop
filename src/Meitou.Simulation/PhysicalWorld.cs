@@ -368,7 +368,7 @@ public sealed class PhysicalWorld
         if (Cold(player) is not { IsPlayer: true } actor || Cold(npc) is not { IsPlayer: false } partner)
             return new(PhysicalExchangeFailure.Unavailable);
 
-        return PhysicalExchange.Run(_world, Factory, issuer, player, actor, npc, partner, terms, commit);
+        return PhysicalExchange.Run(_world, issuer, player, actor, npc, partner, terms, commit, () => RefreshEquipment(npc, true));
     }
 
     /// <summary>

@@ -823,7 +823,7 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     /// A building shop's stock containers that are registered, in its order; <paramref name="all"/> false when some are not (their zone not loaded).
     /// A squad shop's goods are its one box.
     /// </summary>
-    List<StockBox> BoxesOf(World world, Shop shop, out bool all)
+    internal List<StockBox> BoxesOf(World world, Shop shop, out bool all)
     {
         all = true;
         if (shop.Building is null) return [new StockBox(shop.Stock)];

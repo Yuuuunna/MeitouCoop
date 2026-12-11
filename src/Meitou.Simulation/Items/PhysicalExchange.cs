@@ -1,4 +1,5 @@
 using Meitou.Simulation.Dialogue;
+using Meitou.Simulation.Factions;
 using Meitou.Simulation.Player;
 using Meitou.Simulation.Trading;
 
@@ -26,23 +27,49 @@ public readonly record struct PhysicalExchangeResult(PhysicalExchangeFailure Fai
 internal static class PhysicalExchange
 {
     /// <summary>
-    /// A participant's live bag, trial bag and the native state from which payment is sourced.
+    /// A source grid and its trial, with pairs in the original token order.
     /// </summary>
-    sealed record Side(CharacterCold Body, Inventory Live, Inventory Trial, PhysicalPayments.Purse Account, PhysicalPayments.Purse Purse);
+    sealed record Grid(Inventory Live, Inventory Trial, StockBox? Box = null)
+    {
+        /// <summary>
+        /// Whether the grid is a participant's personal inventory.
+        /// </summary>
+        public bool IsPersonal => Box is null;
+
+        /// <summary>
+        /// Whether the trial moved any goods into or out of the grid.
+        /// </summary>
+        public bool Changed;
+
+        /// <summary>
+        /// Live items paired with their trial copies before any moves.
+        /// </summary>
+        public readonly (ItemInstance Live, ItemInstance Trial)[] Items = Live.All().Zip(Trial.All()).ToArray();
+
+        /// <summary>
+        /// Places as much of the stack as fits, keeping partial placements in the trial.
+        /// </summary>
+        public bool Place(ItemInstance item, bool mainClosed)
+        {
+            int count = item.Quantity;
+            bool placed = IsPersonal ? Trial.Add(item, mainClosed) : Trial.AddTo("main", item);
+            Changed |= placed || item.Quantity != count;
+            return placed;
+        }
+    }
 
     /// <summary>
     /// Plans both sides of the exchange on one serial world boundary, and optionally commits the result.
     /// </summary>
-    internal static PhysicalExchangeResult Run(World world, ItemFactory? factory, PlayerId issuer, CharacterId player, CharacterCold actor,
-        CharacterId npc, CharacterCold partner, PhysicalExchangeTerms terms, bool commit)
+    internal static PhysicalExchangeResult Run(World world, PlayerId issuer, CharacterId player, CharacterCold actor,
+        CharacterId npc, CharacterCold partner, PhysicalExchangeTerms terms, bool commit, Action refreshNpc)
     {
+        if (actor.Inventory is not { } a || partner.Inventory is not { } b || ReferenceEquals(a, b))
+            return new(PhysicalExchangeFailure.Unavailable);
+        if (actor.InCombat || partner.InCombat) return new(PhysicalExchangeFailure.Unavailable);
         if (!DialogueSystem.Awake(world.Characters, player.Slot) || !DialogueSystem.Talkable(world.Characters, npc.Slot) ||
-            !DialogueSystem.InTalkRange(world, player.Slot, npc.Slot) || actor.InCombat || partner.InCombat ||
-            actor.Inventory is not { } a || partner.Inventory is not { } b || ReferenceEquals(a, b)) return new(PhysicalExchangeFailure.Unavailable);
-
-        if (!world.Players.RequiresExplicitControl && actor.Faction != world.Player.Faction) return new(PhysicalExchangeFailure.Permission);
-        if (world.Players.RequiresExplicitControl && (!world.Players.CanControl(issuer, player) || terms.Cats > 0 &&
-            world.Players.Find(issuer)?.HasPermission(actor.Faction, FactionPermission.SpendFunds) != true))
+            !DialogueSystem.InTalkRange(world, player.Slot, npc.Slot)) return new(PhysicalExchangeFailure.Unavailable);
+        if (!Permitted(world, issuer, player, actor.Faction, terms.Cats))
             return new(PhysicalExchangeFailure.Permission);
 
         Action? recruit = null;
@@ -52,90 +79,154 @@ internal static class PhysicalExchange
             if (recruit is null) return new(PhysicalExchangeFailure.Roster);
         }
 
-        var first = PrepareSide(world, actor, a);
-        var second = PrepareSide(world, partner, b);
-        var originals = Track(first).Concat(Track(second)).ToDictionary(pair => pair.Trial, pair => pair.Live);
-        var give = Withdraw(world, first, terms.Give, terms.PlayerRevision);
-        var receive = Withdraw(world, second, terms.Receive, terms.NpcRevision);
+        var shop = TradeSystem.ShopOf(world, partner);
+        var trade = world.SystemOf<TradeSystem>();
+        Grid first = new(a, a.Copy()), second = new(b, b.Copy());
+        var stock = StockGrids(world, trade, shop);
+        var give = Withdraw(world, [first], terms.Give, terms.PlayerRevision, npc: false, out _);
+        var receive = Withdraw(world, [second, .. stock], terms.Receive, terms.NpcRevision, npc: true, out bool npcWornChanged);
         if (give is null || receive is null) return new(PhysicalExchangeFailure.StaleGoods);
-        if (!Pay(factory, terms.Cats, first, second)) return new(PhysicalExchangeFailure.Payment);
-        if (Place(first, receive) is { } yourItem) return new(PhysicalExchangeFailure.PlayerSpace, yourItem);
-        if (Place(second, give) is { } theirItem) return new(PhysicalExchangeFailure.NpcSpace, theirItem);
+
+        var playerFunds = world.Factions.Find(actor.Faction);
+        var npcSquad = world.Squads.Find(partner.SquadId);
+        if (!CanPay(playerFunds, npcSquad, terms.Cats)) return new(PhysicalExchangeFailure.Payment);
+        if (Place(first, actor, receive, []) is { } yourItem) return new(PhysicalExchangeFailure.PlayerSpace, yourItem);
+        if (Place(second, partner, give, stock) is { } theirItem) return new(PhysicalExchangeFailure.NpcSpace, theirItem);
         if (!commit) return default;
 
-        Apply(first.Live, first.Trial, originals);
-        Apply(second.Live, second.Trial, originals);
-        if (first.Account.Account is { } account && first.Purse.Account is { } trial) account.Money = trial.Money;
+        CommitGrids(world, [first, second, .. stock]);
+        if (terms.Cats != 0)
+        {
+            playerFunds!.Money -= terms.Cats;
+            npcSquad!.Money += terms.Cats;
+        }
+        if (npcWornChanged) refreshNpc();
+        if (shop is not null) trade?.SettleView(world, shop);
         recruit?.Invoke();
-        world.InventoryRevision(first.Live);
-        world.InventoryRevision(second.Live);
         return default;
     }
 
     /// <summary>
-    /// Copies one side's inventory and wallet without changing their live records.
+    /// Checks control of the player and permission to spend faction funds.
     /// </summary>
-    static Side PrepareSide(World world, CharacterCold body, Inventory grid)
-    {
-        var trial = grid.Copy();
-        return new(body, grid, trial, PhysicalPayments.Purse.Of(world, body), PhysicalPayments.Purse.Of(world, body, trial, preview: true));
-    }
+    static bool Permitted(World world, PlayerId issuer, CharacterId player, int faction, int cats) => world.Players.RequiresExplicitControl
+        ? world.Players.CanControl(issuer, player) && (cats <= 0 || world.Players.Find(issuer)?.HasPermission(faction, FactionPermission.SpendFunds) == true)
+        : faction == world.Player.Faction;
 
     /// <summary>
-    /// Resolves each copied stack to its original while the trial still has source order.
+    /// Copies the squad stock or the loaded building stock grids in container order.
     /// </summary>
-    static IEnumerable<(ItemInstance Live, ItemInstance Trial)> Track(Side side) => side.Live.All().Zip(side.Trial.All());
+    static Grid[] StockGrids(World world, TradeSystem? trade, Shop? shop)
+    {
+        if (shop is null) return [];
+
+        var boxes = trade?.BoxesOf(world, shop, out _) ?? (shop.Building is null
+            ? [new StockBox(shop.Stock)]
+            : [.. shop.Containers.Select(id => world.Fixtures.Find(id)?.Contents).OfType<Inventory>().Select(grid => new StockBox(grid))]);
+        return [.. boxes.DistinctBy(box => box.Grid).Select(box => new Grid(box.Grid, box.Grid.Copy(), box))];
+    }
 
     /// <summary>
     /// Removes the outgoing stacks from the trial, preserving the order used by all submitted tokens.
     /// </summary>
-    static ItemInstance[]? Withdraw(World world, Side side, IReadOnlyList<PlayerTradeItemOffer> terms, ulong revision)
+    static ItemInstance[]? Withdraw(World world, Grid[] pool, IReadOnlyList<PlayerTradeItemOffer> terms, ulong revision, bool npc, out bool worn)
     {
+        worn = false;
         if (terms.Count == 0) return [];
-        if (terms.Count > 16 || revision == 0 || world.InventoryRevision(side.Live) != revision) return null;
+        if (terms.Count > 16) return null;
 
-        var live = side.Live.All().ToArray();
-        var trial = side.Trial.All().ToArray();
-        var seen = new HashSet<int>();
+        var seen = new HashSet<ItemInstance>();
         var withdrawn = new ItemInstance[terms.Count];
         for (int index = 0; index < terms.Count; index++)
         {
             var row = terms[index];
-            if (row.Item is not { Index: >= 0 } token || token.Index >= live.Length || !seen.Add(token.Index)) return null;
-            var item = live[token.Index];
-            if (!HeldItems.Matches(item, token) || !Movable(side.Live, item, row.Count)) return null;
+            if (row.Item is not { } token || Resolve(world, pool, token, revision, npc) is not { } slot || !seen.Add(slot.Live)) return null;
+            var (grid, item, copy) = slot;
+            if (!HeldItems.Matches(item, token) || !Movable(grid, item, row.Count, npc)) return null;
 
-            var copy = trial[token.Index];
-            if (copy.Quantity == row.Count) side.Trial.Remove(copy);
+            if (copy.Quantity == row.Count) grid.Trial.Remove(copy);
             withdrawn[index] = HeldItems.Part(copy, row.Count);
             withdrawn[index].Buyback = null;
+            grid.Changed = true;
+            worn |= npc && grid.IsPersonal && InventoryCommands.IsEquipmentSection(item.Section);
         }
         return withdrawn;
     }
 
     /// <summary>
-    /// Permits only native loose inventory items, not worn or locked gear or pieces of a filled container.
+    /// Resolves an NPC reference across all grids, or uses the personal grid's indexed token and revision.
     /// </summary>
-    static bool Movable(Inventory grid, ItemInstance item, int count) => count > 0 && count <= item.Quantity && !item.Death &&
-        item.Lock is null && item.Width > 0 && item.Height > 0 && (count == item.Quantity || item.Contents is null) &&
-        (item.Section == "main" && grid.Items.Contains(item) || item.Section == "backpack_content" && grid.Backpack?.Contents?.Items.Contains(item) == true);
+    static (Grid Grid, ItemInstance Live, ItemInstance Trial)? Resolve(World world, Grid[] pool, InventoryItemToken token, ulong revision, bool npc)
+    {
+        if (npc && token.ReferenceStamp != 0)
+        {
+            foreach (var slot in pool.SelectMany(grid => grid.Items, (grid, pair) => (grid, pair.Live, pair.Trial)))
+                if (world.MatchesReference(slot.Live, token.ReferenceStamp)) return slot;
+            return null;
+        }
+
+        var personal = pool[0];
+        if (revision == 0 || (uint)token.Index >= (uint)personal.Items.Length || world.InventoryRevision(personal.Live) != revision) return null;
+
+        var (live, trial) = personal.Items[token.Index];
+        return (personal, live, trial);
+    }
 
     /// <summary>
-    /// Places the native money, including change, after outgoing goods have vacated their cells.
+    /// Checks stack eligibility and the sections each side can offer.
     /// </summary>
-    static bool Pay(ItemFactory? factory, int cats, Side player, Side npc) => cats switch
+    static bool Movable(Grid grid, ItemInstance item, int count, bool npc)
     {
-        0 => true,
-        > 0 => PhysicalPayments.Transfer(factory, player.Purse, npc.Purse, cats),
-        int.MinValue => false,
-        _ => PhysicalPayments.Transfer(factory, npc.Purse, player.Purse, -cats)
-    };
+        if (count <= 0 || count > item.Quantity || count != item.Quantity && item.Contents is not null) return false;
+        if (item.Death || item.Lock is not null || item is not { Width: > 0, Height: > 0 }) return false;
+        if (npc && item is { LockedOn: true } or { Contents.Items.Count: > 0 }) return false;
+        if (item.Section == "main") return grid.Live.Items.Contains(item);
+        if (!grid.IsPersonal) return false;
+        if (item.Section == "backpack_content") return grid.Live.Backpack?.Contents?.Items.Contains(item) == true;
+
+        return npc && !InventoryCommands.IsLimbSection(item.Section) && InventoryCommands.IsEquipmentSection(item.Section) &&
+            grid.Live.Items.Contains(item);
+    }
+
+    /// <summary>
+    /// Checks that the payer has sufficient funds and the recipient's balance can hold the transfer.
+    /// </summary>
+    static bool CanPay(FactionState? player, Squad? npc, int cats)
+    {
+        if (cats == 0) return true;
+        if (player is null || npc is null) return false;
+
+        var (from, to, amount) = cats > 0 ? (player.Money, npc.Money, (long)cats) : (npc.Money, player.Money, -(long)cats);
+        return from >= amount && to >= 0 && to <= long.MaxValue - amount;
+    }
 
     /// <summary>
     /// Plans each incoming stack with native grid and stacking rules, reporting the first item that cannot fit.
     /// </summary>
-    static string? Place(Side receiver, ItemInstance[] incoming) =>
-        incoming.FirstOrDefault(item => !receiver.Trial.Add(item, InventoryCommands.MainClosed(receiver.Body)))?.Name;
+    static string? Place(Grid personal, CharacterCold body, ItemInstance[] incoming, Grid[] stock)
+    {
+        bool mainClosed = InventoryCommands.MainClosed(body);
+        foreach (var item in incoming)
+        {
+            var targets = stock.OrderBy(grid => grid.Box?.Data?.TakesByHand(item.Record, item.Type) == false).Append(personal);
+            if (!targets.Any(grid => grid.Place(item, mainClosed))) return item.Name;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Restores the original identities in each changed grid and records its committed revision.
+    /// </summary>
+    static void CommitGrids(World world, Grid[] grids)
+    {
+        var originals = grids.SelectMany(grid => grid.Items).ToDictionary(pair => pair.Trial, pair => pair.Live);
+        foreach (var grid in grids)
+        {
+            if (!grid.Changed) continue;
+            Apply(grid.Live, grid.Trial, originals);
+            world.InventoryRevision(grid.Live);
+        }
+    }
 
     /// <summary>
     /// Applies just the planned layout, quantities and charged stack state. Unchanged native item objects and bag objects retain identity.

@@ -2,12 +2,15 @@ using Meitou.Data.Fcs;
 using Meitou.Data.Save;
 using Meitou.Data.World;
 using Meitou.Simulation;
+using Meitou.Simulation.Bodies;
 using Meitou.Simulation.Items;
 using Meitou.Simulation.Factions;
 using Meitou.Simulation.Construction;
+using Meitou.Simulation.Locks;
 using Meitou.Simulation.Player;
 using Meitou.Simulation.Population;
 using Meitou.Simulation.Saving;
+using Meitou.Simulation.Trading;
 using Meitou.Tests.Combat;
 using static Meitou.Tests.Gameplay.EconomyTests;
 using SimWorld = Meitou.Simulation.World;
@@ -232,6 +235,209 @@ public class PhysicalWorldTests
         buyer = Spawn(world, data.PlayerFaction, 1);
         world.RunTick();
     }
+
+    [Fact]
+    public void Exchange_uses_building_stock_rules_then_any_box_then_the_personal_bag_and_refreshes_the_live_view()
+    {
+        var data = TradeTests.Data(
+            Rec("weapons-box", FcsRecordType.Building, r =>
+            {
+                r.Bools["has inventory"] = true;
+                r.Ints["itemtype limit"] = (int)FcsRecordType.Weapon;
+            }),
+            Rec("cloth-box", FcsRecordType.Building, r =>
+            {
+                r.Bools["has inventory"] = true;
+                r.References["functionality"] = [new("storage-fn", 0, 0, 0)];
+                r.References["limit inventory"] = [new("cloth-t", 0, 0, 0)];
+            }),
+            Rec("storage-fn", FcsRecordType.BuildingFunctionality, r => r.Ints["function"] = TownBuildings.ResourceStorageFunction));
+        var home = new TownBuilding("shop", "shop", "Shop", default, 0, true, false, [])
+        {
+            Fixtures =
+            [
+                new("weapons", "weapons-box", false, default, 0) { Function = TownBuildings.ShopFunction, StorageWidth = 1, StorageHeight = 1 },
+                new("cloth", "cloth-box", false, default, 0) { Function = TownBuildings.ShopFunction, StorageWidth = 2, StorageHeight = 1 },
+            ],
+        };
+        var trade = new TradeSystem(data);
+        using var world = ExchangeScene(data, (w, player, npc, squad) =>
+        {
+            var shop = squad.Shop = Shop.ForBuilding(home, new(0, squad.Faction))!;
+            var boxes = trade.BoxesOf(w, shop, out bool loaded);
+            Assert.True(loaded);
+            var weapons = boxes[0].Grid;
+            var cloth = boxes[1].Grid;
+            var stock = data.Items.Create("cloth-t", 6)!;
+            Assert.True(cloth.Add(stock));
+
+            var bag = new Inventory();
+            var personal = w.Characters.Cold(npc.Slot)!.Inventory = new Inventory(1, 1);
+            Assert.True(personal.Add(new ItemInstance { Record = "blocker" }));
+            personal.Items.Add(new ItemInstance { Record = "bag", Section = "backpack_attach", Contents = bag });
+
+            var goods = w.Characters.Cold(player.Slot)!.Inventory!;
+            var matching = data.Items.Create("cloth-t")!;
+            matching.ModTag = "sale";
+            var unmatched = data.Items.Create("junk-t")!;
+            var overflow = data.Items.Create("ration-t")!;
+            foreach (var item in new[] { matching, unmatched, overflow }) Assert.True(goods.Add(item));
+            Assert.True(w.Physical.OpenLocalTrade(player, npc));
+            Assert.True(shop.View.Live);
+            Assert.Equal(6, Assert.Single(shop.Stock.Items).Quantity);
+            ulong stockRevision = w.InventoryRevision(cloth);
+
+            var terms = new PhysicalExchangeTerms([Offer(matching, 0), Offer(unmatched, 1), Offer(overflow, 2)],
+                [Offer(stock, -1, 2, w.Physical.ItemReference(stock))], w.InventoryRevision(goods), 0, 17);
+            Assert.Equal(PhysicalExchangeFailure.None, w.Physical.Exchange(PlayerId.Local, player, npc, terms, commit: true).Failure);
+
+            Assert.Equal(("cloth-t", 2), (Assert.Single(goods.Items).Record, goods.Items[0].Quantity));
+            Assert.Same(stock, cloth.Items[0]);
+            Assert.Equal(4, stock.Quantity);
+            Assert.Same(matching, cloth.Items[1]);
+            Assert.Same(unmatched, Assert.Single(weapons.Items));
+            Assert.Same(overflow, Assert.Single(bag.Items));
+            Assert.NotEqual(stockRevision, w.InventoryRevision(cloth));
+            Assert.Equal((83L, 57L), (w.Player.Money, squad.Money));
+            Assert.True(shop.View.Live);
+            Assert.Equal(5, shop.Stock.Items.Where(i => i.Record == "cloth-t").Sum(i => i.Quantity));
+            Assert.Contains(shop.Stock.Items, i => i.Record == "junk-t");
+            Assert.DoesNotContain(shop.Stock.Items, i => i.Record == "ration-t");
+        });
+        world.AddSystem(trade);
+        world.Fixtures.RegisterSite(world, data, 0);
+        world.Fixtures.RegisterAdded(world, data, 0, home);
+        world.RunTick();
+    }
+
+    [Fact]
+    public void Exchange_buys_and_sells_squad_stock_and_pays_from_the_squad_wallet()
+    {
+        var data = TradeTests.Data();
+        using var world = ExchangeScene(data, (w, player, npc, squad) =>
+        {
+            var shop = squad.Shop = new Shop { Terms = new(0, squad.Faction) };
+            var goods = w.Characters.Cold(player.Slot)!.Inventory!;
+            var sale = data.Items.Create("junk-t")!;
+            var purchase = data.Items.Create("cloth-t")!;
+            Assert.True(goods.Add(sale));
+            Assert.True(shop.Stock.Add(purchase));
+            var buy = Offer(purchase, 0, stamp: w.Physical.ItemReference(purchase));
+            var terms = new PhysicalExchangeTerms([Offer(sale, 0)], [buy], w.InventoryRevision(goods), 0, -25);
+
+            Assert.Equal(PhysicalExchangeFailure.StaleGoods, w.Physical.Exchange(PlayerId.Local, player, npc,
+                terms with { Receive = [buy, buy] }, commit: true).Failure);
+            Assert.Equal(PhysicalExchangeFailure.None, w.Physical.Exchange(PlayerId.Local, player, npc, terms, commit: false).Failure);
+            Assert.Same(sale, Assert.Single(goods.Items));
+            Assert.Same(purchase, Assert.Single(shop.Stock.Items));
+            Assert.Equal((100L, 40L), (w.Player.Money, squad.Money));
+
+            Assert.Equal(PhysicalExchangeFailure.None, w.Physical.Exchange(PlayerId.Local, player, npc, terms, commit: true).Failure);
+            Assert.Same(purchase, Assert.Single(goods.Items));
+            Assert.Same(sale, Assert.Single(shop.Stock.Items));
+            Assert.Empty(w.Characters.Cold(npc.Slot)!.Inventory!.Items);
+            Assert.Equal((125L, 15L), (w.Player.Money, squad.Money));
+        });
+        world.RunTick();
+    }
+
+    [Fact]
+    public void Exchange_removes_a_worn_weapon_and_refreshes_equipment_but_refuses_protected_gear()
+    {
+        var data = TradeTests.Data();
+        using var world = ExchangeScene(data, (w, player, npc, _) =>
+        {
+            var wearer = w.Characters.Cold(npc.Slot)!;
+            var gear = wearer.Inventory!;
+            var weapon = data.Items.Create("katana-t")!;
+            weapon.Section = "hip";
+            var locked = new ItemInstance { Record = "shackles", Section = "boots", Lock = new LockState { Locked = true, Level = 10 } };
+            var bag = new ItemInstance { Record = "bag", Section = "backpack_attach", Contents = new Inventory() };
+            Assert.True(bag.Contents.AddTo("backpack_content", data.Items.Create("ration-t")!));
+            var limb = new ItemInstance { Record = "prosthetic", Section = "left_arm_replace" };
+            gear.Items.AddRange([weapon, locked, bag, limb]);
+            new CharacterAssembly(data).RefreshEquipment(wearer);
+            Assert.NotNull(wearer.Fighter!.HipWeapon);
+            Assert.True(locked.LockedOn);
+
+            foreach (var item in new[] { locked, bag, limb })
+            {
+                var rejected = new PhysicalExchangeTerms([], [Offer(item, -1, stamp: w.Physical.ItemReference(item))], 0, 0, 0);
+                Assert.Equal(PhysicalExchangeFailure.StaleGoods, w.Physical.Exchange(PlayerId.Local, player, npc, rejected, commit: true).Failure);
+            }
+            var terms = new PhysicalExchangeTerms([], [Offer(weapon, -1, stamp: w.Physical.ItemReference(weapon))], 0, 0, 0);
+            Assert.Equal(PhysicalExchangeFailure.None, w.Physical.Exchange(PlayerId.Local, player, npc, terms, commit: true).Failure);
+            Assert.Equal([locked, bag, limb], gear.Items);
+            Assert.Null(wearer.Fighter!.HipWeapon);
+            Assert.Same(weapon, Assert.Single(w.Characters.Cold(player.Slot)!.Inventory!.Items));
+            Assert.Equal("main", weapon.Section);
+        });
+        world.RunTick();
+    }
+
+    [Fact]
+    public void Exchange_swaps_full_grids_without_coin_cells_and_rolls_back_insufficient_squad_funds()
+    {
+        var data = TradeTests.Data();
+        using var world = ExchangeScene(data, (w, player, npc, squad) =>
+        {
+            var goods = w.Characters.Cold(player.Slot)!.Inventory!;
+            var other = w.Characters.Cold(npc.Slot)!.Inventory!;
+            var sale = data.Items.Create("junk-t")!;
+            var purchase = data.Items.Create("ration-t")!;
+            Assert.True(goods.Add(sale));
+            Assert.True(other.Add(purchase));
+            foreach (var grid in new[] { goods, other })
+                for (int i = 1; i < 80; i++) Assert.True(grid.Add(new ItemInstance { Record = "filler" }));
+
+            var terms = new PhysicalExchangeTerms([Offer(sale, 0)], [Offer(purchase, 0)], w.InventoryRevision(goods), w.InventoryRevision(other), -41);
+            Assert.Equal(PhysicalExchangeFailure.StaleGoods, w.Physical.Exchange(PlayerId.Local, player, npc,
+                terms with { NpcRevision = 0 }, commit: true).Failure);
+            Assert.Equal(PhysicalExchangeFailure.Payment, w.Physical.Exchange(PlayerId.Local, player, npc, terms, commit: true).Failure);
+            Assert.Equal((terms.PlayerRevision, terms.NpcRevision), (w.InventoryRevision(goods), w.InventoryRevision(other)));
+            Assert.Same(sale, goods.Items[0]);
+            Assert.Same(purchase, other.Items[0]);
+            Assert.Equal((100L, 40L), (w.Player.Money, squad.Money));
+
+            Assert.Equal(PhysicalExchangeFailure.None, w.Physical.Exchange(PlayerId.Local, player, npc, terms with { Cats = -40 }, commit: true).Failure);
+            Assert.Equal((80, 80), (goods.Items.Count, other.Items.Count));
+            Assert.Same(purchase, goods.Items[^1]);
+            Assert.Same(sale, other.Items[^1]);
+            Assert.DoesNotContain(goods.Items.Concat(other.Items), i => i.Record == "cats-t");
+            Assert.Equal((140L, 0L), (w.Player.Money, squad.Money));
+        });
+        world.RunTick();
+    }
+
+    /// <summary>
+    /// Creates nearby exchange parties with normal inventory grids and funded faction and squad accounts.
+    /// </summary>
+    static SimWorld ExchangeScene(PopulationData data, Action<SimWorld, CharacterId, CharacterId, Squad> exchange)
+    {
+        int faction = data.FactionIndex("f-t");
+        CharacterId player = default, npc = default;
+        var squad = new Squad { Id = 1, TemplateId = "exchange-npc", Faction = faction, Town = 0, Money = 40 };
+        var world = Scene(data, 1, w => exchange(w, player, npc, squad));
+        world.Player.Faction = data.PlayerFaction;
+        world.Player.Money = 100;
+        world.Squads.Add(squad);
+        player = Spawn(world, data.PlayerFaction, Inventory.MainWidth, player: true);
+        npc = Spawn(world, faction, Inventory.MainWidth);
+        world.Characters.Cold(player.Slot)!.Inventory = new Inventory();
+        var partner = world.Characters.Cold(npc.Slot)!;
+        partner.Inventory = new Inventory();
+        partner.SquadId = squad.Id;
+        squad.Members.Add(npc);
+        squad.Leader = npc;
+        return world;
+    }
+
+    /// <summary>
+    /// Offers the current stack state by position or by an issued reference stamp.
+    /// </summary>
+    static PlayerTradeItemOffer Offer(ItemInstance item, int index, int count = 1, ulong stamp = 0) =>
+        new(new InventoryItemToken(index, item.Record, item.Section, item.X, item.Y, item.Quantity, item.Quality)
+            { ModTag = item.ModTag, ReferenceStamp = stamp }, count);
 
     [Fact]
     public void Encounter_wounds_reach_the_native_limb_and_are_independent_of_worker_count()
