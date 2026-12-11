@@ -7,6 +7,7 @@ using Meitou.Simulation.Items;
 using Meitou.Simulation.Locks;
 using Meitou.Simulation.Player;
 using Meitou.Simulation.Population;
+using Meitou.Simulation.Production;
 using Meitou.Simulation.Trading;
 
 namespace Meitou.Simulation;
@@ -186,6 +187,12 @@ public sealed class PhysicalWorld
         RefreshEquipment(from, worn);
         return true;
     }
+
+    /// <summary>
+    /// Uses native container take and put rules for an admitted fixture in the serial simulation.
+    /// </summary>
+    public ContainerTransferResult TransferContainer(CharacterId actor, Fixture container, string record, int count, bool take, PlayerId? issuer) =>
+        ProductionSystem.TransferContainer(_world, actor, container, record, count, take, issuer);
 
     /// <summary>
     /// Removes the specified units. A nonempty bag must be unloaded before being consumed.

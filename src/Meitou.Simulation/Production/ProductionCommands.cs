@@ -25,6 +25,11 @@ using Meitou.Simulation.Items;
 
 namespace Meitou.Simulation.Production;
 
+/// <summary>
+/// The actual units moved through a container, or a refusal from the simulation.
+/// </summary>
+public readonly record struct ContainerTransferResult(int Units, string? Error = null);
+
 /// <summary>Sends characters (the selection when empty) to work a complete player building: operate a well, harvest a farm, research at a bench.</summary>
 public sealed record OperateOrder(IReadOnlyList<CharacterId> Characters, string Site) : SiteWorkCommand;
 

@@ -2452,21 +2452,32 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     void PutInContainer(World world, Locks.Fixture container, CharacterCold cold, PutInMachine put)
     {
         var root = cold.Inventory!;
-        var storage = container.Contents!;
         var item = root.All().ElementAtOrDefault(put.Item.Index);
         var token = put.Item;
-        if (item is null || item.Record != token.Record || item.Section != token.Section || item.X != token.X || item.Y != token.Y || item.Quantity != token.Quantity || item.Quality != token.Quality || !token.MarksOf(item) || item.LockedOn || !InventoryCommands.IsMovableSection(item.Section) || item.Contents is not null && item.Section == "backpack_attach")
+        if (item is null || item.Record != token.Record || item.Section != token.Section || item.X != token.X || item.Y != token.Y || item.Quantity != token.Quantity || item.Quality != token.Quality || !token.MarksOf(item))
             return;
-        var owner = root.Items.Contains(item) ? root : root.Backpack?.Contents;
-        if (owner is null) return;
 
-        string section = GroundBags.IsKey(put.Site) ? "backpack_content" : "main";
-        if (section == "backpack_content" && !InventoryCommands.FitsInBag(item)) return;
+        PutInContainer(world, container, cold, root, item, put.Count, put.X, put.Y);
+    }
+
+    /// <summary>
+    /// Applies the shared placement, ownership mark and equipment update once the caller has admitted the transfer.
+    /// </summary>
+    static int PutInContainer(World world, Fixture container, CharacterCold cold, Inventory root, ItemInstance item, int count, int x, int y)
+    {
+        var owner = root.Items.Contains(item) ? root : root.Backpack?.Contents;
+        if (owner is null || item.LockedOn || !InventoryCommands.IsMovableSection(item.Section)
+            || item.Contents is not null && item.Section == "backpack_attach") return 0;
+
+        string section = GroundBags.IsKey(container.Id) ? "backpack_content" : "main";
+        if (section == "backpack_content" && !InventoryCommands.FitsInBag(item)) return 0;
         bool worn = InventoryCommands.IsEquipmentSection(item.Section);
-        if (!PutInGrid(owner, item, storage, put, Player.HeldItemTheft.PutMark(item, container.Owner), section)) return;
+        int before = item.Quantity;
+        if (!PutInGrid(owner, item, container.Contents!, count, x, y, Player.HeldItemTheft.PutMark(item, container.Owner), section)) return 0;
 
         world.Machines.Touch();
-        if (worn) Assembly?.RefreshEquipment(cold);
+        if (worn) world.SystemOf<ProductionSystem>()?.Assembly?.RefreshEquipment(cold);
+        return owner.Items.Contains(item) ? before - item.Quantity : before;
     }
 
     /// <summary>
@@ -2474,22 +2485,14 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// units), else at the free cell asked for. False when nothing moved. The units put in take the stolen mark <paramref name="arriving"/>
     /// (<see cref="Player.HeldItemTheft.PutMark"/>, <see cref="Player.HeldItemTheft.StoreMark"/>) before they stack; what stays keeps its mark.
     /// </summary>
-    static bool PutInGrid(Inventory owner, ItemInstance item, Inventory storage, PutInMachine put, StolenMark arriving, string section = "main")
+    static bool PutInGrid(Inventory owner, ItemInstance item, Inventory storage, int count, int x, int y, StolenMark arriving, string section = "main")
     {
         var mark = item.Mark;
         item.Mark = arriving;
-        bool moved = MoveIntoGrid(owner, item, storage, put, section);
+        bool moved = x < 0 ? InventoryCommands.MoveUnits(owner, item, InventoryCommands.ClickCount(item, count), storage, section) > 0
+            : PutAt(owner, item, count, storage, x, y, section);
         if (owner.Items.Contains(item)) item.Mark = mark;   // what stayed keeps its mark
         return moved;
-    }
-
-    /// <summary>
-    /// The move of <see cref="PutInGrid"/>.
-    /// </summary>
-    static bool MoveIntoGrid(Inventory owner, ItemInstance item, Inventory storage, PutInMachine put, string section)
-    {
-        if (put.X < 0) return InventoryCommands.MoveUnits(owner, item, InventoryCommands.ClickCount(item, put.Count), storage, section) > 0;
-        return PutAt(owner, item, put.Count, storage, put.X, put.Y, section);
     }
 
     /// <summary>
@@ -2503,26 +2506,57 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         var storage = container.Contents!;
         if (take.Index < 0 || take.Index >= storage.Items.Count) return;
         var item = storage.Items[take.Index];
-        bool authorized = take.Issuer is { } issuer && world.Players.Find(issuer)?.HasPermission(container.Owner, FactionPermission.ManageAssets) == true;
+        TakeFromContainer(world, container, cold, take.Character, item, take.Count, BagFirst(world, cold, take), take.Issuer);
+    }
+
+    /// <summary>
+    /// Resolves capacity and theft before moving units from the container.
+    /// </summary>
+    static ContainerTransferResult TakeFromContainer(World world, Fixture container, CharacterCold cold, CharacterId actor,
+        ItemInstance item, int count, bool bagFirst, PlayerId? issuer)
+    {
+        var storage = container.Contents!;
+        bool authorized = issuer is { } owner && world.Players.Find(owner)?.HasPermission(container.Owner, FactionPermission.ManageAssets) == true;
         var mark = item.Mark;
         if (!authorized && container.Owner >= 0 && container.Owner != cold.Faction && Crime.CrimeSystem.IsStealing(world, container) && mark == StolenMark.None)
             item.Mark = Crime.CrimeSystem.GoodsMark(world, Crime.StealSource.Of(container));
 
-        bool bagFirst = BagFirst(world, cold, take);
-        int wanted = InventoryCommands.ClickCount(item, take.Count);
-        if (Caught(world, container, take.Character, InventoryCommands.HasRoomFor(cold.Inventory!, item, bagFirst, cold), authorized))
+        int wanted = InventoryCommands.ClickCount(item, count);
+        bool room = InventoryCommands.HasRoomFor(cold.Inventory!, item, bagFirst, cold);
+        if (Caught(world, container, actor, room, authorized))
         {
             item.Mark = mark;
-            Crime.GoodsTakenObservers.Report(world, take.Character, container.Owner, CharacterId.None, take.Site, item.Record, wanted, caught: true);
-            return;
+            Crime.GoodsTakenObservers.Report(world, actor, container.Owner, CharacterId.None, container.Id, item.Record, wanted, caught: true);
+            return new(0, room ? "caught_stealing" : "item_transfer_refused");
         }
 
         string record = item.Record;
         int moved = InventoryCommands.MoveInto(storage, item, wanted, cold.Inventory!, bagFirst, out bool worn, cold);
-        Crime.GoodsTakenObservers.Report(world, take.Character, container.Owner, CharacterId.None, take.Site, record, moved, caught: false);
+        Crime.GoodsTakenObservers.Report(world, actor, container.Owner, CharacterId.None, container.Id, record, moved, caught: false);
         if (storage.Items.Contains(item)) item.Mark = mark;   // what stayed keeps its mark
-        if (worn) Assembly?.RefreshEquipment(cold);
+        if (worn) world.SystemOf<ProductionSystem>()?.Assembly?.RefreshEquipment(cold);
         if (moved > 0) world.Machines.Touch();
+        return moved > 0 ? new(moved) : new(0, "item_transfer_refused");
+    }
+
+    /// <summary>
+    /// Transfers units for a serial world action without opening an inventory window. The caller admits the fixture and its visibility.
+    /// </summary>
+    internal static ContainerTransferResult TransferContainer(World world, CharacterId actor, Fixture container, string record, int count, bool take, PlayerId? issuer)
+    {
+        world.Physical.RequireSerial();
+        if (count < 1 || container.Contents is not { } storage || container.Lock is { EffectivelyLocked: true }
+            || !world.Characters.TryResolveNext(actor, out int slot) || world.Characters.Cold(slot) is not { Inventory: { } root } cold)
+            return new(0, "container_unavailable");
+        if (cold.IsPlayer && world.Players.RequiresExplicitControl && (issuer is not { } player || !world.Players.CanControl(player, actor)))
+            return new(0, "inventory_authority");
+
+        var item = (take ? storage.Items : root.All()).FirstOrDefault(item => item.Record == record && !item.Death && !item.LockedOn);
+        if (item is null) return new(0, "item_unavailable");
+        if (take) return TakeFromContainer(world, container, cold, actor, item, count, cold.IsPlayer && world.TakeIntoBackpack, cold.IsPlayer ? issuer : null);
+
+        int moved = PutInContainer(world, container, cold, root, item, count, x: -1, y: 0);
+        return moved > 0 ? new(moved) : new(0, "item_transfer_refused");
     }
 
     /// <summary>
@@ -2616,7 +2650,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             return false;
         }
 
-        return PutInGrid(owner, item, storage, put, Player.HeldItemTheft.StoreMark(world, put.Site, item));
+        return PutInGrid(owner, item, storage, put.Count, put.X, put.Y, Player.HeldItemTheft.StoreMark(world, put.Site, item));
     }
 
     /// <summary>
