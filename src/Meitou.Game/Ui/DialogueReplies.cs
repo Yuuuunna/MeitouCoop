@@ -171,6 +171,10 @@ public sealed record UiDialoguePanel(CharacterId Npc, CharacterId Player, string
     IReadOnlyList<UiDialogueReply> Choices)
 {
     /// <summary>
+    /// Whether Text is a chronological transcript. The panel accepts up to 64 Ki characters and scrolls to the end when it changes.
+    /// </summary>
+    public bool IsTranscript { get; init; }
+    /// <summary>
     /// The optional conversation editor.
     /// </summary>
     public UiDialogueInput? Input { get; init; }
@@ -250,7 +254,7 @@ sealed class DialoguePanels
                 if (provider(context) is not { Npc.IsNone: false, Player.IsNone: false } view) return;
                 panel = view with
                 {
-                    Text = UiHost.Cut(view.Text, MaxText),
+                    Text = UiHost.Cut(view.Text, view.IsTranscript ? PlayerModViews.MaximumBytes : MaxText),
                     Choices = [.. view.Choices.Take(MaxChoices)
                         .Select(choice => DialogueReplies.Shown(owner, choice, host.GuardedPress, MaxChoiceText))],
                     Input = view.Input is not { } input ? null : input with

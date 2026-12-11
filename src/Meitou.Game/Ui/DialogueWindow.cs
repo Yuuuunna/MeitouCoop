@@ -47,7 +47,7 @@ sealed class DialogueWindow(PlayerInterface player)
     CameraCut? _cutHandled;
 
     /// <summary>
-    /// The NPC line shown; a new one scrolls the box back to the top.
+    /// The displayed line or transcript, used to keep manual scrolling between updates.
     /// </summary>
     string? _dialogueText;
 
@@ -147,7 +147,11 @@ sealed class DialogueWindow(PlayerInterface player)
 
         _modPanel = native || closed || !player.HasModDialoguePanels ? null : player.ModDialoguePanel();
         if (_modPanel is null && open) player.FaithfulScreens.Close(ModScreen);
-        if (_modPanel is not null && !open) player.FaithfulScreens.Open(ModScreen);
+        if (_modPanel is not null && !open)
+        {
+            _dialogueText = null;
+            player.FaithfulScreens.Open(ModScreen);
+        }
     }
 
     /// <summary>
@@ -163,12 +167,13 @@ sealed class DialogueWindow(PlayerInterface player)
     }
 
     /// <summary>
-    /// The dialogue window's bindings: the names, the NPC line (scrolled to the top when new) and the choices.
+    /// The dialogue window's bindings: the names, the NPC text and the choices.
     /// </summary>
     internal void BindDialogueScreen(UiBindings b, string screen)
     {
         if (screen == ModScreen && _modPanel is { } panel)
-            BindConversation(b, screen, panel.NpcName, panel.PlayerName, panel.Text, ModChoices(), player.Session.Money, InputHeight());
+            BindConversation(b, screen, panel.NpcName, panel.PlayerName, panel.Text, ModChoices(), player.Session.Money, InputHeight(),
+                panel.IsTranscript);
         else if (player.Session.CurrentSnapshot.Conversation is { } talk)
             BindConversation(b, screen, talk.SpeakerName, talk.PlayerName, talk.Text, Choices(talk), talk.FundsVisible ? talk.PlayerMoney : null);
     }
@@ -177,18 +182,18 @@ sealed class DialogueWindow(PlayerInterface player)
     /// Binds the same native layout for both conversation sources.
     /// </summary>
     void BindConversation(UiBindings b, string screen, string npc, string name, string text, IReadOnlyList<string> choices, long? money,
-        float extraHeight = 0)
+        float extraHeight = 0, bool isTranscript = false)
     {
         b.Text["NpcName"] = npc;
         b.Text["PlayerName"] = name;
         b.Text["NpcDialog"] = text;
         b.Properties["NpcDialog"] = new Dictionary<string, string> { ["Static"] = "true", ["WordWrap"] = "true", ["TextAlign"] = "Left Top" };
 
-        // A line longer than the NPC box scrolls under the EditBox's own bar (the original grows the frame instead); each new line starts at the top.
+        // The EditBox clamps the requested offset to its measured text height during layout.
         if (text != _dialogueText)
         {
             _dialogueText = text;
-            player.FaithfulScreens.SetScroll(screen, "NpcDialog", 0);
+            player.FaithfulScreens.SetScroll(screen, "NpcDialog", isTranscript ? float.MaxValue : 0);
         }
 
         // The choices are drawn as buttons, so the player box's template scroll bar would only be an empty track.
