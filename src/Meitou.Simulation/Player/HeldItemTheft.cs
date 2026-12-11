@@ -120,7 +120,7 @@ static class HeldItemTheft
     /// its vfunc <c>0x2f8</c> cast is not null), whoever puts it there.
     /// </summary>
     internal static bool ClearsMarks(World world, string site) =>
-        world.Machines.Find(site) is { Data.IsProductionBuilding: true } && OwnerOf(world, site) == world.Player.Faction;
+        world.Machines.Find(site) is { Data.IsProductionBuilding: true } && world.IsPlayerFaction(OwnerOf(world, site));
 
     /// <summary>
     /// The held item leaves another faction's container or character for another owner: the pending crime of the move (a container: against its
