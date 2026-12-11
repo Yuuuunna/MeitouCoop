@@ -30,8 +30,7 @@ public static partial class SaveCapture
     /// its entry and state, and gets the player's knowledge of it; a rolled one that has loaded (a rolled one that has not is left out: the layout
     /// rolls it again) gets an entry <c>&lt;n&gt;-quick.save-INGAME</c> (target the TOWN record, its position, a zero quaternion) and a
     /// GAMESTATE_TOWN <c>&lt;entry&gt;-S5e</c> named <c>Nest state &lt;name&gt; &lt;k&gt;</c> with a type-85 <c>hand</c> and the key set of the
-    /// samples. The population remembers each one, so the next save reuses it. Returns each nest site's handle (what its platoons' <c>hometown</c>
-    /// names).
+    /// samples. Publishes the entries written by this capture for player map references and returns their handles for the native records.
     /// </summary>
     static Dictionary<int, Hand> WriteNests(SaveBuilder builder, World world, PopulationData data, PopulationSystem population, ulong seed)
     {
@@ -65,7 +64,7 @@ public static partial class SaveCapture
         readonly SaveFile _quick;
 
         /// <summary>
-        /// quick.save's records by string id.
+        /// The capture base's records by string id.
         /// </summary>
         readonly Dictionary<string, FcsRecord> _byId;
 
@@ -75,7 +74,7 @@ public static partial class SaveCapture
         FcsRecord? _list;
 
         /// <summary>
-        /// The list's entries by id.
+        /// The capture base's town-list entries by id.
         /// </summary>
         readonly Dictionary<string, FcsInstance> _entries;
 
@@ -161,17 +160,16 @@ public static partial class SaveCapture
         {
             // Only the nests made so far, as the original holds: the save's and the ones that have loaded. The others roll again at the same places
             // when the save loads.
-            bool held = _population.NestSaveId(site.Index, out var id);
-            if (!held && _population.WildCentreOf(site.Index) is null) return null;
+            if (_population.WildCentreOf(site.Index) is not { } centre) return null;
 
-            FcsRecord? state = null;
-            if (held && _entries.TryGetValue(id.Instance, out var entry) && entry.States.Count > 0)
-                state = _byId.GetValueOrDefault(entry.States[0]);
-
-            state ??= NewState(site, nest);
+            // The base comes from the loaded save. IDs assigned to rolled nests by earlier captures belong to those captures.
+            var entry = site.SaveInstance is { } instance ? _entries.GetValueOrDefault(instance) : null;
+            FcsRecord state;
+            if (entry is null) (entry, state) = NewState(site, nest, centre);
+            else state = _byId[entry.States[0]];
 
             // Loaded once: `started` (Observed: set on most nests near the player's path, meaning not decoded).
-            if (_population.WildCentreOf(site.Index) is not null) state.Bools["started"] = true;
+            state.Bools["started"] = true;
 
             // Its pool (docs/simulation.md "Off-screen tier"): grown, spent, or wiped out.
             _population.NestPoolsOf(site.Index)?.Write(state);
@@ -182,17 +180,18 @@ public static partial class SaveCapture
                 state.Bools["recently discovered"] = (camp.Known & TownKnowledge.Recent) != 0;
             }
 
-            return Hand.Read(state, "hand");
+            var hand = Hand.Read(state, "hand");
+            _population.RememberNest(site.Index, entry.Id, hand);
+            return hand;
         }
 
         /// <summary>
-        /// A new entry and GAMESTATE_TOWN for a nest that has loaded, remembered by the population; the town list is made first if needed.
+        /// A new entry and GAMESTATE_TOWN for a nest that has loaded; the town list is made first if needed.
         /// </summary>
-        FcsRecord NewState(WildSite site, TownData nest)
+        (FcsInstance Entry, FcsRecord State) NewState(WildSite site, TownData nest, Vector2 centre)
         {
             var list = EnsureList();
 
-            var centre = _population.WildCentreOf(site.Index) ?? site.Spots[0];
             var entry = new FcsInstance
             {
                 Id = QuickNumberId(Next()),
@@ -209,19 +208,16 @@ public static partial class SaveCapture
             };
             entry.States.Add(state.StringId);
             list.Instances.Add(entry);
-            _entries[entry.Id] = entry;
 
             // With the other town states, before the list (the original's order).
             int at = _quick.Records.IndexOf(list);
             _quick.Records.Insert(at < 0 ? _quick.Records.Count : at, state);
-            _byId[state.StringId] = state;
             var hand = new Hand((int)FcsRecordType.Nest, ++_container, (int)Rng.Mix(Rng.StableHash(entry.Id) ^ _seed), 0, 0);
             hand.Write(state, "hand");
             NestKeys(state, site, nest);
             _game.Towns.Add(new SaveTown(state));
-            _population.RememberNest(site.Index, entry.Id, hand);
 
-            return state;
+            return (entry, state);
         }
 
         /// <summary>

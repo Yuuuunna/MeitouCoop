@@ -321,8 +321,7 @@ public sealed partial class PopulationSystem
     }
 
     /// <summary>
-    /// The town-list entry and handle each nest site has in a save (a save's nests from the start; a rolled nest once a capture wrote it), so later
-    /// saves reuse them.
+    /// The town-list entries and handles bound at load or written by the current capture, for resolving saved references.
     /// </summary>
     readonly Dictionary<int, (string Instance, Data.Save.Hand Handle)> _nestSaveIds = [];
     /// <summary>
@@ -330,7 +329,7 @@ public sealed partial class PopulationSystem
     /// </summary>
     internal bool NestSaveId(int site, out (string Instance, Data.Save.Hand Handle) id) => _nestSaveIds.TryGetValue(site, out id);
     /// <summary>
-    /// Remembers the save instance and handle of nest site <paramref name="site"/>.
+    /// Records the instance and handle written for this nest in the current capture.
     /// </summary>
     internal void RememberNest(int site, string instance, Data.Save.Hand handle) => _nestSaveIds[site] = (instance, handle);
 
