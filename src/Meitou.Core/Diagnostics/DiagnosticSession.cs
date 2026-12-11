@@ -75,6 +75,8 @@ public sealed class DiagnosticSession : ILatencyTraceSink, IDisposable
     /// Owns interval aggregation independently of host lifecycle and storage.
     /// </summary>
     readonly DiagnosticHealthSampler _health;
+    /// <summary>Local automatic captures are written by the existing diagnostic worker.</summary>
+    readonly DiagnosticBandwidthLog? _bandwidth;
 
     /// <summary>
     /// Installs capture after existing console and explicit latency sinks have been initialized.
@@ -86,6 +88,7 @@ public sealed class DiagnosticSession : ILatencyTraceSink, IDisposable
         _build = build;
         Store = new(root);
         _health = new(Recorder);
+        if (role == "server") _bandwidth = new(Store.Root);
         _previous = LatencyTrace.Sink;
         _output = Console.Out;
         _error = Console.Error;
@@ -135,6 +138,13 @@ public sealed class DiagnosticSession : ILatencyTraceSink, IDisposable
     public DiagnosticSnapshot Snapshot(Guid report, DiagnosticScope scope, string serverCapture) =>
         Recorder.Capture(report, Run, _role, _build, scope, serverCapture);
 
+    /// <summary>Retains a window for operators and queues automatic incidents for local storage.</summary>
+    public void RecordBandwidth(DiagnosticBandwidthWindow window, long epoch)
+    {
+        if (_bandwidth is null || !Recorder.RecordBandwidth(window, epoch) || window.Incident is null) return;
+        if (!_bandwidth.Enqueue(window)) Failure = "BandwidthWriteQueueFull";
+    }
+
     /// <summary>
     /// Writes a frozen report off the caller's thread, serialized with the periodic recovery writer.
     /// </summary>
@@ -164,9 +174,11 @@ public sealed class DiagnosticSession : ILatencyTraceSink, IDisposable
             while (await timer.WaitForNextTickAsync(_stop.Token).ConfigureAwait(false))
             {
                 PollControl();
-                if (!Recorder.Enabled) continue;
                 try
                 {
+                    _bandwidth?.Flush();
+                    if (!Recorder.Enabled) continue;
+
                     process.Refresh();
                     _health.Sample(process);
                     if (++seconds % 15 == 0) await SaveRecovery().ConfigureAwait(false);
@@ -224,6 +236,14 @@ public sealed class DiagnosticSession : ILatencyTraceSink, IDisposable
     {
         _stop.Cancel();
         _worker.GetAwaiter().GetResult();
+        try
+        {
+            _bandwidth?.Flush();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine("Bandwidth diagnostics write failed: " + error.GetType().Name);
+        }
         if (ReferenceEquals(LatencyTrace.Sink, this)) LatencyTrace.Sink = _previous;
         Console.SetOut(_output);
         Console.SetError(_error);

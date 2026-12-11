@@ -43,6 +43,9 @@ public sealed record DiagnosticSnapshot(int Schema, Guid Report, Guid Artifact, 
     /// Connection-scoped network health at most once per second per connection.
     /// </summary>
     public DiagnosticNetworkSample[] Network { get; init; } = [];
+    /// <summary>Recent server replication windows, present only in operator reports and local recovery.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DiagnosticBandwidthWindow[]? Bandwidth { get; init; }
     /// <summary>
     /// Whether a host-selected runtime log was attached, sanitized, truncated or unavailable.
     /// </summary>
@@ -54,4 +57,5 @@ public sealed record DiagnosticSnapshot(int Schema, Guid Report, Guid Artifact, 
 /// </summary>
 [JsonSourceGenerationOptions(IncludeFields = true)]
 [JsonSerializable(typeof(DiagnosticSnapshot))]
+[JsonSerializable(typeof(DiagnosticBandwidthWindow))]
 public sealed partial class DiagnosticJson : JsonSerializerContext;

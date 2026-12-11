@@ -41,7 +41,7 @@ sealed class TerrainPatchPublication
     /// <summary>
     /// Adds changed entries within the remaining byte budget, followed by the complete manifest if it fits.
     /// </summary>
-    internal void Append(long budget, TimeProvider clock, Action<byte, ushort, byte[]> add)
+    internal void Append(long budget, TimeProvider clock, Action<byte, ushort, byte[], TerrainPatch?> add)
     {
         if (_pending is not { } pending) return;
 
@@ -61,7 +61,7 @@ sealed class TerrainPatchPublication
                     return;
                 }
 
-                add(7, Field, GameCollectionSchema.Entry(patch.Id, bytes));
+                add(7, Field, GameCollectionSchema.Entry(patch.Id, bytes), patch);
                 _sent[patch.Id] = (patch.Hash, now);
                 pending.Changed = true;
                 budget -= size;
@@ -80,7 +80,7 @@ sealed class TerrainPatchPublication
                 return;
             }
 
-            add(6, Field, manifest);
+            add(6, Field, manifest, null);
             foreach (string removed in _sent.Keys.Except(keys, StringComparer.Ordinal).ToArray())
                 _sent.Remove(removed);
             _committed = keys;

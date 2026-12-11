@@ -433,7 +433,8 @@ internal sealed class MapPatchCollection : IGameCollection
 
     /// <inheritdoc/>
     public (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items) Capture(
-        WorldViewCodec codec, Meitou.Simulation.PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous)
+        WorldViewCodec codec, Meitou.Simulation.PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous,
+        Action<string, ZoneCoordinate>? locate)
     {
         var maps = view.Snapshot.MapPatches ?? GroundMaps.Empty;
         MapPatchCodec.Validate(maps);

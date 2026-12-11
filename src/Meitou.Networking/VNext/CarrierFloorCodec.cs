@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Numerics;
+using Meitou.Data.World;
 using Meitou.Simulation;
 using Meitou.Simulation.Carriers;
 
@@ -208,7 +209,7 @@ internal sealed class CarrierFloorCollection : IGameCollection
 
     /// <inheritdoc/>
     public (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items) Capture(
-        WorldViewCodec codec, PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous)
+        WorldViewCodec codec, PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous, Action<string, ZoneCoordinate>? locate)
     {
         var floors = view.Snapshot.CarrierFloors;
         if (floors.Count > 65536) throw new InvalidDataException("Collection exceeds record bound.");
@@ -229,6 +230,7 @@ internal sealed class CarrierFloorCollection : IGameCollection
                 encoded = old;
             keys[i] = key;
             entries[i] = (key, encoded);
+            locate?.Invoke(key, WorldLayout.ZoneOf(floor.Position.X, floor.Position.Z));
         }
         return (new(true, true, keys), entries);
     }

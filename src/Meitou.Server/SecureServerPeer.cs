@@ -68,6 +68,9 @@ public sealed class SecureServerPeer
     /// <summary>Optional mod settings endpoint configured by the dedicated server.</summary>
     internal ServerDmSettings? DmSettings { get; init; }
 
+    /// <summary>Per-player trigger configured by the dedicated server.</summary>
+    internal decimal BandwidthDiagnosticThresholdKiBPerSecond { get; init; } = ServerBandwidthDiagnostics.DefaultThresholdKiBPerSecond;
+
     internal CancellationToken Stopping => _loop.Stopping;
 
     /// <summary>DM operations are account-scoped, not tied to an observed character or view.</summary>
@@ -156,11 +159,16 @@ public sealed class SecureServerPeer
                 LatencyTraceEvent? pendingTerrain = null;
                 LatencyTraceEvent bulkTrace = default;
                 int bulkTotalBytes = 0;
+                var diagnosticScope = new DiagnosticScope(session.Connection.World, session.Connection.Player.Value, session.Connection.Generation);
+                var bandwidth = new ServerBandwidthDiagnostics(DiagnosticSession.Current, diagnosticScope, BandwidthDiagnosticThresholdKiBPerSecond);
+                long diagnosticTick = 0;
                 transport.StateSendObserved = (payload, released) =>
                 {
-                    if (LatencyTrace.Sink is not null)
-                        TraceMotionPacket(MotionDatagramCodec.Decode(payload.Span),
-                            released ? LatencyStage.MotionWriteComplete : LatencyStage.MotionWriteStarted);
+                    if (LatencyTrace.Sink is not { Enabled: true } && (released || !bandwidth.Enabled)) return;
+
+                    var packet = MotionDatagramCodec.Decode(payload.Span);
+                    if (!released) bandwidth.Motion(packet, payload.Length, checkpoint: false);
+                    TraceMotionPacket(packet, released ? LatencyStage.MotionWriteComplete : LatencyStage.MotionWriteStarted);
                 };
                 var replicationGate = new SemaphoreSlim(1);
                 var bulkQueue = new Queue<(byte[] Bytes, WireMessage? Business, Guid Query, ulong Publication, ulong Tick, LatencyTraceEvent Trace, bool MoreTerrain)>();
@@ -198,8 +206,7 @@ public sealed class SecureServerPeer
                 transport.SetControlEpoch(sessionEpoch, viewEpoch);
                 PlayerViewRequest observation = new();
                 await Send([await Status(authenticated: true).ConfigureAwait(false)], stop.Token).ConfigureAwait(false);
-                using var diagnosticPeer = Diagnostics.Register(
-                    new(session.Connection.World, session.Connection.Player.Value, session.Connection.Generation), transport);
+                using var diagnosticPeer = Diagnostics.Register(diagnosticScope, transport);
                 var diagnostics = new ServerDiagnosticCapture(DiagnosticSession.Current,
                     new(session.Connection.World, session.Connection.Player.Value, session.Connection.Generation));
                 var incoming = Channel.CreateBounded<WireFrame>(new BoundedChannelOptions(64) { SingleReader = true, SingleWriter = true });
@@ -674,6 +681,7 @@ public sealed class SecureServerPeer
                         }
 
                         LatencyTrace.Emit(LatencyTrace.Sink, trace with { Stage = LatencyStage.PublicationSendQueued });
+                        bandwidth.Publication(publication);
                     }
 
                     retainedEvents.Admit(work.Events);
@@ -698,11 +706,12 @@ public sealed class SecureServerPeer
                     }
 
                     var encodingPublisher = publisher ?? throw new InvalidOperationException("Missing terrain publisher.");
-                    var publication = await Task.Run(encodingPublisher.ContinueTerrain, stop.Token).ConfigureAwait(false);
+                    var publication = await Task.Run(() => encodingPublisher.ContinueTerrain(bandwidth.Enabled), stop.Token).ConfigureAwait(false);
                     if (!publication.MoreTerrain) pendingTerrain = null;
 
                     QueueBulk(GameViewProtocol.Pack(publication.Frames), null, default, trace.Publication,
                         checked((ulong)trace.Tick), trace, publication.MoreTerrain);
+                    bandwidth.Publication(publication);
                 }
 
                 async Task Publish()
@@ -718,6 +727,7 @@ public sealed class SecureServerPeer
                             await replicationGate.WaitAsync(stop.Token).ConfigureAwait(false);
                             try
                             {
+                                bool sampleRoleZones = bandwidth.Sample(transport, diagnosticTick);
                                 if (DmSettings is { } dm) dmDelivery.Publish(dm, transport, session.Account.Id);
                                 if (bulkSender?.Active == true)
                                     await PumpAuthorizedBulk().ConfigureAwait(false);
@@ -744,6 +754,7 @@ public sealed class SecureServerPeer
                                     var view = source.Authority.CaptureView(session.Connection, observation, _options.Observation);
                                     if (view is null)
                                         return (View: (PlayerWorldView? )null, Animations: (IReadOnlyDictionary<ulong, AnimationPlaybackState>? )null, MotionOnly: false, Destroyed: (IReadOnlySet<ulong>? )null);
+                                    if (sampleRoleZones) bandwidth.Roles(source, view);
                                     if (publisher is null)
                                     {
                                         publisher = new(_codec, id => entityMap[id], sessionEpoch, viewEpoch);
@@ -797,8 +808,7 @@ public sealed class SecureServerPeer
 
                                 var encodingPublisher = publisher ?? throw new InvalidOperationException("Missing component publisher.");
                                 var publicationTrace = new LatencyTraceEvent(LatencyStage.EncodeStarted, capturedView.World, capturedView.Player.Value, capturedView.ConnectionGeneration, Publication: capturedView.Publication, Tick: capturedView.Snapshot.Tick);
-                                DiagnosticNetworkCapture.Sample(transport,
-                                    new(capturedView.World, capturedView.Player.Value, capturedView.ConnectionGeneration), capturedView.Snapshot.Tick, 0);
+                                diagnosticTick = capturedView.Snapshot.Tick;
                                 LatencyTrace.Emit(LatencyTrace.Sink, publicationTrace);
                                 var publications = await Task.Run<IReadOnlyList<(GameStatePublication Publication, bool Critical)>>(() =>
                                 {
@@ -807,18 +817,18 @@ public sealed class SecureServerPeer
                                         Events = retainedEvents.Observe(capturedView.Events, includeAdmittedSource: false)
                                     };
                                     if (!viewInitialized)
-                                        return[(encodingPublisher.Capture(view, capture.Animations, capture.Destroyed), false)];
+                                        return[(encodingPublisher.Capture(view, capture.Animations, capture.Destroyed, bandwidth.Enabled), false)];
                                     if (criticalOnlyCapture)
                                     {
                                         var motionOnly = encodingPublisher.CaptureMotionOnly(view);
                                         return[(new GameStatePublication(0, false, []) { Motion = motionOnly.Motion, WithdrawnMotion = motionOnly.WithdrawnMotion }, true)];
                                     }
 
-                                    var critical = encodingPublisher.CaptureCritical(view, capture.Animations, capture.Destroyed);
+                                    var critical = encodingPublisher.CaptureCritical(view, capture.Animations, capture.Destroyed, bandwidth.Enabled);
                                     var result = critical.Select(item => (Publication: item, Critical: true)).ToList();
                                     if (!capture.MotionOnly)
                                     {
-                                        var ui = encodingPublisher.Capture(view, capture.Animations, capture.Destroyed);
+                                        var ui = encodingPublisher.Capture(view, capture.Animations, capture.Destroyed, bandwidth.Enabled);
                                         if (ui.ComponentBytes.Count != 0)
                                             result.Add((ui with { Motion = [], WithdrawnMotion = [] }, false));
                                     }
@@ -901,6 +911,7 @@ public sealed class SecureServerPeer
                                         if (publication.MoreTerrain) pendingTerrain = publicationTrace;
                                         QueueBulk(GameViewProtocol.Pack(publication.Frames), null, default, capturedView.Publication,
                                             checked((ulong)capturedView.Snapshot.Tick), publicationTrace, publication.MoreTerrain);
+                                        bandwidth.Publication(publication);
                                         if (publication.Baseline)
                                             retainedEvents.Admit(capturedView.Events.HighWater);
                                         if (publication.Baseline)
@@ -918,8 +929,13 @@ public sealed class SecureServerPeer
                                             checkpoints = new(transport, sessionEpoch, viewEpoch)
                                             {
                                                 PacketQueued = packet => TraceMotionPacket(packet, LatencyStage.MotionSendQueued),
-                                                SendObserved = (packet, released) => TraceMotionPacket(packet,
-                                                    released ? LatencyStage.MotionWriteComplete : LatencyStage.MotionWriteStarted)
+                                                SendObserved = (packet, released) =>
+                                                {
+                                                    if (!released)
+                                                        bandwidth.Motion(packet, MotionDatagramCodec.HeaderBytes + sizeof(ushort) +
+                                                            packet.Records.Count * (MotionDatagramCodec.RecordBytes + sizeof(ushort)), checkpoint: true);
+                                                    TraceMotionPacket(packet, released ? LatencyStage.MotionWriteComplete : LatencyStage.MotionWriteStarted);
+                                                }
                                             };
                                         }
                                     }
@@ -956,6 +972,7 @@ public sealed class SecureServerPeer
                     finally
                     {
                         stop.Cancel();
+                        bandwidth.Sample(transport, diagnosticTick, disconnecting: true);
                     }
                 }
             }

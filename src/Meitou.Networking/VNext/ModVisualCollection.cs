@@ -43,7 +43,7 @@ internal sealed class ModVisualCollection : IGameCollection
     /// A definition changes version only when its exact static bytes change. Renewals therefore repeat neither anchors nor names.
     /// </summary>
     public (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items) Capture(WorldViewCodec codec,
-        PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous)
+        PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous, Action<string, Meitou.Data.World.ZoneCoordinate>? locate)
     {
         var visuals = view.Snapshot.ModVisuals;
         int count = checked(visuals.Effects.Length + visuals.Glows.Length + visuals.Trails.Length + visuals.Audio.Length);

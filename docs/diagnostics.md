@@ -22,6 +22,26 @@ Server root: `<DataDirectory>/diagnostics`. Disabling stops new recorder events,
 existing evidence/export and already-requested upload retries remain available. The one-second control poll remains active.
 Tracing sidecars discard unfinished correlations across switch generations; a separately enabled explicit latency trace still runs.
 
+## Server bandwidth diagnostics
+
+The server measures each authenticated player's combined sent and received QUIC UDP payload bytes over consecutive 10-second intervals.
+The default threshold is **0.5 Mbps** (500,000 bits/s, exactly 61.03515625 KiB/s). The `BandwidthDiagnosticThresholdKiBPerSecond`
+setting in `server.json` uses KiB/s and accepts fractional values. Zero disables automatic capture while preserving operator snapshots.
+The diagnostics switch controls both.
+
+An interval above the threshold opens an incident and saves the triggering interval. Following intervals use the same incident ID
+until traffic falls to or below the threshold or the player disconnects. Each interval is written off the publication loop to
+`<DataDirectory>/diagnostics/bandwidth/window-<incident>-<interval end>.json`, so a sustained incident can be read while it runs. The directory
+retains the newest 2048 intervals. Server operator captures and local recovery keep the latest 96 intervals, including those below
+the threshold. The bandwidth records stay out of player-scoped reports.
+
+`RoleZones` contains per-second role entity IDs, availability and coarse zone indices. `Components` counts outgoing synchronization
+records admitted to the bulk or lifecycle queues, plus motion payloads submitted to QUIC. Reliable component bytes include their record
+headers before any whole-publication compression. `PublicationFrameBytes` reports the resulting frame sizes. `SentBytes` and
+`ReceivedBytes` are separate transport measurements, including traffic such as QUIC control and retransmissions.
+`ByZone` attributes character records, located scene entries, single-zone terrain/map patches and single-zone motion payloads where
+the attribution is known. Shared or mixed-zone records remain visible in the component totals.
+
 ## Operator collection
 
 Run `diagnostics collect-all` in the game server console. It returns immediately; per-player progress and the batch's output directory

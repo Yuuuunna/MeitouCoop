@@ -146,7 +146,11 @@ static class Program
             var dm = new ServerDmSettings(configFile, accounts, config.DmAccounts, host.Mods?.Settings ?? []);
             dm.Initialize();
             var handler = new SecureServerPeer(loop, sessions, hello, new WorldViewCodec(host.Population.Db), entry.PrepareAsync,
-                creation: creation, invitations: invitations, information: information) { DmSettings = dm };
+                creation: creation, invitations: invitations, information: information)
+            {
+                DmSettings = dm,
+                BandwidthDiagnosticThresholdKiBPerSecond = config.BandwidthDiagnosticThresholdKiBPerSecond,
+            };
             var native = QuicDeployment.ResolveNative();
             var address = new IPEndPoint(IPAddress.Parse(config.BindAddress), config.Port);
             await using var listener = new QuicGameServer(address, native.Directory, native.ShimSha256, Path.Combine(config.DataDirectory, "server.pfx"), handler, config.MaximumPlayers);

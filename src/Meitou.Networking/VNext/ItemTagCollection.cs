@@ -35,7 +35,8 @@ internal sealed class ItemTagCollection : IGameCollection
     /// Emits buckets before definitions so a replacement first releases its withdrawn definitions' count and byte allowance.
     /// </summary>
     public (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items) Capture(
-        WorldViewCodec codec, PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous)
+        WorldViewCodec codec, PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous,
+        Action<string, Meitou.Data.World.ZoneCoordinate>? locate)
     {
         var definitions = view.Snapshot.ItemTags;
         ItemTagProjection.Validate(definitions);

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Security.Cryptography;
 using Meitou.Simulation;
@@ -49,7 +50,8 @@ internal interface IGameCollection
 {
     ushort Id { get; }
 
-    (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items) Capture(WorldViewCodec codec, PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous);
+    (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items) Capture(WorldViewCodec codec,
+        PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous, Action<string, ZoneCoordinate>? locate);
     object Decode(WorldViewCodec codec, string key, byte[] value);
     PlayerWorldView Build(PlayerWorldView view, GameCollectionState state);
 }
@@ -57,13 +59,26 @@ internal interface IGameCollection
 internal static class GameCollectionSchema
 {
     static readonly UTF8Encoding StrictUtf8 = new(false, true);
-    internal static readonly IGameCollection[] All = [new Collection<GroundItemSnapshot>(1011, v => v.Snapshot.GroundItems, v => v.Id.ToString(CultureInfo.InvariantCulture), (v, x, _, _) => v with { Snapshot = v.Snapshot with { GroundItems = x } }), new Collection<ContainerSpot>(1013, v => v.Snapshot.Containers, v => v.Id, (v, x, _, _) => v with { Snapshot = v.Snapshot with { Containers = x } }), new Collection<BedSpot>(1014, v => v.Snapshot.Beds, v => v.Id, (v, x, _, _) => v with { Snapshot = v.Snapshot with { Beds = x } }), new Collection<SeatSpot>(1016, v => v.Snapshot.Seats, v => v.Id, (v, x, _, _) => v with { Snapshot = v.Snapshot with { Seats = x } }), new Collection<CageSpot>(1017, v => v.Snapshot.Cages, v => v.Id, (v, x, _, _) => v with { Snapshot = v.Snapshot with { Cages = x } }), new Collection<WeatherRegionSnapshot>(9, v => v.Weather?.Regions ?? [], v => v.RegionId, (v, x, p, e) => v with { Weather = p ? new(v.Weather?.Time ?? default, x) { Enabled = e } : null }, v => v.Weather is not null, v => v.Weather?.Enabled ?? false),
+    internal static readonly IGameCollection[] All = [
+        new Collection<GroundItemSnapshot>(1011, v => v.Snapshot.GroundItems, v => v.Id.ToString(CultureInfo.InvariantCulture),
+            (v, x, _, _) => v with { Snapshot = v.Snapshot with { GroundItems = x } }, position: v => v.Position),
+        new Collection<ContainerSpot>(1013, v => v.Snapshot.Containers, v => v.Id,
+            (v, x, _, _) => v with { Snapshot = v.Snapshot with { Containers = x } }, position: v => v.Position),
+        new Collection<BedSpot>(1014, v => v.Snapshot.Beds, v => v.Id,
+            (v, x, _, _) => v with { Snapshot = v.Snapshot with { Beds = x } }, position: v => v.Position),
+        new Collection<SeatSpot>(1016, v => v.Snapshot.Seats, v => v.Id,
+            (v, x, _, _) => v with { Snapshot = v.Snapshot with { Seats = x } }, position: v => v.Position),
+        new Collection<CageSpot>(1017, v => v.Snapshot.Cages, v => v.Id,
+            (v, x, _, _) => v with { Snapshot = v.Snapshot with { Cages = x } }, position: v => v.Position),
+        new Collection<WeatherRegionSnapshot>(9, v => v.Weather?.Regions ?? [], v => v.RegionId,
+            (v, x, p, e) => v with { Weather = p ? new(v.Weather?.Time ?? default, x) { Enabled = e } : null },
+            v => v.Weather is not null, v => v.Weather?.Enabled ?? false),
         new Collection<Meitou.Simulation.Production.CraftStationView>(1073, v => v.Snapshot.CraftStations, station => station.Site,
             (view, stations, _, _) => view with { Snapshot = view.Snapshot with { CraftStations = stations } }),
         new Collection<Meitou.Simulation.Construction.BuildingSnapshot>(1002, v => v.Snapshot.Buildings, building => building.Id,
-            (view, buildings, _, _) => view with { Snapshot = view.Snapshot with { Buildings = buildings } }),
+            (view, buildings, _, _) => view with { Snapshot = view.Snapshot with { Buildings = buildings } }, position: v => v.Position),
         new Collection<Meitou.Simulation.Production.OutpostSnapshot>(1075, v => v.Snapshot.OwnedTowns, town => town.Number.ToString(CultureInfo.InvariantCulture),
-            (view, towns, _, _) => view with { Snapshot = view.Snapshot with { OwnedTowns = towns } }),
+            (view, towns, _, _) => view with { Snapshot = view.Snapshot with { OwnedTowns = towns } }, position: v => v.Position),
         new CarrierFloorCollection(),
         new TerrainPatchCollection(),
         new MapPatchCollection(),
@@ -79,7 +94,8 @@ internal static class GameCollectionSchema
 
     sealed class Collection<T>(ushort id, Func<PlayerWorldView, IReadOnlyList<T>> get, Func<T, string> key,
         Func<PlayerWorldView, IReadOnlyList<T>, bool, bool, PlayerWorldView> set, Func<PlayerWorldView, bool>? present = null,
-        Func<PlayerWorldView, bool>? enabled = null, Func<T, byte[]>? encode = null, Func<byte[], T>? decode = null) : IGameCollection
+        Func<PlayerWorldView, bool>? enabled = null, Func<T, byte[]>? encode = null, Func<byte[], T>? decode = null,
+        Func<T, Vector3>? position = null) : IGameCollection
     {
         public ushort Id => id;
 
@@ -87,7 +103,7 @@ internal static class GameCollectionSchema
         /// Encodes collection entries in view order and reports the field, key and world tick of a duplicate.
         /// </summary>
         public (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items) Capture(
-            WorldViewCodec codec, PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous)
+            WorldViewCodec codec, PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous, Action<string, ZoneCoordinate>? locate)
         {
             var values = get(view);
             if (values.Count > 65536) throw new InvalidDataException("Collection exceeds record bound.");
@@ -106,6 +122,8 @@ internal static class GameCollectionSchema
 
                 keys[i] = itemKey;
                 entries[i] = (itemKey, encode?.Invoke(item) ?? JsonComponentCompression.Encode(codec, item));
+                if (locate is not null && position?.Invoke(item) is { } at)
+                    locate(itemKey, WorldLayout.ZoneOf(at.X, at.Z));
             }
 
             return (new(present?.Invoke(view) ?? true, enabled?.Invoke(view) ?? true, keys), entries);
@@ -328,15 +346,18 @@ public sealed partial class GameStatePublisher
         internal Dictionary<string, byte[]> Items = items;
     }
 
-    long CaptureCollections(PlayerWorldView view, Action<byte, ushort, byte[]> add, ushort? onlyField = null)
+    long CaptureCollections(PlayerWorldView view, Action<byte, ushort, byte[], ZoneCoordinate?> add, bool measureZones = false, ushort? onlyField = null)
     {
         long total = 0;
+        var locations = measureZones ? new Dictionary<string, ZoneCoordinate>(StringComparer.Ordinal) : null;
+        Action<string, ZoneCoordinate>? locate = locations is null ? null : locations.Add;
         foreach (var schema in GameCollectionSchema.All)
         {
             if (schema.Id is TerrainPatchPublication.Field or MapPatchPublication.Field) continue;
             if (onlyField is { } field && field != schema.Id) continue;
             _collections.TryGetValue(schema.Id, out var previousCollection);
-            var captured = schema.Capture(codec, view, previousCollection?.Items);
+            locations?.Clear();
+            var captured = schema.Capture(codec, view, previousCollection?.Items, locate);
             var current = captured.Items.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
             byte[]? encodedManifest = null;
             bool criticalVisuals = schema.Id == 1068 && onlyField == 1068;
@@ -346,7 +367,7 @@ public sealed partial class GameStatePublisher
             if (changedMembership || announceVisualMembership)
             {
                 encodedManifest = GameCollectionSchema.EncodeManifest(captured.Manifest, GameCollectionSchema.MaximumKeys(schema.Id));
-                add(6, schema.Id, encodedManifest);
+                add(6, schema.Id, encodedManifest, null);
             }
 
             total += (encodedManifest?.Length ?? 16) + 19;
@@ -360,7 +381,8 @@ public sealed partial class GameStatePublisher
                     || !old.AsSpan().SequenceEqual(item.Value);
                 if (schema.Id == 1068 && !criticalVisuals && _sequence != 1 && changed) _criticalVisualDirty.Add(item.Key);
                 if (changed || criticalVisuals && (NeedsVisualDefinition(item.Key, item.Value) || _criticalVisualDirty.Contains(item.Key)))
-                    add(7, schema.Id, GameCollectionSchema.Entry(item.Key, item.Value));
+                    add(7, schema.Id, GameCollectionSchema.Entry(item.Key, item.Value),
+                        locations?.TryGetValue(item.Key, out var location) == true ? location : null);
             }
             // Transient visuals withdraw through their complete manifest. Separate removals would break the complete old manifest while
             // a large critical burst is still delivering its new entries, and would retain redundant per-event deletion tombstones.
@@ -370,7 +392,7 @@ public sealed partial class GameStatePublisher
                     total += Encoding.UTF8.GetByteCount(key) + 21L;
                     if (total > GameStateWire.MaximumBytes)
                         throw new InvalidDataException("Keyed collection capture exceeds bulk bound.");
-                    add(8, schema.Id, GameCollectionSchema.Entry(key, []));
+                    add(8, schema.Id, GameCollectionSchema.Entry(key, []), null);
                 }
             _collections[schema.Id] = new(captured.Manifest, current);
             if (schema.Id == 1068) RememberVisualDefinitions(current, captured.Manifest, criticalVisuals || _sequence == 1);

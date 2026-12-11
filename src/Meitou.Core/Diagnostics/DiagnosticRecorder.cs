@@ -7,6 +7,8 @@ namespace Meitou.Diagnostics;
 /// </summary>
 public sealed class DiagnosticRecorder : ILatencyTraceSink
 {
+    /// <summary>Maximum recent bandwidth windows in an operator package.</summary>
+    internal const int BandwidthCapacity = 96;
     /// <summary>
     /// Protects state transitions and ring snapshots; callers never perform disk IO.
     /// </summary>
@@ -27,6 +29,8 @@ public sealed class DiagnosticRecorder : ILatencyTraceSink
     /// Bounded network samples and per-connection sampling clocks.
     /// </summary>
     readonly Queue<DiagnosticNetworkSample> _network = new();
+    /// <summary>Recent server-only bandwidth windows retained independently of trace events.</summary>
+    readonly Queue<DiagnosticBandwidthWindow> _bandwidth = new();
     /// <summary>
     /// At most 256 recent connection clocks, independently bounded from event history.
     /// </summary>
@@ -142,6 +146,18 @@ public sealed class DiagnosticRecorder : ILatencyTraceSink
         }
     }
 
+    /// <summary>Retains a completed interval if collection is still in the same enabled generation.</summary>
+    internal bool RecordBandwidth(DiagnosticBandwidthWindow window, long epoch)
+    {
+        lock (_gate)
+        {
+            if (!_enabled || _epoch != epoch) return false;
+            if (_bandwidth.Count >= BandwidthCapacity) _bandwidth.Dequeue();
+            _bandwidth.Enqueue(window);
+            return true;
+        }
+    }
+
     /// <summary>
     /// Captures immutable evidence. Connection-scoped reports exclude all other connections' trace events.
     /// </summary>
@@ -156,7 +172,8 @@ public sealed class DiagnosticRecorder : ILatencyTraceSink
             return new(1, report, Guid.NewGuid(), run, role, build, DateTimeOffset.UtcNow, Stopwatch.Frequency,
                 _enabled, scope, serverCapture, _evicted, LatencyTrace.FailedEmissions, events, [.. _samples], [.. _log])
             {
-                Network = _network.Where(n => scope.Connection == 0 || n.Scope == scope).ToArray()
+                Network = _network.Where(n => scope.Connection == 0 || n.Scope == scope).ToArray(),
+                Bandwidth = role == "server" && scope.Connection == 0 ? _bandwidth.ToArray() : null,
             };
         }
     }

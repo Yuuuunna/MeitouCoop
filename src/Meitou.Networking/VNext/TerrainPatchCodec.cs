@@ -271,7 +271,7 @@ internal sealed class TerrainPatchCollection : IGameCollection
 
     /// <inheritdoc/>
     public (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items) Capture(
-        WorldViewCodec codec, PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous)
+        WorldViewCodec codec, PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous, Action<string, ZoneCoordinate>? locate)
     {
         var patches = view.Snapshot.TerrainPatches ?? TerrainPatches.Empty;
         TerrainPatchCodec.Validate(patches);

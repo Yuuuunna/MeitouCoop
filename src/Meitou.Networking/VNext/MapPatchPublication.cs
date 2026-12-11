@@ -50,7 +50,7 @@ sealed class MapPatchPublication
     /// <summary>
     /// Adds changed entries within the remaining byte budget, followed by the complete manifest if it fits.
     /// </summary>
-    internal void Append(long budget, TimeProvider clock, Action<byte, ushort, byte[]> add)
+    internal void Append(long budget, TimeProvider clock, Action<byte, ushort, byte[], MapPatch?> add)
     {
         if (_pending is not { } pending) return;
 
@@ -70,7 +70,7 @@ sealed class MapPatchPublication
                     return;
                 }
 
-                add(7, Field, GameCollectionSchema.Entry(key, bytes));
+                add(7, Field, GameCollectionSchema.Entry(key, bytes), patch);
                 _sent[key] = (patch.Hash, now);
                 pending.Changed = true;
                 budget -= size;
@@ -91,7 +91,7 @@ sealed class MapPatchPublication
                 return;
             }
 
-            add(6, Field, manifest);
+            add(6, Field, manifest, null);
             foreach (string removed in _sent.Keys.Except(keys, StringComparer.Ordinal).ToArray())
                 _sent.Remove(removed);
             _committed = keys;

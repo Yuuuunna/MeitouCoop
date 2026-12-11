@@ -17,9 +17,13 @@ public enum GameDepartureReason
 public readonly record struct GameEntityDeparture(ulong Entity, uint InterestGeneration, GameDepartureReason Reason);
 public sealed record GameMotionCapture(MotionRecord Record, MotionRelevance Relevance);
 public sealed record GameStateMotionPublication(IReadOnlyList<GameMotionCapture> Motion, IReadOnlyList<(ulong Entity, uint Generation)> WithdrawnMotion);
+/// <summary>Attribution for an encoded component record with a single known world zone.</summary>
+public readonly record struct GameComponentZone(ushort Field, ZoneCoordinate Zone);
 public sealed record GameStatePublication(ulong Sequence, bool Baseline, IReadOnlyList<byte[]> Frames)
 {
     public IReadOnlyDictionary<ushort, long> ComponentBytes { get; init; } = new Dictionary<ushort, long>();
+    /// <summary>Optional spatial subset of ComponentBytes for server-side diagnostics.</summary>
+    public IReadOnlyDictionary<GameComponentZone, long>? ComponentZoneBytes { get; init; }
     public bool RequiresBulk => Baseline || MoreTerrain || Frames.Sum(f => (long)f.Length) > 64 * 1024;
     /// <summary>
     /// A subsequent bulk transfer will finish this publication's terrain before the view can be acknowledged.
@@ -105,7 +109,12 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
         _ => GameComponentSchema.ViewFields.FirstOrDefault(f => f.Id == id)?.Name ?? GameComponentSchema.SnapshotFields.FirstOrDefault(f => f.Id == id)?.Name ?? GameComponentSchema.CharacterFields.FirstOrDefault(f => f.Id == id)?.Name ?? throw new ArgumentOutOfRangeException(nameof(id)),
     };
     public PlayerWorldView DetachForEncoding(PlayerWorldView view) => _ragdollCapture.Detach(codec, view);
-    public GameStatePublication Capture(PlayerWorldView view, IReadOnlyDictionary<ulong, AnimationPlaybackState>? animations = null, IReadOnlySet<ulong>? destroyedEntities = null)
+    public GameStatePublication Capture(PlayerWorldView view, IReadOnlyDictionary<ulong, AnimationPlaybackState>? animations = null, IReadOnlySet<ulong>? destroyedEntities = null) =>
+        Capture(view, animations, destroyedEntities, measureZones: false);
+
+    /// <summary>Encodes the normal publication with optional diagnostic attribution for spatial records.</summary>
+    public GameStatePublication Capture(PlayerWorldView view, IReadOnlyDictionary<ulong, AnimationPlaybackState>? animations,
+        IReadOnlySet<ulong>? destroyedEntities, bool measureZones)
     {
         if (_terrain.Pending || _maps.Pending) throw new InvalidOperationException("Finish the terrain publication before taking another bulk capture.");
         WorldViewCodec.Validate(view);
@@ -127,7 +136,8 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
         var captures = new List<GameMotionCapture>();
         var withdrawals = new List<(ulong Entity, uint Generation)>();
         long capturedBytes = stream.Length + sizeof(int);
-        var records = new List<(byte Kind, ulong Entity, uint Generation, ushort Field, byte[] Data)>();
+        var records = new List<PublicationRecord>();
+        ZoneCoordinate? characterZone = null;
         void ReserveCaptured(long bytes)
         {
             capturedBytes += bytes;
@@ -140,7 +150,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
             var key = (entity, field);
             if (!_previous.TryGetValue(key, out var prior) || (!ReferenceEquals(prior, data) && !prior.AsSpan().SequenceEqual(data)))
             {
-                records.Add((2, entity, generation, field, data));
+                records.Add(new(2, entity, generation, field, data, characterZone));
                 _previous[key] = data;
                 if (trackObject)
                     _previousObjects[key] = tracked;
@@ -163,9 +173,10 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
                 ? cached : f.Encode(codec, view.Snapshot);
             Add(0, 0, f.Id, bytes, staticLabels ? view.Snapshot.ModJobNames : null, staticLabels);
         }
-        ReserveCaptured(CaptureCollections(view, (kind, field, value) => records.Add((kind, 0, 0, field, value))));
+        ReserveCaptured(CaptureCollections(view, (kind, field, value, zone) => records.Add(new(kind, 0, 0, field, value, zone)), measureZones));
         foreach (var c in view.Snapshot.Characters)
         {
+            if (measureZones) characterZone = WorldLayout.ZoneOf(c.Position.X, c.Position.Z);
             ulong entity = entityOf(c.Id);
             if (entity == 0 || !current.Add(entity))
                 throw new InvalidDataException("Missing or duplicate character entity.");
@@ -191,7 +202,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
             {
                 byte[] identity = codec.EncodeComponent(c.Id);
                 ReserveCaptured(identity.Length + 19L);
-                records.Add((1, entity, generation, 0, identity));
+                records.Add(new(1, entity, generation, 0, identity, characterZone));
             }
             CaptureEffectDefinitions(entity, c, out byte[] definitionBytes, out var definitionState);
             Add(entity, generation, GameComponentSchema.EffectDefinitionsField, definitionBytes, definitionState, true);
@@ -241,7 +252,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
                     {
                         byte[] definition = _animationDescriptors.EncodeDefinition(descriptor);
                         ReserveCaptured(definition.Length + 19L);
-                        records.Add((9, 0, 0, 3003, definition));
+                        records.Add(new(9, 0, 0, 3003, definition));
                     }
                 Add(entity, generation, 3002, dynamicState);
             }
@@ -252,7 +263,8 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
         foreach (var gone in _entities.Keys.Where(e => !current.Contains(e)).ToArray())
         {
             ReserveCaptured(19);
-            records.Add(((byte)(destroyedEntities?.Contains(gone) == true ? 4 : 3), gone, _entities[gone].Generation, 0, []));
+            records.Add(new((byte)(destroyedEntities?.Contains(gone) == true ? 4 : 3), gone, _entities[gone].Generation, 0, [],
+                measureZones && _motion.TryGetValue(gone, out var oldMotion) ? WorldLayout.ZoneOf(oldMotion.Record.Position.X, oldMotion.Record.Position.Z) : null));
             withdrawals.Add((gone, _entities[gone].Generation));
             _motion.Remove(gone);
             _entities.Remove(gone);
@@ -272,22 +284,23 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
         long wireBytes = stream.Length + sizeof(int) + terrainPlaceholder + records.Sum(record => 19L + record.Data.Length);
         long terrainBudget = Math.Min(GameStateWire.MaximumBytes - capturedBytes, GameStateWire.MaximumBulkPayloadBytes - wireBytes);
         _terrain.Begin(view.Snapshot.TerrainPatches);
-        _terrain.Append(terrainBudget, _timeProvider, (kind, field, value) =>
+        _terrain.Append(terrainBudget, _timeProvider, (kind, field, value, patch) =>
         {
-            records.Add((kind, 0, 0, field, value));
+            records.Add(new(kind, 0, 0, field, value, PatchZone(patch, WorldLayout.SampleSpacing, measureZones)));
             terrainBudget -= 19L + value.Length;
         });
         _maps.Begin(view.Snapshot.MapPatches);
         if (!_terrain.Pending && terrainBudget > 0)
-            _maps.Append(terrainBudget, _timeProvider, (kind, field, value) => records.Add((kind, 0, 0, field, value)));
+            _maps.Append(terrainBudget, _timeProvider, (kind, field, value, patch) =>
+                records.Add(new(kind, 0, 0, field, value, MapZone(patch, measureZones))));
         if (_terrain.Pending || _maps.Pending)
         {
             _terrainSource = view;
-            if (_terrain.Pending && emptyTerrain is not null) records.Add((6, 0, 0, TerrainPatchPublication.Field, emptyTerrain));
-            if (_maps.Pending && emptyMaps is not null) records.Add((6, 0, 0, MapPatchPublication.Field, emptyMaps));
+            if (_terrain.Pending && emptyTerrain is not null) records.Add(new(6, 0, 0, TerrainPatchPublication.Field, emptyTerrain));
+            if (_maps.Pending && emptyMaps is not null) records.Add(new(6, 0, 0, MapPatchPublication.Field, emptyMaps));
         }
 
-        return EncodePublication(revision, baseline, stream, writer, records.OrderBy(record => record.Kind == 9 ? 0 : 1).ToList()) with
+        return EncodePublication(revision, baseline, stream, writer, records.OrderBy(record => record.Kind == 9 ? 0 : 1).ToList(), measureZones) with
         {
             Motion = captures.AsReadOnly(),
             WithdrawnMotion = withdrawals.AsReadOnly(),
@@ -297,35 +310,41 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
     /// <summary>
     /// Encodes the next terrain batch from the same authority capture. Call while the last bulk publication reports more terrain.
     /// </summary>
-    public GameStatePublication ContinueTerrain()
+    public GameStatePublication ContinueTerrain() => ContinueTerrain(measureZones: false);
+
+    /// <summary>Continues a terrain or map publication with optional spatial diagnostic accounting.</summary>
+    public GameStatePublication ContinueTerrain(bool measureZones)
     {
         var view = _terrainSource ?? throw new InvalidOperationException("There is no terrain publication to continue.");
         ulong revision = checked(++_sequence);
         using var stream = new BoundedBuffer(GameStateWire.MaximumBytes);
         using var writer = new BinaryWriter(stream);
         WritePublicationClock(writer, view);
-        var records = new List<(byte Kind, ulong Entity, uint Generation, ushort Field, byte[] Data)>();
+        var records = new List<PublicationRecord>();
         long budget = GameStateWire.MaximumBulkPayloadBytes - stream.Length - sizeof(int);
         if (_terrain.Pending)
         {
-            _terrain.Append(budget, _timeProvider, (kind, field, value) =>
+            _terrain.Append(budget, _timeProvider, (kind, field, value, patch) =>
             {
-                records.Add((kind, 0, 0, field, value));
+                records.Add(new(kind, 0, 0, field, value, PatchZone(patch, WorldLayout.SampleSpacing, measureZones)));
                 budget -= 19L + value.Length;
             });
         }
         if (!_terrain.Pending && _maps.Pending && budget > 0)
-            _maps.Append(budget, _timeProvider, (kind, field, value) => records.Add((kind, 0, 0, field, value)));
+            _maps.Append(budget, _timeProvider, (kind, field, value, patch) =>
+                records.Add(new(kind, 0, 0, field, value, MapZone(patch, measureZones))));
         if (!_terrain.Pending && !_maps.Pending) _terrainSource = null;
-        return EncodePublication(revision, false, stream, writer, records);
+        return EncodePublication(revision, false, stream, writer, records, measureZones);
     }
 
     /// <summary>
     /// Serializes one bounded set of records into the bulk publication's frames.
     /// </summary>
     GameStatePublication EncodePublication(ulong revision, bool baseline, BoundedBuffer stream, BinaryWriter writer,
-        List<(byte Kind, ulong Entity, uint Generation, ushort Field, byte[] Data)> records)
+        List<PublicationRecord> records, bool measureZones)
     {
+        var totals = new Dictionary<ushort, long>();
+        var zoned = measureZones ? new Dictionary<GameComponentZone, long>() : null;
         writer.Write(records.Count);
         foreach (var r in records)
         {
@@ -334,6 +353,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
             writer.Write(r.Generation);
             writer.Write(r.Field);
             WriteValue(writer, r.Data);
+            CountComponent(totals, zoned, r.Field, r.Data.Length, r.Zone);
         }
 
         if (stream.Length > GameStateWire.MaximumBytes)
@@ -341,9 +361,40 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
         return new(revision, baseline, GameStateWire.Split(sessionEpoch, viewEpoch, revision, baseline, stream.ToArray()))
         {
             MoreTerrain = _terrain.Pending || _maps.Pending,
-            ComponentBytes = records.GroupBy(r => r.Field).ToDictionary(g => g.Key, g => g.Sum(r => 19L + r.Data.Length))
+            ComponentBytes = totals,
+            ComponentZoneBytes = zoned,
         };
     }
+
+    /// <summary>One serialized record. The diagnostic zone never enters the wire representation.</summary>
+    readonly record struct PublicationRecord(byte Kind, ulong Entity, uint Generation, ushort Field, byte[] Data, ZoneCoordinate? Zone = null);
+
+    /// <summary>Counts the record envelope and encoded payload exactly once.</summary>
+    static void CountComponent(Dictionary<ushort, long> totals, Dictionary<GameComponentZone, long>? zoned,
+        ushort field, int payloadLength, ZoneCoordinate? zone)
+    {
+        long bytes = 19L + payloadLength;
+        totals[field] = totals.GetValueOrDefault(field) + bytes;
+        if (zoned is null || zone is not { } location) return;
+
+        var key = new GameComponentZone(field, location);
+        zoned[key] = zoned.GetValueOrDefault(key) + bytes;
+    }
+
+    /// <summary>Attributes a patch only when all of its samples lie in one zone.</summary>
+    static ZoneCoordinate? PatchZone(GridPatch? patch, double spacing, bool measureZones)
+    {
+        if (!measureZones || patch is null) return null;
+
+        double origin = WorldLayout.HalfWorldSize;
+        var first = WorldLayout.ZoneOf(patch.Column0 * spacing - origin, patch.Row0 * spacing - origin);
+        var last = WorldLayout.ZoneOf((patch.Column1 - 1) * spacing - origin, (patch.Row1 - 1) * spacing - origin);
+        return first == last ? first : null;
+    }
+
+    /// <summary>Uses the correct sampling grid for each map kind.</summary>
+    static ZoneCoordinate? MapZone(MapPatch? patch, bool measureZones) =>
+        measureZones && patch is not null ? PatchZone(patch, MapPatch.SampleSize(patch.Kind), measureZones) : null;
 
     void EncodeCharacterField(GameComponentSchema.Field<CharacterSnapshot> f, ulong entity, CharacterSnapshot c, PlayerWorldView view, bool spawn, out byte[] data, out object? tracked, out bool trackObject)
     {

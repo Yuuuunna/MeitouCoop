@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Meitou.Data.World;
 using Meitou.Simulation;
 
 namespace Meitou.Networking.VNext;
@@ -23,7 +24,12 @@ public sealed partial class GameStatePublisher
 
     /// <summary>Bounded reliable critical changes while bulk is busy. Only events, announced entities' playback,
     /// shared visual requests, departures and clocks advance; unencoded scene/private fields retain their prior comparison baseline.</summary>
-    public IReadOnlyList<GameStatePublication> CaptureCritical(PlayerWorldView view, IReadOnlyDictionary<ulong, AnimationPlaybackState>? animations = null, IReadOnlySet<ulong>? destroyedEntities = null)
+    public IReadOnlyList<GameStatePublication> CaptureCritical(PlayerWorldView view, IReadOnlyDictionary<ulong, AnimationPlaybackState>? animations = null, IReadOnlySet<ulong>? destroyedEntities = null) =>
+        CaptureCritical(view, animations, destroyedEntities, measureZones: false);
+
+    /// <summary>Encodes critical changes with optional diagnostic attribution for spatial records.</summary>
+    public IReadOnlyList<GameStatePublication> CaptureCritical(PlayerWorldView view, IReadOnlyDictionary<ulong, AnimationPlaybackState>? animations,
+        IReadOnlySet<ulong>? destroyedEntities, bool measureZones)
     {
         WorldViewCodec.Validate(view);
         if (_identity != new RecipientCaptureIdentity(view.World, view.Player, view.ConnectionGeneration) || _sequence == 0)
@@ -58,7 +64,7 @@ public sealed partial class GameStatePublisher
             }
         }
 
-        CaptureCollections(view, (kind, field, value) =>
+        CaptureCollections(view, (kind, field, value, _) =>
         {
             if (kind == 6 && value.Length > CriticalPartPayload)
             {
@@ -156,6 +162,8 @@ public sealed partial class GameStatePublisher
             using var writer = new BinaryWriter(stream);
             WritePublicationClock(writer, view);
             writer.Write(parts[i].Count);
+            var totals = new Dictionary<ushort, long>();
+            var zoned = measureZones ? new Dictionary<GameComponentZone, long>() : null;
             foreach (var record in parts[i])
             {
                 writer.Write(record.Kind);
@@ -163,6 +171,8 @@ public sealed partial class GameStatePublisher
                 writer.Write(record.Generation);
                 writer.Write(record.Field);
                 WriteValue(writer, record.Value);
+                var position = measureZones && record.Entity != 0 ? ZoneOfEntity(record.Entity) : null;
+                CountComponent(totals, zoned, record.Field, record.Value.Length, position);
             }
 
             var frames = GameStateWire.Split(sessionEpoch, viewEpoch, _sequence + (ulong)i + 1, false, stream.ToArray(), compress: true);
@@ -170,7 +180,20 @@ public sealed partial class GameStatePublisher
             total += Math.Max(bytes, stream.Length);
             if (bytes > 64 * 1024 || total > GameStateWire.MaximumBytes)
                 throw new InvalidDataException("Critical lifecycle publication exceeds outstanding capacity.");
-            result.Add(new(_sequence + (ulong)i + 1, false, frames) { Motion = i == 0 ? roots.Motion : [], WithdrawnMotion = i == 0 ? roots.WithdrawnMotion : [], ComponentBytes = parts[i].GroupBy(r => r.Field).ToDictionary(g => g.Key, g => g.Sum(r => 19L + r.Value.Length)), });
+            result.Add(new(_sequence + (ulong)i + 1, false, frames)
+            {
+                Motion = i == 0 ? roots.Motion : [],
+                WithdrawnMotion = i == 0 ? roots.WithdrawnMotion : [],
+                ComponentBytes = totals,
+                ComponentZoneBytes = zoned,
+            });
+        }
+
+        ZoneCoordinate? ZoneOfEntity(ulong entity)
+        {
+            if (current.TryGetValue(entity, out var character)) return WorldLayout.ZoneOf(character.Position.X, character.Position.Z);
+            if (_motion.TryGetValue(entity, out var motion)) return WorldLayout.ZoneOf(motion.Record.Position.X, motion.Record.Position.Z);
+            return null;
         }
 
         _sequence = finalRevision;

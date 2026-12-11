@@ -23,7 +23,8 @@ public static class DiagnosticPackage
             ?? throw new InvalidDataException("Invalid diagnostic manifest.");
         if (snapshot.Schema != 1 || snapshot.Report == Guid.Empty || snapshot.Run == Guid.Empty || snapshot.Artifact == Guid.Empty ||
             snapshot.Frequency <= 0 || snapshot.Role is not ("client" or "server") || snapshot.Events is null or { Length: > 8192 } ||
-            snapshot.Samples is null or { Length: > 180 } || snapshot.Network is null or { Length: > 2048 } || snapshot.Log is null or { Length: > 512 })
+            snapshot.Samples is null or { Length: > 180 } || snapshot.Network is null or { Length: > 2048 } || snapshot.Log is null or { Length: > 512 } ||
+            snapshot.Bandwidth is { Length: > DiagnosticRecorder.BandwidthCapacity })
             throw new InvalidDataException("Invalid diagnostic schema, identity or collection bounds.");
         if (snapshot.Events.Any(e => e.Timestamp <= 0 || !Enum.IsDefined(e.Stage) || !Enum.IsDefined(e.Outcome) || !Enum.IsDefined(e.Endpoint)))
             throw new InvalidDataException("Invalid diagnostic event.");
