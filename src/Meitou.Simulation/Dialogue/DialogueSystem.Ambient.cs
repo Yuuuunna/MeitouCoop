@@ -14,7 +14,13 @@ namespace Meitou.Simulation.Dialogue;
 /// A line on show over a character's head (docs/game/dialogue.md "Ambient conversations"): <see cref="Large"/> for the events that use the large
 /// font, <see cref="Interrupting"/> for the interrupting set, whose bubbles fade over a longer range and stay on screen.
 /// </summary>
-public sealed record SpeechBubble(CharacterId Speaker, string Text, bool Large, bool Interrupting = false);
+public sealed record SpeechBubble(CharacterId Speaker, string Text, bool Large, bool Interrupting = false)
+{
+    /// <summary>
+    /// The other participant when this is a transient, uncommitted speech preview.
+    /// </summary>
+    public CharacterId? PreviewFor { get; init; }
+}
 
 /// <summary>
 /// The dialogue system's ambient conversations: event lines said as bubbles over heads (the sight events fired by

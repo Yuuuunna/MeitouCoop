@@ -2719,6 +2719,8 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
 - **Speech bubbles** (`Meitou.Simulation.Dialogue`; `Find<DialogueSystem>()`): `Say(world, who, text, seconds = 0)` shows a line over a
   character as an ambient line is (normal font; 0 seconds: 2 + 0.12 x its length), replacing its line on show. Not hashed or saved; like
   any line on show it keeps the character from starting another until it ends. Serial phases only. Engine API.
+  `World.SetSpeechPreview` updates overhead text for a pending line through the same renderer, with optional single-player visibility.
+  `World.ClearSpeechPreview` or cancelling the supplied lifetime removes it. A preview produces no dialogue log entry and does not hold the speaker.
   `Say(world, who, text, SpeechOptions)` returns whether it was said and takes `Seconds`, `Large` (the announcements' font),
   `Interrupting` (fades over a longer range, stays on screen), `Facing` (a character the speaker turns to once, unless down or carried),
   `Logged` (also written to the dialogue log), `OnlyWhenFree` (not said over another line or in a conversation) and `Holds` (default true;

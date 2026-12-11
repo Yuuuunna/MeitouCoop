@@ -196,6 +196,11 @@ public sealed partial class World : IDisposable
     /// The lines over characters' heads and the tick each ends at (<see cref="Bark"/>).
     /// </summary>
     readonly Dictionary<CharacterId, (string Text, long Until, SpeechStyle Style, bool Direct)> _barks = [];
+
+    /// <summary>
+    /// Uncommitted overhead text by speaker, optionally addressed to a single viewer.
+    /// </summary>
+    readonly Dictionary<CharacterId, (Dialogue.SpeechBubble Bubble, PlayerId? Recipient, CancellationToken Lifetime)> _speechPreviews = [];
     /// <summary>
     /// The animation system (null: none).
     /// </summary>
@@ -1756,13 +1761,41 @@ public sealed partial class World : IDisposable
     {
         Physical.RequireSerial();
         if (string.IsNullOrWhiteSpace(text) || text.Length > 4096 || !Enum.IsDefined(style)) return false;
-        if (!Characters.TryResolveNext(speaker, out int slot) || Characters.Cold(slot) is not { } cold
-            || cold.DiedTick >= 0 || cold.Medical is { Incapacitated: true }) return false;
+        if (SpeakingBody(speaker) is not { } cold) return false;
 
         StoreBubble(speaker, text, style, true);
         SaidPublic(speaker, cold.Name, text, cold.IsPlayer);
         return true;
     }
+
+    /// <summary>
+    /// Replaces a speaker's display-only preview in the native bubble layer until it is cleared. Serial phases only.
+    /// </summary>
+    public bool SetSpeechPreview(CharacterId speaker, CharacterId listener, string text, CancellationToken lifetime, PlayerId? recipient = null)
+    {
+        Physical.RequireSerial();
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 4096 || recipient is { IsNone: true } || SpeakingBody(speaker) is null)
+            return false;
+
+        _speechPreviews[speaker] = (new Dialogue.SpeechBubble(speaker, text, false) { PreviewFor = listener }, recipient, lifetime);
+        return true;
+    }
+
+    /// <summary>
+    /// Withdraws a speaker's preview. Serial phases only.
+    /// </summary>
+    public void ClearSpeechPreview(CharacterId speaker)
+    {
+        Physical.RequireSerial();
+        _speechPreviews.Remove(speaker);
+    }
+
+    /// <summary>
+    /// Resolves a speaker who is currently able to voice a line.
+    /// </summary>
+    CharacterCold? SpeakingBody(CharacterId speaker) =>
+        Characters.TryResolveNext(speaker, out int slot) && Characters.Cold(slot) is { DiedTick: < 0 } cold &&
+        cold.Medical is not { Incapacitated: true } ? cold : null;
 
     /// <summary>
     /// Keeps the line for the native ambient duration.

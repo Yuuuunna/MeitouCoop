@@ -5,6 +5,7 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 
 ## Unreleased
 
+- Code mods can update transient speech bubbles while preparing a line.
 - Coop: remove and reorder jobs and edit outpost names and public access from the Meitou HUD.
 - Coop: confirm town-house purchases from the building panel or third-person prompt.
 - Coop: close the actual container session and send characters to open machine inventories.

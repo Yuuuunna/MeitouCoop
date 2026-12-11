@@ -330,7 +330,7 @@ public sealed partial class World
             Trade = trade,
             Conversation = _dialogues?.PublishConversation(),
             CharacterTrade = _dialogues?.PublishCharacterTrade(),
-            Speech = PublishSpeech(),
+            Speech = PublishSpeech(PlayerId.Local),
             DialogueRequest = _dialogues?.PublishRequest(),
             CameraCut = _dialogues?.PublishCut(),
             Towns = Player.Towns,
@@ -509,7 +509,27 @@ public sealed partial class World
     /// <summary>
     /// The dialogue's speech bubbles, then the <see cref="Bark"/>s still due whose speaker has no dialogue line on show; expired barks are dropped.
     /// </summary>
-    IReadOnlyList<Dialogue.SpeechBubble> PublishSpeech()
+    IReadOnlyList<Dialogue.SpeechBubble> PublishSpeech(PlayerId recipient)
+    {
+        var speech = PublishSpokenLines();
+        if (_speechPreviews.Count == 0) return speech;
+
+        foreach (var gone in _speechPreviews.Where(item => item.Value.Lifetime.IsCancellationRequested).Select(item => item.Key).ToArray())
+            _speechPreviews.Remove(gone);
+
+        var previews = _speechPreviews.Values.Where(item => item.Recipient is null || item.Recipient == recipient)
+            .Select(item => item.Bubble)
+            .Where(item => SpeakingBody(item.Speaker) is not null)
+            .ToDictionary(item => item.Speaker);
+        if (previews.Count == 0) return speech;
+
+        return [.. speech.Where(line => !previews.ContainsKey(line.Speaker)), .. previews.Values];
+    }
+
+    /// <summary>
+    /// Publishes voiced dialogue and barks with their normal lifetimes.
+    /// </summary>
+    IReadOnlyList<Dialogue.SpeechBubble> PublishSpokenLines()
     {
         var speech = _dialogues?.PublishSpeech() ?? [];
         if (_barks.Count == 0) return speech;

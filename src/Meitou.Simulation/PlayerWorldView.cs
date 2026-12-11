@@ -252,7 +252,7 @@ public sealed partial class World
             PlayerTrade = PlayerTrades.Publish(this, connection.Player),
             Party = Parties.Publish(this, connection.Player, visible),
             Projectiles = (_projectiles?.PublishProjectiles() ?? []).Where(p => Nearby(p.Position)).Select(p => p with { Shooter = visible.Contains(p.Shooter) ? p.Shooter : CharacterId.None }).ToArray(),
-            Speech = PublishSpeech().Where(s => visible.Contains(s.Speaker)).ToArray(),
+            Speech = PublishSpeech(connection.Player).Where(s => visible.Contains(s.Speaker)).ToArray(),
             Towns = state.Towns.ToArray(),
             Camps = state.Camps.ToArray(),
             KnownFactions = state.KnownFactions.ToHashSet(),
