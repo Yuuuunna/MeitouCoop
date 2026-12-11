@@ -2314,13 +2314,13 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         var wild = WildSites;
         for (int w = 0; w < wild.Count && w < _wildCentres.Length; w++)
         {
-            if (wild[w] is not { Kind: WildKind.Nest, Nest: { } nest } site || _wildCentres[w] is not { } centre) continue;
+            if (wild[w] is not { Kind: WildKind.Nest, Nest: not null } site || _wildCentres[w] is not { } centre) continue;
             float d2 = NearestViewer(centre, WorldLayout.ZoneOf(centre.X, centre.Y), []), far = DiscoverRangeOf(TownType.Nest);
             var flags = d2 < ExploreRange * ExploreRange ? TownKnowledge.Discovered | TownKnowledge.Explored : d2 < far * far ? TownKnowledge.Discovered : TownKnowledge.None;
             if (flags == TownKnowledge.None) continue;
-            var faction = site.Faction >= 0 && site.Faction < _data.Factions.Count ? _data.Factions[site.Faction] : null;
-            if ((flags & TownKnowledge.Explored) != 0 && !player.Camps.Any(c => c.Site == w && (c.Known & TownKnowledge.Explored) != 0)) player.Meet(faction is null ? -1 : site.Faction);
-            player.KnowCamp(new CampView(w, nest.Id, nest.Name, faction?.Id ?? nest.Faction ?? "", faction?.NotReal ?? false, new Vector3(centre.X, 0, centre.Y), flags), flags);
+            if ((flags & TownKnowledge.Explored) != 0 && site.Faction < _data.Factions.Count
+                && !player.Camps.Any(c => c.Site == w && (c.Known & TownKnowledge.Explored) != 0)) player.Meet(site.Faction);
+            player.KnowCamp(MapCamp(site, new Vector3(centre.X, 0, centre.Y), flags), flags);
         }
         // A camp known from a save gets its place once its nest has loaded (never when the wild layout gives that site another nest).
         foreach (var camp in player.Camps)

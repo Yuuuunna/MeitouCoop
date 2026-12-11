@@ -6,13 +6,14 @@ using Meitou.Simulation.Population;
 namespace Meitou.Simulation.Saving;
 
 /// <summary>
-/// Versioned authority and faction-resource checkpoint metadata. Does not replace character records or account authentication.
+/// Versioned checkpoint metadata for player authority, private maps, and faction resources.
 /// </summary>
 public static class PlayerRegistrySave
 {
     sealed record Document(int Version, FactionCatalogueState Catalogue, FactionDiplomacyState Diplomacy, ulong EntityHighWater,
         ulong[] Entities, PlayerRegistryState Authority, SavedFactionResources[] Resources, CreationQualificationState? Qualifications = null, InvitationState? Invitations = null,
-        CampaignTargetState? Campaigns = null, Dialogue.AreaArrivalMemory[]? AreaArrivals = null, PartyState? Parties = null);
+        CampaignTargetState? Campaigns = null, Dialogue.AreaArrivalMemory[]? AreaArrivals = null, PartyState? Parties = null,
+        PlayerMapSave.SavedMap[]? PlayerMaps = null);
     static readonly JsonSerializerOptions Json = new()
     {
         RespectNullableAnnotations = true,
@@ -36,9 +37,9 @@ public static class PlayerRegistrySave
         var campaigns = CampaignTargetSave.Capture(world);
         CampaignTargetSave.Validate(campaigns, data);
         var arrivals = world.Systems.OfType<Dialogue.DialogueSystem>().FirstOrDefault()?.CaptureAreaArrivals() ?? [];
-        return JsonSerializer.SerializeToUtf8Bytes(new Document(10, catalogue, diplomacy,
+        return JsonSerializer.SerializeToUtf8Bytes(new Document(11, catalogue, diplomacy,
             world.Entities.LastAllocated, world.Entities.All.Select(e => e.Value).ToArray(), authority, resources, qualifications, invitations, campaigns,
-            arrivals, world.Parties.Capture()), Json);
+            arrivals, world.Parties.Capture(), PlayerMapSave.Capture(world, data)), Json);
     }
 
     /// <summary>
@@ -69,7 +70,7 @@ public static class PlayerRegistrySave
         Document document;
         try { document = JsonSerializer.Deserialize<Document>(bytes, Json) ?? throw new InvalidDataException("Empty player registry."); }
         catch (JsonException e) { throw new InvalidDataException("Malformed player registry.", e); }
-        if (document.Version is < 2 or > 10 || document.Catalogue?.Factions is null || document.Catalogue.Factions.Any(f => f is null) ||
+        if (document.Version is < 2 or > 11 || document.Catalogue?.Factions is null || document.Catalogue.Factions.Any(f => f is null) ||
             document.Diplomacy is null || document.Entities is null || document.Authority is null || document.Resources is null)
             throw new InvalidDataException("Unsupported player registry schema.");
         if (document.Version < 4)
@@ -147,6 +148,9 @@ public static class PlayerRegistrySave
         }
         if (document.Parties is null) throw new InvalidDataException("Missing party state.");
         document.Parties.Validate(document.Authority.Players.Select(p => p.Id));
+        if ((document.Version >= 11) != (document.PlayerMaps is not null))
+            throw new InvalidDataException("Missing or unexpected player maps.");
+        if (document.PlayerMaps is { } maps) PlayerMapSave.ValidateIdentities(maps, document.Authority.Players);
         FactionRelations.ValidateState(document.Diplomacy, document.Catalogue.Factions.Select(f => f.Id).ToArray());
         return document;
     }
@@ -183,7 +187,9 @@ public static class PlayerRegistrySave
     public static void Restore(World world, PopulationData data, ReadOnlySpan<byte> bytes)
     {
         var document = ValidateWorld(world, data, bytes);
+        var maps = document.PlayerMaps is { } saved ? PlayerMapSave.PrepareRestore(world, data, saved) : [];
         world.Players.Restore(document.Authority, data.Factions.Count);
+        foreach (var map in maps) world.Players.Find(map.Player)!.State.RestoreMapKnowledge(map.Towns, map.Camps, map.Factions);
         world.Parties.Restore(document.Parties!);
         FactionResourceSave.Restore(world, document.Resources, data.Db);
         data.Relations.Restore(document.Diplomacy);

@@ -169,6 +169,7 @@ public class PlayerInvitationServiceTests
             d => [new PlayerSystem(d)], new SaveCaptureOptions { DataFiles = data.Db.Files }));
         Assert.Same(original, s.World);
         json = JsonNode.Parse(saved.Metadata)!; json["Version"] = 6; json["Authority"]!["Version"] = 3;
+        json.AsObject().Remove("PlayerMaps");
         Assert.Throws<InvalidDataException>(() => PlayerRegistrySave.PrepareCatalogue(Data(), Encoding.UTF8.GetBytes(json.ToJsonString())));
     }
 

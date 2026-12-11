@@ -490,8 +490,10 @@ reader/writer overlap, competing-writer exclusion, corruption/extra-file/path re
 filesystem process-interruption contract, not a guarantee against hardware/power-loss filesystem failures.
 The metadata container checks JSON/schema-version presence; schema validation belongs to its consumer.
 
-`PlayerRegistrySave` captures/restores the authority and faction-resource portion of checkpoint metadata.
-Schema 10/authority schema 4 persist account bindings, retired-role state and `PlayerRoleHistory`: NeverAssigned, Assigned or Unknown. Initial grants
+`PlayerRegistrySave` captures/restores player authority, private maps, and faction resources. Schema 11 stores each remote player's town and camp
+discovery flags against persistent location IDs and their known factions against the checkpoint catalogue. Earlier schemas load with empty remote
+maps. The local profile keeps its map in the native world records.
+Authority schema 4 persists account bindings, retired-role state and `PlayerRoleHistory`: NeverAssigned, Assigned or Unknown. Initial grants
 and transfers mark the recipient Assigned; revocation, dismissal, membership removal and death never clear
 it. Schema-2 metadata migrates players with surviving grants to Assigned and all others to Unknown, since
 absence of a current grant cannot prove that no role ever existed. Current metadata requires the history

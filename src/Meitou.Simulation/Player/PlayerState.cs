@@ -414,6 +414,16 @@ public sealed class PlayerState
     }
 
     /// <summary>
+    /// Takes ownership of the detached map data resolved for this player during checkpoint load.
+    /// </summary>
+    internal void RestoreMapKnowledge(TownKnowledge[] towns, CampView[] camps, HashSet<int> factions)
+    {
+        Towns = towns;
+        Camps = camps;
+        KnownFactions = factions;
+    }
+
+    /// <summary>
     /// The map was opened: no town or camp is recently discovered any more.
     /// </summary>
     internal void SeeDiscoveries()

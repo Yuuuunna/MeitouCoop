@@ -28,6 +28,7 @@ public partial class SaveWorldTests
         else game.World.Players.SetMembership(PlayerId.Local, game.World.Player.Faction, FactionPermission.All);
         var document = JsonNode.Parse(PlayerRegistrySave.Capture(game.World, game.Data))!;
         document["Version"] = 3;
+        document.AsObject().Remove("PlayerMaps");
         document["Authority"]!["Version"] = 2;
         if (!qualification) document.AsObject().Remove("Qualifications");
         Assert.Throws<InvalidDataException>(() => PlayerRegistrySave.PrepareCatalogue(game.Data, Encoding.UTF8.GetBytes(document.ToJsonString())));
@@ -44,6 +45,7 @@ public partial class SaveWorldTests
         var save = SaveCapture.Capture(game.World, game.Data, new SaveClock(1, 12, 0));
         var document = JsonNode.Parse(PlayerRegistrySave.Capture(game.World, game.Data))!;
         document["Version"] = 2; document["Authority"]!["Version"] = 1;
+        document.AsObject().Remove("PlayerMaps");
         foreach (var player in document["Authority"]!["Players"]!.AsArray())
         {
             player!.AsObject().Remove("RoleHistory");
@@ -61,7 +63,7 @@ public partial class SaveWorldTests
         Assert.Equal(PlayerRoleHistory.Unknown, restored.Players.Find(unknown.Id)!.RoleHistory);
         Assert.Equal(PlayerEntryRoute.AwaitingAssignment, restored.Players.AssessEntry(unknown.Id).Route);
         var captured = JsonNode.Parse(PlayerRegistrySave.Capture(restored, game.Data))!;
-        Assert.Equal(10, captured["Version"]!.GetValue<int>());
+        Assert.Equal(11, captured["Version"]!.GetValue<int>());
         Assert.Equal(4, captured["Authority"]!["Version"]!.GetValue<int>());
         Assert.All(restored.Players.All, player => Assert.Null(player.Account));
     }

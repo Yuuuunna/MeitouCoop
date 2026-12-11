@@ -217,7 +217,7 @@ public sealed class PartyAuthorityTests
         var save = SaveCapture.Capture(s.World, s.Data, new SaveClock(1, 12, 0));
         byte[] metadata = PlayerRegistrySave.Capture(s.World, s.Data);
         var json = JsonNode.Parse(metadata)!;
-        Assert.Equal(10, json["Version"]!.GetValue<int>());
+        Assert.Equal(11, json["Version"]!.GetValue<int>());
         Assert.Equal(4, json["Authority"]!["Version"]!.GetValue<int>());
 
         using var restored = NewWorld(s.Data);
@@ -240,6 +240,7 @@ public sealed class PartyAuthorityTests
         VerifyComponentRoundTrip(view, codec, marker);
 
         json["Version"] = 9;
+        json.AsObject().Remove("PlayerMaps");
         Assert.Throws<InvalidDataException>(() => PlayerRegistrySave.PrepareCatalogue(s.Data, JsonSerializer.SerializeToUtf8Bytes(json)));
         json.AsObject().Remove("Parties");
         byte[] legacy = JsonSerializer.SerializeToUtf8Bytes(json);

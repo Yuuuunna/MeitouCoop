@@ -260,7 +260,7 @@ public sealed partial class PopulationSystem
     /// <summary>
     /// Lays out the wild sites once, when the data has a biome map (with a loaded save's nests first).
     /// </summary>
-    void EnsureWild(World world)
+    internal void EnsureWild(World world)
     {
         if (_wildSites is not null || _data.Biomes is not { } biomes) return;
         var saved = world.Saved;
@@ -306,10 +306,8 @@ public sealed partial class PopulationSystem
             var flags = (state.Bools.GetValueOrDefault("discovered") ? TownKnowledge.Discovered : 0)
                 | (state.Bools.GetValueOrDefault("explored") ? TownKnowledge.Explored : 0)
                 | (state.Bools.GetValueOrDefault("recently discovered") ? TownKnowledge.Recent : 0);
-            if (flags == 0 || !byInstance.TryGetValue(nest.Instance, out int site) || _wildSites[site].Nest is not { } town) continue;
-            var faction = _wildSites[site].Faction >= 0 ? _data.Factions[_wildSites[site].Faction] : null;
-            world.Player.KnowCamp(new CampView(site, town.Id, town.Name, faction?.Id ?? town.Faction ?? "", faction?.NotReal ?? false, nest.Position,
-                flags), flags);
+            if (flags == 0 || !byInstance.TryGetValue(nest.Instance, out int site)) continue;
+            world.Player.KnowCamp(MapCamp(_wildSites[site], nest.Position, flags), flags);
         }
 
         foreach (var nest in saved.Nests)
@@ -335,6 +333,16 @@ public sealed partial class PopulationSystem
     /// Remembers the save instance and handle of nest site <paramref name="site"/>.
     /// </summary>
     internal void RememberNest(int site, string instance, Data.Save.Hand handle) => _nestSaveIds[site] = (instance, handle);
+
+    /// <summary>
+    /// Projects the nest at this wild site into a player's map.
+    /// </summary>
+    internal CampView MapCamp(WildSite site, Vector3 position, TownKnowledge flags)
+    {
+        var nest = site.Nest!;
+        var faction = (uint)site.Faction < (uint)_data.Factions.Count ? _data.Factions[site.Faction] : null;
+        return new CampView(site.Index, nest.Id, nest.Name, faction?.Id ?? nest.Faction ?? "", faction?.NotReal ?? false, position, flags);
+    }
 
     /// <summary>
     /// The nest site whose remembered handle is <paramref name="handle"/> (by its container and serial, as handles are matched); -1 for none.
