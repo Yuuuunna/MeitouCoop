@@ -14,8 +14,10 @@ namespace Meitou.Simulation.Trading;
 
 public sealed partial class TradeSystem
 {
-    /// <summary>One player's transient interaction; stock, prices and restocking belong to the parent world system.</summary>
-    sealed class Interaction(TradeSystem owner, PlayerId playerId)
+    /// <summary>
+    /// A trade interaction uses a player's faction purse or an autonomous customer's squad purse.
+    /// </summary>
+    sealed class Interaction(TradeSystem owner, PlayerId playerId, Squad? customerSquad = null)
     {
         PopulationData Data => owner._data;
         CharacterAssembly Assembly => owner._assembly;
@@ -182,6 +184,21 @@ public sealed partial class TradeSystem
         bool CanReadFunds(World world) => _authorization is null || world.Players.Find(playerId)?.HasPermission(_customerFaction, FactionPermission.ReadFunds) == true;
         PlayerState Player(World world) => world.Players.Find(playerId)!.State;
         FactionState Funds(World world) => world.Factions.GetOrCreate(_customerFaction);
+        /// <summary>
+        /// The customer's available cats, independent of the presentation of the trade.
+        /// </summary>
+        long Balance(World world) => customerSquad?.Money ?? Funds(world).Money;
+
+        /// <summary>
+        /// Posts the same transfer between the two purses for either type of customer.
+        /// </summary>
+        void Pay(World world, Squad merchant, long toCustomer)
+        {
+            if (customerSquad is not null) customerSquad.Money += toCustomer;
+            else Funds(world).Money += toCustomer;
+            merchant.Money -= toCustomer;
+        }
+
         static long Budget(long payer, long receiver) => Math.Min(Math.Max(0, payer), receiver < 0 ? long.MaxValue : long.MaxValue - receiver);
 
         static bool InventoryMatches(World world, TradeCommand command, Inventory source) =>
@@ -308,13 +325,33 @@ public sealed partial class TradeSystem
         {
             if (!Resolve(world, out int c, out int t, out var shop)) return false;
             var squad = world.Squads.Find(world.Characters.Cold(t)!.SquadId)!;
-            if (!item.IsStolenFor(world.Characters.Cold(c)!.Faction, Data) || !Fences(item, squad, shop!.Terms) || !owner.Caught(world, c, t, item, squad, shop.Terms)) return Smuggling(world, c, item, shop!.Terms);
+            return SaleRefusal(world, c, t, item, squad, shop!.Terms) is not null;
+        }
+
+        /// <summary>
+        /// Runs the shared sale checks and returns the rule that stopped the sale.
+        /// </summary>
+        string? SaleRefusal(World world, int seller, int trader, ItemInstance item, Squad squad, Trader terms)
+        {
+            if (!item.IsStolenFor(world.Characters.Cold(seller)!.Faction, Data) || !Fences(item, squad, terms)
+                || !owner.Caught(world, seller, trader, item, squad, terms))
+                return Smuggling(world, seller, item, terms) ? "caught_smuggling" : null;
+
             var witness = _trader;
-            world.Post(playerId, "Got caught selling stolen item.");
-            world.CloseInventories(world.Characters.IdOf(c));
-            if (Crimes is { } crimes && crimes.SetPending(world, c, Crime.CrimeCode.Fencing, squad.Faction, witness, Crime.CrimeSystem.MinTimer, viaWrapper: true))
-                crimes.Book(world, c, squad.Faction, witness);
-            return true;
+            NotifyCaught(world, seller, "Got caught selling stolen item.");
+            if (Crimes is { } crimes && crimes.SetPending(world, seller, Crime.CrimeCode.Fencing, squad.Faction, witness, Crime.CrimeSystem.MinTimer, viaWrapper: true))
+                crimes.Book(world, seller, squad.Faction, witness);
+            return "caught_fencing";
+        }
+
+        /// <summary>
+        /// Closes the seller's open inventory and posts the refusal when this is a player interaction.
+        /// </summary>
+        void NotifyCaught(World world, int seller, string message)
+        {
+            if (!_open) return;
+            world.Post(playerId, message);
+            world.CloseInventories(world.Characters.IdOf(seller));
         }
 
         /// <summary>
@@ -326,8 +363,7 @@ public sealed partial class TradeSystem
             if (owner.PlayersFaction(world, terms.Faction) || terms.BuysIllegal || (uint)terms.Site >= (uint)Data.SiteFactions.Count || Market(world).FactionCulture(Data.SiteFactions[terms.Site]) is not { } culture || !culture.Illegal.Contains(item.Record)) return false;
             var witness = _trader;
             var customer = world.Characters.IdOf(seller);
-            world.Post(playerId, "Attempted smuggling!");
-            world.CloseInventories(customer);
+            NotifyCaught(world, seller, "Attempted smuggling!");
             if (!terms.BuysStolen) world.Defer(new Dialogue.DialogueEvent(witness, customer, 8) { Tick = world.Tick + 1 });
             return true;
         }
@@ -376,48 +412,93 @@ public sealed partial class TradeSystem
         /// <summary>
         /// Reports a completed trade window transaction after money and goods have moved.
         /// </summary>
-        static void ReportDeal(World world, int customerSlot, int traderSlot, bool sell, string record, int units, long price, bool buyback)
+        static void ReportDeal(World world, int customerSlot, int traderSlot, bool sell, string record, int units, long price, bool buyback, string site = "")
         {
             if (!world.TradeObservers.Active) return;
 
             var customer = TradeObservers.Party(world, customerSlot);
             var trader = TradeObservers.Party(world, traderSlot);
             var kind = sell ? TradeSaleKind.WindowSell : TradeSaleKind.WindowBuy;
-            TradeObservers.Report(world, kind, record, units, price, sell ? trader : customer, sell ? customer : trader, buyback: buyback);
+            TradeObservers.Report(world, kind, record, units, price, sell ? trader : customer, sell ? customer : trader, site, buyback: buyback);
+        }
+
+        /// <summary>
+        /// Executes the window's settlement rules without a registered window or a window-scoped buyback receipt.
+        /// </summary>
+        internal static ShopTradeResult TradeAt(TradeSystem owner, World world, int c, int t, Shop shop, string record, int count, bool sell, Squad? purse)
+        {
+            var characters = world.Characters;
+            var customer = characters.Cold(c)!;
+            var trade = new Interaction(owner, PlayerId.Local, purse)
+            {
+                _customer = characters.IdOf(c), _trader = characters.IdOf(t), _customerFaction = customer.Faction,
+            };
+            trade._session.Active = false;
+
+            owner.PrepareView(world, shop);
+            try
+            {
+                var inventory = sell ? customer.Inventory! : shop.Window;
+                var (index, item) = FindForDeal(inventory, record, count);
+                if (item is null) return new(0, 0, "item_unavailable");
+
+                var token = InventoryItemToken.Of(InventoryItemView.Of(index, item));
+                return sell ? trade.Sell(world, c, t, shop, item, new(token, count) { Tick = world.Tick })
+                    : trade.Buy(world, c, t, shop, item, new(token, count) { Tick = world.Tick, Equip = false });
+            }
+            finally
+            {
+                owner.SettleView(world, shop);
+            }
+        }
+
+        /// <summary>
+        /// Selects a usable stack with the requested units, or a smaller stack for a partial deal.
+        /// </summary>
+        static (int Index, ItemInstance? Item) FindForDeal(Inventory inventory, string record, int count)
+        {
+            (int, ItemInstance?) partial = default;
+            foreach (var (index, item) in inventory.All().Index())
+            {
+                if (item.Record != record || item.Death || item.LockedOn || !InventoryCommands.IsMovableSection(item.Section)) continue;
+                if (item.Quantity >= count) return (index, item);
+                if (partial.Item2 is null) partial = (index, item);
+            }
+
+            return partial;
         }
 
         void Buy(World world, BuyItem buy)
         {
             if (!Resolve(world, out int c, out int t, out var shop)) return;
             if (!InventoryMatches(world, buy, shop!.Window)) return;
+            if (Find(shop!.Window, buy.Item) is not { } item) return;
+            Buy(world, c, t, shop, item, buy);
+        }
+
+        /// <summary>
+        /// Buys and immediately settles the units the customer can afford and hold.
+        /// </summary>
+        ShopTradeResult Buy(World world, int c, int t, Shop shop, ItemInstance item, BuyItem buy)
+        {
             var cold = world.Characters.Cold(c)!;
             var squad = world.Squads.Find(world.Characters.Cold(t)!.SquadId)!;
-            if (Find(shop!.Window, buy.Item) is not { } item) return;
-            if (item.Contents is { Items.Count: > 0 }) { world.Post(playerId, BagNotEmpty); return; }
+            if (item.Contents is { Items.Count: > 0 }) return Refuse(world, "bag_not_empty", BagNotEmpty);
             var m = Market(world);
-            int units = Affordable(world, m, item, Math.Clamp(buy.Quantity, 1, item.Quantity), false, shop.Terms, squad.Faction, Budget(Funds(world).Money, squad.Money));
-            if (units == 0)
-            {
-                world.Post(playerId, "You can't afford that.");
-                return;
-            }
+            int units = Affordable(world, m, item, Math.Clamp(buy.Quantity, 1, item.Quantity), false, shop.Terms, squad.Faction, Budget(Balance(world), squad.Money));
+            if (units == 0) return Refuse(world, "insufficient_funds", "You can't afford that.");
             bool buyback = IsBuyback(item, false);
             var receipt = Receipt(world, m, item, units, false, shop.Terms, squad.Faction);
             var bought = item.WithQuantity(units);
             bought.Buyback = receipt;
             long price = Price(world, m, item, units, false, shop.Terms, squad.Faction);
             int placed = PutBought(buy, shop.Window, item, bought, units, receipt, cold);
-            if (placed == 0)
-            {
-                world.Post(playerId, "No room for that item.");
-                return;
-            }
+            if (placed == 0) return Refuse(world, "no_inventory_space", "No room for that item.");
             if (placed < units) price = Price(world, m, item, placed, false, shop.Terms, squad.Faction);
             if (item.Contents is null) Take(shop.Window, item, placed);
-            Funds(world).Money -= price;
-            squad.Money += price;
-
-            ReportDeal(world, c, t, false, item.Record, placed, price, buyback);
+            Pay(world, squad, -price);
+            ReportDeal(world, c, t, false, item.Record, placed, price, buyback, _open ? "" : shop.Building ?? "");
+            return new(placed, price);
         }
 
         /// <summary>
@@ -485,28 +566,24 @@ public sealed partial class TradeSystem
             if (!Resolve(world, out int c, out int t, out var shop)) return;
             var cold = world.Characters.Cold(c)!;
             if (!InventoryMatches(world, sell, cold.Inventory!)) return;
-            var tc = world.Characters.Cold(t)!;
-            var squad = world.Squads.Find(tc.SquadId)!;
-            if (Find(cold.Inventory!, sell.Item) is not { } item || !InventoryCommands.IsMovableSection(item.Section)) return;
-            if (item.LockedOn) { world.Post(playerId, "This item is locked in place and cannot be removed."); return; }
-            if (item.Contents is { Items.Count: > 0 }) { world.Post(playerId, BagNotEmpty); return; }
+            if (Find(cold.Inventory!, sell.Item) is not { } item) return;
+            Sell(world, c, t, shop!, item, sell);
+        }
+
+        /// <summary>
+        /// Sells through the same inventory, price and crime rules for a player or autonomous customer.
+        /// </summary>
+        ShopTradeResult Sell(World world, int c, int t, Shop shop, ItemInstance item, SellItem sell)
+        {
+            var cold = world.Characters.Cold(c)!;
+            var squad = world.Squads.Find(world.Characters.Cold(t)!.SquadId)!;
+            if (!InventoryCommands.IsMovableSection(item.Section)) return new(0, 0, "item_unavailable");
+            if (item.LockedOn) return Refuse(world, "item_unavailable", "This item is locked in place and cannot be removed.");
+            if (item.Contents is { Items.Count: > 0 }) return Refuse(world, "bag_not_empty", BagNotEmpty);
             var m = Market(world);
-            int units = Affordable(world, m, item, Math.Clamp(sell.Quantity, 1, item.Quantity), true, shop!.Terms, cold.Faction, Budget(squad.Money, Funds(world).Money));
-            if (units == 0)
-            {
-                world.Post(playerId, "The shopkeeper can't afford that.");
-                return;
-            }
-            if (item.IsStolenFor(cold.Faction, Data) && Fences(item, squad, shop.Terms) && owner.Caught(world, c, t, item, squad, shop.Terms))
-            {
-                var witness = _trader;
-                world.Post(playerId, "Got caught selling stolen item.");
-                world.CloseInventories(world.Characters.IdOf(c));
-                if (Crimes is { } crimes && crimes.SetPending(world, c, Crime.CrimeCode.Fencing, squad.Faction, witness, Crime.CrimeSystem.MinTimer, viaWrapper: true))
-                    crimes.Book(world, c, squad.Faction, witness);
-                return;
-            }
-            if (Smuggling(world, c, item, shop.Terms)) return;
+            int units = Affordable(world, m, item, Math.Clamp(sell.Quantity, 1, item.Quantity), true, shop.Terms, cold.Faction, Budget(squad.Money, Balance(world)));
+            if (units == 0) return Refuse(world, "insufficient_funds", "The shopkeeper can't afford that.");
+            if (SaleRefusal(world, c, t, item, squad, shop.Terms) is { } refusal) return new(0, 0, refusal);
             bool buyback = IsBuyback(item, true);
             var receipt = Receipt(world, m, item, units, true, shop.Terms, cold.Faction);
             var sold = item.WithQuantity(units);
@@ -516,19 +593,23 @@ public sealed partial class TradeSystem
             int placed = item.Contents is not null
                 ? TransferContainer(cold.Inventory!, sell.Item, shop.Window, sell.X is not null ? "main" : null, sell.X ?? 0, sell.Y, false, null, grow: true)
                 : sell.X is { } sx ? PlaceAt(shop.Window, sold, units, "main", sx, sell.Y, grow: true) : PlaceStock(shop.Window, sold, units);
-            if (placed == 0)
-            {
-                world.Post(playerId, "No room for that item.");
-                return;
-            }
+            if (placed == 0) return Refuse(world, "no_inventory_space", "No room for that item.");
             if (item.Contents is not null) item.Buyback = receipt;
             if (placed < units) price = Price(world, m, item, placed, true, shop.Terms, cold.Faction);
             if (item.Contents is null) Take(cold.Inventory!, item, placed);
             if (equipped) Assembly.RefreshEquipment(cold);
-            squad.Money -= price;
-            Funds(world).Money += price;
+            Pay(world, squad, price);
+            ReportDeal(world, c, t, true, item.Record, placed, price, buyback, _open ? "" : shop.Building ?? "");
+            return new(placed, price);
+        }
 
-            ReportDeal(world, c, t, true, item.Record, placed, price, buyback);
+        /// <summary>
+        /// Reports a failure to the player only when this trade has a visible window.
+        /// </summary>
+        ShopTradeResult Refuse(World world, string error, string message)
+        {
+            if (_open) world.Post(playerId, message);
+            return new(0, 0, error);
         }
 
         /// <summary>How many of <paramref name="wanted"/> units the payer's <paramref name="money"/> covers (the trade window splits the stack to what is affordable).</summary>
@@ -570,7 +651,7 @@ public sealed partial class TradeSystem
 
         TradeReceipt? Receipt(World world, Market market, ItemInstance item, int units, bool sell, Trader terms, int holder)
         {
-            if (IsBuyback(item, sell)) return null;
+            if (!_session.Active || IsBuyback(item, sell)) return null;
             var coins = new long[units];
             long previous = 0;
             for (int n = 1; n <= units; n++)

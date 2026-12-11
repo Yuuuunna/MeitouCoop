@@ -14,6 +14,11 @@ using Meitou.Simulation.Population;
 namespace Meitou.Simulation.Trading;
 
 /// <summary>
+/// The actual units and cats exchanged at a shop, or a refusal from the simulation.
+/// </summary>
+public readonly record struct ShopTradeResult(int Units, long Price, string? Error = null);
+
+/// <summary>
 /// The player opens a trade between one of their characters and a trader (Meitou's Trade order): the customer gets order 12 Talking on the trader
 /// in its queue, walks up and the trade window opens in reach instead of the conversation (<see cref="Dialogue.DialogueOrders.Trade"/>).
 /// </summary>
@@ -827,7 +832,7 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     internal List<StockBox> BoxesOf(World world, Shop shop, out bool all)
     {
         all = true;
-        if (shop.Building is null) return [new StockBox(shop.Stock)];
+        if (shop.Building is null && shop.Containers.Count == 0) return [new StockBox(shop.Stock)];
 
         var boxes = new List<StockBox>(shop.Containers.Count);
 
@@ -1185,6 +1190,28 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
 
     /// <summary>Flushes the player's held-stock mutation before another command can use that stock.</summary>
     internal void SettleOpenStock(World world, PlayerId player) => _interactions.GetValueOrDefault(player)?.SettleStock(world);
+
+    /// <summary>
+    /// Executes a local shop deal for an admitted customer and the trader's resolved shop without opening a player window.
+    /// </summary>
+    public ShopTradeResult TradeAt(World world, CharacterId customer, CharacterId trader, Shop shop, string record, int count, bool sell, PlayerId? issuer)
+    {
+        world.Physical.RequireSerial();
+        if (customer == trader || count < 1 || !world.Characters.TryResolveNext(customer, out int c)
+            || world.Characters.Cold(c) is not { Inventory: not null } buyer || !world.Characters.TryResolveNext(trader, out int t)
+            || world.Squads.Find(world.Characters.Cold(t)!.SquadId) is not { } seller || !ReferenceEquals(shop, seller.Shop))
+            return new(0, 0, "shop_unavailable");
+
+        if (buyer.IsPlayer && world.Players.RequiresExplicitControl && (issuer is not { } player || !world.Players.CanControl(player, customer)
+            || world.Players.Find(player)?.HasPermission(buyer.Faction, FactionPermission.SpendFunds) != true))
+            return new(0, 0, "spending_authority_required");
+
+        var purse = buyer.IsPlayer ? null : world.Squads.Find(buyer.SquadId);
+        if (buyer.IsPlayer ? world.Factions.Find(buyer.Faction) is null : purse is null || purse == seller)
+            return new(0, 0, "customer_purse_unavailable");
+
+        return Interaction.TradeAt(this, world, c, t, shop, record, count, sell, purse);
+    }
 
     /// <summary>
     /// Applies trading deltas to physical stock and refreshes a projection when another actor changed its containers.
