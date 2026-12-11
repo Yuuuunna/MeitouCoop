@@ -7473,8 +7473,44 @@ msgid "Cancelling mod synchronization; close again when it finishes."
 msgstr "Annullamento della sincronizzazione delle mod; chiudi di nuovo al termine."
 
 #. machine-translated
-msgid "Use Save and stop in Meitou Coop before closing the launcher."
-msgstr "Usa Salva e arresta in Meitou Coop prima di chiudere il launcher."
+msgid "Use Save and stop on the Server page before closing the launcher."
+msgstr "Usa «Salva e arresta» nella pagina Server prima di chiudere il launcher."
+
+msgid "SERVER"
+msgstr "SERVER"
+
+msgid "Checkpoint history"
+msgstr "Cronologia dei salvataggi"
+
+msgid "Choose an earlier checkpoint"
+msgstr "Scegli un salvataggio precedente"
+
+msgid "Load checkpoints"
+msgstr "Carica i salvataggi"
+
+msgid "Restore and start"
+msgstr "Ripristina e avvia"
+
+msgid "Loading checkpoints…"
+msgstr "Caricamento dei salvataggi…"
+
+msgid "No earlier checkpoints are available."
+msgstr "Non ci sono salvataggi precedenti disponibili."
+
+msgid "Restore checkpoint?"
+msgstr "Ripristinare il salvataggio?"
+
+msgid "Restore {1}? World progress saved after this checkpoint will be rolled back."
+msgstr "Ripristinare {1}? I progressi del mondo salvati dopo questo salvataggio saranno annullati."
+
+msgid "The server did not return its checkpoint history within 30 seconds."
+msgstr "Il server non ha restituito la cronologia dei salvataggi entro 30 secondi."
+
+msgid "Could not load server checkpoints (exit code {1}). {2}"
+msgstr "Impossibile caricare i salvataggi del server (codice di uscita {1}). {2}"
+
+msgid "The server returned no checkpoint list."
+msgstr "Il server non ha restituito un elenco dei salvataggi."
 
 #. machine-translated
 msgid ""

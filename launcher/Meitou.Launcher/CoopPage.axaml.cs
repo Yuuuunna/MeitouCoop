@@ -3,7 +3,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Meitou.Connections;
-using Meitou.Content;
 
 namespace Meitou.Launcher;
 
@@ -48,14 +47,9 @@ public sealed partial class CoopPage : UserControl
     public CoopPage() => InitializeComponent();
 
     /// <summary>
-    /// Whether the launcher still owns a dedicated server that must save before the window closes.
-    /// </summary>
-    internal bool IsServerRunning => HostedServer.IsRunning;
-
-    /// <summary>
     /// Connects the page to the window's settings.
     /// </summary>
-    internal void Configure(LauncherConfig config, Func<GameInstall?> install)
+    internal void Configure(LauncherConfig config)
     {
         _config = config;
         _updating = true;
@@ -63,7 +57,6 @@ public sealed partial class CoopPage : UserControl
         LocalPathBox.Text = config.LocalClientPath ?? "";
         AddressBox.Text = config.ServerAddress;
         SyncModsBox.IsChecked = config.SyncServerMods;
-        HostedServer.Configure(config, install);
         ShowHistory();
         _updating = false;
     }

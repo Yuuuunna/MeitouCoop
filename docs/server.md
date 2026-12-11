@@ -72,13 +72,16 @@ Changes run on the serialized world owner and apply globally to connected player
 selection to zero without an Active player; returning players resume the selected speed, while explicit `speed 0` stays paused.
 The selection starts at 1 on process startup and is not persisted in configuration or checkpoints. Invalid speeds leave it unchanged.
 
-Startup restores the latest complete checkpoint; corruption fails startup rather than resetting the world.
+Startup restores the checkpoint named by `current.json`. Corruption fails startup.
+With the server stopped, `--list-checkpoints` prints the configured world's published checkpoint history as JSON without loading Kenshi.
+`--restore-checkpoint ID` starts from a published snapshot and replaces `current.json` after the world and multiplayer metadata load
+successfully. A rejected snapshot leaves the pointer intact. Older snapshots stay subject to the configured retention policy.
 New accounts use private initial-start qualifications and durable creation, never `StartPlayer`. Periodic
 and final saves run on the world owner after peer teardown. Failed critical persistence prevents a final
 snapshot and reports failure; the last complete checkpoint remains authoritative.
 
 **Observed** (`CheckpointStore`, `CheckpointRetention`): top-level `MaxCheckpointSizeGiB` in `server.json` defaults to `2`
-(`0` disables pruning). After startup restore and each successful save, the server totals managed directories under
+(`0` disables pruning). After ordinary startup restore and each successful save, the server totals managed directories under
 `world/checkpoints` and deletes the oldest removable ones only while over the target. It always keeps the current checkpoint
 and the latest published checkpoint of each server-local calendar date, using manifest modification times. Legacy sealed
 bundles without a temporary pointer count as published. Abandoned staging directories may be removed; unrelated names are

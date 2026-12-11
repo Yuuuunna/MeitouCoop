@@ -8251,8 +8251,44 @@ msgstr "请先启动服务端以生成控制台日志。"
 msgid "Could not open the selected server path."
 msgstr "无法打开所选服务端路径。"
 
-msgid "Use Save and stop in Meitou Coop before closing the launcher."
-msgstr "请先在 Meitou Coop 页面点击“保存并停服”，再关闭启动器。"
+msgid "Use Save and stop on the Server page before closing the launcher."
+msgstr "关闭启动器前，请在服务端页面点“保存并停止”。"
+
+msgid "SERVER"
+msgstr "服务端"
+
+msgid "Checkpoint history"
+msgstr "历史存档"
+
+msgid "Choose an earlier checkpoint"
+msgstr "选择较早的存档"
+
+msgid "Load checkpoints"
+msgstr "加载存档列表"
+
+msgid "Restore and start"
+msgstr "恢复并启动"
+
+msgid "Loading checkpoints…"
+msgstr "正在加载存档列表…"
+
+msgid "No earlier checkpoints are available."
+msgstr "没有可恢复的历史存档。"
+
+msgid "Restore checkpoint?"
+msgstr "恢复存档？"
+
+msgid "Restore {1}? World progress saved after this checkpoint will be rolled back."
+msgstr "要恢复 {1} 吗？此存档之后保存的世界进度将被回退。"
+
+msgid "The server did not return its checkpoint history within 30 seconds."
+msgstr "服务端未在 30 秒内返回存档列表。"
+
+msgid "Could not load server checkpoints (exit code {1}). {2}"
+msgstr "无法加载服务端存档（退出代码 {1}）。{2}"
+
+msgid "The server returned no checkpoint list."
+msgstr "服务端未返回存档列表。"
 
 msgid "Synchronize server mods before connecting"
 msgstr "连接前自动同步服务端模组"

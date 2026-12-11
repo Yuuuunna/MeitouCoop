@@ -52,6 +52,11 @@ public sealed record ServerConfiguration
     /// </summary>
     internal long MaxCheckpointBytes => (long)(MaxCheckpointSizeGiB * BytesPerGiB);
 
+    /// <summary>
+    /// Uses the configured world path for both catalogue queries and server startup.
+    /// </summary>
+    internal Meitou.Runtime.CheckpointStore OpenCheckpointStore() => new(Path.GetFullPath(WorldDirectory, DataDirectory), MaxCheckpointBytes);
+
     public ulong WorldSeed { get; init; } = BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8));
     public string DefaultStart { get; init; } = "Wanderer";
     public int CharacterLimit { get; init; } = 30;
@@ -159,7 +164,12 @@ public sealed record ServerConfiguration
         return updated;
     }
 
-    public static ServerConfiguration Load(string path)
+    public static ServerConfiguration Load(string path) => Load(path, createIfMissing: true);
+
+    /// <summary>
+    /// Loads the selected configuration, creating defaults only for callers that allow it.
+    /// </summary>
+    internal static ServerConfiguration Load(string path, bool createIfMissing)
     {
         path = Path.GetFullPath(path);
         var json = new JsonSerializerOptions
@@ -167,7 +177,7 @@ public sealed record ServerConfiguration
             WriteIndented = true,
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
         };
-        if (!File.Exists(path))
+        if (createIfMissing && !File.Exists(path))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(new ServerConfiguration(), json));

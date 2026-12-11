@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Meitou.Content;
 
 namespace Meitou.Launcher;
@@ -51,10 +52,57 @@ sealed record ServerTarget(string Exe, string ConfigPath)
     /// <summary>
     /// Creates a hidden console child with redirected commands and logs, without renderer, Steam or client launch options.
     /// </summary>
-    public ProcessStartInfo CreateStartInfo(GameInstall install)
+    public ProcessStartInfo CreateStartInfo(GameInstall install, Guid? checkpoint)
     {
         string workingDirectory = Path.GetDirectoryName(ConfigPath)!;
         Directory.CreateDirectory(workingDirectory);
+        var start = CreateStartInfo(workingDirectory);
+        start.Environment[GameInstall.EnvironmentVariable] = install.Root;
+        if (checkpoint is { } id)
+        {
+            start.ArgumentList.Add("--restore-checkpoint");
+            start.ArgumentList.Add(id.ToString("D"));
+        }
+        return start;
+    }
+
+    /// <summary>
+    /// Reads the selected server's catalogue without loading Kenshi content or starting a listener.
+    /// </summary>
+    public async Task<ServerCheckpointInfo[]> ListCheckpointsAsync()
+    {
+        var start = CreateStartInfo(Path.GetDirectoryName(Exe)!);
+        start.ArgumentList.Add("--list-checkpoints");
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("The dedicated server did not start.");
+        process.StandardInput.Close();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var errors = process.StandardError.ReadToEndAsync(timeout.Token);
+        try
+        {
+            await Task.WhenAll(output, errors, process.WaitForExitAsync(timeout.Token));
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            throw new TimeoutException("The server did not return its checkpoint history within 30 seconds.");
+        }
+
+        if (process.ExitCode != 0)
+        {
+            using var lines = new StringReader(await errors);
+            throw new IOException(LauncherText.Translate("Could not load server checkpoints (exit code {1}). {2}", process.ExitCode, lines.ReadLine()));
+        }
+
+        return JsonSerializer.Deserialize(await output, ServerCheckpointJson.Default.ServerCheckpointInfoArray)
+            ?? throw new InvalidDataException("The server returned no checkpoint list.");
+    }
+
+    /// <summary>
+    /// Creates a hidden dedicated server child with its own runtime and redirected streams.
+    /// </summary>
+    ProcessStartInfo CreateStartInfo(string workingDirectory)
+    {
         var start = new ProcessStartInfo(Exe)
         {
             WorkingDirectory = workingDirectory,
@@ -65,7 +113,6 @@ sealed record ServerTarget(string Exe, string ConfigPath)
             RedirectStandardError = true,
         };
         ClientRuntime.Configure(start);
-        start.Environment[GameInstall.EnvironmentVariable] = install.Root;
         start.ArgumentList.Add("--config");
         start.ArgumentList.Add(ConfigPath);
         return start;

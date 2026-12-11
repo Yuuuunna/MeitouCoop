@@ -2,6 +2,7 @@ using Meitou.Simulation.Bodies;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Meitou.Content;
 using Meitou.Data.Gameplay;
 using Meitou.Networking;
@@ -17,6 +18,8 @@ static class Program
         --config <file>             Server JSON; created on first use (default server.json).
         --create-account <name>     Issue an account and export a private connection JSON; then exit.
         --output <file>             Connection JSON destination (default server-data/connections/<account>.json).
+        --list-checkpoints         List published checkpoints as JSON; then exit.
+        --restore-checkpoint <id>  Start from a published checkpoint and make it current after it loads.
         --run-for-seconds <seconds> Graceful bounded run for manual startup checks.
         --help                     Show this help without loading game content.
         Stop with Ctrl+C or enter stop. Save immediately by entering save.
@@ -33,6 +36,8 @@ static class Program
             string configFile = "server.json";
             string? accountName = null, output = null;
             double? runSeconds = null;
+            bool listCheckpoints = false;
+            Guid? restoreCheckpoint = null;
             for (int i = 0; i < args.Length; i++)
             {
                 string Next() => ++i < args.Length ? args[i] : throw new ArgumentException("Missing command-line value.");
@@ -51,6 +56,14 @@ static class Program
                     case "--output":
                         output = Next();
                         break;
+                    case "--list-checkpoints":
+                        listCheckpoints = true;
+                        break;
+                    case "--restore-checkpoint":
+                        if (!Guid.TryParse(Next(), out Guid id) || id == Guid.Empty)
+                            throw new ArgumentException("--restore-checkpoint requires a checkpoint ID.");
+                        restoreCheckpoint = id;
+                        break;
                     case "--run-for-seconds":
                         runSeconds = double.Parse(Next(), CultureInfo.InvariantCulture);
                         break;
@@ -63,7 +76,19 @@ static class Program
                 throw new ArgumentException("Run duration must be 0–86400 seconds.");
             if (output is not null && accountName is null)
                 throw new ArgumentException("--output requires --create-account.");
-            var config = ServerConfiguration.Load(configFile);
+            if (listCheckpoints && (accountName is not null || restoreCheckpoint is not null || runSeconds is not null))
+                throw new ArgumentException("--list-checkpoints cannot be combined with account creation or server startup.");
+            if (restoreCheckpoint is not null && accountName is not null)
+                throw new ArgumentException("--restore-checkpoint cannot be combined with --create-account.");
+
+            var config = ServerConfiguration.Load(configFile, createIfMissing: !listCheckpoints && restoreCheckpoint is null);
+            var store = config.OpenCheckpointStore();
+            if (listCheckpoints)
+            {
+                Console.WriteLine(JsonSerializer.Serialize(store.ListHistory(), ServerCheckpointJson.Default.ServerCheckpointInfoArray));
+                return 0;
+            }
+
             Directory.CreateDirectory(config.DataDirectory);
             using var diagnostics = new Meitou.Diagnostics.DiagnosticSession("server", ServerCompatibility.EngineBuild,
                 Path.Combine(config.DataDirectory, "diagnostics"));
@@ -105,20 +130,7 @@ static class Program
                 new WorldSettings { Seed = config.WorldSeed, Threads = config.SimulationThreads, PublishSnapshots = false },
                 trustedCodeMods: trustedCodeMods, modSettings: config.ModSettings, gameplay: config.Gameplay, notifyReady: false);
             host.Population.Relations.PlayerFaction = -1;
-            var store = new CheckpointStore(Path.GetFullPath(config.WorldDirectory, config.DataDirectory), config.MaxCheckpointBytes);
-            var checkpoints = host.CreateCheckpointCoordinator(store);
-            var saved = store.LoadCurrent();
-            if (saved is not null)
-            {
-                var restored = host.RestoreCheckpoint(checkpoints, saved);
-                checkpoints = restored.Coordinator;
-                if (restored.CleanupFailure is not null)
-                    throw new IOException("Old-world cleanup failed after restore.", restored.CleanupFailure);
-                Console.WriteLine("Restored checkpoint " + saved.Id);
-                store.PruneAfterRestore(saved);
-            }
-            else if (host.Mods is { } mods) mods.TellReady(host.World, new WorldStart(WorldStartKind.NewGame));
-            else host.World.TellReady(new WorldStart(WorldStartKind.NewGame));
+            var checkpoints = StartWorld(host, store, restoreCheckpoint);
 
             var rules = config.Rules(GameplayRules.Capture(host.World));
             host.World.ObserveLatency(Meitou.Diagnostics.LatencyTrace.Sink);
@@ -257,6 +269,40 @@ static class Program
             Console.Error.WriteLine("Server failed: " + error.GetType().Name + ": " + error.Message);
             Console.Error.WriteLine(error.StackTrace);
             return 1;
+        }
+    }
+
+    /// <summary>
+    /// Loads the selected or current checkpoint before binding services to the restored world.
+    /// </summary>
+    static WorldCheckpointCoordinator StartWorld(HeadlessWorld host, CheckpointStore store, Guid? selected)
+    {
+        var coordinator = host.CreateCheckpointCoordinator(store);
+        if (selected is { } id)
+        {
+            var restored = store.RestorePublished(id, Restore);
+            Console.WriteLine("Restored checkpoint " + id);
+            return restored;
+        }
+
+        if (store.LoadCurrent() is { } saved)
+        {
+            var restored = Restore(saved);
+            Console.WriteLine("Restored checkpoint " + saved.Id);
+            store.PruneAfterRestore(saved);
+            return restored;
+        }
+
+        if (host.Mods is { } mods) mods.TellReady(host.World, new WorldStart(WorldStartKind.NewGame));
+        else host.World.TellReady(new WorldStart(WorldStartKind.NewGame));
+        return coordinator;
+
+        WorldCheckpointCoordinator Restore(StoredCheckpoint checkpoint)
+        {
+            var restored = host.RestoreCheckpoint(coordinator, checkpoint);
+            if (restored.CleanupFailure is not null)
+                throw new IOException("Old-world cleanup failed after restore.", restored.CleanupFailure);
+            return restored.Coordinator;
         }
     }
 }

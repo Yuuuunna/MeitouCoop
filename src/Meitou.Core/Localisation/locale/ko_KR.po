@@ -7470,8 +7470,44 @@ msgid "Cancelling mod synchronization; close again when it finishes."
 msgstr "모드 동기화를 취소하고 있습니다. 완료되면 다시 닫으세요."
 
 #. machine-translated
-msgid "Use Save and stop in Meitou Coop before closing the launcher."
-msgstr "런처를 닫기 전에 Meitou Coop에서 저장 후 중지를 사용하세요."
+msgid "Use Save and stop on the Server page before closing the launcher."
+msgstr "런처를 닫기 전에 서버 페이지에서 ‘저장하고 중지’를 선택하세요."
+
+msgid "SERVER"
+msgstr "서버"
+
+msgid "Checkpoint history"
+msgstr "체크포인트 기록"
+
+msgid "Choose an earlier checkpoint"
+msgstr "이전 체크포인트 선택"
+
+msgid "Load checkpoints"
+msgstr "체크포인트 불러오기"
+
+msgid "Restore and start"
+msgstr "복원하고 시작"
+
+msgid "Loading checkpoints…"
+msgstr "체크포인트 불러오는 중…"
+
+msgid "No earlier checkpoints are available."
+msgstr "사용 가능한 이전 체크포인트가 없습니다."
+
+msgid "Restore checkpoint?"
+msgstr "체크포인트를 복원할까요?"
+
+msgid "Restore {1}? World progress saved after this checkpoint will be rolled back."
+msgstr "{1}을(를) 복원할까요? 이 체크포인트 이후에 저장된 세계 진행 상황이 되돌려집니다."
+
+msgid "The server did not return its checkpoint history within 30 seconds."
+msgstr "서버가 30초 안에 체크포인트 기록을 반환하지 않았습니다."
+
+msgid "Could not load server checkpoints (exit code {1}). {2}"
+msgstr "서버 체크포인트를 불러올 수 없습니다(종료 코드 {1}). {2}"
+
+msgid "The server returned no checkpoint list."
+msgstr "서버가 체크포인트 목록을 반환하지 않았습니다."
 
 #. machine-translated
 msgid ""

@@ -67,11 +67,11 @@ sealed class ServerProcess
     /// <summary>
     /// Starts only a dedicated executable and appends a timestamped session to its persistent log.
     /// </summary>
-    public void Start(ServerTarget target, GameInstall install)
+    public void Start(ServerTarget target, GameInstall install, Guid? checkpoint)
     {
         if (IsRunning) throw new InvalidOperationException("The hosted server is already running.");
 
-        var start = target.CreateStartInfo(install);
+        var start = target.CreateStartInfo(install, checkpoint);
         var log = new StreamWriter(target.LogPath, append: true) { AutoFlush = true };
         try
         {
@@ -89,7 +89,9 @@ sealed class ServerProcess
         Ready = false;
         lock (_gate) _lines.Clear();
 
-        Capture($"[{DateTimeOffset.Now:O}] {target.Exe} " + "--config " + target.ConfigPath, log);
+        string session = $"[{DateTimeOffset.Now:O}] {target.Exe} " + "--config " + target.ConfigPath;
+        if (checkpoint is { } id) session += " --restore-checkpoint " + id;
+        Capture(session, log);
         _completion = ObserveAsync(_process, log);
     }
 

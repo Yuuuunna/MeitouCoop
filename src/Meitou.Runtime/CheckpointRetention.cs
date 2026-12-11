@@ -86,7 +86,7 @@ internal static class CheckpointRetention
         }
 
         bool isCurrent = !pending && id == current;
-        bool published = !pending && sealedUtc.HasValue && (isCurrent || !File.Exists(CheckpointStore.TemporaryPointerPath(root, id)));
+        bool published = !pending && sealedUtc.HasValue && CheckpointStore.IsPublished(root, id, current);
         return new(path, id, bytes, sealedUtc ?? Directory.GetCreationTimeUtc(path), published, isCurrent);
     }
 }

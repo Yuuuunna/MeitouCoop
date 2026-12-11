@@ -7473,8 +7473,44 @@ msgid "Cancelling mod synchronization; close again when it finishes."
 msgstr "Cancelando la sincronización de mods; vuelve a cerrar cuando termine."
 
 #. machine-translated
-msgid "Use Save and stop in Meitou Coop before closing the launcher."
-msgstr "Usa Guardar y detener en Meitou Coop antes de cerrar el lanzador."
+msgid "Use Save and stop on the Server page before closing the launcher."
+msgstr "Usa «Guardar y detener» en la página Servidor antes de cerrar el lanzador."
+
+msgid "SERVER"
+msgstr "SERVIDOR"
+
+msgid "Checkpoint history"
+msgstr "Historial de partidas guardadas"
+
+msgid "Choose an earlier checkpoint"
+msgstr "Elige una partida anterior"
+
+msgid "Load checkpoints"
+msgstr "Cargar partidas guardadas"
+
+msgid "Restore and start"
+msgstr "Restaurar e iniciar"
+
+msgid "Loading checkpoints…"
+msgstr "Cargando partidas guardadas…"
+
+msgid "No earlier checkpoints are available."
+msgstr "No hay partidas anteriores disponibles."
+
+msgid "Restore checkpoint?"
+msgstr "¿Restaurar la partida guardada?"
+
+msgid "Restore {1}? World progress saved after this checkpoint will be rolled back."
+msgstr "¿Restaurar {1}? Se revertirá el progreso del mundo guardado después de esta partida."
+
+msgid "The server did not return its checkpoint history within 30 seconds."
+msgstr "El servidor no devolvió el historial de partidas guardadas en 30 segundos."
+
+msgid "Could not load server checkpoints (exit code {1}). {2}"
+msgstr "No se pudieron cargar las partidas guardadas del servidor (código de salida {1}). {2}"
+
+msgid "The server returned no checkpoint list."
+msgstr "El servidor no devolvió ninguna lista de partidas guardadas."
 
 #. machine-translated
 msgid ""

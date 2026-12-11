@@ -41,7 +41,7 @@ uses Vulkan. See [launch options](launch-options.md) and [server accounts and le
 
 ## Hosting and CPU rendering
 
-**Observed** (source: `ServerPanel`, `ServerTarget`, `ServerProcess`): Coop's **Host a headless server** selects an extracted
+**Observed** (source: `ServerPanel`, `ServerTarget`, `ServerProcess`): **Server** in the sidebar selects an extracted
 `MeitouServer-<version>-<rid>` folder, `Meitou.Server[.exe]`, or an existing checkout build (Release before Debug).
 Server packages are selected locally; Versions installs clients. Client and server selections/processes are independent.
 The current Kenshi folder is passed through `KENSHI_PATH`; no client renderer arguments, graphics probe or Steam setup run on server launch.
@@ -53,6 +53,10 @@ the server creates its defaults. Its working directory is the config's directory
 Output/error streams are drained to `<config>.launcher.log` (appended per launch), with a bounded console tail in the page.
 Startup is distinct from the server's `Listening on` report; the process exit code remains visible. **Save world** sends `save`;
 **Save and stop** sends `stop`, including during startup. Closing the launcher is refused until its server exits, preserving console control.
+With the server stopped, **Load checkpoints** lists earlier published snapshots from the selected configuration's world, newest first.
+Choose one by time and ID, then confirm **Restore and start**. The snapshot becomes current after the server loads it successfully.
+The world and its multiplayer bindings roll back together. The account database and server certificate stay in the configured data directory.
+Checkpoint selection requires a server build with `--list-checkpoints` and `--restore-checkpoint`.
 **Observed** (source: `ServerPanel`, `ServerProcess`): after listening, the command field accepts one console line with Enter or **Send command**.
 Replies appear in the console tail and log. Game-speed syntax and empty-server pause behavior: [server console](server.md#dedicated-executable).
 The launcher never forcibly kills the server. Stop before editing configuration; LAN binding and port configuration remain server-owned.

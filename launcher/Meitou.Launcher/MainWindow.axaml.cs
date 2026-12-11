@@ -160,7 +160,8 @@ public sealed partial class MainWindow : Window
         _updater = new LauncherUpdater(_releases, config.IncludePrereleases);
         InitializeComponent();
         Title = Releases.LegacyMac ? LauncherIdentity.Title + " Legacy" : LauncherIdentity.Title;
-        CoopControls.Configure(config, () => _install);
+        CoopControls.Configure(config);
+        HostedServer.Configure(config, () => _install);
         CoopControls.TargetChanged += ClientChanged;
         CoopControls.ConnectRequested = ConnectAsync;
         CoopControls.CancelModSyncRequested = _serverMods.Cancel;
@@ -261,10 +262,10 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            if (CoopControls.IsServerRunning)
+            if (HostedServer.IsRunning)
             {
                 e.Cancel = true;
-                Status("Use Save and stop in Meitou Coop before closing the launcher.");
+                Status("Use Save and stop on the Server page before closing the launcher.");
                 return;
             }
 
@@ -558,25 +559,21 @@ public sealed partial class MainWindow : Window
     {
         var pages = new (ToggleButton, Control)[]
         {
-            (NavCoop, CoopControls), (NavHome, HomePage), (NavMods, ModsPage), (NavVersions, VersionsPage),
+            (NavCoop, CoopControls), (NavServer, HostedServer), (NavHome, HomePage), (NavMods, ModsPage), (NavVersions, VersionsPage),
             (NavGraphics, GraphicsPage), (NavBenchmark, BenchmarkPage), (NavSettings, SettingsPage),
         };
+        Control? selectedPage = null;
         foreach (var (nav, page) in pages)
         {
-            nav.IsChecked = nav == sender;
-            page.IsVisible = nav == sender;
+            bool selected = nav == sender;
+            nav.IsChecked = selected;
+            page.IsVisible = selected;
+            if (selected) selectedPage = page;
         }
         if (sender == NavGraphics) ShowGraphics();
         if (sender == NavCoop) ShowClient();
         if (sender == NavBenchmark) BenchmarkPage.Shown();
         if (sender == NavSettings) ServerAccounts.Reload(_config);
-        Control? selectedPage = sender == NavCoop ? CoopControls
-            : sender == NavHome ? HomePage
-            : sender == NavMods ? ModsPage
-            : sender == NavVersions ? VersionsPage
-            : sender == NavGraphics ? GraphicsPage
-            : sender == NavBenchmark ? BenchmarkPage
-            : sender == NavSettings ? SettingsPage : null;
         if (selectedPage is not null)
         {
             EventHandler? applyAfterLayout = null;

@@ -8,6 +8,7 @@ Released with tags `launcher-v<version>` by `.github/workflows/launcher-release.
 - Settings: keep multiple server logins, set a default account and edit its address when a server moves.
 - Coop: search for unclaimed characters and restore the entire old player profile before joining.
 - Coop: keep multiple versions of a server mod and reuse exact matches across servers; supported servers send only missing versions.
+- Server: manage dedicated hosting from the sidebar and restore a previous world checkpoint when starting.
 
 ## v1.24.1
 

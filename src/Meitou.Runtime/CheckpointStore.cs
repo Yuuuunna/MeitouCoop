@@ -19,7 +19,7 @@ public sealed record StoredCheckpoint(Guid Id, SaveGame World, byte[] Metadata)
 }
 /// <summary>
 /// Immutable checkpoint directories and one atomically replaced current pointer. Commits and optional retention share the
-/// filesystem writer lock. Readers do not take that lock; coordinate external readers separately when retention is enabled.
+/// filesystem writer lock. Ordinary readers do not take that lock; coordinate external readers separately when retention is enabled.
 /// </summary>
 public sealed class CheckpointStore
 {
@@ -59,7 +59,7 @@ public sealed class CheckpointStore
             throw new InvalidDataException("Duplicate checkpoint file name.");
         Directory.CreateDirectory(_root);
         using var writer = OpenWriter();
-        var snapshots = Path.Combine(_root, "checkpoints");
+        var snapshots = SnapshotsPath;
         Directory.CreateDirectory(snapshots);
         Guid id = Guid.NewGuid();
         string stage = Path.Combine(snapshots, PendingPrefix + id.ToString("N"));
@@ -133,6 +133,18 @@ public sealed class CheckpointStore
     internal static string TemporaryPointerPath(string root, Guid id) => Path.Combine(root, "current-" + id.ToString("N") + ".tmp");
 
     /// <summary>
+    /// The directory containing all sealed snapshots for this world.
+    /// </summary>
+    string SnapshotsPath => Path.Combine(_root, "checkpoints");
+
+    /// <summary>
+    /// A previous writer published this sealed checkpoint if no temporary pointer remains.
+    /// The active pointer also establishes publication for the current snapshot.
+    /// </summary>
+    internal static bool IsPublished(string root, Guid id, Guid? current) =>
+        id == current || !File.Exists(TemporaryPointerPath(root, id));
+
+    /// <summary>
     /// Reads and validates the current pointer without opening any snapshot files.
     /// </summary>
     Pointer? ReadCurrentPointer()
@@ -163,15 +175,95 @@ public sealed class CheckpointStore
     public StoredCheckpoint? LoadCurrent()
     {
         var pointer = ReadCurrentPointer();
-        if (pointer is null) return null;
+        return pointer is null ? null : Load(pointer.Id, pointer.ManifestHash, out _);
+    }
 
-        string snapshot = Path.Combine(_root, "checkpoints", pointer.Id.ToString("N"));
+    /// <summary>
+    /// Lists published checkpoints by manifest write time, without opening world files.
+    /// </summary>
+    public ServerCheckpointInfo[] ListHistory()
+    {
+        try
+        {
+            RejectLink(SnapshotsPath);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return [];
+        }
+
+        using var writer = OpenWriter();
+        Guid? current = ReadCurrentPointer()?.Id;
+        return Directory.EnumerateDirectories(SnapshotsPath)
+            .Select(path => Describe(path, current))
+            .OfType<ServerCheckpointInfo>()
+            .OrderByDescending(checkpoint => checkpoint.SavedAt)
+            .ThenBy(checkpoint => checkpoint.Id)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Identifies sealed, published snapshots using the same publication marker as retention.
+    /// </summary>
+    ServerCheckpointInfo? Describe(string path, Guid? current)
+    {
+        if (!Guid.TryParseExact(Path.GetFileName(path), "N", out var id) || id == Guid.Empty || !IsPublished(_root, id, current)) return null;
+
+        RejectLink(path);
+        var manifest = new FileInfo(Path.Combine(path, ManifestName));
+        if (!manifest.Exists) return null;
+
+        RejectLink(manifest.FullName);
+        return new(id, manifest.LastWriteTimeUtc, id == current);
+    }
+
+    /// <summary>
+    /// Restores an explicitly chosen published bundle and atomically makes it current after the world accepts it.
+    /// </summary>
+    public T RestorePublished<T>(Guid id, Func<StoredCheckpoint, T> restore)
+    {
+        ArgumentNullException.ThrowIfNull(restore);
+        if (id == Guid.Empty) throw new ArgumentException("Choose a checkpoint ID.", nameof(id));
+
+        using var writer = OpenWriter();
+        var current = ReadCurrentPointer();
+        if (!IsPublished(_root, id, current?.Id)) throw new InvalidDataException("The selected checkpoint was never published.");
+
+        var checkpoint = Load(id, id == current?.Id ? current.ManifestHash : null, out var pointer);
+        T restored = restore(checkpoint);
+        if (id != current?.Id) PublishRestoredPointer(pointer);
+        return restored;
+    }
+
+    /// <summary>
+    /// Publishes an existing snapshot without using its commit marker as temporary storage.
+    /// </summary>
+    void PublishRestoredPointer(Pointer pointer)
+    {
+        string next = Path.Combine(_root, "restore.tmp");
+        File.Delete(next);
+        WriteNew(next, JsonSerializer.SerializeToUtf8Bytes(pointer));
+        File.Move(next, Path.Combine(_root, PointerName), overwrite: true);
+    }
+
+    /// <summary>
+    /// Verifies the full bundle before decoding the world and multiplayer metadata.
+    /// </summary>
+    StoredCheckpoint Load(Guid id, string? expectedManifestHash, out Pointer pointer)
+    {
+        RejectLink(SnapshotsPath);
+        string snapshot = Path.Combine(SnapshotsPath, id.ToString("N"));
         RejectLink(snapshot);
-        byte[] manifestBytes = ReadBounded(Path.Combine(snapshot, ManifestName), 16 * 1024 * 1024);
-        if (Hash(manifestBytes) != pointer.ManifestHash)
+        string manifestPath = Path.Combine(snapshot, ManifestName);
+        RejectLink(manifestPath);
+        byte[] manifestBytes = ReadBounded(manifestPath, 16 * 1024 * 1024);
+        string manifestHash = Hash(manifestBytes);
+        if (expectedManifestHash is not null && manifestHash != expectedManifestHash)
             throw new InvalidDataException("Checkpoint manifest checksum differs.");
+
+        pointer = new(Format, id, manifestHash);
         var manifest = Decode<Manifest>(manifestBytes);
-        if (manifest.Version != Format || manifest.Id != pointer.Id || manifest.Files is null)
+        if (manifest.Version != Format || manifest.Id != id || manifest.Files is null)
             throw new InvalidDataException("Checkpoint identity or format differs.");
         var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -197,7 +289,7 @@ public sealed class CheckpointStore
         ValidateMetadata(metadata);
         var world = SaveGame.Load(Path.Combine(snapshot, "world"));
         ValidateWorld(world);
-        return new StoredCheckpoint(pointer.Id, world, metadata) { SaveFolder = Path.Combine(snapshot, "world") };
+        return new StoredCheckpoint(id, world, metadata) { SaveFolder = Path.Combine(snapshot, "world") };
     }
 
     static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexString(SHA256.HashData(bytes));

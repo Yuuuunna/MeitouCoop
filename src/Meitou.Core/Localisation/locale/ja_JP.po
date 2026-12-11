@@ -7470,8 +7470,44 @@ msgid "Cancelling mod synchronization; close again when it finishes."
 msgstr "MODの同期をキャンセルしています。完了してからもう一度閉じてください。"
 
 #. machine-translated
-msgid "Use Save and stop in Meitou Coop before closing the launcher."
-msgstr "ランチャーを閉じる前に、Meitou Coopの「保存して停止」を使用してください。"
+msgid "Use Save and stop on the Server page before closing the launcher."
+msgstr "ランチャーを閉じる前に、サーバーページで「保存して停止」を選択してください。"
+
+msgid "SERVER"
+msgstr "サーバー"
+
+msgid "Checkpoint history"
+msgstr "チェックポイント履歴"
+
+msgid "Choose an earlier checkpoint"
+msgstr "以前のチェックポイントを選択"
+
+msgid "Load checkpoints"
+msgstr "チェックポイントを読み込む"
+
+msgid "Restore and start"
+msgstr "復元して起動"
+
+msgid "Loading checkpoints…"
+msgstr "チェックポイントを読み込み中…"
+
+msgid "No earlier checkpoints are available."
+msgstr "以前のチェックポイントはありません。"
+
+msgid "Restore checkpoint?"
+msgstr "チェックポイントを復元しますか？"
+
+msgid "Restore {1}? World progress saved after this checkpoint will be rolled back."
+msgstr "{1} を復元しますか？ このチェックポイント以降に保存されたワールドの進行状況は巻き戻ります。"
+
+msgid "The server did not return its checkpoint history within 30 seconds."
+msgstr "サーバーから30秒以内にチェックポイント履歴が返されませんでした。"
+
+msgid "Could not load server checkpoints (exit code {1}). {2}"
+msgstr "サーバーのチェックポイントを読み込めませんでした（終了コード {1}）。{2}"
+
+msgid "The server returned no checkpoint list."
+msgstr "サーバーからチェックポイントの一覧が返されませんでした。"
 
 #. machine-translated
 msgid ""

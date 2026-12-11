@@ -122,6 +122,12 @@
               <TextBlock Text="PLAY" />
             </StackPanel>
           </ToggleButton>
+          <ToggleButton x:Name="NavServer" Classes="nav" Click="Nav_Click">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="F1 M0,1 H16 V7 H0 Z M2,3 V5 H4 V3 Z M0,9 H16 V15 H0 Z M2,11 V13 H4 V11 Z" />
+              <TextBlock Text="SERVER" />
+            </StackPanel>
+          </ToggleButton>
           <ToggleButton x:Name="NavHome" Classes="nav" Click="Nav_Click">
             <StackPanel Orientation="Horizontal">
               <Path Data="F1 M8,0 L16,7 H13.5 V16 H9.5 V10.5 H6.5 V16 H2.5 V7 H0 Z" />
@@ -169,6 +175,7 @@
 
       <Panel>
         <l:CoopPage x:Name="CoopControls" />
+        <l:ServerPanel x:Name="HostedServer" IsVisible="False" />
         <!-- Home: news posts from the repository's news/ folder -->
         <DockPanel x:Name="HomePage" IsVisible="False">
           <Border DockPanel.Dock="Top" Classes="header" Margin="0,0,0,10">

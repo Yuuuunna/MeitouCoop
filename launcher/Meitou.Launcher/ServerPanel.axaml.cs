@@ -43,6 +43,11 @@ public sealed partial class ServerPanel : UserControl
     bool _sending;
 
     /// <summary>
+    /// Keeps the target fixed while reading history or confirming a checkpoint restore.
+    /// </summary>
+    bool _checkpointBusy;
+
+    /// <summary>
     /// Keeps the launcher open while it owns the server's console and shutdown controls.
     /// </summary>
     internal bool IsRunning => _server.IsRunning;
@@ -53,6 +58,8 @@ public sealed partial class ServerPanel : UserControl
     public ServerPanel()
     {
         InitializeComponent();
+        ServerPathBox.TextChanged += (_, _) => ClearCheckpointHistory();
+        ConfigPathBox.TextChanged += (_, _) => ClearCheckpointHistory();
         _timer.Tick += (_, _) => RefreshProcess();
         AttachedToVisualTree += (_, _) => _timer.Start();
         DetachedFromVisualTree += (_, _) => _timer.Stop();
@@ -127,7 +134,12 @@ public sealed partial class ServerPanel : UserControl
     /// <summary>
     /// Validates and saves the selection before starting the dedicated process with its own configuration and log.
     /// </summary>
-    void Start_Click(object? sender, RoutedEventArgs e)
+    void Start_Click(object? sender, RoutedEventArgs e) => StartServer(null);
+
+    /// <summary>
+    /// Starts the configured server with either its current checkpoint or the confirmed historical checkpoint.
+    /// </summary>
+    void StartServer(Guid? checkpoint)
     {
         if (_config is null || IsRunning) return;
 
@@ -139,7 +151,8 @@ public sealed partial class ServerPanel : UserControl
             _config.HostedServerConfig = target.ConfigPath;
             _config.Save();
             _stopping = false;
-            _server.Start(target, install);
+            _server.Start(target, install, checkpoint);
+            ClearCheckpointHistory();
             ShowProblem("");
         }
         catch (Exception error) when (IsUserError(error))
@@ -148,6 +161,95 @@ public sealed partial class ServerPanel : UserControl
         }
 
         RefreshProcess();
+    }
+
+    /// <summary>
+    /// Loads history for the current configuration while the hosted server is stopped.
+    /// </summary>
+    async void LoadCheckpoints_Click(object? sender, RoutedEventArgs e)
+    {
+        if (IsRunning || _checkpointBusy) return;
+
+        ClearCheckpointHistory();
+        _checkpointBusy = true;
+        RefreshProcess();
+        ShowProblem("");
+        CheckpointLoadingText.IsVisible = true;
+        try
+        {
+            var history = await SelectedTarget().ListCheckpointsAsync();
+            foreach (var checkpoint in history.Where(checkpoint => !checkpoint.IsCurrent))
+                CheckpointBox.Items.Add(new ComboBoxItem { Content = CheckpointLabel(checkpoint), Tag = checkpoint });
+
+            NoCheckpointsText.IsVisible = CheckpointBox.Items.Count == 0;
+        }
+        catch (Exception error) when (IsUserError(error))
+        {
+            ShowProblem(error.Message);
+        }
+        finally
+        {
+            _checkpointBusy = false;
+            CheckpointLoadingText.IsVisible = false;
+            RefreshProcess();
+        }
+    }
+
+    /// <summary>
+    /// Confirms the rollback with the date and ID of the exact snapshot passed to the server.
+    /// </summary>
+    async void RestoreCheckpoint_Click(object? sender, RoutedEventArgs e)
+    {
+        if (IsRunning || _checkpointBusy || SelectedCheckpoint is not { } checkpoint || TopLevel.GetTopLevel(this) is not MainWindow window)
+            return;
+
+        _checkpointBusy = true;
+        RefreshProcess();
+        try
+        {
+            bool confirmed = await window.AskAsync("Restore checkpoint?",
+                LauncherText.Translate("Restore {1}? World progress saved after this checkpoint will be rolled back.", CheckpointLabel(checkpoint)),
+                "Restore and start", "Cancel");
+            if (confirmed && SelectedCheckpoint == checkpoint) StartServer(checkpoint.Id);
+        }
+        finally
+        {
+            _checkpointBusy = false;
+            RefreshProcess();
+        }
+    }
+
+    /// <summary>
+    /// Invalidates history whenever its executable or configuration changes.
+    /// </summary>
+    void ClearCheckpointHistory()
+    {
+        CheckpointBox.Items.Clear();
+        NoCheckpointsText.IsVisible = false;
+    }
+
+    /// <summary>
+    /// Updates restore availability when the selected snapshot changes.
+    /// </summary>
+    void Checkpoint_Changed(object? sender, SelectionChangedEventArgs e) => RefreshCheckpointControls();
+
+    /// <summary>
+    /// The selected historical snapshot, if any.
+    /// </summary>
+    ServerCheckpointInfo? SelectedCheckpoint => (CheckpointBox.SelectedItem as ComboBoxItem)?.Tag as ServerCheckpointInfo;
+
+    /// <summary>
+    /// Presents the save time in the local timezone and includes the full ID to distinguish identical timestamps.
+    /// </summary>
+    static string CheckpointLabel(ServerCheckpointInfo checkpoint) => $"{checkpoint.SavedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}  ·  {checkpoint.Id}";
+
+    /// <summary>
+    /// Locks the checkpoint controls for a running server or while a snapshot operation is pending.
+    /// </summary>
+    void RefreshCheckpointControls()
+    {
+        CheckpointControls.IsEnabled = !IsRunning && !_checkpointBusy;
+        RestoreCheckpointButton.IsEnabled = CheckpointControls.IsEnabled && SelectedCheckpoint is not null;
     }
 
     /// <summary>
@@ -222,9 +324,10 @@ public sealed partial class ServerPanel : UserControl
     void RefreshProcess()
     {
         bool running = IsRunning;
-        StartServerButton.IsEnabled = !running;
-        ServerSettings.IsEnabled = !running;
-        OpenConfigButton.IsEnabled = !running;
+        StartServerButton.IsEnabled = !running && !_checkpointBusy;
+        ServerSettings.IsEnabled = !running && !_checkpointBusy;
+        OpenConfigButton.IsEnabled = !running && !_checkpointBusy;
+        RefreshCheckpointControls();
         SaveServerButton.IsEnabled = running && _server.Ready && !_stopping && !_sending;
         StopServerButton.IsEnabled = running && !_stopping && !_sending;
         ServerCommandControls.IsEnabled = running && _server.Ready && !_stopping && !_sending;
@@ -314,5 +417,5 @@ public sealed partial class ServerPanel : UserControl
     /// Recoverable path, runtime, desktop-launch and console failures.
     /// </summary>
     static bool IsUserError(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException
-        or InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException;
+        or InvalidOperationException or NotSupportedException or TimeoutException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException;
 }
