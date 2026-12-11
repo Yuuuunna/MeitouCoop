@@ -7,6 +7,7 @@ using Meitou.Simulation.Items;
 using Meitou.Simulation.Locks;
 using Meitou.Simulation.Player;
 using Meitou.Simulation.Population;
+using Meitou.Simulation.Trading;
 
 namespace Meitou.Simulation;
 
@@ -368,7 +369,16 @@ public sealed class PhysicalWorld
         if (Cold(player) is not { IsPlayer: true } actor || Cold(npc) is not { IsPlayer: false } partner)
             return new(PhysicalExchangeFailure.Unavailable);
 
-        return PhysicalExchange.Run(_world, issuer, player, actor, npc, partner, terms, commit, () => RefreshEquipment(npc, true));
+        return PhysicalExchange.Run(_world, Factory, issuer, player, actor, npc, partner, terms, commit, () => RefreshEquipment(npc, true));
+    }
+
+    /// <summary>
+    /// Returns the purse used when the NPC negotiates an exchange.
+    /// </summary>
+    public long ExchangeFunds(CharacterId npc)
+    {
+        if (Cold(npc) is not { } cold || _world.Squads.Find(cold.SquadId) is not { } squad) return 0;
+        return squad.Shop is null || TradeSystem.ShopOf(_world, npc) is not null ? squad.Money : PhysicalPayments.Balance(Factory, cold.Inventory);
     }
 
     /// <summary>

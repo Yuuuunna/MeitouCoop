@@ -65,7 +65,7 @@ public sealed partial class TradeSystem
         var cold = world.Characters.Cold(trader)!;
         var squad = cold.SquadId >= 0 ? world.Squads.Find(cold.SquadId) : null;
         int faction = squad?.Faction ?? cold.Faction;
-        return (squad, faction, squad?.Shop?.Terms ?? new Trader(-1, faction));
+        return (squad, faction, ShopOf(world, trader)?.Terms ?? new Trader(-1, faction));
     }
 
     /// <summary>The faction the shop's squad sits in regards another as its own (the game's <c>FUN_1406b2630</c>: the same faction, or a relation of 50 or more).</summary>

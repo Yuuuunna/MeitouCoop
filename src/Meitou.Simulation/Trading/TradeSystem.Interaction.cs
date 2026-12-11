@@ -159,7 +159,8 @@ public sealed partial class TradeSystem
 
         public void Close(World world)
         {
-            Shop? closing = world.Characters.TryResolveNext(_trader, out int trader) ? ShopOf(world, world.Characters.Cold(trader)!) : null;
+            Shop? closing = _open && world.Characters.TryResolveNext(_trader, out int trader)
+                ? world.Squads.Find(world.Characters.Cold(trader)!.SquadId)?.Shop : null;
             _session.Active = false;
             _session = new();
             _customer = _trader = CharacterId.None;
@@ -200,17 +201,15 @@ public sealed partial class TradeSystem
                 world.Players.Find(playerId)?.MembershipRevision(_customerFaction) != _membershipRevision)) return false;
             if (!cc.IsPlayer || cc.Inventory is null) return false;
             var trader = table.Cold(t)!;
-            if (trader.IsPlayer && (trader.SquadId == cc.SquadId || world.Squads.Find(trader.SquadId) is not { } own || !FactionShopOpen(world, own)))
-                return false;
+            if (trader.IsPlayer && trader.SquadId == cc.SquadId) return false;
             if (!_open)
             {
-                var tc = table.Cold(t)!;
                 if (cc.Medical is { Dead: true } or { Incapacitated: true }) return false;
-                if (tc.Medical is { Incapacitated: true } || tc.InCombat || tc.IsImprisoned || Carrying.CarrySystem.Asleep(table, t)) return false;
-                if (AggroSystem.IsEnemy(Data.Relations, cc.Faction, tc.Faction)) return false;
+                if (trader.Medical is { Incapacitated: true } || trader.InCombat || trader.IsImprisoned || Carrying.CarrySystem.Asleep(table, t)) return false;
+                if (AggroSystem.IsEnemy(Data.Relations, cc.Faction, trader.Faction)) return false;
             }
 
-            shop = ShopOf(world, table.Cold(t)!);
+            shop = ShopOf(world, t);
             return shop is not null;
         }
 

@@ -17,6 +17,12 @@ internal static class PhysicalPayments
         }
     }
 
+    /// <summary>
+    /// Counts the value of the inventory's spendable coins.
+    /// </summary>
+    internal static long Balance(ItemFactory? factory, Inventory? grid) => factory is null || grid is null
+        ? 0 : grid.All().Sum(item => (long)CoinValue(factory, item) * item.Quantity);
+
     internal static bool Transfer(ItemFactory? factory, Purse from, Purse to, int amount)
     {
         var debit = from.Account;

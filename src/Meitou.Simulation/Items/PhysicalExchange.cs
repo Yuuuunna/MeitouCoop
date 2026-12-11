@@ -61,7 +61,7 @@ internal static class PhysicalExchange
     /// <summary>
     /// Plans both sides of the exchange on one serial world boundary, and optionally commits the result.
     /// </summary>
-    internal static PhysicalExchangeResult Run(World world, PlayerId issuer, CharacterId player, CharacterCold actor,
+    internal static PhysicalExchangeResult Run(World world, ItemFactory? factory, PlayerId issuer, CharacterId player, CharacterCold actor,
         CharacterId npc, CharacterCold partner, PhysicalExchangeTerms terms, bool commit, Action refreshNpc)
     {
         if (actor.Inventory is not { } a || partner.Inventory is not { } b || ReferenceEquals(a, b))
@@ -79,7 +79,7 @@ internal static class PhysicalExchange
             if (recruit is null) return new(PhysicalExchangeFailure.Roster);
         }
 
-        var shop = TradeSystem.ShopOf(world, partner);
+        var shop = TradeSystem.ShopOf(world, npc);
         var trade = world.SystemOf<TradeSystem>();
         Grid first = new(a, a.Copy()), second = new(b, b.Copy());
         var stock = StockGrids(world, trade, shop);
@@ -89,16 +89,21 @@ internal static class PhysicalExchange
 
         var playerFunds = world.Factions.Find(actor.Faction);
         var npcSquad = world.Squads.Find(partner.SquadId);
-        if (!CanPay(playerFunds, npcSquad, terms.Cats)) return new(PhysicalExchangeFailure.Payment);
+        bool personalCash = npcSquad?.Shop is not null && shop is null;
+        if (!personalCash && !CanPay(playerFunds, npcSquad, terms.Cats)) return new(PhysicalExchangeFailure.Payment);
+        if (personalCash && terms.Cats < 0 && !PayPersonal(factory, second, partner, playerFunds, terms.Cats))
+            return new(PhysicalExchangeFailure.Payment);
         if (Place(first, actor, receive, []) is { } yourItem) return new(PhysicalExchangeFailure.PlayerSpace, yourItem);
         if (Place(second, partner, give, stock) is { } theirItem) return new(PhysicalExchangeFailure.NpcSpace, theirItem);
+        if (personalCash && terms.Cats > 0 && !PayPersonal(factory, second, partner, playerFunds, terms.Cats))
+            return new(PhysicalExchangeFailure.Payment);
         if (!commit) return default;
 
         CommitGrids(world, [first, second, .. stock]);
         if (terms.Cats != 0)
         {
             playerFunds!.Money -= terms.Cats;
-            npcSquad!.Money += terms.Cats;
+            if (!personalCash) npcSquad!.Money += terms.Cats;
         }
         if (npcWornChanged) refreshNpc();
         if (shop is not null) trade?.SettleView(world, shop);
@@ -198,6 +203,20 @@ internal static class PhysicalExchange
 
         var (from, to, amount) = cats > 0 ? (player.Money, npc.Money, (long)cats) : (npc.Money, player.Money, -(long)cats);
         return from >= amount && to >= 0 && to <= long.MaxValue - amount;
+    }
+
+    /// <summary>
+    /// Plans a coin payment against the NPC's trial inventory and a copy of the player account.
+    /// </summary>
+    static bool PayPersonal(ItemFactory? factory, Grid npc, CharacterCold partner, FactionState? playerFunds, int cats)
+    {
+        if (playerFunds is null || cats == int.MinValue) return false;
+        PhysicalPayments.Purse player = new(new FactionState(playerFunds.Index) { Money = playerFunds.Money }, null);
+        PhysicalPayments.Purse personal = new(null, npc.Trial, InventoryCommands.MainClosed(partner));
+        var (from, to) = cats > 0 ? (player, personal) : (personal, player);
+        if (!PhysicalPayments.Transfer(factory, from, to, Math.Abs(cats))) return false;
+        npc.Changed = true;
+        return true;
     }
 
     /// <summary>

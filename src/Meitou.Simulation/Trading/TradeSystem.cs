@@ -657,6 +657,7 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     void StockFor(World world, int t)
     {
         if (world.Squads.Find(world.Characters.Cold(t)!.SquadId) is not { Shop: null } squad || PlayersSquad(world, squad)) return;
+        if (world.SystemOf<Dialogue.DialogueSystem>() is { } dialogue && !dialogue.IsTrader(world, t)) return;
         if (TemplateOf(squad.TemplateId) is { } template)
         {
             MakeShop(world, squad, template);
@@ -954,9 +955,15 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     /// <summary>
     /// The shop a character trades for: its squad's (null: not a trader).
     /// </summary>
-    public static Shop? ShopOf(World world, CharacterCold cold) => cold.SquadId >= 0 ? world.Squads.Find(cold.SquadId)?.Shop : null;
+    public static Shop? ShopOf(World world, int slot)
+    {
+        if (world.Characters.Cold(slot) is not { } cold || world.Squads.Find(cold.SquadId) is not { Shop: { } shop } squad) return null;
+        if (cold.IsPlayer) return FactionShopOpen(world, squad) ? shop : null;
+        return world.SystemOf<Dialogue.DialogueSystem>() is { } dialogue && !dialogue.IsTrader(world, slot) ? null : shop;
+    }
 
-
+    /// <inheritdoc cref="ShopOf(World, int)"/>
+    public static Shop? ShopOf(World world, CharacterId id) => world.Characters.TryResolveNext(id, out int slot) ? ShopOf(world, slot) : null;
 
     /// <summary>
     /// Whether a squad of the player's faction keeps a shop the player's characters can trade with (<see cref="SetSquadShop"/>, a faction shop): a

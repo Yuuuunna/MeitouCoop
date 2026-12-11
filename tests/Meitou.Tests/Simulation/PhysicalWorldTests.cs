@@ -6,6 +6,7 @@ using Meitou.Simulation.Bodies;
 using Meitou.Simulation.Items;
 using Meitou.Simulation.Factions;
 using Meitou.Simulation.Construction;
+using Meitou.Simulation.Dialogue;
 using Meitou.Simulation.Locks;
 using Meitou.Simulation.Player;
 using Meitou.Simulation.Population;
@@ -24,9 +25,9 @@ public class PhysicalWorldTests
         public void Inputs(SimWorld world, IReadOnlyList<SimCommand> commands) => act(world);
     }
 
-    static SimWorld Scene(PopulationData data, int threads, Action<SimWorld> act) => new(
+    static SimWorld Scene(PopulationData data, int threads, Action<SimWorld> act, params ITickSystem[] systems) => new(
         new WorldSettings { Seed = 42, Threads = threads, MinPartitionSize = 1, PublishSnapshots = false },
-        new OpenGroundWalkability((_, _) => 0), [new PlayerSystem(data), new Serial(act)]);
+        new OpenGroundWalkability((_, _) => 0), [new PlayerSystem(data), .. systems, new Serial(act)]);
 
     static CharacterId Spawn(SimWorld world, int faction, int width, bool player = false) =>
         world.Characters.Spawn(new CharacterHot(), new CharacterCold { Faction = faction, Inventory = new Inventory(width, 1), IsPlayer = player }, 0);
@@ -338,6 +339,71 @@ public class PhysicalWorldTests
             Assert.Empty(w.Characters.Cold(npc.Slot)!.Inventory!.Items);
             Assert.Equal((125L, 15L), (w.Player.Money, squad.Money));
         });
+        world.RunTick();
+    }
+
+    [Fact]
+    public void Exchange_with_a_shop_guard_uses_only_personal_goods_and_coins()
+    {
+        var data = TradeTests.Data(Rec("keeper", FcsRecordType.Character, r => r.Bools["is trader"] = true));
+        CharacterId player = default, keeper = default, guard = default;
+        int faction = data.FactionIndex("f-t");
+        var shop = new Shop { Terms = new(0, faction) };
+        var squad = new Squad { Id = 1, TemplateId = "shop", Faction = faction, Shop = shop, Money = 5000 };
+        using var world = Scene(data, 1, w =>
+        {
+            var physical = w.Physical;
+            var goods = w.Characters.Cold(player.Slot)!.Inventory!;
+            var bag = w.Characters.Cold(guard.Slot)!.Inventory!;
+            var stock = data.Items.Create("cloth-t")!;
+            var gift = data.Items.Create("junk-t")!;
+            var sale = data.Items.Create("ration-t")!;
+            var coins = data.Items.EnumerateMoney(12).Single();
+            Assert.True(shop.Stock.Add(stock));
+            Assert.True(goods.Add(gift));
+            Assert.True(goods.Add(sale));
+            Assert.True(bag.Add(coins));
+            Assert.Equal(5000, physical.ExchangeFunds(keeper));
+            Assert.Equal(12, physical.ExchangeFunds(guard));
+
+            var terms = new PhysicalExchangeTerms([Offer(gift, 0)], [], w.InventoryRevision(goods), 0, 9);
+            PhysicalExchangeFailure Exchange(PhysicalExchangeTerms offer, bool commit) =>
+                physical.Exchange(PlayerId.Local, player, guard, offer, commit).Failure;
+            var shelfOffer = Offer(stock, 0, stamp: physical.ItemReference(stock));
+            Assert.Equal(PhysicalExchangeFailure.StaleGoods, Exchange(terms with { Receive = [shelfOffer] }, true));
+            Assert.Equal(PhysicalExchangeFailure.None, Exchange(terms, false));
+            Assert.Equal((100L, 5000L, 12L), (w.Player.Money, squad.Money, physical.ExchangeFunds(guard)));
+            Assert.Same(coins, Assert.Single(bag.Items));
+            Assert.Equal(PhysicalExchangeFailure.None, Exchange(terms, true));
+            Assert.Equal((91L, 5000L, 21L), (w.Player.Money, squad.Money, physical.ExchangeFunds(guard)));
+            Assert.Equal([coins, gift], bag.Items);
+            Assert.Equal(21, coins.Quantity);
+
+            terms = new([Offer(sale, 0)], [], w.InventoryRevision(goods), 0, -22);
+            Assert.Equal(PhysicalExchangeFailure.Payment, Exchange(terms, false));
+            Assert.Equal(PhysicalExchangeFailure.Payment, Exchange(terms, true));
+            Assert.Equal((91L, 5000L, 21L), (w.Player.Money, squad.Money, physical.ExchangeFunds(guard)));
+            Assert.Same(sale, Assert.Single(goods.Items));
+            terms = terms with { Cats = -21 };
+            Assert.Equal(PhysicalExchangeFailure.None, Exchange(terms, false));
+            Assert.Equal((91L, 5000L, 21L), (w.Player.Money, squad.Money, physical.ExchangeFunds(guard)));
+            Assert.Equal(PhysicalExchangeFailure.None, Exchange(terms, true));
+            Assert.Equal((112L, 5000L, 0L), (w.Player.Money, squad.Money, physical.ExchangeFunds(guard)));
+            Assert.Equal([gift, sale], bag.Items);
+            Assert.Same(stock, Assert.Single(shop.Stock.Items));
+            Assert.Equal(PhysicalExchangeFailure.Payment, Exchange(terms with { Give = [], Cats = 1 }, true));
+            Assert.Equal((112L, 5000L), (w.Player.Money, squad.Money));
+        }, new DialogueSystem(data));
+        world.Player.Faction = data.PlayerFaction;
+        world.Player.Money = 100;
+        world.Squads.Add(squad);
+        player = Spawn(world, data.PlayerFaction, 2, player: true);
+        keeper = Spawn(world, faction, 2);
+        guard = Spawn(world, faction, 2);
+        world.Characters.Cold(keeper.Slot)!.RecordId = "keeper";
+        world.Characters.Cold(keeper.Slot)!.SquadId = world.Characters.Cold(guard.Slot)!.SquadId = squad.Id;
+        squad.Members.AddRange([keeper, guard]);
+        squad.Leader = keeper;
         world.RunTick();
     }
 

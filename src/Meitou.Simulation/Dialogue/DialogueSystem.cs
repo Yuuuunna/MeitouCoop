@@ -793,6 +793,12 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     }
 
     /// <summary>
+    /// Whether the NPC's record or dialogue identifies it as a trader.
+    /// </summary>
+    public bool IsTrader(World world, int slot) => world.Characters.Cold(slot) is { IsPlayer: false } cold
+        && (_data.Db.Find(cold.RecordId)?.GetBool("is trader") == true || SetOf(world, slot).Trades);
+
+    /// <summary>
     /// The character offers Trade: its squad has a shop, or has no home building and a template with <c>vendors</c> (a Caravan, stocked at its first
     /// trade), and its record says <c>is trader</c> or its dialogue reaches a Trade line (docs/game/economy.md "Who trades"); the guards and other
     /// members of a trader squad do not, nor does a trader held in a cage (engine choice).
@@ -800,7 +806,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     public bool Trades(World world, int slot) =>
         world.Characters.Cold(slot) is { IsPlayer: false, IsImprisoned: false, SquadId: >= 0 } cold && world.Squads.Find(cold.SquadId) is { } squad
         && (squad.Shop is not null || squad.HomeBuilding is null && _data.Db.Find(squad.TemplateId)?.ReferenceCount("vendors") > 0)
-        && (_data.Db.Find(cold.RecordId)?.GetBool("is trader") == true || SetOf(world, slot).Trades);
+        && IsTrader(world, slot);
 
     /// <inheritdoc/>
     public bool CanTalk(World world, int slot, CharacterId? talker = null)

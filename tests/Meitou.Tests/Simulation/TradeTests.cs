@@ -2,6 +2,7 @@ using System.Numerics;
 using Meitou.Data;
 using Meitou.Data.Fcs;
 using Meitou.Data.World;
+using Meitou.Data.Gameplay.Bodies;
 using Meitou.Data.Gameplay.Dialogue;
 using Meitou.Simulation;
 using Meitou.Simulation.Ai;
@@ -158,21 +159,25 @@ public class TradeTests
 
         public void Dispose() => World.Dispose();
 
-        public CharacterId Spawn(string name, Vector2 at, int faction, bool player, string template = "p")
+        public CharacterId Spawn(string name, Vector2 at, int faction, bool player, string template = "p", Squad? squad = null,
+            string record = "keeper-t")
         {
-            var squad = new Squad { Id = World.Squads.NextId(), TemplateId = template, Faction = faction, Town = 0, HomeCentre = at,
+            if (squad is null)
+            {
+                squad = new Squad { Id = World.Squads.NextId(), TemplateId = template, Faction = faction, Town = 0, HomeCentre = at,
                     HomeRadius = 10 };
-            World.Squads.Add(squad);
+                World.Squads.Add(squad);
+            }
             var cold = new Combat.Combatant { Name = name }.MakeCold();
             cold.Faction = faction;
             cold.IsPlayer = player;
-            if (!player) cold.RecordId = "keeper-t";
+            if (!player) cold.RecordId = record;
             cold.Inventory = new Inventory();
             cold.SquadId = squad.Id;
             var id = World.Characters.Spawn(new CharacterHot { Position = new Vector3(at.X, 150, at.Y), Health = 100, MaxSpeed = 60, WalkSpeed = 15,
                     Task = (byte)CharacterTask.Idle }, cold, 0);
             squad.Members.Add(id);
-            squad.Leader = id;
+            if (squad.Members.Count == 1) squad.Leader = id;
             return id;
         }
 
@@ -231,6 +236,66 @@ public class TradeTests
             Assert.False(w.Physical.OpenLocalTrade(shop.CustomerB, shop.Trader));
         };
         shop.World.RunTick();
+    }
+
+    [Fact]
+    public void A_shop_serves_through_both_traders_and_its_guard_has_no_fence_terms()
+    {
+        using var b = new Bazaar(Rec("f-victim", FcsRecordType.Faction, r => r.Name = "Victim"));
+        int faction = b.Data.FactionIndex("f-t"), victim = b.Data.FactionIndex("f-victim");
+        b.Data.Relations.Set(faction, victim, 100);
+        var hero = b.Spawn("hero", Vector2.Zero, b.Data.PlayerFaction, true);
+        var first = b.Spawn("fence", new(10, 0), faction, false, "fence-t");
+        var squad = b.SquadOf(first);
+        var second = b.Spawn("second fence", new(15, 0), faction, false, squad: squad);
+        var guard = b.Spawn("guard", new(20, 0), faction, false, squad: squad, record: "");
+        b.World.RunTick();
+        var shop = Assert.IsType<Shop>(squad.Shop);
+        Assert.True(shop.Terms.BuysStolen);
+        Assert.Same(shop, TradeSystem.ShopOf(b.World, first));
+        Assert.Same(shop, TradeSystem.ShopOf(b.World, second));
+        Assert.Null(TradeSystem.ShopOf(b.World, guard));
+        var loot = b.Data.Items.Create("cloth-t")!;
+        loot.StolenFrom = victim;
+        float skill = b.World.Characters.Cold(hero.Slot)!.Stats![StatsEnumerated.Thieving];
+        Assert.Equal(1f, b.Trade.FenceOdds(b.World, loot, hero.Slot, first.Slot));
+        Assert.Equal(TradeSystem.FenceChance(skill, false), b.Trade.FenceOdds(b.World, loot, hero.Slot, guard.Slot));
+        Assert.False(b.Trade.CaughtFencing(b.World, loot, hero.Slot, first.Slot));
+        Assert.True(b.Trade.CaughtFencing(b.World, loot, hero.Slot, guard.Slot));
+
+        b.World.AfterPhase = (w, phase) =>
+        {
+            if (phase != "inputs") return;
+            Assert.True(w.Physical.OpenLocalTrade(hero, first));
+            Assert.True(w.Physical.OpenLocalTrade(hero, second));
+            Assert.False(w.Physical.OpenLocalTrade(hero, guard));
+        };
+        b.World.RunTick();
+    }
+
+    [Fact]
+    public void Opening_trade_with_a_caravan_guard_leaves_the_caravan_bags_and_shop_alone()
+    {
+        using var b = new Bazaar(Rec("caravan-t", FcsRecordType.SquadTemplate, r => r.References["vendors"] = [Ref("vl-t", 100)]));
+        int faction = b.Data.FactionIndex("f-t");
+        var hero = b.Spawn("hero", Vector2.Zero, b.Data.PlayerFaction, true);
+        var trader = b.Spawn("caravan trader", new(10, 0), faction, false, "caravan-t");
+        var squad = b.SquadOf(trader);
+        var guard = b.Spawn("guard", new(15, 0), faction, false, squad: squad, record: "");
+        var bag = new ItemInstance { Record = "cargo bag", Section = "backpack_attach", Contents = new Inventory() };
+        var cargo = b.Data.Items.Create("cloth-t")!;
+        Assert.True(bag.Contents.AddTo("backpack_content", cargo));
+        b.Bag(trader).Items.Add(bag);
+        Assert.Same(bag, b.Bag(trader).Backpack);
+        b.World.AfterPhase = (w, phase) =>
+        {
+            if (phase != "inputs") return;
+            Assert.Null(squad.Shop);
+            Assert.False(w.Physical.OpenLocalTrade(hero, guard));
+            Assert.Null(squad.Shop);
+            Assert.Same(cargo, Assert.Single(bag.Contents.Items));
+        };
+        b.World.RunTick();
     }
 
     [Fact]
