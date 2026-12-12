@@ -41,7 +41,7 @@ public sealed class HeadlessCreationPreparation(HeadlessWorld host, ServerWorldL
         {
             while (true)
             {
-                await Task.WhenAll(prepared.Zones.Select(host.Content.Navigation!.PrepareZone)).WaitAsync(cancellation).ConfigureAwait(false);
+                await host.PrepareArrivalAsync(prepared.Zones, [new(centre.X, 0, centre.Y)], cancellation).ConfigureAwait(false);
                 int status = await loop.InvokeAsync(() =>
                 {
                     if (!ReferenceEquals(prepared.World, host.World) || host.World.HasPendingDurableMutation || host.World.Authority.GetPhase(connection)is null)

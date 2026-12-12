@@ -223,7 +223,9 @@ Synchronizing. ACKs use the protocol 22 view/epoch grant fence in [networking-ne
 
 `HeadlessEntryPreparation` retains the selected role's 3x3 neighbourhood and the distinct landing zones
 of all living stored squad members and linked carry groups. Carried roles use the carrier position.
-Navigation prepares off-loop. The world owner rechecks grants and readiness before restoring the group.
+Navigation and the first observation's resource zones prepare together off-loop. Resource preparation
+uses server-known role or creation positions and does not expand the simulation lease or grant visibility.
+The world owner rechecks grants and readiness before restoring the group.
 **Verified** by `EntryRetainsOnlyTheArrivalRingAndDistantRestoreDependencies` for zones 26.13 and 21.19,
 including a carrier in another squad. `SlowEntryAnswersAdmissionQueriesBeyondTheQueueLimit` checks that
 one preparation per connection leaves the reader available for 80 status queries. Pending queries coalesce.

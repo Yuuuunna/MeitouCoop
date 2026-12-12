@@ -82,6 +82,12 @@ public sealed partial class World
     bool[] _publishIncluded = [], _publishEligible = [], _publishReused = [];
 
     /// <summary>
+    /// Uninspected public sources for one world revision. A worker owns one slot and the gateway serializes recipients.
+    /// Only detached, allow-listed copies leave the publish.
+    /// </summary>
+    (ulong Revision, CharacterSnapshot? Source)[] _publicCharacters = [];
+
+    /// <summary>
     /// Per-slot UI revisions resolved serially before the workers read the requested views.
     /// </summary>
     ulong[] _publishInventoryRevisions = [], _publishJobRevisions = [];
@@ -603,17 +609,74 @@ public sealed partial class World
         bool Sneaking, WatcherView[] Watchers, bool FightsPlayer, bool Eligible);
 
     /// <summary>
-    /// Fills a character's snapshot. Every property is written on every fill: the object held another character's last time.
+    /// Local snapshots use the ring. A recipient always gets its own object, even when sharing a character's public inputs.
     /// </summary>
-    void Fill(CharacterSnapshot s, int i, in PublishFacts f)
+    CharacterSnapshot ProjectCharacter(SnapshotBuffer buffer, int i, in PublishFacts facts, IReadOnlySet<CharacterId>? owned)
     {
-        var v = Viewed(i, f);
+        var v = Viewed(i, facts);
+        bool personal = owned is null || v.Eligible && owned.Contains(v.Id);
+        var source = owned is not null && !v.Shown && !v.Eligible
+            ? PublicSource(i, v, facts)
+            : Fill(owned is null ? Fresh(buffer, i) : new(), i, v, facts);
+
+        var result = personal ? source : PublicCharacter(source, v.Eligible);
+        FillViewer(result, i, v, facts, personal);
+        return result;
+    }
+
+    /// <summary>
+    /// Session and character revisions protect slot reuse. The source stays private. Freeze its animation list before the next fill.
+    /// </summary>
+    CharacterSnapshot PublicSource(int i, in PublishedCharacter v, in PublishFacts facts)
+    {
+        ref var slot = ref _publicCharacters[i];
+        if (slot.Revision == StateRevision && slot.Source is { } current && current.Id == v.Id) return current;
+
+        var source = Fill(slot.Source ?? new(), i, v, facts);
+        if (ReferenceEquals(source.Animations, source.Layers)) source.Animations = source.Layers.ToArray();
+        slot = (StateRevision, source);
+        return source;
+    }
+
+    /// <summary>
+    /// Fill the source before applying the observing player's relationship and interaction rules.
+    /// </summary>
+    CharacterSnapshot Fill(CharacterSnapshot s, int i, in PublishedCharacter v, in PublishFacts f)
+    {
         FillIdentity(s, i, in v, in f);
         FillPanels(s, i, in v, in f);
         FillBody(s, i, in v, in f);
         FillOrders(s, i, in v, in f);
         FillInteraction(s, i, in v, in f);
+        return s;
     }
+
+    /// <summary>
+    /// These fields depend on the current player, their selection, or a live inventory access filter.
+    /// </summary>
+    void FillViewer(CharacterSnapshot s, int i, in PublishedCharacter v, in PublishFacts f, bool personal)
+    {
+        var cold = v.Cold;
+        s.LookAt = _looks.TryGetValue(i, out var lookAt) ? lookAt : null;
+        s.FirstSelected = personal && i == f.LeadSlot;
+        s.FightsPlayer = v.FightsPlayer;
+        s.HostileToPlayer = cold is not null && !Parties.IsTeammateOf(f.Recipient, cold)
+            && CharacterFacts.HostileToPlayer(f.Population?.Relations, f.Viewer.Faction, cold.Faction, v.FightsPlayer);
+        s.CanStealthKo = f.KoSlot >= 0 && i != f.KoSlot && cold is { IsPlayer: false } && Carrying.CarrySystem.CanBeKnockedOut(cold);
+        s.StealthKoChance = s.CanStealthKo && v.Shown ? Carrying.CarrySystem.StealthKoChance(this, f.KoSlot, i) : null;
+        s.KidnapChance = KidnapChance(i, cold, v.Shown, f);
+        s.CanOpenInventory = cold is not null && Carrying.CarrySystem.Openable(this, i, CharacterId.None);
+        s.Controller = Players.ControlOf(v.Id)?.Player;
+        s.WantsToTalk = cold is { IsPlayer: false } && (f.Recipient is null || s.Controller is null)
+            && f.Talk?.HasInterrupt(v.Id, f.Recipient ?? PlayerId.Local) == true;
+        if (!personal) return;
+
+        s.ModOpensInventory = s.CanOpenInventory && InventoryAccessFilters.Active && !Carrying.CarrySystem.Openable(Characters, i);
+        s.InPlayerBuilding = cold is { IsPlayer: false } && cold.Faction != f.Viewer.Faction
+            && (cold.Medical is { Unconscious: true } || s.Asleep)
+            && _production?.InPlayerBuilding(this, Characters.Previous[i].Position, f.Viewer.Faction) == true;
+    }
+
     /// <summary>
     /// Computes the displayed details against this recipient's grants and personal selection.
     /// </summary>
@@ -630,7 +693,7 @@ public sealed partial class World
         bool detailed = eligible && (f.FullDetails || selected) || inspected;
         bool shown = detailed || id == f.Pointed;
         bool sneaking = cold is { IsPlayer: true } && (cold.Orders & CharacterOrders.Sneak) != 0;
-        var watchers = sneaking ? WatchersOf(cold!) : [];
+        var watchers = sneaking && eligible ? WatchersOf(cold!) : [];
         bool fightsPlayer = cold is { InCombat: true } && f.Combat?.StateOf(id) is { TargetSlot: >= 0 and var fought } fight
             && fought < state.Length && state[fought].Alive && state[fought].Generation == fight.TargetGeneration && table.Cold(fought) is { IsPlayer: true } opponent
             && (opponent.Faction == f.Viewer.Faction || f.Recipient is { } player && Players.CanControl(player, table.IdOf(fought)));
@@ -677,7 +740,6 @@ public sealed partial class World
             || cold is { IsPlayer: true } && Trading.TradeSystem.KeepsFactionShop(this, i);
         s.IsDiplomat = cold?.NpcClass == FundamentalType.Diplomat;
         s.Selected = selected;
-        s.FirstSelected = i == f.LeadSlot;
         s.Inspected = inspected;
     }
 
@@ -796,7 +858,6 @@ public sealed partial class World
         s.Mouth = cold?.Mouth?.Record;
         s.MouthTone = cold?.MouthTone ?? default;
         s.Task = (CharacterTask)state[i].Task;
-        s.LookAt = _looks.TryGetValue(i, out var lookAt) ? lookAt : null;
         s.PickingLock = cold?.PickingLock is not null;
         s.WorkingShackles = cold?.Shackles is { Work: Locks.ShackleWork.Pick or Locks.ShackleWork.Cut };
         s.Engineering = cold is { SkillInUse: StatsEnumerated.Engineering } && cold.SkillInUseTick >= Tick - 1;
@@ -818,17 +879,12 @@ public sealed partial class World
         var cold = v.Cold;
         bool selected = v.Selected;
         bool shown = v.Shown;
-        bool fightsPlayer = v.FightsPlayer;
         var combat = f.Combat;
-        var population = f.Population;
 
         s.InCombat = cold?.InCombat ?? false;
         s.Threatened = f.Aggro?.SensesOf(i) is { ThreatToMe: > 0 };
         s.Attacking = combat?.Playing(id, Tick) is { IsAttack: true };
         s.CombatMode = cold is not null && combat is not null && CharacterFacts.InCombatMode(combat, table, id, cold, true, true);
-        s.FightsPlayer = fightsPlayer;
-        s.HostileToPlayer = cold is not null && !Parties.IsTeammateOf(f.Recipient, cold)
-            && CharacterFacts.HostileToPlayer(population?.Relations, f.Viewer.Faction, cold.Faction, fightsPlayer);
         s.Shackled = cold?.Inventory is { } worn && WearsLocked(worn);
         s.PortraitSerial = cold?.PortraitSerial ?? 0;
         s.LastingId = cold?.LastingId ?? LastingId.None;
@@ -843,9 +899,7 @@ public sealed partial class World
         s.Orders = cold?.Orders ?? CharacterOrders.None;
         s.RunSpeed = cold?.RunSpeed ?? SpeedMode.Free;
         s.JobsRevision = f.JobRevisions[i];
-        s.Controller = Players.ControlOf(id)?.Player;
-        s.WantsToTalk = cold is { IsPlayer: false } && f.Talk?.HasInterrupt(id, f.Recipient ?? PlayerId.Local) == true;
-        s.Jobs = f.Views ? _publishedJobs.Of(i, state[i].Generation, cold?.Jobs) : [];
+        s.Jobs = f.Views && v.Eligible ? _publishedJobs.Of(i, state[i].Generation, cold?.Jobs) : [];
         s.Scale = cold?.Animal is { } animal ? animal.Scale(cold.ShownAge) : 1;   // the size last refreshed (BodySystem.Age)
         s.TagHeight = cold is null ? CharacterSnapshot.PersonTagHeight : Combat.CombatSystem.NameTagHeight(cold);
         s.DrawDistanceScale = cold?.Race is { Gigantic: true } ? RaceData.GiganticDrawScale : 1;
@@ -866,11 +920,9 @@ public sealed partial class World
         var id = v.Id;
         var cold = v.Cold;
         bool detailed = v.Detailed;
-        bool shown = v.Shown;
         bool sneaking = v.Sneaking;
         var watchers = v.Watchers;
         var combat = f.Combat;
-        int koSlot = f.KoSlot;
 
         // The turret the combat system runs with this gunner; else (no combat system) at the gun of the turret its squad gave it: the AI's turret
         // goal, walked to and stood at (derived from the claims, not hashed).
@@ -888,9 +940,6 @@ public sealed partial class World
                     ? new MannedTurret(building.Key, building.BuildingId, post.Position, post.Yaw, post.GunId)
                     : null;
         s.RangedLine = detailed && cold is not null ? combat?.RangedLineOf(this, id, cold) : null;
-        s.InPlayerBuilding = cold is { IsPlayer: false } && cold.Faction != f.Viewer.Faction
-            && (cold.Medical is { Unconscious: true } || Carrying.CarrySystem.Asleep(table, i))
-            && _production?.InPlayerBuilding(this, state[i].Position, f.Viewer.Faction) == true;
         s.BedRecoveryRate = detailed && cold is { InSomething: Locks.HeldState.Bed }
             ? SystemOf<BodySystem>()?.BedRecoveryRate(this, cold, in state[i])
             : null;
@@ -912,18 +961,11 @@ public sealed partial class World
             }
             : null;
         s.Ragdoll = _ragdolls?.Publish(id);
-        s.CanStealthKo = koSlot >= 0 && i != koSlot && cold is { IsPlayer: false } && Carrying.CarrySystem.CanBeKnockedOut(cold);
-        s.StealthKoChance = s.CanStealthKo && shown
-            ? Carrying.CarrySystem.StealthKoChance(this, koSlot, i)
-            : null;
         s.Asleep = Carrying.CarrySystem.Asleep(table, i);
         s.Down = cold is not null && CharacterFacts.Down(cold);
         s.Conscious = cold is not null && CharacterFacts.Conscious(cold);
         s.Standing = cold is not null && CharacterFacts.Standing(cold);
         s.Animal = cold is not null && CharacterFacts.Animal(cold);
-        s.CanOpenInventory = cold is not null && Carrying.CarrySystem.Openable(this, i, CharacterId.None);
-        s.ModOpensInventory = s.CanOpenInventory && InventoryAccessFilters.Active && !Carrying.CarrySystem.Openable(table, i);
-        s.KidnapChance = KidnapChance(i, cold, shown, f);
         s.LockpickSkill = cold is { IsPlayer: true } ? Locks.Lockpicking.Skill(cold) : 0;
     }
 
@@ -1498,17 +1540,17 @@ public sealed partial class World
     /// <summary>
     /// Projects the eligible character slots and shares the unchanged motion of skipped far characters.
     /// </summary>
-    CharacterSnapshot[] PublishCharacters(PlayerState viewer, Func<int, bool>? include = null, Func<CharacterId, bool>? detailEligible = null,
+    CharacterSnapshot[] PublishCharacters(PlayerState viewer, Func<int, bool>? include = null, IReadOnlySet<CharacterId>? owned = null, CharacterId? loot = null,
         bool fullDetails = false, TickProfile? prof = null, bool farShared = false, PlayerId? recipient = null, bool views = true,
         Trading.TradeView? trade = null)
     {
         var table = Characters;
         var state = table.Previous;
-        bool ring = include is null && detailEligible is null && !fullDetails;
+        bool ring = recipient is null;
         var buffer = ring ? AvailableSnapshotBuffer() : new SnapshotBuffer();
-        if (buffer.Slots.Length < state.Length)
+        if (buffer.Slots.Length < state.Length) Array.Resize(ref buffer.Slots, state.Length);
+        if (ring && buffer.Own.Length < state.Length)
         {
-            Array.Resize(ref buffer.Slots, state.Length);
             Array.Resize(ref buffer.Own, state.Length);
             Array.Resize(ref buffer.Spare, state.Length);
         }
@@ -1520,13 +1562,13 @@ public sealed partial class World
         // A character the far cadence skipped this tick has not changed: the last publish's object stands for it again (docs/simulation.md "Far cadence").
         var kept = ring && farShared ? _shownBuffer?.Slots : null;
         var facts = CharacterPublishFacts(viewer, fullDetails, recipient, views, trade);
-        PrepareCharacterSlots(buffer, facts, kept, include, detailEligible);
+        PrepareCharacterSlots(buffer, facts, kept, include, owned, loot);
         Movement.LookTargets.Gather(this, _looks);
         ParallelFor((state.Length + PublishChunk - 1) / PublishChunk, chunk =>
         {
             int end = Math.Min(table.HighWater, (chunk + 1) * PublishChunk);
             for (int i = chunk * PublishChunk; i < end; i++)
-                if (_publishIncluded[i] && !_publishReused[i]) Fill(buffer.Slots[i] = Fresh(buffer, i), i, facts);
+                if (_publishIncluded[i] && !_publishReused[i]) buffer.Slots[i] = ProjectCharacter(buffer, i, facts, owned);
         });
 
         var list = buffer.List;
@@ -1558,6 +1600,7 @@ public sealed partial class World
         if (_publishIncluded.Length >= count) return;
 
         int capacity = Math.Max(count, _publishIncluded.Length * 2);
+        _publicCharacters = new (ulong, CharacterSnapshot?)[capacity];
         _publishIncluded = new bool[capacity];
         _publishEligible = new bool[capacity];
         _publishReused = new bool[capacity];
@@ -1590,7 +1633,7 @@ public sealed partial class World
     /// Resolves slot reuse and reads authority revisions only for the requested UI details.
     /// </summary>
     void PrepareCharacterSlots(SnapshotBuffer buffer, in PublishFacts facts, CharacterSnapshot?[]? kept,
-        Func<int, bool>? include, Func<CharacterId, bool>? detailEligible)
+        Func<int, bool>? include, IReadOnlySet<CharacterId>? owned, CharacterId? loot)
     {
         var table = Characters;
         var state = table.Previous;
@@ -1601,7 +1644,7 @@ public sealed partial class World
 
             var id = new CharacterId(i, state[i].Generation);
             var cold = table.Cold(i);
-            bool eligible = _publishEligible[i] = detailEligible?.Invoke(id) ?? true;
+            bool eligible = _publishEligible[i] = owned is null || owned.Contains(id) || loot == id;
             bool details = facts.Views && NeedsCharacterRevisions(id, cold, facts);
             _publishReused[i] = !details && TryKeepCharacter(buffer, kept, i, id, facts.Views);
             if (_publishReused[i]) continue;

@@ -48,7 +48,7 @@ public sealed class FoliageZone
     /// </summary>
     public int Resources { get; set; }
     /// <summary>
-    /// False when only the far layers were placed (<see cref="FoliageLayout.Place"/> with <c>farOnly</c>): no grass, no MEDIUM or CLOSE meshes.
+    /// False for a partial placement, such as the far layers or the layers needed for resource nodes.
     /// </summary>
     public bool Complete { get; set; } = true;
     /// <summary>
@@ -151,7 +151,13 @@ public static class FoliageLayout
     /// coverage (the expensive part): exactly the far instances of the full layout, as long as every far layer of the zone
     /// <see cref="StandsAlone"/>; otherwise the whole zone is placed. <see cref="FoliageZone.Complete"/> says which it was.
     /// </summary>
-    public static FoliageZone Place(FoliageZoneInput input, FoliageCatalog catalog, bool farOnly = false)
+    public static FoliageZone Place(FoliageZoneInput input, FoliageCatalog catalog, bool farOnly = false) =>
+        PlaceLayers(input, catalog, farOnly ? IsFarLayer : null);
+
+    /// <summary>
+    /// Keep whole seeded layers. A selected layer that reads grass needs the coverage and grass spots of the full placement.
+    /// </summary>
+    internal static FoliageZone PlaceLayers(FoliageZoneInput input, FoliageCatalog catalog, Func<FoliageLayer, bool>? include)
     {
         var zone = new FoliageZone { Zone = input.Zone };
         var overlay = input.Overlay;
@@ -162,9 +168,8 @@ public static class FoliageLayout
         var work = new List<(uint Biome, FoliageLayer Layer)>();
         foreach (uint biome in input.Biomes)
             foreach (var layer in catalog.LayersOf(biome)) work.Add((biome, layer));
-        if (farOnly && work.Any(w => IsFarLayer(w.Layer) && !StandsAlone(w.Layer))) farOnly = false;
-        zone.Complete = !farOnly;
-        if (farOnly) work = [.. work.Where(w => IsFarLayer(w.Layer))];
+        zone.Complete = include is null || work.Any(w => include(w.Layer) && !StandsAlone(w.Layer));
+        if (!zone.Complete) work.RemoveAll(w => !include!(w.Layer));
         else
         {
             // Grass coverage: R is regenerated from every grass type of every biome in the zone (the larger value wins).

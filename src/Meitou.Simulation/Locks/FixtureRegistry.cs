@@ -170,7 +170,15 @@ public sealed partial class FixtureRegistry
     /// The GAMESTATE_BUILDING records of a loaded save by building instance id (<see cref="Saving.SaveLoader"/>): a building registered later takes
     /// its lock and door state from them.
     /// </summary>
-    public IReadOnlyDictionary<string, FcsRecord>? Saved { get; set; }
+    public IReadOnlyDictionary<string, FcsRecord>? Saved
+    {
+        get;
+        set
+        {
+            _savedRuins = value?.ToDictionary(pair => pair.Key, pair => SavedRuin.Read(pair.Value), StringComparer.Ordinal);
+            field = value;
+        }
+    }
 
     /// <summary>
     /// The player faction's string id in the loaded save; null without a save.

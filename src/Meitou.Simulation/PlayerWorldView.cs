@@ -132,26 +132,19 @@ public sealed partial class World
         var trade = _trades?.PublishTrade(this, connection.Player);
         // A cached interaction view may predate a grant revocation. Never publish it using identity alone.
         if (trade is not null && !Players.CanControl(connection.Player, trade.Customer)) trade = null;
-        var characters = PublishCharacters(state, Include, id => owned.Contains(id) || loot?.Body == id, fullDetails: true, recipient: connection.Player, trade: trade);
+        var characters = PublishCharacters(state, Include, owned, loot?.Body, fullDetails: true, recipient: connection.Player, trade: trade);
 
         // Recipient publications own fresh slots. Redact once, before any snapshot leaves this method.
         var visible = new HashSet<CharacterId>(characters.Length);
         foreach (var character in characters) visible.Add(character.Id);
-        for (int i = 0; i < characters.Length; i++)
+        foreach (var c in characters)
         {
-            var c = characters[i];
-            if (!owned.Contains(c.Id)) c = PublicCharacter(c, loot?.Body == c.Id);
-
             c.LookAt = ProjectLookTarget(c, Nearby);
             if (!visible.Contains(c.CarriedBy)) c.CarriedBy = CharacterId.None;
             if (!visible.Contains(c.Carrying)) c.Carrying = CharacterId.None;
             if (c.Anchor is { } anchor && !visible.Contains(anchor.Carrier)) c.Anchor = null;
 
             c.Threatened &= player.IsMember(c.Faction);
-            c.Controller = Players.ControlOf(c.Id)?.Player;
-            c.WantsToTalk = Characters.Cold(c.Id.Slot) is { IsPlayer: false } && c.Controller is null
-                && _dialogues?.HasInterrupt(c.Id, connection.Player) == true;
-            characters[i] = c;
         }
 
         var factions = player.Memberships.Select(member =>
@@ -439,8 +432,6 @@ public sealed partial class World
         ClosedSlots = looting ? c.ClosedSlots : [],
         Prison = c.Prison,
         NoLootGuilt = c.NoLootGuilt,
-        StealthKoChance = c.StealthKoChance,
-        KidnapChance = c.KidnapChance,
         DrawYaw = c.DrawYaw,
         UpperBodyTechniques = c.UpperBodyTechniques,
         RecordId = c.RecordId,
@@ -453,10 +444,6 @@ public sealed partial class World
         Conscious = c.Conscious,
         Standing = c.Standing,
         Animal = c.Animal,
-        CanOpenInventory = c.CanOpenInventory,
-        CanStealthKo = c.CanStealthKo,
-        FightsPlayer = c.FightsPlayer,
-        HostileToPlayer = c.HostileToPlayer,
         CanBeShackled = c.CanBeShackled,
         ShacklesLocked = c.ShacklesLocked,
         Faction = c.Faction,

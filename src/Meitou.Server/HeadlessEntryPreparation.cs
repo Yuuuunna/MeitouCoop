@@ -10,7 +10,7 @@ namespace Meitou.Server;
 public sealed class HeadlessEntryPreparation(HeadlessWorld host, ServerWorldLoop loop)
 {
     sealed record Preparation(World World, CharacterControl Grant, ZoneCoordinate Centre, ZoneCoordinate[] Zones,
-        (EntityId Role, ZoneCoordinate Zone)[] Roles, IDisposable Lease);
+        (EntityId Role, ZoneCoordinate Zone)[] Roles, Vector3[] Observers, IDisposable Lease);
 
     enum Stage { Navigation, Population, Restore, Ready, Revoked }
 
@@ -44,7 +44,11 @@ public sealed class HeadlessEntryPreparation(HeadlessWorld host, ServerWorldLoop
                 ZoneActivation.AddZonesAround(new(atNpc.X, 0, atNpc.Y), 0, demand);
         demand.RemoveWhere(zone => !zone.IsInsideGrid);
         var zones = RequiredZones(centre, roles.Select(r => r.Zone).Concat(demand));
-        return new(world, location.Grant, centre, zones, roles, world.Regions.Retain(zones, simulation: true));
+        var observers = world.Players.KnownRoles(connection.Player)
+            .Select(role => Locate(world, connection, role.Entity)?.Position)
+            .OfType<Vector3>()
+            .ToArray();
+        return new(world, location.Grant, centre, zones, roles, observers, world.Regions.Retain(zones, simulation: true));
     }
 
     static PlayerRoleLocation? Locate(World world, AuthorityConnection connection, EntityId entity)
@@ -67,7 +71,7 @@ public sealed class HeadlessEntryPreparation(HeadlessWorld host, ServerWorldLoop
             while (stage is not (Stage.Ready or Stage.Revoked))
             {
                 if (stage == Stage.Navigation)
-                    await Task.WhenAll(plan.Zones.Select(navigation.PrepareZone)).WaitAsync(cancellation).ConfigureAwait(false);
+                    await host.PrepareArrivalAsync(plan.Zones, plan.Observers, cancellation).ConfigureAwait(false);
                 stage = await loop.InvokeAsync(() => Advance(connection, plan), cancellation).ConfigureAwait(false);
                 if (stage is not (Stage.Ready or Stage.Revoked))
                     await Task.Delay(10, cancellation).ConfigureAwait(false);

@@ -1,3 +1,4 @@
+using Meitou.Data.Fcs;
 using Meitou.Data.Gameplay;
 using Meitou.Data.World;
 using Meitou.Simulation.Population;
@@ -11,10 +12,42 @@ namespace Meitou.Simulation.Locks;
 public sealed record RuinedBuilding(TownBuilding Building, bool Destroyed);
 
 /// <summary>
+/// Save inputs shared by navigation and live ruins. Layout and player ownership are resolved against the current world.
+/// </summary>
+internal readonly record struct SavedRuin(bool? Destroyed, bool Construction, string? Owner, string? Residents)
+{
+    /// <summary>
+    /// A missing destroyed key inherits the level placement and cannot prove a repair.
+    /// </summary>
+    internal static SavedRuin Read(FcsRecord state) => new(
+        state.Bools.TryGetValue("destroyed", out bool ruined) ? ruined : null,
+        state.Bools.GetValueOrDefault("meitou town construction"),
+        state.Strings.GetValueOrDefault("owner faction ID"),
+        state.Strings.GetValueOrDefault(ResidentRuins.ResidentsTemplateKey));
+
+    /// <summary>
+    /// A level ruin stays ruined unless rebuilt by the player. Old saves may carry the level's destroyed flag even after the
+    /// same residents stood the building up (docs/game/buildings-production.md "Ruined by residents").
+    /// </summary>
+    internal bool IsDestroyed(TownBuilding building, string? player)
+    {
+        if (Construction) return Destroyed ?? building.Destroyed;
+        if (building.Destroyed) return Destroyed != false || string.IsNullOrEmpty(player) || Owner != player;
+
+        return Destroyed == true && (!building.RestoredByResidents || Residents != building.ResidentsTemplate);
+    }
+}
+
+/// <summary>
 /// The registry's town ruins: the buildings a town override ruined or restored.
 /// </summary>
 public sealed partial class FixtureRegistry
 {
+    /// <summary>
+    /// Save facts by placement key, replaced with Saved on load and when a town override drops saved placements.
+    /// </summary>
+    Dictionary<string, SavedRuin>? _savedRuins;
+
     /// <summary>
     /// The town buildings whose ruin state a town override changed from the level data's, by key (docs/game/buildings-production.md "Ruined
     /// by residents").
@@ -47,7 +80,24 @@ public sealed partial class FixtureRegistry
     /// <summary>
     /// Whether a town building is a ruin now: as a town override left it, else as its save or the level data has it.
     /// </summary>
-    public bool IsDestroyed(TownBuilding b) => _ruins.TryGetValue(b.Key, out var r) ? r.Destroyed : SavedDestroyed(b);
+    public bool IsDestroyed(TownBuilding b)
+    {
+        if (_ruins.Count == 0) return SavedDestroyed(b);
+
+        string key = b.Key;
+        return _ruins.TryGetValue(key, out var ruin) ? ruin.Destroyed : SavedDestroyed(b, key);
+    }
+
+    /// <summary>
+    /// Saved or level ruin state before live town overrides.
+    /// </summary>
+    public bool SavedDestroyed(TownBuilding b) => _savedRuins is null ? b.Destroyed : SavedDestroyed(b, b.Key);
+
+    /// <summary>
+    /// Resolve the saved facts using the same placement key as the override lookup.
+    /// </summary>
+    bool SavedDestroyed(TownBuilding b, string key) =>
+        _savedRuins is not null && _savedRuins.TryGetValue(key, out var saved) ? saved.IsDestroyed(b, SavedPlayer) : b.Destroyed;
 
     /// <summary>
     /// The ruins of a replaced town's residents (the original reads the town's zone back from the level file and houses the replacement's residents,
@@ -95,7 +145,7 @@ public sealed partial class FixtureRegistry
     /// <summary>
     /// Whether the loaded save has a town building standing (<c>destroyed</c> false).
     /// </summary>
-    bool SavedIntact(TownBuilding b) => Saved?.GetValueOrDefault(b.Key) is { } saved && !saved.Bools.GetValueOrDefault("destroyed", true);
+    bool SavedIntact(TownBuilding b) => _savedRuins?.GetValueOrDefault(b.Key).Destroyed == false;
 
     /// <summary>
     /// A loaded save's ruins of standing level buildings that are not the player's (an override's homes outside its zone, kept by later overrides
@@ -112,7 +162,7 @@ public sealed partial class FixtureRegistry
             {
                 if (Saved.GetValueOrDefault(b.Key) is not { } saved || IsPlayers(world, data, site.Index, b, player)) continue;
 
-                if (!b.Destroyed && saved.Bools.GetValueOrDefault("destroyed") && !SavedLevelRuin(b, saved))
+                if (!b.Destroyed && SavedDestroyed(b))
                     SetRuin(world, data, site.Index, b, true);
                 else if (SavedStanding(data.Db, b, saved))
                     SetRuin(world, data, site.Index, b, false);

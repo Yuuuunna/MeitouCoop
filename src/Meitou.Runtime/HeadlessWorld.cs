@@ -331,6 +331,29 @@ public sealed class HeadlessWorld : IDisposable
     }
 
     /// <summary>
+    /// Prepare navigation and the first observation's rocks together. Observation alone never activates a simulation zone.
+    /// </summary>
+    public Task PrepareArrivalAsync(IReadOnlyList<ZoneCoordinate> zones, IReadOnlyList<Vector3> observers, CancellationToken cancellation)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var navigation = Task.WhenAll(zones.Select(Content.Navigation!.PrepareZone)).WaitAsync(cancellation);
+        if (Content.Population.ResourceNodes is not Meitou.Data.Gameplay.Construction.FoliageResourceNodes rocks) return navigation;
+
+        var nearby = new HashSet<ZoneCoordinate>();
+        foreach (var at in observers) ZoneActivation.AddZonesInBox(at, WorldLayout.ZoneSize, 0, nearby);
+        return Task.WhenAll(navigation, Task.Run(PrepareRocks, cancellation));
+
+        void PrepareRocks()
+        {
+            foreach (var zone in nearby)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (zone.IsInsideGrid) rocks.PrepareZone(zone);
+            }
+        }
+    }
+
+    /// <summary>
     /// Prepare authoritative navigation before spawning or accepting movement in an arrival region.
     /// </summary>
     public async Task PrepareRegionAsync(Vector3 focus, CancellationToken cancellationToken = default)
@@ -352,7 +375,7 @@ public sealed class HeadlessWorld : IDisposable
         Runtime.Synchronize();
         do
         {
-            await Task.WhenAll(zones.Select(Content.Navigation!.PrepareZone)).WaitAsync(cancellationToken).ConfigureAwait(false);
+            await PrepareArrivalAsync(zones, [focus], cancellationToken).ConfigureAwait(false);
             Runtime.Synchronize();
         }
         while (zones.Any(z => !Content.Navigation!.IsReady(z)));

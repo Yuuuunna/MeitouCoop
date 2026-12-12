@@ -216,6 +216,11 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
     readonly Dictionary<ZoneCoordinate, List<ResourceNode>> _zones = [];
 
     /// <summary>
+    /// Layers containing resource meshes, including nested children, by catalogue identity.
+    /// </summary>
+    readonly Dictionary<FoliageLayer, bool> _resourceLayers = [];
+
+    /// <summary>
     /// The level edit revision used for the cached zones.
     /// </summary>
     int _levelRevision = -1;
@@ -328,6 +333,18 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// Prime one zone during admission. Release the lock between zones for live queries.
+    /// </summary>
+    internal void PrepareZone(ZoneCoordinate zone)
+    {
+        lock (_gate)
+        {
+            Refresh();
+            Zone(zone);
+        }
     }
 
     /// <summary>
@@ -448,7 +465,7 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
         list = [];
         if (zone.IsInsideGrid)
         {
-            foreach (var instance in world.Zone(zone).Instances)
+            foreach (var instance in world.ResourceZone(zone, HasResources).Instances)
                 if (RockBuilding(instance.Mesh) is { } building) list.Add(Rock(instance, building));
             foreach (var placed in world.ResourceBuildings(zone))
                 if (!list.Any(n => n.Record == placed.Record.StringId && n.Position == placed.Position))
@@ -457,6 +474,17 @@ public sealed class FoliageResourceNodes(FoliageWorld world, GameDatabase db, Fu
 
         _zones[zone] = list;
         return list;
+    }
+
+    /// <summary>
+    /// A resource can follow ordinary meshes in the layer's random sequence, or be one of their children.
+    /// </summary>
+    bool HasResources(FoliageLayer layer)
+    {
+        if (_resourceLayers.TryGetValue(layer, out bool found)) return found;
+        return _resourceLayers[layer] = !layer.IsGrass && layer.Meshes.Any(m => HasRock(m.Mesh));
+
+        bool HasRock(FoliageMesh mesh) => RockBuilding(mesh) is not null || mesh.Children.Any(HasRock);
     }
 
     /// <summary>

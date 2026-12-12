@@ -243,7 +243,7 @@ public static class SaveNavSeed
         {
             if (states.GetValueOrDefault(b.Key) is not { } saved || IsPlayerSaved(data, b, states, playerIndex)) continue;
 
-            if (!b.Destroyed && saved.Bools.GetValueOrDefault("destroyed") && !FixtureRegistry.SavedLevelRuin(b, saved))
+            if (!b.Destroyed && SavedRuin.Read(saved).IsDestroyed(b, null))
                 ruins[b.Key] = true;
             else if (FixtureRegistry.SavedStanding(data.Db, b, saved))
                 ruins[b.Key] = false;
@@ -482,17 +482,8 @@ public static class SaveNavSeed
     /// <summary>
     /// Whether <paramref name="b"/> is ruined in its saved state (matching <see cref="FixtureRegistry.SavedDestroyed"/>).
     /// </summary>
-    static bool SavedDestroyed(TownBuilding b, FcsRecord? saved, string? playerId)
-    {
-        if (saved is null) return b.Destroyed;
-
-        bool repairedByPlayer = playerId is { Length: > 0 }
-            && !saved.Bools.GetValueOrDefault("destroyed", true)
-            && saved.Strings.GetValueOrDefault("owner faction ID") == playerId;
-        if (b.Destroyed && !saved.Bools.GetValueOrDefault("meitou town construction") && !repairedByPlayer) return true;
-
-        return saved.Bools.GetValueOrDefault("destroyed", b.Destroyed) && !FixtureRegistry.SavedLevelRuin(b, saved);
-    }
+    static bool SavedDestroyed(TownBuilding b, FcsRecord? saved, string? playerId) =>
+        saved is null ? b.Destroyed : SavedRuin.Read(saved).IsDestroyed(b, playerId);
 
     /// <summary>
     /// Whether the level data has <paramref name="placement"/> as a ruin (matching <c>TownChanges.LevelDestroyed</c>).

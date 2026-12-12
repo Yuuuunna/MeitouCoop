@@ -928,7 +928,9 @@ field prefixes by MiningResource: `iron`, `stone`, `copper`, `carbon`, `water`, 
 - A building that is not the player's (`FUN_140546dd0`: its owner's `+0x250`, the test also used by research
   upgrades and generator fuel) and is no natural site yields 0.5 where it would get 0; the player's yields 0 (Meitou: `ProductionSystem.Create`).
 - **Observed** (`FoliageResourceNodes`, `ProductionSystem.WorkSites`): Meitou combines procedurally generated
-  resource foliage with level-placed `is foliage` resource buildings in the same node source. Placement height,
+  resource foliage with level-placed `is foliage` resource buildings in the same node source. With no cached layout,
+  it places whole layers containing resource meshes or their parents, preserving each layer's random sequence.
+  A selected layer that reads grass requires the full placement. Placement height,
   parts and collision follow the level transform; destroyed placements are excluded. A remote client receives
   the server-resolved natural id and site revision before the first operation. Discovery starts no production
   and claims no rock; the accepted mining command claims only an unowned site.
@@ -1730,9 +1732,9 @@ two `Trashed building` homes each in Bast and Endin, whose other buildings are r
 unless the player's repair saved it (`meitou town construction`; engine choice: saves made before this pass wrote those buildings intact), or the state is saved standing with the player's
 `owner faction ID` and no Meitou keys: the original's repair (**Observed**, an original save: The Hub's Old Storm House `20.32:34-Newwworld-INGAME` and the Waystation's Watchtower
 `38.29:7-rebirth-INGAME`, level ruins saved `destroyed` false under the player faction with 18 and 11 player buildings inside; the original loads the saved `destroyed`,
-`FUN_140552b70`; `FixtureRegistry.RepairedByPlayer`, **Verified** headless: both load standing, the Hub's as the player's complete construction site). A saved `destroyed` true
+`FUN_140552b70`; `SavedRuin.IsDestroyed`, **Verified** headless: both load standing, the Hub's as the player's complete construction site). A saved `destroyed` true
 does not ruin a home the residents stand up while the save has the same `residents template` in it and no `meitou town construction` (engine choice: saves made before
-the homes were stood up wrote the level file's ruin; `FixtureRegistry.SavedLevelRuin`). A home housing ruins now stands when the save has it intact under another `residents template` that is not `building ruined` (engine choice, `FixtureRegistry.SavedStanding`: the save was housed differently, e.g. before a mod added residents; **Verified** headless on issue #673's save, where `Bounty hunting for minor factions.mod` adds a Hub resident and the squatters' ruined template lands on the bar's Storm House `20.32:4933-Newwworld-INGAME`). A town's baked distant mesh is a fixed file of the install, drawn as it is (as
+the homes were stood up wrote the level file's ruin; `SavedRuin.IsDestroyed`). A home housing ruins now stands when the save has it intact under another `residents template` that is not `building ruined` (engine choice, `FixtureRegistry.SavedStanding`: the save was housed differently, e.g. before a mod added residents; **Verified** headless on issue #673's save, where `Bounty hunting for minor factions.mod` adds a Hub resident and the squatters' ruined template lands on the bar's Storm House `20.32:4933-Newwworld-INGAME`). A town's baked distant mesh is a fixed file of the install, drawn as it is (as
 in the original). Meitou: `ResidentRuins.CanBeDestroyed` tests `is wall gate` for the class.
 
 A [town override](factions-squads-towns.md#town-overrides) reads its zone back from the level file and houses the replacement's residents, so Meitou

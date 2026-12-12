@@ -181,16 +181,26 @@ public sealed class FoliageWorld : IDisposable
     /// <paramref name="farOnly"/>: only the far layers when that is exact (<see cref="FoliageLayout.Place"/>).
     /// With a layout cache a zone placed before (same data and code) is read back instead.
     /// </summary>
-    public (FoliageZone Zone, FoliageGround? Ground) Load(ZoneCoordinate zone, bool farOnly = false)
+    public (FoliageZone Zone, FoliageGround? Ground) Load(ZoneCoordinate zone, bool farOnly = false) => LoadZone(zone, farOnly, null);
+
+    /// <summary>
+    /// Use an existing full layout or place only layers needed for resource discovery.
+    /// </summary>
+    internal FoliageZone ResourceZone(ZoneCoordinate zone, Func<FoliageLayer, bool> include) => LoadZone(zone, false, include).Zone;
+
+    /// <summary>
+    /// All consumers follow the same patch and ownership rules. A resource-only placement never enters the renderer's cache.
+    /// </summary>
+    (FoliageZone Zone, FoliageGround? Ground) LoadZone(ZoneCoordinate zone, bool farOnly, Func<FoliageLayer, bool>? include)
     {
         if (!zone.IsInsideGrid) return (new FoliageZone { Zone = zone }, null);
         var owned = Ownership;
         var maps = Terrain?.Maps ?? GroundMaps.Empty;
         bool cached = !ExtraTownsReach(zone) && !FoliageMapReach.Reaches(maps, zone);
-        var (laid, ground) = cached && _cache?.TryLoad(zone, farOnly, owned) is { } hit
-            ? (hit.Zone, hit.Ground)
-            : Place(zone, farOnly, maps, cached, owned);
-        return FollowGround(laid, ground);
+        if (cached && _cache?.TryLoad(zone, farOnly, owned) is { } hit) return FollowGround(hit.Zone, hit.Ground);
+        if (include is null) return FollowGround(Place(zone, farOnly, maps, cached, owned));
+
+        return FollowGround(FoliageLayout.PlaceLayers(PlacementInput(zone, maps), Catalog, include), null);
     }
 
     /// <summary>
@@ -241,6 +251,18 @@ public sealed class FoliageWorld : IDisposable
     (FoliageZone Zone, FoliageGround? Ground) Place(ZoneCoordinate zone, bool farOnly, GroundMaps maps, bool save, IReadOnlySet<(int X, int Z)>? owned)
     {
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        var input = PlacementInput(zone, maps);
+        var laid = FoliageLayout.Place(input, Catalog, farOnly);
+        double took = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        if (save) _cache?.Save(zone, farOnly, laid, input.Ground, took, owned ?? Ownership);
+        return (laid, input.Ground);
+    }
+
+    /// <summary>
+    /// Renderer and resource placement use identical terrain, biome, overlay and town inputs.
+    /// </summary>
+    FoliageZoneInput PlacementInput(ZoneCoordinate zone, GroundMaps maps)
+    {
         Open();
         int zonesPerTile = WorldLayout.ZoneCount / TerrainMaps.OverlayTiles;
         var key = (zone.X / zonesPerTile, zone.Y / zonesPerTile);
@@ -253,7 +275,7 @@ public sealed class FoliageWorld : IDisposable
         }
         var ground = FoliageGround.Read(_map!, zone);
         var land = FoliageMapReach.ReachesBiomes(maps, zone) ? BiomeLand.Of(_install, _database, maps.Biome) : null;
-        var input = new FoliageZoneInput
+        return new FoliageZoneInput
         {
             Zone = zone,
             Ground = ground,
@@ -262,10 +284,6 @@ public sealed class FoliageWorld : IDisposable
             BiomeAt = land is null ? _biomes!.At : land.BiomeAt,
             NearestTown = NearestTown,
         };
-        var laid = FoliageLayout.Place(input, Catalog, farOnly);
-        double took = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        if (save) _cache?.Save(zone, farOnly, laid, ground, took, owned ?? Ownership);
-        return (laid, ground);
     }
 
     #region Terrain patches
