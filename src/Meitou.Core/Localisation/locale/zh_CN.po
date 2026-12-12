@@ -8881,3 +8881,9 @@ msgstr "{1} · {2} · {3}"
 
 msgid "Build for {1}"
 msgstr "为{1}建造"
+
+msgid "Keep access"
+msgstr "长期授权"
+
+msgid "Saved until revoked or either player leaves the party."
+msgstr "断线和读档后仍有效，撤销或任一方离队后失效。"

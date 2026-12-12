@@ -370,8 +370,11 @@ revisions, machine access and storage filters. No transfer, storage management o
 ### Party building access
 
 **Observed** (source): the party panel edits one selected building for one teammate. The asset manager, recipient,
-site instance, site revision and manager membership bind a session grant. An edit replaces the operation revision.
-Disconnect, kick and leave remove both directions. Saves retain the roster alone. A resource or general store can
+site instance, site revision and manager membership bind each grant. An edit replaces the operation revision.
+Disconnect removes session grants. Keep access explicitly retains permissions through disconnect and saves,
+except demolition. Either endpoint leaving or being kicked removes both directions. Party checkpoint schema 2
+validates the roster, manager membership, owner, record and constructed site before rebinding. Schema 1 migrates
+with no grants. A resource or general store can
 accept deposits without exposing stock. Manual withdrawal requires View and Withdraw. Arrange and Settings control
 sorting and priority separately. The authority rechecks range, room, locks, actor, grant and inventory versions.
 A swap or charge merge can remove an item and requires withdrawal. Invalid cursor custody uses the regular return path.

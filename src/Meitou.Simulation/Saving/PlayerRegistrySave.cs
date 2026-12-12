@@ -142,12 +142,14 @@ public static class PlayerRegistrySave
             throw new InvalidDataException("Missing or invalid campaign/arrival state.");
         if (document.Version < 10)
         {
-            if (document.Parties is { Parties.Length: > 0 }) throw new InvalidDataException("Legacy metadata cannot introduce parties.");
+            if (document.Parties is { Parties.Length: > 0 } or { Buildings: not null }) throw new InvalidDataException("Legacy metadata cannot introduce parties.");
 
             document = document with { Version = 10, Parties = new PartyState(1, []) };
         }
         if (document.Parties is null) throw new InvalidDataException("Missing party state.");
         document.Parties.Validate(document.Authority.Players.Select(p => p.Id));
+        if (document.Parties.Version == 1)
+            document = document with { Parties = document.Parties with { Version = 2, Buildings = [] } };
         if ((document.Version >= 11) != (document.PlayerMaps is not null))
             throw new InvalidDataException("Missing or unexpected player maps.");
         if (document.PlayerMaps is { } maps) PlayerMapSave.ValidateIdentities(maps, document.Authority.Players);

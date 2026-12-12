@@ -8084,3 +8084,9 @@ msgstr "{1} · {2} · {3}"
 
 msgid "Build for {1}"
 msgstr "{1}에 건설"
+
+msgid "Keep access"
+msgstr "권한 유지"
+
+msgid "Saved until revoked or either player leaves the party."
+msgstr "취소하거나 둘 중 한 명이 파티를 떠날 때까지 저장됩니다."

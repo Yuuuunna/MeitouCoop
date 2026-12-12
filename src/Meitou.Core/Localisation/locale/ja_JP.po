@@ -8084,3 +8084,9 @@ msgstr "{1} · {2} · {3}"
 
 msgid "Build for {1}"
 msgstr "{1}のために建築"
+
+msgid "Keep access"
+msgstr "権限を保存"
+
+msgid "Saved until revoked or either player leaves the party."
+msgstr "取り消すか、どちらかがパーティーを抜けるまで権限を保存します。"

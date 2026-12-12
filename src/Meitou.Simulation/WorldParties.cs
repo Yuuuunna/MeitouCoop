@@ -140,7 +140,7 @@ public sealed class WorldParties(World world)
     {
         _offers.Remove(id);
         CancelIncoming(id);
-        Assets.Revoke(id);
+        Assets.Revoke(id, disconnect: true);
         Supplies.Revoke(id, Members(id));
     }
 
@@ -198,7 +198,10 @@ public sealed class WorldParties(World world)
     /// <summary>
     /// Copies the persistent rosters in party key order.
     /// </summary>
-    internal PartyState Capture() => new(1, [.. _parties.Values.Select(members => new SavedParty([.. members]))]);
+    internal PartyState Capture() => new(2, [.. _parties.Values.Select(members => new SavedParty([.. members]))])
+    {
+        Buildings = Assets.Capture()
+    };
 
     /// <summary>
     /// Installs validated checkpoint rosters and reconstructs their indexes.
@@ -206,13 +209,27 @@ public sealed class WorldParties(World world)
     internal void Restore(PartyState state)
     {
         foreach (var party in state.Parties) Add([.. party.Members]);
+        Assets.Restore(state.Buildings ?? []);
         RebuildIndices();
     }
 
     /// <summary>
     /// Adds only established party memberships to the simulation hash.
     /// </summary>
-    internal void Hash(ref StateHasher h) { if (_parties.Count != 0) PartyState.Hash(_parties, ref h); }
+    internal void Hash(ref StateHasher h)
+    {
+        if (_parties.Count == 0) return;
+        PartyState.Hash(_parties, ref h);
+        foreach (var grant in Assets.Capture())
+        {
+            h.Add(grant.Manager.Value);
+            h.Add(grant.Recipient.Value);
+            h.Add(Rng.StableHash(grant.Site));
+            h.Add(grant.Owner);
+            h.Add(grant.Membership);
+            h.Add((int)grant.Rights);
+        }
+    }
 
     /// <summary>
     /// Authorizes each operation against current party membership.
@@ -235,10 +252,12 @@ public sealed class WorldParties(World world)
                 ReceiveOffer(target, actor);
                 break;
             case PartyAction.Leave when members.Length > 0:
+                Assets.Revoke(actor);
                 Disconnect(actor);
                 Replace(members, [.. members.Where(id => id != actor)]);
                 break;
-            case PartyAction.SetAsset when members.Length > 1 && SamePartyTarget(actor, target) && world.Authority.IsActive(target):
+            case PartyAction.SetAsset when members.Length > 1 && SamePartyTarget(actor, target)
+                && (!command.Asset!.Enable || world.Authority.IsActive(target)):
                 Assets.Change(actor, target, command);
                 break;
             case PartyAction.SetSupply when members.Length > 1 && SamePartyTarget(actor, target) && world.Authority.IsActive(target):

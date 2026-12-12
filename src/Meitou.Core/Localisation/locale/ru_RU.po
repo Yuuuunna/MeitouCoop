@@ -8090,3 +8090,9 @@ msgstr "{1} · {2} · {3}"
 
 msgid "Build for {1}"
 msgstr "Строить для {1}"
+
+msgid "Keep access"
+msgstr "Сохранить доступ"
+
+msgid "Saved until revoked or either player leaves the party."
+msgstr "Сохранится до отзыва или выхода любого из двух игроков из группы."

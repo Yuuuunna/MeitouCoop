@@ -48,6 +48,48 @@ public partial class ProductionTests
         return new PopulationData { Db = db, Sites = [], Factions = relations.Factions, Relations = relations, PlayerFaction = PlayerFaction };
     }
 
+    /// <summary>
+    /// Restore only consent bound to the matching player-built site and its actual asset manager.
+    /// </summary>
+    [Fact]
+    public void DurableBuildingAccessRoundTripsAndRejectsInjectedDemolition()
+    {
+        var db = Database();
+        var data = PersistenceData(db);
+        using var rig = new Rig(db, Constants, [Tank], town: 0);
+        var world = rig.World;
+        var receiver = world.Players.Register(new PlayerId(2));
+        world.Players.SetMembership(PlayerId.Local, PlayerFaction, FactionPermission.All);
+        world.Players.SetMembership(receiver.Id, 3, FactionPermission.All);
+        var manager = world.Players.Find(PlayerId.Local)!;
+        var site = world.Buildings.Find(rig.Sites[0])!;
+        var definition = BuildingBuildData.From(db.Find(site.Record)!);
+        site.Target = site.Progress = definition.Target;
+        site.Materials = definition.Materials.Select(m => new MaterialSlot(m.Item, m.Required) { Delivered = m.Required }).ToArray();
+        var row = new SavedSiteGrant(manager.Id, receiver.Id, site.Id, site.Record, site.Owner, manager.MembershipRevision(site.Owner),
+            SiteRight.View | SiteRight.Deposit);
+        var state = new PartyState(2, [new([manager.Id, receiver.Id])]) { Buildings = [row] };
+        state.Validate([manager.Id, receiver.Id]);
+        world.Parties.Restore(state);
+        world.Parties.Disconnect(receiver.Id);
+        Assert.Equal(row, Assert.Single(world.Parties.Capture().Buildings!));
+
+        var save = SaveCapture.Capture(world, data, new SaveClock(1, 12, 0));
+        byte[] metadata = PlayerRegistrySave.Capture(world, data);
+        using var back = new Rig(db, Constants, []);
+        var restored = PersistenceData(db);
+        PlayerRegistrySave.PrepareCatalogue(restored, metadata);
+        SaveLoader.Load(back.World, save, restored, new SaveLoadOptions { MultiplayerMetadata = metadata });
+        PlayerRegistrySave.Restore(back.World, restored, metadata);
+        Assert.Equal(row, Assert.Single(back.World.Parties.Capture().Buildings!));
+        var forbidden = state with { Buildings = [row with { Rights = SiteRight.Demolish }] };
+        Assert.Throws<InvalidDataException>(() => forbidden.Validate([manager.Id, receiver.Id]));
+        var forged = state with { Version = 1 };
+        Assert.Throws<InvalidDataException>(() => forged.Validate([manager.Id, receiver.Id]));
+        back.World.Players.SetMembership(manager.Id, site.Owner, FactionPermission.None);
+        Assert.Empty(back.World.Parties.Capture().Buildings!);
+    }
+
     [Fact]
     public void MultiplayerCheckpointRestoresOutpostsBuildingsAndMachineContentsForEveryOwner()
     {

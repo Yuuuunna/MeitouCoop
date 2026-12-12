@@ -230,7 +230,7 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         if (site.LevelPlacement is null)
         {
             Switch(2, SiteRight.Upgrade, Loc.Tr("Upgrade building"));
-            if (!batch) Switch(3, SiteRight.Demolish, Loc.Tr("Allow demolition"));
+            if (!batch && grant?.Persistent != true) Switch(3, SiteRight.Demolish, Loc.Tr("Allow demolition"));
         }
         Switch(10, SiteRight.Enter, Loc.Tr("Private entry"));
         if (snapshot.Doors.Keys.Any(d => d.Building == site.Id)) Switch(11, SiteRight.Doors, Loc.Tr("Open and close doors"));
@@ -242,9 +242,13 @@ sealed class PlayerPartyPanel(PlayerInterface player)
             Switch(12, SiteRight.Place, Loc.Tr("Place buildings"));
             Switch(13, SiteRight.Technology, Loc.Tr("Use blueprints"));
         }
+        if (site.LevelPlacement is null && grant is not null && (grant.Rights & SiteRight.Demolish) == 0)
+            Switch(14, SiteRight.None, Loc.Tr("Keep access"));
+        string duration = grant?.Persistent == true ? Loc.Tr("Saved until revoked or either player leaves the party.")
+            : Loc.Tr("Access ends on disconnect. Withdrawals require viewing stock.");
         Add(controls, Box(left, top + 190 * scale, scale, 8, 704), batch
             ? Loc.Tr("Applies to existing buildings only. Individual switches can override it.")
-            : Loc.Tr("Access ends on disconnect. Withdrawals require viewing stock."));
+            : duration);
 
         void MachineRights()
         {
@@ -269,9 +273,10 @@ sealed class PlayerPartyPanel(PlayerInterface player)
 
         void Switch(int index, SiteRight right, string label)
         {
-            bool on = ((grant?.Rights ?? SiteRight.None) & right) != 0;
+            bool lifetime = right == SiteRight.None;
+            bool on = lifetime ? grant?.Persistent == true : ((grant?.Rights ?? SiteRight.None) & right) != 0;
             var box = Box(left, top + (68 + 30 * (index / 4)) * scale, scale, 8 + index % 4 * 176, 174);
-            var change = new SiteChange(site.Id, site.SiteRevision, party.SupplyRevision, right, !on);
+            var change = new SiteChange(site.Id, site.SiteRevision, party.SupplyRevision, right, !on) { DurationOnly = lifetime };
             void Submit(SiteChange request) => player.Say(new PartyCommand(PartyAction.SetAsset, peer.Id)
                 { Tick = player.Session.CommandTick, Asset = request });
             void SendChange() => Submit(change);
@@ -290,11 +295,13 @@ sealed class PlayerPartyPanel(PlayerInterface player)
                     player.Confirm(Loc.Tr("Whole outpost"), prompt, () => Submit(change with { Town = site.OutpostNumber, Batch = targets }));
                     return;
                 }
-                if (right == SiteRight.Demolish && !on)
+                if (lifetime && !on)
+                    player.Confirm(label, Loc.Tr("Saved until revoked or either player leaves the party."), SendChange);
+                else if (right == SiteRight.Demolish && !on)
                     player.Confirm(Loc.Tr("Allow demolition"), Loc.Tr("Allow {1} to dismantle {2}?", peer.Name, site.CustomName ?? site.Name), SendChange);
                 else SendChange();
             }
-            Add(controls, box, Loc.Tr("{1} · {2}", label, on ? Loc.Tr("On") : Loc.Tr("Off")), edit && peer.Online ? Toggle : null,
+            Add(controls, box, Loc.Tr("{1} · {2}", label, on ? Loc.Tr("On") : Loc.Tr("Off")), edit && (peer.Online || on) ? Toggle : null,
                 colour: on ? new(.56f, .92f, .67f, 1) : null);
         }
     }

@@ -129,6 +129,11 @@ public sealed record SavedParty(PlayerId[] Members);
 public sealed record PartyState(int Version, SavedParty[] Parties)
 {
     /// <summary>
+    /// Version one had no building access. Version two requires an explicit list, including the empty one.
+    /// </summary>
+    public SavedSiteGrant[]? Buildings { get; init; }
+
+    /// <summary>
     /// Hashes ordered persistent rosters only when at least one party exists.
     /// </summary>
     internal static void Hash(SortedDictionary<ulong, PlayerId[]> parties, ref StateHasher h)
@@ -146,7 +151,8 @@ public sealed record PartyState(int Version, SavedParty[] Parties)
     /// </summary>
     internal void Validate(IEnumerable<PlayerId> players)
     {
-        if (Version != 1 || Parties is null) throw new InvalidDataException("Unsupported party state.");
+        if (Version is not (1 or 2) || Parties is null || (Version == 2) != (Buildings is not null))
+            throw new InvalidDataException("Unsupported party state.");
 
         var remaining = players.ToHashSet();
         foreach (var party in Parties)
@@ -155,6 +161,20 @@ public sealed record PartyState(int Version, SavedParty[] Parties)
                 throw new InvalidDataException("A party must have between two and thirty-two members.");
             if (party.Members.Any(member => member.IsNone || !remaining.Remove(member)))
                 throw new InvalidDataException("Unknown or duplicate party member.");
+        }
+        if (Buildings is not { Length: > 0 }) return;
+        var rosters = Parties.SelectMany(p => p.Members.Select(m => (m, p))).ToDictionary(pair => pair.m, pair => pair.p);
+        var keys = new HashSet<(PlayerId, string)>();
+        foreach (var grant in Buildings)
+        {
+            if (grant is null || grant.Site is not { Length: > 0 and <= 4096 } || string.IsNullOrEmpty(grant.Record))
+                throw new InvalidDataException("Invalid saved building.");
+            if (grant.Manager == grant.Recipient || !rosters.TryGetValue(grant.Manager, out var roster) || !roster.Members.Contains(grant.Recipient))
+                throw new InvalidDataException("A saved grant requires two members of the same party.");
+            if (grant.Owner < 0 || grant.Membership == 0 || !keys.Add((grant.Recipient, grant.Site)))
+                throw new InvalidDataException("Missing owner or duplicate building grant.");
+            if (grant.Rights == 0 || (grant.Rights & (~SiteRight.All | SiteRight.Demolish)) != 0)
+                throw new InvalidDataException("Invalid permanent building permission.");
         }
     }
 }

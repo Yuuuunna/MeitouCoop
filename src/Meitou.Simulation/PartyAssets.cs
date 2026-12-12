@@ -48,10 +48,16 @@ public sealed record SiteChange(string Site, ulong SiteRevision, ulong Revision,
     public SiteTarget[]? Batch { get; init; }
 
     /// <summary>
+    /// Changes only the lifetime of existing permissions. It cannot introduce any new rights.
+    /// </summary>
+    public bool DurationOnly { get; init; }
+
+    /// <summary>
     /// Only a single known bit can be changed at once.
     /// </summary>
     public bool Valid() => Site is { Length: > 0 and <= 4096 } && SiteRevision != 0 && Revision != 0
-        && BitOperations.IsPow2((uint)Right) && (Right & ~SiteRight.All) == 0 && ValidScope();
+        && (DurationOnly ? Right == SiteRight.None : BitOperations.IsPow2((uint)Right) && (Right & ~SiteRight.All) == 0)
+        && ValidScope();
 
     /// <summary>
     /// Destructive rights and the construction anchor are always individual.
@@ -77,10 +83,21 @@ public sealed record SharedBlueprints(int Faction, string[] Buildings);
 /// <summary>
 /// Only the manager and recipient see this binding. A change replaces the revision, even for identical re-grants.
 /// </summary>
-public sealed record SiteGrant(PlayerId Manager, PlayerId Recipient, string Site, SiteRight Rights, ulong Revision);
+public sealed record SiteGrant(PlayerId Manager, PlayerId Recipient, string Site, SiteRight Rights, ulong Revision)
+{
+    /// <summary>
+    /// Explicit opt-in for this building, until revoked or either endpoint leaves the party.
+    /// </summary>
+    public bool Persistent { get; init; }
+}
 
 /// <summary>
-/// Session grants by recipient and canonical building. Never stored on a machine, controller or faction.
+/// Checkpoint identity for an enduring grant. Runtime instance stamps are reissued after load.
+/// </summary>
+public sealed record SavedSiteGrant(PlayerId Manager, PlayerId Recipient, string Site, string Record, int Owner, ulong Membership, SiteRight Rights);
+
+/// <summary>
+/// Building grants by recipient and canonical building. Never stored on a machine, controller or faction.
 /// </summary>
 internal sealed class PartyAssets(World world)
 {
@@ -115,12 +132,31 @@ internal sealed class PartyAssets(World world)
     /// <summary>
     /// Removes both directions before the party or active connection changes.
     /// </summary>
-    internal void Revoke(PlayerId player)
+    internal void Revoke(PlayerId player, bool disconnect = false)
     {
-        if (_incoming.Remove(player, out var received))
-            foreach (var binding in received.Values) _outgoing[binding.Grant.Manager].Remove((player, binding.Site.Id));
-        if (!_outgoing.Remove(player, out var given)) return;
-        foreach (var key in given) _incoming[key.Recipient].Remove(key.Site);
+        if (_incoming.TryGetValue(player, out var received))
+            foreach (var entry in received.Values.ToArray()) Drop(entry);
+        if (_outgoing.TryGetValue(player, out var given))
+            foreach (var key in given.ToArray()) Drop(_incoming[key.Recipient][key.Site]);
+
+        void Drop(Binding entry)
+        {
+            if (disconnect && entry.Grant.Persistent && entry.Current(world)) return;
+            Remove(entry.Grant);
+        }
+    }
+
+    /// <summary>
+    /// Remove both index entries together.
+    /// </summary>
+    void Remove(SiteGrant grant)
+    {
+        var received = _incoming[grant.Recipient];
+        var given = _outgoing[grant.Manager];
+        received.Remove(grant.Site);
+        given.Remove((grant.Recipient, grant.Site));
+        if (received.Count == 0) _incoming.Remove(grant.Recipient);
+        if (given.Count == 0) _outgoing.Remove(grant.Manager);
     }
 
     /// <summary>
@@ -177,21 +213,54 @@ internal sealed class PartyAssets(World world)
     /// </summary>
     void Edit(PlayerId from, PlayerId to, BuildSite site, ulong membership, SiteChange change)
     {
-        if (change.Enable && !Supports(site, change.Right)) return;
+        if (change.Enable && !change.DurationOnly && !Supports(site, change.Right)) return;
+        var old = _incoming.GetValueOrDefault(to)?.GetValueOrDefault(site.Id);
+        var current = old?.Current(world) == true ? old.Grant : null;
+        if (current is not null && current.Manager != from) return;
 
+        var flags = current?.Rights ?? SiteRight.None;
+        var rights = change.Enable ? flags | change.Right : flags & ~change.Right;
+        bool persistent = change.DurationOnly ? change.Enable : current?.Persistent == true;
+        if (persistent && ((rights & SiteRight.Demolish) != 0 || site.LevelPlacement is not null)) return;
+        if (rights == flags && persistent == (current?.Persistent == true)) return;
+        if (old is not null) Remove(old.Grant);
+        if (rights != SiteRight.None) Install(from, to, site, membership, rights, persistent);
+    }
+
+    /// <summary>
+    /// Shared by the permission editor and validated checkpoint restore.
+    /// </summary>
+    void Install(PlayerId from, PlayerId to, BuildSite site, ulong membership, SiteRight rights, bool persistent)
+    {
         if (!_incoming.TryGetValue(to, out var grants)) _incoming.Add(to, grants = []);
-        var old = grants.GetValueOrDefault(site.Id);
-        var current = old?.Current(world) == true ? old.Grant.Rights : SiteRight.None;
-        var rights = change.Enable ? current | change.Right : current & ~change.Right;
-        if (rights == current || current != 0 && old!.Grant.Manager != from) return;
+        if (!_outgoing.TryGetValue(from, out var keys)) _outgoing.Add(from, keys = []);
+        var grant = new SiteGrant(from, to, site.Id, rights, checked(++_sequence)) { Persistent = persistent };
+        grants.Add(site.Id, new(grant, site, site.Owner, membership, world.BuildingRevision(site), site.Town));
+        keys.Add((to, site.Id));
+    }
 
-        if (grants.Remove(site.Id, out var replaced)) _outgoing[replaced.Grant.Manager].Remove((to, site.Id));
-        if (rights != SiteRight.None)
+    /// <summary>
+    /// Serialize only current durable permissions, in stable order independent of edit history.
+    /// </summary>
+    internal SavedSiteGrant[] Capture() => _incoming.Values.SelectMany(grants => grants.Values)
+        .Where(b => b.Grant.Persistent && b.Current(world))
+        .OrderBy(b => b.Grant.Recipient.Value).ThenBy(b => b.Site.Id, StringComparer.Ordinal)
+        .Select(b => new SavedSiteGrant(b.Grant.Manager, b.Grant.Recipient, b.Site.Id, b.Site.Record, b.Owner, b.Membership, b.Grant.Rights))
+        .ToArray();
+
+    /// <summary>
+    /// The player registry and buildings must be from the same checkpoint. Never restore a grant against a replacement.
+    /// </summary>
+    internal void Restore(SavedSiteGrant[] grants)
+    {
+        foreach (var grant in grants)
         {
-            var grant = new SiteGrant(from, to, site.Id, rights, checked(++_sequence));
-            grants.Add(site.Id, new(grant, site, site.Owner, membership, world.BuildingRevision(site), site.Town));
-            if (!_outgoing.TryGetValue(from, out var keys)) _outgoing.Add(from, keys = []);
-            keys.Add((to, site.Id));
+            var manager = world.Players.Find(grant.Manager);
+            if (manager?.MembershipRevision(grant.Owner) != grant.Membership || !manager.HasPermission(grant.Owner, FactionPermission.ManageAssets))
+                throw new InvalidDataException("Building grant has no current asset manager.");
+            if (world.Buildings.Find(grant.Site) is not { LevelPlacement: null } site || site.Record != grant.Record || site.Owner != grant.Owner)
+                throw new InvalidDataException("Building grant does not match its saved site.");
+            Install(grant.Manager, grant.Recipient, site, grant.Membership, grant.Rights, true);
         }
     }
 

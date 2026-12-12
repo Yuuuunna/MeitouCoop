@@ -8087,3 +8087,9 @@ msgstr "{1} · {2} · {3}"
 
 msgid "Build for {1}"
 msgstr "Für {1} bauen"
+
+msgid "Keep access"
+msgstr "Dauerzugriff"
+
+msgid "Saved until revoked or either player leaves the party."
+msgstr "Bleibt gespeichert, bis der Zugriff widerrufen wird oder einer die Gruppe verlässt."
