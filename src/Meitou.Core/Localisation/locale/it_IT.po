@@ -7917,6 +7917,24 @@ msgstr "Gruppo ({1,num})"
 msgid "Party invite: {1}"
 msgstr "Invito al gruppo da {1}"
 
+msgid "SOS ({1,num})"
+msgstr "SOS ({1,num})"
+
+msgid "Critical"
+msgstr "Stato critico"
+
+msgid "Unconscious"
+msgstr "Privo di sensi"
+
+msgid "Locate"
+msgstr "Localizza"
+
+msgid "Select characters"
+msgstr "Scegli chi inviare"
+
+msgid "Send selected"
+msgstr "Invia selezione"
+
 msgid "Party members"
 msgstr "Membri del gruppo"
 

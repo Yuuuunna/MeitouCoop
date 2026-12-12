@@ -26,6 +26,11 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     readonly Dictionary<string, Action> _actions = [];
 
     /// <summary>
+    /// Reports sampled by the server for other party members only.
+    /// </summary>
+    readonly PartyRescue _rescue = new();
+
+    /// <summary>
     /// Whether the roster and directory are expanded.
     /// </summary>
     bool _open;
@@ -85,7 +90,10 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         float right = (feedback.Width > 0 ? feedback.X : player.Width) - 8 * ui;
         float scale = MathF.Min(ui, right / 500);
         string title = party.Members.Count == 0 ? Loc.Tr("Party") : Loc.Tr("Party ({1,num})", party.Members.Count);
-        Add(controls, new(right - 150 * scale, 8 * ui, 150 * scale, 36 * ui), title, () => _open = !_open);
+        _rescue.Refresh(party.Markers);
+        if (_rescue.Count > 0) title = Loc.Tr("{1} · {2}", Loc.Tr("Party"), Loc.Tr("SOS ({1,num})", _rescue.Count));
+        Add(controls, new(right - 150 * scale, 8 * ui, 150 * scale, 36 * ui), title, () => _open = !_open,
+            colour: _rescue.Count > 0 ? PartyRescue.Colour(_rescue.Highest) : null);
 
         bool invited = party.IncomingInvites.Count > 0;
         if (invited) AddInvite(controls, party.IncomingInvites[0], right, scale, 48 * ui);
@@ -126,7 +134,8 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         float scale = MathF.Min(player.UiScale, (player.Width - 16) / 720f);
         float left = player.Width - 8 * player.UiScale - 720 * scale;
 
-        Add(controls, Box(left, top, scale, 0, 720, 258), "", panel: true);
+        Add(controls, Box(left, top, scale, 0, 720, _rescue.Count > 0 ? 294 : 258), "", panel: true);
+        if (_rescue.Count > 0) AddRescue(controls, left, top + 258 * scale, scale);
         float headerTop = top + 4 * scale;
         Add(controls, Box(left, headerTop, scale, 12, 342), Loc.Tr("Party members"));
         Add(controls, Box(left, headerTop, scale, 368, 254), Loc.Tr("Online players"));
@@ -145,6 +154,35 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         if (_page > 0) Add(controls, Box(left, footerTop, scale, 275, 44), "‹", () => _page--);
         if (_page + 1 < pages) Add(controls, Box(left, footerTop, scale, 401, 44), "›", () => _page++);
         if (pages > 1) Add(controls, Box(left, footerTop, scale, 319, 82), Loc.Tr("{1,num}/{2,num}", _page + 1, pages));
+    }
+
+    /// <summary>
+    /// Shows one report at a time. Travel uses the sampled location, not a tracking order or a grant on the patient.
+    /// </summary>
+    void AddRescue(List<UiControl> controls, float left, float top, float scale)
+    {
+        var marker = _rescue.Current;
+        var at = new Vector3(marker.Position.X, 0, marker.Position.Y);
+        var owner = player.StealthView.OwnerName(marker.Owner);
+        string label = Loc.Tr("{1} · {2}", owner, marker.Name);
+        Add(controls, Box(left, top, scale, 8, 110), PartyRescue.Caption(marker.Distress), colour: PartyRescue.Colour(marker.Distress));
+        Add(controls, Box(left, top, scale, 118, 208), label);
+        if (_rescue.Count > 1)
+        {
+            Add(controls, Box(left, top, scale, 328, 34), "‹", () => _rescue.Step(-1));
+            Add(controls, Box(left, top, scale, 362, 70), Loc.Tr("{1,num}/{2,num}", _rescue.Index + 1, _rescue.Count));
+            Add(controls, Box(left, top, scale, 432, 34), "›", () => _rescue.Step(1));
+        }
+
+        Add(controls, Box(left, top, scale, 470, 90), Loc.Tr("Locate"), () =>
+        {
+            _open = false;
+            if (marker.Character.IsNone || player.WorldMap.MapTabShown) player.WorldMap.Locate(at);
+            else player.CentreOn(marker.Character, follow: false);
+        });
+        var dispatch = Box(left, top, scale, 562, 150);
+        if (player.Selected().Count == 0) Add(controls, dispatch, Loc.Tr("Select characters"));
+        else Add(controls, dispatch, Loc.Tr("Send selected"), () => player.WorldMap.SendSelected(at));
     }
 
     /// <summary>
@@ -188,13 +226,13 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     /// <summary>
     /// Adds a native button, label or panel background.
     /// </summary>
-    void Add(List<UiControl> controls, UiRect box, string text, Action? action = null, bool panel = false)
+    void Add(List<UiControl> controls, UiRect box, string text, Action? action = null, bool panel = false, Vector4? colour = null)
     {
         string name = $"party-panel-{controls.Count}";
         if (action is not null) _actions.Add(name, action);
         controls.Add(new(name, action is not null ? "Button" : panel ? "Window" : "TextBox", box, text, action is null ? "" : name,
             action is null ? "" : "Kenshi_Button1Skin", true, TextStyle, panel ? new(.09f, .09f, .08f, .98f) : Vector4.Zero,
-            TextColour: new(.9f, .9f, .86f, 1), Pickable: action is not null || panel));
+            TextColour: colour ?? new(.9f, .9f, .86f, 1), Pickable: action is not null || panel));
     }
 
     /// <summary>

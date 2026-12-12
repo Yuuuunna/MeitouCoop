@@ -7914,6 +7914,24 @@ msgstr "파티 ({1,num}명)"
 msgid "Party invite: {1}"
 msgstr "{1}님의 파티 초대"
 
+msgid "SOS ({1,num})"
+msgstr "구조 요청 ({1,num})"
+
+msgid "Critical"
+msgstr "위독"
+
+msgid "Unconscious"
+msgstr "의식 불명"
+
+msgid "Locate"
+msgstr "위치 확인"
+
+msgid "Select characters"
+msgstr "캐릭터 선택 필요"
+
+msgid "Send selected"
+msgstr "선택한 캐릭터 보내기"
+
 msgid "Party members"
 msgstr "파티원"
 

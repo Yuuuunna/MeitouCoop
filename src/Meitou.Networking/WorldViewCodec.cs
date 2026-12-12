@@ -593,6 +593,7 @@ public sealed partial class WorldViewCodec
             throw new InvalidDataException("Invalid party map marker name.");
         if (!float.IsFinite(marker.Position.X) || !float.IsFinite(marker.Position.Y))
             throw new InvalidDataException("Invalid party map marker position.");
+        if (!Enum.IsDefined(marker.Distress)) throw new InvalidDataException("Invalid party distress level.");
         if (!marker.Character.IsNone && (marker.Character.Slot < 0 || marker.Character.Generation < 0))
             throw new InvalidDataException("Invalid party map marker character.");
     }

@@ -7914,6 +7914,24 @@ msgstr "パーティー（{1,num}人）"
 msgid "Party invite: {1}"
 msgstr "{1}からのパーティー招待"
 
+msgid "SOS ({1,num})"
+msgstr "救援要請 ({1,num})"
+
+msgid "Critical"
+msgstr "危篤"
+
+msgid "Unconscious"
+msgstr "意識不明"
+
+msgid "Locate"
+msgstr "位置表示"
+
+msgid "Select characters"
+msgstr "キャラクターを選択"
+
+msgid "Send selected"
+msgstr "選択した仲間を派遣"
+
 msgid "Party members"
 msgstr "パーティーメンバー"
 

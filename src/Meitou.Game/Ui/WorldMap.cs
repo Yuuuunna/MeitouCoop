@@ -291,16 +291,32 @@ sealed class WorldMap(PlayerInterface player)
         MapRightPressed = false;
         if (!OverMap(p)) return true;
 
-        if (player.SelectedIds().Count > 0)
-        {
-            var at = MapWorld(Vector2.Clamp(_mapView.At(_mapViewport, p), Vector2.Zero, Vector2.One));
-            at.Y = MathF.Max(player.Ground(at.X, at.Z), 100);
-            player.Move(at, queued: false);
-            _movementMarker = at;
-            _movementMarkerUntil = Stopwatch.GetTimestamp() + (long)(MovementMarkerSeconds * Stopwatch.Frequency);
-        }
-
+        SendSelected(MapWorld(Vector2.Clamp(_mapView.At(_mapViewport, p), Vector2.Zero, Vector2.One)));
         return true;
+    }
+
+    /// <summary>
+    /// Orders a normal ground move from either the map or the party rescue strip.
+    /// </summary>
+    internal void SendSelected(Vector3 at)
+    {
+        if (player.Selected().Count == 0) return;
+
+        at.Y = MathF.Max(player.Ground(at.X, at.Z), 100);
+        player.Move(at, queued: false);
+        _movementMarker = at;
+        _movementMarkerUntil = Stopwatch.GetTimestamp() + (long)(MovementMarkerSeconds * Stopwatch.Frequency);
+    }
+
+    /// <summary>
+    /// Centres the map on a distant report without moving the world camera or requesting new observation.
+    /// </summary>
+    internal void Locate(Vector3 at)
+    {
+        player.FaithfulScreens.Open("overview");
+        player.FaithfulScreens.SetTab("overview", "TabsMain", 0);
+        UpdateMap();
+        _mapView.CentreOn(MapPoint(at));
     }
 
     /// <summary>
@@ -420,9 +436,9 @@ sealed class WorldMap(PlayerInterface player)
         MovementColour = Rgb(0x79b44b), SelectedColour = new(0.652f, 0.903f, 1, 1);
 
     /// <summary>
-    /// Representative marker, screen point and clustered teammate marker count.
+    /// Stable screen anchor, teammate count and the highest rescue priority inside the cluster.
     /// </summary>
-    readonly record struct PartyCluster(PartyMemberMarker Marker, Vector2 At, int Count);
+    readonly record struct PartyCluster(PartyMemberMarker Marker, Vector2 At, int Count, PartyDistress Distress);
 
     /// <summary>
     /// Screen-space cell index to the single cluster representative inside each cell.
@@ -557,14 +573,20 @@ sealed class WorldMap(PlayerInterface player)
             if (_mapViewport.Contains(at.X, at.Y)) PlacePartyMarker(marker, at, range);
         }
 
-        foreach (var (marker, at, count) in _partyClusters)
+        foreach (var (marker, at, count, distress) in _partyClusters)
         {
             string owner = player.StealthView.OwnerName(marker.Owner);
             string label = count > 1 ? Loc.Tr("{1} ({2,num})", owner, count) : Loc.Tr("{1} · {2}", owner, marker.Name);
             string name = $"map-party-{marker.Entity.Value}";
             var box = new UiRect(at.X - size.X / 2, at.Y - size.Y / 2, size.X, size.Y);
-            AddMarker(ref frame, name, "Character", box, AllyColour, tooltip: label);
-            AddLabel(ref frame, name + "-label", label, new(at.X, box.Y + box.Height + 3.2f * frame.Ui), AllyColour);
+            var colour = AllyColour;
+            if (distress != PartyDistress.None)
+            {
+                label = Loc.Tr("{1} · {2}", label, PartyRescue.Caption(distress));
+                colour = PartyRescue.Colour(distress);
+            }
+            AddMarker(ref frame, name, "Character", box, colour, tooltip: label);
+            AddLabel(ref frame, name + "-label", label, new(at.X, box.Y + box.Height + 3.2f * frame.Ui), colour);
         }
     }
 
@@ -578,12 +600,16 @@ sealed class WorldMap(PlayerInterface player)
         if (FindPartyCluster(marker.Owner, cx, cy, at, range * range) is { } hit)
         {
             var existing = _partyClusters[hit];
-            _partyClusters[hit] = existing with { Count = existing.Count + 1 };
+            _partyClusters[hit] = existing with
+            {
+                Count = existing.Count + 1,
+                Distress = marker.Distress > existing.Distress ? marker.Distress : existing.Distress
+            };
             return;
         }
 
         _partyCells[(marker.Owner, cx, cy)] = _partyClusters.Count;
-        _partyClusters.Add(new(marker, at, 1));
+        _partyClusters.Add(new(marker, at, 1, marker.Distress));
     }
 
     /// <summary>

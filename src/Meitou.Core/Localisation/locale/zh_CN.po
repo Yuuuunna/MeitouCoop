@@ -8711,6 +8711,24 @@ msgstr "队伍（{1,num} 人）"
 msgid "Party invite: {1}"
 msgstr "{1} 邀请你组队"
 
+msgid "SOS ({1,num})"
+msgstr "求救 ({1,num})"
+
+msgid "Critical"
+msgstr "危急"
+
+msgid "Unconscious"
+msgstr "昏迷"
+
+msgid "Locate"
+msgstr "定位"
+
+msgid "Select characters"
+msgstr "请先选中角色"
+
+msgid "Send selected"
+msgstr "派选中角色前往"
+
 msgid "Party members"
 msgstr "队伍成员"
 

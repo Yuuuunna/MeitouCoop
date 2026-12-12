@@ -340,6 +340,15 @@ roster order and authenticated display names in envelope version 10, with author
 other players' labels require a drawn character and clear sight to the head, and the world map groups nearby markers per account at every zoom.
 The shared controls build for Metal. Metal rendering has not been tested on a Mac.
 
+**Verified** by `PartyAuthorityTests`: distant unconsciousness, critical injury and recovery reach the same replica on the marker sampling schedule.
+Death removes the marker; leaving or kicking revokes reports in the same tick. A medic job finds the injured neutral-faction teammate with Heal Allies
+on the helper, not the patient. A manual rescue can walk to the report, spend the helper's kit and carry the patient without acquiring control;
+a distant treatment order alone does not dispatch the medic.
+
+**Observed** (`WorldParties.Sample`, `PlayerPartyPanel`, `WorldMap`): `ProbablyDying` takes precedence over unconsciousness; stored roles send no medical
+signal. The toolbar counts affected roles and map clusters show the highest priority. Locate centres on an observed role or its map position.
+Send selected issues an ordinary ground move to the sampled point; it does not track the role or start treatment.
+
 ## Authorized world views
 
 `AuthorityGateway.CaptureView` runs on the serialized world owner for a current Synchronizing/Active

@@ -341,6 +341,16 @@ public sealed class WorldParties(World world)
     }
 
     /// <summary>
+    /// Reports only a loaded patient's highest priority condition, independent of the recipient's sight range.
+    /// </summary>
+    static PartyDistress Distress(World world, EntityId entity)
+    {
+        if (!world.Entities.TryResolve(entity, out var id) || world.Characters.Cold(id.Slot)?.Medical is not { } med) return PartyDistress.None;
+        if (med.ProbablyDying) return PartyDistress.Critical;
+        return med.Unconscious ? PartyDistress.Unconscious : PartyDistress.None;
+    }
+
+    /// <summary>
     /// Samples living roles in loaded or stored regions without activating them.
     /// </summary>
     static IEnumerable<PartyMemberMarker> Sample(World world, PlayerId member)
@@ -352,7 +362,10 @@ public sealed class WorldParties(World world)
             if (role.Availability is not (PlayerRoleAvailability.Available or PlayerRoleAvailability.Stored)) continue;
 
             yield return new(grant.Entity, CharacterId.None, member, world.Players.DescribeRole(grant.Entity),
-                new Vector2(MathF.Round(pos.X), MathF.Round(pos.Z)));
+                new Vector2(MathF.Round(pos.X), MathF.Round(pos.Z)))
+            {
+                Distress = role.Availability == PlayerRoleAvailability.Available ? Distress(world, grant.Entity) : PartyDistress.None
+            };
         }
     }
 }

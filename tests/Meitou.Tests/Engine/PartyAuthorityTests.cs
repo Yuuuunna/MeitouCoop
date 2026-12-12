@@ -1,20 +1,27 @@
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Meitou.Data.Gameplay.Bodies;
 using Meitou.Data.Save;
 using Meitou.Data.World;
+using Meitou.Game.Ui;
 using Meitou.Networking;
 using Meitou.Networking.VNext;
 using Meitou.Simulation;
 using Meitou.Simulation.Aggro;
 using Meitou.Simulation.Bodies;
+using Meitou.Simulation.Carrying;
 using Meitou.Simulation.Crime;
 using Meitou.Simulation.Dialogue;
 using Meitou.Simulation.Factions;
+using Meitou.Simulation.FirstAid;
+using Meitou.Simulation.Items;
+using Meitou.Simulation.Movement;
 using Meitou.Simulation.Perception;
 using Meitou.Simulation.Player;
 using Meitou.Simulation.Population;
 using Meitou.Simulation.Saving;
+using Meitou.Tests.Bodies;
 using Meitou.Tests.Combat;
 using Meitou.Tests.Simulation;
 using SimWorld = Meitou.Simulation.World;
@@ -194,8 +201,223 @@ public sealed class PartyAuthorityTests
         Assert.Equal(CharacterId.None, cached.Character);
         Assert.Equal(new Vector2(edge.X, edge.Z), cached.Position);
 
-        s.World.RunTicks((int)Math.Max(1, (long)(1 / s.World.TickSeconds)));
+        s.NextSample();
         Assert.Equal(new Vector2(50000, 40001), Assert.Single(s.Party(a).Markers).Position);
+    }
+
+    /// <summary>
+    /// A stationary patient changes only the medical signal. The same live replica must receive both escalations and recovery.
+    /// </summary>
+    [Fact]
+    public async Task RemoteDistressChangesAndRecoveryReachTheSameReplica()
+    {
+        using var s = new Scene(2);
+        var (a, b) = (s.Players[0], s.Players[1]);
+        var patient = s.Roles[1];
+        s.World.Characters.Place(patient.Slot, new(50000, 300, 40000), 0);
+        await s.Join(a, b);
+        var medical = s.World.Characters.Cold(patient.Slot)!.Medical!;
+        var head = medical.Parts[BodyFixtures.HeadIx];
+        var codec = new WorldViewCodec(s.Data.Db);
+        var publisher = new GameStatePublisher(codec, id => (ulong)id.Slot + 1, 11, 22);
+        var replica = new GameStateReplica(codec, 11, 22);
+
+        Check(PartyDistress.None);
+        medical.KnockOut(1000);
+        Assert.Equal(PartyDistress.None, Assert.Single(s.Party(a).Markers).Distress);
+        s.NextSample();
+        Check(PartyDistress.Unconscious);
+        head.Flesh = -10;
+        s.NextSample();
+        Check(PartyDistress.Critical);
+        head.Flesh = head.MaxHp;
+        Assert.True(medical.WakeUp());
+        s.NextSample();
+        Check(PartyDistress.None);
+
+        void Check(PartyDistress expected)
+        {
+            var view = WithoutAnimations(s.View(a));
+            Assert.DoesNotContain(view.Snapshot.Characters, c => c.Id == patient);
+            var marker = Assert.Single(codec.Decode(codec.Encode(view)).Snapshot.Party!.Markers);
+            Assert.Equal(expected, marker.Distress);
+            Assert.Equal(CharacterId.None, marker.Character);
+            var publication = publisher.Capture(view);
+            Assert.Contains((ushort)1084, publication.ComponentBytes.Keys);
+            foreach (var frame in publication.Frames) replica.Apply(frame);
+            Assert.Equal(marker, Assert.Single(replica.View!.Snapshot.Party!.Markers));
+        }
+    }
+
+    /// <summary>
+    /// A dead patient disappears from rescue navigation without removing other patients or the owner's membership.
+    /// </summary>
+    [Fact]
+    public async Task DeathRemovesOnlyTheAffectedReport()
+    {
+        using var s = new Scene();
+        var (a, b, c) = (s.Players[0], s.Players[1], s.Players[2]);
+        await s.Join(a, b);
+        await s.Join(a, c);
+        var patient = s.World.Characters.Cold(s.Roles[1].Slot)!.Medical!;
+        patient.KnockOut(1000);
+        s.World.Characters.Cold(s.Roles[2].Slot)!.Medical!.KnockOut(1000);
+        var strip = new PartyRescue();
+        strip.Refresh(s.Party(a).Markers);
+        Assert.Equal(2, strip.Count);
+        Assert.Equal(b.Player, strip.Current.Owner);
+
+        patient.Kill();
+        s.NextSample();
+        var party = s.Party(a);
+        Assert.Contains(b.Player, party.Members);
+        Assert.Equal(c.Player, Assert.Single(party.Markers).Owner);
+        strip.Refresh(party.Markers);
+        Assert.Equal(1, strip.Count);
+        Assert.Equal(c.Player, strip.Current.Owner);
+    }
+
+    /// <summary>
+    /// A populated sampling cache cannot leak an alert to outsiders or keep publishing it after a membership change.
+    /// </summary>
+    [Theory]
+    [InlineData(PartyAction.Leave)]
+    [InlineData(PartyAction.Kick)]
+    public async Task DistressIsPrivateAndRevokedInTheSameTick(PartyAction action)
+    {
+        using var s = new Scene(4);
+        var (a, b, c, outsider) = (s.Players[0], s.Players[1], s.Players[2], s.Players[3]);
+        await s.Join(a, b);
+        await s.Join(a, c);
+        var patient = s.World.Characters.Cold(s.Roles[1].Slot)!;
+        patient.Medical!.KnockOut(1000);
+        Assert.Contains(s.Party(a).Markers, m => m.Entity == patient.Entity && m.Distress == PartyDistress.Unconscious);
+        Assert.DoesNotContain(s.Party(b).Markers, m => m.Owner == b.Player);
+        Assert.Empty(s.Party(outsider).Markers);
+
+        long tick = s.World.Tick;
+        if (action == PartyAction.Leave) await s.Send(b, action);
+        else await s.Send(a, action, b);
+        Assert.Equal(tick, s.World.Tick);
+        Assert.Equal(c.Player, Assert.Single(s.Party(a).Markers).Owner);
+        Assert.Equal(a.Player, Assert.Single(s.Party(c).Markers).Owner);
+        Assert.Empty(s.Party(b).Markers);
+    }
+
+    /// <summary>
+    /// Rescue navigation prioritises critical roles, retains a paged-to patient through movement and drops stale reports.
+    /// </summary>
+    [Fact]
+    public void RescueStripFollowsPatientsNotOldListOffsets()
+    {
+        var strip = new PartyRescue();
+        var down = new PartyMemberMarker(new(1), CharacterId.None, new(2), "A", Vector2.Zero) { Distress = PartyDistress.Unconscious };
+        var critical = down with { Entity = new(2), Name = "B", Distress = PartyDistress.Critical };
+        var healthy = down with { Entity = new(3), Name = "C", Distress = PartyDistress.None };
+        strip.Refresh([down, healthy, critical]);
+        Assert.Equal(2, strip.Count);
+        Assert.Equal(critical, strip.Current);
+        strip.Step(-1);
+        Assert.Equal(down, strip.Current);
+        var moved = down with { Position = Vector2.One };
+        strip.Refresh([healthy with { Distress = PartyDistress.Unconscious }, moved, critical]);
+        Assert.Equal(moved, strip.Current);
+        Assert.Equal(PartyDistress.Critical, strip.Highest);
+        strip.Refresh([healthy, critical]);
+        Assert.Equal(critical, strip.Current);
+        strip.Refresh([]);
+        Assert.Equal(0, strip.Count);
+    }
+
+    /// <summary>
+    /// Two independent factions, one medic with a kit and one unconscious wounded patient.
+    /// </summary>
+    static Scene RescueScene(out ItemInstance kit, out HealthPart wound)
+    {
+        var items = new ItemFactory(FirstAidTests.KitDatabase(), BodyFixtures.BaseGame);
+        var aid = new FirstAidSystem(BodyFixtures.BaseGame, BodyOptions.Default, items);
+        var carry = new CarrySystem(BodyFixtures.BaseGame, BodyOptions.Default, 1);
+        var s = new Scene(2, new MovementSystem(new PathService(new OpenGroundWalkability(SyntheticTown.Ground), true)),
+            aid, new BodySystem(BodyFixtures.BaseGame, BodyOptions.Default), carry);
+        aid.Relations = carry.Relations = s.Data.Relations;
+        var helper = s.World.Characters.Cold(s.Roles[0].Slot)!;
+        var injured = s.World.Characters.Cold(s.Roles[1].Slot)!;
+        kit = items.Create("72-t")!;
+        helper.Inventory = new Inventory();
+        helper.Inventory.Add(kit);
+        helper.Stats![StatsEnumerated.Medic] = 50;
+        injured.Race = BodyFixtures.Human with { Carriable = true };
+        injured.Medical!.KnockOut(1000);
+        wound = injured.Medical.Parts[BodyFixtures.RLeg];
+        wound.Flesh = 30;
+        return s;
+    }
+
+    /// <summary>
+    /// A medic job without a named target follows the helper's ally policy, not the patient's policy.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task MedicJobNeedsPartyAndHelperConsent(bool grouped, bool healAllies)
+    {
+        using var s = RescueScene(out var kit, out var wound);
+        var (a, b) = (s.Players[0], s.Players[1]);
+        if (grouped) await s.Join(a, b);
+        s.World.Players.Find(a.Player)!.State.SquadAi = healAllies ? SquadAi.Heal : 0;
+        s.World.Players.Find(b.Player)!.State.SquadAi = healAllies ? 0 : SquadAi.Heal;
+        float charges = kit.Charges;
+        var medic = s.Roles[0];
+        Assert.Equal(AuthorityStatus.Evaluated, await s.Order(a, medic, new MedicJobCommand([medic]) { Tick = s.World.Tick }));
+        s.World.RunTicks(180);
+        Assert.Equal(grouped && healAllies, wound.Bandage > 0);
+        Assert.Equal(grouped && healAllies, kit.Charges < charges);
+    }
+
+    /// <summary>
+    /// Receiving a rescue signal neither authorizes control of the patient nor allows treatment from outside sight range.
+    /// </summary>
+    [Fact]
+    public async Task RescuerMustApproachAndUseTheirOwnKitWithoutTakingControl()
+    {
+        using var s = RescueScene(out var kit, out var wound);
+        var (a, b) = (s.Players[0], s.Players[1]);
+        var (medic, patient) = (s.Roles[0], s.Roles[1]);
+        var helper = s.World.Characters.Cold(medic.Slot)!;
+        var injured = s.World.Characters.Cold(patient.Slot)!;
+        float charges = kit.Charges;
+        s.World.Characters.Place(patient.Slot, new(1600, 300, 1), 0);
+        await s.Join(a, b);
+        Assert.Equal(PartyDistress.Unconscious, Assert.Single(s.Party(a).Markers).Distress);
+        Assert.Equal(AuthorityStatus.StaleAuthority, await s.Order(a, patient, new MoveOrder([patient], Vector3.Zero) { Tick = 0 }));
+        Assert.Equal(AuthorityStatus.Evaluated, await s.Order(a, medic, new TreatOrder([medic], patient) { Tick = 0 }));
+        s.World.RunTicks(10);
+        Assert.NotEqual(CharacterTask.Treat, (CharacterTask)s.World.Characters.Current[medic.Slot].Task);
+        Assert.Equal(0, wound.Bandage);
+        Assert.Equal(charges, kit.Charges);
+
+        var destination = Assert.Single(s.Party(a).Markers).Position;
+        var move = new MoveOrder([medic], new(destination.X, 300, destination.Y)) { Tick = s.World.Tick };
+        Assert.Equal(AuthorityStatus.Evaluated, await s.Order(a, medic, move));
+        for (int tick = 0; tick < 3000 && DistanceToPatient() > 10; tick++) s.World.RunTick();
+        Assert.InRange(DistanceToPatient(), 0, 10);
+        Assert.Equal(0, wound.Bandage);
+        Assert.Equal(charges, kit.Charges);
+
+        Assert.Equal(AuthorityStatus.Evaluated, await s.Order(a, medic, new TreatOrder([medic], patient) { Tick = s.World.Tick }));
+        s.World.RunTicks(30);
+        Assert.True(wound.Bandage > 0);
+        Assert.True(kit.Charges < charges);
+        Assert.Equal(AuthorityStatus.Evaluated, await s.Order(a, medic, new PickUpOrder([medic], patient) { Tick = s.World.Tick }));
+        s.World.RunTicks(90);
+        Assert.Equal(medic, injured.CarriedBy);
+        Assert.Equal(patient, helper.Carrying);
+        Assert.True(s.World.Players.CanControl(b.Player, patient));
+        Assert.False(s.World.Players.CanControl(a.Player, patient));
+        Assert.Null(helper.Pending);
+
+        float DistanceToPatient() => Vector3.Distance(s.World.Characters.Current[medic.Slot].Position, move.Target);
     }
 
     /// <summary>
@@ -251,6 +473,22 @@ public sealed class PartyAuthorityTests
     }
 
     /// <summary>
+    /// A valid marker owner and position cannot conceal an undefined emergency code.
+    /// </summary>
+    [Fact]
+    public async Task WireRejectsUnknownDistress()
+    {
+        using var s = new Scene(2);
+        await s.Join(s.Players[0], s.Players[1]);
+        var view = s.View(s.Players[0]);
+        var party = view.Snapshot.Party!;
+        var marker = Assert.Single(party.Markers) with { Distress = (PartyDistress)255 };
+        var invalid = view with { Snapshot = view.Snapshot with { Party = party with { Markers = [marker] } } };
+        var codec = new WorldViewCodec(s.Data.Db);
+        Assert.Throws<InvalidDataException>(() => codec.Encode(invalid));
+    }
+
+    /// <summary>
     /// Party command and snapshot fields reject unsupported actions and malformed marker positions.
     /// </summary>
     [Fact]
@@ -275,11 +513,17 @@ public sealed class PartyAuthorityTests
     }
 
     /// <summary>
+    /// Drops synthetic animation layers without a network playback definition.
+    /// </summary>
+    static PlayerWorldView WithoutAnimations(PlayerWorldView view) =>
+        view with { Snapshot = view.Snapshot with { Characters = [.. view.Snapshot.Characters.Select(c => c with { Animations = [] })] } };
+
+    /// <summary>
     /// Verifies the live delta protocol as well as the standalone view codec.
     /// </summary>
     static void VerifyComponentRoundTrip(PlayerWorldView view, WorldViewCodec codec, PartyMemberMarker marker)
     {
-        view = view with { Snapshot = view.Snapshot with { Characters = [.. view.Snapshot.Characters.Select(c => c with { Animations = [] })] } };
+        view = WithoutAnimations(view);
         var publisher = new GameStatePublisher(codec, id => (ulong)id.Slot + 1, 11, 22);
         var baseline = publisher.Capture(view);
         Assert.Contains((ushort)1084, baseline.ComponentBytes.Keys);
@@ -346,12 +590,12 @@ public sealed class PartyAuthorityTests
         /// <summary>
         /// Spawns one living role and opens one connection per account.
         /// </summary>
-        public Scene(int players = 3)
+        public Scene(int players = 3, params ITickSystem[] systems)
         {
             Dialogue = new(Data);
             Aggro = new(Data.Relations, new AggroSettings { AttackOnSight = false });
             Crime = new(Data.Relations);
-            World = NewWorld(Data, Dialogue, Aggro, Crime);
+            World = NewWorld(Data, [Dialogue, Aggro, Crime, .. systems]);
             Roles = new CharacterId[players];
             Players = new AuthorityConnection[players];
             for (int i = 0; i < players; i++)
@@ -371,6 +615,22 @@ public sealed class PartyAuthorityTests
                 Players[i] = Connect(World, player.Id);
             }
         }
+        /// <summary>
+        /// Advances one full marker sampling interval.
+        /// </summary>
+        public void NextSample() => World.RunTicks((int)Math.Max(1, (long)(1 / World.TickSeconds)));
+
+        /// <summary>
+        /// Submits one attributed role order with its actual control grant.
+        /// </summary>
+        public async Task<AuthorityStatus> Order(AuthorityConnection connection, CharacterId actor, SimCommand command)
+        {
+            var grant = World.Players.ControlOf(actor)!.Value;
+            var sent = World.Authority.Submit(connection, ++_request, command, new([grant]));
+            World.Authority.ProcessPending();
+            return (await sent).Status;
+        }
+
         /// <summary>
         /// Submits a party command with a character-free and faction-free authority context.
         /// </summary>

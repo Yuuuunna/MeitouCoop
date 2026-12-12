@@ -7920,6 +7920,24 @@ msgstr "Группа ({1,num})"
 msgid "Party invite: {1}"
 msgstr "Приглашение в группу от {1}"
 
+msgid "SOS ({1,num})"
+msgstr "SOS ({1,num})"
+
+msgid "Critical"
+msgstr "При смерти"
+
+msgid "Unconscious"
+msgstr "Без сознания"
+
+msgid "Locate"
+msgstr "Найти"
+
+msgid "Select characters"
+msgstr "Выберите отряд"
+
+msgid "Send selected"
+msgstr "Послать выбранных"
+
 msgid "Party members"
 msgstr "Участники группы"
 

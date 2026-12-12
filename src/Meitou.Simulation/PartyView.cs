@@ -85,9 +85,35 @@ public sealed record PartyState(int Version, SavedParty[] Parties)
 public readonly record struct PartyPlayerEntry(PlayerId Id, string Name, string Faction, bool Online);
 
 /// <summary>
+/// Rescue priority in ascending order. No alert is not proof of good health.
+/// </summary>
+public enum PartyDistress : byte
+{
+    /// <summary>
+    /// No reported emergency, including roles in storage.
+    /// </summary>
+    None,
+    /// <summary>
+    /// The role is unconscious.
+    /// </summary>
+    Unconscious,
+    /// <summary>
+    /// A vital part meets the medical system's probable death criterion.
+    /// </summary>
+    Critical,
+}
+
+/// <summary>
 /// A teammate's map position and optional currently visible character.
 /// </summary>
-public readonly record struct PartyMemberMarker(EntityId Entity, CharacterId Character, PlayerId Owner, string Name, Vector2 Position);
+public readonly record struct PartyMemberMarker(EntityId Entity, CharacterId Character, PlayerId Owner, string Name, Vector2 Position)
+{
+    /// <summary>
+    /// Coarse rescue signal sampled alongside the position, without the patient's medical record.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public PartyDistress Distress { get; init; }
+}
 
 /// <summary>
 /// A recipient's party directory, membership, invitations and teammate markers.
