@@ -847,7 +847,9 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
     bool PutsIn(World world, int slot, CharacterCold c, int b)
     {
         if (world.Characters.Cold(b) is not { } bc || bc.Fighter is { IsAnimal: true }) return false;
-        if (data.Relations.Contains(bc.Faction) && data.Relations.Contains(c.Faction) && data.Relations.IsHostile(bc.Faction, c.Faction))
+        // A party overrides faction hostility between its roles, not access to a bed or the cost of using it.
+        if (!world.Parties.AreTeammates(c, bc) && data.Relations.Contains(bc.Faction) && data.Relations.Contains(c.Faction)
+            && data.Relations.IsHostile(bc.Faction, c.Faction))
             return false;
 
         return WantsToPutIn(world, slot, c, b, bc);

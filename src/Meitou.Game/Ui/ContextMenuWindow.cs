@@ -297,6 +297,7 @@ sealed class ContextMenuWindow(PlayerInterface player)
 
         if (target.Prison is { } prison) PrisonerVerbs(verbs, target, prison, selection, down);
         else if (target.IsPlayer) OwnCharacterVerbs(verbs, target, selection, down);
+        else if (player.StealthView.IsTeammate(target)) EscortVerbs(verbs, target, selection, down, liftStanding: false);
         else OtherCharacterVerbs(verbs, target, selection, down);
 
         if (carriers.Length > 0) verbs.Add(PutDownVerb(carriers));
@@ -515,15 +516,20 @@ sealed class ContextMenuWindow(PlayerInterface player)
         if (independent && target.IsTrader && !down && Customer(target) is { } customer)
             verbs.Add(("Trade", () => player.Say(new Simulation.Trading.OpenTrade(customer.Id, id) { Tick = player.Session.CommandTick })));
 
-        // Bodyguard (45): follows and defends the target; with Shift it is the Bodyguard job (SquadPanel). Not for a down one, carried or not
-        // (docs/game/ui-input.md "Context menu verbs").
-        if (!down)
-            verbs.Add(("Bodyguard", () => player.Say(new FollowOrder(selection, id) { Guard = true, Tick = player.Session.CommandTick })));
-
-        verbs.Add(("Follow", () => player.Say(new FollowOrder(selection, id) { Tick = player.Session.CommandTick })));
-        if (target.CarriedBy.IsNone && (down || (target.Carrying.IsNone && !independent)))
-            verbs.Add(("Pick Up", () => player.Say(new PickUpOrder([], id) { Tick = player.Session.CommandTick })));
+        EscortVerbs(verbs, target, selection, down, liftStanding: !independent);
         if (target.CanOpenInventory && !independent) verbs.Add(InventoryVerb(target));
+    }
+
+    /// <summary>
+    /// Guard and follow work across party lines, including Shift jobs. Only local led roles can be lifted while standing.
+    /// </summary>
+    void EscortVerbs(List<(string, Action)> verbs, CharacterSnapshot target, IReadOnlyList<CharacterId> selection, bool down, bool liftStanding)
+    {
+        var id = target.Id;
+        if (!down) verbs.Add(("Bodyguard", () => player.Say(new FollowOrder(selection, id) { Guard = true, Tick = player.Session.CommandTick })));
+        verbs.Add(("Follow", () => player.Say(new FollowOrder(selection, id) { Tick = player.Session.CommandTick })));
+        if (target.CarriedBy.IsNone && (down || liftStanding && target.Carrying.IsNone))
+            verbs.Add(("Pick Up", () => player.Say(new PickUpOrder([], id) { Tick = player.Session.CommandTick })));
     }
 
     /// <summary>

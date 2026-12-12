@@ -219,6 +219,16 @@ sealed class StealthView(PlayerInterface player)
     }
 
     /// <summary>
+    /// Whether this character is controlled by another account in the local player's party.
+    /// </summary>
+    internal bool IsTeammate(CharacterSnapshot character)
+    {
+        if (character.Controller is not { } owner || owner == player.Session.LocalPlayer) return false;
+        RefreshParty();
+        return _teammates.Contains(owner);
+    }
+
+    /// <summary>
     /// Updates the player lookup tables only when replication replaces the party view.
     /// </summary>
     void RefreshParty()

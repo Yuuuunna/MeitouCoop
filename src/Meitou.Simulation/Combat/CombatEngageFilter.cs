@@ -65,14 +65,14 @@ sealed class CombatEngageFilters : IHookHolder
     public void HashFaults(ref StateHasher hash) => _hooks.HashFaults(ref hash);
 
     /// <summary>
-    /// Whether every filter not faulted before this tick allows the slot <paramref name="attacker"/> to take on <paramref name="target"/>; true
-    /// without one. Any thread.
+    /// Checks party protection before mod filters, both when choosing a target and when engaging it. Any thread.
     /// </summary>
     internal bool Allows(World world, int attacker, int target, EngageKind kind, bool picked, bool defensive)
     {
+        var table = world.Characters;
+        if (world.Parties.AreTeammates(table.Cold(attacker), table.Cold(target))) return false;
         if (!_hooks.Active) return true;
 
-        var table = world.Characters;
         var ask = new EngageAsk(world.Tick, table.IdOf(attacker), table.IdOf(target), kind, picked, defensive);
         for (int i = 0; i < _hooks.Count; i++)
         {

@@ -34,7 +34,7 @@ internal sealed class PutDownGoals(CarrySystem carry)
         if (!table.TryResolveNext(carrier.Carrying, out int b) || table.Cold(b) is not { Medical: { } medical } body) return 0;
         if (medical.Unconscious || medical.Dead || medical.Crawling) return 0;
 
-        return _carry.WakesIntoPutDown(carrier, body) ? 1 : 0;
+        return world.Parties.AreTeammates(carrier, body) || _carry.WakesIntoPutDown(carrier, body) ? 1 : 0;
     }
 
     /// <summary>

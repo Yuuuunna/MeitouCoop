@@ -41,9 +41,16 @@ internal sealed class ShootAt : IOrderOwner
         if (!table.TryResolveNext(order.Target, out int t) || t == slot || CharacterFacts.TargetDown(table.Cold(t))) return OrderCheck.Gone;
 
         var cold = table.Cold(slot)!;
+        if (world.Parties.AreTeammates(cold, table.Cold(t))) return OrderCheck.Gone;
         bool operating = table.Next[slot].Task == (byte)CharacterTask.Operate && cold.Running is { Task: CharacterTask.Operate };
         return operating && cold.Gunning is not null ? OrderCheck.Run : OrderCheck.Blocked();
     }
+
+    /// <summary>
+    /// Cancels a running pick when the target joins the gunner's party.
+    /// </summary>
+    bool IOrderOwner.StillHolds(World world, int slot, OrderEntry order) =>
+        !world.Characters.TryResolveNext(order.Target, out int t) || !world.Parties.AreTeammates(world.Characters.Cold(slot), world.Characters.Cold(t));
 
     /// <summary>
     /// The order's <c>Task_UseTurret</c> takes over the turret the gunner mans: its operate task goes on as row 235 under the order, so the turret's

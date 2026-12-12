@@ -595,10 +595,12 @@ public sealed partial class CombatSystem
         // The target's fight ended since it let this one close in: its engaged list was emptied (FUN_1406659b0 mode 2), the fighter keeps its
         // target and asks again below.
         if (s.Engaged && fighting && (uint)s.TargetSlot < (uint)prev.Length && !Listed(in s, in _read[s.TargetSlot])) s.Engaged = false;
-        if (fighting && !(s.TargetSlot < prev.Length && prev[s.TargetSlot].Alive && prev[s.TargetSlot].Generation == s.TargetGeneration
-            && !_read[s.TargetSlot].Down
-            && table.Cold(s.TargetSlot) is { IsImprisoned: false, CarriedBy.IsNone: true, Medical.Incapacitated: false })
-            && !FinishingSwing(in s, prev, now))
+        // A new party relationship invalidates even a focused pick. Already released projectiles still follow normal collision rules.
+        bool resolved = fighting && s.TargetSlot < prev.Length && prev[s.TargetSlot].Alive && prev[s.TargetSlot].Generation == s.TargetGeneration;
+        var target = resolved ? table.Cold(s.TargetSlot) : null;
+        bool protectedTarget = world.Parties.AreTeammates(cold, target);
+        bool valid = target is { IsImprisoned: false, CarriedBy.IsNone: true, Medical.Incapacitated: false } && !_read[s.TargetSlot].Down;
+        if (protectedTarget || fighting && !valid && !FinishingSwing(in s, prev, now))
         {
             s.AttackTech = -1;
             s.NextBlow = 0;

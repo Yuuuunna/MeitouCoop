@@ -520,6 +520,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     {
         // The order itself changes no relation (the original's relation events come from the blows, Deeds); an attack that is not self-defence is an
         // assault. Whether the victim is in melee combat mode is read before the order engages anyone.
+        if (table.TryResolveNext(order.Target, out int target) && world.Parties.IsTeammateOf(order.Issuer, table.Cold(target))) return;
         bool victimFighting = VictimFighting(table, order.Target);
         foreach (var id in order.Issuer is null ? order.Attackers : world.CommandCharacters(order, order.Attackers))
         {
@@ -550,6 +551,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     /// </summary>
     static void ShootAtInput(World world, CharacterTable table, ShootAtOrder shoot)
     {
+        if (table.TryResolveNext(shoot.Target, out int target) && world.Parties.IsTeammateOf(shoot.Issuer, table.Cold(target))) return;
         foreach (var id in world.CommandCharacters(shoot, shoot.Gunners))
         {
             if (!table.TryResolveNext(id, out int g) || table.Cold(g) is not { IsPlayer: true } cold) continue;
@@ -688,7 +690,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
             return OrderCheck.Gone;
 
         var cold = table.Cold(slot)!;
-        if (TargetScore.RefusesSlaveAttack(cold, table.Cold(t)!)) return OrderCheck.Gone;
+        if (world.Parties.AreTeammates(cold, table.Cold(t)) || TargetScore.RefusesSlaveAttack(cold, table.Cold(t)!)) return OrderCheck.Gone;
 
         bool able = cold is { Fighter: not null, Stats: not null, Race: not null, Medical.Incapacitated: false } && cold.CarriedBy.IsNone
             && !SwimBarred(cold, table.Cold(t), focused: true);
@@ -708,7 +710,8 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         if (!table.TryResolveNext(order.Target, out int t)) return true;
 
         var cold = table.Cold(slot)!;
-        return !TargetScore.RefusesSlaveAttack(cold, table.Cold(t)!) && !SwimBarred(cold, table.Cold(t), focused: true);
+        return !world.Parties.AreTeammates(cold, table.Cold(t)) && !TargetScore.RefusesSlaveAttack(cold, table.Cold(t)!)
+            && !SwimBarred(cold, table.Cold(t), focused: true);
     }
 
     /// <summary>

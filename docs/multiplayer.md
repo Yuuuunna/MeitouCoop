@@ -349,6 +349,13 @@ a distant treatment order alone does not dispatch the medic.
 signal. The toolbar counts affected roles and map clusters show the highest priority. Locate centres on an observed role or its map position.
 Send selected issues an ordinary ground move to the sampled point; it does not track the role or start treatment.
 
+**Observed** (`PlayerInterface`, `ContextMenuWindow`, `CarrySystem`, `BedSystem`): a teammate's quick action favours medical aid or lifting over loot;
+the menu offers escort orders and separate player trade. Cross-faction rescue jobs include teammates with Rescue Allies enabled on the rescuer.
+Approach and attachment recheck eligibility. Party friendship overrides faction hostility for bed consideration, not bed access, fees or ownership.
+
+**Observed** (`CombatSystem`, `CombatEngageFilters`, `ShootAt`, `CarrySystem`): party roles are excluded from deliberate combat targeting, including
+queued orders and target reviews after joining. Party membership does not suppress incidental hits or merge diplomatic relations.
+
 ## Authorized world views
 
 `AuthorityGateway.CaptureView` runs on the serialized world owner for a current Synchronizing/Active

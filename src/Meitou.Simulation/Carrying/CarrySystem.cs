@@ -624,7 +624,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
                 if (!opens) return OrderCheck.Gone;
                 return cold is { Medical.Incapacitated: false, Inventory: not null } && cold.CarriedBy.IsNone ? OrderCheck.Run : OrderCheck.Blocked();
             case TaskType.StealthKnockout:
-                if (!CanBeKnockedOut(tc)) return OrderCheck.Gone;
+                if (!CanBeKnockedOut(tc) || world.Parties.AreTeammates(cold, tc)) return OrderCheck.Gone;
                 return CanRunKnockOut(cold) ? OrderCheck.Run : OrderCheck.Blocked();
         }
         return OrderCheck.Gone;
@@ -935,6 +935,24 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     #region Schedule
 
     /// <summary>
+    /// Rechecks the current approach without changing the rules for a lift already in its animation.
+    /// </summary>
+    bool CanApproach(World world, int slot, CharacterCold cold, int target, bool lifting)
+    {
+        if (!lifting)
+        {
+            if (!OpensOrHolds(world, slot, cold)) return Lootable(world, slot, target);
+            if (OpenableFor(world, slot, target)) return true;
+            return world.InventoryAccessFilters.Active && Openable(world, target, world.Characters.IdOf(slot));
+        }
+
+        if (cold.LiftTime >= 0) return true;
+        if (!CanCarry(world, cold, cold.Kidnapping ? TaskType.KidnapOrder : TaskType.LiftPersonPlayerOrder)) return false;
+        if (!RescueStillAllowed(world, cold, world.Characters.Cold(target)!)) return false;
+        return CanLiftFor(world, slot, target) || cold.Kidnapping && CanBeKidnapped(world.Characters, target);
+    }
+
+    /// <summary>
     /// The approach step of the lifts and loots (and the stealth knock-outs' start): a carrier or looter that can no longer do it ends its task, one
     /// in reach stops walking (a lift starts its clip), one out of reach asks for a path to the body's floor again when its goal is stale.
     /// </summary>
@@ -952,10 +970,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
             var cold = table.Cold(i)!;
             bool lifting = n.Task == (byte)CharacterTask.PickUp;
             if (cold.Medical is not { Incapacitated: false } || cold.InCombat || !table.TryResolveNext(cold.CarryTarget, out int t)
-                || (lifting
-                    ? cold.LiftTime < 0 && !(CanCarry(world, cold, cold.Kidnapping ? TaskType.KidnapOrder : TaskType.LiftPersonPlayerOrder)
-                        && (CanLiftFor(world, i, t) || cold.Kidnapping && CanBeKidnapped(table, t)))
-                    : !(OpensOrHolds(world, i, cold) ? (OpenableFor(world, i, t) || (world.InventoryAccessFilters.Active && Openable(world, t, table.IdOf(i)))) : Lootable(world, i, t))))
+                || !CanApproach(world, i, cold, t, lifting))
             {
                 if (!(lifting && cold.LiftTime >= 0)) End(world, i);   // a lift under way is finished or broken off in SlowWorld
                 continue;
@@ -1220,7 +1235,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
             // The body is attached once, at 0.4 of the clip. The update re-checks nothing but the target: it must still resolve and not be carried by
             // another carrier (unless this is a snatch); reach, arm, fight and down state were the start's tests (FUN_140354ff0).
             if (!table.TryResolveNext(cold.CarryTarget, out int b)
-                || !CanCarry(world, cold) || !CanLiftFor(world, i, b)
+                || !CanCarry(world, cold) || !CanLiftFor(world, i, b) || !RescueStillAllowed(world, cold, table.Cold(b)!)
                 || Gap(table.Next[i], table.Next[b]) > 2 * ReachOf(world, table.Cold(b)!, stopped: false))
             {
                 End(world, i);

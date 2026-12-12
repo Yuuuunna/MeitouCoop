@@ -1467,9 +1467,11 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
             () => Say(new Simulation.Carrying.OpenLootOrder([], id) { Tick = tick })));
         if (!c.IsPlayer && PointerPanel.Hostile(c)) return HostileQuickOrder(c, selection, lead, doer, speaker, loot, give, animalsOnly);
         if (animalsOnly) return null;
-        if (c.IsPlayer)
+        // A teammate's default action is aid, never rummaging through their inventory. Their assets remain private.
+        bool teammate = StealthView.IsTeammate(c);
+        if (c.IsPlayer || teammate)
         {
-            if (dead) return ("search", id, loot);
+            if (dead) return teammate ? null : ("search", id, loot);
             if (c.Body is { NeedsAid: true })
             {
                 bool robot = c.Body is { NeedsRobotAid: true };
@@ -1478,9 +1480,9 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
                     () => Say(new Simulation.FirstAid.TreatOrder(selection, id) { Tick = tick, Robot = robot }))));
             }
             // A standing member of an independent squad keeping a shop a code mod gave it trades, as a trader with no line to say (Meitou only).
-            if (!down && c.IsTrader && Independent(id))
+            if (!down && !teammate && c.IsTrader && Independent(id))
                 return ("talk", id, One(() => Say(new Simulation.Trading.OpenTrade(doer, id) { Tick = tick })));
-            if (!down) return null;
+            if (!down || teammate && c.Prison is not null) return null;
             if (!carried) return lead.Id == id ? null : ("lift", id, One(() => Say(new Simulation.Carrying.PickUpOrder([], id) { Tick = tick })));
             return lead.Carrying == id ? ("lift", id, One(() => Say(new Simulation.Carrying.PutDownOrder([doer]) { Tick = tick }))) : null;
         }

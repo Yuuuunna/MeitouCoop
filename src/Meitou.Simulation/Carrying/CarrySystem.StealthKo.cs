@@ -241,7 +241,7 @@ public sealed partial class CarrySystem
 
         // FUN_14034cd80 has no combat-state gate of either side; the roll's fight zero is in Strike.
         if (cold.Medical is not { Incapacitated: false } || !table.TryResolveNext(cold.CarryTarget, out int t) || table.Cold(t) is not { } target
-            || !CanBeSwungAt(target) || Senses(world, t, i))
+            || !CanBeSwungAt(target) || world.Parties.AreTeammates(cold, target) || Senses(world, t, i))
         {
             End(world, i);
             return;

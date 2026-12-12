@@ -180,8 +180,23 @@ public sealed partial class CarrySystem
     /// <see cref="SquadAiRules.For"/>) is on, its own faction only. An NPC rescuer has no faction test, so allied factions' bodies
     /// count for it without the option.
     /// </summary>
-    bool Rescues(World world, CharacterCold rescuer, CharacterCold body) =>
-        body.Faction == rescuer.Faction || (!rescuer.IsPlayer || (world.SquadOptions(rescuer) & SquadAi.Rescue) != 0) && Friendly(rescuer, body);
+    bool Rescues(World world, CharacterCold rescuer, CharacterCold body)
+    {
+        if (body.Faction == rescuer.Faction) return true;
+        if (rescuer.IsPlayer && (world.SquadOptions(rescuer) & SquadAi.Rescue) == 0) return false;
+        return world.Parties.AreTeammates(rescuer, body) || Friendly(rescuer, body);
+    }
+
+    /// <summary>
+    /// A rescue pick is not permission to lift a former teammate. Check again while approaching and before attaching;
+    /// direct pickup orders and bodies already on a shoulder use their normal rules.
+    /// </summary>
+    bool RescueStillAllowed(World world, CharacterCold rescuer, CharacterCold body)
+    {
+        if (!rescuer.IsPlayer || rescuer.Running?.Row != TaskType.FindAndRescueIfTheresBeds) return true;
+        if (!world.Players.RequiresExplicitControl || !body.IsPlayer || rescuer.Faction == body.Faction) return true;
+        return body.Medical is { Unconscious: true, Dead: false } && Rescues(world, rescuer, body);
+    }
 
     #endregion
 }
