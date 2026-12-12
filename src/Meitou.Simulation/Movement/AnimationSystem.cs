@@ -1935,7 +1935,7 @@ public sealed class AnimationSystem(
             else if (IsStrafe(d))
             {
                 // signed: a step the other way plays it backwards
-                layer.Time = Wrap(layer.Time + dt * a.Rate * d.PlaySpeed * a.StrafeSpeed, length);
+                layer.Time = (float)Wrap(layer.Time + dt * a.Rate * d.PlaySpeed * a.StrafeSpeed, length);
             }
             else if (synched) layer.Time = (a.Phase + d.SynchOffset - MathF.Floor(a.Phase + d.SynchOffset)) * length;
             else if (d.MoveSpeed != 0) layer.Time += dt * a.Rate * d.PlaySpeed * speed;
@@ -1969,6 +1969,11 @@ public sealed class AnimationSystem(
     static bool FullTechnique(CharacterAnimation animation, AnimationDefinition definition) =>
         definition.Area == AnimationArea.All && !UpperAttack(animation, definition);
 
+    // Only layers in the upper manager can also take weight from the legs.
+    internal static bool ConsumesLower(CharacterAnimation a, AnimationDefinition d) =>
+        d.Area is not (AnimationArea.Lower or AnimationArea.Overlay)
+        && (FullTechnique(a, d) || d.IsAction && !d.Technique);
+
     /// <summary>
     /// Normalises the upper/whole-body manager to 1 and the lower-body manager to 1 minus the whole-body weight (<c>FUN_1405b5c30</c>, <b>Verified</b>):
     /// while fading layers remain, active layers keep their stepped weights (clamped to the cap) and fading layers scale to fill the rest, so a newly
@@ -1981,7 +1986,7 @@ public sealed class AnimationSystem(
         for (int k = 0; k < a.Count; k++)
         {
             var d = Library.Definitions[a.Layers[k].Definition];
-            if (FullTechnique(a, d) || d.IsAction && !d.Technique) full += a.Layers[k].Weight;
+            if (ConsumesLower(a, d)) full += a.Layers[k].Weight;
         }
 
         NormaliseHalf(a, wasFading, lower: true, MathF.Max(0, 1 - full));
@@ -2056,10 +2061,12 @@ public sealed class AnimationSystem(
     static bool IsStrafe(AnimationDefinition d) =>
         d.Area == AnimationArea.Lower && d.MoveSpeed == 0 && d.StrafeSpeedMax > 0 && !d.Technique;
 
-    /// <summary>
-    /// <paramref name="time"/> wrapped into 0..<paramref name="length"/>; 0 for a clip without length.
-    /// </summary>
-    static float Wrap(float time, float length) => length > 0 ? time - MathF.Floor(time / length) * length : 0;
+    // Subtracting a rounded cycle count can put long-running clips outside their length.
+    internal static double Wrap(double time, float length)
+    {
+        double phase = time % length;
+        return phase < 0 ? phase + length : phase;
+    }
 
     /// <summary>
     /// How fast a layer's weight moves, per second (docs/animation.md "Layer managers"): the CONSTANTS blend rate times its body half's factor (lower
@@ -2517,7 +2524,7 @@ public sealed class AnimationSystem(
                     else upperFading += layer.Weight;
 
                     // a block keeps the legs' clips
-                    if (FullTechnique(a, d) || d.IsAction && !d.Technique)
+                    if (ConsumesLower(a, d))
                     {
                         if (wanted) fullWanted += layer.Weight;
                         else fullFading += layer.Weight;

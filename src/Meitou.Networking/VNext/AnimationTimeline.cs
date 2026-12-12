@@ -17,7 +17,15 @@ public enum AnimationBlendArea : byte
     Other
 }
 
-public readonly record struct AnimationPlaybackLayer(string Name, int Definition, float LengthSeconds, float PhaseSeconds, float Rate, AnimationWrap Wrap, float EndSeconds, float StartWeight, float TargetWeight, float WeightSeconds, AnimationBlendArea Area, bool Wanted, bool ConsumesLower);
+public readonly record struct AnimationPlaybackLayer(string Name, int Definition, float LengthSeconds, float PhaseSeconds, float Rate, AnimationWrap Wrap, float EndSeconds, float StartWeight, float TargetWeight, float WeightSeconds, AnimationBlendArea Area, bool Wanted, bool ConsumesLower)
+{
+    internal double TimeAt(double seconds)
+    {
+        double time = PhaseSeconds + seconds * Rate;
+        return Wrap == AnimationWrap.Loop ? AnimationSystem.Wrap(time, LengthSeconds) : Math.Clamp(time, 0, EndSeconds);
+    }
+}
+
 public sealed record AnimationPlaybackState(ulong Epoch, ulong StartTick, float TickSeconds, ulong ActionInstance, ulong ValidThroughTick, IReadOnlyList<AnimationPlaybackLayer> Layers);
 public readonly record struct AnimationTimelineFence(ulong SessionEpoch, ulong ViewEpoch, ulong Entity, uint InterestGeneration);
 public enum AnimationApplyResult
@@ -61,7 +69,7 @@ public sealed class AnimationTimeline
     {
         if (_withdrawn || source != _fence)
             return AnimationApplyResult.Fenced;
-        AnimationPlaybackValidation.Validate(state);
+        AnimationPlaybackValidation.Validate(state, source.Entity);
         if (state.Epoch < _minimumEpoch || _current is not null && state.Epoch < _current.Epoch)
             return AnimationApplyResult.Stale;
         var same = _current?.Epoch == state.Epoch ? _current : _pending.GetValueOrDefault(state.Epoch);
@@ -161,14 +169,12 @@ public sealed class AnimationTimeline
         for (int i = 0; i < result.Length; i++)
         {
             var layer = current.Layers[i];
-            double phase = layer.PhaseSeconds + seconds * layer.Rate;
-            phase = layer.Wrap == AnimationWrap.Loop ? phase - Math.Floor(phase / layer.LengthSeconds) * layer.LengthSeconds : Math.Clamp(phase, 0, layer.EndSeconds);
             double blend = layer.WeightSeconds == 0 ? 1 : Math.Min(1, seconds / layer.WeightSeconds);
             float weight = (float)(layer.StartWeight + (layer.TargetWeight - layer.StartWeight) * blend);
             visible[i] = weight > 0;
             if (visible[i])
                 visibleCount++;
-            result[i] = new(layer.Name, (float)phase, weight)
+            result[i] = new(layer.Name, (float)layer.TimeAt(seconds), weight)
             {
                 Length = layer.LengthSeconds,
                 Definition = layer.Definition
@@ -186,15 +192,35 @@ internal static class AnimationPlaybackValidation
     internal const int MaximumLayers = 16, MaximumNameBytes = 128;
     internal const double MaximumSegmentSeconds = 60;
     internal static readonly System.Text.UTF8Encoding Utf8 = new(false, true);
-    internal static void Validate(AnimationPlaybackState state)
+    internal static void Validate(AnimationPlaybackState state, ulong? entity = null)
     {
         if (state is null || state.Epoch == 0 || state.StartTick > MaximumTick || state.ValidThroughTick < state.StartTick || state.ValidThroughTick > MaximumTick || !float.IsFinite(state.TickSeconds) || state.TickSeconds < .001f || state.TickSeconds > 1 || (state.ValidThroughTick - state.StartTick) * (double)state.TickSeconds > MaximumSegmentSeconds || state.Layers is null || state.Layers.Count > MaximumLayers)
             throw new InvalidDataException("Invalid animation state.");
-        foreach (var layer in state.Layers)
+        for (int i = 0; i < state.Layers.Count; i++)
         {
-            if (!ValidName(layer.Name) || layer.Definition < -1 || !Range(layer.LengthSeconds, .000001f, 86400) || !Range(layer.PhaseSeconds, 0, layer.LengthSeconds) || !Range(layer.Rate, -1024, 1024) || layer.Wrap is not (AnimationWrap.Loop or AnimationWrap.Clamp) || !Range(layer.EndSeconds, 0, layer.LengthSeconds) || !Range(layer.StartWeight, 0, 16) || !Range(layer.TargetWeight, 0, 16) || !Range(layer.WeightSeconds, 0, 86400) || layer.Area is < AnimationBlendArea.All or > AnimationBlendArea.Other || layer.ConsumesLower && layer.Area is AnimationBlendArea.Lower or AnimationBlendArea.Overlay)
-                throw new InvalidDataException("Invalid animation playback layer.");
+            var layer = state.Layers[i];
+            if (LayerError(layer) is not { } error) continue;
+            string name = ValidName(layer.Name) ? layer.Name : "<invalid>";
+            throw new InvalidDataException($"Invalid animation playback layer. entity={entity} tick={state.StartTick} layer={i} name={name} {error}");
         }
+    }
+
+    static string? LayerError(AnimationPlaybackLayer l)
+    {
+        if (!ValidName(l.Name)) return $"Name invalid (expected nonblank UTF-8 without controls, at most {MaximumNameBytes} bytes)";
+        if (l.Definition < -1) return $"Definition={l.Definition} (expected >= -1)";
+        if (!Range(l.LengthSeconds, .000001f, 86400)) return $"LengthSeconds={l.LengthSeconds} (expected 0.000001..86400)";
+        if (!Range(l.PhaseSeconds, 0, l.LengthSeconds)) return $"PhaseSeconds={l.PhaseSeconds} (expected 0..{l.LengthSeconds})";
+        if (!Range(l.Rate, -1024, 1024)) return $"Rate={l.Rate} (expected -1024..1024)";
+        if (l.Wrap is not (AnimationWrap.Loop or AnimationWrap.Clamp)) return $"Wrap={l.Wrap} (expected Loop or Clamp)";
+        if (!Range(l.EndSeconds, 0, l.LengthSeconds)) return $"EndSeconds={l.EndSeconds} (expected 0..{l.LengthSeconds})";
+        if (!Range(l.StartWeight, 0, 16)) return $"StartWeight={l.StartWeight} (expected 0..16)";
+        if (!Range(l.TargetWeight, 0, 16)) return $"TargetWeight={l.TargetWeight} (expected 0..16)";
+        if (!Range(l.WeightSeconds, 0, 86400)) return $"WeightSeconds={l.WeightSeconds} (expected 0..86400)";
+        if (l.Area is < AnimationBlendArea.All or > AnimationBlendArea.Other) return $"Area={l.Area} (expected All..Other)";
+        if (l.ConsumesLower && l.Area is AnimationBlendArea.Lower or AnimationBlendArea.Overlay)
+            return $"ConsumesLower=true (expected false for Area={l.Area})";
+        return null;
     }
 
     static bool ValidName(string name)

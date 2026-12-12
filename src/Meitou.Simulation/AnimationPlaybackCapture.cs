@@ -54,12 +54,10 @@ public static class AnimationPlaybackExport
             float target = layer.BlendSpeed > 0 ? layer.Target : layer.Weight;
             float length = layer.Length > 0 ? layer.Length : system.Lengths.Of(definition.Clip);
             if (!(length > 0)) throw new InvalidDataException("Animation clip length is unavailable.");
-            bool consumesLower = !AnimationSystem.UpperAttack(animation, definition)
-                && (definition.Area == AnimationArea.All || definition.IsAction && !definition.Technique);
-            layers[i] = new(definition.Name, layer.EventDefinition, length, layer.PlaybackLoops ? layer.Time - MathF.Floor(layer.Time / length) * length : layer.Time,
+            layers[i] = new(definition.Name, layer.EventDefinition, length, layer.PlaybackLoops ? (float)AnimationSystem.Wrap(layer.Time, length) : layer.Time,
                 layer.PlaybackPredictable ? layer.PlaybackRate : 0, layer.PlaybackLoops, layer.PlaybackEnd,
                 layer.Weight, target, layer.BlendSpeed > 0 ? MathF.Abs(target - layer.Weight) / layer.BlendSpeed : 0,
-                definition.Area, layer.Target > 0, consumesLower,
+                definition.Area, layer.Target > 0, AnimationSystem.ConsumesLower(animation, definition),
                 layer.PlaybackPredictable);
         }
         return new(layers);

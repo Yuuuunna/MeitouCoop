@@ -7,6 +7,53 @@ namespace Meitou.Tests.NetworkingNext;
 
 public class AuthorityAnimationExporterTests
 {
+    [Theory]
+    [InlineData(1893.2318f, 7.366661f, 7.366577f)] // breathing noarms, seed 9, tick 137990
+    [InlineData(2795.4675f, 2.9333344f, 2.9332275f)]
+    [InlineData(-2.25f, 2f, 1.75f)]
+    [InlineData(6f, 2f, 0f)]
+    public void LoopPhaseSurvivesCaptureExportAndSampling(float time, float length, float expected)
+    {
+        var d = new AnimationDefinition { Id = "loop", Name = "loop", Clip = "loop", Loop = true };
+        var system = new AnimationSystem(new AnimationLibrary([d]), new AnimationLengths().Add("loop", length));
+        var animation = new CharacterAnimation { Count = 1 };
+        animation.Layers[0] = new() { Time = time, Length = length, PlaybackLoops = true, PlaybackEnd = length,
+            PlaybackPredictable = true, PlaybackRate = -1, Weight = 1, Target = 1 };
+        var capture = AnimationPlaybackExport.Capture(system, animation);
+        var state = new AuthorityAnimationExporter().Capture(1, capture, 1, .25f)!;
+        Assert.Equal(expected, Assert.Single(state.Layers).PhaseSeconds);
+        var fence = new AnimationTimelineFence(1, 1, 1, 1);
+        var timeline = new AnimationTimeline(fence);
+        timeline.Apply(fence, state);
+        Assert.Equal(expected, Assert.Single(timeline.Sample(1)).Time);
+        Assert.Equal(expected < .25f ? length + (expected - .25f) : expected - .25f, Assert.Single(timeline.Sample(2)).Time);
+    }
+
+    [Theory]
+    [InlineData(AnimationArea.Lower, false)]
+    [InlineData(AnimationArea.Overlay, false)]
+    [InlineData(AnimationArea.Upper, true)]
+    [InlineData(AnimationArea.All, true)]
+    public void ActionConsumesLowerOnlyFromUpperManager(AnimationArea area, bool expected)
+    {
+        var d = new AnimationDefinition { Id = "action", Name = "action", Clip = "action", IsAction = true, Area = area };
+        var system = new AnimationSystem(new AnimationLibrary([d]), new AnimationLengths().Add("action", 1));
+        var animation = new CharacterAnimation { Count = 1 };
+        animation.Layers[0] = new() { Length = 1, Weight = 1, Target = 1 };
+        var capture = AnimationPlaybackExport.Capture(system, animation);
+        var state = new AuthorityAnimationExporter().Capture(1, capture, 1, .25f)!;
+        Assert.Equal(expected, Assert.Single(state.Layers).ConsumesLower);
+    }
+
+    [Fact]
+    public void InvalidLayerIdentifiesEntityTickAndBadValue()
+    {
+        var capture = new AnimationPlaybackCapture([new("walk", 0, 2, -1, 1, false, 2, 1, 1, 0, AnimationArea.All, true, true, true)]);
+        var error = Assert.Throws<InvalidDataException>(() => new AuthorityAnimationExporter().Capture(42, capture, 137990, .25f));
+        Assert.Contains("entity=42 tick=137990 layer=0 name=walk", error.Message);
+        Assert.Contains("PhaseSeconds=-1 (expected 0..2)", error.Message);
+    }
+
     [Fact]
     public void RestoredPausedCharacterKeepsPublishedInitialPoseUntilFirstDriverStep()
     {

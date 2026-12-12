@@ -72,7 +72,7 @@ public sealed class AuthorityAnimationExporter
         // Stable deterministic playback therefore renews at the protocol horizon, not on a wall timer.
         ulong duration = predictable ? (ulong)Math.Floor(AnimationPlaybackValidation.MaximumSegmentSeconds / tickSeconds) : 0;
         var state = new AnimationPlaybackState((old?.Epoch ?? 0) + 1, tick, tickSeconds, 0, checked(tick + duration), layers);
-        AnimationPlaybackValidation.Validate(state);
+        AnimationPlaybackValidation.Validate(state, entity);
         _previous[entity] = state;
         return state;
     }
@@ -93,8 +93,7 @@ public sealed class AuthorityAnimationExporter
             bool sameRate = _rateTolerance == 0 ? a.Rate == b.Rate : (a.Rate == 0) == (b.Rate == 0) && Math.Sign(a.Rate) == Math.Sign(b.Rate) && Math.Abs(a.Rate - b.Rate) <= _rateTolerance;
             if (!sameRate)
                 reason |= AnimationExportReason.Rate;
-            double time = a.PhaseSeconds + seconds * a.Rate;
-            time = a.Wrap == AnimationWrap.Loop ? time - Math.Floor(time / a.LengthSeconds) * a.LengthSeconds : Math.Clamp(time, 0, a.EndSeconds);
+            double time = a.TimeAt(seconds);
             double weight = a.StartWeight + (a.TargetWeight - a.StartWeight) * (a.WeightSeconds == 0 ? 1 : Math.Min(1, seconds / a.WeightSeconds));
             double phaseError = Math.Abs(time - b.PhaseSeconds);
             if (a.Wrap == AnimationWrap.Loop)
