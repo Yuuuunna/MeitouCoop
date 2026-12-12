@@ -8478,3 +8478,12 @@ msgstr "Permitir demolição"
 
 msgid "Allow {1} to dismantle {2}?"
 msgstr "Permitir que {1} desmonte {2}?"
+
+msgid "Private entry"
+msgstr "Acesso privado"
+
+msgid "Open and close doors"
+msgstr "Abrir e fechar portas"
+
+msgid "Use bed"
+msgstr "Usar cama"

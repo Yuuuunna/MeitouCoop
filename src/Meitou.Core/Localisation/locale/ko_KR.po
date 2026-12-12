@@ -8051,3 +8051,12 @@ msgstr "철거 허용"
 
 msgid "Allow {1} to dismantle {2}?"
 msgstr "{1}에게 {2} 철거를 허용할까요?"
+
+msgid "Private entry"
+msgstr "사유 건물 출입"
+
+msgid "Open and close doors"
+msgstr "문 열고 닫기"
+
+msgid "Use bed"
+msgstr "침대 사용"

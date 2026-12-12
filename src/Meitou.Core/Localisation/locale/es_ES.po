@@ -8054,3 +8054,12 @@ msgstr "Permitir demolición"
 
 msgid "Allow {1} to dismantle {2}?"
 msgstr "¿Permitir que {1} desmantele {2}?"
+
+msgid "Private entry"
+msgstr "Entrada privada"
+
+msgid "Open and close doors"
+msgstr "Abrir y cerrar puertas"
+
+msgid "Use bed"
+msgstr "Usar cama"

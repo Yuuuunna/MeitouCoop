@@ -8848,3 +8848,12 @@ msgstr "允许拆除"
 
 msgid "Allow {1} to dismantle {2}?"
 msgstr "允许{1}拆除{2}吗？"
+
+msgid "Private entry"
+msgstr "进入私人建筑"
+
+msgid "Open and close doors"
+msgstr "开关门"
+
+msgid "Use bed"
+msgstr "使用床铺"

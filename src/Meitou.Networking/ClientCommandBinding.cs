@@ -343,8 +343,16 @@ public static class ClientCommandBinding
             CommandFactionSource.Container or CommandFactionSource.WorkSite => WorkOwner(scope.Site!),
             _ => throw new InvalidOperationException("Unknown command authority source."),
         };
-        if (scope.Site is { } siteId && command.AccessRevision == 0 && view.Snapshot.Party is { } party
-            && party.Received(view.Player, siteId) is { } access)
+        var accessSite = command switch
+        {
+            ToggleDoorsOrder doors => doors.Building,
+            UseBedOrder bed when bed.Bed.EndsWith("@bed0", StringComparison.Ordinal) => bed.Bed[..^5],
+            PutInBedOrder { Bed: { } bed } when bed.EndsWith("@bed0", StringComparison.Ordinal) => bed[..^5],
+            BuildOrder build => view.Snapshot.DoorPicks.FirstOrDefault(d => d.Id == build.Site)?.Building ?? build.Site,
+            _ => scope.Site
+        };
+        if (accessSite is not null && command.AccessRevision == 0 && view.Snapshot.Party is { } party
+            && party.Received(view.Player, accessSite) is { } access)
             command = command with { AccessRevision = access.Revision };
         var membership = view.Factions.FirstOrDefault(f => f.Faction == owner);
         var actorMemberships = PlayerCommandRouting.AdditionalActorFactions(command, grants.Select(g => g.Faction))

@@ -23,7 +23,10 @@ public enum SiteRight
     Repair = 1024,
     Upgrade = 2048,
     Demolish = 4096,
-    All = View | Deposit | Withdraw | Arrange | Settings | Haul | Operate | Research | Queue | Build | Repair | Upgrade | Demolish
+    Enter = 8192,
+    Doors = 16384,
+    Bed = 32768,
+    All = View | Deposit | Withdraw | Arrange | Settings | Haul | Operate | Research | Queue | Build | Repair | Upgrade | Demolish | Enter | Doors | Bed
 }
 
 /// <summary>
@@ -140,7 +143,9 @@ internal sealed class PartyAssets(World world)
     bool Supports(BuildSite site, SiteRight right)
     {
         if (site.WallParent is not null) return false;
-        if (right is SiteRight.Build or SiteRight.Repair) return true;
+        if (right is SiteRight.Build or SiteRight.Repair or SiteRight.Enter) return true;
+        if (right == SiteRight.Doors) return world.Fixtures.OfBuilding(site.Id).Any(f => f.Kind == Locks.FixtureKind.Door);
+        if (right == SiteRight.Bed) return world.Fixtures.Find(site.Id + "@bed0") is { Kind: Locks.FixtureKind.Bed };
         if (right is SiteRight.Upgrade or SiteRight.Demolish) return site.LevelPlacement is null;
         if (world.Machines.Find(site.Id) is not { } machine) return false;
 

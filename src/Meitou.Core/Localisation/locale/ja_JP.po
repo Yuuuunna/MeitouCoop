@@ -8051,3 +8051,12 @@ msgstr "解体を許可"
 
 msgid "Allow {1} to dismantle {2}?"
 msgstr "{1}に{2}の解体を許可しますか？"
+
+msgid "Private entry"
+msgstr "私有建物に入る"
+
+msgid "Open and close doors"
+msgstr "扉を開閉"
+
+msgid "Use bed"
+msgstr "ベッドを使う"

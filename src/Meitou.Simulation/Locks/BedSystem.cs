@@ -35,6 +35,11 @@ public sealed class BedTrip
     /// The bed's fixture id.
     /// </summary>
     public required string Bed { get; set; }
+
+    /// <summary>
+    /// The grant at departure, including automatic searches and rescue trips.
+    /// </summary>
+    internal WorkAccess Access { get; set; }
     /// <summary>
     /// The carried character to lay in the bed; <see cref="CharacterId.None"/>: the character lies in it itself.
     /// </summary>
@@ -236,6 +241,8 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
         if (order.SourceCommand is { Issuer: { } issuer } source && (source.FactionGrantRevision == 0 || world.Players.Find(issuer)?.MembershipRevision(c.Faction) != source.FactionGrantRevision)) return OrderCheck.Gone;
 
         if (order.SourceCommand is FixtureCommand command && order.Site is { } site && world.Fixtures.Find(site) is { } fixture && !world.Fixtures.Matches(command, fixture)) return OrderCheck.Gone;
+        if (order.Site is { } named && world.Fixtures.Find(named) is { Kind: FixtureKind.Bed } selected
+            && !Admitted(world, c, selected, order.SourceCommand)) return OrderCheck.Gone;
         if (order.Row == TaskType.UseBed)
         {
             if (world.Fixtures.Find(order.Site!) is not { Kind: FixtureKind.Bed }) return OrderCheck.Gone;
@@ -457,6 +464,18 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
         && !Ai.Repertoire.StuckInBed(world, sleeper);
 
     /// <summary>
+    /// A built bed is private to the owning faction. Placed rentals keep their normal fees and use rules.
+    /// </summary>
+    static bool Admitted(World world, CharacterCold user, Fixture bed, SimCommand? request)
+    {
+        if (!user.IsPlayer || !world.Players.RequiresExplicitControl || bed.Site >= 0 || !world.IsPlayerFaction(bed.Owner)) return true;
+        if (bed.Owner == user.Faction || world.MayUseAssets(user, bed.Owner)) return true;
+        if (world.Buildings.Find(bed.Building) is not { Complete: true, Destroyed: false } site || site.Owner != bed.Owner) return false;
+        if (request is UseBedOrder or PutInBedOrder { Bed: not null }) return world.Parties.Assets.Allows(request, site.Id, SiteRight.Bed);
+        return world.Parties.Assets.Allows(user, site.Id, SiteRight.Bed);
+    }
+
+    /// <summary>
     /// One tick of a trip; false when it is over (in bed, laid in, refused, given up, or another order).
     /// </summary>
     bool Step(World world, BedTrip t)
@@ -472,6 +491,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
         if (carrying ? c.Carrying != t.Body : c.InSomething != HeldState.None) return false;
         ref var n = ref table.Next[s];
         var bed = world.Fixtures.Find(t.Bed);
+        if (bed is not null && (!t.Access.Current(world, c, bed.Building) || !Admitted(world, c, bed, t.Request))) return false;
         if (bed is null || !carrying && !FixtureRegistry.IsFree(table, bed))
         {
             if (t.Fixed || carrying
@@ -486,6 +506,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
                 return false;
             }
 
+            t.Access = world.Parties.Assets.Bind(c, other.Building);
             t.Bed = other.Id; t.Target = other; t.Owner = other.Owner; t.FixtureRevision = world.Fixtures.RevisionOf(other);
             WalkTo(world, s, other);
             if (!carrying) TaskStart.Step(table, s, CharacterTask.Sleep);
@@ -897,6 +918,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
         {
             Character = actor,
             Bed = bed.Id,
+            Access = world.Characters.TryResolveNext(actor, out int slot) ? world.Parties.Assets.Bind(world.Characters.Cold(slot)!, bed.Building) : default,
             Body = body,
             Fixed = fixedBed,
             Request = request,

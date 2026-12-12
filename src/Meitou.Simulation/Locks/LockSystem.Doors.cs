@@ -397,8 +397,10 @@ public sealed partial class LockSystem
         var list = new List<Fixture>();
         foreach (var f in world.Fixtures.OfBuilding(building))
         {
-            if (f.Kind == FixtureKind.Door && !f.DoorBroken && f.Owner >= 0 && world.CommandFaction(command, FactionPermission.ManageAssets)?.Index == f.Owner)
-                list.Add(f);
+            if (f.Kind != FixtureKind.Door || f.DoorBroken || f.Owner < 0) continue;
+            if (command.AccessRevision == 0 && world.CommandFaction(command, FactionPermission.ManageAssets)?.Index == f.Owner) list.Add(f);
+            if (command is ToggleDoorsOrder && f.Lock is not { EffectivelyLocked: true }
+                && world.Buildings.Find(building)?.Owner == f.Owner && world.Parties.Assets.Allows(command, building, SiteRight.Doors)) list.Add(f);
         }
 
         return list;

@@ -221,7 +221,10 @@ sealed class PlayerPartyPanel(PlayerInterface player)
             Switch(2, SiteRight.Upgrade, Loc.Tr("Upgrade building"));
             Switch(3, SiteRight.Demolish, Loc.Tr("Allow demolition"));
         }
-        if (machine is not null) MachineRights();
+        Switch(10, SiteRight.Enter, Loc.Tr("Private entry"));
+        if (snapshot.Doors.Keys.Any(d => d.Building == site.Id)) Switch(11, SiteRight.Doors, Loc.Tr("Open and close doors"));
+        if (snapshot.Beds.Any(b => b.Id == site.Id + "@bed0")) Switch(4, SiteRight.Bed, Loc.Tr("Use bed"));
+        else if (machine is not null) MachineRights();
 
         Add(controls, Box(left, top + 190 * scale, scale, 8, 704), Loc.Tr("Access ends on disconnect. Withdrawals require viewing stock."));
 

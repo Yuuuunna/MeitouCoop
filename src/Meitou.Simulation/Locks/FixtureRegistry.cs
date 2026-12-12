@@ -1939,11 +1939,13 @@ public sealed partial class FixtureRegistry
         float bestWeight = 0, r2 = BedSearchRange * BedSearchRange;
         var regions = world.SystemOf<LockSystem>()?.Regions;
         bool filtered = world.BedFilters.Active;
-        foreach (var f in _all)
+        foreach (var f in _bedList ??= [.. _all.Where(x => x.Kind == FixtureKind.Bed)])
         {
-            if (f.Kind != FixtureKind.Bed || f.Bed.Function != TownBuildings.BedFunction || f.Owner < 0) continue;
+            if (f.Bed.Function != TownBuildings.BedFunction || f.Owner < 0) continue;
             float weight = f.Owner == c.Faction ? 0.5f : relations is not null && relations.Contains(f.Owner) && relations.Contains(c.Faction)
                     && relations.IsAlly(f.Owner, c.Faction) ? 0.01f : 0;
+            if (f.Site < 0 && world.Players.RequiresExplicitControl && f.Owner != c.Faction && world.IsPlayerFaction(f.Owner))
+                weight = world.Parties.Assets.Allows(c, f.Building, SiteRight.Bed) ? 0.1f : 0;
             if (weight <= 0 && !filtered || Vector2.DistanceSquared(new Vector2(at.X, at.Z), new Vector2(f.Position.X, f.Position.Z)) > r2)
                 continue;
 

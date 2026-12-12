@@ -284,7 +284,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         switch (order.Row)
         {
             case TaskType.Repair:
-                if (world.Fixtures.Find(id)is not { Kind: Locks.FixtureKind.Door } door || !world.MayUseAssets(cold, door.Owner) || !DoorNeedsWork(door))
+                if (world.Fixtures.Find(id)is not { Kind: Locks.FixtureKind.Door } door || !CanRepairDoor(world, cold, door) || !DoorNeedsWork(door))
                     return OrderCheck.Gone;
                 return Able(cold) ? OrderCheck.Run : OrderCheck.Blocked();
             case TaskType.Dismantle:
@@ -1747,6 +1747,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         n.Mode = MoveStart.Start(cold);
         n.TaskTime = 0;
         cold.BuildSite = door.Id;
+        cold.WorkAccess = world.Parties.Assets.Bind(cold, door.Building);
         cold.BuildBar = 0;
         cold.BuildWorkTick = -1;
         ClearFetch(cold);
@@ -2597,10 +2598,14 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     /// <summary>
     /// A specific door repair requires both the current fixture and its owner's asset grant.
     /// </summary>
-    static bool CanOrderDoorRepair(World world, BuildOrder order, Locks.Fixture door) => order.Issuer is not { } issuer
-        || order.SiteRevision != 0 && order.SiteRevision == world.Fixtures.RevisionOf(door)
-            && order.FactionGrantRevision != 0 && world.Players.Find(issuer)?.MembershipRevision(door.Owner) == order.FactionGrantRevision
+    static bool CanOrderDoorRepair(World world, BuildOrder order, Locks.Fixture door)
+    {
+        if (order.Issuer is not { } issuer) return true;
+        if (order.SiteRevision == 0 || world.Fixtures.RevisionOf(door) != order.SiteRevision) return false;
+        if (order.AccessRevision != 0) return world.Parties.Assets.Allows(order, door.Building, SiteRight.Repair);
+        return order.FactionGrantRevision != 0 && world.Players.Find(issuer)?.MembershipRevision(door.Owner) == order.FactionGrantRevision
             && world.MayManage(order, door.Owner, FactionPermission.ManageAssets);
+    }
 
     internal static BuildSite? CommandSite(World world, ConstructionSiteCommand command, string id, bool root = true)
     {
@@ -2823,7 +2828,20 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         return Production.ProductionSystem.MayHaul(world, worker, source, SiteRight.Withdraw);
     }
 
-    bool MayRepairDoor(World world, int slot, CharacterCold cold, Locks.Fixture door) => world.MayUseAssets(cold, door.Owner) && (cold.Running is not { Source: TaskSource.Order } || cold.OrderQueue.Front is { } order && ReferenceEquals(order.Owner, this) && ((IOrderOwner)this).CanRun(world, slot, order).CanRun);
+    /// <summary>
+    /// The building grant never covers a fixture that has changed hands.
+    /// </summary>
+    static bool CanRepairDoor(World world, CharacterCold cold, Locks.Fixture door) =>
+        world.MayUseAssets(cold, door.Owner) || world.Buildings.Find(door.Building)?.Owner == door.Owner
+            && world.Parties.Assets.Allows(cold, door.Building, SiteRight.Repair);
+
+    bool MayRepairDoor(World world, int slot, CharacterCold cold, Locks.Fixture door)
+    {
+        if (cold.BuildSite == door.Id && !cold.WorkAccess.Current(world, cold, door.Building)) return false;
+        if (!CanRepairDoor(world, cold, door)) return false;
+        return cold.Running is not { Source: TaskSource.Order } || cold.OrderQueue.Front is { } order
+            && ReferenceEquals(order.Owner, this) && ((IOrderOwner)this).CanRun(world, slot, order).CanRun;
+    }
     /// <summary>
     /// The panel's Dismantle after its confirmation (<c>Building::confirmDismantle</c> <c>FUN_14054fea0</c>, <b>Observed</b>): refused with <see cref = "MountedRefusal"/> while a building
     /// other than furniture stands in it (the panel's own test, engine reading: Meitou's mounted buildings are the non-furniture children); otherwise its furniture is destroyed (no

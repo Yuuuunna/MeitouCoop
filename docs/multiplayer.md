@@ -390,6 +390,11 @@ on its named building. A builder may use carried materials, its own loose suppli
 automatic sources. An upgrade uses the site owner's unlocks. Delegated demolition requires a worker and
 retains normal obstruction checks. Instant removal, cancellation, moving and public status remain manager-only.
 
+**Observed** (source): Enter excludes the authorized visitor from the site's stranger and trespass checks.
+Doors permits the building-wide open/close action only on unlocked leaves. Security controls remain private.
+Repair can target a damaged door. A player-built bed checks the controller's Bed grant on approach and arrival,
+including automatic selection. This does not alter town rental rules, capacity or power checks.
+
 ## Authorized world views
 
 `AuthorityGateway.CaptureView` runs on the serialized world owner for a current Synchronizing/Active
