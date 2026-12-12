@@ -8830,3 +8830,21 @@ msgstr "操作设备"
 
 msgid "Manage craft queue"
 msgstr "管理制作队列"
+
+msgid "Select a building to share"
+msgstr "请选择要授权的建筑"
+
+msgid "Construction work"
+msgstr "参与施工"
+
+msgid "Repair building"
+msgstr "修复建筑"
+
+msgid "Upgrade building"
+msgstr "升级建筑"
+
+msgid "Allow demolition"
+msgstr "允许拆除"
+
+msgid "Allow {1} to dismantle {2}?"
+msgstr "允许{1}拆除{2}吗？"

@@ -8039,3 +8039,21 @@ msgstr "Работа на станке"
 
 msgid "Manage craft queue"
 msgstr "Очередь производства"
+
+msgid "Select a building to share"
+msgstr "Выберите здание для общего доступа"
+
+msgid "Construction work"
+msgstr "Строительство"
+
+msgid "Repair building"
+msgstr "Ремонт здания"
+
+msgid "Upgrade building"
+msgstr "Улучшение здания"
+
+msgid "Allow demolition"
+msgstr "Разрешить снос"
+
+msgid "Allow {1} to dismantle {2}?"
+msgstr "Разрешить игроку {1} снести {2}?"

@@ -70,6 +70,7 @@ public sealed partial class ProductionSystem
                 ControlGrants = add.ControlGrants,
                 SiteRevision = add.SiteRevision,
                 RootRevision = add.RootRevision,
+                AccessRevision = add.AccessRevision,
                 FactionGrantRevision = add.FactionGrantRevision
             };
             site = ConstructionSystem.CommandSite(world, command, add.Site);
@@ -92,7 +93,8 @@ public sealed partial class ProductionSystem
         foreach (var id in world.CommandCharacters(add, add.Characters))
         {
             if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { } cold) continue;
-            if (site is not null && !builder ? !MayWork(world, cold, site) : !world.MayUseAssets(cold, owner)) continue;
+            if (site is null && !world.MayUseAssets(cold, owner)) continue;
+            if (site is not null && !(builder ? ConstructionSystem.MayBuild(world, cold, site) : MayWork(world, cold, site))) continue;
             var type = builder ? TaskType.Build : add.Type;
             var job = new PermaJob(type, site?.Id ?? add.Site) { Access = world.Parties.Assets.Bind(cold, add.Site) };
             if (job.Access.Revision != 0) RemoveExpired(world, slot, cold, add.Site);
@@ -822,7 +824,7 @@ public sealed partial class ProductionSystem
         if (job.Type == TaskType.JobBuilder)
         {
             // A pick whose plan fails on state 82 (no room for the material to fetch) fails the job (ConstructionSystem.EngineerPlans).
-            return ConstructionSystem.HasWorkingArm(cold) && Construction?.EngineerWork(world, slot) is { } pick
+            return ConstructionSystem.HasWorkingArm(cold) && Construction?.EngineerWork(world, slot, job) is { } pick
                 && Vector3.DistanceSquared(at, pick.Position) < JobRangeSq && Construction.EngineerPlans(world, slot, pick);
         }
 
@@ -1178,7 +1180,7 @@ public sealed partial class ProductionSystem
         if (job.Type == TaskType.JobBuilder)
         {
             End(world, slot);
-            Construction!.StartBuilding(world, slot, Construction.EngineerWork(world, slot)!.Value, k);
+            Construction!.StartBuilding(world, slot, Construction.EngineerWork(world, slot, job)!.Value, k);
             return;
         }
 

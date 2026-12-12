@@ -8460,3 +8460,21 @@ msgstr "Operar máquina"
 
 msgid "Manage craft queue"
 msgstr "Gerenciar fila de fabricação"
+
+msgid "Select a building to share"
+msgstr "Selecione um edifício para compartilhar"
+
+msgid "Construction work"
+msgstr "Construir"
+
+msgid "Repair building"
+msgstr "Reparar edifício"
+
+msgid "Upgrade building"
+msgstr "Melhorar edifício"
+
+msgid "Allow demolition"
+msgstr "Permitir demolição"
+
+msgid "Allow {1} to dismantle {2}?"
+msgstr "Permitir que {1} desmonte {2}?"

@@ -187,7 +187,9 @@ public sealed class WorldParties(World world)
         return new(entries, Array.AsReadOnly(members), incoming, outgoing, Markers(world, recipient, members, visible))
         {
             SupplyRevision = Supplies.Revision(recipient),
-            Assets = Assets.Publish(recipient)
+            Assets = Assets.Publish(recipient),
+            ManagedFactions = members.Length == 0 ? [] : world.Players.Find(recipient)!.Memberships
+                .Where(m => (m.Value & FactionPermission.ManageAssets) != 0).Select(m => m.Key).ToArray()
         };
     }
 

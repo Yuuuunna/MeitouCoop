@@ -203,42 +203,61 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         var site = snapshot.Buildings.FirstOrDefault(s => s.Id == id);
         var machine = player.Production.Machine(id);
         var grant = party.Assets.FirstOrDefault(g => g.Site == id && (g.Manager == peer.Id || g.Recipient == peer.Id));
-        bool edit = machine is { ControlRevision: > 0 } && site?.Owner == player.Session.ActiveFaction;
+        bool edit = site is { WallParent: null } && party.ManagedFactions.Contains(site.Owner);
         Add(controls, Box(left, top + 4 * scale, scale, 8, 180), Loc.Tr("Party members"), () => SupplyTab(false));
         Add(controls, Box(left, top + 4 * scale, scale, 192, 420), Loc.Tr("{1} · {2}", edit ? Loc.Tr("I share") : Loc.Tr("Shared with me"), peer.Name));
         AddPager(controls, members.Length, left, top + 222 * scale, scale);
         if (site is null || !edit && grant is null)
         {
-            Add(controls, Box(left, top + 78 * scale, scale, 8, 704), Loc.Tr("Select a machine or storage building"));
+            Add(controls, Box(left, top + 78 * scale, scale, 8, 704), Loc.Tr("Select a building to share"));
             return;
         }
 
         Add(controls, Box(left, top + 38 * scale, scale, 8, 704), site.CustomName ?? site.Name);
-        Switch(0, SiteRight.View, Loc.Tr("View stock"));
-        Switch(1, SiteRight.Deposit, Loc.Tr("Deposit items"));
-        Switch(2, SiteRight.Withdraw, Loc.Tr("Withdraw items"));
-        Switch(3, SiteRight.Haul, Loc.Tr("Automatic hauling"));
-        if (machine?.IsStorage == true || (grant?.Rights & (SiteRight.Arrange | SiteRight.Settings)) > 0)
+        Switch(0, SiteRight.Build, Loc.Tr("Construction work"));
+        Switch(1, SiteRight.Repair, Loc.Tr("Repair building"));
+        if (site.LevelPlacement is null)
         {
-            Switch(4, SiteRight.Arrange, Loc.Tr("Arrange"));
-            Switch(5, SiteRight.Settings, Loc.Tr("Storage settings"));
+            Switch(2, SiteRight.Upgrade, Loc.Tr("Upgrade building"));
+            Switch(3, SiteRight.Demolish, Loc.Tr("Allow demolition"));
         }
-        else
+        if (machine is not null) MachineRights();
+
+        Add(controls, Box(left, top + 190 * scale, scale, 8, 704), Loc.Tr("Access ends on disconnect. Withdrawals require viewing stock."));
+
+        void MachineRights()
         {
-            bool research = machine is { TechLevel: > 0 } || (grant?.Rights & SiteRight.Research) > 0;
-            if (research) Switch(4, SiteRight.Research, Loc.Tr("Research work"));
-            else Switch(4, SiteRight.Operate, Loc.Tr("Operate machine"));
-            if (machine?.Craft is not null || (grant?.Rights & SiteRight.Queue) > 0)
-                Switch(5, SiteRight.Queue, Loc.Tr("Manage craft queue"));
+            Switch(4, SiteRight.View, Loc.Tr("View stock"));
+            Switch(5, SiteRight.Deposit, Loc.Tr("Deposit items"));
+            Switch(6, SiteRight.Withdraw, Loc.Tr("Withdraw items"));
+            Switch(7, SiteRight.Haul, Loc.Tr("Automatic hauling"));
+            if (machine?.IsStorage == true || (grant?.Rights & (SiteRight.Arrange | SiteRight.Settings)) > 0)
+            {
+                Switch(8, SiteRight.Arrange, Loc.Tr("Arrange"));
+                Switch(9, SiteRight.Settings, Loc.Tr("Storage settings"));
+            }
+            else
+            {
+                bool research = machine is { TechLevel: > 0 } || (grant?.Rights & SiteRight.Research) > 0;
+                if (research) Switch(8, SiteRight.Research, Loc.Tr("Research work"));
+                else if (machine!.Operable || (grant?.Rights & SiteRight.Operate) > 0) Switch(8, SiteRight.Operate, Loc.Tr("Operate machine"));
+                if (machine?.Craft is not null || (grant?.Rights & SiteRight.Queue) > 0)
+                    Switch(9, SiteRight.Queue, Loc.Tr("Manage craft queue"));
+            }
         }
-        Add(controls, Box(left, top + 184 * scale, scale, 8, 704), Loc.Tr("Access ends on disconnect. Withdrawals require viewing stock."));
 
         void Switch(int index, SiteRight right, string label)
         {
             bool on = ((grant?.Rights ?? SiteRight.None) & right) != 0;
-            var box = Box(left, top + (74 + 35 * (index / 2)) * scale, scale, 8 + index % 2 * 354, 350);
+            var box = Box(left, top + (68 + 30 * (index / 3)) * scale, scale, 8 + index % 3 * 235, 233);
             var change = new SiteChange(site.Id, site.SiteRevision, party.SupplyRevision, right, !on);
-            void Toggle() => player.Say(new PartyCommand(PartyAction.SetAsset, peer.Id) { Tick = player.Session.CommandTick, Asset = change });
+            void SendChange() => player.Say(new PartyCommand(PartyAction.SetAsset, peer.Id) { Tick = player.Session.CommandTick, Asset = change });
+            void Toggle()
+            {
+                if (right == SiteRight.Demolish && !on)
+                    player.Confirm(Loc.Tr("Allow demolition"), Loc.Tr("Allow {1} to dismantle {2}?", peer.Name, site.CustomName ?? site.Name), SendChange);
+                else SendChange();
+            }
             Add(controls, box, Loc.Tr("{1} · {2}", label, on ? Loc.Tr("On") : Loc.Tr("Off")), edit && peer.Online ? Toggle : null,
                 colour: on ? new(.56f, .92f, .67f, 1) : null);
         }

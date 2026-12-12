@@ -8036,3 +8036,21 @@ msgstr "Usa macchinario"
 
 msgid "Manage craft queue"
 msgstr "Gestisci coda di produzione"
+
+msgid "Select a building to share"
+msgstr "Seleziona un edificio da condividere"
+
+msgid "Construction work"
+msgstr "Costruisci"
+
+msgid "Repair building"
+msgstr "Ripara edificio"
+
+msgid "Upgrade building"
+msgstr "Migliora edificio"
+
+msgid "Allow demolition"
+msgstr "Consenti demolizione"
+
+msgid "Allow {1} to dismantle {2}?"
+msgstr "Consentire a {1} di demolire {2}?"

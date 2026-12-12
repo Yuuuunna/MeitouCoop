@@ -8033,3 +8033,21 @@ msgstr "設備を操作"
 
 msgid "Manage craft queue"
 msgstr "製作待ちリストを管理"
+
+msgid "Select a building to share"
+msgstr "共有する建物を選択してください"
+
+msgid "Construction work"
+msgstr "建築に参加"
+
+msgid "Repair building"
+msgstr "建物を修理"
+
+msgid "Upgrade building"
+msgstr "建物を改良"
+
+msgid "Allow demolition"
+msgstr "解体を許可"
+
+msgid "Allow {1} to dismantle {2}?"
+msgstr "{1}に{2}の解体を許可しますか？"

@@ -997,7 +997,7 @@ public sealed partial class ProductionSystem
     /// <summary>
     /// Closed, ruined, upgrading or locked machines cannot be used through an inventory or work order.
     /// </summary>
-    static bool WorkSiteOpen(World world, BuildSite site) => !site.Destroyed && !site.Upgrading
+    internal static bool WorkSiteOpen(World world, BuildSite site) => !site.Destroyed && !site.Upgrading
         && world.Fixtures.CurrentTownMachine(site)
         && world.Fixtures.Find(site.Id)?.Lock is not { EffectivelyLocked: true }
         && world.Machines.Find(site.Id) is not { Closed: true };

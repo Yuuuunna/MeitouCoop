@@ -288,7 +288,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
                     return OrderCheck.Gone;
                 return Able(cold) ? OrderCheck.Run : OrderCheck.Blocked();
             case TaskType.Dismantle:
-                if (reg.Find(id)is not { LevelPlacement: null } doomed || !MayBuild(world, cold, doomed))
+                if (reg.Find(id)is not { LevelPlacement: null } doomed || !MayBuild(world, cold, doomed, true))
                     return OrderCheck.Gone;
                 if (Blocker(reg, doomed)is { } refusal)
                     return OrderCheck.Blocked(refusal); // the builder says it (a bark), as the task's first update does
@@ -1245,7 +1245,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         if (task != (byte)CharacterTask.FetchMaterials)
             return (site.Position, site, ReachOf(site));
         if (cold.FetchItem is { } item)
-            return world.GroundItems.Find(item)is { } loose && (loose.OwnedBy < 0 || loose.OwnedBy == site.Owner) && loose.Item.Record == cold.FetchRecord ? (loose.Position, null, PickUps.PickUpReach) : null;
+            return world.GroundItems.Find(item)is { } loose && (loose.OwnedBy < 0 || loose.OwnedBy == MaterialOwner(world, cold, site)) && loose.Item.Record == cold.FetchRecord ? (loose.Position, null, PickUps.PickUpReach) : null;
         return cold.FetchSite is { } from && world.Buildings.Find(from)is { Complete: true } store && MayFetch(world, cold, site, store) && world.Machines.Find(from)is { } machine ? (store.Position, store, machine.Data.UseRange) : null;
     }
 
@@ -1257,14 +1257,14 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     {
         var table = world.Characters;
         var cold = table.Cold(slot)!;
-        if (!MayBuild(world, cold, site))
-            return;
+        if (!MayBuild(world, cold, site, task == CharacterTask.Dismantle)) return;
         ref var n = ref table.Next[slot];
         TaskStart.Stand(table, slot);
         n.Task = (byte)task;
         n.Mode = MoveStart.Start(cold);
         n.TaskTime = 0;
         cold.BuildSite = site.Id;
+        cold.WorkAccess = world.Parties.Assets.Bind(cold, site.Id);
         cold.BuildBar = 0;
         cold.BuildWorkTick = -1;
         ClearFetch(cold);
@@ -1420,7 +1420,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     {
         var reg = world.Buildings;
         var site = Root(reg, reg.Find(id));
-        if (site is null || !Able(cold) || !MayBuild(world, cold, site) || (n.Task != (byte)CharacterTask.Dismantle && !site.NeedsWork))
+        if (site is null || !Able(cold) || !MayBuild(world, cold, site, n.Task == (byte)CharacterTask.Dismantle) || (n.Task != (byte)CharacterTask.Dismantle && !site.NeedsWork))
         {
             End(world, i);
             return;
@@ -1561,7 +1561,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     {
         var reg = world.Buildings;
         var site = Root(reg, reg.Find(id));
-        if (site is null || !Able(cold) || !MayBuild(world, cold, site))
+        if (site is null || !Able(cold) || !MayBuild(world, cold, site, n.Task == (byte)CharacterTask.Dismantle))
         {
             End(world, i);
             return;
@@ -1907,6 +1907,12 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     /// takes.
     /// </summary>
     readonly record struct MaterialSource(string? Site, int? Ground, string Record);
+
+    /// <summary>
+    /// Construction permission alone cannot appropriate the owner's loose supplies.
+    /// </summary>
+    static int MaterialOwner(World world, CharacterCold worker, BuildSite site) =>
+        world.MayUseAssets(worker, site.Owner) ? site.Owner : worker.Faction;
     /// <summary>
     /// The material finder (<b>Verified</b>, the 115 "Finding building mats" target finder <c>FUN_1405a2a60</c> -> <c>FUN_14059d000</c>;
     /// docs/game/buildings-production.md "Material delivery"): for each material still owed, in the site's order, the first that has a source wins: a
@@ -1928,7 +1934,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
             if (material.Required <= material.Delivered)
                 continue;
             string want = material.Item;
-            if (LooseSource.Nearest(world, data, cold, at, want, site.Owner) is { } loose) return new MaterialSource(null, loose.Id, want);
+            if (LooseSource.Nearest(world, data, cold, at, want, MaterialOwner(world, cold, site)) is { } loose) return new MaterialSource(null, loose.Id, want);
 
             if ((MaterialStore(world, cold, site, at, want, inTown) ?? MaterialMachine(world, cold, site, at, want, inTown)) is { } from)
                 return new MaterialSource(from, null, want);
@@ -1947,7 +1953,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         string? store = null;
         float storeGap = float.MaxValue;
         var storeRank = Items.StoragePriority.Forbidden;
-        foreach (var m in world.Machines.All)
+        foreach (var m in world.Machines.Sources(at))
         {
             if (!m.Data.IsStorage || m.Storage is not { } inv || OwnSource(world, cold, site, m, at, inTown) is not { } d) continue;
 
@@ -1971,7 +1977,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     {
         string? machine = null;
         float machineGap = float.MaxValue;
-        foreach (var m in world.Machines.All)
+        foreach (var m in world.Machines.Sources(at))
         {
             if (m.Data.IsStorage || OwnSource(world, cold, site, m, at, inTown) is not { } d) continue;
             if (d < machineGap && m.Output is { Count: > 0 } output && output.Recipe.Item == want) (machine, machineGap) = (m.Site, d);
@@ -2013,6 +2019,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         n.TaskTime = 0;
         cold.BuildBar = 0;
         cold.FetchSite = source.Site;
+        cold.HaulAccess = source.Site is { } from ? world.Parties.Assets.Bind(cold, from) : default;
         cold.FetchItem = source.Ground;
         cold.FetchRecord = source.Record;
     }
@@ -2061,12 +2068,17 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         int taken = 0;
         if (cold.Inventory is { } inv && cold.FetchRecord is { } record)
         {
-            if (cold.FetchItem is { } id && world.GroundItems.Find(id) is { } loose && loose.Item.Record == record && (loose.OwnedBy < 0 || loose.OwnedBy == site.Owner))
+            if (cold.FetchItem is { } id && world.GroundItems.Find(id) is { } loose && loose.Item.Record == record && (loose.OwnedBy < 0 || loose.OwnedBy == MaterialOwner(world, cold, site)))
             {
                 taken = PickUpLoose(world, slot, inv, id, loose);
             }
             else if (cold.FetchSite is { } from && world.Buildings.Find(from) is { Complete: true } source && MayFetch(world, cold, site, source) && world.Machines.Find(from) is { } m)
             {
+                if (cold.HaulAccess.Revision != 0 && !world.StorageAllows(cold, from, Items.StorageUse.Take, record))
+                {
+                    End(world, slot);
+                    return;
+                }
                 int limit = world.FetchAllFix ? Owed(site, record) - Count(inv, record) : PickupUnits;
                 taken = TakeFrom(world, m, inv, record, limit);
             }
@@ -2360,6 +2372,19 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     public EngineerTarget? EngineerWork(World world, int slot) => EngineerPick(world, slot).Work;
 
     /// <summary>
+    /// A delegated engineer row stays on the explicitly authorized target, never another building in the owner's town.
+    /// </summary>
+    internal EngineerTarget? EngineerWork(World world, int slot, Production.PermaJob job)
+    {
+        if (job.Access.Revision == 0) return EngineerWork(world, slot);
+        if (job.Site is not { } id || world.Buildings.Find(id) is not { NeedsWork: true } site) return null;
+        var worker = world.Characters.Cold(slot)!;
+        if (!job.Access.Current(world, worker, id) || !EngineerCandidate(world, worker, site)) return null;
+        if (Stalled(world, site) && !Carries(worker, site) && Source(world, slot, worker, site) is null) return null;
+        return new EngineerTarget(site.Id, site.Position, site);
+    }
+
+    /// <summary>
     /// A loaded 125 Engineer entry's score in the second list (<c>FUN_14060fd80</c>, <b>Verified</b>): row 125's desire (AI slot 19, 1; its stub
     /// jumps through the AI vtable at <c>+0x98</c>) times its finder's value (<c>FUN_140999060</c>, the pick's score of <see cref="EngineerWork"/>;
     /// 0 with none).
@@ -2428,7 +2453,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     /// </summary>
     bool EngineerCandidate(World world, CharacterCold cold, BuildSite site) =>
         !IsUnreachable(world, cold, site.Id) && !site.Paused && !(site.Destroyed && IsShell(site.Record)) && !site.Dismantling
-            && site.WallParent is null && site.Owner == cold.Faction && MayBuild(world, cold, site);
+            && site.WallParent is null && MayBuild(world, cold, site);
 
     /// <summary>
     /// Weighs a site that needs work; a stalled one counts only when the character carries its material or a source has it.
@@ -2589,7 +2614,20 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
             return null;
         if (command.Issuer is not { } issuer)
             return site;
-        return command.SiteRevision != 0 && (site == target || command.RootRevision != 0) && site.Owner >= 0 && command.FactionGrantRevision != 0 && world.Players.Find(issuer)is { } player && player.MembershipRevision(site.Owner) == command.FactionGrantRevision && player.HasPermission(site.Owner, FactionPermission.ManageAssets) ? site : null;
+        if (command.SiteRevision == 0 || site.Owner < 0 || site != target && command.RootRevision == 0) return null;
+        if (command.AccessRevision == 0)
+            return command.FactionGrantRevision != 0 && world.Players.Find(issuer) is { } player
+                && player.MembershipRevision(site.Owner) == command.FactionGrantRevision
+                && player.HasPermission(site.Owner, FactionPermission.ManageAssets) ? site : null;
+
+        var right = command switch
+        {
+            BuildOrder => ConstructionRight(site),
+            UpgradeSite => SiteRight.Upgrade,
+            DismantleOrder => SiteRight.Demolish,
+            _ => SiteRight.None
+        };
+        return right != 0 && world.Parties.Assets.Allows(command, site.Id, right) ? site : null;
     }
 
     static PlayerTown? CommandTown(World world, TownCommand command, int id)
@@ -2758,9 +2796,33 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         return found;
     }
 
-    static bool MayBuild(World world, CharacterCold worker, BuildSite site) => world.MayUseAssets(worker, site.Owner);
-    static bool MayFetch(World world, CharacterCold worker, BuildSite site, BuildSite source) => source.Owner == site.Owner && world.MayUseAssets(worker, source.Owner) && (!world.Players.RequiresExplicitControl || !worker.IsPlayer || world.Fixtures.Find(source.Id)?.Lock is not { EffectivelyLocked: true } && world.Machines.Find(source.Id)is not { Closed: true });
-    /// <summary>Gives the character a door to repair (serial phases): it stands, then walks there unless it is there already (<see cref = "Begin"/>'s pattern, the door's work spot).</summary>
+    /// <summary>
+    /// A damaged or destroyed structure requires repair. Construction includes work on an approved upgrade.
+    /// </summary>
+    static SiteRight ConstructionRight(BuildSite site) => site.Destroyed || site.Complete ? SiteRight.Repair : SiteRight.Build;
+
+    /// <summary>
+    /// Revalidate the task and its independent demolition grant before walking or consuming materials.
+    /// </summary>
+    internal static bool MayBuild(World world, CharacterCold worker, BuildSite site, bool dismantle = false)
+    {
+        if (worker.BuildSite == site.Id && !worker.WorkAccess.Current(world, worker, site.Id)) return false;
+        if (world.MayUseAssets(worker, site.Owner)) return true;
+        return !site.Paused && world.Parties.Assets.Allows(worker, site.Id, dismantle ? SiteRight.Demolish : ConstructionRight(site));
+    }
+
+    /// <summary>
+    /// A shared blueprint does not expose its owner's warehouses. Keep existing delegated faction sources.
+    /// </summary>
+    static bool MayFetch(World world, CharacterCold worker, BuildSite site, BuildSite source)
+    {
+        if (worker.FetchSite == source.Id && !worker.HaulAccess.Current(world, worker, source.Id)) return false;
+        if (world.Players.RequiresExplicitControl && worker.IsPlayer && !Production.ProductionSystem.WorkSiteOpen(world, source)) return false;
+        if (source.Owner == site.Owner && world.MayUseAssets(worker, source.Owner)) return true;
+        if (source.Owner == worker.Faction && world.MayUseAssets(worker, site.Owner)) return false;
+        return Production.ProductionSystem.MayHaul(world, worker, source, SiteRight.Withdraw);
+    }
+
     bool MayRepairDoor(World world, int slot, CharacterCold cold, Locks.Fixture door) => world.MayUseAssets(cold, door.Owner) && (cold.Running is not { Source: TaskSource.Order } || cold.OrderQueue.Front is { } order && ReferenceEquals(order.Owner, this) && ((IOrderOwner)this).CanRun(world, slot, order).CanRun);
     /// <summary>
     /// The panel's Dismantle after its confirmation (<c>Building::confirmDismantle</c> <c>FUN_14054fea0</c>, <b>Observed</b>): refused with <see cref = "MountedRefusal"/> while a building

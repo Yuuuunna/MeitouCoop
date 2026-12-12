@@ -2469,13 +2469,20 @@ sealed class BuildMode(PlayerInterface player)
         // Build is offered on any standing unfinished building, whoever owns it (FUN_1407a6bc0, ui-input.md); Repair and the other verbs are
         // the owner's.
         bool own = site.Owner == player.Session.ActiveFaction;
-        if (own && (site.Destroyed || site.Complete && site.NeedsWork)) verbs.Add(("Repair", () => OrderConstruction(site, selection)));
+        var grant = player.Session.CurrentSnapshot.Party?.Received(player.Session.LocalPlayer, site.Id);
+        bool Allowed(Simulation.SiteRight right) => (grant?.Rights & right) > 0;
+        if ((own || Allowed(Simulation.SiteRight.Repair)) && (site.Destroyed || site.Complete && site.NeedsWork)) verbs.Add(("Repair", () => OrderConstruction(site, selection)));
         else if (!site.Complete && !site.Destroyed) verbs.Add(("Build", () => OrderConstruction(site, selection)));
         player.Production.AddMachineVerb(verbs, site, selection);
         if (site.Complete && player.Production.Machine(site.Id) is { } machine) AddMachineVerbs(verbs, site, selection, machine, own);
 
-        if (own && site.LevelPlacement is null)
-            verbs.Add(("Dismantle", () => player.Say(new DismantleOrder(selection, site.Id) { SiteRevision = site.SiteRevision, RootRevision = site.RootRevision, Tick = player.Session.CommandTick })));
+        if (Allowed(Simulation.SiteRight.Upgrade) && site.LevelPlacement is null)
+            verbs.Add((Loc.Tr("Upgrade building"), () => player.Say(new UpgradeSite(site.Id)
+            {
+                Tick = player.Session.CommandTick, SiteRevision = site.SiteRevision, RootRevision = site.RootRevision, AccessRevision = grant!.Revision
+            })));
+        if ((own || Allowed(Simulation.SiteRight.Demolish)) && site.LevelPlacement is null)
+            verbs.Add(("Dismantle", () => player.Say(new DismantleOrder(selection, site.Id) { AccessRevision = grant?.Revision ?? 0, SiteRevision = site.SiteRevision, RootRevision = site.RootRevision, Tick = player.Session.CommandTick })));
         if (site.LevelPlacement is null && !site.Complete && site.Progress <= 0 && site.Materials.All(m => m.Delivered <= 0))
             verbs.Add(("Cancel Construction", () => player.Say(new CancelSite(site.Id) { SiteRevision = site.SiteRevision, RootRevision = site.RootRevision, Tick = player.Session.CommandTick })));
         AddDoorVerbs(verbs, site);

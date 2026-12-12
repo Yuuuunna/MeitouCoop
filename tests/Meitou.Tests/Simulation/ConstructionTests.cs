@@ -174,6 +174,63 @@ public class ConstructionTests
         world.ApplyPausedInterfaceCommands(); Assert.Equal(StoreMk1, site.Record);
     }
 
+    /// <summary>
+    /// An invited builder may supply materials but cannot dismantle the site or continue after a kick.
+    /// </summary>
+    [Fact]
+    public void PartyConstructionKeepsOwnershipAndRevokesTheRunningOrder()
+    {
+        using var rig = new Rig();
+        var world = rig.World;
+        var a = world.Players.Register(new PlayerId(2));
+        var b = world.Players.Register(new PlayerId(3));
+        world.Players.SetMembership(a.Id, 2, FactionPermission.All);
+        world.Players.SetMembership(b.Id, 3, FactionPermission.All);
+        var site = AddSite(rig, Hut, 2);
+        var actor = rig.Add(1000, 2000, Unit, (Plank, 3), (Iron, 2));
+        var cold = world.Characters.Cold(actor.Slot)!;
+        cold.Faction = 3;
+        world.Players.AssignInitial(a.Id, rig.Add(1000, 2010, Unit));
+        world.Players.AssignInitial(b.Id, actor);
+        var owner = Connect(a.Id);
+        var worker = Connect(b.Id);
+        Send(a.Id, new PartyCommand(PartyAction.Invite, b.Id) { Tick = world.Tick });
+        Send(b.Id, new PartyCommand(PartyAction.Accept, a.Id) { Tick = world.Tick });
+        Send(a.Id, new PartyCommand(PartyAction.SetAsset, b.Id)
+        {
+            Tick = world.Tick,
+            Asset = new(site.Id, world.BuildingRevision(site), Party(owner).SupplyRevision, SiteRight.Build, true)
+        });
+        var access = Assert.Single(Party(worker).Assets);
+        Send(b.Id, Displayed(world, new DismantleOrder([actor], site.Id) { Tick = 0, AccessRevision = access.Revision }, site));
+        Assert.Null(cold.BuildSite);
+        Send(b.Id, Displayed(world, new BuildOrder([actor], site.Id) { Tick = 0, AccessRevision = access.Revision }, site));
+        world.RunTicks(90);
+        Assert.Equal(site.Id, cold.BuildSite);
+        Assert.Equal(2, site.Owner);
+        Send(a.Id, new PartyCommand(PartyAction.Kick, b.Id) { Tick = world.Tick });
+        float delivered = site.Deliverable;
+        world.RunTicks(100);
+        Assert.Equal(delivered, site.Deliverable);
+        Assert.Null(cold.BuildSite);
+        Assert.Empty(Party(worker).Assets);
+
+        PartyView Party(AuthorityConnection c) => world.Authority.CaptureView(c, new(), new(100))!.Snapshot.Party!;
+        AuthorityConnection Connect(PlayerId player)
+        {
+            var connection = world.Authority.Open(player);
+            Assert.True(world.Authority.BeginSynchronization(connection));
+            Assert.True(world.Authority.Activate(connection));
+            return connection;
+        }
+
+        void Send(PlayerId player, SimCommand command)
+        {
+            world.Commands.Enqueue(player, command);
+            world.RunTick();
+        }
+    }
+
     [Fact]
     public void BuilderStopsWithoutConsumingMoreMaterialsAfterPermissionLoss()
     {

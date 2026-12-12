@@ -19,7 +19,11 @@ public enum SiteRight
     Operate = 64,
     Research = 128,
     Queue = 256,
-    All = View | Deposit | Withdraw | Arrange | Settings | Haul | Operate | Research | Queue
+    Build = 512,
+    Repair = 1024,
+    Upgrade = 2048,
+    Demolish = 4096,
+    All = View | Deposit | Withdraw | Arrange | Settings | Haul | Operate | Research | Queue | Build | Repair | Upgrade | Demolish
 }
 
 /// <summary>
@@ -111,7 +115,7 @@ internal sealed class PartyAssets(World world)
         if (change.Revision != roster.Revision(from) || world.Buildings.Find(change.Site) is not { Owner: >= 0 } site) return;
         if (!world.MatchesBuildingRevision(site, change.SiteRevision) || !world.MayManage(command, site.Owner, FactionPermission.ManageAssets)) return;
         if (command.FactionGrantRevision == 0 || world.Players.Find(from)?.MembershipRevision(site.Owner) != command.FactionGrantRevision) return;
-        if (world.Machines.Find(site.Id) is not { } machine || !Supports(machine, change.Right)) return;
+        if (change.Enable && !Supports(site, change.Right)) return;
 
         if (!_incoming.TryGetValue(to, out var grants)) _incoming.Add(to, grants = []);
         var old = grants.GetValueOrDefault(site.Id);
@@ -133,14 +137,22 @@ internal sealed class PartyAssets(World world)
     /// <summary>
     /// The server derives the permitted switches from the actual registered device.
     /// </summary>
-    static bool Supports(Production.Machine machine, SiteRight right) => right switch
+    bool Supports(BuildSite site, SiteRight right)
     {
-        SiteRight.Settings or SiteRight.Arrange => machine.Data.IsStorage,
-        SiteRight.Queue => machine.Craft is not null,
-        SiteRight.Research => machine.Data.IsResearch,
-        SiteRight.Operate => !machine.Data.IsResearch && !machine.Data.IsStorage && machine.Data.Operable,
-        _ => true
-    };
+        if (site.WallParent is not null) return false;
+        if (right is SiteRight.Build or SiteRight.Repair) return true;
+        if (right is SiteRight.Upgrade or SiteRight.Demolish) return site.LevelPlacement is null;
+        if (world.Machines.Find(site.Id) is not { } machine) return false;
+
+        return right switch
+        {
+            SiteRight.Settings or SiteRight.Arrange => machine.Data.IsStorage,
+            SiteRight.Queue => machine.Craft is not null,
+            SiteRight.Research => machine.Data.IsResearch,
+            SiteRight.Operate => !machine.Data.IsResearch && !machine.Data.IsStorage && machine.Data.Operable,
+            _ => true
+        };
+    }
 
     /// <summary>
     /// Work follows the controlling account, never another member of its faction.

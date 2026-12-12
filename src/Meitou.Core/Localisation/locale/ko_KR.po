@@ -8033,3 +8033,21 @@ msgstr "장비 가동"
 
 msgid "Manage craft queue"
 msgstr "제작 대기열 관리"
+
+msgid "Select a building to share"
+msgstr "공유할 건물을 선택하세요"
+
+msgid "Construction work"
+msgstr "건설 참여"
+
+msgid "Repair building"
+msgstr "건물 수리"
+
+msgid "Upgrade building"
+msgstr "건물 개선"
+
+msgid "Allow demolition"
+msgstr "철거 허용"
+
+msgid "Allow {1} to dismantle {2}?"
+msgstr "{1}에게 {2} 철거를 허용할까요?"

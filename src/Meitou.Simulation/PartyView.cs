@@ -223,4 +223,14 @@ public sealed record PartyView(IReadOnlyList<PartyPlayerEntry> Players, IReadOnl
     /// Current session only, filtered to the two participants.
     /// </summary>
     public IReadOnlyList<SiteGrant> Assets { get; init; } = [];
+
+    /// <summary>
+    /// Factions whose sites the viewer can share. Other members' memberships are never listed.
+    /// </summary>
+    public IReadOnlyList<int> ManagedFactions { get; init; } = [];
+
+    /// <summary>
+    /// The local recipient's displayed permission for a specific site.
+    /// </summary>
+    public SiteGrant? Received(PlayerId viewer, string site) => Assets.FirstOrDefault(g => g.Recipient == viewer && g.Site == site);
 }

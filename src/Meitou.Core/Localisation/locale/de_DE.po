@@ -8036,3 +8036,21 @@ msgstr "Maschine bedienen"
 
 msgid "Manage craft queue"
 msgstr "Fertigungsaufträge verwalten"
+
+msgid "Select a building to share"
+msgstr "Gebäude zum Teilen auswählen"
+
+msgid "Construction work"
+msgstr "Mitbauen"
+
+msgid "Repair building"
+msgstr "Gebäude reparieren"
+
+msgid "Upgrade building"
+msgstr "Gebäude ausbauen"
+
+msgid "Allow demolition"
+msgstr "Abriss erlauben"
+
+msgid "Allow {1} to dismantle {2}?"
+msgstr "Darf {1} das Gebäude {2} abreißen?"

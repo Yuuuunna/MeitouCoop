@@ -385,6 +385,11 @@ Workers carry collected goods in their ordinary inventories. Revocation interrup
 that cargo. Delegated jobs bind the controller and grant revision and are omitted from saves alongside delegated
 orders. Machine candidates come from nearby cells, then use the usual range, item, priority and capacity rules.
 
+**Observed** (source): Build, Repair, Upgrade and Demolish are independent. A shared engineer job stays
+on its named building. A builder may use carried materials, its own loose supplies and explicitly authorized
+automatic sources. An upgrade uses the site owner's unlocks. Delegated demolition requires a worker and
+retains normal obstruction checks. Instant removal, cancellation, moving and public status remain manager-only.
+
 ## Authorized world views
 
 `AuthorityGateway.CaptureView` runs on the serialized world owner for a current Synchronizing/Active
