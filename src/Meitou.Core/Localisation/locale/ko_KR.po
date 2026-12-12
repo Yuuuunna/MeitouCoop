@@ -7932,6 +7932,33 @@ msgstr "캐릭터 선택 필요"
 msgid "Send selected"
 msgstr "선택한 캐릭터 보내기"
 
+msgid "Supplies"
+msgstr "보급품 공유"
+
+msgid "I share"
+msgstr "내가 공유하는 물품"
+
+msgid "Shared with me"
+msgstr "받는 물품"
+
+msgid "Food"
+msgstr "식량"
+
+msgid "Medical kits"
+msgstr "의료용품"
+
+msgid "Pack animals"
+msgstr "짐승 가방 포함"
+
+msgid "Storage"
+msgstr "창고 포함"
+
+msgid "Open storage"
+msgstr "창고 열기"
+
+msgid "Nearby use only. Sharing ends on disconnect."
+msgstr "근처에서만 사용할 수 있습니다. 접속이 끊기면 공유가 종료됩니다."
+
 msgid "Party members"
 msgstr "파티원"
 

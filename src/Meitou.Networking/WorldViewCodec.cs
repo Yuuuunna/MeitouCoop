@@ -561,6 +561,13 @@ public sealed partial class WorldViewCodec
             throw new InvalidDataException("Invalid party player references.");
 
         var members = party.Members.ToHashSet();
+        foreach (var entry in party.Players)
+        {
+            var supplies = entry.Giving | entry.Receiving;
+            if (supplies == PartySupply.None) continue;
+            if ((supplies & ~PartySupply.All) != 0 || !members.Contains(entry.Id) || party.SupplyRevision == 0)
+                throw new InvalidDataException("Invalid party supply permissions.");
+        }
         var entities = new HashSet<EntityId>();
         foreach (var marker in party.Markers) ValidatePartyMarker(marker, members, entities);
     }

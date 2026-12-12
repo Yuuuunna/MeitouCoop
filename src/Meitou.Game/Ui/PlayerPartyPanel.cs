@@ -41,6 +41,11 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     int _page;
 
     /// <summary>
+    /// Supply tab and direction. Received grants are read-only.
+    /// </summary>
+    bool _supplies, _receiving;
+
+    /// <summary>
     /// The recipient presenting these controls.
     /// </summary>
     PlayerId Self => player.Session.LocalPlayer;
@@ -128,18 +133,25 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     /// </summary>
     void AddDirectory(List<UiControl> controls, PartyView party, float top)
     {
-        var online = party.Players.Where(p => p.Online && p.Id != Self && !party.Members.Contains(p.Id)).ToArray();
-        int pages = Math.Max(1, (Math.Max(online.Length, party.Members.Count) + Rows - 1) / Rows);
-        _page = Math.Clamp(_page, 0, pages - 1);
         float scale = MathF.Min(player.UiScale, (player.Width - 16) / 720f);
         float left = player.Width - 8 * player.UiScale - 720 * scale;
 
         Add(controls, Box(left, top, scale, 0, 720, _rescue.Count > 0 ? 294 : 258), "", panel: true);
         if (_rescue.Count > 0) AddRescue(controls, left, top + 258 * scale, scale);
         float headerTop = top + 4 * scale;
+        Add(controls, Box(left, headerTop, scale, 626, 86), Loc.Tr("Close"), () => _open = false);
+        if (party.Members.Count == 0) _supplies = false;
+        if (_supplies)
+        {
+            AddSupplies(controls, party, left, top, scale);
+            return;
+        }
+
+        var online = party.Players.Where(p => p.Online && p.Id != Self && !party.Members.Contains(p.Id)).ToArray();
+        int pages = Math.Max(1, (Math.Max(online.Length, party.Members.Count) + Rows - 1) / Rows);
+        _page = Math.Clamp(_page, 0, pages - 1);
         Add(controls, Box(left, headerTop, scale, 12, 342), Loc.Tr("Party members"));
         Add(controls, Box(left, headerTop, scale, 368, 254), Loc.Tr("Online players"));
-        Add(controls, Box(left, headerTop, scale, 626, 86), Loc.Tr("Close"), () => _open = false);
 
         bool canInvite = CanSendInvites(party);
         for (int i = 0; i < Rows; i++)
@@ -151,6 +163,81 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         }
 
         float footerTop = top + 222 * scale;
+        if (party.Members.Count > 0) Add(controls, Box(left, footerTop, scale, 8, 200), Loc.Tr("Supplies"), () => SupplyTab(true));
+        AddPager(controls, pages, left, footerTop, scale);
+    }
+
+    /// <summary>
+    /// Opens the roster or supply grid at its first page.
+    /// </summary>
+    void SupplyTab(bool supplies)
+    {
+        _supplies = supplies;
+        _receiving = false;
+        _page = 0;
+    }
+
+    /// <summary>
+    /// Shows permission switches only for the local donor; the other direction is informational.
+    /// </summary>
+    void AddSupplies(List<UiControl> controls, PartyView party, float left, float top, float scale)
+    {
+        const int rows = Rows - 1;
+        var members = party.Members.Where(id => id != Self).ToArray();
+        int pages = (members.Length + rows - 1) / rows;
+        _page = Math.Clamp(_page, 0, pages - 1);
+        float header = top + 4 * scale;
+        Add(controls, Box(left, header, scale, 8, 180), Loc.Tr("Party members"), () => SupplyTab(false));
+        Add(controls, Box(left, header, scale, 192, 210), Loc.Tr("I share"), _receiving ? () => _receiving = false : null);
+        Add(controls, Box(left, header, scale, 406, 216), Loc.Tr("Shared with me"), _receiving ? null : () => _receiving = true);
+
+        float labels = top + 38 * scale;
+        Add(controls, Box(left, labels, scale, 8, 190), Loc.Tr("Supplies"));
+        Add(controls, Box(left, labels, scale, 200, 112), Loc.Tr("Food"));
+        Add(controls, Box(left, labels, scale, 314, 128), Loc.Tr("Medical kits"));
+        Add(controls, Box(left, labels, scale, 444, 128), Loc.Tr("Pack animals"));
+        Add(controls, Box(left, labels, scale, 574, 138), Loc.Tr("Storage"));
+        var production = player.Production;
+        var depot = production.Machine(production.ShownMachine ?? production.OwnMachine);
+        for (int i = 0; i < rows && _page * rows + i < members.Length; i++)
+        {
+            var entry = player.StealthView.PartyEntry(members[_page * rows + i]);
+            float y = labels + (i + 1) * 30 * scale;
+            Add(controls, Box(left, y, scale, 8, 190), entry.Name);
+            if (!entry.Online) continue;
+            AddSupply(controls, Box(left, y, scale, 200, 112), entry, party.SupplyRevision, PartySupply.Food);
+            AddSupply(controls, Box(left, y, scale, 314, 128), entry, party.SupplyRevision, PartySupply.Medicine);
+            AddSupply(controls, Box(left, y, scale, 444, 128), entry, party.SupplyRevision, PartySupply.PackAnimals);
+            AddSupply(controls, Box(left, y, scale, 574, 138), entry, party.SupplyRevision, PartySupply.Depot, depot);
+        }
+        float footer = top + 222 * scale;
+        Add(controls, Box(left, footer, scale, 8, 528), Loc.Tr("Nearby use only. Sharing ends on disconnect."));
+        AddPager(controls, pages, left + 267 * scale, footer, scale);
+    }
+
+    /// <summary>
+    /// Binds a new depot grant to the displayed, managed inventory. Revoking it never requires reopening that storage.
+    /// </summary>
+    void AddSupply(List<UiControl> controls, UiRect box, PartyPlayerEntry entry, ulong revision, PartySupply flag,
+        Simulation.Production.MachineSnapshot? depot = null)
+    {
+        bool on = ((_receiving ? entry.Receiving : entry.Giving) & flag) != 0;
+        bool bind = flag == PartySupply.Depot && !on && !_receiving;
+        if (bind && depot is not { IsStorageBuilding: true, SiteRevision: > 0, ControlRevision: > 0, StorageRevision: > 0 })
+        {
+            Add(controls, box, Loc.Tr("Open storage"));
+            return;
+        }
+
+        void Change() => Send(PartyAction.SetSupply, entry.Id, new(flag, !on, revision, bind ? depot!.Site : null, bind ? depot!.SiteRevision : 0));
+        Add(controls, box, on ? Loc.Tr("On") : Loc.Tr("Off"), _receiving ? null : Change, colour: on ? new(.56f, .92f, .67f, 1) : null);
+    }
+
+    /// <summary>
+    /// Page controls shared by the party directory and the supply grid.
+    /// </summary>
+    void AddPager(List<UiControl> controls, int pages, float left, float footerTop, float scale)
+    {
         if (_page > 0) Add(controls, Box(left, footerTop, scale, 275, 44), "‹", () => _page--);
         if (_page + 1 < pages) Add(controls, Box(left, footerTop, scale, 401, 44), "›", () => _page++);
         if (pages > 1) Add(controls, Box(left, footerTop, scale, 319, 82), Loc.Tr("{1,num}/{2,num}", _page + 1, pages));
@@ -238,5 +325,6 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     /// <summary>
     /// Sends the selected operation through the remote authority.
     /// </summary>
-    void Send(PartyAction action, PlayerId target = default) => player.Say(new PartyCommand(action, target) { Tick = player.Session.CommandTick });
+    void Send(PartyAction action, PlayerId target = default, PartySupplyChange? supply = null) =>
+        player.Say(new PartyCommand(action, target) { Tick = player.Session.CommandTick, Supply = supply });
 }

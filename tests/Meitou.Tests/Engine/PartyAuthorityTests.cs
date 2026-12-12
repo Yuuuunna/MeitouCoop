@@ -473,6 +473,111 @@ public sealed class PartyAuthorityTests
     }
 
     /// <summary>
+    /// Only the two participants see a grant, and an old request cannot resurrect it after rejoining.
+    /// </summary>
+    [Fact]
+    public async Task SupplyGrantsAreDirectionalPrivateAndBoundToTheSession()
+    {
+        using var s = new Scene();
+        var (a, b, c) = (s.Players[0], s.Players[1], s.Players[2]);
+        await s.Join(a, b);
+        await s.Join(a, c);
+        var change = new PartySupplyChange(PartySupply.Food, true, s.Party(a).SupplyRevision);
+        await s.Share(a, b, change);
+        var codec = new WorldViewCodec(s.Data.Db);
+        var receiving = codec.Decode(codec.Encode(s.View(b))).Snapshot.Party!.Players.Single(p => p.Id == a.Player);
+        Assert.Equal(PartySupply.Food, receiving.Receiving);
+        Assert.Equal(PartySupply.None, receiving.Giving);
+        Assert.Equal(PartySupply.Food, s.Party(a).Players.Single(p => p.Id == b.Player).Giving);
+        Assert.All(s.Party(c).Players, p => Assert.Equal(PartySupply.None, p.Giving | p.Receiving));
+
+        var stale = change with { Revision = s.Party(a).SupplyRevision };
+        await s.Send(a, PartyAction.Kick, b);
+        await s.Join(a, b);
+        await s.Share(a, b, stale);
+        Assert.Equal(PartySupply.None, s.Party(b).Players.Single(p => p.Id == a.Player).Receiving);
+        await s.Share(a, b, change with { Revision = s.Party(a).SupplyRevision });
+        Assert.Equal(PartySupply.Food, s.Party(b).Players.Single(p => p.Id == a.Player).Receiving);
+        s.World.ReleasePlayerConnection(a);
+        Assert.Equal(PartySupply.None, s.Party(b).Players.Single(p => p.Id == a.Player).Receiving);
+    }
+
+    /// <summary>
+    /// Cross-faction feeding consumes only an authorized nearby pack and respects the consumer's food setting.
+    /// </summary>
+    [Fact]
+    public async Task PartyFoodRequiresAPackInReachAndSharingEnabled()
+    {
+        using var s = new Scene(2);
+        var (a, b) = (s.Players[0], s.Players[1]);
+        await s.Join(a, b);
+        var food = new ItemInstance { Record = "food", ItemFunction = FeedSystem.FoodFunction, Charges = 150, MaxCharges = 150 };
+        PutInPack(s.World.Characters.Cold(s.Roles[0].Slot)!, food);
+        var hungry = s.World.Characters.Cold(s.Roles[1].Slot)!;
+        hungry.Inventory = new Inventory();
+        hungry.Medical!.Hunger = 2;
+        var feeding = new FeedSystem(new ItemFactory(s.Data.Db, BodyFixtures.BaseGame), new FeedSettings { CheckEveryTicks = 1 });
+        s.World.RunTicks(2);
+        feeding.SlowWorld(s.World);
+        Assert.Equal(150, food.Charges);
+        await s.Share(a, b, new(PartySupply.Food, true, s.Party(a).SupplyRevision));
+        s.World.Players.Find(b.Player)!.State.SquadAi &= ~SquadAi.Share;
+        feeding.SlowWorld(s.World);
+        Assert.Equal(150, food.Charges);
+        s.World.Players.Find(b.Player)!.State.SquadAi |= SquadAi.Share;
+        s.World.Characters.Place(s.Roles[0].Slot, new(1000, 300, 1), 0);
+        feeding.SlowWorld(s.World);
+        Assert.Equal(150, food.Charges);
+        s.World.Characters.Place(s.Roles[0].Slot, new(1, 300, 1), 0);
+        s.World.RunTicks(2);
+        feeding.SlowWorld(s.World);
+        Assert.Equal(100, food.Charges);
+        Assert.Equal(.5f, hungry.Medical.Fed);
+        Assert.Empty(hungry.Inventory.Items);
+    }
+
+    /// <summary>
+    /// The patient can lend a kit without transferring it; withdrawing consent stops further drain by an already running order.
+    /// </summary>
+    [Fact]
+    public async Task BorrowedKitIsRecheckedWhileTreating()
+    {
+        using var s = RescueScene(out var kit, out var wound);
+        var (a, b) = (s.Players[0], s.Players[1]);
+        var (medic, patient) = (s.Roles[0], s.Roles[1]);
+        var helper = s.World.Characters.Cold(medic.Slot)!;
+        helper.Inventory!.Items.Remove(kit);
+        var bag = PutInPack(s.World.Characters.Cold(patient.Slot)!, kit);
+        await s.Join(a, b);
+        s.World.RunTicks(2);
+        await s.Share(b, a, new(PartySupply.Medicine, true, s.Party(b).SupplyRevision));
+        float initial = kit.Charges;
+        Assert.Equal(AuthorityStatus.Evaluated, await s.Order(a, medic, new TreatOrder([medic], patient) { Tick = s.World.Tick }));
+        s.World.RunTicks(60);
+        Assert.True(wound.Bandage > 0);
+        Assert.True(kit.Charges < initial);
+        Assert.Same(kit, Assert.Single(bag.Items));
+        Assert.Empty(helper.Inventory.Items);
+        Assert.Null(helper.TreatKit);
+        await s.Share(b, a, new(PartySupply.Medicine, false, s.Party(b).SupplyRevision));
+        float remaining = kit.Charges;
+        s.World.RunTicks(60);
+        Assert.Equal(remaining, kit.Charges);
+    }
+
+    /// <summary>
+    /// Supplies are drawn from the worn bag, never from equipment or the donor's main grid.
+    /// </summary>
+    static Inventory PutInPack(CharacterCold donor, ItemInstance item)
+    {
+        var bag = new Inventory();
+        bag.Items.Add(item);
+        donor.Inventory = new Inventory();
+        donor.Inventory.Items.Add(new ItemInstance { Record = "bag", Section = "backpack_attach", Contents = bag });
+        return bag;
+    }
+
+    /// <summary>
     /// A valid marker owner and position cannot conceal an undefined emergency code.
     /// </summary>
     [Fact]
@@ -634,9 +739,25 @@ public sealed class PartyAuthorityTests
         /// <summary>
         /// Submits a party command with a character-free and faction-free authority context.
         /// </summary>
-        public async Task Send(AuthorityConnection connection, PartyAction action, AuthorityConnection? target = null)
+        public Task Send(AuthorityConnection connection, PartyAction action, AuthorityConnection? target = null) =>
+            Submit(connection, new PartyCommand(action, target?.Player ?? default) { Tick = World.Tick });
+
+        /// <summary>
+        /// Uses the network payload rather than changing the permission table directly.
+        /// </summary>
+        public Task Share(AuthorityConnection donor, AuthorityConnection recipient, PartySupplyChange change)
         {
-            var sent = World.Authority.Submit(connection, ++_request, new PartyCommand(action, target?.Player ?? default) { Tick = World.Tick }, new([]));
+            var command = new PartyCommand(PartyAction.SetSupply, recipient.Player) { Tick = World.Tick, Supply = change };
+            var wire = CommandProtocol.Encode(Guid.NewGuid(), _request + 1, command, new([], -1, 0));
+            return Submit(donor, Assert.IsType<PartyCommand>(CommandProtocol.Decode(wire).Command));
+        }
+
+        /// <summary>
+        /// Routes the party operation through the authenticated gateway.
+        /// </summary>
+        async Task Submit(AuthorityConnection connection, PartyCommand command)
+        {
+            var sent = World.Authority.Submit(connection, ++_request, command, new([]));
             World.Authority.ProcessPending();
             Assert.Equal(AuthorityStatus.Evaluated, (await sent).Status);
         }

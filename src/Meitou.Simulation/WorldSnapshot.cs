@@ -820,7 +820,7 @@ public sealed record CharacterSnapshot
     /// </summary>
     public bool HasMedkit { get; internal set; }
     /// <summary>
-    /// A selected character holding its own splint kit (<see cref="FirstAid.FirstAidSystem.SplintKitAtHand"/>).
+    /// A selected character with access to a splint kit (<see cref="FirstAid.FirstAidSystem.SplintKitAtHand"/>).
     /// </summary>
     public bool HasSplintKit { get; internal set; }
     /// <summary>

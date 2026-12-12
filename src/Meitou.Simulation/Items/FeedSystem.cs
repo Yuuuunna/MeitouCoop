@@ -136,7 +136,15 @@ public sealed class FeedSystem(ItemFactory items, FeedSettings? settings = null)
         if (food is null && own.Backpack?.Contents is { } bag && Best(bag.Items, race, animal) is { } packed)
             (from, food) = (bag, packed);
         if (food is null && playerSide && med.Hunger < ShareBelow && (options & SquadAi.Share) != 0)
+        {
             (from, food) = FromMates(world, i, cold, race, animal);
+            if (food is null && world.Parties.Supplies.Find(i, FoodFunction) is { } shared)
+            {
+                Eat(world, i, med, shared.Owner, shared.Item);
+                world.Parties.Supplies.Consumed(cold, shared.Owner);
+                return;
+            }
+        }
         if (food is null || from is null) return;
         Eat(world, i, med, from, food);
     }
@@ -417,7 +425,7 @@ public sealed class FeedSystem(ItemFactory items, FeedSettings? settings = null)
     /// <summary>
     /// The bite of <c>FUN_140748d70</c>: raw food the race eats first, then food.
     /// </summary>
-    static ItemInstance? Best(List<ItemInstance> items, RaceData race, bool animal, bool ownerDead = false) =>
+    internal static ItemInstance? Best(List<ItemInstance> items, RaceData race, bool animal, bool ownerDead = false) =>
         Best(items, RawFoodFunction, animal ? null : race, ownerDead) ?? Best(items, FoodFunction, specialFor: null, ownerDead);
 
     /// <summary>

@@ -7935,6 +7935,33 @@ msgstr "Figuren wählen"
 msgid "Send selected"
 msgstr "Auswahl schicken"
 
+msgid "Supplies"
+msgstr "Vorräte"
+
+msgid "I share"
+msgstr "Ich teile"
+
+msgid "Shared with me"
+msgstr "Mit mir geteilt"
+
+msgid "Food"
+msgstr "Nahrung"
+
+msgid "Medical kits"
+msgstr "Medizin"
+
+msgid "Pack animals"
+msgstr "Lasttiere"
+
+msgid "Storage"
+msgstr "Lager"
+
+msgid "Open storage"
+msgstr "Lager öffnen"
+
+msgid "Nearby use only. Sharing ends on disconnect."
+msgstr "Nur in der Nähe nutzbar. Freigaben enden bei Verbindungsabbruch."
+
 msgid "Party members"
 msgstr "Gruppenmitglieder"
 

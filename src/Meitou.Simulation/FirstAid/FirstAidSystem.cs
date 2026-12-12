@@ -229,7 +229,7 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
     }
 
     /// <summary>
-    /// First aid 25 and Splint 249 need the patient alive (else the order leaves the queue) and an able medic with a kit of its own (a medkit or a
+    /// First aid 25 and Splint 249 need the patient alive (else the order leaves the queue) and an able medic with an available kit (a medkit or a
     /// robot kit; a splint kit) with a working arm (<see cref="HasWorkingArm"/>), Rest an able character; the Medic
     /// button's look anyone's (the button's 58 / 57 is a plain order in the queue: <c>FUN_1405d20d0</c> tests the faction only on its permanent path;
     /// the finder decides).
@@ -251,13 +251,12 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
             return OrderCheck.Blocked();
         if (order.Row == TaskType.SplintOrder)
         {
-            // the medic's own kit only (the original's kit search)
-            return OwnKit(cold, ItemInfo.SplintKitFunction) is null ? OrderCheck.Blocked("I don't have a splint kit.") : OrderCheck.Run;
+            return AvailableKit(world, cold, ItemInfo.SplintKitFunction) is null ? OrderCheck.Blocked("I don't have a splint kit.") : OrderCheck.Run;
         }
         if (order.Row == TaskType.FirstAidRobot)
-            return OwnKit(cold, ItemInfo.RobotKitFunction) is null ? OrderCheck.Blocked("I don't have a medkit.") : OrderCheck.Run;
+            return AvailableKit(world, cold, ItemInfo.RobotKitFunction) is null ? OrderCheck.Blocked("I don't have a medkit.") : OrderCheck.Run;
 
-        return OwnKit(cold, ItemInfo.FirstAidKitFunction) is null
+        return AvailableKit(world, cold, ItemInfo.FirstAidKitFunction) is null
             ? OrderCheck.Blocked("I don't have a medkit.")   // refused before the medic moves
             : OrderCheck.Run;
     }
@@ -503,7 +502,7 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
         var cold = table.Cold(medic)!;
         if (robot && cold.Medical is { Incapacitated: true }) return 0;
 
-        bool kit = HoldsKit(cold, FunctionOf(robot));
+        bool kit = CanSupply(world, cold, FunctionOf(robot));
         return Need(world, medic, p, organicKit: !robot && kit, robotKit: robot && kit);
     }
 
@@ -520,7 +519,7 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
 
         var cold = table.Cold(medic)!;
         if (cold.Medical is not { Incapacitated: false } own || other.InCombat || cold.Stats is not { } stats) return 0;
-        if (SplintKit(cold) is not { } kit) return 0;
+        if ((SplintKit(cold) ?? world.Parties.Supplies.Find(medic, ItemInfo.SplintKitFunction)?.Item) is not { } kit) return 0;
 
         float skill = MathF.Min(stats[StatsEnumerated.Medic] * own.StatMultiplier(StatsEnumerated.Medic), Items.Info(kit.Record)?.Quality ?? 0);
         if (!med.NeedsSplint(race, skill)) return 0;
@@ -806,7 +805,8 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
         // FUN_1403563a0: a search that finds no first aid kit goes on to the robot phase, #884). Treatment runs until the last bit is bandaged (the
         // start threshold is MedicalState.FirstAidThreshold).
         bool organic = RoomLeft(body, race, false) > Done;
-        bool robot = !organic || KitOf(medicCold, FunctionOf(false)) is null;
+        var organicKit = organic ? KitOf(world, medicCold, FunctionOf(false)) : null;
+        bool robot = organicKit is null;
         if (robot && RoomLeft(body, race, true) <= Done)
         {
             if (!organic) Finish(world, m, p, medicCold, patientCold);   // organic parts left without a first aid kit end silently
@@ -815,9 +815,9 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
             return;
         }
 
-        if (KitOf(medicCold, FunctionOf(robot)) is not { } kit)
+        if ((organicKit ?? KitOf(world, medicCold, FunctionOf(true))) is not { } kit)
         {
-            End(world, m);   // no kit of the right kind of its own
+            End(world, m);   // no accessible kit of the right kind
             return;
         }
 
@@ -876,7 +876,7 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
     void CloseWound(World world, int m, int p, CharacterCold medicCold, CharacterStats stats, RaceData medicRace, MedicalState body, RaceData race,
         float dt, bool kitless)
     {
-        var woundKit = kitless ? null : KitOf(medicCold, FunctionOf(race.IsRobot));
+        var woundKit = kitless ? null : KitOf(world, medicCold, FunctionOf(race.IsRobot));
         if (woundKit is null && !kitless)
         {
             End(world, m);
@@ -945,7 +945,7 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
             RaceData race)
     {
         var table = world.Characters;
-        if (OwnKit(medicCold, ItemInfo.SplintKitFunction) is not { } kit)
+        if (AvailableKit(world, medicCold, ItemInfo.SplintKitFunction) is not { } kit)
         {
             End(world, m);   // the rig task's kit search finds none: no event (FUN_14034ef20)
             return;
@@ -989,6 +989,8 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
             if (more) kit.Item.Charges = kit.Item.MaxCharges;
         }
 
+        var medic = world.Characters.Cold(m)!;
+        if (medic.Inventory != kit.Owner) world.Parties.Supplies.Consumed(medic, kit.Owner);
         ItemUseObservers.Report(world, ItemUseKind.FirstAid, kit.Item.Record, world.Characters.IdOf(m), null, spent, finished);
     }
 
@@ -1047,7 +1049,7 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
     /// The item of the function with charges above zero and the fewest of them, the first of equals (<c>FUN_140746480</c>, <b>Verified</b>: the
     /// search starts at 99999, so an item with 99999 charges or more never qualifies). Null when none.
     /// </summary>
-    static ItemInstance? Fewest(IEnumerable<ItemInstance>? items, int function)
+    internal static ItemInstance? Fewest(IEnumerable<ItemInstance>? items, int function)
     {
         if (items is null) return null;
         ItemInstance? best = null;
@@ -1063,29 +1065,28 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
     }
 
     /// <summary>
-    /// Whether First Aid (25) or Repairs (60) would find a kit for the character now: a first aid or robot kit of its own (<see cref="OwnKit"/>),
-    /// as <see cref="IOrderOwner.CanRun"/> asks before the medic moves. For the context menu's unavailable rows.
+    /// The same kit availability as the First Aid and Repairs orders, for the context menu.
     /// </summary>
-    internal static bool MedkitAtHand(CharacterCold cold) =>
-        OwnKit(cold, ItemInfo.FirstAidKitFunction) is not null || OwnKit(cold, ItemInfo.RobotKitFunction) is not null;
+    internal static bool MedkitAtHand(World world, CharacterCold cold) =>
+        AvailableKit(world, cold, ItemInfo.FirstAidKitFunction) is not null || AvailableKit(world, cold, ItemInfo.RobotKitFunction) is not null;
 
     /// <summary>
-    /// Whether Splint Injuries (249) would find the character's own splint kit now (<see cref="OwnKit"/>). For the context menu's unavailable rows.
+    /// The same kit availability as the Splint Injuries order, for the context menu.
     /// </summary>
-    internal static bool SplintKitAtHand(CharacterCold cold) => OwnKit(cold, ItemInfo.SplintKitFunction) is not null;
+    internal static bool SplintKitAtHand(World world, CharacterCold cold) => AvailableKit(world, cold, ItemInfo.SplintKitFunction) is not null;
 
     /// <summary>
     /// The kit a running treatment uses (<c>FUN_14033c7e0</c>, <b>Verified</b>): the one it took last time, until it is used up (no charges left) or
     /// no longer of the wanted function; only then <see cref="OwnKit"/> searches the medic's own inventory again (the original also drops a kit no
-    /// longer held; a kit lost another way is found again at once). Null: none, and the treatment ends; a squad mate's kit, the patient's too, is
-    /// never used (#1407).
+    /// longer held; a kit lost another way is found again at once). Only explicit party sharing can supply a non-personal kit.
     /// </summary>
-    static (ItemInstance Item, Inventory Owner)? KitOf(CharacterCold cold, int function)
+    static (ItemInstance Item, Inventory Owner)? KitOf(World world, CharacterCold cold, int function)
     {
         if (cold.TreatKit is { } kept && kept.Item.ItemFunction == function && kept.Item.Charges > 0 && kept.Owner.All().Contains(kept.Item) && ReferenceEquals(cold.Inventory, kept.Owner))
             return kept;
 
-        return cold.TreatKit = OwnKit(cold, function);
+        cold.TreatKit = OwnKit(cold, function);
+        return cold.TreatKit ?? world.Parties.Supplies.Find(cold.Id.Slot, function);
     }
 
     #endregion
@@ -1343,8 +1344,8 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
         if (t == pick) return true;
         if (cold.TreatSplint) return SplintOrderDesire(world, slot, cold.TreatTarget) > 0;
 
-        bool organic = HoldsKit(cold, ItemInfo.FirstAidKitFunction);
-        bool robot = HoldsKit(cold, ItemInfo.RobotKitFunction);
+        bool organic = CanSupply(world, cold, ItemInfo.FirstAidKitFunction);
+        bool robot = CanSupply(world, cold, ItemInfo.RobotKitFunction);
         return Need(world, slot, t, organic, robot) > 0;
     }
 

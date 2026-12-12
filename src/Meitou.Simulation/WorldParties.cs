@@ -24,6 +24,11 @@ public sealed class WorldParties(World world)
     public const float TagRangeSquared = 1.2e8f;
 
     /// <summary>
+    /// Revocable, connection-scoped supply permissions, separate from durable party membership.
+    /// </summary>
+    internal PartySupplies Supplies { get; } = new(world);
+
+    /// <summary>
     /// Rosters keyed by their lowest player ID, with the leader first in each roster.
     /// </summary>
     readonly SortedDictionary<ulong, PlayerId[]> _parties = [];
@@ -130,6 +135,7 @@ public sealed class WorldParties(World world)
     {
         _offers.Remove(id);
         CancelIncoming(id);
+        Supplies.Revoke(id, Members(id));
     }
 
     /// <summary>
@@ -140,7 +146,7 @@ public sealed class WorldParties(World world)
         if (!world.Players.RequiresExplicitControl) return;
 
         foreach (var command in due)
-            if (command is PartyCommand { Issuer: { } actor } party && world.Authority.IsActive(actor)) Apply(actor, party);
+            if (command is PartyCommand { Issuer: { } actor } party && party.ValidAction() && world.Authority.IsActive(actor)) Apply(actor, party);
     }
 
     /// <summary>
@@ -167,8 +173,15 @@ public sealed class WorldParties(World world)
             if (world.Players.ControlOf(id) is { } grant) directory.Add(grant.Player);
 
         var entries = directory.OrderBy(id => id.Value)
-            .Select(id => new PartyPlayerEntry(id, world.Players.DescribeName(id), world.Players.FactionLabel(id), _online.Contains(id))).ToArray();
-        return new(entries, Array.AsReadOnly(members), incoming, outgoing, Markers(world, recipient, members, visible));
+            .Select(id => new PartyPlayerEntry(id, world.Players.DescribeName(id), world.Players.FactionLabel(id), _online.Contains(id))
+            {
+                Giving = Supplies.Permissions(recipient, id),
+                Receiving = Supplies.Permissions(id, recipient)
+            }).ToArray();
+        return new(entries, Array.AsReadOnly(members), incoming, outgoing, Markers(world, recipient, members, visible))
+        {
+            SupplyRevision = Supplies.Revision(recipient)
+        };
     }
 
     /// <summary>
@@ -214,7 +227,11 @@ public sealed class WorldParties(World world)
                 Disconnect(actor);
                 Replace(members, [.. members.Where(id => id != actor)]);
                 break;
+            case PartyAction.SetSupply when members.Length > 1 && SamePartyTarget(actor, target) && world.Authority.IsActive(target):
+                Supplies.Change(actor, target, command.Supply!);
+                break;
             case PartyAction.Kick when leader && SamePartyTarget(actor, target):
+                Supplies.Revoke(target, members);
                 Replace(members, [.. members.Where(id => id != target)]);
                 break;
             case PartyAction.Promote when leader && SamePartyTarget(actor, target):
@@ -259,6 +276,7 @@ public sealed class WorldParties(World world)
     {
         if (previous.Length > 0) _parties.Remove(_byPlayer[previous[0]]);
         foreach (var member in previous) _byPlayer.Remove(member);
+        Supplies.ForgetRoster(previous);
         if (next.Length >= 2)
         {
             Add(next);
@@ -278,6 +296,7 @@ public sealed class WorldParties(World world)
         ulong key = members.Min(id => id.Value);
         _parties.Add(key, members);
         foreach (var member in members) _byPlayer.Add(member, key);
+        Supplies.RefreshRoster(members);
     }
 
     /// <summary>

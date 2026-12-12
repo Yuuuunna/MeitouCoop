@@ -382,7 +382,7 @@ public sealed partial class FirstAidSystem
         var cold = table.Cold(i)!;
         if (!MayLook(world, cold, ordered)) return (-1, 0);
 
-        bool organic = HoldsKit(cold, ItemInfo.FirstAidKitFunction), robotic = HoldsKit(cold, ItemInfo.RobotKitFunction);
+        bool organic = CanSupply(world, cold, ItemInfo.FirstAidKitFunction), robotic = CanSupply(world, cold, ItemInfo.RobotKitFunction);
         if (cold.Medical!.PlayingDead) return Itself(world, i, cold, robotics, organic, robotic);
 
         var options = world.SquadOptions(cold);
@@ -861,7 +861,7 @@ public sealed partial class FirstAidSystem
         // no combat test: the original's finder has none (FUN_14099e240)
         if (cold.Medical is not { Incapacitated: false } own || cold.Race is not { } ownRace || cold.Stats is not { } stats || !HasWorkingArm(cold))
             return (-1, 0);
-        if (OwnKit(cold, ItemInfo.SplintKitFunction) is not { } kit) return (-1, 0);   // the medic's own kit, as the order and the splint use
+        if (AvailableKit(world, cold, ItemInfo.SplintKitFunction) is not { } kit) return (-1, 0);
 
         // No fight test in the original finder (FUN_14099e240) and the job keeps a positive desire (FUN_140998410): a player's splint job runs during
         // a fight, as the Medic job does.
@@ -923,7 +923,7 @@ public sealed partial class FirstAidSystem
     internal static bool TreatBeforeLift(World world, int carrier, int patient)
     {
         var table = world.Characters;
-        if (table.Cold(carrier) is not { Medical: { } arms } cold || !HoldsKit(cold, ItemInfo.FirstAidKitFunction)
+        if (table.Cold(carrier) is not { Medical: { } arms } cold || !CanSupply(world, cold, ItemInfo.FirstAidKitFunction)
                 || !(arms.ArmWorks(left: true) || arms.ArmWorks(left: false)))
             return false;
 

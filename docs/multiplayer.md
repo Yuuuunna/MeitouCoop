@@ -185,7 +185,7 @@ roster and save records.
 
 Automatic healing/help/rescue, food consumption/storage searches and turret shoot-first use the role's
 controller settings. Offline controllers retain settings; unassigned roles use defaults. Cross-controller
-food sharing requires both players' sharing option and the same faction/squad. Transfers change which
+squad food sharing requires both players' sharing option and the same faction/squad. Party supplies are a separate opt-in below. Transfers change which
 controller supplies options. Personal AI-option commands accept only defined individual flags.
 
 **Observed** (`AiSystem.PlayerOwnGoals`, `PlayerFactionWeigh`; source): runtime player factions read their `AI Goals`, including
@@ -355,6 +355,17 @@ Approach and attachment recheck eligibility. Party friendship overrides faction 
 
 **Observed** (`CombatSystem`, `CombatEngageFilters`, `ShootAt`, `CarrySystem`): party roles are excluded from deliberate combat targeting, including
 queued orders and target reviews after joining. Party membership does not suppress incidental hits or merge diplomatic relations.
+
+### Party supplies
+
+**Observed** (`PartySupplies`, `WorldParties`, `PlayerPartyPanel`): only the donor can enable food and medical use for a specific online teammate.
+The recipient sees the reverse direction read-only. Grants are off by default, expire on either account's departure or disconnect, and are not saved.
+Changes bind the donor's current revision. Only the two accounts see the flags; no new inventory or location is published.
+
+**Observed** (`FeedSystem`, `FirstAidSystem`, `PartySupplies.Search`): personal and normal squad food precede shared food. Worn packs require Share Food
+on both roles; animal packs also require Pack animals. Medical use covers bandages, repairs and splinting. Personal kits win; borrowed kits are not cached.
+A manager can include one displayed storage building per recipient. Consumption rechecks control, proximity, floor, obstruction, site and membership
+revisions, machine access and storage filters. No transfer, storage management or general looting permission follows from these grants.
 
 ## Authorized world views
 
@@ -736,7 +747,7 @@ retain their own captured source authorization. Internal trade uses the verified
 session; the UI closes that window when its opener leaves the selection.
 
 Loot inventories publish only while the recipient's original actor grant/session remains valid. Medical,
-carrying and facility work rechecks authority during execution; sharing medicine requires the same controller.
+carrying and facility work rechecks authority during execution; borrowed kits require the explicit party supply grant above.
 Beds charge the acting faction with spending permission. Mixed-faction bed, lock and caging commands bind each acting faction's
 membership revision; queued orders retain their actor's revision. Fixture/group revisions reject replaced/reowned facilities.
 Closing the map acknowledges only the recipient's recent town and camp discoveries. Disconnect retains role grants and attached

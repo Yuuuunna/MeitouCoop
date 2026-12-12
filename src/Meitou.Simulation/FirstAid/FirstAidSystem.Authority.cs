@@ -46,11 +46,15 @@ public sealed partial class FirstAidSystem
     static float Gap(in CharacterHot a, in CharacterHot b) =>
         System.Numerics.Vector2.Distance(new(a.Position.X, a.Position.Z), new(b.Position.X, b.Position.Z));
 
-    static bool MayShareKit(World world, int medic, CharacterId donor)
-    {
-        if (!world.Players.RequiresExplicitControl) return true;
-        var control = world.Players.ControlOf(world.Characters.IdOf(medic));
-        var other = world.Players.ControlOf(donor);
-        return control is { } owner && other is { } source && owner.Player == source.Player;
-    }
+    /// <summary>
+    /// Local kits win. Borrowed kits are looked up anew for every use, never held across permission or range changes.
+    /// </summary>
+    static (Items.ItemInstance Item, Items.Inventory Owner)? AvailableKit(World world, CharacterCold medic, int function) =>
+        OwnKit(medic, function) ?? world.Parties.Supplies.Find(medic.Id.Slot, function);
+
+    /// <summary>
+    /// Keep the native possession test for personal inventory; shared kits must actually have charges.
+    /// </summary>
+    static bool CanSupply(World world, CharacterCold medic, int function) =>
+        HoldsKit(medic, function) || world.Parties.Supplies.Find(medic.Id.Slot, function) is not null;
 }

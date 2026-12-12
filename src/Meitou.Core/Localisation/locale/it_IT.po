@@ -7935,6 +7935,33 @@ msgstr "Scegli chi inviare"
 msgid "Send selected"
 msgstr "Invia selezione"
 
+msgid "Supplies"
+msgstr "Scorte"
+
+msgid "I share"
+msgstr "Cosa condivido"
+
+msgid "Shared with me"
+msgstr "Condiviso con me"
+
+msgid "Food"
+msgstr "Cibo"
+
+msgid "Medical kits"
+msgstr "Kit medici"
+
+msgid "Pack animals"
+msgstr "Bestie da soma"
+
+msgid "Storage"
+msgstr "Deposito"
+
+msgid "Open storage"
+msgstr "Apri deposito"
+
+msgid "Nearby use only. Sharing ends on disconnect."
+msgstr "Solo per uso nelle vicinanze. La condivisione termina alla disconnessione."
+
 msgid "Party members"
 msgstr "Membri del gruppo"
 

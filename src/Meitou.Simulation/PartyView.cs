@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 namespace Meitou.Simulation;
 
@@ -31,12 +32,76 @@ public enum PartyAction
     /// Transfers leadership to another member.
     /// </summary>
     Promote,
+    /// <summary>
+    /// Changes one outgoing supply permission on the current party roster.
+    /// </summary>
+    SetSupply,
 }
 
 /// <summary>
 /// A party request attributed by the authority gateway.
 /// </summary>
-public sealed record PartyCommand(PartyAction Action, PlayerId Target = default) : SimCommand;
+public sealed record PartyCommand(PartyAction Action, PlayerId Target = default) : SimCommand
+{
+    /// <summary>
+    /// Only present for a supply change; the authority derives the donor from the connection.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PartySupplyChange? Supply { get; init; }
+
+    /// <summary>
+    /// Validates the operation and the shape of its optional payload.
+    /// </summary>
+    public bool ValidAction() => Action == PartyAction.SetSupply ? Supply?.Valid() == true : Enum.IsDefined(Action) && Supply is null;
+}
+
+/// <summary>
+/// Food and medical supplies are consumables; animals and storage extend the allowed sources, not the types.
+/// </summary>
+[Flags]
+public enum PartySupply : byte
+{
+    /// <summary>
+    /// No access.
+    /// </summary>
+    None = 0,
+    /// <summary>
+    /// Consume food.
+    /// </summary>
+    Food = 1,
+    /// <summary>
+    /// Spend treatment, repair and splint kit charges.
+    /// </summary>
+    Medicine = 2,
+    /// <summary>
+    /// Include worn animal packs.
+    /// </summary>
+    PackAnimals = 4,
+    /// <summary>
+    /// Include one explicitly selected storage building.
+    /// </summary>
+    Depot = 8,
+    /// <summary>
+    /// All supported flags for view validation.
+    /// </summary>
+    All = Food | Medicine | PackAnimals | Depot,
+}
+
+/// <summary>
+/// A single explicit change based on the displayed donor revision. Opening a depot also binds the displayed site.
+/// </summary>
+public sealed record PartySupplyChange(PartySupply Kind, bool Enable, ulong Revision, string? Site = null, ulong SiteRevision = 0)
+{
+    /// <summary>
+    /// Rejects combined or unknown operations and unrelated site fields.
+    /// </summary>
+    public bool Valid()
+    {
+        if (Revision == 0 || Kind is not (PartySupply.Food or PartySupply.Medicine or PartySupply.PackAnimals or PartySupply.Depot)) return false;
+        if (Kind == PartySupply.Depot && Enable) return Site is { Length: > 0 and <= 4096 } && SiteRevision != 0;
+        return Site is null && SiteRevision == 0;
+    }
+}
 
 /// <summary>
 /// The leader followed by members in succession order.
@@ -82,7 +147,20 @@ public sealed record PartyState(int Version, SavedParty[] Parties)
 /// <summary>
 /// Public account and faction labels with current connection availability.
 /// </summary>
-public readonly record struct PartyPlayerEntry(PlayerId Id, string Name, string Faction, bool Online);
+public readonly record struct PartyPlayerEntry(PlayerId Id, string Name, string Faction, bool Online)
+{
+    /// <summary>
+    /// Supplies the viewer offers to this member.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public PartySupply Giving { get; init; }
+
+    /// <summary>
+    /// Supplies this member offers to the viewer.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public PartySupply Receiving { get; init; }
+}
 
 /// <summary>
 /// Rescue priority in ascending order. No alert is not proof of good health.
@@ -111,7 +189,7 @@ public readonly record struct PartyMemberMarker(EntityId Entity, CharacterId Cha
     /// <summary>
     /// Coarse rescue signal sampled alongside the position, without the patient's medical record.
     /// </summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public PartyDistress Distress { get; init; }
 }
 
@@ -119,4 +197,10 @@ public readonly record struct PartyMemberMarker(EntityId Entity, CharacterId Cha
 /// A recipient's party directory, membership, invitations and teammate markers.
 /// </summary>
 public sealed record PartyView(IReadOnlyList<PartyPlayerEntry> Players, IReadOnlyList<PlayerId> Members, IReadOnlyList<PlayerId> IncomingInvites,
-    IReadOnlyList<PlayerId> OutgoingInvites, IReadOnlyList<PartyMemberMarker> Markers);
+    IReadOnlyList<PlayerId> OutgoingInvites, IReadOnlyList<PartyMemberMarker> Markers)
+{
+    /// <summary>
+    /// Changes on roster, session or outgoing permission changes. Zero outside a party.
+    /// </summary>
+    public ulong SupplyRevision { get; init; }
+}

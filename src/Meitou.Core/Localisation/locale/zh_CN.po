@@ -8729,6 +8729,33 @@ msgstr "请先选中角色"
 msgid "Send selected"
 msgstr "派选中角色前往"
 
+msgid "Supplies"
+msgstr "补给共享"
+
+msgid "I share"
+msgstr "我提供的补给"
+
+msgid "Shared with me"
+msgstr "队友提供的补给"
+
+msgid "Food"
+msgstr "食物"
+
+msgid "Medical kits"
+msgstr "医疗用品"
+
+msgid "Pack animals"
+msgstr "含驮兽背包"
+
+msgid "Storage"
+msgstr "含指定仓库"
+
+msgid "Open storage"
+msgstr "请先打开仓库"
+
+msgid "Nearby use only. Sharing ends on disconnect."
+msgstr "仅限附近消耗，不能取走物品。任一方断线后自动取消。"
+
 msgid "Party members"
 msgstr "队伍成员"
 

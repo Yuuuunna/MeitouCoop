@@ -281,7 +281,7 @@ public static class CommandProtocol
 
         switch (command)
         {
-            case PartyCommand party when !Enum.IsDefined(party.Action):
+            case PartyCommand party when !party.ValidAction():
                 throw new InvalidDataException("Invalid party action.");
             case ModClientInput input when !input.IsValid():
                 throw new InvalidDataException("Invalid code-mod input envelope.");

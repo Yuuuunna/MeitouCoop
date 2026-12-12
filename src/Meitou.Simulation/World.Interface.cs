@@ -458,6 +458,11 @@ public sealed partial class World
 
     public ulong BuildingRevision(Construction.BuildSite site) => _siteVersions.Read(site);
 
+    /// <summary>
+    /// Checks an existing building binding without modifying its stamp.
+    /// </summary>
+    internal bool MatchesBuildingRevision(Construction.BuildSite site, ulong revision) => _siteVersions.Matches(site, revision);
+
     internal void TouchSiteRevision(Construction.BuildSite site) => _siteVersions.Touch(site);
 
     public ulong InventoryRevision(Items.Inventory inventory) => _inventoryVersions.Read(inventory);

@@ -7935,6 +7935,33 @@ msgstr "Elige personajes"
 msgid "Send selected"
 msgstr "Enviar selección"
 
+msgid "Supplies"
+msgstr "Suministros"
+
+msgid "I share"
+msgstr "Lo que comparto"
+
+msgid "Shared with me"
+msgstr "Compartido conmigo"
+
+msgid "Food"
+msgstr "Comida"
+
+msgid "Medical kits"
+msgstr "Botiquines"
+
+msgid "Pack animals"
+msgstr "Bestias de carga"
+
+msgid "Storage"
+msgstr "Almacén"
+
+msgid "Open storage"
+msgstr "Abrir almacén"
+
+msgid "Nearby use only. Sharing ends on disconnect."
+msgstr "Solo para uso cercano. El permiso caduca al desconectarse."
+
 msgid "Party members"
 msgstr "Miembros del grupo"
 

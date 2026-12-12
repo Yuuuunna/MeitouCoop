@@ -40,13 +40,24 @@ internal sealed class SiteVersions
     ulong _revision;
 
     /// <summary>
+    /// The fields shared by serial stamping and parallel permission checks.
+    /// </summary>
+    static State Describe(BuildSite site) => new(site.Owner, site.Record, site.Complete, site.Destroyed, site.Upgrading, site.Paused, site.Public,
+        site.Parent, site.WallParent, site.CustomName);
+
+    /// <summary>
+    /// Validates an existing site binding without allocating a new revision in a read-only query.
+    /// </summary>
+    internal bool Matches(BuildSite site, ulong revision) =>
+        _stamps.TryGetValue(site, out var stamp) && stamp.Revision == revision && stamp.State == Describe(site);
+
+    /// <summary>
     /// Reads live fields to detect direct writes as well as registry edits.
     /// </summary>
     public ulong Read(BuildSite site)
     {
         var stamp = _stamps.GetOrCreateValue(site);
-        var state = new State(site.Owner, site.Record, site.Complete, site.Destroyed, site.Upgrading, site.Paused, site.Public,
-            site.Parent, site.WallParent, site.CustomName);
+        var state = Describe(site);
         if (stamp.Revision != 0 && stamp.State == state) return stamp.Revision;
 
         stamp.State = state;

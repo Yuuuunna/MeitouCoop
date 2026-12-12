@@ -7932,6 +7932,33 @@ msgstr "キャラクターを選択"
 msgid "Send selected"
 msgstr "選択した仲間を派遣"
 
+msgid "Supplies"
+msgstr "物資の共有"
+
+msgid "I share"
+msgstr "自分が提供する物資"
+
+msgid "Shared with me"
+msgstr "仲間からの物資"
+
+msgid "Food"
+msgstr "食料"
+
+msgid "Medical kits"
+msgstr "医療用品"
+
+msgid "Pack animals"
+msgstr "荷役動物も含む"
+
+msgid "Storage"
+msgstr "倉庫も含む"
+
+msgid "Open storage"
+msgstr "倉庫を開く"
+
+msgid "Nearby use only. Sharing ends on disconnect."
+msgstr "近くでの消費のみ。接続が切れると共有は解除されます。"
+
 msgid "Party members"
 msgstr "パーティーメンバー"
 

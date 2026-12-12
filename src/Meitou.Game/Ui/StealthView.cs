@@ -118,7 +118,7 @@ sealed class StealthView(PlayerInterface player)
     /// <summary>
     /// Public account labels by player identity.
     /// </summary>
-    readonly Dictionary<PlayerId, string> _playerNames = [];
+    readonly Dictionary<PlayerId, PartyPlayerEntry> _partyPlayers = [];
 
     /// <summary>
     /// Members of the current player's party.
@@ -215,7 +215,16 @@ sealed class StealthView(PlayerInterface player)
     internal string OwnerName(PlayerId owner)
     {
         RefreshParty();
-        return _playerNames.TryGetValue(owner, out var name) ? name : $"#{owner.Value}";
+        return _partyPlayers.TryGetValue(owner, out var entry) ? entry.Name : $"#{owner.Value}";
+    }
+
+    /// <summary>
+    /// The member's private supply relationship with the local player, from the same directory as their name.
+    /// </summary>
+    internal PartyPlayerEntry PartyEntry(PlayerId id)
+    {
+        RefreshParty();
+        return _partyPlayers[id];
     }
 
     /// <summary>
@@ -237,11 +246,11 @@ sealed class StealthView(PlayerInterface player)
         if (ReferenceEquals(party, _party)) return;
 
         _party = party;
-        _playerNames.Clear();
+        _partyPlayers.Clear();
         _teammates.Clear();
         if (party is null) return;
 
-        foreach (var entry in party.Players) _playerNames.Add(entry.Id, entry.Name);
+        foreach (var entry in party.Players) _partyPlayers.Add(entry.Id, entry);
         _teammates.UnionWith(party.Members);
     }
 

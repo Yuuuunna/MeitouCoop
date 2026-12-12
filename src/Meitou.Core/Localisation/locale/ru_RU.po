@@ -7938,6 +7938,33 @@ msgstr "Выберите отряд"
 msgid "Send selected"
 msgstr "Послать выбранных"
 
+msgid "Supplies"
+msgstr "Припасы"
+
+msgid "I share"
+msgstr "Я делюсь"
+
+msgid "Shared with me"
+msgstr "Делятся со мной"
+
+msgid "Food"
+msgstr "Еда"
+
+msgid "Medical kits"
+msgstr "Аптечки"
+
+msgid "Pack animals"
+msgstr "Вьючные звери"
+
+msgid "Storage"
+msgstr "Склад"
+
+msgid "Open storage"
+msgstr "Открыть склад"
+
+msgid "Nearby use only. Sharing ends on disconnect."
+msgstr "Только для использования вблизи. Доступ закрывается при выходе."
+
 msgid "Party members"
 msgstr "Участники группы"
 
