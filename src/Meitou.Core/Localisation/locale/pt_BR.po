@@ -7715,6 +7715,9 @@ msgid "Recent servers"
 msgstr "Servidores recentes"
 
 #. machine-translated
+msgid "Auto (QUIC -> TCP)"
+msgstr "Automático (QUIC -> TCP)"
+
 msgid "Synchronize server mods before connecting"
 msgstr "Sincronizar mods do servidor antes de conectar"
 

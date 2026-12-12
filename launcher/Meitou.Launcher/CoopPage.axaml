@@ -41,6 +41,11 @@
             </Grid>
             <ComboBox x:Name="RecentBox" PlaceholderText="Recent servers" SelectionChanged="Recent_Changed"
                       HorizontalAlignment="Stretch" />
+            <ComboBox x:Name="TransportBox" HorizontalAlignment="Stretch" SelectionChanged="Transport_Changed">
+              <ComboBoxItem Content="Auto (QUIC -> TCP)" />
+              <ComboBoxItem Content="QUIC" />
+              <ComboBoxItem Content="TCP (TLS)" />
+            </ComboBox>
             <CheckBox x:Name="SyncModsBox" Content="Synchronize server mods before connecting" IsCheckedChanged="SyncMods_Changed" />
             <TextBlock Classes="desc" TextWrapping="Wrap"
                        Text="Downloads the server's exact mod set into an isolated profile. Your local mod list stays unchanged; code mods require approval." />

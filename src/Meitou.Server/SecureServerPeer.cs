@@ -81,7 +81,7 @@ public sealed class SecureServerPeer
         return _loop.InvokeAsync(() => _sessions.IsCurrent(session) ? dm.Apply(session.Account.Id, patch) : null, token);
     }
 
-    public async Task RunAsync(NativeQuicEndpoint endpoint, CancellationToken cancellation = default)
+    public async Task RunAsync(IGameEndpoint endpoint, CancellationToken cancellation = default)
     {
         await using (var transport = new NativeGameConnection(endpoint))
         using (var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _loop.Stopping))

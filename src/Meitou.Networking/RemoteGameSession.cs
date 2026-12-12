@@ -1,9 +1,7 @@
-using System.Net;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using Meitou.Networking.VNext;
 using Meitou.Networking.VNext.Transport;
-using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Threading.Channels;
 using System.Diagnostics;
@@ -118,6 +116,7 @@ public sealed class RemoteGameSession : IAsyncDisposable
         }
     }
 
+    public string Transport => _connection.Transport;
     public QuicTransportStatistics TransportStatistics => _connection.Statistics;
 
     /// <summary>
@@ -242,20 +241,16 @@ public sealed class RemoteGameSession : IAsyncDisposable
     static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     public static async Task<RemoteGameSession> ConnectAsync(string host, int port, CompatibilityHello hello, AuthenticationRequest credential,
         WorldViewCodec codec, CancellationToken cancellationToken = default, bool deviceIdentity = false, QuicGameTransportOptions? transportOptions = null,
-        Func<Guid, DiagnosticScope, CancellationToken, Task<string?>>? diagnosticCapture = null)
+        Func<Guid, DiagnosticScope, CancellationToken, Task<string?>>? diagnosticCapture = null, GameTransportMode? mode = null)
     {
         ArgumentNullException.ThrowIfNull(codec);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
         var settings = transportOptions ?? await QuicDeployment.ClientOptionsAsync(host, port, deadline.Token).ConfigureAwait(false);
-        var addresses = await Dns.GetHostAddressesAsync(host, deadline.Token).ConfigureAwait(false);
-        var endpoint = new NativeQuicEndpoint(settings.NativeDirectory, settings.ShimSha256, false, settings.CaFile);
-        NativeGameConnection? transport = null;
+        var transport = await GameTransport.ConnectAsync(host, port, settings, mode ?? GameTransport.Preference(), deadline.Token).ConfigureAwait(false);
         try
         {
-            endpoint.Connect(addresses.First(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork), checked((ushort)port), settings.ServerName ?? host);
-            transport = new(endpoint);
-            await transport.Connected.WaitAsync(deadline.Token).ConfigureAwait(false);
+            Console.WriteLine($"network   transport={transport.Transport}");
             transport.SendControl(new(WireMessage.Hello, CompatibilityHandshake.Encode(hello)));
             var reply = await transport.ReadControlAsync(deadline.Token).ConfigureAwait(false);
             if (reply.Kind is not (WireMessage.Compatible or WireMessage.Incompatible))
@@ -289,10 +284,7 @@ public sealed class RemoteGameSession : IAsyncDisposable
         }
         catch
         {
-            if (transport is not null)
-                await transport.DisposeAsync().ConfigureAwait(false);
-            else
-                endpoint.Dispose();
+            await transport.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }

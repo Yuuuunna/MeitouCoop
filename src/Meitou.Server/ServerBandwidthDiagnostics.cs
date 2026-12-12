@@ -37,7 +37,7 @@ sealed class ServerBandwidthDiagnostics(DiagnosticSession? session, DiagnosticSc
         long epoch = session!.Recorder.Epoch;
         var stats = transport.Statistics;
         var sample = new DiagnosticNetworkSample(now, scope, stats.SentUdpPayloadBytes, stats.ReceivedUdpPayloadBytes,
-            stats.RttMicroseconds, stats.NativeOutstandingBytes, stats.QueuedReceiveBytes, tick, 0);
+            stats.RttMicroseconds, stats.NativeOutstandingBytes, stats.QueuedReceiveBytes, tick, 0, transport.Transport);
         ObserveNetwork(sample, epoch, disconnecting);
         return !disconnecting;
     }
@@ -132,7 +132,7 @@ sealed class ServerBandwidthDiagnostics(DiagnosticSession? session, DiagnosticSc
             start.Time, end.Time, Stopwatch.Frequency, thresholdKiBPerSecond, sent, received, _publicationBytes,
             _components.OrderByDescending(p => p.Value).Select(p => new DiagnosticComponentTraffic(Name(p.Key), p.Value)).ToArray(),
             _zones.OrderByDescending(p => p.Value).Select(p => new DiagnosticComponentTraffic(Name(p.Key.Field), p.Value, p.Key.Zone)).ToArray(),
-            [.. _roles]) { OmittedZoneBytes = _omittedZoneBytes }, _epoch);
+            [.. _roles]) { Transport = end.Transport, OmittedZoneBytes = _omittedZoneBytes }, _epoch);
 
         if (!exceeds || disconnecting) _incident = null;
         Advance(end);

@@ -22,6 +22,25 @@ public class BandwidthSchedulerTests
     }
 
     [Fact]
+    public void BackpressuredMotionKeepsLatestAndDoesNotBlockControl()
+    {
+        var scheduler = new BandwidthScheduler(() => TimeSpan.Zero, stateLimit: 1);
+        scheduler.RegisterPeer(1);
+        scheduler.Enqueue(1, ScheduledLane.State, 1, 10, () => [1]);
+        Assert.True(scheduler.TryAdmit(out var first));
+        scheduler.Enqueue(1, ScheduledLane.State, 1, 10, () => [2]);
+        Assert.False(scheduler.TryAdmit(out _));
+        Assert.Equal(ScheduleOutcome.Coalesced, scheduler.Enqueue(1, ScheduledLane.State, 1, 7, () => [3]));
+        scheduler.Enqueue(1, ScheduledLane.Control, 4, 8, () => [4]);
+        Assert.True(scheduler.TryAdmit(out var control));
+        Assert.Equal(ScheduledLane.Control, control!.Lane);
+        scheduler.CompleteSend(first!);
+        Assert.True(scheduler.TryAdmit(out var latest));
+        Assert.Equal(3, Assert.Single(latest!.Payload));
+        Assert.Equal((0, 0), scheduler.PendingState(1));
+    }
+
+    [Fact]
     public void PriorityAndPeerRoundRobinFairness()
     {
         var scheduler = new BandwidthScheduler(() => TimeSpan.Zero);

@@ -24,7 +24,7 @@ public enum CompatibilityPhase
 /// </summary>
 public sealed class CompatibilityHandshake
 {
-    public const ushort Protocol = 21;
+    public const ushort Protocol = 22;
     public const int MaximumHelloBytes = 4096;
     readonly CompatibilityHello _expected;
     static readonly JsonSerializerOptions Json = new()

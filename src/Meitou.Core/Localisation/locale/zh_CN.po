@@ -8290,6 +8290,9 @@ msgstr "无法加载服务端存档（退出代码 {1}）。{2}"
 msgid "The server returned no checkpoint list."
 msgstr "服务端未返回存档列表。"
 
+msgid "Auto (QUIC -> TCP)"
+msgstr "自动 (QUIC -> TCP)"
+
 msgid "Synchronize server mods before connecting"
 msgstr "连接前自动同步服务端模组"
 

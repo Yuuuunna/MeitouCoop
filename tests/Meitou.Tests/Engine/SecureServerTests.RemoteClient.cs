@@ -29,6 +29,60 @@ public partial class SecureServerTests
         return state;
     }
 
+    [Theory]
+    [InlineData(GameTransportMode.Tcp)]
+    [InlineData(GameTransportMode.Auto)]
+    public async Task TcpOnlyPortPairsStreamsAndExecutesCommands(GameTransportMode mode)
+    {
+        await using var scene = new Scene();
+        Dictionary<string, string> rules = [];
+        var info = new ServerInformation(Hello() with { RulesDigest = ContentManifest.RulesDigest(rules) }, rules, [], true);
+        await using var tcp = new TcpDiscoveryServer(new(IPAddress.Loopback, 0), scene.Certificate, info, game: scene.Server);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var actor = scene.Actors[0];
+        var token = timeout.Token;
+        await using var client = await RemoteGameSession.ConnectAsync("127.0.0.1", tcp.Endpoint.Port, Hello(),
+            new(actor.Credential.Account, actor.Credential.Token), new(scene.Data.Db), token, mode: mode);
+        Assert.Equal("TCP", client.Transport);
+        client.RequestEntry(actor.Grant.Entity);
+        var view = (await WaitRemote(client, s => s.CanControl, token)).View!;
+        var bound = ClientCommandBinding.Bind(view, new SelectCommand([actor.Role]) { Tick = 0 }, [], actor.Grant.Faction);
+        var reply = await client.CommandAsync(1, bound.Command, bound.Expected, token);
+        Assert.Equal(AuthorityStatus.Evaluated, reply.Receipt.Status);
+    }
+
+    [Fact, Trait("Category", "Slow")]
+    public async Task MixedTransportsShareOnePortAndDeliver4096TcpCommands()
+    {
+        await using var scene = new Scene();
+        Dictionary<string, string> rules = [];
+        var info = new ServerInformation(Hello() with { RulesDigest = ContentManifest.RulesDigest(rules) }, rules, [], true);
+        await using var listener = new TcpDiscoveryServer(scene.Server.Endpoint, scene.Certificate, info, game: scene.Server);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var token = timeout.Token;
+        var actor = scene.Actors[0];
+        await using var tcp = await RemoteGameSession.ConnectAsync("127.0.0.1", listener.Endpoint.Port, Hello(),
+            new(actor.Credential.Account, actor.Credential.Token), new(scene.Data.Db), token, mode: GameTransportMode.Tcp);
+        await using var quic = await ConnectRemote(scene, scene.Actors[1].Credential, token);
+        Assert.Equal("QUIC", quic.Transport);
+        Assert.Equal("TCP", tcp.Transport);
+        tcp.RequestEntry(actor.Grant.Entity);
+        quic.RequestEntry(scene.Actors[1].Grant.Entity);
+        await WaitRemote(quic, s => s.CanControl, token);
+        var view = (await WaitRemote(tcp, s => s.CanControl, token)).View!;
+        var bound = ClientCommandBinding.Bind(view, new SelectCommand([actor.Role]) { Tick = 0 }, [], actor.Grant.Faction);
+        using var cadence = new PeriodicTimer(TimeSpan.FromMilliseconds(320));
+        for (int i = 0; i < 4096; i += 32)
+        {
+            await cadence.WaitForNextTickAsync(token);
+            var batch = Enumerable.Range(i + 1, 32).Select(n => tcp.CommandAsync((ulong)n, bound.Command, bound.Expected, token));
+            var replies = await Task.WhenAll(batch);
+            Assert.All(replies, r => Assert.Equal(AuthorityStatus.Evaluated, r.Receipt.Status));
+            Assert.True(quic.State.CanControl);
+        }
+        Assert.Null(tcp.State.Disconnection);
+    }
+
     [Fact]
     public async Task ProductionRemoteClientsReceiveIsolatedViewsExecuteCommandsAndLoseControlOnReplacement()
     {

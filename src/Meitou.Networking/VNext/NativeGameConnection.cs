@@ -8,11 +8,11 @@ namespace Meitou.Networking.VNext;
 public sealed record QuicGameTransportOptions(string NativeDirectory, string ShimSha256, string CaFile, string? ServerName = null);
 public readonly record struct GameLaneMessage(QuicLane Lane, ReadOnlyMemory<byte> Payload);
 /// <summary>
-/// One bounded native connection owner. Stream framing and native ownership are independent per lane.
+/// One bounded game connection owner. Stream framing and native ownership are independent per lane.
 /// </summary>
 public sealed class NativeGameConnection : IAsyncDisposable
 {
-    readonly NativeQuicEndpoint _endpoint;
+    readonly IGameEndpoint _endpoint;
     readonly object _gate = new();
     readonly CancellationTokenSource _stop = new();
     readonly SemaphoreSlim _signal = new(0, 1);
@@ -32,16 +32,17 @@ public sealed class NativeGameConnection : IAsyncDisposable
     ulong _nextKey = 1;
     ulong _controlSession, _controlView;
     readonly int[] _queuedLaneBytes = new int[4], _queuedLaneItems = new int[4];
-    public NativeGameConnection(NativeQuicEndpoint endpoint)
+    public NativeGameConnection(IGameEndpoint endpoint)
     {
         this._endpoint = endpoint;
         long origin = Stopwatch.GetTimestamp();
-        _scheduler = new(() => Stopwatch.GetElapsedTime(origin));
+        _scheduler = new(() => Stopwatch.GetElapsedTime(origin), endpoint is TcpGameEndpoint ? 2 : BandwidthScheduler.MaximumLaneOutstandingSends);
         _scheduler.RegisterPeer(1);
         _pump = Task.Run(Pump);
     }
 
     public Action<ReadOnlyMemory<byte>, bool>? StateSendObserved { get; set; }
+    public string Transport => _endpoint is TcpGameEndpoint ? "TCP" : "QUIC";
     public Task Connected => _connected.Task;
 
     public QuicTransportStatistics Statistics

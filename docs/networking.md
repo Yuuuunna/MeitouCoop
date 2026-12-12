@@ -1,6 +1,6 @@
 # Networking contracts
 
-Engine contracts for compatibility, authority, recipient privacy and the client replica. The current protocol 21
+Engine contracts for compatibility, authority, recipient privacy and the client replica. The current protocol 22
 wire, transport lanes, replication format and acceptance gates are specified in
 [networking-next](networking-next.md). Current source implements that integration; release acceptance remains pending.
 
@@ -21,7 +21,10 @@ Ground-item material IDs and optional blood-event attacker IDs
 travel with their existing state/event components. Attacker IDs are removed when that recipient cannot see the attacker.
 The authoritative `AnimalsPickUp` rule is included in gameplay settings and their digest. Older build identities fail admission;
 unknown gameplay rules are not silently accepted. DM settings control messages carry the mod ID and its independent revision.
-Transport and container framing remain protocol 21.
+Application protocol 22 requires matching clients and servers. Existing QUIC ALPN and container framing remain at 21.
+**Verified** by `ResearchProgressDoesNotRepublishFactionOrCatalogue` and `ResearchRemainsScopedWhenSwitchingFactionAndFinishingWork`:
+the active faction reuses snapshot research. Field 1050 carries catalogue and unlock state, 1085 carries the queue
+and rate. Field 4 retains independent research for other memberships. Progress alone changes neither 4 nor 1050.
 
 **Verified** by `PartyAuthorityTests` and `UpstreamDd5cf1cdSyncTests`. Party command 175 carries an action and optional player ID.
 The gateway takes the sender from the active connection. Recipient authority component 1084 carries the player directory, membership,
@@ -467,7 +470,7 @@ joins its log separately. The popup backlog is capped at 32. The local host keep
 flow, including quiet screenshot setup. **Verified** by `PlayerMessageTests`, `DialogueTests.Hints`,
 `PlayerSessionUiTests`, component delta tests and real TLS reconnect tests in `SecureServerTests.Messages`.
 
-**Observed** (existing test coverage): `GameStateReplicationTests` and `ComponentViewBehaviorTests` exercise protocol 21 component/lifecycle behavior and recipient isolation; `InstalledQuicAcceptanceTests` covers installed-content QUIC creation, entry and reconnect. Final graphical gameplay and capacity acceptance remain pending.
+**Observed** (existing test coverage): `GameStateReplicationTests` and `ComponentViewBehaviorTests` exercise protocol 22 component/lifecycle behavior and recipient isolation; `InstalledQuicAcceptanceTests` covers installed-content QUIC creation, entry and reconnect. Final graphical gameplay and capacity acceptance remain pending.
 
 ## Graphical admission
 
@@ -533,7 +536,7 @@ log the phase/request ID and reason on the server; graphical connection failures
 
 ## Protocol 20 local latency baseline (historical)
 
-**Observed (protocol 20 baseline only; not current protocol 21 acceptance)** (paired VPS capture on 2026-11-09, complete trace footers, zero drops; 660 delta
+**Observed (protocol 20 baseline only; not current protocol 22 acceptance)** (paired VPS capture on 2026-11-09, complete trace footers, zero drops; 660 delta
 publications with full component-size sampling): mean patch size 637,761 bytes; `view` contributes
 81.48% of raw change-value JSON, characters 18.41%, appearance/weather-region together below 0.12%.
 `view` averages 517,162 bytes/publication. It retains transport publication/time and the unsplit

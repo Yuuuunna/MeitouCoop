@@ -1,6 +1,6 @@
 # Network vNext contract and acceptance
 
-**Observed (working implementation; acceptance pending):** protocol 21 is connected to the game session,
+**Observed (working implementation; acceptance pending):** protocol 22 is connected to the game session,
 authority state and renderer. This is not an accepted release; protocol 20 measurements are the historical
 comparison baseline, not a runtime fallback.
 Existing [authority](multiplayer.md), [persistence](server.md) and content compatibility contracts remain.
@@ -88,7 +88,17 @@ need the corrected validation; the [current build identity](networking.md) rejec
 a player's 13000 bounty produced the permanent sentinel that the previous finite-only encoder rejected, closing the peer on publication
 and again on reconnect. The rule is [bounty lifetime](game/economy.md); this is not a QUIC transport failure.
 
-Application protocol 21 / ALPN `meitou/21` replaces game TCP; the TCP listener serves public discovery only.
+Application protocol 22 uses native QUIC (ALPN `meitou/21`) or two TCP/TLS connections on the same port number.
+**Verified** by `TcpOnlyPortPairsStreamsAndExecutesCommands` on loopback for TCP selection and automatic fallback.
+Select Auto, QUIC or TCP (TLS) on the launcher Coop page. Direct clients read `MEITOU_TRANSPORT=auto|quic|tcp`.
+Auto attempts QUIC for up to five seconds, then tries TCP on connection timeout, idle, unreachable or refusal
+before Hello. Certificate, compatibility and authentication errors propagate. Active sessions never replay across transports.
+
+**Observed** in source: TCP control (102) returns a single-use 16-byte pairing key inside TLS. World (103) presents
+it before the control connection starts game authentication. Both streams check the discovery certificate.
+Control has its own socket. Lifecycle, state and bulk share the second. Each TCP chunk carries a lane byte and
+little-endian 32-bit length. State coalesces before admission, with two outstanding TCP state writes and 100 ms
+pending expiry. Bytes accepted by TCP remain ordered. The independent stream and datagram descriptions below apply to QUIC.
 Transport authentication completes before any state or operation. Keep world, connection generation,
 grant revision and recipient filtering at the authority boundary; transport ordering is not authorization.
 No state-mutating 0-RTT commands. Reconnect fences old epochs and preserves durable operation IDs.
@@ -136,7 +146,7 @@ was 28.8–29.8 ms; no remaining native handles/buffers or receive-queue drops. 
 does not measure sustained gameplay. **Unknown:** impaired-link behavior on that public path.
 Sources: [platforms](https://github.com/microsoft/msquic/blob/main/docs/Platforms.md),
 [.NET QUIC](https://learn.microsoft.com/en-us/dotnet/fundamentals/networking/quic/quic-overview).
-No silent TCP emulation of the state lane; failed platform/UDP capability blocks cutover explicitly.
+The game log identifies the selected transport and records automatic TCP retries.
 
 **Verified** (local native adapter integration tests): the [pinned adapter](../tools/Meitou.QuicTransport/README.md)
 accepts two independent peers, exchanges all lanes after listener disposal, releases pending native

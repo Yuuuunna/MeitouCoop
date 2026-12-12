@@ -171,7 +171,7 @@ static class Program
                 trustedCodeMods, config.ModSettings);
             var launcherAccounts = new LauncherAccounts(accounts, loop, checkpoints, config.AllowAccountRegistration ?? config.AllowDeviceRegistration,
                 config.AllowLegacyClaims);
-            await using var discovery = new TcpDiscoveryServer(address, certificate, information, config.MaximumPlayers, modPackage, launcherAccounts);
+            await using var discovery = new TcpDiscoveryServer(address, certificate, information, config.MaximumPlayers, modPackage, launcherAccounts, listener);
             using var stop = new CancellationTokenSource();
             if (runSeconds is { } seconds)
                 stop.CancelAfter(TimeSpan.FromSeconds(seconds));

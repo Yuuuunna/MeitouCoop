@@ -4,13 +4,16 @@ using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using Meitou.Connections;
 using Meitou.Networking;
+using Meitou.Networking.VNext.Transport;
 
 namespace Meitou.Server;
 
-/// <summary>TCP TLS bootstrap for public metadata, mod downloads and launcher account management, never gameplay.</summary>
+/// <summary>TCP TLS bootstrap for public metadata, mod downloads launcher accounts and paired gameplay streams.</summary>
 public sealed class TcpDiscoveryServer : IAsyncDisposable
 {
     readonly TcpListener _listener;
+    readonly QuicGameServer? _game;
+    readonly ConcurrentDictionary<Guid, TaskCompletionSource<(Stream World, TaskCompletionSource Lease)>> _pairs = new();
     readonly X509Certificate2 _certificate;
     readonly WireFrame _information;
     /// <summary>
@@ -27,17 +30,18 @@ public sealed class TcpDiscoveryServer : IAsyncDisposable
     long _nextPeer;
     Task? _disposal;
     public TcpDiscoveryServer(IPEndPoint address, X509Certificate2 certificate, ServerInformation information, int maximumConnections = 32,
-        ServerModPackage? mods = null) : this(address, certificate, information, maximumConnections, mods, null) { }
+        ServerModPackage? mods = null, QuicGameServer? game = null) : this(address, certificate, information, maximumConnections, mods, null, game) { }
 
     /// <summary>
     /// Hosts launcher account management on the same persistent certificate as discovery.
     /// </summary>
     internal TcpDiscoveryServer(IPEndPoint address, X509Certificate2 certificate, ServerInformation information, int maximumConnections,
-        ServerModPackage? mods, LauncherAccounts? accounts)
+        ServerModPackage? mods, LauncherAccounts? accounts, QuicGameServer? game = null)
     {
         if (maximumConnections is < 1 or > 1024)
             throw new ArgumentOutOfRangeException(nameof(maximumConnections));
-        this._maximumConnections = maximumConnections;
+        _game = game;
+        _maximumConnections = game is null ? maximumConnections : 3 * maximumConnections + 2;
         this._certificate = certificate;
         this._information = ServerDiscovery.Encode(information);
         _mods = mods;
@@ -100,7 +104,12 @@ public sealed class TcpDiscoveryServer : IAsyncDisposable
                 await using var tls = await GameTls.AcceptAsync(socket.GetStream(), _certificate,
                     _mods is null ? null : [ServerModProtocol.SelectiveTransfer], deadline.Token).ConfigureAwait(false);
                 var request = await WireFrame.ReadAsync(tls, deadline.Token).ConfigureAwait(false);
-                if (request is { Kind: WireMessage.ServerInformationQuery, Payload.IsEmpty: true })
+                if (_game is not null && request is { Kind: WireMessage.TcpControl or WireMessage.TcpWorld })
+                {
+                    socket.NoDelay = true;
+                    await Pair(request, tls, deadline.Token).ConfigureAwait(false);
+                }
+                else if (request is { Kind: WireMessage.ServerInformationQuery, Payload.IsEmpty: true })
                     await WireFrame.WriteAsync(tls, _information, deadline.Token).ConfigureAwait(false);
                 else if (request is { Kind: WireMessage.LauncherAccountRequest } && _accounts is not null)
                     await ServeAccount(tls, request.Payload, deadline).ConfigureAwait(false);
@@ -121,6 +130,34 @@ public sealed class TcpDiscoveryServer : IAsyncDisposable
                 completion.TrySetResult();
             }
         }
+    }
+
+    // A random single-use capability binds the second TLS socket before account authentication.
+    async Task Pair(WireFrame request, Stream stream, CancellationToken deadline)
+    {
+        if (request.Kind == WireMessage.TcpWorld)
+        {
+            if (request.Payload.Length != 16 || !_pairs.TryRemove(new Guid(request.Payload.Span), out var pair))
+                throw new InvalidDataException("Unknown TCP stream pair.");
+            var lease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!pair.TrySetResult((stream, lease))) throw new InvalidDataException("Expired TCP stream pair.");
+            await lease.Task.ConfigureAwait(false);
+            return;
+        }
+
+        if (!request.Payload.IsEmpty) throw new InvalidDataException("Unexpected control preface.");
+        var key = Guid.NewGuid();
+        var pending = new TaskCompletionSource<(Stream World, TaskCompletionSource Lease)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_pairs.TryAdd(key, pending)) throw new InvalidOperationException("Duplicate TCP pairing key.");
+        try
+        {
+            await WireFrame.WriteAsync(stream, new(WireMessage.TcpControl, key.ToByteArray()), deadline).ConfigureAwait(false);
+            using var cancel = deadline.Register(() => pending.TrySetCanceled(deadline));
+            var (world, lease) = await pending.Task.ConfigureAwait(false);
+            try { await _game!.Admit(new TcpGameEndpoint(stream, world, true), _stop.Token).ConfigureAwait(false); }
+            finally { lease.SetResult(); }
+        }
+        finally { _pairs.TryRemove(key, out _); }
     }
 
     /// <summary>

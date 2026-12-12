@@ -1192,6 +1192,10 @@ Go Prone
 Guild Escort Contracts
 SHIFT
 
+# Transport names
+QUIC
+TCP (TLS)
+
 # Build controls: key combinations and direction symbols, without translatable words.
 + / Alt+↑
 - / Alt+↓

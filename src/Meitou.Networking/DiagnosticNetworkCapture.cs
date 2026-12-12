@@ -18,6 +18,6 @@ public static class DiagnosticNetworkCapture
         var statistics = connection.Statistics;
         diagnostics.Recorder.Network(new(Stopwatch.GetTimestamp(), scope, statistics.SentUdpPayloadBytes,
             statistics.ReceivedUdpPayloadBytes, statistics.RttMicroseconds, statistics.NativeOutstandingBytes,
-            statistics.QueuedReceiveBytes, tick, presentationTick));
+            statistics.QueuedReceiveBytes, tick, presentationTick, connection.Transport));
     }
 }

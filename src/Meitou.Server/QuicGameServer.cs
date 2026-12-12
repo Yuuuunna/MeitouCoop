@@ -77,19 +77,7 @@ public sealed class QuicGameServer : IAsyncDisposable
             while (!_stop.IsCancellationRequested)
             {
                 while (_listener.TryAccept(out var endpoint))
-                {
-                    if (_peers.Count >= _maximumConnections)
-                    {
-                        Interlocked.Increment(ref _rejected);
-                        endpoint!.Dispose();
-                        continue;
-                    }
-
-                    long id = checked(++_nextId);
-                    var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                    _peers.TryAdd(id, completion);
-                    _ = Serve(id, endpoint!, completion);
-                }
+                    _ = Admit(endpoint!, _stop.Token);
 
                 await Task.Delay(2, _stop.Token).ConfigureAwait(false);
             }
@@ -105,13 +93,32 @@ public sealed class QuicGameServer : IAsyncDisposable
         }
     }
 
-    async Task Serve(long id, NativeQuicEndpoint endpoint, TaskCompletionSource completion)
+    internal Task Admit(IGameEndpoint endpoint, CancellationToken cancellation)
+    {
+        long id;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_lifecycle)
+        {
+            if (_stop.IsCancellationRequested || _peers.Count >= _maximumConnections)
+            {
+                Interlocked.Increment(ref _rejected);
+                endpoint.Dispose();
+                return Task.CompletedTask;
+            }
+            id = checked(++_nextId);
+            _peers.TryAdd(id, completion);
+        }
+        return Serve(id, endpoint, completion, cancellation);
+    }
+
+    async Task Serve(long id, IGameEndpoint endpoint, TaskCompletionSource completion, CancellationToken cancellation)
     {
         try
         {
-            await _handler.RunAsync(endpoint, _stop.Token).ConfigureAwait(false);
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, cancellation);
+            await _handler.RunAsync(endpoint, lifetime.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)when (_stop.IsCancellationRequested)
+        catch (OperationCanceledException)when (_stop.IsCancellationRequested || cancellation.IsCancellationRequested)
         {
         }
         catch (QuicConnectionClosedException error) when (error.IsGraceful)
@@ -121,7 +128,7 @@ public sealed class QuicGameServer : IAsyncDisposable
         {
             LastFailureType = error.GetType().Name;
             Interlocked.Increment(ref _failures);
-            Console.Error.WriteLine($"QUIC peer failure: utc={DateTime.UtcNow:O} peer={id} {error}");
+            Console.Error.WriteLine($"{(endpoint is TcpGameEndpoint ? "TCP" : "QUIC")} peer failure: utc={DateTime.UtcNow:O} peer={id} {error}");
         }
         finally
         {

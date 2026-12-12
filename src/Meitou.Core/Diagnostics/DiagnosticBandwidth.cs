@@ -22,6 +22,7 @@ public sealed record DiagnosticBandwidthWindow(Guid Run, DiagnosticScope Scope, 
     /// <summary>Average server egress and ingress rates for this recipient.</summary>
     public double SentKiBPerSecond => SentBytes / 1024d / DurationSeconds;
     public double ReceivedKiBPerSecond => ReceivedBytes / 1024d / DurationSeconds;
+    public string Transport { get; init; } = "QUIC";
     /// <summary>Bytes with a known zone omitted after reaching the interval's attribution capacity.</summary>
     public long OmittedZoneBytes { get; init; }
 }

@@ -15,10 +15,10 @@ public sealed record DiagnosticSample(long Time, long WorkingSet, long ManagedBy
     double TickMilliseconds, int QueueLength, double SimulationDebt, double PresentationTick);
 
 /// <summary>
-/// Cumulative QUIC UDP payload counters (excluding IP overhead), measured RTT and native queue pressure for one authenticated connection.
+/// Cumulative transport counters, RTT (zero if unavailable) and queue pressure for one authenticated connection.
 /// </summary>
 public sealed record DiagnosticNetworkSample(long Time, DiagnosticScope Scope, ulong SentBytes, ulong ReceivedBytes,
-    ulong RttMicroseconds, ulong OutstandingBytes, ulong QueuedReceiveBytes, long ReceivedTick, double PresentationTick);
+    ulong RttMicroseconds, ulong OutstandingBytes, ulong QueuedReceiveBytes, long ReceivedTick, double PresentationTick, string Transport = "QUIC");
 
 /// <summary>
 /// Versioned private incident artifact; process-local timestamps must not be subtracted across hosts.

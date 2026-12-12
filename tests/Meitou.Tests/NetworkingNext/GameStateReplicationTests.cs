@@ -11,6 +11,47 @@ public class GameStateReplicationTests
     static PlayerWorldView WithoutAnimation(PlayerWorldView view) => view with { Snapshot = view.Snapshot with { Characters = view.Snapshot.Characters.Select(c => c with { Animations = [] }).ToArray() } };
     static void Apply(GameStateReplica replica, GameStatePublication publication) { foreach (var frame in publication.Frames) replica.Apply(frame); }
     [Fact]
+    public void ResearchProgressDoesNotRepublishFactionOrCatalogue()
+    {
+        var db = WorldViewCodecTests.Database();
+        var codec = new WorldViewCodec(db);
+        var source = WithoutAnimation(WorldViewCodecTests.View(db));
+        var publisher = new GameStatePublisher(codec, _ => 42, 11, 22);
+        var replica = new GameStateReplica(codec, 11, 22);
+        Apply(replica, publisher.Capture(source));
+        var research = source.Snapshot.Research with { Queue = [("science", "Science", .875f, 0f)], Rate = 2 };
+        var next = source with { Publication = 2, Snapshot = source.Snapshot with { Research = research },
+            Factions = [source.Factions[0] with { Research = research }] };
+        var delta = publisher.Capture(next);
+        Assert.False(delta.ComponentBytes.ContainsKey(4));
+        Assert.False(delta.ComponentBytes.ContainsKey(1050));
+        Assert.True(delta.ComponentBytes.ContainsKey(1085));
+        Apply(replica, delta);
+        Assert.Equal(codec.Encode(next), codec.Encode(replica.View!));
+        Assert.Same(replica.View!.Snapshot.Research, replica.View.Factions[0].Research);
+    }
+
+    [Fact]
+    public void ResearchRemainsScopedWhenSwitchingFactionAndFinishingWork()
+    {
+        var db = WorldViewCodecTests.Database();
+        var codec = new WorldViewCodec(db);
+        var source = WithoutAnimation(WorldViewCodecTests.View(db));
+        var other = source.Snapshot.Research with { Queue = [], Known = new HashSet<string> { "other" }, Finished = 2 };
+        source = source with { Factions = [source.Factions[0], source.Factions[0] with { Faction = 8, Research = other }] };
+        var publisher = new GameStatePublisher(codec, _ => 42, 11, 22);
+        var replica = new GameStateReplica(codec, 11, 22);
+        Apply(replica, publisher.Capture(source));
+        var previous = replica.View!;
+        var switched = source with { ActiveFaction = 8, Publication = 2, Snapshot = source.Snapshot with { Research = other } };
+        Apply(replica, publisher.Capture(switched));
+        Assert.Equal(codec.Encode(switched), codec.Encode(replica.View!));
+        Assert.Same(replica.View!.Snapshot.Research, replica.View.Factions[1].Research);
+        Assert.Contains("known", previous.Snapshot.Research.Known);
+        Assert.Contains("known", replica.View.Factions[0].Research.Known);
+    }
+
+    [Fact]
     public void CompleteAuthorizedViewRoundTripsThroughBoundedBinaryFieldFrames()
     {
         var db = WorldViewCodecTests.Database(); var codec = new WorldViewCodec(db); var source = WithoutAnimation(WorldViewCodecTests.View(db));

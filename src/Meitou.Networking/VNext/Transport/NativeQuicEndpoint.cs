@@ -38,7 +38,7 @@ public readonly record struct QuicTransportStatistics(ulong SentUdpPayloadBytes,
 /// TLS authenticates the server. Application admission/authentication must complete before gameplay.
 /// No .NET QUIC OS dependency, early data, certificate bypass or fallback transport.
 /// </summary>
-public sealed unsafe class NativeQuicEndpoint : IDisposable
+public sealed unsafe class NativeQuicEndpoint : IGameEndpoint
 {
     public const int MaximumChunkBytes = 65536;
     private readonly object _gate = new();

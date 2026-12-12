@@ -49,8 +49,8 @@ public static class QuicDeployment
         await WireFrame.WriteAsync(tls, new(WireMessage.ServerInformationQuery, ReadOnlyMemory<byte>.Empty), deadline.Token).ConfigureAwait(false);
         var frame = await WireFrame.ReadAsync(tls, deadline.Token).ConfigureAwait(false) ?? throw new EndOfStreamException("Discovery closed before metadata.");
         var info = ServerDiscovery.Decode(frame);
-        if (info.Hello.Protocol != 21)
-            throw new InvalidDataException("This client requires the paired protocol 21 server.");
+        if (info.Hello.Protocol != CompatibilityHandshake.Protocol)
+            throw new InvalidDataException("This client requires the paired protocol 22 server.");
         using var remote = X509CertificateLoader.LoadCertificate(tls.RemoteCertificate!.GetRawCertData());
         string? name = null;
         foreach (var extension in remote.Extensions)

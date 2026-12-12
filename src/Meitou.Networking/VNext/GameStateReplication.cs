@@ -980,6 +980,7 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
 
             if (ObservePresentationClock is { } observeClock)
                 AdvancePresentation(observeClock(_latestServerTick, _view.TimeScale, _view.SimulationStepSeconds));
+            bool researchChanged = baseline;
             var departures = new List<GameEntityDeparture>();
             int count = r.ReadInt32();
             if (count < 0 || count > 1_000_000 || count > (stream.Length - stream.Position) / 19)
@@ -1072,6 +1073,7 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
                     {
                         if (generation != 0)
                             throw new InvalidDataException("Invalid global field generation.");
+                        researchChanged |= field is 3 or 4 or 1050 or 1085;
                         var vf = GameComponentSchema.ViewFields.FirstOrDefault(f => f.Id == field);
                         if (vf is not null)
                             _view = vf.Apply(codec, _view, value);
@@ -1167,6 +1169,7 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
 
             if (_initialized)
             {
+                if (researchChanged && _view.ActiveFaction >= 0) _view = JoinResearch(_view);
                 WorldViewCodec.Validate(_view);
             }
         }
@@ -1174,6 +1177,16 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
         {
             throw new InvalidDataException("Truncated game publication.", e);
         }
+    }
+
+    // Join once per affected publication. Older views can still be in use by the renderer.
+    static PlayerWorldView JoinResearch(PlayerWorldView view)
+    {
+        var factions = view.Factions.ToArray();
+        int index = Array.FindIndex(factions, f => f.Faction == view.ActiveFaction);
+        if (index < 0) throw new InvalidDataException("Missing active faction for research.");
+        factions[index] = factions[index] with { Research = view.Snapshot.Research };
+        return view with { Factions = factions };
     }
 
     void ApplyEntityField(Entity e, ulong entity, uint generation, ushort field, byte[] value, long tick, ulong publication)

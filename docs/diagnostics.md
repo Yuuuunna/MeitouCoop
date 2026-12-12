@@ -24,7 +24,9 @@ Tracing sidecars discard unfinished correlations across switch generations; a se
 
 ## Server bandwidth diagnostics
 
-The server measures each authenticated player's combined sent and received QUIC UDP payload bytes over consecutive 10-second intervals.
+The server measures each authenticated player's combined sent and received bytes over consecutive 10-second intervals.
+`Transport` identifies QUIC UDP payload accounting or TCP framed application bytes before TLS. TCP excludes
+retransmission, TLS and IP overhead. Zero TCP RTT means unavailable.
 The default threshold is **0.5 Mbps** (500,000 bits/s, exactly 61.03515625 KiB/s). The `BandwidthDiagnosticThresholdKiBPerSecond`
 setting in `server.json` uses KiB/s and accepts fractional values. Zero disables automatic capture while preserving operator snapshots.
 The diagnostics switch controls both.
@@ -36,7 +38,7 @@ retains the newest 2048 intervals. Server operator captures and local recovery k
 the threshold. The bandwidth records stay out of player-scoped reports.
 
 `RoleZones` contains per-second role entity IDs, availability and coarse zone indices. `Components` counts outgoing synchronization
-records admitted to the bulk or lifecycle queues, plus motion payloads submitted to QUIC. Reliable component bytes include their record
+records admitted to the bulk or lifecycle queues, plus motion payloads submitted to the transport. Reliable component bytes include their record
 headers before any whole-publication compression. `PublicationFrameBytes` reports the resulting frame sizes. `SentBytes` and
 `ReceivedBytes` are separate transport measurements, including traffic such as QUIC control and retransmissions.
 `ByZone` attributes character records, located scene entries, single-zone terrain/map patches and single-zone motion payloads where
@@ -63,7 +65,7 @@ Output: `<DataDirectory>/diagnostics/batches/<report-id>/`:
   Runtime logs retain up to 10 MiB of source text, with the existing credential/path filtering and 1024-character line limit; unavailable
   logs are explicit in both manifests. No screenshot or save is taken remotely.
 
-Transfers use fixed control kinds 76–79 and bounded 60 KiB chunks on the existing low-priority QUIC bulk lane. They remain tied to the
+Transfers use fixed control kinds 76–79 and bounded 60 KiB chunks on the existing low-priority bulk lane. They remain tied to the
 authenticated session across gameplay view changes, with one outstanding pull/client and a 256 KiB/s client pacing limit. Each package
 is at most 16 MiB; SHA-256, length, batch ID and authenticated scope must agree before `.part` is renamed to `.zip`. The three-minute
 per-player deadline includes preparation and waiting for an upload slot; failures do not disconnect healthy gameplay. Client buffers

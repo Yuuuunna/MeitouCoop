@@ -135,8 +135,8 @@ contract, not a hardware/power-loss durability guarantee. Store files and certif
 in server state outside source control.
 
 Gameplay `AuthenticationProtocol` accepts only account GUID/token, at most 512 bytes, with no PlayerId.
-The QUIC peer accepts it after TLS and compatibility. Launcher connections verify the pinned TCP certificate
-before sending credentials; the game uses that same certificate to bootstrap QUIC. Public discovery and legacy
+The game peer accepts it after TLS and compatibility. Launcher connections verify the pinned TCP certificate
+before sending credentials; the game uses that same certificate to bootstrap QUIC or both TCP sockets. Public discovery and legacy
 profile bootstrap can still use encrypted TLS without a previously pinned identity.
 PFX loading uses a temporary user-key container on Windows (Schannel rejects ephemeral keys), ephemeral
 keys elsewhere. Callers own/dispose certificates and streams.
@@ -198,12 +198,12 @@ clone their ordered records, references, instances, slot lists and header metada
 serializing and parsing them twice during capture; mutable collections remain detached. Capture itself still
 costs world-thread time; see [local acceptance](networking.md#local-latency-results-protocol-20-baseline-historical).
 
-`QuicGameServer` accepts protocol 21 connections through the pinned native QUIC transport; TCP is used
-by `TcpDiscoveryServer` for compatibility metadata, mod downloads and launcher account operations. The client
-validates discovery metadata and certificate policy before opening QUIC, then `SecureServerPeer` requires
+`QuicGameServer` shares the gameplay admission limit across QUIC and paired TCP/TLS sessions from
+`TcpDiscoveryServer`. Discovery, mod downloads and launcher account operations remain on TCP. The client
+validates discovery metadata and certificate policy before connecting, then `SecureServerPeer` requires
 compatibility, authentication and private admission in order. Wrong credentials close without a world view.
-The listener defaults to 32 concurrent connections. Control, lifecycle, bulk and state use separate reliable
-streams/datagrams with bounded application queues; current limits and framing are in
+The listener defaults to 32 concurrent connections. Control, lifecycle, bulk and state use bounded application queues.
+Transport-specific limits and framing are in
 [networking-next](networking-next.md#protocol-and-transport-boundaries). Source review does not establish
 VPS capacity, accepted-throughput targets or graphical gameplay acceptance; see
 [networking acceptance](networking-next.md#acceptance-gates-requirements-not-measured-achievements).
@@ -219,7 +219,7 @@ malformed frames and queue failures still reach failure diagnostics; session cle
 Admission messages have a monotonic connection-local sequence, private roles/qualifications and command
 high-water. Busy durable transactions expose no speculative roles/qualifications. Entry names an owned
 persistent role; the host loader runs outside the loop, then ownership/liveness are checked again before
-Synchronizing. ACKs use the protocol 21 view/epoch grant fence in [networking-next](networking-next.md#replication-model); stale admission state requires a fresh view. Clients ignore older admission sequences and require both Active and a usable replica to enable controls. Role loss withdraws the replica. Reconnect invalidates old commands/connections.
+Synchronizing. ACKs use the protocol 22 view/epoch grant fence in [networking-next](networking-next.md#replication-model); stale admission state requires a fresh view. Clients ignore older admission sequences and require both Active and a usable replica to enable controls. Role loss withdraws the replica. Reconnect invalidates old commands/connections.
 
 `HeadlessEntryPreparation` retains an owned role's stored/current region (carrier position when carried),
 prepares navigation off-loop, and publishes/checks readiness on-loop. Grant changes, replacement, death or

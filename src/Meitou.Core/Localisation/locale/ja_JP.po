@@ -7288,6 +7288,9 @@ msgid "Recent servers"
 msgstr "最近使ったサーバー"
 
 #. machine-translated
+msgid "Auto (QUIC -> TCP)"
+msgstr "自動 (QUIC -> TCP)"
+
 msgid "Synchronize server mods before connecting"
 msgstr "接続前にサーバーのMODを同期する"
 

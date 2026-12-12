@@ -2858,6 +2858,7 @@ public sealed partial class MainWindow : Window
 
             GameArguments.Add(start, _config.LaunchArguments, renderer, save?.Folder, server);
             modSession?.Configure(start);
+            if (server is not null) start.Environment["MEITOU_TRANSPORT"] = _config.TransportMode;
             start.Environment.Remove(LauncherAccountFiles.ServerEnvironment);
             start.Environment.Remove(LauncherAccountFiles.AccountEnvironment);
             if (account is { } selection)

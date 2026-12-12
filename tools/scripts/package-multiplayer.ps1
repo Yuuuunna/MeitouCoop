@@ -67,7 +67,7 @@ Meitou 多人测试包 — 仅输入服务器地址 / Windows x64 / .NET 自包�
 解压服务端，双击 start-server.cmd。看到 Listening 后即可连接。默认 localhost:27800。
 首次生成 server.json 和 server-data；保留 server-data，它包含身份、证书和世界存档。
 输入 save 保存，输入 stop 正常停机。
-局域网：停服后将 server.json 的 BindAddress 设为 0.0.0.0、AdvertisedHost 设为服务器局域网 IP，允许 TCP 和 UDP 27800 入站，再启动。TCP 只提供公开连接信息，游戏使用 QUIC/UDP。
+局域网：停服后将 server.json 的 BindAddress 设为 0.0.0.0、AdvertisedHost 设为服务器局域网 IP，允许 TCP 和 UDP 27800 入站，再启动。游戏支持 QUIC 和双连接 TCP/TLS，共用同一端口号。自动模式在 QUIC 建连超时等情况下尝试 TCP。可在新版启动器中指定 TCP (TLS)，保留服务端模组同步。
 
 2. 连接
 解压客户端，双击 start-client.cmd，选择“多人游戏”，输入服务器 IP:端口即可。
@@ -112,7 +112,7 @@ foreach ($kind in @('client', 'server')) {
     # Vendor runtimes are optional client dependencies; retain their nested notices from publish output.
     $quicRuntime = Join-Path (Join-Path $stageRoot $kind) 'native/quic'
     foreach ($required in @('Meitou.QuicTransport.dll', 'msquic.dll', 'manifest.json')) {
-        if (!(Test-Path -LiteralPath (Join-Path $quicRuntime $required) -PathType Leaf)) { throw "Missing protocol 21 runtime: $kind/$required" }
+        if (!(Test-Path -LiteralPath (Join-Path $quicRuntime $required) -PathType Leaf)) { throw "Missing QUIC runtime: $kind/$required" }
     }
     New-Item -ItemType Directory -Path (Join-Path $destination 'native') | Out-Null
     Copy-Item -LiteralPath $quicRuntime -Destination (Join-Path $destination 'native/quic') -Recurse

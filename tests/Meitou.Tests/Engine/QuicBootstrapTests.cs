@@ -13,7 +13,7 @@ public class QuicBootstrapTests
     static ServerInformation Information()
     {
         Dictionary<string, string> rules = [];
-        return new(new(21, ServerCompatibility.EngineBuild, ContentManifest.RulesDigest(rules), new('A', 64)), rules, [], true);
+        return new(new(CompatibilityHandshake.Protocol, ServerCompatibility.EngineBuild, ContentManifest.RulesDigest(rules), new('A', 64)), rules, [], true);
     }
 
     [Fact, Trait("Category", "Slow")]

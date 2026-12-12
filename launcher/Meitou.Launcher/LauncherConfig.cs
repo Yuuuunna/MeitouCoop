@@ -181,6 +181,7 @@ public sealed class LauncherConfig
     /// The most recently requested server address.
     /// </summary>
     public string ServerAddress { get; set; } = "";
+    public string TransportMode { get; set; } = "auto";
 
     /// <summary>
     /// Synchronizes an isolated server mod profile before starting a client through Connect; off preserves manual/older-server entry.

@@ -34,8 +34,11 @@ public sealed class BandwidthScheduler
     TimeSpan _last;
     ulong _nextReservation = 1;
     ulong _cursor;
-    public BandwidthScheduler(Func<TimeSpan> monotonicNow)
+    readonly int _stateLimit;
+    public BandwidthScheduler(Func<TimeSpan> monotonicNow, int stateLimit = MaximumLaneOutstandingSends)
     {
+        if (stateLimit is < 1 or > MaximumLaneOutstandingSends) throw new ArgumentOutOfRangeException(nameof(stateLimit));
+        _stateLimit = stateLimit;
         ArgumentNullException.ThrowIfNull(monotonicNow);
         _now = monotonicNow;
         _last = _now();
@@ -43,7 +46,27 @@ public sealed class BandwidthScheduler
 
     sealed class Peer
     {
-        public readonly List<Work> Pending = [];
+        public readonly LinkedList<Work>[] Queues = [new(), new(), new(), new()];
+        public readonly int[] Bytes = new int[4];
+        public readonly Dictionary<ulong, LinkedListNode<Work>> State = [];
+        public LinkedList<Work> Motion => Queues[(int)ScheduledLane.State];
+
+        public Work Remove(LinkedListNode<Work> node)
+        {
+            var work = node.Value;
+            Queues[(int)work.Lane].Remove(node);
+            Bytes[(int)work.Lane] -= work.MaximumBytes;
+            if (work.Lane == ScheduledLane.State) State.Remove(work.Key);
+            return work;
+        }
+
+        public void ClearMotion()
+        {
+            Motion.Clear();
+            State.Clear();
+            Bytes[(int)ScheduledLane.State] = 0;
+        }
+
         public int Outstanding;
         public readonly int[] OutstandingByLane = new int[4];
     }
@@ -67,11 +90,23 @@ public sealed class BandwidthScheduler
     /// Releases all unsent closures on withdrawal. Already admitted native buffers remain
     /// accounted until completion. This is not a cross-lane transport or authorization fence.
     /// </summary>
-    public void DiscardPending(ulong peer) => _peers[peer].Pending.Clear();
+    public void DiscardPending(ulong peer)
+    {
+        var state = _peers[peer];
+        foreach (var queue in state.Queues) queue.Clear();
+        state.State.Clear();
+        Array.Clear(state.Bytes);
+    }
     /// <summary>
     /// Discards one unsent state key; admitted buffers and other lanes are unchanged.
     /// </summary>
-    public bool CancelState(ulong peer, ulong key) => _peers[peer].Pending.RemoveAll(w => w.Lane == ScheduledLane.State && w.Key == key) != 0;
+    public bool CancelState(ulong peer, ulong key)
+    {
+        var state = _peers[peer];
+        if (!state.State.TryGetValue(key, out var node)) return false;
+        state.Remove(node);
+        return true;
+    }
     /// <summary>
     /// State key is an opaque collision-free entity/component/generation identity assigned by the caller.
     /// Descriptor counts and declared payload bytes are bounded independently. Callers must bound
@@ -93,26 +128,33 @@ public sealed class BandwidthScheduler
             throw new ArgumentOutOfRangeException(nameof(maximumApplicationBytes));
         var state = _peers[peer];
         Expire(state);
-        var old = lane == ScheduledLane.State ? state.Pending.Find(w => w.Lane == lane && w.Key == key) : null;
-        int bytes = state.Pending.Where(w => w.Lane == lane).Sum(w => w.MaximumBytes) - (old?.MaximumBytes ?? 0);
-        int count = state.Pending.Count(w => w.Lane == lane) - (old is null ? 0 : 1);
-        bool full = bytes + maximumApplicationBytes > MaximumQueuedBytes || (lane == ScheduledLane.Control && count >= 64) || (lane == ScheduledLane.State && count >= MaximumStateKeys) || (lane is ScheduledLane.Lifecycle or ScheduledLane.Bulk && count >= MaximumReliableQueuedItems);
-        if (full)
+        bool replaced = lane == ScheduledLane.State && CancelState(peer, key);
+        int index = (int)lane;
+        var queue = state.Queues[index];
+        int capacity = lane switch { ScheduledLane.Control => 64, ScheduledLane.State => MaximumStateKeys, _ => MaximumReliableQueuedItems };
+        if (queue.Count >= capacity || state.Bytes[index] + maximumApplicationBytes > MaximumQueuedBytes)
         {
-            if (lane == ScheduledLane.State)
-            {
-                // Old unsent state cannot become a replay backlog. Caller must reduce cadence/subscription.
-                state.Pending.RemoveAll(w => w.Lane == ScheduledLane.State);
-                return ScheduleOutcome.ReduceSubscription;
-            }
-
-            return lane == ScheduledLane.Lifecycle ? ScheduleOutcome.CloseSlowPeer : ScheduleOutcome.Busy;
+            if (lane != ScheduledLane.State) return lane == ScheduledLane.Lifecycle ? ScheduleOutcome.CloseSlowPeer : ScheduleOutcome.Busy;
+            state.ClearMotion();
+            return ScheduleOutcome.ReduceSubscription;
         }
+        var node = queue.AddLast(new Work(lane, key, maximumApplicationBytes, serialize, _last));
+        state.Bytes[index] += maximumApplicationBytes;
+        if (lane == ScheduledLane.State) state.State.Add(key, node);
+        return replaced ? ScheduleOutcome.Coalesced : ScheduleOutcome.Queued;
+    }
 
-        if (old is not null)
-            state.Pending.Remove(old);
-        state.Pending.Add(new(lane, key, maximumApplicationBytes, serialize, _last));
-        return old is null ? ScheduleOutcome.Queued : ScheduleOutcome.Coalesced;
+    LinkedListNode<Work>? Next(Peer peer)
+    {
+        if (peer.Outstanding >= MaximumOutstandingSends) return null;
+        if (peer.Queues[0].First is { } control) return control;
+        if (peer.Outstanding >= MaximumOutstandingSends - 16) return null;
+        for (int i = 1; i < peer.Queues.Length; i++)
+        {
+            int limit = i == (int)ScheduledLane.State ? _stateLimit : MaximumLaneOutstandingSends;
+            if (peer.OutstandingByLane[i] < limit && peer.Queues[i].First is { } node) return node;
+        }
+        return null;
     }
 
     public bool TryAdmit(out ScheduledSend? send)
@@ -123,12 +165,11 @@ public sealed class BandwidthScheduler
         {
             var peer = _peers[id];
             Expire(peer);
-            var work = peer.Pending.Where(w => w.Lane == ScheduledLane.Control ? peer.Outstanding < MaximumOutstandingSends : peer.Outstanding < MaximumOutstandingSends - 16 && peer.OutstandingByLane[(int)w.Lane] < MaximumLaneOutstandingSends).OrderBy(w => w.Lane).FirstOrDefault();
-            if (work is null)
-                continue;
+            var node = Next(peer);
+            if (node is null) continue;
             if (_nextReservation == ulong.MaxValue)
                 throw new InvalidOperationException("Reservation IDs exhausted.");
-            peer.Pending.Remove(work);
+            var work = peer.Remove(node);
             byte[] payload = work.Serialize() ?? throw new InvalidDataException("Serializer returned null.");
             if (payload.Length > work.MaximumBytes)
                 throw new InvalidDataException("Serializer exceeded admitted size.");
@@ -161,8 +202,7 @@ public sealed class BandwidthScheduler
         Advance();
         var state = _peers[peer];
         Expire(state);
-        var work = state.Pending.Where(w => w.Lane == ScheduledLane.State);
-        return (work.Count(), work.Sum(w => w.MaximumBytes));
+        return (state.State.Count, state.Bytes[(int)ScheduledLane.State]);
     }
 
     void Advance()
@@ -173,5 +213,9 @@ public sealed class BandwidthScheduler
         _last = current;
     }
 
-    void Expire(Peer peer) => peer.Pending.RemoveAll(w => w.Lane == ScheduledLane.State && _last - w.Created >= TimeSpan.FromMilliseconds(100));
+    void Expire(Peer peer)
+    {
+        while (peer.Motion.First is { } node && _last - node.Value.Created >= TimeSpan.FromMilliseconds(100))
+            peer.Remove(node);
+    }
 }

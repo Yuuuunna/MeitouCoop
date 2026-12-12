@@ -56,9 +56,18 @@ public sealed partial class CoopPage : UserControl
         SourceBox.SelectedIndex = config.UseLocalClient ? 1 : 0;
         LocalPathBox.Text = config.LocalClientPath ?? "";
         AddressBox.Text = config.ServerAddress;
+        TransportBox.SelectedIndex = config.TransportMode switch { "quic" => 1, "tcp" => 2, _ => 0 };
         SyncModsBox.IsChecked = config.SyncServerMods;
         ShowHistory();
         _updating = false;
+    }
+
+    void Transport_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_updating || _config is null || TransportBox.SelectedIndex < 0) return;
+        _config.TransportMode = TransportBox.SelectedIndex switch { 1 => "quic", 2 => "tcp", _ => "auto" };
+        try { _config.Save(); }
+        catch (Exception error) when (IsClientError(error)) { ShowProblem(error.Message); }
     }
 
     /// <summary>
