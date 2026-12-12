@@ -8060,3 +8060,27 @@ msgstr "문 열고 닫기"
 
 msgid "Use bed"
 msgstr "침대 사용"
+
+msgid "Whole outpost"
+msgstr "기지 전체"
+
+msgid "This building"
+msgstr "이 건물만"
+
+msgid "Place buildings"
+msgstr "건물 배치"
+
+msgid "Use blueprints"
+msgstr "설계도 사용"
+
+msgid "Applies to existing buildings only. Individual switches can override it."
+msgstr "기존 건물에만 적용됩니다. 이후 개별 변경할 수 있습니다."
+
+msgid "More than 2048 buildings. Select a single building."
+msgstr "건물이 2048개를 넘습니다. 한 건물을 선택하세요."
+
+msgid "{1} · {2} · {3}"
+msgstr "{1} · {2} · {3}"
+
+msgid "Build for {1}"
+msgstr "{1}에 건설"

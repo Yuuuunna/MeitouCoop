@@ -75,6 +75,12 @@ public sealed record PlaceBuildings(IReadOnlyList<PlannedBuilding> Plans) : Fact
     /// Wall line intents, once per line; ordinary single-building commands leave this empty.
     /// </summary>
     public IReadOnlyList<PlannedWallLine> WallLines { get; init; } = [];
+
+    /// <summary>
+    /// For delegated placement only, the authorized site anchoring the recipient outpost.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Anchor { get; init; }
 }
 
 /// <summary>A displayed building and, for forwarded wall operations, its displayed root.</summary>

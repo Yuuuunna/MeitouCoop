@@ -561,6 +561,8 @@ public sealed partial class WorldViewCodec
             throw new InvalidDataException("Invalid party player references.");
 
         var members = party.Members.ToHashSet();
+        if (party.Blueprints is null || party.Blueprints.Any(b => b is null || b.Faction < 0 || b.Buildings is null
+            || b.Buildings.Any(string.IsNullOrEmpty))) throw new InvalidDataException("Invalid party blueprints.");
         if (party.ManagedFactions is null || party.ManagedFactions.Any(f => f < 0)) throw new InvalidDataException("Invalid managed factions.");
         if (party.Assets is null) throw new InvalidDataException("Missing party asset grants.");
         var keys = new HashSet<(PlayerId, string)>();

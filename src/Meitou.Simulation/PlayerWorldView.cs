@@ -187,7 +187,10 @@ public sealed partial class World
         var buildings = Buildings.Published(BuildingRevision).Where(b => Nearby(b.Position) || Manage(b.Owner))
             .Select(b => (Manage(b.Owner) || Parties.Assets.Find(connection.Player, b.Id) is { } grant
                 && (grant.Rights & (SiteRight.Build | SiteRight.Repair)) != 0 ? b : b with { Materials = [] }) with
-            { AuthorityFaction = Construction.ConstructionSystem.Root(Buildings, Buildings.Find(b.Id))?.Owner ?? -1 }).ToArray();
+            {
+                AuthorityFaction = Construction.ConstructionSystem.Root(Buildings, Buildings.Find(b.Id))?.Owner ?? -1,
+                OutpostNumber = Manage(b.Owner) ? Buildings.Find(b.Id)!.Town : 0
+            }).ToArray();
         var workSites = _production?.WorkSites(this, anchors, rules.Radius, Nearby) ?? [];
         var managedMachines = _production is null ? [] : Machines.All.Where(m => Manage(_production.StorageOwner(this, m.Site)))
             .Select(m => m.Site).ToHashSet(StringComparer.Ordinal);

@@ -105,6 +105,11 @@ public sealed record BuildingSnapshot(string Id, string Record, Vector3 Position
     public string? TownName { get; init; }
     public ulong SiteRevision { get; init; }
     public ulong RootRevision { get; init; }
+
+    /// <summary>
+    /// Canonical outpost for the manager's batch editor. Names are not unique.
+    /// </summary>
+    public int OutpostNumber { get; init; }
     /// <summary>The current root owner's faction for revision-bound remote commands.</summary>
     public int AuthorityFaction { get; init; } = -1;
 

@@ -395,6 +395,13 @@ Doors permits the building-wide open/close action only on unlocked leaves. Secur
 Repair can target a damaged door. A player-built bed checks the controller's Bed grant on approach and arrival,
 including automatic selection. This does not alter town rental rules, capacity or power checks.
 
+**Observed** (source): a bulk change names up to 2048 existing sites in one manager-owned outpost.
+All listed instances are validated first. Compatible sites receive individual grants, editable separately.
+Demolition, placement and technology are always per site. Place authorizes new plans inside that site's outpost,
+owned by the outpost faction. The owner must know the plans. Without Technology the builder must also know them.
+Together they expose the owner's building catalogue only for the delegated build menu. Neither placement nor
+technology authorizes a wallet debit, transfers unlocks or grants work on the resulting sites.
+
 ## Authorized world views
 
 `AuthorityGateway.CaptureView` runs on the serialized world owner for a current Synchronizing/Active

@@ -337,6 +337,8 @@ public static class CommandProtocol
                 Position(focus);
                 break;
             case PlaceBuildings placement:
+                if (placement.Anchor is { } anchor && (anchor.Length is 0 or > 4096 || placement.AccessRevision == 0))
+                    throw new InvalidDataException("Invalid placement anchor.");
                 if (placement.Builders is null || placement.Plans is null || placement.Plans.Count > 2048)
                     throw new InvalidDataException("Invalid placement batch.");
                 foreach (var plan in placement.Plans)

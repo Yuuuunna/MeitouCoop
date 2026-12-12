@@ -348,10 +348,8 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         {
             case PlaceBuildings place:
             {
-                if (world.CommandFaction(place, FactionPermission.ManageAssets)is not { Index: >= 0 } faction)
-                    break;
-                if (place.Plans.Count > 2048 || place.Issuer is not null && Settings.Placement is null)
-                    break;
+                if (place.Plans.Count > 2048 || place.Issuer is not null && Settings.Placement is null) break;
+                if (PlacementOwner(world, place) is not { Index: >= 0 } faction) break;
                 var placed = new List<BuildSite>(place.Plans.Count);
                 var batch = Settings.Placement?.BeginBatch(world, place.Issuer, faction.Index, place);
                 for (int i = 0; i < place.Plans.Count; i++)
@@ -365,7 +363,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
                 AttachWalls(world.Buildings, Data, placed);
                 if (placed.Count > 0 && !placed[^1].InNoTown)
                     TownRefit.Reassess(world, TownLookup.PlayerTownOf(world, placed[^1]), this);
-                if (placed.Count > 0 && Root(reg, placed[^1]) is { } root)
+                if (place.Anchor is null && placed.Count > 0 && Root(reg, placed[^1]) is { } root)
                     OrderPlacedBuilding(world, place, root);
                 break;
             }
@@ -2670,6 +2668,29 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         AttachWalls(world.Buildings, Data, placed);
         if (placed.Count > 0 && !placed[^1].InNoTown) TownRefit.Reassess(world, TownLookup.PlayerTownOf(world, placed[^1]), this);
         return sites;
+    }
+
+    /// <summary>
+    /// Place only within the named outpost. Owner unlocks and live placement checks still apply to each piece.
+    /// Without Technology the builder must know the plans too. No automatic construction or spending grant.
+    /// </summary>
+    FactionState? PlacementOwner(World world, PlaceBuildings command)
+    {
+        if (command.Anchor is not { } id) return world.CommandFaction(command, FactionPermission.ManageAssets);
+        if (command.Issuer is not { } actor || !world.Parties.Assets.Allows(command, id, SiteRight.Place)) return null;
+        if (world.Buildings.Find(id) is not { Town: > 0 } site || site.Owner != command.Faction) return null;
+        if (world.Buildings.FindTown(site.Town) is not { } town || town.Owner != site.Owner) return null;
+
+        bool technology = world.Parties.Assets.Allows(command, id, SiteRight.Technology);
+        int builder = world.Players.Find(actor)!.State.Faction;
+        var centre = new Vector2(town.Position.X, town.Position.Z);
+        foreach (var plan in command.Plans)
+        {
+            if (Vector2.DistanceSquared(centre, new(plan.Position.X, plan.Position.Z)) > town.Radius * town.Radius) return null;
+            if (plan.Parent is { } parent && world.Buildings.Find(parent)?.Town != site.Town) return null;
+            if (!technology && !Unlocked(world, plan.Record, builder)) return null;
+        }
+        return world.Factions.Find(site.Owner);
     }
 
     BuildSite? Place(World world, PlannedBuilding plan, int faction, PlayerId? actor, IConstructionPlacementBatch? batch, int index)

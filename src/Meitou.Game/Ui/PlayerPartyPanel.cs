@@ -51,6 +51,11 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     bool _assets;
 
     /// <summary>
+    /// Group edits are opt-in and expire when the selection changes.
+    /// </summary>
+    string? _batchSite;
+
+    /// <summary>
     /// The recipient presenting these controls.
     /// </summary>
     PlayerId Self => player.Session.LocalPlayer;
@@ -185,6 +190,7 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     void SupplyTab(bool supplies)
     {
         _assets = false;
+        _batchSite = null;
         _supplies = supplies;
         _receiving = false;
         _page = 0;
@@ -213,20 +219,32 @@ sealed class PlayerPartyPanel(PlayerInterface player)
             return;
         }
 
-        Add(controls, Box(left, top + 38 * scale, scale, 8, 704), site.CustomName ?? site.Name);
+        if (_batchSite != id || !edit) _batchSite = null;
+        bool batch = _batchSite is not null;
+        Add(controls, Box(left, top + 38 * scale, scale, 8, 460), site.CustomName ?? site.Name);
+        if (edit && site.OutpostNumber > 0)
+            Add(controls, Box(left, top + 38 * scale, scale, 470, 242), batch ? Loc.Tr("Whole outpost") : Loc.Tr("This building"),
+                () => _batchSite = batch ? null : id);
         Switch(0, SiteRight.Build, Loc.Tr("Construction work"));
         Switch(1, SiteRight.Repair, Loc.Tr("Repair building"));
         if (site.LevelPlacement is null)
         {
             Switch(2, SiteRight.Upgrade, Loc.Tr("Upgrade building"));
-            Switch(3, SiteRight.Demolish, Loc.Tr("Allow demolition"));
+            if (!batch) Switch(3, SiteRight.Demolish, Loc.Tr("Allow demolition"));
         }
         Switch(10, SiteRight.Enter, Loc.Tr("Private entry"));
         if (snapshot.Doors.Keys.Any(d => d.Building == site.Id)) Switch(11, SiteRight.Doors, Loc.Tr("Open and close doors"));
         if (snapshot.Beds.Any(b => b.Id == site.Id + "@bed0")) Switch(4, SiteRight.Bed, Loc.Tr("Use bed"));
         else if (machine is not null) MachineRights();
 
-        Add(controls, Box(left, top + 190 * scale, scale, 8, 704), Loc.Tr("Access ends on disconnect. Withdrawals require viewing stock."));
+        if (!batch && (site.OutpostNumber > 0 || (grant?.Rights & (SiteRight.Place | SiteRight.Technology)) > 0))
+        {
+            Switch(12, SiteRight.Place, Loc.Tr("Place buildings"));
+            Switch(13, SiteRight.Technology, Loc.Tr("Use blueprints"));
+        }
+        Add(controls, Box(left, top + 190 * scale, scale, 8, 704), batch
+            ? Loc.Tr("Applies to existing buildings only. Individual switches can override it.")
+            : Loc.Tr("Access ends on disconnect. Withdrawals require viewing stock."));
 
         void MachineRights()
         {
@@ -252,11 +270,26 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         void Switch(int index, SiteRight right, string label)
         {
             bool on = ((grant?.Rights ?? SiteRight.None) & right) != 0;
-            var box = Box(left, top + (68 + 30 * (index / 3)) * scale, scale, 8 + index % 3 * 235, 233);
+            var box = Box(left, top + (68 + 30 * (index / 4)) * scale, scale, 8 + index % 4 * 176, 174);
             var change = new SiteChange(site.Id, site.SiteRevision, party.SupplyRevision, right, !on);
-            void SendChange() => player.Say(new PartyCommand(PartyAction.SetAsset, peer.Id) { Tick = player.Session.CommandTick, Asset = change });
+            void Submit(SiteChange request) => player.Say(new PartyCommand(PartyAction.SetAsset, peer.Id)
+                { Tick = player.Session.CommandTick, Asset = request });
+            void SendChange() => Submit(change);
             void Toggle()
             {
+                if (batch)
+                {
+                    var targets = snapshot.Buildings.Where(b => b.OutpostNumber == site.OutpostNumber && b.Owner == site.Owner && b.WallParent is null)
+                        .Select(b => new SiteTarget(b.Id, b.SiteRevision)).Take(2049).ToArray();
+                    if (targets.Length > 2048)
+                    {
+                        player.Confirm(label, Loc.Tr("More than 2048 buildings. Select a single building."), () => _batchSite = null);
+                        return;
+                    }
+                    var prompt = Loc.Tr("{1} · {2} · {3}", peer.Name, label, on ? Loc.Tr("Off") : Loc.Tr("On"));
+                    player.Confirm(Loc.Tr("Whole outpost"), prompt, () => Submit(change with { Town = site.OutpostNumber, Batch = targets }));
+                    return;
+                }
                 if (right == SiteRight.Demolish && !on)
                     player.Confirm(Loc.Tr("Allow demolition"), Loc.Tr("Allow {1} to dismantle {2}?", peer.Name, site.CustomName ?? site.Name), SendChange);
                 else SendChange();

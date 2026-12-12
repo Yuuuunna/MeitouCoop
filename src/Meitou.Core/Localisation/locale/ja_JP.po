@@ -8060,3 +8060,27 @@ msgstr "扉を開閉"
 
 msgid "Use bed"
 msgstr "ベッドを使う"
+
+msgid "Whole outpost"
+msgstr "拠点全体"
+
+msgid "This building"
+msgstr "この建物のみ"
+
+msgid "Place buildings"
+msgstr "建物を配置"
+
+msgid "Use blueprints"
+msgstr "設計図を使用"
+
+msgid "Applies to existing buildings only. Individual switches can override it."
+msgstr "既存の建物のみ対象です。設定後も個別に変更できます。"
+
+msgid "More than 2048 buildings. Select a single building."
+msgstr "建物が2048件を超えています。個別に選択してください。"
+
+msgid "{1} · {2} · {3}"
+msgstr "{1} · {2} · {3}"
+
+msgid "Build for {1}"
+msgstr "{1}のために建築"

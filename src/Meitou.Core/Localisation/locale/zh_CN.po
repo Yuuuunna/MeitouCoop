@@ -8857,3 +8857,27 @@ msgstr "开关门"
 
 msgid "Use bed"
 msgstr "使用床铺"
+
+msgid "Whole outpost"
+msgstr "整个基地"
+
+msgid "This building"
+msgstr "仅此建筑"
+
+msgid "Place buildings"
+msgstr "放置建筑"
+
+msgid "Use blueprints"
+msgstr "使用科技蓝图"
+
+msgid "Applies to existing buildings only. Individual switches can override it."
+msgstr "只应用于现有建筑。可再单独调整每座建筑。"
+
+msgid "More than 2048 buildings. Select a single building."
+msgstr "建筑超过 2048 座，请切换到单栋授权。"
+
+msgid "{1} · {2} · {3}"
+msgstr "{1} · {2} · {3}"
+
+msgid "Build for {1}"
+msgstr "为{1}建造"

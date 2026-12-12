@@ -230,6 +230,11 @@ public sealed record PartyView(IReadOnlyList<PartyPlayerEntry> Players, IReadOnl
     public IReadOnlyList<int> ManagedFactions { get; init; } = [];
 
     /// <summary>
+    /// Read-only catalogues. No queue, research progress or faction resource is transferred.
+    /// </summary>
+    public IReadOnlyList<SharedBlueprints> Blueprints { get; init; } = [];
+
+    /// <summary>
     /// The local recipient's displayed permission for a specific site.
     /// </summary>
     public SiteGrant? Received(PlayerId viewer, string site) => Assets.FirstOrDefault(g => g.Recipient == viewer && g.Site == site);

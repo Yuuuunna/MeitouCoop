@@ -184,10 +184,12 @@ public sealed class WorldParties(World world)
                 Giving = Supplies.Permissions(recipient, id),
                 Receiving = Supplies.Permissions(id, recipient)
             }).ToArray();
+        var grants = Assets.Publish(recipient);
         return new(entries, Array.AsReadOnly(members), incoming, outgoing, Markers(world, recipient, members, visible))
         {
             SupplyRevision = Supplies.Revision(recipient),
-            Assets = Assets.Publish(recipient),
+            Assets = grants,
+            Blueprints = Assets.Blueprints(recipient, grants),
             ManagedFactions = members.Length == 0 ? [] : world.Players.Find(recipient)!.Memberships
                 .Where(m => (m.Value & FactionPermission.ManageAssets) != 0).Select(m => m.Key).ToArray()
         };

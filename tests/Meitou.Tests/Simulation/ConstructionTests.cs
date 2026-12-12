@@ -194,14 +194,29 @@ public class ConstructionTests
         world.Players.AssignInitial(b.Id, actor);
         var owner = Connect(a.Id);
         var worker = Connect(b.Id);
+        var town = world.Buildings.AddTown(site.Position, site.Owner);
+        site.Town = town.Number;
+        var second = AddSite(rig, Hut, site.Owner, site.Position + new Vector3(150, 0, 0));
+        second.Town = town.Number;
         Send(a.Id, new PartyCommand(PartyAction.Invite, b.Id) { Tick = world.Tick });
         Send(b.Id, new PartyCommand(PartyAction.Accept, a.Id) { Tick = world.Tick });
         Send(a.Id, new PartyCommand(PartyAction.SetAsset, b.Id)
         {
             Tick = world.Tick,
             Asset = new(site.Id, world.BuildingRevision(site), Party(owner).SupplyRevision, SiteRight.Build, true)
+            {
+                Town = town.Number,
+                Batch = [new(site.Id, world.BuildingRevision(site)), new(second.Id, world.BuildingRevision(second))]
+            }
+        });
+        Assert.Equal(2, Party(worker).Assets.Count);
+        Send(a.Id, new PartyCommand(PartyAction.SetAsset, b.Id)
+        {
+            Tick = world.Tick,
+            Asset = new(second.Id, world.BuildingRevision(second), Party(owner).SupplyRevision, SiteRight.Build, false)
         });
         var access = Assert.Single(Party(worker).Assets);
+        Assert.Equal(site.Id, access.Site);
         Send(b.Id, Displayed(world, new DismantleOrder([actor], site.Id) { Tick = 0, AccessRevision = access.Revision }, site));
         Assert.Null(cold.BuildSite);
         Send(b.Id, Displayed(world, new BuildOrder([actor], site.Id) { Tick = 0, AccessRevision = access.Revision }, site));

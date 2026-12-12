@@ -8063,3 +8063,27 @@ msgstr "Ouvrir et fermer"
 
 msgid "Use bed"
 msgstr "Utiliser le lit"
+
+msgid "Whole outpost"
+msgstr "Tout l’avant-poste"
+
+msgid "This building"
+msgstr "Ce bâtiment"
+
+msgid "Place buildings"
+msgstr "Placer des bâtiments"
+
+msgid "Use blueprints"
+msgstr "Utiliser les plans"
+
+msgid "Applies to existing buildings only. Individual switches can override it."
+msgstr "Bâtiments existants uniquement. Chaque accès reste modifiable."
+
+msgid "More than 2048 buildings. Select a single building."
+msgstr "Plus de 2048 bâtiments. Sélectionnez-en un seul."
+
+msgid "{1} · {2} · {3}"
+msgstr "{1} · {2} · {3}"
+
+msgid "Build for {1}"
+msgstr "Construire pour {1}"

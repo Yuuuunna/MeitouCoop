@@ -334,7 +334,47 @@ sealed class BuildMode(PlayerInterface player)
     /// The buildings the player may build: every building while the level editor builds, otherwise the snapshot's unlocked ones.
     /// </summary>
     internal IReadOnlySet<string> Unlocked() =>
-        player.LevelEditorPanel.LevelBuild ? player.LevelEditorPanel.LevelEveryBuilding() : player.Session.CurrentSnapshot.UnlockedBuildings;
+        player.LevelEditorPanel.LevelBuild ? player.LevelEditorPanel.LevelEveryBuilding() : _sharedPlans ?? player.Session.CurrentSnapshot.UnlockedBuildings;
+
+    /// <summary>
+    /// The initial grant stays fixed throughout preview, undo and confirmation.
+    /// </summary>
+    SiteGrant? _anchor;
+
+    /// <summary>
+    /// The building owner for this explicit placement only.
+    /// </summary>
+    int _owner;
+
+    /// <summary>
+    /// A temporary build menu, never merged into the player's unlocks.
+    /// </summary>
+    IReadOnlySet<string>? _sharedPlans;
+
+    /// <summary>
+    /// Start an outpost placement from the teammate's selected building.
+    /// </summary>
+    void BuildFor(BuildingSnapshot site, SiteGrant grant)
+    {
+        if (Active || Services is null || player.FaithfulScreens.HasModal) return;
+        var party = player.Session.CurrentSnapshot.Party;
+        if (party?.Received(player.Session.LocalPlayer, site.Id)?.Revision != grant.Revision) return;
+        _owner = site.Owner;
+        _anchor = grant;
+        if ((grant.Rights & SiteRight.Technology) != 0)
+            _sharedPlans = party.Blueprints.Single(b => b.Faction == _owner).Buildings.ToHashSet(StringComparer.Ordinal);
+        SetBuildMode(true);
+    }
+
+    /// <summary>
+    /// Resolve preview floors for the selected beneficiary, without changing character or faction selection.
+    /// </summary>
+    GhostFloor? PreviewFloor(GhostFloor? floor)
+    {
+        if (_anchor is null || floor is null) return floor;
+        var parent = player.Session.CurrentSnapshot.Buildings.FirstOrDefault(s => s.Id == floor.Building);
+        return floor with { Owned = parent?.Owner == _owner };
+    }
 
     /// <summary>
     /// B: opens build mode (pausing the game and closing the inventory windows), or closes it (the queue of unconfirmed ghosts is dropped).
@@ -389,6 +429,8 @@ sealed class BuildMode(PlayerInterface player)
             BuildQueue.Clear();
             _undoStack.Clear();
             _redoStack.Clear();
+            _anchor = null;
+            _sharedPlans = null;
             player.FaithfulScreens.Close("build");
             ClearBlueNodes();
             ShowGhosts();
@@ -671,7 +713,7 @@ sealed class BuildMode(PlayerInterface player)
         var query = new PlacementQuery(building, position, rotation, yaw, on?.Floor ?? currentFloor, host.Parts(building.Id),
             otherQueue, snapshot.Characters, otherSites, host.Towns(), host.PlayerFactionId(), host.Placement)
         {
-            On = on,
+            On = PreviewFloor(on),
             Carrier = FloorUnder(snapshot, position, player.Picking.CarrierHidden),
         };
         string? refusal = null;
@@ -927,7 +969,7 @@ sealed class BuildMode(PlayerInterface player)
         var query = new PlacementQuery(building, position, rotation, _ghostYaw, on?.Floor ?? 0, host.Parts(building.Id),
             BuildQueue, snapshot.Characters, snapshot.Buildings, host.Towns(), host.PlayerFactionId(), host.Placement)
         {
-            On = on,
+            On = PreviewFloor(on),
             Surface = surface,
             StoodOn = stoodOn,
             Carrier = FloorUnder(snapshot, position, player.Picking.CarrierHidden),
@@ -1172,7 +1214,7 @@ sealed class BuildMode(PlayerInterface player)
         _nodeTargets.Clear();
         _snapHostSeen.Clear();
         bool levelBuild = player.LevelEditorPanel.LevelBuild;
-        int playerFaction = player.Session.ActiveFaction;
+        int playerFaction = _anchor is null ? player.Session.ActiveFaction : _owner;
         var sites = player.Session.CurrentSnapshot.Buildings;
         float maxDistSq = radius * radius;
         foreach (var s in sites)
@@ -1941,7 +1983,9 @@ sealed class BuildMode(PlayerInterface player)
         player.Say(new PlaceBuildings([.. planned])
         {
             Tick = player.Session.CommandTick,
-            Faction = player.Session.ActiveFaction,
+            Faction = _anchor is null ? player.Session.ActiveFaction : _owner,
+            Anchor = _anchor?.Site,
+            AccessRevision = _anchor?.Revision ?? 0,
             WallLines = PlannedLines(),
             Builders = player.SelectedIds(),
         });
@@ -2476,6 +2520,8 @@ sealed class BuildMode(PlayerInterface player)
         player.Production.AddMachineVerb(verbs, site, selection);
         if (site.Complete && player.Production.Machine(site.Id) is { } machine) AddMachineVerbs(verbs, site, selection, machine, own);
 
+        if (Allowed(SiteRight.Place))
+            verbs.Add((Loc.Tr("Build for {1}", site.TownName ?? SiteName(site)), () => BuildFor(site, grant!)));
         if (Allowed(Simulation.SiteRight.Upgrade) && site.LevelPlacement is null)
             verbs.Add((Loc.Tr("Upgrade building"), () => player.Say(new UpgradeSite(site.Id)
             {
