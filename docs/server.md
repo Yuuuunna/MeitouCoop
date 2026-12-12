@@ -221,8 +221,13 @@ high-water. Busy durable transactions expose no speculative roles/qualifications
 persistent role; the host loader runs outside the loop, then ownership/liveness are checked again before
 Synchronizing. ACKs use the protocol 22 view/epoch grant fence in [networking-next](networking-next.md#replication-model); stale admission state requires a fresh view. Clients ignore older admission sequences and require both Active and a usable replica to enable controls. Role loss withdraws the replica. Reconnect invalidates old commands/connections.
 
-`HeadlessEntryPreparation` retains an owned role's stored/current region (carrier position when carried),
-prepares navigation off-loop, and publishes/checks readiness on-loop. Grant changes, replacement, death or
+`HeadlessEntryPreparation` retains the selected role's 3x3 neighbourhood and the distinct landing zones
+of all living stored squad members and linked carry groups. Carried roles use the carrier position.
+Navigation prepares off-loop. The world owner rechecks grants and readiness before restoring the group.
+**Verified** by `EntryRetainsOnlyTheArrivalRingAndDistantRestoreDependencies` for zones 26.13 and 21.19,
+including a carrier in another squad. `SlowEntryAnswersAdmissionQueriesBeyondTheQueueLimit` checks that
+one preparation per connection leaves the reader available for 80 status queries. Pending queries coalesce.
+An interrupted preparation logs its stage, focus role, missing zones and planned stored role locations. Grant changes, replacement, death or
 leaving the prepared region fail without relocation/new roles; leases always release. Stored player records
 are restored only after their regions are ready, and population/fixture/carry dependencies precede admission.
 

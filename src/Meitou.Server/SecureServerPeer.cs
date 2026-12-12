@@ -92,6 +92,7 @@ public sealed class SecureServerPeer
             AuthoritativeCommandChannel? commands = null;
             AuthenticatedPlayerSession? session = null;
             World? source = null;
+            Task? entryWork = null;
             Task? publishing = null;
             Task? reading = null;
             Task? acknowledging = null;
@@ -211,6 +212,7 @@ public sealed class SecureServerPeer
                     new(session.Connection.World, session.Connection.Player.Value, session.Connection.Generation));
                 var incoming = Channel.CreateBounded<WireFrame>(new BoundedChannelOptions(64) { SingleReader = true, SingleWriter = true });
                 long queuedBytes = 0;
+                int pendingAdmission = 0;
                 var ackGate = new object ();
                 var coalescedAcks = new Dictionary<(WireMessage Kind, ulong Session, ulong View, ulong Id), WireFrame>();
                 acknowledging = AcknowledgeInputs();
@@ -219,6 +221,7 @@ public sealed class SecureServerPeer
                 await foreach (var frame in incoming.Reader.ReadAllAsync(stop.Token).ConfigureAwait(false))
                 {
                     Interlocked.Add(ref queuedBytes, -frame.Payload.Length - 12);
+                    if (frame.Kind == WireMessage.AdmissionQuery) Interlocked.Exchange(ref pendingAdmission, 0);
                     LatencyFrameTrace.Command(frame, new(session.Connection.World, session.Connection.Player, session.Connection.Generation), Meitou.Diagnostics.LatencyStage.ServerBusinessDequeued);
                     if (!await _loop.InvokeAsync(() => _sessions.IsCurrent(session), stop.Token).ConfigureAwait(false))
                         break;
@@ -289,20 +292,9 @@ public sealed class SecureServerPeer
                             break;
                         case WireMessage.EnterWorld:
                             var entry = SessionProtocol.ReadEnter(frame);
-                            bool allowed = await _loop.InvokeAsync(() => CanPrepare(entry.FocusRole), stop.Token).ConfigureAwait(false);
-                            if (allowed)
-                            {
-                                using var preparing = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-                                preparing.CancelAfter(_options.PreparationTimeout);
-                                if (await _prepareEntry(session.Connection, entry.FocusRole, preparing.Token).ConfigureAwait(false))
-                                    await _loop.InvokeAsync(() =>
-                                    {
-                                        if (CanEnter(entry.FocusRole))
-                                            source.Authority.BeginSynchronization(session.Connection);
-                                    }, stop.Token).ConfigureAwait(false);
-                            }
-
-                            await Send([await Status().ConfigureAwait(false)], stop.Token).ConfigureAwait(false);
+                            if (entryWork is { IsCompleted: false }) break;
+                            if (entryWork is not null) await entryWork.ConfigureAwait(false);
+                            entryWork = PrepareEntry(entry.FocusRole);
                             break;
                         case WireMessage.BulkManifestAck:
                         case WireMessage.BulkAck:
@@ -334,8 +326,6 @@ public sealed class SecureServerPeer
                             await _loop.InvokeAsync(() => observation = requested, stop.Token).ConfigureAwait(false);
                             break;
                         case WireMessage.AdmissionQuery:
-                            if (!frame.Payload.IsEmpty)
-                                throw new InvalidDataException("Admission query must be empty.");
                             await Send([await Status().ConfigureAwait(false)], stop.Token).ConfigureAwait(false);
                             break;
                         default:
@@ -346,6 +336,33 @@ public sealed class SecureServerPeer
                 bool CanPrepare(EntityId role) => ReferenceEquals(source, _loop.Runtime.World) && source.Authority.GetPhase(session.Connection) == AdmissionPhase.Preparing && !source.HasPendingDurableMutation && source.Players.KnownRoles(session.Connection.Player).Any(g => g.Entity == role && source.Players.Find(session.Connection.Player)!.IsMember(g.Faction));
                 bool CanEnter(EntityId role) => CanPrepare(role) && source.Entities.TryResolve(role, out var character) && source.Players.CanControl(session.Connection.Player, character);
                 Task<WireFrame> Status(bool authenticated = false) => _loop.InvokeAsync(() => SessionProtocol.Admission(session.Connection, source.Authority.ReadAdmission(session.Connection) ?? throw new IOException("Connection was replaced."), authenticated), stop.Token);
+                // Do not hold the sole business reader while navigation and stored squads load.
+                async Task PrepareEntry(EntityId role)
+                {
+                    try
+                    {
+                        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                        deadline.CancelAfter(_options.PreparationTimeout);
+                        bool allowed = await _loop.InvokeAsync(() => CanPrepare(role), deadline.Token).ConfigureAwait(false);
+                        if (allowed && await _prepareEntry(session.Connection, role, deadline.Token).ConfigureAwait(false))
+                            await _loop.InvokeAsync(() =>
+                            {
+                                if (CanEnter(role)) source.Authority.BeginSynchronization(session.Connection);
+                            }, deadline.Token).ConfigureAwait(false);
+                        await Send([await Status().ConfigureAwait(false)], stop.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException error) when (!stop.IsCancellationRequested)
+                    {
+                        stop.Cancel();
+                        throw new TimeoutException($"Entry preparation timed out for player={session.Connection.Player.Value} role={role.Value}.", error);
+                    }
+                    catch
+                    {
+                        stop.Cancel();
+                        throw;
+                    }
+                }
+
                 async Task Reply(Task<AuthorityReceipt> pending)
                 {
                     try
@@ -511,6 +528,11 @@ public sealed class SecureServerPeer
                             }
 
                             SpendInputBudget(frame.Payload.Length + 12);
+                            if (frame.Kind == WireMessage.AdmissionQuery)
+                            {
+                                if (!frame.Payload.IsEmpty) throw new InvalidDataException("Admission query must be empty.");
+                                if (Interlocked.Exchange(ref pendingAdmission, 1) != 0) continue;
+                            }
                             if (Interlocked.Add(ref queuedBytes, frame.Payload.Length + 12) > 4 * WireFrame.MaximumPayload || !incoming.Writer.TryWrite(frame))
                                 throw new InvalidDataException("Connection input queue exceeded.");
                         }
@@ -985,6 +1007,7 @@ public sealed class SecureServerPeer
                 Exception? backgroundFailure = null;
                 foreach (var task in new[]
                 {
+                    entryWork,
                     publishing,
                     reading,
                     acknowledging

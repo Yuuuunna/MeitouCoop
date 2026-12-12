@@ -1,80 +1,103 @@
-using Meitou.Simulation.Saving;
 using System.Numerics;
 using Meitou.Data.World;
 using Meitou.Runtime;
 using Meitou.Simulation;
+using Meitou.Simulation.Saving;
 
 namespace Meitou.Server;
 
-/// <summary>
-/// Arrival navigation for a loaded owned role. IO prepares geometry; publication and grant checks stay on the shared world owner.
-/// </summary>
+/// <summary>Retain the arrival neighbourhood and the exact regions needed to restore the saved party.</summary>
 public sealed class HeadlessEntryPreparation(HeadlessWorld host, ServerWorldLoop loop)
 {
-    sealed record Preparation(World World, CharacterControl Grant, ZoneCoordinate[] Zones, IDisposable Lease);
+    sealed record Preparation(World World, CharacterControl Grant, ZoneCoordinate Centre, ZoneCoordinate[] Zones,
+        (EntityId Role, ZoneCoordinate Zone)[] Roles, IDisposable Lease);
+
+    enum Stage { Navigation, Population, Restore, Ready, Revoked }
+
+    static ZoneCoordinate Zone(Vector3 at) => WorldLayout.ZoneOf(at.X, at.Z);
+
+    internal static ZoneCoordinate[] RequiredZones(ZoneCoordinate centre, IEnumerable<ZoneCoordinate> members)
+    {
+        var zones = members.ToHashSet();
+        if (zones.Any(z => !z.IsInsideGrid)) throw new InvalidDataException("Saved party lies outside the world grid.");
+        for (int z = -1; z <= 1; z++)
+        for (int x = -1; x <= 1; x++)
+        {
+            var zone = new ZoneCoordinate(centre.X + x, centre.Y + z);
+            if (zone.IsInsideGrid) zones.Add(zone);
+        }
+        return zones.OrderBy(z => z.X).ThenBy(z => z.Y).ToArray();
+    }
+
+    Preparation? Begin(AuthorityConnection connection, EntityId entity)
+    {
+        if (!ReferenceEquals(host.Runtime, loop.Runtime) || host.Content.Navigation is null) return null;
+        var world = host.World;
+        if (Locate(world, connection, entity) is not { Position: { } at } location) return null;
+        var centre = Zone(at);
+        if (!centre.IsInsideGrid) return null;
+        var roles = world.StoredPlayerRoles?.RestoreLocations(entity).Select(r => (r.Role, Zone: Zone(r.Position))).ToArray() ?? [];
+        var zones = RequiredZones(centre, roles.Select(r => r.Zone));
+        return new(world, location.Grant, centre, zones, roles, world.Regions.Retain(zones, simulation: true));
+    }
+
+    static PlayerRoleLocation? Locate(World world, AuthorityConnection connection, EntityId entity)
+    {
+        if (world.HasPendingDurableMutation || world.Authority.GetPhase(connection) != AdmissionPhase.Preparing) return null;
+        var role = world.Authority.LocateRole(connection, entity);
+        return role?.Availability is PlayerRoleAvailability.Available or PlayerRoleAvailability.Stored ? role : null;
+    }
+
     public async Task<bool> PrepareAsync(AuthorityConnection connection, EntityId entity, CancellationToken cancellation)
     {
-        var prepared = await loop.InvokeAsync(() =>
+        var plan = await loop.InvokeAsync(() => Begin(connection, entity), cancellation).ConfigureAwait(false);
+        if (plan is null) return false;
+        using var lease = plan.Lease;
+        var navigation = host.Content.Navigation!;
+        var stage = Stage.Navigation;
+        try
         {
-            if (!ReferenceEquals(host.Runtime, loop.Runtime) || host.Content.Navigation is null || host.World.HasPendingDurableMutation || host.World.Authority.GetPhase(connection) != AdmissionPhase.Preparing || host.World.Authority.LocateRole(connection, entity)is not { Availability: PlayerRoleAvailability.Available or PlayerRoleAvailability.Stored, Position: { } at } location)
-                return null;
-            var centre = WorldLayout.ZoneOf(at.X, at.Z);
-            if (!centre.IsInsideGrid)
-                return null;
-            var zones = (
-                from z in Enumerable.Range(-1, 3)from x in Enumerable.Range(-1, 3)let zone = new ZoneCoordinate(centre.X + x, centre.Y + z)
-                where zone.IsInsideGrid
-                select zone).ToArray();
-            var lease = host.World.Regions.Retain(zones, simulation: true);
-            try
+            await loop.InvokeAsync(() => host.Runtime.Synchronize(), cancellation).ConfigureAwait(false);
+            while (stage is not (Stage.Ready or Stage.Revoked))
             {
-                host.Runtime.Synchronize();
-                return new Preparation(host.World, location.Grant, zones, lease);
+                if (stage == Stage.Navigation)
+                    await Task.WhenAll(plan.Zones.Select(navigation.PrepareZone)).WaitAsync(cancellation).ConfigureAwait(false);
+                stage = await loop.InvokeAsync(() => Advance(connection, plan), cancellation).ConfigureAwait(false);
+                if (stage is not (Stage.Ready or Stage.Revoked))
+                    await Task.Delay(10, cancellation).ConfigureAwait(false);
             }
-            catch
-            {
-                lease.Dispose();
-                throw;
-            }
-        }, cancellation).ConfigureAwait(false);
-        if (prepared is null)
-            return false;
-        using (prepared.Lease)
+            return stage == Stage.Ready;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            while (true)
-            {
-                await Task.WhenAll(prepared.Zones.Select(host.Content.Navigation!.PrepareZone)).WaitAsync(cancellation).ConfigureAwait(false);
-                int status = await loop.InvokeAsync(() =>
-                {
-                    if (!ReferenceEquals(prepared.World, host.World) || host.World.HasPendingDurableMutation || host.World.Authority.LocateRole(connection, entity)is not { Availability: PlayerRoleAvailability.Available or PlayerRoleAvailability.Stored, Position: { } at } location || location.Grant != prepared.Grant || !prepared.Zones.Contains(WorldLayout.ZoneOf(at.X, at.Z)))
-                        return -1;
-                    host.Runtime.Synchronize();
-                    bool population = host.World.PreparePopulation(at);
-                    if (!host.World.Entities.TryResolve(entity, out _) && host.World.StoredPlayerRoles is { } stored)
-                    {
-                        stored.Restore(entity, p => host.Content.Navigation!.IsReady(WorldLayout.ZoneOf(p.X, p.Z)));
-                        if (stored.Failed(entity))
-                            return -1;
-                    }
-
-                    return population && TryRole(host.World, connection, entity, out var grant, out _) && grant == prepared.Grant && prepared.Zones.All(host.Content.Navigation!.IsReady) ? 1 : 0;
-                }, cancellation).ConfigureAwait(false);
-                if (status != 0)
-                    return status == 1;
-                await Task.Delay(10, cancellation).ConfigureAwait(false);
-            }
+            var missing = plan.Zones.Where(z => !navigation.IsReady(z)).Select(z => $"{z.X}.{z.Y}");
+            var roles = plan.Roles.Select(r => $"{r.Role.Value}@{r.Zone.X}.{r.Zone.Y}");
+            Console.Error.WriteLine($"admission {DateTime.UtcNow:O} interrupted player={connection.Player.Value} role={entity.Value} " +
+                $"stage={stage} missingZones=[{string.Join(',', missing)}] restoreRoles=[{string.Join(',', roles)}]");
+            throw;
         }
     }
 
-    static bool TryRole(World world, AuthorityConnection connection, EntityId entity, out CharacterControl grant, out Vector3 position)
+    Stage Advance(AuthorityConnection connection, Preparation plan)
     {
-        grant = default;
-        position = default;
-        if (world.HasPendingDurableMutation || world.Authority.GetPhase(connection) != AdmissionPhase.Preparing || !world.Entities.TryResolve(entity, out var role) || world.Players.ControlOf(role)is not { } control || control.Player != connection.Player)
-            return false;
-        int slot = world.Characters.TryResolveNext(world.Characters.Cold(role.Slot)!.CarriedBy, out int carrier) ? carrier : role.Slot;
-        grant = control;
-        position = world.Characters.Current[slot].Position;
-        return true;
+        var world = plan.World;
+        var entity = plan.Grant.Entity;
+        if (!ReferenceEquals(world, host.World)) return Stage.Revoked;
+        if (Locate(world, connection, entity) is not { Position: { } at } location || location.Grant != plan.Grant) return Stage.Revoked;
+        var current = Zone(at);
+        if (Math.Abs(current.X - plan.Centre.X) > 1 || Math.Abs(current.Y - plan.Centre.Y) > 1) return Stage.Revoked;
+
+        host.Runtime.Synchronize();
+        bool population = world.PreparePopulation(at);
+        var navigation = host.Content.Navigation!;
+        if (!plan.Zones.All(navigation.IsReady)) return Stage.Navigation;
+        if (!world.Entities.TryResolve(entity, out _) && world.StoredPlayerRoles is { } stored)
+        {
+            stored.Restore(entity, p => navigation.IsReady(Zone(p)));
+            if (stored.Failed(entity)) throw new InvalidDataException($"Stored role {entity.Value} could not be restored.");
+        }
+        if (!population) return Stage.Population;
+        if (!world.Entities.TryResolve(entity, out var role)) return Stage.Restore;
+        return world.Players.ControlOf(role) == plan.Grant ? Stage.Ready : Stage.Revoked;
     }
 }

@@ -29,6 +29,37 @@ public partial class SecureServerTests
         return state;
     }
 
+    [Fact]
+    public async Task SlowEntryAnswersAdmissionQueriesBeyondTheQueueLimit()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int preparations = 0;
+        await using var scene = new Scene((_, _, token) =>
+        {
+            Interlocked.Increment(ref preparations);
+            entered.TrySetResult();
+            return release.Task.WaitAsync(token);
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        var actor = scene.Actors[0];
+        await using var client = await ConnectRemote(scene, actor.Credential, token);
+        client.RequestEntry(actor.Grant.Entity);
+        await entered.Task.WaitAsync(token);
+        client.RequestEntry(actor.Grant.Entity);
+        for (int i = 0; i < 80; i++)
+        {
+            ulong before = client.State.Admission.State.Sequence;
+            client.RefreshAdmission();
+            var reply = await WaitRemote(client, state => state.Admission.State.Sequence > before, token);
+            Assert.Equal(AdmissionPhase.Preparing, reply.Admission.State.Phase);
+        }
+        Assert.Equal(1, preparations);
+        release.SetResult(true);
+        await WaitRemote(client, s => s.CanControl, token);
+    }
+
     [Theory]
     [InlineData(GameTransportMode.Tcp)]
     [InlineData(GameTransportMode.Auto)]

@@ -1,4 +1,6 @@
 using System.Numerics;
+using Meitou.Data.World;
+using Meitou.Server;
 using Meitou.Data.Gameplay.Ai;
 using Meitou.Data.Gameplay.Bodies;
 using Meitou.Data.Save;
@@ -48,6 +50,59 @@ public partial class SaveWorldTests
         restored.Players.AssignInitial(owner, newcomer);
         Assert.False(restored.StarterAvatars.IsProtected(newcomer));
         Assert.False(restored.StarterAvatars.CanInherit(owner, newcomer));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EntryRetainsOnlyTheArrivalRingAndDistantRestoreDependencies(bool carryAcrossSquads)
+    {
+        using var g = NewGame(items: true);
+        var player = new PlayerId(2);
+        g.World.Players.Register(player);
+        g.World.Players.SetMembership(player, g.Data.PlayerFaction, FactionPermission.All);
+        foreach (var role in g.Squad.Members) g.World.Players.AssignInitial(player, role);
+        var leader = g.Squad.Leader;
+        var grant = g.World.Players.ControlOf(leader)!.Value;
+        var other = g.Squad.Members.First(id => id != leader);
+        if (carryAcrossSquads)
+        {
+            var separate = SquadManagement.NewSquad(g.World, g.Data.Db, Vector3.Zero, "Carrier", g.Data.PlayerFaction);
+            g.Squad.Members.Remove(other);
+            separate.Members.Add(other);
+            separate.Leader = other;
+            g.World.Characters.Cold(other.Slot)!.SquadId = separate.Id;
+            g.World.Characters.Cold(other.Slot)!.Carrying = leader;
+            g.World.Characters.Cold(leader.Slot)!.CarriedBy = other;
+        }
+        var save = SaveCapture.Capture(g.World, g.Data, new SaveClock(1, 12, 0));
+        var metadata = PlayerRegistrySave.Capture(g.World, g.Data);
+        var near = new ZoneCoordinate(26, 13);
+        var far = new ZoneCoordinate(21, 19);
+        var carrier = g.World.Players.ControlOf(other)!.Value;
+        foreach (var member in save.Platoons.SelectMany(p => p.Characters))
+        {
+            var (x, z) = WorldLayout.ZoneOrigin(EntitySave.Read(member) == carrier.Entity ? far : near);
+            member.Position = new((float)x + 100, 300, (float)z + 100);
+        }
+        using var restored = EmptyWorld();
+        SaveLoader.Load(restored, save, g.Data, new SaveLoadOptions { MultiplayerMetadata = metadata, DeferPlayerRoles = true });
+        PlayerRegistrySave.Restore(restored, g.Data, metadata);
+        var stored = restored.StoredPlayerRoles!;
+        var locations = stored.RestoreLocations(grant.Entity).ToArray();
+        Assert.Equal(4, locations.Length);
+        static ZoneCoordinate Zone(Vector3 p) => WorldLayout.ZoneOf(p.X, p.Z);
+        var focus = Zone(locations.Single(x => x.Role == grant.Entity).Position);
+        Assert.Equal(carryAcrossSquads ? far : near, focus);
+        var zones = HeadlessEntryPreparation.RequiredZones(focus, locations.Select(x => Zone(x.Position)));
+        Assert.Equal(10, zones.Length);
+        Assert.Contains(far, zones);
+        Assert.Contains(near, zones);
+        Assert.DoesNotContain(new ZoneCoordinate(24, 16), zones);
+        Assert.False(stored.Restore(grant.Entity, p => Zone(p) == focus));
+        Assert.Equal(0, restored.Characters.Count);
+        Assert.True(stored.Restore(grant.Entity, p => zones.Contains(Zone(p))));
+        Assert.Equal(4, restored.Characters.Count);
     }
 
     [Fact]

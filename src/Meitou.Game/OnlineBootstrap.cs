@@ -190,6 +190,7 @@ internal static class OnlineBootstrap
 
     internal static async Task WaitReadyAsync(RemoteGameSession session, EntityId role, CancellationToken token)
     {
+        ulong? queriedSequence = null;
         int polls = 0;
         bool observedRole = false;
         while (!session.State.CanControl || session.State.View is null)
@@ -201,7 +202,9 @@ internal static class OnlineBootstrap
                 throw new InvalidOperationException("The selected role died or lost authorization during preparation. No replacement character was created.");
             observedRole |= visible is not null;
             await Task.Delay(250, token).ConfigureAwait(false);
-            if (++polls % 8 == 0) session.RefreshAdmission();
+            if (++polls % 8 != 0 || queriedSequence == state.Sequence) continue;
+            queriedSequence = state.Sequence;
+            session.RefreshAdmission();
         }
     }
 

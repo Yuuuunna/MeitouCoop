@@ -152,6 +152,43 @@ public sealed class StoredPlayerRoles
         return partner.Position;
     }
 
+    // Preparation and restoration must follow exactly the same saved squad and carry links.
+    HashSet<Group> RestoreGroups(Group root)
+    {
+        var needed = new HashSet<Group> { root };
+        var pending = new Queue<Group>();
+        pending.Enqueue(root);
+        int count = 0;
+        while (pending.TryDequeue(out var group))
+        {
+            count += group.Entries.Count;
+            if (count > 4096) throw new InvalidDataException("Stored carry dependency group is too large.");
+            foreach (var entry in group.Entries)
+            {
+                if (entry.Dead || entry.Consumed) continue;
+                if (StoredPartner(entry) is { } partner && needed.Add(partner.Group)) pending.Enqueue(partner.Group);
+            }
+        }
+        return needed;
+    }
+
+    Entry? StoredPartner(Entry entry)
+    {
+        if (entry.Source.GameState is not { } state) return null;
+        var hand = Hand.Read(state, "carrying");
+        if (hand.IsNull || _world.Saved?.Handles.Character(hand) is not { } source) return null;
+        return _sources.GetValueOrDefault(source) is { Dead: false, Consumed: false } other ? other : null;
+    }
+
+    /// <summary>Unconsumed positions for one authorized arrival, including dormant squads and carry dependencies.</summary>
+    public IEnumerable<(EntityId Role, Vector3 Position)> RestoreLocations(EntityId entity)
+    {
+        if (!_entities.TryGetValue(entity, out var selected) || selected.Dead || selected.Consumed) yield break;
+        foreach (var group in RestoreGroups(selected.Group))
+        foreach (var entry in group.Entries)
+            if (!entry.Consumed && !entry.Dead) yield return (entry.Entity, Position(entry));
+    }
+
     /// <summary>
     /// Restore complete saved squads only after their regions are ready. Failure leaves every unconsumed record retryable.
     /// </summary>
@@ -162,18 +199,7 @@ public sealed class StoredPlayerRoles
         if (!_world.AtTickBoundary || _world.HasPendingDurableMutation) throw new InvalidOperationException("Stored roles require an available world boundary.");
         if (_world.Entities.TryResolve(entity, out _)) return true;
         if (!_entities.TryGetValue(entity, out var selected) || selected.Dead || selected.Consumed) return false;
-        var needed = new HashSet<Group>(); var pending = new Queue<Group>(); pending.Enqueue(selected.Group);
-        while (pending.TryDequeue(out var group))
-        {
-            if (!needed.Add(group)) continue;
-            if (needed.Sum(g => g.Entries.Count) > 4096) throw new InvalidDataException("Stored carry dependency group is too large.");
-            foreach (var entry in group.Entries.Where(e => !e.Consumed && !e.Dead))
-            {
-                var partner = entry.Source.GameState is { } state ? Hand.Read(state, "carrying") : Hand.Null;
-                if (!partner.IsNull && _world.Saved?.Handles.Character(partner) is { } source && _sources.TryGetValue(source, out var other) && !other.Dead && !other.Consumed)
-                    pending.Enqueue(other.Group);
-            }
-        }
+        var needed = RestoreGroups(selected.Group);
         var entries = needed.SelectMany(g => g.Entries).Where(e => !e.Consumed && !e.Dead).ToArray();
         if (!retry && needed.Any(g => g.Failed)) return false;
         if (entries.Any(e => !ReferenceEquals(_world.Squads.Find(e.Group.Squad.Id), e.Group.Squad) || !ready(Position(e)))) return false;
