@@ -71,6 +71,8 @@ sealed class GameLoop(GameHost host)
     /// <see cref="FollowFrameGeneration"/>.
     /// </summary>
     FrameGenerationMethod _frameGenerationAsked, _frameGenerationLoaded;
+    FrameGenerationMethod RequestedFrameGeneration => _hdrAtStart || _headless || host.DeferVendorRendering
+        ? FrameGenerationMethod.Off : host.Config.FrameGenerationMethod;
     /// <summary>
     /// Whether frame generation is held off for the rest of the run: the video memory in use reached the VRAM guard's budget while it was on
     /// (<see cref="HoldFrameGenerationOverBudget"/>).
@@ -384,9 +386,9 @@ sealed class GameLoop(GameHost host)
         host.Sound.BeginAudio();
         _hdrAtStart = host.GameOptions.Hdr ?? host.Config.Hdr;   // read at start-up only
         // HDR output keeps the plain swapchain.
-        _frameGenerationAsked = _hdrAtStart || _headless ? FrameGenerationMethod.Off : host.Config.FrameGenerationMethod;
+        _frameGenerationAsked = RequestedFrameGeneration;
 
-        // Load before the device so the settings panel can switch to DLSS without restarting.
+        if (host.DeferVendorRendering) Console.WriteLine("upscaler  deferring DLSS, FSR and frame generation until the online world opens");
         _display = new VulkanDisplay(_headless ? null : WindowOptions.Default with
         {
             Size = new Vector2D<int>(host.WorldOptions.Width, host.WorldOptions.Height),
@@ -395,7 +397,7 @@ sealed class GameLoop(GameHost host)
             IsVisible = false,
             FramesPerSecond = 0,
             UpdatesPerSecond = 0,
-        }, _vsync, dlss: true, frameGeneration: _frameGenerationAsked, hdr: _hdrAtStart, monitor: host.WorldOptions.Monitor);
+        }, _vsync, dlss: !host.DeferVendorRendering, frameGeneration: _frameGenerationAsked, hdr: _hdrAtStart, monitor: host.WorldOptions.Monitor);
         _frameGenerationLoaded = FrameGenerationSetup.Available(_display, _frameGenerationAsked) ? _frameGenerationAsked : FrameGenerationMethod.Off;
         host.Streamline = _display.Streamline;
         host.Ngx = _display.Ngx;
@@ -1977,7 +1979,7 @@ sealed class GameLoop(GameHost host)
     void FollowFrameGeneration()
     {
         HoldFrameGenerationOverBudget();
-        var wanted = _hdrAtStart || _headless || _frameGenerationOverBudget ? FrameGenerationMethod.Off : host.Config.FrameGenerationMethod;
+        var wanted = _frameGenerationOverBudget ? FrameGenerationMethod.Off : RequestedFrameGeneration;
         if (wanted == _frameGenerationAsked) return;
 
         _frameGenerationAsked = wanted;

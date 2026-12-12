@@ -190,7 +190,7 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
             host.Loader.LoadingStep, host.Loader.AwaitLoading);
         if (!host.WorldOptions.NoParticles)
             host.TitleScreen.TitleParticleFactory = () => ParticleRenderer.Create(context, host.Assets, host.Gpu.Particles?.Library);
-        if (host.Gpu.Post is { } vendorPost)
+        if (!host.DeferVendorRendering && host.Gpu.Post is { } vendorPost)
             vendorPost.UpscalerFactory = VendorUpscalers.Factory(context, host.Streamline, host.Ngx);
 
         SetUpCamera();

@@ -642,6 +642,8 @@ sealed partial class GameHost(
     /// are disposed after. Returns the exit code.
     /// </summary>
     internal string? InitialServerAddress { get; init; }
+    // The Windows --connect lobby discards its Vulkan device before opening the world.
+    internal bool DeferVendorRendering => OperatingSystem.IsWindows() && InitialServerAddress is not null;
     internal Meitou.Networking.RemoteGameSession? NextOnline;
     internal bool ReturnToTitle;
 
