@@ -41,6 +41,27 @@ public class WorldPlayersTests
     static CharacterId Spawn(SimWorld world, int faction) =>
         world.Characters.Spawn(new CharacterHot(), new CharacterCold { Faction = faction, IsPlayer = true }, world.Tick);
 
+    /// <summary>
+    /// Nearby stock inspections and party role projections must see the current controller only.
+    /// </summary>
+    [Fact]
+    public void RoleCandidatesFollowTransfersAndMembershipRemovalInEntityOrder()
+    {
+        using var world = MakeWorld();
+        var a = world.Players.Register(new PlayerId(2));
+        var b = world.Players.Register(new PlayerId(3));
+        world.Players.SetMembership(a.Id, 4, FactionPermission.All);
+        world.Players.SetMembership(b.Id, 4, FactionPermission.All);
+        var first = world.Players.AssignInitial(a.Id, Spawn(world, 4));
+        var second = world.Players.AssignInitial(b.Id, Spawn(world, 4));
+        Assert.True(world.Players.TryTransfer(a.Id, first, b.Id, out var moved));
+        Assert.Empty(world.Players.KnownRoles(a.Id));
+        Assert.Equal([moved, second], world.Players.KnownRoles(b.Id));
+        world.Players.RemoveMembership(b.Id, 4);
+        Assert.Empty(world.Players.KnownRoles(b.Id));
+        Assert.False(world.Players.Validate(moved));
+    }
+
     [Fact]
     public void IndependentFactionsKeepFundsAndResearchWhileMembershipChanges()
     {

@@ -59,7 +59,7 @@ public sealed partial class WorldPlayers
             if (saved.Account is { } account) _accounts.Add(account, player.Id);
             _players.Add(player.Id.Value, player);
         }
-        foreach (var grant in state.Controls) _controls.Add(grant.Entity, grant);
+        foreach (var grant in state.Controls) IndexControl(grant);
         foreach (var retired in state.Retired!) _retiredRoles.Add(retired.Entity, retired.Kind);
         _revision = state.Revision;
         _explicitControl = state.ExplicitControl;

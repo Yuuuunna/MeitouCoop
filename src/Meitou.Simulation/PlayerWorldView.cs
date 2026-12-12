@@ -545,7 +545,8 @@ public sealed partial class World
         var production = _production!;
         var grant = managed ? null : Parties.Assets.Find(recipient, machine.Site);
         var work = grant?.Rights ?? SiteRight.None;
-        var rights = work != 0 && production.InStockRange(this, recipient, machine.Site, true) ? work : SiteRight.None;
+        bool inspect = shown || !machine.Data.IsStorage || (work & SiteRight.Settings) != 0;
+        var rights = work != 0 && inspect && production.InStockRange(this, recipient, machine.Site, true) ? work : SiteRight.None;
         bool stock = managed || (rights & SiteRight.View) != 0 || grant is null && production.CanInspectStock(this, recipient, machine.Site);
         bool controls = managed || (rights & (SiteRight.Arrange | SiteRight.Settings)) != 0 || stock && (rights & SiteRight.Queue) != 0;
         bool operate = (work & (SiteRight.Operate | SiteRight.Research)) != 0;
@@ -558,8 +559,8 @@ public sealed partial class World
             Operable = (stock || operate) && view.Operable,
             IsAutomatic = (stock || operate) && view.IsAutomatic,
             Function = stock || operate ? view.Function : -1,
-            IsStorage = (stock || controls || haul || (work & SiteRight.Deposit) != 0) && view.IsStorage,
-            IsStorageBuilding = (stock || haul) && view.IsStorageBuilding,
+            IsStorage = (stock || controls || haul || (work & (SiteRight.View | SiteRight.Deposit)) != 0) && view.IsStorage,
+            IsStorageBuilding = (managed || haul || grant is null && stock) && view.IsStorageBuilding,
             PutPriority = stock || controls ? view.PutPriority : default,
             TakePriority = stock || controls ? view.TakePriority : default,
             SiteRevision = production.WorkSiteRevision(this, machine.Site),

@@ -38,6 +38,11 @@ public sealed class WorldPlayer
     readonly SortedDictionary<int, FactionPermission> _memberships = [];
     readonly Dictionary<int, ulong> _membershipRevisions = [];
 
+    /// <summary>
+    /// Candidate keys only. WorldPlayers holds the single authoritative control record for each entity.
+    /// </summary>
+    internal SortedSet<ulong> RoleIds { get; } = [];
+
     internal WorldPlayer(PlayerId id, PlayerState state) => (Id, State) = (id, state);
 
     public PlayerId Id { get; }
@@ -166,14 +171,7 @@ public sealed partial class WorldPlayers
     {
         EnsureMutable();
         var player = Required(id);
-        foreach (var (entity, control) in _controls.ToArray())
-        {
-            if (control.Player != id || control.Faction != faction) continue;
-
-            _controls.Remove(entity);
-            _retiredRoles.Remove(entity);
-            _world.Parties.RemoveEntity(entity);
-        }
+        foreach (var control in KnownRoles(id).Where(c => c.Faction == faction).ToArray()) DropControl(control);
         player.RemoveMembership(faction);
         if (player.State.Faction == faction) player.State.Faction = -1;
         PruneView(player);
@@ -196,13 +194,39 @@ public sealed partial class WorldPlayers
     /// <summary>
     /// Ownership records including unloaded and dead roles; absence from the active table is not absence of a role.
     /// </summary>
-    public IEnumerable<CharacterControl> KnownRoles(PlayerId player) => _controls.Values.Where(c => c.Player == player).OrderBy(c => c.Entity.Value);
+    public IEnumerable<CharacterControl> KnownRoles(PlayerId player)
+    {
+        if (Find(player) is not { } owner) yield break;
+        foreach (ulong entity in owner.RoleIds) yield return _controls[new EntityId(entity)];
+    }
+
+    /// <summary>
+    /// Index a new, transferred or restored role in stable entity order.
+    /// </summary>
+    void IndexControl(CharacterControl grant)
+    {
+        if (_controls.TryGetValue(grant.Entity, out var old)) Required(old.Player).RoleIds.Remove(grant.Entity.Value);
+        _controls[grant.Entity] = grant;
+        Required(grant.Player).RoleIds.Add(grant.Entity.Value);
+    }
+
+    /// <summary>
+    /// Remove the authoritative record and its owner and party indexes together.
+    /// </summary>
+    void DropControl(CharacterControl grant)
+    {
+        _controls.Remove(grant.Entity);
+        Required(grant.Player).RoleIds.Remove(grant.Entity.Value);
+        _retiredRoles.Remove(grant.Entity);
+        _world.Parties.RemoveEntity(grant.Entity);
+    }
+
     internal CharacterControl? KnownControl(EntityId entity) => _controls.TryGetValue(entity, out var grant) ? grant : null;
 
     /// <summary>
     /// Persistent grants that have no recorded death or permanent removal.
     /// </summary>
-    internal IEnumerable<CharacterControl> PartyGrants => _controls.Values.Where(g => !_retiredRoles.ContainsKey(g.Entity));
+    internal IEnumerable<CharacterControl> PartyGrants(PlayerId player) => KnownRoles(player).Where(g => !_retiredRoles.ContainsKey(g.Entity));
 
     public bool Validate(CharacterControl grant) =>
         !_retiredRoles.ContainsKey(grant.Entity) && _controls.TryGetValue(grant.Entity, out var current) && current == grant &&
@@ -221,7 +245,7 @@ public sealed partial class WorldPlayers
         var entity = _world.Entities.Track(character);
         if (_controls.ContainsKey(entity)) throw new InvalidOperationException("The character already has a controller.");
         var grant = new CharacterControl(id, entity, faction, NextRevision());
-        _controls.Add(entity, grant);
+        IndexControl(grant);
         _world.Parties.SyncEntity(grant);
         Required(id).RoleHistory = PlayerRoleHistory.Assigned;
         return grant;
@@ -235,7 +259,7 @@ public sealed partial class WorldPlayers
             Find(actor)?.HasPermission(faction, FactionPermission.AssignCharacters) != true ||
             Find(recipient)?.IsMember(faction) != true) return false;
         granted = new CharacterControl(recipient, expected.Entity, faction, NextRevision());
-        _controls[expected.Entity] = granted;
+        IndexControl(granted);
         _world.Parties.SyncEntity(granted);
         Required(recipient).RoleHistory = PlayerRoleHistory.Assigned;
         PruneView(Required(expected.Player));
@@ -250,9 +274,8 @@ public sealed partial class WorldPlayers
         EnsureMutable();
         if (!_world.Characters.TryResolveNext(character, out int slot)) return;
         var entity = _world.Characters.Cold(slot)!.Entity;
-        if (!_controls.Remove(entity, out var grant)) return;
-        _retiredRoles.Remove(entity);
-        _world.Parties.RemoveEntity(entity);
+        if (!_controls.TryGetValue(entity, out var grant)) return;
+        DropControl(grant);
         NextRevision();
         PruneView(Required(grant.Player));
     }

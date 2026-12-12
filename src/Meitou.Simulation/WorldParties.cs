@@ -129,8 +129,8 @@ public sealed class WorldParties(World world)
         _byEntity.Clear();
         if (_byPlayer.Count == 0) return;
 
-        foreach (var grant in world.Players.PartyGrants)
-            if (_byPlayer.TryGetValue(grant.Player, out ulong party)) _byEntity.Add(grant.Entity, party);
+        foreach (var (player, party) in _byPlayer)
+            foreach (var grant in world.Players.PartyGrants(player)) _byEntity.Add(grant.Entity, party);
     }
 
     /// <summary>
