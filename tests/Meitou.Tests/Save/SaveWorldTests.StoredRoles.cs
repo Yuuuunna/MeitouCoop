@@ -187,6 +187,37 @@ public partial class SaveWorldTests
         Assert.Throws<InvalidOperationException>(() => restored.CreationQualifications.IssueInitial(player, "start", 1));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AbsentOrRecycledBodyDoesNotBlockTheCarrierOrItsSquad(bool recycledSlot)
+    {
+        using var g = NewGame();
+        var player = new PlayerId(2);
+        g.World.Players.Register(player);
+        g.World.Players.SetMembership(player, g.Data.PlayerFaction, FactionPermission.None);
+        var grant = g.World.Players.AssignInitial(player, g.Squad.Leader);
+        var save = SaveCapture.Capture(g.World, g.Data, new SaveClock(1, 12, 0));
+        var metadata = PlayerRegistrySave.Capture(g.World, g.Data);
+        var member = save.Platoons.SelectMany(p => p.Characters).Single(c => EntitySave.Read(c) == grant.Entity);
+        var other = member.Platoon.Characters.First(c => c != member);
+        var missing = recycledSlot ? other.Handle with { S = other.Handle.S ^ 1 } : other.Handle with { C = int.MaxValue };
+        missing.Write(member.GameState!, "carrying");
+        member.GameState!.Bools["carrying"] = true;
+        using var restored = EmptyWorld();
+        var loaded = SaveLoader.Load(restored, save, g.Data, new SaveLoadOptions { MultiplayerMetadata = metadata, DeferPlayerRoles = true });
+        PlayerRegistrySave.Restore(restored, g.Data, metadata);
+        Assert.True(restored.StoredPlayerRoles!.Restore(grant.Entity, _ => true));
+        Assert.Equal(4, restored.Characters.Count);
+        Assert.True(restored.Entities.TryResolve(grant.Entity, out var carrier));
+        Assert.True(restored.Players.CanControl(player, carrier));
+        Assert.True(restored.Characters.Cold(carrier.Slot)!.Carrying.IsNone);
+        var again = SaveCapture.Capture(restored, g.Data, new SaveClock(1, 12, 0), loaded);
+        var state = again.Platoons.SelectMany(p => p.Characters).Single(c => EntitySave.Read(c) == grant.Entity).GameState!;
+        Assert.True(Hand.Read(state, "carrying").IsNull);
+        Assert.False(state.Bools.GetValueOrDefault("carrying"));
+    }
+
     [Fact]
     public void MissingCarryPartnerKeepsTheStoredRoleUncontrollableWithoutDeletingItsSavedRecords()
     {

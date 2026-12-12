@@ -974,7 +974,7 @@ public sealed partial class World : IDisposable
     public Saving.InteriorSave Interiors { get; } = new();
     /// <summary>
     /// Every zone the population has had active in this world (docs/formats/save.md "Zone files": the original writes a file for each zone it
-    /// loaded): a save writes a zone file for each that its loaded save has none of. Only read by saves, so not hashed.
+    /// loaded). These zones can materialize town machines because capture will write their native building states.
     /// </summary>
     public HashSet<Meitou.Data.World.ZoneCoordinate> VisitedZones { get; } = [];
     /// <summary>

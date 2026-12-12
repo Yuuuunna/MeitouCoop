@@ -399,9 +399,41 @@ public sealed class GroundItems
     /// </summary>
     internal IReadOnlyList<GroundItemSnapshot> Published()
     {
-        if (_publishedAt == Revision && TagsChanged()) Revision++;
-        if (_publishedAt != Revision) (_published, _publishedAt) = ([.. _items.Select(Publish)], Revision);
+        long writes = ItemInstance.TagWrites;
+        if (_publishedAt == Revision && _tagWrites != writes && TagsChanged()) Revision++;
+        _tagWrites = writes;
+        if (_publishedAt == Revision) return _published;
+
+        _published = [.. _items.Select(Publish)];
+        _publishedAt = Revision;
+        _zones = null;
         return _published;
+    }
+
+    /// <summary>
+    /// Ground items in the recipient's observation area, in the same order as the shared publication.
+    /// </summary>
+    internal GroundItemSnapshot[] Visible(List<Vector3> anchors, float radius, Func<Vector3, bool> visible)
+    {
+        var items = Published();
+        if (items.Count == 0 || anchors.Count == 0) return [];
+
+        _zones ??= IndexPositions(items);
+        var slots = _zones.Candidates(anchors, radius);
+        slots.RemoveAll(i => !visible(items[i].Position));
+        var result = new GroundItemSnapshot[slots.Count];
+        for (int i = 0; i < result.Length; i++) result[i] = items[slots[i]];
+        return result;
+    }
+
+    /// <summary>
+    /// All recipients share the index until the next ground revision.
+    /// </summary>
+    static ObservationIndex IndexPositions(IReadOnlyList<GroundItemSnapshot> items)
+    {
+        var zones = new ObservationIndex();
+        for (int i = 0; i < items.Count; i++) zones.Add(items[i].Position, i);
+        return zones;
     }
 
     /// <summary>
@@ -422,7 +454,7 @@ public sealed class GroundItems
     {
         if (_published.Count != _items.Count) return true;
         for (int i = 0; i < _items.Count; i++)
-            if (_published[i].Id != _items[i].Id || _published[i].ModTag != _items[i].Item.ModTag) return true;
+            if (_published[i].Id != _items[i].Id || _published[i].Tags != _items[i].Item.Tags) return true;
         return false;
     }
 
@@ -455,6 +487,14 @@ public sealed class GroundItems
     /// </summary>
     sealed record RecordSet(long Revision, HashSet<string> Records);
 
+    /// <summary>
+    /// Last item tag edit checked against the published ground list.
+    /// </summary>
+    long _tagWrites;
+    /// <summary>
+    /// Position index of the current publication, built on the first recipient query.
+    /// </summary>
+    ObservationIndex? _zones;
     /// <summary>
     /// The last published list.
     /// </summary>

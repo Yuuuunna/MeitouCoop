@@ -84,11 +84,6 @@ public sealed partial class ProductionSystem
     /// </summary>
     readonly Dictionary<string, (int Version, float Target)> _npcTargets = new(StringComparer.Ordinal);
     /// <summary>
-    /// The town holding each level-building key, rebuilt when buildings are added or removed. Building objects are resolved from each town's
-    /// current list so relaid or restored layouts never leave stale objects in the index.
-    /// </summary>
-    (PopulationData Data, int Revision, Dictionary<string, TownSite> ByKey)? _levelBuildings;
-    /// <summary>
     /// The level towns' buildings and layout objects that can draw or generate power, which their frames walk (<see cref="NpcDraws"/>,
     /// <see cref="NpcOutput"/>).
     /// </summary>
@@ -206,6 +201,7 @@ public sealed partial class ProductionSystem
     /// </summary>
     int PowerTown(World world, BuildSite site)
     {
+        if (TownLookup.ParentTown(world, site) is { } parent) return -(parent.Index + 1);
         if (site.InNoTown) return NoPowerTown;
         if (site.Town != 0) return site.Town;
         if (_powerTowns.TryGetValue(site.Id, out var known) && known.Layout == _townLayout) return known.Town;
@@ -695,22 +691,8 @@ public sealed partial class ProductionSystem
     /// <summary>
     /// The level building of <paramref name="key"/> with its town; null when no town holds one.
     /// </summary>
-    (TownSite Town, TownBuilding Building)? LevelBuilding(World world, string key)
-    {
-        if (world.SystemOf<PopulationSystem>()?.Data is not { } data) return null;
-
-        if (_levelBuildings is not { } known || !ReferenceEquals(known.Data, data) || known.Revision != data.BuildingsRevision)
-        {
-            var byKey = new Dictionary<string, TownSite>(StringComparer.Ordinal);
-            foreach (var site in data.Sites)
-                foreach (var b in site.Buildings) byKey.TryAdd(b.Key, site);
-
-            _levelBuildings = known = (data, data.BuildingsRevision, byKey);
-        }
-
-        if (!known.ByKey.TryGetValue(key, out var town) || town.Buildings.FirstOrDefault(b => b.Key == key) is not { } building) return null;
-        return (town, building);
-    }
+    static (TownSite Town, TownBuilding Building)? LevelBuilding(World world, string key) =>
+        world.SystemOf<PopulationSystem>()?.Data.LevelBuilding(key);
 
     /// <summary>
     /// What a draw of <paramref name="demand"/> among the town's <paramref name="npc"/> draws gets of <paramref name="supply"/>, the player's

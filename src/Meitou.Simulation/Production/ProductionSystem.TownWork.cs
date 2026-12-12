@@ -38,17 +38,9 @@ public sealed partial class ProductionSystem
     readonly PopulationData? _towns;
 
     /// <summary>
-    /// The towns' buildings by run-time key with the faction owning their town, the objects of their layouts by <see cref="TownLayoutBuilding.Id"/>
-    /// (with their building, the faction owning their town and the town's site index), and the revision of the towns' building lists they were
-    /// made from (<see cref="TownBuildingIndex"/>).
+    /// The current index, replaced whole: the think phase's power checks read it from every worker (<see cref="MachinePowered"/>).
     /// </summary>
-    sealed record TownIndex(int Revision, Dictionary<string, (TownBuilding Building, int Owner, int Site)> Buildings,
-        Dictionary<string, (TownBuilding House, TownLayoutBuilding Piece, int Owner, int Site)> Pieces);
-
-    /// <summary>
-    /// The current <see cref="TownIndex"/>, replaced whole: the think phase's power checks read it from every worker (<see cref="MachinePowered"/>).
-    /// </summary>
-    volatile TownIndex? _townIndex;
+    volatile TownWorkIndex? _townIndex;
 
     /// <summary>
     /// Held while <see cref="_townIndex"/> is made again, so two workers that find it out of date do not both make it.
@@ -106,17 +98,14 @@ public sealed partial class ProductionSystem
     BuildSite? TownMachineSite(World world, string id)
     {
         if (world.Buildings.Find(id) is { } known) return known;
-        if (TownBuildingIndex(world)?.Buildings is not { } buildings) return null;
-        if (buildings.TryGetValue(id, out var found))
+        if (TownBuildingIndex(world) is not { } index) return null;
+        if (index.Buildings.TryGetValue(id, out var found))
             return world.Fixtures.IsDestroyed(found.Building) ? null : world.Fixtures.GetTownMachineSite(world, found.Building);
 
-        foreach (var (building, _, _) in buildings.Values)
-        {
-            if (!id.StartsWith(building.Key + "/", StringComparison.Ordinal) || world.Fixtures.IsDestroyed(building)) continue;
-            if (building.LayoutBuildings.FirstOrDefault(p => p.Id == id) is { } piece)
-                return world.Fixtures.GetTownPieceMachineSite(world, building, piece);
-        }
-        return null;
+        if (!index.Pieces.TryGetValue(id, out var part) || world.Fixtures.IsDestroyed(part.House)) return null;
+        if (!id.StartsWith(part.House.Key + "/", StringComparison.Ordinal)) return null;
+
+        return world.Fixtures.GetTownPieceMachineSite(world, part.House, part.Piece);
     }
 
     /// <summary>
@@ -173,11 +162,11 @@ public sealed partial class ProductionSystem
     int? TownSiteOf(World world, string siteId) => TownBuildingOf(world, siteId)?.Site ?? TownPieceOf(world, siteId)?.Site;
 
     /// <summary>
-    /// The towns' buildings by run-time key with the faction owning their town, and their layout objects (<see cref="TownIndex"/>), made again
+    /// The towns' placements by key and observable work targets by zone (<see cref="TownWorkIndex"/>), made again
     /// when the lists change (<see cref="PopulationData.BuildingsRevision"/>, which also has <see cref="TownMachines"/> look at every registered
     /// town again); null without towns.
     /// </summary>
-    TownIndex? TownBuildingIndex(World world)
+    TownWorkIndex? TownBuildingIndex(World world)
     {
         if ((_towns ?? world.SystemOf<PopulationSystem>()?.Data) is not { } data) return null;
         if (_townIndex is { } current && current.Revision == data.BuildingsRevision) return current;
@@ -186,21 +175,10 @@ public sealed partial class ProductionSystem
         {
             if (_townIndex is { } made && made.Revision == data.BuildingsRevision) return made;
 
-            var buildings = new Dictionary<string, (TownBuilding Building, int Owner, int Site)>(StringComparer.Ordinal);
-            var pieces = new Dictionary<string, (TownBuilding House, TownLayoutBuilding Piece, int Owner, int Site)>(StringComparer.Ordinal);
-            foreach (var site in data.Sites)
-            {
-                int owner = data.FactionOfSite(site.Index);
-                foreach (var b in site.Buildings)
-                {
-                    buildings[b.Key] = (b, owner, site.Index);
-                    foreach (var piece in b.LayoutBuildings) pieces[piece.Id] = (b, piece, owner, site.Index);
-                }
-            }
-
+            var index = new TownWorkIndex(this, data);
             _townSitesMade.Clear();
             _townWaiting.Clear();
-            return _townIndex = new TownIndex(data.BuildingsRevision, buildings, pieces);
+            return _townIndex = index;
         }
     }
 

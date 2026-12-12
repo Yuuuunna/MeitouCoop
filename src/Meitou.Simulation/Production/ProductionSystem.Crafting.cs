@@ -673,7 +673,6 @@ public sealed partial class ProductionSystem
             : Unlocked(world, option.Kind, option.Item, faction));
     /// <summary>Where the camera looks (the last <see cref = "FocusCommand"/>; null: not told, as in headless runs): research costs are counted round it. Derived from the commands, not saved or hashed.</summary>
     readonly Dictionary<PlayerId, Vector3> _focuses = [];
-    PlayerId _researchViewer = PlayerId.Local;
     /// <summary>
     /// Operating <see cref = "TaskRequest.Site"/> (rows 87, 97, 146, the jobs 152 and 234, the implicit sitting 275), a haul trip to the storage <see cref = "TaskRequest.Site"/> (124, the implicit
     /// ditching 242), or prospecting where the character stands (150).
@@ -685,7 +684,6 @@ public sealed partial class ProductionSystem
     // ------------------------------------------------------------------ research
     ResearchState ResearchFor(World world, int faction) => faction < 0 ? world.Research : world.Factions.GetOrCreate(faction).Research;
     ResearchState ResearchFor(World world, Machine machine) => ResearchFor(world, Site(world, machine.Site)?.Owner ?? -1);
-    int _publishedResearchFaction = int.MinValue;
     public bool Learn(World world, string id, int faction, PlayerId? recipient = null)
     {
         if (Research(id)is not { } data)
@@ -703,7 +701,6 @@ public sealed partial class ProductionSystem
         }
 
         ResearchFor(world, faction).Complete(_db, id);
-        _publishedResearch = null;
         world.Post(recipient ?? PlayerId.Local, Loc.Tr("Research complete: {1}", ShownText.Record(data.Id, data.Name)));
         return true;
     }
@@ -744,9 +741,9 @@ public sealed partial class ProductionSystem
     IEnumerable<(string Site, Inventory Storage)> Benches(World world, int faction, PlayerId? viewer = null)
     {
         var near = FocusZone(viewer ?? PlayerId.Local);
-        foreach (var m in world.Machines.All)
+        foreach (var m in world.Machines.ResearchBenches)
         {
-            if (!m.Data.IsResearch || m.Storage is not { } storage || Site(world, m.Site)is not { Complete: true } site || site.Owner != faction)
+            if (m.Storage is not { } storage || Site(world, m.Site)is not { Complete: true } site || site.Owner != faction)
                 continue;
             if (near is { } zone && Meitou.Data.World.WorldLayout.ZoneOf(m.Position.X, m.Position.Z)is var at && (Math.Abs(at.X - zone.X) > 1 || Math.Abs(at.Y - zone.Y) > 1))
                 continue;
@@ -754,40 +751,36 @@ public sealed partial class ProductionSystem
         }
     }
 
-    int CountInBenches(World world, string item, int faction, PlayerId? viewer = null)
+    /// <summary>
+    /// One stock count for the whole catalogue, restricted to the viewer's eligible benches.
+    /// </summary>
+    Dictionary<string, int> BenchStock(World world, int faction, PlayerId? viewer)
     {
-        int n = 0;
-        foreach (var (_, s) in Benches(world, faction, viewer))
-            foreach (var i in s.Items)
-                if (i.Record == item)
-                    n += i.Quantity;
-        return n;
-    }
-
-    bool Affordable(World world, ResearchData r, int faction, PlayerId? viewer = null)
-    {
-        if (ResearchFor(world, faction).Paid.Contains(r.Id, StringComparer.Ordinal))
-            return true;
-        foreach (var(item, count)in r.CostAt(ResearchFor(world, faction).Times(r.Id)))
-            if (CountInBenches(world, item, faction, viewer) < count)
-                return false;
-        return true;
+        var stock = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (_, storage) in Benches(world, faction, viewer))
+            foreach (var item in storage.Items)
+                stock[item.Record] = stock.GetValueOrDefault(item.Record) + item.Quantity;
+        return stock;
     }
 
     void Queue(World world, string id, int faction, PlayerId? recipient)
     {
         if (Research(id)is not { } r || !Available(world, r, faction))
             return;
-        int level = r.LevelAt(ResearchFor(world, faction).Times(id));
-        if (level > ResearchFor(world, faction).BenchLevel)
+        var state = ResearchFor(world, faction);
+        int times = state.Times(id);
+        int level = r.LevelAt(times);
+        if (level > state.BenchLevel)
         {
-            world.Post(recipient ?? PlayerId.Local, ResearchFor(world, faction).BenchLevel == 0 ? "Research needs a research bench." : $"{ShownText.Record(r.Id, r.Name)} needs a level {level} research bench.");
+            world.Post(recipient ?? PlayerId.Local, state.BenchLevel == 0
+                ? "Research needs a research bench."
+                : $"{ShownText.Record(r.Id, r.Name)} needs a level {level} research bench.");
             return;
         }
 
-        var state = ResearchFor(world, faction);
-        int times = state.Times(id);
-        if (!Affordable(world, r, faction, recipient))
+        var cost = state.Paid.Contains(id, StringComparer.Ordinal) ? [] : r.CostAt(times).ToArray();
+        var stock = cost.Length == 0 ? null : BenchStock(world, faction, recipient);
+        if (stock is not null && cost.Any(c => stock.GetValueOrDefault(c.Item) < c.Count))
         {
             world.Post(recipient ?? PlayerId.Local, $"Not enough materials in the research benches for {ShownResearchName(r, times)}.");
             return;
@@ -799,27 +792,30 @@ public sealed partial class ProductionSystem
             return;
         }
 
-        if (!state.Paid.Contains(id, StringComparer.Ordinal))
-            foreach (var(item, count)in r.CostAt(ResearchFor(world, faction).Times(id)))
-            {
-                int left = count;
-                foreach (var (site, s) in Benches(world, faction, recipient))
-                    foreach (var i in s.Items.Where(i => i.Record == item).ToList())
-                    {
-                        int take = Math.Min(left, i.Quantity);
-                        i.Quantity -= take;
-                        if (i.Quantity == 0)
-                            s.Items.Remove(i);
-                        left -= take;
-                        if (take > 0) ItemUseObservers.Report(world, ItemUseKind.Research, item, CharacterId.None, site, take, true);
-                        if (left == 0)
-                            break;
-                    }
-            }
-
+        foreach (var (item, count) in cost) PayResearch(world, faction, recipient, item, count);
         state.Enqueue(id);
         PruneUnmetQueue(state);
         world.Machines.Touch();
+    }
+
+    /// <summary>
+    /// Consume one material in the same machine and inventory order used to count it.
+    /// </summary>
+    void PayResearch(World world, int faction, PlayerId? recipient, string item, int left)
+    {
+        foreach (var (site, storage) in Benches(world, faction, recipient))
+        {
+            foreach (var stack in storage.Items.Where(i => i.Record == item).ToArray())
+            {
+                int take = Math.Min(left, stack.Quantity);
+                stack.Quantity -= take;
+                if (stack.Quantity == 0) storage.Items.Remove(stack);
+
+                left -= take;
+                if (take > 0) ItemUseObservers.Report(world, ItemUseKind.Research, item, CharacterId.None, site, take, true);
+                if (left == 0) return;
+            }
+        }
     }
 
     bool MetForQueue(ResearchState state, ResearchData r)
@@ -875,25 +871,32 @@ public sealed partial class ProductionSystem
     {
         var zone = FocusZone(viewer);
         var state = ResearchFor(world, faction);
-        bool currentScope = _publishedResearch is not null && _publishedResearchFaction == faction && _researchViewer == viewer
-            && _publishedResearch.QueueRevision == state.QueueRevision && _shownRevision == ShownText.Revision;
-        if (currentScope && _researchVersion == state.Version && _machinesVersion == (world.Machines.Version, world.Machines.Worked)
-            && _researchZone == zone) return _publishedResearch!;
-        var lists = (state.Completed.Count, state.Queue.Count, state.Paid.Count, state.BenchLevel, state.Reorders);
-        if (currentScope && _researchLists == lists && (ulong)(world.Tick - _researchBuilt) is > 0 and < ResearchRefreshTicks)
-            return _publishedResearch!;
-        _researchLists = lists;
-        _researchBuilt = world.Tick;
-        _researchZone = zone;
-        _researchViewer = viewer;
-        _publishedResearchFaction = faction;
-        _researchVersion = state.Version;
-        _machinesVersion = (world.Machines.Version, world.Machines.Worked);
-        _shownRevision = ShownText.Revision;
-        _allResearch ??= ResearchData.LoadAll(_db);
+        var key = (viewer, faction);
+        var cached = _researchViews.GetValueOrDefault(key);
+        if (cached is not null && !cached.Matches(state)) cached = null;
+        if (cached?.Current(world, state, zone) == true) return cached.View;
+
+        var stock = BenchStock(world, faction, viewer);
+        var view = cached is not null && cached.Stock.SequenceEqual(stock)
+            ? cached.View
+            : ResearchOptions(world, state, faction, stock);
         var queue = state.Queue.Select(q => QueueEntry(state, q.Id, q.Seconds)).ToArray();
-        var available = _allResearch.Where(r => Available(world, r, faction)).Select(r => ResearchOptionOf(world, state, r, faction, viewer)).ToArray();
-        return _publishedResearch = new ResearchSnapshot(state.TechLevel, state.BenchLevel, queue, state.Rate, available)
+        if (view.Rate != state.Rate || !queue.SequenceEqual(view.Queue))
+            view = view with { Rate = state.Rate, Queue = queue };
+
+        _researchViews[key] = new(view, state.Unlocked, ShownText.Revision, world.Tick, zone, state.Version,
+            world.Machines.Version, world.Machines.Worked, stock);
+        return view;
+    }
+
+    /// <summary>
+    /// Project research choices only when prerequisites, queue membership, text or available materials change.
+    /// </summary>
+    ResearchSnapshot ResearchOptions(World world, ResearchState state, int faction, Dictionary<string, int> stock)
+    {
+        _allResearch ??= ResearchData.LoadAll(_db);
+        var available = _allResearch.Where(r => Available(world, r, faction)).Select(r => ResearchOptionOf(state, r, stock)).ToArray();
+        return new ResearchSnapshot(state.TechLevel, state.BenchLevel, [], state.Rate, available)
         {
             QueueRevision = state.QueueRevision,
             Finished = state.Completed.Count,

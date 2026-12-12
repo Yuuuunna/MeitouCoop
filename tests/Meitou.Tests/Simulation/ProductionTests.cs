@@ -1488,8 +1488,10 @@ public partial class ProductionTests
         var levelZone = new GameDatabase(); levelZone.Apply(file, "zone.level");
         var levels = new WorldLevelData(); levels.Zones[zone] = levelZone;
         var placement = new BuildingPlacement(zone, "farm", Farm, At, Quaternion.Identity, state.StringId, At.Y);
+        var piece = new TownLayoutBuilding(BuildingKey.Of(zone, "farm") + "/0", Well, false, At, Quaternion.Identity);
         var building = new TownBuilding("farm", Farm, "Farm", At, 0, false, false, [])
         {
+            LayoutBuildings = [piece],
             Zone = zone, OwnerFactionId = "faction-1", LevelState = levelZone.Find(state.StringId),
             Resolved = new ResolvedBuilding(placement, db.Find(Farm)!, At, false),
         };
@@ -1508,10 +1510,16 @@ public partial class ProductionTests
         legacy.Camera.Record.Floats["meitou tm7 out"] = 0.25f;
         legacy.Camera.Record.Ints["meitou tm7 in0"] = 3;
         legacy.Camera.Record.Floats["meitou tm7 lv0"] = 0.5f;
-        using var rig = new Rig(db, Constants, []);
+        using var rig = new Rig(db, Constants, [], population: data);
         Meitou.Simulation.Saving.MachineSave.Read(legacy, rig.World, rig.Production, rig.Items);
         rig.World.Fixtures.RegisterSite(rig.World, data, 0);
+        Assert.Null(rig.Production.PieceWork(rig.World, building, piece, 1));
+        Assert.Null(rig.Production.TownWork(rig.World, building));
+        var early = Meitou.Simulation.Saving.SaveCapture.Capture(rig.World, data, new(1, 12, 0), options: new() { Levels = levels });
+        Assert.DoesNotContain(zone, early.Zones.Keys);
         rig.World.VisitedZones.Add(zone);
+        var well = Assert.IsType<Machine>(rig.Production.PieceWork(rig.World, building, piece, 1));
+        well.Output!.Count = 2;
         var machine = rig.Production.TownWork(rig.World, building)!;
         Assert.Equal((4, 0.25f), (machine.Output!.Count, machine.Output.Progress));
         Assert.Equal((3, 0.5f), (machine.Inputs[0].Count, machine.Inputs[0].Level));
@@ -1521,7 +1529,7 @@ public partial class ProductionTests
         Assert.Equal("farm", instance.Id);
         Assert.Contains(instance.States, id => save.Zones[zone].File.Records.Any(r => r.StringId == id && r.RecordType == FcsRecordType.InventoryState));
 
-        using var back = new Rig(db, Constants, []);
+        using var back = new Rig(db, Constants, [], population: data);
         Meitou.Simulation.Saving.MachineSave.Read(save, back.World, back.Production, back.Items);
         Assert.Empty(back.World.Machines.All);
         back.World.Fixtures.RegisterSite(back.World, data, 0);
@@ -1534,6 +1542,7 @@ public partial class ProductionTests
         Assert.Same(read, back.Production.TownWork(back.World, building));
         Assert.Equal(3, read.Output.Count);
         Assert.Single(back.World.Machines.All);
+        Assert.Equal(2, back.Production.PieceWork(back.World, building, piece, 1)!.Output!.Count);
     }
 
     #endregion

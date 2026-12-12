@@ -40,6 +40,12 @@ public sealed partial class FixtureRegistry
         }
     }
 
+    // Offscreen squads can register fixtures before population has loaded the zone.
+    // Only a saved parent or a visited zone can persist a machine in a streamed world.
+    bool MachineZoneReady(World world, TownBuilding building) =>
+        world.VisitedZones.Contains(building.Zone) || Saved?.ContainsKey(building.Key) == true
+        || world.SystemOf<PopulationSystem>() is null;
+
     /// <summary>The ordinary level machine's canonical site, created only when first used. Ownership comes from fixture registration.</summary>
     public BuildSite? GetTownMachineSite(World world, TownBuilding building)
     {
@@ -48,6 +54,7 @@ public sealed partial class FixtureRegistry
             || source.Owner < 0 || source.Owner >= source.Data.Factions.Count
             || source.Data.Db.Find(building.BuildingId) is not { } record) return null;
         building = source.Building;
+        if (!MachineZoneReady(world, building)) return null;
         var saved = Saved?.GetValueOrDefault(building.Key);
         bool destroyed = IsDestroyed(building);
         bool complete = saved?.Bools.GetValueOrDefault("is complete", true) ?? building.LevelState?.GetBool("is complete", true) ?? true;
@@ -96,6 +103,7 @@ public sealed partial class FixtureRegistry
     {
         if (IsEmptied(building.Key)) return null;
         if (world.Buildings.Find(piece.Id) is { } known) return known;
+        if (!MachineZoneReady(world, building)) return null;
         if (!_townMachines.TryGetValue(building.Key, out var source) || IsDestroyed(source.Building)
             || !source.Building.LayoutBuildings.Contains(piece) && !source.Building.Pieces.Any(p => p.Id == piece.Id && p.RecordId == piece.RecordId)
             || source.Data.Db.Find(piece.RecordId) is not { } record

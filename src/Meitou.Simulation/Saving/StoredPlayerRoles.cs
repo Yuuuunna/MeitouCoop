@@ -176,17 +176,33 @@ public sealed class StoredPlayerRoles
     {
         if (entry.Source.GameState is not { } state) return null;
         var hand = Hand.Read(state, "carrying");
-        if (hand.IsNull || _world.Saved?.Handles.Character(hand) is not { } source) return null;
+        if (Partner(hand) is not { } source) return null;
         return _sources.GetValueOrDefault(source) is { Dead: false, Consumed: false } other ? other : null;
     }
 
+    SaveCharacter? Partner(Hand hand)
+    {
+        if (hand.IsNull) return null;
+        var partner = _world.Saved!.Handles.Character(hand);
+        return partner?.Handle == hand ? partner : null;
+    }
+
+    // An NPC streams with its platoon, even when carried far from the platoon's anchor.
+    Vector2? PartnerAnchor(Entry entry)
+    {
+        if (entry.Source.GameState is not { } state) return null;
+        if (Partner(Hand.Read(state, "carrying")) is not { } npc || _sources.ContainsKey(npc)) return null;
+        if (!_world.Saved!.ByName.TryGetValue(npc.Platoon.Name, out var group)) return null;
+        return _world.Platoons.Find(group.PlatoonId)?.Position;
+    }
+
     /// <summary>Unconsumed positions for one authorized arrival, including dormant squads and carry dependencies.</summary>
-    public IEnumerable<(EntityId Role, Vector3 Position)> RestoreLocations(EntityId entity)
+    public IEnumerable<(EntityId Role, Vector3 Position, Vector2? Anchor)> RestoreLocations(EntityId entity)
     {
         if (!_entities.TryGetValue(entity, out var selected) || selected.Dead || selected.Consumed) yield break;
         foreach (var group in RestoreGroups(selected.Group))
         foreach (var entry in group.Entries)
-            if (!entry.Consumed && !entry.Dead) yield return (entry.Entity, Position(entry));
+            if (!entry.Consumed && !entry.Dead) yield return (entry.Entity, Position(entry), PartnerAnchor(entry));
     }
 
     /// <summary>
@@ -208,11 +224,13 @@ public sealed class StoredPlayerRoles
             var state = entry.Source.GameState;
             var hand = state is null ? Hand.Null : Hand.Read(state, "carrying");
             if (hand.IsNull) continue;
-            var partner = _world.Saved?.Handles.Character(hand);
+            var partner = Partner(hand);
             bool carrier = state!.Bools.GetValueOrDefault("carrying");
-            if (partner is not null && (!carrier && partner.Medical?.Bools.GetValueOrDefault("dead") == true ||
-                carrier && _sources.TryGetValue(partner, out var archived) && archived.Dead)) continue;
-            if (partner is not null && _sources.TryGetValue(partner, out var dependency) && needed.Contains(dependency.Group) && !dependency.Dead && !dependency.Consumed) continue;
+            if (partner is null && !carrier) return false;
+            if (partner is null) continue;
+            if (!carrier && partner.Medical?.Bools.GetValueOrDefault("dead") == true) continue;
+            if (carrier && _sources.TryGetValue(partner, out var archived) && archived.Dead) continue;
+            if (_sources.TryGetValue(partner, out var dependency) && needed.Contains(dependency.Group) && !dependency.Dead && !dependency.Consumed) continue;
             if (_world.Saved?.CharacterOf(hand) is not { } live || !_world.Characters.TryResolveNext(live, out _)) return false;
         }
         var built = new List<(Entry Entry, SavedParts Parts)>();
@@ -234,7 +252,9 @@ public sealed class StoredPlayerRoles
         {
             foreach (var (entry, parts) in built)
             {
-                var id = entry.Group.Spawn(parts); spawned.Add((entry, id));
+                var id = entry.Group.Spawn(parts);
+                spawned.Add((entry, id));
+                ClearAbsentBody(id);
             }
             foreach (var (entry, _) in spawned) SetConsumed(entry, true);
             foreach (var group in needed) group.Failed = false;
@@ -259,6 +279,16 @@ public sealed class StoredPlayerRoles
         _world.NoteStoredRolesRestored();
         return _world.Entities.TryResolve(entity, out _);
     }
+    // A missing or recycled save slot can never resolve. Leave valid unloaded links to CarrySystem.
+    void ClearAbsentBody(CharacterId id)
+    {
+        if (_world.Characters.Cold(id.Slot)?.Save is not { CarryIsCarrier: true, CarryPartner.IsNull: false } link) return;
+        if (Partner(link.CarryPartner) is not null) return;
+        Console.Error.WriteLine($"restore   missing carried character {link.CarryPartner} for {link.Source.Handle}");
+        link.CarryPartner = Hand.Null;
+        link.CarryIsCarrier = false;
+    }
+
     public void RestoreReady(Func<Vector3, bool> ready)
     {
         if (!_world.AtTickBoundary || _world.HasPendingDurableMutation) return;

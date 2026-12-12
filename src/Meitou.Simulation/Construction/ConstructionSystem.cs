@@ -496,6 +496,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         }
 
         site.Relocate(move.Position, rot, move.Floor, move.Parent, move.Outside);
+        if (TownLookup.ParentTown(world, site) is not null) JoinTown(site, 0);
         if (world.Machines.Find(site.Id) is { } machine) machine.MoveTo(move.Position);
         world.Fixtures.RelocateBuilding(site.Id, move.Position, rot);
         world.TouchSiteRevision(site);
@@ -721,7 +722,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
 
     /// <summary>
     /// The player town a new site belongs to (docs/game/buildings-production.md "Placement", Outposts): its parent building's (a level building's
-    /// town within <see cref = "JoinTownRange"/> is not a player town: none); else the nearest player town within <see cref = "JoinTownRange"/>; else the
+    /// town gives no player number); else the nearest player town within <see cref = "JoinTownRange"/>; else the
     /// town of the nearest player building within <see cref = "JoinBuildingRange"/>; else, for a <c>creates player town</c> building that is not a
     /// wall, a new outpost at its position plus the size of the ghost's bounds box (<b>Verified</b>, <c>FUN_1404d6d90</c>: <c>Aabb::getSize</c>, the
     /// full X, Y and Z extent), which also takes in the player buildings whose nearest town within <see cref = "AdoptRange"/> it is. 0 when none.
@@ -731,8 +732,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         var reg = world.Buildings;
         if (site.Parent is { } parent && reg.Find(parent)is { } home && home.Owner == site.Owner)
             return home.Town;
-        if (site.Parent is { } level && LevelTownOf(world, level, site.Position)is { } centre && DistanceXz(centre, site.Position) <= JoinTownRange)
-            return 0;
+        if (TownLookup.ParentTown(world, site) is not null) return 0;
         int faction = site.Owner;
         int existing = ExistingTown(reg, site, faction);
         if (existing > 0) return existing;
@@ -741,6 +741,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         var town = reg.AddTown(site.Position + boundsSize, faction);
         foreach (var s in reg.All)
         {
+            if (TownLookup.ParentTown(world, s) is not null) continue;
             if (s.Owner == faction && (s.ForeignTown is null || s.InNoTown) && NearestTown(reg, s.Position, AdoptRange, faction) == town.Number)
                 JoinTown(s, town.Number);
         }
@@ -805,8 +806,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     }
 
     /// <summary>
-    /// Gives a site with a parent its parent's town: a placed parent's town and handles, or nothing to change inside a level parent's town (within
-    /// <see cref="JoinTownRange"/>). False when the parent decides nothing.
+    /// Gives a site with a parent its parent's town: a placed parent's town and handles, or nothing to change inside a level parent's town. False when the parent decides nothing.
     /// </summary>
     static bool KeepParentTown(World world, BuildSite site, string parent)
     {
@@ -818,7 +818,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
             return true;
         }
 
-        return LevelTownOf(world, parent, site.Position) is { } centre && DistanceXz(centre, site.Position) <= JoinTownRange;
+        return TownLookup.ParentTown(world, site) is not null;
     }
 
     /// <summary>
@@ -881,32 +881,6 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         return closest;
     }
 
-    /// <summary>
-    /// The centre of the placed town a level building (its instance id, what a site built in it names as its parent) belongs to; null when it is of
-    /// no town. Instance ids are unique only within a zone (a mod's <c>19-rebirth-INGAME</c> is in dozens), so of the buildings with that id the one
-    /// nearest <paramref name="near"/> (X/Z), where the site stands, is meant.
-    /// </summary>
-    static Vector3? LevelTownOf(World world, string instance, Vector3 near)
-    {
-        if (world.SystemOf<PopulationSystem>()?.Data is not { } data) return null;
-
-        Vector3? centre = null;
-        float best = float.MaxValue;
-        foreach (var town in data.Sites)
-        {
-            foreach (var b in town.Buildings)
-            {
-                if (b.InstanceId != instance) continue;
-
-                float d = DistanceXz(b.Position, near);
-                if (d < best) (best, centre) = (d, town.Position);
-            }
-        }
-
-        return centre;
-    }
-
-    /// <summary>
     /// <summary>
     /// The nearest town (X/Z) within <paramref name="radius"/> of any faction.
     /// </summary>

@@ -141,29 +141,31 @@ public sealed partial class ProductionSystem
     /// </summary>
     public IReadOnlyList<WorkSiteView> WorkSites(World world, IReadOnlyList<Vector3> anchors, float radius, Func<Vector3, bool> visible)
     {
-        var sites = new Dictionary<string, WorkSiteView>(StringComparer.Ordinal);
-        if (_nodes is not null)
-            foreach (var anchor in anchors)
-                foreach (var node in _nodes.Near(0, anchor.X, anchor.Z, radius))
-                {
-                    if (!visible(node.Position) || node.Record.Length == 0) continue;
-                    string id = NaturalId(node.Record, node.Position);
-                    if (!sites.ContainsKey(id) && Natural(world, id) is { } rock)
-                        sites[id] = View(rock);
-                }
+        if (anchors.Count == 0) return [];
 
-        if (TownBuildingIndex(world)?.Buildings is { } buildings)
-            foreach (var (building, _, _) in buildings.Values)
+        var sites = new Dictionary<string, BuildSite>(StringComparer.Ordinal);
+        foreach (var anchor in anchors) AddRocks(anchor);
+
+        if (TownBuildingIndex(world) is { } index)
+            foreach (var site in index.Visible(world, anchors, radius, visible)) sites[site.Id] = site;
+
+        var result = new WorkSiteView[sites.Count];
+        int count = 0;
+        foreach (var site in sites.Values) result[count++] = View(site);
+        Array.Sort(result, static (a, b) => string.CompareOrdinal(a.Id, b.Id));
+        return result;
+
+        void AddRocks(Vector3 anchor)
+        {
+            if (_nodes is null) return;
+            foreach (var node in _nodes.Near(0, anchor.X, anchor.Z, radius))
             {
-                if (world.Fixtures.IsDestroyed(building)) continue;
-                if (visible(building.Position) && Data(building.BuildingId) is not null && TownMachineSite(world, building.Key) is { } site)
-                    sites[site.Id] = View(site);
-                foreach (var piece in building.Pieces)
-                    if (visible(piece.Position) && Data(piece.RecordId) is not null
-                        && world.Fixtures.GetTownPieceMachineSite(world, building, piece) is { } part)
-                        sites[part.Id] = View(part);
+                if (!visible(node.Position) || node.Record.Length == 0) continue;
+
+                string id = NaturalId(node.Record, node.Position);
+                if (!sites.ContainsKey(id) && Natural(world, id) is { } rock) sites[id] = rock;
             }
-        return sites.Values.OrderBy(s => s.Id, StringComparer.Ordinal).ToArray();
+        }
 
         WorkSiteView View(BuildSite site) => new(site.Id, site.Position, site.Owner, world.BuildingRevision(site))
         {

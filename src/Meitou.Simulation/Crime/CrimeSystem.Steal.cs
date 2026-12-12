@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Numerics;
 using Meitou.Data.Gameplay.Bodies;
 using Meitou.Simulation.Ai;
@@ -217,12 +218,23 @@ public sealed partial class CrimeSystem
     /// <summary>
     /// The containers a take by <paramref name="player"/> would steal from (<see cref="TakeIsTheft"/>), by fixture id.
     /// </summary>
-    public static IReadOnlySet<string> TheftContainers(World world, int player)
+    public static IReadOnlySet<string> TheftContainers(World world, int player) =>
+        TheftCandidates(world, player, world.Fixtures.All).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A recipient can only see theft markers on the containers already selected for their view.
+    /// </summary>
+    internal static IReadOnlySet<string> TheftContainers(World world, int player, IReadOnlyList<Locks.ContainerSpot> visible) =>
+        TheftCandidates(world, player, visible.Select(c => world.Fixtures.Find(c.Id)!)).ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Resolve resident ownership once for the selected containers.
+    /// </summary>
+    static IEnumerable<string> TheftCandidates(World world, int player, IEnumerable<Locks.Fixture> candidates)
     {
-        var theft = new HashSet<string>(StringComparer.Ordinal);
-        if (player < 0) return theft;
+        if (player < 0) yield break;
         Dictionary<string, Factions.Squad>? residents = null;
-        foreach (var f in world.Fixtures.All)
+        foreach (var f in candidates)
         {
             if (f.Contents is null || f.Owner < 0 || f.Owner == player) continue;
 
@@ -233,11 +245,9 @@ public sealed partial class CrimeSystem
             if (residents.TryGetValue(building, out var squad) && LeaderOf(world, squad) is >= 0 and var leader
                 && world.Characters.Cold(leader) is { } o && o.Faction != player)
             {
-                theft.Add(f.Id);
+                yield return f.Id;
             }
         }
-
-        return theft;
     }
 
     /// <summary>

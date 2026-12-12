@@ -2,7 +2,7 @@ using System.Numerics;
 using Meitou.Data.World;
 using Meitou.Runtime;
 using Meitou.Simulation;
-using Meitou.Simulation.Saving;
+using Meitou.Simulation.Population;
 
 namespace Meitou.Server;
 
@@ -36,8 +36,14 @@ public sealed class HeadlessEntryPreparation(HeadlessWorld host, ServerWorldLoop
         if (Locate(world, connection, entity) is not { Position: { } at } location) return null;
         var centre = Zone(at);
         if (!centre.IsInsideGrid) return null;
-        var roles = world.StoredPlayerRoles?.RestoreLocations(entity).Select(r => (r.Role, Zone: Zone(r.Position))).ToArray() ?? [];
-        var zones = RequiredZones(centre, roles.Select(r => r.Zone));
+        var locations = world.StoredPlayerRoles?.RestoreLocations(entity).ToArray() ?? [];
+        var roles = locations.Select(r => (r.Role, Zone: Zone(r.Position))).ToArray();
+        var demand = new HashSet<ZoneCoordinate>();
+        foreach (var member in locations)
+            if (member.Anchor is { } atNpc)
+                ZoneActivation.AddZonesAround(new(atNpc.X, 0, atNpc.Y), 0, demand);
+        demand.RemoveWhere(zone => !zone.IsInsideGrid);
+        var zones = RequiredZones(centre, roles.Select(r => r.Zone).Concat(demand));
         return new(world, location.Grant, centre, zones, roles, world.Regions.Retain(zones, simulation: true));
     }
 

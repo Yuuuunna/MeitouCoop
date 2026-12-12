@@ -123,7 +123,7 @@ public static partial class MachineSave
     static void WriteInterior(SaveGame game, World world, BuildSite site, Machine machine, SavedPieces pieces)
     {
         if (InteriorParent(game, site) is not { } parent)
-            throw new InvalidOperationException("Capturing an interior machine requires its parent building's native zone state.");
+            throw new InvalidOperationException($"Cannot capture machine {site.Id} in zone {site.Zone}: parent {Locks.FixtureRegistry.TownMachineParent(site)} has no native building state.");
 
         var file = parent.Zone.File;
         string reference = InteriorPrefix + site.Id;

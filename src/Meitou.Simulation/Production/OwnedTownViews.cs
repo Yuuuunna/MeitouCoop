@@ -13,7 +13,7 @@ sealed class OwnedTownViews
     /// <summary>
     /// The sites holding an owned building, with the population data and owned set they were found for (a new set when ownership changes).
     /// </summary>
-    (PopulationData Data, IReadOnlySet<string> Owned, List<TownSite> Sites)? _sites;
+    (PopulationData Data, int Revision, IReadOnlySet<string> Owned, List<TownSite> Sites)? _sites;
 
     /// <summary>
     /// Per site index, the power totals of a town with no frame of its own and the tick they were made, so a paused publish does not walk its
@@ -53,30 +53,18 @@ sealed class OwnedTownViews
     /// </summary>
     List<TownSite> SitesOf(PopulationData data, IReadOnlySet<string> owned)
     {
-        if (_sites is { } cached && ReferenceEquals(cached.Data, data) && ReferenceEquals(cached.Owned, owned)) return cached.Sites;
+        if (_sites is { } cached && cached.Data == data && cached.Revision == data.BuildingsRevision
+            && ReferenceEquals(cached.Owned, owned)) return cached.Sites;
 
-        var matched = new List<TownSite>();
-        foreach (var site in data.Sites)
-        {
-            if (site.Town.Radius > 0 && HasOwnedBuilding(site, owned)) matched.Add(site);
-        }
-
-        _sites = (data, owned, matched);
+        var matched = owned.Select(key => data.LevelBuilding(key)?.Town)
+            .OfType<TownSite>()
+            .Where(site => site.Town.Radius > 0)
+            .DistinctBy(site => site.Index)
+            .OrderBy(site => site.Index)
+            .ToList();
+        _sites = (data, data.BuildingsRevision, owned, matched);
         _unframed.Clear();
         return matched;
-    }
-
-    /// <summary>
-    /// Whether a building of <paramref name="site"/> is in <paramref name="owned"/>.
-    /// </summary>
-    static bool HasOwnedBuilding(TownSite site, IReadOnlySet<string> owned)
-    {
-        foreach (var b in site.Buildings)
-        {
-            if (owned.Contains(b.Key)) return true;
-        }
-
-        return false;
     }
 
     /// <summary>

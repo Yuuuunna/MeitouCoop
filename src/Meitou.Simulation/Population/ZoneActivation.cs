@@ -95,10 +95,15 @@ public static class ZoneActivation
     /// <summary>
     /// Adds the zones of <see cref="ZonesAround"/> to <paramref name="set"/>, in the same order, without making a set of their own.
     /// </summary>
-    public static void AddZonesAround(Vector3 p, int ring, HashSet<ZoneCoordinate> set)
+    public static void AddZonesAround(Vector3 p, int ring, HashSet<ZoneCoordinate> set) => AddZonesInBox(p, Box, ring, set);
+
+    /// <summary>
+    /// Adds every zone intersecting the closed X/Z box of the given half-size, with an optional outer ring.
+    /// </summary>
+    internal static void AddZonesInBox(Vector3 p, float radius, int ring, HashSet<ZoneCoordinate> set)
     {
-        var lo = WorldLayout.ZoneOf(p.X - Box, p.Z - Box);
-        var hi = WorldLayout.ZoneOf(p.X + Box, p.Z + Box);
+        var lo = WorldLayout.ZoneOf(p.X - radius, p.Z - radius);
+        var hi = WorldLayout.ZoneOf(p.X + radius, p.Z + radius);
         for (int x = lo.X - ring; x <= hi.X + ring; x++)
         {
             for (int y = lo.Y - ring; y <= hi.Y + ring; y++)

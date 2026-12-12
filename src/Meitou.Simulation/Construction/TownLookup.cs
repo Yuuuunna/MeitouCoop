@@ -16,6 +16,9 @@ public static class TownLookup
     /// </summary>
     public const int LevelOwned = int.MinValue;
 
+    internal static TownSite? ParentTown(World world, BuildSite site) =>
+        site.Container is { } key ? world.SystemOf<PopulationSystem>()?.Data.LevelBuilding(key, site.Position)?.Town : null;
+
     /// <summary>
     /// The nearest town to <paramref name="at"/> by horizontal distance: a player town's number, a town of the level data <c>-(index + 1)</c> (nests
     /// excluded), 0 when the world has none. A tie goes to the player town, then to the lower index.
@@ -52,6 +55,7 @@ public static class TownLookup
     /// </summary>
     public static int KeyOf(World world, BuildSite site)
     {
+        if (ParentTown(world, site) is not null) return LevelOwned;
         if (site.Town != 0 && world.Buildings.FindTown(site.Town) is not null) return site.Town;
 
         return site.LevelPlacement is not null || site.ForeignTown is not null ? LevelOwned : NearestKey(world, site.Position);

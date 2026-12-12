@@ -16,16 +16,23 @@ public sealed partial class World
         return Characters.Current[slot].Position;
     }
 
-    static bool InsideObservation(Vector3 position, IReadOnlySet<ZoneCoordinate>? zones, IEnumerable<Vector3> anchors, float radiusSquared)
-        => (zones is null || zones.Contains(WorldLayout.ZoneOf(position.X, position.Z))) &&
-            anchors.Any(a => Vector2.DistanceSquared(new(a.X, a.Z), new(position.X, position.Z)) <= radiusSquared);
+    static bool InsideObservation(Vector3 position, IReadOnlySet<ZoneCoordinate>? zones, List<Vector3> anchors, float radiusSquared)
+    {
+        if (zones is not null && !zones.Contains(WorldLayout.ZoneOf(position.X, position.Z))) return false;
+
+        var point = new Vector2(position.X, position.Z);
+        foreach (var anchor in anchors)
+            if (Vector2.DistanceSquared(new(anchor.X, anchor.Z), point) <= radiusSquared) return true;
+
+        return false;
+    }
 
     internal bool CanObserveCharacter(PlayerId player, CharacterId target, PlayerViewRequest request, PlayerObservationRules rules)
     {
         rules.Validate();
         if (request.Zones is { Count: > 256 } || request.Zones?.Any(z => !z.IsInsideGrid) == true) throw new ArgumentException("Invalid observation filter.", nameof(request));
         if (!Characters.TryResolveNext(target, out int slot)) return false;
-        var anchors = Players.KnownRoles(player).Select(ObservationAnchor).OfType<Vector3>();
+        var anchors = Players.KnownRoles(player).Select(ObservationAnchor).OfType<Vector3>().ToList();
         return InsideObservation(Characters.Current[slot].Position, request.Zones?.ToHashSet(), anchors, rules.Radius * rules.Radius);
     }
 
@@ -44,7 +51,7 @@ public sealed partial class World
     /// </summary>
     internal bool CanObservePoint(PlayerId player, Vector3 position, PlayerViewRequest request, PlayerObservationRules rules)
     {
-        var anchors = Players.KnownRoles(player).Select(ObservationAnchor).OfType<Vector3>();
+        var anchors = Players.KnownRoles(player).Select(ObservationAnchor).OfType<Vector3>().ToList();
         return InsideObservation(position, request.Zones?.ToHashSet(), anchors, rules.Radius * rules.Radius);
     }
 }

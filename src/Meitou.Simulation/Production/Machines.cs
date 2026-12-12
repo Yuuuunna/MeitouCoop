@@ -700,6 +700,14 @@ public sealed class MachineRegistry
     /// </summary>
     readonly List<Machine> _all = [];
     /// <summary>
+    /// Registered research benches in payment order. Upgrades keep the replaced machine's original position.
+    /// </summary>
+    Machine[]? _researchBenches;
+    /// <summary>
+    /// Candidates for research stock and payment, rebuilt only when a bench enters or leaves the registry.
+    /// </summary>
+    internal IReadOnlyList<Machine> ResearchBenches => _researchBenches ??= [.. _all.Where(m => m.Data.IsResearch)];
+    /// <summary>
     /// The machines by site id.
     /// </summary>
     readonly Dictionary<string, Machine> _bySite = new(StringComparer.Ordinal);
@@ -769,6 +777,7 @@ public sealed class MachineRegistry
     /// </summary>
     void Register(Machine machine)
     {
+        if (machine.Data.IsResearch) _researchBenches = null;
         Index(machine, machine.Position);
         foreach (string product in Products(machine))
         {
@@ -782,6 +791,7 @@ public sealed class MachineRegistry
     /// </summary>
     void Unregister(Machine machine)
     {
+        if (machine.Data.IsResearch) _researchBenches = null;
         Unindex(machine);
         foreach (string product in Products(machine).Distinct(StringComparer.Ordinal))
         {
@@ -926,6 +936,7 @@ public sealed class MachineRegistry
     internal void Clear()
     {
         foreach (var machine in _all) machine.Registry = null;
+        _researchBenches = null;
         _producers.Clear();
         _cells.Clear();
         _all.Clear();

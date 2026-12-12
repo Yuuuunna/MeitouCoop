@@ -374,6 +374,44 @@ public sealed class PopulationData
     /// </summary>
     public int BuildingsRevision => Volatile.Read(ref _buildingsRevision);
 
+    sealed record BuildingLocations(int Revision, Dictionary<string, (TownSite Town, TownBuilding Building)> ByKey,
+        ILookup<string, (TownSite Town, TownBuilding Building)> ByInstance);
+
+    volatile BuildingLocations? _locations;
+    readonly Lock _locationsGate = new();
+
+    /// <summary>Level houses use zone-qualified keys. Instance ids alone repeat across zones.</summary>
+    internal (TownSite Town, TownBuilding Building)? LevelBuilding(string key, Vector3? near = null)
+    {
+        var index = _locations;
+        if (index?.Revision != BuildingsRevision) index = IndexBuildings();
+        if (index.ByKey.TryGetValue(key, out var entry)) return entry;
+        if (near is not { } at) return null;
+
+        // Older placements name only the instance. Resolve duplicate ids by horizontal distance.
+        float best = float.MaxValue;
+        foreach (var candidate in index.ByInstance[key])
+        {
+            float distance = Construction.ConstructionSystem.DistanceXz(candidate.Building.Position, at);
+            if (distance < best) (entry, best) = (candidate, distance);
+        }
+        return best <= Construction.ConstructionSystem.JoinTownRange ? entry : null;
+    }
+
+    BuildingLocations IndexBuildings()
+    {
+        lock (_locationsGate)
+        {
+            int revision = BuildingsRevision;
+            if (_locations is { } current && current.Revision == revision) return current;
+
+            var byKey = new Dictionary<string, (TownSite Town, TownBuilding Building)>(StringComparer.Ordinal);
+            foreach (var town in Sites)
+                foreach (var building in town.Buildings) byKey.TryAdd(building.Key, (town, building));
+            return _locations = new(revision, byKey, byKey.Values.ToLookup(b => b.Building.InstanceId, StringComparer.Ordinal));
+        }
+    }
+
     /// <summary>
     /// Puts <paramref name="building"/> into the list of the town with placement id <paramref name="town"/>, replacing one of its key; the town's
     /// index, -1 when there is no such town.
@@ -409,6 +447,18 @@ public sealed class PopulationData
     /// The placed towns, by site index.
     /// </summary>
     public required IReadOnlyList<TownSite> Sites { get; init; }
+
+    /// <summary>
+    /// Largest foliage exclusion range of the original town records, independent of live replacements.
+    /// </summary>
+    float? _levelFoliageRange;
+
+    /// <summary>
+    /// The level's reach used by recipient outpost visibility.
+    /// </summary>
+    internal float LevelFoliageRange => _levelFoliageRange ??= Sites.Where(s => s.Record.Type != TownType.NestMarker)
+        .Select(s => Db.Find(s.Record.Id)?.GetFloat("no-foliage range", 2000) ?? 2000)
+        .DefaultIfEmpty(0).Max();
 
     /// <summary>
     /// The factions, by faction index.
@@ -576,6 +626,7 @@ public sealed class PopulationData
     void ClearRelays()
     {
         foreach (var s in Sites) s.ClearRelays();
+        Interlocked.Increment(ref _buildingsRevision);
         lock (_turrets) _turrets.Clear();
     }
 

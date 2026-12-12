@@ -1374,11 +1374,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             var research = faction.Research;
             research.Rate = 0;
             int bench = _researchBenches.GetValueOrDefault(faction.Index);
-            if (bench > research.BenchLevel)
-            {
-                research.BenchLevel = bench;
-                _publishedResearch = null;
-            }
+            research.BenchLevel = Math.Max(bench, research.BenchLevel);
         }
 
         TownWorkers(world, world.TickSeconds);
@@ -2164,37 +2160,30 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     List<ResearchData>? _allResearch;
 
     /// <summary>
-    /// The research view last published (null: build it again).
+    /// The last publication per observer and faction. ResearchState replaces Unlocked on every completion or load.
     /// </summary>
-    ResearchSnapshot? _publishedResearch;
-    /// <summary>
-    /// The research state's and the machines' versions <see cref = "_publishedResearch"/> was built at.
-    /// </summary>
-    long _researchVersion = -1;
-    /// <summary>
-    /// The shown text revision (<see cref="ShownText.Revision"/>) the research view was built at: its names are rebuilt when a mod's text changes.
-    /// </summary>
-    int _shownRevision;
+    readonly Dictionary<(PlayerId Viewer, int Faction), ResearchPublication> _researchViews = [];
 
     /// <summary>
-    /// The research state's and the machines' versions <see cref="_publishedResearch"/> was built at.
+    /// Inputs to the available options. Queue progress and worker activity can change without changing this catalogue.
     /// </summary>
-    (long Version, long Worked) _machinesVersion = (-1, -1);
+    sealed record ResearchPublication(ResearchSnapshot View, IReadOnlySet<string> Unlocked, int Text, long Tick, ZoneCoordinate? Zone,
+        long Version, long Machines, long Worked, Dictionary<string, int> Stock)
+    {
+        /// <summary>
+        /// Completions, queue edits, bench upgrades and text changes always take effect immediately.
+        /// </summary>
+        public bool Matches(ResearchState state) =>
+            ReferenceEquals(Unlocked, state.Unlocked) && Text == ShownText.Revision
+            && View.QueueRevision == state.QueueRevision && View.BenchLevel == state.BenchLevel;
 
-    /// <summary>
-    /// The focus zone <see cref="_publishedResearch"/> was built for.
-    /// </summary>
-    Meitou.Data.World.ZoneCoordinate? _researchZone;
-
-    /// <summary>
-    /// The research lists' sizes and queue reorders <see cref="_publishedResearch"/> was built with (<see cref="ResearchView"/>).
-    /// </summary>
-    (int, int, int, int, long) _researchLists;
-
-    /// <summary>
-    /// The tick <see cref="_publishedResearch"/> was built at.
-    /// </summary>
-    long _researchBuilt;
+        /// <summary>
+        /// Progress and stock use the existing refresh interval, except for edits while paused.
+        /// </summary>
+        public bool Current(World world, ResearchState state, ZoneCoordinate? zone) =>
+            (ulong)(world.Tick - Tick) is > 0 and < ResearchRefreshTicks
+            || Zone == zone && Version == state.Version && (Machines, Worked) == (world.Machines.Version, world.Machines.Worked);
+    }
 
     /// <summary>
     /// How often the research view is built again while nothing changed, in ticks.
@@ -2331,7 +2320,6 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         if (item.Seconds > data.Hours(_constants, Settings.ResearchOption, times) * (MachineData.DaySeconds / 24))
         {
             research.Complete(_db, item.Id);
-            _publishedResearch = null;
             world.PostFaction(Site(world, m.Site)?.Owner ?? -1, Loc.Tr("Research complete: {1}", ShownResearchName(data, times)));
         }
 
@@ -2386,7 +2374,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// Research <paramref name="r"/> as the host offers it: its level and hours at the current repeat, whether the benches hold its cost, its progress
     /// and its texts as the mods' text sources show them.
     /// </summary>
-    ResearchOption ResearchOptionOf(World world, ResearchState state, ResearchData r, int faction, PlayerId viewer)
+    ResearchOption ResearchOptionOf(ResearchState state, ResearchData r, IReadOnlyDictionary<string, int> stock)
     {
         int times = state.Times(r.Id);
         int level = r.LevelAt(times);
@@ -2396,11 +2384,12 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         string name = ShownResearchName(r, times);
         string category = ShownText.Record(r.Id, r.Category, "category");
 
-        return new ResearchOption(r.Id, name, category, level, hours, Affordable(world, r, faction, viewer), level > state.BenchLevel, progress)
+        var cost = paid ? [] : ResearchCost(r, times, stock);
+        return new ResearchOption(r.Id, name, category, level, hours, cost.All(c => c.Held), level > state.BenchLevel, progress)
         {
             Description = ShownText.Record(r.Id, r.Description, "description"),
             Paid = paid,
-            Cost = paid ? [] : ResearchCost(world, r, times, faction, viewer),
+            Cost = cost,
             Requirements = ResearchRequirements(state, r, times),
             RequirementsUnmet = !MetForQueue(state, r),
             Unlocks = [.. r.UnlocksAt(times).Select(u => (u.Field, Name: _db.Find(u.Id)?.ShownName()))
@@ -2428,8 +2417,8 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// The items research <paramref name="r"/> costs at repeat <paramref name="times"/>, each with its shown name, count and whether the benches
     /// hold that count.
     /// </summary>
-    (string Name, int Count, bool Held)[] ResearchCost(World world, ResearchData r, int times, int faction, PlayerId viewer) =>
-        [.. r.CostAt(times).Select(c => (ShownItemName(c.Item), c.Count, CountInBenches(world, c.Item, faction, viewer) >= c.Count))];
+    (string Name, int Count, bool Held)[] ResearchCost(ResearchData r, int times, IReadOnlyDictionary<string, int> stock) =>
+        [.. r.CostAt(times).Select(c => (ShownItemName(c.Item), c.Count, stock.GetValueOrDefault(c.Item) >= c.Count))];
 
     /// <summary>Whether a research prerequisite is completed or unlocked in its owning faction.</summary>
     static bool RequirementMet(ResearchState state, GameRecord record) =>

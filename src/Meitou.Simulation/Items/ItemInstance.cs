@@ -169,7 +169,27 @@ public sealed class ItemInstance
     /// (<see cref="TagOf"/>); empty: none. Saved, copied with the item, and items whose marks differ never stack. Set only by the engine, so it
     /// is always in the stored form; mods change it through <see cref="ModTag"/> and <see cref="SetTag"/>.
     /// </summary>
-    public string Tags { get; internal set; } = "";
+    public string Tags
+    {
+        get;
+        internal set
+        {
+            if (field == value) return;
+            field = value;
+            Interlocked.Increment(ref s_tagWrites);
+        }
+    } = "";
+
+    /// <summary>
+    /// A write hint only. A tag edit on a carried item or in another world cannot advance a ground revision.
+    /// </summary>
+    static long s_tagWrites;
+
+    /// <summary>
+    /// Lets a ground publication skip comparing tags when no item has been retagged.
+    /// </summary>
+    internal static long TagWrites => Volatile.Read(ref s_tagWrites);
+
     /// <summary>
     /// The shared mark on this item (docs/modding.md "Item use"), such as the character a note names; empty: none. Every mod reads and writes the
     /// same one, so one mod's replaces another's; a mod's own mark is <see cref="TagOf"/> and <see cref="SetTag"/>.

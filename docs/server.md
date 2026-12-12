@@ -332,8 +332,10 @@ Role availability distinguishes Available, Stored, Dead, Unavailable and Unknown
 4 preserves death/permanent-removal tombstones for retained grants; legacy data has none and uses saved archive
 evidence conservatively. Removing a dead body no longer turns it into an unresolved living role. Unload is
 explicit and does not retire a living grant. Retired roles never regain control through slot/entity rebinding.
-Unresolved saved carry links block control. Preparation follows known carrier locations and restores links
-after dependencies load; missing partners do not grant freedom. Dead player archives remain unmaterialized.
+A carried role still needs its carrier. Admission retains the activation zones of linked NPC platoons,
+even if the body is far from its platoon anchor. A carrier's outbound reference to an absent or recycled
+character slot is cleared on materialization. Valid unloaded records keep their links. Verified by
+`AbsentOrRecycledBodyDoesNotBlockTheCarrierOrItsSquad` and `MissingCarryPartnerKeepsTheStoredRoleUncontrollableWithoutDeletingItsSavedRecords`. Dead player archives remain unmaterialized.
 
 **Verified** by stored-role save tests, admission/identity tests and installed-content restore/re-entry:
 quota and record retention before readiness, unchanged position/blood/stats/kit/jobs, slot reuse isolation,

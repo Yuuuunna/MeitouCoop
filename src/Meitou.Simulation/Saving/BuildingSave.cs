@@ -174,7 +174,29 @@ public static class BuildingSave
             }
         }
 
+        if (population is not null) RepairIndoorTowns(reg, population);
         return made;
+    }
+
+    /// <summary>Older builds could create an outpost from furniture inside a level house.</summary>
+    static void RepairIndoorTowns(BuildingRegistry reg, PopulationData data)
+    {
+        var affected = new HashSet<int>();
+        foreach (var site in reg.All)
+        {
+            if (site.Town == 0 && !site.InNoTown) continue;
+            if (site.Container is not { } key || data.LevelBuilding(key, site.Position) is null) continue;
+
+            if (site.Town > 0) affected.Add(site.Town);
+            site.Town = 0;
+            site.ForeignTown = null;
+            site.InNoTown = false;
+        }
+
+        if (affected.Count == 0) return;
+        foreach (var site in reg.All) affected.Remove(site.Town);
+        foreach (int number in affected)
+            if (reg.FindTown(number) is { SaveTemplate: null } town) reg.RemoveTown(town);
     }
 
     /// <summary>
@@ -580,6 +602,10 @@ public static class BuildingSave
     static void WriteSites(SaveGame game, World world, Func<int, string> ownerId, ulong seed, IReadOnlyDictionary<int, Hand> townHands,
         GameDatabase? db, bool multiplayer, string? localOwner = null)
     {
+        var levelHands = new Dictionary<string, Hand>(StringComparer.Ordinal);
+        foreach (var saved in game.Towns)
+            if (!saved.IsNest && !saved.Handle.IsNull && saved.Instance.Length > 0) levelHands.TryAdd(saved.Instance, saved.Handle);
+
         var zones = new Dictionary<ZoneCoordinate, SiteRecords>();
         foreach (var site in world.Buildings.All.Where(s => s.LevelPlacement is null))
         {
@@ -593,6 +619,8 @@ public static class BuildingSave
                 throw new InvalidDataException("Constructed building has an unknown outpost.");
 
             var town = site.Town == 0 && site.ForeignTown is { } kept ? kept : townHands.GetValueOrDefault(site.Town, Hand.Null);
+            if (TownLookup.ParentTown(world, site) is { } parent && levelHands.TryGetValue(parent.InstanceId, out var hand))
+                town = hand;
             string owner = ownerId(site.Owner);
             WriteSite(records, site, owner, seed, town, world, db, multiplayer, localOwner is not null && owner != localOwner);
         }
@@ -1072,7 +1100,11 @@ public static class BuildingSave
 
 
     public static int ReadMultiplayer(SaveGame save, World world, PopulationData data)
-        => ReadCore(save, world, data.Db, data.FactionIndex, multiplayer: true);
+    {
+        int made = ReadCore(save, world, data.Db, data.FactionIndex, multiplayer: true);
+        RepairIndoorTowns(world.Buildings, data);
+        return made;
+    }
 
 
     static IReadOnlyDictionary<int, Hand> WriteCore(SaveGame game, World world, Func<int, string> ownerId, Func<FcsRecord, bool> managed, ulong seed, bool multiplayer)

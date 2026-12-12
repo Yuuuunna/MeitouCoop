@@ -134,13 +134,9 @@ public sealed partial class FixtureRegistry
     /// </summary>
     readonly Dictionary<string, Property> _properties = new(StringComparer.Ordinal);
     /// <summary>
-    /// The cache of <see cref="OwnedProperties"/> (null: made again).
+    /// Published property keys by faction. Each ownership edit discards the index, leaving earlier snapshots intact.
     /// </summary>
-    IReadOnlySet<string>? _ownedProperties;
-    /// <summary>
-    /// The faction <see cref="_ownedProperties"/> was made for.
-    /// </summary>
-    int _ownedFaction = -1;
+    Dictionary<int, HashSet<string>>? _ownedProperties;
 
     /// <summary>
     /// Registers a town building as a property when it is a house (function 19, or no function and an interior), or any building taken over
@@ -230,13 +226,25 @@ public sealed partial class FixtureRegistry
     /// </summary>
     public IReadOnlySet<string> OwnedProperties(int faction)
     {
-        if (_ownedProperties is null || _ownedFaction != faction)
-        {
-            _ownedFaction = faction;
-            _ownedProperties = _properties.Where(p => faction >= 0 && p.Value.Owner == faction).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        }
+        _ownedProperties ??= IndexProperties();
+        return _ownedProperties.TryGetValue(faction, out var owned) ? owned : System.Collections.Frozen.FrozenSet<string>.Empty;
+    }
 
-        return _ownedProperties;
+    /// <summary>
+    /// Group every titled house once for all factions.
+    /// </summary>
+    Dictionary<int, HashSet<string>> IndexProperties()
+    {
+        var byOwner = new Dictionary<int, HashSet<string>>();
+        foreach (var (key, property) in _properties)
+        {
+            int owner = property.Owner;
+            if (owner < 0) continue;
+            if (!byOwner.TryGetValue(owner, out var keys)) byOwner.Add(owner, keys = new(StringComparer.Ordinal));
+
+            keys.Add(key);
+        }
+        return byOwner;
     }
 
     /// <summary>

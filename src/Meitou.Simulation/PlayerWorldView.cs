@@ -133,31 +133,27 @@ public sealed partial class World
         // A cached interaction view may predate a grant revocation. Never publish it using identity alone.
         if (trade is not null && !Players.CanControl(connection.Player, trade.Customer)) trade = null;
         var characters = PublishCharacters(state, Include, id => owned.Contains(id) || loot?.Body == id, fullDetails: true, recipient: connection.Player, trade: trade);
-        var visible = characters.Select(c => c.Id).ToHashSet();
+
+        // Recipient publications own fresh slots. Redact once, before any snapshot leaves this method.
+        var visible = new HashSet<CharacterId>(characters.Length);
+        foreach (var character in characters) visible.Add(character.Id);
         for (int i = 0; i < characters.Length; i++)
         {
-            var character = characters[i];
-            if (!owned.Contains(character.Id)) character = PublicCharacter(character) with
-            {
-                ItemGrid = loot?.Body == character.Id ? character.ItemGrid : null,
-                ClosedSlots = loot?.Body == character.Id ? character.ClosedSlots : [],
-                Prison = character.Prison,
-                NoLootGuilt = character.NoLootGuilt,
-                StealthKoChance = character.StealthKoChance,
-                KidnapChance = character.KidnapChance,
-            };
-            characters[i] = character with
-            {
-                LookAt = ProjectLookTarget(character, Nearby),
-                CarriedBy = visible.Contains(character.CarriedBy) ? character.CarriedBy : CharacterId.None,
-                Carrying = visible.Contains(character.Carrying) ? character.Carrying : CharacterId.None,
-                Anchor = character.Anchor is { } anchor && visible.Contains(anchor.Carrier) ? anchor : null,
-                Threatened = player.IsMember(character.Faction) && character.Threatened,
-                WantsToTalk = Characters.Cold(character.Id.Slot) is { IsPlayer: false } && Players.ControlOf(character.Id) is null &&
-                    _dialogues?.HasInterrupt(character.Id, connection.Player) == true,
-                Controller = Players.ControlOf(character.Id)?.Player,
-            };
+            var c = characters[i];
+            if (!owned.Contains(c.Id)) c = PublicCharacter(c, loot?.Body == c.Id);
+
+            c.LookAt = ProjectLookTarget(c, Nearby);
+            if (!visible.Contains(c.CarriedBy)) c.CarriedBy = CharacterId.None;
+            if (!visible.Contains(c.Carrying)) c.Carrying = CharacterId.None;
+            if (c.Anchor is { } anchor && !visible.Contains(anchor.Carrier)) c.Anchor = null;
+
+            c.Threatened &= player.IsMember(c.Faction);
+            c.Controller = Players.ControlOf(c.Id)?.Player;
+            c.WantsToTalk = Characters.Cold(c.Id.Slot) is { IsPlayer: false } && c.Controller is null
+                && _dialogues?.HasInterrupt(c.Id, connection.Player) == true;
+            characters[i] = c;
         }
+
         var factions = player.Memberships.Select(member =>
         {
             var resource = Factions.Find(member.Key);
@@ -225,6 +221,7 @@ public sealed partial class World
             .OfType<CharacterVerbView>().ToArray();
         var arrival = _dialogues?.ArrivalResultFor(connection.Player) ?? default;
         var foliageOutposts = CaptureFoliageOutposts(population, anchors, rules.Radius, zones, Manage);
+        var containers = Fixtures.ContainerSpots.Where(c => Nearby(c.Position) || Manage(c.Owner)).ToArray();
         var snapshot = new WorldSnapshot(Tick, characters)
         {
             TutorialFacts = PublishTutorialFacts(population, owned),
@@ -292,19 +289,16 @@ public sealed partial class World
             EmptiedHousesRevision = Fixtures.EmptiedRevision,
             Dummies = Fixtures.TrainingSpots.Where(d => Nearby(d.Position) || Manage(d.Owner)).Select(d => d with { SiteRevision = _production?.WorkSiteRevision(this, d.Id) ?? 0 }).ToArray(),
             Seats = Fixtures.SeatSpots.Where(d => Nearby(d.Position) || Manage(d.Owner)).Select(d => d with { SiteRevision = _production?.WorkSiteRevision(this, d.Id) ?? 0 }).ToArray(),
-            GroundItems = GroundItems.Published().Where(g => Nearby(g.Position)).ToArray(),
+            GroundItems = GroundItems.Visible(anchors, rules.Radius, Nearby),
             GroundItemsRevision = GroundItems.Revision,
             Doors = Fixtures.PublishedDoors().Where(p => doorKeys.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value),
             DoorPicks = doors,
             DoorGroupRevisions = doors.Select(d => d.Building).Distinct().ToDictionary(b => b, Fixtures.DoorGroupRevision, StringComparer.Ordinal),
             Beds = Fixtures.BedSpots.Where(b => Nearby(b.Position) || Manage(b.Owner)).ToArray(),
-            Containers = Fixtures.ContainerSpots.Where(c => Nearby(c.Position) || Manage(c.Owner)).ToArray(),
-            TheftContainers = activeFaction is not null
-                ? System.Collections.Frozen.FrozenSet.ToFrozenSet(
-                    Crime.CrimeSystem.TheftContainers(this, activeFaction.Faction)
-                        .Where(id => Fixtures.Find(id) is { } box && (Nearby(box.Position) || Manage(box.Owner))),
-                    StringComparer.Ordinal)
-                : System.Collections.Frozen.FrozenSet<string>.Empty,
+            Containers = containers,
+            TheftContainers = activeFaction is null || containers.Length == 0
+                ? System.Collections.Frozen.FrozenSet<string>.Empty
+                : Crime.CrimeSystem.TheftContainers(this, activeFaction.Faction, containers),
             Cages = Fixtures.CageSpots(Characters).Where(c => Nearby(c.Position) || Manage(c.Owner))
                 .Select(c => c with { Occupant = visible.Contains(c.Occupant) ? c.Occupant : CharacterId.None }).ToArray(),
             OwnedTownBuildings = player.Memberships.Where(m => Manage(m.Key)).SelectMany(m => Fixtures.OwnedProperties(m.Key)).ToHashSet(StringComparer.Ordinal),
@@ -398,12 +392,13 @@ public sealed partial class World
     /// An outpost outside the observed circle can still change its foliage. Disclose its placement only while its influence reaches that circle
     /// and any requested zones, using the same level-town reach and mesh margin as navigation.
     /// </summary>
-    IReadOnlyList<FoliageTown> CaptureFoliageOutposts(PopulationData? population, IReadOnlyList<Vector3> anchors,
+    IReadOnlyList<FoliageTown> CaptureFoliageOutposts(PopulationData? population, List<Vector3> anchors,
         float radius, IReadOnlySet<ZoneCoordinate>? zones, Func<int, bool> manage)
     {
+        if (Buildings.Towns.Count == 0) return [];
+
         float range = population is null ? 2000 : FoliageWorld.OutpostRange(population.Db);
-        float levelRange = population?.Sites.Where(s => s.Record.Type != Meitou.Data.Gameplay.TownType.NestMarker)
-            .Select(s => population.Db.Find(s.Record.Id)?.GetFloat("no-foliage range", 2000) ?? 2000).DefaultIfEmpty(0).Max() ?? 0;
+        float levelRange = population?.LevelFoliageRange ?? 0;
         var geometry = new Navigation.PlayerFoliageTowns([], levelRange);
         double reach = radius + (double)Math.Max(range, levelRange) + Navigation.PlayerFoliageTowns.MeshPad;
         float radiusSquared = (float)Math.Min(float.MaxValue, reach * reach);
@@ -438,8 +433,14 @@ public sealed partial class World
     }
 
     // Public character fields are opt-in. Adding a private field to the local snapshot never exposes it here.
-    static CharacterSnapshot PublicCharacter(CharacterSnapshot c) => new(c.Id, c.Appearance, c.Position, c.Yaw, c.Animations)
+    static CharacterSnapshot PublicCharacter(CharacterSnapshot c, bool looting) => new(c.Id, c.Appearance, c.Position, c.Yaw, c.Animations)
     {
+        ItemGrid = looting ? c.ItemGrid : null,
+        ClosedSlots = looting ? c.ClosedSlots : [],
+        Prison = c.Prison,
+        NoLootGuilt = c.NoLootGuilt,
+        StealthKoChance = c.StealthKoChance,
+        KidnapChance = c.KidnapChance,
         DrawYaw = c.DrawYaw,
         UpperBodyTechniques = c.UpperBodyTechniques,
         RecordId = c.RecordId,
