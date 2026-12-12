@@ -1641,6 +1641,11 @@ public sealed class CharacterCold
     public string? HaulSite { get; set; }
 
     /// <summary>
+    /// Authority at the start of the current work task and its independent material leg.
+    /// </summary>
+    internal WorkAccess WorkAccess, HaulAccess;
+
+    /// <summary>
     /// The ITEM a hauling operator fetches from <see cref="HaulSite"/>; null: it stores what it carries.
     /// </summary>
     public string? HaulFetch { get; set; }

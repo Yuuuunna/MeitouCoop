@@ -8024,3 +8024,18 @@ msgstr "Настройки склада"
 
 msgid "Access ends on disconnect. Withdrawals require viewing stock."
 msgstr "При отключении доступ закрывается. Для изъятия нужен просмотр запасов."
+
+msgid "Select a machine or storage building"
+msgstr "Выберите станок или склад"
+
+msgid "Automatic hauling"
+msgstr "Автопереноска"
+
+msgid "Research work"
+msgstr "Участие в исследованиях"
+
+msgid "Operate machine"
+msgstr "Работа на станке"
+
+msgid "Manage craft queue"
+msgstr "Очередь производства"

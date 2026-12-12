@@ -8815,3 +8815,18 @@ msgstr "仓库设置"
 
 msgid "Access ends on disconnect. Withdrawals require viewing stock."
 msgstr "断线后授权失效。取物需同时开启查看库存。"
+
+msgid "Select a machine or storage building"
+msgstr "请选择设备或仓库"
+
+msgid "Automatic hauling"
+msgstr "自动搬运"
+
+msgid "Research work"
+msgstr "参与科研"
+
+msgid "Operate machine"
+msgstr "操作设备"
+
+msgid "Manage craft queue"
+msgstr "管理制作队列"

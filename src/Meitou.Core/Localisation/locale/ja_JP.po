@@ -8018,3 +8018,18 @@ msgstr "倉庫設定"
 
 msgid "Access ends on disconnect. Withdrawals require viewing stock."
 msgstr "切断時に権限が失効します。取り出すには在庫の閲覧権限も必要です。"
+
+msgid "Select a machine or storage building"
+msgstr "設備または倉庫を選択してください"
+
+msgid "Automatic hauling"
+msgstr "自動運搬"
+
+msgid "Research work"
+msgstr "研究に参加"
+
+msgid "Operate machine"
+msgstr "設備を操作"
+
+msgid "Manage craft queue"
+msgstr "製作待ちリストを管理"

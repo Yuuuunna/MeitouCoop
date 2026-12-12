@@ -8021,3 +8021,18 @@ msgstr "Lagereinstellungen"
 
 msgid "Access ends on disconnect. Withdrawals require viewing stock."
 msgstr "Zugriff endet bei Trennung. Entnahme erfordert Einsicht."
+
+msgid "Select a machine or storage building"
+msgstr "Maschine oder Lager auswählen"
+
+msgid "Automatic hauling"
+msgstr "Automatischer Transport"
+
+msgid "Research work"
+msgstr "Forschung unterstützen"
+
+msgid "Operate machine"
+msgstr "Maschine bedienen"
+
+msgid "Manage craft queue"
+msgstr "Fertigungsaufträge verwalten"

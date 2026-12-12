@@ -305,7 +305,9 @@ public sealed partial class World
             OwnedTownBuildings = player.Memberships.Where(m => Manage(m.Key)).SelectMany(m => Fixtures.OwnedProperties(m.Key)).ToHashSet(StringComparer.Ordinal),
             Machines = machines,
             CraftStations = (_production?.CraftStationsView(this, state.Faction) ?? [])
-                .Where(station => managedMachines.Contains(station.Site)).ToArray(),
+                .Where(station => managedMachines.Contains(station.Site))
+                .Concat(machines.Where(m => m.Craft is not null && m.ControlRevision != 0 && !managedMachines.Contains(m.Site))
+                    .Select(m => new CraftStationView(m.Site, Buildings.Find(m.Site)!.Name))).ToArray(),
             WorkSites = workSites,
             MachinesVersion = Machines.Version,
             Research = activeFaction?.Research ?? ResearchSnapshot.Empty,
@@ -537,16 +539,22 @@ public sealed partial class World
     {
         var production = _production!;
         var grant = managed ? null : Parties.Assets.Find(recipient, machine.Site);
-        var rights = grant is not null && production.InStockRange(this, recipient, machine.Site, true) ? grant.Rights : SiteRight.None;
+        var work = grant?.Rights ?? SiteRight.None;
+        var rights = work != 0 && production.InStockRange(this, recipient, machine.Site, true) ? work : SiteRight.None;
         bool stock = managed || (rights & SiteRight.View) != 0 || grant is null && production.CanInspectStock(this, recipient, machine.Site);
-        bool controls = managed || (rights & (SiteRight.Arrange | SiteRight.Settings)) != 0;
+        bool controls = managed || (rights & (SiteRight.Arrange | SiteRight.Settings)) != 0 || stock && (rights & SiteRight.Queue) != 0;
+        bool operate = (work & (SiteRight.Operate | SiteRight.Research)) != 0;
+        bool haul = (work & (SiteRight.Deposit | SiteRight.Haul)) == (SiteRight.Deposit | SiteRight.Haul);
         var view = machine.View.ViewOf(machine, production.Items, shown: stock && shown);
         return (stock ? view : PublicMachine(view)) with
         {
             StorageRevision = shown && (stock || (rights & SiteRight.Deposit) != 0) ? MachineRevision(machine) : 0,
             ControlRevision = controls ? MachineControlRevision(machine) : 0,
-            IsStorage = (stock || controls) && view.IsStorage,
-            IsStorageBuilding = (stock || controls) && view.IsStorageBuilding,
+            Operable = (stock || operate) && view.Operable,
+            IsAutomatic = (stock || operate) && view.IsAutomatic,
+            Function = stock || operate ? view.Function : -1,
+            IsStorage = (stock || controls || haul || (work & SiteRight.Deposit) != 0) && view.IsStorage,
+            IsStorageBuilding = (stock || haul) && view.IsStorageBuilding,
             PutPriority = stock || controls ? view.PutPriority : default,
             TakePriority = stock || controls ? view.TakePriority : default,
             SiteRevision = production.WorkSiteRevision(this, machine.Site),

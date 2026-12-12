@@ -8021,3 +8021,18 @@ msgstr "Ajustes del almacén"
 
 msgid "Access ends on disconnect. Withdrawals require viewing stock."
 msgstr "El acceso termina al desconectarse. Para retirar hay que poder ver el stock."
+
+msgid "Select a machine or storage building"
+msgstr "Selecciona una máquina o un almacén"
+
+msgid "Automatic hauling"
+msgstr "Transporte automático"
+
+msgid "Research work"
+msgstr "Colaborar en investigación"
+
+msgid "Operate machine"
+msgstr "Usar máquina"
+
+msgid "Manage craft queue"
+msgstr "Gestionar cola de fabricación"

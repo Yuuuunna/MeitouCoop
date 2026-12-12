@@ -1124,6 +1124,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         n.Mode = MoveStart.Start(cold);
         n.TaskTime = 0;
         cold.OperateSite = site.Id;
+        cold.WorkAccess = world.Parties.Assets.Bind(cold, site.Id);
         // A gunner holds "combatstance" (Verified, Task_UseTurret FUN_1403474f0), not its functionality's clip.
         cold.OperateClip = m.Data.Function == Meitou.Data.World.ObjectRanges.TurretFunction ? TurretClip : m.Data.Animation;
         cold.OperateTool = m.Data.Tool;
@@ -1140,7 +1141,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         // Row 152's plan is 93 (Task_FillMachine) into the target storage or machine: when the hauler already carries output that a target takes
         // (state 67 already met), go straight there instead of walking back to the automatic machine to take more (#1812).
         bool autoHaul = cold.Running is { Row: TaskType.OperateAutomaticMachinery } && !AutoHaulDropped(cold, site.Id);
-        if (autoHaul && OutputStorage(world, site, m, cold, n.Position) is { } carryInto) Go(cold, carryInto, null);
+        if (autoHaul && OutputStorage(world, site, m, cold, n.Position) is { } carryInto) Go(world, cold, carryInto, null);
         else if (!AtSite(world, n, site, m)) WalkToSite(ref n, cold, site, GoalOf(world, site, m, n.Position));
 
         _sweep = true;
@@ -1181,7 +1182,8 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         }
 
         if (Lingers(cold)) return;
-        if (cold.HaulSite is { } to && Site(world, to) is { Complete: true } leg && MayWork(world, cold, leg) && world.Machines.Find(to) is { } legMachine)
+        if (cold.HaulSite is { } to && Site(world, to) is { Complete: true } leg
+            && (to == destination || HaulLeg(world, cold, leg, SiteRight.Withdraw)) && world.Machines.Find(to) is { } legMachine)
             Approach(world, slot, ref n, cold, leg, legMachine, dt);
         else End(world, slot);
     }
@@ -1657,7 +1659,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     {
         if (AutoHaulDropped(cold, site.Id))
         {
-            if (cold.Inventory is { } inv && PutCarried(inv, m)) world.Machines.Touch();
+            if (cold.Inventory is { } inv && CanMove(world, cold, site, SiteRight.Deposit) && PutCarried(inv, m)) world.Machines.Touch();
             End(world, i);
             return;
         }

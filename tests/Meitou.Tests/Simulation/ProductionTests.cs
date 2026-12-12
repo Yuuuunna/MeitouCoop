@@ -687,6 +687,17 @@ public partial class ProductionTests
         Assert.Equal(1, rig.Count(actor, Water));
         Assert.Equal(3, machine.Storage.Items.Sum(i => i.Quantity));
         Assert.Equal(3, site.Owner);
+
+        Change(SiteRight.Deposit, true);
+        AssignHauler();
+        Assert.Empty(world.Characters.Cold(actor.Slot)!.Jobs);
+        Change(SiteRight.Haul, true);
+        AssignHauler();
+        Assert.Single(world.Characters.Cold(actor.Slot)!.Jobs);
+        Change(SiteRight.Haul, false);
+        Change(SiteRight.Haul, true);
+        Assert.Empty(Meitou.Simulation.Saving.PermaJobSave.GameJobs(world.Characters.Cold(actor.Slot)!, null));
+
         world.Players.SetMembership(manager.Id, 3, FactionPermission.None);
         world.Players.SetMembership(manager.Id, 3, FactionPermission.All);
         Assert.Empty(View(b).Party!.Assets);
@@ -716,6 +727,11 @@ public partial class ProductionTests
         {
             Tick = world.Tick,
             Asset = new(site.Id, world.BuildingRevision(site), View(a).Party!.SupplyRevision, right, enable)
+        });
+
+        void AssignHauler() => Send(b, new AddJob([actor], TaskType.OperateStorage, site.Id)
+        {
+            Tick = world.Tick, SiteRevision = world.BuildingRevision(site), AccessRevision = Access()
         });
 
         void Take(ulong revision) => Send(b, new TakeFromMachine(actor, site.Id, -1, Count: 1)

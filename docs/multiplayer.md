@@ -377,6 +377,14 @@ sorting and priority separately. The authority rechecks range, room, locks, acto
 A swap or charge merge can remove an item and requires withdrawal. Invalid cursor custody uses the regular return path.
 These operations do not transfer faction membership, clear existing stolen marks or confer supply permissions.
 
+**Observed** (source): production workers earn their own XP. Research progress, recipes, power, water,
+inputs, costs and finished stock remain with the machine owner until an authorized transfer. Operate and
+Research are separate. Queue with View edits craft orders using the owner's unlocks, without power controls.
+Automatic pickup requires Haul and Withdraw at the source, delivery requires Haul and Deposit at the destination.
+Workers carry collected goods in their ordinary inventories. Revocation interrupts the leg without reclaiming
+that cargo. Delegated jobs bind the controller and grant revision and are omitted from saves alongside delegated
+orders. Machine candidates come from nearby cells, then use the usual range, item, priority and capacity rules.
+
 ## Authorized world views
 
 `AuthorityGateway.CaptureView` runs on the serialized world owner for a current Synchronizing/Active

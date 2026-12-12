@@ -327,7 +327,16 @@ public sealed class Machine : IPowerDraw
     /// <summary>
     /// Moves it with the carrier carrying its building (serial phases).
     /// </summary>
-    public void MoveTo(System.Numerics.Vector3 position) => _position = position;
+    public void MoveTo(System.Numerics.Vector3 position)
+    {
+        Registry?.Relocate(this, position);
+        _position = position;
+    }
+
+    /// <summary>
+    /// Receives serial relocation notifications while registered.
+    /// </summary>
+    internal MachineRegistry? Registry { get; set; }
     /// <summary>
     /// The items the machine held as saved once its saved inventory was read (null: none read); a save that finds them unchanged leaves that
     /// record as it was (<c>Saving/MachineSave</c>).
@@ -694,6 +703,68 @@ public sealed class MachineRegistry
     /// The machines by site id.
     /// </summary>
     readonly Dictionary<string, Machine> _bySite = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Machine candidates for bounded hauling, supply and construction queries. Exact distance and eligibility stay with the caller.
+    /// </summary>
+    readonly Dictionary<(int X, int Z), HashSet<Machine>> _cells = [];
+
+    /// <summary>
+    /// One cell spans approximately the material finder radius.
+    /// </summary>
+    static (int X, int Z) Cell(System.Numerics.Vector3 at)
+    {
+        const float width = 6600;
+        return ((int)MathF.Floor(at.X / width), (int)MathF.Floor(at.Z / width));
+    }
+
+    /// <summary>
+    /// Visit the origin and adjacent cells. Searches never reach beyond one cell width.
+    /// </summary>
+    internal IEnumerable<Machine> Sources(System.Numerics.Vector3 at)
+    {
+        var (x, z) = Cell(at);
+        for (int i = x - 1; i <= x + 1; i++)
+        for (int j = z - 1; j <= z + 1; j++)
+        {
+            if (!_cells.TryGetValue((i, j), out var candidates)) continue;
+            foreach (var m in candidates) yield return m;
+        }
+    }
+
+    /// <summary>
+    /// Keep the spatial index aligned with carrier and construction moves.
+    /// </summary>
+    internal void Relocate(Machine machine, System.Numerics.Vector3 position)
+    {
+        if (Cell(machine.Position) == Cell(position)) return;
+        Unindex(machine);
+        Index(machine, position);
+    }
+
+    /// <summary>
+    /// Register one live instance.
+    /// </summary>
+    void Index(Machine machine, System.Numerics.Vector3 position)
+    {
+        var cell = Cell(position);
+        if (!_cells.TryGetValue(cell, out var candidates)) _cells.Add(cell, candidates = []);
+        candidates.Add(machine);
+        machine.Registry = this;
+    }
+
+    /// <summary>
+    /// Detach before a replacement or removal.
+    /// </summary>
+    void Unindex(Machine machine)
+    {
+        var cell = Cell(machine.Position);
+        var candidates = _cells[cell];
+        candidates.Remove(machine);
+        if (candidates.Count == 0) _cells.Remove(cell);
+        machine.Registry = null;
+    }
+
     /// <summary>
     /// The machines' views last published, kept while none of them changed.
     /// </summary>
@@ -763,6 +834,7 @@ public sealed class MachineRegistry
     {
         _all.Add(machine);
         _bySite[machine.Site] = machine;
+        Index(machine, machine.Position);
         RecountPriorities();
         Touch();
     }
@@ -775,8 +847,13 @@ public sealed class MachineRegistry
     {
         int at = _all.FindIndex(m => m.Site == machine.Site);
         if (at < 0) _all.Add(machine);
-        else _all[at] = machine;
+        else
+        {
+            Unindex(_all[at]);
+            _all[at] = machine;
+        }
         _bySite[machine.Site] = machine;
+        Index(machine, machine.Position);
         RecountPriorities();
         Touch();
     }
@@ -787,6 +864,7 @@ public sealed class MachineRegistry
     internal bool Remove(string site)
     {
         if (!_bySite.Remove(site, out var m)) return false;
+        Unindex(m);
         _all.Remove(m);
         RecountPriorities();
         Touch();
@@ -798,6 +876,8 @@ public sealed class MachineRegistry
     /// </summary>
     internal void Clear()
     {
+        foreach (var machine in _all) machine.Registry = null;
+        _cells.Clear();
         _all.Clear();
         _bySite.Clear();
         AnyStoragePriority = false;

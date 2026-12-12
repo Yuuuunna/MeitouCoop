@@ -8445,3 +8445,18 @@ msgstr "Configurar armazém"
 
 msgid "Access ends on disconnect. Withdrawals require viewing stock."
 msgstr "O acesso termina ao desconectar. Para retirar, é preciso poder ver o estoque."
+
+msgid "Select a machine or storage building"
+msgstr "Selecione uma máquina ou um armazém"
+
+msgid "Automatic hauling"
+msgstr "Transporte automático"
+
+msgid "Research work"
+msgstr "Colaborar na pesquisa"
+
+msgid "Operate machine"
+msgstr "Operar máquina"
+
+msgid "Manage craft queue"
+msgstr "Gerenciar fila de fabricação"

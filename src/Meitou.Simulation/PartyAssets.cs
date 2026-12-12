@@ -15,7 +15,11 @@ public enum SiteRight
     Withdraw = 4,
     Arrange = 8,
     Settings = 16,
-    All = View | Deposit | Withdraw | Arrange | Settings
+    Haul = 32,
+    Operate = 64,
+    Research = 128,
+    Queue = 256,
+    All = View | Deposit | Withdraw | Arrange | Settings | Haul | Operate | Research | Queue
 }
 
 /// <summary>
@@ -107,7 +111,7 @@ internal sealed class PartyAssets(World world)
         if (change.Revision != roster.Revision(from) || world.Buildings.Find(change.Site) is not { Owner: >= 0 } site) return;
         if (!world.MatchesBuildingRevision(site, change.SiteRevision) || !world.MayManage(command, site.Owner, FactionPermission.ManageAssets)) return;
         if (command.FactionGrantRevision == 0 || world.Players.Find(from)?.MembershipRevision(site.Owner) != command.FactionGrantRevision) return;
-        if (world.Machines.Find(site.Id) is not { Storage: not null, Data.IsStorage: true }) return;
+        if (world.Machines.Find(site.Id) is not { } machine || !Supports(machine, change.Right)) return;
 
         if (!_incoming.TryGetValue(to, out var grants)) _incoming.Add(to, grants = []);
         var old = grants.GetValueOrDefault(site.Id);
@@ -127,6 +131,37 @@ internal sealed class PartyAssets(World world)
     }
 
     /// <summary>
+    /// The server derives the permitted switches from the actual registered device.
+    /// </summary>
+    static bool Supports(Production.Machine machine, SiteRight right) => right switch
+    {
+        SiteRight.Settings or SiteRight.Arrange => machine.Data.IsStorage,
+        SiteRight.Queue => machine.Craft is not null,
+        SiteRight.Research => machine.Data.IsResearch,
+        SiteRight.Operate => !machine.Data.IsResearch && !machine.Data.IsStorage && machine.Data.Operable,
+        _ => true
+    };
+
+    /// <summary>
+    /// Work follows the controlling account, never another member of its faction.
+    /// </summary>
+    internal SiteGrant? For(CharacterCold worker, string site) =>
+        _incoming.Count != 0 && worker.IsPlayer && world.Players.KnownControl(worker.Entity) is { } grant && world.Players.Validate(grant)
+            ? Find(grant.Player, site) : null;
+
+    /// <summary>
+    /// Automatic access needs both the automation switch and the direction of the transfer.
+    /// </summary>
+    internal bool Allows(CharacterCold worker, string site, SiteRight rights) =>
+        For(worker, site) is { } grant && (grant.Rights & rights) == rights;
+
+    /// <summary>
+    /// Snapshot a delegated operation so a replacement grant or controller cannot resume the old work.
+    /// </summary>
+    internal WorkAccess Bind(CharacterCold worker, string site) =>
+        For(worker, site) is { } grant ? new(world.Players.KnownControl(worker.Entity), grant.Revision) : default;
+
+    /// <summary>
     /// Resolve one indexed candidate and check the manager's live membership and asset instance.
     /// </summary>
     internal SiteGrant? Find(PlayerId player, string id) =>
@@ -139,4 +174,17 @@ internal sealed class PartyAssets(World world)
     internal bool Allows(SimCommand command, string id, SiteRight rights) =>
         command.Issuer is { } player && command.AccessRevision != 0 && Find(player, id) is { } grant
         && command.AccessRevision == grant.Revision && (grant.Rights & rights) == rights;
+}
+
+/// <summary>
+/// Transient authority for a long-lived job, active task or haul leg. Ordinary work keeps the existing faction checks.
+/// </summary>
+internal readonly record struct WorkAccess(CharacterControl? Control, ulong Revision)
+{
+    /// <summary>
+    /// An old binding never follows an actor through control transfer or an account through re-grant.
+    /// </summary>
+    internal bool Current(World world, CharacterCold worker, string site) =>
+        Revision == 0 || Control is { } grant && grant.Entity == worker.Entity && world.Players.Validate(grant)
+            && world.Parties.Assets.Find(grant.Player, site)?.Revision == Revision;
 }

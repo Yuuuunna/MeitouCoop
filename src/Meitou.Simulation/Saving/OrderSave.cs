@@ -66,6 +66,7 @@ public static partial class OrderSave
         int i = 0;
         foreach (var e in cold.OrderQueue)
         {
+            if (e.SourceCommand is { AccessRevision: > 0 }) continue;
             if (e.SourceCommand?.Issuer is not null && (!world.Entities.TryResolve(cold.Entity, out var actor)
                 || !world.ValidOrder(actor.Slot, e) || e.Owner.CanRun(world, actor.Slot, e).Verdict == OrderVerdict.Gone)) continue;
             int kind = e.Row == TaskType.None ? -1 : e.Owner.SaveKind(e);

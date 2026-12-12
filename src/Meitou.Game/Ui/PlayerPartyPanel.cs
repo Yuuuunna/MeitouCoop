@@ -203,13 +203,13 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         var site = snapshot.Buildings.FirstOrDefault(s => s.Id == id);
         var machine = player.Production.Machine(id);
         var grant = party.Assets.FirstOrDefault(g => g.Site == id && (g.Manager == peer.Id || g.Recipient == peer.Id));
-        bool edit = machine is { IsStorage: true, ControlRevision: > 0 } && site?.Owner == player.Session.ActiveFaction;
+        bool edit = machine is { ControlRevision: > 0 } && site?.Owner == player.Session.ActiveFaction;
         Add(controls, Box(left, top + 4 * scale, scale, 8, 180), Loc.Tr("Party members"), () => SupplyTab(false));
         Add(controls, Box(left, top + 4 * scale, scale, 192, 420), Loc.Tr("{1} · {2}", edit ? Loc.Tr("I share") : Loc.Tr("Shared with me"), peer.Name));
         AddPager(controls, members.Length, left, top + 222 * scale, scale);
         if (site is null || !edit && grant is null)
         {
-            Add(controls, Box(left, top + 78 * scale, scale, 8, 704), Loc.Tr("Select a storage building"));
+            Add(controls, Box(left, top + 78 * scale, scale, 8, 704), Loc.Tr("Select a machine or storage building"));
             return;
         }
 
@@ -217,8 +217,20 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         Switch(0, SiteRight.View, Loc.Tr("View stock"));
         Switch(1, SiteRight.Deposit, Loc.Tr("Deposit items"));
         Switch(2, SiteRight.Withdraw, Loc.Tr("Withdraw items"));
-        Switch(3, SiteRight.Arrange, Loc.Tr("Arrange"));
-        Switch(4, SiteRight.Settings, Loc.Tr("Storage settings"));
+        Switch(3, SiteRight.Haul, Loc.Tr("Automatic hauling"));
+        if (machine?.IsStorage == true || (grant?.Rights & (SiteRight.Arrange | SiteRight.Settings)) > 0)
+        {
+            Switch(4, SiteRight.Arrange, Loc.Tr("Arrange"));
+            Switch(5, SiteRight.Settings, Loc.Tr("Storage settings"));
+        }
+        else
+        {
+            bool research = machine is { TechLevel: > 0 } || (grant?.Rights & SiteRight.Research) > 0;
+            if (research) Switch(4, SiteRight.Research, Loc.Tr("Research work"));
+            else Switch(4, SiteRight.Operate, Loc.Tr("Operate machine"));
+            if (machine?.Craft is not null || (grant?.Rights & SiteRight.Queue) > 0)
+                Switch(5, SiteRight.Queue, Loc.Tr("Manage craft queue"));
+        }
         Add(controls, Box(left, top + 184 * scale, scale, 8, 704), Loc.Tr("Access ends on disconnect. Withdrawals require viewing stock."));
 
         void Switch(int index, SiteRight right, string label)

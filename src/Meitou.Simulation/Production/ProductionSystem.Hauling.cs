@@ -39,7 +39,8 @@ public sealed partial class ProductionSystem
     (BuildSite Site, Machine Machine)? Hauling(World world, CharacterCold cold)
     {
         if (cold.HaulSite is not { } id) return null;
-        if (Site(world, id) is { Complete: true } site && MayWork(world, cold, site) && world.Machines.Find(id) is { } m
+        if (Site(world, id) is { Complete: true } site && world.Machines.Find(id) is { } m
+            && HaulLeg(world, cold, site, cold.HaulFetch is null ? SiteRight.Deposit : SiteRight.Withdraw)
             && (m.Storage is not null || (cold.HaulFetch is not null ? m.Output is not null || m.Craft is not null : m.Inputs.Length > 0)))
             return (site, m);
         cold.HaulSite = null;
@@ -57,8 +58,10 @@ public sealed partial class ProductionSystem
         if (!MayWork(world, cold, site) || cold.Inventory is not { } inv) return false;
 
         // A bench's leftover ingredients in a drawn section are taken before it is filled (row 87 needs !169, which row 92 gives).
-        bool changed = Array.Exists(m.Inputs, i => i.Invalid) && TakeRidOf(world, cold, inv, at, m);
-        changed |= PutCarried(inv, m);
+        bool take = CanMove(world, cold, site, SiteRight.Withdraw);
+        bool put = CanMove(world, cold, site, SiteRight.Deposit);
+        bool changed = take && Array.Exists(m.Inputs, i => i.Invalid) && TakeRidOf(world, cold, inv, at, m);
+        changed |= put && PutCarried(inv, m);
 
         // When the worker already carries output that a storage or machine takes (152, or a full machine/bench), deliver what is already carried
         // before taking more from the machine: otherwise, delivering to a machine with less room than TakeCount takes more on every trip until the
@@ -67,23 +70,29 @@ public sealed partial class ProductionSystem
         if ((full || autoHaul) && OutputStorage(world, site, m, cold, at) is { } carriedInto)
         {
             if (changed) world.Machines.Touch();
-            return Go(cold, carriedInto, null);
+            return Go(world, cold, carriedInto, null);
         }
 
-        bool took = TakeFullOutput(world, cold, inv, at, site, m, autoHaul);
-        took |= TakeFullBench(world, cold, inv, at, site, m);
+        bool took = take && TakeFullOutput(world, cold, inv, at, site, m, autoHaul);
+        took |= take && TakeFullBench(world, cold, inv, at, site, m);
         changed |= took;
         if (changed) world.Machines.Touch();
 
         // The carried output goes to the storage once a full output was taken: if nothing was taken and full/autoHaul held, OutputStorage already
         // returned null above; a non-full manual machine skips stray carried output (#388).
         bool unload = took || full || autoHaul;
-        if (took && OutputStorage(world, site, m, cold, at) is { } into) return Go(cold, into, null);
+        if (took && OutputStorage(world, site, m, cold, at) is { } into) return Go(world, cold, into, null);
 
-        if (autoHaul || m.Craft is { Queue.Count: 0 }) return false;
+        if (!put || autoHaul || m.Craft is { Queue.Count: 0 }) return false;
 
         return FetchInput(world, cold, inv, at, site, m, unload);
     }
+
+    /// <summary>
+    /// Operating a shared machine never includes moving its inputs or output without explicit consent.
+    /// </summary>
+    static bool CanMove(World world, CharacterCold worker, BuildSite site, SiteRight direction) =>
+        world.MayUseAssets(worker, site.Owner) || PublicTownWork(world, site) || MayHaul(world, worker, site, direction);
 
     /// <summary>
     /// An operator's take of its machine's output (row 92): a full one (with <paramref name="autoHaul"/> any) only when some storage or machine
@@ -124,11 +133,11 @@ public sealed partial class ProductionSystem
         foreach (var input in m.Inputs)
         {
             if (input.Rate <= 0 || input.Count > 0 || NearestSource(world, site, input.Item, cold) is not { } from) continue;
-            if (CanFit(inv, input.Item)) return Go(cold, from, input.Item);
+            if (CanFit(inv, input.Item)) return Go(world, cold, from, input.Item);
             if (unloaded) continue;
 
             unloaded = true;
-            if (OutputStorage(world, site, m, cold, at) is { } into) return Go(cold, into, null);
+            if (OutputStorage(world, site, m, cold, at) is { } into) return Go(world, cold, into, null);
         }
 
         return false;
@@ -207,8 +216,9 @@ public sealed partial class ProductionSystem
     /// <summary>
     /// Starts a haul trip to <paramref name="storage"/>, fetching <paramref name="fetch"/> (null: delivering); always true.
     /// </summary>
-    static bool Go(CharacterCold cold, string storage, string? fetch)
+    static bool Go(World world, CharacterCold cold, string storage, string? fetch)
     {
+        cold.HaulAccess = world.Parties.Assets.Bind(cold, storage);
         cold.HaulSite = storage;
         cold.HaulFetch = fetch;
         return true;
@@ -221,7 +231,8 @@ public sealed partial class ProductionSystem
     /// </summary>
     void HaulAt(World world, CharacterCold cold, Vector3 at, Machine machine, Machine store)
     {
-        if (Site(world, machine.Site)is not { } sourceSite || Site(world, store.Site)is not { } storageSite || !MayWork(world, cold, sourceSite) || !MayWork(world, cold, storageSite))
+        if (Site(world, machine.Site)is not { } sourceSite || Site(world, store.Site)is not { } storageSite
+            || !MayWork(world, cold, sourceSite) || !HaulLeg(world, cold, storageSite, cold.HaulFetch is null ? SiteRight.Deposit : SiteRight.Withdraw))
         {
             cold.HaulSite = cold.HaulFetch = null;
             return;
@@ -230,7 +241,12 @@ public sealed partial class ProductionSystem
         var inv = cold.Inventory;
         if (inv is not null && cold.HaulFetch is { } want)
         {
-            if (machine.Data.IsAutomatic) FetchTownWants(world, cold, at, store, want, inv);
+            if (cold.HaulAccess.Revision != 0 && !world.StorageAllows(cold, store.Site, StorageUse.Take, want))
+            {
+                cold.HaulSite = cold.HaulFetch = null;
+                return;
+            }
+            if (machine.Data.IsAutomatic && cold.HaulAccess.Revision == 0) FetchTownWants(world, cold, at, store, want, inv);
             else FetchAt(world, machine, store, want, inv);
         }
         else if (inv is not null && store.Storage is null) PutCarried(inv, store, machine);
@@ -239,6 +255,7 @@ public sealed partial class ProductionSystem
             foreach (var item in CarriedMade(inv, machine).ToList())
             {
                 if (!store.Data.Accepts(item.Record, item.Type)) continue;
+                if (cold.HaulAccess.Revision != 0 && !world.StorageAllows(cold, store.Site, StorageUse.Put, item.Record)) continue;
                 inv.Remove(item);
                 if (into.Add(item))
                     continue;
@@ -624,7 +641,8 @@ public sealed partial class ProductionSystem
             : StoragePriority.Forbidden;
         bool Made(BuildSite s, Machine m) => !m.Data.IsStorage && Fetchable(s, m) && (OutputHolds(m, record) || BenchOffers(m, record));
 
-        return BestStore(world, from.Position, IsStore, Stored, fetcher.Faction) ?? NearestSite(world, from.Position, float.MaxValue, IsMaker, Made, fetcher.Faction);
+        return BestStore(world, from.Position, IsStore, Stored, fetcher, SiteRight.Withdraw)
+            ?? NearestSite(world, from.Position, float.MaxValue, IsMaker, Made, fetcher.Faction, fetcher);
     }
 
     /// <summary>
@@ -650,7 +668,7 @@ public sealed partial class ProductionSystem
         string? best = null;
         float bestGap = float.MaxValue;
         var bestRank = StoragePriority.Forbidden;
-        foreach (var s in world.Machines.All)
+        foreach (var s in world.Machines.Sources(at))
         {
             if (s.Site == from.Id || Site(world, s.Site) is not { Complete: true } site || !StoresFor(world, by, site) || !WorkSiteOpen(world, site)) continue;
 
@@ -674,7 +692,8 @@ public sealed partial class ProductionSystem
     /// </summary>
     static bool StoresFor(World world, CharacterCold by, BuildSite storage)
     {
-        if (storage.Owner == by.Faction) return world.MayUseAssets(by, storage.Owner);
+        if (MayHaul(world, by, storage, SiteRight.Deposit)) return true;
+        if (by.IsPlayer) return false;
         if (!world.IsPlayerFaction(storage.Owner) || world.Squads.Find(by.SquadId)?.Ai is not { Contract: not null } board) return false;
         return AiSystem.EmployerFaction(world, board) == storage.Owner;
     }

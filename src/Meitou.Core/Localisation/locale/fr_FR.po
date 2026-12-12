@@ -8021,3 +8021,18 @@ msgstr "Réglages du dépôt"
 
 msgid "Access ends on disconnect. Withdrawals require viewing stock."
 msgstr "La déconnexion annule l’accès. Le retrait exige la consultation du stock."
+
+msgid "Select a machine or storage building"
+msgstr "Sélectionnez une machine ou un entrepôt"
+
+msgid "Automatic hauling"
+msgstr "Transport automatique"
+
+msgid "Research work"
+msgstr "Participer aux recherches"
+
+msgid "Operate machine"
+msgstr "Utiliser la machine"
+
+msgid "Manage craft queue"
+msgstr "Gérer la file de fabrication"

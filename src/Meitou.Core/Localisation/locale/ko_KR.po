@@ -8018,3 +8018,18 @@ msgstr "창고 설정"
 
 msgid "Access ends on disconnect. Withdrawals require viewing stock."
 msgstr "접속이 끊기면 권한이 만료됩니다. 꺼내려면 재고 보기 권한도 필요합니다."
+
+msgid "Select a machine or storage building"
+msgstr "장비 또는 창고를 선택하세요"
+
+msgid "Automatic hauling"
+msgstr "자동 운반"
+
+msgid "Research work"
+msgstr "연구 참여"
+
+msgid "Operate machine"
+msgstr "장비 가동"
+
+msgid "Manage craft queue"
+msgstr "제작 대기열 관리"

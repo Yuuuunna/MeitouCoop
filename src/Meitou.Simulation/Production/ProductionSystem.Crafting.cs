@@ -97,7 +97,7 @@ public sealed partial class ProductionSystem
             return;
         if (world.Machines.Find(order.Site) is not { Craft: { } state, Data.Craft: { } bench } m)
             return;
-        if (Site(world, order.Site) is not { Owner: >= 0 } site || !world.MayManage(order, site.Owner, FactionPermission.ManageAssets))
+        if (Site(world, order.Site) is not { Owner: >= 0 } site)
             return;
         if (bench.Options.FirstOrDefault(o => o.Key == order.Option) is not { } option || !CanCraft(world, bench, option, site.Owner))
             return;
@@ -957,9 +957,42 @@ public sealed partial class ProductionSystem
     /// <summary>
     /// A worker retains its valid character grant and can use its own assets or an ordinary NPC worksite.
     /// </summary>
-    static bool MayWork(World world, CharacterCold worker, BuildSite site) =>
-        (world.MayUseAssets(worker, site.Owner) || PublicTownWork(world, site) && world.MayUseAssets(worker, -1))
-        && (!world.Players.RequiresExplicitControl || !worker.IsPlayer || WorkSiteOpen(world, site));
+    static bool MayWork(World world, CharacterCold worker, BuildSite site)
+    {
+        if (!world.Players.RequiresExplicitControl || !worker.IsPlayer) return true;
+        if (!WorkSiteOpen(world, site)) return false;
+        if ((worker.OperateSite == site.Id || worker.HaulTo == site.Id) && !worker.WorkAccess.Current(world, worker, site.Id)) return false;
+        if (world.MayUseAssets(worker, site.Owner)) return true;
+        if (PublicTownWork(world, site)) return world.MayUseAssets(worker, -1);
+        return world.Parties.Assets.Allows(worker, site.Id, WorkRight(world, site));
+    }
+
+    /// <summary>
+    /// A storage job delivers to it. A research bench contributes only to the owner's current research.
+    /// </summary>
+    static SiteRight WorkRight(World world, BuildSite site) => world.Machines.Find(site.Id)?.Data switch
+    {
+        { IsStorage: true } => SiteRight.Haul | SiteRight.Deposit,
+        { IsResearch: true } => SiteRight.Research,
+        _ => SiteRight.Operate
+    };
+
+    /// <summary>
+    /// Only a role's own sources or explicitly shared sites participate in automatic searches.
+    /// </summary>
+    internal static bool MayHaul(World world, CharacterCold worker, BuildSite site, SiteRight direction)
+    {
+        if (world.Players.RequiresExplicitControl && !WorkSiteOpen(world, site)) return false;
+        if (site.Owner == worker.Faction) return world.MayUseAssets(worker, site.Owner);
+        return world.Parties.Assets.Allows(worker, site.Id, direction | SiteRight.Haul);
+    }
+
+    /// <summary>
+    /// Check the specific grant captured when the worker left for this stop.
+    /// </summary>
+    static bool HaulLeg(World world, CharacterCold worker, BuildSite site, SiteRight direction) =>
+        worker.HaulAccess.Current(world, worker, site.Id) && (MayHaul(world, worker, site, direction)
+            || world.MayUseAssets(worker, site.Owner) && WorkSiteOpen(world, site));
 
     /// <summary>
     /// Closed, ruined, upgrading or locked machines cannot be used through an inventory or work order.
@@ -977,6 +1010,8 @@ public sealed partial class ProductionSystem
         if (command.SiteRevision != 0 && world.BuildingRevision(site) != command.SiteRevision) return false;
         if (command.Issuer is not { } issuer) return true;
         if (command.SiteRevision == 0 || !WorkSiteOpen(world, site)) return false;
+        if (command.AccessRevision != 0)
+            return command is OperateOrder or AddJob && world.Parties.Assets.Allows(command, site.Id, WorkRight(world, site));
         return site.Owner < 0 || PublicTownWork(world, site)
             || command.FactionGrantRevision != 0 && world.Players.Find(issuer) is { } player
                 && player.MembershipRevision(site.Owner) == command.FactionGrantRevision
@@ -1055,6 +1090,7 @@ public sealed partial class ProductionSystem
         {
             ArrangeMachine => SiteRight.Arrange,
             SetStoragePriority _ => SiteRight.Settings,
+            QueueCraft _ or CancelCraft _ or MoveCraft _ or RepeatCrafts => SiteRight.Queue | SiteRight.View,
             _ => SiteRight.None
         };
         return right != 0 && world.Parties.Assets.Allows(command, id, right) && InStockRange(world, issuer, id, true);
@@ -1231,15 +1267,15 @@ public sealed partial class ProductionSystem
 
     static bool MayEditJobs(World world, JobListCommand command, CharacterId character) => world.MayOrder(command, character) && (command.Issuer is null && command.JobsRevision == 0 || command.JobsRevision != 0 && world.JobsRevision(character) == command.JobsRevision);
     /// <summary>The player's complete building nearest <paramref name = "at"/> within <paramref name = "range"/> whose machine passes <paramref name = "ok"/> (ties: the lower site id).</summary>
-    string? NearestSite(World world, Vector3 at, float range, Func<Machine, bool> kind, Func<BuildSite, Machine, bool> ok, int faction)
+    string? NearestSite(World world, Vector3 at, float range, Func<Machine, bool> kind, Func<BuildSite, Machine, bool> ok, int faction, CharacterCold? fetcher = null)
     {
         string? best = null;
         float bestGap = float.MaxValue;
-        foreach (var m in world.Machines.All)
+        foreach (var m in world.Machines.Sources(at))
         {
-            if (!kind(m)) continue;
-            if (Site(world, m.Site)is not { Complete: true } site || site.Owner != faction || world.Players.RequiresExplicitControl && !WorkSiteOpen(world, site))
-                continue;
+            if (!kind(m) || Site(world, m.Site) is not { Complete: true } site) continue;
+            if (fetcher is not null && !MayHaul(world, fetcher, site, SiteRight.Withdraw)) continue;
+            if (fetcher is null && (site.Owner != faction || world.Players.RequiresExplicitControl && !WorkSiteOpen(world, site))) continue;
             float gap = Gap(site.Position, at);
             if (gap > range || gap > bestGap || (gap == bestGap && string.CompareOrdinal(m.Site, best) > 0) || !ok(site, m))
                 continue;
