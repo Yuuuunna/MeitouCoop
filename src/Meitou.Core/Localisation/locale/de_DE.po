@@ -8000,3 +8000,24 @@ msgstr "[Verbündet · {1}] {2}"
 
 msgid "[Player · {1}] {2}"
 msgstr "[Spieler · {1}] {2}"
+
+msgid "Building access"
+msgstr "Gebäudezugriff"
+
+msgid "Select a storage building"
+msgstr "Lager auswählen"
+
+msgid "View stock"
+msgstr "Bestand ansehen"
+
+msgid "Deposit items"
+msgstr "Einlagern"
+
+msgid "Withdraw items"
+msgstr "Entnehmen"
+
+msgid "Storage settings"
+msgstr "Lagereinstellungen"
+
+msgid "Access ends on disconnect. Withdrawals require viewing stock."
+msgstr "Zugriff endet bei Trennung. Entnahme erfordert Einsicht."

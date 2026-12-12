@@ -993,15 +993,51 @@ public sealed partial class ProductionSystem
     /// <summary>
     /// Reveals a non-owned machine's stock only to an authorized character close enough to perform the corresponding transaction.
     /// </summary>
-    public bool CanInspectStock(World world, PlayerId player, string id)
+    public bool CanInspectStock(World world, PlayerId player, string id) =>
+        MayAccessMachine(world, player, id) && InStockRange(world, player, id, false)
+        || world.Parties.Assets.Find(player, id) is { } grant && (grant.Rights & SiteRight.View) != 0 && InStockRange(world, player, id, true);
+
+    /// <summary>
+    /// Shared windows require a controlled, conscious character in the same accessible room.
+    /// </summary>
+    internal bool InStockRange(World world, PlayerId player, string id, bool shared)
     {
-        if (Site(world, id) is not { } site || !MayAccessMachine(world, player, id)) return false;
+        if (Site(world, id) is not { Complete: true } site || !WorkSiteOpen(world, site)) return false;
         foreach (var grant in world.Players.KnownRoles(player))
             if (world.Players.Validate(grant) && world.Entities.TryResolve(grant.Entity, out var character)
                 && world.Characters.Cold(character.Slot) is { Inventory: not null, Medical.Incapacitated: false } cold
-                && !cold.IsImprisoned && cold.CarriedBy.IsNone && GapTo(site, world.Characters.Current[character.Slot].Position) <= Settings.TransferReach)
+                && !cold.IsImprisoned && cold.CarriedBy.IsNone && world.Characters.Current[character.Slot].Position is var at
+                && GapTo(site, at) <= Settings.TransferReach && (!shared || SharedReach(world, site, at)))
                 return true;
         return false;
+    }
+
+    /// <summary>
+    /// Shared stock cannot cross floors, walls or a closed door.
+    /// </summary>
+    bool SharedReach(World world, BuildSite site, Vector3 at) =>
+        MathF.Abs(at.Y - site.Position.Y) <= ContainerAccess.ContainerFloorSlack && GapTo(site, at) <= Settings.TransferReach
+        && world.Sight.PlaceAt(at) == world.Sight.PlaceAt(site.Position)
+        && world.SystemOf<Locks.LockSystem>()?.NotBlocked(world, at, site.Position) != false;
+
+    /// <summary>
+    /// Recheck the actual actor, separately from the window's nearest observer.
+    /// </summary>
+    internal bool SharedTransfer(World world, SimCommand command, BuildSite site, CharacterId actor, SiteRight right)
+    {
+        if (!world.Parties.Assets.Allows(command, site.Id, right) || !WorkSiteOpen(world, site)) return false;
+        return SharedSourceValid(world, site.Id, actor);
+    }
+
+    /// <summary>
+    /// A held stack remains in custody only while its actor can reach the original grid.
+    /// </summary>
+    internal bool SharedSourceValid(World world, string id, CharacterId actor)
+    {
+        if (Site(world, id) is not { Complete: true } site || !WorkSiteOpen(world, site)) return false;
+        if (!world.Characters.TryResolveNext(actor, out int slot) || world.Characters.Cold(slot) is not
+            { Medical.Incapacitated: false, IsImprisoned: false } cold || !cold.CarriedBy.IsNone) return false;
+        return SharedReach(world, site, world.Characters.Next[slot].Position);
     }
 
     bool MayControlMachine(World world, MachineControlCommand command, string id)
@@ -1010,15 +1046,33 @@ public sealed partial class ProductionSystem
             return false;
         if (command.ControlRevision != 0 && world.MachineControlRevision(machine) != command.ControlRevision)
             return false;
-        return command.Issuer is not { } issuer || command.ControlRevision != 0 && command.FactionGrantRevision != 0 && world.Players.Find(issuer)is { } player && player.MembershipRevision(site.Owner) == command.FactionGrantRevision && player.HasPermission(site.Owner, FactionPermission.ManageAssets);
+        if (command.Issuer is not { } issuer) return true;
+        if (command.ControlRevision == 0) return false;
+        if (command.AccessRevision == 0) return command.FactionGrantRevision != 0 && world.Players.Find(issuer) is { } player
+            && player.MembershipRevision(site.Owner) == command.FactionGrantRevision && player.HasPermission(site.Owner, FactionPermission.ManageAssets);
+
+        var right = command switch
+        {
+            ArrangeMachine => SiteRight.Arrange,
+            SetStoragePriority _ => SiteRight.Settings,
+            _ => SiteRight.None
+        };
+        return right != 0 && world.Parties.Assets.Allows(command, id, right) && InStockRange(world, issuer, id, true);
     }
 
     bool MayTransferMachine(World world, StorageTransferCommand command, BuildSite site)
     {
         if (command.Issuer is not { } issuer)
             return command.StorageRevision == 0 || world.Machines.Find(site.Id) is { } local && world.MachineRevision(local) == command.StorageRevision;
-        if (!MayAccessMachine(world, issuer, site.Id) || world.Machines.Find(site.Id) is not { } machine
+        if (world.Machines.Find(site.Id) is not { } machine
             || command.StorageRevision == 0 || world.MachineRevision(machine) != command.StorageRevision) return false;
+        if (command.AccessRevision != 0) return command switch
+        {
+            PutInMachine put => SharedTransfer(world, put, site, put.Character, SiteRight.Deposit),
+            TakeFromMachine take => SharedTransfer(world, take, site, take.Character, SiteRight.Withdraw | SiteRight.View),
+            _ => false
+        };
+        if (!MayAccessMachine(world, issuer, site.Id)) return false;
         return site.Owner < 0 || PublicTownWork(world, site)
             || command.FactionGrantRevision != 0 && world.Players.Find(issuer)?.MembershipRevision(site.Owner) == command.FactionGrantRevision;
     }

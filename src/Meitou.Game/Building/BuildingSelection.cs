@@ -455,7 +455,9 @@ sealed class BuildingSelection(PlayerInterface player)
         (status, bad) = powerSite ? ProductionWindows.GeneratorWord(unfinished!) ?? (status, bad) : (work, workBad);
 
         AddPublicLines(focus, site, detail, mine, playerSite, stats);
-        if (playerSite && site is { Complete: true } && player.UiMode == Data.Ui.UiMode.Meitou) AddPriorityLines(focus, stats);
+        bool priorities = playerSite || player.Session.CurrentSnapshot.Party?.Assets.Any(g => g.Site == focus.SiteId
+            && g.Recipient == player.Session.LocalPlayer && (g.Rights & Simulation.SiteRight.Settings) != 0) == true;
+        if (priorities && site is { Complete: true } && player.UiMode == Data.Ui.UiMode.Meitou) AddPriorityLines(focus, stats);
         var header = HeaderLine(focus, site, detail, mine, owner, inspected);
         return (header, [.. state], [.. stats], status, bad, [.. extended]);
     }

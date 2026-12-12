@@ -367,6 +367,16 @@ on both roles; animal packs also require Pack animals. Medical use covers bandag
 A manager can include one displayed storage building per recipient. Consumption rechecks control, proximity, floor, obstruction, site and membership
 revisions, machine access and storage filters. No transfer, storage management or general looting permission follows from these grants.
 
+### Party building access
+
+**Observed** (source): the party panel edits one selected building for one teammate. The asset manager, recipient,
+site instance, site revision and manager membership bind a session grant. An edit replaces the operation revision.
+Disconnect, kick and leave remove both directions. Saves retain the roster alone. A resource or general store can
+accept deposits without exposing stock. Manual withdrawal requires View and Withdraw. Arrange and Settings control
+sorting and priority separately. The authority rechecks range, room, locks, actor, grant and inventory versions.
+A swap or charge merge can remove an item and requires withdrawal. Invalid cursor custody uses the regular return path.
+These operations do not transfer faction membership, clear existing stolen marks or confer supply permissions.
+
 ## Authorized world views
 
 `AuthorityGateway.CaptureView` runs on the serialized world owner for a current Synchronizing/Active

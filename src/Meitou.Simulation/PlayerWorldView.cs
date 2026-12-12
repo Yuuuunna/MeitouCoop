@@ -536,19 +536,21 @@ public sealed partial class World
     MachineSnapshot PublishMachineFor(PlayerId recipient, Machine machine, bool managed, bool shown)
     {
         var production = _production!;
-        bool stock = managed || production.CanInspectStock(this, recipient, machine.Site);
+        var grant = managed ? null : Parties.Assets.Find(recipient, machine.Site);
+        var rights = grant is not null && production.InStockRange(this, recipient, machine.Site, true) ? grant.Rights : SiteRight.None;
+        bool stock = managed || (rights & SiteRight.View) != 0 || grant is null && production.CanInspectStock(this, recipient, machine.Site);
+        bool controls = managed || (rights & (SiteRight.Arrange | SiteRight.Settings)) != 0;
         var view = machine.View.ViewOf(machine, production.Items, shown: stock && shown);
-        if (stock)
+        return (stock ? view : PublicMachine(view)) with
         {
-            return view with
-            {
-                StorageRevision = shown ? MachineRevision(machine) : 0,
-                ControlRevision = managed ? MachineControlRevision(machine) : 0,
-                SiteRevision = production.WorkSiteRevision(this, machine.Site),
-            };
-        }
-
-        return PublicMachine(view) with { SiteRevision = production.WorkSiteRevision(this, machine.Site) };
+            StorageRevision = shown && (stock || (rights & SiteRight.Deposit) != 0) ? MachineRevision(machine) : 0,
+            ControlRevision = controls ? MachineControlRevision(machine) : 0,
+            IsStorage = (stock || controls) && view.IsStorage,
+            IsStorageBuilding = (stock || controls) && view.IsStorageBuilding,
+            PutPriority = stock || controls ? view.PutPriority : default,
+            TakePriority = stock || controls ? view.TakePriority : default,
+            SiteRevision = production.WorkSiteRevision(this, machine.Site),
+        };
     }
 
     static MachineSnapshot PublicMachine(MachineSnapshot m) => new(m.Site, m.Record, [], null, null, m.Farm, m.Status, 0, 0)

@@ -36,6 +36,10 @@ public enum PartyAction
     /// Changes one outgoing supply permission on the current party roster.
     /// </summary>
     SetSupply,
+    /// <summary>
+    /// Change an individual building permission.
+    /// </summary>
+    SetAsset,
 }
 
 /// <summary>
@@ -52,7 +56,18 @@ public sealed record PartyCommand(PartyAction Action, PlayerId Target = default)
     /// <summary>
     /// Validates the operation and the shape of its optional payload.
     /// </summary>
-    public bool ValidAction() => Action == PartyAction.SetSupply ? Supply?.Valid() == true : Enum.IsDefined(Action) && Supply is null;
+    public bool ValidAction() => Action switch
+    {
+        PartyAction.SetSupply => Supply?.Valid() == true && Asset is null,
+        PartyAction.SetAsset => Asset?.Valid() == true && Supply is null,
+        _ => Enum.IsDefined(Action) && Supply is null && Asset is null
+    };
+
+    /// <summary>
+    /// Optional site editor payload.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SiteChange? Asset { get; init; }
 }
 
 /// <summary>
@@ -203,4 +218,9 @@ public sealed record PartyView(IReadOnlyList<PartyPlayerEntry> Players, IReadOnl
     /// Changes on roster, session or outgoing permission changes. Zero outside a party.
     /// </summary>
     public ulong SupplyRevision { get; init; }
+
+    /// <summary>
+    /// Current session only, filtered to the two participants.
+    /// </summary>
+    public IReadOnlyList<SiteGrant> Assets { get; init; } = [];
 }

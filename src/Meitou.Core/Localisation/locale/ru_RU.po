@@ -8003,3 +8003,24 @@ msgstr "[Союзник · {1}] {2}"
 
 msgid "[Player · {1}] {2}"
 msgstr "[Игрок · {1}] {2}"
+
+msgid "Building access"
+msgstr "Доступ к зданиям"
+
+msgid "Select a storage building"
+msgstr "Выберите склад"
+
+msgid "View stock"
+msgstr "Просмотр запасов"
+
+msgid "Deposit items"
+msgstr "Класть предметы"
+
+msgid "Withdraw items"
+msgstr "Забирать предметы"
+
+msgid "Storage settings"
+msgstr "Настройки склада"
+
+msgid "Access ends on disconnect. Withdrawals require viewing stock."
+msgstr "При отключении доступ закрывается. Для изъятия нужен просмотр запасов."

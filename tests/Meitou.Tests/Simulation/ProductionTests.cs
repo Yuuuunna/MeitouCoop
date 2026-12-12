@@ -642,6 +642,91 @@ public partial class ProductionTests
         world.RunTicks(20); Assert.True(cold.Operating); Assert.True(output.Count + output.Progress > before);
     }
 
+    /// <summary>
+    /// A grant is private, directional and scoped to the manager's current membership and the active session.
+    /// </summary>
+    [Fact]
+    public void PartyWarehouseSeparatesInspectionWithdrawalAndReplacementGrants()
+    {
+        using var rig = new Rig(Database(), Constants, [Tank]);
+        var world = rig.World;
+        var manager = world.Players.Register(new PlayerId(2));
+        var visitor = world.Players.Register(new PlayerId(3));
+        world.Players.SetMembership(manager.Id, 3, FactionPermission.All);
+        world.Players.SetMembership(visitor.Id, PlayerFaction, FactionPermission.All);
+        var site = world.Buildings.Find(rig.Sites[0])!;
+        site.Owner = 3;
+        var actor = rig.Add(0, StatsEnumerated.Labouring, Unit);
+        var owner = rig.Add(0, StatsEnumerated.Labouring, Unit);
+        world.Characters.Cold(owner.Slot)!.Faction = 3;
+        world.Players.AssignInitial(manager.Id, owner);
+        world.Players.AssignInitial(visitor.Id, actor);
+        world.RunTick();
+        var a = Connect(manager.Id);
+        var b = Connect(visitor.Id);
+        var machine = rig.Machine(0);
+        machine.Storage!.Add(rig.Items.Create(Water, 4)!);
+        Send(a, new PartyCommand(PartyAction.Invite, b.Player) { Tick = world.Tick });
+        Send(b, new PartyCommand(PartyAction.Accept, a.Player) { Tick = world.Tick });
+        Send(b, new ShowMachinesCommand([site.Id]) { Tick = world.Tick });
+        Assert.Null(View(b).Machines.Single().Storage);
+        Change(SiteRight.View, true);
+        var shown = View(b).Machines.Single();
+        Assert.NotNull(shown.Storage);
+        Assert.Equal(0UL, shown.ControlRevision);
+        Take(Access());
+        Assert.Equal(0, rig.Count(actor, Water));
+
+        Change(SiteRight.Withdraw, true);
+        ulong expired = Access();
+        Change(SiteRight.Withdraw, false);
+        Change(SiteRight.Withdraw, true);
+        Take(expired);
+        Assert.Equal(0, rig.Count(actor, Water));
+        Take(Access());
+        Assert.Equal(1, rig.Count(actor, Water));
+        Assert.Equal(3, machine.Storage.Items.Sum(i => i.Quantity));
+        Assert.Equal(3, site.Owner);
+        world.Players.SetMembership(manager.Id, 3, FactionPermission.None);
+        world.Players.SetMembership(manager.Id, 3, FactionPermission.All);
+        Assert.Empty(View(b).Party!.Assets);
+        Assert.Null(View(b).Machines.Single().Storage);
+        Change(SiteRight.View, true);
+        Send(b, new PartyCommand(PartyAction.Leave) { Tick = world.Tick });
+        Assert.Empty(View(a).Party!.Assets);
+        Assert.Null(View(b).Machines.Single().Storage);
+
+        AuthorityConnection Connect(PlayerId id)
+        {
+            var connection = world.Authority.Open(id);
+            Assert.True(world.Authority.BeginSynchronization(connection));
+            Assert.True(world.Authority.Activate(connection));
+            return connection;
+        }
+
+        WorldSnapshot View(AuthorityConnection c) => world.Authority.CaptureView(c, new(), new(100))!.Snapshot;
+        ulong Access() => Assert.Single(View(b).Party!.Assets).Revision;
+        void Send(AuthorityConnection c, SimCommand command)
+        {
+            world.Commands.Enqueue(c.Player, command);
+            world.RunTick();
+        }
+
+        void Change(SiteRight right, bool enable) => Send(a, new PartyCommand(PartyAction.SetAsset, b.Player)
+        {
+            Tick = world.Tick,
+            Asset = new(site.Id, world.BuildingRevision(site), View(a).Party!.SupplyRevision, right, enable)
+        });
+
+        void Take(ulong revision) => Send(b, new TakeFromMachine(actor, site.Id, -1, Count: 1)
+        {
+            Tick = world.Tick,
+            InventoryRevision = world.InventoryRevision(world.Characters.Cold(actor.Slot)!.Inventory!),
+            StorageRevision = world.MachineRevision(machine),
+            AccessRevision = revision
+        });
+    }
+
     [Fact]
     public void AHaulerKeepsItsCargoWhenTheDestinationChangesOwner()
     {

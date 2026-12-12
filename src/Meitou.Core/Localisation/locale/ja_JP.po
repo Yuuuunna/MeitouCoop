@@ -7997,3 +7997,24 @@ msgstr "［味方・{1}］{2}"
 
 msgid "[Player · {1}] {2}"
 msgstr "［プレイヤー・{1}］{2}"
+
+msgid "Building access"
+msgstr "建物の権限"
+
+msgid "Select a storage building"
+msgstr "倉庫を選択してください"
+
+msgid "View stock"
+msgstr "在庫を見る"
+
+msgid "Deposit items"
+msgstr "アイテムを預ける"
+
+msgid "Withdraw items"
+msgstr "アイテムを取り出す"
+
+msgid "Storage settings"
+msgstr "倉庫設定"
+
+msgid "Access ends on disconnect. Withdrawals require viewing stock."
+msgstr "切断時に権限が失効します。取り出すには在庫の閲覧権限も必要です。"

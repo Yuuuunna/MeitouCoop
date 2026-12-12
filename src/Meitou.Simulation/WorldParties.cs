@@ -29,6 +29,11 @@ public sealed class WorldParties(World world)
     internal PartySupplies Supplies { get; } = new(world);
 
     /// <summary>
+    /// Scoped building operations for current party members.
+    /// </summary>
+    internal PartyAssets Assets { get; } = new(world);
+
+    /// <summary>
     /// Rosters keyed by their lowest player ID, with the leader first in each roster.
     /// </summary>
     readonly SortedDictionary<ulong, PlayerId[]> _parties = [];
@@ -135,6 +140,7 @@ public sealed class WorldParties(World world)
     {
         _offers.Remove(id);
         CancelIncoming(id);
+        Assets.Revoke(id);
         Supplies.Revoke(id, Members(id));
     }
 
@@ -180,7 +186,8 @@ public sealed class WorldParties(World world)
             }).ToArray();
         return new(entries, Array.AsReadOnly(members), incoming, outgoing, Markers(world, recipient, members, visible))
         {
-            SupplyRevision = Supplies.Revision(recipient)
+            SupplyRevision = Supplies.Revision(recipient),
+            Assets = Assets.Publish(recipient)
         };
     }
 
@@ -227,10 +234,14 @@ public sealed class WorldParties(World world)
                 Disconnect(actor);
                 Replace(members, [.. members.Where(id => id != actor)]);
                 break;
+            case PartyAction.SetAsset when members.Length > 1 && SamePartyTarget(actor, target) && world.Authority.IsActive(target):
+                Assets.Change(actor, target, command);
+                break;
             case PartyAction.SetSupply when members.Length > 1 && SamePartyTarget(actor, target) && world.Authority.IsActive(target):
                 Supplies.Change(actor, target, command.Supply!);
                 break;
             case PartyAction.Kick when leader && SamePartyTarget(actor, target):
+                Assets.Revoke(target);
                 Supplies.Revoke(target, members);
                 Replace(members, [.. members.Where(id => id != target)]);
                 break;

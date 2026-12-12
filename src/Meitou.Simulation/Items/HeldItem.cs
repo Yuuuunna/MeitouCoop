@@ -115,6 +115,11 @@ public sealed class HeldItem
 
     public ulong SourceMembershipRevision { get; init; }
 
+    /// <summary>
+    /// Shared withdrawals retain their original authorization until placement or rollback.
+    /// </summary>
+    public ulong SourceAccessRevision { get; init; }
+
     public ulong SessionId { get; init; }
 
     public ulong ContainerSessionId { get; init; }

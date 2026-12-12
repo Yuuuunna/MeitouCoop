@@ -46,6 +46,11 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     bool _supplies, _receiving;
 
     /// <summary>
+    /// Permission editor for the selected building.
+    /// </summary>
+    bool _assets;
+
+    /// <summary>
     /// The recipient presenting these controls.
     /// </summary>
     PlayerId Self => player.Session.LocalPlayer;
@@ -140,7 +145,12 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         if (_rescue.Count > 0) AddRescue(controls, left, top + 258 * scale, scale);
         float headerTop = top + 4 * scale;
         Add(controls, Box(left, headerTop, scale, 626, 86), Loc.Tr("Close"), () => _open = false);
-        if (party.Members.Count == 0) _supplies = false;
+        if (party.Members.Count == 0) _assets = _supplies = false;
+        if (_assets)
+        {
+            AddAssets(controls, party, left, top, scale);
+            return;
+        }
         if (_supplies)
         {
             AddSupplies(controls, party, left, top, scale);
@@ -164,6 +174,8 @@ sealed class PlayerPartyPanel(PlayerInterface player)
 
         float footerTop = top + 222 * scale;
         if (party.Members.Count > 0) Add(controls, Box(left, footerTop, scale, 8, 200), Loc.Tr("Supplies"), () => SupplyTab(true));
+        if (party.Members.Count > 0)
+            Add(controls, Box(left, footerTop, scale, 476, 236), Loc.Tr("Building access"), () => { _assets = true; _page = 0; });
         AddPager(controls, pages, left, footerTop, scale);
     }
 
@@ -172,9 +184,52 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     /// </summary>
     void SupplyTab(bool supplies)
     {
+        _assets = false;
         _supplies = supplies;
         _receiving = false;
         _page = 0;
+    }
+
+    /// <summary>
+    /// One teammate at a time. The focused building and permission versions are captured by the button, never resolved again on click.
+    /// </summary>
+    void AddAssets(List<UiControl> controls, PartyView party, float left, float top, float scale)
+    {
+        var members = party.Members.Where(id => id != Self).ToArray();
+        _page = Math.Clamp(_page, 0, members.Length - 1);
+        var peer = player.StealthView.PartyEntry(members[_page]);
+        var snapshot = player.Session.CurrentSnapshot;
+        string? id = player.BuildingSelection.BuildingFocus()?.SiteId ?? player.Production.ShownMachine;
+        var site = snapshot.Buildings.FirstOrDefault(s => s.Id == id);
+        var machine = player.Production.Machine(id);
+        var grant = party.Assets.FirstOrDefault(g => g.Site == id && (g.Manager == peer.Id || g.Recipient == peer.Id));
+        bool edit = machine is { IsStorage: true, ControlRevision: > 0 } && site?.Owner == player.Session.ActiveFaction;
+        Add(controls, Box(left, top + 4 * scale, scale, 8, 180), Loc.Tr("Party members"), () => SupplyTab(false));
+        Add(controls, Box(left, top + 4 * scale, scale, 192, 420), Loc.Tr("{1} · {2}", edit ? Loc.Tr("I share") : Loc.Tr("Shared with me"), peer.Name));
+        AddPager(controls, members.Length, left, top + 222 * scale, scale);
+        if (site is null || !edit && grant is null)
+        {
+            Add(controls, Box(left, top + 78 * scale, scale, 8, 704), Loc.Tr("Select a storage building"));
+            return;
+        }
+
+        Add(controls, Box(left, top + 38 * scale, scale, 8, 704), site.CustomName ?? site.Name);
+        Switch(0, SiteRight.View, Loc.Tr("View stock"));
+        Switch(1, SiteRight.Deposit, Loc.Tr("Deposit items"));
+        Switch(2, SiteRight.Withdraw, Loc.Tr("Withdraw items"));
+        Switch(3, SiteRight.Arrange, Loc.Tr("Arrange"));
+        Switch(4, SiteRight.Settings, Loc.Tr("Storage settings"));
+        Add(controls, Box(left, top + 184 * scale, scale, 8, 704), Loc.Tr("Access ends on disconnect. Withdrawals require viewing stock."));
+
+        void Switch(int index, SiteRight right, string label)
+        {
+            bool on = ((grant?.Rights ?? SiteRight.None) & right) != 0;
+            var box = Box(left, top + (74 + 35 * (index / 2)) * scale, scale, 8 + index % 2 * 354, 350);
+            var change = new SiteChange(site.Id, site.SiteRevision, party.SupplyRevision, right, !on);
+            void Toggle() => player.Say(new PartyCommand(PartyAction.SetAsset, peer.Id) { Tick = player.Session.CommandTick, Asset = change });
+            Add(controls, box, Loc.Tr("{1} · {2}", label, on ? Loc.Tr("On") : Loc.Tr("Off")), edit && peer.Online ? Toggle : null,
+                colour: on ? new(.56f, .92f, .67f, 1) : null);
+        }
     }
 
     /// <summary>

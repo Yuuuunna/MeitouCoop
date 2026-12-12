@@ -8794,3 +8794,24 @@ msgstr "[队友 · {1}] {2}"
 
 msgid "[Player · {1}] {2}"
 msgstr "[玩家 · {1}] {2}"
+
+msgid "Building access"
+msgstr "建筑授权"
+
+msgid "Select a storage building"
+msgstr "请选择一座仓库"
+
+msgid "View stock"
+msgstr "查看库存"
+
+msgid "Deposit items"
+msgstr "存入物品"
+
+msgid "Withdraw items"
+msgstr "取出物品"
+
+msgid "Storage settings"
+msgstr "仓库设置"
+
+msgid "Access ends on disconnect. Withdrawals require viewing stock."
+msgstr "断线后授权失效。取物需同时开启查看库存。"

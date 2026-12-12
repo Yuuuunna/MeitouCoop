@@ -107,6 +107,7 @@ public static class ContainerAccess
         if (world.SystemOf<Production.ProductionSystem>() is not { } prod || prod.MachineSite(world, order.Fixture) is not { } site) return;
         if (order.Issuer is { } issuer)
         {
+            if (order.AccessRevision != 0 && !world.Parties.Assets.Allows(order, site.Id, SiteRight.View)) return;
             int machineOwner = prod.StorageOwner(world, site.Id);
             if (world.Players.Find(issuer) is not { } member
                 || machineOwner >= 0 && (member.MembershipRevision(machineOwner) != order.FactionGrantRevision
@@ -320,6 +321,7 @@ public static class ContainerAccess
         else
             return false;
         if (command.Issuer is not { } issuer) return true;
+        if (command.AccessRevision != 0 && !world.Parties.Assets.Allows(command, command.Fixture, SiteRight.View)) return false;
         return world.Players.Find(issuer) is { } member
             && (owner < 0 || member.MembershipRevision(owner) == command.FactionGrantRevision
                 && (!member.IsMember(owner) || member.HasPermission(owner, FactionPermission.ManageAssets)));

@@ -343,6 +343,9 @@ public static class ClientCommandBinding
             CommandFactionSource.Container or CommandFactionSource.WorkSite => WorkOwner(scope.Site!),
             _ => throw new InvalidOperationException("Unknown command authority source."),
         };
+        if (scope.Site is { } siteId && command.AccessRevision == 0 && view.Snapshot.Party is { } party
+            && party.Assets.FirstOrDefault(g => g.Recipient == view.Player && g.Site == siteId) is { } access)
+            command = command with { AccessRevision = access.Revision };
         var membership = view.Factions.FirstOrDefault(f => f.Faction == owner);
         var actorMemberships = PlayerCommandRouting.AdditionalActorFactions(command, grants.Select(g => g.Faction))
             .Select(f => new ActorMembership(f, view.Factions.First(m => m.Faction == f).MembershipRevision)).ToArray();

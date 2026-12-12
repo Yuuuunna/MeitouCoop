@@ -7997,3 +7997,24 @@ msgstr "[아군 · {1}] {2}"
 
 msgid "[Player · {1}] {2}"
 msgstr "[플레이어 · {1}] {2}"
+
+msgid "Building access"
+msgstr "건물 권한"
+
+msgid "Select a storage building"
+msgstr "창고를 선택하세요"
+
+msgid "View stock"
+msgstr "재고 보기"
+
+msgid "Deposit items"
+msgstr "물품 보관"
+
+msgid "Withdraw items"
+msgstr "물품 꺼내기"
+
+msgid "Storage settings"
+msgstr "창고 설정"
+
+msgid "Access ends on disconnect. Withdrawals require viewing stock."
+msgstr "접속이 끊기면 권한이 만료됩니다. 꺼내려면 재고 보기 권한도 필요합니다."

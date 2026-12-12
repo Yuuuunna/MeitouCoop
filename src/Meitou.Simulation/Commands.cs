@@ -32,6 +32,12 @@ public abstract record SimCommand
     internal ulong FactionGrantRevision { get; init; }
 
     /// <summary>
+    /// The displayed party grant for a delegated site operation. Zero uses only ordinary authority.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ulong AccessRevision { get; init; }
+
+    /// <summary>
     /// Additional validated memberships for a single command with actors from different factions.
     /// </summary>
     internal IReadOnlyList<ActorMembership> ActorMemberships { get; init; } = [];
@@ -405,6 +411,7 @@ public static class PlayerCommandRouting
 
     public static CommandFactionScope FactionScope(SimCommand command) => command switch
     {
+        PartyCommand { Asset: { } change } => new(CommandFactionSource.ConstructionRoot, Site: change.Site),
         FactionCommand c => new(CommandFactionSource.Explicit, Faction: c.Faction),
         Construction.ConstructionSiteCommand c => new(CommandFactionSource.ConstructionRoot, Site: c switch
         {

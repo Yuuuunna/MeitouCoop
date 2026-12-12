@@ -983,7 +983,9 @@ sealed class ProductionWindows(PlayerInterface player)
     /// <summary>
     /// Storage arrangement requires an open container session or authority to manage the machine.
     /// </summary>
-    static bool CanArrange(MachineSnapshot? machine) => machine is { Storage: not null }
+    bool CanArrange(MachineSnapshot? machine) => machine is { Storage: not null }
+        && player.Session.CurrentSnapshot.Party?.Assets.Any(g => g.Site == machine.Site
+            && g.Recipient == player.Session.LocalPlayer && (g.Rights & SiteRight.Arrange) == 0) != true
         && (machine.IsContainer ? machine.ContainerSessionId != 0 && machine.StorageRevision != 0 : machine.ControlRevision != 0);
 
     /// <summary>

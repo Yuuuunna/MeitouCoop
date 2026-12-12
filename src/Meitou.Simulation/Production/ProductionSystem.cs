@@ -2650,7 +2650,8 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             return false;
         }
 
-        return PutInGrid(owner, item, storage, put.Count, put.X, put.Y, Player.HeldItemTheft.StoreMark(world, put.Site, item));
+        var mark = world.Parties.Assets.Allows(put, put.Site, SiteRight.Deposit) ? item.Mark : Player.HeldItemTheft.StoreMark(world, put.Site, item);
+        return PutInGrid(owner, item, storage, put.Count, put.X, put.Y, mark);
     }
 
     /// <summary>
@@ -2670,7 +2671,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
 
         if (Site(world, take.Site)is not { Complete: true } site || !MayTransferMachine(world, take, site) || world.Machines.Find(take.Site)is not { } m || !Near(world, take.Character, site, fromSite: true, out var cold, take.Issuer) || !world.InventoryMatches(take, cold.Inventory!))
             return;
-        var goods = TownGoods(world, take.Site);
+        var goods = world.Parties.Assets.Allows(take, take.Site, SiteRight.Withdraw) ? null : TownGoods(world, take.Site);
         int owner = goods?.Owner ?? site.Owner;
         var (record, wanted) = world.GoodsTakenObservers.Active && owner >= 0 ? Wanted(m, take) : ("", 0);
         if (CaughtTaking(world, goods, take.Character, cold, with => RoomFor(world, m, cold, take, with), out var mark, take.Issuer))

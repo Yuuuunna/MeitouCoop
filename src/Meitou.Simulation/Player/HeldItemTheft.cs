@@ -28,7 +28,8 @@ static class HeldItemTheft
     /// An explicit asset-management grant permits the same transfer through a drag as through the machine's take command.
     /// </summary>
     static bool MayManage(World world, HeldItem held, int owner) => held.ControlGrant is { } grant
-        && world.Players.Validate(grant) && world.Players.Find(grant.Player)?.HasPermission(owner, FactionPermission.ManageAssets) == true;
+        && world.Players.Validate(grant) && (world.Players.Find(grant.Player)?.HasPermission(owner, FactionPermission.ManageAssets) == true
+            || held.SourceAccessRevision != 0 && world.Parties.Assets.Find(grant.Player, held.From.Site)?.Revision == held.SourceAccessRevision);
 
     /// <summary>
     /// Whether an inventory access filter makes slot <paramref name="owner"/>'s belongings the player's own for the held item's actor.
@@ -58,6 +59,7 @@ static class HeldItemTheft
     internal static StolenMark MarkFor(World world, HeldItem held, CharacterCold? taker, bool overwrite, string? site = null)
     {
         var item = held.Item;
+        if (held.SourceAccessRevision != 0) return item.Mark;
         if (taker is not null)
             return item.StolenFrom >= 0 && item.StolenFrom == taker.Faction ? StolenMark.None : TheftMark(world, held, taker.Faction, overwrite);
         if (site is null) return item.Mark;

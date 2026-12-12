@@ -408,7 +408,7 @@ public sealed partial class WorldViewCodec
             throw new InvalidDataException("Invalid view records.");
         ValidateContainerOpener(view);
         ValidateSceneMetadata(view.Snapshot);
-        ValidateParty(view.Snapshot.Party);
+        ValidateParty(view.Snapshot.Party, view.Player);
         ValidateSquadPresentation(view);
         ValidateDrawAnchors(view.Snapshot);
         ValidateModPresentation(view.Snapshot);
@@ -543,7 +543,7 @@ public sealed partial class WorldViewCodec
     /// <summary>
     /// Validates the labels, relationships and positions carried in one recipient party component.
     /// </summary>
-    static void ValidateParty(PartyView? party)
+    static void ValidateParty(PartyView? party, PlayerId viewer)
     {
         if (party is null) return;
         if (party.Players is not { Count: <= 65536 } || party.Markers is not { Count: <= 65536 })
@@ -561,6 +561,16 @@ public sealed partial class WorldViewCodec
             throw new InvalidDataException("Invalid party player references.");
 
         var members = party.Members.ToHashSet();
+        if (party.Assets is null) throw new InvalidDataException("Missing party asset grants.");
+        var keys = new HashSet<(PlayerId, string)>();
+        foreach (var grant in party.Assets)
+        {
+            if (grant is null || grant.Site is not { Length: > 0 and <= 4096 } || grant.Revision == 0
+                || grant.Rights == 0 || (grant.Rights & ~SiteRight.All) != 0 || grant.Manager == grant.Recipient
+                || !members.Contains(grant.Manager) || !members.Contains(grant.Recipient)
+                || viewer != grant.Manager && viewer != grant.Recipient || !keys.Add((grant.Recipient, grant.Site)))
+                throw new InvalidDataException("Invalid party asset grant.");
+        }
         foreach (var entry in party.Players)
         {
             var supplies = entry.Giving | entry.Receiving;

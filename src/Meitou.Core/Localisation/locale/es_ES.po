@@ -8000,3 +8000,24 @@ msgstr "[Aliado · {1}] {2}"
 
 msgid "[Player · {1}] {2}"
 msgstr "[Jugador · {1}] {2}"
+
+msgid "Building access"
+msgstr "Acceso a edificios"
+
+msgid "Select a storage building"
+msgstr "Selecciona un almacén"
+
+msgid "View stock"
+msgstr "Ver existencias"
+
+msgid "Deposit items"
+msgstr "Depositar objetos"
+
+msgid "Withdraw items"
+msgstr "Retirar objetos"
+
+msgid "Storage settings"
+msgstr "Ajustes del almacén"
+
+msgid "Access ends on disconnect. Withdrawals require viewing stock."
+msgstr "El acceso termina al desconectarse. Para retirar hay que poder ver el stock."
