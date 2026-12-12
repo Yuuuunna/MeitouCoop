@@ -38,6 +38,7 @@ sealed class SquadWages(PopulationData data)
         foreach (var squad in world.Squads.All)
         {
             bool appeared = _paidSquads.Add(squad.Id);
+            if (squad.Shop is not null) continue; // The squad purse holds the shop balance.
             if (first || !newDay && (!appeared || squad.Restored)) continue;
 
             foreach (var id in squad.Members)
