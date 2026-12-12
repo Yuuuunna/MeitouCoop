@@ -25,6 +25,17 @@ public static class GroundBags
         site is not null && site.StartsWith(Prefix, StringComparison.Ordinal);
 
     /// <summary>
+    /// The section holding a container's grid items, including the original section of a bag's contents.
+    /// </summary>
+    internal static string GridSection(string site) => IsKey(site) ? "backpack_content" : "main";
+
+    /// <summary>
+    /// Whether two container projections address the same physical container and its captured inventory.
+    /// </summary>
+    internal static bool SameContainer(Locks.Fixture original, Locks.Fixture? current, Inventory grid) =>
+        ReferenceEquals(current?.Contents, grid) && (ReferenceEquals(current, original) || IsKey(original.Id));
+
+    /// <summary>
     /// The container <paramref name="site"/> names: a mod's (<see cref="IContainerSource"/>), a fixture with contents, or the ground bag of its key
     /// while it lies there; else null.
     /// </summary>
@@ -42,10 +53,16 @@ public static class GroundBags
     /// </summary>
     internal static GroundItem? Lying(World world, string? site)
     {
-        if (!IsKey(site) || !int.TryParse(site.AsSpan(Prefix.Length), out int id)) return null;
+        if (!TryItemId(site, out int id)) return null;
 
         return world.GroundItems.Find(id) is { Item.Contents: not null } bag ? bag : null;
     }
+
+    /// <summary>
+    /// Reads a ground item id from a container key.
+    /// </summary>
+    internal static bool TryItemId(string? site, out int id) =>
+        int.TryParse(IsKey(site) ? site.AsSpan(Prefix.Length) : default, out id);
 
     /// <summary>
     /// The bag as a container: its own id as its building, so it stands in none and a take from it has no owner character (the original's

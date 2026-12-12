@@ -116,34 +116,7 @@ sealed class TradeWindows(PlayerInterface player)
 
         player.FaithfulScreens.Open("trader");
         _tradeLinked = player.FaithfulScreens.IsOpen("inventory");
-        PlaceTradeWindows();
-    }
-
-    /// <summary>
-    /// The trade's windows side by side from the top left (<c>FUN_1406e4960</c>, <b>Observed</b> by decompile and the reference screenshot): a margin
-    /// of 5 % of the smaller screen side from the top and the left, then the bag (when open), the character and the trader, each starting where the
-    /// previous one ends.
-    /// </summary>
-    internal void PlaceTradeWindows()
-    {
-        var frames = player.FaithfulScreens.Arrange(player.Width, player.Height, player.ScreenRouter.BindFaithfulScreen,
-            player.ScreenRouter.AddFaithfulContent);
-
-        UiRect? Root(string screen) => frames.FirstOrDefault(f => f.Id == screen)?.Controls.FirstOrDefault(c => c.Type == "Window")?.Bounds;
-
-        float margin = (int)(Math.Min(player.Width, player.Height) * 0.05f), x = margin;
-
-        void Put(string id)
-        {
-            if (!player.FaithfulScreens.IsOpen(id) || Root(id) is not { } r) return;
-
-            player.FaithfulScreens.SetOffset(id, player.FaithfulScreens.GetOffset(id) + new Vector2(x - r.X, margin - r.Y));
-            x += r.Width;
-        }
-
-        Put("bag");
-        Put("inventory");
-        Put("trader");
+        player.InventoryLayout.PlaceTradeRow(opening: true);
     }
 
     /// <summary>
@@ -786,7 +759,7 @@ sealed class TradeWindows(PlayerInterface player)
     void CloseLootWindows()
     {
         player.FaithfulScreens.Close("loot");
-        player.FaithfulScreens.Close("loot-bag");
+        player.InventoryWindows.SyncBagVisibility("loot-bag", null);
         if (_lootLinked) player.InventoryWindows.CloseInventory();
         if (!LootOpenedBag.IsNone) player.InventoryWindows.BagOpen.Remove(LootOpenedBag);
 
@@ -824,19 +797,10 @@ sealed class TradeWindows(PlayerInterface player)
     /// </summary>
     void SyncLootBag()
     {
-        bool want = player.FaithfulScreens.IsOpen("loot") && LootBagOpen && LootBody() is { ItemGrid: { BagWidth: > 0, BagHeight: > 0 } };
-        if (want == player.FaithfulScreens.IsOpen("loot-bag")) return;
-
-        if (!want)
-        {
-            player.FaithfulScreens.Close("loot-bag");
-            if (player.FaithfulScreens.IsOpen("loot")) player.InventoryLayout.PlaceWindowRow();
-
-            return;
-        }
-
-        player.FaithfulScreens.Open("loot-bag");
-        player.InventoryLayout.PlaceWindowRow();
+        bool lootOpen = player.FaithfulScreens.IsOpen("loot");
+        var body = lootOpen && LootBagOpen && LootBody() is { ItemGrid: { BagWidth: > 0, BagHeight: > 0 } } wearer ? wearer : null;
+        if (player.InventoryWindows.SyncBagVisibility("loot-bag", body) && lootOpen)
+            player.InventoryLayout.PlaceWindowRow(preserveDragged: true);
     }
 
     /// <summary>

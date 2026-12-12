@@ -8090,3 +8090,15 @@ msgstr "권한 유지"
 
 msgid "Saved until revoked or either player leaves the party."
 msgstr "취소하거나 둘 중 한 명이 파티를 떠날 때까지 저장됩니다."
+
+msgid "No room for that item."
+msgstr "해당 아이템을 놓을 공간이 없습니다."
+
+msgid "The inventory changed. Try again."
+msgstr "소지품이 변경되었습니다. 다시 시도하세요."
+
+msgid "You cannot access that inventory."
+msgstr "해당 소지품에 접근할 권한이 없습니다."
+
+msgid "Could not move that item."
+msgstr "해당 아이템을 옮길 수 없습니다."

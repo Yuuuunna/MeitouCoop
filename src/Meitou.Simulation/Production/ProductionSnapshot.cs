@@ -492,14 +492,14 @@ public sealed record MachineSnapshot(string Site, string Record, IReadOnlyList<M
     /// A storage grid's view with its items, each in section "main", stolen marked for the owner of <paramref name="site"/> by
     /// <paramref name="holders"/> (null: no marks).
     /// </summary>
-    static InventoryView StorageView(Inventory grid, string site, StorageHolders? holders)
+    static InventoryView StorageView(Inventory grid, string site, StorageHolders? holders, World? world)
     {
         int holder = holders?.HolderOf(site) ?? -1;
         return new(grid.Width, grid.Height, 0, 0, Array.AsReadOnly(grid.Items.Select(StorageItem).ToArray()));
 
         InventoryItemView StorageItem(ItemInstance item, int index)
         {
-            var view = InventoryItemView.Of(index, item) with { Section = "main" };
+            var view = InventoryItemView.Of(index, item) with { Section = "main", ReferenceStamp = world?.ReferenceOf(item) ?? 0 };
             return holders is null ? view : holders.Marked(view, item, holder);
         }
     }
@@ -513,12 +513,13 @@ public sealed record MachineSnapshot(string Site, string Record, IReadOnlyList<M
     /// <param name="storageItems">Whether <see cref="Storage"/> is made with its items (a machine the host shows); else only
     /// <see cref="StorageSize"/> and <see cref="StorageEmpty"/> are.</param>
     /// <param name="holders">What marks the storage's items stolen for its owner (null: no marks).</param>
-    internal static MachineSnapshot Of(Machine m, ItemFactory items, bool storageItems = true, StorageHolders? holders = null)
+    /// <param name="world">The authority that issues stack references for visible remote storage.</param>
+    internal static MachineSnapshot Of(Machine m, ItemFactory items, bool storageItems = true, StorageHolders? holders = null, World? world = null)
     {
         string Name(string record) => items.Info(record) is { } info ? ShownText.Record(record, info.Name) : record;
         var inputs = m.Inputs.Select(i => InputView(m, i, items)).ToArray();
         MachineSlotView? output = m.Output is { } o ? OutputView(o, items) : null;
-        InventoryView? storage = storageItems && m.Storage is { } s ? StorageView(s, m.Site, holders) : null;
+        InventoryView? storage = storageItems && m.Storage is { } s ? StorageView(s, m.Site, holders, world) : null;
         FarmView? farm = m.Farm is { } f && m.Data.Farm is { } fd
             ? new FarmView(f.Growth, f.Death, f.Harvested, f.Plants.Length, f.Status, m.Yield, m.CropMatch,
                 Math.Clamp(f.HarvestProgress, 0, 1))

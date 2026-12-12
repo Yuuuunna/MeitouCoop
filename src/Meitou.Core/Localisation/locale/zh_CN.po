@@ -8887,3 +8887,15 @@ msgstr "长期授权"
 
 msgid "Saved until revoked or either player leaves the party."
 msgstr "断线和读档后仍有效，撤销或任一方离队后失效。"
+
+msgid "No room for that item."
+msgstr "没有足够的空间放置这件物品。"
+
+msgid "The inventory changed. Try again."
+msgstr "物品栏已变动，请重试。"
+
+msgid "You cannot access that inventory."
+msgstr "你无权操作此物品栏。"
+
+msgid "Could not move that item."
+msgstr "无法移动这件物品。"

@@ -226,7 +226,7 @@ public sealed class GroundItems
     /// </summary>
     public void Claim(int id, string slot, int owner)
     {
-        int k = _items.FindIndex(i => i.Id == id);
+        int k = Search(id);
         if (k < 0) return;
         var g = _items[k];
         _items[k] = g with { Slot = slot, OwnedBy = owner, Dropped = g.Dropped || YawOnly(g.Rotation) };
@@ -259,7 +259,25 @@ public sealed class GroundItems
     /// <summary>
     /// The item of <paramref name="id"/>; null when it is gone.
     /// </summary>
-    public GroundItem? Find(int id) => _items.Find(i => i.Id == id);
+    public GroundItem? Find(int id) => Search(id) is >= 0 and var index ? _items[index] : null;
+
+    /// <summary>
+    /// Parallel readers cannot rebuild the serial move index. Removal and movement preserve increasing item ids.
+    /// </summary>
+    int Search(int id)
+    {
+        int lo = 0, hi = _items.Count;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            var item = _items[mid];
+            if (item.Id == id) return mid;
+            if (item.Id < id) lo = mid + 1;
+            else hi = mid;
+        }
+
+        return -1;
+    }
 
     /// <summary>
     /// Moves a lying item in place to <paramref name="position"/>, turned <paramref name="rotation"/>, keeping its id and without dropping it again
@@ -375,7 +393,7 @@ public sealed class GroundItems
     /// </summary>
     public GroundItem? Take(int id)
     {
-        int k = _items.FindIndex(i => i.Id == id);
+        int k = Search(id);
         if (k < 0) return null;
         var taken = _items[k];
         _items.RemoveAt(k);

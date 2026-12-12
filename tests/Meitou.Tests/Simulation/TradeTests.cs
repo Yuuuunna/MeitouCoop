@@ -127,7 +127,7 @@ public class TradeTests
         Assert.Equal((Shop.Width, Shop.Height), (new Shop { Terms = shop.Terms }.Stock.Width, new Shop { Terms = shop.Terms }.Stock.Height));
     }
 
-    sealed class Bazaar : IDisposable
+    internal sealed class Bazaar : IDisposable
     {
         public PopulationData Data { get; }
         public SimWorld World { get; }
@@ -662,6 +662,37 @@ public class TradeTests
     }
 
     [Fact]
+    public void SharedStockKeepsEachActiveWindowsBuybackAfterRefresh()
+    {
+        using var m = new MultiplayerShop();
+        m.Shop.Stock.Items.Clear();
+        Assert.True(m.Shop.Stock.Add(m.Bazaar.Data.Items.Create("ration-t")!));
+        Assert.True(m.Bazaar.Bag(m.CustomerA).Add(m.Bazaar.Data.Items.Create("ration-t")!));
+        Assert.True(m.Bazaar.Bag(m.CustomerB).Add(m.Bazaar.Data.Items.Create("ration-t")!));
+        m.OpenBoth();
+
+        foreach (var player in new[] { m.A, m.B })
+        {
+            var view = m.View(player);
+            m.Send(player, new SellItem(Assert.Single(view.Goods).Token, 1)
+                { Tick = 0, SessionId = view.SessionId, InventoryRevision = view.GoodsRevision });
+            m.World.RunTick();
+        }
+
+        var original = Assert.Single(m.Shop.Stock.Items);
+        m.Shop.Stock.Items[0] = original.WithQuantity(original.Quantity);
+        m.World.RunTick();
+
+        foreach (var player in new[] { m.A, m.B })
+        {
+            var view = m.View(player);
+            Assert.Equal(1, Assert.Single(view.Stock, s => s.Buyback).BuybackUnits);
+            Assert.Equal(0, Assert.Single(view.Stock, s => !s.Buyback).BuybackUnits);
+            Assert.Equal(3, view.Stock.Sum(s => s.Quantity));
+        }
+    }
+
+    [Fact]
     public void IdenticalLookingRestockStillInvalidatesAnOldInventoryRevision()
     {
         using var m = new MultiplayerShop();
@@ -676,11 +707,47 @@ public class TradeTests
         Assert.Equal(1000, m.PlayerA.State.Money);
         var after = m.View(m.A);
         Assert.NotEqual(before.StockRevision, after.StockRevision);
-        Assert.Equal(before.Stock.Single().Token, after.Stock.Single().Token);
+        var first = before.Stock.Single().Token;
+        var replacement = after.Stock.Single().Token;
+        Assert.NotEqual(first.ReferenceStamp, replacement.ReferenceStamp);
+        Assert.Equal(first with { ReferenceStamp = replacement.ReferenceStamp }, replacement);
         m.Send(m.A, new BuyItem(after.Stock.Single().Token, 1)
             { Tick = 0, SessionId = after.SessionId, InventoryRevision = after.StockRevision });
         m.World.RunTick();
         Assert.Single(m.Bazaar.Bag(m.CustomerA).Items);
+    }
+
+    /// <summary>
+    /// One immutable shop publication can supply multiple clicks. Another customer cannot reuse the pre-purchase stack.
+    /// </summary>
+    [Fact]
+    public void ShopBurstKeepsStockIdentityAndChargesOnlyTheWinningCustomer()
+    {
+        using var m = new MultiplayerShop();
+        m.Shop.Stock.Items.Single().Quantity = 3;
+        Assert.True(m.Shop.Stock.Add(m.Bazaar.Data.Items.Create("junk-t")!));
+        m.OpenBoth();
+        var a = m.View(m.A);
+        var b = m.View(m.B);
+        var goods = a.Stock.Single(i => i.Record == "cloth-t");
+        var other = a.Stock.Single(i => i.Record == "junk-t");
+        long purse = m.Vendor.Money;
+
+        void Buy(PlayerId player, TradeView view, TradeItemView item) => m.Send(player, new BuyItem(item.Token, 1)
+            { Tick = 0, SessionId = view.SessionId, InventoryRevision = view.StockRevision });
+
+        Buy(m.A, a, other);
+        Buy(m.A, a, goods);
+        Buy(m.B, b, b.Stock.Single(i => i.Record == goods.Record));
+        Buy(m.A, a, goods);
+        m.World.ApplyPausedInterfaceCommands();
+
+        Assert.Single(m.Bazaar.Bag(m.CustomerA).Items, i => i.Record == other.Record);
+        Assert.Equal(2, m.Bazaar.Bag(m.CustomerA).Items.Single(i => i.Record == goods.Record).Quantity);
+        Assert.Empty(m.Bazaar.Bag(m.CustomerB).Items);
+        Assert.Equal(1, Assert.Single(m.Shop.Stock.Items).Quantity);
+        Assert.Equal(1000, m.PlayerB.State.Money);
+        Assert.Equal(purse + 1000, m.PlayerA.State.Money + m.Vendor.Money);
     }
 
     [Fact]
@@ -849,7 +916,7 @@ public class TradeTests
         Assert.Contains(said, s => s.Speaker == shopkeeper && s.Text == "I ain't trading with no thief!");
     }
 
-    static FcsRecord BackpackRecord() =>Rec("bag-t", FcsRecordType.Container, r =>
+    internal static FcsRecord BackpackRecord() => Rec("bag-t", FcsRecordType.Container, r =>
     {
         r.Ints["value"] = 100;
         r.Ints["inventory footprint width"] = 4;
@@ -862,7 +929,7 @@ public class TradeTests
     [Theory]
     [InlineData(null, true)]
     [InlineData("main", false)]
-    public void A_backpack_trades_whole_and_only_when_empty(string? section, bool equip)
+    public void An_empty_backpack_trades_whole_and_keeps_its_receipt(string? section, bool equip)
     {
         using var b = new Bazaar(BackpackRecord());
         var hero = b.Spawn("hero", Vector2.Zero, b.Data.PlayerFaction, true);
@@ -871,25 +938,14 @@ public class TradeTests
         var shop = b.SquadOf(trader).Shop!;
         shop.Stock.Items.Clear();
         var bag = b.Data.Items.Create("bag-t")!;
-        var contents = bag.Contents!;
-        Assert.True(contents.Add(b.Data.Items.Create("ration-t")!));
         Assert.True(shop.Stock.Add(bag));
         b.Say(new OpenTrade(hero, trader) { Tick = 0 });
         b.World.RunTicks(2);
         long playerMoney = b.World.Player.Money, shopMoney = b.SquadOf(trader).Money;
-        // Its contents are not loose stock, and a bag with something in it is not traded either way.
         var stock = Assert.Single(b.View.Stock);
-        b.Say(new BuyItem(stock.Token, 1) { Tick = 0, Section = section, X = 2, Y = 3, Equip = equip });
-        b.World.RunTick();
-        Assert.Same(bag, Assert.Single(shop.Stock.Items));
-        Assert.Equal(playerMoney, b.World.Player.Money);
-        // The window trades a copy of the goods' bag (Shop.Window); emptied, the copy trades.
         var copy = Assert.Single(shop.Window.Items);
         Assert.NotSame(bag, copy);
-        contents = copy.Contents!;
-        contents.Items.Clear();
-        b.World.RunTick();
-        stock = Assert.Single(b.View.Stock);
+        var contents = copy.Contents!;
         b.Say(new BuyItem(stock.Token, 1) { Tick = 0, Section = section, X = 2, Y = 3, Equip = equip });
         b.World.RunTick();
         Assert.Same(copy, Assert.Single(b.Bag(hero).Items));
@@ -898,15 +954,7 @@ public class TradeTests
         if (section == "main") Assert.Equal((2, 3), (copy.X, copy.Y));
         Assert.Empty(shop.Stock.All());   // the goods' bag left with it
         Assert.Equal(playerMoney - stock.Price, b.World.Player.Money);
-        Assert.True(contents.Add(b.Data.Items.Create("ration-t")!));
-        b.World.RunTick();
-        b.Say(new SellItem(b.View.Goods.Single(i => i.Record == "bag-t").Token, 1) { Tick = 0 });
-        b.World.RunTick();
-        Assert.Same(copy, Assert.Single(b.Bag(hero).Items));
-        Assert.Equal(playerMoney - stock.Price, b.World.Player.Money);
-        // Emptied, it sells back for exactly what it cost (buyback).
-        contents.Items.Clear();
-        b.World.RunTick();
+        // Returned in the same window, it sells for exactly what it cost.
         var goods = b.View.Goods.Single(i => i.Record == "bag-t");
         Assert.True(goods.Buyback);
         b.Say(new SellItem(goods.Token, 1) { Tick = 0 });
@@ -943,15 +991,14 @@ public class TradeTests
         IReadOnlyList<TradeItemView> Target() => buyFirst ? b.View.Goods : b.View.Stock;
         SimCommand Move(TradeItemView v, int n, bool undo) => buyFirst != undo ? new BuyItem(v.Token, n) { Tick = 0 }
                 : new SellItem(v.Token, n) { Tick = 0 };
-        // Moved one unit at a time, the units share one stack, kept apart from the plain one.
+        // Moved one unit at a time, the units join the existing stack and keep their separate buy-back coins.
         for (int n = 0; n < 4; n++)
         {
             b.Say(Move(Assert.Single(Source()), 1, false));
             b.World.RunTick();
         }
-        var reverse = Assert.Single(Target(), v => v.Buyback);
-        Assert.Equal((4, Math.Abs(b.World.Player.Money - player)), (reverse.Quantity, reverse.Price));
-        Assert.Equal(1, Assert.Single(Target(), v => !v.Buyback).Quantity);
+        var reverse = Assert.Single(Target());
+        Assert.Equal((true, 5, 4), (reverse.Buyback, reverse.Quantity, reverse.BuybackUnits));
         if (close)
         {
             b.Say(new CloseTrade { Tick = 0 });
@@ -959,19 +1006,78 @@ public class TradeTests
             Assert.Null(b.World.Snapshot.Trade);
             b.Say(new OpenTrade(hero, trader) { Tick = 0 });
             b.World.RunTicks(2);
-            Assert.DoesNotContain(Target(), v => v.Buyback);
+            var reopened = Assert.Single(Target());
+            Assert.Equal((false, 5), (reopened.Buyback, reopened.Quantity));
             return;
         }
         // Undone in parts, each part quotes what was actually paid.
         b.Say(Move(reverse, 1, true));
         b.World.RunTick();
         reverse = Assert.Single(Target(), v => v.Buyback);
-        Assert.Equal(3, reverse.Quantity);
+        Assert.Equal((4, 3), (reverse.Quantity, reverse.BuybackUnits));
         b.Say(Move(reverse, 3, true));
         b.World.RunTick();
         Assert.Equal(player, b.World.Player.Money);
         Assert.Equal(merchant, b.SquadOf(trader).Money);
         Assert.DoesNotContain(b.View.Stock.Concat(b.View.Goods), v => v.Buyback);
+    }
+
+    [Fact]
+    public void MixedStackPaysTheReceiptAndPricesTheWornUnitAtTheMarket()
+    {
+        using var b = new Bazaar();
+        var hero = b.Spawn("hero", Vector2.Zero, b.Data.PlayerFaction, true);
+        var trader = b.Spawn("trader", new(10, 0), b.Data.FactionIndex("f-t"), false, "shop-t");
+        b.World.RunTick();
+        var shop = b.SquadOf(trader).Shop!;
+        shop.Stock.Items.Clear();
+        Assert.True(shop.Stock.Add(b.Data.Items.Create("ration-t")!));
+        var worn = b.Data.Items.Create("ration-t")!;
+        worn.Charges = 37;
+        Assert.True(b.Bag(hero).Add(worn));
+        b.Say(new OpenTrade(hero, trader) { Tick = 0 });
+        b.World.RunTicks(2);
+
+        var stock = Assert.Single(b.View.Stock);
+        long market = Assert.Single(b.View.Goods).Price;
+        long funds = b.World.Player.Money;
+        b.Say(new BuyItem(stock.Token, 1) { Tick = 0 });
+        b.World.RunTick();
+
+        var mixed = Assert.Single(b.View.Goods);
+        Assert.Equal((2, 1, 37f, stock.Price + market), (mixed.Quantity, mixed.BuybackUnits, mixed.Charges, mixed.Price));
+        b.Say(new SellItem(mixed.Token, 2) { Tick = 0 });
+        b.World.RunTick();
+
+        Assert.Equal(funds + market, b.World.Player.Money);
+        Assert.Empty(b.View.Goods);
+        var physical = Assert.Single(shop.Stock.Items);
+        Assert.Equal((2, 37f), (physical.Quantity, physical.Charges));
+        Assert.Equal(1, Assert.Single(b.View.Stock).BuybackUnits);
+    }
+
+    [Fact]
+    public void BuyingCleanStockDoesNotRemoveStolenStockOfTheSameKind()
+    {
+        using var b = new Bazaar();
+        var hero = b.Spawn("hero", Vector2.Zero, b.Data.PlayerFaction, true);
+        var trader = b.Spawn("trader", new(10, 0), b.Data.FactionIndex("f-t"), false, "shop-t");
+        b.World.RunTick();
+        var shop = b.SquadOf(trader).Shop!;
+        shop.Stock.Items.Clear();
+        var stolen = b.Data.Items.Create("ration-t")!;
+        stolen.StolenFrom = b.Data.PlayerFaction;
+        Assert.True(shop.Stock.Add(stolen));
+        Assert.True(shop.Stock.Add(b.Data.Items.Create("ration-t")!));
+        b.Say(new OpenTrade(hero, trader) { Tick = 0 });
+        b.World.RunTicks(2);
+
+        var clean = Assert.Single(b.View.Stock, s => !s.Stolen);
+        b.Say(new BuyItem(clean.Token, 1) { Tick = 0 });
+        b.World.RunTick();
+
+        Assert.Same(stolen, Assert.Single(shop.Stock.Items));
+        Assert.Equal(-1, Assert.Single(b.Bag(hero).Items).StolenFrom);
     }
 
     /// <summary>

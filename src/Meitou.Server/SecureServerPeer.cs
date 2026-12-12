@@ -852,7 +852,7 @@ public sealed class SecureServerPeer
                                     {
                                         var ui = encodingPublisher.Capture(view, capture.Animations, capture.Destroyed, bandwidth.Enabled);
                                         if (ui.ComponentBytes.Count != 0)
-                                            result.Add((ui with { Motion = [], WithdrawnMotion = [] }, false));
+                                            result.Add((ui with { Motion = [], WithdrawnMotion = [] }, ui.ImmediateInventory));
                                     }
 
                                     return result;

@@ -329,7 +329,6 @@ sealed class PlayerInterfaceServices(GameHost host)
         ui.WorldMap.MapFactionId = faction => host.Session.DescribeFaction(faction)?.RecordId;
         ui.WorldMap.MapItemTowns = record =>
         {
-            if (host.Session.IsRemote) return null;
             if (host.PopData is not { } d || d.Db.Find(record) is not { Type: FcsRecordType.MapItem } map)
                 return null;
 

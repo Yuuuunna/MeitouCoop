@@ -272,6 +272,15 @@ may embed static scene/UI/faction collections; clocks and publication IDs cannot
 
 ## Inventory and trade budget
 
+**Verified** by `ContainerNetworkBench` on Windows x64. Two native QUIC clients open, take, deposit, close,
+race for stock, issue bursts and drag from one displayed frame. The relay adds 0, 100 or 250 ms RTT.
+It measures frame-visible grid results and encrypted IPv4/UDP traffic per player against the 500 KiB/s average.
+The synthetic chests start with 10 or 256 stacks. This fixture does not represent full-world traffic.
+
+**Observed** in `GameStatePublisher` and `SecureServerPeer`. A complete single-frame inventory delta can follow
+entity updates on the reliable lifecycle lane. It uses the usual authorization pin and queue bounds. Baselines,
+terrain continuations and multi-frame UI updates retain bulk delivery. The same component revisions apply on both lanes.
+
 **Verified** (2026-11-16, Linux .NET 11 scratch diagnostics using production `WorldViewCodec`, `GameStatePublisher`/`CaptureCritical`,
 `GameStateReplica`, publication packing, bulk/control codecs and `ReliableLaneFramer`; no Kenshi or network): 20 scenarios cover
 inventory/trade grids of 100 or 256 items and combined 256-item views. Each scenario applies ten quantity changes over one virtual second

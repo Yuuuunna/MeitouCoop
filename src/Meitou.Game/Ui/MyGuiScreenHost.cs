@@ -345,6 +345,21 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
     public Vector2 GetOffset(string id) => _screens[id].Offset;
 
     /// <summary>
+    /// Whether the player moved a window from its arranged position.
+    /// </summary>
+    internal bool WasDragged(string id) => _screens[id].Dragged;
+
+    /// <summary>
+    /// Moves a window by a layout adjustment, retaining its drag state.
+    /// </summary>
+    internal void ShiftOffset(string id, Vector2 delta) => _screens[id].Offset += delta;
+
+    /// <summary>
+    /// Transfers a window placement when another screen takes over the same window.
+    /// </summary>
+    internal void CopyOffset(string from, string to) => (_screens[to].Offset, _screens[to].Dragged) = (_screens[from].Offset, _screens[from].Dragged);
+
+    /// <summary>
     /// Moves screen <paramref name="id"/> by <paramref name="offset"/> from its layout position.
     /// </summary>
     public void SetOffset(string id, Vector2 offset)

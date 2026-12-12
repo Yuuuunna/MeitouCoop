@@ -6,12 +6,15 @@ using Meitou.Data.Ui;
 using Meitou.Game.Host;
 using Meitou.Game.Host.Cameras;
 using Meitou.Game.Host.Input;
+using Meitou.Game.Ui;
 using Meitou.Simulation.Session;
 using Meitou.Game;
 using Meitou.Localisation;
 using Meitou.Networking;
 using Meitou.Networking.VNext;
 using Meitou.Simulation;
+using Meitou.Simulation.Construction;
+using Meitou.Simulation.Items;
 using Meitou.Simulation.Movement;
 using Meitou.Simulation.Player;
 using Meitou.Simulation.Production;
@@ -219,6 +222,256 @@ public class PlayerSessionUiTests
         session.WorldIdentity = new(); // the same slots may belong to a different world after a session change
         session.TalkPending = false; session.TalkAvailable = true; ui.PollPendingTalk();
         Assert.Empty(session.Commands);
+    }
+
+    /// <summary>
+    /// Dismissing a displayed window binds its opening even if a same-site replacement arrives before the next frame.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Closing_an_order_window_cannot_dismiss_a_new_opening_of_the_same_site(bool container, bool escape)
+    {
+        var opener = InventoryCharacter(1, selected: true);
+        string site = container ? GroundBags.Key(7) : "depot";
+        var machine = new MachineSnapshot(site, "depot", [], null, new(6, 6, 0, 0, []), null, 0, 0, 0)
+        {
+            IsContainer = container,
+            ContainerSessionId = 17,
+            ContainerOpener = opener.Id,
+        };
+        var session = new RemotePresentation
+        {
+            CurrentSnapshot = new(1, [opener])
+            {
+                Machines = [machine], OpenContainer = site, ContainerOpener = opener.Id, ContainerOpenings = 1,
+                Buildings = container ? [] : [new BuildingSnapshot(site, "depot", Vector3.Zero, Quaternion.Identity, 0, null, 17, 1, 1, [], true, false)],
+            },
+        };
+        var ui = InventoryInterface(session);
+        try
+        {
+            ui.Build.UpdateBuild();
+            _ = ui.UiFrame;
+            Assert.True(ui.FaithfulScreens.IsOpen("storage"));
+
+            if (escape) ui.UiKey(Key.Escape);
+            else
+            {
+                var close = ScreenControl(ui, "storage", c => c.Action == "mygui:close:Root");
+                var p = Centre(close.Bounds);
+                ui.MouseDown(MouseButton.Left, p, false);
+                ui.MouseUp(MouseButton.Left, p, false);
+            }
+
+            session.CurrentSnapshot = session.CurrentSnapshot with { Machines = [machine with { ContainerSessionId = 18 }], ContainerOpenings = 2 };
+            ui.Build.UpdateBuild();
+            _ = ui.UiFrame;
+
+            Assert.Equal(17ul, Assert.Single(session.Commands.OfType<CloseContainer>()).SessionId);
+            Assert.True(ui.FaithfulScreens.IsOpen("storage"));
+            ui.UiKey(Key.Escape);
+            _ = ui.UiFrame;
+            _ = ui.UiFrame;
+            Assert.Equal(new ulong[] { 17, 18 }, session.Commands.OfType<CloseContainer>().Select(c => c.SessionId));
+            Assert.False(ui.FaithfulScreens.IsOpen("storage"));
+        }
+        finally
+        {
+            ui.DisposeUi();
+        }
+    }
+
+    /// <summary>
+    /// Either side of the currently open ground bag or corpse can exchange items with the newly selected character.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dragging_after_switching_character_binds_only_the_involved_window(bool ground)
+    {
+        var opener = InventoryCharacter(1, selected: true);
+        var recipient = InventoryCharacter(2);
+        var body = InventoryCharacter(3) with { IsPlayer = false };
+        string site = GroundBags.Key(4);
+        var machine = new MachineSnapshot(site, "bag", [], null, body.ItemGrid, null, 0, 0, 0)
+        {
+            IsContainer = true, ContainerSessionId = 33, ContainerOpener = opener.Id, StorageRevision = 23,
+        };
+        var session = new RemotePresentation
+        {
+            CurrentSnapshot = new(1, [opener, recipient, body])
+            {
+                OpenContainer = ground ? site : null, ContainerOpenings = ground ? 1 : 0,
+                ContainerOpener = ground ? opener.Id : CharacterId.None, Machines = ground ? [machine] : [],
+                OpenLoot = ground ? CharacterId.None : body.Id, LootSessionId = ground ? 0 : 33,
+                LootOpener = ground ? CharacterId.None : opener.Id,
+            },
+        };
+        var ui = InventoryInterface(session);
+        try
+        {
+            _ = ui.UiFrame;
+            session.CurrentSnapshot = session.CurrentSnapshot with { Characters = [opener with { Selected = false }, recipient with { Selected = true }, body] };
+            _ = ui.UiFrame;
+
+            string remote = ground ? "storage" : "loot";
+            string section = ground ? "backpack_content" : "main";
+            var outside = ground ? ItemOwner.AtSite(site) : ItemOwner.Of(body.Id);
+            var inside = ItemOwner.Of(recipient.Id);
+            DragInventoryItem(ui, remote, "inventory", "main");
+
+            var take = Assert.Single(session.Commands.OfType<LiftItem>());
+            Assert.Equal(outside, take.From);
+            Assert.Equal(recipient.Id, take.Actor);
+            Assert.Equal((ground ? 23ul : body.ItemGrid!.Revision, ground ? 0ul : 33ul, ground ? 33ul : 0ul),
+                (take.InventoryRevision, take.SessionId, take.ContainerSessionId));
+            Assert.Equal(section, take.Item.Section);
+            var receive = Assert.Single(session.Commands.OfType<PlaceHeld>());
+            Assert.Equal(inside, receive.Into);
+            Assert.Equal(recipient.Id, receive.HolderActor);
+            Assert.Equal((recipient.ItemGrid!.Revision, 0ul, 0ul), (receive.DestinationRevision, receive.SessionId, receive.ContainerSessionId));
+            Assert.Empty(receive.ControlledCharacters);
+            Assert.Equal(take.Serial, receive.ExpectedHeldSerial);
+
+            session.CurrentSnapshot = session.CurrentSnapshot with { HeldSerial = receive.Serial };
+            session.Commands.Clear();
+            _ = ui.UiFrame;
+            DragInventoryItem(ui, "inventory", remote, section);
+
+            var send = Assert.Single(session.Commands.OfType<LiftItem>());
+            Assert.Equal(inside, send.From);
+            Assert.Equal(recipient.Id, send.Actor);
+            Assert.Equal((recipient.ItemGrid!.Revision, 0ul, 0ul), (send.InventoryRevision, send.SessionId, send.ContainerSessionId));
+            var deposit = Assert.Single(session.Commands.OfType<PlaceHeld>());
+            Assert.Equal(outside, deposit.Into);
+            Assert.Equal(recipient.Id, deposit.HolderActor);
+            Assert.Equal(section, deposit.Section);
+            Assert.Equal((ground ? 23ul : body.ItemGrid!.Revision, ground ? 0ul : 33ul, ground ? 33ul : 0ul),
+                (deposit.DestinationRevision, deposit.SessionId, deposit.ContainerSessionId));
+            Assert.Empty(deposit.ControlledCharacters);
+        }
+        finally
+        {
+            ui.DisposeUi();
+        }
+    }
+
+    /// <summary>
+    /// Resizing a bag repositions it beside its independently dragged inventory, including after pinning.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_open_resized_bag_keeps_the_dragged_character_window_position(bool pinned)
+    {
+        var lead = InventoryCharacter(1, selected: true);
+        var session = new RemotePresentation { CurrentSnapshot = new(1, [lead]) };
+        var ui = InventoryInterface(session);
+        try
+        {
+            ui.InventoryWindows.AutoOpenBags = true;
+            ui.FaithfulScreens.Open("inventory");
+            _ = ui.UiFrame;
+            var root = ScreenControl(ui, "inventory", c => c.Name == "Root").Bounds;
+            var grab = new Vector2(root.X + 5, root.Y + 5);
+            ui.MouseDown(MouseButton.Left, grab, false);
+            ui.MouseMove(grab + new Vector2(400, 120));
+            ui.MouseUp(MouseButton.Left, grab + new Vector2(400, 120), false);
+
+            ui.FaithfulScreens.SetPinned("inventory", pinned);
+            _ = ui.UiFrame;
+            string inventory = pinned ? ui.InventoryWindows.PinnedWindowOf(lead.Id)! : "inventory";
+            string bag = Assert.Single(ui.OpenScreens, s => s == "bag" || InventoryWindows.IsPinnedBag(s));
+            var oldInventory = ScreenControl(ui, inventory, c => c.Name == "Root").Bounds;
+            var oldBag = ScreenControl(ui, bag, c => c.Name == "Root").Bounds;
+            Assert.True(oldInventory.X > root.X);
+
+            session.CurrentSnapshot = session.CurrentSnapshot with { Characters = [lead with { ItemGrid = lead.ItemGrid! with { BagWidth = 14 } }] };
+            _ = ui.UiFrame;
+
+            var newBag = ScreenControl(ui, bag, c => c.Name == "Root").Bounds;
+            Assert.Equal(oldInventory, ScreenControl(ui, inventory, c => c.Name == "Root").Bounds);
+            Assert.True(newBag.Width > oldBag.Width);
+            Assert.Equal(oldInventory.X, newBag.X + newBag.Width, 3);
+            Assert.Equal(oldInventory.Y, newBag.Y, 3);
+        }
+        finally
+        {
+            ui.DisposeUi();
+        }
+    }
+
+    /// <summary>
+    /// A minimal faithful layout lets the input and window synchronization run against a remote snapshot without installed game assets.
+    /// </summary>
+    static PlayerInterface InventoryInterface(RemotePresentation session)
+    {
+        var empty = MyGuiReader.ParseLayout("<MyGUI type='Layout'/>");
+        var character = InventoryTestLayout("main");
+        var storage = InventoryTestLayout("backpack_content");
+        var screens = new MyGuiScreenHost(new());
+        foreach (var (id, _, modal) in PlayerInterface.FaithfulScreenFiles)
+            screens.Register(id, id is "inventory" or "loot" ? character : id is "storage" or "bag" or "loot-bag" ? storage : empty, modal);
+        screens.Follow("bag", "inventory");
+        screens.Follow("loot-bag", "loot");
+
+        var ui = new PlayerInterface(session, (_, _) => 0, c => c.Position)
+        {
+            Width = 1920, Height = 1080, FaithfulHud = empty, FaithfulScreens = screens,
+        };
+        ui.TradeWindows.CharacterInventoryLayout = character;
+        ui.InventoryWindows.BagLayout = storage;
+        return ui;
+    }
+
+    /// <summary>
+    /// The root and grid names used by the character, bag and storage bindings.
+    /// </summary>
+    static MyGuiLayout InventoryTestLayout(string grid) => MyGuiReader.ParseLayout($"""
+        <MyGUI type="Layout"><Widget type="Window" name="Root" position="0 0 190 205">
+            <Widget type="Button" name="Close" position="160 0 30 30" align="Right Top">
+                <Property key="TemplateEvent" value="close"/><Property key="TemplateOwner" value="Root"/>
+            </Widget>
+            <Widget type="Widget" name="Content" position="10 35 170 160" align="Stretch">
+                <Widget type="Widget" name="{grid}" skin="Kenshi_InventorySlotSkin" position="5 5 150 150"/>
+            </Widget>
+        </Widget></MyGUI>
+        """);
+
+    /// <summary>
+    /// A character whose main grid has one item and whose attached bag has room for items.
+    /// </summary>
+    static CharacterSnapshot InventoryCharacter(int index, bool selected = false) => new(new(index, 1), null, Vector3.Zero, 0, [])
+    {
+        Selected = selected, IsPlayer = true, Faction = 17,
+        ItemGrid = new(6, 6, 2, 2, [new(0, "item", "Item", "main", 0, 0, 1, 1, 1, 1, 1)]) { Revision = (ulong)(10 + index) },
+    };
+
+    /// <summary>
+    /// An arranged control of a specific screen, whose controls may otherwise share names with its neighbors.
+    /// </summary>
+    static UiControl ScreenControl(PlayerInterface ui, string screen, Func<UiControl, bool> match) =>
+        ui.FaithfulScreens.LastFrame.Single(f => f.Id == screen).Controls.Single(match);
+
+    /// <summary>
+    /// The middle of a control's pickable rectangle.
+    /// </summary>
+    static Vector2 Centre(UiRect rect) => new(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
+
+    /// <summary>
+    /// Lifts the source's only item then releases it at an empty point in the destination grid.
+    /// </summary>
+    static void DragInventoryItem(PlayerInterface ui, string from, string into, string grid)
+    {
+        var item = ScreenControl(ui, from, c => c.Properties.ContainsKey("InventoryItem") || c.Properties.ContainsKey("MachineItem"));
+        var source = Centre(item.Bounds);
+        var target = Centre(ScreenControl(ui, into, c => c.Name == grid).Bounds);
+        ui.MouseDown(MouseButton.Left, source, false);
+        ui.MouseMove(target);
+        ui.MouseUp(MouseButton.Left, target, false);
     }
 
     [Theory, Slow]

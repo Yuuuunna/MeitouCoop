@@ -69,9 +69,9 @@ sealed class InventoryLayout(PlayerInterface player)
     internal void PlaceBagWindow()
     {
         if (InWindowRow())
-            PlaceWindowRow();
+            PlaceWindowRow(preserveDragged: true);
         else
-            PlaceInventoryBeside("bag", left: true);
+            PlaceBagBeside("bag", "inventory");
     }
 
     /// <summary>
@@ -126,24 +126,55 @@ sealed class InventoryLayout(PlayerInterface player)
     /// looter window opens once the order has closed every inventory window (<c>FUN_1407918a0</c>, <b>Verified</b>); otherwise from the inventory
     /// where it is, at the margin at the least.
     /// </summary>
-    internal void PlaceWindowRow(bool opening = false)
+    internal void PlaceWindowRow(bool opening = false, bool preserveDragged = false)
     {
         var roots = WindowRoots();
         string linked = player.Production.LinkedScreen() ?? "";
-        var row = new[] { "limbs", "bag", "inventory", linked, "loot-bag", "loot" }.Where(roots.ContainsKey).ToArray();
+        PlaceRow(roots, ["limbs", "bag", "inventory", linked, "loot-bag", "loot"], opening, preserveDragged);
+    }
+
+    /// <summary>
+    /// The bag, character and trader share a row, initially from the 5% opening margin (<c>FUN_1406e4960</c>, <b>Observed</b> by
+    /// decompile and a reference screenshot).
+    /// </summary>
+    internal void PlaceTradeRow(bool opening) => PlaceRow(WindowRoots(), ["bag", "inventory", "trader"], opening: true, preserveDragged: !opening);
+
+    /// <summary>
+    /// Joins open inventory windows. During resizing, player-positioned windows anchor their bags and stay at their current positions.
+    /// </summary>
+    void PlaceRow(Dictionary<string, UiRect> roots, string[] screens, bool opening, bool preserveDragged)
+    {
+        var row = screens.Where(roots.ContainsKey).ToArray();
         float margin = InventoryPlacement.Margin(player.Width, player.Height);
         float before = row.TakeWhile(s => s != "inventory").Sum(s => roots[s].Width);
         var own = roots.GetValueOrDefault("inventory", new(margin, margin, 0, 0));
-        if (opening) own = own with { X = margin + before, Y = margin };
+        if (opening && (!preserveDragged || !player.FaithfulScreens.WasDragged("inventory")))
+            own = own with { X = margin + before, Y = margin };
 
         float x = Math.Max(margin, own.X - before), y = own.Y;
         foreach (string screen in row)
         {
             var r = roots[screen];
-            var move = new Vector2(x - r.X, (screen == "limbs" ? margin : y) - r.Y);
-            player.FaithfulScreens.SetOffset(screen, player.FaithfulScreens.GetOffset(screen) + move);
-            x += r.Width;
+            if (preserveDragged && DraggedAnchor(screen) is { } anchor && roots.TryGetValue(anchor, out var fixedWindow))
+                player.FaithfulScreens.ShiftOffset(screen, new(fixedWindow.X - r.Width - r.X, fixedWindow.Y - r.Y));
+            else if (preserveDragged && player.FaithfulScreens.WasDragged(screen))
+                x = Math.Max(x, r.X + r.Width);
+            else
+            {
+                var move = new Vector2(x - r.X, (screen == "limbs" ? margin : y) - r.Y);
+                player.FaithfulScreens.SetOffset(screen, player.FaithfulScreens.GetOffset(screen) + move);
+                x += r.Width;
+            }
         }
+    }
+
+    /// <summary>
+    /// A follower bag's anchor, when the player moved the paired windows.
+    /// </summary>
+    string? DraggedAnchor(string screen)
+    {
+        string? anchor = screen switch { "bag" => "inventory", "loot-bag" => "loot", _ => null };
+        return anchor is not null && player.FaithfulScreens.WasDragged(anchor) ? anchor : null;
     }
 
     /// <summary>
@@ -226,35 +257,33 @@ sealed class InventoryLayout(PlayerInterface player)
     }
 
     /// <summary>
-    /// Puts window <paramref name="id"/> beside <paramref name="anchor"/>'s, moving the anchor in when the pair would not fit the screen.
+    /// Puts a bag to the left of its inventory, moving an automatically placed inventory right if the bag would overlap a machine window.
     /// </summary>
-    internal void PlaceInventoryBeside(string id, bool left, string anchor = "inventory")
+    internal void PlaceBagBeside(string id, string anchor)
     {
         var roots = WindowRoots();
         if (!roots.TryGetValue(id, out var other) || !roots.TryGetValue(anchor, out var own)) return;
 
-        float x = left ? own.X - other.Width : own.X + own.Width;
-
-        // A bag placed on the left must stay at the opening margin and right of an open machine or container window on the anchor's left (the
-        // original opens the bag, then the character, from there); a linked window on the right only has to stay on the screen.
-        float floor = 0;
-        if (left)
+        float x = own.X - other.Width;
+        if (player.FaithfulScreens.WasDragged(anchor))
         {
-            floor = InventoryPlacement.Margin(player.Width, player.Height);
-            foreach (string machine in ProductionWindows.MachineScreens)
-            {
-                if (roots.TryGetValue(machine, out var r) && machine != id && r.X < own.X) floor = Math.Max(floor, r.X + r.Width);
-            }
+            player.FaithfulScreens.ShiftOffset(id, new(x - other.X, own.Y - other.Y));
+            return;
+        }
+
+        // The original opens the bag, then the character, from the opening margin or past the machine window already on the left.
+        float floor = InventoryPlacement.Margin(player.Width, player.Height);
+        foreach (string machine in ProductionWindows.MachineScreens)
+        {
+            if (roots.TryGetValue(machine, out var r) && r.X < own.X) floor = Math.Max(floor, r.X + r.Width);
         }
 
         // Make room for the pair without changing either frame's size.
-        if (x < floor || x + other.Width > player.Width)
+        if (x < floor || own.X > player.Width)
         {
-            float ownX = left
-                ? Math.Min(player.Width - own.Width, floor + other.Width)
-                : Math.Max(0, player.Width - other.Width - own.Width);
+            float ownX = Math.Min(player.Width - own.Width, floor + other.Width);
             player.FaithfulScreens.SetOffset(anchor, player.FaithfulScreens.GetOffset(anchor) + new Vector2(ownX - own.X, 0));
-            x = left ? ownX - other.Width : ownX + own.Width;
+            x = ownX - other.Width;
         }
 
         player.FaithfulScreens.SetOffset(id, player.FaithfulScreens.GetOffset(id) + new Vector2(x - other.X, own.Y - other.Y));

@@ -242,4 +242,37 @@ public class ContainerSectionTests
         Assert.Equal(plain, withSource);
         Assert.Equal(("0:a:main:2,2", 0), (plain.View, plain.Sections));
     }
+
+    /// <summary>
+    /// The mod's live inventory is the revision domain even if the fixture projection is new on each lookup.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemoteModSectionDropAcceptsOnlyTheRevisionChangedByItsOwnLift(bool changed)
+    {
+        var source = new Source();
+        using var rig = new Rig(source);
+        var world = rig.World;
+        world.Players.SetMembership(PlayerId.Local, world.Player.Faction, FactionPermission.All);
+        world.Players.AssignInitial(PlayerId.Local, rig.Who);
+        var window = ItemOwner.AtSite(Source.Key);
+        var item = Item("ore");
+        item.Section = Source.Slot;
+        source.Items.Items.Add(item);
+
+        ulong before = world.InventoryRevision(source.Items);
+        world.Commands.Enqueue(PlayerId.Local, new LiftItem(rig.Who, window, Token(source.Items, item), 1)
+        { Tick = world.Tick, Serial = 1, InventoryRevision = before });
+        world.ApplyPausedInterfaceCommands();
+        Assert.Same(item, world.Player.Held?.Item);
+        if (changed) source.Items.Items.Add(Item("other"));
+
+        world.Commands.Enqueue(PlayerId.Local, new PlaceHeld(window, Source.Slot, 0, 0)
+        { Tick = world.Tick, Serial = 2, ExpectedHeldSerial = 1, HolderActor = rig.Who, DestinationRevision = before });
+        world.ApplyPausedInterfaceCommands();
+
+        Assert.Equal(changed ? 1 : 2, world.Player.HeldSerial);
+        Assert.Equal(!changed, source.Items.Items.Contains(item));
+    }
 }

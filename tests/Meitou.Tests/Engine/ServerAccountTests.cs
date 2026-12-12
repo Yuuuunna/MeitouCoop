@@ -93,6 +93,7 @@ public class ServerAccountTests
         var data = SyntheticTown.Data(SyntheticTown.Database()); var bytes = PlayerRegistrySave.Capture(world, data);
         var node = JsonNode.Parse(bytes)!; node["Version"] = 5; node["Authority"]!["Version"] = 2;
         node.AsObject().Remove("PlayerMaps");
+        node.AsObject().Remove("Parties");   // This metadata predates saved party and building grants.
         Assert.Throws<InvalidDataException>(() => PlayerRegistrySave.PrepareCatalogue(data, Encoding.UTF8.GetBytes(node.ToJsonString())));
         foreach (var player in node["Authority"]!["Players"]!.AsArray()) player!["Account"] = null;
         using var target = new SimWorld(new WorldSettings { PublishSnapshots = false }, new OpenGroundWalkability((_, _) => 0));

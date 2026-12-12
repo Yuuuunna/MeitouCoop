@@ -5,6 +5,7 @@ using Meitou.Game;
 using Meitou.Networking;
 using Meitou.Simulation;
 using Meitou.Simulation.Factions;
+using Meitou.Simulation.Items;
 
 namespace Meitou.Tests.Engine;
 
@@ -124,6 +125,52 @@ public partial class SecureServerTests
             Assert.Null(session.Connection.State.Disconnection);
             await Task.Delay(10, token);
         }
+    }
+
+    /// <summary>
+    /// A queued action makes no success sound before its result, a stale item never sounds, and disconnect returns the lifted stack.
+    /// </summary>
+    [Fact]
+    public async Task CursorFeedbackAndReconnectRespectTheAuthoritativeItem()
+    {
+        await using var scene = new Scene(healthy: true);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        var actor = scene.Actors[0];
+        await using var session = new RemotePlayerSession(await ConnectRemote(scene, actor.Credential, token), (_, _) => 300);
+        session.Connection.RequestEntry(actor.Grant.Entity);
+        await PumpPlayer(session, () => session.CanControl, token);
+        var ui = new PlayerInterface(session, (_, _) => 300, c => c.Position) { FaithfulScreens = new(new()) };
+        ui.Select([actor.Role], false);
+        InventoryView? Grid(RemotePlayerSession current) => current.CurrentSnapshot.Characters.Single(c => c.Id == actor.Role).ItemGrid;
+        await PumpPlayer(session, () => session.PendingCommands == 0 && Grid(session) is { Revision: > 0 }, token);
+        var grid = Grid(session)!;
+        var original = Assert.Single(grid.Items);
+        long serial = session.CurrentSnapshot.HeldSerial;
+        var lift = new LiftItem(actor.Role, ItemOwner.Of(actor.Role), InventoryItemToken.Of(original), 1)
+        {
+            Tick = session.CommandTick, Serial = serial + 1, ExpectedHeldSerial = serial, InventoryRevision = grid.Revision,
+        };
+        int sounds = 0;
+        ui.Say(lift with { InventoryRevision = 0 }, () => sounds++);
+        await PumpPlayer(session, () => session.PendingCommands == 0, token);
+        Assert.Equal(ItemOutcome.Changed, session.LastCompletion!.Receipt!.Item!.Outcome);
+        Assert.Equal(0, sounds);
+
+        ui.Say(lift, () => sounds++);
+        Assert.Equal(0, sounds);
+        await PumpPlayer(session, () => session.PendingCommands == 0 && session.CurrentSnapshot.Held is not null, token);
+        Assert.Equal(new ItemResult(ItemOutcome.Moved, 1), session.LastCompletion!.Receipt!.Item);
+        Assert.Equal(1, sounds);
+        await session.Connection.DisposeAsync();
+
+        await using var back = new RemotePlayerSession(await ConnectRemote(scene, actor.Credential, token), (_, _) => 300);
+        back.Connection.RequestEntry(actor.Grant.Entity);
+        await PumpPlayer(back, () => back.CanControl, token);
+        back.Submit(new SelectCommand([actor.Role]) { Tick = back.CommandTick });
+        await PumpPlayer(back, () => back.PendingCommands == 0 && Grid(back) is { Revision: > 0 }, token);
+        Assert.Null(back.CurrentSnapshot.Held);
+        Assert.Equal(original.Quantity, Grid(back)!.Items.Where(i => i.Record == original.Record).Sum(i => i.Quantity));
     }
 
     [Fact]

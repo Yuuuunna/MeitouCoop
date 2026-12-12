@@ -102,6 +102,12 @@ public abstract record StorageTransferCommand : InventoryCommand
 public sealed record TakeFromMachine(CharacterId Character, string Site, int Slot, int Index = 0, int Count = 0) : StorageTransferCommand
 {
     /// <summary>
+    /// The displayed grid or recipe stack. A legacy index alone always requires the exact revision.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public InventoryItemToken? Item { get; init; }
+
+    /// <summary>
     /// A storage item goes into the character's open bag first (the right click's move).
     /// </summary>
     public bool BagFirst { get; init; }

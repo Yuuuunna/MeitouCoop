@@ -1136,8 +1136,10 @@ already shown, and a selection change closes only that own window (`FUN_140729c8
 open ([Meitou fix](../optional-fixes.md#two-storage-windows-at-once-1590)). Opening the own window sets only its own position; nothing else
 moves. Every inventory window is entered in the manager's link table when made (`FUN_1406e5260` → `FUN_14070f2a0`; an order then sets the pair's trade and take/put flags), and a right click on an item moves it
 to the first other window in that table, that window's bag first (`FUN_140714a20` → `FUN_14070dcd0`, the move `FUN_140713d20`). The table
-is a tree keyed by the window's address, so with three windows of different owners open the partner is not fixed. Meitou (`WorldMap`): an
-item of the inventory goes to the shown (target) window, one of a machine window to the inventory. Esc (`FUN_140917120`): with an inventory window, the prospecting window, the options panel or the overview shown, one press closes every
+is a tree keyed by the window's address, so with three windows of different owners open the partner is not fixed. Meitou (`WorldMap`) picks
+the first open window of a different owner in screen registration order that supports the transfer. Bags belong to their character, and
+shop purchases and sales keep priority while trading. A refused transfer stays with its selected window. Esc (`FUN_140917120`): with an inventory
+window, the prospecting window, the options panel or the overview shown, one press closes every
 inventory window (`FUN_1406e5740`) and hides the options, prospecting and in-game New Game panels (with its advanced options), and no game menu
 opens. **Observed** with the harness (1.0.65, 1920 x 1080, 2026-11-17): Esc with only the overview open closes it and opens no menu; Esc with
 the inventory and the overview, or the inventory and the stats window, closes both in one press, and the next Esc opens the game menu; Esc
@@ -1300,7 +1302,8 @@ decompile unless marked; Meitou's adapter is `WorldMap`. Zoomed out, the origina
   below the candidates (`14075e980`). Each gets `discovered` and `recently discovered` (not `explored`); "{1,num} location(s) added to the map." and the
   item is used up; with none: "You already know all these locations, no new information can be learned." and it stays. Never camps or nests. Its
   tooltip (`1407b4e50`) runs the same pick: "[Right-click to learn new map locations]", "Towns:" and the names (a count for repeats), or "[Location
-  already known]". The original seeds the draws from the item instance; Meitou from the world seed and the MAP_ITEM record.
+  already known]". The original seeds the draws from the item instance; Meitou from the world seed and the MAP_ITEM record. Online, the client
+  recognises map items from compatible game data and submits the read to the authority. Its tooltip omits the prospective discoveries.
 - **Tooltip** (`14048fd10`, `140922e60`; [Tooltips](#tooltips), type 4): only an explored town or camp, in the Overview's `ToolTip` (`Kenshi_GenericTextBoxSkin`): the name, "Faction:"
   name, "Relations:" the player faction's relation, then population rows ("Residents max:", "Actual Num Residents:", "Roaming currentMax/desiredMax:",
   "Roaming Population:", "Num Roaming Squads:", "???" when the manager has no numbers) and, for towns, "Residents:" with a line per resident faction and

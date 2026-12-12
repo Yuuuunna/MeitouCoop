@@ -46,6 +46,7 @@ public partial class SaveWorldTests
         var document = JsonNode.Parse(PlayerRegistrySave.Capture(game.World, game.Data))!;
         document["Version"] = 2; document["Authority"]!["Version"] = 1;
         document.AsObject().Remove("PlayerMaps");
+        document.AsObject().Remove("Parties");   // This metadata predates saved party and building grants.
         foreach (var player in document["Authority"]!["Players"]!.AsArray())
         {
             player!.AsObject().Remove("RoleHistory");

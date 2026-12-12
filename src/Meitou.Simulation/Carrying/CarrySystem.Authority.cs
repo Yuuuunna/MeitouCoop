@@ -51,22 +51,52 @@ public sealed partial class CarrySystem
         return player;
     }
 
-    bool ValidTransfer(World world, LootTransferCommand command, int looter, int target, CharacterCold partner)
+    /// <summary>
+    /// Checks the loot session and partner's authority before resolving a right click's source stack.
+    /// </summary>
+    bool ValidTransfer(World world, LootTransferCommand command, int target, CharacterCold partner, InventoryItemToken token,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ItemInstance? item)
     {
-        if (command.Issuer is null) return true;
         var table = world.Characters;
         var partnerId = partner.Id;
-        if (partnerId.IsNone || !world.MayOrder(command, partnerId) || command.Actor != partnerId || command.Target != table.IdOf(target)
-            || world.CommandPlayer(command) is not { } player || player.LootSessionId != command.SessionId || command.SessionId <= 0) return false;
+        if (command.Issuer is { } issuer && (!LiveLootPartner(world, issuer, partner) || !world.MayOrder(command, partnerId)
+            || command.Actor != partnerId || command.Target != table.IdOf(target)
+            || world.CommandPlayer(command) is not { } player || player.LootSessionId != command.SessionId || command.SessionId <= 0))
+        {
+            item = null;
+            command.Report(ItemOutcome.Denied);
+            return false;
+        }
+
         var source = command is TakeLootItem ? table.Cold(target)!.Inventory! : partner.Inventory!;
         var destination = command is TakeLootItem ? partner.Inventory! : table.Cold(target)!.Inventory!;
-        return command.InventoryRevision != 0 && command.DestinationRevision != 0
-            && world.InventoryRevision(source) == command.InventoryRevision && world.InventoryRevision(destination) == command.DestinationRevision;
+        ulong sourceRevision = command.Issuer is null ? 0 : command.InventoryRevision;
+        ulong destinationRevision = command.Issuer is null ? 0 : command.DestinationRevision;
+        return world.ResolveClick(command, source, sourceRevision, token, destination, destinationRevision, out _, out item);
     }
 
     public bool ValidateHeldSession(World world, PlayerId player, long session, CharacterId actor, CharacterId body) =>
         world.Players.Find(player)?.State.LootSessionId == session && session > 0
         && OpenLoot(world, player) is { } pair && pair.Looter == actor && pair.Body == body;
+
+    /// <summary>
+    /// The opener whose reach and theft rules govern the displayed partner's drag, while the original window is valid.
+    /// </summary>
+    internal CharacterId? HeldLootOpener(World world, PlayerId player, long session, CharacterId actor, CharacterId body)
+    {
+        if (session <= 0 || world.Players.Find(player)?.State.LootSessionId != session || OpenLootPair(world, player) is not var (looter, target)
+            || world.Characters.IdOf(target) != body || actor.IsNone || LootPartner(world, actor, looter, target) is not { } partner
+            || !LiveLootPartner(world, player, partner)) return null;
+
+        var opener = world.Characters.IdOf(looter);
+        return actor == opener || CanBeLooted(world.Characters.Cold(target)!) ? opener : null;
+    }
+
+    /// <summary>
+    /// The selected partner must still be able to handle items and belong to the player who opened the loot window.
+    /// </summary>
+    static bool LiveLootPartner(World world, PlayerId player, CharacterCold partner) =>
+        partner.Medical is { Dead: false, Incapacitated: false } && partner.CarriedBy.IsNone && world.Players.CanControl(player, partner.Id);
 
     /// <summary>
     /// A standing player character is lifted only by its controller; unconscious bodies, open cages and friendly NPCs keep the lift rules.

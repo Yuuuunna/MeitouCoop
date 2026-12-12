@@ -436,10 +436,13 @@ public sealed partial class World
     /// </summary>
     Production.MachineSnapshot PublishLocalMachine(Production.ProductionSystem production, Production.Machine machine)
     {
-        bool shown = Players.RequiresExplicitControl || Player.ShownMachines.Contains(machine.Site);
+        var ordered = Player.MachineWindow is { } session && session.Machine == machine && Player.OpenContainer == machine.Site
+            ? session : null;
+        bool shown = ordered is not null || Players.RequiresExplicitControl || Player.ShownMachines.Contains(machine.Site);
         ulong storage = shown || Player.InspectedBuilding == machine.Site ? MachineRevision(machine) : 0;
-        return machine.View.ViewOf(machine, production.Items, shown, storageRevision: storage,
+        var view = machine.View.ViewOf(machine, production.Items, shown, storageRevision: storage,
             controlRevision: MachineControlRevision(machine), siteRevision: production.WorkSiteRevision(this, machine.Site));
+        return ordered is null ? view : view with { ContainerOpener = ordered.Actor, ContainerSessionId = ordered.Id };
     }
 
     /// <summary>
@@ -1534,7 +1537,9 @@ public sealed partial class World
     /// Only this player's authorized open container; no other player's selection or interaction is consulted.
     /// </summary>
     public Production.MachineSnapshot? PublishContainer(PlayerId player) => Players.Find(player)?.State is { } state
-        && state.ContainerAccess is { } access && access.Player == player && access.Valid(this) && access.InRange(this) ? OpenContainerView(state) : null;
+        && state.ContainerAccess is { } access && access.Player == player && state.OpenContainer == access.Fixture.Id
+        && state.ContainerOpener == access.Actor && Players.CanControl(player, access.Actor) && access.Valid(this) && access.InRange(this)
+        ? OpenContainerView(state) : null;
 
 
     /// <summary>
@@ -1703,11 +1708,17 @@ public sealed partial class World
         var population = SystemOf<PopulationSystem>()?.Data;
         var sections = Items.ContainerSections.Of(this, id, out _);
         var items = grid.Items.Select((item, index) => WithStolenMark(InventoryItemView.Of(index, item), item, f.Owner, population) with
-            { Section = "main", StealChance = steal });
+            { Section = "main", StealChance = steal, ReferenceStamp = ReferenceOf(item) });
         if (sections.Count > 0) items = items.Where(view => !sections.Any(s => s.Name == grid.Items[view.Index].Section));
         var storage = new InventoryView(grid.Width, grid.Height, 0, 0, Array.AsReadOnly(items.ToArray()));
         return new Production.MachineSnapshot(id, f.RecordId, [], null, storage, null, 0, 0, 0)
-        { IsContainer = true, ContainerSessionId = player.ContainerSessionId, ContainerOpener = player.ContainerOpener, StorageRevision = InventoryRevision(grid) };
+        {
+            IsContainer = true,
+            AuthorityFaction = f.Owner,
+            ContainerSessionId = player.ContainerSessionId,
+            ContainerOpener = player.ContainerOpener,
+            StorageRevision = InventoryRevision(grid),
+        };
     }
 
 }

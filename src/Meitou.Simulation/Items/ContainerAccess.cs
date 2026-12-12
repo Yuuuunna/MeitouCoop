@@ -299,9 +299,9 @@ public static class ContainerAccess
     /// </summary>
     static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
 
-    static ulong s_nextContainerSession;
+    static long s_nextContainerSession;
 
-    internal static ulong NextSession() => checked(++s_nextContainerSession);
+    internal static ulong NextSession() => checked((ulong)Interlocked.Increment(ref s_nextContainerSession));
 
     /// <summary>
     /// A deposit-only window can receive items while the stock projection stays hidden.
@@ -309,9 +309,9 @@ public static class ContainerAccess
     static bool MayOpenMachine(World world, OpenContainerOrder command, Construction.BuildSite site)
     {
         if (command.Issuer is not { } issuer) return true;
+        if (!Production.ProductionSystem.WorkSiteOpen(world, site)) return false;
         if (command.AccessRevision != 0)
-            return Production.ProductionSystem.WorkSiteOpen(world, site) && (world.Parties.Assets.Allows(command, site.Id, SiteRight.View)
-                || world.Parties.Assets.Allows(command, site.Id, SiteRight.Deposit));
+            return world.Parties.Assets.Allows(command, site.Id, SiteRight.View) || world.Parties.Assets.Allows(command, site.Id, SiteRight.Deposit);
 
         if (world.Players.Find(issuer) is not { } player) return false;
         if (site.Owner < 0) return true;
@@ -321,15 +321,27 @@ public static class ContainerAccess
     }
 
     /// <summary>
-    /// Validate a shared approach while walking, and the actual opener's reach after arrival.
+    /// Validates the machine approach's original authority and, after arrival, the actual opener's reach.
     /// </summary>
     internal static bool WindowCurrent(World world, PlayerState player)
     {
-        if (player.SharedWindow is not { } request) return true;
+        if (player.MachineWindow is not { Request: { Issuer: { } issuer } request } session) return true;
+        var production = world.SystemOf<Production.ProductionSystem>();
+        if (production is null || production.MachineSite(world, request.Fixture) is not { } site
+            || world.Machines.Find(site.Id) != session.Machine || site.Owner != session.Owner) return false;
+
         var actor = player.OpeningContainer is null ? player.ContainerOpener : player.ContainerWalker;
-        if (!world.Characters.TryResolveNext(actor, out int slot) || !MayOpenContainer(world, slot, request)) return false;
-        return player.OpeningContainer is not null
-            || world.SystemOf<Production.ProductionSystem>()?.SharedSourceValid(world, request.Fixture, actor) == true;
+        var characters = world.Characters;
+        if (actor != session.Actor || !characters.TryResolveNext(actor, out int slot)
+            || characters.Cold(slot) is not { Medical.Incapacitated: false, IsImprisoned: false, Inventory: not null } cold || !cold.CarriedBy.IsNone)
+            return false;
+        if (world.Players.Find(issuer)?.MembershipRevision(cold.Faction) != session.ActorMembership
+            || !world.MayOrder(request, actor) || !MayOpenMachine(world, request, site)) return false;
+
+        if (player.OpeningContainer is not null) return true;
+
+        return request.AccessRevision != 0 ? production.SharedSourceValid(world, site.Id, actor)
+            : production.AtInventory(world, characters.Next[slot], site.Id);
     }
 
     internal static bool MayOpenContainer(World world, int slot, Items.OpenContainerOrder command)
@@ -390,7 +402,7 @@ public static class ContainerAccess
     {
         player.OpenContainer = player.OpeningContainer = null;
         player.ContainerOpener = player.ContainerWalker = CharacterId.None;
-        player.SharedWindow = null;
+        player.MachineWindow = null;
         player.ContainerAccess = null;
     }
 
@@ -398,11 +410,12 @@ public static class ContainerAccess
     {
         if (world.CommandPlayer(command) is not { } player) return;
         if (command.SessionId != 0 && command.SessionId != player.ContainerSessionId) return;
-        if (command.Issuer is not null && !(player.OpenContainer is { } openSite && IsMachine(world, openSite) && command.SessionId == 0) && (player.ContainerAccess?.Player != command.Issuer || command.SessionId == 0 || command.SessionId != player.ContainerSessionId)) return;
-        if (player.OpenContainer is not null && (player.ContainerAccess is not { } access || access.Valid(world)))
+        if (command.Issuer is { } issuer && (command.SessionId == 0 || issuer != (player.ContainerAccess?.Player ?? player.MachineWindow?.Request?.Issuer)))
+            return;
+        if (player.OpenContainer is not null && (player.ContainerAccess is not { } access || access.Valid(world)) && WindowCurrent(world, player))
             InventoryPause.Closed(world, player.ContainerOpener);
         CloseContainer(player);
-        if (command.Issuer is null)
+        if (command.Issuer is null && command.SessionId == 0)
         {
             if (!player.OpenLoot.IsNone) InventoryPause.Closed(world, player.LootOpener);
             player.OpenLoot = player.OpeningLoot = CharacterId.None;
@@ -418,15 +431,19 @@ public static class ContainerAccess
     }
 }
 
+/// <summary>
+/// The machine instance, actor and opening authority of one loot order. Machine transfers keep their own authorization checks.
+/// </summary>
+internal sealed record MachineContainerSession(ulong Id, CharacterId Actor, Production.Machine Machine, OpenContainerOrder? Request,
+    ulong ActorMembership, int Owner);
+
 internal sealed record ContainerSession(ulong Id, PlayerId? Player, CharacterId Actor, Locks.Fixture Fixture,
         int Owner, CharacterControl? Control, ulong ActorMembership, ulong OwnerMembership)
 {
     public bool Valid(World world)
     {
         var current = GroundBags.Find(world, Fixture.Id);
-        bool sameFixture = current is not null && (ReferenceEquals(current, Fixture)
-            || GroundBags.IsKey(Fixture.Id) && ReferenceEquals(current.Contents, Fixture.Contents));
-        if (!sameFixture || current!.Owner != Owner || current.Contents is null
+        if (current is null || current.Owner != Owner || Fixture.Contents is not { } grid || !GroundBags.SameContainer(Fixture, current, grid)
             || current.Lock is { EffectivelyLocked: true }) return false;
         if (Player is not { } issuer) return true;
         if (!world.Characters.TryResolveNext(Actor, out int slot) || world.Characters.Cold(slot) is not

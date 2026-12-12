@@ -12,10 +12,15 @@ internal sealed class TradeSession
 }
 
 /// <summary>
-/// Exact paid coins per unit, retained through stack splits. Sell is the direction that undoes the trade.
+/// Exact paid coins for the first <see cref="Units"/> units in a stack. Sell is the direction that undoes the trade.
 /// </summary>
 internal sealed record TradeReceipt(TradeSession Session, bool Sell, long[] Coins)
 {
+    /// <summary>
+    /// The number of units covered by the receipt.
+    /// </summary>
+    public int Units => Coins.Length;
+
     /// <summary>
     /// The coins paid for the first <paramref name="units"/> units.
     /// </summary>
@@ -23,17 +28,26 @@ internal sealed record TradeReceipt(TradeSession Session, bool Sell, long[] Coin
     /// <summary>
     /// The receipt of the first <paramref name="units"/> units (a split's).
     /// </summary>
-    public TradeReceipt Take(int units) => this with { Coins = Coins.Take(units).ToArray() };
+    public TradeReceipt? Take(int units) => units <= 0 ? null : units >= Units ? this : this with { Coins = Coins[..units] };
     /// <summary>
     /// The receipt without the first <paramref name="units"/> units.
     /// </summary>
-    public TradeReceipt Skip(int units) => this with { Coins = Coins.Skip(units).ToArray() };
+    public TradeReceipt? Skip(int units) => units <= 0 ? this : units >= Units ? null : this with { Coins = Coins[units..] };
     /// <summary>
-    /// Units of the same trade and direction share a stack: their coins join.
+    /// Whether the receipts can share a stack. Separate active windows keep their own receipts in shared stock.
     /// </summary>
-    public bool Joins(TradeReceipt other) => ReferenceEquals(Session, other.Session) && Sell == other.Sell;
+    public static bool Compatible(TradeReceipt? kept, TradeReceipt? coming) => kept is null || coming is null
+        || ReferenceEquals(kept.Session, coming.Session) && kept.Sell == coming.Sell;
+
     /// <summary>
-    /// The receipt with <paramref name="other"/>'s coins after its own.
+    /// Combines compatible receipts with the kept stack's coins first.
     /// </summary>
-    public TradeReceipt Append(TradeReceipt other) => this with { Coins = [.. Coins, .. other.Coins] };
+    public static TradeReceipt? Join(TradeReceipt? kept, TradeReceipt? coming)
+    {
+        if (kept is null) return coming;
+        if (coming is null) return kept;
+        if (!Compatible(kept, coming)) throw new InvalidOperationException("Incompatible trade receipts.");
+
+        return kept with { Coins = [.. kept.Coins, .. coming.Coins] };
+    }
 }

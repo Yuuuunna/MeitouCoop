@@ -7,6 +7,7 @@ using Meitou.Simulation.Carrying;
 using Meitou.Simulation.Combat;
 using Meitou.Simulation.Locks;
 using Meitou.Simulation.Player;
+using Meitou.Simulation.Trading;
 using Meitou.Simulation;
 
 namespace Meitou.Game.Ui;
@@ -183,8 +184,8 @@ sealed class ContextMenuWindow(PlayerInterface player)
     internal static bool IsGameVerb(string caption) => OrderOf(caption) is not null;
 
     /// <summary>
-    /// The menu for <paramref name="verbs"/>, as the original fills it: an animals-only selection keeps only its orders, the rest sorted by order
-    /// number. Then <paramref name="offered"/>, the rows of the code mods' job offers (<see cref="Building.BuildMode.OfferedJobs"/>): an offer
+    /// The menu for <paramref name="verbs"/>, as the original fills it: an animals-only selection keeps its orders and player barter, the rest
+    /// sorted by order number. Then <paramref name="offered"/>, the rows of the code mods' job offers (<see cref="Building.BuildMode.OfferedJobs"/>): an offer
     /// names who it is for, so its row stays for an animals-only selection too. Null when no row is left.
     /// </summary>
     internal ContextMenu? Menu(string title, Vector2 at, List<(string Caption, Action Give)> verbs,
@@ -193,7 +194,7 @@ sealed class ContextMenuWindow(PlayerInterface player)
         var selected = player.Selected();
         IEnumerable<(string Caption, Action Give)> kept = verbs;
         if (selected.Count > 0 && selected.All(TradeWindows.IsAnimal))
-            kept = kept.Where(v => OrderOf(v.Caption) is { } o && AnimalVerbOrders.Contains(o));
+            kept = kept.Where(v => v.Caption == PlayerBarter.MenuCaption || OrderOf(v.Caption) is { } o && AnimalVerbOrders.Contains(o));
 
         var list = kept.Select((v, i) => (v, i)).OrderBy(x => OrderOf(x.v.Caption) ?? int.MaxValue).ThenBy(x => x.i).Select(x => x.v).ToList();
         if (offered is not null) list.AddRange(offered);
@@ -302,12 +303,10 @@ sealed class ContextMenuWindow(PlayerInterface player)
 
         if (carriers.Length > 0) verbs.Add(PutDownVerb(carriers));
 
-        // The medic verbs, unless it is dead or a hostile one standing (the original: the lead's enemy test, vtable +0x3e8).
         if (!target.IsPlayer && !down && !target.Asleep && target.CarriedBy.IsNone && target.Prison is null
-            && target.Controller is { } controller)
+            && target.Controller is { } controller && controller != player.Session.LocalPlayer)
         {
-            int paymentFaction = player.Session.ActiveFaction;
-            verbs.Add(("Trade with player", () => player.Say(new Meitou.Simulation.Trading.OpenPlayerTrade(selection[0], controller, id, paymentFaction) { Tick = player.Session.CommandTick })));
+            AddPlayerTradeVerb(verbs, target, controller);
             if (player.PartyPanel.CanInvite(controller))
                 verbs.Add((Loc.Tr("Invite to party"), () => player.Say(new PartyCommand(PartyAction.Invite, controller) { Tick = player.Session.CommandTick })));
         }
@@ -363,6 +362,23 @@ sealed class ContextMenuWindow(PlayerInterface player)
         List<(string, Action)> rows = [.. verbs.Select(v => KitVerb(v.Item1, player.SquadWindows.JobOrOrder(v.Item1, id, v.Item2)))];
         rows.AddRange(player.ModMenuVerbs(target));
         return rows;
+    }
+
+    /// <summary>
+    /// Invites the target's controller through an eligible selected role within barter range.
+    /// </summary>
+    void AddPlayerTradeVerb(List<(string, Action)> verbs, CharacterSnapshot target, PlayerId controller)
+    {
+        if (!PlayerBarter.Eligible(target) || player.Session.CurrentSnapshot.PlayerTrade is not null || player.Session.ActiveFaction < 0) return;
+
+        var actor = NearestSelected(target.Position, player.Selected().Where(c =>
+            PlayerBarter.Eligible(c) && player.Session.CanControlCharacter(c) && !player.Independent(c.Id)
+            && PlayerTradeService.InRange(c.Position, target.Position)));
+        if (actor is null) return;
+
+        int paymentFaction = player.Session.ActiveFaction;
+        verbs.Add((PlayerBarter.MenuCaption, () => player.Say(new OpenPlayerTrade(actor.Id, controller, target.Id, paymentFaction)
+            { Tick = player.Session.CommandTick })));
     }
 
     /// <summary>

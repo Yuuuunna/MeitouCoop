@@ -271,11 +271,11 @@ split, charge conservation, failed/successful swaps, stack limits, container-cyc
 equipment slots and prosthetic-body consistency on successful/refused moves.
 The default single-player trade, held-item and golden scenarios remain covered by existing tests.
 
-Container open/approach state is per player. Sessions bind the opener's grant, membership revisions,
-fixture instance and owner; lock, consciousness, capture/carry state, range and floor are checked again.
-Closing a fixture container names the displayed session, so an old close cannot dismiss a reopened window.
-An open order resolves the owner from the displayed container or work site; opening a machine inventory
-uses the same approach order but does not create a fixture-container session.
+Container open/approach state is per player. Fixture, ground bag and machine orders bind the opener's
+authority and the target instance. The first publication after arrival includes the authorized grid and
+revision. A shared deposit window gets the revision with its stock hidden. Closing an ordered window
+names the displayed session, so an old close cannot dismiss a reopened window. Machine transfers use
+their own access and storage revisions.
 Members need `ManageAssets` for their faction's containers; delegated access to another member faction
 does not count as theft. Foreign containers retain gameplay theft rules; unowned containers need no
 faction permission. `PublishContainer(PlayerId)` returns only that player's authorized open view.
@@ -290,8 +290,17 @@ Native container/machine controls echo the displayed revisions/session; characte
 item/machine replacement, membership and control revocation, locked/missing sessions, removed fixtures,
 floor-separated approaches, delegated access without theft, requested put counts, slot-count changes and
 charge conservation when right-clicking part of a used stack.
-Held-item drag UI remains unmigrated. The network gateway deduplicates migrated commands and connection
-teardown closes only the current player's transient windows; held-item custody still needs its own integration.
+
+**Verified** by `QuickMoveBurstTests`, `ContainerAuthorityTests`, `TradeTests` and `ContainerNetworkBench`.
+Automatic placement can recheck a displayed stack across up to 64 recent revisions of the same inventory.
+The source cell, intrinsic stack reference and tags must still match. Earlier one-unit moves by the same player
+can account for a lower quantity. Replacements, foreign decrements and a rebuilt shop window invalidate the click.
+A recipe-slot burst also requires an uninterrupted chain of the same actor's machine and inventory changes.
+Legacy index-only operations retain exact revision checks.
+
+The gateway deduplicates requests and retains the inventory outcome and committed units with each receipt.
+`Evaluated` describes dispatch. The client plays transfer sounds on `Moved`, reports refusals and reconciles
+the cursor against the authority's serial and revision. See [held custody](#additional-player-scoped-interactions).
 
 `WorldStates` publishes immutable unique-state and diplomatic snapshots. Global facts need no online
 players. Player-dependent conditions require one faction to satisfy all conditions. Unique deaths and
@@ -775,15 +784,16 @@ authorization still need integration.
 
 ## Additional player-scoped interactions
 
-**Observed** (source review; no new tests): held custody is per player, with actor/control grants, held serial,
+**Verified** by `ContainerAuthorityTests`, `CarryTests` and `PlayerSessionUiTests`. Held custody is per player, with actor/control grants, held serial,
 source/destination inventory revisions and shop/loot/container/site sessions. Regranting control cannot revive
 old custody. Refused payment never transfers goods; cancellation returns custody without refunding an
 uncommitted payment. Missing/replaced sources recover items onto the ground. Disconnect/replacement closes
 personal interactions; checkpoint capture returns every player's held items before saving. New drag commands advance
-from the published or pending held serial, independently of the client's clock. A same-character drop may use the
-narrow pre-lift revision only while the live inventory still matches the recorded post-lift revision. Swapped items
-retain their own captured source authorization. Internal trade uses the verified opener and target of the loot
-session; the UI closes that window when its opener leaves the selection.
+from the published or pending held serial, independently of the client's clock. An immediate drop back into the same
+inventory, machine or mod grid can name its pre-lift revision only while the source instance, opening and recorded
+post-lift revision match. Swapped items retain their own captured source authorization. On looting a body, the
+controlled partner may change while reach and theft still belong to the opening looter. Internal character trade
+closes when its opener leaves the selection.
 
 Loot inventories publish only while the recipient's original actor grant/session remains valid. Medical,
 carrying and facility work rechecks authority during execution; borrowed kits require the explicit party supply grant above.
@@ -795,7 +805,9 @@ carried bodies; it does not revoke ownership.
 Player barter keeps items with their owners until both confirm one offer revision. Offer changes invalidate
 confirmation; control/membership changes, distance, disconnect or inventory changes prevent settlement.
 Both inventories/accounts are preflighted before transfer. The native panel supports item/money offers,
-confirmation and cancellation. These contracts have not received multiplayer runtime validation.
+confirmation and cancellation. The recipient can choose another nearby controlled character before accepting.
+**Verified** by `PlayerTradeTests` and `SecureServerTests.PlayerTradeFromContextMenuExchangesTaggedGoodsThroughPackAnimals`
+with remote sessions, including pack-only capacity, tagged goods, stale confirmation and disconnect.
 
 Surgery/recruit editing requires a single-use server dialogue session, current control/membership and validated
 appearance controls. Client payment assertions grant nothing. Remote creation uses the durable creation service.

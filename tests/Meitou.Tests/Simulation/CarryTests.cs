@@ -354,6 +354,134 @@ public class CarryTests
         world.RunTick();
     }
 
+    /// <summary>
+    /// Selected characters can deposit and withdraw through a downed target's open window by drag or right click, using the opener's theft rules.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemoteCorpseUsesTheOriginalOpenerAfterSelectingAnotherRole(bool rightClick)
+    {
+        using var rig = new Rig();
+        var world = rig.World;
+        var player = world.Players.Register(new PlayerId(2));
+        var opener = rig.Add(1000, 2000);
+        var selected = rig.Add(2400, 2000, squad: 2, faction: 1);
+        var body = rig.Add(1010, 2000, player: false, squad: 3, faction: 1);
+        rig.Body(body).Butcher();
+        world.Players.SetMembership(player.Id, 0, FactionPermission.All);
+        world.Players.SetMembership(player.Id, 1, FactionPermission.All);
+        world.Players.AssignInitial(player.Id, opener);
+        world.Players.AssignInitial(player.Id, selected);
+
+        void Send(SimCommand command)
+        {
+            world.Commands.Enqueue(player.Id, command with { Tick = world.Tick });
+            world.ApplyPausedInterfaceCommands();
+        }
+
+        Send(new OpenLootOrder([opener], body) { Tick = 0 });
+        Send(new SelectCommand([selected]) { Tick = 0 });
+        Assert.Equal(body, player.State.OpenLoot);
+        Assert.Equal(opener, player.State.LootOpener);
+        var own = rig.Cold(selected).Inventory!;
+        var other = rig.Cold(body).Inventory!;
+        var item = Item("ore", 1, 1);
+        other.Items.Add(item);
+        var token = new InventoryItemToken(0, item.Record, item.Section, item.X, item.Y, item.Quantity, item.Quality);
+        long session = player.State.LootSessionId;
+        if (rightClick)
+        {
+            Send(new TakeLootItem(token)
+            { Tick = 0,
+                Receiver = selected, Count = 1, Actor = selected, Target = body, SessionId = session,
+                InventoryRevision = world.InventoryRevision(other), DestinationRevision = world.InventoryRevision(own)
+            });
+        }
+        else
+        {
+            Send(new LiftItem(selected, ItemOwner.Of(body), token, 1)
+            { Tick = 0, Serial = 1, InventoryRevision = world.InventoryRevision(other), SessionId = (ulong)session });
+            Assert.Equal(selected, player.State.Held?.Actor);
+            Send(new PlaceHeld(ItemOwner.Of(selected), "main", 0, 0)
+            { Tick = 0, HolderActor = selected, Serial = 2, ExpectedHeldSerial = 1, DestinationRevision = world.InventoryRevision(own), SessionId = (ulong)session });
+        }
+
+        Assert.Empty(other.Items);
+        var received = Assert.Single(own.Items);
+        Assert.Equal(1, received.StolenFrom);
+        token = new(0, received.Record, received.Section, received.X, received.Y, received.Quantity, received.Quality);
+        if (rightClick)
+        {
+            Send(new PutLootItem(selected, token)
+            { Tick = 0,
+                Count = 1, Actor = selected, Target = body, SessionId = session,
+                InventoryRevision = world.InventoryRevision(own), DestinationRevision = world.InventoryRevision(other)
+            });
+        }
+        else
+        {
+            Send(new LiftItem(selected, ItemOwner.Of(selected), token, 1)
+            { Tick = 0, Serial = 3, ExpectedHeldSerial = 2, InventoryRevision = world.InventoryRevision(own) });
+            Send(new PlaceHeld(ItemOwner.Of(body), "main", 0, 0)
+            { Tick = 0, HolderActor = selected, Serial = 4, ExpectedHeldSerial = 3, DestinationRevision = world.InventoryRevision(other), SessionId = (ulong)session });
+        }
+
+        Assert.Empty(own.Items);
+        Assert.Equal(item.Record, Assert.Single(other.Items).Record);
+        Assert.Null(player.State.Held);
+    }
+
+    /// <summary>
+    /// The opener's loot session cannot be reused by an uncontrolled partner or after the opener moves out of range.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemoteCorpsePartnerNeedsCurrentControlAndTheOriginalOpenWindow(bool lostReach)
+    {
+        using var rig = new Rig();
+        var world = rig.World;
+        var player = world.Players.Register(new PlayerId(2));
+        var rival = world.Players.Register(new PlayerId(3));
+        var opener = rig.Add(1000, 2000);
+        var selected = rig.Add(1010, 2000, squad: 2);
+        var body = rig.Add(1010, 2000, player: false, squad: 3, faction: 1);
+        rig.Body(body).Butcher();
+        world.Players.SetMembership(player.Id, 0, FactionPermission.All);
+        world.Players.SetMembership(rival.Id, 0, FactionPermission.None);
+        world.Players.AssignInitial(player.Id, opener);
+        world.Players.AssignInitial(lostReach ? player.Id : rival.Id, selected);
+        world.Commands.Enqueue(player.Id, new OpenLootOrder([opener], body) { Tick = world.Tick });
+        world.ApplyPausedInterfaceCommands();
+        Assert.Equal(body, player.State.OpenLoot);
+
+        if (lostReach)
+        {
+            world.Characters.BeginTick();
+            world.Characters.Next[opener.Slot].Position.X += 1_000;
+            world.Characters.EndTick();
+        }
+        var item = Item("ore", 1, 1);
+        var own = rig.Cold(selected).Inventory!;
+        var other = rig.Cold(body).Inventory!;
+        other.Items.Add(item);
+        var token = new InventoryItemToken(0, item.Record, item.Section, item.X, item.Y, item.Quantity, item.Quality);
+        long session = player.State.LootSessionId;
+        world.Commands.Enqueue(player.Id, new LiftItem(selected, ItemOwner.Of(body), token, 1)
+        { Tick = world.Tick, Serial = 1, InventoryRevision = world.InventoryRevision(other), SessionId = (ulong)session });
+        world.Commands.Enqueue(player.Id, new TakeLootItem(token)
+        {
+            Tick = world.Tick, Receiver = selected, Count = 1, Actor = selected, Target = body, SessionId = session,
+            InventoryRevision = world.InventoryRevision(other), DestinationRevision = world.InventoryRevision(own)
+        });
+        world.ApplyPausedInterfaceCommands();
+
+        Assert.Same(item, Assert.Single(other.Items));
+        Assert.Empty(own.Items);
+        Assert.Null(player.State.Held);
+    }
+
     // ------------------------------------------------------------------ determinism
 
     /// <summary>

@@ -15,8 +15,8 @@ sealed class ItemUses
     internal SimulationExtensions? Extensions { get; set; }
 
     /// <summary>
-    /// Runs the handler of the clicked item's record; true when it used the click, false when the click goes on as a quick move. Units the handler
-    /// took out of the inventory are reported to observers (<see cref="ItemUseKind.ModUse"/>).
+    /// Runs the handler of the clicked item's record against its displayed inventory revision. Returns true when the handler used the click or the
+    /// revision changed. Units it took out of the inventory are reported to observers (<see cref="ItemUseKind.ModUse"/>).
     /// </summary>
     internal bool Use(World world, QuickMoveItem quick)
     {
@@ -24,29 +24,32 @@ sealed class ItemUses
         if (!extensions.ItemUses.TryGetValue(quick.Item.Record, out var handler)) return false;
 
         var table = world.Characters;
-        if (!table.TryResolveNext(quick.Character, out int s) || table.Cold(s) is not { IsPlayer: true, Inventory: { } root } || !world.InventoryMatches(quick, root)) return false;
+        if (!table.TryResolveNext(quick.Character, out int s) || table.Cold(s) is not { IsPlayer: true, Inventory: { } root }) return false;
+        if (!world.InventoryMatches(quick, root))
+        {
+            quick.Report(ItemOutcome.Changed);
+            return true;
+        }
 
         var item = root.All().ElementAtOrDefault(quick.Item.Index);
-        if (!Eligible(root, item, quick.Item)) return false;
+        if (!QuickMoves.Clickable(root, item, quick.Item, out _) || item.LockedOn) return false;
 
-        int before = item!.Quantity;
+        int before = item.Quantity;
         bool used = handler(new ItemUse(world, quick.Character, item, root));
-        if (!world.ItemUseObservers.Active) return used;
-
-        int gone = root.All().Contains(item) ? before - item.Quantity : before;
+        int gone = 0;
+        if (used || world.ItemUseObservers.Active)
+            gone = root.All().Contains(item) ? before - item.Quantity : before;
         if (gone > 0) ItemUseObservers.Report(world, ItemUseKind.ModUse, item.Record, quick.Character, null, gone, true);
 
-        return used;
-    }
+        if (used)
+        {
+            quick.Report(ItemOutcome.Moved, Math.Max(0, gone));
+            return true;
+        }
 
-    /// <summary>
-    /// Whether the click may reach the mod: the item a quick move could act on (<see cref="QuickMoves.Clickable"/>, which also checks the tag the
-    /// window showed) and not locked on. Otherwise the click goes on as a quick move, which refuses it on the same checks.
-    /// </summary>
-    static bool Eligible(Inventory root, ItemInstance? item, InventoryItemToken token)
-    {
-        if (!QuickMoves.Clickable(root, item, token, out _)) return false;
+        if (world.InventoryMatches(quick, root)) return false;
 
-        return !item!.LockedOn;
+        quick.Report(ItemOutcome.Changed);
+        return true;
     }
 }

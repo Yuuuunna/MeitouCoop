@@ -59,14 +59,15 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
     }
 
     /// <summary>
-    /// Starts the loot order's walk or opens the inventory in reach. Only fixture containers issue a container session.
+    /// Starts a fixture or machine inventory session as its loot order begins.
     /// </summary>
     static void StartInventoryApproach(World world, int slot, in TaskRequest request, OrderEntry? entry)
     {
         if (request.Site is not { } site) return;
-        var fixture = world.Fixtures.Find(site);
-        if (fixture is not { Contents: not null } && !ContainerAccess.IsMachine(world, site)) return;
-        if (fixture?.Contents is null) fixture = null;
+        var fixture = GroundBags.Find(world, site);
+        var machine = fixture is null ? world.Machines.Find(site) : null;
+        var machineSite = machine is null ? null : world.SystemOf<Production.ProductionSystem>()?.MachineSite(world, site);
+        if (fixture is null && machineSite is null) return;
 
         var walker = world.Characters.Cold(slot)!;
         var id = world.Characters.IdOf(slot);
@@ -86,8 +87,10 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
         if (player is null) return;
 
         var member = command?.Issuer is { } issuer ? world.Players.Find(issuer) : null;
-        player.SharedWindow = fixture is null && command is OpenContainerOrder { AccessRevision: > 0 } shared ? shared : null;
-        player.ContainerAccess = fixture is null ? null : new(ContainerAccess.NextSession(), command?.Issuer, id, fixture, fixture.Owner,
+        ulong session = ContainerAccess.NextSession();
+        player.MachineWindow = machine is null ? null : new(session, id, machine, command as OpenContainerOrder,
+            member?.MembershipRevision(walker.Faction) ?? 0, machineSite!.Owner);
+        player.ContainerAccess = fixture is null ? null : new(session, command?.Issuer, id, fixture, fixture.Owner,
             command?.Issuer is null ? null : world.Players.ControlOf(id),
             member?.MembershipRevision(walker.Faction) ?? 0, member?.MembershipRevision(fixture.Owner) ?? 0);
         walker.PickingLock = null;

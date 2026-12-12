@@ -17,7 +17,14 @@ public enum AuthorityStatus
 /// <summary>
 /// Evaluated means every input handler ran; individual gameplay rules may still reject the action.
 /// </summary>
-public sealed record AuthorityReceipt(ulong Request, AuthorityStatus Status, ulong Operation, ulong Revision, long Tick);
+public sealed record AuthorityReceipt(ulong Request, AuthorityStatus Status, ulong Operation, ulong Revision, long Tick)
+{
+    /// <summary>
+    /// Gameplay outcome for an inventory operation, independent of transport admission.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ItemResult? Item { get; init; }
+}
 
 /// <summary>
 /// Grants and target faction observed in the client's authorized baseline, not inferred at submission.
@@ -577,6 +584,7 @@ public sealed class AuthorityGateway : IDisposable
                     try
                     {
                         var status = Validate(request);
+                        var operation = ItemOperation.For(request.Command);
                         if (status == AuthorityStatus.Evaluated)
                         {
                             _world.MovementTrace?.Begin(request.Connection, request.Number, request.Command, request.Context);
@@ -584,6 +592,7 @@ public sealed class AuthorityGateway : IDisposable
                             {
                                 _world.ApplyAuthorityCommand(request.Command with
                                 {
+                                    Operation = operation,
                                     Tick = _world.Tick,
                                     Issuer = request.Connection.Player,
                                     ManualInput = true,
@@ -595,7 +604,7 @@ public sealed class AuthorityGateway : IDisposable
                             finally { _world.MovementTrace?.End(); }
                         }
                         Observe();
-                        Complete(request, status, _operation);
+                        Complete(request, status, _operation, operation?.ResultFor(status));
                     }
                     catch
                     {
@@ -676,7 +685,7 @@ public sealed class AuthorityGateway : IDisposable
     }
     void Observe() => (_observedTick, _observedRevision) = (_world.Tick, _world.StateRevision);
     Task<AuthorityReceipt> Rejected(ulong number, AuthorityStatus status) => Task.FromResult(new AuthorityReceipt(number, status, 0, _observedRevision, _observedTick));
-    void Complete(Pending request, AuthorityStatus status, ulong sequence)
+    void Complete(Pending request, AuthorityStatus status, ulong sequence, ItemResult? item = null)
     {
         if (_world.MovementTrace is { } trace)
         {
@@ -685,7 +694,7 @@ public sealed class AuthorityGateway : IDisposable
             if (status != AuthorityStatus.Evaluated) trace.Emit(key with { Stage = LatencyStage.Terminal, Outcome = LatencyOutcome.Rejected, Value = (long)status });
         }
         var ledger = _players[request.Connection.Player];
-        request.Entry.Completion.TrySetResult(new AuthorityReceipt(request.Number, status, sequence, _observedRevision, _observedTick));
+        request.Entry.Completion.TrySetResult(new AuthorityReceipt(request.Number, status, sequence, _observedRevision, _observedTick) { Item = item });
         ledger.Completed.Enqueue(request.Number);
         while (ledger.Completed.Count > MaxReceipts) ledger.Receipts.Remove(ledger.Completed.Dequeue());
     }

@@ -40,7 +40,8 @@ internal static class InventoryTransfer
             if (other.LockedOn || other.Death) return;
             if (merge)
             {
-                if (command.Count > (long)destination.Grid.LimitOf(item) - other.Quantity) return;
+                if (command.Count > (long)destination.Grid.LimitOf(item) - other.Quantity
+                    || !TradeReceipt.Compatible(other.Buyback, item.Buyback)) return;
             }
             else
             {
@@ -61,13 +62,7 @@ internal static class InventoryTransfer
         var unit = whole ? item : HeldItems.Part(item, command.Count);
         if (whole) { sourceGrid.Items.Remove(item); Detach(source, item); }
         if (from != into) unit.Death = false;
-        if (merge)
-        {
-            var kept = other!.Buyback;
-            var coming = unit.Buyback;
-            InventoryCommands.Merge(other, unit, command.Count);
-            if (kept is not null && coming is not null && kept.Joins(coming)) other.Buyback = kept.Append(coming.Take(command.Count));
-        }
+        if (merge) InventoryCommands.Merge(other!, unit, command.Count);
         else
         {
             if (other is not null && back is { } returning)

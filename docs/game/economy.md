@@ -69,6 +69,9 @@ money-item branches are scoped in the expressions/field tables and undecoded que
   Meitou's squad shops hold one 18 x 18 stock (`Shop`). The 2026-10-17 reference screenshot's trader (Ronin Construction Trader) shows about 28 columns.
 - **Stock stacks** (**Observed**, `ShopTraderInventory::vfunc_1` = `FUN_140955f50`, the stock section's constructor): stack bonus minimum 1, mult 50, so a stock cell holds
   50 x the item's `stackable` (Building Material, `stackable` 1: 50). Meitou: `Shop.StockStackMult` on both shop kinds.
+- **Packed containers** (**Verified**, Kenshi 1.0.68 disassembly): the drag (`FUN_140715560`) and right-click move (`FUN_140713d20`) use refusal code `0x11`
+  for a nonempty container when the receiving inventory's owner is type `0x2e` (`CONTAINER`). The zh_CN `main.po` ties the refusal to the empty-container message.
+  Coop's packed-backpack sale and purchase rule is described in [simulation](../simulation.md#trade).
 
 ### Trading range
 

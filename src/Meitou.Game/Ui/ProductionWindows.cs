@@ -36,6 +36,26 @@ sealed class ProductionWindows(PlayerInterface player)
     internal string? ShownMachine, ClosedMachine;
 
     /// <summary>
+    /// The identity of one authoritative opening, including local openings of the same site.
+    /// </summary>
+    internal readonly record struct ContainerWindow(string Site, ulong SessionId);
+
+    /// <summary>
+    /// The opening displayed by the shown screen.
+    /// </summary>
+    ContainerWindow? _shownWindow;
+
+    /// <summary>
+    /// The screen opened for the shown machine, independent of any replacement machine in the snapshot.
+    /// </summary>
+    string? _shownScreen;
+
+    /// <summary>
+    /// Whether the shown order target is a physical container rather than a production machine.
+    /// </summary>
+    bool _shownContainer;
+
+    /// <summary>
     /// The selected building's own window while the shown window is an order's target (<see cref="OwnSuffix"/> screens; null: none), and one whose
     /// window the player closed (not reopened until the selection changes).
     /// </summary>
@@ -72,7 +92,7 @@ sealed class ProductionWindows(PlayerInterface player)
     internal static readonly string[] MachineScreens = ["building", "bench", "storage", "building-own", "bench-own", "storage-own"];
 
     /// <summary>
-    /// Whether the shown building window is currently placed beside its looter's inventory.
+    /// Whether the last placed machine window was beside its looter's inventory.
     /// </summary>
     bool _machineLinked;
 
@@ -91,6 +111,15 @@ sealed class ProductionWindows(PlayerInterface player)
     /// </summary>
     internal MachineSnapshot? Machine(string? site) =>
         site is null ? null : player.Session.CurrentSnapshot.Machines.FirstOrDefault(m => m.Site == site);
+
+    /// <summary>
+    /// Finds the current order's window and its projection in the same snapshot.
+    /// </summary>
+    internal static ContainerWindow? OpenedWindow(WorldSnapshot snapshot, out MachineSnapshot? machine)
+    {
+        machine = snapshot.OpenContainer is { } site ? snapshot.Machines.FirstOrDefault(m => m.Site == site) : null;
+        return machine is { ContainerSessionId: not 0 } ? new(machine.Site, machine.ContainerSessionId) : null;
+    }
 
     /// <summary>
     /// The window a machine opens: the building window (inputs, an output or no storage), the storage window (a plain storage), else the bench
@@ -135,9 +164,9 @@ sealed class ProductionWindows(PlayerInterface player)
 
         // A rock's natural site is no registry building: its machine, once mined, is enough.
         var selected = SiteMachine(MachineSiteOf(focus));
-        if (selected is { Inputs.Count: 0, Output: null, HasStorage: false, Craft: null }) selected = null;
+        if (selected is { IsContainer: true } or { Inputs.Count: 0, Output: null, HasStorage: false, Craft: null }) selected = null;
 
-        if (player.FixReplaceTargetWindow) ReplaceTargetBySelection(selected);
+        DismissShownMachine(selected);
         SyncShownMachine(selected);
         SyncOwnMachine(selected);
     }
@@ -147,13 +176,10 @@ sealed class ProductionWindows(PlayerInterface player)
     /// target and the looter's inventory with it, so the selection's window then opens alone (<see cref="SyncShownMachine"/>) rather than as the
     /// selected building's own window beside them (<see cref="SyncOwnMachine"/>).
     /// </summary>
-    void ReplaceTargetBySelection(MachineSnapshot? selected)
+    bool ReplacedBySelection(MachineSnapshot? selected, ContainerWindow? opening)
     {
-        if (selected is null || selected.Site == ShownMachine || selected.Site == _targetSelection) return;
-        if (!ShownIsTarget() || Machine(ShownMachine) is not { } shown) return;
-
-        player.FaithfulScreens.Close(MachineScreen(shown));
-        ShownMachineClosed(shown);
+        return player.FixReplaceTargetWindow && opening is not null && _shownWindow == opening
+            && selected is not null && selected.Site != ShownMachine && selected.Site != _targetSelection;
     }
 
     /// <summary>
@@ -193,46 +219,29 @@ sealed class ProductionWindows(PlayerInterface player)
     /// </summary>
     void SyncShownMachine(MachineSnapshot? selected)
     {
-        // An open container takes the window; a storage opened by order is the inventory's target, not the selection's window, so a selection
-        // change leaves it open (FUN_140729c80 closes only the selected building's own window, Verified).
-        var m = player.Session.CurrentSnapshot.Machines.FirstOrDefault(c => c.IsContainer) ?? OrderedStorage() ?? selected;
-        if (ClosedMachine is not null && ClosedMachine != m?.Site) ClosedMachine = null;
+        var opening = OpenedWindow(player.Session.CurrentSnapshot, out var ordered);
+        if (ReplacedBySelection(selected, opening)) CloseShownMachine();
+        if (opening is { } exact && (player.Build.ContainerClosing(exact) || ordered is { IsContainer: false }
+                && player.Build.StorageWithInventory != exact)) opening = null;
+        if (ClosedMachine != selected?.Site) ClosedMachine = null;
 
-        if (ShownMachine is not null && (m is null || m.Site != ShownMachine)) HideShownMachine();
+        // FUN_140729c80 closes only the selected building's own window when the selection changes.
+        var wanted = opening is not null ? ordered : selected;
+        if (opening is null && wanted?.Site == ClosedMachine) wanted = null;
+        if (ShownMachine is not null && (wanted?.Site != ShownMachine || _shownWindow != opening)) HideShownMachine();
+        if (wanted is null) return;
 
-        if (ShownMachine is not null && Machine(ShownMachine) is { } shown && !player.FaithfulScreens.IsOpen(MachineScreen(shown)))
+        if (ShownMachine == wanted.Site)
         {
-            ShownMachineClosed(shown);
+            if (opening is not null && !_machineLinked && player.FaithfulScreens.IsOpen("inventory"))
+                PositionMachine(MachineScreen(wanted), wanted.Site, linked: true);
             return;
         }
 
-        if (m is null || ClosedMachine == m.Site) return;
-
-        bool alone = !m.IsContainer && player.Build.StorageWithInventory != m.Site;
-        bool linked = !alone && player.FaithfulScreens.IsOpen("inventory");
-        if (ShownMachine == m.Site)
-        {
-            // The looter's window closing closes the container or storage opened with it (FUN_1406e53d0, Verified); a storage of the player's
-            // still selected goes back to its own window, as its selection shows it again (Observed, docs/game/ui-screens.md).
-            if (_machineLinked && !linked && (m.IsContainer || m.Site != selected?.Site))
-            {
-                player.FaithfulScreens.Close(MachineScreen(m));
-                ShownMachineClosed(m);
-            }
-            else if (_machineLinked != linked)
-            {
-                // The looter's window closed, a storage still selected keeps its window as its own: the order's window is gone, and its stand ends.
-                if (!linked) CloseOpenedMachine(m.Site);
-                PositionMachine(MachineScreen(m), m.Site, linked);
-            }
-
-            return;
-        }
-
-        if (alone && OwnMachine == m.Site)
-            PromoteOwnMachine(m);
+        if (opening is null && OwnMachine == wanted.Site)
+            PromoteOwnMachine(wanted);
         else
-            OpenMachine(m, alone);
+            OpenMachine(wanted, opening);
     }
 
     /// <summary>
@@ -247,22 +256,12 @@ sealed class ProductionWindows(PlayerInterface player)
         player.InterfaceSounds.SoundScreens.Remove(from);
 
         (ShownMachine, _shownName, _targetSelection) = (m.Site, player.BuildingSelection.Selected?.Name, m.Site);
+        _shownScreen = to;
         (_placedMachine, _machineLinked, _standaloneMachineOffset) = (m.Site, false, null);
         player.FaithfulScreens.Open(to);
         player.FaithfulScreens.SetOffset(to, offset);
         player.InterfaceSounds.SoundScreens.Add(to);
     }
-
-    /// <summary>
-    /// The player's storage shown beside the looter's inventory after a storage order, whatever is selected now; null for none.
-    /// </summary>
-    MachineSnapshot? OrderedStorage() =>
-        _machineLinked && ShownMachine is not null && player.Build.StorageWithInventory == ShownMachine ? Machine(ShownMachine) : null;
-
-    /// <summary>
-    /// Whether the shown window is an order's target (an open container, or a window linked beside the looter's inventory).
-    /// </summary>
-    bool ShownIsTarget() => Machine(ShownMachine) is { } m && (m.IsContainer || _machineLinked);
 
     /// <summary>
     /// The selected building's own window beside an order's target (<c>DAT_1421337b0</c> keeps it apart from the target, <b>Verified</b>:
@@ -281,7 +280,7 @@ sealed class ProductionWindows(PlayerInterface player)
         // The target gone, the selected building's own window waits to become the shown one (PromoteOwnMachine).
         if (ShownMachine is null && OwnMachine is not null && OwnMachine == selected?.Site) return;
 
-        bool wanted = ShownIsTarget() && selected is not null && selected.Site != ShownMachine && selected.Site != _targetSelection
+        bool wanted = _shownWindow is not null && selected is not null && selected.Site != ShownMachine && selected.Site != _targetSelection
             && selected.Site != _ownClosed;
         var want = wanted ? selected : null;
         if (OwnMachine is not null && OwnMachine != want?.Site) CloseOwnMachine();
@@ -320,68 +319,76 @@ sealed class ProductionWindows(PlayerInterface player)
     /// </summary>
     void HideShownMachine()
     {
-        // A linked window that is not the player's storage opened by order is a container.
-        bool container = _machineLinked && player.Build.StorageWithInventory != ShownMachine;
-        player.FaithfulScreens.Close("building");
-        player.FaithfulScreens.Close("bench");
-        player.FaithfulScreens.Close("storage");
-        if (container) player.InventoryWindows.CloseInventory();
-        CloseOpenedMachine(ShownMachine);
-
+        if (_shownScreen is { } screen) player.FaithfulScreens.Close(screen);
+        if (_shownContainer && _machineLinked) player.InventoryWindows.CloseInventory();
         ShownMachine = null;
-        player.Build.StorageWithInventory = null;
+        _shownScreen = null;
+        _shownWindow = null;
+        _shownContainer = false;
     }
 
     /// <summary>
-    /// A machine's window opened by the loot order (26) goes: the world closes it too (<see cref="CloseContainer"/>), which ends its opener's stand,
-    /// as the original's task ends once its window is closed (docs/game/carry-loot.md "Loot order window"; <see cref="BuildMode.CloseInWorld"/>).
-    /// Nothing for a machine the world has not opened.
+    /// Observes caption, inventory key and Escape closes. A selected machine can retain its standalone window after the inventory closes.
     /// </summary>
-    void CloseOpenedMachine(string? site)
+    void DismissShownMachine(MachineSnapshot? selected)
     {
-        if (site is null || player.Session.CurrentSnapshot.OpenContainer != site || Machine(site) is not { IsContainer: false }) return;
+        if (_shownScreen is not { } screen) return;
+        if (!player.FaithfulScreens.IsOpen(screen))
+        {
+            CloseShownMachine();
+            return;
+        }
 
-        player.Build.CloseInWorld(site);
+        if (!_machineLinked || player.FaithfulScreens.IsOpen("inventory")) return;
+        if (_shownContainer || selected?.Site != ShownMachine || _shownWindow is not { } opening)
+        {
+            CloseShownMachine();
+            return;
+        }
+
+        player.Build.CloseInWorld(opening);
+        _shownWindow = null;
+        PositionMachine(screen, opening.Site, linked: false);
     }
 
     /// <summary>
     /// The shown window was closed: a container closes in the world, and a window linked beside the looter's inventory closes the inventory too
     /// (<c>FUN_1406e53d0</c>, <b>Verified</b>: closing the target window closes the main one). It stays closed until the selection changes.
     /// </summary>
-    void ShownMachineClosed(MachineSnapshot shown)
+    void CloseShownMachine()
     {
-        if (shown.IsContainer) player.Say(new CloseContainer { Tick = player.Session.CommandTick, SessionId = shown.ContainerSessionId });
-        else CloseOpenedMachine(shown.Site);
-        if (_machineLinked) player.InventoryWindows.CloseInventory();
-
+        if (_shownWindow is { } opening) player.Build.CloseInWorld(opening);
         ClosedMachine = ShownMachine;
-        ShownMachine = null;
-        player.Build.StorageWithInventory = null;
+        if (!_shownContainer && _machineLinked) player.InventoryWindows.CloseInventory();
+        HideShownMachine();
     }
 
     /// <summary>
     /// Shows machine <paramref name="m"/>'s window: alone, or with the character's inventory beside it, laid out as an order opens the pair.
     /// </summary>
-    void OpenMachine(MachineSnapshot m, bool alone)
+    void OpenMachine(MachineSnapshot m, ContainerWindow? opening)
     {
         ShownMachine = m.Site;
+        _shownWindow = opening;
+        _shownContainer = m.IsContainer;
         _shownName = player.BuildingSelection.Selected?.Name;
         _targetSelection = MachineSiteOf(player.BuildingSelection.BuildingFocus());
         string screen = MachineScreen(m);
+        _shownScreen = screen;
         player.ScrollBars.InventoryScroll.Remove(screen);
 
         // The character's inventory opens with an order-driven container window (the original's order 26 opens the looter's own window and the
         // target's together) and with a machine's; selecting a selected machine, storage, bench or mined rock shows its window alone (the original's
         // windows of a selected ore storage and electrical workbench have no inventory beside them). The order first closes every other
         // inventory window (FUN_1407918a0 calls the close-all FUN_1406e5740, Verified): the pinned ones here.
-        if (!alone && player.Selected().Count > 0)
+        if (opening is not null && player.Selected().Count > 0)
         {
             player.InventoryWindows.ClosePinnedInventories();
             if (!player.FaithfulScreens.IsOpen("inventory")) player.FaithfulScreens.Open("inventory");
         }
 
         player.FaithfulScreens.Open(screen);
-        PositionMachine(screen, m.Site, !alone && player.FaithfulScreens.IsOpen("inventory"), opening: true);
+        PositionMachine(screen, m.Site, opening is not null && player.FaithfulScreens.IsOpen("inventory"), opening: true);
     }
 
     /// <summary>
@@ -411,10 +418,7 @@ sealed class ProductionWindows(PlayerInterface player)
     /// </summary>
     internal string? LinkedScreen()
     {
-        if (!_machineLinked || Machine(ShownMachine) is not { } m) return null;
-
-        string screen = MachineScreen(m);
-        return player.FaithfulScreens.IsOpen(screen) ? screen : null;
+        return _machineLinked && _shownScreen is { } screen && player.FaithfulScreens.IsOpen(screen) ? screen : null;
     }
 
     /// <summary>

@@ -166,7 +166,7 @@ public static class InventoryCommands
     /// <summary>
     /// Whether <see cref="TryWearBag"/> would wear <paramref name="item"/> (a dry run, nothing changes).
     /// </summary>
-    static bool CanWearBag(Inventory root, ItemInstance item, CharacterCold? wearer)
+    internal static bool CanWearBag(Inventory root, ItemInstance item, CharacterCold? wearer)
             => item.AttachSlot == (int)AttachSlot.Backpack && item.Quantity == 1 && root.Backpack is null && WearableBy(item, wearer, "backpack_attach");
 
     /// <summary>
@@ -554,7 +554,7 @@ public static class InventoryCommands
         var grids = new List<(Inventory Grid, string Section, ItemInstance[] Items)>();
         foreach (var (grid, section) in sections)
             if (grid is not null) grids.Add((grid, section, [.. grid.Items]));
-        var saved = grids.SelectMany(g => g.Items).Select(i => (Item: i, i.X, i.Y, i.Quantity, i.Charges)).ToArray();
+        var saved = grids.SelectMany(g => g.Items).Select(i => (Item: i, i.X, i.Y, i.Quantity, i.Charges, i.Buyback)).ToArray();
         void Restore()
         {
             foreach (var g in grids)
@@ -563,7 +563,10 @@ public static class InventoryCommands
                 g.Grid.Items.AddRange(g.Items);
             }
             foreach (var old in saved)
+            {
                 (old.Item.X, old.Item.Y, old.Item.Quantity, old.Item.Charges) = (old.X, old.Y, old.Quantity, old.Charges);
+                old.Item.Buyback = old.Buyback;
+            }
         }
         Func<ItemInstance, long>[] orders = [i => Math.Max(i.Width, i.Height), i => i.Width * (long)i.Height, i => i.Width];
         foreach (var order in orders)
@@ -601,9 +604,8 @@ public static class InventoryCommands
     /// equal, <b>Verified</b> with the Kenshi harness), of a type that stacks; Meitou also keeps death, unique and differently mod-tagged items
     /// apart, as <see cref="Inventory.Add"/> does.
     /// </summary>
-    public static bool Stackable(ItemInstance a, ItemInstance b) => !NeverStacks(a.Type) && a.Record == b.Record && a.MaterialId == b.MaterialId
-            && a.CompanyId == b.CompanyId
-        && a.Tags == b.Tags && a.Mark == b.Mark && a.Death == b.Death && a.Unique == b.Unique && a.Contents is null && b.Contents is null;
+    public static bool Stackable(ItemInstance a, ItemInstance b) => !NeverStacks(a.Type)
+        && a.Contents is null && b.Contents is null && Inventory.SameStack(a, b);
 
     /// <summary>
     /// The original's stack join (<c>FUN_14075e220</c>, <b>Verified</b> by decompile): <paramref name="from"/>'s units and charges go into
@@ -613,22 +615,26 @@ public static class InventoryCommands
     /// </summary>
     public static void Join(ItemInstance into, ItemInstance from, int limit)
     {
+        int original = into.Quantity;
         int units = into.Quantity + from.Quantity;
         float part = into.Charges;
 
         // An item of a single charge has no partly used unit (as JoinPart).
         if (into.MaxCharges > 1)
         {
-            float pooled = into.Charges + from.Charges;
-            bool oneUnit = pooled <= into.MaxCharges;
+            (part, bool oneUnit) = PoolParts(into.MaxCharges, into.Charges, from.Charges);
             if (oneUnit) units--;
-            part = oneUnit ? pooled : pooled - into.MaxCharges;
         }
 
         int kept = Math.Min(units, limit);
         bool cut = units > kept;
+        var sourceReceipt = from.Buyback;
+        int moved = Math.Max(0, kept - original);
+        var receipt = TradeReceipt.Join(into.Buyback, sourceReceipt?.Take(moved));
         into.Quantity = kept;
+        into.Buyback = receipt?.Take(kept);
         from.Quantity = units - kept;
+        from.Buyback = sourceReceipt?.Skip(moved)?.Take(from.Quantity);
         if (into.MaxCharges <= 1) return;
 
         into.Charges = cut ? into.MaxCharges : part;
@@ -636,15 +642,22 @@ public static class InventoryCommands
     }
 
     /// <summary>
-    /// Moves <paramref name="units"/> of <paramref name="from"/> onto the stack <paramref name="into"/>. Partial charges combine: a stack is full
-    /// units and one partly used one (its <see cref="ItemInstance.Charges"/>), so when the last of <paramref name="from"/> moves, its part joins
-    /// <paramref name="into"/>'s; two parts that fit in one unit make one.
+    /// Moves <paramref name="units"/> and their receipt from <paramref name="from"/> onto <paramref name="into"/>. The last unit brings its
+    /// remaining charges; two partial units that fit in one unit make one.
     /// </summary>
-    public static void Merge(ItemInstance into, ItemInstance from, int units)
+    public static void Merge(ItemInstance into, ItemInstance from, int units) => Merge(into, from, units, from.Buyback?.Take(units));
+
+    /// <summary>
+    /// Merges units with the given receipt when the trade issued a new one for the transferred units.
+    /// </summary>
+    internal static void Merge(ItemInstance into, ItemInstance from, int units, TradeReceipt? receipt)
     {
         if (units <= 0) return;
+
+        var combined = TradeReceipt.Join(into.Buyback, receipt);
         bool last = units >= from.Quantity;
         into.Quantity += units;
+        into.Buyback = combined;
         from.Quantity -= units;
         if (last) JoinPart(into, from.Charges);
     }
@@ -658,9 +671,24 @@ public static class InventoryCommands
     {
         if (into.MaxCharges <= 1) return;
 
-        float combined = into.Charges + charges;
-        if (combined <= into.MaxCharges) into.Quantity--;
-        into.Charges = combined <= into.MaxCharges ? combined : combined - into.MaxCharges;
+        var (combined, oneUnit) = PoolParts(into.MaxCharges, into.Charges, charges);
+        if (oneUnit)
+        {
+            var receipt = into.Buyback;
+            into.Quantity--;
+            into.Buyback = receipt?.Take(into.Quantity);
+        }
+        into.Charges = combined;
+    }
+
+    /// <summary>
+    /// Combines the two partial units. When one is full, its partner keeps its exact remaining charges.
+    /// </summary>
+    static (float Charges, bool OneUnit) PoolParts(float max, float a, float b)
+    {
+        float smaller = Math.Min(a, b);
+        float missing = max - Math.Max(a, b);
+        return smaller <= missing ? (a + b, true) : (smaller - missing, false);
     }
 
     /// <summary>

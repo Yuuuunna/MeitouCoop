@@ -2443,12 +2443,26 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     void PutInContainer(World world, Locks.Fixture container, CharacterCold cold, PutInMachine put)
     {
         var root = cold.Inventory!;
-        var item = root.All().ElementAtOrDefault(put.Item.Index);
-        var token = put.Item;
-        if (item is null || item.Record != token.Record || item.Section != token.Section || item.X != token.X || item.Y != token.Y || item.Quantity != token.Quantity || item.Quality != token.Quality || !token.MarksOf(item))
-            return;
+        if (!ResolveDeposit(world, put, root, container.Contents, put.StorageRevision, out var item)) return;
+        if (item.LockedOn || !InventoryCommands.IsMovableSection(item.Section) || item.Section == "backpack_attach") return;
+        if (GroundBags.IsKey(container.Id) && !InventoryCommands.FitsInBag(item)) return;
+        int moved = PutInContainer(world, container, cold, root, item, put.Count, put.X, put.Y);
+        put.Report(moved > 0 ? ItemOutcome.Moved : ItemOutcome.Full, moved);
+    }
 
-        PutInContainer(world, container, cold, root, item, put.Count, put.X, put.Y);
+    /// <summary>
+    /// Explicit cells must still describe the displayed layout. Automatic placement resolves the item against live capacity.
+    /// </summary>
+    static bool ResolveDeposit(World world, PutInMachine put, Inventory root, Inventory? storage, ulong revision, out ItemInstance item)
+    {
+        item = null!;
+        if (put.X >= 0 && storage is not null && (!world.InventoryMatches(put, root)
+            || (put.Issuer is not null || revision != 0) && world.InventoryRevision(storage) != revision))
+        {
+            put.Report(ItemOutcome.Changed);
+            return false;
+        }
+        return world.ResolveClick(put, root, put.InventoryRevision, put.Item, storage, revision, out _, out item);
     }
 
     /// <summary>
@@ -2460,7 +2474,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         if (owner is null || item.LockedOn || !InventoryCommands.IsMovableSection(item.Section)
             || item.Contents is not null && item.Section == "backpack_attach") return 0;
 
-        string section = GroundBags.IsKey(container.Id) ? "backpack_content" : "main";
+        string section = GroundBags.GridSection(container.Id);
         if (section == "backpack_content" && !InventoryCommands.FitsInBag(item)) return 0;
         bool worn = InventoryCommands.IsEquipmentSection(item.Section);
         int before = item.Quantity;
@@ -2495,9 +2509,32 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     void TakeFromContainer(World world, Locks.Fixture container, CharacterCold cold, TakeFromMachine take)
     {
         var storage = container.Contents!;
-        if (take.Index < 0 || take.Index >= storage.Items.Count) return;
-        var item = storage.Items[take.Index];
-        TakeFromContainer(world, container, cold, take.Character, item, take.Count, BagFirst(world, cold, take), take.Issuer);
+        if (!ResolveWithdrawal(world, take, storage, take.StorageRevision, cold.Inventory!, out int index)) return;
+
+        var item = storage.Items[index];
+        if (ContainerSections.Find(world, container.Id, item.Section) is not null) return;
+        var result = TakeFromContainer(world, container, cold, take.Character, item, take.Count, BagFirst(world, cold, take), take.Issuer);
+        var failure = result.Error == "caught_stealing" ? ItemOutcome.Denied : ItemOutcome.Full;
+        take.Report(result.Units > 0 ? ItemOutcome.Moved : failure, result.Units);
+    }
+
+    /// <summary>
+    /// An indexed take is strict. A stamped take follows the same stack if earlier clicks only shifted its list index.
+    /// </summary>
+    static bool ResolveWithdrawal(World world, TakeFromMachine take, Inventory storage, ulong revision, Inventory root, out int index)
+    {
+        index = take.Index;
+        if (take.Item is not { } token)
+        {
+            bool exact = take.Issuer is null && revision == 0 || world.InventoryRevision(storage) == revision;
+            if (exact && world.InventoryMatches(take, root) && (uint)index < storage.Items.Count) return true;
+            take.Report(ItemOutcome.Changed);
+            return false;
+        }
+        if (token.Index != index || token.Section != "main") return false;
+        if (!world.ResolveClick(take, storage, revision, token, root, take.InventoryRevision, out var current, out _, site: true)) return false;
+        index = current.Index;
+        return true;
     }
 
     /// <summary>
@@ -2513,6 +2550,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             item.Mark = Crime.CrimeSystem.GoodsMark(world, Crime.StealSource.Of(container));
 
         int wanted = InventoryCommands.ClickCount(item, count);
+        wanted = wanted == 0 ? item.Quantity : Math.Min(wanted, item.Quantity);
         bool room = InventoryCommands.HasRoomFor(cold.Inventory!, item, bagFirst, cold);
         if (Caught(world, container, actor, room, authorized))
         {
@@ -2583,33 +2621,120 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     void Put(World world, PutInMachine put)
     {
-        if (put.Count < 0 || put.Slot < -1 || !world.MayOrder(put, put.Character))
-            return;
-        if ((put.ContainerSessionId != 0 || world.Machines.Find(put.Site) is null)
-            && ContainerAccess.ContainerFor(world, put.Site, put.Character, out var holder, put, put.ContainerSessionId)is { } container)
+        if (put.Count < 0 || put.Slot < -1 || !world.MayOrder(put, put.Character)) return;
+        if (put.ContainerSessionId != 0 || world.Machines.Find(put.Site) is null)
         {
-            if (holder is not null && put.Slot == -1 && ContainerRevisionsMatch(world, put, holder, container))
+            var container = ContainerAccess.ContainerFor(world, put.Site, put.Character, out var holder, put, put.ContainerSessionId);
+            if (container is not null && holder is not null && put.Slot == -1)
+            {
                 PutInContainer(world, container, holder, put);
-            return;
+                return;
+            }
+            if (container is not null || put.ContainerSessionId != 0)
+            {
+                put.Report(ItemOutcome.Denied);
+                return;
+            }
         }
 
-        if (Site(world, put.Site)is not { Complete: true } site || !MayTransferMachine(world, put, site) || Ensure(world, site)is not { } m || !Near(world, put.Character, site, fromSite: false, out var cold, put.Issuer) || !world.InventoryMatches(put, cold.Inventory!))
+        if (Site(world, put.Site) is not { Complete: true } site || !MayTransferMachine(world, put, site)
+            || Ensure(world, site) is not { Closed: false } m || !Near(world, put.Character, site, fromSite: false, out var cold, put.Issuer))
+        {
+            put.Report(ItemOutcome.Denied);
             return;
+        }
+        if (!MachineGrid(world, put, m, put.Slot, cold.Inventory!, out var storage, out ulong revision)) return;
+
         var root = cold.Inventory!;
-        var item = root.All().ElementAtOrDefault(put.Item.Index);
-        var token = put.Item;
-        if (item is null || item.Record != token.Record || item.Section != token.Section || item.X != token.X || item.Y != token.Y || item.Quantity != token.Quantity || item.Quality != token.Quality || !token.MarksOf(item) || item.LockedOn || !InventoryCommands.IsMovableSection(item.Section))
-            return;
-        var owner = root.Items.Contains(item) ? root : root.Backpack?.Contents;
+        if (!ResolveDeposit(world, put, root, storage, revision, out var item)) return;
+        if (item.LockedOn || !InventoryCommands.IsMovableSection(item.Section)) return;
+        var owner = Player.HeldItems.HolderOf(root, item);
         if (owner is null) return;
 
         // A worn item re-dresses the character, so a weapon put away leaves its hand (#761).
         bool worn = InventoryCommands.IsEquipmentSection(item.Section);
+        int before = item.Quantity;
         bool moved = put.Slot >= 0 ? PutInInput(m, owner, item, put) : PutInStorage(world, m, owner, item, put);
         if (!moved) return;
 
         world.Machines.Touch();
         if (worn) Assembly?.RefreshEquipment(cold);
+        if (put.Slot >= 0) RememberSlot(world, put, m, root);
+        put.Report(ItemOutcome.Moved, owner.Items.Contains(item) ? before - item.Quantity : before);
+    }
+
+    /// <summary>
+    /// Consecutive one-unit inputs from the same display can consume their own change to a recipe slot.
+    /// Exact before and after revisions exclude intervening work, another user, or a different character.
+    /// </summary>
+    sealed record SlotChange(CharacterControl Grant, int Slot, bool Take, ulong MachineBefore, ulong InventoryBefore,
+        ulong MachineAfter, ulong InventoryAfter);
+
+    /// <summary>
+    /// One latest successful recipe operation per live machine. Stock grids use their individual stack identities.
+    /// </summary>
+    readonly ConditionalWeakTable<Machine, SlotChange> _slotChanges = new();
+
+    /// <summary>
+    /// Finished crafts and strays are ordered lists. They always require a fresh display when a stack disappears.
+    /// </summary>
+    static int? RepeatableSlot(StorageTransferCommand command, Machine machine) => command switch
+    {
+        TakeFromMachine { Count: 1, Slot: -2, Item: not null } when machine.Craft is null => -2,
+        TakeFromMachine { Count: 1, Slot: var slot, Item: not null } when (uint)slot < machine.Inputs.Length
+            && machine.Inputs[slot].Strays.Count == 0 => slot,
+        PutInMachine { Count: 1, Slot: >= 0, X: < 0, Item.ReferenceStamp: > 0 } put => put.Slot,
+        _ => null
+    };
+
+    /// <summary>
+    /// Track only successful moves of a remote, granted actor, including the inventory that received or supplied the unit.
+    /// </summary>
+    void RememberSlot(World world, StorageTransferCommand command, Machine machine, Inventory inventory)
+    {
+        if (command.Issuer is null || command.ControlGrants is not [var grant] || RepeatableSlot(command, machine) is not { } slot) return;
+        _slotChanges.AddOrUpdate(machine, new(grant, slot, command is TakeFromMachine, command.StorageRevision, command.InventoryRevision,
+            world.MachineRevision(machine), world.InventoryRevision(inventory)));
+    }
+
+    /// <summary>
+    /// The original click and both current revisions must describe a single uninterrupted sequence.
+    /// </summary>
+    bool OwnSlotChange(World world, StorageTransferCommand command, Machine machine, Inventory inventory, ulong live) =>
+        command.ControlGrants is [var grant] && _slotChanges.TryGetValue(machine, out var last)
+        && last.Grant == grant && last.Take == (command is TakeFromMachine) && last.Slot == RepeatableSlot(command, machine)
+        && last.MachineBefore == command.StorageRevision && last.InventoryBefore == command.InventoryRevision
+        && last.MachineAfter == live && last.InventoryAfter == world.InventoryRevision(inventory);
+
+    /// <summary>
+    /// A stale explicit placement cannot be rebound. Stamped storage clicks validate the corresponding grid and stack.
+    /// </summary>
+    bool MachineGrid(World world, StorageTransferCommand command, Machine machine, int slot, Inventory inventory,
+        out Inventory? grid, out ulong revision)
+    {
+        grid = slot == -1 ? machine.Storage : null;
+        revision = 0;
+        if (slot == -1 && grid is null) return false;
+        if (command.Issuer is null && command.StorageRevision == 0) return world.InventoryMatches(command, inventory);
+
+        bool automatic = command is TakeFromMachine { Item.ReferenceStamp: > 0 } or PutInMachine { X: < 0, Item.ReferenceStamp: > 0 };
+        ulong live = world.MachineRevision(machine);
+        if (grid is null)
+        {
+            if (live == command.StorageRevision && world.InventoryMatches(command, inventory)) return true;
+            if (command.Issuer is not null && OwnSlotChange(world, command, machine, inventory, live)) return true;
+            command.Report(ItemOutcome.Changed);
+            return false;
+        }
+        if (live != command.StorageRevision && (!automatic || command.Issuer is null))
+        {
+            command.Report(ItemOutcome.Changed);
+            return false;
+        }
+        revision = world.StorageRevision(machine, command.StorageRevision);
+        if (revision != 0) return true;
+        command.Report(ItemOutcome.Changed);
+        return false;
     }
 
     /// <summary>
@@ -2621,7 +2746,11 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         if (put.AccessRevision != 0 && item.Mark != StolenMark.None) return false;
         int room = input.Recipe.Capacity - input.Count;
         int n = Math.Min(room, put.Count > 0 ? Math.Min(put.Count, item.Quantity) : item.Quantity);
-        if (n <= 0) return false;
+        if (n <= 0)
+        {
+            put.Report(ItemOutcome.Full);
+            return false;
+        }
 
         input.Count += n;
         item.Quantity -= n;
@@ -2643,7 +2772,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         }
 
         var mark = world.Parties.Assets.Allows(put, put.Site, SiteRight.Deposit) ? item.Mark : Player.HeldItemTheft.StoreMark(world, put.Site, item);
-        return PutInGrid(owner, item, storage, put.Count, put.X, put.Y, mark);
+        if (PutInGrid(owner, item, storage, put.Count, put.X, put.Y, mark)) return true;
+        put.Report(ItemOutcome.Full);
+        return false;
     }
 
     /// <summary>
@@ -2651,35 +2782,56 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     void Take(World world, TakeFromMachine take)
     {
-        if (take.Count < 0 || !world.MayOrder(take, take.Character))
-            return;
-        if ((take.ContainerSessionId != 0 || world.Machines.Find(take.Site) is null)
-            && ContainerAccess.ContainerFor(world, take.Site, take.Character, out var holder, take, take.ContainerSessionId)is { } container)
+        if (take.Count < 0 || !world.MayOrder(take, take.Character)) return;
+        if (take.ContainerSessionId != 0 || world.Machines.Find(take.Site) is null)
         {
-            if (holder is not null && take.Slot == -1 && ContainerRevisionsMatch(world, take, holder, container))
-                TakeFromContainer(world, container, holder, take);
+            var container = ContainerAccess.ContainerFor(world, take.Site, take.Character, out var holder, take, take.ContainerSessionId);
+            if (container is not null && holder is not null && take.Slot == -1) TakeFromContainer(world, container, holder, take);
+            else take.Report(ItemOutcome.Denied);
             return;
         }
 
-        if (Site(world, take.Site)is not { Complete: true } site || !MayTransferMachine(world, take, site) || world.Machines.Find(take.Site)is not { } m || !Near(world, take.Character, site, fromSite: true, out var cold, take.Issuer) || !world.InventoryMatches(take, cold.Inventory!))
+        if (Site(world, take.Site) is not { Complete: true } site || !MayTransferMachine(world, take, site)
+            || world.Machines.Find(take.Site) is not { Closed: false } m || !Near(world, take.Character, site, fromSite: true, out var cold, take.Issuer))
+        {
+            take.Report(ItemOutcome.Denied);
             return;
+        }
+
+        if (!MachineGrid(world, take, m, take.Slot, cold.Inventory!, out var storage, out ulong revision)) return;
+        if (storage is not null)
+        {
+            if (!ResolveWithdrawal(world, take, storage, revision, cold.Inventory!, out int index)) return;
+            take = take with { Index = index };
+        }
+        TakeGoods(world, m, site, cold, take);
+    }
+
+    /// <summary>
+    /// Resolve theft and capacity for the same stack that passed the version checks.
+    /// </summary>
+    void TakeGoods(World world, Machine m, BuildSite site, CharacterCold cold, TakeFromMachine take)
+    {
         var goods = world.Parties.Assets.Allows(take, take.Site, SiteRight.Withdraw) ? null : TownGoods(world, take.Site);
         int owner = goods?.Owner ?? site.Owner;
-        var (record, wanted) = world.GoodsTakenObservers.Active && owner >= 0 ? Wanted(m, take) : ("", 0);
-        if (CaughtTaking(world, goods, take.Character, cold, with => RoomFor(world, m, cold, take, with), out var mark, take.Issuer))
+        var (record, wanted) = Wanted(m, take);
+        if (wanted <= 0 || take.Slot != -1 && take.Item is { } token && token.Record != record)
         {
-            if (wanted > 0)
-                Crime.GoodsTakenObservers.Report(world, take.Character, owner, CharacterId.None, take.Site, record, wanted, true);
+            take.Report(ItemOutcome.Changed);
+            return;
+        }
+        bool room = true;
+        if (CaughtTaking(world, goods, take.Character, cold, with => room = RoomFor(world, m, cold, take, with), out var mark, take.Issuer))
+        {
+            if (owner >= 0) Crime.GoodsTakenObservers.Report(world, take.Character, owner, CharacterId.None, take.Site, record, wanted, true);
+            take.Report(room ? ItemOutcome.Denied : ItemOutcome.Full);
             return;
         }
 
-        int before = wanted > 0 ? Units(cold.Inventory!, record) : 0;
-        TakeOut(world, m, cold, take, mark);
-        if (wanted > 0)
-        {
-            int moved = Units(cold.Inventory!, record) - before;
-            Crime.GoodsTakenObservers.Report(world, take.Character, owner, CharacterId.None, take.Site, record, moved, caught: false);
-        }
+        int moved = TakeOut(world, m, cold, take, mark);
+        if (moved > 0 && take.Slot != -1) RememberSlot(world, take, m, cold.Inventory!);
+        if (owner >= 0) Crime.GoodsTakenObservers.Report(world, take.Character, owner, CharacterId.None, take.Site, record, moved, caught: false);
+        take.Report(moved > 0 ? ItemOutcome.Moved : ItemOutcome.Full, moved);
     }
 
     /// <summary>
@@ -2692,9 +2844,11 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
 
         if (take.Slot == -1)
         {
-            return m.Storage is { } storage && take.Index >= 0 && take.Index < storage.Items.Count
-                ? (storage.Items[take.Index].Record, InventoryCommands.ClickCount(storage.Items[take.Index], take.Count))
-                : ("", 0);
+            if (m.Storage is not { } storage || (uint)take.Index >= storage.Items.Count) return ("", 0);
+
+            var item = storage.Items[take.Index];
+            int count = InventoryCommands.ClickCount(item, take.Count);
+            return (item.Record, count == 0 ? item.Quantity : Math.Min(count, item.Quantity));
         }
 
         if (take.Slot == -2 && m.Craft is { } craft)
@@ -2719,40 +2873,28 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         input.Strays is [var first, ..] ? (first.Item, first.Count) : (input.Item, input.Count);
 
     /// <summary>
-    /// The units of <paramref name="record"/> an inventory holds, bags included.
-    /// </summary>
-    static int Units(Inventory inventory, string record) => inventory.All().Where(i => i.Record == record).Sum(i => i.Quantity);
-
-    /// <summary>
     /// The take itself, once it is not caught: a stored item, a crafted one, or units of the output or an input.
     /// </summary>
-    void TakeOut(World world, Machine m, CharacterCold cold, TakeFromMachine take, StolenMark mark)
+    int TakeOut(World world, Machine m, CharacterCold cold, TakeFromMachine take, StolenMark mark)
     {
         var root = cold.Inventory!;
-        if (take.Slot == -1)
-        {
-            TakeStored(world, m, cold, take, mark);
-            return;
-        }
-
+        if (take.Slot == -1) return TakeStored(world, m, cold, take, mark);
         if (take.Slot == -2 && m.Craft is { } craft)
-        {
-            TakeCrafted(world, m, craft, root, take.Index, take.Count, mark, BagFirst(world, cold, take));
-            return;
-        }
+            return TakeCrafted(world, m, craft, root, take.Index, take.Count, mark, BagFirst(world, cold, take));
 
         (string Item, int Count) held = take.Slot == -2
             ? (m.Output?.Recipe.Item ?? "", m.Output?.Count ?? 0)
             : take.Slot >= 0 && take.Slot < m.Inputs.Length ? InputHeld(m.Inputs[take.Slot]) : ("", 0);
         if (take.Count > 0) held.Count = Math.Min(held.Count, take.Count);
-        if (held.Count <= 0 || _items.Create(held.Item, held.Count) is not { } made) return;
+        if (held.Count <= 0 || _items.Create(held.Item, held.Count) is not { } made) return 0;
         made.Mark = mark;
         int moved = Placed(root, made, BagFirst(world, cold, take));
-        if (moved <= 0) return;
+        if (moved <= 0) return 0;
         if (take.Slot == -2) m.Output!.Count -= moved;
         else if (m.Inputs[take.Slot].Strays.Count > 0) m.Inputs[take.Slot].TakeStray(held.Item, moved);
         else m.Inputs[take.Slot].Count -= moved;
         world.Machines.Touch();
+        return moved;
     }
 
     /// <summary>
@@ -2793,9 +2935,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// Takes an item out of a machine's storage grid into the character's inventory (what does not fit stays in the storage); the units taken get
     /// <paramref name="mark"/> when it is a theft (<see cref="CaughtTaking"/>).
     /// </summary>
-    void TakeStored(World world, Machine m, CharacterCold cold, TakeFromMachine take, StolenMark mark)
+    int TakeStored(World world, Machine m, CharacterCold cold, TakeFromMachine take, StolenMark mark)
     {
-        if (m.Storage is not { } storage || m.Closed || take.Index < 0 || take.Index >= storage.Items.Count) return;
+        if (m.Storage is not { } storage || m.Closed || take.Index < 0 || take.Index >= storage.Items.Count) return 0;
 
         var item = storage.Items[take.Index];
         var kept = item.Mark;
@@ -2806,6 +2948,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         if (storage.Items.Contains(item)) item.Mark = kept;   // what stayed keeps its mark
         if (moved > 0) world.Machines.Touch();
         if (worn) Assembly?.RefreshEquipment(cold);
+        return moved;
     }
 
     #endregion

@@ -85,17 +85,22 @@ public class TradeUiTests
     {
         var install = GameInstall.Locate();
         Assert.SkipWhen(install is null, "No Kenshi install configured");
-        var data = TradeTests.Data(TradeTests.Shops);
+        var keeperRecord = SyntheticTown.Rec("keeper-t", Meitou.Data.Fcs.FcsRecordType.Character, "Shopkeeper");
+        keeperRecord.Bools["is trader"] = true;
+        var data = TradeTests.Data([.. TradeTests.Shops, keeperRecord]);
         using var session = new WorldSession(Vector3.Zero, (-100, -100, 100, 100), (_, _) => 150,
                 systems: [new PlayerSystem(), new TradeSystem(data), new Meitou.Simulation.Dialogue.DialogueSystem(data)]);
         var world = session.World;
+        world.RunTicks(TickPhases.TradeCheck);
         CharacterId Spawn(string name, float x, int faction, bool player, string template)
         {
             var squad = new Squad { Id = world.Squads.NextId(), TemplateId = template, Faction = faction, Town = 0 };
             world.Squads.Add(squad);
             var id = world.Characters.Spawn(new CharacterHot { Position = new Vector3(x, 150, 0), Health = 100 },
-                new CharacterCold { Name = name, Faction = faction, IsPlayer = player, Inventory = new Inventory(), SquadId = squad.Id }, 0);
+                new CharacterCold { Name = name, RecordId = player ? "" : keeperRecord.StringId, Faction = faction,
+                    IsPlayer = player, Inventory = new Inventory(), SquadId = squad.Id, Medical = Bodies.BodyFixtures.Healthy() }, 0);
             squad.Members.Add(id);
+            squad.Leader = id;
             return id;
         }
         var hero = Spawn("hero", 0, data.PlayerFaction, true, "p");

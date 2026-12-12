@@ -641,29 +641,32 @@ public sealed partial class ProductionSystem
     /// A finished item (at most <paramref name="count"/> units, 0: all) taken from a bench's output into a character's inventory, its bag first with
     /// <paramref name="bagFirst"/> (what does not fit stays).
     /// </summary>
-    void TakeCrafted(World world, Machine m, CraftState state, Inventory root, int index, int count, StolenMark mark, bool bagFirst = false)
+    int TakeCrafted(World world, Machine m, CraftState state, Inventory root, int index, int count, StolenMark mark, bool bagFirst = false)
     {
-        if (index < 0 || index >= state.Done.Count) return;
+        if (index < 0 || index >= state.Done.Count) return 0;
         var item = state.Done[index];
         if (count > 0 && count < item.Quantity)
         {
             var unit = item.WithQuantity(count);
             if (unit.Mark == StolenMark.None) unit.Mark = mark;
-            item.Quantity -= Placed(root, unit, bagFirst);
-            world.Machines.Touch();
-            return;
+            int taken = Placed(root, unit, bagFirst);
+            item.Quantity -= taken;
+            if (taken > 0) world.Machines.Touch();
+            return taken;
         }
 
         var previous = item.Mark;
         if (previous == StolenMark.None) item.Mark = mark;
         int units = item.Quantity;
         state.Done.RemoveAt(index);
-        if (Placed(root, item, bagFirst) < units && item.Quantity > 0)
+        int moved = Placed(root, item, bagFirst);
+        if (moved < units && item.Quantity > 0)
         {
             item.Mark = previous;
             state.Done.Insert(index, item);
         }
         world.Machines.Touch();
+        return moved;
     }
 
     bool Unlocked(World world, CraftKind kind, string id, int faction) => ResearchFor(world, faction).UnlockedCrafts.Contains((kind, id));
@@ -946,7 +949,6 @@ public sealed partial class ProductionSystem
         return true;
     }
 
-    static bool ContainerRevisionsMatch(World world, StorageTransferCommand command, CharacterCold actor, Locks.Fixture container) => world.InventoryMatches(command, actor.Inventory!) && (command.Issuer is null && command.StorageRevision == 0 || command.StorageRevision != 0 && world.InventoryRevision(container.Contents!) == command.StorageRevision);
     internal int StorageOwner(World world, string site) => world.Fixtures.Find(site)?.Owner ?? Site(world, site)?.Owner ?? Meitou.Simulation.Items.ContainerSources.Find(world, site)?.Owner ?? -1;
     internal BuildSite? SaveWorkSite(World world, string key) => Site(world, key);
     public ulong WorkSiteRevision(World world, string id) => Site(world, id)is { } site ? world.BuildingRevision(site) : 0;
@@ -1101,10 +1103,8 @@ public sealed partial class ProductionSystem
 
     bool MayTransferMachine(World world, StorageTransferCommand command, BuildSite site)
     {
-        if (command.Issuer is not { } issuer)
-            return command.StorageRevision == 0 || world.Machines.Find(site.Id) is { } local && world.MachineRevision(local) == command.StorageRevision;
-        if (world.Machines.Find(site.Id) is not { } machine
-            || command.StorageRevision == 0 || world.MachineRevision(machine) != command.StorageRevision) return false;
+        if (command.Issuer is not { } issuer) return true;
+        if (command.ContainerSessionId != 0 || command.StorageRevision == 0) return false;
         if (command.AccessRevision != 0) return command switch
         {
             PutInMachine put => SharedTransfer(world, put, site, put.Character, SiteRight.Deposit),
@@ -1127,10 +1127,10 @@ public sealed partial class ProductionSystem
                 || GroundBags.Find(world, command.Site) is not { Contents: not null } container) return;
             var storage = container.Contents!;
             if (command.Issuer is not null && (player.ContainerAccess is not { } access
-                || access.Player != command.Issuer || access.Id != command.ContainerSessionId || access.Fixture != container
+                || access.Player != command.Issuer || access.Id != command.ContainerSessionId || access.Fixture.Id != command.Site
                 || !access.Valid(world) || !access.InRange(world) || command.ControlRevision == 0)) return;
             if (command.ControlRevision != 0 && world.InventoryRevision(storage) != command.ControlRevision) return;
-            string arrangedSection = GroundBags.IsKey(command.Site) ? "backpack_content" : "main";
+            string arrangedSection = GroundBags.GridSection(command.Site);
             if (InventoryCommands.ArrangeSection(world, storage, arrangedSection, ItemOwner.AtSite(command.Site), InventoryArrangeReason.Button))
             {
                 world.Fixtures.Touch(container);

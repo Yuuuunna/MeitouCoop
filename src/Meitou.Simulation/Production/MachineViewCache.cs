@@ -43,18 +43,20 @@ sealed class MachineViewCache
     /// unshown storage is reused whatever its items, by its size and emptiness alone.
     /// </summary>
     internal MachineSnapshot ViewOf(Machine m, ItemFactory items, bool shown, StorageHolders? holders = null,
-        ulong storageRevision = 0, ulong controlRevision = 0, ulong siteRevision = 0)
+        ulong storageRevision = 0, ulong controlRevision = 0, ulong siteRevision = 0, World? world = null)
     {
         _nextValues.Clear();
         _nextRefs.Clear();
         Record(m, shown, holders);
+        // An identical replacement still needs its own stack reference. Never reuse these references in local views.
+        Number(unchecked((long)(world is null ? 0 : storageRevision)));
         if (_view is { } view && _shownRevision == ShownText.Revision && Unchanged())
             return _view = Stamp(view, storageRevision, controlRevision, siteRevision);
 
         (_values, _nextValues) = (_nextValues, _values);
         (_refs, _nextRefs) = (_nextRefs, _refs);
         _shownRevision = ShownText.Revision;
-        return _view = Stamp(MachineSnapshot.Of(m, items, shown, holders), storageRevision, controlRevision, siteRevision);
+        return _view = Stamp(MachineSnapshot.Of(m, items, shown, holders, world), storageRevision, controlRevision, siteRevision);
     }
 
     /// <summary>

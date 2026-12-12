@@ -119,6 +119,10 @@ public sealed record TradeItemView(int Index, string Record, string Name, string
     /// </summary>
     public bool Buyback { get; init; }
     /// <summary>
+    /// Number of units in the stack covered by this window's buy-back receipt.
+    /// </summary>
+    public int BuybackUnits { get; init; }
+    /// <summary>
     /// A bag (a container with a contents grid): it trades whole, and may go into the backpack slot.
     /// </summary>
     public bool Container { get; init; }
@@ -215,12 +219,18 @@ public sealed record TradeItemView(int Index, string Record, string Name, string
     public bool Illegal { get; init; }
     /// <summary>The fixed-size identity of a network item tag.</summary>
     public string ModTagDigest { get; init; } = "";
+    /// <summary>
+    /// The displayed stack's identity for automatic purchases and sales within this session.
+    /// </summary>
+    public ulong ReferenceStamp { get; init; }
+
     /// <summary>The token addressing the item in its inventory.</summary>
     public InventoryItemToken Token => new(Index, Record, Section, X, Y, Quantity, Quality)
     {
         ModTag = ModTagDigest.Length == 0 ? ModTag : "",
         Tags = ModTagDigest.Length == 0 ? Tags : "",
-        ModTagDigest = ModTagDigest
+        ModTagDigest = ModTagDigest,
+        ReferenceStamp = ReferenceStamp,
     };
 }
 
@@ -431,6 +441,11 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     internal bool TradeWith(World world, CharacterId who, PlayerId? player = null, SimCommand? command = null) =>
         _interactions.TryGetValue(player ?? PlayerId.Local, out var interaction) && interaction.TradeWith(world, who, command);
 
+    /// <summary>
+    /// The live squad whose shop backs this player's stock grid.
+    /// </summary>
+    internal Squad? Merchant(World world, PlayerId player) => _interactions.GetValueOrDefault(player)?.Merchant(world);
+
     internal Inventory? OpenStock(World world, out CharacterId buyer, PlayerId? player = null)
     {
         buyer = CharacterId.None;
@@ -441,10 +456,11 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
         _interactions.GetValueOrDefault(player ?? PlayerId.Local)?.AffordHeld(world, item, units, sell) ?? 0;
     internal bool CaughtSelling(World world, ItemInstance item, PlayerId? player = null) =>
         _interactions.GetValueOrDefault(player ?? PlayerId.Local)?.CaughtSelling(world, item) ?? false;
-    internal bool TryPayHeld(World world, ItemInstance item, int units, bool sell, PlayerId player, out TradeReceipt? receipt)
+    internal bool TryPayHeld(World world, ItemInstance item, int units, bool sell, PlayerId player, out TradeReceipt? receipt,
+        TradeReceipt? kept = null)
     {
         receipt = null;
-        return _interactions.TryGetValue(player, out var interaction) && interaction.TryPayHeld(world, item, units, sell, out receipt);
+        return _interactions.TryGetValue(player, out var interaction) && interaction.TryPayHeld(world, item, units, sell, kept, out receipt);
     }
 
     /// <summary>
@@ -455,7 +471,11 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
         if (_interactions.TryGetValue(player, out var interaction)) interaction.ReportHeld(world);
     }
 
-    internal const string BagNotEmpty = "That bag isn't empty.";
+    /// <summary>
+    /// Settles a whole packed bag using the same shop trade as the quick-move command.
+    /// </summary>
+    internal ShopTradeResult TradeHeldBag(World world, PlayerId player, HeldItem held, string section, int x, int y, bool sell) =>
+        _interactions.TryGetValue(player, out var interaction) ? interaction.TradeHeldBag(world, held, section, x, y, sell) : new(0, 0, "shop_unavailable");
 
     // ------------------------------------------------------------------ shops
 
@@ -1217,9 +1237,9 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
         var boxes = BoxesOf(world, shop, out bool all);
         if (!all && shop.View.Pending) return;
         bool external = !shop.View.Pending && shop.View.ContainersChanged(boxes);
-        shop.View.Write(shop, boxes);
+        shop.View.Write(world, shop, boxes);
         if (external) shop.View.Build(world, shop, boxes, preserveReceipts: true);
-        if (!Shows(world, shop) && !StockHeld(world, shop)) shop.View.Drop(shop);
+        if (!shop.View.Pending && !Shows(world, shop) && !StockHeld(world, shop)) shop.View.Drop(shop);
     }
 
     /// <summary>

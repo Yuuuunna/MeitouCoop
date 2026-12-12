@@ -53,10 +53,10 @@ tick). **Observed** (play bench, `bench-bases-2026-10-27`, ~270-290 characters, 
 1.1-1.5 -> 0.45-0.6).
 Machine views (**engine choice**, `MachineViewCache`): each publish compares every value a machine's `MachineSnapshot` shows (numbers by bits,
 strings and data records by reference, each stored item's fields); an unchanged machine keeps its snapshot and item views, and `Machines` and
-`MachinesVersion` change only when some view or the set of machines did. Local worlds include storage items only for windows in
-`PlayerState.ShownMachines` (set by `ProductionWindows`; a change while paused publishes again); other machines show `StorageSize` and
-`StorageEmpty` without walking items. Explicit-control worlds capture complete machine views before applying each recipient's inventory grants
-and `ShowMachinesCommand` window list ([network projection](multiplayer.md)); opening a window grants no inventory access. `Machines.Worked` counts the ticks the machines work, which the smiths and
+`MachinesVersion` change only when some view or the set of machines did. Ordered windows include their authorized items when the opener arrives.
+Selected machine windows use `PlayerState.ShownMachines` (set by `ProductionWindows`; a change while paused publishes again). Other machine views
+can report `StorageSize` and `StorageEmpty` without walking items. Explicit-control worlds apply each recipient's inventory grants to all these
+views ([network projection](multiplayer.md)). `Machines.Worked` counts the ticks the machines work, which the smiths and
 research views (they also read characters) refresh on.
 Smith and craft views (**engine choice**): `SmithViewCache` keeps a bench's `CraftSmithView` while its machine, smith, name, effective level (by bits),
 penalty and queued options are unchanged, and the map while every bench's is. `CraftOptionsCache` keeps one option list per bench record and owning faction until that faction's research replaces `UnlockedCrafts`.
@@ -2397,9 +2397,11 @@ is posted. With no window named the trade follows the selection (`FollowSelectio
 so any of their windows shows sell prices and the fencing prompt and asks before a risky sale. An open trade stays open at any distance, through fights and knock-outs, as the original's, closing with every inventory window (`World.CloseInventories`: caught stealing or fencing, smuggling, a town alarm; [closing a trade](game/economy.md#trading-range)); opening needs the talk range (`DialogueSystem.InTalkRange`, the customer stops there, [opening a trade](game/economy.md#trading-range)), reached by the Trade order's walk (order 12, [order queue](#order-queue): follows the trader, dropped by another order). The context menu's Trade sends the selected standing character nearest the trader.
 Transfers and money changes must succeed together. Stealing from containers: [crimes](#crimes-and-bounties). Smuggling: the refusal and event 8 (`TradeSystem.Smuggling`) and the held item's prompt ([economy](game/economy.md#fencing-stealing-and-smuggling)); not built: a smuggler's own answer (read by no caller seen).
 
-Bags (engine choice): a bag trades whole, the same instance with its contents grid, and only empty ("That bag
-isn't empty."), since its contents would otherwise go unpriced and unchecked for theft; a bag's contents are not shown as stock. A right click puts a bought bag into a free
-backpack slot, else the main grid; a drag puts it where it is dropped, the backpack slot included, never into another bag. Other items: a right click tries `TryEquip`, then the grids.
+Bags (Coop choice): a packed backpack trades as one object. Its price covers the shell and every stack under the ordinary shop terms. Locked goods, death items,
+nested containers and physical cats refuse a packed deal. Every stack offered for sale passes the shop's fencing and smuggling checks. The sale needs a cell in actual
+shop storage. The stock window represents the exact packed object and does not offer its contents separately. Returning the same unchanged packed object in the same trade
+reverses the total paid. Moving or changing the contents removes that exact price. A right click puts a bought bag into a free backpack slot, else the main grid.
+A packed bag drag requires an empty destination cell or backpack slot. Other items: a right click tries `TryEquip`, then the grids.
 A live animal's shut main grid takes no buy, only its bag slot and worn bag do ([animals](game/animals.md#pack-animals)).
 
 Buyback (the original's: [economy](game/economy.md#buyback-during-an-open-trade)): a purchase or sale leaves a receipt on the moved units (`TradeReceipt`, the coins paid per

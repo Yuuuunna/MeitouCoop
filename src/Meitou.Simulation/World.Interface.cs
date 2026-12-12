@@ -221,7 +221,11 @@ public sealed partial class World
 
         state.OpenContainer = null;
         state.ContainerOpener = CharacterId.None;
-        if (state.OpeningContainer is null) state.ContainerAccess = null;
+        if (state.OpeningContainer is null)
+        {
+            state.ContainerAccess = null;
+            state.MachineWindow = null;
+        }
         state.OpenLoot = CharacterId.None;
         state.LootOpener = CharacterId.None;
         state.LootSessionId = checked(state.LootSessionId + 1);
@@ -378,6 +382,17 @@ public sealed partial class World
     }
 
 
+    /// <summary>
+    /// The source stack must match, even when other entries have moved. Only native automatic placement can reconsider a destination.
+    /// </summary>
+    internal bool ResolveClick(SimCommand command, Items.Inventory source, ulong sourceRevision, Items.InventoryItemToken token,
+        Items.Inventory? destination, ulong destinationRevision, out Items.InventoryItemToken current, out Items.ItemInstance item, bool site = false)
+    {
+        if (_inventoryVersions.Resolve(command, source, sourceRevision, token, destination, destinationRevision, out current, out item, site)) return true;
+        command.Report(ItemOutcome.Changed);
+        return false;
+    }
+
     internal bool InventoryMatches(Items.InventoryCommand command, Items.Inventory inventory) =>
         command.Issuer is null && command.InventoryRevision == 0 || command.InventoryRevision != 0 && InventoryRevision(inventory) == command.InventoryRevision;
 
@@ -482,6 +497,12 @@ public sealed partial class World
     public ulong MachineControlRevision(Production.Machine machine) => _machineVersions.ReadControl(machine);
 
     public ulong MachineRevision(Production.Machine machine) => _machineVersions.Read(_inventoryVersions, machine);
+
+    /// <summary>
+    /// Grid version shown by a machine window at a particular revision.
+    /// </summary>
+    internal ulong StorageRevision(Production.Machine machine, ulong revision) =>
+        _machineVersions.StorageRevision(_inventoryVersions, machine, revision);
 
     public ulong TownRevision(Construction.PlayerTown town) => _townVersions.Read(town);
 

@@ -410,11 +410,13 @@ public sealed partial class PlayerSystem(PopulationData? data = null) : ITickSys
         var sites = Items.MapItems.Reveals(data, record, player.Towns, world.Seed);
         if (sites.Count == 0)
         {
+            read.Report(ItemOutcome.Moved, 0);
             world.Post(read.Issuer ?? PlayerId.Local, "You already know all these locations, no new information can be learned.");
             return;
         }
         foreach (int site in sites) player.Know(site, TownKnowledge.Discovered | TownKnowledge.Recent);
         inventory.RemoveOne(item);
+        read.Report(ItemOutcome.Moved, 1);
         ItemUseObservers.Report(world, ItemUseKind.Map, item.Record, table.IdOf(owner), null, 1, true);
         world.Post(read.Issuer ?? PlayerId.Local, $"{sites.Count} location(s) added to the map.");
     }

@@ -8096,3 +8096,15 @@ msgstr "Сохранить доступ"
 
 msgid "Saved until revoked or either player leaves the party."
 msgstr "Сохранится до отзыва или выхода любого из двух игроков из группы."
+
+msgid "No room for that item."
+msgstr "Для этого предмета нет места."
+
+msgid "The inventory changed. Try again."
+msgstr "Содержимое инвентаря изменилось. Повторите попытку."
+
+msgid "You cannot access that inventory."
+msgstr "У вас нет доступа к этому инвентарю."
+
+msgid "Could not move that item."
+msgstr "Не удалось переместить этот предмет."

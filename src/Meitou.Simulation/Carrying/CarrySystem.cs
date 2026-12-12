@@ -1586,42 +1586,69 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     /// </summary>
     void TakeLoot(World world, TakeLootItem take)
     {
-        if (OpenLootPair(world, take.Issuer) is not var (i, t) || LootPartner(world, take.Receiver, i, t) is not { } cold
-            || !ValidTransfer(world, take, i, t, cold)) return;
-        var table = world.Characters;
-        var looter = table.Cold(i)!;
-        var victim = table.Cold(t)!;
-        var from = victim.Inventory!;
-        var token = take.Item;
-        if (from.All().ElementAtOrDefault(token.Index) is not { } item || item.Record != token.Record || item.Section != token.Section
-            || item.X != token.X || item.Y != token.Y || item.Quantity != token.Quantity
-            || !(InventoryCommands.IsMovableSection(item.Section) || InventoryCommands.IsLimbSection(item.Section)))
+        if (OpenLootPair(world, take.Issuer) is not var (i, t) || LootPartner(world, take.Receiver, i, t) is not { } cold)
+        {
+            take.Report(ItemOutcome.Denied);
             return;
+        }
+        if (!ValidTransfer(world, take, t, cold, take.Item, out var item)) return;
+
+        var from = world.Characters.Cold(t)!.Inventory!;
+        if (!(InventoryCommands.IsMovableSection(item.Section) || InventoryCommands.IsLimbSection(item.Section))
+            || HeldItems.HolderOf(from, item) is not { } owner)
+        {
+            take.Report(ItemOutcome.Refused);
+            return;
+        }
         if (item.LockedOn)
         {
             if (cold.IsPlayer) PostActor(
                 world, i, "This item is locked in place and cannot be removed. "
                     + "You can try to pick the lock, find a saw, or use brute strength.");
+            take.Report(ItemOutcome.Refused);
             return;
         }
 
+        MoveLoot(world, take, i, t, cold, owner, item);
+    }
+
+    /// <summary>
+    /// Applies theft rules and moves eligible loot, including currency and fitted prosthetics.
+    /// </summary>
+    void MoveLoot(World world, TakeLootItem take, int i, int t, CharacterCold cold, Inventory owner, ItemInstance item)
+    {
+        var table = world.Characters;
+        var looter = table.Cold(i)!;
+        var victim = table.Cold(t)!;
         bool bagFirst = take.BagFirst || cold.IsPlayer && world.TakeIntoBackpack;
         var arriving = Crime.CrimeSystem.MarksTheft(world, looter, victim) && item.Mark == StolenMark.None
             ? StolenMark.Of(victim, table.IdOf(t))
             : item.Mark;
         int units = InventoryCommands.ClickCount(item, take.Count);
-        if (RefusedTake(world, i, t, cold, item, units, LootRoom(world, cold, item, arriving, bagFirst))) return;
+        bool room = LootRoom(world, cold, item, arriving, bagFirst);
+        if (RefusedTake(world, i, t, cold, item, units, room))
+        {
+            take.Report(room ? ItemOutcome.Refused : ItemOutcome.Full);
+            return;
+        }
+
         int fitted = InventoryCommands.LimbSlotOf(item.Section);
         if (fitted >= 0 && (victim.Medical?.LimbPart(fitted) is not { Limb: LimbState.Replaced } limb || limb.ReplacementItem != item))
+        {
+            take.Report(ItemOutcome.Refused);
             return;
+        }
 
         bool worn = InventoryCommands.IsEquipmentSection(item.Section) || fitted >= 0;
         var mark = item.Mark;
-        int death = DeathUnits(from);
+        int death = DeathUnits(victim.Inventory!);
         item.Mark = arriving;
-        var owner = from.Items.Contains(item) ? from : from.Backpack?.Contents ?? from;
-
-        if (TakeLootMoney(world, i, t, owner, item, mark, death, take.Issuer)) return;
+        int quantity = item.Quantity;
+        if (TakeLootMoney(world, i, t, owner, item, mark, death, take.Issuer))
+        {
+            take.Report(ItemOutcome.Moved, quantity);
+            return;
+        }
 
         string record = item.Record;
         int moved = InventoryCommands.MoveInto(owner, item, units, cold.Inventory!, bagFirst, out bool wear, cold);
@@ -1629,6 +1656,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         if (moved == 0)
         {
             if (cold.IsPlayer) PostActor(world, i, $"{world.ShownName(cold, ShownPlace.Notice)} has no room for {item.ShownName()}.");
+            take.Report(ItemOutcome.Full);
             return;
         }
         Crime.GoodsTakenObservers.Report(world, table.IdOf(i), victim.Faction, table.IdOf(t), "", record, moved, caught: false);
@@ -1638,6 +1666,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         if (worn) Assembly?.RefreshEquipment(victim);
         if (wear) Assembly?.RefreshEquipment(cold);
         Seen(world, i, t, owner.Items.Contains(item) ? 1 : 0, take.Issuer);
+        take.Report(ItemOutcome.Moved, moved);
     }
 
     /// <summary>
@@ -1807,24 +1836,34 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     /// </summary>
     void PutLoot(World world, PutLootItem put)
     {
-        if (OpenLootPair(world, put.Issuer) is not var (i, t) || LootPartner(world, put.Character, i, t) is not { } looter
-            || !ValidTransfer(world, put, i, t, looter)) return;
+        if (OpenLootPair(world, put.Issuer) is not var (i, t) || LootPartner(world, put.Character, i, t) is not { } looter)
+        {
+            put.Report(ItemOutcome.Denied);
+            return;
+        }
+        if (!ValidTransfer(world, put, t, looter, put.Item, out var item)) return;
+
         var table = world.Characters;
         var body = table.Cold(t)!;
-        var item = looter.Inventory!.All().ElementAtOrDefault(put.Item.Index);
-        if (item is null || item.Contents is not null && item.Section == "backpack_attach") return;
+        if (item.LockedOn || !InventoryCommands.IsMovableSection(item.Section) || item.Contents is not null && item.Section == "backpack_attach"
+            || HeldItems.HolderOf(looter.Inventory!, item) is not { } owner)
+        {
+            put.Report(ItemOutcome.Refused);
+            return;
+        }
+
         bool worn = InventoryCommands.IsEquipmentSection(item.Section);
-        var token = put.Item;
-        if (item.Record != token.Record || item.Section != token.Section || item.X != token.X || item.Y != token.Y
-            || item.Quantity != token.Quantity || item.LockedOn || !InventoryCommands.IsMovableSection(item.Section))
+        int moved = InventoryCommands.MoveInto(owner, item, InventoryCommands.ClickCount(item, put.Count), body.Inventory!, put.BagFirst,
+            out bool wear, body);
+        if (moved == 0)
+        {
+            put.Report(ItemOutcome.Full);
             return;
-        var owner = looter.Inventory.Items.Contains(item) ? looter.Inventory : looter.Inventory.Backpack?.Contents;
-        if (owner is null
-            || InventoryCommands.MoveInto(owner, item, InventoryCommands.ClickCount(item, put.Count), body.Inventory!, put.BagFirst,
-                out bool wear, body) == 0)
-            return;
+        }
+
         if (worn) Assembly?.RefreshEquipment(looter);
         if (wear) Assembly?.RefreshEquipment(body);
+        put.Report(ItemOutcome.Moved, moved);
     }
 
     /// <summary>

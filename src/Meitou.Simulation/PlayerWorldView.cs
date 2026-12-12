@@ -183,23 +183,23 @@ public sealed partial class World
         var workSites = _production?.WorkSites(this, anchors, rules.Radius, Nearby) ?? [];
         var managedMachines = _production is null ? [] : Machines.All.Where(m => Manage(_production.StorageOwner(this, m.Site)))
             .Select(m => m.Site).ToHashSet(StringComparer.Ordinal);
-        var machines = _production is null ? [] : Machines.All.Where(m => managedMachines.Contains(m.Site) || Nearby(m.Position))
-            .Select(m => PublishMachineFor(connection.Player, m, managedMachines.Contains(m.Site), state.ShownMachines.Contains(m.Site))).ToArray();
-        var openContainer = PublishContainer(connection.Player);
-        if (openContainer is not null && (!visible.Contains(openContainer.ContainerOpener)
-            || !Players.CanControl(connection.Player, openContainer.ContainerOpener))) openContainer = null;
-        if (openContainer is not null)
+        var opener = state.ContainerOpener;
+        bool canOpen = state.OpenContainer is not null && visible.Contains(opener) && Players.CanControl(connection.Player, opener);
+        var openContainer = canOpen ? PublishContainer(connection.Player) : null;
+        var openMachine = canOpen && state.MachineWindow is { Request.Issuer: { } issuer } session && issuer == connection.Player
+            && session.Machine.Site == state.OpenContainer && Items.ContainerAccess.WindowCurrent(this, state) ? session : null;
+        var machines = _production is null ? [] : Machines.All
+            .Where(m => m.Site != openContainer?.Site && (m == openMachine?.Machine || managedMachines.Contains(m.Site) || Nearby(m.Position)))
+            .Select(m => PublishMachine(m, m == openMachine?.Machine ? openMachine : null)).ToArray();
+        if (openContainer is not null) machines = [.. machines, openContainer];
+        machines = machines.Select(m => m.IsContainer ? m : m with { AuthorityFaction = _production?.StorageOwner(this, m.Site) ?? -1 }).ToArray();
+        MachineSnapshot PublishMachine(Machine machine, Items.MachineContainerSession? ordered)
         {
-            if (!state.ShownMachines.Contains(openContainer.Site)) openContainer = openContainer with
-            {
-                StorageSize = openContainer.StorageSize,
-                StorageEmpty = openContainer.StorageEmpty,
-                Storage = null,
-                StorageRevision = 0,
-            };
-            machines = [.. machines.Where(m => m.Site != openContainer.Site), openContainer];
+            var view = PublishMachineFor(connection.Player, machine, managedMachines.Contains(machine.Site),
+                ordered is not null || state.ShownMachines.Contains(machine.Site));
+            return ordered is null ? view : view with { ContainerOpener = ordered.Actor, ContainerSessionId = ordered.Id };
         }
-        machines = machines.Select(m => m with { AuthorityFaction = _production?.StorageOwner(this, m.Site) ?? -1 }).ToArray();
+
         var doors = Fixtures.DoorPicks.Where(d => Nearby(d.Position) || Manage(d.Owner)).ToArray();
         var doorKeys = doors.Select(d => (d.Building, d.Door)).ToHashSet();
         var activeFaction = factions.FirstOrDefault(f => f.Faction == state.Faction);
@@ -238,7 +238,7 @@ public sealed partial class World
             OpenLoot = loot?.Body ?? CharacterId.None,
             LootOpener = loot?.Looter ?? CharacterId.None,
             LootSessionId = state.LootSessionId,
-            ContainerOpener = openContainer?.ContainerOpener ?? CharacterId.None,
+            ContainerOpener = openContainer?.ContainerOpener ?? openMachine?.Actor ?? CharacterId.None,
             Held = state.Held is { ControlGrant: { } heldGrant } held && heldGrant.Player == connection.Player && Players.Validate(heldGrant)
                 && (held.SourceControl is not { } sourceGrant || Players.Validate(sourceGrant))
                 ? Items.HeldItemView.Of(held) : null,
@@ -270,8 +270,7 @@ public sealed partial class World
             ContainerSections = Items.ContainerSections.Published(this, state,
                 (siteKey, fixture) => Nearby(fixture.Position) || Manage(fixture.Owner)
                     || owned.Any(c => Characters.TryResolveNext(c, out int s) && Items.ContainerSources.Reaches(this, s, siteKey))),
-            OpenContainer = openContainer?.Site ?? (state.OpenContainer is { } openSite && Items.ContainerAccess.WindowCurrent(this, state)
-                && machines.Any(m => m.Site == openSite) ? openSite : null),
+            OpenContainer = openContainer?.Site ?? openMachine?.Machine.Site,
             ContainerOpenings = state.ContainerOpenings,
             NestBuildings = NestBuildings.Published().Where(b => Nearby(b.Position)).Select(b => b with { Materials = [] }).ToArray(),
             NestMeshes = NestBuildings.Meshes().Where(m => Nearby(m.Position)).ToArray(),
@@ -539,10 +538,11 @@ public sealed partial class World
         bool controls = managed || (rights & (SiteRight.Arrange | SiteRight.Settings)) != 0 || stock && (rights & SiteRight.Queue) != 0;
         bool operate = (work & (SiteRight.Operate | SiteRight.Research)) != 0;
         bool haul = (work & (SiteRight.Deposit | SiteRight.Haul)) == (SiteRight.Deposit | SiteRight.Haul);
-        var view = machine.View.ViewOf(machine, production.Items, shown: stock && shown);
+        ulong storage = shown && (stock || (rights & SiteRight.Deposit) != 0) ? MachineRevision(machine) : 0;
+        var view = machine.View.ViewOf(machine, production.Items, shown: stock && shown, storageRevision: storage, world: this);
         return (stock ? view : PublicMachine(view)) with
         {
-            StorageRevision = shown && (stock || (rights & SiteRight.Deposit) != 0) ? MachineRevision(machine) : 0,
+            StorageRevision = storage,
             ControlRevision = controls ? MachineControlRevision(machine) : 0,
             Operable = (stock || operate) && view.Operable,
             IsAutomatic = (stock || operate) && view.IsAutomatic,
@@ -555,12 +555,17 @@ public sealed partial class World
         };
     }
 
-    static MachineSnapshot PublicMachine(MachineSnapshot m) => new(m.Site, m.Record, [], null, null, m.Farm, m.Status, 0, 0)
+    /// <summary>
+    /// A visible machine without its private stock or controls.
+    /// </summary>
+    internal static MachineSnapshot PublicMachine(MachineSnapshot m) => new(m.Site, m.Record, [], null, null, m.Farm, m.Status, 0, 0)
     {
         Sound = m.Sound,
         Rotation = m.Rotation,
         Wind = m.Wind,
         Broken = m.Broken,
         StorageSize = m.StorageSize,
+        SiteRevision = m.SiteRevision,
+        AuthorityFaction = m.AuthorityFaction,
     };
 }

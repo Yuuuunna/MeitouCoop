@@ -8517,3 +8517,15 @@ msgstr "Acesso contínuo"
 
 msgid "Saved until revoked or either player leaves the party."
 msgstr "Salvo até ser revogado ou um dos dois sair do grupo."
+
+msgid "No room for that item."
+msgstr "Não há espaço para esse item."
+
+msgid "The inventory changed. Try again."
+msgstr "O inventário mudou. Tente novamente."
+
+msgid "You cannot access that inventory."
+msgstr "Você não tem acesso a esse inventário."
+
+msgid "Could not move that item."
+msgstr "Não foi possível mover esse item."

@@ -27,6 +27,16 @@ public abstract record SimCommand
     /// </summary>
     internal bool ManualInput { get; init; }
 
+    /// <summary>
+    /// Command copies made while resolving a displayed token share the result of this serial dispatch.
+    /// </summary>
+    internal ItemOperation? Operation { get; set; }
+
+    /// <summary>
+    /// Records the committed quantity or the refusal reason.
+    /// </summary>
+    internal void Report(ItemOutcome outcome, int units = 0) => Operation?.Report(outcome, units);
+
     internal IReadOnlyList<CharacterControl> ControlGrants { get; init; } = [];
 
     internal ulong FactionGrantRevision { get; init; }
@@ -471,7 +481,8 @@ public static class PlayerCommandRouting
             CommandFactionSource.Explicit => scope.Faction,
             CommandFactionSource.Character when world.Characters.TryResolveNext(scope.Character, out int slot) => world.Characters.Cold(slot)!.Faction,
             CommandFactionSource.ConstructionRoot => ConstructionOwner(world, scope.Site!),
-            CommandFactionSource.Container or CommandFactionSource.WorkSite => world.SystemOf<Production.ProductionSystem>()?.StorageOwner(world, scope.Site!)
+            CommandFactionSource.Container or CommandFactionSource.WorkSite => Items.GroundBags.Lying(world, scope.Site!)?.OwnedBy
+                ?? world.SystemOf<Production.ProductionSystem>()?.StorageOwner(world, scope.Site!)
                 ?? world.Fixtures.Find(scope.Site!)?.Owner ?? -1,
             _ => -1,
         };

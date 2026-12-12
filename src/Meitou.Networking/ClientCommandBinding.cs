@@ -369,6 +369,9 @@ public static class ClientCommandBinding
                 return container.Owner;
             if (view.Snapshot.Machines.FirstOrDefault(m => m.Site == site) is { } machine)
                 return machine.AuthorityFaction;
+            if (GroundBags.TryItemId(site, out int item)
+                && view.Snapshot.GroundItems.FirstOrDefault(ground => ground.Id == item) is { HasInventory: true } bag)
+                return bag.OwnedBy;
             if (view.Snapshot.Buildings.FirstOrDefault(b => b.Id == site)is { } building)
                 return building.Owner;
             if (view.Snapshot.Dummies.FirstOrDefault(d => d.Id == site)is { } dummy)

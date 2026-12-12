@@ -87,6 +87,11 @@ sealed class InventoryWindows(PlayerInterface player)
     internal readonly Dictionary<string, CharacterId> PinnedInventories = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// The last dimensions arranged for each open player, pinned or looted bag window.
+    /// </summary>
+    readonly Dictionary<string, (int Width, int Height)> _bagSize = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// The pinned characters last told to the simulation (<see cref="ShowInventoryCommand"/>), which publishes their grids while they are not
     /// selected.
     /// </summary>
@@ -229,6 +234,7 @@ sealed class InventoryWindows(PlayerInterface player)
             if (!player.FaithfulScreens.IsOpen(slot) || player.Session.CurrentSnapshot.Characters.All(c => c.Id != character))
             {
                 player.FaithfulScreens.Close(slot);
+                _bagSize.Remove(PinnedBagOf(slot));
                 PinnedInventories.Remove(slot);
             }
             else if (!player.FaithfulScreens.IsPinned(slot))
@@ -285,8 +291,8 @@ sealed class InventoryWindows(PlayerInterface player)
         PinnedInventories[slot] = lead.Id;
         string bag = PinnedBagOf(slot);
         bool bagOpen = player.FaithfulScreens.IsOpen("bag") && player.FaithfulScreens.IsRegistered(bag);
-        player.FaithfulScreens.SetOffset(slot, player.FaithfulScreens.GetOffset("inventory"));
-        if (bagOpen) player.FaithfulScreens.SetOffset(bag, player.FaithfulScreens.GetOffset("bag"));
+        player.FaithfulScreens.CopyOffset("inventory", slot);
+        if (bagOpen) MoveBagPlacement("bag", bag);
         player.FaithfulScreens.Close("inventory");
         player.FaithfulScreens.Open(slot);
         player.FaithfulScreens.SetPinned(slot, true);
@@ -309,17 +315,18 @@ sealed class InventoryWindows(PlayerInterface player)
 
         if (!player.FaithfulScreens.IsOpen("inventory"))
         {
-            player.FaithfulScreens.SetOffset("inventory", player.FaithfulScreens.GetOffset(slot));
+            player.FaithfulScreens.CopyOffset(slot, "inventory");
             player.FaithfulScreens.Open("inventory");
             player.InterfaceSounds.SoundScreens.Add("inventory");
             if (player.FaithfulScreens.IsOpen(bag) && WantsBag(InventoryOwner()))
             {
-                player.FaithfulScreens.SetOffset("bag", player.FaithfulScreens.GetOffset(bag));
+                MoveBagPlacement(bag, "bag");
                 player.FaithfulScreens.Open("bag");
                 MoveSound(bag, "bag");
             }
         }
 
+        _bagSize.Remove(bag);
         player.InterfaceSounds.SoundScreens.Remove(slot);
         player.FaithfulScreens.Close(slot);
     }
@@ -341,6 +348,15 @@ sealed class InventoryWindows(PlayerInterface player)
     void MoveSound(string from, string to)
     {
         if (player.InterfaceSounds.SoundScreens.Remove(from)) player.InterfaceSounds.SoundScreens.Add(to);
+    }
+
+    /// <summary>
+    /// Keeps a bag's location and last geometry when the pinned or regular screen takes it over.
+    /// </summary>
+    void MoveBagPlacement(string from, string to)
+    {
+        player.FaithfulScreens.CopyOffset(from, to);
+        if (_bagSize.Remove(from, out var dimensions)) _bagSize[to] = dimensions;
     }
 
     /// <summary>
@@ -436,40 +452,84 @@ sealed class InventoryWindows(PlayerInterface player)
     internal bool Lifted(ItemOwner window, int code) => Lifting is { } l && l.Window == window && l.Code == code;
 
     /// <summary>
+    /// The revision and any session belonging to the item window involved in one side of a drag.
+    /// </summary>
+    readonly record struct HeldWindow(ulong Revision, ulong SessionId = 0, ulong ContainerSessionId = 0, ulong SiteRevision = 0);
+
+    /// <summary>
+    /// A lift binds its source window and a placement binds its destination window. The authority retains the lift's source authorization.
+    /// </summary>
+    HeldWindow BindHeldWindow(ItemOwner owner, string section)
+    {
+        var snapshot = player.Session.CurrentSnapshot;
+        if (owner.Holder == ItemHolder.Character)
+        {
+            ulong revision = snapshot.Characters.FirstOrDefault(c => c.Id == owner.Character)?.ItemGrid?.Revision ?? 0;
+            ulong loot = owner.Character == snapshot.OpenLoot ? (ulong)Math.Max(0, snapshot.LootSessionId) : 0;
+            return new(revision, loot);
+        }
+
+        if (owner.Holder == ItemHolder.Stock) return new(snapshot.Trade?.StockRevision ?? 0, snapshot.Trade?.SessionId ?? 0);
+
+        if (snapshot.ContainerSections.FirstOrDefault(v => v.Site == owner.Site && v.Sections.Any(s => s.Section.Name == section)) is { } mod)
+            return new(mod.Revision);
+
+        return player.Production.Machine(owner.Site) is { } machine
+            ? new(machine.StorageRevision, ContainerSessionId: machine.IsContainer ? machine.ContainerSessionId : 0,
+                SiteRevision: machine.SiteRevision)
+            : default;
+    }
+
+    /// <summary>
     /// Sends a held-item command with a new serial; the world's published serial says when it was applied.
     /// </summary>
-    void SayHeld(HeldCommand command)
+    void SayHeld(HeldCommand command, HeldWindow binding = default, Action? committed = null)
     {
         var snapshot = player.Session.CurrentSnapshot;
         long expected = HeldSerial != 0 ? HeldSerial : snapshot.HeldSerial;
         if (command is LiftItem lift) _heldActor = lift.Actor;
+        else if (Held is { Actor.IsNone: false } held) _heldActor = held.Actor;
         else if (_heldActor.IsNone) _heldActor = snapshot.Held?.Actor ?? CharacterId.None;
-        ItemOwner? window = command switch { LiftItem take => take.From, PlaceHeld put => put.Into, GiveHeld give => ItemOwner.Of(give.Target), _ => null };
-        ulong revision = window is { } owner ? owner.Holder switch
+        if (command is GiveHeld give) binding = BindHeldWindow(ItemOwner.Of(give.Target), "main");
+
+        var target = command switch
         {
-            ItemHolder.Character => snapshot.Characters.FirstOrDefault(c => c.Id == owner.Character)?.ItemGrid?.Revision ?? 0,
-            ItemHolder.Stock => snapshot.Trade?.StockRevision ?? 0,
-            _ => player.Production.Machine(owner.Site)?.StorageRevision ?? 0,
-        } : 0;
-        var machine = window is { Holder: ItemHolder.Site } target ? player.Production.Machine(target.Site) : null;
-        bool stock = window?.Holder == ItemHolder.Stock || Held?.From.Holder == ItemHolder.Stock;
-        var controlled = window is { Holder: ItemHolder.Character } characterTarget && snapshot.Characters.Any(c => c.Id == characterTarget.Character && c.IsPlayer)
-            ? new[] { characterTarget.Character } : Array.Empty<CharacterId>();
+            LiftItem { From.Holder: ItemHolder.Character } take => take.From.Character,
+            PlaceHeld { Into.Holder: ItemHolder.Character } put => put.Into.Character,
+            GiveHeld gift => gift.Target,
+            _ => CharacterId.None,
+        };
+        var controlled = target != _heldActor && snapshot.Characters.Any(c => c.Id == target && c.IsPlayer)
+            ? new[] { target } : [];
         command = command with
         {
             ControlledCharacters = controlled,
             ExpectedHeldSerial = expected,
             HolderActor = _heldActor,
-            InventoryRevision = command is LiftItem ? revision : command.InventoryRevision,
-            DestinationRevision = command is not LiftItem ? revision : 0,
-            SessionId = stock ? snapshot.Trade?.SessionId ?? 0 : (ulong)Math.Max(0, snapshot.LootSessionId),
-            ContainerSessionId = machine?.ContainerSessionId ?? snapshot.Machines.FirstOrDefault(m => m.Site == Held?.From.Site)?.ContainerSessionId ?? 0,
-            SiteRevision = machine?.SiteRevision ?? 0
+            InventoryRevision = command is LiftItem ? binding.Revision : command.InventoryRevision,
+            DestinationRevision = command is not LiftItem ? binding.Revision : 0,
+            SessionId = binding.SessionId,
+            ContainerSessionId = binding.ContainerSessionId,
+            SiteRevision = binding.SiteRevision
         };
         // The server retains the player's last applied serial across reconnects; local clocks are not comparable.
         HeldSerial = _heldCounter = checked(Math.Max(_heldCounter, expected) + 1);
         HeldSentAt = Stopwatch.GetTimestamp();
-        player.Say(command with { Serial = HeldSerial });
+        _rejectedAt = null;
+        player.Say(command with { Serial = HeldSerial }, committed);
+    }
+
+    /// <summary>
+    /// The first snapshot that can reconcile a rejected mouse command, including one refused before its serial advanced.
+    /// </summary>
+    ulong? _rejectedAt;
+
+    /// <summary>
+    /// Ignore out-of-order rejections for earlier steps in a drag.
+    /// </summary>
+    internal void Rejected(long serial, ulong revision)
+    {
+        if (HeldSerial == serial) _rejectedAt = revision;
     }
 
     /// <summary>
@@ -580,6 +640,8 @@ sealed class InventoryWindows(PlayerInterface player)
             : null;
         if (lift is not { } chosen) return false;
 
+        chosen = chosen with { Binding = BindHeldWindow(chosen.Window, chosen.Token.Section) };
+
         if (SplitStacks && PressShift && PressAlt && chosen.View.Quantity > 1)
         {
             player.StackSplitDialog.Ask(chosen.View, n => LiftUnits(chosen, n, control.Bounds, p, held: false));
@@ -638,7 +700,7 @@ sealed class InventoryWindows(PlayerInterface player)
         count = Math.Clamp(count, 1, view.Quantity);
         bool whole = count >= view.Quantity;
         var command = new LiftItem(actor, window, token, count) { Tick = player.Session.CommandTick };
-        Hold(command, view with { Quantity = count }, cellBounds, p, held);
+        Hold(command, view with { Quantity = count }, cellBounds, p, held, lift.Binding);
         Lifting = whole ? (window, code) : null;
     }
 
@@ -658,22 +720,27 @@ sealed class InventoryWindows(PlayerInterface player)
     /// Sends <paramref name="command"/>, which puts <paramref name="view"/> on the mouse, and draws it there at once, grabbed where
     /// <paramref name="p"/> is in its cell <paramref name="cellBounds"/>. <paramref name="held"/>: the button is still down.
     /// </summary>
-    void Hold(HeldCommand command, HeldItemView view, UiRect cellBounds, Vector2 p, bool held)
+    void Hold(HeldCommand command, HeldItemView view, UiRect cellBounds, Vector2 p, bool held, HeldWindow binding = default)
     {
-        SayHeld(command);
+        SayHeld(command, binding, () => player.InterfaceSounds.Sound("Item_Lift", item: view.Record));
         Held = view;
         var cell = new Vector2(view.Width > 0 ? cellBounds.Width / view.Width : player.InventoryCell,
             view.Height > 0 ? cellBounds.Height / view.Height : player.InventoryCellHeight);
         _heldGrab = ClampGrab((p - new Vector2(cellBounds.X, cellBounds.Y)) / Vector2.Max(cell, Vector2.One), view);
         LiftPress = held ? p : null;
-        player.InterfaceSounds.Sound("Item_Lift", item: view.Record);
     }
 
     /// <summary>
     /// What a press may lift: the cell's code, the window it comes from, the character who takes it, the item, and the whole stack as the mouse
     /// would hold it.
     /// </summary>
-    readonly record struct Lift(int Code, ItemOwner Window, CharacterId Actor, InventoryItemToken Token, HeldItemView View);
+    readonly record struct Lift(int Code, ItemOwner Window, CharacterId Actor, InventoryItemToken Token, HeldItemView View)
+    {
+        /// <summary>
+        /// The source as it appeared when the item was pressed, including for a deferred lift.
+        /// </summary>
+        public HeldWindow Binding { get; init; }
+    }
 
     /// <summary>
     /// The held view of a whole lifted stack.
@@ -716,7 +783,7 @@ sealed class InventoryWindows(PlayerInterface player)
 
         if (code >= 1000 && m.Storage?.Items.FirstOrDefault(i => i.Index == code - 1000) is { } stored)
         {
-            var token = InventoryItemToken.Of(stored) with { Section = "main" };
+            var token = InventoryItemToken.Of(stored) with { Section = GroundBags.GridSection(m.Site) };
             var view = View(stored.Record, stored.Name, stored.Material, stored.Quantity, stored.Width, stored.Height, stored.Charge, window,
                 stored.Rotated);
             return new(code, window, actor, token, view);
@@ -773,10 +840,18 @@ sealed class InventoryWindows(PlayerInterface player)
             return null;
         }
 
-        var (window, actor) = (ItemOwner.Of(owner.Id), loot ? snapshot.LootOpener : owner.Id);
+        var window = ItemOwner.Of(owner.Id);
+        var actor = loot ? LootLiftActor(snapshot) : owner.Id;
         var view = View(item.Record, item.Name, item.Material, item.Quantity, item.Width, item.Height, item.Charge, window, item.Rotated);
         return new(code, window, actor, InventoryItemToken.Of(item), view);
     }
+
+    /// <summary>
+    /// The remote player operates the loot window with the shown inventory's character, retaining the original opener's session.
+    /// </summary>
+    CharacterId LootLiftActor(WorldSnapshot snapshot) => player.Session.IsRemote
+        ? InventoryOwner()?.Id ?? snapshot.LootOpener
+        : snapshot.LootOpener;
 
     /// <summary>
     /// The grab offset kept at least half a cell inside the item's footprint (<c>FUN_140713560</c>).
@@ -864,7 +939,8 @@ sealed class InventoryWindows(PlayerInterface player)
                     // A furnace's in1 grid is its storage, the sim's "main".
                     bool furnaceGrid = name == "in1" && window.Holder == ItemHolder.Site
                         && ProductionWindows.FurnaceSize(player.Production.Machine(window.Site)) is not null;
-                    return Spot(window, furnaceGrid ? "main" : section, slot, topLeft, h);
+                    string grid = section == "main" && window.Holder == ItemHolder.Site ? GroundBags.GridSection(window.Site) : section;
+                    return Spot(window, furnaceGrid ? "main" : grid, slot, topLeft, h);
                 }
             }
         }
@@ -956,7 +1032,8 @@ sealed class InventoryWindows(PlayerInterface player)
             case ItemHolder.Stock:
                 return snapshot.Trade is { } trade ? (trade.StockWidth, trade.StockHeight) : (0, 0);
             case ItemHolder.Site:
-                return section == "main" && player.Production.Machine(window.Site)?.StorageSize is { } storage ? storage : (0, 0);
+                return section == GroundBags.GridSection(window.Site) && player.Production.Machine(window.Site)?.StorageSize is { } storage
+                    ? storage : (0, 0);
             default:
                 if (InventoryCommands.IsSingleSlot(section)) return (0, 0);
                 if (InventoryCommands.LiesInCells(section)) return InventoryCommands.SectionSize(section);
@@ -1006,17 +1083,21 @@ sealed class InventoryWindows(PlayerInterface player)
             case DropKind.Section:
                 {
                     var place = new PlaceHeld(spot.Window, spot.Section, spot.X, spot.Y) { Tick = player.Session.CommandTick };
+                    var binding = BindHeldWindow(spot.Window, spot.Section);
                     bool sale = h.From.Holder != ItemHolder.Stock && spot.Window.Holder == ItemHolder.Stock, exchange = sale
                         || h.From.Holder == ItemHolder.Stock && spot.Window.Holder != ItemHolder.Stock;
 
-                    void Send()
+                    void Committed()
                     {
                         // A bag put on its slot opens its window again (FUN_14070e120).
                         if (spot.Section == "backpack_attach" && spot.Window.Holder == ItemHolder.Character && h.BagItems >= 0)
                             BagOpen.Add(spot.Window.Character);
-
-                        SayHeld(place with { Tick = player.Session.CommandTick });
                         player.InterfaceSounds.Sound(exchange ? "Sell_Item" : "Item_Drop", item: h.Record);
+                    }
+
+                    void Send()
+                    {
+                        SayHeld(place with { Tick = player.Session.CommandTick }, binding, Committed);
                         Held = null;
                     }
 
@@ -1039,8 +1120,8 @@ sealed class InventoryWindows(PlayerInterface player)
                     SayHeld(new GiveHeld(who) { Tick = player.Session.CommandTick });
                 else
                 {
-                    SayHeld(new DropHeld { Tick = player.Session.CommandTick });
-                    player.InterfaceSounds.Sound("Character_Drop_Ground", item: h.Record);
+                    SayHeld(new DropHeld { Tick = player.Session.CommandTick },
+                        committed: () => player.InterfaceSounds.Sound("Character_Drop_Ground", item: h.Record));
                 }
 
                 Held = null;
@@ -1189,6 +1270,40 @@ sealed class InventoryWindows(PlayerInterface player)
     bool BagWanted(CharacterId id) => BagOpen.Contains(id) || AutoOpenBags && !_bagClosed.Contains(id);
 
     /// <summary>
+    /// Records the bag arranged on <paramref name="screen"/> and reports a change in grid size while open.
+    /// </summary>
+    bool NoteBagSize(string screen, CharacterSnapshot? owner)
+    {
+        if (owner?.ItemGrid is not { BagWidth: > 0, BagHeight: > 0 } grid)
+        {
+            _bagSize.Remove(screen);
+            return false;
+        }
+
+        var size = (grid.BagWidth, grid.BagHeight);
+        bool resized = _bagSize.TryGetValue(screen, out var previous) && previous != size;
+        _bagSize[screen] = size;
+        return resized;
+    }
+
+    /// <summary>
+    /// Opens, closes or resizes a bag screen and reports whether its position needs arranging.
+    /// </summary>
+    internal bool SyncBagVisibility(string screen, CharacterSnapshot? owner)
+    {
+        bool open = player.FaithfulScreens.IsOpen(screen);
+        bool resized = NoteBagSize(screen, owner);
+        if (owner is null)
+        {
+            if (open) player.FaithfulScreens.Close(screen);
+            return open;
+        }
+
+        if (!open) player.FaithfulScreens.Open(screen);
+        return !open || resized;
+    }
+
+    /// <summary>
     /// A pinned window's bag window is open while the window is and its character wants it (<see cref="WantsBag"/>), beside it on its left.
     /// </summary>
     void SyncPinnedBag(string slot)
@@ -1196,17 +1311,10 @@ sealed class InventoryWindows(PlayerInterface player)
         string bag = PinnedBagOf(slot);
         if (!player.FaithfulScreens.IsRegistered(bag)) return;
 
-        bool want = player.FaithfulScreens.IsOpen(slot) && WantsBag(WindowCharacter(slot));
-        if (want == player.FaithfulScreens.IsOpen(bag)) return;
-
-        if (!want)
-        {
-            player.FaithfulScreens.Close(bag);
-            return;
-        }
-
-        player.FaithfulScreens.Open(bag);
-        player.InventoryLayout.PlaceInventoryBeside(bag, left: true, anchor: slot);
+        var owner = player.FaithfulScreens.IsOpen(slot) ? WindowCharacter(slot) : null;
+        bool want = WantsBag(owner);
+        if (SyncBagVisibility(bag, want ? owner : null) && want)
+            player.InventoryLayout.PlaceBagBeside(bag, slot);
     }
 
     /// <summary>
@@ -1214,23 +1322,22 @@ sealed class InventoryWindows(PlayerInterface player)
     /// </summary>
     void SyncInventoryBag()
     {
-        bool want = player.FaithfulScreens.IsOpen("inventory") && WantsBag(InventoryOwner());
-        if (want == player.FaithfulScreens.IsOpen("bag")) return;
+        var owner = player.FaithfulScreens.IsOpen("inventory") ? InventoryOwner() : null;
+        var bagOwner = WantsBag(owner) ? owner : null;
+        if (!SyncBagVisibility("bag", bagOwner)) return;
 
-        if (!want)
+        if (bagOwner is null)
         {
-            player.FaithfulScreens.Close("bag");
             if (player.TradeWindows.ShownTrader.IsNone && player.FaithfulScreens.IsOpen("loot"))
-                player.InventoryLayout.PlaceWindowRow();
+                player.InventoryLayout.PlaceWindowRow(preserveDragged: true);
 
             return;
         }
 
-        player.FaithfulScreens.Open("bag");
         if (player.TradeWindows.ShownTrader.IsNone)
             player.InventoryLayout.PlaceBagWindow();
         else
-            player.TradeWindows.PlaceTradeWindows();
+            player.InventoryLayout.PlaceTradeRow(opening: false);
     }
 
     /// <summary>
@@ -1242,10 +1349,12 @@ sealed class InventoryWindows(PlayerInterface player)
     {
         SyncBagScreen();
         var snapshot = player.Session.CurrentSnapshot;
-        if (HeldSerial != 0 && snapshot.HeldSerial != HeldSerial && Stopwatch.GetElapsedTime(HeldSentAt).TotalSeconds < HeldWaitSeconds)
+        bool pending = _rejectedAt is { } revision ? snapshot.StateRevision < revision : snapshot.HeldSerial != HeldSerial;
+        if (HeldSerial != 0 && pending && Stopwatch.GetElapsedTime(HeldSentAt).TotalSeconds < HeldWaitSeconds)
             return;
 
         HeldSerial = 0;
+        _rejectedAt = null;
         Lifting = null;
         var was = Held;
         Held = snapshot.Held;

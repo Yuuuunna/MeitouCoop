@@ -77,6 +77,11 @@ public sealed class HeldItem
     /// The authority's original shop survives a stock projection rebuild, so closing the window can return the item to current physical stock.
     /// </summary>
     public Trading.Shop? SourceShop { get; init; }
+
+    /// <summary>
+    /// The merchant squad that owned the original projection. Its id is not reused.
+    /// </summary>
+    internal int SourceMerchant { get; init; } = -1;
     /// <summary>
     /// The section it was in.
     /// </summary>
@@ -103,9 +108,34 @@ public sealed class HeldItem
     public CharacterControl? SourceControl { get; init; }
 
     /// <summary>
-    /// The character inventory revisions immediately before and after this lift, for a drop sent before the lift is published.
+    /// The source whose published revision changed during the lift, with its immediate before and after revisions.
     /// </summary>
-    internal (ulong Before, ulong After) LiftRevisions { get; set; }
+    internal (object Source, ulong Before, ulong After)? LiftRevisions { get; set; }
+
+    /// <summary>
+    /// The opener of the body this item came out of, whose theft and reach rules apply when another character holds the item.
+    /// </summary>
+    internal CharacterId? LootOpener { get; init; }
+
+    /// <summary>
+    /// The physical fixture backing an open container. Ground bags resolve to a projection of the same backing grid.
+    /// </summary>
+    internal Locks.Fixture? SourceContainer { get; init; }
+
+    /// <summary>
+    /// The captured opening of the container, valid only until that opening ends or its authority changes.
+    /// </summary>
+    internal ContainerSession? SourceContainerSession { get; init; }
+
+    /// <summary>
+    /// The machine that held this item, including lifts from input and output slots without a grid.
+    /// </summary>
+    internal Production.Machine? SourceMachine { get; init; }
+
+    /// <summary>
+    /// The player's machine window opening at the lift, when this source is an open machine.
+    /// </summary>
+    internal MachineContainerSession? SourceMachineSession { get; init; }
 
     public System.Numerics.Vector3 Origin { get; init; }
 

@@ -35,7 +35,7 @@ static class HeldItemTheft
     /// Whether an inventory access filter makes slot <paramref name="owner"/>'s belongings the player's own for the held item's actor.
     /// </summary>
     static bool FilteredOwn(World world, HeldItem held, int owner) =>
-        world.InventoryAccessFilters.Active && world.Characters.TryResolveNext(held.Actor, out int a)
+        world.InventoryAccessFilters.Active && world.Characters.TryResolveNext(held.LootOpener ?? held.Actor, out int a)
         && Carrying.CarrySystem.OwnInventory(world, a, owner);
 
     /// <summary>
@@ -92,7 +92,7 @@ static class HeldItemTheft
 
         if (held.From.Holder == ItemHolder.Character && table.TryResolveNext(held.From.Character, out int v)
                 && table.Cold(v) is { } victim
-            && table.TryResolveNext(held.Actor, out int a) && Crime.CrimeSystem.MarksTheft(world, table.Cold(a)!,
+            && table.TryResolveNext(held.LootOpener ?? held.Actor, out int a) && Crime.CrimeSystem.MarksTheft(world, table.Cold(a)!,
                     victim)) return StolenMark.Of(victim, table.IdOf(v));
         if (held.From.Holder == ItemHolder.Site && Goods(world, held.From.Site) is { Owner: >= 0 } box && box.Owner != takerFaction
             && !MayManage(world, held, box.Owner) && Crime.CrimeSystem.IsStealing(world, box) && Crime.CrimeSystem.GoodsMark(world, box) is var goods && goods != StolenMark.None)
@@ -143,7 +143,7 @@ static class HeldItemTheft
     static bool Rolled(World world, HeldItem held, Crime.CrimeSystem.TakeKind kind)
     {
         var table = world.Characters;
-        if (world.SystemOf<Crime.CrimeSystem>() is not { } crimes || !table.TryResolveNext(held.Actor, out int thief))
+        if (world.SystemOf<Crime.CrimeSystem>() is not { } crimes || !table.TryResolveNext(held.LootOpener ?? held.Actor, out int thief))
             return false;
         if (held.From.Holder == ItemHolder.Site)
             return Goods(world, held.From.Site) is { } box && box.Owner >= 0 && !MayManage(world, held, box.Owner)
@@ -176,7 +176,7 @@ static class HeldItemTheft
         if (held.From.Holder != ItemHolder.Character || !table.TryResolveNext(held.From.Character, out int v) || table.Cold(v) is not { } owner)
             return;
 
-        Crime.GoodsTakenObservers.Report(world, held.Actor, owner.Faction, held.From.Character, "", item.Record, units, caught);
+        Crime.GoodsTakenObservers.Report(world, held.LootOpener ?? held.Actor, owner.Faction, held.From.Character, "", item.Record, units, caught);
     }
 
     /// <summary>

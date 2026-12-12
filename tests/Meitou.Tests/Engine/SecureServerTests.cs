@@ -23,13 +23,13 @@ namespace Meitou.Tests.Engine;
 
 public partial class SecureServerTests
 {
-    static CompatibilityHello Hello() => new(CompatibilityHandshake.Protocol, "server-test", new('A', 64), new('B', 64));
-    sealed record Actor(IssuedCredential Credential, PlayerId Player, CharacterId Role, CharacterControl Grant);
-    sealed class Scene : IAsyncDisposable
+    internal static CompatibilityHello Hello() => new(CompatibilityHandshake.Protocol, "server-test", new('A', 64), new('B', 64));
+    internal sealed record Actor(IssuedCredential Credential, PlayerId Player, CharacterId Role, CharacterControl Grant);
+    internal sealed class Scene : IAsyncDisposable
     {
         public string Root { get; } = CreateRoot();
         static string CreateRoot() { NativeFixture.Require(); return SaveSamples.Temp("secure-server"); }
-        public PopulationData Data { get; } = PopulationData.Create(SyntheticTown.Database(items: true), []);
+        public PopulationData Data { get; }
         public WorldRuntime Runtime { get; }
         public ServerWorldLoop Loop { get; }
         public TokenAccountStore Accounts { get; }
@@ -37,9 +37,11 @@ public partial class SecureServerTests
         public X509Certificate2 Certificate { get; } = GameTlsTests.Certificate();
         public QuicGameServer Server { get; }
         readonly TcpDiscoveryServer? _discovery;
-        public Scene(Func<AuthorityConnection, EntityId, CancellationToken, Task<bool>>? prepare = null, int maximumConnections = 32, bool creations = false, bool production = false, bool dialogue = false, ServerInformation? information = null, bool movement = false, bool synchronousPaths = true, int catalogDescriptionBytes = 0, Action<GameStatePublication>? publicationObserved = null)
+        public Scene(Func<AuthorityConnection, EntityId, CancellationToken, Task<bool>>? prepare = null, int maximumConnections = 32, bool creations = false, bool production = false, bool dialogue = false, ServerInformation? information = null, bool movement = false, bool synchronousPaths = true, int catalogDescriptionBytes = 0, Action<GameStatePublication>? publicationObserved = null,
+            PopulationData? data = null, bool healthy = false)
         {
             NativeFixture.Require();
+            Data = data ?? PopulationData.Create(SyntheticTown.Database(items: true), []);
             Data.Relations.PlayerFaction = -1;
             if (dialogue)
             {
@@ -66,10 +68,11 @@ public partial class SecureServerTests
                 Runtime.World.Players.SetMembership(player.Id, faction, FactionPermission.All); player.State.Money = (i + 1) * 100;
                 var squad = SquadManagement.NewSquad(Runtime.World, Data.Db, new(i * 20, 300, 0), "Squad " + i, faction);
                 var role = Runtime.World.Characters.Spawn(new CharacterHot { Position = squad.Position,
-                    Health = movement ? 100 : 0, MaxSpeed = movement ? 80 : 0, WalkSpeed = movement ? 15 : 0 }, new CharacterCold
+                    Health = movement || healthy ? 100 : 0, MaxSpeed = movement ? 80 : 0, WalkSpeed = movement ? 15 : 0 }, new CharacterCold
                 {
                     Name = "Role " + i, RecordId = Data.Db.OfType(FcsRecordType.Character).First().StringId,
                     Faction = faction, SquadId = squad.Id, IsPlayer = true, Inventory = new(),
+                    Medical = healthy ? Bodies.BodyFixtures.Healthy() : null,
                 }, 0);
                 Runtime.World.Characters.Cold(role.Slot)!.Inventory!.Items.Add(Data.Items.Create("70-t", 2)!);
                 squad.Members.Add(role); squad.Leader = role;

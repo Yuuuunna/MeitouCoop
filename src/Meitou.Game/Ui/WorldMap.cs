@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using Meitou.Data.Fcs;
 using Meitou.Data.Gameplay;
 using Meitou.Data.Ui;
 using Meitou.Game.Host.Input;
@@ -946,7 +947,7 @@ sealed class WorldMap(PlayerInterface player)
     #region Item right clicks
 
     /// <summary>
-    /// The names of the towns a map item (by record id) would reveal now, null for an item that is not a map; the host sets it.
+    /// The local tooltip's predicted discoveries for a map record. The host supplies this from the local world's discovery state and seed.
     /// </summary>
     public Func<string, IReadOnlyList<string>?>? MapItemTowns { get; set; }
 
@@ -955,7 +956,7 @@ sealed class WorldMap(PlayerInterface player)
     /// </summary>
     internal string? MapItemCaption(string record)
     {
-        if (MapItemTowns?.Invoke(record) is not { } towns) return null;
+        if (player.IsRemoteSession || MapItemTowns?.Invoke(record) is not { } towns) return null;
         if (towns.Count == 0) return "[Location already known]";
 
         return "[Right-click to learn new map locations]\nTowns:\n" + string.Join("\n",
@@ -963,198 +964,305 @@ sealed class WorldMap(PlayerInterface player)
     }
 
     /// <summary>
-    /// A right click on an item of the shown inventory (the original's release handler <c>FUN_140714a20</c>, <b>Observed</b> by decompile): while a
-    /// trade is open it moves one unit to the other side, buying a stock item or selling the customer's own; with Shift all the units (the original
-    /// repeats the move until one fails, here the sim's affordable and fits clamp ends it). With another window open it moves to it
-    /// (<see cref="WindowRightClick"/>). With only the character's own windows open a map item is read (<see cref="ReadMapItem"/>); anything else is
-    /// equipped, taken off, fitted or moved between the grid and the open bag, money turned into cats (<see cref="QuickMoveItem"/>); with another
-    /// character's window open it moves there.
+    /// The displayed owner of a character, loot or machine window. Own bags are part of their character's inventory.
+    /// </summary>
+    readonly record struct ItemWindow(CharacterSnapshot? Character, MachineSnapshot? Machine, bool Loot = false)
+    {
+        /// <summary>
+        /// An inventory on the character side of a supported right-click transfer.
+        /// </summary>
+        public bool IsInventory => Character is not null && !Loot;
+    }
+
+    /// <summary>
+    /// Buys or sells while trading. Otherwise an item moves to another open owner's window, or acts on its own inventory.
     /// </summary>
     internal bool InventoryRightClick(Vector2 p, bool shift)
     {
         if (!player.UiVisible) return false;
-        if (player.Frontend.PendingConfirmation is not null)
-            return true;   // an open question (the fencing prompt) swallows the click, as the original's pending state does
-        if (player.FaithfulScreens.HitTest(p) is not { } picked || !picked.Control.Enabled) return false;
+        if (player.Frontend.PendingConfirmation is not null) return true;
+        if (player.FaithfulScreens.HitTest(p) is not { Control.Enabled: true } picked) return false;
 
         var snapshot = player.Session.CurrentSnapshot;
+        var (screen, control) = picked;
         var trade = snapshot.Trade;
+        if (trade is not null && control.Properties.TryGetValue("TradeItem", out var stock))
+            return BuyFromTrade(trade, int.Parse(stock, CultureInfo.InvariantCulture), shift);
 
-        // A click between selection and the next window sync must not act as an unrelated inventory operation.
-        if ((picked.Screen is "inventory" or "bag" || player.InventoryWindows.IsLootWindow(picked.Screen))
-            && player.FaithfulScreens.IsOpen("loot") && player.TradeWindows.TradeOpenerDeselected(snapshot)) return true;
+        if (ItemWindowOf(screen) is not { } source) return false;
+        if (source.Machine is { } machine)
+            return trade is null && control.Properties.TryGetValue("MachineItem", out var code)
+                && TakeFromWindow(source, machine, int.Parse(code, CultureInfo.InvariantCulture), shift, snapshot);
 
-        if (trade is not null && picked.Control.Properties.TryGetValue("TradeItem", out var stockIndex))
-        {
-            if (trade.Stock.FirstOrDefault(i => i.Index == int.Parse(stockIndex, CultureInfo.InvariantCulture)) is not { } stock)
-                return false;
-            if (!trade.CanSpendFunds) { player.Notice("You do not have permission to spend this faction's funds."); return true; }
-
-            var into = player.InventoryWindows.InventoryOwner()?.Id ?? CharacterId.None;
-
-            player.Say(new BuyItem(stock.Token, shift ? stock.Quantity : 1)
-            {
-                Tick = player.Session.CommandTick,
-                Equip = true,
-                IntoBag = !into.IsNone && player.InventoryWindows.BagShown(into),
-                Into = into,
-                SessionId = trade.SessionId,
-                InventoryRevision = trade.StockRevision
-            });
-            return true;
-        }
-
-        if (trade is null && WindowRightClick(picked.Screen, picked.Control, shift)) return true;
-
-        if (player.InventoryWindows.IsLootWindow(picked.Screen) || !picked.Control.Properties.TryGetValue("InventoryItem", out var index)
-            || player.InventoryWindows.WindowCharacter(picked.Screen) is not { ItemGrid: { } grid } lead)
-        {
+        if (source.Character is not { ItemGrid: { } grid } character || !control.Properties.TryGetValue("InventoryItem", out var index))
             return false;
-        }
+        if (player.FaithfulScreens.IsOpen("loot") && player.TradeWindows.TradeOpenerDeselected(snapshot)) return true;
 
         var item = grid.Items.FirstOrDefault(i => i.Index == int.Parse(index, CultureInfo.InvariantCulture));
         if (item is null) return false;
 
+        bool movable = InventoryCommands.IsMovableSection(item.Section);
+        if (source.Loot)
+        {
+            return trade is null && (movable || InventoryCommands.IsLimbSection(item.Section))
+                && OtherWindow(source) is { Character: { } receiver } && TakeFromLoot(character, receiver, item, shift, snapshot);
+        }
+
+        if (!CanAct(character)) return TransferUnavailable();
+
         var token = InventoryItemToken.Of(item);
-
-        if (trade is not null && lead.IsPlayer && InventoryCommands.IsMovableSection(item.Section))
+        if (trade is not null && character.IsPlayer && movable)
         {
-            player.TradeWindows.Sell(trade, lead.Id, token, shift ? item.Quantity : 1, null, 0);
+            player.TradeWindows.Sell(trade, character.Id, token, shift ? item.Quantity : 1, null, 0);
             return true;
         }
 
-        if (trade is null && OtherCharacterWindow(picked.Screen, lead.Id) is { } other)
-        {
-            if (!InventoryCommands.IsMovableSection(item.Section)) return false;
+        if (trade is null && movable && OtherWindow(source) is { } target)
+            return MoveToWindow(character, token, target, shift, snapshot);
 
-            bool otherBag = player.InventoryWindows.BagShown(other);
-            player.Say(new QuickMoveItem(lead.Id, token, shift, false) { Tick = player.Session.CommandTick, Into = other, IntoBag = otherBag, InventoryRevision = grid.Revision, TargetRevision = player.Session.CurrentSnapshot.Characters.FirstOrDefault(c => c.Id == other)?.ItemGrid?.Revision ?? 0 });
-            return true;
-        }
-
-        if (MapItemTowns?.Invoke(item.Record) is not null)
-            player.Say(new ReadMapItem(lead.Id, token) { Tick = player.Session.CommandTick, InventoryRevision = grid.Revision });
-        else player.Say(new QuickMoveItem(lead.Id, token, shift, player.InventoryWindows.BagShown(lead.Id)) { Tick = player.Session.CommandTick, InventoryRevision = grid.Revision });
-
-        return true;
+        return UseOwnItem(character, token, shift);
     }
 
     /// <summary>
-    /// The other player character whose window a right click in <paramref name="screen"/> moves to (the inventory or a pinned one,
-    /// docs/game/ui-screens.md section 6): of several, the one on top (engine choice); null when only <paramref name="own"/>'s windows are open.
+    /// The first registered open window with another owner and a supported transfer. Raising a window does not change the partner.
     /// </summary>
-    CharacterId? OtherCharacterWindow(string screen, CharacterId own)
+    ItemWindow? OtherWindow(ItemWindow source)
     {
-        if (InventoryWindows.ScreenKind(screen) is not ("inventory" or "bag")) return null;
-
-        var open = player.FaithfulScreens.OpenScreens;
-
-        for (int i = open.Count - 1; i >= 0; i--)
+        var screens = player.FaithfulScreens;
+        foreach (string screen in screens.Registered)
         {
-            if ((open[i] == "inventory" || InventoryWindows.IsPinnedInventory(open[i]))
-                && player.InventoryWindows.WindowCharacter(open[i]) is { } other && other.Id != own)
-            {
-                return other.Id;
-            }
+            if (screen == "limbs" || !screens.IsOpen(screen) || ItemWindowOf(screen) is not { } target) continue;
+            if (source.Character is { } owner && target.Character?.Id == owner.Id) continue;
+            if (source.IsInventory || target.IsInventory) return target;
         }
 
         return null;
     }
 
     /// <summary>
-    /// A right click on an item while the character's inventory and another item window are open (the original's release handler
-    /// <c>FUN_140714a20</c>, move <c>FUN_140713d20</c>): one unit goes to the other window, with Shift the whole stack (the original repeats the
-    /// one-unit move until it fails); into a character, its open bag window first, then its slots, then its grid
-    /// (<see cref="InventoryCommands.MoveInto"/>). Between the lead's inventory or bag and the shown machine, storage or container window, or the
-    /// open loot (true: taken).
+    /// Resolves the current owner of a registered inventory or machine window.
     /// </summary>
-    bool WindowRightClick(string screen, UiControl control, bool shift)
+    ItemWindow? ItemWindowOf(string screen)
+    {
+        if (ProductionWindows.IsMachineScreen(screen))
+        {
+            var machine = player.Production.Machine(player.Production.SiteOf(screen));
+            bool own = screen.EndsWith(ProductionWindows.OwnSuffix, StringComparison.Ordinal);
+            return machine is not null && ProductionWindows.ScreenFor(machine, own) == screen ? new(null, machine) : null;
+        }
+
+        bool loot = player.InventoryWindows.IsLootWindow(screen);
+        if (!loot && InventoryWindows.ScreenKind(screen) is not ("inventory" or "bag" or "limbs")) return null;
+
+        return player.InventoryWindows.WindowCharacter(screen) is { } character ? new(character, null, loot) : null;
+    }
+
+    /// <summary>
+    /// A remote inventory command must use a controlled character and a published inventory revision.
+    /// </summary>
+    bool CanAct(CharacterSnapshot character) => !player.IsRemoteSession
+        || character.ItemGrid is { Revision: > 0 } && player.Session.CanControlCharacter(character);
+
+    /// <summary>
+    /// The chosen window cannot complete the transfer.
+    /// </summary>
+    bool TransferUnavailable()
+    {
+        player.Notice("Unavailable");
+        return true;
+    }
+
+    /// <summary>
+    /// Buys a unit from the open shop, or the stack with Shift, using the recipient's open bag first.
+    /// </summary>
+    bool BuyFromTrade(TradeView trade, int index, bool shift)
+    {
+        if (trade.Stock.FirstOrDefault(i => i.Index == index) is not { } stock) return false;
+        if (!trade.CanSpendFunds)
+        {
+            player.Notice("You do not have permission to spend this faction's funds.");
+            return true;
+        }
+
+        var into = player.InventoryWindows.InventoryOwner()?.Id ?? CharacterId.None;
+        player.Say(new BuyItem(stock.Token, shift ? stock.Quantity : 1)
+        {
+            Tick = player.Session.CommandTick,
+            Equip = true,
+            IntoBag = !into.IsNone && player.InventoryWindows.BagShown(into),
+            Into = into,
+            SessionId = trade.SessionId,
+            InventoryRevision = trade.StockRevision,
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// Recognises a map from its item record. Remote clicks use the loaded presentation data and leave discoveries to the authority.
+    /// Other items use the ordinary quick action, including reading blueprints and invoking registered item-use handlers.
+    /// </summary>
+    bool UseOwnItem(CharacterSnapshot character, InventoryItemToken token, bool shift)
+    {
+        var record = player.IsRemoteSession ? player.Frontend.GameData?.Find(token.Record) : player.TooltipRuntime.ItemRecordOf?.Invoke(token.Record);
+        long tick = player.Session.CommandTick;
+        ulong revision = character.ItemGrid!.Revision;
+        if (record?.Type == FcsRecordType.MapItem)
+            player.Say(new ReadMapItem(character.Id, token) { Tick = tick, InventoryRevision = revision });
+        else
+            player.Say(new QuickMoveItem(character.Id, token, shift, player.InventoryWindows.BagShown(character.Id))
+            {
+                Tick = tick,
+                InventoryRevision = revision,
+            });
+
+        return true;
+    }
+
+    /// <summary>
+    /// Moves an item from a character to the resolved partner window.
+    /// </summary>
+    bool MoveToWindow(CharacterSnapshot source, InventoryItemToken token, ItemWindow target, bool shift, WorldSnapshot snapshot)
     {
         int count = shift ? 0 : 1;
-        if (!player.FaithfulScreens.IsOpen("inventory") || player.InventoryWindows.InventoryOwner() is not { ItemGrid: { } grid } lead)
-            return false;
+        if (target.Machine is { } machine) return PutInWindow(source, machine, token, count, snapshot);
 
-        // An item of a machine window comes out of that window's machine; the inventory's go to the shown (target) window.
-        string machineScreen = ProductionWindows.IsMachineScreen(screen) ? screen : "storage";
-        var shown = player.Production.Machine(player.Production.SiteOf(machineScreen));
-        bool own = machineScreen.EndsWith(ProductionWindows.OwnSuffix, StringComparison.Ordinal);
-        var machine = shown is not null && player.FaithfulScreens.IsOpen(ProductionWindows.ScreenFor(shown, own)) ? shown : null;
+        var other = target.Character!;
+        if (other.ItemGrid is not { } destination) return TransferUnavailable();
+        if (target.Loot) return PutInLoot(source, other, token, count, snapshot);
+        if (!CanAct(other)) return TransferUnavailable();
 
-        // The loot's partner is the shown character, the looter or one selected after it (the original's window pair, Observed).
-        var looter = player.Session.CurrentSnapshot.LootOpener;
-        bool loot = player.FaithfulScreens.IsOpen("loot") && !looter.IsNone;
-
-        if (machine is not null && control.Properties.TryGetValue("MachineItem", out var raw))
+        player.Say(new QuickMoveItem(source.Id, token, shift, false)
         {
-            int code = int.Parse(raw, CultureInfo.InvariantCulture);
-            player.Say(new TakeFromMachine(lead.Id, machine.Site, code >= 1000 ? -1 : code - 10, Math.Max(0, code - 1000), Count: count)
-            {
-                Tick = player.Session.CommandTick,
-                BagFirst = player.FaithfulScreens.IsOpen("bag"),
-                InventoryRevision = grid.Revision,
-                StorageRevision = machine.StorageRevision,
-                ContainerSessionId = machine.ContainerSessionId
-            });
-            return true;
-        }
-
-        if (!control.Properties.TryGetValue("InventoryItem", out var index)) return false;
-
-        int at = int.Parse(index, CultureInfo.InvariantCulture);
-
-        if (player.InventoryWindows.IsLootWindow(screen))
-        {
-            if (!loot || player.TradeWindows.LootBody()?.ItemGrid?.Items.FirstOrDefault(i => i.Index == at) is not { } looted)
-                return false;
-
-            player.Say(new TakeLootItem(Token(looted))
-            {
-                Tick = player.Session.CommandTick,
-                Receiver = lead.Id == looter ? CharacterId.None : lead.Id,
-                Count = count,
-                BagFirst = player.FaithfulScreens.IsOpen("bag"),
-                Actor = lead.Id,
-                Target = player.Session.CurrentSnapshot.OpenLoot,
-                SessionId = player.Session.CurrentSnapshot.LootSessionId,
-                InventoryRevision = player.TradeWindows.LootBody()!.ItemGrid!.Revision,
-                DestinationRevision = grid.Revision
-            });
-            return true;
-        }
-
-        if (screen is not ("inventory" or "bag") || grid.Items.FirstOrDefault(i => i.Index == at) is not { } item
-            || !InventoryCommands.IsMovableSection(item.Section))
-        {
-            return false;
-        }
-
-        // The looter's items go to the loot before a machine; another character's go to a shown machine first, as before it could use the loot.
-        if (loot && (lead.Id == looter || machine is null))
-        {
-            player.Say(new PutLootItem(lead.Id, Token(item))
-            {
-                Tick = player.Session.CommandTick,
-                Count = count,
-                BagFirst = player.FaithfulScreens.IsOpen("loot-bag"),
-                Actor = lead.Id,
-                Target = player.Session.CurrentSnapshot.OpenLoot,
-                SessionId = player.Session.CurrentSnapshot.LootSessionId,
-                InventoryRevision = grid.Revision,
-                DestinationRevision = player.TradeWindows.LootBody()?.ItemGrid?.Revision ?? 0
-            });
-            return true;
-        }
-
-        if (machine is null) return false;
-
-        bool inputs = machine.Inputs.Count > 0 || !machine.HasStorage;
-        int slot = inputs ? machine.Inputs.ToList().FindIndex(i => i.Item == item.Record) : -1;
-        if (inputs && slot < 0) return true;   // no input takes it
-
-        player.Say(new PutInMachine(lead.Id, Token(item), machine.Site, slot, -1, 0, count) { Tick = player.Session.CommandTick, InventoryRevision = grid.Revision, StorageRevision = machine.StorageRevision, ContainerSessionId = machine.ContainerSessionId });
+            Tick = player.Session.CommandTick,
+            Into = other.Id,
+            IntoBag = player.InventoryWindows.BagShown(other.Id),
+            InventoryRevision = source.ItemGrid!.Revision,
+            TargetRevision = destination.Revision,
+        });
         return true;
+    }
 
-        static InventoryItemToken Token(InventoryItemView i) => InventoryItemToken.Of(i);
+    /// <summary>
+    /// Whether the displayed loot session can address this body and the receiving or depositing character.
+    /// </summary>
+    bool CanTransferLoot(CharacterSnapshot body, CharacterSnapshot actor, WorldSnapshot snapshot) =>
+        player.FaithfulScreens.IsOpen("loot") && snapshot.OpenLoot == body.Id && !snapshot.LootOpener.IsNone && CanAct(actor)
+        && (!player.IsRemoteSession || snapshot.LootSessionId > 0 && body.ItemGrid is { Revision: > 0 });
+
+    /// <summary>
+    /// Takes from the loot's inventory, bag or limbs into the resolved character's inventory.
+    /// </summary>
+    bool TakeFromLoot(CharacterSnapshot body, CharacterSnapshot receiver, InventoryItemView item, bool shift, WorldSnapshot snapshot)
+    {
+        if (receiver.ItemGrid is not { } grid || !CanTransferLoot(body, receiver, snapshot)) return TransferUnavailable();
+
+        player.Say(new TakeLootItem(InventoryItemToken.Of(item))
+        {
+            Tick = player.Session.CommandTick,
+            Receiver = receiver.Id == snapshot.LootOpener ? CharacterId.None : receiver.Id,
+            Count = shift ? 0 : 1,
+            BagFirst = player.InventoryWindows.BagShown(receiver.Id),
+            Actor = receiver.Id,
+            Target = body.Id,
+            SessionId = snapshot.LootSessionId,
+            InventoryRevision = body.ItemGrid!.Revision,
+            DestinationRevision = grid.Revision,
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// Deposits in the loot's open bag first, or in the loot's inventory.
+    /// </summary>
+    bool PutInLoot(CharacterSnapshot source, CharacterSnapshot body, InventoryItemToken token, int count, WorldSnapshot snapshot)
+    {
+        if (!CanTransferLoot(body, source, snapshot)) return TransferUnavailable();
+
+        player.Say(new PutLootItem(source.Id, token)
+        {
+            Tick = player.Session.CommandTick,
+            Count = count,
+            BagFirst = player.FaithfulScreens.IsOpen("loot-bag"),
+            Actor = source.Id,
+            Target = body.Id,
+            SessionId = snapshot.LootSessionId,
+            InventoryRevision = source.ItemGrid!.Revision,
+            DestinationRevision = body.ItemGrid!.Revision,
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// Storage transactions use the shown revision. A fixture container additionally uses its active session and opener.
+    /// A party grant must allow the requested direction.
+    /// </summary>
+    bool CanTransferMachine(MachineSnapshot machine, CharacterSnapshot actor, WorldSnapshot snapshot, SiteRight rights, out ulong accessRevision)
+    {
+        var grant = snapshot.Party?.Received(player.Session.LocalPlayer, machine.Site);
+        accessRevision = grant?.Revision ?? 0;
+        return CanAct(actor)
+            && (!player.IsRemoteSession || machine.StorageRevision != 0 && (!machine.IsContainer
+                || machine.ContainerSessionId != 0 && machine.ContainerOpener == actor.Id && snapshot.OpenContainer == machine.Site))
+            && (grant is null || (grant.Rights & rights) == rights);
+    }
+
+    /// <summary>
+    /// Takes an item from the clicked machine into the resolved character's inventory.
+    /// </summary>
+    bool TakeFromWindow(ItemWindow source, MachineSnapshot machine, int code, bool shift, WorldSnapshot snapshot)
+    {
+        if (OtherWindow(source) is not { Character: { ItemGrid: { } grid } actor }) return false;
+        if (!CanTransferMachine(machine, actor, snapshot, SiteRight.Withdraw | SiteRight.View, out ulong access)) return TransferUnavailable();
+
+        int slot = code >= 1000 ? -1 : code - 10;
+        int index = Math.Max(0, code - 1000);
+        var stored = slot switch
+        {
+            -1 => machine.Storage?.Items.FirstOrDefault(i => i.Index == index),
+            -2 when machine.Craft is null => machine.Output?.Held,
+            >= 0 when slot < machine.Inputs.Count && machine.Inputs[slot].Stray is null => machine.Inputs[slot].Held,
+            _ => null,
+        };
+        if (slot == -1 && stored is null) return TransferUnavailable();
+
+        player.Say(new TakeFromMachine(actor.Id, machine.Site, slot, index, Count: shift ? 0 : 1)
+        {
+            Tick = player.Session.CommandTick,
+            BagFirst = player.InventoryWindows.BagShown(actor.Id),
+            Item = stored is null ? null : InventoryItemToken.Of(stored),
+            InventoryRevision = grid.Revision,
+            StorageRevision = machine.StorageRevision,
+            ContainerSessionId = machine.IsContainer ? machine.ContainerSessionId : 0,
+            AccessRevision = access,
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// Deposits into a machine's matching input or its storage grid.
+    /// </summary>
+    bool PutInWindow(CharacterSnapshot source, MachineSnapshot machine, InventoryItemToken token, int count, WorldSnapshot snapshot)
+    {
+        if (!CanTransferMachine(machine, source, snapshot, SiteRight.Deposit, out ulong access)) return TransferUnavailable();
+
+        int slot = -1;
+        if (machine.Inputs.Count > 0 || !machine.HasStorage)
+        {
+            for (int i = 0; i < machine.Inputs.Count && slot < 0; i++)
+                if (machine.Inputs[i].Item == token.Record) slot = i;
+
+            if (slot < 0) return TransferUnavailable();
+        }
+
+        player.Say(new PutInMachine(source.Id, token, machine.Site, slot, -1, 0, count)
+        {
+            Tick = player.Session.CommandTick,
+            InventoryRevision = source.ItemGrid!.Revision,
+            StorageRevision = machine.StorageRevision,
+            ContainerSessionId = machine.IsContainer ? machine.ContainerSessionId : 0,
+            AccessRevision = access,
+        });
+        return true;
     }
 
     #endregion

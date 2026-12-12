@@ -6,7 +6,7 @@ namespace Meitou.Simulation.Items;
 /// <summary>
 /// World-session inventory revisions, including object replacement with identical visible token fields.
 /// </summary>
-internal sealed class InventoryVersions
+internal sealed class InventoryVersions(bool trackClicks = true)
 {
     /// <summary>
     /// The last observed state of an inventory or a machine's finished items.
@@ -22,6 +22,27 @@ internal sealed class InventoryVersions
         /// The revision issued for this state.
         /// </summary>
         public ulong Revision;
+
+        /// <summary>
+        /// A destination may accept automatic placement across unrelated edits only while the worn bag is the same.
+        /// </summary>
+        internal Inventory? Bag;
+
+        /// <summary>
+        /// Superseded revisions of this inventory, allocated only on mutation.
+        /// </summary>
+        internal RecentRevisions<Inventory?>? Previous;
+
+        /// <summary>
+        /// Current visible cells, rebuilt with the revision after list indices shift. A site uses direct indices.
+        /// </summary>
+        internal Dictionary<(string Section, int X, int Y), (int Flat, int Direct)>? Cells;
+
+        /// <summary>
+        /// Accepts a recently displayed revision of this grid, never one from another inventory.
+        /// </summary>
+        internal bool Recognizes(ulong revision) => revision != 0 &&
+            (Revision == revision || Previous?.TryGet(revision, out var bag) == true && ReferenceEquals(Bag, bag));
     }
 
     /// <summary>
@@ -29,14 +50,14 @@ internal sealed class InventoryVersions
     /// </summary>
     internal readonly record struct ItemState(ItemInstance Instance, Inventory? Contents, string Section, int X, int Y, int Quantity, float Quality,
         string Material, string Company, int Level, string Colour, string Crafter, string Uniform, float Charges, float MaxCharges,
-        float LimbDamage, float LimbWear, float LimbStun, int StolenFrom, bool Locked, bool Death, bool Unique, int Function, TradeReceipt? Receipt, bool Rotated, string ModTag)
+        float LimbDamage, float LimbWear, float LimbStun, StolenMark Mark, bool Locked, bool Death, bool Unique, int Function, TradeReceipt? Receipt, bool Rotated, string Tags)
     {
         /// <summary>
         /// Captures one item and the identity of its nested grid.
         /// </summary>
         public static ItemState Of(ItemInstance item) => new(item, item.Contents, item.Section, item.X, item.Y, item.Quantity, item.Quality,
             item.MaterialId, item.CompanyId, item.Level, item.ColourId, item.Crafter, item.Uniform, item.Charges, item.MaxCharges,
-            item.LimbDamage, item.LimbWear, item.LimbStun, item.StolenFrom, item.LockedOn, item.Death, item.Unique, item.ItemFunction, item.Buyback, item.Rotated, item.ModTag);
+            item.LimbDamage, item.LimbWear, item.LimbStun, item.Mark, item.LockedOn, item.Death, item.Unique, item.ItemFunction, item.Buyback, item.Rotated, item.Tags);
     }
 
     /// <summary>
@@ -48,6 +69,11 @@ internal sealed class InventoryVersions
     /// Last issued inventory revision.
     /// </summary>
     ulong _revision;
+
+    /// <summary>
+    /// Character projections can publish distinct stacks on parallel workers.
+    /// </summary>
+    ulong Next() => Interlocked.Increment(ref _revision);
 
     /// <summary>
     /// Evidence stamps follow one stack's native identity and intrinsic state, independently of its placement.
@@ -68,7 +94,7 @@ internal sealed class InventoryVersions
         ulong contents = item.Contents is { } bag ? Read(bag) : 0;
         if (_references.TryGetValue(item, out var stamp) && stamp.State == state && stamp.Contents == contents) return stamp.Id;
 
-        var id = _revision = checked(_revision + 1);
+        var id = Next();
         _references.AddOrUpdate(item, new(state, contents, id));
         return id;
     }
@@ -92,9 +118,15 @@ internal sealed class InventoryVersions
         int index = 0;
         if (stamp.Revision != 0 && Matches(items, stamp.Items, ref index) && index == stamp.Items.Count) return stamp.Revision;
 
+        if (trackClicks && stamp.Revision != 0 && items is not null)
+        {
+            (stamp.Previous ??= new()).Remember(stamp.Revision, stamp.Bag);
+            (stamp.Cells ??= []).Clear();
+        }
         stamp.Items.Clear();
-        Capture(items, stamp.Items);
-        stamp.Revision = _revision = checked(_revision + 1);
+        stamp.Bag = null;
+        Capture(items, stamp, root: true);
+        stamp.Revision = Next();
         return stamp.Revision;
     }
 
@@ -117,14 +149,108 @@ internal sealed class InventoryVersions
     /// <summary>
     /// Refreshes the cached item stream after a change.
     /// </summary>
-    static void Capture(List<ItemInstance>? items, List<ItemState> saved)
+    static void Capture(List<ItemInstance>? items, Stamp stamp, bool root, bool worn = false)
     {
         if (items is null) return;
 
-        foreach (var item in items)
+        for (int i = 0; i < items.Count; i++)
         {
-            saved.Add(ItemState.Of(item));
-            if (item.Contents is { } bag) Capture(bag.Items, saved);
+            var item = items[i];
+            if (root || worn) stamp.Cells?.TryAdd((item.Section, item.X, item.Y), (stamp.Items.Count, root ? i : -1));
+            stamp.Items.Add(ItemState.Of(item));
+            if (item.Contents is not { } bag) continue;
+
+            bool attached = root && item.Section == "backpack_attach";
+            if (attached) stamp.Bag = bag;
+            Capture(bag.Items, stamp, false, attached);
         }
     }
+
+    /// <summary>
+    /// A player can keep taking one unit from their own partially depleted stack, never from a replacement or another player's split.
+    /// </summary>
+    sealed record Remainder(PlayerId Player, Inventory Grid, ulong Current, RecentRevisions<int> Quantities);
+
+    /// <summary>
+    /// Only partially moved stacks need a continuation.
+    /// </summary>
+    readonly ConditionalWeakTable<ItemInstance, Remainder> _remainders = new();
+
+    /// <summary>
+    /// Remember a committed decrement only when every other property of the original stack stayed intact.
+    /// </summary>
+    void Decrement(PlayerId player, Inventory grid, ItemState before, ulong reference, int units)
+    {
+        var item = before.Instance;
+        if (units >= before.Quantity || ItemState.Of(item) != (before with { Quantity = before.Quantity - units }))
+        {
+            _remainders.Remove(item);
+            return;
+        }
+
+        var history = _remainders.TryGetValue(item, out var old) && old.Player == player && old.Grid == grid && old.Current == reference
+            ? old.Quantities : new RecentRevisions<int>();
+        history.Remember(reference, before.Quantity);
+        _remainders.AddOrUpdate(item, new(player, grid, ReferenceOf(item), history));
+    }
+
+    /// <summary>
+    /// An echo of an earlier quantity is usable only by the issuer who took every missing unit.
+    /// </summary>
+    bool OwnSplit(PlayerId player, Inventory grid, ItemInstance item, InventoryItemToken token, ulong reference) =>
+        _remainders.TryGetValue(item, out var split) && split.Player == player && split.Grid == grid && split.Current == reference
+        && split.Quantities.TryGet(token.ReferenceStamp, out int quantity) && quantity == token.Quantity;
+
+    /// <summary>
+    /// Resolve native automatic placement. Explicit storage cells and legacy index-only inputs keep strict revisions.
+    /// </summary>
+    internal bool Resolve(SimCommand command, Inventory source, ulong revision, InventoryItemToken token,
+        Inventory? destination, ulong target, out InventoryItemToken current, out ItemInstance item, bool site = false)
+    {
+        current = token;
+        item = null!;
+        bool local = command.Issuer is null;
+        bool stamped = !local && token.ReferenceStamp != 0;
+        if (destination is not null && !MatchesGrid(destination, target, local, stamped)) return false;
+
+        ulong live = Read(source);
+        var stamp = _stamps.GetOrCreateValue(source);
+        bool exact = live == revision || local && revision == 0;
+        if (!exact && (!stamped || !stamp.Recognizes(revision))) return false;
+
+        int index = token.Index;
+        if (index < 0) return false;
+        if (!exact)
+        {
+            string section = site && command is Production.TakeFromMachine take ? GroundBags.GridSection(take.Site) : token.Section;
+            if (stamp.Cells?.TryGetValue((section, token.X, token.Y), out var at) != true) return false;
+            index = site ? at.Direct : at.Flat;
+        }
+        if (site && (uint)index >= source.Items.Count || (uint)index >= stamp.Items.Count) return false;
+
+        item = site ? source.Items[index] : stamp.Items[index].Instance;
+        current = token with { Index = index };
+        if (!stamped) return HeldItems.Matches(item, current, !site);
+
+        var actor = command.Issuer!.Value;
+        ulong reference = ReferenceOf(item);
+        if (reference != token.ReferenceStamp)
+        {
+            if (exact || !OwnSplit(actor, source, item, token, reference)) return false;
+            current = current with { Quantity = item.Quantity, ReferenceStamp = reference };
+        }
+        if (!HeldItems.Matches(item, current, !site)) return false;
+        if (item.Quantity > 1)
+        {
+            var before = ItemState.Of(item);
+            (command.Operation ??= new()).Committed = units => Decrement(actor, source, before, reference, units);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Automatic destinations re-evaluate room and equipment against live state. A missing or replaced grid is never a candidate.
+    /// </summary>
+    bool MatchesGrid(Inventory grid, ulong revision, bool local, bool stamped) =>
+        local && revision == 0 || Read(grid) == revision || stamped && _stamps.GetOrCreateValue(grid).Recognizes(revision);
 }

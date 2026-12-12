@@ -1165,12 +1165,49 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// <summary>
     /// Sends a command to the world (and plays its sound).
     /// </summary>
-    internal void Say(SimCommand command)
+    internal void Say(SimCommand command) => Say(command, null);
+
+    /// <summary>
+    /// A remote inventory action sounds only on commitment. The bound request owns the callback, including submission errors.
+    /// </summary>
+    internal void Say(SimCommand command, Action? committed)
     {
         TalkRequests.Cancel();
-        command = FixtureIntents.Prepare(Session, SelectedIds(), command);
+        command = FixtureIntents.Prepare(Session, SelectedIds(), command) with { ManualInput = true };
+        if (Session is RemotePlayerSession remote && ItemOperation.Tracked(command))
+        {
+            remote.Submit(command, reply => FinishItem(command, reply, committed));
+            return;
+        }
+
         InterfaceSounds.SoundForCommand(command);
-        Session.Submit(command with { ManualInput = true });
+        Session.Submit(command);
+        committed?.Invoke();
+    }
+
+    /// <summary>
+    /// Never infer a move from an Evaluated receipt. A rejected drag reconciles against the corresponding snapshot.
+    /// </summary>
+    void FinishItem(SimCommand command, RemoteCommandCompletion reply, Action? committed)
+    {
+        var receipt = reply.Receipt;
+        if (receipt?.Item is { Outcome: ItemOutcome.Moved })
+        {
+            InterfaceSounds.SoundForCommand(command);
+            committed?.Invoke();
+            return;
+        }
+
+        if (command is Simulation.Items.HeldCommand held) InventoryWindows.Rejected(held.Serial, receipt?.Revision ?? 0);
+        if (command is Simulation.Items.ReturnHeld) return;
+        string message = receipt?.Item?.Outcome switch
+        {
+            ItemOutcome.Full => "No room for that item.",
+            ItemOutcome.Changed => "The inventory changed. Try again.",
+            ItemOutcome.Denied => "You cannot access that inventory.",
+            _ => "Could not move that item.",
+        };
+        Notice(message, error: true);
     }
 
     /// <summary>

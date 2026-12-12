@@ -115,7 +115,7 @@ public sealed class ItemInstance
     /// </summary>
     int _quantity = 1;
     /// <summary>
-    /// The units in the stack (the save's <c>quantity</c>); fewer drop that many from the buy-back receipt, more drop the receipt.
+    /// The units in the stack (the save's <c>quantity</c>). Removed units leave the buy-back receipt first.
     /// </summary>
     public int Quantity
     {
@@ -123,7 +123,6 @@ public sealed class ItemInstance
         set
         {
             if (value < _quantity && Buyback is { } receipt) Buyback = receipt.Skip(_quantity - value);
-            else if (value > _quantity) Buyback = null;
             _quantity = value;
         }
     }
@@ -132,7 +131,7 @@ public sealed class ItemInstance
     /// </summary>
     TradeReceipt? _buyback;
     /// <summary>
-    /// The receipt of the trade that bought the stack, for undoing it at the same coins; null once its trade window has closed.
+    /// The receipt of the stack's first <see cref="TradeReceipt.Units"/> units; null once its trade window has closed.
     /// </summary>
     internal TradeReceipt? Buyback
     {

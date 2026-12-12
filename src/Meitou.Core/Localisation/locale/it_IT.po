@@ -8093,3 +8093,15 @@ msgstr "Accesso duraturo"
 
 msgid "Saved until revoked or either player leaves the party."
 msgstr "Salvato fino alla revoca o all’uscita di uno dei due giocatori dal gruppo."
+
+msgid "No room for that item."
+msgstr "Non c’è spazio per questo oggetto."
+
+msgid "The inventory changed. Try again."
+msgstr "L’inventario è cambiato. Riprova."
+
+msgid "You cannot access that inventory."
+msgstr "Non puoi accedere a questo inventario."
+
+msgid "Could not move that item."
+msgstr "Impossibile spostare questo oggetto."

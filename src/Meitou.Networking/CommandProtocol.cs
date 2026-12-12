@@ -245,6 +245,9 @@ public static class CommandProtocol
             var result = JsonSerializer.Deserialize<CommandReceiptMessage>(frame.Payload.Span, Json) ?? throw new InvalidDataException("Empty receipt.");
             if (result.World == Guid.Empty || result.Receipt is null || !Enum.IsDefined(result.Receipt.Status) || result.Receipt.Tick < 0)
                 throw new InvalidDataException("Invalid receipt.");
+            if (result.Receipt.Item is { } item && (!Enum.IsDefined(item.Outcome) || item.Units < 0
+                || item.Outcome != ItemOutcome.Moved && item.Units != 0 || item.Outcome == ItemOutcome.Moved && result.Receipt.Status != AuthorityStatus.Evaluated))
+                throw new InvalidDataException("Invalid inventory result.");
             return result;
         }
         catch (JsonException e)

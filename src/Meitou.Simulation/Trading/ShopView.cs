@@ -11,17 +11,21 @@ namespace Meitou.Simulation.Trading;
 /// containers (the section callbacks <c>FUN_140952c70</c>, <c>FUN_140952cf0</c>, <c>FUN_140952da0</c>): units taken out leave the containers'
 /// matching items (<c>FUN_140952a70</c>), units put in go to the first container that takes them (<c>FUN_1409529e0</c>), and what none takes is
 /// destroyed (<c>FUN_140799af0</c>) while its copy stays in the grid. <b>Engine choice</b>: the write-back compares the grid with what it last
-/// mirrored (<see cref="Write"/>) where the original reacts to each change; the units that left are taken from the containers' items alike to
-/// them (<see cref="Alike"/>), as the original takes them.
+/// mirrored (<see cref="Write"/>) where the original reacts to each change. The write-back matches the stack kind and carries its charges.
 /// </summary>
 sealed class ShopView
 {
+    /// <summary>
+    /// Exact backing objects for packed backpacks shown or lifted from this window.
+    /// </summary>
+    public ShopLoadedBags LoadedBags { get; } = new();
+
     /// <summary>
     /// What the grid held when it last matched the containers, by kind of stack (each sample a copy).
     /// </summary>
     List<Kind> _mirrored = [];
     ulong _containersHash;
-    readonly InventoryVersions _containerVersions = new();
+    readonly InventoryVersions _containerVersions = new(trackClicks: false);
 
     /// <summary>Physical stock changed outside the trader window since its last write.</summary>
     public bool ContainersChanged(IReadOnlyList<StockBox> boxes) => _containersHash != HashOf(boxes);
@@ -47,21 +51,29 @@ sealed class ShopView
     public bool Pending { get; private set; }
 
     /// <summary>
+    /// A legacy window with packed goods cannot trade while its physical stock is still waiting for the migration.
+    /// </summary>
+    public bool AwaitingPackedStock(Shop shop) => Pending && shop.Window.Items.Any(LoadedBagTrade.ContainsGoods);
+
+    /// <summary>
     /// Builds the trader window from canonical goods. An external refresh preserves active receipts only for matching surviving units;
     /// a restock or a freshly opened projection starts without old window receipts.
     /// </summary>
     public void Build(World world, Shop shop, IReadOnlyList<StockBox> boxes, bool preserveReceipts = false)
     {
-        var receipts = preserveReceipts
-            ? shop.Window.Items.Where(i => i.Buyback is not null).Select(i => (Sample: i, Receipt: i.Buyback!)).ToList()
-            : null;
+        var receipts = preserveReceipts ? Receipts(shop.Window) : null;
         var (columns, rows) = shop.ViewSize;
         shop.Window = new Inventory(columns, rows) { StackBonusMult = Shop.StockStackMult };
+        var heldBags = LoadedBags.Held(world, shop);
 
         foreach (var box in boxes)
         {
             foreach (var item in box.Grid.Items)
-                if (item.ItemFunction != PlayerSystem.MoneyFunction) PutCopy(shop, item, receipts);
+            {
+                if (item.ItemFunction == PlayerSystem.MoneyFunction || heldBags.Contains(item)) continue;
+                if (LoadedBagTrade.ContainsGoods(item)) LoadedBags.Show(world, shop.Window, box.Grid, item);
+                else PutCopy(shop, item, receipts);
+            }
         }
 
         InventoryCommands.Arrange(world, shop.Window, ItemOwner.Stock, InventoryArrangeReason.StockShown);
@@ -72,40 +84,69 @@ sealed class ShopView
     }
 
     /// <summary>
-    /// Copies one canonical stack, keeping at most its surviving units' receipt coins from the previous window. Sessions remain separate;
-    /// units without an identical receipt-bearing predecessor are ordinary stock. Physical inventories never receive these receipts.
+    /// One receipt from the previous window, with whether its last covered unit was partly charged.
     /// </summary>
-    static void PutCopy(Shop shop, ItemInstance source, List<(ItemInstance Sample, TradeReceipt Receipt)>? receipts)
+    readonly record struct StockReceipt(ItemInstance Sample, TradeReceipt? Receipt, bool Part);
+
+    /// <summary>
+    /// Captures receipt prefixes from the previous projection.
+    /// </summary>
+    static List<StockReceipt> Receipts(Inventory window)
+    {
+        var receipts = new List<StockReceipt>();
+        foreach (var item in window.Items)
+            if (item.Buyback is { } receipt && !LoadedBagTrade.ContainsGoods(item))
+                receipts.Add(new(item, receipt, receipt.Units == item.Quantity && HasPart(item)));
+
+        return receipts;
+    }
+
+    /// <summary>
+    /// Copies one canonical stack, keeping at most its surviving units' receipt coins from the previous window.
+    /// </summary>
+    static void PutCopy(Shop shop, ItemInstance source, List<StockReceipt>? receipts)
     {
         var copy = source.Copy();
+        copy.Buyback = null;
         if (receipts is not null)
         {
-            copy.Buyback = null;
             for (int i = 0; i < receipts.Count; i++)
             {
                 var prior = receipts[i];
-                if (prior.Receipt.Coins.Length == 0 || !ReceiptMatches(source, prior.Sample)) continue;
+                if (prior.Receipt is not { } receipt || !ReceiptMatches(copy, prior.Sample)) continue;
 
-                int count = Math.Min(copy.Quantity, prior.Receipt.Coins.Length);
+                bool hasPart = HasPart(copy);
+                int full = Math.Min(copy.Quantity - (hasPart ? 1 : 0), receipt.Units - (prior.Part ? 1 : 0));
+                bool takePart = prior.Part && full == receipt.Units - 1 && hasPart && copy.Charges == prior.Sample.Charges;
+                int count = full + (takePart ? 1 : 0);
+                if (count == 0) continue;
+
                 var unit = count == copy.Quantity ? copy : copy.WithQuantity(count);
-                unit.Buyback = prior.Receipt.Take(count);
-                receipts[i] = (prior.Sample, prior.Receipt.Skip(count));
+                if (takePart) unit.Charges = copy.Charges;
+                unit.Buyback = receipt.Take(count);
+                receipts[i] = prior with { Receipt = receipt.Skip(count) };
                 Put(shop.Window, unit);
                 if (ReferenceEquals(unit, copy)) return;
                 copy.Quantity -= count;
+                if (takePart) copy.Charges = copy.MaxCharges;
             }
         }
         Put(shop.Window, copy);
     }
 
     /// <summary>
-    /// Goods whose price and identity match the receipt's goods. Nonempty containers cannot be traded and do not inherit receipt provenance.
+    /// Goods of the same intrinsic kind as the prior receipt. Partial charges are matched per unit after the kind is known.
     /// </summary>
     static bool ReceiptMatches(ItemInstance item, ItemInstance prior) => Inventory.SameStack(item, prior)
-        && item.CompanyId == prior.CompanyId && item.Type == prior.Type && item.Level == prior.Level
+        && item.Type == prior.Type && item.Level == prior.Level
         && item.Crafter == prior.Crafter && item.Uniform == prior.Uniform && item.ColourId == prior.ColourId
-        && item.Charges == prior.Charges && item.MaxCharges == prior.MaxCharges && item.AttachSlot == prior.AttachSlot
+        && (item.MaxCharges > 1 || item.Charges == prior.Charges) && item.AttachSlot == prior.AttachSlot
         && (item.Contents is null && prior.Contents is null || item.Contents is { Items.Count: 0 } && prior.Contents is { Items.Count: 0 });
+
+    /// <summary>
+    /// Whether the last unit is partly charged.
+    /// </summary>
+    static bool HasPart(ItemInstance item) => item.MaxCharges > 1 && item.Charges < item.MaxCharges;
 
     /// <summary>
     /// The grid holds goods the containers do not (an older save's stock, read into it): the next <see cref="Write"/> hands them all over.
@@ -120,28 +161,33 @@ sealed class ShopView
     /// <summary>
     /// Writes what changed in the grid since it last matched into <paramref name="boxes"/>: units gone leave them, new units go in.
     /// </summary>
-    public void Write(Shop shop, IReadOnlyList<StockBox> boxes)
+    public void Write(World world, Shop shop, IReadOnlyList<StockBox> boxes)
     {
         if (!Live) return;
+        if (Pending && !LoadedBags.Adopt(world, shop.Window, boxes)) return;
 
         var now = Tally(shop.Window.Items);
         bool changed = false;
 
         foreach (var was in _mirrored)
         {
-            int left = UnitsOf(now, was);
-            if (left >= was.Units) continue;
+            var left = Matching(now, was);
+            int units = was.Units - left.Units;
+            double charges = was.Charges - left.Charges;
+            if (units <= 0 && charges <= 0) continue;
 
-            Remove(boxes, was, was.Units - left);
+            Remove(boxes, was, units, charges);
             changed = true;
         }
 
         foreach (var kind in now)
         {
-            int was = UnitsOf(_mirrored, kind);
-            if (kind.Units == was) continue;
+            var was = Matching(_mirrored, kind);
+            int units = kind.Units - was.Units;
+            double charges = kind.Charges - was.Charges;
+            if (units <= 0 && charges <= 0) continue;
 
-            if (kind.Units > was) Add(boxes, kind, kind.Units - was);
+            Add(boxes, kind, units, charges);
             changed = true;
         }
 
@@ -149,6 +195,11 @@ sealed class ShopView
         _containersHash = HashOf(boxes);
         Pending = false;
     }
+
+    /// <summary>
+    /// Records a packed bag's simultaneous physical and visual stock changes as already synchronized.
+    /// </summary>
+    public void PhysicalTrade(IReadOnlyList<StockBox> boxes) => _containersHash = HashOf(boxes);
 
     /// <summary>
     /// Empties the window back to its first size (its goods are the containers').
@@ -199,11 +250,18 @@ sealed class ShopView
 
         foreach (var item in items)
         {
+            if (LoadedBagTrade.ContainsGoods(item)) continue;
+
             bool bag = item.Contents is not null;
             int k = tally.FindIndex(t => t.Is(item, bag));
+            double charges = TotalCharges(item);
 
-            if (k < 0) tally.Add(new Kind(item, bag, item.Quantity));
-            else tally[k] = tally[k] with { Units = tally[k].Units + item.Quantity };
+            if (k < 0) tally.Add(new Kind(item, bag, item.Quantity, charges));
+            else
+            {
+                var kind = tally[k];
+                tally[k] = kind with { Units = kind.Units + item.Quantity, Charges = kind.Charges + charges };
+            }
         }
 
         return tally;
@@ -215,53 +273,63 @@ sealed class ShopView
     static List<Kind> Frozen(List<Kind> tally) => [.. tally.Select(k => k with { Sample = k.Sample.WithQuantity(k.Units) })];
 
     /// <summary>
-    /// The units of <paramref name="kind"/>'s kind in <paramref name="tally"/>.
+    /// The matching kind in <paramref name="tally"/>; an absent kind contributes no units or charges.
     /// </summary>
-    static int UnitsOf(List<Kind> tally, Kind kind)
+    static (int Units, double Charges) Matching(List<Kind> tally, Kind kind)
     {
         foreach (var k in tally)
-            if (k.Is(kind.Sample, kind.Bag)) return k.Units;
+            if (k.Is(kind.Sample, kind.Bag)) return (k.Units, k.Charges);
 
-        return 0;
+        return default;
     }
 
     /// <summary>
-    /// Takes <paramref name="units"/> of <paramref name="kind"/> out of the containers, the first ones first, from any item alike to its sample
-    /// (<see cref="Alike"/>), as the original's removal callback does (<c>FUN_140952a70</c>).
+    /// Removes goods from the first matching containers, preserving remaining charges when several stacks were shown as one.
     /// </summary>
-    static void Remove(IReadOnlyList<StockBox> boxes, Kind kind, int units)
+    static void Remove(IReadOnlyList<StockBox> boxes, Kind kind, int units, double charges)
     {
         foreach (var box in boxes)
         {
-            foreach (var item in box.Grid.Items.Where(i => Alike(i, kind.Sample)).ToList())
+            foreach (var item in box.Grid.Items.Where(i => !LoadedBagTrade.ContainsGoods(i) && kind.Is(i, i.Contents is not null)).ToList())
             {
-                int take = Math.Min(units, item.Quantity);
-
-                if (take == item.Quantity) box.Grid.Items.Remove(item);
-                else item.Quantity -= take;
-
+                int take = RemoveUnits(box.Grid, item, units, ref charges);
                 units -= take;
-                if (units == 0) return;
+                if (units <= 0 && charges <= 0) return;
             }
         }
     }
 
     /// <summary>
-    /// Whether the original's item likeness (<c>FUN_14075d510</c>, <b>Verified</b> by decompile) holds: the same record, company (<c>Item+0xc0</c>,
-    /// the save's <c>company sid</c>) and material (<c>+0xc8</c>, <c>material sid</c>); quality, condition and marks are not compared.
+    /// Removes charge-bearing stock by charge and ordinary stock by count. Returns the number of whole units removed.
     /// </summary>
-    static bool Alike(ItemInstance a, ItemInstance b) => a.Record == b.Record && a.CompanyId == b.CompanyId && a.MaterialId == b.MaterialId;
+    static int RemoveUnits(Inventory grid, ItemInstance item, int units, ref double charges)
+    {
+        int before = item.Quantity;
+        double total = TotalCharges(item);
+        if (total > 0)
+        {
+            double take = Math.Min(total, Math.Max(0, charges));
+            charges -= take;
+            SetCharges(item, total - take);
+        }
+        else item.Quantity -= Math.Min(before, Math.Max(0, units));
+
+        if (item.Quantity == 0) grid.Items.Remove(item);
+        return before - item.Quantity;
+    }
 
     /// <summary>
     /// Puts <paramref name="units"/> of <paramref name="kind"/> (a sample of the grid's own items) into the first containers that take them, a bag
     /// one by one with a copy of what it holds; what none takes is lost.
     /// </summary>
-    static void Add(IReadOnlyList<StockBox> boxes, Kind kind, int units)
+    static void Add(IReadOnlyList<StockBox> boxes, Kind kind, int units, double charges)
     {
         for (int k = 0; k < (kind.Bag ? units : 1); k++)
         {
-            var copy = kind.Bag ? kind.Sample.Copy() : kind.Sample.WithQuantity(units);
+            var copy = kind.Bag ? kind.Sample.Copy() : kind.Sample.WithQuantity(Math.Max(1, units));
             copy.Buyback = null;
+            if (charges > 0) SetCharges(copy, charges);
+            else if (copy.MaxCharges > 1) copy.Charges = 0;
 
             foreach (var box in boxes)
                 if (box.Take(copy)) break;
@@ -269,9 +337,23 @@ sealed class ShopView
     }
 
     /// <summary>
+    /// Charges across every unit of a stack with consumable charges.
+    /// </summary>
+    static double TotalCharges(ItemInstance item) => item.MaxCharges > 1 ? (item.Quantity - 1) * (double)item.MaxCharges + item.Charges : 0;
+
+    /// <summary>
+    /// Expresses a quantity of charges as full units and the final partial unit.
+    /// </summary>
+    static void SetCharges(ItemInstance item, double charges)
+    {
+        item.Quantity = (int)Math.Ceiling(charges / item.MaxCharges);
+        item.Charges = charges > 0 ? (float)(charges - (item.Quantity - 1) * (double)item.MaxCharges) : 0;
+    }
+
+    /// <summary>
     /// A kind of stack in the grid and its units: items that would share a stack (<see cref="Inventory.SameStack"/>), bags apart from the rest.
     /// </summary>
-    readonly record struct Kind(ItemInstance Sample, bool Bag, int Units)
+    readonly record struct Kind(ItemInstance Sample, bool Bag, int Units, double Charges)
     {
         /// <summary>
         /// Whether <paramref name="item"/> (<paramref name="bag"/>: a bag) is of this kind.

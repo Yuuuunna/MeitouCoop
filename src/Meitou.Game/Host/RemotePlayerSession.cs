@@ -19,7 +19,7 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
 {
     readonly RemoteGameSession _connection;
     readonly List<CharacterId> _selection = [];
-    readonly List<(ulong Request, Task<CommandReceiptMessage> Reply)> _pending = [];
+    readonly List<(ulong Request, Task<CommandReceiptMessage> Reply, Action<RemoteCommandCompletion>? Notify)> _pending = [];
     readonly Queue<Floater> _floaters = [];
     readonly Queue<SoundEvent> _sounds = [];
     readonly Queue<SaidLine> _publicSpeech = [];
@@ -212,7 +212,12 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
         RefreshPresentation();
     }
 
-    public void Submit(SimCommand intent)
+    public void Submit(SimCommand intent) => Submit(intent, null);
+
+    /// <summary>
+    /// A per-request continuation lives in the same bounded queue as its reply and runs on the presentation thread.
+    /// </summary>
+    internal void Submit(SimCommand intent, Action<RemoteCommandCompletion>? notify)
     {
         ulong request = 0;
         try
@@ -226,7 +231,7 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
             _requestCounter = Math.Max(_requestCounter, _connection.State.Admission.State.CommandHighWater);
             request = _requestCounter = checked(_requestCounter + 1);
             var reply = _connection.CommandAsync(request, bound.Command, bound.Expected);
-            _pending.Add((request, reply));
+            _pending.Add((request, reply, notify));
             if (bound.Command is SelectCommand select)
             {
                 if (select.Characters.Count > 0)
@@ -254,7 +259,7 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
         }
         catch (Exception error)when (error is InvalidOperationException or InvalidDataException or IOException or ArgumentException or OverflowException)
         {
-            Complete(new(request, null, error));
+            Complete(new(request, null, error), notify);
         }
     }
 
@@ -355,7 +360,7 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
                 completion = new(item.Request, null, error);
             }
 
-            Complete(completion);
+            Complete(completion, item.Notify);
         }
 
         int ticks = Ticks.Advance(realSeconds);
@@ -379,9 +384,9 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
             return;
         var faction = Faction;
         var presented = _presentationFrame?.Snapshot ?? _view.Snapshot;
-        var (opener, session) = PresentedContainer(presented);
-        presented = FilterContainerWindow(presented, opener, session);
-        PreviousSnapshot = FilterContainerWindow(PreviousSnapshot, opener, session);
+        var container = PresentedContainer(presented);
+        presented = FilterContainerWindow(presented, container);
+        PreviousSnapshot = FilterContainerWindow(PreviousSnapshot, container);
         CurrentSnapshot = ProjectRevisions(presented)with
         {
             Characters = presented.Characters.Select(c => c with
@@ -407,34 +412,42 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
     /// <summary>
     /// One current presentation supplies the visible actor and private session used by both displayed snapshots.
     /// </summary>
-    (CharacterId Opener, ulong Session) PresentedContainer(WorldSnapshot snapshot)
+    MachineSnapshot? PresentedContainer(WorldSnapshot snapshot)
     {
         var opener = snapshot.ContainerOpener;
-        if (!HasWorldView || !CanControl || opener.IsNone || !snapshot.Characters.Any(c => c.Id == opener)
+        if (snapshot.OpenContainer is not { } site || !HasWorldView || !CanControl || opener.IsNone || !snapshot.Characters.Any(c => c.Id == opener)
             || _view?.Roles.Any(r => r.Character == opener && r.Available && !r.Dead) != true)
-            return (CharacterId.None, 0);
-        var container = snapshot.Machines.FirstOrDefault(m => m.IsContainer && m.ContainerOpener == opener && m.ContainerSessionId != 0);
-        return container is null ? (CharacterId.None, 0) : (opener, container.ContainerSessionId);
+            return null;
+
+        return snapshot.Machines.FirstOrDefault(m => m.Site == site && m.ContainerOpener == opener && m.ContainerSessionId != 0);
     }
 
     /// <summary>
     /// Masks a retired or independently delayed window without changing raw component values or their revision fences.
     /// </summary>
-    static WorldSnapshot FilterContainerWindow(WorldSnapshot snapshot, CharacterId opener, ulong session)
+    static WorldSnapshot FilterContainerWindow(WorldSnapshot snapshot, MachineSnapshot? window)
     {
-        bool current = !opener.IsNone && session != 0 && snapshot.ContainerOpener == opener
-            && snapshot.Characters.Any(c => c.Id == opener)
-            && snapshot.Machines.Any(m => m.IsContainer && m.ContainerOpener == opener && m.ContainerSessionId == session);
-        bool Retain(MachineSnapshot machine) => !machine.IsContainer
-            || current && machine.ContainerOpener == opener && machine.ContainerSessionId == session;
-        var visibleOpener = current ? opener : CharacterId.None;
-        if (snapshot.ContainerOpener == visibleOpener && snapshot.Machines.All(Retain)) return snapshot;
-        return snapshot with { ContainerOpener = visibleOpener, Machines = snapshot.Machines.Where(Retain).ToArray() };
+        bool Matches(MachineSnapshot machine) => window is not null && machine.Site == window.Site
+            && machine.ContainerOpener == window.ContainerOpener && machine.ContainerSessionId == window.ContainerSessionId;
+
+        bool current = window is not null && snapshot.OpenContainer == window.Site && snapshot.ContainerOpener == window.ContainerOpener
+            && snapshot.Characters.Any(c => c.Id == window.ContainerOpener) && snapshot.Machines.Any(Matches);
+        bool IsStale(MachineSnapshot machine) => (machine.IsContainer || machine.ContainerSessionId != 0) && !(current && Matches(machine));
+        if ((current || (snapshot.OpenContainer is null && snapshot.ContainerOpener.IsNone)) && !snapshot.Machines.Any(IsStale)) return snapshot;
+
+        return snapshot with
+        {
+            OpenContainer = current ? window!.Site : null,
+            ContainerOpener = current ? window!.ContainerOpener : CharacterId.None,
+            Machines = snapshot.Machines.Where(m => !m.IsContainer || !IsStale(m))
+                .Select(m => IsStale(m) ? World.PublicMachine(m) : m).ToArray(),
+        };
     }
 
-    void Complete(RemoteCommandCompletion completion)
+    void Complete(RemoteCommandCompletion completion, Action<RemoteCommandCompletion>? notify)
     {
         LastCompletion = completion;
+        notify?.Invoke(completion);
         CommandCompleted?.Invoke(completion);
     }
 

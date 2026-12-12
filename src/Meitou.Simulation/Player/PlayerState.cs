@@ -497,15 +497,15 @@ public sealed class PlayerState
     internal Items.ContainerSession? ContainerAccess { get; set; }
 
     /// <summary>
-    /// A delegated machine approach keeps its original actor and site authority through window closure.
+    /// A machine approach keeps its original actor, target and authority through window closure.
     /// </summary>
-    internal Items.OpenContainerOrder? SharedWindow { get; set; }
+    internal Items.MachineContainerSession? MachineWindow { get; set; }
 
     public PlayerMessageHistory Messages { get; } = new();
 
     public long LootSessionId { get; set; }
 
-    public ulong ContainerSessionId => ContainerAccess?.Id ?? 0;
+    public ulong ContainerSessionId => ContainerAccess?.Id ?? MachineWindow?.Id ?? 0;
 
     readonly FactionState _unassigned = new(-1);
 

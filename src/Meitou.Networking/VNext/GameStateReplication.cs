@@ -25,6 +25,18 @@ public sealed record GameStatePublication(ulong Sequence, bool Baseline, IReadOn
     /// <summary>Optional spatial subset of ComponentBytes for server-side diagnostics.</summary>
     public IReadOnlyDictionary<GameComponentZone, long>? ComponentZoneBytes { get; init; }
     public bool RequiresBulk => Baseline || MoreTerrain || Frames.Sum(f => (long)f.Length) > 64 * 1024;
+
+    /// <summary>
+    /// Deliver a small inventory update atomically on the ordered lifecycle lane, after its entity declarations.
+    /// A single frame cannot interleave staging with a bulk commit. Large updates retain the normal bulk flow control.
+    /// </summary>
+    public bool ImmediateInventory => !Baseline && !MoreTerrain && Frames.Count == 1 && InventoryChanged(ComponentBytes);
+
+    /// <summary>
+    /// Trade, loot, held item, barter, open container, and character inventory fields in GameComponentSchema.
+    /// </summary>
+    internal static bool InventoryChanged(IReadOnlyDictionary<ushort, long> fields) =>
+        fields.Keys.Any(id => id is 1025 or >= 1029 and <= 1034 or 1055 or >= 1080 and <= 1082 or 2071);
     /// <summary>
     /// A subsequent bulk transfer will finish this publication's terrain before the view can be acknowledged.
     /// </summary>
@@ -358,7 +370,9 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
 
         if (stream.Length > GameStateWire.MaximumBytes)
             throw new InvalidDataException("Game publication exceeds bulk bound.");
-        return new(revision, baseline, GameStateWire.Split(sessionEpoch, viewEpoch, revision, baseline, stream.ToArray()))
+        bool compact = !baseline && stream.Length is > GameStateWire.FrameBytes - GameStateWire.HeaderBytes and <= 64 * 1024
+            && GameStatePublication.InventoryChanged(totals);
+        return new(revision, baseline, GameStateWire.Split(sessionEpoch, viewEpoch, revision, baseline, stream.ToArray(), compact))
         {
             MoreTerrain = _terrain.Pending || _maps.Pending,
             ComponentBytes = totals,

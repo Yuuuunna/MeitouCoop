@@ -27,35 +27,54 @@ sealed class QuickMoves(PopulationData? data)
     {
         var table = world.Characters;
         if (!world.MayOrder(quick, quick.Character) || !table.TryResolveNext(quick.Character, out int s)
-            || table.Cold(s) is not { IsPlayer: true, Inventory: { } root } cold || !world.InventoryMatches(quick, root))
-            return;
-        var item = root.All().ElementAtOrDefault(quick.Item.Index);
-        if (!Clickable(root, item, quick.Item, out var holder)) return;
-        if (item!.LockedOn)
+            || table.Cold(s) is not { IsPlayer: true, Inventory: { } root } cold)
         {
-            world.Post(quick.Issuer ?? PlayerId.Local, HeldItems.LockedText);
+            quick.Report(ItemOutcome.Denied);
             return;
         }
         if (quick.Into != CharacterId.None)
         {
-            QuickMoveInto(world, quick, s, cold, holder, item);
+            QuickMoveInto(world, quick, s, cold, root);
             return;
         }
+
+        if (!ResolveItem(world, quick, root, null, out var item, out var holder)) return;
+
+        MoveOwnItem(world, quick, cold, root, holder, item);
+    }
+
+    /// <summary>
+    /// Moves one character's item within its own windows, or uses cash or a blueprint.
+    /// </summary>
+    void MoveOwnItem(World world, QuickMoveItem quick, CharacterCold cold, Inventory root, Inventory holder, ItemInstance item)
+    {
         if (item.ItemFunction == PlayerSystem.MoneyFunction && cold.Faction >= 0)
         {
-            long cats = (long)(data?.Items.Info(item.Record)?.Value ?? 0) * item.Quantity;
-            if (cats < 0 || !world.Factions.GetOrCreate(cold.Faction).TryCredit(cats)) return;
+            int units = item.Quantity;
+            long cats = (long)(data?.Items.Info(item.Record)?.Value ?? 0) * units;
+            if (cats < 0 || !world.Factions.GetOrCreate(cold.Faction).TryCredit(cats))
+            {
+                quick.Report(ItemOutcome.Refused);
+                return;
+            }
+
             world.Post(quick.Issuer ?? PlayerId.Local, $"{cats} cats added.");
             holder.Items.Remove(item);
+            quick.Report(ItemOutcome.Moved, units);
             return;
         }
         if (item.Type == FcsRecordType.Blueprint && cold.Faction >= 0)
         {
             // One read whatever Shift says: a second unit would only say "Research already known".
-            if (world.SystemOf<Production.ProductionSystem>()?.Learn(world, item, cold.Faction, quick.Issuer) != true) return;
+            if (world.SystemOf<Production.ProductionSystem>()?.Learn(world, item, cold.Faction, quick.Issuer) != true)
+            {
+                quick.Report(ItemOutcome.Refused);
+                return;
+            }
 
             root.RemoveOne(item);
-            ItemUseObservers.Report(world, ItemUseKind.Blueprint, item.Record, table.IdOf(s), null, 1, true);
+            ItemUseObservers.Report(world, ItemUseKind.Blueprint, item.Record, quick.Character, null, 1, true);
+            quick.Report(ItemOutcome.Moved, 1);
             return;
         }
 
@@ -63,10 +82,36 @@ sealed class QuickMoves(PopulationData? data)
         string from = item.Section;
         if (InventoryCommands.LimbSlotOf(from) is >= 0 and var fitted)
         {
-            TakeOffLimb(cold, root, bag, holder, item, fitted);
+            int units = item.Quantity;
+            var outcome = TakeOffLimb(cold, root, bag, holder, item, fitted);
+            quick.Report(outcome, outcome == ItemOutcome.Moved ? units : 0);
             return;
         }
         MoveUnits(quick, cold, root, bag, holder, item, from);
+    }
+
+    /// <summary>
+    /// Resolves the clicked item after authority checks on the characters and reports clicks that can no longer move it.
+    /// </summary>
+    static bool ResolveItem(World world, QuickMoveItem quick, Inventory root, Inventory? destination,
+        [NotNullWhen(true)] out ItemInstance? item, [NotNullWhen(true)] out Inventory? holder)
+    {
+        holder = null;
+        ulong targetRevision = quick.Issuer is null ? 0 : quick.TargetRevision;
+        if (!world.ResolveClick(quick, root, quick.InventoryRevision, quick.Item, destination, targetRevision, out var current, out item))
+            return false;
+
+        if (!Clickable(root, item, current, out holder))
+        {
+            quick.Report(ItemOutcome.Refused);
+            return false;
+        }
+
+        if (!item.LockedOn) return true;
+
+        world.Post(quick.Issuer ?? PlayerId.Local, HeldItems.LockedText);
+        quick.Report(ItemOutcome.Refused);
+        return false;
     }
 
     /// <summary>
@@ -74,11 +119,12 @@ sealed class QuickMoves(PopulationData? data)
     /// names, with the mod tag the window showed (a stale click never acts on a differently tagged item in its cell), in a movable or limb
     /// section, held by <paramref name="root"/> or its bag (<paramref name="holder"/>). The caller checks <see cref="ItemInstance.LockedOn"/>.
     /// </summary>
-    internal static bool Clickable(Inventory root, ItemInstance? item, InventoryItemToken token, [NotNullWhen(true)] out Inventory? holder)
+    internal static bool Clickable(Inventory root, [NotNullWhen(true)] ItemInstance? item, InventoryItemToken token,
+        [NotNullWhen(true)] out Inventory? holder)
     {
         holder = null;
-        if (!HeldItems.Matches(item, token) || !token.MarksOf(item!)) return false;
-        if (!(InventoryCommands.IsMovableSection(item!.Section) || InventoryCommands.IsLimbSection(item.Section))) return false;
+        if (item is null || !HeldItems.Matches(item, token)) return false;
+        if (!(InventoryCommands.IsMovableSection(item.Section) || InventoryCommands.IsLimbSection(item.Section))) return false;
 
         holder = HeldItems.HolderOf(root, item);
         return holder is not null;
@@ -87,18 +133,20 @@ sealed class QuickMoves(PopulationData? data)
     /// <summary>
     /// A fitted prosthetic comes off into the grid (else the open bag) when it fits there.
     /// </summary>
-    void TakeOffLimb(CharacterCold cold, Inventory root, Inventory? bag, Inventory holder, ItemInstance item, int fitted)
+    ItemOutcome TakeOffLimb(CharacterCold cold, Inventory root, Inventory? bag, Inventory holder, ItemInstance item, int fitted)
     {
         if (cold.Medical?.LimbPart(fitted) is not { Limb: Bodies.LimbState.Replaced } part || part.ReplacementItem != item)
-            return;
-        holder.Items.Remove(item);
+            return ItemOutcome.Refused;
+        int at = holder.Items.IndexOf(item);
+        holder.Items.RemoveAt(at);
         if (!root.AddTo("main", item) && !(bag?.AddTo("backpack_content", item) ?? false))
         {
-            holder.Items.Add(item);
-            return;
+            holder.Items.Insert(at, item);
+            return ItemOutcome.Full;
         }
         cold.Medical.RemoveReplacement(fitted);
         _assembly?.RefreshEquipment(cold);
+        return ItemOutcome.Moved;
     }
 
     /// <summary>
@@ -109,6 +157,7 @@ sealed class QuickMoves(PopulationData? data)
     {
         bool worn = InventoryCommands.IsEquipmentSection(from);
         int want = quick.All ? item.Quantity : 1, moved = 0;
+        var outcome = ItemOutcome.Refused;
         while (moved < want)
         {
             bool last = item.Quantity <= 1;
@@ -116,7 +165,8 @@ sealed class QuickMoves(PopulationData? data)
             if (at < 0) break;
             var unit = last ? item : item.WithQuantity(1);
             if (last) holder.Items.RemoveAt(at);
-            if (!Step(unit, worn, cold, root, bag, from))
+            outcome = Step(unit, worn, cold, root, bag, from);
+            if (outcome != ItemOutcome.Moved)
             {
                 if (last) holder.Items.Insert(at, item);
                 break;
@@ -125,14 +175,15 @@ sealed class QuickMoves(PopulationData? data)
             moved++;
         }
         if (moved > 0) _assembly?.RefreshEquipment(cold);
+        quick.Report(moved > 0 ? ItemOutcome.Moved : outcome, moved);
     }
 
     /// <summary>
     /// One unit's move out of <paramref name="from"/>: a worn one to the main grid (else the open bag, unless it is that bag); a grid one to the
     /// slot that takes it, a bag onto the back, a prosthetic onto its stump, a bag item to the main grid, a main grid item into the open bag (not
-    /// a container holding items); a live animal's shut grid takes nothing. False when nothing took it.
+    /// a container holding items); a live animal's shut grid takes nothing.
     /// </summary>
-    bool Step(ItemInstance unit, bool worn, CharacterCold cold, Inventory root, Inventory? bag, string from)
+    ItemOutcome Step(ItemInstance unit, bool worn, CharacterCold cold, Inventory root, Inventory? bag, string from)
     {
         // A live animal's shut grid takes nothing (InventoryCommands.MainClosed): its window does not show it.
         bool shut = InventoryCommands.MainClosed(cold);
@@ -141,11 +192,12 @@ sealed class QuickMoves(PopulationData? data)
         // grid it stays on, as in the original.
         if (worn)
         {
-            return !shut && root.AddTo("main", unit)
+            bool placed = !shut && root.AddTo("main", unit)
                 || unit.Contents != bag && InventoryCommands.FitsInBag(unit) && (bag?.AddTo("backpack_content", unit) ?? false);
+            return placed ? ItemOutcome.Moved : ItemOutcome.Full;
         }
-        if (InventoryCommands.TryEquip(root, unit, cold)) return true;
-        if (from == "main" && InventoryCommands.TryWearBag(root, unit, cold)) return true;
+        if (InventoryCommands.TryEquip(root, unit, cold)) return ItemOutcome.Moved;
+        if (from == "main" && InventoryCommands.TryWearBag(root, unit, cold)) return ItemOutcome.Moved;
         if (unit.Type == FcsRecordType.LimbReplacement && data?.Items.Limb(unit.Record) is { LimbSlot: >= 0 and <= 3 } limb
             && cold.Medical?.LimbPart(limb.LimbSlot) is { Limb: Bodies.LimbState.Stump })
         {
@@ -156,16 +208,19 @@ sealed class QuickMoves(PopulationData? data)
                 2 => "left_leg_replace",
                 _ => "right_leg_replace"
             };
-            if (root.Items.Exists(i => i.Section == section)) return false;
+            if (root.Items.Exists(i => i.Section == section)) return ItemOutcome.Refused;
             (unit.Section, unit.X, unit.Y) = (section, 0, 0);
             root.Items.Add(unit);
             cold.Medical.FitReplacement(limb, unit, unit.LimbDamage, unit.LimbWear, unit.LimbStun);
             (unit.LimbDamage, unit.LimbWear, unit.LimbStun) = (0, 0, 0);
-            return true;
+            return ItemOutcome.Moved;
         }
-        if (from == "backpack_content") return !shut && root.AddTo("main", unit);   // out of the open bag into the main grid
+        if (from == "backpack_content" && !shut)
+            return root.AddTo("main", unit) ? ItemOutcome.Moved : ItemOutcome.Full;
+        if (from == "main" && bag is not null && InventoryCommands.FitsInBag(unit))
+            return bag.AddTo("backpack_content", unit) ? ItemOutcome.Moved : ItemOutcome.Full;
 
-        return from == "main" && bag is not null && InventoryCommands.FitsInBag(unit) && bag.AddTo("backpack_content", unit);
+        return ItemOutcome.Refused;
     }
 
     /// <summary>
@@ -173,25 +228,39 @@ sealed class QuickMoves(PopulationData? data)
     /// then its grid (<see cref="InventoryCommands.MoveInto"/>), money as one stack; only within the item move's reach of the clicked character
     /// (<see cref="ItemMoveReach.CharactersNear"/>, "Out of trading range."), as a drag between the two windows. A worn bag with contents stays.
     /// </summary>
-    void QuickMoveInto(World world, QuickMoveItem quick, int source, CharacterCold from, Inventory holder, ItemInstance item)
+    void QuickMoveInto(World world, QuickMoveItem quick, int source, CharacterCold from, Inventory root)
     {
         var table = world.Characters;
-        if (quick.Into == quick.Character || !table.TryResolveNext(quick.Into, out int t)
-                || table.Cold(t) is not { IsPlayer: true, Inventory: { } into } taker)
+        if (!world.MayOrder(quick, quick.Into) || quick.Into == quick.Character || !table.TryResolveNext(quick.Into, out int t)
+            || table.Cold(t) is not { IsPlayer: true, Inventory: { } into } taker)
+        {
+            quick.Report(ItemOutcome.Denied);
             return;
-        if (!world.MayOrder(quick, quick.Into) || quick.Issuer is not null
-            && (quick.TargetRevision == 0 || world.InventoryRevision(into) != quick.TargetRevision)) return;
+        }
+
+        if (!ResolveItem(world, quick, root, into, out var item, out var holder)) return;
         if (!InventoryCommands.IsMovableSection(item.Section) || item.Contents is not null && item.Section == "backpack_attach")
+        {
+            quick.Report(ItemOutcome.Refused);
             return;
-        if (!ItemMoveReach.CharactersNear(data, world, source, t, quick.Issuer)) return;
+        }
+        if (!ItemMoveReach.CharactersNear(data, world, source, t, quick.Issuer))
+        {
+            quick.Report(ItemOutcome.Denied);
+            return;
+        }
+
         bool worn = InventoryCommands.IsEquipmentSection(item.Section);
-        if (InventoryCommands.MoveInto(holder, item, InventoryCommands.ClickCount(item, quick.All ? 0 : 1), into, quick.IntoBag, out bool wear,
-                taker) == 0)
+        int moved = InventoryCommands.MoveInto(holder, item, InventoryCommands.ClickCount(item, quick.All ? 0 : 1), into, quick.IntoBag,
+            out bool wear, taker);
+        if (moved == 0)
         {
             world.Post(quick.Issuer ?? PlayerId.Local, $"{world.ShownName(taker, ShownPlace.Notice)} has no room for {item.ShownName()}.");
+            quick.Report(ItemOutcome.Full);
             return;
         }
         if (worn) _assembly?.RefreshEquipment(from);
         if (wear) _assembly?.RefreshEquipment(taker);
+        quick.Report(ItemOutcome.Moved, moved);
     }
 }
