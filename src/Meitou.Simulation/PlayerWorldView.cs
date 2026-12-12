@@ -280,7 +280,8 @@ public sealed partial class World
             ContainerSections = Items.ContainerSections.Published(this, state,
                 (siteKey, fixture) => Nearby(fixture.Position) || Manage(fixture.Owner)
                     || owned.Any(c => Characters.TryResolveNext(c, out int s) && Items.ContainerSources.Reaches(this, s, siteKey))),
-            OpenContainer = openContainer?.Site ?? (state.OpenContainer is { } openSite && machines.Any(m => m.Site == openSite) ? openSite : null),
+            OpenContainer = openContainer?.Site ?? (state.OpenContainer is { } openSite && Items.ContainerAccess.WindowCurrent(this, state)
+                && machines.Any(m => m.Site == openSite) ? openSite : null),
             ContainerOpenings = state.ContainerOpenings,
             NestBuildings = NestBuildings.Published().Where(b => Nearby(b.Position)).Select(b => b with { Materials = [] }).ToArray(),
             NestMeshes = NestBuildings.Meshes().Where(m => Nearby(m.Position)).ToArray(),

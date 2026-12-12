@@ -1060,7 +1060,7 @@ public sealed partial class ProductionSystem
     /// </summary>
     internal bool SharedTransfer(World world, SimCommand command, BuildSite site, CharacterId actor, SiteRight right)
     {
-        if (!world.Parties.Assets.Allows(command, site.Id, right) || !WorkSiteOpen(world, site)) return false;
+        if (!world.Parties.Assets.Allows(command, site.Id, right)) return false;
         return SharedSourceValid(world, site.Id, actor);
     }
 
@@ -1088,7 +1088,7 @@ public sealed partial class ProductionSystem
 
         var right = command switch
         {
-            ArrangeMachine => SiteRight.Arrange,
+            ArrangeMachine arrange when arrange.StorageRevision == world.MachineRevision(machine) => SiteRight.Arrange,
             SetStoragePriority _ => SiteRight.Settings,
             QueueCraft _ or CancelCraft _ or MoveCraft _ or RepeatCrafts => SiteRight.Queue | SiteRight.View,
             _ => SiteRight.None

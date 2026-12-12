@@ -208,7 +208,9 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         string? id = player.BuildingSelection.BuildingFocus()?.SiteId ?? player.Production.ShownMachine;
         var site = snapshot.Buildings.FirstOrDefault(s => s.Id == id);
         var machine = player.Production.Machine(id);
-        var grant = party.Assets.FirstOrDefault(g => g.Site == id && (g.Manager == peer.Id || g.Recipient == peer.Id));
+        var grant = id is null ? null : party.Received(Self, id);
+        if (grant?.Manager != peer.Id) grant = null;
+        if (id is not null && party.Received(peer.Id, id) is { } outgoing) grant = outgoing;
         bool edit = site is { WallParent: null } && party.ManagedFactions.Contains(site.Owner);
         Add(controls, Box(left, top + 4 * scale, scale, 8, 180), Loc.Tr("Party members"), () => SupplyTab(false));
         Add(controls, Box(left, top + 4 * scale, scale, 192, 420), Loc.Tr("{1} · {2}", edit ? Loc.Tr("I share") : Loc.Tr("Shared with me"), peer.Name));

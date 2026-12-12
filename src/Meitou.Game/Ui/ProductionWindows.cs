@@ -962,6 +962,7 @@ sealed class ProductionWindows(PlayerInterface player)
             {
                 Tick = player.Session.CommandTick,
                 ControlRevision = storage.IsContainer ? storage.StorageRevision : storage.ControlRevision,
+                StorageRevision = storage.StorageRevision,
                 ContainerSessionId = storage.IsContainer ? storage.ContainerSessionId : 0,
             });
         else if (kind == "building" && e.Widget == "QueueButton" && machine is { ControlRevision: > 0 })
@@ -984,8 +985,8 @@ sealed class ProductionWindows(PlayerInterface player)
     /// Storage arrangement requires an open container session or authority to manage the machine.
     /// </summary>
     bool CanArrange(MachineSnapshot? machine) => machine is { Storage: not null }
-        && player.Session.CurrentSnapshot.Party?.Assets.Any(g => g.Site == machine.Site
-            && g.Recipient == player.Session.LocalPlayer && (g.Rights & SiteRight.Arrange) == 0) != true
+        && (player.Session.CurrentSnapshot.Party?.Received(player.Session.LocalPlayer, machine.Site) is not { } grant
+            || (grant.Rights & SiteRight.Arrange) != 0)
         && (machine.IsContainer ? machine.ContainerSessionId != 0 && machine.StorageRevision != 0 : machine.ControlRevision != 0);
 
     /// <summary>

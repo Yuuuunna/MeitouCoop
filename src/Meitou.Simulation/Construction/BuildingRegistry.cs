@@ -177,7 +177,22 @@ public sealed class BuildSite
     /// <summary>
     /// The owning faction, a position in the world's faction list.
     /// </summary>
-    public int Owner { get; set; }
+    public int Owner
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            OwnershipRevision = checked(OwnershipRevision + 1);
+        }
+    }
+
+    /// <summary>
+    /// A sale and repurchase between observations must still invalidate all previous site stamps.
+    /// </summary>
+    internal ulong OwnershipRevision { get; private set; }
+
     /// <summary>
     /// The material entries.
     /// </summary>

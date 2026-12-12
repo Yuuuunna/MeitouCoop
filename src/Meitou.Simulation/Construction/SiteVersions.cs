@@ -10,7 +10,7 @@ internal sealed class SiteVersions
     /// <summary>
     /// Fields used to authorize an operation on a work site.
     /// </summary>
-    readonly record struct State(int Owner, string Record, bool Complete, bool Destroyed, bool Upgrading, bool Paused, bool Public,
+    readonly record struct State(int Owner, ulong OwnershipRevision, string Record, bool Complete, bool Destroyed, bool Upgrading, bool Paused, bool Public,
         string? Parent, string? WallParent, string? CustomName);
 
     /// <summary>
@@ -42,8 +42,8 @@ internal sealed class SiteVersions
     /// <summary>
     /// The fields shared by serial stamping and parallel permission checks.
     /// </summary>
-    static State Describe(BuildSite site) => new(site.Owner, site.Record, site.Complete, site.Destroyed, site.Upgrading, site.Paused, site.Public,
-        site.Parent, site.WallParent, site.CustomName);
+    static State Describe(BuildSite site) => new(site.Owner, site.OwnershipRevision, site.Record, site.Complete,
+        site.Destroyed, site.Upgrading, site.Paused, site.Public, site.Parent, site.WallParent, site.CustomName);
 
     /// <summary>
     /// Validates an existing site binding without allocating a new revision in a read-only query.
@@ -70,8 +70,7 @@ internal sealed class SiteVersions
     public void Touch(BuildSite site)
     {
         var stamp = _stamps.GetOrCreateValue(site);
-        stamp.State = new State(site.Owner, site.Record, site.Complete, site.Destroyed, site.Upgrading, site.Paused, site.Public,
-            site.Parent, site.WallParent, site.CustomName);
+        stamp.State = Describe(site);
         stamp.Revision = _revision = checked(_revision + 1);
     }
 }

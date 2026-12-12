@@ -113,6 +113,12 @@ public sealed record TakeFromMachine(CharacterId Character, string Site, int Slo
 public sealed record ArrangeMachine(string Site) : MachineControlCommand
 {
     /// <summary>
+    /// Shared sorting must target the displayed inventory as well as the current machine controls.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ulong StorageRevision { get; init; }
+
+    /// <summary>
     /// The open container's session when arranging its grid; zero for a production machine.
     /// </summary>
     public ulong ContainerSessionId { get; init; }

@@ -953,6 +953,7 @@ public sealed partial class ProductionSystem
         // A bench held by its first craft's store works again once its first finished item, the one the take moves (TakeFullBench), can go to a
         // storage (#762).
         if (!CraftFull(craft)) return true;
+        if (!CanMove(world, cold, site, SiteRight.Withdraw)) return false;
 
         return Settings.AutoHaul && craft.Done is [var done, ..] && CanTake(cold, done) && StorageFor(world, site, done, cold) is not null;
     }
@@ -965,6 +966,7 @@ public sealed partial class ProductionSystem
         foreach (var input in m.Inputs)
         {
             if (input.Rate <= 0 || input.Level + input.Count > 0) continue;
+            if (!CanMove(world, cold, site, SiteRight.Deposit)) return false;
             if (cold.Inventory is { } inv && Carried(inv, input.Item).Any()) continue;
             if (Settings.AutoHaul && CanFetch(world, site, m, cold, input.Item)) continue;
             return false;
@@ -992,6 +994,7 @@ public sealed partial class ProductionSystem
     bool AutoWork(World world, BuildSite site, Machine m, CharacterCold cold)
     {
         if (cold.Inventory is not { } inv || Held(world, m, m.Output?.Recipe.Item)) return false;
+        if (!CanMove(world, cold, site, SiteRight.Deposit)) return false;
         if (cold.HaulSite is not null && cold.OperateSite == site.Id) return true;
         foreach (var input in m.Inputs)
         {
@@ -1011,6 +1014,7 @@ public sealed partial class ProductionSystem
     {
         if (m.Output is not { } o) return false;
         if (!o.Full) return true;
+        if (!CanMove(world, cold, site, SiteRight.Withdraw)) return false;
 
         return Settings.AutoHaul && _items.Create(o.Recipe.Item, 1) is { } one && CanTake(cold, one) && StorageFor(world, site, one, cold) is not null;
     }
@@ -1031,7 +1035,7 @@ public sealed partial class ProductionSystem
     /// </summary>
     static bool Takes(World world, Machine store, Items.ItemInstance item) =>
         Stores(store, item) && (store.Data.StorageLimit.Contains(item.Record) || store.Data.HaulsAnyOfType
-            || world.Machines.All.Any(s => !s.Data.IsStorage && world.Buildings.Find(s.Site) is not { LevelMachine: true } && Makes(s, item.Record)));
+            || world.Machines.Produces(world.Buildings, item.Record));
 
     /// <summary>
     /// The loose item a "Hauling to" trip picks up for <paramref name="store"/> (<b>Verified</b>, decompile: job 124 needs state 67 at its storage,

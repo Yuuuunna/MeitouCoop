@@ -839,6 +839,8 @@ sealed class BuildMode(PlayerInterface player)
     /// </summary>
     internal void UpdateBuild()
     {
+        if (_anchor is { } grant && player.Session.CurrentSnapshot.Party?.Received(player.Session.LocalPlayer, grant.Site)?.Revision != grant.Revision)
+            SetBuildMode(false);
         if (Active && !player.FaithfulScreens.IsOpen("build")) SetBuildMode(false);   // Esc closed the window
         player.LevelEditorPanel.UpdateLevelEditor();
         UpdateSite();

@@ -703,6 +703,11 @@ public partial class ProductionTests
         Assert.Empty(View(b).Party!.Assets);
         Assert.Null(View(b).Machines.Single().Storage);
         Change(SiteRight.View, true);
+        site.Owner = PlayerFaction;
+        site.Owner = 3;
+        Assert.Empty(View(b).Party!.Assets);
+        Assert.Null(View(b).Machines.Single().Storage);
+        Change(SiteRight.View, true);
         Send(b, new PartyCommand(PartyAction.Leave) { Tick = world.Tick });
         Assert.Empty(View(a).Party!.Assets);
         Assert.Null(View(b).Machines.Single().Storage);

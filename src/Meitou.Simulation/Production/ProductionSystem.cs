@@ -1659,7 +1659,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     {
         if (AutoHaulDropped(cold, site.Id))
         {
-            if (cold.Inventory is { } inv && CanMove(world, cold, site, SiteRight.Deposit) && PutCarried(inv, m)) world.Machines.Touch();
+            if (cold.Inventory is { } inv && CanMove(world, cold, site, SiteRight.Deposit) && PutCarried(inv, m, cold.WorkAccess)) world.Machines.Touch();
             End(world, i);
             return;
         }
@@ -2629,6 +2629,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     static bool PutInInput(Machine m, Inventory owner, ItemInstance item, PutInMachine put)
     {
         if (put.Slot >= m.Inputs.Length || m.Inputs[put.Slot] is not { } input || !input.Takes(item.Record)) return false;
+        if (put.AccessRevision != 0 && item.Mark != StolenMark.None) return false;
         int room = input.Recipe.Capacity - input.Count;
         int n = Math.Min(room, put.Count > 0 ? Math.Min(put.Count, item.Quantity) : item.Quantity);
         if (n <= 0) return false;

@@ -11,10 +11,11 @@ need to decode and present server state through [mod synchronization](mod-sync.m
 `NetworkingCompatibilityTests` verifies content/order/rule changes, normalization and mismatch handling.
 
 **Observed** (source): `ServerCompatibility.EngineBuild` is the shared client/server identity for the integrated upstream rules.
-The current identity is `meitou-upstream-d6c910840-authority-7`; both endpoints require party distress markers and private supply and building permissions
+The current identity is `meitou-upstream-d6c910840-authority-8`; both endpoints require party distress markers and private supply and building permissions
 (field 1084, changes via party command 175). Delegated site commands echo the displayed `AccessRevision`. Building field 1002 includes
 the manager's outpost number. Party field 1084 carries the endpoints' grants, persistence choices and approved building catalogues.
-Command 100 names the delegated anchor, and command 175 can bind an explicit outpost batch. Admission also requires
+Command 79 includes the displayed stock revision for delegated sorting. Command 100 names the delegated anchor,
+and command 175 can bind an explicit outpost batch. Admission also requires
 lasting-character IDs, tag heights, resolved mod tints,
 named mod sounds, cage-click commands, item-tag digests, compressed JSON component envelopes,
 experience rules, corpse-machine sound metadata, sparse binary ragdoll poses, shared authority visuals, counted stack lifts,

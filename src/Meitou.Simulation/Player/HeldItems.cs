@@ -897,7 +897,7 @@ sealed class HeldItems(PopulationData? data)
             ReturnHeldItem(world);
             return;
         }
-        if (!m.Inputs[k].Takes(item.Record))
+        if (!m.Inputs[k].Takes(item.Record) || place.AccessRevision != 0 && item.Mark != StolenMark.None)
         {
             world.Post(_heldPlayerId, "Invalid container type.");
             ReturnHeldItem(world);

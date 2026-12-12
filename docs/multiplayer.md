@@ -378,7 +378,8 @@ with no grants. A resource or general store can
 accept deposits without exposing stock. Manual withdrawal requires View and Withdraw. Arrange and Settings control
 sorting and priority separately. The authority rechecks range, room, locks, actor, grant and inventory versions.
 A swap or charge merge can remove an item and requires withdrawal. Invalid cursor custody uses the regular return path.
-These operations do not transfer faction membership, clear existing stolen marks or confer supply permissions.
+Shared sorting binds both the stock and control versions. Shared count-only input slots refuse marked goods
+because they cannot retain item provenance. These operations confer neither faction membership nor supply access.
 
 **Observed** (source): production workers earn their own XP. Research progress, recipes, power, water,
 inputs, costs and finished stock remain with the machine owner until an authorized transfer. Operate and

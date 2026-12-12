@@ -105,14 +105,7 @@ public static class ContainerAccess
     static void OpenMachineInput(World world, Items.OpenContainerOrder order, IOrderOwner owner)
     {
         if (world.SystemOf<Production.ProductionSystem>() is not { } prod || prod.MachineSite(world, order.Fixture) is not { } site) return;
-        if (order.Issuer is { } issuer)
-        {
-            if (order.AccessRevision != 0 && !world.Parties.Assets.Allows(order, site.Id, SiteRight.View)) return;
-            int machineOwner = prod.StorageOwner(world, site.Id);
-            if (world.Players.Find(issuer) is not { } member
-                || machineOwner >= 0 && (member.MembershipRevision(machineOwner) != order.FactionGrantRevision
-                    || member.IsMember(machineOwner) && !member.HasPermission(machineOwner, FactionPermission.ManageAssets))) return;
-        }
+        if (!MayOpenMachine(world, order, site)) return;
         var row = Meitou.Data.Gameplay.Ai.TaskType.LootTarget;
         int best = Nearest(world, order, row, site.Position);
         if (best < 0) return;
@@ -310,6 +303,35 @@ public static class ContainerAccess
 
     internal static ulong NextSession() => checked(++s_nextContainerSession);
 
+    /// <summary>
+    /// A deposit-only window can receive items while the stock projection stays hidden.
+    /// </summary>
+    static bool MayOpenMachine(World world, OpenContainerOrder command, Construction.BuildSite site)
+    {
+        if (command.Issuer is not { } issuer) return true;
+        if (command.AccessRevision != 0)
+            return Production.ProductionSystem.WorkSiteOpen(world, site) && (world.Parties.Assets.Allows(command, site.Id, SiteRight.View)
+                || world.Parties.Assets.Allows(command, site.Id, SiteRight.Deposit));
+
+        if (world.Players.Find(issuer) is not { } player) return false;
+        if (site.Owner < 0) return true;
+        if (player.MembershipRevision(site.Owner) != command.FactionGrantRevision) return false;
+        return player.HasPermission(site.Owner, FactionPermission.ManageAssets)
+            || !player.IsMember(site.Owner) && !world.IsPlayerFaction(site.Owner);
+    }
+
+    /// <summary>
+    /// Validate a shared approach while walking, and the actual opener's reach after arrival.
+    /// </summary>
+    internal static bool WindowCurrent(World world, PlayerState player)
+    {
+        if (player.SharedWindow is not { } request) return true;
+        var actor = player.OpeningContainer is null ? player.ContainerOpener : player.ContainerWalker;
+        if (!world.Characters.TryResolveNext(actor, out int slot) || !MayOpenContainer(world, slot, request)) return false;
+        return player.OpeningContainer is not null
+            || world.SystemOf<Production.ProductionSystem>()?.SharedSourceValid(world, request.Fixture, actor) == true;
+    }
+
     internal static bool MayOpenContainer(World world, int slot, Items.OpenContainerOrder command)
     {
         if (!world.MayOrder(command, world.Characters.IdOf(slot))) return false;
@@ -317,11 +339,11 @@ public static class ContainerAccess
         if (GroundBags.Find(world, command.Fixture) is { Contents: not null } fixture)
             owner = fixture.Owner;
         else if (world.SystemOf<Production.ProductionSystem>() is { } prod && prod.MachineSite(world, command.Fixture) is { } site)
-            owner = prod.StorageOwner(world, site.Id);
+            return MayOpenMachine(world, command, site);
         else
             return false;
         if (command.Issuer is not { } issuer) return true;
-        if (command.AccessRevision != 0 && !world.Parties.Assets.Allows(command, command.Fixture, SiteRight.View)) return false;
+        if (command.AccessRevision != 0) return false;
         return world.Players.Find(issuer) is { } member
             && (owner < 0 || member.MembershipRevision(owner) == command.FactionGrantRevision
                 && (!member.IsMember(owner) || member.HasPermission(owner, FactionPermission.ManageAssets)));
@@ -330,7 +352,11 @@ public static class ContainerAccess
     internal static void ContainerWorker(World world, PlayerState player)
     {
         var table = world.Characters;
-        if (player.ContainerAccess is { } access && !access.Valid(world)) { CloseContainer(player); return; }
+        if (!WindowCurrent(world, player) || player.ContainerAccess is { } access && !access.Valid(world))
+        {
+            CloseContainer(player);
+            return;
+        }
         if (player.OpeningContainer is { } wanted)
         {
             if (PlaceOf(world, wanted) is not { } place || !table.TryResolveNext(player.ContainerWalker, out int s) || table.Cold(s) is not { Medical.Incapacitated: false } || !table.Cold(s)!.CarriedBy.IsNone)
@@ -357,13 +383,14 @@ public static class ContainerAccess
             else if (Holds(world, o, open) && InventoryPause.CombatEnds(world, o, table.Cold(o)!))
                 TaskStart.End(world, o, TaskEnd.Done);
         }
-        if (player.OpenContainer is null && player.OpeningContainer is null) player.ContainerAccess = null;
+        if (player.OpenContainer is null && player.OpeningContainer is null) CloseContainer(player);
     }
 
     internal static void CloseContainer(PlayerState player)
     {
         player.OpenContainer = player.OpeningContainer = null;
         player.ContainerOpener = player.ContainerWalker = CharacterId.None;
+        player.SharedWindow = null;
         player.ContainerAccess = null;
     }
 

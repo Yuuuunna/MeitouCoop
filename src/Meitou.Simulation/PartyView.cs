@@ -257,5 +257,11 @@ public sealed record PartyView(IReadOnlyList<PartyPlayerEntry> Players, IReadOnl
     /// <summary>
     /// The local recipient's displayed permission for a specific site.
     /// </summary>
-    public SiteGrant? Received(PlayerId viewer, string site) => Assets.FirstOrDefault(g => g.Recipient == viewer && g.Site == site);
+    public SiteGrant? Received(PlayerId viewer, string site) => Assets.Count == 0 ? null
+        : GrantIndex.GetValue(this, static view => view.Assets.ToDictionary(g => (g.Recipient, g.Site))).GetValueOrDefault((viewer, site));
+
+    /// <summary>
+    /// Derived once per immutable view on first interaction. Never serialized or copied into a newer view.
+    /// </summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartyView, Dictionary<(PlayerId, string), SiteGrant>> GrantIndex = new();
 }

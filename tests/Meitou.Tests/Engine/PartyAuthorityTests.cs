@@ -594,6 +594,30 @@ public sealed class PartyAuthorityTests
     }
 
     /// <summary>
+    /// Serialize site operations without weakening the separate demolition and lifetime switches.
+    /// </summary>
+    [Fact]
+    public void SiteGrantWireKeepsOperationVersionsAndRejectsCombinedRights()
+    {
+        var world = Guid.NewGuid();
+        var expected = new ExpectedCommandAuthority([], 2, 4);
+        var change = new SiteChange("warehouse", 9, 6, SiteRight.Deposit, true);
+        var command = new PartyCommand(PartyAction.SetAsset, new(3)) { Tick = 0, Asset = change };
+        var wire = CommandProtocol.Encode(world, 1, command, expected);
+        Assert.Equal(command, Assert.IsType<PartyCommand>(CommandProtocol.Decode(wire).Command));
+        var mixed = change with { Right = SiteRight.Deposit | SiteRight.Withdraw };
+        var batch = change with { Right = SiteRight.Demolish, Town = 1, Batch = [new("warehouse", 9)] };
+        Assert.Throws<InvalidDataException>(() => CommandProtocol.Encode(world, 2, command with { Asset = mixed }, expected));
+        Assert.Throws<InvalidDataException>(() => CommandProtocol.Encode(world, 3, command with { Asset = batch }, expected));
+        var arrange = new Meitou.Simulation.Production.ArrangeMachine("warehouse")
+        {
+            Tick = 0, AccessRevision = 7, StorageRevision = 9, ControlRevision = 12
+        };
+        var operation = CommandProtocol.Decode(CommandProtocol.Encode(world, 4, arrange, new([], 2, 0))).Command;
+        Assert.Equal(arrange, Assert.IsType<Meitou.Simulation.Production.ArrangeMachine>(operation));
+    }
+
+    /// <summary>
     /// Party command and snapshot fields reject unsupported actions and malformed marker positions.
     /// </summary>
     [Fact]

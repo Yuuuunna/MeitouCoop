@@ -496,6 +496,11 @@ public sealed class PlayerState
 
     internal Items.ContainerSession? ContainerAccess { get; set; }
 
+    /// <summary>
+    /// A delegated machine approach keeps its original actor and site authority through window closure.
+    /// </summary>
+    internal Items.OpenContainerOrder? SharedWindow { get; set; }
+
     public PlayerMessageHistory Messages { get; } = new();
 
     public long LootSessionId { get; set; }

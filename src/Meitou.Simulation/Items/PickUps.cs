@@ -86,6 +86,7 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
         if (player is null) return;
 
         var member = command?.Issuer is { } issuer ? world.Players.Find(issuer) : null;
+        player.SharedWindow = fixture is null && command is OpenContainerOrder { AccessRevision: > 0 } shared ? shared : null;
         player.ContainerAccess = fixture is null ? null : new(ContainerAccess.NextSession(), command?.Issuer, id, fixture, fixture.Owner,
             command?.Issuer is null ? null : world.Players.ControlOf(id),
             member?.MembershipRevision(walker.Faction) ?? 0, member?.MembershipRevision(fixture.Owner) ?? 0);

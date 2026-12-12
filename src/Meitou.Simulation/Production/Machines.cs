@@ -710,6 +710,28 @@ public sealed class MachineRegistry
     readonly Dictionary<(int X, int Z), HashSet<Machine>> _cells = [];
 
     /// <summary>
+    /// A general store's hauler asks whether a carried record is made by any non-level producer.
+    /// </summary>
+    readonly Dictionary<string, HashSet<Machine>> _producers = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Only machines producing this record can qualify.
+    /// </summary>
+    internal bool Produces(BuildingRegistry buildings, string record) => _producers.TryGetValue(record, out var machines)
+        && machines.Any(m => buildings.Find(m.Site) is not { LevelMachine: true });
+
+    /// <summary>
+    /// Index fixed recipe outputs and every possible bench craft, independently of its live queue.
+    /// </summary>
+    static IEnumerable<string> Products(Machine m)
+    {
+        if (m.Data.IsStorage) yield break;
+        if (m.Output is { } output) yield return output.Recipe.Item;
+        if (m.Data.Craft is not { } bench) yield break;
+        foreach (var option in bench.Options) yield return option.Item;
+    }
+
+    /// <summary>
     /// One cell spans approximately the material finder radius.
     /// </summary>
     static (int X, int Z) Cell(System.Numerics.Vector3 at)
@@ -740,6 +762,33 @@ public sealed class MachineRegistry
         if (Cell(machine.Position) == Cell(position)) return;
         Unindex(machine);
         Index(machine, position);
+    }
+
+    /// <summary>
+    /// Install both query indexes for a new or replacement machine.
+    /// </summary>
+    void Register(Machine machine)
+    {
+        Index(machine, machine.Position);
+        foreach (string product in Products(machine))
+        {
+            if (!_producers.TryGetValue(product, out var makers)) _producers.Add(product, makers = []);
+            makers.Add(machine);
+        }
+    }
+
+    /// <summary>
+    /// Drop product references only on removal, never on a move.
+    /// </summary>
+    void Unregister(Machine machine)
+    {
+        Unindex(machine);
+        foreach (string product in Products(machine).Distinct(StringComparer.Ordinal))
+        {
+            var makers = _producers[product];
+            makers.Remove(machine);
+            if (makers.Count == 0) _producers.Remove(product);
+        }
     }
 
     /// <summary>
@@ -834,7 +883,7 @@ public sealed class MachineRegistry
     {
         _all.Add(machine);
         _bySite[machine.Site] = machine;
-        Index(machine, machine.Position);
+        Register(machine);
         RecountPriorities();
         Touch();
     }
@@ -849,11 +898,11 @@ public sealed class MachineRegistry
         if (at < 0) _all.Add(machine);
         else
         {
-            Unindex(_all[at]);
+            Unregister(_all[at]);
             _all[at] = machine;
         }
         _bySite[machine.Site] = machine;
-        Index(machine, machine.Position);
+        Register(machine);
         RecountPriorities();
         Touch();
     }
@@ -864,7 +913,7 @@ public sealed class MachineRegistry
     internal bool Remove(string site)
     {
         if (!_bySite.Remove(site, out var m)) return false;
-        Unindex(m);
+        Unregister(m);
         _all.Remove(m);
         RecountPriorities();
         Touch();
@@ -877,6 +926,7 @@ public sealed class MachineRegistry
     internal void Clear()
     {
         foreach (var machine in _all) machine.Registry = null;
+        _producers.Clear();
         _cells.Clear();
         _all.Clear();
         _bySite.Clear();

@@ -61,7 +61,7 @@ public sealed partial class ProductionSystem
         bool take = CanMove(world, cold, site, SiteRight.Withdraw);
         bool put = CanMove(world, cold, site, SiteRight.Deposit);
         bool changed = take && Array.Exists(m.Inputs, i => i.Invalid) && TakeRidOf(world, cold, inv, at, m);
-        changed |= put && PutCarried(inv, m);
+        changed |= put && PutCarried(inv, m, cold.WorkAccess);
 
         // When the worker already carries output that a storage or machine takes (152, or a full machine/bench), deliver what is already carried
         // before taking more from the machine: otherwise, delivering to a machine with less room than TakeCount takes more on every trip until the
@@ -163,7 +163,7 @@ public sealed partial class ProductionSystem
     /// Puts the carried items the machine's inputs take into them, up to each input's room; with <paramref name="madeBy"/> only what that machine
     /// makes (a haul trip's delivery). True when something moved.
     /// </summary>
-    static bool PutCarried(Inventory inv, Machine m, Machine? madeBy = null)
+    static bool PutCarried(Inventory inv, Machine m, WorkAccess access, Machine? madeBy = null)
     {
         bool changed = false;
         foreach (var input in m.Inputs)
@@ -172,6 +172,8 @@ public sealed partial class ProductionSystem
             if (room <= 0 || madeBy is not null && !Makes(madeBy, input.Item)) continue;
             foreach (var item in Carried(inv, input.Item).ToList())
             {
+                // Count-only inputs cannot retain a stolen owner's identity.
+                if (access.Revision != 0 && item.Mark != StolenMark.None) continue;
                 int n = Math.Min(room, item.Quantity);
                 input.Count += n;
                 room -= n;
@@ -207,6 +209,7 @@ public sealed partial class ProductionSystem
     internal float AutoHaulFinder(World world, CharacterCold cold, string siteId)
     {
         if (Site(world, siteId) is not { Complete: true } site || world.Machines.Find(siteId) is not { Output: { } output } m) return 0;
+        if (!CanMove(world, cold, site, SiteRight.Withdraw)) return 0;
         if (output.Count == 0 && !CarriesOutputOf(cold, m)) return 0;
         if (_items.Create(output.Recipe.Item, 1) is not { } one) return 0;
 
@@ -249,7 +252,7 @@ public sealed partial class ProductionSystem
             if (machine.Data.IsAutomatic && cold.HaulAccess.Revision == 0) FetchTownWants(world, cold, at, store, want, inv);
             else FetchAt(world, machine, store, want, inv);
         }
-        else if (inv is not null && store.Storage is null) PutCarried(inv, store, machine);
+        else if (inv is not null && store.Storage is null) PutCarried(inv, store, cold.HaulAccess, machine);
         else if (inv is not null && store.Storage is { } into)
         {
             foreach (var item in CarriedMade(inv, machine).ToList())
