@@ -233,6 +233,31 @@ public class JailTests
 
     // ------------------------------------------------------------------ lifting out of a cage
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Owner_lifts_a_prisoner_without_unlocking_the_cage(bool unconscious)
+    {
+        using var j = new Jail();
+        var lifter = j.Hero(new Vector2(200, 30), "lifter", Weak);
+        var prisoner = j.Npc(new Vector2(200, 0), j.City, FundamentalType.Civilian, new Combatant());
+        if (unconscious) j.Cold(prisoner).Medical!.KnockOut(100000);
+        j.CageA.Owner = j.Cold(lifter).Faction;
+        Assert.True(j.World.Fixtures.Imprison(j.World, prisoner, j.CageA));
+        j.CageA.Lock!.Level = 50;
+        Assert.True(j.CageA.Lock.EffectivelyLocked);
+
+        j.Say(new PickUpOrder([lifter], prisoner) { Tick = j.World.Tick });
+        j.RunUntil(() => j.Cold(lifter).Carrying == prisoner, 300, "the lift");
+
+        Assert.Equal(lifter, j.Cold(prisoner).CarriedBy);
+        Assert.True(j.CageA.Lock.EffectivelyLocked);
+        Assert.True(j.CageA.Occupant.IsNone);
+        Assert.False(j.Cold(prisoner).IsImprisoned);
+        Assert.False(j.Cold(prisoner).Escaped);
+        Assert.Null(j.Cold(lifter).Pending);
+    }
+
     [Fact]
     public void Lifting_a_prisoner_out_of_another_factions_cage_is_refused_while_it_is_locked_and_then_books_the_lift_and_the_escape()
     {

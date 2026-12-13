@@ -164,7 +164,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     /// standing characters that carries no one (the original's Pick Up on a squad mate, ui-input.md "Context menu verbs"). The player's lift; the
     /// rescue and the arrest lift only the downed and free.
     /// </summary>
-    public static bool CanBeLifted(World world, CharacterCold cold) => CanBeLifted(cold) || InOpenCage(world, cold) is not null || AwakeMate(cold);
+    public static bool CanBeLifted(World world, CharacterCold cold) => CanBeLifted(cold) || CanLiftFromCage(world, cold) || AwakeMate(cold);
 
     /// <summary>
     /// A body of a <c>carriable</c> race that someone else carries (down or conscious: being carried satisfies state 7 <c>isTargetDown</c>,
@@ -204,17 +204,11 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     }
 
     /// <summary>
-    /// The cage a prisoner that may be lifted out sits in (null: not caged, or locked in, or not liftable).
+    /// Without a lifter only open cages qualify.
     /// </summary>
-    public static Locks.Fixture? InOpenCage(World world, CharacterCold cold) =>
+    static bool CanLiftFromCage(World world, CharacterCold cold, int? faction = null) =>
         cold is { IsImprisoned: true, Race.Carriable: true, InWhat: { } id } && cold.CarriedBy.IsNone
-            && world.Fixtures.Find(id) is { } cage && cage.Lock is not { EffectivelyLocked: true } ? cage : null;
-
-    /// <summary>
-    /// Whether the character sits in a cage whose lock holds (<see cref="Locks.LockState.EffectivelyLocked"/>): it cannot be lifted out.
-    /// </summary>
-    static bool InLockedCage(World world, CharacterCold cold) =>
-        cold is { IsImprisoned: true, InWhat: { } id } && world.Fixtures.Find(id)?.Lock is { EffectivelyLocked: true };
+            && world.Fixtures.Find(id) is { } cage && cage.AllowsLift(faction);
 
     /// <summary>
     /// How near a carrier or looter must come to a body, the lift and loot rows' <c>isAtLocation</c> on a character (AI slot 11
@@ -462,8 +456,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
 
     /// <summary>
     /// <see cref="PickUpOrder"/>: the order's lift (225 Lifting/Snatching Order) may take a body another carries; a kidnap (246) may not. The
-    /// nearest of the characters that can lift it gets it. A prisoner in a locked cage is not lifted, and the message says why (engine choice: the
-    /// original's menu offers no pick-up then, docs/game/ui-input.md "Context menu verbs", but Meitou's Ctrl + right click does).
+    /// nearest eligible carrier gets it. A locked cage requires a carrier of its owning faction.
     /// </summary>
     void GivePickUp(World world, PickUpOrder order)
     {
@@ -474,14 +467,15 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         });
         if (!table.TryResolveNext(order.Target, out int body)) return;
 
-        if (InLockedCage(world, table.Cold(body)!))
+        var carriers = Who(world, order, order.Carriers);
+        if (table.Cold(body) is { IsImprisoned: true, InWhat: { } id } && world.Fixtures.Find(id) is { Lock.EffectivelyLocked: true } cage
+            && !carriers.Any(c => table.TryResolveNext(c, out int slot) && cage.AllowsLift(table.Cold(slot)!.Faction)))
         {
             world.Post(order.Issuer ?? PlayerId.Local, LocText.Tr("The cage is locked."));
             return;
         }
 
-        // The order's checks test the body against each carrier (a standing friend regards one carrier, not another).
-        if (Nearest(table, Who(world, order, order.Carriers), body, s => PlayerOrders.CanRun(world, s, lift).CanRun) is int carrier)
+        if (Nearest(table, carriers, body, s => PlayerOrders.CanRun(world, s, lift).CanRun) is int carrier)
             PlayerOrders.Give(world, carrier, lift, order.Queued);
     }
 
@@ -576,10 +570,10 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     static bool LiftOf(World world, OrderEntry lift, int carrier, int body)
     {
         var bc = world.Characters.Cold(body)!;
-        bool kidnap = lift.Row == TaskType.KidnapOrder;
-        if (CanBeLifted(bc) || InOpenCage(world, bc) is not null || kidnap && CanBeKidnapped(world.Characters, body)) return true;
+        if (lift.Row == TaskType.KidnapOrder)
+            return CanBeLifted(bc) || CanLiftFromCage(world, bc) || CanBeKidnapped(world.Characters, body);
 
-        return !kidnap && (Snatchable(bc) || CanLiftFor(world, carrier, body));
+        return Snatchable(bc) || CanLiftFor(world, carrier, body);
     }
 
     /// <summary>

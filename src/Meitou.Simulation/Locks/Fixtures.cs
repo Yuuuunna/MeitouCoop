@@ -336,6 +336,9 @@ public sealed class Fixture
     /// The owner faction (a position in the data's factions; -1 none; see <see cref="Site"/>).
     /// </summary>
     public int Owner { get; set; } = -1;
+
+    /// <summary>Only the owning faction can lift a prisoner through a locked cage door.</summary>
+    public bool AllowsLift(int? faction) => Lock is not { EffectivelyLocked: true } || Owner >= 0 && Owner == faction;
     /// <summary>
     /// A nest building's (<see cref="NestBuildings"/>): its faction's kidnappers use it wherever they stand.
     /// </summary>

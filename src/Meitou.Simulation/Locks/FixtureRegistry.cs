@@ -2195,10 +2195,10 @@ public sealed partial class FixtureRegistry
     public IReadOnlyList<Imprisonment> CagingsOf(long tick) => _cagingsTick == tick ? _cagings : [];
 
     /// <summary>
-    /// The occupant of an unlocked cage is lifted out by the character in <paramref name="lifter"/> (locks.md "Cages and beds", <c>FUN_14034fbe0</c>,
+    /// The occupant of an accessible cage is lifted out by the character in <paramref name="lifter"/> (locks.md "Cages and beds", <c>FUN_14034fbe0</c>,
     /// <b>Observed</b>): it is no longer held (the carry link is the caller's). Out of the cage of another faction than the lifter's, the lifter gets
     /// a pending code 7 against the cage owner and the freed one a pending Escaping Prison and the escaped flag. False when it is not imprisoned or
-    /// its cage is effectively locked. <paramref name="stepOut"/>: no one carries it (a gatherer's take-out), so it stands at the cage's
+    /// its cage is locked against the lifter. <paramref name="stepOut"/>: no one carries it (a gatherer's take-out), so it stands at the cage's
     /// <see cref="ExitSpot"/>, as every hold clear but the shoulder lift puts it (<c>FUN_140330600</c> -> <c>FUN_140661f90</c>).
     /// </summary>
     public bool LiftOut(World world, CharacterId prisoner, int lifter, CrimeSystem? crimes = null, bool stepOut = false)
@@ -2208,7 +2208,7 @@ public sealed partial class FixtureRegistry
             return false;
 
         var cage = c.InWhat is { } id ? Find(id) : null;
-        if (cage?.Lock is { EffectivelyLocked: true }) return false;
+        if (cage is not null && !cage.AllowsLift(lc.Faction)) return false;
         bool foreign = cage is { Owner: >= 0 } && cage.Owner != lc.Faction;
         if (foreign && crimes is not null)
         {
