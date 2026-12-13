@@ -23,6 +23,61 @@ public interface IDialogueChoiceObserver : ITickSystem
 }
 
 /// <summary>
+/// A line spoken in a player conversation or as a vanilla speech bubble (<see cref="IDialogueLineObserver"/>), together with the authoritative
+/// effects settled with that line.
+/// </summary>
+public readonly record struct DialogueLineEvent(
+    long Tick,
+    CharacterId Speaker,
+    CharacterId Target,
+    CharacterId Npc,
+    int Event,
+    string LineId,
+    string Text,
+    bool IsBubble,
+    bool IsLarge)
+{
+    /// <summary>
+    /// The AI contract package started on the speaker's squad by this line, or null when none started.
+    /// </summary>
+    public string? ContractPackage { get; init; }
+
+    /// <summary>
+    /// Duration in game hours of <see cref="ContractPackage"/> when started.
+    /// </summary>
+    public float ContractHours { get; init; }
+
+    /// <summary>
+    /// Net cats paid by <see cref="Target"/> on this line (positive when taken from target, negative when given to target).
+    /// </summary>
+    public long MoneyDelta { get; init; }
+
+    /// <summary>
+    /// Whether the NPC speaker joined a player squad on this line.
+    /// </summary>
+    public bool JoinedPlayer { get; init; }
+
+    /// <summary>
+    /// Whether this line triggered an attack, alarm, arrest or war effect against <see cref="Target"/>.
+    /// </summary>
+    public bool TurnedHostile { get; init; }
+}
+
+/// <summary>
+/// A system told whenever vanilla dialogue utters a window line, a chosen player reply, or an ambient/ending speech bubble (docs/modding.md
+/// "Dialogue choices"). Called serially right after the line and its synchronous effects run. It may read the world and update its own hashed
+/// state, and must not mutate characters or other world state. One that throws is disabled for that world, and the fault enters the state hash.
+/// Engine API, not in the original.
+/// </summary>
+public interface IDialogueLineObserver : ITickSystem
+{
+    /// <summary>
+    /// A vanilla dialogue line or bubble was uttered.
+    /// </summary>
+    void LineSaid(World world, in DialogueLineEvent line);
+}
+
+/// <summary>
 /// A system asked before the dialogue system runs a player's chosen reply (docs/modding.md "Dialogue choices"): returning true claims the choice
 /// (the conversation ends without running the reply's vanilla effects or advancing to the next line), false lets vanilla dialogue proceed. Called
 /// serially in system order until one returns true. One that throws counts as false and is disabled for that world, and the fault enters the state
@@ -52,9 +107,19 @@ sealed class DialogueChoiceObservers : IHookHolder
     readonly SerialHooks<IDialogueChoiceObserver> _observers = new(0x444C474F, "dialogue choice observer");
 
     /// <summary>
+    /// Registered dialogue line and bubble observers.
+    /// </summary>
+    readonly SerialHooks<IDialogueLineObserver> _lines = new(0x444C474C, "dialogue line observer");
+
+    /// <summary>
     /// Whether any filter or observer is active.
     /// </summary>
     internal bool Active => _filters.Active || _observers.Active;
+
+    /// <summary>
+    /// Whether any line observer is active.
+    /// </summary>
+    internal bool LinesActive => _lines.Active;
 
     /// <summary>
     /// Registers <paramref name="system"/> when it is a filter or observer.
@@ -63,6 +128,7 @@ sealed class DialogueChoiceObservers : IHookHolder
     {
         _filters.Register(system, systemIndex);
         _observers.Register(system, systemIndex);
+        _lines.Register(system, systemIndex);
     }
 
     /// <summary>
@@ -72,6 +138,7 @@ sealed class DialogueChoiceObservers : IHookHolder
     {
         _filters.HashFaults(ref hash);
         _observers.HashFaults(ref hash);
+        _lines.HashFaults(ref hash);
     }
 
     /// <summary>
@@ -118,5 +185,13 @@ sealed class DialogueChoiceObservers : IHookHolder
     void RunObservers(World world, in DialogueChoiceEvent choice)
     {
         _observers.Notify(world, choice, static (hook, w, in value) => hook.ChoicePicked(w, value));
+    }
+
+    /// <summary>
+    /// Notifies every enabled line observer of a spoken conversation or bubble line.
+    /// </summary>
+    internal void Said(World world, in DialogueLineEvent line)
+    {
+        if (_lines.Active) _lines.Notify(world, line, static (hook, w, in value) => hook.LineSaid(w, value));
     }
 }

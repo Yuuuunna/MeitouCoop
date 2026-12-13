@@ -2800,8 +2800,9 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   Registration after readiness gets future deliveries without replay. World replacement and disposal end the old stream. A discarded candidate
   produces no admissions. **Verified** by `CharacterLoadedTests` (generated residents, save restoration, a registered handler fault around a
   nested native spawn, and an unchanged state hash).
-- **Character observers** (`IKnockoutObserver`, `ILimbObserver`, `ICarryObserver`, `IHeldStateObserver`, `IFactionChangeObserver`,
-  `IRecruitObserver`, `IEquipObserver`, `ICharacterRemovedObserver`): any `ITickSystem` implementing one or more of these interfaces is notified
+- **Character observers** (`IKnockoutObserver`, `ILimbObserver`, `ICarryObserver`, `IHeldStateObserver`, `ISlaveStateObserver`,
+  `IFactionChangeObserver`, `IRecruitObserver`, `IEquipObserver`, `ICharacterRemovedObserver`): any `ITickSystem` implementing one or more of these
+  interfaces is notified
   serially in slot order after the slow world (and when a character leaves the table, before `ICharacterRemovedObserver.Removed` fires while the
   character is still readable). Each runs with zero overhead when unregistered; the first observation of a character captures its baseline
   without emitting spurious events. Observers may read world state and update their own hashed state, and must not mutate characters or other
@@ -2816,10 +2817,11 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   worsening, at the Frequent dismemberment setting), `Eaten` (an animal eating a downed character), `Rack` (a torture rack); anything else (a
   mod or script setting the state or calling `MedicalState.Sever`, a prosthetic taken off, a loaded save) is `Other`. Not saved. **Verified** by
   `CharacterObserverTests` (a blow, the rack and a mod's change). Engine API, not in the original.
-- **Dialogue choices** (`IDialogueChoiceFilter`, `IDialogueChoiceObserver`): any `ITickSystem` implementing `IDialogueChoiceFilter` is asked
-  serially before `DialogueSystem.Choose` runs a player's reply; returning `true` claims the choice (ending the conversation without running
-  vanilla effects or advancing). `IDialogueChoiceObserver.ChoicePicked` runs serially for every non-bail choice. Faulting hooks are disabled for
-  that world and enter the state hash. Engine API, not in the original.
+- **Dialogue choices and lines** (`IDialogueChoiceFilter`, `IDialogueChoiceObserver`, `IDialogueLineObserver`): any `ITickSystem` implementing
+  `IDialogueChoiceFilter` is asked serially before `DialogueSystem.Choose` runs a player's reply; returning `true` claims the choice (ending the
+  conversation without running vanilla effects or advancing). `IDialogueChoiceObserver.ChoicePicked` runs serially for every non-bail choice.
+  `IDialogueLineObserver.LineSaid` runs serially after each uttered window line, chosen reply, or speech bubble together with settled contract,
+  payment, recruitment and hostility flags. Faulting hooks are disabled for that world and enter the state hash. Engine API, not in the original.
 - **Audio modulation** (`ModContext.SetAudioModulation`, `ModContext.ClearAudioModulation`, `AudioModulation`): modulates active sound playback
   rate/pitch (`0.1` to `4`), low-pass muffle coefficient (`0.01` to `1`), and volume gain (`0` to `2`). Applies to world and ambience sounds by
   default, with optional flags for music (`AffectMusic`) and UI (`AffectUi`). Thread-safe; multiple mods compose multiplicatively for rate/gain

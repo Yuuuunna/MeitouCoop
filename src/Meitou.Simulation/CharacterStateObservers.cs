@@ -53,6 +53,21 @@ sealed class CharacterStateWatch
     internal int Faction;
 
     /// <summary>
+    /// Last seen <see cref="CharacterCold.SlaveState"/>.
+    /// </summary>
+    internal byte SlaveState;
+
+    /// <summary>
+    /// Last seen <see cref="CharacterCold.SlaveOwner"/>.
+    /// </summary>
+    internal int SlaveOwner = -1;
+
+    /// <summary>
+    /// Last seen <see cref="CharacterCold.SlaveMaster"/>.
+    /// </summary>
+    internal int SlaveMaster = -1;
+
+    /// <summary>
     /// Whether the equipped-items baseline has been captured (only populated when an <see cref="IEquipObserver"/> is active).
     /// </summary>
     internal bool EquipInitialized;
@@ -89,6 +104,11 @@ sealed class CharacterStateObservers : IHookHolder
     /// Bed / cage held-state observers.
     /// </summary>
     readonly SerialHooks<IHeldStateObserver> _held = new(0x484C444F, "held state observer");
+
+    /// <summary>
+    /// Slave status and custody observers.
+    /// </summary>
+    readonly SerialHooks<ISlaveStateObserver> _slave = new(0x534C564F, "slave state observer");
 
     /// <summary>
     /// Faction change observers.
@@ -128,7 +148,7 @@ sealed class CharacterStateObservers : IHookHolder
     /// <summary>
     /// Whether any per-tick state diff observer (excluding table admissions and removals) is active.
     /// </summary>
-    internal bool AnyStateWatch => _knockout.Active || _limb.Active || _carry.Active || _held.Active
+    internal bool AnyStateWatch => _knockout.Active || _limb.Active || _carry.Active || _held.Active || _slave.Active
         || _faction.Active || _recruit.Active || _equip.Active;
 
     /// <summary>
@@ -140,6 +160,7 @@ sealed class CharacterStateObservers : IHookHolder
         _limb.Register(system, systemIndex);
         _carry.Register(system, systemIndex);
         _held.Register(system, systemIndex);
+        _slave.Register(system, systemIndex);
         _faction.Register(system, systemIndex);
         _recruit.Register(system, systemIndex);
         _equip.Register(system, systemIndex);
@@ -156,6 +177,7 @@ sealed class CharacterStateObservers : IHookHolder
         _limb.HashFaults(ref hash);
         _carry.HashFaults(ref hash);
         _held.HashFaults(ref hash);
+        _slave.HashFaults(ref hash);
         _faction.HashFaults(ref hash);
         _recruit.HashFaults(ref hash);
         _equip.HashFaults(ref hash);
@@ -212,6 +234,7 @@ sealed class CharacterStateObservers : IHookHolder
         CheckMedical(world, id, watch, cold.Medical);
         CheckCarry(world, id, watch, cold);
         CheckHeld(world, id, watch, cold);
+        CheckSlave(world, id, watch, cold);
         CheckFaction(world, id, watch, cold);
         CheckEquip(world, id, watch, cold);
     }
@@ -225,6 +248,9 @@ sealed class CharacterStateObservers : IHookHolder
         watch.Carrying = cold.Carrying;
         watch.InSomething = cold.InSomething;
         watch.InWhat = cold.InWhat;
+        watch.SlaveState = cold.SlaveState;
+        watch.SlaveOwner = cold.SlaveOwner;
+        watch.SlaveMaster = cold.SlaveMaster;
         watch.Faction = cold.Faction;
 
         if (cold.Medical is { } medical)
@@ -330,6 +356,28 @@ sealed class CharacterStateObservers : IHookHolder
 
         var change = new HeldStateChange(world.Tick, id, before, after, fixtureAfter ?? fixtureBefore) { Cause = cause, By = by };
         _held.Notify(world, change, static (obs, w, in value) => obs.HeldStateChanged(w, value));
+    }
+
+    /// <summary>
+    /// Checks slave status, owning faction and master squad transitions on <paramref name="cold"/>.
+    /// </summary>
+    void CheckSlave(World world, CharacterId id, CharacterStateWatch watch, CharacterCold cold)
+    {
+        byte before = watch.SlaveState;
+        byte after = cold.SlaveState;
+        int ownerBefore = watch.SlaveOwner;
+        int ownerAfter = cold.SlaveOwner;
+        int masterBefore = watch.SlaveMaster;
+        int masterAfter = cold.SlaveMaster;
+        if (before == after && ownerBefore == ownerAfter && masterBefore == masterAfter) return;
+
+        watch.SlaveState = after;
+        watch.SlaveOwner = ownerAfter;
+        watch.SlaveMaster = masterAfter;
+        if (!_slave.Active) return;
+
+        var change = new SlaveStateChange(world.Tick, id, before, after, ownerBefore, ownerAfter, masterAfter);
+        _slave.Notify(world, change, static (obs, w, in value) => obs.SlaveStateChanged(w, value));
     }
 
     /// <summary>
