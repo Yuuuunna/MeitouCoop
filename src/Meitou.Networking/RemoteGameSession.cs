@@ -544,7 +544,7 @@ public sealed class RemoteGameSession : IAsyncDisposable
                                 }
                             }
                             else if (_active && _replica is not null)
-                                applied = _motionReceiver!.Decode(message.Payload) is { } packet && _replica.ApplyMotion(packet);
+                                applied = _motionReceiver!.Apply(_replica, message.Payload);
                             if (_active)
                             {
                                 if (applied)

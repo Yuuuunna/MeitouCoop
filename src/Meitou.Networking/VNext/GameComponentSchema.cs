@@ -247,6 +247,7 @@ internal static class GameComponentSchema
         if (field == EffectDefinitionsField) return AbsolutePayloadCompression.ExpandedLength(bytes);
         if (field == 7) return ExpandedEvents(bytes);
         if (!CompressedJsonFields.Contains(field)) return bytes.Length;
+        if (DetailPatch.Supports(field) && bytes is [2, ..]) return DetailPatch.ExpandedSize(bytes);
         if (bytes.Length == 1 && bytes[0] == 0) return 1;
         if (bytes.Length <= 1 || bytes[0] != 1) throw new InvalidDataException("Invalid component value.");
 

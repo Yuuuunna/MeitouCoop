@@ -177,10 +177,10 @@ Use independent entity revisions: loss of one packet must not require a missing 
 Unknown entities/interest generations are dropped, not buffered without bounds. Despawn/revocation fences
 late datagrams. Publication/sequence numbers are not a substitute for stable entity identity.
 
-Components: motion at up to 20 Hz for the actively controlled/interactive moving entities; other
-authorized entities use relevance/change-based scheduling within the shared per-peer budget, not
-the same full-state cadence for every visible character. Absolute refresh at least once/second
-when idle. Stop/teleport/carry/ragdoll transitions additionally send a reliable absolute motion checkpoint
+**Verified** (`RecipientBandwidthTests`): controlled, selected, inspected and combat characters use up to 20 Hz.
+Passive motion uses 5 Hz within `World.PlayerNearRadius` (1500 ground units) of any authorized role anchor and 2 Hz beyond.
+Without anchors passive motion keeps 5 Hz. An observer grid bounds proximity queries. These tiers do not change visibility.
+Stop/teleport/carry/ragdoll transitions additionally send a reliable absolute motion checkpoint
 with the same entity revision, so losing the final datagram cannot strand a state until another movement.
 Vitals/equipment/appearance/subscription changes and locomotion/action transitions are reliable lifecycle
 records, retained until acknowledged; losing the sole final change must converge without new gameplay input.
@@ -480,15 +480,21 @@ acknowledges readiness after the final transfer. The terrain codec and save form
 **Observed** (`JsonComponentCompression`, schema encode/decode): ordinary JSON fields and keyed collection entries of at least 1 KiB use independent
 Brotli streams (quality 1, window 22) only when the complete envelope saves at least 128 bytes and 12.5%. The envelope is `00 4D 4A 43`,
 version byte `01`, exact uncompressed length (little-endian int32), then the stream; a field's existing presence byte remains outside it.
-Plain JSON and one-byte null withdrawals stay valid. No prior value or dictionary is needed, so inventory revisions, click tokens,
-out-of-order publication fences and authorization withdrawals retain their existing atomic semantics. Decode rejects an invalid header,
+Complete JSON fields and one-byte null withdrawals remain independent of prior values. Decode rejects an invalid header,
 an output beyond 32 MiB, incomplete consumption, trailing data or a mismatched output length, then applies ordinary JSON and typed validation.
 Compression uses one bounded pooled scratch buffer; decompression allocates the exact declared output. The complete capture and each decoded
 publication retain the 32 MiB expanded-byte limit, including framing within the publication; deferred fields reserve their expanded size against
 the existing 256 KiB bound and against the publication that applies them. Schema metadata distinguishes compressed JSON from binary fields.
-Raw `WorldViewCodec.EncodeComponent` and event-retention accounting remain uncompressed. Field 2071 (`ItemGrid`) uses raw JSON inside
-the already compressed publication, allowing its digest references and repeated row structure to share that compression window.
-No inventory revision, value precision or delivery cadence changes with this representation choice.
+Raw `WorldViewCodec.EncodeComponent` and event-retention accounting remain uncompressed. Complete field 2071 (`ItemGrid`) shares the
+publication compression window with other fields.
+
+**Verified** (`RecipientBandwidthTests`): `HealthParts` (2040), `Hud` (2070) and `ItemGrid` (2071) can send a smaller patch
+against the last complete value of the same entity generation. Marker 2 carries an int32 JSON length, SHA-256 of the target
+and edits (varint copy, remove and insert counts followed by literal bytes). Equal JSON token ranges need no literals.
+The decoder charges expanded bytes first, verifies the reconstructed digest and applies the ordinary schema checks.
+Patches never depend on intermediate patches. Only ordered inventory frames may reference a lifecycle basis. Bulk sends
+a complete replacement in that case. Clearing a field or withdrawing its generation discards the corresponding basis.
+Ten updates of a 100-item grid, 32 HUD lines and seven health parts total 3719 application frame bytes in the fixture.
 
 **Observed** (`PresentationEventsCodec`, schema field 7): events retain their presence byte and use a `00 4D 50 45` envelope, version `05`
 or `06`, and exact original JSON length (little-endian int32). The independent body contains the four non-sound event families as JSON, one
@@ -613,8 +619,12 @@ Only nonzero residuals use zigzag varints. Each velocity axis can use the previo
 simulation time. The encoder omits its residual only for a bit-exact match. Draw yaw can follow the yaw bit difference exactly.
 
 Missing or expired sender references use absolute data. A delayed delta lacking its exact slot on receipt is discarded without
-feedback. No delta depends on an unacknowledged intermediate update. Idle refreshes and reliable transition checkpoints stay
-absolute. The 1150-byte MTU and existing capture cadence still apply.
+feedback. No delta depends on an unacknowledged intermediate update. The 1150-byte MTU still applies.
+
+**Verified** (`RecipientBandwidthTests`, `MotionDeltaTests`): an unchanged root leaves the scheduling index once the peer
+retains its revision. A reliable initial position with zero velocity and no flags already has this guarantee after ViewReady.
+A new revision re-enters the index. Unconfirmed final roots retry as absolute records every second. Datagrams that precede
+their declarations receive no motion acknowledgement. Reliable transition checkpoints retain their own receipt ledger.
 
 ### Status effects and head targets
 

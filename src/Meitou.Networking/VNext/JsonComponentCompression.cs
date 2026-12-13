@@ -63,10 +63,18 @@ internal static class JsonComponentCompression
     /// </summary>
     internal static T Decode<T>(WorldViewCodec codec, ReadOnlySpan<byte> bytes)
     {
-        int length = DecodedLength(bytes);
-        ReadOnlySpan<byte> json = bytes[0] == 0 ? Expand(bytes, length) : bytes;
+        var json = Json(bytes);
         WorldViewCodec.ValidateJson(json);
         return codec.DecodeComponent<T>(json);
+    }
+
+    /// <summary>
+    /// Returns the original JSON for typed decoding or comparing a panel with its last complete encoding.
+    /// </summary>
+    internal static ReadOnlySpan<byte> Json(ReadOnlySpan<byte> bytes)
+    {
+        int length = DecodedLength(bytes);
+        return bytes[0] == 0 ? Expand(bytes, length) : bytes;
     }
 
     /// <summary>

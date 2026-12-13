@@ -206,11 +206,7 @@ public sealed partial class GameStatePublisher
             _entities.Remove(entity);
             _motion.Remove(entity);
             _motionRetired.Remove(entity);
-            foreach (var key in _previous.Keys.Where(k => k.Entity == entity).ToArray())
-            {
-                _previous.Remove(key);
-                _previousObjects.Remove(key);
-            }
+            ForgetCharacter(entity);
         }
 
         return result.AsReadOnly();

@@ -57,6 +57,11 @@ public sealed record PlayerFactionView(int Faction, string Name, FactionPermissi
 public sealed record PlayerWorldView(Guid World, PlayerId Player, ulong ConnectionGeneration, ulong Publication, double GameHours,
     WorldSnapshot Snapshot, IReadOnlyList<PlayerRoleView> Roles, IReadOnlyList<PlayerFactionView> Factions)
 {
+    /// <summary>
+    /// Recipient-owned positions for server-side motion scheduling. Excluded from the wire view.
+    /// </summary>
+    internal IReadOnlyList<Vector3> ObservationAnchors { get; init; } = [];
+
     public GameplayRules? AuthorityRules { get; init; }
     public int ActiveFaction { get; init; } = -1;
     /// <summary>
@@ -336,6 +341,7 @@ public sealed partial class World
         factions = factions.Select(f => f with { Standings = catalogue.Select(c => DescribeStanding(f.Faction, c.Faction)).OfType<FactionStandingView>().ToArray() }).ToArray();
         return new(connection.World, connection.Player, connection.Generation, 0, GameHours, snapshot, roles.ToArray(), factions)
         {
+            ObservationAnchors = anchors,
             AuthorityRules = GameplayRules.Capture(this),
             ActiveFaction = activeFaction?.Faction ?? -1,
             Prospected = state.Prospected,

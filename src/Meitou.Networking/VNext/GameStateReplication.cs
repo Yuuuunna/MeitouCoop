@@ -86,12 +86,21 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
     readonly HashSet<ushort> _criticalAnimationDescriptors = [];
     readonly Dictionary<(ulong Entity, ushort Field), byte[]> _previous = new();
     readonly Dictionary<(ulong Entity, ushort Field), object?> _previousObjects = new();
+
+    /// <summary>
+    /// Only complete panels establish a basis. Ordered lifecycle updates can precede a bulk transfer without being acknowledged.
+    /// </summary>
+    readonly Dictionary<(ulong Entity, ushort Field), (byte[] Data, bool Lifecycle)> _panels = [];
     readonly Dictionary<ulong, (CharacterId Id, uint Generation)> _entities = new();
     readonly Dictionary<ulong, uint> _generations = new();
     readonly HashSet<ulong> _motionRetired = new();
     RecipientCaptureIdentity? _identity;
     ulong _sequence;
     readonly Dictionary<ulong, (MotionRecord Record, long Tick)> _motion = new();
+    /// <summary>
+    /// Per-recipient index of authorized observers, including carrier positions for carried roles.
+    /// </summary>
+    readonly SpatialGrid _observers = new(World.PlayerNearRadius);
     internal sealed record TrackedAnimation(AnimationPlaybackState State, ushort[] Descriptors, byte[] Bytes);
     sealed record TrackedHealthParts(HealthPartView[] Parts, float? KoPoint);
     sealed record TrackedBounties(double BaseGameHours, BountyLine[]? Values);
@@ -145,6 +154,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
         using var writer = new BinaryWriter(stream);
         WritePublicationClock(writer, view);
         var current = new HashSet<ulong>();
+        _observers.Build(view.ObservationAnchors);
         var captures = new List<GameMotionCapture>();
         var withdrawals = new List<(ulong Entity, uint Generation)>();
         long capturedBytes = stream.Length + sizeof(int);
@@ -201,11 +211,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
                 _generations[entity] = generation;
                 _entities[entity] = (c.Id, generation);
                 _motionRetired.Remove(entity);
-                foreach (var k in _previous.Keys.Where(k => k.Entity == entity).ToArray())
-                {
-                    _previous.Remove(k);
-                    _previousObjects.Remove(k);
-                }
+                if (generation > 1) ForgetCharacter(entity);
             }
 
             captures.Add(CaptureRoot(view, c, entity, generation, spawn));
@@ -281,11 +287,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
             _motion.Remove(gone);
             _entities.Remove(gone);
             _motionRetired.Remove(gone);
-            foreach (var key in _previous.Keys.Where(k => k.Entity == gone).ToArray())
-            {
-                _previous.Remove(key);
-                _previousObjects.Remove(key);
-            }
+            ForgetCharacter(gone);
         }
 
         byte[]? emptyTerrain = baseline ? TerrainPatchPublication.Manifest([]) : null;
@@ -350,9 +352,73 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
     }
 
     /// <summary>
-    /// Serializes one bounded set of records into the bulk publication's frames.
+    /// Discard this generation's schema keys without scanning other characters.
+    /// </summary>
+    void ForgetCharacter(ulong entity)
+    {
+        foreach (var field in GameComponentSchema.CharacterFields) Remove(field.Id);
+        foreach (ushort field in GameComponentSchema.AuxiliaryCharacterFields.Keys) Remove(field);
+        Remove(3000);
+        Remove(3001);
+        Remove(3002);
+
+        void Remove(ushort field)
+        {
+            _previous.Remove((entity, field));
+            _previousObjects.Remove((entity, field));
+            if (DetailPatch.Supports(field)) _panels.Remove((entity, field));
+        }
+    }
+
+    /// <summary>
+    /// A previous bulk has passed ViewReady. A lifecycle basis can only be referenced on the same ordered lane.
+    /// If the candidate spills to bulk, restore those records to their complete values before sending.
     /// </summary>
     GameStatePublication EncodePublication(ulong revision, bool baseline, BoundedBuffer stream, BinaryWriter writer,
+        List<PublicationRecord> records, bool measureZones)
+    {
+        long start = stream.Position;
+        List<int>? panels = null, ordered = null;
+        for (int i = 0; i < records.Count; i++)
+        {
+            var record = records[i];
+            if (record.Kind != 2 || !DetailPatch.Supports(record.Field)) continue;
+            (panels ??= []).Add(i);
+            if (!_panels.TryGetValue((record.Entity, record.Field), out var basis)) continue;
+            byte[] value = DetailPatch.Encode(basis.Data, record.Data);
+            if (ReferenceEquals(value, record.Data)) continue;
+            records[i] = record with { Data = value };
+            if (basis.Lifecycle) (ordered ??= []).Add(i);
+        }
+
+        var result = WriteFrames(revision, baseline, stream, writer, records, measureZones);
+        if (panels is null) return result;
+        if (ordered is not null && !result.ImmediateInventory)
+        {
+            foreach (int index in ordered)
+            {
+                var record = records[index];
+                records[index] = record with { Data = _previous[(record.Entity, record.Field)] };
+            }
+            stream.SetLength(start);
+            result = WriteFrames(revision, baseline, stream, writer, records, measureZones);
+        }
+
+        foreach (int index in panels)
+        {
+            var record = records[index];
+            var key = (record.Entity, record.Field);
+            if (record.Data[0] == 2) continue;
+            if (DetailPatch.CanAnchor(record.Data)) _panels[key] = (record.Data, result.ImmediateInventory);
+            else _panels.Remove(key);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Serializes one bounded set of records into the bulk publication's frames.
+    /// </summary>
+    GameStatePublication WriteFrames(ulong revision, bool baseline, BoundedBuffer stream, BinaryWriter writer,
         List<PublicationRecord> records, bool measureZones)
     {
         var totals = new Dictionary<ushort, long>();
@@ -686,6 +752,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
         if (view.Snapshot.Characters.Count > 4096)
             throw new InvalidDataException("Recipient entity subscription exceeds protocol bound.");
         var current = new HashSet<ulong>();
+        _observers.Build(view.ObservationAnchors);
         var captures = new List<GameMotionCapture>();
         var withdrawals = new List<(ulong Entity, uint Generation)>();
         foreach (var character in view.Snapshot.Characters)
@@ -737,7 +804,28 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
                 Revision = checked(root.Revision + 1)
             };
         _motion[entity] = (root, view.Snapshot.Tick);
-        return new(root, c.Controller == view.Player ? MotionRelevance.Controlled : c.InCombat || c.Selected ? MotionRelevance.Interactive : MotionRelevance.Near);
+        return new(root, Relevance(view, c));
+    }
+
+    /// <summary>
+    /// Keep all interaction and combat roots responsive. Only passive motion uses ground distance to the nearest authorized observer.
+    /// </summary>
+    MotionRelevance Relevance(PlayerWorldView view, CharacterSnapshot c)
+    {
+        if (c.Controller == view.Player) return MotionRelevance.Controlled;
+        if (c.InCombat || c.Selected || c.Inspected) return MotionRelevance.Interactive;
+        if (_observers.Count == 0) return MotionRelevance.Near;
+
+        var query = (Anchors: view.ObservationAnchors, Point: new Vector2(c.Position.X, c.Position.Z), Near: false);
+        _observers.Query(c.Position.X, c.Position.Z, World.PlayerNearRadius, ref query, CheckDistance);
+        return query.Near ? MotionRelevance.Near : MotionRelevance.Far;
+
+        static void CheckDistance(int index, ref (IReadOnlyList<Vector3> Anchors, Vector2 Point, bool Near) state)
+        {
+            if (state.Near) return;
+            var anchor = state.Anchors[index];
+            state.Near = Vector2.DistanceSquared(state.Point, new(anchor.X, anchor.Z)) <= World.PlayerNearRadius * World.PlayerNearRadius;
+        }
     }
 
     internal static void WriteValue(BinaryWriter writer, byte[] data)
@@ -826,6 +914,11 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
         /// The complete independently revisioned meter components for this interest generation; withdrawal discards both together.
         /// </summary>
         internal readonly MeterPresentationState Meters = new();
+
+        /// <summary>
+        /// Complete panel encodings for this generation. Only exposed detail fields allocate storage.
+        /// </summary>
+        internal Dictionary<ushort, byte[]>? Panels;
 
         /// <summary>
         /// Definitions and tick-anchored readings share this entity generation's withdrawal boundary.
@@ -1206,6 +1299,17 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
 
     void ApplyEntityField(Entity e, ulong entity, uint generation, ushort field, byte[] value, long tick, ulong publication)
     {
+        if (DetailPatch.Supports(field))
+        {
+            if (value[0] == 2)
+            {
+                var basis = e.Panels?.GetValueOrDefault(field) ?? throw new InvalidDataException("Missing character panel basis.");
+                value = DetailPatch.Apply(basis, value);
+            }
+            else if (DetailPatch.CanAnchor(value)) (e.Panels ??= [])[field] = value;
+            else e.Panels?.Remove(field);
+        }
+
         if (field == 3000)
         {
             if (value.Length != 16)
@@ -1333,6 +1437,12 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
             }
         };
     }
+
+    /// <summary>
+    /// The receiver can acknowledge a batch only when the corresponding spawns have arrived on the reliable lane.
+    /// </summary>
+    internal bool HoldsMotionRoots(MotionDatagram packet) => packet.Records.All(root =>
+        _entities.TryGetValue(root.EntityId, out var entity) && entity.Generation == root.InterestGeneration && entity.MotionRevision >= root.Revision);
 
     public bool ApplyMotion(MotionDatagram packet, bool checkpoint = false)
     {

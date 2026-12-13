@@ -11,8 +11,8 @@ need to decode and present server state through [mod synchronization](mod-sync.m
 `NetworkingCompatibilityTests` verifies content/order/rule changes, normalization and mismatch handling.
 
 **Observed** (source): `ServerCompatibility.EngineBuild` is the shared client/server identity for the integrated upstream rules.
-The current identity is `meitou-upstream-d6c910840-authority-10`. Both endpoints require
-[acknowledged motion deltas](networking-next.md#acknowledged-motion-deltas), party distress markers and private supply and building permissions
+The current identity is `meitou-upstream-d6c910840-authority-11`. Both endpoints require
+[acknowledged motion deltas](networking-next.md#acknowledged-motion-deltas), character panel patches, party distress markers and private supply and building permissions
 (field 1084, party command 175 accepts individual switches, cooperation, placement with blueprints and full revocation). Delegated site commands echo the displayed `AccessRevision`. Building field 1002 includes
 the manager's outpost number. Party field 1084 carries the endpoints' grants, persistence choices and approved building catalogues.
 Command 79 includes the displayed stock revision for delegated sorting. Command 100 names the delegated anchor,

@@ -137,6 +137,11 @@ public sealed class MotionReplicationProducer
     readonly MotionHistory _sent = new();
 
     /// <summary>
+    /// Only newly captured or unconfirmed roots participate in scheduling. The entry owns its last admission and basis.
+    /// </summary>
+    readonly HashSet<Entry> _pendingRoots = [];
+
+    /// <summary>
     /// Reserves MaximumBatches consecutive state keys beginning at schedulerKey; other producers must use a disjoint key range.
     /// </summary>
     public MotionReplicationProducer(BandwidthScheduler scheduler, ulong peer, ulong schedulerKey, ulong sessionEpoch, ulong viewEpoch,
@@ -242,6 +247,7 @@ public sealed class MotionReplicationProducer
         _latestCaptureTick = 0;
         _baselineSeeded = false;
         _sent.Clear();
+        _pendingRoots.Clear();
         _entries.Clear();
         _checkpoints.Clear();
         _retired.Clear();
@@ -270,8 +276,12 @@ public sealed class MotionReplicationProducer
 
         var capturedAt = _now();
         foreach (var (record, relevance) in roots)
-            _entries.Add(record.EntityId, new(record, relevance, _order++, capturedAt)
-            { LastSent = capturedAt, LastSentRecord = record });
+        {
+            var entry = new Entry(record, relevance, _order++, capturedAt) { LastSent = capturedAt, LastSentRecord = record };
+            _entries.Add(record.EntityId, entry);
+            // The reliable spawn already includes position and both angles. Other motion fields need their own receipt.
+            if (record.Flags != MotionFlags.None || record.Velocity != Vector3.Zero) _pendingRoots.Add(entry);
+        }
         _latestCaptureTick = captureTick;
         _baselineSeeded = true;
     }
@@ -284,6 +294,7 @@ public sealed class MotionReplicationProducer
         CancelPendingBatches();
         if (_entries.TryGetValue(entityId, out var entry) && entry.Record.InterestGeneration == generation)
         {
+            _pendingRoots.Remove(entry);
             _entries.Remove(entityId);
             _retired[entityId] = generation;
         }
@@ -367,12 +378,13 @@ public sealed class MotionReplicationProducer
         }
 
         if (previous is null)
-            _entries.Add(record.EntityId, new(record, relevance, _order++, _now()));
-        else
         {
-            previous.Record = record;
-            previous.Relevance = relevance;
+            previous = new(record, relevance, _order++, _now());
+            _entries.Add(record.EntityId, previous);
         }
+        previous.Record = record;
+        previous.Relevance = relevance;
+        _pendingRoots.Add(previous);
     }
 
     /// <summary>
@@ -391,7 +403,8 @@ public sealed class MotionReplicationProducer
 
         CancelPendingBatches();
         var time = _now();
-        var due = _entries.Values.Where(e => Due(e, time))
+        if (_pendingRoots.Count == 0) return MotionPumpOutcome.Idle;
+        var due = _pendingRoots.Where(e => Due(e, time))
             .OrderBy(e => e.Relevance)
             .ThenBy(e => e.LastSent)
             .ThenBy(e => e.Order)
@@ -444,6 +457,7 @@ public sealed class MotionReplicationProducer
             if (!_entries.TryGetValue(root.EntityId, out var entry)) continue;
             if (root.InterestGeneration != entry.Record.InterestGeneration || sequence <= entry.Basis.Sequence) continue;
             entry.Basis = new(sequence, slot);
+            if (root.Revision == entry.Record.Revision) _pendingRoots.Remove(entry);
         }
     }
 
@@ -552,7 +566,7 @@ public sealed class MotionReplicationProducer
     static bool Due(Entry entry, TimeSpan time) => entry.LastSent == TimeSpan.MinValue || time - entry.LastSent >= Cadence(entry);
 
     /// <summary>
-    /// Unchanged payloads refresh once per second; changed records retain their controlled, interactive, near or far cadence.
+    /// Unconfirmed unchanged payloads retry once per second. Changed records retain their controlled, interactive, near or far cadence.
     /// </summary>
     static TimeSpan Cadence(Entry entry)
     {

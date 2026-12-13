@@ -83,6 +83,17 @@ public sealed class SpatialGrid
     }
 
     /// <summary>
+    /// Indexes detached positions by their index in the supplied list.
+    /// </summary>
+    internal void Build(IReadOnlyList<Vector3> positions)
+    {
+        _count = positions.Count;
+        if (_entries.Length < _count) _entries = new (long, int)[_count];
+        for (int i = 0; i < _count; i++) _entries[i] = (CellOf(positions[i].X, positions[i].Z), i);
+        Array.Sort(_entries, 0, _count);
+    }
+
+    /// <summary>
     /// Replaces <paramref name="slots"/> with the query's candidates in ascending slot order; callers retain their distance and eligibility tests.
     /// </summary>
     internal void QueryInSlotOrder(float x, float z, float radius, List<int> slots)

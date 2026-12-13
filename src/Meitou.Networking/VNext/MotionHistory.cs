@@ -97,12 +97,41 @@ public sealed class MotionReceiver(ulong session, ulong view)
     /// </summary>
     public MotionDatagram? Decode(ReadOnlyMemory<byte> payload)
     {
+        var packet = Read(payload);
+        if (packet is not null) Retain(packet);
+        return packet;
+    }
+
+    /// <summary>
+    /// A datagram may precede its reliable declaration. Suppress feedback until the replica actually retains every root.
+    /// </summary>
+    public bool Apply(GameStateReplica replica, ReadOnlyMemory<byte> payload)
+    {
+        var packet = Read(payload);
+        if (packet is null) return false;
+        bool changed = replica.ApplyMotion(packet);
+        if (replica.HoldsMotionRoots(packet)) Retain(packet);
+        return changed;
+    }
+
+    /// <summary>
+    /// Resolve a packet only within this receiver's authenticated epoch.
+    /// </summary>
+    MotionDatagram? Read(ReadOnlyMemory<byte> payload)
+    {
         var packet = MotionDeltaCodec.IsDelta(payload.Span)
             ? MotionDeltaCodec.Decode(payload, session, view, _history)
             : MotionDatagramCodec.Decode(payload.Span);
         if (packet is null || packet.Header.SessionEpoch != session || packet.Header.ViewEpoch != view) return null;
-        if (!_history.Store(packet)) return packet;
+        return packet;
+    }
 
+    /// <summary>
+    /// Advance the selective feedback window only for retained packets.
+    /// </summary>
+    void Retain(MotionDatagram packet)
+    {
+        if (!_history.Store(packet)) return;
         ulong sequence = packet.Header.PacketSequence;
         if (sequence > _highest)
         {
@@ -111,7 +140,6 @@ public sealed class MotionReceiver(ulong session, ulong view)
             _highest = sequence;
         }
         if (_highest - sequence < 64) _received |= 1UL << (int)(_highest - sequence);
-        return packet;
     }
 
     /// <summary>
