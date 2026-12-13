@@ -194,7 +194,7 @@ sealed class HeldItems(PopulationData? data)
         bool own = _heldRequest is { } request
             ? (request.Issuer is null ? c.IsPlayer : world.MayOrder(request, who))
             : (!world.Players.RequiresExplicitControl && c.IsPlayer
-                || world.Players.ControlOf(who) is { } control && control.Player == _heldPlayerId && world.Players.Validate(control));
+                || world.Players.ControlFor(_heldPlayerId, who) is not null);
         if (!own && !MayUseLootWindow(world, who, actor, putting)) return null;
 
         cold = c;
@@ -266,7 +266,7 @@ sealed class HeldItems(PopulationData? data)
         Locks.Fixture? container = null, Production.Machine? machine = null)
     {
         HeldPlayer(world).Held = NewHeld(world, unit, lift.From, grid, section, x, y, lift.Actor,
-            lift.Issuer is null ? null : world.Players.ControlOf(lift.Actor), lift.SessionId, lift.ContainerSessionId, container, machine);
+            lift.Issuer is null ? null : world.Players.ControlFor(_heldPlayerId, lift.Actor), lift.SessionId, lift.ContainerSessionId, container, machine);
         lift.Report(ItemOutcome.Moved, unit.Quantity);
     }
 
@@ -1653,7 +1653,7 @@ sealed class HeldItems(PopulationData? data)
             Rotated = item.Rotated,
             Actor = actor,
             ControlGrant = control,
-            SourceControl = from.Holder == ItemHolder.Character ? world.Players.ControlOf(from.Character) : null,
+            SourceControl = from.Holder == ItemHolder.Character ? world.Players.ControlFor(_heldPlayerId, from.Character) : null,
             LootOpener = opener,
             SourceContainer = container,
             SourceContainerSession = container is not null && player.ContainerAccess is { } access && access.Fixture.Id == from.Site ? access : null,

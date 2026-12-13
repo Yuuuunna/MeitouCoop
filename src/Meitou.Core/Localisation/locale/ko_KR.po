@@ -8109,6 +8109,18 @@ msgstr "건물과 기술"
 msgid "Enable cooperation"
 msgstr "협력 일괄 허용"
 
+msgid "Grant full access"
+msgstr "전체 허용"
+
+msgid "End full access"
+msgstr "전체 허용 해제"
+
+msgid "Full access"
+msgstr "전체 허용 중"
+
+msgid "Full access includes characters, inventory, funds and demolition. Ends on disconnect."
+msgstr "전체 허용 시 캐릭터 조작, 소지품과 자금 사용, 건물 철거가 가능합니다. 접속 종료 시 해제됩니다."
+
 msgid "Revoke all"
 msgstr "모두 해제"
 

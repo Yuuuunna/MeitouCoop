@@ -227,7 +227,7 @@ public sealed class CommandQueue
         if (_world is null) throw new InvalidOperationException("Attributed commands require a world-owned queue.");
         var grants = new List<CharacterControl>();
         foreach (var id in PlayerCommandRouting.Characters(command))
-            if (_world.Players.ControlOf(id) is { } grant && grant.Player == issuer) grants.Add(grant);
+            if (_world.Players.ControlFor(issuer, id) is { } grant) grants.Add(grant);
         int faction = PlayerCommandRouting.Faction(_world, command);
         ulong factionRevision = faction >= 0 ? _world.Players.Find(issuer)?.MembershipRevision(faction) ?? 0 : 0;
         var memberships = PlayerCommandRouting.ActorFactions(command, grants)

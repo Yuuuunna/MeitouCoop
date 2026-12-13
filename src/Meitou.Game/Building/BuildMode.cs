@@ -358,7 +358,7 @@ sealed class BuildMode(PlayerInterface player)
     {
         if (Active || Services is null || player.FaithfulScreens.HasModal) return;
         var party = player.Session.CurrentSnapshot.Party;
-        if (party?.Received(player.Session.LocalPlayer, site.Id)?.Revision != grant.Revision) return;
+        if (party?.Received(player.Session.LocalPlayer, site.Id, site.Owner)?.Revision != grant.Revision) return;
         _owner = site.Owner;
         _anchor = grant;
         if ((grant.Rights & SiteRight.Technology) != 0)
@@ -839,7 +839,7 @@ sealed class BuildMode(PlayerInterface player)
     /// </summary>
     internal void UpdateBuild()
     {
-        if (_anchor is { } grant && player.Session.CurrentSnapshot.Party?.Received(player.Session.LocalPlayer, grant.Site)?.Revision != grant.Revision)
+        if (_anchor is { } grant && player.Session.CurrentSnapshot.Party?.Received(player.Session.LocalPlayer, grant.Site, _owner)?.Revision != grant.Revision)
             SetBuildMode(false);
         if (Active && !player.FaithfulScreens.IsOpen("build")) SetBuildMode(false);   // Esc closed the window
         player.LevelEditorPanel.UpdateLevelEditor();
@@ -2512,8 +2512,8 @@ sealed class BuildMode(PlayerInterface player)
         if (selection.Count == 0) return verbs;
         // Build is offered on any standing unfinished building, whoever owns it (FUN_1407a6bc0, ui-input.md); Repair and the other verbs are
         // the owner's.
-        bool own = site.Owner == player.Session.ActiveFaction;
-        var grant = player.Session.CurrentSnapshot.Party?.Received(player.Session.LocalPlayer, site.Id);
+        var grant = player.Session.CurrentSnapshot.Party?.Received(player.Session.LocalPlayer, site.Id, site.Owner);
+        bool own = site.Owner == player.Session.ActiveFaction || grant?.Rights == SiteRight.All;
         bool Allowed(Simulation.SiteRight right) => (grant?.Rights & right) > 0;
         if ((own || Allowed(Simulation.SiteRight.Repair)) && (site.Destroyed || site.Complete && site.NeedsWork)) verbs.Add(("Repair", () => OrderConstruction(site, selection)));
         else if (!site.Complete && !site.Destroyed) verbs.Add(("Build", () => OrderConstruction(site, selection)));

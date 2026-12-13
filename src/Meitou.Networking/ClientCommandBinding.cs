@@ -343,21 +343,34 @@ public static class ClientCommandBinding
             CommandFactionSource.Container or CommandFactionSource.WorkSite => WorkOwner(scope.Site!),
             _ => throw new InvalidOperationException("Unknown command authority source."),
         };
-        var accessSite = command switch
+        if (command.AccessRevision == 0 && view.Snapshot.Party is { Assets.Count: > 0 } party)
         {
-            ToggleDoorsOrder doors => doors.Building,
-            UseBedOrder bed when bed.Bed.EndsWith("@bed0", StringComparison.Ordinal) => bed.Bed[..^5],
-            PutInBedOrder { Bed: { } bed } when bed.EndsWith("@bed0", StringComparison.Ordinal) => bed[..^5],
-            BuildOrder build => view.Snapshot.DoorPicks.FirstOrDefault(d => d.Id == build.Site)?.Building ?? build.Site,
-            _ => scope.Site
-        };
-        if (accessSite is not null && command.AccessRevision == 0 && view.Snapshot.Party is { } party
-            && party.Received(view.Player, accessSite) is { } access)
-            command = command with { AccessRevision = access.Revision };
+            var (site, accessOwner) = command switch
+            {
+                ToggleDoorsOrder doors => (doors.Building, owner),
+                ToggleDoorLocksOrder locks => (locks.Building, owner),
+                DoorLockOrder door => DoorAccess(door.Door),
+                DoorOrder door => DoorAccess(door.Door),
+                UseBedOrder bed => BedAccess(bed.Bed),
+                PutInBedOrder { Bed: { } bed } => BedAccess(bed),
+                BuildOrder build => DoorAccess(build.Site),
+                AddJob add => DoorAccess(add.Site),
+                _ => (scope.Site, owner)
+            };
+            if (site is not null && !party.FullAccess.ContainsKey(accessOwner) && party.Received(view.Player, site) is { } access)
+                command = command with { AccessRevision = access.Revision };
+        }
         var membership = view.Factions.FirstOrDefault(f => f.Faction == owner);
         var actorMemberships = PlayerCommandRouting.AdditionalActorFactions(command, grants.Select(g => g.Faction))
             .Select(f => new ActorMembership(f, view.Factions.First(m => m.Faction == f).MembershipRevision)).ToArray();
         return new(command, new(grants.ToArray(), owner, membership?.MembershipRevision ?? 0) { ActorMemberships = actorMemberships });
+
+        // Fixture commands normally carry the acting character's faction, not the building's owner.
+        (string, int) DoorAccess(string id) => view.Snapshot.DoorPicks.FirstOrDefault(d => d.Id == id) is { } door
+            ? (door.Building, door.Owner) : (id, owner);
+
+        (string?, int) BedAccess(string id) => id.EndsWith("@bed0", StringComparison.Ordinal)
+            ? (id[..^5], view.Snapshot.Beds.FirstOrDefault(b => b.Id == id)?.Owner ?? -1) : (null, -1);
 
         int ConstructionOwner(string site) => view.Snapshot.DoorPicks.FirstOrDefault(d => d.Id == site)?.Owner
             ?? view.Snapshot.Buildings.FirstOrDefault(b => b.Id == site)?.AuthorityFaction

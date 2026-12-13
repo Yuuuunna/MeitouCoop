@@ -8109,6 +8109,18 @@ msgstr "建物と技術"
 msgid "Enable cooperation"
 msgstr "一括で協力を許可"
 
+msgid "Grant full access"
+msgstr "すべて許可"
+
+msgid "End full access"
+msgstr "一括許可を解除"
+
+msgid "Full access"
+msgstr "一括許可中"
+
+msgid "Full access includes characters, inventory, funds and demolition. Ends on disconnect."
+msgstr "一括許可にはキャラクターの操作、所持品や資金の使用、建物の解体が含まれます。切断時に解除されます。"
+
 msgid "Revoke all"
 msgstr "すべて解除"
 

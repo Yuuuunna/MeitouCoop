@@ -87,7 +87,7 @@ sealed class TownPanel(PlayerInterface player)
             return;
         }
 
-        bool own = town.Number > 0 && town.Owner == player.Session.ActiveFaction;
+        bool own = town.Number > 0 && Accessible(town.Owner);
         if (own)
         {
             b.Disabled.Remove(TownPublicTick);
@@ -134,12 +134,16 @@ sealed class TownPanel(PlayerInterface player)
     /// </summary>
     OutpostSnapshot? NearestPanelTown(Simulation.WorldSnapshot snapshot, Vector3 pivot)
     {
-        int faction = player.Session.ActiveFaction;
-        var nearest = snapshot.Outposts.Where(t => t.Owner == faction)
+        var nearest = snapshot.Outposts.Where(t => Accessible(t.Owner))
             .Concat(snapshot.OwnedTowns)
             .MinBy(t => (t.Position.X - pivot.X) * (t.Position.X - pivot.X) + (t.Position.Z - pivot.Z) * (t.Position.Z - pivot.Z));
         return nearest is not null && Within(nearest, pivot) ? nearest : null;
     }
+
+    /// <summary>
+    /// The same towns can be selected, renamed and opened to the public.
+    /// </summary>
+    bool Accessible(int owner) => owner == player.Session.ActiveFaction || player.Session.CurrentSnapshot.Party?.FullAccess.ContainsKey(owner) == true;
 
     /// <summary>
     /// Whether <paramref name="p"/> is within the outpost's radius (X/Z).
@@ -169,7 +173,7 @@ sealed class TownPanel(PlayerInterface player)
         }
         else if (e.Widget == TownPublicTick && ShownTown > 0
             && player.Session.CurrentSnapshot.Outposts.FirstOrDefault(t => t.Number == ShownTown) is { } town
-            && town.Owner == player.Session.ActiveFaction)
+            && Accessible(town.Owner))
         {
             player.InterfaceSounds.Sound("General_Click");
             TogglePublic(town);

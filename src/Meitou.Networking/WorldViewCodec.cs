@@ -656,13 +656,21 @@ public sealed partial class WorldViewCodec
                 || viewer != grant.Manager && viewer != grant.Recipient || !keys.Add((grant.Recipient, grant.Site)))
                 throw new InvalidDataException("Invalid party asset grant.");
         }
+        var managers = new HashSet<PlayerId>();
         foreach (var entry in party.Players)
         {
+            if (entry.ReceivingAll) managers.Add(entry.Id);
+            if ((entry.GivingAll || entry.ReceivingAll) && (!entry.Online || entry.Id == viewer || !members.Contains(viewer)
+                || !members.Contains(entry.Id) || party.SupplyRevision == 0)) throw new InvalidDataException("Invalid party sharing pair.");
             var supplies = entry.Giving | entry.Receiving;
             if (supplies == PartySupply.None) continue;
             if ((supplies & ~PartySupply.All) != 0 || !members.Contains(entry.Id) || party.SupplyRevision == 0)
                 throw new InvalidDataException("Invalid party supply permissions.");
         }
+        if (party.FullAccess is null) throw new InvalidDataException("Missing party sharing list.");
+        foreach (var (owner, grant) in party.FullAccess)
+            if (grant is null || grant.Recipient != viewer || !managers.Contains(grant.Manager) || owner < 0
+                || grant.Revision == 0 || owner != grant.Owner) throw new InvalidDataException("Invalid party sharing grant.");
         var entities = new HashSet<EntityId>();
         foreach (var marker in party.Markers) ValidatePartyMarker(marker, members, entities);
     }

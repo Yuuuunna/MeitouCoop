@@ -234,10 +234,11 @@ public sealed class AuthorityGateway : IDisposable
         }
     }
 
-    PlayerRoleView[] DescribeRoles(PlayerId player) => _world.Players.KnownRoles(player).Select(grant =>
+    PlayerRoleView[] DescribeRoles(PlayerId player, bool gameplay = false) =>
+        (gameplay ? _world.Players.PlayableRoles(player) : _world.Players.KnownRoles(player)).Select(grant =>
     {
         bool loaded = _world.Entities.TryResolve(grant.Entity, out var character);
-        var location = _world.Players.LocateRole(player, grant.Entity);
+        var location = _world.Players.LocateRole(_world.Players.KnownControl(grant.Entity)!.Value.Player, grant.Entity);
         return new PlayerRoleView(grant.Entity, character, grant.Faction, grant.Revision,
             loaded && _world.Players.CanControl(player, character), location?.Availability == PlayerRoleAvailability.Dead)
         { Availability = location?.Availability ?? PlayerRoleAvailability.Unavailable };
@@ -318,7 +319,7 @@ public sealed class AuthorityGateway : IDisposable
             EnsureOwnerBoundary();
             if (!Current(connection) || connection.Phase != AdmissionPhase.Active || _world.HasPendingDurableMutation)
                 return new(TalkHintStatus.Unknown, _world.StateRevision);
-            if (grant.Player != connection.Player || _world.Players.ControlOf(speaker) != grant || membershipRevision == 0 ||
+            if (grant.Player != connection.Player || _world.Players.ControlFor(connection.Player, speaker) != grant || membershipRevision == 0 ||
                 _world.Players.Find(connection.Player)?.MembershipRevision(grant.Faction) != membershipRevision)
                 return new(TalkHintStatus.StaleAuthority, _world.StateRevision);
             if (!connection.PublishedCharacters.Contains(target) || !_world.CanObserveCharacter(connection.Player, target, observation, rules) || _world.TalkBusy(target, connection.Player))
@@ -365,9 +366,9 @@ public sealed class AuthorityGateway : IDisposable
                 !TryPublicationStamp(connection, publication, out var stamp)) return false;
             if (!HasRole(connection.Player)) { connection.Phase = AdmissionPhase.Preparing; return false; }
             var player = _world.Players.Find(connection.Player)!;
-            var memberships = player.Memberships.Select(m => new ViewMembership(m.Key, m.Value, player.MembershipRevision(m.Key)));
+            var memberships = player.PlayableFactions.Select(m => new ViewMembership(m.Key, m.Value, player.MembershipRevision(m.Key)));
             if (!stamp.Memberships.SequenceEqual(memberships)) return false;
-            var roles = DescribeRoles(connection.Player);
+            var roles = DescribeRoles(connection.Player, gameplay: true);
             if (!stamp.Roles.SequenceEqual(roles)) return false;
             connection.Phase = AdmissionPhase.Active; return true;
         }
@@ -390,8 +391,8 @@ public sealed class AuthorityGateway : IDisposable
             else
             {
                 var player = _world.Players.Find(connection.Player)!;
-                var roles = DescribeRoles(connection.Player);
-                if (!stamp.Memberships.SequenceEqual(player.Memberships.Select(m => new ViewMembership(m.Key, m.Value, player.MembershipRevision(m.Key))))) failure = PublicationRetentionFailure.MembershipChanged;
+                var roles = DescribeRoles(connection.Player, gameplay: true);
+                if (!stamp.Memberships.SequenceEqual(player.PlayableFactions.Select(m => new ViewMembership(m.Key, m.Value, player.MembershipRevision(m.Key))))) failure = PublicationRetentionFailure.MembershipChanged;
                 else if (stamp.Roles.SequenceEqual(roles)) return true;
                 else if (stamp.Roles.Length == roles.Length && stamp.Roles.Zip(roles).All(pair => pair.First.Entity == pair.Second.Entity && pair.First.Faction == pair.Second.Faction && pair.First.Revision == pair.Second.Revision))
                 {
@@ -652,7 +653,7 @@ public sealed class AuthorityGateway : IDisposable
         var characters = PlayerCommandRouting.Characters(request.Command).Distinct().ToArray();
         if (characters.Length != expected.Characters.Count) return AuthorityStatus.StaleAuthority;
         foreach (var id in characters)
-            if (_world.Players.ControlOf(id) is not { } grant || grant.Player != connection.Player || !expected.Characters.Contains(grant))
+            if (_world.Players.ControlFor(connection.Player, id) is not { } grant || !expected.Characters.Contains(grant))
                 return AuthorityStatus.StaleAuthority;
         var player = _world.Players.Find(connection.Player)!;
         int faction = PlayerCommandRouting.Faction(_world, request.Command);

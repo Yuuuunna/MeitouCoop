@@ -40,6 +40,14 @@ public enum PartyAction
     /// Change an individual building permission.
     /// </summary>
     SetAsset,
+    /// <summary>
+    /// Share all managed sites and supplies with this teammate for the session.
+    /// </summary>
+    GrantAll,
+    /// <summary>
+    /// Return to this teammate's individual settings.
+    /// </summary>
+    RevokeAll,
 }
 
 /// <summary>
@@ -54,10 +62,18 @@ public sealed record PartyCommand(PartyAction Action, PlayerId Target = default)
     public PartySupplyChange? Supply { get; init; }
 
     /// <summary>
+    /// The displayed roster revision for a one-click grant or revocation.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ulong TrustRevision { get; init; }
+
+    /// <summary>
     /// Validates the operation and the shape of its optional payload.
     /// </summary>
     public bool ValidAction() => Action switch
     {
+        PartyAction.GrantAll or PartyAction.RevokeAll => TrustRevision != 0 && Supply is null && Asset is null,
+        _ when TrustRevision != 0 => false,
         PartyAction.SetSupply => Supply?.Valid() == true && Asset is null,
         PartyAction.SetAsset => Asset?.Valid() == true && Supply is null,
         _ => Enum.IsDefined(Action) && Supply is null && Asset is null
@@ -195,6 +211,18 @@ public readonly record struct PartyPlayerEntry(PlayerId Id, string Name, string 
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public PartySupply Receiving { get; init; }
+
+    /// <summary>
+    /// One-click sharing overrides but does not overwrite the individual switches.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GivingAll { get; init; }
+
+    /// <summary>
+    /// The other member has enabled one-click sharing with the viewer.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReceivingAll { get; init; }
 }
 
 /// <summary>
@@ -229,6 +257,17 @@ public readonly record struct PartyMemberMarker(EntityId Entity, CharacterId Cha
 }
 
 /// <summary>
+/// One manager's session grant covers current and future sites of this owner. The membership stamp stays on the authority.
+/// </summary>
+public sealed record PartyAccess(PlayerId Manager, PlayerId Recipient, int Owner, ulong Revision)
+{
+    /// <summary>
+    /// Rejoining a faction cannot revive a former manager's consent.
+    /// </summary>
+    internal ulong Membership { get; init; }
+}
+
+/// <summary>
 /// A recipient's party directory, membership, invitations and teammate markers.
 /// </summary>
 public sealed record PartyView(IReadOnlyList<PartyPlayerEntry> Players, IReadOnlyList<PlayerId> Members, IReadOnlyList<PlayerId> IncomingInvites,
@@ -243,6 +282,21 @@ public sealed record PartyView(IReadOnlyList<PartyPlayerEntry> Players, IReadOnl
     /// Current session only, filtered to the two participants.
     /// </summary>
     public IReadOnlyList<SiteGrant> Assets { get; init; } = [];
+
+    /// <summary>
+    /// Incoming session access, one entry per owner rather than per building.
+    /// </summary>
+    public IReadOnlyDictionary<int, PartyAccess> FullAccess { get; init; } = System.Collections.Frozen.FrozenDictionary<int, PartyAccess>.Empty;
+
+    /// <summary>
+    /// Resolve the displayed owner before considering individual permissions.
+    /// </summary>
+    public SiteGrant? Received(PlayerId viewer, string site, int owner)
+    {
+        if (FullAccess.TryGetValue(owner, out var access) && access.Recipient == viewer)
+            return new(access.Manager, viewer, site, SiteRight.All, access.Revision);
+        return Received(viewer, site);
+    }
 
     /// <summary>
     /// Factions whose sites the viewer can share. Other members' memberships are never listed.

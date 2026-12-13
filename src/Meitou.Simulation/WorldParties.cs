@@ -182,16 +182,19 @@ public sealed class WorldParties(World world)
             .Select(id => new PartyPlayerEntry(id, world.Players.DescribeName(id), world.Players.FactionLabel(id), _online.Contains(id))
             {
                 Giving = Supplies.Permissions(recipient, id),
-                Receiving = Supplies.Permissions(id, recipient)
+                Receiving = Supplies.Permissions(id, recipient),
+                GivingAll = Supplies.SharingAll(recipient, id),
+                ReceivingAll = Supplies.SharingAll(id, recipient)
             }).ToArray();
         var grants = Assets.Publish(recipient);
+        var access = Supplies.Publish(recipient);
         return new(entries, Array.AsReadOnly(members), incoming, outgoing, Markers(world, recipient, members, visible))
         {
             SupplyRevision = Supplies.Revision(recipient),
             Assets = grants,
-            Blueprints = Assets.Blueprints(recipient, grants),
-            ManagedFactions = members.Length == 0 ? [] : world.Players.Find(recipient)!.Memberships
-                .Where(m => (m.Value & FactionPermission.ManageAssets) != 0).Select(m => m.Key).ToArray()
+            FullAccess = access,
+            Blueprints = Assets.Blueprints(recipient, grants, access.Keys),
+            ManagedFactions = members.Length == 0 ? [] : world.Players.Find(recipient)!.ManagedFactions.ToArray()
         };
     }
 
@@ -255,6 +258,10 @@ public sealed class WorldParties(World world)
                 Assets.Revoke(actor);
                 Disconnect(actor);
                 Replace(members, [.. members.Where(id => id != actor)]);
+                break;
+            case PartyAction.GrantAll or PartyAction.RevokeAll when members.Length > 1 && SamePartyTarget(actor, target)
+                && world.Authority.IsActive(target):
+                Supplies.ShareAll(actor, target, command);
                 break;
             case PartyAction.SetAsset when members.Length > 1 && SamePartyTarget(actor, target)
                 && (!command.Asset!.Enable || world.Authority.IsActive(target)):

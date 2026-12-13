@@ -155,16 +155,18 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     void AddDirectory(List<UiControl> controls, PartyView party, float top)
     {
         if (party.Members.Count < 2) _assets = _supplies = false;
-        int body = _assets ? 472 : 258;
+        bool roster = !_assets && !_supplies && party.Members.Count > 1;
+        int width = roster ? 864 : 720;
+        int body = _assets ? 472 : roster ? 292 : 258;
         int height = body + (_rescue.Count > 0 ? 36 : 0);
-        float scale = MathF.Min(player.UiScale, (player.Width - 16) / 720f);
+        float scale = MathF.Min(player.UiScale, (player.Width - 16) / width);
         scale = MathF.Min(scale, (player.Height - top - 8) / height);
-        float left = player.Width - 8 * player.UiScale - 720 * scale;
+        float left = player.Width - 8 * player.UiScale - width * scale;
 
-        Add(controls, Box(left, top, scale, 0, 720, height), "", panel: true);
+        Add(controls, Box(left, top, scale, 0, width, height), "", panel: true);
         if (_rescue.Count > 0) AddRescue(controls, left, top + body * scale, scale);
         float headerTop = top + 4 * scale;
-        Add(controls, Box(left, headerTop, scale, 626, 86), Loc.Tr("Close"), () => _open = false);
+        Add(controls, Box(left, headerTop, scale, width - 94, 86), Loc.Tr("Close"), () => _open = false);
         if (_assets)
         {
             AddAssets(controls, party, left, top, scale);
@@ -179,8 +181,9 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         var online = party.Players.Where(p => p.Online && p.Id != Self && !party.Members.Contains(p.Id)).ToArray();
         int pages = Math.Max(1, (Math.Max(online.Length, party.Members.Count) + Rows - 1) / Rows);
         _page = Math.Clamp(_page, 0, pages - 1);
-        Add(controls, Box(left, headerTop, scale, 12, 342), Loc.Tr("Party members"));
-        Add(controls, Box(left, headerTop, scale, 368, 254), Loc.Tr("Online players"));
+        float directory = left + (width - 720) * scale;
+        Add(controls, Box(left, headerTop, scale, 12, width - 378), Loc.Tr("Party members"));
+        Add(controls, Box(directory, headerTop, scale, 368, 254), Loc.Tr("Online players"));
 
         bool canInvite = CanSendInvites(party);
         for (int i = 0; i < Rows; i++)
@@ -188,14 +191,18 @@ sealed class PlayerPartyPanel(PlayerInterface player)
             int index = _page * Rows + i;
             float rowTop = top + (38 + 30 * i) * scale;
             if (index < party.Members.Count) AddMemberRow(controls, party, index, left, rowTop, scale);
-            if (index < online.Length) AddOnlineRow(controls, party, online[index], canInvite, left, rowTop, scale);
+            if (index < online.Length) AddOnlineRow(controls, party, online[index], canInvite, directory, rowTop, scale);
         }
 
-        float footerTop = top + 222 * scale;
-        if (party.Members.Count > 1) Add(controls, Box(left, footerTop, scale, 8, 200), Loc.Tr("Supplies"), () => SupplyTab(true));
-        if (party.Members.Count > 1)
-            Add(controls, Box(left, footerTop, scale, 476, 236), Loc.Tr("Buildings & technology"), OpenAssets);
-        AddPager(controls, pages, left, footerTop, scale);
+        float footerTop = top + (body - 36) * scale;
+        if (roster)
+        {
+            Add(controls, Box(left, top + 222 * scale, scale, 8, width - 16),
+                Loc.Tr("Full access includes characters, inventory, funds and demolition. Ends on disconnect."), colour: Gold);
+            Add(controls, Box(left, footerTop, scale, 8, 200), Loc.Tr("Supplies"), () => SupplyTab(true));
+            Add(controls, Box(directory, footerTop, scale, 476, 236), Loc.Tr("Buildings & technology"), OpenAssets);
+        }
+        AddPager(controls, pages, (left + directory) / 2, footerTop, scale);
     }
 
     /// <summary>
@@ -253,7 +260,7 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         index = Math.Max(0, index);
         BuildingSnapshot[] targets = batch ? _sites.Group(towns[index]) : selected is null ? [] : [selected];
 
-        var incoming = batch || selected is null ? null : party.Received(Self, selected.Id);
+        var incoming = batch || selected is null ? null : party.Received(Self, selected.Id, selected.Owner);
         if (incoming is not null) _page = Array.IndexOf(members, incoming.Manager);
         var peer = player.StealthView.PartyEntry(members[_page]);
 
@@ -287,6 +294,11 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         if (batch && index + 1 < towns.Length) Cell(674, 44, 34, "›", () => _town = towns[index + 1]);
 
         bool edit = incoming is null && party.ManagedFactions.Contains(site.Owner);
+        if (edit && peer.GivingAll)
+        {
+            Cell(10, 120, 700, Loc.Tr("Full access"), colour: Mint);
+            return;
+        }
         if (!edit && incoming is null)
         {
             Cell(10, 120, 700, Loc.Tr("Select a building to share"));
@@ -336,6 +348,11 @@ sealed class PlayerPartyPanel(PlayerInterface player)
                 _open = false;
             });
 
+        if (incoming?.Rights == SiteRight.All)
+        {
+            Cell(10, 125, 700, Loc.Tr("Full access"), colour: Mint);
+            return;
+        }
         Cell(10, 125, 700, Loc.Tr("Shared blueprints allow building here without learning the technology."), colour: Gold);
         Switch(10, 157, SiteChange.Blueprints, Loc.Tr("Share blueprints"));
         Switch(242, 157, SiteRight.Research, Loc.Tr("Research work"));
@@ -425,6 +442,11 @@ sealed class PlayerPartyPanel(PlayerInterface player)
             float y = labels + (i + 1) * 30 * scale;
             Add(controls, Box(left, y, scale, 8, 190), entry.Name);
             if (!entry.Online) continue;
+            if (_receiving ? entry.ReceivingAll : entry.GivingAll)
+            {
+                Add(controls, Box(left, y, scale, 200, 512), Loc.Tr("Full access"), colour: Mint);
+                continue;
+            }
             AddSupply(controls, Box(left, y, scale, 200, 112), entry, party.SupplyRevision, PartySupply.Food);
             AddSupply(controls, Box(left, y, scale, 314, 128), entry, party.SupplyRevision, PartySupply.Medicine);
             AddSupply(controls, Box(left, y, scale, 444, 128), entry, party.SupplyRevision, PartySupply.PackAnimals);
@@ -505,10 +527,18 @@ sealed class PlayerPartyPanel(PlayerInterface player)
             Add(controls, Box(left, rowTop, scale, 174, 162), Loc.Tr("Leave party"), () => Send(PartyAction.Leave));
             return;
         }
+        var peer = player.StealthView.PartyEntry(id);
+        if (peer.Online)
+        {
+            var action = peer.GivingAll ? PartyAction.RevokeAll : PartyAction.GrantAll;
+            void Toggle() => player.Say(new PartyCommand(action, id) { Tick = player.Session.CommandTick, TrustRevision = party.SupplyRevision });
+            Add(controls, Box(left, rowTop, scale, 174, 142), peer.GivingAll ? Loc.Tr("End full access") : Loc.Tr("Grant full access"),
+                Toggle, colour: peer.GivingAll ? Rose : Mint);
+        }
         if (party.Members[0] != Self) return;
 
-        Add(controls, Box(left, rowTop, scale, 174, 112), Loc.Tr("Make leader"), () => Send(PartyAction.Promote, id));
-        Add(controls, Box(left, rowTop, scale, 288, 66), Loc.Tr("Kick"), () => Send(PartyAction.Kick, id));
+        Add(controls, Box(left, rowTop, scale, 318, 112), Loc.Tr("Make leader"), () => Send(PartyAction.Promote, id));
+        Add(controls, Box(left, rowTop, scale, 432, 66), Loc.Tr("Kick"), () => Send(PartyAction.Kick, id));
     }
 
     /// <summary>

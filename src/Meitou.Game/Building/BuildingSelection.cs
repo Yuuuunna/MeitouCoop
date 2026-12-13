@@ -436,7 +436,8 @@ sealed class BuildingSelection(PlayerInterface player)
         bool own = focus.SiteId is not null;
         var site = player.Session.CurrentSnapshot.Buildings.FirstOrDefault(s => s.Id == focus.Instance);
         int? owner = site?.Owner ?? WorkOwnerOf(focus.Instance);
-        bool playerSite = site is not null && site.Owner == player.Session.ActiveFaction;
+        var access = player.Session.CurrentSnapshot.Party?.Received(player.Session.LocalPlayer, focus.Instance, owner ?? -1);
+        bool playerSite = site is not null && (site.Owner == player.Session.ActiveFaction || access?.Rights == Simulation.SiteRight.All);
         // A town building the player owns (bought, or the player's in the save) gets the buttons of a building of the player's
         // (the original's slot 79: the owner is the player's faction).
         var detail = player.Session.CurrentSnapshot.InspectedBuilding is { } d && d.Instance == focus.Instance ? d : null;
@@ -455,7 +456,6 @@ sealed class BuildingSelection(PlayerInterface player)
         (status, bad) = powerSite ? ProductionWindows.GeneratorWord(unfinished!) ?? (status, bad) : (work, workBad);
 
         AddPublicLines(focus, site, detail, mine, playerSite, stats);
-        var access = player.Session.CurrentSnapshot.Party?.Received(player.Session.LocalPlayer, focus.Instance);
         bool priorities = playerSite || (access?.Rights & Simulation.SiteRight.Settings) > 0;
         if (priorities && site is { Complete: true } && player.UiMode == Data.Ui.UiMode.Meitou) AddPriorityLines(focus, stats);
         var header = HeaderLine(focus, site, detail, mine, owner, inspected);

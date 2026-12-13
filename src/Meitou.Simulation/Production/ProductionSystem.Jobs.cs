@@ -55,13 +55,7 @@ public sealed partial class ProductionSystem
         bool builder = add.Type is TaskType.Build or TaskType.Repair or TaskType.JobBuilder;
         var site = Site(world, add.Site);
         int owner;
-        if (builder && world.Fixtures.Find(add.Site)is { Kind: Locks.FixtureKind.Door } door)
-        {
-            if (add.SiteRevision != 0 && add.SiteRevision != world.Fixtures.RevisionOf(door) || !world.MayManage(add, door.Owner, FactionPermission.ManageAssets) || add.Issuer is { } issuer && (add.SiteRevision == 0 || add.FactionGrantRevision == 0 || world.Players.Find(issuer)?.MembershipRevision(door.Owner) != add.FactionGrantRevision))
-                return;
-            owner = door.Owner;
-        }
-        else if (builder)
+        if (builder)
         {
             var command = new BuildOrder(add.Characters, add.Site)
             {
@@ -73,10 +67,17 @@ public sealed partial class ProductionSystem
                 AccessRevision = add.AccessRevision,
                 FactionGrantRevision = add.FactionGrantRevision
             };
-            site = ConstructionSystem.CommandSite(world, command, add.Site);
-            if (site is null)
-                return;
-            owner = site.Owner;
+            if (world.Fixtures.Find(add.Site) is { Kind: Locks.FixtureKind.Door } door)
+            {
+                if (!ConstructionSystem.CanOrderDoorRepair(world, command, door)) return;
+                owner = door.Owner;
+            }
+            else
+            {
+                site = ConstructionSystem.CommandSite(world, command, add.Site);
+                if (site is null) return;
+                owner = site.Owner;
+            }
         }
         else
         {

@@ -34,18 +34,20 @@ internal static class LooseSource
         bool ownOnly = false, int? owner = null)
     {
         var all = world.GroundItems.All;
+        var viewer = world.Parties.Supplies.HasAccess && world.Players.ControlOf(cold.Id) is { } control ? world.Players.Find(control.Player) : null;
         GroundItem? loose = null;
         float best = Radius * Radius;
         for (int k = 0; k < all.Count; k++)
         {
             var g = all[k];
             if (g.Item.Quantity <= 0 || g.Item.Contents is not null || !wanted(g)) continue;
-            if (ownOnly && g.OwnedBy >= 0 && g.OwnedBy != cold.Faction) continue;
+            int effective = viewer?.OwnerForPlay(g.OwnedBy) ?? g.OwnedBy;
+            if (ownOnly && effective >= 0 && effective != cold.Faction) continue;
 
             float d = Vector3.DistanceSquared(g.Position, at);
             if (!(d <= best && (loose is null || d < best))) continue;
             if (cold.IsUnreachable(Key(g.Id), world.Tick)) continue;
-            bool allowed = owner is { } faction ? g.OwnedBy < 0 || g.OwnedBy == faction : ItemOwnership.MayTake(world, data, cold, at, g);
+            bool allowed = effective < 0 || (owner is { } faction ? effective == faction : ItemOwnership.MayTake(world, data, cold, at, g));
             if (!allowed) continue;
 
             (loose, best) = (g, d);

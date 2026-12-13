@@ -74,7 +74,7 @@ public sealed class PlayerTradeService(Func<PlayerId, bool> isActive)
     {
         if (own.Accepted || !world.MayOrder(command, command.Actor)
             || !MembershipMatches(world, own.Player, command.PaymentFaction, command.FactionGrantRevision)
-            || world.Players.ControlOf(command.Actor) is not { } grant) return;
+            || world.Players.ControlFor(own.Player, command.Actor) is not { } grant) return;
 
         var recipient = new Side(command.Actor, grant);
         if (!Bind(world, recipient, command.PaymentFaction)
@@ -119,7 +119,7 @@ public sealed class PlayerTradeService(Func<PlayerId, bool> isActive)
             || _sessions.ContainsKey(player) || _sessions.ContainsKey(command.Counterparty)
             || !world.MayOrder(command, command.Actor)
             || !MembershipMatches(world, player, command.PaymentFaction, command.FactionGrantRevision)
-            || world.Players.ControlOf(command.Actor) is not { } actor
+            || world.Players.ControlFor(player, command.Actor) is not { } actor
             || world.Players.ControlOf(command.CounterpartyActor) is not { } target || target.Player != command.Counterparty) return;
         var first = new Side(command.Actor, actor);
         if (!Bind(world, first, command.PaymentFaction)) return;
@@ -157,7 +157,7 @@ public sealed class PlayerTradeService(Func<PlayerId, bool> isActive)
     bool ValidRole(World world, Side side, out int slot)
     {
         if (!world.Characters.TryResolveNext(side.Actor, out slot) || !isActive(side.Player)
-            || world.Players.ControlOf(side.Actor) != side.Grant
+            || world.Players.ControlFor(side.Player, side.Actor) != side.Grant
             || world.Characters.Cold(slot) is not { Inventory: not null, IsImprisoned: false } cold
             || world.Squads.IsIndependent(cold.SquadId) || CharacterFacts.Down(cold)
             || CarrySystem.Asleep(world.Characters, slot)) return false;
@@ -239,7 +239,7 @@ public sealed class PlayerTradeService(Func<PlayerId, bool> isActive)
             .Select(p => new PlayerTradeGoods(
                 new(p.index, p.item.Record, p.item.Section, p.item.X, p.item.Y, p.item.Quantity, p.item.Quality) { ModTag = p.item.ModTag, Tags = p.item.Tags },
                 p.item.Name, p.item.Quantity)).ToArray();
-        var factions = world.Players.Find(player)?.Memberships.Where(p => (p.Value & FactionPermission.SpendFunds) != 0).Select(p => p.Key).ToArray() ?? [];
+        var factions = world.Players.Find(player)?.PlayableFactions.Where(p => (p.Value & FactionPermission.SpendFunds) != 0).Select(p => p.Key).ToArray() ?? [];
         return new(session.Id, session.Revision, View(own), View(other), Array.AsReadOnly(available), Array.AsReadOnly(factions));
     }
 

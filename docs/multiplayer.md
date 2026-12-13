@@ -365,7 +365,15 @@ Approach and attachment recheck eligibility. Party friendship overrides faction 
 **Observed** (`CombatSystem`, `CombatEngageFilters`, `ShootAt`, `CarrySystem`): party roles are excluded from deliberate combat targeting, including
 queued orders and target reviews after joining. Party membership does not suppress incidental hits or merge diplomatic relations.
 
-### Party supplies
+### One-click party access
+
+**Observed** (`PlayerPartyPanel`, `PartySupplies`, `PartyAssets`): any member can grant one online teammate full access for the session.
+`WorldPlayer.OwnerForPlay` treats the donor’s managed factions as unowned for this recipient. Normal commands use the owner’s resources,
+including funds and research. This overrides individual settings for all sites, packs and nearby stores. `PlayableRoles` includes the donor’s
+characters and inventories without changing the saved controller. Shared roles and factions are not admission rights and cannot be delegated.
+Role and faction snapshots expire on revocation, disconnect or departure. Individual settings then apply again. Physical rules still apply.
+
+### Individual party supplies
 
 **Observed** (`PartySupplies`, `WorldParties`, `PlayerPartyPanel`): only the donor can enable food and medical use for a specific online teammate.
 The recipient sees the reverse direction read-only. Grants are off by default, expire on either account's departure or disconnect, and are not saved.
@@ -376,7 +384,7 @@ on both roles; animal packs also require Pack animals. Medical use covers bandag
 A manager can include one displayed storage building per recipient. Consumption rechecks control, proximity, floor, obstruction, site and membership
 revisions, machine access and storage filters. No transfer, storage management or general looting permission follows from these grants.
 
-### Party building access
+### Individual party building access
 
 **Observed** (source): the party panel edits one selected building for one teammate. The asset manager, recipient,
 site instance, site revision and manager membership bind each grant. An edit replaces the operation revision.

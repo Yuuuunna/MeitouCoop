@@ -478,7 +478,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
                     state.Trade = null; state.TradeView = null;
                     state.Id = _nextInteraction = checked(_nextInteraction + 1);
                     state.Attributed = command.Issuer is not null;
-                    state.Control = state.Attributed ? world.Players.ControlOf(talk.Talker) : null;
+                    state.Control = state.Attributed ? world.Players.ControlFor(state.Actor, talk.Talker) : null;
                     state.MembershipRevision = command.FactionGrantRevision;
                     state.Faction = faction;
                     world.SystemOf<Trading.TradeSystem>()?.CloseForPlayer(world, actor);

@@ -17,7 +17,7 @@ static class HeldItemTheft
     internal static bool FromPlayerWindow(World world, HeldItem held) => held.From.Holder switch
     {
         ItemHolder.Character => world.Characters.TryResolveNext(held.From.Character, out int s) && world.Characters.Cold(s) is { } c && ((held.ControlGrant is null ? c.IsPlayer
-                : world.Players.ControlOf(held.From.Character)?.Player == (held.ControlGrant?.Player ?? PlayerId.Local))
+                : world.Players.ControlFor(held.ControlGrant?.Player ?? PlayerId.Local, held.From.Character) is not null)
                 || FilteredOwn(world, held, s)),
         ItemHolder.Site => Goods(world, held.From.Site) is not { } box || MayManage(world, held, box.Owner) || world.Characters.TryResolveNext(held.Actor, out int actor) && world.Characters.Cold(actor)?.Faction == box.Owner,
         ItemHolder.Nowhere => true,

@@ -18,6 +18,8 @@ internal static class ItemOwnership
     public static bool MayTake(World world, PopulationData? data, CharacterCold cold, Vector3 at, GroundItem g)
     {
         if (g.OwnedBy < 0 || g.OwnedBy == cold.Faction) return true;
+        if (world.Parties.Supplies.HasAccess && world.Players.ControlOf(cold.Id) is { } control
+            && world.Parties.Supplies.Access(control.Player, g.OwnedBy) is not null) return true;
         if (data is null || PlayerTownOwner(world, data, at, cold) is not (>= 0 and var owner)) return false;
         if (cold.IsPlayer && world.Players.RequiresExplicitControl && !world.MayUseAssets(cold, owner)) return false;
 

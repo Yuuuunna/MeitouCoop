@@ -1198,7 +1198,8 @@ sealed class WorldMap(PlayerInterface player)
     /// </summary>
     bool CanTransferMachine(MachineSnapshot machine, CharacterSnapshot actor, WorldSnapshot snapshot, SiteRight rights, out ulong accessRevision)
     {
-        var grant = snapshot.Party?.Received(player.Session.LocalPlayer, machine.Site);
+        var grant = snapshot.Party is { } party && !party.FullAccess.ContainsKey(machine.AuthorityFaction)
+            ? party.Received(player.Session.LocalPlayer, machine.Site) : null;
         accessRevision = grant?.Revision ?? 0;
         return CanAct(actor)
             && (!player.IsRemoteSession || machine.StorageRevision != 0 && (!machine.IsContainer

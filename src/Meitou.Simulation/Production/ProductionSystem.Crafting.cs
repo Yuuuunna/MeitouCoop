@@ -1043,7 +1043,7 @@ public sealed partial class ProductionSystem
     internal bool InStockRange(World world, PlayerId player, string id, bool shared)
     {
         if (Site(world, id) is not { Complete: true } site || !WorkSiteOpen(world, site)) return false;
-        foreach (var grant in world.Players.KnownRoles(player))
+        foreach (var grant in world.Players.PlayableRoles(player))
             if (world.Players.Validate(grant) && world.Entities.TryResolve(grant.Entity, out var character)
                 && world.Characters.Cold(character.Slot) is { Inventory: not null, Medical.Incapacitated: false } cold
                 && !cold.IsImprisoned && cold.CarriedBy.IsNone && world.Characters.Current[character.Slot].Position is var at

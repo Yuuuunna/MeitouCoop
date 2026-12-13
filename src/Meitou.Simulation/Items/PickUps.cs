@@ -91,7 +91,7 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
         player.MachineWindow = machine is null ? null : new(session, id, machine, command as OpenContainerOrder,
             member?.MembershipRevision(walker.Faction) ?? 0, machineSite!.Owner);
         player.ContainerAccess = fixture is null ? null : new(session, command?.Issuer, id, fixture, fixture.Owner,
-            command?.Issuer is null ? null : world.Players.ControlOf(id),
+            command?.Issuer is { } viewer ? world.Players.ControlFor(viewer, id) : null,
             member?.MembershipRevision(walker.Faction) ?? 0, member?.MembershipRevision(fixture.Owner) ?? 0);
         walker.PickingLock = null;
         walker.Shackles = null;
@@ -177,7 +177,8 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
     {
         if (world.GroundItems.Find(order.Item) is not { } item) return;
         var table = world.Characters;
-        bool walkOnly = !order.Alt && item.OwnedBy >= 0 && item.OwnedBy != (world.CommandPlayer(order)?.Faction ?? -1);
+        int owner = order.Issuer is { } issuer ? world.Players.Find(issuer)!.OwnerForPlay(item.OwnedBy) : item.OwnedBy;
+        bool walkOnly = !order.Alt && owner >= 0 && owner != (world.CommandPlayer(order)?.Faction ?? -1);
         if (walkOnly) world.Post(order.Issuer ?? PlayerId.Local, "Hold down the ALT key to steal items");
         int best = -1;
         float bestDistance = float.MaxValue;
@@ -244,7 +245,7 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
             { Point = ground.Position, Detail = order }) == StartResult.Started)
         {
             _pickupAuthority.Remove(actor);
-            if (order.SourceCommand?.Issuer is not null && world.Players.ControlOf(actor) is { } grant) _pickupAuthority[actor] = (grant, ground);
+            if (order.SourceCommand?.Issuer is { } viewer && world.Players.ControlFor(viewer, actor) is { } grant) _pickupAuthority[actor] = (grant, ground);
         }
     }
 
@@ -331,7 +332,9 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
         // Another faction's item is stolen from its owner (the "Steal" pick-up); what stays on the ground keeps its old mark.
         int before = item.Item.Quantity;
         var mark = item.Item.Mark;
-        if (item.OwnedBy >= 0 && item.OwnedBy != c.Faction) item.Item.Mark = OwnerMark(world, item);
+        int faction = world.Players.Find(player)?.OwnerForPlay(item.OwnedBy) ?? item.OwnedBy;
+        bool theft = faction >= 0 && faction != c.Faction;
+        if (theft) item.Item.Mark = OwnerMark(world, item);
         var owner = item.Item.Mark.Owner;
 
         // What does not fit stays on the ground (Inventory.Add leaves it in the item); gear or a bag that does not fit is worn when its slot
@@ -344,7 +347,7 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
             world.GroundItems.Take(item.Id);
 
             // Task_Pickup: another faction's item taken inside a building is a Theft.
-            if (item.OwnedBy >= 0 && item.OwnedBy != c.Faction && world.Sight.BuildingOf(s) is { } inside)
+            if (theft && world.Sight.BuildingOf(s) is { } inside)
                 world.SystemOf<Crime.CrimeSystem>()?.StolePickUp(world, s, item.OwnedBy, owner, inside);
             if (wear) assembly?.RefreshEquipment(c);
             world.EmitSound(SoundKind.PickedUp, s, next[s].Position);
@@ -355,7 +358,7 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
 
             // Task_Pickup sounds when any of the stack went in.
             if (item.Item.Quantity < before) world.EmitSound(SoundKind.PickedUp, s, next[s].Position);
-            if (item.Item.Quantity < before && item.OwnedBy >= 0 && item.OwnedBy != c.Faction && world.Sight.BuildingOf(s) is { } inside)
+            if (item.Item.Quantity < before && theft && world.Sight.BuildingOf(s) is { } inside)
                 world.SystemOf<Crime.CrimeSystem>()?.StolePickUp(world, s, item.OwnedBy, owner, inside);
             if (c.IsPlayer)
                 world.Post(player.IsNone ? PlayerId.Local : player, $"{world.ShownName(c, ShownPlace.Notice)}: Not enough room in my inventory");

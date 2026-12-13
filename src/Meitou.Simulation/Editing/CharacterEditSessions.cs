@@ -43,8 +43,8 @@ public static class CharacterEditSessions
             || renameOnly != (look.Animal is not null))
             return Guid.Empty;
         var actor = issuer ?? PlayerId.Local;
-        var control = world.Players.ControlOf(character);
-        if ((issuer is not null || world.Players.RequiresExplicitControl) && (control is null || control.Value.Player != actor)) return Guid.Empty;
+        var control = world.Players.ControlFor(actor, character);
+        if ((issuer is not null || world.Players.RequiresExplicitControl) && control is null) return Guid.Empty;
         if (kind == EditKind.Surgery && (!world.Characters.TryResolveNext(surgeon, out int npc) || !world.Characters.IsAlive(surgeon)
             || System.Numerics.Vector3.Distance(world.Characters.Next[slot].Position, world.Characters.Next[npc].Position) > CharacterEditing.SurgeonReach)) return Guid.Empty;
         var session = new Session(Guid.NewGuid(), actor, character, surgeon, kind, control, cold.Faction,

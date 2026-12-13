@@ -2569,10 +2569,11 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     /// <summary>
     /// A specific door repair requires both the current fixture and its owner's asset grant.
     /// </summary>
-    static bool CanOrderDoorRepair(World world, BuildOrder order, Locks.Fixture door)
+    internal static bool CanOrderDoorRepair(World world, BuildOrder order, Locks.Fixture door)
     {
+        if (order.SiteRevision != 0 && world.Fixtures.RevisionOf(door) != order.SiteRevision) return false;
         if (order.Issuer is not { } issuer) return true;
-        if (order.SiteRevision == 0 || world.Fixtures.RevisionOf(door) != order.SiteRevision) return false;
+        if (order.SiteRevision == 0) return false;
         if (order.AccessRevision != 0) return world.Parties.Assets.Allows(order, door.Building, SiteRight.Repair);
         return order.FactionGrantRevision != 0 && world.Players.Find(issuer)?.MembershipRevision(door.Owner) == order.FactionGrantRevision
             && world.MayManage(order, door.Owner, FactionPermission.ManageAssets);
@@ -2591,6 +2592,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         if (command.Issuer is not { } issuer)
             return site;
         if (command.SiteRevision == 0 || site.Owner < 0 || site != target && command.RootRevision == 0) return null;
+        if (world.Parties.Assets.Unrestricted(command, site.Owner)) return site;
         if (command.AccessRevision == 0)
             return command.FactionGrantRevision != 0 && world.Players.Find(issuer) is { } player
                 && player.MembershipRevision(site.Owner) == command.FactionGrantRevision

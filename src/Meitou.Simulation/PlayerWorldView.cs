@@ -93,15 +93,15 @@ public sealed partial class World
         var roles = new List<PlayerRoleView>();
         var anchors = new List<Vector3>();
         var partyAnchors = Parties.Members(connection.Player).Length == 0 ? null : new List<Vector3>();
-        foreach (var grant in Players.KnownRoles(connection.Player))
+        foreach (var grant in Players.PlayableRoles(connection.Player))
         {
             bool loaded = Entities.TryResolve(grant.Entity, out var id);
             var cold = loaded ? Characters.Cold(id.Slot) : null;
             bool available = Players.Validate(grant) && Players.CanControl(connection.Player, id);
-            var location = Players.LocateRole(connection.Player, grant.Entity);
+            var location = Players.LocateRole(Players.KnownControl(grant.Entity)!.Value.Player, grant.Entity);
             roles.Add(new(grant.Entity, id, grant.Faction, grant.Revision, available, location?.Availability == PlayerRoleAvailability.Dead)
             { Availability = location?.Availability ?? PlayerRoleAvailability.Unavailable });
-            if (cold is not null && cold.Faction == grant.Faction && player.IsMember(grant.Faction)) owned.Add(id);
+            if (cold is not null && cold.Faction == grant.Faction) owned.Add(id);
             if (partyAnchors is not null && ObservationAnchor(grant) is { } partyAnchor) partyAnchors.Add(partyAnchor);
             if (!available) continue;
             // Captivity/unconsciousness does not create a new spawn or disable the owner's observation.
@@ -149,10 +149,12 @@ public sealed partial class World
             if (!visible.Contains(c.Carrying)) c.Carrying = CharacterId.None;
             if (c.Anchor is { } anchor && !visible.Contains(anchor.Carrier)) c.Anchor = null;
 
-            c.Threatened &= player.IsMember(c.Faction);
+            if (owned.Contains(c.Id)) c.Controller = connection.Player;
+            c.Threatened &= player.IsMember(c.Faction) || player.OpenFactions.ContainsKey(c.Faction);
         }
 
-        var factions = player.Memberships.Select(member =>
+        var playable = player.PlayableFactions.ToArray();
+        var factions = playable.Select(member =>
         {
             var resource = Factions.Find(member.Key);
             bool allContracts = player.HasPermission(member.Key, FactionPermission.ManageFaction | FactionPermission.ManageSquads);
@@ -298,7 +300,7 @@ public sealed partial class World
                 : Crime.CrimeSystem.TheftContainers(this, activeFaction.Faction, containers),
             Cages = Fixtures.CageSpots(Characters).Where(c => Nearby(c.Position) || Manage(c.Owner))
                 .Select(c => c with { Occupant = visible.Contains(c.Occupant) ? c.Occupant : CharacterId.None }).ToArray(),
-            OwnedTownBuildings = player.Memberships.Where(m => Manage(m.Key)).SelectMany(m => Fixtures.OwnedProperties(m.Key)).ToHashSet(StringComparer.Ordinal),
+            OwnedTownBuildings = playable.Where(m => Manage(m.Key)).SelectMany(m => Fixtures.OwnedProperties(m.Key)).ToHashSet(StringComparer.Ordinal),
             Machines = machines,
             CraftStations = (_production?.CraftStationsView(this, state.Faction) ?? [])
                 .Where(station => managedMachines.Contains(station.Site))
@@ -337,7 +339,7 @@ public sealed partial class World
                 { Owned = Manage(Fixtures.OfBuilding(inspected).FirstOrDefault()?.Owner ?? -1) }
             };
         }
-        var catalogue = CaptureFactionCatalogue(state, player.Memberships.Select(m => m.Key), snapshot);
+        var catalogue = CaptureFactionCatalogue(state, playable.Select(m => m.Key), snapshot);
         factions = factions.Select(f => f with { Standings = catalogue.Select(c => DescribeStanding(f.Faction, c.Faction)).OfType<FactionStandingView>().ToArray() }).ToArray();
         return new(connection.World, connection.Player, connection.Generation, 0, GameHours, snapshot, roles.ToArray(), factions)
         {

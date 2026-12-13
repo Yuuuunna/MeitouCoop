@@ -56,10 +56,61 @@ public sealed class WorldPlayer
     public PlayerState State { get; }
     public IEnumerable<KeyValuePair<int, FactionPermission>> Memberships => _memberships;
     public bool IsMember(int faction) => _memberships.ContainsKey(faction);
-    public bool HasPermission(int faction, FactionPermission permission) =>
-        permission != FactionPermission.None && _memberships.TryGetValue(faction, out var granted) && (granted & permission) == permission;
+    /// <summary>
+    /// Runtime ownership boundaries removed by teammates. Never written into memberships, admission or saves.
+    /// </summary>
+    internal IReadOnlyDictionary<int, PartyAccess> OpenFactions { get; set; } = System.Collections.Frozen.FrozenDictionary<int, PartyAccess>.Empty;
 
-    public ulong MembershipRevision(int faction) => _membershipRevisions.GetValueOrDefault(faction);
+    /// <summary>
+    /// Direct donors only; a borrowed character cannot be shared onwards.
+    /// </summary>
+    internal IReadOnlyDictionary<PlayerId, ulong> OpenPlayers { get; set; } = System.Collections.Frozen.FrozenDictionary<PlayerId, ulong>.Empty;
+
+    /// <summary>
+    /// Account administration and permanent assignment are not in-world operations.
+    /// </summary>
+    const FactionPermission Administration = FactionPermission.InviteMembers | FactionPermission.AssignCharacters | FactionPermission.CreateCharacters;
+
+    /// <summary>
+    /// The player's effective owner for gameplay checks only. Stored ownership and resource destinations never change.
+    /// </summary>
+    internal int OwnerForPlay(int owner) => OpenFactions.ContainsKey(owner) ? -1 : owner;
+
+    /// <summary>
+    /// No individual permission lookup on open property. Account operations always use native membership.
+    /// </summary>
+    public bool HasPermission(int faction, FactionPermission permission)
+    {
+        if (permission == FactionPermission.None || faction < 0) return false;
+        if ((permission & Administration) == 0 && OwnerForPlay(faction) < 0) return true;
+        return DirectPermission(faction, permission);
+    }
+
+    /// <summary>
+    /// Only native rights may be delegated.
+    /// </summary>
+    internal bool DirectPermission(int faction, FactionPermission permission) =>
+        _memberships.TryGetValue(faction, out var granted) && (granted & permission) == permission;
+
+    /// <summary>
+    /// The faction picker, command binding and publication retention use the same non-persistent session view.
+    /// </summary>
+    internal IEnumerable<KeyValuePair<int, FactionPermission>> PlayableFactions => OpenFactions.Count == 0 ? Memberships
+        : _memberships.Keys.Union(OpenFactions.Keys).Order().Select(f => new KeyValuePair<int, FactionPermission>(f,
+            _memberships.GetValueOrDefault(f) | (OpenFactions.ContainsKey(f) ? FactionPermission.All & ~Administration : FactionPermission.None)));
+
+    /// <summary>
+    /// Owners whose assets this player can share directly.
+    /// </summary>
+    internal IEnumerable<int> ManagedFactions => Memberships.Where(m => (m.Value & FactionPermission.ManageAssets) != 0).Select(m => m.Key);
+
+    /// <summary>
+    /// Native membership is the only revision that can back another player's sharing decision.
+    /// </summary>
+    internal ulong DirectRevision(int faction) => _membershipRevisions.GetValueOrDefault(faction);
+
+    public ulong MembershipRevision(int faction) => _membershipRevisions.TryGetValue(faction, out var revision)
+        ? revision : OpenFactions.GetValueOrDefault(faction)?.Revision ?? 0;
     internal bool MatchesMembership(int faction, FactionPermission permission) => _memberships.TryGetValue(faction, out var current) && current == permission;
     internal void SetMembership(int faction, FactionPermission permission, ulong revision)
     {
@@ -163,7 +214,11 @@ public sealed partial class WorldPlayers
         var player = Required(id);
         _world.Factions.GetOrCreate(faction).PlayerOwned = true;
         EnableExplicitControl();
-        if (!player.MatchesMembership(faction, permission)) player.SetMembership(faction, permission, NextRevision());
+        if (!player.MatchesMembership(faction, permission))
+        {
+            player.SetMembership(faction, permission, NextRevision());
+            _world.Parties.Supplies.RefreshOwner(id);
+        }
         if (!player.State.Exists) player.State.Faction = faction;
     }
 
@@ -173,6 +228,7 @@ public sealed partial class WorldPlayers
         var player = Required(id);
         foreach (var control in KnownRoles(id).Where(c => c.Faction == faction).ToArray()) DropControl(control);
         player.RemoveMembership(faction);
+        _world.Parties.Supplies.RefreshOwner(id);
         if (player.State.Faction == faction) player.State.Faction = -1;
         PruneView(player);
     }
@@ -185,8 +241,34 @@ public sealed partial class WorldPlayers
         return true;
     }
 
-    public bool CanControl(PlayerId id, CharacterId character) => ControlOf(character) is { } grant && grant.Player == id
+    public bool CanControl(PlayerId id, CharacterId character) => ControlFor(id, character) is not null
         && !_world.Squads.IsIndependent(_world.Characters.Cold(character.Slot)!.SquadId);
+
+    /// <summary>
+    /// Session control keeps the actual owner untouched. A regrant or ownership transfer changes the projected revision.
+    /// </summary>
+    internal CharacterControl? ControlFor(PlayerId viewer, CharacterId character) =>
+        ControlOf(character) is { } owner ? Project(viewer, owner) : null;
+
+    /// <summary>
+    /// Both stamps come from the same monotonic sequence. Either endpoint changing invalidates an earlier command.
+    /// </summary>
+    CharacterControl? Project(PlayerId viewer, CharacterControl owner)
+    {
+        if (owner.Player == viewer) return owner;
+        if (Find(viewer) is not { } player || !player.OpenPlayers.TryGetValue(owner.Player, out ulong revision)) return null;
+        return owner with { Player = viewer, Revision = Math.Max(revision, owner.Revision) };
+    }
+
+    /// <summary>
+    /// Enumerate direct role indexes only. Admission and persistence continue to use KnownRoles.
+    /// </summary>
+    internal IEnumerable<CharacterControl> PlayableRoles(PlayerId viewer)
+    {
+        foreach (var own in KnownRoles(viewer)) yield return own;
+        foreach (var donor in Required(viewer).OpenPlayers.Keys)
+            foreach (var role in KnownRoles(donor)) yield return Project(viewer, role)!.Value;
+    }
 
     public CharacterControl? ControlOf(CharacterId character) => _world.Characters.TryResolveNext(character, out int slot)
         && _controls.TryGetValue(_world.Characters.Cold(slot)!.Entity, out var grant) && Validate(grant) ? grant : null;
@@ -235,7 +317,7 @@ public sealed partial class WorldPlayers
         !_retiredRoles.ContainsKey(grant.Entity) && KnownControl(grant.Entity) == grant && Find(grant.Player)?.IsMember(grant.Faction) == true;
 
     public bool Validate(CharacterControl grant) =>
-        OwnsRole(grant) &&
+        KnownControl(grant.Entity) is { } owner && Project(grant.Player, owner) == grant && OwnsRole(owner) &&
         _world.Entities.TryResolve(grant.Entity, out var character) && LivingCharacter(character, out int faction) &&
         _world.Characters.Cold(character.Slot)?.Save is not { CarryPartner.IsNull: false } &&
         faction == grant.Faction;
@@ -261,7 +343,7 @@ public sealed partial class WorldPlayers
     {
         EnsureMutable();
         granted = default;
-        if (!Validate(expected) || !_world.Entities.TryResolve(expected.Entity, out var character) || !LivingCharacter(character, out int faction) ||
+        if (!OwnsRole(expected) || !Validate(expected) || !_world.Entities.TryResolve(expected.Entity, out var character) || !LivingCharacter(character, out int faction) ||
             Find(actor)?.HasPermission(faction, FactionPermission.AssignCharacters) != true ||
             Find(recipient)?.IsMember(faction) != true) return false;
         granted = new CharacterControl(recipient, expected.Entity, faction, NextRevision());
@@ -340,7 +422,7 @@ public sealed partial class WorldPlayers
             if (squad.PlayerManaged && squad.Faction >= 0) _world.Factions.GetOrCreate(squad.Faction).PlayerOwned = true;
         _explicitControl = true;
     }
-    ulong NextRevision() => _revision = checked(_revision + 1);
+    internal ulong NextRevision() => _revision = checked(_revision + 1);
 
     void EnsureMutable()
     {

@@ -133,7 +133,7 @@ internal sealed class PartyAssets(World world)
         /// </summary>
         internal bool Current(World world) => Site.Owner == Owner && Site.Town == Town && world.Buildings.Find(Site.Id) == Site
             && world.MatchesBuildingRevision(Site, Version)
-            && world.Players.Find(Grant.Manager)?.MembershipRevision(Owner) == Membership;
+            && world.Players.Find(Grant.Manager)?.DirectRevision(Owner) == Membership;
     }
 
     /// <summary>
@@ -150,6 +150,11 @@ internal sealed class PartyAssets(World world)
     /// Monotonic for the lifetime of this world.
     /// </summary>
     ulong _sequence;
+
+    /// <summary>
+    /// A full grant must never reuse a revision held by an individual job or inventory window.
+    /// </summary>
+    internal ulong NextRevision() => checked(++_sequence);
 
     /// <summary>
     /// Removes both directions before the party or active connection changes.
@@ -207,8 +212,8 @@ internal sealed class PartyAssets(World world)
         var change = command.Asset!;
         var roster = world.Parties.Supplies;
         if (change.Revision != roster.Revision(from) || world.Buildings.Find(change.Site) is not { Owner: >= 0 } site) return;
-        if (!world.MatchesBuildingRevision(site, change.SiteRevision) || !world.MayManage(command, site.Owner, FactionPermission.ManageAssets)) return;
-        if (command.FactionGrantRevision == 0 || world.Players.Find(from)?.MembershipRevision(site.Owner) != command.FactionGrantRevision) return;
+        if (!world.MatchesBuildingRevision(site, change.SiteRevision) || world.Players.Find(from) is not { } manager) return;
+        if (!manager.DirectPermission(site.Owner, FactionPermission.ManageAssets) || manager.DirectRevision(site.Owner) != command.FactionGrantRevision) return;
         if (change.Batch is null) Edit(from, to, site, command.FactionGrantRevision, change);
         else ApplyBatch(from, to, site, command.FactionGrantRevision, change);
         roster.RefreshRoster([from]);
@@ -258,7 +263,7 @@ internal sealed class PartyAssets(World world)
     {
         if (!_incoming.TryGetValue(to, out var grants)) _incoming.Add(to, grants = []);
         if (!_outgoing.TryGetValue(from, out var keys)) _outgoing.Add(from, keys = []);
-        var grant = new SiteGrant(from, to, site.Id, rights, checked(++_sequence)) { Persistent = persistent };
+        var grant = new SiteGrant(from, to, site.Id, rights, NextRevision()) { Persistent = persistent };
         grants.Add(site.Id, new(grant, site, site.Owner, membership, world.BuildingRevision(site), site.Town));
         keys.Add((to, site.Id));
     }
@@ -280,7 +285,7 @@ internal sealed class PartyAssets(World world)
         foreach (var grant in grants)
         {
             var manager = world.Players.Find(grant.Manager);
-            if (manager?.MembershipRevision(grant.Owner) != grant.Membership || !manager.HasPermission(grant.Owner, FactionPermission.ManageAssets))
+            if (manager?.MembershipRevision(grant.Owner) != grant.Membership || !manager.DirectPermission(grant.Owner, FactionPermission.ManageAssets))
                 throw new InvalidDataException("Building grant has no current asset manager.");
             if (world.Buildings.Find(grant.Site) is not { LevelPlacement: null } site || site.Record != grant.Record || site.Owner != grant.Owner)
                 throw new InvalidDataException("Building grant does not match its saved site.");
@@ -291,11 +296,11 @@ internal sealed class PartyAssets(World world)
     /// <summary>
     /// One authorized catalogue per owner regardless of how many sites were selected.
     /// </summary>
-    internal SharedBlueprints[] Blueprints(PlayerId recipient, SiteGrant[] grants)
+    internal SharedBlueprints[] Blueprints(PlayerId recipient, SiteGrant[] grants, IEnumerable<int> owners)
     {
         const SiteRight required = SiteChange.Blueprints;
         return grants.Where(g => g.Recipient == recipient && (g.Rights & required) == required)
-            .Select(g => _incoming[recipient][g.Site].Owner).Distinct()
+            .Select(g => _incoming[recipient][g.Site].Owner).Union(owners)
             .Select(owner => new SharedBlueprints(owner, [.. world.Factions.Find(owner)!.Research.Unlocked])).ToArray();
     }
 
@@ -340,15 +345,16 @@ internal sealed class PartyAssets(World world)
     /// <summary>
     /// Work follows the controlling account, never another member of its faction.
     /// </summary>
-    internal SiteGrant? For(CharacterCold worker, string site) =>
-        _incoming.Count != 0 && worker.IsPlayer && world.Players.KnownControl(worker.Entity) is { } grant && world.Players.Validate(grant)
+    internal Access? For(CharacterCold worker, string site) =>
+        (_incoming.Count != 0 || world.Parties.Supplies.HasAccess) && worker.IsPlayer
+            && world.Players.KnownControl(worker.Entity) is { } grant && world.Players.Validate(grant)
             ? Find(grant.Player, site) : null;
 
     /// <summary>
     /// Automatic access needs both the automation switch and the direction of the transfer.
     /// </summary>
     internal bool Allows(CharacterCold worker, string site, SiteRight rights) =>
-        For(worker, site) is { } grant && (grant.Rights & rights) == rights;
+        For(worker, site) is { } grant && (grant.Full || (grant.Rights & rights) == rights);
 
     /// <summary>
     /// Snapshot a delegated operation so a replacement grant or controller cannot resume the old work.
@@ -357,18 +363,36 @@ internal sealed class PartyAssets(World world)
         For(worker, site) is { } grant ? new(world.Players.KnownControl(worker.Entity), grant.Revision) : default;
 
     /// <summary>
-    /// Resolve one indexed candidate and check the manager's live membership and asset instance.
+    /// Allocation-free effective access for work searches and inventory sessions.
     /// </summary>
-    internal SiteGrant? Find(PlayerId player, string id) =>
-        _incoming.TryGetValue(player, out var grants) && grants.TryGetValue(id, out var binding) && binding.Current(world)
-            ? binding.Grant : null;
+    internal readonly record struct Access(SiteRight Rights, ulong Revision, bool Full);
+
+    /// <summary>
+    /// Full access bypasses the individual building and operation switches, not the physical target's identity.
+    /// </summary>
+    internal Access? Find(PlayerId player, string id)
+    {
+        var supplies = world.Parties.Supplies;
+        if (!supplies.HasAccess && _incoming.Count == 0) return null;
+        if (world.Fixtures.Find(id) is { Kind: Locks.FixtureKind.Door } door) id = door.Building;
+        if (supplies.HasAccess && world.Buildings.Find(id) is { } site && supplies.Access(player, site.Owner) is { } all)
+            return new(SiteRight.None, all.Revision, true);
+        if (!_incoming.TryGetValue(player, out var grants) || !grants.TryGetValue(id, out var binding) || !binding.Current(world)) return null;
+        return new(binding.Grant.Rights, binding.Grant.Revision, false);
+    }
+
+    /// <summary>
+    /// A full session grant substitutes for the owner check, without giving the issuer any faction membership.
+    /// </summary>
+    internal bool Unrestricted(SimCommand command, int owner) => command.AccessRevision != 0 && command.Issuer is { } issuer
+        && world.Parties.Supplies.Access(issuer, owner)?.Revision == command.AccessRevision;
 
     /// <summary>
     /// A stale client cannot borrow a newly issued grant to finish an earlier action.
     /// </summary>
     internal bool Allows(SimCommand command, string id, SiteRight rights) =>
         command.Issuer is { } player && command.AccessRevision != 0 && Find(player, id) is { } grant
-        && command.AccessRevision == grant.Revision && (grant.Rights & rights) == rights;
+        && command.AccessRevision == grant.Revision && (grant.Full || (grant.Rights & rights) == rights);
 }
 
 /// <summary>

@@ -107,7 +107,7 @@ public sealed partial class TradeSystem
             _trader = trader;
             _customerFaction = faction;
             _attributed = command.Issuer.HasValue;
-            _authorization = command.Issuer is null ? null : world.Players.ControlOf(customer);
+            _authorization = command.Issuer is null ? null : world.Players.ControlFor(playerId, customer);
             _membershipRevision = command.FactionGrantRevision;
             SessionId = owner._nextSession = checked(owner._nextSession + 1);
             if (world.Characters.TryResolveNext(trader, out int stocked)) owner.StockFor(world, stocked);
@@ -296,7 +296,7 @@ public sealed partial class TradeSystem
             if (!InReach(world, c, t)) { world.Post(playerId, "Out of trading range."); return false; }
 
             _customer = who;
-            if (_attributed) _authorization = world.Players.ControlOf(who);
+            if (_attributed) _authorization = world.Players.ControlFor(playerId, who);
             return true;
         }
 
@@ -947,7 +947,7 @@ public sealed partial class TradeSystem
         IEnumerable<int> SellerSlots(World world)
         {
             if (!_attributed) return Enumerable.Range(0, world.Characters.HighWater);
-            return world.Players.KnownRoles(playerId)
+            return world.Players.PlayableRoles(playerId)
                 .Where(grant => grant.Faction == _customerFaction)
                 .Select(grant => world.Entities.TryResolve(grant.Entity, out var id) ? id.Slot : -1)
                 .Where(slot => slot >= 0);

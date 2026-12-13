@@ -8112,6 +8112,18 @@ msgstr "Edificios y tecnología"
 msgid "Enable cooperation"
 msgstr "Activar cooperación"
 
+msgid "Grant full access"
+msgstr "Permitir todo"
+
+msgid "End full access"
+msgstr "Quitar acceso total"
+
+msgid "Full access"
+msgstr "Acceso total"
+
+msgid "Full access includes characters, inventory, funds and demolition. Ends on disconnect."
+msgstr "Acceso total: personajes, inventario, fondos y demolición. Expira al desconectarse."
+
 msgid "Revoke all"
 msgstr "Revocar todo"
 

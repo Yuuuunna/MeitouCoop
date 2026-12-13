@@ -169,7 +169,7 @@ public sealed partial class World
     /// </summary>
     public bool BindFacilityOrder(CharacterId actor, CharacterControl grant, OrderEntry entry)
     {
-        if (Players.ControlOf(actor) != grant || !Players.CanControl(grant.Player, actor) || entry.Site is not { } site) return false;
+        if (Players.ControlFor(grant.Player, actor) != grant || !Players.CanControl(grant.Player, actor) || entry.Site is not { } site) return false;
 
         SimCommand? source = entry.Row switch
         {

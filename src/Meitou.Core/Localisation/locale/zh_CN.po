@@ -8906,6 +8906,18 @@ msgstr "建筑与科技"
 msgid "Enable cooperation"
 msgstr "一键协作"
 
+msgid "Grant full access"
+msgstr "一键授权"
+
+msgid "End full access"
+msgstr "收回一键授权"
+
+msgid "Full access"
+msgstr "已一键授权"
+
+msgid "Full access includes characters, inventory, funds and demolition. Ends on disconnect."
+msgstr "一键授权后，队友可控制你的角色、取用物品、花费资金和拆除建筑。任一方断线即失效。"
+
 msgid "Revoke all"
 msgstr "全部撤销"
 
