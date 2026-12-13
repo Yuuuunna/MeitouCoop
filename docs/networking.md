@@ -11,7 +11,8 @@ need to decode and present server state through [mod synchronization](mod-sync.m
 `NetworkingCompatibilityTests` verifies content/order/rule changes, normalization and mismatch handling.
 
 **Observed** (source): `ServerCompatibility.EngineBuild` is the shared client/server identity for the integrated upstream rules.
-The current identity is `meitou-upstream-d6c910840-authority-9`; both endpoints require party distress markers and private supply and building permissions
+The current identity is `meitou-upstream-d6c910840-authority-10`. Both endpoints require
+[acknowledged motion deltas](networking-next.md#acknowledged-motion-deltas), party distress markers and private supply and building permissions
 (field 1084, party command 175 accepts individual switches, cooperation, placement with blueprints and full revocation). Delegated site commands echo the displayed `AccessRevision`. Building field 1002 includes
 the manager's outpost number. Party field 1084 carries the endpoints' grants, persistence choices and approved building catalogues.
 Command 79 includes the displayed stock revision for delegated sorting. Command 100 names the delegated anchor,
@@ -160,7 +161,7 @@ precision, without changing the server's theft roll.
 Command 121 (`InPlayEditorOpened`) carries one character and its server-issued editor session. Current control/membership, session owner,
 character and surgeon proximity are checked before hair restoration. The session records that opening already ran, so replay does not undo
 later shaving; captivity stays intact. Remote debug stat/editor commands remain unexposed. Source/binary compatibility is enforced at admission.
-Payload estimates, bounds and the 500 KiB/s optimization target live in [the bandwidth contract](networking-next.md#upstream-presentation-budget).
+Payload estimates, bounds and the 100 KB/s per-player target live in [the bandwidth contract](networking-next.md#acceptance-gates-requirements-not-measured-achievements).
 
 ### Squads, mod jobs and interaction closure
 
@@ -296,14 +297,14 @@ bone transforms and particle instances remain local. This constructed load is an
 | New-feature workload, visual updates at 4 Hz | 399.24 | 445.94 | 183.94 |
 | New-feature workload, visual updates at 10 Hz | 450.18 | 498.00 | 183.94 |
 
-The 10 Hz row leaves only about 2.00 KiB/s (0.40%) of the modeled 500 KiB/s target. It does not establish headroom for real transport
-loss/retransmissions, extra gameplay churn or arbitrary mod traffic. Compared with the 4 Hz effects/glows row, adding the listed new
+All four application rates exceed the 100 KB/s target (about 97.66 KiB/s) before transport overhead. The 10 Hz row reaches
+about 510 KB/s with the message allowance. Compared with the 4 Hz effects/glows row, adding the listed new
 features at the same visual cadence costs 44.10 KiB/s of application data and 46.35 KiB/s including the message allowance. This compares
 these complete constructed loads; it is not an attribution of every byte to a single feature.
 
 No application bytes/s limiter, cadence reduction, quantization or event dropping enforces the target. These traces omit installed Kenshi
-animation/equipment churn, concurrent gameplay command families, player count scaling and impaired links. The 500 KiB/s/player average
-optimization target requires a separate installed-game wire measurement, including cold sync, stable play, reconnect and retransmission.
+animation/equipment churn, concurrent gameplay command families, player count scaling and impaired links. Measure the per-player mean
+on the wire during steady play, including retransmissions. Report cold sync and reconnect separately.
 
 #### Crafting and interaction increment
 
@@ -599,4 +600,4 @@ these results do not establish graphical input-to-display latency or multi-clien
 - **`1002` (`Buildings`) keyed collection + default-field omission**: `Buildings` is registered as a keyed collection by canonical site `Id`, and `WorldViewCodec` omits default/empty `BuildingSnapshot` properties (`Rotation == Identity`, zero `Progress`/`Condition`, empty interior/sign/carrier fields). Moving one carried building (`BuildingRegistry.Move`) transmits only that single site record (`363 B`) rather than re-sending the full building list (`49,839 B` for 201 sites, down from `122,353 B` prior to default omission).
 - **`1077` (`CarrierFloors`) binary keyed collection**: Multi-deck `(CarrierId, Deck)` keys use compact binary polygons/triangles (`CarrierFloorCodec`) with sub-millimeter (`1 mm`) and quaternion (`1e-4`) parked-carrier jitter suppression (`0 B/s` while parked).
 - **`1068` (`ModVisuals`) `Tracked` dynamic transform split**: `SceneLit` is carried in the static anchor definition; `EffectAnchorKind.Tracked` encodes `Offset` and `Turn` inside dynamic `WriteScale`/`ReadScale` readings (~`119.5 B` per active visual renewal) so moving carrier lights/trails never re-send mesh, texture, or ID strings, and `PlayerWorldView` culls distant `Tracked` visuals and `CarrierFloors` outside recipient relevance radii.
-- **Character binary fields `2095` (`Lean`), `2114` (`HeldBy`), `2115` (`Threatened`)**: `Lean` (`1 B` null / `17 B` quaternion with `1e-4` jitter gate), `HeldBy` (`1 B` none / `9 B` `CarrierId` + deck), and `Threatened` (`1 B` bool, projected only when `player.IsMember(character.Faction)` so non-member NPC combat never leaks or consumes bandwidth). Combined 10 Hz active skiff replication (1 carried turret + 2 decks + tracked effect & trail + rider lean + threat toggle) measures `8.52 KiB/s` (`363 B` carried building + `214 B` two-deck `CarrierFloors` + `239 B` tracked effect & trail + `36 B` `Lean` + `20 B` `Threatened` per tick), keeping per-player bandwidth well within the `500 KiB/s` budget.
+- **Character binary fields `2095` (`Lean`), `2114` (`HeldBy`), `2115` (`Threatened`)**: `Lean` (`1 B` null / `17 B` quaternion with `1e-4` jitter gate), `HeldBy` (`1 B` none / `9 B` `CarrierId` + deck), and `Threatened` (`1 B` bool, projected only when `player.IsMember(character.Faction)` so non-member NPC combat never leaks or consumes bandwidth). Combined 10 Hz active skiff replication (1 carried turret + 2 decks + tracked effect & trail + rider lean + threat toggle) measures `8.52 KiB/s` (`363 B` carried building + `214 B` two-deck `CarrierFloors` + `239 B` tracked effect & trail + `36 B` `Lean` + `20 B` `Threatened` per tick) for these components alone.

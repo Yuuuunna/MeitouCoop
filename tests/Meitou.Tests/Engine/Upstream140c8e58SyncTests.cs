@@ -27,7 +27,7 @@ public sealed class Upstream140c8e58SyncTests(ITestOutputHelper output)
     [Fact]
     public void GameplayRulesCaptureAllNewUpstream140c8e58Switches()
     {
-        Assert.Equal("meitou-upstream-d6c910840-authority-9", ServerCompatibility.EngineBuild);
+        Assert.Equal("meitou-upstream-d6c910840-authority-10", ServerCompatibility.EngineBuild);
 
         using var world = new SimWorld(new WorldSettings { PublishSnapshots = false }, new OpenGroundWalkability((_, _) => 0), []);
         world.BedNodeFix = false;
@@ -162,7 +162,7 @@ public sealed class Upstream140c8e58SyncTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void MapPatchesContainerSectionsAndMultiModItemTagsReplicateWithin500KiBpsBudget()
+    public void MapPatchesContainerSectionsAndMultiModItemTagsReplicateWithBrushCoalescing()
     {
         var clock = new ManualClock();
         var database = WorldViewCodecTests.Database();
@@ -305,8 +305,7 @@ public sealed class Upstream140c8e58SyncTests(ITestOutputHelper output)
         Assert.DoesNotContain((ushort)1080, steadyPub.ComponentBytes.Keys);
 
         // Stress test: 30 Hz uncompressible noisy 128x128 4-channel Paint brush (65,536 B raw per tick = 1,920 KiB/s raw)
-        // must be coalesced by MapPatchPublication's 500 ms (2 Hz) monotonic window to well under the 500 KiB/s (512,000 B/s) budget,
-        // while converging bit-exactly to the final tick's samples.
+        // Check 500 ms coalescing and bit-exact convergence to the final samples.
         var rng = new Random(140858);
         long totalNoisyMapBytes = 0;
         MapPatch finalNoisyPatch = null!;
@@ -352,8 +351,8 @@ public sealed class Upstream140c8e58SyncTests(ITestOutputHelper output)
         double noisyKiBps = totalNoisyMapBytes / 1024.0;
         output.WriteLine($"[BANDWIDTH] MapPatches(1079) 3-layer delta: raw={rawMapBytes} B ({rawMapBytes / 1024.0:F2} KiB) -> wire={mapDeltaBytes} B ({mapDeltaBytes / 1024.0:F2} KiB)");
         output.WriteLine($"[BANDWIDTH] ContainerSections(1080) delta={containerDeltaBytes} B, steadyState=0 B");
-        output.WriteLine($"[BANDWIDTH] 30 Hz worst-case noisy 64 KiB Paint brush (1920 KiB/s raw): {noisyKiBps:F2} KiB/s (budget <= 500.00 KiB/s)");
+        output.WriteLine($"[BANDWIDTH] 30 Hz worst-case noisy 64 KiB Paint brush (1920 KiB/s raw): {noisyKiBps:F2} KiB/s");
         Assert.True(mapDeltaBytes < 2048, $"Expected 2D ClampedGrad + Brotli compression < 2 KiB for 14.5 KiB smooth maps, got {mapDeltaBytes} B.");
-        Assert.True(noisyKiBps < 250.0, $"Expected 2 Hz coalesced bandwidth << 500 KiB/s, got {noisyKiBps:F2} KiB/s.");
+        Assert.True(noisyKiBps < 250.0, $"Expected coalesced map patches below 250 KiB/s, got {noisyKiBps:F2} KiB/s.");
     }
 }

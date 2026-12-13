@@ -59,6 +59,11 @@ public sealed class RemoteGameSession : IAsyncDisposable
     readonly Channel<WireFrame> _outbound = Channel.CreateBounded<WireFrame>(new BoundedChannelOptions(64) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait, AllowSynchronousContinuations = false });
     readonly Dictionary<RequestKey, TaskCompletionSource<object>> _pending = [];
     readonly ProtocolAcknowledgements _transportAcks = new();
+
+    /// <summary>
+    /// Motion references and pending selective feedback are scoped to the current authenticated view.
+    /// </summary>
+    MotionReceiver? _motionReceiver;
     TaskCompletionSource _changed = NewSignal();
     Task _reader = Task.CompletedTask, _writer = Task.CompletedTask, _acknowledger = Task.CompletedTask;
     Task? _disposal;
@@ -539,7 +544,7 @@ public sealed class RemoteGameSession : IAsyncDisposable
                                 }
                             }
                             else if (_active && _replica is not null)
-                                applied = _replica.ApplyMotion(MotionDatagramCodec.Decode(message.Payload.Span));
+                                applied = _motionReceiver!.Decode(message.Payload) is { } packet && _replica.ApplyMotion(packet);
                             if (_active)
                             {
                                 if (applied)
@@ -566,6 +571,7 @@ public sealed class RemoteGameSession : IAsyncDisposable
                             _sessionEpoch = epoch.Session;
                             _viewEpoch = epoch.View;
                             _transportAcks.Fence(_sessionEpoch, _viewEpoch);
+                            _motionReceiver = new(_sessionEpoch, _viewEpoch);
                             _active = false;
                             _presentationTick = 0;
                             _presentationClock.Reset();
@@ -803,7 +809,10 @@ public sealed class RemoteGameSession : IAsyncDisposable
             using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(10));
             while (await timer.WaitForNextTickAsync(_lifetime.Token).ConfigureAwait(false))
                 lock (_gate)
+                {
                     _transportAcks.Flush(_connection.TrySendProtocolControl);
+                    if (_active) _motionReceiver?.Flush(_connection.TrySendProtocolControl);
+                }
         }
         catch (Exception error)
         {

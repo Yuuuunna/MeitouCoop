@@ -90,7 +90,7 @@ public class MotionReplicationProducerTests(ITestOutputHelper output)
         Assert.All(received.Values, r => { Assert.Equal(MotionFlags.None, r.Flags); Assert.Equal(2359, r.Position.X); });
         Assert.Empty(producer.PendingCheckpoints);
         Assert.InRange(producer.RetainedBytes, 1, MotionReplicationProducer.MaximumRetainedBytes);
-        // Declared scheduler charges prove candidate application admission only, not the actual 500 kbit/s wire gate.
+        // Declared scheduler charges prove candidate application admission only, not the measured per-player wire rate.
     }
 
     [Fact]

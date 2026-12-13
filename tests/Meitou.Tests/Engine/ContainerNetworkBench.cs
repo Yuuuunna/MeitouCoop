@@ -328,6 +328,7 @@ public sealed class ContainerNetworkBench(ITestOutputHelper output)
             _all.Clear();
 
             var before = peers.Select(p => p.Path.Bytes).ToArray();
+            double peakPlayerMean;
             var clock = Stopwatch.StartNew();
             try
             {
@@ -343,15 +344,13 @@ public sealed class ContainerNetworkBench(ITestOutputHelper output)
             }
             finally
             {
-                Report(rttMilliseconds, before, clock.Elapsed.TotalSeconds);
+                peakPlayerMean = Report(rttMilliseconds, before, clock.Elapsed.TotalSeconds);
             }
 
+            Assert.True(peakPlayerMean <= NativeFixture.TargetKilobytesPerSecond,
+                $"Per-player container mean {peakPlayerMean:F2} KB/s exceeds {NativeFixture.TargetKilobytesPerSecond} KB/s.");
             foreach (var peer in peers)
             {
-                var start = before[Array.IndexOf(peers, peer)];
-                var end = peer.Path.Bytes;
-                double rate = (end.Uploaded - start.Uploaded + end.Downloaded - start.Downloaded) / (1024 * clock.Elapsed.TotalSeconds);
-                Assert.True(rate <= 500, $"Per-player container traffic reached {rate:F2} KiB/s.");
                 double actualRtt = peer.Session.Connection.TransportStatistics.RttMicroseconds / 1000.0;
                 Assert.True(actualRtt >= rttMilliseconds * 0.8, $"Observed QUIC RTT {actualRtt:F1} ms is below the injected {rttMilliseconds} ms profile.");
             }
@@ -576,9 +575,10 @@ public sealed class ContainerNetworkBench(ITestOutputHelper output)
         /// <summary>
         /// Reports frame-observed latency, explicit conflicts and failures, and actual bidirectional IPv4 UDP traffic.
         /// </summary>
-        void Report(int rtt, (long Uploaded, long Downloaded)[] before, double seconds)
+        double Report(int rtt, (long Uploaded, long Downloaded)[] before, double seconds)
         {
-            output.WriteLine($"Added RTT {rtt} ms, chest {side}x{side}, active workload {seconds:F2} s, target <=500 KiB/s per player.");
+            output.WriteLine($"Added RTT {rtt} ms, chest {side}x{side}, active workload {seconds:F2} s, "
+                + $"mean target <={NativeFixture.TargetKilobytesPerSecond} KB/s per player.");
             foreach (var group in _all.GroupBy(c => c.Verb))
             {
                 var samples = group.Where(c => c.Accepted).Select(c => c.GridMilliseconds).OfType<double>().Order().ToArray();
@@ -590,14 +590,17 @@ public sealed class ContainerNetworkBench(ITestOutputHelper output)
                 output.WriteLine($"{group.Key}: inputs={group.Count()} samples={samples.Length} conflicts={conflicts} failures={failed} timeouts={timedOut}, {latency}");
             }
 
+            double maxMean = 0;
             for (int i = 0; i < peers.Length; i++)
             {
                 var after = peers[i].Path.Bytes;
-                double upload = (after.Uploaded - before[i].Uploaded) / (1024 * seconds);
-                double download = (after.Downloaded - before[i].Downloaded) / (1024 * seconds);
+                double upload = (after.Uploaded - before[i].Uploaded) / (1000 * seconds);
+                double download = (after.Downloaded - before[i].Downloaded) / (1000 * seconds);
+                maxMean = Math.Max(maxMean, upload + download);
                 double measuredRtt = peers[i].Session.Connection.TransportStatistics.RttMicroseconds / 1000.0;
-                output.WriteLine($"player {i + 1}: upload={upload:F2} download={download:F2} total={upload + download:F2} KiB/s, QUIC RTT={measuredRtt:F1} ms");
+                output.WriteLine($"player {i + 1}: upload={upload:F2} download={download:F2} total={upload + download:F2} KB/s, QUIC RTT={measuredRtt:F1} ms");
             }
+            return maxMean;
         }
 
         /// <summary>

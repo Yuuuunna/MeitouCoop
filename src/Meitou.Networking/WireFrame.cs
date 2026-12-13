@@ -51,6 +51,7 @@ public enum WireMessage : ushort
     DiagnosticFinished = 79,
     TcpControl = 102,
     TcpWorld = 103,
+    MotionAck = 104,
     DmSettingsPatch = 100,
     DmSettingsState = 101,
     ModManifestQuery = Meitou.Connections.ServerModProtocol.ManifestQuery,

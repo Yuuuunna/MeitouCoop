@@ -30,7 +30,7 @@ public sealed class UpstreamDd5cf1cdSyncTests(ITestOutputHelper output)
     [Fact]
     public void GameplayRulesCaptureAndEngineBuildReflectUpstreamDd5cf1cd()
     {
-        Assert.Equal("meitou-upstream-d6c910840-authority-9", ServerCompatibility.EngineBuild);
+        Assert.Equal("meitou-upstream-d6c910840-authority-10", ServerCompatibility.EngineBuild);
 
         using var world = new SimWorld(new WorldSettings { PublishSnapshots = false }, new OpenGroundWalkability((_, _) => 0), []);
         world.FormationDrag = true;
@@ -265,7 +265,7 @@ public sealed class UpstreamDd5cf1cdSyncTests(ITestOutputHelper output)
         Assert.Equal(padSamples[25 * padSide + 20], unownedFallsBackToPad);
 
         // 3. Stress 30 Hz rapid sculpting of a large uncompressible white-noise patch (>16 KiB compressed):
-        // verify 2 Hz monotonic coalescing keeps average per-player bandwidth well below 500 KiB/s and delivers final state!
+        // check the coalesced terrain payload and final state at 2 Hz.
         int noisySide = 160; // 25,600 samples = 51,200 B raw (~45 KiB compressed white noise > 16 KiB threshold)
         var rng = new Random(12345);
         long totalSculptBytesInOneSecond = 0;
@@ -297,8 +297,8 @@ public sealed class UpstreamDd5cf1cdSyncTests(ITestOutputHelper output)
         foreach (var frame in finalPub.Frames) replica.Apply(frame);
 
         double sculptKiBPerSec = totalSculptBytesInOneSecond / 1024.0;
-        output.WriteLine($"[BANDWIDTH] 30 Hz worst-case noisy terrain brush: {sculptKiBPerSec:F2} KiB/s (budget <= 500 KiB/s)");
-        Assert.True(sculptKiBPerSec < 200.0, $"Expected 2 Hz coalesced bandwidth << 500 KiB/s, got {sculptKiBPerSec:F2} KiB/s.");
+        output.WriteLine($"[BANDWIDTH] 30 Hz worst-case noisy terrain brush: {sculptKiBPerSec:F2} KiB/s");
+        Assert.True(sculptKiBPerSec < 200.0, $"Expected coalesced terrain patches below 200 KiB/s, got {sculptKiBPerSec:F2} KiB/s.");
         Assert.Equal(lastNoisyPatch.Hash, replica.View!.Snapshot.TerrainPatches.Find("modC/sculpt-brush")!.Hash);
     }
 }

@@ -161,7 +161,7 @@ contracts. All wire lengths/counts, floats, IDs, flags and revisions are validat
 Little-endian fixed-width binary for high-frequency state; no JSON tree/base64/full-character replacement
 in the state lane. Unknown versions/kinds/required fields reject; no permissive fallback to full snapshots.
 
-Datagram header, in order: magic `MTN2` (4 bytes), version u16, kind u8, flags u8 (zero), session epoch u64,
+Absolute datagram header, in order: magic `MTN2` (4 bytes), version u16, kind u8, flags u8 (zero), session epoch u64,
 view epoch u64, packet sequence u64, server tick u64, authority publication u64, body length u16 (50 bytes total). Sequences never wrap within an epoch.
 Initial state kind 1 has u16 record count, then length-prefixed entity motion records:
 entity u64, interest generation u32, component revision u32, position XYZ f32, velocity XYZ f32, yaw f32,
@@ -169,7 +169,7 @@ movement flags u16, draw yaw f32 (50 bytes, excluding u16 record length). Draw y
 yaw fallback; infinity rejects. Equal revisions require identical IEEE bits, including NaN payloads.
 Finite world coordinates only; no quantization
 until its error budget is verified against navigation, combat and rendering. Records must fit one datagram.
-Motion flag bits are Moving=0, Swimming=1, Carried=2, Ragdoll=3, Discontinuity=4; others reject.
+Motion flag bits are Moving=0, Swimming=1, Carried=2, Ragdoll=3, Discontinuity=4 and UpperBodyTechniques=6. Other bits reject.
 Epochs, entity IDs, interest generations, component revisions and packet sequences are nonzero.
 Component revision exhaustion requires a higher interest generation; generation exhaustion requires a
 new view; view/packet-sequence exhaustion requires a new authenticated session. Counters never wrap.
@@ -225,7 +225,7 @@ production async paths/8 threads, 123 authorized entities, native loopback;
 `slimmed-measure-bfa26fea/report.json`): after binary encoding for `Build` (21 B), `GameHours`-anchored
 countdown projection for `Prison`/`Bounties`, RLE/varint `CollectionManifest` encoding, UI-precision
 delta deadbands (`Body`, `Hud`, `HealthParts`, `ItemGrid`) against last-sent state, and bounded network
-animation tolerances, 120 s conservative IPv4 upper-bound means met the <=500 kbit/s target at
+animation tolerances, 120 s conservative IPv4 upper-bound means met the then-current <=500 kbit/s target at
 362.11 kbit/s (raw UDP 335.25; 10 s windows 312.28–432.38) for one peer and 325.77/332.23 kbit/s
 (raw UDP 300.78/311.74; 10 s windows 292.60–360.73) for two. Received ticks progressed at 30.00/30.00
 per second. All 33 moves were retained: receipt P95 43.32 ms, acceptance-to-motion P95 57.86 ms,
@@ -247,16 +247,15 @@ rerun after the loading-clock-only correction.
 | Animation | walking, turning, stop, combat, carry and ragdoll remain coherent through burst/duplicate delivery; deterministic pose/event checks plus graphical capture |
 | Nominal profile | RTT 30 ms, jitter +/-10 ms, 25 Mbit/s shared uplink (corrected VPS specification), 0% loss; 1/2 clients, ~124 visible characters each, same installed-content scene |
 | Responsiveness | warmed stationary-start move: submission-to-accepted receipt P95 <=100 ms, to first authority motion (server-local acceptance duration) P95 <=100 ms, to first renderer pose P95 <=250 ms; report cold path separately |
-| Throughput | optimization target: <=500 KiB/s (512,000 bytes/s) per player steady-state mean over the 120 s capture, both directions including transport encryption/ACK/retransmission and UDP/IP overhead; report each 10 s window and peaks, including overruns; no application bytes/s limiter or gameplay delay to enforce this target; cold baseline bytes/time reported separately from the VPS global 25 Mbit/s link capacity |
+| Throughput | Aim for **<=100 KB/s per player** (100,000 bytes/s = 800 kbit/s) averaged over 120 s of steady play. Sum both directions including encryption, ACKs, retransmissions and UDP/IP headers. Report each 10 s window, peaks and overruns. Report cold baseline bytes and time separately. |
 | Resource budgets | no network IO/encoding on world owner; capture P95 <=5 ms; queues stay within above bounds; 30 min run without growth or missed lifecycle events |
 | Impairment | repeat RTT 100/250 ms, jitter +/-30/50 ms, loss 1/3%, reorder/duplication, 5/1 Mbit/s; bounded queues, no reliability violation/resync storm; report latency and explicit reduced update rate, not nominal-budget claims |
 | Persistence | load a pre-refactor real checkpoint copy; preserve account/role ownership and recover durable operations; save/restart/reload, not just same-version synthetic roundtrip |
 | Deployment | paired client/server version rejection, Server 2016 native probe, clean shutdown/reconnect, no credentials/assets in package |
 
-The current throughput target is 500 KiB/s = 512,000 bytes/s = 4.096 Mbit/s per player. Earlier captures used a stricter
-500 kbit/s target (62,500 bytes/s); their recorded measurements are historical, not a current-build acceptance result.
-The target is observational, not a hard cap: exceeding it never enables application rate limiting. Remove redundant representation and
-coalesce obsolete state; bounded memory/native-send admission remains necessary independently of throughput.
+The per-player mean is an optimization target. **Never enforce it with a hard cap**, payload truncation, event drops, global
+cadence cuts or gameplay delays. Measure overruns and reduce redundant encoding or coalesce superseded state. Memory and
+native-send queue bounds remain independent. Captures under the former 500 kbit/s target do not establish current-build acceptance.
 Do not call an application-payload-only measurement the wire budget. Native UDP payload counters plus
 packet/header accounting (or a packet trace) must include both directions and retransmissions.
 Count traffic at one endpoint, not twice across client and server. The global 25 Mbit/s gate measures
@@ -266,15 +265,15 @@ windows cannot pass. Throughput gates never substitute for gameplay quality.
 **Observed** (pinned MsQuic 2.6.3 headers): `SendTotalPackets`/`RecvTotalPackets` count QUIC packets,
 not UDP datagrams; packet coalescing prevents using these as exact UDP/IP overhead measurements.
 The 50-byte motion-record prototype costs 124,000 bytes/s if all 124 characters are sent at 20 Hz, before framing;
-that exceeded the earlier 500 kbit/s target. It remains a correctness reference, not a current-build wire measurement. Compact representations with verified error bounds, change detection, relevance tiers and
-local animation playback optimize toward the target; overruns are measured and reported. No constant-changing global `view` component
+that alone exceeds the target by 24,000 bytes/s. This prototype is a correctness reference. Use compact encodings with verified
+error bounds, change detection, relevance tiers and local animation playback. No constant-changing global `view` component
 may embed static scene/UI/faction collections; clocks and publication IDs cannot dirty those components.
 
 ## Inventory and trade budget
 
 **Verified** by `ContainerNetworkBench` on Windows x64. Two native QUIC clients open, take, deposit, close,
 race for stock, issue bursts and drag from one displayed frame. The relay adds 0, 100 or 250 ms RTT.
-It measures frame-visible grid results and encrypted IPv4/UDP traffic per player against the 500 KiB/s average.
+It measures frame-visible grid results and compares each player’s mean encrypted IPv4/UDP traffic during the workload with the 100 KB/s target.
 The synthetic chests start with 10 or 256 stacks. This fixture does not represent full-world traffic.
 
 **Observed** in `GameStatePublisher` and `SecureServerPeer`. A complete single-frame inventory delta can follow
@@ -309,7 +308,7 @@ ACK coalescing can reduce it. Admission size varies with authorized roles and qu
 43,348 downstream + 870 reverse bytes; the steady-state table excludes that one-time baseline. Unchanged inventory/trade fields add
 zero component bytes in all 20 scenarios; clock-only traffic is 1,790 bytes/s.
 
-The largest measured combined workload uses 71.46% of the target, leaving 146,107 bytes/s (142.68 KiB/s) for other traffic.
+The largest combined workload exceeds the target by 265,893 bytes/s before transport overhead.
 This is offered application traffic, not a sustainable-rate or whole-game acceptance result: it excludes QUIC/TLS/UDP/IP/link overhead,
 retransmission, motion, animation, unrelated components/events, authentication and other control traffic. It must not be added to an
 unrelated historical benchmark and presented as an installed-scene total. Real two-way traffic still needs the 120-second capture above.
@@ -331,7 +330,7 @@ its visible view. These are codec/authority checks, not transport, graphical or 
 ## Upstream presentation budget
 
 The current mixed-scene measurements, both directions, one-time baseline sizes and transport-overhead model live in
-[Incremental component bandwidth](networking.md#incremental-component-bandwidth). The 500 KiB/s/player average is an optimization target;
+[Incremental component bandwidth](networking.md#incremental-component-bandwidth). The [per-player target](#acceptance-gates-requirements-not-measured-achievements) is 100 KB/s on average.
 `BandwidthScheduler` bounds/coalesces queue ownership and does not impose a bytes/s limiter. Mixed mod inputs can exceed that target.
 
 **Observed** (source): dynamic bars/value/arrows (2097) and the complete tooltip table (2100) are independently revisioned absolute components;
@@ -421,7 +420,7 @@ publication's exact motion roots, interest generations and capture tick (`SeedRe
 or synthetic ACK and retains the `ViewReady` gate. Later captures compare revisions/flags normally; an unseeded producer's first capture
 still generates reliable checkpoints.
 
-**Observed** (source): each motion `Pump` queues all due records in independent batches of at most 21, ordered by controlled/interactive/near/far
+**Observed** (source): each motion `Pump` queues all due records in batches of at most 32, ordered by controlled/interactive/near/far
 relevance, then last send and stable capture order. A producer reserves 196 consecutive scheduler keys. New captures, withdrawals and view
 changes cancel every unsent older batch; cadence advances only on admission. There is no per-publication packet allowance or bytes/s cap.
 `MotionCheckpointSender` batches consecutive reliable transitions only when their capture tick and authority publication match. Each batch's
@@ -596,8 +595,26 @@ at most 32 records / 1716 bytes; versions 1 and 2 remain bounded by the negotiat
 versions 2–4 also reverse the adjacent-record XOR. Decode bounds both wire and expanded sizes before allocation, checks the count
 and exact stream consumption, then applies ordinary motion field validation. Public canonical `MTN2`, generic `MBCF`, split encoding
 and reliable checkpoints retain their original MTU limits. Scheduler reservations use the actual pre-encoded byte length and retain
-the worst-case canonical batch count; epoch and entry validation still precede admission. A lost packet can now affect up to 32 actors,
-but each following packet is independent and recovery continues at the existing cadence. No prior packet dictionary is used.
+the worst-case canonical batch count. Epoch and entry validation precede admission.
+
+### Acknowledged motion deltas
+
+**Verified** (`MotionDeltaTests`): the sender retains 128 packets per view (4096 roots). The receiver retains 256 (8192 roots)
+so a delta can be overtaken by a full sender window without losing its basis. These caches are separate from unsent queue credit. `MotionAck` (control 104) carries the highest decoded sequence and a 64-bit selective mask
+(bit 0 names that sequence). Only admitted packets explicitly acknowledged in this view can advance a root's basis. Lost packets,
+native send completion, older receipts and withdrawn generations cannot advance it. Receipts coalesce on the control flush behind
+lifecycle and bulk feedback. View changes discard both histories.
+
+`MTD1` carries session, view, sequence, tick and publication as u64, the authority step as f32, the count as u8 and a u32
+descriptor-change bitmap. A new u32 descriptor identifies the packet age, prior slot XOR current slot and a 16-bit field mask.
+Adjacent records reuse the descriptor. Zero introduces a full 50-byte root. A delta inherits entity and generation from the
+confirmed slot. Position, yaw, draw yaw and velocity use wrapping IEEE bit differences, flags use XOR and revision predicts +1.
+Only nonzero residuals use zigzag varints. Each velocity axis can use the previous value or displacement divided by elapsed
+simulation time. The encoder omits its residual only for a bit-exact match. Draw yaw can follow the yaw bit difference exactly.
+
+Missing or expired sender references use absolute data. A delayed delta lacking its exact slot on receipt is discarded without
+feedback. No delta depends on an unacknowledged intermediate update. Idle refreshes and reliable transition checkpoints stay
+absolute. The 1150-byte MTU and existing capture cadence still apply.
 
 ### Status effects and head targets
 

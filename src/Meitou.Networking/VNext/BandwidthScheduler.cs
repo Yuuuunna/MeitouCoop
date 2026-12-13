@@ -16,7 +16,13 @@ public enum ScheduleOutcome
     CloseSlowPeer
 }
 
-public sealed record ScheduledSend(ulong Reservation, ulong Peer, ScheduledLane Lane, ulong Key, byte[] Payload);
+public sealed record ScheduledSend(ulong Reservation, ulong Peer, ScheduledLane Lane, ulong Key, byte[] Payload)
+{
+    /// <summary>
+    /// The exact roots behind an admitted motion payload for latency and zone diagnostics.
+    /// </summary>
+    internal MotionDatagram? Motion { get; init; }
+}
 /// <summary>
 /// Single-owner deterministic queue admission, state coalescing and native send reservation tracking.
 /// Does not artificially rate-limit or throttle application traffic.
@@ -71,7 +77,7 @@ public sealed class BandwidthScheduler
         public readonly int[] OutstandingByLane = new int[4];
     }
 
-    sealed record Work(ScheduledLane Lane, ulong Key, int MaximumBytes, Func<byte[]> Serialize, TimeSpan Created);
+    sealed record Work(ScheduledLane Lane, ulong Key, int MaximumBytes, Func<byte[]> Serialize, TimeSpan Created, MotionDatagram? Motion);
     public void RegisterPeer(ulong peer)
     {
         Advance();
@@ -112,7 +118,13 @@ public sealed class BandwidthScheduler
     /// Descriptor counts and declared payload bytes are bounded independently. Callers must bound
     /// serializer capture storage; arbitrary delegate captures are not covered by these limits.
     /// </summary>
-    public ScheduleOutcome Enqueue(ulong peer, ScheduledLane lane, ulong key, int maximumApplicationBytes, Func<byte[]> serialize)
+    public ScheduleOutcome Enqueue(ulong peer, ScheduledLane lane, ulong key, int maximumApplicationBytes, Func<byte[]> serialize) =>
+        Enqueue(peer, lane, key, maximumApplicationBytes, serialize, null);
+
+    /// <summary>
+    /// Retains the packet alongside its encoded bytes so send observers never decode against a moving baseline.
+    /// </summary>
+    internal ScheduleOutcome Enqueue(ulong peer, ScheduledLane lane, ulong key, int maximumApplicationBytes, Func<byte[]> serialize, MotionDatagram? motion)
     {
         Advance();
         ArgumentNullException.ThrowIfNull(serialize);
@@ -138,7 +150,7 @@ public sealed class BandwidthScheduler
             state.ClearMotion();
             return ScheduleOutcome.ReduceSubscription;
         }
-        var node = queue.AddLast(new Work(lane, key, maximumApplicationBytes, serialize, _last));
+        var node = queue.AddLast(new Work(lane, key, maximumApplicationBytes, serialize, _last, motion));
         state.Bytes[index] += maximumApplicationBytes;
         if (lane == ScheduledLane.State) state.State.Add(key, node);
         return replaced ? ScheduleOutcome.Coalesced : ScheduleOutcome.Queued;
@@ -173,7 +185,7 @@ public sealed class BandwidthScheduler
             byte[] payload = work.Serialize() ?? throw new InvalidDataException("Serializer returned null.");
             if (payload.Length > work.MaximumBytes)
                 throw new InvalidDataException("Serializer exceeded admitted size.");
-            send = new(_nextReservation++, id, work.Lane, work.Key, payload);
+            send = new(_nextReservation++, id, work.Lane, work.Key, payload) { Motion = work.Motion };
             _reservations.Add(send.Reservation, send);
             peer.Outstanding++;
             peer.OutstandingByLane[(int)work.Lane]++;

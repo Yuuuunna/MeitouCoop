@@ -25,21 +25,21 @@
 
 ## 带宽
 
-500 KiB/s/玩家仍为平均优化目标；无新增硬限速、全局降频、有损量化或事件丢弃。
+每玩家稳态双向合计的 [120 秒平均带宽目标](networking-next.md#acceptance-gates-requirements-not-measured-achievements)为 **100 KB/s**（100,000 B/s，约 97.66 KiB/s）。超标如实记录，禁止为达标而硬限速、截断数据、全局降频、有损量化、丢弃事件或延迟操作。
 
 **Verified**（2026-12-10 UTC+8，生产 `GameStatePublisher`／`GameStateReplica`／`CommandProtocol` 实测）：
 
 - **`MapPatches`（字段 `1079`，含 `Paint` + `Biome` + `Area` 三层地表补丁）**：
   - 典型三层复合补丁（4 通道道路混合贴图 `32x16x4` + 局部 `Owns` 掩码、生态域补丁 `32x16`、区域着色补丁 `64x64x3`，原始像素负载 **`14,848 B` / `14.50 KiB`**）：经 2D ClampedGrad 平面预测与 Brotli 压缩后，单次增量线上负载仅 **`464 B`（`0.45 KiB`，体积缩减 `96.9%`，压缩比约 `32.0x`）**。
   - 稳态无补丁变化时：`GameStatePublisher` 基于 `MapPatch.Hash` O(1) 比对跳过重编码，稳态带宽为 **`0 B/s`**。
-  - 极端高频涂刷保护：针对同一补丁键连续 30 Hz 写入的不可压缩随机噪声 `128x128` 4 通道画笔（原始输入高达 `1,920 KiB/s`），`MapPatchPublication` 启用 500 ms（2 Hz）单调窗口合并并在静默后补发最终帧，实测最坏情况平均带宽为 **`192.41 KiB/s`**，稳定控制在 **500 KiB/s/玩家** 预算的 `38.5%` 以内，且最终状态逐位一致。
+  - 极端高频涂刷保护：针对同一补丁键连续 30 Hz 写入的不可压缩随机噪声 `128x128` 4 通道画笔（原始输入高达 `1,920 KiB/s`），`MapPatchPublication` 启用 500 ms（2 Hz）单调窗口合并并在静默后补发最终帧，该压力场景的补丁负载为 **`192.41 KiB/s`**，最终状态逐位一致。
 - **`ContainerSections`（字段 `1080`）与新增权威指令**：
   - 携带多模组 `ItemTags` 的模组自定义容器分区单次打开增量仅 **`585 B`**，稳态无变化时 **`0 B/s`**（多模组标签经 `1069` 内容寻址字典去重）。
   - 事件驱动权威指令单包负载：`MoveBuilding`（`104`）= **`359 B`**，`MoveCraft`（`89`）= **`238 B`**，`ShowContainers`（`186`）= **`178 B`**，仅在玩家交互瞬间发送一次，稳态 **`0 B/s`**。
 - **`TerrainPatches`（字段 `1078`）与移动载具甲板（既有基线保持）**：
   - `257x257` + `65x65` 地形高度补丁单次增量 **`959 B`**（原始 `137.25 KiB`），30 Hz 随机噪声极端雕刻合并后 **`100.19 KiB/s`**，稳态 **`0 B/s`**；10 Hz 移动载具甲板场景 **`8.52 KiB/s`**。
 
-既有合成交互诊断与预算边界说明见[交互增量测量](networking.md#crafting-and-interaction-increment)。
+随机涂刷和雕刻两项的补丁负载均已超过单玩家目标。上述数据只计相关组件，完整验收需测量实机双向流量。合成交互诊断见[交互增量测量](networking.md#crafting-and-interaction-increment)。
 
 ## Coop 保留修复
 

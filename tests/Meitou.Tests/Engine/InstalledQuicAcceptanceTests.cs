@@ -307,10 +307,11 @@ public sealed class InstalledQuicAcceptanceTests
                 await File.WriteAllTextAsync(Path.Combine(output, "report.json"), JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true }), token);
                 Assert.Equal(0, sink.Drops);
                 Assert.Equal(initialTraceFailures, LatencyTrace.FailedEmissions);
-                foreach (var rateProfile in windows.GroupBy(w => (w.Clients, w.Peer)))
+                foreach (var mean in summary.ConservativeMeanKbitPerSecond)
                 {
-                    double rate = rateProfile.Sum(w => (double)w.ConservativeIpv4Bytes) * 8 / rateProfile.Sum(w => w.EndSeconds - w.StartSeconds) / 1000;
-                    Assert.True(rate <= 500, $"Conservative loopback IPv4 upper bound is {rate:F1} kbit/s for {rateProfile.Key.Clients} clients, peer {rateProfile.Key.Peer}.");
+                    double rate = mean.KbitPerSecond / 8;
+                    Assert.True(rate <= NativeFixture.TargetKilobytesPerSecond,
+                        $"Conservative loopback IPv4 mean {rate:F2} KB/s exceeds {NativeFixture.TargetKilobytesPerSecond} KB/s for {mean.Clients} clients, peer {mean.Peer}.");
                 }
 
 

@@ -20,8 +20,7 @@ internal static class TerrainPatchCodec
     internal const int LargePatchBytes = 16 * 1024;
 
     /// <summary>
-    /// Minimum interval between oversized dynamic updates to the same terrain patch key (2 Hz), keeping steady-state per-player
-    /// bandwidth well within the 500 KiB/s target while always delivering the final patch state.
+    /// Minimum interval between oversized dynamic updates to the same terrain patch key (2 Hz). The latest state remains pending until due.
     /// </summary>
     internal static readonly TimeSpan LargePatchInterval = TimeSpan.FromMilliseconds(500);
 

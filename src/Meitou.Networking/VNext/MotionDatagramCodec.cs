@@ -201,7 +201,7 @@ public static class MotionDatagramCodec
     }
 
     static ulong ReadU64(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadUInt64LittleEndian(bytes);
-    static MotionRecord ReadRecord(ReadOnlySpan<byte> bytes) => new(ReadU64(bytes), BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]), BinaryPrimitives.ReadUInt32LittleEndian(bytes[12..]), new(BinaryPrimitives.ReadSingleLittleEndian(bytes[16..]), BinaryPrimitives.ReadSingleLittleEndian(bytes[20..]), BinaryPrimitives.ReadSingleLittleEndian(bytes[24..])), new(BinaryPrimitives.ReadSingleLittleEndian(bytes[28..]), BinaryPrimitives.ReadSingleLittleEndian(bytes[32..]), BinaryPrimitives.ReadSingleLittleEndian(bytes[36..])), BinaryPrimitives.ReadSingleLittleEndian(bytes[40..]), (MotionFlags)BinaryPrimitives.ReadUInt16LittleEndian(bytes[44..]), BinaryPrimitives.ReadSingleLittleEndian(bytes[46..]));
+    internal static MotionRecord ReadRecord(ReadOnlySpan<byte> bytes) => new(ReadU64(bytes), BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]), BinaryPrimitives.ReadUInt32LittleEndian(bytes[12..]), new(BinaryPrimitives.ReadSingleLittleEndian(bytes[16..]), BinaryPrimitives.ReadSingleLittleEndian(bytes[20..]), BinaryPrimitives.ReadSingleLittleEndian(bytes[24..])), new(BinaryPrimitives.ReadSingleLittleEndian(bytes[28..]), BinaryPrimitives.ReadSingleLittleEndian(bytes[32..]), BinaryPrimitives.ReadSingleLittleEndian(bytes[36..])), BinaryPrimitives.ReadSingleLittleEndian(bytes[40..]), (MotionFlags)BinaryPrimitives.ReadUInt16LittleEndian(bytes[44..]), BinaryPrimitives.ReadSingleLittleEndian(bytes[46..]));
     static void WriteHeader(Span<byte> bytes, MotionHeader header)
     {
         "MTN2"u8.CopyTo(bytes);

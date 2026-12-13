@@ -8,6 +8,11 @@ namespace Meitou.Tests.Engine;
 
 internal static class NativeFixture
 {
+    /// <summary>
+    /// Per-player mean upload plus download in decimal KB/s, evaluated after capture.
+    /// </summary>
+    internal const int TargetKilobytesPerSecond = 100;
+
     public static void Require()
     {
         Assert.SkipWhen(!OperatingSystem.IsWindows() || !Environment.Is64BitProcess,

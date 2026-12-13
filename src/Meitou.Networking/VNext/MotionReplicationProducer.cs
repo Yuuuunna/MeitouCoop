@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.Numerics;
+
 namespace Meitou.Networking.VNext;
 
 /// <summary>
@@ -128,6 +131,10 @@ public sealed class MotionReplicationProducer
     /// Whether this epoch was initialized from its reliable baseline.
     /// </summary>
     bool _baselineSeeded;
+    /// <summary>
+    /// Immutable packet references retained separately from unsent state and reliable checkpoints.
+    /// </summary>
+    readonly MotionHistory _sent = new();
 
     /// <summary>
     /// Reserves MaximumBatches consecutive state keys beginning at schedulerKey; other producers must use a disjoint key range.
@@ -173,6 +180,10 @@ public sealed class MotionReplicationProducer
         /// The last admitted payload used to distinguish movement from idle refreshes.
         /// </summary>
         public MotionRecord? LastSentRecord;
+        /// <summary>
+        /// Latest explicitly acknowledged packet for this incarnation, independent of scheduler admission.
+        /// </summary>
+        public MotionDeltaCodec.Basis Basis;
     }
 
     /// <summary>
@@ -230,6 +241,7 @@ public sealed class MotionReplicationProducer
         _sequence = 1;
         _latestCaptureTick = 0;
         _baselineSeeded = false;
+        _sent.Clear();
         _entries.Clear();
         _checkpoints.Clear();
         _retired.Clear();
@@ -366,8 +378,14 @@ public sealed class MotionReplicationProducer
     /// <summary>
     /// Tick identifies the coherent capture boundary of all preceding Capture calls. Capture cancels unsent batches.
     /// </summary>
-    public MotionPumpOutcome Pump(ulong serverTick, ulong authorityPublication = 0)
+    public MotionPumpOutcome Pump(ulong serverTick, ulong authorityPublication = 0) => Pump(serverTick, authorityPublication, 1f / 30);
+
+    /// <summary>
+    /// Sends with the exact step used to derive this capture's velocity.
+    /// </summary>
+    public MotionPumpOutcome Pump(ulong serverTick, ulong authorityPublication, float step)
     {
+        if (!float.IsFinite(step) || step <= 0) throw new ArgumentOutOfRangeException(nameof(step));
         if (serverTick != _latestCaptureTick)
             throw new InvalidOperationException("Packet tick must match the latest capture boundary.");
 
@@ -384,7 +402,7 @@ public sealed class MotionReplicationProducer
         for (int offset = 0; offset < due.Length;)
         {
             ulong key = _schedulerKey + (ulong)batch++;
-            int count = QueueBatch(key, due, offset, serverTick, authorityPublication);
+            int count = QueueBatch(key, due, offset, serverTick, authorityPublication, step);
             if (count == 0) return MotionPumpOutcome.ReducedCadence;
             offset += count;
         }
@@ -395,27 +413,85 @@ public sealed class MotionReplicationProducer
     }
 
     /// <summary>
+    /// Selective feedback on the authenticated control lane. Acknowledging a hole, another epoch or a withdrawn generation cannot advance a basis.
+    /// </summary>
+    public void AcknowledgeMotion(WireFrame frame)
+    {
+        if (frame.Kind != WireMessage.MotionAck || frame.Payload.Length != 16) throw new InvalidDataException("Invalid motion acknowledgement.");
+        if (frame.SessionEpoch != _session || frame.ViewEpoch != _view) return;
+
+        ulong highest = BinaryPrimitives.ReadUInt64LittleEndian(frame.Payload.Span);
+        ulong mask = BinaryPrimitives.ReadUInt64LittleEndian(frame.Payload.Span[8..]);
+        if (highest == 0 || highest >= _sequence || (mask & 1) == 0) throw new InvalidDataException("Invalid motion acknowledgement sequence.");
+        if (highest < 64 && (mask >> (int)highest) != 0) throw new InvalidDataException("Invalid motion acknowledgement mask.");
+
+        for (; mask != 0; mask &= mask - 1)
+        {
+            ulong sequence = highest - (ulong)BitOperations.TrailingZeroCount(mask);
+            if (_sent.Find(sequence) is { } packet) Confirm(packet);
+        }
+    }
+
+    /// <summary>
+    /// A delayed receipt can only advance an entry within the generation actually sent.
+    /// </summary>
+    void Confirm(MotionDatagram packet)
+    {
+        ulong sequence = packet.Header.PacketSequence;
+        for (byte slot = 0; slot < packet.Records.Count; slot++)
+        {
+            var root = packet.Records[slot];
+            if (!_entries.TryGetValue(root.EntityId, out var entry)) continue;
+            if (root.InterestGeneration != entry.Record.InterestGeneration || sequence <= entry.Basis.Sequence) continue;
+            entry.Basis = new(sequence, slot);
+        }
+    }
+
+    /// <summary>
+    /// Tiny deltas bypass the whole-packet compressor. Compare larger candidates with the existing absolute representation.
+    /// </summary>
+    byte[]? EncodeBatch(MotionDatagram packet, Entry[] entries, float step)
+    {
+        Span<MotionDeltaCodec.Basis> bases = stackalloc MotionDeltaCodec.Basis[entries.Length];
+        bool haveBasis = false;
+        for (int i = 0; i < entries.Length; i++)
+        {
+            var entry = entries[i];
+            // The idle heartbeat remains independently decodable even if the last moving update was lost.
+            bases[i] = entry.LastSentRecord?.Revision == entry.Record.Revision ? default : entry.Basis;
+            haveBasis |= bases[i].Sequence != 0;
+        }
+
+        if (!haveBasis) return MotionDatagramCodec.EncodePacked(packet);
+        var delta = MotionDeltaCodec.Encode(packet, bases, _sent, step);
+        if (delta is null) return MotionDatagramCodec.EncodePacked(packet);
+        if (delta.Length <= 52 + entries.Length * 12) return delta;
+        var absolute = MotionDatagramCodec.EncodePacked(packet);
+        return absolute is null || delta.Length < absolute.Length ? delta : absolute;
+    }
+
+    /// <summary>
     /// Tries 32 records from this capture boundary, then the canonical capacity if their compressed bytes exceed the MTU. Queues the immutable
     /// result with its actual wire charge; native queue capacity governs admission. Returns the queued count, or zero on pressure.
     /// </summary>
-    int QueueBatch(ulong key, Entry[] due, int offset, ulong serverTick, ulong authorityPublication)
+    int QueueBatch(ulong key, Entry[] due, int offset, ulong serverTick, ulong authorityPublication, float step)
     {
         if (_sequence >= long.MaxValue) throw new InvalidOperationException("Motion sequence exhausted; start a new session.");
 
         var selected = due.AsSpan(offset, Math.Min(MotionPayloadCompression.MaximumRecords, due.Length - offset)).ToArray();
         var header = new MotionHeader(_session, _view, _sequence, serverTick, authorityPublication);
         var packet = new MotionDatagram(header, selected.Select(e => e.Record).ToArray());
-        byte[]? bytes = MotionDatagramCodec.EncodePacked(packet);
+        byte[]? bytes = EncodeBatch(packet, selected, step);
         if (bytes is null)
         {
             selected = selected.AsSpan(0, Math.Min(Capacity, selected.Length)).ToArray();
             packet = new(packet.Header, selected.Select(e => e.Record).ToArray());
-            bytes = MotionDatagramCodec.EncodePacked(packet) ?? throw new InvalidDataException("Canonical motion batch does not fit its MTU.");
+            bytes = EncodeBatch(packet, selected, step) ?? throw new InvalidDataException("Canonical motion batch does not fit its MTU.");
         }
 
         _sequence++;
         byte[] payload = bytes;
-        var outcome = _scheduler.Enqueue(_peer, ScheduledLane.State, key, payload.Length, () => SerializeBatch(key, packet, selected, payload));
+        var outcome = _scheduler.Enqueue(_peer, ScheduledLane.State, key, payload.Length, () => SerializeBatch(key, packet, selected, payload), packet);
         if (outcome is not (ScheduleOutcome.Queued or ScheduleOutcome.Coalesced)) return 0;
 
         _pendingBatches.Add(key);
@@ -447,6 +523,7 @@ public sealed class MotionReplicationProducer
                 throw new InvalidOperationException("Canceled motion capture closure invoked.");
         }
 
+        _sent.Store(packet);
         _pendingBatches.Remove(key);
         var now = _now();
         foreach (var entry in selected)

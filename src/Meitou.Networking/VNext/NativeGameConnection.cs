@@ -42,6 +42,21 @@ public sealed class NativeGameConnection : IAsyncDisposable
     }
 
     public Action<ReadOnlyMemory<byte>, bool>? StateSendObserved { get; set; }
+
+    /// <summary>
+    /// Expanded records, actual payload length and ownership release status for motion diagnostics.
+    /// </summary>
+    public Action<MotionDatagram, int, bool>? MotionSendObserved { get; set; }
+
+    /// <summary>
+    /// Both callbacks refer to the same admitted payload, even if the peer has already changed views.
+    /// </summary>
+    void ObserveState(ScheduledSend send, bool released)
+    {
+        Observe(() => StateSendObserved?.Invoke(send.Payload, released));
+        if (send.Motion is { } packet) Observe(() => MotionSendObserved?.Invoke(packet, send.Payload.Length, released));
+    }
+
     public string Transport => _endpoint is TcpGameEndpoint ? "TCP" : "QUIC";
     public Task Connected => _connected.Task;
 
@@ -357,7 +372,7 @@ public sealed class NativeGameConnection : IAsyncDisposable
             {
                 _scheduler.CompleteSend(send);
                 if (send.Lane == ScheduledLane.State)
-                    Observe(() => StateSendObserved?.Invoke(send.Payload, true));
+                    ObserveState(send, true);
                 else if (_sendObservers.Remove(send.Key, out var observed))
                     Observe(observed.Released);
                 if (send.Lane != ScheduledLane.State)
@@ -396,7 +411,7 @@ public sealed class NativeGameConnection : IAsyncDisposable
                 _submitted.Add(send.Reservation, send);
                 _waiting.RemoveAt(index);
                 if (send.Lane == ScheduledLane.State)
-                    Observe(() => StateSendObserved?.Invoke(send.Payload, false));
+                    ObserveState(send, false);
                 else if (_sendObservers.TryGetValue(send.Key, out var observed))
                     Observe(observed.Submitted);
             }

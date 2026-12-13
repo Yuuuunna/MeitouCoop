@@ -165,12 +165,11 @@ public sealed class SecureServerPeer
                 var diagnosticScope = new DiagnosticScope(session.Connection.World, session.Connection.Player.Value, session.Connection.Generation);
                 var bandwidth = new ServerBandwidthDiagnostics(DiagnosticSession.Current, diagnosticScope, BandwidthDiagnosticThresholdKiBPerSecond);
                 long diagnosticTick = 0;
-                transport.StateSendObserved = (payload, released) =>
+                transport.MotionSendObserved = (packet, bytes, released) =>
                 {
                     if (LatencyTrace.Sink is not { Enabled: true } && (released || !bandwidth.Enabled)) return;
 
-                    var packet = MotionDatagramCodec.Decode(payload.Span);
-                    if (!released) bandwidth.Motion(packet, payload.Length, checkpoint: false);
+                    if (!released) bandwidth.Motion(packet, bytes, checkpoint: false);
                     TraceMotionPacket(packet, released ? LatencyStage.MotionWriteComplete : LatencyStage.MotionWriteStarted);
                 };
                 var replicationGate = new SemaphoreSlim(1);
@@ -497,6 +496,15 @@ public sealed class SecureServerPeer
                             }
                             if (input.Lane != QuicLane.Control) throw new InvalidDataException("Unexpected client upload lane.");
                             var frame = transport.DecodeControl(input.Payload.Span);
+                            if (frame.Kind == WireMessage.MotionAck)
+                            {
+                                transport.WithScheduler(_ =>
+                                {
+                                    motion?.AcknowledgeMotion(frame);
+                                    return true;
+                                });
+                                continue;
+                            }
                             if (frame.Kind == WireMessage.DiagnosticOffer)
                             {
                                 SpendInputBudget(frame.Payload.Length + 12);
@@ -981,7 +989,7 @@ public sealed class SecureServerPeer
                                                 if (motion.Capture(sessionEpoch, viewEpoch, checked((ulong)capturedView.Snapshot.Tick), item.Record, item.Relevance, capturedView.Publication)is MotionCaptureOutcome.CheckpointBackpressure or MotionCaptureOutcome.ReduceSubscription)
                                                     throw new IOException("Motion subscription capacity exceeded.");
                                             if (publication.Motion.Count != 0)
-                                                motion.Pump(checked((ulong)capturedView.Snapshot.Tick), capturedView.Publication);
+                                                motion.Pump(checked((ulong)capturedView.Snapshot.Tick), capturedView.Publication, capturedView.SimulationStepSeconds);
                                             return true;
                                         });
                                     }

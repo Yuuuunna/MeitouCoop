@@ -241,7 +241,7 @@ public sealed class UpstreamInteractionNetworkTests(ITestOutputHelper output)
         });
         long shackleDeltaBytes = shackleDelta.ComponentBytes[(ushort)2112];
 
-        // Combined 1 Hz OwnedTowns delta + 10 Hz ShackleLevel delta must stay tiny vs 500 KiB/s/player budget.
+        // Combined 1 Hz OwnedTowns delta + 10 Hz ShackleLevel delta.
         double addedKiBPerSec = (townDeltaBytes + shackleDeltaBytes * 10.0) / 1024.0;
         output.WriteLine($"[BANDWIDTH] OwnedTowns(16) baseline={townBaselineBytes}B, 1-town delta={townDeltaBytes}B | ShackleLevel delta={shackleDeltaBytes}B | combined(1Hz town + 10Hz shackle)={addedKiBPerSec:F4} KiB/s");
         Assert.True(addedKiBPerSec < 5.0, $"Unexpectedly high sync increment: {addedKiBPerSec:F4} KiB/s");
@@ -328,7 +328,7 @@ public sealed class UpstreamInteractionNetworkTests(ITestOutputHelper output)
         });
         long modOpenDeltaBytes = modOpenDelta.ComponentBytes[(ushort)2113];
 
-        // Combined 1 Hz CameraCut + 10 Hz ModOpensInventory churn stays negligible vs 500 KiB/s/player target.
+        // Combined 1 Hz CameraCut + 10 Hz ModOpensInventory churn.
         double addedKiBPerSec = (cutDeltaBytes + modOpenDeltaBytes * 10.0) / 1024.0;
         output.WriteLine($"[BANDWIDTH] CameraCut delta={cutDeltaBytes}B | ModOpensInventory delta={modOpenDeltaBytes}B | combined(1Hz cut + 10Hz modOpen)={addedKiBPerSec:F4} KiB/s");
         Assert.True(addedKiBPerSec < 5.0, $"Unexpectedly high sync increment: {addedKiBPerSec:F4} KiB/s");

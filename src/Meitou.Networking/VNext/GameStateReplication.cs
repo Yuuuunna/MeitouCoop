@@ -721,7 +721,8 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
         _motion.TryGetValue(entity, out var beforeMotion);
         Vector3 velocity = !spawn && beforeMotion.Tick == view.Snapshot.Tick && beforeMotion.Record.Position == c.Position ? beforeMotion.Record.Velocity : Vector3.Zero;
         if (!spawn && beforeMotion.Tick < view.Snapshot.Tick)
-            velocity = (c.Position - beforeMotion.Record.Position) / ((view.Snapshot.Tick - beforeMotion.Tick) * view.SimulationStepSeconds);
+            velocity = MotionDeltaCodec.Velocity(c.Position, beforeMotion.Record.Position,
+                checked((ulong)(view.Snapshot.Tick - beforeMotion.Tick)), view.SimulationStepSeconds);
         MotionFlags flags = velocity.LengthSquared() > .000001f ? MotionFlags.Moving : MotionFlags.None;
         if (!c.CarriedBy.IsNone)
             flags |= MotionFlags.Carried;

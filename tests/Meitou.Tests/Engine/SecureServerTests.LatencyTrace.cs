@@ -167,12 +167,17 @@ public partial class SecureServerTests
             }
             var drawn = remote.CurrentSnapshot.Characters.Single(c => c.Id == actor.Role).Position;
             remote.TraceRendererRootSubmission(actor.Role, drawn, 2);
-            await PumpPlayer(remote, () => remote.PendingCommands == 0, token);
-            var report = Assert.Single(LatencyTraceAnalyzer.Analyze(sink.Records));
+            var pose = Assert.Single(sink.Records, r => r.Event.Stage == LatencyStage.RendererRootSubmitted);
+            // The client can render before QUIC returns send ownership to the server. Wait for this exact source, not command completion.
+            var completion = pose.Event.Value == 0 ? LatencyStage.PublicationWriteComplete : LatencyStage.MotionWriteComplete;
+            bool Written(LatencyTraceRecord r) => r.Event.Stage == completion && r.Event.Publication == pose.Event.Publication
+                && (pose.Event.Value == 0 || r.Event.Entity == pose.Event.Entity && r.Event.Value == pose.Event.Value);
+            await PumpPlayer(remote, () => remote.PendingCommands == 0 && sink.Records.Any(Written), token);
+            var records = sink.Records;
+            var report = Assert.Single(LatencyTraceAnalyzer.Analyze(records));
             Assert.Equal("Moved", report.Classification);
             Assert.True(report.Joined, string.Join(", ", report.Missing));
             Assert.NotNull(report.IntentToPoseMs); Assert.NotNull(report.AcceptanceToMotionMs);
-            var records = sink.Records;
             Assert.Contains(records, r => r.Event.Stage == LatencyStage.PathStarted);
             Assert.Contains(records, r => r.Event.Stage == LatencyStage.PathFinished);
             Assert.Contains(records, r => r.Event.Stage == LatencyStage.PathApplied);
@@ -180,7 +185,6 @@ public partial class SecureServerTests
             var queued = Assert.Single(records, r => r.Event.Stage == LatencyStage.PathQueued && r.Event.PathService == bound.Event.PathService && r.Event.Path == bound.Event.Path);
             var started = Assert.Single(records, r => r.Event.Stage == LatencyStage.PathStarted && r.Event.PathService == bound.Event.PathService && r.Event.Path == bound.Event.Path);
             Assert.True(queued.Event.Timestamp <= started.Event.Timestamp);
-            var pose = Assert.Single(records, r => r.Event.Stage == LatencyStage.RendererRootSubmitted);
             var sourceApplied = Assert.Single(records, r => r.Event.Stage == LatencyStage.PublicationApplied && r.Event.Publication == pose.Event.Publication && r.Event.Entity == pose.Event.Entity && r.Event.Value == pose.Event.Value);
             var newerReceived = sourceApplied with { Event = sourceApplied.Event with
             {
