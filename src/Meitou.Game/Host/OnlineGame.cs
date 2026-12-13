@@ -1,8 +1,10 @@
 using Meitou.Data.Gameplay;
+using Meitou.Data.Gameplay.Construction;
 using Meitou.Data.World;
 using Meitou.Game.Rendering.Display;
 using Meitou.Networking;
 using Meitou.Simulation;
+using Meitou.Simulation.Navigation;
 using Meitou.Simulation.Population;
 
 namespace Meitou.Game.Host;
@@ -10,8 +12,28 @@ namespace Meitou.Game.Host;
 /// <summary>
 /// Online admission and presentation lifecycle; remote play never creates a local world.
 /// </summary>
-sealed class OnlineGame(GameHost host)
+sealed class OnlineGame(GameHost host) : IDisposable
 {
+    /// <summary>
+    /// The level placements used for picking, including scenes loaded without the object renderer.
+    /// </summary>
+    WorldLevelData _levels = null!;
+
+    /// <summary>
+    /// Client-owned mesh and placement data, never a local production system.
+    /// </summary>
+    FoliageResourceNodes? _rocks;
+
+    /// <summary>
+    /// Level town ownership last applied to the scene.
+    /// </summary>
+    IReadOnlyList<FoliageTownOwnership>? _ownedTowns;
+
+    /// <summary>
+    /// The same outposts drive visible foliage and pickable resource meshes.
+    /// </summary>
+    IReadOnlyList<FoliageTown>? _outposts;
+
     /// <summary>
     /// A connection-loss notice was already shown.
     /// </summary>
@@ -39,12 +61,7 @@ sealed class OnlineGame(GameHost host)
     {
         host.BootHost.CreateRenderer(display, interactive);
         var db = host.Scene.Database ?? throw new InvalidDataException("Online presentation requires compatible game content.");
-        var levels = host.Scene.Objects?.Levels ?? WorldLevelData.Load(host.Install, includeInteriors: true);
-        // Static tooltip/editor/map content only. No World, navigation owner or simulation systems exist on this client.
-        var layouts = host.Scene.Objects?.Layouts ?? new BuildingLayouts(db, levels.Interiors);
-        levels.ConfigurePreparedLayouts(layouts);
-        var buildings = TownBuildings.Build(db, levels, layouts, (x, z) => host.Gpu.Terrain.HeightAt((float)x, (float)z));
-        host.PopData = PopulationData.Create(db, levels.Towns(), new GeneratedAppearances(db, host.Install.Root), buildings: buildings);
+        host.PopData = LoadPresentationData(new WorldBootOptions(host.Install, db, host.Gpu.Terrain.HeightAt, host.Assets));
         host.AnimationLibrary = AnimationLibrary.FromDatabase(db);
         var constants = GameConstants.FromDatabase(db);
         var clock = GameBoot.GameClockFor(constants, host.WorldOptions.Hour, host.WorldOptions.Day ?? 0);
@@ -53,24 +70,56 @@ sealed class OnlineGame(GameHost host)
         host.Modding.StartDeferredWarmup();
         host.Session.Advance(0);
         if (!host.Session.HasWorldView) throw new IOException("The server withdrew the world while scene content loaded. Reconnect to prepare entry again.");
+        UpdateFoliageOwnership(host.Session.CurrentSnapshot);
         host.BootHost.BootPlayer(display.Context, interactive);
     }
 
     /// <summary>
-    /// Copies faction ownership into the scene's foliage view without mutating authority.
+    /// Loads static tooltip, picking and build preview data without creating a World, navigation owner or simulation systems.
     /// </summary>
-    internal void UpdateFoliageOwnership()
+    PopulationData LoadPresentationData(WorldBootOptions options)
     {
-        if (host.Scene.Objects?.Levels is not { } levels) return;
-        if (host.Session.IsRemote)
-        {
-            levels.SetFoliageOwnership(host.Session.HasWorldView
-                ? host.Session.CurrentSnapshot.FoliageOwnedTowns.Select(t => (t.X, t.Z)) : []);
-            if (host.PopData?.ResourceNodes is Data.Gameplay.Construction.FoliageResourceNodes resources)
-                resources.SetPlayerTowns(host.Session.HasWorldView ? host.Session.CurrentSnapshot.FoliageOutposts : []);
-            return;
-        }
-        if (host.SimulationContent?.Levels is { } authority && !ReferenceEquals(levels, authority))
-            levels.SetFoliageOwnership(authority.FoliageOwnership);
+        var db = options.Database;
+        _levels = host.Scene.Objects?.Levels ?? WorldBoot.LoadLevels(options.Install, db);
+        var layouts = host.Scene.Objects?.Layouts ?? WorldBoot.LevelLayouts(db, _levels);
+        _levels.ConfigurePreparedLayouts(layouts);
+        var buildings = TownBuildings.Build(db, _levels, layouts, (x, z) => options.HeightAt((float)x, (float)z));
+        var data = PopulationData.Create(db, _levels.Towns(), new GeneratedAppearances(db, options.Install.Root),
+            biomes: WorldBoot.Biomes(options), buildings: buildings);
+        _rocks = WorldBoot.ResourceNodes(options, _levels);
+        data.ResourceNodes = _rocks;
+        return data;
     }
+
+    /// <summary>
+    /// Mirrors the server's placement inputs without a local navmesh. Unchanged snapshots keep the rendered and pickable zone caches.
+    /// </summary>
+    internal void UpdateFoliageOwnership(WorldSnapshot snapshot)
+    {
+        if (Changed(ref _ownedTowns, snapshot.FoliageOwnedTowns))
+            _levels.SetFoliageOwnership(snapshot.FoliageOwnedTowns.Select(t => (t.X, t.Z)));
+
+        var towns = snapshot.FoliageOutposts;
+        if (!Changed(ref _outposts, towns)) return;
+
+        _rocks!.SetPlayerTowns(towns);
+        host.ActiveFoliage?.SetPlayerTowns(new PlayerFoliageTowns(towns, host.PopData!.LevelFoliageRange));
+    }
+
+    /// <summary>
+    /// Check each replicated list once, even if a new publication repeats the same placements.
+    /// </summary>
+    static bool Changed<T>(ref IReadOnlyList<T>? previous, IReadOnlyList<T> current)
+    {
+        if (ReferenceEquals(previous, current)) return false;
+
+        var before = previous;
+        previous = current;
+        return before is null || !before.SequenceEqual(current);
+    }
+
+    /// <summary>
+    /// Releases the remote scene's resource world on disconnect or failed admission.
+    /// </summary>
+    public void Dispose() => _rocks?.Dispose();
 }

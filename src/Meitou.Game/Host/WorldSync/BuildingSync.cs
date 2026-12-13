@@ -140,44 +140,13 @@ sealed class BuildingSync(GameHost host)
         m.Efficiency is { Active: true } e ? e.Power * e.Health : 0;
 
     /// <summary>
-    /// The outposts the foliage placer was last given.
-    /// </summary>
-    IReadOnlyList<FoliageTown>? _foliageOutposts;
-
-    /// <summary>
-    /// Gives the navmesh the player's outposts as towns that keep <c>avoid towns</c> foliage away, then the foliage renderer the navmesh's list, so
-    /// the renderer is never handed a list the same frame replaces. Before the sites are diffed, so a building added in the same snapshot is built
-    /// with them.
+    /// Remote scenes use the server's placement inputs. Locally the runtime updates navigation at its serialized boundary, including ticks held
+    /// ahead of this rendered snapshot. Apply the towns before diffing sites added in the same snapshot.
     /// </summary>
     void UpdateFoliageTowns(WorldSnapshot snapshot)
     {
-        if (host.Nav is null) return;
-
-        if (!ReferenceEquals(snapshot.FoliageOutposts, _foliageOutposts))
-        {
-            _foliageOutposts = snapshot.FoliageOutposts;
-            // The local runtime updates navigation at its serialized boundary, including ticks held ahead of this rendered snapshot.
-            if (host.Session.IsRemote) host.Nav.SetPlayerTowns(snapshot.FoliageOutposts);
-        }
-        host.ActiveFoliage?.SetPlayerTowns(host.Nav.Runtime.FoliageTowns);
-    }
-
-    /// <summary>
-    /// Whether <paramref name="before"/> and <paramref name="now"/> give the same foliage towns: the same centres on the ground and the same
-    /// ownership by <paramref name="player"/>, in order.
-    /// </summary>
-    static bool SameFoliageTowns(IReadOnlyList<Simulation.Production.OutpostSnapshot> before,
-        IReadOnlyList<Simulation.Production.OutpostSnapshot> now, int player)
-    {
-        if (before.Count != now.Count) return false;
-
-        for (int k = 0; k < now.Count; k++)
-        {
-            var (a, b) = (before[k], now[k]);
-            if (a.Position.X != b.Position.X || a.Position.Z != b.Position.Z || (a.Owner == player) != (b.Owner == player)) return false;
-        }
-
-        return true;
+        if (host.Session.IsRemote) host.Online.UpdateFoliageOwnership(snapshot);
+        else if (host.Nav is { } nav) host.ActiveFoliage?.SetPlayerTowns(nav.Runtime.FoliageTowns);
     }
 
     /// <summary>
@@ -381,7 +350,6 @@ sealed class BuildingSync(GameHost host)
         _effectBuildings.Clear();
         _litBuildings.Clear();
         _levelOwners = null;
-        _foliageOutposts = null;
         host.GroundItemSync.ForgetGroundItems();
         host.TownChanges.ForgetRuins(keepNav);
         host.TownChanges.ForgetEmptiedHouses(keepNav);
@@ -495,16 +463,21 @@ sealed class BuildingSync(GameHost host)
         // ask for the same ghost each frame: the last answer is kept.
         var machines = new Dictionary<string, MachineData?>(StringComparer.Ordinal);
         (PopulationData Data, ResourceField Field)? field = null;
-        (string Record, Vector3 At, PlacementReadout? Readout)? lastReadout = null;
+        (string Record, Vector3 At, int Revision, PlacementReadout? Readout)? lastReadout = null;
         PlacementReadout? Readout(string record, Vector3 at)
         {
             if (host.PopData is not { } d) return null;
             if (field?.Data != d) (field, lastReadout) = ((d, new ResourceField(d.Db, d.Biomes, d.ResourceNodes)), null);
-            if (lastReadout is { } last && last.Record == record && last.At == at) return last.Readout;
             if (!machines.TryGetValue(record, out var machine))
                 machines[record] = machine = db.Find(record) is { Type: Data.Fcs.FcsRecordType.Building } r ? MachineData.From(db, r) : null;
+            if (machine is null) return null;
+
+            // A town or terrain edit can change nearby rocks even when the ghost has not moved.
+            int revision = d.ResourceNodes is FoliageResourceNodes rocks ? rocks.CurrentRevision() : 0;
+            if (lastReadout is { } last && (last.Record, last.At, last.Revision) == (record, at, revision)) return last.Readout;
+
             var readout = PlacementRules.Readout(machine, field.Value.Field, at);
-            lastReadout = (record, at, readout);
+            lastReadout = (record, at, revision, readout);
             return readout;
         }
         var nodeTypes = new Dictionary<string, int?>(StringComparer.Ordinal);

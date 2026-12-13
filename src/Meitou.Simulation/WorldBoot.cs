@@ -218,9 +218,9 @@ public sealed class WorldBoot
     }
 
     /// <summary>
-    /// The wild (homeless squads and nests) needs the world's area sectors.
+    /// The world's area sectors for the wild, resource yields and client placement previews.
     /// </summary>
-    static BiomeMap? Biomes(WorldBootOptions o)
+    internal static BiomeMap? Biomes(WorldBootOptions o)
     {
         try
         {
@@ -249,7 +249,7 @@ public sealed class WorldBoot
     /// <summary>
     /// The mineable rocks for ore mines, from the foliage placement (read through the renderer's layout cache when it has the zone).
     /// </summary>
-    static FoliageResourceNodes ResourceNodes(WorldBootOptions o, WorldLevelData levels)
+    internal static FoliageResourceNodes ResourceNodes(WorldBootOptions o, WorldLevelData levels)
     {
         var catalog = FoliageCatalog.Load(o.Database);
         FoliageLayoutCache? cache = null;
@@ -262,6 +262,7 @@ public sealed class WorldBoot
             Console.Error.WriteLine($"resource rocks without the layout cache: {e.Message}");
         }
 
-        return new FoliageResourceNodes(new FoliageWorld(o.Install, o.Database, levels, catalog, cache: cache) { Terrain = o.TerrainLayer ?? TerrainEditLayer.Shared }, o.Database, name => o.Assets.Find(name));
+        var world = new FoliageWorld(o.Install, o.Database, levels, catalog, cache: cache) { Terrain = o.TerrainLayer ?? TerrainEditLayer.Shared };
+        return new FoliageResourceNodes(world, o.Database, o.Assets.Find);
     }
 }

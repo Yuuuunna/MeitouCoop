@@ -45,7 +45,10 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
     bool _clockReady;
     long _receivedVersion = -1;
     CharacterId _pointed = CharacterId.None;
-    TerrainPatches _publishedTerrain = TerrainPatches.Empty;
+    /// <summary>
+    /// The last replicated map inputs applied to the renderer and resource placement.
+    /// </summary>
+    GroundMaps? _publishedMaps;
     public RemotePlayerSession(RemoteGameSession connection, Func<float, float, float> ground, InputBindings? bindings = null, GameClock? clock = null, double tickRate = FixedStepClock.DefaultTickRate)
     {
         this._connection = connection;
@@ -287,13 +290,8 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
             _sounds.Clear();
             _publicSpeech.Clear();
             ClearCombatVisuals();
-            if (!_publishedTerrain.IsEmpty)
-            {
-                _publishedTerrain = TerrainPatches.Empty;
-                TerrainEditLayer.Shared.Publish(TerrainPatches.Empty);
-        TerrainEditLayer.Shared.PublishMaps(GroundMaps.Empty);
-            }
             PreviousSnapshot = CurrentSnapshot = WorldSnapshot.Empty;
+            PublishGround();
         }
         else if (_receivedVersion != state.Version)
         {
@@ -402,11 +400,19 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
             CappedHeads = faction?.CappedHeads ?? 0,
             ActiveSquad = faction?.Squads.Any(s => s.Id == _view.Snapshot.ActiveSquad) == true ? _view.Snapshot.ActiveSquad : faction?.Squads.FirstOrDefault()?.Id ?? -1,
         };
-        if (!ReferenceEquals(_publishedTerrain, CurrentSnapshot.TerrainPatches))
-        {
-            _publishedTerrain = CurrentSnapshot.TerrainPatches;
-            TerrainEditLayer.Shared.Publish(_publishedTerrain);
-        }
+        PublishGround();
+    }
+
+    /// <summary>
+    /// Resource zones depend on biome and area edits as well as terrain height. Reset both on loss of the remote view.
+    /// </summary>
+    void PublishGround()
+    {
+        TerrainEditLayer.Shared.Publish(CurrentSnapshot.TerrainPatches);
+        if (ReferenceEquals(_publishedMaps, CurrentSnapshot.MapPatches)) return;
+
+        _publishedMaps = CurrentSnapshot.MapPatches;
+        TerrainEditLayer.Shared.PublishMaps(_publishedMaps);
     }
 
     /// <summary>
@@ -478,10 +484,8 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
             _sounds.Clear();
             _publicSpeech.Clear();
             ClearCombatVisuals();
-            _publishedTerrain = TerrainPatches.Empty;
-            TerrainEditLayer.Shared.Publish(TerrainPatches.Empty);
-        TerrainEditLayer.Shared.PublishMaps(GroundMaps.Empty);
             PreviousSnapshot = CurrentSnapshot = WorldSnapshot.Empty;
+            PublishGround();
         }
     }
 }

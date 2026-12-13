@@ -713,6 +713,7 @@ sealed partial class GameHost(
             if (Session is IAsyncDisposable asynchronous) asynchronous.DisposeAsync().AsTask().GetAwaiter().GetResult();
             else if (Session is IDisposable disposable) disposable.Dispose();
             ActionLogs.Dispose();
+            Online.Dispose();
             SimulationContent?.Dispose();
             if (SimulationContent is null)
             {
