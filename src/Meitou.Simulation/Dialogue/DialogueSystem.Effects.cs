@@ -98,6 +98,8 @@ public sealed partial class DialogueSystem
         var partner = speaker == c.Player ? c.Npc : c.Player;
         var notice = new DialogueLineEvent(world.Tick, speaker, partner, c.Npc, c.Event, line.StringId, text, isBubble, IsLarge(c.Event))
         {
+            Player = c.Player,
+            EffectOwner = effectOwner,
             ContractPackage = contract?.Package,
             ContractHours = contract?.Hours ?? 0,
             MoneyDelta = moneyDelta,

@@ -38,7 +38,17 @@ public readonly record struct DialogueLineEvent(
     bool IsLarge)
 {
     /// <summary>
-    /// The AI contract package started on the speaker's squad by this line, or null when none started.
+    /// The original conversation partner, including when a third character speaks.
+    /// </summary>
+    public required CharacterId Player { get; init; }
+
+    /// <summary>
+    /// The character whose effects were settled for this line.
+    /// </summary>
+    public required CharacterId EffectOwner { get; init; }
+
+    /// <summary>
+    /// The AI contract package started on the effect owner's squad by this line, or null when none started.
     /// </summary>
     public string? ContractPackage { get; init; }
 
@@ -48,17 +58,17 @@ public readonly record struct DialogueLineEvent(
     public float ContractHours { get; init; }
 
     /// <summary>
-    /// Net cats paid by <see cref="Target"/> on this line (positive when taken from target, negative when given to target).
+    /// Net cats paid by <see cref="Player"/> on this line (negative for a payout).
     /// </summary>
     public long MoneyDelta { get; init; }
 
     /// <summary>
-    /// Whether the NPC speaker joined a player squad on this line.
+    /// Whether the effect owner joined a player squad on this line.
     /// </summary>
     public bool JoinedPlayer { get; init; }
 
     /// <summary>
-    /// Whether this line triggered an attack, alarm, arrest or war effect against <see cref="Target"/>.
+    /// Whether this line triggered an attack, alarm, arrest or war effect against <see cref="Player"/>.
     /// </summary>
     public bool TurnedHostile { get; init; }
 }

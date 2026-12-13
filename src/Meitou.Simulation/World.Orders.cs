@@ -1,5 +1,7 @@
 using System.Numerics;
 using Meitou.Data.Gameplay.Ai;
+using Meitou.Simulation.Locks;
+using Meitou.Simulation.Production;
 using Meitou.Simulation.Movement;
 using Meitou.Simulation.Player;
 
@@ -161,6 +163,34 @@ public sealed partial class World
     public bool ValidOrder(int slot, OrderEntry entry) => !entry.ApplicabilityQuery && (entry.SourceCommand is { } source
         ? MayOrder(source, Characters.IdOf(slot)) && (source.Issuer is null || source.ControlGrants.All(Players.Validate))
         : entry.Trusted || !Players.RequiresExplicitControl || Characters.Cold(slot) is not { IsPlayer: true });
+
+    /// <summary>
+    /// Binds a delegated facility order to the current control grant and site version for native admission and ongoing checks.
+    /// </summary>
+    public bool BindFacilityOrder(CharacterId actor, CharacterControl grant, OrderEntry entry)
+    {
+        if (Players.ControlOf(actor) != grant || !Players.CanControl(grant.Player, actor) || entry.Site is not { } site) return false;
+
+        SimCommand? source = entry.Row switch
+        {
+            TaskType.UseBed when Fixtures.Find(site) is { } bed =>
+                new UseBedOrder([actor], site) { Tick = Tick, ExpectedFixtureRevision = Fixtures.RevisionOf(bed) },
+            TaskType.PutSomeoneInBed when Fixtures.Find(site) is { } bed =>
+                new PutInBedOrder([actor], site) { Tick = Tick, ExpectedFixtureRevision = Fixtures.RevisionOf(bed) },
+            TaskType.OperateMachinery or TaskType.OperateAutomaticMachinery or TaskType.OperateStorage =>
+                new OperateOrder([actor], site) { Tick = Tick, SiteRevision = SystemOf<ProductionSystem>()!.WorkSiteRevision(this, site) },
+            _ => null
+        };
+        if (source is null) return false;
+
+        int faction = source is OperateOrder ? Buildings.Find(site)?.Owner ?? grant.Faction : grant.Faction;
+        BindOrder(source with
+        {
+            Issuer = grant.Player, ControlGrants = [grant],
+            FactionGrantRevision = Players.Find(grant.Player)!.MembershipRevision(faction)
+        }, entry);
+        return true;
+    }
 
     public OrderEntry BindOrder(SimCommand command, OrderEntry entry)
     {

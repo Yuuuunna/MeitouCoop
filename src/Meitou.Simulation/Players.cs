@@ -228,11 +228,17 @@ public sealed partial class WorldPlayers
     /// </summary>
     internal IEnumerable<CharacterControl> PartyGrants(PlayerId player) => KnownRoles(player).Where(g => !_retiredRoles.ContainsKey(g.Entity));
 
+    /// <summary>
+    /// Whether the same grant still owns the role, including while unloaded. Acting also requires an active, controllable character.
+    /// </summary>
+    public bool OwnsRole(CharacterControl grant) =>
+        !_retiredRoles.ContainsKey(grant.Entity) && KnownControl(grant.Entity) == grant && Find(grant.Player)?.IsMember(grant.Faction) == true;
+
     public bool Validate(CharacterControl grant) =>
-        !_retiredRoles.ContainsKey(grant.Entity) && _controls.TryGetValue(grant.Entity, out var current) && current == grant &&
+        OwnsRole(grant) &&
         _world.Entities.TryResolve(grant.Entity, out var character) && LivingCharacter(character, out int faction) &&
         _world.Characters.Cold(character.Slot)?.Save is not { CarryPartner.IsNull: false } &&
-        faction == grant.Faction && Find(grant.Player)?.IsMember(faction) == true;
+        faction == grant.Faction;
 
     /// <summary>
     /// Initial spawn/load grant. Replacing an existing controller requires TryTransfer.

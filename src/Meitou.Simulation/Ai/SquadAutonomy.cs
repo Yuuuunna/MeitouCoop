@@ -146,8 +146,23 @@ public sealed class SquadAutonomy(PopulationData data)
     static bool MayAssignHome(World world, SetSquadHome command)
     {
         if (command.Issuer is not { } issuer || string.IsNullOrEmpty(command.Building)) return true;
-        int owner = ConstructionSystem.Root(world.Buildings, world.Buildings.Find(command.Building))?.Owner
-            ?? world.Fixtures.DoorOwner(command.Building);
+        return MayManageHome(world, issuer, command.Building);
+    }
+
+    /// <summary>
+    /// Checks the same squad and home rights for a mod-owned delegation before any part of it changes.
+    /// </summary>
+    public static bool MayDelegate(World world, PlayerId issuer, Squad squad, string? home) =>
+        squad.PlayerManaged && world.Players.Find(issuer)?.HasPermission(squad.Faction, FactionPermission.ManageSquads) == true
+        && (string.IsNullOrEmpty(home) || MayManageHome(world, issuer, home));
+
+    /// <summary>
+    /// Resolves ownership at the root of the current building.
+    /// </summary>
+    static bool MayManageHome(World world, PlayerId issuer, string building)
+    {
+        int owner = ConstructionSystem.Root(world.Buildings, world.Buildings.Find(building))?.Owner
+            ?? world.Fixtures.DoorOwner(building);
         return owner >= 0 && world.Players.Find(issuer)?.HasPermission(owner, FactionPermission.ManageAssets) == true;
     }
 
