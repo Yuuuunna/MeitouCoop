@@ -141,6 +141,8 @@ public sealed class HeadlessWorld : IDisposable
                     MaxSquadSize = gameplay.MaxSquadSize,
                     MaxSquads = gameplay.MaxSquads,
                 }, terrainLayer: terrain.Layer);
+            // Dedicated worlds never have a loading screen covering all connected players.
+            if (content.Navigation is { } navigation) navigation.Covered = false;
             var (enabled, disabled) = dataPhase.CodeMods();
             BuiltInMods.SkipCovered(enabled, disabled);
             var modOptions = new ModHostOptions(enabled, allowed, db, content.Population, () => runtime?.World,

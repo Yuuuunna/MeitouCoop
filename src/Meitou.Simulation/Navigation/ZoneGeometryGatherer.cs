@@ -178,7 +178,7 @@ internal sealed partial class ZoneGeometryGatherer : IDisposable
     /// Gathers the zone. <paramref name="buildingHash"/> is <see cref="BuildingHash"/> of the zone when the caller has it already (it is the cache
     /// key), so that it is not computed twice and the gather stands on the terrain patches the hash was taken with.
     /// </summary>
-    public ZoneGeometry Gather(ZoneCoordinate zone, float margin = DefaultMargin, uint? buildingHash = null)
+    public ZoneGeometry Gather(ZoneCoordinate zone, float margin = DefaultMargin, uint? buildingHash = null, int workers = 0)
     {
         if (buildingHash is null) TakeTerrain();
 
@@ -193,7 +193,7 @@ internal sealed partial class ZoneGeometryGatherer : IDisposable
         };
         var sw = Stopwatch.StartNew();
         // Foliage placement is the long pole: it runs on the pool while the terrain and buildings are gathered here.
-        var foliageTask = IncludeFoliage ? Task.Run(() => _foliage.Of(FoliageRing(zone), _ownershipSnapshot ?? _levels.FoliageOwnership)) : null;
+        var foliageTask = IncludeFoliage ? Task.Run(() => _foliage.Of(FoliageRing(zone), _ownershipSnapshot ?? _levels.FoliageOwnership, workers)) : null;
         AddTerrain(g);
         double terrain = sw.Elapsed.TotalMilliseconds;
         sw.Restart();

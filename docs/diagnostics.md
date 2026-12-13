@@ -22,6 +22,13 @@ Server root: `<DataDirectory>/diagnostics`. Disabling stops new recorder events,
 existing evidence/export and already-requested upload retries remain available. The one-second control poll remains active.
 Tracing sidecars discard unfinished correlations across switch generations; a separately enabled explicit latency trace still runs.
 
+## Server stalls
+
+**Observed** (`ServerWorldLoop`, `DiagnosticHealthSampler`): each one-second sample retains the maximum owner job batch and
+simulation pass separately. For a simulation pass over 33.33 ms, `SlowTick` identifies the peak pass, its largest phase, system,
+profile part and elapsed process GC pause time. These measures overlap. A service-only pass is labelled `synchronize`.
+Slow checkpoint logs split world, mod and remaining capture costs. Navigation logs identify slow builds by zone and worker budget.
+
 ## Server bandwidth diagnostics
 
 The server measures each authenticated player's combined sent and received bytes over consecutive 10-second intervals.

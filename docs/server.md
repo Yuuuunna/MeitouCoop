@@ -85,7 +85,9 @@ snapshot and reports failure; the last complete checkpoint remains authoritative
 `world/checkpoints` and deletes the oldest removable ones only while over the target. It always keeps the current checkpoint
 and the latest published checkpoint of each server-local calendar date, using manifest modification times. Legacy sealed
 bundles without a temporary pointer count as published. Abandoned staging directories may be removed; unrelated names are
-ignored. Pruning holds the save writer lock and never touches `world/current.json`. The target is soft: protected snapshots
+ignored. Expired bundles move to pending before deletion. Windows cleanup clears read-only bits on expired files only.
+A blocked deletion reports its checkpoint ID and error code and leaves other eligible bundles available for cleanup.
+Pruning holds the save writer lock and never touches `world/current.json`. The target is soft: protected snapshots
 and an incoming save can put usage above it. Keep independent backups outside `world/checkpoints`.
 
 Profiles contain endpoint, account/token, expected Hello, rules and explicit relative
@@ -173,8 +175,9 @@ simulation failure stops it and cancels peers. Cancellation prevents queued work
 mutations finish before returning. Network IO and arrival geometry preparation run outside the owner.
 Stop resolves pending callers; concurrent disposal awaits the same task. Caller owns final save/runtime disposal.
 
-**Observed** (source: `ServerWorldLoop`): owed ticks skip the next 10 ms timer wait while retaining the one-tick-per-pass budget,
-so the timer does not cap 5x simulation at 100 ticks per real second.
+**Observed** (`ServerWorldLoop`): each pass can step once. Step credit accrues at 105% of selected speed and caps at two ticks
+(three at 5x). An owed tick with credit skips the timer wait. Without credit, commands and acknowledgements still run,
+and all outstanding game time stays in the runtime. Headless navigation uses the uncovered play budget for mesh and foliage builds.
 
 **Observed** (installed-content CPU profiling and weather-only comparison): global weather ground queries
 thrash a 256-tile terrain cache, repeatedly reading full TIFF rows. `TerrainSource` defaults to 4096 tiles
@@ -191,12 +194,10 @@ independently projects each recipient. Queued work wakes the owner immediately. 
 boundary is not repeated by the loop. `SecureServerPeer` captures/detaches on the owner and runs transport
 work off-loop; publication checks recipient grants before sending. One bounded encoding job per peer limits
 worker backlog. This describes current source, not measured throughput or end-to-end acceptance.
-Ordinary saves serialize capture/commit requests: capture remains on the owner, while weather JSON/Brotli
-encoding and checkpoint disk IO run on a worker. The weather pool copy retains the capture tick; world
-replacement/disposal and durable creation retain their coordinator fences. Shutdown awaits saves. Save files
-clone their ordered records, references, instances, slot lists and header metadata directly rather than
-serializing and parsing them twice during capture; mutable collections remain detached. Capture itself still
-costs world-thread time; see [local acceptance](networking.md#local-latency-results-protocol-20-baseline-historical).
+Ordinary saves serialize capture and commit. A worker prepares the immutable loaded base. The owner captures mutable
+state once at a tick boundary. A worker finalizes derived fields, detached mod encoders, weather and disk IO.
+Fresh faction relations are captured on the owner. World replacement, disposal and durable creation retain their coordinator
+fences. Shutdown awaits saves. Capture still costs world-thread time.
 
 `QuicGameServer` shares the gameplay admission limit across QUIC and paired TCP/TLS sessions from
 `TcpDiscoveryServer`. Discovery, mod downloads and launcher account operations remain on TCP. The client

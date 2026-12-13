@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Meitou.Simulation.Population;
 using System.Globalization;
 using Meitou.Modding;
@@ -17,6 +18,8 @@ public sealed class CapturedCheckpoint
     internal SaveGame World { get; }
     internal byte[] Metadata { get; }
     internal SimulationWeatherState? Weather { get; }
+    /// <summary>Detached encoders, released after successful materialization even if the store later needs a retry.</summary>
+    internal Action? EncodeMods { get; set; }
     public long Sequence { get; }
     public CheckpointPoint Point { get; }
 }
@@ -78,7 +81,22 @@ public sealed class WorldCheckpointCoordinator
     internal World.DurableMutation BeginDurableMutation() => _runtime.WithCheckpointOwner(_source, _owner, _source.BeginDurableMutation);
     public CapturedCheckpoint Capture() => CaptureCore(null);
     internal CapturedCheckpoint CaptureDurable(World.DurableMutation token) => CaptureCore(token);
-    CapturedCheckpoint CaptureCore(World.DurableMutation? token)
+    /// <summary>
+    /// Clone the immutable loaded base on the writer. Fresh faction relations are live and stay on the owner.
+    /// Only the returned one-shot capture touches the world.
+    /// </summary>
+    internal Func<CapturedCheckpoint> PrepareCapture()
+    {
+        var prepared = Loaded is null ? null : SaveCapture.PrepareBase(_data, Loaded, _options);
+        int used = 0;
+        return () =>
+        {
+            if (Interlocked.Exchange(ref used, 1) != 0) throw new InvalidOperationException("Checkpoint base already consumed.");
+            return CaptureCore(null, prepared);
+        };
+    }
+
+    CapturedCheckpoint CaptureCore(World.DurableMutation? token, SaveBuilder? prepared = null)
     {
         _runtime.VerifyCheckpointOwner(_source, _owner);
         if (!_source.AtTickBoundary)
@@ -88,12 +106,14 @@ public sealed class WorldCheckpointCoordinator
         else
             _source.VerifyDurableMutation(token);
         _source.ReturnAllHeldItems();
+        long started = Stopwatch.GetTimestamp();
         var point = Point(_source);
         var clock = Clock(point.GameHours);
-        var save = SaveCapture.Capture(_source, _data, clock, Loaded, _options);
-        // Make record/item/portrait ownership independent of the running world before handing work to a writer.
-        _mods?.CaptureSaveData(_source, save.ModData, strict: true);
-        save = save.Clone();
+        // CaptureState owns its base and newly written records, as in GameSaves. The writer finalizes this single copy.
+        var save = SaveCapture.CaptureState(_source, _data, clock, Loaded, _options, prepared);
+        long worldDone = Stopwatch.GetTimestamp();
+        var encodeMods = _mods?.CaptureCheckpointData(_source, save.ModData);
+        long modsDone = Stopwatch.GetTimestamp();
         var weather = WeatherCheckpoint.Capture(_source, _data, save);
         if (_options.Levels is null)
             foreach (var zone in _source.VisitedZones)
@@ -108,7 +128,10 @@ public sealed class WorldCheckpointCoordinator
         save.Camera.Record.Strings[TickKey] = point.Tick.ToString(CultureInfo.InvariantCulture);
         save.Camera.Record.Strings[RevisionKey] = point.Revision.ToString(CultureInfo.InvariantCulture);
         save.Camera.Record.Bools[DaytimeKey] = point.Daytime;
-        return new CapturedCheckpoint(this, checked(++_nextCapture), point, save, metadata, weather);
+        if (Stopwatch.GetElapsedTime(started).TotalSeconds >= WorldRuntime.TickSeconds)
+            Console.WriteLine($"checkpoint tick={point.Tick} worldMs={Stopwatch.GetElapsedTime(started, worldDone).TotalMilliseconds:F1} " +
+                $"modsMs={Stopwatch.GetElapsedTime(worldDone, modsDone).TotalMilliseconds:F1} otherMs={Stopwatch.GetElapsedTime(modsDone).TotalMilliseconds:F1}");
+        return new CapturedCheckpoint(this, checked(++_nextCapture), point, save, metadata, weather) { EncodeMods = encodeMods };
     }
 
     public Guid Commit(CapturedCheckpoint captured, Action<CheckpointStage>? observer = null)
@@ -122,6 +145,9 @@ public sealed class WorldCheckpointCoordinator
                 throw new InvalidOperationException("A newer capture has already committed.");
             if (captured.Sequence == _committed)
                 return _committedId;
+            captured.EncodeMods?.Invoke();
+            captured.EncodeMods = null;
+            captured.World.UpdateDerived();
             if (captured.Weather is { } weather)
                 WeatherCheckpoint.Encode(weather, captured.World);
             var id = _store.Commit(captured.World, captured.Metadata, observer);

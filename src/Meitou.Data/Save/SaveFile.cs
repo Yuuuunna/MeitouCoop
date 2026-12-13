@@ -106,6 +106,7 @@ public sealed class SaveFile
         };
         data.Dependencies.AddRange(Data.Dependencies);
         data.References.AddRange(Data.References);
+        data.Records.EnsureCapacity(Records.Count);
         foreach (var source in Records)
         {
             var record = new FcsRecord
@@ -126,6 +127,7 @@ public sealed class SaveFile
             Copy(source.Filenames, record.Filenames);
             foreach (var pair in source.References)
                 record.References.Add(pair.Key, [..pair.Value]);
+            record.Instances.EnsureCapacity(source.Instances.Count);
             foreach (var instance in source.Instances)
             {
                 var clone = new FcsInstance
@@ -150,6 +152,7 @@ public sealed class SaveFile
         return copy;
         static void Copy<T>(OrderedDictionary<string, T> source, OrderedDictionary<string, T> target)
         {
+            target.EnsureCapacity(source.Count);
             foreach (var pair in source)
                 target.Add(pair.Key, pair.Value);
         }

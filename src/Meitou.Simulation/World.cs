@@ -1459,6 +1459,13 @@ public sealed partial class World : IDisposable
         table.Phase = TablePhase.Inputs;
         var due = TakeDue();
         TakeTerrain(due);
+        DispatchInputs(due, prof);
+        PlayerOrders.ValidateAuthority(this);
+        NotifyTickBoundary(RuntimeBoundaryPhase.AfterInputs, prof);
+    }
+
+    void DispatchInputs(IReadOnlyList<SimCommand> due, TickProfile? prof)
+    {
         PlayerTrades.Inputs(this, due);
         Parties.Inputs(this, due);
         prof?.Lap(TickProfile.Inputs);
@@ -1472,8 +1479,6 @@ public sealed partial class World : IDisposable
 
             prof?.Lap(TickProfile.Inputs, k);
         }
-        PlayerOrders.ValidateAuthority(this);
-        NotifyTickBoundary(RuntimeBoundaryPhase.AfterInputs, prof);
     }
 
     /// <summary>

@@ -22,7 +22,16 @@ static class ModSaveFile
     /// </summary>
     public static byte[] Write(IReadOnlyList<(string Name, byte[] Data)> entries)
     {
-        using var stream = new MemoryStream();
+        int length = 12;
+        foreach (var (name, data) in entries)
+        {
+            int size = Encoding.UTF8.GetByteCount(name);
+            int prefix = int.Log2(size | 1) / 7 + 1;
+            length = checked(length + prefix + size + 4 + data.Length);
+        }
+
+        var bytes = GC.AllocateUninitializedArray<byte>(length);
+        using var stream = new MemoryStream(bytes);
         using (var w = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
         {
             w.Write(Magic);
@@ -36,7 +45,7 @@ static class ModSaveFile
             }
         }
 
-        return stream.ToArray();
+        return bytes;
     }
 
     /// <summary>

@@ -86,10 +86,16 @@ public sealed class WorldRuntime : IDisposable
     /// </summary>
     public int Advance(double realSeconds, int maxTicks = 8)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxTicks, 1);
+        return AdvanceBudget(realSeconds, maxTicks);
+    }
+
+    /// <summary>Account elapsed time even when the dedicated host has no step credit left this pass.</summary>
+    internal int AdvanceBudget(double realSeconds, int maxTicks)
+    {
         EnsureUsable();
         if (!double.IsFinite(realSeconds) || realSeconds < 0)
             throw new ArgumentOutOfRangeException(nameof(realSeconds));
-        ArgumentOutOfRangeException.ThrowIfLessThan(maxTicks, 1);
         if (_speed == 0)
         {
             ApplyPausedInterfaceCommands();
@@ -351,7 +357,11 @@ public sealed class WorldRuntime : IDisposable
         {
             CacheServices(world);
             foreach (var service in _services)
+            {
+                long start = world.Profile.Enabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 service.Synchronize(world);
+                if (start != 0) world.Profile.Span(service.GetType().Name, start);
+            }
         }
         catch
         {

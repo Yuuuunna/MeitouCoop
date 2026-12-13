@@ -12,7 +12,12 @@ public sealed record DiagnosticScope(Guid World = default, ulong Connection = 0,
 /// </summary>
 public sealed record DiagnosticSample(long Time, long WorkingSet, long ManagedBytes, double CpuMilliseconds,
     int Gen0, int Gen1, int Gen2, int Frames, double FrameMaxMilliseconds, long Tick, double WorkMilliseconds,
-    double TickMilliseconds, int QueueLength, double SimulationDebt, double PresentationTick);
+    double TickMilliseconds, int QueueLength, double SimulationDebt, double PresentationTick)
+{
+    /// <summary>Breakdown of this second's longest over-budget server pass, independent of the short packet trace.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SlowTick { get; init; }
+}
 
 /// <summary>
 /// Cumulative transport counters, RTT (zero if unavailable) and queue pressure for one authenticated connection.

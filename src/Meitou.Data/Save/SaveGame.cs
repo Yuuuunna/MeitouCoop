@@ -391,7 +391,7 @@ public sealed class SaveGame
     }
 
     /// <summary>
-    /// A deep copy made by writing every file to memory and reading it back: nothing is shared with the original.
+    /// A structural copy of each file and sidecar with independent mutable records and arrays.
     /// </summary>
     public SaveGame Clone()
     {

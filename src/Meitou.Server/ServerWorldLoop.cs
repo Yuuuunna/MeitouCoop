@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Meitou.Runtime;
+using Meitou.Diagnostics;
+using Meitou.Simulation;
 
 namespace Meitou.Server;
 
@@ -11,6 +13,8 @@ namespace Meitou.Server;
 public sealed class ServerWorldLoop : IAsyncDisposable
 {
     readonly WorldRuntime _runtime;
+    /// <summary>Allow timer jitter, but repay long stalls at the presentation clock's five percent slew limit.</summary>
+    double _stepCredit = 1;
     readonly CancellationTokenSource _stop = new();
     readonly Lock _lifecycle = new();
     Task? _shutdown;
@@ -81,6 +85,56 @@ public sealed class ServerWorldLoop : IAsyncDisposable
         action();
         return true;
     }, cancellation, source, member, line);
+    /// <summary>
+    /// Keep every owed tick in the runtime. Bound the burst to two steps at normal speed, allowing one 20 ms timer interval at 5x.
+    /// </summary>
+    void Advance(double seconds)
+    {
+        if (_stop.IsCancellationRequested || _runtime.World.HasPendingDurableMutation) return;
+        double rate = _runtime.Speed / WorldRuntime.TickSeconds;
+        _stepCredit = Math.Min(Math.Max(2, rate * .020), _stepCredit + seconds * rate * 1.05);
+        int ran = _runtime.AdvanceBudget(seconds, _stepCredit >= 1 ? 1 : 0);
+        _stepCredit -= ran;
+        if (ran == 0) _runtime.Synchronize();
+    }
+
+    /// <summary>Report the actual slow pass even after per-packet records have rolled over.</summary>
+    static string Breakdown(World world, TimeSpan pause)
+    {
+        var profile = world.Profile;
+        int phase = Array.IndexOf(profile.PhaseMs, profile.PhaseMs.Max());
+        int system = profile.SystemMs.Length == 0 ? -1 : Array.IndexOf(profile.SystemMs, profile.SystemMs.Max());
+        // Exclude aggregate wall spans and sums across worker threads when selecting a specific part.
+        var part = profile.Parts.Where(p => p.Name != "runtime boundary" && !p.Name.EndsWith(" cpu", StringComparison.Ordinal))
+            .DefaultIfEmpty().MaxBy(p => p.Ms);
+        string leader = system < 0 || profile.Ticks == 0 ? "none" : $"{world.Systems[system].GetType().Name}/{profile.SystemMs[system]:F1}";
+        string stage = profile.Ticks == 0 ? "synchronize" : $"{TickProfile.PhaseNames[phase]}/{profile.PhaseMs[phase]:F1}";
+        return $"tick={world.Tick} phaseMs={stage} systemMs={leader} partMs={part.Name ?? "none"}/{part.Ms:F1} gcPauseMs={pause.TotalMilliseconds:F1}";
+    }
+
+    /// <summary>Measure one simulation or service pass independently from queued world jobs.</summary>
+    void RunPass(double seconds, long started)
+    {
+        if (_runtime.Faulted) throw new InvalidOperationException("The authoritative runtime has faulted.");
+        var diagnostics = DiagnosticSession.Current;
+        var world = _runtime.World;
+        var profile = world.Profile;
+        profile.Enabled = diagnostics?.Recorder.Enabled == true;
+        if (profile.Enabled) profile.Clear();
+        var pause = profile.Enabled ? GC.GetTotalPauseDuration() : default;
+        long tickStarted = Stopwatch.GetTimestamp();
+        Advance(seconds);
+
+        double workMs = Stopwatch.GetElapsedTime(started, tickStarted).TotalMilliseconds;
+        double tickMs = Stopwatch.GetElapsedTime(tickStarted).TotalMilliseconds;
+        string? detail = profile.Enabled && tickMs >= WorldRuntime.TickSeconds * 1000
+            ? Breakdown(world, GC.GetTotalPauseDuration() - pause) : null;
+        diagnostics?.ServerPass(world.Tick, workMs, tickMs, _work.Reader.Count, _runtime.PendingGameSeconds, detail);
+        if (workMs >= 500 || tickMs >= 500)
+            Console.WriteLine($"server    {DateTime.UtcNow:O} slow owner pass: workMs={workMs:F0} tickMs={tickMs:F0} tick={world.Tick} " +
+                $"debtSeconds={_runtime.PendingGameSeconds:F2}");
+    }
+
     async Task Run()
     {
         Exception? failure = null;
@@ -96,7 +150,7 @@ public sealed class ServerWorldLoop : IAsyncDisposable
                 // for each phase of capture/encode/commit or command/ACK dispatch.
                 // Drain owed ticks without another timer wait, so 5x can exceed the timer's 100 wakes per second.
                 // Every pass still services owner jobs before its single simulation tick.
-                bool owedTick = _runtime.Speed > 0 && _runtime.PendingGameSeconds + 1e-10 >= WorldRuntime.TickSeconds
+                bool owedTick = _stepCredit >= 1 && _runtime.Speed > 0 && _runtime.PendingGameSeconds + 1e-10 >= WorldRuntime.TickSeconds
                     && !_runtime.World.HasPendingDurableMutation;
                 if (!owedTick) await Task.WhenAny(timerReady, workReady).ConfigureAwait(false);
                 if (timerReady.IsCompleted)
@@ -115,24 +169,7 @@ public sealed class ServerWorldLoop : IAsyncDisposable
                     item.Execute();
                 if (workReady.IsCompleted)
                     workReady = _work.Reader.WaitToReadAsync(_stop.Token).AsTask();
-                long tickStarted = Stopwatch.GetTimestamp();
-                if (_runtime.Faulted)
-                    throw new InvalidOperationException("The authoritative runtime has faulted.");
-                // Service commands and ACKs between owed ticks instead of monopolizing the owner
-                // for eight expensive simulation steps. Advance retains all remaining time debt.
-                if (!_stop.IsCancellationRequested && !_runtime.World.HasPendingDurableMutation)
-                {
-                    // RunTick already synchronizes runtime services at its boundary.
-                    if (_runtime.Advance(seconds, maxTicks: 1) == 0)
-                        _runtime.Synchronize();
-                }
-
-                double workMs = Stopwatch.GetElapsedTime(now, tickStarted).TotalMilliseconds;
-                double tickMs = Stopwatch.GetElapsedTime(tickStarted).TotalMilliseconds;
-                Meitou.Diagnostics.DiagnosticSession.Current?.ServerPass(_runtime.World.Tick, workMs, tickMs,
-                    _work.Reader.Count, _runtime.PendingGameSeconds);
-                if (workMs >= 500 || tickMs >= 500)
-                    Console.WriteLine($"server    {DateTime.UtcNow:O} slow owner pass: workMs={workMs:F0} tickMs={tickMs:F0} tick={_runtime.World.Tick} debtSeconds={_runtime.PendingGameSeconds:F2}");
+                RunPass(seconds, now);
             }
         }
         catch (OperationCanceledException)when (_stop.IsCancellationRequested)

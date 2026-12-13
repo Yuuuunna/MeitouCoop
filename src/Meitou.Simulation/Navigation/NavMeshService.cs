@@ -304,8 +304,11 @@ internal sealed class NavMeshService : IDisposable
                         var origin = NavMeshOrigin.Cache;
                         if (mesh is null)
                         {
-                            var geometry = gatherer.Gather(zone, buildingHash: hash);
-                            mesh = NavMeshPipeline.BuildZone(gatherer, geometry, BuildSettings, out _);
+                            var settings = BuildSettings;
+                            var geometry = gatherer.Gather(zone, buildingHash: hash, workers: settings.Threads);
+                            mesh = NavMeshPipeline.BuildZone(gatherer, geometry, settings, out _);
+                            if (_deferred && watch.ElapsedMilliseconds >= 100)
+                                Console.WriteLine($"nav       {DateTime.UtcNow:O} zone={zone.X}.{zone.Y} buildMs={watch.ElapsedMilliseconds} workers={settings.Threads}");
                             origin = NavMeshOrigin.Built;
                             try
                             {

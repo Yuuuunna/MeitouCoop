@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="Meitou.Tests" />
+    <InternalsVisibleTo Include="Meitou.Server" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Meitou.Modding/Meitou.Modding.csproj" />

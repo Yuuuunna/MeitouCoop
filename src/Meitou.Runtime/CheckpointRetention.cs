@@ -54,15 +54,51 @@ internal static class CheckpointRetention
             if (total <= maxBytes) break;
             if (snapshot.Current || keep.Contains(snapshot.Path)) continue;
 
-            Directory.Delete(snapshot.Path, recursive: true);
-            File.Delete(CheckpointStore.TemporaryPointerPath(root, snapshot.Id));
+            if (!Remove(root, snapshot)) continue;
             total -= snapshot.Bytes;
             Console.WriteLine($"Removed old checkpoint {Path.GetFileName(snapshot.Path)} ({snapshot.Bytes:N0} bytes).");
         }
 
         if (total > maxBytes)
             Console.Error.WriteLine($"Checkpoint history is still over its size target ({total:N0} / {maxBytes:N0} bytes): " +
-                "the current and daily checkpoints are protected.");
+                "current, daily and inaccessible checkpoints remain.");
+    }
+
+    /// <summary>
+    /// Withdraw an expired bundle from the catalogue before deletion. A locked file leaves a pending bundle for the next cleanup.
+    /// </summary>
+    static bool Remove(string root, Snapshot snapshot)
+    {
+        string name = Path.GetFileName(snapshot.Path);
+        string pending = Path.Combine(Path.GetDirectoryName(snapshot.Path)!, CheckpointStore.PendingPrefix + snapshot.Id.ToString("N"));
+        try
+        {
+            if (!name.StartsWith(CheckpointStore.PendingPrefix, StringComparison.Ordinal))
+                Directory.Move(snapshot.Path, pending);
+            else pending = snapshot.Path;
+
+            if (OperatingSystem.IsWindows()) ClearReadOnly(pending);
+            Directory.Delete(pending, recursive: true);
+            File.Delete(CheckpointStore.TemporaryPointerPath(root, snapshot.Id));
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Checkpoint retention failed id={snapshot.Id:N} code={error.HResult:X8}: {error.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>Windows refuses to delete read-only files in copied backups. Only clear this bit on expired, link-checked files.</summary>
+    static void ClearReadOnly(string root)
+    {
+        CheckpointStore.RejectLink(root);
+        foreach (string relative in CheckpointStore.EnumerateFiles(root))
+        {
+            string path = Path.Combine(root, relative);
+            var attributes = File.GetAttributes(path);
+            if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+        }
     }
 
     /// <summary>

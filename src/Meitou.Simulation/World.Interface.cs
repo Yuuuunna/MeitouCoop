@@ -415,10 +415,9 @@ public sealed partial class World
         Characters.Phase = TablePhase.Inputs;
         try
         {
-            IReadOnlyList<SimCommand> single = [command];
-            PlayerTrades.Inputs(this, single);
-            Parties.Inputs(this, single);
-            foreach (var system in _systems) system.Inputs(this, single);
+            var due = TakenOrders([command]);
+            if (due.Count != 0) DispatchInputs(due, null);
+            ModFaults.Settle();
             StateRevision = checked(StateRevision + 1);
         }
         finally

@@ -159,7 +159,7 @@ internal sealed class FoliageObstacles : IDisposable
     /// <summary>
     /// The obstacle list of a zone's foliage, placed once and kept (neighbouring zones share their rings), placed in parallel for the missing ones.
     /// </summary>
-    public FoliageObstacle[][] Of(IReadOnlyList<ZoneCoordinate> zones, System.Collections.Frozen.FrozenSet<(int X, int Z)> ownership)
+    public FoliageObstacle[][] Of(IReadOnlyList<ZoneCoordinate> zones, System.Collections.Frozen.FrozenSet<(int X, int Z)> ownership, int workers = 0)
     {
         if (_ownership is null || !_ownership.SetEquals(ownership))
         {
@@ -188,7 +188,7 @@ internal sealed class FoliageObstacles : IDisposable
         LoadCatalog();
         if (_overlayTiles.Count > 6) _overlayTiles.Clear();
 
-        var options = NavBuildScheduler.Options(Math.Min(missing.Count, Environment.ProcessorCount - 1));
+        var options = NavBuildScheduler.Options(Math.Min(missing.Count, workers > 0 ? workers : Environment.ProcessorCount - 1));
         Parallel.ForEach(missing, options, i => lists[i] = PlaceFoliageZone(zones[i]));
         return lists;
     }

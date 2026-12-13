@@ -27,6 +27,8 @@ sealed class DiagnosticHealthSampler(DiagnosticRecorder recorder)
     /// Interval maxima and most recent simulation clock observations.
     /// </summary>
     double _frameMax, _workMax, _tickMax, _debt, _presentation;
+    /// <summary>Belongs to the maximum tick of the current sample only.</summary>
+    string? _slowTick;
 
     /// <summary>
     /// Observes one frame without retaining work while disabled.
@@ -49,7 +51,7 @@ sealed class DiagnosticHealthSampler(DiagnosticRecorder recorder)
     /// <summary>
     /// Observes one server pass; callers supply already measured values from the world owner thread.
     /// </summary>
-    public void ServerPass(long tick, double workMilliseconds, double tickMilliseconds, int queue, double debt)
+    public void ServerPass(long tick, double workMilliseconds, double tickMilliseconds, int queue, double debt, string? slowTick)
     {
         if (!recorder.Enabled) return;
         lock (_gate)
@@ -57,6 +59,7 @@ sealed class DiagnosticHealthSampler(DiagnosticRecorder recorder)
             CheckEpoch();
             _tick = tick;
             _workMax = Math.Max(_workMax, workMilliseconds);
+            if (tickMilliseconds > _tickMax) _slowTick = slowTick;
             _tickMax = Math.Max(_tickMax, tickMilliseconds);
             _queue = Math.Max(_queue, queue);
             _debt = debt;
@@ -72,7 +75,9 @@ sealed class DiagnosticHealthSampler(DiagnosticRecorder recorder)
         {
             CheckEpoch();
             recorder.Sample(new(Stopwatch.GetTimestamp(), process.WorkingSet64, GC.GetTotalMemory(false), process.TotalProcessorTime.TotalMilliseconds,
-                GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), _frames, _frameMax, _tick, _workMax, _tickMax, _queue, _debt, _presentation));
+                GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), _frames, _frameMax, _tick, _workMax, _tickMax, _queue, _debt, _presentation)
+                { SlowTick = _slowTick });
+            _slowTick = null;
             _frames = _queue = 0;
             _frameMax = _workMax = _tickMax = 0;
         }
@@ -85,6 +90,7 @@ sealed class DiagnosticHealthSampler(DiagnosticRecorder recorder)
     {
         if (_epoch == recorder.Epoch) return;
         _epoch = recorder.Epoch;
+        _slowTick = null;
         _lastFrame = _tick = 0;
         _frames = _queue = 0;
         _frameMax = _workMax = _tickMax = _debt = _presentation = 0;

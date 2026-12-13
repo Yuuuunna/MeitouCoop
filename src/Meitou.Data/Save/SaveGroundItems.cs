@@ -71,10 +71,12 @@ public static partial class SaveGroundItems
                 Id = Entry(++entry), Target = k.Record.StringId, Position = k.Instance.Position, Rotation = k.Instance.Rotation
             });
         }
+        // The item list is appended last. Count the existing records once and advance past newly added container contents.
+        int nextRecord = NextNumber(file);
         foreach (var (position, rotation, item) in items)
         {
             var record = GroundRecord(item);
-            record.Id = NextNumber(file);
+            record.Id = nextRecord++;
             string? id = item.Source?.StringId;
             if (id is null || !taken.Add(id))
             {
@@ -84,7 +86,10 @@ public static partial class SaveGroundItems
             record.StringId = id;
             file.Records.Add(record);
             if (item.Contents is { Count: > 0 } contents)
+            {
                 AddContents(file, record, contents, () => (++n).ToString(CultureInfo.InvariantCulture) + suffix);
+                nextRecord = file.Data.NextId + 1;
+            }
             list.Instances.Add(new FcsInstance { Id = Entry(++entry), Target = id, Position = position, Rotation = rotation });
         }
         file.Records.Add(list);

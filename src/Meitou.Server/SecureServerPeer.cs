@@ -155,6 +155,8 @@ public sealed class SecureServerPeer
                 var playback = new Dictionary<ulong, AnimationPlaybackState>();
                 var entityMap = new Dictionary<CharacterId, ulong>();
                 var componentCharacters = new Dictionary<CharacterId, ulong>();
+                // Publish holds replicationGate through encoding. All four maps can be reused once the encoder returns.
+                var destroyed = new HashSet<ulong>();
                 var retainedEvents = new PendingPresentationEvents(_codec);
                 (IReadOnlyList<GameStatePublication> Batches, LatencyTraceEvent Trace, ulong Events, int Index)? pendingCritical = null;
                 LatencyTraceEvent? pendingTerrain = null;
@@ -788,7 +790,7 @@ public sealed class SecureServerPeer
                                     entityMap.Clear();
                                     foreach (var character in view.Snapshot.Characters)
                                         entityMap[character.Id] = source.Entities.Track(character.Id).Value;
-                                    var destroyed = new HashSet<ulong>();
+                                    destroyed.Clear();
                                     foreach (var previous in componentCharacters)
                                         if (!entityMap.ContainsKey(previous.Key) && source.Authority.ConfirmedDestroyed(session.Connection, previous.Key))
                                             destroyed.Add(previous.Value);
@@ -799,10 +801,12 @@ public sealed class SecureServerPeer
                                             componentCharacters[pair.Key] = pair.Value;
                                     }
 
-                                    foreach (var pair in componentsDue ? AnimationPlaybackExport.Capture(source, view.Snapshot) : new Dictionary<CharacterId, AnimationPlaybackCapture>())
+                                    var poses = componentsDue ? AnimationPlaybackExport.Enumerate(source, view.Snapshot) : [];
+                                    foreach (var (id, state) in poses)
                                     {
-                                        ulong entity = source.Entities.Track(pair.Key).Value;
-                                        if (animations.Capture(entity, pair.Value, checked((ulong)view.Snapshot.Tick), (float)view.SimulationStepSeconds)is { } animation)
+                                        ulong entity = entityMap[id];
+                                        ulong tick = checked((ulong)view.Snapshot.Tick);
+                                        if (animations.Capture(entity, state, tick, (float)view.SimulationStepSeconds) is { } animation)
                                             playback[entity] = animation;
                                     }
 
@@ -810,7 +814,7 @@ public sealed class SecureServerPeer
                                     {
                                         TimeScale = _loop.Runtime.Speed
                                     };
-                                    return (View: publisher.DetachForEncoding(view), Animations: (IReadOnlyDictionary<ulong, AnimationPlaybackState>? )new Dictionary<ulong, AnimationPlaybackState>(playback), MotionOnly: motionOnly, Destroyed: (IReadOnlySet<ulong>? )destroyed);
+                                    return (View: publisher.DetachForEncoding(view), Animations: (IReadOnlyDictionary<ulong, AnimationPlaybackState>?)playback, MotionOnly: motionOnly, Destroyed: (IReadOnlySet<ulong>? )destroyed);
                                 }, stop.Token).ConfigureAwait(false);
                                 if (capture.View is not { } capturedView)
                                 {

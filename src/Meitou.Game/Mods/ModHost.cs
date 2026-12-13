@@ -1091,31 +1091,56 @@ public sealed class ModHost
         InWorldScope(world, () => CaptureSaveDataCore(world, files, strict));
 
     /// <summary>
+    /// Bind live systems only during capture. The checkpoint writer receives detached entry encoders in registration order.
+    /// </summary>
+    internal Action? CaptureCheckpointData(World world, IDictionary<string, byte[]> files)
+    {
+        List<Action> writers = [];
+        InWorldScope(world, () => CaptureSaveDataCore(world, files, true, writers));
+        return writers.Count == 0 ? null : () => writers.ForEach(write => write());
+    }
+
+    /// <summary>
     /// Captures systems and claimed world-state values with the mod context bound to the world being saved.
     /// </summary>
-    void CaptureSaveDataCore(World world, IDictionary<string, byte[]> files, bool strict)
+    void CaptureSaveDataCore(World world, IDictionary<string, byte[]> files, bool strict, List<Action>? writers = null)
     {
         var systems = SaveableSystems(world).ToLookup(s => s.Tag.ModId);
         foreach (var mod in SavingMods(systems))
         {
-            var entries = SystemEntries(mod, systems[mod], strict);
+            var entries = SystemEntries(mod, systems[mod], strict, writers is not null);
             if (OwnedWorldStates(mod) is { } owned)
             {
                 entries = entries is { Count: > 0 } ? entries : EarlierEntries(files, mod, strict);
-                entries.Add((ModWorldStateSave.EntryName, ModWorldStateSave.Write(ModWorldStateSave.ValuesOf(world, owned))));
+                entries.Add((ModWorldStateSave.EntryName, Frozen(ModWorldStateSave.Write(ModWorldStateSave.ValuesOf(world, owned)))));
             }
-            if (entries is not null) files[mod] = ModSaveFile.Write(entries);
+            if (entries is null) continue;
+            if (writers is null) WriteFile();
+            else writers.Add(WriteFile);
+
+            void WriteFile()
+            {
+                try
+                {
+                    files[mod] = ModSaveFile.Write(entries.Select(e => (e.Name, e.Encode())).ToArray());
+                }
+                catch (Exception error) when (strict)
+                {
+                    throw new InvalidDataException($"Mod {mod}: checkpoint encoding failed.", error);
+                }
+            }
         }
     }
 
     /// <summary>
     /// The entries of <paramref name="mod"/>'s saveable systems in this world, in system order; null, with a log line, when one's write throws.
     /// </summary>
-    static List<(string Name, byte[] Data)>? SystemEntries(string mod, IEnumerable<(IModSaveData System, ModSystemTag Tag)> systems, bool strict)
+    static List<(string Name, Func<byte[]> Encode)>? SystemEntries(string mod,
+        IEnumerable<(IModSaveData System, ModSystemTag Tag)> systems, bool strict, bool defer)
     {
         try
         {
-            return systems.Select(s => (s.Tag.Name, Written(s.System))).ToList();
+            return systems.Select(s => (s.Tag.Name, (defer ? s.System.CaptureCheckpoint() : null) ?? Frozen(Written(s.System)))).ToList();
         }
         catch (Exception e)
         {
@@ -1202,7 +1227,7 @@ public sealed class ModHost
     /// file's order: what a mod whose systems are all out of this world (or whose write failed) keeps. Empty for no file or an unreadable one
     /// (logged).
     /// </summary>
-    List<(string Name, byte[] Data)> EarlierEntries(IDictionary<string, byte[]> files, string mod, bool strict)
+    List<(string Name, Func<byte[]> Encode)> EarlierEntries(IDictionary<string, byte[]> files, string mod, bool strict)
     {
         if (!files.TryGetValue(mod, out var file)) return [];
 
@@ -1221,7 +1246,7 @@ public sealed class ModHost
             .Where(f => f.Owner == mod)
             .Select(f => f.Name)
             .ToHashSet(StringComparer.Ordinal);
-        return [.. earlier.Where(e => registered.Contains(e.Key)).Select(e => (e.Key, e.Value))];
+        return [.. earlier.Where(e => registered.Contains(e.Key)).Select(e => (e.Key, Frozen(e.Value)))];
     }
 
     /// <summary>
@@ -1255,6 +1280,9 @@ public sealed class ModHost
             if (system is IModSaveData saveable && _registry.TagOf(system)is { } tag)
                 yield return (saveable, tag);
     }
+
+    /// <summary>Retain only the detached bytes of a synchronous system.</summary>
+    static Func<byte[]> Frozen(byte[] bytes) => () => bytes;
 
     /// <summary>
     /// A system's save data, written to a byte array.

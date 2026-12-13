@@ -15,12 +15,19 @@ public static class AnimationPlaybackExport
 {
     /// <summary>Until a character has driver state, WorldPublish exposes its literal hot-state pose.
     /// Those final weights remain frozen until its first driver update; overlays avoid normalizing twice.</summary>
-    public static IReadOnlyDictionary<CharacterId, AnimationPlaybackCapture> Capture(World world, WorldSnapshot authorizedSnapshot)
+    public static IReadOnlyDictionary<CharacterId, AnimationPlaybackCapture> Capture(World world, WorldSnapshot authorizedSnapshot) =>
+        Enumerate(world, authorizedSnapshot).ToDictionary();
+
+    /// <summary>Enumerate on the world owner for callers that already have their own entity index.</summary>
+    public static IEnumerable<KeyValuePair<CharacterId, AnimationPlaybackCapture>> Enumerate(World world, WorldSnapshot authorizedSnapshot)
     {
-        var system = world.Systems.OfType<AnimationSystem>().FirstOrDefault();
-        return authorizedSnapshot.Characters.ToDictionary(c => c.Id, c =>
-            system is not null && world.Characters.IsAlive(c.Id) && world.Characters.Cold(c.Id.Slot)?.Animation is { } animation
-            ? Capture(system, animation) : Frozen(c.Animations));
+        var system = world.SystemOf<AnimationSystem>();
+        foreach (var c in authorizedSnapshot.Characters)
+        {
+            var state = system is not null && world.Characters.IsAlive(c.Id) && world.Characters.Cold(c.Id.Slot)?.Animation is { } animation
+                ? Capture(system, animation) : Frozen(c.Animations);
+            yield return new(c.Id, state);
+        }
     }
 
     static AnimationPlaybackCapture Frozen(IReadOnlyList<AnimationLayer> layers) => new(

@@ -49,6 +49,13 @@ public interface IModSaveData
     /// Writes the system's state for the save (its own format; the game stores the bytes as they are).
     /// </summary>
     void Write(Stream stream);
+
+    /// <summary>
+    /// Optionally freeze a server checkpoint at the tick boundary. The returned encoder must own its inputs and support retry on a worker
+    /// without touching the mod context, live system or world. Returning null keeps synchronous Write.
+    /// </summary>
+    Func<byte[]>? CaptureCheckpoint() => null;
+
     /// <summary>
     /// Called only when the save holds data for this system; a fresh world (new game, import, a save made without the mod) starts with the system as
     /// made.

@@ -95,7 +95,8 @@ meitou.local.json 仅用于定位原版安装，与服务器连接和账号无�
 升级时替换完整程序文件，不要单独混换 Meitou DLL；保留 server.json、server-data 和私人连接配置。
 network 日志记录基线丢失、视图撤回/恢复和状态变化，用于排查暂停及角色消失。
 客户端日志为 exe 旁 log.txt；服务端错误显示在控制台。报告时提供日志和复现步骤，不发送身份文件或 server.pfx。
-兼容校验默认覆盖数据库和模组加载顺序，GameplayAssets 可追加玩法资产。检查点目前不会自动轮替清理。
+兼容校验默认覆盖数据库和模组加载顺序，GameplayAssets 可追加玩法资产。
+MaxCheckpointSizeGiB 默认 2，设为 0 可关闭旧存档清理。清理时保留当前存档和每天最后一份已发布存档。
 客户端包附带 meitou-tools.exe；在终端运行 meitou-tools.exe mod-check <存档目录> 检查代码模组确定性。
 '@
 $readme += "`r`n本次构建验证：$ValidationNote`r`n"

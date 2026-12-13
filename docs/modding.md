@@ -1319,7 +1319,9 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   **Verified** by `ModHookTests` (synthetic world): the click and its guards (stale tag, locked on), fall-through, tag stacking, hash and save key.
 - **Persistence:** a mod system implementing `IModSaveData` (`Write`/`Read(Stream)`) is saved under its name in the mod's sidecar file
   ([save](formats/save.md#mod-data)), captured between ticks with the save and restored right after `SaveLoader.Load`, before the first
-  tick. `Read` runs only when the save has data for the system. Coop binds callbacks to the save or restore candidate; strict server failures abort that operation. Claimed world-state values use the same sidecar. Vanilla save files stay byte-exact. `AddSaveWritten(folder => ...)` on
+  tick. On dedicated servers the optional `IModSaveData.CaptureCheckpoint()` runs at that boundary. Return null for normal
+  `Write`, or return a retryable encoder of the same bytes over detached data only. It can run on a worker during later ticks
+  and must never access the live world, system or mod context. `Read` runs only when the save has data for the system. Coop binds callbacks to the save or restore candidate; strict server failures abort that operation. Claimed world-state values use the same sidecar. Vanilla save files stay byte-exact. `AddSaveWritten(folder => ...)` on
   `ModContext` is told the full path of each save folder once the game has written it (Save window, quicksave, autosave), on the host's thread
   while a tick may be in flight (it must not touch the world), so a mod writes a file of its own beside the save; a throw is logged and the
   listener is not called again. The folder a load or import read is `world.Start.SaveFolder` (World ready). Data kept per character is keyed by the

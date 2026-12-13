@@ -130,7 +130,11 @@ public sealed class DiagnosticSession : ILatencyTraceSink, IDisposable
     /// Samples server owner-loop costs and backlog without reading mutable world state on another thread.
     /// </summary>
     public void ServerPass(long tick, double workMilliseconds, double tickMilliseconds, int queue, double debt) =>
-        _health.ServerPass(tick, workMilliseconds, tickMilliseconds, queue, debt);
+        ServerPass(tick, workMilliseconds, tickMilliseconds, queue, debt, null);
+
+    /// <summary>Records attribution for the slowest pass retained in the health sample.</summary>
+    public void ServerPass(long tick, double workMilliseconds, double tickMilliseconds, int queue, double debt, string? slowTick) =>
+        _health.ServerPass(tick, workMilliseconds, tickMilliseconds, queue, debt, slowTick);
 
     /// <summary>
     /// Freezes evidence synchronously before compression is scheduled; callers can attach it to a durable report later.

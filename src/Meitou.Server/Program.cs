@@ -190,7 +190,8 @@ static class Program
                 await saves.WaitAsync().ConfigureAwait(false);
                 try
                 {
-                    var captured = await loop.InvokeAsync(() => host.World.HasPendingDurableMutation ? null : checkpoints.Capture()).ConfigureAwait(false);
+                    var capture = await Task.Run(checkpoints.PrepareCapture).ConfigureAwait(false);
+                    var captured = await loop.InvokeAsync(() => host.World.HasPendingDurableMutation ? null : capture()).ConfigureAwait(false);
                     if (captured is not null)
                         await Task.Run(() => checkpoints.Commit(captured)).ConfigureAwait(false);
                     Console.WriteLine(captured is not null ? "Checkpoint saved." : "Checkpoint deferred: a critical persistence operation is pending.");

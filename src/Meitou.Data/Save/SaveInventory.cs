@@ -354,6 +354,9 @@ public static class SaveInventory
         var r = new FcsRecord { Type = (int)FcsRecordType.InventoryItemState, Name = "0" };
         if (item.Source is { } s)
         {
+            r.Strings.EnsureCapacity(s.Strings.Count);
+            r.Ints.EnsureCapacity(s.Ints.Count);
+            r.Floats.EnsureCapacity(s.Floats.Count);
             foreach (var (k, v) in s.Strings) r.Strings[k] = v;
             foreach (var (k, v) in s.Ints) r.Ints[k] = v;
             foreach (var (k, v) in s.Floats) r.Floats[k] = v;
@@ -385,8 +388,14 @@ public static class SaveInventory
         r.Floats["charges"] = item.Charges;
         r.Floats["quality"] = item.Quality;
         // A prosthetic's condition: written where the record had it or it is not zero.
-        foreach (var (k, v) in new[] { ("dam", item.Damage), ("wear", item.Wear), ("stun", item.Stun) })
-            if (v != 0 || r.Floats.ContainsKey(k)) r.Floats[k] = v;
+        Condition("dam", item.Damage);
+        Condition("wear", item.Wear);
+        Condition("stun", item.Stun);
+
+        void Condition(string key, float value)
+        {
+            if (value != 0 || r.Floats.ContainsKey(key)) r.Floats[key] = value;
+        }
         if (item.Lock is { } l)
         {
             r.Ints["lock lvl"] = l.Level;

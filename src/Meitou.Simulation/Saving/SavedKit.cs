@@ -231,8 +231,13 @@ public static class SavedKit
     /// <summary>
     /// The inventory as saved items, a container with its contents; each keeps the record it was read from (<see cref="ItemInstance.Saved"/>).
     /// </summary>
-    public static List<SaveItem> FromInventory(Inventory inventory) =>
-        [.. inventory.Items.Where(i => !InventoryCommands.IsLimbSection(i.Section)).Select(FromItem)];
+    public static List<SaveItem> FromInventory(Inventory inventory)
+    {
+        var items = new List<SaveItem>(inventory.Items.Count);
+        foreach (var item in inventory.Items)
+            if (!InventoryCommands.IsLimbSection(item.Section)) items.Add(FromItem(item));
+        return items;
+    }
 
     /// <summary>
     /// The saved item of <paramref name="i"/>, under its own section.
