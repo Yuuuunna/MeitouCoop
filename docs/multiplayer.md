@@ -715,7 +715,10 @@ not a success acknowledgement for character creation.
 
 `PopulationSystem` shares start-recipe generation with the legacy single-player path but separates
 multiplayer preparation/materialization and new-faction initialization. `StartPlayer` refuses an
-explicit-authority world. `InitializePlayerFaction` accepts only an unused runtime faction and directed
+explicit-authority world. For each player/NPC pair, both standings, coexistence and war use the NPC row.
+Deeds against players leave that row unchanged. Player/player and NPC/NPC pairs remain directed.
+The ownership index comes from the roster, including on restore. Old opposite cells remain inert.
+`InitializePlayerFaction` accepts only an unused runtime faction and directed
 diplomacy; it writes that faction's start funds/research and only diplomacy pairs involving that faction.
 It never clears town replacements or resets existing factions. A sponsored roster need not call it.
 `PreparePlayerSquad` generates an opaque world/producer-bound recipe using content faction templates and

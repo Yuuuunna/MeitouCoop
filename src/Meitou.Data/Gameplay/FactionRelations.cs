@@ -65,6 +65,13 @@ public sealed partial class FactionRelations
     /// </summary>
     public int PlayerFaction { get; set; } = -1;
 
+    // Live ownership index supplied by the world. Raw save cells stay directed.
+    internal IReadOnlySet<int>? PlayerFactions { get; set; }
+
+    internal bool UsesReverseRow(int a, int b) => PlayerFaction >= 0
+        ? a == PlayerFaction
+        : PlayerFactions is { Count: > 0 } players && players.Contains(a) && !players.Contains(b);
+
     /// <summary>
     /// How many <see cref="Event"/>s changed a value since the table was built, <see cref="Reset"/> or a save was loaded into it
     /// (<see cref="RestartChanges"/>); the state hash covers the table once this is above 0.
@@ -152,7 +159,7 @@ public sealed partial class FactionRelations
     public float Get(int a, int b)
     {
         if (!Contains(a) || !Contains(b)) return 0;
-        if (a == PlayerFaction) return a == b ? 100 : _relation[b * Count + a];
+        if (UsesReverseRow(a, b)) return a == b ? 100 : _relation[b * Count + a];
         return _relation[a * Count + b];
     }
 
@@ -168,7 +175,7 @@ public sealed partial class FactionRelations
     {
         if (!Contains(a) || !Contains(b)) return (0, 0);
         float before = Get(a, b);
-        if (a == b || a == PlayerFaction || Factions[a].NotReal) return (before, before);
+        if (a == b || UsesReverseRow(a, b) || Factions[a].NotReal) return (before, before);
         (float delta, float floor, float ceiling) = kind switch
         {
             RelationEventKind.Hit => (-0.05f * x, -20f, 100f),
@@ -198,7 +205,7 @@ public sealed partial class FactionRelations
     /// </summary>
     public (float Before, float After) Add(int a, int b, float delta)
     {
-        if (a == PlayerFaction && a >= 0) (a, b) = (b, a);
+        if (UsesReverseRow(a, b)) (a, b) = (b, a);
         float before = Get(a, b);
         if (a == b || !Contains(a) || !Contains(b)) return (before, before);
         float after = Math.Clamp(before + delta, -100, 100);
@@ -238,7 +245,7 @@ public sealed partial class FactionRelations
         if (a == b) return true;
         if (!Contains(a) || !Contains(b)) return false;
 
-        return a == PlayerFaction ? _coexist[b * Count + a] : _coexist[a * Count + b];
+        return UsesReverseRow(a, b) ? _coexist[b * Count + a] : _coexist[a * Count + b];
     }
     /// <summary>
     /// The relation a declaration of war sets, and the one the end of a war lifts a lower relation to (<c>FUN_1406b3000</c>, <c>FUN_1406b2f90</c>).
@@ -261,7 +268,7 @@ public sealed partial class FactionRelations
     /// </summary>
     public (float Before, float After, bool Started) DeclareWar(int a, int b)
     {
-        if (a == PlayerFaction && a >= 0) (a, b) = (b, a);
+        if (UsesReverseRow(a, b)) (a, b) = (b, a);
         if (a == b || !Contains(a) || !Contains(b)) return (0, 0, false);
         float before = Get(a, b);
         if (before < HostileThreshold) return (before, before, false);
@@ -278,7 +285,7 @@ public sealed partial class FactionRelations
     /// </summary>
     public (float Before, float After) EndWar(int a, int b)
     {
-        if (a == PlayerFaction && a >= 0) (a, b) = (b, a);
+        if (UsesReverseRow(a, b)) (a, b) = (b, a);
         if (a == b || !Contains(a) || !Contains(b)) return (0, 0);
         float before = Get(a, b);
         _war[a * Count + b] = false;
@@ -294,7 +301,7 @@ public sealed partial class FactionRelations
     /// </summary>
     public bool AtWar(int a, int b)
     {
-        if (a == PlayerFaction && a >= 0) (a, b) = (b, a);
+        if (UsesReverseRow(a, b)) (a, b) = (b, a);
         return a != b && Contains(a) && Contains(b) && _war[a * Count + b];
     }
 
@@ -376,7 +383,7 @@ public sealed partial class FactionRelations
     /// <summary>
     /// Registers an independent faction based on a content definition, preserving every existing pair and index.
     /// This is a Meitou multiplayer rule, not an original-game format rule. Call only at an exclusive world boundary.
-    /// Player factions use ordinary directed relation rows (PlayerFaction = -1 in multiplayer).
+    /// Ownership determines which row is used once a faction joins the player roster.
     /// </summary>
     public int RegisterFaction(string identity, string name, int template)
     {

@@ -53,6 +53,41 @@ public class PlayerCreationFactoryTests
     }
 
     [Fact]
+    public void MultiplayerUsesNpcStandingForBothViewsAndKeepsPlayerPairsDirected()
+    {
+        using var s = new Scene();
+        var r = s.Data.Relations;
+        int npc = s.Data.FactionIndex("20-t");
+        r.Set(s.A, npc, -21);
+        r.Set(npc, s.A, -90);
+        r.SetWar(npc, s.A, true);
+        var saved = r.Capture();
+        s.World.Players.SetMembership(new PlayerId(2), s.A, FactionPermission.All);
+        s.World.Players.SetMembership(new PlayerId(3), s.B, FactionPermission.All);
+        r.Restore(saved);
+        Assert.True(s.World.DescribeStanding(s.A, npc)!.Hostile);
+        Assert.Equal(-90, r.Get(s.A, npc));
+        Assert.True(r.AtWar(s.A, npc));
+        r.EndWar(s.A, npc);
+        Assert.False(r.AtWar(npc, s.A));
+        r.Set(npc, s.A, 0);
+        r.Event(s.A, npc, RelationEventKind.Knockout, 1);
+        Assert.Equal(0, r.Get(s.A, npc));
+        r.Event(npc, s.A, RelationEventKind.Knockout, 1);
+        Assert.Equal(-10, r.Get(s.A, npc));
+        r.Add(s.A, npc, 3);
+        Assert.Equal(-7, r.Get(npc, s.A));
+        r.DeclareWar(s.A, npc);
+        Assert.True(r.AtWar(npc, s.A));
+        Assert.Equal(-21, r.Capture().Relations[s.A * r.Count + npc]);
+        r.Set(s.A, s.B, 0);
+        r.Set(s.B, s.A, 10);
+        r.Add(s.A, s.B, -5);
+        Assert.Equal(-5, r.Get(s.A, s.B));
+        Assert.Equal(10, r.Get(s.B, s.A));
+    }
+
+    [Fact]
     public void NewFactionAndRosterDoNotResetExistingPlayersDiplomacyResearchOrInterface()
     {
         using var s = new Scene(); var world = s.World;

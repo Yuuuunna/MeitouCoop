@@ -1258,6 +1258,13 @@ public sealed partial class World : IDisposable
     /// </summary>
     void RegisterHooks(ITickSystem system, int systemIndex)
     {
+        var data = system switch
+        {
+            Population.PopulationSystem population => population.Data,
+            Meitou.Simulation.Player.PlayerSystem player => player.Data,
+            _ => null,
+        };
+        if (data is not null) data.Relations.PlayerFactions = Factions.PlayerIndices;
         foreach (var holder in _hookHolders) holder.Register(system, systemIndex);
     }
 

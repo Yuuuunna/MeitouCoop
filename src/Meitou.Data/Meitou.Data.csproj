@@ -11,6 +11,7 @@
     <Using Include="Meitou.Localisation" />
     <Using Include="CoreMathSharp" />
     <InternalsVisibleTo Include="Meitou.Runtime" />
+    <InternalsVisibleTo Include="Meitou.Simulation" />
   </ItemGroup>
 
   <ItemGroup>

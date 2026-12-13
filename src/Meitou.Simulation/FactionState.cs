@@ -34,7 +34,7 @@ public sealed class FactionState
             if (_playerOwned == value) return;
 
             _playerOwned = value;
-            Owner?.NoteOwnershipChange();
+            Owner?.NoteOwnershipChange(Index, value);
         }
     }
 
@@ -101,7 +101,15 @@ public sealed class FactionStates
     /// <summary>
     /// Invalidates projections that depend on player faction ownership.
     /// </summary>
-    internal void NoteOwnershipChange() => OwnershipRevision++;
+    internal void NoteOwnershipChange(int index, bool owned)
+    {
+        if (owned) _playerIndices.Add(index);
+        else _playerIndices.Remove(index);
+        OwnershipRevision++;
+    }
+
+    readonly HashSet<int> _playerIndices = [];
+    internal IReadOnlySet<int> PlayerIndices => _playerIndices;
 
     public IEnumerable<FactionState> All => _states.Values;
     public FactionState? Find(int index) => _states.GetValueOrDefault(index);

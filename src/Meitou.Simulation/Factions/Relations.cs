@@ -156,7 +156,7 @@ public static class PlayerRelations
     /// </summary>
     static void Observed(World world, FactionRelations relations, int a, int b, float before, float after, RelationCause cause)
     {
-        if (a == relations.PlayerFaction && a >= 0) (a, b) = (b, a);
+        if (relations.UsesReverseRow(a, b)) (a, b) = (b, a);
         world.RelationObservers.Observe(world, new RelationChange(world.Tick, a, b, before, after, cause));
     }
 
