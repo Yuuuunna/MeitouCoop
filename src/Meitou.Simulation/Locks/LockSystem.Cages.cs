@@ -192,7 +192,7 @@ public sealed partial class LockSystem
 
             // A locked cage of its own faction is opened by the release itself (Task_ReleasePrisoner clears the lock, Verified); another faction's
             // must be opened first.
-            if (cage.Lock is { EffectivelyLocked: true } && cage.Owner != c.Faction)
+            if (cage.Lock is { EffectivelyLocked: true } && !world.Parties.Assets.Owns(c, cage.Owner))
             {
                 if (c.IsPlayer) Say(world, c, "It's locked.");
                 continue;
@@ -202,7 +202,7 @@ public sealed partial class LockSystem
 
             // Letting a prisoner out of another faction's cage is the crime of lifting it out (FixtureRegistry.LiftOut): a pending code 7 against the
             // cage's owner.
-            if (cage.Owner >= 0 && cage.Owner != c.Faction)
+            if (cage.Owner >= 0 && !world.Parties.Assets.Owns(c, cage.Owner))
                 Crimes?.SetPending(world, s, CrimeCode.Terrorism, cage.Owner, prisoner, CrimeSystem.MinTimer);
 
             if (FreeBy(world, table.IdOf(s), c.Faction, prisoner, Crimes))

@@ -1092,7 +1092,7 @@ sealed class TooltipRuntime(PlayerInterface player)
     /// </summary>
     IEnumerable<TooltipLine> BlueprintRows(GameRecord research)
     {
-        var state = player.Session.CurrentSnapshot.Research;
+        var state = player.TownPanel.Research;
         int level = research.GetInt("level");
         yield return state.Known.Contains(research.StringId) ? new(Loc.Tr("Research already known"), "", TooltipTone.Title)
             : level > state.BenchLevel ? new(Loc.Tr("Needs research bench level {1,num}", level), "", TooltipTone.BadBright)
@@ -1109,14 +1109,14 @@ sealed class TooltipRuntime(PlayerInterface player)
     /// </summary>
     IEnumerable<TooltipLine> UnlockRows(GameRecord research)
     {
-        var known = player.Session.CurrentSnapshot.Research.Known;
+        var known = player.TownPanel.Research.Known;
         bool first = true;
 
         foreach (var req in research.GetReferences("requirements"))
         {
             if (player.RecordName?.Invoke(req.TargetStringId) is not { Length: > 0 } name) continue;
 
-            bool done = known.Contains(req.TargetStringId) || player.Session.CurrentSnapshot.UnlockedBuildings.Contains(req.TargetStringId);
+            bool done = known.Contains(req.TargetStringId) || player.Session.BuildingPlans(player.TownPanel.Owner).Contains(req.TargetStringId);
             yield return new(first ? Loc.Tr("Requirements:") : "", name, TooltipTone.Default, done ? TooltipTone.Cyan : TooltipTone.BadBright);
             first = false;
         }

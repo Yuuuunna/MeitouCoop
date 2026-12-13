@@ -215,7 +215,7 @@ sealed class FurnitureUse(PlayerInterface player)
     {
         var lead = player.Selected().MinBy(c => Vector3.DistanceSquared(c.Position, cage.Position));
         if (!occupantFirst && lead is { Carrying.IsNone: false }) return "use";
-        if (cage.Owner == player.Session.ActiveFaction) return "use";
+        if (player.Session.OwnsProperty(cage.Owner)) return "use";
 
         return cage.Locked ? "lockpick" : "door_escape";
     }
@@ -234,7 +234,7 @@ sealed class FurnitureUse(PlayerInterface player)
         if (selection.Count == 0) return verbs;
 
         bool occupied = !cage.Occupant.IsNone;
-        if (cage.Owner == player.Session.ActiveFaction) OwnCageVerbs(verbs, cage, occupied, clicked);
+        if (player.Session.OwnsProperty(cage.Owner)) OwnCageVerbs(verbs, cage, occupied, clicked);
         else OtherCageVerbs(verbs, cage, occupied, selection, clicked);
 
         return verbs;
@@ -458,7 +458,7 @@ sealed class FurnitureUse(PlayerInterface player)
     /// UseableStuff): <c>use</c> for the player's own, any other (an unowned one too) <c>lockpick</c> while locked and <c>scavenge</c> when not.
     /// </summary>
     internal string ContainerPointer(ContainerSpot container) =>
-        container.Owner == player.Session.ActiveFaction ? "use" : container.Locked ? "lockpick" : "scavenge";
+        player.Session.OwnsProperty(container.Owner) ? "use" : container.Locked ? "lockpick" : "scavenge";
 
     #endregion
 
@@ -501,7 +501,7 @@ sealed class FurnitureUse(PlayerInterface player)
             // A door missing from the published table is closed and unlocked. The leaf is where it has slid to (linear in the open amount: exact at
             // closed and open).
             var state = snapshot.Doors.GetValueOrDefault((door.Building, door.Door));
-            if (state.Broken && door.Owner != player.Session.ActiveFaction) continue;
+            if (state.Broken && !player.Session.OwnsProperty(door.Owner)) continue;
 
             var mesh = shapeOf(door.HostRecord, door.Door);
             if (mesh.Count == 0) continue;
@@ -550,7 +550,7 @@ sealed class FurnitureUse(PlayerInterface player)
     /// for another faction's, else <c>door</c>.
     /// </summary>
     internal string DoorPointer((DoorPick Door, bool Locked) pick) =>
-        DoorBroken(pick.Door) ? "spanner" : !pick.Locked ? "door" : pick.Door.Owner == player.Session.ActiveFaction ? "lock" : "lockpick";
+        DoorBroken(pick.Door) ? "spanner" : !pick.Locked ? "door" : player.Session.OwnsProperty(pick.Door.Owner) ? "lock" : "lockpick";
 
     /// <summary>
     /// A right press on a door (true, with a selection): another faction's locked door opens its context menu
@@ -562,7 +562,7 @@ sealed class FurnitureUse(PlayerInterface player)
     {
         if (player.SelectedIds().Count == 0 || PickDoor(p) is not { } pick) return false;
 
-        if (!player.InventoryWindows.PressShift && pick.Locked && pick.Door.Owner != player.Session.ActiveFaction && player.ContextMenuWindow.Menu(Loc.Tr("Door"), p, player.ContextMenuWindow.DoorVerbs(pick)) is { } now)
+        if (!player.InventoryWindows.PressShift && pick.Locked && !player.Session.OwnsProperty(pick.Door.Owner) && player.ContextMenuWindow.Menu(Loc.Tr("Door"), p, player.ContextMenuWindow.DoorVerbs(pick)) is { } now)
         {
             player.ContextMenuWindow.OpenMenu = now;
             return true;

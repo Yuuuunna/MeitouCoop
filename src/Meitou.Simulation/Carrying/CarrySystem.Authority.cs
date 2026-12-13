@@ -106,7 +106,7 @@ public sealed partial class CarrySystem
         var table = world.Characters;
         var target = table.Cold(body)!;
         var actor = table.Cold(carrier)!;
-        if (CanBeLifted(target) || actor.Snatching && Snatchable(target) || CanLiftFromCage(world, target, actor.Faction)) return true;
+        if (CanBeLifted(target) || actor.Snatching && Snatchable(target) || CanLiftFromCage(world, target, actor)) return true;
         if (!actor.IsPlayer) return false;
         if (AwakeFriend(world, carrier, body)) return true;
 

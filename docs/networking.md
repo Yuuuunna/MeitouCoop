@@ -11,12 +11,11 @@ need to decode and present server state through [mod synchronization](mod-sync.m
 `NetworkingCompatibilityTests` verifies content/order/rule changes, normalization and mismatch handling.
 
 **Observed** (source): `ServerCompatibility.EngineBuild` is the shared client/server identity for the integrated upstream rules.
-The current identity is `meitou-upstream-d6c910840-authority-11`. Both endpoints require
-[acknowledged motion deltas](networking-next.md#acknowledged-motion-deltas), character panel patches, party distress markers and private supply and building permissions
-(field 1084, party command 175 accepts individual switches, cooperation, placement with blueprints and full revocation). Delegated site commands echo the displayed `AccessRevision`. Building field 1002 includes
-the manager's outpost number. Party field 1084 carries the endpoints' grants, persistence choices and approved building catalogues.
-Command 79 includes the displayed stock revision for delegated sorting. Command 100 names the delegated anchor,
-and command 175 can bind an explicit outpost batch. Admission also requires
+The current identity is `meitou-upstream-d6c910840-authority-12`. Both endpoints require
+[acknowledged motion deltas](networking-next.md#acknowledged-motion-deltas), character panel patches, party distress markers and shared party property.
+Party component 1084 carries the recipient's shared owners. Command 175 accepts roster operations only.
+Buildings retain their outpost number in field 1002. Ordinary placement, stock and control commands bind the owner's
+published membership revision. Admission also requires
 lasting-character IDs, tag heights, resolved mod tints,
 named mod sounds, cage-click commands, item-tag digests, compressed JSON component envelopes,
 experience rules, corpse-machine sound metadata, sparse binary ragdoll poses, shared authority visuals, counted stack lifts,

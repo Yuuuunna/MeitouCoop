@@ -774,7 +774,7 @@ sealed class ProductionWindows(PlayerInterface player)
     {
         var detail = player.Session.CurrentSnapshot.InspectedBuilding;
         bool inspected = detail is not null && m.Site == detail.Instance;
-        bool mine = player.Session.CurrentSnapshot.Buildings.FirstOrDefault(s => s.Id == m.Site)?.Owner == player.Session.ActiveFaction
+        bool mine = player.Session.OwnsProperty(m.AuthorityFaction)
             || (inspected && detail is { Owned: true });
         bool manage = m.ControlRevision != 0 && (player.Session.IsRemote || mine);
         var rows = new List<PlayerInterface.HudLine>(2);
@@ -989,8 +989,6 @@ sealed class ProductionWindows(PlayerInterface player)
     /// Storage arrangement requires an open container session or authority to manage the machine.
     /// </summary>
     bool CanArrange(MachineSnapshot? machine) => machine is { Storage: not null }
-        && (player.Session.CurrentSnapshot.Party?.Received(player.Session.LocalPlayer, machine.Site, machine.AuthorityFaction) is not { } grant
-            || (grant.Rights & SiteRight.Arrange) != 0)
         && (machine.IsContainer ? machine.ContainerSessionId != 0 && machine.StorageRevision != 0 : machine.ControlRevision != 0);
 
     /// <summary>
@@ -1610,7 +1608,8 @@ sealed class ProductionWindows(PlayerInterface player)
         else if (press.Site is null && tab == TutorialPanel.ResearchTab && target.Action.StartsWith(ResearchQueuedAction, StringComparison.Ordinal))
         {
             string moved = press.Action[ResearchQueuedAction.Length..];
-            player.Say(new MoveResearch(moved, target.Action[ResearchQueuedAction.Length..]) { Tick = tick });
+            player.Say(new MoveResearch(moved, target.Action[ResearchQueuedAction.Length..])
+            { Tick = tick, Faction = player.TownPanel.Owner, QueueRevision = player.TownPanel.Research.QueueRevision });
         }
     }
 
@@ -1659,7 +1658,7 @@ sealed class ProductionWindows(PlayerInterface player)
     /// </summary>
     internal void BindResearchTab(UiBindings b)
     {
-        var research = player.Session.CurrentSnapshot.Research;
+        var research = player.TownPanel.Research;
         var categories = research.Available.Select(r => r.Category).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         if (ResearchCategory is null || !categories.Contains(ResearchCategory))
             ResearchCategory = categories.FirstOrDefault();
@@ -1693,11 +1692,11 @@ sealed class ProductionWindows(PlayerInterface player)
         {
             ResearchFocus = e.Action[15..];
             player.Say(new QueueResearch(ResearchFocus)
-            { Tick = player.Session.CommandTick, Faction = player.Session.ActiveFaction, QueueRevision = player.Session.CurrentSnapshot.Research.QueueRevision });
+            { Tick = player.Session.CommandTick, Faction = player.TownPanel.Owner, QueueRevision = player.TownPanel.Research.QueueRevision });
         }
         else if (e.Action.StartsWith(ResearchCancelAction, StringComparison.Ordinal))
             player.Say(new CancelResearch(e.Action[ResearchCancelAction.Length..])
-            { Tick = player.Session.CommandTick, Faction = player.Session.ActiveFaction, QueueRevision = player.Session.CurrentSnapshot.Research.QueueRevision });
+            { Tick = player.Session.CommandTick, Faction = player.TownPanel.Owner, QueueRevision = player.TownPanel.Research.QueueRevision });
     }
 
     /// <summary>
@@ -1764,7 +1763,7 @@ sealed class ProductionWindows(PlayerInterface player)
     {
         if (player.FaithfulScreens.GetTab("overview", "TabsMain") != TutorialPanel.ResearchTab) return;
 
-        var research = player.Session.CurrentSnapshot.Research;
+        var research = player.TownPanel.Research;
         float line = MathF.Max(18, 24 * player.UiScale);
         var ink = new Vector4(0.86f, 0.82f, 0.71f, 1);
 

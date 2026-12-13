@@ -177,7 +177,7 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
     {
         if (world.GroundItems.Find(order.Item) is not { } item) return;
         var table = world.Characters;
-        int owner = order.Issuer is { } issuer ? world.Players.Find(issuer)!.OwnerForPlay(item.OwnedBy) : item.OwnedBy;
+        int owner = ItemOwnership.Owner(order.Issuer is { } issuer ? world.Players.Find(issuer) : null, item);
         bool walkOnly = !order.Alt && owner >= 0 && owner != (world.CommandPlayer(order)?.Faction ?? -1);
         if (walkOnly) world.Post(order.Issuer ?? PlayerId.Local, "Hold down the ALT key to steal items");
         int best = -1;
@@ -332,7 +332,7 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
         // Another faction's item is stolen from its owner (the "Steal" pick-up); what stays on the ground keeps its old mark.
         int before = item.Item.Quantity;
         var mark = item.Item.Mark;
-        int faction = world.Players.Find(player)?.OwnerForPlay(item.OwnedBy) ?? item.OwnedBy;
+        int faction = ItemOwnership.Owner(world.Players.Find(player), item);
         bool theft = faction >= 0 && faction != c.Faction;
         if (theft) item.Item.Mark = OwnerMark(world, item);
         var owner = item.Item.Mark.Owner;

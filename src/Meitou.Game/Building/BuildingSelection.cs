@@ -436,12 +436,11 @@ sealed class BuildingSelection(PlayerInterface player)
         bool own = focus.SiteId is not null;
         var site = player.Session.CurrentSnapshot.Buildings.FirstOrDefault(s => s.Id == focus.Instance);
         int? owner = site?.Owner ?? WorkOwnerOf(focus.Instance);
-        var access = player.Session.CurrentSnapshot.Party?.Received(player.Session.LocalPlayer, focus.Instance, owner ?? -1);
-        bool playerSite = site is not null && (site.Owner == player.Session.ActiveFaction || access?.Rights == Simulation.SiteRight.All);
+        bool playerSite = site is not null && player.Session.OwnsProperty(site.Owner);
         // A town building the player owns (bought, or the player's in the save) gets the buttons of a building of the player's
         // (the original's slot 79: the owner is the player's faction).
         var detail = player.Session.CurrentSnapshot.InspectedBuilding is { } d && d.Instance == focus.Instance ? d : null;
-        bool mine = owner == player.Session.ActiveFaction || detail is { Owned: true };
+        bool mine = owner is { } faction && player.Session.OwnsProperty(faction) || detail is { Owned: true };
         var inspected = AddStateLines(focus, site, detail, playerSite, state, stats);
 
         // Slot 114 asks slot 97 (broken, +0x3b6) before completion: a machine being dismantled reads Broken, not Under construction.
@@ -456,8 +455,7 @@ sealed class BuildingSelection(PlayerInterface player)
         (status, bad) = powerSite ? ProductionWindows.GeneratorWord(unfinished!) ?? (status, bad) : (work, workBad);
 
         AddPublicLines(focus, site, detail, mine, playerSite, stats);
-        bool priorities = playerSite || (access?.Rights & Simulation.SiteRight.Settings) > 0;
-        if (priorities && site is { Complete: true } && player.UiMode == Data.Ui.UiMode.Meitou) AddPriorityLines(focus, stats);
+        if (playerSite && site is { Complete: true } && player.UiMode == Data.Ui.UiMode.Meitou) AddPriorityLines(focus, stats);
         var header = HeaderLine(focus, site, detail, mine, owner, inspected);
         return (header, [.. state], [.. stats], status, bad, [.. extended]);
     }
@@ -786,8 +784,7 @@ sealed class BuildingSelection(PlayerInterface player)
             return;
         }
 
-        var snapshot = player.Session.CurrentSnapshot;
-        if (UnlockedUpgradeOf?.Invoke(site.Record, false, snapshot.UnlockedBuildings) is { } up && DataOf(up) is { } higher)
+        if (UnlockedUpgradeOf?.Invoke(site.Record, false, player.Session.BuildingPlans(site.Owner)) is { } up && DataOf(up) is { } higher)
         {
             var tip = new StringBuilder($"{Loc.Tr("Upgrades To:")} {ShownText.Record(higher.Id, higher.Name)}");
             AppendOwed(tip, higher, site.Materials);
@@ -814,7 +811,7 @@ sealed class BuildingSelection(PlayerInterface player)
     void AddWallUpgradeLine(Simulation.Construction.BuildingSnapshot site, List<PlayerInterface.HudLine> state)
     {
         var snapshot = player.Session.CurrentSnapshot;
-        if (UnlockedUpgradeOf?.Invoke(site.Record, true, snapshot.UnlockedBuildings) is not { } up || DataOf(up) is not { } higher) return;
+        if (UnlockedUpgradeOf?.Invoke(site.Record, true, player.Session.BuildingPlans(site.Owner)) is not { } up || DataOf(up) is not { } higher) return;
 
         var wall = site.WallParent is { } parent ? snapshot.Buildings.FirstOrDefault(s => s.Id == parent) ?? site : site;
         var tip = new StringBuilder($"{Loc.Tr("Upgrades To:")} {ShownText.Record(higher.Id, higher.Name)}");
@@ -1224,7 +1221,7 @@ sealed class BuildingSelection(PlayerInterface player)
         }
 
         if (player.Session.CurrentSnapshot.Buildings.FirstOrDefault(s => s.Id == id) is not { } site
-            || site.Owner != player.Session.ActiveFaction) return;
+            || !player.Session.OwnsProperty(site.Owner)) return;
         if (action == "building-upgrade") player.Say(new Simulation.Construction.UpgradeSite(id) { SiteRevision = site.SiteRevision, RootRevision = site.RootRevision, Tick = player.Session.CommandTick });
         else if (action == "building-downgrade") player.Say(new Simulation.Construction.DowngradeSite(id) { SiteRevision = site.SiteRevision, RootRevision = site.RootRevision, Tick = player.Session.CommandTick });
         else if (action == "building-public")

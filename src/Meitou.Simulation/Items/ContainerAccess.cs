@@ -304,15 +304,12 @@ public static class ContainerAccess
     internal static ulong NextSession() => checked((ulong)Interlocked.Increment(ref s_nextContainerSession));
 
     /// <summary>
-    /// A deposit-only window can receive items while the stock projection stays hidden.
+    /// Opening a machine checks the current faction and property permissions.
     /// </summary>
     static bool MayOpenMachine(World world, OpenContainerOrder command, Construction.BuildSite site)
     {
         if (command.Issuer is not { } issuer) return true;
         if (!Production.ProductionSystem.WorkSiteOpen(world, site)) return false;
-        if (command.AccessRevision != 0)
-            return world.Parties.Assets.Allows(command, site.Id, SiteRight.View) || world.Parties.Assets.Allows(command, site.Id, SiteRight.Deposit);
-
         if (world.Players.Find(issuer) is not { } player) return false;
         if (site.Owner < 0) return true;
         if (player.MembershipRevision(site.Owner) != command.FactionGrantRevision) return false;
@@ -340,8 +337,7 @@ public static class ContainerAccess
 
         if (player.OpeningContainer is not null) return true;
 
-        return request.AccessRevision != 0 ? production.SharedSourceValid(world, site.Id, actor)
-            : production.AtInventory(world, characters.Next[slot], site.Id);
+        return production.AtInventory(world, characters.Next[slot], site.Id);
     }
 
     internal static bool MayOpenContainer(World world, int slot, Items.OpenContainerOrder command)

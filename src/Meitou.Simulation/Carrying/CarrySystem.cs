@@ -206,9 +206,9 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     /// <summary>
     /// Without a lifter only open cages qualify.
     /// </summary>
-    static bool CanLiftFromCage(World world, CharacterCold cold, int? faction = null) =>
+    static bool CanLiftFromCage(World world, CharacterCold cold, CharacterCold? carrier = null) =>
         cold is { IsImprisoned: true, Race.Carriable: true, InWhat: { } id } && cold.CarriedBy.IsNone
-            && world.Fixtures.Find(id) is { } cage && cage.AllowsLift(faction);
+            && world.Fixtures.Find(id) is { } cage && cage.AllowsLift(world, carrier);
 
     /// <summary>
     /// How near a carrier or looter must come to a body, the lift and loot rows' <c>isAtLocation</c> on a character (AI slot 11
@@ -469,7 +469,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
 
         var carriers = Who(world, order, order.Carriers);
         if (table.Cold(body) is { IsImprisoned: true, InWhat: { } id } && world.Fixtures.Find(id) is { Lock.EffectivelyLocked: true } cage
-            && !carriers.Any(c => table.TryResolveNext(c, out int slot) && cage.AllowsLift(table.Cold(slot)!.Faction)))
+            && !carriers.Any(c => table.TryResolveNext(c, out int slot) && cage.AllowsLift(world, table.Cold(slot))))
         {
             world.Post(order.Issuer ?? PlayerId.Local, LocText.Tr("The cage is locked."));
             return;

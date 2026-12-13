@@ -55,6 +55,22 @@ public class ClientCommandBindingTests
         Assert.Throws<InvalidOperationException>(() => ClientCommandBinding.Bind(view, new SandboxMovement(A, 1, 100) { Tick = 0 }, [A], 7));
     }
 
+    /// <summary>
+    /// An outpost's door controls use the displayed building owner even while the selected squad belongs to a different faction.
+    /// </summary>
+    [Fact]
+    public void PartyDoorCommandsBindThePropertyOwner()
+    {
+        var original = View();
+        var view = original with { Roles = [original.Roles[0]] };
+        var doors = ClientCommandBinding.Bind(view, new ToggleDoorsOrder("wall-piece") { Tick = 0 }, [A], 7);
+        var locks = ClientCommandBinding.Bind(view, new ToggleDoorLocksOrder("wall-piece") { Tick = 0 }, [A], 7);
+        Assert.Equal(9, Assert.IsType<ToggleDoorsOrder>(doors.Command).Faction);
+        Assert.Equal(9, Assert.IsType<ToggleDoorLocksOrder>(locks.Command).Faction);
+        Assert.Equal(8UL, doors.Expected.MembershipRevision);
+        Assert.Equal(8UL, locks.Expected.MembershipRevision);
+    }
+
     [Fact]
     public void FactionAndPropertyCommandsCarryTheCorrectMembershipEvenAcrossDifferentOwners()
     {

@@ -175,10 +175,10 @@ public class ConstructionTests
     }
 
     /// <summary>
-    /// An invited builder may supply materials but cannot dismantle the site or continue after a kick.
+    /// The same membership covers old and new sites. Departure cancels ongoing work.
     /// </summary>
     [Fact]
-    public void PartyConstructionKeepsOwnershipAndRevokesTheRunningOrder()
+    public void PartyConstructionIncludesNewSitesWithoutReauthorization()
     {
         using var rig = new Rig();
         var world = rig.World;
@@ -196,30 +196,16 @@ public class ConstructionTests
         var worker = Connect(b.Id);
         var town = world.Buildings.AddTown(site.Position, site.Owner);
         site.Town = town.Number;
-        var second = AddSite(rig, Hut, site.Owner, site.Position + new Vector3(150, 0, 0));
-        second.Town = town.Number;
         Send(a.Id, new PartyCommand(PartyAction.Invite, b.Id) { Tick = world.Tick });
         Send(b.Id, new PartyCommand(PartyAction.Accept, a.Id) { Tick = world.Tick });
-        Send(a.Id, new PartyCommand(PartyAction.SetAsset, b.Id)
-        {
-            Tick = world.Tick,
-            Asset = new(site.Id, world.BuildingRevision(site), Party(owner).SupplyRevision, SiteRight.Build, true)
-            {
-                Town = town.Number,
-                Batch = [new(site.Id, world.BuildingRevision(site)), new(second.Id, world.BuildingRevision(second))]
-            }
-        });
-        Assert.Equal(2, Party(worker).Assets.Count);
-        Send(a.Id, new PartyCommand(PartyAction.SetAsset, b.Id)
-        {
-            Tick = world.Tick,
-            Asset = new(second.Id, world.BuildingRevision(second), Party(owner).SupplyRevision, SiteRight.Build, false)
-        });
-        var access = Assert.Single(Party(worker).Assets);
-        Assert.Equal(site.Id, access.Site);
-        Send(b.Id, Displayed(world, new DismantleOrder([actor], site.Id) { Tick = 0, AccessRevision = access.Revision }, site));
-        Assert.Null(cold.BuildSite);
-        Send(b.Id, Displayed(world, new BuildOrder([actor], site.Id) { Tick = 0, AccessRevision = access.Revision }, site));
+        Assert.True(Party(worker).HasAccess(site.Owner));
+        var construction = world.SystemOf<ConstructionSystem>()!;
+        Assert.Equal(site.Id, construction.EngineerWork(world, actor.Slot)?.Id);
+        var second = AddSite(rig, Hut, site.Owner, site.Position + new Vector3(150, 0, 0));
+        second.Town = town.Number;
+        Send(b.Id, Displayed(world, new DismantleOrder([actor], second.Id) { Tick = world.Tick }, second));
+        Assert.Equal(second.Id, cold.BuildSite);
+        Send(b.Id, Displayed(world, new BuildOrder([actor], site.Id) { Tick = world.Tick }, site));
         world.RunTicks(90);
         Assert.Equal(site.Id, cold.BuildSite);
         Assert.Equal(2, site.Owner);
@@ -228,7 +214,8 @@ public class ConstructionTests
         world.RunTicks(100);
         Assert.Equal(delivered, site.Deliverable);
         Assert.Null(cold.BuildSite);
-        Assert.Empty(Party(worker).Assets);
+        Assert.False(Party(worker).HasAccess(site.Owner));
+        Assert.Null(construction.EngineerWork(world, actor.Slot));
 
         PartyView Party(AuthorityConnection c) => world.Authority.CaptureView(c, new(), new(100))!.Snapshot.Party!;
         AuthorityConnection Connect(PlayerId player)

@@ -415,7 +415,7 @@ public sealed partial class LockSystem : IStateHashed, Player.IDutyRelease, IDut
     /// </summary>
     internal static bool IsMine(World world, CharacterCold c, string building) =>
         world.Fixtures.DoorOwner(building) == c.Faction || world.Fixtures.OwnsBuilding(building, c.Faction)
-        || world.Squads.Find(c.SquadId)?.HomeBuilding?.Key == building;
+        || world.Parties.Assets.SharedBuilding(c, building) || world.Squads.Find(c.SquadId)?.HomeBuilding?.Key == building;
 
     #endregion
 

@@ -185,7 +185,7 @@ roster and save records.
 
 Automatic healing/help/rescue, food consumption/storage searches and turret shoot-first use the role's
 controller settings. Offline controllers retain settings; unassigned roles use defaults. Cross-controller
-squad food sharing requires both players' sharing option and the same faction/squad. Party supplies are a separate opt-in below. Transfers change which
+squad food sharing requires both players' sharing option and the same faction/squad. Shared outpost storage is described below. Transfers change which
 controller supplies options. Personal AI-option commands accept only defined individual flags.
 
 **Observed** (`AiSystem.PlayerOwnGoals`, `PlayerFactionWeigh`; source): runtime player factions read their `AI Goals`, including
@@ -338,7 +338,7 @@ Disk identity/grant persistence is covered under [persistence boundaries](#persi
 **Verified** by `PartyAuthorityTests`. Players can invite across factions while solo or leading a party of up to 32 members. Mutual offers form a party
 and each inviter can hold up to 16 pending offers. The first member leads. On departure the next member takes over, and a one-person
 remainder disbands. Disconnect clears offers involving the player and keeps established membership. Teammates count as friendly for
-medical and rescue actions, perception and assault checks. Cross-faction theft keeps its existing ownership checks.
+medical and rescue actions, perception and assault checks. Personal inventories keep their ownership checks.
 
 **Verified** by `PartyAuthorityTests`. Teammate roles enter recipient observation within one zone along both axes or within squared
 horizontal distance `1.2e8` of an owned living role, subject to the requested zones. That extension publishes the teammate only.
@@ -360,71 +360,23 @@ Send selected issues an ordinary ground move to the sampled point; it does not t
 
 **Observed** (`PlayerInterface`, `ContextMenuWindow`, `CarrySystem`, `BedSystem`): a teammate's quick action favours medical aid or lifting over loot;
 the menu offers escort orders and separate player trade. Cross-faction rescue jobs include teammates with Rescue Allies enabled on the rescuer.
-Approach and attachment recheck eligibility. Party friendship overrides faction hostility for bed consideration, not bed access, fees or ownership.
+Approach and attachment recheck eligibility. Party members use shared beds without a rental fee.
 
 **Observed** (`CombatSystem`, `CombatEngageFilters`, `ShootAt`, `CarrySystem`): party roles are excluded from deliberate combat targeting, including
 queued orders and target reviews after joining. Party membership does not suppress incidental hits or merge diplomatic relations.
 
-### One-click party access
+### Shared party outposts
 
-**Observed** (`PlayerPartyPanel`, `PartySupplies`, `PartyAssets`): any member can grant one online teammate full access for the session.
-`WorldPlayer.OwnerForPlay` treats the donor’s managed factions as unowned for this recipient. Normal commands use the owner’s resources,
-including funds and research. This overrides individual settings for all sites, packs and nearby stores. `PlayableRoles` includes the donor’s
-characters and inventories without changing the saved controller. Shared roles and factions are not admission rights and cannot be delegated.
-Role and faction snapshots expire on revocation, disconnect or departure. Individual settings then apply again. Physical rules still apply.
+**Verified** by `PartyAuthorityTests`, `ConstructionTests`, `PlacementAuthorityTests`, `ContainerAuthorityTests` and `ProductionTests`.
+Joining shares property management in both directions for every faction directly managed by a party member. Existing and new sites use
+the same owner index. Leaving, dismissal or loss of management removes access. Disconnect and checkpoint restore preserve the party.
+Character control, squad management, personal inventories and funds stay separate.
 
-### Individual party supplies
-
-**Observed** (`PartySupplies`, `WorldParties`, `PlayerPartyPanel`): only the donor can enable food and medical use for a specific online teammate.
-The recipient sees the reverse direction read-only. Grants are off by default, expire on either account's departure or disconnect, and are not saved.
-Changes bind the donor's current revision. Only the two accounts see the flags; no new inventory or location is published.
-
-**Observed** (`FeedSystem`, `FirstAidSystem`, `PartySupplies.Search`): personal and normal squad food precede shared food. Worn packs require Share Food
-on both roles; animal packs also require Pack animals. Medical use covers bandages, repairs and splinting. Personal kits win; borrowed kits are not cached.
-A manager can include one displayed storage building per recipient. Consumption rechecks control, proximity, floor, obstruction, site and membership
-revisions, machine access and storage filters. No transfer, storage management or general looting permission follows from these grants.
-
-### Individual party building access
-
-**Observed** (source): the party panel edits one selected building for one teammate. The asset manager, recipient,
-site instance, site revision and manager membership bind each grant. An edit replaces the operation revision.
-Disconnect removes session grants. Keep access explicitly retains permissions through disconnect and saves,
-except demolition. Either endpoint leaving or being kicked removes both directions. Party checkpoint schema 2
-validates the roster, manager membership, owner, record and constructed site before rebinding. Schema 1 migrates
-with no grants. A resource or general store can
-accept deposits without exposing stock. Manual withdrawal requires View and Withdraw. Arrange and Settings control
-sorting and priority separately. The authority rechecks range, room, locks, actor, grant and inventory versions.
-A swap or charge merge can remove an item and requires withdrawal. Invalid cursor custody uses the regular return path.
-Shared sorting binds both the stock and control versions. Shared count-only input slots refuse marked goods
-because they cannot retain item provenance. These operations confer neither faction membership nor supply access.
-
-**Observed** (source): production workers earn their own XP. Research progress, recipes, power, water,
-inputs, costs and finished stock remain with the machine owner until an authorized transfer. Operate and
-Research are separate. Queue with View edits craft orders using the owner's unlocks, without power controls.
-Automatic pickup requires Haul and Withdraw at the source, delivery requires Haul and Deposit at the destination.
-Workers carry collected goods in their ordinary inventories. Revocation interrupts the leg without reclaiming
-that cargo. Delegated jobs bind the controller and grant revision and are omitted from saves alongside delegated
-orders. Machine candidates come from nearby cells, then use the usual range, item, priority and capacity rules.
-
-**Observed** (source): Build, Repair, Upgrade and Demolish are independent. A shared engineer job stays
-on its named building. A builder may use carried materials, its own loose supplies and explicitly authorized
-automatic sources. An upgrade uses the site owner's unlocks. Delegated demolition requires a worker and
-retains normal obstruction checks. Instant removal, cancellation, moving and public status remain manager-only.
-
-**Observed** (source): Enter excludes the authorized visitor from the site's stranger and trespass checks.
-Doors permits the building-wide open/close action only on unlocked leaves. Security controls remain private.
-Repair can target a damaged door. A player-built bed checks the controller's Bed grant on approach and arrival,
-including automatic selection. This does not alter town rental rules, capacity or power checks.
-
-**Observed** (source): a bulk change names up to 2048 existing sites in one manager-owned outpost.
-All listed instances are validated first. Compatible sites receive individual grants, editable separately.
-The cooperation preset adds construction, repair, entry, doors, beds, stock viewing and transfers, hauling,
-operation, craft queues and research work. It preserves unrelated rights and duration. Full revocation clears
-all rights from this manager. Demolition can only be enabled individually. Bulk blueprint sharing pairs Place
-and Technology on each eligible site. Place authorizes new plans inside that site's outpost,
-owned by the outpost faction. The owner must know the plans. Without Technology the builder must also know them.
-Together they expose the owner's building catalogue only for the delegated build menu. Neither placement nor
-technology authorizes a wallet debit, transfers unlocks or grants work on the resulting sites.
+**Observed** in `WorldParties`, `PartyAssets`, `TownPanel`, `BuildMode` and `PartySupplies`.
+Roster and management changes rebuild the index. Older schema 2 site settings are validated and superseded by the roster.
+The town under the camera supplies the build catalogue and research queue. Ordinary construction, demolition, production,
+storage, hauling and door commands bind the property owner. Work and inventory windows recheck access.
+Nearby warehouses can supply food and medical items subject to ordinary physical and storage rules. Party membership does not open backpacks.
 
 ## Authorized world views
 
@@ -810,7 +762,7 @@ controlled partner may change while reach and theft still belong to the opening 
 closes when its opener leaves the selection.
 
 Loot inventories publish only while the recipient's original actor grant/session remains valid. Medical,
-carrying and facility work rechecks authority during execution; borrowed kits require the explicit party supply grant above.
+carrying and facility work rechecks authority during execution; shared kits come from accessible party storage.
 Beds charge the acting faction with spending permission. Mixed-faction bed, lock and caging commands bind each acting faction's
 membership revision; queued orders retain their actor's revision. Fixture/group revisions reject replaced/reowned facilities.
 Closing the map acknowledges only the recipient's recent town and camp discoveries. Disconnect retains role grants and attached

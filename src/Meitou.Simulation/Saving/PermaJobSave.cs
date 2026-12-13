@@ -40,7 +40,7 @@ public static class PermaJobSave
     {
         int key = 0;
         foreach (var job in cold.Jobs)
-            if (job.Access.Revision == 0 && modJobs?.ContainsKey(job.Type) != true) yield return (key++, job);
+            if (modJobs?.ContainsKey(job.Type) != true) yield return (key++, job);
     }
 
     /// <summary>

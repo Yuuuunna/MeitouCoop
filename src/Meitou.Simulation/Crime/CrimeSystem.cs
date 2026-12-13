@@ -770,7 +770,7 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
     {
         var table = world.Characters;
         if (PremisesOf(world, t) is not { } house || table.Cold(w) is not { } wc || table.Cold(t) is not { } c) return false;
-        if (world.Parties.Assets.Allows(c, house.Key, SiteRight.Enter)) return false;
+        if (world.Parties.Assets.SharedBuilding(c, house.Key)) return false;
         if (RegardsFriendly(world, w, t) || SquadRegistry.IsAnimal(c)) return false;
         if (wc.SquadId >= 0 && world.Squads.Find(wc.SquadId) is { } squad && HomeKey(squad) == house.Key)
             return Resident(world, table.IdOf(w), squad, c, house);
@@ -859,7 +859,7 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
         t.RecentlyWanted = RecentlyWantedSeconds;
         if (town < 0) return;   // the original also needs the speaker's faction not hostile to its town's (a town squad's is its town's here)
         if (t.Pending is null && squad is not null && HomeKey(squad) is { } home && !world.Fixtures.IsPublic(home) && world.Sight.BuildingOf(target) == home
-            && !world.Parties.Assets.Allows(t, home, SiteRight.Enter)
+            && !world.Parties.Assets.SharedBuilding(t, home)
             && SetPending(world, target, CrimeCode.Trespassing, s.Faction, table.IdOf(speaker), MinTimer)) t.Pending!.Timer = AlarmTimer;
         if (t.Pending is { } crime) TownAlarm(world, target, town, crime.Code, crime.VictimFaction);
     }

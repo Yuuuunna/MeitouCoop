@@ -375,7 +375,7 @@ public sealed partial class LockSystem
         if (state == 2 && !c.BashErrand && DoorPlan.AggressiveTowards(world, Combat, c, g.Building, main.Door.Position) <= 1) return false;
 
         // Its own faction's locked gate is unlocked at the leaf, not bashed (see UnlocksOwn).
-        if (!UnlocksOwn(main.Door, c, world.Characters.Cold(t)) && !_gatePlan.PlansBash(world, Combat, this, s, t, g.Building, main.Door, main.Spot)) return false;
+        if (!UnlocksOwn(world, main.Door, c, world.Characters.Cold(t)) && !_gatePlan.PlansBash(world, Combat, this, s, t, g.Building, main.Door, main.Spot)) return false;
         c.Bashing = main.Door.Id;
         c.BashTime = 0;
         return true;

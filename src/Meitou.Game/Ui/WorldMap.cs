@@ -1194,18 +1194,10 @@ sealed class WorldMap(PlayerInterface player)
 
     /// <summary>
     /// Storage transactions use the shown revision. A fixture container additionally uses its active session and opener.
-    /// A party grant must allow the requested direction.
     /// </summary>
-    bool CanTransferMachine(MachineSnapshot machine, CharacterSnapshot actor, WorldSnapshot snapshot, SiteRight rights, out ulong accessRevision)
-    {
-        var grant = snapshot.Party is { } party && !party.FullAccess.ContainsKey(machine.AuthorityFaction)
-            ? party.Received(player.Session.LocalPlayer, machine.Site) : null;
-        accessRevision = grant?.Revision ?? 0;
-        return CanAct(actor)
-            && (!player.IsRemoteSession || machine.StorageRevision != 0 && (!machine.IsContainer
-                || machine.ContainerSessionId != 0 && machine.ContainerOpener == actor.Id && snapshot.OpenContainer == machine.Site))
-            && (grant is null || (grant.Rights & rights) == rights);
-    }
+    bool CanTransferMachine(MachineSnapshot machine, CharacterSnapshot actor, WorldSnapshot snapshot) =>
+        CanAct(actor) && (!player.IsRemoteSession || machine.StorageRevision != 0 && (!machine.IsContainer
+            || machine.ContainerSessionId != 0 && machine.ContainerOpener == actor.Id && snapshot.OpenContainer == machine.Site));
 
     /// <summary>
     /// Takes an item from the clicked machine into the resolved character's inventory.
@@ -1213,7 +1205,7 @@ sealed class WorldMap(PlayerInterface player)
     bool TakeFromWindow(ItemWindow source, MachineSnapshot machine, int code, bool shift, WorldSnapshot snapshot)
     {
         if (OtherWindow(source) is not { Character: { ItemGrid: { } grid } actor }) return false;
-        if (!CanTransferMachine(machine, actor, snapshot, SiteRight.Withdraw | SiteRight.View, out ulong access)) return TransferUnavailable();
+        if (!CanTransferMachine(machine, actor, snapshot)) return TransferUnavailable();
 
         int slot = code >= 1000 ? -1 : code - 10;
         int index = Math.Max(0, code - 1000);
@@ -1234,7 +1226,6 @@ sealed class WorldMap(PlayerInterface player)
             InventoryRevision = grid.Revision,
             StorageRevision = machine.StorageRevision,
             ContainerSessionId = machine.IsContainer ? machine.ContainerSessionId : 0,
-            AccessRevision = access,
         });
         return true;
     }
@@ -1244,7 +1235,7 @@ sealed class WorldMap(PlayerInterface player)
     /// </summary>
     bool PutInWindow(CharacterSnapshot source, MachineSnapshot machine, InventoryItemToken token, int count, WorldSnapshot snapshot)
     {
-        if (!CanTransferMachine(machine, source, snapshot, SiteRight.Deposit, out ulong access)) return TransferUnavailable();
+        if (!CanTransferMachine(machine, source, snapshot)) return TransferUnavailable();
 
         int slot = -1;
         if (machine.Inputs.Count > 0 || !machine.HasStorage)
@@ -1261,7 +1252,6 @@ sealed class WorldMap(PlayerInterface player)
             InventoryRevision = source.ItemGrid!.Revision,
             StorageRevision = machine.StorageRevision,
             ContainerSessionId = machine.IsContainer ? machine.ContainerSessionId : 0,
-            AccessRevision = access,
         });
         return true;
     }

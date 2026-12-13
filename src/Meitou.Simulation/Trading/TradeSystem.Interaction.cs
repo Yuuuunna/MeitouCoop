@@ -947,7 +947,7 @@ public sealed partial class TradeSystem
         IEnumerable<int> SellerSlots(World world)
         {
             if (!_attributed) return Enumerable.Range(0, world.Characters.HighWater);
-            return world.Players.PlayableRoles(playerId)
+            return world.Players.KnownRoles(playerId)
                 .Where(grant => grant.Faction == _customerFaction)
                 .Select(grant => world.Entities.TryResolve(grant.Entity, out var id) ? id.Slot : -1)
                 .Where(slot => slot >= 0);

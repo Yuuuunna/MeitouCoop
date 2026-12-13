@@ -40,7 +40,7 @@ sealed class RenameBuildingDialog(PlayerInterface player)
     internal void Ask(string site, string current)
     {
         if (player.Session.CurrentSnapshot.Buildings.FirstOrDefault(value => value.Id == site) is not { LevelPlacement: null } target
-            || target.Owner != player.Session.ActiveFaction) return;
+            || !player.Session.OwnsProperty(target.Owner)) return;
 
         player.Frontend.PendingConfirmation = Confirmation(target, current);
         player.FaithfulScreens.Open(Screen);
@@ -147,7 +147,7 @@ sealed class RenameBuildingDialog(PlayerInterface player)
     void Rename(string site, ulong siteRevision, ulong rootRevision)
     {
         if (player.Session.CurrentSnapshot.Buildings.FirstOrDefault(value => value.Id == site) is not { LevelPlacement: null } target
-            || target.Owner != player.Session.ActiveFaction || target.SiteRevision != siteRevision || target.RootRevision != rootRevision) return;
+            || !player.Session.OwnsProperty(target.Owner) || target.SiteRevision != siteRevision || target.RootRevision != rootRevision) return;
 
         player.InterfaceSounds.Sound("General_Click");
         player.Say(new RenameSite(site, _name) { Tick = player.Session.CommandTick, SiteRevision = siteRevision, RootRevision = rootRevision });

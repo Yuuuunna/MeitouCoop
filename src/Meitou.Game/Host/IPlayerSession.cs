@@ -70,6 +70,21 @@ public interface IPlayerSession
 
     int ActiveFaction { get; }
 
+    /// <summary>
+    /// Property available through the active faction or an incoming party grant.
+    /// </summary>
+    bool OwnsProperty(int owner) => owner == ActiveFaction || CurrentSnapshot.Party?.HasAccess(owner) == true;
+
+    /// <summary>
+    /// Shared research and construction data, independent of the player's selected squad.
+    /// </summary>
+    PlayerFactionView? PropertyView(int owner) => null;
+
+    /// <summary>
+    /// Use the site's own technology for upgrades and new construction.
+    /// </summary>
+    IReadOnlySet<string> BuildingPlans(int owner) => PropertyView(owner)?.UnlockedBuildings ?? CurrentSnapshot.UnlockedBuildings;
+
     IReadOnlyList<FactionIdentityView> FactionCatalogue => [];
 
     FactionIdentityView? DescribeFaction(int faction) => FactionCatalogue.FirstOrDefault(f => f.Faction == faction);

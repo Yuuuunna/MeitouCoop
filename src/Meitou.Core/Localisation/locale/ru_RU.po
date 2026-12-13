@@ -8124,8 +8124,8 @@ msgstr "Убрать полный доступ"
 msgid "Full access"
 msgstr "Полный доступ"
 
-msgid "Full access includes characters, inventory, funds and demolition. Ends on disconnect."
-msgstr "Полный доступ: персонажи, инвентарь, деньги и снос зданий. Действует до отключения."
+msgid "Party members share outposts, including demolition. Characters and squads stay separate."
+msgstr "Общие аванпосты и право сноса. У каждого свои персонажи и отряды."
 
 msgid "Revoke all"
 msgstr "Отозвать всё"

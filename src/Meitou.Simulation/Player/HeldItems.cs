@@ -567,14 +567,6 @@ sealed class HeldItems(PopulationData? data)
             ReturnHeldItem(world);
             return;
         }
-        // A swap or charge merge may put the old stack on the cursor, even on a deposit.
-        if (under.Count != 0 && into.Holder == ItemHolder.Site && place.AccessRevision != 0
-            && !world.Parties.Assets.Allows(place, into.Site, SiteRight.Withdraw | SiteRight.View))
-        {
-            place.Report(ItemOutcome.Denied);
-            ReturnHeldItem(world);
-            return;
-        }
         if (under is [var kept] && target.Mod is { } spot && ContainerSections.TakeRefusal(world, spot, kept, held.Actor) is { } keeps)
         {
             // The item under it would come out in a swap: its section's mods keep it in.
@@ -611,8 +603,7 @@ sealed class HeldItems(PopulationData? data)
         if (changes)
         {
             item.Death = false;
-            if (site is null || !world.Parties.Assets.Allows(place, site, SiteRight.Deposit) || !HeldItemTheft.FromPlayerWindow(world, held))
-                item.Mark = HeldItemTheft.MarkFor(world, held, target.Owner, overwrite: false, site);
+            item.Mark = HeldItemTheft.MarkFor(world, held, target.Owner, overwrite: false, site);
         }
         var p = new Placing(world, held, into, target, x, y, limit, buy, sell, trade, changes, death, mark);
         if (under is [var other])
@@ -1039,7 +1030,7 @@ sealed class HeldItems(PopulationData? data)
             ReturnHeldItem(world);
             return;
         }
-        if (!m.Inputs[k].Takes(item.Record) || place.AccessRevision != 0 && item.Mark != StolenMark.None)
+        if (!m.Inputs[k].Takes(item.Record))
         {
             world.Post(_heldPlayerId, "Invalid container type.");
             ReturnHeldItem(world);
@@ -1489,21 +1480,16 @@ sealed class HeldItems(PopulationData? data)
             return opener is not null && section is not null && SiteGridSection(site, section) ? container.Contents : null;
         if (GroundBags.IsKey(site) || world.Machines.Find(site) is not { Closed: false } machine
             || world.SystemOf<Production.ProductionSystem>() is not { } production || production.SaveWorkSite(world, site) is not { } building
-            || !MayMoveMachine(world, production, building, actor, command)) return null;
+            || !MayMoveMachine(world, production, building, command)) return null;
 
         return machine;
     }
 
     /// <summary>
-    /// Machine operations retain their site and faction rights, including the withdrawal right for shared sources.
+    /// Machine operations require the current property revision.
     /// </summary>
-    bool MayMoveMachine(World world, Production.ProductionSystem production, Construction.BuildSite site, CharacterId actor, HeldCommand command)
+    bool MayMoveMachine(World world, Production.ProductionSystem production, Construction.BuildSite site, HeldCommand command)
     {
-        if (command.AccessRevision != 0)
-        {
-            var right = command is LiftItem ? SiteRight.Withdraw | SiteRight.View : SiteRight.Deposit;
-            return production.SharedTransfer(world, command, site, actor, right);
-        }
         return production.MayAccessMachine(world, _heldPlayerId, site.Id) && (site.Owner < 0
             || Production.ProductionSystem.PublicTownWork(world, site)
             || world.Players.Find(_heldPlayerId) is { } player && player.HasPermission(site.Owner, FactionPermission.ManageAssets)
@@ -1578,10 +1564,6 @@ sealed class HeldItems(PopulationData? data)
             || !WindowCurrent(world, player))) return false;
         if (held.ControlGrant is not null && (world.BuildingRevision(site) != held.SourceSiteRevision || site.Owner != held.SourceFaction
             || world.Players.Find(_heldPlayerId)?.MembershipRevision(site.Owner) != held.SourceMembershipRevision)) return false;
-        if (held.SourceAccessRevision != 0)
-            return world.Parties.Assets.Find(_heldPlayerId, site.Id)?.Revision == held.SourceAccessRevision
-                && production.SharedSourceValid(world, site.Id, held.Actor);
-
         return production.MayAccessMachine(world, _heldPlayerId, site.Id)
             && production.Reach(world, held.Actor, machine.Site, fromSite: true, out _) is not null;
     }
@@ -1662,7 +1644,6 @@ sealed class HeldItems(PopulationData? data)
             Origin = world.Characters.TryResolveNext(actor, out int slot) ? world.Characters.Next[slot].Position : default,
             SourceSiteRevision = site is null ? 0 : world.BuildingRevision(site),
             SourceFaction = site?.Owner ?? -1,
-            SourceAccessRevision = site is null ? 0 : _heldRequest?.AccessRevision ?? 0,
             SourceMembershipRevision = site is null ? 0 : world.Players.Find(_heldPlayerId)?.MembershipRevision(site.Owner) ?? 0,
             SessionId = session,
             ContainerSessionId = containerSession

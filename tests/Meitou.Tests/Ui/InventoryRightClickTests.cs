@@ -82,7 +82,33 @@ public class InventoryRightClickTests
     }
 
     /// <summary>
-    /// An ordered storage has priority over a selected storage, and a rejected deposit stays with the ordered storage.
+    /// The town under the camera selects the shared construction catalogue and research without changing squad context.
+    /// </summary>
+    [Fact]
+    public void PartyTownUsesSharedPlansAndResearchWithoutSwitchingFactions()
+    {
+        var snapshot = new WorldSnapshot(1, [])
+        {
+            Party = new([], [], [], [], []) { FullAccess = new Dictionary<int, PartyAccess> { [9] = new(new(9), PlayerId.Local, 9, 71) } },
+            Outposts = [new(1, "Town", Vector3.Zero, 1000, 9, false, default)],
+        };
+        var session = new TestSession(snapshot)
+        {
+            Property = new(9, "Town", FactionPermission.ManageAssets, 71, null, ResearchSnapshot.Empty with { QueueRevision = 42 }, [])
+            { UnlockedBuildings = new HashSet<string> { "shared-plan" } }
+        };
+        var ui = Interface(session);
+        ui.UiMode = UiMode.Meitou;
+        ui.TownPanel.SyncTownPanel(true);
+        Assert.Equal(9, ui.TownPanel.Owner);
+        Assert.Equal(42UL, ui.TownPanel.Research.QueueRevision);
+        Assert.Contains("shared-plan", ui.Build.Unlocked());
+        Assert.Equal(17, session.ActiveFaction);
+        Assert.Empty(session.Commands);
+    }
+
+    /// <summary>
+    /// An ordered storage has priority over a selected storage, including storage managed through the party.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -94,7 +120,7 @@ public class InventoryRightClickTests
         var stored = Item("stored", index: 3);
         var target = new MachineSnapshot("target", "storage", [], null, new(4, 4, 0, 0, []), null, 0, 0, 0)
         {
-            IsContainer = fixture, IsStorage = true, ContainerSessionId = 81, StorageRevision = 44, ContainerOpener = hero.Id,
+            AuthorityFaction = 9, IsContainer = fixture, IsStorage = true, ContainerSessionId = 81, StorageRevision = 44, ContainerOpener = hero.Id,
         };
         var own = new MachineSnapshot("own", "storage", [], null, new(4, 4, 0, 0, [stored]), null, 0, 0, 0)
         {
@@ -104,7 +130,7 @@ public class InventoryRightClickTests
         {
             Machines = [target, own], OpenContainer = target.Site, ContainerOpener = hero.Id, ContainerOpenings = 3,
             WorkSites = [new(own.Site, Vector3.Zero, 17, 91)],
-            Party = new([], [], [], [], []) { Assets = fixture ? [] : [new(new(9), PlayerId.Local, target.Site, SiteRight.View, 71)] },
+            Party = new([], [], [], [], []) { FullAccess = new Dictionary<int, PartyAccess> { [9] = new(new(9), PlayerId.Local, 9, 71) } },
         };
         var session = new TestSession(snapshot);
         var ui = Interface(session);
@@ -118,17 +144,10 @@ public class InventoryRightClickTests
 
         Click(ui, Cell(hero, map), shift: true);
 
-        if (fixture)
-        {
-            var put = Assert.IsType<PutInMachine>(Assert.Single(session.Commands));
-            Assert.Equal((hero.Id, target.Site, 31UL, 44UL, 81UL, 0),
-                (put.Character, put.Site, put.InventoryRevision, put.StorageRevision, put.ContainerSessionId, put.Count));
-        }
-        else
-        {
-            Assert.Empty(session.Commands);
-            Assert.Equal(1, ui.PendingNoticeCount);
-        }
+        var put = Assert.IsType<PutInMachine>(Assert.Single(session.Commands));
+        Assert.Equal((hero.Id, target.Site, 31UL, 44UL, fixture ? 81UL : 0UL, 0),
+            (put.Character, put.Site, put.InventoryRevision, put.StorageRevision, put.ContainerSessionId, put.Count));
+        Assert.Equal(0UL, put.AccessRevision);
 
         session.Commands.Clear();
         Click(ui, "machine-item-3");
@@ -292,6 +311,16 @@ public class InventoryRightClickTests
         public InputBindings Bindings { get; } = new();
         public GameClock Clock { get; } = new();
         public int ActiveFaction => 17;
+
+        /// <summary>
+        /// An optional party owner's published technology.
+        /// </summary>
+        public PlayerFactionView? Property { get; init; }
+
+        /// <summary>
+        /// Only the matching property supplies plans.
+        /// </summary>
+        public PlayerFactionView? PropertyView(int owner) => Property?.Faction == owner ? Property : null;
         public long? Money => null;
         public bool HasPlayer => true;
         public IReadOnlyList<string> CreationRaces => [];

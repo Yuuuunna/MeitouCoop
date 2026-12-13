@@ -24,7 +24,7 @@ public sealed class WorldParties(World world)
     public const float TagRangeSquared = 1.2e8f;
 
     /// <summary>
-    /// Revocable, connection-scoped supply permissions, separate from durable party membership.
+    /// Shared stock is drawn from accessible depots, never from teammates’ packs.
     /// </summary>
     internal PartySupplies Supplies { get; } = new(world);
 
@@ -140,8 +140,6 @@ public sealed class WorldParties(World world)
     {
         _offers.Remove(id);
         CancelIncoming(id);
-        Assets.Revoke(id, disconnect: true);
-        Supplies.Revoke(id, Members(id));
     }
 
     /// <summary>
@@ -179,22 +177,11 @@ public sealed class WorldParties(World world)
             if (world.Players.ControlOf(id) is { } grant) directory.Add(grant.Player);
 
         var entries = directory.OrderBy(id => id.Value)
-            .Select(id => new PartyPlayerEntry(id, world.Players.DescribeName(id), world.Players.FactionLabel(id), _online.Contains(id))
-            {
-                Giving = Supplies.Permissions(recipient, id),
-                Receiving = Supplies.Permissions(id, recipient),
-                GivingAll = Supplies.SharingAll(recipient, id),
-                ReceivingAll = Supplies.SharingAll(id, recipient)
-            }).ToArray();
-        var grants = Assets.Publish(recipient);
-        var access = Supplies.Publish(recipient);
+            .Select(id => new PartyPlayerEntry(id, world.Players.DescribeName(id), world.Players.FactionLabel(id), _online.Contains(id))).ToArray();
+        var access = world.Players.Find(recipient)!.OpenFactions;
         return new(entries, Array.AsReadOnly(members), incoming, outgoing, Markers(world, recipient, members, visible))
         {
-            SupplyRevision = Supplies.Revision(recipient),
-            Assets = grants,
-            FullAccess = access,
-            Blueprints = Assets.Blueprints(recipient, grants, access.Keys),
-            ManagedFactions = members.Length == 0 ? [] : world.Players.Find(recipient)!.ManagedFactions.ToArray()
+            FullAccess = access
         };
     }
 
@@ -203,7 +190,7 @@ public sealed class WorldParties(World world)
     /// </summary>
     internal PartyState Capture() => new(2, [.. _parties.Values.Select(members => new SavedParty([.. members]))])
     {
-        Buildings = Assets.Capture()
+        Buildings = []
     };
 
     /// <summary>
@@ -212,7 +199,7 @@ public sealed class WorldParties(World world)
     internal void Restore(PartyState state)
     {
         foreach (var party in state.Parties) Add([.. party.Members]);
-        Assets.Restore(state.Buildings ?? []);
+        // Old per-building grants are superseded by the restored roster.
         RebuildIndices();
     }
 
@@ -223,15 +210,6 @@ public sealed class WorldParties(World world)
     {
         if (_parties.Count == 0) return;
         PartyState.Hash(_parties, ref h);
-        foreach (var grant in Assets.Capture())
-        {
-            h.Add(grant.Manager.Value);
-            h.Add(grant.Recipient.Value);
-            h.Add(Rng.StableHash(grant.Site));
-            h.Add(grant.Owner);
-            h.Add(grant.Membership);
-            h.Add((int)grant.Rights);
-        }
     }
 
     /// <summary>
@@ -255,24 +233,10 @@ public sealed class WorldParties(World world)
                 ReceiveOffer(target, actor);
                 break;
             case PartyAction.Leave when members.Length > 0:
-                Assets.Revoke(actor);
                 Disconnect(actor);
                 Replace(members, [.. members.Where(id => id != actor)]);
                 break;
-            case PartyAction.GrantAll or PartyAction.RevokeAll when members.Length > 1 && SamePartyTarget(actor, target)
-                && world.Authority.IsActive(target):
-                Supplies.ShareAll(actor, target, command);
-                break;
-            case PartyAction.SetAsset when members.Length > 1 && SamePartyTarget(actor, target)
-                && (!command.Asset!.Enable || world.Authority.IsActive(target)):
-                Assets.Change(actor, target, command);
-                break;
-            case PartyAction.SetSupply when members.Length > 1 && SamePartyTarget(actor, target) && world.Authority.IsActive(target):
-                Supplies.Change(actor, target, command.Supply!);
-                break;
             case PartyAction.Kick when leader && SamePartyTarget(actor, target):
-                Assets.Revoke(target);
-                Supplies.Revoke(target, members);
                 Replace(members, [.. members.Where(id => id != target)]);
                 break;
             case PartyAction.Promote when leader && SamePartyTarget(actor, target):
@@ -317,7 +281,7 @@ public sealed class WorldParties(World world)
     {
         if (previous.Length > 0) _parties.Remove(_byPlayer[previous[0]]);
         foreach (var member in previous) _byPlayer.Remove(member);
-        Supplies.ForgetRoster(previous);
+        foreach (var member in previous.Except(next.Length >= 2 ? next : [])) Assets.Clear(member);
         if (next.Length >= 2)
         {
             Add(next);
@@ -337,8 +301,13 @@ public sealed class WorldParties(World world)
         ulong key = members.Min(id => id.Value);
         _parties.Add(key, members);
         foreach (var member in members) _byPlayer.Add(member, key);
-        Supplies.RefreshRoster(members);
+        Assets.Refresh(members);
     }
+
+    /// <summary>
+    /// Rebuild property access when a party member gains or loses a management permission.
+    /// </summary>
+    internal void RefreshAssets(PlayerId member) => Assets.Refresh(Members(member));
 
     /// <summary>
     /// Records an invitation within the sender's concurrent offer cap.

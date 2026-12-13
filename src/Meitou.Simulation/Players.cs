@@ -62,29 +62,21 @@ public sealed class WorldPlayer
     internal IReadOnlyDictionary<int, PartyAccess> OpenFactions { get; set; } = System.Collections.Frozen.FrozenDictionary<int, PartyAccess>.Empty;
 
     /// <summary>
-    /// Direct donors only; a borrowed character cannot be shared onwards.
-    /// </summary>
-    internal IReadOnlyDictionary<PlayerId, ulong> OpenPlayers { get; set; } = System.Collections.Frozen.FrozenDictionary<PlayerId, ulong>.Empty;
-
-    /// <summary>
-    /// Account administration and permanent assignment are not in-world operations.
-    /// </summary>
-    const FactionPermission Administration = FactionPermission.InviteMembers | FactionPermission.AssignCharacters | FactionPermission.CreateCharacters;
-
-    /// <summary>
     /// The player's effective owner for gameplay checks only. Stored ownership and resource destinations never change.
     /// </summary>
     internal int OwnerForPlay(int owner) => OpenFactions.ContainsKey(owner) ? -1 : owner;
 
     /// <summary>
-    /// No individual permission lookup on open property. Account operations always use native membership.
+    /// Party membership extends property management only. Personal and administrative permissions stay with the account.
     /// </summary>
-    public bool HasPermission(int faction, FactionPermission permission)
-    {
-        if (permission == FactionPermission.None || faction < 0) return false;
-        if ((permission & Administration) == 0 && OwnerForPlay(faction) < 0) return true;
-        return DirectPermission(faction, permission);
-    }
+    public bool HasPermission(int faction, FactionPermission permission) =>
+        permission != FactionPermission.None && (EffectivePermissions(faction) & permission) == permission;
+
+    /// <summary>
+    /// Publication and command checks use the same mask.
+    /// </summary>
+    FactionPermission EffectivePermissions(int faction) => _memberships.GetValueOrDefault(faction)
+        | (OpenFactions.ContainsKey(faction) ? FactionPermission.ManageAssets : FactionPermission.None);
 
     /// <summary>
     /// Only native rights may be delegated.
@@ -96,8 +88,7 @@ public sealed class WorldPlayer
     /// The faction picker, command binding and publication retention use the same non-persistent session view.
     /// </summary>
     internal IEnumerable<KeyValuePair<int, FactionPermission>> PlayableFactions => OpenFactions.Count == 0 ? Memberships
-        : _memberships.Keys.Union(OpenFactions.Keys).Order().Select(f => new KeyValuePair<int, FactionPermission>(f,
-            _memberships.GetValueOrDefault(f) | (OpenFactions.ContainsKey(f) ? FactionPermission.All & ~Administration : FactionPermission.None)));
+        : _memberships.Keys.Union(OpenFactions.Keys).Order().Select(f => new KeyValuePair<int, FactionPermission>(f, EffectivePermissions(f)));
 
     /// <summary>
     /// Owners whose assets this player can share directly.
@@ -217,7 +208,7 @@ public sealed partial class WorldPlayers
         if (!player.MatchesMembership(faction, permission))
         {
             player.SetMembership(faction, permission, NextRevision());
-            _world.Parties.Supplies.RefreshOwner(id);
+            _world.Parties.RefreshAssets(id);
         }
         if (!player.State.Exists) player.State.Faction = faction;
     }
@@ -228,7 +219,7 @@ public sealed partial class WorldPlayers
         var player = Required(id);
         foreach (var control in KnownRoles(id).Where(c => c.Faction == faction).ToArray()) DropControl(control);
         player.RemoveMembership(faction);
-        _world.Parties.Supplies.RefreshOwner(id);
+        _world.Parties.RefreshAssets(id);
         if (player.State.Faction == faction) player.State.Faction = -1;
         PruneView(player);
     }
@@ -241,34 +232,26 @@ public sealed partial class WorldPlayers
         return true;
     }
 
+    /// <summary>
+    /// Admission and published snapshots use the same role state, located through the permanent controller.
+    /// </summary>
+    internal PlayerRoleView DescribeRole(CharacterControl grant)
+    {
+        bool loaded = _world.Entities.TryResolve(grant.Entity, out var id);
+        var location = LocateRole(grant.Player, grant.Entity);
+        var state = location?.Availability ?? PlayerRoleAvailability.Unavailable;
+        return new(grant.Entity, id, grant.Faction, grant.Revision, loaded && CanControl(grant.Player, id), state == PlayerRoleAvailability.Dead)
+        { Availability = state };
+    }
+
     public bool CanControl(PlayerId id, CharacterId character) => ControlFor(id, character) is not null
         && !_world.Squads.IsIndependent(_world.Characters.Cold(character.Slot)!.SquadId);
 
     /// <summary>
-    /// Session control keeps the actual owner untouched. A regrant or ownership transfer changes the projected revision.
+    /// Only the permanent controller may issue orders or open a character inventory.
     /// </summary>
     internal CharacterControl? ControlFor(PlayerId viewer, CharacterId character) =>
-        ControlOf(character) is { } owner ? Project(viewer, owner) : null;
-
-    /// <summary>
-    /// Both stamps come from the same monotonic sequence. Either endpoint changing invalidates an earlier command.
-    /// </summary>
-    CharacterControl? Project(PlayerId viewer, CharacterControl owner)
-    {
-        if (owner.Player == viewer) return owner;
-        if (Find(viewer) is not { } player || !player.OpenPlayers.TryGetValue(owner.Player, out ulong revision)) return null;
-        return owner with { Player = viewer, Revision = Math.Max(revision, owner.Revision) };
-    }
-
-    /// <summary>
-    /// Enumerate direct role indexes only. Admission and persistence continue to use KnownRoles.
-    /// </summary>
-    internal IEnumerable<CharacterControl> PlayableRoles(PlayerId viewer)
-    {
-        foreach (var own in KnownRoles(viewer)) yield return own;
-        foreach (var donor in Required(viewer).OpenPlayers.Keys)
-            foreach (var role in KnownRoles(donor)) yield return Project(viewer, role)!.Value;
-    }
+        ControlOf(character) is { } owner && owner.Player == viewer ? owner : null;
 
     public CharacterControl? ControlOf(CharacterId character) => _world.Characters.TryResolveNext(character, out int slot)
         && _controls.TryGetValue(_world.Characters.Cold(slot)!.Entity, out var grant) && Validate(grant) ? grant : null;
@@ -317,7 +300,7 @@ public sealed partial class WorldPlayers
         !_retiredRoles.ContainsKey(grant.Entity) && KnownControl(grant.Entity) == grant && Find(grant.Player)?.IsMember(grant.Faction) == true;
 
     public bool Validate(CharacterControl grant) =>
-        KnownControl(grant.Entity) is { } owner && Project(grant.Player, owner) == grant && OwnsRole(owner) &&
+        OwnsRole(grant) &&
         _world.Entities.TryResolve(grant.Entity, out var character) && LivingCharacter(character, out int faction) &&
         _world.Characters.Cold(character.Slot)?.Save is not { CarryPartner.IsNull: false } &&
         faction == grant.Faction;

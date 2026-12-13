@@ -172,7 +172,7 @@ public sealed partial class LockSystem
         var face = new Vector2(spot.Centre.X, spot.Centre.Z) - Flat(next[s].Position);
         if (face.LengthSquared() > 1e-4f) next[s].Yaw = StrictMathF.Atan2(face.X, face.Y);
 
-        if (UnlocksOwn(door, c, TargetOf(world, s)))
+        if (UnlocksOwn(world, door, c, TargetOf(world, s)))
         {
             UnlockOwn(world, s, c, door);
             return;
@@ -190,7 +190,7 @@ public sealed partial class LockSystem
 
         // Every update in reach books Burglary against the door's owner, before the blow, for any basher (Task_BashDoor, shared by rows
         // 81/123/226/272/287/290, locks.md).
-        if (Crimes is not null && door.Owner >= 0 && door.Owner != c.Faction)
+        if (Crimes is not null && door.Owner >= 0 && !world.Parties.Assets.Owns(c, door.Owner))
             Crimes.SetPending(world, s, Crime.CrimeCode.Burglary, door.Owner, CharacterId.None, Crime.CrimeSystem.MinTimer);
 
         if (c.BashTime < 0) c.BashTime = 0;
@@ -211,8 +211,8 @@ public sealed partial class LockSystem
     /// animal (<paramref name="target"/>): a locked gate that pens a beast in (Mourn's Great White Gorillo behind the Tech Hunters' Ancient Lab gate,
     /// #645) is not opened to fight it (engine choice; the original's planner is not known to make this exception, <b>Unknown</b>).
     /// </summary>
-    static bool UnlocksOwn(Fixture door, CharacterCold c, CharacterCold? target) =>
-        !c.BashOrdered && !door.DoorBroken && door.Owner >= 0 && door.Owner == c.Faction && door.Lock is { EffectivelyLocked: true }
+    static bool UnlocksOwn(World world, Fixture door, CharacterCold c, CharacterCold? target) =>
+        !c.BashOrdered && !door.DoorBroken && door.Owner >= 0 && world.Parties.Assets.Owns(c, door.Owner) && door.Lock is { EffectivelyLocked: true }
         && target?.Fighter?.IsAnimal != true;
 
     /// <summary>
@@ -805,7 +805,7 @@ public sealed partial class LockSystem
             return;
         }
 
-        if (Crimes is not null && door.Owner >= 0 && door.Owner != c.Faction)
+        if (Crimes is not null && door.Owner >= 0 && !world.Parties.Assets.Owns(c, door.Owner))
             Crimes.SetPending(world, s, Crime.CrimeCode.Burglary, door.Owner, CharacterId.None, Crime.CrimeSystem.MinTimer);
         if (!BashBlowLands(c, world.Tick, world.TickSeconds) || !Hit(world, door, c)) return;
 

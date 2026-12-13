@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace Meitou.Simulation;
 
 /// <summary>
-/// A player-issued party operation.
+/// Player-issued roster operations. Values after Promote are reserved for the retired editor.
 /// </summary>
 public enum PartyAction
 {
@@ -70,14 +70,8 @@ public sealed record PartyCommand(PartyAction Action, PlayerId Target = default)
     /// <summary>
     /// Validates the operation and the shape of its optional payload.
     /// </summary>
-    public bool ValidAction() => Action switch
-    {
-        PartyAction.GrantAll or PartyAction.RevokeAll => TrustRevision != 0 && Supply is null && Asset is null,
-        _ when TrustRevision != 0 => false,
-        PartyAction.SetSupply => Supply?.Valid() == true && Asset is null,
-        PartyAction.SetAsset => Asset?.Valid() == true && Supply is null,
-        _ => Enum.IsDefined(Action) && Supply is null && Asset is null
-    };
+    public bool ValidAction() => Action is >= PartyAction.Invite and <= PartyAction.Promote
+        && TrustRevision == 0 && Supply is null && Asset is null;
 
     /// <summary>
     /// Optional site editor payload.
@@ -213,13 +207,13 @@ public readonly record struct PartyPlayerEntry(PlayerId Id, string Name, string 
     public PartySupply Receiving { get; init; }
 
     /// <summary>
-    /// One-click sharing overrides but does not overwrite the individual switches.
+    /// Compatibility field for the retired one-click editor. Always false.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool GivingAll { get; init; }
 
     /// <summary>
-    /// The other member has enabled one-click sharing with the viewer.
+    /// Compatibility field for the retired one-click editor. Always false.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ReceivingAll { get; init; }
@@ -257,7 +251,7 @@ public readonly record struct PartyMemberMarker(EntityId Entity, CharacterId Cha
 }
 
 /// <summary>
-/// One manager's session grant covers current and future sites of this owner. The membership stamp stays on the authority.
+/// Membership covers current and future property of this owner. The membership stamp stays on the authority.
 /// </summary>
 public sealed record PartyAccess(PlayerId Manager, PlayerId Recipient, int Owner, ulong Revision)
 {
@@ -274,19 +268,24 @@ public sealed record PartyView(IReadOnlyList<PartyPlayerEntry> Players, IReadOnl
     IReadOnlyList<PlayerId> OutgoingInvites, IReadOnlyList<PartyMemberMarker> Markers)
 {
     /// <summary>
-    /// Changes on roster, session or outgoing permission changes. Zero outside a party.
+    /// Compatibility field for the retired supply editor. Always zero.
     /// </summary>
     public ulong SupplyRevision { get; init; }
 
     /// <summary>
-    /// Current session only, filtered to the two participants.
+    /// Legacy per-building permissions. Current views publish only FullAccess.
     /// </summary>
     public IReadOnlyList<SiteGrant> Assets { get; init; } = [];
 
     /// <summary>
-    /// Incoming session access, one entry per owner rather than per building.
+    /// Managed property derived from the current party, keyed by owning faction.
     /// </summary>
     public IReadOnlyDictionary<int, PartyAccess> FullAccess { get; init; } = System.Collections.Frozen.FrozenDictionary<int, PartyAccess>.Empty;
+
+    /// <summary>
+    /// Checks the recipient's shared ownership index without materializing a site grant.
+    /// </summary>
+    public bool HasAccess(int owner) => FullAccess.ContainsKey(owner);
 
     /// <summary>
     /// Resolve the displayed owner before considering individual permissions.

@@ -242,7 +242,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
 
         if (order.SourceCommand is FixtureCommand command && order.Site is { } site && world.Fixtures.Find(site) is { } fixture && !world.Fixtures.Matches(command, fixture)) return OrderCheck.Gone;
         if (order.Site is { } named && world.Fixtures.Find(named) is { Kind: FixtureKind.Bed } selected
-            && !Admitted(world, c, selected, order.SourceCommand)) return OrderCheck.Gone;
+            && !Admitted(world, c, selected)) return OrderCheck.Gone;
         if (order.Row == TaskType.UseBed)
         {
             if (world.Fixtures.Find(order.Site!) is not { Kind: FixtureKind.Bed }) return OrderCheck.Gone;
@@ -466,14 +466,13 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
     /// <summary>
     /// A built bed is private to the owning faction. Placed rentals keep their normal fees and use rules.
     /// </summary>
-    static bool Admitted(World world, CharacterCold user, Fixture bed, SimCommand? request)
-    {
-        if (!user.IsPlayer || !world.Players.RequiresExplicitControl || bed.Site >= 0 || !world.IsPlayerFaction(bed.Owner)) return true;
-        if (bed.Owner == user.Faction || world.MayUseAssets(user, bed.Owner)) return true;
-        if (world.Buildings.Find(bed.Building) is not { Complete: true, Destroyed: false } site || site.Owner != bed.Owner) return false;
-        if (request is UseBedOrder or PutInBedOrder { Bed: not null }) return world.Parties.Assets.Allows(request, site.Id, SiteRight.Bed);
-        return world.Parties.Assets.Allows(user, site.Id, SiteRight.Bed);
-    }
+    static bool Admitted(World world, CharacterCold user, Fixture bed) =>
+        bed.Site >= 0 || !world.IsPlayerFaction(bed.Owner) || bed.Owner == user.Faction || world.MayUseAssets(user, bed.Owner);
+
+    /// <summary>
+    /// A party warehouse or house is treated as the worker's own for bed rental.
+    /// </summary>
+    int Cost(World world, Fixture bed, CharacterCold user) => world.Parties.Assets.Shares(user, bed.Owner) ? 0 : Cost(world, bed, user.Faction);
 
     /// <summary>
     /// One tick of a trip; false when it is over (in bed, laid in, refused, given up, or another order).
@@ -491,7 +490,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
         if (carrying ? c.Carrying != t.Body : c.InSomething != HeldState.None) return false;
         ref var n = ref table.Next[s];
         var bed = world.Fixtures.Find(t.Bed);
-        if (bed is not null && (!t.Access.Current(world, c, bed.Building) || !Admitted(world, c, bed, t.Request))) return false;
+        if (bed is not null && (!t.Access.Current(world, c, bed.Building) || !Admitted(world, c, bed))) return false;
         if (bed is null || !carrying && !FixtureRegistry.IsFree(table, bed))
         {
             if (t.Fixed || carrying
@@ -559,7 +558,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
             return false;
         }
 
-        if (!Pay(world, s, bed, Cost(world, bed, c.Faction)) || !world.Fixtures.EnterBed(world, table.IdOf(s), bed))
+        if (!Pay(world, s, bed, Cost(world, bed, c)) || !world.Fixtures.EnterBed(world, table.IdOf(s), bed))
             TaskStart.Stand(table, s);
 
         return false;
@@ -605,7 +604,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
 
         if (!HasPower(world, c, bed)) return Refused(world, c, bed);
 
-        int cost = Cost(world, bed, c.Faction);
+        int cost = Cost(world, bed, c);
         if (cost != 0 && Cost(world, bed, bc.Faction) is var own and >= 0 && own < cost) cost = own;
         if (!Pay(world, s, bed, cost)) return Refused(world, c, bed);
         Carry!.LetGo(world, s);

@@ -343,10 +343,10 @@ public class ContainerAuthorityTests
     }
 
     /// <summary>
-    /// A deposit-only grant can open a machine without disclosing its inventory, and adding view requires a fresh opening.
+    /// Party storage can be opened immediately. The live window closes when the player leaves.
     /// </summary>
     [Fact]
-    public void OrderedDepositWindowNeverPublishesStockUntilAViewGrantOpensIt()
+    public void PartyStorageOpensNormallyAndClosesOnDeparture()
     {
         using var s = new Scene();
         var a = s.Connect(s.A);
@@ -358,39 +358,16 @@ public class ContainerAuthorityTests
         s.Apply();
         s.Send(s.A, new PartyCommand(PartyAction.Accept, s.B.Id) { Tick = s.World.Tick });
         s.Apply();
-        Change(SiteRight.Deposit, true);
-
-        var deposit = Open();
-        Assert.NotEqual(0UL, deposit.ContainerSessionId);
-        Assert.NotEqual(0UL, deposit.StorageRevision);
-        Assert.Null(deposit.Storage);
-
-        Change(SiteRight.View, true);
-        Assert.Null(s.View(a).Snapshot.OpenContainer);
-        Assert.Equal("ore", Assert.Single(Open().Storage!.Items).Record);
-
-        Change(SiteRight.View, false);
+        s.Send(s.A, new OpenContainerOrder([s.First], site.Id) { Tick = s.World.Tick });
+        s.Apply();
+        var view = s.View(a).Snapshot;
+        Assert.Equal(site.Id, view.OpenContainer);
+        var storage = Assert.Single(view.Machines, m => m.Site == site.Id);
+        Assert.Equal("ore", Assert.Single(storage.Storage!.Items).Record);
+        s.Send(s.A, new PartyCommand(PartyAction.Leave) { Tick = s.World.Tick });
+        s.Apply();
         Assert.Null(s.View(a).Snapshot.OpenContainer);
         Assert.Null(Assert.Single(s.View(a).Snapshot.Machines, m => m.Site == site.Id).Storage);
-
-        void Change(SiteRight right, bool enabled)
-        {
-            s.Send(s.B, new PartyCommand(PartyAction.SetAsset, s.A.Id)
-            {
-                Tick = s.World.Tick,
-                Asset = new(site.Id, s.World.BuildingRevision(site), s.View(b).Snapshot.Party!.SupplyRevision, right, enabled),
-            });
-            s.Apply();
-        }
-        MachineSnapshot Open()
-        {
-            ulong revision = Assert.Single(s.View(a).Snapshot.Party!.Assets).Revision;
-            s.Send(s.A, new OpenContainerOrder([s.First], site.Id) { Tick = s.World.Tick, AccessRevision = revision });
-            s.Apply();
-            var view = s.View(a).Snapshot;
-            Assert.Equal(site.Id, view.OpenContainer);
-            return Assert.Single(view.Machines, m => m.Site == site.Id);
-        }
     }
 
     /// <summary>

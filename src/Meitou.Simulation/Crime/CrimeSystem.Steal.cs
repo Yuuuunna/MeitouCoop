@@ -224,8 +224,8 @@ public sealed partial class CrimeSystem
     /// <summary>
     /// A recipient can only see theft markers on the containers already selected for their view.
     /// </summary>
-    internal static IReadOnlySet<string> TheftContainers(World world, int player, IReadOnlyList<Locks.ContainerSpot> visible) =>
-        TheftCandidates(world, player, visible.Select(c => world.Fixtures.Find(c.Id)!)).ToFrozenSet(StringComparer.Ordinal);
+    internal static IReadOnlySet<string> TheftContainers(World world, int player, IReadOnlyList<Locks.ContainerSpot> visible, WorldPlayer viewer) =>
+        TheftCandidates(world, player, visible.Where(c => !viewer.HasPermission(c.Owner, FactionPermission.ManageAssets)).Select(c => world.Fixtures.Find(c.Id)!)).ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Resolve resident ownership once for the selected containers.
@@ -349,7 +349,7 @@ public sealed partial class CrimeSystem
     /// </summary>
     public static float? StealChanceOf(World world, int thief, StealSource container)
     {
-        if (world.Characters.Cold(thief) is not { } c || container.Owner < 0 || container.Owner == c.Faction || !IsStealing(world, container))
+        if (world.Characters.Cold(thief) is not { } c || container.Owner < 0 || world.Parties.Assets.Owns(c, container.Owner) || !IsStealing(world, container))
         {
             return null;
         }

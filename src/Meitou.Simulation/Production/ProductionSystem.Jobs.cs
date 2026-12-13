@@ -64,7 +64,6 @@ public sealed partial class ProductionSystem
                 ControlGrants = add.ControlGrants,
                 SiteRevision = add.SiteRevision,
                 RootRevision = add.RootRevision,
-                AccessRevision = add.AccessRevision,
                 FactionGrantRevision = add.FactionGrantRevision
             };
             if (world.Fixtures.Find(add.Site) is { Kind: Locks.FixtureKind.Door } door)
@@ -97,19 +96,8 @@ public sealed partial class ProductionSystem
             if (site is null && !world.MayUseAssets(cold, owner)) continue;
             if (site is not null && !(builder ? ConstructionSystem.MayBuild(world, cold, site) : MayWork(world, cold, site))) continue;
             var type = builder ? TaskType.Build : add.Type;
-            var job = new PermaJob(type, site?.Id ?? add.Site) { Access = world.Parties.Assets.Bind(cold, add.Site) };
-            if (job.Access.Revision != 0) RemoveExpired(world, slot, cold, add.Site);
-            if (PermaJobs.Add(cold, type, job)) _sweep = true;
+            if (PermaJobs.Add(cold, type, new(type, site?.Id ?? add.Site))) _sweep = true;
         }
-    }
-
-    /// <summary>
-    /// Explicit reassignment replaces expired rows, including an automatic machine's companion job.
-    /// </summary>
-    static void RemoveExpired(World world, int slot, CharacterCold cold, string site)
-    {
-        for (int i = cold.Jobs.Count - 1; i >= 0; i--)
-            if (cold.Jobs[i] is { } job && job.Site == site && !job.Access.Current(world, cold, site)) RemoveJob(world, slot, i);
     }
 
     /// <summary>
@@ -127,7 +115,7 @@ public sealed partial class ProductionSystem
         {
             if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { } cold) continue;
             if (cold is { IsPlayer: true, DiedTick: < 0 } && world.MayUseAssets(cold, cold.Faction)
-                && offer.OwnedBy(site.Owner, cold.Faction) && offer.Takes(CharacterFacts.Animal(cold)))
+                && offer.OwnedBy(site.Owner, world.Parties.Assets.Shares(cold, site.Owner) ? site.Owner : cold.Faction) && offer.Takes(CharacterFacts.Animal(cold)))
                 PermaJobs.GiveOffered(cold, offer.Type, site.Id);
         }
     }
@@ -677,20 +665,19 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
-    /// <summary>
     /// <see cref="NearestSite"/> for a storage search: the player's complete building whose machine passes <paramref name="kind"/> and whose
     /// <paramref name="rank"/> (a test of the site and machine that answers <see cref="StoragePriority.Forbidden"/> for one that fails, else its
     /// storage priority, <see cref="World.StorageRank(CharacterCold, string, StorageUse, string?)"/>) is highest; among equals the nearest
     /// (ties: the lower site id). With no priority system every rank is Normal or Forbidden, so it is the nearest that passes.
     /// </summary>
-    string? BestStore(World world, Vector3 at, Func<Machine, bool> kind, Func<BuildSite, Machine, StoragePriority> rank, CharacterCold worker, SiteRight direction)
+    string? BestStore(World world, Vector3 at, Func<Machine, bool> kind, Func<BuildSite, Machine, StoragePriority> rank, CharacterCold worker)
     {
         string? best = null;
         float bestGap = float.MaxValue;
         var bestRank = StoragePriority.Forbidden;
         foreach (var m in world.Machines.Sources(at))
         {
-            if (!kind(m) || Site(world, m.Site) is not { Complete: true } site || !MayHaul(world, worker, site, direction)) continue;
+            if (!kind(m) || Site(world, m.Site) is not { Complete: true } site || !MayHaul(world, worker, site)) continue;
 
             float gap = Gap(site.Position, at);
             bool nearer = gap < bestGap || gap == bestGap && string.CompareOrdinal(m.Site, best) < 0;
@@ -714,7 +701,7 @@ public sealed partial class ProductionSystem
     {
         if (PlayerOrders.Holds(world, slot) || cold.Inventory is not { } carried || !Ditchable(world, cold, carried).Any()) return null;
 
-        return BestStore(world, at, IsStore, Ditches, cold, SiteRight.Deposit);
+        return BestStore(world, at, IsStore, Ditches, cold);
 
         StoragePriority Ditches(BuildSite s, Machine m) =>
             InFinderRange(s.Position, at) && Gap(s.Position, at) <= range && TakesDitched(world, cold, m)
@@ -804,9 +791,6 @@ public sealed partial class ProductionSystem
     bool Runnable(World world, int slot, CharacterCold cold, int k)
     {
         var job = cold.Jobs[k];
-        if (job.Site is { } target && !job.Access.Current(world, cold, target)) return false;
-        if (job.Access.Revision == 0 && job.Site is { } old && world.Parties.Assets.For(cold, old) is not null
-            && Site(world, old) is { } former && !world.MayUseAssets(cold, former.Owner)) return false;
         if (!TaskStart.Eligible(world, cold, job.Type)) return false;
         if (PermaJobs.Follows(job.Type))
         {
@@ -825,7 +809,7 @@ public sealed partial class ProductionSystem
         if (job.Type == TaskType.JobBuilder)
         {
             // A pick whose plan fails on state 82 (no room for the material to fetch) fails the job (ConstructionSystem.EngineerPlans).
-            return ConstructionSystem.HasWorkingArm(cold) && Construction?.EngineerWork(world, slot, job) is { } pick
+            return ConstructionSystem.HasWorkingArm(cold) && Construction?.EngineerWork(world, slot) is { } pick
                 && Vector3.DistanceSquared(at, pick.Position) < JobRangeSq && Construction.EngineerPlans(world, slot, pick);
         }
 
@@ -954,7 +938,7 @@ public sealed partial class ProductionSystem
         // A bench held by its first craft's store works again once its first finished item, the one the take moves (TakeFullBench), can go to a
         // storage (#762).
         if (!CraftFull(craft)) return true;
-        if (!CanMove(world, cold, site, SiteRight.Withdraw)) return false;
+        if (!CanMove(world, cold, site)) return false;
 
         return Settings.AutoHaul && craft.Done is [var done, ..] && CanTake(cold, done) && StorageFor(world, site, done, cold) is not null;
     }
@@ -967,7 +951,7 @@ public sealed partial class ProductionSystem
         foreach (var input in m.Inputs)
         {
             if (input.Rate <= 0 || input.Level + input.Count > 0) continue;
-            if (!CanMove(world, cold, site, SiteRight.Deposit)) return false;
+            if (!CanMove(world, cold, site)) return false;
             if (cold.Inventory is { } inv && Carried(inv, input.Item).Any()) continue;
             if (Settings.AutoHaul && CanFetch(world, site, m, cold, input.Item)) continue;
             return false;
@@ -995,7 +979,7 @@ public sealed partial class ProductionSystem
     bool AutoWork(World world, BuildSite site, Machine m, CharacterCold cold)
     {
         if (cold.Inventory is not { } inv || Held(world, m, m.Output?.Recipe.Item)) return false;
-        if (!CanMove(world, cold, site, SiteRight.Deposit)) return false;
+        if (!CanMove(world, cold, site)) return false;
         if (cold.HaulSite is not null && cold.OperateSite == site.Id) return true;
         foreach (var input in m.Inputs)
         {
@@ -1015,7 +999,7 @@ public sealed partial class ProductionSystem
     {
         if (m.Output is not { } o) return false;
         if (!o.Full) return true;
-        if (!CanMove(world, cold, site, SiteRight.Withdraw)) return false;
+        if (!CanMove(world, cold, site)) return false;
 
         return Settings.AutoHaul && _items.Create(o.Recipe.Item, 1) is { } one && CanTake(cold, one) && StorageFor(world, site, one, cold) is not null;
     }
@@ -1159,7 +1143,7 @@ public sealed partial class ProductionSystem
         foreach (var s in world.Machines.Sources(storage.Position))
         {
             bool holds = s.Output is { Count: > 0 } || s.Craft is { Done.Count: > 0 };
-            if (s.Data.IsStorage || !holds || Site(world, s.Site) is not { Complete: true } site || !MayHaul(world, worker, site, SiteRight.Withdraw))
+            if (s.Data.IsStorage || !holds || Site(world, s.Site) is not { Complete: true } site || !MayHaul(world, worker, site))
                 continue;
             float gap = Gap(site.Position, storage.Position);
             if (gap > bestGap || (gap == bestGap && string.CompareOrdinal(s.Site, best) > 0)) continue;
@@ -1185,7 +1169,7 @@ public sealed partial class ProductionSystem
         if (job.Type == TaskType.JobBuilder)
         {
             End(world, slot);
-            Construction!.StartBuilding(world, slot, Construction.EngineerWork(world, slot, job)!.Value, k);
+            Construction!.StartBuilding(world, slot, Construction.EngineerWork(world, slot)!.Value, k);
             return;
         }
 
@@ -1276,7 +1260,7 @@ public sealed partial class ProductionSystem
     /// </summary>
     static void Deposit(World world, CharacterCold cold, Items.Inventory inv, Machine store)
     {
-        bool clears = cold.WorkAccess.Revision == 0 && Player.HeldItemTheft.ClearsMarks(world, store.Site);
+        bool clears = Player.HeldItemTheft.ClearsMarks(world, store.Site);
         foreach (var item in Delivered(world, cold, inv, store, Ditching(cold)).ToList())
         {
             var mark = item.Mark;
@@ -1314,7 +1298,7 @@ public sealed partial class ProductionSystem
         if (cold.HaulTo is not { } storeId || cold.HaulSite is not { } at
             || Site(world, storeId) is not { Complete: true } storeSite || !MayWork(world, cold, storeSite)
             || world.Machines.Find(storeId) is not { Data.IsStorage: true, Storage: not null } store
-            || Site(world, at) is not { Complete: true } atSite || at != storeId && !HaulLeg(world, cold, atSite, SiteRight.Withdraw)
+            || Site(world, at) is not { Complete: true } atSite || at != storeId && !HaulLeg(world, cold, atSite)
             || world.Machines.Find(at) is not { } there || !Able(cold) || cold.Inventory is not { } inv)
         {
             End(world, slot);

@@ -169,10 +169,10 @@ sealed class BuildingModButtons(PlayerInterface player)
         if (focus.SiteId is { } id)
         {
             var building = snapshot.Buildings.FirstOrDefault(b => b.Id == id);
-            if (building is not null) return building.Owner == player.Session.ActiveFaction;
+            if (building is not null) return player.Session.OwnsProperty(building.Owner);
 
             var work = snapshot.WorkSites.FirstOrDefault(s => s.Id == id);
-            if (work.Id is not null) return work.Owner == player.Session.ActiveFaction;
+            if (work.Id is not null) return player.Session.OwnsProperty(work.Owner);
         }
 
         return player.Session.CurrentSnapshot.InspectedBuilding is { Owned: true } detail && detail.Instance == focus.Instance;

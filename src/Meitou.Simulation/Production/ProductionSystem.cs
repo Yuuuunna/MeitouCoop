@@ -1183,7 +1183,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
 
         if (Lingers(cold)) return;
         if (cold.HaulSite is { } to && Site(world, to) is { Complete: true } leg
-            && (to == destination || HaulLeg(world, cold, leg, SiteRight.Withdraw)) && world.Machines.Find(to) is { } legMachine)
+            && (to == destination || HaulLeg(world, cold, leg)) && world.Machines.Find(to) is { } legMachine)
             Approach(world, slot, ref n, cold, leg, legMachine, dt);
         else End(world, slot);
     }
@@ -1349,7 +1349,8 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         {
             var centre = new Vector2(t.Position.X, t.Position.Z);
             float d2 = Vector2.DistanceSquared(centre, at);
-            if (t.Owner != cold.Faction || d2 > t.Radius * t.Radius || d2 >= bestD2) continue;
+            if (d2 > t.Radius * t.Radius || d2 >= bestD2) continue;
+            if (!world.Parties.Assets.Owns(cold, t.Owner)) continue;
             (best, bestD2) = (t.Number, d2);
         }
 
@@ -1655,7 +1656,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     {
         if (AutoHaulDropped(cold, site.Id))
         {
-            if (cold.Inventory is { } inv && CanMove(world, cold, site, SiteRight.Deposit) && PutCarried(inv, m, cold.WorkAccess)) world.Machines.Touch();
+            if (cold.Inventory is { } inv && CanMove(world, cold, site) && PutCarried(inv, m)) world.Machines.Touch();
             End(world, i);
             return;
         }
@@ -2751,7 +2752,6 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     static bool PutInInput(Machine m, Inventory owner, ItemInstance item, PutInMachine put)
     {
         if (put.Slot >= m.Inputs.Length || m.Inputs[put.Slot] is not { } input || !input.Takes(item.Record)) return false;
-        if (put.AccessRevision != 0 && item.Mark != StolenMark.None) return false;
         int room = input.Recipe.Capacity - input.Count;
         int n = Math.Min(room, put.Count > 0 ? Math.Min(put.Count, item.Quantity) : item.Quantity);
         if (n <= 0)
@@ -2779,7 +2779,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             return false;
         }
 
-        var mark = world.Parties.Assets.Allows(put, put.Site, SiteRight.Deposit) ? item.Mark : Player.HeldItemTheft.StoreMark(world, put.Site, item);
+        var mark = Player.HeldItemTheft.StoreMark(world, put.Site, item);
         if (PutInGrid(owner, item, storage, put.Count, put.X, put.Y, mark)) return true;
         put.Report(ItemOutcome.Full);
         return false;
@@ -2820,7 +2820,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     void TakeGoods(World world, Machine m, BuildSite site, CharacterCold cold, TakeFromMachine take)
     {
-        var goods = world.Parties.Assets.Allows(take, take.Site, SiteRight.Withdraw) ? null : TownGoods(world, take.Site);
+        var goods = TownGoods(world, take.Site);
         int owner = goods?.Owner ?? site.Owner;
         var (record, wanted) = Wanted(m, take);
         if (wanted <= 0 || take.Slot != -1 && take.Item is { } token && token.Record != record)

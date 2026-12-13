@@ -93,19 +93,15 @@ public sealed partial class World
         var roles = new List<PlayerRoleView>();
         var anchors = new List<Vector3>();
         var partyAnchors = Parties.Members(connection.Player).Length == 0 ? null : new List<Vector3>();
-        foreach (var grant in Players.PlayableRoles(connection.Player))
+        foreach (var grant in Players.KnownRoles(connection.Player))
         {
-            bool loaded = Entities.TryResolve(grant.Entity, out var id);
-            var cold = loaded ? Characters.Cold(id.Slot) : null;
-            bool available = Players.Validate(grant) && Players.CanControl(connection.Player, id);
-            var location = Players.LocateRole(Players.KnownControl(grant.Entity)!.Value.Player, grant.Entity);
-            roles.Add(new(grant.Entity, id, grant.Faction, grant.Revision, available, location?.Availability == PlayerRoleAvailability.Dead)
-            { Availability = location?.Availability ?? PlayerRoleAvailability.Unavailable });
-            if (cold is not null && cold.Faction == grant.Faction) owned.Add(id);
-            if (partyAnchors is not null && ObservationAnchor(grant) is { } partyAnchor) partyAnchors.Add(partyAnchor);
-            if (!available) continue;
+            var role = Players.DescribeRole(grant);
+            roles.Add(role);
+            if (!role.Character.IsNone && Characters.Cold(role.Character.Slot)?.Faction == role.Faction) owned.Add(role.Character);
+            if (ObservationAnchor(grant) is not { } anchor) continue;
+            partyAnchors?.Add(anchor);
             // Captivity/unconsciousness does not create a new spawn or disable the owner's observation.
-            if (ObservationAnchor(grant) is { } anchor) anchors.Add(anchor);
+            if (role.Available) anchors.Add(anchor);
         }
         var partyZones = partyAnchors is null ? null : WorldParties.NeighborZones(partyAnchors);
         float radiusSquared = rules.Radius * rules.Radius;
@@ -150,7 +146,7 @@ public sealed partial class World
             if (c.Anchor is { } anchor && !visible.Contains(anchor.Carrier)) c.Anchor = null;
 
             if (owned.Contains(c.Id)) c.Controller = connection.Player;
-            c.Threatened &= player.IsMember(c.Faction) || player.OpenFactions.ContainsKey(c.Faction);
+            c.Threatened &= player.IsMember(c.Faction);
         }
 
         var playable = player.PlayableFactions.ToArray();
@@ -169,7 +165,7 @@ public sealed partial class World
                 player.HasPermission(member.Key, FactionPermission.ReadFunds) ? resource?.Money ?? 0 : null,
                 _production?.ResearchView(this, member.Key, connection.Player) ?? ResearchSnapshot.Empty, squads)
             {
-                IndependentSquads = SquadManagement.PlayerSquads(this, member.Key).Where(s => s.Independent)
+                IndependentSquads = !player.IsMember(member.Key) ? [] : SquadManagement.PlayerSquads(this, member.Key).Where(s => s.Independent)
                     .Select(s => new SquadView(s.Id, s.Name, s.Members.Where(visible.Contains).ToArray()) { TemplateId = s.TemplateId })
                     .Where(s => s.Members.Count > 0).ToArray(),
                 FactionHeads = SquadManagement.FactionHeads(this, member.Key),
@@ -181,8 +177,7 @@ public sealed partial class World
             };
         }).ToArray();
         var buildings = Buildings.Published(BuildingRevision).Where(b => Nearby(b.Position) || Manage(b.Owner))
-            .Select(b => (Manage(b.Owner) || Parties.Assets.Find(connection.Player, b.Id) is { } grant
-                && (grant.Rights & (SiteRight.Build | SiteRight.Repair)) != 0 ? b : b with { Materials = [] }) with
+            .Select(b => (Manage(b.Owner) ? b : b with { Materials = [] }) with
             {
                 AuthorityFaction = Construction.ConstructionSystem.Root(Buildings, Buildings.Find(b.Id))?.Owner ?? -1,
                 OutpostNumber = Manage(b.Owner) ? Buildings.Find(b.Id)!.Town : 0
@@ -297,21 +292,21 @@ public sealed partial class World
             Containers = containers,
             TheftContainers = activeFaction is null || containers.Length == 0
                 ? System.Collections.Frozen.FrozenSet<string>.Empty
-                : Crime.CrimeSystem.TheftContainers(this, activeFaction.Faction, containers),
+                : Crime.CrimeSystem.TheftContainers(this, activeFaction.Faction, containers, player),
             Cages = Fixtures.CageSpots(Characters).Where(c => Nearby(c.Position) || Manage(c.Owner))
                 .Select(c => c with { Occupant = visible.Contains(c.Occupant) ? c.Occupant : CharacterId.None }).ToArray(),
             OwnedTownBuildings = playable.Where(m => Manage(m.Key)).SelectMany(m => Fixtures.OwnedProperties(m.Key)).ToHashSet(StringComparer.Ordinal),
             Machines = machines,
-            CraftStations = (_production?.CraftStationsView(this, state.Faction) ?? [])
-                .Where(station => managedMachines.Contains(station.Site))
-                .Concat(machines.Where(m => m.Craft is not null && m.ControlRevision != 0 && !managedMachines.Contains(m.Site))
-                    .Select(m => new CraftStationView(m.Site, Buildings.Find(m.Site)!.Name))).ToArray(),
+            CraftStations = machines.Where(m => m.Craft is not null && managedMachines.Contains(m.Site))
+                .Select(m => _production!.CraftStationOf(this, Machines.Find(m.Site)!, player.OpenFactions.ContainsKey(m.AuthorityFaction)
+                    ? m.AuthorityFaction : state.Faction)).OfType<CraftStationView>().ToArray(),
             WorkSites = workSites,
             MachinesVersion = Machines.Version,
             Research = activeFaction?.Research ?? ResearchSnapshot.Empty,
             UnlockedBuildings = activeFaction is not null ? Factions.Find(activeFaction.Faction)!.Research.Unlocked.ToHashSet(StringComparer.Ordinal) : new HashSet<string>(),
             Outposts = (_production?.OutpostView(this) ?? []).Where(o => Manage(o.Owner)).ToArray(),
-            OwnedTowns = activeFaction is not null ? (_production?.OwnedTownsView(this, activeFaction.Faction) ?? []) : [],
+            OwnedTowns = _production is null || activeFaction is null ? [] : player.OpenFactions.Keys.Append(activeFaction.Faction)
+                .SelectMany(owner => _production.OwnedTownsView(this, owner)).DistinctBy(t => t.Number).ToArray(),
             Smiths = (_production?.SmithsView(this) ?? new Dictionary<string, CraftSmithView>())
                 .Where(p => managedMachines.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
             Crafts = (_production?.CraftsView(this) ?? new Dictionary<string, IReadOnlyList<CraftOptionView>>())
@@ -323,20 +318,23 @@ public sealed partial class World
             || snapshot.Seats.Any(s => s.Id == inspected) || snapshot.Dummies.Any(d => d.Id == inspected)
             || _production?.LevelBuildingPosition(this, inspected) is { } levelPosition && Nearby(levelPosition)))
         {
+            int owner = Buildings.Find(inspected)?.Owner ?? Fixtures.Find(inspected)?.Owner ?? Fixtures.PropertyOwner(inspected)
+                ?? Fixtures.OfBuilding(inspected).FirstOrDefault()?.Owner ?? -1;
+            int viewer = player.OpenFactions.ContainsKey(owner) ? owner : state.Faction;
             snapshot = snapshot with
             {
                 InspectedRichness = _production?.RichnessOf(this, inspected),
                 InspectedLevelPower = _production?.LevelPowerOf(this, inspected),
                 InspectedTownMachine = InspectedTownMachineFor(inspected, machines),
-                InspectedOwnMachine = _production?.OwnTownMachineOf(this, inspected, state.Faction) is { } ownSite
+                InspectedOwnMachine = _production?.OwnTownMachineOf(this, inspected, viewer) is { } ownSite
                     && machines.FirstOrDefault(machine => machine.Site == ownSite) is { ControlRevision: not 0 } ? ownSite : null,
                 InspectedTurret = SystemOf<Meitou.Simulation.Combat.CombatSystem>()?.TurretPanelOf(this, inspected),
             };
-            var detail = SystemOf<Locks.BedSystem>()?.DetailOf(this, inspected, state.Faction) ?? Fixtures.DetailOf(inspected, state.Faction);
+            var detail = SystemOf<Locks.BedSystem>()?.DetailOf(this, inspected, viewer) ?? Fixtures.DetailOf(inspected, viewer);
             if (detail is not null) snapshot = snapshot with
             {
                 InspectedBuilding = detail with
-                { Owned = Manage(Fixtures.OfBuilding(inspected).FirstOrDefault()?.Owner ?? -1) }
+                { Owned = Manage(owner) }
             };
         }
         var catalogue = CaptureFactionCatalogue(state, playable.Select(m => m.Key), snapshot);
@@ -538,27 +536,13 @@ public sealed partial class World
     MachineSnapshot PublishMachineFor(PlayerId recipient, Machine machine, bool managed, bool shown)
     {
         var production = _production!;
-        var grant = managed ? null : Parties.Assets.Find(recipient, machine.Site);
-        var work = grant?.Rights ?? SiteRight.None;
-        bool inspect = shown || !machine.Data.IsStorage || (work & SiteRight.Settings) != 0;
-        var rights = work != 0 && inspect && production.InStockRange(this, recipient, machine.Site, true) ? work : SiteRight.None;
-        bool stock = managed || (rights & SiteRight.View) != 0 || grant is null && production.CanInspectStock(this, recipient, machine.Site);
-        bool controls = managed || (rights & (SiteRight.Arrange | SiteRight.Settings)) != 0 || stock && (rights & SiteRight.Queue) != 0;
-        bool operate = (work & (SiteRight.Operate | SiteRight.Research)) != 0;
-        bool haul = (work & (SiteRight.Deposit | SiteRight.Haul)) == (SiteRight.Deposit | SiteRight.Haul);
-        ulong storage = shown && (stock || (rights & SiteRight.Deposit) != 0) ? MachineRevision(machine) : 0;
+        bool stock = managed || production.CanInspectStock(this, recipient, machine.Site);
+        ulong storage = shown && stock ? MachineRevision(machine) : 0;
         var view = machine.View.ViewOf(machine, production.Items, shown: stock && shown, storageRevision: storage, world: this);
         return (stock ? view : PublicMachine(view)) with
         {
             StorageRevision = storage,
-            ControlRevision = controls ? MachineControlRevision(machine) : 0,
-            Operable = (stock || operate) && view.Operable,
-            IsAutomatic = (stock || operate) && view.IsAutomatic,
-            Function = stock || operate ? view.Function : -1,
-            IsStorage = (stock || controls || haul || (work & (SiteRight.View | SiteRight.Deposit)) != 0) && view.IsStorage,
-            IsStorageBuilding = (managed || haul || grant is null && stock) && view.IsStorageBuilding,
-            PutPriority = stock || controls ? view.PutPriority : default,
-            TakePriority = stock || controls ? view.TakePriority : default,
+            ControlRevision = managed ? MachineControlRevision(machine) : 0,
             SiteRevision = production.WorkSiteRevision(this, machine.Site),
         };
     }

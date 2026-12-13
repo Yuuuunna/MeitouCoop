@@ -201,8 +201,7 @@ sealed class GroundItemPicks(PlayerInterface player)
     /// <summary>
     /// Picking the item up would be stealing it: its owner's faction (<see cref="Meitou.Simulation.Items.GroundItem.OwnedBy"/>) is not the player's.
     /// </summary>
-    internal bool Stealing(Simulation.Items.GroundItemSnapshot g) => g.OwnedBy >= 0 && g.OwnedBy != player.Session.ActiveFaction
-        && player.Session.CurrentSnapshot.Party?.FullAccess.ContainsKey(g.OwnedBy) != true;
+    internal bool Stealing(Simulation.Items.GroundItemSnapshot g) => g.OwnedBy >= 0 && !player.Session.OwnsProperty(g.OwnedBy);
 
     #endregion
 

@@ -1011,7 +1011,7 @@ public sealed partial class ProductionSystem
         var current = AiSystem.StatusTownAt(data, world, at, cold.StatusTown);
         if (current.PlayerTown <= 0 || world.Buildings.FindTown(current.PlayerTown) is not { } town) return null;
 
-        return town.Owner == cold.Faction ? town : null;
+        return world.Parties.Assets.Owns(cold, town.Owner) ? town : null;
     }
 
     /// <summary>

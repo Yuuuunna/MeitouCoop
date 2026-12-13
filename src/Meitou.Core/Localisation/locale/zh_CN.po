@@ -8915,8 +8915,8 @@ msgstr "收回一键授权"
 msgid "Full access"
 msgstr "已一键授权"
 
-msgid "Full access includes characters, inventory, funds and demolition. Ends on disconnect."
-msgstr "一键授权后，队友可控制你的角色、取用物品、花费资金和拆除建筑。任一方断线即失效。"
+msgid "Party members share outposts, including demolition. Characters and squads stay separate."
+msgstr "组队后自动共管所有基地，可建造和拆除。角色、背包和编队各自独立。"
 
 msgid "Revoke all"
 msgstr "全部撤销"

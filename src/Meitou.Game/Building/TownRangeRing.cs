@@ -69,11 +69,10 @@ sealed class TownRangeRing(GameHost host)
     /// </summary>
     (int, Vector3, float)[] PlayerTowns()
     {
-        int player = host.Session.ActiveFaction;
         return
         [
             .. host.Session.CurrentSnapshot.Outposts
-                .Where(o => o.Owner == player && o.Radius > 0)
+                .Where(o => host.Session.OwnsProperty(o.Owner) && o.Radius > 0)
                 .Select(o => (o.Number, o.Position, o.Radius))
         ];
     }

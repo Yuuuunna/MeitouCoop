@@ -256,11 +256,7 @@ public sealed partial class DialogueSystem
         TaskStart.Stand(table, slot);
         squad.Members.Add(me);
         if (squad.Leader.IsNone) squad.Leader = me;
-        // A temporary operator must not become the permanent owner of the outpost faction's recruits.
-        if (controller is not { } actor) return;
-        var member = world.Players.Find(actor)!;
-        if (!member.IsMember(mc.Faction)) actor = member.OpenFactions[mc.Faction].Manager;
-        world.Players.AssignInitial(actor, me);
+        if (controller is { } actor) world.Players.AssignInitial(actor, me);
     }
 
     /// <summary>

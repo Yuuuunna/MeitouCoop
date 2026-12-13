@@ -111,7 +111,13 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
     public FactionStandingView? StandingTowards(int faction) => Faction?.Standings.FirstOrDefault(f => f.Faction == faction);
     public (IReadOnlyList<FactionInfoLine> Contracts, IReadOnlyList<FactionInfoLine> Events) FactionInformation => (Faction?.Contracts.Select(c => c.ToLine()).ToArray() ?? [], Faction?.UpcomingEvents.Select(e => e.ToLine()).ToArray() ?? []);
 
-    PlayerFactionView? Faction => _view?.Factions.FirstOrDefault(f => f.Faction == ActiveFaction);
+    PlayerFactionView? Faction => PropertyView(ActiveFaction);
+
+    /// <summary>
+    /// Reading a town's research does not select its faction or replace the player's squad.
+    /// </summary>
+    public PlayerFactionView? PropertyView(int owner) => _view?.Factions.FirstOrDefault(f => f.Faction == owner);
+
     public long? Money => Faction?.Money;
     public bool HasPlayer => _connection.State.Admission.State.Roles.Length != 0;
     public IReadOnlyList<string> CreationRaces => []; // remote creation uses the server catalogue; the legacy editor is not wired

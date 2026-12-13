@@ -655,31 +655,14 @@ public sealed partial class WorldViewCodec
         if (party.Blueprints is null || party.Blueprints.Any(b => b is null || b.Faction < 0 || b.Buildings is null
             || b.Buildings.Any(string.IsNullOrEmpty))) throw new InvalidDataException("Invalid party blueprints.");
         if (party.ManagedFactions is null || party.ManagedFactions.Any(f => f < 0)) throw new InvalidDataException("Invalid managed factions.");
-        if (party.Assets is null) throw new InvalidDataException("Missing party asset grants.");
-        var keys = new HashSet<(PlayerId, string)>();
-        foreach (var grant in party.Assets)
-        {
-            if (grant is null || grant.Site is not { Length: > 0 and <= 4096 } || grant.Revision == 0
-                || grant.Rights == 0 || (grant.Rights & ~SiteRight.All) != 0 || grant.Manager == grant.Recipient
-                || !members.Contains(grant.Manager) || !members.Contains(grant.Recipient)
-                || viewer != grant.Manager && viewer != grant.Recipient || !keys.Add((grant.Recipient, grant.Site)))
-                throw new InvalidDataException("Invalid party asset grant.");
-        }
-        var managers = new HashSet<PlayerId>();
-        foreach (var entry in party.Players)
-        {
-            if (entry.ReceivingAll) managers.Add(entry.Id);
-            if ((entry.GivingAll || entry.ReceivingAll) && (!entry.Online || entry.Id == viewer || !members.Contains(viewer)
-                || !members.Contains(entry.Id) || party.SupplyRevision == 0)) throw new InvalidDataException("Invalid party sharing pair.");
-            var supplies = entry.Giving | entry.Receiving;
-            if (supplies == PartySupply.None) continue;
-            if ((supplies & ~PartySupply.All) != 0 || !members.Contains(entry.Id) || party.SupplyRevision == 0)
-                throw new InvalidDataException("Invalid party supply permissions.");
-        }
-        if (party.FullAccess is null) throw new InvalidDataException("Missing party sharing list.");
+        if (party.Assets is not { Count: 0 } || party.SupplyRevision != 0
+            || party.Players.Any(p => p.GivingAll || p.ReceivingAll || (p.Giving | p.Receiving) != PartySupply.None))
+            throw new InvalidDataException("Obsolete party permission settings.");
+        if (party.FullAccess is null) throw new InvalidDataException("Missing party property list.");
         foreach (var (owner, grant) in party.FullAccess)
-            if (grant is null || grant.Recipient != viewer || !managers.Contains(grant.Manager) || owner < 0
-                || grant.Revision == 0 || owner != grant.Owner) throw new InvalidDataException("Invalid party sharing grant.");
+            if (grant is null || grant.Recipient != viewer || grant.Manager == viewer || !members.Contains(viewer)
+                || !members.Contains(grant.Manager) || owner < 0 || grant.Revision == 0 || owner != grant.Owner)
+                throw new InvalidDataException("Invalid party property owner.");
         var entities = new HashSet<EntityId>();
         foreach (var marker in party.Markers) ValidatePartyMarker(marker, members, entities);
     }

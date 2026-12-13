@@ -8118,8 +8118,8 @@ msgstr "一括許可を解除"
 msgid "Full access"
 msgstr "一括許可中"
 
-msgid "Full access includes characters, inventory, funds and demolition. Ends on disconnect."
-msgstr "一括許可にはキャラクターの操作、所持品や資金の使用、建物の解体が含まれます。切断時に解除されます。"
+msgid "Party members share outposts, including demolition. Characters and squads stay separate."
+msgstr "パーティーで拠点を共同管理し、解体も可能です。キャラクターと部隊は各自で管理します。"
 
 msgid "Revoke all"
 msgstr "すべて解除"

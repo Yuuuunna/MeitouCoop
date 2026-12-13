@@ -38,11 +38,6 @@ public sealed record PermaJob(TaskType Type, string? Site, Hand Saved)
     public PermaJob(TaskType type, string site) : this(type, site, Hand.Null) { }
 
     /// <summary>
-    /// Bound once on assignment. Delegated jobs do not survive their session.
-    /// </summary>
-    internal WorkAccess Access { get; init; }
-
-    /// <summary>
     /// The character a Bodyguard or Staying close job follows (<see cref="CharacterId.None"/>: none, or a loaded one not matched to its saved handle
     /// yet).
     /// </summary>

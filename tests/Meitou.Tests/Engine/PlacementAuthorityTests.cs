@@ -71,6 +71,37 @@ public class PlacementAuthorityTests
         public void Dispose() => World.Dispose();
     }
 
+    /// <summary>
+    /// A party member places a normal plan with the town's own technology and retains no authority after departure.
+    /// </summary>
+    [Fact]
+    public void PartyPlacementUsesTownOwnershipWithoutAnAnchor()
+    {
+        using var s = new Scene();
+        var world = s.World;
+        foreach (var player in new[] { s.A, s.B })
+        {
+            var connection = world.Authority.Open(player.Id);
+            Assert.True(world.Authority.BeginSynchronization(connection));
+            Assert.True(world.Authority.Activate(connection));
+        }
+        world.Commands.Enqueue(s.A.Id, new PartyCommand(PartyAction.Invite, s.B.Id) { Tick = world.Tick });
+        s.Apply();
+        world.Commands.Enqueue(s.B.Id, new PartyCommand(PartyAction.Accept, s.A.Id) { Tick = world.Tick });
+        s.Apply();
+        var plan = new PlaceBuildings([Scene.Plan]) { Tick = world.Tick, Faction = s.A.State.Faction };
+        world.Commands.Enqueue(s.B.Id, plan);
+        s.Apply();
+        Assert.Equal(s.A.State.Faction, Assert.Single(world.Buildings.All).Owner);
+        Assert.False(s.B.IsMember(s.A.State.Faction));
+
+        world.Commands.Enqueue(s.B.Id, new PartyCommand(PartyAction.Leave) { Tick = world.Tick });
+        s.Apply();
+        world.Commands.Enqueue(s.B.Id, plan with { Plans = [Scene.Plan with { Position = Scene.At + new Vector3(100, 0, 0) }] });
+        s.Apply();
+        Assert.Single(world.Buildings.All);
+    }
+
     [Fact]
     public void CompetingRequestsAndDuplicatesSeeAlreadyCommittedBuildings()
     {

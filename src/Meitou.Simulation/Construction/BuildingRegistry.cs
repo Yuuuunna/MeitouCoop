@@ -183,10 +183,16 @@ public sealed class BuildSite
         set
         {
             if (field == value) return;
+            Registry?.ChangeOwner(this, field, value);
             field = value;
             OwnershipRevision = checked(OwnershipRevision + 1);
         }
     }
+
+    /// <summary>
+    /// The registry maintaining this site's owner index while it is loaded.
+    /// </summary>
+    internal BuildingRegistry? Registry { get; set; }
 
     /// <summary>
     /// A sale and repurchase between observations must still invalidate all previous site stamps.
@@ -463,6 +469,26 @@ public sealed partial class BuildingRegistry
     /// </summary>
     readonly List<BuildSite> _sites = [];
     /// <summary>
+    /// Engineer search candidates by current owner. Entries may be appended during a search as town properties load.
+    /// </summary>
+    readonly Dictionary<int, List<BuildSite>> _owned = [];
+
+    /// <summary>
+    /// Construction and door repair candidates for one owner.
+    /// </summary>
+    internal IReadOnlyList<BuildSite> Owned(int faction) => _owned.TryGetValue(faction, out var sites) ? sites : [];
+
+    /// <summary>
+    /// Index new and transferred sites at the point of mutation.
+    /// </summary>
+    internal void ChangeOwner(BuildSite site, int? previous, int owner)
+    {
+        if (previous is { } old) _owned[old].Remove(site);
+        if (!_owned.TryGetValue(owner, out var sites)) _owned.Add(owner, sites = []);
+        sites.Add(site);
+    }
+
+    /// <summary>
     /// The player towns in creation order.
     /// </summary>
     readonly List<PlayerTown> _towns = [];
@@ -692,6 +718,8 @@ public sealed partial class BuildingRegistry
         ArgumentNullException.ThrowIfNull(site);
         if (!_byId.TryAdd(site.Id, site)) throw new InvalidOperationException($"site {site.Id} exists");
         _sites.Add(site);
+        site.Registry = this;
+        ChangeOwner(site, null, site.Owner);
         Reserve(site.Id);
         Revision++;
         Version++;
@@ -704,6 +732,8 @@ public sealed partial class BuildingRegistry
     {
         if (!_byId.Remove(site.Id)) return false;
         _sites.Remove(site);
+        _owned[site.Owner].Remove(site);
+        site.Registry = null;
         Revision++;
         Version++;
         return true;

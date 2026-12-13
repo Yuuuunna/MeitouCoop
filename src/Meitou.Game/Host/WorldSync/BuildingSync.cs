@@ -38,6 +38,11 @@ sealed class BuildingSync(GameHost host)
     /// </summary>
     long _buildingsRevision = -1, _nestBuildingsRevision = -1;
     /// <summary>
+    /// Owner filter used when the current building placements were installed.
+    /// </summary>
+    (int Active, IReadOnlyDictionary<int, PartyAccess>? Shared) _owners;
+
+    /// <summary>
     /// What the overlays were last told, by instance id: the sites and nest buildings shown, as of their last snapshot.
     /// </summary>
     internal readonly Dictionary<string, BuildingSnapshot> ShownBuildings = new(StringComparer.Ordinal);
@@ -98,9 +103,10 @@ sealed class BuildingSync(GameHost host)
         host.TownChanges.UpdateEmptiedHouses(snapshot);
         UpdateFoliageTowns(snapshot);
         if (snapshot.BuildingsRevision != _buildingsRevision || snapshot.NestBuildingsRevision != _nestBuildingsRevision
-            || CarriedBuildingChanged(snapshot))
+            || OwnershipChanged(snapshot) || CarriedBuildingChanged(snapshot))
         {
             DiffBuildings(snapshot);
+            _owners = (host.Session.ActiveFaction, snapshot.Party?.FullAccess);
             if (snapshot.NestBuildingsRevision != _nestBuildingsRevision) DiffNestMeshes(snapshot);
             _buildingsRevision = snapshot.BuildingsRevision;
             _nestBuildingsRevision = snapshot.NestBuildingsRevision;
@@ -180,6 +186,18 @@ sealed class BuildingSync(GameHost host)
     }
 
     /// <summary>
+    /// A roster edit can change a building's presentation without any construction event.
+    /// </summary>
+    bool OwnershipChanged(WorldSnapshot snapshot)
+    {
+        if (_owners.Active != host.Session.ActiveFaction) return true;
+        var next = snapshot.Party?.FullAccess;
+        if (ReferenceEquals(_owners.Shared, next)) return false;
+        if (_owners.Shared is null || next is null) return true;
+        return _owners.Shared.Count != next.Count || !_owners.Shared.Keys.All(next.ContainsKey);
+    }
+
+    /// <summary>
     /// Diffs the snapshot's sites and the loaded nests' buildings against <see cref="ShownBuildings"/>: the gone ones leave the overlays, a moved or
     /// changed one goes out and in again, a new one goes in; lamps and effects follow each one's completion. Navmesh changes are applied in one
     /// batch so unchanged pre-seeded buildings trigger no rebuild.
@@ -208,7 +226,8 @@ sealed class BuildingSync(GameHost host)
             var placement = Placement(site);
             if (ShownBuildings.TryGetValue(site.Id, out var shown) && shown.Record == site.Record && shown.Position == site.Position
                     && shown.Rotation == site.Rotation && shown.Destroyed == site.Destroyed
-                    && shown.Parent == site.Parent && shown.Outside == site.Outside)
+                    && shown.Parent == site.Parent && shown.Outside == site.Outside
+                    && placement.PlayerOwned == (shown.Owner == _owners.Active || _owners.Shared?.ContainsKey(shown.Owner) == true))
             {
 
                 UpdateLamps(site);
@@ -322,7 +341,7 @@ sealed class BuildingSync(GameHost host)
     /// </summary>
     BuildingPlacement Placement(BuildingSnapshot site)
     {
-        bool mine = site.Owner == host.Session.ActiveFaction;
+        bool mine = host.Session.OwnsProperty(site.Owner);
         if (site.LevelPlacement is { } level)
             return level with { Key = site.Id, WorldY = site.Position.Y, DestroyedOverride = site.Destroyed, PlayerOwned = mine };
 
@@ -357,6 +376,7 @@ sealed class BuildingSync(GameHost host)
         host.Modding.Mods?.Navigation.Forget();
         ShownBuildings.Clear();
         _constructionLook.Clear();
+        _owners = default;
         _buildingsRevision = -1;
         _nestBuildingsRevision = -1;
         _shownNestMeshes.Clear();
@@ -421,7 +441,7 @@ sealed class BuildingSync(GameHost host)
             Machine = id => machines.TryGetValue(id, out var machine) ? machine
                 : machines[id] = db.Find(id) is { } record ? MachineData.From(db, record) : null,
             Towns = PlacementTowns,
-            PlayerFactionId = () => host.Session.DescribeFaction(host.Session.ActiveFaction)?.RecordId ?? "",
+            PlayerFactionId = () => host.Session.DescribeFaction(host.Player.Build.BuildOwner)?.RecordId ?? "",
             DrawGhosts = draws => host.ActiveObjects?.SetGhosts(draws),
         };
     }
@@ -436,11 +456,10 @@ sealed class BuildingSync(GameHost host)
         var outposts = host.Session.CurrentSnapshot.Outposts;
         if (ReferenceEquals(data, _placementTowns.Data) && ReferenceEquals(outposts, _placementTowns.Outposts)) return _placementTowns.Towns;
 
-        int player = host.Session.ActiveFaction;
         var towns = new List<PlacementTown>();
         foreach (var outpost in outposts)
         {
-            if (outpost.Owner != player) continue;
+            if (!host.Session.OwnsProperty(outpost.Owner)) continue;
             towns.Add(PlacementTown.Outpost(new Vector2(outpost.Position.X, outpost.Position.Z), outpost.Radius, true));
         }
         foreach (var site in data?.Sites ?? []) towns.Add(new PlacementTown(site.Town, new Vector2(site.Position.X, site.Position.Z)));
@@ -752,7 +771,7 @@ sealed class BuildingSync(GameHost host)
     GhostFloor GhostFloorOf(InteriorVolume room, int floor)
     {
         if (ShownBuildings.TryGetValue(room.PlacementId, out var shown) && shown.LevelPlacement is null)
-            return new(room.PlacementId, room.Footprint, floor, Owned: shown.Owner == host.Session.ActiveFaction);
+            return new(room.PlacementId, room.Footprint, floor, Owned: shown.Owner == host.Player.Build.BuildOwner);
         if (LevelOwners()?.TryGetValue(room.PlacementId, out var level) != true)
             return new(room.PlacementId, room.Footprint, floor, room.PlacementId) { OwnerNotReal = true };
 

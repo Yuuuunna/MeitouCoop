@@ -307,9 +307,8 @@ public sealed partial class World
         if (command.Issuer is not { } issuer)
             return faction < 0 ? Player.FactionState : Factions.Find(faction);
         if (faction < 0 || Players.Find(issuer) is not { } player) return null;
-        if (player.OwnerForPlay(faction) < 0) return Factions.Find(faction);
-        if (command.FactionGrantRevision == 0 || player.DirectRevision(faction) != command.FactionGrantRevision) return null;
-        return permission == FactionPermission.None || player.DirectPermission(faction, permission) ? Factions.Find(faction) : null;
+        if (command.FactionGrantRevision == 0 || player.MembershipRevision(faction) != command.FactionGrantRevision) return null;
+        return permission == FactionPermission.None || player.HasPermission(faction, permission) ? Factions.Find(faction) : null;
     }
 
 
@@ -398,12 +397,8 @@ public sealed partial class World
         command.Issuer is null && command.InventoryRevision == 0 || command.InventoryRevision != 0 && InventoryRevision(inventory) == command.InventoryRevision;
 
 
-    internal bool MayManage(SimCommand command, int faction, FactionPermission permission)
-    {
-        if (command.Issuer is not { } issuer) return true;
-        if (faction < 0 || Players.Find(issuer) is not { } player) return false;
-        return player.OwnerForPlay(faction) < 0 || player.DirectPermission(faction, permission);
-    }
+    internal bool MayManage(SimCommand command, int faction, FactionPermission permission) =>
+        command.Issuer is not { } issuer || Players.Find(issuer)?.HasPermission(faction, permission) == true;
 
 
     internal bool MayOrder(SimCommand command, CharacterId character) =>

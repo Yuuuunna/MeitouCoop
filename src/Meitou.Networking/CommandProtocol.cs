@@ -282,6 +282,7 @@ public static class CommandProtocol
                 throw new InvalidDataException("Command position is outside the world bounds.");
         }
 
+        if (command.AccessRevision != 0) throw new InvalidDataException("Individual site grants are no longer supported.");
         switch (command)
         {
             case PartyCommand party when !party.ValidAction():
@@ -340,7 +341,7 @@ public static class CommandProtocol
                 Position(focus);
                 break;
             case PlaceBuildings placement:
-                if (placement.Anchor is { } anchor && (anchor.Length is 0 or > 4096 || placement.AccessRevision == 0))
+                if (placement.Anchor is not null)
                     throw new InvalidDataException("Invalid placement anchor.");
                 if (placement.Builders is null || placement.Plans is null || placement.Plans.Count > 2048)
                     throw new InvalidDataException("Invalid placement batch.");

@@ -643,10 +643,10 @@ public partial class ProductionTests
     }
 
     /// <summary>
-    /// A grant is private, directional and scoped to the manager's current membership and the active session.
+    /// Normal storage, transfer and job commands work across factions for as long as the manager shares the party.
     /// </summary>
     [Fact]
-    public void PartyWarehouseSeparatesInspectionWithdrawalAndReplacementGrants()
+    public void PartyWarehouseUsesOrdinaryStockAndHaulingCommands()
     {
         using var rig = new Rig(Database(), Constants, [Tank]);
         var world = rig.World;
@@ -669,47 +669,30 @@ public partial class ProductionTests
         Send(a, new PartyCommand(PartyAction.Invite, b.Player) { Tick = world.Tick });
         Send(b, new PartyCommand(PartyAction.Accept, a.Player) { Tick = world.Tick });
         Send(b, new ShowMachinesCommand([site.Id]) { Tick = world.Tick });
-        Assert.Null(View(b).Machines.Single().Storage);
-        Change(SiteRight.View, true);
         var shown = View(b).Machines.Single();
         Assert.NotNull(shown.Storage);
-        Assert.Equal(0UL, shown.ControlRevision);
-        Take(Access());
-        Assert.Equal(0, rig.Count(actor, Water));
-
-        Change(SiteRight.Withdraw, true);
-        ulong expired = Access();
-        Change(SiteRight.Withdraw, false);
-        Change(SiteRight.Withdraw, true);
-        Take(expired);
-        Assert.Equal(0, rig.Count(actor, Water));
-        Take(Access());
+        Assert.NotEqual(0UL, shown.ControlRevision);
+        Send(b, new TakeFromMachine(actor, site.Id, -1, Count: 1)
+        {
+            Tick = world.Tick,
+            InventoryRevision = world.InventoryRevision(world.Characters.Cold(actor.Slot)!.Inventory!),
+            StorageRevision = world.MachineRevision(machine)
+        });
         Assert.Equal(1, rig.Count(actor, Water));
         Assert.Equal(3, machine.Storage.Items.Sum(i => i.Quantity));
         Assert.Equal(3, site.Owner);
-
-        Change(SiteRight.Deposit, true);
-        AssignHauler();
-        Assert.Empty(world.Characters.Cold(actor.Slot)!.Jobs);
-        Change(SiteRight.Haul, true);
-        AssignHauler();
+        Send(b, new AddJob([actor], TaskType.OperateStorage, site.Id)
+        {
+            Tick = world.Tick, SiteRevision = world.BuildingRevision(site)
+        });
         Assert.Single(world.Characters.Cold(actor.Slot)!.Jobs);
-        Change(SiteRight.Haul, false);
-        Change(SiteRight.Haul, true);
-        Assert.Empty(Meitou.Simulation.Saving.PermaJobSave.GameJobs(world.Characters.Cold(actor.Slot)!, null));
+        Assert.Single(Meitou.Simulation.Saving.PermaJobSave.GameJobs(world.Characters.Cold(actor.Slot)!, null));
 
         world.Players.SetMembership(manager.Id, 3, FactionPermission.None);
+        Assert.Null(View(b).Machines.Single().Storage);
         world.Players.SetMembership(manager.Id, 3, FactionPermission.All);
-        Assert.Empty(View(b).Party!.Assets);
-        Assert.Null(View(b).Machines.Single().Storage);
-        Change(SiteRight.View, true);
-        site.Owner = PlayerFaction;
-        site.Owner = 3;
-        Assert.Empty(View(b).Party!.Assets);
-        Assert.Null(View(b).Machines.Single().Storage);
-        Change(SiteRight.View, true);
+        Assert.True(View(b).Party!.HasAccess(3));
         Send(b, new PartyCommand(PartyAction.Leave) { Tick = world.Tick });
-        Assert.Empty(View(a).Party!.Assets);
         Assert.Null(View(b).Machines.Single().Storage);
 
         AuthorityConnection Connect(PlayerId id)
@@ -721,31 +704,11 @@ public partial class ProductionTests
         }
 
         WorldSnapshot View(AuthorityConnection c) => world.Authority.CaptureView(c, new(), new(100))!.Snapshot;
-        ulong Access() => Assert.Single(View(b).Party!.Assets).Revision;
         void Send(AuthorityConnection c, SimCommand command)
         {
             world.Commands.Enqueue(c.Player, command);
             world.RunTick();
         }
-
-        void Change(SiteRight right, bool enable) => Send(a, new PartyCommand(PartyAction.SetAsset, b.Player)
-        {
-            Tick = world.Tick,
-            Asset = new(site.Id, world.BuildingRevision(site), View(a).Party!.SupplyRevision, right, enable)
-        });
-
-        void AssignHauler() => Send(b, new AddJob([actor], TaskType.OperateStorage, site.Id)
-        {
-            Tick = world.Tick, SiteRevision = world.BuildingRevision(site), AccessRevision = Access()
-        });
-
-        void Take(ulong revision) => Send(b, new TakeFromMachine(actor, site.Id, -1, Count: 1)
-        {
-            Tick = world.Tick,
-            InventoryRevision = world.InventoryRevision(world.Characters.Cold(actor.Slot)!.Inventory!),
-            StorageRevision = world.MachineRevision(machine),
-            AccessRevision = revision
-        });
     }
 
     [Fact]
@@ -836,6 +799,35 @@ public partial class ProductionTests
         world.Commands.Enqueue(player.Id, command with { SiteRevision = world.BuildingRevision(replacement) });
         world.ApplyPausedInterfaceCommands();
         Assert.Equal(site.Id, world.Characters.Cold(actor.Slot)!.OperateSite);
+    }
+
+    /// <summary>
+    /// The visitor edits the owner's queue with that town's books without acquiring the technology personally.
+    /// </summary>
+    [Fact]
+    public void PartyResearchUsesTheOwnersQueueAndBooks()
+    {
+        using var rig = new Rig(Database(), Constants, [Bench]);
+        var world = rig.World;
+        var visitor = world.Players.Register(new PlayerId(2));
+        world.Players.SetMembership(PlayerId.Local, PlayerFaction, FactionPermission.All);
+        world.Players.SetMembership(visitor.Id, 3, FactionPermission.All);
+        var owner = rig.Add(0, StatsEnumerated.Science, Unit);
+        var worker = rig.Add(0, StatsEnumerated.Science, Unit);
+        world.Characters.Cold(worker.Slot)!.Faction = 3;
+        world.Players.AssignInitial(PlayerId.Local, owner);
+        world.Players.AssignInitial(visitor.Id, worker);
+        world.RunTick();
+        rig.Machine(0).Storage!.Add(rig.Items.Create(Book, 2)!);
+        world.Parties.Restore(new PartyState(2, [new([PlayerId.Local, visitor.Id])]) { Buildings = [] });
+        world.Commands.Enqueue(visitor.Id, new QueueResearch(Study)
+        {
+            Tick = world.Tick, QueueRevision = world.Research.QueueRevision, Faction = PlayerFaction
+        });
+        world.RunTick();
+        Assert.Empty(rig.Machine(0).Storage!.Items);
+        Assert.Single(world.Research.Queue);
+        Assert.Empty(visitor.State.FactionState.Research.Queue);
     }
 
     [Fact]

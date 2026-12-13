@@ -1947,13 +1947,14 @@ public sealed partial class FixtureRegistry
         float bestWeight = 0, r2 = BedSearchRange * BedSearchRange;
         var regions = world.SystemOf<LockSystem>()?.Regions;
         bool filtered = world.BedFilters.Active;
+        var shared = world.Parties.Assets.Shared(c);
         foreach (var f in _bedList ??= [.. _all.Where(x => x.Kind == FixtureKind.Bed)])
         {
             if (f.Bed.Function != TownBuildings.BedFunction || f.Owner < 0) continue;
             float weight = f.Owner == c.Faction ? 0.5f : relations is not null && relations.Contains(f.Owner) && relations.Contains(c.Faction)
                     && relations.IsAlly(f.Owner, c.Faction) ? 0.01f : 0;
             if (f.Site < 0 && world.Players.RequiresExplicitControl && f.Owner != c.Faction && world.IsPlayerFaction(f.Owner))
-                weight = world.Parties.Assets.Allows(c, f.Building, SiteRight.Bed) ? 0.1f : 0;
+                weight = shared?.ContainsKey(f.Owner) == true ? 0.5f : 0;
             if (weight <= 0 && !filtered || Vector2.DistanceSquared(new Vector2(at.X, at.Z), new Vector2(f.Position.X, f.Position.Z)) > r2)
                 continue;
 
@@ -2208,8 +2209,8 @@ public sealed partial class FixtureRegistry
             return false;
 
         var cage = c.InWhat is { } id ? Find(id) : null;
-        if (cage is not null && !cage.AllowsLift(lc.Faction)) return false;
-        bool foreign = cage is { Owner: >= 0 } && cage.Owner != lc.Faction;
+        bool foreign = cage is { Owner: >= 0 } && !world.Parties.Assets.Owns(lc, cage.Owner);
+        if (cage is not null && !cage.AllowsLift(world, lc)) return false;
         if (foreign && crimes is not null)
         {
             crimes.SetPending(world, lifter, CrimeCode.Terrorism, cage!.Owner, prisoner, CrimeSystem.MinTimer);

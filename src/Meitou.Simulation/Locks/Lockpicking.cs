@@ -306,7 +306,7 @@ public sealed class Lockpicking(GameConstants constants, BodyOptions options)
             if (table.TryResolveNext(target.Occupant, out int o) && table.Cold(o) is { SlaveOwner: >= 0 } oc)
                 crimes.SetPending(world, picker, CrimeCode.Terrorism, oc.SlaveOwner, target.Occupant, CrimeSystem.MinTimer);
         }
-        else if (target.Owner >= 0 && target.Owner != c.Faction)
+        else if (target.Owner >= 0 && !world.Parties.Assets.Owns(c, target.Owner))
             crimes.SetPending(world, picker, CrimeCode.Burglary, target.Owner, CharacterId.None, CrimeSystem.MinTimer);
     }
 }

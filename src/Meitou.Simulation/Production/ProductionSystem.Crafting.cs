@@ -506,7 +506,7 @@ public sealed partial class ProductionSystem
     /// A crafting machine's station when its site stands and is the player's faction's or an ally's, named by its site, else its record; null for
     /// any other.
     /// </summary>
-    CraftStationView? CraftStationOf(World world, Machine m, int faction)
+    internal CraftStationView? CraftStationOf(World world, Machine m, int faction)
     {
         if (Site(world, m.Site) is not { } site || !PlayerOrAlly(faction, site.Owner)) return null;
         if (TownBuildingOf(world, m.Site) is { } found && world.Fixtures.IsDestroyed(found.Building))
@@ -918,7 +918,7 @@ public sealed partial class ProductionSystem
         cold = c;
         var at = table.Next[slot].Position;
         float centre = Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(site.Position.X, site.Position.Z));
-        bool flagged = site.Owner != c.Faction || c.InSomething == Locks.HeldState.Imprisoned
+        bool flagged = !world.Parties.Assets.Owns(c, site.Owner) || c.InSomething == Locks.HeldState.Imprisoned
             || ItemMoveReach.Restricts(_towns, world, fromSite ? site.Position : at, c.Faction);
         bool near = flagged ? GapTo(site, at) <= Settings.TransferReach || centre <= ContainerAccess.TradingRange : centre <= ItemMoveReach.Range;
         if (near) return true;
@@ -967,36 +967,23 @@ public sealed partial class ProductionSystem
         if (!world.Players.RequiresExplicitControl || !worker.IsPlayer) return true;
         if (!WorkSiteOpen(world, site)) return false;
         if ((worker.OperateSite == site.Id || worker.HaulTo == site.Id) && !worker.WorkAccess.Current(world, worker, site.Id)) return false;
-        if (world.MayUseAssets(worker, site.Owner)) return true;
-        if (PublicTownWork(world, site)) return world.MayUseAssets(worker, -1);
-        return world.Parties.Assets.Allows(worker, site.Id, WorkRight(world, site));
+        return world.MayUseAssets(worker, PublicTownWork(world, site) ? -1 : site.Owner);
     }
 
     /// <summary>
-    /// A storage job delivers to it. A research bench contributes only to the owner's current research.
+    /// Automatic searches consider the worker's stores and the party's stores.
     /// </summary>
-    static SiteRight WorkRight(World world, BuildSite site) => world.Machines.Find(site.Id)?.Data switch
-    {
-        { IsStorage: true } => SiteRight.Haul | SiteRight.Deposit,
-        { IsResearch: true } => SiteRight.Research,
-        _ => SiteRight.Operate
-    };
-
-    /// <summary>
-    /// Only a role's own sources or explicitly shared sites participate in automatic searches.
-    /// </summary>
-    internal static bool MayHaul(World world, CharacterCold worker, BuildSite site, SiteRight direction)
+    internal static bool MayHaul(World world, CharacterCold worker, BuildSite site)
     {
         if (world.Players.RequiresExplicitControl && !WorkSiteOpen(world, site)) return false;
-        if (site.Owner == worker.Faction) return world.MayUseAssets(worker, site.Owner);
-        return world.Parties.Assets.Allows(worker, site.Id, direction | SiteRight.Haul);
+        return site.Owner == worker.Faction ? world.MayUseAssets(worker, site.Owner) : world.Parties.Assets.Shares(worker, site.Owner);
     }
 
     /// <summary>
     /// Check the specific grant captured when the worker left for this stop.
     /// </summary>
-    static bool HaulLeg(World world, CharacterCold worker, BuildSite site, SiteRight direction) =>
-        worker.HaulAccess.Current(world, worker, site.Id) && (MayHaul(world, worker, site, direction)
+    static bool HaulLeg(World world, CharacterCold worker, BuildSite site) =>
+        worker.HaulAccess.Current(world, worker, site.Id) && (MayHaul(world, worker, site)
             || world.MayUseAssets(worker, site.Owner) && WorkSiteOpen(world, site));
 
     /// <summary>
@@ -1015,8 +1002,6 @@ public sealed partial class ProductionSystem
         if (command.SiteRevision != 0 && world.BuildingRevision(site) != command.SiteRevision) return false;
         if (command.Issuer is not { } issuer) return true;
         if (command.SiteRevision == 0 || !WorkSiteOpen(world, site)) return false;
-        if (command.AccessRevision != 0)
-            return command is OperateOrder or AddJob && world.Parties.Assets.Allows(command, site.Id, WorkRight(world, site));
         return site.Owner < 0 || PublicTownWork(world, site)
             || command.FactionGrantRevision != 0 && world.Players.Find(issuer) is { } player
                 && player.MembershipRevision(site.Owner) == command.FactionGrantRevision
@@ -1034,50 +1019,21 @@ public sealed partial class ProductionSystem
     /// Reveals a non-owned machine's stock only to an authorized character close enough to perform the corresponding transaction.
     /// </summary>
     public bool CanInspectStock(World world, PlayerId player, string id) =>
-        MayAccessMachine(world, player, id) && InStockRange(world, player, id, false)
-        || world.Parties.Assets.Find(player, id) is { } grant && (grant.Rights & SiteRight.View) != 0 && InStockRange(world, player, id, true);
+        MayAccessMachine(world, player, id) && InStockRange(world, player, id);
 
     /// <summary>
-    /// Shared windows require a controlled, conscious character in the same accessible room.
+    /// Inspect stock from a controlled, conscious character in range.
     /// </summary>
-    internal bool InStockRange(World world, PlayerId player, string id, bool shared)
+    bool InStockRange(World world, PlayerId player, string id)
     {
         if (Site(world, id) is not { Complete: true } site || !WorkSiteOpen(world, site)) return false;
-        foreach (var grant in world.Players.PlayableRoles(player))
+        foreach (var grant in world.Players.KnownRoles(player))
             if (world.Players.Validate(grant) && world.Entities.TryResolve(grant.Entity, out var character)
                 && world.Characters.Cold(character.Slot) is { Inventory: not null, Medical.Incapacitated: false } cold
                 && !cold.IsImprisoned && cold.CarriedBy.IsNone && world.Characters.Current[character.Slot].Position is var at
-                && GapTo(site, at) <= Settings.TransferReach && (!shared || SharedReach(world, site, at)))
+                && GapTo(site, at) <= Settings.TransferReach)
                 return true;
         return false;
-    }
-
-    /// <summary>
-    /// Shared stock cannot cross floors, walls or a closed door.
-    /// </summary>
-    bool SharedReach(World world, BuildSite site, Vector3 at) =>
-        MathF.Abs(at.Y - site.Position.Y) <= ContainerAccess.ContainerFloorSlack && GapTo(site, at) <= Settings.TransferReach
-        && world.Sight.PlaceAt(at) == world.Sight.PlaceAt(site.Position)
-        && world.SystemOf<Locks.LockSystem>()?.NotBlocked(world, at, site.Position) != false;
-
-    /// <summary>
-    /// Recheck the actual actor, separately from the window's nearest observer.
-    /// </summary>
-    internal bool SharedTransfer(World world, SimCommand command, BuildSite site, CharacterId actor, SiteRight right)
-    {
-        if (!world.Parties.Assets.Allows(command, site.Id, right)) return false;
-        return SharedSourceValid(world, site.Id, actor);
-    }
-
-    /// <summary>
-    /// A held stack remains in custody only while its actor can reach the original grid.
-    /// </summary>
-    internal bool SharedSourceValid(World world, string id, CharacterId actor)
-    {
-        if (Site(world, id) is not { Complete: true } site || !WorkSiteOpen(world, site)) return false;
-        if (!world.Characters.TryResolveNext(actor, out int slot) || world.Characters.Cold(slot) is not
-            { Medical.Incapacitated: false, IsImprisoned: false } cold || !cold.CarriedBy.IsNone) return false;
-        return SharedReach(world, site, world.Characters.Next[slot].Position);
     }
 
     bool MayControlMachine(World world, MachineControlCommand command, string id)
@@ -1088,29 +1044,14 @@ public sealed partial class ProductionSystem
             return false;
         if (command.Issuer is not { } issuer) return true;
         if (command.ControlRevision == 0) return false;
-        if (command.AccessRevision == 0) return command.FactionGrantRevision != 0 && world.Players.Find(issuer) is { } player
+        return command.FactionGrantRevision != 0 && world.Players.Find(issuer) is { } player
             && player.MembershipRevision(site.Owner) == command.FactionGrantRevision && player.HasPermission(site.Owner, FactionPermission.ManageAssets);
-
-        var right = command switch
-        {
-            ArrangeMachine arrange when arrange.StorageRevision == world.MachineRevision(machine) => SiteRight.Arrange,
-            SetStoragePriority _ => SiteRight.Settings,
-            QueueCraft _ or CancelCraft _ or MoveCraft _ or RepeatCrafts => SiteRight.Queue | SiteRight.View,
-            _ => SiteRight.None
-        };
-        return right != 0 && world.Parties.Assets.Allows(command, id, right) && InStockRange(world, issuer, id, true);
     }
 
     bool MayTransferMachine(World world, StorageTransferCommand command, BuildSite site)
     {
         if (command.Issuer is not { } issuer) return true;
         if (command.ContainerSessionId != 0 || command.StorageRevision == 0) return false;
-        if (command.AccessRevision != 0) return command switch
-        {
-            PutInMachine put => SharedTransfer(world, put, site, put.Character, SiteRight.Deposit),
-            TakeFromMachine take => SharedTransfer(world, take, site, take.Character, SiteRight.Withdraw | SiteRight.View),
-            _ => false
-        };
         if (!MayAccessMachine(world, issuer, site.Id)) return false;
         return site.Owner < 0 || PublicTownWork(world, site)
             || command.FactionGrantRevision != 0 && world.Players.Find(issuer)?.MembershipRevision(site.Owner) == command.FactionGrantRevision;
@@ -1252,12 +1193,12 @@ public sealed partial class ProductionSystem
     {
         BuildSite? best = null;
         float bestGap = float.MaxValue;
-        var sites = world.Buildings.All;
-        for (int i = 0; i < sites.Count; i++) // indexed: asked per character in the publish, a boxed enumerator each time
+        var sites = world.Buildings.Owned(faction);
+        for (int i = 0; i < sites.Count; i++)
         {
             var site = sites[i];
             float radius = Settings.Footprint?.Invoke(site.Record) ?? 0;
-            if (!site.Complete || site.Owner != faction || radius <= 0)
+            if (!site.Complete || radius <= 0)
                 continue;
             float gap = Gap(site.Position, at);
             if (gap > radius || gap >= bestGap || !world.Fixtures.OfBuilding(site.Id).Any(f => f.Kind == FixtureKind.Door))
@@ -1277,7 +1218,7 @@ public sealed partial class ProductionSystem
         foreach (var m in world.Machines.Sources(at))
         {
             if (!kind(m) || Site(world, m.Site) is not { Complete: true } site) continue;
-            if (fetcher is not null && !MayHaul(world, fetcher, site, SiteRight.Withdraw)) continue;
+            if (fetcher is not null && !MayHaul(world, fetcher, site)) continue;
             if (fetcher is null && (site.Owner != faction || world.Players.RequiresExplicitControl && !WorkSiteOpen(world, site))) continue;
             float gap = Gap(site.Position, at);
             if (gap > range || gap > bestGap || (gap == bestGap && string.CompareOrdinal(m.Site, best) > 0) || !ok(site, m))

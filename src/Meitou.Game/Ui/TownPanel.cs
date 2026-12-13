@@ -75,6 +75,17 @@ sealed class TownPanel(PlayerInterface player)
     internal OutpostSnapshot? ActiveTown() => FindPanelTown(player.Session.CurrentSnapshot, ShownTown);
 
     /// <summary>
+    /// The town under the camera supplies the plans and queue without changing the player's active faction.
+    /// </summary>
+    internal int Owner => ActiveTown() is { Number: > 0 } town && player.Session.OwnsProperty(town.Owner)
+        ? town.Owner : player.Session.ActiveFaction;
+
+    /// <summary>
+    /// Both HUDs and the research editor display the queue that receives the commands.
+    /// </summary>
+    internal ResearchSnapshot Research => player.Session.PropertyView(Owner)?.Research ?? player.Session.CurrentSnapshot.Research;
+
+    /// <summary>
     /// The panel's lines (<c>FUN_140722de0</c>, <c>FUN_140727380</c>): the name box and the tick, live only for a town of the player's faction; the
     /// research being done and its progress, else "None"; generated / demanded power; the batteries' charge / capacity, " &gt;&gt;" after it while
     /// they charge, "&lt;&lt; " before it while they drain; then the code mods' lines (<see cref="TownModLines"/>).
@@ -87,7 +98,7 @@ sealed class TownPanel(PlayerInterface player)
             return;
         }
 
-        bool own = town.Number > 0 && Accessible(town.Owner);
+        bool own = town.Number > 0 && player.Session.OwnsProperty(town.Owner);
         if (own)
         {
             b.Disabled.Remove(TownPublicTick);
@@ -101,7 +112,7 @@ sealed class TownPanel(PlayerInterface player)
 
         string publicFlag = town.Public ? "true" : "false";
         b.Properties[TownPublicTick] = new Dictionary<string, string> { ["StateSelected"] = publicFlag, ["Checked"] = publicFlag };
-        var research = player.Session.CurrentSnapshot.Research.Queue;
+        var research = Research.Queue;
         b.Text["ResearchProgressBarCaption"] = research.Count > 0 ? research[0].Name : Loc.Tr("None");
         b.Progress["ResearchProgressBar"] = research.Count > 0 ? Percent(research[0].Progress) : 0;
         var p = town.Power;
@@ -134,16 +145,13 @@ sealed class TownPanel(PlayerInterface player)
     /// </summary>
     OutpostSnapshot? NearestPanelTown(Simulation.WorldSnapshot snapshot, Vector3 pivot)
     {
-        var nearest = snapshot.Outposts.Where(t => Accessible(t.Owner))
+        var nearest = snapshot.Outposts.Where(t => player.Session.OwnsProperty(t.Owner))
             .Concat(snapshot.OwnedTowns)
             .MinBy(t => (t.Position.X - pivot.X) * (t.Position.X - pivot.X) + (t.Position.Z - pivot.Z) * (t.Position.Z - pivot.Z));
         return nearest is not null && Within(nearest, pivot) ? nearest : null;
     }
 
-    /// <summary>
-    /// The same towns can be selected, renamed and opened to the public.
-    /// </summary>
-    bool Accessible(int owner) => owner == player.Session.ActiveFaction || player.Session.CurrentSnapshot.Party?.FullAccess.ContainsKey(owner) == true;
+
 
     /// <summary>
     /// Whether <paramref name="p"/> is within the outpost's radius (X/Z).
@@ -173,7 +181,7 @@ sealed class TownPanel(PlayerInterface player)
         }
         else if (e.Widget == TownPublicTick && ShownTown > 0
             && player.Session.CurrentSnapshot.Outposts.FirstOrDefault(t => t.Number == ShownTown) is { } town
-            && Accessible(town.Owner))
+            && player.Session.OwnsProperty(town.Owner))
         {
             player.InterfaceSounds.Sound("General_Click");
             TogglePublic(town);

@@ -421,7 +421,6 @@ public static class PlayerCommandRouting
 
     public static CommandFactionScope FactionScope(SimCommand command) => command switch
     {
-        PartyCommand { Asset: { } change } => new(CommandFactionSource.ConstructionRoot, Site: change.Site),
         FactionCommand c => new(CommandFactionSource.Explicit, Faction: c.Faction),
         Construction.ConstructionSiteCommand c => new(CommandFactionSource.ConstructionRoot, Site: c switch
         {

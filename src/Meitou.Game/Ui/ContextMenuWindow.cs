@@ -475,7 +475,7 @@ sealed class ContextMenuWindow(PlayerInterface player)
         // 26 unless it is the player's and selected: Trade for the player's own, else Loot (a pickpocket while it is awake).
         if (target.CanOpenInventory && !(target.IsPlayer && selected)) verbs.Add(InventoryVerb(target));
 
-        bool ownCage = prison.CageOwner == player.Session.ActiveFaction;
+        bool ownCage = player.Session.OwnsProperty(prison.CageOwner);
 
         // Set Free is the occupant's row only in the player's own cage (another faction's has it in the cage's menu); never for a dead or knocked-out
         // one (Set Free wants a conscious target, precondition 125). The own cage frees its prisoner while locked too (the release unlocks it).
@@ -803,7 +803,7 @@ sealed class ContextMenuWindow(PlayerInterface player)
         var verbs = new List<(string, Action)>();
         if (player.SelectedIds().Count == 0) return verbs;
 
-        bool own = container.Owner == player.Session.ActiveFaction;
+        bool own = player.Session.OwnsProperty(container.Owner);
 
         if (!container.Locked) verbs.Add((own ? "Inventory" : "Loot", () => OpenContainer(container.Id, true)));
         else
@@ -853,7 +853,7 @@ sealed class ContextMenuWindow(PlayerInterface player)
         if (player.SelectedIds().Count == 0) return verbs;
 
         var door = pick.Door;
-        bool own = door.Owner == player.Session.ActiveFaction;
+        bool own = player.Session.OwnsProperty(door.Owner);
 
         // A broken door is repaired (95, the building branch of FUN_1407fc6e0); with Shift the Engineer job (125) too.
         if (player.Furniture.DoorBroken(door))

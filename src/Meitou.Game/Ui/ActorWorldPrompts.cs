@@ -428,7 +428,7 @@ sealed class ActorWorldPrompts(PlayerInterface player)
             SyncInspectedBuilding(null);
             var raw = player.Build.SiteVerbs(site);
             raw.AddRange(player.Build.OfferedJobs(site));
-            var verbs = WrapVerbs(raw, isOwn: site.Owner == player.Session.ActiveFaction, isCharacterLootCrime: false);
+            var verbs = WrapVerbs(raw, isOwn: player.Session.OwnsProperty(site.Owner), isCharacterLootCrime: false);
             return verbs.Count == 0 ? null : new(ModInteractionKind.Building, player.Build.ShownSiteName(site), pt.Point, pt.Distance, -1, verbs);
         }
 
@@ -647,7 +647,7 @@ sealed class ActorWorldPrompts(PlayerInterface player)
     ModInteractionPrompt BuildContainerPrompt(ContainerSpot container, PickedTarget pick)
     {
         SyncPointed(CharacterId.None);
-        bool own = container.Owner == player.Session.ActiveFaction;
+        bool own = player.Session.OwnsProperty(container.Owner);
         var verbs = WrapVerbs(player.ContextMenuWindow.ContainerVerbs(container), isOwn: own, isCharacterLootCrime: false);
         _lastPointerName = player.Furniture.ContainerPointer(container);
         string title = player.Build.Services?.ShownName(container.Record) ?? container.Record;
@@ -661,7 +661,7 @@ sealed class ActorWorldPrompts(PlayerInterface player)
     ModInteractionPrompt BuildDoorPrompt(WorldSnapshot snapshot, (DoorPick Door, bool Locked) pickDoor, PickedTarget pick)
     {
         SyncPointed(CharacterId.None);
-        bool own = pickDoor.Door.Owner == player.Session.ActiveFaction;
+        bool own = player.Session.OwnsProperty(pickDoor.Door.Owner);
         var verbs = WrapVerbs(player.ContextMenuWindow.DoorVerbs(pickDoor), isOwn: own, isCharacterLootCrime: false);
         _lastPointerName = player.Furniture.DoorPointer(pickDoor);
         int primary = FindAvailableVerb(verbs, "Open", "Close", "Unlock", "Pick Lock", "Repair");
@@ -687,7 +687,7 @@ sealed class ActorWorldPrompts(PlayerInterface player)
     /// </summary>
     ModInteractionPrompt BuildCagePrompt(WorldSnapshot snapshot, CageSpot cage, PickedTarget pick)
     {
-        bool own = cage.Owner == player.Session.ActiveFaction;
+        bool own = player.Session.OwnsProperty(cage.Owner);
         if (TryOccupiedCagePrompt(snapshot, cage, pick, own) is { } occupiedPrompt)
             return occupiedPrompt;
 
@@ -797,7 +797,7 @@ sealed class ActorWorldPrompts(PlayerInterface player)
         SyncPointed(CharacterId.None);
         var raw = player.Build.SiteVerbs(site);
         raw.AddRange(player.Build.OfferedJobs(site));
-        bool own = site.Owner == player.Session.ActiveFaction;
+        bool own = player.Session.OwnsProperty(site.Owner);
         var verbs = WrapVerbs(raw, isOwn: own, isCharacterLootCrime: false);
         _lastPointerName = site.NeedsWork ? "build" : "use";
         int primary = FindAvailableVerb(verbs, "Build", "Repair", "Use", "Auto-Haul", "Training", "Man Turret", "Corpse Disposal", "Inventory");

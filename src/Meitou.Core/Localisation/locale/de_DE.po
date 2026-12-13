@@ -8121,8 +8121,8 @@ msgstr "Vollzugriff beenden"
 msgid "Full access"
 msgstr "Vollzugriff"
 
-msgid "Full access includes characters, inventory, funds and demolition. Ends on disconnect."
-msgstr "Vollzugriff auf Figuren, Inventar, Geld und Abriss. Endet bei Verbindungsabbruch."
+msgid "Party members share outposts, including demolition. Characters and squads stay separate."
+msgstr "Die Gruppe teilt Außenposten samt Abriss. Figuren und Trupps bleiben getrennt."
 
 msgid "Revoke all"
 msgstr "Alles entziehen"

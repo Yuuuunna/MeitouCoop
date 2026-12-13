@@ -234,15 +234,8 @@ public sealed class AuthorityGateway : IDisposable
         }
     }
 
-    PlayerRoleView[] DescribeRoles(PlayerId player, bool gameplay = false) =>
-        (gameplay ? _world.Players.PlayableRoles(player) : _world.Players.KnownRoles(player)).Select(grant =>
-    {
-        bool loaded = _world.Entities.TryResolve(grant.Entity, out var character);
-        var location = _world.Players.LocateRole(_world.Players.KnownControl(grant.Entity)!.Value.Player, grant.Entity);
-        return new PlayerRoleView(grant.Entity, character, grant.Faction, grant.Revision,
-            loaded && _world.Players.CanControl(player, character), location?.Availability == PlayerRoleAvailability.Dead)
-        { Availability = location?.Availability ?? PlayerRoleAvailability.Unavailable };
-    }).ToArray();
+    PlayerRoleView[] DescribeRoles(PlayerId player) =>
+        _world.Players.KnownRoles(player).Select(_world.Players.DescribeRole).ToArray();
 
     public PlayerRoleLocation? LocateRole(AuthorityConnection connection, EntityId entity)
     {
@@ -368,7 +361,7 @@ public sealed class AuthorityGateway : IDisposable
             var player = _world.Players.Find(connection.Player)!;
             var memberships = player.PlayableFactions.Select(m => new ViewMembership(m.Key, m.Value, player.MembershipRevision(m.Key)));
             if (!stamp.Memberships.SequenceEqual(memberships)) return false;
-            var roles = DescribeRoles(connection.Player, gameplay: true);
+            var roles = DescribeRoles(connection.Player);
             if (!stamp.Roles.SequenceEqual(roles)) return false;
             connection.Phase = AdmissionPhase.Active; return true;
         }
@@ -391,7 +384,7 @@ public sealed class AuthorityGateway : IDisposable
             else
             {
                 var player = _world.Players.Find(connection.Player)!;
-                var roles = DescribeRoles(connection.Player, gameplay: true);
+                var roles = DescribeRoles(connection.Player);
                 if (!stamp.Memberships.SequenceEqual(player.PlayableFactions.Select(m => new ViewMembership(m.Key, m.Value, player.MembershipRevision(m.Key))))) failure = PublicationRetentionFailure.MembershipChanged;
                 else if (stamp.Roles.SequenceEqual(roles)) return true;
                 else if (stamp.Roles.Length == roles.Length && stamp.Roles.Zip(roles).All(pair => pair.First.Entity == pair.Second.Entity && pair.First.Faction == pair.Second.Faction && pair.First.Revision == pair.Second.Revision))

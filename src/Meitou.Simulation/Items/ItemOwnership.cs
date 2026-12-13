@@ -11,15 +11,24 @@ namespace Meitou.Simulation.Items;
 internal static class ItemOwnership
 {
     /// <summary>
+    /// AI searches act for the permanent controller. Resolve it once per search.
+    /// </summary>
+    internal static WorldPlayer? Controller(World world, CharacterCold cold) =>
+        world.Players.ControlOf(cold.Id) is { } grant ? world.Players.Find(grant.Player) : null;
+
+    /// <summary>
+    /// Resolve the ground item's owner for the acting player.
+    /// </summary>
+    internal static int Owner(WorldPlayer? player, GroundItem item) => player?.OwnerForPlay(item.OwnedBy) ?? item.OwnedBy;
+
+    /// <summary>
     /// Whether the character standing at <paramref name="at"/> may take the loose item <paramref name="g"/>: one with no owner, or of its faction;
     /// one of another faction only while the character's status town is a player faction's (<see cref="PlayerTownOwner"/>) and the item lies outdoors
     /// or in a building of the player's faction. A world without population data has no status towns.
     /// </summary>
-    public static bool MayTake(World world, PopulationData? data, CharacterCold cold, Vector3 at, GroundItem g)
+    public static bool MayTake(World world, PopulationData? data, CharacterCold cold, Vector3 at, GroundItem g, int effective)
     {
-        if (g.OwnedBy < 0 || g.OwnedBy == cold.Faction) return true;
-        if (world.Parties.Supplies.HasAccess && world.Players.ControlOf(cold.Id) is { } control
-            && world.Parties.Supplies.Access(control.Player, g.OwnedBy) is not null) return true;
+        if (effective < 0 || effective == cold.Faction) return true;
         if (data is null || PlayerTownOwner(world, data, at, cold) is not (>= 0 and var owner)) return false;
         if (cold.IsPlayer && world.Players.RequiresExplicitControl && !world.MayUseAssets(cold, owner)) return false;
 

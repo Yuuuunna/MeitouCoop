@@ -8118,8 +8118,8 @@ msgstr "전체 허용 해제"
 msgid "Full access"
 msgstr "전체 허용 중"
 
-msgid "Full access includes characters, inventory, funds and demolition. Ends on disconnect."
-msgstr "전체 허용 시 캐릭터 조작, 소지품과 자금 사용, 건물 철거가 가능합니다. 접속 종료 시 해제됩니다."
+msgid "Party members share outposts, including demolition. Characters and squads stay separate."
+msgstr "파티원은 거점을 함께 관리하며 철거도 가능합니다. 캐릭터와 분대는 각자 관리합니다."
 
 msgid "Revoke all"
 msgstr "모두 해제"

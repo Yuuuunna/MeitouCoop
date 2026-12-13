@@ -62,7 +62,7 @@ public sealed partial class AiSystem
 
                 var id = new CharacterId(e.Target, e.Generation);
                 if (world.Sight.BuildingOf(e.Target) == home.Key && !CharacterFacts.Down(c) && !FirstAid.FirstAidSystem.OwnedChained(me, c)
-                    && !world.Parties.Assets.Allows(c, home.Key, SiteRight.Enter) && !Shooed(shooed, id))
+                    && !world.Parties.Assets.SharedBuilding(c, home.Key) && !Shooed(shooed, id))
                     return id;
             }
         }
@@ -80,7 +80,7 @@ public sealed partial class AiSystem
             var prev = table.Previous;
             if (st.Found >= 0 && other >= st.Found || (uint)other >= (uint)prev.Length || !prev[other].Alive
                 || table.Cold(other) is not { } c || !AggroSystem.PlayerSide(st.World, c)
-                || st.World.Sight.BuildingOf(other) != st.Home || st.World.Parties.Assets.Allows(c, st.Home, SiteRight.Enter)
+                || st.World.Sight.BuildingOf(other) != st.Home || st.World.Parties.Assets.SharedBuilding(c, st.Home)
                 || CharacterFacts.Down(c) || FirstAid.FirstAidSystem.OwnedChained(st.Me, c) || c.IsImprisoned)
                 return;
 

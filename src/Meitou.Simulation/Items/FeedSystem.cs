@@ -208,6 +208,7 @@ public sealed class FeedSystem(ItemFactory items, FeedSettings? settings = null)
         int place = world.Sight.PlaceOf(slot);
         var locks = world.SystemOf<Locks.LockSystem>();
         GroundItem? best = null;
+        var viewer = ItemOwnership.Controller(world, cold);
         float d2Best = FoodOnGroundRange * FoodOnGroundRange;
         foreach (var g in world.GroundItems.All)
         {
@@ -215,7 +216,8 @@ public sealed class FeedSystem(ItemFactory items, FeedSettings? settings = null)
             if (!wanted || world.Sight.PlaceAt(g.Position) != place) continue;
 
             float d2 = Vector3.DistanceSquared(at, g.Position);
-            if (d2 >= d2Best || locks is not null && !locks.NotBlocked(world, at, g.Position) || !ItemOwnership.MayTake(world, data, cold, at, g)) continue;
+            if (d2 >= d2Best || locks is not null && !locks.NotBlocked(world, at, g.Position)) continue;
+            if (!ItemOwnership.MayTake(world, data, cold, at, g, ItemOwnership.Owner(viewer, g))) continue;
 
             (best, d2Best) = (g, d2);
         }

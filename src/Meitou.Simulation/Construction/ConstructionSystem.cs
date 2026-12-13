@@ -288,7 +288,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
                     return OrderCheck.Gone;
                 return Able(cold) ? OrderCheck.Run : OrderCheck.Blocked();
             case TaskType.Dismantle:
-                if (reg.Find(id)is not { LevelPlacement: null } doomed || !MayBuild(world, cold, doomed, true))
+                if (reg.Find(id)is not { LevelPlacement: null } doomed || !MayBuild(world, cold, doomed))
                     return OrderCheck.Gone;
                 if (Blocker(reg, doomed)is { } refusal)
                     return OrderCheck.Blocked(refusal); // the builder says it (a bark), as the task's first update does
@@ -349,7 +349,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
             case PlaceBuildings place:
             {
                 if (place.Plans.Count > 2048 || place.Issuer is not null && Settings.Placement is null) break;
-                if (PlacementOwner(world, place) is not { Index: >= 0 } faction) break;
+                if (place.Anchor is not null || world.CommandFaction(place, FactionPermission.ManageAssets) is not { Index: >= 0 } faction) break;
                 var placed = new List<BuildSite>(place.Plans.Count);
                 var batch = Settings.Placement?.BeginBatch(world, place.Issuer, faction.Index, place);
                 for (int i = 0; i < place.Plans.Count; i++)
@@ -363,7 +363,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
                 AttachWalls(world.Buildings, Data, placed);
                 if (placed.Count > 0 && !placed[^1].InNoTown)
                     TownRefit.Reassess(world, TownLookup.PlayerTownOf(world, placed[^1]), this);
-                if (place.Anchor is null && placed.Count > 0 && Root(reg, placed[^1]) is { } root)
+                if (placed.Count > 0 && Root(reg, placed[^1]) is { } root)
                     OrderPlacedBuilding(world, place, root);
                 break;
             }
@@ -1229,7 +1229,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     {
         var table = world.Characters;
         var cold = table.Cold(slot)!;
-        if (!MayBuild(world, cold, site, task == CharacterTask.Dismantle)) return;
+        if (!MayBuild(world, cold, site)) return;
         ref var n = ref table.Next[slot];
         TaskStart.Stand(table, slot);
         n.Task = (byte)task;
@@ -1392,7 +1392,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     {
         var reg = world.Buildings;
         var site = Root(reg, reg.Find(id));
-        if (site is null || !Able(cold) || !MayBuild(world, cold, site, n.Task == (byte)CharacterTask.Dismantle) || (n.Task != (byte)CharacterTask.Dismantle && !site.NeedsWork))
+        if (site is null || !Able(cold) || !MayBuild(world, cold, site) || (n.Task != (byte)CharacterTask.Dismantle && !site.NeedsWork))
         {
             End(world, i);
             return;
@@ -1533,7 +1533,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     {
         var reg = world.Buildings;
         var site = Root(reg, reg.Find(id));
-        if (site is null || !Able(cold) || !MayBuild(world, cold, site, n.Task == (byte)CharacterTask.Dismantle))
+        if (site is null || !Able(cold) || !MayBuild(world, cold, site))
         {
             End(world, i);
             return;
@@ -2344,19 +2344,6 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     public EngineerTarget? EngineerWork(World world, int slot) => EngineerPick(world, slot).Work;
 
     /// <summary>
-    /// A delegated engineer row stays on the explicitly authorized target, never another building in the owner's town.
-    /// </summary>
-    internal EngineerTarget? EngineerWork(World world, int slot, Production.PermaJob job)
-    {
-        if (job.Access.Revision == 0) return EngineerWork(world, slot);
-        if (job.Site is not { } id || world.Buildings.Find(id) is not { NeedsWork: true } site) return null;
-        var worker = world.Characters.Cold(slot)!;
-        if (!job.Access.Current(world, worker, id) || !EngineerCandidate(world, worker, site)) return null;
-        if (Stalled(world, site) && !Carries(worker, site) && Source(world, slot, worker, site) is null) return null;
-        return new EngineerTarget(site.Id, site.Position, site);
-    }
-
-    /// <summary>
     /// A loaded 125 Engineer entry's score in the second list (<c>FUN_14060fd80</c>, <b>Verified</b>): row 125's desire (AI slot 19, 1; its stub
     /// jumps through the AI vtable at <c>+0x98</c>) times its finder's value (<c>FUN_140999060</c>, the pick's score of <see cref="EngineerWork"/>;
     /// 0 with none).
@@ -2398,25 +2385,27 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         EngineerTarget? best = null;
         float bestScore = 0;
 
-        // By index: Source registers the builder's town on first use (FixtureRegistry.TownCandidates), which adds its properties' construction
-        // sites to the registry mid-loop (a first tick after a load); they are appended and get looked at too.
-        for (int i = 0; i < reg.All.Count; i++)
-        {
-            var site = reg.All[i];
-            if (site.Owner != cold.Faction) continue;
-
-            if (site.NeedsWork && EngineerCandidate(world, cold, site)) WeighSite(world, slot, cold, site, ref best, ref bestScore);
-            WeighDoors(world, slot, cold, site.Id, ref best, ref bestScore);
-        }
-
-        // The town houses the faction owns are its buildings too; one that is a site was weighed above.
-        foreach (var house in world.Fixtures.OwnedPropertyKeys(cold.Faction))
-        {
-            if (reg.Find(house) is null && world.MayUseAssets(cold, cold.Faction))
-                WeighDoors(world, slot, cold, house, ref best, ref bestScore);
-        }
+        WeighOwner(cold.Faction);
+        if (world.Parties.Assets.Shared(cold) is { Count: > 0 } shared)
+            foreach (int owner in shared.Keys) WeighOwner(owner);
 
         return (best, bestScore);
+
+        void WeighOwner(int owner)
+        {
+            // Source may register additional town properties while the search is in progress.
+            var sites = reg.Owned(owner);
+            for (int i = 0; i < sites.Count; i++)
+            {
+                var site = sites[i];
+                if (site.NeedsWork && EngineerCandidate(world, cold, site)) WeighSite(world, slot, cold, site, ref best, ref bestScore);
+                WeighDoors(world, slot, cold, site.Id, ref best, ref bestScore);
+            }
+
+            if (!world.MayUseAssets(cold, owner)) return;
+            foreach (var house in world.Fixtures.OwnedPropertyKeys(owner))
+                if (reg.Find(house) is null) WeighDoors(world, slot, cold, house, ref best, ref bestScore);
+        }
     }
 
     /// <summary>
@@ -2574,7 +2563,6 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         if (order.SiteRevision != 0 && world.Fixtures.RevisionOf(door) != order.SiteRevision) return false;
         if (order.Issuer is not { } issuer) return true;
         if (order.SiteRevision == 0) return false;
-        if (order.AccessRevision != 0) return world.Parties.Assets.Allows(order, door.Building, SiteRight.Repair);
         return order.FactionGrantRevision != 0 && world.Players.Find(issuer)?.MembershipRevision(door.Owner) == order.FactionGrantRevision
             && world.MayManage(order, door.Owner, FactionPermission.ManageAssets);
     }
@@ -2592,20 +2580,9 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         if (command.Issuer is not { } issuer)
             return site;
         if (command.SiteRevision == 0 || site.Owner < 0 || site != target && command.RootRevision == 0) return null;
-        if (world.Parties.Assets.Unrestricted(command, site.Owner)) return site;
-        if (command.AccessRevision == 0)
-            return command.FactionGrantRevision != 0 && world.Players.Find(issuer) is { } player
-                && player.MembershipRevision(site.Owner) == command.FactionGrantRevision
-                && player.HasPermission(site.Owner, FactionPermission.ManageAssets) ? site : null;
-
-        var right = command switch
-        {
-            BuildOrder => ConstructionRight(site),
-            UpgradeSite => SiteRight.Upgrade,
-            DismantleOrder => SiteRight.Demolish,
-            _ => SiteRight.None
-        };
-        return right != 0 && world.Parties.Assets.Allows(command, site.Id, right) ? site : null;
+        return command.FactionGrantRevision != 0 && world.Players.Find(issuer) is { } player
+            && player.MembershipRevision(site.Owner) == command.FactionGrantRevision
+            && player.HasPermission(site.Owner, FactionPermission.ManageAssets) ? site : null;
     }
 
     static PlayerTown? CommandTown(World world, TownCommand command, int id)
@@ -2643,29 +2620,6 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         AttachWalls(world.Buildings, Data, placed);
         if (placed.Count > 0 && !placed[^1].InNoTown) TownRefit.Reassess(world, TownLookup.PlayerTownOf(world, placed[^1]), this);
         return sites;
-    }
-
-    /// <summary>
-    /// Place only within the named outpost. Owner unlocks and live placement checks still apply to each piece.
-    /// Without Technology the builder must know the plans too. No automatic construction or spending grant.
-    /// </summary>
-    FactionState? PlacementOwner(World world, PlaceBuildings command)
-    {
-        if (command.Anchor is not { } id) return world.CommandFaction(command, FactionPermission.ManageAssets);
-        if (command.Issuer is not { } actor || !world.Parties.Assets.Allows(command, id, SiteRight.Place)) return null;
-        if (world.Buildings.Find(id) is not { Town: > 0 } site || site.Owner != command.Faction) return null;
-        if (world.Buildings.FindTown(site.Town) is not { } town || town.Owner != site.Owner) return null;
-
-        bool technology = world.Parties.Assets.Allows(command, id, SiteRight.Technology);
-        int builder = world.Players.Find(actor)!.State.Faction;
-        var centre = new Vector2(town.Position.X, town.Position.Z);
-        foreach (var plan in command.Plans)
-        {
-            if (Vector2.DistanceSquared(centre, new(plan.Position.X, plan.Position.Z)) > town.Radius * town.Radius) return null;
-            if (plan.Parent is { } parent && world.Buildings.Find(parent)?.Town != site.Town) return null;
-            if (!technology && !Unlocked(world, plan.Record, builder)) return null;
-        }
-        return world.Factions.Find(site.Owner);
     }
 
     BuildSite? Place(World world, PlannedBuilding plan, int faction, PlayerId? actor, IConstructionPlacementBatch? batch, int index)
@@ -2798,38 +2752,28 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     }
 
     /// <summary>
-    /// A damaged or destroyed structure requires repair. Construction includes work on an approved upgrade.
+    /// Revalidate the worker and the current owner before walking or consuming materials.
     /// </summary>
-    static SiteRight ConstructionRight(BuildSite site) => site.Destroyed || site.Complete ? SiteRight.Repair : SiteRight.Build;
+    internal static bool MayBuild(World world, CharacterCold worker, BuildSite site) =>
+        (worker.BuildSite != site.Id || worker.WorkAccess.Current(world, worker, site.Id)) && world.MayUseAssets(worker, site.Owner);
 
     /// <summary>
-    /// Revalidate the task and its independent demolition grant before walking or consuming materials.
-    /// </summary>
-    internal static bool MayBuild(World world, CharacterCold worker, BuildSite site, bool dismantle = false)
-    {
-        if (worker.BuildSite == site.Id && !worker.WorkAccess.Current(world, worker, site.Id)) return false;
-        if (world.MayUseAssets(worker, site.Owner)) return true;
-        return !site.Paused && world.Parties.Assets.Allows(worker, site.Id, dismantle ? SiteRight.Demolish : ConstructionRight(site));
-    }
-
-    /// <summary>
-    /// A shared blueprint does not expose its owner's warehouses. Keep existing delegated faction sources.
+    /// Construction draws from the site's stores and other accessible party stock.
     /// </summary>
     static bool MayFetch(World world, CharacterCold worker, BuildSite site, BuildSite source)
     {
         if (worker.FetchSite == source.Id && !worker.HaulAccess.Current(world, worker, source.Id)) return false;
         if (world.Players.RequiresExplicitControl && worker.IsPlayer && !Production.ProductionSystem.WorkSiteOpen(world, source)) return false;
         if (source.Owner == site.Owner && world.MayUseAssets(worker, source.Owner)) return true;
-        if (source.Owner == worker.Faction && world.MayUseAssets(worker, site.Owner)) return false;
-        return Production.ProductionSystem.MayHaul(world, worker, source, SiteRight.Withdraw);
+        if (source.Owner == worker.Faction && !world.Parties.Assets.Shares(worker, site.Owner)) return false;
+        return Production.ProductionSystem.MayHaul(world, worker, source);
     }
 
     /// <summary>
     /// The building grant never covers a fixture that has changed hands.
     /// </summary>
     static bool CanRepairDoor(World world, CharacterCold cold, Locks.Fixture door) =>
-        world.MayUseAssets(cold, door.Owner) || world.Buildings.Find(door.Building)?.Owner == door.Owner
-            && world.Parties.Assets.Allows(cold, door.Building, SiteRight.Repair);
+        world.MayUseAssets(cold, door.Owner);
 
     bool MayRepairDoor(World world, int slot, CharacterCold cold, Locks.Fixture door)
     {

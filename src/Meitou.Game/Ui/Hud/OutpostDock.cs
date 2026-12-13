@@ -58,7 +58,7 @@ internal sealed class OutpostDock
         float s = baseScale * placement.Scale;
         canvas.Scale = s;
 
-        bool own = town.Number > 0 && town.Owner == player.Session.ActiveFaction;
+        bool own = town.Number > 0 && player.Session.OwnsProperty(town.Owner);
         var modLines = player.HasModTownLines ? player.ModTownLines(town, own, player.Session.CurrentSnapshot) : [];
 
         float bodyH = placement.Collapsed ? 0f : (140f + modLines.Count * 18f);
@@ -114,7 +114,7 @@ internal sealed class OutpostDock
         y += checkRowH + 7f * s;
 
         // Research meter: a research takes game hours, so the bar alone barely moves; the percentage shows it advancing.
-        var research = player.Session.CurrentSnapshot.Research.Queue;
+        var research = player.TownPanel.Research.Queue;
         float resFrac = research.Count > 0 ? Math.Clamp(research[0].Progress, 0f, 1f) : 0f;
         string resVal = research.Count > 0
             ? string.Format(CultureInfo.InvariantCulture, "{0}  {1:0.0}%", research[0].Name, resFrac * 100f)
