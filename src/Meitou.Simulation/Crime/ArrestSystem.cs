@@ -54,12 +54,12 @@ public sealed record ArrestSettings
     /// Fixes option (Meitou, on by default): an arrest order does not lift its downed target while no cage is free for it or while another
     /// character of the guard's faction carries it (<see cref="ArrestSystem.LiftHeld"/>, #339). Off: it lifts either way, as the game does.
     /// </summary>
-    public bool LiftFix { get; init; } = true;
+    public bool LiftFix { get; set; } = true;
     /// <summary>
     /// Fixes option (Meitou, on by default): an arrest whose fight stopped while the guard's senses hold no entry of the target gives up
     /// (<see cref="ArrestSystem.LostTarget"/>, #1312). Off: the fight starts again however far the target is, as the game does.
     /// </summary>
-    public bool LostFix { get; init; } = true;
+    public bool LostFix { get; set; } = true;
     /// <summary>
     /// Keep a <see cref="ArrestSystem.Log"/> (tests).
     /// </summary>

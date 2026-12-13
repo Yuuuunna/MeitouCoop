@@ -398,9 +398,18 @@ public sealed partial class WorldViewCodec
         }
     }
 
+    /// <summary>
+    /// A view carries either the original presets or its own two bounded authority rates.
+    /// </summary>
+    static bool ValidSpeed(PlayerWorldView view)
+    {
+        if (view.AuthorityRules is not { } rules) return view.TimeScale is 0 or 1 or 2 or 5;
+        return rules.ValidSpeeds() && (view.TimeScale is 0 or 1 || view.TimeScale == rules.FastSpeed || view.TimeScale == rules.FastestSpeed);
+    }
+
     internal static void Validate(PlayerWorldView view)
     {
-        if (view.World == Guid.Empty || view.Player.IsNone || view.ConnectionGeneration == 0 || view.Publication == 0 || !double.IsFinite(view.GameHours) || view.TimeScale is not (0 or 1 or 2 or 5) || view.ActiveFaction < -1 || view.Snapshot is null || view.Snapshot.Tick < 0 || view.Roles is null || view.Factions is null || view.Messages is null || view.Messages.Items is null || view.FactionCatalogue is null)
+        if (view.World == Guid.Empty || view.Player.IsNone || view.ConnectionGeneration == 0 || view.Publication == 0 || !double.IsFinite(view.GameHours) || !ValidSpeed(view) || view.ActiveFaction < -1 || view.Snapshot is null || view.Snapshot.Tick < 0 || view.Roles is null || view.Factions is null || view.Messages is null || view.Messages.Items is null || view.FactionCatalogue is null)
             throw new InvalidDataException("Invalid view identity.");
         if (!PlayerModViews.Valid(view.Snapshot.ModViews)) throw new InvalidDataException("Invalid recipient mod view.");
         ItemTagProjection.Validate(view.Snapshot.ItemTags);

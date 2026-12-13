@@ -74,7 +74,7 @@ public sealed class WorldRuntime : IDisposable
         get => _speed;
         set
         {
-            if (value is not (0 or 1 or 2 or 5))
+            if (value is not (0 or 1) && value != World.AuthorityFastSpeed && value != World.AuthorityFastestSpeed)
                 throw new ArgumentOutOfRangeException(nameof(value));
             _speed = value;
         }

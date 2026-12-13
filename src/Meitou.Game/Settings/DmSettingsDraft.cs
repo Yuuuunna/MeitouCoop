@@ -64,8 +64,10 @@ sealed class DmSettingsDraft(SettingsMenu menu)
     internal bool Visible(ModSetting setting) =>
         RemoteValue(setting.Group.ModId, setting.VisibleWhen, setting.ClientLocal) is { } text ? text == "true" : setting.Visible;
 
-    /// <summary>Local-only values always come from the client mod.</summary>
-    string? RemoteValue(string id, string key, bool clientLocal)
+    /// <summary>
+    /// Local-only values always come from the client. Built-in server rows use the same staged values as mods.
+    /// </summary>
+    internal string? RemoteValue(string id, string key, bool clientLocal = false)
     {
         if (clientLocal) return null;
         var state = State(id);
@@ -78,8 +80,15 @@ sealed class DmSettingsDraft(SettingsMenu menu)
     internal void Set(ModSetting setting, object value, DmSettingsState? expected = null)
     {
         if (!Editable(setting)) return;
-        string id = setting.Group.ModId;
-        var state = State(id)!;
+        Set(setting.Group.ModId, setting.Key, setting.FormatChange(value), expected);
+    }
+
+    /// <summary>
+    /// Stage against the exact revision that produced the control, including after a delayed drag or numeric edit.
+    /// </summary>
+    internal void Set(string id, string key, string text, DmSettingsState? expected)
+    {
+        if (State(id) is not { CanEdit: true } state || !state.Values.ContainsKey(key)) return;
         if (expected is not null && !ReferenceEquals(state, expected))
         {
             menu.Notice = Loc.Tr("Submission failed.");
@@ -88,18 +97,16 @@ sealed class DmSettingsDraft(SettingsMenu menu)
 
         if (!_drafts.TryGetValue(id, out var draft)) _drafts.Add(id, draft = new(state));
         if (draft.Pending is not null) return;
-        string text = setting.FormatChange(value);
-        if (text == state.Values[setting.Key]) draft.Changes.Remove(setting.Key);
-        else draft.Changes[setting.Key] = text;
+        if (text == state.Values[key]) draft.Changes.Remove(key);
+        else draft.Changes[key] = text;
     }
 
     /// <summary>Adds server apply and cancel actions scoped to this mod.</summary>
-    internal void AddActions(List<SettingsMenu.Entry> rows, ModSettingsGroup group)
+    internal void AddActions(List<SettingsMenu.Entry> rows, string id, int depth = 1)
     {
-        string id = group.ModId;
         if (State(id) is not { CanEdit: true }) return;
-        rows.Add(new("Server", Run: () => Apply(id), RunLabel: "Apply to server", Depth: 1));
-        rows.Add(new("Cancel", Run: () => Cancel(id), Depth: 1));
+        rows.Add(new("Server", Run: () => Apply(id), RunLabel: "Apply to server", Depth: depth));
+        rows.Add(new("Cancel", Run: () => Cancel(id), Depth: depth));
     }
 
     /// <summary>Discards this mod's unsubmitted draft.</summary>

@@ -142,6 +142,7 @@ static class Program
                 throw new InvalidDataException("The installed content has no player faction template.");
             host.Runtime.Speed = 0;
             await using var loop = new ServerWorldLoop(host.Runtime);
+            var gameplay = new ServerGameplay(config.Gameplay, host);
             var speed = new ServerGameSpeed(loop, config.PauseWhenEmpty);
             var preparation = new HeadlessCreationPreparation(host, loop);
             var entry = new HeadlessEntryPreparation(host, loop);
@@ -155,8 +156,8 @@ static class Program
             var invitations = services.Invitations;
             var sessions = services.Sessions;
             var information = new ServerInformation(hello, rules.ToDictionary(), config.GameplayAssets, DeviceRegistration: false);
-            var dm = new ServerDmSettings(configFile, accounts, config.DmAccounts, host.Mods?.Settings ?? []);
-            dm.Initialize();
+            var dm = new ServerDmSettings(configFile, accounts, config.DmAccounts, host.Mods?.Settings ?? [], gameplay);
+            await loop.InvokeAsync(dm.Initialize).ConfigureAwait(false);
             var handler = new SecureServerPeer(loop, sessions, hello, new WorldViewCodec(host.Population.Db), entry.PrepareAsync,
                 creation: creation, invitations: invitations, information: information)
             {
@@ -208,7 +209,8 @@ static class Program
             var input = Task.Run(console.RunAsync);
             try
             {
-                var nextSave = DateTime.UtcNow.AddSeconds(config.Gameplay.AutoSaveSeconds);
+                int interval = gameplay.Current.AutoSaveSeconds;
+                var nextSave = DateTime.UtcNow.AddSeconds(interval);
                 while (!stop.IsCancellationRequested)
                 {
                     var delay = Task.Delay(1000, stop.Token);
@@ -233,7 +235,13 @@ static class Program
 
                     await delay.ConfigureAwait(false);
                     await speed.UpdateAsync(stop.Token).ConfigureAwait(false);
-                    if (config.Gameplay.AutoSaveSeconds > 0 && DateTime.UtcNow >= nextSave)
+                    int requested = gameplay.Current.AutoSaveSeconds;
+                    if (requested != interval)
+                    {
+                        interval = requested;
+                        nextSave = DateTime.UtcNow.AddSeconds(interval);
+                    }
+                    if (interval > 0 && DateTime.UtcNow >= nextSave)
                     {
                         try
                         {
@@ -244,7 +252,7 @@ static class Program
                             Console.Error.WriteLine("Autosave failed; previous checkpoint retained: " + error.Message);
                         }
 
-                        nextSave = DateTime.UtcNow.AddSeconds(config.Gameplay.AutoSaveSeconds);
+                        nextSave = DateTime.UtcNow.AddSeconds(interval);
                     }
                 }
             }

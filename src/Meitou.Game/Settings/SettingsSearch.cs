@@ -144,6 +144,7 @@ sealed class SettingsSearch(SettingsMenu menu)
             if (found.Count == 0) continue;
 
             results.Add(new(name));
+            if (menu.Player.IsRemoteSession) menu.ServerRows.AddSearchActions(results, found);
             results.AddRange(found.Select(Flat));
         }
 

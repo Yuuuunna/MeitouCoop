@@ -44,8 +44,8 @@ Wanderer as the first offered start, persistent random world seed, pause without
 `DefaultStart` controls ordering, while `CharacterLimit` and server validation still constrain creation.
 
 **Observed** (source review): `ServerConfiguration.Gameplay` owns global `GameplayRules`, applied to every fresh or restored world
-before mod save-data restoration. Clients receive the effective rules as read-only projection; only administrator configuration
-changes them. Compatibility hashes `gameplay/*` values captured from the active world after checkpoint restoration.
+before mod save-data restoration. Clients receive the effective rules as a read-only projection. Authorized [DM edits](#dm-mod-settings)
+use the control stream. Compatibility hashes `gameplay/*` at startup after checkpoint restoration, not on every live edit.
 `Gameplay.AutoSaveSeconds` is 0 (periodic saving disabled) or 10..86400; manual and shutdown saves still run. Legacy
 `SaveIntervalSeconds`, when present, wins during loading, is normalized into `Gameplay.AutoSaveSeconds`, and is omitted from new
 configuration output. Gameplay values use the same bounded finite ranges as their game settings; invalid values reject configuration.
@@ -67,7 +67,8 @@ The process rejects a second world owner using the same data directory. Enter `h
 
 **Observed** (source: `ServerConsole`, `ServerGameSpeed`): standard input accepts operator commands.
 `speed` queries the selected and effective game speed; `speed 0|1|2|5` selects pause, normal, faster or fastest,
-matching the original [time buttons](game/game-loop.md#speed-and-pause). `倍速` and `游戏倍速` are aliases.
+matching the original [time buttons](game/game-loop.md#speed-and-pause). The two fast presets use `Gameplay.FastSpeed` (1.5–4)
+and `Gameplay.FastestSpeed` (5–20), defaulting to 2 and 5. `倍速` and `游戏倍速` are aliases.
 Changes run on the serialized world owner and apply globally to connected players. `PauseWhenEmpty` temporarily overrides the
 selection to zero without an Active player; returning players resume the selected speed, while explicit `speed 0` stays paused.
 The selection starts at 1 on process startup and is not persisted in configuration or checkpoints. Invalid speeds leave it unchanged.
@@ -100,6 +101,12 @@ The required shared build identity is recorded in [networking](networking.md); i
 **Observed** (`ServerDmSettings`, `DmSettingsDraft`): on the dedicated server console, enter `dm grant <login name>`, `dm list`, or
 `dm revoke <login name>`. In a launcher-hosted server use **Send command**. Names are case-insensitive and may contain spaces; the grant
 is stored by account ID, not by name or character. Grants and revocations take effect for existing sessions without reconnecting.
+
+**Observed** (`GameplayMenu`, `ServerGameplay`): **Controls**, **Advanced**, **Gameplay** and **Fixes** each have an independent
+**Apply to server** and **Cancel** for DMs. Page-wide switches stage only server settings. The server checks account, revision, page keys
+and gameplay ranges before atomically writing `Gameplay` and updating the world. Terrain repair takes effect on server restart.
+Local presentation preferences remain local. The control groups `meitou.server.controls`, `meitou.server.advanced`,
+`meitou.server.gameplay` and `meitou.server.fixes` are reserved.
 
 A DM can edit the server-side switches, sliders, choices and text fields of enabled, trusted code mods whose settings are loaded on the
 client. In **Settings → Mods**, open the mod and select **Apply to server** after editing. The server checks the authenticated account,

@@ -5,11 +5,13 @@ using System.Text.Json.Nodes;
 using Meitou.Modding;
 using Meitou.Networking;
 using Meitou.Networking.VNext;
+using Meitou.Runtime;
 
 namespace Meitou.Server;
 
-/// <summary>World-owner DM grants, validation and durable updates for loaded code mod settings.</summary>
-sealed class ServerDmSettings(string configPath, TokenAccountStore accounts, IEnumerable<Guid> granted, IEnumerable<ModSettingsGroup> groups)
+/// <summary>World-owner DM grants, validation and durable updates for gameplay and loaded code mods.</summary>
+sealed class ServerDmSettings(string configPath, TokenAccountStore accounts, IEnumerable<Guid> granted, IEnumerable<ModSettingsGroup> groups,
+    ServerGameplay? gameplay = null)
 {
     /// <summary>Operator command syntax. A name may contain spaces.</summary>
     internal const string Usage = "dm list | grant <account name> | revoke <account name>";
@@ -28,14 +30,16 @@ sealed class ServerDmSettings(string configPath, TokenAccountStore accounts, IEn
     internal void Initialize()
     {
         var revisions = _published.Mods.ToBuilder();
-        foreach (var (modId, settings) in _settings)
-        {
-            var values = ReadValues(settings);
-            if (values.Count > DmSettingsProtocol.MaximumSettings || !DmSettingsProtocol.CanPublish(modId, values))
-                throw new InvalidDataException($"{modId}: DM settings exceed the control message limit.");
-            revisions.Add(modId, new(1, values));
-        }
+        foreach (var (modId, settings) in _settings) Add(modId, ReadValues(settings));
+        if (gameplay is not null)
+            foreach (string group in GameplayMenu.Groups.Keys) Add(group, gameplay.Values(group, gameplay.Current));
         _published = _published with { Mods = revisions.ToImmutable() };
+
+        void Add(string id, FrozenDictionary<string, string> values)
+        {
+            if (!DmSettingsProtocol.CanPublish(id, values)) throw new InvalidDataException($"{id}: DM settings exceed the control message limit.");
+            if (!revisions.TryAdd(id, new(1, values))) throw new InvalidDataException($"Reserved settings group: {id}");
+        }
     }
 
     /// <summary>Reads effective values, including defaults, on the world owner.</summary>
@@ -55,18 +59,33 @@ sealed class ServerDmSettings(string configPath, TokenAccountStore accounts, IEn
         DmSettingsState Reply(DmSettingsResult result) => revision.For(modId, canEdit, patch.Query, result);
         if (!canEdit) return Reply(DmSettingsResult.Denied);
         if (patch.Revision != revision.Number) return Reply(DmSettingsResult.Stale);
-        var settings = _settings[modId];
-        if (Normalize(settings, patch.Values) is not { } changes) return Reply(DmSettingsResult.Invalid);
-        if (changes.Count == 0) return Reply(DmSettingsResult.Saved);
-
         ulong nextNumber = checked(revision.Number + 1);
-        var result = Store(modId, settings, changes, out var values);
-        if (result != DmSettingsResult.Saved) return Reply(result);
+        FrozenDictionary<string, string>? values;
+        IEnumerable<string> keys;
+        if (_settings.TryGetValue(modId, out var settings))
+        {
+            if (Normalize(settings, patch.Values) is not { } changes) return Reply(DmSettingsResult.Invalid);
+            if (changes.Count == 0) return Reply(DmSettingsResult.Saved);
+            var result = Store(modId, settings, changes, out values);
+            if (result != DmSettingsResult.Saved) return Reply(result);
+            keys = changes.Keys;
+        }
+        else
+        {
+            if (gameplay?.Stage(modId, patch.Values) is not { } config) return Reply(DmSettingsResult.Invalid);
+            values = gameplay.Values(modId, config);
+            if (!DmSettingsProtocol.CanPublish(modId, values)) return Reply(DmSettingsResult.Invalid);
+            keys = patch.Values.Keys.Where(k => values[k] != revision.Values[k]).ToArray();
+            if (!keys.Any()) return Reply(DmSettingsResult.Saved);
+            if (!Save(root => ServerGameplay.Write(root, modId, keys, config))) return Reply(DmSettingsResult.StorageFailed);
+            gameplay.Activate(config);
+        }
 
         var next = new Revision(nextNumber, values!);
         Volatile.Write(ref _published, current with { Mods = current.Mods.SetItem(modId, next) });
-        foreach (string key in changes.Keys) settings[key].Group.RaiseChanged(settings[key]);
-        Console.WriteLine($"DM settings for {modId} saved by account {account:N}: {string.Join(", ", changes.Keys)}");
+        if (settings is not null)
+            foreach (string key in keys) settings[key].Group.RaiseChanged(settings[key]);
+        Console.WriteLine($"DM settings for {modId} saved by account {account:N}: {string.Join(", ", keys)}");
         return next.For(modId, true, patch.Query, DmSettingsResult.Saved);
     }
 
@@ -88,7 +107,7 @@ sealed class ServerDmSettings(string configPath, TokenAccountStore accounts, IEn
 
             values = ReadValues(settings);
             if (!DmSettingsProtocol.CanPublish(modId, values)) return DmSettingsResult.Invalid;
-            saved = Save(modId, changes);
+            saved = Save(root => WriteSettings(root, modId, changes));
             return saved ? DmSettingsResult.Saved : DmSettingsResult.StorageFailed;
         }
         finally
@@ -108,11 +127,11 @@ sealed class ServerDmSettings(string configPath, TokenAccountStore accounts, IEn
     }
 
     /// <summary>Writes a validated group, reporting storage errors to the requester.</summary>
-    bool Save(string modId, Dictionary<string, string> changes)
+    bool Save(Action<JsonObject> write)
     {
         try
         {
-            Commit(root => WriteSettings(root, modId, changes));
+            Commit(write);
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)

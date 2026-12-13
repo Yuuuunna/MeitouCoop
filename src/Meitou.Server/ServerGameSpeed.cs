@@ -78,6 +78,11 @@ sealed class ServerGameSpeed
     {
         var world = _loop.Runtime.World;
         bool empty = _pauseWhenEmpty && !world.Players.All.Any(player => world.Authority.IsActive(player.Id));
-        _loop.Runtime.Speed = empty ? 0 : _requestedSpeed;
+        _loop.Runtime.Speed = empty ? 0 : _requestedSpeed switch
+        {
+            2 => world.AuthorityFastSpeed,
+            5 => world.AuthorityFastestSpeed,
+            _ => _requestedSpeed,
+        };
     }
 }

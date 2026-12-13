@@ -106,10 +106,13 @@ public sealed record ServerConfiguration
         return rules;
     }
 
-    static bool ValidGameplay(GameplayRules? rules)
+    /// <summary>
+    /// The same validation applies to file loads and DM submissions.
+    /// </summary>
+    internal static bool ValidGameplay(GameplayRules? rules)
     {
         static bool Range(float value, float min, float max) => float.IsFinite(value) && value >= min && value <= max;
-        return rules is not null && (rules.MaxFactionSize is null or >= BuiltInModSettings.MinSquadLimit and <= BuiltInModSettings.MaxSquadLimit)
+        return rules is not null && rules.ValidSpeeds() && (rules.MaxFactionSize is null or >= BuiltInModSettings.MinSquadLimit and <= BuiltInModSettings.MaxSquadLimit)
             && (rules.MaxSquadSize is null or >= BuiltInModSettings.MinSquadLimit and <= BuiltInModSettings.MaxSquadLimit) && (rules.MaxSquads is null or >= BuiltInModSettings.MinSquadLimit and <= BuiltInModSettings.MaxSquadLimit)
             && Enum.IsDefined(rules.Dismemberment) && (rules.AttackSlots is null or >= 1 and <= 5) && rules.HarpoonLimit is >= 10 and <= 10000 && rules.TownAttacks is >= 0 and <= 5 && rules.GroundItemLimit is >= 1 and <= Meitou.Simulation.Items.GroundItems.MaxLimit && (rules.AutoSaveSeconds == 0 || rules.AutoSaveSeconds is >= 10 and <= 86400) && Range(rules.SquadSize, .5f, 3) && Range(rules.Population, .5f, 4) && Range(rules.RaidSize, .25f, 4) && Range(rules.RaidFrequency, .25f, 3) && Range(rules.GlobalDamageMultiplier, .5f, 4) && Range(rules.HungerTime, .25f, 8) && Range(rules.ChanceOfDeath, .5f, 4) && Range(rules.ProductionSpeed, .5f, 2) && Range(rules.ResearchSpeed, .5f, 2) && Range(rules.BuildingSpeed, .5f, 2) && Range(rules.NestsMultiplier, .5f, 4)
             && Range(rules.SquadXp, BuiltInModSettings.MinXpRate, BuiltInModSettings.MaxXpRate)

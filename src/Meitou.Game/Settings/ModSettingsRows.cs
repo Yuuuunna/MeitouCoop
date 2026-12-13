@@ -303,7 +303,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
         if (!open) return;
 
         var rows = new List<SettingsMenu.Entry>();
-        _dm.AddActions(rows, group);
+        _dm.AddActions(rows, group.ModId);
         AddSettingRows(rows, new(group, group.Settings, id, 1));
         lines.AddRange(rows.Select(row => new ModsLine(-1, row)));
     }

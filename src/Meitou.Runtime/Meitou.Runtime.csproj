@@ -2,6 +2,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Meitou.Tests" />
     <InternalsVisibleTo Include="Meitou.Server" />
+    <InternalsVisibleTo Include="MeitouClient" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Meitou.Modding/Meitou.Modding.csproj" />

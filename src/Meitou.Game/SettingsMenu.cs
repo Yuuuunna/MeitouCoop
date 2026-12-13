@@ -12,6 +12,7 @@ using Meitou.Game.Rendering.Terrain;
 using Meitou.Game.Settings;
 using Meitou.Game.Ui;
 using Meitou.Modding;
+using Meitou.Runtime;
 using Meitou.Simulation.Session;
 
 namespace Meitou.Game;
@@ -326,6 +327,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     /// The header's search box and its results.
     /// </summary>
     internal SettingsSearch Search => field ??= new(this);
+
+    /// <summary>
+    /// Server-backed controls share one draft per gameplay page.
+    /// </summary>
+    internal ServerRuleValues ServerRows => field ??= new(this);
     /// <summary>
     /// The free-text row being typed in.
     /// </summary>
@@ -1251,7 +1257,8 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
                 break;
         }
 
-        return Player.IsRemoteSession ? result.Select(AuthorityEntry).ToList() : result;
+        if (Player.IsRemoteSession) ServerRows.Bind(result);
+        return result;
     }
 
     /// <summary>
@@ -2063,7 +2070,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
         for (int i = 0; i < Values.Sliders.Count; i++)
             if (Values.Sliders[i].Label is not ("Time of day" or "Time speed")) Values.Sliders[i].Set(Defaults[i]);
         for (int i = 0; i < Values.Toggles.Count; i++)
-            if (!(Player.IsRemoteSession && AuthoritySetting(Values.Toggles[i].Label)) && Values.Toggles[i].Get() != ToggleDefaults[i]) Values.Toggles[i].Set(ToggleDefaults[i]);
+        {
+            var toggle = Values.Toggles[i];
+            if (Player.IsRemoteSession && GameplayMenu.Rows.ContainsKey(toggle.Label)) continue;
+            if (toggle.Get() != ToggleDefaults[i]) toggle.Set(ToggleDefaults[i]);
+        }
 
         frameLimit.Set(240);
         ModsPage.Settings.ResetModSettings();
@@ -2625,45 +2636,4 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     }
 
     #endregion
-    /// <summary>
-    /// Whether a settings row changes authoritative simulation behavior.
-    /// </summary>
-    static bool AuthoritySetting(string label) => label.StartsWith("Squad XP ", StringComparison.Ordinal) || label is
-        "Squad size multiplier" or "Global population multiplier" or "Town raid events: size" or "Town raid events: frequency" or
-        "Fast zone hopping" or "Turret gunners turn" or "Animals pick up items" or "Fast speed" or "Fastest speed" or "Town attacks frequency" or "Dismemberment" or "Auto save" or "Auto save time (minutes)" or
-        "Interior lamps" or "Attackers per target" or "Harpoon limit" or "Late dodges and blocks" or
-        "Formation drag" or "Advanced squad formations" or
-        "Squads keep their people" or "Fights far away" or "Healing far away" or "Wild squads stay" or
-        "Towns keep their schedule" or "Production far away" or "Guards spare their own" or "Decapitation" or
-        "Advanced ragdolls" or "luckyren Mode" or "Dropped items kept" or "Raids as written" or "Weak punch reach" or "Bench facing"
-        or "Bags in the inventory" or "Squad XP" or "Others' XP" or "Swamp turtle attacks" or "Prisoners hold still"
-        or "Holes and needles in the ground" or "Caged animals idle" or "Towns change far away"
-        or "Raids keep their progress" or "Guards stop passing bodies" or "Knocked out stay" or "Talk across shop counters" or "Turret fire is a crime"
-        or "Beds used as seats" or "Pick-up thefts from the owner" or "Guards give up lost suspects"
-        or "Max faction size" or "Max squad size" or "Max squads" or "Drop from loot"
-        or "Shots into buildings" or "Builders name missing materials" or "Builders fetch all they need"
-        or "Builders keep what they fetch" or "Builders finish free upgrades" or "Freed slaves stay free"
-        or "Carried squad mates are put down" or "Sleepers stay in bed" or "Reorder research freely"
-        or "Animals eat severed limbs";
-
-    /// <summary>
-    /// Presents a server-owned row without mutation controls.
-    /// </summary>
-    Entry AuthorityEntry(Entry entry)
-    {
-        if (!AuthoritySetting(entry.Label)) return entry;
-        string value = Player.AuthorityRuleValue(entry.Label) ?? Loc.Tr("Unavailable");
-        return entry with
-        {
-            Hint = entry.Hint + "\n" + Loc.Tr("Server") + ": " + value + ". " + Loc.Tr("Controlled by the server."),
-            Slider = null,
-            Toggle = null,
-            Choice = null,
-            Run = null,
-            Reset = null,
-            Changed = false,
-            Locked = true
-        };
-    }
-
 }

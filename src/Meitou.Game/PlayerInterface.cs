@@ -2156,11 +2156,6 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     internal string MessagesText() => DialogueLog.MessagesText();
 
     /// <summary>
-    /// The disclosed server rule for a read-only settings row.
-    /// </summary>
-    internal string? AuthorityRuleValue(string label) => ServerRuleValues.Value(Session, label);
-
-    /// <summary>
     /// Whether talk is available or still awaiting an eligibility answer.
     /// </summary>
     internal bool TalkOffered(CharacterId target, CharacterId speaker) => TalkRequests.TalkOffered(target, speaker);

@@ -27,8 +27,8 @@ public sealed class HeadlessWorld : IDisposable
 {
     bool _disposed;
     readonly GameInstall _install;
-    readonly StandardSystemOptions _systemOptions;
-    readonly GameplayRules? _gameplay;
+    StandardSystemOptions _systemOptions;
+    GameplayRules? _gameplay;
     HeadlessWorld(TerrainSource terrain, WorldContent content, WorldRuntime runtime, StandardSystemOptions systemOptions, ModHost? mods,
         GameInstall install, GameplayRules? gameplay)
     {
@@ -266,6 +266,71 @@ public sealed class HeadlessWorld : IDisposable
         Arrest = new Meitou.Simulation.Crime.ArrestSettings { LiftFix = rules.ArrestLiftFix, LostFix = rules.ArrestLostFix },
         AnimalsPickUp = rules.AnimalsPickUp,
     };
+    /// <summary>
+    /// Applies a committed update on the world owner. Terrain and navigation retain their startup map until the next restart.
+    /// </summary>
+    internal void UpdateGameplay(GameplayRules rules)
+    {
+        _gameplay = rules with { GroundRepair = World.GroundRepair };
+        _systemOptions = ConfigureGameplay(_systemOptions, _gameplay, Content);
+        bool fast = Runtime.Speed == World.AuthorityFastSpeed;
+        bool fastest = Runtime.Speed == World.AuthorityFastestSpeed;
+        ApplyWorldRules(World, _gameplay);
+        if (fast) Runtime.Speed = rules.FastSpeed;
+        if (fastest) Runtime.Speed = rules.FastestSpeed;
+        ApplyPopulation(rules);
+        ApplyCombat(rules);
+
+        var bodies = Population.BodyOptions;
+        (bodies.Dismemberment, bodies.Decapitation, bodies.AdvancedRagdolls) = (rules.Dismemberment, rules.Decapitation, rules.AdvancedRagdolls);
+        (bodies.SquadXp, bodies.SquadSkillXp, bodies.OthersXp) = (rules.SquadXp, rules.SquadSkillXp, rules.OthersXp);
+        (bodies.MaxFactionSize, bodies.MaxSquadSize, bodies.MaxSquads) = (rules.MaxFactionSize, rules.MaxSquadSize, rules.MaxSquads);
+        World.SystemOf<Simulation.Ai.AiSystem>()!.Settings.TownAttacks = rules.TownAttacks;
+        World.SystemOf<Simulation.Kidnap.CaptiveSystem>()!.Settings.SpareOwnFaction = rules.CagesSpareOwn;
+        World.SystemOf<Simulation.Production.ProductionSystem>()!.UnloadedProduction = rules.UnloadedProduction;
+        World.SystemOf<Simulation.Player.PlayerSystem>()!.AnimalsPickUp = rules.AnimalsPickUp;
+        var arrest = World.SystemOf<Simulation.Crime.ArrestSystem>()!.Settings;
+        (arrest.LiftFix, arrest.LostFix) = (rules.ArrestLiftFix, rules.ArrestLostFix);
+    }
+
+    /// <summary>
+    /// Population multipliers and campaign policy are read from settings; offscreen switches are held by the running system.
+    /// </summary>
+    void ApplyPopulation(GameplayRules rules)
+    {
+        var population = World.SystemOf<PopulationSystem>()!;
+        var settings = population.Settings;
+        (settings.SquadSizeMultiplier, settings.PopulationMultiplier) = (rules.SquadSize, rules.Population);
+        (settings.RaidSizeMult, settings.RaidFrequencyMult) = (rules.RaidSize, rules.RaidFrequency);
+        settings.FastZoneHopping = rules.FastZoneHopping;
+        settings.KeepCampaignClocks = rules.KeepCampaignClocks;
+        population.KeepRoamers = rules.KeepRoamers;
+        population.OffscreenFights = rules.OffscreenFights;
+        population.OffscreenHealing = rules.OffscreenHealing;
+        population.CampaignAncestorsOnce = rules.CampaignAncestorsOnce;
+        population.KeepWild = rules.KeepWild;
+        population.KeepDowned = rules.KeepDowned;
+        population.ResidentSchedule = rules.ResidentSchedule;
+        population.OffscreenOverrides = rules.OffscreenOverrides;
+    }
+
+    /// <summary>
+    /// The live combat system owns its tuning after construction.
+    /// </summary>
+    void ApplyCombat(GameplayRules rules)
+    {
+        var combat = World.SystemOf<Simulation.Combat.CombatSystem>()!;
+        combat.UseAttackSlots(rules.AttackSlots);
+        combat.StuckLimit = rules.HarpoonLimit;
+        combat.LateDefences = rules.LateDefences;
+        combat.GunnerFacesBarrel = rules.GunnerFacesBarrel;
+        combat.PunchReachFix = rules.PunchReachFix;
+        combat.ArmOutKickFix = rules.ArmOutKickFix;
+        combat.AnimalMovesFix = rules.AnimalMovesFix;
+        combat.TurretAssault = rules.TurretAssault;
+        combat.IndoorTargetsNeedSight = rules.IndoorTargetsNeedSight;
+    }
+
     static void ApplyWorldRules(World world, GameplayRules rules)
     {
         world.BenchFacingFix = rules.BenchFacingFix;
@@ -298,6 +363,8 @@ public sealed class HeadlessWorld : IDisposable
         world.GroundItems.Limit = rules.GroundItemLimit;
         world.Sight.InteriorLampsAllDay = rules.InteriorLampsAllDay;
         world.AuthorityAutoSaveSeconds = rules.AutoSaveSeconds;
+        world.AuthorityFastSpeed = rules.FastSpeed;
+        world.AuthorityFastestSpeed = rules.FastestSpeed;
         world.FormationDrag = rules.FormationDrag;
         world.SquadFormations = rules.SquadFormations;
         world.AnimalStayCloseFix = rules.AnimalStayCloseFix;

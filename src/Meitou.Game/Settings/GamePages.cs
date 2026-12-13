@@ -622,7 +622,7 @@ sealed class GamePages(SettingsMenu menu)
         result.Add(new("Camera smoothing",
             "The camera's turn and tilt ease in and out (the game: always on). Off: they follow the mouse and the keys at once.",
             Toggle: new("Camera smoothing", () => menu.Config.CameraSmoothing, SetCameraSmoothing)));
-        if (!menu.Player.IsRemoteSession) result.Add(new("Loot into backpack",
+        result.Add(new("Loot into backpack",
             "Picked-up and looted items go into the character's backpack first, then its slots and inventory (the game: only while the bag "
             + "window is open).",
             Toggle: new("Loot into backpack", () => menu.Config.TakeIntoBackpack,
@@ -655,16 +655,6 @@ sealed class GamePages(SettingsMenu menu)
     {
         menu.Config.ShiftPanBoost = on;
         menu.CameraChanged?.Invoke();
-    }
-
-    /// <summary>
-    /// The Loot into backpack switch, into the config and the running world.
-    /// </summary>
-    void SetTakeIntoBackpack(bool on)
-    {
-        if (menu.Player.IsRemoteSession) return;
-
-        menu.SetWorldSwitch(Host.WorldSwitch.TakeIntoBackpack, on);
     }
 
     /// <summary>
@@ -1037,7 +1027,7 @@ sealed class GamePages(SettingsMenu menu)
             Toggle: new("Floating text only nearby", () => menu.Config.FixFloaterRange,
                 v => menu.Player.FixFloaterRange = menu.Config.FixFloaterRange = v, Remaster: true, OnOff: true)));
         result.Add(GroundRow());
-        if (!menu.Player.IsRemoteSession) result.Insert(0, menu.PageSidesEntry(result, "All fixes", "Every bug on this page as the game ships it, or every fix.", "fix"));
+        if (!menu.Player.IsRemoteSession) result.Insert(0, AllFixes(result));
     }
 
     /// <summary>
@@ -1091,9 +1081,20 @@ sealed class GamePages(SettingsMenu menu)
         AddFormationRows(result);
         AddOptionalRows(result);
         AddSceneRows(result);
-        if (!menu.Player.IsRemoteSession) result.Insert(0, menu.PageSidesEntry(result, "All gameplay changes", "Every change on this page as the game plays, or every Meitou change.",
-            "gameplay change"));
+        if (!menu.Player.IsRemoteSession) result.Insert(0, AllChanges(result));
     }
+
+    /// <summary>
+    /// The page-wide switches capture only the controls in the supplied scope, local or server.
+    /// </summary>
+    internal SettingsMenu.Entry AllFixes(List<SettingsMenu.Entry> rows) =>
+        menu.PageSidesEntry(rows, "All fixes", "Every bug on this page as the game ships it, or every fix.", "fix");
+
+    /// <summary>
+    /// The corresponding switch for Advanced.
+    /// </summary>
+    internal SettingsMenu.Entry AllChanges(List<SettingsMenu.Entry> rows) =>
+        menu.PageSidesEntry(rows, "All gameplay changes", "Every change on this page as the game plays, or every Meitou change.", "gameplay change");
 
     /// <summary>
     /// The fight rows: attack slots, the stuck bolt and harpoon limit and late dodges and blocks.

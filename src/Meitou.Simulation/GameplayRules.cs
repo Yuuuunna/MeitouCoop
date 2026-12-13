@@ -168,6 +168,20 @@ public sealed record GameplayRules
     public bool InteriorLampsAllDay { get; init; } = true;
     public int AutoSaveSeconds { get; init; } = 600;
     /// <summary>
+    /// Dedicated host clock presets. Only the operator selects the active preset.
+    /// </summary>
+    public double FastSpeed { get; init; } = Session.SimulationClock.DefaultSpeeds[1];
+    /// <summary>
+    /// Rate of the third clock button.
+    /// </summary>
+    public double FastestSpeed { get; init; } = Session.SimulationClock.DefaultSpeeds[2];
+
+    /// <summary>
+    /// Presets validated both at configuration time and when decoding a replicated view.
+    /// </summary>
+    public bool ValidSpeeds() => FastSpeed is >= Session.SimulationClock.MinFastSpeed and <= Session.SimulationClock.MaxFastSpeed
+        && FastestSpeed is >= Session.SimulationClock.MinFastestSpeed and <= Session.SimulationClock.MaxFastestSpeed;
+    /// <summary>
     /// Enables right-drag squad formation placement and spacing retention while following.
     /// </summary>
     public bool FormationDrag { get; init; }
@@ -273,6 +287,8 @@ public sealed record GameplayRules
             GroundItemLimit = world.GroundItems.Limit,
             InteriorLampsAllDay = world.Sight.InteriorLampsAllDay,
             AutoSaveSeconds = world.AuthorityAutoSaveSeconds,
+            FastSpeed = world.AuthorityFastSpeed,
+            FastestSpeed = world.AuthorityFastestSpeed,
             FormationDrag = world.FormationDrag,
             SquadFormations = world.SquadFormations,
             AnimalStayCloseFix = world.AnimalStayCloseFix,
@@ -288,6 +304,15 @@ public sealed partial class World
     /// Host persistence policy, exposed to clients as a read-only rule; zero disables scheduled saves.
     /// </summary>
     public int AuthorityAutoSaveSeconds { get; set; } = 600;
+
+    /// <summary>
+    /// Dedicated host rates selected with the second and third speed buttons.
+    /// </summary>
+    public double AuthorityFastSpeed { get; set; } = Session.SimulationClock.DefaultSpeeds[1];
+    /// <summary>
+    /// Dedicated host's fastest rate.
+    /// </summary>
+    public double AuthorityFastestSpeed { get; set; } = Session.SimulationClock.DefaultSpeeds[2];
 
     /// <summary>
     /// The terrain-repair choice captured before this world's content is loaded; retained through checkpoint replacement.

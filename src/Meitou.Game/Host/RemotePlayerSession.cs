@@ -137,6 +137,10 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
     public bool IsRemote => true;
     public bool CanSaveWorld => false;
     public bool CanChangeSpeed => false;
+    /// <summary>
+    /// Match the server's speed buttons without granting local control over time.
+    /// </summary>
+    public IReadOnlyList<double> TimeScales => AuthorityRules is { } rules ? [1, rules.FastSpeed, rules.FastestSpeed] : SimulationClock.DefaultSpeeds;
     public double TimeScale => _view?.TimeScale ?? 0;
     public bool IsPaused => TimeScale == 0;
 
