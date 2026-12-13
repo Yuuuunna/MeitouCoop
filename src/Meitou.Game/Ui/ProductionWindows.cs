@@ -2073,7 +2073,7 @@ sealed class ProductionWindows(PlayerInterface player)
     internal void AddCraftContent(List<UiControl> controls)
     {
         int tab = player.FaithfulScreens.GetTab("overview", "TabsMain");
-        if (tab != CraftTab || _craftStation is null || Machine(_craftStation) is not { Craft: { } craft, ControlRevision: > 0 })
+        if (tab != CraftTab || _craftStation is null || Machine(_craftStation) is not { Craft: { } craft, ControlRevision: > 0 } machine)
         {
             if (tab != TutorialPanel.ResearchTab) ClearQueueScroll();
             return;
@@ -2081,7 +2081,7 @@ sealed class ProductionWindows(PlayerInterface player)
 
         var options = player.Session.CurrentSnapshot.Crafts.GetValueOrDefault(_craftStation) ?? [];
         float line = MathF.Max(18, 24 * player.UiScale);
-        AddCraftItems(controls, options);
+        AddCraftItems(controls, machine, options);
 
         if (QueueBox(controls, "CraftQueue", "QueuePanel") is { } queue)
         {
@@ -2093,7 +2093,7 @@ sealed class ProductionWindows(PlayerInterface player)
                 var (_, name, progress, _) = craft.Queue[i];
                 string index = i.ToString(CultureInfo.InvariantCulture);
                 QueueRow(controls, $"craft-queue-{i}", new UiRect(view.X, top, view.Width, line), view, CraftQueuedAction + index,
-                    "craft-cancel:" + index, name, "", progress);
+                    CraftActionId("craft-cancel", machine, index), name, "", progress);
             }
         }
         else ClearQueueScroll();
@@ -2123,7 +2123,7 @@ sealed class ProductionWindows(PlayerInterface player)
     /// (<c>ProductionSystem.BuildCraftOptions</c>), the name in Main (Meitou: in Bad above the bench's tech level), no value and no bar. The lines stand
     /// as <see cref="CraftLines"/> places them and scroll in the panel's ScrollView, whose canvas ends at the last line's bottom.
     /// </summary>
-    void AddCraftItems(List<UiControl> controls, IReadOnlyList<CraftOptionView> options)
+    void AddCraftItems(List<UiControl> controls, MachineSnapshot machine, IReadOnlyList<CraftOptionView> options)
     {
         if (controls.FirstOrDefault(c => c.Name == "QueueItemsPanel") is not { } panel) return;
 
@@ -2148,7 +2148,9 @@ sealed class ProductionWindows(PlayerInterface player)
             // clicks over the description below.
             var o = rows[i];
             bool whole = frame.Y >= area.Y && frame.Y + frame.Height <= area.Y + area.Height;
-            string action = !whole ? "" : o.Unlocked ? "craft-queue:" + o.Key : "craft-focus:" + o.Key;
+            string action = !whole ? ""
+                : o.Unlocked ? CraftActionId("craft-queue", machine, o.Key)
+                : "craft-focus:" + o.Key;
             ResearchLine(controls, $"craft-row-{i}", frame, w, area, action, (o.Name, ""), o.Unlocked ? main : bad, 0);
         }
     }
