@@ -33,7 +33,7 @@ public enum SiteRight
 }
 
 /// <summary>
-/// One switch from the manager's current party and site views.
+/// One switch or named set of rights from the manager's current party and site views.
 /// </summary>
 public sealed record SiteChange(string Site, ulong SiteRevision, ulong Revision, SiteRight Right, bool Enable)
 {
@@ -53,14 +53,36 @@ public sealed record SiteChange(string Site, ulong SiteRevision, ulong Revision,
     public bool DurationOnly { get; init; }
 
     /// <summary>
-    /// Only a single known bit can be changed at once.
+    /// Routine joint work excludes storage administration, upgrades, demolition and the owner's catalogue.
+    /// </summary>
+    public const SiteRight Cooperation = SiteRight.Build | SiteRight.Repair | SiteRight.Enter | SiteRight.Doors | SiteRight.Bed
+        | SiteRight.View | SiteRight.Deposit | SiteRight.Withdraw | SiteRight.Haul | SiteRight.Operate | SiteRight.Queue | SiteRight.Research;
+
+    /// <summary>
+    /// A catalogue is usable only together with permission to place its plans.
+    /// </summary>
+    public const SiteRight Blueprints = SiteRight.Place | SiteRight.Technology;
+
+    /// <summary>
+    /// Only individual switches, the two explicit presets and revocation of all rights are valid.
     /// </summary>
     public bool Valid() => Site is { Length: > 0 and <= 4096 } && SiteRevision != 0 && Revision != 0
-        && (DurationOnly ? Right == SiteRight.None : BitOperations.IsPow2((uint)Right) && (Right & ~SiteRight.All) == 0)
+        && ValidRights()
         && ValidScope();
 
     /// <summary>
-    /// Destructive rights and the construction anchor are always individual.
+    /// Never accept arbitrary combinations from a client.
+    /// </summary>
+    bool ValidRights()
+    {
+        if (DurationOnly) return Right == SiteRight.None;
+        if (Right == SiteRight.All) return !Enable;
+        if (Right is Cooperation or Blueprints) return true;
+        return BitOperations.IsPow2((uint)Right) && (Right & ~SiteRight.All) == 0;
+    }
+
+    /// <summary>
+    /// Demolition cannot be granted in bulk. A bulk catalogue grant always includes placement.
     /// </summary>
     bool ValidScope()
     {
@@ -213,13 +235,15 @@ internal sealed class PartyAssets(World world)
     /// </summary>
     void Edit(PlayerId from, PlayerId to, BuildSite site, ulong membership, SiteChange change)
     {
-        if (change.Enable && !change.DurationOnly && !Supports(site, change.Right)) return;
+        var mask = change.Enable ? Supported(site, change.Right) : change.Right;
+        if (!change.DurationOnly && mask == SiteRight.None) return;
         var old = _incoming.GetValueOrDefault(to)?.GetValueOrDefault(site.Id);
         var current = old?.Current(world) == true ? old.Grant : null;
         if (current is not null && current.Manager != from) return;
 
         var flags = current?.Rights ?? SiteRight.None;
-        var rights = change.Enable ? flags | change.Right : flags & ~change.Right;
+        if (!change.Enable && mask == SiteChange.Blueprints && (flags & SiteRight.Technology) == 0) return;
+        var rights = change.Enable ? flags | mask : flags & ~mask;
         bool persistent = change.DurationOnly ? change.Enable : current?.Persistent == true;
         if (persistent && ((rights & SiteRight.Demolish) != 0 || site.LevelPlacement is not null)) return;
         if (rights == flags && persistent == (current?.Persistent == true)) return;
@@ -269,10 +293,24 @@ internal sealed class PartyAssets(World world)
     /// </summary>
     internal SharedBlueprints[] Blueprints(PlayerId recipient, SiteGrant[] grants)
     {
-        const SiteRight required = SiteRight.Place | SiteRight.Technology;
+        const SiteRight required = SiteChange.Blueprints;
         return grants.Where(g => g.Recipient == recipient && (g.Rights & required) == required)
             .Select(g => _incoming[recipient][g.Site].Owner).Distinct()
             .Select(owner => new SharedBlueprints(owner, [.. world.Factions.Find(owner)!.Research.Unlocked])).ToArray();
+    }
+
+    /// <summary>
+    /// Filter a preset once per target before writing a single grant revision.
+    /// </summary>
+    SiteRight Supported(BuildSite site, SiteRight requested)
+    {
+        var result = SiteRight.None;
+        for (uint bits = (uint)requested; bits != 0; bits &= bits - 1)
+        {
+            var right = (SiteRight)(1u << BitOperations.TrailingZeroCount(bits));
+            if (Supports(site, right)) result |= right;
+        }
+        return result;
     }
 
     /// <summary>

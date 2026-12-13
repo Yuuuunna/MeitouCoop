@@ -354,7 +354,7 @@ sealed class BuildMode(PlayerInterface player)
     /// <summary>
     /// Start an outpost placement from the teammate's selected building.
     /// </summary>
-    void BuildFor(BuildingSnapshot site, SiteGrant grant)
+    internal void BuildFor(BuildingSnapshot site, SiteGrant grant)
     {
         if (Active || Services is null || player.FaithfulScreens.HasModal) return;
         var party = player.Session.CurrentSnapshot.Party;

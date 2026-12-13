@@ -8102,3 +8102,27 @@ msgstr "해당 소지품에 접근할 권한이 없습니다."
 
 msgid "Could not move that item."
 msgstr "해당 아이템을 옮길 수 없습니다."
+
+msgid "Buildings & technology"
+msgstr "건물과 기술"
+
+msgid "Enable cooperation"
+msgstr "협력 일괄 허용"
+
+msgid "Revoke all"
+msgstr "모두 해제"
+
+msgid "Share work, stock transfers, hauling and entry with {1}?"
+msgstr "{1}에게 작업, 물품 입출고, 운반 및 출입을 허용할까요?"
+
+msgid "Shared blueprints allow building here without learning the technology."
+msgstr "설계도를 공유하면 기술을 배우지 않아도 이 기지에서 건설할 수 있습니다."
+
+msgid "Share blueprints"
+msgstr "설계도 공유"
+
+msgid "Production & access"
+msgstr "생산 및 이용"
+
+msgid "{1} · {2,num}"
+msgstr "{1} · {2,num}"

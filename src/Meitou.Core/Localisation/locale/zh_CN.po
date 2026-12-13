@@ -8899,3 +8899,27 @@ msgstr "你无权操作此物品栏。"
 
 msgid "Could not move that item."
 msgstr "无法移动这件物品。"
+
+msgid "Buildings & technology"
+msgstr "建筑与科技"
+
+msgid "Enable cooperation"
+msgstr "一键协作"
+
+msgid "Revoke all"
+msgstr "全部撤销"
+
+msgid "Share work, stock transfers, hauling and entry with {1}?"
+msgstr "允许{1}施工、维修、生产、科研、存取物品、自动搬运、通行和使用床铺？"
+
+msgid "Shared blueprints allow building here without learning the technology."
+msgstr "共享蓝图可在本基地用对方的科技建造，不会永久解锁。参与科研只提供人力。"
+
+msgid "Share blueprints"
+msgstr "共享科技蓝图"
+
+msgid "Production & access"
+msgstr "生产与使用"
+
+msgid "{1} · {2,num}"
+msgstr "{1} · {2,num}"

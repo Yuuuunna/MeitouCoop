@@ -8105,3 +8105,27 @@ msgstr "Vous n’avez pas accès à cet inventaire."
 
 msgid "Could not move that item."
 msgstr "Impossible de déplacer cet objet."
+
+msgid "Buildings & technology"
+msgstr "Bâtiments et techniques"
+
+msgid "Enable cooperation"
+msgstr "Activer la coopération"
+
+msgid "Revoke all"
+msgstr "Tout révoquer"
+
+msgid "Share work, stock transfers, hauling and entry with {1}?"
+msgstr "Autoriser {1} à travailler, à déplacer les stocks, à transporter et à entrer ?"
+
+msgid "Shared blueprints allow building here without learning the technology."
+msgstr "Les plans partagés permettent de bâtir ici sans apprendre la technologie."
+
+msgid "Share blueprints"
+msgstr "Partager les plans"
+
+msgid "Production & access"
+msgstr "Production et accès"
+
+msgid "{1} · {2,num}"
+msgstr "{1} · {2,num}"

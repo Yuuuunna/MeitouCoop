@@ -2,6 +2,7 @@ using System.Numerics;
 using Meitou.Data.Ui;
 using Meitou.Localisation;
 using Meitou.Simulation;
+using Meitou.Simulation.Construction;
 
 namespace Meitou.Game.Ui;
 
@@ -51,9 +52,14 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     bool _assets;
 
     /// <summary>
-    /// Group edits are opt-in and expire when the selection changes.
+    /// Outpost and building candidates for the currently displayed snapshot.
     /// </summary>
-    string? _batchSite;
+    readonly PartySites _sites = new();
+
+    /// <summary>
+    /// Explicit scope selection. Zero follows the focused outpost, negative selects just the focused building.
+    /// </summary>
+    int _town;
 
     /// <summary>
     /// The recipient presenting these controls.
@@ -98,7 +104,11 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     internal void AddControls(List<UiControl> controls)
     {
         _actions.Clear();
-        if (View is not { } party) return;
+        if (View is not { } party)
+        {
+            _sites.Clear();
+            return;
+        }
 
         float ui = player.UiScale;
         var feedback = player.FeedbackPanel.ButtonBounds;
@@ -112,6 +122,7 @@ sealed class PlayerPartyPanel(PlayerInterface player)
 
         bool invited = party.IncomingInvites.Count > 0;
         if (invited) AddInvite(controls, party.IncomingInvites[0], right, scale, 48 * ui);
+        if (!_open || !_assets) _sites.Clear();
         if (_open) AddDirectory(controls, party, invited ? 48 * ui + 36 * scale : 48 * ui);
     }
 
@@ -143,14 +154,17 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     /// </summary>
     void AddDirectory(List<UiControl> controls, PartyView party, float top)
     {
+        if (party.Members.Count < 2) _assets = _supplies = false;
+        int body = _assets ? 472 : 258;
+        int height = body + (_rescue.Count > 0 ? 36 : 0);
         float scale = MathF.Min(player.UiScale, (player.Width - 16) / 720f);
+        scale = MathF.Min(scale, (player.Height - top - 8) / height);
         float left = player.Width - 8 * player.UiScale - 720 * scale;
 
-        Add(controls, Box(left, top, scale, 0, 720, _rescue.Count > 0 ? 294 : 258), "", panel: true);
-        if (_rescue.Count > 0) AddRescue(controls, left, top + 258 * scale, scale);
+        Add(controls, Box(left, top, scale, 0, 720, height), "", panel: true);
+        if (_rescue.Count > 0) AddRescue(controls, left, top + body * scale, scale);
         float headerTop = top + 4 * scale;
         Add(controls, Box(left, headerTop, scale, 626, 86), Loc.Tr("Close"), () => _open = false);
-        if (party.Members.Count == 0) _assets = _supplies = false;
         if (_assets)
         {
             AddAssets(controls, party, left, top, scale);
@@ -178,9 +192,9 @@ sealed class PlayerPartyPanel(PlayerInterface player)
         }
 
         float footerTop = top + 222 * scale;
-        if (party.Members.Count > 0) Add(controls, Box(left, footerTop, scale, 8, 200), Loc.Tr("Supplies"), () => SupplyTab(true));
-        if (party.Members.Count > 0)
-            Add(controls, Box(left, footerTop, scale, 476, 236), Loc.Tr("Building access"), () => { _assets = true; _page = 0; });
+        if (party.Members.Count > 1) Add(controls, Box(left, footerTop, scale, 8, 200), Loc.Tr("Supplies"), () => SupplyTab(true));
+        if (party.Members.Count > 1)
+            Add(controls, Box(left, footerTop, scale, 476, 236), Loc.Tr("Buildings & technology"), OpenAssets);
         AddPager(controls, pages, left, footerTop, scale);
     }
 
@@ -190,122 +204,197 @@ sealed class PlayerPartyPanel(PlayerInterface player)
     void SupplyTab(bool supplies)
     {
         _assets = false;
-        _batchSite = null;
+        _sites.Clear();
         _supplies = supplies;
         _receiving = false;
         _page = 0;
     }
 
     /// <summary>
-    /// One teammate at a time. The focused building and permission versions are captured by the button, never resolved again on click.
+    /// Prefer the focused outpost, or the first managed one if nothing is selected.
+    /// </summary>
+    void OpenAssets()
+    {
+        _assets = true;
+        _town = 0;
+        _page = 0;
+    }
+
+    /// <summary>
+    /// Section headings, granted permissions and revocation controls.
+    /// </summary>
+    static readonly Vector4 Gold = new(.94f, .78f, .48f, 1), Mint = new(.56f, .92f, .67f, 1), Rose = new(.98f, .65f, .53f, 1);
+
+    /// <summary>
+    /// Muted fills separate headings, enabled actions and inactive cells without relying on text colour alone.
+    /// </summary>
+    static Vector4 CellFill(Vector4? colour, bool button)
+    {
+        if (colour == Gold) return new(.23f, .19f, .13f, 1);
+        if (colour == Mint) return new(.12f, .24f, .19f, 1);
+        if (colour == Rose && button) return new(.30f, .15f, .12f, 1);
+        return button ? new(.23f, .22f, .19f, 1) : new(.13f, .13f, .12f, 1);
+    }
+
+    /// <summary>
+    /// Capture the displayed teammate, scope and revisions for each interaction.
     /// </summary>
     void AddAssets(List<UiControl> controls, PartyView party, float left, float top, float scale)
     {
         var members = party.Members.Where(id => id != Self).ToArray();
         _page = Math.Clamp(_page, 0, members.Length - 1);
-        var peer = player.StealthView.PartyEntry(members[_page]);
         var snapshot = player.Session.CurrentSnapshot;
-        string? id = player.BuildingSelection.BuildingFocus()?.SiteId ?? player.Production.ShownMachine;
-        var site = snapshot.Buildings.FirstOrDefault(s => s.Id == id);
-        var machine = player.Production.Machine(id);
-        var grant = id is null ? null : party.Received(Self, id);
-        if (grant?.Manager != peer.Id) grant = null;
-        if (id is not null && party.Received(peer.Id, id) is { } outgoing) grant = outgoing;
-        bool edit = site is { WallParent: null } && party.ManagedFactions.Contains(site.Owner);
-        Add(controls, Box(left, top + 4 * scale, scale, 8, 180), Loc.Tr("Party members"), () => SupplyTab(false));
-        Add(controls, Box(left, top + 4 * scale, scale, 192, 420), Loc.Tr("{1} · {2}", edit ? Loc.Tr("I share") : Loc.Tr("Shared with me"), peer.Name));
-        AddPager(controls, members.Length, left, top + 222 * scale, scale);
-        if (site is null || !edit && grant is null)
+        string? focus = player.BuildingSelection.BuildingFocus()?.SiteId ?? player.Production.ShownMachine;
+        _sites.Refresh(snapshot, party);
+        var selected = _sites.Find(focus);
+        var towns = _sites.Towns;
+        int index = Array.IndexOf(towns, _town > 0 ? _town : selected?.OutpostNumber ?? 0);
+        bool batch = _town >= 0 && towns.Length > 0 && (selected is null || index >= 0);
+        index = Math.Max(0, index);
+        BuildingSnapshot[] targets = batch ? _sites.Group(towns[index]) : selected is null ? [] : [selected];
+
+        var incoming = batch || selected is null ? null : party.Received(Self, selected.Id);
+        if (incoming is not null) _page = Array.IndexOf(members, incoming.Manager);
+        var peer = player.StealthView.PartyEntry(members[_page]);
+
+        void Cell(int x, int y, int width, string label, Action? click = null, Vector4? colour = null)
         {
-            Add(controls, Box(left, top + 78 * scale, scale, 8, 704), Loc.Tr("Select a building to share"));
+            var box = Box(left, top + y * scale, scale, x, width);
+            Add(controls, box, label, click, colour: colour);
+            var fill = CellFill(colour, click is not null);
+            controls[^1] = controls[^1] with
+            {
+                Skin = "", Background = fill, HoverColour = fill + new Vector4(.09f, .08f, .06f, 0), Clip = box
+            };
+        }
+
+        Cell(10, 5, 150, Loc.Tr("Party members"), () => SupplyTab(false));
+        Cell(164, 5, 290, peer.Name, colour: Gold);
+        if (incoming is null)
+            AddPager(controls, members.Length, left + 181 * scale, top + 5 * scale, scale);
+        Cell(10, 44, 165, Loc.Tr("Whole outpost"), batch || towns.Length == 0 ? null : () => _town = towns[index], batch ? Gold : null);
+        Cell(179, 44, 165, Loc.Tr("This building"), batch ? () => _town = -1 : null, batch ? null : Gold);
+        if (targets.Length == 0)
+        {
+            Cell(10, 120, 700, Loc.Tr("Select a building to share"));
             return;
         }
 
-        if (_batchSite != id || !edit) _batchSite = null;
-        bool batch = _batchSite is not null;
-        Add(controls, Box(left, top + 38 * scale, scale, 8, 460), site.CustomName ?? site.Name);
-        if (edit && site.OutpostNumber > 0)
-            Add(controls, Box(left, top + 38 * scale, scale, 470, 242), batch ? Loc.Tr("Whole outpost") : Loc.Tr("This building"),
-                () => _batchSite = batch ? null : id);
-        Switch(0, SiteRight.Build, Loc.Tr("Construction work"));
-        Switch(1, SiteRight.Repair, Loc.Tr("Repair building"));
-        if (site.LevelPlacement is null)
-        {
-            Switch(2, SiteRight.Upgrade, Loc.Tr("Upgrade building"));
-            if (!batch && grant?.Persistent != true) Switch(3, SiteRight.Demolish, Loc.Tr("Allow demolition"));
-        }
-        Switch(10, SiteRight.Enter, Loc.Tr("Private entry"));
-        if (snapshot.Doors.Keys.Any(d => d.Building == site.Id)) Switch(11, SiteRight.Doors, Loc.Tr("Open and close doors"));
-        if (snapshot.Beds.Any(b => b.Id == site.Id + "@bed0")) Switch(4, SiteRight.Bed, Loc.Tr("Use bed"));
-        else if (machine is not null) MachineRights();
+        var site = targets[0];
+        string name = batch ? Loc.Tr("{1} · {2,num}", site.TownName ?? site.Name, targets.Length) : site.CustomName ?? site.Name;
+        Cell(386, 44, 286, name);
+        if (batch && index > 0) Cell(350, 44, 34, "‹", () => _town = towns[index - 1]);
+        if (batch && index + 1 < towns.Length) Cell(674, 44, 34, "›", () => _town = towns[index + 1]);
 
-        if (!batch && (site.OutpostNumber > 0 || (grant?.Rights & (SiteRight.Place | SiteRight.Technology)) > 0))
+        bool edit = incoming is null && party.ManagedFactions.Contains(site.Owner);
+        if (!edit && incoming is null)
         {
-            Switch(12, SiteRight.Place, Loc.Tr("Place buildings"));
-            Switch(13, SiteRight.Technology, Loc.Tr("Use blueprints"));
+            Cell(10, 120, 700, Loc.Tr("Select a building to share"));
+            return;
         }
-        if (site.LevelPlacement is null && grant is not null && (grant.Rights & SiteRight.Demolish) == 0)
-            Switch(14, SiteRight.None, Loc.Tr("Keep access"));
-        string duration = grant?.Persistent == true ? Loc.Tr("Saved until revoked or either player leaves the party.")
-            : Loc.Tr("Access ends on disconnect. Withdrawals require viewing stock.");
-        Add(controls, Box(left, top + 190 * scale, scale, 8, 704), batch
-            ? Loc.Tr("Applies to existing buildings only. Individual switches can override it.")
-            : duration);
-
-        void MachineRights()
+        if (targets.Length > 2048)
         {
-            Switch(4, SiteRight.View, Loc.Tr("View stock"));
-            Switch(5, SiteRight.Deposit, Loc.Tr("Deposit items"));
-            Switch(6, SiteRight.Withdraw, Loc.Tr("Withdraw items"));
-            Switch(7, SiteRight.Haul, Loc.Tr("Automatic hauling"));
-            if (machine?.IsStorage == true || (grant?.Rights & (SiteRight.Arrange | SiteRight.Settings)) > 0)
-            {
-                Switch(8, SiteRight.Arrange, Loc.Tr("Arrange"));
-                Switch(9, SiteRight.Settings, Loc.Tr("Storage settings"));
-            }
-            else
-            {
-                bool research = machine is { TechLevel: > 0 } || (grant?.Rights & SiteRight.Research) > 0;
-                if (research) Switch(8, SiteRight.Research, Loc.Tr("Research work"));
-                else if (machine!.Operable || (grant?.Rights & SiteRight.Operate) > 0) Switch(8, SiteRight.Operate, Loc.Tr("Operate machine"));
-                if (machine?.Craft is not null || (grant?.Rights & SiteRight.Queue) > 0)
-                    Switch(9, SiteRight.Queue, Loc.Tr("Manage craft queue"));
-            }
+            Cell(10, 120, 700, Loc.Tr("More than 2048 buildings. Select a single building."));
+            return;
         }
 
-        void Switch(int index, SiteRight right, string label)
+        var counts = _sites.Counts(party, edit ? peer.Id : Self, targets);
+        void Submit(SiteRight right, bool enable, string label)
         {
-            bool lifetime = right == SiteRight.None;
-            bool on = lifetime ? grant?.Persistent == true : ((grant?.Rights ?? SiteRight.None) & right) != 0;
-            var box = Box(left, top + (68 + 30 * (index / 4)) * scale, scale, 8 + index % 4 * 176, 174);
-            var change = new SiteChange(site.Id, site.SiteRevision, party.SupplyRevision, right, !on) { DurationOnly = lifetime };
-            void Submit(SiteChange request) => player.Say(new PartyCommand(PartyAction.SetAsset, peer.Id)
-                { Tick = player.Session.CommandTick, Asset = request });
-            void SendChange() => Submit(change);
-            void Toggle()
+            if (right == SiteRight.Place && !enable && counts.ContainsKey(SiteRight.Technology)) right = SiteChange.Blueprints;
+            var change = new SiteChange(site.Id, site.SiteRevision, party.SupplyRevision, right, enable)
             {
-                if (batch)
-                {
-                    var targets = snapshot.Buildings.Where(b => b.OutpostNumber == site.OutpostNumber && b.Owner == site.Owner && b.WallParent is null)
-                        .Select(b => new SiteTarget(b.Id, b.SiteRevision)).Take(2049).ToArray();
-                    if (targets.Length > 2048)
-                    {
-                        player.Confirm(label, Loc.Tr("More than 2048 buildings. Select a single building."), () => _batchSite = null);
-                        return;
-                    }
-                    var prompt = Loc.Tr("{1} · {2} · {3}", peer.Name, label, on ? Loc.Tr("Off") : Loc.Tr("On"));
-                    player.Confirm(Loc.Tr("Whole outpost"), prompt, () => Submit(change with { Town = site.OutpostNumber, Batch = targets }));
-                    return;
-                }
-                if (lifetime && !on)
-                    player.Confirm(label, Loc.Tr("Saved until revoked or either player leaves the party."), SendChange);
-                else if (right == SiteRight.Demolish && !on)
-                    player.Confirm(Loc.Tr("Allow demolition"), Loc.Tr("Allow {1} to dismantle {2}?", peer.Name, site.CustomName ?? site.Name), SendChange);
-                else SendChange();
-            }
-            Add(controls, box, Loc.Tr("{1} · {2}", label, on ? Loc.Tr("On") : Loc.Tr("Off")), edit && (peer.Online || on) ? Toggle : null,
-                colour: on ? new(.56f, .92f, .67f, 1) : null);
+                DurationOnly = right == SiteRight.None,
+                Town = batch ? site.OutpostNumber : 0,
+                Batch = batch ? targets.Select(b => new SiteTarget(b.Id, b.SiteRevision)).ToArray() : null
+            };
+            void SendChange() => player.Say(new PartyCommand(PartyAction.SetAsset, peer.Id)
+                { Tick = player.Session.CommandTick, Asset = change });
+
+            string prompt = Loc.Tr("{1} · {2} · {3}", peer.Name, name, enable ? Loc.Tr("On") : Loc.Tr("Off"));
+            if (right == SiteChange.Cooperation) prompt = Loc.Tr("Share work, stock transfers, hauling and entry with {1}?", peer.Name);
+            if (right == SiteRight.Demolish && enable) prompt = Loc.Tr("Allow {1} to dismantle {2}?", peer.Name, name);
+            if (right == SiteRight.None && enable)
+                prompt = Loc.Tr("{1} · {2}", peer.Name, Loc.Tr("Saved until revoked or either player leaves the party."));
+            if (batch || !BitOperations.IsPow2((uint)right) || right == SiteRight.Demolish)
+                player.Confirm(Loc.Tr("{1} · {2}", label, name), prompt, SendChange);
+            else SendChange();
         }
+
+        if (edit)
+        {
+            string share = Loc.Tr("Enable cooperation");
+            string revoke = Loc.Tr("Revoke all");
+            Cell(10, 85, 228, share, peer.Online ? () => Submit(SiteChange.Cooperation, true, share) : null, Mint);
+            Cell(242, 85, 228, revoke, counts.Count > 0 ? () => Submit(SiteRight.All, false, revoke) : null, Rose);
+            Switch(474, 85, SiteRight.None, Loc.Tr("Keep access"));
+        }
+        else if (incoming is not null && (incoming.Rights & SiteRight.Place) != 0)
+            Cell(10, 85, 700, Loc.Tr("Build for {1}", site.TownName ?? name), () =>
+            {
+                player.Build.BuildFor(site, incoming);
+                _open = false;
+            });
+
+        Cell(10, 125, 700, Loc.Tr("Shared blueprints allow building here without learning the technology."), colour: Gold);
+        Switch(10, 157, SiteChange.Blueprints, Loc.Tr("Share blueprints"));
+        Switch(242, 157, SiteRight.Research, Loc.Tr("Research work"));
+        if (!batch && counts.ContainsKey(SiteRight.Technology) && !counts.ContainsKey(SiteRight.Place))
+            Switch(474, 157, SiteRight.Technology, Loc.Tr("Use blueprints"));
+        else if (!batch) Switch(474, 157, SiteRight.Place, Loc.Tr("Place buildings"));
+        else Cell(474, 157, 228, Loc.Tr("{1} · {2,num}", Loc.Tr("Place buildings"), counts.GetValueOrDefault(SiteRight.Place)));
+
+        Cell(10, 198, 228, Loc.Tr("Buildings"), colour: Gold);
+        Cell(242, 198, 228, Loc.Tr("Storage"), colour: Gold);
+        Cell(474, 198, 228, Loc.Tr("Production & access"), colour: Gold);
+        AddRights(Switch, !batch && !counts.ContainsKey(SiteRight.None));
+        Cell(10, 437, 700, batch ? Loc.Tr("Applies to existing buildings only. Individual switches can override it.")
+            : counts.ContainsKey(SiteRight.None) ? Loc.Tr("Saved until revoked or either player leaves the party.")
+            : Loc.Tr("Access ends on disconnect. Withdrawals require viewing stock."));
+
+        void Switch(int x, int y, SiteRight right, string label)
+        {
+            int count = counts.GetValueOrDefault(right);
+            bool on = count > 0;
+            if (!batch && !on && !_sites.Supports(site, right)) return;
+            if (right == SiteRight.None && !on && counts.Count == 0)
+            {
+                Cell(x, y, 228, Loc.Tr("Keep access"), colour: new(.55f, .54f, .48f, 1));
+                return;
+            }
+            if (!edit || !batch)
+            {
+                Action? toggle = edit && (peer.Online || on) ? () => Submit(right, !on, label) : null;
+                Cell(x, y, 228, Loc.Tr("{1} · {2}", label, on ? Loc.Tr("On") : Loc.Tr("Off")), toggle, on ? Mint : null);
+                return;
+            }
+
+            Cell(x, y, 166, Loc.Tr("{1} · {2,num}", label, count), colour: on ? Mint : null);
+            Cell(x + 166, y, 30, "+", peer.Online ? () => Submit(right, true, label) : null);
+            Cell(x + 198, y, 30, "−", on ? () => Submit(right, false, label) : null, on ? Rose : null);
+        }
+    }
+
+    /// <summary>
+    /// Rights arranged by activity, with demolition isolated from bulk and durable edits.
+    /// </summary>
+    static void AddRights(Action<int, int, SiteRight, string> show, bool demolition)
+    {
+        show(10, 230, SiteRight.Build, Loc.Tr("Construction work"));
+        show(10, 264, SiteRight.Repair, Loc.Tr("Repair building"));
+        show(10, 298, SiteRight.Upgrade, Loc.Tr("Upgrade building"));
+        show(10, 332, SiteRight.Enter, Loc.Tr("Private entry"));
+        show(10, 366, SiteRight.Doors, Loc.Tr("Open and close doors"));
+        if (demolition) show(10, 400, SiteRight.Demolish, Loc.Tr("Allow demolition"));
+        show(242, 230, SiteRight.View, Loc.Tr("View stock"));
+        show(242, 264, SiteRight.Deposit, Loc.Tr("Deposit items"));
+        show(242, 298, SiteRight.Withdraw, Loc.Tr("Withdraw items"));
+        show(242, 332, SiteRight.Haul, Loc.Tr("Automatic hauling"));
+        show(242, 366, SiteRight.Arrange, Loc.Tr("Arrange"));
+        show(242, 400, SiteRight.Settings, Loc.Tr("Storage settings"));
+        show(474, 230, SiteRight.Operate, Loc.Tr("Operate machine"));
+        show(474, 264, SiteRight.Queue, Loc.Tr("Manage craft queue"));
+        show(474, 298, SiteRight.Bed, Loc.Tr("Use bed"));
     }
 
     /// <summary>

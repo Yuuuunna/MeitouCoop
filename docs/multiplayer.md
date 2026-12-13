@@ -410,7 +410,10 @@ including automatic selection. This does not alter town rental rules, capacity o
 
 **Observed** (source): a bulk change names up to 2048 existing sites in one manager-owned outpost.
 All listed instances are validated first. Compatible sites receive individual grants, editable separately.
-Demolition, placement and technology are always per site. Place authorizes new plans inside that site's outpost,
+The cooperation preset adds construction, repair, entry, doors, beds, stock viewing and transfers, hauling,
+operation, craft queues and research work. It preserves unrelated rights and duration. Full revocation clears
+all rights from this manager. Demolition can only be enabled individually. Bulk blueprint sharing pairs Place
+and Technology on each eligible site. Place authorizes new plans inside that site's outpost,
 owned by the outpost faction. The owner must know the plans. Without Technology the builder must also know them.
 Together they expose the owner's building catalogue only for the delegated build menu. Neither placement nor
 technology authorizes a wallet debit, transfers unlocks or grants work on the resulting sites.

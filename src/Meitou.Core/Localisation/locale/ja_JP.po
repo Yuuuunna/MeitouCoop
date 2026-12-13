@@ -8102,3 +8102,27 @@ msgstr "この所持品を操作する権限がありません。"
 
 msgid "Could not move that item."
 msgstr "そのアイテムを移動できませんでした。"
+
+msgid "Buildings & technology"
+msgstr "建物と技術"
+
+msgid "Enable cooperation"
+msgstr "一括で協力を許可"
+
+msgid "Revoke all"
+msgstr "すべて解除"
+
+msgid "Share work, stock transfers, hauling and entry with {1}?"
+msgstr "{1}に作業、物資の出し入れ、運搬、立ち入りを許可しますか？"
+
+msgid "Shared blueprints allow building here without learning the technology."
+msgstr "設計図の共有で、技術を習得せずにこの拠点で建設できます。"
+
+msgid "Share blueprints"
+msgstr "設計図の共有"
+
+msgid "Production & access"
+msgstr "生産と利用"
+
+msgid "{1} · {2,num}"
+msgstr "{1} · {2,num}"

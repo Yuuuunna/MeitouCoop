@@ -8108,3 +8108,27 @@ msgstr "У вас нет доступа к этому инвентарю."
 
 msgid "Could not move that item."
 msgstr "Не удалось переместить этот предмет."
+
+msgid "Buildings & technology"
+msgstr "Здания и технологии"
+
+msgid "Enable cooperation"
+msgstr "Разрешить помощь"
+
+msgid "Revoke all"
+msgstr "Отозвать всё"
+
+msgid "Share work, stock transfers, hauling and entry with {1}?"
+msgstr "Разрешить игроку {1} работать, брать и класть вещи, переносить грузы и входить?"
+
+msgid "Shared blueprints allow building here without learning the technology."
+msgstr "Общие чертежи позволяют строить здесь без изучения технологии."
+
+msgid "Share blueprints"
+msgstr "Дать чертежи"
+
+msgid "Production & access"
+msgstr "Работа и доступ"
+
+msgid "{1} · {2,num}"
+msgstr "{1} · {2,num}"
