@@ -125,9 +125,11 @@ sealed class DialogueWindow(PlayerInterface player)
         {
             _dialogueRequestHandled = request;
             if (request.Kind == DialogueRequestKind.CharacterEditor)
-                player.CharacterEditor.OpenEditor(Simulation.Editing.EditKind.Surgery, [request.Player], request.Npc, paid: true, editSession: request.EditSession);
+                player.CharacterEditor.OpenEditor(Simulation.Editing.EditKind.Surgery, [request.Player], request.Npc,
+                    paid: true, editSession: request.EditSession, editor: request.Editor);
             else if (request.Kind == DialogueRequestKind.RecruitEditor)
-                player.CharacterEditor.OpenEditor(Simulation.Editing.EditKind.Recruit, [request.Player], request.Npc, editSession: request.EditSession);
+                player.CharacterEditor.OpenEditor(Simulation.Editing.EditKind.Recruit, [request.Player], request.Npc,
+                    editSession: request.EditSession, editor: request.Editor);
             else if (request.Kind == DialogueRequestKind.AnimalEditor)
                 player.CharacterEditor.OpenEditor(Simulation.Editing.EditKind.Recruit, request.Characters, request.Npc, editSession: request.EditSession, editSessions: request.EditSessions);
         }

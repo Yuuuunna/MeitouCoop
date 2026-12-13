@@ -262,7 +262,8 @@ public sealed partial class DialogueSystem
                 c.Ended = true;
                 var editSession = Editing.CharacterEditing.OpenSession(world, c.Actor, target, me, Editing.EditKind.Surgery, paid: true);
                 if (editSession != Guid.Empty)
-                    InteractionOf(c).Request = new DialogueRequest(++_requestId, DialogueRequestKind.CharacterEditor, target, me) { EditSession = editSession };
+                    InteractionOf(c).Request = new DialogueRequest(++_requestId, DialogueRequestKind.CharacterEditor, target, me)
+                    { EditSession = editSession, Editor = EditorViewOf(world, target) };
                 return true;
             case DialogueActions.ChooseSlavesSelling or DialogueActions.ChooseSlavesBuying or DialogueActions.ChooseAnimalsBuying when target != me:
                 // The character trading window opens as the conversation closes (OpenCharacterTrade), a speech bubble's at once; val0 is the

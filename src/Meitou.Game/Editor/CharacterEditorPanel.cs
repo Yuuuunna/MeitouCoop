@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using Meitou.Data.Characters;
+using Meitou.Data.Fcs;
 using Meitou.Data.Gameplay.Bodies;
 using Meitou.Data.Ui;
 using Meitou.Data;
@@ -39,6 +40,10 @@ sealed class CharacterEditorPanel(PlayerInterface player)
         /// The debug menu's Edit characters window opened it: the edits apply to any character (<see cref="EditCharacter.AnyCharacter"/>).
         /// </summary>
         public bool AnyCharacter { get; init; }
+        /// <summary>
+        /// The reconstructed body for a dialogue request whose target has a display-only appearance.
+        /// </summary>
+        public FcsRecord? RemoteRecord { get; init; }
         /// <summary>
         /// Whether the editor makes the start's characters or a plastic surgeon edits one.
         /// </summary>
@@ -162,20 +167,23 @@ sealed class CharacterEditorPanel(PlayerInterface player)
     /// the edits apply to characters of any faction.
     /// </summary>
     public bool OpenEditor(EditKind kind, IReadOnlyList<CharacterId> characters, CharacterId surgeon = default, bool paid = false,
-        Guid editSession = default, IReadOnlyDictionary<CharacterId, Guid>? editSessions = null, bool anyCharacter = false)
+        Guid editSession = default, IReadOnlyDictionary<CharacterId, Guid>? editSessions = null, bool anyCharacter = false,
+        CreationEditorView? editor = null)
     {
-        if (EditorData is null) return false;
+        if (EditorData is not { } data) return false;
+        var remoteRecord = player.Session.IsRemote && editor is not null
+            ? CreationAppearanceEditing.ToRecord(data.Db, data.InstallRoot, editor)
+            : null;
         var listed = new List<CharacterId>();
         var animals = new HashSet<CharacterId>();
         foreach (var id in characters)
         {
             if (player.Session.CurrentSnapshot.Characters.FirstOrDefault(c => c.Id == id)?.Appearance is not { } look) continue;
             if (look.Animal is not null) animals.Add(id);
-            else if (RecordOf(look) is null) continue;
+            else if (RecordOf(look, remoteRecord) is null) continue;
             listed.Add(id);
         }
         if (listed.Count == 0) return false;
-        Editor = new EditorSession(kind, listed, animals, surgeon, paid, editSession, editSessions);
         if (kind != EditKind.Creation)
         {
             foreach (var id in listed)
@@ -188,7 +196,8 @@ sealed class CharacterEditorPanel(PlayerInterface player)
             }
         }
 
-        Editor = new EditorSession(kind, listed, animals, surgeon, paid, editSession, editSessions) { AnyCharacter = anyCharacter };
+        Editor = new EditorSession(kind, listed, animals, surgeon, paid, editSession, editSessions)
+        { AnyCharacter = anyCharacter, RemoteRecord = remoteRecord };
         Previews.Clear();
         player.FaithfulScreens.Open("editor");
         ShowEditorCharacter();
@@ -197,9 +206,9 @@ sealed class CharacterEditorPanel(PlayerInterface player)
     }
 
     /// <summary>
-    /// The CHARACTER (or animal) record of a look: its loadout's appearance record, else its body's.
+    /// The look's appearance record, using the editor request for display-only looks.
     /// </summary>
-    static Data.Fcs.FcsRecord? RecordOf(CharacterAppearance look) => look.Loadout?.Appearance.Record ?? look.Body?.Record;
+    static FcsRecord? RecordOf(CharacterAppearance look, FcsRecord? fallback = null) => look.Loadout?.Appearance.Record ?? look.Body?.Record ?? fallback;
 
     /// <summary>
     /// The session's draft of a character, made from its look on first use; null for an animal or a character without a look.
@@ -209,7 +218,7 @@ sealed class CharacterEditorPanel(PlayerInterface player)
         if (Editor is null || EditorData is not { } data || Editor.Animals.Contains(id)) return null;
         if (Editor.Drafts.TryGetValue(id, out var draft)) return draft;
         if (player.Session.CurrentSnapshot.Characters.FirstOrDefault(c => c.Id == id) is not { Appearance: { } look } snapshot
-                || RecordOf(look) is not { } record)
+                || RecordOf(look, Editor.RemoteRecord) is not { } record)
             return null;
         // A save's race from a mod no longer loaded: the race the character is drawn with (#1344), not the data's first race.
         draft = new CharacterDraft(data.Db, data.InstallRoot, record, snapshot.Name, look.Race) { Creation = Editor.Kind == EditKind.Creation };

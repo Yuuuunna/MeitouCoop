@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using Meitou.Data;
 using Meitou.Data.Characters;
+using Meitou.Data.Fcs;
 using Meitou.Simulation;
 using Meitou.Simulation.Editing;
+using Meitou.Simulation.Saving;
 
 namespace Meitou.Game.Editor;
 
@@ -84,7 +87,8 @@ sealed class EditorPreviews(CharacterEditorPanel panel)
     /// </summary>
     public CharacterAppearance? EditorPreview(CharacterId id, CharacterAppearance? own)
     {
-        if (!panel.EditorOpen || !panel.Editor!.Drafts.TryGetValue(id, out var draft) || own?.Loadout is not { } loadout || PreviewSource is null)
+        if (!panel.EditorOpen || own is null || PreviewSource is null) return null;
+        if (!panel.Editor!.Drafts.TryGetValue(id, out var draft))
             return null;
 
         bool clothes = panel.Editor.Clothes;
@@ -100,15 +104,9 @@ sealed class EditorPreviews(CharacterEditorPanel panel)
         if ((entry.Version != draft.Version || entry.Clothes != clothes) && now - _lastPreviewBuild >= 0.12)
         {
             _lastPreviewBuild = now;
-            if (panel.EditorData is { } data && Simulation.Saving.SavedKit.Wear(loadout, draft.Record, data.Db) is { } worn)
-            {
-                if (!clothes)
-                {
-                    worn.Clothing.Clear();
-                    worn.Backpack = null;
-                }
-                if (PreviewSource(own.Character?.StringId ?? "", worn, own.Shaved) is { } look) entry = entry with { Pending = look };
-            }
+            if (panel.EditorData is { } data && PreviewLoadout(own, draft.Record, data.Db, clothes) is { } worn
+                && PreviewSource(own.Character?.StringId ?? own.Race.StringId, worn, own.Shaved) is { } look)
+                entry = entry with { Pending = look };
             entry = entry with { Version = draft.Version, Clothes = clothes };
         }
         _previews[id] = entry;
@@ -117,8 +115,58 @@ sealed class EditorPreviews(CharacterEditorPanel panel)
             _warmedPending = waiting;
             PreviewFetch?.Invoke(waiting);
         }
-        Anticipate(id, draft, loadout, own);
+        Anticipate(id, draft, own);
         return entry.Shown ?? own;
+    }
+
+    /// <summary>
+    /// Dresses the draft in the character's current kit, reconstructed from its visible equipment on a remote client.
+    /// </summary>
+    static Loadout? PreviewLoadout(CharacterAppearance own, FcsRecord record, GameDatabase db, bool clothes)
+    {
+        var worn = own.Loadout is { } kit ? SavedKit.Wear(kit, record, db) : DisplayLoadout(own, record, db);
+        if (clothes || worn is null) return worn;
+
+        worn.Clothing.Clear();
+        worn.Backpack = null;
+        return worn;
+    }
+
+    /// <summary>
+    /// Recovers the equipment represented by a display descriptor, including items visible only as body layers.
+    /// </summary>
+    static Loadout DisplayLoadout(CharacterAppearance own, FcsRecord record, GameDatabase db)
+    {
+        var file = new AppearanceFile { Record = record };
+        if (db.Find(file.RaceId ?? "") is not { Type: FcsRecordType.Race } race)
+            throw new InvalidDataException("Missing editor preview race.");
+
+        var kit = new Loadout { Seed = 1, Character = own.Character, Faction = own.Faction, Race = race, Female = file.Female,
+            Appearance = file, Generated = true, MorphIndex = record.Ints.GetValueOrDefault("morph index", -1), Decapitated = own.Headless };
+        foreach (var part in own.Parts)
+        {
+            if (part.Record.Type == FcsRecordType.Armour && !kit.Clothing.Any(item => item.Record == part.Record))
+                kit.Clothing.Add(new(part.Record) { Material = part.Material, Colour = part.Colour });
+            else if (part.Record.Type == FcsRecordType.Container) kit.Backpack = new(part.Record) { Colour = part.Colour };
+            else if (part.Record.Type == FcsRecordType.LimbReplacement && part.Record.GetInt("slot") - 50 is >= 0 and < 4 and var limb)
+                kit.Limbs[limb] = own.Race.GetReferences("limb replacement").Any(r => r.TargetStringId == part.Record.StringId)
+                    ? new(1)
+                    : new(2, part.Record, Colour: part.Colour);
+            else if (part.Record.Type is FcsRecordType.Weapon or FcsRecordType.Crossbow
+                && part.Field is "mesh" or "mesh female" && part.Point != "hands")
+            {
+                var weapon = new LoadoutWeapon(part.Record) { Section = part.Point is "back2" ? "back" : part.Point ?? "hip",
+                    Row = part.Point is "back2" ? 1 : 0, Model = part.Material };
+                if (part.Record.Type == FcsRecordType.Crossbow) kit.Crossbow ??= weapon;
+                else kit.Weapons.Add(weapon);
+            }
+        }
+        foreach (var layer in own.BodyLayers)
+            if (!kit.Clothing.Any(item => item.Record == layer.Record)) kit.Clothing.Add(new(layer.Record) { Colour = layer.Colour });
+        for (int limb = 0; limb < kit.Limbs.Length; limb++)
+            if ((own.HiddenLimbs & (1 << limb)) != 0) kit.Limbs[limb] ??= new(1);
+
+        return kit;
     }
 
     /// <summary>
@@ -127,21 +175,16 @@ sealed class EditorPreviews(CharacterEditorPanel panel)
     /// the seed, race, gender or clothes change; then, on the ordinary queue, a look with each head, hair and beard of the race and gender, once for
     /// each. Looks whose meshes are all prepared are skipped by the renderer.
     /// </summary>
-    void Anticipate(CharacterId id, CharacterDraft draft, Loadout loadout, CharacterAppearance own)
+    void Anticipate(CharacterId id, CharacterDraft draft, CharacterAppearance own)
     {
-        if (panel.Editor is not { } s || PreviewWarm is null || PreviewSource is null || panel.EditorData is not { } data) return;
-        void Warm(IEnumerable<Data.Fcs.FcsRecord> records, bool urgent)
+        if (PreviewWarm is null || PreviewSource is null) return;
+        if (panel.Editor is not { } s || panel.EditorData is not { } data) return;
+        void Warm(IEnumerable<FcsRecord> records, bool urgent)
         {
             foreach (var record in records)
-                if (Simulation.Saving.SavedKit.Wear(loadout, record, data.Db) is { } worn)
-                {
-                    if (!s.Clothes)
-                    {
-                        worn.Clothing.Clear();
-                        worn.Backpack = null;
-                    }
-                    if (PreviewSource(own.Character?.StringId ?? "", worn, own.Shaved) is { } look) PreviewWarm(look, urgent);
-                }
+                if (PreviewLoadout(own, record, data.Db, s.Clothes) is { } worn
+                    && PreviewSource(own.Character?.StringId ?? own.Race.StringId, worn, own.Shaved) is { } look)
+                    PreviewWarm(look, urgent);
         }
         if (_anticipated != (id, s.Seed, draft.Race.StringId, draft.Female, s.Clothes))
         {

@@ -1,6 +1,7 @@
 using System.Numerics;
 using Meitou.Content;
 using Meitou.Data;
+using Meitou.Data.Characters;
 using Meitou.Data.Ogre;
 using Meitou.Data.Ui;
 using Meitou.Game.Host;
@@ -14,9 +15,11 @@ using Meitou.Networking;
 using Meitou.Networking.VNext;
 using Meitou.Simulation;
 using Meitou.Simulation.Construction;
+using Meitou.Simulation.Editing;
 using Meitou.Simulation.Items;
 using Meitou.Simulation.Movement;
 using Meitou.Simulation.Player;
+using Meitou.Simulation.Population;
 using Meitou.Simulation.Production;
 using Meitou.Tests.Simulation;
 using Meitou.Tests.Engine;
@@ -60,6 +63,62 @@ public class PlayerSessionUiTests
         public ProspectReport? Prospected => null;
         public void EnableFloaters(bool enabled) { }
         public bool TryDequeueFloater(out Floater floater) { floater = default; return false; }
+    }
+
+    /// <summary>
+    /// Drives the remote dialogue's editor through its UI actions and verifies the generated looks before returning the submitted commands.
+    /// </summary>
+    internal static (InPlayEditorOpened Opened, EditCharacter Edit) EditRemoteCharacter(
+        WorldSnapshot snapshot, PopulationData data, string root, string originalName)
+    {
+        var id = snapshot.DialogueRequest!.Player;
+        var own = Assert.IsType<CharacterAppearance>(snapshot.Characters.Single(c => c.Id == id).Appearance);
+        Assert.Null(own.Loadout);
+        Assert.Null(own.Body);
+        var session = new RemotePresentation { CurrentSnapshot = snapshot };
+        var ui = InventoryInterface(session);
+        try
+        {
+            var panel = ui.CharacterEditor;
+            panel.EditorData = (data.Db, root);
+            panel.Previews.PreviewSource = (record, kit, shaved) => data.Appearances!.Create(record, kit, shaved);
+            ui.DialogueWindow.SyncDialogueScreen();
+            Assert.True(panel.EditorOpen);
+            var draft = Assert.IsType<CharacterDraft>(panel.Draft(id));
+            Assert.Equal(originalName, draft.Name);
+            var height = Assert.Single(draft.Controls(EditorTab.Body), control => control.Label == "Height");
+            Assert.Equal(33, draft.Value(height));
+            draft.Set(height, 72);
+            draft.Step(EditorControlKind.HairStyle, 1);
+            panel.EditorAction(new("editor", "NameText", "text", "Renamed"));
+
+            CharacterAppearance Preview(bool clothes)
+            {
+                CharacterAppearance? preview = null;
+                Assert.True(SpinWait.SpinUntil(() =>
+                {
+                    preview = panel.Previews.EditorPreview(id, own);
+                    return preview?.Loadout is { } kit && (kit.Backpack is not null) == clothes;
+                }, TimeSpan.FromSeconds(3)));
+                return Assert.IsType<CharacterAppearance>(preview);
+            }
+
+            var dressed = Preview(true);
+            Assert.Equal("editor-shirt", Assert.Single(dressed.BodyLayers).Record.StringId);
+            Assert.Equal("second-hair", dressed.Hair?.StringId);
+            Assert.Equal(72f, dressed.Body!.Record.Floats["Height"]);
+            panel.EditorAction(new("editor", "ClothesButton", "click"));
+            var undressed = Preview(false);
+            Assert.Empty(undressed.BodyLayers);
+            Assert.DoesNotContain(undressed.Parts, part => part.Record.StringId == "editor-bag");
+            panel.EditorAction(new("editor", "ConfirmButton", "click"));
+            Assert.False(panel.EditorOpen);
+            return (Assert.Single(session.Commands.OfType<InPlayEditorOpened>()), Assert.Single(session.Commands.OfType<EditCharacter>()));
+        }
+        finally
+        {
+            ui.DisposeUi();
+        }
     }
 
     [Fact]

@@ -312,14 +312,7 @@ sealed class OnlineAdmission(PlayerInterface player)
         var drafts = new Dictionary<CharacterId, CharacterDraft>();
         foreach (var member in preview.Members.Where(m => !m.Animal && m.Editor is not null))
         {
-            var view = member.Editor!;
-            var record = new FcsRecord { Type = (int)FcsRecordType.CharacterAppearance };
-            record.References["race"] = [new(view.Race, 0, 0, 0)];
-            record.Bools["sex female"] = view.Female;
-            var choice = new CreationAppearanceChoice(view.Race, view.Female,
-                view.Controls.Select(c => new CreationSlider(c.Tab, c.Kind, c.Label, c.Value)).ToArray(),
-                view.Pickers.Select(p => new CreationPicker(p.Kind, p.Selected)).ToArray());
-            record = CreationAppearanceEditing.Apply(data.Db, data.InstallRoot, record, choice, 1);
+            var record = CreationAppearanceEditing.ToRecord(data.Db, data.InstallRoot, member.Editor!);
             var id = new CharacterId(member.Member, int.MaxValue);
             _onlineMembers[id] = member.Member;
             drafts[id] = new(data.Db, data.InstallRoot, record, member.Name);

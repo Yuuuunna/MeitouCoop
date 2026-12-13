@@ -104,6 +104,11 @@ public enum DialogueRequestKind : byte
 public sealed record DialogueRequest(long Id, DialogueRequestKind Kind, CharacterId Player, CharacterId Npc)
 {
     /// <summary>
+    /// The editable appearance values for a client whose snapshot contains display data only.
+    /// </summary>
+    public Meitou.Data.Characters.CreationEditorView? Editor { get; init; }
+
+    /// <summary>
     /// The characters an <see cref="DialogueRequestKind.AnimalEditor"/> request opens the editor on.
     /// </summary>
     public Guid EditSession { get; init; }
@@ -569,9 +574,8 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
         if (!Talkable(table, n) || SleepsThrough(table, n, DialogueEvents.PlayerTalkToMe)) return;
         // A campaign member with a pending interrupt (its negotiation), a caged NPC (#737), a diplomat (such as a Pacifier) and a state-1 slave talk
         // even when their faction is hostile (FUN_1407fb410, docs/game/ui-input.md "Quick right click on a character").
-        if (_data.Relations.Contains(nc.Faction) && _data.Relations.Contains(pc.Faction) && _data.Relations.IsHostile(nc.Faction, pc.Faction)
-            && !HasInterrupt(order.Target, state.Attributed ? state.Actor : null, state.Faction) && !nc.IsImprisoned
-            && nc.NpcClass != Data.Gameplay.FundamentalType.Diplomat && nc.SlaveState != 1)
+        bool hostile = _data.Relations.Contains(nc.Faction) && _data.Relations.Contains(pc.Faction) && _data.Relations.IsHostile(nc.Faction, pc.Faction);
+        if (hostile && !HostileTalkExempt(nc) && !HasInterrupt(order.Target, state.Attributed ? state.Actor : null, state.Faction))
         {
             if (state.Attributed) { world.Post(state.Actor, "This character will not talk right now."); return; }
             var context = Context(world, new Conversation { Npc = order.Target, Player = order.Talker, Event = DialogueEvents.PlayerTalkToMe }, state);
@@ -826,9 +830,10 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
         if (world.Players.RequiresExplicitControl && talker is not null && actor is null) return false;
         if (actor is { } owner && (IsServingOther(npc, owner) || world.SystemOf<Trading.TradeSystem>()?.IsServingOther(npc, owner) == true)) return false;
         if (HasInterrupt(npc, actor, grant?.Faction)) return true;
-        int npcFaction = world.Characters.Cold(slot)!.Faction;
-        if (!target.IsImprisoned && grant is { } controlled && _data.Relations.Contains(npcFaction) && _data.Relations.Contains(controlled.Faction) &&
-            _data.Relations.IsHostile(npcFaction, controlled.Faction)) return false;
+        int npcFaction = target.Faction;
+        bool hostile = grant is { } controlled && _data.Relations.Contains(npcFaction) && _data.Relations.Contains(controlled.Faction)
+            && _data.Relations.IsHostile(npcFaction, controlled.Faction);
+        if (hostile && !HostileTalkExempt(target)) return false;
         var roots = SetOf(world, slot).For(DialogueEvents.PlayerTalkToMe);
         if (roots.Count == 0) return false;
         if (talker is not { } player) return true;
@@ -875,6 +880,12 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     /// </summary>
     static bool LeadsToTrade(DialogueNode node, HashSet<DialogueNode> seen) =>
         seen.Add(node) && (node.Effects.Any(e => e.Action == DialogueActions.Trade) || node.Children.Any(n => LeadsToTrade(n, seen)));
+
+    /// <summary>
+    /// Whether an NPC may still be talked to when its faction is hostile: a caged prisoner (#737), a diplomat (such as a Pacifier) or a state-1 slave.
+    /// </summary>
+    static bool HostileTalkExempt(CharacterCold npc) =>
+        npc.IsImprisoned || npc.NpcClass == Data.Gameplay.FundamentalType.Diplomat || npc.SlaveState == 1;
 
     /// <summary>
     /// Whether <paramref name="t"/> is a speaker on the NPC's side (itself, an interjector or its whole squad).

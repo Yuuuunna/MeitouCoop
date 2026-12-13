@@ -14,6 +14,20 @@ public sealed record CreationEditorView(string Race, bool Female, bool CanChange
 /// <summary>Only editor controls are accepted. All record keys and bounds come from server content.</summary>
 public static class CreationAppearanceEditing
 {
+    /// <summary>
+    /// Reconstructs an editable appearance from the authority's race, gender and control values.
+    /// </summary>
+    public static FcsRecord ToRecord(GameDatabase db, string installRoot, CreationEditorView view)
+    {
+        var record = new FcsRecord { Type = (int)FcsRecordType.CharacterAppearance };
+        record.References["race"] = [new(view.Race, 0, 0, 0)];
+        record.Bools["sex female"] = view.Female;
+        var choice = new CreationAppearanceChoice(view.Race, view.Female,
+            view.Controls.Select(c => new CreationSlider(c.Tab, c.Kind, c.Label, c.Value)).ToArray(),
+            view.Pickers.Select(p => new CreationPicker(p.Kind, p.Selected)).ToArray());
+        return Apply(db, installRoot, record, choice, 1);
+    }
+
     public static CreationEditorView? Describe(GameDatabase db, string installRoot, FcsRecord original)
     {
         var draft = new CharacterDraft(db, installRoot, original, "");

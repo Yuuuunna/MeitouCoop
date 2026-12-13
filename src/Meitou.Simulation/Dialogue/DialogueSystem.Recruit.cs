@@ -41,9 +41,19 @@ public sealed partial class DialogueSystem
             c.Ended = true;
             var session = Editing.CharacterEditing.OpenSession(world, c.Actor, me, me, Editing.EditKind.Recruit);
             if (session != Guid.Empty) InteractionOf(c).Request = new DialogueRequest(++_requestId, DialogueRequestKind.RecruitEditor, me, me)
-            { EditSession = session };
+            { EditSession = session, Editor = EditorViewOf(world, me) };
         }
         return true;
+    }
+
+    /// <summary>
+    /// Captures the controls of the current body for the dialogue's editor request.
+    /// </summary>
+    Meitou.Data.Characters.CreationEditorView? EditorViewOf(World world, CharacterId id)
+    {
+        var look = Cold(world, id)?.Appearance;
+        var record = look?.Loadout?.Appearance.Record ?? look?.Body?.Record;
+        return record is null ? null : _data.Appearances?.CreationEditor(record);
     }
 
     /// <summary>

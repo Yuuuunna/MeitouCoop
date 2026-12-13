@@ -3,10 +3,18 @@ using Meitou.Data;
 using Meitou.Data.Characters;
 using Meitou.Data.Fcs;
 using Meitou.Data.Gameplay;
+using Meitou.Data.Gameplay.Dialogue;
 using Meitou.Data.World;
+using Meitou.Networking;
 using Meitou.Simulation;
+using Meitou.Simulation.Dialogue;
 using Meitou.Simulation.Editing;
+using Meitou.Simulation.Items;
+using Meitou.Simulation.Player;
 using Meitou.Simulation.Population;
+using Meitou.Simulation.Saving;
+using Meitou.Tests.Ui;
+using static Meitou.Tests.Gameplay.EconomyTests;
 using static Meitou.Tests.Simulation.SyntheticTown;
 using SimWorld = Meitou.Simulation.World;
 
@@ -29,7 +37,7 @@ public class SurgeryTests
         public CharacterAppearance? Create(string recordId, Loadout loadout) => new() { Race = race };
     }
 
-    sealed class EditorFiles : IDisposable
+    internal sealed class EditorFiles : IDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "meitou-surgery-" + Guid.NewGuid().ToString("N"));
         public EditorFiles()
@@ -165,5 +173,127 @@ public class SurgeryTests
         Assert.Empty(world.TakeMessages());
         Assert.Equal("Rex", cold.Name);
         Assert.Same(look, cold.Appearance);
+    }
+}
+
+public partial class DialogueTests
+{
+    /// <summary>
+    /// A remote player's dialogue opens a draft from display-only data and authorizes both regrowth and confirmation.
+    /// </summary>
+    [Theory]
+    [InlineData(DialogueRequestKind.CharacterEditor)]
+    [InlineData(DialogueRequestKind.RecruitEditor)]
+    public async Task Remote_dialogue_editor_previews_and_confirms_the_authorized_character(DialogueRequestKind kind)
+    {
+        bool surgery = kind == DialogueRequestKind.CharacterEditor;
+        using var files = new SurgeryTests.EditorFiles();
+        var data = RemoteEditorData(files.Root, surgery);
+        using var v = new MultiplayerVillage(data);
+        v.World.AddSystem(new PlayerSystem(data));
+        var id = surgery ? v.First : v.NpcA;
+        var cold = v.World.Characters.Cold(id.Slot)!;
+        DressEditorCharacter(data, cold);
+        string originalName = cold.Name;
+        Assert.True(cold.Appearance!.Shaved);
+
+        var connection = v.World.Authority.Open(v.A.Id);
+        Assert.True(v.World.Authority.BeginSynchronization(connection));
+        Assert.True(v.World.Authority.Activate(connection));
+        v.OpenBoth();
+        v.Choose(v.A.Id, v.View(v.A.Id), 0);
+        v.World.RunTick();
+        long balance = surgery ? 900 : 1000;
+        Assert.Equal(balance, v.A.State.Money);
+        Assert.Equal(surgery ? ["Paid c.100"] : Array.Empty<string>(), v.World.TakeMessages(v.A.Id));
+
+        var codec = new WorldViewCodec(data.Db);
+        var view = codec.Decode(codec.Encode(v.World.Authority.CaptureView(connection, new(), new(100))!));
+        var request = Assert.IsType<DialogueRequest>(view.Snapshot.DialogueRequest);
+        Assert.Equal(kind, request.Kind);
+        Assert.Equal(id, request.Player);
+        Assert.NotNull(request.Editor);
+
+        var hello = new CompatibilityHello(CompatibilityHandshake.Protocol, "test-build", new('A', 64), new('B', 64));
+        using var channel = new AuthoritativeCommandChannel(hello, v.World.Authority);
+        Assert.Equal(CompatibilityFailure.None, channel.ReceiveHello(new(WireMessage.Hello, CompatibilityHandshake.Encode(hello))));
+        channel.BindAuthenticated(connection);
+        async Task Send(ulong number, SimCommand command)
+        {
+            var binding = ClientCommandBinding.Bind(view, command, [], view.ActiveFaction);
+            var receipt = channel.ReceiveCommand(CommandProtocol.Encode(view.World, number, binding.Command, binding.Expected));
+            v.World.RunTick();
+            Assert.Equal(AuthorityStatus.Evaluated, (await receipt).Status);
+            Assert.Empty(v.World.TakeMessages(v.A.Id));
+        }
+
+        var (opened, edit) = PlayerSessionUiTests.EditRemoteCharacter(view.Snapshot, data, files.Root, originalName);
+        Assert.Equal(request.EditSession, opened.SessionId);
+        Assert.Equal(request.EditSession, edit.SessionId);
+        await Send(1, opened);
+        Assert.False(cold.Shaved);
+        Assert.False(cold.Appearance!.Shaved);
+        Assert.Equal("first-hair", cold.Appearance.Hair?.StringId);
+        Assert.False(cold.LookEdited);
+
+        await Send(2, edit);
+        Assert.Equal("Renamed", cold.Name);
+        Assert.True(cold.LookEdited);
+        Assert.Equal(72f, cold.Appearance!.Loadout!.Appearance.Record.Floats["Height"]);
+        Assert.Equal("second-hair", cold.Appearance.Hair?.StringId);
+        Assert.Equal(balance, v.A.State.Money);
+        Assert.Equal(v.World.Characters.Cold(v.First.Slot)!.Faction, cold.Faction);
+        Assert.True(v.World.Players.CanControl(v.A.Id, id));
+        Assert.False(v.World.Players.CanControl(v.B.Id, id));
+    }
+
+    /// <summary>
+    /// Extends the village dialogue and supplies one editable race with a body slider and two hair options.
+    /// </summary>
+    static PopulationData RemoteEditorData(string root, bool surgery)
+    {
+        var db = Data().Db;
+        var file = new FcsFile();
+        file.Records.AddRange([
+            Rec("editor-d", FcsRecordType.DialogAction,
+                r => r.Ints["action name"] = surgery ? DialogueActions.CharacterEditor : DialogueActions.JoinSquadWithEdit),
+            Rec("buy-l", FcsRecordType.DialogueLine,
+                r => r.References["effects"] = [surgery ? Ref("pay-d", 100) : FcsReference.Removed("pay-d"), Ref("editor-d")]),
+            Rec("editor-race", FcsRecordType.Race, r =>
+            {
+                r.Filenames["editor limits"] = "editor.xml";
+                r.References["hairs"] = [Ref("first-hair", 100), Ref("second-hair", 100)];
+            }),
+            Rec("first-hair", FcsRecordType.Attachment, r => r.Filenames["mesh"] = "first.mesh"),
+            Rec("second-hair", FcsRecordType.Attachment, r => r.Filenames["mesh"] = "second.mesh"),
+            Rec("editor-shirt", FcsRecordType.Armour, r =>
+            {
+                r.Ints["slot"] = (int)AttachSlot.Shirt;
+                r.Filenames["vest texture"] = "vest.dds";
+            }),
+            Rec("editor-bag", FcsRecordType.Container, r => r.Filenames["mesh"] = "bag.mesh"),
+            Rec("editor-hero", FcsRecordType.Character),
+        ]);
+        db.Apply(file, "remote-editor.mod");
+        return PopulationData.Create(db, [], new GeneratedAppearances(db, root));
+    }
+
+    /// <summary>
+    /// Gives the edited character a shaven look, a visible bag and a shirt drawn only as a body layer.
+    /// </summary>
+    static void DressEditorCharacter(PopulationData data, CharacterCold cold)
+    {
+        if (cold.IsPlayer) cold.RecordId = "editor-hero";
+        cold.Inventory!.Items.Add(new ItemInstance { Record = "editor-shirt", Type = FcsRecordType.Armour, Section = "shirt" });
+        cold.Inventory.Items.Add(new ItemInstance { Record = "editor-bag", Type = FcsRecordType.Container, Section = "backpack_attach" });
+        var record = Rec("editor-look", FcsRecordType.CharacterAppearance, r =>
+        {
+            r.References["race"] = [Ref("editor-race")];
+            r.Floats["Height"] = 33f;
+            r.Strings["hair style"] = "first-hair";
+        });
+        var kit = SavedKit.LoadoutOf(record, SavedKit.FromInventory(cold.Inventory), data.Db, 1)!;
+        cold.Shaved = true;
+        cold.Appearance = data.Appearances!.Create(cold.RecordId, kit, cold.Shaved);
     }
 }

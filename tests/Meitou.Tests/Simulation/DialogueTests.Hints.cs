@@ -154,4 +154,65 @@ public partial class DialogueTests
         Assert.Equal("Still breathing.", Assert.Single(v.A.State.Messages.Capture().Items).Text);
         Assert.Empty(v.B.State.Messages.Capture().Items);
     }
+
+    [Fact]
+    public void HostileDiplomatsAndStateOneSlavesRemainTalkableInCoopAndPacifierSettlesOnTalkerFaction()
+    {
+        var data = PopulationData.Create(Db([
+            Rec("204-gamedata.base", FcsRecordType.Faction, r => r.Name = "Nameless"),
+            Rec("f-d", FcsRecordType.Faction, r => r.Name = "Empire"),
+            Rec("npc-d", FcsRecordType.Character, r => { r.Name = "Pacifier"; r.References["dialogue"] = [Ref("pacify-d")]; }),
+            Rec("pay-d", FcsRecordType.DialogAction, r => r.Ints["action name"] = Meitou.Data.Gameplay.Dialogue.DialogueActions.TakeMoney),
+            Rec("pacify-d", FcsRecordType.Dialogue, r => r.References["lines"] = [Ref("pacify-l")]),
+            Rec("pacify-l", FcsRecordType.DialogueLine, r => { r.Strings["text0"] = "Pay to make peace."; r.References["lines"] = [Ref("peace-l")]; }),
+            Rec("peace-l", FcsRecordType.DialogueLine, r =>
+            {
+                r.Ints["speaker"] = (int)Meitou.Data.Gameplay.Dialogue.Talker.Target;
+                r.Strings["text0"] = "Here is the fee.";
+                r.References["effects"] = [Ref("pay-d", 250)];
+                r.References["change relations"] = [Ref("f-d", 60)];
+            }),
+        ]), []);
+        using var v = new MultiplayerVillage(data);
+        var npc = v.World.Characters.Cold(v.NpcA.Slot)!;
+        var playerA = v.World.Characters.Cold(v.First.Slot)!;
+        var playerB = v.World.Characters.Cold(v.Second.Slot)!;
+        data.Relations.Set(npc.Faction, playerA.Faction, -80);
+        data.Relations.Set(npc.Faction, playerB.Faction, -80);
+
+        var connection = v.World.Authority.Open(v.A.Id);
+        var grant = v.World.Players.ControlOf(v.First)!.Value;
+        ulong membership = v.A.MembershipRevision(grant.Faction);
+        Assert.True(v.World.Authority.BeginSynchronization(connection));
+        var view = v.World.Authority.CaptureView(connection, new(), new(100))!;
+        Assert.True(v.World.Authority.ActivateAfterView(connection, view.Publication));
+        PlayerTalkHint Query() => v.World.Authority.QueryTalk(connection, v.First, v.NpcA, grant, membership, new(), new(100));
+
+        // Ordinary hostile NPC is blocked.
+        Assert.False(v.World.CanTalk(v.NpcA, v.First));
+        Assert.Equal(TalkHintStatus.Unavailable, Query().Status);
+
+        // Hostile state-1 slave is exempt.
+        npc.SlaveState = 1;
+        Assert.True(v.World.CanTalk(v.NpcA, v.First));
+        Assert.Equal(TalkHintStatus.Available, Query().Status);
+        npc.SlaveState = 0;
+
+        // Hostile diplomat (Pacifier) is exempt and settles fee + relation on the talker's faction.
+        npc.NpcClass = Meitou.Data.Gameplay.FundamentalType.Diplomat;
+        Assert.True(v.World.CanTalk(v.NpcA, v.First));
+        Assert.Equal(TalkHintStatus.Available, Query().Status);
+
+        v.Send(v.A.Id, new TalkOrder(v.First, v.NpcA) { Tick = 0 });
+        v.World.RunTicks(2);
+        var conv = v.View(v.A.Id);
+        Assert.Equal("Pay to make peace.", conv.Text);
+        v.Choose(v.A.Id, conv, 0);
+        v.World.RunTick();
+
+        Assert.Equal(750, v.A.State.Money);
+        Assert.Equal(1000, v.B.State.Money);
+        Assert.Equal(-20, data.Relations.Get(npc.Faction, playerA.Faction));
+        Assert.Equal(-80, data.Relations.Get(npc.Faction, playerB.Faction));
+    }
 }

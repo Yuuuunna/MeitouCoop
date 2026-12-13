@@ -13,6 +13,7 @@ using Meitou.Data.Gameplay.Ai;
 using Meitou.Data.Save;
 using Meitou.Localisation;
 using Meitou.Simulation;
+using Meitou.Simulation.Dialogue;
 using Meitou.Simulation.Locks;
 using Meitou.Simulation.Production;
 using Meitou.Networking.VNext;
@@ -71,6 +72,7 @@ public sealed partial class WorldViewCodec
                 info.Properties.Single(p => p.Name == nameof(Meitou.Simulation.Bodies.StatusEffectView.HoursLeft)).CustomConverter = new EffectHours();
             if (info.Type == typeof(SoundEvent))
                 info.Properties.Single(p => p.Name == nameof(SoundEvent.Posted)).ShouldSerialize = (_, value) => value is not null;
+            if (info.Type == typeof(DialogueRequest)) OmitNull(info, nameof(DialogueRequest.Editor));
             OmitNullLocText(info);
             if (info.Type == typeof(SquadView))
             {
@@ -408,6 +410,7 @@ public sealed partial class WorldViewCodec
             throw new InvalidDataException("Invalid simulation presentation timing.");
         if (view.Snapshot.Characters is null || view.Snapshot.Characters.Count > 65536 || view.Snapshot.Characters.Any(c => c is null || c.Id.IsNone || !Finite(c.Position) || !float.IsFinite(c.Yaw) || float.IsInfinity(c.DrawYaw) || c.Path is null || c.PathExact < 0 || c.PathExact != int.MaxValue && c.PathExact > c.Path.Count) || view.Snapshot.Characters.Select(c => c.Id).Distinct().Count() != view.Snapshot.Characters.Count || view.Roles.Any(r => r is null || r.Entity.IsNone) || view.Roles.Select(r => r.Entity).Distinct().Count() != view.Roles.Count || view.Factions.Any(f => f is null || f.Faction < 0 || f.UnlockedBuildings is null || !Enum.IsDefined((SquadFormation)f.Formation)) || view.Factions.Select(f => f.Faction).Distinct().Count() != view.Factions.Count || view.ActiveFaction >= 0 && !view.Factions.Any(f => f.Faction == view.ActiveFaction))
             throw new InvalidDataException("Invalid view records.");
+        if (view.Snapshot.DialogueRequest?.Editor is { } editor) ValidateDialogueEditor(editor);
         ValidateContainerOpener(view);
         ValidateSceneMetadata(view.Snapshot);
         ValidateParty(view.Snapshot.Party, view.Player);
@@ -497,6 +500,28 @@ public sealed partial class WorldViewCodec
         var opener = view.Snapshot.ContainerOpener;
         if (opener != CharacterId.None && (opener.Slot < 0 || opener.Generation < 0))
             throw new InvalidDataException("Invalid private container opener identity.");
+    }
+
+    /// <summary>
+    /// Checks the size and structure of a dialogue's editor data before it reaches the character draft.
+    /// </summary>
+    static void ValidateDialogueEditor(CreationEditorView editor)
+    {
+        if (editor.Race is not { Length: > 0 and <= 4096 } || editor.AllowedRaces is not { Length: <= 512 }
+            || editor.AllowedRaces.Any(race => race is not { Length: > 0 and <= 4096 }))
+            throw new InvalidDataException("Invalid dialogue editor races.");
+
+        if (editor.Controls is not { Length: <= 1024 } || editor.Controls.Any(control =>
+            control is not { Label.Length: <= 4096 } || !Enum.IsDefined(control.Tab) || !Enum.IsDefined(control.Kind)))
+            throw new InvalidDataException("Invalid dialogue editor controls.");
+
+        if (editor.Pickers is not { Length: <= 3 } || editor.Pickers.Any(picker => picker is not
+            {
+                Kind: EditorControlKind.Head or EditorControlKind.HairStyle or EditorControlKind.Beard,
+                Options.Length: <= 1024,
+                Selected: null or { Length: <= 4096 },
+            } || picker.Options.Any(option => option is not { Label.Length: <= 4096, Record: null or { Length: <= 4096 } })))
+            throw new InvalidDataException("Invalid dialogue editor pickers.");
     }
 
     static void OmitNullLocText(JsonTypeInfo info)
