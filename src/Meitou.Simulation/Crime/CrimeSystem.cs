@@ -645,7 +645,7 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
             // The loot already says "was seen looting".
             if (c.IsPlayer && p.Code != CrimeCode.Looting)
             {
-                world.PostCharacter(c, Loc.Tr("{1} has been caught committing {2}!", world.ShownName(c, ShownPlace.Notice), CrimeTable.Name(p.Code)));
+                world.PostCharacter(c, LocText.Tr("{1} has been caught committing {2}!", world.ShownNameLoc(c, ShownPlace.Notice), CrimeTable.NameLoc(p.Code)));
             }
         }
         // The original fires the event on every reacting run (docs/game/dialogue.md "Witnesses"). Meitou fires it once per witness at the
@@ -880,7 +880,7 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
         {
             _lastAlarmHours = world.GameHours;
             world.CloseInventories(table.IdOf(target));   // The alarm's system message closes the affected player's inventories.
-            world.PostCharacter(t, Loc.Tr("Alarm raised"));
+            world.PostCharacter(t, LocText.Tr("Alarm raised"));
         }
 
         var at = table.Next[target].Position;

@@ -173,7 +173,7 @@ public sealed partial class ArrestSystem : IOrderOwner
         if (!table.TryResolveNext(payer, out int s) || table.Cold(s) is not { Faction: >= 0 } paying || BailFor(world, pc, paying.Faction) is not { } price) return false;
         if (world.Factions.GetOrCreate(paying.Faction).Money < price)
         {
-            world.PostCharacter(paying, $"Not enough money: the bail is c.{price}.");
+            world.PostCharacter(paying, LocText.Tr("Not enough money: the bail is c.{1}.", LocText.Int(price)));
             return false;
         }
         Bail(world, p, pc, cage, price, s);
@@ -218,7 +218,7 @@ public sealed partial class ArrestSystem : IOrderOwner
         }
         if (world.Player.Money < price)
         {
-            world.Post(Loc.Tr("Not enough money: the bail is c.{1}.", price));
+            world.Post(LocText.Tr("Not enough money: the bail is c.{1}.", LocText.Int(price)));
             return;
         }
         Bail(world, p, pc, cage, price, payer);
@@ -244,8 +244,8 @@ public sealed partial class ArrestSystem : IOrderOwner
         if (pc.Bounties is { } ledger && ledger.BookedFor(Crimes.Factions.Relations, cage.Owner) is { } entry)
             CrimeSystem.ClearBounty(world, p, pc, ledger, entry, CrimeEndReason.Bailed,
                 cage.Site >= 0 ? CampaignTown.OfSite(cage.Site) : null);
-        string payerName = world.ShownName(paying, ShownPlace.Notice);
-        world.PostCharacter(paying, Loc.Tr("{1} paid a bail of c.{2} for {3}", payerName, price, world.ShownName(pc, ShownPlace.Notice)));
+        world.PostCharacter(paying, LocText.Tr("{1} paid a bail of c.{2} for {3}",
+            world.ShownNameLoc(paying, ShownPlace.Notice), LocText.Int(price), world.ShownNameLoc(pc, ShownPlace.Notice)));
         FixtureRegistry.ClearSlave(world, pc);   // bail frees a slave (FUN_1406ae170)
         pc.Freed = true;
         pc.Recognition = 0;
@@ -281,7 +281,7 @@ public sealed partial class ArrestSystem : IOrderOwner
         _cagings.RemoveAll(k => k.Carrier == carrier);
         var cage = chosen is not null ? world.Fixtures.Find(chosen) is { Kind: FixtureKind.Cage } picked && FixtureRegistry.IsFree(table, picked) && !Reserved(world, picked, null) && !_cagings.Exists(k => k.Cage == picked.Id) ? picked : null
             : FindCageFor(world, s, c, null);
-        if (cage is null) { world.PostCharacter(c, $"{c.Name}: no free cage nearby"); return; }
+        if (cage is null) { world.PostCharacter(c, LocText.Tr("{1}: no free cage nearby", world.ShownNameLoc(c, ShownPlace.Notice))); return; }
         if (request?.Cage is not null && !world.Fixtures.Matches(request, cage)) return;
         if (cage.Owner == c.Faction && request is not null && !world.MayManage(request, cage.Owner, FactionPermission.ManageAssets)) return;
         if (!table.TryResolveNext(c.Carrying, out int body)) return;
@@ -331,7 +331,7 @@ public sealed partial class ArrestSystem : IOrderOwner
             && (request.FactionGrantRevision == 0 || world.Players.Find(issuer)?.MembershipRevision(c.Faction) != request.FactionGrantRevision)) return OrderCheck.Gone;
         if (c is not { IsImprisoned: false, Medical.Incapacitated: false }) return OrderCheck.Blocked();
         if (CageFor(world, slot, c, order.Site) is not { } cage)
-            return OrderCheck.Blocked($"{world.ShownName(c, ShownPlace.Notice)}: no free cage nearby", posted: true);
+            return OrderCheck.Blocked(LocText.Tr("{1}: no free cage nearby", world.ShownNameLoc(c, ShownPlace.Notice)), posted: true);
         if (order.SourceCommand is PutInCageOrder command && (order.Site is not null && !world.Fixtures.Matches(command, cage)
             || cage.Owner == c.Faction && !world.MayManage(command, cage.Owner, FactionPermission.ManageAssets))) return OrderCheck.Gone;
         return OrderCheck.Run;
@@ -426,7 +426,7 @@ public sealed partial class ArrestSystem : IOrderOwner
             if (k.Request?.Cage is not null || FindCageFor(world, s, c, k) is not { } other)
             {
                 if (DestinationAccess.PlayerSide(world, c))
-                    world.PostCharacter(c, Loc.Tr("{1}: no free cage nearby", world.ShownName(c, ShownPlace.Notice)));
+                    world.PostCharacter(c, LocText.Tr("{1}: no free cage nearby", world.ShownNameLoc(c, ShownPlace.Notice)));
                 return false;
             }
             k.Cage = other.Id; k.Fixture = other; k.FixtureRevision = world.Fixtures.RevisionOf(other);
@@ -445,7 +445,7 @@ public sealed partial class ArrestSystem : IOrderOwner
             if (!world.Fixtures.Imprison(world, k.Captive, cage, constants.PrisonTime, k.Carrier))
             {
                 if (DestinationAccess.PlayerSide(world, c))
-                    world.PostCharacter(c, Loc.Tr("{1} could not put the captive in the cage", world.ShownName(c, ShownPlace.Notice)));
+                    world.PostCharacter(c, LocText.Tr("{1} could not put the captive in the cage", world.ShownNameLoc(c, ShownPlace.Notice)));
                 return false;
             }
             Claim(world, s, k.Captive, cage);
@@ -487,7 +487,7 @@ public sealed partial class ArrestSystem : IOrderOwner
         if (!
         world.Factions.GetOrCreate(cc.Faction).TryCredit(amount)) return 0;
         entry.Claimed = true;
-        world.PostCharacter(cc, Loc.Tr("Received c.{1} reward.", amount));
+        world.PostCharacter(cc, LocText.Tr("Received c.{1} reward.", LocText.Int(amount)));
         world.EmitSound(SoundKind.BountyPaid, carrier, table.Next[carrier].Position);
         var claimant = table.IdOf(carrier);
         Note(world, ArrestEventKind.Claimed, claimant, captive, owner, amount);
@@ -539,7 +539,7 @@ public sealed partial class ArrestSystem : IOrderOwner
         if (!
         world.Factions.GetOrCreate(cc.Faction).TryCredit(amount)) return 0;
         entry.Claimed = true;
-        world.PostCharacter(cc, Loc.Tr("Received c.{1} reward.", amount));
+        world.PostCharacter(cc, LocText.Tr("Received c.{1} reward.", LocText.Int(amount)));
         world.EmitSound(SoundKind.BountyPaid, c, table.Next[c].Position);
         Note(world, ArrestEventKind.Claimed, carrier, cc.Carrying, booking, amount);
         world.BountyPaymentObservers.Report(world, carrier, cc.Carrying, sc.Faction, amount);
@@ -575,7 +575,7 @@ public sealed partial class ArrestSystem : IOrderOwner
         if (CanLift(gc))
             PlayerOrders.Give(world, g, new OrderEntry(TaskType.LiftPersonSnatchingAllowed, this) { Target = body }, queued: false);
         else
-            world.Bark(guard, Loc.Tr("I can't carry anyone with this arm."));
+            world.Bark(guard, LocText.Tr("I can't carry anyone with this arm."));
 
         PlayerOrders.Give(world, g, CageOrder(body, enslave), queued: true);
         int bounty = table.Cold(t)!.Bounties?.BookedAmount(Crimes.Factions.Relations, gc.Faction) ?? 0;

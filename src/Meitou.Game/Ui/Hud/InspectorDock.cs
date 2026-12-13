@@ -316,7 +316,7 @@ internal sealed class InspectorDock
         {
             for (int i = 0; i < stats.Count; i++)
             {
-                if (StatRow(lead, stats[i]).Delta != 0)
+                if (StatRow(player, lead, stats[i]).Delta != 0)
                 {
                     hasAnyDelta = true;
                     break;
@@ -345,7 +345,7 @@ internal sealed class InspectorDock
         for (int i = 0; i < statCount; i++)
         {
             var st = stats![i];
-            var (baseStr, delta, xpFrac) = StatRow(lead, st);
+            var (baseStr, delta, xpFrac) = StatRow(player, lead, st);
             string? deltaStr = delta > 0 ? $"+{delta}" : delta < 0 ? $"{delta}" : null;
             canvas.TwoLaneStatRow(new UiRect(x, rowY, w, rowDrawH), HudPanels.WithoutColon(Loc.Tr(st.Label)), baseStr,
                 deltaStr, delta > 0, hasAnyDelta, xpFrac, FormatTooltip(null, st.Tip), statHairlines);
@@ -371,9 +371,10 @@ internal sealed class InspectorDock
     /// the stats window reads them (<see cref="MeitouStatsWindow.ReadStat"/>), so the two show the same numbers; a line without a stat its unhurt
     /// value and change; a word line its word alone.
     /// </summary>
-    static (string Base, int Delta, float XpFrac) StatRow(CharacterSnapshot lead, HudStatLine line)
+    static (string Base, int Delta, float XpFrac) StatRow(PlayerInterface player, CharacterSnapshot lead, HudStatLine line)
     {
-        if (line.Text is { } word) return (word, 0, 0f);
+        if (line.Text is { } word)
+            return (line.LocalizedText is { } loc ? player.RenderLocalized(loc) : Loc.Tr(word), 0, 0f);
         if (line.Stat is not { } stat)
             return (((int)line.Base).ToString(CultureInfo.InvariantCulture), (int)line.Value - (int)line.Base, line.Base - MathF.Floor(line.Base));
 

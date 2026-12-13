@@ -693,18 +693,18 @@ public sealed partial class ProductionSystem
             return false;
         if (!Met(world, data, faction))
         {
-            world.Post(recipient ?? PlayerId.Local, Loc.Tr("Failed to learn from blueprint: Technology requirements not met"));
+            world.Post(recipient ?? PlayerId.Local, LocText.Tr("Failed to learn from blueprint: Technology requirements not met"));
             return false;
         }
 
         if (ResearchFor(world, faction).IsDone(id))
         {
-            world.Post(recipient ?? PlayerId.Local, Loc.Tr("Research already known"));
+            world.Post(recipient ?? PlayerId.Local, LocText.Tr("Research already known"));
             return false;
         }
 
         ResearchFor(world, faction).Complete(_db, id);
-        world.Post(recipient ?? PlayerId.Local, Loc.Tr("Research complete: {1}", ShownText.Record(data.Id, data.Name)));
+        world.Post(recipient ?? PlayerId.Local, LocText.Tr("Research complete: {1}", World.RecordLoc(data.Id, data.Name)));
         return true;
     }
 
@@ -791,7 +791,7 @@ public sealed partial class ProductionSystem
 
         if (!MetForQueue(state, r))
         {
-            world.Post(recipient ?? PlayerId.Local, Loc.Tr("Cannot research '{1}'. Requirements not met.", ShownResearchName(r, times)));
+            world.Post(recipient ?? PlayerId.Local, LocText.Tr("Cannot research '{1}'. Requirements not met.", ShownResearchNameLoc(r, times)));
             return;
         }
 

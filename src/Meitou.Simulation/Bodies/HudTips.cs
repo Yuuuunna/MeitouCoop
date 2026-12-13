@@ -300,9 +300,11 @@ static class HudTips
     /// </summary>
     static void AddAge(in StatPanel p, List<HudStatLine> lines)
     {
+        var ageLoc = LocText.Tr(AnimalData.AgeWord(p.Age));
         lines.Add(new HudStatLine("Age:", p.Age, p.Age)
         {
-            Text = Loc.Tr(AnimalData.AgeWord(p.Age)),
+            Text = ageLoc.Render(),
+            LocalizedText = ageLoc,
             Tip = [(Loc.Tr("Stat Multiplier:"), Loc.Tr("{1,num=fix,p=2}x", p.Age))],
         });
     }
@@ -316,15 +318,18 @@ static class HudTips
         lines.Add(p.Line("Crossbows:", StatsEnumerated.Crossbows, p.Factors.Ranged) with
         {
             Tip = Breakdown(p.Med, p.Stats, p.Factors, StatsEnumerated.Crossbows, "Crossbows"),
+            LocalizedTipKey = SkillHeading("Crossbows"),
         });
         lines.Add(p.Line("Precision:", StatsEnumerated.FriendlyFire, p.Factors.Ranged) with
         {
             Tip = Breakdown(p.Med, p.Stats, p.Factors, StatsEnumerated.FriendlyFire, "Careful Shooting"),
+            LocalizedTipKey = SkillHeading("Careful Shooting"),
         });
         lines.Add(p.Line("Perception:", StatsEnumerated.Perception) with
         {
             Tip = Breakdown(p.Med, p.Stats, p.Factors, StatsEnumerated.Perception, "Perception",
-            CombatSystem.GearBonus(p.Cold, StatsEnumerated.Perception))
+            CombatSystem.GearBonus(p.Cold, StatsEnumerated.Perception)),
+            LocalizedTipKey = SkillHeading("Perception"),
         });
     }
 
@@ -412,8 +417,14 @@ static class HudTips
             strengthTip.Add((Loc.Tr("Max carry weight:"), Loc.Tr("{1,num}%", carryWeight)));
         }
         if (p.Hc is { } c) strengthTip.Add((Loc.Tr("Blunt weapon damage:"), Int(c.Blunt)));
+        int breakdownAt = strengthTip.Count;
         strengthTip.AddRange(Breakdown(p.Med, p.Stats, p.Factors, StatsEnumerated.Strength, "Strength"));
-        lines.Add(p.Line("Strength:", StatsEnumerated.Strength) with { Tip = strengthTip });
+        lines.Add(p.Line("Strength:", StatsEnumerated.Strength) with
+        {
+            Tip = strengthTip,
+            LocalizedTipKey = SkillHeading("Strength"),
+            LocalizedTipKeyIndex = breakdownAt,
+        });
     }
 
     /// <summary>
@@ -430,8 +441,14 @@ static class HudTips
                 (Loc.Tr("Weapon cutting damage:"), Loc.Tr("{1,num=fix,p=2}", d.Cut)),
             ]);
         }
+        int breakdownAt = dexterityTip.Count;
         dexterityTip.AddRange(Breakdown(p.Med, p.Stats, p.Factors, StatsEnumerated.Dexterity, "Dexterity"));
-        lines.Add(p.Line("Dexterity:", StatsEnumerated.Dexterity, p.Fighter?.DexterityMult ?? 1) with { Tip = dexterityTip });
+        lines.Add(p.Line("Dexterity:", StatsEnumerated.Dexterity, p.Fighter?.DexterityMult ?? 1) with
+        {
+            Tip = dexterityTip,
+            LocalizedTipKey = SkillHeading("Dexterity"),
+            LocalizedTipKeyIndex = breakdownAt,
+        });
     }
 
     /// <summary>
@@ -525,30 +542,30 @@ static class HudTips
             float strengthTotal = stats[StatsEnumerated.Strength] * stats.Scale
                 * med.StatMultiplier(StatsEnumerated.Strength, StatUse.Hunger | StatUse.Limbs | StatUse.DamageState | StatUse.LimbItems, factors);
             int carryKg = (int)CarryModified(strengthTotal + constants.EncumbranceBase, stats);
-            strength.Add(new("Max carry weight:", Loc.Tr("{1,num} kg", carryKg)));
+            strength.Add(Readout("Max carry weight:", LocText.Tr("{1,num} kg", LocText.Int(carryKg))));
         }
-        strength.Add(new("Strength XP rate (walking):", Loc.Tr("{1,num}%", (int)(ext.StrengthXp * 100))));
+        strength.Add(Readout("Strength XP rate (walking):", LocText.Tr("{1,num}%", LocText.Int((int)(ext.StrengthXp * 100)))));
         var toughness = new List<StatReadout>();
         if (hc is { } c)
         {
             strength.Add(new("Martial arts damage", Int(c.UnarmedDamage)));
-            toughness.Add(new("Damage resistance:", Loc.Tr("{1,num}%", (int)(c.Resistance * 100))));
+            toughness.Add(Readout("Damage resistance:", LocText.Tr("{1,num}%", LocText.Int((int)(c.Resistance * 100)))));
             toughness.Add(new("Martial arts damage", Int(c.UnarmedDamage)));
         }
-        toughness.Add(new("Toughness current XP rate:", Loc.Tr("{1,num}", XpService.ToughnessFactor(med))));
+        toughness.Add(Readout("Toughness current XP rate:", LocText.Tr("{1,num}", LocText.Float(XpService.ToughnessFactor(med)))));
         if (constants is not null)
         {
-            toughness.Add(new("Knockout time:", Loc.Tr("{1,num=fix,p=2}", Lerp(t, constants.KnockoutMult1, constants.KnockoutMult99)) + "x"));
+            toughness.Add(Readout("Knockout time:", LocText.Raw("{1}x", LocText.Tr("{1,num=fix,p=2}", LocText.Float(Lerp(t, constants.KnockoutMult1, constants.KnockoutMult99))))));
             toughness.Add(new("Knockout point:", Int(MedicalState.KoPoint(constants, stats.ScaledToughness)), Main: true));
-            toughness.Add(new(
+            toughness.Add(Readout(
                 "Wound deterioration speed:",
-                Loc.Tr("{1,num=fix,p=2}", Lerp(t, constants.DegenerationMult1, constants.DegenerationMult99)) + "x"));
+                LocText.Raw("{1}x", LocText.Tr("{1,num=fix,p=2}", LocText.Float(Lerp(t, constants.DegenerationMult1, constants.DegenerationMult99))))));
         }
 
         // FUN_1408c5ec0 with the weapon's unit weight (item slot 0x248): the encumbrance factor, x1.5 when that weight is above 0.8 x the run value.
         float weight = CombatWeapon(cold)?.UnitWeight ?? 0;
         int combatRate = (int)(Math.Max(e, 0) * (weight > 0.8f * ext.RunValue ? 1.5f : 1) * 100);
-        strength.Add(new("Strength XP rate (combat):", Loc.Tr("{1,num}%", combatRate)));
+        strength.Add(Readout("Strength XP rate (combat):", LocText.Tr("{1,num}%", LocText.Int(combatRate))));
 
         if (hc is { } s) toughness.Add(new("Amount of damage it takes to stagger you:", Int(s.Stagger)));
         return new Dictionary<StatsEnumerated, IReadOnlyList<StatReadout>>
@@ -568,16 +585,16 @@ static class HudTips
         if (hc is { } d)
         {
             result[StatsEnumerated.Dexterity] =
-            [new("Attack speed:", Loc.Tr("{1,num=fix,p=2}", d.AttackRate)), new("Block speed:", Loc.Tr("{1,num=fix,p=2}", d.BlockRate)),];
+            [Readout("Attack speed:", LocText.Tr("{1,num=fix,p=2}", LocText.Float(d.AttackRate))), Readout("Block speed:", LocText.Tr("{1,num=fix,p=2}", LocText.Float(d.BlockRate))),];
         }
 
         // CharStats +0x190 (the encumbrance factor) x 100 as a float number.
-        result[StatsEnumerated.Dodge] = [new("Dodge XP rate:", Loc.Tr("{1,num}%", e * 100))];
+        result[StatsEnumerated.Dodge] = [Readout("Dodge XP rate:", LocText.Tr("{1,num}%", LocText.Float(e * 100)))];
         result[StatsEnumerated.Athletics] =
         [
             new("Max run speed:", Int(ext.RunValue)),
             new("Current run speed:", Int(ext.RunSpeed)),
-            new("Athletics XP bonus:", Loc.Tr("{1,num}%", (int)(ext.AthleticsXp * 100))),
+            Readout("Athletics XP bonus:", LocText.Tr("{1,num}%", LocText.Int((int)(ext.AthleticsXp * 100)))),
         ];
         result[StatsEnumerated.Swimming] =
         [new("Max swim speed:", Int(Speed.SwimBase(race, stats))), new("Current swim speed:", Int(Speed.Swim(race, stats, med, e))),];
@@ -592,39 +609,39 @@ static class HudTips
     {
         // The skills, from the effective level L: work rates lerp(L/100, 0.5, 1.4) (FUN_1408852a0), aim (L + perception) x 0.5% (FUN_140435160).
         float Eff(StatsEnumerated s) => stats[s] * stats.Scale * med.StatMultiplier(s, factors: factors);
-        string Rate(StatsEnumerated s) => Loc.Tr("{1,num,p=2}x", Lerp(Eff(s) * 0.01f, 0.5f, 1.4f));
-        string Aim(StatsEnumerated s) => Loc.Tr("{1,num}%", (int)((Eff(s) + Eff(StatsEnumerated.Perception)) * 0.005f * 100));
-        string Grade(StatsEnumerated s) => "[" + Loc.Tr(ArmourTooltip.GradeNames[CraftTier((int)Eff(s))]) + "]";
+        LocText Rate(StatsEnumerated s) => LocText.Tr("{1,num,p=2}x", LocText.Float(Lerp(Eff(s) * 0.01f, 0.5f, 1.4f)));
+        LocText Aim(StatsEnumerated s) => LocText.Tr("{1,num}%", LocText.Int((int)((Eff(s) + Eff(StatsEnumerated.Perception)) * 0.005f * 100)));
+        LocText Grade(StatsEnumerated s) => LocText.Raw("[{1}]", LocText.Tr(ArmourTooltip.GradeNames[CraftTier((int)Eff(s))]));
         if (hc is { } m) result[StatsEnumerated.MartialArts] = [new("Affects damage", Int(m.UnarmedDamage))];
         if (constants is not null)
         {
             result[StatsEnumerated.Medic] =
-            [new("First aid skills:", Loc.Tr("{1,num,p=2}x", Lerp(Eff(StatsEnumerated.Medic) * 0.01f, 1, 15) * constants.MedicSpeedMult)),];
+            [Readout("First aid skills:", LocText.Tr("{1,num,p=2}x", LocText.Float(Lerp(Eff(StatsEnumerated.Medic) * 0.01f, 1, 15) * constants.MedicSpeedMult))),];
         }
-        result[StatsEnumerated.Turrets] = [new("Accuracy:", Aim(StatsEnumerated.Turrets)), new("Rate of fire:", Aim(StatsEnumerated.Turrets))];
-        result[StatsEnumerated.Crossbows] = [new("Accuracy:", Aim(StatsEnumerated.Crossbows)), new("Rate of fire:", Aim(StatsEnumerated.Crossbows))];
+        result[StatsEnumerated.Turrets] = [Readout("Accuracy:", Aim(StatsEnumerated.Turrets)), Readout("Rate of fire:", Aim(StatsEnumerated.Turrets))];
+        result[StatsEnumerated.Crossbows] = [Readout("Accuracy:", Aim(StatsEnumerated.Crossbows)), Readout("Rate of fire:", Aim(StatsEnumerated.Crossbows))];
         result[StatsEnumerated.FriendlyFire] =
-        [new("Friendly fire avoidance:", Loc.Tr("{1,num}%", (int)(Math.Min(Eff(StatsEnumerated.FriendlyFire) * 0.015f, 1) * 100))),];
-        result[StatsEnumerated.Assassination] = [new("Stealthy knock-outs:", Rate(StatsEnumerated.Assassination))];
+        [Readout("Friendly fire avoidance:", LocText.Tr("{1,num}%", LocText.Int((int)(Math.Min(Eff(StatsEnumerated.FriendlyFire) * 0.015f, 1) * 100)))),];
+        result[StatsEnumerated.Assassination] = [Readout("Stealthy knock-outs:", Rate(StatsEnumerated.Assassination))];
         result[StatsEnumerated.Engineering] =
-        [new("Building things:", Rate(StatsEnumerated.Engineering)), new("Repairing things:", Rate(StatsEnumerated.Engineering)),];
-        result[StatsEnumerated.Science] = [new("Research rate:", Rate(StatsEnumerated.Science))];
+        [Readout("Building things:", Rate(StatsEnumerated.Engineering)), Readout("Repairing things:", Rate(StatsEnumerated.Engineering)),];
+        result[StatsEnumerated.Science] = [Readout("Research rate:", Rate(StatsEnumerated.Science))];
         result[StatsEnumerated.Labouring] =
-        [new("Mining:", Rate(StatsEnumerated.Labouring)), new("Using machinery:", Rate(StatsEnumerated.Labouring)),];
-        result[StatsEnumerated.Farming] = [new("Harvesting speed:", Rate(StatsEnumerated.Farming)),
-            new("Harvesting yield:", Loc.Tr("{1,num}%", (int)(Math.Clamp(Lerp(Eff(StatsEnumerated.Farming) * 0.01f, 0.5f, 2), 0, 1) * 100)))];
-        result[StatsEnumerated.Cooking] = [new("Cooking:", Rate(StatsEnumerated.Cooking))];
-        var weapon = new List<StatReadout> { new("Crafting weapons (speed):", Rate(StatsEnumerated.SmithingWeapon)) };
-        if (db is not null && WeaponModel(db, Eff(StatsEnumerated.SmithingWeapon)) is { } model)
-            weapon.Add(new("Weapon quality:", "[" + model + "]"));
+        [Readout("Mining:", Rate(StatsEnumerated.Labouring)), Readout("Using machinery:", Rate(StatsEnumerated.Labouring)),];
+        result[StatsEnumerated.Farming] = [Readout("Harvesting speed:", Rate(StatsEnumerated.Farming)),
+            Readout("Harvesting yield:", LocText.Tr("{1,num}%", LocText.Int((int)(Math.Clamp(Lerp(Eff(StatsEnumerated.Farming) * 0.01f, 0.5f, 2), 0, 1) * 100))))];
+        result[StatsEnumerated.Cooking] = [Readout("Cooking:", Rate(StatsEnumerated.Cooking))];
+        var weapon = new List<StatReadout> { Readout("Crafting weapons (speed):", Rate(StatsEnumerated.SmithingWeapon)) };
+        if (db is not null && WeaponModelRecord(db, Eff(StatsEnumerated.SmithingWeapon)) is { } model)
+            weapon.Add(Readout("Weapon quality:", LocText.Raw("[{1}]", World.RecordLoc(model.StringId, model.Name))));
         result[StatsEnumerated.SmithingWeapon] = weapon;
         result[StatsEnumerated.SmithingArmour] =
-        [new("Crafting armour (speed):", Rate(StatsEnumerated.SmithingArmour)), new("Armour quality:", Grade(StatsEnumerated.SmithingArmour)),];
+        [Readout("Crafting armour (speed):", Rate(StatsEnumerated.SmithingArmour)), Readout("Armour quality:", Grade(StatsEnumerated.SmithingArmour)),];
         result[StatsEnumerated.SmithingBow] =
         [
-            new("Crafting crossbows (speed):", Rate(StatsEnumerated.SmithingBow)),
-            new("Crafting crossbow bolts (speed):", Rate(StatsEnumerated.SmithingBow)),
-            new("Crossbow quality:", Grade(StatsEnumerated.SmithingBow)),
+            Readout("Crafting crossbows (speed):", Rate(StatsEnumerated.SmithingBow)),
+            Readout("Crafting crossbow bolts (speed):", Rate(StatsEnumerated.SmithingBow)),
+            Readout("Crossbow quality:", Grade(StatsEnumerated.SmithingBow)),
         ];
     }
 
@@ -647,13 +664,17 @@ static class HudTips
     /// The weapon model a weaponsmith of <paramref name="level"/> makes (<c>FUN_1408b0f90</c>): of <c>PLAYER_WEAPONS</c>' <c>weapon models</c>, the
     /// highest v0 above 0 and at or below the level, else the record <c>913-gamedata.base</c>'s name; as the mods' text sources show it.
     /// </summary>
-    static string? WeaponModel(Data.GameDatabase db, float level)
+    static LocText SkillHeading(string name) => LocText.Tr("{1} skill:", LocText.Tr(name));
+
+    static StatReadout Readout(string label, LocText value, bool main = false) => new(label, value.Render(), main, value);
+
+    static Data.GameRecord? WeaponModelRecord(Data.GameDatabase db, float level)
     {
         var best = (db.Find(Data.Gameplay.Construction.CraftBench.PlayerWeapons)?.GetReferences("weapon models") ?? [])
             .Select(r => (Record: db.Find(r.TargetStringId), Level: r.Values.Value0))
             .Where(m => m.Record is not null && m.Level > 0 && m.Level <= level)
             .OrderByDescending(m => m.Level).FirstOrDefault();
-        return (best.Record ?? db.Find("913-gamedata.base"))?.ShownName();
+        return best.Record ?? db.Find("913-gamedata.base");
     }
 
     /// <summary>

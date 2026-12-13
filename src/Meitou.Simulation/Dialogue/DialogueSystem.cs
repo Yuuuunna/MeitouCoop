@@ -72,6 +72,10 @@ public sealed record ConversationView(CharacterId Npc, CharacterId Player, Chara
     /// conversation an NPC's approach, a bail or any other event opened (docs/modding.md "Dialogue replies").
     /// </summary>
     public bool PlayerStarted { get; init; }
+    /// <summary>
+    /// Optional structured localisable NPC line text (for engine-generated screens such as "Pay Bounty").
+    /// </summary>
+    public LocText? LocalizedText { get; init; }
 }
 
 /// <summary>
@@ -383,6 +387,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
         /// The NPC-side line on screen and who said it.
         /// </summary>
         public DialogueNode? Line;
+        public LocText? LocalizedText;
         /// <summary>
         /// Who said <see cref="Line"/>.
         /// </summary>
@@ -558,7 +563,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
         if (_data.Db.Find(pc.RecordId)?.GetBool("dumb") == true)
         {
             var context = Context(world, new Conversation { Npc = order.Target, Player = order.Talker, Event = DialogueEvents.PlayerTalkToMe }, state);
-            Post(world, context, Loc.Tr("{1} can't talk to people", world.ShownName(pc, ShownPlace.Notice)));
+            Post(world, context, LocText.Tr("{1} can't talk to people", world.ShownNameLoc(pc, ShownPlace.Notice)));
             return;
         }
         if (!Talkable(table, n) || SleepsThrough(table, n, DialogueEvents.PlayerTalkToMe)) return;
@@ -900,7 +905,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
         LogLine(world, c, speaker, name, c.Text, false);
         world.DialogueLines.Line(world, "say", $"{EventLog.Who(world, speaker)} to {EventLog.Who(world, c.Player)}: \"{text}\" "
             + $"(line {DialogueLog.Node(line)}{DialogueLog.Effects(line)})");
-        RunEffects(world, c, line, speaker);
+        RunEffectsAndNotify(world, c, line, speaker, speaker, c.Text, isBubble: false);
         if (c.Ended) return;
         Offer(world, c, line);
     }
@@ -969,12 +974,13 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
         {
             if (!PrepareEffects(world, c, reply, c.Npc)) return;
             string name = world.ShownName(c.Player, ShownPlace.Dialogue);
-            c.Log.Add($"{name}: {chosen ?? text}");
-            LogLine(world, c, c.Player, name.Length > 0 ? name : "Player", chosen ?? text, true);
+            string spoken = chosen ?? text;
+            c.Log.Add($"{name}: {spoken}");
+            LogLine(world, c, c.Player, name.Length > 0 ? name : "Player", spoken, true);
             world.DialogueLines.Line(world, "reply", $"{EventLog.Who(world, c.Player)} to {EventLog.Who(world, c.Npc)}: \"{text}\" "
                 + $"(line {DialogueLog.Node(reply)}{DialogueLog.Effects(reply)})");
             MarkUsed(world, c, reply, []);
-            RunEffects(world, c, reply, c.Npc);
+            RunEffectsAndNotify(world, c, reply, c.Npc, c.Player, spoken, isBubble: false);
             if (c.Ended) return;
             from = reply;
         }
@@ -1099,7 +1105,8 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
                 [.. c.Choices.Select(Shown)], [.. c.Log], visible ? Funds(world, c)?.Money ?? 0 : 0)
             {
                 SessionId = state.Id, ChoiceRevision = c.Revision, FundsVisible = visible, PlayerStarted = c.PlayerStarted,
-                LeaveChoiceIndex = c.Choices.FindIndex(choice => choice.Reply is null && choice.Text == LeaveChoice)
+                LeaveChoiceIndex = c.Choices.FindIndex(choice => choice.Reply is null && choice.Text == LeaveChoice),
+                LocalizedText = c.LocalizedText
             };
         }
     }
@@ -1107,7 +1114,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     /// <summary>
     /// The engine's own choice that ends the conversation. The simulation keeps this English marker; only the published view shows it translated.
     /// </summary>
-    internal const string LeaveChoice = "[Leave]";
+    public const string LeaveChoice = "[Leave]";
 
     /// <summary>
     /// A choice as the window shows it: the engine's [Leave] in the player's language; a reply's text is the data's own and stays as it is.

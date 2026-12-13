@@ -551,7 +551,9 @@ public sealed partial class CombatSystem
     void FloatHit(World world, int d, CharacterCold dc, bool sourceIsPlayer, int part, in HitDamage damage, in ArmourAbsorbed absorbed, PlayerId? sourcePlayer = null)
     {
         if (!world.HasFloaterSink || part < 0) return;
-        world.EmitFloater(Floater.Hit(world.Characters.IdOf(d), world.Characters.Previous[d].Position, dc.IsPlayer, sourceIsPlayer, dc.Medical!.Parts[part].Template.Name, damage, absorbed), sourcePlayer);
+        var template = dc.Medical!.Parts[part].Template;
+        world.EmitFloater(Floater.Hit(world.Characters.IdOf(d), world.Characters.Previous[d].Position, dc.IsPlayer, sourceIsPlayer,
+            template.Name, damage, absorbed, World.RecordLoc(template.StringId, template.Name)), sourcePlayer);
     }
 
     /// <summary>

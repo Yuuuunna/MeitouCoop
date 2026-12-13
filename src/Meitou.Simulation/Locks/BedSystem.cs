@@ -585,7 +585,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
     {
         if (world.Machines.Find(bed.Building) is not { Data.IsConsumer: true, HasPower: false } && !Unpowered(world, bed)) return true;
 
-        if (user.IsPlayer) world.PostCharacter(user, Loc.Tr("This bed needs power to operate."));
+        if (user.IsPlayer) world.PostCharacter(user, LocText.Tr("This bed needs power to operate."));
         return false;
     }
 
@@ -735,7 +735,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
         if (table.Cold(slot) is not { IsPlayer: true } || cost == 0) return true;
         if (cost < 0)
         {
-            world.Bark(table.IdOf(slot), Loc.Tr("This isn't mine"));
+            world.Bark(table.IdOf(slot), LocText.Tr("This isn't mine"));
             return false;
         }
         string key = world.Players.RequiresExplicitControl ? RentKey(table.Cold(slot)!.Faction, bed.Id) : bed.Id;
@@ -745,11 +745,11 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
         if (world.Players.RequiresExplicitControl && (world.Players.ControlOf(table.IdOf(slot)) is not { } grant || world.Players.Find(grant.Player)?.HasPermission(cold.Faction, FactionPermission.SpendFunds) != true)) return false;
         if (world.Factions.Find(cold.Faction) is not { } funds || !funds.TryDebit(cost))
         {
-            world.PostCharacter(cold, Loc.Tr("Can't afford c.{1} for bed rental.", cost));
+            world.PostCharacter(cold, LocText.Tr("Can't afford c.{1} for bed rental.", LocText.Int(cost)));
             return false;
         }
         _paid[key] = world.GameHours;
-        world.PostCharacter(cold, Loc.Tr("Paid c.{1} for bed rental.", cost));
+        world.PostCharacter(cold, LocText.Tr("Paid c.{1} for bed rental.", LocText.Int(cost)));
         return true;
     }
 

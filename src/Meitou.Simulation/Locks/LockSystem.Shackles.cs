@@ -306,13 +306,13 @@ public sealed partial class LockSystem
                     // The sound of the original's drop onto the armour slot (the interface's Item_Drop); only the player's order has one.
                     if (c.IsPlayer)
                     {
-                        string putterName = world.ShownName(c, ShownPlace.Notice), wearerName = world.ShownName(wearer, ShownPlace.Notice);
-                        world.PostCharacter(c, Loc.Tr("{1} put {2} on {3}", putterName, item.ShownName(), wearerName));
+                        world.PostCharacter(c, LocText.Tr("{1} put {2} on {3}", world.ShownNameLoc(c, ShownPlace.Notice),
+                            World.RecordLoc(item.Record, item.Name), world.ShownNameLoc(wearer, ShownPlace.Notice)));
                         world.EmitSound(SoundKind.ShacklesOn, s, next[s].Position, item.Record);
                     }
                 }
                 else if (c.IsPlayer)
-                    world.PostCharacter(c, Loc.Tr("{1} already wears something in that slot", world.ShownName(wearer, ShownPlace.Notice)));
+                    world.PostCharacter(c, LocText.Tr("{1} already wears something in that slot", world.ShownNameLoc(wearer, ShownPlace.Notice)));
                 break;
             case ShackleWork.Pick:
                 switch (PickShackles(world, s, c, job.Wearer, item))

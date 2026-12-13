@@ -148,8 +148,8 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
             if (world.SystemOf<Locks.LockSystem>() is not { } locks) return OrderCheck.Run;
 
             if (!locks.CanLeave(world, slot, new Vector2(order.Point.X, order.Point.Z)))
-                return OrderCheck.Blocked(Loc.Tr("I can't get out of here."));
-            return locks.CanEnter(world, slot, order.Point) ? OrderCheck.Run : OrderCheck.Blocked(Loc.Tr("I can't get there."));
+                return OrderCheck.Blocked(LocText.Tr("I can't get out of here."));
+            return locks.CanEnter(world, slot, order.Point) ? OrderCheck.Run : OrderCheck.Blocked(LocText.Tr("I can't get there."));
         }
         if (!table.TryResolveNext(order.Target, out int led) || led == slot) return OrderCheck.Gone;
 

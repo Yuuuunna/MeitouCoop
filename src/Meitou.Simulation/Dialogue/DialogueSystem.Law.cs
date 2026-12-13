@@ -30,14 +30,15 @@ public sealed partial class DialogueSystem
         state.Attributed = b.Context.Actor is not null; state.Control = b.Context.Control;
         state.Faction = b.Context.Faction; state.MembershipRevision = b.Context.MembershipRevision;
         var offers = Arrests.BailOffers(world, b.Npc, state.Faction);
-        var c = Context(world, new Conversation { Npc = b.Npc, Player = b.Player, Event = DialogueEvents.PlayerTalkToMe, Speaker = b.Npc, Text = Loc.Tr("Pay Bounty"), Revision = 1 }, state);
+        var title = LocText.Tr("Pay Bounty");
+        var c = Context(world, new Conversation { Npc = b.Npc, Player = b.Player, Event = DialogueEvents.PlayerTalkToMe, Speaker = b.Npc, Text = title.Render(), LocalizedText = title, Revision = 1 }, state);
         foreach (var (prisoner, name, price) in offers)
         {
             string cost = $" (c.{price.ToString("N0", CultureInfo.InvariantCulture)})";
             c.Choices.Add((null, name + cost, ShownText.Any ? world.ShownName(prisoner, ShownPlace.Dialogue) + cost : null));
         }
         c.Choices.Add((null, LeaveChoice, null));
-        if (offers.Count == 0) Post(world, c, Loc.Tr("Nobody here to bail out."));
+        if (offers.Count == 0) Post(world, c, LocText.Tr("Nobody here to bail out."));
         state.BailList = [.. offers.Select(o => o.Prisoner)];
         state.Open = c;
     }

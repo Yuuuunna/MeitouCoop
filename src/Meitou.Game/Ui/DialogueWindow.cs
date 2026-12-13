@@ -175,7 +175,10 @@ sealed class DialogueWindow(PlayerInterface player)
             BindConversation(b, screen, panel.NpcName, panel.PlayerName, panel.Text, ModChoices(), player.Session.Money, InputHeight(),
                 panel.IsTranscript);
         else if (player.Session.CurrentSnapshot.Conversation is { } talk)
-            BindConversation(b, screen, talk.SpeakerName, talk.PlayerName, talk.Text, Choices(talk), talk.FundsVisible ? talk.PlayerMoney : null);
+        {
+            string text = talk.LocalizedText is { } loc ? player.RenderLocalized(loc) : talk.Text;
+            BindConversation(b, screen, talk.SpeakerName, talk.PlayerName, text, Choices(talk), talk.FundsVisible ? talk.PlayerMoney : null);
+        }
     }
 
     /// <summary>
@@ -297,13 +300,25 @@ sealed class DialogueWindow(PlayerInterface player)
     /// </summary>
     IReadOnlyList<string> Choices(ConversationView talk)
     {
+        var baseChoices = LocalizedChoices(talk);
         var replies = ModReplies(talk);
-        if (replies.Count == 0) return talk.Choices;
+        if (replies.Count == 0) return baseChoices;
         int leave = talk.LeaveChoiceIndex;
-        if (leave < 0) return [.. talk.Choices, .. replies.Select(reply => reply.Text)];
+        if (leave < 0) return [.. baseChoices, .. replies.Select(reply => reply.Text)];
 
-        return [.. talk.Choices.Take(leave), .. replies.Where(reply => reply.BeforeLeave).Select(reply => reply.Text),
-            .. talk.Choices.Skip(leave), .. replies.Where(reply => !reply.BeforeLeave).Select(reply => reply.Text)];
+        return [.. baseChoices.Take(leave), .. replies.Where(reply => reply.BeforeLeave).Select(reply => reply.Text),
+            .. baseChoices.Skip(leave), .. replies.Where(reply => !reply.BeforeLeave).Select(reply => reply.Text)];
+    }
+
+    static IReadOnlyList<string> LocalizedChoices(ConversationView talk)
+    {
+        int leave = talk.LeaveChoiceIndex;
+        if (leave < 0 || leave >= talk.Choices.Count) return talk.Choices;
+        string translated = Loc.Tr(DialogueSystem.LeaveChoice);
+        if (talk.Choices[leave] == translated) return talk.Choices;
+        var list = talk.Choices.ToArray();
+        list[leave] = translated;
+        return list;
     }
 
     /// <summary>

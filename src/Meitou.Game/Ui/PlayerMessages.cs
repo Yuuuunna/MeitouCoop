@@ -50,7 +50,13 @@ sealed class PlayerMessages(PlayerInterface player)
         {
             if (message.Kind == PlayerMessageKind.Notice)
             {
-                if (_messageBaseline) player.Notice(message.Text);
+                if (message.Localized is { } loc)
+                {
+                    string text = player.RenderLocalized(loc);
+                    if (_messageBaseline) player.Notice(text, alreadyTranslated: true);
+                    else player.DialogueLog.LogMessage("", text.ReplaceLineEndings(" "), MessageTone.System);
+                }
+                else if (_messageBaseline) player.Notice(message.Text);
                 else player.DialogueLog.LogMessage("", Loc.Tr(message.Text).ReplaceLineEndings(" "), MessageTone.System);
             }
             else player.DialogueLog.LogMessage(message.Owner, message.Text, message.Player ? MessageTone.Player : MessageTone.Normal);

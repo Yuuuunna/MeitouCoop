@@ -38,14 +38,23 @@ public sealed partial class DialogueSystem
     /// payment and recruitment checks precede every mutation. Not built yet: arrests other than the bounty desk's hand-over, DA 5, 15, 17, 39 and
     /// 58 (docs/game/dialogue.md "Effects").
     /// </summary>
-    void RunEffects(World world, Conversation c, DialogueNode line, CharacterId me)
+    void RunEffects(World world, Conversation c, DialogueNode line, CharacterId me) =>
+        RunEffects(world, c, line, me, out _, out _);
+
+    /// <summary>
+    /// Runs <paramref name="line"/>'s effects and reports whether <see cref="PrepareEffects"/> passed and whether <see cref="RunAiChanges"/> ran.
+    /// </summary>
+    void RunEffects(World world, Conversation c, DialogueNode line, CharacterId me, out bool prepared, out bool aiApplied)
     {
+        prepared = false;
+        aiApplied = false;
         if (!PrepareEffects(world, c, line, me))
         {
             c.Ended = true;
             return;
         }
 
+        prepared = true;
         _extraActions.Run(world, line, me, c.Player);
         if (line.SetVariables.Count + line.AddToVariables.Count > 0)
             world.Variables.Apply(_data.Db, line.SetVariables, line.AddToVariables);
@@ -64,7 +73,74 @@ public sealed partial class DialogueSystem
         if (tc is not null) GiveItems(world, c, line, target, tc);
         if (line.TriggerCampaigns.Count > 0) _population?.TriggerFromDialogue(world, me, c.Player, line.TriggerCampaigns);
         if (!RunActions(world, c, line, me, mc, target, tc)) return;
-        RunAiChanges(world, c, line, mc, target);
+        aiApplied = RunAiChanges(world, c, line, mc, target);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="line"/>'s effects and notifies <see cref="IDialogueLineObserver"/>s with the settled outcome.
+    /// </summary>
+    void RunEffectsAndNotify(World world, Conversation c, DialogueNode line, CharacterId effectOwner, CharacterId speaker, string text, bool isBubble)
+    {
+        if (!world.DialogueChoiceObservers.LinesActive)
+        {
+            RunEffects(world, c, line, effectOwner);
+            return;
+        }
+
+        long moneyBefore = BalanceOf(world, Cold(world, c.Player));
+        bool wasPlayer = Cold(world, effectOwner)?.IsPlayer == true;
+        RunEffects(world, c, line, effectOwner, out bool prepared, out bool aiApplied);
+        if (!prepared && isBubble) return;
+
+        long moneyDelta = prepared ? moneyBefore - BalanceOf(world, Cold(world, c.Player)) : 0;
+        bool joined = prepared && !wasPlayer && Cold(world, effectOwner)?.IsPlayer == true;
+        var contract = aiApplied ? line.AiContract : null;
+        var partner = speaker == c.Player ? c.Npc : c.Player;
+        var notice = new DialogueLineEvent(world.Tick, speaker, partner, c.Npc, c.Event, line.StringId, text, isBubble, IsLarge(c.Event))
+        {
+            ContractPackage = contract?.Package,
+            ContractHours = contract?.Hours ?? 0,
+            MoneyDelta = moneyDelta,
+            JoinedPlayer = joined,
+            TurnedHostile = prepared && HasHostileEffect(line),
+        };
+        world.DialogueChoiceObservers.Said(world, notice);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="line"/> carries an immediate hostile, alarm, arrest or war effect.
+    /// </summary>
+    static bool HasHostileEffect(DialogueNode line)
+    {
+        foreach (var e in line.Effects)
+        {
+            if (IsHostileAction(e.Action)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether dialogue action <paramref name="action"/> initiates combat, arrest, alarm or war.
+    /// </summary>
+    static bool IsHostileAction(int action) => action switch
+    {
+        DialogueActions.AttackChaseForever or DialogueActions.AttackStayNearHome or DialogueActions.AttackIfNoCoexist => true,
+        DialogueActions.MassiveAlarm or DialogueActions.FlagTempEnemy or DialogueActions.DeclareWar => true,
+        DialogueActions.CrimeAlarm or DialogueActions.ArrestTarget => true,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Current cats balance of <paramref name="tc"/>'s player faction or NPC squad.
+    /// </summary>
+    static long BalanceOf(World world, CharacterCold? tc)
+    {
+        if (tc is null) return 0;
+        if (tc.IsPlayer || world.IsPlayerFaction(tc.Faction))
+            return world.Factions.Find(tc.Faction)?.Money ?? world.Player.Money;
+
+        return world.Squads.Find(tc.SquadId)?.Money ?? 0;
     }
 
     /// <summary>
@@ -90,8 +166,8 @@ public sealed partial class DialogueSystem
             if (f < 0 || amount == 0 || c.Faction < 0) continue;
             ChangeRelation(world, f, c.Faction, amount, new(RelationCauseType.Dialogue, speaker));
             Post(world, c, amount > 0
-                ? Loc.Tr("Relations with {1} improved by {2}", World.ShownName(_data.Factions[f]), amount)
-                : Loc.Tr("Relations with {1} decreased by {2}", World.ShownName(_data.Factions[f]), -amount));
+                ? LocText.Tr("Relations with {1} improved by {2}", World.ShownNameLoc(_data.Factions[f]), LocText.Int(amount))
+                : LocText.Tr("Relations with {1} decreased by {2}", World.ShownNameLoc(_data.Factions[f]), LocText.Int(-amount)));
         }
     }
 
@@ -157,12 +233,13 @@ public sealed partial class DialogueSystem
     /// Last, for a speaker squad outside the player's faction (<c>FUN_140273330</c>): change AI replaces its packages, then AI contract starts the
     /// contract aimed at the target.
     /// </summary>
-    static void RunAiChanges(World world, Conversation c, DialogueNode line, CharacterCold? mc, CharacterId target)
+    static bool RunAiChanges(World world, Conversation c, DialogueNode line, CharacterCold? mc, CharacterId target)
     {
-        if (mc is not { SquadId: >= 0 } || mc.Faction == c.Faction || mc.IsPlayer) return;
+        if (mc is not { SquadId: >= 0 } || mc.Faction == c.Faction || mc.IsPlayer) return false;
         if (line.ChangeAi is { } package) world.Defer(new ChangeAi(mc.SquadId, package) { Tick = world.Tick + 1 });
         if (line.AiContract is { } contract)
             world.Defer(new StartContract(mc.SquadId, contract.Package, contract.Hours, target.IsNone ? null : target) { Tick = world.Tick + 1 });
+        return line.ChangeAi is not null || line.AiContract is not null;
     }
 
     /// <summary>
@@ -284,7 +361,8 @@ public sealed partial class DialogueSystem
                 long before = Balance();
                 Pay(world, tc, -(long)effect.Value);
                 Post(world, c, effect.Value > 100000
-                    ? Loc.Tr("Paid c.{1}k", effect.Value / 1000) : Loc.Tr("Paid c.{1}", effect.Value.ToString("N0", CultureInfo.InvariantCulture)));
+                    ? LocText.Tr("Paid c.{1}k", LocText.Int(effect.Value / 1000))
+                    : LocText.Tr("Paid c.{1}", LocText.Plain(effect.Value.ToString("N0", CultureInfo.InvariantCulture))));
                 return effect.Value > 0 && before - Balance() == effect.Value;
             case DialogueActions.GiveMoney when tc is not null:
                 Pay(world, tc, effect.Value);
@@ -477,9 +555,8 @@ public sealed partial class DialogueSystem
         foreach (var (id, count) in line.GiveItems)
         {
             if (_data.Items.Create(id, count is >= 2 and <= 49 ? count : 1) is not { } item) continue;
-            string name = item.ShownName();
             if (tc.Inventory?.Add(item) != true && Position(world, target) is { } at) world.GroundItems.Drop(item, at, 0);
-            Post(world, c, $"{Loc.Tr("Received")} {name}");
+            Post(world, c, LocText.Raw("{1} {2}", LocText.Tr("Received"), World.RecordLoc(item.Record, item.Name)));
         }
     }
 

@@ -1071,7 +1071,7 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     void EndShop(World world, Squad squad)
     {
         int dropped = GiveBack(world, squad);
-        if (dropped > 0) world.PostFaction(squad.Faction, Loc.Tr("{1} item stack(s) of a closed shop were left on the ground.", dropped));
+        if (dropped > 0) world.PostFaction(squad.Faction, LocText.Tr("{1} item stack(s) of a closed shop were left on the ground.", LocText.Int(dropped)));
     }
 
     /// <summary>Settles every player's held stock and closes each view before the shop's goods change ownership.</summary>

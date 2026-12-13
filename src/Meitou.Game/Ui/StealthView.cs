@@ -422,7 +422,7 @@ sealed class StealthView(PlayerInterface player)
     {
         var b = new UiBindings();
         b.RelativePositions[root] = at;
-        b.Text["Text"] = bar.Text;
+        b.Text["Text"] = bar.Localized is { } loc ? player.RenderLocalized(loc) : bar.Text;
         var arranged = MyGuiPresentation.Arrange(layout, player.Width, player.Height, b, player.UiResources.Layers);
         var parts = new List<UiControl>(arranged.Count + 1);
         foreach (var u in arranged) parts.Add(u with { Name = u.Name.Length > 0 ? prefix + u.Name : u.Name, Pickable = false });

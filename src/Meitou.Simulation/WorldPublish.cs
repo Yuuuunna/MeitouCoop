@@ -549,11 +549,12 @@ public sealed partial class World
         if (_barks.Count == 0) return speech;
 
         var all = speech.Where(s => !_barks.TryGetValue(s.Speaker, out var bark) || !bark.Direct).ToList();
-        foreach (var (who, (text, _, style, direct)) in _barks)
+        foreach (var (who, (text, localized, _, style, direct)) in _barks)
         {
             if (!direct && speech.Any(s => s.Speaker == who)) continue;
             string shown = style == SpeechStyle.Whisper ? "(" + text + ")" : text;
-            all.Add(new Dialogue.SpeechBubble(who, shown, style == SpeechStyle.Shout));
+            var shownLoc = localized is null ? null : style == SpeechStyle.Whisper ? LocText.Raw("({1})", localized) : localized;
+            all.Add(new Dialogue.SpeechBubble(who, shown, style == SpeechStyle.Shout) { Localized = shownLoc });
         }
 
         return all;
@@ -1244,8 +1245,8 @@ public sealed partial class World
         if (l is not { EffectivelyLocked: true }) return null;
 
         float chance = Locks.Lockpicking.RollChance(c, l.Level);
-        string text = Loc.Tr("Lockpicking (Chance {1}%)", MathF.Round(chance * 100));
-        return new TaskBar(text, l.NextRoll > 0 ? Math.Clamp(l.PickTime / l.NextRoll, 0, 1) : 0);
+        var loc = LocText.Tr("Lockpicking (Chance {1}%)", LocText.Int((long)MathF.Round(chance * 100)));
+        return new TaskBar(loc.Render(), l.NextRoll > 0 ? Math.Clamp(l.PickTime / l.NextRoll, 0, 1) : 0, loc);
     }
 
     /// <summary>
@@ -1263,32 +1264,42 @@ public sealed partial class World
                 : null;
         if (l is not { EffectivelyLocked: true }) return null;
 
-        return new TaskBar(Loc.Tr("Cutting: {1,num}", (int)(l.Hardness * 10)), 0);
+        var loc = LocText.Tr("Cutting: {1,num}", LocText.Int((int)(l.Hardness * 10)));
+        return new TaskBar(loc.Render(), 0, loc);
     }
 
     /// <summary>
     /// The bar of Task_LockDoor and Task_UnlockDoor (<c>ProgressBarTask</c>, captions "Locking" and "Unlocking", <b>Verified</b>
     /// <c>FUN_140351fd0</c>, <c>FUN_140352140</c>), while the character works the lock (<see cref="CharacterCold.LockWork"/>).
     /// </summary>
-    TaskBar? LockBar(CharacterCold c) => c.LockWork.Tick >= 0 && c.LockWork.Tick >= Tick - 1   // -1 is never (also tick - 1 at tick 0)
-        ? new TaskBar(c.LockWork.Locking ? Loc.Tr("Locking") : Loc.Tr("Unlocking"), c.LockWork.Fill)
-        : null;
+    TaskBar? LockBar(CharacterCold c)
+    {
+        if (c.LockWork.Tick < 0 || c.LockWork.Tick < Tick - 1) return null;   // -1 is never (also tick - 1 at tick 0)
+        var loc = LocText.Tr(c.LockWork.Locking ? "Locking" : "Unlocking");
+        return new TaskBar(loc.Render(), c.LockWork.Fill, loc);
+    }
 
     /// <summary>
     /// The bar of Task_AddMaterialsToBuilding (docs/game/buildings-production.md "Material delivery"): "Adding materials", filled from 0 to 1 over
     /// 5 seconds (<see cref="CharacterCold.BuildBar"/>) once delivery starts at the site (not while walking to it).
     /// </summary>
-    static TaskBar? DeliverBar(CharacterCold c, byte task) => (CharacterTask)task == CharacterTask.DeliverMaterials && c.BuildBar > 0
-        ? new TaskBar(Loc.Tr("Adding materials"), Math.Clamp(c.BuildBar, 0, 1))
-        : null;
+    static TaskBar? DeliverBar(CharacterCold c, byte task)
+    {
+        if ((CharacterTask)task != CharacterTask.DeliverMaterials || c.BuildBar <= 0) return null;
+        var loc = LocText.Tr("Adding materials");
+        return new TaskBar(loc.Render(), Math.Clamp(c.BuildBar, 0, 1), loc);
+    }
 
     /// <summary>
     /// The bar of Task_Prospecting (docs/game/ai-tasks.md "Prospecting"): "Prospecting", filled from 0 to 1 over
     /// <see cref="Production.ProductionSystem.ProspectSeconds"/> (<see cref="CharacterCold.Prospecting"/>).
     /// </summary>
-    static TaskBar? ProspectBar(CharacterCold c, byte task) => (CharacterTask)task == CharacterTask.Prospect && c.Prospecting is { } p
-        ? new TaskBar(Loc.Tr("Prospecting"), Math.Clamp(p / Production.ProductionSystem.ProspectSeconds, 0, 1))
-        : null;
+    static TaskBar? ProspectBar(CharacterCold c, byte task)
+    {
+        if ((CharacterTask)task != CharacterTask.Prospect || c.Prospecting is not { } p) return null;
+        var loc = LocText.Tr("Prospecting");
+        return new TaskBar(loc.Render(), Math.Clamp(p / Production.ProductionSystem.ProspectSeconds, 0, 1), loc);
+    }
 
     /// <summary>
     /// The bar of Task_UseTrainingDummy (docs/game/ai-tasks.md "Finders of the jobs"): "Training", filled with the trained stat's fraction, while the
@@ -1300,7 +1311,8 @@ public sealed partial class World
             return null;
 
         float stat = stats[(StatsEnumerated)m.Data.Stat];
-        return new TaskBar(Loc.Tr("Training"), stat - MathF.Floor(stat));
+        var loc = LocText.Tr("Training");
+        return new TaskBar(loc.Render(), stat - MathF.Floor(stat), loc);
     }
 
     /// <summary>

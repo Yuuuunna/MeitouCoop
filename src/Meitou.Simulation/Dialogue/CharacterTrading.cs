@@ -37,7 +37,10 @@ public enum CharacterTradeKind : byte
 /// One row of the window (<c>Kenshi_CharacterSelectionBox</c>): the character, its name, its price and the label/value lines of its two stats panels.
 /// </summary>
 public sealed record CharacterTradeRow(CharacterId Character, string Name, long Price, IReadOnlyList<(string Label, string Value)> Panel1,
-    IReadOnlyList<(string Label, string Value)> Panel2);
+    IReadOnlyList<(string Label, string Value)> Panel2)
+{
+    public LocText? AgeText { get; init; }
+}
 
 /// <summary>
 /// The open character trading window as the UI shows it (published with the snapshot): its title and confirm caption, the buyer's money (the slaver's
@@ -49,6 +52,8 @@ public sealed record CharacterTradeView(long Id, CharacterTradeKind Kind, Charac
 {
     public bool FundsVisible { get; init; } = true;
     public bool CanConfirm { get; init; } = true;
+    public LocText? LocalizedTitle { get; init; }
+    public LocText? LocalizedConfirm { get; init; }
 }
 
 /// <summary>
@@ -179,7 +184,9 @@ sealed class CharacterTrading(DialogueSystem system, PopulationData data)
             foreach (var (id, ac) in AnimalsForSale(world, s, sc))
             {
                 string name = world.ShownName(ac, ShownPlace.Window);
-                rows.Add(new(id, name, AnimalPrice(ac, t.Price), AnimalPanel(ac), [(name, ""), (Loc.Tr("Age:"), AgeLine(ac))]));
+                var ageText = AgeLineLoc(ac);
+                rows.Add(new(id, name, AnimalPrice(ac, t.Price), AnimalPanel(ac), [(name, ""), (Loc.Tr("Age:"), ageText.Render())])
+                { AgeText = ageText });
             }
         }
         else
@@ -270,10 +277,10 @@ sealed class CharacterTrading(DialogueSystem system, PopulationData data)
     /// <summary>
     /// The Age row: the age word (<see cref="AnimalData.AgeWord"/>) and the age x 100, as "Adult (85)".
     /// </summary>
-    static string AgeLine(CharacterCold c)
+    static LocText AgeLineLoc(CharacterCold c)
     {
         float age = c.Stats?.Scale ?? 1;
-        return $"{Loc.Tr(AnimalData.AgeWord(age))} ({((int)(age * 100)).ToString(CultureInfo.InvariantCulture)})";
+        return LocText.Raw("{1} ({2})", LocText.Tr(AnimalData.AgeWord(age)), LocText.Int((int)(age * 100)));
     }
 
     /// <summary>
@@ -331,8 +338,10 @@ sealed class CharacterTrading(DialogueSystem system, PopulationData data)
         bool visible = !buying || system.CanReadFunds(world, t.Context);
         bool allowed = system.Authorized(world, t.Context) && (buying ? system.CanSpend(world, t.Context) : system.CanManage(world, t.Context));
         if (t.Kind == CharacterTradeKind.AnimalBuying) allowed &= system.CanManage(world, t.Context);
-        state.TradeView = new(t.Id, t.Kind, t.Slaver, t.Player, Loc.Tr(title), Loc.Tr(buying ? "Buy" : "Sell"), visible ? BuyerMoney(world, t) : 0, t.Rows)
-        { FundsVisible = visible, CanConfirm = allowed };
+        var titleLoc = LocText.Tr(title);
+        var confirmLoc = LocText.Tr(buying ? "Buy" : "Sell");
+        state.TradeView = new(t.Id, t.Kind, t.Slaver, t.Player, titleLoc.Render(), confirmLoc.Render(), visible ? BuyerMoney(world, t) : 0, t.Rows)
+        { FundsVisible = visible, CanConfirm = allowed, LocalizedTitle = titleLoc, LocalizedConfirm = confirmLoc };
     }
 
     /// <summary>
@@ -431,8 +440,8 @@ sealed class CharacterTrading(DialogueSystem system, PopulationData data)
         if (chosen.Count > free || chosen.Count > system.RecruitSpace(world, t.Context, target))
         {
             state.Trade = t;   // the original returns before closing
-            system.Post(world, t.Context, free <= 0 ? Loc.Tr("You cannot hire any more characters")
-                : free == 1 ? Loc.Tr("You can only hire {1} more character", free) : Loc.Tr("You can only hire {1} more characters", free));
+            system.Post(world, t.Context, free <= 0 ? LocText.Tr("You cannot hire any more characters")
+                : free == 1 ? LocText.Tr("You can only hire {1} more character", LocText.Int(free)) : LocText.Tr("You can only hire {1} more characters", LocText.Int(free)));
             return;
         }
         if (!table.TryResolveNext(t.Player, out int p) || table.Cold(p) is not { IsPlayer: true } buyer) return;

@@ -396,13 +396,14 @@ public sealed partial class CarrySystem
         var attackerId = table.IdOf(i);
 
         // The floater over the attacker, shown to anyone (Verified): "*Thunk*" or "Failed!" + " (No XP)".
-        string floaterText =
-            success ? Loc.Tr("*Thunk*") : Loc.Tr("Failed!") + (noXp ? Loc.Tr(" (No XP)") : "");
-        if (world.HasFloaterSink) world.EmitFloater(Floater.Strike(attackerId, table.Next[i].Position, floaterText, success));
-        if (world.Players.RequiresExplicitControl)
+        var floaterLoc = success
+            ? LocText.Tr("*Thunk*")
+            : noXp ? LocText.Raw("{1}{2}", LocText.Tr("Failed!"), LocText.Tr(" (No XP)")) : LocText.Tr("Failed!");
+        if (world.HasFloaterSink) world.EmitFloater(Floater.Strike(attackerId, table.Next[i].Position, floaterLoc, success));
+        if (world.Players.RequiresExplicitControl && cold.IsPlayer)
         {
-            if (cold.IsPlayer)
-                world.PostCharacter(cold, $"{cold.Name}: {floaterText} ({Math.Clamp(chance, 0, 100):0}%)");
+            long pct = (long)MathF.Round(Math.Clamp(chance, 0, 100), MidpointRounding.AwayFromZero);
+            world.PostCharacter(cold, LocText.Raw("{1}: {2} ({3}%)", world.ShownNameLoc(cold, ShownPlace.Notice), floaterLoc, LocText.Int(pct)));
         }
         _knockouts.Add(new StealthKoEntry(world.Tick, attackerId, targetId, chance, success, noXp), bounded: world.Players.RequiresExplicitControl);
     }

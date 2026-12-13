@@ -658,13 +658,13 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         }
         if (order.Row == TaskType.OperateMachinery && FarmNeedsNoWork(m)) return OrderCheck.Blocked();
         if (order.Row == TaskType.OperateMachinery && EmptyUnfilled(world, site, m, cold))
-            return OrderCheck.Blocked(StateFailureLines.Of(StateType.MachineHasEmptyInputs));
+            return OrderCheck.Blocked(LocText.Tr(StateFailureLines.Of(StateType.MachineHasEmptyInputs)!));
         if (cold.OperateSite == id) return OrderCheck.Run;
         if (order.Row == TaskType.UseTurret ? !AbleToMan(cold) : !Able(cold)) return OrderCheck.Blocked();
         if ((IsSeat(m) && SeatOccupied(world, site)) || OperatorsOf(world, id) >= m.Data.MaxOperators)
             return OrderCheck.Blocked($"{world.ShownName("place", site.Record, site.Name)} is already in use.", posted: true);
 
-        return Unpowered(world, order, site, m) ? OrderCheck.Blocked(Loc.Tr("It needs electricity.")) : OrderCheck.Run;
+        return Unpowered(world, order, site, m) ? OrderCheck.Blocked(LocText.Tr("It needs electricity.")) : OrderCheck.Run;
     }
 
     /// <summary>
@@ -2098,8 +2098,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     static void HarvestFailed(World world, int worker)
     {
+        if (!world.HasFloaterSink) return;
         var at = world.Characters.Next[worker].Position;
-        world.Floaters?.Enqueue(Floater.HarvestFailed(world.Characters.IdOf(worker), at, Loc.Tr("Failed")));
+        world.EmitFloater(Floater.HarvestFailed(world.Characters.IdOf(worker), at, LocText.Tr("Failed")));
     }
 
     /// <summary>
@@ -2320,7 +2321,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         if (item.Seconds > data.Hours(_constants, Settings.ResearchOption, times) * (MachineData.DaySeconds / 24))
         {
             research.Complete(_db, item.Id);
-            world.PostFaction(Site(world, m.Site)?.Owner ?? -1, Loc.Tr("Research complete: {1}", ShownResearchName(data, times)));
+            world.PostFaction(Site(world, m.Site)?.Owner ?? -1, LocText.Tr("Research complete: {1}", ShownResearchNameLoc(data, times)));
         }
 
         return true;
@@ -2351,6 +2352,13 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// The name of research <paramref name="r"/>'s repetition <paramref name="times"/> as the mods' text sources show it (<see cref="ResearchData.NameAt"/>).
     /// </summary>
     static string ShownResearchName(ResearchData r, int times) => ResearchData.NameAt(ShownText.Record(r.Id, r.Name), times);
+
+    static LocText ShownResearchNameLoc(ResearchData r, int times)
+    {
+        var record = World.RecordLoc(r.Id, r.Name);
+        string suffix = ResearchData.NameAt("", times);
+        return suffix.Length > 0 ? LocText.Raw("{1}{2}", record, LocText.Plain(suffix)) : record;
+    }
 
     /// <summary>
     /// A queued research as the host shows it: its id, name (as the mods' text sources show it), the share done and its hours at the current

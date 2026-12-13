@@ -52,6 +52,7 @@ internal sealed class PresentationEventJournal(TimeProvider? clock = null)
     internal void Add(Floater value, PlayerId? targetOwner, PlayerId? sourceOwner)
     {
         if (value.Part.Length > 4096) value = value with { Part = value.Part[..4096] };
+        if (value.Localized is { } loc && !LocText.IsValid(loc)) value = value with { Localized = null };
         lock (_gate)
         {
             Trim();

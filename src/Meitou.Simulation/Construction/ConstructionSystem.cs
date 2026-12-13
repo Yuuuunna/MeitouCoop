@@ -1641,10 +1641,10 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
 
         if (!world.IsPlayerFaction(site.Owner)) return;
 
-        string name = world.ShownName("place", site.Record, site.Name);
-        string message = TownLookup.PlayerTownOf(world, site) is { } town && town.Owner == site.Owner
-            ? Loc.Tr("Building '{1}' construction complete at '{2}'.", name, world.ShownName(town))
-            : Loc.Tr("Building '{1}' construction complete.", name);
+        var name = World.RecordLoc(site.Record, site.Name);
+        var message = TownLookup.PlayerTownOf(world, site) is { } town && town.Owner == site.Owner
+            ? LocText.Tr("Building '{1}' construction complete at '{2}'.", name, LocText.Plain(world.ShownName(town)))
+            : LocText.Tr("Building '{1}' construction complete.", name);
         world.PostFaction(site.Owner, message);
     }
 
@@ -1849,20 +1849,19 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     /// <see cref="World.MissingMaterialsFix"/> (Meitou fix) the materials the site still owes, by their shown names in the site's order ("I don't have
     /// any Iron Plates."), since the game's line reads as a lie from a builder carrying Building Materials for a site that wants Iron Plates.
     /// </summary>
-    string MissingLine(World world, BuildSite site)
+    LocText MissingLine(World world, BuildSite site)
     {
-        if (!world.MissingMaterialsFix) return Loc.Tr("I don't have any building materials.");
+        if (!world.MissingMaterialsFix) return LocText.Tr("I don't have any building materials.");
 
-        var names = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var items = new List<LocText>();
         foreach (var m in site.Materials)
         {
-            if (m.Required <= m.Delivered) continue;
-
-            string name = ShownText.Record(m.Item, _db.Find(m.Item)?.Name ?? m.Item);
-            if (!names.Contains(name)) names.Add(name);
+            if (m.Required <= m.Delivered || !seen.Add(m.Item)) continue;
+            items.Add(LocText.Record(m.Item, _db.Find(m.Item)?.Name ?? m.Item));
         }
 
-        return Loc.Tr("I don't have any {1}.", string.Join(", ", names));
+        return LocText.Tr("I don't have any {1}.", LocText.Join(", ", items));
     }
 
     /// <summary>

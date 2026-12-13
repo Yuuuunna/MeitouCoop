@@ -1,4 +1,5 @@
 using System.Numerics;
+using Meitou.Localisation;
 using Meitou.Simulation;
 
 namespace Meitou.Networking;
@@ -83,6 +84,7 @@ internal static class PresentationEventValidation
         if (!Finite(value.Position)) return "non-finite-position";
         if (value.Part is null) return "missing-part";
         if (value.Part.Length > 4096) return $"part-length length={value.Part.Length} maximum=4096";
+        if (value.Localized is { } loc && !LocText.IsValid(loc)) return "invalid-localized";
         if (value.Target.IsNone && value.Kind is not (FloaterKind.Label or FloaterKind.Building))
             return $"missing-target kind={value.Kind}";
 

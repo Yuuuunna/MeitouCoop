@@ -78,4 +78,27 @@ public sealed partial class World
         if (name == f.Name) return ShownText.Record(f.Id, name);
         return Factions.Find(faction) is { } state && name == state.Name ? ShownText.Name("faction", f.Id, f.Name, name) : name;
     }
+
+    internal static LocText RecordLoc(string record, string fallback, string? field = null) =>
+        string.IsNullOrEmpty(record) ? LocText.Plain(fallback) : LocText.Record(record, fallback, field);
+
+    internal LocText ShownNameLoc(CharacterCold c, ShownPlace place)
+    {
+        if (c.RecordId.Length > 0 && ShownData?.Find(c.RecordId) is { } rec && c.Name == rec.Name)
+            return LocText.Record(c.RecordId, c.Name);
+        return LocText.Plain(ShownName(c, place));
+    }
+
+    internal static LocText ShownNameLoc(FactionData faction) => LocText.Record(faction.Id, faction.Name);
+
+    internal LocText ShownFactionLoc(int faction, string name)
+    {
+        if (Factions.Find(faction)?.Name is { Length: > 0 } live) name = live;
+        if (EventLog.Relations(this) is { } relations && relations.Contains(faction))
+        {
+            var f = relations.Factions[faction];
+            if (name == f.Name) return LocText.Record(f.Id, f.Name);
+        }
+        return LocText.Plain(ShownFaction(faction, name));
+    }
 }

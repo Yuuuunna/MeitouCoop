@@ -20,6 +20,10 @@ public sealed record SpeechBubble(CharacterId Speaker, string Text, bool Large, 
     /// The other participant when this is a transient, uncommitted speech preview.
     /// </summary>
     public CharacterId? PreviewFor { get; init; }
+    /// <summary>
+    /// Optional structured localisable text resolved on the client; null for plain dialogue/mod text.
+    /// </summary>
+    public LocText? Localized { get; init; }
 }
 
 /// <summary>
@@ -653,7 +657,7 @@ public sealed partial class DialogueSystem
         LogBubble(world, c, line, speaker, text);
 
         // locks, unlocks, interrupt and the rest land on the state of whoever says a chained line
-        RunEffects(world, c, line, chained ? speaker : c.Npc);
+        RunEffectsAndNotify(world, c, line, chained ? speaker : c.Npc, speaker, shown + cost, isBubble: true);
         foreach (var e in line.Effects) if (e.Action == DialogueActions.BubbleWait) seconds = MathF.Max(seconds, e.Value);
         return seconds;
     }

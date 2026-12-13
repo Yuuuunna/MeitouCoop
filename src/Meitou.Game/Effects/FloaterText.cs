@@ -39,11 +39,12 @@ static class FloaterText
     /// above 1), and blunt with stun when the blunt is 1 or more, each with its own bracket ("Left Arm: 8 (-3) + 4"). Null when there is nothing to
     /// show.
     /// </summary>
-    public static string? Format(in Floater f, FloaterMode mode)
+    public static string? Format(in Floater f, FloaterMode mode, Func<LocText, string>? render = null)
     {
-        // A shopper's price in the game's money format; the eating text, machine labels, knock-out and pick results, door damage: the text as it is.
+        // A shopper's price in the game's money format; the eating text, machine labels, knock-out and pick results, door damage: resolved on client.
         if (f.Kind == FloaterKind.Price) return Loc.Tr("c.{1,num}", long.Parse(f.Part, CultureInfo.InvariantCulture));
-        if (f.Kind is not FloaterKind.Damage) return f.Part.Length > 0 ? f.Part : null;
+        string part = f.Localized is { } loc ? (render is not null ? render(loc) : loc.Render()) : f.Part;
+        if (f.Kind is not FloaterKind.Damage) return part.Length > 0 ? part : null;
         if (mode == FloaterMode.Off) return null;
         var d = f.Damage;
         var a = f.Absorbed;
@@ -53,7 +54,7 @@ static class FloaterText
             int stopped = (int)(a.Cut + a.Blunt + a.Pierce);
             return stopped > 0 ? $"{total} (-{stopped})" : total;
         }
-        var text = new System.Text.StringBuilder(f.Part).Append(": ");
+        var text = new System.Text.StringBuilder(part).Append(": ");
         bool withPierce = d.Pierce > 1;
         text.Append(Whole(withPierce ? d.Pierce + d.Cut : d.Cut));
         float firstStopped = withPierce ? a.Pierce + a.Cut : a.Cut;

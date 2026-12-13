@@ -38,7 +38,7 @@ sealed class IllegalGoods(PopulationData data)
     {
         if (dryRun || (_smugglingPosted.TryGetValue((carrierId, record), out double last) && world.GameHours - last < 1)) return;
         _smugglingPosted[(carrierId, record)] = world.GameHours;
-        string item = data.Db.Find(record) is { } r ? r.ShownName() : record;
-        world.Post(actor ?? PlayerId.Local, Loc.Tr("{1} has been discovered smuggling {2}", world.ShownName(carrier, ShownPlace.Notice), item));
+        var item = data.Db.Find(record) is { } r ? World.RecordLoc(record, r.Name) : LocText.Plain(record);
+        world.Post(actor ?? PlayerId.Local, LocText.Tr("{1} has been discovered smuggling {2}", world.ShownNameLoc(carrier, ShownPlace.Notice), item));
     }
 }

@@ -404,7 +404,7 @@ public sealed partial class FixtureRegistry
         if (SalePrice(order.Building, funds.Index) is not { } price || price != order.Price) return;
         if (!funds.TryDebit(price))
         {
-            world.Post(order.Issuer ?? PlayerId.Local, Meitou.Localisation.Loc.Tr("You can't afford that."));
+            world.Post(order.Issuer ?? PlayerId.Local, LocText.Tr("You can't afford that."));
             return;
         }
 

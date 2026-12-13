@@ -677,7 +677,8 @@ internal sealed class MeitouStatsWindow
             var readout = info.Readouts.FirstOrDefault(rd => Loc.Tr(rd.Label) == affectedLabel);
             var ink = readout.Main ? canvas.Tokens.PaperLight : canvas.Tokens.Main;
             string cleanLabel = affectedLabel.TrimEnd(':');
-            canvas.KeyValueRow(new UiRect(x, rowY, w, rowH), cleanLabel, readout.Value ?? "", ink, 11.5f);
+            string value = readout.LocalizedValue is { } loc ? player.RenderLocalized(loc) : (readout.Value ?? "");
+            canvas.KeyValueRow(new UiRect(x, rowY, w, rowH), cleanLabel, value, ink, 11.5f);
             rowY += rowH;
         }
 

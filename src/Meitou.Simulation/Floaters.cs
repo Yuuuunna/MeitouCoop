@@ -74,13 +74,17 @@ public readonly record struct Floater(FloaterKind Kind, CharacterId Target, Vect
     /// The active squad's memory holds TEMP ALLY on the target (see <see cref="TargetTempEnemy"/>).
     /// </summary>
     public bool TargetTempAlly { get; init; }
+    /// <summary>
+    /// Optional structured localisable text resolved on the client; null for plain text.
+    /// </summary>
+    public LocText? Localized { get; init; }
 
     /// <summary>
     /// A blow's damage floater over the target.
     /// </summary>
     public static Floater Hit(CharacterId target, Vector3 position, bool targetIsPlayer, bool sourceIsPlayer, string part, in HitDamage damage,
-            in ArmourAbsorbed absorbed) =>
-        new(FloaterKind.Damage, target, position, targetIsPlayer, sourceIsPlayer, part, damage, absorbed);
+            in ArmourAbsorbed absorbed, LocText? localized = null) =>
+        new(FloaterKind.Damage, target, position, targetIsPlayer, sourceIsPlayer, part, damage, absorbed) { Localized = localized };
 
     /// <summary>
     /// A line of text over a character (<see cref="FloaterKind.Text"/>).
@@ -88,11 +92,17 @@ public readonly record struct Floater(FloaterKind Kind, CharacterId Target, Vect
     public static Floater Text(CharacterId target, Vector3 position, string text) =>
         new(FloaterKind.Text, target, position, false, false, text, default, default);
 
+    public static Floater Text(CharacterId target, Vector3 position, LocText text) =>
+        new(FloaterKind.Text, target, position, false, false, text.Render(), default, default) { Localized = text };
+
     /// <summary>
     /// A stealth knock-out's result over the attacker (<see cref="FloaterKind.StealthHit"/>, <see cref="FloaterKind.StealthMiss"/>).
     /// </summary>
     public static Floater Strike(CharacterId attacker, Vector3 position, string text, bool hit) =>
         new(hit ? FloaterKind.StealthHit : FloaterKind.StealthMiss, attacker, position, false, false, text, default, default);
+
+    public static Floater Strike(CharacterId attacker, Vector3 position, LocText text, bool hit) =>
+        new(hit ? FloaterKind.StealthHit : FloaterKind.StealthMiss, attacker, position, false, false, text.Render(), default, default) { Localized = text };
 
     /// <summary>
     /// A lock pick roll's result over the picker (<see cref="FloaterKind.PickSuccess"/>, <see cref="FloaterKind.PickFailed"/>).
@@ -100,11 +110,17 @@ public readonly record struct Floater(FloaterKind Kind, CharacterId Target, Vect
     public static Floater Pick(CharacterId picker, Vector3 position, string text, bool success) =>
         new(success ? FloaterKind.PickSuccess : FloaterKind.PickFailed, picker, position, false, false, text, default, default);
 
+    public static Floater Pick(CharacterId picker, Vector3 position, LocText text, bool success) =>
+        new(success ? FloaterKind.PickSuccess : FloaterKind.PickFailed, picker, position, false, false, text.Render(), default, default) { Localized = text };
+
     /// <summary>
     /// A harvest that gave nothing, over the operator (<see cref="FloaterKind.HarvestFailed"/>).
     /// </summary>
     public static Floater HarvestFailed(CharacterId farmer, Vector3 position, string text) =>
         new(FloaterKind.HarvestFailed, farmer, position, false, false, text, default, default);
+
+    public static Floater HarvestFailed(CharacterId farmer, Vector3 position, LocText text) =>
+        new(FloaterKind.HarvestFailed, farmer, position, false, false, text.Render(), default, default) { Localized = text };
 
     /// <summary>
     /// A building's damage number at the point hit (<see cref="FloaterKind.Building"/>).

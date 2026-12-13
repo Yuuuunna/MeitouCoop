@@ -51,7 +51,7 @@ public enum OrderVerdict : byte
 /// An order's check: the verdict and, when blocked, the failure text (null: none), barked over the character or, <see cref="Posted"/>, posted as a
 /// message.
 /// </summary>
-public readonly record struct OrderCheck(OrderVerdict Verdict, string? Why = null, bool Posted = false)
+public readonly record struct OrderCheck(OrderVerdict Verdict, string? Why = null, bool Posted = false, LocText? LocalizedWhy = null)
 {
     /// <summary>
     /// The order can start now.
@@ -66,6 +66,8 @@ public readonly record struct OrderCheck(OrderVerdict Verdict, string? Why = nul
     /// of a bark.
     /// </summary>
     public static OrderCheck Blocked(string? why = null, bool posted = false) => new(OrderVerdict.Blocked, why, posted);
+
+    public static OrderCheck Blocked(LocText why, bool posted = false) => new(OrderVerdict.Blocked, why.Render(), posted, why);
     /// <summary>
     /// Whether the verdict is <see cref="OrderVerdict.Run"/>.
     /// </summary>
@@ -723,7 +725,14 @@ public static class PlayerOrders
     {
         var cold = world.Characters.Cold(slot)!;
         bool says = world.Player.Includes(cold) && !Factions.SquadRegistry.IsAnimal(cold);
-        if (check.Why is not { } why || !says) return;
+        if (!says) return;
+        if (check.LocalizedWhy is { } loc)
+        {
+            if (check.Posted) world.PostCharacter(slot, loc);
+            else world.Bark(world.Characters.IdOf(slot), loc);
+            return;
+        }
+        if (check.Why is not { } why) return;
 
         if (check.Posted) world.PostCharacter(slot, why);
         else
@@ -987,11 +996,13 @@ public static class PlayerOrders
         if (!TaskStart.Eligible(world, cold, order.Row)) return OrderCheck.Blocked();
         var own = order.Owner.CanRun(world, slot, order);
         if (own.Verdict == OrderVerdict.Gone && ListTests.BlockedOnGone(world, slot, order, out string? gone))
-            return OrderCheck.Blocked(gone is null ? null : Loc.Tr(gone));
+            return gone is null ? OrderCheck.Blocked() : OrderCheck.Blocked(LocText.Tr(gone));
         if (!own.CanRun) return own;
         if (Threatened(world, slot, order.Row)) return OrderCheck.Blocked();
 
-        return ListTests.OrderBlocked(world, slot, order, out string? line) ? OrderCheck.Blocked(line is null ? null : Loc.Tr(line)) : own;
+        return ListTests.OrderBlocked(world, slot, order, out string? line)
+            ? (line is null ? OrderCheck.Blocked() : OrderCheck.Blocked(LocText.Tr(line)))
+            : own;
     }
 
     internal static void ValidateAuthority(World world)

@@ -105,14 +105,18 @@ public static class CrimeTable
     /// The game's name of a crime (its name table; code 9 is a second "Terrorism") in the player's language: the original looks each name up in its
     /// message catalogue (<c>sensoryData.cpp</c> 145-177). For display only; the ledger keeps the code, never this text.
     /// </summary>
-    public static string Name(CrimeCode code) => Loc.Tr(code switch
+    public static string Key(CrimeCode code) => code switch
     {
         CrimeCode.Terrorism2 => "Terrorism",
         CrimeCode.EscapingPrison => "Escaping Prison",
         CrimeCode.CropTheft => "Crop Theft",
         CrimeCode.UniformTheft => "Uniform Theft",
         _ => code.ToString(),
-    });
+    };
+
+    public static LocText NameLoc(CrimeCode code) => LocText.Tr(Key(code));
+
+    public static string Name(CrimeCode code) => Loc.Tr(Key(code));
 
     /// <summary>
     /// A bounty of this amount or more never expires ("Notorious").

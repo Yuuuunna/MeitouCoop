@@ -487,8 +487,8 @@ sealed class TradeWindows(PlayerInterface player)
 
         var (count, total) = TickedRows(trade);
         bool affordable = trade.CanConfirm && total <= trade.BuyerMoney;
-        b.Text["CaptionTextBox"] = trade.Title;
-        b.Text["ConfirmButton"] = trade.ConfirmCaption;
+        b.Text["CaptionTextBox"] = trade.LocalizedTitle is { } title ? player.RenderLocalized(title) : Loc.Tr(trade.Title);
+        b.Text["ConfirmButton"] = trade.LocalizedConfirm is { } confirm ? player.RenderLocalized(confirm) : Loc.Tr(trade.ConfirmCaption);
         b.Text["CancelButton"] = Loc.Tr("Cancel");
         b.Text["lbTotalMoney"] = Loc.Tr("Total:");
         b.Text["MoneyAmountTextBox"] = "c." + Money(total);
@@ -572,7 +572,15 @@ sealed class TradeWindows(PlayerInterface player)
                 if (lines.Count == 0 || controls.FirstOrDefault(c => c.Name == prefix + panel) is not { } host)
                     continue;
 
-                player.AddLines(controls, prefix + panel, [.. lines.Select(l => new PlayerInterface.HudLine(l.Label, l.Value))],
+                var hudLines = new PlayerInterface.HudLine[lines.Count];
+                for (int k = 0; k < lines.Count; k++)
+                {
+                    string value = panel == "DataPanel2" && k == 1 && row.AgeText is { } ageText
+                        ? player.RenderLocalized(ageText)
+                        : lines[k].Value;
+                    hudLines[k] = new PlayerInterface.HudLine(lines[k].Label, value);
+                }
+                player.AddLines(controls, prefix + panel, hudLines,
                     host.Bounds.Height / 5, PlayerInterface.StandardTextPixels * player.UiScale);
             }
         }

@@ -195,7 +195,7 @@ public sealed partial class World : IDisposable
     /// <summary>
     /// The lines over characters' heads and the tick each ends at (<see cref="Bark"/>).
     /// </summary>
-    readonly Dictionary<CharacterId, (string Text, long Until, SpeechStyle Style, bool Direct)> _barks = [];
+    readonly Dictionary<CharacterId, (string Text, LocText? Localized, long Until, SpeechStyle Style, bool Direct)> _barks = [];
 
     /// <summary>
     /// Uncommitted overhead text by speaker, optionally addressed to a single viewer.
@@ -1744,13 +1744,23 @@ public sealed partial class World : IDisposable
         PostLocal(message, !Players.RequiresExplicitControl);
     }
 
+    public void Post(LocText message)
+    {
+        PostLocal(message.Render(), !Players.RequiresExplicitControl, message);
+    }
+
     /// <summary>
     /// A short line said over <paramref name="speaker"/>'s head outside dialogue (an order refused: "I don't have a medkit."); serial phases only.
     /// Shown as a medium speech bubble for 2 + 0.12 x its length seconds, the ambient bubbles' time. Display only: not saved or hashed.
     /// </summary>
     public void Bark(CharacterId speaker, string text)
     {
-        StoreBubble(speaker, text, SpeechStyle.Normal, false);
+        StoreBubble(speaker, text, null, SpeechStyle.Normal, false);
+    }
+
+    public void Bark(CharacterId speaker, LocText text)
+    {
+        StoreBubble(speaker, text.Render(), text, SpeechStyle.Normal, false);
     }
 
     /// <summary>
@@ -1763,7 +1773,7 @@ public sealed partial class World : IDisposable
         if (string.IsNullOrWhiteSpace(text) || text.Length > 4096 || !Enum.IsDefined(style)) return false;
         if (SpeakingBody(speaker) is not { } cold) return false;
 
-        StoreBubble(speaker, text, style, true);
+        StoreBubble(speaker, text, null, style, true);
         SaidPublic(speaker, cold.Name, text, cold.IsPlayer);
         return true;
     }
@@ -1800,8 +1810,8 @@ public sealed partial class World : IDisposable
     /// <summary>
     /// Keeps the line for the native ambient duration.
     /// </summary>
-    void StoreBubble(CharacterId speaker, string text, SpeechStyle style, bool direct) =>
-        _barks[speaker] = (text, Tick + (long)MathF.Ceiling((2 + 0.12f * text.Length) / TickSeconds), style, direct);
+    void StoreBubble(CharacterId speaker, string text, LocText? localized, SpeechStyle style, bool direct) =>
+        _barks[speaker] = (text, localized, Tick + (long)MathF.Ceiling((2 + 0.12f * text.Length) / TickSeconds), style, direct);
 
     /// <summary>
     /// Delivers authenticated player input in execution order after recipient authorization and before automatic work.
@@ -2214,6 +2224,20 @@ public sealed partial class World : IDisposable
         }
     }
 
+    public void Post(PlayerId player, LocText message)
+    {
+        if (player.IsNone) throw new ArgumentException("A message recipient is required.", nameof(player));
+        string text = message.Render();
+        if (player == PlayerId.Local) { PostLocal(text, addressed: true, message); return; }
+        lock (_playerMessages)
+        {
+            if (!_playerMessages.TryGetValue(player, out var pending)) _playerMessages.Add(player, pending = []);
+            pending.Add(text);
+            if (pending.Count > 200) pending.RemoveAt(0);
+            Players.Find(player)?.State.Messages.Add(PlayerMessageKind.Notice, "", message);
+        }
+    }
+
 
     public IReadOnlyList<string> TakeMessages(PlayerId player)
     {
@@ -2223,6 +2247,12 @@ public sealed partial class World : IDisposable
 
 
     public void PostFaction(int faction, string message)
+    {
+        foreach (var player in Players.All)
+            if (player.IsMember(faction) || !Players.RequiresExplicitControl && player.Id == PlayerId.Local && Player.Faction == faction) Post(player.Id, message);
+    }
+
+    public void PostFaction(int faction, LocText message)
     {
         foreach (var player in Players.All)
             if (player.IsMember(faction) || !Players.RequiresExplicitControl && player.Id == PlayerId.Local && Player.Faction == faction) Post(player.Id, message);
@@ -2311,12 +2341,14 @@ public sealed partial class World : IDisposable
 
     readonly Dictionary<PlayerId, List<string>> _playerMessages = [];
 
-    void PostLocal(string message, bool addressed)
+    void PostLocal(string message, bool addressed, LocText? localized = null)
     {
         lock (_messages)
         {
             _messages.Add(message); if (_messages.Count > 200) _messages.RemoveAt(0);
-            if (addressed) Player.Messages.Add(PlayerMessageKind.Notice, "", message);
+            if (!addressed) return;
+            if (localized is not null) Player.Messages.Add(PlayerMessageKind.Notice, "", localized);
+            else Player.Messages.Add(PlayerMessageKind.Notice, "", message);
         }
     }
 

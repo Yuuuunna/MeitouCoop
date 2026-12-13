@@ -435,12 +435,23 @@ public sealed partial class World
         else if (!Players.RequiresExplicitControl) Post(message);
     }
 
+    internal void PostCharacter(CharacterCold? cold, LocText message)
+    {
+        if (NoticeOwner(cold) is { } owner) Post(owner, message);
+        else if (!Players.RequiresExplicitControl) Post(message);
+    }
+
 
     internal void PostCharacter(CharacterId character, string message) =>
         PostCharacter(Characters.TryResolveNext(character, out int slot) ? Characters.Cold(slot) : null, message);
 
+    internal void PostCharacter(CharacterId character, LocText message) =>
+        PostCharacter(Characters.TryResolveNext(character, out int slot) ? Characters.Cold(slot) : null, message);
+
 
     internal void PostCharacter(int slot, string message) => PostCharacter(Characters.Cold(slot), message);
+
+    internal void PostCharacter(int slot, LocText message) => PostCharacter(Characters.Cold(slot), message);
 
 
     public bool IsPlayerFaction(int faction) => faction >= 0 &&

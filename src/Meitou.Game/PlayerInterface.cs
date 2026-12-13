@@ -588,7 +588,24 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// Queues a message for the message panel ("Discovered {1}", "Saved", or an error text in red); each shows for 4 s in turn.
     /// <paramref name="logText"/>: a longer text for the message log (the overview's messages) when the panel's line is a summary of it.
     /// </summary>
-    public void Notice(string text, bool error = false, string? logText = null) => MessageRoller.QueueNotice(text, error, logText);
+    public void Notice(string text, bool error = false, string? logText = null, bool alreadyTranslated = false) =>
+        MessageRoller.QueueNotice(text, error, logText, alreadyTranslated);
+
+    internal string RenderLocalized(LocText text) => text.Render(ResolveRecordText);
+
+    string? ResolveRecordText(string id, string? field)
+    {
+        if (string.IsNullOrEmpty(id)) return null;
+        if (PopulationOf?.Invoke()?.Db.Find(id) is { } record)
+        {
+            string? recordField = field == "unexplored" ? LocText.UnexploredField
+                : field == LocText.DisplayNameField ? LocText.DisplayNameField : null;
+            if (recordField is not null && record.GetString(recordField) is { Length: > 0 } value)
+                return ShownText.Record(id, value, field: recordField);
+            return record.ShownName();
+        }
+        return string.IsNullOrEmpty(field) ? RecordName?.Invoke(id) : null;
+    }
 
     /// <summary>
     /// A message box with only an Ok button; <paramref name="ok"/> runs after it closes.

@@ -419,21 +419,33 @@ sealed class HudPanels(PlayerInterface player)
     /// The stats lines: the value the character fights with, then its change from the trained value in brackets, the whole value Bad when it is lower
     /// and Good when higher. The labels show upper case (<b>Observed</b> in the original) in <paramref name="labelInk"/>.
     /// </summary>
-    internal static PlayerInterface.HudLine[] StatsLines(CharacterSnapshot lead, string labelInk) =>
-        lead.Hud is not { } hud ? [] : [.. hud.Stats.Select(s => StatsLine(s, labelInk))];
+    internal static PlayerInterface.HudLine[] StatsLines(CharacterSnapshot lead, string labelInk, Func<LocText, string>? render = null) =>
+        lead.Hud is not { } hud ? [] : [.. hud.Stats.Select(s => StatsLine(s, labelInk, render))];
 
     /// <summary>
     /// One of <see cref="StatsLines"/>: a word value as it is, a number with its change.
     /// </summary>
-    static PlayerInterface.HudLine StatsLine(HudStatLine s, string labelInk)
+    static PlayerInterface.HudLine StatsLine(HudStatLine s, string labelInk, Func<LocText, string>? render)
     {
+        var tip = ResolveStatTip(s, render);
         if (s.Text is { } word)
-            return new PlayerInterface.HudLine(Loc.Tr(s.Label).ToUpperInvariant(), word, labelInk, TooltipRows: s.Tip);
+        {
+            string shownWord = s.LocalizedText is { } loc ? (render is not null ? render(loc) : loc.Render()) : Loc.Tr(word);
+            return new PlayerInterface.HudLine(Loc.Tr(s.Label).ToUpperInvariant(), shownWord, labelInk, TooltipRows: tip);
+        }
 
         int value = (int)s.Value, change = value - (int)s.Base;
         string text = change == 0 ? value.ToString(CultureInfo.InvariantCulture) : change < 0 ? $"{value} ({change})" : $"{value} (+{change})";
         return new PlayerInterface.HudLine(Loc.Tr(s.Label).ToUpperInvariant(), text, labelInk,
-            change < 0 ? PlayerInterface.BadColour : change > 0 ? PlayerInterface.GoodColour : null, TooltipRows: s.Tip);
+            change < 0 ? PlayerInterface.BadColour : change > 0 ? PlayerInterface.GoodColour : null, TooltipRows: tip);
+    }
+
+    static IReadOnlyList<(string Key, string Value)> ResolveStatTip(HudStatLine s, Func<LocText, string>? render)
+    {
+        if (s.LocalizedTipKey is not { } key || (uint)s.LocalizedTipKeyIndex >= (uint)s.Tip.Count) return s.Tip;
+        var rows = s.Tip.ToArray();
+        rows[s.LocalizedTipKeyIndex] = (render is not null ? render(key) : key.Render(), rows[s.LocalizedTipKeyIndex].Value);
+        return rows;
     }
 
     /// <summary>
@@ -779,7 +791,7 @@ sealed class HudPanels(PlayerInterface player)
     /// </summary>
     void AddStatsText(List<UiControl> controls, CharacterSnapshot lead, float sidePixels)
     {
-        var statsLines = StatsLines(lead, player.StatLabelColour);
+        var statsLines = StatsLines(lead, player.StatLabelColour, player.RenderLocalized);
         var rows = PanelRows(controls, StatsTextScroll.Panel, DatapanelRows.DefaultPerScreen);
         float modHeight = ModLines.Fetch(controls, lead, rows.Pitch);
         float modTop = rows.Top(statsLines.Length);

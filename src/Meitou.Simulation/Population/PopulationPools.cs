@@ -951,7 +951,7 @@ public sealed partial class PopulationSystem
         pools.Ded = true;
         pools.DiedAt = (float)Hours(world);
         var nest = site.Nest!;
-        world.Post(Loc.Tr("{1} has been wiped out", nest.ShownName()));
+        world.Post(LocText.Tr("{1} has been wiped out", World.RecordLoc(nest.NameRecord ?? nest.Id, nest.Name)));
         if (_townLog.Count >= 256) _townLog.RemoveAt(0);
         _townLog.Add($"{nest.Name} (wild site {site.Index}) wiped out");
     }

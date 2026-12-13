@@ -964,7 +964,7 @@ public sealed partial class ArrestSystem(CrimeSystem crimes, GameConstants const
         if (gc.SquadId >= 0) world.SystemOf<Dialogue.DialogueSystem>()?.Memory.Flag(world, gc.SquadId, target, Dialogue.MemoryTag.TempEnemy);
         if (gc.Medical is { } arms && !arms.ArmWorks(left: true) && !arms.ArmWorks(left: false))
         {
-            world.Bark(guard, Loc.Tr("My arm is broken!"));
+            world.Bark(guard, LocText.Tr("My arm is broken!"));
             return;
         }
 
@@ -1079,9 +1079,9 @@ public sealed partial class ArrestSystem(CrimeSystem crimes, GameConstants const
         if (table.Next[g].Task != (byte)CharacterTask.Attack) Attack(world, g, t);
         if (table.Cold(t)!.IsPlayer && !FoughtByOther(arrest))
         {
-            string guardName = world.ShownName(table.Cold(g)!, ShownPlace.Notice);
-            string targetName = world.ShownName(table.Cold(t)!, ShownPlace.Notice);
-            world.PostCharacter(table.Cold(t), Loc.Tr("{1} is arresting {2}!", guardName, targetName));
+            world.PostCharacter(table.Cold(t), LocText.Tr("{1} is arresting {2}!",
+                world.ShownNameLoc(table.Cold(g)!, ShownPlace.Notice),
+                world.ShownNameLoc(table.Cold(t)!, ShownPlace.Notice)));
         }
         Note(world, ArrestEventKind.Arrest, arrest.Guard, arrest.Target, arrest.Faction,
             table.Cold(t)!.Bounties?.BookedAmount(Crimes.Factions.Relations, arrest.Faction) ?? 0);
@@ -1405,8 +1405,9 @@ public sealed partial class ArrestSystem(CrimeSystem crimes, GameConstants const
         if (a.Enslave) FixtureRegistry.Enslave(world, tc, a.Faction, table.Cold(g)?.SquadId ?? -1);
         else if (tc.IsPlayer)
         {
-            string by = world.ShownFaction(a.Faction, Crimes.Factions.NameOf(a.Faction));
-            world.PostCharacter(tc, Loc.Tr("{1} has been imprisoned by {2}", world.ShownName(tc, ShownPlace.Notice), by));
+            world.PostCharacter(tc, LocText.Tr("{1} has been imprisoned by {2}",
+                world.ShownNameLoc(tc, ShownPlace.Notice),
+                world.ShownFactionLoc(a.Faction, Crimes.Factions.NameOf(a.Faction))));
         }
         return End(world, a, ArrestEventKind.Jailed);
     }

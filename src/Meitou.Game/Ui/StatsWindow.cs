@@ -587,7 +587,8 @@ sealed class StatsWindow(PlayerInterface player)
             var readout = readouts.FirstOrDefault(r => Loc.Tr(r.Label) == help.Affected[i]);
             string ink = readout.Main ? PlayerInterface.MainColour : statInk;
             var valueBox = new UiRect(canvas.X + 19 * scale, y, canvas.Width - 27 * scale, row);
-            if (readout.Value is { Length: > 0 } number)
+            string? number = readout.LocalizedValue is { } loc ? player.RenderLocalized(loc) : readout.Value;
+            if (number is { Length: > 0 })
                 DescriptionText(controls, scale, $"stat-affected-value-{i}", valueBox, number, ink, 14, clip, "Right Top");
             Line($"stat-affected-{i}", "-" + help.Affected[i].TrimEnd(':'), ink);
         }

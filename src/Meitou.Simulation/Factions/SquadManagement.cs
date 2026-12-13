@@ -187,6 +187,7 @@ public static class SquadManagement
         int faction = state.Index;
         var bodies = data?.Bodies;
         void Notice(string text) => world.Post(command.Issuer ?? PlayerId.Local, text);
+        void NoticeLoc(LocText text) => world.Post(command.Issuer ?? PlayerId.Local, text);
         switch (command)
         {
             case NewSquadCommand create:
@@ -236,7 +237,7 @@ public static class SquadManagement
                 if (!EndPurse(world, doomed)) return;
                 // An empty mod shop returns its stock at the squad's position before the squad is removed.
                 if (Trading.TradeSystem.GiveBack(world, doomed) is > 0 and var dropped)
-                    Notice(Loc.Tr("{1} item stack(s) of a closed shop were left on the ground.", dropped));
+                    NoticeLoc(LocText.Tr("{1} item stack(s) of a closed shop were left on the ground.", LocText.Int(dropped)));
                 world.Squads.Remove(doomed.Id);
                 world.SystemOf<PopulationSystem>()?.ForgetSquad(doomed.Id);
                 Renumber(PlayerSquads(world, faction));
@@ -461,7 +462,7 @@ public static class SquadManagement
                     dead.Members.Add(id);
                     cold.SquadId = dead.Id;
                     moved = true;
-                    world.PostFaction(faction, DeathMessage(cold, world.ShownName(cold, ShownPlace.Notice)));
+                    world.PostFaction(faction, DeathMessage(cold, world.ShownNameLoc(cold, ShownPlace.Notice)));
                 }
                 if (moved) Relead(table, squad);
             }
@@ -472,15 +473,15 @@ public static class SquadManagement
     /// The death handler's message for a character of the player's faction (<c>FUN_1407a6200</c>, docs/game/factions-squads-towns.md "The
     /// player's dead"), chosen by the body as it died: blood loss, else starvation, else plain death; <paramref name="name"/> is its name as shown.
     /// </summary>
-    static string DeathMessage(CharacterCold cold, string name)
+    static LocText DeathMessage(CharacterCold cold, LocText name)
     {
         if (cold is { Medical: { } medical, Race: { } race })
         {
             float capacity = MedicalState.BloodCapacity(race, cold.Stats?.Strength ?? 50, medical.HasStatsObject, medical.ScaleK, medical.ScaleZ);
-            if (medical.Blood <= -capacity) return Loc.Tr("{1} has died from blood loss.", name);
-            if (medical.Hunger <= 0) return Loc.Tr("{1} has died from starvation.", name);
+            if (medical.Blood <= -capacity) return LocText.Tr("{1} has died from blood loss.", name);
+            if (medical.Hunger <= 0) return LocText.Tr("{1} has died from starvation.", name);
         }
-        return Loc.Tr("{1} is dead.", name);
+        return LocText.Tr("{1} is dead.", name);
     }
 
     /// <summary>

@@ -66,9 +66,11 @@ sealed class BountyBook
         crimes.Note(world, CrimeEventKind.Booked, culprit, p.Code, faction, entry.Amount, witness);
         if (c.IsPlayer)
         {
-            string wantedName = world.ShownName(c, ShownPlace.Notice);
-            world.PostCharacter(c, Loc.Tr("{1} is wanted by {2} for {3}: bounty c.{4}", wantedName,
-                world.ShownFaction(entry.Faction, entry.FactionName), CrimeTable.Name(p.Code), entry.Amount));
+            world.PostCharacter(c, LocText.Tr("{1} is wanted by {2} for {3}: bounty c.{4}",
+                world.ShownNameLoc(c, ShownPlace.Notice),
+                world.ShownFactionLoc(entry.Faction, entry.FactionName),
+                CrimeTable.NameLoc(p.Code),
+                LocText.Int(entry.Amount)));
         }
 
         return true;
@@ -95,8 +97,9 @@ sealed class BountyBook
             world.SystemOf<Dialogue.DialogueSystem>()?.ForgiveBookingFaction(world, e.Faction, world.Characters.IdOf(slot));
             if (c.IsPlayer)
             {
-                string clearedName = world.ShownName(c, ShownPlace.Notice);
-                world.PostCharacter(c, Loc.Tr("{1} is no longer wanted by {2}", clearedName, world.ShownFaction(e.Faction, e.FactionName)));
+                world.PostCharacter(c, LocText.Tr("{1} is no longer wanted by {2}",
+                    world.ShownNameLoc(c, ShownPlace.Notice),
+                    world.ShownFactionLoc(e.Faction, e.FactionName)));
             }
         }
         if (ledger.Count == 0) c.Bounties = null;

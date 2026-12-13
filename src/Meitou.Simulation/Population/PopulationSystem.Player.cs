@@ -61,7 +61,7 @@ public sealed partial class PopulationSystem
         ApplyStartRelations(_data.Relations, start);
         _data.ClearReplacements();
         var (centre, town, missing) = StartPlace(_data, world.Seed, start);
-        if (missing) world.Post(Loc.Tr("Cannot find any towns from the game start town list."));
+        if (missing) world.Post(LocText.Tr("Cannot find any towns from the game start town list."));
 
         var at = StandingPlace(world, centre, key);
         DiscoverBiomeTowns(world, centre);

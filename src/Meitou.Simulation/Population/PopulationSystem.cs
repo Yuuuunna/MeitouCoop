@@ -2309,7 +2309,12 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
                 if (player.Know(site.Index, TownKnowledge.Discovered | TownKnowledge.Explored) && site.Index < _data.SiteFactions.Count) player.Meet(_data.SiteFactions[site.Index]);
             }
             else if (d2 < far * far && player.Know(site.Index, TownKnowledge.Discovered) && site.Town.Type != TownType.Nest)
-                world.Post(owner, Loc.Tr("Discovered {1}", site.Town.ShownName(unexplored: site.Town.UnexploredName.Length > 0)));
+            {
+                bool unexplored = site.Town.UnexploredName.Length > 0;
+                world.Post(owner, LocText.Tr("Discovered {1}", World.RecordLoc(
+                    unexplored ? site.Town.Id : site.Town.NameRecord ?? site.Town.Id,
+                    unexplored ? site.Town.UnexploredName : site.Town.Name, unexplored ? "unexplored" : null)));
+            }
         }
         var wild = WildSites;
         for (int w = 0; w < wild.Count && w < _wildCentres.Length; w++)

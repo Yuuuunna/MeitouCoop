@@ -166,12 +166,13 @@ sealed class SpeechBubbles(PlayerInterface player)
             _fittedFor = (player.Width, player.Height, painter.Mode, minimumPixels);
         }
 
-        if (_fittedSpeech.TryGetValue((bubble.Text, bubble.Large), out var fitted)) return fitted;
+        string text = bubble.Localized is { } loc ? player.RenderLocalized(loc) : bubble.Text;
+        if (_fittedSpeech.TryGetValue((text, bubble.Large), out var fitted)) return fitted;
 
         float maxWidth = player.Width * 0.234375f * 0.855556f - 4;
-        var (lines, size) = painter.WrapCaption(SpeechFont(bubble), bubble.Text, 1, maxWidth, minimumPixels);
+        var (lines, size) = painter.WrapCaption(SpeechFont(bubble), text, 1, maxWidth, minimumPixels);
         fitted = new(string.Join('\n', lines), size.Width, size.Height);
-        _fittedSpeech[(bubble.Text, bubble.Large)] = fitted;
+        _fittedSpeech[(text, bubble.Large)] = fitted;
         return fitted;
     }
 }

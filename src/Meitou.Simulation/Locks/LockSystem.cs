@@ -365,7 +365,7 @@ public sealed partial class LockSystem(GameConstants constants, BodyOptions opti
     /// </summary>
     static void PickFloater(World world, int s, bool success)
     {
-        var text = Loc.Tr(success ? "Pick success!" : "Pick failed");
+        var text = LocText.Tr(success ? "Pick success!" : "Pick failed");
         world.EmitFloater(Floater.Pick(world.Characters.IdOf(s), world.Characters.Next[s].Position, text, success));
     }
 
@@ -374,5 +374,5 @@ public sealed partial class LockSystem(GameConstants constants, BodyOptions opti
     /// language with a game catalogue shows it translated; the "{1}: {2}" frame is Meitou's.
     /// </summary>
     static void Say(World world, CharacterCold c, string line) =>
-        world.PostCharacter(c, Loc.Tr("{1}: {2}", world.ShownName(c, ShownPlace.Notice), Loc.Tr(line)));
+        world.PostCharacter(c, LocText.Tr("{1}: {2}", world.ShownNameLoc(c, ShownPlace.Notice), LocText.Tr(line)));
 }

@@ -11,6 +11,7 @@ using Meitou.Data;
 using Meitou.Data.Characters;
 using Meitou.Data.Gameplay.Ai;
 using Meitou.Data.Save;
+using Meitou.Localisation;
 using Meitou.Simulation;
 using Meitou.Simulation.Locks;
 using Meitou.Simulation.Production;
@@ -70,6 +71,7 @@ public sealed partial class WorldViewCodec
                 info.Properties.Single(p => p.Name == nameof(Meitou.Simulation.Bodies.StatusEffectView.HoursLeft)).CustomConverter = new EffectHours();
             if (info.Type == typeof(SoundEvent))
                 info.Properties.Single(p => p.Name == nameof(SoundEvent.Posted)).ShouldSerialize = (_, value) => value is not null;
+            OmitNullLocText(info);
             if (info.Type == typeof(SquadView))
             {
                 info.Properties.Single(p => p.Name == nameof(SquadView.TemplateId)).ShouldSerialize = (_, value) => value is string { Length: > 0 };
@@ -430,8 +432,9 @@ public sealed partial class WorldViewCodec
         }
 
         ValidatePresentationEvents(view);
-        if (view.Messages.Items.Count > 200 || view.Messages.Items.Any(m => m is null || m.Id == 0 || m.Id > view.Messages.HighWater || !Enum.IsDefined(m.Kind) || m.Owner is null || m.Text is null || m.Owner.Length > 256 || m.Text.Length > 4096) || view.Messages.Items.Select(m => m.Id).Distinct().Count() != view.Messages.Items.Count)
+        if (view.Messages.Items.Count > 200 || view.Messages.Items.Any(m => m is null || m.Id == 0 || m.Id > view.Messages.HighWater || !Enum.IsDefined(m.Kind) || m.Owner is null || m.Text is null || m.Owner.Length > 256 || m.Text.Length > 4096 || m.Localized is { } loc && !LocText.IsValid(loc)) || view.Messages.Items.Select(m => m.Id).Distinct().Count() != view.Messages.Items.Count)
             throw new InvalidDataException("Invalid private message history.");
+        ValidateLocalizedPresentation(view.Snapshot);
         if (view.Prospected is { } report)
         {
             if (report.Serial <= 0 || !Finite(report.Position) || report.Environment is null || report.Resources is null)
@@ -494,6 +497,60 @@ public sealed partial class WorldViewCodec
         var opener = view.Snapshot.ContainerOpener;
         if (opener != CharacterId.None && (opener.Slot < 0 || opener.Generation < 0))
             throw new InvalidDataException("Invalid private container opener identity.");
+    }
+
+    static void OmitNullLocText(JsonTypeInfo info)
+    {
+        if (info.Type == typeof(LocText))
+        {
+            OmitNull(info, nameof(LocText.Args), nameof(LocText.Context), nameof(LocText.Fallback));
+            return;
+        }
+        if (info.Type == typeof(PlayerMessage)) OmitNull(info, nameof(PlayerMessage.Localized));
+        else if (info.Type == typeof(Meitou.Simulation.Dialogue.SpeechBubble)) OmitNull(info, nameof(Meitou.Simulation.Dialogue.SpeechBubble.Localized));
+        else if (info.Type == typeof(Floater)) OmitNull(info, nameof(Floater.Localized));
+        else if (info.Type == typeof(TaskBar)) OmitNull(info, nameof(TaskBar.Localized));
+        else if (info.Type == typeof(Meitou.Simulation.Dialogue.CharacterTradeView))
+            OmitNull(info, nameof(Meitou.Simulation.Dialogue.CharacterTradeView.LocalizedTitle), nameof(Meitou.Simulation.Dialogue.CharacterTradeView.LocalizedConfirm));
+        else if (info.Type == typeof(Meitou.Simulation.Dialogue.CharacterTradeRow)) OmitNull(info, nameof(Meitou.Simulation.Dialogue.CharacterTradeRow.AgeText));
+        else if (info.Type == typeof(Meitou.Simulation.Dialogue.ConversationView)) OmitNull(info, nameof(Meitou.Simulation.Dialogue.ConversationView.LocalizedText));
+        else if (info.Type == typeof(StatReadout)) OmitNull(info, nameof(StatReadout.LocalizedValue));
+        else if (info.Type == typeof(HudStatLine))
+        {
+            OmitNull(info, nameof(HudStatLine.LocalizedText), nameof(HudStatLine.LocalizedTipKey));
+            info.Properties.Single(p => p.Name == nameof(HudStatLine.LocalizedTipKeyIndex)).ShouldSerialize = (_, v) => v is int i && i != 0;
+        }
+    }
+
+    static void OmitNull(JsonTypeInfo info, params string[] names)
+    {
+        foreach (string name in names)
+            info.Properties.Single(p => p.Name == name).ShouldSerialize = (_, value) => value is not null;
+    }
+
+    static void ValidateLocalizedPresentation(WorldSnapshot snapshot)
+    {
+        if (snapshot.Speech.Any(b => b?.Localized is { } loc && !LocText.IsValid(loc)))
+            throw new InvalidDataException("Invalid localized speech bubble.");
+        if (snapshot.Conversation?.LocalizedText is { } talkLoc && !LocText.IsValid(talkLoc))
+            throw new InvalidDataException("Invalid localized conversation text.");
+        if (snapshot.CharacterTrade is { } trade)
+        {
+            if (trade.LocalizedTitle is { } title && !LocText.IsValid(title)
+                || trade.LocalizedConfirm is { } confirm && !LocText.IsValid(confirm)
+                || trade.Rows.Any(r => r?.AgeText is { } age && !LocText.IsValid(age)))
+                throw new InvalidDataException("Invalid localized character trade.");
+        }
+        foreach (var c in snapshot.Characters)
+        {
+            if (c.Bar is { Localized: { } barLoc } && !LocText.IsValid(barLoc))
+                throw new InvalidDataException("Invalid localized task bar.");
+            if (c.Hud is not { } hud) continue;
+            if (hud.Stats.Any(s => s.LocalizedText is { } lt && !LocText.IsValid(lt) || s.LocalizedTipKey is { } lk && !LocText.IsValid(lk)))
+                throw new InvalidDataException("Invalid localized HUD stat line.");
+            if (hud.StatReadouts is not null && hud.StatReadouts.Values.Any(list => list.Any(r => r.LocalizedValue is { } lv && !LocText.IsValid(lv))))
+                throw new InvalidDataException("Invalid localized stat readout.");
+        }
     }
 
     /// <summary>

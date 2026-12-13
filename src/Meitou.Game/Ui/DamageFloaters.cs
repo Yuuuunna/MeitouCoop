@@ -82,7 +82,7 @@ sealed class DamageFloaters(PlayerInterface player)
         {
             if (player.Floaters == FloaterMode.Off && f.Kind is FloaterKind.Damage or FloaterKind.Building) continue;
             if (OutOfRange(f)) continue;
-            if (FloaterText.Format(f, player.Floaters) is not { } text) continue;
+            if (FloaterText.Format(f, player.Floaters, player.RenderLocalized) is not { } text) continue;
 
             // A machine label starts at its own point.
             float height = f.Kind == FloaterKind.Label ? 0 : FloaterHeight;

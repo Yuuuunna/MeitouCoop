@@ -67,7 +67,7 @@ public static class PlayerRelations
         var (before, after, started) = relations.DeclareWar(a, b);
         if (started)
         {
-            string war = Loc.Tr("War breaks out between {1} and {2}", World.ShownName(relations.Factions[a]), World.ShownName(relations.Factions[b]));
+            var war = LocText.Tr("War breaks out between {1} and {2}", World.ShownNameLoc(relations.Factions[a]), World.ShownNameLoc(relations.Factions[b]));
             if (world.Players.RequiresExplicitControl)
             {
                 if (world.IsPlayerFaction(a)) world.PostFaction(a, war);
@@ -141,13 +141,13 @@ public static class PlayerRelations
     {
         if (world.Players.RequiresExplicitControl)
         {
-            if (a != b && world.IsPlayerFaction(a) && relations.Contains(b) && Notice(relations.Factions[b].Name, before, after) is { } textA) world.PostFaction(a, textA);
-            if (a != b && world.IsPlayerFaction(b) && relations.Contains(a) && Notice(relations.Factions[a].Name, before, after) is { } textB) world.PostFaction(b, textB);
+            if (a != b && world.IsPlayerFaction(a) && relations.Contains(b) && NoticeLoc(World.ShownNameLoc(relations.Factions[b]), before, after) is { } textA) world.PostFaction(a, textA);
+            if (a != b && world.IsPlayerFaction(b) && relations.Contains(a) && NoticeLoc(World.ShownNameLoc(relations.Factions[a]), before, after) is { } textB) world.PostFaction(b, textB);
             return;
         }
         // The player's row is kept in the other faction's table: either way round the other faction names the message.
         int other = a == relations.PlayerFaction ? b : b == relations.PlayerFaction ? a : -1;
-        if (other >= 0 && Notice(World.ShownName(relations.Factions[other]), before, after) is { } text)
+        if (other >= 0 && NoticeLoc(World.ShownNameLoc(relations.Factions[other]), before, after) is { } text)
             world.Post(text);
     }
 
@@ -164,13 +164,16 @@ public static class PlayerRelations
     /// The message of a change of a faction's relation to the player (<c>FUN_1406b28f0</c>, <b>Verified</b> thresholds): hostile at -30 or below,
     /// allies above 50 (the message's own test; <c>ally()</c> accepts 50). Null when no threshold is crossed.
     /// </summary>
-    public static string? Notice(string factionName, float before, float after)
+    public static string? Notice(string factionName, float before, float after) =>
+        NoticeLoc(LocText.Plain(factionName), before, after)?.Render();
+
+    public static LocText? NoticeLoc(LocText factionName, float before, float after)
     {
         const float hostile = FactionRelations.HostileThreshold, ally = FactionRelations.AllyThreshold;
-        if (before > hostile && after <= hostile) return Loc.Tr("{1} are now hostile towards you", factionName);
-        if (before <= hostile && after > hostile) return Loc.Tr("{1} are no longer hostile towards you", factionName);
-        if (before <= ally && after > ally) return Loc.Tr("{1} are now your allies", factionName);
-        if (before > ally && after <= ally) return Loc.Tr("{1} are no longer your ally", factionName);
+        if (before > hostile && after <= hostile) return LocText.Tr("{1} are now hostile towards you", factionName);
+        if (before <= hostile && after > hostile) return LocText.Tr("{1} are no longer hostile towards you", factionName);
+        if (before <= ally && after > ally) return LocText.Tr("{1} are now your allies", factionName);
+        if (before > ally && after <= ally) return LocText.Tr("{1} are no longer your ally", factionName);
         return null;
     }
 }

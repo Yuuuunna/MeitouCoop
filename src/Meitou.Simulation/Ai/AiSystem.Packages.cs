@@ -986,8 +986,8 @@ public sealed partial class AiSystem
     {
         if (OccupiedTownName(world, board.Destination) is not { } town) return;
 
-        string faction = squad.Faction >= 0 && squad.Faction < data.Factions.Count ? World.ShownName(data.Factions[squad.Faction]) : "";
-        string message = Loc.Tr("{1} squad has been removed from {2}", faction, town);
+        var faction = squad.Faction >= 0 && squad.Faction < data.Factions.Count ? World.ShownNameLoc(data.Factions[squad.Faction]) : LocText.Plain("");
+        var message = LocText.Tr("{1} squad has been removed from {2}", faction, LocText.Plain(town));
         int owner = board.Destination.PlayerTown > 0 && world.Buildings.FindTown(board.Destination.PlayerTown) is { } outpost ? outpost.Owner : -1;
         if (world.Players.RequiresExplicitControl && owner >= 0) world.PostFaction(owner, message);
         else world.Post(message);

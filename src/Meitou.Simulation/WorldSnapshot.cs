@@ -148,6 +148,18 @@ public readonly record struct HudStatLine(string Label, float Value, float Base)
     /// as the stats window does.
     /// </summary>
     public Meitou.Data.Gameplay.Bodies.StatsEnumerated? Stat { get; init; }
+    /// <summary>
+    /// Optional structured localisable word shown in place of <see cref="Text"/>.
+    /// </summary>
+    public LocText? LocalizedText { get; init; }
+    /// <summary>
+    /// Optional structured localisable key for row <see cref="LocalizedTipKeyIndex"/> of <see cref="Tip"/> (e.g. "{1} skill:").
+    /// </summary>
+    public LocText? LocalizedTipKey { get; init; }
+    /// <summary>
+    /// Row index in <see cref="Tip"/> to replace with <see cref="LocalizedTipKey"/>.
+    /// </summary>
+    public int LocalizedTipKeyIndex { get; init; }
 }
 
 /// <summary>
@@ -215,7 +227,7 @@ public sealed record HudView(float Blood, float BloodCapacity, float Bleeding, f
 /// A stats window row's English label (as the exe writes it, without the leading "-"), its value and whether the row is in Main (the label and value
 /// of "Knockout point:").
 /// </summary>
-public readonly record struct StatReadout(string Label, string Value, bool Main = false);
+public readonly record struct StatReadout(string Label, string Value, bool Main = false, LocText? LocalizedValue = null);
 /// <summary>
 /// The state panel's "Current Skill" line (docs/game/ui-screens.md section 4): the skill the job uses, labelled by its stat name (<see cref="Label"/>
 /// null), or a fallback with its own label (the drawn weapon's class, Athletics, Stealth, Swimming). <see cref="Value"/> is the level, or for
@@ -974,7 +986,7 @@ public sealed record CharacterSnapshot
 /// <summary>
 /// A floating progress bar's caption and fill (0..1).
 /// </summary>
-public readonly record struct TaskBar(string Text, float Progress);
+public readonly record struct TaskBar(string Text, float Progress, LocText? Localized = null);
 
 /// <summary>
 /// A prisoner's cage and sentence (docs/game/economy.md 11.5): <see cref="Locked"/> the cage is effectively locked; <see cref="Sentence"/> its length

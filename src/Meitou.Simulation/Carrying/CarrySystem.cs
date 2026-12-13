@@ -476,7 +476,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
 
         if (InLockedCage(world, table.Cold(body)!))
         {
-            world.Post(order.Issuer ?? PlayerId.Local, Loc.Tr("The cage is locked."));
+            world.Post(order.Issuer ?? PlayerId.Local, LocText.Tr("The cage is locked."));
             return;
         }
 
@@ -601,7 +601,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
 
             // The one-shot order has no bed to take anyone to: said, not dropped silently (engine choice; the job just waits with desire 0).
             return world.Fixtures.FindBed(world, slot, Relations) is null
-                ? OrderCheck.Blocked(Loc.Tr("No free bed to take anyone to."))
+                ? OrderCheck.Blocked(LocText.Tr("No free bed to take anyone to."))
                 : OrderCheck.Run;
         }
         if (order.Row == TaskType.PutDownObject)

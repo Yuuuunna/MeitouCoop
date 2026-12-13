@@ -56,9 +56,9 @@ sealed class MessageRoller(PlayerInterface player)
     /// <summary>
     /// Logs the message and queues its line for the panel (<see cref="PlayerInterface.Notice"/>), unless the same text is already queued or showing.
     /// </summary>
-    internal void QueueNotice(string text, bool error, string? logText)
+    internal void QueueNotice(string text, bool error, string? logText, bool alreadyTranslated = false)
     {
-        string line = Loc.Tr(text).ReplaceLineEndings(" ");
+        string line = (alreadyTranslated ? text : Loc.Tr(text)).ReplaceLineEndings(" ");
         player.DialogueLog.LogMessage("", logText?.ReplaceLineEndings(" ") ?? line, MessageTone.System);
         if (IsQueuedOrShown(line)) return;
         if (_noticeQueue.Count >= 32) _noticeQueue.Dequeue();

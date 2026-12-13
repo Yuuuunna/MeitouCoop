@@ -115,6 +115,12 @@ public sealed partial class DialogueSystem
         else world.Post(text);
     }
 
+    internal void Post(World world, Conversation c, LocText text)
+    {
+        if (c.Actor is { } actor) world.Post(actor, text);
+        else world.Post(text);
+    }
+
     void LogLine(World world, Conversation c, CharacterId speaker, string owner, string text, bool player)
     {
         if (c.Actor is { } actor) world.Said(actor, owner, text, player);
