@@ -296,4 +296,65 @@ public class GameStateReplicationTests
         Assert.Contains(replica.LastDepartures,d=>d.Entity==3 && d.Reason==GameDepartureReason.Destroyed);
     }
 
+    [Fact]
+    public void PackedBulkPublicationDoesNotCollideWithInFlightLifecycleStaging()
+    {
+        var db = WorldViewCodecTests.Database();
+        var source = WithoutAnimation(WorldViewCodecTests.View(db));
+        var codec = new WorldViewCodec(db);
+        var publisher = new GameStatePublisher(codec, _ => 42, 11, 22);
+        var replica = new GameStateReplica(codec, 11, 22);
+        var baseline = publisher.Capture(source);
+        Assert.True(replica.ApplyPacked(GameViewProtocol.Pack(baseline.Frames)));
+
+        var random = new Random(42);
+        var textBytes = new byte[750];
+        var events = new FloaterEvent[16];
+        for (int i = 0; i < events.Length; i++)
+        {
+            random.NextBytes(textBytes);
+            events[i] = new FloaterEvent((ulong)i + 1,
+                Floater.Text(source.Snapshot.Characters[0].Id, Vector3.Zero, Convert.ToBase64String(textBytes)));
+        }
+        var changed = source with
+        {
+            Publication = 2,
+            Events = new(16, events),
+            Snapshot = source.Snapshot with { Characters = [source.Snapshot.Characters[0] with { Name = "bulk-name" }] }
+        };
+        var lifecycle = publisher.CaptureCritical(changed).First(p => p.Frames.Count > 1);
+        var bulk = publisher.Capture(changed with { Publication = 3 });
+
+        Assert.False(replica.Apply(lifecycle.Frames[0]));
+        Assert.True(replica.ApplyPacked(GameViewProtocol.Pack(bulk.Frames)));
+        Assert.Equal("bulk-name", replica.View!.Snapshot.Characters[0].Name);
+
+        bool completed = false;
+        for (int i = 1; i < lifecycle.Frames.Count; i++) completed |= replica.Apply(lifecycle.Frames[i]);
+        Assert.True(completed);
+        Assert.Equal(16, replica.View.Events.Floaters.Count);
+    }
+
+    [Fact]
+    public void SameLaneConcurrentStagingAndTruncatedPackedBulkStillFailClosed()
+    {
+        var db = WorldViewCodecTests.Database();
+        var source = WithoutAnimation(WorldViewCodecTests.View(db));
+        var codec = new WorldViewCodec(db);
+        var publisher = new GameStatePublisher(codec, _ => 42, 11, 22);
+        var first = publisher.Capture(source);
+        var second = publisher.Capture(source with { Publication = 2 });
+        Assert.True(first.Frames.Count > 1);
+
+        var sameLane = new GameStateReplica(codec, 11, 22);
+        Assert.False(sameLane.Apply(first.Frames[0]));
+        var concurrent = Assert.Throws<InvalidDataException>(() => sameLane.Apply(second.Frames[0]));
+        Assert.Contains("Concurrent game publications exceed staging bound.", concurrent.Message);
+
+        var truncatedReplica = new GameStateReplica(codec, 11, 22);
+        var truncatedPack = GameViewProtocol.Pack(first.Frames.Take(first.Frames.Count - 1).ToArray());
+        var truncated = Assert.Throws<InvalidDataException>(() => truncatedReplica.ApplyPacked(truncatedPack));
+        Assert.Contains("Noncontiguous game publication.", truncated.Message);
+    }
+
 }

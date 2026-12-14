@@ -183,4 +183,38 @@ public sealed class PresentationEventValidationTests
     static BlockSparkEvent[] Sparks(int start, int count) => Enumerable.Range(start, count)
         .Select(id => new BlockSparkEvent((ulong)id, new(0, 1)))
         .ToArray();
+
+    [Fact]
+    public void BloodPoolTicksCoalescePerCharacterWhileConservingGrowthAndPreservingDiscreteMarks()
+    {
+        var database = WorldViewCodecTests.Database();
+        var codec = new WorldViewCodec(database);
+        var source = WorldViewCodecTests.View(database);
+        var journal = new PresentationEventJournal();
+        var who = new CharacterId(1, 1);
+        var visible = new HashSet<CharacterId> { who };
+        const float dt = 1f / 30;
+        const float amount = 0.6f;
+
+        journal.Add(new BloodVisual(new(BloodMarkKind.Pool, who, Vector3.Zero, Vector2.Zero, amount, 0x800000), 1, dt, 100));
+        var initial = journal.Capture(new PlayerId(1), visible, _ => true);
+        var first = Assert.Single(initial.Blood);
+        Assert.Equal(amount, first.Value.Mark.Amount);
+        Assert.Equal(dt, first.Value.TickSeconds);
+
+        for (int tick = 2; tick <= 31; tick++)
+            journal.Add(new BloodVisual(new(BloodMarkKind.Pool, who, Vector3.Zero, Vector2.Zero, amount, 0x800000), tick, dt, 100));
+
+        var batch = journal.Capture(new PlayerId(1), visible, _ => true);
+        Assert.Equal(3, codec.Decode(codec.Encode(source with { Events = batch })).Events.Blood.Count);
+        Assert.All(batch.Blood, e => Assert.InRange(e.Value.TickSeconds, float.Epsilon, 1f));
+        float totalGrowth = batch.Blood.Sum(e => e.Value.Mark.Amount * e.Value.TickSeconds);
+        Assert.InRange(totalGrowth, 31 * amount * dt - 1e-4f, 31 * amount * dt + 1e-4f);
+
+        journal.Add(new BloodVisual(new(BloodMarkKind.Pool, who, new(10, 0, 0), Vector2.Zero, amount, 0x800000), 32, dt, 100));
+        journal.Add(new BloodVisual(new(BloodMarkKind.Splash, who, new(10, 0, 0), Vector2.UnitX, 0.4f, 0x800000), 32, dt, 100));
+        journal.Add(new BloodVisual(new(BloodMarkKind.Splash, who, new(10, 0, 0), Vector2.UnitX, 0.4f, 0x800000), 33, dt, 100));
+        var after = journal.Capture(new PlayerId(1), visible, _ => true);
+        Assert.Equal(6, codec.Decode(codec.Encode(source with { Events = after })).Events.Blood.Count);
+    }
 }

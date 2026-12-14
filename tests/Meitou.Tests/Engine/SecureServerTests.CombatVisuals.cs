@@ -56,4 +56,45 @@ public partial class SecureServerTests
         await WaitRemote(a.Connection, s => s.View is null && !s.CanControl, token);
         Assert.False(a.TryDequeueBlood(out _)); Assert.False(a.TryDequeueBlockSpark(out _));
     }
+
+    [Fact]
+    public async Task SyncBootViewPopulatesWorldWithoutArmingEventRetentionDuringLoading()
+    {
+        await using var scene = new Scene(); using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token; var aa = scene.Actors[0];
+        await using var a = new RemotePlayerSession(await ConnectRemote(scene, aa.Credential, token), (_, _) => 300);
+        a.Connection.RequestEntry(aa.Grant.Entity);
+        await WaitRemote(a.Connection, s => s.View is not null, token);
+
+        a.SyncBootView();
+        Assert.True(a.HasWorldView);
+
+        string payload = new('b', 3000);
+        for (int round = 0; round < 12; round++)
+        {
+            ulong prior = a.Connection.State.View!.Events.HighWater;
+            await scene.Loop.InvokeAsync(() =>
+            {
+                for (int i = 0; i < 10; i++)
+                    scene.Runtime.World.EmitFloater(Floater.Text(aa.Role, Vector3.Zero, payload));
+            }, token);
+            await WaitRemote(a.Connection, s => s.Disconnection is not null || s.View!.Events.HighWater > prior, token);
+        }
+
+        Assert.Null(a.Connection.State.Disconnection);
+        Assert.True(a.HasWorldView);
+
+        a.EnableBlood(true);
+        a.Advance(0);
+        Assert.False(a.TryDequeueBlood(out _));
+        await scene.Loop.InvokeAsync(() =>
+            scene.Runtime.World.EmitBlood(new BloodMark(BloodMarkKind.Splash, aa.Role, new(0, 300, 0), Vector2.UnitX, .3f, 0xFF0000)), token);
+        var received = new List<BloodVisual>();
+        await PumpPlayer(a, () =>
+        {
+            while (a.TryDequeueBlood(out var mark)) received.Add(mark);
+            return received.Count == 1;
+        }, token);
+        Assert.Equal(aa.Role, Assert.Single(received).Mark.Who);
+    }
 }

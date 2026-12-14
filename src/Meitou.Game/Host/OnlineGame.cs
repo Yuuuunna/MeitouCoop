@@ -65,10 +65,11 @@ sealed class OnlineGame(GameHost host) : IDisposable
         host.AnimationLibrary = AnimationLibrary.FromDatabase(db);
         var constants = GameConstants.FromDatabase(db);
         var clock = GameBoot.GameClockFor(constants, host.WorldOptions.Hour, host.WorldOptions.Day ?? 0);
-        host.Session = new RemotePlayerSession(connection, host.Gpu.Terrain.HeightAt, clock: clock, tickRate: host.Config.TickRate);
+        var remote = new RemotePlayerSession(connection, host.Gpu.Terrain.HeightAt, clock: clock, tickRate: host.Config.TickRate);
+        host.Session = remote;
         host.Modding.StartMods(db, host.PopData);
         host.Modding.StartDeferredWarmup();
-        host.Session.Advance(0);
+        remote.SyncBootView();
         if (!host.Session.HasWorldView) throw new IOException("The server withdrew the world while scene content loaded. Reconnect to prepare entry again.");
         UpdateFoliageOwnership(host.Session.CurrentSnapshot);
         host.BootHost.BootPlayer(display.Context, interactive);

@@ -900,10 +900,7 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
     PlayerWorldView? _view;
     ulong _clockRevision, _departuresRevision;
     Meitou.Data.World.WeatherTime _weatherTime;
-    byte[]? _staged, _digest;
-    ulong _stagedSequence;
-    bool _stagedBaseline, _stagedCompressed;
-    int _stagedOffset;
+    readonly PublicationStaging _lifecycleStaging = new();
     ulong _latestServerTick;
     double _presentedTick;
     bool _initialized, _failed;
@@ -966,76 +963,123 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
     public PlayerWorldView? View => _initialized && !_failed && _view is { } view ? _itemTags.Join(view) : null;
     public IReadOnlyDictionary<ulong, AnimationTimeline> AnimationTimelines => _entities.Where(p => p.Value.Animation is not null).ToDictionary(p => p.Key, p => p.Value.Animation!);
 
-    public bool Apply(ReadOnlySpan<byte> frame)
+    sealed class PublicationStaging
+    {
+        byte[]? _buffer, _digest;
+        ulong _sequence;
+        bool _baseline, _compressed;
+        int _offset;
+
+        internal bool Active => _buffer is not null;
+
+        internal bool TryComplete(ReadOnlySpan<byte> frame, ulong sessionEpoch, ulong viewEpoch,
+            out byte[] complete, out ulong sequence, out bool baseline, out bool compressed)
+        {
+            complete = [];
+            sequence = 0;
+            baseline = false;
+            compressed = false;
+            if (frame.Length < GameStateWire.HeaderBytes || frame.Length > GameStateWire.FrameBytes)
+                throw new InvalidDataException("Invalid game frame length.");
+            using var input = new MemoryStream(frame.ToArray(), false);
+            using var r = new BinaryReader(input);
+            if (!r.ReadBytes(4).AsSpan().SequenceEqual("MGC1"u8) || r.ReadUInt16() != 21)
+                throw new InvalidDataException("Unknown game frame.");
+            byte flags = r.ReadByte(), reserved = r.ReadByte();
+            if ((flags & ~3) != 0 || reserved != 0)
+                throw new InvalidDataException("Unknown game frame flags.");
+            ulong session = r.ReadUInt64(), epoch = r.ReadUInt64();
+            sequence = r.ReadUInt64();
+            int length = r.ReadInt32(), offset = r.ReadInt32(), count = r.ReadInt32();
+            byte[] hash = r.ReadBytes(32);
+            if (session != sessionEpoch || epoch != viewEpoch)
+                return false;
+            bool validLength = length > 0 && length <= GameStateWire.MaximumBytes;
+            bool validSlice = count > 0 && offset >= 0 && offset <= length - count;
+            if (sequence == 0 || !validLength || !validSlice)
+                throw new InvalidDataException("Invalid game frame bounds.");
+            if (input.Length - input.Position != count)
+                throw new InvalidDataException("Invalid game frame bounds.");
+            baseline = (flags & 1) != 0;
+            compressed = (flags & 2) != 0;
+            if (offset == 0)
+            {
+                if (_buffer is not null)
+                    throw new InvalidDataException("Concurrent game publications exceed staging bound.");
+                _buffer = new byte[length];
+                _digest = hash;
+                _sequence = sequence;
+                _baseline = baseline;
+                _compressed = compressed;
+                _offset = 0;
+            }
+            bool sameHeader = _buffer is not null && _sequence == sequence && _buffer.Length == length;
+            bool sameFlags = _baseline == baseline && _compressed == compressed;
+            bool sameSlice = _offset == offset && hash.AsSpan().SequenceEqual(_digest);
+            if (!sameHeader || !sameFlags || !sameSlice)
+                throw new InvalidDataException("Noncontiguous game publication.");
+            frame[GameStateWire.HeaderBytes..].CopyTo(_buffer.AsSpan(offset));
+            _offset += count;
+            if (_offset != length)
+                return false;
+            complete = _buffer!;
+            _buffer = null;
+            if (!SHA256.HashData(complete).AsSpan().SequenceEqual(_digest))
+                throw new InvalidDataException("Game publication digest mismatch.");
+            return true;
+        }
+    }
+
+    public bool Apply(ReadOnlySpan<byte> frame) => ApplyFrame(_lifecycleStaging, frame);
+
+    public bool ApplyPacked(ReadOnlySpan<byte> packed)
+    {
+        var staging = new PublicationStaging();
+        bool applied = false;
+        GameViewProtocol.Unpack(packed, bytes => applied |= ApplyFrame(staging, bytes.Span));
+        if (staging.Active)
+            throw new InvalidDataException("Noncontiguous game publication.");
+        return applied;
+    }
+
+    bool ApplyFrame(PublicationStaging staging, ReadOnlySpan<byte> frame)
     {
         if (_failed || sessionEpoch == 0 || viewEpoch == 0)
             throw new InvalidDataException("Game replica has failed closed or has no epoch.");
-        if (frame.Length < GameStateWire.HeaderBytes || frame.Length > GameStateWire.FrameBytes)
-            throw new InvalidDataException("Invalid game frame length.");
-        using var input = new MemoryStream(frame.ToArray(), false);
-        using var r = new BinaryReader(input);
-        if (!r.ReadBytes(4).AsSpan().SequenceEqual("MGC1"u8) || r.ReadUInt16() != 21)
-            throw new InvalidDataException("Unknown game frame.");
-        byte flags = r.ReadByte(), reserved = r.ReadByte();
-        if ((flags & ~3) != 0 || reserved != 0)
-            throw new InvalidDataException("Unknown game frame flags.");
-        ulong session = r.ReadUInt64(), epoch = r.ReadUInt64(), sequence = r.ReadUInt64();
-        int length = r.ReadInt32(), offset = r.ReadInt32(), count = r.ReadInt32();
-        byte[] hash = r.ReadBytes(32);
-        if (session != sessionEpoch || epoch != viewEpoch)
+        if (!staging.TryComplete(frame, sessionEpoch, viewEpoch, out var complete, out ulong sequence, out bool baseline, out bool compressed))
             return false;
-        if (sequence == 0 || length <= 0 || length > GameStateWire.MaximumBytes || count <= 0 || offset < 0 || offset > length - count || input.Length - input.Position != count)
-            throw new InvalidDataException("Invalid game frame bounds.");
-        if (offset == 0)
-        {
-            if (_staged is not null)
-                throw new InvalidDataException("Concurrent game publications exceed staging bound.");
-            _staged = new byte[length];
-            _digest = hash;
-            _stagedSequence = sequence;
-            _stagedBaseline = (flags & 1) != 0;
-            _stagedCompressed = (flags & 2) != 0;
-            _stagedOffset = 0;
-        }
-
-        if (_staged is null || _stagedSequence != sequence || _staged.Length != length || _stagedOffset != offset
-            || _stagedBaseline != ((flags & 1) != 0) || _stagedCompressed != ((flags & 2) != 0) || !hash.AsSpan().SequenceEqual(_digest))
-            throw new InvalidDataException("Noncontiguous game publication.");
-        frame[GameStateWire.HeaderBytes..].CopyTo(_staged.AsSpan(offset));
-        _stagedOffset += count;
-        if (_stagedOffset != length)
-            return false;
-        byte[] complete = _staged;
-        _staged = null;
-        if (!SHA256.HashData(complete).AsSpan().SequenceEqual(_digest))
-            throw new InvalidDataException("Game publication digest mismatch.");
         try
         {
-            if (_stagedCompressed) complete = AbsolutePayloadCompression.Expand(complete);
-            ApplyPublication(complete, sequence, _stagedBaseline);
+            if (compressed) complete = AbsolutePayloadCompression.Expand(complete);
+            ApplyPublication(complete, sequence, baseline);
             return true;
         }
         catch
         {
-            _failed = true;
-            _initialized = false;
-            _view = null;
-            foreach (var entity in _entities.Values)
-                entity.Animation?.Withdraw();
-            _entities.Clear();
-            _revisions.Clear();
-            _valueDigests.Clear();
-            _withdrawn.Clear();
-            _deferred.Clear();
-            _deferredBytes = 0;
-            _presentationSources.Clear();
-            _collections.Clear();
-            _animationDescriptors.Clear();
-            _criticalEventFragment = null;
-            _criticalVisualManifest = null;
-            _latestServerTick = 0;
+            FailClosed();
             throw;
         }
+    }
+
+    void FailClosed()
+    {
+        _failed = true;
+        _initialized = false;
+        _view = null;
+        foreach (var entity in _entities.Values)
+            entity.Animation?.Withdraw();
+        _entities.Clear();
+        _revisions.Clear();
+        _valueDigests.Clear();
+        _withdrawn.Clear();
+        _deferred.Clear();
+        _deferredBytes = 0;
+        _presentationSources.Clear();
+        _collections.Clear();
+        _animationDescriptors.Clear();
+        _criticalEventFragment = null;
+        _criticalVisualManifest = null;
+        _latestServerTick = 0;
     }
 
     void ApplyPublication(byte[] bytes, ulong revision, bool baseline)

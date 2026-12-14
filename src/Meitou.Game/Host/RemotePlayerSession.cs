@@ -276,7 +276,11 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
         }
     }
 
-    public int Advance(double realSeconds)
+    public int Advance(double realSeconds) => AdvanceCore(realSeconds, consumeEvents: true);
+
+    public void SyncBootView() => AdvanceCore(0, consumeEvents: false);
+
+    int AdvanceCore(double realSeconds, bool consumeEvents)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!double.IsFinite(realSeconds) || realSeconds < 0)
@@ -303,37 +307,11 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
             PreviousSnapshot = CurrentSnapshot = WorldSnapshot.Empty;
             PublishGround();
         }
-        else if (_receivedVersion != state.Version)
+        else if (_receivedVersion != state.Version || (consumeEvents && !_eventBaseline))
         {
             bool first = _view is null;
             _view = next;
-            var presentationEvents = _connection.ReadPresentationEvents();
-            if (_eventBaseline && _floatersEnabled)
-                foreach (var item in presentationEvents.Floaters.Where(e => e.Id > _eventHighWater && e.Id > _floaterFloor).OrderBy(e => e.Id))
-                {
-                    if (_floaters.Count == 128)
-                        _floaters.Dequeue();
-                    _floaters.Enqueue(item.Value);
-                }
-
-            if (_eventBaseline && _soundsEnabled)
-                foreach (var item in presentationEvents.Sounds.Where(e => e.Id > _eventHighWater && e.Id > _soundFloor).OrderBy(e => e.Id))
-                {
-                    _sounds.Enqueue(item.Value);
-                }
-
-            if (_eventBaseline)
-                foreach (var item in presentationEvents.Speech.Where(e => e.Id > _eventHighWater).OrderBy(e => e.Id))
-                {
-                    if (_publicSpeech.Count == 128)
-                        _publicSpeech.Dequeue();
-                    _publicSpeech.Enqueue(item.Line);
-                }
-
-            ReceiveCombatVisuals(presentationEvents);
-            _eventHighWater = Math.Max(_eventHighWater, presentationEvents.HighWater);
-            _eventBaseline = true;
-            AcknowledgeConsumedPresentationEvents();
+            if (consumeEvents) ConsumePresentationEvents();
             if (_chosenFaction is { } faction && !next.Factions.Any(f => f.Faction == faction))
                 _chosenFaction = null;
             _selection.RemoveAll(id => !next.Roles.Any(r => r.Character == id && r.Available && !r.Dead));
@@ -375,6 +353,30 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
         for (int i = 0; i < ticks; i++)
             Tick();
         return ticks;
+    }
+
+    void ConsumePresentationEvents()
+    {
+        var presentationEvents = _connection.ReadPresentationEvents();
+        if (_eventBaseline && _floatersEnabled)
+            foreach (var item in presentationEvents.Floaters.Where(e => e.Id > _eventHighWater && e.Id > _floaterFloor).OrderBy(e => e.Id))
+            {
+                if (_floaters.Count == 128) _floaters.Dequeue();
+                _floaters.Enqueue(item.Value);
+            }
+        if (_eventBaseline && _soundsEnabled)
+            foreach (var item in presentationEvents.Sounds.Where(e => e.Id > _eventHighWater && e.Id > _soundFloor).OrderBy(e => e.Id))
+                _sounds.Enqueue(item.Value);
+        if (_eventBaseline)
+            foreach (var item in presentationEvents.Speech.Where(e => e.Id > _eventHighWater).OrderBy(e => e.Id))
+            {
+                if (_publicSpeech.Count == 128) _publicSpeech.Dequeue();
+                _publicSpeech.Enqueue(item.Line);
+            }
+        ReceiveCombatVisuals(presentationEvents);
+        _eventHighWater = Math.Max(_eventHighWater, presentationEvents.HighWater);
+        _eventBaseline = true;
+        AcknowledgeConsumedPresentationEvents();
     }
 
     public ActionState Tick()

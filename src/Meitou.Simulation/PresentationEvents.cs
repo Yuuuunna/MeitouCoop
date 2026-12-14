@@ -22,11 +22,17 @@ public sealed record PresentationEventBatch(ulong HighWater, IReadOnlyList<Float
 internal sealed class PresentationEventJournal(TimeProvider? clock = null)
 {
     internal const int Capacity = 512;
+    const float PoolEmitSeconds = 0.5f;
+    const float PoolSameSpotSquared = 10f;
     static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(3);
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
     readonly object _gate = new();
     readonly Queue<Entry> _entries = [];
+    readonly Dictionary<CharacterId, PoolState> _pools = [];
+    readonly List<CharacterId> _expiredPools = [];
+    long _lastPoolPrune = (clock ?? TimeProvider.System).GetTimestamp();
     ulong _sequence;
+    readonly record struct PoolState(long LastTimestamp, Vector3 At, uint Colour, float WeightedAmount, float Dt);
     sealed record SpeechData(CharacterId Speaker, SaidLine Line);
     sealed record Entry(ulong Id, long Born, Floater? Floater, SoundEvent? Sound, PlayerId? TargetOwner, PlayerId? SourceOwner,
         SpeechData? Speech = null, BloodVisual? Blood = null, CharacterId? Spark = null);
@@ -36,10 +42,43 @@ internal sealed class PresentationEventJournal(TimeProvider? clock = null)
         if (value.Mark.Race is { Length: > 4096 }) throw new ArgumentException("Blood effect race identity is too long.", nameof(value));
         lock (_gate)
         {
-            Trim(); if (_entries.Count == Capacity) _entries.Dequeue();
-            _entries.Enqueue(new(checked(++_sequence), _clock.GetTimestamp(), null, null, null, null, Blood: value));
+            long now = _clock.GetTimestamp();
+            Trim(now);
+            if (!TryPrepareBlood(now, ref value)) return;
+            if (_entries.Count == Capacity) _entries.Dequeue();
+            _entries.Enqueue(new(checked(++_sequence), now, null, null, null, null, Blood: value));
         }
     }
+
+    bool TryPrepareBlood(long now, ref BloodVisual value)
+    {
+        var mark = value.Mark;
+        if (mark.Kind != BloodMarkKind.Pool || mark.Who.IsNone) return true;
+        var who = mark.Who;
+        if (!_pools.TryGetValue(who, out var state) || !SamePool(state, mark))
+        {
+            _pools[who] = new(now, mark.Position, mark.Colour, 0, 0);
+            return true;
+        }
+        float totalDt = state.Dt + value.TickSeconds;
+        if (totalDt > 1f)
+        {
+            _pools[who] = new(now, mark.Position, mark.Colour, 0, 0);
+            return true;
+        }
+        float totalAmount = state.WeightedAmount + mark.Amount * value.TickSeconds;
+        if (totalDt < PoolEmitSeconds)
+        {
+            _pools[who] = new(now, state.At, state.Colour, totalAmount, totalDt);
+            return false;
+        }
+        value = value with { Mark = mark with { Amount = totalAmount / totalDt }, TickSeconds = totalDt };
+        _pools[who] = new(now, mark.Position, mark.Colour, 0, 0);
+        return true;
+    }
+
+    static bool SamePool(in PoolState state, in BloodMark mark) =>
+        state.Colour == mark.Colour && Vector2.DistanceSquared(new(state.At.X, state.At.Z), new(mark.Position.X, mark.Position.Z)) <= PoolSameSpotSquared;
     internal void AddSpark(CharacterId who)
     {
         lock (_gate)
@@ -82,10 +121,17 @@ internal sealed class PresentationEventJournal(TimeProvider? clock = null)
             _entries.Enqueue(new(checked(++_sequence), _clock.GetTimestamp(), null, null, owner, null, new(speaker, line)));
         }
     }
-    void Trim()
+    void Trim() => Trim(_clock.GetTimestamp());
+
+    void Trim(long now)
     {
-        long now = _clock.GetTimestamp();
         while (_entries.TryPeek(out var first) && _clock.GetElapsedTime(first.Born, now) > Lifetime) _entries.Dequeue();
+        if (_pools.Count == 0 || _clock.GetElapsedTime(_lastPoolPrune, now) < Lifetime) return;
+        _expiredPools.Clear();
+        foreach (var pair in _pools)
+            if (_clock.GetElapsedTime(pair.Value.LastTimestamp, now) > Lifetime) _expiredPools.Add(pair.Key);
+        foreach (var key in _expiredPools) _pools.Remove(key);
+        _lastPoolPrune = now;
     }
     internal PresentationEventBatch Capture(PlayerId player, IReadOnlySet<CharacterId> visible, Func<Vector3, bool> nearby)
     {

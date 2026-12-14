@@ -756,7 +756,7 @@ public sealed class RemoteGameSession : IAsyncDisposable
         CheckEpoch(_staged.Identity.SessionEpoch, _staged.Identity.ViewEpoch);
         if (_staged.Identity.LifecycleWatermark != _commitPublication)
             throw new InvalidDataException("View commit does not name the staged publication.");
-        GameViewProtocol.Unpack(_staged.Bytes.Span, bytes => _replica!.Apply(bytes.Span));
+        _replica!.ApplyPacked(_staged.Bytes.Span);
         _staged.Dispose();
         _staged = null;
         if (_replica!.View is not { } committed || committed.Publication < _commitPublication)
