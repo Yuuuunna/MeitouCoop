@@ -31,7 +31,14 @@ public enum QuicTransportEventKind : uint
 public readonly record struct QuicTransportEvent(QuicTransportEventKind Kind, QuicLane Lane, uint NativeStatus, ulong SendToken, int Length);
 /// <summary>Byte counters include encryption, ACK and retransmission UDP payloads. Packet counters are QUIC packets,
 /// not UDP datagrams: packet coalescing prevents exact IP/UDP header accounting from these statistics.</summary>
-public readonly record struct QuicTransportStatistics(ulong SentUdpPayloadBytes, ulong ReceivedUdpPayloadBytes, ulong SentQuicPackets, ulong ReceivedQuicPackets, ulong RttMicroseconds, ushort MaxDatagramLength, ulong NativeOutstandingBytes, ulong NativeOutstandingSends, ulong QueuedReceiveBytes, ulong QueuedEvents);
+public readonly record struct QuicTransportStatistics(ulong SentUdpPayloadBytes, ulong ReceivedUdpPayloadBytes, ulong SentQuicPackets, ulong ReceivedQuicPackets, ulong RttMicroseconds, ushort MaxDatagramLength, ulong NativeOutstandingBytes, ulong NativeOutstandingSends, ulong QueuedReceiveBytes, ulong QueuedEvents)
+{
+    /// <summary>Unavailable on TCP and older native transports.</summary>
+    public QuicReliability? Reliability { get; init; }
+}
+
+/// <summary>Loss suspicions and subsequent corrections are independent counters, not retransmission bytes.</summary>
+public readonly record struct QuicReliability(ulong Suspected, ulong Spurious, ulong Congestion, ulong Duplicates);
 /// <summary>
 /// A client/accepted connection, or a listener accepting up to 32 independently owned connections.
 /// Connections have three client-opened reliable streams and one unreliable datagram lane.
@@ -48,6 +55,7 @@ public sealed unsafe class NativeQuicEndpoint : IGameEndpoint
     private readonly SendDelegate _send;
     private readonly PollDelegate _poll;
     private readonly StatisticsDelegate _statistics;
+    private readonly bool _extendedStatistics;
     private readonly AcceptDelegate _accept;
     private readonly ListenPortDelegate _listenPort;
     private readonly ResourcesDelegate _resources;
@@ -87,7 +95,8 @@ public sealed unsafe class NativeQuicEndpoint : IGameEndpoint
             _openLanes = Export<OpenLanesDelegate>("mtq_open_lanes");
             _send = Export<SendDelegate>("mtq_send");
             _poll = Export<PollDelegate>("mtq_poll");
-            _statistics = Export<StatisticsDelegate>("mtq_statistics");
+            _extendedStatistics = NativeLibrary.TryGetExport(module, "mtq_statistics_v2", out var statistics);
+            _statistics = _extendedStatistics ? Marshal.GetDelegateForFunctionPointer<StatisticsDelegate>(statistics) : Export<StatisticsDelegate>("mtq_statistics");
             _accept = Export<AcceptDelegate>("mtq_accept");
             _listenPort = Export<ListenPortDelegate>("mtq_listener_port");
             _resources = Export<ResourcesDelegate>("mtq_resources");
@@ -128,6 +137,7 @@ public sealed unsafe class NativeQuicEndpoint : IGameEndpoint
         _openLanes = listener._openLanes;
         _send = listener._send;
         _poll = listener._poll;
+        _extendedStatistics = listener._extendedStatistics;
         _statistics = listener._statistics;
         _accept = listener._accept;
         _resources = listener._resources;
@@ -301,10 +311,13 @@ public sealed unsafe class NativeQuicEndpoint : IGameEndpoint
         lock (_gate)
         {
             RequireOpen();
-            Span<ulong> values = stackalloc ulong[10];
+            Span<ulong> values = stackalloc ulong[14];
             fixed (ulong* pointer = values)
                 Check(_statistics(_handle.DangerousGetHandle(), pointer), "statistics");
-            return new(values[0], values[1], values[2], values[3], values[4], checked((ushort)values[5]), values[6], values[7], values[8], values[9]);
+            return new(values[0], values[1], values[2], values[3], values[4], checked((ushort)values[5]), values[6], values[7], values[8], values[9])
+            {
+                Reliability = _extendedStatistics ? new(values[10], values[11], values[12], values[13]) : null
+            };
         }
     }
 

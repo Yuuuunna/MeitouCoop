@@ -74,7 +74,7 @@ sealed class DiagnosticHealthSampler(DiagnosticRecorder recorder)
         lock (_gate)
         {
             CheckEpoch();
-            recorder.Sample(new(Stopwatch.GetTimestamp(), process.WorkingSet64, GC.GetTotalMemory(false), process.TotalProcessorTime.TotalMilliseconds,
+            recorder.Sample(new(Stopwatch.GetTimestamp(), Environment.WorkingSet, GC.GetTotalMemory(false), process.TotalProcessorTime.TotalMilliseconds,
                 GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), _frames, _frameMax, _tick, _workMax, _tickMax, _queue, _debt, _presentation)
                 { SlowTick = _slowTick });
             _slowTick = null;

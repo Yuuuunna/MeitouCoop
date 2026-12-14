@@ -21,6 +21,8 @@ public sealed record GameStateMotionPublication(IReadOnlyList<GameMotionCapture>
 public readonly record struct GameComponentZone(ushort Field, ZoneCoordinate Zone);
 public sealed record GameStatePublication(ulong Sequence, bool Baseline, IReadOnlyList<byte[]> Frames)
 {
+    /// <summary>Largest single entity record before compression. Never serialized on the wire.</summary>
+    public (ulong Entity, ushort Field, int Bytes) LargestRecord { get; init; }
     public IReadOnlyDictionary<ushort, long> ComponentBytes { get; init; } = new Dictionary<ushort, long>();
     /// <summary>Optional spatial subset of ComponentBytes for server-side diagnostics.</summary>
     public IReadOnlyDictionary<GameComponentZone, long>? ComponentZoneBytes { get; init; }
@@ -423,6 +425,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
     {
         var totals = new Dictionary<ushort, long>();
         var zoned = measureZones ? new Dictionary<GameComponentZone, long>() : null;
+        (ulong Entity, ushort Field, int Bytes) largest = default;
         writer.Write(records.Count);
         foreach (var r in records)
         {
@@ -431,6 +434,8 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
             writer.Write(r.Generation);
             writer.Write(r.Field);
             WriteValue(writer, r.Data);
+            if (measureZones && r.Entity != 0 && r.Data.Length + 19 > largest.Bytes)
+                largest = (r.Entity, r.Field, r.Data.Length + 19);
             CountComponent(totals, zoned, r.Field, r.Data.Length, r.Zone);
         }
 
@@ -442,6 +447,7 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
         {
             MoreTerrain = _terrain.Pending || _maps.Pending,
             ComponentBytes = totals,
+            LargestRecord = largest,
             ComponentZoneBytes = zoned,
         };
     }

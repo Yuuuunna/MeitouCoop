@@ -5,6 +5,9 @@
     <ServerGarbageCollection>true</ServerGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.6" />
+    <PackageReference Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.661903" />
+    <EmbeddedResource Include="Performance/Viewer.html" />
     <ProjectReference Include="../Meitou.Runtime/Meitou.Runtime.csproj" />
     <InternalsVisibleTo Include="Meitou.Tests" />
   </ItemGroup>

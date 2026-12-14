@@ -164,6 +164,7 @@ public sealed partial class GameStatePublisher
             writer.Write(parts[i].Count);
             var totals = new Dictionary<ushort, long>();
             var zoned = measureZones ? new Dictionary<GameComponentZone, long>() : null;
+            (ulong Entity, ushort Field, int Bytes) largest = default;
             foreach (var record in parts[i])
             {
                 writer.Write(record.Kind);
@@ -171,6 +172,8 @@ public sealed partial class GameStatePublisher
                 writer.Write(record.Generation);
                 writer.Write(record.Field);
                 WriteValue(writer, record.Value);
+                if (measureZones && record.Entity != 0 && record.Value.Length + 19 > largest.Bytes)
+                    largest = (record.Entity, record.Field, record.Value.Length + 19);
                 var position = measureZones && record.Entity != 0 ? ZoneOfEntity(record.Entity) : null;
                 CountComponent(totals, zoned, record.Field, record.Value.Length, position);
             }
@@ -185,6 +188,7 @@ public sealed partial class GameStatePublisher
                 Motion = i == 0 ? roots.Motion : [],
                 WithdrawnMotion = i == 0 ? roots.WithdrawnMotion : [],
                 ComponentBytes = totals,
+                LargestRecord = largest,
                 ComponentZoneBytes = zoned,
             });
         }

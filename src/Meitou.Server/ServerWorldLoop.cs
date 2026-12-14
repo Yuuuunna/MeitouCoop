@@ -13,6 +13,8 @@ namespace Meitou.Server;
 public sealed class ServerWorldLoop : IAsyncDisposable
 {
     readonly WorldRuntime _runtime;
+    /// <summary>Installed by the dedicated server only. Lifetime surrounds the loop.</summary>
+    internal ServerPerformance? Performance { get; init; }
     /// <summary>Allow timer jitter, but repay long stalls at the presentation clock's five percent slew limit.</summary>
     double _stepCredit = 1;
     readonly CancellationTokenSource _stop = new();
@@ -31,7 +33,7 @@ public sealed class ServerWorldLoop : IAsyncDisposable
 
     interface IWork
     {
-        void Execute();
+        void Execute(ServerPerformance? performance);
         void Fail(Exception error);
     }
 
@@ -40,7 +42,7 @@ public sealed class ServerWorldLoop : IAsyncDisposable
         readonly long _queued = Stopwatch.GetTimestamp();
         public TaskCompletionSource<T> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public void Execute()
+        public void Execute(ServerPerformance? performance)
         {
             if (cancellation.IsCancellationRequested)
             {
@@ -49,6 +51,8 @@ public sealed class ServerWorldLoop : IAsyncDisposable
             }
 
             long started = Stopwatch.GetTimestamp();
+            var owner = performance?.Owner;
+            if (owner is not null) owner.Running = origin;
             try
             {
                 Result.TrySetResult(action());
@@ -61,6 +65,8 @@ public sealed class ServerWorldLoop : IAsyncDisposable
             {
                 double queueMs = Stopwatch.GetElapsedTime(_queued, started).TotalMilliseconds;
                 double executeMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                if (owner is not null) owner.Running = null;
+                if (executeMs >= 1 || queueMs >= 5) performance?.Job(origin, queueMs, executeMs);
                 if (executeMs >= 100 || queueMs >= 500)
                     Console.WriteLine($"server    {DateTime.UtcNow:O} slow owner job: origin={origin} queueMs={queueMs:F0} executeMs={executeMs:F0}");
             }
@@ -122,14 +128,18 @@ public sealed class ServerWorldLoop : IAsyncDisposable
         profile.Enabled = diagnostics?.Recorder.Enabled == true;
         if (profile.Enabled) profile.Clear();
         var pause = profile.Enabled ? GC.GetTotalPauseDuration() : default;
+        long previousTick = world.Tick;
         long tickStarted = Stopwatch.GetTimestamp();
         Advance(seconds);
 
         double workMs = Stopwatch.GetElapsedTime(started, tickStarted).TotalMilliseconds;
-        double tickMs = Stopwatch.GetElapsedTime(tickStarted).TotalMilliseconds;
+        long end = Stopwatch.GetTimestamp();
+        double tickMs = Stopwatch.GetElapsedTime(tickStarted, end).TotalMilliseconds;
         string? detail = profile.Enabled && tickMs >= WorldRuntime.TickSeconds * 1000
             ? Breakdown(world, GC.GetTotalPauseDuration() - pause) : null;
         diagnostics?.ServerPass(world.Tick, workMs, tickMs, _work.Reader.Count, _runtime.PendingGameSeconds, detail);
+        if (profile.Enabled) Performance?.Owner.Pass(diagnostics!.Epoch, _runtime.Speed, world.Tick, previousTick != world.Tick,
+            OwnerHistory.Ms(end), workMs, tickMs, _work.Reader.Count, _runtime.PendingGameSeconds, detail, world);
         if (workMs >= 500 || tickMs >= 500)
             Console.WriteLine($"server    {DateTime.UtcNow:O} slow owner pass: workMs={workMs:F0} tickMs={tickMs:F0} tick={world.Tick} " +
                 $"debtSeconds={_runtime.PendingGameSeconds:F2}");
@@ -166,7 +176,7 @@ public sealed class ServerWorldLoop : IAsyncDisposable
                 double seconds = Stopwatch.GetElapsedTime(previous, now).TotalSeconds;
                 previous = now;
                 for (int i = 0; i < 64 && !_stop.IsCancellationRequested && _work.Reader.TryRead(out var item); i++)
-                    item.Execute();
+                    item.Execute(Performance);
                 if (workReady.IsCompleted)
                     workReady = _work.Reader.WaitToReadAsync(_stop.Token).AsTask();
                 RunPass(seconds, now);

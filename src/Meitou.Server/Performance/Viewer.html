@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>Meitou · 服务端性能</title>
+<style>
+:root{color-scheme:dark;--ink:#edf2f8;--muted:#98adbe;--line:#2b3b4c;--green:#6cddbc;--amber:#ffc275}
+*{box-sizing:border-box}body{margin:auto;padding:32px 4vw 80px;max-width:1560px;background:#0b131e;color:var(--ink);font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+header,.flex,nav{display:flex;gap:14px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:22px}
+h1{font-size:24px;margin:4px 0;font-weight:600}h2{font-size:16px;margin:0 0 12px}p,small,.muted{color:var(--muted);margin:5px 0}b,summary{font-weight:600}strong{color:var(--green);letter-spacing:.15em;font-size:12px}
+article{margin:14px 0;border:1px solid var(--line);border-radius:12px;background:#111e2c;padding:19px;min-width:0}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.metric{padding:12px 16px;background:#162536;border-radius:9px;color:var(--muted)}
+.metric b{display:block;color:var(--ink);font-size:21px;font-variant-numeric:tabular-nums}button,select,input{font:inherit;background:#1b2b3c;border:1px solid #3b5066;border-radius:6px;padding:6px 12px;color:inherit;max-width:100%}
+input[type=range]{width:100%;accent-color:var(--green);padding:0}button,select,summary{cursor:pointer}button:hover,button.active{color:var(--green);border-color:var(--green)}canvas{display:block;width:100%;cursor:crosshair}
+nav{border-bottom:1px solid var(--line);padding-bottom:12px;margin-top:24px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}td,th{text-align:right;padding:7px 12px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500}td:first-child,th:first-child{text-align:left}
+tr:hover{background:#1c3145}.scroll{overflow:auto;max-height:440px}details{margin-left:16px}summary{font:13px/1.9 Consolas,monospace;white-space:nowrap}
+#detail,#warn,#hint{overflow-wrap:anywhere}#warn{color:var(--amber)}#chart{height:230px}#error{white-space:pre-wrap;color:var(--amber)}#time{font-variant-numeric:tabular-nums}
+</style>
+<header><div><strong>MEITOU　/　SERVER</strong><h1 id="title">服务端性能记录</h1><div id="meta" class="muted"></div></div><button id="export">导出 JSON</button></header>
+<div id="error"></div><main hidden id="main">
+<div class="metrics" id="summary"></div>
+<article><div class="flex"><h2>现场时间轴</h2><span class="muted">橙色标记为触发区间，点击曲线或拖动滑块查看当时的记录</span></div>
+<canvas id="chart"></canvas><input aria-label="选取采样区间" id="range" type="range" min="0">
+<div class="flex"><button id="prev">上一异常</button><button id="next">下一异常</button><b id="time"></b><span id="warn"></span></div>
+<div id="detail"></div></article>
+<nav id="tabs"></nav>
+<article id="world"><h2>世界线程 · 采样区间内的模拟 Tick</h2><div id="ticks"></div><div class="flex"><div id="systems"></div><div id="phases"></div></div><p>耗时列使用实际经过时间。阶段、系统、细项和 GC 暂停时间可能重叠。</p></article>
+<article id="traffic" hidden><div class="flex"><h2>玩家传输</h2><select aria-label="连接" id="player"></select></div><div id="connections"></div><div id="components"></div>
+<p>玩家编号 / 连接代次。组件为压缩前记录或已提交运动载荷，帧为发布数据，均不可与传输量相加。TCP 统计 TLS 前数据，QUIC 统计 UDP 载荷。丢包修正可能跨区间，不等于重传字节。网卡包含其他进程及虚拟接口。</p></article>
+<article id="profile" hidden><h2>调用树与火焰图</h2><p id="profileStatus"></p><div class="flex"><select aria-label="线程" id="thread"></select><select id="kind" aria-label="样本类型"><option value="managed">托管栈样本</option><option value="external">外部调用 / 等待</option><option value="alloc">分配估算字节</option></select><select id="span" aria-label="时间范围"><option value="all">全部样本</option><option value="near">选中时间 ± 1 秒</option></select><input id="search" placeholder="筛选方法、程序集或模组"></div>
+<p id="hint"></p><div class="scroll"><canvas id="flame"></canvas></div><div class="scroll" id="tree"></div><h2>线程 CPU 时间</h2><div id="cpu"></div></article>
+<article id="events" hidden><h2>首次触发时的链路事件</h2><p>来自服务端共享的 8192 条事件缓冲，按距离触发时间排序。高负载时可能只覆盖最后一小段。</p><div id="trace"></div></article>
+<p id="footer"></p></main>
+<script id="payload" type="application/octet-stream"><!--PAYLOAD--></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),fmt=(x,n=1)=>x==null?'—':x.toFixed(n),txt=(id,v)=>$(id).textContent=v;
+function node(tag,text){const el=document.createElement(tag);if(text!=null)el.textContent=text;return el}
+function table(id,head,rows){
+ const wrap=node('div'),t=node('table');wrap.className='scroll';
+ for(const [i,row] of [head,...rows].entries()){const tr=node('tr');for(const cell of row)tr.append(node(i?'td':'th',cell));t.append(tr)}
+ wrap.append(rows.length?t:node('p','此区间没有对应记录'));$(id).replaceChildren(wrap)
+}
+function surface(id,h){
+ const c=$(id),w=c.clientWidth,k=window.devicePixelRatio||1;
+ c.style.height=h+'px';c.width=w*k;c.height=h*k;
+ const ctx=c.getContext('2d');ctx.scale(k,k);ctx.font='12px Segoe UI, sans-serif';return [ctx,w]
+}
+async function load(){
+ const bytes=Uint8Array.from(atob($('payload').textContent.trim()),x=>x.charCodeAt(0));
+ const data=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+ const d=JSON.parse(data.replace(/"(Connection|Generation|Entity|Request|Publication)":(\d+)/g,'"$1":"$2"'));
+ const r=d.Report,a=r.Timeline,p=r.Profile,zero=Date.parse(d.Origin),clock=x=>new Date(zero+x).toISOString().slice(11,23);
+ $('export').onclick=()=>{const link=node('a');link.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));link.download='meitou-'+r.Id+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)};
+ $('main').hidden=false;txt('title',r.Reason);txt('meta',new Date(zero+r.Start).toISOString().replace('T',' ').replace('Z',' UTC')+'　·　'+r.State+'　·　'+d.Cores+' 核');
+ txt('footer','本地诊断 · '+r.Id+'　/　运行 '+d.Run+'　/　时间均为 UTC');
+ if(!a.length){txt('error','本次采集未收到健康样本');return}
+ const first=a[0].At-a[0].Duration,total=a.at(-1).At-first,peak=f=>Math.max(...a.map(f)),ms=a.flatMap(x=>x.Owner.Ticks.map(t=>t.Ms)).sort((x,y)=>x-y);
+ const quantile=k=>ms[Math.ceil(ms.length*k)-1],tx=x=>x.Sent+x.Received;
+ for(const [name,value] of [['进程 CPU 峰值',fmt(peak(x=>x.Host.Cpu))+'%'],['Tick P95 / P99 · ms',fmt(quantile(.95))+' / '+fmt(quantile(.99))],['最慢 Tick',fmt(ms.at(-1))+' ms'],['最长心跳间隔',fmt(peak(x=>x.Owner.GapMs))+' ms'],['游戏收发峰值',fmt(peak(tx))+' KiB/s'],['单区间 GC 峰值',fmt(peak(x=>x.Host.Pause))+' ms']]){
+  const m=node('div',name);m.className='metric';m.append(node('b',value));$('summary').append(m)
+ }
+ let index=Math.max(0,a.findIndex(x=>x.At>=r.Start)),tab='world';
+ const range=$('range');range.max=a.length-1;
+ const rows=[['进程 CPU %',x=>x.Host.Cpu,'#69dcbd',100],['模拟 / 服务 ms',x=>x.Owner.PassMs,'#8ab9ff',1],['游戏 KiB/s',tx,'#c5a0ff',1],['GC 暂停 ms',x=>x.Host.Pause,'#ffc275',1]];
+ function chart(){
+  const [c,w]=surface('chart',230),pos=t=>(t-first)/total*w;
+  for(const x of a.filter(x=>x.Alarm)){c.fillStyle='#ffac4b22';c.fillRect(pos(x.At-x.Duration),0,Math.max(2,x.Duration*w/total),218)}
+  rows.forEach(([label,f,color,min],i)=>{
+   const y=i*55,base=y+51,max=Math.max(min,peak(f));
+   c.fillStyle=color;c.fillText(label+'   '+fmt(f(a[index])),2,y+14);
+   c.fillStyle='#2b3b4c';c.fillRect(0,base,w,1);c.strokeStyle=color;c.lineWidth=1.6;c.beginPath();
+   for(const x of a){const height=base-32*f(x)/max;c.lineTo(pos(x.At-x.Duration),height);c.lineTo(pos(x.At),height)}c.stroke()
+  });
+  c.fillStyle='#f5fafb';c.fillRect(Math.min(w-2,pos(a[index].At)),0,1.5,217);
+  c.fillStyle='#98adbe';c.fillText(clock(first),0,229);c.fillText(clock(a.at(-1).At),w-84,229)
+ }
+ function traffic(x){
+  const players=x.Players.filter(q=>!$('player').value||q.Player===$('player').value).sort((l,h)=>txRate(h)-txRate(l));
+  function txRate(q){return q.Tx+q.Rx}
+  table('connections',['玩家','传输','发送 KiB/s','接收 KiB/s','RTT ms','疑似丢包 / 修正','拥塞 / 重复包','未完成 B','接收排队 B','发布帧 B','基线次数','最高流量区域 / B','最大实体记录 / 字段 / 大小'],
+   players.map(q=>[q.Player,q.Transport,fmt(q.Tx),fmt(q.Rx),q.RttUs?fmt(q.RttUs/1000):'—',q.Reliability?[q.Reliability.Suspected,q.Reliability.Spurious].join(' / '):'—',q.Reliability?[q.Reliability.Congestion,q.Reliability.Duplicates].join(' / '):'—',q.Outstanding,q.Queued,q.Frames,q.Baselines,q.Zone?[q.Zone.Zone.X,q.Zone.Zone.Y].join(', ')+' / '+q.Zone.Bytes:'—',q.Largest||'—']));
+  table('components',['玩家','同步组件','字节'],players.flatMap(q=>q.Components.map(c=>[q.Player,c.Component,c.Bytes])).sort((a,b)=>b[2]-a[2]))
+ }
+ $('player').add(new Option('全部连接',''));for(const id of new Set(a.flatMap(x=>x.Players.map(p=>p.Player))))$('player').add(new Option(id,id));
+ function show(){
+  const x=a[index],h=x.Host,o=x.Owner;range.value=index;chart();
+  txt('time',clock(x.At)+'　·　'+fmt(x.Duration)+' ms　·　'+(index+1)+' / '+a.length);
+  txt('warn',[x.Alarm,o.Lost?'遗漏 '+o.Lost+' Tick':'',x.Online>x.Players.length?'仅展示前 32 个连接':''].filter(Boolean).join(' · '));
+  $('detail').replaceChildren(...[
+   '整机 CPU '+fmt(h.SystemCpu)+'%　进程 '+fmt(h.Cpu)+'%　工作集 '+h.WorkingMiB+' MiB　托管堆 '+h.HeapMiB+' MiB　分配 '+fmt(h.Allocated/1048576)+' MiB　GC 代数 '+[h.Gen0,h.Gen1,h.Gen2].join(' / '),
+   '倍速 ×'+o.Speed+'　区间 TPS '+fmt(o.Ticks.length*1000/x.Duration)+'　积压 '+fmt(o.Debt,3)+' s　任务批次 '+fmt(o.WorkMs)+' ms　排队 '+fmt(o.WaitMs)+' ms　心跳间隔 '+fmt(o.GapMs)+' ms　世界队列 '+o.Queue+'　线程池 '+h.Threads+' / 待处理 '+h.Pending,
+   '在线 '+x.Online+'　发送 / 接收（KiB/s）　游戏 '+fmt(x.Sent)+' / '+fmt(x.Received)+'　网卡 '+fmt(h.Tx)+' / '+fmt(h.Rx),o.Job
+  ].filter(Boolean).map(s=>node('p',s)));
+  if(tab==='world')table('ticks',['Tick','时间 UTC','线程','耗时 ms','慢 Tick 分解'],o.Ticks.map(t=>[t.Tick,clock(t.End),t.Thread,fmt(t.Ms,2),t.Detail||'—']));
+  if(tab==='world'){
+   const t=o.Peak;
+   function costs(id,name,names,values){
+    if(!values){$(id).replaceChildren();return}
+    table(id,[name+' · Tick '+t.Tick,'耗时 ms'],values.map((v,i)=>[names[i],v]).filter(row=>row[1]>0).sort((a,b)=>b[1]-a[1]).map(([n,v])=>[n,fmt(v,3)]))
+   }
+   costs('systems','区间最慢 Tick · 系统',t?.Names,t?.Systems);costs('phases','阶段',d.Phases,t?.Phases)
+  }
+  if(tab==='traffic')traffic(x);
+  if(tab==='profile')profile()
+ }
+ function move(step){for(let i=index+step;i>=0&&i<a.length;i+=step)if(a[i].Alarm){index=i;show();break}}
+ $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);
+ range.oninput=()=>{index=+range.value;show()};$('player').onchange=show;
+ $('chart').onclick=e=>{const t=first+e.offsetX/$('chart').clientWidth*total;index=a.findIndex(x=>x.At>=t);if(index<0)index=a.length-1;show()};
+ function profile(){
+  if(!p)return;
+  const q=$('search').value.toLowerCase(),kind=$('kind').value,thread=$('thread').value,all=$('span').value==='all';
+  const root={name:'all',n:0,kids:new Map()},shown=p.Stacks.map(s=>s.join(' ').toLowerCase().includes(q));
+  for(const hit of p.Counts){
+   if(!hit.Kind.startsWith(kind)||!shown[hit.Stack]||thread&&thread!=hit.Thread||!all&&Math.abs(hit.At-a[index].At)>1000)continue;
+   let current=root;current.n+=hit.Value;
+   const frames=p.Stacks[hit.Stack];for(const name of kind==='alloc'?[...frames,hit.Kind]:frames){
+    if(!current.kids.has(name))current.kids.set(name,{name,n:0,kids:new Map()});
+    current=current.kids.get(name);current.n+=hit.Value
+   }
+  }
+  const count=root.n+' '+(kind==='alloc'?'B':'样本');txt('hint',count+'　·　悬停查看方法，点击色块筛选');
+  const box=$('tree');box.replaceChildren();
+  const sorted=tree=>[...tree.kids.values()].sort((x,y)=>y.n-x.n);
+  function expand(el,item){
+   for(const kid of sorted(item)){
+    const line=node('details');line.append(node('summary',fmt(100*kid.n/root.n)+'%　'+kid.n+'　'+kid.name));
+    line.ontoggle=()=>{if(line.open&&line.childElementCount===1)expand(line,kid)};el.append(line)
+   }
+  }
+  expand(box,root);
+  const rects=[];let height=0;
+  function layout(item,left,width,depth){
+   for(const child of sorted(item)){
+    const w=child.n/item.n*width;
+    if(w>=1){rects.push([left,w,depth*22,child]);height=Math.max(height,depth*22+22);layout(child,left,w,depth+1)}
+    left+=w
+   }
+  }
+  layout(root,0,$('flame').clientWidth,0);
+  const [c]=surface('flame',Math.max(4,height));
+  for(const [x,w,y,v] of rects){
+   c.fillStyle='hsl('+(155+(v.name.length*23)%76)+' 55% '+(53+(y%12))+'%)';c.fillRect(x,y,w-1,20);
+   if(w<28)continue;
+   c.save();c.beginPath();c.rect(x,y,w-2,20);c.clip();c.fillStyle='#0a1e2a';c.fillText(v.name,x+4,y+14);c.restore()
+  }
+  function hit(e){return rects.find(([x,w,y])=>e.offsetX>=x&&e.offsetX<x+w&&e.offsetY>=y&&e.offsetY<y+20)?.[3]}
+  $('flame').onmousemove=e=>{const v=hit(e);if(v)txt('hint',count+'　·　'+fmt(v.n*100/root.n)+'%　'+v.name)};
+  $('flame').onclick=e=>{const v=hit(e);if(v){$('search').value=v.name;profile()}}
+ }
+ if(p){
+  $('thread').add(new Option('全部线程',''));
+  for(const id of new Set(p.Counts.map(c=>c.Thread)))$('thread').add(new Option('TID '+id,id));
+  for(const id of ['thread','kind','span','search'])$(id).oninput=profile;
+  txt('profileStatus',p.Failure||('采样 '+clock(p.Start)+' – '+clock(p.End)+'　'+(p.Threshold?'仅保留超过 '+p.Threshold+' ms 的世界 Tick':'全线程')+'。栈样本反映经过时间，含等待。线程 CPU 为整个采集段的实测差值，限首尾可读的线程。丢事件 '+p.Lost+'，无栈 '+p.Unresolved+'，超限 '+p.Omitted+'。'));
+  table('cpu',['原生线程 ID','CPU ms'],Object.entries(p.CpuMs).sort((a,b)=>b[1]-a[1]).map(([id,v])=>[id,fmt(v)]))
+ }
+ let rendered=false;
+ for(const [id,name] of [['world','世界 Tick'],['traffic','玩家与带宽'],['profile','调用树与火焰图'],['events','链路事件']]){
+  if(id==='profile'&&!p||id==='events'&&!r.Events.length)continue;
+  const btn=node('button',name);$('tabs').append(btn);
+  btn.onclick=()=>{
+   $(tab).hidden=true;tab=id;$(id).hidden=false;
+   for(const b of $('tabs').children)b.classList.toggle('active',b===btn);
+   if(id==='events'&&!rendered){
+    table('trace',['时间 UTC','阶段','玩家','实体','Tick','发布序号','值'],[...r.Events].reverse().map(e=>[clock(e.Timestamp*1000/d.Frequency),d.Stages[e.Stage],e.Connection,e.Entity,e.Tick,e.Publication,e.Value]));
+    rendered=true
+   }
+   show()
+  }
+  if(id==='world')btn.className='active';if(id==='profile'&&p)btn.click()
+ }
+ window.onresize=show;show()
+}
+load().catch(e=>txt('error','无法打开报告，请使用近期版本 Edge 或 Chrome。 '+e.message));
+</script></html>

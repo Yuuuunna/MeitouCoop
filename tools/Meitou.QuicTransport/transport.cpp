@@ -289,16 +289,24 @@ EXPORT int mtq_poll(Endpoint* e,uint32_t* metadata,uint64_t* token,uint8_t* byte
     if(event.length) std::memcpy(bytes,event.bytes.data(),event.length);
     e->queuedBytes-=event.length; e->events.pop_front(); return 1;
 }
-EXPORT uint32_t mtq_statistics(Endpoint* e,uint64_t* values) noexcept {
+static uint32_t statistics(Endpoint* e,uint64_t* values,bool extended) noexcept {
     if(!e || !e->connection || !values) return 1;
     QUIC_STATISTICS_V2 stats{}; uint32_t size=sizeof(stats);
     auto status=e->api->GetParam(e->connection,QUIC_PARAM_CONN_STATISTICS_V2,&size,&stats); if(QUIC_FAILED(status)) return uint32_t(status);
     values[0]=stats.SendTotalBytes; values[1]=stats.RecvTotalBytes; values[2]=stats.SendTotalPackets; values[3]=stats.RecvTotalPackets;
     values[4]=stats.Rtt; values[5]=e->datagramLimit;
+    if (extended) {
+        values[10]=stats.SendSuspectedLostPackets; values[11]=stats.SendSpuriousLostPackets;
+        values[12]=stats.SendCongestionCount; values[13]=stats.RecvDuplicatePackets;
+    }
     { std::lock_guard lock(e->sendMutex); values[6]=e->submittedBytes; values[7]=e->sends.size(); }
     { std::lock_guard lock(e->queueMutex); values[8]=e->queuedBytes; values[9]=e->events.size(); }
     return 0;
 }
+
+// Keep the original ten-counter ABI for paired clients built before the additional counters.
+EXPORT uint32_t mtq_statistics(Endpoint* e,uint64_t* values) noexcept { return statistics(e,values,false); }
+EXPORT uint32_t mtq_statistics_v2(Endpoint* e,uint64_t* values) noexcept { return statistics(e,values,true); }
 
 EXPORT Endpoint* mtq_accept(Endpoint* listener) noexcept {
     if(!listener || !listener->listener || listener->stopping) return nullptr;

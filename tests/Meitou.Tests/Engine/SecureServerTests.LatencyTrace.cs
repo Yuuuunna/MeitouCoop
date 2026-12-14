@@ -17,6 +17,45 @@ public sealed class LatencyTraceCollection;
 [Collection("LatencyTrace")]
 public partial class SecureServerTests
 {
+    /// <summary>Observe authenticated QUIC traffic without a manual capture or a ten-second window.</summary>
+    [Fact]
+    public async Task PerformanceDiagnosticsAutomaticallyRetainAuthenticatedQuicSpike()
+    {
+        NativeFixture.Require();
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            using var session = new DiagnosticSession("server", "test", root);
+            string path = Path.Combine(root, "incidents");
+            using (var performance = new Meitou.Server.ServerPerformance(session, new() { PlayerKiBps = .001, TotalKiBps = 0, AutoProfile = false }))
+            {
+                await using var scene = new Scene(performance: performance);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(15));
+                await using var client = await ConnectRemote(scene, scene.Actors[0].Credential, timeout.Token);
+                while (!Directory.Exists(path) || !Directory.EnumerateFiles(path, "*.html").Any())
+                    await Task.Delay(50, timeout.Token);
+                await Task.Delay(550, timeout.Token);
+            }
+            var files = Directory.GetFiles(path, "*.html");
+            Assert.Contains(files, ContainsPlayer);
+            Assert.Empty(session.Store.Pending());
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+
+        static bool ContainsPlayer(string file)
+        {
+            using var doc = PerformanceDiagnosticsTests.ReadReport(file);
+            var report = doc.RootElement.GetProperty("Report");
+            return report.GetProperty("Reason").GetString()!.Contains("Player", StringComparison.Ordinal)
+                && report.GetProperty("Timeline").EnumerateArray().SelectMany(p => p.GetProperty("Players").EnumerateArray())
+                    .Any(p => p.GetProperty("Transport").GetString() == "QUIC" && p.TryGetProperty("Reliability", out _));
+        }
+    }
+
     /// <summary>
     /// Operator collection returns multi-chunk client logs over native QUIC, records disabled peers and keeps admission messages usable.
     /// </summary>

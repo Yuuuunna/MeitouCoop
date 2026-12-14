@@ -67,6 +67,7 @@ Meitou 多人测试包 — 仅输入服务器地址 / Windows x64 / .NET 自包�
 解压服务端，双击 start-server.cmd。看到 Listening 后即可连接。默认 localhost:27800。
 首次生成 server.json 和 server-data；保留 server-data，它包含身份、证书和世界存档。
 输入 save 保存，输入 stop 正常停机。
+输入 diagnostics health 查看负载，diagnostics incidents 查看自动留档，diagnostics report 保存最近一分钟。离线 HTML 位于 server-data/diagnostics/incidents。
 局域网：停服后将 server.json 的 BindAddress 设为 0.0.0.0、AdvertisedHost 设为服务器局域网 IP，允许 TCP 和 UDP 27800 入站，再启动。游戏支持 QUIC 和双连接 TCP/TLS，共用同一端口号。自动模式在 QUIC 建连超时等情况下尝试 TCP。可在新版启动器中指定 TCP (TLS)，保留服务端模组同步。
 
 2. 连接
@@ -125,7 +126,7 @@ foreach ($kind in @('client', 'server')) {
     [IO.File]::WriteAllText((Join-Path $destination 'README-实机测试.txt'), $readme)
     [IO.File]::WriteAllText((Join-Path $destination 'meitou.local.example.json'), '{"kenshiPath":"C:\\Games\\Kenshi"}')
     if ($kind -eq 'server') {
-        [IO.File]::WriteAllText((Join-Path $destination 'start-server.cmd'), "@echo off`r`ncd /d `"%~dp0`"`r`nMeitou.Server.exe --config server.json`r`npause`r`n")
+        [IO.File]::WriteAllText((Join-Path $destination 'start-server.cmd'), "@echo off`r`nsetlocal`r`ncd /d `"%~dp0`"`r`nif not defined DOTNET_EventPipeThreadSamplingRate set DOTNET_EventPipeThreadSamplingRate=10`r`nMeitou.Server.exe --config server.json`r`npause`r`n")
     } else {
         foreach ($script in @('start-client-player1.cmd', 'start-client-player2.cmd')) {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination $destination

@@ -38,7 +38,7 @@ public partial class SecureServerTests
         public QuicGameServer Server { get; }
         readonly TcpDiscoveryServer? _discovery;
         public Scene(Func<AuthorityConnection, EntityId, CancellationToken, Task<bool>>? prepare = null, int maximumConnections = 32, bool creations = false, bool production = false, bool dialogue = false, ServerInformation? information = null, bool movement = false, bool synchronousPaths = true, int catalogDescriptionBytes = 0, Action<GameStatePublication>? publicationObserved = null,
-            PopulationData? data = null, bool healthy = false)
+            PopulationData? data = null, bool healthy = false, ServerPerformance? performance = null)
         {
             NativeFixture.Require();
             Data = data ?? PopulationData.Create(SyntheticTown.Database(items: true), []);
@@ -80,7 +80,7 @@ public partial class SecureServerTests
             }).ToArray();
             var coordinator = new WorldCheckpointCoordinator(Runtime, Data, new CheckpointStore(Root), new SaveCaptureOptions { DataFiles = Data.Db.Files });
             var sessions = new ServerAccountSessions(Accounts, Runtime, coordinator);
-            Loop = new(Runtime);
+            Loop = new(Runtime) { Performance = performance };
             var start = NewGameStart.From(Data.Db.Find("40-t")!) with { ForceStartPos = true, StartPosition = new Vector2(1000, 2000), Money = 1234, Description = new string('x', catalogDescriptionBytes) };
             var creation = creations ? new ServerCreationEndpoint(Loop, coordinator, Data, [new("initial", 10, [new(start, Data.PlayerFaction)])],
                 (_, _, _) => Task.FromResult(true), initialRuleset: "initial") : null;

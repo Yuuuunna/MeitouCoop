@@ -25,6 +25,7 @@ static class Program
         Stop with Ctrl+C or enter stop. Save immediately by entering save.
         Game speed: speed [0|1|2|5] (0 pauses; no value shows the current speed). Enter help for console commands.
         Runtime diagnostics: diagnostics on | off | status | capture | collect-all.
+        Performance: diagnostics health | tps | gc | bandwidth | incidents | report | profiler start | profiler stop.
         Set KENSHI_PATH or meitou.local.json to locate licensed original content.
         This is an experimental real-machine package, not a completed multiplayer acceptance release.
         """;
@@ -141,7 +142,8 @@ static class Program
             if (host.Population.PlayerFaction < 0)
                 throw new InvalidDataException("The installed content has no player faction template.");
             host.Runtime.Speed = 0;
-            await using var loop = new ServerWorldLoop(host.Runtime);
+            using var performance = new ServerPerformance(diagnostics, config.Performance);
+            await using var loop = new ServerWorldLoop(host.Runtime) { Performance = performance };
             var gameplay = new ServerGameplay(config.Gameplay, host);
             var speed = new ServerGameSpeed(loop, config.PauseWhenEmpty);
             var preparation = new HeadlessCreationPreparation(host, loop);
@@ -204,7 +206,7 @@ static class Program
             }
 
             Console.WriteLine(ServerConsole.Help);
-            var console = new ServerConsole(speed, diagnostics, handler.Diagnostics, Save, stop,
+            var console = new ServerConsole(speed, diagnostics, handler.Diagnostics, performance, Save, stop,
                 line => loop.InvokeAsync(() => dm.Execute(line), stop.Token));
             var input = Task.Run(console.RunAsync);
             try
@@ -261,6 +263,7 @@ static class Program
             }
             finally
             {
+                performance.Stop();
                 Console.CancelKeyPress -= cancel;
                 stop.Cancel();
                 await listener.DisposeAsync().ConfigureAwait(false);

@@ -164,6 +164,7 @@ public sealed class SecureServerPeer
                 int bulkTotalBytes = 0;
                 var diagnosticScope = new DiagnosticScope(session.Connection.World, session.Connection.Player.Value, session.Connection.Generation);
                 var bandwidth = new ServerBandwidthDiagnostics(DiagnosticSession.Current, diagnosticScope, BandwidthDiagnosticThresholdKiBPerSecond);
+                using var measurement = _loop.Performance?.Watch(new(transport, bandwidth, diagnosticScope));
                 long diagnosticTick = 0;
                 transport.MotionSendObserved = (packet, bytes, released) =>
                 {

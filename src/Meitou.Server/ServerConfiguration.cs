@@ -25,6 +25,9 @@ public sealed record ServerConfiguration
     /// <summary>Per-player QUIC traffic threshold for automatic bandwidth diagnostics, or zero to disable the trigger.</summary>
     public decimal BandwidthDiagnosticThresholdKiBPerSecond { get; init; } = ServerBandwidthDiagnostics.DefaultThresholdKiBPerSecond;
 
+    /// <summary>Continuous performance recording, independent of ten-second connection logs.</summary>
+    public PerformanceSettings Performance { get; init; } = new();
+
     /// <summary>
     /// Explicit launcher registration; an unset value preserves the old configuration's registration intent.
     /// </summary>
@@ -190,6 +193,8 @@ public sealed record ServerConfiguration
         if (config.Version != 1 || !IPAddress.TryParse(config.BindAddress, out _) || string.IsNullOrWhiteSpace(config.AdvertisedHost) || config.Port is < 1 or > 65535 || config.MaximumPlayers is < 1 or > 1024 || string.IsNullOrWhiteSpace(config.DataDirectory) || string.IsNullOrWhiteSpace(config.DefaultStart) || config.CharacterLimit is < 1 or > 1024 || !ValidGameplay(config.Gameplay) || config.SaveIntervalSeconds is < 0 or > 86400 || config.SaveIntervalSeconds is> 0 and < 10 || config.SimulationThreads is < 1 or > 64 || config.GameplayAssets is null || config.TrustedCodeMods is null || config.ModSettings is null || config.AdoptedMods is null || config.AdoptedMods.Any(string.IsNullOrWhiteSpace) || config.ModsCfg is not null && string.IsNullOrWhiteSpace(config.ModsCfg) || config.TrustedCodeMods.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > 255 || name is "." or ".." || name.Any(c => char.IsControl(c) || c is '/' or '\\' or ':')) || config.TrustedCodeMods.Distinct(StringComparer.Ordinal).Count() != config.TrustedCodeMods.Length || config.ModSettings.Any(p => !CodeModManifest.IsValidId(p.Key) || p.Value is null || p.Value.Any(setting => string.IsNullOrWhiteSpace(setting.Key) || setting.Key.Length > 256 || setting.Key.Any(char.IsControl) || setting.Value is null)) || config.GameplayAssets.Any(asset => string.IsNullOrWhiteSpace(asset) || asset.Length > 1024 || Path.IsPathRooted(asset) || asset.Any(c => char.IsControl(c) || c == ':') || asset.Replace('\\', '/').Split('/').Any(part => part is "" or "." or "..")))
             throw new InvalidDataException("Invalid server configuration.");
 
+        ArgumentNullException.ThrowIfNull(config.Performance);
+        config.Performance.Validate();
         if (config.BandwidthDiagnosticThresholdKiBPerSecond < 0)
             throw new InvalidDataException("BandwidthDiagnosticThresholdKiBPerSecond must be zero or positive.");
         if (config.DmAccounts is null || config.DmAccounts.Contains(Guid.Empty) || config.DmAccounts.Distinct().Count() != config.DmAccounts.Length)

@@ -23,6 +23,17 @@ sealed class ServerBandwidthDiagnostics(DiagnosticSession? session, DiagnosticSc
     long _epoch = -1, _lastSample, _publicationBytes, _omittedZoneBytes;
     /// <summary>Kept across adjacent windows while the measured average is over the threshold.</summary>
     Guid? _incident;
+    readonly TrafficDetail _burst = new();
+
+    /// <summary>Snapshot the short interval separately from the ten-second operator log.</summary>
+    internal TrafficSlice ReadBurst(string player, string transport, double tx, double rx, Networking.VNext.Transport.QuicTransportStatistics stats)
+    {
+        lock (_gate)
+        {
+            if (!Recording) _burst.Clear();
+            return _burst.Read(player, transport, tx, rx, stats);
+        }
+    }
 
     internal const decimal DefaultThresholdKiBPerSecond = 500_000m / (8 * 1024);
     internal bool Enabled => session is { Role: "server", Recorder.Enabled: true };
@@ -53,6 +64,7 @@ sealed class ServerBandwidthDiagnostics(DiagnosticSession? session, DiagnosticSc
         {
             if (epoch != _epoch || _start is null || sample.SentBytes < _start.SentBytes || sample.ReceivedBytes < _start.ReceivedBytes)
             {
+                _burst.Clear();
                 _epoch = epoch;
                 _incident = null;
                 Advance(sample);
@@ -89,7 +101,9 @@ sealed class ServerBandwidthDiagnostics(DiagnosticSession? session, DiagnosticSc
         lock (_gate)
         {
             if (!Recording) return;
-            _publicationBytes += publication.Frames.Sum(frame => (long)frame.Length);
+            long bytesOnWire = publication.Frames.Sum(frame => (long)frame.Length);
+            _publicationBytes += bytesOnWire;
+            _burst.Publication(publication, bytesOnWire);
             foreach (var (field, bytes) in publication.ComponentBytes) Add(field, bytes);
             if (publication.ComponentZoneBytes is null) return;
             foreach (var (key, bytes) in publication.ComponentZoneBytes) AddZone(key.Field, ToDiagnosticZone(key.Zone), bytes);
@@ -148,10 +162,15 @@ sealed class ServerBandwidthDiagnostics(DiagnosticSession? session, DiagnosticSc
         _publicationBytes = _omittedZoneBytes = 0;
     }
 
-    void Add(ushort field, long bytes) => _components[field] = _components.GetValueOrDefault(field) + bytes;
+    void Add(ushort field, long bytes)
+    {
+        _components[field] = _components.GetValueOrDefault(field) + bytes;
+        _burst.Add(field, bytes);
+    }
 
     void AddZone(ushort field, DiagnosticZone zone, long bytes)
     {
+        _burst.Zone(zone, bytes);
         var key = (field, zone);
         if (_zones.TryGetValue(key, out long total) || _zones.Count < MaxZoneComponents)
             _zones[key] = total + bytes;
@@ -161,6 +180,8 @@ sealed class ServerBandwidthDiagnostics(DiagnosticSession? session, DiagnosticSc
 
     static DiagnosticZone ToDiagnosticZone(ZoneCoordinate zone) => new(zone.X, zone.Y);
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, string> Names = new();
+    internal static string FieldName(ushort field) => Names.GetOrAdd(field, Name);
     static string Name(ushort field) => field switch
     {
         MotionDatagram => "MotionDatagram",

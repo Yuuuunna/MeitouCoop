@@ -29,13 +29,60 @@ simulation pass separately. For a simulation pass over 33.33 ms, `SlowTick` iden
 profile part and elapsed process GC pause time. These measures overlap. A service-only pass is labelled `synchronize`.
 Slow checkpoint logs split world, mod and remaining capture costs. Navigation logs identify slow builds by zone and worker budget.
 
+## Continuous server incidents
+
+**Observed** (dedicated server source and local Windows x64 smoke run). With diagnostics on, a dedicated watchdog samples at
+roughly 250 ms. Rates use measured time. The world owner records actual ticks, the most expensive job and the worst tick's phase
+and system costs. The sampler reads authenticated transport counters independently of the publication loop. A separate writer
+atomically publishes self-contained reports under `<DataDirectory>/diagnostics/incidents/`. Open locally in a recent Edge or Chrome.
+The timeline uses UTC. Reports contain private connection/entity IDs, method and mod names. They stay outside the upload queue.
+
+| Console command | Result |
+|---|---|
+| `diagnostics health`, `tps`, `gc`, `bandwidth` (each prefixed by `diagnostics`) | Recent TPS and percentiles, CPU, GC, queue and per-player rates |
+| `diagnostics incidents` / `diagnostics report` | List local files / save the last minute immediately |
+| `diagnostics profiler start [--timeout 1..120] [--only-ticks-over MS] [--alloc]` | One bounded session, default 30 s. Optional actual slow owner ticks and sampled allocations |
+| `diagnostics profiler info` / `diagnostics profiler stop` | Check or finish the session |
+| `diagnostics status` | Active incident, sampler, network and writer errors alongside existing collection status |
+
+`server.json` accepts a `Performance` object. Omitted fields use the defaults below. Changes take effect on restart.
+
+| Field | Default | Trigger or limit |
+|---|---:|---|
+| `CpuPercent` | 90 | Two consecutive intervals of high service CPU (normalized to available processors) or system CPU |
+| `TickMs` | 100 | One simulation or synchronization pass |
+| `StallMs` | 250 | Owner batch, queue delay, missing heartbeat, or two intervals of speed-adjusted simulation debt |
+| `PauseMs` | 50 | Total GC suspension in one interval |
+| `PlayerKiBps` | 100 | Per-connection sent + received rate, zero disables |
+| `TotalKiBps` | 2048 | Aggregate game or host rate, zero disables. Active non-loopback interfaces can include virtual adapters |
+| `AutoProfile` | true | Start a 6 s managed profile on service/host CPU, simulation, pool or GC pressure. A GC trigger includes allocation sampling. Minimum five minutes between automatic starts |
+| `Retain` / `BudgetMiB` | 48 / 512 | Keep newest reports within both limits, independent of the outbox |
+
+The watchdog also flags a 750 ms sampling gap and sustained thread-pool backlog without completions. Triggering freezes the recent
+event tail and up to 60 s of counters. Initial save, profile completion and periodic 30 s checkpoints replace the same file.
+Close after 30 quiet seconds, split sustained incidents at 120 s, seal early on disable or shutdown. A full four-item writer queue
+is reported. A crash can lose changes since the last successful write. Each interval retains 256 ticks (omissions counted),
+all-peer totals, the 32 busiest connections, component sizes, the largest encoded entity record and busiest of up to 128 attributed
+zones. Updated native QUIC exposes loss suspicions, corrections, congestion and duplicate packets. These do not measure retransmitted bytes.
+
+The packaged launcher sets `DOTNET_EventPipeThreadSamplingRate=10` ms unless overridden. No continuous stack walk runs by default.
+Automatic stacks cover the time **after** detection. For a short reproducible spike start the profiler beforehand. EventPipe samples
+include waiting. Actual CPU deltas cover threads readable at both endpoints. The slow-tick filter admits only matching native thread
+IDs within the measured tick, excluding parallel workers. Allocation and stack sampling also observe the profiler itself. Reports
+show provider loss, missing stacks and budget omissions. Stack collection is limited to 4096 unique stacks, 64 frames per stack,
+100000 aggregated keys or 250000 timestamped records in tick-filtered mode. Operating-system stalls may delay any in-process recorder.
+
+**Verified** (`PerformanceDiagnosticsTests`, native QUIC integration): burst and aggregate triggers, interval merging and splitting,
+epoch boundaries, stack timestamp matching, HTML round trip, retention and automatic authenticated traffic capture.
+
 ## Server bandwidth diagnostics
 
 The server measures each authenticated player's combined sent and received bytes over consecutive 10-second intervals.
 `Transport` identifies QUIC UDP payload accounting or TCP framed application bytes before TLS. TCP excludes
 retransmission, TLS and IP overhead. Zero TCP RTT means unavailable.
 The default threshold is **0.5 Mbps** (500,000 bits/s, exactly 61.03515625 KiB/s). The `BandwidthDiagnosticThresholdKiBPerSecond`
-setting in `server.json` uses KiB/s and accepts fractional values. Zero disables automatic capture while preserving operator snapshots.
+setting in `server.json` uses KiB/s and accepts fractional values. Zero disables the ten-second trigger while preserving operator snapshots.
+The short-window thresholds above are independent.
 The diagnostics switch controls both.
 
 An interval above the threshold opens an incident and saves the triggering interval. Following intervals use the same incident ID
