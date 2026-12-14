@@ -11,8 +11,15 @@ internal readonly record struct TickSpan(double End, double Ms, long Tick, int T
 internal sealed record OwnerSlice(double Speed, double Debt, int Queue, double WorkMs, double PassMs, double GapMs,
     double WaitMs, string? Job, TickSpan[] Ticks, int Lost)
 {
-    /// <summary>System and phase attribution frozen at the actual worst tick, including a spike that ended before EventPipe started.</summary>
+    /// <summary>
+    /// System and phase attribution frozen at the actual worst tick, including a spike that ended before EventPipe started.
+    /// </summary>
     public TickCosts? Peak { get; init; }
+
+    /// <summary>
+    /// Latest per-source region demand breakdown and active simulated entity counts observed on the world thread.
+    /// </summary>
+    public RegionDemandTelemetry? Regions { get; init; }
 }
 
 /// <summary>Parallel-system times include waiting for their workers. Phase and system totals overlap.</summary>
@@ -26,6 +33,11 @@ internal sealed class OwnerHistory
     readonly Lock _gate = new();
     string[] _names = [];
     TickCosts? _peak;
+
+    /// <summary>
+    /// Latest region demand and entity telemetry observed from the authoritative world.
+    /// </summary>
+    RegionDemandTelemetry? _regions;
     double _peakMs;
     long _epoch = -1;
     double _speed, _debt, _work, _pass, _wait, _gap, _last, _jobCost;
@@ -73,6 +85,7 @@ internal sealed class OwnerHistory
             _queue = Math.Max(_queue, queue);
             _work = Math.Max(_work, work);
             _pass = Math.Max(_pass, pass);
+            if (world is not null) _regions = world.Regions.Telemetry;
             if (!advanced) return;
             if (_ticks.Count == 256) { _lost++; return; }
             int thread = OperatingSystem.IsWindows() ? (int)GetCurrentThreadId() : OperatingSystem.IsLinux() ? GetTid() : 0;
@@ -104,7 +117,11 @@ internal sealed class OwnerHistory
             Reset(epoch);
             double gap = Math.Max(_gap, _last == 0 ? 0 : now - _last);
             string? job = _job is null ? null : $"{_job} wait={_jobWait:F1}ms run={_jobRun:F1}ms";
-            var slice = new OwnerSlice(_speed, _debt, _queue, _work, _pass, gap, _wait, _running ?? job, [.. _ticks], _lost) { Peak = _peak };
+            var slice = new OwnerSlice(_speed, _debt, _queue, _work, _pass, gap, _wait, _running ?? job, [.. _ticks], _lost)
+            {
+                Peak = _peak,
+                Regions = _regions
+            };
             Clear();
             if (_last == 0) _last = now;
             return slice;
@@ -117,6 +134,7 @@ internal sealed class OwnerHistory
         if (_epoch == epoch) return;
         Clear();
         _speed = _debt = _last = 0;
+        _regions = null;
         _epoch = epoch;
     }
 

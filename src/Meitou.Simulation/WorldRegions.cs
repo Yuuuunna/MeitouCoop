@@ -7,9 +7,33 @@ using Meitou.Simulation.Production;
 
 namespace Meitou.Simulation;
 
+/// <summary>
+/// Independent reasons why a zone is demanded for simulation or navigation.
+/// </summary>
 [Flags]
-public enum RegionReason { PlayerRole = 1, Combat = 2, Work = 4, BaseActivity = 8, Preparation = 16, LoadedEntity = 32 }
+public enum RegionReason { PlayerRole = 1, Combat = 2, Work = 4, BaseActivity = 8, Preparation = 16, LoadedEntity = 32, Production = 64 }
+
+/// <summary>
+/// Demand source count and reason mask accumulated for one zone.
+/// </summary>
 public readonly record struct RegionDemand(int Sources, RegionReason Reasons);
+
+/// <summary>
+/// Zero-allocation snapshot of per-source zone demand and active simulated entity counts.
+/// </summary>
+public readonly record struct RegionDemandTelemetry(
+    int ActiveZones,
+    int ReadyZones,
+    int Player,
+    int FastHopPreload,
+    int Combat,
+    int Work,
+    int Production,
+    int Base,
+    int Town,
+    int Preparation,
+    int TotalEntities,
+    int ActiveEntities);
 
 /// <summary>
 /// World-owned simulation demand. Cameras/subscriptions do not grant simulation regions in explicit multiplayer mode.
@@ -57,9 +81,24 @@ public sealed class WorldRegions
     readonly HashSet<(int Owner, int Town)> _activeBases = [];
 
     /// <summary>
+    /// Building identifiers of active producing machines in the current demand capture.
+    /// </summary>
+    readonly HashSet<string> _activeMachineSites = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// Dense working demand for consumers that only need zone keys.
     /// </summary>
     readonly Dictionary<ZoneCoordinate, RegionDemand> _demand = [];
+
+    /// <summary>
+    /// Fast-zone-hopping preload zones around players, retained for navigation and collision only.
+    /// </summary>
+    readonly HashSet<ZoneCoordinate> _preload = [];
+
+    /// <summary>
+    /// Latest per-source region demand breakdown and active simulated entity counts.
+    /// </summary>
+    RegionDemandTelemetry _telemetry;
 
     /// <summary>
     /// Creates a region owner for one world.
@@ -70,6 +109,11 @@ public sealed class WorldRegions
     /// Preparation lease version readable without enumerating leases.
     /// </summary>
     internal long LeaseRevision => Interlocked.Read(ref _leaseRevision);
+
+    /// <summary>
+    /// Latest per-source region demand breakdown and active simulated entity counts.
+    /// </summary>
+    public RegionDemandTelemetry Telemetry => _telemetry;
 
     /// <summary>
     /// Trusted host preparation lease, not a remote request. May be released from an asynchronous loader.
@@ -134,7 +178,7 @@ public sealed class WorldRegions
     /// <summary>
     /// Adds the zones of local actors and pending saves without visiting the NPC table.
     /// </summary>
-    internal void AddPlayerZones(HashSet<ZoneCoordinate> into)
+    internal void AddPlayerZones(HashSet<ZoneCoordinate> into, int ring = 0, bool skipDormant = false)
     {
         var table = _world.Characters;
         var state = table.Current;
@@ -142,23 +186,34 @@ public sealed class WorldRegions
         {
             var cold = table.Cold(slot)!;
             if (!state[slot].Alive || cold.DiedTick >= 0 || cold.Medical?.Dead == true) continue;
-            AddPlayerArea(into, RolePosition(cold, state[slot].Position));
+            if (skipDormant && _world.Squads.IsDormant(cold.SquadId)) continue;
+            AddPlayerArea(into, RolePosition(cold, state[slot].Position), ring);
         }
 
         if (_world.StoredPlayerRoles is { PendingMembers: > 0 } stored)
             foreach (var position in stored.PendingPositions)
-                AddPlayerArea(into, position);
+                AddPlayerArea(into, position, ring);
     }
 
     /// <summary>
-    /// Adds the same navigation box used for a player role in demand captures.
+    /// Adds the navigation box used for a player role, with an optional preload ring.
     /// </summary>
-    void AddPlayerArea(HashSet<ZoneCoordinate> into, Vector3 position)
+    void AddPlayerArea(HashSet<ZoneCoordinate> into, Vector3 position, int ring)
     {
-        if (!FillArea(position, ring: 0)) return;
+        if (!FillArea(position, ring)) return;
 
         foreach (var zone in _area)
             if (zone.IsInsideGrid) into.Add(zone);
+    }
+
+    /// <summary>
+    /// Replaces the fast-zone-hopping preload ring retained for navigation without activating simulation.
+    /// </summary>
+    internal void SetPreloadZones(HashSet<ZoneCoordinate> zones)
+    {
+        _preload.Clear();
+        foreach (var zone in zones)
+            if (zone.IsInsideGrid) _preload.Add(zone);
     }
 
     /// <summary>
@@ -174,6 +229,7 @@ public sealed class WorldRegions
             AddNavigationLeases(into);
         }
 
+        if (_preload.Count > 0) into.UnionWith(_preload);
         if (_world.ActiveZones is { } zones) into.UnionWith(zones);
     }
 
@@ -200,6 +256,57 @@ public sealed class WorldRegions
     }
 
     /// <summary>
+    /// Records the latest zero-allocation demand breakdown from the active simulation capture.
+    /// </summary>
+    internal void RecordExplicitTelemetry(Dictionary<ZoneCoordinate, long> loadedUntil, int readyZones, HashSet<ZoneCoordinate> playerPlatoonZones, int townZones)
+    {
+        int player = 0, combat = 0, work = 0, production = 0, baseCount = 0, preparation = 0;
+        foreach (var entry in _demand.Values)
+        {
+            var reasons = entry.Reasons;
+            if ((reasons & RegionReason.PlayerRole) != 0) player++;
+            if ((reasons & RegionReason.Combat) != 0) combat++;
+            if ((reasons & RegionReason.Work) != 0) work++;
+            if ((reasons & RegionReason.Production) != 0) production++;
+            if ((reasons & RegionReason.BaseActivity) != 0) baseCount++;
+            if ((reasons & RegionReason.Preparation) != 0) preparation++;
+        }
+
+        foreach (var zone in playerPlatoonZones)
+            if (zone.IsInsideGrid && (!_demand.TryGetValue(zone, out var entry) || (entry.Reasons & RegionReason.PlayerRole) == 0)) player++;
+
+        int preload = 0;
+        foreach (var zone in _preload)
+            if (!loadedUntil.ContainsKey(zone)) preload++;
+
+        CountEntities(out int totalEntities, out int activeEntities);
+        _telemetry = new(loadedUntil.Count, readyZones, player, preload, combat, work, production, baseCount, townZones, preparation, totalEntities, activeEntities);
+    }
+
+    /// <summary>
+    /// Records the latest zero-allocation demand breakdown for local single-player worlds.
+    /// </summary>
+    internal void RecordLocalTelemetry(int activeZones, int readyZones, int playerZones, int townZones)
+    {
+        CountEntities(out int totalEntities, out int activeEntities);
+        _telemetry = new(activeZones, readyZones, playerZones, 0, 0, 0, 0, 0, townZones, 0, totalEntities, activeEntities);
+    }
+
+    /// <summary>
+    /// Counts living allocated characters and those currently active (non-dormant) in loaded zones.
+    /// </summary>
+    void CountEntities(out int total, out int active)
+    {
+        var table = _world.Characters;
+        var prev = table.Previous;
+        total = table.Count;
+        int count = 0;
+        for (int i = 0; i < prev.Length; i++)
+            if (prev[i].Alive && !prev[i].Dormant) count++;
+        active = count;
+    }
+
+    /// <summary>
     /// Collects character, base and preparation demand in deterministic source order.
     /// </summary>
     void CaptureInto(Dictionary<ZoneCoordinate, RegionDemand> demand, bool simulation, int ring)
@@ -217,7 +324,7 @@ public sealed class WorldRegions
             AddCharacterDemand(demand, state[i], cold, simulation, ring);
         }
 
-        AddBaseDemand(demand, ring);
+        AddBaseDemand(demand);
 
         lock (_gate)
             foreach (var hold in _holds.Values)
@@ -226,23 +333,23 @@ public sealed class WorldRegions
     }
 
     /// <summary>
-    /// Collects a character's own demand and any work destinations it keeps active.
+    /// Collects a character's own demand and any work destinations it keeps active. Only player roles inherit an outer ring.
     /// </summary>
     void AddCharacterDemand(Dictionary<ZoneCoordinate, RegionDemand> demand, CharacterHot hot, CharacterCold cold, bool simulation, int ring)
     {
         var at = cold.IsPlayer ? RolePosition(cold, hot.Position) : hot.Position;
         if (cold.IsPlayer) Around(demand, at, RegionReason.PlayerRole, ring);
-        if (!simulation) Around(demand, at, RegionReason.LoadedEntity, ring);
-        if (cold.InCombat) Around(demand, at, RegionReason.Combat, ring);
+        if (!simulation) Around(demand, at, RegionReason.LoadedEntity, ring: 0);
+        if (cold.InCombat) Around(demand, at, RegionReason.Combat, ring: 0);
         if ((CharacterTask)hot.Task is not (CharacterTask.Build or CharacterTask.Dismantle or CharacterTask.DeliverMaterials
             or CharacterTask.FetchMaterials or CharacterTask.Operate or CharacterTask.Haul)) return;
 
         _work.Clear();
-        AddWork(demand, cold.BuildSite, at, ring);
-        AddWork(demand, cold.OperateSite, at, ring);
-        AddWork(demand, cold.HaulSite, at, ring);
-        AddWork(demand, cold.HaulTo, at, ring);
-        AddWork(demand, cold.FetchSite, at, ring);
+        AddWork(demand, cold.BuildSite, at);
+        AddWork(demand, cold.OperateSite, at);
+        AddWork(demand, cold.HaulSite, at);
+        AddWork(demand, cold.HaulTo, at);
+        AddWork(demand, cold.FetchSite, at);
     }
 
     /// <summary>
@@ -257,33 +364,44 @@ public sealed class WorldRegions
     }
 
     /// <summary>
-    /// An active worker retains both its own zone and a player-owned work site.
+    /// An active worker retains both its own zone and a player-owned work site without an outer ring.
     /// </summary>
-    void AddWork(Dictionary<ZoneCoordinate, RegionDemand> demand, string? id, Vector3 at, int ring)
+    void AddWork(Dictionary<ZoneCoordinate, RegionDemand> demand, string? id, Vector3 at)
     {
         if (id is null || !_work.Add(id) || _world.Buildings.Find(id) is not { } site) return;
         if (!_world.IsPlayerFaction(site.Owner)) return;
 
-        Around(demand, at, RegionReason.Work, ring);
-        Around(demand, site.Position, RegionReason.Work, ring);
+        Around(demand, at, RegionReason.Work, ring: 0);
+        Around(demand, site.Position, RegionReason.Work, ring: 0);
     }
 
     /// <summary>
-    /// Activity at a machine retains support buildings in the same faction and town.
+    /// Activity at a machine retains support buildings in the same faction and town without an outer ring.
     /// </summary>
-    void AddBaseDemand(Dictionary<ZoneCoordinate, RegionDemand> demand, int ring)
+    void AddBaseDemand(Dictionary<ZoneCoordinate, RegionDemand> demand)
     {
         _activeBases.Clear();
+        _activeMachineSites.Clear();
         foreach (var machine in _world.Machines.All)
         {
             if (machine.Broken || _world.Buildings.Find(machine.Site) is not { Complete: true } site) continue;
-            if (_world.IsPlayerFaction(site.Owner) && ActiveMachine(machine)) _activeBases.Add((site.Owner, site.Town));
+            if (!_world.IsPlayerFaction(site.Owner) || !ActiveMachine(machine)) continue;
+
+            _activeBases.Add((site.Owner, site.Town));
+            _activeMachineSites.Add(site.Id);
         }
 
         if (_activeBases.Count == 0) return;
 
         foreach (var site in _world.Buildings.All)
-            if (_activeBases.Contains((site.Owner, site.Town))) Around(demand, site.Position, RegionReason.BaseActivity, ring);
+        {
+            if (!_activeBases.Contains((site.Owner, site.Town))) continue;
+
+            var reason = _activeMachineSites.Contains(site.Id)
+                ? RegionReason.BaseActivity | RegionReason.Production
+                : RegionReason.BaseActivity;
+            Around(demand, site.Position, reason, ring: 0);
+        }
     }
 
     /// <summary>

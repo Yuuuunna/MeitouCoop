@@ -91,7 +91,8 @@ async function load(){
   $('detail').replaceChildren(...[
    '整机 CPU '+fmt(h.SystemCpu)+'%　进程 '+fmt(h.Cpu)+'%　工作集 '+h.WorkingMiB+' MiB　托管堆 '+h.HeapMiB+' MiB　分配 '+fmt(h.Allocated/1048576)+' MiB　GC 代数 '+[h.Gen0,h.Gen1,h.Gen2].join(' / '),
    '倍速 ×'+o.Speed+'　区间 TPS '+fmt(o.Ticks.length*1000/x.Duration)+'　积压 '+fmt(o.Debt,3)+' s　任务批次 '+fmt(o.WorkMs)+' ms　排队 '+fmt(o.WaitMs)+' ms　心跳间隔 '+fmt(o.GapMs)+' ms　世界队列 '+o.Queue+'　线程池 '+h.Threads+' / 待处理 '+h.Pending,
-   '在线 '+x.Online+'　发送 / 接收（KiB/s）　游戏 '+fmt(x.Sent)+' / '+fmt(x.Received)+'　网卡 '+fmt(h.Tx)+' / '+fmt(h.Rx),o.Job
+   '在线 '+x.Online+'　发送 / 接收（KiB/s）　游戏 '+fmt(x.Sent)+' / '+fmt(x.Received)+'　网卡 '+fmt(h.Tx)+' / '+fmt(h.Rx),
+   o.Regions?'区域 活跃 '+o.Regions.ActiveZones+' / 就绪 '+o.Regions.ReadyZones+'（玩家 '+o.Regions.Player+' · 预加载 '+o.Regions.FastHopPreload+' · 战斗 '+o.Regions.Combat+' · 工作 '+o.Regions.Work+' · 生产 '+o.Regions.Production+' · 基地 '+o.Regions.Base+' · 城镇 '+o.Regions.Town+' · 预留 '+o.Regions.Preparation+'）　实体 '+o.Regions.ActiveEntities+' / '+o.Regions.TotalEntities:'',o.Job
   ].filter(Boolean).map(s=>node('p',s)));
   if(tab==='world')table('ticks',['Tick','时间 UTC','线程','耗时 ms','慢 Tick 分解'],o.Ticks.map(t=>[t.Tick,clock(t.End),t.Thread,fmt(t.Ms,2),t.Detail||'—']));
   if(tab==='world'){

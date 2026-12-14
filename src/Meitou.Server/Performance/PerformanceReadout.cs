@@ -24,11 +24,28 @@ internal static class PerformanceReadout
         if (verb == "health")
             Console.WriteLine($"CPU process={host.Cpu:F1}% host={host.SystemCpu?.ToString("F1") ?? "n/a"}% RSS={host.WorkingMiB}MiB " +
                 $"pool={host.Threads} pending={host.Pending} sample={latest.Duration:F1}ms");
+        if (verb is "health" or "regions") PrintRegions(owner.Regions, verb == "regions");
         if (verb is not ("health" or "bandwidth")) return;
         Console.WriteLine($"Players={latest.Online} tx/rx KiB/s game={latest.Sent:F1}/{latest.Received:F1} host={host.Tx:F1}/{host.Rx:F1}");
         if (verb == "bandwidth")
             foreach (var p in latest.Players.OrderByDescending(p => p.Tx + p.Rx))
                 Console.WriteLine($"{p.Player} {p.Transport} tx/rx={p.Tx:F1}/{p.Rx:F1} KiB/s outstanding={p.Outstanding}B queued={p.Queued}B");
+    }
+
+    /// <summary>
+    /// Prints the per-source zone demand breakdown and active simulated entity counts.
+    /// </summary>
+    static void PrintRegions(Simulation.RegionDemandTelemetry? telemetry, bool explicitRequest)
+    {
+        if (telemetry is not { } r)
+        {
+            if (explicitRequest) Console.WriteLine("Regions telemetry unavailable.");
+            return;
+        }
+
+        Console.WriteLine($"Regions active={r.ActiveZones} ready={r.ReadyZones} player={r.Player} preload={r.FastHopPreload} " +
+            $"combat={r.Combat} work={r.Work} prod={r.Production} base={r.Base} town={r.Town} prep={r.Preparation} " +
+            $"entities={r.ActiveEntities}/{r.TotalEntities}");
     }
 
     /// <summary>Reject malformed commands before starting any provider.</summary>

@@ -92,6 +92,26 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     readonly HashSet<ZoneCoordinate> _boxZones = [];
 
     /// <summary>
+    /// Fast-zone-hopping preload ring around players, held for navigation and building collision without activating simulation.
+    /// </summary>
+    readonly HashSet<ZoneCoordinate> _preloadZones = [];
+
+    /// <summary>
+    /// Reusable union of simulated and preloaded zones passed to building collision retention.
+    /// </summary>
+    readonly HashSet<ZoneCoordinate> _heldZones = [];
+
+    /// <summary>
+    /// Distinct zones requested by loaded or loading towns during the latest refresh, for telemetry.
+    /// </summary>
+    readonly HashSet<ZoneCoordinate> _townZones = [];
+
+    /// <summary>
+    /// Distinct zones requested by active player-faction platoons during the latest refresh, for telemetry.
+    /// </summary>
+    readonly HashSet<ZoneCoordinate> _platoonZones = [];
+
+    /// <summary>
     /// The original's loaded zones (ZoneLoad): each zone with the tick until which its latest request keeps it loaded (RefreshLoaded).
     /// </summary>
     readonly Dictionary<ZoneCoordinate, long> _loadedUntil = [];
@@ -625,30 +645,82 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         }
         long boxUntil = now + (long)Math.Ceiling(ZoneActivation.BoxLingerSeconds * LingerSpeed(world) / world.TickSeconds);
         _boxZones.Clear();
-        if (world.Players.RequiresExplicitControl)
-            world.Regions.AddDemandZones(_boxZones, simulation: true, ring: _settings.FastZoneHopping ? 1 : 0);
+        _platoonZones.Clear();
+        bool explicitControl = world.Players.RequiresExplicitControl;
+        if (explicitControl)
+            world.Regions.AddDemandZones(_boxZones, simulation: true, ring: 0);
         else
         {
             foreach (var p in _players) ZoneActivation.AddZonesAround(p, _settings.FastZoneHopping ? 1 : 0, _boxZones);
             world.Regions.AddSimulationLeases(_boxZones);
         }
+
+        int platoonRing = !explicitControl && _settings.FastZoneHopping ? 1 : 0;
         foreach (var p in world.Platoons.All)
-            if (world.IsPlayerFaction(p.Faction) && !world.Squads.IsDormant(p.SquadId))
-                ZoneActivation.AddZonesAround(new Vector3(p.Position.X, 0, p.Position.Y), _settings.FastZoneHopping ? 1 : 0, _boxZones);
+        {
+            if (!world.IsPlayerFaction(p.Faction) || world.Squads.IsDormant(p.SquadId)) continue;
+            ZoneActivation.AddZonesAround(new Vector3(p.Position.X, 0, p.Position.Y), platoonRing, _platoonZones);
+        }
+
+        _boxZones.UnionWith(_platoonZones);
         foreach (var zone in _boxZones) Ask(zone, boxUntil);
         AskTownZones();
         List<ZoneCoordinate>? gone = null;
         foreach (var (zone, t) in _loadedUntil) if (t < now) (gone ??= []).Add(zone);
         if (gone is not null) foreach (var zone in gone) _loadedUntil.Remove(zone);
         var loaded = PublishReadyZones(world);
+        RefreshPreloadZones(world, explicitControl);
+        HoldBuildingZones();
 
-        // The requested zones, not only the loaded ones: the original keeps a building's collision while its zone is requested or loaded, and a
-        // requested zone's gather dropped to make room could be gathered again at each look and never load, its characters frozen (#1860).
-        Buildings?.HoldZones(_loadedUntil.Keys);
+        if (explicitControl)
+            world.Regions.RecordExplicitTelemetry(_loadedUntil, loaded.Count, _platoonZones, _townZones.Count);
+        else
+            world.Regions.RecordLocalTelemetry(_loadedUntil.Count, loaded.Count, _boxZones.Count, _townZones.Count);
 
         // The original hides its Loading... panel once the load list is all loaded (FUN_140a0f820 state 5 to 0) or had nothing to load
         // (FUN_140a0f590).
         if (loaded.Count == _loadedUntil.Count) CameraLoading = false;
+    }
+
+    /// <summary>
+    /// Updates the player-only fast-zone-hopping preload ring for navigation and collision without activating simulation.
+    /// </summary>
+    void RefreshPreloadZones(World world, bool explicitControl)
+    {
+        _preloadZones.Clear();
+        if (explicitControl && _settings.FastZoneHopping)
+        {
+            world.Regions.AddPlayerZones(_preloadZones, ring: 1, skipDormant: true);
+            foreach (var p in world.Platoons.All)
+            {
+                if (!world.IsPlayerFaction(p.Faction) || world.Squads.IsDormant(p.SquadId)) continue;
+                ZoneActivation.AddZonesAround(new Vector3(p.Position.X, 0, p.Position.Y), 1, _preloadZones);
+            }
+        }
+
+        world.Regions.SetPreloadZones(_preloadZones);
+    }
+
+    /// <summary>
+    /// Retains building collision for requested simulation zones and any fast-zone-hopping preload ring.
+    /// </summary>
+    void HoldBuildingZones()
+    {
+        if (Buildings is not { } buildings) return;
+
+        // The requested zones, not only the loaded ones: the original keeps a building's collision while its zone is requested or loaded, and a
+        // requested zone's gather dropped to make room could be gathered again at each look and never load, its characters frozen (#1860).
+        if (_preloadZones.Count == 0)
+        {
+            buildings.HoldZones(_loadedUntil.Keys);
+            return;
+        }
+
+        _heldZones.Clear();
+        _heldZones.UnionWith(_loadedUntil.Keys);
+        foreach (var zone in _preloadZones)
+            if (zone.IsInsideGrid) _heldZones.Add(zone);
+        buildings.HoldZones(_heldZones);
     }
 
     /// <summary>
@@ -694,15 +766,26 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// </summary>
     void AskTownZones()
     {
+        _townZones.Clear();
         foreach (var site in _data.Sites)
         {
             if (site.Coverage.Count == 0 || _states[site.Index].Status is not (SiteStatus.Loaded or SiteStatus.Loading)) continue;
             long latest = _loadedUntil.GetValueOrDefault(site.Zone, -1);
             foreach (var zone in site.Coverage) latest = Math.Max(latest, _loadedUntil.GetValueOrDefault(zone, -1));
             if (latest < 0) continue;
-            Ask(site.Zone, latest);
-            foreach (var zone in site.Coverage) Ask(zone, latest);
+            AskTownZone(site.Zone, latest);
+            foreach (var zone in site.Coverage) AskTownZone(zone, latest);
         }
+    }
+
+    /// <summary>
+    /// Requests one valid town or coverage zone and records it for demand-source telemetry.
+    /// </summary>
+    void AskTownZone(ZoneCoordinate zone, long until)
+    {
+        if (!zone.IsInsideGrid) return;
+        Ask(zone, until);
+        _townZones.Add(zone);
     }
 
     /// <summary>

@@ -67,7 +67,7 @@ internal sealed class ServerPerformance : IDisposable
             Console.WriteLine("Latest this run: " + (_store.Latest ?? "none"));
             return true;
         }
-        if (verb is not ("health" or "tps" or "gc" or "bandwidth" or "profiler" or "report" or "status")) return false;
+        if (verb is not ("health" or "tps" or "gc" or "bandwidth" or "regions" or "profiler" or "report" or "status")) return false;
         if (!_commands.Writer.TryWrite(parts)) Console.Error.WriteLine("Performance command queue full.");
         return verb != "status";
     }
