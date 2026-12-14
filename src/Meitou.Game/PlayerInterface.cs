@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using Meitou.Data.Gameplay.Combat;
@@ -687,7 +688,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         DamageFloaters.DrawFloaters(o);
 
         // The box.
-        if (Dragging && _dragFrom is { } from)
+        if (Dragging && _selectionPress is { Start: var from })
         {
             var edge = new Vector4(0.6f, 1f, 0.6f, 1);
             o.Rect(MathF.Min(from.X, Mouse.X), MathF.Min(from.Y, Mouse.Y), MathF.Max(from.X, Mouse.X), MathF.Max(from.Y, Mouse.Y),
@@ -1092,9 +1093,31 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     internal const float DragThreshold = 5;
 
     /// <summary>
+    /// A brief click that began over a remote character tolerates a few extra pixels of tracking. An empty press or a deliberate drag
+    /// uses the ordinary box-select threshold.
+    /// </summary>
+    readonly record struct SelectionPress(Vector2 Start, object World, ulong Epoch, bool Shift, long Stamp, WorldPicking.SelectionHit? Hit)
+    {
+        /// <summary>
+        /// Only a short click may retain the moving character's identity instead of resolving the release point.
+        /// </summary>
+        public bool Tracking => Hit is not null && Stopwatch.GetElapsedTime(Stamp).TotalSeconds <= 0.25;
+
+        /// <summary>
+        /// A drag that has crossed the threshold stays a box selection even if it returns to the start.
+        /// </summary>
+        public bool StartsBox(Vector2 at) => Vector2.Distance(Start, at) >= (Tracking ? 8 : DragThreshold);
+    }
+
+    /// <summary>
     /// Where the left button went down in the world; null when it is not down there.
     /// </summary>
-    Vector2? _dragFrom;
+    SelectionPress? _selectionPress;
+
+    /// <summary>
+    /// A remote session can replace its authorized view without replacing the session itself.
+    /// </summary>
+    ulong SelectionEpoch => Session is RemotePlayerSession remote ? remote.PresentationEpoch : 0;
 
     /// <summary>
     /// The pointer's position, pixels.
@@ -1278,12 +1301,33 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// </summary>
     public bool MouseDown(MouseButton button, Vector2 p, bool shift, bool ctrl = false, bool alt = false)
     {
-        TalkRequests.Cancel();
+        TalkRequests.BeginPointerPress();
+        try
+        {
+            return DispatchMouseDown(button, p, shift, ctrl, alt);
+        }
+        finally
+        {
+            TalkRequests.EndPointerPress();
+        }
+    }
+
+    /// <summary>
+    /// Routes one pointer press to the first UI or world handler that owns it.
+    /// </summary>
+    bool DispatchMouseDown(MouseButton button, Vector2 p, bool shift, bool ctrl, bool alt)
+    {
         Mouse = p;
         UiInput++;
         (InventoryWindows.PressShift, InventoryWindows.PressCtrl, InventoryWindows.PressAlt) = (shift, ctrl, alt);
         TooltipRuntime.HideTooltip();   // a press captures the mouse, which hides a tooltip (MyGUI)
-        if (button == MouseButton.Left) _hudPress = null;
+        if (button == MouseButton.Left)
+        {
+            _hudPress = null;
+            _selectionPress = null;
+            Dragging = false;
+        }
+
         if (button == MouseButton.Left && Formations.CancelPress()) return true;   // a formation drag's cancel: the selection stays
         if (button == MouseButton.Left && FeedbackPanel.FeedbackButtonDown(p)) return true;
         bool overPopup = OverPopupOverlay(p);
@@ -1307,7 +1351,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         if (button == MouseButton.Right && !OverHud(p) && LevelEditorPanel.LevelClearAt(p)) return true;
         if (button == MouseButton.Right && !OverHud(p) && Build.BuildDiscard()) return true;
         if (button == MouseButton.Right && !OverHud(p) && Build.BuildPickUp(p)) return true;
-        if (button == MouseButton.Left) return LeftDown(p);
+        if (button == MouseButton.Left) return LeftDown(p, shift);
         if (!overPopup && button == MouseButton.Right && WorldMap.InventoryRightClick(p, shift)) return true;
         if (button == MouseButton.Right && ContextMenuWindow.CloseContextMenu()) return true;
         if (overPopup) return true;
@@ -1327,7 +1371,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// A left press past the HUD's own handlers: the interface, the debug world click, a ground item's label, the build mode, else the start of
     /// a selection drag; always taken.
     /// </summary>
-    bool LeftDown(Vector2 p)
+    bool LeftDown(Vector2 p, bool shift)
     {
         // An open menu takes no press: its rows act on the release, a press beside it does nothing (FUN_1407a7f10).
         if (ContextMenuWindow.OpenMenu is not null) return true;
@@ -1347,8 +1391,9 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
             return true;
         }
         if (Build.BuildClick()) return true;
-        _dragFrom = p;
-        Dragging = false;
+
+        _selectionPress = new(p, Session.WorldIdentity, SelectionEpoch, shift, Stopwatch.GetTimestamp(),
+            IsRemoteSession ? Picking.PressCharacter(p, shift) : null);
         return true;
     }
 
@@ -1397,7 +1442,14 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         if (kind == WorldPicking.Picked.Character)
         {
             // A click that gives the character nothing goes on to its cage when it is one of the player's caged by another faction (FUN_1407fc6e0).
-            var quick = QuickOrder(p) is { } order ? order.Do : CageClick(p, alt);
+            Action? quick;
+            if (QuickOrder(p) is { } order)
+            {
+                quick = order.Do;
+                if (quick is not null && TalkRequests.KeepRepeatedQuickPress(order.Target, SelectedIds())) quick = null;
+            }
+            else quick = CageClick(p, alt);
+
             if (!ContextMenuWindow.ContextPress(p, quick)) quick?.Invoke();
             return;
         }
@@ -1629,7 +1681,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         if (UiVisible && _uiHost.PointerMove(p)) return;
         if (WorldMap.MapPointerMove(p)) return;
         if (UiVisible && FaithfulScreens.PointerMove(p)) return;
-        if (_dragFrom is { } from && !Dragging && Vector2.Distance(from, p) >= DragThreshold) Dragging = true;
+        if (_selectionPress is { } press && !Dragging && press.StartsBox(p)) Dragging = true;
     }
 
     /// <summary>
@@ -1637,6 +1689,26 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
     /// move order, else the left button's box select or click ends.
     /// </summary>
     public void MouseUp(MouseButton button, Vector2 p, bool shift)
+    {
+        try
+        {
+            DispatchMouseUp(button, p, shift);
+        }
+        finally
+        {
+            // Even a release consumed by a context menu, a label or build mode must end an earlier world press.
+            if (button == MouseButton.Left)
+            {
+                _selectionPress = null;
+                Dragging = false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Route a release through the controls before completing a world gesture.
+    /// </summary>
+    void DispatchMouseUp(MouseButton button, Vector2 p, bool shift)
     {
         Mouse = p;
         UiInput++;
@@ -1692,54 +1764,78 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
             Steer(final: true);
             Steering = false;
         }
-        if (button != MouseButton.Left || _dragFrom is not { } from) return;
-        _dragFrom = null;
-        if (Dragging)
+        if (button == MouseButton.Left && _selectionPress is { } press) ReleaseSelection(press, p, shift);
+    }
+
+    /// <summary>
+    /// A genuine box drag wins. For a short remote click, keep the pressed character even if another crosses the release pixel.
+    /// Losing the target or its authorized view cancels rather than retargeting a reused slot.
+    /// </summary>
+    void ReleaseSelection(SelectionPress press, Vector2 p, bool shift)
+    {
+        if (IsRemoteSession && (!Session.HasWorldView || !ReferenceEquals(press.World, Session.WorldIdentity) || press.Epoch != SelectionEpoch))
+            return;
+
+        if (Dragging || IsRemoteSession && press.StartsBox(p))
         {
-            Dragging = false;
-            var boxed = Picking.InBox(from, p);
+            var boxed = Picking.InBox(press.Start, p);
             Select(boxed, shift);
             if (boxed.Count > 0) Inspect(CharacterId.None);
+            return;
         }
-        else
+
+        if (IsRemoteSession && (UiCapturesPointer || ModalOpen || OverHud(p))) return;
+        CharacterId? retained = null;
+        if (press.Shift == shift && press.Tracking && press.Hit is { } hit)
         {
-            // A click on another faction's character shows it in the information and medical panels and keeps the squad's selection
-            // (docs/game/ui-screens.md section 4). Shift keeps the selection, a click on your own or on the ground clears the inspection.
-            // Without Shift the nearest character under the cursor takes the click, the player's or another's, as the original's one ray does
-            // (docs/game/ui-input.md "Character picking"): a body carried on a squad member's shoulder is in front of its carrier.
-            var nearest = Picking.PickWhere(p, _ => true);
-            CharacterId? nearestOwn = nearest is { } first && Own(first) ? first : null;
-            var hit = shift ? Picking.Pick(p) : nearestOwn;
-            if (hit is { } own && DeadOwn(own))
-            {
-                Inspect(own);
-                return;
-            }
-
-            var other = hit is null && !shift ? nearest : null;
-
-            // A building under the cursor (and no character) is selected and the characters keep their selection (docs/game/ui-input.md "Building
-            // picking and selection").
-            // A code mod's object under the cursor is selected as a building is (docs/modding.md "World objects").
-            if (hit is null && nearest is null && ModPicks.SelectAt(p) is { } modObject)
-            {
-                BuildingSelection.SetBuilding(modObject);
-                Inspect(CharacterId.None);
-                return;
-            }
-
-            if (hit is null && nearest is null && BuildingSelection.PickBuilding(p) is { } building)
-            {
-                BuildingSelection.SetBuilding(building);
-                Inspect(CharacterId.None);
-                return;
-            }
-            if (hit is null && other is null && BuildingSelection.DeselectBuildings)
-                BuildingSelection.SetBuilding(null);
-            Select(hit is { } id ? new[] { id } : [], shift, toggle: true);
-            if (other is { } stranger) Inspect(stranger);
-            else if (!shift || hit is not null) Inspect(CharacterId.None);
+            if (!Picking.StillVisible(hit, shift)) return;
+            retained = hit.Id;
         }
+
+        ClickSelection(p, shift, retained);
+    }
+
+    /// <summary>
+    /// Apply the usual ownership, Shift and inspection rules to the retained identity or, for an ordinary click, the release pixel.
+    /// </summary>
+    void ClickSelection(Vector2 p, bool shift, CharacterId? retained)
+    {
+        // A click on another faction's character shows it in the information and medical panels and keeps the squad's selection
+        // (docs/game/ui-screens.md section 4). Shift keeps the selection, a click on your own or on the ground clears the inspection.
+        // Without Shift the nearest character under the cursor takes the click, the player's or another's, as the original's one ray does
+        // (docs/game/ui-input.md "Character picking"): a body carried on a squad member's shoulder is in front of its carrier.
+        var nearest = retained ?? Picking.PickWhere(p, _ => true);
+        CharacterId? nearestOwn = nearest is { } first && Own(first) ? first : null;
+        var hit = shift ? retained ?? Picking.Pick(p) : nearestOwn;
+        if (hit is { } own && DeadOwn(own))
+        {
+            Inspect(own);
+            return;
+        }
+
+        var other = hit is null && !shift ? nearest : null;
+
+        // A building under the cursor (and no character) is selected and the characters keep their selection (docs/game/ui-input.md "Building
+        // picking and selection").
+        // A code mod's object under the cursor is selected as a building is (docs/modding.md "World objects").
+        if (hit is null && nearest is null && ModPicks.SelectAt(p) is { } modObject)
+        {
+            BuildingSelection.SetBuilding(modObject);
+            Inspect(CharacterId.None);
+            return;
+        }
+
+        if (hit is null && nearest is null && BuildingSelection.PickBuilding(p) is { } building)
+        {
+            BuildingSelection.SetBuilding(building);
+            Inspect(CharacterId.None);
+            return;
+        }
+        if (hit is null && other is null && BuildingSelection.DeselectBuildings)
+            BuildingSelection.SetBuilding(null);
+        Select(hit is { } id ? new[] { id } : [], shift, toggle: true);
+        if (other is { } stranger) Inspect(stranger);
+        else if (!shift || hit is not null) Inspect(CharacterId.None);
     }
 
     /// <summary>
@@ -1908,7 +2004,7 @@ sealed partial class PlayerInterface(IPlayerSession session, Func<float, float, 
         MessageRoller.ClearNotices();
         DialogueLog.ClearMessages();
         DamageFloaters.Floaters.Clear();
-        _dragFrom = null;
+        _selectionPress = null;
         Dragging = false;
         Steering = false;
         Formations.Cancel();

@@ -423,6 +423,84 @@ sealed class WorldPicking(PlayerInterface player)
     #region Characters
 
     /// <summary>
+    /// The hit on a remote character relative to its drawn root, so visibility can be checked again after the character moves.
+    /// </summary>
+    internal readonly record struct SelectionHit(CharacterId Id, Vector3 Offset);
+
+    /// <summary>
+    /// The remote left button only. An exact hit (including a cage) wins; a narrow miss on a rendered mesh may be rescued by a neighbouring
+    /// ray. Never replace a direct hit on a building, a mod object or another character with that assistance.
+    /// </summary>
+    internal SelectionHit? PressCharacter(Vector2 pixel, bool shift)
+    {
+        if (player.Ray(pixel) is not { } ray) return null;
+        if (PickWhereAt(pixel, shift ? static c => c.IsPlayer : static _ => true) is { } hit)
+            return RelativeHit(hit.Id, ray.Origin + ray.Direction * hit.T);
+
+        if (MeshHit is null || shift && PickWhere(pixel, static _ => true) is not null) return null;
+        if (NearbyMesh(pixel, ray, shift) is not { } near) return null;
+        if (player.ModPicks.SelectAt(pixel) is not null || player.BuildingSelection.PickBuilding(pixel) is not null) return null;
+
+        return near;
+    }
+
+    /// <summary>
+    /// Four samples at equal pixel distance. Keep the frontmost mesh per sample; don't guess between different visible characters.
+    /// A neighbour must be unobscured both on its own ray and at the original pixel. Never inflate a missing mesh's capsule.
+    /// </summary>
+    SelectionHit? NearbyMesh(Vector2 pixel, (Vector3 Origin, Vector3 Direction) centre, bool shift)
+    {
+        ReadOnlySpan<Vector2> offsets = [new(3, 0), new(-3, 0), new(0, 3), new(0, -3)];
+        SelectionHit? found = null;
+        foreach (var offset in offsets)
+        {
+            var sample = pixel + offset;
+            if (!OnScreen(sample) || player.Ray(sample) is not { } ray) continue;
+            CharacterSnapshot? nearest = null;
+            float best = float.PositiveInfinity;
+            foreach (var c in player.Session.CurrentSnapshot.Characters)
+            {
+                if (shift && !c.IsPlayer || player.StealthView.HiddenInWorld?.Invoke(c.Id) == true) continue;
+                if (MeshHit?.Invoke(c.Id, ray.Origin, ray.Direction) is not { } t || !(t < best)) continue;
+                nearest = c;
+                best = t;
+            }
+
+            if (nearest is null || player.Obscured(ray, best, drawn: true) || player.Obscured(centre, best, drawn: true)) continue;
+            if (found is { } earlier && earlier.Id != nearest.Id) return null;
+
+            found ??= new(nearest.Id, ray.Origin + ray.Direction * best - player.Where(nearest));
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Save the actual contact (which may be a shoulder, a cage or an animal), not an assumed humanoid centre.
+    /// </summary>
+    SelectionHit RelativeHit(CharacterId id, Vector3 point) =>
+        new(id, point - player.Where(player.Session.CurrentSnapshot.Characters.First(c => c.Id == id)));
+
+    /// <summary>
+    /// Recheck the press against this view's full identity, floor and occluders without requiring the moving pose to stay under the pointer.
+    /// </summary>
+    internal bool StillVisible(SelectionHit hit, bool shift)
+    {
+        var target = player.Session.CurrentSnapshot.Characters.FirstOrDefault(c => c.Id == hit.Id);
+        if (target is null || shift && !target.IsPlayer || player.StealthView.HiddenInWorld?.Invoke(hit.Id) == true) return false;
+
+        var point = player.Where(target) + hit.Offset;
+        if (player.Project(point) is not { } pixel || !OnScreen(pixel) || player.Ray(pixel) is not { } ray) return false;
+        float depth = Vector3.Dot(point - ray.Origin, ray.Direction);
+        return depth >= 0 && !player.Obscured(ray, depth, drawn: true);
+    }
+
+    /// <summary>
+    /// Keep assisted and retained character hits inside the viewport.
+    /// </summary>
+    bool OnScreen(Vector2 pixel) => pixel.X >= 0 && pixel.X < player.Width && pixel.Y >= 0 && pixel.Y < player.Height;
+
+    /// <summary>
     /// The player's character under the pixel (capsule from the feet up, a little fatter with distance), if any.
     /// </summary>
     public CharacterId? Pick(Vector2 pixel) => PickWhere(pixel, c => c.IsPlayer);

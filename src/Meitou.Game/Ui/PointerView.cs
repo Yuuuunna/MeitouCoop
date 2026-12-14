@@ -4,6 +4,7 @@ using System.Numerics;
 using Meitou.Data.Gameplay.Construction;
 using Meitou.Data.Ui;
 using Meitou.Game.Building;
+using Meitou.Game.Host;
 using Meitou.Game.Rendering.Overlays;
 using Meitou.Simulation;
 using Meitou.Simulation.Locks;
@@ -45,6 +46,11 @@ sealed class PointerView(PlayerInterface player)
     /// The view the pointer was last picked under.
     /// </summary>
     Matrix4x4 _pointerView;
+
+    /// <summary>
+    /// The world and remote view that owned the cached character identity.
+    /// </summary>
+    (object World, ulong Epoch)? _pointerOwner;
 
     /// <summary>
     /// When (<see cref="Stopwatch.GetTimestamp"/>) the pointer was last picked.
@@ -187,6 +193,7 @@ sealed class PointerView(PlayerInterface player)
 
         player.Session.SetPointed(chosen.Target ?? CharacterId.None);
         _pointerView = player.ViewProjection;
+        _pointerOwner = (player.Session.WorldIdentity, (player.Session as RemotePlayerSession)?.PresentationEpoch ?? 0);
         _pointerStamp = Stopwatch.GetTimestamp();
         var hovered = chosen.Target is null ? player.BuildingSelection.PickBuildingAt(player.Mouse) : null;
         return (snapshot.Tick, player.Mouse, player.CtrlHeld, player.AltHeld, chosen.Name, chosen.Target, hovered);
@@ -194,17 +201,21 @@ sealed class PointerView(PlayerInterface player)
 
     /// <summary>
     /// Whether the last pointer pick still holds, the mouse and modifiers unchanged: within <see cref="CameraRepickSeconds"/> when the view moved,
-    /// else of the same tick (paused) or a later one within <see cref="RepickSeconds"/>.
+    /// else until <see cref="RepickSeconds"/> elapses. Only a paused local world can reuse a same-tick pick indefinitely.
     /// </summary>
     bool PointerStillValid(long tick)
     {
-        if (_pointer.Tick < 0 || tick < _pointer.Tick) return false;
+        if (_pointer.Tick < 0 || tick < _pointer.Tick || _pointerOwner is not { } owner) return false;
+        if (!ReferenceEquals(owner.World, player.Session.WorldIdentity)
+            || owner.Epoch != ((player.Session as RemotePlayerSession)?.PresentationEpoch ?? 0))
+            return false;
         if (_pointer.Mouse != player.Mouse || _pointer.Ctrl != player.CtrlHeld || _pointer.Alt != player.AltHeld) return false;
 
         double age = Stopwatch.GetElapsedTime(_pointerStamp).TotalSeconds;
         if (_pointerView != player.ViewProjection) return age < CameraRepickSeconds;
 
-        return tick == _pointer.Tick || age < RepickSeconds;
+        // Remote presentation keeps sampling motion even while the authoritative snapshot tick is unchanged.
+        return age < RepickSeconds || (!player.Session.IsRemote && player.Session.IsPaused && tick == _pointer.Tick);
     }
 
     /// <summary>
