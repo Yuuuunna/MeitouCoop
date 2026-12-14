@@ -510,11 +510,13 @@ families' shared ID and payload validation. A bounded re-serialization must repr
 
 Events retain the 256 KiB original-JSON retention bound, and expanded accounting charges the larger of that size and the envelope plus
 expanded body. Critical capture reserves a further 4 KiB for lifecycle framing. Completed fragments charge their assembled expanded
-bytes before decoding. Event IDs, high-water acknowledgement, ordering, reliable retention and publication frequency are unchanged.
+bytes before decoding. Event IDs, ordering and publication frequency are unchanged.
 Server capture excludes source-journal entries already admitted to the ordered reliable lifecycle stream; admission advances only after
 the complete critical batch has queued. Unadmitted events remain retained. Client lifecycle consumption journals events before activation
-and before a later bulk snapshot can replace the view. The sound queue has no separate 128-event discard path: consumption advances its
-acknowledgement only after the queued sounds drain, within the existing 4096-event/256 KiB journal bound.
+and before a later bulk snapshot can replace the view. The client keeps the newest 128 blood marks and 128 block sparks outside the reliable
+cue budget and releases them on handoff to the renderer. A stalled frame can lose older effects without withdrawing the world view.
+Floaters, speech and sounds still use the 4096-event/256 KiB journal bound. Their acknowledgement waits for queued sounds to drain,
+preserving ordered sound playback and stop cues.
 
 ### Shared item-tag definitions
 

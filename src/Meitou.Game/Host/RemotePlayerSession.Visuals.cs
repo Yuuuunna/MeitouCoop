@@ -1,3 +1,4 @@
+using Meitou.Networking.VNext;
 using Meitou.Simulation;
 
 namespace Meitou.Game.Host;
@@ -62,7 +63,7 @@ public sealed partial class RemotePlayerSession
         if (_bloodEnabled)
             foreach (var e in events.Blood.Where(e => e.Id > _eventHighWater && e.Id > _bloodFloor).OrderBy(e => e.Id))
             {
-                if (_bloodVisuals.Count == 128)
+                if (_bloodVisuals.Count == ClientPresentationEventJournal.CombatVisualCapacity)
                     _bloodVisuals.Dequeue();
                 _bloodVisuals.Enqueue(e.Value);
             }
@@ -70,7 +71,7 @@ public sealed partial class RemotePlayerSession
         if (_sparksEnabled)
             foreach (var e in events.Sparks.Where(e => e.Id > _eventHighWater && e.Id > _sparkFloor).OrderBy(e => e.Id))
             {
-                if (_blockSparks.Count == 128)
+                if (_blockSparks.Count == ClientPresentationEventJournal.CombatVisualCapacity)
                     _blockSparks.Dequeue();
                 _blockSparks.Enqueue(e.Who);
             }

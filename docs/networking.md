@@ -450,7 +450,8 @@ carries the simulation step duration. Headless producers emit without renderer q
 whose victim was removed that tick. No damage or physical loot is inferred from these cosmetic messages.
 
 The remote adapter skips historical events on its first usable view and after withdrawal, deduplicates later
-IDs across deltas/baselines, and retains at most 128 entries per floater/sound/public-speech/blood/spark queue.
+IDs across deltas/baselines, and retains at most 128 entries per floater, public-speech, blood or spark queue.
+Sound waits for ordered playback under the [client event journal](networking-next.md#game-connection-integration) bound.
 Sound/blood/spark delivery is opt-in. Disabling a channel clears its queue; reenabling seeds a floor
 from the transport's newest view, including when presentation frames were suspended. `RequestBaseline`
 requests a fresh complete view while

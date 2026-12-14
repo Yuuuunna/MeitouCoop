@@ -91,10 +91,15 @@ public sealed class RemoteGameSession : IAsyncDisposable
             _presentationEvents.Register();
     }
 
-    public PresentationEventBatch ReadPresentationEvents()
+    public PresentationEventBatch ReadPresentationEvents() => ReadPresentationEvents(consumeCombatVisuals: false);
+
+    /// <summary>
+    /// Reads pending cues and optionally transfers combat visuals out of the receive queue in the same operation.
+    /// </summary>
+    public PresentationEventBatch ReadPresentationEvents(bool consumeCombatVisuals)
     {
         lock (_gate)
-            return _state.View is null ? PresentationEventBatch.Empty : _presentationEvents.Read();
+            return _state.View is null ? PresentationEventBatch.Empty : _presentationEvents.Read(consumeCombatVisuals);
     }
 
     public void AcknowledgePresentationEvents(ulong highWater)
@@ -539,7 +544,7 @@ public sealed class RemoteGameSession : IAsyncDisposable
                                 else
                                 {
                                     applied = _replica.Apply(message.Payload.Span);
-                                    // Reliable lifecycle may arrive between Ready and Active. Preserve every batch before latest state replaces it.
+                                    // Lifecycle may arrive between Ready and Active. Hand off events before latest state replaces them.
                                     if (applied && _replica.View is { } received) _presentationEvents.Observe(received.Events);
                                 }
                             }

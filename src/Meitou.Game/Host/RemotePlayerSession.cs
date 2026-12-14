@@ -357,7 +357,7 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
 
     void ConsumePresentationEvents()
     {
-        var presentationEvents = _connection.ReadPresentationEvents();
+        var presentationEvents = _connection.ReadPresentationEvents(consumeCombatVisuals: true);
         if (_eventBaseline && _floatersEnabled)
             foreach (var item in presentationEvents.Floaters.Where(e => e.Id > _eventHighWater && e.Id > _floaterFloor).OrderBy(e => e.Id))
             {
