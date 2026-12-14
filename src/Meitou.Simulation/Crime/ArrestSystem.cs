@@ -432,7 +432,17 @@ public sealed partial class ArrestSystem(CrimeSystem crimes, GameConstants const
     void UpdateStatusTowns(World world)
     {
         if (Towns is not { } data) return;
+
         var table = world.Characters;
+        if (world.SystemOf<AiSystem>() is { } ai && ReferenceEquals(ai.Data, data))
+        {
+            var query = ai.BeginTownQuery(world);
+            for (int s = 0; s < table.HighWater; s++)
+                if (table.Next[s].Alive && table.Cold(s) is { } c)
+                    c.StatusTown = query.StatusTownAt(table.Next[s].Position, c.StatusTown);
+            return;
+        }
+
         for (int s = 0; s < table.HighWater; s++)
             if (table.Next[s].Alive && table.Cold(s) is { } c)
                 c.StatusTown = AiSystem.StatusTownAt(data, world, table.Next[s].Position, c.StatusTown);

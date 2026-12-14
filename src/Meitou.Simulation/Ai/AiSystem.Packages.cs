@@ -62,6 +62,21 @@ public sealed partial class AiSystem
     internal const float NestTownRadius = 625;
 
     /// <summary>
+    /// Spatial index of placed towns, player-owned sites, player towns and placed nests.
+    /// </summary>
+    readonly TownSpatialIndex _townIndex = new(data);
+
+    /// <summary>
+    /// Captures the world's town spatial snapshots once for a batch of <see cref="StatusTownAt"/> queries.
+    /// </summary>
+    internal TownSpatialIndex.QueryContext BeginTownQuery(World world) => _townIndex.BeginQuery(world, GateRegions);
+
+    /// <summary>
+    /// Exposes <see cref="IsPlayerFaction"/> for <see cref="TownSpatialIndex"/>.
+    /// </summary>
+    internal static bool IsPlayerOwnedFaction(PopulationData data, World world, int faction) => IsPlayerFaction(data, world, faction);
+
+    /// <summary>
     /// Where the squad is: its leader's place, else its first living member's; null when nobody lives.
     /// </summary>
     static Vector3? LeaderPosition(World world, Squad squad)
@@ -101,6 +116,8 @@ public sealed partial class AiSystem
     /// </summary>
     internal static CampaignTown TownAt(PopulationData data, World world, Vector3 p)
     {
+        if (world.SystemOf<AiSystem>() is { } ai && ReferenceEquals(ai.Data, data)) return ai._townIndex.TownAt(world, p);
+
         var at = Flat(p);
         var best = CampaignTown.None;
         float bestD = float.MaxValue, bestR = 0;
@@ -131,6 +148,9 @@ public sealed partial class AiSystem
     /// </summary>
     internal static CampaignTown StatusTownAt(PopulationData data, World world, Vector3 p, CampaignTown current)
     {
+        if (world.SystemOf<AiSystem>() is { } ai && ReferenceEquals(ai.Data, data))
+            return ai._townIndex.StatusTownAt(world, ai.GateRegions, p, current);
+
         var at = Flat(p);
         if (NearestSite(data, world, at, playerOwned: true) is { } own && Reaches(at, own, PlayerTownReach)) return own.Town;
 
@@ -147,12 +167,12 @@ public sealed partial class AiSystem
     /// <summary>
     /// A campaign town with the centre and radius it is placed at.
     /// </summary>
-    readonly record struct PlacedTown(CampaignTown Town, Vector2 Centre, float Radius);
+    internal readonly record struct PlacedTown(CampaignTown Town, Vector2 Centre, float Radius);
 
     /// <summary>
     /// Whether <paramref name="at"/> is within <paramref name="factor"/> times the town's radius of its centre.
     /// </summary>
-    static bool Reaches(Vector2 at, PlacedTown town, float factor)
+    internal static bool Reaches(Vector2 at, PlacedTown town, float factor)
     {
         float r = town.Radius * factor;
         return Vector2.DistanceSquared(at, town.Centre) < r * r;
@@ -228,7 +248,7 @@ public sealed partial class AiSystem
     /// Where campaign town <paramref name="t"/> stands: a town site's position and radius, a nest's decided centre and
     /// <see cref="NestTownRadius"/>, or a player town's; null when it is not (or no longer) there.
     /// </summary>
-    static PlacedTown? TownPlace(PopulationData data, World world, CampaignTown t)
+    internal static PlacedTown? TownPlace(PopulationData data, World world, CampaignTown t)
     {
         if (t.Nest > 0)
         {
