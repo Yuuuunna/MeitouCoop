@@ -86,6 +86,100 @@ public static partial class SaveCapture
     #region Capture
 
     /// <summary>
+    /// Pre-cloned save base with variables stripped, visited zones pre-completed, and building states pre-indexed off the world thread.
+    /// </summary>
+    public sealed class PreparedSave
+    {
+        /// <summary>
+        /// Pre-cloned save builder for one-shot capture use.
+        /// </summary>
+        internal SaveBuilder Builder { get; }
+
+        /// <summary>
+        /// Visited zones whose level buildings and town handles have already been completed off the world thread.
+        /// </summary>
+        internal HashSet<ZoneCoordinate> CompletedZones { get; }
+
+        /// <summary>
+        /// Pre-built map of building state records by building key.
+        /// </summary>
+        internal Dictionary<string, FcsRecord> BuildingStates { get; }
+
+        /// <summary>
+        /// Whether legacy VARIABLE records were already stripped from <see cref="Builder"/>.
+        /// </summary>
+        internal bool VariablesStripped { get; }
+
+        /// <summary>
+        /// Creates a pre-prepared save bundle for one checkpoint capture.
+        /// </summary>
+        internal PreparedSave(SaveBuilder builder, HashSet<ZoneCoordinate> completedZones,
+            Dictionary<string, FcsRecord> buildingStates, bool variablesStripped)
+        {
+            Builder = builder;
+            CompletedZones = completedZones;
+            BuildingStates = buildingStates;
+            VariablesStripped = variablesStripped;
+        }
+    }
+
+    /// <summary>
+    /// Detached save capture whose terrain/map patch serialization and variable record expansion run off the world thread.
+    /// </summary>
+    public sealed class DeferredSaveCapture
+    {
+        /// <summary>
+        /// One-shot off-thread finalization action that writes deferred patches and variable records.
+        /// </summary>
+        Action? _finalize;
+
+        /// <summary>
+        /// The captured save game.
+        /// </summary>
+        public SaveGame Game { get; }
+
+        /// <summary>
+        /// Creates a deferred save capture wrapper.
+        /// </summary>
+        internal DeferredSaveCapture(SaveGame game, Action? finalize)
+        {
+            Game = game;
+            _finalize = finalize;
+        }
+
+        /// <summary>
+        /// Completes deferred off-thread serialization into <see cref="Game"/> once.
+        /// </summary>
+        public void FinalizeSave()
+        {
+            var finalize = _finalize;
+            if (finalize is null) return;
+
+            finalize();
+            _finalize = null;
+        }
+    }
+
+    /// <summary>
+    /// Prepares a loaded save base off the world thread: clones the loaded save, strips old variables, completes known visited zones, and
+    /// pre-indexes building states so the world-thread capture only processes deltas.
+    /// </summary>
+    public static PreparedSave PrepareState(PopulationData data, LoadedSave loaded, SaveCaptureOptions? options = null,
+        IReadOnlyCollection<ZoneCoordinate>? visitedZones = null)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(loaded);
+        options ??= new SaveCaptureOptions();
+        var builder = PrepareBase(data, loaded, options);
+        VariableSave.Strip(builder.Game);
+        var completed = new HashSet<ZoneCoordinate>();
+        if (options.Levels is { } levels && visitedZones is { Count: > 0 })
+            CompleteZones(builder.Game, data, levels, visitedZones, completed);
+        var buildingStates = HeldSave.BuildingStates(builder.Game);
+        return new PreparedSave(builder, completed, buildingStates, variablesStripped: true);
+    }
+
+    /// <summary>
     /// The save a capture starts from: a copy of the loaded save, or a new one made from the data (all factions with the data's relations, a default
     /// state per placed town). It holds nothing of the world, and costs tens of milliseconds, so a host makes it ahead on a worker and hands it to
     /// <see cref="Capture"/> (which changes it: one use). Reads <paramref name="data"/>'s relations and the loaded save, neither of which a running
@@ -119,7 +213,22 @@ public static partial class SaveCapture
     /// <paramref name="prepared"/> is a <see cref="PrepareBase"/> made with the same <paramref name="loaded"/>, or null to make the base here.
     /// </summary>
     public static SaveGame CaptureState(World world, PopulationData data, SaveClock clock, LoadedSave? loaded, SaveCaptureOptions? options,
-        SaveBuilder? prepared)
+        SaveBuilder? prepared) =>
+        CaptureStateCore(world, data, clock, loaded, options, prepared, preparedState: null, deferHeavy: false).Game;
+
+    /// <summary>
+    /// Captures the world's state at a tick boundary using an optional off-thread <see cref="PreparedSave"/>, deferring terrain/map patch
+    /// serialization and variable record expansion to <see cref="DeferredSaveCapture.FinalizeSave"/> on the background writer.
+    /// </summary>
+    public static DeferredSaveCapture CaptureStateDeferred(World world, PopulationData data, SaveClock clock, LoadedSave? loaded,
+        SaveCaptureOptions? options, PreparedSave? prepared) =>
+        CaptureStateCore(world, data, clock, loaded, options, prepared?.Builder, prepared, deferHeavy: true);
+
+    /// <summary>
+    /// Core world-boundary capture supporting both immediate materialization and deferred off-thread finalization.
+    /// </summary>
+    static DeferredSaveCapture CaptureStateCore(World world, PopulationData data, SaveClock clock, LoadedSave? loaded,
+        SaveCaptureOptions? options, SaveBuilder? prepared, PreparedSave? preparedState, bool deferHeavy)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(data);
@@ -137,7 +246,7 @@ public static partial class SaveCapture
 
         var builder = prepared ?? PrepareBase(data, loaded, options);
         var game = builder.Game;
-        VariableSave.Strip(game);
+        if (preparedState?.VariablesStripped != true) VariableSave.Strip(game);
         try
         {
             var camera = game.Camera;
@@ -156,7 +265,7 @@ public static partial class SaveCapture
             var factionsPopulation = world.SystemOf<PopulationSystem>();
             factionsPopulation?.CaptureProsperity(world);
             WriteFactionsAndTowns(builder, world, data, loaded, factionsPopulation);
-            var (outposts, buildings, campItems) = WriteBuildings(builder, world, data, options, loaded);
+            var (outposts, buildings, campItems) = WriteBuildings(builder, world, data, options, loaded, preparedState);
             s_memoryPass.TownHands = TownHands(game, data, outposts);
             var races = new Dictionary<string, RaceData?>(StringComparer.Ordinal);
             var written = WritePlayerSquads(builder, world, data, loaded, options, clock, buildings, races);
@@ -174,6 +283,21 @@ public static partial class SaveCapture
 
             options.HandlesWritten?.Invoke(s_memoryPass?.Handles ?? []);
             game.LastingIds = world.LastingIds.Write(game, s_memoryPass?.ColdHandles ?? []);
+            if (deferHeavy)
+            {
+                var terrainPatches = world.Terrain.Patches;
+                var mapPatches = world.Maps.Patches;
+                WriteMemories(game);
+                FinishCapture(world, game);
+                var (variableRecords, variableValues) = CaptureVariables(world, data.Db);
+                return new DeferredSaveCapture(game, () =>
+                {
+                    game.TerrainPatches = SaveTerrainPatches.Write(terrainPatches);
+                    game.MapPatches = SaveMapPatches.Write(mapPatches);
+                    WriteVariables(game, variableRecords, variableValues);
+                });
+            }
+
             game.TerrainPatches = world.Terrain.Write();
             game.MapPatches = world.Maps.Write();
             WriteMemories(game);
@@ -181,7 +305,7 @@ public static partial class SaveCapture
 
             // Last, as the variables keep their data string ids, whose numbers no later record may count from.
             VariableSave.Write(game, world, data.Db);
-            return game;
+            return new DeferredSaveCapture(game, finalize: null);
         }
         finally
         {
@@ -255,13 +379,11 @@ public static partial class SaveCapture
     /// outposts' handles, the building states and the items a camp laid.
     /// </summary>
     static (IReadOnlyDictionary<int, Hand> Outposts, Dictionary<string, FcsRecord> Buildings,
-        List<(SaveItem Item, int Camp)> CampItems) WriteBuildings(SaveBuilder builder, World world, PopulationData data, SaveCaptureOptions options, LoadedSave? loaded)
+        List<(SaveItem Item, int Camp)> CampItems) WriteBuildings(SaveBuilder builder, World world, PopulationData data, SaveCaptureOptions options,
+        LoadedSave? loaded, PreparedSave? preparedState)
     {
         var game = builder.Game;
-
-        // The zone files of the zones visited since (before the locks, the player's buildings and the home handles, which write into them).
-        ZoneSave.WriteVisited(game, world, data, options.Levels);
-        var buildings = HeldSave.BuildingStates(game);
+        var buildings = PrepareVisitedBuildings(game, world, data, options.Levels, preparedState);
         WriteLocks(game, world, buildings, options.Levels);
         world.Fixtures.WriteResets(buildings);
         world.Fixtures.WriteResidents(data, buildings);
@@ -275,7 +397,8 @@ public static partial class SaveCapture
                 : new Dictionary<int, Hand>();
 
         // Again, with the states of the buildings first written now (job targets name them by handle).
-        buildings = HeldSave.BuildingStates(game);
+        if (preparedState is not null) RefreshPlayerBuildingStates(game, world, buildings);
+        else buildings = HeldSave.BuildingStates(game);
         // Interior entries must exist before canonical machine and inventory writers name them.
         world.Interiors.Write(game, world, data, buildings, options.Seed);
         MachineSave.Write(game, world);
@@ -287,6 +410,186 @@ public static partial class SaveCapture
         world.Systems.OfType<Combat.CombatSystem>().FirstOrDefault()?.WriteTurretShots(world, buildings);
         var campItems = GroundItemSave.Write(game, world, data.Items, options.GroundPoses);
         return (outposts, buildings, campItems);
+    }
+
+    /// <summary>
+    /// Completes any visited zones not already prepared off-thread and returns the up-to-date building-state index.
+    /// </summary>
+    static Dictionary<string, FcsRecord> PrepareVisitedBuildings(SaveGame game, World world, PopulationData data,
+        WorldLevelData? levels, PreparedSave? preparedState)
+    {
+        if (preparedState is null)
+        {
+            ZoneSave.WriteVisited(game, world, data, levels);
+            return HeldSave.BuildingStates(game);
+        }
+
+        if (levels is null) return preparedState.BuildingStates;
+
+        List<ZoneCoordinate>? missing = null;
+        foreach (var zone in world.VisitedZones)
+        {
+            if (preparedState.CompletedZones.Contains(zone)) continue;
+
+            (missing ??= []).Add(zone);
+        }
+
+        if (missing is null) return preparedState.BuildingStates;
+
+        CompleteZones(game, data, levels, missing, preparedState.CompletedZones);
+        foreach (var coord in missing)
+            if (game.Zones.TryGetValue(coord, out var zone)) IndexZoneBuildings(zone, preparedState.BuildingStates);
+        return preparedState.BuildingStates;
+    }
+
+    /// <summary>
+    /// Completes level buildings and town handles for <paramref name="zones"/> in deterministic grid order, matching <see cref="ZoneSave.WriteVisited"/>.
+    /// </summary>
+    static void CompleteZones(SaveGame game, PopulationData data, WorldLevelData levels,
+        IReadOnlyCollection<ZoneCoordinate> zones, HashSet<ZoneCoordinate> completed)
+    {
+        var added = new Dictionary<ZoneCoordinate, HashSet<string>?>();
+        foreach (var z in zones.OrderBy(z => z.X).ThenBy(z => z.Y))
+        {
+            if (!completed.Add(z)) continue;
+
+            levels.Zones.TryGetValue(z, out var db);
+            if (game.Zones.TryGetValue(z, out var saved))
+            {
+                var ids = SaveZoneBuilder.Complete(saved, db, data.Db);
+                if (ids.Count > 0) added[z] = ids.ToHashSet(StringComparer.Ordinal);
+                continue;
+            }
+
+            levels.ZoneInfo.TryGetValue(z, out var info);
+            if (SaveZoneBuilder.FromLevel(z, db, info, data.Db) is not { } zone) continue;
+
+            game.Zones[z] = zone;
+            added[z] = null;
+        }
+
+        if (added.Count > 0) BindPreparedTowns(game, data, added);
+    }
+
+    /// <summary>
+    /// Writes town handles onto newly completed zone building states, matching <see cref="ZoneSave"/>.
+    /// </summary>
+    static void BindPreparedTowns(SaveGame game, PopulationData data, Dictionary<ZoneCoordinate, HashSet<string>?> added)
+    {
+        var hands = new Dictionary<string, Hand>(StringComparer.Ordinal);
+        foreach (var town in game.Towns)
+            if (town.Instance.Length > 0 && !town.Handle.IsNull) hands.TryAdd(town.Instance, town.Handle);
+
+        var states = new Dictionary<ZoneCoordinate, Dictionary<string, FcsRecord>>();
+        foreach (var site in data.Sites)
+        {
+            if (!hands.TryGetValue(site.InstanceId, out var hand)) continue;
+
+            foreach (var b in site.Buildings)
+            {
+                if (!added.TryGetValue(b.Zone, out var ids) || ids?.Contains(b.InstanceId) == false) continue;
+
+                if (!states.TryGetValue(b.Zone, out var map)) states[b.Zone] = map = ZoneStatesByInstance(game.Zones[b.Zone]);
+                if (!map.TryGetValue(b.InstanceId, out var state) || state.Bools.GetValueOrDefault("is inside building")) continue;
+
+                hand.Write(state, "town");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Maps a zone's building instance ids to their GAMESTATE_BUILDING records.
+    /// </summary>
+    static Dictionary<string, FcsRecord> ZoneStatesByInstance(SaveZone zone)
+    {
+        var byId = new Dictionary<string, FcsRecord>(StringComparer.Ordinal);
+        foreach (var record in zone.BuildingStates) byId[record.StringId] = record;
+
+        var map = new Dictionary<string, FcsRecord>(StringComparer.Ordinal);
+        if (zone.BuildingList is not { } list) return map;
+
+        foreach (var instance in list.Instances)
+        {
+            foreach (var stateId in instance.States)
+            {
+                if (!byId.TryGetValue(stateId, out var state)) continue;
+
+                map[instance.Id] = state;
+                break;
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>
+    /// Indexes all building states of a single zone into <paramref name="buildings"/> by building key.
+    /// </summary>
+    static void IndexZoneBuildings(SaveZone zone, Dictionary<string, FcsRecord> buildings)
+    {
+        if (zone.BuildingList is not { } list) return;
+
+        var byId = new Dictionary<string, FcsRecord>(StringComparer.Ordinal);
+        foreach (var record in zone.BuildingStates) byId[record.StringId] = record;
+
+        foreach (var instance in list.Instances)
+        {
+            foreach (var stateId in instance.States)
+            {
+                if (!byId.TryGetValue(stateId, out var state)) continue;
+
+                buildings[BuildingKey.Of(zone.Coordinate, instance.Id)] = state;
+                break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Refreshes <paramref name="buildings"/> only for zones containing player-built structures after <see cref="BuildingSave"/> runs.
+    /// </summary>
+    static void RefreshPlayerBuildingStates(SaveGame game, World world, Dictionary<string, FcsRecord> buildings)
+    {
+        if (world.Buildings.All.Count == 0) return;
+
+        var touched = new HashSet<ZoneCoordinate>();
+        foreach (var site in world.Buildings.All)
+            if (touched.Add(site.Zone) && game.Zones.TryGetValue(site.Zone, out var zone))
+                IndexZoneBuildings(zone, buildings);
+    }
+
+    /// <summary>
+    /// Captures the current integer values of all VARIABLE records on the world thread for deferred record expansion.
+    /// </summary>
+    static (GameRecord[] Records, int[] Values) CaptureVariables(World world, GameDatabase db)
+    {
+        var records = db.OfType((FcsRecordType)VariableData.RecordType)
+            .OrderBy(r => r.StringId, StringComparer.Ordinal)
+            .ToArray();
+        var values = new int[records.Length];
+        for (int i = 0; i < records.Length; i++)
+            if (records[i].Ints.ContainsKey("value")) values[i] = world.Variables.Value(db, records[i].StringId);
+        return (records, values);
+    }
+
+    /// <summary>
+    /// Expands captured VARIABLE records into <c>quick.save</c> off the world thread, matching <see cref="VariableSave.Write"/>.
+    /// </summary>
+    static void WriteVariables(SaveGame game, GameRecord[] records, int[] values)
+    {
+        int n = SaveBuilder.NextNumber(game.Quick);
+        for (int i = 0; i < records.Length; i++)
+        {
+            var variable = records[i];
+            var record = new FcsRecord { Type = VariableData.RecordType, Id = n, Name = variable.Name, StringId = variable.StringId };
+            foreach (var (key, value) in variable.Bools) record.Bools[key] = value;
+            foreach (var (key, value) in variable.Floats) record.Floats[key] = value;
+            foreach (var (key, value) in variable.Ints) record.Ints[key] = value;
+            foreach (var (key, value) in variable.Strings) record.Strings[key] = value;
+            if (record.Ints.ContainsKey("value")) record.Ints["value"] = values[i];
+            game.Quick.Records.Add(record);
+            game.Quick.Data.NextId = n;
+            n++;
+        }
     }
 
     /// <summary>

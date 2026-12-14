@@ -10,7 +10,10 @@ namespace Meitou.Simulation.Saving;
 /// </summary>
 public static class PlayerRegistrySave
 {
-    sealed record Document(int Version, FactionCatalogueState Catalogue, FactionDiplomacyState Diplomacy, ulong EntityHighWater,
+    /// <summary>
+    /// Versioned player-registry metadata document serialized into checkpoint metadata.
+    /// </summary>
+    internal sealed record Document(int Version, FactionCatalogueState Catalogue, FactionDiplomacyState Diplomacy, ulong EntityHighWater,
         ulong[] Entities, PlayerRegistryState Authority, SavedFactionResources[] Resources, CreationQualificationState? Qualifications = null, InvitationState? Invitations = null,
         CampaignTargetState? Campaigns = null, Dialogue.AreaArrivalMemory[]? AreaArrivals = null, PartyState? Parties = null,
         PlayerMapSave.SavedMap[]? PlayerMaps = null);
@@ -21,7 +24,31 @@ public static class PlayerRegistrySave
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     };
 
-    public static byte[] Capture(World world, PopulationData data)
+    /// <summary>
+    /// Detached player-registry checkpoint document whose UTF-8 JSON encoding can run off the world thread.
+    /// </summary>
+    public sealed class CapturedPlayerRegistry
+    {
+        /// <summary>
+        /// Validated detached metadata document captured at a world tick boundary.
+        /// </summary>
+        readonly Document _document;
+
+        /// <summary>
+        /// Wraps a detached player-registry document for deferred serialization.
+        /// </summary>
+        internal CapturedPlayerRegistry(Document document) => _document = document;
+
+        /// <summary>
+        /// Encodes the detached metadata document to UTF-8 JSON bytes.
+        /// </summary>
+        public byte[] Encode() => JsonSerializer.SerializeToUtf8Bytes(_document, Json);
+    }
+
+    /// <summary>
+    /// Captures and validates the detached player-registry document on the world thread without running JSON serialization.
+    /// </summary>
+    public static CapturedPlayerRegistry CaptureDeferred(World world, PopulationData data)
     {
         var authority = world.Players.Capture();
         world.Players.ValidateState(authority, data.Factions.Count);
@@ -30,17 +57,27 @@ public static class PlayerRegistrySave
         var catalogue = FactionCatalogueSave.Capture(data);
         var diplomacy = data.Relations.Capture();
         FactionRelations.ValidateState(diplomacy, catalogue.Factions.Select(f => f.Id).ToArray());
+        var entities = world.Entities.All.ToHashSet();
         var qualifications = world.CreationQualifications.Capture();
-        CreationQualifications.Validate(qualifications, authority, data.Factions.Count, world.Entities.All.ToHashSet());
+        CreationQualifications.Validate(qualifications, authority, data.Factions.Count, entities);
         var invitations = world.Invitations.Capture();
-        FactionInvitations.Validate(invitations, authority, qualifications, data.Factions.Count, world.Entities.All.ToHashSet());
+        FactionInvitations.Validate(invitations, authority, qualifications, data.Factions.Count, entities);
         var campaigns = CampaignTargetSave.Capture(world);
         CampaignTargetSave.Validate(campaigns, data);
         var arrivals = world.Systems.OfType<Dialogue.DialogueSystem>().FirstOrDefault()?.CaptureAreaArrivals() ?? [];
-        return JsonSerializer.SerializeToUtf8Bytes(new Document(11, catalogue, diplomacy,
-            world.Entities.LastAllocated, world.Entities.All.Select(e => e.Value).ToArray(), authority, resources, qualifications, invitations, campaigns,
-            arrivals, world.Parties.Capture(), PlayerMapSave.Capture(world, data)), Json);
+        var entityIds = new ulong[entities.Count];
+        int index = 0;
+        foreach (var entity in world.Entities.All)
+            entityIds[index++] = entity.Value;
+        var document = new Document(11, catalogue, diplomacy, world.Entities.LastAllocated, entityIds, authority, resources,
+            qualifications, invitations, campaigns, arrivals, world.Parties.Capture(), PlayerMapSave.Capture(world, data));
+        return new CapturedPlayerRegistry(document);
     }
+
+    /// <summary>
+    /// Captures, validates, and encodes the player-registry checkpoint metadata to UTF-8 JSON bytes.
+    /// </summary>
+    public static byte[] Capture(World world, PopulationData data) => CaptureDeferred(world, data).Encode();
 
     /// <summary>
     /// On exclusive candidate data, before SaveLoader.Load. Does not restore diplomacy until after the legacy loader.

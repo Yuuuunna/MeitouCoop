@@ -1,9 +1,11 @@
 using System.Diagnostics;
-using Meitou.Simulation.Population;
 using System.Globalization;
-using Meitou.Modding;
+using System.Runtime.ExceptionServices;
 using Meitou.Data.Save;
+using Meitou.Data.World;
+using Meitou.Modding;
 using Meitou.Simulation;
+using Meitou.Simulation.Population;
 using Meitou.Simulation.Saving;
 
 namespace Meitou.Runtime;
@@ -13,11 +15,19 @@ public readonly record struct CheckpointPoint(long Tick, ulong Revision, double 
 /// </summary>
 public sealed class CapturedCheckpoint
 {
-    internal CapturedCheckpoint(WorldCheckpointCoordinator producer, long sequence, CheckpointPoint point, SaveGame world, byte[] metadata, SimulationWeatherState? weather) => (Producer, Sequence, Point, World, Metadata, Weather) = (producer, sequence, point, world, metadata, weather);
+    internal CapturedCheckpoint(WorldCheckpointCoordinator producer, long sequence, CheckpointPoint point, SaveGame world, byte[]? metadata, SimulationWeatherState? weather) => (Producer, Sequence, Point, World, Metadata, Weather) = (producer, sequence, point, world, metadata, weather);
     internal WorldCheckpointCoordinator Producer { get; }
     internal SaveGame World { get; }
-    internal byte[] Metadata { get; }
+    internal byte[]? Metadata { get; set; }
     internal SimulationWeatherState? Weather { get; }
+    /// <summary>
+    /// Detached save finalizer (terrain/map patches and variable records), released after materialization.
+    /// </summary>
+    internal Action? FinalizeSave { get; set; }
+    /// <summary>
+    /// Detached player-registry JSON encoder, released after materialization into <see cref="Metadata"/>.
+    /// </summary>
+    internal Func<byte[]>? EncodeMetadata { get; set; }
     /// <summary>Detached encoders, released after successful materialization even if the store later needs a retry.</summary>
     internal Action? EncodeMods { get; set; }
     public long Sequence { get; }
@@ -42,6 +52,18 @@ public sealed class WorldCheckpointCoordinator
     readonly SaveCaptureOptions _options;
     readonly long _owner;
     readonly ModHost? _mods;
+    /// <summary>
+    /// Serializes access to the single in-flight background commit task and its latched failure.
+    /// </summary>
+    readonly Lock _backgroundGate = new();
+    /// <summary>
+    /// Currently running or unacknowledged background checkpoint commit task, if any.
+    /// </summary>
+    Task<Guid>? _pendingCommit;
+    /// <summary>
+    /// Latched failure from a background commit, rethrown loudly on the next flush or check.
+    /// </summary>
+    ExceptionDispatchInfo? _backgroundFailure;
     long _nextCapture, _committed;
     Guid _committedId;
     public WorldCheckpointCoordinator(WorldRuntime runtime, PopulationData data, CheckpointStore store, SaveCaptureOptions options, LoadedSave? loaded = null, ModHost? mods = null)
@@ -85,9 +107,15 @@ public sealed class WorldCheckpointCoordinator
     /// Clone the immutable loaded base on the writer. Fresh faction relations are live and stay on the owner.
     /// Only the returned one-shot capture touches the world.
     /// </summary>
-    internal Func<CapturedCheckpoint> PrepareCapture()
+    internal Func<CapturedCheckpoint> PrepareCapture() => PrepareCapture(visitedZones: null);
+
+    /// <summary>
+    /// Clone the immutable loaded base, strip legacy variables, pre-complete known visited zones, and pre-index building states off-thread.
+    /// Only the returned one-shot capture touches the world.
+    /// </summary>
+    internal Func<CapturedCheckpoint> PrepareCapture(IReadOnlyCollection<ZoneCoordinate>? visitedZones)
     {
-        var prepared = Loaded is null ? null : SaveCapture.PrepareBase(_data, Loaded, _options);
+        var prepared = Loaded is null ? null : SaveCapture.PrepareState(_data, Loaded, _options, visitedZones);
         int used = 0;
         return () =>
         {
@@ -96,7 +124,7 @@ public sealed class WorldCheckpointCoordinator
         };
     }
 
-    CapturedCheckpoint CaptureCore(World.DurableMutation? token, SaveBuilder? prepared = null)
+    CapturedCheckpoint CaptureCore(World.DurableMutation? token, SaveCapture.PreparedSave? prepared = null)
     {
         _runtime.VerifyCheckpointOwner(_source, _owner);
         if (!_source.AtTickBoundary)
@@ -109,8 +137,9 @@ public sealed class WorldCheckpointCoordinator
         long started = Stopwatch.GetTimestamp();
         var point = Point(_source);
         var clock = Clock(point.GameHours);
-        // CaptureState owns its base and newly written records, as in GameSaves. The writer finalizes this single copy.
-        var save = SaveCapture.CaptureState(_source, _data, clock, Loaded, _options, prepared);
+        // CaptureStateDeferred owns its base and newly written records; the background writer finalizes patches and variables.
+        var deferred = SaveCapture.CaptureStateDeferred(_source, _data, clock, Loaded, _options, prepared);
+        var save = deferred.Game;
         long worldDone = Stopwatch.GetTimestamp();
         var encodeMods = _mods?.CaptureCheckpointData(_source, save.ModData);
         long modsDone = Stopwatch.GetTimestamp();
@@ -119,7 +148,7 @@ public sealed class WorldCheckpointCoordinator
             foreach (var zone in _source.VisitedZones)
                 if (!save.Zones.ContainsKey(zone))
                     throw new InvalidDataException("A visited region has no saved zone; provide its level data when capturing.");
-        var metadata = PlayerRegistrySave.Capture(_source, _data);
+        var metadata = PlayerRegistrySave.CaptureDeferred(_source, _data);
         _runtime.VerifyCheckpointOwner(_source, _owner);
         if (Point(_source) != point || !_source.AtTickBoundary)
             throw new InvalidOperationException("The world changed during checkpoint capture.");
@@ -131,10 +160,109 @@ public sealed class WorldCheckpointCoordinator
         if (Stopwatch.GetElapsedTime(started).TotalSeconds >= WorldRuntime.TickSeconds)
             Console.WriteLine($"checkpoint tick={point.Tick} worldMs={Stopwatch.GetElapsedTime(started, worldDone).TotalMilliseconds:F1} " +
                 $"modsMs={Stopwatch.GetElapsedTime(worldDone, modsDone).TotalMilliseconds:F1} otherMs={Stopwatch.GetElapsedTime(modsDone).TotalMilliseconds:F1}");
-        return new CapturedCheckpoint(this, checked(++_nextCapture), point, save, metadata, weather) { EncodeMods = encodeMods };
+        return new CapturedCheckpoint(this, checked(++_nextCapture), point, save, metadata: null, weather)
+        {
+            FinalizeSave = deferred.FinalizeSave,
+            EncodeMetadata = metadata.Encode,
+            EncodeMods = encodeMods,
+        };
     }
 
-    public Guid Commit(CapturedCheckpoint captured, Action<CheckpointStage>? observer = null)
+    /// <summary>
+    /// Whether a background checkpoint commit is currently serializing, compressing, or flushing to disk.
+    /// </summary>
+    public bool IsCommitPending
+    {
+        get
+        {
+            lock (_backgroundGate)
+                return _pendingCommit is { IsCompleted: false };
+        }
+    }
+
+    /// <summary>
+    /// Rethrows any unobserved failure from a background checkpoint commit and clears the latched error.
+    /// </summary>
+    public void ThrowIfBackgroundFaulted()
+    {
+        ExceptionDispatchInfo? failure;
+        lock (_backgroundGate)
+        {
+            failure = _backgroundFailure;
+            _backgroundFailure = null;
+            if (_pendingCommit is { IsCompleted: true } completed)
+            {
+                _ = completed.Exception;
+                _pendingCommit = null;
+            }
+        }
+
+        failure?.Throw();
+    }
+
+    /// <summary>
+    /// Starts committing a detached capture on a background worker if no previous commit is still flushing.
+    /// Returns null when backpressure is active; rethrows any prior background failure before accepting new work.
+    /// </summary>
+    public Task<Guid>? TryStartBackgroundCommit(CapturedCheckpoint captured, Action<CheckpointStage>? observer = null)
+    {
+        ArgumentNullException.ThrowIfNull(captured);
+        if (!ReferenceEquals(captured.Producer, this))
+            throw new ArgumentException("Capture belongs to a different checkpoint producer.", nameof(captured));
+
+        lock (_backgroundGate)
+        {
+            if (_backgroundFailure is { } failure)
+            {
+                _backgroundFailure = null;
+                if (_pendingCommit is { IsCompleted: true } completed)
+                {
+                    _ = completed.Exception;
+                    _pendingCommit = null;
+                }
+
+                failure.Throw();
+            }
+
+            if (_pendingCommit is { IsCompleted: false })
+                return null;
+
+            _pendingCommit = Task.Run(() => CommitBackground(captured, observer));
+            return _pendingCommit;
+        }
+    }
+
+    /// <summary>
+    /// Waits for any in-flight background checkpoint commit to finish and propagates any failure loudly.
+    /// </summary>
+    public async Task FlushPendingCommitAsync(CancellationToken cancellation = default)
+    {
+        Task<Guid>? pending;
+        lock (_backgroundGate)
+            pending = _pendingCommit;
+
+        if (pending is not null)
+        {
+            try
+            {
+                await pending.WaitAsync(cancellation).ConfigureAwait(false);
+            }
+            finally
+            {
+                ClearCompletedBackground(pending);
+            }
+        }
+
+        ThrowIfBackgroundFaulted();
+    }
+
+    public Guid Commit(CapturedCheckpoint captured, Action<CheckpointStage>? observer = null) =>
+        CommitCore(captured, observer, allowSuperseded: false);
+
+    /// <summary>
+    /// Executes detached mod encoding, derived-field updates, weather compression, and atomic store commit.
+    /// </summary>
+    Guid CommitCore(CapturedCheckpoint captured, Action<CheckpointStage>? observer, bool allowSuperseded)
     {
         ArgumentNullException.ThrowIfNull(captured);
         if (!ReferenceEquals(captured.Producer, this))
@@ -142,19 +270,60 @@ public sealed class WorldCheckpointCoordinator
         return _runtime.WithCheckpointOwner(_source, _owner, () =>
         {
             if (captured.Sequence < _committed)
-                throw new InvalidOperationException("A newer capture has already committed.");
+                return allowSuperseded ? _committedId : throw new InvalidOperationException("A newer capture has already committed.");
             if (captured.Sequence == _committed)
                 return _committedId;
+            captured.FinalizeSave?.Invoke();
+            captured.FinalizeSave = null;
             captured.EncodeMods?.Invoke();
             captured.EncodeMods = null;
             captured.World.UpdateDerived();
             if (captured.Weather is { } weather)
                 WeatherCheckpoint.Encode(weather, captured.World);
+            if (captured.Metadata is null)
+            {
+                captured.Metadata = captured.EncodeMetadata!();
+                captured.EncodeMetadata = null;
+            }
             var id = _store.Commit(captured.World, captured.Metadata, observer);
             _committed = captured.Sequence;
             _committedId = id;
             return id;
         });
+    }
+
+    /// <summary>
+    /// Runs a background commit and latches any exception for loud propagation without swallowing errors.
+    /// </summary>
+    Guid CommitBackground(CapturedCheckpoint captured, Action<CheckpointStage>? observer)
+    {
+        try
+        {
+            return CommitCore(captured, observer, allowSuperseded: true);
+        }
+        catch (Exception error)
+        {
+            lock (_backgroundGate)
+                _backgroundFailure = ExceptionDispatchInfo.Capture(error);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Clears a completed background commit task and its already-observed failure from coordinator state.
+    /// </summary>
+    void ClearCompletedBackground(Task<Guid> completed)
+    {
+        if (!completed.IsCompleted) return;
+
+        lock (_backgroundGate)
+        {
+            if (!ReferenceEquals(_pendingCommit, completed)) return;
+
+            _ = completed.Exception;
+            _pendingCommit = null;
+            _backgroundFailure = null;
+        }
     }
 
     /// <summary>

@@ -188,20 +188,70 @@ static class Program
             Console.WriteLine("Server fingerprint (SHA-256): " + certificate.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256));
             Console.WriteLine("Compatibility covers the base database and " + config.GameplayAssets.Length + " configured gameplay assets.");
             using var saves = new SemaphoreSlim(1, 1);
-            async Task Save()
+            async Task SaveAsync(bool waitForCommit)
             {
-                await saves.WaitAsync().ConfigureAwait(false);
+                if (!waitForCommit)
+                {
+                    checkpoints.ThrowIfBackgroundFaulted();
+                    if (checkpoints.IsCommitPending || !await saves.WaitAsync(0).ConfigureAwait(false))
+                    {
+                        Console.WriteLine("Autosave skipped: previous checkpoint is still flushing.");
+                        return;
+                    }
+                }
+                else
+                {
+                    await saves.WaitAsync().ConfigureAwait(false);
+                }
+
                 try
                 {
-                    var capture = await Task.Run(checkpoints.PrepareCapture).ConfigureAwait(false);
+                    if (waitForCommit)
+                        await checkpoints.FlushPendingCommitAsync().ConfigureAwait(false);
+                    var visitedZones = await loop.InvokeAsync(() => host.World.VisitedZones.ToArray()).ConfigureAwait(false);
+                    var capture = await Task.Run(() => checkpoints.PrepareCapture(visitedZones)).ConfigureAwait(false);
                     var captured = await loop.InvokeAsync(() => host.World.HasPendingDurableMutation ? null : capture()).ConfigureAwait(false);
-                    if (captured is not null)
-                        await Task.Run(() => checkpoints.Commit(captured)).ConfigureAwait(false);
-                    Console.WriteLine(captured is not null ? "Checkpoint saved." : "Checkpoint deferred: a critical persistence operation is pending.");
+                    if (captured is null)
+                    {
+                        Console.WriteLine("Checkpoint deferred: a critical persistence operation is pending.");
+                        return;
+                    }
+
+                    var commit = checkpoints.TryStartBackgroundCommit(captured);
+                    if (commit is null)
+                    {
+                        if (waitForCommit)
+                            throw new InvalidOperationException("A checkpoint commit is already in progress.");
+                        Console.WriteLine("Autosave skipped: previous checkpoint is still flushing.");
+                        return;
+                    }
+
+                    if (waitForCommit)
+                    {
+                        await checkpoints.FlushPendingCommitAsync().ConfigureAwait(false);
+                        Console.WriteLine("Checkpoint saved.");
+                    }
+                    else
+                    {
+                        Console.WriteLine("Checkpoint captured; flushing in background.");
+                    }
                 }
                 finally
                 {
                     saves.Release();
+                }
+            }
+
+            Task Save() => SaveAsync(waitForCommit: true);
+            void ObserveAutosaveFailure()
+            {
+                try
+                {
+                    checkpoints.ThrowIfBackgroundFaulted();
+                }
+                catch (Exception error)when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    Console.Error.WriteLine("Autosave failed; previous checkpoint retained: " + error.Message);
                 }
             }
 
@@ -237,6 +287,7 @@ static class Program
 
                     await delay.ConfigureAwait(false);
                     await speed.UpdateAsync(stop.Token).ConfigureAwait(false);
+                    ObserveAutosaveFailure();
                     int requested = gameplay.Current.AutoSaveSeconds;
                     if (requested != interval)
                     {
@@ -247,7 +298,7 @@ static class Program
                     {
                         try
                         {
-                            await Save().ConfigureAwait(false);
+                            await SaveAsync(waitForCommit: false).ConfigureAwait(false);
                         }
                         catch (Exception error)when (error is IOException or UnauthorizedAccessException or InvalidDataException)
                         {
