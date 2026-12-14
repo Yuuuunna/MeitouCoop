@@ -1003,7 +1003,8 @@ public sealed partial class PopulationSystem : IStateHashed
         {
             if (FindUniquePlatoon(world, leader) is { } p)
             {
-                // No eligibility test (FUN_1409c4720 only returns when it is already in this campaign): the old campaign drops it at its next update.
+                // A captive cannot lead or provide the spawn point for the column, even when explicitly named.
+                if (CampaignCaptive(world, p)) continue;
                 if (p.Campaign != inst) Join(world, inst, p, leads: true);
                 break;
             }
@@ -1030,7 +1031,7 @@ public sealed partial class PopulationSystem : IStateHashed
         {
             foreach (var p in world.Platoons.All.ToList())
             {
-                if (p.Origin != town.Index || !Free(p, m.Faction, c)) continue;
+                if (p.Origin != town.Index || !Free(world, p, m.Faction, c)) continue;
 
                 Join(world, inst, p, leads: false);
                 if (Full()) return;
@@ -1070,13 +1071,35 @@ public sealed partial class PopulationSystem : IStateHashed
     }
 
     /// <summary>
-    /// A platoon a campaign may take: not in one, of the faction, a roaming one (not a town's own nor wild), someone alive, of a <c>squads to use</c>
-    /// template when the list is set.
+    /// Only intact roaming platoons of a listed template may be drafted. A captive split keeps the original template and origin, but
+    /// its position must never become the rally point for newly made squads. The parent hand can disappear before the captive is freed.
     /// </summary>
-    bool Free(Platoon p, int faction, CampaignData? c) =>
+    bool Free(World world, Platoon p, int faction, CampaignData? c) =>
         p.Campaign is null && !p.Pinned && !p.Wild && p.Origin >= 0 && p.Faction == faction
         && p.State != PlatoonState.Activating && !p.Regenerate
-        && (c is null || c.SquadsToUse.Count == 0 || c.SquadsToUse.Any(e => e.Id == p.TemplateId));
+        && (c is null || c.SquadsToUse.Count == 0 || c.SquadsToUse.Any(e => e.Id == p.TemplateId))
+        && p.SeparatedFromSquad < 0 && SeparatedPlatoon(world, p) < 0
+        && !CampaignCaptive(world, p) && Intact(world, p);
+
+    /// <summary>
+    /// A stand-in has the capture flags set at load or unload. A live squad can be caged or released since then, so check its members instead.
+    /// A member still free can march even when another is held.
+    /// </summary>
+    internal bool CampaignCaptive(World world, Platoon p)
+    {
+        if (p.State != PlatoonState.Loaded || world.Squads.Find(p.SquadId) is not { } squad) return p.Captive;
+
+        bool held = false;
+        foreach (var member in squad.Members)
+        {
+            if (!Living(world, member) || world.Characters.Cold(member.Slot) is not { } cold) continue;
+            if (!cold.IsImprisoned && !CarriedAway(world, cold)) return false;
+
+            held = true;
+        }
+
+        return held;
+    }
 
     /// <summary>
     /// The platoon holding a unique character: in the world (its handle), else stored or saved in a platoon; null when none holds it.

@@ -88,7 +88,7 @@ internal static class WarSave
                     known.LastStart = war.Floats.GetValueOrDefault($"poss time{i}");
             }
 
-            ReadPlatoons(world, population, saved, war, m, legacyCarry);
+            ReadPlatoons(world, population, saved, war, m, leaders, legacyCarry);
 
             foreach (var inst in m.Actives)
                 inst.Leader = leaders.TryGetValue(inst, out int l) && inst.Platoons.Contains(l) ? l : inst.Platoons.Count > 0 ? inst.Platoons[0] : -1;
@@ -167,7 +167,7 @@ internal static class WarSave
     /// The campaign platoons: each joins the running campaign its <c>forces</c> names, with its carry stamp (an older save's campaign-wide one).
     /// </summary>
     static void ReadPlatoons(World world, PopulationSystem population, SavedPopulation saved, FcsRecord war, WarManager m,
-        Dictionary<CampaignInstance, double> legacyCarry)
+        Dictionary<CampaignInstance, int> leaders, Dictionary<CampaignInstance, double> legacyCarry)
     {
         for (int i = 0, n = war.Ints.GetValueOrDefault("num plats"); i < n; i++)
         {
@@ -181,6 +181,31 @@ internal static class WarSave
 
             int forces = war.Ints.GetValueOrDefault($"forces{i}");
             if (m.Actives.FirstOrDefault(a => a.Id == forces) is not { } inst) continue;
+
+            // Earlier saves could enlist a captive split as the marching leader. Skip the bad link before counting men and electing
+            // the leader, not through Release (which would send a prisoner home). Leave later phases and genuine field squads alone.
+            if (inst.Phase == 0 && p.Saved?.Ai is { Replacement: PopulationSystem.CapturedPackage } ai && population.CampaignCaptive(world, p))
+            {
+                if (ai.Phase)
+                {
+                    p.Saved.Ai = new AiSave(null, 0, ai.Replacement) { Packages = ai.Packages };
+                    p.Package = ai.Replacement;
+                    p.Job = Ai.PlatoonJobs.JobOf(population.Data.Ai.Package(p.Package)?.Unloaded ?? 0);
+                    if (world.Squads.Find(p.SquadId) is { } squad)
+                    {
+                        if (squad.SavedAi is { Phase: true }) squad.SavedAi = p.Saved.Ai;
+                        if (squad.Ai is { PhaseContract: true } board) board.EndContract();
+                    }
+                }
+
+                if (leaders.TryGetValue(inst, out int leader) && leader == p.Id)
+                {
+                    inst.ArrivedAt = inst.AnnouncedAt = -1;
+                    inst.Reached = false;
+                }
+
+                continue;
+            }
 
             p.Campaign = inst;
             inst.Platoons.Add(p.Id);
