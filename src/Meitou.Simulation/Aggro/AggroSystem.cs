@@ -720,6 +720,31 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
     struct Scan
     {
         /// <summary>
+        /// The context for the same allegiance test in a full look and between looks.
+        /// </summary>
+        public Scan(AggroSystem owner, World world, int i, CharacterCold cold, WarTargets war, SenseBlock block)
+        {
+            Table = world.Characters;
+            Relations = owner.Relations;
+            Sight = world.Sight;
+            Block = block;
+            Shared = owner._shared;
+            World = world;
+            Memory = owner.Memory;
+            Self = i;
+            Faction = cold.Faction;
+            Squad = cold.SquadId;
+            Cold = cold;
+            Fights = owner.Combat ?? world.SystemOf<CombatSystem>();
+            Player = cold.IsPlayer;
+            War = war;
+            Towns = owner.Towns;
+            Employer = EmployerOf(world, cold, out bool allies, out bool defending);
+            EmployerAllies = allies;
+            EmployerTags = allies || defending;
+        }
+
+        /// <summary>
         /// The characters (last tick's positions in <c>Previous</c>).
         /// </summary>
         public CharacterTable Table;
@@ -959,9 +984,9 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
         var prev = table.Previous;
         var next = table.Next;
         byte task = next[i].Task;
-        var war = cold.SquadId >= 0 && world.Squads.Find(cold.SquadId) is { War.IsSet: true } assaulting ? assaulting.War : WarTargets.None;
+        var war = WarOf(world, cold);
 
-        bool looks = LooksForFight(cold, task, war);
+        bool looks = LooksForFight(world, i, cold, task, war);
 
         // The player's characters attack on sight with the job or Hold's goal (offered to the decision step); an NPC decides by its own goals in
         // the chooser.
@@ -1023,14 +1048,22 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
     /// <summary>
     /// One that could pick a fight now: free, able, of a faction with an enemy about, at war or with a squad TEMP_ENEMY tag.
     /// </summary>
-    bool LooksForFight(CharacterCold cold, byte task, WarTargets war) =>
+    bool LooksForFight(World world, int slot, CharacterCold cold, byte task, WarTargets war) =>
         Settings.AttackOnSight && !Busy(cold, task)
         && cold is
         {
             InCombat: false, Fleeing: false, IsImprisoned: false, SlaveState: not 1, Fighter.CanAttack: true,
             Medical.Incapacitated: false
         }
-        && Relations.Contains(cold.Faction) && (_census.HasEnemy(cold.Faction) || war.IsSet || (Memory?.AnyTempEnemy(cold.SquadId) ?? false));
+        && Relations.Contains(cold.Faction) && HasPotentialEnemy(world, slot, cold, war);
+
+    /// <summary>
+    /// A reverse memory can be the only hostility in the area. Both the look and the goal finder must admit that player.
+    /// </summary>
+    bool HasPotentialEnemy(World world, int slot, CharacterCold cold, WarTargets war) =>
+        war.IsSet || cold.Faction < _census.FactionCount && _census.HasEnemy(cold.Faction)
+        || Memory is { } memory && (memory.AnyTempEnemy(cold.SquadId)
+            || world.IsPlayerFaction(cold.Faction) && memory.MarkedEnemy(world.Characters.IdOf(slot)));
 
     /// <summary>
     /// An NPC that keeps spot meters without picking fights: awake, not held (carried, caged, in bed or asleep), not treating. A fighter keeps
@@ -1071,27 +1104,17 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
         FoeFinder finder = FoeFinder.Enemies)
     {
         var prev = world.Characters.Previous;
-        var scan = new Scan
+        var block = keepSenses ? _slots[i].Senses ??= new SenseBlock() : _slots[i].Senses ?? new SenseBlock();
+        var scan = new Scan(this, world, i, cold, war, block)
         {
-            Table = world.Characters,
-            Relations = Relations,
-            World = world,
-            Memory = Memory,
-            Self = i,
-            Faction = cold.Faction,
-            Squad = cold.SquadId,
             Eye = prev[i].Position,
-            Cold = cold,
             Range = world.Sight.MaxRange(i, outdoor),
             Outdoor = outdoor,
-            Sight = world.Sight,
             Best = -1,
             BestD2 = float.MaxValue,
             NewEnemy = -1,
             BestScore = float.NegativeInfinity,
             Combat = Combat,
-            Fights = Combat ?? world.SystemOf<CombatSystem>(),
-            Player = cold.IsPlayer,
             Hold = Orders.Holding(cold) && cold.Fighter?.Crossbow is null,
             HoldPost = Orders.Holding(cold) && !Orders.RangedExempt(cold),
             Prone = cold.Medical?.Prone == true,
@@ -1101,23 +1124,16 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
             Key = Rng.Key(new CharacterId(i, prev[i].Generation)),
             Tick = (ulong)world.Tick,
             Finder = finder,
-            War = war,
-            Towns = Towns,
             PlayerSlots = _census.PlayerSlots,
             Fighters = _census.Fighters,
-            Employer = EmployerOf(world, cold, out bool allies, out bool defending),
-            EmployerAllies = allies,
-            EmployerTags = allies || defending,
             Home = finder == FoeFinder.Territory ? Territory(cold) : default,
             Spots = _slots[i].Spots,
             Heard = _slots[i].Heard,
             Sightings = effects is null ? null : s_sightings ??= [],
             Effects = effects,
-            Block = keepSenses ? _slots[i].Senses ??= new SenseBlock() : _slots[i].Senses ?? new SenseBlock(),
             FightTarget = cold.InCombat && (Combat ?? world.SystemOf<CombatSystem>()) is { } combat
                 ? combat.StateOf(new CharacterId(i, prev[i].Generation)).TargetSlot : -1,
             SharedSquad = SharedSquadOf(world, cold),
-            Shared = _shared,
             SharedReach = 2 * world.Sight.SightRange(i, outdoor),
         };
         scan.SharedAges = scan.SharedSquad is { } squad && _shared.Ages(world, squad);
@@ -1299,7 +1315,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
             return;
         }
 
-        var war = cold.SquadId >= 0 && world.Squads.Find(cold.SquadId) is { War.IsSet: true } assaulting ? assaulting.War : WarTargets.None;
+        var war = WarOf(world, cold);
         var scan = NewScan(world, looker, cold, war, MathF.Max(0, RangeOf(cold, Settings.SightRange)), null);
         scan.FullTags = true;
         var entry = new SenseEntry { Target = target, Generation = gen };
@@ -1839,6 +1855,34 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
     }
 
     /// <summary>
+    /// Extra campaign targets of the looker's squad.
+    /// </summary>
+    static WarTargets WarOf(World world, CharacterCold cold) =>
+        cold.SquadId >= 0 && world.Squads.Find(cold.SquadId) is { War.IsSet: true } squad ? squad.War : WarTargets.None;
+
+    /// <summary>
+    /// Copy the known targets in the queried cells, refreshing allegiance once for both turret passes. Never mutate the stored look or emit
+    /// sight effects between looks. The bounded sense index is already in slot order.
+    /// </summary>
+    internal void KnownTargets(World world, int self, CharacterCold cold, SpatialGrid.CellRange cells, List<SenseEntry> found)
+    {
+        if (SensesOf(self) is not { } block) return;
+
+        var scan = new Scan(this, world, self, cold, WarOf(world, cold), block) { FullTags = true };
+        var prev = world.Characters.Previous;
+        foreach (var known in block.EntryList)
+        {
+            int slot = known.Target;
+            if ((uint)slot >= (uint)prev.Length || !prev[slot].Alive || prev[slot].Generation != known.Generation) continue;
+            if (!cells.Holds(world.Grid.Cell(prev[slot].Position)) || world.Characters.Cold(slot) is not { } target) continue;
+
+            var entry = known;
+            entry.Tags = TagOf(ref scan, ref entry, slot, target, prev[slot].Position);
+            if ((entry.Tags & (SenseTag.Ally | SenseTag.Imprisoned)) == 0) found.Add(entry);
+        }
+    }
+
+    /// <summary>
     /// The tags of a sensed character (<c>FUN_1408580d0</c>, docs/game/perception.md "Sense tags"): KO when down or dead
     /// (<see cref="CharacterFacts.Down"/>), imprisoned, and ENEMY when the looker regards it an enemy (<see cref="Regards"/>; one with diplomatic
     /// status NEUTRAL instead; the looker's own slave NEUTRAL too, <see cref="EnemyUnlessOwnSlave"/>), else ALLY for its own or an allied faction,
@@ -1920,8 +1964,6 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
     /// </summary>
     static bool RegardsEnemy(ref Scan s, int slot, CharacterCold c, Vector3 at)
     {
-        var prev = s.Table.Previous;
-        int gen = prev[slot].Generation, selfGen = prev[s.Self].Generation;
         if (c.Faction == s.Faction || s.World.Parties.AreTeammates(s.Cold, c)) return false;
         if (s.War.IsSet && WarEnemy(ref s, c, at)) return true;
 
@@ -1937,19 +1979,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
         // A slave looker sides with its master: the squad memory below still makes an enemy.
         if (enemy && MasterSpares(ref s, slot, c)) enemy = false;
 
-        if (s.Memory is { } memory)
-        {
-            var target = new CharacterId(slot, gen);
-
-            if (memory.AnyTempEnemy(s.Squad) && memory.HasShort(s.World, s.Squad, target, Dialogue.MemoryTag.TempEnemy)
-                || s.World.Player.Faction == s.Faction && memory.AnyTempEnemy(c.SquadId) && memory.HasShort(s.World, c.SquadId,
-                    new CharacterId(s.Self, selfGen), Dialogue.MemoryTag.TempEnemy))
-            {
-                enemy = true;
-            }
-            else if (enemy && s.Squad >= 0 && memory.HasShort(s.World, s.Squad, target, Dialogue.MemoryTag.TempAlly))
-                enemy = false;
-        }
+        enemy = CharacterFacts.SquadMemoryEnemy(s.World, s.Memory, s.Self, s.Cold!, slot, c) ?? enemy;
 
         if (enemy && s.Employer >= 0
             && (c.Faction == s.Employer || s.EmployerAllies && s.Relations.Contains(c.Faction) && s.Relations.IsAlly(s.Employer, c.Faction)))
@@ -2157,17 +2187,12 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
             return CharacterId.None;
         }
 
-        var war = cold.SquadId >= 0 && world.Squads.Find(cold.SquadId) is { War.IsSet: true } assaulting ? assaulting.War : WarTargets.None;
+        var war = WarOf(world, cold);
         if (finder == FoeFinder.TroubleMakers) return FindTroubleMaker(world, slot, cold, own, war, pending);
 
         bool neutrals = finder == FoeFinder.EnemiesAndNeutrals;
 
-        // As the look's own gate: no enemy faction about, no neutrals wanted, no war and no TEMP_ENEMY tag of its squad leave nothing to find.
-        if (!(cold.Faction < _census.FactionCount && _census.HasEnemy(cold.Faction)) && !neutrals && !war.IsSet
-            && !(Memory?.AnyTempEnemy(cold.SquadId) ?? false))
-        {
-            return CharacterId.None;
-        }
+        if (!neutrals && !HasPotentialEnemy(world, slot, cold, war)) return CharacterId.None;
 
         float range = MathF.Max(0, RangeOf(cold, Settings.SightRange));
         var scan = NewScan(world, slot, cold, war, range, null, keepSenses: false, finder);
@@ -2457,24 +2482,10 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
             && (!c.Freed || s.Relations.Factions[s.Faction] is { } mine && (mine.NotReal || mine.DefaultRelation < FreedHostility));
         bool enemy = hostile || s.War.IsSet && WarEnemy(ref s, c, other.Position);
         bool neutrals = s.Finder == FoeFinder.EnemiesAndNeutrals;
-        bool tempEnemy = false;
 
-        // The squads' temporary tags (FUN_14079c950, other faction only): the looker's squad holds TEMP_ENEMY on the target, or, for a player-faction
-        // looker, the target's squad on it, makes an enemy; the looker's squad holding TEMP_ALLY on the target makes it friendly (tagged ALLY, which
-        // no finder takes).
-        if (s.Memory is { } memory && c.Faction != s.Faction)
-        {
-            var target = new CharacterId(slot, other.Generation);
-            tempEnemy = s.Squad >= 0 && memory.HasShort(s.World, s.Squad, target, Dialogue.MemoryTag.TempEnemy);
-
-            if (tempEnemy || s.World.Player.Faction == s.Faction && c.SquadId >= 0 && memory.HasShort(s.World, c.SquadId,
-                    new CharacterId(s.Self, s.Table.Previous[s.Self].Generation), Dialogue.MemoryTag.TempEnemy))
-            {
-                enemy = true;
-            }
-            else if (s.Squad >= 0 && memory.HasShort(s.World, s.Squad, target, Dialogue.MemoryTag.TempAlly))
-                return false;
-        }
+        var memory = CharacterFacts.SquadMemoryEnemy(s.World, s.Memory, s.Self, s.Cold!, slot, c);
+        if (memory == false) return false;
+        if (memory == true) enemy = true;
 
         // A contract's employer (Contract_HiredAlly / Contract_DefendPlayerBase assessNeutral, and HiredAlly's assessEnemy for the employer's allies,
         // Verified): TEMP_ALLY, not an enemy.
@@ -3021,7 +3032,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
         // Asked before the slots hold the character (no tick's Schedule yet): take the table as the next Schedule will.
         if ((uint)slot >= (uint)_slots.Length) Sync(world.Characters);
 
-        var war = cold.SquadId >= 0 && world.Squads.Find(cold.SquadId) is { War.IsSet: true } assaulting ? assaulting.War : WarTargets.None;
+        var war = WarOf(world, cold);
         var scan = NewScan(world, slot, cold, war, MathF.Max(0, RangeOf(cold, Settings.SightRange)), null, keepSenses: false);
         Candidate(ref scan, target, targetCold);
         return scan.Best == target;

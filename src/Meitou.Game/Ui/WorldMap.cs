@@ -1197,7 +1197,7 @@ sealed class WorldMap(PlayerInterface player)
     /// </summary>
     bool CanTransferMachine(MachineSnapshot machine, CharacterSnapshot actor, WorldSnapshot snapshot) =>
         CanAct(actor) && (!player.IsRemoteSession || machine.StorageRevision != 0 && (!machine.IsContainer
-            || machine.ContainerSessionId != 0 && machine.ContainerOpener == actor.Id && snapshot.OpenContainer == machine.Site));
+            || machine.ContainerSessionId != 0 && machine.ContainerOpener == snapshot.ContainerOpener && snapshot.OpenContainer == machine.Site));
 
     /// <summary>
     /// Takes an item from the clicked machine into the resolved character's inventory.

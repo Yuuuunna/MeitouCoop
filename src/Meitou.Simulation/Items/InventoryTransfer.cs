@@ -85,6 +85,7 @@ internal static class InventoryTransfer
 
     static InventoryDestination? Destination(Inventory root, CharacterCold owner, ItemInstance item, int count, string section, int x, int y, PopulationData? data)
     {
+        if (section == "main" && InventoryCommands.MainClosed(owner)) return null;
         var grid = section == "backpack_content" ? root.Backpack?.Contents : root;
         if (grid is null || item.Width <= 0 || item.Height <= 0 || count <= 0 || count > grid.LimitOf(item)
             || InventoryCommands.SlotRefusal(section, item,

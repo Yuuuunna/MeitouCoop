@@ -1189,11 +1189,9 @@ public partial class ProductionTests
     }
 
     /// <summary>
-    /// A rock (an <c>is foliage</c> iron mine) belongs to no faction until a player character starts working it, then to the player's faction
-    /// (Task_OperateMachine slot 1, docs/game/ui-screens.md "Selected building", Rocks).
+    /// A natural iron mine with a stackable output.
     /// </summary>
-    [Fact]
-    public void A_rock_becomes_the_players_once_a_player_character_works_it()
+    static GameDatabase RockDatabase()
     {
         var db = Database();
         var rockFn = Rec("89-t", FcsRecordType.BuildingFunctionality, "Rock Mine");
@@ -1206,6 +1204,63 @@ public partial class ProductionTests
         var file = new FcsFile();
         file.Records.AddRange([rockFn, rockRecord]);
         db.Apply(file, "rock.mod");
+        return db;
+    }
+
+    /// <summary>
+    /// A remote pack animal walks to a worked natural rock. Only units that fit in the worn pack leave the output.
+    /// </summary>
+    [Fact]
+    public void PackAnimalOpensRockAndTakesOnlyWhatItsBagCanHold()
+    {
+        var position = At + new Vector3(0, 0, 150);
+        var nodes = new MutableNodes(new ResourceNode(position, ResourceField.IronResource, 25, "90-t"));
+        using var rig = new Rig(RockDatabase(), Constants, [Well], nodes: nodes);
+        var world = rig.World;
+        var player = world.Players.Register(new PlayerId(2));
+        world.Players.SetMembership(player.Id, PlayerFaction, FactionPermission.All);
+        var animal = rig.Add(0, StatsEnumerated.Labouring, Unit);
+        world.Players.AssignInitial(player.Id, animal);
+        var cold = world.Characters.Cold(animal.Slot)!;
+        var bag = SyntheticTown.PackAnimal(cold);
+        var root = rig.Carried(animal);
+
+        string site = ProductionSystem.NaturalId("90-t", position);
+        var rock = rig.Production.RestoreRock(world, site, PlayerFaction, 0)!;
+        rock.Output!.Count = 4;
+        world.Commands.Enqueue(player.Id, new OpenContainerOrder([animal], site) { Tick = world.Tick });
+        for (int i = 0; i < 300 && player.State.OpenContainer is null; i++) world.RunTick();
+        Assert.Equal(site, player.State.OpenContainer);
+        Assert.Equal(animal, player.State.ContainerOpener);
+        Assert.False(cold.Operating);
+        Take();
+        Assert.Equal(3, rock.Output.Count);
+        Assert.Equal(Crop, Assert.Single(bag.Items).Record);
+        Assert.Single(root.Items);
+
+        root.Items.Clear();
+        Take();
+        Assert.Equal(3, rock.Output.Count);
+        Assert.Empty(root.Items);
+
+        void Take()
+        {
+            world.Commands.Enqueue(player.Id, new TakeFromMachine(animal, site, -2, Count: 1)
+            {
+                Tick = world.Tick, InventoryRevision = world.InventoryRevision(root), StorageRevision = world.MachineRevision(rock)
+            });
+            world.ApplyPausedInterfaceCommands();
+        }
+    }
+
+    /// <summary>
+    /// A rock (an <c>is foliage</c> iron mine) belongs to no faction until a player character starts working it, then to the player's faction
+    /// (Task_OperateMachine slot 1, docs/game/ui-screens.md "Selected building", Rocks).
+    /// </summary>
+    [Fact]
+    public void A_rock_becomes_the_players_once_a_player_character_works_it()
+    {
+        var db = RockDatabase();
         using var rig = new Rig(db, Constants, [Well]);
         string rock = ProductionSystem.NaturalId("90-t", At + new Vector3(0, 0, 20));
 
@@ -2907,17 +2962,7 @@ public partial class ProductionTests
     [Fact]
     public void Natural_rock_reuses_cached_footprint_across_ticks_and_updates_on_change()
     {
-        var db = Database();
-        var rockFn = Rec("89-t", FcsRecordType.BuildingFunctionality, "Rock Mine");
-        rockFn.Ints["function"] = MachineData.MineFunction;
-        rockFn.Ints["world resource mining"] = ResourceField.IronResource;
-        rockFn.References["produces"] = [new FcsReference(Crop, 10, 0, 0)];
-        var rockRecord = Rec("90-t", FcsRecordType.Building, "Test Rock");
-        rockRecord.Bools["is foliage"] = true;
-        rockRecord.References["functionality"] = [new FcsReference("89-t", 0, 0, 0)];
-        var file = new FcsFile();
-        file.Records.AddRange([rockFn, rockRecord]);
-        db.Apply(file, "rock.mod");
+        var db = RockDatabase();
 
         var corners = new Vector3[300];
         for (int i = 0; i < corners.Length; i++)

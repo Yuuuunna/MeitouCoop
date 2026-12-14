@@ -453,6 +453,73 @@ public class TradeTests
     }
 
     /// <summary>
+    /// A carried customer selected after opening the shop can drag a purchase into its own grid or pack and hand it to its carrier or sell it back.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void CarriedCustomerCanBuyAndPassGoodsToTheCarrierOrShop(bool animal, bool sell)
+    {
+        using var m = new MultiplayerShop(heldItems: true);
+        var id = m.Bazaar.Spawn("passenger", Vector2.Zero, m.PlayerA.State.Faction, true);
+        m.World.Players.AssignInitial(m.A, id);
+        var passenger = m.World.Characters.Cold(id.Slot)!;
+        passenger.CarriedBy = m.CustomerA;
+        m.World.Characters.Cold(m.CustomerA.Slot)!.Carrying = id;
+        if (!sell) passenger.Medical!.KnockOut(600);
+        var root = m.Bazaar.Bag(id);
+        var grid = animal ? SyntheticTown.PackAnimal(passenger) : root;
+
+        m.OpenBoth();
+        m.Send(m.A, new SelectCommand([id]) { Tick = 0 });
+        m.World.RunTick();
+        var view = m.View(m.A);
+        Assert.Equal(id, view.Customer);
+        var goods = Assert.Single(view.Stock);
+        m.Send(m.A, new LiftItem(id, ItemOwner.Stock, goods.Token, 1)
+        {
+            Tick = 0, Serial = 1, InventoryRevision = view.StockRevision, SessionId = view.SessionId
+        });
+        m.World.RunTick();
+        Assert.NotNull(m.PlayerA.State.Held);
+        string section = animal ? "backpack_content" : "main";
+        m.Send(m.A, new PlaceHeld(ItemOwner.Of(id), section, 0, 0)
+        {
+            Tick = 0, HolderActor = id, Serial = 2, ExpectedHeldSerial = 1, DestinationRevision = m.World.InventoryRevision(root)
+        });
+        m.World.RunTick();
+        Assert.Null(m.PlayerA.State.Held);
+        var item = Assert.Single(grid.Items);
+        Assert.Equal(goods.Record, item.Record);
+        Assert.Equal(1000 - goods.UnitPrice, m.PlayerA.State.Money);
+
+        var token = new InventoryItemToken(root.All().ToList().IndexOf(item), item.Record, section, item.X, item.Y, 1, item.Quality);
+        m.Send(m.A, new LiftItem(id, ItemOwner.Of(id), token, 1)
+        {
+            Tick = 0, Serial = 3, ExpectedHeldSerial = 2, InventoryRevision = m.World.InventoryRevision(root)
+        });
+        m.World.RunTick();
+        Assert.NotNull(m.PlayerA.State.Held);
+        var stock = m.View(m.A);
+        HeldCommand drop = sell
+            ? new PlaceHeld(ItemOwner.Stock, "main", 0, 0) { Tick = 0, SessionId = stock.SessionId, DestinationRevision = stock.StockRevision }
+            : new GiveHeld(m.CustomerA)
+            {
+                Tick = 0, ControlledCharacters = [m.CustomerA], DestinationRevision = m.World.InventoryRevision(m.Bazaar.Bag(m.CustomerA))
+            };
+        m.Send(m.A, drop with { HolderActor = id, Serial = 4, ExpectedHeldSerial = 3 });
+        m.World.RunTick();
+        Assert.Null(m.PlayerA.State.Held);
+        Assert.Empty(grid.Items);
+        Assert.Equal(sell ? 1000 : 1000 - goods.UnitPrice, m.PlayerA.State.Money);
+        if (sell) Assert.Equal(goods.Record, Assert.Single(m.View(m.A).Stock).Record);
+        else Assert.Same(item, Assert.Single(m.Bazaar.Bag(m.CustomerA).Items));
+        Assert.Equal(m.CustomerA, passenger.CarriedBy);
+    }
+
+    /// <summary>
     /// The held stock item returns to the registered shop's current projection without a purchase, a ground drop or another player's custody.
     /// </summary>
     [Fact]

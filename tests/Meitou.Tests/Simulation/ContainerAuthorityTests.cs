@@ -22,7 +22,8 @@ public class ContainerAuthorityTests
     static void Drag(Scene s, HeldCommand command)
     {
         long held = s.A.State.HeldSerial;
-        s.Send(s.A, command with { HolderActor = s.First, Serial = held + 1, ExpectedHeldSerial = held });
+        var actor = command is LiftItem lift ? lift.Actor : s.A.State.Held!.Actor;
+        s.Send(s.A, command with { HolderActor = actor, Serial = held + 1, ExpectedHeldSerial = held });
         s.Apply();
     }
 
@@ -240,6 +241,93 @@ public class ContainerAuthorityTests
         /// </summary>
         public PlayerWorldView View(AuthorityConnection connection) => World.Authority.CaptureView(connection, new(), new(100))!;
         public void Dispose() => World.Dispose();
+    }
+
+    /// <summary>
+    /// Changing the inventory window keeps the original opener's grant and checks the new recipient's range.
+    /// </summary>
+    [Fact]
+    public void ContainerOpenerAndPackAnimalHaveIndependentReachAndControl()
+    {
+        using var s = new Scene();
+        var animal = s.Spawn(s.A);
+        var bag = SyntheticTown.PackAnimal(s.World.Characters.Cold(animal.Slot)!);
+        var grid = s.Box.Contents!;
+        grid.Items.Add(new ItemInstance { Record = "ore" });
+        s.Open(s.A, s.First);
+        var far = SyntheticTown.Centre + new Vector3(100, 0, 0);
+        s.World.Characters.Place(animal.Slot, far, 0);
+        s.Send(s.A, s.Take(s.A, animal));
+        s.Apply();
+        Assert.Single(grid.Items);
+        s.World.Characters.Place(animal.Slot, SyntheticTown.Centre, 0);
+        s.Send(s.A, s.Take(s.A, s.Second));
+        s.Apply();
+        Assert.Single(grid.Items);
+
+        s.Send(s.A, s.Take(s.A, animal));
+        s.Apply();
+        Assert.Empty(grid.Items);
+        Assert.Equal("ore", Assert.Single(bag.Items).Record);
+        Assert.Equal(s.First, s.A.State.ContainerOpener);
+
+        grid.Items.Add(new ItemInstance { Record = "ore" });
+        s.World.Characters.Place(s.First.Slot, far, 0);
+        s.Send(s.A, s.Take(s.A, animal));
+        s.Apply();
+        Assert.Single(grid.Items);
+        s.Open(s.A, animal);
+        Assert.Equal(animal, s.A.State.ContainerOpener);
+    }
+
+    /// <summary>
+    /// A character switched in after opening cannot carry the cursor out of reach or pass it to a distant inventory.
+    /// </summary>
+    [Fact]
+    public void ChestDragRechecksBothInventoriesAtPlacement()
+    {
+        using var s = new Scene();
+        var animal = s.Spawn(s.A);
+        var bag = SyntheticTown.PackAnimal(s.World.Characters.Cold(animal.Slot)!);
+        var grid = s.Box.Contents!;
+        var item = new ItemInstance { Record = "ore" };
+        grid.Items.Add(item);
+        s.Open(s.A, s.First);
+        var far = SyntheticTown.Centre + new Vector3(100, 0, 0);
+        s.World.Characters.Place(animal.Slot, far, 0);
+        Lift(s.First);
+        Place();
+        Assert.Empty(bag.Items);
+        Assert.Same(item, s.A.State.Held?.Item);
+        Drag(s, new ReturnHeld { Tick = 0 });
+        Assert.Same(item, Assert.Single(grid.Items));
+
+        s.World.Characters.Place(animal.Slot, SyntheticTown.Centre, 0);
+        Lift(animal);
+        s.World.Characters.Place(animal.Slot, far, 0);
+        Place();
+        Assert.Same(item, Assert.Single(grid.Items));
+        Assert.Null(s.A.State.Held);
+
+        s.World.Characters.Place(animal.Slot, SyntheticTown.Centre, 0);
+        Lift(animal);
+        Place();
+        Assert.Same(item, Assert.Single(bag.Items));
+        Assert.Empty(grid.Items);
+
+        void Lift(CharacterId actor)
+        {
+            Drag(s, new LiftItem(actor, ItemOwner.AtSite(s.Box.Id), DragToken(grid, item), 1)
+            {
+                Tick = 0, InventoryRevision = s.World.InventoryRevision(grid), ContainerSessionId = s.A.State.ContainerSessionId
+            });
+            Assert.Same(item, s.A.State.Held?.Item);
+        }
+
+        void Place() => Drag(s, new PlaceHeld(ItemOwner.Of(animal), "backpack_content", 0, 0)
+        {
+            Tick = 0, ControlledCharacters = [animal], DestinationRevision = s.World.InventoryRevision(s.Bag(animal))
+        });
     }
 
     /// <summary>

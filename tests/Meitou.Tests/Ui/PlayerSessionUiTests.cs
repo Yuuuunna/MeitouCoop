@@ -344,6 +344,48 @@ public class PlayerSessionUiTests
     }
 
     /// <summary>
+    /// Right-clicking a chest after changing portraits binds the visible inventory and keeps the original opening.
+    /// </summary>
+    [Fact]
+    public void ContainerQuickMoveUsesTheSelectedInventory()
+    {
+        var opener = InventoryCharacter(1, selected: true);
+        var recipient = InventoryCharacter(2);
+        var chest = new MachineSnapshot("chest", "Chest", [], null, opener.ItemGrid, null, 0, 0, 0)
+        {
+            IsContainer = true, ContainerSessionId = 33, ContainerOpener = opener.Id, StorageRevision = 23,
+        };
+        var session = new RemotePresentation
+        {
+            CurrentSnapshot = new(1, [opener, recipient])
+            {
+                OpenContainer = chest.Site, ContainerOpenings = 1, ContainerOpener = opener.Id, Machines = [chest],
+            },
+        };
+        var ui = InventoryInterface(session);
+        try
+        {
+            _ = ui.UiFrame;
+            session.CurrentSnapshot = session.CurrentSnapshot with { Characters = [opener with { Selected = false }, recipient with { Selected = true }] };
+            _ = ui.UiFrame;
+            var item = ScreenControl(ui, "storage", c => c.Properties.ContainsKey("MachineItem"));
+            var point = Centre(item.Bounds);
+            ui.MouseDown(MouseButton.Right, point, false);
+            ui.MouseUp(MouseButton.Right, point, false);
+
+            var take = Assert.Single(session.Commands.OfType<TakeFromMachine>());
+            Assert.Equal(recipient.Id, take.Character);
+            Assert.Equal(recipient.ItemGrid!.Revision, take.InventoryRevision);
+            Assert.Equal(chest.ContainerSessionId, take.ContainerSessionId);
+            Assert.Equal(chest.StorageRevision, take.StorageRevision);
+        }
+        finally
+        {
+            ui.DisposeUi();
+        }
+    }
+
+    /// <summary>
     /// Either side of the currently open ground bag or corpse can exchange items with the newly selected character.
     /// </summary>
     [Theory]

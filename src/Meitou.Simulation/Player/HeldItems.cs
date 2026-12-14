@@ -85,8 +85,8 @@ sealed class HeldItems(PopulationData? data)
             return;
         }
         if (!world.MayOrder(command, actor) || !world.Characters.TryResolveNext(actor, out int slot)
-            || world.Characters.Cold(slot) is not { Medical.Dead: false } acting || !acting.CarriedBy.IsNone
-            || acting.Medical.Incapacitated && !DownedWindowAction(world, command, actor, state))
+            || world.Characters.Cold(slot) is not { Medical.Dead: false } acting
+            || (acting.Medical.Incapacitated || !acting.CarriedBy.IsNone) && !InventoryOnly(world, command, actor, held))
         {
             command.Report(ItemOutcome.Denied);
             return;
@@ -161,19 +161,21 @@ sealed class HeldItems(PopulationData? data)
         && LootOpener(world, place.SessionId, actor, place.Into.Character) is { } opener && opener != actor ? opener : null;
 
     /// <summary>
-    /// A living downed character may keep using its own inventory or its already-authorized trade window, without reaching another owner.
+    /// Carried and unconscious characters can exchange goods with controlled inventories and an open shop. The normal window checks still
+    /// bind each grant, range, revision and trade session. They cannot initiate a lift from a body or a site.
     /// </summary>
-    bool DownedWindowAction(World world, HeldCommand command, CharacterId actor, PlayerState state)
+    static bool InventoryOnly(World world, HeldCommand command, CharacterId actor, HeldItem? held)
     {
-        bool Window(ItemOwner owner) => owner == ItemOwner.Of(actor) || owner.Holder == ItemHolder.Stock
-            && world.SystemOf<Trading.TradeSystem>()?.OpenStock(world, out var buyer, _heldPlayerId) is not null && buyer == actor;
-        if (command is LiftItem lift) return Window(lift.From);
-        if (state.Held is not { } held || !Window(held.From)) return false;
+        if (command is ReturnHeld) return true;
+        var source = command is LiftItem lift ? lift.From : held!.From;
+        if (source != ItemOwner.Of(actor) && source.Holder != ItemHolder.Stock) return false;
+
         return command switch
         {
-            PlaceHeld place => Window(place.Into),
-            ReturnHeld or RotateHeld => true,
-            DropHeld => held.From == ItemOwner.Of(actor),
+            LiftItem or RotateHeld or DropHeld => true,
+            PlaceHeld { Into.Holder: ItemHolder.Stock } => true,
+            PlaceHeld { Into.Holder: ItemHolder.Character } place => world.MayOrder(place, place.Into.Character),
+            GiveHeld => source.Holder == ItemHolder.Character,
             _ => false,
         };
     }
@@ -1435,7 +1437,7 @@ sealed class HeldItems(PopulationData? data)
     bool CheckWindow(World world, ItemOwner owner, CharacterId actor, ulong revision, HeldCommand command, out object? source)
     {
         source = WindowRevisionSource(world, owner, actor, command);
-        if (source is null)
+        if (source is null || !RecipientInRange(world, owner, command))
         {
             command.Report(ItemOutcome.Denied);
             return false;
@@ -1453,6 +1455,13 @@ sealed class HeldItems(PopulationData? data)
         command.Report(ItemOutcome.Changed);
         return false;
     }
+
+    /// <summary>
+    /// A drop onto a different portrait or pinned inventory still has to reach the open container.
+    /// </summary>
+    bool RecipientInRange(World world, ItemOwner owner, HeldCommand command) =>
+        owner.Holder != ItemHolder.Character || owner.Character == command.HolderActor
+        || HeldPlayer(world).Held?.SourceContainerSession is not { } session || session.InRange(world, owner.Character);
 
     /// <summary>
     /// The versioned inventory or machine behind an authorized window.
@@ -1546,7 +1555,8 @@ sealed class HeldItems(PopulationData? data)
         var state = HeldPlayer(world);
         if (state.OpenContainer != held.From.Site || !SameSourceSite(world, held)) return false;
         if (held.SourceContainerSession is { } session)
-            return ReferenceEquals(session, state.ContainerAccess) && session.Valid(world) && session.InRange(world);
+            return ReferenceEquals(session, state.ContainerAccess) && session.Valid(world) && session.InRange(world)
+                && (session.Player is null || held.Actor == session.Actor || session.InRange(world, held.Actor));
 
         return held.ControlGrant is null;
     }

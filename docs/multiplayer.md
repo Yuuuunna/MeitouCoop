@@ -191,6 +191,10 @@ controller settings. Offline controllers retain settings; unassigned roles use d
 squad food sharing requires both players' sharing option and the same faction/squad. Shared outpost storage is described below. Transfers change which
 controller supplies options. Personal AI-option commands accept only defined individual flags.
 
+**Verified** by `AggroTests`. Automatic turret targeting uses the gunner's known characters and recomputes
+their allegiance before scoring. Previous aim only affects ranking. Both perception and goal selection check
+temporary hostility in either direction for every player faction, keyed by squad and the marked character.
+
 **Observed** (`AiSystem.PlayerOwnGoals`, `PlayerFactionWeigh`; source): runtime player factions read their `AI Goals`, including
 Protect Allies, from their content template. Their live faction identity still determines same-faction aid; cross-faction
 allies, including party teammates, require Help Allies on the helper. Passive still disables the protect goal.
@@ -273,6 +277,11 @@ It also checks atomic transfers: both-role authority, revoked grants, range, sta
 split, charge conservation, failed/successful swaps, stack limits, container-cycle rejection, locked/disabled
 equipment slots and prosthetic-body consistency on successful/refused moves.
 The default single-player trade, held-item and golden scenarios remain covered by existing tests.
+
+**Verified** by `ProductionTests`, `ContainerAuthorityTests` and `PlayerSessionUiTests`. Player animals can
+approach and open site inventories without gaining the ability to loot bodies or operate machinery.
+The open fixture stays bound to its opener when another controlled inventory is selected. Both must
+remain in transfer range. Machine output can enter a live animal's worn pack only.
 
 Container open/approach state is per player. Fixture, ground bag and machine orders bind the opener's
 authority and the target instance. The first publication after arrival includes the authorized grid and
@@ -763,6 +772,9 @@ inventory, machine or mod grid can name its pre-lift revision only while the sou
 post-lift revision match. Swapped items retain their own captured source authorization. On looting a body, the
 controlled partner may change while reach and theft still belong to the opening looter. Internal character trade
 closes when its opener leaves the selection.
+
+**Verified** by `TradeTests` and `InventoryActorTests`. A living carried customer can receive an open shop's
+goods and pass items between controlled inventories. The animal's main grid stays closed during transfers.
 
 Loot inventories publish only while the recipient's original actor grant/session remains valid. Medical,
 carrying and facility work rechecks authority during execution; shared kits come from accessible party storage.

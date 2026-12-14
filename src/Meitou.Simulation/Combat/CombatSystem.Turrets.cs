@@ -91,7 +91,7 @@ public sealed partial class CombatSystem
     /// The candidates of a turret's target choice (one list per thread, reused).
     /// </summary>
     [ThreadStatic]
-    static List<int>? s_turretCandidates;
+    static List<SenseEntry>? s_turretCandidates;
 
     #region Turret state
 
@@ -326,21 +326,6 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// The state of the target choice's grid query.
-    /// </summary>
-    struct TurretScan
-    {
-        /// <summary>
-        /// The characters the query reads.
-        /// </summary>
-        public CharacterTable Table;
-        /// <summary>
-        /// The slots found within the query's radius.
-        /// </summary>
-        public List<int> Found;
-    }
-
-    /// <summary>
     /// Target <paramref name="o"/> is inside a building other than the turret's or on another floor of it (<see cref="TurretFormulas.Arc"/>'s 0
     /// case). Engine reading: the turret's building and floor are its gunner's (<see cref="SightMap.BuildingOf"/>, within
     /// <see cref="SameFloorHeight"/>).
@@ -380,15 +365,15 @@ public sealed partial class CombatSystem
     /// The target choice (<c>FUN_140437f40</c>, <c>FUN_1404374d0</c>, the score <c>FUN_140435d70</c>): the characters within 1.5 x range of the
     /// gunner that its senses hold (not imprisoned) score <see cref="TurretFormulas.Closeness"/> x <see cref="TurretFormulas.Arc"/>, x 1.5 when it
     /// fights the gunner, + 0.1 for the current target, x 0.1 when not seen at the last look, and the current target's score is x 1.5 again in the
-    /// first pass; the best above 1e-6 wins, else the current one is kept. The first pass takes the entries tagged ENEMY (slot 125: a slave only when
-    /// the gunner is hostile to its owner too). With none, an NPC gunner takes the NEUTRAL ones of default-hostile factions (own default relation
+    /// first pass. Only an eligible target scoring above 1e-6 can be kept. The first pass takes entries tagged ENEMY (slot 125: a slave only
+    /// when the gunner is hostile to its owner too). With none, an NPC gunner takes the NEUTRAL ones of default-hostile factions (own default relation
     /// below -30) or fighting a member of the gunner's faction, either only when it threatens (<see cref="AggroSystem.Threatens"/>,
     /// <c>FUN_14099b820</c>). Not targets: the dead, the carried, the caged; a target down scores 0 for an NPC gunner and x 0.01 for the player's.
     /// <b>Engine choices</b>: the 1.5 for "fights the gunner" (<c>FUN_1405ca6f0</c>), the candidate radius, the gunner's faction for the victim's
     /// Ownerships town; a world without senses takes the faction relations for the tags. A player gunner with Shoot first then takes the NEUTRAL
     /// ones of <see cref="SquadAiRules.ShootsFirstAt"/>.
     /// </summary>
-    int ChooseTurretTarget(World world, TurretState t, int g, CharacterCold gc)
+    internal int ChooseTurretTarget(World world, TurretState t, int g, CharacterCold gc)
     {
         var table = world.Characters;
         var prev = table.Previous;
@@ -400,11 +385,11 @@ public sealed partial class CombatSystem
         int kept = KeptTurretOrder(world, Towns, g, gc);
         if (kept >= 0) return kept;
 
-        var found = TurretCandidates(world, at, range);
         var facing = new Vector3(StrictMathF.Sin(t.Yaw), 0, StrictMathF.Cos(t.Yaw));
         int generation = prev[g].Generation;
         var look = world.SystemOf<AggroSystem>();
         var senses = new TurretSenses(look, look?.SensesOf(g), this);
+        var found = TurretCandidates(world, look, g, gc, at, range);
         var shootAt = ShootAt.TargetOf(gc);
         int ordered = !shootAt.IsNone && table.TryResolveNext(shootAt, out int o) && prev[o].Alive ? o : -1;
         var choice = new TurretChoice(world, Towns, _read, t, g, gc, at, range, facing, generation, found, senses, this, ordered);
@@ -420,11 +405,8 @@ public sealed partial class CombatSystem
                 return ordered;
         }
 
-        // The current target is dropped when it no longer scores.
-        if (current >= 0 && choice.Filtered(current, choice.Score(current, TurretFormulas.FullRange, current), current) <= 0) current = -1;
-
+        // Current aim affects ranking only. Automatic targets must still qualify in one of the two passes.
         int best = choice.BestEnemy(Relations, current, out float bestScore);
-        if (best < 0) best = current;
         if (best >= 0 || Relations is null) return best;
 
         if (gc.IsPlayer) return choice.ShootFirst(Relations, current, best, bestScore);
@@ -456,14 +438,23 @@ public sealed partial class CombatSystem
     /// <summary>
     /// The characters within 1.5 x <paramref name="range"/> of the gunner at <paramref name="at"/>, in slot order (the thread's reused list).
     /// </summary>
-    static List<int> TurretCandidates(World world, Vector3 at, float range)
+    static List<SenseEntry> TurretCandidates(World world, AggroSystem? look, int g, CharacterCold gc, Vector3 at, float range)
     {
         var found = s_turretCandidates ??= [];
         found.Clear();
-        var scan = new TurretScan { Table = world.Characters, Found = found };
-        world.Grid.Query(at.X, at.Z, range * 1.5f, ref scan, static (int other, ref TurretScan st) => st.Found.Add(other));
-        found.Sort();
+        float radius = range * 1.5f;
+        if (look is not null)
+        {
+            look.KnownTargets(world, g, gc, world.Grid.Range(at.X, at.Z, radius), found);
+            return found;
+        }
 
+        // Worlds without perception use the grid and current combat, squad and faction relations.
+        world.Grid.Query(at.X, at.Z, radius, ref found, static (int slot, ref List<SenseEntry> entries) =>
+        {
+            entries.Add(new SenseEntry { Target = slot, Seen = true });
+        });
+        found.Sort(static (a, b) => a.Target.CompareTo(b.Target));
         return found;
     }
 
@@ -475,7 +466,7 @@ public sealed partial class CombatSystem
     /// combat system and <paramref name="ordered"/> the Shoot At target (-1 none).
     /// </summary>
     readonly struct TurretChoice(World world, PopulationData? towns, CombatSlot[] read, TurretState t, int g, CharacterCold gc, Vector3 at,
-        float range, Vector3 facing, int generation, List<int> found, TurretSenses senses, CombatSystem fights, int ordered)
+        float range, Vector3 facing, int generation, List<SenseEntry> found, TurretSenses senses, CombatSystem fights, int ordered)
     {
         /// <summary>
         /// The score of candidate <paramref name="o"/> (<c>FUN_140435d70</c>) at <paramref name="rangeFactor"/> x the range, + 0.1 when it is the
@@ -533,14 +524,15 @@ public sealed partial class CombatSystem
             var prev = table.Previous;
             int best = -1;
             bestScore = TurretFormulas.MinScore;
-            foreach (int o in found)
+            foreach (var entry in found)
             {
+                int o = entry.Target;
                 if (o == g || !prev[o].Alive) continue;
 
                 var oc = table.Cold(o);
                 if (oc is null) continue;
 
-                if (!senses.Holds(table, o, SenseTag.Enemy, out float seen) || !senses.Sensing && !FactionEnemy(relations, o, oc)) continue;
+                if (!Holds(relations, entry, oc, SenseTag.Enemy, out float seen)) continue;
 
                 float s = Score(o, TurretFormulas.FullRange, current) * seen;
                 if (o == current) s *= 1.5f;
@@ -552,11 +544,21 @@ public sealed partial class CombatSystem
         }
 
         /// <summary>
-        /// The first pass's test without senses: one fighting the gunner, else the faction relations (another faction without them).
+        /// The last look supplies awareness and visibility. Allegiance is live even while the last look's tags are cached.
         /// </summary>
-        bool FactionEnemy(FactionRelations? relations, int o, CharacterCold oc) =>
-            read[o].TargetSlot == g && read[o].TargetGeneration == generation
-            || CharacterFacts.RegardsEnemy(relations, gc.Faction, oc.Faction);
+        bool Holds(FactionRelations? relations, in SenseEntry entry, CharacterCold oc, SenseTag want, out float seen)
+        {
+            seen = entry.Seen ? 1 : TurretSenses.Unseen;
+            if (entry.Tags != SenseTag.None) return (entry.Tags & want) != 0;
+
+            int o = entry.Target;
+            if (gc.Faction == oc.Faction || world.Parties.AreTeammates(gc, oc) || oc.IsImprisoned) return false;
+            if (read[o].TargetSlot == g && read[o].TargetGeneration == generation
+                || CharacterFacts.RegardsEnemy(world, fights.Memory, relations, g, gc, o, oc))
+                return want == SenseTag.Enemy;
+
+            return want == SenseTag.Neutral && relations?.IsAlly(gc.Faction, oc.Faction) == false;
+        }
 
         /// <summary>
         /// Shoot first (the squad AI option): with no enemy in its sights a player gunner also takes dangerous neutrals (entries tagged NEUTRAL),
@@ -564,17 +566,19 @@ public sealed partial class CombatSystem
         /// </summary>
         public int ShootFirst(FactionRelations relations, int current, int best, float bestScore)
         {
-            if ((world.SquadOptions(gc) & SquadAi.ShootFirst) == 0) return best;
+            var options = world.SquadOptions(gc);
+            if ((options & SquadAi.ShootFirst) == 0) return best;
 
             var table = world.Characters;
             var prev = table.Previous;
-            foreach (int o in found)
+            foreach (var entry in found)
             {
+                int o = entry.Target;
                 if (o == g || !prev[o].Alive || table.Cold(o) is not { } oc || !relations.Contains(oc.Faction)) continue;
-                if (!senses.Holds(table, o, SenseTag.Neutral, out float seen)) continue;
+                if (!Holds(relations, entry, oc, SenseTag.Neutral, out float seen)) continue;
 
                 var faction = relations.Factions[oc.Faction];
-                if (!SquadAiRules.ShootsFirstAt(world.SquadOptions(gc), (int)faction.FundamentalType, faction.DefaultRelation)) continue;
+                if (!SquadAiRules.ShootsFirstAt(options, (int)faction.FundamentalType, faction.DefaultRelation)) continue;
 
                 float s = Filtered(o, Score(o, TurretFormulas.ShootFirstRange, current) * seen, current);
                 if (s > bestScore) (best, bestScore) = (o, s);
@@ -592,15 +596,16 @@ public sealed partial class CombatSystem
         {
             var table = world.Characters;
             var prev = table.Previous;
-            foreach (int o in found)
+            foreach (var entry in found)
             {
+                int o = entry.Target;
                 if (o == g || !prev[o].Alive || table.Cold(o) is not { } oc) continue;
 
                 bool hostile = relations.Contains(oc.Faction) && relations.Factions[oc.Faction].DefaultRelation < FactionRelations.HostileThreshold;
                 int their = read[o].TargetSlot;
                 bool attacksFriend = their >= 0 && their < prev.Length && prev[their].Alive
                     && table.Cold(their) is { } victim && victim.Faction == gc.Faction;
-                if (!hostile && !attacksFriend || !senses.Holds(table, o, SenseTag.Neutral, out float seen)) continue;
+                if (!hostile && !attacksFriend || !Holds(relations, entry, oc, SenseTag.Neutral, out float seen)) continue;
                 if (!senses.Threatens(world, gc, oc, o)) continue;
 
                 float s = Filtered(o, Score(o, TurretFormulas.FullRange, current) * seen, current);
@@ -621,27 +626,7 @@ public sealed partial class CombatSystem
         /// <summary>
         /// The weight of a candidate the last look did not see (<c>DAT_14167fad0</c>).
         /// </summary>
-        const float Unseen = 0.1f;
-
-        /// <summary>
-        /// Whether this world has senses (an <see cref="AggroSystem"/>).
-        /// </summary>
-        public bool Sensing => look is not null;
-
-        /// <summary>
-        /// Whether the gunner's senses hold <paramref name="o"/> with a tag of <paramref name="want"/> and not imprisoned (the iterator's masks: the
-        /// dead are not candidates either), and <paramref name="seen"/>, the score's weight: 1 when the last look saw it, else 0.1.
-        /// </summary>
-        public bool Holds(CharacterTable table, int o, SenseTag want, out float seen)
-        {
-            seen = 1;
-            if (look is null) return true;
-            if (block is null || !block.TryGet(new CharacterId(o, table.Previous[o].Generation), out var e)) return false;
-            if ((e.Tags & want) == 0 || (e.Tags & SenseTag.Imprisoned) != 0) return false;
-
-            if (!e.Seen) seen = Unseen;
-            return true;
-        }
+        public const float Unseen = 0.1f;
 
         /// <summary>
         /// Whether the gunner <paramref name="g"/> leaves <paramref name="o"/> alone (<see cref="IndoorTargetsNeedSight"/>, <see cref="HiddenIndoors"/>).

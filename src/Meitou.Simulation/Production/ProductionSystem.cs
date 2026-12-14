@@ -2885,10 +2885,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     int TakeOut(World world, Machine m, CharacterCold cold, TakeFromMachine take, StolenMark mark)
     {
-        var root = cold.Inventory!;
         if (take.Slot == -1) return TakeStored(world, m, cold, take, mark);
         if (take.Slot == -2 && m.Craft is { } craft)
-            return TakeCrafted(world, m, craft, root, take.Index, take.Count, mark, BagFirst(world, cold, take));
+            return TakeCrafted(world, craft, cold, take.Index, take.Count, mark, BagFirst(world, cold, take));
 
         (string Item, int Count) held = take.Slot == -2
             ? (m.Output?.Recipe.Item ?? "", m.Output?.Count ?? 0)
@@ -2896,7 +2895,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         if (take.Count > 0) held.Count = Math.Min(held.Count, take.Count);
         if (held.Count <= 0 || _items.Create(held.Item, held.Count) is not { } made) return 0;
         made.Mark = mark;
-        int moved = Placed(root, made, BagFirst(world, cold, take));
+        int moved = Placed(cold, made, BagFirst(world, cold, take));
         if (moved <= 0) return 0;
         if (take.Slot == -2) m.Output!.Count -= moved;
         else if (m.Inputs[take.Slot].Strays.Count > 0) m.Inputs[take.Slot].TakeStray(held.Item, moved);
@@ -2906,9 +2905,10 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     }
 
     /// <summary>
-    /// Whether a take puts into the taker's bag first: its bag window is open, or the player's "Loot into backpack" is on.
+    /// Whether a take puts into the taker's bag first: its bag window is open, "Loot into backpack" is on or its main grid is shut.
     /// </summary>
-    static bool BagFirst(World world, CharacterCold cold, TakeFromMachine take) => take.BagFirst || cold.IsPlayer && world.TakeIntoBackpack;
+    static bool BagFirst(World world, CharacterCold cold, TakeFromMachine take) => take.BagFirst || cold.IsPlayer && world.TakeIntoBackpack
+        || InventoryCommands.MainClosed(cold);
 
     /// <summary>
     /// Whether the take out of town machine <paramref name="m"/> finds room for one unit with the stolen mark <paramref name="mark"/> (a dry run): a
@@ -2936,7 +2936,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         if (_items.Create(record, 1) is not { } unit) return true;
 
         unit.Mark = mark;
-        return cold.Inventory!.HasRoomFor(unit);
+        return cold.Inventory!.HasRoomFor(unit, InventoryCommands.MainClosed(cold));
     }
 
     /// <summary>

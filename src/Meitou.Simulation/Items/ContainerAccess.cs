@@ -126,9 +126,8 @@ public static class ContainerAccess
         foreach (var id in world.CommandCharacters(order, order.Characters))
         {
             if (!table.TryResolveNext(id, out int s)
-                    || table.Cold(s) is not { Medical.Incapacitated: false, Inventory: not null, IsImprisoned: false } c
-                            || !c.CarriedBy.IsNone
-                || !TaskStart.Eligible(world, c, row)) continue;
+                || table.Cold(s) is not { Medical.Incapacitated: false, Inventory: not null, IsImprisoned: false, CarriedBy.IsNone: true } c
+                || !TaskStart.Eligible(world, c, row, order.Fixture)) continue;
             float d = Vector2.Distance(Flat(table.Next[s].Position), Flat(at));
             if (d < bestDistance) (best, bestDistance) = (s, d);
         }
@@ -285,13 +284,23 @@ public static class ContainerAccess
         if (!table.TryResolveNext(who, out int slot) || table.Cold(slot) is not { Inventory: not null } c)
             return f;
         if (command?.Issuer is not null && (c.Medical?.Incapacitated != false || c.IsImprisoned || !c.CarriedBy.IsNone || f.Lock is { EffectivelyLocked: true })) return f;
-        if (!ContainerSources.Reaches(world, slot, site) && (!SameFloor(table.Next[slot].Position, f.Position) || Vector2.Distance(Flat(table.Next[slot].Position), Flat(f.Position)) > TradingRange))
+        if (!InTradingRange(world, slot, f))
         {
             world.Post(command?.Issuer ?? PlayerId.Local, "Out of trading range.");
             return f;
         }
         cold = c;
         return f;
+    }
+
+    /// <summary>
+    /// The same floor and transfer radius apply to both the original opener and the inventory selected after opening.
+    /// </summary>
+    internal static bool InTradingRange(World world, int slot, Locks.Fixture fixture)
+    {
+        var at = world.Characters.Next[slot].Position;
+        return ContainerSources.Reaches(world, slot, fixture.Id)
+            || SameFloor(at, fixture.Position) && Vector2.DistanceSquared(Flat(at), Flat(fixture.Position)) <= TradingRange * TradingRange;
     }
 
     /// <summary>
@@ -383,10 +392,7 @@ public static class ContainerAccess
             bool isMachine = IsMachine(world, open);
             bool keep = (isMachine ? PlaceOf(world, open) is not null : GroundBags.Find(world, open) is { Contents: not null })
                 && table.TryResolveNext(player.ContainerOpener, out o) && table.Cold(o) is { Medical.Incapacitated: false };
-            if (keep && !isMachine && player.ContainerAccess?.Player is not null)
-                keep = ContainerSources.Reaches(world, o, open)
-                    || GroundBags.Find(world, open) is { } found && SameFloor(table.Next[o].Position, found.Position)
-                        && Vector2.Distance(Flat(table.Next[o].Position), Flat(found.Position)) <= TradingRange;
+            if (keep && !isMachine && player.ContainerAccess is { Player: not null } session) keep = session.InRange(world);
             if (!keep) CloseContainer(player);
             else if (Holds(world, o, open) && InventoryPause.CombatEnds(world, o, table.Cold(o)!))
                 TaskStart.End(world, o, TaskEnd.Done);
@@ -418,11 +424,14 @@ public static class ContainerAccess
         }
     }
 
+    /// <summary>
+    /// The session stays with the opener. The other inventory has its own command grant and reach check.
+    /// </summary>
     internal static bool MayUseContainer(World world, SimCommand command, ulong sessionId, Locks.Fixture fixture, CharacterId actor)
     {
         if (command.Issuer is null) return true;
         return world.CommandPlayer(command) is { } player && player.OpenContainer == fixture.Id
-            && player.ContainerAccess is { } access && access.Player == command.Issuer && access.Actor == actor
+            && player.ContainerAccess is { } access && access.Player == command.Issuer && access.Actor == player.ContainerOpener
             && sessionId != 0 && access.Id == sessionId && access.Valid(world) && access.InRange(world) && world.MayOrder(command, actor);
     }
 }
@@ -449,9 +458,14 @@ internal sealed record ContainerSession(ulong Id, PlayerId? Player, CharacterId 
             && (!player.IsMember(Owner) || player.HasPermission(Owner, FactionPermission.ManageAssets));
     }
 
-    public bool InRange(World world) => world.Characters.TryResolveNext(Actor, out int slot)
-        && (ContainerSources.Reaches(world, slot, Fixture.Id)
-            || GroundBags.Find(world, Fixture.Id) is { } current
-                && MathF.Abs(world.Characters.Next[slot].Position.Y - current.Position.Y) <= ContainerAccess.ContainerFloorSlack
-                && Vector2.Distance(new(world.Characters.Next[slot].Position.X, world.Characters.Next[slot].Position.Z), new(current.Position.X, current.Position.Z)) <= ContainerAccess.TradingRange);
+    /// <summary>
+    /// The active opener remains close enough to hold the window.
+    /// </summary>
+    public bool InRange(World world) => InRange(world, Actor);
+
+    /// <summary>
+    /// Checks the current position, including a loose bag moved after opening.
+    /// </summary>
+    public bool InRange(World world, CharacterId who) => world.Characters.TryResolveNext(who, out int slot)
+        && GroundBags.Find(world, Fixture.Id) is { } current && ContainerAccess.InTradingRange(world, slot, current);
 }

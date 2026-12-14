@@ -993,7 +993,7 @@ public static class PlayerOrders
     {
         var cold = world.Characters.Cold(slot)!;
         if (order.Forced) return order.Owner.CanRun(world, slot, order);
-        if (!TaskStart.Eligible(world, cold, order.Row)) return OrderCheck.Blocked();
+        if (!TaskStart.Eligible(world, cold, order.Row, order.Site)) return OrderCheck.Blocked();
         var own = order.Owner.CanRun(world, slot, order);
         if (own.Verdict == OrderVerdict.Gone && ListTests.BlockedOnGone(world, slot, order, out string? gone))
             return gone is null ? OrderCheck.Blocked() : OrderCheck.Blocked(LocText.Tr(gone));

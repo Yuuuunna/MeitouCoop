@@ -251,7 +251,8 @@ sealed class QuickMoves(PopulationData? data)
         }
 
         bool worn = InventoryCommands.IsEquipmentSection(item.Section);
-        int moved = InventoryCommands.MoveInto(holder, item, InventoryCommands.ClickCount(item, quick.All ? 0 : 1), into, quick.IntoBag,
+        bool bagFirst = quick.IntoBag || InventoryCommands.MainClosed(taker);
+        int moved = InventoryCommands.MoveInto(holder, item, InventoryCommands.ClickCount(item, quick.All ? 0 : 1), into, bagFirst,
             out bool wear, taker);
         if (moved == 0)
         {

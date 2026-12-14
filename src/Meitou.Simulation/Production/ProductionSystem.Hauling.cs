@@ -393,11 +393,13 @@ public sealed partial class ProductionSystem
     /// open) the units go into the worn bag first, as the original's move into a character does (<c>FUN_14070dcd0</c>; a container holding items
     /// never, <see cref="InventoryCommands.FitsInBag"/>), what is left as <see cref="Inventory.Add"/> places it (#1481).
     /// </summary>
-    internal static int Placed(Inventory into, ItemInstance item, bool bagFirst)
+    static int Placed(CharacterCold taker, ItemInstance item, bool bagFirst)
     {
+        var into = taker.Inventory!;
         int before = item.Quantity;
         var bag = bagFirst && InventoryCommands.FitsInBag(item) ? into.Backpack?.Contents : null;
         if (bag is not null && bag.AddTo("backpack_content", item)) return before;
+        if (InventoryCommands.MainClosed(taker)) return before - item.Quantity;
 
         return before - item.Quantity + Placed(into, item);
     }

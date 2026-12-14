@@ -87,7 +87,56 @@ public sealed class SquadMemory
     /// <summary>
     /// Squads holding a TEMP_ENEMY tag on someone: the aggro scan's gate (a derived index, not hashed).
     /// </summary>
-    readonly SortedSet<int> _tempEnemySquads = [];
+    readonly Dictionary<int, int> _tempEnemySquads = [];
+    /// <summary>
+    /// Reverse lookup for a player who is the subject of a TEMP_ENEMY tag, including the character generation.
+    /// </summary>
+    readonly Dictionary<CharacterId, int> _tempEnemyTargets = [];
+
+    /// <summary>
+    /// The per-character short tags own both indexes. A repeated write refreshes the time without double-counting the flag.
+    /// </summary>
+    void SetShort(int squad, CharacterId who, Entry entry, uint tags)
+    {
+        const uint enemy = 1u << MemoryTag.TempEnemy;
+        uint changed = entry.Short ^ tags;
+        entry.Short = tags;
+        if ((changed & enemy) == 0) return;
+
+        int delta = (tags & enemy) != 0 ? 1 : -1;
+        Count(_tempEnemySquads, squad, delta);
+        Count(_tempEnemyTargets, who, delta);
+    }
+
+    /// <summary>
+    /// Only keys with at least one active tag remain in the index.
+    /// </summary>
+    static void Count<T>(Dictionary<T, int> index, T key, int delta) where T : notnull
+    {
+        int count = delta > 0 ? index.GetValueOrDefault(key) + 1 : index[key] - 1;
+        if (count == 0) index.Remove(key);
+        else index[key] = count;
+    }
+
+    /// <summary>
+    /// Restores or overwrites one character's memory, including any transition into or out of temporary hostility.
+    /// </summary>
+    void Put(int squad, CharacterId who, double time, uint longTags, uint shortTags)
+    {
+        var entry = Own(squad, who);
+        (entry.Time, entry.Long) = (time, longTags);
+        SetShort(squad, who, entry, shortTags);
+    }
+
+    /// <summary>
+    /// Discards the character entry and its derived keys together.
+    /// </summary>
+    void Remove((int Squad, CharacterId Who) key)
+    {
+        SetShort(key.Squad, key.Who, _index[key], 0);
+        _entries.Remove(key);
+        _index.Remove(key);
+    }
 
     /// <summary>
     /// Whether the memory holds nothing that is hashed.
@@ -144,9 +193,8 @@ public sealed class SquadMemory
         if (squad < 0 || (uint)tag > 31 || !world.Characters.TryResolveNext(who, out int s) || world.Characters.Cold(s) is not { } c) return;
         if (tag == MemoryTag.TempEnemy && world.Squads.Find(squad) is { } q && q.Faction == c.Faction) return;
         var e = Own(squad, who);
-        e.Short |= 1u << tag;
+        SetShort(squad, who, e, e.Short | 1u << tag);
         e.Time = world.GameHours;
-        if (tag == MemoryTag.TempEnemy) _tempEnemySquads.Add(squad);
         if (!PlayerSide(world, c)) return;
         if (tag == MemoryTag.TempAlly)
         {
@@ -163,9 +211,7 @@ public sealed class SquadMemory
     public void ClearShort(int squad, CharacterId who, int tag)
     {
         if (squad < 0 || (uint)tag > 31 || !_index.TryGetValue((squad, who), out var e) || (e.Short >> tag & 1) == 0) return;
-        e.Short &= ~(1u << tag);
-        if (tag == MemoryTag.TempEnemy && !_entries.Any(kv => kv.Key.Squad == squad && (kv.Value.Short >> MemoryTag.TempEnemy & 1) != 0))
-            _tempEnemySquads.Remove(squad);
+        SetShort(squad, who, e, e.Short & ~(1u << tag));
     }
 
     /// <summary>
@@ -214,10 +260,9 @@ public sealed class SquadMemory
     public void Copy(int from, int to)
     {
         foreach (var ((squad, who), e) in _entries.Where(kv => kv.Key.Squad == from).ToArray())
-            _entries[(to, who)] = _index[(to, who)] = new Entry { Time = e.Time, Long = e.Long, Short = e.Short };
+            Put(to, who, e.Time, e.Long, e.Short);
         if (_player.TryGetValue(from, out var p)) _player[to] = new Entry { Time = p.Time, Long = p.Long, Short = p.Short };
         if (_tempPlayerAlly.Contains(from)) _tempPlayerAlly.Add(to);
-        if (_tempEnemySquads.Contains(from)) _tempEnemySquads.Add(to);
         foreach (var ((squad, faction), e) in _factions.Where(p => p.Key.Squad == from).ToArray())
             _factions[(to, faction)] = new Entry
             {
@@ -234,19 +279,13 @@ public sealed class SquadMemory
     /// </summary>
     public void Age(World world)
     {
-        List<int>? lost = null;
-        foreach (var ((squad, _), e) in _entries)
-            if (e.Short != 0 && (int)(world.GameHours - e.Time) > 6)
-            {
-                if ((e.Short >> MemoryTag.TempEnemy & 1) != 0) (lost ??= []).Add(squad);
-                e.Short = 0;
-            }
+        foreach (var ((squad, who), e) in _entries)
+            if (e.Short != 0 && (int)(world.GameHours - e.Time) > 6) SetShort(squad, who, e, 0);
+
         foreach (var e in _player.Values.Concat(_factions.Values))
             if (e.Short != 0 && (int)(world.GameHours - e.Time) > 6) e.Short = 0;
-        Forget(world, ref lost);
-        if (lost is null) return;
-        foreach (int squad in lost)
-            if (!_entries.Any(kv => kv.Key.Squad == squad && (kv.Value.Short >> MemoryTag.TempEnemy & 1) != 0)) _tempEnemySquads.Remove(squad);
+
+        Forget(world);
     }
 
     /// <summary>
@@ -259,7 +298,7 @@ public sealed class SquadMemory
     /// A memory of more than <see cref="ForgetAbove"/> entries erases each entry older than <see cref="ForgetAfterHours"/> hours whose character is
     /// not one of the player's faction (or no longer resolves), all tags with it (<c>FUN_1406724e0</c> with <c>FUN_1409fdfe0</c>, <b>Verified</b>).
     /// </summary>
-    void Forget(World world, ref List<int>? lost)
+    void Forget(World world)
     {
         var counts = new Dictionary<int, int>();
         foreach (var ((squad, _), _) in _entries) counts[squad] = counts.GetValueOrDefault(squad) + 1;
@@ -272,18 +311,18 @@ public sealed class SquadMemory
             if (!player) (gone ??= []).Add((squad, who));
         }
         if (gone is null) return;
-        foreach (var key in gone)
-        {
-            if (_entries.TryGetValue(key, out var e) && (e.Short >> MemoryTag.TempEnemy & 1) != 0) (lost ??= []).Add(key.Squad);
-            _entries.Remove(key);
-            _index.Remove(key);
-        }
+        foreach (var key in gone) Remove(key);
     }
 
     /// <summary>
     /// Whether the squad holds a TEMP_ENEMY tag on any character (the aggro scan skips the per-target lookup for squads that do not).
     /// </summary>
-    public bool AnyTempEnemy(int squad) => squad >= 0 && _tempEnemySquads.Contains(squad);
+    public bool AnyTempEnemy(int squad) => squad >= 0 && _tempEnemySquads.ContainsKey(squad);
+
+    /// <summary>
+    /// Whether any squad marks this exact character as a temporary enemy.
+    /// </summary>
+    internal bool MarkedEnemy(CharacterId who) => _tempEnemyTargets.ContainsKey(who);
 
     /// <summary>
     /// A squad's memory as plain data (null when it has none): what a platoon keeps while its squad is out of the world and what a save writes
@@ -311,14 +350,9 @@ public sealed class SquadMemory
     {
         var data = Snapshot(squad);
         if (data is null) return null;
-        foreach (var item in data.Entries)
-        {
-            _entries.Remove((squad, item.Who));
-            _index.Remove((squad, item.Who));
-        }
+        foreach (var item in data.Entries) Remove((squad, item.Who));
         _player.Remove(squad);
         _tempPlayerAlly.Remove(squad);
-        _tempEnemySquads.Remove(squad);
         foreach (int faction in data.Factions.Keys) _factions.Remove((squad, faction));
         foreach (int faction in data.FactionAllies) _factionAllies.Remove((squad, faction));
         return data;
@@ -330,11 +364,7 @@ public sealed class SquadMemory
     public void Restore(int squad, SquadMemoryData? data)
     {
         if (squad < 0 || data is null) return;
-        foreach (var item in data.Entries)
-        {
-            _entries[(squad, item.Who)] = _index[(squad, item.Who)] = new Entry { Time = item.Time, Long = item.Long, Short = item.Short };
-            if ((item.Short >> MemoryTag.TempEnemy & 1) != 0) _tempEnemySquads.Add(squad);
-        }
+        foreach (var item in data.Entries) Put(squad, item.Who, item.Time, item.Long, item.Short);
         if (data.Player is { } p) _player[squad] = new Entry { Time = p.Time, Long = p.Long, Short = p.Short };
         if (data.TempAlly) _tempPlayerAlly.Add(squad);
         foreach (var (faction, entry) in data.Factions)

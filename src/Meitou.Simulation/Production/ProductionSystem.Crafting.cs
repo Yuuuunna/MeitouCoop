@@ -641,7 +641,7 @@ public sealed partial class ProductionSystem
     /// A finished item (at most <paramref name="count"/> units, 0: all) taken from a bench's output into a character's inventory, its bag first with
     /// <paramref name="bagFirst"/> (what does not fit stays).
     /// </summary>
-    int TakeCrafted(World world, Machine m, CraftState state, Inventory root, int index, int count, StolenMark mark, bool bagFirst = false)
+    int TakeCrafted(World world, CraftState state, CharacterCold taker, int index, int count, StolenMark mark, bool bagFirst)
     {
         if (index < 0 || index >= state.Done.Count) return 0;
         var item = state.Done[index];
@@ -649,7 +649,7 @@ public sealed partial class ProductionSystem
         {
             var unit = item.WithQuantity(count);
             if (unit.Mark == StolenMark.None) unit.Mark = mark;
-            int taken = Placed(root, unit, bagFirst);
+            int taken = Placed(taker, unit, bagFirst);
             item.Quantity -= taken;
             if (taken > 0) world.Machines.Touch();
             return taken;
@@ -659,7 +659,7 @@ public sealed partial class ProductionSystem
         if (previous == StolenMark.None) item.Mark = mark;
         int units = item.Quantity;
         state.Done.RemoveAt(index);
-        int moved = Placed(root, item, bagFirst);
+        int moved = Placed(taker, item, bagFirst);
         if (moved < units && item.Quantity > 0)
         {
             item.Mark = previous;

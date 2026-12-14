@@ -504,6 +504,17 @@ public static class TaskStart
         && (row is TaskType.Idle or TaskType.Aoeu || !Repertoire.StuckInBed(world, cold));
 
     /// <summary>
+    /// A player animal approaches a site inventory as a move. Row 26 on a character still requires the ordinary looting repertoire.
+    /// </summary>
+    internal static bool Eligible(World world, CharacterCold cold, TaskType row, string? site)
+    {
+        bool siteInventory = row == TaskType.LootTarget && site is not null;
+        if (siteInventory && cold.IsPlayer && Repertoire.Of(world, cold) == Repertoire.Animal) row = TaskType.MoveCusOrdered;
+
+        return Eligible(world, cold, row);
+    }
+
+    /// <summary>
     /// Starts a task (serial phases only): the row must be <see cref="Eligible"/> (unless <see cref="TaskRequest.Forced"/>); then a fight ends (a new task drops the fight task,
     /// docs/game/combat.md "Fight lifecycle and orders"), the task before ends through its handler, the provenance is recorded
     /// (<see cref="CharacterCold.Running"/>) and the act-out starts. A fight the character did not take up by an order or a job, while it runs a
@@ -516,7 +527,7 @@ public static class TaskStart
         var table = world.Characters;
         if (table.Phase == TablePhase.Parallel) throw new InvalidOperationException("tasks start in the serial phases only");
         var cold = table.Cold(slot)!;
-        if (!request.Forced && !Eligible(world, cold, request.Row)) return StartResult.NotEligible;
+        if (!request.Forced && !Eligible(world, cold, request.Row, request.Site)) return StartResult.NotEligible;
         var current = (CharacterTask)table.Next[slot].Task;
         var handler = world.Tasks.Of(request.Task, request.Row, request.Site);
         bool step = cold.Running is { } kept && Step(cold, kept, current, request);

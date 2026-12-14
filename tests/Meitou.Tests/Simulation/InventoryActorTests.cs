@@ -115,6 +115,30 @@ public class InventoryActorTests
         Assert.DoesNotContain(map, s.FirstBag.Items);
     }
 
+    /// <summary>
+    /// A carried animal accepts a transfer into its pack without exposing the hidden main inventory.
+    /// </summary>
+    [Fact]
+    public void CarriedAnimalAcceptsOnlyItsPackGrid()
+    {
+        using var s = new Scene();
+        s.ControlBoth();
+        var animal = s.World.Characters.Cold(s.Second.Slot)!;
+        var bag = SyntheticTown.PackAnimal(animal);
+        animal.CarriedBy = s.First;
+        s.World.Characters.Cold(s.First.Slot)!.Carrying = s.Second;
+        var ore = new ItemInstance { Record = "ore" };
+        s.FirstBag.Items.Add(ore);
+
+        s.Send(s.A.Id, s.Transfer(s.First, s.Second, ore));
+        s.World.ApplyPausedInterfaceCommands();
+        Assert.Same(ore, Assert.Single(s.FirstBag.Items));
+        s.Send(s.A.Id, s.Transfer(s.First, s.Second, ore, section: "backpack_content"));
+        s.World.ApplyPausedInterfaceCommands();
+        Assert.Same(ore, Assert.Single(bag.Items));
+        Assert.Empty(s.FirstBag.Items);
+    }
+
     [Fact]
     public void DragCommitRequiresBothRolesAndRejectsRevokedGrantsAndDistantTargets()
     {

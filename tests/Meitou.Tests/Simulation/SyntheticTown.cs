@@ -3,6 +3,7 @@ using Meitou.Data;
 using Meitou.Data.Fcs;
 using Meitou.Data.World;
 using Meitou.Simulation;
+using Meitou.Simulation.Items;
 using Meitou.Simulation.Population;
 using SimWorld = Meitou.Simulation.World;
 
@@ -15,6 +16,17 @@ static class SyntheticTown
 {
     const uint New = 0x10;
     public static readonly Vector3 Centre = new(1000, 300, 2000);
+
+    /// <summary>
+    /// Gives the synthetic character an animal's closed main grid and a worn pack.
+    /// </summary>
+    internal static Inventory PackAnimal(CharacterCold animal)
+    {
+        animal.Fighter = new Meitou.Simulation.Combat.Fighter(null) { IsAnimal = true };
+        var bag = new Inventory(4, 4);
+        animal.Inventory!.Items.Add(new ItemInstance { Record = "pack", Type = FcsRecordType.Container, Section = "backpack_attach", Contents = bag });
+        return bag;
+    }
 
     internal static FcsRecord Rec(string id, FcsRecordType type, string name)
     {

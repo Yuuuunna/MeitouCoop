@@ -201,6 +201,103 @@ public class AggroTests
 
     #region Hostile squads
 
+    /// <summary>
+    /// A gunner facing a known target. Rechecking within one tick deliberately leaves the last look's tags unchanged.
+    /// </summary>
+    static (TurretState Turret, CharacterId Gunner, Squad Target) Guard(Arena a, int faction)
+    {
+        var at = new Vector2(2000, 2000);
+        var gunner = a.PlayerCharacter(at);
+        var cold = a.World.Characters.Cold(gunner.Slot)!;
+        cold.Faction = faction;
+        a.World.Player.Faction = Player;
+        a.World.Factions.GetOrCreate(faction).PlayerOwned = true;
+        a.Join(gunner);
+        var target = a.SquadOf(Townsfolk, at, true, (at + new Vector2(0, 120), 0));
+        var gun = new Meitou.Data.Gameplay.Combat.TurretGun { BuildingId = "post", Gun = new() { StringId = "test" } };
+        a.World.RunTicks(30);
+        a.Aggro.Force(a.World, gunner.Slot, target.Leader.Slot);
+        cold.Gunning = "post";
+        var turret = new TurretState(cold.Gunning, gun, a.World.Characters.Previous[gunner.Slot].Position, 0, 1, null)
+        {
+            Gunner = gunner.Slot, Target = target.Leader.Slot, TargetGeneration = target.Leader.Generation
+        };
+        return (turret, gunner, target);
+    }
+
+    /// <summary>
+    /// An automatic aim bonus cannot keep a neutral or allied target after peace or after disabling Shoot First.
+    /// </summary>
+    [Fact]
+    public void TurretRechecksDiplomacyAndShootFirstBeforeTheNextLook()
+    {
+        using var a = Make(1, 1);
+        a.Relations.Set(Townsfolk, Player, -80);
+        var (turret, gunner, target) = Guard(a, Player);
+        var cold = a.World.Characters.Cold(gunner.Slot)!;
+        int Choose() => a.Combat.ChooseTurretTarget(a.World, turret, gunner.Slot, cold);
+
+        a.World.Player.SquadAi = 0;
+        Assert.Equal(target.Leader.Slot, Choose());
+        a.Relations.Set(Townsfolk, Player, 0);
+        Assert.Equal(-1, Choose());
+        a.World.Player.SquadAi = SquadAi.ShootFirst;
+        Assert.Equal(target.Leader.Slot, Choose());
+        a.World.Player.SquadAi = 0;
+        Assert.Equal(-1, Choose());
+        a.World.Player.SquadAi = SquadAi.ShootFirst;
+        a.Relations.Set(Townsfolk, Player, 80);
+        Assert.Equal(-1, Choose());
+    }
+
+    /// <summary>
+    /// A squad's temporary hostility towards a second player faction applies to the marked gunner and expires without a diplomacy change.
+    /// </summary>
+    [Fact]
+    public void RemoteTurretUsesReverseSquadMemory()
+    {
+        using var a = Make(1, 1);
+        var memory = a.Aggro.Memory = a.Combat.Memory = new Meitou.Simulation.Dialogue.SquadMemory();
+        var (turret, gunner, target) = Guard(a, Villagers);
+        var cold = a.World.Characters.Cold(gunner.Slot)!;
+        int Choose() => a.Combat.ChooseTurretTarget(a.World, turret, gunner.Slot, cold);
+
+        a.World.Player.SquadAi = 0;
+        Assert.Equal(-1, Choose());
+        memory.Flag(a.World, target.Id, gunner, Meitou.Simulation.Dialogue.MemoryTag.TempEnemy);
+        Assert.Equal(target.Leader.Slot, Choose());
+        Assert.Equal(target.Leader, a.Aggro.FindFoe(a.World, gunner.Slot, AggroSystem.FoeFinder.Enemies));
+        memory.ClearShort(target.Id, gunner, Meitou.Simulation.Dialogue.MemoryTag.TempEnemy);
+        Assert.Equal(-1, Choose());
+    }
+
+    /// <summary>
+    /// The reverse gate counts distinct squad entries, including copied and restored ones, and forgets the last expired mark.
+    /// </summary>
+    [Fact]
+    public void TemporaryEnemyIndexFollowsTheSquadMemoryLifetime()
+    {
+        using var a = Make(1, 1);
+        var memory = new Meitou.Simulation.Dialogue.SquadMemory();
+        const int enemy = Meitou.Simulation.Dialogue.MemoryTag.TempEnemy;
+        var gunner = a.PlayerCharacter(Vector2.Zero);
+        memory.Flag(a.World, 1, gunner, enemy);
+        memory.Flag(a.World, 1, gunner, enemy);
+        memory.Copy(1, 2);
+        var saved = memory.Take(1);
+        Assert.True(memory.MarkedEnemy(gunner));
+        memory.ClearShort(2, gunner, enemy);
+        Assert.False(memory.MarkedEnemy(gunner));
+
+        memory.Restore(1, saved);
+        memory.Restore(1, saved);
+        Assert.True(memory.MarkedEnemy(gunner));
+        a.World.GameHours += 7;
+        memory.Age(a.World);
+        Assert.False(memory.AnyTempEnemy(1));
+        Assert.False(memory.MarkedEnemy(gunner));
+    }
+
     [Fact]
     public void Hostile_squads_in_sight_fight_and_nobody_else_does()
     {
