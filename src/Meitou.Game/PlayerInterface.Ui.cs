@@ -730,7 +730,7 @@ sealed partial class PlayerInterface
     {
         UiMode = mode;
         if (UiPainter is not null) UiPainter.Mode = mode;
-        _dragFrom = null;
+        _selectionPress = null;
         Dragging = false;
         Steering = false;
         Formations.Cancel();
