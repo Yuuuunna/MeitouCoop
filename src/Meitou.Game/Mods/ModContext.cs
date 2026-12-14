@@ -30,10 +30,6 @@ public sealed class ModContext
     /// The mod's saved setting values (key to text), applied by <see cref = "AddSettings"/>; null when none were saved.
     /// </summary>
     readonly IReadOnlyDictionary<string, string>? _savedSettings;
-    /// <summary>
-    /// The mod's Harmony instance, made on first use.
-    /// </summary>
-    Harmony? _harmony;
     readonly Action<SimCommand>? _enqueue;
     readonly Func<long>? _tick;
     readonly PopulationData _initialPopulation;
@@ -126,11 +122,7 @@ public sealed class ModContext
     /// <summary>
     /// The mod's Harmony instance (id: the manifest id) on the game's one copy of Harmony.
     /// </summary>
-    public Harmony Harmony => _harmony ??= new Harmony(Id);
-    /// <summary>
-    /// Whether the mod used its Harmony instance.
-    /// </summary>
-    internal bool HasHarmony => _harmony is not null;
+    public Harmony Harmony => Mod.Harmony;
 
     /// <summary>
     /// The entry instance of a declared dependency (docs/modding-dependencies.md "Using a dependency"), typed as the framework's own type or an

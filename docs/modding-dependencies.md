@@ -117,6 +117,8 @@ dependent.
   whose `EditData` throws is refused before any `Initialize`, and every mod requiring it, directly or through others, skips its `EditData`
   and is refused. Merged data changes are not undone when a mod is refused later.
 
+At normal [client session shutdown](modding.md#lifecycle), the host removes Harmony patches from dependents before their dependencies. This does not invoke `DependentFailed`.
+
 ## Assembly resolution
 
 `ModLoadContext.Load(name)` checks, in order:

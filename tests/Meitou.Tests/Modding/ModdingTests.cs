@@ -140,6 +140,39 @@ public class ModdingTests
                 new CodeModManifest("ores", ModApi.Version, ["Ores.dll"], "Ores.Mod")),
             new ModRegistry(), null!, null!, () => null, saved);
 
+    sealed class HudMod : IMod
+    {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static int Click() => 0;
+
+        static int Count(int clicks) => clicks + 1;
+
+        public void Initialize(ModContext context) =>
+            context.Harmony.Patch(AccessTools.Method(typeof(HudMod), nameof(Click)), postfix: new HarmonyMethod(typeof(HudMod), nameof(Count)));
+    }
+
+    [Fact]
+    public void Switching_between_title_and_server_keeps_one_HUD_callback_per_click()
+    {
+        var info = new ModInfo("Hud", "mods/Hud/Hud.mod", ModSource.Local);
+        var manifest = new CodeModManifest("test.session.hud", ModApi.Version, ["Hud.dll"], "Hud.Mod");
+        var options = new ModHostOptions([info], null!, null!, () => null) { IsClientHost = true };
+        for (int session = 0; session < 4; session++)
+        {
+            var host = ModHost.WithPrepared([new LoadedMod(info, manifest) { Instance = new HudMod() }]);
+            try
+            {
+                host.Start(options);
+                Assert.Equal(1, HudMod.Click());
+            }
+            finally
+            {
+                host.UnpatchMods();
+            }
+            Assert.Equal(0, HudMod.Click());
+        }
+    }
+
     /// <summary>
     /// A mod folder's copies of game assemblies are never loaded: the mod gets the game's (one Harmony, one set of engine types).
     /// </summary>

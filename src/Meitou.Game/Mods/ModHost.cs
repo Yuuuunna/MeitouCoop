@@ -32,6 +32,16 @@ public sealed class LoadedMod
     /// The mod's code manifest.
     /// </summary>
     public CodeModManifest Manifest { get; }
+
+    Harmony? _harmony;
+    internal Harmony Harmony => _harmony ??= new Harmony(Manifest.Id);
+
+    internal void Unpatch()
+    {
+        _harmony?.UnpatchAll(Manifest.Id);
+        _harmony = null;
+    }
+
     /// <summary>
     /// The mod's own assemblies, as its manifest lists them, loaded into its load context.
     /// </summary>
@@ -149,6 +159,15 @@ public sealed class ModHost
     /// The mods that loaded, in load order.
     /// </summary>
     public IReadOnlyList<LoadedMod> Mods => _mods;
+
+    /// <summary>
+    /// Harmony patches outlive a client session. Remove dependents before the frameworks they patch.
+    /// </summary>
+    internal void UnpatchMods()
+    {
+        for (int i = _mods.Count - 1; i >= 0; i--) _mods[i].Unpatch();
+    }
+
     /// <summary>
     /// What went wrong or was left out, one line per mod, for the player's notices.
     /// </summary>
@@ -1014,7 +1033,7 @@ public sealed class ModHost
             ModRenderingBridge.SwitchLightingHook?.Invoke(context.Id, false);
             ModRenderingBridge.UnmarkCharacterSurface?.Invoke(context.Id);
             _registry.Graphics.Drop(context.Id);
-            if (context.HasHarmony) context.Harmony.UnpatchAll(context.Id);
+            mod.Unpatch();
             _registry.Effects.Drop(context.Id);
             _registry.Glows.Drop(context.Id);
             _registry.Trails.Drop(context.Id);

@@ -723,6 +723,7 @@ sealed partial class GameHost(
             BootHost?.Dispose();
             if (Session is not RemotePlayerSession) OnlineConnection?.DisposeAsync().AsTask().GetAwaiter().GetResult();
             OwnedScene?.Dispose();
+            Modding.Mods?.UnpatchMods();
         }
     }
 

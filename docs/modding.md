@@ -164,7 +164,7 @@ server profile. See [Multiplayer authority](#multiplayer-authority) for the dedi
 
 ## Loading
 
-- One non-collectible `AssemblyLoadContext` per mod (`ModLoadContext`), loaded once at startup; no unload or hot reload.
+- Each client session loads each mod once in a non-collectible `ModLoadContext`. Joining a server or returning to the title starts a new session in the same process.
 - Resolution by simple name: an assembly on the game's trusted platform list (`Meitou.*`, the framework, Bepu, `0Harmony`) comes from
   the game whatever version the mod asks for and even when the mod folder has a copy. .NET's default binding refuses a request above the
   game's version with `Could not load file or assembly ... cannot find the file specified`: a mod built against an unstamped local build
@@ -188,6 +188,7 @@ server profile. See [Multiplayer authority](#multiplayer-authority) for the dedi
 
 ## Lifecycle
 
+- At client session shutdown, the host removes each mod's `ModContext.Harmony` patches by manifest id in reverse load order before the next session initializes mods. The assemblies remain loaded.
 - `IMod.Initialize(ModContext)` runs once per session on the boot worker (`BootSimulation`), after the data load and mod merge and before
   the first world's systems, in `mods.cfg` order. Registering is only allowed inside it. A throw drops the mod's registrations and
   removes its Harmony patches (`UnpatchAll` of its id). Records are not changed in it: much is built from them by then, and the renderer reads
