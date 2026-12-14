@@ -603,7 +603,7 @@ public sealed class NavSystem : IDisposable
     public bool DeferredPublication { get; }
 
     /// <summary>
-    /// Completes after current geometry is built; deferred hosts must then synchronize at their world boundary.
+    /// Completes after current geometry and its publication snapshot are prepared; deferred hosts must then synchronize at their world boundary.
     /// </summary>
     public Task<NavZoneReady> PrepareZone(ZoneCoordinate zone) => _service.Prepare(zone);
     public bool IsReady(ZoneCoordinate zone) => _service.IsReady(zone);

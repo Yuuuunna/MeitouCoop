@@ -38,18 +38,23 @@ public sealed class WorldNavigation : IRuntimeWorldService
         bool continuous = _lastPublished is not null && _lastIncarnation == incarnation && ReferenceEquals(_lastPublished, before);
         _changed.Clear();
         if (_navigation.HasPrepared) _changed.UnionWith(_navigation.CommitPrepared());
-        if (KeepStandingPlayers(world)) _changed.UnionWith(_navigation.CommitPrepared());
+        KeepStandingPlayers(world);
 
         var after = _navigation.Walkability.World;
         if (continuous && ReferenceEquals(before, after) && _changed.Count == 0) return;
 
-        // Include geometry changes even if they came from an earlier owner-boundary service or removed a mesh before this commit.
-        CollectChangedZones(before, after);
-        if (_lastPublished is not null && _lastIncarnation != incarnation) _changed.UnionWith(_lastPublished.Zones);
+        // Normally the builder supplies the exact changed set. Compare whole worlds only after a discontinuity.
+        if (!continuous)
+        {
+            CollectChangedZones(before, after);
+            if (_lastPublished is not null && _lastIncarnation != incarnation) _changed.UnionWith(_lastPublished.Zones);
+
+            _seenZones.UnionWith(before.Zones);
+        }
 
         InvalidateRoutes(world, before, after, continuous);
-        _seenZones.UnionWith(before.Zones);
-        _seenZones.UnionWith(after.Zones);
+        foreach (var zone in _changed)
+            if (after.Contains(zone)) _seenZones.Add(zone);
         _lastPublished = after;
         _lastIncarnation = _navigation.Incarnation;
     }
@@ -57,11 +62,10 @@ public sealed class WorldNavigation : IRuntimeWorldService
     /// <summary>
     /// Preserves pruned ground currently occupied by a living player character.
     /// </summary>
-    bool KeepStandingPlayers(World world)
+    void KeepStandingPlayers(World world)
     {
-        if (_navigation.Walkability.World.ZoneCount == 0) return false;
+        if (_navigation.Walkability.World.ZoneCount == 0) return;
 
-        bool keep = false;
         var table = world.Characters;
         var state = table.Current;
         foreach (int slot in table.PlayerSlots)
@@ -69,10 +73,8 @@ public sealed class WorldNavigation : IRuntimeWorldService
             if (!state[slot].Alive || table.Cold(slot) is not { DiedTick: < 0 }) continue;
 
             var at = state[slot].Position;
-            if (!_navigation.Walkability.IsWalkable(at.X, at.Z, at.Y)) keep |= _navigation.KeepAt(at);
+            if (!_navigation.Walkability.IsWalkable(at.X, at.Z, at.Y)) _navigation.KeepAt(at);
         }
-
-        return keep;
     }
 
     /// <summary>

@@ -442,12 +442,16 @@ public sealed class HeadlessWorld : IDisposable
 
         using var preparation = World.Regions.Retain(zones, simulation: false);
         Runtime.Synchronize();
-        do
+        await PrepareArrivalAsync(zones, [focus], cancellationToken).ConfigureAwait(false);
+        while (true)
         {
-            await PrepareArrivalAsync(zones, [focus], cancellationToken).ConfigureAwait(false);
             Runtime.Synchronize();
+            if (zones.All(Content.Navigation!.IsReady)) return;
+
+            // Geometry can be built while the background closure is still preparing the publishable snapshot.
+            await Task.Delay(10, cancellationToken).ConfigureAwait(false);
+            await Task.WhenAll(zones.Select(Content.Navigation!.PrepareZone)).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        while (zones.Any(z => !Content.Navigation!.IsReady(z)));
     }
 
     public int Advance(double seconds, int maxTicks = 8)

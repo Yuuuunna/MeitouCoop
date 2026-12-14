@@ -32,6 +32,77 @@ public class NavPublicationTests
     };
     static void Await(ManualResetEventSlim signal) { if (!signal.Wait(Watchdog)) throw new TimeoutException("Test build was not released."); }
 
+    static async Task WaitForSnapshot(NavMeshService service)
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(Watchdog);
+        while (!service.HasPrepared)
+            await Task.Delay(1, deadline.Token);
+    }
+
+    [Fact]
+    public async Task BoundaryDoesNotBuildOrPublishWhilePreparationIsInFlight()
+    {
+        var walk = new NavmeshWalkability((_, _) => 0);
+        var buildingSnapshot = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        using var service = new NavMeshService(walk, (_, _) => new(Mesh(10), NavMeshOrigin.Built), beforeSnapshotBuild: () =>
+        {
+            buildingSnapshot.TrySetResult();
+            Await(release);
+        });
+
+        var prepared = service.Prepare(Zone);
+        var published = service.Request(Zone);
+        try
+        {
+            await buildingSnapshot.Task.WaitAsync(Watchdog, TestContext.Current.CancellationToken);
+            Assert.False(prepared.IsCompleted);
+            Assert.Empty(service.CommitPrepared());
+            Assert.False(walk.World.Contains(Zone));
+            Assert.False(published.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await prepared.WaitAsync(Watchdog, TestContext.Current.CancellationToken);
+        Assert.Contains(Zone, service.CommitPrepared());
+        await published.WaitAsync(Watchdog, TestContext.Current.CancellationToken);
+        Assert.True(service.IsReady(Zone));
+    }
+
+    [Fact]
+    public async Task FailedBackgroundSnapshotFinishesBothWaitersAndCanBeRetried()
+    {
+        var walk = new NavmeshWalkability((_, _) => 0);
+        int snapshots = 0;
+        using var fail = new ManualResetEventSlim();
+        using var service = new NavMeshService(walk, (_, _) => new(Mesh(10), NavMeshOrigin.Built), beforeSnapshotBuild: () =>
+        {
+            if (Interlocked.Increment(ref snapshots) != 1) return;
+
+            Await(fail);
+            throw new IOException("closure failed");
+        });
+
+        var cancellation = TestContext.Current.CancellationToken;
+        var prepared = service.Prepare(Zone);
+        var published = service.Request(Zone);
+        fail.Set();
+        await Assert.ThrowsAsync<IOException>(async () => await prepared.WaitAsync(Watchdog, cancellation));
+        await Assert.ThrowsAsync<IOException>(async () => await published.WaitAsync(Watchdog, cancellation));
+        Assert.False(service.IsReady(Zone));
+
+        var retry = service.Rebuild(Zone);
+        await service.Prepare(Zone).WaitAsync(Watchdog, cancellation);
+        Assert.Contains(Zone, service.CommitPrepared());
+        await retry.WaitAsync(Watchdog, cancellation);
+        Assert.True(service.IsReady(Zone));
+    }
+
     [Fact]
     public async Task PreparedResultsBecomeVisibleOnlyAtCommitAndNotifyOnTheCommitThread()
     {
@@ -114,6 +185,7 @@ public class NavPublicationTests
         await service.Prepare(Zone).WaitAsync(Watchdog, TestContext.Current.CancellationToken); service.CommitPrepared();
         var rebuilding = service.Rebuild(Zone); await started.Task.WaitAsync(Watchdog, TestContext.Current.CancellationToken);
         Assert.False(service.IsReady(Zone)); Assert.True(walk.World.Contains(Zone));
+        await WaitForSnapshot(service);
         Assert.Contains(Zone, service.CommitPrepared()); Assert.False(walk.World.Contains(Zone));
         release.Set(); await service.Prepare(Zone).WaitAsync(Watchdog, TestContext.Current.CancellationToken);
         _ = service.Rebuild(Zone); // generation 2 is prepared but must never be committed after this change
@@ -131,9 +203,11 @@ public class NavPublicationTests
         long oldIncarnation = service.Incarnation;
         service.NewIncarnation(requeuePending: false);
         Assert.False(service.KeepAt(new(50, 0, 50), oldIncarnation));
+        await WaitForSnapshot(service);
         service.CommitPrepared(); Assert.Equal(0, walk.World.Find(Zone)!.PolygonCount);
         Assert.True(service.KeepAt(new(50, 0, 50)));
         Assert.Equal(0, walk.World.Find(Zone)!.PolygonCount);
+        await WaitForSnapshot(service);
         service.CommitPrepared(); Assert.Equal(1, walk.World.Find(Zone)!.PolygonCount);
     }
 }

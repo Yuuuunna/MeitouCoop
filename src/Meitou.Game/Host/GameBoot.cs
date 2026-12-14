@@ -511,10 +511,17 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
 
         var watch = Stopwatch.StartNew();
         var zones = ZoneActivation.ZonesAround(host.Scene.Focus, 0);
+        zones.RemoveWhere(zone => !zone.IsInsideGrid);
         host.Loader.LoadingStep("navmesh");
         using var preparation = host.LocalSession.World.Regions.Retain(zones, simulation: false);
-        host.Loader.AwaitLoading(Task.WhenAll(zones.Select(z => (Task)host.Nav.PrepareZone(z))));
-        host.LocalSession.SynchronizeWorld();
+        while (true)
+        {
+            host.Loader.AwaitLoading(Task.WhenAll(zones.Select(z => (Task)host.Nav.PrepareZone(z))));
+            host.LocalSession.SynchronizeWorld();
+            if (zones.All(host.Nav.IsReady)) break;
+
+            host.Loader.AwaitLoading(Task.Delay(10));
+        }
         Console.WriteLine($"navmesh   {zones.Count} zone(s) round the start ready in {watch.ElapsedMilliseconds} ms");
     }
 

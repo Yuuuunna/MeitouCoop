@@ -507,9 +507,9 @@ internal sealed class ClosureSnapshot
         var forceChanged = new HashSet<ZoneCoordinate>();
 
         ProcessRemovals(removed, added, full, liveKept, activated, links, standing, standingComps, deleteSeeds, addSeeds, forceChanged, seedDistance);
-        ProcessAdditions(added, full, liveKept, activated, links, standing, standingComps, deleteSeeds, addSeeds, forceChanged, seedDistance);
+        ProcessAdditions(added, full, activated, links, deleteSeeds, addSeeds, forceChanged, seedDistance);
 
-        var touched = RunDRed(full, activated, links, standingComps, deleteSeeds, addSeeds, seedDistance);
+        var touched = RunDRed(full, activated, links, standingComps, deleteSeeds, addSeeds, seedDistance, added.Keys);
         var nextLive = MaterializeChanged(full, liveKept, _activated, activated, touched, forceChanged, seedDistance, out changed);
         return new ClosureSnapshot(full, nextLive, activated, links, standing, standingComps);
     }
@@ -528,16 +528,16 @@ internal sealed class ClosureSnapshot
     {
         next = this;
         changed = [];
-        if (!Full.TryGetValue(zone, out var mesh) || !_activated.TryGetValue(zone, out var active)) return false;
+        if (!Full.TryGetValue(zone, out var mesh)) return false;
 
         var data = mesh.ClosureData(seedDistance);
         var hit = new HashSet<int>();
         data.MatchComponents(mesh, at, seedDistance, hit);
-        hit.RemoveWhere(c => active[c]);
+        // Keep every match as support once the standing point is accepted, including components that currently have another root.
         if (hit.Count == 0) return false;
 
         var reached = TrialPropagate(zone, hit, seedDistance, out bool reachesUnloaded);
-        if (requireUnloadedBorder && !reachesUnloaded) return false;
+        if (reached.Count == 0 || (requireUnloadedBorder && !reachesUnloaded)) return false;
 
         var activated = new Dictionary<ZoneCoordinate, bool[]>(_activated);
         var standing = new Dictionary<ZoneCoordinate, List<Vector3>>(Standing);
@@ -576,6 +576,8 @@ internal sealed class ClosureSnapshot
         reachesUnloaded = false;
         foreach (int c in startComps)
         {
+            if (_activated[startZone][c]) continue;
+
             var node = (startZone, c);
             visited.Add(node);
             queue.Enqueue(node);
@@ -626,8 +628,7 @@ internal sealed class ClosureSnapshot
     }
 
     /// <summary>
-    /// Removes zones from the working tables and queues affected neighbour components for delete/add propagation.
-    /// Zones that are also in <paramref name="added"/> are handled as replacements by <see cref="ProcessAdditions"/>.
+    /// Retires the whole batch before detaching its links. Only surviving neighbours can receive seeds in the old component numbering.
     /// </summary>
     static void ProcessRemovals(
         IReadOnlySet<ZoneCoordinate> removed,
@@ -643,17 +644,19 @@ internal sealed class ClosureSnapshot
         HashSet<ZoneCoordinate> forceChanged,
         float seedDistance)
     {
-        foreach (var zone in removed)
+        foreach (var zone in removed.Concat(added.Keys))
         {
-            if (added.ContainsKey(zone) || !full.Remove(zone)) continue;
+            if (!full.Remove(zone)) continue;
 
             liveKept.Remove(zone);
             activated.Remove(zone);
             standing.Remove(zone);
             standingComps.Remove(zone);
             forceChanged.Add(zone);
-            DetachZoneLinks(zone, full, activated, links, deleteSeeds, addSeeds, gainUnloadedBorder: true, seedDistance);
         }
+
+        foreach (var zone in forceChanged)
+            DetachZoneLinks(zone, full, activated, links, deleteSeeds, addSeeds, gainUnloadedBorder: !added.ContainsKey(zone), seedDistance);
     }
 
     /// <summary>
@@ -662,11 +665,8 @@ internal sealed class ClosureSnapshot
     static void ProcessAdditions(
         IReadOnlyDictionary<ZoneCoordinate, ZoneNavMesh> added,
         Dictionary<ZoneCoordinate, ZoneNavMesh> full,
-        Dictionary<ZoneCoordinate, bool[]> liveKept,
         Dictionary<ZoneCoordinate, bool[]> activated,
         Dictionary<(ZoneCoordinate, int), ZonePairLinks> links,
-        Dictionary<ZoneCoordinate, List<Vector3>> standing,
-        Dictionary<ZoneCoordinate, HashSet<int>> standingComps,
         List<(ZoneCoordinate Zone, int Comp)> deleteSeeds,
         List<(ZoneCoordinate Zone, int Comp)> addSeeds,
         HashSet<ZoneCoordinate> forceChanged,
@@ -674,15 +674,9 @@ internal sealed class ClosureSnapshot
     {
         foreach (var (zone, mesh) in added)
         {
-            if (full.ContainsKey(zone))
-                DetachZoneLinks(zone, full, activated, links, deleteSeeds, addSeeds, gainUnloadedBorder: false, seedDistance);
-
             var data = mesh.ClosureData(seedDistance);
             full[zone] = mesh;
-            liveKept.Remove(zone);
             activated[zone] = new bool[data.ComponentCount];
-            standing.Remove(zone);
-            standingComps.Remove(zone);
             forceChanged.Add(zone);
         }
 
@@ -766,8 +760,6 @@ internal sealed class ClosureSnapshot
                 links[(neighbour, opp)] = rev;
                 foreach (int target in rev.BaseTargets)
                     addSeeds.Add((zone, target));
-                if (activated.TryGetValue(neighbour, out var activeNeighbour))
-                    SeedActiveForward(zone, rev, activeNeighbour, addSeeds);
             }
         }
     }
@@ -790,20 +782,29 @@ internal sealed class ClosureSnapshot
     }
 
     /// <summary>
-    /// Enqueues targets in <paramref name="zone"/> reachable from already-active components of a neighbour.
+    /// Seeds new edges only from sources that survived deletion. A neighbour previously kept by this very border
+    /// must not seed a rootless cycle when the border closes. Rederived sources propagate through the regular work queue.
     /// </summary>
-    static void SeedActiveForward(
+    static void SeedSurvivingNeighbours(
         ZoneCoordinate zone,
-        ZonePairLinks incoming,
-        bool[] neighbourActive,
+        Dictionary<ZoneCoordinate, bool[]> activated,
+        Dictionary<(ZoneCoordinate, int), ZonePairLinks> links,
         List<(ZoneCoordinate Zone, int Comp)> addSeeds)
     {
-        foreach (var (srcComp, targets) in incoming.Forward)
+        for (int dir = 0; dir < 4; dir++)
         {
-            if (!neighbourActive[srcComp]) continue;
+            var (dx, dz) = ZoneClosureData.Sides[dir];
+            var neighbour = new ZoneCoordinate(zone.X + dx, zone.Y + dz);
+            if (!links.TryGetValue((neighbour, dir ^ 1), out var incoming)) continue;
 
-            foreach (int target in targets)
-                addSeeds.Add((zone, target));
+            var active = activated[neighbour];
+            foreach (var (source, targets) in incoming.Forward)
+            {
+                if (!active[source]) continue;
+
+                foreach (int target in targets)
+                    addSeeds.Add((zone, target));
+            }
         }
     }
 
@@ -817,11 +818,16 @@ internal sealed class ClosureSnapshot
         Dictionary<ZoneCoordinate, HashSet<int>> standingComps,
         List<(ZoneCoordinate Zone, int Comp)> deleteSeeds,
         List<(ZoneCoordinate Zone, int Comp)> addSeeds,
-        float seedDistance)
+        float seedDistance,
+        IEnumerable<ZoneCoordinate>? additions = null)
     {
         var touched = new HashSet<ZoneCoordinate>();
         var owned = new HashSet<ZoneCoordinate>();
         var dirty = CollectDirtyDeletes(full, activated, links, deleteSeeds, touched, owned);
+
+        if (additions is not null)
+            foreach (var zone in additions)
+                SeedSurvivingNeighbours(zone, activated, links, addSeeds);
 
         var queue = new Queue<(ZoneCoordinate Zone, int Comp)>();
         RederiveDirty(full, activated, links, standingComps, dirty, queue, seedDistance);
