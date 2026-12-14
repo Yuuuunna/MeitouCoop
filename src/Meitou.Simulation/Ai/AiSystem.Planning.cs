@@ -15,6 +15,40 @@ namespace Meitou.Simulation.Ai;
 public sealed partial class AiSystem
 {
     /// <summary>
+    /// Whether two plan step lists hold the exact same steps in order.
+    /// </summary>
+    internal static bool PlansEqual(List<PlanStep> a, List<PlanStep> b)
+    {
+        if (a.Count != b.Count) return false;
+
+        for (int k = 0; k < a.Count; k++)
+            if (a[k] != b[k]) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Replaces <paramref name="dst"/> with <paramref name="src"/> only when they differ, avoiding redundant array clears and write-barrier copies.
+    /// </summary>
+    internal static void CopyPlan(List<PlanStep> dst, List<PlanStep> src)
+    {
+        if (PlansEqual(dst, src)) return;
+
+        dst.Clear();
+        if (src.Count > 0) dst.AddRange(src);
+    }
+
+    /// <summary>
+    /// Replaces <paramref name="plan"/> with a single targetless step of <paramref name="type"/> unless it already holds that exact step.
+    /// </summary>
+    static void SetSingleStep(List<PlanStep> plan, TaskType type)
+    {
+        if (plan.Count == 1 && plan[0].Type == type && plan[0].Target.IsNone) return;
+
+        plan.Clear();
+        plan.Add(new PlanStep(type, default));
+    }
+
+    /// <summary>
     /// Puts the way through a locked door (the lock system's, <see cref="Locks.LockSystem.StartDoorWay"/>) at the front of the NPC's kept plan as the
     /// step the original's planner adds there (docs/game/locks.md "Locked doors on the way": 78 / 80 unlocking, 81 / 287 bashing, 76 picking, 285
     /// cutting), on the door at <paramref name="door"/>: the plan step ends it by its finished test and list A and any choice may take over
@@ -325,8 +359,7 @@ public sealed partial class AiSystem
             // system's. And the Medic goal: its desire holds the patient finder's score, and the treatment is the first aid system's.
             if (EngineActs(type))
             {
-                _mind.Plan.Clear();
-                _mind.Plan.Add(new PlanStep(type, default));
+                SetSingleStep(_mind.Plan, type);
                 return true;
             }
 
@@ -342,15 +375,13 @@ public sealed partial class AiSystem
             {
                 if (!_world.Characters.IsAlive(_board.MissionTarget)) return false;
 
-                _mind.Plan.Clear();
-                _mind.Plan.Add(new PlanStep(type, default));
+                SetSingleStep(_mind.Plan, type);
                 return true;
             }
 
             if (TaskDataTable.Of(type) is not { } row)
             {
-                _mind.Plan.Clear();
-                _mind.Plan.Add(new PlanStep(type, default));
+                SetSingleStep(_mind.Plan, type);
                 return true;
             }
 
@@ -364,11 +395,10 @@ public sealed partial class AiSystem
             // A goal whose results hold is done when a fresh task of its class says it is finished (slot 4, FUN_14050df10). The scorer asks it of
             // a goal that is not the current one only.
             if (!current && TaskFinished.Fresh(_world, _slot, type, CharacterId.None) && ResultsHold(row, target)) return false;
-            if (TaskPlanner.Local.Plan(row, desire, target, this, _mind.Plan, _scratch) <= 0) return false;
+            if (TaskPlanner.Local.PlanCore(row, desire, in target, this, _mind.Plan, _scratch) <= 0) return false;
             if (_scratch[0].Type != type && !Carried(_scratch[0].Type) && _duty?.Acts(_scratch[0].Type) != true) return false;
             if (_duty is not null && GivesNothing(row)) return false;
-            _mind.Plan.Clear();
-            _mind.Plan.AddRange(_scratch);
+            CopyPlan(_mind.Plan, _scratch);
             return true;
         }
 

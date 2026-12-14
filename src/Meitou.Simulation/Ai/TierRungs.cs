@@ -392,7 +392,7 @@ internal sealed class TierRungs : ITierRungs
     /// </summary>
     void AddSecondList(List<(AiGoal? Goal, float Score, float Desire, int Source)> candidates)
     {
-        foreach (var (goal, score, desire, source) in _second) Rank(candidates, goal, score, desire, source);
+        if (_second.Count > 0) candidates.AddRange(_second);
         _second.Clear();
     }
 
@@ -428,6 +428,9 @@ internal sealed class TierRungs : ITierRungs
         source = -1;
         for (int k = 0; k < candidates.Count; k++)
         {
+            int best = BestCandidate(candidates, k);
+            if (best != k) (candidates[k], candidates[best]) = (candidates[best], candidates[k]);
+
             var (g, _, desire, from) = candidates[k];
             if (from != -1)
             {
@@ -443,8 +446,28 @@ internal sealed class TierRungs : ITierRungs
     }
 
     /// <summary>
-    /// Puts a candidate in the list, highest score first. The original keys its candidates by score and, while the key is taken, adds 0.0001
-    /// (<c>FUN_14050df10</c>, <b>Verified</b>): of equal scores the one listed later ranks first.
+    /// Index of the highest-scoring candidate in <paramref name="candidates"/> from <paramref name="from"/> onward.
+    /// </summary>
+    static int BestCandidate(List<(AiGoal? Goal, float Score, float Desire, int Source)> candidates, int from)
+    {
+        int best = from;
+        float bestScore = candidates[from].Score;
+        for (int j = from + 1; j < candidates.Count; j++)
+        {
+            float score = candidates[j].Score;
+            if (score > bestScore)
+            {
+                best = j;
+                bestScore = score;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Appends a candidate to <paramref name="candidates"/> with a unique score. The original keys its candidates by score and, while the key is
+    /// taken, adds 0.0001 (<c>FUN_14050df10</c>, <b>Verified</b>): of equal scores the one listed later ranks first.
     /// </summary>
     static void Rank(List<(AiGoal? Goal, float Score, float Desire, int Source)> candidates, AiGoal? g, float score, float desire, int source)
     {
@@ -457,9 +480,7 @@ internal sealed class TierRungs : ITierRungs
             }
         }
 
-        int at = candidates.Count;
-        while (at > 0 && candidates[at - 1].Score < score) at--;
-        candidates.Insert(at, (g, score, desire, source));
+        candidates.Add((g, score, desire, source));
     }
 
     #endregion

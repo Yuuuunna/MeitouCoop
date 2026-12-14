@@ -20,7 +20,7 @@ static class PlanSteps
         if (!StartNext(mind, states)) return false;
 
         var step = mind.Plan[0];
-        if (TaskDataTable.Of(step.Type) is not { } row || !Ends(world, slot, mind, states, step, row, goal, hour)) return true;
+        if (TaskDataTable.Of(step.Type) is not { } row || !Ends(world, slot, mind, states, in step, row, goal, hour)) return true;
 
         mind.Plan.RemoveAt(0);
         if (!StartNext(mind, states)) return false;
@@ -35,7 +35,7 @@ static class PlanSteps
     /// the goal's, <c>FUN_14050fe10</c>) or its own list B no longer met (<c>FUN_14060f940</c>). The walk stopped short of its place (the mover idle,
     /// <c>isAtLocation</c> false: <c>FUN_140796ed0</c>) is the act-out's give-up rule (<see cref="AiSystem.MaxFailedWalks"/>).
     /// </summary>
-    static bool Ends(World world, int slot, AiMind mind, IPlanWorld states, PlanStep step, TaskDataRow row, AiGoal goal, int hour)
+    static bool Ends(World world, int slot, AiMind mind, IPlanWorld states, in PlanStep step, TaskDataRow row, AiGoal goal, int hour)
     {
         if (!TaskFinished.Unfinished(world, slot, step.Type) && Done(states, row, step.Target)) return true;
         if (IsWalk(row.Type) && mind.Plan.Count > 1 && TaskDataTable.Of(mind.Plan[1].Type) is { } next

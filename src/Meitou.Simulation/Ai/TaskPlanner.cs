@@ -181,12 +181,19 @@ public sealed class TaskPlanner
     /// Plans a goal row of a desire for a target; fills <paramref name="plan"/> leaf first and returns its value (the least desire on it, above 0),
     /// or 0 when there is no plan. <paramref name="queued"/> is the plan being carried out: a node equal to one of its steps is accepted where it is.
     /// </summary>
-    public float Plan(TaskDataRow goal, float desire, PlanTarget target, IPlanWorld world, IReadOnlyList<PlanStep> queued, List<PlanStep> plan)
+    public float Plan(TaskDataRow goal, float desire, PlanTarget target, IPlanWorld world, IReadOnlyList<PlanStep> queued, List<PlanStep> plan) =>
+        PlanCore(goal, desire, in target, world, queued, plan);
+
+    /// <summary>
+    /// <see cref="Plan"/> taking <paramref name="target"/> by read-only reference to avoid copying it across hot internal callers.
+    /// </summary>
+    internal float PlanCore(TaskDataRow goal, float desire, in PlanTarget target, IPlanWorld world, IReadOnlyList<PlanStep> queued,
+        List<PlanStep> plan)
     {
         plan.Clear();
         _count = 0;
         _open.Clear();
-        int root = Make(goal, target, desire, -1);
+        int root = Make(goal, in target, desire, -1);
         if (root < 0) return 0;
 
         // A goal without a finder that can run is the plan by itself.
@@ -219,22 +226,20 @@ public sealed class TaskPlanner
     /// Makes a node for <paramref name="row"/> and <paramref name="target"/>; -1 when the node cap is reached or the desire is 0 or less (a
     /// dead end).
     /// </summary>
-    int Make(TaskDataRow row, PlanTarget target, float desire, int parent)
+    int Make(TaskDataRow row, in PlanTarget target, float desire, int parent)
     {
         if (_count >= MaxNodes) return -1;
         if (desire <= 0) return -1;   // a dead end: never expanded
 
         // A row without a finder wants its effect for its own target (engine reading: the original reads the task's effect hand).
-        _nodes[_count] = new Node
-        {
-            Row = row,
-            Target = target,
-            EffectTarget = row.Is(TaskDataFlags.Finder) ? default : target,
-            G = desire,
-            H = desire,
-            Parent = parent
-        };
-        if (parent >= 0) _nodes[_count].G = MathF.Min(desire, _nodes[parent].G);
+        ref var node = ref _nodes[_count];
+        node.Row = row;
+        node.Target = target;
+        node.EffectTarget = row.Is(TaskDataFlags.Finder) ? default : target;
+        node.G = parent >= 0 ? MathF.Min(desire, _nodes[parent].G) : desire;
+        node.H = desire;
+        node.Parent = parent;
+        node.Closed = false;
         return _count++;
     }
 
@@ -271,7 +276,6 @@ public sealed class TaskPlanner
         ref var n = ref _nodes[i];
         if (n.Row.Effect is not null && n.Row.Is(TaskDataFlags.Finder)) n.EffectTarget = world.Find(n.Row, n.Target);
         TaskCondition? follow = null;
-        var target = n.Target;
         foreach (var c in n.Row.Needs)
         {
             if (!world.Holds(c, n.Target))
@@ -281,19 +285,24 @@ public sealed class TaskPlanner
             }
         }
 
+        bool useEffect = false;
         if (follow is null && n.Row.Effect is { } effect)
         {
             if (n.EffectTarget.IsNone) return;   // the finder found nothing: no way to the effect
-            (follow, target) = (effect, n.EffectTarget);
+
+            follow = effect;
+            useEffect = true;
         }
 
         if (follow is not { } state) return;
+
+        ref readonly var target = ref (useEffect ? ref n.EffectTarget : ref n.Target);
         foreach (var row in TaskDataTable.Providers(world.ProviderCategory(state), state))
         {
             if (row.Is(TaskDataFlags.Restricted) && !world.Squadless) continue;
             if (row.Is(TaskDataFlags.NeedsTarget) && target.IsNone) continue;
-            if (Seen(row.Type, target)) continue;
-            int child = Make(row, target, world.Desire(row, target), i);
+            if (Seen(row.Type, in target)) continue;
+            int child = Make(row, in target, world.Desire(row, in target), i);
             if (child < 0)
             {
                 if (_count >= MaxNodes) return;
@@ -307,7 +316,7 @@ public sealed class TaskPlanner
     /// <summary>
     /// Whether a node of <paramref name="type"/> for <paramref name="target"/> was made in this search.
     /// </summary>
-    bool Seen(TaskType type, PlanTarget target)
+    bool Seen(TaskType type, in PlanTarget target)
     {
         for (int k = 0; k < _count; k++)
             if (_nodes[k].Row.Type == type && _nodes[k].Target == target) return true;

@@ -562,12 +562,7 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
     /// (<see cref="PlanContext.TryPlan"/>), and a winner not acted out (<see cref="ActOverEngineTask"/>, <see cref="ActCaged"/>) must not leave its
     /// plan under the goal that goes on.
     /// </summary>
-    static void KeepPlan(AiMind mind)
-    {
-        var kept = PlanScratch;
-        kept.Clear();
-        kept.AddRange(mind.Plan);
-    }
+    static void KeepPlan(AiMind mind) => CopyPlan(PlanScratch, mind.Plan);
 
     /// <summary>
     /// Puts back the plan <see cref="KeepPlan"/> kept: the winner was not taken up. A goal a replan request cleared (<see cref="TierRungs.Begin"/>)
@@ -575,8 +570,13 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
     /// </summary>
     static void RestorePlan(AiMind mind)
     {
-        mind.Plan.Clear();
-        if (mind.Goal is not null) mind.Plan.AddRange(PlanScratch);
+        if (mind.Goal is null)
+        {
+            mind.Plan.Clear();
+            return;
+        }
+
+        CopyPlan(mind.Plan, PlanScratch);
     }
 
     /// <summary>
@@ -1066,15 +1066,13 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         var type = current.Task.Type;
         var before = mind.Step;
         var kept = s_walkScratch ??= [];
-        kept.Clear();
-        kept.AddRange(mind.Plan);
+        CopyPlan(kept, mind.Plan);
 
         float desire = Desire(world, TaskBehaviours.Of(type), type, TaskProfiles.Of(type), squad, board, mind, id, current.Task.Target);
         plans.TryPlan(current, desire, current: true);
         if (mind.Walking && TurnsBackHome(kept, mind.Plan))
         {
-            mind.Plan.Clear();
-            mind.Plan.AddRange(kept);
+            CopyPlan(mind.Plan, kept);
             return;
         }
 
@@ -2565,12 +2563,10 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         var type = goal.Task.Type;
         float desire = Desire(world, TaskBehaviours.Of(type), type, profile, mind.Squad, board, mind, world.Characters.IdOf(slot), goal.Task.Target);
         var kept = PlanScratch;
-        kept.Clear();
-        kept.AddRange(mind.Plan);
+        CopyPlan(kept, mind.Plan);
         if (PlanContext.Local.Bind(this, world, slot, mind, board).TryPlan(goal, desire)) return;
 
-        mind.Plan.Clear();
-        mind.Plan.AddRange(kept);
+        CopyPlan(mind.Plan, kept);
     }
 
     /// <summary>
