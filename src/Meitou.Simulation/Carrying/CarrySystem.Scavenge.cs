@@ -61,18 +61,19 @@ public sealed partial class CarrySystem
         foreach (int s in bodies)
         {
             // no imprisoned test in either pass (FUN_14099ae10): a downed prisoner in a cage is scavenged
-            if (s == slot || !next[s].Alive || goals.Working(cold.SquadId, table.IdOf(slot), GoalTarget.Of(table.IdOf(s))) > 0
-                || table.Cold(s) is not { } body || !CanBeLooted(body) || !body.CarriedBy.IsNone)
-                continue;
+            if (s == slot || !next[s].Alive) continue;
+
             float d2 = Vector3.DistanceSquared(at, next[s].Position);   // Ogre squaredDistance: full 3D, strict bound
             if (d2 > down2 && d2 > dead2) continue;
+            if (table.Cold(s) is not { } body || !CanBeLooted(body) || !body.CarriedBy.IsNone) continue;
+            if (goals.Working(cold.SquadId, table.IdOf(slot), GoalTarget.Of(table.IdOf(s))) > 0) continue;
             if (memory is not null && memory.HasShort(world, cold.SquadId, table.IdOf(s), MemoryTag.Looted)) continue;
             if (body.Medical!.Dead)
             {
                 if (d2 <= dead2 && Reachable(world, slot, s)) (dead, dead2) = (s, d2);
                 continue;
             }
-            if (d2 > down2 || PlayerSide(world, body) && !BanditsMayLoot(world, body) || !Reachable(world, slot, s)
+            if (dead >= 0 || d2 > down2 || PlayerSide(world, body) && !BanditsMayLoot(world, body) || !Reachable(world, slot, s)
                 || !ScrewsOver(world, slot, cold, s, body, memory))
                 continue;
             (down, down2) = (s, d2);
@@ -93,15 +94,14 @@ public sealed partial class CarrySystem
     }
 
     /// <summary>
-    /// The lootable characters (carried ones too: a looter that starts may drop its load), in slot order: what <see cref="LootTarget"/> tests,
-    /// collected once a pass.
+    /// Collects the lootable characters (carried ones too: a looter that starts may drop its load) into <paramref name="bodies"/> in slot order:
+    /// what <see cref="LootTarget"/> tests, collected once a pass.
     /// </summary>
-    internal static List<int> LootableBodies(CharacterTable table)
+    internal static void CollectLootableBodies(CharacterTable table, List<int> bodies)
     {
-        var bodies = new List<int>();
+        bodies.Clear();
         for (int s = 0; s < table.HighWater; s++)
             if (table.Next[s].Alive && table.Cold(s) is { } body && CanBeLooted(body)) bodies.Add(s);
-        return bodies;
     }
 
     /// <summary>

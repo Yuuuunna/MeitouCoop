@@ -40,6 +40,21 @@ internal sealed class LootGoals
     readonly SortedDictionary<int, Pick> _weapons = [];
 
     /// <summary>
+    /// Spatial index of this pass's lootable bodies, built from <see cref="CharacterTable.Next"/> on first use.
+    /// </summary>
+    readonly SpatialGrid _bodyGrid = new(CarrySystem.ScavengeRange);
+
+    /// <summary>
+    /// Scratch: lootable body slots collected for <see cref="_bodyGrid"/>.
+    /// </summary>
+    readonly List<int> _bodySlots = [];
+
+    /// <summary>
+    /// Scratch: nearby lootable body slots in ascending slot order for one looter's query.
+    /// </summary>
+    readonly List<int> _bodyCandidates = [];
+
+    /// <summary>
     /// The sets one look builds once, when a finder first needs them.
     /// </summary>
     struct LookScratch
@@ -49,9 +64,9 @@ internal sealed class LootGoals
         /// </summary>
         public SquadGoals? Goals;
         /// <summary>
-        /// The lootable characters.
+        /// Whether <see cref="_bodyGrid"/> has been built for this pass.
         /// </summary>
-        public List<int>? Bodies;
+        public bool BodiesBuilt;
         /// <summary>
         /// The bodies being looted now.
         /// </summary>
@@ -111,10 +126,30 @@ internal sealed class LootGoals
             return;
         }
 
+        if (!scratch.BodiesBuilt)
+        {
+            CarrySystem.CollectLootableBodies(table, _bodySlots);
+            _bodyGrid.Build(table.Next, _bodySlots);
+            scratch.BodiesBuilt = true;
+        }
+
+        if (_bodyGrid.Count == 0)
+        {
+            _bodies.Remove(slot);
+            return;
+        }
+
+        var at = table.Next[slot].Position;
+        _bodyGrid.QueryInSlotOrder(at.X, at.Z, CarrySystem.ScavengeRange, _bodyCandidates);
+        if (_bodyCandidates.Count == 0)
+        {
+            _bodies.Remove(slot);
+            return;
+        }
+
         scratch.Goals ??= SquadGoals.Of(world);
-        scratch.Bodies ??= CarrySystem.LootableBodies(table);
         var memory = world.SystemOf<DialogueSystem>()?.Memory;
-        int body = carry.LootTarget(world, table, slot, cold, scratch.Goals, scratch.Bodies, memory);
+        int body = carry.LootTarget(world, table, slot, cold, scratch.Goals, _bodyCandidates, memory);
         if (body < 0) _bodies.Remove(slot);
         else _bodies[slot] = new Pick(table.IdOf(slot), table.IdOf(body), -1, table.Next[body].Position);
     }
