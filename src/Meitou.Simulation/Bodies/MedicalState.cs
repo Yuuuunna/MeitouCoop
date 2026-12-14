@@ -34,7 +34,11 @@ public sealed partial class MedicalState
     /// <summary>
     /// A medical state of <paramref name="parts"/>, all whole; the rest starts at its defaults.
     /// </summary>
-    public MedicalState(IEnumerable<HealthPart> parts) => this._parts = [.. parts];
+    public MedicalState(IEnumerable<HealthPart> parts)
+    {
+        _parts = [.. parts];
+        foreach (var p in _parts) p.Owner = this;
+    }
 
     /// <summary>
     /// The body parts in their template order.
@@ -53,7 +57,7 @@ public sealed partial class MedicalState
     /// <summary>
     /// Save key <c>blood</c>. Current blood; a character has capacity <see cref="BloodCapacity(RaceData, float, bool, float, float)"/>.
     /// </summary>
-    public float Blood { get; set; }
+    public float Blood { get; set { if (field != value) { field = value; MarkHealthChanged(); } } }
 
     /// <summary>
     /// Save key <c>bleeding</c>: the current bleed rate (blood per second of character time), recomputed each tick.
@@ -739,6 +743,104 @@ public sealed partial class MedicalState
     /// zeroes at <c>140652470</c>; <b>Verified</b>, disassembly): the knock-out ends on that update, as a 0 here does.
     /// </summary>
     public float KoTime(in MedicalContext ctx) => Capacity(ctx) == 0 ? 0 : ctx.Constants.KnockoutTimeBase + KoTerms(ctx);
+
+    #endregion
+
+    #region Health observers
+
+    /// <summary>
+    /// The world's health observers bound while this state belongs to a watched character; null without an active observer.
+    /// </summary>
+    HealthObservers? _healthObservers;
+
+    /// <summary>
+    /// The character table slot bound with <see cref="_healthObservers"/>.
+    /// </summary>
+    int _healthSlot;
+
+    /// <summary>
+    /// Non-zero once this slot has been queued into <see cref="_healthObservers"/> for the current tick; cleared when told.
+    /// </summary>
+    int _healthDirty;
+
+    /// <summary>
+    /// Counts writes to observed health values (any part's flesh, stun, bandage, rig, or <see cref="Blood"/>), so <see cref="HealthWatch"/>
+    /// skips unchanged states in O(1).
+    /// </summary>
+    internal int HealthVersion { get; private set; }
+
+    /// <summary>
+    /// Records that an observed health value changed, queuing this character's slot into the bound <see cref="HealthObservers"/> once per tick.
+    /// </summary>
+    internal void MarkHealthChanged()
+    {
+        HealthVersion++;
+        if (_healthObservers is not { Active: true } observers) return;
+        if (Volatile.Read(ref _healthDirty) != 0) return;
+
+        if (Interlocked.Exchange(ref _healthDirty, 1) == 0)
+            observers.EnqueueDirty(_healthSlot);
+    }
+
+    /// <summary>
+    /// Binds this state to <paramref name="observers"/> for character <paramref name="slot"/>, so direct health writes mark it dirty.
+    /// </summary>
+    internal void BindHealthObserver(HealthObservers observers, int slot)
+    {
+        _healthObservers = observers;
+        _healthSlot = slot;
+        Volatile.Write(ref _healthDirty, 0);
+    }
+
+    /// <summary>
+    /// Clears the binding to <see cref="HealthObservers"/> when the character leaves the world or its medical state is replaced.
+    /// </summary>
+    internal void UnbindHealthObserver()
+    {
+        _healthObservers = null;
+        _healthSlot = 0;
+        Volatile.Write(ref _healthDirty, 0);
+    }
+
+    /// <summary>
+    /// Transfers the health observer binding from <paramref name="previous"/> (or <paramref name="watch"/> if the character had no medical state
+    /// yet) onto this state and marks the slot dirty so the new body is taken in.
+    /// </summary>
+    internal void TakeHealthBinding(MedicalState? previous, HealthWatch? watch)
+    {
+        HealthObservers? observers = null;
+        int slot = 0;
+        if (previous is { _healthObservers: { } prevObs })
+        {
+            observers = prevObs;
+            slot = previous._healthSlot;
+            previous.UnbindHealthObserver();
+        }
+        else if (watch is { BoundObservers: { } watchObs })
+        {
+            observers = watchObs;
+            slot = watch.BoundSlot;
+        }
+
+        if (observers is null) return;
+
+        BindHealthObserver(observers, slot);
+        if (observers.Active) MarkHealthDirtyOnce(observers, slot);
+    }
+
+    /// <summary>
+    /// Clears the per-tick queued flag before <see cref="HealthObservers"/> reads this state in the serial sweep.
+    /// </summary>
+    internal void ClearHealthDirty() => Volatile.Write(ref _healthDirty, 0);
+
+    /// <summary>
+    /// Queues <paramref name="slot"/> into <paramref name="observers"/> if not already queued this tick.
+    /// </summary>
+    internal void MarkHealthDirtyOnce(HealthObservers observers, int slot)
+    {
+        if (Volatile.Read(ref _healthDirty) == 0 && Interlocked.Exchange(ref _healthDirty, 1) == 0)
+            observers.EnqueueDirty(slot);
+    }
 
     #endregion
 }

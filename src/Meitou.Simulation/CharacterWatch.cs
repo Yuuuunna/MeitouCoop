@@ -21,6 +21,7 @@ sealed class CharacterWatch(World world)
     internal void Added(CharacterId id, CharacterCold cold)
     {
         if (world.ExperienceFilters.Active) cold.Stats?.BindExperience(world, id);
+        if (world.HealthObservers.Active) Bodies.HealthObservers.Entered(world, id.Slot, cold);
         world.StateObservers.Loaded?.Added(id, world.ReadyForLifecycleNotices);
     }
 

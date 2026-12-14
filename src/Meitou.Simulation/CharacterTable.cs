@@ -512,9 +512,26 @@ public sealed class CharacterCold
         }
     }
     /// <summary>
-    /// The character's medical state (null: none).
+    /// The character's medical state behind <see cref="Medical"/>.
     /// </summary>
-    public MedicalState? Medical { get; set; }
+    MedicalState? _medical;
+
+    /// <summary>
+    /// The character's medical state (null: none). A replacement state takes over the previous state's (or <see cref="HealthWatch"/>'s) binding to
+    /// <see cref="Bodies.HealthObservers"/> so direct health writes stay tracked; clearing it (null) drops the binding.
+    /// </summary>
+    public MedicalState? Medical
+    {
+        get => _medical;
+        set
+        {
+            if (ReferenceEquals(_medical, value)) return;
+
+            if (value is null) _medical?.UnbindHealthObserver();
+            else value.TakeHealthBinding(_medical, HealthWatch);
+            _medical = value;
+        }
+    }
     /// <summary>
     /// The health values the code mods' health change observers last saw of the character (<see cref="Bodies.HealthObservers"/>); null until one
     /// is registered and the character's health is first looked at, and again once it leaves the world. Never saved or hashed.

@@ -50,22 +50,22 @@ public sealed class HealthPart(BodyPartTemplate template, int hitWeight, float b
     /// <summary>
     /// Save key <c>flesh&lt;k&gt;</c>: flesh HP, h. May go negative, down to -3 times the maximum.
     /// </summary>
-    public float Flesh { get; set { if (field != value) { field = value; Version++; } } }
+    public float Flesh { get; set { if (field != value) { field = value; Version++; Owner?.MarkHealthChanged(); } } }
 
     /// <summary>
     /// Save key <c>stun&lt;k&gt;</c>: s. Blunt damage lands here and recovers.
     /// </summary>
-    public float Stun { get; set { if (field != value) { field = value; Version++; } } }
+    public float Stun { get; set { if (field != value) { field = value; Version++; Owner?.MarkHealthChanged(); } } }
 
     /// <summary>
     /// Save key <c>bandage&lt;k&gt;</c>: b, damage that has been treated and waits to be healed.
     /// </summary>
-    public float Bandage { get; set { if (field != value) { field = value; Version++; } } }
+    public float Bandage { get; set { if (field != value) { field = value; Version++; Owner?.MarkHealthChanged(); } } }
 
     /// <summary>
     /// Save key <c>rig&lt;k&gt;</c>: the extra buffer used by the health fraction.
     /// </summary>
-    public float Rig { get; set { if (field != value) { field = value; Version++; } } }
+    public float Rig { get; set { if (field != value) { field = value; Version++; Owner?.MarkHealthChanged(); } } }
 
     /// <summary>
     /// Save key <c>wear&lt;k&gt;</c>: w, the permanent loss of maximum (robots and fitted limbs).
@@ -123,6 +123,11 @@ public sealed class HealthPart(BodyPartTemplate template, int hitWeight, float b
     /// one fitted without an item.
     /// </summary>
     public Items.ItemInstance? ReplacementItem { get; set; }
+
+    /// <summary>
+    /// The medical state that owns this part (<see cref="MedicalState"/>); notified when an observed health value changes.
+    /// </summary>
+    internal MedicalState? Owner { get; set; }
 
     /// <summary>
     /// Counts the changes to the values the health figures read (flesh, stun, bandage, rig, wear, the maximum's terms, the limb):

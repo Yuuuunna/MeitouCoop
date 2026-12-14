@@ -22,9 +22,33 @@ sealed class HealthWatch
     float[] _values = [];
 
     /// <summary>
+    /// <see cref="MedicalState.HealthVersion"/> at the last look; when unchanged on the same medical state, no value can differ.
+    /// </summary>
+    int _seenVersion;
+
+    /// <summary>
     /// The changes found and not yet told, in the order found.
     /// </summary>
     internal readonly List<(HealthChangeKind Kind, HealthValue Value, int Part, float Before, float After)> Pending = [];
+
+    /// <summary>
+    /// The world's health observers this character is bound to while in the table; null before entry or after leaving.
+    /// </summary>
+    internal HealthObservers? BoundObservers { get; private set; }
+
+    /// <summary>
+    /// The character table slot paired with <see cref="BoundObservers"/>.
+    /// </summary>
+    internal int BoundSlot { get; private set; }
+
+    /// <summary>
+    /// Records the owning world's observers and slot so a medical state attached later can bind immediately.
+    /// </summary>
+    internal void Bind(HealthObservers observers, int slot)
+    {
+        BoundObservers = observers;
+        BoundSlot = slot;
+    }
 
     /// <summary>
     /// Notes every value of <paramref name="medical"/> that changed since it was last seen as a change of <paramref name="kind"/>, and keeps the
@@ -39,6 +63,10 @@ sealed class HealthWatch
             return;
         }
 
+        int version = medical.HealthVersion;
+        if (_seenVersion == version) return;
+
+        _seenVersion = version;
         for (int p = 0; p < parts.Count; p++)
         {
             var part = parts[p];
@@ -58,6 +86,7 @@ sealed class HealthWatch
     {
         var parts = medical.Parts;
         _medical = medical;
+        _seenVersion = medical.HealthVersion;
         _values = new float[parts.Count * PerPart + 1];
         for (int p = 0; p < parts.Count; p++)
         {
@@ -94,9 +123,34 @@ sealed class HealthWatch
 sealed class HealthObservers : IHookHolder
 {
     /// <summary>
+    /// Per-thread dirty slot buffer for the last <see cref="HealthObservers"/> this thread marked dirty.
+    /// </summary>
+    [ThreadStatic] static (HealthObservers Owner, List<int> Slots)? s_threadDirty;
+
+    /// <summary>
     /// The registered observers.
     /// </summary>
     readonly SerialHooks<IHealthChangeObserver> _hooks = new(0x48454C54, "health change observer");
+
+    /// <summary>
+    /// Guards registration of new per-thread dirty buffers in <see cref="_threadBuffers"/>.
+    /// </summary>
+    readonly Lock _buffersLock = new();
+
+    /// <summary>
+    /// Every thread's dirty slot buffer registered with this instance; drained serially in <see cref="Tell"/>.
+    /// </summary>
+    readonly List<List<int>> _threadBuffers = [];
+
+    /// <summary>
+    /// Reusable scratch buffer for merging and sorting dirty slots in deterministic ascending order during <see cref="Tell"/>.
+    /// </summary>
+    readonly List<int> _mergedDirty = [];
+
+    /// <summary>
+    /// The character table whose existing slots have been bound to this instance; null until the first <see cref="Tell"/>.
+    /// </summary>
+    CharacterTable? _boundTable;
 
     /// <summary>
     /// Whether any observer is still told.
@@ -112,6 +166,24 @@ sealed class HealthObservers : IHookHolder
     /// Adds the disabled observers to the world's state hash.
     /// </summary>
     public void HashFaults(ref StateHasher hash) => _hooks.HashFaults(ref hash);
+
+    /// <summary>
+    /// Records <paramref name="slot"/> in this thread's dirty buffer for the next serial <see cref="Tell"/>. Thread-safe and lock-free after a
+    /// thread's first call for this instance.
+    /// </summary>
+    internal void EnqueueDirty(int slot)
+    {
+        var local = s_threadDirty;
+        if (local is not null && ReferenceEquals(local.Value.Owner, this))
+        {
+            local.Value.Slots.Add(slot);
+            return;
+        }
+
+        var list = new List<int> { slot };
+        lock (_buffersLock) _threadBuffers.Add(list);
+        s_threadDirty = (this, list);
+    }
 
     /// <summary>
     /// Before a step of a known kind changes the character in <paramref name="slot"/>: what changed it since it was last seen is noted as
@@ -130,20 +202,60 @@ sealed class HealthObservers : IHookHolder
     /// </summary>
     static void Look(World world, int slot, HealthChangeKind kind)
     {
-        if (!world.HealthObservers.Active || world.Characters.Cold(slot) is not { Medical: { } medical } cold) return;
+        var observers = world.HealthObservers;
+        if (!observers.Active || world.Characters.Cold(slot) is not { Medical: { } medical } cold) return;
 
-        (cold.HealthWatch ??= new HealthWatch()).Look(medical, kind);
+        var watch = cold.HealthWatch ??= new HealthWatch();
+        int pendingBefore = watch.Pending.Count;
+        watch.Look(medical, kind);
+        if (watch.Pending.Count != pendingBefore) medical.MarkHealthDirtyOnce(observers, slot);
     }
 
     /// <summary>
-    /// Notes what no step named and tells every character's changes, in slot order. Serial; the world runs it after the slow world.
+    /// Notes what no step named and tells every dirty character's changes, in deterministic slot order. Serial; the world runs it after the slow
+    /// world.
     /// </summary>
     internal void Tell(World world)
     {
         if (!Active) return;
 
         var table = world.Characters;
-        for (int slot = 0; slot < table.HighWater && Active; slot++) TellOne(world, slot);
+        if (!ReferenceEquals(_boundTable, table))
+        {
+            BindAndTellAll(world, table);
+            return;
+        }
+
+        DrainDirtySlots();
+        if (_mergedDirty.Count == 0) return;
+
+        _mergedDirty.Sort();
+        int prev = -1;
+        for (int i = 0; i < _mergedDirty.Count && Active; i++)
+        {
+            int slot = _mergedDirty[i];
+            if (slot == prev) continue;
+
+            prev = slot;
+            TellOne(world, slot);
+        }
+    }
+
+    /// <summary>
+    /// A character has entered <paramref name="slot"/> while observers are active: binds its watch and medical state so future writes mark it dirty
+    /// and queues it for initial baseline capture on the next <see cref="Tell"/>. Serial phases or between ticks.
+    /// </summary>
+    internal static void Entered(World world, int slot, CharacterCold cold)
+    {
+        var observers = world.HealthObservers;
+        if (!observers.Active) return;
+
+        var watch = cold.HealthWatch ??= new HealthWatch();
+        watch.Bind(observers, slot);
+        if (cold.Medical is not { } medical) return;
+
+        medical.BindHealthObserver(observers, slot);
+        medical.MarkHealthDirtyOnce(observers, slot);
     }
 
     /// <summary>
@@ -154,7 +266,50 @@ sealed class HealthObservers : IHookHolder
     {
         if (world.HealthObservers.Active) world.HealthObservers.TellOne(world, slot);
 
+        cold.Medical?.UnbindHealthObserver();
         cold.HealthWatch = null;
+    }
+
+    /// <summary>
+    /// One-time bootstrap when observers first run against <paramref name="table"/>: binds every existing character's watch and medical state and
+    /// runs the initial slot-ordered sweep.
+    /// </summary>
+    void BindAndTellAll(World world, CharacterTable table)
+    {
+        _boundTable = table;
+        ClearThreadBuffers();
+        for (int slot = 0; slot < table.HighWater; slot++)
+        {
+            if (table.Cold(slot) is not { } cold) continue;
+
+            (cold.HealthWatch ??= new HealthWatch()).Bind(this, slot);
+            cold.Medical?.BindHealthObserver(this, slot);
+            if (Active) TellOne(world, slot);
+        }
+    }
+
+    /// <summary>
+    /// Collects and clears every worker thread's dirty buffer into <see cref="_mergedDirty"/>. Serial phase.
+    /// </summary>
+    void DrainDirtySlots()
+    {
+        _mergedDirty.Clear();
+        for (int i = 0; i < _threadBuffers.Count; i++)
+        {
+            var buf = _threadBuffers[i];
+            if (buf.Count == 0) continue;
+
+            _mergedDirty.AddRange(buf);
+            buf.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Empties all per-thread dirty buffers without merging them. Serial phase.
+    /// </summary>
+    void ClearThreadBuffers()
+    {
+        for (int i = 0; i < _threadBuffers.Count; i++) _threadBuffers[i].Clear();
     }
 
     /// <summary>
@@ -165,6 +320,7 @@ sealed class HealthObservers : IHookHolder
         var table = world.Characters;
         if (table.Cold(slot) is not { Medical: { } medical } cold) return;
 
+        medical.ClearHealthDirty();
         var watch = cold.HealthWatch ??= new HealthWatch();
         watch.Look(medical, HealthChangeKind.Other);
         if (watch.Pending.Count == 0) return;
