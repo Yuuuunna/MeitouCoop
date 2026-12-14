@@ -1992,8 +1992,8 @@ dialogue use). Hashed (towns, and `Town` when set) only once there is one.
 **ConstructionSystem** (`StandardParts.Construction`, in `All`; `StandardSystemSet.Construction`) runs after Carry, before
 Combat; all of it is serial. `ConstructionSettings`: `BuildingSpeed` (the option, 1), `Footprint` (record -> radius,
 optional), `EdgeGap` (site, point -> gap to its footprint hull; the host's).
-- `Inputs`: `PlaceBuildings` re-checks only the data half (a BUILDING, unlocked, `TownBlock`); a failing plan is dropped
-  with `World.Post(Message)`. A total of 0 completes at once, so a free building is complete from the first snapshot.
+- `Inputs`: `PlaceBuildings` checks the record, research, town and ownership rules plus the host's [placement checks](multiplayer.md).
+  A failure drops that plan or its whole wall line with one notice. A total of 0 completes at once, so a free building is complete from the first snapshot.
   `BuildOrder` (player characters, awake, not carried or caged, with a working arm: row 2 needs state 38 `hasOneWorkingArm`, **Observed**, and the engineer job likewise; Build and Repair alike work a site that `NeedsWork`:
   unfinished, or complete with progress below its target, the original's damage) and `DismantleOrder` set the
   `CharacterTask`s `Build` / `Dismantle` and `CharacterCold.BuildSite`

@@ -63,7 +63,9 @@ public sealed record WallLineIntent(string Master, Vector3 Start, Vector3 End, b
 /// </summary>
 public sealed record PlannedWallLine(int FirstPlan, int PieceCount, WallLineIntent Intent);
 
-/// <summary>Build mode's Confirm: creates a site per plan, in order, for the player faction (docs/simulation.md "Buildings"). A plan failing the data rules is dropped with a message.</summary>
+/// <summary>
+/// Confirm places ordinary plans individually and each verified wall line as a unit, in queue order.
+/// </summary>
 public sealed record PlaceBuildings(IReadOnlyList<PlannedBuilding> Plans) : FactionCommand
 {
     /// <summary>

@@ -1374,7 +1374,7 @@ sealed class BuildMode(PlayerInterface player)
     /// Lays the line from its start to the cursor (docs/game/buildings-production.md "Walls"): the end snaps to another wall's start (a backwards
     /// line: to an end), every piece is checked on its own (one failure refuses the line, each is drawn by its own result).
     /// </summary>
-    void LayWall(BuildServices host, (BuildingBuildData Master, Vector3 Start, WallSnap? StartSnap, bool Reversed) line, Vector3 hit)
+    internal void LayWall(BuildServices host, (BuildingBuildData Master, Vector3 Start, WallSnap? StartSnap, bool Reversed) line, Vector3 hit)
     {
         var end = new Vector3(hit.X, hit.Y + _ghostLift, hit.Z);
         var endSnap = Runtime.Placement.WallLine.Find(WallLinks(end), end, line.Reversed ? 1 : 2);
@@ -1426,12 +1426,15 @@ sealed class BuildMode(PlayerInterface player)
             }
             var intent = new WallLineIntent(line.Master.Id, line.Start, _wallEnd, line.StartSnap is not null, _wallEndSnap is not null,
                 line.Reversed);
-            foreach (var (piece, _, hull, _) in WallPieces)
+            for (int i = 0; i < WallPieces.Count; i++)
             {
-                var boxes = Boxes(piece.Data, piece.Position, piece.Rotation);
-                var added = new QueuedGhost(piece.Data, piece.Position, piece.Rotation, 0, hull) { Boxes = boxes };
-                BuildQueue.Add(added);
-                RecordEdit(new QueueAddEdit(BuildQueue.Count - 1, added));
+                var (piece, _, hull, _) = WallPieces[i];
+                Enqueue(new QueuedGhost(piece.Data, piece.Position, piece.Rotation, 0, hull)
+                {
+                    Boxes = Boxes(piece.Data, piece.Position, piece.Rotation),
+                    WallLine = intent,
+                    WallPieceIndex = i,
+                });
             }
             WallLine = null;
             if (_wallEndSnap is null && line.Master.LinkType != 3)
@@ -1789,11 +1792,18 @@ sealed class BuildMode(PlayerInterface player)
         string? parent = g.On?.Parent ?? _ghostSnappedOn?.Parent;
         bool outside = g.On is null && _ghostSnappedOn is not null;
         var boxes = Boxes(g.Building, g.Position, g.Rotation);
-        var added = new QueuedGhost(g.Building, g.Position, g.Rotation, g.On?.Floor ?? 0, g.Hull, parent, outside) { Boxes = boxes };
-        BuildQueue.Add(added);
-        RecordEdit(new QueueAddEdit(BuildQueue.Count - 1, added));
+        Enqueue(new QueuedGhost(g.Building, g.Position, g.Rotation, g.On?.Floor ?? 0, g.Hull, parent, outside) { Boxes = boxes });
         player.InterfaceSounds.Sound("Building_Place", "Building_Place", g.On is null ? "Outdoors" : "Indoors");
         _ghostLift = 0;
+    }
+
+    /// <summary>
+    /// Undo and redo retain the same ghost, including its original wall line and piece index.
+    /// </summary>
+    void Enqueue(QueuedGhost ghost)
+    {
+        BuildQueue.Add(ghost);
+        RecordEdit(new QueueAddEdit(BuildQueue.Count - 1, ghost));
     }
 
     /// <summary>
@@ -1964,17 +1974,18 @@ sealed class BuildMode(PlayerInterface player)
     }
 
     /// <summary>
-    /// Describes each contiguous wall line once; undo can leave a prefix, and ordinary ghosts keep no line metadata.
+    /// Only an unchanged prefix matches the authority's regenerated line. Pieces beyond a manual edit are individual plans.
     /// </summary>
     List<PlannedWallLine> PlannedLines()
     {
         var lines = new List<PlannedWallLine>();
         for (int first = 0; first < BuildQueue.Count; first++)
         {
-            if (BuildQueue[first].WallLine is not { } intent) continue;
+            if (BuildQueue[first] is not { WallLine: { } intent, WallPieceIndex: 0 }) continue;
 
             int end = first + 1;
-            while (end < BuildQueue.Count && ReferenceEquals(BuildQueue[end].WallLine, intent)) end++;
+            while (end < BuildQueue.Count && ReferenceEquals(BuildQueue[end].WallLine, intent) && BuildQueue[end].WallPieceIndex == end - first)
+                end++;
             lines.Add(new PlannedWallLine(first, end - first, intent));
             first = end - 1;
         }

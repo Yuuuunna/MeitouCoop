@@ -484,6 +484,7 @@ internal sealed class BuildGizmo(PlayerInterface player)
             build.ReplaceQueuedTransform(SelectedQueuedIndex, DragPosition, DragRotation, _dragFloor, _dragHull);
             if (_dragOriginGhost is { } before && (DragPosition != _dragOriginPos || DragRotation != _dragOriginRot))
                 build.RecordQueueMove(SelectedQueuedIndex, before, build.BuildQueue[SelectedQueuedIndex]);
+            else RestoreOriginal(build);
             player.InterfaceSounds.Sound("Building_Place", "Building_Place", _dragFloor is null ? "Outdoors" : "Indoors");
         }
         else if (SelectedSiteId is { } siteId && FindSite(siteId) is { } site)
@@ -673,12 +674,12 @@ internal sealed class BuildGizmo(PlayerInterface player)
     }
 
     /// <summary>
-    /// Restores a queued ghost to its pre-drag transform when a drag is cancelled or invalid.
+    /// Restore the original ghost including its wall membership on a cancelled, invalid or unchanged drag.
     /// </summary>
     void RestoreOriginal(BuildMode build)
     {
-        if (SelectedQueuedIndex >= 0 && SelectedQueuedIndex < build.BuildQueue.Count)
-            build.ReplaceQueuedTransform(SelectedQueuedIndex, _dragOriginPos, _dragOriginRot, floor: null, hull: null);
+        if (_dragOriginGhost is { } original && SelectedQueuedIndex >= 0 && SelectedQueuedIndex < build.BuildQueue.Count)
+            build.BuildQueue[SelectedQueuedIndex] = original;
     }
 
     /// <summary>

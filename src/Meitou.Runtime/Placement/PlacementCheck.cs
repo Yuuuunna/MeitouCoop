@@ -20,6 +20,11 @@ public sealed record QueuedGhost(
     public WallLineIntent? WallLine { get; init; }
 
     /// <summary>
+    /// Original position within the drag. Removing an interior piece must not turn the remaining tail into a claimed prefix.
+    /// </summary>
+    internal int WallPieceIndex { get; init; }
+
+    /// <summary>
     /// Its footprint boxes where it stands (<see cref="PlacementCheck.FootprintBoxes(IReadOnlyList{PlacedMesh}, Func{string, ValueTuple{Vector3,
     /// Vector3}?}, Vector3, Quaternion)"/>), what another ghost is tested against. Null when only the <see cref="Hull"/> is known.
     /// </summary>

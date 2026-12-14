@@ -48,6 +48,11 @@ public interface IConstructionPlacement
 public interface IConstructionPlacementBatch
 {
     /// <summary>
+    /// Number of consecutive plans to validate together before creating any of their sites, starting at the next unprocessed plan.
+    /// </summary>
+    int GroupSize(int first) => 1;
+
+    /// <summary>
     /// Checks the plan at its original index.
     /// </summary>
     PlacementFailure Check(int index);

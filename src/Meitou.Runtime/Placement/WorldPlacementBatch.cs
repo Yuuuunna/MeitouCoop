@@ -44,19 +44,20 @@ sealed class WorldPlacementBatch : IConstructionPlacementBatch
     /// </summary>
     readonly Dictionary<int, ResolvedLine?> _resolved = [];
     /// <summary>
-    /// Only sites successfully created by this command, mapped to their original plan index.
+    /// Sites from previously committed groups in this command.
     /// </summary>
-    readonly Dictionary<string, int> _accepted = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// Accepted plan identities for constant-time continuation validation, independent of the number of sites already placed.
-    /// </summary>
-    readonly HashSet<int> _acceptedPlans = [];
+    readonly HashSet<string> _accepted = new(StringComparer.Ordinal);
 
     /// <summary>
     /// A verified line and the shared pass computed from its actual snapped joints.
     /// </summary>
-    sealed record ResolvedLine(IReadOnlyList<WallPiece> Pieces, WallJointPass Pass);
+    sealed record ResolvedLine(IReadOnlyList<WallPiece> Pieces, WallJointPass Pass)
+    {
+        /// <summary>
+        /// A rejected line or an undone suffix cannot supply the continuation of the full layout.
+        /// </summary>
+        public int Accepted;
+    }
 
     /// <summary>
     /// Starts an isolated geometry context; malformed descriptions do not fall back to broader collision exemptions.
@@ -73,6 +74,11 @@ sealed class WorldPlacementBatch : IConstructionPlacementBatch
     }
 
     /// <summary>
+    /// Only an indexed line can group plans. Malformed ranges never control the simulation's iteration.
+    /// </summary>
+    public int GroupSize(int first) => _valid && IsLine(first) ? _command.WallLines[_lineOf[first]].PieceCount : 1;
+
+    /// <summary>
     /// Checks a plan with the same live geometry and actor rules as an ordinary single-building command.
     /// </summary>
     public PlacementFailure Check(int index) => !_valid ? PlacementFailure.InvalidPlan
@@ -83,8 +89,8 @@ sealed class WorldPlacementBatch : IConstructionPlacementBatch
     /// </summary>
     public void Accepted(int index, BuildSite site)
     {
-        _accepted.Add(site.Id, index);
-        _acceptedPlans.Add(index);
+        _accepted.Add(site.Id);
+        if (IsLine(index)) _resolved[_lineOf[index]]!.Accepted++;
     }
 
     /// <summary>
@@ -115,17 +121,19 @@ sealed class WorldPlacementBatch : IConstructionPlacementBatch
             };
         }
 
+        if (_accepted.Count == 0) return query;
+
         var queued = new List<QueuedGhost>();
         foreach (var site in query.Sites)
         {
-            if (!_accepted.TryGetValue(site.Id, out int previous) || lineIndex >= 0 && _lineOf[previous] == lineIndex) continue;
+            if (!_accepted.Contains(site.Id)) continue;
             if (_placement.Data(site.Record) is not { } data) continue;
 
             var yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, PlacementCheck.YawOf(site.Rotation));
             var hull = query.Services.Footprint(site.Record)?.Place(site.Position, yaw);
             queued.Add(new QueuedGhost(data, site.Position, site.Rotation, site.Floor, hull, site.Parent, site.Outside));
         }
-        return query with { Sites = query.Sites.Where(site => !_accepted.ContainsKey(site.Id)).ToArray(), Queued = queued };
+        return query with { Sites = query.Sites.Where(site => !_accepted.Contains(site.Id)).ToArray(), Queued = queued };
     }
 
     /// <summary>
@@ -208,16 +216,14 @@ sealed class WorldPlacementBatch : IConstructionPlacementBatch
 
         for (int previous = 0; previous < index; previous++)
         {
-            var prior = _command.WallLines[previous];
-            var old = prior.Intent;
-            if (old.Master != intent.Master || old.Reversed != intent.Reversed || old.EndSnapped
-                || !_resolved.TryGetValue(previous, out var resolved) || resolved is null || prior.PieceCount != resolved.Pieces.Count) continue;
+            var old = _command.WallLines[previous].Intent;
+            if (old.Master != intent.Master || old.Reversed != intent.Reversed || old.EndSnapped) continue;
+            if (_resolved.GetValueOrDefault(previous) is not { } resolved || resolved.Accepted != resolved.Pieces.Count) continue;
 
             var last = resolved.Pieces[^1];
             var (start, end) = WallLine.Ends(last.Data, last.Position, last.Rotation);
             var point = old.Reversed ? start : end;
             if (!WorldWallSnaps.Near(point, intent.Start)) continue;
-            if (Enumerable.Range(prior.FirstPlan, prior.PieceCount).Any(plan => !_acceptedPlans.Contains(plan))) continue;
 
             var flat = old.End - old.Start;
             flat.Y = 0;

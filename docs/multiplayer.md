@@ -128,9 +128,12 @@ missing declared collision cannot count as empty space. Parent references are ca
 direction. Runtime shares the preview's pure `WallLine`/`WallJointPass` geometry, but reconstructs each line from live nodes, research and
 finite terrain samples before comparing its records and ordered transforms. Submitted snap flags cannot establish a joint by themselves.
 Only sites successfully accepted earlier in this command become queued ghosts; pre-existing connectors keep the placed-building rules.
-Validated line pieces use their own indexed joint passes. An undone suffix may leave a valid prefix, but a partial or failed line cannot
-provide the chained continuation of a complete line. Single-piece commands remain supported without line metadata. Candidate snap lookup
-uses linear endpoint scans rather than an all-walls pairwise join graph.
+Candidate snap lookup uses linear endpoint scans rather than an all-walls pairwise join graph.
+
+**Verified** by `WallPlacementAuthorityTests`. Each drag shares one intent through Confirm. All pieces in its submitted range must pass
+before the first site is created. A rejection leaves independent lines and ordinary buildings eligible for placement. After a queue edit,
+only the unchanged prefix retains the line's joint passes. Later pieces become individual plans. Only a fully accepted layout supplies
+the original direction for a chained continuation.
 
 **Observed** (`PlacementCheck.SlopeBlock`): exterior placement retains the positive `max slope` limit when no `affects footprint` node
 has readable bounds, even without `match slope`; missing bounds cannot establish the ghost's vertical tolerances.

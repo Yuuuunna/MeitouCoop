@@ -350,14 +350,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
             {
                 if (place.Plans.Count > 2048 || place.Issuer is not null && Settings.Placement is null) break;
                 if (place.Anchor is not null || world.CommandFaction(place, FactionPermission.ManageAssets) is not { Index: >= 0 } faction) break;
-                var placed = new List<BuildSite>(place.Plans.Count);
-                var batch = Settings.Placement?.BeginBatch(world, place.Issuer, faction.Index, place);
-                for (int i = 0; i < place.Plans.Count; i++)
-                    if (Place(world, place.Plans[i], faction.Index, place.Issuer, batch, i)is { } site)
-                    {
-                        placed.Add(site);
-                        batch?.Accepted(i, site);
-                    }
+                var placed = PlaceBatch(world, place, faction.Index);
                 TownForWalls(world, placed, faction.Index);
                 AssignFinalTowns(world, placed);
                 AttachWalls(world.Buildings, Data, placed);
@@ -2601,8 +2594,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     {
         var sites = new BuildSite?[plans.Count];
         if (world.Characters.Phase == TablePhase.Parallel || faction < 0 || !world.IsPlayerFaction(faction)) return sites;
-        string factionRecord = _population is not null && (uint)faction < (uint)_population.Factions.Count
-            ? _population.Factions[faction].Id : faction == world.Player.Faction ? _playerFactionId : "";
+        string factionRecord = PlacementFaction(world, faction);
         var placed = new List<BuildSite>(plans.Count);
         for (int i = 0; i < plans.Count; i++)
         {
@@ -2622,40 +2614,69 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         return sites;
     }
 
-    BuildSite? Place(World world, PlannedBuilding plan, int faction, PlayerId? actor, IConstructionPlacementBatch? batch, int index)
+    /// <summary>
+    /// The faction record used for the town exclusion check, including worlds without population data.
+    /// </summary>
+    string PlacementFaction(World world, int faction) =>
+        _population is not null && (uint)faction < (uint)_population.Factions.Count
+            ? _population.Factions[faction].Id : faction == world.Player.Faction ? _playerFactionId : "";
+
+    /// <summary>
+    /// Check a whole drag against the same world before creating its first site. Ordinary plans still commit individually in queue order.
+    /// </summary>
+    List<BuildSite> PlaceBatch(World world, PlaceBuildings command, int faction)
     {
-        void Notice(string text) => world.Post(actor ?? PlayerId.Local, text);
-        if (!float.IsFinite(plan.Position.X) || !float.IsFinite(plan.Position.Y) || !float.IsFinite(plan.Position.Z) || !float.IsFinite(plan.Rotation.LengthSquared()) || plan.Rotation.LengthSquared() < 1e-6f || plan.Floor < 0)
-            return null;
-        var data = Data(plan.Record);
-        if (data is null || !Unlocked(world, plan.Record, faction))
+        var placed = new List<BuildSite>(command.Plans.Count);
+        var batch = Settings.Placement?.BeginBatch(world, command.Issuer, faction, command);
+        int end;
+        for (int first = 0; first < command.Plans.Count; first = end)
         {
-            Notice(PlacementRules.Message(PlacementFailure.NotAvailable));
-            return null;
-        }
+            end = first + (batch?.GroupSize(first) ?? 1);
+            if (!CanPlaceGroup(first, end)) continue;
 
-        if ((batch?.Check(index) ?? Settings.Placement?.Check(world, actor, faction, plan)) is { } invalid && invalid != PlacementFailure.None)
+            for (int i = first; i < end; i++)
+            {
+                var plan = command.Plans[i];
+                var site = NewSite(world, plan, Data(plan.Record)!, faction, complete: false);
+                placed.Add(site);
+                batch?.Accepted(i, site);
+            }
+        }
+        return placed;
+
+        bool CanPlaceGroup(int first, int end)
         {
-            Notice(PlacementRules.Message(invalid));
-            return null;
-        }
+            for (int i = first; i < end; i++)
+            {
+                var failure = CheckPlan(world, command.Plans[i], faction, command.Issuer, batch, i);
+                if (failure == PlacementFailure.None) continue;
 
-        string factionRecord = _population is not null && (uint)faction < (uint)_population.Factions.Count ? _population.Factions[faction].Id : faction == world.Player.Faction ? _playerFactionId : "";
-        var fail = plan.Parent is not null && Settings.Placement is not null || world.CarrierSpaces.OpenAt(plan.Position) is not null ? PlacementFailure.None : PlacementRules.TownBlock(data, new Vector2(plan.Position.X, plan.Position.Z), TownsWithOutposts(world, faction), factionRecord, plan.Parent is not null);
-        if (fail != PlacementFailure.None)
-        {
-            Notice(PlacementRules.Message(fail));
-            return null;
+                world.Post(command.Issuer ?? PlayerId.Local, PlacementRules.Message(failure));
+                return false;
+            }
+            return true;
         }
+    }
 
-        var reg = world.Buildings;
-        if (plan.Parent is { } parent && reg.Find(parent)is { } home && home.Owner != faction)
-        {
-            Notice(PlacementRules.Message(PlacementFailure.NotOwnedBuilding));
-            return null;
-        }
+    /// <summary>
+    /// All rejection checks run before NewSite assigns a town, reserves an id or publishes a building.
+    /// </summary>
+    PlacementFailure CheckPlan(World world, PlannedBuilding plan, int faction, PlayerId? actor, IConstructionPlacementBatch? batch, int index)
+    {
+        var at = plan.Position;
+        float norm = plan.Rotation.LengthSquared();
+        if (!float.IsFinite(at.X) || !float.IsFinite(at.Y) || !float.IsFinite(at.Z)) return PlacementFailure.InvalidPlan;
+        if (!float.IsFinite(norm) || norm < 1e-6f || plan.Floor < 0) return PlacementFailure.InvalidPlan;
+        if (Data(plan.Record) is not { } data || !Unlocked(world, plan.Record, faction)) return PlacementFailure.NotAvailable;
 
-        return NewSite(world, plan, data, faction, complete: false);
+        var failure = batch?.Check(index) ?? Settings.Placement?.Check(world, actor, faction, plan) ?? PlacementFailure.None;
+        if (failure != PlacementFailure.None) return failure;
+        if (plan.Parent is { } parent && world.Buildings.Find(parent) is { } home && home.Owner != faction)
+            return PlacementFailure.NotOwnedBuilding;
+        if (plan.Parent is not null && Settings.Placement is not null || world.CarrierSpaces.OpenAt(at) is not null) return PlacementFailure.None;
+
+        return PlacementRules.TownBlock(data, new Vector2(at.X, at.Z), TownsWithOutposts(world, faction),
+            PlacementFaction(world, faction), plan.Parent is not null);
     }
 
     BuildSite NewSite(World world, PlannedBuilding plan, BuildingBuildData data, int faction, bool complete)
