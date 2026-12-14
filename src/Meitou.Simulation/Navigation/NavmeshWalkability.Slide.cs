@@ -19,9 +19,13 @@ public sealed partial class NavmeshWalkability
     /// </summary>
     [ThreadStatic] static List<Wall>? s_wallScratch;
     /// <summary>
-    /// This thread's set of the polygons already visited while gathering walls.
+    /// This thread's generation stamp per polygon visited while gathering walls.
     /// </summary>
-    [ThreadStatic] static HashSet<int>? s_seenScratch;
+    [ThreadStatic] static int[]? s_seenStamp;
+    /// <summary>
+    /// Current generation for <see cref="s_seenStamp"/>; bumped once per zone scan instead of clearing the array.
+    /// </summary>
+    [ThreadStatic] static int s_seenGen;
 
     /// <summary>
     /// One edge of the walkable surface that leads nowhere, on the XZ plane, with its unit normal into the walkable side.
@@ -145,44 +149,89 @@ public sealed partial class NavmeshWalkability
     }
 
     /// <summary>
+    /// Returns this thread's polygon stamp array sized for <paramref name="polygonCount"/> polygons and a fresh non-zero generation
+    /// <paramref name="gen"/>, clearing the array only when the generation counter wraps.
+    /// </summary>
+    static int[] NextSeenStamp(int polygonCount, out int gen)
+    {
+        var stamp = s_seenStamp;
+        bool grew = stamp is null || stamp.Length < polygonCount;
+        if (grew)
+        {
+            int size = Math.Max(polygonCount, stamp is null ? 1024 : stamp.Length * 2);
+            s_seenStamp = stamp = new int[size];
+        }
+
+        if (s_seenGen == int.MaxValue)
+        {
+            s_seenGen = 1;
+            if (!grew) Array.Clear(stamp!);
+        }
+        else
+        {
+            s_seenGen++;
+        }
+
+        gen = s_seenGen;
+        return stamp!;
+    }
+
+    /// <summary>
     /// The walls within <paramref name="reach"/> of <paramref name="from"/> (XZ) at about its height, over the loaded zones round it.
     /// </summary>
     void GatherWalls(NavWorld w, Vector3 from, float reach, List<Wall> walls)
     {
-        var seen = s_seenScratch ??= [];
         var doors = Doors;
         var lo = WorldLayout.ZoneOf(from.X - reach, from.Z - reach);
         var hi = WorldLayout.ZoneOf(from.X + reach, from.Z + reach);
-        for (int zz = Math.Min(lo.Y, hi.Y); zz <= Math.Max(lo.Y, hi.Y); zz++)
+        int zMin = Math.Min(lo.Y, hi.Y), zMax = Math.Max(lo.Y, hi.Y);
+        int xMin = Math.Min(lo.X, hi.X), xMax = Math.Max(lo.X, hi.X);
+        for (int zz = zMin; zz <= zMax; zz++)
         {
-            for (int zx = Math.Min(lo.X, hi.X); zx <= Math.Max(lo.X, hi.X); zx++)
+            for (int zx = xMin; zx <= xMax; zx++)
             {
-                if (!w.TryGetSlot(new ZoneCoordinate(zx, zz), out int slot)) continue;
-
-                var m = w.Mesh(slot);
-                var ix = m.Index;
-                seen.Clear();
-                int x0 = ix.Col(from.X - reach - m.BoundsMin.X);
-                int x1 = ix.Col(from.X + reach - m.BoundsMin.X);
-                int z0 = ix.Row(from.Z - reach - m.BoundsMin.Y);
-                int z1 = ix.Row(from.Z + reach - m.BoundsMin.Y);
-                for (int cz = z0; cz <= z1; cz++)
-                {
-                    for (int cx = x0; cx <= x1; cx++)
-                    {
-                        foreach (int p in ix.Cells[cz * ix.Columns + cx])
-                        {
-                            if (!m.Kept[p] || !seen.Add(p) || ClosedDoor(m, p, doors)) continue;
-
-                            if (from.X < ix.Min[p].X - reach || from.X > ix.Max[p].X + reach || from.Z < ix.Min[p].Y - reach
-                                || from.Z > ix.Max[p].Y + reach)
-                                continue;
-
-                            AddWalls(w, slot, p, from, reach, doors, walls);
-                        }
-                    }
-                }
+                if (w.TryGetSlot(new ZoneCoordinate(zx, zz), out int slot))
+                    GatherZoneWalls(w, slot, from, reach, doors, walls);
             }
+        }
+    }
+
+    /// <summary>
+    /// Adds the walls within <paramref name="reach"/> of <paramref name="from"/> from one loaded zone <paramref name="slot"/>.
+    /// </summary>
+    static void GatherZoneWalls(NavWorld w, int slot, Vector3 from, float reach, NavDoors doors, List<Wall> walls)
+    {
+        var m = w.Mesh(slot);
+        var ix = m.Index;
+        var seen = NextSeenStamp(m.PolygonCount, out int gen);
+        int x0 = ix.Col(from.X - reach - m.BoundsMin.X);
+        int x1 = ix.Col(from.X + reach - m.BoundsMin.X);
+        int z0 = ix.Row(from.Z - reach - m.BoundsMin.Y);
+        int z1 = ix.Row(from.Z + reach - m.BoundsMin.Y);
+        for (int cz = z0; cz <= z1; cz++)
+        {
+            int row = cz * ix.Columns;
+            for (int cx = x0; cx <= x1; cx++)
+                GatherCellWalls(w, slot, m, ix, ix.Cells[row + cx], seen, gen, from, reach, doors, walls);
+        }
+    }
+
+    /// <summary>
+    /// Adds the walls within <paramref name="reach"/> of <paramref name="from"/> from the polygons in one spatial-index <paramref name="cell"/>.
+    /// </summary>
+    static void GatherCellWalls(NavWorld w, int slot, ZoneNavMesh m, ZoneNavMesh.PointIndex ix, int[] cell, int[] seen, int gen,
+        Vector3 from, float reach, NavDoors doors, List<Wall> walls)
+    {
+        foreach (int p in cell)
+        {
+            if (!m.Kept[p] || seen[p] == gen) continue;
+            seen[p] = gen;
+            if (ClosedDoor(m, p, doors)) continue;
+
+            if (from.X < ix.Min[p].X - reach || from.X > ix.Max[p].X + reach) continue;
+            if (from.Z < ix.Min[p].Y - reach || from.Z > ix.Max[p].Y + reach) continue;
+
+            AddWalls(w, slot, p, from, reach, doors, walls);
         }
     }
 
