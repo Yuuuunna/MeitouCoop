@@ -605,7 +605,8 @@ sealed class CharacterEditorPanel(PlayerInterface player)
             if (name != s.StartNames.GetValueOrDefault(id)) player.Say(EditOf(s, id, null, name, tick));
         if (s.Kind == EditKind.Creation) player.Say(new FinishCreation { Tick = tick });
         CloseEditor();
-        if (player.Session.CanChangeSpeed) player.Session.SetSpeed(1);   // CONFIRM unpauses and sets the speed to Normal for every kind of editor (FUN_1405e9f40)
+        // CONFIRM restores normal speed locally (FUN_1405e9f40), but must not change a multiplayer vote.
+        if (!player.Session.IsRemote && player.Session.CanChangeSpeed) player.Session.SetSpeed(1);
     }
 
     /// <summary>

@@ -1,6 +1,6 @@
 # Network vNext contract and acceptance
 
-**Observed (working implementation; acceptance pending):** protocol 22 is connected to the game session,
+**Observed (working implementation; acceptance pending):** protocol 23 is connected to the game session,
 authority state and renderer. This is not an accepted release; protocol 20 measurements are the historical
 comparison baseline, not a runtime fallback.
 Existing [authority](multiplayer.md), [persistence](server.md) and content compatibility contracts remain.
@@ -88,7 +88,7 @@ need the corrected validation; the [current build identity](networking.md) rejec
 a player's 13000 bounty produced the permanent sentinel that the previous finite-only encoder rejected, closing the peer on publication
 and again on reconnect. The rule is [bounty lifetime](game/economy.md); this is not a QUIC transport failure.
 
-Application protocol 22 uses native QUIC (ALPN `meitou/21`) or two TCP/TLS connections on the same port number.
+Application protocol 23 uses native QUIC (ALPN `meitou/21`) or two TCP/TLS connections on the same port number.
 **Verified** by `TcpOnlyPortPairsStreamsAndExecutesCommands` on loopback for TCP selection and automatic fallback.
 Select Auto, QUIC or TCP (TLS) on the launcher Coop page. Direct clients read `MEITOU_TRANSPORT=auto|quic|tcp`.
 Auto attempts QUIC for up to five seconds, then tries TCP on connection timeout, idle, unreachable or refusal
@@ -456,6 +456,11 @@ credential exchange use bootstrap `0/0`; authenticated admission establishes non
 Transport ACKs have a separate bounded coalescer (4,098 keys, cumulative bulk offsets), rather than
 occupying the 64-operation business queue or its request-rate allowance. Private bulk credit handling
 still rechecks authority before submitting additional bytes.
+
+**Observed** (`SessionProtocol`, `SecureServerPeer`): hosts opt in via admission field `SpeedVoting`. A reliable
+`SpeedVote` (18) carries one preset byte (0, 1, 2 or 5) on change, not a multiplier or an actor ID. The current
+Active connection owns the vote across view refreshes. The existing replicated clock carries the effective
+scale even without a new simulation tick. See [server](server.md) for the priority rules.
 
 **Observed** (schema): world field 1055, `ContainerOpener`, belongs to the independent Interaction component. Its recipient projection and
 display-time withdrawal rules are described in [networking](networking.md).

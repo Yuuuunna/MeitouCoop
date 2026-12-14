@@ -65,13 +65,18 @@ Set `BindAddress` and `AdvertisedHost` for LAN/remote access before issuing prof
 The process rejects a second world owner using the same data directory. Enter `help` for console commands, `save`/`stop` or use Ctrl+C;
 `--run-for-seconds N` provides a bounded graceful manual run after loading.
 
-**Observed** (source: `ServerConsole`, `ServerGameSpeed`): standard input accepts operator commands.
-`speed` queries the selected and effective game speed; `speed 0|1|2|5` selects pause, normal, faster or fastest,
-matching the original [time buttons](game/game-loop.md#speed-and-pause). The two fast presets use `Gameplay.FastSpeed` (1.5–4)
-and `Gameplay.FastestSpeed` (5–20), defaulting to 2 and 5. `倍速` and `游戏倍速` are aliases.
-Changes run on the serialized world owner and apply globally to connected players. `PauseWhenEmpty` temporarily overrides the
-selection to zero without an Active player; returning players resume the selected speed, while explicit `speed 0` stays paused.
-The selection starts at 1 on process startup and is not persisted in configuration or checkpoints. Invalid speeds leave it unchanged.
+**Observed** (`ServerGameSpeed`, `RemotePlayerSession`): upgrade both client and server to protocol 23.
+Active players vote with the HUD time buttons or the usual bindings (Space, F2–F4 by default). Each new
+connection starts at normal; joining before activation and disconnected players do not count. Any normal
+vote wins, then any fast vote. Pause and fastest each require unanimity; mixing only those two means normal.
+A pushed button shows server speed; a different personal choice stays highlighted. Space toggles the personal
+pause choice and restores that player's previous running preset. Opening a menu does not vote.
+
+`speed` reports the mode and effective speed; `speed 0|1|2|5` overrides votes until `speed auto` restores them.
+Votes may still change during an override. `倍速` and `游戏倍速` are aliases. As with the [time buttons](game/game-loop.md#speed-and-pause),
+2 and 5 select `Gameplay.FastSpeed` (1.5–4) and `Gameplay.FastestSpeed` (5–20), defaulting to 2 and 5.
+`PauseWhenEmpty` overrides both modes with no Active players; otherwise automatic mode runs empty at normal.
+Startup selects auto; neither votes nor overrides persist. Invalid speeds leave the mode unchanged.
 
 Startup restores the checkpoint named by `current.json`. Corruption fails startup.
 With the server stopped, `--list-checkpoints` prints the configured world's published checkpoint history as JSON without loading Kenshi.
@@ -227,7 +232,7 @@ malformed frames and queue failures still reach failure diagnostics; session cle
 Admission messages have a monotonic connection-local sequence, private roles/qualifications and command
 high-water. Busy durable transactions expose no speculative roles/qualifications. Entry names an owned
 persistent role; the host loader runs outside the loop, then ownership/liveness are checked again before
-Synchronizing. ACKs use the protocol 22 view/epoch grant fence in [networking-next](networking-next.md#replication-model); stale admission state requires a fresh view. Clients ignore older admission sequences and require both Active and a usable replica to enable controls. Role loss withdraws the replica. Reconnect invalidates old commands/connections.
+Synchronizing. ACKs use the protocol 23 view/epoch grant fence in [networking-next](networking-next.md#replication-model); stale admission state requires a fresh view. Clients ignore older admission sequences and require both Active and a usable replica to enable controls. Role loss withdraws the replica. Reconnect invalidates old commands/connections.
 
 `HeadlessEntryPreparation` retains the selected role's 3x3 neighbourhood and the distinct landing zones
 of all living stored squad members and linked carry groups. Carried roles use the carrier position.

@@ -389,7 +389,7 @@ sealed class BuildMode(PlayerInterface player)
             FollowChoiceInLists(category: true);
             player.ContextMenuWindow.CloseContextMenu();
             // a player pause: the speed buttons and the pause key resume it
-            if (player.Session.CanChangeSpeed && player.Session.TimeScale != 0)
+            if (!player.Session.IsRemote && player.Session.CanChangeSpeed && player.Session.TimeScale != 0)
             {
                 player.Session.TogglePause();
                 _buildPausedGame = true;

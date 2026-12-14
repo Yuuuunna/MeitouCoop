@@ -142,7 +142,18 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
 
     public bool IsRemote => true;
     public bool CanSaveWorld => false;
-    public bool CanChangeSpeed => false;
+    public bool CanChangeSpeed => CanControl && _connection.State.Admission.SpeedVoting;
+
+    /// <summary>
+    /// The personal HUD button, distinct from the authoritative clock and reset on each new connection.
+    /// </summary>
+    internal int SpeedChoice { get; private set; } = 1;
+
+    /// <summary>
+    /// Resume the last running choice, not another player's effective speed.
+    /// </summary>
+    int _resumeChoice = 1;
+
     /// <summary>
     /// Match the server's speed buttons without granting local control over time.
     /// </summary>
@@ -169,8 +180,57 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
     /// </summary>
     public event Action<RemoteCommandCompletion>? CommandCompleted;
     public event Action<ActionState>? Ticked;
-    public void SetSpeed(double speed) => throw new InvalidOperationException("World speed is controlled by the server.");
-    public void TogglePause() => throw new InvalidOperationException("World pause is controlled by the server.");
+    /// <summary>
+    /// Translate the current rule values back to stable button indices; the server assigns the actual multipliers.
+    /// </summary>
+    public void SetSpeed(double speed)
+    {
+        if (!CanChangeSpeed) return;
+        if (speed == 0) SelectSpeed(0);
+        else if (speed == 1) SelectSpeed(1);
+        else if (speed == TimeScales[1]) SelectSpeed(2);
+        else if (speed == TimeScales[2]) SelectSpeed(3);
+    }
+
+    /// <summary>
+    /// The pause key toggles even when other players or the operator are holding the visible clock at a different speed.
+    /// </summary>
+    public void TogglePause() => SelectSpeed(SpeedChoice == 0 ? _resumeChoice : 0);
+
+    /// <summary>
+    /// Only explicit changes queue a reliable frame. Neither a menu nor a replicated speed change casts a vote.
+    /// </summary>
+    void SelectSpeed(int button)
+    {
+        if (button == SpeedChoice || !CanChangeSpeed) return;
+        var preset = button switch
+        {
+            0 => SpeedPreset.Pause,
+            1 => SpeedPreset.Normal,
+            2 => SpeedPreset.Fast,
+            3 => SpeedPreset.Fastest,
+            _ => throw new ArgumentOutOfRangeException(nameof(button)),
+        };
+        if (!_connection.TryVoteSpeed(preset)) return;
+
+        SpeedChoice = button;
+        if (button != 0) _resumeChoice = button;
+    }
+
+    /// <summary>
+    /// The remote input clock keeps ticking during a global pause.
+    /// </summary>
+    void ReadSpeedKeys(ActionState actions)
+    {
+        if (!CanChangeSpeed) return;
+        if (actions.Pressed(InputAction.Pause)) TogglePause();
+        if (actions.Pressed(InputAction.Speed1)) SelectSpeed(1);
+        if (actions.Pressed(InputAction.Speed2)) SelectSpeed(2);
+        if (actions.Pressed(InputAction.Speed3)) SelectSpeed(3);
+        if (actions.Pressed(InputAction.TimeFaster)) SelectSpeed(Math.Min(_resumeChoice + 1, 3));
+        if (actions.Pressed(InputAction.TimeSlower)) SelectSpeed(Math.Max(_resumeChoice - 1, 1));
+    }
+
     public void SetModalPause(bool paused)
     {
     } // a client menu never pauses other players
@@ -383,6 +443,7 @@ public sealed partial class RemotePlayerSession : IClientSession, IAsyncDisposab
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var actions = Bindings.Resolve(Input.Consume());
+        ReadSpeedKeys(actions);
         Camera.Update((float)Ticks.TickSeconds, actions);
         Ticked?.Invoke(actions);
         return actions;

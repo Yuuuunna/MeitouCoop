@@ -842,6 +842,7 @@ sealed partial class PlayerInterface
             string button = $"TimeSpeedButton{i + 1}";
             b.Actions[button] = $"meitou:speed.{i}";
             if (!Session.CanChangeSpeed) b.Disabled.Add(button);
+            else if (PendingSpeedButton == i) b.States[button] = "highlighted";
         }
         b.Actions["ShortcutInventoryButton"] = "meitou:inventory";
         b.Actions["ShortcutStatsButton"] = "meitou:stats";
@@ -1068,7 +1069,7 @@ sealed partial class PlayerInterface
     /// What a base was arranged from: when it changes, the base is arranged again.
     /// </summary>
     readonly record struct UiBaseKey(WorldSnapshot Snapshot, Vector2 Mouse, int Width, int Height, UiMode Mode, GameLanguage Language,
-        int Input, int Town, int? Tutorial, double Speed, bool Paused, bool Hud, bool Ctrl, bool Alt, bool ShotWithoutMenus);
+        int Input, int Town, int? Tutorial, double Speed, bool Paused, int SpeedChoice, bool Hud, bool Ctrl, bool Alt, bool ShotWithoutMenus);
 
     /// <summary>
     /// Whether the pointer lay over a <see cref="UiOverlayLayer.Popup"/> mod overlay control in the last <see cref="ArrangeUi"/> frame.
@@ -1305,7 +1306,7 @@ sealed partial class PlayerInterface
     /// This frame's base key.
     /// </summary>
     UiBaseKey BaseKey(bool hud) => new(Session.CurrentSnapshot, Mouse, Width, Height, UiMode, Loc.Language, UiInput, TownPanel.ShownTown,
-        TutorialWindow.TutorialShown, Session.TimeScale, Session.IsPaused, hud, CtrlHeld, AltHeld, FeedbackPanel.ShotWithoutMenus);
+        TutorialWindow.TutorialShown, Session.TimeScale, Session.IsPaused, PendingSpeedButton, hud, CtrlHeld, AltHeld, FeedbackPanel.ShotWithoutMenus);
 
     /// <summary>
     /// The base shows something that moves on real time or with the camera: it is arranged every frame.
@@ -2191,6 +2192,12 @@ sealed partial class PlayerInterface
     /// The speed buttons: pause, then the clock's three speeds.
     /// </summary>
     internal const int SpeedButtons = 4;
+
+    /// <summary>
+    /// Highlight an outvoted button without giving it the pushed state or changing the paused banner.
+    /// </summary>
+    internal int PendingSpeedButton => Session is RemotePlayerSession { CanChangeSpeed: true } remote &&
+        ButtonSpeed(remote.SpeedChoice) != remote.TimeScale ? remote.SpeedChoice : -1;
 
     /// <summary>
     /// A speed button: the clock's speed at that step (the pause button sets 0).

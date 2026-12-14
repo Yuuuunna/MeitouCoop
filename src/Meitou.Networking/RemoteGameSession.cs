@@ -343,6 +343,18 @@ public sealed class RemoteGameSession : IAsyncDisposable
     /// Requests a fresh complete view; ViewBegin withdraws the old view before staging its replacement.
     /// </summary>
     public void RequestBaseline() => Queue(new(WireMessage.StateResync, ReadOnlyMemory<byte>.Empty));
+    /// <summary>
+    /// Send a personal preference on reliable control, even when the simulation clock is stopped. A full queue leaves the previous choice intact.
+    /// </summary>
+    public bool TryVoteSpeed(SpeedPreset choice)
+    {
+        lock (_gate)
+        {
+            if (!_state.CanControl || !_state.Admission.SpeedVoting) return false;
+            return TryQueue(SessionProtocol.SpeedVote(choice));
+        }
+    }
+
     public void Observe(PlayerViewRequest request)
     {
         var frame = SessionProtocol.Observe(request);
@@ -440,11 +452,19 @@ public sealed class RemoteGameSession : IAsyncDisposable
         lock (_gate)
         {
             EnsureConnected();
-            if (frame.Payload.Length > MaximumQueuedBytes - _queuedBytes || !_outbound.Writer.TryWrite(frame))
-                throw new InvalidOperationException("Client send queue is full.");
-            _queuedBytes += frame.Payload.Length;
-            TraceCommandFrame(frame, LatencyStage.ClientEnqueue);
+            if (!TryQueue(frame)) throw new InvalidOperationException("Client send queue is full.");
         }
+    }
+
+    /// <summary>
+    /// Called under the session gate with a connected session.
+    /// </summary>
+    bool TryQueue(WireFrame frame)
+    {
+        if (frame.Payload.Length > MaximumQueuedBytes - _queuedBytes || !_outbound.Writer.TryWrite(frame)) return false;
+        _queuedBytes += frame.Payload.Length;
+        TraceCommandFrame(frame, LatencyStage.ClientEnqueue);
+        return true;
     }
 
     void EnsureConnected()

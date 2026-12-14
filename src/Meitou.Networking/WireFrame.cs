@@ -20,6 +20,7 @@ public enum WireMessage : ushort
     OperationNotDispatched = 15,
     Command = 16,
     CommandReceipt = 17,
+    SpeedVote = 18,
     StateChunk = 32,
     StateAck = 33,
     StateResync = 34,

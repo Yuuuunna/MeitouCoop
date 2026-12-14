@@ -244,7 +244,8 @@ internal sealed class CommandDock
             var (fallback, tipKey, action) = SpeedButtons[i];
             string? tip = HudHotkeyTips.For(canvas, btnR, player, Loc.Tr(tipKey), action);
             var (hov, _, click, _, _) = canvas.Input.Interact(KitMotion.Id(0x310u, i), btnR, tip, focusable: true);
-            int state = active ? 2 : hov ? 1 : 0;
+            bool highlighted = hov || player.PendingSpeedButton == i;
+            int state = active ? 2 : highlighted ? 1 : 0;
 
             if (atlas.HasAtlas && atlas.SpeedButtons[i, state].Valid)
             {

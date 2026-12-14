@@ -50,7 +50,7 @@ public static class QuicDeployment
         var frame = await WireFrame.ReadAsync(tls, deadline.Token).ConfigureAwait(false) ?? throw new EndOfStreamException("Discovery closed before metadata.");
         var info = ServerDiscovery.Decode(frame);
         if (info.Hello.Protocol != CompatibilityHandshake.Protocol)
-            throw new InvalidDataException("This client requires the paired protocol 22 server.");
+            throw new InvalidDataException($"This client requires the paired protocol {CompatibilityHandshake.Protocol} server.");
         using var remote = X509CertificateLoader.LoadCertificate(tls.RemoteCertificate!.GetRawCertData());
         string? name = null;
         foreach (var extension in remote.Extensions)

@@ -3,7 +3,25 @@ using System.Text.Json.Serialization;
 using Meitou.Simulation;
 
 namespace Meitou.Networking;
-public sealed record AdmissionMessage(ReplicationIdentity Identity, PlayerAdmissionState State);
+public sealed record AdmissionMessage(ReplicationIdentity Identity, PlayerAdmissionState State)
+{
+    /// <summary>
+    /// The host accepts personal speed choices. Only Active connections can vote.
+    /// </summary>
+    public bool SpeedVoting { get; init; }
+}
+
+/// <summary>
+/// Button presets, not literal multipliers. Only the server maps the two fast choices to its gameplay settings.
+/// </summary>
+public enum SpeedPreset : byte
+{
+    Pause = 0,
+    Normal = 1,
+    Fast = 2,
+    Fastest = 5,
+}
+
 public sealed record EnterWorldRequest(EntityId FocusRole);
 public static class SessionProtocol
 {
@@ -14,7 +32,33 @@ public static class SessionProtocol
         RespectRequiredConstructorParameters = true,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     };
-    public static WireFrame Admission(AuthorityConnection connection, PlayerAdmissionState state, bool authenticated = false) => Encode(authenticated ? WireMessage.Authenticated : WireMessage.Admission, new AdmissionMessage(new(connection.World, connection.Player, connection.Generation), state));
+    public static WireFrame Admission(AuthorityConnection connection, PlayerAdmissionState state, bool authenticated = false) =>
+        Admission(connection, state, authenticated, speedVoting: false);
+
+    /// <summary>
+    /// Advertise speed voting only on hosts with a speed policy installed.
+    /// </summary>
+    public static WireFrame Admission(AuthorityConnection connection, PlayerAdmissionState state, bool authenticated, bool speedVoting) =>
+        Encode(authenticated ? WireMessage.Authenticated : WireMessage.Admission,
+            new AdmissionMessage(new(connection.World, connection.Player, connection.Generation), state) { SpeedVoting = speedVoting });
+
+    /// <summary>
+    /// A connection-scoped choice has no actor, player, tick or arbitrary time scale.
+    /// </summary>
+    public static WireFrame SpeedVote(SpeedPreset choice) => Enum.IsDefined(choice)
+        ? new(WireMessage.SpeedVote, new byte[] { (byte)choice })
+        : throw new ArgumentOutOfRangeException(nameof(choice));
+
+    /// <summary>
+    /// Only the four canonical presets are accepted.
+    /// </summary>
+    public static SpeedPreset ReadSpeedVote(WireFrame frame)
+    {
+        if (frame.Kind != WireMessage.SpeedVote || frame.Payload.Length != 1 || !Enum.IsDefined((SpeedPreset)frame.Payload.Span[0]))
+            throw new InvalidDataException("Invalid speed vote.");
+        return (SpeedPreset)frame.Payload.Span[0];
+    }
+
     public static AdmissionMessage ReadAdmission(WireFrame frame)
     {
         if (frame.Kind is not (WireMessage.Authenticated or WireMessage.Admission))

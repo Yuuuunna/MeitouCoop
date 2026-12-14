@@ -23,7 +23,7 @@ static class Program
         --run-for-seconds <seconds> Graceful bounded run for manual startup checks.
         --help                     Show this help without loading game content.
         Stop with Ctrl+C or enter stop. Save immediately by entering save.
-        Game speed: speed [0|1|2|5] (0 pauses; no value shows the current speed). Enter help for console commands.
+        Game speed: speed [auto|0|1|2|5] (auto uses votes; 0 pauses; no value shows the current speed). Enter help for console commands.
         Runtime diagnostics: diagnostics on | off | status | capture | collect-all.
         Performance: diagnostics health | tps | gc | bandwidth | incidents | report | profiler start | profiler stop.
         Set KENSHI_PATH or meitou.local.json to locate licensed original content.
@@ -164,6 +164,7 @@ static class Program
                 creation: creation, invitations: invitations, information: information)
             {
                 DmSettings = dm,
+                Speed = speed,
                 BandwidthDiagnosticThresholdKiBPerSecond = config.BandwidthDiagnosticThresholdKiBPerSecond,
             };
             var native = QuicDeployment.ResolveNative();

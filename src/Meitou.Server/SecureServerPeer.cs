@@ -68,6 +68,11 @@ public sealed class SecureServerPeer
     /// <summary>Optional mod settings endpoint configured by the dedicated server.</summary>
     internal ServerDmSettings? DmSettings { get; init; }
 
+    /// <summary>
+    /// Dedicated-server policy shared by all connections and the operator console. Other hosts can keep a fixed clock.
+    /// </summary>
+    internal ServerGameSpeed? Speed { get; init; }
+
     /// <summary>Per-player trigger configured by the dedicated server.</summary>
     internal decimal BandwidthDiagnosticThresholdKiBPerSecond { get; init; } = ServerBandwidthDiagnostics.DefaultThresholdKiBPerSecond;
 
@@ -229,6 +234,16 @@ public sealed class SecureServerPeer
                         break;
                     if (frame.SessionEpoch != sessionEpoch || frame.ViewEpoch > viewEpoch)
                         throw new InvalidDataException("Operation belongs to another control epoch.");
+                    // Like DM settings, the choice belongs to this connection, not to any particular view or selected character.
+                    if (frame.Kind == WireMessage.SpeedVote)
+                    {
+                        var choice = SessionProtocol.ReadSpeedVote(frame);
+                        await _loop.InvokeAsync(() =>
+                        {
+                            if (_sessions.IsCurrent(session)) Speed?.Vote(session.Connection, choice);
+                        }, stop.Token).ConfigureAwait(false);
+                        continue;
+                    }
                     if (frame.Kind == WireMessage.DmSettingsPatch)
                     {
                         var applied = await ApplyDmSettings(session, frame, stop.Token).ConfigureAwait(false);
@@ -337,7 +352,9 @@ public sealed class SecureServerPeer
 
                 bool CanPrepare(EntityId role) => ReferenceEquals(source, _loop.Runtime.World) && source.Authority.GetPhase(session.Connection) == AdmissionPhase.Preparing && !source.HasPendingDurableMutation && source.Players.KnownRoles(session.Connection.Player).Any(g => g.Entity == role && source.Players.Find(session.Connection.Player)!.IsMember(g.Faction));
                 bool CanEnter(EntityId role) => CanPrepare(role) && source.Entities.TryResolve(role, out var character) && source.Players.CanControl(session.Connection.Player, character);
-                Task<WireFrame> Status(bool authenticated = false) => _loop.InvokeAsync(() => SessionProtocol.Admission(session.Connection, source.Authority.ReadAdmission(session.Connection) ?? throw new IOException("Connection was replaced."), authenticated), stop.Token);
+                Task<WireFrame> Status(bool authenticated = false) => _loop.InvokeAsync(() => SessionProtocol.Admission(session.Connection,
+                    source.Authority.ReadAdmission(session.Connection) ?? throw new IOException("Connection was replaced."),
+                    authenticated, speedVoting: Speed is not null), stop.Token);
                 // Do not hold the sole business reader while navigation and stored squads load.
                 async Task PrepareEntry(EntityId role)
                 {
@@ -400,7 +417,14 @@ public sealed class SecureServerPeer
                                 throw new InvalidDataException("View readiness preceded the final terrain transfer.");
                             if (viewActive)
                                 return; // Duplicate Ready cannot enqueue repeated owner checks.
-                            bool activated = await _loop.InvokeAsync(() => source.Authority.CanRetainPublishedView(session.Connection, baselinePublication) && (source.Authority.GetPhase(session.Connection) == AdmissionPhase.Active || source.Authority.ActivateAfterView(session.Connection, baselinePublication)), stop.Token).ConfigureAwait(false);
+                            bool activated = await _loop.InvokeAsync(() =>
+                            {
+                                if (!source.Authority.CanRetainPublishedView(session.Connection, baselinePublication)) return false;
+                                if (source.Authority.GetPhase(session.Connection) != AdmissionPhase.Active &&
+                                    !source.Authority.ActivateAfterView(session.Connection, baselinePublication)) return false;
+                                Speed?.Apply();
+                                return true;
+                            }, stop.Token).ConfigureAwait(false);
                             if (!activated)
                             {
                                 publisher = null;
@@ -1043,7 +1067,11 @@ public sealed class SecureServerPeer
                 try
                 {
                     if (session is not null && source is not null && !_loop.Stopping.IsCancellationRequested)
-                        await _loop.InvokeAsync(() => source.ReleasePlayerConnection(session.Connection)).ConfigureAwait(false);
+                        await _loop.InvokeAsync(() =>
+                        {
+                            source.ReleasePlayerConnection(session.Connection);
+                            Speed?.Apply();
+                        }).ConfigureAwait(false);
                 }
                 finally
                 {

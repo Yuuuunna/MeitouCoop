@@ -1,6 +1,6 @@
 # Networking contracts
 
-Engine contracts for compatibility, authority, recipient privacy and the client replica. The current protocol 22
+Engine contracts for compatibility, authority, recipient privacy and the client replica. The current protocol 23
 wire, transport lanes, replication format and acceptance gates are specified in
 [networking-next](networking-next.md). Current source implements that integration; release acceptance remains pending.
 
@@ -26,7 +26,7 @@ Ground-item material IDs and optional blood-event attacker IDs
 travel with their existing state/event components. Attacker IDs are removed when that recipient cannot see the attacker.
 The authoritative `AnimalsPickUp` rule is included in gameplay settings and their digest. Older build identities fail admission;
 unknown gameplay rules are not silently accepted. DM settings control messages carry the mod ID and its independent revision.
-Application protocol 22 requires matching clients and servers. Existing QUIC ALPN and container framing remain at 21.
+Application protocol 23 adds [speed votes](server.md#dedicated-executable) and requires matching clients and servers. Existing QUIC ALPN and container framing remain at 21.
 **Verified** by `ResearchProgressDoesNotRepublishFactionOrCatalogue` and `ResearchRemainsScopedWhenSwitchingFactionAndFinishingWork`:
 the active faction reuses snapshot research. Field 1050 carries catalogue and unlock state, 1085 carries the queue
 and rate. Field 4 retains independent research for other memberships. Progress alone changes neither 4 nor 1050.
@@ -476,7 +476,7 @@ joins its log separately. The popup backlog is capped at 32. The local host keep
 flow, including quiet screenshot setup. **Verified** by `PlayerMessageTests`, `DialogueTests.Hints`,
 `PlayerSessionUiTests`, component delta tests and real TLS reconnect tests in `SecureServerTests.Messages`.
 
-**Observed** (existing test coverage): `GameStateReplicationTests` and `ComponentViewBehaviorTests` exercise protocol 22 component/lifecycle behavior and recipient isolation; `InstalledQuicAcceptanceTests` covers installed-content QUIC creation, entry and reconnect. Final graphical gameplay and capacity acceptance remain pending.
+**Observed** (existing test coverage): `GameStateReplicationTests` and `ComponentViewBehaviorTests` exercise protocol 23 component/lifecycle behavior and recipient isolation; `InstalledQuicAcceptanceTests` covers installed-content QUIC creation, entry and reconnect. Final graphical gameplay and capacity acceptance remain pending.
 
 ## Graphical admission
 
