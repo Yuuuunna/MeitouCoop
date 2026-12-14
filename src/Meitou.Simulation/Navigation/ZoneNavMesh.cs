@@ -24,9 +24,32 @@ public sealed class ZoneNavMesh
     /// </summary>
     readonly Lazy<PointIndex> _index;
     /// <summary>
+    /// Cached closure topology for this mesh (connected components, border edges and seeds), built on demand for a given seed distance.
+    /// </summary>
+    ZoneClosureData? _closure;
+
+    /// <summary>
     /// A mesh whose point index is built on first use.
     /// </summary>
     public ZoneNavMesh() => _index = new Lazy<PointIndex>(() => new PointIndex(this), LazyThreadSafetyMode.ExecutionAndPublication);
+
+    /// <summary>
+    /// A mesh sharing an existing polygon point index (same polygon numbering).
+    /// </summary>
+    ZoneNavMesh(Lazy<PointIndex> sharedIndex) => _index = sharedIndex;
+
+    /// <summary>
+    /// Returns (and caches) the precomputed closure data for this mesh at <paramref name="seedDistance"/>.
+    /// </summary>
+    internal ZoneClosureData ClosureData(float seedDistance)
+    {
+        var cached = Volatile.Read(ref _closure);
+        if (cached is not null && cached.SeedDistance == seedDistance) return cached;
+
+        var built = ZoneClosureData.Build(this, seedDistance);
+        Volatile.Write(ref _closure, built);
+        return built;
+    }
     /// <summary>
     /// The zone's X in the zone grid.
     /// </summary>
@@ -169,9 +192,9 @@ public sealed class ZoneNavMesh
     /// </summary>
     internal static HeightGrid? []? HeightsOf(List<HeightGrid?> list) => list.Any(h => h is not null) ? [..list] : null;
     /// <summary>
-    /// This mesh with another kept set over the same polygons (the arrays are shared).
+    /// This mesh with another kept set over the same polygons (all geometry and the point index are shared).
     /// </summary>
-    internal ZoneNavMesh WithKept(bool[] kept) => new()
+    internal ZoneNavMesh WithKept(bool[] kept) => new(_index)
     {
         ZoneX = ZoneX,
         ZoneZ = ZoneZ,
@@ -195,39 +218,47 @@ public sealed class ZoneNavMesh
         Heights = Heights,
         InteriorStart = InteriorStart,
     };
+
     /// <summary>
-    /// A copy without the pruned polygons (and the vertices only they used), neighbours renumbered; what the game keeps and caches. Arrays for the
-    /// maps, no LINQ: it runs whenever a loaded zone's kept set changes, and a growing vertex dictionary and an iterator per polygon were most of its
-    /// garbage.
+    /// A view without the pruned polygons, neighbours renumbered, structurally sharing <see cref = "Vertices"/>, polygon vertex arrays,
+    /// <see cref = "Surfaces"/>, <see cref = "Terrain"/> and <see cref = "HeightGrid"/> data with the full mesh.
     /// </summary>
     public ZoneNavMesh WithoutPruned()
     {
-        var map = new int[PolygonCount];
-        int count = 0;
-        for (int p = 0; p < PolygonCount; p++)
-            map[p] = Kept[p] ? count++ : -1;
-        var vertexMap = new int[Vertices.Length];
-        Array.Fill(vertexMap, -1);
-        var vertices = new List<Vector3>();
-        var heights = new List<HeightGrid?>(count);
+        int total = PolygonCount;
+        int count = CountKept();
+        if (count == total) return AllKeptView();
+        if (count == 0) return EmptyKeptView();
+
+        var map = new int[total];
+        int next = 0;
+        for (int p = 0; p < total; p++)
+            map[p] = Kept[p] ? next++ : -1;
+
         var polygons = new int[count][];
         var neighbours = new int[count][];
         var areas = new byte[count];
         var doorOf = DoorOf is null ? null : new int[count];
         var buildingOf = BuildingOf is null ? null : new int[count];
-        var links = new int[]?[count];
-        for (int p = 0; p < PolygonCount; p++)
+        var links = Links is null ? null : new int[]?[count];
+        var heights = Heights is null ? null : new HeightGrid?[count];
+        bool anyHeight = false;
+        for (int p = 0; p < total; p++)
         {
-            if (!Kept[p])
-                continue;
+            if (!Kept[p]) continue;
+
             int n = map[p];
-            heights.Add(Heights?[p]);
-            polygons[n] = KeptVertices(Polygons[p], vertexMap, vertices);
-            neighbours[n] = Renumbered(Neighbours[p], map);
+            polygons[n] = Polygons[p];
+            neighbours[n] = RenumberedOrShared(Neighbours[p], map);
             areas[n] = Areas[p];
             if (doorOf is not null) doorOf[n] = DoorOf![p];
             if (buildingOf is not null) buildingOf[n] = BuildingOf![p];
-            links[n] = KeptLinks(LinksOf(p), map);
+            if (links is not null) links[n] = KeptLinks(LinksOf(p), map);
+            if (heights is not null && Heights![p] is { } h)
+            {
+                heights[n] = h;
+                anyHeight = true;
+            }
         }
 
         var kept = new bool[count];
@@ -236,7 +267,7 @@ public sealed class ZoneNavMesh
         {
             ZoneX = ZoneX,
             ZoneZ = ZoneZ,
-            Vertices = [..vertices],
+            Vertices = Vertices,
             Polygons = polygons,
             Neighbours = neighbours,
             Areas = areas,
@@ -250,13 +281,63 @@ public sealed class ZoneNavMesh
             BuildingIds = BuildingIds,
             BuildingOf = buildingOf,
             CodePoints = CodePoints,
-        PortalWidths = PortalWidths,
+            PortalWidths = PortalWidths,
             Surfaces = Surfaces,
             Terrain = Terrain,
-            Heights = HeightsOf(heights),
+            Heights = anyHeight ? heights : null,
             InteriorStart = KeptInteriorStart(map),
         };
     }
+
+    /// <summary>
+    /// Counts how many polygons are marked kept in <see cref="Kept"/>.
+    /// </summary>
+    int CountKept()
+    {
+        int count = 0;
+        var kept = Kept;
+        for (int p = 0; p < kept.Length; p++)
+            if (kept[p]) count++;
+        return count;
+    }
+
+    /// <summary>
+    /// Fast path when every polygon is kept: shares all geometry arrays, links and the point index.
+    /// </summary>
+    ZoneNavMesh AllKeptView()
+    {
+        var kept = new bool[PolygonCount];
+        Array.Fill(kept, true);
+        return WithKept(kept);
+    }
+
+    /// <summary>
+    /// Fast path when no polygon is kept: shares <see cref="Vertices"/> and metadata with empty polygon arrays.
+    /// </summary>
+    ZoneNavMesh EmptyKeptView() => new()
+    {
+        ZoneX = ZoneX,
+        ZoneZ = ZoneZ,
+        Vertices = Vertices,
+        Polygons = [],
+        Neighbours = [],
+        Areas = [],
+        Links = null,
+        Kept = [],
+        BoundsMin = BoundsMin,
+        BoundsMax = BoundsMax,
+        DoorIds = DoorIds,
+        DoorOf = null,
+        GateSides = GateSides,
+        BuildingIds = BuildingIds,
+        BuildingOf = null,
+        CodePoints = CodePoints,
+        PortalWidths = PortalWidths,
+        Surfaces = Surfaces,
+        Terrain = Terrain,
+        Heights = null,
+        InteriorStart = InteriorStart >= PolygonCount ? InteriorStart : 0,
+    };
 
     /// <summary>
     /// <see cref = "InteriorStart"/> in the copy's numbering (<paramref name = "map"/>: the copy's index per polygon, −1 if pruned).
@@ -273,31 +354,24 @@ public sealed class ZoneNavMesh
     }
 
     /// <summary>
-    /// A polygon's vertices in the copy's numbering, each vertex copied the first time a kept polygon uses it.
+    /// <paramref name = "neighbours"/> with each neighbour moved to its new number in <paramref name = "map"/> (-1 stays -1), sharing the source array
+    /// when every entry is unchanged.
     /// </summary>
-    int[] KeptVertices(int[] polygon, int[] vertexMap, List<Vector3> vertices)
+    static int[] RenumberedOrShared(int[] neighbours, int[] map)
     {
-        var result = new int[polygon.Length];
-        for (int k = 0; k < polygon.Length; k++)
+        bool unchanged = true;
+        for (int k = 0; k < neighbours.Length; k++)
         {
-            int v = polygon[k];
-            if (vertexMap[v] < 0)
+            int q = neighbours[k];
+            if (q >= 0 && map[q] != q)
             {
-                vertexMap[v] = vertices.Count;
-                vertices.Add(Vertices[v]);
+                unchanged = false;
+                break;
             }
-
-            result[k] = vertexMap[v];
         }
 
-        return result;
-    }
+        if (unchanged) return neighbours;
 
-    /// <summary>
-    /// <paramref name = "neighbours"/> with each neighbour moved to its new number in <paramref name = "map"/> (-1 stays -1).
-    /// </summary>
-    static int[] Renumbered(int[] neighbours, int[] map)
-    {
         var result = new int[neighbours.Length];
         for (int k = 0; k < neighbours.Length; k++)
             result[k] = neighbours[k] >= 0 ? map[neighbours[k]] : -1;

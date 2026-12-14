@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 using Meitou.Content;
 using Meitou.Data;
 using Meitou.Data.World;
@@ -60,17 +61,9 @@ internal sealed class NavMeshService : IDisposable
     /// </summary>
     readonly Thread _worker;
     /// <summary>
-    /// The loaded zones' meshes with their pruned polygons, for resolving the kept regions (worker thread, KeepAt and Unload, under _gate).
+    /// The committed incremental closure state (full meshes, live kept masks, pair links and standing points), replaced atomically at commit.
     /// </summary>
-    readonly Dictionary<ZoneCoordinate, ZoneNavMesh> _full = [];
-    /// <summary>
-    /// The kept sets the loaded world was published with, and the points whose regions KeepAt keeps.
-    /// </summary>
-    readonly Dictionary<ZoneCoordinate, bool[]> _live = [];
-    /// <summary>
-    /// The points by zone whose regions <see cref="KeepAt"/> was asked to keep, resolved again with every publish.
-    /// </summary>
-    readonly Dictionary<ZoneCoordinate, List<Vector3>> _standing = [];
+    ClosureSnapshot _closure = ClosureSnapshot.Empty;
     /// <summary>
     /// Zones whose next build skips loading from disk cache (<see cref="RebuildFresh"/>).
     /// </summary>
@@ -79,19 +72,61 @@ internal sealed class NavMeshService : IDisposable
     /// Set by <see cref="Dispose"/>: the worker stops at its next zone.
     /// </summary>
     bool _disposed;
+    /// <summary>
+    /// Optional test builder delegate replacing disk/Recast zone builds.
+    /// </summary>
     readonly Func<ZoneCoordinate, NavRuntimeBuildings?, NavBuildResult>? _build;
+    /// <summary>
+    /// When true, prepared snapshots publish only on <see cref="CommitPrepared"/>.
+    /// </summary>
     readonly bool _deferred;
+    /// <summary>
+    /// Serialises service state mutations and snapshot publication.
+    /// </summary>
     readonly object _gate = new();
+    /// <summary>
+    /// Serialises background snapshot preparation tasks so only one runs at a time.
+    /// </summary>
+    readonly object _prepareGate = new();
+    /// <summary>
+    /// Failed zone requests retained until explicitly retried.
+    /// </summary>
     readonly Dictionary<ZoneCoordinate, RequestState> _failed = [];
+    /// <summary>
+    /// Zones marked dirty for rebuild or pending removal.
+    /// </summary>
     readonly HashSet<ZoneCoordinate> _dirty = [], _removed = [];
     /// <summary>
     /// Loaded meshes to withdraw at the next deferred commit and completed builds ready to publish.
     /// </summary>
     readonly HashSet<ZoneCoordinate> _withdrawals = [], _prepared = [];
+    /// <summary>
+    /// Standing points queued for kept-region expansion on the next commit.
+    /// </summary>
     readonly HashSet<Vector3> _keepRequests = [];
+    /// <summary>
+    /// Standing points already checked at the current publication number.
+    /// </summary>
     readonly Dictionary<Vector3, long> _keepChecked = [];
-    long _generation, _incarnation, _publication;
-    bool _keptDirty;
+    /// <summary>
+    /// Monotonic request generation, world incarnation, publication counter and state version.
+    /// </summary>
+    long _generation, _incarnation, _publication, _stateVersion, _preparingVersion;
+    /// <summary>
+    /// Whether closure state needs recomputation or standing points must be cleared on the next commit.
+    /// </summary>
+    bool _keptDirty, _clearStanding;
+    /// <summary>
+    /// Pre-built immutable navigation snapshot ready for O(1) publication by <see cref="CommitPrepared"/>.
+    /// </summary>
+    PreparedSnapshot? _readySnapshot;
+    /// <summary>
+    /// Background snapshot-preparation exception latched to rethrow loudly on <see cref="CommitPrepared"/>.
+    /// </summary>
+    ExceptionDispatchInfo? _snapshotFault;
+    /// <summary>
+    /// Fatal worker startup exception propagated to pending and future requests.
+    /// </summary>
     Exception? _failedStartup;
 
     public NavMeshService(GameInstall install, GameDatabase db, WorldLevelData levels, NavmeshWalkability walkability, NavBuildSettings? settings = null, NavMeshCache? cache = null, NavRuntimeBuildings? runtime = null, bool deferPublication = false)
@@ -196,6 +231,8 @@ internal sealed class NavMeshService : IDisposable
                 return Task.FromCanceled<NavZoneReady>(new CancellationToken(true));
             _dirty.Add(zone);
             if (_deferred && Walkability.World.Contains(zone)) _withdrawals.Add(zone);
+            BumpStateLocked();
+            if (_deferred && HasPreparedLocked()) SchedulePrepareSnapshotLocked();
             return request.Published.Task;
         }
     }
@@ -226,16 +263,6 @@ internal sealed class NavMeshService : IDisposable
     public bool KeepAt(Vector3 at) => KeepAt(at, Incarnation);
 
     /// <summary>
-    /// A copy of <see cref="_standing"/> with <paramref name="at"/> added to <paramref name="zone"/>, for testing whether it reaches an unloaded
-    /// border before committing it.
-    /// </summary>
-    Dictionary<ZoneCoordinate, List<Vector3>> WithStanding(ZoneCoordinate zone, Vector3 at)
-    {
-        var copy = new Dictionary<ZoneCoordinate, List<Vector3>>(_standing);
-        copy[zone] = _standing.TryGetValue(zone, out var points) ? [.. points, at] : [at];
-        return copy;
-    }
-    /// <summary>
     /// Drops a zone's mesh from the loaded world (the cache file stays). A queued build of it is skipped and a running one is cached but not
     /// published; their task is cancelled.
     /// </summary>
@@ -260,6 +287,9 @@ internal sealed class NavMeshService : IDisposable
                 _dirty.Remove(zone);
                 _withdrawals.Remove(zone);
             }
+
+            BumpStateLocked();
+            if (_deferred && HasPreparedLocked()) SchedulePrepareSnapshotLocked();
         }
 
         if (!_deferred)
@@ -323,13 +353,26 @@ internal sealed class NavMeshService : IDisposable
                         result = new(mesh, origin, watch.Elapsed.TotalMilliseconds);
                     }
 
+                    // Precompute closure topology off the main thread while still on the worker.
+                    _ = result.Mesh.ClosureData(Settings.SeedDistance);
+
+                    SnapshotInput? snapshotInput = null;
                     lock (_gate)
                     {
                         if (!Current(attempt))
                             continue;
                         attempt.Request.Result = result;
                         _prepared.Add(attempt.Request.Zone);
-                        attempt.Request.Prepared.TrySetResult(new(attempt.Request.Zone, result.Origin, result.Milliseconds, result.Mesh.PolygonCount));
+                        BumpStateLocked();
+                        snapshotInput = CaptureSnapshotInputLocked();
+                    }
+
+                    if (snapshotInput is { } input) PrepareSnapshotOffThread(input);
+
+                    lock (_gate)
+                    {
+                        if (Current(attempt))
+                            attempt.Request.Prepared.TrySetResult(new(attempt.Request.Zone, result.Origin, result.Milliseconds, result.Mesh.PolygonCount));
                     }
 
                     if (!_deferred)
@@ -343,7 +386,7 @@ internal sealed class NavMeshService : IDisposable
                         if (!Current(attempt))
                             continue;
                         _pending.Remove(attempt.Request.Zone);
-                        _prepared.Remove(attempt.Request.Zone);
+                        if (_prepared.Remove(attempt.Request.Zone)) BumpStateLocked();
                         _failed[attempt.Request.Zone] = attempt.Request;
                         attempt.Request.Prepared.TrySetException(error);
                         attempt.Request.Published.TrySetException(error);
@@ -427,7 +470,7 @@ internal sealed class NavMeshService : IDisposable
         get
         {
             lock (_gate)
-                return _full.Keys.Concat(_pending.Keys).Concat(_failed.Keys).Distinct().ToArray();
+                return _closure.Full.Keys.Concat(_pending.Keys).Concat(_failed.Keys).Distinct().ToArray();
         }
     }
 
@@ -438,7 +481,7 @@ internal sealed class NavMeshService : IDisposable
     {
         lock (_gate)
         {
-            zones.UnionWith(_full.Keys);
+            zones.UnionWith(_closure.Full.Keys);
             zones.UnionWith(_pending.Keys);
             zones.UnionWith(_failed.Keys);
         }
@@ -462,7 +505,7 @@ internal sealed class NavMeshService : IDisposable
                 return prepared ? stopped.Prepared.Task : stopped.Published.Task;
             if (!_dirty.Contains(zone) && !_removed.Contains(zone) && Walkability.World.Find(zone) is { } loaded)
                 return Task.FromResult(new NavZoneReady(zone, NavMeshOrigin.Cache, 0, loaded.PolygonCount));
-            _removed.Remove(zone);
+            if (_removed.Remove(zone)) BumpStateLocked();
             if (!_pending.TryGetValue(zone, out var request))
                 request = Issue(zone);
             return prepared ? request.Prepared.Task : request.Published.Task;
@@ -498,11 +541,12 @@ internal sealed class NavMeshService : IDisposable
             _fresh.Clear();
             _keepRequests.Clear();
             _keepChecked.Clear();
-            _standing.Clear();
-            _live.Clear();
+            _clearStanding = true;
             _keptDirty = true;
+            BumpStateLocked();
             foreach (var zone in wanted)
                 Issue(zone);
+            if (_deferred && HasPreparedLocked()) SchedulePrepareSnapshotLocked();
         }
     }
 
@@ -520,6 +564,7 @@ internal sealed class NavMeshService : IDisposable
                 return false;
             if (_keepChecked.GetValueOrDefault(at, -1) == _publication || !_keepRequests.Add(at))
                 return false;
+            BumpStateLocked();
         }
 
         return _deferred || CommitPrepared().Count > 0;
@@ -539,114 +584,317 @@ internal sealed class NavMeshService : IDisposable
     /// <summary>
     /// Inspects the ready queues while their lock is held.
     /// </summary>
-    bool HasPreparedLocked() => _keptDirty || _keepRequests.Count != 0 || _prepared.Count != 0
-        || _removed.Count != 0 || _withdrawals.Count != 0;
+    bool HasPreparedLocked() => _snapshotFault is not null || _keptDirty || _clearStanding || _keepRequests.Count != 0
+        || _prepared.Count != 0 || _removed.Count != 0 || _withdrawals.Count != 0;
+
+    /// <summary>
+    /// Advances the state version and invalidates any previously prepared snapshot.
+    /// </summary>
+    void BumpStateLocked()
+    {
+        _stateVersion = checked(_stateVersion + 1);
+        _readySnapshot = null;
+    }
+
+    /// <summary>
+    /// Immutable inputs captured under <see cref="_gate"/> for off-thread snapshot construction.
+    /// </summary>
+    sealed record SnapshotInput(
+        long StateVersion,
+        long Incarnation,
+        NavWorld BaseWorld,
+        ClosureSnapshot BaseClosure,
+        bool ClearStanding,
+        HashSet<ZoneCoordinate> Withdrawals,
+        List<(RequestState Request, NavBuildResult Result)> Prepared,
+        Vector3[] KeepRequests);
+
+    /// <summary>
+    /// Pre-built immutable navigation snapshot ready for atomic main-thread publication.
+    /// </summary>
+    sealed record PreparedSnapshot(
+        long StateVersion,
+        long Incarnation,
+        NavWorld BaseWorld,
+        ClosureSnapshot NextClosure,
+        NavWorld NextWorld,
+        HashSet<ZoneCoordinate> Changed,
+        List<(RequestState Request, NavBuildResult Result)> Completed,
+        Vector3[] CheckedKeepRequests);
+
+    /// <summary>
+    /// Captures the pending state under <see cref="_gate"/> for snapshot construction; returns null when nothing is pending.
+    /// </summary>
+    SnapshotInput? CaptureSnapshotInputLocked()
+    {
+        if (!HasPreparedLocked()) return null;
+
+        var withdrawals = new HashSet<ZoneCoordinate>(_withdrawals);
+        withdrawals.UnionWith(_removed);
+
+        var prepared = new List<(RequestState, NavBuildResult)>(_prepared.Count);
+        foreach (var zone in _prepared.OrderBy(static z => z.X).ThenBy(static z => z.Y))
+        {
+            var request = _pending[zone];
+            prepared.Add((request, request.Result!));
+        }
+
+        var keepRequests = _keepRequests.Count == 0 ? [] : _keepRequests.ToArray();
+        return new SnapshotInput(
+            _stateVersion,
+            _incarnation,
+            Walkability.World,
+            _closure,
+            _clearStanding,
+            withdrawals,
+            prepared,
+            keepRequests);
+    }
+
+    /// <summary>
+    /// Schedules a background snapshot preparation when one is not already queued for the current state version.
+    /// </summary>
+    void SchedulePrepareSnapshotLocked()
+    {
+        long targetVersion = _stateVersion;
+        if (_disposed || _preparingVersion == targetVersion) return;
+
+        _preparingVersion = targetVersion;
+        _ = Task.Run(PreparePendingSnapshotBackground);
+    }
+
+    /// <summary>
+    /// Builds the latest pending snapshot on a background thread without holding <see cref="_gate"/>, latching any fault for <see cref="CommitPrepared"/>.
+    /// </summary>
+    void PreparePendingSnapshotBackground()
+    {
+        try
+        {
+            SnapshotInput? input;
+            lock (_gate)
+            {
+                if (_disposed) return;
+                if (_readySnapshot is { } ready && SnapshotMatchesLocked(ready)) return;
+
+                input = CaptureSnapshotInputLocked();
+            }
+
+            if (input is not null) PrepareSnapshotOffThread(input);
+        }
+        catch (Exception error)
+        {
+            lock (_gate)
+            {
+                if (!_disposed) _snapshotFault ??= ExceptionDispatchInfo.Capture(error);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Builds a <see cref="PreparedSnapshot"/> outside <see cref="_gate"/> and caches it if the state version is still current.
+    /// </summary>
+    void PrepareSnapshotOffThread(SnapshotInput input)
+    {
+        lock (_prepareGate)
+        {
+            lock (_gate)
+            {
+                if (_disposed || input.StateVersion != _stateVersion || input.Incarnation != _incarnation) return;
+            }
+
+            var snapshot = BuildSnapshot(input);
+            lock (_gate)
+            {
+                if (!_disposed && SnapshotMatchesLocked(snapshot))
+                    _readySnapshot = snapshot;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns whether <paramref name="snapshot"/> matches the current pending state version, incarnation and live world.
+    /// </summary>
+    bool SnapshotMatchesLocked(PreparedSnapshot snapshot) =>
+        snapshot.StateVersion == _stateVersion
+        && snapshot.Incarnation == _incarnation
+        && ReferenceEquals(snapshot.BaseWorld, Walkability.World);
+
+    /// <summary>
+    /// Runs incremental closure, structural-sharing pruning and single-pass <see cref="NavWorld"/> assembly for <paramref name="input"/>.
+    /// </summary>
+    PreparedSnapshot BuildSnapshot(SnapshotInput input)
+    {
+        float reach = Settings.SeedDistance;
+        var closure = input.BaseClosure;
+        var world = input.BaseWorld;
+        var changed = new HashSet<ZoneCoordinate>();
+        var removed = new HashSet<ZoneCoordinate>();
+
+        if (input.ClearStanding)
+        {
+            closure = closure.ClearStanding(reach, out var standingChanged);
+            changed.UnionWith(standingChanged);
+        }
+
+        var addedFull = new Dictionary<ZoneCoordinate, ZoneNavMesh>(input.Prepared.Count);
+        foreach (var (request, result) in input.Prepared)
+            addedFull[request.Zone] = result.Mesh;
+
+        var withdrawOnly = new HashSet<ZoneCoordinate>();
+        foreach (var zone in input.Withdrawals)
+        {
+            if (addedFull.ContainsKey(zone)) continue;
+
+            withdrawOnly.Add(zone);
+            if (world.Contains(zone))
+            {
+                removed.Add(zone);
+                changed.Add(zone);
+            }
+        }
+
+        if (withdrawOnly.Count > 0 || addedFull.Count > 0)
+        {
+            closure = closure.ApplyZones(withdrawOnly, addedFull, reach, out var zoneChanged);
+            changed.UnionWith(zoneChanged);
+        }
+
+        foreach (var at in input.KeepRequests)
+        {
+            var zone = WorldLayout.ZoneOf(at.X, at.Z);
+            if (!closure.Full.ContainsKey(zone)) continue;
+            if (!closure.TryAddStanding(zone, at, reach, out var nextClosure, out var keepChanged)) continue;
+
+            closure = nextClosure;
+            changed.UnionWith(keepChanged);
+        }
+
+        var updatedMeshes = new Dictionary<ZoneCoordinate, ZoneNavMesh>();
+        foreach (var zone in changed)
+        {
+            if (!closure.Full.TryGetValue(zone, out var fullMesh)) continue;
+
+            updatedMeshes[zone] = fullMesh.WithKept(closure.LiveKept[zone]).WithoutPruned();
+        }
+
+        foreach (var (zone, fullMesh) in closure.Full)
+        {
+            if (world.Contains(zone) || updatedMeshes.ContainsKey(zone)) continue;
+
+            updatedMeshes[zone] = fullMesh.WithKept(closure.LiveKept[zone]).WithoutPruned();
+            changed.Add(zone);
+        }
+
+        var nextWorld = removed.Count > 0 || updatedMeshes.Count > 0
+            ? world.Apply(removed, updatedMeshes)
+            : world;
+
+        return new PreparedSnapshot(
+            input.StateVersion,
+            input.Incarnation,
+            input.BaseWorld,
+            closure,
+            nextWorld,
+            changed,
+            input.Prepared,
+            input.KeepRequests);
+    }
 
     /// <summary>
     /// Only this method changes published meshes, including unloads and kept-region expansion.
     /// </summary>
     public IReadOnlySet<ZoneCoordinate> CommitPrepared()
     {
-        HashSet<ZoneCoordinate> changed;
-        List<(RequestState Request, NavBuildResult Result)> completed;
-        lock (_gate)
+        PreparedSnapshot? committed = null;
+        while (true)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!HasPreparedLocked()) return System.Collections.Frozen.FrozenSet<ZoneCoordinate>.Empty;
-
-            changed = [];
-            completed = [];
-            var world = Walkability.World;
-            _withdrawals.UnionWith(_removed);
-            foreach (var zone in _withdrawals)
+            SnapshotInput? fallbackInput = null;
+            lock (_gate)
             {
-                if (world.Contains(zone)) changed.Add(zone);
-                _keptDirty |= _full.Remove(zone);
-                _live.Remove(zone);
-                _standing.Remove(zone);
-            }
-
-            if (changed.Count > 0) world = world.WithoutZones(changed);
-            _withdrawals.Clear();
-            _removed.Clear();
-            foreach (var zone in _prepared.OrderBy(static z => z.X).ThenBy(static z => z.Y))
-            {
-                var request = _pending[zone];
-                var result = request.Result!;
-                _full[request.Zone] = result.Mesh;
-                _keptDirty = true;
-                _live.Remove(request.Zone);
-                _dirty.Remove(request.Zone);
-                _pending.Remove(request.Zone);
-                completed.Add((request, result));
-            }
-            _prepared.Clear();
-
-            if (_keptDirty && _keepRequests.Count > 0)
-            {
-                foreach (var (zone, keep) in ZoneKeptClosure.Resolve(_full, Settings, _standing))
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_snapshotFault is { } fault)
                 {
-                    if (_live.TryGetValue(zone, out var before) && before.AsSpan().SequenceEqual(keep) && world.Contains(zone))
-                        continue;
-                    _live[zone] = keep;
-                    world = world.With(_full[zone].WithKept(keep).WithoutPruned());
-                    changed.Add(zone);
+                    _snapshotFault = null;
+                    fault.Throw();
                 }
 
-                _keptDirty = false;
-            }
+                if (!HasPreparedLocked()) return System.Collections.Frozen.FrozenSet<ZoneCoordinate>.Empty;
 
-            foreach (var at in _keepRequests)
-            {
-                var zone = WorldLayout.ZoneOf(at.X, at.Z);
-                if (!_full.TryGetValue(zone, out var mesh) || !world.Contains(zone) || !_live.TryGetValue(zone, out var kept))
-                    continue;
-                var test = (bool[])kept.Clone();
-                if (!SeedPruner.ExtendAcross(mesh, test, [at], Settings))
-                    continue;
-                var trial = ZoneKeptClosure.Resolve(_full, Settings, WithStanding(zone, at));
-                if (!ZoneKeptClosure.ReachesUnloadedBorder(_full, _live, trial))
-                    continue;
-                if (!_standing.TryGetValue(zone, out var points))
-                    _standing[zone] = points = [];
-                points.Add(at);
-                _keptDirty = true;
-            }
-
-            if (_keptDirty)
-            {
-                foreach (var (zone, keep) in ZoneKeptClosure.Resolve(_full, Settings, _standing))
+                if (_readySnapshot is { } ready && SnapshotMatchesLocked(ready))
                 {
-                    if (_live.TryGetValue(zone, out var before) && before.AsSpan().SequenceEqual(keep) && world.Contains(zone))
-                        continue;
-                    _live[zone] = keep;
-                    world = world.With(_full[zone].WithKept(keep).WithoutPruned());
-                    changed.Add(zone);
+                    CommitSnapshotLocked(ready);
+                    committed = ready;
+                    break;
                 }
 
-                _keptDirty = false;
+                fallbackInput = CaptureSnapshotInputLocked();
             }
 
-            if (changed.Count > 0)
+            if (fallbackInput is null) return System.Collections.Frozen.FrozenSet<ZoneCoordinate>.Empty;
+
+            var built = BuildSnapshot(fallbackInput);
+            lock (_gate)
             {
-                Walkability.SetWorld(world);
-                _publication = checked(_publication + 1);
-                _keepChecked.Clear();
-            }
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_snapshotFault is { } fault)
+                {
+                    _snapshotFault = null;
+                    fault.Throw();
+                }
 
-            foreach (var at in _keepRequests)
-                _keepChecked[at] = _publication;
-            _keepRequests.Clear();
+                if (!HasPreparedLocked()) return System.Collections.Frozen.FrozenSet<ZoneCoordinate>.Empty;
+                if (!SnapshotMatchesLocked(built)) continue;
+
+                CommitSnapshotLocked(built);
+                committed = built;
+                break;
+            }
         }
 
-        foreach (var (request, result) in completed)
+        foreach (var (request, result) in committed.Completed)
         {
-            var ready = new NavZoneReady(request.Zone, result.Origin, result.Milliseconds, Walkability.World.Find(request.Zone)?.PolygonCount ?? result.Mesh.PolygonCount);
+            var ready = new NavZoneReady(
+                request.Zone,
+                result.Origin,
+                result.Milliseconds,
+                Walkability.World.Find(request.Zone)?.PolygonCount ?? result.Mesh.PolygonCount);
             request.Published.TrySetResult(ready);
             ZoneReady?.Invoke(ready);
         }
 
-        return changed;
+        return committed.Changed;
+    }
+
+    /// <summary>
+    /// Atomically publishes <paramref name="snapshot"/> under <see cref="_gate"/>.
+    /// </summary>
+    void CommitSnapshotLocked(PreparedSnapshot snapshot)
+    {
+        _closure = snapshot.NextClosure;
+        _withdrawals.Clear();
+        _removed.Clear();
+        _clearStanding = false;
+        _keptDirty = false;
+        foreach (var (request, _) in snapshot.Completed)
+        {
+            _dirty.Remove(request.Zone);
+            _pending.Remove(request.Zone);
+        }
+
+        _prepared.Clear();
+        _readySnapshot = null;
+        _stateVersion = checked(_stateVersion + 1);
+
+        if (snapshot.Changed.Count > 0)
+        {
+            Walkability.SetWorld(snapshot.NextWorld);
+            _publication = checked(_publication + 1);
+            _keepChecked.Clear();
+        }
+
+        foreach (var at in snapshot.CheckedKeepRequests)
+            _keepChecked[at] = _publication;
+        _keepRequests.Clear();
     }
 }
 

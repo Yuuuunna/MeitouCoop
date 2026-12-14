@@ -87,48 +87,7 @@ public sealed class NavWorld
     public NavWorld With(ZoneNavMesh mesh, float maxStep = 5.5f)
     {
         var zone = new ZoneCoordinate(mesh.ZoneX, mesh.ZoneZ);
-        var list = _meshes.ToList();
-        var newSlots = new Dictionary<ZoneCoordinate, int>(_slots);
-        int slot;
-        if (newSlots.TryGetValue(zone, out slot))
-        {
-            list[slot] = mesh;
-        }
-        else
-        {
-            slot = list.Count;
-            list.Add(mesh);
-            newSlots[zone] = slot;
-        }
-
-        // Links that touch the replaced zone are rebuilt; the rest carry over.
-        var newLinks = new Dictionary<long, NavLink[]>();
-        foreach (var(key, value)in _links)
-        {
-            int zoneOfKey = (int)(key >> 32);
-            if (zoneOfKey == slot)
-                continue;
-            var kept = value.Where(l => l.To.Zone != slot).ToArray();
-            if (kept.Length > 0)
-                newLinks[key] = kept;
-        }
-
-        var world = new NavWorld([..list], newSlots, newLinks);
-        foreach (var(dx, dz)in new[]
-        {
-            (-1, 0),
-            (1, 0),
-            (0, -1),
-            (0, 1)
-        }
-
-        )
-        {
-            if (newSlots.TryGetValue(new ZoneCoordinate(zone.X + dx, zone.Y + dz), out int other))
-                world.LinkZones(slot, other, dx, dz, maxStep);
-        }
-
-        return world;
+        return Apply(System.Collections.Frozen.FrozenSet<ZoneCoordinate>.Empty, new Dictionary<ZoneCoordinate, ZoneNavMesh> { [zone] = mesh }, maxStep);
     }
 
     /// <summary>
@@ -144,65 +103,216 @@ public sealed class NavWorld
     /// <summary>
     /// Removes the loaded zones and remaps surviving links in one pass.
     /// </summary>
-    internal NavWorld WithoutZones(HashSet<ZoneCoordinate> zones)
+    internal NavWorld WithoutZones(HashSet<ZoneCoordinate> zones) =>
+        Apply(zones, System.Collections.Frozen.FrozenDictionary<ZoneCoordinate, ZoneNavMesh>.Empty);
+
+    /// <summary>
+    /// Applies zone removals and additions/replacements in one snapshot pass, preserving unchanged link arrays and linking only borders touching
+    /// updated zones.
+    /// </summary>
+    internal NavWorld Apply(
+        IReadOnlySet<ZoneCoordinate> removed,
+        IReadOnlyDictionary<ZoneCoordinate, ZoneNavMesh> updated,
+        float maxStep = 5.5f)
     {
+        if (removed.Count == 0 && updated.Count == 0) return this;
+
         var remap = new int[_meshes.Length];
-        var newMeshes = new ZoneNavMesh[_meshes.Length - zones.Count];
-        var newSlots = new Dictionary<ZoneCoordinate, int>();
-        int next = 0;
+        var newMeshes = new List<ZoneNavMesh>(_meshes.Length + updated.Count);
+        var newSlots = new Dictionary<ZoneCoordinate, int>(_meshes.Length + updated.Count);
+        var updatedSlots = new HashSet<int>();
+        bool anyRemapped = false;
+
         for (int old = 0; old < _meshes.Length; old++)
         {
             var mesh = _meshes[old];
             var zone = new ZoneCoordinate(mesh.ZoneX, mesh.ZoneZ);
-            remap[old] = -1;
-            if (zones.Contains(zone)) continue;
+            if (removed.Contains(zone) && !updated.ContainsKey(zone))
+            {
+                remap[old] = -1;
+                anyRemapped = true;
+                continue;
+            }
 
+            int next = newMeshes.Count;
             remap[old] = next;
+            if (next != old) anyRemapped = true;
             newSlots.Add(zone, next);
-            newMeshes[next++] = mesh;
+            if (updated.TryGetValue(zone, out var replacement))
+            {
+                newMeshes.Add(replacement);
+                updatedSlots.Add(next);
+            }
+            else
+            {
+                newMeshes.Add(mesh);
+            }
         }
 
-        if (next == 0) return Empty;
-
-        var newLinks = new Dictionary<long, NavLink[]>();
-        var links = new List<NavLink>();
-        foreach (var (key, value) in _links)
+        foreach (var (zone, mesh) in updated)
         {
-            int slot = remap[(int)(key >> 32)];
-            if (slot < 0) continue;
+            if (newSlots.ContainsKey(zone)) continue;
 
-            links.Clear();
-            foreach (var link in value)
-                if (remap[link.To.Zone] >= 0) links.Add(link with { To = new NavRef(remap[link.To.Zone], link.To.Polygon) });
-
-            if (links.Count > 0) newLinks[new NavRef(slot, unchecked((int)key)).Key] = links.ToArray();
+            int next = newMeshes.Count;
+            newSlots.Add(zone, next);
+            newMeshes.Add(mesh);
+            updatedSlots.Add(next);
         }
 
-        return new NavWorld(newMeshes, newSlots, newLinks);
+        if (newMeshes.Count == 0) return Empty;
+
+        var newLinks = CopySurvivingLinks(remap, updatedSlots, anyRemapped);
+        var world = new NavWorld([.. newMeshes], newSlots, newLinks);
+        if (updatedSlots.Count == 0) return world;
+
+        var pending = new Dictionary<long, List<NavLink>>();
+        foreach (int slot in updatedSlots)
+            LinkUpdatedSlot(world, slot, updatedSlots, maxStep, pending);
+
+        foreach (var (key, list) in pending)
+            newLinks[key] = newLinks.TryGetValue(key, out var existing) ? [.. existing, .. list] : [.. list];
+
+        return world;
     }
 
     /// <summary>
-    /// Links the border edges of two adjacent zones where they overlap. (dx, dz) is the direction from <paramref name = "a"/> to <paramref name = "b"/>.
+    /// Copies surviving cross-border links, sharing unchanged arrays when no slot index or endpoint changed.
     /// </summary>
-    void LinkZones(int a, int b, int dx, int dz, float maxStep)
+    Dictionary<long, NavLink[]> CopySurvivingLinks(int[] remap, HashSet<int> updatedSlots, bool anyRemapped)
     {
-        var ma = _meshes[a];
-        var mb = _meshes[b];
-        var edgesA = ma.BorderEdges(dx, dz, skipLinked: false);
-        var edgesB = mb.BorderEdges(-dx, -dz, skipLinked: false);
-        bool alongX = dz != 0; // the shared border line runs along X when the zones are stacked in Z
-        foreach (var ea in edgesA)
+        var newLinks = new Dictionary<long, NavLink[]>(_links.Count);
+        var scratch = new List<NavLink>();
+        foreach (var (key, value) in _links)
         {
-            foreach (var eb in edgesB)
-            {
-                var sa = Span(ma, ea, alongX);
-                var sb = Span(mb, eb, alongX);
-                if (!NavGeometry.SpansMeet(sa, sb, maxStep) && !SurfacesMeet(ma, ea, mb, eb, sa, sb, alongX, maxStep)) continue;
+            int oldSlot = (int)(key >> 32);
+            int newSlot = remap[oldSlot];
+            if (newSlot < 0 || updatedSlots.Contains(newSlot)) continue;
 
-                Add(new NavRef(a, ea.Polygon), new NavLink(ea.Edge, new NavRef(b, eb.Polygon)));
-                Add(new NavRef(b, eb.Polygon), new NavLink(eb.Edge, new NavRef(a, ea.Polygon)));
+            bool needsRewrite = anyRemapped;
+            if (!needsRewrite)
+            {
+                for (int i = 0; i < value.Length; i++)
+                {
+                    int target = remap[value[i].To.Zone];
+                    if (target < 0 || updatedSlots.Contains(target))
+                    {
+                        needsRewrite = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!needsRewrite)
+            {
+                newLinks[key] = value;
+                continue;
+            }
+
+            scratch.Clear();
+            foreach (var link in value)
+            {
+                int target = remap[link.To.Zone];
+                if (target < 0 || updatedSlots.Contains(target)) continue;
+
+                scratch.Add(target == link.To.Zone ? link : link with { To = new NavRef(target, link.To.Polygon) });
+            }
+
+            if (scratch.Count > 0)
+                newLinks[new NavRef(newSlot, unchecked((int)key)).Key] = [.. scratch];
+        }
+
+        return newLinks;
+    }
+
+    /// <summary>
+    /// Links an updated slot to its loaded neighbours without duplicating pairs where both endpoints were updated.
+    /// </summary>
+    static void LinkUpdatedSlot(NavWorld world, int slot, HashSet<int> updatedSlots, float maxStep, Dictionary<long, List<NavLink>> pending)
+    {
+        var mesh = world._meshes[slot];
+        var zone = new ZoneCoordinate(mesh.ZoneX, mesh.ZoneZ);
+        foreach (var (dx, dz) in ZoneClosureData.Sides)
+        {
+            if (!world._slots.TryGetValue(new ZoneCoordinate(zone.X + dx, zone.Y + dz), out int other)) continue;
+            if (updatedSlots.Contains(other) && other < slot) continue;
+
+            LinkZones(world, slot, other, dx, dz, maxStep, pending);
+        }
+    }
+
+    /// <summary>
+    /// Border edge span along the shared axis for sweep-line zone linking.
+    /// </summary>
+    readonly record struct BorderSpan(int Polygon, int Edge, float From, float To, float YFrom, float YTo);
+
+    /// <summary>
+    /// Links the border edges of two adjacent zones where they overlap, using a sweep-line along the shared border axis.
+    /// (dx, dz) is the direction from <paramref name = "a"/> to <paramref name = "b"/>.
+    /// </summary>
+    static void LinkZones(NavWorld world, int a, int b, int dx, int dz, float maxStep, Dictionary<long, List<NavLink>> pending)
+    {
+        var ma = world._meshes[a];
+        var mb = world._meshes[b];
+        bool alongX = dz != 0; // the shared border line runs along X when the zones are stacked in Z
+        var spansA = SortedBorderSpans(ma, dx, dz, alongX);
+        if (spansA.Length == 0) return;
+
+        var spansB = SortedBorderSpans(mb, -dx, -dz, alongX);
+        if (spansB.Length == 0) return;
+
+        // Sweep-line over sorted 1D spans: advance startB while spansB[startB].To < spansA[i].From.
+        int startB = 0;
+        const float overlapSlack = 0.01f;
+        for (int i = 0; i < spansA.Length; i++)
+        {
+            var sa = spansA[i];
+            while (startB < spansB.Length && spansB[startB].To < sa.From - overlapSlack) startB++;
+
+            for (int j = startB; j < spansB.Length; j++)
+            {
+                var sb = spansB[j];
+                if (sb.From > sa.To + overlapSlack) break;
+                if (sb.To < sa.From - overlapSlack) continue;
+
+                var rawA = (sa.From, sa.To, sa.YFrom, sa.YTo);
+                var rawB = (sb.From, sb.To, sb.YFrom, sb.YTo);
+                if (!NavGeometry.SpansMeet(rawA, rawB, maxStep)
+                    && !SurfacesMeet(ma, (sa.Polygon, sa.Edge), mb, (sb.Polygon, sb.Edge), rawA, rawB, alongX, maxStep))
+                    continue;
+
+                AddPending(pending, new NavRef(a, sa.Polygon), new NavLink(sa.Edge, new NavRef(b, sb.Polygon)));
+                AddPending(pending, new NavRef(b, sb.Polygon), new NavLink(sb.Edge, new NavRef(a, sa.Polygon)));
             }
         }
+    }
+
+    /// <summary>
+    /// Collects and sorts border edge spans of <paramref name="mesh"/> on side (<paramref name="dx"/>, <paramref name="dz"/>) by <c>From</c>.
+    /// </summary>
+    static BorderSpan[] SortedBorderSpans(ZoneNavMesh mesh, int dx, int dz, bool alongX)
+    {
+        var edges = mesh.BorderEdges(dx, dz, skipLinked: false);
+        if (edges.Count == 0) return [];
+
+        var spans = new BorderSpan[edges.Count];
+        for (int i = 0; i < edges.Count; i++)
+        {
+            var (p, e) = edges[i];
+            var (from, to, yFrom, yTo) = Span(mesh, (p, e), alongX);
+            spans[i] = new BorderSpan(p, e, from, to, yFrom, yTo);
+        }
+
+        Array.Sort(spans, static (x, y) => x.From.CompareTo(y.From));
+        return spans;
+    }
+
+    /// <summary>
+    /// Appends a pending border link for <paramref name="from"/>.
+    /// </summary>
+    static void AddPending(Dictionary<long, List<NavLink>> pending, NavRef from, NavLink link)
+    {
+        if (!pending.TryGetValue(from.Key, out var list)) pending[from.Key] = list = [];
+        list.Add(link);
     }
 
     /// <summary>
@@ -242,14 +352,7 @@ public sealed class NavWorld
         return NavGeometry.Span(m.Vertices[poly[e.Edge]], m.Vertices[poly[(e.Edge + 1) % poly.Length]], alongX);
     }
 
-    /// <summary>
-    /// Adds a border link to the polygon <paramref name = "from"/>'s links.
-    /// </summary>
-    void Add(NavRef from, NavLink link)
-    {
-        var existing = _links.TryGetValue(from.Key, out var l) ? l : [];
-        _links[from.Key] = [..existing, link];
-    }
+
 
 #region Point queries
     /// <summary>

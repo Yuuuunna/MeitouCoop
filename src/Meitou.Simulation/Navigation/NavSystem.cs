@@ -54,9 +54,33 @@ public sealed class NavSystem : IDisposable
     /// One gate labelling at a time.
     /// </summary>
     readonly object _labelGate = new();
+    /// <summary>
+    /// Last built gate-region labelling and the runtime/level revisions it was computed for, for incremental carry-over.
+    /// </summary>
+    NavGateRegions? _lastGateRegions;
+    /// <summary>
+    /// Runtime revision matching <see cref="_lastGateRegions"/>.
+    /// </summary>
+    long _lastGateRevision = -1;
+    /// <summary>
+    /// Level edit revision matching <see cref="_lastGateRegions"/>.
+    /// </summary>
+    int _lastGateEditRevision = -1;
+    /// <summary>
+    /// Last captured world for gate-region deduplication.
+    /// </summary>
     NavWorld? _gateInputWorld;
+    /// <summary>
+    /// Last captured runtime revision for gate-region deduplication.
+    /// </summary>
     long _gateInputRevision = -1;
+    /// <summary>
+    /// Last captured level edit revision for gate-region deduplication.
+    /// </summary>
     int _gateInputEditRevision = -1;
+    /// <summary>
+    /// Last captured gate-region build token.
+    /// </summary>
     GateRegionBuild? _gateInput;
     readonly object _routeResultGate = new();
     readonly HashSet<ZoneCoordinate> _routeChanges = [];
@@ -627,6 +651,13 @@ public sealed class NavSystem : IDisposable
     public void NewIncarnation(bool requeuePending = true)
     {
         _gateInput = null;
+        lock (_labelGate)
+        {
+            _lastGateRegions = null;
+            _lastGateRevision = -1;
+            _lastGateEditRevision = -1;
+        }
+
         _service.NewIncarnation(requeuePending);
         UpdatePlayerRoute([]);
     }
@@ -684,7 +715,8 @@ public sealed class NavSystem : IDisposable
         long revision = Runtime.Revision;
         if (_gateInput is { } input && GateInputsMatch(mesh, revision)) return input;
         float footprint = GateFootprint;
-        _gateInputEditRevision = _levels.EditRevision;
+        int editRevision = _levels.EditRevision;
+        _gateInputEditRevision = editRevision;
         _gateInputWorld = mesh;
         _gateInputRevision = revision;
         return _gateInput = new(new object (), cancellation =>
@@ -692,7 +724,20 @@ public sealed class NavSystem : IDisposable
             lock (_labelGate)
             {
                 cancellation.ThrowIfCancellationRequested();
-                return NavGateRegions.Label(mesh, footprint, cancellation);
+                if (_lastGateRegions is { } previous
+                    && _lastGateRevision == revision
+                    && _lastGateEditRevision == editRevision
+                    && previous.TryCarryOver(mesh) is { } carried)
+                {
+                    _lastGateRegions = carried;
+                    return carried;
+                }
+
+                var built = NavGateRegions.Label(mesh, footprint, cancellation);
+                _lastGateRegions = built;
+                _lastGateRevision = revision;
+                _lastGateEditRevision = editRevision;
+                return built;
             }
         });
     }
