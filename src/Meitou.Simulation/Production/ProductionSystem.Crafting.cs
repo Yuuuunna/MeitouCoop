@@ -1172,15 +1172,17 @@ public sealed partial class ProductionSystem
         return best;
     }
 
-    /// <summary>The player's town (of the player's faction) a point lies in: the nearest by centre within its radius, or null.</summary>
-    static PlayerTown? PlayerTownAt(World world, Vector3 at, int faction)
+    /// <summary>
+    /// The nearest outpost the carrier owns or shares whose radius contains the point, or null.
+    /// </summary>
+    static PlayerTown? PlayerTownAt(World world, Vector3 at, CharacterCold carrier)
     {
         PlayerTown? best = null;
         float bestD = float.MaxValue;
         foreach (var town in world.Buildings.Towns)
         {
             float d = Gap(town.Position, at);
-            if (town.Owner == faction && d <= town.Radius && d < bestD)
+            if (d <= town.Radius && d < bestD && world.Parties.Assets.Owns(carrier, town.Owner))
                 (best, bestD) = (town, d);
         }
 
