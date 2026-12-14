@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Numerics;
 using Meitou.Data.World;
 using Meitou.Simulation.Factions;
@@ -176,34 +177,18 @@ public sealed partial class World
                 UpcomingEvents = events ? (SystemOf<PopulationSystem>()?.UpcomingEvents(this, FactionName, member.Key) ?? []).Select(FactionInfoView.From).ToArray() : []
             };
         }).ToArray();
-        var buildings = Buildings.Published(BuildingRevision).Where(b => Nearby(b.Position) || Manage(b.Owner))
-            .Select(b => (Manage(b.Owner) ? b : b with { Materials = [] }) with
-            {
-                AuthorityFaction = Construction.ConstructionSystem.Root(Buildings, Buildings.Find(b.Id))?.Owner ?? -1,
-                OutpostNumber = Manage(b.Owner) ? Buildings.Find(b.Id)!.Town : 0
-            }).ToArray();
+        var buildings = CaptureBuildings(Nearby, Manage);
         var workSites = _production?.WorkSites(this, anchors, rules.Radius, Nearby) ?? [];
-        var managedMachines = _production is null ? [] : Machines.All.Where(m => Manage(_production.StorageOwner(this, m.Site)))
-            .Select(m => m.Site).ToHashSet(StringComparer.Ordinal);
+        var managedMachines = _production is null ? null : CollectManagedMachines(Manage);
         var opener = state.ContainerOpener;
         bool canOpen = state.OpenContainer is not null && visible.Contains(opener) && Players.CanControl(connection.Player, opener);
         var openContainer = canOpen ? PublishContainer(connection.Player) : null;
         var openMachine = canOpen && state.MachineWindow is { Request.Issuer: { } issuer } session && issuer == connection.Player
             && session.Machine.Site == state.OpenContainer && Items.ContainerAccess.WindowCurrent(this, state) ? session : null;
-        var machines = _production is null ? [] : Machines.All
-            .Where(m => m.Site != openContainer?.Site && (m == openMachine?.Machine || managedMachines.Contains(m.Site) || Nearby(m.Position)))
-            .Select(m => PublishMachine(m, m == openMachine?.Machine ? openMachine : null)).ToArray();
-        if (openContainer is not null) machines = [.. machines, openContainer];
-        machines = machines.Select(m => m.IsContainer ? m : m with { AuthorityFaction = _production?.StorageOwner(this, m.Site) ?? -1 }).ToArray();
-        MachineSnapshot PublishMachine(Machine machine, Items.MachineContainerSession? ordered)
-        {
-            var view = PublishMachineFor(connection.Player, machine, managedMachines.Contains(machine.Site),
-                ordered is not null || state.ShownMachines.Contains(machine.Site));
-            return ordered is null ? view : view with { ContainerOpener = ordered.Actor, ContainerSessionId = ordered.Id };
-        }
+        var machines = CaptureMachines(connection.Player, state, managedMachines, openContainer, openMachine, Nearby);
 
-        var doors = Fixtures.DoorPicks.Where(d => Nearby(d.Position) || Manage(d.Owner)).ToArray();
-        var doorKeys = doors.Select(d => (d.Building, d.Door)).ToHashSet();
+        var doors = FilterToArray(Fixtures.DoorPicks, d => Nearby(d.Position) || Manage(d.Owner));
+        var (doorStates, doorGroupRevisions) = CaptureDoors(doors);
         var activeFaction = factions.FirstOrDefault(f => f.Faction == state.Faction);
         var conversation = _dialogues?.PublishConversation(this, connection.Player);
         if (conversation is not null && !Players.CanControl(connection.Player, conversation.Player)) conversation = null;
@@ -212,11 +197,10 @@ public sealed partial class World
         var dialogueRequest = _dialogues?.PublishRequest(this, connection.Player);
         if (dialogueRequest is not null && !Players.CanControl(connection.Player, dialogueRequest.Player)) dialogueRequest = null;
         var lead = state.Selection.LastOrDefault(id => owned.Contains(id) && visible.Contains(id), CharacterId.None);
-        var verbs = lead.IsNone ? [] : characters.Select(c => VerbFactsOf(lead, c.Id, state.Faction) is { } facts ? new CharacterVerbView(c.Id, facts) : null)
-            .OfType<CharacterVerbView>().ToArray();
+        var verbs = CaptureVerbs(lead, characters, state.Faction);
         var arrival = _dialogues?.ArrivalResultFor(connection.Player) ?? default;
         var foliageOutposts = CaptureFoliageOutposts(population, anchors, rules.Radius, zones, Manage);
-        var containers = Fixtures.ContainerSpots.Where(c => Nearby(c.Position) || Manage(c.Owner)).ToArray();
+        var containers = FilterToArray(Fixtures.ContainerSpots, c => Nearby(c.Position) || Manage(c.Owner));
         var snapshot = new WorldSnapshot(Tick, characters)
         {
             TutorialFacts = PublishTutorialFacts(population, owned),
@@ -247,11 +231,11 @@ public sealed partial class World
             HeldSerial = state.HeldSerial,
             PlayerTrade = PlayerTrades.Publish(this, connection.Player),
             Party = Parties.Publish(this, connection.Player, visible),
-            Projectiles = (_projectiles?.PublishProjectiles() ?? []).Where(p => Nearby(p.Position)).Select(p => p with { Shooter = visible.Contains(p.Shooter) ? p.Shooter : CharacterId.None }).ToArray(),
-            Speech = PublishSpeech(connection.Player).Where(s => visible.Contains(s.Speaker)).ToArray(),
-            Towns = state.Towns.ToArray(),
-            Camps = state.Camps.ToArray(),
-            KnownFactions = state.KnownFactions.ToHashSet(),
+            Projectiles = CaptureProjectiles(visible, Nearby),
+            Speech = FilterToArray(PublishSpeech(connection.Player), s => visible.Contains(s.Speaker)),
+            Towns = state.Towns.Length == 0 ? [] : [.. state.Towns],
+            Camps = state.Camps.Count == 0 ? [] : [.. state.Camps],
+            KnownFactions = state.KnownFactions.Count == 0 ? FrozenSet<int>.Empty : state.KnownFactions.ToHashSet(),
             MapSquads = _mapSquads.ForPlayer(this, connection.Player, Nearby),
             SquadAi = state.SquadAi,
             PlayerSquads = activeFaction?.Squads ?? [],
@@ -266,7 +250,7 @@ public sealed partial class World
             ActiveSquad = activeFaction?.Squads.Any(s => s.Id == state.Squad) == true ? state.Squad : -1,
             Buildings = buildings,
             BuildingsRevision = Buildings.Revision,
-            CarrierFloors = CarrierSpaces.Floors.Count == 0 ? [] : CarrierSpaces.Floors.Where(VisibleCarrierFloor).ToArray(),
+            CarrierFloors = CarrierSpaces.Floors.Count == 0 ? [] : FilterToArray(CarrierSpaces.Floors, VisibleCarrierFloor),
             TerrainPatches = Terrain.Patches,
             MapPatches = Maps.Patches,
             ContainerSections = Items.ContainerSections.Published(this, state,
@@ -274,43 +258,38 @@ public sealed partial class World
                     || owned.Any(c => Characters.TryResolveNext(c, out int s) && Items.ContainerSources.Reaches(this, s, siteKey))),
             OpenContainer = openContainer?.Site ?? openMachine?.Machine.Site,
             ContainerOpenings = state.ContainerOpenings,
-            NestBuildings = NestBuildings.Published().Where(b => Nearby(b.Position)).Select(b => b with { Materials = [] }).ToArray(),
-            NestMeshes = NestBuildings.Meshes().Where(m => Nearby(m.Position)).ToArray(),
+            NestBuildings = CaptureNestBuildings(Nearby),
+            NestMeshes = FilterToArray(NestBuildings.Meshes(), m => Nearby(m.Position)),
             NestBuildingsRevision = NestBuildings.Revision,
-            Ruins = Fixtures.PublishedRuins().Where(r => Nearby(r.Building.Position)).ToArray(),
+            Ruins = FilterToArray(Fixtures.PublishedRuins(), r => Nearby(r.Building.Position)),
             RuinsRevision = Fixtures.RuinsRevision,
-            EmptiedHouses = Fixtures.PublishedEmptied().Where(b => Nearby(b.Position)).ToArray(),
+            EmptiedHouses = FilterToArray(Fixtures.PublishedEmptied(), b => Nearby(b.Position)),
             EmptiedHousesRevision = Fixtures.EmptiedRevision,
-            Dummies = Fixtures.TrainingSpots.Where(d => Nearby(d.Position) || Manage(d.Owner)).Select(d => d with { SiteRevision = _production?.WorkSiteRevision(this, d.Id) ?? 0 }).ToArray(),
-            Seats = Fixtures.SeatSpots.Where(d => Nearby(d.Position) || Manage(d.Owner)).Select(d => d with { SiteRevision = _production?.WorkSiteRevision(this, d.Id) ?? 0 }).ToArray(),
+            Dummies = CaptureDummies(Nearby, Manage),
+            Seats = CaptureSeats(Nearby, Manage),
             GroundItems = GroundItems.Visible(anchors, rules.Radius, Nearby),
             GroundItemsRevision = GroundItems.Revision,
-            Doors = Fixtures.PublishedDoors().Where(p => doorKeys.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value),
+            Doors = doorStates,
             DoorPicks = doors,
-            DoorGroupRevisions = doors.Select(d => d.Building).Distinct().ToDictionary(b => b, Fixtures.DoorGroupRevision, StringComparer.Ordinal),
-            Beds = Fixtures.BedSpots.Where(b => Nearby(b.Position) || Manage(b.Owner)).ToArray(),
+            DoorGroupRevisions = doorGroupRevisions,
+            Beds = FilterToArray(Fixtures.BedSpots, b => Nearby(b.Position) || Manage(b.Owner)),
             Containers = containers,
             TheftContainers = activeFaction is null || containers.Length == 0
-                ? System.Collections.Frozen.FrozenSet<string>.Empty
+                ? FrozenSet<string>.Empty
                 : Crime.CrimeSystem.TheftContainers(this, activeFaction.Faction, containers, player),
-            Cages = Fixtures.CageSpots(Characters).Where(c => Nearby(c.Position) || Manage(c.Owner))
-                .Select(c => c with { Occupant = visible.Contains(c.Occupant) ? c.Occupant : CharacterId.None }).ToArray(),
+            Cages = CaptureCages(visible, Nearby, Manage),
             OwnedTownBuildings = playable.Where(m => Manage(m.Key)).SelectMany(m => Fixtures.OwnedProperties(m.Key)).ToHashSet(StringComparer.Ordinal),
             Machines = machines,
-            CraftStations = machines.Where(m => m.Craft is not null && managedMachines.Contains(m.Site))
-                .Select(m => _production!.CraftStationOf(this, Machines.Find(m.Site)!, player.OpenFactions.ContainsKey(m.AuthorityFaction)
-                    ? m.AuthorityFaction : state.Faction)).OfType<CraftStationView>().ToArray(),
+            CraftStations = CaptureCraftStations(machines, managedMachines, player, state.Faction),
             WorkSites = workSites,
             MachinesVersion = Machines.Version,
             Research = activeFaction?.Research ?? ResearchSnapshot.Empty,
-            UnlockedBuildings = activeFaction is not null ? Factions.Find(activeFaction.Faction)!.Research.Unlocked.ToHashSet(StringComparer.Ordinal) : new HashSet<string>(),
-            Outposts = (_production?.OutpostView(this) ?? []).Where(o => Manage(o.Owner)).ToArray(),
+            UnlockedBuildings = activeFaction is not null ? Factions.Find(activeFaction.Faction)!.Research.Unlocked.ToHashSet(StringComparer.Ordinal) : FrozenSet<string>.Empty,
+            Outposts = _production is null ? [] : FilterToArray(_production.OutpostView(this), o => Manage(o.Owner)),
             OwnedTowns = _production is null || activeFaction is null ? [] : player.OpenFactions.Keys.Append(activeFaction.Faction)
                 .SelectMany(owner => _production.OwnedTownsView(this, owner)).DistinctBy(t => t.Number).ToArray(),
-            Smiths = (_production?.SmithsView(this) ?? new Dictionary<string, CraftSmithView>())
-                .Where(p => managedMachines.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
-            Crafts = (_production?.CraftsView(this) ?? new Dictionary<string, IReadOnlyList<CraftOptionView>>())
-                .Where(p => managedMachines.Contains(p.Key)).ToDictionary(p => p.Key, p => (IReadOnlyList<CraftOptionView>)p.Value.ToArray(), StringComparer.Ordinal),
+            Smiths = CaptureSmiths(managedMachines),
+            Crafts = CaptureCrafts(managedMachines),
         };
         if (state.InspectedBuilding is { } inspected && (buildings.Any(b => b.Id == inspected) || doors.Any(d => d.Building == inspected)
             || workSites.Any(s => s.Id == inspected) || machines.Any(m => m.Site == inspected)
@@ -338,7 +317,13 @@ public sealed partial class World
             };
         }
         var catalogue = CaptureFactionCatalogue(state, playable.Select(m => m.Key), snapshot);
-        factions = factions.Select(f => f with { Standings = catalogue.Select(c => DescribeStanding(f.Faction, c.Faction)).OfType<FactionStandingView>().ToArray() }).ToArray();
+        for (int i = 0; i < factions.Length; i++)
+        {
+            var standings = new List<FactionStandingView>(catalogue.Count);
+            for (int j = 0; j < catalogue.Count; j++)
+                if (DescribeStanding(factions[i].Faction, catalogue[j].Faction) is { } standing) standings.Add(standing);
+            factions[i] = factions[i] with { Standings = standings.Count == 0 ? [] : standings.ToArray() };
+        }
         return new(connection.World, connection.Player, connection.Generation, 0, GameHours, snapshot, roles.ToArray(), factions)
         {
             ObservationAnchors = anchors,
@@ -354,6 +339,259 @@ public sealed partial class World
             Weather = Weather is IWeatherPresentationSource source ? source.CaptureWeather() : Weather is null
                     ? new WeatherFrame(WeatherTime.FromHours(GameHours), []) { Enabled = false } : null
         };
+    }
+
+    /// <summary>
+    /// Filters a list into an array without LINQ enumerator or closure overhead, returning <c>[]</c> when empty.
+    /// </summary>
+    static T[] FilterToArray<T>(IReadOnlyList<T> source, Func<T, bool> predicate)
+    {
+        if (source.Count == 0) return [];
+        List<T>? list = null;
+        for (int i = 0; i < source.Count; i++)
+        {
+            var item = source[i];
+            if (predicate(item)) (list ??= []).Add(item);
+        }
+
+        return list is null ? [] : list.ToArray();
+    }
+
+    /// <summary>
+    /// Captures visible or managed buildings in a single pass with one lookup per matched building.
+    /// </summary>
+    Construction.BuildingSnapshot[] CaptureBuildings(Func<Vector3, bool> nearby, Func<int, bool> manage)
+    {
+        var published = Buildings.Published(BuildingRevision);
+        if (published.Count == 0) return [];
+        List<Construction.BuildingSnapshot>? result = null;
+        for (int i = 0; i < published.Count; i++)
+        {
+            var b = published[i];
+            bool managed = manage(b.Owner);
+            if (!managed && !nearby(b.Position)) continue;
+            var live = Buildings.Find(b.Id);
+            var trimmed = managed ? b : b with { Materials = [] };
+            (result ??= []).Add(trimmed with
+            {
+                AuthorityFaction = Construction.ConstructionSystem.Root(Buildings, live)?.Owner ?? -1,
+                OutpostNumber = managed ? live!.Town : 0,
+            });
+        }
+
+        return result is null ? [] : result.ToArray();
+    }
+
+    /// <summary>
+    /// Collects machine site keys managed by the player; returns null when no machines are managed.
+    /// </summary>
+    HashSet<string>? CollectManagedMachines(Func<int, bool> manage)
+    {
+        HashSet<string>? managed = null;
+        foreach (var machine in Machines.All)
+            if (manage(_production!.StorageOwner(this, machine.Site)))
+                (managed ??= new(StringComparer.Ordinal)).Add(machine.Site);
+        return managed;
+    }
+
+    /// <summary>
+    /// Captures visible, managed, and open machines in a single pass without intermediate arrays.
+    /// </summary>
+    MachineSnapshot[] CaptureMachines(PlayerId recipient, PlayerState state, HashSet<string>? managedMachines,
+        MachineSnapshot? openContainer, Items.MachineContainerSession? openMachine, Func<Vector3, bool> nearby)
+    {
+        if (_production is null) return openContainer is null ? [] : [openContainer];
+
+        List<MachineSnapshot>? list = null;
+        foreach (var machine in Machines.All)
+        {
+            if (machine.Site == openContainer?.Site) continue;
+            bool isOpen = machine == openMachine?.Machine;
+            bool managed = managedMachines?.Contains(machine.Site) == true;
+            if (!isOpen && !managed && !nearby(machine.Position)) continue;
+
+            var ordered = isOpen ? openMachine : null;
+            var view = PublishMachineFor(recipient, machine, managed, ordered is not null || state.ShownMachines.Contains(machine.Site));
+            if (ordered is not null) view = view with { ContainerOpener = ordered.Actor, ContainerSessionId = ordered.Id };
+            if (!view.IsContainer) view = view with { AuthorityFaction = _production.StorageOwner(this, view.Site) };
+            (list ??= []).Add(view);
+        }
+
+        if (openContainer is not null)
+        {
+            var finalOpen = openContainer.IsContainer ? openContainer
+                : openContainer with { AuthorityFaction = _production.StorageOwner(this, openContainer.Site) };
+            (list ??= []).Add(finalOpen);
+        }
+
+        return list is null ? [] : list.ToArray();
+    }
+
+    /// <summary>
+    /// Projects door states and group revisions directly from the visible door picks without scanning all world doors.
+    /// </summary>
+    (IReadOnlyDictionary<(string Building, int Door), Locks.DoorView> States, IReadOnlyDictionary<string, ulong> Revisions) CaptureDoors(Locks.DoorPick[] doors)
+    {
+        if (doors.Length == 0)
+            return (FrozenDictionary<(string Building, int Door), Locks.DoorView>.Empty, FrozenDictionary<string, ulong>.Empty);
+
+        var published = Fixtures.PublishedDoors();
+        var states = new Dictionary<(string Building, int Door), Locks.DoorView>(doors.Length);
+        var revisions = new Dictionary<string, ulong>(StringComparer.Ordinal);
+        for (int i = 0; i < doors.Length; i++)
+        {
+            var door = doors[i];
+            var key = (door.Building, door.Door);
+            if (published.TryGetValue(key, out var view)) states[key] = view;
+            if (!revisions.ContainsKey(door.Building)) revisions[door.Building] = Fixtures.DoorGroupRevision(door.Building);
+        }
+
+        return (states, revisions);
+    }
+
+    /// <summary>
+    /// Builds character verb facts for the selected lead without LINQ allocations.
+    /// </summary>
+    CharacterVerbView[] CaptureVerbs(CharacterId lead, CharacterSnapshot[] characters, int faction)
+    {
+        if (lead.IsNone || characters.Length == 0) return [];
+        List<CharacterVerbView>? result = null;
+        for (int i = 0; i < characters.Length; i++)
+            if (VerbFactsOf(lead, characters[i].Id, faction) is { } facts) (result ??= []).Add(new(characters[i].Id, facts));
+        return result is null ? [] : result.ToArray();
+    }
+
+    /// <summary>
+    /// Captures nearby projectiles and redacts non-visible shooter identities.
+    /// </summary>
+    ProjectileSnapshot[] CaptureProjectiles(HashSet<CharacterId> visible, Func<Vector3, bool> nearby)
+    {
+        var source = _projectiles?.PublishProjectiles();
+        if (source is null || source.Count == 0) return [];
+        List<ProjectileSnapshot>? list = null;
+        for (int i = 0; i < source.Count; i++)
+        {
+            var p = source[i];
+            if (!nearby(p.Position)) continue;
+            (list ??= []).Add(visible.Contains(p.Shooter) ? p : p with { Shooter = CharacterId.None });
+        }
+
+        return list is null ? [] : list.ToArray();
+    }
+
+    /// <summary>
+    /// Captures nearby nest buildings with private construction materials stripped.
+    /// </summary>
+    Construction.BuildingSnapshot[] CaptureNestBuildings(Func<Vector3, bool> nearby)
+    {
+        var source = NestBuildings.Published();
+        if (source.Count == 0) return [];
+        List<Construction.BuildingSnapshot>? list = null;
+        for (int i = 0; i < source.Count; i++)
+            if (nearby(source[i].Position)) (list ??= []).Add(source[i] with { Materials = [] });
+        return list is null ? [] : list.ToArray();
+    }
+
+    /// <summary>
+    /// Captures visible or managed training dummies with current site revisions.
+    /// </summary>
+    Locks.TrainingSpot[] CaptureDummies(Func<Vector3, bool> nearby, Func<int, bool> manage)
+    {
+        var source = Fixtures.TrainingSpots;
+        if (source.Count == 0) return [];
+        List<Locks.TrainingSpot>? list = null;
+        for (int i = 0; i < source.Count; i++)
+        {
+            var d = source[i];
+            if (!nearby(d.Position) && !manage(d.Owner)) continue;
+            ulong rev = _production?.WorkSiteRevision(this, d.Id) ?? 0;
+            (list ??= []).Add(d.SiteRevision == rev ? d : d with { SiteRevision = rev });
+        }
+
+        return list is null ? [] : list.ToArray();
+    }
+
+    /// <summary>
+    /// Captures visible or managed seats with current site revisions.
+    /// </summary>
+    Locks.SeatSpot[] CaptureSeats(Func<Vector3, bool> nearby, Func<int, bool> manage)
+    {
+        var source = Fixtures.SeatSpots;
+        if (source.Count == 0) return [];
+        List<Locks.SeatSpot>? list = null;
+        for (int i = 0; i < source.Count; i++)
+        {
+            var s = source[i];
+            if (!nearby(s.Position) && !manage(s.Owner)) continue;
+            ulong rev = _production?.WorkSiteRevision(this, s.Id) ?? 0;
+            (list ??= []).Add(s.SiteRevision == rev ? s : s with { SiteRevision = rev });
+        }
+
+        return list is null ? [] : list.ToArray();
+    }
+
+    /// <summary>
+    /// Captures visible or managed cages while redacting occupants outside the recipient's view.
+    /// </summary>
+    Locks.CageSpot[] CaptureCages(HashSet<CharacterId> visible, Func<Vector3, bool> nearby, Func<int, bool> manage)
+    {
+        var source = Fixtures.CageSpots(Characters);
+        if (source.Count == 0) return [];
+        List<Locks.CageSpot>? list = null;
+        for (int i = 0; i < source.Count; i++)
+        {
+            var c = source[i];
+            if (!nearby(c.Position) && !manage(c.Owner)) continue;
+            (list ??= []).Add(c.Occupant.IsNone || visible.Contains(c.Occupant) ? c : c with { Occupant = CharacterId.None });
+        }
+
+        return list is null ? [] : list.ToArray();
+    }
+
+    /// <summary>
+    /// Captures crafting station summaries for managed machines.
+    /// </summary>
+    CraftStationView[] CaptureCraftStations(MachineSnapshot[] machines, HashSet<string>? managedMachines, WorldPlayer player, int faction)
+    {
+        if (managedMachines is null || machines.Length == 0) return [];
+        List<CraftStationView>? list = null;
+        for (int i = 0; i < machines.Length; i++)
+        {
+            var m = machines[i];
+            if (m.Craft is null || !managedMachines.Contains(m.Site)) continue;
+            int owner = player.OpenFactions.ContainsKey(m.AuthorityFaction) ? m.AuthorityFaction : faction;
+            if (_production!.CraftStationOf(this, Machines.Find(m.Site)!, owner) is { } station) (list ??= []).Add(station);
+        }
+
+        return list is null ? [] : list.ToArray();
+    }
+
+    /// <summary>
+    /// Filters smith views to managed machines without scanning when none are managed.
+    /// </summary>
+    IReadOnlyDictionary<string, CraftSmithView> CaptureSmiths(HashSet<string>? managedMachines)
+    {
+        if (managedMachines is null || _production is null) return FrozenDictionary<string, CraftSmithView>.Empty;
+        var all = _production.SmithsView(this);
+        if (all.Count == 0) return FrozenDictionary<string, CraftSmithView>.Empty;
+        var result = new Dictionary<string, CraftSmithView>(StringComparer.Ordinal);
+        foreach (var pair in all)
+            if (managedMachines.Contains(pair.Key)) result[pair.Key] = pair.Value;
+        return result;
+    }
+
+    /// <summary>
+    /// Filters craft option lists to managed machines without scanning when none are managed.
+    /// </summary>
+    IReadOnlyDictionary<string, IReadOnlyList<CraftOptionView>> CaptureCrafts(HashSet<string>? managedMachines)
+    {
+        if (managedMachines is null || _production is null) return FrozenDictionary<string, IReadOnlyList<CraftOptionView>>.Empty;
+        var all = _production.CraftsView(this);
+        if (all.Count == 0) return FrozenDictionary<string, IReadOnlyList<CraftOptionView>>.Empty;
+        var result = new Dictionary<string, IReadOnlyList<CraftOptionView>>(StringComparer.Ordinal);
+        foreach (var pair in all)
+            if (managedMachines.Contains(pair.Key)) result[pair.Key] = pair.Value.ToArray();
+        return result;
     }
 
     /// <summary>

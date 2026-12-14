@@ -823,7 +823,8 @@ public sealed class SecureServerPeer
                                     {
                                         TimeScale = _loop.Runtime.Speed
                                     };
-                                    return (View: publisher.DetachForEncoding(view), Animations: (IReadOnlyDictionary<ulong, AnimationPlaybackState>?)playback, MotionOnly: motionOnly, Destroyed: (IReadOnlySet<ulong>? )destroyed);
+                                    var detached = viewInitialized && criticalOnlyCapture ? view : publisher.DetachForEncoding(view);
+                                    return (View: detached, Animations: (IReadOnlyDictionary<ulong, AnimationPlaybackState>?)playback, MotionOnly: motionOnly, Destroyed: (IReadOnlySet<ulong>? )destroyed);
                                 }, stop.Token).ConfigureAwait(false);
                                 if (capture.View is not { } capturedView)
                                 {
@@ -878,7 +879,9 @@ public sealed class SecureServerPeer
                                 { /* numeric diagnostics only */
                                 }
 
-                                var criticalBatches = publications.Where(item => item.Critical && item.Publication.Frames.Count != 0).Select(item => item.Publication).ToArray();
+                                GameStatePublication[] criticalBatches = publications.Count == 1 && publications[0].Publication.Frames.Count == 0
+                                    ? []
+                                    : publications.Where(item => item.Critical && item.Publication.Frames.Count != 0).Select(item => item.Publication).ToArray();
                                 if (criticalBatches.Length != 0)
                                 {
                                     if (pendingCritical is not null)

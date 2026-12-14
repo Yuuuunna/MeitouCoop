@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Meitou.Data.World;
 using Meitou.Simulation;
@@ -7,19 +8,43 @@ public sealed partial class GameStatePublisher
 {
     const int CriticalPartPayload = 48 * 1024, CriticalPublicationBytes = 60 * 1024, CriticalOutstandingBytes = 256 * 1024;
     readonly record struct CriticalRecord(byte Kind, ulong Entity, uint Generation, ushort Field, byte[] Value);
-    void WritePublicationClock(BinaryWriter writer, PlayerWorldView view)
+
+    /// <summary>
+    /// Writes the publication header clock and recipient identity into the reusable publication buffer.
+    /// </summary>
+    void WritePublicationClock(PublicationBuffer buffer, PlayerWorldView view)
     {
-        writer.Write(view.World.ToByteArray());
-        WriteValue(writer, codec.EncodeComponent(view.Player));
-        writer.Write(view.ConnectionGeneration);
-        writer.Write(view.Publication);
-        writer.Write(view.GameHours);
-        writer.Write(view.TimeScale);
-        writer.Write(view.SimulationStepSeconds);
-        writer.Write(view.Snapshot.Tick);
-        writer.Write(view.Snapshot.StateRevision);
-        writer.Write(view.Weather?.Time.Day ?? 0);
-        writer.Write(view.Weather?.Time.Hours ?? 0);
+        if (_encodedPlayer is null || _encodedPlayerId != view.Player)
+        {
+            _encodedPlayer = codec.EncodeComponent(view.Player);
+            _encodedPlayerId = view.Player;
+        }
+
+        buffer.WriteGuid(view.World);
+        buffer.WriteLengthPrefixed(_encodedPlayer);
+        buffer.WriteUInt64(view.ConnectionGeneration);
+        buffer.WriteUInt64(view.Publication);
+        buffer.WriteDouble(view.GameHours);
+        buffer.WriteDouble(view.TimeScale);
+        buffer.WriteSingle(view.SimulationStepSeconds);
+        buffer.WriteInt64(view.Snapshot.Tick);
+        buffer.WriteUInt64(view.Snapshot.StateRevision);
+        buffer.WriteInt32(view.Weather?.Time.Day ?? 0);
+        buffer.WriteDouble(view.Weather?.Time.Hours ?? 0);
+    }
+
+    /// <summary>
+    /// Builds one 48-byte-header critical fragment directly into an exact-sized byte array.
+    /// </summary>
+    static byte[] BuildCriticalFragment(byte[] payload, int offset, int count, ReadOnlySpan<byte> hash)
+    {
+        byte[] fragment = new byte[48 + count];
+        BinaryPrimitives.WriteUInt64LittleEndian(fragment.AsSpan(0, 8), 0ul);
+        BinaryPrimitives.WriteInt32LittleEndian(fragment.AsSpan(8, 4), payload.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(fragment.AsSpan(12, 4), offset);
+        hash.CopyTo(fragment.AsSpan(16, 32));
+        payload.AsSpan(offset, count).CopyTo(fragment.AsSpan(48, count));
+        return fragment;
     }
 
     /// <summary>Bounded reliable critical changes while bulk is busy. Only events, announced entities' playback,
@@ -49,17 +74,12 @@ public sealed partial class GameStatePublisher
                 records.Add(new(2, 0, 0, 7, events));
             else
             {
-                var hash = SHA256.HashData(events);
+                Span<byte> hash = stackalloc byte[32];
+                SHA256.HashData(events, hash);
                 for (int offset = 0; offset < events.Length; offset += CriticalPartPayload)
                 {
-                    using var fragment = new MemoryStream();
-                    using var w = new BinaryWriter(fragment);
-                    w.Write(0ul);
-                    w.Write(events.Length);
-                    w.Write(offset);
-                    w.Write(hash);
-                    w.Write(events, offset, Math.Min(CriticalPartPayload, events.Length - offset));
-                    records.Add(new(5, 0, 0, 7, fragment.ToArray()));
+                    int count = Math.Min(CriticalPartPayload, events.Length - offset);
+                    records.Add(new(5, 0, 0, 7, BuildCriticalFragment(events, offset, count, hash)));
                 }
             }
         }
@@ -68,23 +88,21 @@ public sealed partial class GameStatePublisher
         {
             if (kind == 6 && value.Length > CriticalPartPayload)
             {
-                var hash = SHA256.HashData(value);
+                Span<byte> hash = stackalloc byte[32];
+                SHA256.HashData(value, hash);
                 for (int offset = 0; offset < value.Length; offset += CriticalPartPayload)
                 {
-                    using var fragment = new MemoryStream();
-                    using var writer = new BinaryWriter(fragment);
-                    writer.Write(0ul);
-                    writer.Write(value.Length);
-                    writer.Write(offset);
-                    writer.Write(hash);
-                    writer.Write(value, offset, Math.Min(CriticalPartPayload, value.Length - offset));
-                    records.Add(new(10, 0, 0, field, fragment.ToArray()));
+                    int count = Math.Min(CriticalPartPayload, value.Length - offset);
+                    records.Add(new(10, 0, 0, field, BuildCriticalFragment(value, offset, count, hash)));
                 }
             }
             else records.Add(new(kind, 0, 0, field, value));
         }, onlyField: 1068);
 
-        var current = view.Snapshot.Characters.ToDictionary(entity => entityOf(entity.Id));
+        var characters = view.Snapshot.Characters;
+        var current = new Dictionary<ulong, CharacterSnapshot>(characters.Count);
+        for (int i = 0; i < characters.Count; i++)
+            current[entityOf(characters[i].Id)] = characters[i];
         foreach (var known in _entities)
         {
             if (!current.TryGetValue(known.Key, out var character) || character.Id != known.Value.Id)
@@ -158,29 +176,31 @@ public sealed partial class GameStatePublisher
         long total = 0;
         for (int i = 0; i < parts.Count; i++)
         {
-            using var stream = new BoundedBuffer(CriticalPublicationBytes);
-            using var writer = new BinaryWriter(stream);
-            WritePublicationClock(writer, view);
-            writer.Write(parts[i].Count);
+            _buffer.Reset(CriticalPublicationBytes);
+            WritePublicationClock(_buffer, view);
+            _buffer.WriteInt32(parts[i].Count);
             var totals = new Dictionary<ushort, long>();
             var zoned = measureZones ? new Dictionary<GameComponentZone, long>() : null;
             (ulong Entity, ushort Field, int Bytes) largest = default;
-            foreach (var record in parts[i])
+            var part = parts[i];
+            for (int r = 0; r < part.Count; r++)
             {
-                writer.Write(record.Kind);
-                writer.Write(record.Entity);
-                writer.Write(record.Generation);
-                writer.Write(record.Field);
-                WriteValue(writer, record.Value);
+                var record = part[r];
+                _buffer.WriteByte(record.Kind);
+                _buffer.WriteUInt64(record.Entity);
+                _buffer.WriteUInt32(record.Generation);
+                _buffer.WriteUInt16(record.Field);
+                _buffer.WriteLengthPrefixed(record.Value);
                 if (measureZones && record.Entity != 0 && record.Value.Length + 19 > largest.Bytes)
                     largest = (record.Entity, record.Field, record.Value.Length + 19);
                 var position = measureZones && record.Entity != 0 ? ZoneOfEntity(record.Entity) : null;
                 CountComponent(totals, zoned, record.Field, record.Value.Length, position);
             }
 
-            var frames = GameStateWire.Split(sessionEpoch, viewEpoch, _sequence + (ulong)i + 1, false, stream.ToArray(), compress: true);
-            int bytes = frames.Sum(f => f.Length);
-            total += Math.Max(bytes, stream.Length);
+            var frames = GameStateWire.Split(sessionEpoch, viewEpoch, _sequence + (ulong)i + 1, false, _buffer.WrittenSpan, compress: true);
+            int bytes = 0;
+            for (int f = 0; f < frames.Count; f++) bytes += frames[f].Length;
+            total += Math.Max(bytes, _buffer.Length);
             if (bytes > 64 * 1024 || total > GameStateWire.MaximumBytes)
                 throw new InvalidDataException("Critical lifecycle publication exceeds outstanding capacity.");
             result.Add(new(_sequence + (ulong)i + 1, false, frames)
@@ -192,6 +212,8 @@ public sealed partial class GameStatePublisher
                 ComponentZoneBytes = zoned,
             });
         }
+
+        _buffer.ReleaseIfOversized();
 
         ZoneCoordinate? ZoneOfEntity(ulong entity)
         {
@@ -249,11 +271,10 @@ public sealed partial class GameStateReplica
     {
         if (entity != 0 || generation != 0 || field != 7 || value.Length <= 48)
             throw new InvalidDataException("Invalid critical event fragment.");
-        using var stream = new MemoryStream(value, false);
-        using var reader = new BinaryReader(stream);
-        ulong revision = reader.ReadUInt64();
-        int length = reader.ReadInt32(), offset = reader.ReadInt32();
-        byte[] hash = reader.ReadBytes(32);
+        ulong revision = BinaryPrimitives.ReadUInt64LittleEndian(value.AsSpan(0, 8));
+        int length = BinaryPrimitives.ReadInt32LittleEndian(value.AsSpan(8, 4));
+        int offset = BinaryPrimitives.ReadInt32LittleEndian(value.AsSpan(12, 4));
+        ReadOnlySpan<byte> hash = value.AsSpan(16, 32);
         int count = value.Length - 48;
         if (revision < publicationRevision || revision - publicationRevision > GameStateWire.MaximumBytes / 19
             || length <= 0 || length > 256 * 1024 || offset < 0 || offset > length - count)
@@ -264,7 +285,7 @@ public sealed partial class GameStateReplica
             return;
         if (applied == revision)
         {
-            if (!hash.AsSpan().SequenceEqual(_valueDigests[key]))
+            if (!hash.SequenceEqual(_valueDigests[key]))
                 throw new InvalidDataException("Conflicting critical event revision.");
             return;
         }
@@ -275,23 +296,25 @@ public sealed partial class GameStateReplica
         {
             if (_criticalEventFragment is { } active && active.Revision == revision)
                 throw new InvalidDataException("Repeated incomplete critical event fragment.");
-            _criticalEventFragment = new(revision, new byte[length], hash);
+            _criticalEventFragment = new(revision, new byte[length], hash.ToArray());
         }
 
-        if (_criticalEventFragment is not { } fragment || fragment.Revision != revision || fragment.Bytes.Length != length || fragment.Offset != offset || !hash.AsSpan().SequenceEqual(fragment.Hash))
+        if (_criticalEventFragment is not { } fragment || fragment.Revision != revision || fragment.Bytes.Length != length || fragment.Offset != offset || !hash.SequenceEqual(fragment.Hash))
             throw new InvalidDataException("Noncontiguous critical event fragments.");
         value.AsSpan(48).CopyTo(fragment.Bytes.AsSpan(offset));
         fragment.Offset += count;
         if (fragment.Offset != length)
             return;
-        if (!SHA256.HashData(fragment.Bytes).AsSpan().SequenceEqual(hash))
+        Span<byte> computed = stackalloc byte[32];
+        SHA256.HashData(fragment.Bytes, computed);
+        if (!computed.SequenceEqual(hash))
             throw new InvalidDataException("Critical event digest mismatch.");
         // Earlier pieces may belong to other publications. Charge the assembled value before allocating its expanded JSON.
         int expanded = GameComponentSchema.ExpandedSize(field, fragment.Bytes);
         reserveExpanded(Math.Max(0, expanded - (long)count));
         _view = GameComponentSchema.ViewFields.Single(f => f.Id == 7).Apply(codec, _view!, fragment.Bytes);
         _revisions[key] = revision;
-        _valueDigests[key] = hash;
+        _valueDigests[key] = fragment.Hash;
         _criticalEventFragment = null;
     }
 
@@ -304,11 +327,10 @@ public sealed partial class GameStateReplica
     {
         if (entity != 0 || generation != 0 || field != 1068 || value.Length <= 48)
             throw new InvalidDataException("Invalid shared visual manifest fragment.");
-        using var stream = new MemoryStream(value, false);
-        using var reader = new BinaryReader(stream);
-        ulong revision = reader.ReadUInt64();
-        int length = reader.ReadInt32(), offset = reader.ReadInt32();
-        byte[] hash = reader.ReadBytes(32);
+        ulong revision = BinaryPrimitives.ReadUInt64LittleEndian(value.AsSpan(0, 8));
+        int length = BinaryPrimitives.ReadInt32LittleEndian(value.AsSpan(8, 4));
+        int offset = BinaryPrimitives.ReadInt32LittleEndian(value.AsSpan(12, 4));
+        ReadOnlySpan<byte> hash = value.AsSpan(16, 32);
         int count = value.Length - 48;
         if (revision < publicationRevision || revision - publicationRevision > GameStateWire.MaximumBytes / 19
             || length <= 0 || length > GameStateWire.MaximumBytes || offset < 0 || offset > length - count)
@@ -317,7 +339,7 @@ public sealed partial class GameStateReplica
         if (applied > revision || _criticalVisualManifest is { } newer && newer.Revision > revision) return;
         if (applied == revision)
         {
-            if (!hash.AsSpan().SequenceEqual(_collections[field].ManifestDigest))
+            if (!hash.SequenceEqual(_collections[field].ManifestDigest))
                 throw new InvalidDataException("Conflicting shared visual manifest revision.");
             return;
         }
@@ -325,16 +347,18 @@ public sealed partial class GameStateReplica
         {
             if (_criticalVisualManifest is { } active && active.Revision == revision)
                 throw new InvalidDataException("Repeated incomplete shared visual manifest.");
-            _criticalVisualManifest = new(revision, new byte[length], hash);
+            _criticalVisualManifest = new(revision, new byte[length], hash.ToArray());
         }
         var fragment = _criticalVisualManifest;
         if (fragment is null || fragment.Revision != revision || fragment.Bytes.Length != length || fragment.Offset != offset
-            || !hash.AsSpan().SequenceEqual(fragment.Hash))
+            || !hash.SequenceEqual(fragment.Hash))
             throw new InvalidDataException("Noncontiguous shared visual manifest fragments.");
         value.AsSpan(48).CopyTo(fragment.Bytes.AsSpan(offset));
         fragment.Offset += count;
         if (fragment.Offset != length) return;
-        if (!SHA256.HashData(fragment.Bytes).AsSpan().SequenceEqual(hash))
+        Span<byte> computed = stackalloc byte[32];
+        SHA256.HashData(fragment.Bytes, computed);
+        if (!computed.SequenceEqual(hash))
             throw new InvalidDataException("Shared visual manifest digest mismatch.");
         reserveExpanded(Math.Max(0, length - (long)count));
         ApplyCollection(6, 0, 0, field, fragment.Bytes, revision);

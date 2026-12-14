@@ -270,6 +270,31 @@ public sealed partial class CharacterAppearance
 {
 
     /// <summary>
+    /// Cached immutable display snapshot for a sealed appearance, paired with the database used to compute <see cref="Shape"/>.
+    /// </summary>
+    sealed record CachedDisplay(GameDatabase Database, CharacterDisplay Display);
+
+    /// <summary>
+    /// Backing field for <see cref="Shape"/>; mutating it invalidates any cached display snapshot.
+    /// </summary>
+    CharacterShapeInput? _shape;
+
+    /// <summary>
+    /// True once factory construction has completed and this appearance's collections are no longer mutated.
+    /// </summary>
+    bool _sealed;
+
+    /// <summary>
+    /// Cached display descriptor for sealed appearances, atomically replaced on cache miss.
+    /// </summary>
+    CachedDisplay? _cachedDisplay;
+
+    /// <summary>
+    /// Whether this appearance was produced by a factory method and can reuse its cached display snapshot across captures.
+    /// </summary>
+    public bool IsDisplayImmutable => _sealed;
+
+    /// <summary>
     /// The CHARACTER it was built from; null when built from a RACE record or an animal.
     /// </summary>
     public GameRecord? Character { get; private init; }
@@ -365,7 +390,15 @@ public sealed partial class CharacterAppearance
     /// <summary>
     /// A fixed body shape for a staged character (the Meitou title's wanderer), used instead of <see cref="CharacterShape.InputFor"/>; null in play.
     /// </summary>
-    public CharacterShapeInput? Shape { get; set; }
+    public CharacterShapeInput? Shape
+    {
+        get => _shape;
+        set
+        {
+            _shape = value;
+            _cachedDisplay = null;
+        }
+    }
 
     /// <summary>
     /// The beard ATTACHMENT from the body file; null when hidden or the head is cut off.
@@ -508,6 +541,7 @@ public sealed partial class CharacterAppearance
         result.LoadAttachmentPoints(installRoot, race);
         AddWeapons(result, female, weapons, options);
         AddCarriedLights(db, installRoot, result, worn, items, loadout, female, options);
+        result.Seal();
         return result;
     }
 
@@ -679,6 +713,7 @@ public sealed partial class CharacterAppearance
         BodyNormalSkinny = null;
         BodyMask = body.Mask;
         PartMap = body.PartMap;
+        _cachedDisplay = null;
     }
 
     /// <summary>
@@ -967,11 +1002,16 @@ public sealed partial class CharacterAppearance
         result.Hair = PickHair(db, race, AttachSlot.Hair, null);
         if (result.Hair is not null) result.AddWorn(result.Hair, false, []);
         result.LoadAttachmentPoints(installRoot, race);
-        if (backpack is null) return result;
+        if (backpack is null)
+        {
+            result.Seal();
+            return result;
+        }
 
         // The bag's mesh (Garru Backpack: pack_beast_luggage.mesh) is skinned to the animal's bones; its physics attachment holds the lantern.
         result.AddWorn(backpack, false, []);
         if (CarriedLights.From(db, installRoot, backpack, false, new Random(0)) is { } carried) result.Lights.Add(carried);
+        result.Seal();
         return result;
     }
 
@@ -1263,6 +1303,7 @@ public sealed partial class CharacterAppearance
         copy.Notes.AddRange(Notes);
         foreach (var (name, point) in AttachmentPoints) copy.AttachmentPoints.Add(name, point);
         foreach (var (name, weight) in PoseWeights) copy.PoseWeights.Add(name, weight);
+        copy.Seal();
         return copy;
     }
 
@@ -1275,6 +1316,7 @@ public sealed partial class CharacterAppearance
     {
         var copy = CopyLook();
         copy.HeadOnly = true;
+        copy.Seal();
         return copy;
     }
 
@@ -1295,6 +1337,7 @@ public sealed partial class CharacterAppearance
                 Point = "hands" });
         copy.Lights.AddRange(Lights);
         foreach (var (name, point) in AttachmentPoints) copy.AttachmentPoints[name] = point;
+        copy.Seal();
         return copy;
     }
 
@@ -1309,10 +1352,13 @@ public sealed partial class CharacterAppearance
 
         var options = new CharacterOptions { Loadout = Loadout, Shaved = Shaved, Faction = Faction?.StringId, HideHat = true };
         var bare = Build(db, installRoot, Character.StringId, options);
+        bare._sealed = false;
+        bare._cachedDisplay = null;
         bare.Shape = Shape;
         bare.Tints = Tints;
         bare.PoseWeights.Clear();
         foreach (var (name, weight) in PoseWeights) bare.PoseWeights.Add(name, weight);
+        bare.Seal();
         return bare;
     }
 
@@ -1471,9 +1517,26 @@ public sealed partial class CharacterAppearance
     }
 
     /// <summary>
+    /// Marks factory construction complete so subsequent <see cref="CaptureDisplay"/> calls can reuse one immutable display snapshot.
+    /// </summary>
+    void Seal() => _sealed = true;
+
+    /// <summary>
     /// Captures the resolved presentation, including mod pose weights and tints, without private loadout or appearance records.
     /// </summary>
-    public CharacterDisplay CaptureDisplay(GameDatabase db) => new()
+    public CharacterDisplay CaptureDisplay(GameDatabase db)
+    {
+        if (_sealed && _cachedDisplay is { } cached && ReferenceEquals(cached.Database, db)) return cached.Display;
+
+        var display = BuildDisplay(db);
+        if (_sealed) _cachedDisplay = new(db, display);
+        return display;
+    }
+
+    /// <summary>
+    /// Builds a fresh <see cref="CharacterDisplay"/> snapshot from this appearance's current state.
+    /// </summary>
+    CharacterDisplay BuildDisplay(GameDatabase db) => new()
     {
         Race = Race,
         Character = Character,
@@ -1562,6 +1625,7 @@ public sealed partial class CharacterAppearance
             appearance.AttachmentPoints.Add(pair.Key, pair.Value);
         foreach (var pair in d.PoseWeights)
             appearance.PoseWeights.Add(pair.Key, pair.Value);
+        appearance.Seal();
         return appearance;
     }
 }

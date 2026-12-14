@@ -1,5 +1,8 @@
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Security.Cryptography;
 using Meitou.Simulation;
@@ -58,27 +61,33 @@ internal interface IGameCollection
 
 internal static class GameCollectionSchema
 {
+    /// <summary>
+    /// Shared per-codec encoded payload cache for deeply immutable reference-type collection records viewed by multiple players.
+    /// </summary>
+    static readonly ConditionalWeakTable<WorldViewCodec, ConditionalWeakTable<object, byte[]>> SharedEncoded = new();
+
     static readonly UTF8Encoding StrictUtf8 = new(false, true);
     internal static readonly IGameCollection[] All = [
         new Collection<GroundItemSnapshot>(1011, v => v.Snapshot.GroundItems, v => v.Id.ToString(CultureInfo.InvariantCulture),
-            (v, x, _, _) => v with { Snapshot = v.Snapshot with { GroundItems = x } }, position: v => v.Position),
+            (v, x, _, _) => v with { Snapshot = v.Snapshot with { GroundItems = x } }, position: v => v.Position, reuseByValue: true),
         new Collection<ContainerSpot>(1013, v => v.Snapshot.Containers, v => v.Id,
-            (v, x, _, _) => v with { Snapshot = v.Snapshot with { Containers = x } }, position: v => v.Position),
+            (v, x, _, _) => v with { Snapshot = v.Snapshot with { Containers = x } }, position: v => v.Position, reuseByValue: true, shareEncoded: true),
         new Collection<BedSpot>(1014, v => v.Snapshot.Beds, v => v.Id,
-            (v, x, _, _) => v with { Snapshot = v.Snapshot with { Beds = x } }, position: v => v.Position),
+            (v, x, _, _) => v with { Snapshot = v.Snapshot with { Beds = x } }, position: v => v.Position, reuseByValue: true, shareEncoded: true),
         new Collection<SeatSpot>(1016, v => v.Snapshot.Seats, v => v.Id,
-            (v, x, _, _) => v with { Snapshot = v.Snapshot with { Seats = x } }, position: v => v.Position),
+            (v, x, _, _) => v with { Snapshot = v.Snapshot with { Seats = x } }, position: v => v.Position, reuseByValue: true, shareEncoded: true),
         new Collection<CageSpot>(1017, v => v.Snapshot.Cages, v => v.Id,
-            (v, x, _, _) => v with { Snapshot = v.Snapshot with { Cages = x } }, position: v => v.Position),
+            (v, x, _, _) => v with { Snapshot = v.Snapshot with { Cages = x } }, position: v => v.Position, reuseByValue: true, shareEncoded: true),
         new Collection<WeatherRegionSnapshot>(9, v => v.Weather?.Regions ?? [], v => v.RegionId,
             (v, x, p, e) => v with { Weather = p ? new(v.Weather?.Time ?? default, x) { Enabled = e } : null },
-            v => v.Weather is not null, v => v.Weather?.Enabled ?? false),
+            v => v.Weather is not null, v => v.Weather?.Enabled ?? false, reuseByValue: true, shareEncoded: true),
         new Collection<Meitou.Simulation.Production.CraftStationView>(1073, v => v.Snapshot.CraftStations, station => station.Site,
-            (view, stations, _, _) => view with { Snapshot = view.Snapshot with { CraftStations = stations } }),
+            (view, stations, _, _) => view with { Snapshot = view.Snapshot with { CraftStations = stations } }, reuseByValue: true),
         new Collection<Meitou.Simulation.Construction.BuildingSnapshot>(1002, v => v.Snapshot.Buildings, building => building.Id,
-            (view, buildings, _, _) => view with { Snapshot = view.Snapshot with { Buildings = buildings } }, position: v => v.Position),
+            (view, buildings, _, _) => view with { Snapshot = view.Snapshot with { Buildings = buildings } }, position: v => v.Position,
+            sameValue: static (a, b) => ReferenceEquals(a, b) || (a.Materials.Count == 0 && b.Materials.Count == 0 && Equals(a, b))),
         new Collection<Meitou.Simulation.Production.OutpostSnapshot>(1075, v => v.Snapshot.OwnedTowns, town => town.Number.ToString(CultureInfo.InvariantCulture),
-            (view, towns, _, _) => view with { Snapshot = view.Snapshot with { OwnedTowns = towns } }, position: v => v.Position),
+            (view, towns, _, _) => view with { Snapshot = view.Snapshot with { OwnedTowns = towns } }, position: v => v.Position, reuseByValue: true, shareEncoded: true),
         new CarrierFloorCollection(),
         new TerrainPatchCollection(),
         new MapPatchCollection(),
@@ -92,10 +101,24 @@ internal static class GameCollectionSchema
     /// </summary>
     internal static int MaximumKeys(ushort field) => field == 1068 ? ModVisualCollection.MaximumKeys : field == 1069 ? ItemTagCollection.BucketCount : field == 1078 ? Meitou.Simulation.Ground.WorldTerrain.MaxPatches : field == 1079 ? Meitou.Simulation.Ground.WorldMaps.MaxPatches * 3 : field == 1080 ? ShowContainers.MaximumSites : 65536;
 
+    /// <summary>
+    /// Internal fast path for collections that can skip re-encoding unchanged immutable items.
+    /// </summary>
+    internal interface IValueTrackingCollection
+    {
+        /// <summary>
+        /// Captures the collection while reusing previously encoded payloads for unchanged items.
+        /// </summary>
+        (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items, Dictionary<string, object>? Values) CaptureTracked(
+            WorldViewCodec codec, PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous,
+            Dictionary<string, object>? previousValues, Action<string, ZoneCoordinate>? locate);
+    }
+
     sealed class Collection<T>(ushort id, Func<PlayerWorldView, IReadOnlyList<T>> get, Func<T, string> key,
         Func<PlayerWorldView, IReadOnlyList<T>, bool, bool, PlayerWorldView> set, Func<PlayerWorldView, bool>? present = null,
         Func<PlayerWorldView, bool>? enabled = null, Func<T, byte[]>? encode = null, Func<byte[], T>? decode = null,
-        Func<T, Vector3>? position = null) : IGameCollection
+        Func<T, Vector3>? position = null, bool reuseByValue = false, bool shareEncoded = false, Func<T, T, bool>? sameValue = null)
+        : IGameCollection, IValueTrackingCollection
     {
         public ushort Id => id;
 
@@ -105,12 +128,30 @@ internal static class GameCollectionSchema
         public (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items) Capture(
             WorldViewCodec codec, PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous, Action<string, ZoneCoordinate>? locate)
         {
+            var (manifest, items, _) = CaptureTracked(codec, view, previous, null, locate);
+            return (manifest, items);
+        }
+
+        /// <summary>
+        /// Captures entries in view order, reusing prior or cross-player shared encoded payloads for unchanged immutable records.
+        /// </summary>
+        public (CollectionManifest Manifest, IReadOnlyList<(string Key, byte[] Value)> Items, Dictionary<string, object>? Values) CaptureTracked(
+            WorldViewCodec codec, PlayerWorldView view, IReadOnlyDictionary<string, byte[]>? previous,
+            Dictionary<string, object>? previousValues, Action<string, ZoneCoordinate>? locate)
+        {
             var values = get(view);
             if (values.Count > 65536) throw new InvalidDataException("Collection exceeds record bound.");
 
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            bool isPresent = present?.Invoke(view) ?? true;
+            bool isEnabled = enabled?.Invoke(view) ?? true;
+            if (values.Count == 0) return (new(isPresent, isEnabled, []), [], null);
+
+            bool trackValues = reuseByValue || sameValue is not null;
+            var seen = new HashSet<string>(values.Count, StringComparer.Ordinal);
             var keys = new string[values.Count];
             var entries = new (string Key, byte[] Value)[values.Count];
+            var tracked = trackValues ? new Dictionary<string, object>(values.Count, StringComparer.Ordinal) : null;
+            var shared = shareEncoded && !typeof(T).IsValueType ? SharedEncoded.GetOrCreateValue(codec) : null;
             for (int i = 0; i < values.Count; i++)
             {
                 var item = values[i];
@@ -121,13 +162,43 @@ internal static class GameCollectionSchema
                         + $"at tick {view.Snapshot.Tick}: {System.Text.Json.JsonSerializer.Serialize(itemKey)}.");
 
                 keys[i] = itemKey;
-                entries[i] = (itemKey, encode?.Invoke(item) ?? JsonComponentCompression.Encode(codec, item));
+                byte[] encoded = EncodeItem(codec, item, itemKey, previous, previousValues, shared);
+                entries[i] = (itemKey, encoded);
+                if (tracked is not null && item is not null) tracked[itemKey] = item;
                 if (locate is not null && position?.Invoke(item) is { } at)
                     locate(itemKey, WorldLayout.ZoneOf(at.X, at.Z));
             }
 
-            return (new(present?.Invoke(view) ?? true, enabled?.Invoke(view) ?? true, keys), entries);
+            return (new(isPresent, isEnabled, keys), entries, tracked);
         }
+
+        /// <summary>
+        /// Reuses the prior or cross-player shared encoding when the item is unchanged, otherwise encodes it.
+        /// </summary>
+        byte[] EncodeItem(WorldViewCodec codec, T item, string itemKey, IReadOnlyDictionary<string, byte[]>? previous,
+            Dictionary<string, object>? previousValues, ConditionalWeakTable<object, byte[]>? shared)
+        {
+            if (previous is not null && previousValues is not null && previousValues.TryGetValue(itemKey, out var priorObj)
+                && priorObj is T priorItem && IsUnchanged(priorItem, item) && previous.TryGetValue(itemKey, out var priorBytes))
+                return priorBytes;
+
+            if (shared is not null && item is not null)
+                return shared.GetValue(item, obj => EncodeRaw(codec, (T)obj));
+
+            return EncodeRaw(codec, item);
+        }
+
+        /// <summary>
+        /// Checks whether two immutable collection items are guaranteed to serialize identically.
+        /// </summary>
+        bool IsUnchanged(T prior, T current) => sameValue is not null
+            ? sameValue(prior, current)
+            : reuseByValue && EqualityComparer<T>.Default.Equals(prior, current);
+
+        /// <summary>
+        /// Encodes a single item using the custom encoder or compressed JSON.
+        /// </summary>
+        byte[] EncodeRaw(WorldViewCodec codec, T item) => encode?.Invoke(item) ?? JsonComponentCompression.Encode(codec, item);
 
         public object Decode(WorldViewCodec codec, string expectedKey, byte[] value)
         {
@@ -150,11 +221,11 @@ internal static class GameCollectionSchema
 
     internal static byte[] Entry(string key, byte[] value)
     {
-        byte[] name = Encoding.UTF8.GetBytes(key);
-        byte[] bytes = new byte[2 + name.Length + value.Length];
-        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes, (ushort)name.Length);
-        name.CopyTo(bytes, 2);
-        value.CopyTo(bytes, 2 + name.Length);
+        int nameLength = Encoding.UTF8.GetByteCount(key);
+        byte[] bytes = new byte[2 + nameLength + value.Length];
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes, (ushort)nameLength);
+        Encoding.UTF8.GetBytes(key, bytes.AsSpan(2, nameLength));
+        value.AsSpan().CopyTo(bytes.AsSpan(2 + nameLength));
         return bytes;
     }
 
@@ -197,64 +268,139 @@ internal static class GameCollectionSchema
         int count = manifest.Keys.Count;
         if (count > maximumKeys)
             throw new InvalidDataException("Collection exceeds record bound.");
-        long[]? ints = count > 0 ? new long[count] : null;
-        if (ints is not null)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                string key = manifest.Keys[i];
-                if (!long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out long v) || v < 0 || v.ToString(CultureInfo.InvariantCulture) != key)
-                {
-                    ints = null;
-                    break;
-                }
 
-                ints[i] = v;
-            }
+        long[]? pooledInts = count > 0 ? ArrayPool<long>.Shared.Rent(count) : null;
+        try
+        {
+            bool integerKeys = pooledInts is not null && TryParseIntegerKeys(manifest.Keys, pooledInts, count);
+            var buffer = new ArrayBufferWriter<byte>(integerKeys ? 32 : Math.Min(65536, 8 + count * 16));
+            WriteByte(buffer, 1);
+            byte flags = (byte)((manifest.Present ? 1 : 0) | (manifest.Enabled ? 2 : 0) | (integerKeys ? 4 : 0));
+            WriteByte(buffer, flags);
+            Write7BitEncodedInt(buffer, count);
+            if (integerKeys)
+                WriteIntegerRuns(buffer, pooledInts!.AsSpan(0, count));
+            else
+                WriteStringKeys(buffer, manifest.Keys);
+
+            return buffer.WrittenSpan.ToArray();
+        }
+        finally
+        {
+            if (pooledInts is not null) ArrayPool<long>.Shared.Return(pooledInts);
+        }
+    }
+
+    /// <summary>
+    /// Parses non-negative canonical decimal keys into <paramref name="destination"/>; returns false on any non-canonical key.
+    /// </summary>
+    static bool TryParseIntegerKeys(IReadOnlyList<string> keys, long[] destination, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            string key = keys[i];
+            if (!long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out long value)
+                || value < 0 || value.ToString(CultureInfo.InvariantCulture) != key)
+                return false;
+
+            destination[i] = value;
         }
 
-        using var stream = new MemoryStream(ints is not null ? 32 : Math.Min(65536, 8 + count * 16));
-        using var writer = new BinaryWriter(stream);
-        writer.Write((byte)1);
-        byte flags = (byte)((manifest.Present ? 1 : 0) | (manifest.Enabled ? 2 : 0) | (ints is not null ? 4 : 0));
-        writer.Write(flags);
-        writer.Write7BitEncodedInt(count);
-        if (ints is not null)
-        {
-            var runs = new List<(long Start, int Extra)>();
-            for (int i = 0; i < ints.Length;)
-            {
-                long start = ints[i];
-                int extra = 0;
-                while (i + 1 + extra < ints.Length && ints[i + extra] < long.MaxValue && ints[i + 1 + extra] == ints[i + extra] + 1)
-                    extra++;
-                runs.Add((start, extra));
-                i += 1 + extra;
-            }
+        return true;
+    }
 
-            writer.Write7BitEncodedInt(runs.Count);
-            long prevEnd = 0;
-            foreach (var(start, extra)in runs)
-            {
-                long delta = start - prevEnd;
-                ulong zigzag = (ulong)((delta << 1) ^ (delta >> 63));
-                writer.Write7BitEncodedInt64(unchecked((long)zigzag));
-                writer.Write7BitEncodedInt(extra);
-                prevEnd = start + extra;
-            }
-        }
-        else
+    /// <summary>
+    /// Writes zigzag-delta run-length encoded integer keys matching <see cref="DecodeManifest"/>.
+    /// </summary>
+    static void WriteIntegerRuns(ArrayBufferWriter<byte> buffer, ReadOnlySpan<long> ints)
+    {
+        int runCount = 0;
+        for (int i = 0; i < ints.Length;)
         {
-            foreach (var key in manifest.Keys)
-            {
-                ValidateKey(key);
-                byte[] utf8 = StrictUtf8.GetBytes(key);
-                writer.Write7BitEncodedInt(utf8.Length);
-                writer.Write(utf8);
-            }
+            int extra = 0;
+            while (i + 1 + extra < ints.Length && ints[i + extra] < long.MaxValue && ints[i + 1 + extra] == ints[i + extra] + 1)
+                extra++;
+            runCount++;
+            i += 1 + extra;
         }
 
-        return stream.ToArray();
+        Write7BitEncodedInt(buffer, runCount);
+        long prevEnd = 0;
+        for (int i = 0; i < ints.Length;)
+        {
+            long start = ints[i];
+            int extra = 0;
+            while (i + 1 + extra < ints.Length && ints[i + extra] < long.MaxValue && ints[i + 1 + extra] == ints[i + extra] + 1)
+                extra++;
+            long delta = start - prevEnd;
+            ulong zigzag = (ulong)((delta << 1) ^ (delta >> 63));
+            Write7BitEncodedInt64(buffer, unchecked((long)zigzag));
+            Write7BitEncodedInt(buffer, extra);
+            prevEnd = start + extra;
+            i += 1 + extra;
+        }
+    }
+
+    /// <summary>
+    /// Writes length-prefixed strict UTF-8 string keys without intermediate byte arrays.
+    /// </summary>
+    static void WriteStringKeys(ArrayBufferWriter<byte> buffer, IReadOnlyList<string> keys)
+    {
+        for (int i = 0; i < keys.Count; i++)
+        {
+            string key = keys[i];
+            ValidateKey(key);
+            int byteCount = StrictUtf8.GetByteCount(key);
+            Write7BitEncodedInt(buffer, byteCount);
+            Span<byte> dest = buffer.GetSpan(byteCount);
+            int written = StrictUtf8.GetBytes(key, dest);
+            buffer.Advance(written);
+        }
+    }
+
+    /// <summary>
+    /// Appends a single byte to the buffer writer.
+    /// </summary>
+    static void WriteByte(ArrayBufferWriter<byte> buffer, byte value)
+    {
+        buffer.GetSpan(1)[0] = value;
+        buffer.Advance(1);
+    }
+
+    /// <summary>
+    /// Appends a 7-bit encoded 32-bit integer identical to <see cref="BinaryWriter.Write7BitEncodedInt"/>.
+    /// </summary>
+    static void Write7BitEncodedInt(ArrayBufferWriter<byte> buffer, int value)
+    {
+        uint remaining = (uint)value;
+        Span<byte> span = buffer.GetSpan(5);
+        int written = 0;
+        while (remaining > 0x7Fu)
+        {
+            span[written++] = (byte)(remaining | ~0x7Fu);
+            remaining >>= 7;
+        }
+
+        span[written++] = (byte)remaining;
+        buffer.Advance(written);
+    }
+
+    /// <summary>
+    /// Appends a 7-bit encoded 64-bit integer identical to <see cref="BinaryWriter.Write7BitEncodedInt64"/>.
+    /// </summary>
+    static void Write7BitEncodedInt64(ArrayBufferWriter<byte> buffer, long value)
+    {
+        ulong remaining = (ulong)value;
+        Span<byte> span = buffer.GetSpan(10);
+        int written = 0;
+        while (remaining > 0x7Fu)
+        {
+            span[written++] = (byte)((uint)remaining | ~0x7Fu);
+            remaining >>= 7;
+        }
+
+        span[written++] = (byte)remaining;
+        buffer.Advance(written);
     }
 
     internal static CollectionManifest DecodeManifest(byte[] bytes, int maximumKeys = 65536)
@@ -340,10 +486,11 @@ public sealed partial class GameStatePublisher
     /// </summary>
     readonly HashSet<string> _criticalVisualDirty = new(StringComparer.Ordinal);
     bool _criticalVisualMembershipDirty;
-    sealed class EncodedCollection(CollectionManifest manifest, Dictionary<string, byte[]> items)
+    sealed class EncodedCollection(CollectionManifest manifest, Dictionary<string, byte[]> items, Dictionary<string, object>? values = null)
     {
         internal CollectionManifest Manifest = manifest;
         internal Dictionary<string, byte[]> Items = items;
+        internal Dictionary<string, object>? Values = values;
     }
 
     long CaptureCollections(PlayerWorldView view, Action<byte, ushort, byte[], ZoneCoordinate?> add, bool measureZones = false, ushort? onlyField = null)
@@ -355,47 +502,85 @@ public sealed partial class GameStatePublisher
         {
             if (schema.Id is TerrainPatchPublication.Field or MapPatchPublication.Field) continue;
             if (onlyField is { } field && field != schema.Id) continue;
+
             _collections.TryGetValue(schema.Id, out var previousCollection);
             locations?.Clear();
-            var captured = schema.Capture(codec, view, previousCollection?.Items, locate);
-            var current = captured.Items.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
-            byte[]? encodedManifest = null;
+            CollectionManifest capturedManifest;
+            IReadOnlyList<(string Key, byte[] Value)> capturedItems;
+            Dictionary<string, object>? capturedValues = null;
+            if (schema is GameCollectionSchema.IValueTrackingCollection tracked)
+            {
+                (capturedManifest, capturedItems, capturedValues) = tracked.CaptureTracked(codec, view, previousCollection?.Items, previousCollection?.Values, locate);
+            }
+            else
+            {
+                var raw = schema.Capture(codec, view, previousCollection?.Items, locate);
+                capturedManifest = raw.Manifest;
+                capturedItems = raw.Items;
+            }
+
             bool criticalVisuals = schema.Id == 1068 && onlyField == 1068;
-            bool changedMembership = previousCollection is null || !SameManifest(captured.Manifest, previousCollection.Manifest);
+            bool changedMembership = previousCollection is null || !SameManifest(capturedManifest, previousCollection.Manifest);
             if (schema.Id == 1068 && !criticalVisuals && _sequence != 1 && changedMembership) _criticalVisualMembershipDirty = true;
-            bool announceVisualMembership = criticalVisuals && (_criticalVisualMembershipDirty || !SameManifest(captured.Manifest, _criticalVisualMembership));
+            bool announceVisualMembership = criticalVisuals && (_criticalVisualMembershipDirty || !SameManifest(capturedManifest, _criticalVisualMembership));
+
+            // Fast path: empty unchanged collection needs no dictionary or item iteration.
+            if (capturedItems.Count == 0 && previousCollection is { Items.Count: 0 } && !changedMembership && !announceVisualMembership)
+            {
+                total += 16 + 19;
+                if (total > GameStateWire.MaximumBytes)
+                    throw new InvalidDataException("Keyed collection capture exceeds bulk bound.");
+                if (schema.Id == 1068) RememberVisualDefinitions(previousCollection.Items, capturedManifest, criticalVisuals || _sequence == 1);
+                continue;
+            }
+
+            var current = new Dictionary<string, byte[]>(capturedItems.Count, StringComparer.Ordinal);
+            for (int i = 0; i < capturedItems.Count; i++)
+                current[capturedItems[i].Key] = capturedItems[i].Value;
+
+            byte[]? encodedManifest = null;
             if (changedMembership || announceVisualMembership)
             {
-                encodedManifest = GameCollectionSchema.EncodeManifest(captured.Manifest, GameCollectionSchema.MaximumKeys(schema.Id));
+                encodedManifest = GameCollectionSchema.EncodeManifest(capturedManifest, GameCollectionSchema.MaximumKeys(schema.Id));
                 add(6, schema.Id, encodedManifest, null);
             }
 
             total += (encodedManifest?.Length ?? 16) + 19;
-            total += current.Sum(p => (long)GameCollectionSchema.ExpandedItemSize(schema.Id, p.Value)
-                + Encoding.UTF8.GetByteCount(p.Key) + 21);
+            for (int i = 0; i < capturedItems.Count; i++)
+            {
+                var item = capturedItems[i];
+                total += GameCollectionSchema.ExpandedItemSize(schema.Id, item.Value) + Encoding.UTF8.GetByteCount(item.Key) + 21L;
+            }
             if (total > GameStateWire.MaximumBytes)
                 throw new InvalidDataException("Keyed collection capture exceeds bulk bound.");
-            foreach (var item in captured.Items)
+
+            for (int i = 0; i < capturedItems.Count; i++)
             {
+                var item = capturedItems[i];
                 bool changed = previousCollection is null || !previousCollection.Items.TryGetValue(item.Key, out var old)
-                    || !old.AsSpan().SequenceEqual(item.Value);
+                    || (!ReferenceEquals(old, item.Value) && !old.AsSpan().SequenceEqual(item.Value));
                 if (schema.Id == 1068 && !criticalVisuals && _sequence != 1 && changed) _criticalVisualDirty.Add(item.Key);
                 if (changed || criticalVisuals && (NeedsVisualDefinition(item.Key, item.Value) || _criticalVisualDirty.Contains(item.Key)))
                     add(7, schema.Id, GameCollectionSchema.Entry(item.Key, item.Value),
                         locations?.TryGetValue(item.Key, out var location) == true ? location : null);
             }
+
             // Transient visuals withdraw through their complete manifest. Separate removals would break the complete old manifest while
             // a large critical burst is still delivering its new entries, and would retain redundant per-event deletion tombstones.
             if (previousCollection is not null && schema.Id is not (1068 or 1069))
-                foreach (var key in previousCollection.Items.Keys.Where(k => !current.ContainsKey(k)))
+            {
+                foreach (var key in previousCollection.Items.Keys)
                 {
+                    if (current.ContainsKey(key)) continue;
                     total += Encoding.UTF8.GetByteCount(key) + 21L;
                     if (total > GameStateWire.MaximumBytes)
                         throw new InvalidDataException("Keyed collection capture exceeds bulk bound.");
                     add(8, schema.Id, GameCollectionSchema.Entry(key, []), null);
                 }
-            _collections[schema.Id] = new(captured.Manifest, current);
-            if (schema.Id == 1068) RememberVisualDefinitions(current, captured.Manifest, criticalVisuals || _sequence == 1);
+            }
+
+            _collections[schema.Id] = new(capturedManifest, current, capturedValues);
+            if (schema.Id == 1068) RememberVisualDefinitions(current, capturedManifest, criticalVisuals || _sequence == 1);
         }
 
         return total;
