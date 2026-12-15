@@ -181,7 +181,7 @@ sealed class CharacterEditorPanel(PlayerInterface player)
                     throw new InvalidDataException("Remote surgery has no editor view.");
                 remoteRecord = CreationAppearanceEditing.SurgeryPreview(data.Db, data.InstallRoot, editor);
             }
-            catch (Exception err) when (err is InvalidDataException or InvalidOperationException)
+            catch (Exception err) when (err is InvalidDataException or InvalidOperationException or ArgumentException)
             {
                 player.Notice("Could not open surgery: the server appearance does not match the local editor.", error: true);
                 return false;

@@ -264,7 +264,12 @@ public sealed partial class DialogueSystem
                 if (editSession != Guid.Empty)
                 {
                     var editor = EditorViewOf(world, target);
-                    if (c.Actor is not null) Editing.CharacterEditSessions.SetSurgeryBaseline(world, editSession, editor);
+                    if (c.Actor is not null && editor is not null)
+                    {
+                        var baseline = _data.Appearances?.SurgeryBaseline(editor);
+                        Editing.CharacterEditSessions.SetSurgeryBaseline(world, editSession, baseline);
+                        if (baseline is null) editor = null;
+                    }
                     InteractionOf(c).Request = new DialogueRequest(++_requestId, DialogueRequestKind.CharacterEditor, target, me)
                     { EditSession = editSession, Editor = editor };
                 }
