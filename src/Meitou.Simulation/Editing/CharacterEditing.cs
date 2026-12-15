@@ -185,6 +185,12 @@ public static class CharacterEditing
         try
         {
             var baseline = session?.SurgeryBaseline;
+            if (edit.Issuer is not null && edit.Kind == EditKind.Surgery && baseline is null)
+            {
+                Post("The server could not prepare the surgery editor.");
+                return;
+            }
+
             var choice = new CreationAppearanceChoice(proposedRace.StringId, controls.Female,
                 controls.Controls.Where(c => baseline is null || ChangedControl(baseline, c))
                     .Select(c => new CreationSlider(c.Tab, c.Kind, c.Label, c.Value)).ToArray(),
