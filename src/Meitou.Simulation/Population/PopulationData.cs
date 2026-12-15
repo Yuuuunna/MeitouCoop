@@ -69,6 +69,11 @@ public interface IAppearanceSource
 
     CreationEditorView? CreationEditor(FcsRecord original) => null;
 
+    /// <summary>
+    /// Applies a validated delta from a remote surgery without rewriting unedited controls.
+    /// </summary>
+    FcsRecord? ApplySurgery(FcsRecord original, CreationAppearanceChoice choice, int seed) => null;
+
 }
 
 /// <summary>
@@ -214,6 +219,10 @@ public sealed class GeneratedAppearances(GameDatabase db, string installRoot) : 
 
     public FcsRecord? CreationAppearance(FcsRecord original, CreationAppearanceChoice choice, int seed)
         => CreationAppearanceEditing.Apply(db, installRoot, original, choice, seed);
+
+    /// <inheritdoc />
+    public FcsRecord? ApplySurgery(FcsRecord original, CreationAppearanceChoice choice, int seed)
+        => CreationAppearanceEditing.ApplySurgery(db, installRoot, original, choice, seed);
 
 }
 

@@ -184,10 +184,15 @@ public static class CharacterEditing
         FcsRecord? record;
         try
         {
+            var baseline = session?.SurgeryBaseline;
             var choice = new CreationAppearanceChoice(proposedRace.StringId, controls.Female,
-                controls.Controls.Select(c => new CreationSlider(c.Tab, c.Kind, c.Label, c.Value)).ToArray(),
-                controls.Pickers.Select(p => new CreationPicker(p.Kind, p.Selected)).ToArray());
-            record = data.Appearances?.CreationAppearance(basis, choice, look.Loadout?.Seed ?? 0);
+                controls.Controls.Where(c => baseline is null || ChangedControl(baseline, c))
+                    .Select(c => new CreationSlider(c.Tab, c.Kind, c.Label, c.Value)).ToArray(),
+                controls.Pickers.Where(p => baseline is null || baseline.Pickers.Any(b => b.Kind == p.Kind && b.Selected != p.Selected))
+                    .Select(p => new CreationPicker(p.Kind, p.Selected)).ToArray());
+            record = baseline is null
+                ? data.Appearances?.CreationAppearance(basis, choice, look.Loadout?.Seed ?? 0)
+                : data.Appearances?.ApplySurgery(basis, choice, look.Loadout?.Seed ?? 0);
         }
         catch (InvalidDataException) { Post("The edited look has an invalid control."); return; }
         if (record is null) { Post("The edited look could not be validated."); return; }
@@ -205,6 +210,13 @@ public static class CharacterEditing
         }
 
         // The look: the new record wearing what the character wears now.
+        if (ReferenceEquals(record, basis) && session is { Paid: true })
+        {
+            Rename(cold, edit.Name);
+            session.Applied = true;
+            return;
+        }
+
         var worn = cold.Inventory is { } inventory ? SavedKit.FromInventory(inventory) : [];
         var kit = SavedKit.LoadoutOf(record, worn, data.Db, look.Loadout?.Seed ?? 0);
         if (kit is not null) SavedKit.SetLimbs(kit, body.Medical, data.Db);   // stumps and prosthetics stay on the edited look
@@ -234,6 +246,14 @@ public static class CharacterEditing
         Rename(cold, edit.Name);
         if (session is not null) session.Applied = true;
     }
+
+    /// <summary>
+    /// Compares a validated submission against the value actually offered by the preview.
+    /// </summary>
+    static bool ChangedControl(CreationEditorView baseline, CreationEditorControl control) =>
+        baseline.Controls.Any(c => c.Tab == control.Tab && c.Kind == control.Kind && c.Label == control.Label
+            && c.Min == control.Min && c.Max == control.Max
+            && Math.Clamp(c.Value, c.Min, c.Max) != control.Value);
 
     /// <summary>
     /// The race record the edited look names (its first <c>race</c> reference); null when it names none.

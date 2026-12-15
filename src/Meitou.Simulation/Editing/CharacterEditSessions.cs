@@ -15,6 +15,12 @@ public static class CharacterEditSessions
         /// The editor-open side effect already ran; retries cannot grow back hair after a later shaving.
         /// </summary>
         public bool Opened;
+
+        /// <summary>
+        /// Appearance controls offered to this remote surgery, before the editor-open side effect.
+        /// </summary>
+        public Meitou.Data.Characters.CreationEditorView? SurgeryBaseline;
+
     }
     static readonly ConditionalWeakTable<World, Dictionary<Guid, Session>> Sessions = new();
 
@@ -51,6 +57,14 @@ public static class CharacterEditSessions
             world.Players.Find(actor)?.MembershipRevision(cold.Faction) ?? 0, paid, renameOnly);
         Sessions.GetOrCreateValue(world)[session.Id] = session;
         return session.Id;
+    }
+
+    /// <summary>
+    /// Retains the exact offered remote surgery view for comparison on confirm.
+    /// </summary>
+    internal static void SetSurgeryBaseline(World world, Guid id, Meitou.Data.Characters.CreationEditorView? view)
+    {
+        if (Sessions.GetOrCreateValue(world).TryGetValue(id, out var session)) session.SurgeryBaseline = view;
     }
 
     public static void CloseForPlayer(World world, PlayerId player)

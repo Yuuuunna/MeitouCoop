@@ -1,4 +1,6 @@
 using Meitou.Data.Fcs;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Meitou.Data.Characters;
 
@@ -9,7 +11,13 @@ public sealed record CreationEditorControl(EditorTab Tab, EditorControlKind Kind
 public sealed record CreationEditorOption(string? Record, string Label);
 public sealed record CreationEditorPicker(EditorControlKind Kind, string? Selected, CreationEditorOption[] Options);
 public sealed record CreationEditorView(string Race, bool Female, bool CanChangeGender, string[] AllowedRaces,
-    CreationEditorControl[] Controls, CreationEditorPicker[] Pickers);
+    CreationEditorControl[] Controls, CreationEditorPicker[] Pickers)
+{
+    /// <summary>
+    /// The ordered stance IDs must match before an ordinal from a remote snapshot is used.
+    /// </summary>
+    public string? StanceSchema { get; init; }
+}
 
 /// <summary>Only editor controls are accepted. All record keys and bounds come from server content.</summary>
 public static class CreationAppearanceEditing
@@ -28,6 +36,28 @@ public static class CreationAppearanceEditing
         return Apply(db, installRoot, record, choice, 1);
     }
 
+    /// <summary>
+    /// Reconstructs a remote surgery preview only if the local controls agree with the server.
+    /// </summary>
+    public static FcsRecord SurgeryPreview(GameDatabase db, string installRoot, CreationEditorView view)
+    {
+        var record = new FcsRecord { Type = (int)FcsRecordType.CharacterAppearance };
+        record.References["race"] = [new(view.Race, 0, 0, 0)];
+        record.Bools["sex female"] = view.Female;
+        var local = Describe(db, installRoot, record);
+        if (local is null || local.Race != view.Race || local.StanceSchema != view.StanceSchema || local.Controls.Length != view.Controls.Length
+            || !local.Controls.Select(c => (c.Tab, c.Kind, c.Label, c.Min, c.Max)).ToHashSet()
+                .SetEquals(view.Controls.Select(c => (c.Tab, c.Kind, c.Label, c.Min, c.Max)))
+            || local.Pickers.Length != view.Pickers.Length
+            || view.Pickers.Any(p => !local.Pickers.Any(q => q.Kind == p.Kind
+                && q.Options.Select(o => o.Record).SequenceEqual(p.Options.Select(o => o.Record)))))
+            throw new InvalidDataException("Surgery editor content does not match.");
+        return ToRecord(db, installRoot, view with
+        {
+            Controls = view.Controls.Select(c => c with { Value = Math.Clamp(c.Value, c.Min, c.Max) }).ToArray()
+        });
+    }
+
     public static CreationEditorView? Describe(GameDatabase db, string installRoot, FcsRecord original)
     {
         var draft = new CharacterDraft(db, installRoot, original, "");
@@ -41,10 +71,28 @@ public static class CreationAppearanceEditing
                 choices.Select(r => new CreationEditorOption(r?.StringId, r?.Name ?? "None")).ToArray());
         }).ToArray();
         return new(draft.Race.StringId, draft.Female, !draft.Race.GetBool("single gender"),
-            PlayableRaces.Of(db).SelectMany(g => g.Races).Select(r => r.StringId).Prepend(draft.Race.StringId).Distinct(StringComparer.Ordinal).ToArray(), controls, pickers);
+            PlayableRaces.Of(db).SelectMany(g => g.Races).Select(r => r.StringId).Prepend(draft.Race.StringId).Distinct(StringComparer.Ordinal).ToArray(), controls, pickers)
+        {
+            StanceSchema = draft.IdleStances.Count == 0 ? null : Convert.ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\0", draft.IdleStances))))
+        };
     }
 
     public static FcsRecord Apply(GameDatabase db, string installRoot, FcsRecord original, CreationAppearanceChoice choice, int seed)
+        => ApplyControls(db, installRoot, original, choice, seed, sanitize: true);
+
+    /// <summary>
+    /// Applies only changed, server-validated surgery controls to the current original.
+    /// </summary>
+    public static FcsRecord ApplySurgery(GameDatabase db, string installRoot, FcsRecord original, CreationAppearanceChoice choice, int seed)
+        => choice.Sliders.Count == 0 && choice.Pickers.Count == 0
+            ? original
+            : ApplyControls(db, installRoot, original, choice, seed, sanitize: false);
+
+    /// <summary>
+    /// Validates control identities, limits, and picker choices before applying them.
+    /// </summary>
+    static FcsRecord ApplyControls(GameDatabase db, string installRoot, FcsRecord original, CreationAppearanceChoice choice, int seed, bool sanitize)
     {
         var race = db.Find(choice.Race);
         if (race is not { Type: FcsRecordType.Race } || choice.Female && race.GetBool("single gender"))
@@ -73,6 +121,6 @@ public static class CreationAppearanceEditing
             if (index < 0) throw new InvalidDataException("Creation picker option is not allowed for this race.");
             draft.SetOption(value.Kind, index);
         }
-        return CharacterDraft.Sanitize(db, installRoot, draft.Record, race);
+        return sanitize ? CharacterDraft.Sanitize(db, installRoot, draft.Record, race) : draft.Record;
     }
 }

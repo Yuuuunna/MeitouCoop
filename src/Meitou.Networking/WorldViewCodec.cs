@@ -520,7 +520,7 @@ public sealed partial class WorldViewCodec
             || editor.AllowedRaces.Any(race => race is not { Length: > 0 and <= 4096 }))
             throw new InvalidDataException("Invalid dialogue editor races.");
 
-        if (editor.Controls is not { Length: <= 1024 } || editor.Controls.Any(control =>
+        if (editor.StanceSchema is { Length: not 64 } || editor.Controls is not { Length: <= 1024 } || editor.Controls.Any(control =>
             control is not { Label.Length: <= 4096 } || !Enum.IsDefined(control.Tab) || !Enum.IsDefined(control.Kind)))
             throw new InvalidDataException("Invalid dialogue editor controls.");
 
