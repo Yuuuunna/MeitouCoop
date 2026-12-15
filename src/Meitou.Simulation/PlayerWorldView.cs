@@ -86,19 +86,22 @@ public sealed record PlayerWorldView(Guid World, PlayerId Player, ulong Connecti
 public sealed partial class World
 {
     ObservationIndex? _characterObservation;
-    ulong _characterObservationRevision;
+    (ulong Revision, long TableTicks) _characterObservationState;
 
     /// <summary>Index the published positions once for all observers of this authority state.</summary>
     List<int> CharacterObservationCandidates(IReadOnlyList<Vector3> anchors, float radius, IReadOnlySet<CharacterId> owned, bool hasParty)
     {
-        if (_characterObservation is null || _characterObservationRevision != StateRevision)
+        var version = (StateRevision, Characters.Ticks);
+        if (_characterObservation is null || _characterObservationState != version)
         {
             var index = new ObservationIndex();
-            var hot = Characters.Current;
-            for (int i = 0; i < hot.Length; ++i)
-                if (hot[i].Alive) index.Add(hot[i].Position, i);
+            var committed = Characters.Previous;
+            var authoritative = Characters.Current;
+            // Match the publication's exact committed liveness and authoritative position tests.
+            for (int i = 0; i < committed.Length; ++i)
+                if (committed[i].Alive) index.Add(authoritative[i].Position, i);
             _characterObservation = index;
-            _characterObservationRevision = StateRevision;
+            _characterObservationState = version;
         }
 
         var slots = _characterObservation.Candidates(anchors, radius);
