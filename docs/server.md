@@ -92,7 +92,8 @@ snapshot and reports failure; the last complete checkpoint remains authoritative
 and the latest published checkpoint of each server-local calendar date, using manifest modification times. Legacy sealed
 bundles without a temporary pointer count as published. Abandoned staging directories may be removed; unrelated names are
 ignored. Expired bundles move to pending before deletion. Windows cleanup clears read-only bits on expired files only.
-A blocked deletion reports its checkpoint ID and error code and leaves other eligible bundles available for cleanup.
+An unreadable bundle is reported and kept; other eligible bundles can still be pruned while their known total exceeds the target.
+If the current bundle cannot be inspected, pruning stops. A blocked deletion reports its checkpoint ID and error code.
 Pruning holds the save writer lock and never touches `world/current.json`. The target is soft: protected snapshots
 and an incoming save can put usage above it. Keep independent backups outside `world/checkpoints`.
 
