@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Meitou.Game.Rendering.Gpu.Core;
 using Meitou.Game.Rendering.Profiling;
 using Meitou.Game.Rendering.Upscalers;
@@ -14,7 +15,7 @@ namespace Meitou.Game.Rendering.Gpu;
 /// picture, the swapchain's row 0 the top). Vsync picks FIFO, otherwise IMMEDIATE (else MAILBOX). Native since phase 8 stage 3
 /// (docs/renderer-native.md 8.9): the backbuffer is a <see cref="Texture"/> of its own and the frames are <see cref="GpuContext"/>'s.
 /// </summary>
-public sealed unsafe class VulkanPresenter : IDisposable
+public sealed unsafe partial class VulkanPresenter : IDisposable
 {
     #region State
 
@@ -408,6 +409,7 @@ public sealed unsafe class VulkanPresenter : IDisposable
             {
                 // Back to the plain swapchain: the layer (and the swapchain it made) goes first. Nothing is in flight (WaitIdle above).
                 Console.WriteLine($"frame generation  unavailable, plain swapchain instead: {why}");
+                PinWindowsInteropModules();
                 try
                 {
                     fg.Dispose();
@@ -584,13 +586,38 @@ public sealed unsafe class VulkanPresenter : IDisposable
     #region Lifetime
 
     /// <summary>
-    /// Between two frames: waits for the device to go idle and destroys the swapchain through what made it (AMD's layer goes with the one it
-    /// made). The next frame makes a new one, through the layer set by then (<see cref="FrameGeneration"/>), Streamline or the driver: how
-    /// frame generation is turned on and off, or changes vendor, while the game runs (<c>VulkanDisplay.ApplyFrameGeneration</c>).
+    /// <c>GET_MODULE_HANDLE_EX_FLAG_PIN</c>: keeps an already-loaded module mapped for the rest of the process without loading absent ones.
     /// </summary>
-    public void DropSwapchain()
+    const uint GetModuleHandleExFlagPin = 0x00000001;
+
+    /// <summary>
+    /// DirectX interop DLLs that Windows Vulkan drivers (e.g. NVIDIA's DXGI/D3D12 layered presentation) load and overlays (e.g. Steam's
+    /// <c>gameoverlayrenderer64.dll</c>) hook and cache exports from; unloading them between displays leaves stale pointers on the next window.
+    /// </summary>
+    static readonly string[] WindowsInteropModules = ["d3d12.dll", "d3d11.dll", "dxgi.dll"];
+
+    /// <summary>
+    /// kernel32 <c>GetModuleHandleExW</c>; non-zero when the module is loaded in this process.
+    /// </summary>
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int GetModuleHandleExW(uint flags, string moduleName, out nint module);
+
+    /// <summary>
+    /// Pins any already-loaded Windows DirectX interop DLLs so driver teardown cannot unload and relocate them under an overlay's cached hooks.
+    /// </summary>
+    internal static void PinWindowsInteropModules()
     {
-        _device.WaitIdle();
+        if (!OperatingSystem.IsWindows()) return;
+        foreach (var name in WindowsInteropModules)
+            _ = GetModuleHandleExW(GetModuleHandleExFlagPin, name, out _);
+    }
+
+    /// <summary>
+    /// Destroys the active swapchain through what made it, pinning already-loaded Windows interop modules first.
+    /// </summary>
+    void DestroySwapchain()
+    {
+        PinWindowsInteropModules();
         if (FrameGeneration is { } fg)
         {
             fg.Dispose();   // destroys the swapchain it made
@@ -599,6 +626,17 @@ public sealed unsafe class VulkanPresenter : IDisposable
         else if (_swapchain.Handle != 0 && StreamlineHooks is { } sl) sl.Destroy(_device.Device, _swapchain, null);
         else if (_swapchain.Handle != 0) _khr.DestroySwapchain(_device.Device, _swapchain, null);
         _swapchain = default;
+    }
+
+    /// <summary>
+    /// Between two frames: waits for the device to go idle and destroys the swapchain through what made it (AMD's layer goes with the one it
+    /// made). The next frame makes a new one, through the layer set by then (<see cref="FrameGeneration"/>), Streamline or the driver: how
+    /// frame generation is turned on and off, or changes vendor, while the game runs (<c>VulkanDisplay.ApplyFrameGeneration</c>).
+    /// </summary>
+    public void DropSwapchain()
+    {
+        _device.WaitIdle();
+        DestroySwapchain();
         _stale = true;
     }
 
@@ -613,13 +651,7 @@ public sealed unsafe class VulkanPresenter : IDisposable
         Backbuffer = null;
         foreach (var s in _rendered) _vk.DestroySemaphore(_device.Device, s, null);
         foreach (var s in _acquired) _vk.DestroySemaphore(_device.Device, s, null);
-        if (FrameGeneration is { } fg)
-        {
-            fg.Dispose();   // destroys the swapchain it made
-            FrameGeneration = null;
-        }
-        else if (_swapchain.Handle != 0 && StreamlineHooks is { } sl) sl.Destroy(_device.Device, _swapchain, null);
-        else if (_swapchain.Handle != 0) _khr.DestroySwapchain(_device.Device, _swapchain, null);
+        DestroySwapchain();
     }
 
     #endregion
