@@ -1458,7 +1458,8 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
             captures.Add(CaptureRoot(view, character, entity, known.Generation, spawn: false));
         }
 
-        if (_entities.Count != _currentEntities.Count)
+        // Captures are a subset of active roots. An unannounced arrival cannot offset a departure.
+        if (_motion.Count != captures.Count)
         {
             foreach (var gone in _entities)
             {

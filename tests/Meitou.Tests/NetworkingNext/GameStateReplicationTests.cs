@@ -178,6 +178,36 @@ public class GameStateReplicationTests
         Assert.Empty(publisher.CaptureMotionOnly(next).Motion);
         Assert.All(publisher.Capture(next with { Publication = 3 }).Motion,m=>Assert.Equal(2u,m.Record.InterestGeneration));
     }
+
+    /// <summary>
+    /// An unannounced replacement must not hide a departure from the motion producer while bulk is busy.
+    /// </summary>
+    [Fact]
+    public void EqualCountSwapWithdrawsOldMotionBeforeReentry()
+    {
+        var db = WorldViewCodecTests.Database();
+        var source = WithoutAnimation(WorldViewCodecTests.View(db));
+        var publisher = new GameStatePublisher(new WorldViewCodec(db), id => (ulong)id.Slot + 1, 11, 22);
+        var initial = Assert.Single(publisher.Capture(source).Motion);
+        var scheduler = new BandwidthScheduler(() => TimeSpan.Zero);
+        scheduler.RegisterPeer(1);
+        var producer = new MotionReplicationProducer(scheduler, 1, 1, 11, 22, () => TimeSpan.Zero);
+        producer.SeedReliableBaseline(11, 22, (ulong)source.Snapshot.Tick, [(initial.Record, initial.Relevance)]);
+
+        var replacement = source.Snapshot.Characters[0] with { Id = new(2, 1) };
+        var swapped = source with { Publication = 2, Snapshot = source.Snapshot with { Characters = [replacement] } };
+        var critical = publisher.CaptureCritical(swapped).First();
+        Assert.Empty(critical.Motion);
+        foreach (var (entity, generation) in critical.WithdrawnMotion) producer.Withdraw(entity, generation);
+
+        var returned = source with { Publication = 3 };
+        publisher.Capture(returned);
+        var next = Assert.Single(publisher.CaptureMotionOnly(returned with { Publication = 4 }).Motion);
+        Assert.Equal(2u, next.Record.InterestGeneration);
+        Assert.Equal(MotionCaptureOutcome.Accepted, producer.Capture(11, 22, (ulong)returned.Snapshot.Tick, next.Record, next.Relevance));
+        Assert.Equal((initial.Record.EntityId, initial.Record.InterestGeneration), Assert.Single(critical.WithdrawnMotion));
+    }
+
     [Fact]
     public void ExplicitDestructionAndScopeWithdrawalRemainDistinctAcrossLateBaseline()
     {

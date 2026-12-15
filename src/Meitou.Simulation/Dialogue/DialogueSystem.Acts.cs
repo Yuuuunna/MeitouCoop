@@ -380,7 +380,7 @@ public sealed partial class DialogueSystem
         if (c.IsPlayer)
         {
             squad = SquadManagement.NewSquad(world, _data.Db, at,
-                _data.Relations.Contains(c.Faction) && _data.Factions[c.Faction].Name is { Length: > 0 } f ? f : "Nameless");
+                _data.Relations.Contains(c.Faction) && _data.Factions[c.Faction].Name is { Length: > 0 } f ? f : "Nameless", c.Faction);
         }
         else
         {
