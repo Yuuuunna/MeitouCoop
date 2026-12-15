@@ -263,7 +263,8 @@ public sealed class AuthorityGateway : IDisposable
             var view = _world.CapturePlayerView(connection, request, rules);
             connection.Observation = new(request.Zones?.ToArray());
             connection.ObservationRules = rules;
-            connection.PublishedCharacters = view.Snapshot.Characters.Select(c => c.Id).ToHashSet();
+            connection.PublishedCharacters = view.Snapshot.Characters
+                .Where(c => view.FarPresentation?.Contains(c.Id) != true).Select(c => c.Id).ToHashSet();
             connection.PublishedSites = view.Snapshot.Buildings.Select(b => b.Id).Concat(view.Snapshot.DoorPicks.SelectMany(d => new[] { d.Id, d.Building }))
                 .Concat(view.Snapshot.Beds.Select(b => b.Id)).Concat(view.Snapshot.Cages.Select(c => c.Id))
                 .Concat(view.Snapshot.Containers.Select(c => c.Id)).Concat(view.Snapshot.Dummies.Select(d => d.Id))

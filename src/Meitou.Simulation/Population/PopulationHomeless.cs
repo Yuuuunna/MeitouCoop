@@ -102,7 +102,7 @@ public sealed partial class PopulationSystem
                 _sectorSeen.Add(id);
                 var zone = StandingZone(world, slot);
                 if (zone != site.Zone && SectorAt(zone) is var to and >= 0 && !SlaveInMasterSector(world, i, squad)
-                    && MayRefile(world, id, to, zone, slot))
+                    && MayRefile(world, squad, to, zone, slot))
                     _refiles.Add((id, i, to));
                 PatrolStep(world, squad, slot, site.Group, site.Zone);
             }
@@ -150,9 +150,16 @@ public sealed partial class PopulationSystem
     /// <see cref="PopulationSettings.HomelessPlayerDistance"/> from every player character (engine choice, as roaming squads leave the world, so it
     /// does not vanish in view).
     /// </summary>
-    bool MayRefile(World world, int id, int to, ZoneCoordinate zone, int slot)
+    bool MayRefile(World world, Squad squad, int to, ZoneCoordinate zone, int slot)
     {
         if (_wildStates[to].Status == SiteStatus.Loaded) return true;
+        int id = squad.Id;
+        // An unloaded destination stores or removes the entire squad, including any straggler left beside a player.
+        if (world.Players.RequiresExplicitControl && (SquadCarriesPlayer(world, squad) || MemberInRequestedZone(world, squad)))
+        {
+            _outsideSince.Remove(id);
+            return false;
+        }
         if (_active.Contains(zone))
         {
             _outsideSince.Remove(id);

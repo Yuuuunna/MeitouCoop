@@ -50,6 +50,12 @@ use the control stream. Compatibility hashes `gameplay/*` at startup after check
 `SaveIntervalSeconds`, when present, wins during loading, is normalized into `Gameplay.AutoSaveSeconds`, and is omitted from new
 configuration output. Gameplay values use the same bounded finite ranges as their game settings; invalid values reject configuration.
 
+**Observed** (dedicated population and recipient capture): `Gameplay.FastZoneHopping` requests an extra ring of full simulation around
+living, non-dormant player roles. Work, combat, base and preparation demand do not get an extra ring. Areas still wait for normal
+navigation readiness. The server publishes public character presentation out to 8,000 world units (800 m) from authorized player roles
+in ready areas, without extending inspection, interaction or other world-data scope. Client NPC draw distance, fog and camera height
+still govern what is drawn. `diagnostics regions` separates `outer-sim` from navigation-only `preload`.
+
 **Observed** (source): `Gameplay.SquadXp` and `Gameplay.OthersXp` default to 1 and accept finite values from 0 through 1000;
 `Gameplay.SquadSkillXp` is empty (every skill follows Squad XP) or has `StatsInfo.Count` finite entries in [-0.25, 1000];
 negative entries follow Squad XP, zero stops that skill's XP, and positive entries override the shared multiplier.

@@ -43,7 +43,7 @@ internal static class PerformanceReadout
             return;
         }
 
-        Console.WriteLine($"Regions active={r.ActiveZones} ready={r.ReadyZones} player={r.Player} preload={r.FastHopPreload} " +
+        Console.WriteLine($"Regions active={r.ActiveZones} ready={r.ReadyZones} player={r.Player} outer-sim={r.FastHopSimulated} preload={r.FastHopPreload} " +
             $"combat={r.Combat} work={r.Work} prod={r.Production} base={r.Base} town={r.Town} prep={r.Preparation} " +
             $"entities={r.ActiveEntities}/{r.TotalEntities}");
     }
