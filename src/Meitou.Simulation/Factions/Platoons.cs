@@ -327,6 +327,16 @@ public sealed class Platoon
     /// keeps one per mod.
     /// </summary>
     public string ModTag { get; set; } = "";
+
+    /// <summary>
+    /// Keeps a saved platoon's current roster after it gains members, reusing the original records of its existing members.
+    /// </summary>
+    internal void KeepCurrentRoster(Squad squad)
+    {
+        if (Saved is null || Stored is not null) return;
+
+        Stored = new StoredSquad { Name = squad.Name, Pinned = Pinned, HomeBuilding = squad.HomeBuilding, RetainMemberRecords = true };
+    }
 }
 
 /// <summary>

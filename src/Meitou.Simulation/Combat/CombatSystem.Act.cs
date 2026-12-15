@@ -600,7 +600,8 @@ public sealed partial class CombatSystem
         var target = resolved ? table.Cold(s.TargetSlot) : null;
         bool protectedTarget = world.Parties.AreTeammates(cold, target);
         bool valid = target is { IsImprisoned: false, CarriedBy.IsNone: true, Medical.Incapacitated: false } && !_read[s.TargetSlot].Down;
-        if (protectedTarget || fighting && !valid && !FinishingSwing(in s, prev, now))
+        bool lostTarget = fighting && !valid && (target is null || !FinishingSwing(in s, now));
+        if (protectedTarget || lostTarget)
         {
             s.AttackTech = -1;
             s.NextBlow = 0;
@@ -1148,15 +1149,13 @@ public sealed partial class CombatSystem
     #region Swing progress and aim
 
     /// <summary>
-    /// Whether a swing at a target that went down, died or was caged or carried plays on before the target is dropped (<b>Verified</b>, the fight
-    /// tick <c>FUN_14060d6a0</c>; docs/game/combat.md "Pacing"): the drop waits while the clip's own progress is under the technique's <c>acceptable
-    /// end time</c>, so a kill is followed by the rest of the clip before the next choice. A swing ending now (a stop frame) or a target whose slot
-    /// was reused drops at once.
+    /// Whether a swing at a still-loaded target that went down, died or was caged or carried plays on before the target is dropped (<b>Verified</b>,
+    /// the fight tick <c>FUN_14060d6a0</c>; docs/game/combat.md "Pacing"). The drop waits while the clip's progress is under the technique's
+    /// <c>acceptable end time</c>, so a kill is followed by the rest of the clip before the next choice. A swing ending now drops at once.
     /// </summary>
-    bool FinishingSwing(in CombatSlot s, ReadOnlySpan<CharacterHot> prev, int now)
+    bool FinishingSwing(in CombatSlot s, int now)
     {
         if (s.AttackTech < 0 || s.AttackTicks <= 0 || now >= s.AttackEnd) return false;
-        if ((uint)s.TargetSlot >= (uint)prev.Length || prev[s.TargetSlot].Generation != s.TargetGeneration) return false;
 
         float clip = s.AttackClipTicksAt(now) / s.AttackTicks;
         return clip < _techniques[s.AttackTech].EndProgress;

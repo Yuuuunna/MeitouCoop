@@ -614,10 +614,13 @@ public static class SquadManagement
     internal static void Merge(World world, Squad from, Squad into)
     {
         var table = world.Characters;
+        world.Platoons.Find(into.PlatoonId)?.KeepCurrentRoster(into);
         foreach (var id in from.Members.ToArray())
         {
             if (!table.TryResolveNext(id, out int slot)) continue;
             var cold = table.Cold(slot)!;
+            world.Saved?.Leave(cold);
+            cold.Save = null;
             cold.SquadId = into.Id;
             if (cold.Role == (int)SquadRole.Leader) cold.Role = (int)SquadRole.Squad1;
             cold.Ai = null;

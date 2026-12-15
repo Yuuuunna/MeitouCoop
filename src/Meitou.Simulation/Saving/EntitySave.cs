@@ -62,12 +62,23 @@ public static class EntitySave
         foreach (ulong value in registry.Entities)
             if (value == 0 || value > registry.LastAllocated || !known.Add(value))
                 throw new InvalidDataException("Invalid or duplicate reserved identity.");
-        var characters = new HashSet<ulong>();
+        var characters = new Dictionary<ulong, SaveCharacter>();
         foreach (var character in save.Platoons.SelectMany(p => p.Characters))
         {
             var entity = Read(character);
-            if (!entity.IsNone && (!known.Contains(entity.Value) || !characters.Add(entity.Value)))
-                throw new InvalidDataException("A character identity is unreserved or names more than one character.");
+            if (entity.IsNone) continue;
+            if (!known.Contains(entity.Value))
+                throw new InvalidDataException($"Unreserved character identity {entity.Value} for {Describe(character)}.");
+            if (!characters.TryAdd(entity.Value, character))
+                throw new InvalidDataException(
+                    $"Duplicate character identity {entity.Value} for {Describe(characters[entity.Value])} and {Describe(character)}.");
         }
     }
+
+    /// <summary>
+    /// The role and its owning record in the save, including the slot and file used to find it on disk.
+    /// </summary>
+    static string Describe(SaveCharacter character) =>
+        $"character '{character.Name}' (state '{character.GameState!.StringId}', slot {character.Handle.I}) in platoon '{character.Platoon.Name}' "
+        + $"(record '{character.Platoon.Record.StringId}', file '{character.Platoon.ContentFile}')";
 }

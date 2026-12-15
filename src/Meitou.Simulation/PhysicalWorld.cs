@@ -503,8 +503,7 @@ public sealed class PhysicalWorld
         if (cold.SquadId != squad.Id)
         {
             if (squad.Members.Count >= data.Bodies.MaxSquadSize) return false;
-            if (destination.Saved is not null && destination.Stored is null)
-                destination.Stored = new StoredSquad { Name = squad.Name, Pinned = destination.Pinned, HomeBuilding = squad.HomeBuilding, RetainMemberRecords = true };
+            destination.KeepCurrentRoster(squad);
             var old = _world.Squads.Find(cold.SquadId);
             _world.ReleaseDuties(actor.Slot);
             PlayerOrders.Interrupt(cold);
