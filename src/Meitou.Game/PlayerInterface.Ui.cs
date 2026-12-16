@@ -652,6 +652,17 @@ sealed partial class PlayerInterface
     internal System.Numerics.Vector4? FilterMapMarker(UiMapMarkerAsk ask) => _uiHost.FilterMapMarker(ask);
 
     /// <summary>
+    /// Whether any UI extension adds lines to world map place tooltips (<see cref="UiHost.HasMapPlaceTooltipLines"/>).
+    /// </summary>
+    internal bool HasMapPlaceTooltipLines => _uiHost.HasMapPlaceTooltipLines;
+
+    /// <summary>
+    /// The lines the UI extensions add to <paramref name="place"/>'s world map tooltip (<see cref="UiHost.MapPlaceTooltipLines"/>).
+    /// </summary>
+    internal IReadOnlyList<UiMapPlaceTooltipLine> ModMapPlaceTooltipLines(UiMapPlaceTooltipContext place) =>
+        _uiHost.MapPlaceTooltipLines(place);
+
+    /// <summary>
     /// The markers the UI extensions add to the world map (<see cref="UiHost.MapMarkers(UiMapContext, Func{string, bool}, Func{string, string})"/>),
     /// each group checked by <paramref name="knownGroup"/> and each image file judged by <paramref name="imageProblem"/>.
     /// </summary>

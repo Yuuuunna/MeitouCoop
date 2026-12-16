@@ -570,6 +570,11 @@ public sealed partial class UiHost
     internal ItemTooltipLines ItemTips { get; } = new();
 
     /// <summary>
+    /// The extensions' world map place tooltip line sources (<see cref="UiRegistration.AddMapPlaceTooltipLines"/>).
+    /// </summary>
+    internal MapPlaceTooltipLines MapPlaceTips { get; } = new();
+
+    /// <summary>
     /// The extensions' building panel bar sources (<see cref="UiRegistration.AddBuildingRows"/>).
     /// </summary>
     internal BuildingPanelRows BuildingBars { get; } = new();
@@ -830,6 +835,7 @@ public sealed partial class UiHost
         _buildingActions.RemoveAll(a => a.Owner == owner);
         _townLines.RemoveAll(l => l.Owner == owner);
         ItemTips.Remove(owner);
+        MapPlaceTips.Remove(owner);
         ShownText.Remove(this, owner);
         DialogueTokens.Remove(this, owner);
         BuildingBars.Remove(owner);
@@ -1004,6 +1010,17 @@ public sealed partial class UiHost
     /// Whether any extension filters the game's own map markers.
     /// </summary>
     public bool HasMapMarkerFilters => _mapFilters.Count > 0;
+
+    /// <summary>
+    /// Whether any extension adds lines to world map place tooltips (<see cref="MapPlaceTooltipLines"/>).
+    /// </summary>
+    public bool HasMapPlaceTooltipLines => MapPlaceTips.Any;
+
+    /// <summary>
+    /// The lines the extensions add to <paramref name="place"/>'s world map tooltip (<see cref="MapPlaceTooltipLines.For"/>); a failing source is
+    /// reported as a <see cref="Diagnostic"/> and dropped.
+    /// </summary>
+    public IReadOnlyList<UiMapPlaceTooltipLine> MapPlaceTooltipLines(UiMapPlaceTooltipContext place) => MapPlaceTips.For(place, Diagnostic);
 
     /// <summary>
     /// The tint the game's map marker <paramref name="ask"/> names is drawn in after every filter, in registration order, each asked with the tint
@@ -2118,6 +2135,18 @@ public sealed class UiRegistration : IDisposable
         Check();
         ArgumentNullException.ThrowIfNull(filter);
         _host.AddMapMarkerFilter(Id, filter);
+    }
+
+    /// <summary>
+    /// Adds lines to world map place tooltips, after the game's own rows (docs/modding.md "Map place tooltip lines"): <paramref name="lines"/> runs
+    /// on the host's thread for each shown place while the map is drawn, so it must be cheap and must not touch the world; it reads the snapshot it
+    /// is given.
+    /// </summary>
+    public void AddMapPlaceTooltipLines(Func<UiMapPlaceTooltipContext, IEnumerable<UiMapPlaceTooltipLine>> lines)
+    {
+        Check();
+        ArgumentNullException.ThrowIfNull(lines);
+        _host.MapPlaceTips.Add(Id, lines);
     }
 
     /// <summary>

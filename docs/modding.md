@@ -1526,6 +1526,14 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   town's settlers in hidden squads), recolours squads by its own rule, or hides places for a fog of war. The mods' own markers
   (`AddMapMarkers`) are not asked. A filter that throws or gives a tint not finite is logged once and dropped; it goes with its mod's
   registration. Without a filter nothing is asked.
+- **Map place tooltip lines:** `UiRegistration.AddMapPlaceTooltipLines(lines)` appends rows to the tooltips of the game's own world map places
+  (placed towns, camps/nests and player outposts), after the game's own rows (`Name`, `Faction`, `Relations`). `lines` runs on the host's thread
+  for each shown place while the map is drawn, so it must be cheap and must not touch the world; it receives `UiMapPlaceTooltipContext` (control
+  `Name`, `Type`, `ShownName`, `FactionId`, world point `At`, `Explored`, `Snapshot`, zoom `Level`, plus `TownIndex`, `InstanceId`, `Record` and
+  `OutpostNumber`) and returns `UiMapPlaceTooltipLine(Label, Value?)` rows. An unexplored place gets a tooltip headed by `ShownName` only if an
+  extension returns rows for it. At most 8 lines of all extensions together are kept in registration order; labels and values are cut to 80
+  characters, put on one line and stripped of tabs. A source that throws or returns a blank label is logged once and dropped. In Coop, lines are
+  client presentation derived from the authorized snapshot (`Snapshot.ModViews`).
 - **Right-click menu rows:** in `Register`, `registration.AddCharacterMenuVerbs(context => rows)` adds rows to a character's right-click menu
   after the game's own. The source runs on the host thread whenever the game asks for the menu, which includes every frame a character is under
   the cursor (whether it offers a menu decides what a right click there does), so it must be cheap; a tick may be in flight, so it must not
