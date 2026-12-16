@@ -359,7 +359,7 @@ public sealed class WorldCheckpointCoordinator
                     world.Daytime = point.Daytime;
                     loaded = SaveLoader.Load(world, save, candidateData, new SaveLoadOptions { GameHoursOverride = point.GameHours, MultiplayerMetadata = metadata, Appearances = appearances, DeferPlayerRoles = deferPlayerRoles });
                     if (loaded.MissingMods.Count != 0)
-                        throw new InvalidDataException("Checkpoint content files are missing from the candidate.");
+                        Console.Error.WriteLine($"Checkpoint {checkpoint.Id} references unloaded data files: {string.Join(", ", loaded.MissingMods)}");
                     PlayerRegistrySave.Restore(world, candidateData, metadata);
                     WeatherCheckpoint.Restore(world, save, point.GameHours);
                     configureWorld?.Invoke(world);
