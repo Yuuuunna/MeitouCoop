@@ -69,6 +69,16 @@ public interface IAppearanceSource
 
     CreationEditorView? CreationEditor(FcsRecord original) => null;
 
+    /// <summary>
+    /// The controls a client returns when confirming the offered surgery preview without changes.
+    /// </summary>
+    CreationEditorView? SurgeryBaseline(CreationEditorView view) => null;
+
+    /// <summary>
+    /// Applies a validated delta from a remote surgery without rewriting unedited controls.
+    /// </summary>
+    FcsRecord? ApplySurgery(FcsRecord original, CreationAppearanceChoice choice, int seed) => null;
+
 }
 
 /// <summary>
@@ -212,8 +222,28 @@ public sealed class GeneratedAppearances(GameDatabase db, string installRoot) : 
     }
     public CreationEditorView? CreationEditor(FcsRecord original) => CreationAppearanceEditing.Describe(db, installRoot, original);
 
+    /// <inheritdoc />
+    public CreationEditorView? SurgeryBaseline(CreationEditorView view)
+    {
+        try
+        {
+            if (db.Find(view.Race) is not { Type: FcsRecordType.Race } race) return null;
+            var preview = CreationAppearanceEditing.SurgeryPreview(db, installRoot, view);
+            // Use the same reconstruction and sanitization as a submitted preview, including round-tripped colours.
+            return CreationEditor(CharacterDraft.Sanitize(db, installRoot, preview, race));
+        }
+        catch (Exception err) when (err is InvalidDataException or InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     public FcsRecord? CreationAppearance(FcsRecord original, CreationAppearanceChoice choice, int seed)
         => CreationAppearanceEditing.Apply(db, installRoot, original, choice, seed);
+
+    /// <inheritdoc />
+    public FcsRecord? ApplySurgery(FcsRecord original, CreationAppearanceChoice choice, int seed)
+        => CreationAppearanceEditing.ApplySurgery(db, installRoot, original, choice, seed);
 
 }
 

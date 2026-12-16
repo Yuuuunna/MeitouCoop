@@ -171,9 +171,24 @@ sealed class CharacterEditorPanel(PlayerInterface player)
         CreationEditorView? editor = null)
     {
         if (EditorData is not { } data) return false;
-        var remoteRecord = player.Session.IsRemote && editor is not null
-            ? CreationAppearanceEditing.ToRecord(data.Db, data.InstallRoot, editor)
-            : null;
+        bool remoteSurgery = player.Session.IsRemote && kind == EditKind.Surgery;
+        Data.Fcs.FcsRecord? remoteRecord = null;
+        if (remoteSurgery)
+        {
+            try
+            {
+                if (editor is null || editSession == Guid.Empty)
+                    throw new InvalidDataException("Remote surgery has no editor view.");
+                remoteRecord = CreationAppearanceEditing.SurgeryPreview(data.Db, data.InstallRoot, editor);
+            }
+            catch (Exception err) when (err is InvalidDataException or InvalidOperationException or ArgumentException)
+            {
+                player.Notice("Could not open surgery: the server appearance does not match the local editor.", error: true);
+                return false;
+            }
+        }
+        else if (player.Session.IsRemote && editor is not null)
+            remoteRecord = CreationAppearanceEditing.ToRecord(data.Db, data.InstallRoot, editor);
         var listed = new List<CharacterId>();
         var animals = new HashSet<CharacterId>();
         foreach (var id in characters)
@@ -218,7 +233,8 @@ sealed class CharacterEditorPanel(PlayerInterface player)
         if (Editor is null || EditorData is not { } data || Editor.Animals.Contains(id)) return null;
         if (Editor.Drafts.TryGetValue(id, out var draft)) return draft;
         if (player.Session.CurrentSnapshot.Characters.FirstOrDefault(c => c.Id == id) is not { Appearance: { } look } snapshot
-                || RecordOf(look, Editor.RemoteRecord) is not { } record)
+                || ((player.Session.IsRemote && Editor.Kind == EditKind.Surgery ? Editor.RemoteRecord : null)
+                    ?? RecordOf(look, Editor.RemoteRecord)) is not { } record)
             return null;
         // A save's race from a mod no longer loaded: the race the character is drawn with (#1344), not the data's first race.
         draft = new CharacterDraft(data.Db, data.InstallRoot, record, snapshot.Name, look.Race) { Creation = Editor.Kind == EditKind.Creation };
