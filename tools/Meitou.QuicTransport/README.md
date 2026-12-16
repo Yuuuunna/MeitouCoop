@@ -22,8 +22,8 @@ The enum numeric values differ from the scheduler: map by named lane.
 feed them to the bounded incremental application framer. TLS authenticates the
 server, not a player/account: application admission is required before gameplay.
 
-Native callbacks copy into at most 128 events/256 KiB per peer; overflow is
-immediately terminal on poll. Each reliable lane independently bounds native
+Each peer's native callback queue budgets 256 KiB for event records and their payloads together.
+Overflow is immediately terminal on poll. Each reliable lane independently bounds native
 send ownership to 256 KiB/64 submissions; datagrams to 64 KiB/64 submissions.
 Application scheduling, deadlines, pacing and ACK-based bulk credit remain above
 this layer. Send completion releases storage; it is not an application receipt.

@@ -396,7 +396,8 @@ artifacts on withdrawal and still enforce the lifecycle watermark/Ready/Active t
 (33,087.20 bytes/s), with active entity delivery gaps at most 50 ms. This fixture pumps up to eight times per 50 ms and uses the isolated
 single-record checkpoint codec; it does not exercise `MotionCheckpointSender`, remaining gameplay components or the production transport.
 These are application payloads, not wire-throughput or real-game latency acceptance. Motion captures carry explicit ticks, cancel unsent older
-batches, and freeze coherent records before deferred encoding. Withdrawal retains bounded generation fences; reconnect requires a new producer.
+batches, and freeze coherent records before deferred encoding. Withdrawal retains generation fences for the view's lifetime. Motion retention
+limits apply to active records and pending checkpoints. Reconnect requires a new producer.
 Stop/carry/ragdoll/discontinuity checkpoints remain retained until peer ACK; overdue state or failed queue admission is reported explicitly.
 
 ## Game connection integration

@@ -80,11 +80,11 @@ public sealed record MotionCheckpoint(ulong Id, ulong SessionEpoch, ulong ViewEp
 public sealed class MotionReplicationProducer
 {
     /// <summary>
-    /// Maximum retained entity and withdrawn-generation identities.
+    /// Maximum active entity identities and maximum pending checkpoints.
     /// </summary>
     public const int MaximumKeys = 4096;
     /// <summary>
-    /// Maximum retained motion, checkpoint and generation-fence storage.
+    /// Maximum retained motion and checkpoint bytes.
     /// </summary>
     public const int MaximumRetainedBytes = 256 * 1024;
     /// <summary>
@@ -206,7 +206,13 @@ public sealed class MotionReplicationProducer
     /// <summary>
     /// Encoded record and generation-fence storage retained independently of scheduler buffers.
     /// </summary>
-    public int RetainedBytes => (_entries.Count + _checkpoints.Count) * MotionDatagramCodec.RecordBytes + _retired.Count * 12;
+    public int RetainedBytes => RetainedMotionBytes + _retired.Count * 12;
+
+    /// <summary>
+    /// Encoded active records and pending checkpoints subject to motion backpressure.
+    /// </summary>
+    int RetainedMotionBytes => (_entries.Count + _checkpoints.Count) * MotionDatagramCodec.RecordBytes;
+
     /// <summary>
     /// Ordered transitions for reliable lifecycle delivery; acknowledgement requires peer receipt, not native buffer release.
     /// </summary>
@@ -323,9 +329,9 @@ public sealed class MotionReplicationProducer
 
         bool checkpoint = NeedsCheckpoint(previous, record);
         int additional = (previous is null ? 1 : 0) + (checkpoint ? 1 : 0);
-        if (previous is null && !_retired.ContainsKey(record.EntityId) && RetainedKeys >= MaximumKeys)
+        if (previous is null && _entries.Count >= MaximumKeys)
             return MotionCaptureOutcome.ReduceSubscription;
-        if (_checkpoints.Count >= MaximumKeys || RetainedBytes + additional * MotionDatagramCodec.RecordBytes > MaximumRetainedBytes)
+        if (_checkpoints.Count >= MaximumKeys || RetainedMotionBytes + additional * MotionDatagramCodec.RecordBytes > MaximumRetainedBytes)
             return MotionCaptureOutcome.CheckpointBackpressure;
 
         RetainCapture(captureTick, record, relevance, authorityPublication, previous, checkpoint);

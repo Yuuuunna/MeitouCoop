@@ -383,8 +383,6 @@ public sealed partial class GameStatePublisher(WorldViewCodec codec, Func<Charac
             uint generation = spawn ? checked(_generations.GetValueOrDefault(entity) + 1) : existing.Generation;
             if (spawn)
             {
-                if (!_generations.ContainsKey(entity) && _generations.Count >= 4096)
-                    throw new InvalidDataException("Interest fence capacity requires a new view.");
                 _generations[entity] = generation;
                 _entities[entity] = (c.Id, generation);
                 _motionRetired.Remove(entity);
@@ -1861,8 +1859,6 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
                     var id = codec.DecodeComponent<CharacterId>(value);
                     if (!_entities.TryGetValue(entity, out var e) || generation > e.Generation)
                     {
-                        if (_entities.Count + _withdrawn.Count >= 4096 && !_withdrawn.ContainsKey(entity) && !_entities.ContainsKey(entity))
-                            throw new InvalidDataException("Recipient entity fence bound exceeded.");
                         e?.Animation?.Withdraw();
                         _entities[entity] = e = new(new(id, null, default, 0, []), generation);
                         foreach (var key in _revisions.Keys.Where(k => k.Entity == entity).ToArray())
@@ -1880,8 +1876,6 @@ public sealed partial class GameStateReplica(WorldViewCodec codec, ulong session
                 {
                     if (entity == 0 || generation == 0 || field != 0 || value.Length != 0)
                         throw new InvalidDataException("Invalid entity withdrawal.");
-                    if (!_withdrawn.ContainsKey(entity) && !_entities.ContainsKey(entity) && _entities.Count + _withdrawn.Count >= 4096)
-                        throw new InvalidDataException("Recipient withdrawal fence bound exceeded.");
                     if (!_withdrawn.TryGetValue(entity, out var fence) || generation > fence.Generation || revision > fence.Revision)
                     {
                         _withdrawn[entity] = (generation, revision);

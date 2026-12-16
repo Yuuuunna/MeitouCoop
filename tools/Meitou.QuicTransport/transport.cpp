@@ -15,7 +15,7 @@
 #include <vector>
 
 #define EXPORT extern "C" __declspec(dllexport)
-constexpr uint32_t MaxChunk = 65536, MaxQueuedBytes = 262144, MaxEvents = 128;
+constexpr uint32_t MaxChunk = 65536, MaxQueuedBytes = 262144;
 constexpr char Alpn[] = "meitou/21";
 std::atomic<uint64_t> LiveEndpoints{}, LiveRuntimes{}, LiveConnections{}, LiveStreams{}, LiveSends{};
 struct Endpoint;
@@ -56,16 +56,25 @@ struct Endpoint {
     bool server{}, acceptedPeer{};
     ~Endpoint() { --LiveEndpoints; }
     Endpoint() { ++LiveEndpoints; for (uint32_t i=0;i<3;++i) { lanes[i].owner=this; lanes[i].index=i; } }
+    // The queue mutex protects the payload count and event storage together.
+    bool hasQueueSpace(uint64_t payload, uint64_t count) const noexcept {
+        return queuedBytes + payload + (events.size() + count) * sizeof(Event) <= MaxQueuedBytes;
+    }
     void enqueue(Event event) {
         std::lock_guard lock(queueMutex);
-        if (events.size() == MaxEvents || event.length > MaxQueuedBytes - queuedBytes) { overflow = true; return; }
-        queuedBytes += event.length; events.push_back(std::move(event));
+        if (!hasQueueSpace(event.length, 1)) { overflow = true; return; }
+        events.push_back(std::move(event));
+        queuedBytes += events.back().length;
     }
     void receive(uint32_t lane, const QUIC_BUFFER* buffers, uint32_t count) {
         std::lock_guard lock(queueMutex);
-        uint64_t length=0, needed=0;
-        for(uint32_t i=0;i<count;++i) { length+=buffers[i].Length; needed+=(buffers[i].Length+MaxChunk-1)/MaxChunk; }
-        if(length>MaxQueuedBytes-queuedBytes || needed>MaxEvents-events.size() || (lane==3 && length>1150)) { overflow=true; return; }
+        uint64_t length = 0, chunks = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            uint64_t bufferLength = buffers[i].Length;
+            length += bufferLength;
+            chunks += (bufferLength + MaxChunk - 1) / MaxChunk;
+        }
+        if (!hasQueueSpace(length, chunks) || (lane == 3 && length > 1150)) { overflow = true; return; }
         for(uint32_t i=0;i<count;++i) for(uint32_t offset=0;offset<buffers[i].Length;) {
             uint32_t n=(buffers[i].Length-offset)>MaxChunk ? MaxChunk : buffers[i].Length-offset;
             Event event{lane==3 ? 3u : 2u,lane,0,n,0,{}};

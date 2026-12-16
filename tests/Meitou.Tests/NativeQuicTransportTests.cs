@@ -123,23 +123,29 @@ public sealed class NativeQuicTransportTests
                 return connected;
             });
             client.OpenReliableLanes();
-            // Do not drain the client's completion events. Each send owns one bounded context.
-            for (ulong token = 1; token <= 129; ++token)
-            {
-                Assert.True(client.TrySend(QuicLane.Control, new byte[] { 21 }, token));
-                Until(() => client.GetStatistics().NativeOutstandingSends == 0);
-            }
-            // The callback updates counters before enqueueing: wait until its overflow flag is visible
-            // via a rejected submission (without consuming any of the already queued events).
+            // Drain the peer while the client's empty completion events accumulate.
+            byte[] payload = [21];
+            ulong token = 0;
             Until(() =>
             {
-                try { client.TrySend(QuicLane.Control, new byte[] { 21 }, 130); return false; }
-                catch (IOException) { return true; }
+                Drain(peer!, _ => { });
+                try
+                {
+                    for (int i = 0; i < 64; i++)
+                        if (!client.TrySend(QuicLane.Control, payload, ++token))
+                            break;
+                    return false;
+                }
+                catch (IOException)
+                {
+                    return true;
+                }
             });
             var stats = client.GetStatistics();
-            Assert.Equal(128ul, stats.QueuedEvents);
-            Assert.True(stats.NativeOutstandingBytes <= 262144);
-            Assert.Throws<IOException>(() => client.TryPoll(new byte[65536], out _));
+            Assert.True(stats.QueuedEvents > 128);
+            Assert.Equal(0ul, stats.QueuedReceiveBytes);
+            var error = Assert.Throws<IOException>(() => client.TryPoll(new byte[NativeQuicEndpoint.MaximumChunkBytes], out _));
+            Assert.Contains("status=-2", error.Message);
         }
         finally { peer?.Dispose(); }
     }
