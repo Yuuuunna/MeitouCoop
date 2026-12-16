@@ -43,4 +43,29 @@ public sealed record OrderOptions
     /// Steal modifier for <see cref="GroundItemId"/>: another faction's loose item is taken when true, else the actor only walks to it.
     /// </summary>
     public bool Alt { get; init; } = true;
+
+    /// <summary>
+    /// Save/detail variant passed to <see cref="IOrderOwner.LoadDetail"/> when <see cref="Detail"/> is null (0: default variant).
+    /// </summary>
+    public int DetailKind { get; init; }
+
+    /// <summary>
+    /// Explicit owner payload placed on <see cref="OrderEntry.Detail"/>, overriding <see cref="IOrderOwner.LoadDetail"/> when non-null.
+    /// </summary>
+    public object? Detail { get; init; }
+
+    /// <summary>
+    /// Optional wrapper applied to the row's resolved <see cref="IOrderOwner"/> when constructing an <see cref="OrderEntry"/>.
+    /// </summary>
+    public Func<IOrderOwner, IOrderOwner>? BindOwner { get; init; }
+
+    /// <summary>
+    /// Optional attributed command bound to the order via <see cref="World.BindOrder"/>.
+    /// </summary>
+    public SimCommand? SourceCommand { get; init; }
+
+    /// <summary>
+    /// Optional player control grant used to authorize delegated player facility orders under <see cref="PlayerRegistry.RequiresExplicitControl"/>.
+    /// </summary>
+    public CharacterControl? ControlGrant { get; init; }
 }

@@ -798,4 +798,68 @@ public class InteractionPrimitivesTests
         Assert.Contains(events, e => e.Phase == TablePhase.Commit && e.Change.Actor == actor && e.Change.Kind == OrderLifecycleKind.Completed && e.Change.Reason == "arrived");
         Assert.All(events, e => Assert.NotEqual(TablePhase.Parallel, e.Phase));
     }
+
+    sealed class WrappedOrderOwner(IOrderOwner inner) : IOrderOwner
+    {
+        public bool RestoredCalled { get; private set; }
+        public OrderCheck CanRun(SimWorld world, int slot, OrderEntry order) => inner.CanRun(world, slot, order);
+        public void Start(SimWorld world, int slot, OrderEntry order) => inner.Start(world, slot, order);
+        public void Restored(SimWorld world, OrderEntry order)
+        {
+            RestoredCalled = true;
+            inner.Restored(world, order);
+        }
+    }
+
+    [Fact]
+    public void CreateOrder_and_AuthorizeOrder_preserve_custom_detail_owner_and_facility_grants()
+    {
+        var data = LimbData();
+        int playerFaction = data.PlayerFaction;
+        int npcFaction = data.FactionIndex("f-t");
+        var walk = new OpenGroundWalkability((_, _) => 200f);
+        using var world = new SimWorld(
+            new WorldSettings { Seed = 31, Threads = 1, PublishSnapshots = false },
+            walk, [new PlayerSystem(data), new MovementSystem(new PathService(walk, true)), new ProductionSystem(data)]);
+
+        var playerChar = world.Characters.Spawn(new CharacterHot { Position = new Vector3(0, 200, 0), Health = 100 }, HumanNpc(playerFaction, player: true), 0);
+        var npc = world.Characters.Spawn(new CharacterHot { Position = new Vector3(10, 200, 0), Health = 100 }, HumanNpc(npcFaction), 0);
+        world.Machines.Add(new Machine { Site = "m-1", Position = new Vector3(2, 200, 0), Data = new MachineData { Id = "m", Name = "Bench" } });
+
+        var p1 = new PlayerId(11);
+        var p2 = new PlayerId(12);
+        world.Players.Register(p1);
+        world.Players.Register(p2);
+        world.Players.SetMembership(p1, playerFaction, FactionPermission.All);
+        world.Players.SetMembership(p2, playerFaction, FactionPermission.All);
+        var grantP1 = world.Players.AssignInitial(p1, playerChar);
+        Assert.True(world.Players.RequiresExplicitControl);
+
+        // 1. Custom BindOwner + Detail preserved; Restored called on AuthorizeOrder for NPC without IsPlayer.
+        WrappedOrderOwner? wrapped = null;
+        var custom = world.CreateOrder(npc, TaskType.MoveCusOrdered, new OrderOptions
+        {
+            Point = new Vector3(50, 200, 0),
+            Detail = "custom-payload",
+            BindOwner = inner => wrapped = new WrappedOrderOwner(inner),
+        });
+        Assert.NotNull(custom);
+        Assert.Equal("custom-payload", custom!.Detail);
+        Assert.Same(wrapped, custom.Owner);
+        Assert.True(world.AuthorizeOrder(npc, custom));
+        Assert.True(wrapped!.RestoredCalled);
+        Assert.True(world.ValidOrder(npc.Slot, custom));
+
+        // 2. Delegated player facility order under RequiresExplicitControl fails without valid grant and succeeds with owner's grant.
+        var facility = world.CreateOrder(playerChar, TaskType.OperateMachinery, new OrderOptions { Site = "m-1" });
+        Assert.NotNull(facility);
+        Assert.False(world.AuthorizeOrder(playerChar, facility!));
+        Assert.False(world.ValidOrder(playerChar.Slot, facility));
+
+        var wrongGrant = grantP1 with { Player = p2 };
+        Assert.False(world.AuthorizeOrder(playerChar, facility, grant: wrongGrant));
+        Assert.True(world.AuthorizeOrder(playerChar, facility, grant: grantP1));
+        Assert.True(world.ValidOrder(playerChar.Slot, facility));
+        Assert.NotNull(facility.SourceCommand);
+    }
 }
