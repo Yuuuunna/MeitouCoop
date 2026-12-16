@@ -206,7 +206,10 @@ public sealed partial class World
         Combat.CombatSystem? Combat, GameConstants? BodyConstants, PopulationData? Population, float ExtraBloodLoss,
         PlayerState Viewer, bool FullDetails, bool[] Eligible, ulong[] InventoryRevisions, ulong[] JobRevisions,
         PlayerId? Recipient, int OwnerSlot, Trading.TradeView? Trade, bool AllSelectedGrids,
-        IReadOnlyDictionary<Data.Gameplay.Ai.TaskType, string>? ModJobs, bool Views);
+        IReadOnlyDictionary<Data.Gameplay.Ai.TaskType, string>? ModJobs, bool Views)
+    {
+        public IReadOnlySet<CharacterId>? FarPresentation { get; init; }
+    }
     /// <summary>
     /// Publishes the baseline after the complete serial world boundary.
     /// </summary>
@@ -666,12 +669,13 @@ public sealed partial class World
         s.FightsPlayer = v.FightsPlayer;
         s.HostileToPlayer = cold is not null && !Parties.IsTeammateOf(f.Recipient, cold)
             && CharacterFacts.HostileToPlayer(f.Population?.Relations, f.Viewer.Faction, cold.Faction, v.FightsPlayer);
-        s.CanStealthKo = f.KoSlot >= 0 && i != f.KoSlot && cold is { IsPlayer: false } && Carrying.CarrySystem.CanBeKnockedOut(cold);
+        bool far = f.FarPresentation?.Contains(v.Id) == true;
+        s.CanStealthKo = !far && f.KoSlot >= 0 && i != f.KoSlot && cold is { IsPlayer: false } && Carrying.CarrySystem.CanBeKnockedOut(cold);
         s.StealthKoChance = s.CanStealthKo && v.Shown ? Carrying.CarrySystem.StealthKoChance(this, f.KoSlot, i) : null;
         s.KidnapChance = KidnapChance(i, cold, v.Shown, f);
-        s.CanOpenInventory = cold is not null && Carrying.CarrySystem.Openable(this, i, CharacterId.None);
+        s.CanOpenInventory = !far && cold is not null && Carrying.CarrySystem.Openable(this, i, CharacterId.None);
         s.Controller = Players.ControlOf(v.Id)?.Player;
-        s.WantsToTalk = cold is { IsPlayer: false } && (f.Recipient is null || s.Controller is null)
+        s.WantsToTalk = !far && cold is { IsPlayer: false } && (f.Recipient is null || s.Controller is null)
             && f.Talk?.HasInterrupt(v.Id, f.Recipient ?? PlayerId.Local) == true;
         if (!personal) return;
 
@@ -692,10 +696,12 @@ public sealed partial class World
         var cold = table.Cold(i);
         // The details only the selection shows: asked once per character, the selection is a list.
         bool eligible = f.Eligible[i];
-        bool selected = eligible && cold is { IsPlayer: true } && f.Viewer.Selection.Contains(id), inspected = !selected && id == f.Viewer.Inspected;
+        bool far = f.FarPresentation?.Contains(id) == true;
+        bool selected = !far && eligible && cold is { IsPlayer: true } && f.Viewer.Selection.Contains(id);
+        bool inspected = !far && !selected && id == f.Viewer.Inspected;
         // Inspection supplies HUD details for a visible target without granting inventory or control access.
-        bool detailed = eligible && (f.FullDetails || selected) || inspected;
-        bool shown = detailed || id == f.Pointed;
+        bool detailed = !far && (eligible && (f.FullDetails || selected) || inspected);
+        bool shown = !far && (detailed || id == f.Pointed);
         bool sneaking = cold is { IsPlayer: true } && (cold.Orders & CharacterOrders.Sneak) != 0;
         var watchers = sneaking && eligible ? WatchersOf(cold!) : [];
         bool fightsPlayer = cold is { InCombat: true } && f.Combat?.StateOf(id) is { TargetSlot: >= 0 and var fought } fight
@@ -1559,7 +1565,7 @@ public sealed partial class World
     /// </summary>
     CharacterSnapshot[] PublishCharacters(PlayerState viewer, Func<int, bool>? include = null, IReadOnlySet<CharacterId>? owned = null, CharacterId? loot = null,
         bool fullDetails = false, TickProfile? prof = null, bool farShared = false, PlayerId? recipient = null, bool views = true,
-        Trading.TradeView? trade = null)
+        Trading.TradeView? trade = null, IReadOnlyList<int>? candidates = null, IReadOnlySet<CharacterId>? farPresentation = null)
     {
         var table = Characters;
         var state = table.Previous;
@@ -1578,20 +1584,27 @@ public sealed partial class World
 
         // A character the far cadence skipped this tick has not changed: the last publish's object stands for it again (docs/simulation.md "Far cadence").
         var kept = ring && farShared ? _shownBuffer?.Slots : null;
-        var facts = CharacterPublishFacts(viewer, fullDetails, recipient, views, trade);
-        PrepareCharacterSlots(buffer, facts, kept, include, owned, loot);
+        var facts = CharacterPublishFacts(viewer, fullDetails, recipient, views, trade) with { FarPresentation = farPresentation };
+        PrepareCharacterSlots(buffer, facts, kept, include, owned, loot, candidates);
         Movement.LookTargets.Gather(this, _looks);
-        ParallelFor((state.Length + PublishChunk - 1) / PublishChunk, chunk =>
+        int count = candidates?.Count ?? state.Length;
+        ParallelFor((count + PublishChunk - 1) / PublishChunk, chunk =>
         {
-            int end = Math.Min(table.HighWater, (chunk + 1) * PublishChunk);
-            for (int i = chunk * PublishChunk; i < end; i++)
+            int end = Math.Min(count, (chunk + 1) * PublishChunk);
+            for (int position = chunk * PublishChunk; position < end; position++)
+            {
+                int i = candidates is null ? position : candidates[position];
                 if (_publishIncluded[i] && !_publishReused[i]) buffer.Slots[i] = ProjectCharacter(buffer, i, facts, owned);
+            }
         });
 
         var list = buffer.List;
         list.Clear();
-        for (int i = 0; i < state.Length; i++)
+        for (int position = 0; position < count; position++)
+        {
+            int i = candidates is null ? position : candidates[position];
             if (_publishIncluded[i]) list.Add(buffer.Slots[i]!);
+        }
         prof?.Part("publish characters");   // F12, in a tick only (a paused publish has no lap to measure from)
 
         if (ring) (_olderBuffer, _previousBuffer, _shownBuffer) = (_previousBuffer, _shownBuffer, buffer);
@@ -1650,12 +1663,14 @@ public sealed partial class World
     /// Resolves slot reuse and reads authority revisions only for the requested UI details.
     /// </summary>
     void PrepareCharacterSlots(SnapshotBuffer buffer, in PublishFacts facts, CharacterSnapshot?[]? kept,
-        Func<int, bool>? include, IReadOnlySet<CharacterId>? owned, CharacterId? loot)
+        Func<int, bool>? include, IReadOnlySet<CharacterId>? owned, CharacterId? loot, IReadOnlyList<int>? candidates)
     {
         var table = Characters;
         var state = table.Previous;
-        for (int i = 0; i < state.Length; i++)
+        int count = candidates?.Count ?? state.Length;
+        for (int position = 0; position < count; position++)
         {
+            int i = candidates is null ? position : candidates[position];
             _publishIncluded[i] = state[i].Alive && (include?.Invoke(i) ?? true);
             if (!_publishIncluded[i]) continue;
 

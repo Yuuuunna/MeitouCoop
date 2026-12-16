@@ -15,6 +15,9 @@ namespace Meitou.Simulation;
 /// </summary>
 public sealed record PlayerObservationRules(float Radius = WorldLayout.ZoneSize)
 {
+    /// <summary>Maximum public character presentation range when the host activates the fast-hop simulation ring.</summary>
+    internal const float FastHopCharacterRadius = 8000;
+
     internal void Validate()
     {
         if (!float.IsFinite(Radius) || Radius <= 0 || Radius > WorldLayout.ZoneSize * 2)
@@ -62,6 +65,8 @@ public sealed record PlayerWorldView(Guid World, PlayerId Player, ulong Connecti
     /// Recipient-owned positions for server-side motion scheduling. Excluded from the wire view.
     /// </summary>
     internal IReadOnlyList<Vector3> ObservationAnchors { get; init; } = [];
+    /// <summary>Remote visual rows admitted by the extended range; no additional UI observation authority.</summary>
+    internal IReadOnlySet<CharacterId>? FarPresentation { get; init; }
 
     public GameplayRules? AuthorityRules { get; init; }
     public int ActiveFaction { get; init; } = -1;
@@ -80,6 +85,38 @@ public sealed record PlayerWorldView(Guid World, PlayerId Player, ulong Connecti
 
 public sealed partial class World
 {
+    ObservationIndex? _characterObservation;
+    (ulong Revision, long TableTicks) _characterObservationState;
+
+    /// <summary>Index the published positions once for all observers of this authority state.</summary>
+    List<int> CharacterObservationCandidates(IReadOnlyList<Vector3> anchors, float radius, IReadOnlySet<CharacterId> owned, bool hasParty)
+    {
+        var version = (StateRevision, Characters.Ticks);
+        if (_characterObservation is null || _characterObservationState != version)
+        {
+            var index = new ObservationIndex();
+            var committed = Characters.Previous;
+            var authoritative = Characters.Current;
+            // Match the publication's exact committed liveness and authoritative position tests.
+            for (int i = 0; i < committed.Length; ++i)
+                if (committed[i].Alive) index.Add(authoritative[i].Position, i);
+            _characterObservation = index;
+            _characterObservationState = version;
+        }
+
+        var slots = _characterObservation.Candidates(anchors, radius);
+        foreach (var id in owned)
+            if (Characters.IsAlive(id)) slots.Add(id.Slot);
+        if (hasParty)
+            foreach (int slot in Characters.PlayerSlots) slots.Add(slot); // Teammates may be admitted by a carrier's position.
+        slots.Sort();
+        int count = 0;
+        foreach (var slot in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(slots))
+            if (count == 0 || slots[count - 1] != slot) slots[count++] = slot;
+        if (count < slots.Count) slots.RemoveRange(count, slots.Count - count);
+        return slots;
+    }
+
     internal PlayerWorldView CapturePlayerView(AuthorityConnection connection, PlayerViewRequest request, PlayerObservationRules rules)
     {
         FlushPostedSounds();
@@ -87,7 +124,8 @@ public sealed partial class World
         if (request.Zones is { Count: > 256 } || request.Zones?.Any(z => !z.IsInsideGrid) == true)
             throw new ArgumentException("Invalid observation zone filter.", nameof(request));
         var zones = request.Zones?.ToHashSet();
-        var population = SystemOf<PopulationSystem>()?.Data;
+        var populationSystem = SystemOf<PopulationSystem>();
+        var population = populationSystem?.Data;
         var player = Players.Find(connection.Player)!;
         var state = player.State;
         var owned = new HashSet<CharacterId>();
@@ -129,12 +167,27 @@ public sealed partial class World
             if (zones is not null && !zones.Contains(zone)) return false;
             return partyZones.Contains(zone) || InsideObservation(position, null, partyAnchors!, WorldParties.TagRangeSquared);
         }
-        bool Include(int slot) => owned.Contains(Characters.IdOf(slot)) || Nearby(Characters.Current[slot].Position) || TeammateNearby(slot);
+        bool fastHop = populationSystem?.Settings.FastZoneHopping == true && Players.RequiresExplicitControl;
+        float characterRadius = fastHop ? Math.Max(rules.Radius, PlayerObservationRules.FastHopCharacterRadius) : rules.Radius;
+        float characterRadiusSquared = characterRadius * characterRadius;
+        HashSet<CharacterId>? farPresentation = fastHop ? [] : null;
+        bool Include(int slot)
+        {
+            var id = Characters.IdOf(slot);
+            var at = Characters.Current[slot].Position;
+            if (owned.Contains(id) || Nearby(at) || TeammateNearby(slot)) return true;
+            if (farPresentation is null || ActiveZones is null || !ActiveZones.Contains(WorldLayout.ZoneOf(at.X, at.Z))
+                || !InsideObservation(at, zones, anchors, characterRadiusSquared)) return false;
+            farPresentation.Add(id);
+            return true;
+        }
         var loot = SystemOf<Carrying.CarrySystem>()?.OpenLoot(this, connection.Player);
         var trade = _trades?.PublishTrade(this, connection.Player);
         // A cached interaction view may predate a grant revocation. Never publish it using identity alone.
         if (trade is not null && !Players.CanControl(connection.Player, trade.Customer)) trade = null;
-        var characters = PublishCharacters(state, Include, owned, loot?.Body, fullDetails: true, recipient: connection.Player, trade: trade);
+        var candidates = fastHop ? CharacterObservationCandidates(anchors, characterRadius, owned, partyZones is not null) : null;
+        var characters = PublishCharacters(state, Include, owned, loot?.Body, fullDetails: true, recipient: connection.Player, trade: trade,
+            candidates: candidates, farPresentation: farPresentation);
 
         // Recipient publications own fresh slots. Redact once, before any snapshot leaves this method.
         var visible = new HashSet<CharacterId>(characters.Length);
@@ -327,11 +380,13 @@ public sealed partial class World
         return new(connection.World, connection.Player, connection.Generation, 0, GameHours, snapshot, roles.ToArray(), factions)
         {
             ObservationAnchors = anchors,
+            FarPresentation = farPresentation,
             AuthorityRules = GameplayRules.Capture(this),
             ActiveFaction = activeFaction?.Faction ?? -1,
             Prospected = state.Prospected,
             SimulationStepSeconds = TickSeconds,
-            Events = _presentationEvents.Capture(connection.Player, visible, Nearby),
+            Events = _presentationEvents.Capture(connection.Player,
+                farPresentation is { Count: > 0 } ? visible.Except(farPresentation).ToHashSet() : visible, Nearby),
             Messages = state.Messages.Capture(),
             FactionCatalogue = catalogue,
             WeatherEffects = Weather is IWeatherPresentationSource effects ? new(effects.CaptureEffects().Nodes.Where(VisibleEffect).ToArray())

@@ -33,7 +33,11 @@ public readonly record struct RegionDemandTelemetry(
     int Town,
     int Preparation,
     int TotalEntities,
-    int ActiveEntities);
+    int ActiveEntities)
+{
+    /// <summary>Extra zones requested for full simulation by a living role's fast-hop ring.</summary>
+    public int FastHopSimulated { get; init; }
+}
 
 /// <summary>
 /// World-owned simulation demand. Cameras/subscriptions do not grant simulation regions in explicit multiplayer mode.
@@ -178,7 +182,7 @@ public sealed class WorldRegions
     /// <summary>
     /// Adds the zones of local actors and pending saves without visiting the NPC table.
     /// </summary>
-    internal void AddPlayerZones(HashSet<ZoneCoordinate> into, int ring = 0, bool skipDormant = false)
+    internal void AddPlayerZones(HashSet<ZoneCoordinate> into, int ring = 0, bool skipDormant = false, bool includePending = true)
     {
         var table = _world.Characters;
         var state = table.Current;
@@ -190,7 +194,7 @@ public sealed class WorldRegions
             AddPlayerArea(into, RolePosition(cold, state[slot].Position), ring);
         }
 
-        if (_world.StoredPlayerRoles is { PendingMembers: > 0 } stored)
+        if (includePending && _world.StoredPlayerRoles is { PendingMembers: > 0 } stored)
             foreach (var position in stored.PendingPositions)
                 AddPlayerArea(into, position, ring);
     }
@@ -258,7 +262,7 @@ public sealed class WorldRegions
     /// <summary>
     /// Records the latest zero-allocation demand breakdown from the active simulation capture.
     /// </summary>
-    internal void RecordExplicitTelemetry(Dictionary<ZoneCoordinate, long> loadedUntil, int readyZones, HashSet<ZoneCoordinate> playerPlatoonZones, int townZones)
+    internal void RecordExplicitTelemetry(Dictionary<ZoneCoordinate, long> loadedUntil, int readyZones, HashSet<ZoneCoordinate> playerPlatoonZones, int townZones, int fastHopSimulated)
     {
         int player = 0, combat = 0, work = 0, production = 0, baseCount = 0, preparation = 0;
         foreach (var entry in _demand.Values)
@@ -280,7 +284,10 @@ public sealed class WorldRegions
             if (!loadedUntil.ContainsKey(zone)) preload++;
 
         CountEntities(out int totalEntities, out int activeEntities);
-        _telemetry = new(loadedUntil.Count, readyZones, player, preload, combat, work, production, baseCount, townZones, preparation, totalEntities, activeEntities);
+        _telemetry = new(loadedUntil.Count, readyZones, player, preload, combat, work, production, baseCount, townZones, preparation, totalEntities, activeEntities)
+        {
+            FastHopSimulated = fastHopSimulated
+        };
     }
 
     /// <summary>

@@ -759,12 +759,13 @@ public sealed partial class PopulationSystem
     }
 
     /// <summary>
-    /// Whether a platoon whose unload timer ran out stays active (<c>FUN_14079c600</c>, <b>Verified</b>): a kept one (or a pinned one) while a member
-    /// is on screen (<see cref="MemberInView"/>), whatever its zone; one the original does not keep is not unloaded whole (Faithful): each member out
-    /// of the zone is destroyed, and the platoon stays while any is left (<see cref="ThinOutOfZone"/>).
+    /// A kept or pinned platoon can stay while any member is on screen, or while a living member is in a requested zone on a dedicated server.
+    /// Faithful thins a non-kept platoon by member instead of unloading it wholesale (<see cref="ThinOutOfZone"/>).
     /// </summary>
     bool StaysActive(World world, Platoon p, Squad squad) =>
-        p.Pinned || Kept(world, p) ? MemberInView(world, squad) : ThinOutOfZone(world, p, squad);
+        p.Pinned || Kept(world, p)
+            ? MemberInView(world, squad) || world.Players.RequiresExplicitControl && MemberInRequestedZone(world, squad)
+            : ThinOutOfZone(world, p, squad);
 
     /// <summary>
     /// Whether a member of the squad, dead or alive, is on screen (the original's <c>Character+0x1a9</c>, <see cref="Bodies.MedicalClock.OnScreen"/>):
@@ -1057,7 +1058,9 @@ public sealed partial class PopulationSystem
             if (!Living(world, m) || !table.TryResolveNext(m, out int slot)) continue;   // a corpse is no part of the platoon's staying
             var at = table.Next[slot].Position;
             bool near = leaderOut && Vector3.DistanceSquared(at, anchorAt) < LeaderOutOfZoneRadiusSq;
-            if (!InView(world, at) && (OutOfZone(at) || near)) _thinGo.Add(m);
+            // A server has no camera veto. Never thin a living player-side straggler because its leader crossed the seam.
+            bool serverKeeps = world.Players.RequiresExplicitControl && _active.Contains(WorldLayout.ZoneOf(at.X, at.Z));
+            if (!serverKeeps && !InView(world, at) && (OutOfZone(at) || near)) _thinGo.Add(m);
             else _thinStay.Add(m);
         }
 

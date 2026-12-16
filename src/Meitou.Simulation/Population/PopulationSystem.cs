@@ -96,6 +96,9 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// </summary>
     readonly HashSet<ZoneCoordinate> _preloadZones = [];
 
+    /// <summary>Additional simulation zones requested by a live player role, not by combat, work, towns or leases.</summary>
+    readonly HashSet<ZoneCoordinate> _fastHopSimulation = [];
+
     /// <summary>
     /// Reusable union of simulated and preloaded zones passed to building collision retention.
     /// </summary>
@@ -663,6 +666,13 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         }
 
         _boxZones.UnionWith(_platoonZones);
+        _fastHopSimulation.Clear();
+        if (explicitControl && _settings.FastZoneHopping)
+        {
+            world.Regions.AddPlayerZones(_fastHopSimulation, ring: 1, skipDormant: true, includePending: false);
+            _fastHopSimulation.ExceptWith(_boxZones);
+            _boxZones.UnionWith(_fastHopSimulation);
+        }
         foreach (var zone in _boxZones) Ask(zone, boxUntil);
         AskTownZones();
         List<ZoneCoordinate>? gone = null;
@@ -673,7 +683,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         HoldBuildingZones();
 
         if (explicitControl)
-            world.Regions.RecordExplicitTelemetry(_loadedUntil, loaded.Count, _platoonZones, _townZones.Count);
+            world.Regions.RecordExplicitTelemetry(_loadedUntil, loaded.Count, _platoonZones, _townZones.Count, _fastHopSimulation.Count);
         else
             world.Regions.RecordLocalTelemetry(_loadedUntil.Count, loaded.Count, _boxZones.Count, _townZones.Count);
 
@@ -690,6 +700,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         _preloadZones.Clear();
         if (explicitControl && _settings.FastZoneHopping)
         {
+            // Include the requested ring before it is simulation-ready so navigation can build it.
             world.Regions.AddPlayerZones(_preloadZones, ring: 1, skipDormant: true);
             foreach (var p in world.Platoons.All)
             {
@@ -899,23 +910,27 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         Recentres(focus) || world.LoadedZones is { } loaded && loaded.Count < _active.Count;
 
     /// <summary>
-    /// Whether a living member of one of a wild site's squads stands in an active zone or carries a player-faction character (a nest then stays
-    /// loaded). A town does not use it: its squads are platoons that unload by their own place (<see cref="KeepLoaded"/>).
+    /// Whether a living member of one of a wild site's squads stands in a requested zone or carries a player-faction character.
     /// </summary>
     bool AnyMemberActive(World world, SiteState state)
     {
-        var table = world.Characters;
         foreach (int id in state.Squads)
-        {
-            if (world.Squads.Find(id) is not { } squad) continue;
-            if (SquadCarriesPlayer(world, squad)) return true;
-            foreach (var m in squad.Members)
-            {
-                if (table.TryResolveNext(m, out int slot) && table.IsAlive(m)
-                    && _active.Contains(WorldLayout.ZoneOf(table.Previous[slot].Position.X, table.Previous[slot].Position.Z))) return true;
-            }
-        }
+            if (world.Squads.Find(id) is { } squad && (SquadCarriesPlayer(world, squad) || MemberInRequestedZone(world, squad, includeDeadBody: true))) return true;
 
+        return false;
+    }
+
+    /// <summary>Checks individual living roster members, not the squad's travelling anchor.</summary>
+    bool MemberInRequestedZone(World world, Squad squad, bool includeDeadBody = false)
+    {
+        var table = world.Characters;
+        foreach (var member in squad.Members)
+        {
+            if (!table.TryResolveNext(member, out int slot) || !table.IsAlive(member)
+                || !includeDeadBody && (table.Cold(slot) is not { DiedTick: < 0 } cold || cold.Medical?.Dead == true)) continue;
+            var at = table.Previous[slot].Position;
+            if (_active.Contains(WorldLayout.ZoneOf(at.X, at.Z))) return true;
+        }
         return false;
     }
 
@@ -1521,7 +1536,8 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     bool KeepLoaded(World world, int site, Squad squad, bool encounter = false)
     {
         var at = PlatoonPosition(world, squad, new Vector2(squad.Position.X, squad.Position.Z));
-        bool held = ZoneActivation.InLoadedBox(at.X, at.Y, _active) || SquadCarriesPlayer(world, squad) || MemberInView(world, squad);
+        bool held = ZoneActivation.InLoadedBox(at.X, at.Y, _active) || SquadCarriesPlayer(world, squad) || MemberInView(world, squad)
+            || world.Players.RequiresExplicitControl && MemberInRequestedZone(world, squad);
         if (!held && !encounter) return false;
 
         var stored = new StoredSquad
