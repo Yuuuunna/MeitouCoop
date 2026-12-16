@@ -33,17 +33,13 @@ internal static class CheckpointRetention
     {
         string snapshots = Path.Combine(root, "checkpoints");
         CheckpointStore.RejectLink(snapshots);
-        var ordered = Directory.EnumerateDirectories(snapshots)
-            .Select(path => Inspect(root, path, current))
-            .OfType<Snapshot>()
-            .OrderBy(s => s.WrittenUtc)
-            .ThenBy(s => s.Current)
-            .ThenBy(s => s.Path, StringComparer.Ordinal)
-            .ToArray();
-        if (!ordered.Any(s => s.Current)) throw new InvalidDataException("Current checkpoint is missing from history.");
+        var (ordered, sizeIncomplete) = InspectHistory(root, snapshots, current);
+        if (!ordered.Any(s => s.Current))
+            throw new InvalidDataException("Current checkpoint is missing or could not be inspected.");
 
+        // This is a lower bound when an unreadable bundle remains. Do not delete more history based on a guessed size.
         long total = ordered.Sum(s => s.Bytes);
-        if (total <= maxBytes) return;
+        if (total <= maxBytes && !sizeIncomplete) return;
 
         var keep = ordered.Where(s => s.Published)
             .GroupBy(s => s.WrittenUtc.ToLocalTime().Date)
@@ -59,9 +55,39 @@ internal static class CheckpointRetention
             Console.WriteLine($"Removed old checkpoint {Path.GetFileName(snapshot.Path)} ({snapshot.Bytes:N0} bytes).");
         }
 
-        if (total > maxBytes)
+        if (sizeIncomplete)
+            Console.Error.WriteLine($"Checkpoint history size is incomplete ({total:N0} known / {maxBytes:N0} target bytes): " +
+                "uninspected checkpoints were retained.");
+        else if (total > maxBytes)
             Console.Error.WriteLine($"Checkpoint history is still over its size target ({total:N0} / {maxBytes:N0} bytes): " +
                 "current, daily and inaccessible checkpoints remain.");
+    }
+
+    /// <summary>
+    /// Skip only snapshots that cannot be inspected; a failure enumerating the history root still stops retention.
+    /// </summary>
+    static (Snapshot[] Ordered, bool SizeIncomplete) InspectHistory(string root, string snapshots, Guid current)
+    {
+        List<Snapshot> inspected = [];
+        bool sizeIncomplete = false;
+        foreach (string path in Directory.EnumerateDirectories(snapshots))
+        {
+            try
+            {
+                if (Inspect(root, path, current) is { } snapshot) inspected.Add(snapshot);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                sizeIncomplete = true;
+                Console.Error.WriteLine($"Checkpoint retention skipped {Path.GetFileName(path)} during inspection " +
+                    $"(code={error.HResult:X8}): {error.Message}");
+            }
+        }
+
+        return (inspected.OrderBy(s => s.WrittenUtc)
+            .ThenBy(s => s.Current)
+            .ThenBy(s => s.Path, StringComparer.Ordinal)
+            .ToArray(), sizeIncomplete);
     }
 
     /// <summary>

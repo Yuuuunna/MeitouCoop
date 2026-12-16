@@ -6,6 +6,7 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 ## Unreleased
 
 - Coop servers compress each checkpoint losslessly in the background so the same disk budget keeps more history. Existing saves still load.
+- Dedicated server: an unreadable old checkpoint no longer blocks cleanup of other eligible backups.
 
 - Coop: use the HUD or speed keys to vote on server time. Normal wins, then fast; pause and fastest require unanimity.
 - Coop: fix disconnects caused by looping animations and lower-body or overlay actions.
