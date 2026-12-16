@@ -530,14 +530,17 @@ and unsupported registry versions fail before loading world state. Saves without
 **Verified** by `SaveWorldTests` identity cases: disk round trip with different slots, allocator high-water,
 offline reservation, original NPC unload/recapture/reload, corrupt registries and legacy loading.
 
-`Runtime.CheckpointStore` writes detached world files and versioned metadata into one immutable bundle.
-A manifest checks every file's size/hash; a same-directory atomic pointer rename publishes the bundle
-only after data is flushed and the saved world parses without missing-content problems. A filesystem lock
-serializes writers; readers retain old bundles. Interrupted pending/sealed bundles are never auto-selected.
-Corruption fails explicitly instead of silently reverting a committed creation. No automatic pruning yet.
-**Verified** by `CheckpointStoreTests`: paired disk round trips, injected interruptions before publication,
-reader/writer overlap, competing-writer exclusion, corruption/extra-file/path rejection. This is a local
-filesystem process-interruption contract, not a guarantee against hardware/power-loss filesystem failures.
+**Verified** by `CheckpointStoreTests`. `Runtime.CheckpointStore` reads loose v1 directories and writes v2
+[compressed checkpoints](server.md). In v2, decompressed bytes follow manifest file order with no separators.
+Readers check the exact physical file set, archive SHA-256, each original length and SHA-256, and the stream end.
+`LayoutSha256` protects historical file names and lengths without a current pointer. Hash the UTF-8 lines
+`<decimal bytes> <relative name>` in stream order, separated by LF with no final LF.
+The writer flushes and reopens staged data through the same loader before atomically replacing the v1 pointer,
+which binds the manifest hash. A filesystem lock serializes writers. Interrupted stages never become current.
+These checks cover process interruptions and corruption. Filesystem durability under power loss depends on the host.
+**Verified** by `WorldCheckpointCoordinatorTests`. The world parses in memory. Accessing `World.Start.SaveFolder`
+extracts a private copy on demand, released with the world. Direct users of `StoredCheckpoint.SaveFolder` dispose
+their checkpoint to remove their own extracted copy.
 The metadata container checks JSON/schema-version presence; schema validation belongs to its consumer.
 
 `PlayerRegistrySave` captures/restores player authority, private maps, and faction resources. Schema 11 stores each remote player's town and camp

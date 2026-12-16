@@ -48,6 +48,16 @@ public enum WorldStartKind
 public readonly record struct WorldStart(WorldStartKind Kind, string? SaveFolder = null)
 {
     /// <summary>
+    /// A packed server checkpoint supplies a physical folder only if a consumer requests it.
+    /// </summary>
+    internal Lazy<string>? ExtractedFolder { get; init; }
+
+    /// <summary>
+    /// The original folder or the extracted copy, valid until the world is discarded.
+    /// </summary>
+    public string? SaveFolder { get => field ?? ExtractedFolder?.Value; init; } = SaveFolder;
+
+    /// <summary>
     /// Whether the world came from a save (loaded or imported).
     /// </summary>
     public bool FromSave => Kind is WorldStartKind.Load or WorldStartKind.Import;

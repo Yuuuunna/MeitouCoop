@@ -450,6 +450,15 @@ public sealed class WorldRuntime : IDisposable
                     (errors ??= []).Add(e);
                 }
 
+        try
+        {
+            StoredCheckpoint.DeleteExtracted(world.Start.ExtractedFolder);
+        }
+        catch (Exception e)
+        {
+            (errors ??= []).Add(e);
+        }
+
         if (errors is not null)
             throw new AggregateException("Failed to release world resources.", errors);
     }

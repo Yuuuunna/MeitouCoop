@@ -1,5 +1,6 @@
-using Meitou.Simulation.Saving;
+using Meitou.Simulation;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Meitou.Data.Save;
 
@@ -10,12 +11,51 @@ public enum CheckpointStage
     Sealed
 }
 
-public sealed record StoredCheckpoint(Guid Id, SaveGame World, byte[] Metadata)
+public sealed record StoredCheckpoint(Guid Id, SaveGame World, byte[] Metadata) : IDisposable
 {
     /// <summary>
-    /// Local directory the verified world was loaded from, for world-ready mod callbacks; never part of network metadata.
+    /// A private extraction for direct callers. Restored worlds own independent folders.
     /// </summary>
-    public string? SaveFolder { get; init; }
+    Lazy<string>? _folder;
+
+    /// <summary>
+    /// Immutable compressed source for on-demand access to original world files.
+    /// </summary>
+    internal CheckpointArchive? Archive { get; init; }
+
+    /// <summary>
+    /// Local directory for tools. Dispose the checkpoint after using an extracted copy.
+    /// </summary>
+    public string? SaveFolder
+    {
+        get => field ?? (Archive is null ? null : LazyInitializer.EnsureInitialized(ref _folder, () => new Lazy<string>(Archive.Extract)).Value);
+        init
+        {
+            field = value;
+            Archive = null;
+            _folder = null;
+        }
+    }
+
+    /// <summary>
+    /// The mod callback directory lives until the restored world is released.
+    /// </summary>
+    internal WorldStart Start => Archive is null
+        ? new(WorldStartKind.Load, SaveFolder)
+        : new(WorldStartKind.Load) { ExtractedFolder = new(Archive.Extract) };
+
+    /// <summary>
+    /// Releases only a temporary copy created by this reader.
+    /// </summary>
+    public void Dispose() => DeleteExtracted(Interlocked.Exchange(ref _folder, null));
+
+    /// <summary>
+    /// External and legacy save directories never have an extraction owner.
+    /// </summary>
+    internal static void DeleteExtracted(Lazy<string>? folder)
+    {
+        if (folder is { IsValueCreated: true }) Directory.Delete(folder.Value, recursive: true);
+    }
 }
 /// <summary>
 /// Immutable checkpoint directories and one atomically replaced current pointer. Commits and optional retention share the
@@ -23,8 +63,10 @@ public sealed record StoredCheckpoint(Guid Id, SaveGame World, byte[] Metadata)
 /// </summary>
 public sealed class CheckpointStore
 {
-    const int Format = 1;
-    const string PointerName = "current.json", MetadataName = "multiplayer.json";
+    const int PointerFormat = 1, LooseFormat = 1, PackedFormat = 2;
+    const int ManifestLimit = 16 * 1024 * 1024, MetadataLimit = 128 * 1024 * 1024;
+    const string PointerName = "current.json";
+    internal const string MetadataName = "multiplayer.json";
     internal const string ManifestName = "manifest.json", PendingPrefix = ".pending-";
     readonly string _root;
     readonly long _maxBytes;
@@ -44,8 +86,18 @@ public sealed class CheckpointStore
         _maxBytes = maxBytes;
     }
     sealed record Pointer(int Version, Guid Id, string ManifestHash);
-    sealed record Entry(string Name, long Bytes, string Sha256);
-    sealed record Manifest(int Version, Guid Id, Entry[] Files);
+    sealed record Manifest(int Version, Guid Id, CheckpointEntry[] Files, string? ArchiveSha256 = null, string? LayoutSha256 = null);
+
+    /// <summary>
+    /// Historical restores have no pointer hash. Bind names and lengths in stream order before allocating any entry.
+    /// SafeName excludes line breaks. Each UTF-8 line is a decimal byte count, a space and the relative path.
+    /// </summary>
+    static string LayoutHash(CheckpointEntry[] files)
+    {
+        var lines = files.Select(file => FormattableString.Invariant($"{file.Bytes} {file.Name}"));
+        return Hash(Encoding.UTF8.GetBytes(string.Join('\n', lines)));
+    }
+
     /// <summary>
     /// SaveCapture and metadata capture must come from the same serialized world boundary. The caller owns both detached inputs
     /// until this returns. Observer callbacks run before publication only; throwing leaves the current checkpoint unchanged.
@@ -54,9 +106,6 @@ public sealed class CheckpointStore
     {
         ArgumentNullException.ThrowIfNull(world);
         ValidateMetadata(metadata);
-        var files = world.AllFiles().Select(f => (Name: "world/" + SafeName(f.Name), f.File)).ToArray();
-        if (files.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Length)
-            throw new InvalidDataException("Duplicate checkpoint file name.");
         Directory.CreateDirectory(_root);
         using var writer = OpenWriter();
         var snapshots = SnapshotsPath;
@@ -65,25 +114,16 @@ public sealed class CheckpointStore
         string stage = Path.Combine(snapshots, PendingPrefix + id.ToString("N"));
         string sealedPath = Path.Combine(snapshots, id.ToString("N"));
         Directory.CreateDirectory(stage);
-        List<Entry> entries = [];
-        foreach (var(name, file)in files)
-            Add(name, file.ToBytes());
-        if (world.Portraits is not null)
-            Add("world/" + SaveFolder.PortraitName, world.Portraits);
-        foreach (var (mod, bytes) in world.ModData) Add("world/" + SaveFolder.ModDataName(mod), bytes);
-        if (world.ModEnvironment is not null) Add("world/" + SaveFolder.ModEnvironmentName, world.ModEnvironment);
-        if (world.LastingIds is not null) Add("world/" + SaveFolder.LastingIdsName, world.LastingIds);
-        if (world.WeaponBlood is not null) Add("world/" + SaveFolder.WeaponBloodName, world.WeaponBlood);
-        if (world.TerrainPatches is not null) Add("world/" + SaveFolder.TerrainPatchesName, world.TerrainPatches);
-        if (world.MapPatches is not null) Add("world/" + SaveFolder.MapPatchesName, world.MapPatches);
-        foreach (var (zone, bytes) in world.LevelEdits) Add("world/" + SaveFolder.LevelEditsName(zone), bytes);
-        Add(MetadataName, metadata.Span);
-        ValidateWorld(SaveGame.Load(Path.Combine(stage, "world")));
-        observer?.Invoke(CheckpointStage.DataWritten);
-        var manifest = new Manifest(Format, id, entries.OrderBy(f => f.Name, StringComparer.Ordinal).ToArray());
+        var archive = CheckpointArchive.Write(Path.Combine(stage, CheckpointArchive.Name), world, metadata);
+        var manifest = new Manifest(PackedFormat, id, archive.Files, archive.Hash, LayoutHash(archive.Files));
         byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest);
+        if (manifestBytes.Length > ManifestLimit) throw new InvalidDataException("Checkpoint manifest is too large.");
         WriteNew(Path.Combine(stage, ManifestName), manifestBytes);
-        byte[] pointer = JsonSerializer.SerializeToUtf8Bytes(new Pointer(Format, id, Hash(manifestBytes)));
+        observer?.Invoke(CheckpointStage.DataWritten);
+
+        // Reopen the exact persisted bytes through the restore path before publishing anything.
+        ReadBundle(stage, id, Hash(manifestBytes), out var current).Dispose();
+        byte[] pointer = JsonSerializer.SerializeToUtf8Bytes(current);
         string next = TemporaryPointerPath(_root, id);
         // Write the temporary pointer before sealing. Until publication consumes it, this bundle is not daily history.
         WriteNew(next, pointer);
@@ -94,14 +134,6 @@ public sealed class CheckpointStore
         File.Move(next, Path.Combine(_root, PointerName), overwrite: true);
         if (_maxBytes > 0) CheckpointRetention.Apply(_root, id, _maxBytes);
         return id;
-        void Add(string name, ReadOnlySpan<byte> bytes)
-        {
-            name = SafeName(name);
-            string path = Path.Combine(stage, name.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            WriteNew(path, bytes);
-            entries.Add(new Entry(name, bytes.Length, Hash(bytes)));
-        }
     }
 
     /// <summary>
@@ -164,7 +196,7 @@ public sealed class CheckpointStore
         }
 
         var pointer = Decode<Pointer>(pointerBytes);
-        if (pointer.Version != Format || pointer.Id == Guid.Empty || !ValidHash(pointer.ManifestHash))
+        if (pointer.Version != PointerFormat || pointer.Id == Guid.Empty || !ValidHash(pointer.ManifestHash))
             throw new InvalidDataException("Invalid checkpoint pointer.");
         return pointer;
     }
@@ -254,45 +286,104 @@ public sealed class CheckpointStore
         RejectLink(SnapshotsPath);
         string snapshot = Path.Combine(SnapshotsPath, id.ToString("N"));
         RejectLink(snapshot);
+        return ReadBundle(snapshot, id, expectedManifestHash, out pointer);
+    }
+
+    /// <summary>
+    /// Shares integrity checks between the writer, ordinary startup and explicitly selected history.
+    /// </summary>
+    static StoredCheckpoint ReadBundle(string snapshot, Guid id, string? expectedManifestHash, out Pointer pointer)
+    {
         string manifestPath = Path.Combine(snapshot, ManifestName);
         RejectLink(manifestPath);
-        byte[] manifestBytes = ReadBounded(manifestPath, 16 * 1024 * 1024);
-        string manifestHash = Hash(manifestBytes);
-        if (expectedManifestHash is not null && manifestHash != expectedManifestHash)
+        byte[] manifestBytes = ReadBounded(manifestPath, ManifestLimit);
+        pointer = new(PointerFormat, id, Hash(manifestBytes));
+        if (expectedManifestHash is not null && pointer.ManifestHash != expectedManifestHash)
             throw new InvalidDataException("Checkpoint manifest checksum differs.");
 
-        pointer = new(Format, id, manifestHash);
         var manifest = Decode<Manifest>(manifestBytes);
-        if (manifest.Version != Format || manifest.Id != id || manifest.Files is null)
-            throw new InvalidDataException("Checkpoint identity or format differs.");
-        var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        if (manifest.Id != id || manifest.Files is null) throw new InvalidDataException("Invalid checkpoint identity.");
+        var expected = ValidateEntries(manifest.Files);
+        var checkpoint = manifest.Version switch
         {
-            ManifestName
+            PackedFormat => ReadArchive(snapshot, manifest),
+            LooseFormat => ReadLoose(snapshot, manifest, expected),
+            _ => throw new InvalidDataException("Unsupported checkpoint format.")
         };
-        foreach (var entry in manifest.Files)
+
+        ValidateMetadata(checkpoint.Metadata);
+        ValidateWorld(checkpoint.World);
+        return checkpoint;
+    }
+
+    /// <summary>
+    /// Logical paths obey the same rules in either physical layout.
+    /// </summary>
+    static HashSet<string> ValidateEntries(CheckpointEntry[] files)
+    {
+        var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in files)
         {
-            if (entry is null || SafeName(entry.Name) != entry.Name || !expected.Add(entry.Name) || entry.Bytes < 0 || !ValidHash(entry.Sha256) || entry.Name != MetadataName && !entry.Name.StartsWith("world/", StringComparison.Ordinal))
+            if (entry is null || SafeName(entry.Name) != entry.Name || !expected.Add(entry.Name))
+                throw new InvalidDataException("Invalid checkpoint path or duplicate entry.");
+            if (entry.Bytes < 0 || entry.Bytes > Array.MaxLength || !ValidHash(entry.Sha256))
+                throw new InvalidDataException("Invalid checkpoint size or checksum.");
+            if (entry.Name == MetadataName ? entry.Bytes > MetadataLimit : !entry.Name.StartsWith("world/", StringComparison.Ordinal))
                 throw new InvalidDataException("Invalid checkpoint manifest entry.");
         }
 
-        var actual = EnumerateFiles(snapshot).ToArray();
-        if (actual.Length != expected.Count || !actual.ToHashSet(StringComparer.Ordinal).SetEquals(expected) || !expected.Contains(MetadataName) || !expected.Contains("world/quick.save"))
-            throw new InvalidDataException("Checkpoint files are missing or unexpected.");
+        if (!expected.TryGetValue(MetadataName, out var metadata) || metadata != MetadataName)
+            throw new InvalidDataException("Checkpoint is missing multiplayer metadata.");
+        if (!expected.TryGetValue("world/quick.save", out var quick) || quick != "world/quick.save")
+            throw new InvalidDataException("Checkpoint is missing required files.");
+        return expected;
+    }
+
+    /// <summary>
+    /// Exact file set and compressed SHA-256 guard the stream before any decompression.
+    /// </summary>
+    static StoredCheckpoint ReadArchive(string snapshot, Manifest manifest)
+    {
+        RequireFiles(snapshot, [ManifestName, CheckpointArchive.Name]);
+        if (LayoutHash(manifest.Files) != manifest.LayoutSha256) throw new InvalidDataException("Checkpoint file layout differs.");
+        byte[] packed = ReadBounded(Path.Combine(snapshot, CheckpointArchive.Name), Array.MaxLength);
+        if (Hash(packed) != manifest.ArchiveSha256) throw new InvalidDataException("Checkpoint archive checksum differs.");
+        return new CheckpointArchive(packed, manifest.Files).Read(manifest.Id);
+    }
+
+    /// <summary>
+    /// Version one snapshots stay untouched and can still be made current.
+    /// </summary>
+    static StoredCheckpoint ReadLoose(string snapshot, Manifest manifest, HashSet<string> expected)
+    {
+        expected.Add(ManifestName);
+        RequireFiles(snapshot, expected);
         foreach (var entry in manifest.Files)
         {
-            using var stream = File.OpenRead(Path.Combine(snapshot, entry.Name.Replace('/', Path.DirectorySeparatorChar)));
+            using var stream = File.OpenRead(Path.Combine(snapshot, entry.Name));
             if (stream.Length != entry.Bytes || Convert.ToHexString(SHA256.HashData(stream)) != entry.Sha256)
                 throw new InvalidDataException($"Checkpoint checksum differs: {entry.Name}.");
         }
 
-        byte[] metadata = ReadBounded(Path.Combine(snapshot, MetadataName), 128 * 1024 * 1024);
-        ValidateMetadata(metadata);
-        var world = SaveGame.Load(Path.Combine(snapshot, "world"));
-        ValidateWorld(world);
-        return new StoredCheckpoint(id, world, metadata) { SaveFolder = Path.Combine(snapshot, "world") };
+        byte[] metadata = ReadBounded(Path.Combine(snapshot, MetadataName), MetadataLimit);
+        string folder = Path.Combine(snapshot, "world");
+        return new StoredCheckpoint(manifest.Id, SaveGame.Load(folder), metadata) { SaveFolder = folder };
     }
 
-    static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+    /// <summary>
+    /// No extra files, missing files, alternate spellings or links.
+    /// </summary>
+    static void RequireFiles(string snapshot, IReadOnlyCollection<string> expected)
+    {
+        var actual = EnumerateFiles(snapshot).ToArray();
+        if (actual.Length != expected.Count || !actual.ToHashSet(StringComparer.Ordinal).SetEquals(expected))
+            throw new InvalidDataException("Checkpoint files are missing or unexpected.");
+    }
+
+    /// <summary>
+    /// The same SHA-256 encoding for files, the compressed stream and the manifest pointer.
+    /// </summary>
+    internal static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexString(SHA256.HashData(bytes));
     static void ValidateWorld(SaveGame world)
     {
         if (world.Problems.Count != 0)
@@ -314,7 +405,7 @@ public sealed class CheckpointStore
 
     static void ValidateMetadata(ReadOnlyMemory<byte> metadata)
     {
-        if (metadata.Length > 128 * 1024 * 1024)
+        if (metadata.Length > MetadataLimit)
             throw new InvalidDataException("Checkpoint metadata is too large.");
         try
         {
@@ -328,7 +419,10 @@ public sealed class CheckpointStore
         }
     }
 
-    static string SafeName(string name)
+    /// <summary>
+    /// Validates a relative path before it can reach a manifest or a temporary extraction.
+    /// </summary>
+    internal static string SafeName(string name)
     {
         if (string.IsNullOrEmpty(name) || Path.IsPathRooted(name))
             throw new InvalidDataException("Invalid checkpoint path.");

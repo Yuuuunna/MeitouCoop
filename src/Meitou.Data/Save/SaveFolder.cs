@@ -83,9 +83,9 @@ public sealed partial class SaveFolder
     const char Backslash = (char)92;
 
     /// <summary>
-    /// The full path of each relative name, the topmost layer's winning.
+    /// The winning disk path or the verified contents of an in-memory checkpoint entry.
     /// </summary>
-    readonly Dictionary<string, string> _files = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (string? Path, byte[]? Bytes)> _files = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Scans the layer folders into the name map; a folder that does not exist adds nothing.
@@ -98,9 +98,19 @@ public sealed partial class SaveFolder
         {
             if (!Directory.Exists(layer)) continue;
             foreach (var file in Directory.EnumerateFiles(layer, "*", SearchOption.AllDirectories))
-                _files[Path.GetRelativePath(layer, file).Replace(Backslash, '/')] = file;
+                _files[Path.GetRelativePath(layer, file).Replace(Backslash, '/')] = (file, null);
         }
     }
+
+    /// <summary>
+    /// Presents verified checkpoint bytes to the same save parser without extracting a directory.
+    /// </summary>
+    internal SaveFolder() => Layers = [];
+
+    /// <summary>
+    /// Adds one verified in-memory file to the name index.
+    /// </summary>
+    internal void Add(string name, byte[] bytes) => _files.Add(name, (null, bytes));
 
     /// <summary>
     /// The save folder of the single layer <paramref name="folder"/>.
@@ -115,7 +125,7 @@ public sealed partial class SaveFolder
     /// <summary>
     /// The topmost layer: where a save made from this one goes.
     /// </summary>
-    public string TopLayer => Layers[^1];
+    public string TopLayer => Layers.Count == 0 ? "<checkpoint>" : Layers[^1];
 
     /// <summary>
     /// Every relative name in the map, ordinal order.
@@ -130,13 +140,16 @@ public sealed partial class SaveFolder
     /// <summary>
     /// The full path a name resolves to, or null.
     /// </summary>
-    public string? Resolve(string name) => _files.GetValueOrDefault(Normalize(name));
+    public string? Resolve(string name) => _files.GetValueOrDefault(Normalize(name)).Path;
 
     /// <summary>
     /// The bytes of the file <paramref name="name"/> resolves to; throws <see cref="FileNotFoundException"/> when it is not in the map.
     /// </summary>
-    public byte[] ReadAllBytes(string name) =>
-        File.ReadAllBytes(Resolve(name) ?? throw new FileNotFoundException($"'{name}' is not in the save folder '{TopLayer}'."));
+    public byte[] ReadAllBytes(string name)
+    {
+        if (!_files.TryGetValue(Normalize(name), out var file)) throw new FileNotFoundException($"Missing save file '{name}'.");
+        return file.Bytes ?? File.ReadAllBytes(file.Path!);
+    }
 
     /// <summary>
     /// Whether the folder has a <c>quick.save</c>.

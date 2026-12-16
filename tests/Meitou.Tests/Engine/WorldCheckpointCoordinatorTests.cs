@@ -240,6 +240,47 @@ public partial class WorldCheckpointCoordinatorTests
     }
 
     [Fact]
+    public async Task BackgroundArchiveCommitAllowsTicksAndRestoresTheCapturedBoundary()
+    {
+        using var s = new Scene();
+        var captured = s.Coordinator.Capture();
+        using var release = new ManualResetEventSlim();
+        var staged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var commit = s.Coordinator.TryStartBackgroundCommit(captured, stage =>
+        {
+            if (stage != CheckpointStage.DataWritten) return;
+            staged.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException("Commit blocked the tick.");
+        })!;
+        try
+        {
+            await staged.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+            Assert.True(s.Coordinator.IsCommitPending);
+            Assert.Null(s.Coordinator.TryStartBackgroundCommit(captured));
+            s.Runtime.Step();
+            s.Player.State.Money = 500;
+            Assert.True(s.Runtime.World.Tick > captured.Point.Tick);
+            Assert.Null(s.Store.LoadCurrent());
+        }
+        finally
+        {
+            release.Set();
+            await s.Coordinator.FlushPendingCommitAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var loaded = s.Store.LoadCurrent()!;
+        Assert.Equal(await commit, loaded.Id);
+        var data = Data();
+        s.Coordinator.Restore(loaded, data, d => [new PlayerSystem(d)], Options(data));
+        Assert.Equal(100, s.Runtime.World.Players.Find(s.Player.Id)!.State.Money);
+        Assert.False(s.Runtime.World.Start.ExtractedFolder!.IsValueCreated);
+        string folder = s.Runtime.World.Start.SaveFolder!;
+        Assert.True(File.Exists(Path.Combine(folder, "quick.save")));
+        s.Runtime.ReplaceWorld([]);
+        Assert.False(Directory.Exists(folder));
+    }
+
+    [Fact]
     public void OlderDraftCannotOverwriteANewerCommitAndSameDraftRetryIsIdempotent()
     {
         using var s = new Scene();

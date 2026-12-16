@@ -227,7 +227,9 @@ public sealed class WorldCheckpointCoordinator
             if (_pendingCommit is { IsCompleted: false })
                 return null;
 
-            _pendingCommit = Task.Run(() => CommitBackground(captured, observer));
+            // Long CPU-bound compression must not occupy a pool worker needed by the server loop or network continuations.
+            _pendingCommit = Task.Factory.StartNew(() => CommitBackground(captured, observer), CancellationToken.None,
+                TaskCreationOptions.LongRunning, TaskScheduler.Default);
             return _pendingCommit;
         }
     }
@@ -299,6 +301,7 @@ public sealed class WorldCheckpointCoordinator
     {
         try
         {
+            if (OperatingSystem.IsWindows()) Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
             return CommitCore(captured, observer, allowSuperseded: true);
         }
         catch (Exception error)
@@ -369,7 +372,7 @@ public sealed class WorldCheckpointCoordinator
                     Meitou.Simulation.Factions.SquadManagement.DropUnownedDormant(world, running.Contains);
                     Meitou.Simulation.Factions.SquadManagement.DropUnownedOptions(world, running.Contains);
                     Meitou.Simulation.Population.PopulationSystem.DropUnownedHolds(world, running.Contains);
-                    var start = new WorldStart(WorldStartKind.Load, checkpoint.SaveFolder);
+                    var start = checkpoint.Start;
                     if (_mods is null) world.TellReady(start);
                     else _mods.TellReady(world, start);
                 });

@@ -5,6 +5,8 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 
 ## Unreleased
 
+- Coop servers compress each checkpoint losslessly in the background so the same disk budget keeps more history. Existing saves still load.
+
 - Coop: use the HUD or speed keys to vote on server time. Normal wins, then fast; pause and fastest require unanimity.
 - Coop: fix disconnects caused by looping animations and lower-body or overlay actions.
 - Code mods can update transient speech bubbles while preparing a line.

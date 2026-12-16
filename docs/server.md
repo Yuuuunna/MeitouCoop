@@ -82,9 +82,14 @@ Startup restores the checkpoint named by `current.json`. Corruption fails startu
 With the server stopped, `--list-checkpoints` prints the configured world's published checkpoint history as JSON without loading Kenshi.
 `--restore-checkpoint ID` starts from a published snapshot and replaces `current.json` after the world and multiplayer metadata load
 successfully. A rejected snapshot leaves the pointer intact. Older snapshots stay subject to the configured retention policy.
-New accounts use private initial-start qualifications and durable creation, never `StartPlayer`. Periodic
-and final saves run on the world owner after peer teardown. Failed critical persistence prevents a final
-snapshot and reports failure; the last complete checkpoint remains authoritative.
+New accounts use private initial-start qualifications and durable creation, never `StartPlayer`. Failed critical
+persistence prevents a final snapshot and reports failure. The last complete checkpoint remains authoritative.
+
+**Verified** by `CheckpointStoreTests` and `WorldCheckpointCoordinatorTests`. New checkpoints contain `manifest.json`
+and a single independent Brotli quality 6 stream, `snapshot.br`. Servers can restore both old directories and new
+archives. Older binaries need a loose checkpoint. Keep the complete directory when copying a checkpoint.
+The world thread captures a detached save. A dedicated worker writes and verifies it while ticks continue.
+An autosave skips a busy worker. Manual and final saves wait for publication.
 
 **Observed** (`CheckpointStore`, `CheckpointRetention`): top-level `MaxCheckpointSizeGiB` in `server.json` defaults to `2`
 (`0` disables pruning). After ordinary startup restore and each successful save, the server totals managed directories under
