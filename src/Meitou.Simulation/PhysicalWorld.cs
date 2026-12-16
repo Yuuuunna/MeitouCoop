@@ -1,5 +1,9 @@
+using System.Numerics;
+using Meitou.Data.Fcs;
 using Meitou.Simulation.Bodies;
+using Meitou.Simulation.Carrying;
 using Meitou.Simulation.Combat;
+using Meitou.Simulation.Construction;
 using Meitou.Simulation.Crime;
 using Meitou.Simulation.Dialogue;
 using Meitou.Simulation.Factions;
@@ -27,6 +31,11 @@ public readonly record struct PhysicalOwner(CharacterId Character, string? Fixtu
     /// </summary>
     public static implicit operator PhysicalOwner(string fixtureId) => new(CharacterId.None, fixtureId);
 }
+
+/// <summary>
+/// Outcome of an atomic serial item, equipment, prosthetic or use operation on <see cref="PhysicalWorld"/>.
+/// </summary>
+public readonly record struct PhysicalActionResult(bool Ok, string? Error = null, ItemInstance? Item = null, int GroundItemId = 0);
 
 /// <summary>
 /// Serial simulation operations on native inventories, ledgers, buildings and bodies.
@@ -81,7 +90,7 @@ public sealed class PhysicalWorld
     CharacterAssembly? _assembly;
 
     Inventory? Grid(PhysicalOwner owner) => owner.FixtureId is { } id
-        ? _world.Fixtures.Find(id)?.Contents ?? _world.Machines.Find(id)?.Storage
+        ? GroundBags.Find(_world, id)?.Contents ?? _world.Machines.Find(id)?.Storage
         : Cold(owner.Character)?.Inventory;
 
     bool Put(PhysicalOwner owner, Inventory grid, ItemInstance item) => owner.FixtureId is not null
@@ -116,12 +125,104 @@ public sealed class PhysicalWorld
     }
 
     /// <summary>
-    /// Resolves an issued reference among one owner's items, without substituting an identical item.
+    /// Resolves an issued reference among one character's items, without substituting an identical item.
     /// </summary>
-    public ItemInstance? ResolveReference(CharacterId owner, ulong reference)
+    public ItemInstance? ResolveReference(CharacterId owner, ulong reference) =>
+        ResolveReference((PhysicalOwner)owner, reference);
+
+    /// <summary>
+    /// Resolves an issued reference among one owner's items (character inventory, container fixture, ground bag, or machine storage and craft output),
+    /// without substituting an identical item or stamping untouched items.
+    /// </summary>
+    public ItemInstance? ResolveReference(PhysicalOwner owner, ulong reference)
     {
         RequireSerial();
-        return reference == 0 ? null : Grid(owner)?.All().FirstOrDefault(item => _world.MatchesReference(item, reference));
+        if (reference == 0) return null;
+
+        if (owner.FixtureId is { } id)
+        {
+            if (GroundBags.Find(_world, id)?.Contents is { } contents) return MatchIn(contents, reference);
+            if (_world.Machines.Find(id) is not { } machine) return null;
+            return MatchIn(machine.Storage, reference) ?? MatchInList(machine.Craft?.Done, reference);
+        }
+
+        return MatchIn(Cold(owner.Character)?.Inventory, reference);
+    }
+
+    /// <summary>
+    /// Resolves an issued reference inside a specific machine slot (<paramref name="slot"/> = -1 storage, -2 crafted output).
+    /// </summary>
+    public ItemInstance? ResolveMachineReference(string siteId, int slot, ulong reference)
+    {
+        RequireSerial();
+        if (reference == 0 || string.IsNullOrEmpty(siteId) || _world.Machines.Find(siteId) is not { } machine) return null;
+        return slot switch
+        {
+            -1 => MatchIn(machine.Storage, reference),
+            -2 => MatchInList(machine.Craft?.Done, reference),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Resolves an issued reference in a shop's stock (squad stock, building stock containers, or live window projection).
+    /// </summary>
+    public ItemInstance? ResolveShopReference(Shop shop, ulong reference)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(shop);
+        if (reference == 0) return null;
+
+        if (shop.Building is null && shop.Containers.Count == 0)
+        {
+            if (MatchIn(shop.Stock, reference) is { } stockItem) return stockItem;
+        }
+        else
+        {
+            foreach (string containerId in shop.Containers)
+                if (MatchIn(_world.Fixtures.Find(containerId)?.Contents, reference) is { } boxItem) return boxItem;
+        }
+
+        return shop.View.Live ? MatchIn(shop.Window, reference) : null;
+    }
+
+    /// <summary>
+    /// Resolves an issued reference in the shop belonging to <paramref name="trader"/>.
+    /// </summary>
+    public ItemInstance? ResolveShopReference(CharacterId trader, ulong reference)
+    {
+        RequireSerial();
+        return reference != 0 && TradeSystem.ShopOf(_world, trader) is { } shop ? ResolveShopReference(shop, reference) : null;
+    }
+
+    /// <summary>
+    /// Resolves a runtime ground item by <paramref name="groundItemId"/> only if it still holds the exact stamped <paramref name="reference"/>.
+    /// </summary>
+    public GroundItem? ResolveGroundReference(int groundItemId, ulong reference)
+    {
+        RequireSerial();
+        if (groundItemId <= 0 || reference == 0 || _world.GroundItems.Find(groundItemId) is not { } ground) return null;
+        return _world.MatchesReference(ground.Item, reference) ? ground : null;
+    }
+
+    /// <summary>
+    /// Matches a previously issued reference in <paramref name="inventory"/> without stamping untouched items.
+    /// </summary>
+    ItemInstance? MatchIn(Inventory? inventory, ulong reference) =>
+        inventory?.All().FirstOrDefault(item => _world.MatchesReference(item, reference));
+
+    /// <summary>
+    /// Matches a previously issued reference in a loose item list (such as crafted output), including bag contents.
+    /// </summary>
+    ItemInstance? MatchInList(List<ItemInstance>? items, ulong reference)
+    {
+        if (items is null) return null;
+        foreach (var item in items)
+        {
+            if (_world.MatchesReference(item, reference)) return item;
+            if (item.Contents is { } bag && MatchIn(bag, reference) is { } nested) return nested;
+        }
+        return null;
     }
 
     /// <summary>
@@ -193,6 +294,202 @@ public sealed class PhysicalWorld
     /// </summary>
     public ContainerTransferResult TransferContainer(CharacterId actor, Fixture container, string record, int count, bool take, PlayerId? issuer) =>
         ProductionSystem.TransferContainer(_world, actor, container, record, count, take, issuer);
+
+    /// <summary>
+    /// Transfers a specific <see cref="ItemInstance"/> to or from a reachable container fixture without substituting another stack, preserving
+    /// native distance, lock, theft and witness rules.
+    /// </summary>
+    public ContainerTransferResult TransferContainer(CharacterId actor, Fixture container, ItemInstance item, int count, bool take, PlayerId? issuer = null) =>
+        ProductionSystem.TransferContainerItem(_world, actor, container, item, count, take, issuer);
+
+    /// <summary>
+    /// Transfers items to or from a machine storage grid (<paramref name="slot"/> = -1), output/crafted slot (-2) or recipe input slot (&gt;= 0),
+    /// preserving native reach, storage filtering, theft and witness rules.
+    /// </summary>
+    public ContainerTransferResult TransferMachineSlot(CharacterId actor, string siteId, int slot, ItemInstance? item, int count, bool take, PlayerId? issuer = null) =>
+        ProductionSystem.TransferMachineSlot(_world, actor, siteId, slot, item, count, take, issuer);
+
+    /// <summary>
+    /// Loots a specific <see cref="ItemInstance"/> from <paramref name="victim"/> by <paramref name="looter"/> (player or NPC), preserving native
+    /// reach, lootability, <see cref="CrimeSystem.MarksTheft"/>, pickpocket/loot crime, prosthetic detachment and animal <see cref="ItemInstance.Death"/>
+    /// butchery rules.
+    /// </summary>
+    public ContainerTransferResult LootItem(CharacterId looter, CharacterId victim, ItemInstance item, int count, bool bagFirst = false)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(item);
+        return _world.SystemOf<CarrySystem>() is { } carry
+            ? carry.LootItem(_world, looter, victim, item, count, bagFirst)
+            : new(0, "loot_unavailable");
+    }
+
+    /// <summary>
+    /// Equips a carried grid item into a free equipment slot (or <paramref name="slot"/> when specified) without mutating on failure.
+    /// </summary>
+    public PhysicalActionResult EquipItem(CharacterId actor, ItemInstance item, string? slot = null)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(item);
+        return PhysicalInventory.EquipItem(_world, Data, actor, item, slot);
+    }
+
+    /// <summary>
+    /// Unequips a worn item into the actor's inventory without mutating on failure.
+    /// </summary>
+    public PhysicalActionResult UnequipItem(CharacterId actor, ItemInstance item)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(item);
+        return PhysicalInventory.UnequipItem(_world, Data, actor, item);
+    }
+
+    /// <summary>
+    /// Atomically equips <paramref name="item"/> in place of worn <paramref name="replaced"/>, counting grid cells freed by <paramref name="item"/>.
+    /// </summary>
+    public PhysicalActionResult ReplaceEquipment(CharacterId actor, ItemInstance item, ItemInstance replaced, string? slot = null)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(replaced);
+        return PhysicalInventory.ReplaceEquipment(_world, Data, actor, item, replaced, slot);
+    }
+
+    /// <summary>
+    /// Fits a carried prosthetic onto its matching stump, transferring limb wear once and refreshing equipment and body state.
+    /// </summary>
+    public PhysicalActionResult FitProsthetic(CharacterId actor, ItemInstance item)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(item);
+        return PhysicalInventory.FitProsthetic(_world, Data, actor, item);
+    }
+
+    /// <summary>
+    /// Removes a fitted prosthetic into the actor's inventory, transferring limb wear back once with zero side effects on failure.
+    /// </summary>
+    public PhysicalActionResult RemoveProsthetic(CharacterId actor, ItemInstance item)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(item);
+        return PhysicalInventory.RemoveProsthetic(_world, Data, actor, item);
+    }
+
+    /// <summary>
+    /// Atomically replaces a fitted prosthetic with a carried replacement for the same limb slot, transferring limb wear once.
+    /// </summary>
+    public PhysicalActionResult ReplaceProsthetic(CharacterId actor, ItemInstance item, ItemInstance replaced)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(replaced);
+        return PhysicalInventory.ReplaceProsthetic(_world, Data, actor, item, replaced);
+    }
+
+    /// <summary>
+    /// Drops <paramref name="count"/> units of a carried grid item ahead of <paramref name="actor"/> using native <see cref="HeldItems.DropAhead"/>
+    /// rules. Equipped items must be unequipped first.
+    /// </summary>
+    public PhysicalActionResult DropItem(CharacterId actor, ItemInstance item, int count)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(item);
+        return PhysicalInventory.DropItem(_world, actor, item, count);
+    }
+
+    /// <summary>
+    /// Splits <paramref name="count"/> units off a grid stack into a free cell of the same grid section without merging back.
+    /// </summary>
+    public PhysicalActionResult SplitStack(PhysicalOwner owner, ItemInstance item, int count)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(item);
+        return PhysicalInventory.SplitStack(_world, owner, Grid(owner), item, count);
+    }
+
+    /// <summary>
+    /// Rotates a non-square grid item in place or into the nearest free cell of its grid section.
+    /// </summary>
+    public PhysicalActionResult RotateItem(PhysicalOwner owner, ItemInstance item)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(item);
+        return PhysicalInventory.RotateItem(_world, owner, Grid(owner), item);
+    }
+
+    /// <summary>
+    /// Arranges the grids of a character, container or machine using native <see cref="InventoryCommands.Arrange"/> rules.
+    /// </summary>
+    public PhysicalActionResult ArrangeInventory(PhysicalOwner owner, bool? bag = null)
+    {
+        RequireSerial();
+        return PhysicalInventory.ArrangeInventory(_world, owner, Grid(owner), bag);
+    }
+
+    /// <summary>
+    /// Uses a carried item for <paramref name="actor"/> (player character or NPC): mod-registered <see cref="SimulationExtensions.ItemUses"/>
+    /// handlers without an <c>IsPlayer</c> gate, blueprints via <see cref="ProductionSystem.Learn"/>, and map items via <see cref="MapItems.Reveals"/>.
+    /// </summary>
+    public PhysicalActionResult UseItem(CharacterId actor, ItemInstance item, PlayerId? issuer = null)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(item);
+        if (Cold(actor) is not { DiedTick: < 0, Inventory: { } root } cold || cold.Medical is { Dead: true })
+            return new(false, "actor_unavailable");
+        if (cold.IsPlayer && _world.Players.RequiresExplicitControl && (issuer is not { } player || !_world.Players.CanControl(player, actor)))
+            return new(false, "inventory_authority");
+        if (item.LockedOn) return new(false, "item_locked");
+        if (item.Death) return new(false, "item_death");
+        if (!InventoryCommands.IsMovableSection(item.Section) || HeldItems.HolderOf(root, item) is null)
+            return new(false, "item_unavailable");
+
+        if (_world.SystemOf<PlayerSystem>()?.ItemUses.UseDirect(_world, actor, item, root) is { } modResult)
+            return modResult;
+
+        if (item.Type == FcsRecordType.Blueprint && cold.Faction >= 0)
+        {
+            if (_world.SystemOf<ProductionSystem>()?.Learn(_world, item, cold.Faction, cold.IsPlayer ? issuer : null) != true)
+                return new(false, "blueprint_refused");
+            root.RemoveOne(item);
+            ItemUseObservers.Report(_world, ItemUseKind.Blueprint, item.Record, actor, null, 1, true);
+            return new(true, Item: item);
+        }
+
+        if (item.Type == FcsRecordType.MapItem && Data is { } data && data.Db.Find(item.Record) is { } record)
+        {
+            var playerState = cold.IsPlayer ? (issuer is { } pid ? _world.Players.Find(pid)?.State : _world.Player) : null;
+            var known = playerState is not null ? (IReadOnlyList<TownKnowledge>)playerState.Towns : [];
+            var sites = MapItems.Reveals(data, record, known, _world.Seed);
+            if (sites.Count == 0) return new(false, "no_new_locations");
+            if (playerState is not null)
+                foreach (int site in sites) playerState.Know(site, TownKnowledge.Discovered | TownKnowledge.Recent);
+            root.RemoveOne(item);
+            ItemUseObservers.Report(_world, ItemUseKind.Map, item.Record, actor, null, 1, true);
+            return new(true, Item: item);
+        }
+
+        return new(false, "item_not_usable");
+    }
+
+    /// <summary>
+    /// Initiates a native dialogue between an NPC and a player character in talk range without faking <c>IsPlayer</c>, respecting native talkability,
+    /// sleep, range and multiplayer control checks. Returns true when a native conversation opens.
+    /// </summary>
+    public bool InitiateDialogue(CharacterId speaker, CharacterId target, int dialogueEvent = 1, bool quiet = true)
+    {
+        RequireSerial();
+        if (speaker == target || _world.SystemOf<DialogueSystem>() is not { } dialogue) return false;
+        if (!_world.Characters.TryResolveNext(speaker, out int s) || !_world.Characters.TryResolveNext(target, out int t)) return false;
+        if (_world.Characters.Cold(s) is not { } sc || _world.Characters.Cold(t) is not { } tc) return false;
+        if (sc.IsPlayer == tc.IsPlayer || !DialogueSystem.InTalkRange(_world, s, t)) return false;
+
+        var (npc, npcSlot, player, playerSlot, playerStarted) = sc.IsPlayer
+            ? (target, t, speaker, s, true)
+            : (speaker, s, target, t, false);
+        if (!DialogueSystem.Talkable(_world.Characters, npcSlot) || !DialogueSystem.Awake(_world.Characters, playerSlot)) return false;
+
+        dialogue.Start(_world, npc, player, dialogueEvent, quiet, playerStarted: playerStarted);
+        return dialogue.TalksWith(npc);
+    }
 
     /// <summary>
     /// Removes the specified units. A nonempty bag must be unloaded before being consumed.
@@ -526,5 +823,170 @@ public sealed class PhysicalWorld
         }
         return true;
     }
+
+    #endregion
+
+    #region Construction, machines and research
+
+    /// <summary>
+    /// Authorizes delegated player-faction asset management under <see cref="PlayerRegistry.RequiresExplicitControl"/> and allows valid NPC factions.
+    /// </summary>
+    bool CanManageFactionAsset(int faction, PlayerId? issuer)
+    {
+        if (!FactionExists(faction)) return false;
+        if (!_world.IsPlayerFaction(faction) || !_world.Players.RequiresExplicitControl) return true;
+        return issuer is { } player && _world.Players.Find(player)?.HasPermission(faction, FactionPermission.ManageAssets) == true;
+    }
+
+    /// <summary>
+    /// Resolves a construction site and verifies asset management authority over its owning faction.
+    /// </summary>
+    BuildSite? ResolveManagedSite(string siteId, PlayerId? issuer) =>
+        !string.IsNullOrEmpty(siteId) && _world.Buildings.Find(siteId) is { Owner: >= 0 } site && CanManageFactionAsset(site.Owner, issuer)
+            ? site : null;
+
+    /// <summary>
+    /// Resolves a complete machine and its owning site after verifying asset management authority.
+    /// </summary>
+    bool ResolveManagedMachine(string siteId, PlayerId? issuer, out ProductionSystem prod, out BuildSite site, out Machine machine)
+    {
+        prod = null!;
+        site = null!;
+        machine = null!;
+        if (string.IsNullOrEmpty(siteId) || _world.SystemOf<ProductionSystem>() is not { } production) return false;
+        if (production.Site(_world, siteId) is not { Complete: true, Owner: >= 0 } found || !CanManageFactionAsset(found.Owner, issuer))
+            return false;
+        if (_world.Machines.Find(siteId) is not { } live) return false;
+
+        prod = production;
+        site = found;
+        machine = live;
+        return true;
+    }
+
+    /// <summary>
+    /// Places construction sites for an authorized player faction or an NPC faction using native geometry, parent-ownership and town-block rules.
+    /// </summary>
+    public BuildSite?[] PlaceSites(int faction, IReadOnlyList<PlannedBuilding> plans, bool complete = false, PlayerId? issuer = null)
+    {
+        RequireSerial();
+        ArgumentNullException.ThrowIfNull(plans);
+        if (!CanManageFactionAsset(faction, issuer) || _world.SystemOf<ConstructionSystem>() is not { } construction)
+            return new BuildSite?[plans.Count];
+
+        return construction.PlaceSitesForFaction(_world, plans, complete, faction);
+    }
+
+    /// <summary>
+    /// Relocates a non-level site belonging to an authorized player faction or NPC faction.
+    /// </summary>
+    public bool MoveBuilding(string siteId, Vector3 position, Quaternion rotation, int floor = 0, string? parent = null, bool outside = false,
+        PlayerId? issuer = null)
+    {
+        RequireSerial();
+        return ResolveManagedSite(siteId, issuer) is { } site && _world.SystemOf<ConstructionSystem>() is { } construction
+            && construction.RelocateSiteTrusted(_world, site, position, rotation, floor, parent, outside, issuer);
+    }
+
+    /// <summary>
+    /// Sets a custom name on a non-level site belonging to an authorized player faction or NPC faction.
+    /// </summary>
+    public bool RenameSite(string siteId, string? name, PlayerId? issuer = null)
+    {
+        RequireSerial();
+        return ResolveManagedSite(siteId, issuer) is { } site && ConstructionSystem.RenameSiteTrusted(_world, site, name);
+    }
+
+    /// <summary>
+    /// Pauses or resumes construction on a site belonging to an authorized player faction or NPC faction.
+    /// </summary>
+    public bool SetSitePaused(string siteId, bool paused, PlayerId? issuer = null)
+    {
+        RequireSerial();
+        return ResolveManagedSite(siteId, issuer) is { } site && ConstructionSystem.SetSitePausedTrusted(_world, site, paused);
+    }
+
+    /// <summary>
+    /// Sets power and battery-draw switches on a complete machine belonging to an authorized player faction or NPC faction.
+    /// </summary>
+    public bool SetMachinePower(string siteId, bool? powerOn = null, bool? getsBattery = null, PlayerId? issuer = null)
+    {
+        RequireSerial();
+        return ResolveManagedMachine(siteId, issuer, out _, out _, out var machine)
+            && ProductionSystem.SetMachinePowerTrusted(_world, machine, powerOn, getsBattery);
+    }
+
+    /// <summary>
+    /// Sets storage priority on a complete storage machine belonging to an authorized player faction or NPC faction.
+    /// </summary>
+    public bool SetStoragePriority(string siteId, StorageUse use, StoragePriority level, PlayerId? issuer = null)
+    {
+        RequireSerial();
+        return ResolveManagedMachine(siteId, issuer, out _, out _, out var machine)
+            && ProductionSystem.SetStoragePriorityTrusted(_world, machine, use, level);
+    }
+
+    /// <summary>
+    /// Fires a complete item furnace belonging to an authorized player faction or NPC faction.
+    /// </summary>
+    public bool IncinerateFurnace(string siteId, PlayerId? issuer = null)
+    {
+        RequireSerial();
+        return ResolveManagedMachine(siteId, issuer, out _, out _, out var machine)
+            && ProductionSystem.IncinerateFurnaceTrusted(_world, machine);
+    }
+
+    /// <summary>
+    /// Queues a crafting recipe on a complete bench belonging to an authorized player faction or NPC faction.
+    /// </summary>
+    public bool QueueCraft(string siteId, string optionKey, int count = 1, PlayerId? issuer = null)
+    {
+        RequireSerial();
+        return !string.IsNullOrEmpty(optionKey) && ResolveManagedMachine(siteId, issuer, out var prod, out var site, out var machine)
+            && prod.QueueCraftTrusted(_world, site, machine, optionKey, count);
+    }
+
+    /// <summary>
+    /// Cancels a queued crafting job at <paramref name="index"/> on a complete bench belonging to an authorized player faction or NPC faction.
+    /// </summary>
+    public bool CancelCraft(string siteId, int index, PlayerId? issuer = null)
+    {
+        RequireSerial();
+        return ResolveManagedMachine(siteId, issuer, out var prod, out _, out var machine)
+            && prod.CancelCraftTrusted(_world, machine, index);
+    }
+
+    /// <summary>
+    /// Toggles craft-queue repeat on a complete bench belonging to an authorized player faction or NPC faction.
+    /// </summary>
+    public bool SetCraftRepeat(string siteId, bool repeat, PlayerId? issuer = null)
+    {
+        RequireSerial();
+        return ResolveManagedMachine(siteId, issuer, out _, out _, out var machine)
+            && ProductionSystem.SetCraftRepeatTrusted(_world, machine, repeat);
+    }
+
+    /// <summary>
+    /// Queues a research entry for an authorized player faction or NPC faction, checking bench level, materials and prerequisites.
+    /// </summary>
+    public bool QueueResearch(int faction, string researchId, PlayerId? issuer = null)
+    {
+        RequireSerial();
+        return !string.IsNullOrEmpty(researchId) && CanManageFactionAsset(faction, issuer)
+            && _world.SystemOf<ProductionSystem>() is { } prod
+            && prod.QueueResearchTrusted(_world, researchId, faction, issuer);
+    }
+
+    /// <summary>
+    /// Cancels a queued research entry for an authorized player faction or NPC faction and prunes dependent queued entries.
+    /// </summary>
+    public bool CancelResearch(int faction, string researchId, PlayerId? issuer = null)
+    {
+        RequireSerial();
+        return !string.IsNullOrEmpty(researchId) && CanManageFactionAsset(faction, issuer)
+            && _world.SystemOf<ProductionSystem>() is { } prod
+            && prod.CancelResearchTrusted(_world, faction, researchId);
+    }
+
     #endregion
 }

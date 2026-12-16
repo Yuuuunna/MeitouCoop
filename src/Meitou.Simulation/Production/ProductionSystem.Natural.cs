@@ -135,7 +135,7 @@ public sealed partial class ProductionSystem
     /// <summary>
     /// A player site of the registry, else the rock a natural id names, else a town seat or training dummy; null for none.
     /// </summary>
-    BuildSite? Site(World world, string id) => world.Buildings.Find(id) ?? Seat(world, id) ?? Natural(world, id) ?? TownDummy(world, id) ?? TownMachineSite(world, id);
+    internal BuildSite? Site(World world, string id) => world.Buildings.Find(id) ?? Seat(world, id) ?? Natural(world, id) ?? TownDummy(world, id) ?? TownMachineSite(world, id);
     /// <summary>
     /// Resolves observable natural and level work targets from the world's trusted data, without starting production or claiming resources.
     /// </summary>

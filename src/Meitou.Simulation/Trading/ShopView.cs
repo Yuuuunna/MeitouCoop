@@ -351,13 +351,18 @@ sealed class ShopView
     }
 
     /// <summary>
-    /// A kind of stack in the grid and its units: items that would share a stack (<see cref="Inventory.SameStack"/>), bags apart from the rest.
+    /// A kind of stack in the grid and its units: items that would share a stack (<see cref="Inventory.SameStack"/>) and have the same
+    /// instance-distinguishing attributes (quality, level, limb wear/damage/stun, crafter, uniform, colour, type and slot), bags apart from the rest.
     /// </summary>
     readonly record struct Kind(ItemInstance Sample, bool Bag, int Units, double Charges)
     {
         /// <summary>
         /// Whether <paramref name="item"/> (<paramref name="bag"/>: a bag) is of this kind.
         /// </summary>
-        public bool Is(ItemInstance item, bool bag) => bag == Bag && Inventory.SameStack(Sample, item);
+        public bool Is(ItemInstance item, bool bag) => bag == Bag && Inventory.SameStack(Sample, item)
+            && Sample.Type == item.Type && Sample.AttachSlot == item.AttachSlot
+            && Sample.Quality == item.Quality && Sample.Level == item.Level
+            && Sample.LimbDamage == item.LimbDamage && Sample.LimbWear == item.LimbWear && Sample.LimbStun == item.LimbStun
+            && Sample.Crafter == item.Crafter && Sample.Uniform == item.Uniform && Sample.ColourId == item.ColourId;
     }
 }

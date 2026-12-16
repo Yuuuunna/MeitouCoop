@@ -598,7 +598,7 @@ internal static class SavedCharacters
             SquadId = squad.Id,
             Role = sc.SquadMemberType,
             IsPlayer = player,
-            Orders = player ? Orders.PlayerDefaults : CharacterOrders.None,
+            Orders = player ? Orders.PlayerDefaults : Orders.NpcDefaults,
             Replan = player,   // a load: every player character is decided again
             FootprintRadius = race?.PathfindFootprintRadius ?? 0,
             Save = new SavedCharacterLink

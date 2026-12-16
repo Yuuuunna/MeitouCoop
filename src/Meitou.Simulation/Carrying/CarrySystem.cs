@@ -1174,7 +1174,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
 
         world.Fixtures.ReleaseHeld(world, table.IdOf(body));
         if (bc.Medical is { Incapacitated: false } && RegardsBody(world, carrier, body)) bc.CarriedAwake = true;
-        Link(table, carrier, body);
+        Link(world, carrier, body);
     }
 
     /// <summary>
@@ -1255,7 +1255,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
                 TaskStart.End(world, b, TaskEnd.Stopped);
                 if (RegardsBody(world, i, b)) body.CarriedAwake = true;
             }
-            Link(table, i, b);
+            Link(world, i, b);
         }
         else if (!attached && before > CarrySettings.AttachAt * LiftSeconds)
         {
@@ -1289,8 +1289,9 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     /// <summary>
     /// Links a carrier and a body (serial). The body stops whatever it did and takes the carrier's place.
     /// </summary>
-    static void Link(CharacterTable table, int carrier, int body)
+    static void Link(World world, int carrier, int body)
     {
+        var table = world.Characters;
         var c = table.Cold(carrier)!;
         var b = table.Cold(body)!;
         c.Carrying = table.IdOf(body);
@@ -1301,7 +1302,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         n.Position = table.Next[carrier].Position;
         n.Yaw = table.Next[carrier].Yaw;
         if (b.Animation is { } anim) anim.Action = -1;   // no falling or getting up while held
-        PlayerOrders.Wipe(b);   // the carry-mode change wipes the body's orders, plan and goal (FUN_1405ce9c0 -> FUN_1405074a0), not its jobs
+        PlayerOrders.Wipe(world, body, b, "carried");   // the carry-mode change wipes the body's orders, plan and goal (FUN_1405ce9c0 -> FUN_1405074a0), not its jobs
     }
 
     /// <summary>
@@ -1661,6 +1662,65 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         if (wear) Assembly?.RefreshEquipment(cold);
         Seen(world, i, t, owner.Items.Contains(item) ? 1 : 0, take.Issuer);
         take.Report(ItemOutcome.Moved, moved);
+    }
+
+    /// <summary>
+    /// Direct serial looting of a specific <see cref="ItemInstance"/> from <paramref name="victimId"/> by <paramref name="looterId"/> (player or NPC),
+    /// preserving native reach, lootability, <see cref="Crime.CrimeSystem.MarksTheft"/>, pickpocket/loot crime rules, fitted prosthetics and animal
+    /// <see cref="ItemInstance.Death"/> butchery rules.
+    /// </summary>
+    internal Production.ContainerTransferResult LootItem(World world, CharacterId looterId, CharacterId victimId, ItemInstance item, int count,
+        bool bagFirst)
+    {
+        var table = world.Characters;
+        if (count < 1 || looterId == victimId || !table.TryResolveNext(looterId, out int i) || !table.TryResolveNext(victimId, out int t))
+            return new(0, "loot_unavailable");
+        if (table.Cold(i) is not { Medical.Incapacitated: false, Inventory: not null } looter || !looter.CarriedBy.IsNone
+            || table.Cold(t) is not { Inventory: { } victimInv } victim)
+            return new(0, "loot_unavailable");
+        if (!(OpenableFor(world, i, t) || world.InventoryAccessFilters.Active && Openable(world, t, looterId)))
+            return new(0, "loot_unavailable");
+        if (!InReach(world, table.Next[i], table.Next[t], LootReach(world, i, t) * 1.5f))
+            return new(0, "out_of_range");
+        if (!(InventoryCommands.IsMovableSection(item.Section) || InventoryCommands.IsLimbSection(item.Section))
+            || HeldItems.HolderOf(victimInv, item) is not { } owner)
+            return new(0, "item_unavailable");
+        if (item.LockedOn) return new(0, "item_locked");
+
+        bool useBag = bagFirst || looter.IsPlayer && world.TakeIntoBackpack;
+        var arriving = Crime.CrimeSystem.MarksTheft(world, looter, victim) && item.Mark == StolenMark.None
+            ? StolenMark.Of(victim, victimId)
+            : item.Mark;
+        int units = InventoryCommands.ClickCount(item, count);
+        bool room = LootRoom(world, looter, item, arriving, useBag);
+        if (RefusedTake(world, i, t, looter, item, units, room))
+            return new(0, room ? "caught_stealing" : "no_inventory_space");
+
+        int fitted = InventoryCommands.LimbSlotOf(item.Section);
+        if (fitted >= 0 && (victim.Medical?.LimbPart(fitted) is not { Limb: LimbState.Replaced } limb || !ReferenceEquals(limb.ReplacementItem, item)))
+            return new(0, "item_unavailable");
+
+        bool worn = InventoryCommands.IsEquipmentSection(item.Section) || fitted >= 0;
+        var mark = item.Mark;
+        int death = DeathUnits(victimInv);
+        item.Mark = arriving;
+        int quantity = item.Quantity;
+        if (TakeLootMoney(world, i, t, owner, item, mark, death, issuer: null))
+            return new(quantity);
+
+        string record = item.Record;
+        int moved = InventoryCommands.MoveInto(owner, item, units, looter.Inventory!, useBag, out bool wear, looter);
+        if (owner.Items.Contains(item)) item.Mark = mark;
+        if (moved == 0) return new(0, "no_inventory_space");
+
+        Crime.GoodsTakenObservers.Report(world, looterId, victim.Faction, victimId, "", record, moved, caught: false);
+        if (fitted >= 0) victim.Medical!.RemoveReplacement(fitted);
+
+        Butcher(world, i, t, death);
+        if (worn) Assembly?.RefreshEquipment(victim);
+        if (wear) Assembly?.RefreshEquipment(looter);
+        Looted(world, table, i, t, moved, owner.Items.Contains(item) ? 1 : 0, crime: false);
+        return new(moved);
     }
 
     /// <summary>

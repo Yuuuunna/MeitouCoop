@@ -274,7 +274,7 @@ public sealed partial class World : IDisposable
             RemovalVetoes, ItemCreatedObservers, CombatEngageFilters, BlowReactionFilters, CombatDefenceFilters,
             CombatOutcomeFilters, CombatAttackFilters, ArrangeFilters,
             TargetScoreFilters, DitchItemFilters, BedFilters, InventoryAccessFilters, JobScoreFilters, PartMaxFilters,
-            GroundItemMoveObservers, ContainerSectionRules, ProductionHolds,
+            GroundItemMoveObservers, ContainerSectionRules, ProductionHolds, OrderLifecycleObservers,
         ];
         for (int k = 0; k < this._systems.Count; k++) RegisterHooks(this._systems[k], k);
         for (int k = 0; k < this._systems.Count; k++) RegisterTasks(this._systems[k], k);
@@ -820,6 +820,24 @@ public sealed partial class World : IDisposable
     /// </summary>
     internal CharacterStateObservers StateObservers { get; } = new();
     /// <summary>
+    /// The systems told of queued order lifecycle transitions (<see cref="Player.IOrderLifecycleObserver"/>).
+    /// </summary>
+    internal Player.OrderLifecycleObservers OrderLifecycleObservers { get; } = new();
+
+    /// <summary>
+    /// Raised serially whenever a character's queued order transitions (<see cref="Player.OrderLifecycleEvent"/>); transitions emitted during
+    /// parallel movement phases are buffered and flushed deterministically in slot order at commit.
+    /// </summary>
+    public event Action<World, Player.OrderLifecycleEvent>? OrderLifecycle
+    {
+        add
+        {
+            OrderLifecycleObservers.AddHandler(value);
+            WatchCharacters();
+        }
+        remove => OrderLifecycleObservers.RemoveHandler(value);
+    }
+    /// <summary>
     /// The systems observing or intercepting player dialogue choices (<see cref="Dialogue.IDialogueChoiceObserver"/>,
     /// <see cref="Dialogue.IDialogueChoiceFilter"/>).
     /// </summary>
@@ -1281,7 +1299,9 @@ public sealed partial class World : IDisposable
             Bodies.ExperienceFilters.UnbindAll(this);
         }
 
-        if (!DeathObservers.Active && !ExperienceFilters.Active && !HealthObservers.Active && !StateObservers.Active) return;
+        if (!DeathObservers.Active && !ExperienceFilters.Active && !HealthObservers.Active && !StateObservers.Active
+            && !OrderLifecycleObservers.Active)
+            return;
 
         Characters.Watch ??= new CharacterWatch(this);
         if (ExperienceFilters.Active) Bodies.ExperienceFilters.BindAll(this);
@@ -1404,6 +1424,7 @@ public sealed partial class World : IDisposable
         DeathObservers.Sweep(this);
         HealthObservers.Tell(this);
         StateObservers.Tell(this);
+        OrderLifecycleObservers.Flush(this);
         PlatoonObservers.Tell(this);
         Bodies.StatusEffects.Step(this);
         AfterPhase?.Invoke(this, "slow world");
@@ -1586,6 +1607,7 @@ public sealed partial class World : IDisposable
         table.Phase = TablePhase.Commit;
         ModFaults.Settle();   // a mod system that threw in a parallel phase stops here, before its effects of the tick are applied
         DeathObservers.Sweep(this);   // the deaths of the parallel phases (and of the inputs), before the blows of the commit
+        OrderLifecycleObservers.Flush(this);
 
         _effects.Clear();
         for (int i = 0; i < _partitions.Length; i++) _effects.AddRange(_buffers[i].Items);

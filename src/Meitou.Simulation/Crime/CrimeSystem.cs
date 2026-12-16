@@ -220,12 +220,12 @@ public sealed partial class CrimeSystem(FactionRelations relations, CrimeSetting
         MarksTheft(world, looter, victim) && !LootAllowed(looter, victim);
 
     /// <summary>
-    /// Whether what the player takes from a character is marked stolen from it (<c>Item::notifyTheftFrom</c>, <b>Verified</b> call sites):
+    /// Whether what a taker removes from a character is marked stolen from it (<c>Item::notifyTheftFrom</c>, <b>Verified</b> call sites):
     /// <see cref="IsStealing(World, CharacterCold)"/> alone, the loot permission aside, so a bandit's gear is stolen from the bandits too. Right
-    /// click and drag mark only an item with no owner yet; a give overwrites. Nor from one an inventory access filter makes the player's own.
+    /// click and drag mark only an item with no owner yet; a give overwrites. Nor from one an inventory access filter makes the taker's own.
     /// </summary>
     public static bool MarksTheft(World world, CharacterCold taker, CharacterCold victim) =>
-        taker.IsPlayer && taker.Faction != victim.Faction && (victim.IsPlayer || IsStealing(world, victim)) && !FilteredOwn(world, taker, victim);
+        taker.Faction != victim.Faction && (victim.IsPlayer || IsStealing(world, victim)) && !FilteredOwn(world, taker, victim);
 
     /// <summary>
     /// Whether an inventory access filter makes <paramref name="victim"/>'s belongings the player's own for <paramref name="taker"/>

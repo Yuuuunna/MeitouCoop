@@ -171,15 +171,26 @@ public static class Orders
     public const CharacterOrders PlayerDefaults = CharacterOrders.Jobs | CharacterOrders.Ranged;
 
     /// <summary>
+    /// The toggles a new NPC starts with: ranged on, so NPCs shoot by default unless turned off.
+    /// </summary>
+    public const CharacterOrders NpcDefaults = CharacterOrders.Ranged;
+
+    /// <summary>
+    /// The toggles configurable through orders commands and <see cref="World.SetCharacterOrder"/>.
+    /// </summary>
+    internal const CharacterOrders ConfigurableOrders = CharacterOrders.Block | CharacterOrders.Hold | CharacterOrders.Passive
+        | CharacterOrders.Ranged | CharacterOrders.Taunt | CharacterOrders.Sneak | CharacterOrders.Jobs;
+
+    /// <summary>
     /// Whether <paramref name="cold"/> has <paramref name="order"/> on; false for null.
     /// </summary>
     public static bool Has(CharacterCold? cold, CharacterOrders order) => cold is not null && (cold.Orders & order) != 0;
 
     /// <summary>
-    /// The ranged mode (CharStats <c>+0x129</c>): the player's Ranged toggle for its characters, always on for an NPC (docs/game/combat.md "Fight
-    /// lifecycle and orders").
+    /// The ranged mode (CharStats <c>+0x129</c>): governed by <see cref="CharacterOrders.Ranged"/> for both player characters and NPCs
+    /// (default on at spawn via <see cref="PlayerDefaults"/> and <see cref="NpcDefaults"/>).
     /// </summary>
-    public static bool RangedMode(CharacterCold cold) => !cold.IsPlayer || Has(cold, CharacterOrders.Ranged);
+    public static bool RangedMode(CharacterCold cold) => Has(cold, CharacterOrders.Ranged);
 
     /// <summary>
     /// Whether a holding character's attack on sight skips the Hold post test (<c>FUN_1407f2840</c> in <c>isTargetInRangeForHOLDMode_hostiles</c>,
@@ -389,6 +400,68 @@ public static class Orders
         cold is not null && (cold.Orders & (CharacterOrders.Hold | CharacterOrders.Sneak)) == CharacterOrders.Hold;
 
     /// <summary>
+    /// Applies a stance toggle change on <paramref name="cold"/>, synchronizing <see cref="CharacterCold.HoldPoint"/>,
+    /// <see cref="Bodies.MedicalState.StayingLow"/>, and AI replanning.
+    /// </summary>
+    internal static bool SetOrder(CharacterTable table, int slot, CharacterCold cold, CharacterOrders order, bool on)
+    {
+        if (order == CharacterOrders.None || (order & ~ConfigurableOrders) != 0) return false;
+
+        var before = cold.Orders;
+        if ((order & CharacterOrders.Sneak) != 0 && on) SneakOn(cold);
+        cold.Orders = on ? cold.Orders | order : cold.Orders & ~order;
+        if ((order & CharacterOrders.Jobs) != 0) DecisionSystem.Request(cold);
+        if ((order & CharacterOrders.Sneak) != 0 && !on && cold.Medical is { } low) low.StayingLow = false;
+        if ((order & CharacterOrders.Hold) != 0) cold.HoldPoint = on ? table.Next[slot].Position : null;
+        if (cold.Orders != before && (order & (CharacterOrders.Block | CharacterOrders.Hold | CharacterOrders.Passive | CharacterOrders.Ranged)) != 0)
+            DecisionSystem.Replan(cold);
+        return true;
+    }
+
+    /// <summary>
+    /// Applies a run-speed mode on <paramref name="cold"/>, synchronizing an active walk in the previous mode and standing a non-crippled
+    /// character that is staying low.
+    /// </summary>
+    internal static bool SetSpeed(World world, CharacterTable table, int slot, CharacterCold cold, byte mode, ref int group)
+    {
+        if (mode > SpeedMode.Group) return false;
+
+        if (cold.Medical is { StayingLow: true, Crawling: false } low && low.Prone)
+        {
+            low.StayingLow = false;
+            if (mode == SpeedMode.Group) cold.SpeedGroup = GroupKey(world, ref group);
+            return true;
+        }
+
+        SetRunSpeed(table, slot, cold, mode);
+        cold.SpeedGroup = mode == SpeedMode.Group ? GroupKey(world, ref group) : -1;
+        return true;
+    }
+
+    /// <summary>
+    /// Sets the AI's manoeuvre mode (<see cref="ManoeuvreMode"/>) and updates <see cref="CharacterCold.CentreOfMovement"/>.
+    /// </summary>
+    internal static bool SetManoeuvre(CharacterTable table, int slot, CharacterCold cold, ManoeuvreMode mode)
+    {
+        if (!Enum.IsDefined(mode)) return false;
+
+        cold.Manoeuvre = mode;
+        cold.CentreOfMovement = mode == ManoeuvreMode.RoamFar ? null : table.Next[slot].Position;
+        return true;
+    }
+
+    /// <summary>
+    /// Requests a character that is staying low by choice to stand up.
+    /// </summary>
+    internal static bool StandUp(CharacterCold cold)
+    {
+        if (cold.Medical is not { StayingLow: true }) return false;
+
+        cold.StandingUp = true;
+        return true;
+    }
+
+    /// <summary>
     /// Applies the order commands (the player system's inputs).
     /// </summary>
     internal static void Apply(World world, SimCommand command)
@@ -397,22 +470,14 @@ public static class Orders
         switch (command)
         {
             case OrdersCommand set:
-                const CharacterOrders allowed = CharacterOrders.Block | CharacterOrders.Hold | CharacterOrders.Passive | CharacterOrders.Ranged
-                    | CharacterOrders.Taunt | CharacterOrders.Sneak | CharacterOrders.Jobs;
-                if (command.Issuer is not null && (set.Order & ~allowed) != 0) break;
+                if (command.Issuer is not null && (set.Order & ~ConfigurableOrders) != 0) break;
                 // A toggle sets the whole selection to the opposite of the first character's state, so a mixed selection ends up all on or all off.
                 bool? on = set.On;
                 foreach (var id in world.CommandCharacters(set, set.Characters))
                 {
                     if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { IsPlayer: true } cold) continue;
                     on ??= (cold.Orders & set.Order) == 0;
-                    if ((set.Order & CharacterOrders.Sneak) != 0 && on.Value) SneakOn(cold);
-                    cold.Orders = on.Value ? cold.Orders | set.Order : cold.Orders & ~set.Order;
-                    if ((set.Order & CharacterOrders.Jobs) != 0) DecisionSystem.Request(cold);   // the jobs switch: decided again
-                    // Sneak off stands one staying low (setStandingOrder 4).
-                    if ((set.Order & CharacterOrders.Sneak) != 0 && !on.Value && cold.Medical is { } low) low.StayingLow = false;
-                    // Turning Hold on holds where the character stands (setStandingOrder 12: hold point = position).
-                    if ((set.Order & CharacterOrders.Hold) != 0) cold.HoldPoint = on.Value ? table.Next[slot].Position : null;
+                    SetOrder(table, slot, cold, set.Order, on.Value);
                 }
                 break;
             case RunSpeedCommand speed:
@@ -432,16 +497,7 @@ public static class Orders
                     if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { IsPlayer: true } cold) continue;
                     // The lead's mode is the one shown, even when the lead is the one staying low.
                     mode ??= ((cold.RunSpeed + step) % SpeedMode.Count + SpeedMode.Count) % SpeedMode.Count;
-                    // One staying low (not crippled) stands up instead of changing speed (setStandingOrder 0, 1, 2, 16); a Group order still
-                    // groups it with the rest of the selection.
-                    if (cold.Medical is { StayingLow: true, Crawling: false } low && low.Prone)
-                    {
-                        low.StayingLow = false;
-                        if (mode == SpeedMode.Group) cold.SpeedGroup = GroupKey(world, ref group);
-                        continue;
-                    }
-                    SetRunSpeed(table, slot, cold, (byte)mode.Value);
-                    cold.SpeedGroup = mode == SpeedMode.Group ? GroupKey(world, ref group) : -1;
+                    SetSpeed(world, table, slot, cold, (byte)mode.Value, ref group);
                 }
                 break;
             case ManoeuvreCommand manoeuvre:
@@ -451,14 +507,13 @@ public static class Orders
                 foreach (var id in world.CommandCharacters(manoeuvre, manoeuvre.Characters))
                 {
                     if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { IsPlayer: true } cold) continue;
-                    cold.Manoeuvre = manoeuvre.Mode;
-                    cold.CentreOfMovement = manoeuvre.Mode == ManoeuvreMode.RoamFar ? null : table.Next[slot].Position;
+                    SetManoeuvre(table, slot, cold, manoeuvre.Mode);
                 }
                 break;
             case StandUpCommand stand:
                 foreach (var id in command.Issuer is null ? stand.Characters : world.CommandCharacters(stand, stand.Characters))
-                    if (table.TryResolveNext(id, out int slot) && table.Cold(slot) is { IsPlayer: true, Medical: { StayingLow: true } } staying)
-                        staying.StandingUp = true;
+                    if (table.TryResolveNext(id, out int slot) && table.Cold(slot) is { IsPlayer: true } staying)
+                        StandUp(staying);
                 break;
         }
     }

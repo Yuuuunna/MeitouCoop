@@ -1211,9 +1211,36 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     /// </summary>
     public ShopTradeResult TradeAt(World world, CharacterId customer, CharacterId trader, Shop shop, string record, int count, bool sell, PlayerId? issuer)
     {
+        if (ValidateDirectTrade(world, customer, trader, shop, count, issuer, out int c, out int t, out var purse) is { } error)
+            return error;
+
+        return Interaction.TradeAt(this, world, c, t, shop, record, count, sell, purse);
+    }
+
+    /// <summary>
+    /// Executes a local shop deal on a specific <see cref="ItemInstance"/> without substituting another item of the same record, preserving native
+    /// pricing, wallet, buyback, fencing and smuggling rules.
+    /// </summary>
+    public ShopTradeResult TradeItem(World world, CharacterId customer, CharacterId trader, Shop shop, ItemInstance item, int count, bool sell, PlayerId? issuer)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (ValidateDirectTrade(world, customer, trader, shop, count, issuer, out int c, out int t, out var purse) is { } error)
+            return error;
+
+        return Interaction.TradeItem(this, world, c, t, shop, item, count, sell, purse);
+    }
+
+    /// <summary>
+    /// Shared serial validation for direct shop deals (<see cref="TradeAt"/> and <see cref="TradeItem"/>).
+    /// </summary>
+    static ShopTradeResult? ValidateDirectTrade(World world, CharacterId customer, CharacterId trader, Shop shop, int count, PlayerId? issuer,
+        out int c, out int t, out Squad? purse)
+    {
         world.Physical.RequireSerial();
-        if (customer == trader || count < 1 || !world.Characters.TryResolveNext(customer, out int c)
-            || world.Characters.Cold(c) is not { Inventory: not null } buyer || !world.Characters.TryResolveNext(trader, out int t)
+        c = t = -1;
+        purse = null;
+        if (customer == trader || count < 1 || !world.Characters.TryResolveNext(customer, out c)
+            || world.Characters.Cold(c) is not { Inventory: not null } buyer || !world.Characters.TryResolveNext(trader, out t)
             || world.Squads.Find(world.Characters.Cold(t)!.SquadId) is not { } seller || !ReferenceEquals(shop, seller.Shop))
             return new(0, 0, "shop_unavailable");
 
@@ -1221,11 +1248,11 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
             || world.Players.Find(player)?.HasPermission(buyer.Faction, FactionPermission.SpendFunds) != true))
             return new(0, 0, "spending_authority_required");
 
-        var purse = buyer.IsPlayer ? null : world.Squads.Find(buyer.SquadId);
+        purse = buyer.IsPlayer ? null : world.Squads.Find(buyer.SquadId);
         if (buyer.IsPlayer ? world.Factions.Find(buyer.Faction) is null : purse is null || purse == seller)
             return new(0, 0, "customer_purse_unavailable");
 
-        return Interaction.TradeAt(this, world, c, t, shop, record, count, sell, purse);
+        return null;
     }
 
     /// <summary>

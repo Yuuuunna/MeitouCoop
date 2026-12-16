@@ -1161,9 +1161,9 @@ public sealed class CharacterCold
     public bool RescueJob => Jobs.Exists(j => j.Type == Data.Gameplay.Ai.TaskType.FindAndRescueIfTheresBeds);
 
     /// <summary>
-    /// The orders panel's toggles (<see cref="Meitou.Simulation.Player.Orders"/>); the player's characters only.
+    /// The orders panel's toggles (<see cref="Meitou.Simulation.Player.Orders"/>).
     /// </summary>
-    public CharacterOrders Orders { get; set; } = CharacterOrders.Jobs;
+    public CharacterOrders Orders { get; set; } = Player.Orders.PlayerDefaults;
 
     /// <summary>
     /// The point the Hold order holds (CharStats +0x130): where Hold was turned on, then, while on Hold, the destination of the running ground move

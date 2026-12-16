@@ -708,7 +708,7 @@ public static class SquadManagement
         byte mode = cold.RunSpeed;
         cold.IsPlayer = false;
         cold.RunSpeed = mode;   // the mover keeps its mode: none of the mode's writers is a faction change (Observed, decompile)
-        cold.Orders = CharacterOrders.None;
+        cold.Orders = Orders.NpcDefaults;
         cold.Ai = null;
         cold.Fleeing = false;
         Crime.CrimeSystem.DropPending(world, slot, cold);

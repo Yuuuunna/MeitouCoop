@@ -93,6 +93,67 @@ public sealed partial class World
     }
 
     /// <summary>
+    /// Gives <paramref name="actor"/> (a player character or an NPC) an asynchronous pick-up order for the ground item
+    /// <paramref name="groundItemId"/>, using native reach, ownership and theft rules. Another faction's item without <paramref name="alt"/>
+    /// walks to it without taking it. Serial phases only.
+    /// </summary>
+    public OrderCheck PickUpGroundItem(CharacterId actor, int groundItemId, bool alt = false, bool queued = false) =>
+        GiveOrder(actor, TaskType.Pickup, new OrderOptions { GroundItemId = groundItemId, Alt = alt, Queued = queued });
+
+    /// <summary>
+    /// Sets a stance toggle (<see cref="CharacterOrders"/>) on <paramref name="actor"/> (player character or NPC), synchronizing
+    /// <see cref="CharacterCold.HoldPoint"/>, <see cref="Bodies.MedicalState.StayingLow"/> and AI replanning. Serial phases only.
+    /// </summary>
+    public bool SetCharacterOrder(CharacterId actor, CharacterOrders order, bool on) => RunSerialOrder(() =>
+        Characters.TryResolveNext(actor, out int slot) && Characters.Cold(slot) is { } cold && Orders.SetOrder(Characters, slot, cold, order, on));
+
+    /// <summary>
+    /// Sets the run-speed mode (<see cref="SpeedMode"/>) of <paramref name="actor"/> (player character or NPC), synchronizing an active walk in
+    /// the previous mode and standing a non-crippled character that is staying low. Serial phases only.
+    /// </summary>
+    public bool SetRunSpeed(CharacterId actor, byte mode) => RunSerialOrder(() =>
+    {
+        if (!Characters.TryResolveNext(actor, out int slot) || Characters.Cold(slot) is not { } cold) return false;
+        int group = -1;
+        return Orders.SetSpeed(this, Characters, slot, cold, mode, ref group);
+    });
+
+    /// <summary>
+    /// Sets the AI manoeuvre mode (<see cref="ManoeuvreMode"/>) of <paramref name="actor"/> (player character or NPC) and updates
+    /// <see cref="CharacterCold.CentreOfMovement"/>. Serial phases only.
+    /// </summary>
+    public bool SetManoeuvre(CharacterId actor, ManoeuvreMode mode) => RunSerialOrder(() =>
+        Characters.TryResolveNext(actor, out int slot) && Characters.Cold(slot) is { } cold && Orders.SetManoeuvre(Characters, slot, cold, mode));
+
+    /// <summary>
+    /// Stands up <paramref name="actor"/> (player character or NPC) when staying low by choice. Serial phases only.
+    /// </summary>
+    public bool StandUp(CharacterId actor) => RunSerialOrder(() =>
+        Characters.TryResolveNext(actor, out int slot) && Characters.Cold(slot) is { } cold && Orders.StandUp(cold));
+
+    /// <summary>
+    /// Executes a serial order or stance mutation, opening a brief inputs phase when called between ticks.
+    /// </summary>
+    T RunSerialOrder<T>(Func<T> action)
+    {
+        if (Characters.Phase == TablePhase.Parallel) throw new InvalidOperationException("Orders are given in the serial phases only.");
+        RequireNoDurableMutation();
+        if (Characters.Phase != TablePhase.Outside) return action();
+
+        Characters.BeginTick();
+        Characters.Phase = TablePhase.Inputs;
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            Characters.Phase = TablePhase.Outside;
+            Characters.EndTick();
+        }
+    }
+
+    /// <summary>
     /// <see cref="GiveOrder(CharacterId, TaskType, OrderOptions)"/> in a serial phase.
     /// </summary>
     OrderCheck Give(CharacterId actor, TaskType row, OrderOptions o)
@@ -100,6 +161,8 @@ public sealed partial class World
         if (!Characters.TryResolveNext(actor, out int slot) || Characters.Cold(slot) is null) return OrderCheck.Gone;
         if (row == TaskType.MoveCusOrdered && SystemOf<MovementSystem>() is { } movement)
             return movement.GiveMove(this, slot, o.Point, o.Queued);
+        if (row == TaskType.Pickup && o.GroundItemId is { } groundId && SystemOf<PlayerSystem>()?.PickUps is { } pickUps)
+            return pickUps.GivePickUp(this, slot, groundId, o.Alt, o.Queued, o.Reach);
         if (EntryOf(row, actor, o.Target ?? CharacterId.None, o.Site, o.Point, o.Reach) is not { } entry)
             return OrderCheck.Gone;
 

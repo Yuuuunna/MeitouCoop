@@ -208,6 +208,64 @@ public sealed partial class LockSystem
     }
 
     /// <summary>
+    /// Gives <paramref name="actor"/> (player character or NPC) a trusted asynchronous order to walk to <paramref name="wearer"/> and put carried
+    /// shackles on them. Serial phases only.
+    /// </summary>
+    public OrderCheck GivePutShackles(World world, CharacterId actor, CharacterId wearer, bool queued = false)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (world.Characters.Phase == TablePhase.Parallel) throw new InvalidOperationException("Orders are given in the serial phases only.");
+        world.RequireNoDurableMutation();
+        if (world.Characters.Phase != TablePhase.Outside) return GivePutShacklesSerial(world, actor, wearer, queued);
+
+        world.Characters.BeginTick();
+        world.Characters.Phase = TablePhase.Inputs;
+        try
+        {
+            return GivePutShacklesSerial(world, actor, wearer, queued);
+        }
+        finally
+        {
+            world.Characters.Phase = TablePhase.Outside;
+            world.Characters.EndTick();
+        }
+    }
+
+    /// <summary>
+    /// Removes open (picked, cut or broken) worn shackles from a live character (player character or NPC) into their inventory, or onto the ground
+    /// when full. Serial tick phase only.
+    /// </summary>
+    public bool GiveTakeOffShackles(World world, CharacterId wearer)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        world.Physical.RequireSerial();
+        var table = world.Characters;
+        if (!table.TryResolveNext(wearer, out int w) || !table.Next[w].Alive) return false;
+        if (table.Cold(w) is not { } cold || OpenShackles(cold) is not { } cuffs) return false;
+
+        var at = table.Next[w].Position;
+        TakeOff(world, cold, cuffs, at);
+        world.EmitSound(SoundKind.ShacklesOff, w, at, cuffs.Record);
+        return true;
+    }
+
+    /// <summary>
+    /// <see cref="GivePutShackles"/> inside a serial phase.
+    /// </summary>
+    OrderCheck GivePutShacklesSerial(World world, CharacterId actor, CharacterId wearer, bool queued)
+    {
+        var table = world.Characters;
+        if (actor == wearer || !table.TryResolveNext(actor, out int s) || !table.TryResolveNext(wearer, out int w))
+            return OrderCheck.Gone;
+        if (!CanBeShackled(table.Cold(w), table.Next[w].Alive)) return OrderCheck.Gone;
+        if (table.Cold(s) is not { } cold || CarriedShackles(cold) is null) return OrderCheck.Gone;
+        if (cold.Medical is { Incapacitated: true } || cold.IsImprisoned || !cold.CarriedBy.IsNone) return OrderCheck.Blocked();
+
+        var order = World.TrustOrder(WorkOrder(CharacterTask.GoTo, RowOf(ShackleWork.PutOn), null, wearer, ShackleWork.PutOn, default));
+        return PlayerOrders.Give(world, s, order, queued);
+    }
+
+    /// <summary>
     /// The shackles go from the worker's inventory onto the wearer's armour slot, locked again (a picked pair locks when put on: engine choice, the
     /// original's re-lock is <b>Unknown</b>). No crime is booked (<b>Unknown</b> in the original). False when the slot is taken.
     /// </summary>

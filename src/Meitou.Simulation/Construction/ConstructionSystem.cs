@@ -458,42 +458,82 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     /// </summary>
     void RelocateSite(World world, MoveBuilding move)
     {
-        if (!float.IsFinite(move.Position.X) || !float.IsFinite(move.Position.Y) || !float.IsFinite(move.Position.Z)) return;
-        if (!float.IsFinite(move.Rotation.X) || !float.IsFinite(move.Rotation.Y) || !float.IsFinite(move.Rotation.Z)
-            || !float.IsFinite(move.Rotation.W) || move.Floor < 0) return;
         if (CommandSite(world, move, move.Site, root: false) is not { LevelPlacement: null } site || !world.IsPlayerFaction(site.Owner)) return;
-        if (site.Destroyed || site.Carried is not null || IsWallBuilding(site) || site.WallParent is not null) return;
-        if (move.Parent is { } parentId)
+        RelocateSiteCore(world, site, move.Position, move.Rotation, move.Floor, move.Parent, move.Outside, move.Issuer);
+    }
+
+    /// <summary>
+    /// Trusted relocation of a non-level site belonging to any faction (player or NPC), applying geometry, parent-ownership and town-block rules.
+    /// </summary>
+    internal bool RelocateSiteTrusted(World world, BuildSite site, Vector3 position, Quaternion rotation, int floor, string? parent, bool outside,
+        PlayerId? issuer) =>
+        site.LevelPlacement is null && RelocateSiteCore(world, site, position, rotation, floor, parent, outside, issuer);
+
+    /// <summary>
+    /// Shared relocation core used by both <see cref="MoveBuilding"/> commands and trusted serial API calls.
+    /// </summary>
+    bool RelocateSiteCore(World world, BuildSite site, Vector3 position, Quaternion rotation, int floor, string? parent, bool outside, PlayerId? issuer)
+    {
+        if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) || !float.IsFinite(position.Z)) return false;
+        if (!float.IsFinite(rotation.X) || !float.IsFinite(rotation.Y) || !float.IsFinite(rotation.Z)
+            || !float.IsFinite(rotation.W) || floor < 0) return false;
+        if (site.Destroyed || site.Carried is not null || IsWallBuilding(site) || site.WallParent is not null) return false;
+        if (parent is { } parentId)
         {
-            if (parentId == site.Id) return;
+            if (parentId == site.Id) return false;
             var parentSite = world.Buildings.Find(parentId);
             int? propOwner = world.Fixtures.PropertyOwner(parentId);
-            if ((parentSite is null || parentSite.Owner != site.Owner) && propOwner != site.Owner) return;
+            if ((parentSite is null || parentSite.Owner != site.Owner) && propOwner != site.Owner) return false;
         }
 
-        var rot = move.Rotation.LengthSquared() > 1e-6f ? Quaternion.Normalize(move.Rotation) : Quaternion.Identity;
-        if (move.Issuer is not null && Settings.Placement is { } placement)
+        var rot = rotation.LengthSquared() > 1e-6f ? Quaternion.Normalize(rotation) : Quaternion.Identity;
+        if (issuer is not null && Settings.Placement is { } placement)
         {
-            var plan = new PlannedBuilding(site.Record, move.Position, rot, move.Floor, move.Parent, default, move.Outside);
-            var failure = CheckRelocatedSite(world, move.Issuer, site, plan, placement);
+            var plan = new PlannedBuilding(site.Record, position, rot, floor, parent, default, outside);
+            var failure = CheckRelocatedSite(world, issuer, site, plan, placement);
             if (failure != PlacementFailure.None)
             {
-                world.Post(move.Issuer.Value, PlacementRules.Message(failure));
-                return;
+                world.Post(issuer.Value, PlacementRules.Message(failure));
+                return false;
             }
         }
-        else if (Data(site.Record) is { } data && PlacementRules.TownBlock(data, new Vector2(move.Position.X, move.Position.Z),
-            TownsWithOutposts(world, site.Owner), FactionRecordOf(site.Owner), move.Parent is not null) != PlacementFailure.None)
+        else if (Data(site.Record) is { } data && PlacementRules.TownBlock(data, new Vector2(position.X, position.Z),
+            TownsWithOutposts(world, site.Owner), FactionRecordOf(site.Owner), parent is not null) != PlacementFailure.None)
         {
-            return;
+            return false;
         }
 
-        site.Relocate(move.Position, rot, move.Floor, move.Parent, move.Outside);
+        site.Relocate(position, rot, floor, parent, outside);
         if (TownLookup.ParentTown(world, site) is not null) JoinTown(site, 0);
-        if (world.Machines.Find(site.Id) is { } machine) machine.MoveTo(move.Position);
-        world.Fixtures.RelocateBuilding(site.Id, move.Position, rot);
+        if (world.Machines.Find(site.Id) is { } machine) machine.MoveTo(position);
+        world.Fixtures.RelocateBuilding(site.Id, position, rot);
         world.TouchSiteRevision(site);
         world.Buildings.Changed();
+        return true;
+    }
+
+    /// <summary>
+    /// Renames a non-level building site in place after the caller has validated ownership authority.
+    /// </summary>
+    internal static bool RenameSiteTrusted(World world, BuildSite site, string? name)
+    {
+        if (site.LevelPlacement is not null) return false;
+        string? clean = RenameSite.Clean(name);
+        if (site.CustomName == clean) return true;
+        site.CustomName = clean;
+        world.Buildings.Touch();
+        return true;
+    }
+
+    /// <summary>
+    /// Sets the paused flag on a building site after the caller has validated ownership authority.
+    /// </summary>
+    internal static bool SetSitePausedTrusted(World world, BuildSite site, bool paused)
+    {
+        if (site.Paused == paused) return true;
+        site.Paused = paused;
+        world.Buildings.Touch();
+        return true;
     }
 
     static PlacementFailure CheckRelocatedSite(World world, PlayerId? actor, BuildSite moving, PlannedBuilding plan, IConstructionPlacement placement) =>
@@ -2590,10 +2630,16 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         PlaceSites(world, plans, complete, world.Player.Faction);
 
     /// <summary>Trusted mod placement in an explicit player faction; it does not select or order any player's characters.</summary>
-    public BuildSite?[] PlaceSites(World world, IReadOnlyList<PlannedBuilding> plans, bool complete, int faction)
+    public BuildSite?[] PlaceSites(World world, IReadOnlyList<PlannedBuilding> plans, bool complete, int faction) =>
+        faction >= 0 && world.IsPlayerFaction(faction) ? PlaceSitesForFaction(world, plans, complete, faction) : new BuildSite?[plans.Count];
+
+    /// <summary>
+    /// Trusted placement for any valid faction (player or NPC), enforcing finite geometry, parent ownership and town-block rules.
+    /// </summary>
+    internal BuildSite?[] PlaceSitesForFaction(World world, IReadOnlyList<PlannedBuilding> plans, bool complete, int faction)
     {
         var sites = new BuildSite?[plans.Count];
-        if (world.Characters.Phase == TablePhase.Parallel || faction < 0 || !world.IsPlayerFaction(faction)) return sites;
+        if (world.Characters.Phase == TablePhase.Parallel || faction < 0) return sites;
         string factionRecord = PlacementFaction(world, faction);
         var placed = new List<BuildSite>(plans.Count);
         for (int i = 0; i < plans.Count; i++)

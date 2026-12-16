@@ -33,4 +33,14 @@ public sealed record OrderOptions
     /// Read by the rows that walk to a target and then work there (<see cref="OrderEntry.Reach"/>); the others keep their own distance.
     /// </summary>
     public float? Reach { get; init; }
+
+    /// <summary>
+    /// The runtime id of a loose ground item (<see cref="Items.GroundItem.Id"/>) for <see cref="Data.Gameplay.Ai.TaskType.Pickup"/>; null: none.
+    /// </summary>
+    public int? GroundItemId { get; init; }
+
+    /// <summary>
+    /// Steal modifier for <see cref="GroundItemId"/>: another faction's loose item is taken when true, else the actor only walks to it.
+    /// </summary>
+    public bool Alt { get; init; } = true;
 }

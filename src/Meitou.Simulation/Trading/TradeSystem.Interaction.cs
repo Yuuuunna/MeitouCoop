@@ -547,18 +547,11 @@ public sealed partial class TradeSystem
         /// </summary>
         internal static ShopTradeResult TradeAt(TradeSystem owner, World world, int c, int t, Shop shop, string record, int count, bool sell, Squad? purse)
         {
-            var characters = world.Characters;
-            var customer = characters.Cold(c)!;
-            var trade = new Interaction(owner, PlayerId.Local, purse)
-            {
-                _customer = characters.IdOf(c), _trader = characters.IdOf(t), _customerFaction = customer.Faction,
-            };
-            trade._session.Active = false;
-
+            var trade = NewDirect(owner, world, c, t, purse);
             owner.PrepareView(world, shop);
             try
             {
-                var inventory = sell ? customer.Inventory! : shop.Window;
+                var inventory = sell ? world.Characters.Cold(c)!.Inventory! : shop.Window;
                 var (index, item) = FindForDeal(inventory, record, count, sell);
                 if (item is null) return new(0, 0, "item_unavailable");
 
@@ -570,6 +563,157 @@ public sealed partial class TradeSystem
             {
                 owner.SettleView(world, shop);
             }
+        }
+
+        /// <summary>
+        /// Executes a direct shop deal on an exact <see cref="ItemInstance"/>, never substituting another item of the same record.
+        /// </summary>
+        internal static ShopTradeResult TradeItem(TradeSystem owner, World world, int c, int t, Shop shop, ItemInstance item, int count, bool sell, Squad? purse)
+        {
+            if (item.Death || item.LockedOn || !InventoryCommands.IsMovableSection(item.Section))
+                return new(0, 0, "item_unavailable");
+
+            var trade = NewDirect(owner, world, c, t, purse);
+            if (sell) return trade.SellExact(world, c, t, shop, item, count);
+            return trade.BuyExact(world, c, t, shop, item, count);
+        }
+
+        /// <summary>
+        /// Creates a headless trade interaction with no open window or window-scoped buyback session.
+        /// </summary>
+        static Interaction NewDirect(TradeSystem owner, World world, int c, int t, Squad? purse)
+        {
+            var characters = world.Characters;
+            var trade = new Interaction(owner, PlayerId.Local, purse)
+            {
+                _customer = characters.IdOf(c), _trader = characters.IdOf(t), _customerFaction = characters.Cold(c)!.Faction,
+            };
+            trade._session.Active = false;
+            return trade;
+        }
+
+        /// <summary>
+        /// Sells a specific customer item through the native sell rules without substituting another stack.
+        /// </summary>
+        ShopTradeResult SellExact(World world, int c, int t, Shop shop, ItemInstance item, int count)
+        {
+            var inventory = world.Characters.Cold(c)!.Inventory!;
+            int index = IndexOfItem(inventory, item);
+            if (index < 0 || HeldItems.HolderOf(inventory, item) is null) return new(0, 0, "item_unavailable");
+
+            owner.PrepareView(world, shop);
+            try
+            {
+                var token = InventoryItemToken.Of(InventoryItemView.Of(index, item));
+                return Sell(world, c, t, shop, item, new(token, count) { Tick = world.Tick });
+            }
+            finally
+            {
+                owner.SettleView(world, shop);
+            }
+        }
+
+        /// <summary>
+        /// Buys a specific physical item from canonical stock (or a live shop window projection), keeping its exact attributes and syncing views.
+        /// </summary>
+        ShopTradeResult BuyExact(World world, int c, int t, Shop shop, ItemInstance item, int count)
+        {
+            if (item.ItemFunction == PlayerSystem.MoneyFunction) return new(0, 0, "item_unavailable");
+
+            owner.SettleView(world, shop);
+            var boxes = owner.BoxesOf(world, shop, out _);
+            var canonical = boxes.FirstOrDefault(b => b.Grid.Items.Contains(item));
+            if (canonical is null) return BuyWindowItem(world, c, t, shop, item, count);
+            if (LoadedBagTrade.ContainsGoods(item)) return BuyLoadedBag(world, c, t, shop, item);
+            return BuyCanonical(world, c, t, shop, boxes, canonical, item, count);
+        }
+
+        /// <summary>
+        /// Buys a specific item from an already-live shop window projection when the caller passed a window item.
+        /// </summary>
+        ShopTradeResult BuyWindowItem(World world, int c, int t, Shop shop, ItemInstance item, int count)
+        {
+            if (!shop.View.Live) return new(0, 0, "item_unavailable");
+            int index = IndexOfItem(shop.Window, item);
+            if (index < 0) return new(0, 0, "item_unavailable");
+            try
+            {
+                var token = InventoryItemToken.Of(InventoryItemView.Of(index, item));
+                return Buy(world, c, t, shop, item, new(token, count) { Tick = world.Tick, Equip = false });
+            }
+            finally
+            {
+                owner.SettleView(world, shop);
+            }
+        }
+
+        /// <summary>
+        /// Buys a specific loaded backpack through the native packed-bag transaction path.
+        /// </summary>
+        ShopTradeResult BuyLoadedBag(World world, int c, int t, Shop shop, ItemInstance bag)
+        {
+            owner.PrepareView(world, shop);
+            try
+            {
+                var shown = shop.Window.Items.FirstOrDefault(w => ReferenceEquals(shop.View.LoadedBags.Find(w)?.Item, bag));
+                if (shown is null) return new(0, 0, "item_unavailable");
+                return TradeBag(world, c, t, shop, shown, new(false, null, 0, 0, Equip: false));
+            }
+            finally
+            {
+                owner.SettleView(world, shop);
+            }
+        }
+
+        /// <summary>
+        /// Buys directly from a canonical shop stock container, preserving exact instance fields (wear, quality, tags) and updating any live view.
+        /// </summary>
+        ShopTradeResult BuyCanonical(World world, int c, int t, Shop shop, List<StockBox> boxes, StockBox box, ItemInstance item, int count)
+        {
+            var cold = world.Characters.Cold(c)!;
+            var squad = world.Squads.Find(world.Characters.Cold(t)!.SquadId)!;
+            var market = Market(world);
+            int units = Affordable(world, market, item, Math.Clamp(count, 1, item.Quantity), false, shop.Terms, squad.Faction,
+                Budget(Balance(world), squad.Money));
+            if (units == 0) return Refuse(world, "insufficient_funds", "You can't afford that.");
+
+            var back = BuybackPart(item, units, false);
+            var receipt = Receipt(world, market, item, units, false, shop.Terms, squad.Faction, back.Units);
+            long price = Price(world, market, item, units, false, shop.Terms, squad.Faction);
+            int index = IndexOfItem(box.Grid, item);
+            var token = InventoryItemToken.Of(InventoryItemView.Of(index, item));
+            var buy = new BuyItem(token, count) { Tick = world.Tick, Equip = false };
+            int placed = PutInOrder(item, units, back.Units, receipt, (copy, n) => PutBought(buy, box.Grid, item, copy, n, receipt, cold));
+            if (placed == 0) return Refuse(world, "no_inventory_space", "No room for that item.");
+            if (placed < units)
+            {
+                price = Price(world, market, item, placed, false, shop.Terms, squad.Faction);
+                back = BuybackPart(item, placed, false);
+            }
+            if (item.Contents is null) Take(box.Grid, item, placed);
+            Pay(world, squad, -price);
+            if (box.Fixture is not null)
+            {
+                world.Fixtures.Touch(box.Fixture);
+                world.Machines.Touch();
+            }
+            if (shop.View.Live) shop.View.Build(world, shop, boxes, preserveReceipts: true);
+            ReportDeal(world, c, t, false, item.Record, placed, price, back, _open ? "" : shop.Building ?? "");
+            return new(placed, price);
+        }
+
+        /// <summary>
+        /// Depth-first index of <paramref name="target"/> in <paramref name="inventory"/>; -1 when absent.
+        /// </summary>
+        static int IndexOfItem(Inventory inventory, ItemInstance target)
+        {
+            int index = 0;
+            foreach (var candidate in inventory.All())
+            {
+                if (ReferenceEquals(candidate, target)) return index;
+                index++;
+            }
+            return -1;
         }
 
         /// <summary>

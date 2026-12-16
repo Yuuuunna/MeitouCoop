@@ -1086,7 +1086,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
             LogDropped(world, n, cold, following ? "no path found on asking again (the path it followed is dropped)" : "no path found");
             GiveUpWalk(world, n, cold);
             EndWalk(cold, WalkEnd.Failed);
-            PlayerOrders.WalkFailed(cold);
+            PlayerOrders.WalkFailed(world, slot, cold);
             TaskStart.Step(world.Characters, slot, CharacterTask.Idle);
         }
     }
@@ -1261,7 +1261,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
         LogDropped(world, n, cold, $"{why}, waypoint {n.PathCursor} of {cold.Path.Length}, stuck stepping to {x:0}, {z:0}");
         GiveUpWalk(world, n, cold);
         EndWalk(cold, WalkEnd.Failed);
-        PlayerOrders.WalkFailed(cold);
+        PlayerOrders.WalkFailed(world, slot, cold);
         TaskStart.Step(world.Characters, slot, CharacterTask.Idle);
     }
 

@@ -2365,7 +2365,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
             SquadId = squadId,
             Role = (int)plan.Role,
             IsPlayer = player,
-            Orders = player ? Orders.PlayerDefaults : CharacterOrders.None,
+            Orders = player ? Orders.PlayerDefaults : Orders.NpcDefaults,
             FootprintRadius = race?.GetFloat("pathfind footprint radius") ?? 0,
         };
         _assembly.Attach(seedId, cold, ref hot, record, race,

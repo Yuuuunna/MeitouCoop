@@ -513,7 +513,8 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
                     }
                     else if (Settings.AmbientEvents) FireQueued(world, ThanksCutIn(world, e));
 
-                    if (e.ResetsPlan && world.Characters.TryResolveNext(e.Npc, out int reset)) PlayerOrders.Wipe(world.Characters.Cold(reset)!);
+                    if (e.ResetsPlan && world.Characters.TryResolveNext(e.Npc, out int reset))
+                        PlayerOrders.Wipe(world, reset, world.Characters.Cold(reset)!, "dialogue_reset");
                     break;
             }
         }

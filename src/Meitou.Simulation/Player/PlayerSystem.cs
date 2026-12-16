@@ -56,6 +56,11 @@ public sealed partial class PlayerSystem(PopulationData? data = null) : ITickSys
     internal PickUps PickUps => _pickUps;
 
     /// <summary>
+    /// The mod item-use dispatcher (<see cref="ItemUses"/>).
+    /// </summary>
+    internal ItemUses ItemUses => _itemUses;
+
+    /// <summary>
     /// The code mods' additions, for their item uses (null: no mods).
     /// </summary>
     public SimulationExtensions? Extensions

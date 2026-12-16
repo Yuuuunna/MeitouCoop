@@ -162,7 +162,7 @@ public sealed class InstalledQuicAcceptanceTests
                     // The fresh player role must not retain an NPC goal, running act-out or queued talk order.
                     host.World.ReleaseDuties(candidates[index].Slot);
                     TaskStart.End(host.World, candidates[index].Slot, TaskEnd.Stopped);
-                    PlayerOrders.Wipe(cold);
+                    PlayerOrders.Wipe(host.World, candidates[index].Slot, cold, "recruit");
                     cold.OrderWins = false;
                     cold.OrderRoutine = CharacterTask.Idle;
                     // Enroll only this recruit into a real player-managed platoon, as the recruitment/save contract requires.

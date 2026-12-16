@@ -88,6 +88,52 @@ public sealed partial class ProductionSystem
     /// </summary>
     CraftRecipe RecipeOf(Machine m, CraftOption option) => m.Data.Craft!.Recipe(_db, _constants, option, m.Data.Inputs);
     /// <summary>
+    /// Queues a craft on a validated site for any faction (player or NPC) and binds input sections to the first job.
+    /// </summary>
+    internal bool QueueCraftTrusted(World world, BuildSite site, Machine machine, string optionKey, int count)
+    {
+        if (count <= 0 || count > MaxCraftQueue || machine.Craft is not { } state || machine.Data.Craft is not { } bench || site.Owner < 0)
+            return false;
+        if (bench.Options.FirstOrDefault(o => o.Key == optionKey) is not { } option || !CanCraft(world, bench, option, site.Owner))
+            return false;
+
+        int before = state.Queue.Count;
+        for (int i = 0; i < count && state.Queue.Count < MaxCraftQueue; i++)
+            state.Queue.Add(new CraftJob(RecipeOf(machine, option)));
+        if (state.Queue.Count == before) return false;
+
+        state.QueueRevision++;
+        Bind(world, machine, state, state.Queue[0]);
+        world.Machines.Touch();
+        return true;
+    }
+
+    /// <summary>
+    /// Cancels a queued craft at <paramref name="index"/> on a validated machine and rebinds the new head job.
+    /// </summary>
+    internal bool CancelCraftTrusted(World world, Machine machine, int index)
+    {
+        if (machine.Craft is not { } state || index < 0 || index >= state.Queue.Count) return false;
+
+        state.Queue.RemoveAt(index);
+        state.QueueRevision++;
+        if (state.Queue.Count > 0) Bind(world, machine, state, state.Queue[0]);
+        world.Machines.Touch();
+        return true;
+    }
+
+    /// <summary>
+    /// Sets repeat mode on a validated crafting machine.
+    /// </summary>
+    internal static bool SetCraftRepeatTrusted(World world, Machine machine, bool repeat)
+    {
+        if (machine.Craft is not { } state) return false;
+        state.Repeat = repeat;
+        world.Machines.Touch();
+        return true;
+    }
+
+    /// <summary>
     /// Queues a craft (its count, up to <see cref = "MaxCraftQueue"/>) when the bench offers it and the player can craft it, and binds the sections to
     /// the first job.
     /// </summary>
@@ -95,17 +141,8 @@ public sealed partial class ProductionSystem
     {
         if (!MayControlMachine(world, order, order.Site) || order.Issuer is not null && (order.Count <= 0 || order.Count > MaxCraftQueue))
             return;
-        if (world.Machines.Find(order.Site) is not { Craft: { } state, Data.Craft: { } bench } m)
-            return;
-        if (Site(world, order.Site) is not { Owner: >= 0 } site)
-            return;
-        if (bench.Options.FirstOrDefault(o => o.Key == order.Option) is not { } option || !CanCraft(world, bench, option, site.Owner))
-            return;
-        for (int i = 0; i < Math.Max(1, order.Count) && state.Queue.Count < MaxCraftQueue; i++)
-            state.Queue.Add(new CraftJob(RecipeOf(m, option)));
-        state.QueueRevision++;
-        Bind(world, m, state, state.Queue[0]);
-        world.Machines.Touch();
+        if (world.Machines.Find(order.Site) is not { } m || Site(world, order.Site) is not { } site) return;
+        QueueCraftTrusted(world, site, m, order.Option, Math.Max(1, order.Count));
     }
 
     /// <summary>
@@ -113,14 +150,8 @@ public sealed partial class ProductionSystem
     /// </summary>
     void CancelCraft(World world, CancelCraft order)
     {
-        if (!MayControlMachine(world, order, order.Site))
-            return;
-        if (world.Machines.Find(order.Site)is not { Craft: { } state } m || order.Index < 0 || order.Index >= state.Queue.Count)
-            return;
-        state.Queue.RemoveAt(order.Index);
-        state.QueueRevision++;
-        if (state.Queue.Count > 0) Bind(world, m, state, state.Queue[0]);
-        world.Machines.Touch();
+        if (!MayControlMachine(world, order, order.Site) || world.Machines.Find(order.Site) is not { } m) return;
+        CancelCraftTrusted(world, m, order.Index);
     }
 
     /// <summary>
@@ -766,40 +797,60 @@ public sealed partial class ProductionSystem
         return stock;
     }
 
-    void Queue(World world, string id, int faction, PlayerId? recipient)
+    /// <summary>
+    /// Queues research <paramref name="id"/> for <paramref name="faction"/> after verifying availability, bench level, materials and prerequisites.
+    /// </summary>
+    internal bool QueueResearchTrusted(World world, string id, int faction, PlayerId? recipient)
     {
-        if (Research(id)is not { } r || !Available(world, r, faction))
-            return;
+        if (Research(id) is not { } r || !Available(world, r, faction)) return false;
         var state = ResearchFor(world, faction);
         int times = state.Times(id);
         int level = r.LevelAt(times);
         if (level > state.BenchLevel)
         {
-            world.Post(recipient ?? PlayerId.Local, state.BenchLevel == 0
-                ? "Research needs a research bench."
-                : $"{ShownText.Record(r.Id, r.Name)} needs a level {level} research bench.");
-            return;
+            if (recipient is not null || world.IsPlayerFaction(faction))
+                world.Post(recipient ?? PlayerId.Local, state.BenchLevel == 0
+                    ? "Research needs a research bench."
+                    : $"{ShownText.Record(r.Id, r.Name)} needs a level {level} research bench.");
+            return false;
         }
 
         var cost = state.Paid.Contains(id, StringComparer.Ordinal) ? [] : r.CostAt(times).ToArray();
         var stock = cost.Length == 0 ? null : BenchStock(world, faction, recipient);
         if (stock is not null && cost.Any(c => stock.GetValueOrDefault(c.Item) < c.Count))
         {
-            world.Post(recipient ?? PlayerId.Local, $"Not enough materials in the research benches for {ShownResearchName(r, times)}.");
-            return;
+            if (recipient is not null || world.IsPlayerFaction(faction))
+                world.Post(recipient ?? PlayerId.Local, $"Not enough materials in the research benches for {ShownResearchName(r, times)}.");
+            return false;
         }
 
         if (!MetForQueue(state, r))
         {
-            world.Post(recipient ?? PlayerId.Local, LocText.Tr("Cannot research '{1}'. Requirements not met.", ShownResearchNameLoc(r, times)));
-            return;
+            if (recipient is not null || world.IsPlayerFaction(faction))
+                world.Post(recipient ?? PlayerId.Local, LocText.Tr("Cannot research '{1}'. Requirements not met.", ShownResearchNameLoc(r, times)));
+            return false;
         }
 
         foreach (var (item, count) in cost) PayResearch(world, faction, recipient, item, count);
         state.Enqueue(id);
         PruneUnmetQueue(state);
         world.Machines.Touch();
+        return true;
     }
+
+    /// <summary>
+    /// Dequeues research <paramref name="id"/> for <paramref name="faction"/> and prunes dependent queued entries.
+    /// </summary>
+    internal bool CancelResearchTrusted(World world, int faction, string id)
+    {
+        var state = ResearchFor(world, faction);
+        if (!state.Dequeue(id)) return false;
+        PruneUnmetQueue(state);
+        world.Machines.Touch();
+        return true;
+    }
+
+    void Queue(World world, string id, int faction, PlayerId? recipient) => QueueResearchTrusted(world, id, faction, recipient);
 
     /// <summary>
     /// Consume one material in the same machine and inventory order used to count it.
