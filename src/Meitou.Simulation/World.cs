@@ -253,6 +253,7 @@ public sealed partial class World : IDisposable
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(walkability);
         Settings = settings;
+        NoOfflineFood = settings.Server?.NoOfflineFood == true;
         SteeringFilter = CombatSteering.FilterWeights(settings.TickSeconds);
         GameHours = settings.StartHours;
         Walkability = walkability;
@@ -681,6 +682,18 @@ public sealed partial class World : IDisposable
     /// Hungry or Wounded (docs/optional-fixes.md "Slave hunger flickers at the floor").
     /// </summary>
     public bool HungerFloorFix { get; set; } = true;
+
+    /// <summary>
+    /// The dedicated server's live rule for stopping an unattended character's meals and the logout Rest order. Set at a tick boundary.
+    /// </summary>
+    public bool NoOfflineFood { get; set; }
+
+    /// <summary>
+    /// Whether the server rule stops this player's character from eating. Use the squad's real controllers, including delegation and reconnects,
+    /// not the faction's total connections or the departure scan's last observation.
+    /// </summary>
+    internal bool BlocksOfflineFood(CharacterCold cold) =>
+        NoOfflineFood && cold.IsPlayer && !ClanMembership.Attended(this, cold);
     /// <summary>
     /// A building shop's restock clears non-unique items from every stock container in the shop, not only the ones that can hold its vendor lists
     /// (<see cref="Trading.TradeSystem"/>; Fixes settings, Meitou, #2262); off, containers the lists never fill keep whatever the player sold into

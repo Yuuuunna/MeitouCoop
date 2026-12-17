@@ -61,8 +61,9 @@ or a number. Its options are put on the command line ahead of the given ones and
 gives is skipped, so the command line wins. A switch set in the file cannot be turned off from the command line. An unknown key, a wrong value or
 a file that is not JSON (comments and trailing commas are allowed) ends the start with exit code 2. A server the Host game window starts
 (`--stop-with-host`) does not read it. In the image, `--listen 27015` is always given, so the file's `listen` is skipped.
+`noOfflineFood` defaults to `true`; the file accepts both Boolean values and `--no-offline-food on|off` overrides them.
 
-Keys: `listen`, `transport`, `playerMode`, `maxPlayers`, `pauseWhenEmpty`, `releaseNormalSpeed`, `sendRate`, `motd`, `freezeOffline`, `noOfflineRaids`, `offlineCagesOpen`,
+Keys: `listen`, `transport`, `playerMode`, `maxPlayers`, `pauseWhenEmpty`, `releaseNormalSpeed`, `sendRate`, `motd`, `freezeOffline`, `noOfflineFood`, `noOfflineRaids`, `offlineCagesOpen`,
 `forceCameraLeash`, `noCameraLeash`, `freeBuildingMoves`, `mutualWar`, `pvpZone`, `learnInPlace`, `interactionTime`, `navPrebake`, `navPrebakeRadius`, `ragdollProxy`,
 `vendorRespawn`, `dailyRestock`, `perPlayerVendorCats`, `bossRespawn`, `nestRespawn`, `lootRespawn`,
 `uniqueRespawn`, `reclaimNotice`, `noLandlords`, `noMeitouLimit`, `blueprintRecovery`, `noTakeovers`, `noPlayerShops`, `noFeedbackSaves`, `maxHousesPerTown`, `chatLocalRadius`, `adminPort`, `adminBind`, `rconPort`, `rconBind` ([launch options](launch-options.md)).
@@ -74,6 +75,14 @@ Keys: `listen`, `transport`, `playerMode`, `maxPlayers`, `pauseWhenEmpty`, `rele
 **Verified** (2026-12-13, a `--server --no-gpu` start in an empty working directory): the file's options applied (its `listen` and `maxPlayers` opened the
 hub's port with that limit); `--listen` and `--interaction-time` on the command line replaced the file's keys, an out-of-range file value among them; an unknown key
 and a string for a switch ended the start with exit code 2; with `--stop-with-host` the file was not read.
+
+## Live server settings
+
+On a dedicated server, log in as a server administrator (F10), then open **Settings → Mods**. The **Server Controls**, **Server Gameplay**, **Server Advanced**, and **Server Fixes** groups show the built-in values the server will accept. Each edit is sent and applied independently, without restarting. Non-admin clients can see the published values but cannot change them. Operators can also inspect them with `modsettings` and change them with the existing authenticated `modset <group> <key> <value>` RCON command.
+
+The server validates the exact keys and their supported ranges, writes the accepted overrides to `multiplayer/mod-settings.json`, then applies them at the server world boundary. It reads these overrides again at startup; unset keys retain their launch/file values. For example, `modset meitou.server.gameplay NoOfflineFood false` resumes hunger and automatic logout rest for characters that stay active. `--reset` removes the saved override for a key and restores its value from before the live overrides were first applied (for offline food, that is the launch and server-file value, default true). This does not change separate departures or freeze-offline rules.
+
+Network addresses, credentials, paths, content and restart-only options are not available in these groups. This port uses the aligned engine's server-admin role, not the legacy Coop per-account DM grant commands.
 
 ## Web administration
 

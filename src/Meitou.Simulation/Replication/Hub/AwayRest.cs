@@ -4,8 +4,8 @@ using Meitou.Simulation.Player;
 namespace Meitou.Simulation.Replication.Hub;
 
 /// <summary>
-/// A faction nobody plays any more sits down (<b>engine</b>, multiplayer; docs/replication.md "Join and leave"): when the last connected seat of a
-/// faction leaves, its living characters are given the Rest order in that seat's name, as if its player had pressed Rest with all of them selected.
+/// When the last connected seat of a faction leaves, its living characters may be given Rest in that seat's name
+/// (docs/replication.md "Join and leave"). The dedicated server's no-offline-food rule suppresses this automatic order.
 /// The order refuses the ones that cannot sit (<see cref="FirstAidSystem"/>: knocked out, carried and the like). On the tick thread, between ticks.
 /// </summary>
 static class AwayRest
@@ -15,12 +15,12 @@ static class AwayRest
     /// </summary>
     public static void Left(World world, PlayerSeat seat)
     {
-        if (!seat.Faction.Exists || StillPlayed(world.Players, seat)) return;
+        if (world.NoOfflineFood || !seat.Faction.Exists || StillPlayed(world.Players, seat)) return;
 
         var members = Members(world.Characters, seat.Faction);
         if (members.Count == 0) return;
 
-        world.Commands.Enqueue(new RestOrder(members) { Seat = seat.Id, Tick = world.Tick });
+        world.Commands.Enqueue(new RestOrder(members) { Seat = seat.Id, Tick = world.Tick, FromDisconnect = true });
     }
 
     /// <summary>

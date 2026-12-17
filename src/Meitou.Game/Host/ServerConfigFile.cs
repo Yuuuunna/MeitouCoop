@@ -24,7 +24,8 @@ static class ServerConfigFile
     [
         ("--listen", true), ("--transport", true), ("--player-mode", true), ("--max-players", true), ("--pause-when-empty", false),
         ("--release-normal-speed", true),
-        ("--send-rate", true), ("--motd", true), ("--freeze-offline", false), ("--no-offline-raids", false), ("--offline-cages-open", false),
+        ("--send-rate", true), ("--motd", true), ("--freeze-offline", false), ("--no-offline-food", true),
+        ("--no-offline-raids", false), ("--offline-cages-open", false),
         ("--force-camera-leash", false), ("--no-camera-leash", false), ("--free-building-moves", false),
         ("--mutual-war", false), ("--pvp-zone", true), ("--learn-in-place", false), ("--interaction-time", true), ("--nav-prebake", true),
         ("--nav-prebake-radius", true), ("--ragdoll-proxy", true), ("--vendor-respawn", false),
@@ -106,6 +107,13 @@ static class ServerConfigFile
         string option = OptionOf(key);
         var entry = Array.Find(Options, o => o.Option == option);
         if (entry.Option is null) throw new ArgumentException($"{file}: unknown key {key}");
+
+        if (option == "--no-offline-food")
+        {
+            if (value is JsonValue flag && flag.TryGetValue(out bool enabled)) return [option, enabled ? "on" : "off"];
+
+            throw new ArgumentException($"{file}: {key} must be true or false");
+        }
 
         if (entry.TakesValue) return [option, Text(file, key, value)];
         if (value is JsonValue v && v.TryGetValue(out bool on))

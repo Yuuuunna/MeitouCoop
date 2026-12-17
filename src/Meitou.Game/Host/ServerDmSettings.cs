@@ -80,7 +80,7 @@ sealed class ServerDmSettings
             }
 
             if (entries.Count == 0) continue;
-            list.Add(new ServerModSettingGroup(group.ModId, group.Name, serverOnlyById.Contains(group.ModId), entries));
+            list.Add(new ServerModSettingGroup(group.ModId, group.Name, ServerGameplaySettings.IsBuiltIn(group.ModId) || serverOnlyById.Contains(group.ModId), entries));
         }
 
         _snapshot = list.Count == 0 ? WorldRules.EmptyModSettings : list;
@@ -136,6 +136,13 @@ sealed class ServerDmSettings
             return HostResult.BadText;
         }
 
+        if (ServerGameplaySettings.IsBuiltIn(group.ModId))
+        {
+            var result = StoreBuiltIn(setting, value, actorName, out message);
+            if (result == HostResult.Ok) Refresh(groups, loadedMods, extraServerOnly, world);
+            return result;
+        }
+
         try
         {
             if (string.Equals(value, "--reset", StringComparison.OrdinalIgnoreCase))
@@ -161,6 +168,42 @@ sealed class ServerDmSettings
         string updated = setting.Text;
         Console.WriteLine($"mods      setting {group.ModId}.{setting.Key} = {updated} (by {actorName})");
         message = $"{group.ModId}.{setting.Key} = {updated}";
+        return HostResult.Ok;
+    }
+
+    /// <summary>
+    /// Validates and writes only the submitted built-in key, then applies it to the running world.
+    /// </summary>
+    HostResult StoreBuiltIn(ModSetting setting, string value, string actor, out string message)
+    {
+        string group = setting.Group.ModId, key = setting.Key;
+        bool reset = string.Equals(value, "--reset", StringComparison.OrdinalIgnoreCase);
+        string? next = reset ? setting.DefaultText : setting.NormalizeServerValue(value);
+        if (next is null)
+        {
+            message = $"invalid value '{value}' for {group}.{key} ({DescribeConstraint(setting)})";
+            return HostResult.BadText;
+        }
+
+        _saved.TryGetValue(group, out var prior);
+        var edited = prior is null ? new(StringComparer.Ordinal) : new Dictionary<string, string>(prior, StringComparer.Ordinal);
+        if (reset) edited.Remove(key);
+        else edited[key] = next;
+        if (edited.Count == 0) _saved.Remove(group);
+        else _saved[group] = edited;
+        if (!SaveFile())
+        {
+            if (prior is null) _saved.Remove(group);
+            else _saved[group] = prior;
+            message = $"{group}.{key} was not saved";
+            return HostResult.Failed;
+        }
+
+        if (reset) setting.Reset();
+        else if (!setting.Load(next)) throw new InvalidOperationException($"Cannot apply normalized {group}.{key}.");
+
+        message = $"{group}.{key} = {setting.Text}";
+        Console.WriteLine($"server    {message} (by {actor})");
         return HostResult.Ok;
     }
 
@@ -345,7 +388,7 @@ sealed class ServerDmSettings
         target[setting.Key] = setting.Text;
     }
 
-    void SaveFile()
+    bool SaveFile()
     {
         try
         {
@@ -354,10 +397,12 @@ sealed class ServerDmSettings
             string tmp = _filePath + ".tmp";
             File.WriteAllBytes(tmp, json);
             File.Move(tmp, _filePath, overwrite: true);
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine($"mods      could not write {_filePath}: {e.Message}");
+            return false;
         }
     }
 

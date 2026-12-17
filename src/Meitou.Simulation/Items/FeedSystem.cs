@@ -91,6 +91,8 @@ public sealed class FeedSystem(ItemFactory items, FeedSettings? settings = null)
         {
             if (!state[i].Alive || table.Cold(i) is not { Medical: { Dead: false } med, Race: { IsRobot: false } race, Inventory: { } own } cold)
                 continue;
+            if (world.BlocksOfflineFood(cold)) continue;
+
             bool animal = !med.HasStatsObject;
             bool playerOwn = world.Players.Includes(cold);
 
@@ -135,7 +137,7 @@ public sealed class FeedSystem(ItemFactory items, FeedSettings? settings = null)
     /// </summary>
     internal static float EatDesire(World world, int slot, CharacterCold c)
     {
-        if (c is not { Medical: { Dead: false } med, Race: { IsRobot: false } race }) return 0;
+        if (c is not { Medical: { Dead: false } med, Race: { IsRobot: false } race } || world.BlocksOfflineFood(c)) return 0;
         if (!WantsFood(world, c, med) || med.Fed > 0 || !(med.Hunger < HungryBelow) || med.Hunger > FoodOnGroundBelow) return 0;
 
         var senses = CharacterFacts.Senses(world, slot);
@@ -212,7 +214,7 @@ public sealed class FeedSystem(ItemFactory items, FeedSettings? settings = null)
     /// </summary>
     public static void EatOffGround(World world, int slot, CharacterCold cold, GroundItem limb)
     {
-        if (cold.Medical is not { } med) return;
+        if (cold.Medical is not { } med || world.BlocksOfflineFood(cold)) return;
 
         world.GroundItems.Take(limb.Id);
         Eat(world, slot, med, null, limb.Item);

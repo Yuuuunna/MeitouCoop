@@ -14,6 +14,11 @@ public sealed record ServerScaling
     public bool FreezeOffline { get; init; }
 
     /// <summary>
+    /// Unattended player characters still in the world do not consume food, and a faction's final disconnect does not order Rest.
+    /// </summary>
+    public bool NoOfflineFood { get; init; } = true;
+
+    /// <summary>
     /// Prevent hostile campaigns against offline factions.
     /// </summary>
     public bool NoOfflineRaids { get; init; }

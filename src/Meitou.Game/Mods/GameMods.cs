@@ -141,6 +141,11 @@ sealed class GameMods(GameHost host)
     ServerDmSettings? _dmSettings;
 
     /// <summary>
+    /// The allowlisted rule controls, initialized against the first dedicated world.
+    /// </summary>
+    IReadOnlyList<ModSettingsGroup>? _serverGameplay;
+
+    /// <summary>
     /// Last <see cref="WorldSnapshot.RulesRevision"/> applied from a server onto local mod settings while playing on a <c>ReplicaSession</c>.
     /// </summary>
     (long Epoch, long Revision) _replicatedRulesAt = (-1, -1);
@@ -348,7 +353,7 @@ sealed class GameMods(GameHost host)
 
         if (!host.GameOptions.Server) return;
 
-        DmSettings.Refresh(SettingsGroups(), Mods?.Mods ?? [], host.GameOptions.ServerOnlyMods, world);
+        DmSettings.Refresh(ServerSettingsGroups(world), Mods?.Mods ?? [], host.GameOptions.ServerOnlyMods, world);
     }
 
     /// <summary>
@@ -356,7 +361,7 @@ sealed class GameMods(GameHost host)
     /// <see cref="Simulation.Session.WorldRules.ModSettings"/>.
     /// </summary>
     internal Simulation.Replication.Protocol.HostResult SetServerModSetting(string modId, string key, string value, string actorName, out string message) =>
-        DmSettings.TrySet(SettingsGroups(), Mods?.Mods ?? [], host.GameOptions.ServerOnlyMods, host.LocalWorld, modId, key, value, actorName, out message);
+        DmSettings.TrySet(ServerSettingsGroups(host.LocalWorld), Mods?.Mods ?? [], host.GameOptions.ServerOnlyMods, host.LocalWorld, modId, key, value, actorName, out message);
 
     /// <summary>
     /// The Lua mods' setting changes into the config (<see cref="LuaSettingsStore.Flush"/>): each frame, and before the settings are saved.
@@ -431,7 +436,7 @@ group.Changed += s =>
                 if (_applyingServerSettings) return;
                 if (host.GameOptions.Server)
                 {
-                    DmSettings.NoteChanged(s, SettingsGroups(), Mods?.Mods ?? [], host.GameOptions.ServerOnlyMods, host.LocalWorld);
+                    DmSettings.NoteChanged(s, ServerSettingsGroups(host.LocalWorld), Mods?.Mods ?? [], host.GameOptions.ServerOnlyMods, host.LocalWorld);
                     return;
                 }
 
@@ -462,6 +467,18 @@ group.Changed += s =>
         group.PresetsChanged += _ => NoteSettingsChanged();
         group.UsePresets(host.Config.ModSettingPresets.GetValueOrDefault(group.ModId));
         group.PresetsChanged += host.Config.KeepModPresets;
+    }
+
+    /// <summary>
+    /// Adds the built-in groups to the server view, not to the local user settings.
+    /// </summary>
+    IReadOnlyList<ModSettingsGroup> ServerSettingsGroups(World? world)
+    {
+        var mods = SettingsGroups();
+        if (!host.GameOptions.Server || world is null) return mods;
+        _serverGameplay ??= new ServerGameplaySettings(host).Bind(DmSettings);
+        world.NoOfflineFood = host.GameOptions.NoOfflineFood;
+        return [.. _serverGameplay, .. mods.Where(g => !ServerGameplaySettings.IsBuiltIn(g.ModId))];
     }
 
     /// <summary>

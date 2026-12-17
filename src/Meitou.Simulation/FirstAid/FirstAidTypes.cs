@@ -25,7 +25,13 @@ public sealed record SplintOrder(IReadOnlyList<CharacterId> Medics, CharacterId 
 /// <summary>
 /// Orders the characters (the selection when the list is empty) to sit down and rest. Any other order ends it.
 /// </summary>
-public sealed record RestOrder(IReadOnlyList<CharacterId> Characters) : OrderCommand;
+public sealed record RestOrder(IReadOnlyList<CharacterId> Characters) : OrderCommand
+{
+    /// <summary>
+    /// The server queued this when the faction's final seat left, not in response to the player's Rest button.
+    /// </summary>
+    internal bool FromDisconnect { get; init; }
+}
 
 /// <summary>
 /// The Medic button for the characters (the selection when the list is empty), the original's order 58 <c>JOB_MEDIC</c>, plus 57

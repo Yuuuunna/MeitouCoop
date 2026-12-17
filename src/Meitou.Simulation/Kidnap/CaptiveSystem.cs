@@ -1170,6 +1170,12 @@ public sealed partial class CaptiveSystem(PopulationData data, CombatSystem? com
             return End(world, j, CaptiveEventKind.GaveUp);
         }
 
+        if (j.Kind is CaptiveJobKind.Eat or CaptiveJobKind.EatBody or CaptiveJobKind.EatCrops or CaptiveJobKind.LootFood
+            && world.BlocksOfflineFood(wc))
+        {
+            return End(world, j, CaptiveEventKind.GaveUp);
+        }
+
         return StepUncaged(world, j, w, wc) ?? StepAtCage(world, j, w, wc, dt);
     }
 
