@@ -32,13 +32,11 @@ sealed record ModParityRefusal(
     public DirectModCatalog? DirectShare { get; init; }
 
     /// <summary>
-    /// Whether every parity difference is a mod difference (missing, extra, changed, or load order — not engine version or game setting) AND the
-    /// server shares its mods directly (<see cref="DirectShare"/> enabled).
+    /// Whether the server's verified direct catalog can change the mod inputs that differ. Code edits are checked again after loading those inputs.
     /// </summary>
     public bool CanSyncDirectly =>
         DirectShare is { Available: true }
-        && Differences.Count > 0
-        && Differences.All(d => d.Kind is ModDifferenceKind.Missing or ModDifferenceKind.Extra or ModDifferenceKind.Changed or ModDifferenceKind.Order);
+        && Plan.CanJoinByPlan && Plan.ChangesLoadOrder && Plan.Downloads.Count == 0;
 
     /// <summary>
     /// Ordered names of executable C# code mods included in <see cref="DirectShare"/>.
@@ -81,7 +79,13 @@ sealed record ModParityRefusal(
         }
 
         var differences = ModParityDiff.Compare(server!, local);
-        var plan = ModSyncPlan.For(differences, ModSyncVerifier.InstalledAsServer(install, server!));
+        if (directShare is { Available: true } catalog
+            && (catalog.ManifestHash != server!.Hash || !catalog.EnabledMods.SequenceEqual(server.ModFiles.Select(mod => mod.Name), StringComparer.Ordinal)))
+        {
+            Console.Error.WriteLine("mods      the server's shared catalog does not match its join manifest");
+            directShare = null;
+        }
+        var plan = ModSyncPlan.For(differences, ModSyncVerifier.InstalledAsServer(install, server!), directShare);
         return new ModParityRefusal(server!, local, differences, plan, address, join, playerId, install)
         {
             Transport = transport,

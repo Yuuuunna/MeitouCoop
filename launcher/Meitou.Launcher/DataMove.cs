@@ -42,7 +42,7 @@ public static class DataMove
     /// </summary>
     static readonly string[] DataPatterns =
     [
-        "meitou.user.json*", "__tutorials.data", "presets", "save", "photo-mode.json", "*-shots.json*", "benchmark", "ngx",
+        "meitou.user.json*", "__tutorials.data", "presets", "save", "photo-mode.json", "*-shots.json*", "benchmark", "ngx", "legacy-coop-claims",
     ];
 
     /// <summary>

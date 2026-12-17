@@ -64,9 +64,14 @@
                            LostFocus="ServerField_LostFocus" />
                   <TextBox Grid.Column="2" x:Name="NewGameStartBox" PlaceholderText="Wanderer" ToolTip.Tip="Start record when creating a new world"
                            LostFocus="ServerField_LostFocus" />
-                  <CheckBox Grid.Column="4" x:Name="PauseWhenEmptyBox" Click="PauseWhenEmpty_Click" VerticalAlignment="Center">
-                    <TextBlock Text="Pause when empty" FontSize="13" FontWeight="Medium" />
-                  </CheckBox>
+                  <StackPanel Grid.Column="4" VerticalAlignment="Center">
+                    <CheckBox x:Name="PauseWhenEmptyBox" Click="ServerOption_Click">
+                      <TextBlock Text="Pause when empty" FontSize="13" FontWeight="Medium" />
+                    </CheckBox>
+                    <CheckBox x:Name="ShareModsBox" Click="ServerOption_Click">
+                      <TextBlock Text="Share server mods" FontSize="13" FontWeight="Medium" />
+                    </CheckBox>
+                  </StackPanel>
                 </Grid>
               </Grid>
             </Border>
@@ -159,6 +164,19 @@
                   <Button DockPanel.Dock="Right" Content="Browse" Click="BrowseCheckpoint_Click" Margin="6,0,0,0" />
                   <TextBox x:Name="CheckpointPathBox" PlaceholderText="Legacy Coop checkpoint folder (current.json or snapshot)" />
                 </DockPanel>
+              </Grid>
+            </Border>
+
+            <Border Classes="row">
+              <Grid ColumnDefinitions="*,500">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                  <TextBlock Classes="name" Text="Legacy Coop claims" />
+                  <TextBlock Classes="desc" Text="TCP port for verified claims. Set 0 to disable." TextWrapping="Wrap" />
+                </StackPanel>
+                <Grid Grid.Column="1" ColumnDefinitions="90,8,*">
+                  <TextBox x:Name="LegacyClaimPortBox" PlaceholderText="Port" LostFocus="ServerField_LostFocus" />
+                  <TextBox Grid.Column="2" x:Name="LegacyClaimDataBox" PlaceholderText="Old server data folder (optional)" LostFocus="ServerField_LostFocus" />
+                </Grid>
               </Grid>
             </Border>
 

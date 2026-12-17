@@ -53,6 +53,7 @@ sealed class RconWorldEdits(Func<(World World, PopulationData Data)?> scope, Fun
         ("build", "build \"<building>\" <x> <z> --player <p> [--yaw <deg>]", "place a finished building owned by a player's faction"),
         ("unbuild", "unbuild <building id>", "remove a player-built building and what is mounted in it, without refund"),
         ("restartclan", "restartclan <player>", "restart a player in a new clan; a clan they were alone in dies and is dissolved"),
+        ("legacy-coop-bind", "legacy-coop-bind <key> <faction-hex> <world>", "bind a verified legacy Coop account before it joins"),
     ];
 
     /// <summary>
@@ -93,10 +94,41 @@ sealed class RconWorldEdits(Func<(World World, PopulationData Data)?> scope, Fun
         "build" => Build(world, data, args),
         "unbuild" => Unbuild(world, args),
         "restartclan" => RestartClan(world, args),
+        "legacy-coop-bind" => BindLegacyCoop(world, data, args),
         _ => $"unknown command '{cmd}'",
     };
 
     #endregion
+
+    /// <summary>Applies the launcher's authenticated claim only to the migrated save currently loaded.</summary>
+    static string BindLegacyCoop(World world, PopulationData data, List<string> args)
+    {
+        if (args is not [var key, var target, var worldHash] || !key.StartsWith("key_", StringComparison.Ordinal)
+            || !Meitou.Simulation.Replication.Protocol.JoinProof.IsIdentity(key)) return "error: invalid claim";
+        if (target.Length is < 2 or > 512 || target.Length % 2 != 0 || !target.All(char.IsAsciiHexDigit))
+            return "error: invalid faction";
+        if (world.Start.SaveFolder is not { } folder || world.Players.Mode != PlayerMode.FreeClans)
+            return "error: migrated FreeClans save not loaded";
+
+        byte[] pathBytes = System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(folder));
+        if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pathBytes)) != worldHash)
+            return "error: another world is loaded";
+        string factionId = System.Text.Encoding.UTF8.GetString(Convert.FromHexString(target));
+        var faction = world.Players.Of(data.Relations.IndexOf(factionId));
+        if (faction is null || faction.Dissolved) return "error: old faction unavailable";
+        if (world.Players.FactionOfPlayer(key) == faction) return "bound";
+        if (world.Players.Seats.Any(seat => seat.Id > 0 && !seat.Away && (seat.Faction == faction || seat.PlayerId == key)))
+            return "error: old faction or claiming player is online";
+
+        // Seat zero belongs to the dedicated server. It never prevents its migrated host faction being claimed.
+        if (world.Players.Seats.FirstOrDefault(seat => seat.PlayerId == key) is { } previous)
+        {
+            world.Players.MoveSeat(previous, faction);
+            Simulation.Factions.SquadManagement.SelectLeader(world, previous);
+        }
+        else world.Players.Rebind(key, faction);
+        return "bound";
+    }
 
     #region World
 

@@ -10043,3 +10043,50 @@ msgstr "機械の音量"
 
 msgid "Volume of the working machines' hum and grinding: drills, wells, generators, wind generators, batteries, processors, stills, looms, benches and lamps (the game: 100%)."
 msgstr "稼働中の機械のうなりや研削音の音量：ドリル、井戸、発電機、風力発電機、バッテリー、加工機、蒸留器、織機、作業台、ランプ（ゲーム：100%）。"
+
+msgid "Share server mods"
+msgstr "サーバーのMODを共有"
+
+
+msgid "Imported legacy Coop launcher settings."
+msgstr "旧Coopランチャーの設定をインポートしました。"
+
+
+msgid "Could not import legacy Coop settings: {1}"
+msgstr "旧Coopの設定をインポートできませんでした: {1}"
+
+msgid "Legacy Coop claims"
+msgstr "旧Coopアカウントの引き継ぎ"
+
+msgid "TCP port for verified claims. Set 0 to disable."
+msgstr "認証付き引き継ぎ用のTCPポート。0で無効になります。"
+
+msgid "Old server data folder (optional)"
+msgstr "旧サーバーのデータフォルダー（任意）"
+
+msgid "Claim legacy Coop account"
+msgstr "旧Coopアカウントを引き継ぐ"
+
+msgid "Old Coop password (optional with a remembered login)"
+msgstr "旧Coopパスワード（ログイン情報を保存済みの場合は任意）"
+
+msgid "Old server certificate fingerprint (optional)"
+msgstr "旧サーバー証明書の指紋（任意）"
+
+msgid "Invalid legacy Coop claim port."
+msgstr "旧Coopの引き継ぎポートが無効です。"
+
+msgid "Legacy Coop faction bound to your player identity."
+msgstr "旧Coopの勢力をプレイヤーIDに紐付けました。"
+
+msgid "Legacy Coop claim failed: {1}"
+msgstr "旧Coopの引き継ぎに失敗しました: {1}"
+
+msgid "The old account or password could not be verified."
+msgstr "旧アカウントまたはパスワードを確認できませんでした。"
+
+msgid "This old account or player key has already been bound."
+msgstr "この旧アカウントまたはプレイヤー鍵はすでに紐付け済みです。"
+
+msgid "The server could not save the faction binding."
+msgstr "サーバーが勢力の紐付けを保存できませんでした。"

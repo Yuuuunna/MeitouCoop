@@ -260,6 +260,8 @@ public sealed partial class MainWindow : Window
             if (_config.FoldersConfirmed) await OfferDataMoveAsync();
             if (_config.FoldersConfirmed && ReadJoinLink() is { } join) await StartGame(continueSave: false, join);
             await Task.WhenAll(LoadNewsAsync(), RefreshReleasesAsync(updateLauncher: true));
+            if (_config.LegacyCoopImportError is { } error) Status(Tr("Could not import legacy Coop settings: {1}", error));
+            else if (_config.LegacyCoopImportedNow) Status(Tr("Imported legacy Coop launcher settings."));
         };
     }
 
@@ -603,6 +605,7 @@ public sealed partial class MainWindow : Window
             Status,
             AskAsync,
             StartDirectJoinAsync);
+        CoopPage.ClaimDialog = AskLegacyCoopClaimAsync;
 
         ServerPage.Attach(
             _config,

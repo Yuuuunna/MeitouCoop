@@ -64,12 +64,20 @@ function Write-ReferenceSet([string] $artifacts, [string] $bin, [string] $dir) {
 }
 
 # The managed libraries beside the game that are not Meitou's own (0Harmony, Bepu, DotRecast, Silk.NET, ...): the files the game zip ships,
-# under the same licences (THIRD_PARTY_NOTICES.md). Native libraries live under runtimes/ and are not copied.
+# under the same licences (THIRD_PARTY_NOTICES.md). Windows builds can also have native DLLs beside the executable.
 function Copy-Libraries([string] $bin, [string] $dir) {
     $ours = $assemblies | ForEach-Object { "$_.dll" }
     foreach ($file in Get-ChildItem $bin -Filter *.dll -File) {
         if ($ours -contains $file.Name) { continue }
-        Copy-Item $file.FullName $dir
+        $stream = $file.OpenRead()
+        try {
+            $pe = [System.Reflection.PortableExecutable.PEReader]::new($stream)
+            try {
+                if (-not $pe.HasMetadata) { continue }
+                $metadata = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+                if ($metadata.IsAssembly) { Copy-Item -LiteralPath $file.FullName -Destination $dir }
+            } finally { $pe.Dispose() }
+        } finally { $stream.Dispose() }
     }
 }
 

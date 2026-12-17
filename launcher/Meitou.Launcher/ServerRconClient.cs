@@ -18,10 +18,10 @@ static class ServerRconClient
     /// Connects to <c>127.0.0.1:<paramref name="port"/></c>, authenticates with <paramref name="password"/>, runs <paramref name="command"/>,
     /// and returns the server's UTF-8 reply.
     /// </summary>
-    public static async Task<string> ExecuteAsync(int port, string password, string command, CancellationToken ct = default)
+    public static async Task<string> ExecuteAsync(int port, string password, string command, CancellationToken ct = default, TimeSpan? deadline = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(6));
+        timeout.CancelAfter(deadline ?? TimeSpan.FromSeconds(6));
 
         using var client = new TcpClient();
         await client.ConnectAsync("127.0.0.1", port, timeout.Token);

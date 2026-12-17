@@ -228,20 +228,21 @@ static class ReplicaStart
     static bool TryAutoSyncAndRelaunch(ModParityRefusal refusal)
     {
         bool onSessionList = ModList.ModsCfgOverride is { } file && ModSession.IsSessionList(file);
-        if (!refusal.Plan.CanJoinByPlan || refusal.Plan.HasCode) return false;
-        if (refusal.Plan.Downloads.Count == 0 && onSessionList) return false;
+        if (!refusal.Plan.CanJoinByPlan || onSessionList) return false;
+        if (refusal.CanSyncDirectly ? refusal.NeedsCodeTrustConsent : refusal.Plan.HasCode) return false;
 
-        if (refusal.Plan.Downloads.Count > 0)
+        ModSyncOutcome? outcome = null;
+        if (refusal.CanSyncDirectly || refusal.Plan.Downloads.Count > 0)
         {
-            Console.WriteLine($"mods      pre-connect sync: fetching {refusal.Plan.Downloads.Count} Workshop item(s)...");
-            var outcome = ModSyncRun.Start(refusal).GetAwaiter().GetResult();
-            if (!outcome.Succeeded) return false;
+            outcome = ModSyncRun.Start(refusal).GetAwaiter().GetResult();
+            if (!outcome.Succeeded)
+            {
+                Console.Error.WriteLine($"mods      pre-connect sync failed: {outcome.Problem ?? string.Join(", ", outcome.Mismatched)}");
+                return false;
+            }
         }
 
-        ModSession.RememberPlayerList(ModList.ModsCfgOverride);
-        string modsCfg = ModSession.WriteModsCfg(refusal.Server);
-        Relaunch.Request(Relaunch.ArgumentsForJoin(modsCfg, refusal.Join, refusal.PlayerId));
-        Console.WriteLine($"mods      pre-connect session mods.cfg {modsCfg}: {refusal.Server.ModFiles.Count()} mods in the server's order");
+        ModParityPrompt.RequestJoin(refusal, outcome?.PreparedSession);
         return true;
     }
 

@@ -123,23 +123,18 @@ static class ModParityPrompt
     /// </summary>
     static void Join(PlayerInterface player, ModParityRefusal refusal, PreparedModSession? preparedSession)
     {
-        ModSession.RememberPlayerList(ModList.ModsCfgOverride);
-        string modsCfg;
-        if (preparedSession is not null)
-        {
-            modsCfg = preparedSession.ModsCfgPath;
-            Environment.SetEnvironmentVariable(DataFolder.ModsDirectoryVariable, preparedSession.SessionModsDirectory);
-        }
-        else
-        {
-            modsCfg = ModSession.WriteModsCfg(refusal.Server);
-            Environment.SetEnvironmentVariable(DataFolder.ModsDirectoryVariable, null);
-        }
-
         if (s_fromTitle) Environment.SetEnvironmentVariable(GameRelaunch.ReturnToTitleVariable, "1");
+        RequestJoin(refusal, preparedSession);
+        player.RaiseScreenAction(new("menu", "ExitGameButton", "exit"));
+    }
 
+    /// <summary>Restarts into the server with the verified session's load order and mod directory.</summary>
+    internal static void RequestJoin(ModParityRefusal refusal, PreparedModSession? preparedSession)
+    {
+        ModSession.RememberPlayerList(ModList.ModsCfgOverride);
+        string modsCfg = preparedSession?.ModsCfgPath ?? ModSession.WriteModsCfg(refusal.Server);
+        Environment.SetEnvironmentVariable(DataFolder.ModsDirectoryVariable, preparedSession?.SessionModsDirectory);
         Relaunch.Request(Relaunch.ArgumentsForJoin(modsCfg, refusal.Join, refusal.PlayerId));
         Console.WriteLine($"mods      session mods.cfg {modsCfg}: {refusal.Server.ModFiles.Count()} mods in the server's order");
-        player.RaiseScreenAction(new("menu", "ExitGameButton", "exit"));
     }
 }

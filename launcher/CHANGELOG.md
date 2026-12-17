@@ -2,6 +2,12 @@
 
 Released with tags `launcher-v<version>` by `.github/workflows/launcher-release.yml`; each release needs its `## v<version>` section.
 
+## v1.26.3
+
+- Import legacy Coop launcher preferences, remembered servers and hosting options once. Remove the import bridge after this release.
+- Show the existing legacy checkpoint location in the Server panel so its owner can choose when to migrate.
+- Let players claim a migrated faction once with their previous Coop account and current player key.
+
 ## v1.26.2
 
 - Mods page: fixed dragging a mod jumping the list scroll and undoing the move

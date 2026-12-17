@@ -143,13 +143,21 @@ sealed class HostedServerProcess
         }
 
         var writer = new StreamWriter(LogFilePath, append: true) { AutoFlush = true };
+        LegacyCoopClaimServer? claims = null;
         try
         {
+            if (settings.LegacyClaimPort != 0)
+            {
+                if (!loadExisting || settings.PlayerMode != "clans") throw new InvalidOperationException("Legacy Coop claims require a migrated FreeClans save.");
+                claims = new LegacyCoopClaimServer(existingSaveDir!, settings.LegacyClaimDataDirectory, settings.LegacyClaimPort,
+                    _rconPort, _rconPassword, AppendExternalLine);
+            }
             _process?.Dispose();
             _process = Process.Start(start) ?? throw new InvalidOperationException("Failed to start dedicated server process.");
         }
         catch
         {
+            claims?.Dispose();
             writer.Dispose();
             throw;
         }
@@ -160,7 +168,22 @@ sealed class HostedServerProcess
 
         string header = $"[{DateTimeOffset.Now:O}] {clientExecutable} {string.Join(' ', start.ArgumentList)}";
         AppendLine(header, writer);
-        _observer = ObserveAsync(_process, writer, ActiveSaveDirectory);
+        _observer = ObserveWithClaimsAsync(_process, writer, ActiveSaveDirectory, claims);
+        if (claims is not null) _ = RunClaimsAsync(claims);
+    }
+
+    async Task ObserveWithClaimsAsync(Process process, StreamWriter log, string? save, LegacyCoopClaimServer? claims)
+    {
+        using (claims) await ObserveAsync(process, log, save);
+    }
+
+    async Task RunClaimsAsync(LegacyCoopClaimServer claims)
+    {
+        try { await claims.RunAsync(); }
+        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
+        {
+            AppendExternalLine(e.Message);
+        }
     }
 
     /// <summary>
@@ -270,6 +293,7 @@ sealed class HostedServerProcess
             w.WriteString("playerMode", string.Equals(settings.PlayerMode, "coop", StringComparison.OrdinalIgnoreCase) ? "coop" : "clans");
             w.WriteNumber("maxPlayers", Math.Max(0, settings.MaxPlayers));
             w.WriteBoolean("pauseWhenEmpty", settings.PauseWhenEmpty);
+            w.WriteBoolean("shareMods", settings.ShareMods);
             w.WriteNumber("rconPort", settings.RconPort);
             w.WriteString("rconBind", "127.0.0.1");
             w.WriteEndObject();

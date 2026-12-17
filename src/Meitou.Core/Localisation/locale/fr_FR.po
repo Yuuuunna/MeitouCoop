@@ -10047,3 +10047,50 @@ msgstr "Volume des machines"
 
 msgid "Volume of the working machines' hum and grinding: drills, wells, generators, wind generators, batteries, processors, stills, looms, benches and lamps (the game: 100%)."
 msgstr "Volume du bourdonnement et du broyage des machines en marche : foreuses, puits, générateurs, éoliennes, batteries, transformateurs, alambics, métiers à tisser, établis et lampes (le jeu : 100 %)."
+
+msgid "Share server mods"
+msgstr "Partager les mods du serveur"
+
+
+msgid "Imported legacy Coop launcher settings."
+msgstr "Paramètres de l’ancien lanceur Coop importés."
+
+
+msgid "Could not import legacy Coop settings: {1}"
+msgstr "Impossible d’importer les anciens paramètres de Coop : {1}"
+
+msgid "Legacy Coop claims"
+msgstr "Association des anciens comptes Coop"
+
+msgid "TCP port for verified claims. Set 0 to disable."
+msgstr "Port TCP des associations vérifiées. La valeur 0 désactive cette fonction."
+
+msgid "Old server data folder (optional)"
+msgstr "Ancien dossier de données du serveur (facultatif)"
+
+msgid "Claim legacy Coop account"
+msgstr "Associer un ancien compte Coop"
+
+msgid "Old Coop password (optional with a remembered login)"
+msgstr "Ancien mot de passe Coop (facultatif si la connexion a été mémorisée)"
+
+msgid "Old server certificate fingerprint (optional)"
+msgstr "Empreinte de l’ancien certificat du serveur (facultatif)"
+
+msgid "Invalid legacy Coop claim port."
+msgstr "Port d’association Coop non valide."
+
+msgid "Legacy Coop faction bound to your player identity."
+msgstr "L’ancienne faction Coop est associée à votre identité."
+
+msgid "Legacy Coop claim failed: {1}"
+msgstr "Échec de l’association du compte Coop : {1}"
+
+msgid "The old account or password could not be verified."
+msgstr "Impossible de vérifier l’ancien compte ou le mot de passe."
+
+msgid "This old account or player key has already been bound."
+msgstr "L’ancien compte ou la clé du joueur est déjà associé."
+
+msgid "The server could not save the faction binding."
+msgstr "Le serveur n’a pas pu enregistrer l’association de la faction."

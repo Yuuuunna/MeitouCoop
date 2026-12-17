@@ -400,19 +400,13 @@ public static partial class CoopCheckpointMigrator
             if (f >= 0) set.Add(f);
 
         foreach (var p in doc.Players)
-        {
-            foreach (var m in p.Memberships)
-                if (m.Faction >= 0) set.Add(m.Faction);
-            if (p.ViewedFaction >= 0 && p.Memberships.Count > 0)
-                set.Add(p.ViewedFaction);
-        }
+        foreach (var m in p.Memberships)
+            if (m.Faction >= 0) set.Add(m.Faction);
 
         foreach (var c in doc.Controls)
             if (c.Faction >= 0) set.Add(c.Faction);
 
-        foreach (var r in doc.Resources)
-            if (r.Faction >= 0) set.Add(r.Faction);
-
+        // Legacy resource snapshots include NPC factions. Only ownership, membership, control and player squads identify human factions.
         foreach (var platoon in game.Platoons)
         {
             if (!platoon.Record.Bools.GetValueOrDefault("meitou player squad")) continue;

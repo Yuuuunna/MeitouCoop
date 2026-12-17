@@ -104,7 +104,9 @@ public sealed record ModSyncPlan(
 
         bool loadOrder = directDownloads.Count > 0
             || differences.Any(d => d.Kind is ModDifferenceKind.Missing or ModDifferenceKind.Extra or ModDifferenceKind.Order);
-        bool fixedByMods = differences.All(d => d.Kind is not (ModDifferenceKind.Engine or ModDifferenceKind.Config));
+        bool changesInputs = loadOrder || downloads.Count > 0;
+        bool fixedByMods = differences.All(d => d.Kind is not (ModDifferenceKind.Engine or ModDifferenceKind.Config))
+            && (changesInputs || differences.All(d => d.Kind != ModDifferenceKind.CodeEdits));
         return new ModSyncPlan(downloads, unobtainable, loadOrder, unobtainable.Count == 0 && fixedByMods)
         {
             DirectDownloads = directDownloads,

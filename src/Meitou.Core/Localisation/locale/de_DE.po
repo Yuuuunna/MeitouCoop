@@ -10047,3 +10047,50 @@ msgstr "Maschinenlautstärke"
 
 msgid "Volume of the working machines' hum and grinding: drills, wells, generators, wind generators, batteries, processors, stills, looms, benches and lamps (the game: 100%)."
 msgstr "Lautstärke des Summens und Mahlens arbeitender Maschinen: Bohrer, Brunnen, Generatoren, Windgeneratoren, Batterien, Verarbeiter, Destillen, Webstühle, Werkbänke und Lampen (das Spiel: 100 %)."
+
+msgid "Share server mods"
+msgstr "Server-Mods teilen"
+
+
+msgid "Imported legacy Coop launcher settings."
+msgstr "Einstellungen des alten Coop-Launchers importiert."
+
+
+msgid "Could not import legacy Coop settings: {1}"
+msgstr "Die alten Coop-Einstellungen konnten nicht importiert werden: {1}"
+
+msgid "Legacy Coop claims"
+msgstr "Alte Coop-Konten zuordnen"
+
+msgid "TCP port for verified claims. Set 0 to disable."
+msgstr "TCP-Port für verifizierte Zuordnungen. 0 deaktiviert die Funktion."
+
+msgid "Old server data folder (optional)"
+msgstr "Alter Server-Datenordner (optional)"
+
+msgid "Claim legacy Coop account"
+msgstr "Altes Coop-Konto zuordnen"
+
+msgid "Old Coop password (optional with a remembered login)"
+msgstr "Altes Coop-Passwort (optional bei gespeicherter Anmeldung)"
+
+msgid "Old server certificate fingerprint (optional)"
+msgstr "Fingerabdruck des alten Serverzertifikats (optional)"
+
+msgid "Invalid legacy Coop claim port."
+msgstr "Ungültiger Port für alte Coop-Konten."
+
+msgid "Legacy Coop faction bound to your player identity."
+msgstr "Die alte Coop-Fraktion ist mit deiner Spieleridentität verknüpft."
+
+msgid "Legacy Coop claim failed: {1}"
+msgstr "Coop-Zuordnung fehlgeschlagen: {1}"
+
+msgid "The old account or password could not be verified."
+msgstr "Das alte Konto oder Passwort konnte nicht verifiziert werden."
+
+msgid "This old account or player key has already been bound."
+msgstr "Dieses alte Konto oder dieser Spielerschlüssel ist bereits zugeordnet."
+
+msgid "The server could not save the faction binding."
+msgstr "Der Server konnte die Fraktionszuordnung nicht speichern."

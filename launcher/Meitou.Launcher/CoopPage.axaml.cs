@@ -23,6 +23,7 @@ public sealed partial class CoopPage : UserControl
     Action<string>? _status;
     Func<DirectJoinRequest, Task>? _joinHandler;
     bool _updatingRecent;
+    internal Func<string, Task<CoopClaimInput?>>? ClaimDialog { get; set; }
 
     /// <summary>
     /// Creates the Multiplayer quick-join page.
@@ -138,6 +139,50 @@ public sealed partial class CoopPage : UserControl
 
     async void JoinServer_Click(object? sender, RoutedEventArgs e) => await StartJoinAsync();
 
+    async void ClaimLegacy_Click(object? sender, RoutedEventArgs e)
+    {
+        if (ClaimDialog is null || _config is null || sender is not Button button) return;
+        if (!TryNormalizeServerAddress(ServerAddressBox.Text ?? "", out var address, out _))
+        {
+            _status?.Invoke(LauncherText.Translate("Enter a valid server address (host:port, udp://host:port or tcp://host:port)."));
+            return;
+        }
+
+        button.IsEnabled = false;
+        try
+        {
+            var input = await ClaimDialog(address);
+            if (input is null) return;
+            var key = AccountsPanel.ActiveAccount ?? PlayerAccountStore.ResolveActive(_config.ActiveAccountName);
+            var reply = await LegacyCoopClaimClient.ClaimAsync(address, input, key);
+            if (reply.Ok)
+            {
+                _status?.Invoke(LauncherText.Translate("Legacy Coop faction bound to your player identity."));
+                if (string.IsNullOrWhiteSpace(JoinPlayerNameBox.Text)) JoinPlayerNameBox.Text = input.Name;
+                await StartJoinAsync();
+                return;
+            }
+
+            _status?.Invoke(LauncherText.Translate("Legacy Coop claim failed: {1}", ClaimFailure(reply.Reason)));
+        }
+        catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or System.Security.Authentication.AuthenticationException
+            or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException or ArgumentException or OperationCanceledException)
+        {
+            _status?.Invoke(LauncherText.Translate("Legacy Coop claim failed: {1}", ex.Message));
+        }
+        finally
+        {
+            button.IsEnabled = true;
+        }
+    }
+
+    static string ClaimFailure(string reason) => reason switch
+    {
+        "credentials" => LauncherText.Translate("The old account or password could not be verified."),
+        "claimed" or "key_used" => LauncherText.Translate("This old account or player key has already been bound."),
+        _ => LauncherText.Translate("The server could not save the faction binding."),
+    };
+
     async Task StartJoinAsync()
     {
         if (_config is null || _joinHandler is null) return;
@@ -171,7 +216,7 @@ public sealed partial class CoopPage : UserControl
             PreConnectModSyncBox.IsChecked == true));
     }
 
-    static bool TryNormalizeServerAddress(string input, out string normalized, out bool hasScheme)
+    internal static bool TryNormalizeServerAddress(string input, out string normalized, out bool hasScheme)
     {
         normalized = "";
         hasScheme = false;

@@ -12,7 +12,8 @@ param(
     [ValidateSet("win-x64", "linux-x64", "osx-x64", "osx-arm64")] [string] $Rid = "win-x64",
     [switch] $LegacyMac,
     [string] $Output = "out",
-    [string] $Cache = (Join-Path ([IO.Path]::GetTempPath()) "meitou-release-cache")
+    [string] $Cache = (Join-Path ([IO.Path]::GetTempPath()) "meitou-release-cache"),
+    [switch] $LocalWindowsStage
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -21,6 +22,7 @@ $root = Resolve-Path (Join-Path $PSScriptRoot "../..")
 $windows = $Rid -like "win-*"
 $mac = $Rid -like "osx-*"
 $linux = $Rid -like "linux-*"
+if ($LocalWindowsStage -and -not $windows) { throw "LocalWindowsStage requires win-x64" }
 if ($LegacyMac -and -not $mac) { throw "LegacyMac is only supported for macOS runtimes" }
 $legacy = $LegacyMac.IsPresent.ToString().ToLowerInvariant()
 if (-not $windows -and $IsWindows) { throw "make the $Rid zip on Linux or macOS: a zip made on Windows has no execute bits" }
@@ -48,9 +50,10 @@ if ($LegacyMac) {
     bash (Join-Path $PSScriptRoot "build-native-macos.sh") $Rid
     if ($LASTEXITCODE -ne 0) { throw "macOS native libraries build failed" }
 }
+$publishOptions = @(if ($LocalWindowsStage) { '-p:MeitouCopyLocalGraphicsRuntimes=false' })
 foreach ($project in $projects) {
     dotnet publish (Join-Path $root $project) -c Release -r $Rid --self-contained true `
-        -p:MeitouLegacyMac=$legacy -p:DebugType=embedded -p:Version=$numeric -p:InformationalVersion=$Version -p:BuildGitTag=v$Version -o $stage
+        -p:MeitouLegacyMac=$legacy -p:DebugType=embedded -p:Version=$numeric -p:InformationalVersion=$Version -p:BuildGitTag=v$Version -o $stage @publishOptions
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish $project failed" }
 }
 # The Unix runtime packs carry native debug symbols (*.dbg, *.dwarf, *.dSYM; ~250 MB): not shipped.
@@ -58,8 +61,27 @@ Get-ChildItem $stage -Recurse -Include *.dbg, *.dwarf, *.dSYM | Remove-Item -Rec
 
 # The settings the launcher's Graphics page shows, under the names this build saves them (docs/launcher.md "Graphics"). The file is the same
 # for every runtime, so the host's own build writes it: the staged exe may be for another one.
-dotnet run --project (Join-Path $root "src/Meitou.Game/Meitou.Game.csproj") -c Release -p:MeitouLegacyMac=$legacy -- --settings-schema (Join-Path (Resolve-Path $stage) "settings-schema.json")
-if ($LASTEXITCODE -ne 0) { throw "writing settings-schema.json failed" }
+$settingsSchema = Join-Path (Resolve-Path $stage) "settings-schema.json"
+if ($LocalWindowsStage) {
+    $schemaStart = [Diagnostics.ProcessStartInfo]::new((Join-Path $stage "$game$exe"))
+    $schemaStart.UseShellExecute = $false
+    $schemaStart.CreateNoWindow = $true
+    $schemaStart.ArgumentList.Add('--settings-schema')
+    $schemaStart.ArgumentList.Add($settingsSchema)
+    $schemaProcess = [Diagnostics.Process]::Start($schemaStart)
+    try {
+        if (-not $schemaProcess.WaitForExit(30000)) {
+            $schemaProcess.Kill($true)
+            throw "Writing settings-schema.json timed out"
+        }
+        if ($schemaProcess.ExitCode -ne 0) { throw "Writing settings-schema.json failed with exit code $($schemaProcess.ExitCode)" }
+    } finally {
+        $schemaProcess.Dispose()
+    }
+} else {
+    dotnet run --project (Join-Path $root "src/Meitou.Game/Meitou.Game.csproj") -c Release -p:MeitouLegacyMac=$legacy -- --settings-schema $settingsSchema
+    if ($LASTEXITCODE -ne 0) { throw "writing settings-schema.json failed" }
+}
 if (-not (Test-Path (Join-Path $stage "settings-schema.json"))) { throw "settings-schema.json missing from $stage" }
 foreach ($program in $game, "meitou-viewer", "meitou-tools") {
     if (-not (Test-Path (Join-Path $stage "$program$exe"))) { throw "$program$exe missing from $stage" }
@@ -96,6 +118,10 @@ if ($mac) {
     $published | Move-Item -Destination (Join-Path $app "Contents/MacOS")
 }
 if ($LegacyMac) { Copy-Item (Join-Path $root "macos-runtime/$Rid/LICENSE-*.txt") $stage }
+
+# The local exporter supplies its own launch scripts, optional graphics libraries and ZIP files.
+Copy-Item (Join-Path $root "LICENSE"), (Join-Path $root "LICENSE-EXCEPTION.md"), (Join-Path $root "THIRD_PARTY_NOTICES.md") $stage
+if ($LocalWindowsStage) { return }
 
 function Get-Archive([string] $url, [string] $name = [IO.Path]::GetFileName($url)) {
     $file = Join-Path $Cache $name
@@ -174,8 +200,7 @@ if ($linux) {
     Move-Item -Force (Join-Path $stage "LICENSE-FidelityFX.txt") (Join-Path $stage "licenses/AMD/fidelityfx-LICENSE.txt")
 }
 
-# Our licence, the GPL exception for the NVIDIA libraries, the notices, and how to start.
-Copy-Item (Join-Path $root "LICENSE"), (Join-Path $root "LICENSE-EXCEPTION.md"), (Join-Path $root "THIRD_PARTY_NOTICES.md") $stage
+# How to start the release build.
 $platform = @{ "win-x64" = "Windows x64"; "linux-x64" = "Linux x64"; "osx-x64" = "macOS Intel"; "osx-arm64" = "macOS Apple Silicon" }[$Rid]
 if ($LegacyMac) { $platform += " Legacy (.NET 10)" }
 $title = "Meitou $Version ($platform)"

@@ -55,6 +55,11 @@ public sealed class HostedServerSettings
     public bool PauseWhenEmpty { get; set; } = true;
 
     /// <summary>
+    /// Share the enabled client mods directly with joining players.
+    /// </summary>
+    public bool ShareMods { get; set; } = true;
+
+    /// <summary>
     /// Selected save folder name under <c>&lt;data&gt;/save/&lt;name&gt;</c>; empty starts a new game when none is chosen.
     /// </summary>
     public string SaveName { get; set; } = "";
@@ -73,6 +78,17 @@ public sealed class HostedServerSettings
     /// Retention size budget in GiB for <c>&lt;data&gt;/save-archives/</c> (<c>0</c> disables pruning).
     /// </summary>
     public double MaxArchiveSizeGiB { get; set; } = 2.0;
+
+    /// <summary>
+    /// The last legacy checkpoint location offered by the migration panel.
+    /// </summary>
+    public string? LegacyCheckpointPath { get; set; }
+
+    /// <summary>TCP port for legacy Coop claims, or zero to keep the claim listener disabled.</summary>
+    public int LegacyClaimPort { get; set; }
+
+    /// <summary>Optional original server data folder; otherwise located from the migration report.</summary>
+    public string? LegacyClaimDataDirectory { get; set; }
 }
 
 /// <summary>
@@ -114,7 +130,6 @@ public sealed class LauncherConfig
         set
         {
             _installFolder = string.IsNullOrWhiteSpace(value) ? null : value;
-            InstallDirectory = _installFolder ?? HomeDirectory;
             UseDataDirectory();
         }
     }
@@ -140,6 +155,7 @@ public sealed class LauncherConfig
 
     void UseDataDirectory()
     {
+        InstallDirectory = _installFolder ?? HomeDirectory;
         DataDirectory = _dataInInstallFolder ? InstallDirectory : HomeDirectory;
         DataFolder.Use(DataDirectory);
     }
@@ -336,6 +352,23 @@ public sealed class LauncherConfig
     public HostedServerSettings HostedServer { get; set; } = new();
 
     /// <summary>
+    /// Whether the transitional release has imported the old Coop launcher settings.
+    /// </summary>
+    public bool LegacyCoopSettingsImported { get; set; }
+
+    /// <summary>
+    /// Whether the legacy profile was imported by this launch.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool LegacyCoopImportedNow { get; set; }
+
+    /// <summary>
+    /// The failure to display when the launcher could not import the profile.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? LegacyCoopImportError { get; set; }
+
+    /// <summary>
     /// Records <paramref name="address"/> at the top of <see cref="RecentServers"/>.
     /// </summary>
     public void RememberServer(string address)
@@ -355,8 +388,14 @@ public sealed class LauncherConfig
     /// </summary>
     public static LauncherConfig Load()
     {
-        var config = Read() ?? new();
+        var existing = Read();
+        var config = existing ?? new();
+        // Remove this import hook and its status fields after the Coop transition release.
+        bool transition = !config.LegacyCoopSettingsImported && (existing is not null || !File.Exists(FilePath));
+        if (transition)
+            config = LegacyCoopLauncherImport.TryImport(existing, HomeDirectory, AppContext.BaseDirectory) ?? config;
         config.UseDataDirectory();
+        if (config.LegacyCoopImportedNow) config.Save();
         return config;
     }
 

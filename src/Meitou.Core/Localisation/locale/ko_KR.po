@@ -10043,3 +10043,50 @@ msgstr "기계 음량"
 
 msgid "Volume of the working machines' hum and grinding: drills, wells, generators, wind generators, batteries, processors, stills, looms, benches and lamps (the game: 100%)."
 msgstr "가동 중인 기계의 웅웅거림과 갈리는 소리의 음량: 드릴, 우물, 발전기, 풍력 발전기, 배터리, 가공기, 증류기, 베틀, 작업대, 램프 (게임: 100%)."
+
+msgid "Share server mods"
+msgstr "서버 모드 공유"
+
+
+msgid "Imported legacy Coop launcher settings."
+msgstr "이전 Coop 런처 설정을 가져왔습니다."
+
+
+msgid "Could not import legacy Coop settings: {1}"
+msgstr "이전 Coop 설정을 가져올 수 없습니다: {1}"
+
+msgid "Legacy Coop claims"
+msgstr "이전 Coop 계정 연결"
+
+msgid "TCP port for verified claims. Set 0 to disable."
+msgstr "인증된 계정 연결에 사용할 TCP 포트입니다. 0이면 사용하지 않습니다."
+
+msgid "Old server data folder (optional)"
+msgstr "이전 서버 데이터 폴더(선택 사항)"
+
+msgid "Claim legacy Coop account"
+msgstr "이전 Coop 계정 연결하기"
+
+msgid "Old Coop password (optional with a remembered login)"
+msgstr "이전 Coop 비밀번호(저장된 로그인 정보가 있으면 선택 사항)"
+
+msgid "Old server certificate fingerprint (optional)"
+msgstr "이전 서버 인증서 지문(선택 사항)"
+
+msgid "Invalid legacy Coop claim port."
+msgstr "이전 Coop 계정 연결 포트가 올바르지 않습니다."
+
+msgid "Legacy Coop faction bound to your player identity."
+msgstr "이전 Coop 세력이 플레이어 ID에 연결되었습니다."
+
+msgid "Legacy Coop claim failed: {1}"
+msgstr "이전 Coop 계정 연결 실패: {1}"
+
+msgid "The old account or password could not be verified."
+msgstr "이전 계정 또는 비밀번호를 확인할 수 없습니다."
+
+msgid "This old account or player key has already been bound."
+msgstr "이전 계정이나 플레이어 키가 이미 연결되어 있습니다."
+
+msgid "The server could not save the faction binding."
+msgstr "서버가 세력 연결을 저장하지 못했습니다."

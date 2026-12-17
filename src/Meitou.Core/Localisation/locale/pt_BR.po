@@ -10463,3 +10463,50 @@ msgstr "Volume das máquinas"
 
 msgid "Volume of the working machines' hum and grinding: drills, wells, generators, wind generators, batteries, processors, stills, looms, benches and lamps (the game: 100%)."
 msgstr "Volume do zumbido e da moagem das máquinas em funcionamento: brocas, poços, geradores, geradores eólicos, baterias, processadoras, alambiques, teares, bancadas e lâmpadas (o jogo: 100%)."
+
+msgid "Share server mods"
+msgstr "Compartilhar mods do servidor"
+
+
+msgid "Imported legacy Coop launcher settings."
+msgstr "As configurações do launcher antigo do Coop foram importadas."
+
+
+msgid "Could not import legacy Coop settings: {1}"
+msgstr "Não foi possível importar as configurações antigas do Coop: {1}"
+
+msgid "Legacy Coop claims"
+msgstr "Vínculos de contas antigas do Coop"
+
+msgid "TCP port for verified claims. Set 0 to disable."
+msgstr "Porta TCP para vínculos verificados. Use 0 para desativar."
+
+msgid "Old server data folder (optional)"
+msgstr "Pasta de dados do servidor antigo (opcional)"
+
+msgid "Claim legacy Coop account"
+msgstr "Vincular conta antiga do Coop"
+
+msgid "Old Coop password (optional with a remembered login)"
+msgstr "Senha antiga do Coop (opcional com login lembrado)"
+
+msgid "Old server certificate fingerprint (optional)"
+msgstr "Impressão digital do certificado do servidor antigo (opcional)"
+
+msgid "Invalid legacy Coop claim port."
+msgstr "Porta inválida para contas antigas do Coop."
+
+msgid "Legacy Coop faction bound to your player identity."
+msgstr "A facção antiga do Coop foi vinculada à sua identidade."
+
+msgid "Legacy Coop claim failed: {1}"
+msgstr "Não foi possível vincular a conta antiga do Coop: {1}"
+
+msgid "The old account or password could not be verified."
+msgstr "Não foi possível verificar a conta antiga ou a senha."
+
+msgid "This old account or player key has already been bound."
+msgstr "A conta antiga ou a chave do jogador já está vinculada."
+
+msgid "The server could not save the faction binding."
+msgstr "O servidor não conseguiu salvar o vínculo com a facção."

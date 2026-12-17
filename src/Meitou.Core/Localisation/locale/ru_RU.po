@@ -10051,3 +10051,50 @@ msgstr "Громкость механизмов"
 
 msgid "Volume of the working machines' hum and grinding: drills, wells, generators, wind generators, batteries, processors, stills, looms, benches and lamps (the game: 100%)."
 msgstr "Громкость гула и скрежета работающих механизмов: буров, колодцев, генераторов, ветрогенераторов, аккумуляторов, переработчиков, перегонных кубов, ткацких станков, верстаков и ламп (игра: 100%)."
+
+msgid "Share server mods"
+msgstr "Делиться модами сервера"
+
+
+msgid "Imported legacy Coop launcher settings."
+msgstr "Настройки старого лаунчера Coop импортированы."
+
+
+msgid "Could not import legacy Coop settings: {1}"
+msgstr "Не удалось импортировать старые настройки Coop: {1}"
+
+msgid "Legacy Coop claims"
+msgstr "Привязка старых аккаунтов Coop"
+
+msgid "TCP port for verified claims. Set 0 to disable."
+msgstr "Порт TCP для проверенной привязки. Значение 0 отключает её."
+
+msgid "Old server data folder (optional)"
+msgstr "Папка данных старого сервера (необязательно)"
+
+msgid "Claim legacy Coop account"
+msgstr "Привязать старый аккаунт Coop"
+
+msgid "Old Coop password (optional with a remembered login)"
+msgstr "Старый пароль Coop (необязательно при сохранённом входе)"
+
+msgid "Old server certificate fingerprint (optional)"
+msgstr "Отпечаток сертификата старого сервера (необязательно)"
+
+msgid "Invalid legacy Coop claim port."
+msgstr "Неверный порт привязки Coop."
+
+msgid "Legacy Coop faction bound to your player identity."
+msgstr "Старая фракция Coop привязана к вашей личности."
+
+msgid "Legacy Coop claim failed: {1}"
+msgstr "Не удалось привязать старый аккаунт Coop: {1}"
+
+msgid "The old account or password could not be verified."
+msgstr "Не удалось проверить старый аккаунт или пароль."
+
+msgid "This old account or player key has already been bound."
+msgstr "Старый аккаунт или ключ игрока уже привязан."
+
+msgid "The server could not save the faction binding."
+msgstr "Сервер не смог сохранить привязку фракции."

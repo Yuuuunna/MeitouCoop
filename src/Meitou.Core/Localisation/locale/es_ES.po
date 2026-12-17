@@ -10047,3 +10047,50 @@ msgstr "Volumen de las máquinas"
 
 msgid "Volume of the working machines' hum and grinding: drills, wells, generators, wind generators, batteries, processors, stills, looms, benches and lamps (the game: 100%)."
 msgstr "Volumen del zumbido y el chirrido de las máquinas en marcha: taladros, pozos, generadores, generadores eólicos, baterías, procesadoras, alambiques, telares, bancos de trabajo y lámparas (el juego: 100%)."
+
+msgid "Share server mods"
+msgstr "Compartir mods del servidor"
+
+
+msgid "Imported legacy Coop launcher settings."
+msgstr "Se han importado los ajustes del lanzador antiguo de Coop."
+
+
+msgid "Could not import legacy Coop settings: {1}"
+msgstr "No se han podido importar los ajustes antiguos de Coop: {1}"
+
+msgid "Legacy Coop claims"
+msgstr "Vinculación de cuentas antiguas de Coop"
+
+msgid "TCP port for verified claims. Set 0 to disable."
+msgstr "Puerto TCP para vinculaciones verificadas. Usa 0 para desactivarlas."
+
+msgid "Old server data folder (optional)"
+msgstr "Carpeta de datos del servidor antiguo (opcional)"
+
+msgid "Claim legacy Coop account"
+msgstr "Vincular una cuenta antigua de Coop"
+
+msgid "Old Coop password (optional with a remembered login)"
+msgstr "Contraseña antigua de Coop (opcional con un inicio de sesión guardado)"
+
+msgid "Old server certificate fingerprint (optional)"
+msgstr "Huella del certificado del servidor antiguo (opcional)"
+
+msgid "Invalid legacy Coop claim port."
+msgstr "Puerto no válido para cuentas antiguas de Coop."
+
+msgid "Legacy Coop faction bound to your player identity."
+msgstr "La facción antigua de Coop está vinculada a tu identidad."
+
+msgid "Legacy Coop claim failed: {1}"
+msgstr "No se pudo vincular la cuenta antigua de Coop: {1}"
+
+msgid "The old account or password could not be verified."
+msgstr "No se pudo verificar la cuenta antigua o la contraseña."
+
+msgid "This old account or player key has already been bound."
+msgstr "La cuenta antigua o la clave de jugador ya está vinculada."
+
+msgid "The server could not save the faction binding."
+msgstr "El servidor no pudo guardar la vinculación de la facción."

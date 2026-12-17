@@ -11427,3 +11427,50 @@ msgstr "氏族 {1}：{2} · {3} 凯特 · {4} 支小队，{5} 名角色，{6} �
 
 msgid "Account {1} (#{2}) -> {3}{4}"
 msgstr "账号 {1}（#{2}）-> {3}{4}"
+
+msgid "Share server mods"
+msgstr "共享服务器模组"
+
+
+msgid "Imported legacy Coop launcher settings."
+msgstr "已导入旧版 Coop 启动器设置。"
+
+
+msgid "Could not import legacy Coop settings: {1}"
+msgstr "无法导入旧版 Coop 设置：{1}"
+
+msgid "Legacy Coop claims"
+msgstr "旧版 Coop 账号认领"
+
+msgid "TCP port for verified claims. Set 0 to disable."
+msgstr "用于验证认领的 TCP 端口。设为 0 可关闭。"
+
+msgid "Old server data folder (optional)"
+msgstr "旧服务器数据目录（可选）"
+
+msgid "Claim legacy Coop account"
+msgstr "认领旧版 Coop 账号"
+
+msgid "Old Coop password (optional with a remembered login)"
+msgstr "旧版 Coop 密码（已有记忆登录时可留空）"
+
+msgid "Old server certificate fingerprint (optional)"
+msgstr "旧服务器证书指纹（可选）"
+
+msgid "Invalid legacy Coop claim port."
+msgstr "旧版 Coop 认领端口无效。"
+
+msgid "Legacy Coop faction bound to your player identity."
+msgstr "已将旧版 Coop 氏族绑定到你的玩家身份。"
+
+msgid "Legacy Coop claim failed: {1}"
+msgstr "旧版 Coop 认领失败：{1}"
+
+msgid "The old account or password could not be verified."
+msgstr "无法验证旧账号或密码。"
+
+msgid "This old account or player key has already been bound."
+msgstr "这个旧账号或玩家密钥已经绑定。"
+
+msgid "The server could not save the faction binding."
+msgstr "服务器无法保存氏族绑定。"

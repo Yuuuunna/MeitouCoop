@@ -122,9 +122,13 @@ public sealed partial class ServerPanel : UserControl
         MaxPlayersBox.Text = s.MaxPlayers.ToString(CultureInfo.InvariantCulture);
         NewGameStartBox.Text = s.NewGameStart;
         PauseWhenEmptyBox.IsChecked = s.PauseWhenEmpty;
+        ShareModsBox.IsChecked = s.ShareMods;
         ArchiveOnStopBox.IsChecked = s.ArchiveOnStop;
         MaxArchiveGiBBox.Text = s.MaxArchiveSizeGiB.ToString("0.##", CultureInfo.InvariantCulture);
         ServerConfigPathText.Text = HostedServerProcess.ServerConfigPath;
+        if (string.IsNullOrWhiteSpace(CheckpointPathBox.Text)) CheckpointPathBox.Text = s.LegacyCheckpointPath;
+        LegacyClaimPortBox.Text = s.LegacyClaimPort.ToString(CultureInfo.InvariantCulture);
+        LegacyClaimDataBox.Text = s.LegacyClaimDataDirectory;
         _updatingControls = false;
     }
 
@@ -161,6 +165,14 @@ public sealed partial class ServerPanel : UserControl
             return false;
         }
 
+        if (!int.TryParse(LegacyClaimPortBox.Text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int claimPort)
+            || claimPort is < 0 or > 65535 || claimPort != 0 && (claimPort == rconPort
+                || claimPort == listenPort && ServerTransportBox.SelectedItem is ComboBoxItem { Tag: "tcp" }))
+        {
+            _status?.Invoke(LauncherText.Translate("Invalid legacy Coop claim port."));
+            return false;
+        }
+
         s.SaveName = SaveNameBox.Text?.Trim() ?? "";
         s.ListenPort = listenPort;
         s.RconPort = rconPort;
@@ -169,8 +181,11 @@ public sealed partial class ServerPanel : UserControl
         s.MaxPlayers = maxPlayers;
         s.NewGameStart = string.IsNullOrWhiteSpace(NewGameStartBox.Text) ? "Wanderer" : NewGameStartBox.Text.Trim();
         s.PauseWhenEmpty = PauseWhenEmptyBox.IsChecked == true;
+        s.ShareMods = ShareModsBox.IsChecked == true;
         s.ArchiveOnStop = ArchiveOnStopBox.IsChecked == true;
         s.MaxArchiveSizeGiB = maxGiB;
+        s.LegacyClaimPort = claimPort;
+        s.LegacyClaimDataDirectory = string.IsNullOrWhiteSpace(LegacyClaimDataBox.Text) ? null : LegacyClaimDataBox.Text.Trim();
         _config.Save();
         return true;
     }
@@ -289,7 +304,7 @@ public sealed partial class ServerPanel : UserControl
 
     void ServerCombo_Changed(object? sender, SelectionChangedEventArgs e) => SaveControlsIntoSettings();
 
-    void PauseWhenEmpty_Click(object? sender, RoutedEventArgs e) => SaveControlsIntoSettings();
+    void ServerOption_Click(object? sender, RoutedEventArgs e) => SaveControlsIntoSettings();
 
     void ArchiveOnStop_Click(object? sender, RoutedEventArgs e) => SaveControlsIntoSettings();
 
@@ -342,7 +357,8 @@ public sealed partial class ServerPanel : UserControl
             _status?.Invoke(LauncherText.Translate("Dedicated server started ({1}) on port {2}.",
                 version, _config.HostedServer.ListenPort));
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception
+            or System.Net.Sockets.SocketException or System.Security.Authentication.AuthenticationException or System.Security.Cryptography.CryptographicException)
         {
             _status?.Invoke(LauncherText.Translate("Could not start dedicated server: {1}", ex.Message));
         }

@@ -51,6 +51,7 @@
 
             <Border Classes="row last">
               <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Claim legacy Coop account" Click="ClaimLegacy_Click" Margin="8,0,0,0" />
                 <Button DockPanel.Dock="Right" Classes="paper" MinWidth="210" MinHeight="40" Click="JoinServer_Click"
                         ToolTip.Tip="Start MeitouClient and connect to this server using the selected player.key identity">
                   <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">

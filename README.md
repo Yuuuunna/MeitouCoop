@@ -26,6 +26,10 @@ Multiplayer transport and coop gameplay rules use upstream's native `Replication
 
 ## CLI Tools & Dedicated Server Options
 
+Launcher 1.26.3 imports the previous Coop launcher profile once. It brings across preferences, mod presets, recent servers, the remembered display name and supported server options. Existing non-default choices take precedence. If the old server config points to a checkpoint, the Server panel fills in its location for manual migration. Players use their new public `key_` identity for the migrated faction binding.
+
+For automatic legacy account claims, select the migrated FreeClans save and enable a TCP claim port in the launcher's Server panel. The launcher uses the old server's `accounts.json` and `server.pfx`; give its old data directory if they cannot be found beside the original checkpoint. Players select **Claim legacy Coop account** on the Multiplayer page before joining. A saved login supplies the old credential and certificate fingerprint. With a password and no saved login, use the old certificate's SHA-256 fingerprint unless its certificate is publicly trusted. The claim saves the binding in the selected world. Disable the claim port after the transition.
+
 Save archiving and legacy Coop migration in `meitou-tools`:
 
 ```text
@@ -66,6 +70,9 @@ dotnet run -c Release --project launcher/Meitou.Launcher
 ```
 
 ## Releases and License
+
+On Windows, run `./export-packages.ps1` in PowerShell 7 to make local client and dedicated-server ZIPs with launch scripts and SHA-256 checksums.
+The server package runs `MeitouClient --server --no-gpu` from `start-server.cmd`.
 
 Fork releases: [Yuuuunna/MeitouCoop Releases](https://github.com/Yuuuunna/MeitouCoop/releases). Upstream project & architecture docs: [VlcekM/MeitouClient](https://github.com/VlcekM/MeitouClient) and [docs index](docs/README.md).
 

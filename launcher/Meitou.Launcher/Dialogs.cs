@@ -28,6 +28,23 @@ public sealed partial class MainWindow
     Task<bool> AskAsync(string title, string text, string yes, string no) =>
         ChooseAsync(title, [Wrapped(text)], [(no, false), (yes, true)], cancel: false);
 
+    async Task<CoopClaimInput?> AskLegacyCoopClaimAsync(string address)
+    {
+        var remembered = LegacyCoopClaimClient.Find(address);
+        var name = new TextBox { PlaceholderText = Tr("Name"), Text = remembered?.Name ?? _config.JoinPlayerName };
+        var password = new TextBox { PlaceholderText = Tr("Old Coop password (optional with a remembered login)"), PasswordChar = '●' };
+        var port = new TextBox { PlaceholderText = Tr("Port"), Text = LegacyCoopClaimClient.Endpoint(address).Port.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+        var certificate = new TextBox { PlaceholderText = Tr("Old server certificate fingerprint (optional)"), Text = remembered?.Certificate };
+        if (!await ChooseAsync(Tr("Claim legacy Coop account"), [name, password, port, certificate],
+            [(Tr("Cancel"), false), (Tr("Claim"), true)], cancel: false)) return null;
+        if (!int.TryParse(port.Text, out int number) || number is < 1 or > 65535)
+        {
+            Status(Tr("Invalid legacy Coop claim port."));
+            return null;
+        }
+        return new(name.Text?.Trim() ?? "", password.Text ?? "", number, certificate.Text?.Trim() ?? "");
+    }
+
     /// <summary>
     /// A question's text: wrapped, medium weight.
     /// </summary>

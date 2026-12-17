@@ -722,7 +722,7 @@ sealed class WorldMap(PlayerInterface player)
                     var town = towns[i].Town;
                     var twin = TwinOutpost(snapshot, i);
                     AddPlace(ref frame, snapshot, "map-town-" + i, town.Type, town.ShownName(), town.ShownName(unexplored: true), town.Faction,
-                        towns[i].Position, snapshot.Towns[i], twin?.Level ?? 0, townIndex: i, instanceId: towns[i].InstanceId, record: town.Id,
+                        towns[i].Position, snapshot.Towns[i], twin?.Level, townIndex: i, instanceId: towns[i].InstanceId, record: town.Id,
                         outpostNumber: twin?.Number ?? 0);
                 }
             }

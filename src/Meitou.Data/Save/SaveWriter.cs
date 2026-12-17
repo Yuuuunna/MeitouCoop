@@ -28,6 +28,8 @@ public sealed class SaveWriter(SaveGame game)
 
             if (Directory.Exists(folder))
             {
+                string report = Path.Combine(folder, CoopCheckpointMigrator.MigrationReportFileName);
+                if (File.Exists(report)) File.Copy(report, Path.Combine(work, CoopCheckpointMigrator.MigrationReportFileName));
                 old = folder + ".old";
                 if (Directory.Exists(old)) Directory.Delete(old, recursive: true);
                 Directory.Move(folder, old);
