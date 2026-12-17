@@ -110,7 +110,7 @@ sealed class HeadlessGameLoop(GameHost host)
         ConnectPlayBench();
         var commands = host.Modding.WorldExtensions?.Commands;
         var hostActions = new Multiplayer.ServerHostActions(host);
-        _hub = ServerHubHost.Start(host.GameOptions, () => host.Modding.Mods?.Mods ?? [], commands, ServerParity, hostActions);
+        _hub = ServerHubHost.Start(host.GameOptions, host.Install, () => host.Modding.Mods?.Mods ?? [], host.Modding.EnabledModFolders, commands, ServerParity, hostActions);
         host.ServerHub = _hub;
         if (_hub is not null)
         {
@@ -134,7 +134,7 @@ sealed class HeadlessGameLoop(GameHost host)
     /// <summary>
     /// The server's mod manifest (docs/replication.md "Mod parity"), made from the game data the world was read with.
     /// </summary>
-    Data.Parity.ModParityManifest ServerParity() => Replica.ModParityLocal.Of(host.Install, host.PopData?.Db ?? host.Scene.Database!);
+    Data.Parity.ModParityManifest ServerParity() => Replica.ModParityLocal.Of(host.Install, host.PopData?.Db ?? host.Scene.Database!, host.GameOptions.ServerOnlyMods);
 
     /// <summary>
     /// The scene, the weather, the ground and the boot; the exit code when the run ends here (the scene could not be read), else null.

@@ -286,6 +286,7 @@ public sealed partial class World
     WorldSnapshot MotionOf(List<CharacterSnapshot> list)
     {
         var extras = PublishExtras();
+        var modVisuals = ModVisuals.Capture(this);
 
         return Snapshot with
         {
@@ -295,6 +296,10 @@ public sealed partial class World
             Extras = extras,
             ModExtras = ModExtrasOf(extras),
             Clock = RuleViews.Clock(),
+            ModEffects = modVisuals.Effects,
+            ModGlows = modVisuals.Glows,
+            ModTrails = modVisuals.Trails,
+            ModAudio = modVisuals.Audio,
         };
     }
 
@@ -439,10 +444,15 @@ public sealed partial class World
     WorldSnapshot WorldViewsOf(List<CharacterSnapshot> list, PopulationData? population)
     {
         var extras = PublishExtras();
+        var modVisuals = ModVisuals.Capture(this);
 
         return new WorldSnapshot(Tick, list)
         {
             Projectiles = _projectiles?.PublishProjectiles() ?? [],
+            ModEffects = modVisuals.Effects,
+            ModGlows = modVisuals.Glows,
+            ModTrails = modVisuals.Trails,
+            ModAudio = modVisuals.Audio,
             Extras = extras,
             ModExtras = ModExtrasOf(extras),
             CameraCut = _dialogues?.PublishCut(),
@@ -591,6 +601,8 @@ public sealed partial class World
             ArrivalResult = ArrivalResultOf(),
             PointedVerbs = vf.Talk.Verbs,
             MapPins = Players.Pins.VisibleTo(seat, SystemOf<PopulationSystem>()?.Data.Relations),
+            ModViews = ModViews.Capture(seat),
+            SpeechPreviews = SeatSpeechPreviewsOf(seat),
         };
     }
 
@@ -985,6 +997,11 @@ public sealed partial class World
         s.CanOpenInventory = cold is not null && Carrying.CarrySystem.Openable(this, i, CharacterId.None);
         s.ModOpensInventory = s.CanOpenInventory && InventoryAccessFilters.Active && !Carrying.CarrySystem.Openable(table, i);
         s.LockpickSkill = cold is { IsPlayer: true } ? Locks.Lockpicking.Skill(cold) : 0;
+        s.UpperBodyTechniques = cold?.DirectMotion is { Active: true, UpperBodyTechniques: true };
+        var windup = combat?.ActiveSwingWindupOf(id, Tick);
+        s.StretchedWindupTicks = windup?.ExtraTicks ?? 0;
+        s.SwingWindupFactor = windup?.Rate ?? 1f;
+        s.TransientSpeechPreview = PublicSpeechPreviewOf(id);
     }
 
     #endregion

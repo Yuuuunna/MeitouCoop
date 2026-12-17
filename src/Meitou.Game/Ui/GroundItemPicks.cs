@@ -178,7 +178,7 @@ sealed class GroundItemPicks(PlayerInterface player)
     /// Loot (an item's 26 is never Inventory or Trade), which opens its contents as a container's (<see cref="Simulation.Items.GroundBags"/>); the
     /// menu's orders skip the quick click's Alt test (<c>FUN_1407fa650</c>), as a container's. A plain item's rows are Pick Up and the mods'.
     /// </summary>
-    List<(string Caption, Action Give)> MenuRows(Simulation.Items.GroundItemSnapshot g, UiMenuTarget target, Action pickUp)
+    internal List<(string Caption, Action Give)> MenuRows(Simulation.Items.GroundItemSnapshot g, UiMenuTarget target, Action pickUp)
     {
         if (!g.HasInventory) return [("Pick Up", pickUp), .. player.ModTargetVerbs(target)];
 
@@ -200,7 +200,7 @@ sealed class GroundItemPicks(PlayerInterface player)
     /// <summary>
     /// Picking the item up would be stealing it: its owner's faction (<see cref="Meitou.Simulation.Items.GroundItem.OwnedBy"/>) is not the player's.
     /// </summary>
-    bool Stealing(Simulation.Items.GroundItemSnapshot g) => g.OwnedBy >= 0 && g.OwnedBy != player.Viewer.Faction;
+    internal bool Stealing(Simulation.Items.GroundItemSnapshot g) => g.OwnedBy >= 0 && g.OwnedBy != player.Viewer.Faction;
 
     #endregion
 
@@ -325,7 +325,7 @@ sealed class GroundItemPicks(PlayerInterface player)
     /// <summary>
     /// The name a ground item's label shows: the mods' item names (<see cref="PlayerInterface.ShownItemName"/>), else the item's.
     /// </summary>
-    string LabelName(Simulation.Items.GroundItemSnapshot g) => player.ShownItemName(g.Record, g.Name, g.Tags ?? "");
+    internal string LabelName(Simulation.Items.GroundItemSnapshot g) => player.ShownItemName(g.Record, g.Name, g.Tags ?? "");
 
     /// <summary>
     /// <paramref name="name"/>'s width as its label draws it: <see cref="ItemLabelFont"/> at <see cref="ItemLabelTextScale"/>, which a locale can map

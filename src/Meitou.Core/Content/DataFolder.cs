@@ -14,9 +14,26 @@ public static class DataFolder
     public const string EnvironmentVariable = "MEITOU_DATA_DIR";
 
     /// <summary>
+    /// The variable naming an isolated session mod directory materialized from direct server-to-client mod sync, keeping the player's local
+    /// <c>mods/</c> folder untouched.
+    /// </summary>
+    public const string ModsDirectoryVariable = "MEITOU_MODS_DIRECTORY";
+
+    /// <summary>
     /// The folder <see cref="Use"/> chose or the variable named, once read; null before.
     /// </summary>
     static string? s_root;
+
+    /// <summary>
+    /// Optional explicit session mod root set in-process (<see cref="UseSessionModsDirectory"/>); null falls back to
+    /// <see cref="ModsDirectoryVariable"/>.
+    /// </summary>
+    static string? s_sessionModsRoot;
+
+    /// <summary>
+    /// Whether <see cref="s_sessionModsRoot"/> was explicitly set in-process rather than left to the environment variable.
+    /// </summary>
+    static bool s_sessionModsSet;
 
     /// <summary>
     /// The data folder when nothing moves it (the per-user folder made when missing: a fresh Linux account may have no <c>~/.local/share</c>, and
@@ -28,7 +45,28 @@ public static class DataFolder
     /// <summary>
     /// The data folder: the one <see cref="Use"/> chose, else <see cref="EnvironmentVariable"/>'s, else <see cref="Default"/>.
     /// </summary>
-    public static string Root => s_root ??= FromEnvironment() ?? Default;
+    public static string Root => s_root ??= FromEnvironment(EnvironmentVariable) ?? Default;
+
+    /// <summary>
+    /// The active isolated session mod directory (<c>&lt;data&gt;/server-mods/sessions/&lt;sessionId&gt;</c>), if any, searched with highest
+    /// precedence by <see cref="ModList.Discover(GameInstall, IReadOnlySet{ulong}?)"/> so local <c>mods/</c> is never overwritten.
+    /// </summary>
+    public static string? SessionModsRoot => s_sessionModsSet ? s_sessionModsRoot : FromEnvironment(ModsDirectoryVariable);
+
+    /// <summary>
+    /// The content-addressed library root for mods downloaded directly from multiplayer servers (<c>&lt;data&gt;/server-mods/library</c>).
+    /// </summary>
+    public static string ServerModsLibrary => Folder("server-mods", "library");
+
+    /// <summary>
+    /// The materialized per-session mod folders root (<c>&lt;data&gt;/server-mods/sessions</c>).
+    /// </summary>
+    public static string ServerModsSessions => Folder("server-mods", "sessions");
+
+    /// <summary>
+    /// The multiplayer session load-order folder (<c>&lt;data&gt;/mp-session</c>) holding <c>mods.cfg</c>.
+    /// </summary>
+    public static string MpSessionDirectory => Folder("mp-session");
 
     /// <summary>
     /// <paramref name="parts"/> under <see cref="Root"/>.
@@ -45,11 +83,25 @@ public static class DataFolder
     }
 
     /// <summary>
-    /// <see cref="EnvironmentVariable"/>'s folder, or null when it is unset or not a fully qualified path.
+    /// Sets or clears the isolated session mod directory for this process without altering <c>MEITOU_DATA_DIR</c> or the Kenshi install.
     /// </summary>
-    static string? FromEnvironment()
+    public static void UseSessionModsDirectory(string? folder)
     {
-        var value = Environment.GetEnvironmentVariable(EnvironmentVariable)?.Trim();
+        s_sessionModsRoot = string.IsNullOrWhiteSpace(folder) ? null : Path.GetFullPath(folder);
+        s_sessionModsSet = true;
+    }
+
+    /// <summary>
+    /// Resets any in-process override of <see cref="SessionModsRoot"/> back to reading <see cref="ModsDirectoryVariable"/>.
+    /// </summary>
+    public static void ClearSessionModsDirectory() => (s_sessionModsRoot, s_sessionModsSet) = (null, false);
+
+    /// <summary>
+    /// <paramref name="variable"/>'s folder, or null when it is unset or not a fully qualified path.
+    /// </summary>
+    static string? FromEnvironment(string variable)
+    {
+        var value = Environment.GetEnvironmentVariable(variable)?.Trim();
         return string.IsNullOrEmpty(value) || !Path.IsPathFullyQualified(value) ? null : Path.GetFullPath(value);
     }
 }

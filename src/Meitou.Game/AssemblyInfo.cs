@@ -6,6 +6,12 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("meitou-tools")]
 // The UI-free part of the mod contract lives in Meitou.Simulation (docs/modding.md "Assemblies"); mods built when it was in this assembly bind
 // through these forwards.
+[assembly: TypeForwardedTo(typeof(Meitou.Modding.AudioModulation))]
+[assembly: TypeForwardedTo(typeof(Meitou.Modding.EffectAnchor))]
+[assembly: TypeForwardedTo(typeof(Meitou.Modding.EffectAnchorKind))]
+[assembly: TypeForwardedTo(typeof(Meitou.Modding.GlowMode))]
+[assembly: TypeForwardedTo(typeof(Meitou.Modding.GlowTarget))]
+[assembly: TypeForwardedTo(typeof(Meitou.Modding.GlowTargetKind))]
 [assembly: TypeForwardedTo(typeof(Meitou.Modding.GraphicsTab))]
 [assembly: TypeForwardedTo(typeof(Meitou.Modding.IModDataPhase))]
 [assembly: TypeForwardedTo(typeof(Meitou.Modding.IModDependents))]
@@ -22,3 +28,4 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo(typeof(Meitou.Modding.PlacementRule))]
 [assembly: TypeForwardedTo(typeof(Meitou.Modding.SettingAttribute))]
 [assembly: TypeForwardedTo(typeof(Meitou.Modding.SettingsTabAttribute))]
+[assembly: TypeForwardedTo(typeof(Meitou.Modding.TrailStyle))]

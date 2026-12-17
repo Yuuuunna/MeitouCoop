@@ -95,6 +95,7 @@ sealed class WorldFrameRunner(GameHost host)
         PrepareWorldFrame(width / (float)Math.Max(height, 1));
         host.Interiors.UpdateInteriorView();
         DrawFrame(width, height);
+        host.Player?.ModWindows.Preview.Draw(host.ActiveCharacters);
     }
 
     /// <summary>
@@ -161,7 +162,7 @@ sealed class WorldFrameRunner(GameHost host)
         host.Trails.UpdateTrails();
         host.Wakes.UpdateWakes();
         host.Splashes.UpdateSplashes(aspect);
-        host.Modding.UpdateModsFrame();
+        host.Modding.UpdateModVisuals();
         StageClock.Lap(StageClock.Blood, "blood marks");
 
         host.Birds.UpdateBirds(aspect);

@@ -104,13 +104,13 @@ sealed class HeldItems(PopulationData? data)
     /// </summary>
     internal static bool Matches(ItemInstance? item, InventoryItemToken t, bool section = true) => item is not null && item.Record == t.Record
         && (!section || item.Section == t.Section)
-        && item.X == t.X && item.Y == t.Y && item.Quantity == t.Quantity && item.Quality == t.Quality;
+        && item.X == t.X && item.Y == t.Y && item.Quantity == t.Quantity && item.Quality == t.Quality && t.MarksOf(item);
 
     /// <summary>
     /// <paramref name="units"/> of <paramref name="item"/>: the item itself when that is all of it, else a split-off copy of full units (the stack
     /// keeps its partly used one).
     /// </summary>
-    static ItemInstance Part(ItemInstance item, int units)
+    internal static ItemInstance Part(ItemInstance item, int units)
     {
         if (units >= item.Quantity) return item;
         var part = item.WithQuantity(units);   // the first units, with their receipt's first coins

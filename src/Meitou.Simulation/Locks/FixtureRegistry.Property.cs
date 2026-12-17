@@ -66,7 +66,6 @@ public sealed partial class FixtureRegistry
     /// <summary>
     /// The save's key of a building state's owner faction (a FACTION string id).
     /// </summary>
-    const string OwnerKey = "owner faction ID";
     /// <summary>
     /// The Meitou key of a building state a code mod gave the player with its contents (<see cref="TakeOverBuilding"/>): the loader registers it as
     /// the player's property and keeps its interior, where a player owner alone would count as a bought, emptied house.
@@ -80,6 +79,7 @@ public sealed partial class FixtureRegistry
     /// <summary>
     /// The town properties by building key.
     /// </summary>
+    const string OwnerKey = "owner faction ID";
     readonly Dictionary<string, Property> _properties = new(StringComparer.Ordinal);
     /// <summary>
     /// The custom names owners gave to level town buildings, by building key (<see cref="RenameOwned"/>).
@@ -1198,4 +1198,41 @@ public sealed partial class FixtureRegistry
             h.Add(Rng.StableHash(name));
         }
     }
+
+    readonly Dictionary<string, int> _titles = new(StringComparer.Ordinal);
+    const string TitleKey = "meitou transferred title";
+
+    internal bool HasTransferredTitle(string key) => _titles.ContainsKey(key);
+
+    internal int TransferredOwner(string key) =>
+        PropertyOwner(key) ?? OfBuilding(key).FirstOrDefault()?.Owner ?? (_titles.TryGetValue(key, out int f) ? f : -1);
+
+    internal bool TransferTitle(World world, string key, int owner)
+    {
+        if (string.IsNullOrEmpty(key) || owner < 0) return false;
+        var site = world.Buildings.Find(key);
+        bool hasProp = _properties.TryGetValue(key, out var property);
+        var fixtures = OfBuilding(key).ToArray();
+        if (site is null && !hasProp && fixtures.Length == 0) return false;
+
+        if (site is not null)
+        {
+            site.Owner = owner;
+            world.Buildings.Touch();
+        }
+        if (hasProp && property is not null)
+        {
+            property.Owner = owner;
+            _titles[key] = owner;
+        }
+        foreach (var f in fixtures)
+        {
+            f.Owner = owner;
+            Touch(f);
+        }
+        world.Machines.Touch();
+        return true;
+    }
+
+
 }

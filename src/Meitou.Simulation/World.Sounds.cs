@@ -1,4 +1,6 @@
 using System.Numerics;
+using Meitou.Modding;
+using Meitou.ModSync;
 
 namespace Meitou.Simulation;
 
@@ -97,12 +99,13 @@ public enum SoundKind : byte
     FedToMachine,
     /// <summary>
     /// A code mod's named event (<see cref="World.PostSound(string, CharacterId, string?, string?)"/>, <see cref="SoundEvent.Posted"/>): on the
-    /// subject when there is one (the host keeps a switch off the subject's own object), else at <see cref="SoundEvent.Position"/>.
+    /// subject when there is one (the host keeps a switch off the subject's own object), else at <see cref="SoundEvent.Position"/> or
+    /// <see cref="PostedSound.Anchor"/>.
     /// </summary>
     Posted,
     /// <summary>
-    /// A code mod's named event on the interface's object (<see cref="World.PostInterfaceSound"/>, <see cref="SoundEvent.Posted"/>), heard the
-    /// same wherever the camera is.
+    /// A code mod's named event on the interface's object (<see cref="World.PostInterfaceSound(string, string?, string?)"/>,
+    /// <see cref="SoundEvent.Posted"/>), heard the same wherever the camera is.
     /// </summary>
     PostedInterface,
     /// <summary>
@@ -118,8 +121,9 @@ public enum SoundKind : byte
 }
 
 /// <summary>
-/// A named sound event a code mod posts (<see cref="World.PostSound(string, CharacterId, string?, string?)"/>): the event's name in the loaded
-/// banks (the game's, or a bank a mod's <c>RE_Kenshi.json</c> <c>SoundBanks</c> loads), and a switch set on the object first (both null: none).
+/// A named sound event or loose mod <c>.wav</c> file a code mod posts (<see cref="World.PostSound(string, CharacterId, string?, string?)"/>): the
+/// event's name in the loaded banks (or a rooted/mod-relative <c>.wav</c> path), an optional switch set on the object first, and an optional
+/// <see cref="EffectAnchor"/> when attached to a bone, weapon, building, projectile, or tracked point.
 /// </summary>
 public sealed record PostedSound(string Event, string? SwitchGroup = null, string? SwitchValue = null)
 {
@@ -129,9 +133,43 @@ public sealed record PostedSound(string Event, string? SwitchGroup = null, strin
     public float Volume { get; init; } = 1;
 
     /// <summary>
-    /// Whether <see cref="Event"/> is a loose sound file (a full path to a <c>.wav</c>, ModContext's) rather than an event of the banks.
+    /// Optional owning mod id or mod folder name when <see cref="Event"/> is a portable mod-relative <c>.wav</c> path (for example
+    /// <c>audio/chant.wav</c>), allowing server-only C# mods to replicate loose <c>.wav</c> playback to clients without exposing server filesystem
+    /// paths.
     /// </summary>
-    public bool Loose => Event.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) && Path.IsPathRooted(Event);
+    public string? ModId { get; init; }
+
+    /// <summary>
+    /// Optional 3D anchor (bone, weapon, building, projectile, or tracked point) this posted sound follows on the client renderer/audio engine.
+    /// </summary>
+    public EffectAnchor? Anchor { get; init; }
+
+    /// <summary>
+    /// Whether <see cref="Event"/> names a loose <c>.wav</c> file (either a local rooted path or a validated mod-relative path paired with
+    /// <see cref="ModId"/>) rather than a Wwise bank event.
+    /// </summary>
+    [Replication.WireIgnore]
+    public bool Loose => Event.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)
+        && (Path.IsPathRooted(Event) || (!string.IsNullOrWhiteSpace(ModId) && ValidRelativeFile(Event)));
+
+    /// <summary>
+    /// Creates a portable loose <c>.wav</c> <see cref="PostedSound"/> addressed by <paramref name="modId"/> and <paramref name="relativeWavPath"/>.
+    /// </summary>
+    public static PostedSound RelativeFile(string modId, string relativeWavPath, float volume = 1f)
+    {
+        if (string.IsNullOrWhiteSpace(modId) || modId.Length > 256 || !ValidRelativeFile(relativeWavPath))
+            throw new ArgumentException("Loose mod sound requires a valid mod id and portable relative .wav path.", nameof(relativeWavPath));
+
+        return new PostedSound(relativeWavPath.Replace('\\', '/')) { ModId = modId.Trim(), Volume = Math.Clamp(volume, 0f, 4f) };
+    }
+
+    /// <summary>
+    /// Checks that <paramref name="relativePath"/> is a safe forward-slash relative <c>.wav</c> path inside a mod folder.
+    /// </summary>
+    public static bool ValidRelativeFile(string? relativePath) =>
+        !string.IsNullOrEmpty(relativePath)
+        && relativePath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)
+        && DirectModWire.IsSafeRelativePath(relativePath);
 }
 
 /// <summary>
@@ -387,12 +425,40 @@ public sealed partial class World
         ArgumentNullException.ThrowIfNull(sound);
         ArgumentException.ThrowIfNullOrEmpty(sound.Event);
         if (!float.IsFinite(at.X + at.Y + at.Z)) throw new ArgumentOutOfRangeException(nameof(at), at, "A sound's point must be finite.");
+        if (sound.Volume is not (>= 0f and <= 4f)) throw new ArgumentOutOfRangeException(nameof(sound), "Sound volume must lie in [0, 4].");
+        if (sound.ModId is { } modId && (string.IsNullOrWhiteSpace(modId) || modId.Length > 256 || !PostedSound.ValidRelativeFile(sound.Event)))
+            throw new ArgumentException("Invalid mod-relative sound path.", nameof(sound));
+
         handle = SoundHandle.None;
         if (_sounds is not { } queue) return;
 
         var kind = onInterface ? SoundKind.PostedInterface : SoundKind.Posted;
         handle = new SoundHandle(true);
         queue.Enqueue(new SoundEvent(kind, onInterface ? CharacterId.None : on, CharacterId.None, at) { Posted = sound, Handle = handle });
+    }
+
+    /// <summary>
+    /// A code mod plays <paramref name="sound"/> attached to <paramref name="anchor"/> (bone, weapon, building, projectile, or tracked point),
+    /// replicating to interested <c>ReplicaSession</c> clients even when the mod runs server-only.
+    /// </summary>
+    public void PostSound(PostedSound sound, EffectAnchor anchor) => PostSound(sound, anchor, out _);
+
+    /// <summary>
+    /// <see cref="PostSound(PostedSound, EffectAnchor)"/>, giving the <paramref name="handle"/> that stops it.
+    /// </summary>
+    public void PostSound(PostedSound sound, EffectAnchor anchor, out SoundHandle handle)
+    {
+        ArgumentNullException.ThrowIfNull(sound);
+        ArgumentException.ThrowIfNullOrEmpty(sound.Event);
+        if (!ModVisuals.ValidAnchor(anchor))
+        {
+            handle = SoundHandle.None;
+            return;
+        }
+
+        Vector3 fallbackAt = anchor.Kind is EffectAnchorKind.Point or EffectAnchorKind.Tracked ? anchor.Offset : Vector3.Zero;
+        CharacterId subject = anchor.Kind is EffectAnchorKind.Bone or EffectAnchorKind.Weapon ? anchor.Character : CharacterId.None;
+        PostSound(sound with { Anchor = anchor }, subject, fallbackAt, out handle, onInterface: false);
     }
 
     /// <summary>

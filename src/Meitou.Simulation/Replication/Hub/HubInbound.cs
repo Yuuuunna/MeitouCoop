@@ -164,10 +164,22 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
             return;
         }
 
+        var kind = (ClientMessage)message.Span[0];
+        if (kind == ClientMessage.ModShareQuery)
+        {
+            ModShareQuery(client);
+            return;
+        }
+        if (kind == ClientMessage.ModFileRequest)
+        {
+            ModFileRequest(client, message.Span);
+            return;
+        }
+
         _reader.Reset(message.Memory[1..]);
         try
         {
-            Dispatch(world, client, (ClientMessage)message.Span[0]);
+            Dispatch(world, client, kind);
         }
         catch (WireException)
         {
@@ -263,7 +275,7 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
         byte[] key = HubProtocol.ReadHelloKey(_reader);
         if (settings.ModParity is { } parity && modsHash != parity.Hash)
         {
-            replies.RejectMods(client, parity);
+            replies.RejectMods(client, parity, settings.ShareMods ? settings.ModShare : null);
             return;
         }
 
@@ -437,6 +449,43 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
     /// <summary>
     /// Whether <paramref name="view"/> is finite and within the world's bounds (with the margin the cameras overshoot by).
     /// </summary>
+    /// <summary>
+    /// Answers a pre-connect or in-session <see cref="ClientMessage.ModShareQuery"/> with the server's <see cref="ModSync.DirectModCatalog"/>.
+    /// </summary>
+    void ModShareQuery(HubClient client)
+    {
+        if (settings.ShareMods && settings.ModShare is { } pkg)
+        {
+            replies.Send(client, pkg.EncodedCatalog);
+            return;
+        }
+
+        string hash = settings.ModParity?.Hash ?? "";
+        var disabled = ModSync.DirectModWire.WriteCatalog(new ModSync.DirectModCatalog(false, hash, [], []));
+        replies.Send(client, disabled);
+    }
+
+    /// <summary>
+    /// Answers a <see cref="ClientMessage.ModFileRequest"/> with one deflate-compressed or raw <see cref="ModSync.DirectModChunk"/>.
+    /// </summary>
+    void ModFileRequest(HubClient client, ReadOnlySpan<byte> rawMessage)
+    {
+        if (!ModSync.DirectModWire.TryReadFileRequest(rawMessage, out var request))
+        {
+            client.BadMessages++;
+            return;
+        }
+
+        if (!settings.ShareMods || settings.ModShare is not { } pkg)
+        {
+            var refused = new ModSync.DirectModChunk(request.ModName, request.RelativePath, request.Offset, 0, 0, false, [], "share_mods_disabled");
+            replies.Send(client, ModSync.DirectModWire.WriteFileChunk(refused));
+            return;
+        }
+
+        replies.Send(client, pkg.ReadChunkMessage(request));
+    }
+
     static bool IsInWorld(Vector3 view)
     {
         const float limit = WorldLayout.WorldSize;

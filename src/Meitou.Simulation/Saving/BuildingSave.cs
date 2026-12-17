@@ -629,7 +629,17 @@ public static class BuildingSave
     /// handle each player town (by number) was written with. The game database resolves template ownership when pruning obsolete outposts;
     /// production callers supply it, with the population system as a fallback.
     /// </summary>
-    public static IReadOnlyDictionary<int, Hand> Write(SaveGame game, World world, string playerFactionId, ulong seed = 0, GameDatabase? db = null)
+    /// <summary>
+    /// Writes the registry into the save (0.32.0 compatibility overload).
+    /// </summary>
+    public static IReadOnlyDictionary<int, Hand> Write(SaveGame game, World world, string playerFactionId, ulong seed = 0, GameDatabase? db = null) =>
+        Write(game, world, playerFactionId, seed, db, population: null);
+
+    /// <summary>
+    /// Writes the registry into the save with optional explicit <paramref name="population"/> context.
+    /// </summary>
+    public static IReadOnlyDictionary<int, Hand> Write(SaveGame game, World world, string playerFactionId, ulong seed, GameDatabase? db,
+        PopulationData? population)
     {
         var reg = world.Buildings;
 
@@ -801,6 +811,8 @@ public static class BuildingSave
     {
         if (!site.TownBuilt || site.TownSiteIndex < 0) return;
         if (world.SystemOf<PopulationSystem>()?.Data is not { } data || (uint)site.TownSiteIndex >= (uint)data.Sites.Count) return;
+        if (world.Fixtures.HasTransferredTitle(site.Id)) state.Bools[TransferredSiteKey] = true;
+        else state.Bools.Remove(TransferredSiteKey);
 
         var townSite = data.Sites[site.TownSiteIndex];
         state.Strings[TownSiteKey] = townSite.InstanceId is { Length: > 0 } inst ? inst : townSite.Record.Id;
@@ -1159,4 +1171,6 @@ public static class BuildingSave
         file.Records.Count == 0 ? Math.Max(file.Data.NextId, 0) + 1 : Math.Max(file.Data.NextId, file.Records.Max(r => r.Id)) + 1;
 
     #endregion
+    const string TransferredSiteKey = "meitou transferred construction";
+
 }

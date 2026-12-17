@@ -4,6 +4,78 @@ using Meitou.Content;
 namespace Meitou.Launcher;
 
 /// <summary>
+/// Selects whether the launcher starts an installed GitHub release or a local client binary/checkout build.
+/// </summary>
+public enum ClientSourceMode
+{
+    /// <summary>
+    /// Launch from <c>versions/&lt;version&gt;</c> installed from <c>Yuuuunna/MeitouCoop</c>.
+    /// </summary>
+    InstalledRelease = 0,
+
+    /// <summary>
+    /// Launch a local checkout or custom client executable directly without overwriting it with GitHub releases.
+    /// </summary>
+    LocalClient = 1,
+}
+
+/// <summary>
+/// Persistent dedicated server hosting settings stored inside <c>launcher.json</c>.
+/// </summary>
+public sealed class HostedServerSettings
+{
+    /// <summary>
+    /// Replication UDP/TCP listen port (<c>--listen</c>).
+    /// </summary>
+    public int ListenPort { get; set; } = 27880;
+
+    /// <summary>
+    /// Loopback Source RCON TCP port (<c>--rcon-port</c>).
+    /// </summary>
+    public int RconPort { get; set; } = 27881;
+
+    /// <summary>
+    /// Socket transport (<c>udp</c> or <c>tcp</c>).
+    /// </summary>
+    public string Transport { get; set; } = "udp";
+
+    /// <summary>
+    /// Roster player mode (<c>clans</c> for FreeClans or <c>coop</c> for SharedCoop).
+    /// </summary>
+    public string PlayerMode { get; set; } = "clans";
+
+    /// <summary>
+    /// Maximum concurrent players (<c>0</c> = unlimited).
+    /// </summary>
+    public int MaxPlayers { get; set; } = 16;
+
+    /// <summary>
+    /// Pause the simulation clock when no player is connected (<c>--pause-when-empty</c>).
+    /// </summary>
+    public bool PauseWhenEmpty { get; set; } = true;
+
+    /// <summary>
+    /// Selected save folder name under <c>&lt;data&gt;/save/&lt;name&gt;</c>; empty starts a new game when none is chosen.
+    /// </summary>
+    public string SaveName { get; set; } = "";
+
+    /// <summary>
+    /// New-game start record name when hosting a fresh world without a save.
+    /// </summary>
+    public string NewGameStart { get; set; } = "Wanderer";
+
+    /// <summary>
+    /// Automatically create a Brotli save archive snapshot when the hosted server stops.
+    /// </summary>
+    public bool ArchiveOnStop { get; set; } = true;
+
+    /// <summary>
+    /// Retention size budget in GiB for <c>&lt;data&gt;/save-archives/</c> (<c>0</c> disables pruning).
+    /// </summary>
+    public double MaxArchiveSizeGiB { get; set; } = 2.0;
+}
+
+/// <summary>
 /// The launcher's settings and mod presets, in <c>launcher.json</c> in <see cref="HomeDirectory"/>.
 /// </summary>
 public sealed class LauncherConfig
@@ -11,9 +83,7 @@ public sealed class LauncherConfig
     #region Folders
 
     /// <summary>
-    /// The launcher's own folder and the default data and install folder (<see cref="DataFolder.Default"/>): <c>%LocalAppData%/Meitou</c> on
-    /// Windows, <c>~/.local/share/Meitou</c> on Linux, <c>~/Library/Application Support/Meitou</c> on macOS. Always holds <c>launcher.json</c> (which
-    /// names the install folder) and the launcher's <c>native/</c> and <c>vulkan/</c> libraries.
+    /// The launcher's own folder and the default data and install folder (<see cref="DataFolder.Default"/>).
     /// </summary>
     public static string HomeDirectory { get; } = DataFolder.Default;
 
@@ -28,25 +98,15 @@ public sealed class LauncherConfig
     public static string InstallDirectory { get; private set; } = HomeDirectory;
 
     /// <summary>
-    /// Meitou's data folder (docs/launcher.md "Data folder"): the game's working directory, so its <c>meitou.user.json</c> is shared by every
-    /// version, and <see cref="DataFolder"/> for the game (its saves and caches) and the launcher's own news, release and benchmark files. The
-    /// install folder once <see cref="DataInInstallFolder"/>, else <see cref="HomeDirectory"/>.
+    /// Meitou's data folder: the game's working directory and <see cref="DataFolder"/> for saves, accounts, archives, and caches.
     /// </summary>
     public static string DataDirectory { get; private set; } = HomeDirectory;
 
-    /// <summary>
-    /// The install folder the user chose; null for the home folder.
-    /// </summary>
     string? _installFolder;
-
-    /// <summary>
-    /// The stored <see cref="DataInInstallFolder"/>.
-    /// </summary>
     bool _dataInInstallFolder;
 
     /// <summary>
-    /// The folder the user chose for the installed versions and Meitou's data; null (or blank) for the home folder. Setting it moves
-    /// <see cref="InstallDirectory"/>.
+    /// The folder the user chose for the installed versions and Meitou's data; null (or blank) for the home folder.
     /// </summary>
     public string? InstallFolder
     {
@@ -60,8 +120,7 @@ public sealed class LauncherConfig
     }
 
     /// <summary>
-    /// Meitou's data lives in the install folder: set once it was moved there. A launcher.json from before keeps it in the home folder until the
-    /// player answers the question at start (<see cref="DataMove"/>).
+    /// Meitou's data lives in the install folder: set once it was moved there.
     /// </summary>
     public bool DataInInstallFolder
     {
@@ -74,14 +133,11 @@ public sealed class LauncherConfig
     }
 
     /// <summary>
-    /// Whether the data waits in the home folder for the question at start: the install folder is another one and the data was not moved there.
+    /// Whether the data waits in the home folder for the question at start.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool DataLeftAtHome => _installFolder is not null && !_dataInInstallFolder;
 
-    /// <summary>
-    /// Sets <see cref="DataDirectory"/> from the install folder and <see cref="DataInInstallFolder"/>, and gives it to the games the launcher starts.
-    /// </summary>
     void UseDataDirectory()
     {
         DataDirectory = _dataInInstallFolder ? InstallDirectory : HomeDirectory;
@@ -103,8 +159,7 @@ public sealed class LauncherConfig
     public bool FoldersConfirmed { get; set; }
 
     /// <summary>
-    /// The graphics preset was chosen for the hardware once (the first version installed whose game can detect it), or did not need to be (the game's
-    /// settings were already saved); the Graphics page's Detect button runs it again.
+    /// The graphics preset was chosen for the hardware once.
     /// </summary>
     public bool PresetDetected { get; set; }
 
@@ -114,12 +169,28 @@ public sealed class LauncherConfig
     public string? KenshiPath { get; set; }
 
     /// <summary>
+    /// Whether Play, Multiplayer join, and Server hosting launch an installed GitHub release or a local client binary.
+    /// </summary>
+    public ClientSourceMode ClientSource
+    {
+        get => _clientSource;
+        set => _clientSource = Enum.IsDefined(value) ? value : ClientSourceMode.InstalledRelease;
+    }
+
+    ClientSourceMode _clientSource;
+
+    /// <summary>
+    /// Path to a local client build folder or <c>MeitouClient</c> executable when <see cref="ClientSource"/> is <see cref="ClientSourceMode.LocalClient"/>.
+    /// </summary>
+    public string? LocalClientPath { get; set; }
+
+    /// <summary>
     /// Nightly builds are offered among the versions.
     /// </summary>
     public bool IncludePrereleases { get; set; }
 
     /// <summary>
-    /// The Versions page's chosen tab: all releases, the nightlies or the full releases; an unknown stored value is All.
+    /// The Versions page's chosen tab.
     /// </summary>
     public ReleaseTab VersionsTab
     {
@@ -127,13 +198,10 @@ public sealed class LauncherConfig
         set => _versionsTab = Enum.IsDefined(value) ? value : ReleaseTab.All;
     }
 
-    /// <summary>
-    /// The stored <see cref="VersionsTab"/>.
-    /// </summary>
     ReleaseTab _versionsTab;
 
     /// <summary>
-    /// macOS only: <c>auto</c> (Vulkan when its loader exists, else Metal), <c>metal</c> or <c>vulkan</c>. Other platforms always use Vulkan.
+    /// macOS only: <c>auto</c>, <c>metal</c> or <c>vulkan</c>.
     /// </summary>
     public string Renderer
     {
@@ -141,14 +209,10 @@ public sealed class LauncherConfig
         set => _renderer = value is "auto" or "metal" or "vulkan" ? value : "auto";
     }
 
-    /// <summary>
-    /// The stored <see cref="Renderer"/>.
-    /// </summary>
     string _renderer = "auto";
 
     /// <summary>
-    /// macOS Metal: the soft GPU allocation budget in MB (5120 safe, 6144 balanced, 8120 high), or 0 for automatic: the game sizes it to the Mac's
-    /// memory (<c>MetalMemoryBudget</c> in the game). It is a VramGuard ceiling, not a hard reservation; Vulkan ignores it.
+    /// macOS Metal: the soft GPU allocation budget in MB (5120 safe, 6144 balanced, 8120 high), or 0 for automatic.
     /// </summary>
     public int MetalMemoryBudget
     {
@@ -164,9 +228,6 @@ public sealed class LauncherConfig
         }
     }
 
-    /// <summary>
-    /// The stored <see cref="MetalMemoryBudget"/>.
-    /// </summary>
     int _metalMemoryBudget;
 
     /// <summary>
@@ -175,23 +236,22 @@ public sealed class LauncherConfig
     public string? SelectedVersion { get; set; }
 
     /// <summary>
-    /// A game release the user chose not to be offered as an update; a newer one is offered again.
+    /// A game release the user chose not to be offered as an update.
     /// </summary>
     public string? SkippedVersion { get; set; }
 
     /// <summary>
-    /// Extra command-line arguments for the game (split as a shell would).
+    /// Extra command-line arguments for the game.
     /// </summary>
     public string LaunchArguments { get; set; } = "";
 
     /// <summary>
-    /// Windows and Linux: start the game with Kenshi's Steam App ID (steam_appid.txt and SteamAppId), so Steam sees it as Kenshi.
+    /// Windows and Linux: start the game with Kenshi's Steam App ID.
     /// </summary>
     public bool LaunchAsSteamKenshi { get; set; } = true;
 
     /// <summary>
-    /// The locale code of the launcher and the game (also written to the Kenshi folder's settings.cfg <c>language</c>); the settings.cfg wins when it
-    /// has one.
+    /// The locale code of the launcher and the game.
     /// </summary>
     public string Language { get; set; } = "en_GB";
 
@@ -201,17 +261,17 @@ public sealed class LauncherConfig
     public bool AutoUpdateLauncher { get; set; } = true;
 
     /// <summary>
-    /// The window's width at the last close, when it was not maximised (its size before that); null before the first close.
+    /// The window's width at the last close, when it was not maximised.
     /// </summary>
     public double? WindowWidth { get; set; }
 
     /// <summary>
-    /// The window's height at the last close, as <see cref="WindowWidth"/>.
+    /// The window's height at the last close.
     /// </summary>
     public double? WindowHeight { get; set; }
 
     /// <summary>
-    /// Whether the window was maximised or full screen at the last close (Normal otherwise).
+    /// Whether the window was maximised or full screen at the last close.
     /// </summary>
     public Avalonia.Controls.WindowState WindowState { get; set; }
 
@@ -226,14 +286,12 @@ public sealed class LauncherConfig
     public List<ModPreset> Presets { get; set; } = [];
 
     /// <summary>
-    /// The Workshop items whose folders are on disk though they are no longer subscribed: those the last sync found (macOS) and those removed on the
-    /// Mods page. The page leaves them out until Steam deletes the folders, which it does not while a process runs as Kenshi, and then forgets them
-    /// (docs/launcher.md "Workshop sync", "Removing mods").
+    /// The Workshop items whose folders are on disk though they are no longer subscribed.
     /// </summary>
     public List<ulong> WorkshopUnsubscribed { get; set; } = [];
 
     /// <summary>
-    /// The RE_Kenshi mods (by name) whose endorsed ports the Mods page has offered once (<see cref="Meitou.Content.CoveredMods.Endorsed"/>).
+    /// The RE_Kenshi mods whose endorsed ports the Mods page has offered once.
     /// </summary>
     public List<string> OfferedPorts { get; set; } = [];
 
@@ -241,6 +299,56 @@ public sealed class LauncherConfig
     /// The Benchmark page's install id, handle and machine record.
     /// </summary>
     public Benchmarks.BenchmarkSettings Benchmark { get; set; } = new();
+
+    /// <summary>
+    /// Active named player identity (<c>&lt;data&gt;/accounts/&lt;name&gt;.key</c>) selected in Multiplayer / ServerAccountsPanel.
+    /// </summary>
+    public string ActiveAccountName { get; set; } = "default";
+
+    /// <summary>
+    /// Optional multiplayer player name passed via <c>--player-id</c> when joining servers.
+    /// </summary>
+    public string JoinPlayerName { get; set; } = "";
+
+    /// <summary>
+    /// Last entered server address on the Multiplayer page.
+    /// </summary>
+    public string LastJoinAddress { get; set; } = "127.0.0.1:27880";
+
+    /// <summary>
+    /// Default socket transport (<c>udp</c> or <c>tcp</c>) on the Multiplayer page when no scheme is in the address.
+    /// </summary>
+    public string JoinTransport { get; set; } = "udp";
+
+    /// <summary>
+    /// Whether joining from the Multiplayer page passes <c>--sync-mods</c> for automatic pre-connect mod synchronization.
+    /// </summary>
+    public bool PreConnectModSync { get; set; } = true;
+
+    /// <summary>
+    /// Most-recently joined server addresses (newest first, capped at 16).
+    /// </summary>
+    public List<string> RecentServers { get; set; } = [];
+
+    /// <summary>
+    /// Dedicated server hosting configuration managed by <see cref="ServerPanel"/>.
+    /// </summary>
+    public HostedServerSettings HostedServer { get; set; } = new();
+
+    /// <summary>
+    /// Records <paramref name="address"/> at the top of <see cref="RecentServers"/>.
+    /// </summary>
+    public void RememberServer(string address)
+    {
+        string trimmed = address.Trim();
+        if (trimmed.Length == 0) return;
+
+        LastJoinAddress = trimmed;
+        RecentServers.RemoveAll(s => string.Equals(s, trimmed, StringComparison.OrdinalIgnoreCase));
+        RecentServers.Insert(0, trimmed);
+        if (RecentServers.Count > 16)
+            RecentServers.RemoveRange(16, RecentServers.Count - 16);
+    }
 
     /// <summary>
     /// Reads <c>launcher.json</c>, defaults when it is missing or cannot be read, and uses its data folder.
@@ -252,9 +360,6 @@ public sealed class LauncherConfig
         return config;
     }
 
-    /// <summary>
-    /// <c>launcher.json</c>'s settings; null when it is missing or cannot be read.
-    /// </summary>
     static LauncherConfig? Read()
     {
         try
@@ -313,9 +418,10 @@ public sealed class PresetMod
 }
 
 /// <summary>
-/// Source-generated JSON for the launcher's files, so it works trimmed.
+/// Source-generated JSON for the launcher's files, so it works trimmed and Native AOT compiled.
 /// </summary>
 [System.Text.Json.Serialization.JsonSourceGenerationOptions(WriteIndented = true)]
 [System.Text.Json.Serialization.JsonSerializable(typeof(LauncherConfig))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(HostedServerSettings))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(ReleaseCache.Cache))]
 sealed partial class LauncherJson : System.Text.Json.Serialization.JsonSerializerContext;

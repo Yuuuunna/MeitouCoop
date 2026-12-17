@@ -78,6 +78,15 @@ sealed class HubHost(HubSettings settings, HubReplies replies, HubAllowlist allo
     /// </summary>
     HostResult Authorized(World world, HubClient client, IReadOnlyList<HubClient> clients, HostRequestKind kind, string text)
     {
+        if (kind == HostRequestKind.SetModSetting)
+        {
+            if (!client.IsAdmin) return HostResult.NotAdmin;
+            if (text.Split('\n', 3) is not [var modId, var key, var val] || string.IsNullOrWhiteSpace(modId) || string.IsNullOrWhiteSpace(key))
+                return HostResult.BadText;
+
+            return Actions?.SetModSetting(modId.Trim(), key.Trim(), val, client.PlayerName ?? client.PlayerId ?? "admin") ?? HostResult.Off;
+        }
+
         if (!HubModeration.Moderates(kind)) return client.IsHost ? Carry(world, kind, text) : HostResult.NotHost;
         if (!client.IsAdmin) return HostResult.NotAdmin;
 
@@ -229,6 +238,9 @@ sealed class HubHost(HubSettings settings, HubReplies replies, HubAllowlist allo
                 return true;
             case QueryKind.HostMap when client is { IsAdmin: true, Seat: { } seat }:
                 HostAnswers.WriteMap(writer, HostMapAnswer.Clans(world, seat));
+                return true;
+            case QueryKind.HostModSettings:
+                HostAnswers.WriteModSettings(writer, Actions?.ModSettings() ?? world.ServerModSettings);
                 return true;
             default:
                 return false;

@@ -20,6 +20,32 @@ namespace Meitou.Modding;
 sealed class GameMods(GameHost host)
 {
     /// <summary>
+    /// The graphical client input and presentation overrides.
+    /// </summary>
+    internal GameModFrameControls Controls { get; } = new(host);
+
+    /// <summary>
+    /// Unpatches all loaded Harmony instances in reverse load order.
+    /// </summary>
+    internal void UnpatchMods() => Mods?.UnpatchMods();
+
+    /// <summary>
+    /// Resets per-session client overrides when switching between local and remote sessions.
+    /// </summary>
+    internal void OnSessionSwapped(ClientSession next)
+    {
+        Controls.ReleaseAll();
+        next.Bindings.WorldCaptured = Controls.CapturesWorldInput;
+        if (!next.IsRemote && Mods is { } mods)
+        {
+            foreach (var group in mods.Settings)
+            {
+                if (SavedSettings(group.ModId) is { } saved) group.Load(saved, clientLocal: false);
+            }
+        }
+    }
+
+    /// <summary>
     /// The session's code mods; null without enabled code mods.
     /// </summary>
     internal ModHost? Mods;
@@ -108,6 +134,42 @@ sealed class GameMods(GameHost host)
     /// When a mod's setting or preset last changed with the config not yet written (<see cref="System.Diagnostics.Stopwatch"/> ticks); 0: none.
     /// </summary>
     long _settingsChangedAt;
+
+    /// <summary>
+    /// Server-side live DM/admin mod-settings manager (<c>multiplayer/mod-settings.json</c>); initialized on <c>--server</c> runs.
+    /// </summary>
+    ServerDmSettings? _dmSettings;
+
+    /// <summary>
+    /// Last <see cref="WorldSnapshot.RulesRevision"/> applied from a server onto local mod settings while playing on a <c>ReplicaSession</c>.
+    /// </summary>
+    (long Epoch, long Revision) _replicatedRulesAt = (-1, -1);
+
+    /// <summary>
+    /// Suppresses local <c>meitou.user.json</c> writes while applying authoritative server mod-setting snapshots on a replica client.
+    /// </summary>
+    bool _applyingServerSettings;
+
+    /// <summary>
+    /// Fallback visual &amp; audio registries used on a <c>ReplicaSession</c> when the client has zero local C# code mods loaded so server-only
+    /// <see cref="World.ModVisuals"/> effects, trails, glows, and audio modulations still render and play natively.
+    /// </summary>
+    ModEffects? _replicaEffects;
+    ModTrails? _replicaTrails;
+    ModGlows? _replicaGlows;
+    ModAudioModulations? _replicaAudio;
+    bool _replicaAudioAttached;
+    readonly Game.Host.Replica.ReplicaModVisuals _replicaVisuals = new();
+
+    /// <summary>
+    /// Server DM/admin mod-settings manager (lazily created on server runs).
+    /// </summary>
+    internal ServerDmSettings DmSettings => _dmSettings ??= new ServerDmSettings();
+
+    /// <summary>
+    /// Locates an <see cref="EffectAnchor"/>'s current world position on the host thread for anchored mod sounds.
+    /// </summary>
+    internal Vector3? LocateEffectAnchor(EffectAnchor anchor) => (_effectPlayer ??= new ModEffectPlayer(host)).Place(anchor);
 
     /// <summary>
     /// The enabled mods (with code or without), each with its folder, in <c>mods.cfg</c> order: where the look bar finds the look presets
@@ -220,7 +282,7 @@ sealed class GameMods(GameHost host)
     /// The code mods on disk (<see cref="ModHost.CodeMods(Content.GameInstall)"/>): the data phase's reading when the session has one, so the
     /// folders are scanned once.
     /// </summary>
-    (List<Content.ModInfo> Enabled, List<Content.ModInfo> Disabled) CodeMods() => host.DataPhase?.CodeMods() ?? ModHost.CodeMods(host.Install);
+    (List<Content.ModInfo> Enabled, List<Content.ModInfo> Disabled) CodeMods() => host.DataPhase?.CodeMods() ?? ModDataPhase.DiscoverForRole(host.Install, host.GameOptions.Server);
 
     /// <summary>
     /// Starts the JIT warm-up held back for the code mods, once they are initialized.
@@ -238,9 +300,10 @@ sealed class GameMods(GameHost host)
     /// </summary>
     internal void StartMods(Data.GameDatabase db, PopulationData data)
     {
+        Mods?.UnpatchMods();
         // The world's body options were made from the config before this, so settings taken in from a mod reach them here.
         _builtInNotices = BuiltInMods.Adopt(host.Config, host.Install);
-        Meitou.Game.Settings.BodyRates.Apply(host.Config, data.BodyOptions);
+        Meitou.Game.Settings.BodyRates.Apply(host.Config, data.BodyOptions, host.GameOptions);
 
         if (host.DataPhase?.Mods is { } prepared) StartPrepared(prepared, host.DataPhase.Enabled, db, data);
         else LoadMods(db, data);
@@ -256,7 +319,44 @@ sealed class GameMods(GameHost host)
         LuaSettingsStore luaSettings = new(host.Config, KeepLuaSettings, NoteSettingsChanged);
         Lua = LuaMods.TryStart(host.Install, db, data.Relations, replaced, luaSettings);
         AddLuaStep();
+        if (host.GameOptions.Server) PublishServerSettings(host.LocalWorld);
     }
+
+    /// <summary>
+    /// Publishes current server code-mod settings and per-run XP multiplier overrides onto <paramref name="world"/> so connected seats receive them
+    /// in <see cref="Simulation.Session.WorldRules"/>.
+    /// </summary>
+    internal void PublishServerSettings(World? world)
+    {
+        if (world is not null)
+        {
+            IReadOnlyDictionary<Meitou.Data.Gameplay.Bodies.StatsEnumerated, float>? skillMap = null;
+            if (host.GameOptions.SquadSkillXp is { Count: > 0 } rawSkills)
+            {
+                var typed = new Dictionary<Meitou.Data.Gameplay.Bodies.StatsEnumerated, float>();
+                foreach (var (_, stat, _, _) in Game.Settings.SkillXp.Skills)
+                {
+                    if (rawSkills.TryGetValue(Game.Settings.SkillXp.Key(stat), out float val)) typed[stat] = val;
+                }
+                skillMap = typed;
+            }
+
+            world.ServerSquadXpMultiplier = host.GameOptions.SquadXp;
+            world.ServerOthersXpMultiplier = host.GameOptions.OthersXp;
+            world.ServerSquadSkillXpMultipliers = skillMap;
+        }
+
+        if (!host.GameOptions.Server) return;
+
+        DmSettings.Refresh(SettingsGroups(), Mods?.Mods ?? [], host.GameOptions.ServerOnlyMods, world);
+    }
+
+    /// <summary>
+    /// Applies a live DM/admin or RCON server mod-setting update on the server frame thread, persists it, and broadcasts updated
+    /// <see cref="Simulation.Session.WorldRules.ModSettings"/>.
+    /// </summary>
+    internal Simulation.Replication.Protocol.HostResult SetServerModSetting(string modId, string key, string value, string actorName, out string message) =>
+        DmSettings.TrySet(SettingsGroups(), Mods?.Mods ?? [], host.GameOptions.ServerOnlyMods, host.LocalWorld, modId, key, value, actorName, out message);
 
     /// <summary>
     /// The Lua mods' setting changes into the config (<see cref="LuaSettingsStore.Flush"/>): each frame, and before the settings are saved.
@@ -326,12 +426,32 @@ sealed class GameMods(GameHost host)
     {
         foreach (var group in mods.Settings)
         {
-            group.Changed += host.Config.KeepModSetting;
-            group.Changed += _ => NoteSettingsChanged();
+group.Changed += s =>
+            {
+                if (_applyingServerSettings) return;
+                if (host.GameOptions.Server)
+                {
+                    DmSettings.NoteChanged(s, SettingsGroups(), Mods?.Mods ?? [], host.GameOptions.ServerOnlyMods, host.LocalWorld);
+                    return;
+                }
+
+                KeepModSetting(s);
+            };
             group.PresetsChanged += _ => NoteSettingsChanged();
             group.UsePresets(host.Config.ModSettingPresets.GetValueOrDefault(group.ModId));
             group.PresetsChanged += host.Config.KeepModPresets;
         }
+    }
+
+    /// <summary>
+    /// Persists local preferences, including client-local settings in a remote session.
+    /// </summary>
+    void KeepModSetting(ModSetting setting)
+    {
+        if (!setting.ClientLocal && host.Session is { IsRemote: true }) return;
+
+        host.Config.KeepModSetting(setting);
+        NoteSettingsChanged();
     }
 
     /// <summary>
@@ -395,12 +515,28 @@ sealed class GameMods(GameHost host)
     /// </summary>
     ModHostOptions Options(IReadOnlyList<Content.ModInfo> enabled, Data.GameDatabase db, PopulationData data,
         IReadOnlyList<Content.ModInfo>? disabled = null) =>
-        new(enabled, db, data, () => (host.Session as WorldSession)?.World, SavedSettings, RunningVersion(), disabled) { Session = () => host.Session };
+        new(enabled, db, data, () => (host.Session as WorldSession)?.World, SavedSettings, RunningVersion(), disabled)
+        {
+            Session = () => host.Session,
+            IsClientHost = !(host.GameOptions.Server && host.WorldOptions.NoGpu),
+        };
 
     /// <summary>
     /// The player's saved settings of a mod by its id, or null.
     /// </summary>
-    IReadOnlyDictionary<string, string>? SavedSettings(string id) => host.Config.ModSettings.TryGetValue(id, out var saved) ? saved : null;
+    IReadOnlyDictionary<string, string>? SavedSettings(string id)
+    {
+        var userSaved = host.Config.ModSettings.GetValueOrDefault(id);
+        if (!host.GameOptions.Server) return userSaved;
+
+        var serverSaved = DmSettings.SavedFor(id);
+        if (serverSaved is null) return userSaved;
+        if (userSaved is null) return serverSaved;
+
+        var merged = new Dictionary<string, string>(userSaved, StringComparer.Ordinal);
+        foreach (var (k, v) in serverSaved) merged[k] = v;
+        return merged;
+    }
 
     /// <summary>
     /// The mods' interface extensions and their load notices, for a new interface.
@@ -427,9 +563,29 @@ sealed class GameMods(GameHost host)
     /// </summary>
     internal void UpdateModsFrame()
     {
+        UpdateModCallbacks();
+        UpdateModVisuals();
+    }
+
+    /// <summary>
+    /// Delivers hits and frame callbacks, writes pending settings and reports mod faults.
+    /// </summary>
+    internal void UpdateModCallbacks()
+    {
         FlushLuaSettings();
+        SyncReplicaServerModSettings();
+        SyncReplicaModVisuals();
         UpdateModHits();
         UpdateModFrames();
+        WriteModSettings();
+        UpdateModFaults();
+    }
+
+    /// <summary>
+    /// Updates the mods' projectiles, building events, effects, trails, terrain decals, tracers and glows for the frame.
+    /// </summary>
+    internal void UpdateModVisuals()
+    {
         UpdateModProjectiles();
         UpdateModBuildingEvents();
         UpdateModEffects();
@@ -437,8 +593,77 @@ sealed class GameMods(GameHost host)
         UpdateModDecals();
         UpdateModTracers();
         UpdateModGlows();
-        WriteModSettings();
-        UpdateModFaults();
+    }
+
+    /// <summary>
+    /// Synchronizes server-replicated <see cref="Simulation.Session.WorldRules.ModSettings"/> onto any matching locally loaded code mods while
+    /// connected as a <c>ReplicaSession</c>, without persisting the server's values into the player's own <c>meitou.user.json</c>.
+    /// </summary>
+    void SyncReplicaServerModSettings()
+    {
+        if (host.Session is not Game.Host.Replica.ReplicaSession replica)
+        {
+            _replicatedRulesAt = (-1, -1);
+            return;
+        }
+
+        var snapshot = replica.CurrentSnapshot;
+        var at = (replica.Epoch, snapshot.RulesRevision);
+        if (at == _replicatedRulesAt) return;
+        _replicatedRulesAt = at;
+
+        var serverGroups = snapshot.Rules.ModSettings;
+        if (serverGroups.Count == 0) return;
+
+        var localGroups = SettingsGroups();
+        if (localGroups.Count == 0) return;
+
+        _applyingServerSettings = true;
+        try
+        {
+            foreach (var sg in serverGroups)
+            {
+                if (localGroups.FirstOrDefault(g => g.ModId == sg.ModId) is not { } local) continue;
+                foreach (var entry in sg.Entries)
+                {
+                    if (local.Settings.FirstOrDefault(s => s.Key == entry.Key && !s.Look && s.Kind != ModSettingKind.Action) is { } setting)
+                        setting.Restore(entry.Value);
+                }
+            }
+        }
+        finally
+        {
+            _applyingServerSettings = false;
+        }
+    }
+
+    /// <summary>
+    /// Feeds server-side <see cref="World.ModVisuals"/> bursts, kept effects, trails, glows, and audio modulations into the host's visual and audio
+    /// players while connected as a <c>ReplicaSession</c>.
+    /// </summary>
+    void SyncReplicaModVisuals()
+    {
+        if (host.Session is not Game.Host.Replica.ReplicaSession replica)
+        {
+            _replicaVisuals.Reset(Mods?.AudioModulations ?? _replicaAudio);
+            return;
+        }
+
+        var effects = Mods?.Effects ?? (_replicaEffects ??= new ModEffects());
+        var trails = Mods?.Trails ?? (_replicaTrails ??= new ModTrails());
+        var glows = Mods?.Glows ?? (_replicaGlows ??= new ModGlows());
+        var audio = Mods?.AudioModulations ?? (_replicaAudio ??= new ModAudioModulations());
+        if (Mods is null && !_replicaAudioAttached && host.Sound.Audio?.Player is { } player)
+        {
+            audio.Attach(player);
+            _replicaAudioAttached = true;
+        }
+
+        _effectPlayer ??= new ModEffectPlayer(host);
+        effects.Resolve ??= _effectPlayer.Resolve;
+        effects.Exists ??= _effectPlayer.Exists;
+        effects.Locate ??= _effectPlayer.Place;
+        _replicaVisuals.Update(replica, effects, trails, glows, audio);
     }
 
     /// <summary>
@@ -492,9 +717,8 @@ sealed class GameMods(GameHost host)
     /// </summary>
     void UpdateModEffects()
     {
-        if (Mods is null) return;
-
-        var effects = Mods.Effects;
+        var effects = Mods?.Effects ?? _replicaEffects;
+        if (effects is null) return;
         _effectPlayer ??= new ModEffectPlayer(host);
         effects.Resolve ??= _effectPlayer.Resolve;
         effects.Exists ??= _effectPlayer.Exists;
@@ -514,9 +738,8 @@ sealed class GameMods(GameHost host)
     /// </summary>
     void UpdateModTrails()
     {
-        if (Mods is null) return;
-
-        var trails = Mods.Trails;
+        var trails = Mods?.Trails ?? _replicaTrails;
+        if (trails is null) return;
         long epoch = host.Session?.Epoch ?? 0;
         if (_trailsFor != epoch)
         {
@@ -599,9 +822,8 @@ sealed class GameMods(GameHost host)
     /// </summary>
     void UpdateModGlows()
     {
-        if (Mods is null) return;
-
-        var glows = Mods.Glows;
+        var glows = Mods?.Glows ?? _replicaGlows;
+        if (glows is null) return;
         long epoch = host.Session?.Epoch ?? 0;
         double now = host.Session?.Clock.GameSeconds ?? 0;
         if (_glowsFor.Epoch != epoch)

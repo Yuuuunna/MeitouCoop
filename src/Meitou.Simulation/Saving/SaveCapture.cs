@@ -150,6 +150,7 @@ public static partial class SaveCapture
         world.ReturnHeldItem();
 
         // From here to the next tick (the mods' save data included) no lasting id is given: one given now would miss the ids file written below.
+        world.StartProvenance.Materialize().RecordDeaths();
         world.LastingIds.HoldForSave();
 
         var builder = prepared ?? PrepareBase(data, loaded, options);
@@ -162,6 +163,7 @@ public static partial class SaveCapture
             SavedKit.Factions = data.Factions;
 
             WriteCamera(game, world, data, clock, options);
+            FactionCatalogueSave.WriteCamera(world, data, game.Camera.Record);
             var factionsPopulation = world.Systems.OfType<PopulationSystem>().FirstOrDefault();
             WriteFactionsAndTowns(builder, world, data, loaded, factionsPopulation);
             var (outposts, buildings, campItems) = WriteBuildings(builder, world, data, options);

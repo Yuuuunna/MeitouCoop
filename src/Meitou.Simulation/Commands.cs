@@ -22,6 +22,125 @@ public abstract record SimCommand
     /// </summary>
     [Replication.WireIgnore]
     public int Seat { get; init; }
+
+    /// <summary>
+    /// Set by the host for native player interface input or authenticated client dispatch.
+    /// </summary>
+    [Replication.WireIgnore]
+    internal bool ManualInput { get; init; }
+}
+
+/// <summary>
+/// Built-in client-to-server mod input command (<c>WorldContinuity</c> &amp; multiplayer mod bridges). Registered in
+/// <see cref="Replication.CommandTable"/> under key <c>245</c> (<see cref="Replication.CommandAccess.Seat"/>) and validated in
+/// <c>CommandGate</c> / <c>CommandGuards</c>: <paramref name="ModId"/> and <paramref name="Action"/> must be 1..48 ASCII
+/// <c>[A-Za-z0-9_.-]</c> characters, <paramref name="Payload"/> must be at most 1024 UTF-8 bytes, and when <paramref name="Actor"/> is not
+/// <see cref="CharacterId.None"/> the issuing seat must pass <c>seat.MayOrder(world.Characters, Actor)</c>.
+/// </summary>
+/// <param name="ModId">Target mod identifier (1..48 ASCII <c>[A-Za-z0-9_.-]</c> characters).</param>
+/// <param name="Action">Mod-defined action verb (1..48 ASCII <c>[A-Za-z0-9_.-]</c> characters).</param>
+/// <param name="Actor">Ordered character (<c>seat.MayOrder</c> enforced), or <see cref="CharacterId.None"/> for UI-only seat input.</param>
+/// <param name="Payload">Bounded UTF-8 text or base64 payload (at most 1024 UTF-8 bytes).</param>
+public sealed record ModClientInput(string ModId, string Action, CharacterId Actor, string Payload) : SimCommand, IPausedCommand
+{
+    /// <summary>
+    /// Maximum ASCII length allowed for <see cref="ModId"/> and <see cref="Action"/>.
+    /// </summary>
+    public const int MaxIdentifierChars = 48;
+
+    /// <summary>
+    /// Maximum UTF-8 byte length of <see cref="Payload"/>.
+    /// </summary>
+    public const int MaximumPayloadBytes = 1024;
+
+    /// <summary>
+    /// Alias of <see cref="MaximumPayloadBytes"/>.
+    /// </summary>
+    public const int MaxPayloadBytes = MaximumPayloadBytes;
+
+    /// <summary>
+    /// Creates a <see cref="ModClientInput"/> from raw UTF-8 or binary bytes.
+    /// </summary>
+    public ModClientInput(string modId, string action, CharacterId actor, byte[] payload)
+        : this(modId, action, actor, EncodeBytes(payload))
+    {
+    }
+
+    /// <summary>
+    /// Decodes <see cref="Payload"/> back into raw bytes (handling binary <c>b64:</c> envelopes transparently).
+    /// </summary>
+    [Replication.WireIgnore]
+    public byte[] PayloadBytes => DecodeBytes(Payload);
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is a valid 1..48 ASCII <c>[A-Za-z0-9_.-]</c> mod or action identifier.
+    /// </summary>
+    public static bool IsValidIdentifier(string? value) =>
+        value is { Length: > 0 and <= MaxIdentifierChars }
+        && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.');
+
+    /// <summary>
+    /// Whether identifiers and payload satisfy wire bounds (allowing <see cref="CharacterId.None"/> for UI-only inputs).
+    /// </summary>
+    public bool IsValidShape() =>
+        IsValidIdentifier(ModId)
+        && IsValidIdentifier(Action)
+        && Payload is not null
+        && System.Text.Encoding.UTF8.GetByteCount(Payload) <= MaximumPayloadBytes
+        && RawByteLength(Payload) <= MaximumPayloadBytes;
+
+    /// <summary>
+    /// Legacy non-empty actor validation helper.
+    /// </summary>
+    public bool IsValid() => IsValidShape() && !Actor.IsNone;
+
+    /// <summary>
+    /// Checks that <see cref="Actor"/> belongs to the stamped <see cref="SimCommand.Seat"/> in <paramref name="world"/>.
+    /// </summary>
+    public bool IsAuthorized(World world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (!IsValidShape()) return false;
+        if ( world.Players.SeatOf(this) is not { } seat ) return false;
+        return Actor.IsNone || seat.MayOrder(world.Characters, Actor);
+    }
+
+    /// <summary>
+    /// Copies this input's stamped <see cref="SimCommand.Tick"/> and <see cref="SimCommand.Seat"/> onto a decoded mod command.
+    /// </summary>
+    public T Bind<T>(T command) where T : SimCommand =>
+        command with { Tick = Tick, Seat = Seat, ManualInput = ManualInput };
+
+    static string EncodeBytes(byte[]? bytes)
+    {
+        if (bytes is null || bytes.Length == 0) return "";
+        if (bytes.Length > MaximumPayloadBytes)
+            return new string('x', bytes.Length); // preserves length > MaximumPayloadBytes so IsValidShape() rejects it
+        try
+        {
+            var utf8 = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+            string s = utf8.GetString(bytes);
+            if (!s.StartsWith("b64:", StringComparison.Ordinal)) return s;
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+        }
+        return "b64:" + Convert.ToBase64String(bytes);
+    }
+
+    static byte[] DecodeBytes(string? payload)
+    {
+        if (string.IsNullOrEmpty(payload)) return [];
+        if (payload.StartsWith("b64:", StringComparison.Ordinal))
+        {
+            try { return Convert.FromBase64String(payload.Substring(4)); }
+            catch (FormatException) { return System.Text.Encoding.UTF8.GetBytes(payload); }
+        }
+        return System.Text.Encoding.UTF8.GetBytes(payload);
+    }
+
+    static int RawByteLength(string payload) =>
+        payload.StartsWith("b64:", StringComparison.Ordinal) ? ((payload.Length - 4) * 3) / 4 : System.Text.Encoding.UTF8.GetByteCount(payload);
 }
 
 /// <summary>

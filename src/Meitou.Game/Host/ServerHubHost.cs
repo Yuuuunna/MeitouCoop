@@ -1,8 +1,10 @@
 using System.Diagnostics;
-using Meitou.Game.Host.Steamworks;
+using Meitou.Content;
 using Meitou.Data.Parity;
+using Meitou.Game.Host.Steamworks;
 using Meitou.Game.Multiplayer;
 using Meitou.Modding;
+using Meitou.ModSync;
 using Meitou.Simulation;
 using Meitou.Simulation.Network;
 using Meitou.Simulation.Replication.Hub;
@@ -60,13 +62,15 @@ sealed class ServerHubHost : IDisposable
 
     /// <summary>
     /// A host for a hub accepting on <paramref name="port"/> over the transport of <paramref name="options"/>, with the roster put in its player mode before
-    /// the first client joins, the loose sound files of <paramref name="mods"/> named on the wire and the mods' <paramref name="commands"/> taken from
-    /// players (docs/modding.md "Networked commands").
+    /// the first client joins, the loose sound files of <paramref name="mods"/> named on the wire, direct mod sharing packaged when
+    /// <see cref="GameOptions.ShareMods"/> is enabled, and the mods' <paramref name="commands"/> taken from players.
     /// </summary>
-    ServerHubHost(GameOptions options, int port, Func<IReadOnlyList<LoadedMod>> mods, ModCommands? commands, ModParityManifest parity,
+    ServerHubHost(GameOptions options, int port, GameInstall? install, Func<IReadOnlyList<LoadedMod>> mods,
+        Func<IReadOnlyList<(string Name, string Folder)>>? modFolders, ModCommands? commands, ModParityManifest parity,
         IHubHostActions hostActions)
     {
         var listener = OpenListener(options, port);
+        var package = BuildModPackage(options, install, parity);
         var settings = new HubSettings
         {
             Mode = options.PlayerMode,
@@ -74,27 +78,69 @@ sealed class ServerHubHost : IDisposable
             MutualWar = options.MutualWar,
             Motd = options.Motd,
             ModParity = parity,
+            ShareMods = options.ShareMods,
+            ModShare = package,
             HostToken = Environment.GetEnvironmentVariable(HostTokenVariable),
             AdminPassword = Environment.GetEnvironmentVariable(AdminPasswordVariable),
-            AllowlistFile = Multiplayer.ServerFiles.Allowlist,
-            ModerationFile = Multiplayer.ServerFiles.Moderation,
+            AllowlistFile = ServerFiles.Allowlist,
+            ModerationFile = ServerFiles.Moderation,
             MaxPlayers = options.MaxPlayers,
             ChatLocalRadius = options.ChatLocalRadius,
         };
-        _hub = new ReplicationHub(listener, settings, commands) { SoundAssets = new ModSoundAssets(mods), HostActions = hostActions };
+        _hub = new ReplicationHub(listener, settings, commands)
+        {
+            SoundAssets = new ModSoundAssets(mods, modFolders),
+            HostActions = hostActions,
+        };
         if (options.StopWithHost && settings.HostToken is { Length: > 0 }) _watchdog = new HostWatchdog();
-        Console.WriteLine($"{ListeningLine} {_hub.Endpoint}{SecretsNote(settings)}");
+        Console.WriteLine($"{ListeningLine} {_hub.Endpoint}{SecretsNote(settings, package)}");
         if (SteamTransports.Wanted(options)) _hosting = SteamHosting.Start(port, options.MaxPlayers);
     }
 
+    static ServerModPackage? BuildModPackage(GameOptions options, GameInstall? install, ModParityManifest parity)
+    {
+        string[] clientEnabled = [.. parity.ModFiles.Select(m => m.Name)];
+        if (!options.ShareMods || install is null)
+            return ServerModPackage.Disabled(parity.Hash, clientEnabled);
+
+        var stripCodeMods = GatherStrippedHybridCodeMods(install, options.ServerOnlyMods, parity);
+        var sw = Stopwatch.StartNew();
+        var pkg = ServerModPackage.Build(install, parity.Hash, clientEnabled, stripCodeMods);
+        Console.WriteLine($"mods      share-mods indexed {pkg.Catalog.Mods.Count} mod(s) in {sw.ElapsedMilliseconds} ms");
+        return pkg;
+    }
+
     /// <summary>
-    /// What the listening line says of the host token and the admin password (whether each is set, never its value) and of the allowlist.
+    /// Hybrid data+code mods whose C# code is marked <c>serverOnly</c> (so <paramref name="parity"/> stripped their DLL entry while retaining their
+    /// <c>.mod</c> data file): direct mod sharing serves their data/asset files while stripping <c>meitou.json</c> and <c>.dll</c> binaries.
     /// </summary>
-    static string SecretsNote(HubSettings settings)
+    static HashSet<string> GatherStrippedHybridCodeMods(GameInstall install, HashSet<string> extraServerOnly, ModParityManifest parity)
+    {
+        var stripped = new HashSet<string>(StringComparer.Ordinal);
+        var parityMods = parity.ModFiles.ToDictionary(m => m.Name, StringComparer.Ordinal);
+        foreach (var mod in ModList.Discover(install))
+        {
+            if (!parityMods.TryGetValue(mod.Name, out var entry) || entry.Code is not null || !mod.HasCode) continue;
+
+            string manifestPath = Path.Combine(mod.Folder, ModList.CodeManifestFile);
+            bool serverOnly = extraServerOnly.Contains(mod.Name)
+                || (CodeModManifest.TryRead(manifestPath, out _) is { } manifest
+                    && (manifest.ServerOnly || extraServerOnly.Contains(manifest.Id)));
+            if (serverOnly) stripped.Add(mod.Name);
+        }
+
+        return stripped;
+    }
+
+    /// <summary>
+    /// What the listening line says of the host token, admin password, mod sharing and allowlist.
+    /// </summary>
+    static string SecretsNote(HubSettings settings, ServerModPackage? package)
     {
         string note = settings.HostToken is { Length: > 0 } ? ", host token set" : "";
         if (settings.AdminPassword is { Length: > 0 }) note += ", admin password set";
         if (settings.MaxPlayers > 0) note += $", at most {settings.MaxPlayers} players";
+        note += package?.Catalog.Available == true ? ", share-mods on" : ", share-mods off";
         return File.Exists(settings.AllowlistFile) ? note + $", only the players listed in {settings.AllowlistFile} join" : note;
     }
 
@@ -123,13 +169,19 @@ sealed class ServerHubHost : IDisposable
     }
 
     /// <summary>
-    /// Starts the hub of <paramref name="options"/>; null without <c>--listen</c>. <paramref name="parity"/> makes the server's mod manifest (docs/replication.md
-    /// "Mod parity") once the hub is to listen: a client whose mods differ is refused with it. <paramref name="commands"/> are the mods' command types
-    /// players may send (null: none). <paramref name="hostActions"/> carry out the host's saves and loads.
+    /// Forwarding overload preserving binary/source compatibility for callers without <see cref="GameInstall"/>.
     /// </summary>
     public static ServerHubHost? Start(GameOptions options, Func<IReadOnlyList<LoadedMod>> mods, ModCommands? commands,
         Func<ModParityManifest> parity, IHubHostActions hostActions) =>
-        options.Listen is { } port ? new ServerHubHost(options, port, mods, commands, parity(), hostActions) : null;
+        Start(options, install: null, mods, modFolders: null, commands, parity, hostActions);
+
+    /// <summary>
+    /// Starts the hub of <paramref name="options"/>; null without <c>--listen</c>.
+    /// </summary>
+    public static ServerHubHost? Start(GameOptions options, GameInstall? install, Func<IReadOnlyList<LoadedMod>> mods,
+        Func<IReadOnlyList<(string Name, string Folder)>>? modFolders, ModCommands? commands,
+        Func<ModParityManifest> parity, IHubHostActions hostActions) =>
+        options.Listen is { } port ? new ServerHubHost(options, port, install, mods, modFolders, commands, parity(), hostActions) : null;
 
     /// <summary>
     /// Whether the server's host is gone (<c>--stop-with-host</c>) and the run is to end.
@@ -166,8 +218,7 @@ sealed class ServerHubHost : IDisposable
     }
 
     /// <summary>
-    /// The line after the hub's: the world's tick profile summed since the last one (the loop keeps it on while the hub runs), as ms a tick by
-    /// phase, system, slow world system and part (<see cref="TickProfileText.Summary"/>); none when no tick ran. The profile then starts over.
+    /// The line after the hub's: the world's tick profile summed since the last one.
     /// </summary>
     static void LogTickProfile(World world, string time)
     {

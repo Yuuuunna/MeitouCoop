@@ -57,6 +57,11 @@ public sealed record ConversationView(CharacterId Npc, CharacterId Player, Chara
     IReadOnlyList<string> Choices, IReadOnlyList<string> Log, long PlayerMoney)
 {
     /// <summary>
+    /// Index of the engine's Leave choice, or -1 when the line has none.
+    /// </summary>
+    public int LeaveChoiceIndex { get; init; } = -1;
+
+    /// <summary>
     /// Whether the player started it: opened by a player character's talk order (the menu's Talk, a walk to the NPC ending in it); false for a
     /// conversation an NPC's approach, a bail or any other event opened (docs/modding.md "Dialogue replies").
     /// </summary>
@@ -454,7 +459,8 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
                     }
                     else if (Settings.AmbientEvents) FireQueued(world, ThanksCutIn(world, e));
 
-                    if (e.ResetsPlan && world.Characters.TryResolveNext(e.Npc, out int reset)) PlayerOrders.Wipe(world.Characters.Cold(reset)!);
+                    if (e.ResetsPlan && world.Characters.TryResolveNext(e.Npc, out int reset))
+                        PlayerOrders.Wipe(world, reset, world.Characters.Cold(reset)!, "dialogue_reset");
                     break;
             }
         }
@@ -614,6 +620,26 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     /// <summary>
     /// The open conversation in <paramref name="seat"/>'s window, or null.
     /// </summary>
+    
+    readonly Dictionary<int, ConversationView> _handoffs = [];
+
+    /// <summary>
+    /// Whether any open player conversation currently speaks with <paramref name="npc"/>.
+    /// </summary>
+    internal bool TalksWith(CharacterId npc) => OpenWithNpc(npc) is not null;
+
+    /// <summary>
+    /// Claims and clears a pending conversation handoff for <paramref name="seat"/> and <paramref name="actor"/>.
+    /// </summary>
+    internal ConversationView? TakeHandoff(World world, PlayerSeat seat, CharacterId actor, ulong session)
+    {
+        _ = session;
+        if (seat is null) return null;
+        if (_handoffs.Remove(seat.Id, out var view) && view.Player == actor) return view;
+        if (OpenOf(seat.Id) is { } open && open.Player == actor) return ViewOf(world, open);
+        return null;
+    }
+
     Conversation? OpenOf(int seat) => _opens.GetValueOrDefault(seat);
 
     /// <summary>
@@ -809,6 +835,12 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     }
 
     /// <summary>
+    /// Whether the NPC's record or dialogue identifies it as a trader.
+    /// </summary>
+    public bool IsTrader(World world, int slot) => world.Characters.Cold(slot) is { IsPlayer: false } cold
+        && (_data.Db.Find(cold.RecordId)?.GetBool("is trader") == true || SetOf(world, slot).Trades);
+
+    /// <summary>
     /// The character offers Trade: its squad has a shop, or has no home building and a template with <c>vendors</c> (a Caravan, stocked at its first
     /// trade), and its record says <c>is trader</c> or its dialogue reaches a Trade line (docs/game/economy.md "Who trades"); the guards and other
     /// members of a trader squad do not, nor does a trader held in a cage (engine choice) or a vendor the server's vendor respawn replaced
@@ -818,7 +850,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
         world.Characters.Cold(slot) is { IsPlayer: false, IsImprisoned: false, FormerVendor: false, SquadId: >= 0 } cold
         && world.Squads.Find(cold.SquadId) is { } squad
         && (squad.Shop is not null || squad.HomeBuilding is null && _data.Db.Find(squad.TemplateId)?.ReferenceCount("vendors") > 0)
-        && (_data.Db.Find(cold.RecordId)?.GetBool("is trader") == true || SetOf(world, slot).Trades);
+        && IsTrader(world, slot);
 
     /// <summary>
     /// Whether a character of CHARACTER record <paramref name="recordId"/> would trade as a member of a squad of template

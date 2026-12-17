@@ -9,29 +9,29 @@ namespace Meitou.Launcher;
 
 /// <summary>
 /// The launcher's own texts in the chosen language: Meitou's catalog for the locale code (<see cref="MeitouTranslations"/>: built in, plus
-/// <c>locale/&lt;code&gt;/meitou.po</c> in the Kenshi folder), exact lookups of the English source strings. English, and a string without a
-/// translation, pass through unchanged.
+/// <c>locale/&lt;code&gt;/meitou.po</c> in the Kenshi folder), exact lookups of the English source strings.
 /// </summary>
 static class LauncherText
 {
     /// <summary>
-    /// Combo boxes whose items the layout writes as labels (the Mac renderer and memory choices), not data like the language list.
+    /// Combo boxes whose items the layout writes as labels rather than dynamic data.
     /// </summary>
-    static readonly HashSet<string> LabelCombos = ["RendererBox", "MetalBudgetBox", "ModSortBox"];
+    static readonly HashSet<string> LabelCombos =
+    [
+        "RendererBox",
+        "MetalBudgetBox",
+        "ModSortBox",
+        "ClientSourceBox",
+        "JoinTransportBox",
+        "ServerModeBox",
+        "ServerTransportBox",
+    ];
 
-    /// <summary>
-    /// The active language's catalog; empty for English.
-    /// </summary>
     static GettextCatalog s_catalog = GettextCatalog.Empty;
-
-    /// <summary>
-    /// Translated text -> its English source, over every catalog loaded so far: a control first seen with a translated text (made after a language
-    /// switch) can still be turned back to English.
-    /// </summary>
     static readonly Dictionary<string, string> Sources = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The active locale code (<c>en_GB</c>, <c>pt_BR</c>, ...).
+    /// The active locale code (<c>en_GB</c>, <c>zh_CN</c>, ...).
     /// </summary>
     public static string Code { get; private set; } = GameLanguage.DefaultCode;
 
@@ -65,24 +65,16 @@ static class LauncherText
     }
 
     /// <summary>
-    /// <see cref="Translate(string)"/> of a text with holes: the catalog's key is the English text with the same <c>{1}</c>, <c>{2}</c> placeholders
-    /// the game's own messages use (1-based, so a translation may put them in its own order), filled with <paramref name="args"/> afterwards.
-    /// A text built at run time cannot be a key, so the code builds its template instead.
+    /// <see cref="Translate(string)"/> of a text with <c>{1}</c>, <c>{2}</c> placeholders.
     /// </summary>
     public static string Translate(string text, params object?[] args) => Loc.Format(Translate(text), args);
 
-    /// <summary>
-    /// A control whose text or items are data (a list, the release notes, the news, the newest save's name), not a label, or that is built
-    /// in the current language whenever it is built (the Benchmark page).
-    /// </summary>
     static bool HoldsData(Control control) => control is ComboBox or ListBox
         or ContentControl { Name: "ReleaseNotes" } or StackPanel { Name: "NewsPanel" } or TextBlock { Name: "ContinueSaveText" }
+        or TextBlock { Name: "ActiveIdentityText" } or TextBox { Name: "ServerConsoleOutputBox" }
+        or TextBlock { Name: "MigrationReportText" }
         or Benchmarks.BenchmarkPage;
 
-    /// <summary>
-    /// Translates the label items of <paramref name="combo"/>. The closed box shows the content its selected item had when chosen, so a new
-    /// selection-box template draws that content in the current language; selecting again would raise the box's change handlers.
-    /// </summary>
     static void TranslateItems(ComboBox combo, IDictionary<Control, string> originals)
     {
         if (combo.Name is not { } name || !LabelCombos.Contains(name)) return;
@@ -96,10 +88,7 @@ static class LauncherText
     }
 
     /// <summary>
-    /// Puts every label under <paramref name="root"/> in the active language; <paramref name="originals"/> remembers each control's English
-    /// so a later switch starts from it. Lists, combo boxes (but the items of <see cref="LabelCombos"/>), the release notes, the news and
-    /// the newest save's name hold data, not labels, and are skipped, but a placeholder and a tooltip are labels on any of them. A control
-    /// with no visual children yet (never shown) is reached through its logical children.
+    /// Puts every label under <paramref name="root"/> in the active language.
     /// </summary>
     public static void TranslateTree(Control root, IDictionary<Control, string> originals)
     {
@@ -109,7 +98,6 @@ static class LauncherText
         {
             if (!seen.Add(control)) return;
 
-            // A placeholder is a label too, even on a control whose items hold data (a combo box's list, a text box's text).
             if (control is TextBox textBox && textBox.PlaceholderText is { } placeholder)
                 textBox.PlaceholderText = Translate(placeholder);
             else if (control is ComboBox combo)
@@ -131,8 +119,6 @@ static class LauncherText
             if (ToolTip.GetTip(control) is string tip) ToolTip.SetTip(control, Translate(tip));
             foreach (var child in control.GetVisualChildren())
                 if (child is Control nested) Visit(nested);
-            // Content of a control that has never been measured (Continue, while there is no save) is a logical child only: its
-            // template, and the text presenters inside it, are attached when it is first shown, after the translation passes.
             foreach (var child in control.GetLogicalChildren())
                 if (child is Control nested) Visit(nested);
         }

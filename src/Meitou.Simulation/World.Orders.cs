@@ -34,7 +34,7 @@ public sealed partial class World
     /// </summary>
     public (bool Can, string? Why) CanOrder(TaskType row, CharacterId actor, CharacterId target = default, string? site = null, Vector3 point = default)
     {
-        var entry = EntryOf(row, actor, target, site, point);
+        var entry = CreateOrder(actor, row, new OrderOptions { Target = target, Site = site, Point = point });
         return entry is null ? (false, null) : CanOrder(entry, actor);
     }
 
@@ -80,6 +80,107 @@ public sealed partial class World
     }
 
     /// <summary>
+    /// Gives <paramref name="actor"/> (a player character or an NPC) an asynchronous pick-up order for the ground item
+    /// <paramref name="groundItemId"/>, using native reach, ownership and theft rules. Another faction's item without <paramref name="alt"/>
+    /// walks to it without taking it. Serial phases only.
+    /// </summary>
+    public OrderCheck PickUpGroundItem(CharacterId actor, int groundItemId, bool alt = false, bool queued = false) =>
+        GiveOrder(actor, TaskType.Pickup, new OrderOptions { GroundItemId = groundItemId, Alt = alt, Queued = queued });
+
+    /// <summary>
+    /// Sets a stance toggle (<see cref="CharacterOrders"/>) on <paramref name="actor"/> (player character or NPC), synchronizing
+    /// <see cref="CharacterCold.HoldPoint"/>, <see cref="Bodies.MedicalState.StayingLow"/> and AI replanning. Serial phases only.
+    /// </summary>
+    public bool SetCharacterOrder(CharacterId actor, CharacterOrders order, bool on) => RunSerialOrder(() =>
+        Characters.TryResolveNext(actor, out int slot) && Characters.Cold(slot) is { } cold && Orders.SetOrder(Characters, slot, cold, order, on));
+
+    /// <summary>
+    /// Sets the run-speed mode (<see cref="SpeedMode"/>) of <paramref name="actor"/> (player character or NPC), synchronizing an active walk in
+    /// the previous mode and standing a non-crippled character that is staying low. Serial phases only.
+    /// </summary>
+    public bool SetRunSpeed(CharacterId actor, byte mode) => RunSerialOrder(() =>
+    {
+        if (!Characters.TryResolveNext(actor, out int slot) || Characters.Cold(slot) is not { } cold) return false;
+        int group = -1;
+        return Orders.SetSpeed(this, Characters, slot, cold, mode, ref group);
+    });
+
+    /// <summary>
+    /// Sets the AI manoeuvre mode (<see cref="ManoeuvreMode"/>) of <paramref name="actor"/> (player character or NPC) and updates
+    /// <see cref="CharacterCold.CentreOfMovement"/>. Serial phases only.
+    /// </summary>
+    public bool SetManoeuvre(CharacterId actor, ManoeuvreMode mode) => RunSerialOrder(() =>
+        Characters.TryResolveNext(actor, out int slot) && Characters.Cold(slot) is { } cold && Orders.SetManoeuvre(Characters, slot, cold, mode));
+
+    /// <summary>
+    /// Stands up <paramref name="actor"/> (player character or NPC) when staying low by choice. Serial phases only.
+    /// </summary>
+    public bool StandUp(CharacterId actor) => RunSerialOrder(() =>
+        Characters.TryResolveNext(actor, out int slot) && Characters.Cold(slot) is { } cold && Orders.StandUp(cold));
+
+    /// <summary>
+    /// Executes a serial order or stance mutation, opening a brief inputs phase when called between ticks.
+    /// </summary>
+    T RunSerialOrder<T>(Func<T> action)
+    {
+        if (Characters.Phase == TablePhase.Parallel) throw new InvalidOperationException("Orders are given in the serial phases only.");
+                if (Characters.Phase != TablePhase.Outside) return action();
+
+        Characters.BeginTick();
+        Characters.Phase = TablePhase.Inputs;
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            Characters.Phase = TablePhase.Outside;
+            Characters.EndTick();
+        }
+    }
+
+    /// <summary>
+    /// Creates an unbound <see cref="OrderEntry"/> for <paramref name="row"/> on <paramref name="actor"/> using the row's native
+    /// <see cref="IOrderOwner"/> (<see cref="OrderOwnerOf"/>), applying <see cref="OrderOptions.BindOwner"/>,
+    /// <see cref="OrderOptions.DetailKind"/>, <see cref="OrderOptions.Detail"/> and <see cref="OrderOptions.Reach"/>.
+    /// Returns null when no system owns <paramref name="row"/> as an order. Call <see cref="AuthorizeOrder"/> before checking or queueing.
+    /// </summary>
+    public OrderEntry? CreateOrder(CharacterId actor, TaskType row, OrderOptions? options = null)
+    {
+        var o = options ?? new OrderOptions();
+        if (o.Reach is { } reach && !(float.IsFinite(reach) && reach >= 0))
+            throw new ArgumentOutOfRangeException(nameof(options), "An order's reach must be a finite number of 0 or more.");
+        if (OrderOwnerOf(row, o.Site is not null) is not { } owner) return null;
+
+        var target = o.Target ?? CharacterId.None;
+        var detail = o.Detail ?? owner.LoadDetail(this, actor, row, o.DetailKind, target);
+        var effectiveOwner = o.BindOwner is { } bind ? bind(owner) : owner;
+        return new OrderEntry(row, effectiveOwner) { Target = target, Site = o.Site, Point = o.Point, Detail = detail, Reach = o.Reach };
+    }
+
+    /// <summary>
+    /// Authorizes and readies <paramref name="entry"/> for <paramref name="actor"/>: binds <paramref name="source"/> when provided, requires
+    /// <see cref="BindFacilityOrder"/> with <paramref name="grant"/> for delegated player facility orders under
+    /// <see cref="PlayerRegistry.RequiresExplicitControl"/>, otherwise marks the entry trusted and invokes <see cref="IOrderOwner.Restored"/>.
+    /// Returns false without trusting when <paramref name="actor"/> does not resolve or facility control authorization fails.
+    /// </summary>
+    public bool AuthorizeOrder(CharacterId actor, OrderEntry entry, SimCommand? source = null, PlayerSeat? issuer = null)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (!Characters.TryResolveNext(actor, out int slot) || Characters.Cold(slot) is not { } cold) return false;
+        if (source is not null && Players.SeatOf(source) is { } sourceSeat && cold.IsPlayer && !sourceSeat.MayOrder(Characters, actor))
+            return false;
+        if (issuer is not null && cold.IsPlayer && !issuer.MayOrder(Characters, actor))
+            return false;
+
+        entry.Owner.Restored(this, entry);
+        return true;
+    }
+
+    static bool RequiresFacilityGrant(TaskType row) => row is TaskType.UseBed or TaskType.PutSomeoneInBed
+        or TaskType.OperateStorage or TaskType.OperateMachinery or TaskType.OperateAutomaticMachinery;
+
+    /// <summary>
     /// <see cref="GiveOrder(CharacterId, TaskType, OrderOptions)"/> in a serial phase.
     /// </summary>
     OrderCheck Give(CharacterId actor, TaskType row, OrderOptions o)
@@ -87,24 +188,15 @@ public sealed partial class World
         if (!Characters.TryResolveNext(actor, out int slot) || Characters.Cold(slot) is null) return OrderCheck.Gone;
         if (row == TaskType.MoveCusOrdered && SystemOf<MovementSystem>() is { } movement)
             return movement.GiveMove(this, slot, o.Point, o.Queued);
-        if (EntryOf(row, actor, o.Target ?? CharacterId.None, o.Site, o.Point, o.Reach) is not { } entry)
+        if (row == TaskType.Pickup && o.GroundItemId is { } groundId && SystemOf<PlayerSystem>()?.PickUps is { } pickUps)
+            return pickUps.GivePickUp(this, slot, groundId, o.Alt, o.Queued, o.Reach);
+        if (CreateOrder(actor, row, o) is not { } entry)
             return OrderCheck.Gone;
+        if (!AuthorizeOrder(actor, entry, o.SourceCommand, o.IssuerSeat))
+            return OrderCheck.Blocked("actor_control_required");
 
         entry.Owner.Restored(this, entry);
         return PlayerOrders.Give(this, slot, entry, o.Queued);
-    }
-
-    /// <summary>
-    /// The order entry of <paramref name="row"/> for <paramref name="actor"/> with its parts, owned by the row's order owner
-    /// (<see cref="OrderOwnerOf"/>), with the detail its owner gives a saved order of that row (<see cref="IOrderOwner.LoadDetail"/>, its plain
-    /// kind: a lock order's walk with its row's work, the player's pick of an attack); null for a row no system owns as an order.
-    /// </summary>
-    OrderEntry? EntryOf(TaskType row, CharacterId actor, CharacterId target, string? site, Vector3 point, float? reach = null)
-    {
-        if (OrderOwnerOf(row, site is not null) is not { } owner) return null;
-
-        var detail = owner.LoadDetail(this, actor, row, 0, target);
-        return new OrderEntry(row, owner) { Target = target, Site = site, Point = point, Detail = detail, Reach = reach };
     }
 
     /// <summary>

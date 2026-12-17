@@ -202,6 +202,7 @@ public sealed partial class FixtureRegistry
             data.ResidentAdmit(site, player));
         foreach (var b in town.Buildings.ToList())
         {
+            if (HasTransferredTitle(b.Key)) continue;
             bool home = homes.TryGetValue(b.Key, out var template);
             bool ruined = home && ResidentRuins.Ruins(data.Db, template!, b);
             if (reset.Contains(b.Key)) SetRuin(world, data, site, b, home ? ruined : b.LevelDestroyed);

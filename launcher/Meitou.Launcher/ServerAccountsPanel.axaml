@@ -1,0 +1,56 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Meitou.Launcher.ServerAccountsPanel">
+  <Border Classes="warm-well" Padding="14,6">
+    <StackPanel>
+      <Border Classes="row">
+        <Grid ColumnDefinitions="*,480">
+          <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+            <TextBlock Classes="name" Text="Player identity" />
+            <TextBlock Classes="desc" Text="Each identity keeps its own ECDSA P-256 player.key file so servers recognise your clan seat, admin permissions and allowlist entry across name changes." TextWrapping="Wrap" />
+          </StackPanel>
+          <DockPanel Grid.Column="1" VerticalAlignment="Center">
+            <Button DockPanel.Dock="Right" Classes="danger" Content="Delete" Click="DeleteAccount_Click" Margin="6,0,0,0"
+                    ToolTip.Tip="Delete the selected player identity key file" />
+            <Button DockPanel.Dock="Right" Content="Open folder" Click="OpenAccountsFolder_Click" Margin="6,0,0,0"
+                    ToolTip.Tip="Open the folder holding your player.key identity files" />
+            <ComboBox x:Name="AccountBox" HorizontalAlignment="Stretch" SelectionChanged="AccountBox_SelectionChanged" />
+          </DockPanel>
+        </Grid>
+      </Border>
+
+      <Border Classes="row">
+        <Grid ColumnDefinitions="*,480">
+          <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+            <TextBlock Classes="name" Text="Identity key" />
+            <TextBlock Classes="desc" Text="Share this public key fingerprint with a server host for allowlisting or legacy Coop save clan binding. Never share the .key file itself." TextWrapping="Wrap" />
+          </StackPanel>
+          <DockPanel Grid.Column="1" VerticalAlignment="Center">
+            <Button DockPanel.Dock="Right" Content="Copy key" Click="CopyKey_Click" Margin="6,0,0,0"
+                    ToolTip.Tip="Copy the key_... identity string to the clipboard" />
+            <Border Classes="well" Padding="10,6" VerticalAlignment="Center">
+              <TextBlock x:Name="ActiveIdentityText" FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, Menlo, monospace"
+                         FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </Border>
+          </DockPanel>
+        </Grid>
+      </Border>
+
+      <Border Classes="row last">
+        <Grid ColumnDefinitions="*,480">
+          <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+            <TextBlock Classes="name" Text="Add or import identity" />
+            <TextBlock Classes="desc" Text="Create a separate identity for testing another clan seat, or import an existing player.key backup." TextWrapping="Wrap" />
+          </StackPanel>
+          <DockPanel Grid.Column="1" VerticalAlignment="Center">
+            <Button DockPanel.Dock="Right" Content="Import key" Click="ImportAccount_Click" Margin="6,0,0,0"
+                    ToolTip.Tip="Import an existing player.key file under the typed identity name" />
+            <Button DockPanel.Dock="Right" Content="Create identity" Click="CreateAccount_Click" Margin="6,0,0,0"
+                    ToolTip.Tip="Generate a new ECDSA P-256 player.key under this name" />
+            <TextBox x:Name="NewAccountNameBox" PlaceholderText="New identity name" />
+          </DockPanel>
+        </Grid>
+      </Border>
+    </StackPanel>
+  </Border>
+</UserControl>

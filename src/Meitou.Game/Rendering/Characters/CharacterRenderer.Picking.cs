@@ -1,5 +1,6 @@
 using System.Numerics;
 using Meitou.Game.Rendering.Frame;
+using Meitou.Simulation;
 
 namespace Meitou.Game.Rendering.Characters;
 
@@ -46,6 +47,36 @@ internal sealed partial class CharacterRenderer
     /// How much a pick box is grown on every side, in its own units (a limb's few vertices make a thin box; animation stretches skin between bones).
     /// </summary>
     const float PickPadding = 0.4f;
+
+    /// <summary>
+    /// The optional broad phase for scene rays against the latest rendered poses.
+    /// </summary>
+    readonly CharacterSceneRays _sceneRays = new();
+
+    /// <summary>
+    /// The nearest posed scene character met by the ray.
+    /// </summary>
+    internal (CharacterId Character, float Distance)? SceneRayHit(Vector3 origin, Vector3 direction, float limit, CharacterId ignore)
+    {
+        if (_sceneRays.Stamp != _updateStamp) IndexSceneRays();
+
+        return _sceneRays.Cast(this, origin, direction, limit, ignore);
+    }
+
+    /// <summary>
+    /// Indexes the posed character bounds once per renderer update, on demand.
+    /// </summary>
+    void IndexSceneRays()
+    {
+        _sceneRays.Reset(_updateStamp);
+        for (int i = 0; i < _liveCount; i++)
+        {
+            ref readonly var live = ref _live[i];
+            if (live.PortraitOnly || live.SceneCharacter is not { } id || live.State.Posed < 0) continue;
+
+            _sceneRays.Add(id, live.Key, live.State.Centre, live.State.Radius * MathF.Sqrt(1.2f));
+        }
+    }
 
     /// <summary>
     /// Where the crossbow in the character <paramref name="key"/>'s hands fires from: the place of its first loaded bolt (the original's muzzle,

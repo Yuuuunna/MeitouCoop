@@ -1,0 +1,77 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:Meitou.Launcher"
+             x:Class="Meitou.Launcher.CoopPage">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Classes="header" Margin="0,0,0,12">
+      <DockPanel>
+        <TextBlock x:Name="ActiveClientSourceBadge" DockPanel.Dock="Right" Classes="aside" />
+        <TextBlock Text="Multiplayer" />
+      </DockPanel>
+    </Border>
+
+    <ScrollViewer Classes="page">
+      <StackPanel Spacing="12" Margin="0,0,12,8">
+        <!-- Quick-Join Server Card -->
+        <Border Classes="warm-well" Padding="14,6">
+          <StackPanel>
+            <Border Classes="row">
+              <Grid ColumnDefinitions="*,480">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                  <TextBlock Classes="name" Text="Server address" />
+                  <TextBlock Classes="desc" Text="Enter host:port, udp://host:port or tcp://host:port, or pick a recent server." TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                  <TextBox x:Name="ServerAddressBox" PlaceholderText="127.0.0.1:27880" LostFocus="ServerAddress_LostFocus" />
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Clear recent" Click="ClearRecent_Click" Margin="6,0,0,0" />
+                    <ComboBox x:Name="RecentServersBox" HorizontalAlignment="Stretch" PlaceholderText="Recent servers"
+                              SelectionChanged="RecentServers_SelectionChanged" />
+                  </DockPanel>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <Border Classes="row">
+              <Grid ColumnDefinitions="*,480">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                  <TextBlock Classes="name" Text="Transport and display name" />
+                  <TextBlock Classes="desc" Text="Socket transport when the address has no scheme, and optional in-game player name (--player-id)." TextWrapping="Wrap" />
+                </StackPanel>
+                <Grid Grid.Column="1" ColumnDefinitions="170,8,*" VerticalAlignment="Center">
+                  <ComboBox Grid.Column="0" x:Name="JoinTransportBox" HorizontalAlignment="Stretch" SelectionChanged="JoinTransport_Changed">
+                    <ComboBoxItem Content="UDP (default)" Tag="udp" />
+                    <ComboBoxItem Content="TCP" Tag="tcp" />
+                  </ComboBox>
+                  <TextBox Grid.Column="2" x:Name="JoinPlayerNameBox" PlaceholderText="Player display name (optional)"
+                           LostFocus="JoinPlayerName_LostFocus" />
+                </Grid>
+              </Grid>
+            </Border>
+
+            <Border Classes="row last">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Classes="paper" MinWidth="210" MinHeight="40" Click="JoinServer_Click"
+                        ToolTip.Tip="Start MeitouClient and connect to this server using the selected player.key identity">
+                  <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                    <Path Data="M0,0 L0,16 L13,8 Z" Width="12" Height="14" Stretch="Uniform" VerticalAlignment="Center" />
+                    <TextBlock Text="Join server" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+                <CheckBox x:Name="PreConnectModSyncBox" Click="PreConnectModSync_Click" VerticalAlignment="Center" Margin="0,0,16,0">
+                  <StackPanel Spacing="1">
+                    <TextBlock Classes="name" Text="Synchronize server mods before joining" />
+                    <TextBlock Classes="desc" Text="Automatically switch your session load order and fetch missing Workshop data mods before opening the world; code mods still ask for confirmation." TextWrapping="Wrap" />
+                  </StackPanel>
+                </CheckBox>
+              </DockPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <!-- Multi-Identity Player Key Manager -->
+        <l:ServerAccountsPanel x:Name="AccountsPanel" />
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

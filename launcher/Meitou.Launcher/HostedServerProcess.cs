@@ -1,0 +1,353 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Meitou.Content;
+
+namespace Meitou.Launcher;
+
+/// <summary>
+/// Manages one dedicated <c>MeitouClient --server --no-gpu</c> child process, writes <c>meitou.server.json</c>, streams stdout/stderr to a bounded
+/// console buffer and disk log, and issues <c>save</c>, <c>stop</c>, and live console commands over loopback Source RCON.
+/// </summary>
+sealed class HostedServerProcess
+{
+    readonly Lock _gate = new();
+    readonly Queue<string> _lines = new();
+    Process? _process;
+    Task? _observer;
+    string _rconPassword = "";
+    int _rconPort;
+
+    /// <summary>
+    /// Raised on a background thread when the dedicated server process exits, passing the exit code and active save directory (if any).
+    /// </summary>
+    public event Action<int, string?>? ServerExited;
+
+    /// <summary>
+    /// Whether the hosted server process is currently running.
+    /// </summary>
+    public bool IsRunning => _observer is { IsCompleted: false };
+
+    /// <summary>
+    /// True once the server logs that its replication listener is ready.
+    /// </summary>
+    public bool IsReady { get; private set; }
+
+    /// <summary>
+    /// Exit code of the most recently stopped server run.
+    /// </summary>
+    public int? LastExitCode { get; private set; }
+
+    /// <summary>
+    /// Active save folder path (<c>&lt;data&gt;/save/&lt;name&gt;</c>) for the current or last run; null when started as an unnamed new game.
+    /// </summary>
+    public string? ActiveSaveDirectory { get; private set; }
+
+    /// <summary>
+    /// Logical save name for the current or last run.
+    /// </summary>
+    public string? ActiveSaveName { get; private set; }
+
+    /// <summary>
+    /// Path to <c>meitou.server.json</c> inside the launcher's active data folder.
+    /// </summary>
+    public static string ServerConfigPath => Path.Combine(LauncherConfig.DataDirectory, "meitou.server.json");
+
+    /// <summary>
+    /// Path to the persistent hosted-server log file.
+    /// </summary>
+    public static string LogFilePath => Path.Combine(LauncherConfig.DataDirectory, "logs", "hosted-server.log");
+
+    /// <summary>
+    /// Current console output snapshot (up to 300 recent lines).
+    /// </summary>
+    public string ConsoleSnapshot
+    {
+        get
+        {
+            lock (_gate) return string.Join(Environment.NewLine, _lines);
+        }
+    }
+
+    /// <summary>
+    /// Writes <c>meitou.server.json</c> and launches <c>MeitouClient --server --no-gpu</c>.
+    /// </summary>
+    public void Start(string clientExecutable, GameInstall install, HostedServerSettings settings)
+    {
+        if (IsRunning)
+            throw new InvalidOperationException("The dedicated server is already running.");
+
+        Directory.CreateDirectory(LauncherConfig.DataDirectory);
+        Directory.CreateDirectory(Path.GetDirectoryName(LogFilePath)!);
+        WriteServerConfigJson(ServerConfigPath, settings);
+
+        _rconPort = settings.RconPort;
+        _rconPassword = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+
+        string saveRoot = Path.Combine(LauncherConfig.DataDirectory, "save");
+        Directory.CreateDirectory(saveRoot);
+
+        string trimmedSave = settings.SaveName.Trim();
+        string? existingSaveDir = trimmedSave.Length > 0 ? Path.Combine(saveRoot, trimmedSave) : null;
+        bool loadExisting = existingSaveDir is not null && File.Exists(Path.Combine(existingSaveDir, "quick.save"));
+
+        ActiveSaveName = trimmedSave.Length > 0 ? trimmedSave : "shutdown";
+        ActiveSaveDirectory = Path.Combine(saveRoot, ActiveSaveName);
+
+        var start = new ProcessStartInfo(clientExecutable)
+        {
+            WorkingDirectory = LauncherConfig.DataDirectory,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        start.Environment[GameInstall.EnvironmentVariable] = install.Root;
+        start.Environment["MEITOU_DATA_DIR"] = LauncherConfig.DataDirectory;
+        start.Environment["MEITOU_RCON_PASSWORD"] = _rconPassword;
+
+        start.ArgumentList.Add("--server");
+        start.ArgumentList.Add("--no-gpu");
+        start.ArgumentList.Add("--utf8-names");
+        start.ArgumentList.Add("--listen");
+        start.ArgumentList.Add(settings.ListenPort.ToString(CultureInfo.InvariantCulture));
+        start.ArgumentList.Add("--transport");
+        start.ArgumentList.Add(string.Equals(settings.Transport, "tcp", StringComparison.OrdinalIgnoreCase) ? "tcp" : "udp");
+        start.ArgumentList.Add("--player-mode");
+        start.ArgumentList.Add(string.Equals(settings.PlayerMode, "coop", StringComparison.OrdinalIgnoreCase) ? "coop" : "clans");
+        if (settings.MaxPlayers > 0)
+        {
+            start.ArgumentList.Add("--max-players");
+            start.ArgumentList.Add(settings.MaxPlayers.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (settings.PauseWhenEmpty)
+            start.ArgumentList.Add("--pause-when-empty");
+
+        start.ArgumentList.Add("--rcon-port");
+        start.ArgumentList.Add(settings.RconPort.ToString(CultureInfo.InvariantCulture));
+        start.ArgumentList.Add("--rcon-bind");
+        start.ArgumentList.Add("127.0.0.1");
+
+        if (loadExisting)
+        {
+            start.ArgumentList.Add("--load");
+            start.ArgumentList.Add(existingSaveDir!);
+        }
+        else
+        {
+            start.ArgumentList.Add("--new-game");
+            if (!string.IsNullOrWhiteSpace(settings.NewGameStart))
+                start.ArgumentList.Add(settings.NewGameStart.Trim());
+        }
+
+        var writer = new StreamWriter(LogFilePath, append: true) { AutoFlush = true };
+        try
+        {
+            _process?.Dispose();
+            _process = Process.Start(start) ?? throw new InvalidOperationException("Failed to start dedicated server process.");
+        }
+        catch
+        {
+            writer.Dispose();
+            throw;
+        }
+
+        IsReady = false;
+        LastExitCode = null;
+        lock (_gate) _lines.Clear();
+
+        string header = $"[{DateTimeOffset.Now:O}] {clientExecutable} {string.Join(' ', start.ArgumentList)}";
+        AppendLine(header, writer);
+        _observer = ObserveAsync(_process, writer, ActiveSaveDirectory);
+    }
+
+    /// <summary>
+    /// Executes one RCON command against the running server and logs both the command and response to the live console.
+    /// </summary>
+    public async Task<string> ExecuteRconAsync(string command, CancellationToken ct = default)
+    {
+        if (!IsRunning)
+            throw new InvalidOperationException("The dedicated server is not running.");
+        if (string.IsNullOrWhiteSpace(command))
+            throw new ArgumentException("Enter an RCON command.", nameof(command));
+
+        string trimmed = command.Trim();
+        AppendExternalLine("> " + trimmed);
+        string reply = await ServerRconClient.ExecuteAsync(_rconPort, _rconPassword, trimmed, ct);
+        if (reply.Length > 0)
+        {
+            foreach (string line in reply.ReplaceLineEndings("\n").Split('\n'))
+                AppendExternalLine(line);
+        }
+
+        return reply;
+    }
+
+    /// <summary>
+    /// Saves the active world slot over RCON (<c>save &lt;saveName&gt;</c>).
+    /// </summary>
+    public Task<string> SaveWorldAsync(string? saveNameOverride = null, CancellationToken ct = default)
+    {
+        string target = !string.IsNullOrWhiteSpace(saveNameOverride)
+            ? saveNameOverride.Trim()
+            : !string.IsNullOrWhiteSpace(ActiveSaveName)
+                ? ActiveSaveName!
+                : "quicksave";
+
+        ActiveSaveName = target;
+        ActiveSaveDirectory = Path.Combine(LauncherConfig.DataDirectory, "save", target);
+        return ExecuteRconAsync("save " + target, ct);
+    }
+
+    /// <summary>
+    /// Saves the active slot (when named), requests a clean <c>stop</c> over RCON, and waits for exit before falling back to process termination.
+    /// </summary>
+    public async Task StopGracefullyAsync()
+    {
+        var proc = _process;
+        var obs = _observer;
+        if (proc is null || obs is null || obs.IsCompleted) return;
+
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(ActiveSaveName) && !string.Equals(ActiveSaveName, "shutdown", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    await ExecuteRconAsync("save " + ActiveSaveName);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or System.Net.Sockets.SocketException)
+                {
+                }
+            }
+
+            await ExecuteRconAsync("stop");
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or System.Net.Sockets.SocketException)
+        {
+            AppendExternalLine(LauncherText.Translate("RCON stop did not answer ({1}); terminating server process.", ex.Message));
+            try
+            {
+                if (!proc.HasExited) proc.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        using var waitTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            await obs.WaitAsync(waitTimeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                if (!proc.HasExited) proc.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+
+            await obs;
+        }
+    }
+
+    /// <summary>
+    /// Writes <c>meitou.server.json</c> using camelCase option keys matching <c>Meitou.Game.Host.ServerConfigFile</c>.
+    /// </summary>
+    public static void WriteServerConfigJson(string path, HostedServerSettings settings)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
+        {
+            w.WriteStartObject();
+            w.WriteNumber("listen", settings.ListenPort);
+            w.WriteString("transport", string.Equals(settings.Transport, "tcp", StringComparison.OrdinalIgnoreCase) ? "tcp" : "udp");
+            w.WriteString("playerMode", string.Equals(settings.PlayerMode, "coop", StringComparison.OrdinalIgnoreCase) ? "coop" : "clans");
+            w.WriteNumber("maxPlayers", Math.Max(0, settings.MaxPlayers));
+            w.WriteBoolean("pauseWhenEmpty", settings.PauseWhenEmpty);
+            w.WriteNumber("rconPort", settings.RconPort);
+            w.WriteString("rconBind", "127.0.0.1");
+            w.WriteEndObject();
+        }
+
+        AtomicFile.WriteAllText(path, System.Text.Encoding.UTF8.GetString(ms.ToArray()));
+    }
+
+    async Task ObserveAsync(Process process, StreamWriter log, string? saveDirectory)
+    {
+        int code = -1;
+        using (log)
+        {
+            try
+            {
+                await Task.WhenAll(
+                    DrainStreamAsync(process.StandardOutput, log),
+                    DrainStreamAsync(process.StandardError, log),
+                    process.WaitForExitAsync()).ConfigureAwait(false);
+                code = process.ExitCode;
+                LastExitCode = code;
+                AppendLine($"[{DateTimeOffset.Now:O}] " + LauncherText.Translate("Exit code: {1}", code), log);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException)
+            {
+                AppendLine(ex.Message, log);
+                await process.WaitForExitAsync().ConfigureAwait(false);
+                code = process.ExitCode;
+                LastExitCode = code;
+            }
+        }
+
+        string? finalSaveDir = saveDirectory;
+        if ((finalSaveDir is null || !Directory.Exists(finalSaveDir))
+            && Directory.Exists(Path.Combine(LauncherConfig.DataDirectory, "save", "shutdown")))
+        {
+            finalSaveDir = Path.Combine(LauncherConfig.DataDirectory, "save", "shutdown");
+        }
+
+        ServerExited?.Invoke(code, finalSaveDir);
+    }
+
+    async Task DrainStreamAsync(StreamReader reader, StreamWriter log)
+    {
+        while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+            AppendLine(line, log);
+    }
+
+    void AppendLine(string line, StreamWriter log)
+    {
+        lock (_gate)
+        {
+            if (line.Contains("listening on", StringComparison.OrdinalIgnoreCase)
+                || line.StartsWith("hub ", StringComparison.OrdinalIgnoreCase)
+                || line.StartsWith("rcon ", StringComparison.OrdinalIgnoreCase))
+            {
+                IsReady = true;
+            }
+
+            EnqueueBounded(line);
+            try
+            {
+                log.WriteLine(line);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    public void AppendExternalLine(string line)
+    {
+        lock (_gate) EnqueueBounded(line);
+    }
+
+    void EnqueueBounded(string line)
+    {
+        _lines.Enqueue(line.Length > 2000 ? line[..2000] : line);
+        while (_lines.Count > 300) _lines.Dequeue();
+    }
+}

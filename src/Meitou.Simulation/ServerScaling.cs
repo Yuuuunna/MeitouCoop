@@ -385,4 +385,23 @@ public sealed record ServerScaling
     public int CharacterCap(int seats) => seats > 1 ? ClanCharacterCap : SoloCharacterCap;
 
     #endregion
+
+    #region Experience multipliers
+
+    /// <summary>
+    /// Built-in experience multiplier for characters in human player squads (1 = vanilla; negative or NaN ignored).
+    /// </summary>
+    public float SquadXp { get; init; } = 1f;
+
+    /// <summary>
+    /// Built-in experience multiplier for non-player NPC characters (1 = vanilla; negative or NaN ignored).
+    /// </summary>
+    public float OthersXp { get; init; } = 1f;
+
+    /// <summary>
+    /// Optional per-skill experience multiplier overrides for human player squads indexed by <c>SkillType</c>; entries below 0 inherit <see cref="SquadXp"/>.
+    /// </summary>
+    public IReadOnlyList<float>? SquadSkillXp { get; init; }
+
+    #endregion
 }

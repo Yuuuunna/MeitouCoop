@@ -1144,10 +1144,12 @@ sealed class GameSaves(GameHost host)
         {
             (data.BodyOptions.Dismemberment, data.BodyOptions.Decapitation, data.BodyOptions.AdvancedRagdolls) =
                 (gameplay.Dismemberment, host.Config.Decapitation, host.Config.AdvancedRagdolls);
-            BodyRates.Apply(host.Config, data.BodyOptions);
+            BodyRates.Apply(host.Config, data.BodyOptions, host.GameOptions);
         }
 
         if (host.LocalWorld is not { } world) return;   // a replica's server has the world's settings
+
+        host.Modding.PublishServerSettings(world);
 
         foreach (var population in world.Systems.OfType<PopulationSystem>())
         {

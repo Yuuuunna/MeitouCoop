@@ -86,6 +86,11 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     bool _punchReachFix;
 
     /// <summary>
+    /// The world's minimum active windup, in simulation ticks; zero preserves normal attack timing.
+    /// </summary>
+    int _minimumMeleeWindupTicks;
+
+    /// <summary>
     /// The tick whose schedule copied the state arrays last.
     /// </summary>
     long _scheduledTick = -1;
@@ -153,6 +158,17 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     /// <c>FUN_1406661d0</c>, <b>Verified</b>).
     /// </summary>
     public void UseAttackSlots(int? slots) => AttackSlots = Math.Max(1, slots ?? _combat.MaxNumAttackSlots);
+
+    /// <summary>
+    /// Sets the minimum windup for new melee swings in this world, whether automatic or manually started. Zero disables the floor.
+    /// Existing swings keep their clocks. Call in a serial world phase.
+    /// </summary>
+    public void SetMinimumMeleeWindupTicks(World world, int ticks)
+    {
+        RequireSerial(world);
+        ArgumentOutOfRangeException.ThrowIfNegative(ticks);
+        _minimumMeleeWindupTicks = ticks;
+    }
 
     /// <summary>
     /// Stuck bolts kept in the world per bolt mesh (the settings' <c>harpoonLimit</c>, <see cref="CombatOptions.StuckLimit"/>): past it the one that
@@ -341,13 +357,31 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     {
         var s = StateOf(id);
         if (s.AttackTech >= 0 && s.AttackTicks > 0)
-            return (_techniques[s.AttackTech], Math.Clamp((tick - s.AttackStart) / (float)s.AttackTicks, 0, 1), true);
+            return (_techniques[s.AttackTech], Math.Clamp(s.AttackClipTicksAt(tick) / s.AttackTicks, 0, 1), true);
 
         if (s.ReactTech >= 0 && s.ReactTicks > 0)
             return (_techniques[s.ReactTech], Math.Clamp((tick - s.ReactStart) / (float)s.ReactTicks, 0, 1), false);
 
         return null;
     }
+
+    /// <summary>
+    /// Active stretched or held melee windup state for replication on <see cref="CharacterSnapshot"/> (<c>MountCombat</c>); returns null when the
+    /// character is not in a stretched or held melee windup so delta frames cost 0 bits.
+    /// </summary>
+    internal (ushort ExtraTicks, float Rate)? ActiveSwingWindupOf(CharacterId id, long tick)
+    {
+        var s = StateOf(id);
+        if (s.AttackTech < 0 || s.AttackTicks <= 0 || tick >= s.AttackEnd) return null;
+        if (s.AttackWindup.Extra <= 0 && !s.ManualWindup) return null;
+
+        ushort extra = (ushort)Math.Clamp(s.AttackWindup.Extra, 0, ushort.MaxValue);
+        float rate = s.ManualWindup ? 0f : s.AttackWindup.Rate(tick - s.AttackStart);
+        if (extra == 0 && MathF.Abs(rate - 1f) < 1e-4f) return null;
+
+        return (extra, rate);
+    }
+
 
     /// <summary>
     /// The first mod's move (<see cref="SimulationExtensions.CombatMoves"/>) for a character the combat system holds in no move or reaction of its
@@ -413,6 +447,17 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         _projectiles.Hash(ref hasher);
         _turretManning.Hash(ref hasher);
         _modMoves?.Hash(ref hasher);
+        if (_minimumMeleeWindupTicks > 0)
+        {
+            hasher.Add(0x57494E44);
+            hasher.Add(_minimumMeleeWindupTicks);
+        }
+
+        if (_initiativeWaitCap is { } cap)
+        {
+            hasher.Add(0x494E4341);
+            hasher.Add(cap);
+        }
     }
 
     /// <summary>
@@ -525,7 +570,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
                         Seat = order.Seat,
                         Detail = new PickedAttack(order, victimFighting, world.Tick),
                     };
-                    PlayerOrders.Give(world, a, entry, order.Queued);
+                    PlayerOrders.Give(world, a, world.BindOrder(order, entry), order.Queued);
                 }
 
                 continue;
@@ -547,7 +592,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
             if (!table.TryResolveNext(id, out int g) || table.Cold(g) is not { IsPlayer: true } cold) continue;
             if (shoot.Queued && cold.OrderQueue.Any(e => e.Row == TaskType.ShootAtTarget && e.Target == shoot.Target)) continue;
 
-            PlayerOrders.Give(world, g, ShootAt.Order(shoot.Target), shoot.Queued);
+            PlayerOrders.Give(world, g, world.BindOrder(shoot, ShootAt.Order(shoot.Target)), shoot.Queued);
         }
     }
 
@@ -704,6 +749,8 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     /// </summary>
     void IOrderOwner.Start(World world, int slot, OrderEntry order)
     {
+        if (!world.ValidOrder(slot, order)) return;
+
         var table = world.Characters;
         var id = table.IdOf(slot);
         if (order.Row == TaskType.AttackEnemies)
@@ -975,6 +1022,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         if (cold.InCombat) s.ListEpoch++;
 
         s.TaskSlot = -1;
+        s.InitiativeWait = 0;
         EndFight(table, slot);
     }
 
@@ -1020,6 +1068,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         _projectiles.Fly(world, this);
         TickTurrets(world);
         _index.Build(_read, world.Characters, world.Grid);
+        IndexManualSwings(world);
     }
 
     /// <summary>
@@ -1042,6 +1091,8 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
             if (t < 0 || t >= prev.Length || !prev[t].Alive || prev[t].Generation != s.TargetGeneration) continue;
 
             var cold = table.Cold(i)!;
+            if (cold.DirectMotion.Active) continue;
+
             var from = new Vector2(prev[i].Position.X, prev[i].Position.Z);
             var to = new Vector2(prev[t].Position.X, prev[t].Position.Z);
             var delta = to - from;

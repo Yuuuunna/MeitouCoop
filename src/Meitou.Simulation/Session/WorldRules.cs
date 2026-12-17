@@ -3,12 +3,85 @@ using Meitou.Simulation.Bodies;
 namespace Meitou.Simulation.Session;
 
 /// <summary>
+/// Kind of a server-side code-mod setting replicated to clients for inspection and live DM/admin editing.
+/// </summary>
+public enum ServerModSettingKind : byte
+{
+    /// <summary>
+    /// Boolean toggle (<c>"true"</c> / <c>"false"</c>).
+    /// </summary>
+    Bool = 0,
+
+    /// <summary>
+    /// Whole-number slider or input.
+    /// </summary>
+    Int = 1,
+
+    /// <summary>
+    /// Floating-point slider.
+    /// </summary>
+    Float = 2,
+
+    /// <summary>
+    /// Enumerated string choice among <see cref="ServerModSettingEntry.Choices"/>.
+    /// </summary>
+    Choice = 3,
+}
+
+/// <summary>
+/// One server code-mod setting definition and its authoritative current value, replicated in <see cref="WorldRules.ModSettings"/> and
+/// <c>HostAnswers</c> so clients receive the server's values and authenticated admins can edit even server-only mods' settings live in-game.
+/// </summary>
+/// <param name="Key">Setting key within the mod.</param>
+/// <param name="Label">Display label declared by the mod.</param>
+/// <param name="Hint">Optional description/tooltip declared by the mod.</param>
+/// <param name="Kind">Setting value kind.</param>
+/// <param name="Value">Current authoritative value formatted invariantly (<c>true</c>/<c>false</c>, integer, float, or choice key).</param>
+/// <param name="DefaultValue">Declared default value formatted invariantly.</param>
+/// <param name="Min">Slider minimum for numeric kinds.</param>
+/// <param name="Max">Slider maximum for numeric kinds.</param>
+/// <param name="Step">Slider step for numeric kinds.</param>
+/// <param name="Format">Display format string for float sliders.</param>
+/// <param name="Choices">Choice keys and labels (<c>"key=Label"</c>) for <see cref="ServerModSettingKind.Choice"/>.</param>
+public sealed record ServerModSettingEntry(
+    string Key,
+    string Label,
+    string? Hint,
+    ServerModSettingKind Kind,
+    string Value,
+    string DefaultValue,
+    float Min = 0f,
+    float Max = 0f,
+    float Step = 0f,
+    string Format = "0.##",
+    IReadOnlyList<string>? Choices = null);
+
+/// <summary>
+/// All replicated <c>ModSettings</c> entries of one code mod loaded on the server.
+/// </summary>
+/// <param name="ModId">Code mod manifest id (<c>meitou.json</c> <c>id</c>).</param>
+/// <param name="ModName">Human-readable mod display name.</param>
+/// <param name="ServerOnly">Whether this mod runs only on the server.</param>
+/// <param name="Entries">Declared settings and their current authoritative values in registration order.</param>
+public sealed record ServerModSettingGroup(
+    string ModId,
+    string ModName,
+    bool ServerOnly,
+    IReadOnlyList<ServerModSettingEntry> Entries);
+
+/// <summary>
 /// The rules the world plays by that the interface and the mods read (<see cref="WorldSnapshot.Rules"/>): the seed, the switches of the settings'
-/// Fixes and gameplay pages (<c>WorldSwitch</c>), the body options' limits and multipliers and the ground item limit. Made again each publish and
-/// kept as the same object while nothing in it moves (<see cref="WorldSnapshot.RulesRevision"/> counts the changes).
+/// Fixes and gameplay pages (<c>WorldSwitch</c>), the body options' limits and multipliers, the ground item limit, and the server's live code-mod
+/// <see cref="ModSettings"/>. Made again each publish and kept as the same object while nothing in it moves (<see cref="WorldSnapshot.RulesRevision"/>
+/// counts the changes).
 /// </summary>
 public sealed record WorldRules
 {
+    /// <summary>
+    /// Shared empty mod settings list so reference equality holds across ticks when no server mod settings are registered.
+    /// </summary>
+    public static readonly IReadOnlyList<ServerModSettingGroup> EmptyModSettings = [];
+
     /// <summary>
     /// Keep each client camera but an admin's near its own squads (<see cref="ServerScaling.ForceCameraLeash"/>).
     /// </summary>
@@ -226,6 +299,13 @@ public sealed record WorldRules
     public BodyOptions? Body { get; init; }
 
     /// <summary>
+    /// Authoritative code-mod <c>ModSettings</c> groups and values replicated from the server (<see cref="World.ServerModSettings"/>); empty in
+    /// single-player or when no server mod declares settings. Kept as a reference-stable array so <c>RuleViews</c> only bumps
+    /// <see cref="WorldSnapshot.RulesRevision"/> when a setting actually changes.
+    /// </summary>
+    public IReadOnlyList<ServerModSettingGroup> ModSettings { get; init; } = EmptyModSettings;
+
+    /// <summary>
     /// The rules of <paramref name="world"/> now, its population's body options <paramref name="body"/> (null: none).
     /// </summary>
     internal static WorldRules Of(World world, BodyOptions? body) => new()
@@ -272,5 +352,6 @@ public sealed record WorldRules
         GroundItemLimit = world.GroundItems.Limit,
         Landlords = world.Landlords,
         Body = body is null ? null : body with { },
+        ModSettings = world.ServerModSettings,
     };
 }

@@ -85,6 +85,7 @@ static class Program
             Console.WriteLine(GameOptions.Usage);
             return 2;
         }
+        Multiplayer.PlayerKeyFile.Configure(game.PlayerKey);
         if (game.Utf8Names) GameNameEncoding.UseUtf8();
         if (CheckScreenshotOptions(game, world) is { } screenshotExit) return screenshotExit;
         if (CheckNoGpuOptions(game, world) is { } noGpuExit) return noGpuExit;
@@ -242,9 +243,13 @@ static class Program
         // The launcher benchmark runs on the base data alone: no data or code mods, whatever mods.cfg, --mods-cfg or MEITOU_MODS_CFG say.
         if (game.Benchmark is not null)
         {
+            DataFolder.UseSessionModsDirectory(null);
             ModList.UseNoMods();
             return null;
         }
+
+        if (DataFolder.SessionModsRoot is { } sessionMods)
+            Console.WriteLine($"mods      session mods directory: {sessionMods}");
 
         try
         {
@@ -357,7 +362,7 @@ static class Program
         if (game.Battle is not null) PlaceBattle(game, rest, world);
 
         // The game data is read with the code mods' data phase (docs/modding.md "Data phase").
-        var dataPhase = new ModDataPhase(install);
+        var dataPhase = new ModDataPhase(install, game.Server);
         Data.GameDatabase? db = null;
         Data.Gameplay.NewGameStart? start = null;
         if ((game.ListStarts || game.NewGame) && PrepareNewGame(install, dataPhase, game, rest, world, out db, out start) is { } startExit)
@@ -403,7 +408,7 @@ static class Program
     {
         // The animation sandbox: no world, a flat floor (docs/simulation.md "Sandbox"). The real game data is still loaded for the characters and
         // animations.
-        var dataPhase = new ModDataPhase(install);
+        var dataPhase = new ModDataPhase(install, game.Server);
         var db = dataPhase.LoadData();
         (world.NoTextures, world.NoObjects, world.NoFoliage, world.NoWater, world.NoFogFeatures,
             world.WaterReflection, world.DistantZones) = (true, true, true, true, true, 0, 0);

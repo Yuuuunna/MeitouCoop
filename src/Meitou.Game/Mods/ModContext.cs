@@ -33,10 +33,6 @@ public sealed class ModContext
     /// The mod's saved setting values (key to text), applied by <see cref="AddSettings"/>; null when none were saved.
     /// </summary>
     readonly IReadOnlyDictionary<string, string>? _savedSettings;
-    /// <summary>
-    /// The mod's Harmony instance, made on first use.
-    /// </summary>
-    Harmony? _harmony;
 
     /// <summary>
     /// Made by the host for one mod before its <see cref="IMod.Initialize"/>; its random purpose comes from the manifest id.
@@ -87,6 +83,11 @@ public sealed class ModContext
     public CodeModManifest Manifest => Mod.Manifest;
 
     /// <summary>
+    /// Whether this code mod runs in a graphical client host (false when running <c>--server --no-gpu</c>).
+    /// </summary>
+    public bool IsClientHost { get; internal init; }
+
+    /// <summary>
     /// The game data with every enabled mod merged in.
     /// </summary>
     public GameDatabase Data { get; }
@@ -110,12 +111,7 @@ public sealed class ModContext
     /// <summary>
     /// The mod's Harmony instance (id: the manifest id) on the game's one copy of Harmony.
     /// </summary>
-    public Harmony Harmony => _harmony ??= new Harmony(Id);
-
-    /// <summary>
-    /// Whether the mod used its Harmony instance.
-    /// </summary>
-    internal bool HasHarmony => _harmony is not null;
+    public Harmony Harmony => Mod.Harmony;
 
     /// <summary>
     /// The entry instance of a declared dependency (docs/modding-dependencies.md "Using a dependency"), typed as the framework's own type or an
@@ -221,12 +217,20 @@ public sealed class ModContext
     /// gain. Safe to call from any thread; multiple mods compose automatically. Pass <see cref="AudioModulation.Identity"/> or call
     /// <see cref="ClearAudioModulation"/> to remove it.
     /// </summary>
-    public void SetAudioModulation(AudioModulation modulation) => _registry.AudioModulations.Set(Id, modulation);
+    public void SetAudioModulation(AudioModulation modulation)
+    {
+        _registry.AudioModulations.Set(Id, modulation);
+        if (_world() is { EventCollector: not null } authority) authority.ModVisuals.SetAudio(authority, Id, modulation);
+    }
 
     /// <summary>
     /// Clears this mod's playback audio modulation (<see cref="SetAudioModulation"/>).
     /// </summary>
-    public void ClearAudioModulation() => _registry.AudioModulations.Drop(Id);
+    public void ClearAudioModulation()
+    {
+        _registry.AudioModulations.Drop(Id);
+        if (_world() is { EventCollector: not null } authority) authority.ModVisuals.SetAudio(authority, Id, AudioModulation.Identity);
+    }
 
     /// <summary>
     /// Posts <paramref name="sound"/> as a loose file when it names a <c>.wav</c> (true: handled, whether it was found or not, its handle in
@@ -260,13 +264,13 @@ public sealed class ModContext
         if (!float.IsFinite(volume) || volume < 0 || volume > 4 || ResolveSound(sound) is not { } name) return false;
         if (SoundPlace(at) is not var (on, point)) return false;
 
-        _world()?.PostSound(new Simulation.PostedSound(name) { Volume = volume }, on, point, out handle);
+        _world()?.PostSound(new Simulation.PostedSound(name) { Volume = volume, Anchor = at }, on, point, out handle);
         return true;
     }
 
     /// <summary>
     /// The character or point a sound on <paramref name="at"/> plays on; null when it is not there (or off the host's thread for a building or
-    /// bolt).
+    /// bolt without an authoritative world fallback).
     /// </summary>
     (CharacterId On, System.Numerics.Vector3 At)? SoundPlace(in EffectAnchor at)
     {
@@ -277,8 +281,11 @@ public sealed class ModContext
             case EffectAnchorKind.Bone or EffectAnchorKind.Weapon:
                 return at.Character.IsNone ? null : (at.Character, default);
             default:
-                if (!_registry.Effects.OnHostThread || _registry.Effects.Locate?.Invoke(at) is not { } place) return null;
-                return (CharacterId.None, place);
+                if (_registry.Effects.OnHostThread && _registry.Effects.Locate?.Invoke(at) is { } place)
+                    return (CharacterId.None, place);
+                if (_world() is { EventCollector: not null })
+                    return (CharacterId.None, default);
+                return null;
         }
     }
 
@@ -838,8 +845,13 @@ public sealed class ModContext
     /// thread, from a host-side callback such as a combat hit feed, never a tick system; started at the next frame. False when rejected (logged
     /// once per mod and problem).
     /// </summary>
-    public bool PlayEffect(string effect, EffectAnchor anchor, float seconds = 1, System.Numerics.Vector3? tint = null) =>
-        _registry.Effects.Play(Id, effect, anchor, tint, seconds);
+    public bool PlayEffect(string effect, EffectAnchor anchor, float seconds = 1, System.Numerics.Vector3? tint = null)
+    {
+        bool local = _registry.Effects.Play(Id, effect, anchor, tint, seconds);
+        bool server = _world() is { EventCollector: not null } authority
+            && authority.ModVisuals.Play(authority, Id, effect, _registry.Effects.System(effect) ?? effect, anchor, tint, seconds, kept: false);
+        return local || server;
+    }
 
     /// <summary>
     /// Plays a display-only effect at a world point: <see cref="PlayEffect(string, EffectAnchor, float, System.Numerics.Vector3?)"/> on
@@ -861,14 +873,25 @@ public sealed class ModContext
     /// <paramref name="seconds"/> from then rather than restarted (another tint restarts it), so a mod keeps an aura up by calling it within
     /// <see cref="ModEffects.MaxSeconds"/>.
     /// </summary>
-    public bool KeepEffect(string effect, EffectAnchor anchor, float seconds, System.Numerics.Vector3? tint = null) =>
-        _registry.Effects.Keep(Id, effect, anchor, tint, seconds);
+    public bool KeepEffect(string effect, EffectAnchor anchor, float seconds, System.Numerics.Vector3? tint = null)
+    {
+        bool local = _registry.Effects.Keep(Id, effect, anchor, tint, seconds);
+        bool server = _world() is { EventCollector: not null } authority
+            && authority.ModVisuals.Play(authority, Id, effect, _registry.Effects.System(effect) ?? effect, anchor, tint, seconds, kept: true);
+        return local || server;
+    }
 
     /// <summary>
     /// Ends this mod's kept <paramref name="effect"/> on <paramref name="anchor"/> (<see cref="KeepEffect"/>); its particles live out. False when
     /// it keeps none there.
     /// </summary>
-    public bool StopEffect(string effect, EffectAnchor anchor) => _registry.Effects.Stop(Id, effect, anchor);
+    public bool StopEffect(string effect, EffectAnchor anchor)
+    {
+        bool local = _registry.Effects.Stop(Id, effect, anchor);
+        bool server = _world() is { EventCollector: not null } authority
+            && authority.ModVisuals.StopEffect(authority, Id, effect, anchor);
+        return local || server;
+    }
 
     /// <summary>
     /// Makes <paramref name="target"/> give off light of its own (docs/modding.md "Glow"), display only: a whole character, the blade it holds
@@ -878,13 +901,24 @@ public sealed class ModContext
     /// before it ends keeps it up with no restart. Particles are separate (<see cref="KeepEffect"/>). On the host's thread, as
     /// <see cref="PlayEffect(string, EffectAnchor, float, System.Numerics.Vector3?)"/>. False when rejected (logged once per mod and problem).
     /// </summary>
-    public bool Glow(GlowTarget target, System.Numerics.Vector3 colour, float seconds, float strength = 1) =>
-        _registry.Glows.Start(Id, target, colour, seconds, strength);
+    public bool Glow(GlowTarget target, System.Numerics.Vector3 colour, float seconds, float strength = 1)
+    {
+        bool local = _registry.Glows.Start(Id, target, colour, seconds, strength);
+        bool server = _world() is { EventCollector: not null } authority
+            && authority.ModVisuals.Glow(authority, Id, target, colour, seconds, strength);
+        return local || server;
+    }
 
     /// <summary>
     /// Fades out early the glow this mod set on <paramref name="target"/>; false when it set none there.
     /// </summary>
-    public bool StopGlow(GlowTarget target) => _registry.Glows.Stop(Id, target);
+    public bool StopGlow(GlowTarget target)
+    {
+        bool local = _registry.Glows.Stop(Id, target);
+        bool server = _world() is { EventCollector: not null } authority
+            && authority.ModVisuals.StopGlow(authority, Id, target);
+        return local || server;
+    }
 
     /// <summary>
     /// Tints <paramref name="target"/> (docs/modding.md "Glow"), display only: its surface's own colour blended towards <paramref name="colour"/>
@@ -893,8 +927,13 @@ public sealed class ModContext
     /// the character is also drawn, tinted, where walls and the ground hide it. One glow or tint a target: each replaces the other;
     /// <see cref="StopGlow"/> ends either. On the host's thread; false when rejected (logged once per mod and problem).
     /// </summary>
-    public bool Tint(GlowTarget target, System.Numerics.Vector3 colour, float seconds, float amount = 1, bool throughWalls = false) =>
-        _registry.Glows.Tint(Id, target, colour, seconds, amount, throughWalls);
+    public bool Tint(GlowTarget target, System.Numerics.Vector3 colour, float seconds, float amount = 1, bool throughWalls = false)
+    {
+        bool local = _registry.Glows.Tint(Id, target, colour, seconds, amount, throughWalls);
+        bool server = _world() is { EventCollector: not null } authority
+            && authority.ModVisuals.Glow(authority, Id, target, colour, seconds, amount, GlowMode.Tint, throughWalls);
+        return local || server;
+    }
 
     /// <summary>
     /// Keeps a display-only ribbon trail on <paramref name="anchor"/> (docs/modding.md "Trails"): every frame the anchor is drawn the trail takes its
@@ -903,13 +942,25 @@ public sealed class ModContext
     /// aside) it is renewed in place, taking the new style and scale, so a mod keeps a trail up while a character attacks. On the host's thread;
     /// false when rejected (logged once per mod and problem).
     /// </summary>
-    public bool KeepTrail(EffectAnchor anchor, TrailStyle style, float seconds) => _registry.Trails.Keep(Id, anchor, style, seconds);
+    public bool KeepTrail(EffectAnchor anchor, TrailStyle style, float seconds)
+    {
+        bool local = _registry.Trails.Keep(Id, anchor, style, seconds);
+        bool server = _world() is { EventCollector: not null } authority
+            && authority.ModVisuals.KeepTrail(authority, Id, anchor, style, seconds);
+        return local || server;
+    }
 
     /// <summary>
     /// Stops this mod's trail on <paramref name="anchor"/> taking new places (<see cref="KeepTrail"/>); what it drew fades out. False when it
     /// keeps none there.
     /// </summary>
-    public bool StopTrail(EffectAnchor anchor) => _registry.Trails.Stop(Id, anchor);
+    public bool StopTrail(EffectAnchor anchor)
+    {
+        bool local = _registry.Trails.Stop(Id, anchor);
+        bool server = _world() is { EventCollector: not null } authority
+            && authority.ModVisuals.StopTrail(authority, Id, anchor);
+        return local || server;
+    }
 
     /// <summary>
     /// The bolts' changes for display (docs/modding.md "Projectile feed"): once a frame on the host's thread, the bolts shot, landed and gone since
@@ -1174,17 +1225,29 @@ public sealed class ModContext
     /// touch the world, only read the context and queue commands. A throw is logged and the action gets no more presses.
     /// </summary>
     public Game.Host.Input.ModKeyAction AddKeyAction(string name, string label, Action<Game.Host.Input.ModKeyContext> pressed,
-        params Game.Host.Input.Binding[] defaults)
+        params Game.Host.Input.Binding[] defaults) => AddKeyAction(name, label, pressed, captured: false, defaults);
+
+    /// <summary>
+    /// A Controls action that shares keys with the normal map and takes precedence only while a mod captures world input.
+    /// </summary>
+    public Game.Host.Input.ModKeyAction AddCapturedKeyAction(string name, string label, Action<Game.Host.Input.ModKeyContext> pressed,
+        params Game.Host.Input.Binding[] defaults) => AddKeyAction(name, label, pressed, captured: true, defaults);
+
+    /// <summary>
+    /// Registers an action in the normal or captured world input map.
+    /// </summary>
+    Game.Host.Input.ModKeyAction AddKeyAction(string name, string label, Action<Game.Host.Input.ModKeyContext> pressed,
+        bool captured, Game.Host.Input.Binding[] defaults)
     {
         CheckOpen();
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(pressed);
         ArgumentNullException.ThrowIfNull(defaults);
-        if (Game.Host.Input.ModKeyAction.Refusal(name, label, defaults, Pending.KeyActions) is { } refusal)
+        if (Game.Host.Input.ModKeyAction.Refusal(name, label, defaults, Pending.KeyActions, captured) is { } refusal)
             throw new ArgumentException(refusal, nameof(name));
 
-        var action = new Game.Host.Input.ModKeyAction(Id, Name, name, label, pressed, [.. defaults]) { Texts = Texts };
+        var action = new Game.Host.Input.ModKeyAction(Id, Name, name, label, pressed, [.. defaults]) { Texts = Texts, Captured = captured };
         Pending.KeyActions.Add(action);
         return action;
     }
@@ -1203,7 +1266,8 @@ public sealed class ModContext
         if (Pending.Settings is not null) throw new InvalidOperationException($"{Id}: AddSettings is allowed once per mod.");
         var group = new ModSettingsGroup(Id, Name, settings) { Texts = Texts };
         if (_savedSettings is not null)
-            foreach (string key in group.Load(_savedSettings)) Log($"saved setting '{key}' is not a value of a setting; ignored");
+            foreach (string key in group.Load(_savedSettings, IsClientHost ? null : false))
+                Log($"saved setting '{key}' is not a value of a setting; ignored");
         Pending.Settings = group;
         return group;
     }

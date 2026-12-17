@@ -76,10 +76,24 @@ public sealed partial class MainWindow
     /// </summary>
     (SettingsSchema? Schema, string? Problem) PlaySchema()
     {
-        if (PlayVersion is not { } version)
-            return (null, "Install a version first (Versions): its settings are shown here.");
-        if (Releases.FindGame(Releases.VersionDirectory(version)) is not { } exe)
-            return (null, $"Meitou {version} is not installed any more.");
+        string exe;
+        string version;
+        if (_config.ClientSource == ClientSourceMode.LocalClient)
+        {
+            if (LocalClientFinder.ResolveExecutable(_config.LocalClientPath) is not { } localExe)
+                return (null, LauncherText.Translate("Set a valid local client path in Settings first: its settings are shown here."));
+            exe = localExe;
+            version = "local";
+        }
+        else
+        {
+            if (PlayVersion is not { } pickedVersion)
+                return (null, "Install a version first (Versions): its settings are shown here.");
+            if (Releases.FindGame(Releases.VersionDirectory(pickedVersion)) is not { } installedExe)
+                return (null, LauncherText.Translate("Meitou {1} is not installed any more.", pickedVersion));
+            exe = installedExe;
+            version = pickedVersion;
+        }
         var path = Path.Combine(Path.GetDirectoryName(exe)!, SettingsSchema.FileName);
         if (SettingsSchema.Read(path) is { } schema) return (schema, null);
         return (null, File.Exists(path)

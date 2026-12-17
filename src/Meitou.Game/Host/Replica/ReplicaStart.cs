@@ -134,9 +134,10 @@ static class ReplicaStart
         var serverMods = connection.ServerManifest;
         bool rejected = connection.State == LinkState.Rejected;
         connection.Dispose();
+        var directShare = serverMods is null ? null : Multiplayer.DirectServerModSync.TryQueryCatalog(game.Connect!, game.Transport);
         var refusal = serverMods is null
             ? null
-            : ModParityRefusal.TryCreate(serverMods, mods, game.Connect!, Relaunch.JoinOptions(game), playerId, install);
+            : ModParityRefusal.TryCreate(serverMods, mods, game.Connect!, Relaunch.JoinOptions(game), playerId, install, game.Transport, directShare);
         refusal?.Log();
         return new(null, failure, 3, refusal) { Rejected = rejected };
     }
@@ -199,18 +200,49 @@ static class ReplicaStart
     }
 
     /// <summary>
-    /// The server refused the client's mods: logs what differs, then exits 3 without a window (<c>--no-gpu</c>), else lets the game start on its title
-    /// (null) where <see cref="ModParityPrompt"/> offers to fix it, as no server's world is shown.
+    /// The server refused the client's mods: logs what differs, applies automatic pre-connect sync when <c>--sync-mods</c> was requested and no unapproved
+    /// code mods need downloading, exits 3 without a window (<c>--no-gpu</c>), else lets the game start on its title (null) where
+    /// <see cref="ModParityPrompt"/> offers to fix it, as no server's world is shown.
     /// </summary>
     static int? RefusedForMods(ModParityRefusal refusal, GameOptions game, WorldOptions world)
     {
         if (world.NoGpu) return 3;
+
+        if (game.SyncMods && TryAutoSyncAndRelaunch(refusal))
+        {
+            Failure = null;
+            return 0;
+        }
 
         ModParityPrompt.Set(refusal, fromTitle: false);
         (world.X, world.Z, world.Town, world.Zone) = (Title.TitleComposition.Focus.X, Title.TitleComposition.Focus.Z, null, null);
         game.BootsToTitle = world.Screenshot is null;
         game.Connect = null;
         return null;
+    }
+
+    /// <summary>
+    /// Synchronizes data mods and load order automatically before opening a GPU window when <c>--sync-mods</c> is enabled and no new code mods require
+    /// interactive approval.
+    /// </summary>
+    static bool TryAutoSyncAndRelaunch(ModParityRefusal refusal)
+    {
+        bool onSessionList = ModList.ModsCfgOverride is { } file && ModSession.IsSessionList(file);
+        if (!refusal.Plan.CanJoinByPlan || refusal.Plan.HasCode) return false;
+        if (refusal.Plan.Downloads.Count == 0 && onSessionList) return false;
+
+        if (refusal.Plan.Downloads.Count > 0)
+        {
+            Console.WriteLine($"mods      pre-connect sync: fetching {refusal.Plan.Downloads.Count} Workshop item(s)...");
+            var outcome = ModSyncRun.Start(refusal).GetAwaiter().GetResult();
+            if (!outcome.Succeeded) return false;
+        }
+
+        ModSession.RememberPlayerList(ModList.ModsCfgOverride);
+        string modsCfg = ModSession.WriteModsCfg(refusal.Server);
+        Relaunch.Request(Relaunch.ArgumentsForJoin(modsCfg, refusal.Join, refusal.PlayerId));
+        Console.WriteLine($"mods      pre-connect session mods.cfg {modsCfg}: {refusal.Server.ModFiles.Count()} mods in the server's order");
+        return true;
     }
 
     /// <summary>

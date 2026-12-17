@@ -23,7 +23,7 @@ public sealed record AnimationMask(string AnimationName, string? RecordName, str
     /// <summary>
     /// The root, pelvis and leg bones <c>delete below waist</c> removes.
     /// </summary>
-    static readonly string[] BelowWaist =
+    internal static readonly string[] BelowWaist =
     [
         "Bip01", "Bip01 Pelvis", "Bip01 R Thigh", "Bip01 L Thigh", "Bip01 R Calf", "Bip01 L Calf",
         "Bip01 R Foot", "Bip01 L Foot", "Bip01 R Toe0", "Bip01 L Toe0",
@@ -48,6 +48,12 @@ public sealed record AnimationMask(string AnimationName, string? RecordName, str
     /// The clip moves the character instead of its root bone (<see cref="MovesCharacter"/>): only the height of the <c>Bip01</c> track is posed.
     /// </summary>
     public bool Relocates { get; init; }
+
+    /// <summary>
+    /// Whether the layer is an active melee attack swing rather than a block or dodge reaction, eligible for upper-body masking during
+    /// moving melee combat (<c>UpperBodyTechniques</c>).
+    /// </summary>
+    internal bool MeleeAttack { get; init; }
 
     /// <summary>
     /// Whether a record's clip moves the character (<b>Verified</b>, docs/animation.md "Root motion"): an ANIMATION with <c>relocates</c>; a
@@ -110,6 +116,7 @@ public sealed record AnimationMask(string AnimationName, string? RecordName, str
                 new HashSet<string>(StringComparer.Ordinal))
         {
             Relocates = MovesCharacter(record),
+            MeleeAttack = !block && !record.GetBool("is dodge"),
         };
     }
 

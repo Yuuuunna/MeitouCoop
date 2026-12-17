@@ -414,7 +414,9 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
             var b = bind(id);
             foreach (var t in s.Tabs) b.SelectedTabs[t.Key] = t.Value;
             foreach (var t in s.Text) b.Text[t.Key] = t.Value;
-            foreach (var t in s.Selected) b.SelectedItems[t.Key] = t.Value;
+            bool boundSelection = id.StartsWith("mod:", StringComparison.Ordinal);
+            foreach (var t in s.Selected)
+                if (!boundSelection || !b.SelectedItems.ContainsKey(t.Key)) b.SelectedItems[t.Key] = t.Value;
             foreach (var t in s.Scroll) b.ScrollOffsets[t.Key] = t.Value;
             PushWidgetState(id, s, b);
             ApplyCaret(id, s, b);
@@ -550,6 +552,7 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
         if (!s.Panel) Raise(id);
         if (!c.Enabled) return true;
         if (PressWidget(id, c, p)) return true;
+        if (id.StartsWith("mod:", StringComparison.Ordinal) && !c.Properties.ContainsKey("ListOwner")) _lastListClick = null;
 
         if (c.Action.StartsWith("mygui:", StringComparison.Ordinal))
         {
@@ -739,6 +742,7 @@ public sealed partial class MyGuiScreenHost(MyGuiResources resources)
     /// </summary>
     public void PointerUp()
     {
+        _pressedButton = null;
         _drag = null;
         _selecting = false;
         _selectingBounds = null;

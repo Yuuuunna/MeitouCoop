@@ -1,3 +1,4 @@
+using Meitou.Simulation.Locks;
 using System.Numerics;
 using Meitou.Data;
 using Meitou.Data.Fcs;
@@ -3594,4 +3595,200 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     }
 
     #endregion
+
+    internal static bool SetMachinePowerTrusted(World world, Machine machine, bool? powerOn, bool? getsBattery)
+    {
+        bool changed = false;
+        if (powerOn is { } p && machine.PowerOn != p) { machine.PowerOn = p; changed = true; }
+        if (getsBattery is { } b && machine.GetsBattery != b) { machine.GetsBattery = b; changed = true; }
+        if (changed) world.Machines.Touch();
+        return true;
+    }
+
+    internal static bool SetStoragePriorityTrusted(World world, Machine machine, StorageUse use, StoragePriority level)
+    {
+        if (machine.Storage is null) return false;
+        if (use == StorageUse.Put) machine.PutPriority = level;
+        else machine.TakePriority = level;
+        world.Machines.Touch();
+        return true;
+    }
+
+    internal static bool IncinerateFurnaceTrusted(World world, Machine machine)
+    {
+        if (!machine.Data.IsFurnace) return false;
+        Incinerate(machine);
+        world.Machines.Touch();
+        return true;
+    }
+
+    internal static bool SetCraftRepeatTrusted(World world, Machine machine, bool repeat)
+    {
+        if (machine.Craft is not { } craft) return false;
+        craft.Repeat = repeat;
+        world.Machines.Touch();
+        return true;
+    }
+
+    internal static ContainerTransferResult TransferContainer(World world, CharacterId actor, Fixture container, string record, int count, bool take, PlayerSeat? issuer)
+    {
+        world.Physical.RequireSerial();
+        if (count < 1 || container.Contents is not { } storage || container.Lock is { EffectivelyLocked: true }
+            || !world.Characters.TryResolveNext(actor, out int slot) || world.Characters.Cold(slot) is not { Inventory: { } root } cold)
+            return new(0, "container_unavailable");
+        if (cold.IsPlayer && issuer is not null && !issuer.MayOrder(world.Characters, actor))
+            return new(0, "inventory_authority");
+
+        var item = (take ? storage.Items : root.All()).FirstOrDefault(i => i.Record == record && !i.Death && !i.LockedOn);
+        return item is null ? new(0, "item_unavailable") : TransferContainerItem(world, actor, container, item, count, take, issuer);
+    }
+
+    internal static ContainerTransferResult TransferContainerItem(World world, CharacterId actor, Fixture container, ItemInstance item, int count,
+        bool take, PlayerSeat? issuer)
+    {
+        world.Physical.RequireSerial();
+        ArgumentNullException.ThrowIfNull(item);
+        if (count < 1 || container.Contents is not { } storage || container.Lock is { EffectivelyLocked: true }
+            || !world.Characters.TryResolveNext(actor, out int slot) || world.Characters.Cold(slot) is not { Inventory: { } root } cold
+            || cold.Medical is { Incapacitated: true } || cold.IsImprisoned || !cold.CarriedBy.IsNone)
+            return new(0, "container_unavailable");
+        if (cold.IsPlayer && issuer is not null && !issuer.MayOrder(world.Characters, actor))
+            return new(0, "inventory_authority");
+        if (Vector3.DistanceSquared(world.Characters.Next[slot].Position, container.Position) > 65f * 65f)
+            return new(0, "out_of_range");
+        if (item.Death || item.LockedOn)
+            return new(0, "item_unavailable");
+
+        if (take)
+        {
+            if (!storage.Items.Contains(item)) return new(0, "item_unavailable");
+            var mark = item.Mark;
+            if (container.Owner >= 0 && container.Owner != cold.Faction && Crime.CrimeSystem.IsStealing(world, container) && mark == StolenMark.None)
+                item.Mark = Crime.CrimeSystem.GoodsMark(world, Crime.StealSource.Of(container));
+            bool bagFirst = cold.IsPlayer && world.TakeIntoBackpack;
+            int wanted = InventoryCommands.ClickCount(item, count);
+            bool room = PlayerSystem.BecomesCats(world, cold, item) || InventoryCommands.HasRoomFor(root, item, bagFirst, cold);
+            if (Caught(world, container, actor, room))
+            {
+                item.Mark = mark;
+                Crime.GoodsTakenObservers.Report(world, actor, container.Owner, CharacterId.None, container.Id, item.Record, wanted, caught: true);
+                return new(0, room ? "caught_stealing" : "item_transfer_refused");
+            }
+            string rec = item.Record;
+            var prodSys = world.SystemOf<ProductionSystem>();
+            if (prodSys is null) return new(0, "item_transfer_refused");
+            int moved = prodSys.TakeInto(world, storage, item, wanted, cold, bagFirst, out bool worn);
+            Crime.GoodsTakenObservers.Report(world, actor, container.Owner, CharacterId.None, container.Id, rec, moved, caught: false);
+            if (storage.Items.Contains(item)) item.Mark = mark;
+            if (worn) world.SystemOf<ProductionSystem>()?.Assembly?.RefreshEquipment(cold);
+            if (moved > 0) { world.Fixtures.Touch(container); world.Machines.Touch(); }
+            return moved > 0 ? new(moved) : new(0, "item_transfer_refused");
+        }
+        else
+        {
+            var owner = root.Items.Contains(item) ? root : root.Backpack?.Contents;
+            if (owner is null || !InventoryCommands.IsMovableSection(item.Section)) return new(0, "item_unavailable");
+            if (InventoryCommands.SiteGridRefusal(item) is not null) return new(0, "item_transfer_refused");
+            string section = GroundBags.IsKey(container.Id) ? "backpack_content" : "main";
+            bool worn = InventoryCommands.IsEquipmentSection(item.Section);
+            int before = item.Quantity;
+            var mark = item.Mark;
+            item.Mark = HeldItemTheft.PutMark(item, container.Owner);
+            int moved = InventoryCommands.MoveUnits(owner, item, InventoryCommands.ClickCount(item, count), storage, section);
+            if (owner.Items.Contains(item)) item.Mark = mark;
+            if (moved <= 0) return new(0, "item_transfer_refused");
+            if (worn) world.SystemOf<ProductionSystem>()?.Assembly?.RefreshEquipment(cold);
+            world.Fixtures.Touch(container);
+            world.Machines.Touch();
+            return new(owner.Items.Contains(item) ? before - item.Quantity : before);
+        }
+    }
+
+    internal static ContainerTransferResult TransferMachineSlot(World world, CharacterId actor, string siteId, int slot, ItemInstance? item, int count,
+        bool take, PlayerSeat? issuer)
+    {
+        world.Physical.RequireSerial();
+        if (count < 1 || string.IsNullOrEmpty(siteId) || world.SystemOf<ProductionSystem>() is not { } prod
+            || !world.Characters.TryResolveNext(actor, out int actorSlot)
+            || world.Characters.Cold(actorSlot) is not { Inventory: { } root } cold
+            || cold.Medical is { Incapacitated: true } || cold.IsImprisoned || !cold.CarriedBy.IsNone)
+            return new(0, "machine_unavailable");
+        if (cold.IsPlayer && issuer is not null && !issuer.MayOrder(world.Characters, actor))
+            return new(0, "inventory_authority");
+        if (prod.Site(world, siteId) is not { Complete: true } site || prod.Ensure(world, site) is not { Closed: false } machine)
+            return new(0, "machine_unavailable");
+        if (!prod.InTradingReach(site, world.Characters.Next[actorSlot].Position))
+            return new(0, "out_of_range");
+
+        if (take)
+        {
+            bool bagFirst = (cold.IsPlayer && world.TakeIntoBackpack) || InventoryCommands.MainClosed(cold);
+            int index = -1;
+            if (slot == -1)
+            {
+                if (machine.Storage is not { } storage || item is null || item.Death || item.LockedOn || (index = storage.Items.IndexOf(item)) < 0)
+                    return new(0, "item_unavailable");
+            }
+            else if (slot == -2 && machine.Craft is { } craft)
+            {
+                if (item is null || item.Death || item.LockedOn || (index = craft.Done.IndexOf(item)) < 0)
+                    return new(0, "item_unavailable");
+            }
+            else if (slot == -2)
+            {
+                if (machine.Output is not { Count: > 0 }) return new(0, "item_unavailable");
+            }
+            else if (slot >= 0 && slot < machine.Inputs.Length)
+            {
+                if (InputHeld(machine.Inputs[slot]).Count <= 0) return new(0, "item_unavailable");
+            }
+            else return new(0, "slot_unavailable");
+
+            int beforeCount = root.All().Sum(x => x.Quantity);
+            long beforeCats = cold.IsPlayer ? world.FactionMoney(cold.Faction) : 0;
+            var cmd = new TakeFromMachine(actor, site.Id, slot, index, count) { Tick = world.Tick, BagFirst = bagFirst };
+            var goods = prod.TownGoods(site.Id);
+            if (CaughtTaking(world, goods, actor, cold, with => prod.RoomFor(world, machine, cold, cmd, with), out var mark))
+                return new(0, "caught_stealing");
+            prod.TakeOut(world, machine, cold, cmd, mark);
+            int deltaItems = root.All().Sum(x => x.Quantity) - beforeCount;
+            long deltaCats = cold.IsPlayer ? world.FactionMoney(cold.Faction) - beforeCats : 0;
+            int moved = deltaItems > 0 ? deltaItems : (deltaCats > 0 ? 1 : 0);
+            return moved > 0 ? new(moved) : new(0, "no_inventory_space");
+        }
+        else
+        {
+            if (item is null || item.Death || item.LockedOn) return new(0, "item_unavailable");
+            var owner = root.Items.Contains(item) ? root : root.Backpack?.Contents;
+            if (owner is null || !InventoryCommands.IsMovableSection(item.Section)) return new(0, "item_unavailable");
+            int before = item.Quantity;
+            bool worn = InventoryCommands.IsEquipmentSection(item.Section);
+            if (slot == -1)
+            {
+                if (machine.Storage is not { } storage || (machine.Data.IsStorage && !machine.Data.TakesByHand(item.Record, item.Type)))
+                    return new(0, "item_transfer_refused");
+                int moved = InventoryCommands.MoveUnits(owner, item, InventoryCommands.ClickCount(item, count), storage, "main");
+                if (moved <= 0) return new(0, "no_inventory_space");
+                if (worn) prod.Assembly?.RefreshEquipment(cold);
+                world.Machines.Touch();
+                return new(owner.Items.Contains(item) ? before - item.Quantity : before);
+            }
+            if (slot >= 0 && slot < machine.Inputs.Length)
+            {
+                var input = machine.Inputs[slot];
+                if (!input.Takes(item.Record)) return new(0, "item_transfer_refused");
+                int room = Math.Max(0, input.Recipe.Capacity - input.Count);
+                int takeUnits = Math.Min(Math.Min(count, item.Quantity), room);
+                if (takeUnits <= 0) return new(0, "no_inventory_space");
+                input.Count += takeUnits;
+                if (item.Quantity == takeUnits) owner.Remove(item);
+                else item.Quantity -= takeUnits;
+                if (worn && !owner.Items.Contains(item)) prod.Assembly?.RefreshEquipment(cold);
+                world.Machines.Touch();
+                return new(takeUnits);
+            }
+            return new(0, "slot_unavailable");
+        }
+    }
+
 }

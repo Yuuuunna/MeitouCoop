@@ -844,6 +844,77 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     public string? CanDowngrade(World world, BuildSite site) => CanDowngrade(world, site, world.Player.Faction);
 
     /// <summary>
+    /// Renames a non-level building site in place after the caller has validated ownership authority.
+    /// </summary>
+    
+    /// <summary>
+    /// Places building sites for any valid faction index <paramref name="faction"/> (human or NPC) on a serial boundary.
+    /// </summary>
+    internal BuildSite?[] PlaceSitesForFaction(World world, IReadOnlyList<PlannedBuilding> plans, bool complete, int faction)
+    {
+        var sites = new BuildSite?[plans.Count];
+        if (world.Characters.Phase == TablePhase.Parallel || faction < 0) return sites;
+
+        var placed = new List<BuildSite>(plans.Count);
+        for (int i = 0; i < plans.Count; i++)
+        {
+            var plan = plans[i];
+            if (!float.IsFinite(plan.Position.X) || !float.IsFinite(plan.Position.Y) || !float.IsFinite(plan.Position.Z)) continue;
+            if (Data(plan.Record) is not { } data || Blocked(world, data, plan, faction) != PlacementFailure.None) continue;
+
+            sites[i] = NewSite(world, plan, data, complete, faction);
+            placed.Add(sites[i]!);
+        }
+
+        Settle(world, placed, faction);
+        return sites;
+    }
+
+    /// <summary>
+    /// Relocates a non-level site and its attached children in place on a serial boundary.
+    /// </summary>
+    internal bool RelocateSiteTrusted(World world, BuildSite site, Vector3 position, Quaternion rotation, int floor, string? parent, bool outside,
+        PlayerSeat? issuer)
+    {
+        _ = issuer;
+        if (site.LevelPlacement is not null || site.Destroyed || site.Carried is not null || floor < 0) return false;
+        if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) || !float.IsFinite(position.Z)) return false;
+        if (!float.IsFinite(rotation.X) || !float.IsFinite(rotation.Y) || !float.IsFinite(rotation.Z) || !float.IsFinite(rotation.W)) return false;
+        if (ForeignParent(world, parent, position, site.Owner) || parent == site.Id) return false;
+
+        var oldPos = site.Position;
+        var oldRot = SoundRotation(site.Rotation) ? Quaternion.Normalize(site.Rotation) : Quaternion.Identity;
+        var rot = SoundRotation(rotation) ? Quaternion.Normalize(rotation) : Quaternion.Identity;
+        var deltaRot = Quaternion.Normalize(rot * Quaternion.Inverse(oldRot));
+
+        RelocateOne(world, site, position, rot, floor, parent, outside);
+        if (position != oldPos || rot != oldRot) RelocateChildren(world, site.Id, oldPos, position, deltaRot);
+        world.Buildings.Changed();
+        return true;
+    }
+
+    internal static bool RenameSiteTrusted(World world, BuildSite site, string? name)
+    {
+        if (site.LevelPlacement is not null) return false;
+        string? clean = RenameSite.Clean(name);
+        if (site.CustomName == clean) return true;
+        site.CustomName = clean;
+        world.Buildings.Touch();
+        return true;
+    }
+
+    /// <summary>
+    /// Sets the paused flag on a building site after the caller has validated ownership authority.
+    /// </summary>
+    internal static bool SetSitePausedTrusted(World world, BuildSite site, bool paused)
+    {
+        if (site.Paused == paused) return true;
+        site.Paused = paused;
+        world.Buildings.Touch();
+        return true;
+    }
+
+    /// <summary>
     /// The BUILDING an unfinished site of <paramref name="faction"/> goes back to (<see cref="CanDowngrade(World, BuildSite)"/> for the first
     /// player's faction).
     /// </summary>

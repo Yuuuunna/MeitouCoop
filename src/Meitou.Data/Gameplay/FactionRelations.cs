@@ -4,7 +4,7 @@ namespace Meitou.Data.Gameplay;
 /// The relations between factions at the start of a world (docs/game/factions-squads-towns.md section 3, <b>Verified</b>): for every ordered pair A
 /// to B the relation is the value of B in A's explicit <c>relations</c> list if there is one, else the smaller of the two factions' <c>default
 /// relation</c>; A to A is 100. Relations then change at run time (trust, wars, deeds: section 3.4, a later stage); this is the table they start
-/// from. Faction numbers are positions in the list given to <see cref="Build"/>. The player's faction has no table in the game (section 3.1,
+/// from. Faction numbers are positions in the list given to <see cref="Build(IReadOnlyList{FactionData})"/>. The player's faction has no table in the game (section 3.1,
 /// <b>Observed</b>: "player towards X" is answered by X's table about the player, "player towards player" is 100 with the allied flag). With
 /// <see cref="PlayerFaction"/> set every query of the player's row is answered that way; the row itself is still built by the same rule (callers that
 /// count NPC pairs leave it out) but is then never read. This is the live table of a game: <see cref="Event"/> applies the section 3.4 changes and
@@ -24,6 +24,16 @@ public sealed class FactionRelations
     public const float AllyThreshold = 50;
 
     /// <summary>
+    /// Backing mutable list behind <see cref="Factions"/> so runtime NPC factions can be appended cleanly.
+    /// </summary>
+    readonly List<FactionData> _factions;
+
+    /// <summary>
+    /// Static content template record id for each entry in <see cref="Factions"/>.
+    /// </summary>
+    readonly List<string> _templates;
+
+    /// <summary>
     /// Faction id to its position in <see cref="Factions"/>.
     /// </summary>
     readonly Dictionary<string, int> _index;
@@ -31,25 +41,28 @@ public sealed class FactionRelations
     /// <summary>
     /// The relation of A towards B at <c>A * Count + B</c>.
     /// </summary>
-    readonly float[] _relation;
+    float[] _relation;
 
     /// <summary>
     /// Whether A lists B in <c>coexistence</c>, at <c>A * Count + B</c>.
     /// </summary>
-    readonly bool[] _coexist;
+    bool[] _coexist;
 
     /// <summary>
     /// A table over <paramref name="factions"/> with its built relations and coexistence flags; no war, rank or trust yet.
     /// </summary>
     FactionRelations(IReadOnlyList<FactionData> factions, Dictionary<string, int> index, float[] relation, bool[] coexist)
     {
-        Factions = factions;
-        this._index = index;
-        this._relation = relation;
-        this._coexist = coexist;
+        _factions = [.. factions];
+        ContentCount = _factions.Count;
+        Factions = _factions.AsReadOnly();
+        _templates = [.. _factions.Select(f => f.Id)];
+        _index = index;
+        _relation = relation;
+        _coexist = coexist;
         _war = new bool[relation.Length];
-        _rank = new int[factions.Count];
-        _trust = new float[factions.Count];
+        _rank = new int[_factions.Count];
+        _trust = new float[_factions.Count];
     }
 
     /// <summary>
@@ -58,9 +71,19 @@ public sealed class FactionRelations
     public IReadOnlyList<FactionData> Factions { get; }
 
     /// <summary>
+    /// Faction definitions loaded from static content before any runtime <see cref="RegisterFaction"/> registrations.
+    /// </summary>
+    public int ContentCount { get; }
+
+    /// <summary>
     /// How many factions the table has.
     /// </summary>
     public int Count => Factions.Count;
+
+    /// <summary>
+    /// The static content record id used as the template for <paramref name="faction"/>.
+    /// </summary>
+    public string TemplateId(int faction) => _templates[faction];
 
     /// <summary>
     /// The player's faction (a position in <see cref="Factions"/>), whose row is answered by the other side's table; -1: none.
@@ -155,6 +178,12 @@ public sealed class FactionRelations
         a.Relations.TryGetValue(b.Id, out int explicitValue) ? explicitValue : Math.Min(a.DefaultRelation, b.DefaultRelation);
 
     /// <summary>
+    /// Initial relation using the target faction's underlying static content template identifier.
+    /// </summary>
+    static float InitialRelation(FactionData from, FactionData to, string targetTemplate) =>
+        from.Relations.TryGetValue(targetTemplate, out int value) ? value : Math.Min(from.DefaultRelation, to.DefaultRelation);
+
+    /// <summary>
     /// Back to the FACTION records' start values: every relation, no war flag, every rank and global trust 0 (a new game, and an imported game that
     /// does not take the save's relations, docs/formats/save.md "Importing a game"); no clan and no treaty.
     /// </summary>
@@ -162,7 +191,14 @@ public sealed class FactionRelations
     {
         DropClans();
         Array.Clear(_coexist);
-        Defaults(Factions, _index, _relation, _coexist);
+        for (int a = 0; a < Count; a++)
+        {
+            for (int b = 0; b < Count; b++)
+            {
+                _relation[a * Count + b] = a == b ? 100 : InitialRelation(Factions[a], Factions[b], _templates[b]);
+                _coexist[a * Count + b] = Factions[a].Coexistence.Contains(_templates[b], StringComparer.Ordinal);
+            }
+        }
         Array.Clear(_war);
         Array.Clear(_rank);
         Array.Clear(_trust);
@@ -178,6 +214,89 @@ public sealed class FactionRelations
     {
         DropClans();
         Changes = 0;
+    }
+
+    /// <summary>
+    /// Registers an independent runtime NPC faction cloned from a static content template index, preserving all existing NPC pairs and shifting any
+    /// active human clans up by one slot.
+    /// </summary>
+    public int RegisterFaction(string identity, string name, int template)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(identity);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (!Contains(template))
+            throw new ArgumentOutOfRangeException(nameof(template));
+        if (_index.ContainsKey(identity) || _clans.Any(c => string.Equals(c.Data.Id, identity, StringComparison.Ordinal)))
+            throw new InvalidOperationException("The faction identity already exists.");
+
+        var definition = Factions[template];
+        string templateId = _templates[template];
+        int oldCount = Count;
+        int count = checked(oldCount + 1);
+        int length = checked(count * count);
+        var nextRelations = new float[length];
+        var nextCoexist = new bool[length];
+        var nextWar = new bool[length];
+
+        for (int a = 0; a < oldCount; a++)
+        {
+            Array.Copy(_relation, a * oldCount, nextRelations, a * count, oldCount);
+            Array.Copy(_coexist, a * oldCount, nextCoexist, a * count, oldCount);
+            Array.Copy(_war, a * oldCount, nextWar, a * count, oldCount);
+            var other = Factions[a];
+            nextRelations[oldCount * count + a] = InitialRelation(definition, other, _templates[a]);
+            nextRelations[a * count + oldCount] = InitialRelation(other, definition, templateId);
+            nextCoexist[oldCount * count + a] = definition.Coexistence.Contains(_templates[a], StringComparer.Ordinal);
+            nextCoexist[a * count + oldCount] = other.Coexistence.Contains(templateId, StringComparer.Ordinal);
+        }
+        nextRelations[oldCount * count + oldCount] = 100;
+
+        var nextRank = new int[count];
+        var nextTrust = new float[count];
+        _rank.CopyTo(nextRank, 0);
+        _trust.CopyTo(nextTrust, 0);
+
+        var created = definition with { Id = identity, Name = name };
+        _factions.Add(created);
+        _templates.Add(templateId);
+        _index.Add(identity, oldCount);
+        (_relation, _coexist, _war, _rank, _trust) = (nextRelations, nextCoexist, nextWar, nextRank, nextTrust);
+
+        if (_clans.Length > 0)
+        {
+            string clanTemplateId = (uint)PlayerFaction < (uint)oldCount ? _templates[PlayerFaction] : templateId;
+            var playerTemplate = (uint)PlayerFaction < (uint)oldCount ? Factions[PlayerFaction] : created;
+            var expandedClans = new Clan[_clans.Length];
+            for (int k = 0; k < _clans.Length; k++)
+            {
+                var c = _clans[k];
+                float rel = InitialRelation(created, playerTemplate, clanTemplateId);
+                bool coex = created.Coexistence.Contains(clanTemplateId, StringComparer.Ordinal);
+                expandedClans[k] = new Clan(
+                    c.Data,
+                    [.. c.Relation, rel],
+                    [.. c.War, false],
+                    [.. c.Coexist, coex],
+                    [.. c.Trust, 0f],
+                    [.. c.Rank, 0]);
+            }
+            _clans = expandedClans;
+
+            if (_treaties.Count > 0)
+            {
+                var shifted = new Dictionary<(int, int), FactionTreaty>(_treaties.Count);
+                foreach (var (pair, treaty) in _treaties)
+                {
+                    int first = pair.Item1 >= oldCount ? pair.Item1 + 1 : pair.Item1;
+                    int second = pair.Item2 >= oldCount ? pair.Item2 + 1 : pair.Item2;
+                    shifted[Pair(first, second)] = treaty;
+                }
+                _treaties = shifted;
+            }
+        }
+
+        Changes++;
+        return oldCount;
     }
 
     #region Relations
@@ -291,14 +410,19 @@ public sealed class FactionRelations
     #region War
 
     /// <summary>
-    /// The relation a declaration of war sets, and the one the end of a war lifts a lower relation to (<c>FUN_1406b3000</c>, <c>FUN_1406b2f90</c>).
+    /// The relation a declaration of war sets (<c>FUN_1406b3000</c>).
     /// </summary>
-    public const float WarRelation = -35, PeaceRelation = -25;
+    public const float WarRelation = -35;
+
+    /// <summary>
+    /// The relation the end of a war lifts a lower relation to (<c>FUN_1406b2f90</c>).
+    /// </summary>
+    public const float PeaceRelation = -25;
 
     /// <summary>
     /// The war flag of A towards B at <c>A * Count + B</c>.
     /// </summary>
-    readonly bool[] _war;
+    bool[] _war;
 
     /// <summary>
     /// Declare war (slot 8, <c>FUN_1406b3000</c>, section 3.4, <b>Observed</b>): only while <paramref name="a"/>'s relation towards
@@ -374,7 +498,7 @@ public sealed class FactionRelations
     /// <summary>
     /// Each faction's global trust.
     /// </summary>
-    readonly float[] _trust;
+    float[] _trust;
 
     /// <summary>
     /// The faction's global trust (FactionRelations +0x18, a float starting 0): what DC_REPUTATION compares (as an int, <c>FUN_140671530</c>) and
@@ -438,7 +562,7 @@ public sealed class FactionRelations
     /// <summary>
     /// The player's rank in each faction.
     /// </summary>
-    readonly int[] _rank;
+    int[] _rank;
 
     /// <summary>
     /// The player's rank in faction <paramref name="f"/> (the int at FactionRelations +0x10, saved as GAMESTATE_FACTION <c>rank</c>;
@@ -550,13 +674,14 @@ public sealed class FactionRelations
         if (!Contains(PlayerFaction)) throw new InvalidOperationException("A clan is made of the player faction's record, and the table has none.");
 
         var template = Factions[PlayerFaction];
+        string playerTemplateId = _templates[PlayerFaction];
         int n = Count;
         var relation = new float[n];
         var coexist = new bool[n];
         for (int x = 0; x < n; x++)
         {
-            relation[x] = StartRelation(Factions[x], template);
-            coexist[x] = Factions[x].Coexistence.Contains(template.Id);
+            relation[x] = InitialRelation(Factions[x], template, playerTemplateId);
+            coexist[x] = Factions[x].Coexistence.Contains(playerTemplateId, StringComparer.Ordinal);
         }
 
         var clan = new Clan(template with { Id = id, Name = name }, relation, new bool[n], coexist, new float[n], new int[n]);

@@ -124,6 +124,7 @@ internal static class CommandGuards
         Factions.NewSquadCommand c => Sound(c.At) ? c : null,
         FocusCommand c => Sound(c.Position) ? c : null,
         ShowContainers c => c.Sites.Count <= MaxContainers ? c : null,
+        ModClientInput c => c.IsValidShape() && OwnOrNone(world, seat, c.Actor) ? c : null,
         _ => command
     };
 

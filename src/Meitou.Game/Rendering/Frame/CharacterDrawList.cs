@@ -42,6 +42,26 @@ public readonly record struct CharacterInstance(long Key, CharacterAppearance Ap
     public float HeadPitch { get; init; }
 
     /// <summary>
+    /// Whether melee attack layers exclude lower-body tracks.
+    /// </summary>
+    public bool UpperBodyTechniques { get; init; }
+
+    /// <summary>
+    /// Hides head, hair and headgear in the main view.
+    /// </summary>
+    public bool HideHeadInView { get; init; }
+
+    /// <summary>
+    /// The character id for local scene picking.
+    /// </summary>
+    internal Simulation.CharacterId? SceneCharacter { get; init; }
+
+    /// <summary>
+    /// Solves the pose even when the body is culled in the main view.
+    /// </summary>
+    internal bool FullRatePresentation { get; init; }
+
+    /// <summary>
     /// The clips' translations at scale 1 instead of the body shape's movement scale: the original's while the character lies in a bed
     /// (<c>FUN_14052bb10</c>, docs/animation.md "In a bed or a cage").
     /// </summary>

@@ -37,6 +37,11 @@ internal sealed class HudComposer : IDisposable
     public ModHudHost ModHost { get; }
 
     /// <summary>
+    /// Returns the native stat row under <paramref name="point"/> when the Meitou stats window is open, or null.
+    /// </summary>
+    internal Data.Gameplay.Bodies.StatsEnumerated? StatAt(Vector2 point) => _statsWindow.StatAt(point);
+
+    /// <summary>
     /// Interactive HUD Edit Mode overlay.
     /// </summary>
     public HudEditOverlay EditOverlay { get; } = new();

@@ -31,6 +31,25 @@ public sealed class LoadedMod
     /// The mod's code manifest.
     /// </summary>
     public CodeModManifest Manifest { get; }
+
+    /// <summary>
+    /// The mod's Harmony instance, created on first access.
+    /// </summary>
+    Harmony? _harmony;
+
+    /// <summary>
+    /// The mod's Harmony instance (id: the manifest id) on the game's one copy of Harmony.
+    /// </summary>
+    internal Harmony Harmony => _harmony ??= new Harmony(Manifest.Id);
+
+    /// <summary>
+    /// Removes all Harmony patches applied under this mod's manifest id.
+    /// </summary>
+    internal void Unpatch()
+    {
+        _harmony?.UnpatchAll(Manifest.Id);
+        _harmony = null;
+    }
     /// <summary>
     /// The mod's own assemblies, as its manifest lists them, loaded into its load context.
     /// </summary>
@@ -68,6 +87,11 @@ public sealed record ModHostOptions(
     /// (a replica has no world); a host without a session (the headless server) leaves it null and they use <see cref="World"/>.
     /// </summary>
     public Func<Game.Host.ISessionView?>? Session { get; init; }
+
+    /// <summary>
+    /// Whether the host provides a graphical client interface (false on dedicated headless servers).
+    /// </summary>
+    public bool IsClientHost { get; init; }
 }
 
 /// <summary>
@@ -136,6 +160,14 @@ public sealed class ModHost
     /// The mods that loaded, in load order.
     /// </summary>
     public IReadOnlyList<LoadedMod> Mods => _mods;
+
+    /// <summary>
+    /// Harmony patches outlive a session. Unpatches loaded mods in reverse load order so dependents unpatch before frameworks.
+    /// </summary>
+    public void UnpatchMods()
+    {
+        for (int i = _mods.Count - 1; i >= 0; i--) _mods[i].Unpatch();
+    }
 
     /// <summary>
     /// What went wrong or was left out, one line per mod, for the player's notices.
@@ -961,7 +993,10 @@ public sealed class ModHost
     void Initialize(LoadedMod mod, ModHostOptions options)
     {
         var context = new ModContext(mod, _registry, options.Data, options.Population, options.World, options.SavedSettings?.Invoke(mod.Manifest.Id),
-            options.Session);
+            options.Session)
+        {
+            IsClientHost = options.IsClientHost,
+        };
         Game.Rendering.Sky.LightingHooks.Switch(context.Id, true);
         try
         {
@@ -972,7 +1007,7 @@ public sealed class ModHost
             Game.Rendering.Sky.LightingHooks.Switch(context.Id, false);
             Game.Rendering.Characters.CharacterSurfaceHooks.Unmark(context.Id);
             _registry.Graphics.Drop(context.Id);
-            if (context.HasHarmony) context.Harmony.UnpatchAll(context.Id);
+            mod.Unpatch();
             _registry.Effects.Drop(context.Id);
             _registry.Glows.Drop(context.Id);
             _registry.Trails.Drop(context.Id);

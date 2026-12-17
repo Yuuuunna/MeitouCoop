@@ -14,7 +14,13 @@ namespace Meitou.Simulation.Dialogue;
 /// A line on show over a character's head (docs/game/dialogue.md "Ambient conversations"): <see cref="Large"/> for the events that use the large
 /// font, <see cref="Interrupting"/> for the interrupting set, whose bubbles fade over a longer range and stay on screen.
 /// </summary>
-public sealed record SpeechBubble(CharacterId Speaker, string Text, bool Large, bool Interrupting = false);
+public sealed record SpeechBubble(CharacterId Speaker, string Text, bool Large, bool Interrupting = false)
+{
+    /// <summary>
+    /// The other participant when this is a transient, uncommitted speech preview.
+    /// </summary>
+    public CharacterId? PreviewFor { get; init; }
+}
 
 /// <summary>
 /// The dialogue system's ambient conversations: event lines said as bubbles over heads (the sight events fired by
@@ -740,6 +746,7 @@ public sealed partial class DialogueSystem
     /// </summary>
     void ShowBubble(World world, Conversation c, CharacterId speaker, string text, float seconds)
     {
+        world.ClearSpeechPreview(speaker);
         long until = world.Tick + (long)MathF.Ceiling(seconds / world.TickSeconds);
         _shown[speaker] = (text, until, IsLarge(c.Event), IsInterrupting(c.Event), c.Event, true, false);
         _speechChanged = true;
@@ -938,6 +945,7 @@ public sealed partial class DialogueSystem
     /// </summary>
     internal float SayLine(World world, CharacterId who, string text, SpeechOptions options)
     {
+        world.ClearSpeechPreview(who);
         float seconds = options.Seconds > 0 ? options.Seconds : 2 + 0.12f * text.Length;
         long until = world.Tick + (long)MathF.Ceiling(seconds / world.TickSeconds);
         _shown[who] = (text, until, options.Large, options.Interrupting, 0, options.Holds, true);

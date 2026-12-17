@@ -176,6 +176,7 @@ public sealed class LastingIds(World world)
     /// </summary>
     internal void Load(SaveLastingIds.Contents contents, SaveGame save)
     {
+        world.StartProvenance.Restore(contents.Starters, contents.StarterOwners);
         if (contents.Entries.Count == 0 && contents.Next == 0) return;
 
         _prefix = contents.Prefix;
@@ -209,7 +210,7 @@ public sealed class LastingIds(World world)
     /// </summary>
     internal byte[]? Write(SaveGame game, IReadOnlyDictionary<CharacterCold, Hand> written)
     {
-        if (!Any) return null;
+        if (!Any && !world.StartProvenance.HasOwners) return null;
 
         var byHand = CharactersByHand(game);
         var entries = new List<SaveLastingIds.Entry>();
@@ -219,7 +220,8 @@ public sealed class LastingIds(World world)
             if (!cold.LastingId.IsNone) AddEntry(entries, ids, hands, byHand, cold.LastingId, hand, null, world.CharacterTags);
         foreach (var (hand, saved) in _bySave ?? []) AddEntry(entries, ids, hands, byHand, saved.Id, hand, saved.Record, world.CharacterTags);
 
-        return SaveLastingIds.Write(entries, _prefix, _next);
+        var (starters, owners) = world.StartProvenance.Capture();
+        return SaveLastingIds.Write(entries, _prefix, _next, starters.Count > 0 || owners.Count > 0 ? starters : null, owners.Count > 0 ? owners : null);
     }
 
     /// <summary>

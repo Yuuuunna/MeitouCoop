@@ -1,3 +1,5 @@
+using Meitou.Data.Gameplay;
+using Meitou.Simulation.Items;
 using Meitou.Simulation.Aggro;
 using Meitou.Simulation.Ai;
 using Meitou.Simulation.Bodies;
@@ -274,7 +276,7 @@ public sealed partial class World : IDisposable
         Claims.Configure(settings.TickSeconds);
         _hookHolders =
         [
-            CombatHitObservers, CombatHitFilters, TradePriceFilters, TradeObservers, CombatSpeedFilters, ArmourFilters,
+            CombatHitObservers, CombatHitFilters, CombatOutcomeFilters, CombatAttackFilters, OrderLifecycleObservers, TradePriceFilters, TradeObservers, CombatSpeedFilters, ArmourFilters,
             CombatDefenceObservers, StorageHooks, ItemUseObservers, GoodsTakenObservers, TownSwitchObservers,
             RaidObservers, RelationObservers, DeathObservers, PlatoonObservers, OffscreenFightRules, ExperienceFilters,
             CrimeObservers, BountyPaymentObservers, NeedRateFilters, HealthObservers, StateObservers, DialogueChoiceObservers,
@@ -1623,6 +1625,7 @@ public sealed partial class World : IDisposable
     /// </summary>
     public void RunTick(bool publish = true, bool views = true)
     {
+        using var tickThread = Physical.EnterTick();
         var table = Characters;
         var prof = Profile.Enabled ? Profile : null;
         prof?.Begin(_systems.Count);
@@ -1695,6 +1698,8 @@ public sealed partial class World : IDisposable
         ActionLog?.Observe(this);
         prof?.Part("end tick");   // F12: the squads, the prune, the table's end and the logs, apart from the snapshot
         Tick++;
+        if (TalkPauses.Active) TalkPauses.Prune();
+        OrderLifecycleObservers.Flush(this);
         GameHours += TickSeconds / SecondsPerGameHour;
         if (publish && Settings.PublishSnapshots) Publish(prof, farShared: true, views);
 
@@ -1726,6 +1731,7 @@ public sealed partial class World : IDisposable
         table.Phase = TablePhase.Inputs;
         var due = TakeDue();
         TakeTerrain(due);
+        DispatchModClientInputs(due);
         prof?.Lap(TickProfile.Inputs);
 
         for (int k = 0; k < _systems.Count; k++)
@@ -2377,4 +2383,299 @@ public sealed partial class World : IDisposable
         Bodies.ExperienceFilters.UnbindAll(this);
         Characters.Watch = null;
     }
+
+    #region Pillar A Mod APIs (PhysicalWorld, Lifecycle, Observers, Starters, TalkPauses, ModViews)
+
+    sealed class NpcFactionAccount
+    {
+        public long Money { get; set; }
+        public string? Name { get; set; }
+    }
+
+    readonly Dictionary<int, NpcFactionAccount> _npcAccounts = [];
+    readonly List<IPlayerOrderObserver> _playerOrderObservers = [];
+    readonly List<Action<World, PlayerSeat, ModClientInput>> _modInputHandlers = [];
+    PhysicalWorld? _physical;
+    long _observationGeneration;
+
+    /// <summary>
+    /// Authoritative physical world manipulation and G1-G9 narrative interaction facade for mods.
+    /// </summary>
+    public PhysicalWorld Physical => _physical ??= new PhysicalWorld(this);
+
+    /// <summary>
+    /// Monotonic inventory and container revision tracker.
+    /// </summary>
+    public InventoryVersions InventoryVersions { get; } = new();
+
+    /// <summary>
+    /// Deterministic order lifecycle observer registry and deferred event queue.
+    /// </summary>
+    internal OrderLifecycleObservers OrderLifecycleObservers { get; } = new();
+
+    /// <summary>
+    /// Fired serially whenever a queued character order starts, completes, blocks, or cancels.
+    /// </summary>
+    public event Action<World, OrderLifecycleEvent>? OrderLifecycle
+    {
+        add => OrderLifecycleObservers.AddHandler(value);
+        remove => OrderLifecycleObservers.RemoveHandler(value);
+    }
+
+    /// <summary>
+    /// Tracks initial starter character ownership and death inheritance per player seat.
+    /// </summary>
+    StarterAvatars? _starterAvatars;
+
+    /// <summary>
+    /// Internal starter provenance tracker (does not materialize lasting ids until requested).
+    /// </summary>
+    internal StarterAvatars StartProvenance => _starterAvatars ??= new StarterAvatars(this);
+
+    /// <summary>
+    /// Tracks initial starter character ownership and death inheritance per player seat.
+    /// </summary>
+    public StarterAvatars StarterAvatars => StartProvenance.Materialize();
+
+    /// <summary>
+    /// Transient movement/AI pause timers for active NPC conversations.
+    /// </summary>
+    TalkPauses? _talkPauses;
+
+    /// <summary>
+    /// Transient movement/AI pause timers for active NPC conversations.
+    /// </summary>
+    public TalkPauses TalkPauses => _talkPauses ??= new TalkPauses(this);
+
+    /// <summary>
+    /// Pauses <paramref name="who"/>'s locomotion briefly while facing <paramref name="target"/> during conversation.
+    /// </summary>
+    public bool GiveTalkPause(CharacterId who, CharacterId target, int ticks) => TalkPauses.Give(who, target, ticks);
+
+    /// <summary>
+    /// Ends any active conversation movement pause on <paramref name="who"/>.
+    /// </summary>
+    public void EndTalkPause(CharacterId who) => TalkPauses.Cancel(who);
+
+    /// <summary>
+    /// Compatibility generation counter bumped whenever simulation ticks or commands advance.
+    /// </summary>
+    public long ObservationGeneration => Tick + _observationGeneration;
+
+    internal void BumpObservationGeneration() => _observationGeneration++;
+
+    /// <summary>
+    /// Registers an observer notified whenever a human player seat issues a character order command.
+    /// </summary>
+    public void RegisterPlayerOrderObserver(IPlayerOrderObserver observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        if (!_playerOrderObservers.Contains(observer))
+            _playerOrderObservers.Add(observer);
+    }
+
+    /// <summary>
+    /// Unregisters a previously registered player order observer.
+    /// </summary>
+    public bool UnregisterPlayerOrderObserver(IPlayerOrderObserver observer) =>
+        _playerOrderObservers.Remove(observer);
+
+    internal void NotifyPlayerOrder(PlayerSeat issuer, CharacterId character, SimCommand command)
+    {
+        if (_playerOrderObservers.Count == 0 || character.IsNone) return;
+        for (int i = 0; i < _playerOrderObservers.Count; i++)
+            _playerOrderObservers[i].OnPlayerOrder(this, issuer, character, command);
+    }
+
+    /// <summary>
+    /// Registers a handler invoked when an authorized <see cref="ModClientInput"/> command executes.
+    /// </summary>
+    public void RegisterModClientInputHandler(Action<World, PlayerSeat, ModClientInput> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        if (!_modInputHandlers.Contains(handler))
+            _modInputHandlers.Add(handler);
+    }
+
+    /// <summary>
+    /// Unregisters a previously registered <see cref="ModClientInput"/> handler.
+    /// </summary>
+    public bool UnregisterModClientInputHandler(Action<World, PlayerSeat, ModClientInput> handler) =>
+        _modInputHandlers.Remove(handler);
+
+    internal void DispatchModClientInput(PlayerSeat seat, ModClientInput input)
+    {
+        if (!input.IsValid()) return;
+        if (!input.Actor.IsNone && !seat.MayOrder(Characters, input.Actor)) return;
+        for (int i = 0; i < _modInputHandlers.Count; i++)
+            _modInputHandlers[i](this, seat, input);
+    }
+
+    /// <summary>
+    /// Reads the cat balance of <paramref name="faction"/> (human <see cref="PlayerFaction"/> money or NPC faction account balance).
+    /// </summary>
+    public long FactionMoney(int faction)
+    {
+        if (faction < 0) return 0;
+        if (Players.Of(faction) is { } pf) return pf.Money;
+        return _npcAccounts.TryGetValue(faction, out var acc) ? acc.Money : 0;
+    }
+
+    /// <summary>
+    /// Adds <paramref name="delta"/> cats to <paramref name="faction"/> (or deducts when negative if sufficient funds exist).
+    /// </summary>
+    public bool TryAddFactionMoney(int faction, long delta)
+    {
+        if (faction < 0) return false;
+        if (Players.Of(faction) is { } pf)
+        {
+            long next = pf.Money + delta;
+            if (next < 0) return false;
+            pf.Money = next > int.MaxValue ? int.MaxValue : (int)next;
+            return true;
+        }
+        long cur = _npcAccounts.TryGetValue(faction, out var acc) ? acc.Money : 0;
+        long updated = cur + delta;
+        if (updated < 0) return false;
+        if (acc is null)
+        {
+            if (updated == 0) return true;
+            acc = new NpcFactionAccount();
+            _npcAccounts[faction] = acc;
+        }
+        acc.Money = updated;
+        return true;
+    }
+
+    /// <summary>
+    /// Overrides the display name of <paramref name="faction"/>.
+    /// </summary>
+    public bool SetFactionDisplayName(int faction, string name)
+    {
+        if (faction < 0 || string.IsNullOrWhiteSpace(name)) return false;
+        if (Players.Of(faction) is { } pf)
+        {
+            pf.FactionName = name;
+            return true;
+        }
+        if (!_npcAccounts.TryGetValue(faction, out var acc))
+        {
+            acc = new NpcFactionAccount();
+            _npcAccounts[faction] = acc;
+        }
+        acc.Name = name;
+        return true;
+    }
+
+    /// <summary>
+    /// Returns any runtime custom display name set for <paramref name="faction"/>, or null if using its default definition name.
+    /// </summary>
+    public string? GetFactionDisplayName(int faction)
+    {
+        if (faction < 0) return null;
+        if (Players.Of(faction) is { } pf) return pf.FactionName;
+        return _npcAccounts.TryGetValue(faction, out var acc) ? acc.Name : null;
+    }
+
+    internal void ShiftNpcAccountsFrom(int threshold)
+    {
+        if (_npcAccounts.Count == 0) return;
+        var copy = _npcAccounts.ToArray();
+        _npcAccounts.Clear();
+        foreach (var (k, v) in copy)
+            _npcAccounts[k >= threshold ? k + 1 : k] = v;
+    }
+
+    /// <summary>
+    /// Sets global minimum melee attack windup ticks across combat slots (<see cref="Combat.CombatSystem.SetMinimumMeleeWindupTicks"/>).
+    /// </summary>
+    public void SetMinimumMeleeWindupTicks(int ticks) => SystemOf<Combat.CombatSystem>()?.SetMinimumMeleeWindupTicks(this, ticks);
+
+    internal Combat.CombatOutcomeFilters CombatOutcomeFilters { get; } = new();
+    internal Combat.CombatAttackFilters CombatAttackFilters { get; } = new();
+
+    internal bool IsPlayerFaction(int faction) =>
+        faction >= 0 && (faction == Player.Faction || Players.Of(faction) is not null);
+
+    internal ulong InventoryRevision(Items.Inventory inventory) => InventoryVersions.Read(inventory);
+
+    internal static OrderEntry TrustOrder(OrderEntry entry) => entry;
+
+    internal OrderEntry BindOrder(SimCommand command, OrderEntry entry)
+    {
+        _ = command;
+        return entry;
+    }
+
+    internal bool ValidOrder(int slot, OrderEntry entry)
+    {
+        _ = slot;
+        _ = entry;
+        return true;
+    }
+
+    internal FactionData? DescribeFaction(int faction) =>
+        SystemOf<Population.PopulationSystem>()?.Data.Relations.FactionOf(faction);
+
+    internal void ObservePlayerOrder(SimCommand command)
+    {
+        var seat = Players.SeatOf(command) ?? Player.Seat;
+        IReadOnlyList<CharacterId>? targets = command switch
+        {
+            OrdersCommand stance => stance.Characters,
+            RunSpeedCommand speed => speed.Characters,
+            ManoeuvreCommand mode => mode.Characters,
+            StandUpCommand stand => stand.Characters,
+            StopCommand stop => stop.Characters,
+            _ => OrderGiver.Ordered(command),
+        };
+        if (targets is null) return;
+
+        var resolved = targets.Count > 0 ? targets : seat.Selection;
+        foreach (var id in resolved)
+        {
+            if (!Characters.TryResolveNext(id, out int slot) || Characters.Cold(slot) is not { IsPlayer: true } cold) continue;
+            if (Squads.IsIndependent(cold.SquadId)) continue;
+            TalkPauses.Cancel(id);
+            NotifyPlayerOrder(seat, id, command);
+            for (int k = 0; k < _systems.Count; k++)
+            {
+                if (_systems[k] is IPlayerOrderObserver obs)
+                    obs.OnPlayerOrder(this, seat, id, command);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Defers or restores automatic roaming activation for <paramref name="platoonId"/> until <see cref="ActivateEncounter"/> is called.
+    /// </summary>
+    public void SetEncounterActivation(int platoonId, bool defer) =>
+        SystemOf<Population.PopulationSystem>()?.SetEncounterActivation(platoonId, defer);
+
+    /// <summary>
+    /// Materializes a group of unloaded NPC platoons together on the serial boundary once their navigation zones are ready.
+    /// </summary>
+    public bool ActivateEncounter(IReadOnlyList<int> platoonIds) =>
+        SystemOf<Population.PopulationSystem>()?.ActivateEncounter(this, platoonIds) == true;
+
+    /// <summary>
+    /// Unloads and stores an encounter's loaded NPC platoons back into persistent platoon state.
+    /// </summary>
+    public void StoreEncounter(IReadOnlyList<int> platoonIds) =>
+        SystemOf<Population.PopulationSystem>()?.StoreEncounter(this, platoonIds);
+
+    /// <summary>
+    /// Promotes a local town resident squad into a persistent platoon identity for encounter tracking; returns its platoon id or -1.
+    /// </summary>
+    public int EncounterResident(int squadId) =>
+        SystemOf<Population.PopulationSystem>()?.EncounterResident(this, squadId) ?? -1;
+
+    /// <summary>
+    /// Suppresses or restores automatic population refill for a town site (<paramref name="townSite"/>).
+    /// </summary>
+    public void SuppressEncounterRefill(int townSite, bool suppress = true) =>
+        SystemOf<Population.PopulationSystem>()?.SuppressEncounterRefill(townSite, suppress);
+
+    #endregion
+
 }

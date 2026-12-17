@@ -101,4 +101,59 @@ static class SkillXp
 
         return rates;
     }
+
+    /// <summary>
+    /// Parses a comma-separated list of <c>skill=multiplier</c> (or <c>skill:multiplier</c>) pairs for <c>--squad-skill-xp</c>, accepting each
+    /// skill's STATS field name (<c>strength</c>, <c>attack</c>, <c>ff</c>), <c>PortSetting</c> (<c>MeleeAttack</c>), <c>PluginKey</c>
+    /// (<c>MELEE_ATTACK</c>) or English label, with multipliers in [0, <see cref="Host.UserConfig.MaxXpRate"/>].
+    /// </summary>
+    internal static Dictionary<string, float> ParseCsv(string csv)
+    {
+        var parsed = new Dictionary<string, float>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(csv)) return parsed;
+
+        foreach (string rawPart in csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int sep = rawPart.IndexOf('=');
+            if (sep < 0) sep = rawPart.IndexOf(':');
+            if (sep <= 0 || sep >= rawPart.Length - 1)
+                throw new ArgumentException($"--squad-skill-xp entry '{rawPart}' must be skill=rate (0 to {Host.UserConfig.MaxXpRate:0})");
+
+            string name = rawPart[..sep].Trim();
+            string number = rawPart[(sep + 1)..].Trim();
+            if (!TryResolveKey(name, out string key))
+                throw new ArgumentException($"--squad-skill-xp unknown skill '{name}'");
+
+            if (!float.TryParse(number, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float rate)
+                || !float.IsFinite(rate) || rate < Host.UserConfig.MinXpRate || rate > Host.UserConfig.MaxXpRate)
+                throw new ArgumentException($"--squad-skill-xp '{name}' rate must be from {Host.UserConfig.MinXpRate:0} to {Host.UserConfig.MaxXpRate:0}");
+
+            parsed[key] = rate == 0 ? 0 : rate;
+        }
+
+        return parsed;
+    }
+
+    /// <summary>
+    /// Resolves a skill token to its canonical STATS field name (<see cref="Key"/>).
+    /// </summary>
+    static bool TryResolveKey(string token, out string key)
+    {
+        string compact = token.Replace(" ", "", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
+        foreach (var (label, stat, port, plugin) in Skills)
+        {
+            string field = Key(stat);
+            if (string.Equals(field, token, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(port, compact, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(plugin.Replace("_", "", StringComparison.Ordinal), compact, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(label.Replace(" ", "", StringComparison.Ordinal), compact, StringComparison.OrdinalIgnoreCase))
+            {
+                key = field;
+                return true;
+            }
+        }
+
+        key = "";
+        return false;
+    }
 }

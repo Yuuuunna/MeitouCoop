@@ -113,3 +113,11 @@ public sealed record BodyOptions
     /// </summary>
     public (string Id, string Name)? ForcedHitPart { get; set; }
 }
+
+/// <summary>
+/// Built-in experience multiplier settings shared by single-player mod options and dedicated server scaling.
+/// </summary>
+/// <param name="SquadXp">Overall XP multiplier for human player squad members.</param>
+/// <param name="OthersXp">Overall XP multiplier for NPCs outside human player squads.</param>
+/// <param name="SquadSkillXp">Per-skill overrides for human player squad members (negative entries inherit <paramref name="SquadXp"/>).</param>
+public sealed record XpModSettings(float SquadXp = 1f, float OthersXp = 1f, float[]? SquadSkillXp = null);

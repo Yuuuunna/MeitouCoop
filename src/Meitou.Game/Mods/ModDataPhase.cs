@@ -7,15 +7,16 @@ namespace Meitou.Modding;
 /// The game data as a session reads it, with the code mods' data phase (docs/modding.md "Data phase"): when an enabled code mod's entry type
 /// declares <see cref="IModDataPhase"/> (<see cref="ModDataScan"/>), every enabled code mod's code is loaded while the data is read, each such mod
 /// changes the merged records in load order before the loader's own passes, and <see cref="GameMods.StartMods"/> later initializes the mods loaded
-/// here. When none declares it, nothing is loaded here and the data and the mods load as before. It also reads the session's code mods once for
-/// the warm-up, the data phase and the start.
+/// here. When none declares it, nothing is loaded here and the data and the mods load as before. On a client run (without <c>--server</c>), code
+/// mods whose <c>meitou.json</c> declares <c>"serverOnly": true</c> are skipped so shared Kenshi installs join cleanly without loading authority-only
+/// DLLs on clients.
 /// </summary>
-sealed class ModDataPhase(GameInstall install)
+sealed class ModDataPhase(GameInstall install, bool isServer = false)
 {
     /// <summary>
-    /// The code mods on disk (<see cref="ModHost.CodeMods(GameInstall)"/>), read once on first use.
+    /// The code mods on disk (<see cref="ModHost.CodeMods(GameInstall)"/>), filtered for <c>serverOnly</c> when running as a client, read once.
     /// </summary>
-    readonly Lazy<(List<ModInfo> Enabled, List<ModInfo> Disabled)> _codeMods = new(() => ModHost.CodeMods(install));
+    readonly Lazy<(List<ModInfo> Enabled, List<ModInfo> Disabled)> _codeMods = new(() => DiscoverForRole(install, isServer));
 
     /// <summary>
     /// The code mods whose code was loaded for the data phase, not yet initialized; null when no enabled code mod has a data phase (or the data was
@@ -38,6 +39,27 @@ sealed class ModDataPhase(GameInstall install)
     /// Reads the install's game data (<see cref="GameDatabase.Load"/>) with the data phase between the translations and the loader's passes.
     /// </summary>
     internal GameDatabase LoadData() => GameDatabase.Load(LoadOrder.FromInstall(install), Edit);
+
+    /// <summary>
+    /// Discovers code mods on disk, moving <c>"serverOnly": true</c> mods out of the enabled list when <paramref name="isServer"/> is false.
+    /// </summary>
+    internal static (List<ModInfo> Enabled, List<ModInfo> Disabled) DiscoverForRole(GameInstall install, bool isServer)
+    {
+        var (enabled, disabled) = ModHost.CodeMods(install);
+        if (isServer || enabled.Count == 0) return (enabled, disabled);
+
+        for (int i = enabled.Count - 1; i >= 0; i--)
+        {
+            string manifestPath = Path.Combine(enabled[i].Folder, ModList.CodeManifestFile);
+            if (CodeModManifest.TryRead(manifestPath, out _) is { ServerOnly: true })
+            {
+                disabled.Add(enabled[i]);
+                enabled.RemoveAt(i);
+            }
+        }
+
+        return (enabled, disabled);
+    }
 
     /// <summary>
     /// The data phase on the merged records, when an enabled code mod that is not built in has one.

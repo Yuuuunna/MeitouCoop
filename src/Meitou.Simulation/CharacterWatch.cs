@@ -31,6 +31,7 @@ sealed class CharacterWatch(World world)
     {
         Bodies.DeathObservers.Report(world, slot, CharacterId.None, Bodies.DeathSite.Other);
         Bodies.HealthObservers.Leaving(world, slot, cold);
+        Player.OrderLifecycleObservers.ReportRemaining(world, slot, cold.OrderQueue, Player.OrderLifecycleKind.Gone, "character_removed");
         CharacterStateObservers.Leaving(world, slot, cold);
         cold.Stats?.UnbindExperience();
     }

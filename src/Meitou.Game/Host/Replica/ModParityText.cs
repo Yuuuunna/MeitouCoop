@@ -5,7 +5,7 @@ namespace Meitou.Game.Host.Replica;
 
 /// <summary>
 /// The player's words for a <see cref="ModParityRefusal"/> (docs/replication.md "Mod parity"): the prompt's title, the list of what differs with the code
-/// mods flagged, and the buttons.
+/// mods flagged, the explicit code-mod DLL trust warning when syncing directly from a server, and the buttons.
 /// </summary>
 static class ModParityText
 {
@@ -20,6 +20,16 @@ static class ModParityText
     public static string Title => Loc.Tr("Mods differ from the server's").ToUpperInvariant();
 
     /// <summary>
+    /// The label of the button that fetches missing mods directly from the server into an isolated session folder and joins again.
+    /// </summary>
+    public static string DirectSyncButton => Loc.Tr("Sync mods from server and join").ToUpperInvariant();
+
+    /// <summary>
+    /// The label of the button when explicit consent is required to trust and run C# code-mod DLLs shared by the server.
+    /// </summary>
+    public static string TrustAndSyncButton => Loc.Tr("Trust code mods, sync and join").ToUpperInvariant();
+
+    /// <summary>
     /// The label of the button that fetches the missing Workshop items and joins again.
     /// </summary>
     public static string SyncButton => Loc.Tr("Sync from Steam Workshop and join").ToUpperInvariant();
@@ -30,7 +40,7 @@ static class ModParityText
     public static string SwitchButton => Loc.Tr("Use the server's mods and join").ToUpperInvariant();
 
     /// <summary>
-    /// The prompt's text: what differs, at most <see cref="MaxLines"/> lines, and what cannot be fetched.
+    /// The prompt's text: what differs, at most <see cref="MaxLines"/> lines, direct server-sync isolation/consent notice, or what cannot be fetched.
     /// </summary>
     public static string Body(ModParityRefusal refusal)
     {
@@ -38,7 +48,16 @@ static class ModParityText
         lines.AddRange(refusal.Differences.Take(MaxLines).Select(Line));
         if (refusal.Differences.Count > MaxLines) lines.Add(Loc.Tr("And {1} more.", refusal.Differences.Count - MaxLines));
 
-        if (refusal.Plan.Unobtainable.Count > 0)
+        if (refusal.CanSyncDirectly)
+        {
+            lines.Add(Loc.Tr("This server shares its mods directly into an isolated session folder. Your local mods/ and mods.cfg stay untouched."));
+            if (refusal.NeedsCodeTrustConsent)
+            {
+                string codeNames = string.Join(", ", refusal.DirectCodeMods);
+                lines.Add(Loc.Tr("Security warning: this server includes executable C# code mods ({1}). Only trust and join servers whose operators you trust.", codeNames));
+            }
+        }
+        else if (refusal.Plan.Unobtainable.Count > 0)
         {
             string names = string.Join(", ", refusal.Plan.Unobtainable);
             lines.Add(Loc.Tr("Steam Workshop items are fetched through Steam only. Install these yourself: {1}", names));

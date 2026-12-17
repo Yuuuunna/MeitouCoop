@@ -360,6 +360,16 @@ public sealed class Platoon
     /// keeps one per mod.
     /// </summary>
     public string ModTag { get; set; } = "";
+
+    /// <summary>
+    /// Keeps a saved platoon's current roster after it gains members, reusing the original records of its existing members.
+    /// </summary>
+    internal void KeepCurrentRoster(Squad squad)
+    {
+        if (Saved is null || Stored is not null) return;
+
+        Stored = new StoredSquad { Name = squad.Name, Pinned = Pinned, HomeBuilding = squad.HomeBuilding, RetainMemberRecords = true };
+    }
 }
 
 /// <summary>
@@ -369,6 +379,10 @@ public sealed class Platoon
 /// </summary>
 public sealed class StoredSquad
 {
+    /// <summary>
+    /// A loaded native platoon acquired new NPC members. Save its current roster while retaining the original members' native records.
+    /// </summary>
+    internal bool RetainMemberRecords { get; init; }
     /// <summary>
     /// The squad's name.
     /// </summary>
@@ -628,6 +642,7 @@ public sealed class PlatoonRegistry
             h.Add((int)p.State);
             h.Add(p.SquadId);
             h.Add(p.UnloadAtTick);
+            if (p.Stored?.RetainMemberRecords == true) h.Add(0x526f7374);
             if (p.Held) h.Add(0x48656C64);   // only when held, so worlds without code mods hash as before
             if (p.Guest) h.Add(0x47756573);   // only for a guest, so worlds without town overrides hash as before
             HashMod(ref h, p);

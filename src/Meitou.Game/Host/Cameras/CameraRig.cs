@@ -143,6 +143,16 @@ public sealed class CameraRig
     public void Place(Vector2 pivotXz, float yaw, float pitch, float distance) => Place(pivotXz, yaw, pitch, distance, null);
 
     /// <summary>
+    /// Aligns the strategy camera behind a mod override without taking its view or changing the strategy zoom.
+    /// </summary>
+    internal void CenterStrategy(Vector3 focus, float yaw, float pitch)
+    {
+        IsFree = false;
+        Strategy.Center(focus, yaw, pitch);
+        _states.Snap(Strategy.State);
+    }
+
+    /// <summary>
     /// Cuts to the free camera at <paramref name="from"/>'s eye looking the same way (a host's camera handed back, e.g. after the
     /// cinematic camera flew it: only the free camera can stand at any eye); with <paramref name="strategy"/> it then leaves free flight
     /// as <c>;</c> does (the pivot where the view meets the ground).
@@ -193,10 +203,17 @@ public sealed class CameraRig
     public CameraLeash Leash { get; } = new();
 
     /// <summary>
+    /// Whether an active local mod camera owns strategy input.
+    /// </summary>
+    internal bool SuppressStrategyInput { get; set; }
+
+    /// <summary>
     /// One simulation tick of <paramref name="dt"/> seconds; the leash pulls the camera back before the tick's state is kept.
     /// </summary>
     public void Update(float dt, ActionState actions)
     {
+        if (SuppressStrategyInput) return;
+
         bool cut = false;
         if (actions.Pressed(InputAction.ToggleFreeCamera))
         {

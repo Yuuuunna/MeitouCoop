@@ -66,12 +66,33 @@ sealed class ModSettingsRows(SettingsMenu menu)
     readonly HashSet<string> _modGroupsSeen = [];
 
     /// <summary>
+    /// Whether the active session is connected to a remote server replica.
+    /// </summary>
+    bool IsRemoteSession => menu.Player.Session.IsRemote;
+
+    /// <summary>
+    /// Whether this setting can be edited in the current session.
+    /// </summary>
+    bool Editable(ModSetting setting)
+    {
+        if (setting.ClientLocal || !IsRemoteSession) return true;
+        if (menu.Player.Session is Host.Replica.ReplicaSession replica
+            && replica.CurrentSnapshot.Rules.ModSettings.Any(g => g.ModId == setting.Group.ModId))
+            return replica.Link.IsAdmin;
+
+        return false;
+    }
+
+    /// <summary>
     /// Restore defaults: every mod's settings back to their defaults, and no saved value kept (also of mods not loaded now).
     /// </summary>
     internal void ResetModSettings()
     {
-        foreach (var group in menu.ModSettings()) ResetModGroup(group);
-        menu.Config.ModSettings.Clear();
+        bool remote = IsRemoteSession;
+        foreach (var group in menu.ModSettings())
+            foreach (var setting in group.Settings)
+                if (!remote || setting.ClientLocal) ResetSetting(setting, null);
+        if (!remote) menu.Config.ModSettings.Clear();
     }
 
     /// <summary>
@@ -174,7 +195,120 @@ sealed class ModSettingsRows(SettingsMenu menu)
         }
 
         foreach (var group in standalone) AddModGroup(lines, group, group.Name);
+        AddRemoteServerGroups(lines, groups, words, filter, ref matchedMods, ref totalMods);
         return lines;
+    }
+
+    /// <summary>
+    /// Appends server-side code-mod settings groups replicated in <see cref="Simulation.Session.WorldRules.ModSettings"/> whose mods are not loaded
+    /// locally on this client (for example <c>"serverOnly": true</c> DM/gameplay mods), allowing every player to inspect the server's rules and
+    /// authenticated admins (<c>ReplicaLink.IsAdmin</c>) to edit them live in-game.
+    /// </summary>
+    void AddRemoteServerGroups(List<ModsLine> lines, IReadOnlyList<ModSettingsGroup> localGroups, string[] words, ModListFilter filter,
+        ref int matchedMods, ref int totalMods)
+    {
+        if (menu.Player.Session is not Host.Replica.ReplicaSession replica) return;
+        if (filter == ModListFilter.WithIssues) return;
+
+        var remoteGroups = replica.CurrentSnapshot.Rules.ModSettings;
+        if (remoteGroups.Count == 0) return;
+
+        var localIds = localGroups.Select(g => g.ModId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var rg in remoteGroups)
+        {
+            if (localIds.Contains(rg.ModId) || rg.Entries.Count == 0) continue;
+
+            totalMods++;
+            if (words.Length > 0 && !MatchesRemoteWords(rg, words)) continue;
+
+            matchedMods++;
+            string id = "servermod:" + rg.ModId;
+            if (_modGroupsSeen.Add(id)) menu.Grouping.OpenGroups.Add(id);
+            bool open = menu.Grouping.OpenGroups.Contains(id);
+            bool changed = rg.Entries.Any(e => e.Value != e.DefaultValue);
+            Action? reset = changed && replica.Link.IsAdmin
+                ? () => { foreach (var e in rg.Entries) SendServerSetting(replica, rg.ModId, e.Key, "--reset"); }
+                : null;
+            lines.Add(new(-1, new(rg.ModName, "", Changed: changed, Raw: id, Open: open, GroupId: id, Reset: reset)));
+            if (!open) continue;
+
+            foreach (var entry in rg.Entries)
+                lines.Add(new(-1, RemoteSettingEntry(replica, rg.ModId, id, entry)));
+        }
+    }
+
+    static bool MatchesRemoteWords(Simulation.Session.ServerModSettingGroup rg, string[] words)
+    {
+        string header = $"{rg.ModName}\n{rg.ModId}";
+        if (AllWordsIn(header, words)) return true;
+
+        foreach (var e in rg.Entries)
+        {
+            if (AllWordsIn($"{header}\n{e.Label}\n{e.Hint}", words)) return true;
+        }
+        return false;
+    }
+
+    SettingsMenu.Entry RemoteSettingEntry(Host.Replica.ReplicaSession replica, string modId, string groupId,
+        Simulation.Session.ServerModSettingEntry s)
+    {
+        string raw = $"{groupId}{KeySeparator}{s.Key}";
+        bool changed = s.Value != s.DefaultValue;
+        Action? reset = changed && replica.Link.IsAdmin ? () => SendServerSetting(replica, modId, s.Key, "--reset") : null;
+        var row = new SettingsMenu.Entry(s.Label, s.Hint ?? "", Changed: changed, Raw: raw, Depth: 1, Reset: reset);
+        switch (s.Kind)
+        {
+            case Simulation.Session.ServerModSettingKind.Bool:
+                return row with
+                {
+                    Toggle = new Toggle(raw, () => string.Equals(s.Value, "true", StringComparison.OrdinalIgnoreCase),
+                        v => SendServerSetting(replica, modId, s.Key, v ? "true" : "false")),
+                };
+            case Simulation.Session.ServerModSettingKind.Int:
+            case Simulation.Session.ServerModSettingKind.Float:
+                {
+                    float cur = float.TryParse(s.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed) ? parsed : s.Min;
+                    float def = float.TryParse(s.DefaultValue, NumberStyles.Float, CultureInfo.InvariantCulture, out float dParsed) ? dParsed : s.Min;
+                    string fmt = s.Kind == Simulation.Session.ServerModSettingKind.Int ? "0" : (string.IsNullOrEmpty(s.Format) ? "0.##" : s.Format);
+                    return row with
+                    {
+                        Slider = new Slider(raw, s.Min, s.Max, () => cur,
+                            v => SendServerSetting(replica, modId, s.Key,
+                                s.Kind == Simulation.Session.ServerModSettingKind.Int
+                                    ? ((int)MathF.Round(v)).ToString(CultureInfo.InvariantCulture)
+                                    : v.ToString("R", CultureInfo.InvariantCulture)),
+                            fmt, Faithful: def, Step: s.Step),
+                    };
+                }
+            default:
+                {
+                    var pairs = (s.Choices ?? []).Select(SplitChoice).ToArray();
+                    string[] labels = [.. pairs.Select(p => p.Label)];
+                    int idx = Array.FindIndex(pairs, p => string.Equals(p.Key, s.Value, StringComparison.Ordinal));
+                    return row with
+                    {
+                        Choice = new(() => labels, () => idx,
+                            i => { if ((uint)i < (uint)pairs.Length) SendServerSetting(replica, modId, s.Key, pairs[i].Key); }),
+                    };
+                }
+        }
+    }
+
+    static (string Key, string Label) SplitChoice(string item)
+    {
+        int eq = item.IndexOf('=');
+        return eq > 0 ? (item[..eq], item[(eq + 1)..]) : (item, item);
+    }
+
+    void SendServerSetting(Host.Replica.ReplicaSession replica, string modId, string key, string value)
+    {
+        if (!replica.Link.IsAdmin)
+        {
+            menu.Notice = Meitou.Localisation.Loc.Tr("Log in as a server admin (F10) to change server mod settings.");
+            return;
+        }
+
+        replica.Link.SendSetModSetting(modId, key, value);
     }
 
     /// <summary>
@@ -290,7 +424,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
         if (_modGroupsSeen.Add(id)) menu.Grouping.OpenGroups.Add(id);
         bool open = menu.Grouping.OpenGroups.Contains(id);
         bool changed = group.Settings.Any(s => !s.IsDefault);
-        Action? reset = changed ? () => ResetModGroup(group) : null;
+        Action? reset = group.Settings.Any(s => Editable(s) && !s.IsDefault) ? () => ResetModGroup(group) : null;
         lines.Add(new(-1, new(label, "", Changed: changed, Raw: id, Open: open, GroupId: id, Reset: reset)));
         if (!open) return;
 
@@ -331,7 +465,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
         var head = members.FirstOrDefault(s => s.Header && s.Visible);
         var under = members.Where(s => s.Visible && s != head).ToList();
         var changed = members.Where(s => Changed(s, set.Look)).ToList();
-        Action? reset = changed.Count > 0 ? () => ResetSettings(changed, set.Look) : null;
+        Action? reset = changed.Any(Editable) ? () => ResetSettings(changed, set.Look) : null;
 
         var header = head is null
             ? new SettingsMenu.Entry(set.Group.Shown(subGroup), "", Raw: id, Open: open)
@@ -358,6 +492,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
     /// </summary>
     void ResetSetting(ModSetting setting, HashSet<string>? look)
     {
+        if (!Editable(setting)) return;
         if (!AgainstLook(setting, look))
         {
             ChangeModSetting(setting, setting.Reset);
@@ -385,6 +520,8 @@ sealed class ModSettingsRows(SettingsMenu menu)
     {
         string raw = $"{group}{KeySeparator}{setting.Key}";
         var shown = setting.Group;
+        if (!Editable(setting))
+            return new(shown.Shown(setting.Label), shown.Shown(setting.Hint) + "\n" + setting.Text, Raw: raw, Depth: depth, Locked: true);
         var entry = new SettingsMenu.Entry(shown.Shown(setting.Label), shown.Shown(setting.Hint), Changed: Changed(setting, look), Raw: raw,
             Depth: depth, Reset: () => ResetSetting(setting, look));
         return setting.Kind switch
@@ -419,7 +556,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
     /// </summary>
     void ResetModGroup(ModSettingsGroup group)
     {
-        foreach (var setting in group.Settings) ChangeModSetting(setting, setting.Reset);
+        foreach (var setting in group.Settings) ResetSetting(setting, null);
     }
 
     /// <summary>
@@ -433,6 +570,33 @@ sealed class ModSettingsRows(SettingsMenu menu)
     /// </summary>
     void ChangeModSetting(ModSetting setting, Action change)
     {
+if (!setting.ClientLocal && !setting.Look && setting.Kind != ModSettingKind.Action
+            && menu.Player.Session is Host.Replica.ReplicaSession replica
+            && replica.CurrentSnapshot.Rules.ModSettings.Any(g => g.ModId == setting.Group.ModId))
+        {
+            if (!replica.Link.IsAdmin)
+            {
+                menu.Notice = Meitou.Localisation.Loc.Tr("Log in as a server admin (F10) to change server mod settings.");
+                return;
+            }
+
+            try
+            {
+                change();
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"mod       {setting.Group.ModId}: setting '{setting.Key}' failed: {e}");
+                Content.CodeModFaults.Tell(setting.Group.ModId, e);
+                menu.Notice = $"{setting.Group.Name}: {e.GetBaseException().Message}";
+                return;
+            }
+
+            replica.Link.SendSetModSetting(setting.Group.ModId, setting.Key, setting.Text);
+            return;
+        }
+
+        if (!Editable(setting)) return;
         try
         {
             change();

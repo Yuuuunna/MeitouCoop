@@ -6,8 +6,9 @@ namespace Meitou.Content;
 /// A code mod's <c>meitou.json</c> beside its <c>.mod</c> (docs/modding.md "Discovery"): <c>id</c> (letters, digits, <c>. _ -</c>; keys its save data
 /// and its Harmony instance), <c>apiVersion</c> (the code-mod API it was built for), <c>assemblies</c> (DLL file names in the mod folder, loaded in
 /// order) and <c>entry</c> (the full name of its <c>IMod</c> type). Optional since API 2 (docs/modding-dependencies.md "Manifest"): <c>version</c>
-/// (the mod's own <see cref="CodeModVersion"/>) and <c>dependencies</c> (other code mods by id, each with an optional version range and
-/// <c>optional</c> flag), plus <c>loadAfter</c>, <c>incompatible</c> and <c>gameVersion</c> (CodeModManifest.Ordering.cs).
+/// (the mod's own <see cref="CodeModVersion"/>), <c>dependencies</c> (other code mods by id, each with an optional version range and
+/// <c>optional</c> flag) and <c>serverOnly</c> (a server-side C# mod clients do not need installed), plus <c>loadAfter</c>, <c>incompatible</c>
+/// and <c>gameVersion</c> (CodeModManifest.Ordering.cs).
 /// </summary>
 public sealed partial record CodeModManifest(string Id, int ApiVersion, IReadOnlyList<string> Assemblies, string Entry,
     CodeModVersion? Version, IReadOnlyList<CodeModDependency>? Dependencies)
@@ -38,6 +39,12 @@ public sealed partial record CodeModManifest(string Id, int ApiVersion, IReadOnl
         assemblies = this.Assemblies;
         entry = this.Entry;
     }
+
+    /// <summary>
+    /// <c>serverOnly</c>: when true, the code mod executes only on the authoritative server and is omitted from client mod parity and direct
+    /// server-to-client mod sync unless it mutates client-required game data records.
+    /// </summary>
+    public bool ServerOnly { get; init; }
 
     /// <summary>
     /// <c>lighting</c>: the mod's hook into the game's lighting shaders (docs/modding.md "Lighting hooks"); null when it has none. A game older
@@ -79,6 +86,30 @@ public sealed partial record CodeModManifest(string Id, int ApiVersion, IReadOnl
     }
 
     /// <summary>
+    /// Reads a manifest when it exists and is valid; null when missing, unreadable or malformed. Never throws.
+    /// </summary>
+    public static CodeModManifest? TryRead(string path) => TryRead(path, out _);
+
+    /// <summary>
+    /// Reads <paramref name="path"/> when present and valid; returns null with the failure reason in <paramref name="error"/> otherwise.
+    /// </summary>
+    public static CodeModManifest? TryRead(string path, out string? error)
+    {
+        error = null;
+        if (!File.Exists(path)) return null;
+
+        try
+        {
+            return Read(path);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            error = e.Message;
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Only the <c>id</c> of a manifest that may be malformed otherwise, so a dependent of a broken mod names it; null when even that cannot be read.
     /// Never throws.
     /// </summary>
@@ -112,6 +143,7 @@ public sealed partial record CodeModManifest(string Id, int ApiVersion, IReadOnl
         string entry = Text(root, "entry");
         return new CodeModManifest(id, apiVersion, ReadAssemblies(root), entry, ReadVersion(root), ReadDependencies(root, id))
         {
+            ServerOnly = ReadServerOnly(root),
             LoadAfter = ReadLoadAfter(root, id),
             Incompatible = ReadIncompatible(root, id),
             GameVersion = ReadGameVersion(root),
@@ -120,6 +152,17 @@ public sealed partial record CodeModManifest(string Id, int ApiVersion, IReadOnl
             CharacterSurface = CodeModCharacterSurface.Read(root),
         };
     }
+
+    /// <summary>
+    /// The optional <c>serverOnly</c> boolean field; false when absent.
+    /// </summary>
+    static bool ReadServerOnly(JsonElement root) =>
+        root.TryGetProperty("serverOnly", out var flag) && flag.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw new InvalidDataException("serverOnly: true or false is needed"),
+        };
 
     /// <summary>
     /// The optional <c>version</c> field; null when absent, <see cref="InvalidDataException"/> when it is not a <c>MAJOR.MINOR.PATCH</c> string.

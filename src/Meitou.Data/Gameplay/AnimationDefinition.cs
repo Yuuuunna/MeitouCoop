@@ -237,6 +237,11 @@ public sealed record AnimationDefinition
     public bool Technique { get; init; }
 
     /// <summary>
+    /// Whether this COMBAT_TECHNIQUE is a dodge (<c>is dodge</c>), which remains full-body even when <c>UpperBodyTechniques</c> masks melee swings.
+    /// </summary>
+    public bool DodgeTechnique { get; init; }
+
+    /// <summary>
     /// The clip moves the character (<see cref="Characters.AnimationMask.MovesCharacter"/>): the renderer keeps only the height of its <c>Bip01</c>
     /// track and the simulation moves the character by the rest (<see cref="AnimationLengths.Root"/>).
     /// </summary>
@@ -276,6 +281,7 @@ public sealed record AnimationDefinition
         Area = r.GetBool("is block") && !r.GetBool("is dodge") ? AnimationArea.Upper : AnimationArea.All,
         IsAction = true,
         Technique = true,
+        DodgeTechnique = r.GetBool("is dodge"),
         Relocates = AnimationMask.MovesCharacter(r),
         PlaySpeed = 1,
         WeaponLeft = 2,

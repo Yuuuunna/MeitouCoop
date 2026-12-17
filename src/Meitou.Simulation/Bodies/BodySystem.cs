@@ -325,8 +325,12 @@ public sealed class BodySystem(GameConstants constants, BodyOptions? options = n
         SheatheRagdolled(cold);
         if (medical.Dead) return;
         bool squad = world.Players.Includes(cold);
-        stats.XpRate = squad ? Options.SquadXp : Options.OthersXp;
-        stats.SkillXpRates = squad ? Options.SquadSkillXp : null;
+        var server = world.Settings.Server;
+        float squadXp = server is not null && server.SquadXp != 1f ? server.SquadXp : Options.SquadXp;
+        float othersXp = server is not null && server.OthersXp != 1f ? server.OthersXp : Options.OthersXp;
+        var skillXp = server?.SquadSkillXp ?? Options.SquadSkillXp;
+        stats.XpRate = squad ? squadXp : othersXp;
+        stats.SkillXpRates = squad ? skillXp : null;
         if (!TryStartStep(world, i, cold, medical, out float dt)) return;
         if (cold.Animal is { } animal) Age(cold, animal, stats, dt);
 

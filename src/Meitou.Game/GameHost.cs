@@ -749,6 +749,7 @@ sealed partial class GameHost(
             TitleScreen.DisposeTitleScene();
             Session?.Dispose();   // a replica's says goodbye to its server
             Servers?.AwaitHostedServerAtExit();
+            Modding?.UnpatchMods();
             ActionLogs.Dispose();
             Nav?.Dispose();
             BootHost?.Dispose();

@@ -39,6 +39,51 @@ sealed class StatsWindow(PlayerInterface player)
     bool _statsOpen;
 
     /// <summary>
+    /// The stat row pressed while an overlay accepts references, and the pointer start.
+    /// </summary>
+    (UiNativeReference Reference, Vector2 Start)? _referencePress;
+
+    /// <summary>
+    /// Captures the owned stat under a left press without changing the stats window's normal interaction.
+    /// </summary>
+    internal void CaptureReference(Vector2 point)
+    {
+        _referencePress = null;
+        if (!player.HasNativeDrop || player.FaithfulScreens.HasModal) return;
+        if (player.FaithfulScreens.HitTest(point) is not { Screen: "stats", Control.Action: var action }) return;
+        if (!action.StartsWith("stat:", StringComparison.Ordinal) || !int.TryParse(action.AsSpan(5), out int stat)) return;
+        if (stat <= 0 || stat >= StatsInfo.Count || player.Selected().FirstOrDefault() is not { } owner || !player.IsViewers(owner)) return;
+
+        var skill = (StatsEnumerated)stat;
+        _referencePress = (new UiNativeReference(owner.Id, StatLabel(skill)) { Stat = skill }, point);
+    }
+
+    /// <summary>
+    /// Captures the owned stat under a left press on the native Meitou stats window.
+    /// </summary>
+    internal void CaptureMeitouReference(Vector2 point)
+    {
+        _referencePress = null;
+        if (!player.HasNativeDrop || player.FaithfulScreens.HasModal) return;
+        if (player.HudComposer?.StatAt(point) is not { } skill) return;
+        if (player.Selected().FirstOrDefault() is not { } owner || !player.IsViewers(owner)) return;
+
+        _referencePress = (new UiNativeReference(owner.Id, StatLabel(skill)) { Stat = skill }, point);
+    }
+
+    /// <summary>
+    /// Offers the captured stat to the target under a drag release.
+    /// </summary>
+    internal void DropReference(Vector2 point, bool consumed)
+    {
+        var press = _referencePress;
+        _referencePress = null;
+        if (consumed || press is not { } drag || Vector2.Distance(drag.Start, point) < PlayerInterface.DragThreshold) return;
+
+        player.DropNative(point, drag.Reference);
+    }
+
+    /// <summary>
     /// The description panels' scroll views (<see cref="ScrollBars.DatapanelView"/> ids, and their bars' prefixes): the original makes both
     /// panels DatapanelGUIs with the scroll flag (<c>FUN_1408ba700</c>).
     /// </summary>

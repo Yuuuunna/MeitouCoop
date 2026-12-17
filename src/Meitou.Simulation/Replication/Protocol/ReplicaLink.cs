@@ -206,6 +206,12 @@ public sealed class ReplicaLink : IDisposable
     public byte[]? ServerManifest { get; private set; }
 
     /// <summary>
+    /// The server's direct mod sharing catalog (<see cref="ModSync.DirectModCatalog"/>), when sent alongside a mod-parity refusal or in response to a
+    /// <see cref="ClientMessage.ModShareQuery"/>; null otherwise.
+    /// </summary>
+    public ModSync.DirectModCatalog? ServerModCatalog { get; private set; }
+
+    /// <summary>
     /// The server's greeting (<see cref="ServerMessage.Motd"/>) when it sent one; null otherwise.
     /// </summary>
     public string? Motd => Volatile.Read(ref _motd);
@@ -321,6 +327,9 @@ public sealed class ReplicaLink : IDisposable
                     return false;
                 case ServerMessage.ModManifest:
                     ServerManifest = HubProtocol.ReadModManifest(_reader);
+                    return false;
+                case ServerMessage.ModShareCatalog:
+                    if (ModSync.DirectModWire.TryReadCatalog(message.Span, out var catalog)) ServerModCatalog = catalog;
                     return false;
                 case ServerMessage.Challenge:
                     Answer(HubProtocol.ReadChallenge(_reader));
@@ -484,6 +493,12 @@ public sealed class ReplicaLink : IDisposable
             return _connection.TrySend(_writer.Written) ? id : 0;
         }
     }
+
+    /// <summary>
+    /// Sends a live server mod-setting update (<see cref="HostRequestKind.SetModSetting"/>; requires <see cref="IsAdmin"/>).
+    /// </summary>
+    public bool SendSetModSetting(string modId, string key, string value) =>
+        SendHostRequest(HostRequestKind.SetModSetting, $"{modId}\n{key}\n{value}");
 
     /// <summary>
     /// Asks the server to carry out a host request (the server refuses a moderation request unless <see cref="IsAdmin"/>, a feedback save unless

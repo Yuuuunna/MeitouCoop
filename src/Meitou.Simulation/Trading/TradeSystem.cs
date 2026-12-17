@@ -14,6 +14,11 @@ using Meitou.Simulation.Population;
 namespace Meitou.Simulation.Trading;
 
 /// <summary>
+/// The actual units and cats exchanged at a shop, or a refusal from the simulation.
+/// </summary>
+public readonly record struct ShopTradeResult(int Units, long Price, string? Error = null);
+
+/// <summary>
 /// The player opens a trade between one of their characters and a trader (Meitou's Trade order): the customer gets order 12 Talking on the trader
 /// in its queue, walks up and the trade window opens in reach instead of the conversation (<see cref="Dialogue.DialogueOrders.Trade"/>).
 /// </summary>
@@ -316,7 +321,7 @@ public sealed class TradeSettings
 /// The open trade is not, but the buyback receipts it leaves on items are, and they are not saved: a save made mid-trade reloads with a different
 /// hash (docs/simulation.md, trading).
 /// </summary>
-public sealed class TradeSystem : ITickSystem, ITradeSource
+public sealed partial class TradeSystem : ITickSystem, ITradeSource
 {
     /// <summary>
     /// The world's data: shops, templates, factions and the game database.
@@ -1000,6 +1005,7 @@ public sealed class TradeSystem : ITickSystem, ITradeSource
         if (world.Squads.Find(world.Characters.Cold(t)!.SquadId) is not { Shop: null } squad || PlayersSquad(world, squad))
             return;
 
+        if (world.SystemOf<Dialogue.DialogueSystem>() is { } dialogue && !dialogue.IsTrader(world, t)) return;
         if (TemplateOf(squad.TemplateId) is { } template)
         {
             MakeShop(world, squad, template);
@@ -1219,10 +1225,10 @@ public sealed class TradeSystem : ITickSystem, ITradeSource
     /// A building shop's stock containers that are registered, in its order; <paramref name="all"/> false when some are not (their zone not loaded).
     /// A squad shop's goods are its one box.
     /// </summary>
-    List<StockBox> BoxesOf(World world, Shop shop, out bool all)
+    internal List<StockBox> BoxesOf(World world, Shop shop, out bool all)
     {
         all = true;
-        if (shop.Building is null) return [new StockBox(shop.Stock)];
+        if (shop.Building is null && shop.Containers.Count == 0) return [new StockBox(shop.Stock)];
 
         var boxes = new List<StockBox>(shop.Containers.Count);
 
@@ -1368,10 +1374,21 @@ public sealed class TradeSystem : ITickSystem, ITradeSource
     /// <summary>
     /// The shop a character trades for: its squad's (null: not a trader).
     /// </summary>
+    /// <summary>
+    /// The shop <paramref name="cold"/>'s squad keeps, or null when it keeps none.
+    /// </summary>
     public static Shop? ShopOf(World world, CharacterCold cold) => cold.SquadId >= 0 ? world.Squads.Find(cold.SquadId)?.Shop : null;
 
+    public static Shop? ShopOf(World world, int slot)
+    {
+        if (world.Characters.Cold(slot) is not { } cold || world.Squads.Find(cold.SquadId) is not { Shop: { } shop } squad) return null;
+        if (cold.IsPlayer) return FactionShopOpen(world, squad) ? shop : null;
+        return world.SystemOf<Dialogue.DialogueSystem>() is { } dialogue && !dialogue.IsTrader(world, slot) ? null : shop;
+    }
     #endregion
 
+    /// <inheritdoc cref="ShopOf(World, int)"/>
+    public static Shop? ShopOf(World world, CharacterId id) => world.Characters.TryResolveNext(id, out int slot) ? ShopOf(world, slot) : null;
     #region Home refills (Meitou only)
 
     /// <summary>
@@ -1769,6 +1786,244 @@ public sealed class TradeSystem : ITickSystem, ITradeSource
     }
 
     /// <summary>
+    /// Opens an immediate local trade window for <paramref name="customer"/>'s controlling seat against <paramref name="trader"/>.
+    /// </summary>
+    internal bool OpenAt(World world, CharacterId customer, CharacterId trader, bool trusted = false, bool stand = true)
+    {
+        _ = trusted;
+        if (!world.Characters.TryResolveNext(customer, out int c) || world.Characters.Cold(c) is not { IsPlayer: true } cold) return false;
+        if (!world.Characters.TryResolveNext(trader, out int t) || ShopOf(world, t) is null) return false;
+        var seat = world.Players.Seats.FirstOrDefault(s => s.Faction.Index == cold.Faction && s.MayOrder(world.Characters, customer))
+            ?? world.Players.Seats.FirstOrDefault(s => s.Faction.Index == cold.Faction);
+        if (seat is null) return false;
+        if (stand) Ai.TaskStart.Stand(world.Characters, c);
+        OpenAt(world, WindowOf(world, seat), customer, trader);
+        return WindowOf(world, seat).Open;
+    }
+
+    /// <summary>
+    /// Executes a local shop deal by item record id for an admitted customer and the trader's resolved shop without opening a player window.
+    /// </summary>
+    public ShopTradeResult TradeAt(World world, CharacterId customer, CharacterId trader, Shop shop, string record, int count, bool sell, PlayerSeat? issuer = null)
+    {
+        if (ValidateDirectTrade(world, customer, trader, shop, count, issuer, out int c, out int t, out var purse) is { } error)
+            return error;
+
+        if (!shop.View.Live) shop.View.Build(world, shop, BoxesOf(world, shop, out _));
+        try
+        {
+            var inv = sell ? world.Characters.Cold(c)!.Inventory! : shop.Window;
+            var candidate = (sell ? inv.All() : shop.Window.Items)
+                .FirstOrDefault(i => i.Record == record && !i.Death && !i.LockedOn && InventoryCommands.IsMovableSection(i.Section));
+            if (candidate is null) return new(0, 0, "item_unavailable");
+            return sell
+                ? DirectSellItem(world, c, t, shop, candidate, count, purse)
+                : DirectBuyWindowItem(world, c, t, shop, candidate, count, purse);
+        }
+        finally
+        {
+            SettleView(world, shop);
+        }
+    }
+
+    /// <summary>
+    /// Executes a local shop deal on a specific <see cref="ItemInstance"/> without substituting another stack of the same record, preserving exact
+    /// instance fields (limb wear, quality, charges, mod tags), pricing, fencing, and smuggling rules.
+    /// </summary>
+    public ShopTradeResult TradeItem(World world, CharacterId customer, CharacterId trader, Shop shop, ItemInstance item, int count, bool sell, PlayerSeat? issuer = null)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (ValidateDirectTrade(world, customer, trader, shop, count, issuer, out int c, out int t, out var purse) is { } error)
+            return error;
+        if (item.Death || item.LockedOn || !InventoryCommands.IsMovableSection(item.Section))
+            return new(0, 0, "item_unavailable");
+
+        if (sell) return DirectSellItem(world, c, t, shop, item, count, purse);
+
+        if (item.ItemFunction == PlayerSystem.MoneyFunction || item.Contents is { Items.Count: > 0 })
+            return new(0, 0, "item_unavailable");
+        SettleView(world, shop);
+        var boxes = BoxesOf(world, shop, out _);
+        var canonical = boxes.FirstOrDefault(b => b.Grid.Items.Contains(item));
+        if (canonical is not null)
+            return DirectBuyCanonical(world, c, t, shop, boxes, canonical, item, count, purse);
+        if (!shop.View.Live || !shop.Window.Items.Contains(item))
+            return new(0, 0, "item_unavailable");
+        try
+        {
+            return DirectBuyWindowItem(world, c, t, shop, item, count, purse);
+        }
+        finally
+        {
+            SettleView(world, shop);
+        }
+    }
+
+    ShopTradeResult DirectSellItem(World world, int c, int t, Shop shop, ItemInstance item, int count, Squad? customerPurse)
+    {
+        var cold = world.Characters.Cold(c)!;
+        var inv = cold.Inventory!;
+        if (HeldItems.HolderOf(inv, item) is null || item.Contents is { Items.Count: > 0 })
+            return new(0, 0, "item_unavailable");
+
+        var sellerSquad = world.Squads.Find(world.Characters.Cold(t)!.SquadId)!;
+        if (!shop.View.Live) shop.View.Build(world, shop, BoxesOf(world, shop, out _));
+        try
+        {
+            var m = Market(world);
+            long customerBalance = customerPurse?.Money ?? world.FactionMoney(cold.Faction);
+            long shopBudget = Math.Min(Math.Max(0, sellerSquad.Money), customerBalance < 0 ? long.MaxValue : long.MaxValue - customerBalance);
+            int maxWant = Math.Clamp(count, 1, item.Quantity);
+            int units = 0;
+            for (int n = maxWant; n > 0; n--)
+            {
+                if (DirectPrice(world, c, t, m, item, n, sell: true, shop.Terms, cold.Faction) <= shopBudget) { units = n; break; }
+            }
+            if (units == 0) return new(0, 0, "insufficient_funds");
+
+            if (CaughtFencing(world, item, c, t)) return new(0, 0, "caught_fencing");
+            if (!shop.Terms.BuysIllegal && IsIllegal(world, m, shop.Terms, item.Record)) return new(0, 0, "caught_smuggling");
+
+            long price = DirectPrice(world, c, t, m, item, units, sell: true, shop.Terms, cold.Faction);
+            bool equipped = InventoryCommands.IsEquipmentSection(item.Section);
+            int placed;
+            if (item.Contents is not null)
+            {
+                int idx = inv.All().TakeWhile(x => !ReferenceEquals(x, item)).Count();
+                var tok = InventoryItemToken.Of(InventoryItemView.Of(idx, item));
+                placed = TransferContainer(inv, tok, shop.Window, null, 0, 0, false, null, grow: true);
+                if (placed > 0) item.Buyback = null;
+            }
+            else
+            {
+                var copy = item.WithQuantity(units);
+                copy.Buyback = null;
+                placed = PlaceStock(shop.Window, copy, units);
+            }
+            if (placed == 0) return new(0, 0, "no_inventory_space");
+            if (placed < units) price = DirectPrice(world, c, t, m, item, placed, sell: true, shop.Terms, cold.Faction);
+            if (item.Contents is null) Take(inv, item, placed);
+            if (equipped) _assembly.RefreshEquipment(cold);
+
+            sellerSquad.Money -= price;
+            if (customerPurse is not null) customerPurse.Money += price;
+            else world.TryAddFactionMoney(cold.Faction, price);
+            ReportDeal(world, c, t, true, item.Record, placed, price, default);
+            world.LootRecovery.NoteSold(item);
+            return new(placed, price);
+        }
+        finally
+        {
+            SettleView(world, shop);
+        }
+    }
+
+    ShopTradeResult DirectBuyCanonical(World world, int c, int t, Shop shop, List<StockBox> boxes, StockBox box, ItemInstance item, int count, Squad? customerPurse)
+    {
+        var cold = world.Characters.Cold(c)!;
+        var sellerSquad = world.Squads.Find(world.Characters.Cold(t)!.SquadId)!;
+        var m = Market(world);
+        long customerBalance = customerPurse?.Money ?? world.FactionMoney(cold.Faction);
+        long buyerBudget = Math.Min(Math.Max(0, customerBalance), sellerSquad.Money < 0 ? long.MaxValue : long.MaxValue - sellerSquad.Money);
+        int maxWant = Math.Clamp(count, 1, item.Quantity);
+        int units = 0;
+        for (int n = maxWant; n > 0; n--)
+        {
+            if (DirectPrice(world, c, t, m, item, n, sell: false, shop.Terms, sellerSquad.Faction) <= buyerBudget) { units = n; break; }
+        }
+        if (units == 0) return new(0, 0, "insufficient_funds");
+
+        long price = DirectPrice(world, c, t, m, item, units, sell: false, shop.Terms, sellerSquad.Faction);
+        int idx = box.Grid.All().TakeWhile(x => !ReferenceEquals(x, item)).Count();
+        var tok = InventoryItemToken.Of(InventoryItemView.Of(idx, item));
+        var buy = new BuyItem(tok, units) { Tick = world.Tick, Equip = false };
+        var copy = item.WithQuantity(units);
+        copy.Buyback = null;
+        int placed = PutBought(buy, box.Grid, item, copy, units, null, cold);
+        if (placed == 0) return new(0, 0, "no_inventory_space");
+        if (placed < units) price = DirectPrice(world, c, t, m, item, placed, sell: false, shop.Terms, sellerSquad.Faction);
+        if (item.Contents is null) Take(box.Grid, item, placed);
+
+        if (customerPurse is not null) customerPurse.Money -= price;
+        else world.TryAddFactionMoney(cold.Faction, -price);
+        sellerSquad.Money += price;
+
+        if (box.Fixture is not null)
+        {
+            world.Fixtures.Touch(box.Fixture);
+            world.Machines.Touch();
+        }
+        if (shop.View.Live) shop.View.Build(world, shop, boxes);
+        ReportDeal(world, c, t, false, item.Record, placed, price, default);
+        return new(placed, price);
+    }
+
+    ShopTradeResult DirectBuyWindowItem(World world, int c, int t, Shop shop, ItemInstance item, int count, Squad? customerPurse)
+    {
+        if (item.Contents is { Items.Count: > 0 }) return new(0, 0, "item_unavailable");
+        var cold = world.Characters.Cold(c)!;
+        var sellerSquad = world.Squads.Find(world.Characters.Cold(t)!.SquadId)!;
+        var m = Market(world);
+        long customerBalance = customerPurse?.Money ?? world.FactionMoney(cold.Faction);
+        long buyerBudget = Math.Min(Math.Max(0, customerBalance), sellerSquad.Money < 0 ? long.MaxValue : long.MaxValue - sellerSquad.Money);
+        int maxWant = Math.Clamp(count, 1, item.Quantity);
+        int units = 0;
+        for (int n = maxWant; n > 0; n--)
+        {
+            if (DirectPrice(world, c, t, m, item, n, sell: false, shop.Terms, sellerSquad.Faction) <= buyerBudget) { units = n; break; }
+        }
+        if (units == 0) return new(0, 0, "insufficient_funds");
+
+        long price = DirectPrice(world, c, t, m, item, units, sell: false, shop.Terms, sellerSquad.Faction);
+        int idx = shop.Window.All().TakeWhile(x => !ReferenceEquals(x, item)).Count();
+        var tok = InventoryItemToken.Of(InventoryItemView.Of(idx, item));
+        var buy = new BuyItem(tok, units) { Tick = world.Tick, Equip = false };
+        var copy = item.WithQuantity(units);
+        copy.Buyback = null;
+        int placed = PutBought(buy, shop.Window, item, copy, units, null, cold);
+        if (placed == 0) return new(0, 0, "no_inventory_space");
+        if (placed < units) price = DirectPrice(world, c, t, m, item, placed, sell: false, shop.Terms, sellerSquad.Faction);
+        if (item.Contents is null) Take(shop.Window, item, placed);
+
+        if (customerPurse is not null) customerPurse.Money -= price;
+        else world.TryAddFactionMoney(cold.Faction, -price);
+        sellerSquad.Money += price;
+
+        ReportDeal(world, c, t, false, item.Record, placed, price, default);
+        return new(placed, price);
+    }
+
+    long DirectPrice(World world, int customerSlot, int traderSlot, Market market, ItemInstance item, int units, bool sell, Trader terms, int holder)
+    {
+        long raw = market.StackPrice(item.WithQuantity(units), sell, terms, holder);
+        if (!world.TradePriceFilters.Active) return raw;
+        int shopSquad = world.Characters.Cold(traderSlot)?.SquadId ?? -1;
+        var deal = new TradeDeal(world.Tick, item.Record, units, sell, world.Characters.IdOf(customerSlot), shopSquad) { Item = item };
+        return world.TradePriceFilters.Pass(world, deal, raw);
+    }
+
+    static ShopTradeResult? ValidateDirectTrade(World world, CharacterId customer, CharacterId trader, Shop shop, int count, PlayerSeat? issuer,
+        out int c, out int t, out Squad? purse)
+    {
+        world.Physical.RequireSerial();
+        c = t = -1;
+        purse = null;
+        if (customer == trader || count < 1 || !world.Characters.TryResolveNext(customer, out c)
+            || world.Characters.Cold(c) is not { Inventory: not null } buyer || !world.Characters.TryResolveNext(trader, out t)
+            || world.Squads.Find(world.Characters.Cold(t)!.SquadId) is not { } seller || !ReferenceEquals(shop, seller.Shop))
+            return new(0, 0, "shop_unavailable");
+
+        if (buyer.IsPlayer && issuer is not null && !issuer.MayOrder(world.Characters, customer))
+            return new(0, 0, "spending_authority_required");
+
+        purse = buyer.IsPlayer ? null : world.Squads.Find(buyer.SquadId);
+        if (buyer.IsPlayer ? world.Players.Of(buyer.Faction) is null : purse is null || purse == seller)
+            return new(0, 0, "customer_purse_unavailable");
+
+        return null;
+    }
+
+    /// <summary>
     /// A shop's grid writes what changed into its goods: a building shop's registered containers (an older save's goods once they all are), and empties when no
     /// trade window shows it and no item lifted from a stock is held (the held item still goes back to it).
     /// </summary>
@@ -1820,7 +2075,7 @@ public sealed class TradeSystem : ITickSystem, ITradeSource
         shop = null;
         if (!Parties(world, w, out c, out t)) return false;
 
-        shop = ShopOf(world, world.Characters.Cold(t)!);
+        shop = ShopOf(world, t);
         return shop is not null;
     }
 
@@ -2306,98 +2561,6 @@ public sealed class TradeSystem : ITickSystem, ITradeSource
 
     #endregion
 
-    #region Fencing
-
-    /// <summary>
-    /// The odds <c>FUN_140793490</c> answers for goods nobody looks for (<c>DAT_14169bb44</c>, <b>Verified</b>: 1.1).
-    /// </summary>
-    const float NeverCaught = 1.1f;
-
-    /// <summary>
-    /// The chance a shop that is no fence lets a stolen item through (8.4, <c>FUN_140793490</c>): lerp(thievery / 100, 0.4, 1.25) of the seller,
-    /// halved when the item was stolen from the shop's faction and halved again when it was stolen from the shop's own squad; 1 or more never gets
-    /// caught. The roll is the seller's and the tick's.
-    /// </summary>
-    public static float FenceChance(float thievery, bool stolenFromShopFaction, bool stolenFromShopSquad = false)
-    {
-        float p = 0.4f + (1.25f - 0.4f) * (thievery / 100f);
-        if (stolenFromShopFaction) p *= 0.5f;
-
-        return stolenFromShopSquad ? p * 0.5f : p;
-    }
-
-    /// <summary>
-    /// Whether the shop's squad asks about and rolls on a stolen good at all (<c>FUN_140792830</c>, <b>Observed</b>): always, unless it buys stolen
-    /// goods; a squad that does only for goods stolen from one of its own members (the item's owner handle names the squad's platoon).
-    /// </summary>
-    static bool Fences(ItemInstance item, Squad shopSquad, Trader terms) =>
-        !terms.BuysStolen || item.OwnerSquad >= 0 && item.OwnerSquad == shopSquad.Id;
-
-    /// <summary>
-    /// The faction the shop's squad sits in regards another as its own (the game's <c>FUN_1406b2630</c>: the same faction, or a relation of 50 or
-    /// more).
-    /// </summary>
-    bool Allied(int a, int b) => a == b || _data.Relations.Knows(a) && _data.Relations.Knows(b) && _data.Relations.IsAlly(a, b);
-
-    /// <summary>
-    /// The chance the trader (slot <paramref name="trader"/>) lets the seller's stolen item through (<c>FUN_140793490</c>, <b>Observed</b>): 1 for a
-    /// trader of the player's faction (a code mod's faction shop). With the robbed character known (<see cref="StolenMark.KnowsOwner"/>): 1 when it is
-    /// gone or out of the world, or of the seller's own squad, and its faction now is the one tested. Of another faction than the shop's: 1 for a
-    /// shop that buys stolen goods (<see cref="Fences"/>) and for a bandit or adventurer faction;
-    /// 1.1 (never caught) when the shop's faction is not allied to it and the owner's squad's home town is not the town the trader stands in (an item
-    /// with no known owner has no home town). Else <see cref="FenceChance"/>, halved for the shop's faction and again for the shop's own squad.
-    /// </summary>
-    float FenceOdds(World world, float thievery, ItemInstance item, int seller, int trader, Squad shopSquad, Trader terms)
-    {
-        if (PlayersFaction(world, shopSquad.Faction)) return 1;   // a trader of the player's faction (faction +0x250) never catches a fence
-
-        var table = world.Characters;
-        int from = item.StolenFrom;
-        CampaignTown? home = null;
-
-        if (item.Mark.KnowsOwner)
-        {
-            if (!table.TryResolveNext(item.Owner, out int o) || table.Cold(o) is not { } owner) return 1;
-            if (item.OwnerSquad == table.Cold(seller)!.SquadId) return 1;
-
-            from = owner.Faction;
-            home = world.Squads.Find(owner.SquadId) is { Town: >= 0 } squad ? CampaignTown.OfSite(squad.Town) : CampaignTown.None;
-        }
-
-        int shopFaction = shopSquad.Faction;
-
-        if (from != shopFaction && from >= 0)
-        {
-            if (!Fences(item, shopSquad, terms)
-                || _data.Relations.Record(from).FundamentalType is FundamentalType.Bandit or FundamentalType.Adventurer)
-                return 1;
-            if (!Allied(shopFaction, from) && home != AiSystem.TownAt(_data, world, table.Next[trader].Position))
-                return NeverCaught;
-        }
-
-        return FenceChance(thievery, from == shopFaction, item.OwnerSquad >= 0 && item.OwnerSquad == shopSquad.Id);
-    }
-
-    /// <summary>
-    /// Rolls the fence test of selling a stolen <paramref name="item"/> (<see cref="FenceOdds"/>) and trains the seller's thievery; true when the
-    /// seller is caught.
-    /// </summary>
-    bool Caught(World world, int seller, int trader, ItemInstance item, Squad shopSquad, Trader terms)
-    {
-        var cold = world.Characters.Cold(seller)!;
-        float p = FenceOdds(world, cold.Stats?[StatsEnumerated.Thieving] ?? 0, item, seller, trader, shopSquad, terms);
-        ulong counter = Crimes?.DrawCounter(world) ?? (ulong)world.Tick;
-        bool caught = p < 1 && Rng.Float(Rng.Hash(world.Seed, Rng.Key(world.Characters.IdOf(seller)), RngPurpose.Trade, counter)) >= p;
-
-        // The seller trains thievery whenever the odds are below 0.98 (<c>FUN_140793770</c>): 5 x 2 for a fence that works, 20 x 2 for one that is
-        // caught.
-        if (p < Crime.CrimeSystem.FenceXpBelow)
-            Crimes?.TrainThievery(world, seller, caught ? Crime.CrimeSystem.FenceCaughtXp : Crime.CrimeSystem.FenceXp);
-
-        return caught;
-    }
-
-    #endregion
 
     #region Prices and placing
 

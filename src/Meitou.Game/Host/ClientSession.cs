@@ -116,6 +116,16 @@ public abstract class ClientSession : ISessionView, IDisposable
     public virtual bool HasWorld => false;
 
     /// <summary>
+    /// Whether this session follows a remote server replica rather than a local world.
+    /// </summary>
+    public virtual bool IsRemote => !HasWorld;
+
+    /// <summary>
+    /// The number of player or mod commands sent to the remote server that have not yet been acknowledged.
+    /// </summary>
+    public virtual int PendingCommands => 0;
+
+    /// <summary>
     /// Ends the session: gives its resources back.
     /// </summary>
     public abstract void Dispose();

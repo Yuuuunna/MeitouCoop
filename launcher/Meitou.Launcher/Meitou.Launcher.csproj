@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The Meitou launcher: installs game releases from GitHub, edits the mod list (data/mods.cfg) and starts the game. docs/launcher.md. -->
+  <!-- The Meitou launcher: installs game releases from GitHub, edits the mod list (data/mods.cfg), manages multiplayer accounts/servers and starts the game. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <AssemblyName>meitou-launcher</AssemblyName>
@@ -23,6 +23,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Meitou.Core\Meitou.Core.csproj" />
+    <ProjectReference Include="..\..\src\Meitou.Data\Meitou.Data.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.1.4" />

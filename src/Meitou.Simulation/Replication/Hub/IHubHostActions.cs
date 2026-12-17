@@ -43,4 +43,15 @@ public interface IHubHostActions
     /// thread, with how it ended; anything else: refused now, and <paramref name="done"/> is never called.
     /// </summary>
     HostResult FeedbackSave(string token, Action<HostResult> done) => HostResult.Off;
+
+    /// <summary>
+    /// Updates a server code-mod setting live on the tick thread, persists it to <c>multiplayer/mod-settings.json</c>, and updates
+    /// <see cref="World.ServerModSettings"/> so connected seats receive the new value without reconnecting.
+    /// </summary>
+    HostResult SetModSetting(string modId, string key, string value, string actor) => HostResult.Off;
+
+    /// <summary>
+    /// Returns the server's current code-mod settings groups for <see cref="QueryKind.HostModSettings"/>.
+    /// </summary>
+    IReadOnlyList<Session.ServerModSettingGroup> ModSettings() => [];
 }

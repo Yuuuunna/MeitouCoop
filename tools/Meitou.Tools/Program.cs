@@ -26,7 +26,7 @@ return args switch
     ["navmesh", .. var navArgs] => WithInstall(i => NavmeshTool.Run(i, navArgs)),
     ["weather", .. var weatherArgs] => WithInstall(i => WeatherTool.Run(i, weatherArgs)),
     ["audio", .. var audioArgs] => WithInstall(i => AudioTool.Run(i, audioArgs)),
-    ["image-diff", var a, var b] =>ImageDiff.Run(a, b, null),
+    ["image-diff", var a, var b] => ImageDiff.Run(a, b, null),
     ["image-diff", var a, var b, var d] => ImageDiff.Run(a, b, d),
     ["mod-check", .. var checkArgs] => WithInstall(i => ModCheck.Run(i, checkArgs)),
     ["probe", .. var probeArgs] => WithInstall(i => SaveProbe.Run(i, probeArgs)),
@@ -35,6 +35,10 @@ return args switch
     ["world-map", var png] => WithInstall(i => WorldSurvey.RenderMap(i, png)),
     ["world-map", var png, var step] => WithInstall(i => WorldSurvey.RenderMap(i, png, int.Parse(step))),
     ["bench-import", .. var benchArgs] => BenchImport.Run(benchArgs),
+    ["save-compress", .. var compressArgs] => SaveArchiveTool.Compress(compressArgs),
+    ["save-extract", .. var extractArgs] => SaveArchiveTool.Extract(extractArgs),
+    ["save-prune", .. var pruneArgs] => SaveArchiveTool.Prune(pruneArgs),
+    ["migrate-coop-save", .. var migrateArgs] => SaveArchiveTool.MigrateCoopSave(migrateArgs),
     _ => Usage(),
 };
 
@@ -80,6 +84,14 @@ static int Usage()
         meitou-tools bench-import [--commit c] (--url <reports service> --token <admin token> | --dry)
                            read the old kit's benchmark results from git history (default 1e317e343~1, run in the repo) and replace the reports
                            service's legacy benchmark sessions with them; --dry prints the sessions instead
+        meitou-tools save-compress <save-dir> <archives-root>
+                           pack an upstream save folder into a verified Brotli quality-6 archive (<timestamp>-<saveName>/snapshot.br + manifest.json)
+        meitou-tools save-extract <archive-dir> <target-save-dir>
+                           verify checksums and atomically restore a packed save archive or legacy Coop checkpoint to <target-save-dir>
+        meitou-tools save-prune <archives-root> [--max-gib 2]
+                           prune managed save archives to the GiB budget, preserving the newest overall and newest per local calendar date
+        meitou-tools migrate-coop-save <checkpoint-path> <target-save-dir> [--host-account <name>] [--bind <account>=<key_hex>]...
+                           convert a legacy MeitouCoop v1/v2 checkpoint into an upstream FreeClans multiplayer save with migration-report.json
         """);
     return 2;
 }

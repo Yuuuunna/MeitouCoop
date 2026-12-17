@@ -1253,3 +1253,204 @@ SHIFT
 - / Alt+↓
 [ / Ctrl+↓
 ] / Ctrl+↑
+Log in as a server admin (F10) to change server mod settings.
+Sync mods from server and join
+Trust code mods, sync and join
+This server shares its mods directly into an isolated session folder. Your local mods/ and mods.cfg stay untouched.
+Security warning: this server includes executable C# code mods ({1}). Only trust and join servers whose operators you trust.
+Downloading and verifying mods from {1} into an isolated session folder. The game restarts to join once ready.
+Trust server code mods?
+Server {1} requires executable C# code mods ({2}). They run programs on your computer; local mods/ and mods.cfg stay untouched. Trust this server's code mods and join?
+Trust and sync
+Cancelled joining {1}: code mods were not trusted.
+Syncing server mods from {1}...
+Syncing {1} ({2}/{3})...
+Direct mod sync failed: {1}
+
+# MeitouCoop fork UI strings (translated in zh_CN.po; ignored in other upstream catalogs)
+Coop
+MULTIPLAYER
+SERVER
+Multiplayer
+Dedicated server
+Client source
+Choose whether Play, Multiplayer join and Dedicated server launch an installed Yuuuunna/MeitouCoop release or a local build.
+Installed release
+Local client
+local client
+Path to a local MeitouClient executable or build folder; never overwritten by GitHub updates.
+Find checkout build
+Locate the newest MeitouClient build in your local source checkout
+Path to local MeitouClient build
+Client source set to local client.
+Client source set to installed release.
+Select local MeitouClient executable
+Selected local client: {1}
+No local checkout build found under src/Meitou.Game/bin. Build the client or browse to its executable.
+Found checkout build: {1}
+Ready: {1}
+Executable not found at '{1}'. Press Find checkout build or Browse.
+Source: local client
+Source: local client (missing)
+Source: release {1}
+Source: installed release
+Start the configured local MeitouClient build
+Local client executable not found: set its path or press Find checkout build in Settings.
+Set a valid local client path in Settings first: its settings are shown here.
+Stop the hosted dedicated server first.
+News: {1} could not be read
+Server address
+Enter host:port, udp://host:port or tcp://host:port, or pick a recent server.
+127.0.0.1:27880
+Clear recent
+Recent servers
+Transport and display name
+Socket transport when the address has no scheme, and optional in-game player name (--player-id).
+UDP (default)
+TCP
+Player display name (optional)
+Join server
+Start MeitouClient and connect to this server using the selected player.key identity
+Synchronize server mods before joining
+Automatically switch your session load order and fetch missing Workshop data mods before opening the world; code mods still ask for confirmation.
+Cleared recent multiplayer servers.
+Enter a valid server address (host:port, udp://host:port or tcp://host:port).
+Meitou {1} joining {2} ({3}).
+Meitou {1} ({2}{3}) joining {4} ({5}).
+Player identity
+Each identity keeps its own ECDSA P-256 player.key file so servers recognise your clan seat, admin permissions and allowlist entry across name changes.
+Delete the selected player identity key file
+Open the folder holding your player.key identity files
+Identity key
+Share this public key fingerprint with a server host for allowlisting or legacy Coop save clan binding. Never share the .key file itself.
+Copy key
+Copy the key_... identity string to the clipboard
+Add or import identity
+Create a separate identity for testing another clan seat, or import an existing player.key backup.
+Import key
+Import an existing player.key file under the typed identity name
+Create identity
+Generate a new ECDSA P-256 player.key under this name
+New identity name
+Active player identity: {1} ({2}).
+Copied player identity {1}.
+Type a name for the new player identity.
+Created player identity '{1}' ({2}).
+Could not create player identity: {1}
+Select player.key file
+Imported player identity '{1}' ({2}).
+Could not import player.key: {1}
+Delete player identity?
+Delete identity '{1}' ({2})? Servers will no longer recognise this key unless you kept a backup.
+Deleted player identity '{1}'.
+Could not delete player identity: {1}
+World save slot
+Select or type a save folder under save/ (loads an existing world when present, else starts a new game and saves into that slot).
+Existing saves
+Save slot name
+Open saves
+Network and player mode
+Listen port, loopback Source RCON port, socket transport, and Free clans (meitou-factions/) vs Shared coop roster mode.
+Port
+Replication listen port (--listen)
+RCON
+Loopback Source RCON port (--rcon-port)
+Free clans
+Shared coop
+Capacity and new-game start
+Maximum seated players (0 = no cap), new-game start record when creating a fresh world, and idle clock pause.
+Max
+Maximum seated players (--max-players)
+Wanderer
+Start record when creating a new world
+Pause when empty
+Join local server
+Launch MeitouClient connected to 127.0.0.1 on the hosted listen port
+Save world
+Send an RCON save command to the running server
+Stop server
+Save over RCON, shut down cleanly, and create a Brotli save archive
+Start server
+Write meitou.server.json and start MeitouClient --server --no-gpu
+Open log
+Live server log and RCON console
+Send command
+RCON command (status, players, save, say ...)
+Brotli save backups and retention
+Packs the active save folder into verified Brotli quality-6 archives (snapshot.br + manifest.json) and prunes older snapshots while keeping the newest overall and newest per local calendar day.
+Archive on server stop
+2.0
+Maximum archive directory size in GiB (0 disables automatic pruning)
+Prune now
+Archive save now
+Compressed save archives
+Verify SHA-256 checksums and atomically restore any snapshot back to save/.
+Open archives
+Restore archive
+Verify and restore the selected Brotli snapshot into save/
+No save archives yet
+Migrate legacy Coop checkpoint
+Losslessly converts a legacy MeitouCoop checkpoint folder (current.json store root, v2 snapshot.br or v1 loose world/) into a ready-to-play FreeClans multiplayer save.
+Legacy Coop checkpoint folder (current.json or snapshot)
+Target save name and host account
+Output save slot under save/, optional Coop account promoted to primary host faction, and optional account=key_hex pre-bindings.
+Migrated save name (e.g. coop-clans)
+Host Coop account (optional)
+Bind active key
+Insert <hostAccount>=<active key_hex> into the bindings field
+Optional bindings: Alice=key_0123..., Bob=key_89ab...
+Migrate legacy Coop checkpoint...
+Writes quick.save, meitou-factions/factions.json, squads.save, and migration-report.json.
+Server listen port must be between 1 and 65535.
+RCON port must be between 1 and 65535 and different from the listen port.
+Max players must be 0 or greater.
+Max archive size (GiB) must be 0 or a positive number.
+No Brotli save archives in save-archives/ yet.
+{1} archive(s), {2} total compressed in save-archives/.
+{1} · {2} (Day {3}, {4} clans, {5})
+Running (listening)
+Starting...
+Stopped (exit {1})
+Stopped
+Dedicated server stopped (exit code {1}).
+Dedicated server started ({1}) on port {2}.
+Could not start dedicated server: {1}
+Server saved: {1}
+Save command sent to dedicated server.
+Server save failed: {1}
+Saving and stopping dedicated server...
+RCON error: {1}
+RCON command failed: {1}
+RCON stop did not answer ({1}); terminating server process.
+Exit code: {1}
+Select or enter a world save slot to archive.
+Could not flush live save before archiving: {1}
+Save folder '{1}' was not found under save/.
+Compressing save '{1}' with Brotli...
+Server stopped; archived '{1}' ({2}, {3} old archive(s) pruned).
+Archived '{1}' -> {2} ({3}, {4} pruned).
+Save archive failed: {1}
+Archive pruning is disabled when Max archive size is 0 GiB.
+Pruned save archives: kept {1} ({2}), removed {3} ({4} freed).
+Archive prune failed: {1}
+Restore save archive?
+Overwrite existing save slot '{1}' with archive '{2}'?
+Restore
+Verifying and restoring archive '{1}'...
+Restored archive '{1}' into save/{2}.
+Archive restore failed: {1}
+Select legacy MeitouCoop checkpoint folder
+Choose an existing legacy MeitouCoop checkpoint folder first.
+Enter a valid target save name for the migrated FreeClans world.
+Invalid key binding: {1}
+Overwrite save slot?
+Save slot '{1}' already exists. Replace it with the migrated Coop checkpoint?
+Overwrite
+Migrating legacy Coop checkpoint into save/{1}...
+Migrated Coop checkpoint into save/{1} ({2} clan(s)).
+Coop checkpoint migration failed: {1}
+Host faction: {1} ({2}) · {3} cats · {4} squad(s), {5} character(s)
+Clan {1}: {2} · {3} cats · {4} squad(s), {5} char(s), {6} outpost(s), {7} site(s), {8} house(s) [{9}]
+Account {1} (#{2}) -> {3}{4}
+listening on
+yyyy-MM-dd HH:mm:ss

@@ -144,6 +144,14 @@ sealed class FurnitureUse(PlayerInterface player)
         if (player.SelectedIds().Count == 0) return;
 
         var bed = pending.Bed;
+        player.ContextMenuWindow.OpenMenu = new(player.Build.Services?.ShownName(bed.Record) ?? bed.Record, pending.At, BedVerbs(bed));
+    }
+
+    /// <summary>
+    /// A bed's menu rows (Put in Bed or Sleep, then site verbs and offered mod jobs).
+    /// </summary>
+    internal List<(string Caption, Action Give)> BedVerbs(BedSpot bed)
+    {
         var carriers = Carriers();
         var verbs = new List<(string Caption, Action Give)>
         {
@@ -152,14 +160,13 @@ sealed class FurnitureUse(PlayerInterface player)
                 : ("Sleep", () => SleepIn(bed)),
         };
 
-        // A bed the player built: its site's verbs too (dismantle...), which its quick click no longer reaches, and the code mods' job offers.
         if (player.Session.CurrentSnapshot.Buildings.FirstOrDefault(s => bed.Id == s.Id + "@bed0") is { } site)
         {
             verbs.AddRange(player.Build.SiteVerbs(site));
             verbs.AddRange(player.Build.OfferedJobs(site));
         }
 
-        player.ContextMenuWindow.OpenMenu = new(player.Build.Services?.ShownName(bed.Record) ?? bed.Record, pending.At, verbs);
+        return verbs;
     }
 
     #endregion
@@ -651,7 +658,7 @@ sealed class FurnitureUse(PlayerInterface player)
     /// <summary>
     /// The selection trains on <paramref name="dummy"/> (with Shift as the training job).
     /// </summary>
-    void Train(TrainingSpot dummy, bool clicked = false) => player.Say(player.SlowModifier
+    internal void Train(TrainingSpot dummy, bool clicked = false) => player.Say(player.SlowModifier
         ? new AddJob(player.SelectedIds(), TaskType.UseTrainingDummy, dummy.Id) { Tick = player.Session.CommandTick }
         : new OperateOrder(player.SelectedIds(), dummy.Id) { Tick = player.Session.CommandTick, Clicked = clicked });
 
@@ -737,7 +744,7 @@ sealed class FurnitureUse(PlayerInterface player)
     /// <summary>
     /// The selection mans the town turret <paramref name="site"/> (with Shift as the Turret guard job).
     /// </summary>
-    void ManTurret(string site, bool clicked = false) => player.Say(player.SlowModifier
+    internal void ManTurret(string site, bool clicked = false) => player.Say(player.SlowModifier
         ? new AddJob(player.SelectedIds(), TaskType.UseTurret, site) { Tick = player.Session.CommandTick }
         : new UseTurretOrder(player.SelectedIds(), site) { Tick = player.Session.CommandTick, Clicked = clicked });
 
@@ -817,7 +824,7 @@ sealed class FurnitureUse(PlayerInterface player)
     /// <summary>
     /// The selection uses <paramref name="seat"/> (with Shift as the operating job).
     /// </summary>
-    void SitOn(SeatSpot seat, bool clicked = false) => player.Say(player.SlowModifier
+    internal void SitOn(SeatSpot seat, bool clicked = false) => player.Say(player.SlowModifier
         ? (SimCommand)new AddJob(player.SelectedIds(), TaskType.OperateMachinery, seat.Id) { Tick = player.Session.CommandTick }
         : new OperateOrder(player.SelectedIds(), seat.Id) { Tick = player.Session.CommandTick, Clicked = clicked });
 
@@ -984,7 +991,7 @@ sealed class FurnitureUse(PlayerInterface player)
     /// A rock's menu: Mine and Add to jobs, then Loot (26) once its machine exists. The original adds 26 to every building with an inventory
     /// (<c>FUN_1407a6bc0</c>) and labels it Loot on a building no player faction owns (<c>FUN_14079b2d0</c>, <b>Verified</b>); a rock is owned by none.
     /// </summary>
-    List<(string Caption, Action Give)> RockVerbs(IReadOnlyList<CharacterId> selection, ResourceNode rock)
+    internal List<(string Caption, Action Give)> RockVerbs(IReadOnlyList<CharacterId> selection, ResourceNode rock)
     {
         var verbs = new List<(string, Action)>
         {

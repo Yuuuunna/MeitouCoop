@@ -154,6 +154,11 @@ public enum MoveFlags : ushort
     /// A path is wanted, asked for or being followed.
     /// </summary>
     AnyPath = NeedPath | Pending | HasPath,
+
+    /// <summary>
+    /// The last movement step used direct control. Navigation starts from rest when direct control ends.
+    /// </summary>
+    DirectMotionStep = 8,
 }
 
 /// <summary>

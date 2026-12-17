@@ -31,6 +31,11 @@ public readonly record struct AnimationLayer(string Name, float Time, float Weig
     /// Whether the clip loops across <see cref="Length"/> (false for one-shot actions and combat techniques, which never wrap around their end).
     /// </summary>
     public bool Loops { get; init; } = true;
+
+    /// <summary>
+    /// Monotonic swing counter used to restart consecutive crossfaded combat clips cleanly.
+    /// </summary>
+    public int SwingSequence { get; init; }
 }
 
 /// <summary>
@@ -321,6 +326,11 @@ public readonly record struct ExtendedStats(float AthleticsXp, float StrengthXp,
 public sealed record InventoryItemView(int Index, string Record, string Name, string Section, int X, int Y, int Width, int Height, int Quantity,
     float Weight, float Quality)
 {
+    /// <summary>
+    /// Host-issued reference for the stack's intrinsic state in an owned character inventory.
+    /// </summary>
+    public ulong ReferenceStamp { get; init; }
+
     /// <summary>
     /// The item's material record (<c>material sid</c>; "" none), which picks its icon.
     /// </summary>
@@ -1200,6 +1210,27 @@ public sealed class CharacterSnapshot
     /// </summary>
     [SnapshotBucket(SnapshotBucket.Public)]
     public BonePose? Ragdoll { get; internal set; }
+    /// <summary>
+    /// Masks below-waist animation tracks during moving melee swings on the client renderer (<c>MountCombat</c>).
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public bool UpperBodyTechniques { get; internal set; }
+    /// <summary>
+    /// Extra simulation ticks added to the active melee windup before its first strike frame (<c>MountCombat</c>; 0 when normal).
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public ushort StretchedWindupTicks { get; internal set; }
+    /// <summary>
+    /// Playback speed factor of the active melee windup (<c>MountCombat</c>; 1 when normal, 0 while held in manual windup).
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public float SwingWindupFactor { get; internal set; } = 1f;
+    /// <summary>
+    /// Public streaming speech preview over this speaker's head from <see cref="World.SetSpeechPreview(CharacterId, CharacterId, string, CancellationToken, string?)"/>;
+    /// null when none is streaming.
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public SpeechPreview? TransientSpeechPreview { get; internal set; }
 }
 
 /// <summary>
@@ -1911,6 +1942,36 @@ public sealed record WorldSnapshot(
     /// </summary>
     [SnapshotBucket(SnapshotBucket.Seat)]
     public IReadOnlyList<Player.MapPin> MapPins { get; init; } = [];
+    /// <summary>
+    /// Per-seat recipient-specific mod UI/state views published via <see cref="World.ModViews"/> (at most 16 entries, 64 KiB UTF-8 each).
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Seat)]
+    public IReadOnlyDictionary<string, string> ModViews { get; init; } = PlayerModViews.Empty;
+    /// <summary>
+    /// Per-seat recipient-specific streaming speech previews addressed exclusively to this seat.
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Seat)]
+    public IReadOnlyDictionary<CharacterId, SpeechPreview> SpeechPreviews { get; init; } = World.EmptySpeechPreviews;
+    /// <summary>
+    /// Retained (<c>kept: true</c>) server-side mod particle effects (<see cref="World.ModVisuals"/>).
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public IReadOnlyList<ModEffectView> ModEffects { get; init; } = [];
+    /// <summary>
+    /// Active server-side mod character/weapon/slot glows and surface tints (<see cref="World.ModVisuals"/>).
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public IReadOnlyList<ModGlowView> ModGlows { get; init; } = [];
+    /// <summary>
+    /// Active server-side mod ribbon trails (<see cref="World.ModVisuals"/>).
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public IReadOnlyList<ModTrailView> ModTrails { get; init; } = [];
+    /// <summary>
+    /// Active server-side mod audio modulations (<see cref="World.ModVisuals"/>).
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public IReadOnlyList<ModAudioView> ModAudio { get; init; } = [];
 
     /// <summary>
     /// The verb facts of <paramref name="target"/> when it is the character the viewer points at (<see cref="PointedVerbs"/>); null otherwise.
@@ -1985,6 +2046,8 @@ public sealed record WorldSnapshot(
             Machines = seat.Machines,
             ContainerSections = seat.ContainerSections,
             MapPins = seat.MapPins,
+            ModViews = seat.ModViews,
+            SpeechPreviews = seat.SpeechPreviews,
         };
 
     /// <summary>

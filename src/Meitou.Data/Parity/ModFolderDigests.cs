@@ -7,8 +7,9 @@ namespace Meitou.Data.Parity;
 
 /// <summary>
 /// The SHA-256 digests of one mod's files, which make its <see cref="ModParityEntry"/>: the data file, the <c>leveldata</c> folder, the <c>.xml</c>
-/// collision files, the Lua scripts and, of a code mod, its DLLs and manifest. Reads the mod's folder alone, so a downloaded mod can be checked
-/// before it is enabled (<see cref="ModSyncVerifier"/>). Other files (textures, meshes, sounds) do not change the simulation and are not read.
+/// collision files, the Lua scripts and, of a non-server-only code mod, its DLLs and manifest. Reads the mod's folder alone, so a downloaded mod can
+/// be checked before it is enabled (<see cref="ModSyncVerifier"/>). Other files (textures, meshes, sounds) do not change the simulation and are not
+/// read.
 /// </summary>
 static class ModFolderDigests
 {
@@ -24,14 +25,17 @@ static class ModFolderDigests
     static readonly string[] ProgramExtensions = [".dll", ".so", ".dylib"];
 
     /// <summary>
-    /// The entry of the mod <paramref name="mod"/>.
+    /// The entry of the mod <paramref name="mod"/>; when <paramref name="includeCode"/> is false (a hybrid server-only code mod whose data assets
+    /// remain client-visible without its C# assemblies), omits <see cref="ModParityEntry.CodeFiles"/> and marks <see cref="ModParityEntry.HasCode"/>
+    /// false.
     /// </summary>
-    public static ModParityEntry ForMod(ModInfo mod)
+    public static ModParityEntry ForMod(ModInfo mod, bool includeCode = true)
     {
-        var files = Classify(mod);
+        bool hasClientCode = includeCode && mod.HasCode;
+        var files = Classify(mod, hasClientCode);
         var level = Digests(files.Level);
         var collision = Digests(files.Collision);
-        return new ModParityEntry(mod.Name, ModParityKind.Mod, WorkshopItem.IdOf(mod) ?? 0, mod.HasCode, FileDigest(mod.Path),
+        return new ModParityEntry(mod.Name, ModParityKind.Mod, WorkshopItem.IdOf(mod) ?? 0, hasClientCode, FileDigest(mod.Path),
             Group(level), Group(collision), Digests(files.Scripts), Digests(files.Code));
     }
 
@@ -40,6 +44,61 @@ static class ModFolderDigests
     /// </summary>
     public static ModParityEntry ForCore(string name, string path) =>
         new(name, ModParityKind.Core, 0, false, FileDigest(path), ModFileGroup.None, ModFileGroup.None, [], []);
+
+    /// <summary>
+    /// Whether <paramref name="mod"/> carries any client-affecting non-code data files: at least one FCS record in its <c>.mod</c> file, or any
+    /// <c>leveldata</c>, <c>.xml</c> collision, or <c>.lua</c> script file.
+    /// </summary>
+    public static bool HasClientDataPayload(ModInfo mod)
+    {
+        var files = Classify(mod, includeCode: false);
+        if (files.Level.Count > 0 || files.Collision.Count > 0 || files.Scripts.Count > 0) return true;
+        return HasModFileRecords(mod.Path);
+    }
+
+    /// <summary>
+    /// Reads the FCS header of <paramref name="modFilePath"/> (types 15..17) to check whether it defines or modifies at least one record. Empty 0-byte
+    /// stub <c>.mod</c> files carry zero records; unreadable or malformed non-empty files return true so they are never silently omitted from parity.
+    /// </summary>
+    static bool HasModFileRecords(string modFilePath)
+    {
+        try
+        {
+            if (!File.Exists(modFilePath)) return false;
+
+            using var stream = new FileStream(modFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (stream.Length == 0) return false;
+
+            using var r = new BinaryReader(stream);
+            int type = r.ReadInt32();
+            if (type == 16)
+            {
+                r.ReadInt32(); // version
+                for (int i = 0; i < 4; i++)
+                {
+                    uint len = r.ReadUInt32();
+                    stream.Seek(len, SeekOrigin.Current);
+                }
+            }
+            else if (type == 17)
+            {
+                uint headerLen = r.ReadUInt32();
+                stream.Seek(headerLen, SeekOrigin.Current);
+            }
+            else if (type != 15)
+            {
+                return true;
+            }
+
+            r.ReadInt32(); // next numeric id
+            int recordCount = r.ReadInt32();
+            return recordCount > 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
+        {
+            return true;
+        }
+    }
 
     /// <summary>
     /// The SHA-256 of the file at <paramref name="path"/>, lower-case hex; empty when there is no such file, <see cref="Unreadable"/> when it cannot be read.
@@ -99,7 +158,7 @@ static class ModFolderDigests
     /// <summary>
     /// The files of the mod's folder that count, sorted into their lists.
     /// </summary>
-    static ModFileSets Classify(ModInfo mod)
+    static ModFileSets Classify(ModInfo mod, bool includeCode)
     {
         var sets = new ModFileSets();
         foreach (var file in FilesOf(mod.Folder))
@@ -109,7 +168,7 @@ static class ModFolderDigests
             if (file.Path.StartsWith(WorldLevelData.ModDirectory + "/", StringComparison.OrdinalIgnoreCase)) sets.Level.Add(file);
             else if (extension == ".lua") sets.Scripts.Add(file);
             else if (extension == ".xml") sets.Collision.Add(file);
-            else if (mod.HasCode && root && (IsProgram(file.Path) || file.Path == ModList.CodeManifestFile)) sets.Code.Add(file);
+            else if (includeCode && root && (IsProgram(file.Path) || file.Path == ModList.CodeManifestFile)) sets.Code.Add(file);
         }
 
         return sets;

@@ -283,6 +283,11 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// Loose items under the pointer (docs/simulation.md "Ground items").
     /// </summary>
     internal GroundItemPicks GroundItemPicks => field ??= new(this);
+
+    /// <summary>
+    /// Actor-scoped third-person crosshair prompts (Engine API, ModFrame.QueryInteraction).
+    /// </summary>
+    internal ActorWorldPrompts ActorPrompts => field ??= new(this);
     /// <summary>
     /// The New game window's advanced options (docs/game/character-stats.md).
     /// </summary>
@@ -1405,6 +1410,7 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         {
             if (HudComposerTakesPointer(p, overPopup) && !PressPassesHud(button, p))
             {
+                if (!overPopup && button == MouseButton.Left && UiVisible) StatsWindow.CaptureMeitouReference(p);
                 if (HudComposer!.MouseDown(button, p, shift, ctrl)) return true;
             }
             else
@@ -1779,6 +1785,7 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
             WorldMap.MapPickUp(p);
             ItemsWindow.PointerUp(p);
             InventoryWindows.InventoryPointerUp(p);
+            StatsWindow.DropReference(p, consumed: false);
             OrdersPanel.JobDragEnd(p);
             _uiHost.PointerUp(p);
             ClickHudControl(p);
@@ -2012,6 +2019,28 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// <summary>
     /// Places the camera's pivot on a character, keeping the view, and follows it (unless <paramref name="follow"/> is false).
     /// </summary>
+    /// <summary>
+    /// Moves the local camera to a world X/Z point with the current view angles and zoom.
+    /// </summary>
+    internal bool FocusCamera(Vector2 point)
+    {
+        if (TitleOpen || !float.IsFinite(point.X) || !float.IsFinite(point.Y)) return false;
+        var view = Session.Camera.Current;
+        Follow = null;
+        Session.Camera.Place(point, view.Yaw, view.Pitch, view.Distance);
+        return true;
+    }
+
+    /// <summary>
+    /// Selects a currently controllable character using the viewer's selection path.
+    /// </summary>
+    internal bool SelectModCharacter(CharacterId id)
+    {
+        if (TitleOpen || !Own(id) || DeadOwn(id)) return false;
+        Select([id], false);
+        return true;
+    }
+
     internal void CentreOn(CharacterId id, bool follow = true)
     {
         if (Session.CurrentSnapshot.Characters.FirstOrDefault(c => c.Id == id) is not { } c) return;

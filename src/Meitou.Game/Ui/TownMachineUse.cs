@@ -94,12 +94,12 @@ sealed class TownMachineUse(PlayerInterface player)
     /// <summary>
     /// The site id of a town building's machine (<see cref="ProductionSystem.TownWorkId"/>).
     /// </summary>
-    static string SiteOf(PlacedBuilding building) => ProductionSystem.TownWorkPrefix + building.Placement.Key;
+    internal static string SiteOf(PlacedBuilding building) => ProductionSystem.TownWorkPrefix + building.Placement.Key;
 
     /// <summary>
     /// The menu's verbs: Use (87), then Loot (26) once the machine exists; an automatic machine's Loot alone.
     /// </summary>
-    List<(string Caption, Action Give)> Verbs(string site, (PlacedBuilding Building, WorldBuildingInfo Info, Vector2[] Hull, float Y, float T) hit)
+    internal List<(string Caption, Action Give)> Verbs(string site, (PlacedBuilding Building, WorldBuildingInfo Info, Vector2[] Hull, float Y, float T) hit)
     {
         var verbs = new List<(string, Action)>();
         if (!Automatic(site)) verbs.Add(("Use", () => Use(site)));
@@ -111,19 +111,19 @@ sealed class TownMachineUse(PlayerInterface player)
     /// Whether the town machine of <paramref name="site"/> runs with no operator (raw max operators 0); its machine exists once its town registers
     /// (<c>ProductionSystem.TownMachines</c>).
     /// </summary>
-    bool Automatic(string site) => player.Production.Machine(site) is { IsAutomatic: true };
+    internal bool Automatic(string site) => player.Production.Machine(site) is { IsAutomatic: true };
 
     /// <summary>
     /// The selection operates the machine (with Shift as the Operating machine job); <paramref name="clicked"/>: a quick right click gave it.
     /// </summary>
-    void Use(string site, bool clicked = false) => player.Say(player.SlowModifier
+    internal void Use(string site, bool clicked = false) => player.Say(player.SlowModifier
         ? new AddJob(player.SelectedIds(), TaskType.OperateMachinery, site) { Tick = player.Session.CommandTick }
         : new OperateOrder(player.SelectedIds(), site) { Tick = player.Session.CommandTick, Clicked = clicked });
 
     /// <summary>
     /// The selection walks to the machine, whose window then opens beside the character's inventory, the town building selected as its machine.
     /// </summary>
-    void Loot(string site, (PlacedBuilding Building, WorldBuildingInfo Info, Vector2[] Hull, float Y, float T) hit)
+    internal void Loot(string site, (PlacedBuilding Building, WorldBuildingInfo Info, Vector2[] Hull, float Y, float T) hit)
     {
         var b = hit.Building.Placement;
         var info = hit.Info;

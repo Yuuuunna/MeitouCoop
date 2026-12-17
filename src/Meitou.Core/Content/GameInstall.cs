@@ -17,6 +17,12 @@ public sealed class GameInstall
     /// The environment variable that names the install's folder; <see cref="Locate"/> tries it first.
     /// </summary>
     public const string EnvironmentVariable = "KENSHI_PATH";
+
+    /// <summary>
+    /// The environment variable naming an isolated multiplayer session's mod folder (<see cref="DataFolder.ModsDirectoryVariable"/>).
+    /// </summary>
+    public const string ModsDirectoryEnvironmentVariable = DataFolder.ModsDirectoryVariable;
+
     /// <summary>
     /// The git-ignored file that names the install (<c>{"kenshiPath": "..."}</c>), searched from the working directory and the executable's
     /// folder upwards.
@@ -41,18 +47,35 @@ public sealed class GameInstall
     /// Full path of the install's folder (the one holding the game's exe and <c>data</c>).
     /// </summary>
     public string Root { get; }
+
     /// <summary>
     /// The install's <c>data</c> folder: <c>gamedata.base</c>, <c>mods.cfg</c> and the other base data files.
     /// </summary>
     public string DataDirectory => Path.Combine(Root, "data");
+
     /// <summary>
     /// The install's <c>mods</c> folder, one subfolder per local mod.
     /// </summary>
     public string ModsDirectory => Path.Combine(Root, "mods");
+
+    /// <summary>
+    /// The active isolated multiplayer session mod directory (<see cref="DataFolder.SessionModsRoot"/>), if set and existing on disk; null otherwise.
+    /// </summary>
+    public string? SessionModsDirectory => DataFolder.SessionModsRoot is { } dir && Directory.Exists(dir) ? dir : null;
+
+    /// <summary>
+    /// All local and session mod roots in ascending precedence order: <see cref="ModsDirectory"/>, then <see cref="SessionModsDirectory"/> when active.
+    /// </summary>
+    public IReadOnlyList<string> AllModDirectories =>
+        SessionModsDirectory is { } session && !string.Equals(session, Path.GetFullPath(ModsDirectory), StringComparison.OrdinalIgnoreCase)
+            ? [ModsDirectory, session]
+            : [ModsDirectory];
+
     /// <summary>
     /// The install's <c>save</c> folder, one subfolder per save.
     /// </summary>
     public string SaveDirectory => Path.Combine(Root, "save");
+
     /// <summary>
     /// The original's per-user save folders (docs/formats/save.md "Where saves live"): <c>%LOCALAPPDATA%/kenshi/save</c>, then, for a Steam
     /// install, the one inside the Proton prefix (<c>steamapps/compatdata/233860/pfx/.../AppData/Local/kenshi/save</c>), where the game run

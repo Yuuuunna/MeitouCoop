@@ -49,14 +49,43 @@ sealed class SpeechBubbles(PlayerInterface player)
     {
         if (Hidden || !player.CanMeasureUiText) return;
 
-        var speech = player.Session.CurrentSnapshot.Speech;
+        var snapshot = player.Session.CurrentSnapshot;
+        var speech = snapshot.Speech;
         var local = player.Chat.Log.Speech;
-        if (speech.Count == 0 && local.Count == 0) return;
+        var seatPreviews = snapshot.SpeechPreviews;
+        bool hasCharacterPreviews = false;
+        foreach (var c in snapshot.Characters)
+        {
+            if (c.TransientSpeechPreview is { Text.Length: > 0 })
+            {
+                hasCharacterPreviews = true;
+                break;
+            }
+        }
+
+        if (speech.Count == 0 && local.Count == 0 && seatPreviews.Count == 0 && !hasCharacterPreviews) return;
 
         var shown = new List<PlacedSpeech>();
+        var committedSpeakers = new HashSet<Meitou.Simulation.CharacterId>();
         foreach (var bubble in speech)
         {
+            committedSpeakers.Add(bubble.Speaker);
             if (Place(bubble) is { } placed) shown.Add(placed);
+        }
+
+        foreach (var (speaker, preview) in seatPreviews)
+        {
+            if (string.IsNullOrWhiteSpace(preview.Text) || !committedSpeakers.Add(speaker)) continue;
+            if (Place(new SpeechBubble(speaker, preview.Text, false, false)) is { } placed) shown.Add(placed);
+        }
+
+        if (hasCharacterPreviews)
+        {
+            foreach (var c in snapshot.Characters)
+            {
+                if (c.TransientSpeechPreview is not { Text.Length: > 0 } preview || !committedSpeakers.Add(c.Id)) continue;
+                if (Place(new SpeechBubble(c.Id, preview.Text, false, false)) is { } placed) shown.Add(placed);
+            }
         }
 
         foreach (var (bubble, entry) in local)

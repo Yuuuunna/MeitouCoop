@@ -82,6 +82,18 @@ sealed class HeadTurning
     }
 
     /// <summary>
+    /// An immediate local look pose driven by the mod's frame rather than game time.
+    /// </summary>
+    internal static CharacterPose? ModPose(Vector3 at, Vector3 position, float yaw)
+    {
+        var to = new Vector2(at.X - position.X, at.Z - position.Z);
+        if (to.LengthSquared() <= 1e-6f) return null;
+
+        float angle = Math.Clamp(SignedAngle(yaw, Vector2.Normalize(to)), -MathF.PI / 2, MathF.PI / 2);
+        return new CharacterPose(Record, MathF.Min((angle + MathF.PI / 2) / MathF.PI * TimeSpan, LastTime), 1);
+    }
+
+    /// <summary>
     /// The original's head angle (<c>FUN_1405b8430</c>): the angle between the facing and the way to the point, negative when the point is on the
     /// side where facing x way has a positive Y (the point toward +X of a body facing +Z).
     /// </summary>

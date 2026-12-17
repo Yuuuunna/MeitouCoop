@@ -85,11 +85,16 @@ public sealed partial class World
     /// </summary>
     public void ApplyPausedInterfaceCommands()
     {
+        using var tickThread = Physical.EnterTick();
         if (Characters.Phase != TablePhase.Outside)
             throw new InvalidOperationException("interface commands require a tick boundary");
 
         bool modCommands = SystemOf<IPausedCommandHandler>() is not null;
-        var due = Commands.TakeDue(Tick, c => (modCommands && c is IPausedCommand) || IsInterfaceCommand(c) || Population.SessionCommands.Is(c));
+        var due = Commands.TakeDue(Tick,
+            c => (modCommands && c is IPausedCommand)
+                || (HasModClientInputHandlers && c is ModClientInput)
+                || IsInterfaceCommand(c)
+                || Population.SessionCommands.Is(c));
         due = Simulation.Player.OrderGiver.SkipGettingUp(this, due);
         if (due.Count == 0)
         {
@@ -102,7 +107,10 @@ public sealed partial class World
             bool clockChanged = !ReferenceEquals(ClockMode, _publishedClockMode) || RuleViews.VotesChanged();
             bool highlightChanged = Player.HighlightCentre != _publishedHighlight;
             bool focusChanged = _production?.FocusZone(this) != _publishedFocusZone;
-            if (Player.Pointed != _publishedPointed || highlightChanged || gridsChanged || shownChanged || clockChanged || focusChanged)
+            bool modViewsChanged = !ReferenceEquals(ModViews.Capture(Player.Seat), Snapshot.ModViews)
+                || !ReferenceEquals(SeatSpeechPreviewsOf(Player.Seat), Snapshot.SpeechPreviews);
+            if (Player.Pointed != _publishedPointed || highlightChanged || gridsChanged || shownChanged || clockChanged || focusChanged
+                || modViewsChanged)
                 PublishPaused();
             return;
         }
@@ -135,6 +143,7 @@ public sealed partial class World
         {
             due = TakenOrders(due);
             TakeTerrain(due);
+            DispatchModClientInputs(due);
             RunPausedInputs(due);
             Decisions.Run(this, paused: true);   // addOrder replans at once: the order queues' fronts
         }
@@ -396,6 +405,7 @@ public sealed partial class World
             || SystemOf<PlayerSystem>() is not { } players)
             return;
 
+        using var tickThread = Physical.EnterTick();
         Characters.BeginTick();
         Characters.Phase = TablePhase.Inputs;
         try
@@ -408,4 +418,14 @@ public sealed partial class World
             Characters.EndTick();
         }
     }
+    /// <summary>
+    /// Gets the intrinsic item reference at the serialized world boundary.
+    /// </summary>
+    internal ulong ReferenceOf(Items.ItemInstance item) => InventoryVersions.ReferenceOf(item);
+
+    /// <summary>
+    /// Rechecks the intrinsic reference issued for one candidate item.
+    /// </summary>
+    internal bool MatchesReference(Items.ItemInstance item, ulong reference) => InventoryVersions.MatchesReference(item, reference);
+
 }

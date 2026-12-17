@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace Meitou.Data.Save;
@@ -44,14 +45,40 @@ public static class SaveLastingIds
     /// <summary>
     /// What a file holds: the entries, the high half of the ids the game gives (0: none chosen) and the counter their low half is made from.
     /// </summary>
-    public readonly record struct Contents(List<Entry> Entries, uint Prefix, ulong Next);
+    public readonly record struct Contents(List<Entry> Entries, uint Prefix, ulong Next)
+    {
+        /// <summary>
+        /// Optional start provenance. Older files carry no starter records.
+        /// </summary>
+        public IReadOnlyList<Starter> Starters { get; init; } = [];
+
+        /// <summary>
+        /// Player identity keys (<c>PlayerSeat.MemberKey</c>) whose starter sets were registered.
+        /// </summary>
+        public IReadOnlyList<string> StarterOwners { get; init; } = [];
+    }
+
+    /// <summary>
+    /// The original owner key (<c>PlayerSeat.MemberKey</c>), lasting identity and confirmed death of a starter or its explicit successor.
+    /// </summary>
+    public readonly record struct Starter(string Player, ulong Id, bool Dead, ulong Entity = 0);
 
     #region Writing
 
     /// <summary>
     /// The file for <paramref name="entries"/>, the ids' high half <paramref name="prefix"/> and the counter <paramref name="next"/>.
     /// </summary>
-    public static byte[] Write(IEnumerable<Entry> entries, uint prefix, ulong next)
+    public static byte[] Write(IEnumerable<Entry> entries, uint prefix, ulong next) => Write(entries, prefix, next, null);
+
+    /// <summary>
+    /// Writes character identities and optional original-owner/death records under the same save boundary.
+    /// </summary>
+    public static byte[] Write(
+        IEnumerable<Entry> entries,
+        uint prefix,
+        ulong next,
+        IEnumerable<Starter>? starters,
+        IEnumerable<string>? starterOwners = null)
     {
         using var stream = new MemoryStream();
         using (var w = new Utf8JsonWriter(stream))
@@ -63,6 +90,29 @@ public static class SaveLastingIds
             w.WriteStartArray("characters");
             foreach (var e in entries) WriteEntry(w, e);
             w.WriteEndArray();
+            if (starters is not null)
+            {
+                w.WriteStartArray("starters");
+                foreach (var s in starters)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("player", s.Player);
+                    w.WriteNumber("id", s.Id);
+                    w.WriteBoolean("dead", s.Dead);
+                    if (s.Entity != 0) w.WriteNumber("entity", s.Entity);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+            }
+            if (starterOwners is not null)
+            {
+                w.WriteStartArray("starterOwners");
+                foreach (string owner in starterOwners)
+                {
+                    if (!string.IsNullOrEmpty(owner)) w.WriteStringValue(owner);
+                }
+                w.WriteEndArray();
+            }
             w.WriteEndObject();
         }
 
@@ -120,12 +170,71 @@ public static class SaveLastingIds
 
             uint prefix = root.TryGetProperty("prefix", out var pf) && pf.ValueKind == JsonValueKind.Number && pf.TryGetUInt32(out uint p) ? p : 0;
             ulong next = root.TryGetProperty("next", out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetUInt64(out ulong v) ? v : 0;
-            return new Contents(Entries(characters), prefix, next);
+            var starters = ReadStarters(root);
+            return new Contents(Entries(characters), prefix, next)
+            {
+                Starters = starters ?? [],
+                StarterOwners = starters is null ? [] : ReadOwners(root),
+            };
         }
         catch (JsonException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Reads a player owner key from either a string (<c>PlayerSeat.MemberKey</c>) or a legacy numeric player id.
+    /// </summary>
+    static string? ReadOwnerKey(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.String)
+        {
+            string? s = element.GetString();
+            return string.IsNullOrWhiteSpace(s) ? null : s;
+        }
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetUInt64(out ulong num))
+        {
+            return num <= 1 ? "#0" : "#" + num.ToString(CultureInfo.InvariantCulture);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Reads optional creation provenance atomically.
+    /// </summary>
+    static IReadOnlyList<Starter>? ReadStarters(JsonElement root)
+    {
+        if (!root.TryGetProperty("starters", out var list) || list.ValueKind != JsonValueKind.Array) return null;
+        var result = new List<Starter>();
+        var ids = new HashSet<ulong>();
+        var entities = new HashSet<ulong>();
+        foreach (var e in list.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("id", out var i) || i.ValueKind != JsonValueKind.Number
+                || !i.TryGetUInt64(out ulong id) || id == 0 || !ids.Add(id) || !e.TryGetProperty("player", out var p)
+                || ReadOwnerKey(p) is not { } player
+                || !e.TryGetProperty("dead", out var d) || d.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return null;
+            ulong entity = 0;
+            if (e.TryGetProperty("entity", out var native) && (native.ValueKind != JsonValueKind.Number
+                || !native.TryGetUInt64(out entity) || entity == 0 || !entities.Add(entity))) return null;
+            result.Add(new(player, id, d.GetBoolean(), entity));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// The registered owner keys whose existing starter sets were already classified.
+    /// </summary>
+    static IReadOnlyList<string> ReadOwners(JsonElement root)
+    {
+        if (!root.TryGetProperty("starterOwners", out var list) || list.ValueKind != JsonValueKind.Array) return [];
+        var owners = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var element in list.EnumerateArray())
+        {
+            if (ReadOwnerKey(element) is not { } owner || !owners.Add(owner)) return [];
+        }
+        return [.. owners];
     }
 
     /// <summary>

@@ -1,16 +1,18 @@
 using Meitou.Content;
 using Meitou.Data.Parity;
+using Meitou.ModSync;
 
 namespace Meitou.Game.Host.Replica;
 
 /// <summary>
-/// A server's refusal for the client's mods (docs/replication.md "Mod parity"): its manifest, the client's own, what differs, and what the client could
-/// do about it. Made from the manifest the server sent with its refusal; <see cref="ModParityPrompt"/> shows it.
+/// A server's refusal for the client's mods (docs/replication.md "Mod parity"): its manifest, the client's own, what differs, what Steam Workshop
+/// items exist, and any direct server-to-client <see cref="DirectShare"/> catalog (<c>--share-mods</c>). Made from the manifest the server sent with
+/// its refusal; <see cref="ModParityPrompt"/> shows it.
 /// </summary>
 /// <param name="Server">The server's manifest.</param>
 /// <param name="Local">The client's own.</param>
 /// <param name="Differences">What differs (<see cref="ModParityDiff.Compare"/>).</param>
-/// <param name="Plan">What the client can fetch or switch.</param>
+/// <param name="Plan">What the client can fetch from Steam Workshop or switch locally.</param>
 /// <param name="Address">The server's address as given to <c>--connect</c>.</param>
 /// <param name="Join">The options that join the server as this attempt did (<see cref="Relaunch.JoinOptions"/>).</param>
 /// <param name="PlayerId">The player id the client joined as.</param>
@@ -20,11 +22,57 @@ sealed record ModParityRefusal(
     IReadOnlyList<string> Join, string PlayerId, GameInstall Install)
 {
     /// <summary>
-    /// The refusal for the manifest bytes <paramref name="serverManifest"/> a server sent to the join <paramref name="join"/>
-    /// (<see cref="Relaunch.JoinOptions"/>); null, with the reason logged, when they are not a manifest or equal the client's (nothing differs).
+    /// Optional transport name (<c>udp</c>, <c>tcp</c>, or <c>steam</c>) used to reach <see cref="Address"/> for direct mod sync.
+    /// </summary>
+    public string? Transport { get; init; }
+
+    /// <summary>
+    /// Direct mod-sharing catalog advertised by the server when <c>--share-mods</c> (<c>shareMods</c>) is enabled; null when not queried or disabled.
+    /// </summary>
+    public DirectModCatalog? DirectShare { get; init; }
+
+    /// <summary>
+    /// Whether every parity difference is a mod difference (missing, extra, changed, or load order — not engine version or game setting) AND the
+    /// server shares its mods directly (<see cref="DirectShare"/> enabled).
+    /// </summary>
+    public bool CanSyncDirectly =>
+        DirectShare is { Available: true }
+        && Differences.Count > 0
+        && Differences.All(d => d.Kind is ModDifferenceKind.Missing or ModDifferenceKind.Extra or ModDifferenceKind.Changed or ModDifferenceKind.Order);
+
+    /// <summary>
+    /// Ordered names of executable C# code mods included in <see cref="DirectShare"/>.
+    /// </summary>
+    public string[] DirectCodeMods => DirectShare is { Available: true } cat
+        ? [.. cat.Mods.Where(m => m.HasCode).Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal)]
+        : [];
+
+    /// <summary>
+    /// Deterministic SHA-256 digest over all code mods in <see cref="DirectShare"/> for <see cref="TrustedServerModSets"/>.
+    /// </summary>
+    public string DirectCodeDigest => DirectShare is { Available: true } cat ? TrustedServerModSets.ComputeCodeDigest(cat) : "";
+
+    /// <summary>
+    /// Whether syncing directly from this server will load C# code-mod DLLs that the player has not yet trusted for this server + manifest hash.
+    /// </summary>
+    public bool NeedsCodeTrustConsent =>
+        CanSyncDirectly && DirectCodeMods.Length > 0 && !TrustedServerModSets.IsTrusted(Address, Server.Hash, DirectCodeDigest);
+
+    /// <summary>
+    /// Forwarding overload preserving source/binary compatibility.
     /// </summary>
     public static ModParityRefusal? TryCreate(
-        byte[] serverManifest, ModParityManifest local, string address, IReadOnlyList<string> join, string playerId, GameInstall install)
+        byte[] serverManifest, ModParityManifest local, string address, IReadOnlyList<string> join, string playerId, GameInstall install) =>
+        TryCreate(serverManifest, local, address, join, playerId, install, transport: null, directShare: null);
+
+    /// <summary>
+    /// The refusal for the manifest bytes <paramref name="serverManifest"/> a server sent to the join <paramref name="join"/>
+    /// (<see cref="Relaunch.JoinOptions"/>), carrying optional <paramref name="transport"/> and <paramref name="directShare"/> catalog; null, with
+    /// the reason logged, when they are not a manifest.
+    /// </summary>
+    public static ModParityRefusal? TryCreate(
+        byte[] serverManifest, ModParityManifest local, string address, IReadOnlyList<string> join, string playerId, GameInstall install,
+        string? transport, DirectModCatalog? directShare)
     {
         if (!ModParityManifest.TryDecode(serverManifest, out var server, out string? problem))
         {
@@ -34,7 +82,11 @@ sealed record ModParityRefusal(
 
         var differences = ModParityDiff.Compare(server!, local);
         var plan = ModSyncPlan.For(differences, ModSyncVerifier.InstalledAsServer(install, server!));
-        return new ModParityRefusal(server!, local, differences, plan, address, join, playerId, install);
+        return new ModParityRefusal(server!, local, differences, plan, address, join, playerId, install)
+        {
+            Transport = transport,
+            DirectShare = directShare,
+        };
     }
 
     /// <summary>
@@ -44,6 +96,13 @@ sealed record ModParityRefusal(
     {
         Console.Error.WriteLine($"mods      {Address} runs other mods ({Differences.Count} differences; its hash {Server.Hash}, yours {Local.Hash}):");
         foreach (var difference in Differences) Console.Error.WriteLine("mods        " + Describe(difference));
+
+        if (CanSyncDirectly)
+        {
+            string codeNote = DirectCodeMods.Length > 0 ? $" ({DirectCodeMods.Length} code mod(s): {string.Join(", ", DirectCodeMods)})" : "";
+            Console.Error.WriteLine($"mods      direct server mod share available: {DirectShare!.Mods.Count} mod(s){codeNote}");
+            return;
+        }
 
         string items = Plan.Downloads.Count == 0 ? "none" : string.Join(", ", Plan.Downloads.Select(d => d.WorkshopId));
         string code = Plan.HasCode ? " (code mods among them)" : "";

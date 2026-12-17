@@ -17,15 +17,23 @@ static class ModParityLocal
     public static string Engine => $"{BuildVersion.Tag} {BuildVersion.Commit}";
 
     /// <summary>
-    /// The manifest of <paramref name="install"/> with <paramref name="data"/> loaded: made (every mod's files read and hashed) on the first call,
-    /// logged, and the same after.
+    /// The manifest of <paramref name="install"/> with <paramref name="data"/> loaded: made (every non-server-only mod's files read and hashed) on
+    /// the first call, logged, and the same after.
     /// </summary>
-    public static ModParityManifest Of(GameInstall install, GameDatabase data)
+    public static ModParityManifest Of(GameInstall install, GameDatabase data) => Of(install, data, extraServerOnlyMods: null);
+
+    /// <summary>
+    /// Builds or returns the cached parity manifest, omitting enabled code mods marked <c>"serverOnly": true</c> or listed in
+    /// <paramref name="extraServerOnlyMods"/> (<c>--server-only-mods</c>).
+    /// </summary>
+    public static ModParityManifest Of(GameInstall install, GameDatabase data, IReadOnlySet<string>? extraServerOnlyMods)
     {
-        if (ModParity.Local is { } made) return made;
+        if (ModParity.Local is { } made && (extraServerOnlyMods is null || extraServerOnlyMods.Count == 0)) return made;
 
         var watch = Stopwatch.StartNew();
-        var manifest = ModParity.Ensure(install, data, Engine);
+        var manifest = extraServerOnlyMods is { Count: > 0 }
+            ? ModParity.Ensure(install, data, Engine, extraServerOnlyMods)
+            : ModParity.Ensure(install, data, Engine);
         Console.WriteLine($"mods      parity manifest: {manifest.Mods.Count} data files in {watch.ElapsedMilliseconds} ms, hash {manifest.Hash}");
         return manifest;
     }

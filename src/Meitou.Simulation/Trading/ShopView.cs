@@ -5,14 +5,10 @@ namespace Meitou.Simulation.Trading;
 
 /// <summary>
 /// A shop's trader window (docs/game/economy.md "Building shops", <b>Observed</b> decompile): its goods stay in the stock containers (a squad
-/// shop's in its <see cref="Shop.Stock"/>) and the window (<see cref="Shop.Window"/>) shows copies of them. Each time the window opens (<c>FUN_1406e6af0</c> makes the shop wrapper <c>FUN_140953850</c> anew) the grid
-/// takes a copy of every item of the containers but money (item function 14) by auto-add (<c>FUN_1409528d0</c>; an item with no room grows it by
-/// twice its footprint height, <c>FUN_140954ba0</c>) and is arranged (<c>FUN_140749d30</c>). What the trade changes in the grid goes back to the
-/// containers (the section callbacks <c>FUN_140952c70</c>, <c>FUN_140952cf0</c>, <c>FUN_140952da0</c>): units taken out leave the containers'
-/// matching items (<c>FUN_140952a70</c>), units put in go to the first container that takes them (<c>FUN_1409529e0</c>), and what none takes is
-/// destroyed (<c>FUN_140799af0</c>) while its copy stays in the grid. <b>Engine choice</b>: the write-back compares the grid with what it last
-/// mirrored (<see cref="Write"/>) where the original reacts to each change; the units that left are taken from the containers' items alike to
-/// them (<see cref="Alike"/>), as the original takes them.
+/// shop's in its <see cref="Shop.Stock"/>) and the window (<see cref="Shop.Window"/>) shows copies of them. The write-back compares the grid with
+/// what it last mirrored (<see cref="Write"/>), distinguishing same-record instances by quality, level, limb wear/damage/stun, crafter, uniform,
+/// colour, unique flag, and consumable charges so instance-level trades (<see cref="TradeSystem.TradeItem"/>) remove and add the exact matching
+/// backing items.
 /// </summary>
 sealed class ShopView
 {
@@ -25,6 +21,7 @@ sealed class ShopView
     /// Whether the grid holds copies the containers follow (built, or a save's goods not yet handed to the containers).
     /// </summary>
     public bool Live { get; private set; }
+
     /// <summary>
     /// Whether the grid holds an older save's goods that no container has yet (<see cref="Adopt"/>): they wait for all the containers.
     /// </summary>
@@ -72,19 +69,23 @@ sealed class ShopView
 
         foreach (var was in _mirrored)
         {
-            int left = UnitsOf(now, was);
-            if (left >= was.Units) continue;
+            var left = Matching(now, was);
+            int units = was.Units - left.Units;
+            double charges = was.Charges - left.Charges;
+            if (units <= 0 && charges <= 0) continue;
 
-            Remove(boxes, was, was.Units - left);
+            Remove(boxes, was, units, charges);
             changed = true;
         }
 
         foreach (var kind in now)
         {
-            int was = UnitsOf(_mirrored, kind);
-            if (kind.Units == was) continue;
+            var was = Matching(_mirrored, kind);
+            int units = kind.Units - was.Units;
+            double charges = kind.Charges - was.Charges;
+            if (units <= 0 && charges <= 0) continue;
 
-            if (kind.Units > was) Add(boxes, kind, kind.Units - was);
+            Add(boxes, kind, units, charges);
             changed = true;
         }
 
@@ -133,7 +134,7 @@ sealed class ShopView
     }
 
     /// <summary>
-    /// The units of <paramref name="items"/> by kind of stack (<see cref="Kind.Is"/>), each sample one of the items.
+    /// The units and charges of <paramref name="items"/> by kind of stack (<see cref="Kind.Is"/>), each sample one of the items.
     /// </summary>
     static List<Kind> Tally(IEnumerable<ItemInstance> items)
     {
@@ -143,9 +144,14 @@ sealed class ShopView
         {
             bool bag = item.Contents is not null;
             int k = tally.FindIndex(t => t.Is(item, bag));
+            double charges = TotalCharges(item);
 
-            if (k < 0) tally.Add(new Kind(item, bag, item.Quantity));
-            else tally[k] = tally[k] with { Units = tally[k].Units + item.Quantity };
+            if (k < 0) tally.Add(new Kind(item, bag, item.Quantity, charges));
+            else
+            {
+                var kind = tally[k];
+                tally[k] = kind with { Units = kind.Units + item.Quantity, Charges = kind.Charges + charges };
+            }
         }
 
         return tally;
@@ -157,69 +163,99 @@ sealed class ShopView
     static List<Kind> Frozen(List<Kind> tally) => [.. tally.Select(k => k with { Sample = k.Sample.WithQuantity(k.Units) })];
 
     /// <summary>
-    /// The units of <paramref name="kind"/>'s kind in <paramref name="tally"/>.
+    /// The matching kind in <paramref name="tally"/>; an absent kind contributes no units or charges.
     /// </summary>
-    static int UnitsOf(List<Kind> tally, Kind kind)
+    static (int Units, double Charges) Matching(List<Kind> tally, Kind kind)
     {
         foreach (var k in tally)
-            if (k.Is(kind.Sample, kind.Bag)) return k.Units;
+            if (k.Is(kind.Sample, kind.Bag)) return (k.Units, k.Charges);
 
-        return 0;
+        return default;
     }
 
     /// <summary>
-    /// Takes <paramref name="units"/> of <paramref name="kind"/> out of the containers, the first ones first, from any item alike to its sample
-    /// (<see cref="Alike"/>), as the original's removal callback does (<c>FUN_140952a70</c>).
+    /// Removes goods from the first matching containers, preserving remaining charges and distinct instance attributes.
     /// </summary>
-    static void Remove(IReadOnlyList<StockBox> boxes, Kind kind, int units)
+    static void Remove(IReadOnlyList<StockBox> boxes, Kind kind, int units, double charges)
     {
         foreach (var box in boxes)
         {
-            foreach (var item in box.Grid.Items.Where(i => Alike(i, kind.Sample)).ToList())
+            foreach (var item in box.Grid.Items.Where(i => kind.Is(i, i.Contents is not null)).ToList())
             {
-                int take = Math.Min(units, item.Quantity);
-
-                if (take == item.Quantity) box.Grid.Items.Remove(item);
-                else item.Quantity -= take;
-
+                int take = RemoveUnits(box.Grid, item, units, ref charges);
                 units -= take;
-                if (units == 0) return;
+                if (units <= 0 && charges <= 0) return;
             }
         }
     }
 
-    /// <summary>
-    /// Whether the original's item likeness (<c>FUN_14075d510</c>, <b>Verified</b> by decompile) holds: the same record, company (<c>Item+0xc0</c>,
-    /// the save's <c>company sid</c>) and material (<c>+0xc8</c>, <c>material sid</c>); quality, condition and marks are not compared.
-    /// </summary>
-    static bool Alike(ItemInstance a, ItemInstance b) => a.Record == b.Record && a.CompanyId == b.CompanyId && a.MaterialId == b.MaterialId;
+    static int RemoveUnits(Inventory grid, ItemInstance item, int units, ref double charges)
+    {
+        int before = item.Quantity;
+        double total = TotalCharges(item);
+        if (total > 0)
+        {
+            double take = Math.Min(total, Math.Max(0, charges));
+            charges -= take;
+            SetCharges(item, total - take);
+        }
+        else
+        {
+            item.Quantity -= Math.Min(before, Math.Max(0, units));
+        }
+
+        if (item.Quantity == 0) grid.Items.Remove(item);
+        return before - item.Quantity;
+    }
 
     /// <summary>
-    /// Puts <paramref name="units"/> of <paramref name="kind"/> (a sample of the grid's own items) into the first containers that take them, a bag
-    /// one by one with a copy of what it holds; what none takes is lost.
+    /// Puts <paramref name="units"/> of <paramref name="kind"/> into the first containers that take them.
     /// </summary>
-    static void Add(IReadOnlyList<StockBox> boxes, Kind kind, int units)
+    static void Add(IReadOnlyList<StockBox> boxes, Kind kind, int units, double charges)
     {
         for (int k = 0; k < (kind.Bag ? units : 1); k++)
         {
-            var copy = kind.Bag ? kind.Sample.Copy() : kind.Sample.WithQuantity(units);
+            var copy = kind.Bag ? kind.Sample.Copy() : kind.Sample.WithQuantity(Math.Max(1, units));
             copy.Buyback = null;
+            if (charges > 0) SetCharges(copy, charges);
+            else if (copy.MaxCharges > 1) copy.Charges = 0;
 
             foreach (var box in boxes)
                 if (box.Take(copy)) break;
         }
     }
 
+    static double TotalCharges(ItemInstance item) =>
+        item.MaxCharges > 1 ? (item.Quantity - 1) * (double)item.MaxCharges + item.Charges : 0;
+
+    static void SetCharges(ItemInstance item, double charges)
+    {
+        item.Quantity = (int)Math.Ceiling(charges / item.MaxCharges);
+        item.Charges = charges > 0 ? (float)(charges - (item.Quantity - 1) * (double)item.MaxCharges) : 0;
+    }
+
     /// <summary>
-    /// A kind of stack in the grid and its units: items that would share a stack (<see cref="Inventory.SameStack"/>) with the same unique flag, bags
-    /// apart from the rest. The flag splits kinds the stack test joins, so units written back keep the flag of the units moved, as the original
-    /// copies the item put in (<c>FUN_140952c70</c>, <c>FUN_1409529e0</c>).
+    /// A kind of stack in the grid and its units: items that share <see cref="Inventory.SameStack"/> and have identical instance-distinguishing
+    /// attributes (unique flag, quality, level, limb wear/damage/stun, crafter, uniform, colour, type, and attach slot), bags apart from the rest.
     /// </summary>
-    readonly record struct Kind(ItemInstance Sample, bool Bag, int Units)
+    readonly record struct Kind(ItemInstance Sample, bool Bag, int Units, double Charges)
     {
         /// <summary>
         /// Whether <paramref name="item"/> (<paramref name="bag"/>: a bag) is of this kind.
         /// </summary>
-        public bool Is(ItemInstance item, bool bag) => bag == Bag && item.Unique == Sample.Unique && Inventory.SameStack(Sample, item);
+        public bool Is(ItemInstance item, bool bag) =>
+            bag == Bag
+            && item.Unique == Sample.Unique
+            && Inventory.SameStack(Sample, item)
+            && Sample.Type == item.Type
+            && Sample.AttachSlot == item.AttachSlot
+            && Sample.Quality == item.Quality
+            && Sample.Level == item.Level
+            && Sample.LimbDamage == item.LimbDamage
+            && Sample.LimbWear == item.LimbWear
+            && Sample.LimbStun == item.LimbStun
+            && Sample.Crafter == item.Crafter
+            && Sample.Uniform == item.Uniform
+            && Sample.ColourId == item.ColourId;
     }
 }

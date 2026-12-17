@@ -29,16 +29,41 @@ public static class GameFiles
     static readonly ConcurrentDictionary<string, Listing> Listings = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The path that exists: <paramref name="path"/> itself, else the same path with each part matched ignoring case; <paramref name="path"/>
-    /// unchanged when nothing matches (the caller's own existence test then fails as before).
+    /// The path that exists: when <paramref name="path"/> points under <c>&lt;kenshi&gt;/mods/&lt;mod&gt;/...</c> and an active multiplayer session mod
+    /// folder holds that mod (<see cref="DataFolder.SessionModsRoot"/>), redirects into the session mod folder first so synced assets win without
+    /// touching local <c>mods/</c>; otherwise <paramref name="path"/> itself, else the same path with each part matched ignoring case.
     /// </summary>
     public static string Resolve(string path)
     {
-        if (!Fold || path.Length == 0) return path;
+        if (path.Length == 0) return path;
+
+        string redirected = RedirectSessionMod(path);
+        if (!Fold) return redirected;
 
         // Walk even when the path exists: on macOS and Windows the file system ignores case, and the caller wants the spelling on disk
         // (the upstream test pins it; a record may name a file in another case than the install).
-        return Walk(path) ?? path;
+        return Walk(redirected) ?? (redirected != path ? Walk(path) ?? path : path);
+    }
+
+    /// <summary>
+    /// Redirects an explicit <c>mods/&lt;modName&gt;/&lt;rest&gt;</c> path into <see cref="DataFolder.SessionModsRoot"/> when that synced mod folder exists.
+    /// </summary>
+    static string RedirectSessionMod(string path)
+    {
+        if (DataFolder.SessionModsRoot is not { } sessionRoot) return path;
+
+        string normalized = path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+        string marker = Path.DirectorySeparatorChar + "mods" + Path.DirectorySeparatorChar;
+        int at = normalized.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (at < 0) return path;
+
+        string tail = normalized[(at + marker.Length)..];
+        int slash = tail.IndexOf(Path.DirectorySeparatorChar);
+        string modName = slash < 0 ? tail : tail[..slash];
+        if (modName.Length == 0 || !Directory.Exists(Path.Combine(sessionRoot, modName))) return path;
+
+        string candidate = Path.Combine(sessionRoot, tail);
+        return File.Exists(candidate) || Directory.Exists(candidate) || Fold && Walk(candidate) is not null ? candidate : path;
     }
 
     /// <summary>

@@ -258,6 +258,37 @@ public sealed record UiActionContext(UiFrameContext Frame, string Argument)
     /// The button of a press: the left for every press but those <see cref="UiPointerEvents.Buttons"/> asks for.
     /// </summary>
     public Host.Input.MouseButton Button { get; init; }
+
+    /// <summary>
+    /// The native source of a reference drop; presentation only, not simulation authority.
+    /// </summary>
+    public UiNativeReference? NativeReference { get; init; }
+}
+
+/// <summary>
+/// A reference to an owned item stack or a native stat, not a move or an assertion of its current state.
+/// </summary>
+public sealed record UiNativeReference(Simulation.CharacterId Owner, string Label)
+{
+    /// <summary>
+    /// The stack token if this is an inventory drop.
+    /// </summary>
+    public Simulation.Items.InventoryItemToken? Item { get; init; }
+
+    /// <summary>
+    /// The number of units selected by the native stack gesture.
+    /// </summary>
+    public int Quantity { get; init; }
+
+    /// <summary>
+    /// The revision of the inventory from which the token was taken.
+    /// </summary>
+    public ulong InventoryRevision { get; init; }
+
+    /// <summary>
+    /// The stat if this is a stats-window drop.
+    /// </summary>
+    public Data.Gameplay.Bodies.StatsEnumerated Stat { get; init; }
 }
 
 /// <summary>
@@ -370,6 +401,11 @@ public sealed class UiFrameContext
     public bool Enabled(string key) => !_disabled.Contains(key);
 
     /// <summary>
+    /// The authority's latest private panel data for this player and mod, or null before publication.
+    /// </summary>
+    public string? ModView(string modId) => _host.ReadModView?.Invoke(modId);
+
+    /// <summary>
     /// A registered control <paramref name="id"/>, the last override's if any.
     /// </summary>
     public UiNode CreateControl(string id) => _host.CreateControl(id, this);
@@ -378,6 +414,16 @@ public sealed class UiFrameContext
     /// A registered control <paramref name="id"/> as its owner made it, without overrides.
     /// </summary>
     public UiNode CreateBaseControl(string id) => _host.CreateControl(id, this, useOverrides: false);
+
+    /// <summary>
+    /// Centres the local camera over the given world X/Z point.
+    /// </summary>
+    public bool FocusCamera(Vector2 worldPos) => _host.FocusCamera?.Invoke(worldPos) == true;
+
+    /// <summary>
+    /// Selects a presented, locally controlled character.
+    /// </summary>
+    public bool SelectCharacter(Meitou.Simulation.CharacterId character) => _host.SelectCharacter?.Invoke(character) == true;
 
     /// <summary>
     /// The size in pixels <paramref name="text"/> takes as a node's caption in font resource <paramref name="font"/> at text scale
@@ -417,6 +463,21 @@ public sealed partial class UiHost
     /// without one.
     /// </summary>
     internal Func<string, string, float, Vector2>? Measurer { get; set; }
+
+    /// <summary>
+    /// Centres the presentation camera over a world X/Z point.
+    /// </summary>
+    internal Func<Vector2, bool>? FocusCamera { get; set; }
+
+    /// <summary>
+    /// Requests native selection of a controllable character.
+    /// </summary>
+    internal Func<Meitou.Simulation.CharacterId, bool>? SelectCharacter { get; set; }
+
+    /// <summary>
+    /// Resolves the active session's recipient-private mod panel.
+    /// </summary>
+    internal Func<string, string?>? ReadModView { get; set; }
 
     /// <summary>
     /// The styles by id, with their owners.
@@ -474,6 +535,11 @@ public sealed partial class UiHost
     internal ItemTooltipLines ItemTips { get; } = new();
 
     /// <summary>
+    /// The extensions' world map place tooltip line sources (<see cref="UiRegistration.AddMapPlaceTooltipLines"/>).
+    /// </summary>
+    internal MapPlaceTooltipLines MapPlaceTips { get; } = new();
+
+    /// <summary>
     /// The extensions' building panel bar sources (<see cref="UiRegistration.AddBuildingRows"/>).
     /// </summary>
     internal BuildingPanelRows BuildingBars { get; } = new();
@@ -503,6 +569,11 @@ public sealed partial class UiHost
     /// The extensions' changes to the faithful screens' and the HUD's own widgets (<see cref="UiRegistration.AddScreenOverrides"/>).
     /// </summary>
     internal ScreenOverrides ScreenOverrides { get; } = new();
+
+    /// <summary>
+    /// The extensions' native dialogue panels.
+    /// </summary>
+    internal DialoguePanels DialoguePanels { get; } = new();
 
     /// <summary>
     /// The extensions' player replies in conversations (<see cref="UiRegistration.AddDialogueReplies"/>).
@@ -734,6 +805,7 @@ public sealed partial class UiHost
         _buildingActions.RemoveAll(a => a.Owner == owner);
         _townLines.RemoveAll(l => l.Owner == owner);
         ItemTips.Remove(owner);
+        MapPlaceTips.Remove(owner);
         ShownText.Remove(this, owner);
         DialogueTokens.Remove(this, owner);
         BuildingBars.Remove(owner);
@@ -741,6 +813,7 @@ public sealed partial class UiHost
         Screens.Remove(owner);
         ScreenOverrides.Remove(owner);
         Replies.Remove(owner);
+        DialoguePanels.Remove(owner);
         TargetVerbs.Remove(owner);
         MenuRows.Remove(owner);
         NameTags.Remove(owner);
@@ -918,6 +991,17 @@ public sealed partial class UiHost
     /// Whether any extension filters the game's own map markers.
     /// </summary>
     public bool HasMapMarkerFilters => _mapFilters.Count > 0;
+
+    /// <summary>
+    /// Whether any extension adds lines to world map place tooltips (<see cref="MapPlaceTooltipLines"/>).
+    /// </summary>
+    public bool HasMapPlaceTooltipLines => MapPlaceTips.Any;
+
+    /// <summary>
+    /// The lines the extensions add to <paramref name="place"/>'s world map tooltip (<see cref="MapPlaceTooltipLines.For"/>); a failing source is
+    /// reported as a <see cref="Diagnostic"/> and dropped.
+    /// </summary>
+    public IReadOnlyList<UiMapPlaceTooltipLine> MapPlaceTooltipLines(UiMapPlaceTooltipContext place) => MapPlaceTips.For(place, Diagnostic);
 
     /// <summary>
     /// The tint the game's map marker <paramref name="ask"/> names is drawn in after every filter, in registration order, each asked with the tint
@@ -1173,6 +1257,21 @@ public sealed partial class UiHost
     /// <summary>
     /// Whether any extension adds dialogue replies (<see cref="DialogueReplies"/>).
     /// </summary>
+    /// <summary>
+    /// Whether an extension supplies native dialogue panels.
+    /// </summary>
+    public bool HasDialoguePanels => DialoguePanels.Any;
+
+    /// <summary>
+    /// The first applicable extension conversation.
+    /// </summary>
+    public UiDialoguePanel? DialoguePanel(UiDialoguePanelContext context) => DialoguePanels.For(context, this);
+
+    /// <summary>
+    /// The frame context for a provider outside overlay layout.
+    /// </summary>
+    internal UiFrameContext FrameContext(UiMode mode, int width, int height) => new(this, mode, width, height, new UiBindings());
+
     public bool HasDialogueReplies => Replies.Any;
 
     /// <summary>
@@ -1246,7 +1345,7 @@ public sealed partial class UiHost
     /// An extension's press that reports a throw as a <see cref="Diagnostic"/> (<paramref name="what"/> names it) instead of passing it on to the
     /// input, and does nothing once its extension is removed.
     /// </summary>
-    Action GuardedPress(string owner, string what, Action press) => () =>
+    internal Action GuardedPress(string owner, string what, Action press) => () =>
     {
         if (!_extensions.Contains(owner)) return;
 
@@ -1259,6 +1358,22 @@ public sealed partial class UiHost
             Diagnostic?.Invoke(new UiDiagnostic(owner, what, e));
         }
     };
+
+    /// <summary>
+    /// Guards a callback and reports a failure to the extension diagnostic sink.
+    /// </summary>
+    internal Action<T> GuardedAction<T>(string owner, string what, Action<T> action) =>
+        value => GuardedPress(owner, what, () => action(value))();
+
+    /// <summary>
+    /// Guards a non-UI internal callback and reports any failure to <see cref="Diagnostic"/>.
+    /// </summary>
+    internal Action GuardedDiagnosticPress(string owner, string what, Action press) => GuardedPress(owner, what, press);
+
+    /// <summary>
+    /// Guards a parameterized callback and reports any failure to <see cref="Diagnostic"/>.
+    /// </summary>
+    internal Action<T> GuardedDiagnosticAction<T>(string owner, string what, Action<T> action) => GuardedAction(owner, what, action);
 
     #endregion
 
@@ -1971,6 +2086,16 @@ public sealed class UiRegistration : IDisposable
     }
 
     /// <summary>
+    /// Offers a conversation in the native non-modal panel.
+    /// </summary>
+    public void AddDialoguePanel(Func<UiDialoguePanelContext, UiDialoguePanel?> provider)
+    {
+        Check();
+        ArgumentNullException.ThrowIfNull(provider);
+        _host.DialoguePanels.Add(Id, provider);
+    }
+
+    /// <summary>
     /// Adds player replies to conversations, after the game's own choices (docs/modding.md "Dialogue replies"): <paramref name="replies"/> gets the
     /// conversation (the NPC's and the player's snapshots: record, faction) whenever its line or choices change and answers the replies to offer
     /// (none: the conversation is as the game's); a chosen reply runs on the host's thread and changes the world only by queueing commands.
@@ -2013,6 +2138,18 @@ public sealed class UiRegistration : IDisposable
         Check();
         ArgumentNullException.ThrowIfNull(filter);
         _host.AddMapMarkerFilter(Id, filter);
+    }
+
+    /// <summary>
+    /// Adds lines to world map place tooltips, after the game's own rows (docs/modding.md "Map place tooltip lines"): <paramref name="lines"/> runs
+    /// on the host's thread for each shown place while the map is drawn, so it must be cheap and must not touch the world; it reads the snapshot it
+    /// is given.
+    /// </summary>
+    public void AddMapPlaceTooltipLines(Func<UiMapPlaceTooltipContext, IEnumerable<UiMapPlaceTooltipLine>> lines)
+    {
+        Check();
+        ArgumentNullException.ThrowIfNull(lines);
+        _host.MapPlaceTips.Add(Id, lines);
     }
 
     /// <summary>

@@ -55,6 +55,8 @@ internal static class PublicUnits
             static (r, c, t) => c.RecordId = t.StringAt((int)r.ReadVarUInt()) ?? "",
             static (from, to) => to.RecordId = from.RecordId),
         AppearanceUnit(),
+        SwingWindupUnit(),
+        TransientSpeechPreviewUnit(),
         ..Generic(),
     ];
 
@@ -154,7 +156,75 @@ internal static class PublicUnits
         new("WantsToTalk", static c => c.WantsToTalk, static (c, v) => c.WantsToTalk = v),
         new("CanOpenInventory", static c => c.CanOpenInventory, static (c, v) => c.CanOpenInventory = v),
         new("ModOpensInventory", static c => c.ModOpensInventory, static (c, v) => c.ModOpensInventory = v),
+        new("UpperBodyTechniques", static c => c.UpperBodyTechniques, static (c, v) => c.UpperBodyTechniques = v),
     ];
+
+    /// <summary>
+    /// Compact melee windup stretch/hold unit (<c>MountCombat</c>): costs 0 bits in delta frames while unchanged and 1 presence bit on spawn when
+    /// inactive (<c>StretchedWindupTicks == 0 &amp;&amp; SwingWindupFactor == 1f</c>).
+    /// </summary>
+    static CharacterUnit SwingWindupUnit() => new()
+    {
+        Name = "SwingWindup",
+        Members = [nameof(CharacterSnapshot.StretchedWindupTicks), nameof(CharacterSnapshot.SwingWindupFactor)],
+        Write = static (w, c, _) =>
+        {
+            bool active = c.StretchedWindupTicks != 0 || c.SwingWindupFactor != 1f;
+            w.WriteBit(active);
+            if (!active) return;
+
+            w.WriteVarUInt(c.StretchedWindupTicks);
+            w.WriteFloat(c.SwingWindupFactor);
+        },
+        Read = static (r, c, _) =>
+        {
+            if (!r.ReadBit())
+            {
+                c.StretchedWindupTicks = 0;
+                c.SwingWindupFactor = 1f;
+                return;
+            }
+
+            c.StretchedWindupTicks = (ushort)Math.Min(r.ReadVarUInt(), ushort.MaxValue);
+            c.SwingWindupFactor = r.ReadFloat();
+        },
+        Copy = static (from, to) =>
+        {
+            to.StretchedWindupTicks = from.StretchedWindupTicks;
+            to.SwingWindupFactor = from.SwingWindupFactor;
+        },
+    };
+
+    /// <summary>
+    /// Compact public streaming speech preview unit (<c>WorldContinuity</c>): costs 0 bits in delta frames while unchanged and 1 presence bit on
+    /// spawn when null.
+    /// </summary>
+    static CharacterUnit TransientSpeechPreviewUnit() => new()
+    {
+        Name = nameof(CharacterSnapshot.TransientSpeechPreview),
+        Members = [nameof(CharacterSnapshot.TransientSpeechPreview)],
+        Write = static (w, c, _) =>
+        {
+            w.WriteBit(c.TransientSpeechPreview is not null);
+            if (c.TransientSpeechPreview is not { } preview) return;
+
+            w.WriteString(preview.Text);
+            w.WriteCharacterId(preview.Listener);
+        },
+        Read = static (r, c, _) =>
+        {
+            if (!r.ReadBit())
+            {
+                c.TransientSpeechPreview = null;
+                return;
+            }
+
+            string text = r.ReadString() ?? "";
+            var listener = r.ReadCharacterId();
+            c.TransientSpeechPreview = new SpeechPreview(text, listener);
+        },
+        Copy = static (from, to) => to.TransientSpeechPreview = from.TransientSpeechPreview,
+    };
 
     #endregion
 

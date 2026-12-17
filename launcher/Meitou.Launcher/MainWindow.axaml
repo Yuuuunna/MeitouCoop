@@ -49,7 +49,7 @@
                 <Image Source="avares://meitou-launcher/Assets/meitou-64.png" Width="24" Height="24"
                        VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
                 <TextBlock Classes="title" VerticalAlignment="Center">
-                  <Run Text="Meitou" FontWeight="SemiBold" Foreground="{StaticResource PaperLight}" /><Run Text="Client" FontWeight="Medium" Foreground="{StaticResource BrassLight}" />
+                  <Run Text="Meitou" FontWeight="SemiBold" Foreground="{StaticResource PaperLight}" /><Run Text="Coop" FontWeight="Medium" Foreground="{StaticResource BrassLight}" />
                 </TextBlock>
               </StackPanel>
             </DockPanel>
@@ -149,6 +149,18 @@
                     <StackPanel Orientation="Horizontal">
                       <Path Data="F1 M8,0 L16,7 H13.5 V16 H9.5 V10.5 H6.5 V16 H2.5 V7 H0 Z" />
                       <TextBlock Text="HOME" />
+                    </StackPanel>
+                  </ToggleButton>
+                  <ToggleButton x:Name="NavCoop" Classes="nav" Click="Nav_Click">
+                    <StackPanel Orientation="Horizontal">
+                      <Path Data="F1 M5,1 A3,3 0 1 1 5,7 A3,3 0 1 1 5,1 Z M11.5,2 A2.5,2.5 0 1 1 11.5,7 A2.5,2.5 0 1 1 11.5,2 Z M0.5,14 C0.5,10.5 3,8.5 5,8.5 C7,8.5 9.5,10.5 9.5,14 Z M9.5,14 C9.8,11.2 10.8,9.5 12.2,9.5 C14,9.5 15.5,11.2 15.5,14 Z" />
+                      <TextBlock Text="MULTIPLAYER" />
+                    </StackPanel>
+                  </ToggleButton>
+                  <ToggleButton x:Name="NavServer" Classes="nav" Click="Nav_Click">
+                    <StackPanel Orientation="Horizontal">
+                      <Path Data="F1 M1,1 H15 V6 H1 Z M3,3 V4 H5 V3 Z M1,9 H15 V14 H1 Z M3,11 V12 H5 V11 Z" />
+                      <TextBlock Text="SERVER" />
                     </StackPanel>
                   </ToggleButton>
                   <ToggleButton x:Name="NavMods" Classes="nav" Click="Nav_Click">
@@ -500,6 +512,12 @@
               <!-- Benchmark: builds, benchmarks and tiers to run, and the sessions to submit (Benchmarks/BenchmarkPage.cs) -->
               <bench:BenchmarkPage x:Name="BenchmarkPage" IsVisible="False" />
 
+              <!-- Multiplayer: quick-join server address, pre-connect mod sync, and multi-identity player.key manager -->
+              <l:CoopPage x:Name="CoopPage" IsVisible="False" />
+
+              <!-- Dedicated Server: headless FreeClans/SharedCoop hosting, RCON console, Brotli backups, and Coop checkpoint migrator -->
+              <l:ServerPanel x:Name="ServerPage" IsVisible="False" />
+
               <!-- Settings: grouped into weathered warm-well cards for clear visual hierarchy -->
               <DockPanel x:Name="SettingsPage" IsVisible="False">
                 <Border DockPanel.Dock="Top" Classes="header" Margin="0,0,0,12">
@@ -532,6 +550,33 @@
                               <Button DockPanel.Dock="Right" Content="Find" Click="DetectKenshi_Click" Margin="6,0,0,0" />
                               <Button DockPanel.Dock="Right" Content="Browse" Click="BrowseKenshi_Click" Margin="6,0,0,0" />
                               <TextBox x:Name="KenshiPathBox" LostFocus="KenshiPath_LostFocus" />
+                            </DockPanel>
+                          </Grid>
+                        </Border>
+                        <Border Classes="row">
+                          <Grid ColumnDefinitions="*,240">
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                              <TextBlock Classes="name" Text="Client source" />
+                              <TextBlock Classes="desc" Text="Choose whether Play, Multiplayer join and Dedicated server launch an installed Yuuuunna/MeitouCoop release or a local build." TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1" x:Name="ClientSourceBox" Width="240" HorizontalAlignment="Right"
+                                      SelectionChanged="ClientSource_Changed">
+                              <ComboBoxItem Content="Installed release" Tag="installed" />
+                              <ComboBoxItem Content="Local client" Tag="local" />
+                            </ComboBox>
+                          </Grid>
+                        </Border>
+                        <Border x:Name="LocalClientRow" Classes="row">
+                          <Grid ColumnDefinitions="*,460">
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                              <TextBlock Classes="name" Text="Local client" />
+                              <TextBlock x:Name="LocalClientStatus" Classes="desc" Text="Path to a local MeitouClient executable or build folder; never overwritten by GitHub updates." TextWrapping="Wrap" />
+                            </StackPanel>
+                            <DockPanel Grid.Column="1" VerticalAlignment="Center">
+                              <Button DockPanel.Dock="Right" Content="Find checkout build" Click="FindCheckoutBuild_Click" Margin="6,0,0,0"
+                                      ToolTip.Tip="Locate the newest MeitouClient build in your local source checkout" />
+                              <Button DockPanel.Dock="Right" Content="Browse" Click="BrowseLocalClient_Click" Margin="6,0,0,0" />
+                              <TextBox x:Name="LocalClientPathBox" PlaceholderText="Path to local MeitouClient build" LostFocus="LocalClientPath_LostFocus" />
                             </DockPanel>
                           </Grid>
                         </Border>

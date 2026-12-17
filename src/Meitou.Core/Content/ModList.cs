@@ -44,7 +44,8 @@ public static class ModList
     /// <summary>
     /// Mods on disk by name (case-sensitive, as in the game): workshop items first, each the first <c>*.mod</c>
     /// file of its folder in sorted order; then <c>mods/&lt;name&gt;/&lt;name&gt;.mod</c>, which replaces a workshop
-    /// mod of the same name. The game asks Steam for the subscribed items; we take every downloaded item.
+    /// mod of the same name; then any active isolated multiplayer session mod root (<c>MEITOU_MODS_DIRECTORY</c>),
+    /// which replaces both without modifying the user's <c>mods/</c> folder.
     /// </summary>
     public static Dictionary<string, string> FindMods(GameInstall install) =>
         Discover(install).ToDictionary(m => m.Name, m => m.Path, StringComparer.Ordinal);
@@ -63,6 +64,7 @@ public static class ModList
     {
         var mods = new Dictionary<string, ModInfo>(StringComparer.Ordinal);
         if (install.WorkshopDirectory is { } workshop)
+        {
             foreach (var item in Directory.EnumerateDirectories(workshop).Order(StringComparer.Ordinal))
             {
                 if (IsUnsubscribed(item, unsubscribed)) continue;
@@ -73,17 +75,35 @@ public static class ModList
                     .FirstOrDefault();
                 if (file is not null) AddWorkshopMod(mods, file);
             }
-        if (Directory.Exists(install.ModsDirectory))
-            foreach (var folder in Directory.EnumerateDirectories(install.ModsDirectory).Order(StringComparer.Ordinal))
-            {
-                var name = Path.GetFileName(folder);
-                var file = LocalModFile(folder);
+        }
 
-                // A name the code page cannot hold becomes ?s in the original, and that path names no file.
-                if (GameNameEncoding.CanEncode(name) && File.Exists(file))
-                    mods[name] = new ModInfo(name, file, ModSource.Local);
-            }
+        AddDirectoryMods(mods, install.ModsDirectory, isServerSession: false);
+        if (install.SessionModsDirectory is { } sessionMods
+            && !string.Equals(sessionMods, Path.GetFullPath(install.ModsDirectory), StringComparison.OrdinalIgnoreCase))
+        {
+            AddDirectoryMods(mods, sessionMods, isServerSession: true);
+        }
+
         return [.. mods.Values.OrderBy(m => m.Name, StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// Adds every valid <c>&lt;root&gt;/&lt;name&gt;/&lt;name&gt;.mod</c> under <paramref name="root"/> into <paramref name="mods"/>, overriding
+    /// earlier roots of lower precedence.
+    /// </summary>
+    static void AddDirectoryMods(Dictionary<string, ModInfo> mods, string root, bool isServerSession)
+    {
+        if (!Directory.Exists(root)) return;
+
+        foreach (var folder in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
+        {
+            var name = Path.GetFileName(folder);
+            var file = LocalModFile(folder);
+
+            // A name the code page cannot hold becomes ?s in the original, and that path names no file.
+            if (GameNameEncoding.CanEncode(name) && File.Exists(file))
+                mods[name] = new ModInfo(name, file, ModSource.Local) { IsServerSession = isServerSession };
+        }
     }
 
     /// <summary>
@@ -313,7 +333,7 @@ public sealed record MisnamedModFolder(string Name, IReadOnlyList<string> ModFil
 public enum ModSource
 {
     /// <summary>
-    /// A folder of the install's <c>mods</c> directory.
+    /// A folder of the install's <c>mods</c> directory (or an isolated multiplayer session mod directory).
     /// </summary>
     Local,
 
@@ -332,18 +352,22 @@ public sealed class ModInfo(string name, string path, ModSource source)
     /// The <c>.mod</c> header once <see cref="Header"/> has read it; null before that or when unreadable.
     /// </summary>
     ModHeader? _header;
+
     /// <summary>
     /// Whether <see cref="Header"/> has tried to read the file yet (the header may be null after it did).
     /// </summary>
     bool _headerRead;
+
     /// <summary>
     /// <see cref="ReKenshi"/> once read; null before that or when the mod has none.
     /// </summary>
     ReKenshiFile? _rekenshi;
+
     /// <summary>
     /// Whether <see cref="ReKenshi"/> has tried to read the file yet.
     /// </summary>
     bool _rekenshiRead;
+
     /// <summary>
     /// <see cref="HasCode"/> once checked; null before the first use.
     /// </summary>
@@ -353,14 +377,22 @@ public sealed class ModInfo(string name, string path, ModSource source)
     /// The mod's name: the <c>.mod</c> file's name without its extension, as <c>mods.cfg</c> lists it.
     /// </summary>
     public string Name { get; } = name;
+
     /// <summary>
     /// Full path of the mod's <c>.mod</c> file.
     /// </summary>
     public string Path { get; } = path;
+
     /// <summary>
     /// Where the mod was found: the install's <c>mods</c> folder or a Steam workshop item.
     /// </summary>
     public ModSource Source { get; } = source;
+
+    /// <summary>
+    /// Whether this mod was resolved from an isolated server-synced session folder (<see cref="GameInstall.SessionModsDirectory"/>).
+    /// </summary>
+    public bool IsServerSession { get; init; }
+
     /// <summary>
     /// The folder the <c>.mod</c> file sits in, which also holds the mod's other files.
     /// </summary>

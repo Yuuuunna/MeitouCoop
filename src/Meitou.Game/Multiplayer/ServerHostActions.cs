@@ -59,6 +59,13 @@ sealed class ServerHostActions(GameHost host) : IHubHostActions
     }
 
     /// <inheritdoc/>
+    public IReadOnlyList<Meitou.Simulation.Session.ServerModSettingGroup> ModSettings() => host.Modding.DmSettings.Snapshot;
+
+    /// <inheritdoc/>
+    public HostResult SetModSetting(string modId, string key, string value, string actorName) =>
+        host.Modding.SetServerModSetting(modId, key, value, actorName, out _);
+
+    /// <inheritdoc/>
     public IReadOnlyList<HostSave> Saves()
     {
         string root = QuickSave.DefaultRoot;

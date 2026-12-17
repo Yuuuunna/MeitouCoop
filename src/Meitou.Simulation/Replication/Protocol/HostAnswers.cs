@@ -226,4 +226,16 @@ public static class HostAnswers
 
         return clans;
     }
+
+    /// <summary>
+    /// Writes the server's code-mod settings groups (<see cref="QueryKind.HostModSettings"/>).
+    /// </summary>
+    public static void WriteModSettings(WireWriter writer, IReadOnlyList<Session.ServerModSettingGroup> groups) =>
+        WireCodecs.For<IReadOnlyList<Session.ServerModSettingGroup>>().Write(writer, groups);
+
+    /// <summary>
+    /// Reads the server's code-mod settings groups (<see cref="QueryKind.HostModSettings"/>).
+    /// </summary>
+    public static IReadOnlyList<Session.ServerModSettingGroup> ReadModSettings(WireReader reader) =>
+        WireCodecs.For<IReadOnlyList<Session.ServerModSettingGroup>>().Read(reader);
 }

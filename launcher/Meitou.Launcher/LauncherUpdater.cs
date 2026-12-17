@@ -4,14 +4,12 @@ using Velopack.Sources;
 namespace Meitou.Launcher;
 
 /// <summary>
-/// Self-update through Velopack (docs/launcher.md, "Self-update"): the feed of each <c>launcher-v*</c> release, one Velopack channel
-/// per build family (<see cref="Releases.Channel"/>). Only a launcher installed by its Setup or AppImage can update itself; a build run from
-/// anywhere else reports <see cref="IsInstalled"/> false.
+/// Self-update through Velopack over <c>Yuuuunna/MeitouCoop</c> (<c>launcher-v*</c> tags), disabled whenever the launcher runs from a local source checkout.
 /// </summary>
 public sealed class LauncherUpdater(Releases releases, bool prereleases)
 {
     /// <summary>
-    /// Velopack's update manager over the launcher releases of this repository, on this runtime's channel.
+    /// Velopack's update manager over the launcher releases of <see cref="Releases.Repository"/>, on this runtime's channel.
     /// </summary>
     readonly UpdateManager _manager = new(new LauncherReleaseSource(releases, prereleases), new UpdateOptions { ExplicitChannel = Releases.Channel });
 
@@ -21,16 +19,16 @@ public sealed class LauncherUpdater(Releases releases, bool prereleases)
     UpdateInfo? _pending;
 
     /// <summary>
-    /// Whether the launcher was installed by its Setup or AppImage, so it can update itself.
+    /// Whether the launcher was installed by its Setup or AppImage and is not running out of a local git/source checkout.
     /// </summary>
-    public bool IsInstalled => _manager.IsInstalled;
+    public bool IsInstalled => _manager.IsInstalled && !LocalClientFinder.IsRunningFromCheckout();
 
     /// <summary>
-    /// The newer launcher version on GitHub, or null (none, or not installed).
+    /// The newer launcher version on GitHub, or null (none, local checkout, or not installed).
     /// </summary>
     public async Task<string?> CheckAsync()
     {
-        if (!_manager.IsInstalled) return null;
+        if (!IsInstalled) return null;
         _pending = await _manager.CheckForUpdatesAsync();
         return _pending?.TargetFullRelease.Version.ToString();
     }
@@ -40,14 +38,13 @@ public sealed class LauncherUpdater(Releases releases, bool prereleases)
     /// </summary>
     public async Task UpdateAndRestartAsync(Action<int> progress, CancellationToken ct)
     {
-        if (_pending is null) return;
+        if (_pending is null || !IsInstalled) return;
         await _manager.DownloadUpdatesAsync(_pending, progress, ct);
         _manager.ApplyUpdatesAndRestart(_pending.TargetFullRelease);
     }
 
     /// <summary>
-    /// Velopack's GitHub source, given only this repository's <c>launcher-v*</c> releases from <see cref="Releases"/>' cached list:
-    /// Velopack's own listing reads only the newest 10 releases, which game releases would soon crowd the launcher's out of.
+    /// Velopack's GitHub source, given only <c>Yuuuunna/MeitouCoop</c>'s <c>launcher-v*</c> releases from <see cref="Releases"/>' cached list.
     /// </summary>
     sealed class LauncherReleaseSource(Releases releases, bool prereleases)
         : GithubSource($"https://github.com/{Releases.Repository}", null, prereleases)
@@ -60,9 +57,6 @@ public sealed class LauncherUpdater(Releases releases, bool prereleases)
                 .Select(ToGithubRelease)];
         }
 
-        /// <summary>
-        /// <paramref name="r"/> as Velopack's GitHub source lists a release.
-        /// </summary>
         static GithubRelease ToGithubRelease(Release r) =>
             new GithubRelease
             {
@@ -72,9 +66,6 @@ public sealed class LauncherUpdater(Releases releases, bool prereleases)
                 Assets = [.. r.Assets.Select(ToGithubAsset)],
             };
 
-        /// <summary>
-        /// <paramref name="a"/> as Velopack's GitHub source lists a release's file.
-        /// </summary>
         static GithubReleaseAsset ToGithubAsset(ReleaseAsset a) =>
             new GithubReleaseAsset { Name = a.Name, BrowserDownloadUrl = a.Url, Url = a.Url, ContentType = "application/octet-stream" };
     }

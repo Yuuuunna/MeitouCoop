@@ -1,0 +1,204 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Meitou.Launcher.ServerPanel">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Classes="header" Margin="0,0,0,12">
+      <DockPanel>
+        <TextBlock x:Name="ServerStateBadge" DockPanel.Dock="Right" Classes="aside" />
+        <TextBlock Text="Dedicated server" />
+      </DockPanel>
+    </Border>
+
+    <ScrollViewer Classes="page">
+      <StackPanel Spacing="12" Margin="0,0,12,8">
+        <!-- 1. Server Hosting Configuration & Process Controls -->
+        <Border Classes="warm-well" Padding="14,6">
+          <StackPanel>
+            <Border Classes="row">
+              <Grid ColumnDefinitions="*,500">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                  <TextBlock Classes="name" Text="World save slot" />
+                  <TextBlock Classes="desc" Text="Select or type a save folder under save/ (loads an existing world when present, else starts a new game and saves into that slot)." TextWrapping="Wrap" />
+                </StackPanel>
+                <Grid Grid.Column="1" ColumnDefinitions="*,6,150,6,Auto,6,Auto" VerticalAlignment="Center">
+                  <ComboBox Grid.Column="0" x:Name="SaveSlotBox" HorizontalAlignment="Stretch" PlaceholderText="Existing saves"
+                            SelectionChanged="SaveSlotBox_SelectionChanged" />
+                  <TextBox Grid.Column="2" x:Name="SaveNameBox" PlaceholderText="Save slot name" LostFocus="ServerField_LostFocus" />
+                  <Button Grid.Column="4" Content="Refresh" Click="RefreshSaves_Click" />
+                  <Button Grid.Column="6" Content="Open saves" Click="OpenSavesFolder_Click" />
+                </Grid>
+              </Grid>
+            </Border>
+
+            <Border Classes="row">
+              <Grid ColumnDefinitions="*,500">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                  <TextBlock Classes="name" Text="Network and player mode" />
+                  <TextBlock Classes="desc" Text="Listen port, loopback Source RCON port, socket transport, and Free clans (meitou-factions/) vs Shared coop roster mode." TextWrapping="Wrap" />
+                </StackPanel>
+                <Grid Grid.Column="1" ColumnDefinitions="90,6,90,6,115,6,*" VerticalAlignment="Center">
+                  <TextBox Grid.Column="0" x:Name="ListenPortBox" PlaceholderText="Port" ToolTip.Tip="Replication listen port (--listen)"
+                           LostFocus="ServerField_LostFocus" />
+                  <TextBox Grid.Column="2" x:Name="RconPortBox" PlaceholderText="RCON" ToolTip.Tip="Loopback Source RCON port (--rcon-port)"
+                           LostFocus="ServerField_LostFocus" />
+                  <ComboBox Grid.Column="4" x:Name="ServerTransportBox" HorizontalAlignment="Stretch" SelectionChanged="ServerCombo_Changed">
+                    <ComboBoxItem Content="UDP (default)" Tag="udp" />
+                    <ComboBoxItem Content="TCP" Tag="tcp" />
+                  </ComboBox>
+                  <ComboBox Grid.Column="6" x:Name="ServerModeBox" HorizontalAlignment="Stretch" SelectionChanged="ServerCombo_Changed">
+                    <ComboBoxItem Content="Free clans" Tag="clans" />
+                    <ComboBoxItem Content="Shared coop" Tag="coop" />
+                  </ComboBox>
+                </Grid>
+              </Grid>
+            </Border>
+
+            <Border Classes="row">
+              <Grid ColumnDefinitions="*,500">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                  <TextBlock Classes="name" Text="Capacity and new-game start" />
+                  <TextBlock Classes="desc" Text="Maximum seated players (0 = no cap), new-game start record when creating a fresh world, and idle clock pause." TextWrapping="Wrap" />
+                </StackPanel>
+                <Grid Grid.Column="1" ColumnDefinitions="90,6,160,12,*" VerticalAlignment="Center">
+                  <TextBox Grid.Column="0" x:Name="MaxPlayersBox" PlaceholderText="Max" ToolTip.Tip="Maximum seated players (--max-players)"
+                           LostFocus="ServerField_LostFocus" />
+                  <TextBox Grid.Column="2" x:Name="NewGameStartBox" PlaceholderText="Wanderer" ToolTip.Tip="Start record when creating a new world"
+                           LostFocus="ServerField_LostFocus" />
+                  <CheckBox Grid.Column="4" x:Name="PauseWhenEmptyBox" Click="PauseWhenEmpty_Click" VerticalAlignment="Center">
+                    <TextBlock Text="Pause when empty" FontSize="13" FontWeight="Medium" />
+                  </CheckBox>
+                </Grid>
+              </Grid>
+            </Border>
+
+            <Border Classes="row last">
+              <DockPanel>
+                <WrapPanel DockPanel.Dock="Right" ItemSpacing="6" LineSpacing="6">
+                  <Button x:Name="JoinLocalServerButton" Content="Join local server" Click="JoinLocalServer_Click"
+                          ToolTip.Tip="Launch MeitouClient connected to 127.0.0.1 on the hosted listen port" />
+                  <Button x:Name="SaveServerButton" Content="Save world" Click="SaveServer_Click" IsEnabled="False"
+                          ToolTip.Tip="Send an RCON save command to the running server" />
+                  <Button x:Name="StopServerButton" Classes="danger" Content="Stop server" Click="StopServer_Click" IsEnabled="False"
+                          ToolTip.Tip="Save over RCON, shut down cleanly, and create a Brotli save archive" />
+                  <Button x:Name="StartServerButton" Classes="paper" MinWidth="168" MinHeight="38" Content="Start server" Click="StartServer_Click"
+                          ToolTip.Tip="Write meitou.server.json and start MeitouClient --server --no-gpu" />
+                </WrapPanel>
+                <TextBlock x:Name="ServerConfigPathText" Classes="desc" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+              </DockPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <!-- 2. Live Server Output & RCON Console -->
+        <Border Classes="warm-well" Padding="14,10">
+          <StackPanel Spacing="8">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Classes="aside" Content="Open log" Click="OpenServerLog_Click" />
+              <TextBlock Classes="name" Text="Live server log and RCON console" VerticalAlignment="Center" />
+            </DockPanel>
+            <Border Classes="well" Padding="2">
+              <TextBox x:Name="ServerConsoleOutputBox" Height="185" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                       FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, Menlo, monospace" FontSize="12" />
+            </Border>
+            <DockPanel>
+              <Button x:Name="SendRconButton" DockPanel.Dock="Right" Content="Send command" Click="SendRcon_Click" Margin="6,0,0,0" IsEnabled="False" />
+              <TextBox x:Name="RconCommandBox" PlaceholderText="RCON command (status, players, save, say ...)" KeyDown="RconCommandBox_KeyDown" />
+            </DockPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- 3. Brotli Save Archives & Retention Pruning -->
+        <Border Classes="warm-well" Padding="14,6">
+          <StackPanel>
+            <Border Classes="row">
+              <Grid ColumnDefinitions="*,500">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                  <TextBlock Classes="name" Text="Brotli save backups and retention" />
+                  <TextBlock Classes="desc" Text="Packs the active save folder into verified Brotli quality-6 archives (snapshot.br + manifest.json) and prunes older snapshots while keeping the newest overall and newest per local calendar day." TextWrapping="Wrap" />
+                </StackPanel>
+                <Grid Grid.Column="1" ColumnDefinitions="*,8,100,6,Auto,6,Auto" VerticalAlignment="Center">
+                  <CheckBox Grid.Column="0" x:Name="ArchiveOnStopBox" Click="ArchiveOnStop_Click" VerticalAlignment="Center">
+                    <TextBlock Text="Archive on server stop" FontSize="13" FontWeight="Medium" />
+                  </CheckBox>
+                  <TextBox Grid.Column="2" x:Name="MaxArchiveGiBBox" PlaceholderText="2.0"
+                           ToolTip.Tip="Maximum archive directory size in GiB (0 disables automatic pruning)"
+                           LostFocus="ServerField_LostFocus" />
+                  <Button Grid.Column="4" Content="Prune now" Click="PruneArchives_Click" />
+                  <Button Grid.Column="6" Content="Archive save now" Click="ArchiveNow_Click" />
+                </Grid>
+              </Grid>
+            </Border>
+
+            <Border Classes="row last">
+              <Grid ColumnDefinitions="*,500">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                  <TextBlock Classes="name" Text="Compressed save archives" />
+                  <TextBlock x:Name="ArchiveSummaryText" Classes="desc" Text="Verify SHA-256 checksums and atomically restore any snapshot back to save/." TextWrapping="Wrap" />
+                </StackPanel>
+                <DockPanel Grid.Column="1" VerticalAlignment="Center">
+                  <Button DockPanel.Dock="Right" Content="Open archives" Click="OpenArchivesFolder_Click" Margin="6,0,0,0" />
+                  <Button x:Name="RestoreArchiveButton" DockPanel.Dock="Right" Content="Restore archive" Click="RestoreArchive_Click" Margin="6,0,0,0"
+                          ToolTip.Tip="Verify and restore the selected Brotli snapshot into save/" />
+                  <ComboBox x:Name="ArchiveListBox" HorizontalAlignment="Stretch" PlaceholderText="No save archives yet" />
+                </DockPanel>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <!-- 4. Legacy MeitouCoop Checkpoint Migrator -->
+        <Border Classes="warm-well" Padding="14,6">
+          <StackPanel>
+            <Border Classes="row">
+              <Grid ColumnDefinitions="*,500">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                  <TextBlock Classes="name" Text="Migrate legacy Coop checkpoint" />
+                  <TextBlock Classes="desc" Text="Losslessly converts a legacy MeitouCoop checkpoint folder (current.json store root, v2 snapshot.br or v1 loose world/) into a ready-to-play FreeClans multiplayer save." TextWrapping="Wrap" />
+                </StackPanel>
+                <DockPanel Grid.Column="1" VerticalAlignment="Center">
+                  <Button DockPanel.Dock="Right" Content="Browse" Click="BrowseCheckpoint_Click" Margin="6,0,0,0" />
+                  <TextBox x:Name="CheckpointPathBox" PlaceholderText="Legacy Coop checkpoint folder (current.json or snapshot)" />
+                </DockPanel>
+              </Grid>
+            </Border>
+
+            <Border Classes="row">
+              <Grid ColumnDefinitions="*,500">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                  <TextBlock Classes="name" Text="Target save name and host account" />
+                  <TextBlock Classes="desc" Text="Output save slot under save/, optional Coop account promoted to primary host faction, and optional account=key_hex pre-bindings." TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                  <Grid ColumnDefinitions="*,8,*">
+                    <TextBox Grid.Column="0" x:Name="MigrateTargetSaveBox" PlaceholderText="Migrated save name (e.g. coop-clans)" />
+                    <TextBox Grid.Column="2" x:Name="MigrateHostAccountBox" PlaceholderText="Host Coop account (optional)" />
+                  </Grid>
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Bind active key" Click="BindActiveKey_Click" Margin="6,0,0,0"
+                            ToolTip.Tip="Insert &lt;hostAccount&gt;=&lt;active key_hex&gt; into the bindings field" />
+                    <TextBox x:Name="MigrateBindingsBox" PlaceholderText="Optional bindings: Alice=key_0123..., Bob=key_89ab..." />
+                  </DockPanel>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <Border Classes="row last">
+              <StackPanel Spacing="8">
+                <DockPanel>
+                  <Button x:Name="MigrateCheckpointButton" DockPanel.Dock="Right" Content="Migrate legacy Coop checkpoint..."
+                          Click="MigrateCheckpoint_Click" />
+                  <TextBlock Classes="desc" VerticalAlignment="Center"
+                             Text="Writes quick.save, meitou-factions/factions.json, squads.save, and migration-report.json." />
+                </DockPanel>
+                <Border x:Name="MigrationReportBox" Classes="well" Padding="10,8" IsVisible="False">
+                  <TextBlock x:Name="MigrationReportText" FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, Menlo, monospace"
+                             FontSize="12" TextWrapping="Wrap" />
+                </Border>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

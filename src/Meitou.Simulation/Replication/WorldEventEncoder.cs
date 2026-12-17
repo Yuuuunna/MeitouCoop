@@ -39,6 +39,7 @@ public static class WorldEventEncoder
             case SaidWorldEvent said: WriteSaid(w, said.Line); break;
             case KnockoutWorldEvent knockout: WriteKnockout(w, knockout.Notice); break;
             case FaultWorldEvent fault: w.WriteString(fault.Text); break;
+            case ModVisualWorldEvent visual: WireCodecs.For<ModEffectView>().Write(w, visual.Effect); break;
             default: throw new WireException($"The world event {e.GetType().Name} has no codec.");
         }
     }
@@ -59,7 +60,7 @@ public static class WorldEventEncoder
         w.WriteBit(!s.Other.IsNone);
         w.WriteBit(s.Item is not null);
         w.WriteBit(s.Posted is not null);
-        w.WriteBit(s.Posted is { Loose: true });
+        w.WriteBit(s.Posted is { Loose: true } || s.Posted?.ModId is not null);
         w.WriteBit(e.HandleId != 0);
         if (!s.Subject.IsNone) w.WriteCharacterId(s.Subject);
         if (!s.Other.IsNone) w.WriteCharacterId(s.Other);
@@ -75,10 +76,15 @@ public static class WorldEventEncoder
     /// </summary>
     static void WritePosted(WireWriter w, PostedSound posted, IModSoundAssets? assets)
     {
-        w.WriteString(posted.Loose ? assets?.IdOf(posted.Event) : posted.Event);
+        string? wireId = posted.ModId is { Length: > 0 } modId
+            ? modId + "/" + posted.Event.Replace('\\', '/')
+            : posted.Loose ? assets?.IdOf(posted.Event) : posted.Event;
+        w.WriteString(wireId);
         w.WriteString(posted.SwitchGroup);
         w.WriteString(posted.SwitchValue);
-        if (posted.Loose) w.WriteFloat(posted.Volume);
+        if (posted.Loose || posted.ModId is not null) w.WriteFloat(posted.Volume);
+        w.WriteBit(posted.Anchor is not null);
+        if (posted.Anchor is { } anchor) WireCodecs.For<Modding.EffectAnchor>().Write(w, anchor);
     }
 
     /// <summary>

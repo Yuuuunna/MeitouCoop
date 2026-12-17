@@ -373,7 +373,7 @@ public static class PlayerOrders
         if (queued && Saving.OrderSave.Pending(cold)) Saving.OrderSave.Restore(world, slot, cold);
         if (!queued)
         {
-            q.Clear();
+            OrderLifecycleObservers.ClearAndReport(world, slot, q, OrderLifecycleKind.Replaced, "replaced_by_order");
             ClearSecond(cold);
         }
         else
@@ -414,6 +414,7 @@ public static class PlayerOrders
         {
             order.Started = true;
             order.Tried = true;
+            OrderLifecycleObservers.Report(world, slot, order, OrderLifecycleKind.Started, "adopted");
         }
         else if (starts)
         {
@@ -479,9 +480,9 @@ public static class PlayerOrders
     /// being picked up, docs/game/ai-tasks.md "What clears the queue"): the order queue and the second list (a loaded queue) are
     /// emptied and an AI's plan and goal dropped; the job list stays (serial phases).
     /// </summary>
-    internal static void Wipe(CharacterCold cold)
+    internal static void Wipe(World world, int slot, CharacterCold cold, string? reason = null)
     {
-        cold.OrderQueue.Clear();
+        OrderLifecycleObservers.ClearAndReport(world, slot, cold.OrderQueue, OrderLifecycleKind.Cancelled, reason);
         ClearSecond(cold);
         if (cold.Ai is not { } mind) return;
 
@@ -495,7 +496,7 @@ public static class PlayerOrders
     /// </summary>
     public static void Stop(World world, int slot, CharacterCold cold)
     {
-        Wipe(cold);
+        Wipe(world, slot, cold, "stopped");
         TaskStart.End(world, slot, TaskEnd.Stopped);
         cold.FollowOrder = CharacterId.None;
     }
@@ -575,14 +576,14 @@ public static class PlayerOrders
         var q = world.Characters.Cold(slot)!.OrderQueue;
         if (q.Front is not { Started: true } front || Runs(world, slot, front)) return;
 
-        Leave(world, slot, front);
+        Leave(world, slot, front, OrderLifecycleKind.Completed, "task_ended");
     }
 
     /// <summary>
     /// The front's task ended: a repeating order (<see cref="IOrderOwner.Repeats"/>) waits unstarted at the front for its next step; else a move
     /// leaves with the moves queued after it, any other order alone.
     /// </summary>
-    static void Leave(World world, int slot, OrderEntry front)
+    static void Leave(World world, int slot, OrderEntry front, OrderLifecycleKind kind, string? reason = null)
     {
         var q = world.Characters.Cold(slot)!.OrderQueue;
         if (front.Owner.Repeats(world, slot, front))
@@ -591,9 +592,14 @@ public static class PlayerOrders
             return;
         }
 
-        if (front.IsMove) q.Clear();
-        else
-            q.PopFront();
+        if (front.IsMove)
+        {
+            OrderLifecycleObservers.ClearFrontAndTail(world, slot, q, kind, reason, OrderLifecycleKind.Cancelled, "move_chain_dropped");
+            return;
+        }
+
+        q.PopFront();
+        OrderLifecycleObservers.Report(world, slot, front, kind, reason);
     }
 
     /// <summary>
@@ -611,20 +617,24 @@ public static class PlayerOrders
             if (check.Verdict == OrderVerdict.Gone)
             {
                 q.PopFront();
+                OrderLifecycleObservers.Report(world, slot, front, OrderLifecycleKind.Gone, check.Why);
                 continue;
             }
             if (check.Verdict == OrderVerdict.Blocked)
             {
                 if (show && first) Show(world, slot, check);
+                if (first) OrderLifecycleObservers.Report(world, slot, front, OrderLifecycleKind.Blocked, check.Why);
                 return check;
             }
             Ai.OrderStep.TakeOver(world, slot, world.Characters.Cold(slot)!, front.Interrupts);
             LeaveSecond(world.Characters.Cold(slot)!);
             front.Started = true;
             Plan(world, slot, front);
+            OrderLifecycleObservers.Report(world, slot, front, OrderLifecycleKind.Started);
             front.Owner.Start(world, slot, front);
             if (q.Front != front || Runs(world, slot, front)) return check;
             q.PopFront();
+            OrderLifecycleObservers.Report(world, slot, front, OrderLifecycleKind.Completed);
         }
         return OrderCheck.Gone;
     }
@@ -635,7 +645,9 @@ public static class PlayerOrders
     /// the queue; a queued move after it starts at once, as the move-only queue did (the path is asked for next tick).
     /// False when the walk was no queued order's move.
     /// </summary>
-    internal static bool Arrived(CharacterCold cold, ref CharacterHot n)
+    internal static bool Arrived(CharacterCold cold, ref CharacterHot n) => Arrived(null, -1, cold, ref n);
+
+    internal static bool Arrived(World? world, int slot, CharacterCold cold, ref CharacterHot n)
     {
         var q = cold.OrderQueue;
         if (cold.ArrivalFacing is { } kept && cold.OrderMove) n.Yaw = kept;   // its move left the queue within 12 of its point (PopDone)
@@ -644,10 +656,12 @@ public static class PlayerOrders
 
         if (done.Facing is { } facing) n.Yaw = facing;
         q.PopFront();
+        if (world is not null && slot >= 0) OrderLifecycleObservers.Report(world, slot, done, OrderLifecycleKind.Completed, "arrived");
         if (q.Front is not { IsMove: true } next) return false;
         next.Started = next.Tried = true;
         next.RowRuns = false;
         next.Planned = null;
+        if (world is not null && slot >= 0) OrderLifecycleObservers.Report(world, slot, next, OrderLifecycleKind.Started, "queued_move");
         n.Goal = new Vector2(next.Point.X, next.Point.Z);
         (cold.GoalHeight, cold.GoalHeightAt) = (next.Point.Y, n.Goal);   // its clicked height picks the floor (the first move also snaps its point to the floor, MovementSystem.GoToFloor)
         n.Flags |= (ushort)MoveFlags.NeedPath;
@@ -659,12 +673,13 @@ public static class PlayerOrders
     /// tried at the decision step (state 1 holds once the mover has no path, <c>FUN_14065edb0</c>, so the original's order step pops the front
     /// alone). False when the walk was no queued order's move.
     /// </summary>
-    internal static bool WalkFailed(CharacterCold cold)
+    internal static bool WalkFailed(World world, int slot, CharacterCold cold)
     {
         var q = cold.OrderQueue;
-        if (!cold.OrderMove || q.Front is not { IsMove: true, Started: true }) return false;
+        if (!cold.OrderMove || q.Front is not { IsMove: true, Started: true } front) return false;
 
         q.PopFront();
+        OrderLifecycleObservers.Report(world, slot, front, OrderLifecycleKind.Blocked, "walk_failed");
         DecisionSystem.Request(cold);
         return true;
     }
@@ -679,7 +694,7 @@ public static class PlayerOrders
         var q = world.Characters.Cold(slot)!.OrderQueue;
         if (q.Front is not { } front || !Runs(world, slot, front)) return;
 
-        Leave(world, slot, front);
+        Leave(world, slot, front, OrderLifecycleKind.Replaced, "replaced_by_task");
     }
 
     /// <summary>
@@ -694,9 +709,9 @@ public static class PlayerOrders
         var q = world.Characters.Cold(slot)!.OrderQueue;
         if (q.Front is not { } front || !Runs(world, slot, front)) return;
 
-        if (reason == TaskEnd.Stopped) q.Clear();
+        if (reason == TaskEnd.Stopped) OrderLifecycleObservers.ClearAndReport(world, slot, q, OrderLifecycleKind.Cancelled, "task_stopped");
         else
-            Leave(world, slot, front);
+            Leave(world, slot, front, OrderLifecycleKind.Completed, "task_done");
     }
 
     /// <summary>
@@ -746,11 +761,14 @@ public static class PlayerOrders
                     front.Started = false;   // waits in the queue: its end below is not the order's
                     if (unmet) front.Tried = false;
                     TaskStart.End(world, slot, TaskEnd.Stopped);
+                    OrderLifecycleObservers.Report(world, slot, front, OrderLifecycleKind.Blocked, unmet ? "condition_unmet" : "threatened");
                 }
                 return;
             }
-            if (CanRun(world, slot, front).Verdict != OrderVerdict.Gone) return;
+            var check = CanRun(world, slot, front);
+            if (check.Verdict != OrderVerdict.Gone) return;
             q.PopFront();
+            OrderLifecycleObservers.Report(world, slot, front, OrderLifecycleKind.Gone, check.Why);
         }
     }
 
@@ -771,6 +789,7 @@ public static class PlayerOrders
         if (step.EndsTask && step.Front.IsMove && !WalksOn(step.Front))
         {
             q.PopFront();
+            OrderLifecycleObservers.Report(world, slot, step.Front, OrderLifecycleKind.Completed, "order_done");
             TaskStart.End(world, slot, TaskEnd.Done);
             return;
         }
@@ -782,6 +801,7 @@ public static class PlayerOrders
         if (step.Front is { IsMove: true, Started: true, Facing: { } facing } && world.Characters.Cold(slot)!.OrderMove)
             world.Characters.Cold(slot)!.ArrivalFacing = facing;
         q.PopFront();
+        OrderLifecycleObservers.Report(world, slot, step.Front, OrderLifecycleKind.Completed, step.EndsTask ? "order_done" : "desire_zero");
     }
 
     /// <summary>
@@ -945,7 +965,9 @@ public static class PlayerOrders
     {
         if (world.Characters.Cold(slot)!.OrderQueue.Front is not { Started: false, Tried: false } front) return;
         front.Tried = true;
-        Show(world, slot, CanRun(world, slot, front));
+        var check = CanRun(world, slot, front);
+        Show(world, slot, check);
+        OrderLifecycleObservers.Report(world, slot, front, OrderLifecycleKind.Blocked, check.Why);
     }
 
     /// <summary>

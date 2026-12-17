@@ -49,8 +49,13 @@ sealed class GameHotkeys(PlayerInterface player)
     /// <summary>
     /// Whether <paramref name="binding"/> (with <paramref name="held"/> modifiers) matches one of <paramref name="action"/>'s bindings.
     /// </summary>
-    internal bool Bound(InputAction action, Binding binding, KeyModifiers held) =>
-        player.Session.Bindings.Matches(action, binding, held);
+    internal bool Bound(InputAction action, Binding binding, KeyModifiers held)
+    {
+        var bindings = player.Session.Bindings;
+        var effective = !binding.IsMouse && held != KeyModifiers.None ? binding.With(held) : binding;
+        if (bindings.WorldOwns(effective) || (held == KeyModifiers.None && bindings.WorldOwns(binding))) return false;
+        return bindings.Matches(action, binding, held);
+    }
 
     /// <summary>
     /// Whether <paramref name="key"/> opens a window: inventory, character, help, map, faction, research or crafting.

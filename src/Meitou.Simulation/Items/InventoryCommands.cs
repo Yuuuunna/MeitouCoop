@@ -36,6 +36,11 @@ public sealed record InventoryItemToken(int Index, string Record, string Section
     }
 
     /// <summary>
+    /// Optional evidence stamp for a read-only reference; unrelated to native inventory command revisions.
+    /// </summary>
+    public ulong ReferenceStamp { get; init; }
+
+    /// <summary>
     /// <see cref="Tags"/> as given, null when the token was made without them (the wire codec writes which).
     /// </summary>
     internal string? TagsOrNull => _tags;
@@ -137,7 +142,7 @@ public static class InventoryCommands
     /// Whether <paramref name="wearer"/> may wear <paramref name="item"/> (null: no check): its race limits, an animal only what lists its race
     /// (<see cref="ItemInstance.WearableBy"/>).
     /// </summary>
-    static bool WearableBy(ItemInstance item, CharacterCold? wearer, string section)
+    internal static bool WearableBy(ItemInstance item, CharacterCold? wearer, string section)
             => item.WearableBy(WearAsks.Of(wearer, item.Record, section));
 
     /// <summary>
@@ -210,6 +215,18 @@ public static class InventoryCommands
     /// </summary>
     public static int LimbSlotOf(string section)
             => section switch { "left_arm_replace" => 0, "right_arm_replace" => 1, "left_leg_replace" => 2, "right_leg_replace" => 3, _ => -1 };
+
+    /// <summary>
+    /// The prosthetic section name for limb slot 0..3; null for any other slot.
+    /// </summary>
+    internal static string? LimbSectionOf(int slot) => slot switch
+    {
+        0 => "left_arm_replace",
+        1 => "right_arm_replace",
+        2 => "left_leg_replace",
+        3 => "right_leg_replace",
+        _ => null,
+    };
 
     /// <summary>
     /// Fits a prosthetic <paramref name="unit"/> onto the stump of its limb slot, worn in that slot's section (a right click on it, a debug give with
@@ -289,7 +306,7 @@ public static class InventoryCommands
     /// The equipment slot and cell <see cref="TryEquip"/> puts one unit of <paramref name="item"/> in, lying upright as
     /// <paramref name="w"/> x <paramref name="h"/> (a dry run, nothing changes); null: none takes it.
     /// </summary>
-    static (string Section, int X, int Y)? EquipCell(Inventory root, ItemInstance item, int w, int h, CharacterCold? wearer)
+    internal static (string Section, int X, int Y)? EquipCell(Inventory root, ItemInstance item, int w, int h, CharacterCold? wearer)
     {
         if (w <= 0 || h <= 0) return null;
 
@@ -297,19 +314,28 @@ public static class InventoryCommands
             : SlotSection(item.AttachSlot) is { } worn && worn != "backpack_attach" ? [worn] : [];
         foreach (string section in sections)
         {
-            if (SectionClosedFor(wearer, section, item) || SectionFull(root, section) || !WearableBy(item, wearer, section)) continue;
-            if (!LiesInCells(section))
-            {
-                if (root.Items.Any(i => i.Section == section)) continue;
-                return (section, 0, 0);
-            }
+            if (FreeEquipCell(root, item, section, w, h, wearer) is { } free) return (section, free.X, free.Y);
+        }
+        return null;
+    }
 
-            var size = SectionSize(section);
-            var cell = Enumerable.Range(0, Math.Max(0, size.Height - h + 1))
-                .SelectMany(cy => Enumerable.Range(0, Math.Max(0, size.Width - w + 1)).Select(cx => (X: cx, Y: cy)))
-                .Cast<(int X, int Y)?>()
-                .FirstOrDefault(c => root.IsFree(section, c!.Value.X, c.Value.Y, w, h));
-            if (cell is { } free) return (section, free.X, free.Y);
+    /// <summary>
+    /// First free cell in a specific equipment section for one upright unit of <paramref name="item"/> (<paramref name="w"/> x <paramref name="h"/>);
+    /// null when the section is closed, full, unwearable or has no free cell.
+    /// </summary>
+    internal static (int X, int Y)? FreeEquipCell(Inventory root, ItemInstance item, string section, int w, int h, CharacterCold? wearer)
+    {
+        if (w <= 0 || h <= 0 || !IsEquipmentSection(section) || SectionSlot(section) != item.AttachSlot) return null;
+        if (SectionClosedFor(wearer, section, item) || SectionFull(root, section) || !WearableBy(item, wearer, section)) return null;
+        if (!LiesInCells(section)) return root.Items.Any(i => i.Section == section) ? null : (0, 0);
+
+        var size = SectionSize(section);
+        for (int cy = 0; cy <= size.Height - h; cy++)
+        {
+            for (int cx = 0; cx <= size.Width - w; cx++)
+            {
+                if (root.IsFree(section, cx, cy, w, h)) return (cx, cy);
+            }
         }
         return null;
     }
@@ -477,7 +503,15 @@ public static class InventoryCommands
     public static bool Rotate(Inventory root, InventoryItemToken token)
     {
         var item = root.All().ElementAtOrDefault(token.Index);
-        if (!HeldItems.Matches(item, token) || !IsGridSection(item!.Section) || item.Width == item.Height) return false;
+        return HeldItems.Matches(item, token) && Rotate(root, item!);
+    }
+
+    /// <summary>
+    /// Rotates a specific grid item <paramref name="item"/> in <paramref name="root"/> a quarter without mutating on failure.
+    /// </summary>
+    internal static bool Rotate(Inventory root, ItemInstance item)
+    {
+        if (!IsGridSection(item.Section) || item.Width == item.Height) return false;
         if (HeldItems.HolderOf(root, item) is not { } grid) return false;
 
         // Out of the grid while its new place is looked for, so its own cells count as free; back at its index, which the windows' tokens name.

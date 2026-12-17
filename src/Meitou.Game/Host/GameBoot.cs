@@ -264,6 +264,7 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
     internal void ConfigureWorldSession()
     {
         WorldSwitch.ApplyAll(host.Config, host.LocalSession.World);
+        host.Modding.PublishServerSettings(host.LocalSession.World);
         host.LocalSession.World.ActionLog = host.ActionLogs.Log;
         FollowTerrainGround();
         host.Session.Simulation.SetFastSpeeds(host.Config.FastSpeed, host.Config.FastestSpeed);
@@ -352,7 +353,7 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
                 Dismemberment = host.Saves.Gameplay.Dismemberment,
                 Decapitation = host.Config.Decapitation,
                 AdvancedRagdolls = host.Config.AdvancedRagdolls,
-            }),
+            }, host.GameOptions),
             ZoneReady = ready => host.NavStreamer.NoteZoneReady(ready.Zone),
         };
 

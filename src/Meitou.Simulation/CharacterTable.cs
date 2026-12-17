@@ -1245,9 +1245,19 @@ public sealed class CharacterCold
     public bool RescueJob => Jobs.Exists(j => j.Type == Data.Gameplay.Ai.TaskType.FindAndRescueIfTheresBeds);
 
     /// <summary>
-    /// The orders panel's toggles (<see cref="Meitou.Simulation.Player.Orders"/>); the player's characters only.
+    /// The orders panel's toggles (<see cref="Meitou.Simulation.Player.Orders"/>).
     /// </summary>
     public CharacterOrders Orders { get; set; } = CharacterOrders.Jobs;
+
+    /// <summary>
+    /// True once an NPC's <see cref="CharacterOrders.Ranged"/> toggle has been explicitly materialized by <see cref="Player.Orders.SetOrder"/>.
+    /// </summary>
+    internal bool NpcRangedOverridden { get; set; }
+
+    /// <summary>
+    /// Authoritative direct motion and upper-body combat stance override controlled by mods (inactive by default).
+    /// </summary>
+    public DirectMotionState DirectMotion;
 
     /// <summary>
     /// The point the Hold order holds (CharStats +0x130): where Hold was turned on, then, while on Hold, the destination of the running ground move
@@ -2031,6 +2041,12 @@ public sealed class CharacterCold
 public sealed class CharacterTable
 {
     /// <summary>
+    /// Whether <paramref name="id"/> currently resolves to a living character slot in the table.
+    /// </summary>
+    public bool Alive(CharacterId id) =>
+        TryResolveNext(id, out int slot) && Next[slot].Alive && Cold(slot) is { DiedTick: < 0 } c && c.Medical?.Dead != true;
+
+    /// <summary>
     /// The last tick's state, by slot (see <see cref="Previous"/>).
     /// </summary>
     CharacterHot[] _previous;
@@ -2626,6 +2642,10 @@ public sealed class CharacterTable
         {
             hasher.Add(0x4F726473);
             hasher.Add((int)k.Orders);
+        }
+        if (k.DirectMotion.Active)
+        {
+            k.DirectMotion.Hash(ref hasher);
         }
 
         if (k.RunSpeed != SpeedMode.Free)

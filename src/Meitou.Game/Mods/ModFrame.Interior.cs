@@ -1,5 +1,4 @@
 using System.Numerics;
-using Meitou.Game.Host.Cameras;
 
 namespace Meitou.Modding;
 
@@ -18,11 +17,7 @@ public sealed partial class ModFrame
     /// <summary>
     /// Releases every view and camera hold owned by <paramref name="mod"/>, and the objects it outlined this frame.
     /// </summary>
-    internal void ReleaseAll(string mod)
-    {
-        _host.Interiors.ReleaseMod(mod);
-        _host.Modding.Mods?.Outlines.Drop(mod);
-    }
+    internal void ReleaseAll(string mod) => _host.ReleaseMod(mod);
 
     /// <summary>
     /// The viewed floor (PageUp / PageDown's; negative for a basement). Setting it is clamped to the floors of the buildings in the view, as the
@@ -30,32 +25,20 @@ public sealed partial class ModFrame
     /// </summary>
     public int ViewedFloor
     {
-        get => _host.Interiors.ViewedFloorValue;
-        set => _host.Interiors.ViewedFloor = value;
+        get => _host.ViewedFloor;
+        set => _host.ViewedFloor = value;
     }
 
     /// <summary>
     /// A read-only view of the buildings in the interior view by placement id, with the floor each shows (<c>int.MaxValue</c>: every floor, one
     /// held open).
     /// </summary>
-    public IReadOnlyDictionary<string, int> ShownFloors => _host.Interiors.ReadOnlyInteriorFloors;
+    public IReadOnlyDictionary<string, int> ShownFloors => _host.ShownFloors;
 
     /// <summary>
     /// The building whose indoor hull holds <paramref name="point"/> and the floor there, or null outdoors.
     /// </summary>
-    public ModInterior? InteriorAt(Vector3 point)
-    {
-        if (_host.Interiors.InteriorAt(point) is not { } room) return null;
-
-        var centre = Vector2.Zero;
-        foreach (var p in room.Footprint) centre += p;
-        centre /= Math.Max(room.Footprint.Length, 1);
-
-        float radius = 0;
-        foreach (var p in room.Footprint) radius = MathF.Max(radius, Vector2.Distance(p, centre));
-
-        return new ModInterior(room.PlacementId, room.FloorAt(point), room.BottomFloor, room.TopFloor, room.Cavernous, centre, radius);
-    }
+    public ModInterior? InteriorVolumeAt(Vector3 point) => _host.InteriorVolumeAt(point);
 
     /// <summary>
     /// This mod's surface-hiding hold (a building's placement id, or null). Each mod holds its own value: reading returns this mod's hold, setting
@@ -66,10 +49,10 @@ public sealed partial class ModFrame
     /// </summary>
     public string? HideSurfaceOutside
     {
-        get => CurrentMod is { } mod ? _host.Interiors.SurfaceHideOf(mod) : null;
+        get => CurrentMod is { } mod ? _host.SurfaceHideOf(mod) : null;
         set
         {
-            if (CurrentMod is { } mod) _host.Interiors.SetSurfaceHide(mod, value);
+            if (CurrentMod is { } mod) _host.SetSurfaceHide(mod, value);
         }
     }
 
@@ -81,13 +64,10 @@ public sealed partial class ModFrame
     /// </summary>
     public ModCameraBounds? CameraBounds
     {
-        get => CurrentMod is { } mod && _host.Interiors.CameraBoundsOf(mod) is { } b
-            ? new ModCameraBounds(b.Centre, b.Radius, b.MinPitch * 180 / MathF.PI, b.MaxDistance) : null;
+        get => CurrentMod is { } mod ? _host.CameraBoundsOf(mod) : null;
         set
         {
-            if (CurrentMod is not { } mod) return;
-            _host.Interiors.SetCameraBounds(mod, value is { } b
-                ? new CameraBounds(b.Centre, b.Radius, b.MinPitchDegrees * MathF.PI / 180, b.MaxDistance) : null);
+            if (CurrentMod is { } mod) _host.SetCameraBounds(mod, value);
         }
     }
 
@@ -100,16 +80,16 @@ public sealed partial class ModFrame
     /// </summary>
     public IReadOnlyCollection<Meitou.Simulation.Carriers.CarrierId> HiddenCarriers
     {
-        get => CurrentMod is { } mod ? _host.Interiors.HiddenCarriersOf(mod) : Array.Empty<Meitou.Simulation.Carriers.CarrierId>();
+        get => CurrentMod is { } mod ? _host.HiddenCarriersOf(mod) : Array.Empty<Meitou.Simulation.Carriers.CarrierId>();
         set
         {
-            if (CurrentMod is { } mod) _host.Interiors.SetHiddenCarriers(mod, value);
+            if (CurrentMod is { } mod) _host.SetHiddenCarriers(mod, value);
         }
     }
 }
 
 /// <summary>
-/// A building's indoor place (<see cref="ModFrame.InteriorAt"/>): its placement id, the floor at the point, its lowest and highest floors, its
+/// A building's indoor place (<see cref="ModFrame.InteriorVolumeAt"/>): its placement id, the floor at the point, its lowest and highest floors, its
 /// <c>cavernous</c> flag, and its footprint's centre (X, Z) and radius.
 /// </summary>
 public sealed record ModInterior(string Building, int Floor, int BottomFloor, int TopFloor, bool Cavernous, Vector2 Centre, float Radius);

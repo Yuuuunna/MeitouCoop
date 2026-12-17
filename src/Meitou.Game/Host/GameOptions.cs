@@ -163,6 +163,36 @@ sealed class GameOptions
     public string? Motd { get; set; }
 
     /// <summary>
+    /// Per-run player squad XP multiplier override (<c>--squad-xp &lt;0-1000&gt;</c>, <c>squadXp</c> in <c>meitou.server.json</c>); null keeps the
+    /// saved config's value.
+    /// </summary>
+    public float? SquadXp { get; set; }
+
+    /// <summary>
+    /// Per-run non-player character XP multiplier override (<c>--others-xp &lt;0-1000&gt;</c>, <c>othersXp</c> in <c>meitou.server.json</c>); null
+    /// keeps the saved config's value.
+    /// </summary>
+    public float? OthersXp { get; set; }
+
+    /// <summary>
+    /// Per-run per-skill player squad XP multiplier overrides (<c>--squad-skill-xp &lt;csv&gt;</c>, <c>squadSkillXp</c> in <c>meitou.server.json</c>);
+    /// null keeps the saved config's map.
+    /// </summary>
+    public Dictionary<string, float>? SquadSkillXp { get; set; }
+
+    /// <summary>
+    /// Whether a listening server packages and serves enabled non-server-only mod folders directly to joining clients and launchers
+    /// (<c>--share-mods</c> / <c>--no-share-mods</c>, <c>shareMods</c> in <c>meitou.server.json</c>; on by default).
+    /// </summary>
+    public bool ShareMods { get; set; } = true;
+
+    /// <summary>
+    /// Enabled code mods (by mod name or manifest id) treated as server-only in addition to those declaring <c>"serverOnly": true</c> in
+    /// <c>meitou.json</c> (<c>--server-only-mods &lt;csv&gt;</c>, <c>serverOnlyMods</c> in <c>meitou.server.json</c>).
+    /// </summary>
+    public HashSet<string> ServerOnlyMods { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// <c>--title-preview</c>: with <c>--screenshot</c>, a picture of the staged Meitou title scene.
     /// </summary>
     public bool TitlePreview;
@@ -322,6 +352,15 @@ sealed class GameOptions
     /// <c>--player-id</c>: with <c>--connect</c>, the id the server knows the player by (the same id gets the same seat again); null: the user's name.
     /// </summary>
     public string? PlayerId;
+    /// <summary>
+    /// <c>--player-key</c>: the ECDSA P-256 private key file used to prove player identity on multiplayer servers (also <c>MEITOU_PLAYER_KEY</c>); null:
+    /// <c>multiplayer/player.key</c> in the data folder.
+    /// </summary>
+    public string? PlayerKey;
+    /// <summary>
+    /// <c>--sync-mods</c>: with <c>--connect</c>, automatically synchronize data mods and load order and relaunch before opening the title screen.
+    /// </summary>
+    public bool SyncMods;
     /// <summary>
     /// <c>--net-delay</c>, <c>--net-jitter</c>, <c>--net-loss</c>: with <c>--connect</c>, the latency, jitter and loss the replica's link is made to have
     /// (a test aid, <see cref="Simulation.Replication.Transport.DelayedConnection"/>); null: the link as it is.
@@ -573,6 +612,11 @@ sealed class GameOptions
           --pvp-zone <names>         with --listen: biome groups (comma-separated names or ids) where factions fight without a war (default Bast; off: none)
           --interaction-time <x>     with --server: picking a lock and cutting one or shackles with a tool take x times as long (default 1; 0.5: half)
           --motd <text>              The greeting each joining player gets in a message box.
+          --squad-xp <0-1000>        multiply player faction/squad XP gains for this run (1 = base game, 0 = none, up to 1000)
+          --others-xp <0-1000>       multiply non-player character XP gains for this run (1 = base game, 0 = none, up to 1000)
+          --squad-skill-xp <csv>     per-skill squad XP multipliers, e.g. strength=2,attack=3,martialarts=2.5
+          --share-mods / --no-share-mods with --listen: serve enabled non-server-only mods directly to joining clients (default: on)
+          --server-only-mods <csv>   with --server: comma-separated code mod names or ids omitted from client mod parity and mod sharing
           --player-mode <coop|clans> with --listen: the seats' mode before the first client joins (default: as the world is)
           --stop-with-host           with --listen: end the server when its host (MEITOU_HOST_TOKEN) has gone (the Host game dialog starts servers so)
           --max-players <n>          with --listen: the most players at once, the host among them (default 0: no limit)
@@ -584,6 +628,8 @@ sealed class GameOptions
           --no-steam-online          do not connect to the Steam client for multiplayer (lobbies, Rich Presence, Join Game, --transport steam)
           +connect <target>          join a game: lobby:<id> (a Steam lobby) or ip:<host:port>; also +connect_lobby <id> and a meitou://join/... link
           --player-id <id>           with --connect: the id the server knows you by (the same id gets the same seat again; default: your user name)
+          --player-key <file>        path to the ECDSA P-256 player.key identity file used when joining multiplayer servers (also MEITOU_PLAYER_KEY)
+          --sync-mods                with --connect: automatically switch/fetch data mods to match the server and relaunch before opening the title
           --net-delay <ms>           with --connect: test aid, adds ms to the link's round trip (half each way)
           --net-jitter <ms>          with --connect: test aid, moves each message's delay by up to ms either way
           --net-loss <percent>       with --connect: test aid, holds that share of the messages back by a retransmission timeout
@@ -750,6 +796,8 @@ sealed class GameOptions
         CheckListeners(g);
         if (g.Bots > 0 && g.Connect is null) throw new ArgumentException("--bots needs --connect <host:port>");
         if (g.PlayerId is not null && g.Connect is null) throw new ArgumentException("--player-id needs --connect <host:port>");
+        if (g.PlayerKey is not null && string.IsNullOrWhiteSpace(g.PlayerKey)) throw new ArgumentException("--player-key needs a file path");
+        if (g.SyncMods && g.Connect is null) throw new ArgumentException("--sync-mods needs --connect <host:port>");
         CheckTransport(g);
         if (g.NetImpairment is not null && (g.Connect is null || g.Bots > 0))
             throw new ArgumentException("--net-delay, --net-jitter and --net-loss need --connect <host:port> without --bots");
@@ -912,6 +960,24 @@ sealed class GameOptions
             case "--motd":
                 g.Motd = Next();
                 break;
+            case "--squad-xp":
+                g.SquadXp = ParseXpRate(Next(), a);
+                break;
+            case "--others-xp":
+                g.OthersXp = ParseXpRate(Next(), a);
+                break;
+            case "--squad-skill-xp":
+                g.SquadSkillXp = Settings.SkillXp.ParseCsv(Next());
+                break;
+            case "--share-mods":
+                g.ShareMods = true;
+                break;
+            case "--no-share-mods":
+                g.ShareMods = false;
+                break;
+            case "--server-only-mods":
+                ParseServerOnlyMods(g.ServerOnlyMods, Next());
+                break;
             case "--listen":
                 g.Listen = int.Parse(Next(), CultureInfo.InvariantCulture);
                 break;
@@ -961,6 +1027,12 @@ sealed class GameOptions
             case "--player-id":
                 g.PlayerId = Next();
                 break;
+            case "--player-key":
+                g.PlayerKey = Next();
+                break;
+            case "--sync-mods":
+                g.SyncMods = true;
+                break;
             case "--net-delay":
                 g.NetImpairment = (g.NetImpairment ?? new(0)) with { RoundTripMs = Math.Max(0, double.Parse(Next(), CultureInfo.InvariantCulture)) };
                 break;
@@ -996,6 +1068,26 @@ sealed class GameOptions
     /// The multiple of <c>--interaction-time</c> <paramref name="value"/>, within <see cref="Simulation.ServerScaling.MinInteractionTime"/> to
     /// <see cref="Simulation.ServerScaling.MaxInteractionTime"/>.
     /// </summary>
+    /// <summary>
+    /// Parses an XP multiplier in [<see cref="UserConfig.MinXpRate"/>, <see cref="UserConfig.MaxXpRate"/>].
+    /// </summary>
+    static float ParseXpRate(string value, string option)
+    {
+        float rate = float.Parse(value, CultureInfo.InvariantCulture);
+        if (float.IsFinite(rate) && rate >= UserConfig.MinXpRate && rate <= UserConfig.MaxXpRate) return rate == 0 ? 0 : rate;
+
+        throw new ArgumentException($"{option} must be from 0 to 1000");
+    }
+
+    /// <summary>
+    /// Appends comma-separated mod names or manifest ids into <paramref name="into"/>.
+    /// </summary>
+    static void ParseServerOnlyMods(HashSet<string> into, string csv)
+    {
+        foreach (string item in csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            into.Add(item);
+    }
+
     static float ParseInteractionTime(string value)
     {
         float time = float.Parse(value, CultureInfo.InvariantCulture);

@@ -87,6 +87,7 @@ public static class SaveLoader
         if (world.Tick != 0 || world.Characters.Count != 0)
             throw new InvalidOperationException("A save is loaded into a world that has not started and has no characters.");
 
+        FactionCatalogueSave.PrepareCamera(data, save.Camera.Record);
         RestoreSeed(world, save);
         AddLackingTowns(save, data, options);
         var camera = save.Camera;

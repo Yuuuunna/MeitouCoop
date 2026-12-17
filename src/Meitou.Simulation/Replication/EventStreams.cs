@@ -133,6 +133,11 @@ public enum WorldEventKind : byte
     /// A notice about a mod system that stopped after a fault (<see cref="FaultWorldEvent"/>).
     /// </summary>
     ModFault = 10,
+
+    /// <summary>
+    /// A one-shot server-side mod particle burst (<see cref="ModVisualWorldEvent"/>).
+    /// </summary>
+    ModVisual = 11,
 }
 
 /// <summary>

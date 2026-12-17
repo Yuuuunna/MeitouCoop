@@ -13,6 +13,64 @@ namespace Meitou.Simulation;
 public sealed partial class World
 {
     /// <summary>
+    /// Posts an authoritative speech bubble above <paramref name="speaker"/> using <paramref name="style"/>.
+    /// </summary>
+    public bool PostSpeechBubble(CharacterId speaker, string text, SpeechStyle style = SpeechStyle.Normal)
+    {
+        if (!Characters.Alive(speaker) || string.IsNullOrWhiteSpace(text)) return false;
+        ClearSpeechPreview(speaker);
+        string trimmed = text.Trim();
+        Bark(speaker, trimmed);
+        if (Characters.TryResolveNext(speaker, out int sSlot) && Characters.Cold(sSlot) is { } sCold)
+            Said(ShownName(sCold, ShownPlace.Window), trimmed, sCold.IsPlayer, speaker, CharacterId.None);
+        _lastSpeechStyles[speaker] = (style, Tick);
+        return true;
+    }
+
+    readonly Dictionary<CharacterId, (SpeechStyle Style, long Tick)> _lastSpeechStyles = [];
+
+    /// <summary>
+    /// Returns the <see cref="SpeechStyle"/> of <paramref name="speaker"/>'s latest speech bubble, or <see cref="SpeechStyle.Normal"/>.
+    /// </summary>
+    public SpeechStyle LastSpeechStyleOf(CharacterId speaker) =>
+        _lastSpeechStyles.TryGetValue(speaker, out var entry) ? entry.Style : SpeechStyle.Normal;
+
+    readonly Dictionary<CharacterId, SpeechStyle> _previewStyles = [];
+
+    /// <summary>
+    /// Sets or updates a transient typing/drafting speech preview above <paramref name="speaker"/> without committing a dialogue line.
+    /// </summary>
+    public bool SetSpeechPreview(CharacterId speaker, string text, SpeechStyle style = SpeechStyle.Normal)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            ClearSpeechPreview(speaker);
+            return false;
+        }
+
+        if (!SetSpeechPreview(speaker, CharacterId.None, text.Trim())) return false;
+        _previewStyles[speaker] = style;
+        return true;
+    }
+
+    /// <summary>
+    /// Reads any active transient speech preview on <paramref name="speaker"/>.
+    /// </summary>
+    public bool TryGetSpeechPreview(CharacterId speaker, out string text, out SpeechStyle style)
+    {
+        if (PublicSpeechPreviewOf(speaker) is { } p)
+        {
+            text = p.Text;
+            style = _previewStyles.GetValueOrDefault(speaker, SpeechStyle.Normal);
+            return true;
+        }
+
+        text = "";
+        style = SpeechStyle.Normal;
+        return false;
+    }
+
+    /// <summary>
     /// The game data the population system was made from (null in a world without one, such as a bare test world).
     /// </summary>
     GameDatabase? ShownData => SystemOf<Population.PopulationSystem>()?.Data.Db;
@@ -86,3 +144,4 @@ public sealed partial class World
         return Players.Of(faction) is { } played && name == played.FactionName ? ShownText.Name("faction", f.Id, f.Name, name) : name;
     }
 }
+

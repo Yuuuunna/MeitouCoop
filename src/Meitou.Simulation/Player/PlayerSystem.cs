@@ -68,6 +68,11 @@ public sealed class PlayerSystem(PopulationData? data = null) : ITickSystem, ITa
     internal PickUps PickUps => _pickUps;
 
     /// <summary>
+    /// The mod item-use dispatcher (<see cref="ItemUses"/>).
+    /// </summary>
+    internal ItemUses ItemUses => _itemUses;
+
+    /// <summary>
     /// The multiplayer character unstuck handler.
     /// </summary>
     public CharacterUnstuck Unstuck => _unstuck;
@@ -230,6 +235,7 @@ public sealed class PlayerSystem(PopulationData? data = null) : ITickSystem, ITa
                 if (command is not FollowOrder { Guard: true }) OrderGiver.AssignSpeedGroup(world, command, ordered);
             }
             if (!ApplyViewCommand(world, seat, command)) ApplyActionCommand(world, seat, command);
+            if (command.ManualInput) world.ObservePlayerOrder(command);
         }
     }
 

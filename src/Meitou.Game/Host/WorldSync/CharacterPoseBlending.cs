@@ -78,7 +78,10 @@ static class CharacterPoseBlending
             if (current[i] >= 0)
             {
                 var old = before.Animations[current[i]];
-                float time = LayerTime(old, layer, alpha, elapsed);
+                bool windupActive = c.StretchedWindupTicks != 0 || MathF.Abs(c.SwingWindupFactor - 1f) > 1e-4f;
+                float time = !layer.Loops && c.SwingWindupFactor <= 0f && MathF.Abs(layer.Time - old.Time) < 1e-4f
+                    ? layer.Time
+                    : LayerTime(old, layer, alpha, !layer.Loops && windupActive ? elapsed * c.SwingWindupFactor : elapsed);
                 into[put++] = new CharacterPose(layer.Name, time, old.Weight + (layer.Weight - old.Weight) * alpha);
             }
             else
@@ -178,7 +181,7 @@ static class CharacterPoseBlending
         {
             if ((used >> index & 1) != 0) continue;
             var old = before.Animations[index];
-            if (old.Name != layer.Name) continue;
+            if (old.Name != layer.Name || old.SwingSequence != layer.SwingSequence) continue;
             if (!layer.Loops && layer.Time < old.Time && layer.Weight >= old.Weight) continue;
 
             return true;

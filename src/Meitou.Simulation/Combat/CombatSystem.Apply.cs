@@ -1,5 +1,6 @@
 using System.Numerics;
 using Meitou.Data.Gameplay;
+using Meitou.Data.Gameplay.Ai;
 using Meitou.Data.Gameplay.Bodies;
 using Meitou.Data.Gameplay.Combat;
 using Meitou.Simulation.Aggro;
@@ -96,9 +97,8 @@ public sealed partial class CombatSystem
         // A blow thrown in Act lands even when Act then ended or restarted the swing on the same tick (the original resolves it inside the swing
         // update); only a hit, knock-out or kill applied earlier this tick takes the swing away from its attacker. It carries its technique, and
         // touches the attacker's swing only while that is still the one.
-        if (aSlot.CancelTick == now) return;
+        if (aSlot.CancelTick == now && (aSlot.ManualCancelledSequence == 0 || aSlot.ManualCancelledSequence == seq)) return;
 
-        bool live = aSlot.AttackSeq == seq && aSlot.AttackTech >= 0;
         var ac = table.Cold(a);
         var dc = table.Cold(d);
         if (ac is null || dc is null || ac.Fighter is null || dc.Fighter is null || ac.Stats is null || dc.Stats is null || ac.Medical is null
@@ -106,21 +106,26 @@ public sealed partial class CombatSystem
             return;
 
         var tech = _techniques[(int)e.Position.X];
+        bool scoped = e.Position.Y != 0;
         var prev = table.Previous;
-        int direction = HitOutcomes.Facing(tech.DirectionOf(blow),
-            HitOutcomes.Behind(table.Previous[a].Position, table.Previous[d].Position, table.Previous[d].Yaw));
+        float facing = dc.DirectMotion is { Active: true, LockFacing: true } direct ? direct.FacingYaw : prev[d].Yaw;
+        bool behind = HitOutcomes.Behind(prev[a].Position, prev[d].Position, facing);
+        int direction = HitOutcomes.Facing(tech.DirectionOf(blow), behind);
 
         // The defender was in the attack zone when the blow arrived (Strike); its own block or dodge decides the outcome.
         CombatTechnique? reaction = dSlot.ReactTech >= 0 && !dSlot.Down && now >= dSlot.StunUntil ? _techniques[dSlot.ReactTech] : null;
         float progress = reaction is not null ? Math.Clamp((now - dSlot.ReactStart) / (float)dSlot.ReactTicks, 0, 1) : 0;
         var outcome = HitOutcomes.Decide(reaction, progress, direction);
+        if (world.CombatOutcomeFilters.Active)
+            outcome = world.CombatOutcomeFilters.Pass(world, new BlowOutcomeAsk(world.Tick, table.IdOf(a), table.IdOf(d), tech,
+                seq, blow, direction, behind, reaction, progress, outcome));
 
         // A hit's packet, which a code mod's filter may change, or cancel the hit, which makes it a miss (CombatHitFilters).
         var packet = outcome == BlowOutcome.Hit ? BlowPacket(world, a, ac, dc, ac.Fighter, dc.Fighter, tech, blow) : default;
-        if (outcome == BlowOutcome.Hit && !FiltersPass(world, a, d, seq, blow, aSlot, ref packet)) outcome = BlowOutcome.Missed;
+        if (outcome == BlowOutcome.Hit && !FiltersPass(world, a, d, seq, blow, aSlot, scoped, ref packet)) outcome = BlowOutcome.Missed;
 
-        if (live) aSlot.LastOutcome = outcome;
-        else if (aSlot.AttackSeq == seq) Pause(world, ref aSlot, outcome, now);
+        bool live = aSlot.AttackSeq == seq && aSlot.AttackTech >= 0;
+        if (aSlot.AttackSeq == seq) UpdateSwingOutcome(world, ref aSlot, outcome, live, now);
 
         // A blow that lands or is blocked takes the defender off the attacker's list of fighters it lets close in (attackImpactCheck →
         // CombatClass::removeAttackerH on the attacker's own list, docs/game/combat.md "Attack slots and circling"): a defender fighting the attacker
@@ -135,8 +140,8 @@ public sealed partial class CombatSystem
                 Record(now, a, d, blow, outcome, -1, default, false, false);
                 return;
             case BlowOutcome.Blocked:
-                ApplyBlocked(world, a, d, blow, ac, dc, tech, now);
-                ReportDefence(world, a, d, seq, blow, CombatDefenceKind.Blocked, ac, dc, tech);
+                bool parry = ApplyBlocked(world, a, d, blow, ac, dc, tech, live, now);
+                ReportDefence(world, a, d, seq, blow, CombatDefenceKind.Blocked, parry, scoped);
                 return;
             case BlowOutcome.Dodged:
                 aSlot.Evaded++;
@@ -144,7 +149,7 @@ public sealed partial class CombatSystem
                 GainCombatXp(world, a, d, ac, dc, XpEvent.GlancingHit, null);
                 Punch(world, a, ac, dc, tech, blow, 0);
                 Record(now, a, d, blow, outcome, -1, default, false, false);
-                ReportDefence(world, a, d, seq, blow, CombatDefenceKind.Dodged, ac, dc, tech);
+                ReportDefence(world, a, d, seq, blow, CombatDefenceKind.Dodged, parry: false, scoped);
                 return;
         }
 
@@ -154,12 +159,12 @@ public sealed partial class CombatSystem
     /// <summary>
     /// Asks the code mods' hit filters about a melee blow about to land (<see cref="ICombatHitFilter"/>); false when one cancels it.
     /// </summary>
-    static bool FiltersPass(World world, int a, int d, int seq, int blow, in CombatSlot aSlot, ref DamagePacket packet)
+    static bool FiltersPass(World world, int a, int d, int seq, int blow, in CombatSlot aSlot, bool scoped, ref DamagePacket packet)
     {
         if (!world.CombatHitFilters.Active) return true;
 
         var table = world.Characters;
-        bool intended = d == aSlot.TargetSlot && table.Previous[d].Generation == aSlot.TargetGeneration;
+        bool intended = scoped || (d == aSlot.TargetSlot && table.Previous[d].Generation == aSlot.TargetGeneration);
         return world.CombatHitFilters.Pass(world, CombatHitSource.Melee, table.IdOf(a), table.IdOf(d), seq, blow, intended, ref packet);
     }
 
@@ -167,30 +172,21 @@ public sealed partial class CombatSystem
     /// Tells the code mods' defence observers of a blocked or dodged blow (<see cref="ICombatDefenceObserver"/>); nothing without one. Serial
     /// (Commit), after the block's or dodge's own consequences.
     /// </summary>
-    void ReportDefence(World world, int a, int d, int seq, int blow, CombatDefenceKind kind, CharacterCold ac, CharacterCold dc, CombatTechnique tech)
+    void ReportDefence(World world, int a, int d, int seq, int blow, CombatDefenceKind kind, bool parry, bool scoped)
     {
         if (!world.CombatDefenceObservers.Active) return;
 
-        bool parry = kind == CombatDefenceKind.Blocked && Parried(ac, dc, tech, blow, d);
         var table = world.Characters;
         ref readonly var aSlot = ref _write[a];
-        bool intended = d == aSlot.TargetSlot && table.Previous[d].Generation == aSlot.TargetGeneration;
+        bool intended = scoped || (d == aSlot.TargetSlot && table.Previous[d].Generation == aSlot.TargetGeneration);
         var defence = new CombatDefence(world.Tick, table.IdOf(a), table.IdOf(d), seq, blow, kind, parry, intended);
         world.CombatDefenceObservers.Observe(world, defence);
     }
 
     /// <summary>
-    /// Whether a block was a weapon's parry (<see cref="IsParry"/>) and not a dodge technique counted as a block.
+    /// Applies block counts, experience, sound, spark, swing stop and punch wear. Returns whether it was a weapon parry.
     /// </summary>
-    bool Parried(CharacterCold ac, CharacterCold dc, CombatTechnique tech, int blow, int d) =>
-        !_techniques[_write[d].ReactTech].IsDodge && IsParry(ac, dc, tech, blow);
-
-    /// <summary>
-    /// A blocked blow (<c>FUN_1404394f0</c> / <c>FUN_140665540</c>, <b>Verified</b>): the parry and block counts and XP, the block's sound and sparks
-    /// (a dodge that counts as a block is silent), the defender's 0.01 s side-recheck timer (+0x274), and the puncher's own limb. A blocked blow does
-    /// not cut the attacker's swing or multi-hit combo.
-    /// </summary>
-    void ApplyBlocked(World world, int a, int d, int blow, CharacterCold ac, CharacterCold dc, CombatTechnique tech, int now)
+    bool ApplyBlocked(World world, int a, int d, int blow, CharacterCold ac, CharacterCold dc, CombatTechnique tech, bool live, int now)
     {
         var prev = world.Characters.Previous;
         ref var aSlot = ref _write[a];
@@ -200,16 +196,15 @@ public sealed partial class CombatSystem
         dSlot.ReactCheckTick = now + 1;
         GainCombatXp(world, a, d, ac, dc, XpEvent.GlancingHit, XpEvent.Defended);
 
-        // A dodge technique that counts as a block (the base game's "Dodge back" rows are flagged both) is silent: it looks like a dodge, and
-        // the block impact sounds like a hit.
-        bool parry = IsParry(ac, dc, tech, blow);
-        if (!_techniques[dSlot.ReactTech].IsDodge) Sound(world, SoundKind.Blocked, d, a, prev[d].Position, unarmed: !parry, robot: false);
-
-        // A parry throws sparks at the parrying weapon (FUN_1404394f0, IsParry); a fist blow of a plain hand-to-hand impact does not.
-        if (!_techniques[dSlot.ReactTech].IsDodge && parry) world.BlockSparks?.Enqueue(Id(world, d));
+        bool dodgeBlock = dSlot.ReactTech >= 0 && _techniques[dSlot.ReactTech].IsDodge;
+        bool parry = !dodgeBlock && IsParry(ac, dc, tech, blow);
+        if (!dodgeBlock) Sound(world, SoundKind.Blocked, d, a, prev[d].Position, unarmed: !parry, robot: false);
+        if (parry) world.BlockSparks?.Enqueue(Id(world, d));
+        if (live && aSlot.ManualSwing) Stop(ref aSlot, tech, blow);
 
         Punch(world, a, ac, dc, tech, blow, 5);
         Record(now, a, d, blow, BlowOutcome.Blocked, -1, default, false, false);
+        return parry;
     }
 
     /// <summary>
@@ -234,7 +229,10 @@ public sealed partial class CombatSystem
         bool defenderWasDown = Bodies.CharacterFacts.Down(dc);
         bool observe = world.WantsCombatHits;
         bool wasAlive = observe && !medical.Dead, wasIncapacitated = observe && medical.Incapacitated;
-        bool intended = observe && d == aSlot.TargetSlot && prev[d].Generation == aSlot.TargetGeneration;
+        bool scoped = e.Position.Y != 0;
+        bool intended = scoped || (d == aSlot.TargetSlot && prev[d].Generation == aSlot.TargetGeneration);
+        bool canAssault = scoped && !medical.Dead;
+        bool victimFighting = canAssault && VictimFighting(table, table.IdOf(d));
         Bodies.HealthObservers.Before(world, d);
         var (part, damage, absorbed, struck) = ac.IsPlayer && world.Players.OfCharacter(ac) is { OnePunch: true }
             ? HitResolver.LandLethal(medical, ctx, DebugCheats.OnePunchDamage, tech.LowStrike, direction == 6, events)
@@ -269,7 +267,8 @@ public sealed partial class CombatSystem
         if (death && world.Luckyren) dc.Burst = -new Vector2(toAttacker.X, toAttacker.Y);
         if (medical.Incapacitated) Sound(world, SoundKind.Down, d, a, prev[d].Position, fatal: death);
 
-        BlowConsequences(world, a, d, ac, dc, medical, death, defenderWasDown);
+        bool? assaultVictimFighting = canAssault && Damaging(damage) ? victimFighting : null;
+        BlowConsequences(world, a, d, ac, dc, medical, death, defenderWasDown, assaultVictimFighting);
         Record(now, a, d, blow, BlowOutcome.Hit, part, damage, knockout, death);
         if (observe && part >= 0)
         {
@@ -345,6 +344,38 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
+    /// A serially requested limb wound uses the same hit context, severance events and character appearance updates as a combat blow.
+    /// </summary>
+    internal bool DamageLimb(World world, int slot, CharacterCold cold, int limb, float damage)
+    {
+        if (cold.Medical is not { } medical) return false;
+        for (int part = 0; part < medical.Parts.Count; part++)
+        {
+            var target = medical.Parts[part];
+            if (target.Template.LimbSlot != limb || target.Limb == LimbState.Stump) continue;
+            return DamageBodyPart(world, slot, cold, part, damage);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Applies a serial hit to an actual anatomical part, including vital parts of non-humanoid races.
+    /// </summary>
+    internal bool DamageBodyPart(World world, int slot, CharacterCold cold, int part, float damage)
+    {
+        if (cold is not { Race: { } race, Stats: not null, Medical: { Dead: false } medical }
+            || (uint)part >= (uint)medical.Parts.Count || medical.Parts[part].Limb == LimbState.Stump) return false;
+
+        var events = new List<MedicalEvent>();
+        HealthObservers.Before(world, slot);
+        medical.ApplyHit(part, new(damage, 0, 0), MakeContext(world, slot, cold), events);
+        HealthObservers.After(world, slot, HealthChangeKind.Hit);
+        HitEvents(world, slot, cold, medical, race, events, CharacterId.None);
+        return true;
+    }
+
+    /// <summary>
     /// A shackled defender is knocked out instead of staggered a quarter of the time (<c>Character::_startStumble</c>: <c>MedicalSystem::knockout</c>
     /// with factor 0.002, the floor of 3 s). True when it was.
     /// </summary>
@@ -372,6 +403,7 @@ public sealed partial class CombatSystem
             dSlot.Down = true;
             dSlot.AttackTech = -1;
             dSlot.CancelTick = now;
+            dSlot.ManualCancelledSequence = 0;
             dSlot.NextBlow = 0;
             dSlot.ReactTech = -1;
             return;
@@ -398,11 +430,14 @@ public sealed partial class CombatSystem
     /// replan and broken-off conversation and its faction's relation events (docs/game/factions-squads-towns.md 3.5), and a unique's death.
     /// <paramref name="defenderWasDown"/>: the defender was down before the blow landed.
     /// </summary>
-    void BlowConsequences(World world, int a, int d, CharacterCold ac, CharacterCold dc, MedicalState medical, bool death, bool defenderWasDown)
+    void BlowConsequences(World world, int a, int d, CharacterCold ac, CharacterCold dc, MedicalState medical, bool death, bool defenderWasDown,
+        bool? assaultVictimFighting = null)
     {
         var table = world.Characters;
-        Crimes?.Hit(world, a, d, defenderWasDown);
-        if (!medical.Incapacitated)
+        Crimes?.Hit(world, a, d, defenderWasDown, assaultVictimFighting);
+        if (assaultVictimFighting.HasValue && world.SystemOf<RetaliationSystem>() is { } retaliation)
+            retaliation.ManualHit(world, a, d, melee: true);
+        else if (!medical.Incapacitated)
         {
             // the victim senses its attacker, with the alarm flag (FUN_140999f00)
             var victimId = table.IdOf(d);
@@ -419,7 +454,8 @@ public sealed partial class CombatSystem
             }
         }
 
-        Deeds?.Blow(world, a, d, medical.Incapacitated, death);
+        Deeds?.Blow(world, a, d, medical.Incapacitated, death, bolt: false, aimed: true,
+            orderedAs: assaultVictimFighting.HasValue ? TaskType.UnprovokedFocusedMeleeAttack : null);
         if (medical.Incapacitated) SquadDefeat.After(world, Memory, a, d);
 
         // A blow that leaves the victim out cold or dead names the striker its defeater (FUN_1404394f0, Character +0x2c0)
@@ -428,6 +464,11 @@ public sealed partial class CombatSystem
         // A unique killed: dead in the registry, with the player flag when the killer is the player's (the body pass would mark it dead without).
         if (death && world.Uniques.RecordOf(world.Characters.IdOf(d)) is { } unique) world.Uniques.Died(unique, ac.IsPlayer, dc.Faction);
     }
+
+    /// <summary>
+    /// Whether a resolved hit did damage after armour and damage modifiers, including stun damage.
+    /// </summary>
+    static bool Damaging(in HitDamage damage) => damage.Cut + damage.Blunt + damage.Pierce + damage.ExtraStun > 0;
 
     /// <summary>
     /// Meitou (docs/modding.md "Carriers"): a blow a mod dealt in <paramref name="attacker"/>'s name landed on <paramref name="victim"/> (it was
@@ -603,7 +644,8 @@ public sealed partial class CombatSystem
         }
         else
         {
-            dSlot.ReadyTick = Math.Max(dSlot.ReadyTick, now + (int)MathF.Ceiling(CombatTuning.InterruptPause / world.TickSeconds));
+            float pause = dSlot.ManualRecovery?.Interrupted ?? CombatTuning.InterruptPause;
+            dSlot.ReadyTick = Math.Max(dSlot.ReadyTick, now + (int)MathF.Ceiling(pause / world.TickSeconds));
         }
     }
 
@@ -625,19 +667,33 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// The pause after a swing whose last blow was resolved after Act ended the swing (on the same tick): Act chose it from the blow before, so it is
-    /// chosen again from this outcome.
+    /// Records a live swing's outcome, or corrects its recovery when the blow resolves on the tick the swing ends in Act.
     /// </summary>
-    void Pause(World world, ref CombatSlot attacker, BlowOutcome outcome, int now)
+    static void UpdateSwingOutcome(World world, ref CombatSlot attacker, BlowOutcome outcome, bool live, int now)
     {
-        // the swing ended with no pause of its own
-        if (attacker.ReadyTick <= now) return;
+        bool manualRecovery = attacker.ManualSwing && attacker.ManualRecovery is not null;
+        if (manualRecovery && attacker.LastOutcome == BlowOutcome.Blocked) outcome = BlowOutcome.Blocked;
+        if (!live)
+        {
+            if (manualRecovery ? attacker.CancelTick == now || attacker.AttackEnd > now : attacker.ReadyTick <= now) return;
 
-        bool held = attacker.PauseUntil == attacker.ReadyTick;
-        attacker.ReadyTick = now + PauseTicks(OutcomePause(outcome), world.TickSeconds);
-        if (held) attacker.PauseUntil = attacker.ReadyTick;
+            bool held = attacker.PauseUntil == attacker.ReadyTick;
+            attacker.ReadyTick = now + SwingRecoveryTicks(attacker, outcome, world.TickSeconds);
+            if (held) attacker.PauseUntil = attacker.ReadyTick;
+        }
 
         attacker.LastOutcome = outcome;
+    }
+
+    /// <summary>
+    /// Stops a manual swing at the blow's stop frame when blocked.
+    /// </summary>
+    static void Stop(ref CombatSlot attacker, CombatTechnique tech, int blow)
+    {
+        float stop = tech.StopProgress(blow);
+        if (stop < 1) attacker.AttackEnd = Math.Min(attacker.AttackEnd, attacker.AttackMarkerTick(stop));
+
+        attacker.NextBlow = 0;
     }
 
     #endregion

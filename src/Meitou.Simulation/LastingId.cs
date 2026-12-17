@@ -9,7 +9,7 @@ namespace Meitou.Simulation;
 public readonly record struct LastingId(ulong Value)
 {
     /// <summary>
-    /// No id (a character no mod asked about).
+    /// No lasting identity has been assigned.
     /// </summary>
     public static readonly LastingId None = default;
     /// <summary>

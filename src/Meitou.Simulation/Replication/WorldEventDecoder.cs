@@ -68,6 +68,7 @@ public sealed class WorldEventDecoder(IModSoundAssets? assets = null)
             WorldEventKind.Said => ReadSaid(tick, at),
             WorldEventKind.Knockout => new KnockoutWorldEvent(tick, audience, ReadKnockout()),
             WorldEventKind.ModFault => new FaultWorldEvent(tick, r.ReadString() ?? ""),
+            WorldEventKind.ModVisual => ReadModVisual(tick, at),
             _ => throw new WireException($"Unknown world event kind {(byte)kind}."),
         };
     }
@@ -112,12 +113,22 @@ public sealed class WorldEventDecoder(IModSoundAssets? assets = null)
         string? group = r.ReadString();
         string? value = r.ReadString();
         float volume = loose ? r.ReadFloat() : 1;
+        Modding.EffectAnchor? anchor = r.ReadBit() ? WireCodecs.For<Modding.EffectAnchor>().Read(r) : null;
         dropped = false;
-        if (!loose) return new PostedSound(name, group, value);
+        if (!loose) return new PostedSound(name, group, value) { Anchor = anchor };
 
         string? path = assets?.PathOf(name);
         dropped = path is null;
-        return new PostedSound(path ?? name, group, value) { Volume = volume };
+        return new PostedSound(path ?? name, group, value) { Volume = volume, Anchor = anchor };
+    }
+
+    /// <summary>
+    /// Reads a one-shot authority mod visual burst.
+    /// </summary>
+    ModVisualWorldEvent ReadModVisual(long tick, Vector3? at)
+    {
+        var effect = WireCodecs.For<ModEffectView>().Read(_reader);
+        return at is { } place ? new ModVisualWorldEvent(tick, place, effect) : new ModVisualWorldEvent(tick, effect);
     }
 
     /// <summary>

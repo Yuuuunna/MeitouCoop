@@ -171,6 +171,7 @@ public sealed partial class PopulationSystem
             squads[i].Name = $"{name}_{baseIndex + i}";
             squads[i].Index = baseIndex + i;
         }
+        world.StartProvenance.NoteBirths(world.Player.Seat, squads.SelectMany(s => s.Members));
     }
 
     /// <summary>

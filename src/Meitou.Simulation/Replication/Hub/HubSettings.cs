@@ -107,6 +107,16 @@ public sealed record HubSettings
     public ModParityManifest? ModParity { get; init; }
 
     /// <summary>
+    /// Whether direct server-to-client mod sharing (<c>--share-mods</c> / <c>shareMods</c>) is enabled on this hub (default <c>true</c>).
+    /// </summary>
+    public bool ShareMods { get; init; } = true;
+
+    /// <summary>
+    /// Packaged non-server-only mod catalog and file slice reader served to pre-connect clients and parity refusals when <see cref="ShareMods"/> is on.
+    /// </summary>
+    public ModSync.ServerModPackage? ModShare { get; init; }
+
+    /// <summary>
     /// The host token: the connection that proves it with <see cref="Protocol.ClientMessage.HostAuth"/> is the host's (saves, loads, the mode, kicks).
     /// Null or empty: the server has no host and refuses every host request.
     /// </summary>

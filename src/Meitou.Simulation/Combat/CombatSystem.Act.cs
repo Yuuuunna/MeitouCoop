@@ -304,7 +304,7 @@ public sealed partial class CombatSystem
         // A player's character out of a fight keeps its weapon out while it walks or follows on an order, or bashes a door (the bash rows need it in
         // hand); idle or at work it sheathes (Idleness and the jobs need it away), but at a training dummy it holds what the dummy's start gave it
         // (ProductionSystem.HoldForTraining).
-        if (cold.IsPlayer && !cold.InCombat && cold.DrawnWeapon != WeaponKinds.None && cold.Bashing is null
+        if (cold.IsPlayer && !cold.InCombat && cold.DrawnWeapon != WeaponKinds.None && cold.Bashing is null && s.ManualWeapon == 0
             && cold.Running is not { Row: Data.Gameplay.Ai.TaskType.UseTrainingDummy }
             && next[i].Task is not ((byte)CharacterTask.GoTo or (byte)CharacterTask.Follow or (byte)CharacterTask.Attack))
             cold.DrawnWeapon = WeaponKinds.None;
@@ -469,6 +469,8 @@ public sealed partial class CombatSystem
         if (Helpless(world, i, ref s, cold, key, now, dt, effects)) return;
         if (SwimStopped(world, i, ref s, cold)) return;
 
+        if (ActManual(world, i, ref s, cold, now, dt, effects)) return;
+
         bool fighting = ReviewTarget(world, i, ref s, cold, now);
 
         // 3b. A crossbowman fights with the crossbow or the melee weapon; with the crossbow the ranged task runs with the melee fight off
@@ -599,7 +601,7 @@ public sealed partial class CombatSystem
         if (fighting && !(s.TargetSlot < prev.Length && prev[s.TargetSlot].Alive && prev[s.TargetSlot].Generation == s.TargetGeneration
             && !_read[s.TargetSlot].Down
             && table.Cold(s.TargetSlot) is { IsImprisoned: false, CarriedBy.IsNone: true, Medical.Incapacitated: false })
-            && !FinishingSwing(in s, prev, now))
+            && !FinishingSwing(in s, now))
         {
             s.AttackTech = -1;
             s.NextBlow = 0;
@@ -730,7 +732,7 @@ public sealed partial class CombatSystem
         }
 
         var tech = _techniques[s.AttackTech];
-        if (s.NextBlow > 0 && fighting && now >= s.AttackStart + (int)MathF.Ceiling(tech.StrikeProgress(s.NextBlow) * s.AttackTicks))
+        if (s.NextBlow > 0 && fighting && now >= BlowTick(s, tech))
         {
             Strike(world, i, s, cold, tech, s.NextBlow, effects);
             s.Thrown++;
@@ -739,7 +741,7 @@ public sealed partial class CombatSystem
 
         // Someone attacking it (+0x120 in FUN_14060a970 / FUN_14060a590): checked every tick against clamp(blowsPassed, 0, numBlows - 1), so a
         // multi-hit combo only cuts after its final blow's stop frame while a ground stomp with stop < strike aborts before landing.
-        if (incoming >= 0)
+        if (!s.ManualSwing && incoming >= 0)
         {
             int stop = StopTickOf(in s, tech, s.NextBlow);
             if (stop < FinishTickOf(in s, tech) && now >= stop)
@@ -763,8 +765,9 @@ public sealed partial class CombatSystem
         bool ran = s.AttackEnd >= FinishTickOf(in s, _techniques[s.AttackTech]);
         s.AttackTech = -1;
         s.NextBlow = 0;
-        s.ReadyTick = now + PauseTicks(OutcomePause(s.LastOutcome), dt);
+        s.ReadyTick = now + SwingRecoveryTicks(s, s.LastOutcome, dt);
         if (ran) s.PauseUntil = s.ReadyTick;
+        else if (s.ManualSwing && s.ManualRecovery is not null) s.PauseUntil = 0;
     }
 
     /// <summary>
@@ -789,7 +792,7 @@ public sealed partial class CombatSystem
     /// </summary>
     static int DeadTicksOf(in CombatSlot s, int now, float dt)
     {
-        if (s.AttackTech >= 0) return PauseTicks(OutcomePause(s.LastOutcome), dt);
+        if (s.AttackTech >= 0) return SwingRecoveryTicks(s, s.LastOutcome, dt);
         if (s.ReadyTick > now) return s.ReadyTick - now;
 
         return PauseTicks(CombatTuning.AfterBlockPause, dt);
@@ -799,19 +802,20 @@ public sealed partial class CombatSystem
     /// Whether <paramref name="s"/> aborts its swing to defend this tick (<c>FUN_14060a970</c>).
     /// </summary>
     bool AbortsSwing(in CombatSlot s, int now, float incoming) =>
-        incoming >= CombatTuning.AbortIncomingProgress && SwingProgress(in s, now) < CombatTuning.AbortOwnProgress && now >= s.DefendReadyTick;
+        !s.ManualSwing && incoming >= CombatTuning.AbortIncomingProgress && SwingProgress(in s, now) < CombatTuning.AbortOwnProgress
+        && now >= s.DefendReadyTick;
 
     /// <summary>
     /// The tick at which <paramref name="tech"/>'s current blow section reaches its <c>anim stop frame</c> (<c>FUN_14060a590</c>).
     /// </summary>
     static int StopTickOf(in CombatSlot s, CombatTechnique tech, int nextBlow) =>
-        s.AttackStart + (int)MathF.Ceiling(tech.StopProgress(nextBlow > 0 ? nextBlow : tech.Blows) * s.AttackTicks);
+        s.AttackMarkerTick(tech.StopProgress(nextBlow > 0 ? nextBlow : tech.Blows));
 
     /// <summary>
     /// The tick at which <paramref name="s"/> finishes its full swing (<c>max(EndProgress, 0.98)</c>).
     /// </summary>
     static int FinishTickOf(in CombatSlot s, CombatTechnique tech) =>
-        s.AttackStart + Math.Max(1, (int)MathF.Ceiling(Math.Max(tech.EndProgress, CombatTuning.SwingFinished) * s.AttackTicks));
+        Math.Max(s.AttackStart + 1, s.AttackMarkerTick(Math.Max(tech.EndProgress, CombatTuning.SwingFinished)));
 
     /// <summary>
     /// Whether <paramref name="o"/> cuts its swing at a stop frame on tick <paramref name="now"/> (ending without <see cref="CombatSlot.PauseUntil"/>).
@@ -821,14 +825,25 @@ public sealed partial class CombatSystem
         var tech = _techniques[o.AttackTech];
         int finish = FinishTickOf(in o, tech);
         if (o.AttackEnd < finish && now >= o.AttackEnd) return true;
-        if (incoming < 0) return false;
+        if (o.ManualSwing || incoming < 0) return false;
 
         int nextBlow = o.NextBlow;
-        if (nextBlow > 0 && now >= o.AttackStart + (int)MathF.Ceiling(tech.StrikeProgress(nextBlow) * o.AttackTicks))
+        if (nextBlow > 0 && now >= o.AttackMarkerTick(tech.StrikeProgress(nextBlow)))
             nextBlow = nextBlow < tech.Blows ? nextBlow + 1 : 0;
 
         int stop = StopTickOf(in o, tech, nextBlow);
         return stop < finish && now >= stop;
+    }
+
+    /// <summary>
+    /// The outcome's recovery after a swing, allowing zero ticks for a manual override.
+    /// </summary>
+    static int SwingRecoveryTicks(in CombatSlot s, BlowOutcome outcome, float dt)
+    {
+        if (s.ManualSwing && s.ManualRecovery is { } recovery)
+            return (int)MathF.Ceiling(recovery.After(outcome) / dt);
+
+        return PauseTicks(OutcomePause(outcome), dt);
     }
 
     /// <summary>
@@ -840,6 +855,7 @@ public sealed partial class CombatSystem
         // 5. Deciding tries attacking first (asking the target, StartAttack); only when that fails does a fighter defend against the blows
         // coming at it, from anyone (docs/game/combat.md "Pacing"). Being attacked cuts the pause after an attack short; an opponent that lost
         // the initiative to it may be swung at at once.
+        bool reacting = fighting || cold.InCombat || _manualThreats.ContainsKey(i);
         if (s.ReactTech < 0 && s.AttackTech < 0)
         {
             bool blocked = fighting && BlockedMelee(world, i, cold, in s, s.TargetSlot);
@@ -867,10 +883,10 @@ public sealed partial class CombatSystem
 
             // Only a fighter defends: a target whose fight is off is simply hit (the ask answers "attack", docs/game/combat.md "Fight lifecycle
             // and orders").
-            if (s.AttackTech < 0 && !paused && now >= s.DefendReadyTick && (fighting || cold.InCombat))
+            if (reacting && s.AttackTech < 0 && CanReact(in s, now, paused))
                 React(world, i, ref s, cold, key, now, dt, effects);
         }
-        else if (s.ReactTech >= 0 && s.AttackTech < 0 && (fighting || cold.InCombat))
+        else if (reacting && s.ReactTech >= 0 && s.AttackTech < 0)
             // A defence in progress meets another blow: the defence update (FUN_140609c70, which does not read the +0x14c timer) follows the most
             // advanced incoming swing.
             Reconsider(world, i, ref s, cold, key, now, dt, effects);
@@ -933,6 +949,10 @@ public sealed partial class CombatSystem
         };
         float roll = CombatRolls.Float(world.Seed, key, CombatRoll.Technique, (ulong)(s.AttackSeq + 1));
         int pick = TechniqueChooser.ChooseAttack(_techniques, query, roll, out s.Reach);
+        if (world.CombatAttackFilters.Active)
+            pick = world.CombatAttackFilters.Pass(world, _techniques,
+                new AttackChoiceAsk(world.Tick, table.IdOf(i), table.IdOf(t), s.AttackSeq + 1, query, pick));
+
         if (pick < 0) return;
 
         // Nor across a door/gate or wall that closed since the last steering check.
@@ -943,21 +963,35 @@ public sealed partial class CombatSystem
         bool melee = InMeleeFight(t);
         if ((melee || s.CircleState) && !HasSlot(world, i, t, tc, now)) return;
         if (melee && !HasInitiative(world, i, ref s, t, cold, tc, now, effects)) return;
-        var tech = _techniques[pick];
         s.SlotFree = !melee && !s.CircleState;
+        s.ManualSwing = false;
+        s.ManualSwingTarget = null;
+        BeginSwing(world, i, ref s, cold, pick, now, dt, 1, 1);
+        RecordZone(world, i, in s, cold, _techniques[pick], 1);   // the attack start builds the zone list (FUN_1402b4570 -> FUN_1406087a0)
+    }
+
+    /// <summary>
+    /// Starts either kind of swing with the same technique timing, attack rating and origin.
+    /// </summary>
+    void BeginSwing(World world, int i, ref CombatSlot s, CharacterCold cold, int pick, int now, float dt, float speedScale, int startBlow,
+        int minimumWindupTicks = 0)
+    {
+        var tech = _techniques[pick];
         s.AttackSeq++;
         s.AttackTech = pick;
         s.LastTech = pick;
         s.AttackStart = now;
-        s.AttackTicks = Ticks(tech, PlayRate(world, i, cold, tech, attack: true), dt, cold);
-        s.AttackEnd = now + Math.Max(1, (int)MathF.Ceiling(Math.Max(tech.EndProgress, CombatTuning.SwingFinished) * s.AttackTicks));
-        s.NextBlow = 1;
+        s.AttackTicks = Ticks(tech, PlayRate(world, i, cold, tech, attack: true) * speedScale, dt, cold);
+        int firstStrike = (int)MathF.Ceiling(tech.StrikeProgress(startBlow) * s.AttackTicks);
+        s.AttackWindup = SwingWindupTiming.AtLeast(firstStrike, Math.Max(_minimumMeleeWindupTicks, minimumWindupTicks));
+        s.AttackEnd = Math.Max(now + 1, s.AttackMarkerTick(Math.Max(tech.EndProgress, CombatTuning.SwingFinished)));
+        s.NextBlow = startBlow;
         s.LastOutcome = BlowOutcome.Missed;
-        s.AttackFrom = prev[i].Position;
-        RecordZone(world, i, in s, cold, tech, 1);   // the attack start builds the zone list (FUN_1402b4570 -> FUN_1406087a0)
+        s.AttackFrom = s.ManualSwing ? world.Characters.Next[i].Position : world.Characters.Previous[i].Position;
+        s.InitiativeWait = 0;
         // The bonus with the weapon's indoors modifier inside, less the dust's "Weather penalty" (FUN_140643a30, docs/formats/weather.md "Effects on
         // characters"); unarmed, the fist rating.
-        s.AttackSkill = AttackRating(world, i, cold, fighter);
+        s.AttackSkill = AttackRating(world, i, cold, cold.Fighter!);
     }
 
     /// <summary>
@@ -972,12 +1006,19 @@ public sealed partial class CombatSystem
         ref readonly var target = ref _read[t];
         var prev = world.Characters.Previous;
         bool atMe = target.TargetSlot == i && target.TargetGeneration == prev[i].Generation;
+        if (InitiativeReady(world, ref s, t, prev[t].Generation, target, now)) return true;
+
         if (target.YieldTo == i && now < target.YieldUntil) return true;
         // its swing at me is on the way to its blow (progress strictly between 0 and 1, FUN_140665420): I defend (FUN_140666a30)
-        if (atMe && SwingProgress(in target, now) is > 0 and < 1) return false;
+        bool threatened = atMe || ManualSwingThreatens(i, t);
+        if (threatened && SwingProgress(in target, now) is > 0 and < 1) return false;
         if (MassCombatAnswer(world, t, in target, atMe, now)) effects.Emit(i, t, MassCombatEffect);
         if (Open(t, tc, now)) return true;
-        if (s.YieldTo == t && now < s.YieldUntil) return false;
+        if (s.YieldTo == t && now < s.YieldUntil)
+        {
+            WaitForInitiative(ref s, t, prev[t].Generation, now);
+            return false;
+        }
 
         // The target is free (deciding or in its pause): one draw for the pair and tick, the lower slot's view.
         int lo = Math.Min(i, t), hi = Math.Max(i, t);
@@ -994,6 +1035,7 @@ public sealed partial class CombatSystem
 
         // A winner still blocking or dodging can turn on it only when that ends, so the yield runs from there (engine choice).
         int from = target.ReactTech >= 0 ? Math.Max(now, target.ReactStart + target.ReactTicks) : now;
+        WaitForInitiative(ref s, t, prev[t].Generation, now);
         s.YieldTo = t;
         s.YieldUntil = from + Math.Max(1, (int)MathF.Ceiling(CombatTuning.YieldSeconds / world.TickSeconds));
         return false;
@@ -1091,11 +1133,13 @@ public sealed partial class CombatSystem
         {
             if (other == i || !range.Holds((x, z))) continue;
             ref readonly var a = ref _read[other];
-            if (a.AttackTech < 0 || a.NextBlow == 0 || a.TargetGeneration != generation || a.AttackTicks <= 0) continue;
+            if (a.ManualSwing || a.AttackTech < 0 || a.NextBlow == 0 || a.TargetGeneration != generation || a.AttackTicks <= 0) continue;
             float v = SwingProgress(in a, now);
             if (v > 0 && v < 1) most = MathF.Max(most, v);
         }
-        return most;
+
+        var manual = ManualIncoming(i, now, -1, landing: false);
+        return manual.Attacker < 0 ? most : MathF.Max(most, manual.Progress);
     }
 
     #endregion
@@ -1103,17 +1147,15 @@ public sealed partial class CombatSystem
     #region Swing progress and aim
 
     /// <summary>
-    /// Whether a swing at a target that went down, died or was caged or carried plays on before the target is dropped (<b>Verified</b>, the fight
-    /// tick <c>FUN_14060d6a0</c>; docs/game/combat.md "Pacing"): the drop waits while the clip's own progress is under the technique's <c>acceptable
-    /// end time</c>, so a kill is followed by the rest of the clip before the next choice. A swing ending now (a stop frame) or a target whose slot
-    /// was reused drops at once.
+    /// Whether a swing at a still-loaded target that went down, died or was caged or carried plays on before the target is dropped (<b>Verified</b>,
+    /// the fight tick <c>FUN_14060d6a0</c>; docs/game/combat.md "Pacing"). The drop waits while the clip's progress is under the technique's
+    /// <c>acceptable end time</c>, so a kill is followed by the rest of the clip before the next choice. A swing ending now drops at once.
     /// </summary>
-    bool FinishingSwing(in CombatSlot s, ReadOnlySpan<CharacterHot> prev, int now)
+    bool FinishingSwing(in CombatSlot s, int now)
     {
         if (s.AttackTech < 0 || s.AttackTicks <= 0 || now >= s.AttackEnd) return false;
-        if ((uint)s.TargetSlot >= (uint)prev.Length || prev[s.TargetSlot].Generation != s.TargetGeneration) return false;
 
-        float clip = (now - s.AttackStart) / (float)s.AttackTicks;
+        float clip = s.AttackClipTicksAt(now) / s.AttackTicks;
         return clip < _techniques[s.AttackTech].EndProgress;
     }
 
@@ -1127,8 +1169,11 @@ public sealed partial class CombatSystem
     {
         if (a.AttackTech < 0 || a.AttackTicks <= 0) return 0;
         if (a.NextBlow == 0) return 1;
-        float clip = Math.Clamp((now - a.AttackStart) / (float)a.AttackTicks, 0, 1);
         float strike = _techniques[a.AttackTech].StrikeProgress(a.NextBlow);
+        if (a.AttackWindup.Extra != 0 && (int)MathF.Ceiling(strike * a.AttackTicks) == a.AttackWindup.Original)
+            return (float)(now - a.AttackStart) / (a.AttackWindup.Original + a.AttackWindup.Extra);
+
+        float clip = Math.Clamp(a.AttackClipTicksAt(now) / a.AttackTicks, 0, 1);
         return strike > 0 ? clip / strike : 1;
     }
 
@@ -1624,16 +1669,16 @@ public sealed partial class CombatSystem
         var prev = world.Characters.Previous;
         var range = world.Grid.Range(prev[i].Position.X, prev[i].Position.Z, CombatTuning.ReactionScanRadius);
         int generation = prev[i].Generation;
-        var best = new IncomingBlow(-1, 0, 0, 0, 0);
+        var best = ManualIncoming(i, now, keep, landing);
         foreach (var (_, x, z, other) in _index.AttackersOf(i))
         {
             if (other == i || !range.Holds((x, z))) continue;
             ref readonly var a = ref _read[other];
-            if (a.AttackTech < 0 || a.NextBlow == 0 || a.TargetGeneration != generation || a.AttackTicks <= 0) continue;
+            if (a.ManualSwing || a.AttackTech < 0 || a.NextBlow == 0 || a.TargetGeneration != generation || a.AttackTicks <= 0) continue;
 
             // A blow is on its way until the attacker's state shows it struck (a far attacker strikes at its own step, after the landing tick;
             // strikes apply after every Act).
-            int lands = a.AttackStart + (int)MathF.Ceiling(_techniques[a.AttackTech].StrikeProgress(a.NextBlow) * a.AttackTicks);
+            int lands = BlowTick(a, _techniques[a.AttackTech]);
             float v = SwingProgress(in a, now);
             if (v <= 0 || !landing && v >= 1) continue;
             if (best.Attacker >= 0 && !Ahead(v, other, in best, keep)) continue;
@@ -1658,6 +1703,8 @@ public sealed partial class CombatSystem
     {
         wait = false;
         if (s.ReactTech < 0) return false;
+        if (s.ManualReaction)
+            return _techniques[s.ReactTech].IsDodge && now - s.ReactStart > HitOutcomes.DodgeTo * s.ReactTicks;
         if (_techniques[s.ReactTech].IsDodge) return now - s.ReactStart > HitOutcomes.DodgeTo * s.ReactTicks;
         if (MostAdvanced(world, i, now, s.ReactedSlot, landing: true).Attacker >= 0) return false;
 
@@ -1726,7 +1773,8 @@ public sealed partial class CombatSystem
     /// The defence start's tests on the swing it picked (<c>FUN_140609290</c>): the fighter is in the attacker's zone list and the swing is 0.1 of
     /// the way to its blow.
     /// </summary>
-    bool Startable(in IncomingBlow swing, int i) => _zones.Contains(swing.Attacker, i) && swing.Progress >= CombatTuning.DefenceStartProgress;
+    bool Startable(in IncomingBlow swing, int i) =>
+        (_read[swing.Attacker].ManualSwing || _zones.Contains(swing.Attacker, i)) && swing.Progress >= CombatTuning.DefenceStartProgress;
 
     /// <summary>
     /// The side the blow comes from as the fighter stands now (<c>FUN_140436520</c>): the swing's own direction, or its rear counterpart when the
@@ -1783,6 +1831,7 @@ public sealed partial class CombatSystem
             float least = reaction.IsBlock ? HitOutcomes.BlockProgress : HitOutcomes.DodgeFrom;
             start = Math.Min(start, swing.Lands - (int)MathF.Ceiling(least * ticks) - 1);
         }
+        s.ManualReaction = false;
         s.ReactTech = pick;
         s.ReactStart = start;
         s.ReactTicks = ticks;

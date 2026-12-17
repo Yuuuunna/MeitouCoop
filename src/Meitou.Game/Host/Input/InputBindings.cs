@@ -470,6 +470,16 @@ public sealed class InputBindings
     /// The code mods' key actions and their defaults; null without any, so the bindings are the game's alone.
     /// </summary>
     ModKeyBindings? _mod;
+
+    /// <summary>
+    /// Bindings owned by the captured world map; updated when a row changes.
+    /// </summary>
+    readonly HashSet<Binding> _capturedBindings = [];
+
+    /// <summary>
+    /// Whether the world input map is currently captured by a mod's pointer lock.
+    /// </summary>
+    internal Func<bool>? WorldCaptured { get; set; }
     /// <summary>
     /// The keys a chord took as they went down (<see cref="TakeChord"/>), with the modifiers held then, until they are released: only
     /// that chord sees them, no plain binding of the key.
@@ -505,6 +515,12 @@ public sealed class InputBindings
     /// </summary>
     public void Set(InputAction action, params Binding[] bindings)
     {
+        if (ModAction(action) is { Captured: true })
+        {
+            foreach (var previous in Get(action)) _capturedBindings.Remove(previous);
+            foreach (var binding in bindings) _capturedBindings.Add(binding);
+        }
+
         _map[action] = bindings;
         if (action >= FirstModAction) _mod?.Touch(action);
     }
@@ -528,10 +544,29 @@ public sealed class InputBindings
     /// Whether the settings keep <paramref name="binding"/> for themselves (Escape cancels a rebinding, F6 is the cinema's, the modifiers modify): no
     /// action may take it there, and no code mod's action asks for it.
     /// </summary>
-    public static bool Reserved(Binding binding) =>
-        !binding.IsMouse
-            && binding.Key is Key.Escape or Key.F6 or Key.LeftAlt or Key.RightAlt or Key.LeftControl or Key.RightControl or Key.LeftShift
-                or Key.RightShift;
+    public static bool Reserved(Binding binding) => ReservedFor(binding, captured: false);
+
+    /// <summary>
+    /// Captured actions can bind standalone modifiers, but not the settings and cinema keys.
+    /// </summary>
+    internal static bool ReservedFor(Binding binding, bool captured) => !binding.IsMouse
+        && (binding.Key is Key.Escape or Key.F6 || ModifierKey(binding.Key) && (!captured || binding.IsChord));
+
+    /// <summary>
+    /// Whether the key is a Ctrl, Shift or Alt key.
+    /// </summary>
+    internal static bool ModifierKey(Key key) => ModifierOf(key) != KeyModifiers.None;
+
+    /// <summary>
+    /// The binding modifier corresponding to a physical key.
+    /// </summary>
+    internal static KeyModifiers ModifierOf(Key key) => key switch
+    {
+        Key.LeftAlt or Key.RightAlt => KeyModifiers.Alt,
+        Key.LeftControl or Key.RightControl => KeyModifiers.Ctrl,
+        Key.LeftShift or Key.RightShift => KeyModifiers.Shift,
+        _ => KeyModifiers.None,
+    };
 
     /// <summary>
     /// Whether the game takes <paramref name="binding"/> before the bindings see it, or the Controls page keeps it: Insert opens the console, Delete
@@ -576,8 +611,10 @@ public sealed class InputBindings
         if (held == KeyModifiers.None) return false;
 
         var chord = Binding.Of(key).With(held);
+        bool captured = WorldCaptured?.Invoke() == true;
         foreach (var (action, list) in _map)
         {
+            if (ModAction(action) is { Captured: true } && !captured) continue;
             if (!IsKeyDownAction(action) && list.Contains(chord))
             {
                 _chords[key] = held;
@@ -654,7 +691,7 @@ public sealed class InputBindings
     internal InputAction? Holder(Binding binding, InputAction except)
     {
         foreach (var (action, list) in _map)
-            if (action != except && IsBuildMap(action) == IsBuildMap(except) && list.Contains(binding)) return action;
+            if (action != except && MapOf(action) == MapOf(except) && list.Contains(binding)) return action;
         return null;
     }
 
@@ -683,7 +720,18 @@ public sealed class InputBindings
     /// <summary>
     /// Whether a code mod's key action has <paramref name="key"/>.
     /// </summary>
-    public bool IsModBound(Key key) => _mod is not null && _mod.Actions.Any(a => Get(a.Action).Contains(Binding.Of(key)));
+    public bool IsModBound(Key key) => _mod is not null && _mod.Actions.Any(a =>
+        (!a.Captured || WorldCaptured?.Invoke() == true) && Get(a.Action).Contains(Binding.Of(key)));
+
+    /// <summary>
+    /// The normal, build, or captured world map for an action.
+    /// </summary>
+    int MapOf(InputAction action) => ModAction(action) is { Captured: true } ? 2 : IsBuildMap(action) ? 1 : 0;
+
+    /// <summary>
+    /// Whether a plain key or button currently belongs to the captured world map instead of raw game input.
+    /// </summary>
+    internal bool WorldOwns(Binding binding) => _capturedBindings.Contains(binding) && WorldCaptured?.Invoke() == true;
 
     /// <summary>
     /// Whether numpad key <paramref name="key"/> is bound to an action outside the build map, the game's or a code mod's (the host then keeps it
@@ -752,7 +800,7 @@ public sealed class InputBindings
         if (action == InputAction.RotateItem) return [];
 
         return [.. Actions
-            .Where(a => IsBuildMap(a) == IsBuildMap(action))
+            .Where(a => MapOf(a) == MapOf(action))
             .Where(a => a != action && a != InputAction.RotateItem && Get(a).Contains(binding))];
     }
 
@@ -773,6 +821,7 @@ public sealed class InputBindings
     void SetEngineDefaults()
     {
         _map.Clear();
+        _capturedBindings.Clear();
         // The game's camera keys (controls.cfg): the arrows move too; Q / E rotate; , and . tilt (camera_tilt+ steeper, camera_tilt- shallower).
         Set(InputAction.MoveForward, Key.W, Key.Up);
         Set(InputAction.MoveBack, Key.S, Key.Down);
@@ -935,11 +984,13 @@ public sealed class InputBindings
     public ActionState Resolve(TickInput input)
     {
         var state = new ActionState(input, _mod?.Actions.Count ?? 0);
-        foreach (var action in Enum.GetValues<InputAction>()) ResolveOne(state, input, action);
-        if (_mod is not null)
-        {
-            foreach (var action in _mod.Actions) ResolveOne(state, input, action.Action);
-        }
+        bool captured = _mod is not null && WorldCaptured?.Invoke() == true;
+        foreach (var action in Enum.GetValues<InputAction>()) ResolveOne(state, input, action, captured);
+        if (_mod is null) return state;
+
+        foreach (var action in _mod.Actions)
+            if (!action.Captured || captured) ResolveOne(state, input, action.Action, captured && !action.Captured);
+
         ReleaseChords(input);
         return state;
     }
@@ -947,12 +998,12 @@ public sealed class InputBindings
     /// <summary>
     /// One action's held, pressed and released from its bindings.
     /// </summary>
-    void ResolveOne(ActionState state, TickInput input, InputAction action)
+    void ResolveOne(ActionState state, TickInput input, InputAction action, bool yieldToCapture)
     {
         bool held = false, pressed = false, released = false;
         foreach (var b in Get(action))
         {
-            if (!Sees(b)) continue;
+            if (!Sees(b) || (yieldToCapture && _capturedBindings.Contains(b))) continue;
 
             held |= input.IsDown(b);
             pressed |= input.WasPressed(b);

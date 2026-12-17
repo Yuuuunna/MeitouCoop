@@ -672,6 +672,7 @@ public sealed partial class FixtureRegistry
 
         Unregister(building);
         _properties.Remove(building);
+        _titles.Remove(building);
         if (_customNames.Remove(building)) CustomNamesRevision++;
         _resetBuildings.Remove(building);
         _rebuilt.Remove(building);

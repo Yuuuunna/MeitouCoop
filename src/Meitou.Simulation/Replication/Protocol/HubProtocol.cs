@@ -68,6 +68,16 @@ public enum ClientMessage : byte
     Chat = 11,
 
     /// <summary>
+    /// Pre-connect or in-session query asking for the server's direct mod sharing catalog (<see cref="ModSync.DirectModCatalog"/>).
+    /// </summary>
+    ModShareQuery = ModSync.DirectModWire.ClientQueryTag,
+
+    /// <summary>
+    /// Selective deflate file slice request for a mod file listed in <see cref="ServerMessage.ModShareCatalog"/>.
+    /// </summary>
+    ModFileRequest = ModSync.DirectModWire.ClientFileRequestTag,
+
+    /// <summary>
     /// The host's proof, sent after the <see cref="Proof"/>: the challenge hashed with the session's host token (<see cref="JoinProof.HostAnswer"/>; a
     /// length, then its bytes), never the token. The hub marks the connection as the host's when it is right and answers with a
     /// <see cref="ServerMessage.HostGrant"/>.
@@ -197,6 +207,13 @@ public enum HostRequestKind : byte
     /// queued.
     /// </summary>
     FeedbackSave = 12,
+
+    /// <summary>
+    /// Updates a server code-mod setting live on the server thread, persists it to <c>multiplayer/mod-settings.json</c>, and broadcasts updated
+    /// <see cref="Session.WorldRules.ModSettings"/> to all connected seats: the text is <c>modId\nkey\nvalue</c>. Allowed for any authenticated admin
+    /// (<c>IsAdmin</c>, including F10 password login and host token).
+    /// </summary>
+    SetModSetting = 13,
 }
 
 /// <summary>
@@ -300,6 +317,11 @@ public enum QueryKind : byte
     /// answered to the host's and the admins' connections. A server that does not know it leaves it unanswered.
     /// </summary>
     HostMap = 35,
+
+    /// <summary>
+    /// Queries the server's live code-mod settings groups (<see cref="HostAnswers.WriteModSettings"/>).
+    /// </summary>
+    HostModSettings = 36,
 }
 
 /// <summary>
@@ -359,6 +381,17 @@ public enum ServerMessage : byte
     /// <see cref="Reject"/> with the reason follows and the connection closes. Clients that do not know this kind read the reject alone.
     /// </summary>
     ModManifest = 16,
+
+    /// <summary>
+    /// The server's direct mod sharing catalog (<see cref="ModSync.DirectModCatalog"/>), sent in answer to <see cref="ClientMessage.ModShareQuery"/>
+    /// and alongside <see cref="ModManifest"/> when <c>--share-mods</c> is active.
+    /// </summary>
+    ModShareCatalog = ModSync.DirectModWire.ServerCatalogTag,
+
+    /// <summary>
+    /// One deflate-compressed or raw slice of a server-shared mod file (<see cref="ModSync.DirectModChunk"/>).
+    /// </summary>
+    ModFileChunk = ModSync.DirectModWire.ServerFileChunkTag,
 
     /// <summary>
     /// The answer to a <see cref="ClientMessage.HostAuth"/>: a byte, 1 when the connection is the host's.

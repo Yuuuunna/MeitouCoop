@@ -5,16 +5,13 @@ using System.Text.Json;
 namespace Meitou.Launcher;
 
 /// <summary>
-/// A news post: <c>news/&lt;yyyy-mm-dd&gt;-&lt;slug&gt;/index.md</c> with an optional front matter block, its images beside it (docs/launcher.md,
-/// "News"). <see cref="Video"/>: the full video's web page, opened from a video cover.
+/// A news post: <c>news/&lt;yyyy-mm-dd&gt;-&lt;slug&gt;/index.md</c> with an optional front matter block, its images beside it.
 /// </summary>
 public sealed record NewsPost(
     string File, string Title, DateOnly? Date, string? Author, string? Image, string Body, string BaseUrl, string? Video = null);
 
 /// <summary>
-/// The Home page's posts, from the repository's <c>news/</c> folder, one folder per article: listed through the contents API (one call, cached
-/// with its ETag), each folder's <c>index.md</c> fetched from raw.githubusercontent.com and kept on disk by the folder's tree hash,
-/// so only new or changed posts download. Images are fetched and cached by <see cref="NewsMediaCache"/>. Works offline from the cache.
+/// The Home page's posts, read from <c>Yuuuunna/MeitouCoop</c>'s <c>news/</c> folder (or the local checkout's <c>news/</c> folder when running from a checkout).
 /// </summary>
 public sealed class NewsFeed(HttpClient http)
 {
@@ -44,31 +41,19 @@ public sealed class NewsFeed(HttpClient http)
     internal static string CacheDirectory => Path.Combine(LauncherConfig.DataDirectory, "news-cache");
 
     /// <summary>
-    /// Debug builds show the checkout's own <c>news/</c> (found above the executable, next to <c>MeitouClient.slnx</c>), so a post can be
-    /// previewed before it is pushed; null in Release builds or outside a checkout.
+    /// Checkout builds show the repository's own <c>news/</c> folder when present next to <c>MeitouClient.slnx</c>.
     /// </summary>
-    public static string? LocalFolder { get; } =
-#if DEBUG
-        FindCheckoutNews();
-#else
-        null;
-#endif
+    public static string? LocalFolder { get; } = FindCheckoutNews();
 
-    /// <summary>
-    /// The checkout's <c>news/</c> above the executable, or null.
-    /// </summary>
     static string? FindCheckoutNews()
     {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "MeitouClient.slnx")) && Directory.Exists(Path.Combine(dir.FullName, Folder)))
-                return Path.Combine(dir.FullName, Folder);
-        }
+        if (LocalClientFinder.FindCheckoutRoot() is { } root && Directory.Exists(Path.Combine(root, Folder)))
+            return Path.Combine(root, Folder);
         return null;
     }
 
     /// <summary>
-    /// The posts, newest first, and a problem line when GitHub could not be read; the local folder's in Debug builds.
+    /// The posts, newest first, and a problem line when GitHub could not be read; the local folder's when running from a checkout.
     /// </summary>
     public async Task<(List<NewsPost> Posts, string? Problem)> FetchAsync(CancellationToken ct = default)
     {
@@ -82,10 +67,6 @@ public sealed class NewsFeed(HttpClient http)
         return await ParsePostsAsync(json, problem, ct);
     }
 
-    /// <summary>
-    /// Asks GitHub for the article list, conditionally on the saved ETag, and keeps a fresh copy. A failure keeps the list read before (null when
-    /// there was none) with a problem line.
-    /// </summary>
     async Task<(string? Json, string? Problem)> FetchListAsync(string? listJson, string listFile, string etagFile, CancellationToken ct)
     {
         string? problem = null;
@@ -118,9 +99,6 @@ public sealed class NewsFeed(HttpClient http)
         return (listJson, problem);
     }
 
-    /// <summary>
-    /// The posts of the article list, newest first: each article's post is read from the cache, or downloaded once per tree hash.
-    /// </summary>
     async Task<(List<NewsPost> Posts, string? Problem)> ParsePostsAsync(string listJson, string? problem, CancellationToken ct)
     {
         var posts = new List<NewsPost>();
@@ -135,7 +113,7 @@ public sealed class NewsFeed(HttpClient http)
                 if (!File.Exists(cached))
                 {
                     using var response = await http.GetAsync(baseUrl + PostFile, ct);
-                    if (response.StatusCode == HttpStatusCode.NotFound) continue; // a folder without a post yet
+                    if (response.StatusCode == HttpStatusCode.NotFound) continue;
                     response.EnsureSuccessStatusCode();
                     await File.WriteAllTextAsync(cached, await response.Content.ReadAsStringAsync(ct), ct);
                 }
@@ -144,17 +122,13 @@ public sealed class NewsFeed(HttpClient http)
             }
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
             {
-                problem ??= $"News: {name} could not be read";
+                problem ??= LauncherText.Translate("News: {1} could not be read", name);
             }
         }
 
         return (posts, problem);
     }
 
-    /// <summary>
-    /// The article folders of the list (named by date, newest first, at most <see cref="MaxPosts"/>): their name and tree hash, which changes
-    /// whenever anything in them does.
-    /// </summary>
     static List<(string Name, string Sha)> ArticleFolders(JsonDocument doc) =>
         doc.RootElement.ValueKind == JsonValueKind.Array
             ? doc.RootElement.EnumerateArray()
@@ -165,15 +139,9 @@ public sealed class NewsFeed(HttpClient http)
                 .ToList()
             : [];
 
-    /// <summary>
-    /// Whether a contents-list entry is an article folder: a directory whose name starts with a date.
-    /// </summary>
     static bool IsArticleFolder(JsonElement f) =>
         f.GetProperty("type").GetString() == "dir" && f.GetProperty("name").GetString() is { Length: > 10 } n && DateOnly.TryParse(n[..10], out _);
 
-    /// <summary>
-    /// The local folder's posts (Debug), newest first.
-    /// </summary>
     static async Task<List<NewsPost>> ReadLocalAsync(string folder, CancellationToken ct)
     {
         var posts = new List<NewsPost>();
@@ -187,9 +155,6 @@ public sealed class NewsFeed(HttpClient http)
         return posts;
     }
 
-    /// <summary>
-    /// Front matter (<c>---</c> lines around <c>key: value</c> lines: title, date, image), then Markdown.
-    /// </summary>
     static NewsPost Parse(string file, string text, string baseUrl)
     {
         var lines = text.ReplaceLineEndings("\n").Split('\n');

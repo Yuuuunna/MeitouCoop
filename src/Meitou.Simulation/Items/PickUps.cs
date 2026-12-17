@@ -168,6 +168,32 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
     }
 
     /// <summary>
+    /// Gives a single character a trusted pick-up order for the ground item <paramref name="groundItemId"/> (serial): another faction's item
+    /// without <paramref name="alt"/> walks to the item instead of stealing it.
+    /// </summary>
+    internal OrderCheck GivePickUp(World world, int slot, int groundItemId, bool alt, bool queued, float? reach = null)
+    {
+        if (world.GroundItems.Find(groundItemId) is not { } item) return OrderCheck.Gone;
+        var cold = world.Characters.Cold(slot)!;
+        if (cold.Inventory is null || !MayPickUp(cold, item.Item) || !TaskStart.Eligible(world, cold, Meitou.Data.Gameplay.Ai.TaskType.Pickup))
+            return OrderCheck.Gone;
+        if (cold.Medical is { Incapacitated: true } || !cold.CarriedBy.IsNone) return OrderCheck.Blocked();
+
+        int owner = item.Item.StolenFrom;
+        bool walkOnly = !alt && owner >= 0 && owner != cold.Faction;
+        if (walkOnly)
+            return world.SystemOf<MovementSystem>() is { } movement ? movement.GiveMove(world, slot, item.Position, queued) : OrderCheck.Gone;
+
+        var entry = World.TrustOrder(new OrderEntry(Meitou.Data.Gameplay.Ai.TaskType.Pickup, this)
+        {
+            Point = item.Position,
+            Detail = new GroundPick(item.Id, item.Item),
+            Reach = reach,
+        });
+        return PlayerOrders.Give(world, slot, entry, queued);
+    }
+
+    /// <summary>
     /// Collecting an item (row 3) or opening (26) or picking (76) a container, or opening a machine (26): the item, container or machine is still
     /// there (<see cref="ContainerAccess.PlaceOf"/>; else the order leaves the queue), and a character that is awake, not caged or carried and has an inventory takes it. A container's order is anyone's: its act-out opens
     /// the container window (<see cref="ContainerAccess.StartContainer"/>) for whoever runs it, as <c>Task_Loot_Order</c>'s start opens the

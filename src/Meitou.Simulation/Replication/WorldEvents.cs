@@ -284,3 +284,35 @@ public sealed class FaultWorldEvent(long tick, string text) : WorldEvent(tick, E
     /// <inheritdoc />
     public override WorldEventKind Kind => WorldEventKind.ModFault;
 }
+
+/// <summary>
+/// One-shot particle burst emitted on the server via <see cref="World.ModVisuals"/> and delivered to interested <c>ReplicaSession</c> clients.
+/// </summary>
+public sealed class ModVisualWorldEvent : WorldEvent
+{
+    /// <summary>
+    /// A positional one-shot particle burst at <paramref name="position"/>.
+    /// </summary>
+    public ModVisualWorldEvent(long tick, Vector3 position, ModEffectView effect)
+        : base(tick, EventAudience.Public, position)
+    {
+        Effect = effect;
+    }
+
+    /// <summary>
+    /// An unplaced one-shot particle burst (for example anchored to a building or projectile id resolved on the client).
+    /// </summary>
+    public ModVisualWorldEvent(long tick, ModEffectView effect)
+        : base(tick, EventAudience.Public)
+    {
+        Effect = effect;
+    }
+
+    /// <summary>
+    /// The particle burst specification.
+    /// </summary>
+    public ModEffectView Effect { get; }
+
+    /// <inheritdoc />
+    public override WorldEventKind Kind => WorldEventKind.ModVisual;
+}

@@ -67,7 +67,7 @@ public sealed class BodyOrders : IOrderOwner, ITaskHandler
             if (!table.Next[i].Alive || table.Cold(i) is not { } cold || (cold.BodyEvents & ~BodyEvents.Lying) == 0) continue;
 
             var events = cold.BodyEvents;
-            if ((events & BodyEvents.Downed) != 0) PlayerOrders.Wipe(cold);
+            if ((events & BodyEvents.Downed) != 0) PlayerOrders.Wipe(world, i, cold, "downed");
             bool owed = (events & BodyEvents.Woke) != 0 && !cold.CarriedBy.IsNone && cold.Medical is { Incapacitated: false };
             cold.BodyEvents = owed ? events & (BodyEvents.Woke | BodyEvents.Lying) : events & BodyEvents.Lying;
             if (owed) continue;

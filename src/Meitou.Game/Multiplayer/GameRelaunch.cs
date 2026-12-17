@@ -18,6 +18,7 @@ static class GameRelaunch
         "--screenshot", "--screenshot-after", "--screenshot-out", "--send-rate", "--bots", "--bot-order", "--transport", "--max-players",
         "--interaction-time", "--boss-respawn", "--nest-respawn", "--loot-respawn", "--unique-respawn", "--reclaim-notice",
         "--blueprint-recovery", "--pvp-zone", "--release-normal-speed", "--max-houses-per-town", "--chat-local-radius",
+        "--squad-xp", "--others-xp", "--squad-skill-xp", "--server-only-mods",
         Meitou.Join.JoinParser.ConnectSwitch, Meitou.Join.JoinParser.ConnectLobbySwitch,
     ];
 
@@ -28,7 +29,7 @@ static class GameRelaunch
         ["--continue", "--server", "--stop-with-host", "--title-preview", "--pause-when-empty",
             "--freeze-offline", "--no-offline-raids", "--offline-cages-open", "--force-camera-leash", "--mutual-war", "--learn-in-place",
             "--vendor-respawn", "--daily-restock", "--per-player-vendor-cats", "--no-takeovers", "--no-landlords", "--no-meitou-limit",
-            "--free-building-moves"];
+            "--free-building-moves", "--share-mods", "--no-share-mods"];
 
     /// <summary>
     /// The options a hosted server takes over from this run: the plain flags, and the ones with a value.
@@ -80,7 +81,7 @@ static class GameRelaunch
     /// </summary>
     public static bool StartTitle(IEnumerable<string> extra)
     {
-        var environment = new Dictionary<string, string?> { [ReturnToTitleVariable] = null, [Host.ServerHubHost.HostTokenVariable] = null };
+        var environment = new Dictionary<string, string?> { [ReturnToTitleVariable] = null, [Host.ServerHubHost.HostTokenVariable] = null, [Content.DataFolder.ModsDirectoryVariable] = null };
         var arguments = WithPlayerMods(KeptArguments()).Concat(extra);
         if (StartProcess(arguments, environment, releaseLog: true) is not { } title) return false;
 

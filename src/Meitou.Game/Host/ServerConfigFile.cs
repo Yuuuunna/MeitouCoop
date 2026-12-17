@@ -32,6 +32,8 @@ static class ServerConfigFile
         ("--unique-respawn", true), ("--reclaim-notice", true), ("--no-landlords", false), ("--no-meitou-limit", false),
         ("--blueprint-recovery", true), ("--no-takeovers", false),
         ("--no-player-shops", false), ("--no-feedback-saves", false), ("--max-houses-per-town", true), ("--chat-local-radius", true),
+        ("--squad-xp", true), ("--others-xp", true), ("--squad-skill-xp", true),
+        ("--share-mods", false), ("--no-share-mods", false), ("--server-only-mods", true),
         ("--admin-port", true), ("--admin-bind", true),
         ("--rcon-port", true), ("--rcon-bind", true),
     ];
@@ -50,6 +52,11 @@ static class ServerConfigFile
     }
 
     /// <summary>
+    /// Parses <paramref name="file"/> explicitly (exposed for testing and tooling).
+    /// </summary>
+    internal static List<string> ReadFile(string file, string[] given) => Read(file, given);
+
+    /// <summary>
     /// The launch options <paramref name="file"/> sets, in its order, but those <paramref name="given"/> on the command line.
     /// </summary>
     static List<string> Read(string file, string[] given)
@@ -59,9 +66,12 @@ static class ServerConfigFile
         int overridden = 0;
         foreach (var (key, value) in json)
         {
-            string[] option = Arguments(file, key, value);
-            if (given.Contains(OptionOf(key))) overridden++;
-            else args.AddRange(option);
+            string option = OptionOf(key);
+            string[] pair = Arguments(file, key, value);
+            bool givenOnCli = given.Contains(option)
+                || (option is "--share-mods" or "--no-share-mods" && (given.Contains("--share-mods") || given.Contains("--no-share-mods")));
+            if (givenOnCli) overridden++;
+            else args.AddRange(pair);
         }
 
         Console.WriteLine($"config    {file}: {json.Count} server options, {overridden} given on the command line instead");
@@ -89,7 +99,7 @@ static class ServerConfigFile
 
     /// <summary>
     /// The launch option of <paramref name="key"/> with <paramref name="value"/>: the option and its value, the switch for <c>true</c>, nothing for
-    /// <c>false</c>.
+    /// <c>false</c> (or <c>--no-share-mods</c> when <c>shareMods</c> is <c>false</c>, since <c>--share-mods</c> defaults to on).
     /// </summary>
     static string[] Arguments(string file, string key, JsonNode? value)
     {
@@ -98,16 +108,32 @@ static class ServerConfigFile
         if (entry.Option is null) throw new ArgumentException($"{file}: unknown key {key}");
 
         if (entry.TakesValue) return [option, Text(file, key, value)];
-        if (value is JsonValue v && v.TryGetValue(out bool on)) return on ? [option] : [];
+        if (value is JsonValue v && v.TryGetValue(out bool on))
+        {
+            if (option == "--share-mods") return on ? ["--share-mods"] : ["--no-share-mods"];
+            return on ? [option] : [];
+        }
 
         throw new ArgumentException($"{file}: {key} must be true or false");
     }
 
     /// <summary>
-    /// <paramref name="value"/> as the command line gives it: a string as it is, a number as JSON writes it.
+    /// <paramref name="value"/> as the command line gives it: a string as it is, a number as JSON writes it, or an array of strings joined with commas.
     /// </summary>
     static string Text(string file, string key, JsonNode? value)
     {
+        if (value is JsonArray arr)
+        {
+            var items = new List<string>(arr.Count);
+            foreach (var node in arr)
+            {
+                if (node is not JsonValue item || !item.TryGetValue(out string? elem))
+                    throw new ArgumentException($"{file}: {key} array items must be strings");
+                items.Add(elem);
+            }
+            return string.Join(',', items);
+        }
+
         if (value is not JsonValue v) throw new ArgumentException($"{file}: {key} must be a string or a number");
         if (v.TryGetValue(out string? text)) return text;
         if (v.GetValueKind() == JsonValueKind.Number) return v.ToJsonString();

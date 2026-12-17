@@ -86,6 +86,21 @@ public sealed class ReplicaSession : ClientSession
     public override string? NetStatusText => RoundTripSeconds is not { } rtt ? null : string.Create(System.Globalization.CultureInfo.InvariantCulture,
         $"ping {rtt * 1000:0} ms  buffer {_timeline.Delay * 1000:0} ms");
 
+    /// <summary>
+    /// Commands submitted to the server awaiting acknowledgement by tick progression or round-trip window.
+    /// </summary>
+    readonly Queue<(long SentAt, long TargetTick)> _inFlightCommands = new();
+
+    /// <inheritdoc/>
+    public override int PendingCommands
+    {
+        get
+        {
+            PruneInFlightCommands();
+            return _inFlightCommands.Count;
+        }
+    }
+
     /// <inheritdoc/>
     public override double? RoundTripSeconds => _connection.Pings.Samples > 0 ? _connection.Pings.Rtt : null;
 
@@ -315,6 +330,7 @@ public sealed class ReplicaSession : ClientSession
     {
         _cameraEpoch = latest.Epoch;
         _cameraFaction = -1;
+        _inFlightCommands.Clear();
         _echo.Clear();
         _details.Clear();
         _prediction = null;
@@ -472,7 +488,10 @@ public sealed class ReplicaSession : ClientSession
                 if (prediction is not null) command = move with { Routes = prediction.Routes };
             }
 
+            PruneInFlightCommands();
             if (!_connection.Send(command)) return;
+            long latestTick = _connection.Latest?.Tick ?? _frame.Tick;
+            _inFlightCommands.Enqueue((Stopwatch.GetTimestamp(), Math.Max(command.Tick, latestTick)));
             if (SeatEcho.Echoes(command)) Echo(command);
             if (command is StopCommand or OrderCommand { Queued: false })
             {
@@ -489,6 +508,27 @@ public sealed class ReplicaSession : ClientSession
     /// <summary>
     /// Whether this connection may give <paramref name="command"/>: a seat's command or a mod's, or a debug command over an admin's connection.
     /// </summary>
+    /// <summary>
+    /// Retires in-flight commands once the server's published tick passes their target tick or the round-trip window elapses.
+    /// </summary>
+    void PruneInFlightCommands()
+    {
+        if (_connection.Ended)
+        {
+            _inFlightCommands.Clear();
+            return;
+        }
+
+        long serverTick = _connection.Latest?.Tick ?? _frame.Tick;
+        int sendRate = Math.Max(_connection.Welcome?.SendRate ?? 15, 1);
+        double window = Math.Clamp((RoundTripSeconds ?? 0.1) + 1.0 / sendRate, 0.08, 2.0);
+        while (_inFlightCommands.TryPeek(out var head)
+            && (serverTick > head.TargetTick || Stopwatch.GetElapsedTime(head.SentAt).TotalSeconds >= window))
+        {
+            _inFlightCommands.Dequeue();
+        }
+    }
+
     bool MaySend(SimCommand command) => CommandWire.EntryOf(command.GetType()) is not { } entry
         || entry.Access == CommandAccess.Seat
         || entry.Access == CommandAccess.Debug && MayCheat;

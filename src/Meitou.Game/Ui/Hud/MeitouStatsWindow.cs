@@ -128,6 +128,22 @@ internal sealed class MeitouStatsWindow
     /// </summary>
     float _openProgress;
 
+    /// <summary>
+    /// Hit rectangles of visible attribute cards and skill rows drawn on the last frame, for native drag-drop reference capture.
+    /// </summary>
+    readonly List<(UiRect Bounds, StatsEnumerated Stat)> _statHits = [];
+
+    /// <summary>
+    /// Returns the native stat drawn at <paramref name="point"/> on the last visible frame, or null.
+    /// </summary>
+    internal StatsEnumerated? StatAt(Vector2 point)
+    {
+        for (int i = _statHits.Count - 1; i >= 0; i--)
+            if (_statHits[i].Bounds.Contains(point.X, point.Y)) return _statHits[i].Stat;
+
+        return null;
+    }
+
     #endregion
 
     #region Entry Point
@@ -143,6 +159,7 @@ internal sealed class MeitouStatsWindow
             || player.DialogueWindow.ConversationShown
             || player.Build.Active
             || player.HideHudForSettings;
+        _statHits.Clear();
         if (hidden)
         {
             _dragging = false;
@@ -188,13 +205,13 @@ internal sealed class MeitouStatsWindow
         DrawSectionHeader(canvas, Loc.Tr("Attributes"), new UiRect(innerX, y, innerW, 16f * s), s);
         y += 18f * s;
 
-        DrawAttributesStrip(canvas, player, lead, new UiRect(innerX, y, innerW, AttrCardHeight * s), s);
+        DrawAttributesStrip(canvas, player, lead, new UiRect(innerX, y, innerW, AttrCardHeight * s), s, isOpen ? _statHits : null);
         y += AttrCardHeight * s + 8f * s;
 
         DrawSectionHeader(canvas, Loc.Tr("Skills"), new UiRect(innerX, y, innerW, 16f * s), s);
         y += 18f * s;
 
-        DrawSkillsGrid(canvas, player, lead, new UiRect(innerX, y, innerW, SkillsHeight * s), s);
+        DrawSkillsGrid(canvas, player, lead, new UiRect(innerX, y, innerW, SkillsHeight * s), s, isOpen ? _statHits : null);
         y += SkillsHeight * s + 6f * s;
 
         canvas.Rule(innerX, y, innerW, soft: true);
@@ -279,7 +296,8 @@ internal sealed class MeitouStatsWindow
     /// <summary>
     /// Draws the top 4-card Attributes strip (Strength, Toughness, Dexterity, Perception).
     /// </summary>
-    static void DrawAttributesStrip(KitCanvas canvas, PlayerInterface player, CharacterSnapshot? lead, UiRect r, float s)
+    static void DrawAttributesStrip(KitCanvas canvas, PlayerInterface player, CharacterSnapshot? lead, UiRect r, float s,
+        List<(UiRect Bounds, StatsEnumerated Stat)>? hits)
     {
         var attrs = StatsWindow.StatPanels[0];
         float gap = ColGap * s;
@@ -288,6 +306,7 @@ internal sealed class MeitouStatsWindow
         for (int i = 0; i < attrs.Length; i++)
         {
             var cardR = new UiRect(r.X + i * (cardW + gap), r.Y, cardW, r.Height);
+            hits?.Add((cardR, attrs[i]));
             DrawAttributeCard(canvas, player, lead, attrs[i], i, cardR, s);
         }
     }
@@ -362,7 +381,8 @@ internal sealed class MeitouStatsWindow
     /// <summary>
     /// Draws the 4 equal-width scrollable recessed Skills column wells.
     /// </summary>
-    static void DrawSkillsGrid(KitCanvas canvas, PlayerInterface player, CharacterSnapshot? lead, UiRect r, float s)
+    static void DrawSkillsGrid(KitCanvas canvas, PlayerInterface player, CharacterSnapshot? lead, UiRect r, float s,
+        List<(UiRect Bounds, StatsEnumerated Stat)>? hits)
     {
         float gap = ColGap * s;
         float colW = (r.Width - gap * 3f) / 4f;
@@ -370,14 +390,15 @@ internal sealed class MeitouStatsWindow
         for (int col = 1; col <= 4; col++)
         {
             var colR = new UiRect(r.X + (col - 1) * (colW + gap), r.Y, colW, r.Height);
-            DrawSkillColumn(canvas, player, lead, col, colR, s);
+            DrawSkillColumn(canvas, player, lead, col, colR, s, hits);
         }
     }
 
     /// <summary>
     /// Draws one recessed skill column with category headings, interactive stat rows, mod skills and optional scrollbar thumb.
     /// </summary>
-    static void DrawSkillColumn(KitCanvas canvas, PlayerInterface player, CharacterSnapshot? lead, int column, UiRect colR, float s)
+    static void DrawSkillColumn(KitCanvas canvas, PlayerInterface player, CharacterSnapshot? lead, int column, UiRect colR, float s,
+        List<(UiRect Bounds, StatsEnumerated Stat)>? hits)
     {
         canvas.Well(colR);
 
@@ -411,6 +432,8 @@ internal sealed class MeitouStatsWindow
             }
 
             var rowR = new UiRect(innerR.X, y, innerR.Width, SkillRowHeight * s);
+            var visibleRow = rowR.Intersect(innerR);
+            if (visibleRow.Height > 0) hits?.Add((visibleRow, stats[i]));
             DrawVanillaSkillRow(canvas, player, lead, stats[i], column, i, rowR, innerR, hasAnyDelta, s);
             y += SkillRowHeight * s;
         }

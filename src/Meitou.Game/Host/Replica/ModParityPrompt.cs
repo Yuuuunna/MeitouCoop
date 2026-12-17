@@ -2,35 +2,24 @@ using Meitou.Content;
 using Meitou.Data.Parity;
 using Meitou.Game.Multiplayer;
 using Meitou.Localisation;
+using Meitou.ModSync;
 
 namespace Meitou.Game.Host.Replica;
 
 /// <summary>
 /// The prompt a client gets when a server refuses its mods (docs/replication.md "Mod parity"): on the title, what differs (code mods flagged) and, where
-/// the differences can be fixed, one button that fetches the missing Workshop items through Steam (<see cref="ModSyncRun"/>), writes the session's
-/// <c>mods.cfg</c> and starts the game again to join (<see cref="Relaunch"/>). The player's own <c>mods.cfg</c> is never changed.
+/// the differences can be fixed (either directly from a <c>--share-mods</c> server into an isolated session folder with explicit code-mod DLL trust, or
+/// via Steam Workshop), one button that syncs, writes the session's <c>mods.cfg</c>, and restarts the game to join (<see cref="Relaunch"/>). The
+/// player's own <c>mods/</c> and <c>data/mods.cfg</c> are never changed.
 /// </summary>
 static class ModParityPrompt
 {
-    /// <summary>
-    /// The refusal waiting for the title to show it; null for none.
-    /// </summary>
     static ModParityRefusal? s_pending;
-
-    /// <summary>
-    /// Whether the refusal came to a join from the title (<see cref="Set"/>).
-    /// </summary>
     static bool s_fromTitle;
-
-    /// <summary>
-    /// The sync that runs, with the refusal it is for; null for none.
-    /// </summary>
     static (ModParityRefusal Refusal, Task<ModSyncOutcome> Task)? s_sync;
 
     /// <summary>
-    /// Keeps <paramref name="refusal"/> to show once the title is open (the run starts on the title, not in the server's world).
-    /// <paramref name="fromTitle"/>: the refusal came to a join from the title, so the game that starts again to join goes back to its title when it
-    /// cannot connect or its link ends (<see cref="GameRelaunch.ReturnToTitleVariable"/>); a <c>--connect</c> run's ends with its exit code.
+    /// Keeps <paramref name="refusal"/> to show once the title is open.
     /// </summary>
     public static void Set(ModParityRefusal refusal, bool fromTitle) => (s_pending, s_fromTitle) = (refusal, fromTitle);
 
@@ -53,32 +42,53 @@ static class ModParityPrompt
     }
 
     /// <summary>
-    /// Whether this run already uses the session's list (so switching to it again changes nothing).
+    /// Whether this run already uses the session's list (without an unapplied direct server mod sync).
     /// </summary>
     static bool OnSessionList() => ModList.ModsCfgOverride is { } file && ModSession.IsSessionList(file);
 
     /// <summary>
-    /// The prompt: with a button when doing the plan makes the mods equal, else only the list of what differs.
+    /// The prompt: with a button when direct server mod sync or the Workshop plan can equalize the mods, else only the list of what differs.
     /// </summary>
     static void Show(PlayerInterface player, ModParityRefusal refusal)
     {
         string body = ModParityText.Body(refusal);
+        if (refusal.CanSyncDirectly)
+        {
+            string directButton = refusal.NeedsCodeTrustConsent ? ModParityText.TrustAndSyncButton : ModParityText.DirectSyncButton;
+            player.Confirm(ModParityText.Title, body, () => ApplyDirect(player, refusal), directButton, large: true);
+            return;
+        }
+
         bool fetches = refusal.Plan.Downloads.Count > 0;
         string button = fetches ? ModParityText.SyncButton : ModParityText.SwitchButton;
         if (!refusal.Plan.CanJoinByPlan || (!fetches && OnSessionList()))
             player.MessageBox(ModParityText.Title, body, large: true);
         else
-            player.Confirm(ModParityText.Title, body, () => Apply(player, refusal), button, large: true);
+            player.Confirm(ModParityText.Title, body, () => ApplyWorkshop(player, refusal), button, large: true);
     }
 
     /// <summary>
-    /// The player's yes: fetches what is missing, or goes straight to joining with the server's list when nothing is.
+    /// Records code-mod trust consent (if required) and starts direct server-to-client mod download and isolated session materialization.
     /// </summary>
-    static void Apply(PlayerInterface player, ModParityRefusal refusal)
+    static void ApplyDirect(PlayerInterface player, ModParityRefusal refusal)
+    {
+        if (refusal.NeedsCodeTrustConsent)
+            TrustedServerModSets.RememberTrust(refusal.Address, refusal.Server.Hash, refusal.DirectCodeDigest, refusal.DirectCodeMods);
+
+        s_sync = (refusal, ModSyncRun.Start(refusal));
+        string text = Loc.Tr("Downloading and verifying mods from {1} into an isolated session folder. The game restarts to join once ready.",
+            refusal.Address);
+        player.MessageBox(Loc.Tr("Syncing mods").ToUpperInvariant(), text);
+    }
+
+    /// <summary>
+    /// The player's yes for Workshop sync: fetches what is missing, or goes straight to joining with the server's list when nothing is.
+    /// </summary>
+    static void ApplyWorkshop(PlayerInterface player, ModParityRefusal refusal)
     {
         if (refusal.Plan.Downloads.Count == 0)
         {
-            Join(player, refusal);
+            Join(player, refusal, preparedSession: null);
             return;
         }
 
@@ -95,7 +105,7 @@ static class ModParityPrompt
     {
         if (outcome.Succeeded)
         {
-            Join(player, refusal);
+            Join(player, refusal, outcome.PreparedSession);
             return;
         }
 
@@ -108,14 +118,25 @@ static class ModParityPrompt
     }
 
     /// <summary>
-    /// Writes the session's <c>mods.cfg</c> with the server's mods in its order, asks for the game to start again with it and this run's other
-    /// arguments (from the title, one that goes back to it, <see cref="Set"/>), and ends this run.
+    /// Writes (or uses) the session's <c>mods.cfg</c>, configures <c>MEITOU_MODS_DIRECTORY</c> when a direct server session was materialized, and
+    /// restarts into the server.
     /// </summary>
-    static void Join(PlayerInterface player, ModParityRefusal refusal)
+    static void Join(PlayerInterface player, ModParityRefusal refusal, PreparedModSession? preparedSession)
     {
         ModSession.RememberPlayerList(ModList.ModsCfgOverride);
-        string modsCfg = ModSession.WriteModsCfg(refusal.Server);
-        if (s_fromTitle) Environment.SetEnvironmentVariable(GameRelaunch.ReturnToTitleVariable, "1");   // the relaunch passes .NET's environment
+        string modsCfg;
+        if (preparedSession is not null)
+        {
+            modsCfg = preparedSession.ModsCfgPath;
+            Environment.SetEnvironmentVariable(DataFolder.ModsDirectoryVariable, preparedSession.SessionModsDirectory);
+        }
+        else
+        {
+            modsCfg = ModSession.WriteModsCfg(refusal.Server);
+            Environment.SetEnvironmentVariable(DataFolder.ModsDirectoryVariable, null);
+        }
+
+        if (s_fromTitle) Environment.SetEnvironmentVariable(GameRelaunch.ReturnToTitleVariable, "1");
 
         Relaunch.Request(Relaunch.ArgumentsForJoin(modsCfg, refusal.Join, refusal.PlayerId));
         Console.WriteLine($"mods      session mods.cfg {modsCfg}: {refusal.Server.ModFiles.Count()} mods in the server's order");

@@ -9551,7 +9551,6 @@ msgstr "出售"
 msgid "Buy order"
 msgstr "求购单"
 
-
 msgid "Add to offer"
 msgstr "添加到报价"
 
@@ -9707,7 +9706,6 @@ msgstr "布甲"
 
 msgid "Character {1} of {2}"
 msgstr "角色 {1} / {2}"
-
 
 msgid "{1} ({2}) has active buy orders."
 msgstr "{1}（{2}）有正在进行的收购订单。"
@@ -10492,7 +10490,6 @@ msgstr "{1}附近"
 msgid "Location"
 msgstr "位置"
 
-
 msgid "Drop item here to add it to your offer."
 msgstr "将物品拖放到此处以添加到报价中。"
 
@@ -10856,3 +10853,577 @@ msgstr "机器音量"
 
 msgid "Volume of the working machines' hum and grinding: drills, wells, generators, wind generators, batteries, processors, stills, looms, benches and lamps (the game: 100%)."
 msgstr "运转中机器的嗡嗡声和研磨声的音量：钻机、水井、发电机、风力发电机、电池、加工机、蒸馏器、织布机、工作台和灯（游戏：100%）。"
+
+msgid "Log in as a server admin (F10) to change server mod settings."
+msgstr "请先以服务器管理员身份登录（F10）以修改服务器模组设置。"
+
+msgid "Sync mods from server and join"
+msgstr "从服务器同步模组并加入"
+
+msgid "Trust code mods, sync and join"
+msgstr "信任代码模组、同步并加入"
+
+msgid "This server shares its mods directly into an isolated session folder. Your local mods/ and mods.cfg stay untouched."
+msgstr "此服务器会将模组直接同步到独立的会话目录中，不会改动你本地的 mods/ 与 mods.cfg。"
+
+msgid "Security warning: this server includes executable C# code mods ({1}). Only trust and join servers whose operators you trust."
+msgstr "安全警告：此服务器包含可执行的 C# 代码模组（{1}）。请仅在信任服务器运营者时选择信任并加入。"
+
+msgid "Downloading and verifying mods from {1} into an isolated session folder. The game restarts to join once ready."
+msgstr "正在从 {1} 下载并校验模组至独立会话目录。准备就绪后游戏将重新启动并加入。"
+
+msgid "Trust server code mods?"
+msgstr "信任服务器代码模组？"
+
+msgid "Server {1} requires executable C# code mods ({2}). They run programs on your computer; local mods/ and mods.cfg stay untouched. Trust this server's code mods and join?"
+msgstr "服务器 {1} 需要运行可执行的 C# 代码模组（{2}）。它们会在你的电脑上运行程序；本地 mods/ 与 mods.cfg 不会被改动。是否信任此服务器的代码模组并加入？"
+
+msgid "Trust and sync"
+msgstr "信任并同步"
+
+msgid "Cancelled joining {1}: code mods were not trusted."
+msgstr "已取消加入 {1}：未信任代码模组。"
+
+msgid "Syncing server mods from {1}..."
+msgstr "正在从 {1} 同步服务器模组..."
+
+msgid "Syncing {1} ({2}/{3})..."
+msgstr "正在同步 {1}（{2}/{3}）..."
+
+msgid "Direct mod sync failed: {1}"
+msgstr "直接同步模组失败：{1}"
+
+# MeitouCoop Personalized Launcher (Multiplayer, Identities, Dedicated Server, Brotli Archives, Coop Migration)
+msgid "Coop"
+msgstr "联机版"
+
+msgid "SERVER"
+msgstr "专用服"
+
+msgid "Dedicated server"
+msgstr "专用服务器"
+
+msgid "Client source"
+msgstr "客户端来源"
+
+msgid "Choose whether Play, Multiplayer join and Dedicated server launch an installed Yuuuunna/MeitouCoop release or a local build."
+msgstr "选择“开始游戏”、“加入服务器”与“专用服务器”启动已安装的 Yuuuunna/MeitouCoop 发行版，还是本地编译版本。"
+
+msgid "Installed release"
+msgstr "已安装发行版"
+
+msgid "Local client"
+msgstr "本地客户端"
+
+msgid "local client"
+msgstr "本地客户端"
+
+msgid "Path to a local MeitouClient executable or build folder; never overwritten by GitHub updates."
+msgstr "本地 MeitouClient 可执行文件或构建目录路径；绝不会被 GitHub 更新覆盖。"
+
+msgid "Find checkout build"
+msgstr "查找源码构建"
+
+msgid "Locate the newest MeitouClient build in your local source checkout"
+msgstr "在本地源码仓库中自动定位最新编译的 MeitouClient"
+
+msgid "Path to local MeitouClient build"
+msgstr "本地 MeitouClient 构建路径"
+
+msgid "Client source set to local client."
+msgstr "客户端来源已设为本地客户端。"
+
+msgid "Client source set to installed release."
+msgstr "客户端来源已设为已安装发行版。"
+
+msgid "Select local MeitouClient executable"
+msgstr "选择本地 MeitouClient 可执行文件"
+
+msgid "Selected local client: {1}"
+msgstr "已选择本地客户端：{1}"
+
+msgid "No local checkout build found under src/Meitou.Game/bin. Build the client or browse to its executable."
+msgstr "在 src/Meitou.Game/bin 下未找到本地构建。请先编译客户端或手动浏览选择可执行文件。"
+
+msgid "Found checkout build: {1}"
+msgstr "已找到源码构建：{1}"
+
+msgid "Ready: {1}"
+msgstr "就绪：{1}"
+
+msgid "Executable not found at '{1}'. Press Find checkout build or Browse."
+msgstr "在“{1}”未找到可执行文件。请点击“查找源码构建”或“浏览”。"
+
+msgid "Source: local client"
+msgstr "来源：本地客户端"
+
+msgid "Source: local client (missing)"
+msgstr "来源：本地客户端（未找到）"
+
+msgid "Source: release {1}"
+msgstr "来源：发行版 {1}"
+
+msgid "Source: installed release"
+msgstr "来源：已安装发行版"
+
+msgid "Start the configured local MeitouClient build"
+msgstr "启动已配置的本地 MeitouClient 构建"
+
+msgid "Local client executable not found: set its path or press Find checkout build in Settings."
+msgstr "未找到本地客户端可执行文件：请在“设置”中指定路径或点击“查找源码构建”。"
+
+msgid "Set a valid local client path in Settings first: its settings are shown here."
+msgstr "请先在“设置”中配置有效的本地客户端路径：此处将显示其画面设置。"
+
+msgid "Stop the hosted dedicated server first."
+msgstr "请先停止正在运行的专用服务器。"
+
+msgid "News: {1} could not be read"
+msgstr "新闻：无法读取 {1}"
+
+msgid "Enter host:port, udp://host:port or tcp://host:port, or pick a recent server."
+msgstr "输入 host:port、udp://host:port 或 tcp://host:port，或从最近服务器中选择。"
+
+msgid "127.0.0.1:27880"
+msgstr "127.0.0.1:27880"
+
+msgid "Clear recent"
+msgstr "清空历史"
+
+msgid "Transport and display name"
+msgstr "传输协议与显示名称"
+
+msgid "Socket transport when the address has no scheme, and optional in-game player name (--player-id)."
+msgstr "地址未带协议头时使用的套接字传输方式，以及可选的游戏内玩家名称（--player-id）。"
+
+msgid "UDP (default)"
+msgstr "UDP（默认）"
+
+msgid "TCP"
+msgstr "TCP"
+
+msgid "Player display name (optional)"
+msgstr "玩家显示名称（可选）"
+
+msgid "Join server"
+msgstr "加入服务器"
+
+msgid "Start MeitouClient and connect to this server using the selected player.key identity"
+msgstr "启动 MeitouClient 并使用所选 player.key 身份连接至该服务器"
+
+msgid "Synchronize server mods before joining"
+msgstr "加入前同步服务器模组"
+
+msgid "Automatically switch your session load order and fetch missing Workshop data mods before opening the world; code mods still ask for confirmation."
+msgstr "进入世界前自动切换会话加载顺序并获取缺失的创意工坊数据模组；代码模组仍会请求确认。"
+
+msgid "Cleared recent multiplayer servers."
+msgstr "已清空最近连接的多人服务器记录。"
+
+msgid "Enter a valid server address (host:port, udp://host:port or tcp://host:port)."
+msgstr "请输入有效的服务器地址（host:port、udp://host:port 或 tcp://host:port）。"
+
+msgid "Meitou {1} joining {2} ({3})."
+msgstr "Meitou {1} 正在加入 {2}（{3}）。"
+
+msgid "Meitou {1} ({2}{3}) joining {4} ({5})."
+msgstr "Meitou {1}（{2}{3}）正在加入 {4}（{5}）。"
+
+msgid "Player identity"
+msgstr "玩家密钥身份"
+
+msgid "Each identity keeps its own ECDSA P-256 player.key file so servers recognise your clan seat, admin permissions and allowlist entry across name changes."
+msgstr "每个身份拥有独立的 ECDSA P-256 player.key 文件，更改名称后服务器仍能识别你的氏族席位、管理员权限与白名单资格。"
+
+msgid "Delete the selected player identity key file"
+msgstr "删除所选玩家身份密钥文件"
+
+msgid "Open the folder holding your player.key identity files"
+msgstr "打开存放 player.key 身份文件的目录"
+
+msgid "Identity key"
+msgstr "身份公钥指纹"
+
+msgid "Share this public key fingerprint with a server host for allowlisting or legacy Coop save clan binding. Never share the .key file itself."
+msgstr "可将此公钥指纹发给服主用于白名单或旧版 Coop 存档氏族绑定。切勿分享 .key 私钥文件本身。"
+
+msgid "Copy key"
+msgstr "复制指纹"
+
+msgid "Copy the key_... identity string to the clipboard"
+msgstr "将 key_... 身份字符串复制到剪贴板"
+
+msgid "Add or import identity"
+msgstr "新建或导入身份"
+
+msgid "Create a separate identity for testing another clan seat, or import an existing player.key backup."
+msgstr "创建独立身份以测试其他氏族席位，或导入已有的 player.key 备份文件。"
+
+msgid "Import key"
+msgstr "导入密钥"
+
+msgid "Import an existing player.key file under the typed identity name"
+msgstr "将已有 player.key 文件导入为所填身份名称"
+
+msgid "Create identity"
+msgstr "创建身份"
+
+msgid "Generate a new ECDSA P-256 player.key under this name"
+msgstr "以此名称生成新的 ECDSA P-256 player.key"
+
+msgid "New identity name"
+msgstr "新身份名称"
+
+msgid "Active player identity: {1} ({2})."
+msgstr "当前玩家身份：{1}（{2}）。"
+
+msgid "Copied player identity {1}."
+msgstr "已复制玩家身份 {1}。"
+
+msgid "Type a name for the new player identity."
+msgstr "请输入新玩家身份的名称。"
+
+msgid "Created player identity '{1}' ({2})."
+msgstr "已创建玩家身份“{1}”（{2}）。"
+
+msgid "Could not create player identity: {1}"
+msgstr "无法创建玩家身份：{1}"
+
+msgid "Select player.key file"
+msgstr "选择 player.key 文件"
+
+msgid "Imported player identity '{1}' ({2})."
+msgstr "已导入玩家身份“{1}”（{2}）。"
+
+msgid "Could not import player.key: {1}"
+msgstr "无法导入 player.key：{1}"
+
+msgid "Delete player identity?"
+msgstr "删除玩家身份？"
+
+msgid "Delete identity '{1}' ({2})? Servers will no longer recognise this key unless you kept a backup."
+msgstr "确定删除身份“{1}”（{2}）吗？除非留有备份，否则服务器将不再识别该密钥。"
+
+msgid "Deleted player identity '{1}'."
+msgstr "已删除玩家身份“{1}”。"
+
+msgid "Could not delete player identity: {1}"
+msgstr "无法删除玩家身份：{1}"
+
+msgid "World save slot"
+msgstr "世界存档槽位"
+
+msgid "Select or type a save folder under save/ (loads an existing world when present, else starts a new game and saves into that slot)."
+msgstr "选择或输入 save/ 下的存档目录名（存在时加载已有世界，否则创建新开局并保存到该槽位）。"
+
+msgid "Existing saves"
+msgstr "已有存档"
+
+msgid "Save slot name"
+msgstr "存档槽位名称"
+
+msgid "Open saves"
+msgstr "打开存档目录"
+
+msgid "Network and player mode"
+msgstr "网络与玩家模式"
+
+msgid "Listen port, loopback Source RCON port, socket transport, and Free clans (meitou-factions/) vs Shared coop roster mode."
+msgstr "监听端口、本地回环 Source RCON 端口、传输协议，以及自由氏族（meitou-factions/）或共享合作模式。"
+
+msgid "Replication listen port (--listen)"
+msgstr "复制监听端口（--listen）"
+
+msgid "RCON"
+msgstr "RCON"
+
+msgid "Loopback Source RCON port (--rcon-port)"
+msgstr "本地回环 Source RCON 端口（--rcon-port）"
+
+msgid "Free clans"
+msgstr "自由氏族"
+
+msgid "Shared coop"
+msgstr "共享合作"
+
+msgid "Capacity and new-game start"
+msgstr "人数上限与新开局剧本"
+
+msgid "Maximum seated players (0 = no cap), new-game start record when creating a fresh world, and idle clock pause."
+msgstr "最大同时在线人数（0 为不限）、新建世界时的开局剧本，以及无人在线时自动暂停。"
+
+msgid "Max"
+msgstr "上限"
+
+msgid "Maximum seated players (--max-players)"
+msgstr "最大在线人数（--max-players）"
+
+msgid "Wanderer"
+msgstr "流浪者 (Wanderer)"
+
+msgid "Start record when creating a new world"
+msgstr "创建新世界时使用的开局记录"
+
+msgid "Pause when empty"
+msgstr "无人在线时暂停"
+
+msgid "Join local server"
+msgstr "加入本地服"
+
+msgid "Launch MeitouClient connected to 127.0.0.1 on the hosted listen port"
+msgstr "启动 MeitouClient 连接至 127.0.0.1 的当前监听端口"
+
+msgid "Save world"
+msgstr "保存世界"
+
+msgid "Send an RCON save command to the running server"
+msgstr "向运行中的服务器发送 RCON 保存指令"
+
+msgid "Stop server"
+msgstr "停止服务器"
+
+msgid "Save over RCON, shut down cleanly, and create a Brotli save archive"
+msgstr "通过 RCON 保存并安全关闭，同时创建 Brotli 压缩归档"
+
+msgid "Start server"
+msgstr "启动服务器"
+
+msgid "Write meitou.server.json and start MeitouClient --server --no-gpu"
+msgstr "写入 meitou.server.json 并启动无头服务器 MeitouClient --server --no-gpu"
+
+msgid "Open log"
+msgstr "打开日志"
+
+msgid "Live server log and RCON console"
+msgstr "实时服务器日志与 RCON 控制台"
+
+msgid "Send command"
+msgstr "发送指令"
+
+msgid "RCON command (status, players, save, say ...)"
+msgstr "RCON 指令（status、players、save、say ...）"
+
+msgid "Brotli save backups and retention"
+msgstr "Brotli 存档压缩备份与容量保留"
+
+msgid "Packs the active save folder into verified Brotli quality-6 archives (snapshot.br + manifest.json) and prunes older snapshots while keeping the newest overall and newest per local calendar day."
+msgstr "将当前存档目录压缩为带校验的 Brotli 6 级归档（snapshot.br + manifest.json），按容量上限清理旧归档，并始终保留最新归档及每个本地日历日的最新归档。"
+
+msgid "Archive on server stop"
+msgstr "关服时自动归档"
+
+msgid "2.0"
+msgstr "2.0"
+
+msgid "Maximum archive directory size in GiB (0 disables automatic pruning)"
+msgstr "归档目录最大容量（GiB，设为 0 禁用自动清理）"
+
+msgid "Prune now"
+msgstr "立即清理"
+
+msgid "Archive save now"
+msgstr "立即归档存档"
+
+msgid "Compressed save archives"
+msgstr "已压缩的存档归档"
+
+msgid "Verify SHA-256 checksums and atomically restore any snapshot back to save/."
+msgstr "校验 SHA-256 摘要并将所选快照原子恢复至 save/ 目录。"
+
+msgid "Open archives"
+msgstr "打开归档目录"
+
+msgid "Restore archive"
+msgstr "恢复归档"
+
+msgid "Verify and restore the selected Brotli snapshot into save/"
+msgstr "校验并将所选 Brotli 快照恢复至 save/"
+
+msgid "No save archives yet"
+msgstr "暂无存档归档"
+
+msgid "Migrate legacy Coop checkpoint"
+msgstr "迁移旧版 Coop 检查点"
+
+msgid "Losslessly converts a legacy MeitouCoop checkpoint folder (current.json store root, v2 snapshot.br or v1 loose world/) into a ready-to-play FreeClans multiplayer save."
+msgstr "将旧版 MeitouCoop 检查点目录（current.json 根目录、v2 snapshot.br 或 v1 world/）无损转换为可直接游玩的 FreeClans 多人氏族存档。"
+
+msgid "Legacy Coop checkpoint folder (current.json or snapshot)"
+msgstr "旧版 Coop 检查点目录（含 current.json 或快照文件夹）"
+
+msgid "Target save name and host account"
+msgstr "目标存档名与主机账号"
+
+msgid "Output save slot under save/, optional Coop account promoted to primary host faction, and optional account=key_hex pre-bindings."
+msgstr "写入 save/ 下的目标存档名、可选提升为主机阵营的旧版 Coop 账号，以及可选的 account=key_hex 预绑定列表。"
+
+msgid "Migrated save name (e.g. coop-clans)"
+msgstr "迁移后存档名（如 coop-clans）"
+
+msgid "Host Coop account (optional)"
+msgstr "主机 Coop 账号名（可选）"
+
+msgid "Bind active key"
+msgstr "绑定当前密钥"
+
+msgid "Insert <hostAccount>=<active key_hex> into the bindings field"
+msgstr "将 <账号名>=<当前 key_hex> 填入绑定输入框"
+
+msgid "Optional bindings: Alice=key_0123..., Bob=key_89ab..."
+msgstr "可选预绑定：Alice=key_0123..., Bob=key_89ab..."
+
+msgid "Migrate legacy Coop checkpoint..."
+msgstr "迁移旧版 Coop 检查点..."
+
+msgid "Writes quick.save, meitou-factions/factions.json, squads.save, and migration-report.json."
+msgstr "生成 quick.save、meitou-factions/factions.json、squads.save 与 migration-report.json。"
+
+msgid "Server listen port must be between 1 and 65535."
+msgstr "服务器监听端口必须在 1 到 65535 之间。"
+
+msgid "RCON port must be between 1 and 65535 and different from the listen port."
+msgstr "RCON 端口必须在 1 到 65535 之间，且不能与监听端口相同。"
+
+msgid "Max players must be 0 or greater."
+msgstr "最大玩家数必须大于或等于 0。"
+
+msgid "Max archive size (GiB) must be 0 or a positive number."
+msgstr "最大归档容量（GiB）必须为 0 或正数。"
+
+msgid "No Brotli save archives in save-archives/ yet."
+msgstr "save-archives/ 下尚无 Brotli 存档归档。"
+
+msgid "{1} archive(s), {2} total compressed in save-archives/."
+msgstr "save-archives/ 中共有 {1} 个归档，压缩后总计 {2}。"
+
+msgid "{1} · {2} (Day {3}, {4} clans, {5})"
+msgstr "{1} · {2}（第 {3} 天，{4} 个氏族，{5}）"
+
+msgid "Running (listening)"
+msgstr "运行中（正在监听）"
+
+msgid "Starting..."
+msgstr "正在启动..."
+
+msgid "Stopped (exit {1})"
+msgstr "已停止（退出码 {1}）"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Dedicated server stopped (exit code {1})."
+msgstr "专用服务器已停止（退出码 {1}）。"
+
+msgid "Dedicated server started ({1}) on port {2}."
+msgstr "专用服务器已启动（{1}），监听端口 {2}。"
+
+msgid "Could not start dedicated server: {1}"
+msgstr "无法启动专用服务器：{1}"
+
+msgid "Server saved: {1}"
+msgstr "服务器已保存：{1}"
+
+msgid "Save command sent to dedicated server."
+msgstr "已向专用服务器发送保存指令。"
+
+msgid "Server save failed: {1}"
+msgstr "服务器保存失败：{1}"
+
+msgid "Saving and stopping dedicated server..."
+msgstr "正在保存并关闭专用服务器..."
+
+msgid "RCON error: {1}"
+msgstr "RCON 错误：{1}"
+
+msgid "RCON command failed: {1}"
+msgstr "RCON 指令失败：{1}"
+
+msgid "RCON stop did not answer ({1}); terminating server process."
+msgstr "RCON 停止指令未响应（{1}）；正在终止服务器进程。"
+
+msgid "Exit code: {1}"
+msgstr "退出码：{1}"
+
+msgid "Select or enter a world save slot to archive."
+msgstr "请先选择或输入要归档的世界存档槽位。"
+
+msgid "Could not flush live save before archiving: {1}"
+msgstr "归档前无法刷新实时存档：{1}"
+
+msgid "Save folder '{1}' was not found under save/."
+msgstr "在 save/ 下未找到存档目录“{1}”。"
+
+msgid "Compressing save '{1}' with Brotli..."
+msgstr "正在使用 Brotli 压缩存档“{1}”..."
+
+msgid "Server stopped; archived '{1}' ({2}, {3} old archive(s) pruned)."
+msgstr "服务器已停止；已归档“{1}”（{2}，已清理 {3} 个旧归档）。"
+
+msgid "Archived '{1}' -> {2} ({3}, {4} pruned)."
+msgstr "已归档“{1}” -> {2}（{3}，已清理 {4} 个）。"
+
+msgid "Save archive failed: {1}"
+msgstr "存档归档失败：{1}"
+
+msgid "Archive pruning is disabled when Max archive size is 0 GiB."
+msgstr "最大归档容量设为 0 GiB 时已禁用自动清理。"
+
+msgid "Pruned save archives: kept {1} ({2}), removed {3} ({4} freed)."
+msgstr "已清理存档归档：保留 {1} 个（{2}），删除 {3} 个（释放 {4}）。"
+
+msgid "Archive prune failed: {1}"
+msgstr "归档清理失败：{1}"
+
+msgid "Restore save archive?"
+msgstr "恢复存档归档？"
+
+msgid "Overwrite existing save slot '{1}' with archive '{2}'?"
+msgstr "要用归档“{2}”覆盖现有存档槽位“{1}”吗？"
+
+msgid "Verifying and restoring archive '{1}'..."
+msgstr "正在校验并恢复归档“{1}”..."
+
+msgid "Restored archive '{1}' into save/{2}."
+msgstr "已将归档“{1}”恢复至 save/{2}。"
+
+msgid "Archive restore failed: {1}"
+msgstr "恢复归档失败：{1}"
+
+msgid "Select legacy MeitouCoop checkpoint folder"
+msgstr "选择旧版 MeitouCoop 检查点目录"
+
+msgid "Choose an existing legacy MeitouCoop checkpoint folder first."
+msgstr "请先选择已存在的旧版 MeitouCoop 检查点目录。"
+
+msgid "Enter a valid target save name for the migrated FreeClans world."
+msgstr "请输入迁移后 FreeClans 世界的有效存档名称。"
+
+msgid "Invalid key binding: {1}"
+msgstr "无效的密钥绑定：{1}"
+
+msgid "Overwrite save slot?"
+msgstr "覆盖存档槽位？"
+
+msgid "Save slot '{1}' already exists. Replace it with the migrated Coop checkpoint?"
+msgstr "存档槽位“{1}”已存在。是否用迁移后的 Coop 检查点替换它？"
+
+msgid "Overwrite"
+msgstr "覆盖"
+
+msgid "Migrating legacy Coop checkpoint into save/{1}..."
+msgstr "正在将旧版 Coop 检查点迁移至 save/{1}..."
+
+msgid "Migrated Coop checkpoint into save/{1} ({2} clan(s))."
+msgstr "已将 Coop 检查点迁移至 save/{1}（共 {2} 个氏族）。"
+
+msgid "Coop checkpoint migration failed: {1}"
+msgstr "Coop 检查点迁移失败：{1}"
+
+msgid "Host faction: {1} ({2}) · {3} cats · {4} squad(s), {5} character(s)"
+msgstr "主机阵营：{1}（{2}）· {3} 凯特 · {4} 支小队，{5} 名角色"
+
+msgid "Clan {1}: {2} · {3} cats · {4} squad(s), {5} char(s), {6} outpost(s), {7} site(s), {8} house(s) [{9}]"
+msgstr "氏族 {1}：{2} · {3} 凯特 · {4} 支小队，{5} 名角色，{6} 处据点，{7} 座自建建筑，{8} 处房产 [{9}]"
+
+msgid "Account {1} (#{2}) -> {3}{4}"
+msgstr "账号 {1}（#{2}）-> {3}{4}"

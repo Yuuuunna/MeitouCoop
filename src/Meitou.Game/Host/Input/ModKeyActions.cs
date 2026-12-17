@@ -60,6 +60,11 @@ public sealed class ModKeyAction
     /// Whether one of its keys was down at the last control tick; written and read on the host's thread (interface code), never the tick's.
     /// </summary>
     public bool Held { get; internal set; }
+
+    /// <summary>
+    /// This action belongs to the captured world input map, separate from normal gameplay and build keys.
+    /// </summary>
+    internal bool Captured { get; init; }
     /// <summary>
     /// Set when a press threw: it gets no more presses this session.
     /// </summary>
@@ -106,7 +111,7 @@ public sealed class ModKeyAction
     {
         ArgumentNullException.ThrowIfNull(keys);
         if (Bindings is not { } bindings) return false;
-        if (keys.Any(k => InputBindings.Reserved(k) || InputBindings.HostKey(k))) return false;
+        if (keys.Any(k => InputBindings.ReservedFor(k, Captured) || InputBindings.HostKey(k))) return false;
 
         var distinct = keys.Distinct().ToArray();
         foreach (var key in distinct) bindings.TakeFrom(Action, key);
@@ -137,7 +142,7 @@ public sealed class ModKeyAction
     /// <paramref name="pending"/> ones: a bad name or label, a name the mod has already, or a default key the settings keep for themselves; null when
     /// it can. A default the game takes before the bindings (<see cref="InputBindings.HostKey"/>) is only left out, with a log line.
     /// </summary>
-    internal static string? Refusal(string name, string label, IReadOnlyList<Binding> defaults, IEnumerable<ModKeyAction> pending)
+    internal static string? Refusal(string name, string label, IReadOnlyList<Binding> defaults, IEnumerable<ModKeyAction> pending, bool captured = false)
     {
         if (name.Length is 0 or > MaxName || !name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-'))
             return $"Key action name '{name}' must be 1 to {MaxName} letters, digits, '_', '.' or '-'.";
@@ -145,7 +150,7 @@ public sealed class ModKeyAction
             return $"A key action's label is 1 to {MaxLabel} characters on one line.";
         if (pending.Any(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))) return $"The mod already has a key action '{name}'.";
         foreach (var binding in defaults)
-            if (InputBindings.Reserved(binding)) return $"{binding} is kept by the settings; a key action cannot take it.";
+            if (InputBindings.ReservedFor(binding, captured)) return $"{binding} is kept by the settings; a key action cannot take it.";
         return null;
     }
 }
@@ -255,7 +260,7 @@ sealed class ModKeyBindings(IReadOnlyList<ModKeyAction> actions)
         var kept = new List<Binding>();
         foreach (var binding in keys)
         {
-            if (InputBindings.Reserved(binding) || InputBindings.HostKey(binding))
+            if (InputBindings.ReservedFor(binding, action.Captured) || InputBindings.HostKey(binding))
                 problems.Add($"{action.Owner}: {action.Name} {kind} {binding} is kept by the game; left out");
             else if (bindings.Holder(binding, action.Action) is { } other)
                 problems.Add($"{action.Owner}: {action.Name} {kind} {binding} is {Name(other)}'s; left out");

@@ -143,6 +143,43 @@ public sealed partial class DialogueSystem
     }
 
     /// <summary>
+    /// Recruits for the payer's own squad after checking the same session grants as a paid dialogue. The fee is charged only after joining.
+    /// </summary>
+    internal bool RecruitForPayment(World world, CharacterId recruit, CharacterId payer, int fee, bool contextualRecruit)
+    {
+        var table = world.Characters;
+        if (fee < 0 || !table.TryResolveNext(recruit, out int slot) || table.Cold(slot) is not { IsPlayer: false } npc
+            || !table.TryResolveNext(payer, out int actor) || table.Cold(actor) is not { IsPlayer: true } talker
+            || !Awake(table, actor) || !Talkable(table, slot) || !InTalkRange(world, slot, actor)) return false;
+        if (!contextualRecruit && (_data.Relations.IsHostile(npc.Faction, talker.Faction)
+            || UniqueCharacters.IsUnique(_data.Db.Find(npc.RecordId)) || !Recruitable(world, _data, slot))) return false;
+        if (world.Players.Of(talker.Faction) is not { } pf || pf.Money < fee) return false;
+
+        var seat = world.Players.Seats.FirstOrDefault(s => s.Faction == pf && s.MayOrder(table, payer))
+            ?? world.Players.Seats.FirstOrDefault(s => s.Faction == pf)
+            ?? world.Player.Seat;
+        if (!JoinPlayer(world, _data, slot, seat, talker)) return false;
+        if (fee > 0) pf.Money -= fee;
+        return true;
+    }
+
+    /// <summary>
+    /// Checks a consensual recruitment into the specified squad without creating a replacement squad or changing the roster.
+    /// </summary>
+    internal Action? PrepareNegotiatedRecruit(World world, PlayerSeat? issuer, CharacterId recruit, CharacterId payer, int squadId)
+    {
+        var table = world.Characters;
+        if (!table.TryResolveNext(recruit, out int slot) || table.Cold(slot) is not { IsPlayer: false, IsImprisoned: false, SlaveState: not 1 }
+            || !table.TryResolveNext(payer, out int actor) || table.Cold(actor) is not { IsPlayer: true } talker
+            || !Awake(table, actor) || !Talkable(table, slot) || !InTalkRange(world, slot, actor)) return null;
+        if (issuer is not null && !issuer.MayOrder(table, payer)) return null;
+        if (world.Squads.Find(squadId) is not { } squad || squad.Faction != talker.Faction
+            || squad.Members.Count >= _data.Bodies.MaxSquadSize || world.Squads.All.Where(s => s.Faction == talker.Faction && !s.Uncounted).Sum(s => s.Members.Count) >= _data.Bodies.MaxFactionSize) return null;
+
+        return () => Join(world, _data, slot, squad, talker.Faction);
+    }
+
+    /// <summary>
     /// <see cref="JoinPlayer(World, PopulationData, int, PlayerSeat, CharacterCold?)"/> for the first seat, for callers outside the system (the debug
     /// menu's Recruit row).
     /// </summary>
@@ -241,7 +278,10 @@ public sealed partial class DialogueSystem
         world.Saved?.Leave(mc);
         if (world.Squads.Find(mc.SquadId) is not { } old) return;
         old.Members.Remove(me);
-        if (old.Leader == me) old.Leader = SquadRegistry.Successor(old.Members, world.Characters);
+        if (old.Backup == me) old.Backup = CharacterId.None;
+        if (old.Leader != me) return;
+        old.Leader = SquadRegistry.Successor(old.Members, world.Characters);
+        if (Cold(world, old.Leader) is { } successor) successor.Role = (int)SquadRole.Leader;
     }
 
     /// <summary>

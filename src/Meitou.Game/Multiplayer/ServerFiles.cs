@@ -4,7 +4,8 @@ namespace Meitou.Game.Multiplayer;
 
 /// <summary>
 /// The files of the servers this game runs, in its data folder: the allowlist (docs/replication.md "Identity"; while it exists, only the identities
-/// it lists join; one identity a line, <c>#</c> starts a comment) and the moderation file (the bans and mutes, "Moderation").
+/// it lists join; one identity a line, <c>#</c> starts a comment), the moderation file (the bans and mutes, "Moderation"), and the persisted
+/// live server code-mod settings (<c>multiplayer/mod-settings.json</c>).
 /// </summary>
 static class ServerFiles
 {
@@ -17,4 +18,9 @@ static class ServerFiles
     /// The moderation file.
     /// </summary>
     internal static string Moderation => DataFolder.Folder("multiplayer", "moderation.json");
+
+    /// <summary>
+    /// Persisted server code-mod setting values modified by DMs/admins or RCON (<c>&lt;data&gt;/multiplayer/mod-settings.json</c>).
+    /// </summary>
+    internal static string ModSettings => DataFolder.Folder("multiplayer", "mod-settings.json");
 }

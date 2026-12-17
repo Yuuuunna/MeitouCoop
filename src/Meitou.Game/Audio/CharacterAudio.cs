@@ -578,7 +578,9 @@ sealed class CharacterAudio(GameHost host)
             PlayLooseSound(sounds, in e, posted, subject, eye, posts, playing);
             return;
         }
+        Vector3? anchored = posted.Anchor is { } anchor ? host.Modding.LocateEffectAnchor(anchor) : null;
         if (e.Kind == SoundKind.PostedInterface) posts.OnInterface(name, group, value, playing);
+        else if (anchored is { } anchorPoint) posts.At(anchorPoint, eye, name, group, value, playing);
         else if (e.Subject.IsNone) posts.At(e.Position, eye, name, group, value, playing);
         else if (group is null) sounds.Job(subject, name, CharacterSounds.EventLimit, playing: playing);
         else if (sounds.TryPlace(subject, out var at)) posts.At(at, eye, name, group, value, playing);
@@ -606,7 +608,9 @@ sealed class CharacterAudio(GameHost host)
         if (posts.Loose(posted.Event) is not { } pcm) return;
 
         float db = 20 * MathF.Log10(Math.Clamp(posted.Volume, 1e-4f, 4));
+        Vector3? anchored = posted.Anchor is { } anchor ? host.Modding.LocateEffectAnchor(anchor) : null;
         if (e.Kind == SoundKind.PostedInterface) posts.LooseOnInterface(posted.Event, pcm, db, playing);
+        else if (anchored is { } anchorPoint) posts.LooseAt(anchorPoint, eye, posted.Event, pcm, db, playing);
         else if (e.Subject.IsNone) posts.LooseAt(e.Position, eye, posted.Event, pcm, db, playing);
         else if (sounds.TryPlace(subject, out var at)) posts.LooseAt(at, eye, posted.Event, pcm, db, playing);
     }

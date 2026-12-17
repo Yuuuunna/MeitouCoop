@@ -208,6 +208,7 @@ sealed partial class PlayerInterface
         ("storage", "Kenshi_InventoryGenericWindow", false), ("building-own", "Kenshi_GenericBuildingWindow", false),
         ("bench-own", "Kenshi_InventoryResearchWindow", false), ("storage-own", "Kenshi_InventoryGenericWindow", false),
         ("build", "Kenshi_BuildWindow", false), ("editor", "Kenshi_CharacterEditor", true), ("dialogue", "Kenshi_ConversationPanel", true),
+        (DialogueWindow.ModScreen, "Kenshi_ConversationPanel", false),
         ("file", "Kenshi_OpenSaveFileDialog", true), ("prospect", "Kenshi_ProspectingWindow", false), ("tutorials", "Kenshi_TutorialsWindow", false),
         ("leveleditor", "Kenshi_LevelEditor", false),
         (TradeWindows.CharacterTradeScreen, "Kenshi_CharacterSelectionWindow", false),
@@ -285,6 +286,9 @@ sealed partial class PlayerInterface
         FaithfulScreens.Activated += ScreenRouter.FaithfulAction;
         _uiHost.Diagnostic += d => Console.Error.WriteLine($"ui        {d.Extension} {d.Operation}: {d.Error.Message}");
         _uiHost.Measurer = MeasureCaption;
+        _uiHost.FocusCamera = FocusCamera;
+        _uiHost.SelectCharacter = SelectModCharacter;
+        _uiHost.ReadModView = id => Session.CurrentSnapshot.ModViews.GetValueOrDefault(id);
         _uiRegistration = _uiHost.Register(new PlayerUiExtension(ExecuteUiAction));
     }
 
@@ -698,6 +702,8 @@ sealed partial class PlayerInterface
     {
         if (IsItemWindow(kind)) return InventoryWindows.WindowCharacter(screen);
         if (kind == "dialogue") return snapshot.Conversation is { } talk ? snapshot.Characters.FirstOrDefault(c => c.Id == talk.Npc) : null;
+        if (screen == DialogueWindow.ModScreen && DialogueWindow.ModPortraitCharacters is { } panel)
+            return snapshot.Characters.FirstOrDefault(c => c.Id == panel.Npc);
 
         var selected = Selected().FirstOrDefault();
         return kind == UiScreens.Hud ? selected ?? Lead() : selected;
@@ -730,6 +736,17 @@ sealed partial class PlayerInterface
         _uiHost.DialogueReplies(new UiDialogueContext(talk, Session.CurrentSnapshot, () => Session.CommandTick, Say));
 
     /// <summary>
+    /// Whether any UI extension supplies a native conversation panel.
+    /// </summary>
+    internal bool HasModDialoguePanels => _uiHost.HasDialoguePanels;
+
+    /// <summary>
+    /// The extension conversation for the current frame, when gameplay screens are available.
+    /// </summary>
+    internal UiDialoguePanel? ModDialoguePanel() => TitleOpen || CharacterEditor.EditorOpen ? null :
+        _uiHost.DialoguePanel(new(Session.CurrentSnapshot, _uiHost.FrameContext(UiMode, Width, Height), () => Session.CommandTick, Say));
+
+    /// <summary>
     /// Future code-mod loader entry point; disposal removes the extension's owned registrations.
     /// </summary>
     public IDisposable RegisterUiExtension(IUiExtension extension) => _uiHost.Register(extension);
@@ -759,6 +776,17 @@ sealed partial class PlayerInterface
     /// The tint a game map marker is drawn in after the extensions' filters, null to hide it (<see cref="UiHost.FilterMapMarker"/>).
     /// </summary>
     internal System.Numerics.Vector4? FilterMapMarker(UiMapMarkerAsk ask) => _uiHost.FilterMapMarker(ask);
+
+    /// <summary>
+    /// Whether any UI extension adds lines to world map place tooltips (<see cref="UiHost.HasMapPlaceTooltipLines"/>).
+    /// </summary>
+    internal bool HasMapPlaceTooltipLines => _uiHost.HasMapPlaceTooltipLines;
+
+    /// <summary>
+    /// The lines the UI extensions add to <paramref name="place"/>'s world map tooltip (<see cref="UiHost.MapPlaceTooltipLines"/>).
+    /// </summary>
+    internal IReadOnlyList<UiMapPlaceTooltipLine> ModMapPlaceTooltipLines(UiMapPlaceTooltipContext place) =>
+        _uiHost.MapPlaceTooltipLines(place);
 
     /// <summary>
     /// The markers the UI extensions add to the world map (<see cref="UiHost.MapMarkers(UiMapContext, Func{string, bool}, Func{string, string})"/>),
@@ -1498,6 +1526,17 @@ sealed partial class PlayerInterface
     #region Clicks and actions
 
     /// <summary>
+    /// Whether a mod overlay currently accepts native references.
+    /// </summary>
+    internal bool HasNativeDrop => DialogueWindow.HasNativeDrop || _uiHost.HasNativeDrop;
+
+    /// <summary>
+    /// Offers a native window's read-only reference to the overlay drop target.
+    /// </summary>
+    internal bool DropNative(Vector2 point, UiNativeReference reference) => UiVisible && !FaithfulScreens.HasModal &&
+        (DialogueWindow.DropNative(point, reference) || _uiHost.DropNative(point, reference));
+
+    /// <summary>
     /// The squad bar member last clicked, for the double click (-1 for none).
     /// </summary>
     int _lastMemberClick = -1;
@@ -1630,6 +1669,7 @@ sealed partial class PlayerInterface
         }
         if (ModScreenPointerDown(p, MouseButton.Left)) return true;
         if (InventoryWindows.InventoryPointerDown(p)) return true;
+        StatsWindow.CaptureReference(p);
         if (ScreenThumbDown(p)) return true;
         if (ItemsWindow.PointerDown(p)) return true;
         if (WorldMap.MapPointerDown(p, MouseButton.Left)) return true;

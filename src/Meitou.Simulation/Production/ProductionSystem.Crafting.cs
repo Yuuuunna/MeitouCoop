@@ -685,4 +685,67 @@ public sealed partial class ProductionSystem
         if (Placed(root, item, bagFirst) < units && item.Quantity > 0) state.Done.Insert(index, item);
         world.Machines.Touch();
     }
+
+    internal bool QueueCraftTrusted(World world, BuildSite site, Machine machine, string optionKey, int count)
+    {
+        if (count <= 0 || count > MaxCraftQueue || machine.Craft is not { } state || machine.Data.Craft is not { } bench || site.Owner < 0)
+            return false;
+        var research = world.Players.ResearchOf(site.Owner);
+        if (bench.Options.FirstOrDefault(o => o.Key == optionKey) is not { } option || !CanCraft(research, bench, option))
+            return false;
+
+        int before = state.Queue.Count;
+        for (int i = 0; i < count && state.Queue.Count < MaxCraftQueue; i++)
+            state.Queue.Add(new CraftJob(RecipeOf(machine, option)));
+        if (state.Queue.Count == before) return false;
+
+        state.QueueRevision++;
+        Bind(world, machine, state, state.Queue[0]);
+        world.Machines.Touch();
+        return true;
+    }
+
+    internal bool CancelCraftTrusted(World world, Machine machine, int index)
+    {
+        if (machine.Craft is not { } state || index < 0 || index >= state.Queue.Count) return false;
+        state.Queue.RemoveAt(index);
+        state.QueueRevision++;
+        if (state.Queue.Count > 0) Bind(world, machine, state, state.Queue[0]);
+        world.Machines.Touch();
+        return true;
+    }
+
+    internal bool QueueResearchTrusted(World world, string id, int faction, PlayerSeat? issuer = null)
+    {
+        _ = issuer;
+        if (faction < 0 || string.IsNullOrEmpty(id)) return false;
+        if (world.Players.Of(faction) is { } pf)
+        {
+            int before = pf.Research.Queue.Count;
+            Queue(world, pf, id);
+            return pf.Research.Queue.Count > before || pf.Research.IsUnlocked(id);
+        }
+        var state = world.Players.ResearchOf(faction);
+        if (state.IsUnlocked(id) || Research(id) is null) return false;
+        int b = state.Queue.Count;
+        state.Enqueue(id);
+        if (state.Queue.Count > b) world.Machines.Touch();
+        return state.Queue.Count > b;
+    }
+
+    internal bool CancelResearchTrusted(World world, int faction, string id)
+    {
+        if (faction < 0 || string.IsNullOrEmpty(id)) return false;
+        if (world.Players.Of(faction) is { } pf)
+        {
+            int before = pf.Research.Queue.Count;
+            CancelQueuedResearch(world, pf, id);
+            return pf.Research.Queue.Count < before;
+        }
+        var state = world.Players.ResearchOf(faction);
+        if (!state.Dequeue(id)) return false;
+        world.Machines.Touch();
+        return true;
+    }
+
 }

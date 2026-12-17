@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using System.Text;
 using Meitou.Data.Gameplay;
 using Meitou.Data.Ui;
 using Meitou.Game.Host.Input;
@@ -719,8 +720,10 @@ sealed class WorldMap(PlayerInterface player)
                 if ((snapshot.Towns[i] & TownKnowledge.Discovered) != 0 && towns[i].Town.Type is not (TownType.NestMarker or TownType.Null))
                 {
                     var town = towns[i].Town;
-                    AddPlace(ref frame, "map-town-" + i, town.Type, town.ShownName(), town.ShownName(unexplored: true), town.Faction,
-                        towns[i].Position, snapshot.Towns[i], TwinLevel(snapshot, i));
+                    var twin = TwinOutpost(snapshot, i);
+                    AddPlace(ref frame, snapshot, "map-town-" + i, town.Type, town.ShownName(), town.ShownName(unexplored: true), town.Faction,
+                        towns[i].Position, snapshot.Towns[i], twin?.Level ?? 0, townIndex: i, instanceId: towns[i].InstanceId, record: town.Id,
+                        outpostNumber: twin?.Number ?? 0);
                 }
             }
         }
@@ -728,7 +731,8 @@ sealed class WorldMap(PlayerInterface player)
         foreach (var camp in snapshot.Camps)
         {
             if ((camp.Known & TownKnowledge.Discovered) != 0 && camp.Position is { } at)
-                AddPlace(ref frame, "map-camp-" + camp.Site, TownType.Nest, camp.ShownName(), "", camp.FactionId, at, camp.Known, level: null);
+                AddPlace(ref frame, snapshot, "map-camp-" + camp.Site, TownType.Nest, camp.ShownName(), "", camp.FactionId, at, camp.Known,
+                    level: null, instanceId: camp.Site.ToString(CultureInfo.InvariantCulture));
         }
 
         // The player's outposts: TOWN player_town_template (type 1), in the same town list, made discovered and explored (FUN_140934e10). A placed
@@ -737,20 +741,21 @@ sealed class WorldMap(PlayerInterface player)
         {
             if (outpost.Twin) continue;
 
-            AddPlace(ref frame, "map-outpost-" + outpost.Number, TownType.Outpost,
+            AddPlace(ref frame, snapshot, "map-outpost-" + outpost.Number, TownType.Outpost,
                 player.ShownName("outpost", Simulation.Construction.PlayerTown.Template, outpost.Name), "", MapFactionId?.Invoke(outpost.Owner),
-                outpost.Position, TownKnowledge.Discovered | TownKnowledge.Explored, outpost.Level);
+                outpost.Position, TownKnowledge.Discovered | TownKnowledge.Explored, outpost.Level,
+                record: Simulation.Construction.PlayerTown.Template, outpostNumber: outpost.Number);
         }
     }
 
     /// <summary>
     /// The level of placed town <paramref name="site"/>: its twin's (every placed town of a human faction has one), null without.
     /// </summary>
-    static int? TwinLevel(WorldSnapshot snapshot, int site)
+    static OutpostSnapshot? TwinOutpost(WorldSnapshot snapshot, int site)
     {
         foreach (var outpost in snapshot.Outposts)
         {
-            if (outpost.Twin && outpost.Site == site) return outpost.Level;
+            if (outpost.Twin && outpost.Site == site) return outpost;
         }
 
         return null;
@@ -794,8 +799,8 @@ sealed class WorldMap(PlayerInterface player)
     /// not null, or a non-nest of the viewer's faction without one) takes its level's group (<see cref="PlayerTownGroup"/>), sized by its type all
     /// the same (<c>FUN_14048fd10</c>).
     /// </summary>
-    void AddPlace(ref MapFrame frame, string name, TownType type, string townName, string unexploredName, string? factionId, Vector3 position,
-        TownKnowledge known, int? level)
+    void AddPlace(ref MapFrame frame, WorldSnapshot snapshot, string name, TownType type, string townName, string unexploredName, string? factionId,
+        Vector3 position, TownKnowledge known, int? level, int townIndex = -1, string instanceId = "", string record = "", int outpostNumber = 0)
     {
         bool nest = type == TownType.Nest, recent = (known & TownKnowledge.Recent) != 0, explored = (known & TownKnowledge.Explored) != 0;
         if (nest && !PlayerNear(frame.Players, position)) return;
@@ -820,6 +825,18 @@ sealed class WorldMap(PlayerInterface player)
 
         // An explored place's tooltip: its name, its faction and the player's relation to it.
         string? tooltip = explored ? PlaceTooltip(shownName, faction) : null;
+        if (player.HasMapPlaceTooltipLines)
+        {
+            var place = new UiMapPlaceTooltipContext(name, type, shownName, factionId, new(position.X, position.Z), explored, snapshot, frame.Level)
+            {
+                TownIndex = townIndex,
+                InstanceId = instanceId,
+                Record = record,
+                OutpostNumber = outpostNumber,
+            };
+            tooltip = AppendPlaceTooltip(tooltip, shownName, player.ModMapPlaceTooltipLines(place));
+        }
+
         AddMarker(ref frame, name, group, box, colour, tooltip: tooltip);
 
         if (recent)
@@ -840,6 +857,25 @@ sealed class WorldMap(PlayerInterface player)
     {
         string relation = faction is { } f ? MathF.Round(f.Relation).ToString(CultureInfo.InvariantCulture) : "-";
         return $"{shownName}\nFaction:\t{factionName ?? faction?.Name ?? "-"}\nRelations:\t{relation}";
+    }
+
+    /// <summary>
+    /// Appends the extensions' <paramref name="lines"/> to <paramref name="tooltip"/> (starting with <paramref name="shownName"/> when an unexplored
+    /// place had no tooltip); returns <paramref name="tooltip"/> unchanged when <paramref name="lines"/> is empty.
+    /// </summary>
+    static string? AppendPlaceTooltip(string? tooltip, string shownName, IReadOnlyList<UiMapPlaceTooltipLine> lines)
+    {
+        if (lines.Count == 0) return tooltip;
+
+        var builder = new StringBuilder(tooltip ?? shownName);
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            builder.Append('\n').Append(line.Label);
+            if (line.Value is not null) builder.Append('\t').Append(line.Value);
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>

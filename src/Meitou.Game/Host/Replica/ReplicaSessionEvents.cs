@@ -28,7 +28,7 @@ public sealed class ReplicaSessionEvents(Func<long> shownTick) : ISessionEvents
     /// Each stream's events in the order they came, which is the order of their ticks.
     /// </summary>
     readonly Queue<WorldEvent> _sounds = new(), _blood = new(), _sparks = new(), _floaters = new(), _hits = new(), _messages = new(),
-        _said = new(), _knockouts = new(), _faults = new();
+        _said = new(), _knockouts = new(), _faults = new(), _modVisuals = new();
 
     /// <summary>
     /// The handles of the mods' sounds played, by the server's playback number.
@@ -132,6 +132,7 @@ public sealed class ReplicaSessionEvents(Func<long> shownTick) : ISessionEvents
         WorldEventKind.Message => _messages,
         WorldEventKind.Said => _said,
         WorldEventKind.Knockout => _knockouts,
+        WorldEventKind.ModVisual => _modVisuals,
         _ => _faults,
     };
 
@@ -170,6 +171,8 @@ public sealed class ReplicaSessionEvents(Func<long> shownTick) : ISessionEvents
             if ((streams & EventStreams.Floaters) != 0) _floaters.Clear();
             if ((streams & EventStreams.Hits) != 0) _hits.Clear();
             if ((streams & EventStreams.Notices) == 0) return;
+
+            _modVisuals.Clear();
 
             _messages.Clear();
             _said.Clear();
@@ -317,6 +320,19 @@ public sealed class ReplicaSessionEvents(Func<long> shownTick) : ISessionEvents
         }
 
         notice = "";
+        return false;
+    }
+
+    /// <inheritdoc />
+    public bool TryTakeModVisual(out ModEffectView effect)
+    {
+        if (Release(_modVisuals) is ModVisualWorldEvent e)
+        {
+            effect = e.Effect;
+            return true;
+        }
+
+        effect = null!;
         return false;
     }
 

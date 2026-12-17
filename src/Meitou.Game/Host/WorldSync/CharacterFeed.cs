@@ -248,6 +248,7 @@ sealed class CharacterFeed(GameHost host)
         {
             FillPortraits();
             FillDrawListCore(list);
+            host.Player.ModWindows.Preview.Add(host, list);
         }
         finally
         {
@@ -341,6 +342,7 @@ sealed class CharacterFeed(GameHost host)
         new(DrawKey(c.Id), look, position, yaw, poses)
         {
             WeaponDrawn = c.WeaponDrawn,
+            UpperBodyTechniques = c.UpperBodyTechniques,
             RangedDrawn = c.RangedDrawn,
             BackDrawn = c.BackDrawn,
             Shots = c.CrossbowShots,
@@ -436,13 +438,14 @@ sealed class CharacterFeed(GameHost host)
             (Vector3 Position, float Yaw, string? Clip)? inBar = null;
             if (c.Appearance is null || editing is { } edited && !EditorDraws(c.Id, edited, out inBar)) continue;
             // The snapshot's place: a tick's motion is well inside InReach's margin.
-            if (reachOf is not null && !reachOf.InReach(c.Position, eye, c.DrawDistanceScale) && !PortraitWanted(c.Id)
-                    && c.Id != host.Sandbox.SandboxHero)
+            var presentation = host.Modding.Controls.Characters.GetValueOrDefault(c.Id);
+            if (!presentation.FullRate && reachOf is not null && !reachOf.InReach(c.Position, eye, c.DrawDistanceScale)
+                && !PortraitWanted(c.Id) && c.Id != host.Sandbox.SandboxHero)
             {
                 if (distant) AddDistant(list, c);
                 continue;
             }
-            AddCharacter(list, current, c, editing, reachOf, inBar, alpha);
+            AddCharacter(list, current, c, editing, reachOf, inBar, alpha, in presentation);
         }
         if (editing is null)
         {
@@ -496,13 +499,13 @@ sealed class CharacterFeed(GameHost host)
     /// ragdoll and the hidden next looks.
     /// </summary>
     void AddCharacter(CharacterDrawList list, WorldSnapshot current, CharacterSnapshot c, CharacterId? editing, CharacterRenderer? reachOf,
-        (Vector3 Position, float Yaw, string? Clip)? inBar, float alpha)
+        (Vector3 Position, float Yaw, string? Clip)? inBar, float alpha, in Meitou.Modding.ModCharacterPresentation presentation)
     {
         var (position, yaw, rotation, before) = DrawnPlace(current, c, alpha);
         // A character hidden indoors is not drawn (CharacterRenderer: as one out of reach) unless for its portrait: its poses are not read
         // either.
-        bool posed = reachOf is null || !host.Interiors.HiddenIndoors.Contains(c.Id) || PortraitWanted(c.Id);
-        var poses = LayerPoses(c, before, alpha, posed, posed ? HeadPose(c, before, position, yaw, alpha) : null);
+        bool posed = presentation.FullRate || reachOf is null || !host.Interiors.HiddenIndoors.Contains(c.Id) || PortraitWanted(c.Id);
+        var poses = LayerPoses(c, before, alpha, posed, posed ? HeadPose(c, before, position, yaw, alpha, presentation.LookAt) : null);
         if (host.Player.CharacterEditor.EditorIdle(c.Id) is { } stance) poses = EditorStances.EditorStancePoses(c.Id, stance);
         // The animal the editor shows plays an idle drawn when it was shown, in real time (the world stands paused behind the editor).
         else if (host.Player.CharacterEditor.IsEditorAnimal(c.Id)) poses = EditorAnimalIdles.Poses(c.Id, c.RecordId, poses);
@@ -536,7 +539,16 @@ sealed class CharacterFeed(GameHost host)
         bool fullRated = editing is not null || _fullRate.Contains(c.Id) || photoPosed && !hidden
             || c.Id == host.Sandbox.SandboxHero && host.Sandbox.SandboxPicker?.Current is not null;
         var instance = Drawn(c, look, position, yaw, poses, rotation, bones, hidden, fullRated)
-            with { Anchor = AnchorOf(before, c, alpha), UnitMovement = c.InBed };
+            with
+            {
+                Anchor = AnchorOf(before, c, alpha),
+                UnitMovement = c.InBed,
+                UpperBodyTechniques = c.UpperBodyTechniques,
+                SceneCharacter = c.Id,
+                HideHeadInView = presentation.HideHeadInView,
+                FullRatePresentation = presentation.FullRate,
+                HeadPitch = presentation.HeadPitch,
+            };
         if (photoLook.Weapon is { } weaponDrawn) instance = instance with { WeaponDrawn = weaponDrawn };
         if (photoLook.NoWeapon || photoLook.HeadPitch != 0)
             instance = instance with { WeaponsHidden = photoLook.NoWeapon, HeadPitch = photoLook.HeadPitch };
@@ -607,9 +619,10 @@ sealed class CharacterFeed(GameHost host)
     /// turning"): toward the point its task looks at, between the last two snapshots' points; released (fading out) while it is down, carried or in a
     /// ragdoll, and, with the Fixes option, once nothing is looked at. Null when none.
     /// </summary>
-    CharacterPose? HeadPose(CharacterSnapshot c, CharacterSnapshot? before, Vector3 position, float yaw, float alpha)
+    CharacterPose? HeadPose(CharacterSnapshot c, CharacterSnapshot? before, Vector3 position, float yaw, float alpha, Vector3? modLookAt = null)
     {
         if (c.Appearance is not { Animal: null }) return null;
+        if (modLookAt is { } look) return HeadTurning.ModPose(look, position, yaw);
         Vector3? at = c.LookAt is { } now ? before?.LookAt is { } then ? Vector3.Lerp(then, now, alpha) : now : null;
         bool released = c.Down || !c.CarriedBy.IsNone || c.Ragdoll is not null || host.Config.FixHeadTurnBack && at is null;
         double clock = host.Session.Clock.GameSeconds + alpha * host.Session.Simulation.TickSeconds;

@@ -50,6 +50,11 @@ sealed class InventoryWindows(PlayerInterface player)
     internal Vector2? LiftPress;
 
     /// <summary>
+    /// A lift deferred while an overlay can accept a reference; no item is moved before release.
+    /// </summary>
+    (Lift Item, int Count, UiRect Bounds, Vector2 Start)? _referenceLift;
+
+    /// <summary>
     /// The item cell a whole-stack lift emptied, hidden until the world's answer (its window and the cell's index or machine code).
     /// </summary>
     internal (ItemOwner Window, int Code)? Lifting;
@@ -503,6 +508,7 @@ sealed class InventoryWindows(PlayerInterface player)
     internal void InventoryPointerUp(Vector2 p)
     {
         player.ScrollBars.ScrollDrag = null;
+        if (ReleaseReference(p)) return;
         if (LiftPress is not { } from) return;
 
         LiftPress = null;
@@ -575,7 +581,39 @@ sealed class InventoryWindows(PlayerInterface player)
             return true;
         }
 
-        LiftUnits(chosen, LiftCount(chosen.View.Quantity), control.Bounds, p, held: true);
+        int count = LiftCount(chosen.View.Quantity);
+        if (player.HasNativeDrop && chosen.Window.Holder == ItemHolder.Character
+            && WindowCharacter(screen) is { ItemGrid: not null } owner && player.IsViewers(owner))
+        {
+            _referenceLift = (chosen, count, control.Bounds, p);
+        }
+        else LiftUnits(chosen, count, control.Bounds, p, held: true);
+        return true;
+    }
+
+    /// <summary>
+    /// Releases a deferred source onto the overlay, or performs the native lift and placement outside it.
+    /// </summary>
+    bool ReleaseReference(Vector2 p)
+    {
+        if (_referenceLift is not { } drag) return false;
+
+        _referenceLift = null;
+        if (!player.UiVisible || player.FaithfulScreens.HasModal) return true;
+        bool moved = Vector2.Distance(drag.Start, p) >= PlayerInterface.DragThreshold;
+        var reference = new UiNativeReference(drag.Item.Window.Character, drag.Item.View.Name)
+        {
+            Item = drag.Item.Token,
+            Quantity = drag.Count,
+        };
+        if (moved && player.DropNative(p, reference)) return true;
+
+        var owner = player.Session.CurrentSnapshot.Characters.FirstOrDefault(character => character.Id == reference.Owner);
+        if (owner?.ItemGrid is not { } grid || !SourceWindowOpen(drag.Item.Window)) return true;
+        if (!grid.Items.Any(item => InventoryItemToken.Of(item) == drag.Item.Token)) return true;
+
+        LiftUnits(drag.Item, drag.Count, drag.Bounds, drag.Start, held: false);
+        if (moved && Held is not null) PlaceHeldAt(p);
         return true;
     }
 
@@ -1074,7 +1112,8 @@ sealed class InventoryWindows(PlayerInterface player)
         if (player.FaithfulScreens.HasModal)
             return false;   // the open question (the fencing prompt) takes the key first
 
-        bool captured = Held is not null || player.ScrollBars.ScrollDrag is not null || LiftPress is not null;
+        bool captured = Held is not null || player.ScrollBars.ScrollDrag is not null || LiftPress is not null || _referenceLift is not null;
+        _referenceLift = null;
         player.ScrollBars.ScrollDrag = null;
         LiftPress = null;
         ReturnHeldItem();

@@ -1,16 +1,13 @@
-# Manual release (nightlies: nightly.yml): builds the game and the world viewer (meitou-viewer), self-contained, for Windows, Linux and macOS
-# (tools/scripts/package-release.ps1; the Windows zip with NVIDIA DLSS/Streamline and AMD FidelityFX next to the exes, the Linux zip with NVIDIA's DLSS model and NGX client library and our FidelityFX build), tags the commit
-# v<version> and publishes a GitHub release with one Meitou-<version>-<rid>.zip per runtime (docs/launcher.md), never a pre-release (only nightlies are) and never marked Latest
-# (that is the newest full launcher release, launcher-release.yml).
-# The code-mod reference package (Meitou.References, docs/modding.md "Reference package") is pushed to nuget.org afterwards, when it built.
-# The dedicated server image (server-image.yml) is pushed to GHCR as :<version> and :latest once the release is out.
+# Manual release for Yuuuunna/MeitouCoop (nightlies: nightly.yml): builds the game and the world viewer (meitou-viewer), self-contained, for Windows,
+# Linux and macOS (tools/scripts/package-release.ps1), builds Meitou.References.<version>.nupkg for code mods (MountCombat / WorldContinuity),
+# tags v<version> on Yuuuunna/MeitouCoop and publishes one Meitou-<version>-<rid>.zip per runtime plus Meitou.References.<version>.nupkg.
 name: Release
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version without the v, e.g. 0.1.0 (empty: 0.0.<run number>)"
+        description: "Version without the v, e.g. 0.33.1 (empty: 0.0.<run number>)"
         required: false
         default: ""
       build_only:
@@ -22,7 +19,6 @@ permissions:
   contents: write
 
 jobs:
-  # Checks the version and its changelog section; nothing is built or released if this or the tests fail.
   version:
     runs-on: ubuntu-latest
     outputs:
@@ -45,22 +41,29 @@ jobs:
           if ($v -notmatch '^[0-9A-Za-z.\-]+$') { throw "bad version '$v'" }
           if ($env:BUILD_ONLY -eq 'true') {
             "version=$v" >> $env:GITHUB_OUTPUT
-            Set-Content "$env:RUNNER_TEMP/changes.md" "Unreleased game build $v."
+            Set-Content "$env:RUNNER_TEMP/changes.md" "Unreleased MeitouCoop game build $v."
             exit 0
           }
+          if ($env:GITHUB_REPOSITORY -ne 'Yuuuunna/MeitouCoop') {
+            throw "Release publishing is locked to Yuuuunna/MeitouCoop (current: $env:GITHUB_REPOSITORY). Use build_only=true on forks."
+          }
           if (git tag -l "v$v") { throw "tag v$v already exists" }
-          # The public API check's baseline (MeitouApiBaseline, docs/modding.md "API compatibility") must be the last full release.
           $previous = git tag -l "v[0-9]*" --sort=-v:refname | Where-Object { $_ -notmatch '-' } | Select-Object -First 1
-          $baseline = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.MeitouApiBaseline | Where-Object { $_ } | Select-Object -First 1
-          if ($previous -and "v$baseline" -ne $previous) { throw "MeitouApiBaseline is $baseline; set it to the last full release, $previous" }
-          # The version's CHANGELOG.md section (from its "## v<version>" heading to the next "## "): required.
-          $lines = Get-Content CHANGELOG.md
-          $start = [Array]::IndexOf($lines, "## v$v")
-          if ($start -lt 0) { throw "CHANGELOG.md has no '## v$v' section" }
-          $end = $start + 1
-          while ($end -lt $lines.Count -and -not $lines[$end].StartsWith('## ')) { $end++ }
-          $section = if ($end -gt $start + 1) { ($lines[($start + 1)..($end - 1)] -join "`n").Trim() } else { '' }
-          if (-not $section) { throw "CHANGELOG.md's '## v$v' section is empty" }
+          $section = ''
+          if (Test-Path CHANGELOG.md) {
+            $lines = Get-Content CHANGELOG.md
+            $start = [Array]::IndexOf($lines, "## v$v")
+            if ($start -ge 0) {
+              $end = $start + 1
+              while ($end -lt $lines.Count -and -not $lines[$end].StartsWith('## ')) { $end++ }
+              if ($end -gt $start + 1) { $section = ($lines[($start + 1)..($end - 1)] -join "`n").Trim() }
+            }
+          }
+          if (-not $section) {
+            $range = if ($previous) { "$previous..HEAD" } else { 'HEAD~20..HEAD' }
+            $commits = git log --no-merges --format='- %s (%h)' $range 2>$null
+            $section = if ($commits) { ($commits -join "`n").Trim() } else { "Release v$v of Yuuuunna/MeitouCoop." }
+          }
           Set-Content -Path "$env:RUNNER_TEMP/changes.md" -Value "## v$v`n`n$section" -Encoding utf8
           "version=$v" >> $env:GITHUB_OUTPUT
 
@@ -70,12 +73,10 @@ jobs:
           path: ${{ runner.temp }}/changes.md
           if-no-files-found: error
 
-  # The quick tests on Linux and the replay hashes on Windows and macOS (tests.yml); nothing is built if they fail.
   tests:
     needs: version
     uses: ./.github/workflows/tests.yml
 
-  # One zip per runtime. Unix zips are made on Unix so the execute bits survive; macOS ones on a Mac, which signs the binaries.
   package:
     needs: [version, tests]
     strategy:
@@ -103,7 +104,6 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # The Linux zip builds AMD's FidelityFX library from source (tools/scripts/build-ffx-linux.sh).
       - name: FidelityFX build tools
         if: matrix.rid == 'linux-x64'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build glslang-tools libvulkan-dev
@@ -119,10 +119,6 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  # Meitou.References, the NuGet package code mods compile against (tools/scripts/package-references.ps1, docs/modding.md "Reference package"),
-  # one package for every platform. Nothing waits on it: the release job does not need this job, so a failure here leaves the release as it
-  # would have been, without the package; references-publish pushes it once the release is out. Read-only: it publishes nothing itself. A
-  # build_only run stops here, with the package as a workflow artifact to look at.
   references:
     needs: version
     runs-on: windows-latest
@@ -144,7 +140,6 @@ jobs:
         shell: pwsh
         run: ./tools/scripts/package-references.ps1 -Version "${{ needs.version.outputs.version }}" -Output out -Work "$env:RUNNER_TEMP/references"
 
-      # Not named zip-*: the release job downloads that pattern and must never see this file.
       - uses: actions/upload-artifact@v4
         with:
           name: references-nupkg
@@ -153,8 +148,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: ${{ !inputs.build_only }}
-    needs: [version, package]
+    if: ${{ !inputs.build_only && github.repository == 'Yuuuunna/MeitouCoop' }}
+    needs: [version, package, references]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -169,6 +164,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: references-nupkg
+          path: out
+
+      - uses: actions/download-artifact@v4
+        with:
           name: changes
           path: ${{ runner.temp }}
 
@@ -178,18 +178,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          $zips = @('win-x64', 'linux-x64', 'osx-x64', 'osx-arm64', 'osx-x64-legacy', 'osx-arm64-legacy') | ForEach-Object { "out/Meitou-$env:VERSION-$_.zip" }
-          foreach ($zip in $zips) { if (-not (Test-Path $zip)) { throw "$zip missing" } }
+          $assets = @('win-x64', 'linux-x64', 'osx-x64', 'osx-arm64', 'osx-x64-legacy', 'osx-arm64-legacy') | ForEach-Object { "out/Meitou-$env:VERSION-$_.zip" }
+          foreach ($zip in $assets) { if (-not (Test-Path $zip)) { throw "$zip missing" } }
+          $nupkgs = @(Get-ChildItem out -Filter 'Meitou.References.*.nupkg' | ForEach-Object { $_.FullName })
+          $assets += $nupkgs
           $notes = (Get-Content -Raw "$env:RUNNER_TEMP/changes.md").Trim()
           $flags = @('--latest=false', '--generate-notes')
-          # GitHub's generated notes (merged pull requests) start at the previous full release, not a launcher-v* tag in between
-          # (docs/launcher.md), so they span its nightlies.
           $previous = git tag -l "v[0-9]*" --sort=-v:refname | Where-Object { $_ -notmatch '-nightly\.' } | Select-Object -First 1
           if ($previous) { $flags += @('--notes-start-tag', $previous) }
-          gh release create "v$env:VERSION" @zips --target $env:GITHUB_SHA `
-            --title "Meitou $env:VERSION" --notes $notes @flags
+          gh release create "v$env:VERSION" @assets --target $env:GITHUB_SHA `
+            --title "MeitouCoop $env:VERSION" --notes $notes @flags
 
-      # Posts the changelog section to Discord as an embed linking the release, in the nightlies' channel and the same way (nightly.yml).
       - name: Announce on Discord
         shell: pwsh
         env:
@@ -202,19 +201,17 @@ jobs:
           if (-not $bot -and -not $env:WEBHOOK) { 'No Discord bot or webhook set; not announced.' >> $env:GITHUB_STEP_SUMMARY; exit 0 }
           $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/tag/v$env:VERSION"
           $text = (@(Get-Content "$env:RUNNER_TEMP/changes.md" | Select-Object -Skip 2) -join "`n").Trim()
-          # An embed description holds at most 4096 characters; a longer changelog is cut and the release has it all.
-          if ($text.Length -gt 3900) { $text = $text.Substring(0, 3900) + "`n…full notes on the release" }
-          $body = @{ embeds = @(@{ title = "Meitou $env:VERSION"; url = $url; description = $text; color = 0x40A060 }) } | ConvertTo-Json -Depth 4
+          if ($text.Length -gt 3900) { $text = $text.Substring(0, 3900) + "`n...full notes on the release" }
+          $body = @{ embeds = @(@{ title = "MeitouCoop $env:VERSION"; url = $url; description = $text; color = 0x40A060 }) } | ConvertTo-Json -Depth 4
           $bytes = [Text.Encoding]::UTF8.GetBytes($body)
           if ($bot) {
-            # Discord's Cloudflare answers a bot call with a browser-like User-Agent (pwsh's default) with 40333 "internal network error".
-            Invoke-RestMethod -Uri "https://discord.com/api/v10/channels/$env:CHANNEL/messages" -Method Post -Headers @{ Authorization = "Bot $env:BOT_TOKEN" } -UserAgent 'DiscordBot (https://github.com/VlcekM/MeitouClient, 1.0)' -ContentType 'application/json; charset=utf-8' -Body $bytes
+            Invoke-RestMethod -Uri "https://discord.com/api/v10/channels/$env:CHANNEL/messages" -Method Post -Headers @{ Authorization = "Bot $env:BOT_TOKEN" } -UserAgent 'DiscordBot (https://github.com/Yuuuunna/MeitouCoop, 1.0)' -ContentType 'application/json; charset=utf-8' -Body $bytes
           } else {
             Invoke-RestMethod -Uri $env:WEBHOOK -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes
           }
 
-  # The dedicated server image from the release's Linux zip (server-image.yml), tagged <version> and latest; skipped with the release.
   server-image:
+    if: ${{ !inputs.build_only && github.repository == 'Yuuuunna/MeitouCoop' }}
     needs: [version, release]
     permissions:
       contents: read
@@ -223,44 +220,3 @@ jobs:
     with:
       version: ${{ needs.version.outputs.version }}
       channel: latest
-
-  # Pushes Meitou.References to nuget.org once the release is out; skipped when the release or the package failed, never undoing the release.
-  # Full releases only: nightlies push nothing, as a nuget.org version can be unlisted but never removed. No key is stored: nuget.org's
-  # trusted publishing (a policy on the owner's nuget.org account naming this repository and release.yml) trades the job's GitHub identity
-  # token for a key that lives an hour. NUGET_USER is that account's profile name; without it nothing is pushed.
-  references-publish:
-    needs: [version, release, references]
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: references-nupkg
-          path: out
-
-      - name: NuGet user
-        id: user
-        shell: pwsh
-        env:
-          NUGET_USER: ${{ secrets.NUGET_USER }}
-        run: |
-          if (-not $env:NUGET_USER) { 'No NUGET_USER secret set; Meitou.References not pushed.' >> $env:GITHUB_STEP_SUMMARY }
-          "set=$([bool]$env:NUGET_USER)".ToLowerInvariant() >> $env:GITHUB_OUTPUT
-
-      - name: NuGet login
-        id: login
-        if: steps.user.outputs.set == 'true'
-        uses: NuGet/login@v1
-        with:
-          user: ${{ secrets.NUGET_USER }}
-
-      - name: Push to nuget.org
-        if: steps.user.outputs.set == 'true'
-        shell: pwsh
-        env:
-          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: |
-          $package = Get-ChildItem out -Filter 'Meitou.References.*.nupkg' | Select-Object -First 1
-          dotnet nuget push $package.FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json
-

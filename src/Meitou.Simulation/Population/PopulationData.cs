@@ -443,7 +443,8 @@ public sealed class PopulationData
     /// <summary>
     /// The factions, by faction index.
     /// </summary>
-    public required IReadOnlyList<FactionData> Factions { get; init; }
+    IReadOnlyList<FactionData> _factions = [];
+    public required IReadOnlyList<FactionData> Factions { get => _factions; init => _factions = value; }
 
     /// <summary>
     /// The name of faction <paramref name="faction"/> (<paramref name="name"/> when the player renamed it, else the data's) as the mods' text
@@ -563,7 +564,8 @@ public sealed class PopulationData
     /// it); it starts as the data's (section 3.2), a loaded save replaces its values, and the player's deeds change it
     /// (<see cref="Combat.CombatSystem"/>). Worlds built on the same data share it.
     /// </summary>
-    public FactionRelations Relations { get; init; } = FactionRelations.Build([]);
+    FactionRelations _relations = FactionRelations.Build([]);
+    public FactionRelations Relations { get => _relations; init => _relations = value; }
 
     /// <summary>
     /// The faction of every placed town, a position in <see cref="Factions"/> (-1: none); a <see cref="SetReplacement"/> changes it.
@@ -781,6 +783,38 @@ public sealed class PopulationData
     /// A new world's body options without changing the data retained by the running world's systems: a shallow copy sharing every other member and
     /// cache, with only the body factory built again; the same data when the options are unchanged.
     /// </summary>
+    
+    /// <summary>
+    /// Starts an independent faction catalogue from the same static content without carrying over another world's runtime NPC factions.
+    /// </summary>
+    public PopulationData WithFreshFactionCatalogue()
+    {
+        var copy = (PopulationData)MemberwiseClone();
+        var baseFactions = Factions.Take(Relations.ContentCount).ToArray();
+        copy._relations = FactionRelations.Build(baseFactions);
+        copy._relations.PlayerFaction = Relations.PlayerFaction;
+        copy._factions = copy._relations.Factions;
+        copy._factionIndex = null;
+        copy._siteFactions = (int[])_siteFactions.Clone();
+        return copy;
+    }
+
+    /// <summary>
+    /// Registers an independent runtime NPC faction cloned from <paramref name="template"/> and updates <see cref="Factions"/> and lookup caches.
+    /// </summary>
+    public int RegisterFaction(string identity, string name, int template)
+    {
+        int added = Relations.RegisterFaction(identity, name, template);
+        _factions = Relations.Factions;
+        _factionIndex = null;
+        return added;
+    }
+
+    /// <summary>
+    /// Returns the static content FACTION template identifier behind <paramref name="faction"/>.
+    /// </summary>
+    public string FactionTemplate(int faction) => Relations.TemplateId(faction);
+
     public PopulationData WithBodyOptions(BodyOptions options)
     {
         if (options == _bodyOptions) return this;

@@ -4,18 +4,30 @@ using Meitou.Simulation.Bodies;
 namespace Meitou.Game.Settings;
 
 /// <summary>
-/// The Advanced settings that the world's body options carry: the XP rates, the healing rate and the faction and squad limits.
+/// The Advanced settings that the world's body options carry: the XP rates, the healing rate and the faction and squad limits, with optional
+/// per-run server overrides (<c>--squad-xp</c>, <c>--others-xp</c>, <c>--squad-skill-xp</c>).
 /// </summary>
 static class BodyRates
 {
     /// <summary>
-    /// Copies <paramref name="config"/>'s XP rates, healing rate and limits into <paramref name="options"/>; returns <paramref name="options"/>.
+    /// Copies <paramref name="config"/>'s XP rates, healing rate and limits into <paramref name="options"/>, overlaid by any explicit
+    /// <paramref name="game"/> XP flags without altering <c>meitou.user.json</c>; returns <paramref name="options"/>.
     /// </summary>
-    internal static BodyOptions Apply(UserConfig config, BodyOptions options)
+    internal static BodyOptions Apply(UserConfig config, BodyOptions options, GameOptions? game = null)
     {
-        options.SquadXp = config.SquadXp;
-        options.SquadSkillXp = SkillXp.Rates(config.SquadSkillXp);
-        options.OthersXp = config.OthersXp;
+        options.SquadXp = game?.SquadXp ?? config.SquadXp;
+        if (game?.SquadSkillXp is { Count: > 0 } overrides)
+        {
+            var merged = new Dictionary<string, float>(config.SquadSkillXp, StringComparer.Ordinal);
+            foreach (var (k, v) in overrides) merged[k] = v;
+            options.SquadSkillXp = SkillXp.Rates(merged);
+        }
+        else
+        {
+            options.SquadSkillXp = SkillXp.Rates(config.SquadSkillXp);
+        }
+
+        options.OthersXp = game?.OthersXp ?? config.OthersXp;
         options.HealingRate = config.HealingRate;
 
         options.MaxFactionSize = config.MaxFactionSize;

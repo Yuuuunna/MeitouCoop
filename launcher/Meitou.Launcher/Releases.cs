@@ -65,8 +65,8 @@ public sealed record Release(ReleaseKind Kind, string Tag, string Version, strin
 }
 
 /// <summary>
-/// The repository's GitHub releases (docs/launcher.md): listed through the REST API without a token, with the last answer and its
-/// ETag cached so an unchanged list costs no rate limit; installed game versions in <c>versions/&lt;version&gt;</c>.
+/// The repository's GitHub releases (docs/launcher.md): locked to <c>Yuuuunna/MeitouCoop</c> so upstream <c>VlcekM/MeitouClient</c> releases never overwrite
+/// the custom Coop/Mod API client. Listed through the REST API without a token, with the last answer and its ETag cached.
 /// </summary>
 public sealed class Releases(HttpClient http)
 {
@@ -75,7 +75,7 @@ public sealed class Releases(HttpClient http)
     /// <summary>
     /// The GitHub repository whose releases, news and launcher updates the launcher reads.
     /// </summary>
-    public const string Repository = "VlcekM/MeitouClient";
+    public const string Repository = "Yuuuunna/MeitouCoop";
 
     /// <summary>
     /// GitHub's largest page; the page cap only guards against a runaway loop (5000 releases).
@@ -107,9 +107,9 @@ public sealed class Releases(HttpClient http)
     /// </summary>
     public static HttpClient CreateClient()
     {
-        var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan }; // a big download may take minutes; callers cancel instead
+        var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         string version = typeof(Releases).Assembly.GetName().Version?.ToString(3) ?? "0";
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("meitou-launcher", version));
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("meitou-coop-launcher", version));
         return client;
     }
 
@@ -126,8 +126,6 @@ public sealed class Releases(HttpClient http)
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(20));
 
-            // Page 1 is asked for with the cached ETag: unchanged (304, free of rate limit) means a new release came or went nowhere, so
-            // the cached list of every page stands. Otherwise every page is read until a short one, and the cache holds them as one array.
             var pages = new List<string>();
             string? etag = null;
             for (int page = 1; page <= MaxPages; page++)
@@ -269,9 +267,7 @@ public sealed class Releases(HttpClient http)
     #region Installed versions
 
     /// <summary>
-    /// The game's executable paths in a version's folder, newest layout first: on macOS the executable in the <c>MeitouClient.app</c> bundle,
-    /// which Game Mode needs (docs/macos-port.md "App bundle"); <c>MeitouClient</c> beside the version's files in older builds and on the other
-    /// systems since 0.15, <c>meitou</c> before (<c>.exe</c> on Windows).
+    /// The game's executable paths in a version's folder, newest layout first.
     /// </summary>
     internal static readonly string[] GameExecutables =
         OperatingSystem.IsWindows() ? ["MeitouClient.exe", "meitou.exe"]
@@ -290,8 +286,7 @@ public sealed class Releases(HttpClient http)
         GameExecutables.Select(name => Path.Combine(directory, name)).FirstOrDefault(File.Exists);
 
     /// <summary>
-    /// Installed game versions (folders of <c>versions/</c> holding the game), newest version first: a release before its own
-    /// pre-releases (<c>0.15.0</c> before <c>0.15.0-nightly.20261020</c>), nightlies of one version newest date first, then that day's newest build.
+    /// Installed game versions (folders of <c>versions/</c> holding the game), newest version first.
     /// </summary>
     public static List<string> Installed()
     {
@@ -303,8 +298,7 @@ public sealed class Releases(HttpClient http)
     }
 
     /// <summary>
-    /// The installed versions that are not among <paramref name="listed"/> (GitHub's releases) as local releases, newest version first: the build
-    /// made from source, which the Versions and Benchmark pages offer beside the published ones.
+    /// The installed versions that are not among <paramref name="listed"/> (GitHub's releases) as local releases, newest version first.
     /// </summary>
     public static List<Release> LocalReleases(IEnumerable<Release> listed)
     {
@@ -329,7 +323,6 @@ public sealed class Releases(HttpClient http)
 
     /// <summary>
     /// Moves standard and legacy installed versions from <paramref name="from"/> to <paramref name="to"/>, copying across drives.
-    /// A version already in the target is left where it was.
     /// </summary>
     public static void MoveInstalled(string from, string to)
     {

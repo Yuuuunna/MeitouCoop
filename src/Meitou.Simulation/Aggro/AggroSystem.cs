@@ -3167,7 +3167,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
         if ((world.Tick - s.ChaseStart) * world.TickSeconds < GiveUpGateSeconds) return;
 
         // Past 60 sense-age units (1.1 game hours) of chase the plan is reset on every tick while it goes on (FUN_14033a800).
-        if ((world.Tick - s.ChaseStart) * world.TickSeconds > ChaseResetSenseUnits * SenseUnitSeconds) ResetPlan(cold);
+        if ((world.Tick - s.ChaseStart) * world.TickSeconds > ChaseResetSenseUnits * SenseUnitSeconds) ResetPlan(world, i, cold);
 
         SenseEntry entry = default;
         bool known = s.Senses is { } senses && senses.TryGet(new CharacterId(t, next[t].Generation), out entry);
@@ -3190,7 +3190,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
         }
 
         s.ChaseStart = -1;
-        ResetPlan(cold);   // the caller ends the task and resets the AI task system (FUN_14034ca40:36-48): the next think plans afresh
+        ResetPlan(world, i, cold);   // the caller ends the task and resets the AI task system (FUN_14034ca40:36-48): the next think plans afresh
 
         // The original fires event 60 before that reset, so the orders its line gives (DA 7's walk home) are wiped with the rest (#1709).
         world.Defer(new StopCommand([table.IdOf(i)]) { Tick = world.Tick + 1 });
@@ -3201,7 +3201,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
     /// The AI task system's reset (<c>FUN_1405074a0</c>, <b>Verified</b>): the order queue, the second list, the pending steps and the current goal
     /// go (<see cref="PlayerOrders.Wipe"/>), so the next think chooses again; an order's chase (an arrest's) leaves with its order.
     /// </summary>
-    static void ResetPlan(CharacterCold cold) => PlayerOrders.Wipe(cold);
+    static void ResetPlan(World world, int slot, CharacterCold cold) => PlayerOrders.Wipe(world, slot, cold, "plan_reset");
 
     #endregion
 

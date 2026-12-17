@@ -311,6 +311,7 @@ sealed class ServerSessions(GameHost host) : IServerJoin
         var old = host.Session;
         old.HandTo(next);
         host.Session = next;
+        host.Modding.OnSessionSwapped(next);
         host.Player.UseSession(next);
         SettingsLink.ApplyUserConfig(host, null);
         old.Dispose();

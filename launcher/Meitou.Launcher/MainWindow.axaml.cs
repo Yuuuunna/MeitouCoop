@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Meitou.Content;
 using Meitou.Join;
+using Meitou.ModSync;
 using Meitou.Localisation;
 using Meitou.Steam;
 
@@ -171,6 +172,7 @@ public sealed partial class MainWindow : Window
         InstallPathBox.Text = LauncherConfig.InstallDirectory;
         LauncherVersionText.Text = $"v{LauncherVersion} · {Releases.Channel}";
         RefreshPresets();
+        AttachMultiplayerAndServer();
         RefreshInstalled();
         AttachBenchmark();
         UseKenshi(found);
@@ -227,6 +229,9 @@ public sealed partial class MainWindow : Window
         if (!MacSupport.CanUseHighBudget && config.MetalMemoryBudget == 8120) config.MetalMemoryBudget = 5120;
         MetalBudgetBox.SelectedIndex = config.MetalMemoryBudget switch { 8120 => 3, 6144 => 2, 5120 => 1, _ => 0 };
         MetalBudgetBox.SelectionChanged += MetalBudget_Changed;
+        ClientSourceBox.SelectedIndex = config.ClientSource == ClientSourceMode.LocalClient ? 1 : 0;
+        LocalClientPathBox.Text = config.LocalClientPath ?? "";
+        UpdateLocalClientStatus();
         NightlyBox.IsChecked = config.IncludePrereleases;
         AutoUpdateBox.IsChecked = config.AutoUpdateLauncher;
         AutoUpdateBox.IsEnabled = _updater.IsInstalled;
@@ -242,6 +247,7 @@ public sealed partial class MainWindow : Window
             SaveWindowSize();
             _workshopSync.Stop();
             BenchmarkPage.Stop();
+            _ = ServerPage.StopIfRunningAsync();
             if (_graphicsSave?.IsEnabled == true) SaveGame();
         };
 
@@ -279,6 +285,7 @@ public sealed partial class MainWindow : Window
         }
         UpdateRendererHint();
         UpdateMetalBudgetHint();
+        UpdateLocalClientStatus();
     }
 
     /// <summary>
@@ -439,6 +446,7 @@ public sealed partial class MainWindow : Window
         ShowModsSummary();
         ShowReleases();
         BenchmarkPage.LanguageChanged();
+        ServerPage.Shown();
 
         // Refilling the box inside its own SelectionChanged throws (Avalonia's selection is still committing), so it waits for the next turn.
         Dispatcher.UIThread.Post(() => PopulateLanguageOptions(_install));
@@ -531,17 +539,21 @@ public sealed partial class MainWindow : Window
     {
         var pages = new (ToggleButton, Control)[]
         {
-            (NavHome, HomePage), (NavMods, ModsPage), (NavVersions, VersionsPage), (NavGraphics, GraphicsPage), (NavBenchmark, BenchmarkPage),
-            (NavSettings, SettingsPage),
+            (NavHome, HomePage), (NavCoop, CoopPage), (NavServer, ServerPage), (NavMods, ModsPage), (NavVersions, VersionsPage),
+            (NavGraphics, GraphicsPage), (NavBenchmark, BenchmarkPage), (NavSettings, SettingsPage),
         };
         foreach (var (nav, page) in pages)
         {
             nav.IsChecked = nav == sender;
             page.IsVisible = nav == sender;
         }
+        if (sender == NavCoop) CoopPage.Accounts.RefreshAccounts();
+        if (sender == NavServer) ServerPage.Shown();
         if (sender == NavGraphics) ShowGraphics();
         if (sender == NavBenchmark) BenchmarkPage.Shown();
         Control? selectedPage = sender == NavHome ? HomePage
+            : sender == NavCoop ? CoopPage
+            : sender == NavServer ? ServerPage
             : sender == NavMods ? ModsPage
             : sender == NavVersions ? VersionsPage
             : sender == NavGraphics ? GraphicsPage
@@ -574,8 +586,33 @@ public sealed partial class MainWindow : Window
     /// </summary>
     (string Exe, string Flag)? BenchmarkDetectGame()
     {
-        if (PlaySchema().Schema?.Presets?.Detect is not { Length: > 0 } flag || PlayVersion is not { } version) return null;
+        if (PlaySchema().Schema?.Presets?.Detect is not { Length: > 0 } flag) return null;
+        if (_config.ClientSource == ClientSourceMode.LocalClient)
+            return LocalClientFinder.ResolveExecutable(_config.LocalClientPath) is { } localExe ? (localExe, flag) : null;
+        if (PlayVersion is not { } version) return null;
         return Releases.FindGame(Releases.VersionDirectory(version)) is { } exe ? (exe, flag) : null;
+    }
+
+    /// <summary>
+    /// Connects the Multiplayer quick-join page and Dedicated Server hosting panel to the window's client launcher and mod configuration.
+    /// </summary>
+    void AttachMultiplayerAndServer()
+    {
+        CoopPage.Attach(
+            _config,
+            Status,
+            AskAsync,
+            StartDirectJoinAsync);
+
+        ServerPage.Attach(
+            _config,
+            FindPlayedGame,
+            () => _install,
+            SaveMods,
+            () => CoopPage.Accounts.ActiveAccount ?? PlayerAccountStore.ResolveActive(_config.ActiveAccountName),
+            async (addr, transport) => await CoopPage.JoinAddressAsync(addr, transport),
+            Status,
+            AskAsync);
     }
 
     #endregion
@@ -917,7 +954,101 @@ public sealed partial class MainWindow : Window
     /// Opens the guide to running Kenshi's data on macOS.
     /// </summary>
     async void KenshiHelp_Click(object? sender, RoutedEventArgs e) =>
-        await this.Launcher.LaunchUriAsync(new Uri("https://github.com/VlcekM/MeitouClient/blob/master/docs/kenshi-on-macos.md"));
+        await this.Launcher.LaunchUriAsync(new Uri($"https://github.com/{Releases.Repository}/blob/master/docs/kenshi-on-macos.md"));
+
+    void ClientSource_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_languageReady || ClientSourceBox.SelectedItem is not ComboBoxItem { Tag: string tag })
+            return;
+
+        _config.ClientSource = tag == "local" ? ClientSourceMode.LocalClient : ClientSourceMode.InstalledRelease;
+        if (_config.ClientSource == ClientSourceMode.LocalClient && string.IsNullOrWhiteSpace(_config.LocalClientPath))
+        {
+            if (LocalClientFinder.FindCheckoutBuild() is { } autoFound)
+            {
+                _config.LocalClientPath = autoFound;
+                LocalClientPathBox.Text = autoFound;
+            }
+        }
+
+        _config.Save();
+        UpdateLocalClientStatus();
+        ShowFooter();
+        Status(_config.ClientSource == ClientSourceMode.LocalClient
+            ? Tr("Client source set to local client.")
+            : Tr("Client source set to installed release."));
+    }
+
+    void LocalClientPath_LostFocus(object? sender, RoutedEventArgs e)
+    {
+        string typed = LocalClientPathBox.Text?.Trim().Trim('"') ?? "";
+        _config.LocalClientPath = typed.Length == 0 ? null : typed;
+        _config.Save();
+        UpdateLocalClientStatus();
+        ShowFooter();
+    }
+
+    async void BrowseLocalClient_Click(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = Tr("Select local MeitouClient executable"),
+            AllowMultiple = false,
+        });
+        if (files is not [var file] || file.TryGetLocalPath() is not { } path)
+            return;
+
+        _config.LocalClientPath = path;
+        _config.ClientSource = ClientSourceMode.LocalClient;
+        ClientSourceBox.SelectedIndex = 1;
+        LocalClientPathBox.Text = path;
+        _config.Save();
+        UpdateLocalClientStatus();
+        ShowFooter();
+        Status(Tr("Selected local client: {1}", path));
+    }
+
+    void FindCheckoutBuild_Click(object? sender, RoutedEventArgs e)
+    {
+        if (LocalClientFinder.FindCheckoutBuild(_config.LocalClientPath) is not { } found)
+        {
+            Status(Tr("No local checkout build found under src/Meitou.Game/bin. Build the client or browse to its executable."));
+            UpdateLocalClientStatus();
+            return;
+        }
+
+        _config.LocalClientPath = found;
+        _config.ClientSource = ClientSourceMode.LocalClient;
+        ClientSourceBox.SelectedIndex = 1;
+        LocalClientPathBox.Text = found;
+        _config.Save();
+        UpdateLocalClientStatus();
+        ShowFooter();
+        Status(Tr("Found checkout build: {1}", found));
+    }
+
+    void UpdateLocalClientStatus()
+    {
+        LocalClientRow.IsVisible = true;
+        string? resolved = LocalClientFinder.ResolveExecutable(_config.LocalClientPath);
+        if (resolved is not null)
+        {
+            LocalClientStatus.Text = Tr("Ready: {1}", resolved);
+        }
+        else if (string.IsNullOrWhiteSpace(_config.LocalClientPath))
+        {
+            LocalClientStatus.Text = Tr("Path to a local MeitouClient executable or build folder; never overwritten by GitHub updates.");
+        }
+        else
+        {
+            LocalClientStatus.Text = Tr("Executable not found at '{1}'. Press Find checkout build or Browse.", _config.LocalClientPath!);
+        }
+
+        string badge = _config.ClientSource == ClientSourceMode.LocalClient
+            ? (resolved is not null ? Tr("Source: local client") : Tr("Source: local client (missing)"))
+            : (PlayVersion is { } v ? Tr("Source: release {1}", Releases.Display(v)) : Tr("Source: installed release"));
+        CoopPage?.UpdateClientBadge(badge);
+    }
 
     /// <summary>
     /// Nightly builds switched: turning them on asks first (they are untested); the version list is shown again.
@@ -980,6 +1111,7 @@ public sealed partial class MainWindow : Window
     string? DataMoveBlocked() =>
         _download is not null ? Tr("Wait for the download to finish first.")
         : _running is { HasExited: false } ? Tr("Close the game first.")
+        : ServerPage.IsServerRunning ? Tr("Stop the hosted dedicated server first.")
         : null;
 
     /// <summary>
@@ -2314,9 +2446,9 @@ public sealed partial class MainWindow : Window
         && latest.Version != _config.SkippedVersion ? latest : null;
 
     /// <summary>
-    /// Playing the latest, with a new release: Play is the button that installs it.
+    /// Playing the latest installed release, with a new release on Yuuuunna/MeitouCoop: Play offers to install it. Never active in LocalClient mode.
     /// </summary>
-    bool UpdatePending => PickedVersion is null && NewRelease is not null;
+    bool UpdatePending => _config.ClientSource == ClientSourceMode.InstalledRelease && PickedVersion is null && NewRelease is not null;
 
     /// <summary>
     /// "Play latest" or "Play v0.13.0" (or "Update to v0.14.1" while UpdatePending), and the arrow's menu: Latest, then each
@@ -2355,9 +2487,11 @@ public sealed partial class MainWindow : Window
     /// </summary>
     void ShowPlayText()
     {
+        UpdateLocalClientStatus();
+        bool localMode = _config.ClientSource == ClientSourceMode.LocalClient;
         var picked = PickedVersion;
         bool pending = UpdatePending, menu = ContinueButton.IsVisible && !pending;
-        string played = picked is null ? Tr(Latest) : Releases.Display(picked);
+        string played = localMode ? Tr("local client") : picked is null ? Tr(Latest) : Releases.Display(picked);
         PlayButton.Classes.Set("pending", pending);
         PlayButton.Classes.Set("paper", !menu);
         PlayButton.Classes.Set("play-secondary", menu);
@@ -2372,7 +2506,8 @@ public sealed partial class MainWindow : Window
         PlaySubText.IsVisible = menu;
         PlaySubText.Text = played;
         SetText(PlayText, pending ? Tr("Update to {1}", Releases.Display(LatestRelease!.Version)) : menu ? Tr("Main menu") : Tr("Play {1}", played));
-        ToolTip.SetTip(PlayButton, pending ? Tr("Download and install {1}; the arrow plays an installed version", LatestRelease!.Title)
+        ToolTip.SetTip(PlayButton, localMode ? Tr("Start the configured local MeitouClient build")
+            : pending ? Tr("Download and install {1}; the arrow plays an installed version", LatestRelease!.Title)
             : PlayVersion is not { } version ? null
             : menu ? Tr("Start Meitou {1} at the main menu", version)
             : Tr("Start Meitou {1}", version));
@@ -2460,10 +2595,12 @@ public sealed partial class MainWindow : Window
     void ShowFooter()
     {
         if (_download is not null) return;
+        bool localMode = _config.ClientSource == ClientSourceMode.LocalClient;
         var installed = _installedVersions;
         var latest = LatestRelease;
-        bool none = installed.Count == 0;
+        bool none = !localMode && installed.Count == 0;
         PlayPanel.IsVisible = !none;
+        PlayVersionButton.IsVisible = !localMode;
         InstallLatestButton.IsVisible = none;
         SetText(InstallLatestText, Tr("Install {1}", Tr(Latest)));
         InstallLatestButton.IsEnabled = latest is not null;
@@ -2472,9 +2609,9 @@ public sealed partial class MainWindow : Window
             : Tr("No release with a {1} build found yet", Releases.Rid);
         ToolTip.SetTip(InstallLatestButton, latestTip);
 
-        // Playing the latest, Play itself is the update (ShowPlay); playing a picked version, this button beside it.
-        UpdateButton.IsVisible = PickedVersion is not null && NewRelease is not null;
-        SkipButton.IsVisible = NewRelease is not null;
+        // Playing the latest installed release, Play itself is the update (ShowPlay); in LocalClient mode remote updates never intrude.
+        UpdateButton.IsVisible = !localMode && PickedVersion is not null && NewRelease is not null;
+        SkipButton.IsVisible = !localMode && NewRelease is not null;
         SkipText.Text = Tr("Skip v{1}", NewRelease?.Version);
         UpdateTitle.Text = Tr("New version {1}", latest?.Version);
         SetText(UpdateHint, "Click to install");
@@ -3021,10 +3158,18 @@ public sealed partial class MainWindow : Window
         if (_running is { HasExited: false })
             return;   // a second click while the save was checked started the game already
 
+        var preparedSession = save is null ? await PrepareDirectServerModsAsync(_install, join) : null;
+        if (preparedSession is { Aborted: true }) return;
+
         var start = GameStartInfo(exe, _install);
+        if (preparedSession?.Session is { } synced)
+            start.Environment[DataFolder.ModsDirectoryVariable] = synced.SessionModsDirectory;
+        else
+            start.Environment.Remove(DataFolder.ModsDirectoryVariable);
+
         var steamAppIdFiles = SteamAppIdFiles.SetUp(start, exe, _install, _config.LaunchAsSteamKenshi);
         if (!SetUpRenderer(start, steamAppIdFiles, out string? renderer, out bool metalFallback)) return;
-        AddArguments(start, renderer, save, join);
+        AddArguments(start, renderer, save, join, preparedSession?.Session);
 
         string started = renderer is null ? Tr("Meitou {1} started.", version)
             : Tr("Meitou {1} started with {2}{3}.", version, RendererLabel(renderer), metalFallback ? " (Vulkan loader missing)" : "");
@@ -3038,6 +3183,23 @@ public sealed partial class MainWindow : Window
     /// </summary>
     (string Exe, string Version)? FindPlayedGame()
     {
+        if (_config.ClientSource == ClientSourceMode.LocalClient)
+        {
+            if (LocalClientFinder.ResolveExecutable(_config.LocalClientPath) is { } localExe)
+                return (localExe, "local");
+
+            if (LocalClientFinder.FindCheckoutBuild(_config.LocalClientPath) is { } autoFound)
+            {
+                _config.LocalClientPath = autoFound;
+                LocalClientPathBox.Text = autoFound;
+                _config.Save();
+                UpdateLocalClientStatus();
+                return (autoFound, "local");
+            }
+
+            Status(Tr("Local client executable not found: set its path or press Find checkout build in Settings."));
+            return null;
+        }
 #if DEBUG
         if (DebugGame.Find() is { } development) return (development, "Debug build");
 #endif
@@ -3049,6 +3211,70 @@ public sealed partial class MainWindow : Window
         if (Releases.FindGame(Releases.VersionDirectory(version)) is { } exe) return (exe, version);
         Status(Tr("Meitou {1} is not installed any more.", version));
         return null;
+    }
+
+    /// <summary>
+    /// Starts the client directly connected to a multiplayer server using the chosen <c>player.key</c> identity and mod-sync preference.
+    /// </summary>
+    async Task StartDirectJoinAsync(DirectJoinRequest request)
+    {
+        if (_install is null)
+        {
+            Status("Set the Kenshi folder first (Settings).");
+            return;
+        }
+        if (FindPlayedGame() is not (string exe, string version)) return;
+        if (BenchmarkPage.Running)
+        {
+            Status("A benchmark is running: cancel it on the Benchmark page first.");
+            return;
+        }
+        if (_running is { HasExited: false })
+        {
+            Status("Meitou is already running: close it before starting it again.");
+            return;
+        }
+        if (!SaveMods()) return;
+        if (_graphicsSave?.IsEnabled == true) SaveGame();
+        await Task.Yield();
+        if (_running is { HasExited: false }) return;
+
+        var start = GameStartInfo(exe, _install);
+        var steamAppIdFiles = SteamAppIdFiles.SetUp(start, exe, _install, _config.LaunchAsSteamKenshi);
+        if (!SetUpRenderer(start, steamAppIdFiles, out string? renderer, out bool metalFallback)) return;
+
+        foreach (var arg in SplitArguments(_config.LaunchArguments)) start.ArgumentList.Add(arg);
+        if (renderer is not null)
+        {
+            start.ArgumentList.Add("--renderer");
+            start.ArgumentList.Add(renderer);
+        }
+
+        start.ArgumentList.Add("--connect");
+        start.ArgumentList.Add(request.ConnectAddress);
+        if (!string.IsNullOrEmpty(request.Transport))
+        {
+            start.ArgumentList.Add("--transport");
+            start.ArgumentList.Add(request.Transport);
+        }
+
+        start.ArgumentList.Add("--player-key");
+        start.ArgumentList.Add(request.PlayerKeyPath);
+        if (!string.IsNullOrWhiteSpace(request.PlayerDisplayName))
+        {
+            start.ArgumentList.Add("--player-id");
+            start.ArgumentList.Add(request.PlayerDisplayName);
+        }
+
+        if (request.SyncMods)
+            start.ArgumentList.Add("--sync-mods");
+
+        string started = renderer is null
+            ? Tr("Meitou {1} joining {2} ({3}).", version, request.ConnectAddress, request.PlayerIdentity)
+            : Tr("Meitou {1} ({2}{3}) joining {4} ({5}).",
+                version, RendererLabel(renderer), metalFallback ? " (Vulkan loader missing)" : "",
+                request.ConnectAddress, request.PlayerIdentity);
+        Launch(start, exe, version, started, steamAppIdFiles);
     }
 
     /// <summary>
@@ -3126,9 +3352,75 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// The launch arguments, then the renderer, the save to load and the join.
     /// </summary>
-    void AddArguments(ProcessStartInfo start, string? renderer, SaveModSlot? save, JoinTarget? join)
+    /// <summary>
+    /// Pre-connect direct mod sync result in the launcher before spawning <c>MeitouClient</c>.
+    /// </summary>
+    readonly record struct LauncherModSyncResult(PreparedModSession? Session, bool Aborted);
+
+    /// <summary>
+    /// Queries a target server before launching the game, asks explicit user consent for any untrusted C# code-mod DLLs, downloads missing/changed
+    /// mod versions into <c>&lt;data&gt;/server-mods/library/</c>, and prepares an isolated session folder + <c>mods.cfg</c>.
+    /// </summary>
+    async Task<LauncherModSyncResult?> PrepareDirectServerModsAsync(GameInstall install, JoinTarget? join)
+    {
+        var extra = SplitArguments(_config.LaunchArguments).ToList();
+        if (extra.Contains("--mods-cfg")) return null;
+        if (LauncherDirectModSync.ResolveEndpoint(join, extra) is not var (host, port)) return null;
+
+        string endpoint = $"{host}:{port}";
+        var catalog = await LauncherDirectModSync.TryProbeCatalogAsync(host, port);
+        if (catalog is null) return null;
+
+        string[] codeMods = [.. catalog.Mods.Where(m => m.HasCode).Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal)];
+        string codeDigest = TrustedServerModSets.ComputeCodeDigest(catalog);
+        if (codeMods.Length > 0 && !TrustedServerModSets.IsTrusted(endpoint, catalog.ManifestHash, codeDigest))
+        {
+            string title = Tr("Trust server code mods?");
+            string body = Tr("Server {1} requires executable C# code mods ({2}). They run programs on your computer; local mods/ and mods.cfg stay untouched. Trust this server's code mods and join?",
+                endpoint, string.Join(", ", codeMods));
+            bool trusted = await AskAsync(title, body, Tr("Trust and sync"), Tr("Cancel"));
+            if (!trusted)
+            {
+                Status(Tr("Cancelled joining {1}: code mods were not trusted.", endpoint));
+                return new LauncherModSyncResult(null, Aborted: true);
+            }
+
+            TrustedServerModSets.RememberTrust(endpoint, catalog.ManifestHash, codeDigest, codeMods);
+        }
+
+        try
+        {
+            StatusProgress.Value = 0;
+            StatusProgress.IsVisible = true;
+            Status(Tr("Syncing server mods from {1}...", endpoint));
+            var progress = new Progress<DirectModProgress>(p =>
+            {
+                double ratio = p.TotalBytes > 0 ? (double)p.BytesReceived / p.TotalBytes : 0;
+                StatusProgress.Value = Math.Clamp(ratio, 0, 1);
+                Status(Tr("Syncing {1} ({2}/{3})...", p.ModName, p.CompletedMods + 1, Math.Max(1, p.TotalMods)));
+            });
+            var prepared = await LauncherDirectModSync.SyncAsync(install, host, port, catalog, progress);
+            return new LauncherModSyncResult(prepared, Aborted: false);
+        }
+        catch (Exception ex)
+        {
+            Status(Tr("Direct mod sync failed: {1}", ex.Message));
+            return new LauncherModSyncResult(null, Aborted: true);
+        }
+        finally
+        {
+            StatusProgress.IsVisible = false;
+        }
+    }
+
+    void AddArguments(ProcessStartInfo start, string? renderer, SaveModSlot? save, JoinTarget? join, PreparedModSession? syncedSession = null)
     {
         foreach (var arg in SplitArguments(_config.LaunchArguments)) start.ArgumentList.Add(arg);
+        if (syncedSession is not null)
+        {
+            start.ArgumentList.Add("--mods-cfg");
+            start.ArgumentList.Add(syncedSession.ModsCfgPath);
+        }
         if (renderer is not null)
         {
             // Appended last so the selector wins over a hand-written --renderer in Launch arguments.
@@ -3140,6 +3432,9 @@ public sealed partial class MainWindow : Window
             start.ArgumentList.Add("--load");
             start.ArgumentList.Add(save.Folder);
         }
+        var activeAccount = CoopPage?.Accounts.ActiveAccount ?? PlayerAccountStore.ResolveActive(_config.ActiveAccountName);
+        start.ArgumentList.Add("--player-key");
+        start.ArgumentList.Add(activeAccount.KeyFilePath);
         if (join is { } target)
         {
             start.ArgumentList.Add(JoinParser.ConnectSwitch);

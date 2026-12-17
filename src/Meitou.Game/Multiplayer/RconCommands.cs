@@ -40,6 +40,8 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
         ("mute", "mute <player|identity>", "mute a player in chat"),
         ("unmute", "unmute <player|identity>", "unmute a player in chat"),
         ("unstuck", "unstuck <player|identity> [character|--all]", "relocate a player's selected, named or all living characters to a safe spot"),
+        ("modsettings", "modsettings [mod] [--json]", "list live server code-mod settings and values"),
+        ("modset", "modset <mod> <key> <value|--reset>", "update a server code-mod setting live and broadcast to all players"),
         ("saves", "saves [--json]", "list available saves on the server"),
         ("save", "save [name]", "save the world (default: quicksave) and wait until written"),
         ("load", "load [name]", "load a save (default: quicksave)"),
@@ -131,6 +133,8 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
             "status" => Status(args),
             "players" => Players(args),
             "bans" => Bans(args),
+            "modsettings" => ModSettingsCommand(args),
+            "modset" => ModSetCommand(args, trimmed),
             "saves" => Saves(args),
             "kick" => ModerateTarget(args, HostRequestKind.Kick, "kick <player|identity>"),
             "mute" => ModerateTarget(args, HostRequestKind.Mute, "mute <player|identity>"),
@@ -333,6 +337,34 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
 
         var result = hub.Announce(text);
         return result == HostResult.Ok ? "announced" : $"error: {result}";
+    }
+
+    /// <summary>
+    /// The <c>modsettings</c> command: lists all server code-mod settings (or one mod's) as text or JSON (<c>--json</c>).
+    /// </summary>
+    string ModSettingsCommand(List<string> args)
+    {
+        bool json = args.Remove("--json");
+        string? filter = args.Count > 0 ? string.Join(' ', args) : null;
+        return host.Modding.DmSettings.FormatRcon(filter, json);
+    }
+
+    /// <summary>
+    /// The <c>modset</c> command: updates a server code-mod setting live on the frame thread, persists <c>multiplayer/mod-settings.json</c>, and
+    /// broadcasts updated <see cref="Simulation.Session.WorldRules.ModSettings"/> to all connected seats.
+    /// </summary>
+    string ModSetCommand(List<string> args, string rawLine)
+    {
+        if (args.Count < 3) return "usage: modset <mod> <key> <value|--reset>";
+
+        string modId = args[0];
+        string key = args[1];
+        string value = string.Join(' ', args.Skip(2));
+        var result = host.Modding.SetServerModSetting(modId, key, value, "rcon", out string message);
+        if (result != HostResult.Ok) return $"error: {message}";
+
+        if (host.LocalWorld is { } world) Audit?.Invoke(world, rawLine);
+        return $"ok: {message}";
     }
 
     /// <summary>

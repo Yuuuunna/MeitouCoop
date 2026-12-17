@@ -465,6 +465,26 @@ public sealed class ReplicaConnection : IDisposable
     public void AskHostMap() => _link.SendQuery(QueryKind.HostMap);
 
     /// <summary>
+    /// Asks the server for its live code-mod settings groups (<see cref="QueryKind.HostModSettings"/>); the answer lands in <see cref="ServerModSettings"/>.
+    /// </summary>
+    public void AskModSettings() => _link.SendQuery(QueryKind.HostModSettings);
+
+    /// <summary>
+    /// Latest server code-mod settings groups answered via <see cref="AskModSettings"/>.
+    /// </summary>
+    public IReadOnlyList<Simulation.Session.ServerModSettingGroup>? ServerModSettings { get; private set; }
+
+    /// <summary>
+    /// Sends a live server code-mod setting update (<see cref="HostRequestKind.SetModSetting"/>; requires <see cref="IsAdmin"/>).
+    /// </summary>
+    public bool SendSetModSetting(string modId, string key, string value) => _link.SendSetModSetting(modId, key, value);
+
+    /// <summary>
+    /// How the last <see cref="SendSetModSetting"/> request ended (null before any was answered).
+    /// </summary>
+    public HostReply? LastModSettingReply { get; private set; }
+
+    /// <summary>
     /// Asks the server to carry out a host request (a moderation request refused unless <see cref="IsAdmin"/>, any other unless <see cref="IsHost"/>;
     /// a feedback save goes through <see cref="AskHost"/>); the answer lands in <see cref="LastHostReply"/>.
     /// </summary>
@@ -519,6 +539,7 @@ public sealed class ReplicaConnection : IDisposable
         else if (kind == QueryKind.HostSaves) HostSaves = HostAnswers.ReadSaves(answer);
         else if (kind == QueryKind.HostBans) HostBans = HostAnswers.ReadBans(answer);
         else if (kind == QueryKind.HostMap) HostMap = HostAnswers.ReadMap(answer);
+        else if (kind == QueryKind.HostModSettings) ServerModSettings = HostAnswers.ReadModSettings(answer);
     }
 
     /// <summary>
@@ -527,6 +548,11 @@ public sealed class ReplicaConnection : IDisposable
     void OnHostAnswered(HostRequestKind kind, HostResult result)
     {
         if (kind == HostRequestKind.FeedbackSave) return;   // the feedback form's, through AskHost: not a server window's request
+        if (kind == HostRequestKind.SetModSetting)
+        {
+            LastModSettingReply = new(kind, result, Interlocked.Increment(ref _hostReplies));
+            return;
+        }
 
         LastHostReply = new(kind, result, Interlocked.Increment(ref _hostReplies));
     }

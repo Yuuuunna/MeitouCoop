@@ -194,6 +194,7 @@ public sealed class WorldEventCollector
         DrainSaid(world, stamp, events);
         DrainKnockouts(world, stamp, events);
         DrainFaults(world, stamp, events);
+        DrainModVisuals(world, stamp, events);
         Log.Add(stamp, events);
     }
 
@@ -235,15 +236,54 @@ public sealed class WorldEventCollector
     /// </summary>
     SoundWorldEvent? SoundOf(World world, long stamp, in SoundEvent sound)
     {
-        if (sound.Posted is { Loose: true } loose && (Assets?.IdOf(loose.Event) is null)) return null;
+        if (sound.Posted is { ModId: { Length: > 0 } } modRel)
+        {
+            if (!PostedSound.ValidRelativeFile(modRel.Event)) return null;
+        }
+        else if (sound.Posted is { Loose: true } loose && (Assets?.IdOf(loose.Event) is null))
+        {
+            return null;
+        }
+
         if (HandleIdOf(sound) is not { } handleId) return null;
 
         if (IsInterfaceKind(sound.Kind))
             return InterfaceAudience(world, sound) is { } audience ? new SoundWorldEvent(stamp, audience, in sound, handleId) : null;
 
+        if (sound.Posted?.Anchor is { } anchor)
+        {
+            return AnchorPlaceOf(world, in anchor) is { } anchorPos
+                ? new SoundWorldEvent(stamp, EventAudience.Public, anchorPos, in sound, handleId)
+                : new SoundWorldEvent(stamp, EventAudience.Public, in sound, handleId);
+        }
+
         var at = sound.Kind == SoundKind.Posted && !sound.Subject.IsNone ? PositionOf(world, sound.Subject) : sound.Position;
         return at is { } place ? new SoundWorldEvent(stamp, EventAudience.Public, place, in sound, handleId) : null;
     }
+
+    /// <summary>
+    /// Drains one-shot authority particle bursts queued in <see cref="World.ModVisuals"/> into positional or public <see cref="ModVisualWorldEvent"/>s.
+    /// </summary>
+    static void DrainModVisuals(World world, long stamp, List<WorldEvent> into)
+    {
+        while (world.ModVisuals.TryDequeueBurst(out var burst))
+        {
+            var anchor = burst.Anchor;
+            into.Add(AnchorPlaceOf(world, in anchor) is { } place
+                ? new ModVisualWorldEvent(stamp, place, burst)
+                : new ModVisualWorldEvent(stamp, burst));
+        }
+    }
+
+    /// <summary>
+    /// Resolves a world zone position for <paramref name="anchor"/> when anchored to a point or live character; null for building/projectile anchors.
+    /// </summary>
+    static Vector3? AnchorPlaceOf(World world, in Modding.EffectAnchor anchor) => anchor.Kind switch
+    {
+        Modding.EffectAnchorKind.Point or Modding.EffectAnchorKind.Tracked => anchor.Offset,
+        Modding.EffectAnchorKind.Bone or Modding.EffectAnchorKind.Weapon => PositionOf(world, anchor.Character),
+        _ => null,
+    };
 
     /// <summary>
     /// The playback number of a mod's sound, which a stop will name (0 for a sound without a handle); null when the mod stopped it already.

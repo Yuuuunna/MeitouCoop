@@ -19,21 +19,30 @@ public static class CollisionPaths
     const string EditorGroup = "Editor";
 
     /// <summary>
-    /// The mods found per install root, with the newer write time of its <c>mods</c> and Workshop folders when they were scanned.
+    /// The mods found per install root, with the newer write time of its <c>mods</c>, Workshop, and active session mod folders when scanned.
     /// </summary>
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, Dictionary<string, string> Mods)> ModCache = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, string? SessionRoot, Dictionary<string, string> Mods)> ModCache = new();
 
     /// <summary>
-    /// <see cref="ModList.FindMods"/> of an install (local mods over Workshop ones), rescanned when its <c>mods</c> or Workshop folder changes,
-    /// since a mod can be subscribed or added while the process runs.
+    /// <see cref="ModList.FindMods"/> of an install (session mods over local mods over Workshop ones), rescanned when its <c>mods</c>, Workshop, or
+    /// active session mod folder changes.
     /// </summary>
     static Dictionary<string, string> Mods(GameInstall install)
     {
         var stamp = Directory.GetLastWriteTimeUtc(install.ModsDirectory);
         if (install.WorkshopDirectory is { } workshop && Directory.GetLastWriteTimeUtc(workshop) is var w && w > stamp) stamp = w;
-        if (ModCache.TryGetValue(install.Root, out var cached) && cached.Stamp == stamp) return cached.Mods;
+        string? sessionRoot = install.SessionModsDirectory;
+        if (sessionRoot is not null && Directory.Exists(sessionRoot) && Directory.GetLastWriteTimeUtc(sessionRoot) is var s && s > stamp) stamp = s;
+
+        if (ModCache.TryGetValue(install.Root, out var cached)
+            && cached.Stamp == stamp
+            && string.Equals(cached.SessionRoot, sessionRoot, StringComparison.Ordinal))
+        {
+            return cached.Mods;
+        }
+
         var found = ModList.FindMods(install);
-        ModCache[install.Root] = (stamp, found);
+        ModCache[install.Root] = (stamp, sessionRoot, found);
         return found;
     }
 
@@ -64,8 +73,8 @@ public static class CollisionPaths
         var rel = recordPath.Replace('\\', '/').TrimStart('.', '/');
         var full = GameFiles.Resolve(Path.Combine(install.Root, rel));
         if (File.Exists(full)) return full;
-        // A mod's own files: <c>.\mods\Mod Name\x</c> is the folder of that mod, which for a Workshop mod is its Workshop folder, not a folder under
-        // the install.
+        // A mod's own files: <c>.\mods\Mod Name\x</c> is the folder of that mod, which for a Workshop or session mod is its own folder, not a folder
+        // under the install.
         if (rel.StartsWith("mods/", StringComparison.OrdinalIgnoreCase) && rel.IndexOf('/', 5) is var slash and > 5
             && ModFolder(install, rel[5..slash]) is { } folder)
         {

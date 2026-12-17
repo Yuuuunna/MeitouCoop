@@ -42,6 +42,7 @@ public sealed partial class World
     /// </summary>
     internal void ObserveCombatHit(in CombatHit hit)
     {
+        TalkPauses.Cancel(hit.Victim);
         _combatHitFeed?.Enqueue(hit);
         CombatHitObservers.Observe(this, hit);
     }
