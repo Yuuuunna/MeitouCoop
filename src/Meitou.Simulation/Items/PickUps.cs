@@ -265,7 +265,7 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
 
             // Fetched food is checked again on arrival: after a load a shop slot claims its loose items only once its building is set up, so the food
             // can turn out to be the shop's, and the animal leaves it rather than steal it.
-            if (fetch && !Items.FeedSystem.FreeMeal(world, item, c)) continue;
+            if (fetch && (world.BlocksOfflineFood(c) || !Items.FeedSystem.FreeMeal(world, item, c))) continue;
 
             // An animal takes a limb in its mouth and eats it later; one with no mouth point leaves it on the ground
             // (docs/game/character-stats.md "Eating", "Mouth"), or with Animals eat severed limbs eats one it fetched to eat where it lies.

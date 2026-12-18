@@ -16,8 +16,8 @@ namespace Meitou.Simulation.Population;
 /// no awake character that regards it as an enemy aims a task at it or stands within <see cref="DangerRadius"/>, and its squad has been without a
 /// player for <see cref="ServerScaling.LogoutSeconds"/> (no wait in a town or a base of its own faction). One that left is
 /// <see cref="CharacterCold.Departed"/>: suspended every tick (<see cref="OfflineProtection"/>), so nothing reaches, targets or ages it, and left
-/// out of what is published. One that may not leave stays in the world as it is, its hunger alone stopped (<see cref="Unattended"/>). Looked at in
-/// the population's check; nothing of it is saved, so after a load everyone is in the world and leaves again by the same rules.
+/// out of what is published. One that may not leave stays in the world. Looked at in the population's check; nothing of it is saved,
+/// so after a load everyone is in the world and leaves again by the same rules.
 /// </summary>
 sealed class OfflineDepartures
 {
@@ -62,8 +62,7 @@ sealed class OfflineDepartures
     public bool Any => _gone.Count > 0;
 
     /// <summary>
-    /// Whether no present player commanded the squad of <paramref name="cold"/> at the last look: a character still in the world whose hunger
-    /// stands still until one does. Any thread.
+    /// Whether no present player commanded the squad of <paramref name="cold"/> at the last look. Any thread.
     /// </summary>
     public bool Unattended(CharacterCold cold) => cold.SquadId >= 0 && Volatile.Read(ref _unattended).Contains(cold.SquadId);
 

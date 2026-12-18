@@ -136,8 +136,7 @@ public readonly struct MedicalContext(GameConstants constants, BodyOptions optio
     public bool HoldHungerFloor { get; init; }
 
     /// <summary>
-    /// Whether hunger stands still: neither drained nor fed. Set for a character left in a server's world while no player who commands its squad
-    /// is there (<see cref="Population.OfflineDepartures.Unattended"/>, <b>engine</b>).
+    /// Whether hunger stands still: neither drained nor fed (<see cref="World.NoOfflineFood"/> for a server's unattended characters).
     /// </summary>
     public bool HungerStopped { get; init; }
 

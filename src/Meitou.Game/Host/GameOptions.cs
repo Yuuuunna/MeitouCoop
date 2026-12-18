@@ -19,6 +19,11 @@ sealed class GameOptions
     public bool FreezeOffline { get; set; }
 
     /// <summary>
+    /// Stop unattended player characters eating and skip the automatic Rest order on logout.
+    /// </summary>
+    public bool NoOfflineFood { get; set; } = true;
+
+    /// <summary>
     /// Prevent hostile campaigns against offline factions.
     /// </summary>
     public bool NoOfflineRaids { get; set; }
@@ -619,6 +624,7 @@ sealed class GameOptions
           --listen <port>            with --server --no-gpu: accept replica clients on this port, over UDP unless --transport says otherwise (docs/replication.md "Transport and fan-out")
           --send-rate <n>            with --listen: sends to the clients a second, at every game speed (default 15)
           --freeze-offline           Suspend offline factions and protect their characters and buildings.
+          --no-offline-food <on|off> With --server: stop unattended player characters eating and skip logout Rest (default on).
           --no-offline-raids         Prevent hostile campaigns against offline factions.
           --offline-cages-open       with --server: an offline clan's locked cages, poles and peelers do not hold other clans' player characters
           --no-camera-leash          Let clients' cameras leave their squads (by default only admins' may).
@@ -948,6 +954,14 @@ sealed class GameOptions
             case "--freeze-offline":
                 g.FreezeOffline = true;
                 break;
+            case "--no-offline-food":
+                g.NoOfflineFood = Next() switch
+                {
+                    "true" or "on" => true,
+                    "false" or "off" => false,
+                    _ => throw new ArgumentException("--no-offline-food must be on or off"),
+                };
+                break;
             case "--no-offline-raids":
                 g.NoOfflineRaids = true;
                 break;
@@ -1268,6 +1282,7 @@ sealed class GameOptions
         return defaults with
         {
             FreezeOffline = FreezeOffline,
+            NoOfflineFood = NoOfflineFood,
             NoOfflineRaids = NoOfflineRaids,
             OfflineCagesOpen = OfflineCagesOpen,
             ForceCameraLeash = ForceCameraLeash,

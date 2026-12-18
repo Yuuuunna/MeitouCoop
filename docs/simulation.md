@@ -243,8 +243,10 @@ inside a placed town's radius or an outpost of its own faction). Leaving, it let
 selects it any more. A departed character (`CharacterCold.Departed`) stays in the table and its squad, is suspended every tick as a held clan's
 (`OfflineProtection`: nothing reaches, targets or ages it, and it asks for no zones) and is in no snapshot or squad view; it still counts for its
 faction's character cap. It is back at the first check after its squad is attended again. A character that may not leave stays in the world as it
-is, its hunger alone stopped while unattended (`MedicalContext.HungerStopped`). Nothing of this is saved: after a load everyone is in the world and
-leaves again by the same rules. Bases are not touched: machines run on ([`freezeOffline`](replication.md#server-rules) still pauses them).
+is. Dedicated servers default to `noOfflineFood: true`: unattended characters still in the world neither accrue hunger nor eat, and the
+final logout does not queue Rest. With the rule off, those characters retain ordinary hunger and eating, and the logout queues the usual Rest.
+Manual Rest and the existing departure and freeze rules are unchanged. Nothing of this is saved: after a load everyone is in the world and leaves
+again by the same rules. Bases are not touched: machines run on ([`freezeOffline`](replication.md#server-rules) still pauses them).
 
 **Offline cages** (**Engine**, a server's rule, off by default: `--offline-cages-open`, `offlineCagesOpen` in
 [`meitou.server.json`](dedicated-server.md#server-config); `ServerScaling.OfflineCagesOpen`). Only a cage's owner can unlock it, and few characters

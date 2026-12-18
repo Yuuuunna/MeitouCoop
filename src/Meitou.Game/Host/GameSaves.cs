@@ -1139,6 +1139,15 @@ sealed class GameSaves(GameHost host)
     /// </summary>
     internal void ApplyGameplay()
     {
+        ApplyGameplayRules();
+        host.Modding.PublishServerSettings(host.LocalWorld);
+    }
+
+    /// <summary>
+    /// Applies the built-in server rules without publishing an intermediate settings snapshot.
+    /// </summary>
+    internal void ApplyGameplayRules()
+    {
         var gameplay = Gameplay;
         if (host.PopData is { } data)
         {
@@ -1148,8 +1157,6 @@ sealed class GameSaves(GameHost host)
         }
 
         if (host.LocalWorld is not { } world) return;   // a replica's server has the world's settings
-
-        host.Modding.PublishServerSettings(world);
 
         foreach (var population in world.Systems.OfType<PopulationSystem>())
         {

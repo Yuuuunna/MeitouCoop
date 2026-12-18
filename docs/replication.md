@@ -1443,10 +1443,12 @@ ban; after the host loaded an earlier autosave, a restart of the server and a re
 
 **Engine**. [Launch options](launch-options.md) or [`meitou.server.json`](dedicated-server.md#server-config); for a game hosted from the title, keys
 under `multiplayer` in `meitou.user.json`.
-All are opt-in. The server checks presence at tick start. A faction is offline when no connected player holds a seat in it.
+The server checks presence at tick start. A faction is offline when no connected player holds a seat in it.
 Seat 0 belongs to the server and never counts. One connected teammate keeps a shared faction active.
 Whatever the rules, the characters of players who are not there leave the world (docs/simulation.md "Logging off").
 
+- `noOfflineFood` (dedicated, on by default) stops hunger and food consumption for unattended characters still in the world and skips logout
+  Rest. [Logging off](simulation.md#server-scaling) defines whose squad is unattended.
 - `freezeOffline` suspends characters during simulation and target resolution, restoring them before publication. Construction,
   door damage, machine work, farm growth and power consumption pause even with another player nearby.
 - `noOfflineRaids` independently prevents hostile campaigns from targeting offline factions. Active raids retreat on their next manager update.
@@ -1705,8 +1707,8 @@ name, the channel tooltip and Metal have not run against a live server; the cont
   posted, because the chat already shows "<name> joined the game." / "<name> left the game." as notices (`SeatPresence`, client side): each snapshot's `Players` against the last, a seat newly held (new, or back from away) joined, one no longer
   held (away, or gone) left; the first snapshot of a server or of a loaded world only sets the comparison, and seat zero is not told. The player's own seat
   joined when it first shows held on a connection (a load does not tell it again) and left when that connection closes or a reconnect replaces it.
-  These notices are yellow (`ChatInk.Notice`; other notices are the palette's BadBright). When the last held seat of a faction leaves, its living characters
-  are given Rest in that seat's name (`AwayRest`): they sit where they can, as the order allows, and stay sat until a player orders them again.
+  These notices are yellow (`ChatInk.Notice`; other notices are the palette's BadBright). Unless the dedicated server's `noOfflineFood`
+  rule is on (default on), the last held seat leaving gives its faction's living characters Rest in that seat's name (`AwayRest`).
   Characters whose squad no present player commands then leave the world (docs/simulation.md "Logging off").
 - **Link lost**: a replica whose link ends while it plays (a kick, the server stopped, the network lost) logs `replica   <reason>` (`GameHost.RunStopping`, every loop). A
   server joined from the title first joins again when the link was lost ("Same process", reconnect); else it, or a game the Multiplayer window started

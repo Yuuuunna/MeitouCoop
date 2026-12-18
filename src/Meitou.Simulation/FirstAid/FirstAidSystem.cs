@@ -156,6 +156,8 @@ public sealed partial class FirstAidSystem(GameConstants constants, BodyOptions 
 
                     break;
                 case RestOrder rest:
+                    if (rest.FromDisconnect && world.NoOfflineFood) break;
+
                     foreach (var id in world.Ordered(rest, rest.Characters))
                     {
                         if (table.TryResolveNext(id, out int slot))
