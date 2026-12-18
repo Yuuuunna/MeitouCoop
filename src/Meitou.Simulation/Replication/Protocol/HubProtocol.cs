@@ -322,6 +322,11 @@ public enum QueryKind : byte
     /// Queries the server's live code-mod settings groups (<see cref="HostAnswers.WriteModSettings"/>).
     /// </summary>
     HostModSettings = 36,
+
+    /// <summary>
+    /// Current online clan mates' map markers, for any seated client (no fields). An older server leaves it unanswered.
+    /// </summary>
+    ClanMap = 37,
 }
 
 /// <summary>

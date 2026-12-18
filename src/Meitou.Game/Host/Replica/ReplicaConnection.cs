@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Meitou.Game.Multiplayer;
 using Meitou.Simulation;
 using Meitou.Simulation.Replication;
 using Meitou.Simulation.Replication.Protocol;
@@ -435,6 +436,22 @@ public sealed class ReplicaConnection : IDisposable
     public IReadOnlyList<HostMapClan>? HostMap { get; private set; }
 
     /// <summary>
+    /// The clan's temporary map-only position stream.
+    /// </summary>
+    readonly ClanMapClient _clanMap = new();
+
+    /// <summary>
+    /// Polls when the map is drawn, only if its displayed viewer still agrees with the replica's latest frame.
+    /// </summary>
+    internal IReadOnlyList<ClanMapMate> ClanMates(WorldSnapshot displayed)
+    {
+        if (State != LinkState.Seated || Latest is not { } frame || displayed.Viewer is not { Exists: true, Faction: >= 0 } viewer
+            || frame.Current.Viewer.SeatId != viewer.SeatId || frame.Current.Viewer.Faction != viewer.Faction) return [];
+
+        return _clanMap.Poll(frame.Epoch, viewer.SeatId, viewer.Faction, () => _link.SendQuery(QueryKind.ClanMap));
+    }
+
+    /// <summary>
     /// How the last host request ended (null before one was answered).
     /// </summary>
     public HostReply? LastHostReply { get; private set; }
@@ -539,6 +556,7 @@ public sealed class ReplicaConnection : IDisposable
         else if (kind == QueryKind.HostSaves) HostSaves = HostAnswers.ReadSaves(answer);
         else if (kind == QueryKind.HostBans) HostBans = HostAnswers.ReadBans(answer);
         else if (kind == QueryKind.HostMap) HostMap = HostAnswers.ReadMap(answer);
+        else if (kind == QueryKind.ClanMap) _clanMap.Receive(id, answer);
         else if (kind == QueryKind.HostModSettings) ServerModSettings = HostAnswers.ReadModSettings(answer);
     }
 

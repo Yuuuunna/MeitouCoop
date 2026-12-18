@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Meitou.Simulation.Population;
 using Meitou.Simulation.Replication.Protocol;
 
@@ -28,12 +29,35 @@ sealed class HubQueries(HubReplies replies, HubHost host)
             case QueryKind.FactionInfo:
                 WriteFactionInfo(world, seat);
                 break;
+            case QueryKind.ClanMap:
+                if (!WriteClanMap(world, client, clients, seat)) return;
+                break;
             default:
                 if (!host.Answer(world, client, clients, kind, _writer)) return;
                 break;
         }
 
         replies.Send(client, _writer.Written);
+    }
+
+    /// <summary>
+    /// Bounds work from repeated requests, then checks the live seat again before writing the scoped reply.
+    /// </summary>
+    bool WriteClanMap(World world, HubClient client, IReadOnlyList<HubClient> clients, Player.PlayerSeat seat)
+    {
+        if (client.Phase != ClientPhase.Active || !client.Connection.IsOpen) return false;
+
+        long now = Stopwatch.GetTimestamp();
+        if (client.LastClanMapAsk != 0 && Stopwatch.GetElapsedTime(client.LastClanMapAsk, now).TotalMilliseconds < 500) return false;
+        client.LastClanMapAsk = now;
+        var connected = new HashSet<Player.PlayerSeat>();
+        foreach (var connection in clients)
+            if (connection is { Phase: ClientPhase.Active, Seat: { } held } && connection.Connection.IsOpen) connected.Add(held);
+
+        if (ClanMapAnswer.Of(world, seat, connected) is not { } view) return false;
+
+        ClanMapAnswers.Write(_writer, view);
+        return true;
     }
 
     /// <summary>
