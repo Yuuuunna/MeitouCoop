@@ -115,6 +115,7 @@ public sealed class ReplicaAnimations
         if (current.Tick < _tick) Reset();
 
         _stamp++;
+        long elapsed = current.Tick - previous.Tick;
         int ticks = _tick < 0 ? 1 : (int)Math.Clamp(current.Tick - _tick, 0, MaxTicks);
         _tick = current.Tick;
 
@@ -137,7 +138,7 @@ public sealed class ReplicaAnimations
             shadow.Seen = _stamp;
             before ??= previous.Characters.ToDictionary(static p => p.Id);
             var prevChar = before.GetValueOrDefault(c.Id);
-            StepShadow(shadow, c, prevChar, intent, current, ticks, tickSeconds);
+            StepShadow(shadow, c, prevChar, intent, current, ticks, tickSeconds, elapsed * tickSeconds);
 
             shown ??= [.. characters];
             var copy = shown[i].Copy();
@@ -153,18 +154,24 @@ public sealed class ReplicaAnimations
     /// Steps one character's shadow animation and refreshes its published layer list.
     /// </summary>
     void StepShadow(Shadow shadow, CharacterSnapshot c, CharacterSnapshot? prevChar, AnimationIntent intent, WorldSnapshot current, int ticks,
-        float tickSeconds)
+        float tickSeconds, float positionSeconds)
     {
         var a = shadow.Animation;
         int steps = ticks > 0 ? ticks : a.Count == 0 ? 1 : 0;
         if (steps > 0)
         {
-            var velocity = VelocityOf(shadow, c, prevChar, ticks * tickSeconds);
-            bool inCombat = c.InCombat && !intent.Has(AnimationIntentFlags.Approaching);
+            // Limit blending work, not the time spanned by the two position samples.
+            var velocity = VelocityOf(shadow, c, prevChar, positionSeconds);
+            bool inCombat = intent.CombatStance(c.InCombat);
+            float drawn = prevChar?.DrawYaw ?? float.NaN;
+            if (!float.IsFinite(drawn)) drawn = c.Yaw;
             for (int k = 0; k < steps; k++)
             {
                 long stepTick = current.Tick - steps + 1 + k;
-                float speed = SpeedFor(a, velocity, c.Yaw, inCombat, intent.Has(AnimationIntentFlags.Strafing), tickSeconds);
+                float speed = intent.Has(AnimationIntentFlags.DirectStance)
+                    ? AnimationSystem.DirectStrafe(a, velocity, drawn)
+                    : SpeedFor(a, velocity, c.Yaw, inCombat, intent.Has(AnimationIntentFlags.Strafing));
+                speed = a.SmoothSpeed(speed, CharacterAnimation.WindowFor(tickSeconds));
                 _animations.StepRemote(a, shadow.Cold, c, intent, speed, tickSeconds, current.Rules.Seed, Rng.Key(c.Id), stepTick,
                     current.Rules.PrisonPoseFix, current.Rules.CagedAnimalFix);
             }
@@ -195,9 +202,9 @@ public sealed class ReplicaAnimations
     }
 
     /// <summary>
-    /// Computes the smoothed speed (signed along facing with strafe speed in combat) for one remote step.
+    /// Computes the speed (signed along facing with strafe speed in combat) for one remote step.
     /// </summary>
-    static float SpeedFor(CharacterAnimation a, Vector3 velocity, float yaw, bool inCombat, bool strafing, float dt)
+    static float SpeedFor(CharacterAnimation a, Vector3 velocity, float yaw, bool inCombat, bool strafing)
     {
         float speed;
         if (inCombat)
@@ -216,7 +223,7 @@ public sealed class ReplicaAnimations
             speed = MathF.Sqrt(velocity.X * velocity.X + velocity.Z * velocity.Z);
         }
 
-        return a.SmoothSpeed(speed, CharacterAnimation.WindowFor(dt));
+        return speed;
     }
 
     /// <summary>

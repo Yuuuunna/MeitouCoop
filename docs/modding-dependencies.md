@@ -78,6 +78,8 @@ dependent.
   a `loadAfter` mod enabled later ("move X above it"), the dependencies. Each refusal is a log line and a notice. Cycles cannot load.
 - The game passes the installed but disabled code mods to the loader (`ModHostOptions.Disabled`) only for the "not enabled" message.
 
+The client removes [Harmony patches](modding.md#harmony) in reverse load order, so dependents release theirs before their frameworks.
+
 ## Failed initialization
 
 - When a dependent's `Initialize` throws, the loader drops its pending registrations, `UnpatchAll`s its Harmony id, then calls

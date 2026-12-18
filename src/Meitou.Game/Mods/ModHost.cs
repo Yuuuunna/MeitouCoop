@@ -162,14 +162,6 @@ public sealed class ModHost
     public IReadOnlyList<LoadedMod> Mods => _mods;
 
     /// <summary>
-    /// Harmony patches outlive a session. Unpatches loaded mods in reverse load order so dependents unpatch before frameworks.
-    /// </summary>
-    public void UnpatchMods()
-    {
-        for (int i = _mods.Count - 1; i >= 0; i--) _mods[i].Unpatch();
-    }
-
-    /// <summary>
     /// What went wrong or was left out, one line per mod, for the player's notices.
     /// </summary>
     public IReadOnlyList<string> Notices => _notices;

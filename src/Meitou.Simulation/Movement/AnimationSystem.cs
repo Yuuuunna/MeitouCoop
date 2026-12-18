@@ -699,7 +699,7 @@ public sealed class AnimationSystem(
             var a = cold.Animation ??= new CharacterAnimation();
             var v = CappedToMoved(next[i].Velocity, prev[i].Position, next[i].Position, dt);
             float speed = v.Length();
-            bool directStance = cold.DirectMotion is { Active: true, KeepCombatStance: true };
+            bool directStance = DirectStance(cold);
             bool approaching = !directStance && Approaching(table, i, cold);
             bool combatStance = cold.InCombat || directStance;
             if (directStance)
@@ -753,9 +753,14 @@ public sealed class AnimationSystem(
     }
 
     /// <summary>
+    /// Whether direct motion requests a combat gait regardless of the AI task.
+    /// </summary>
+    static bool DirectStance(CharacterCold cold) => cold.DirectMotion is { Active: true, KeepCombatStance: true };
+
+    /// <summary>
     /// Keeps the measured forward and sideways weights for direct motion, including diagonal steps.
     /// </summary>
-    static float DirectStrafe(CharacterAnimation animation, Vector3 velocity, float yaw)
+    internal static float DirectStrafe(CharacterAnimation animation, Vector3 velocity, float yaw)
     {
         float sin = StrictMathF.Sin(yaw), cos = StrictMathF.Cos(yaw);
         float side = velocity.Z * sin - velocity.X * cos;
@@ -1259,7 +1264,7 @@ public sealed class AnimationSystem(
 
         // Carrying picks the "carrying left" clips and a carried body the "being carried" ones (the ANIMATION booleans, docs/animation.md).
         bool carried = !cold.CarriedBy.IsNone;
-        var stance = StanceOf(cold) with { Combat = (cold.InCombat || cold.DirectMotion is { Active: true, KeepCombatStance: true }) && !approaching };
+        var stance = StanceOf(cold) with { Combat = (cold.InCombat || DirectStance(cold)) && !approaching };
         bool down = cold.Medical is { Incapacitated: true };
         bool crawling = !carried && cold.Medical is { Prone: true };
         bool inBed = cold.InSomething == Locks.HeldState.Bed, inCage = cold.InSomething == Locks.HeldState.Imprisoned;
@@ -1510,13 +1515,20 @@ public sealed class AnimationSystem(
     }
 
     /// <summary>
-    /// Side-stepping: the side-step clip takes |side| / (|side| + |forward|) of the legs from the walking clips (none while both together are under
-    /// 1: standing).
+    /// The fraction of leg motion due to side steps, zero when standing.
+    /// </summary>
+    static float SideShare(CharacterAnimation a, float speed)
+    {
+        float side = MathF.Abs(a.StrafeSpeed), total = side + MathF.Abs(speed);
+        return total > 1 ? side / total : 0;
+    }
+
+    /// <summary>
+    /// Gives the side-step clip its share of the legs from the walking clips.
     /// </summary>
     void SideStep(CharacterAnimation a, in AnimationStance stance, float speed, List<(int Index, float Weight)> lower, int legs, ref float legsShare)
     {
-        float side = MathF.Abs(a.StrafeSpeed), ahead = MathF.Abs(speed);
-        a.StrafeShare = side + ahead > 1 ? side / (side + ahead) : 0;
+        a.StrafeShare = SideShare(a, speed);
         if (a.StrafeShare > 0 && Library.Strafe(stance) is >= 0 and var strafe)
         {
             legsShare = 1 - a.StrafeShare;
@@ -1851,8 +1863,7 @@ public sealed class AnimationSystem(
         a.ReloadHoldsStill = false;
         foreach (var (index, _) in wanted)
         {
-            var definition = Library.Definitions[index];
-            if (!definition.DisablesMovement || UpperAttack(a, definition)) continue;
+            if (!DisablesMovement(a, index)) continue;
 
             bool reload = index == technique && fight.Reloading;
             a.ReloadHoldsStill = reload;
@@ -1953,7 +1964,7 @@ public sealed class AnimationSystem(
             bool drivesTechnique = layer.Definition == technique && layer.SwingSequence == fight.SwingSequence;
             bool recovering = !drivesTechnique && fight.SwingSequence != 0 && layer.SwingSequence != 0;
             if (layer.Definition == lift) layer.Time = liftTime;
-            else if (drivesTechnique) layer.Time = MathF.Min(fight.Progress, fight.WindupEnd ?? 1) * length;
+            else if (drivesTechnique) layer.Time = fight.ClipProgress * length;
             else if (recovering) layer.Time += dt * layer.Rate;
             // held at the start while getting up blends out of a ragdoll
             else if (layer.Definition == a.Action) layer.Time = MathF.Max(a.ActionTime, 0);
@@ -2537,6 +2548,9 @@ public sealed class AnimationSystem(
         a.HeldRate = 1;
         a.HeldFlat = false;
         a.HeldTime = -1;
+        a.ReloadHoldsStill = false;
+        a.UpperBodyTechniques = cold.DirectMotion is { Active: true, UpperBodyTechniques: true };
+        a.StrafeShare = SideShare(a, speed);
         if (Library.Animal(cold.RecordId) is { } animal)
             return ActProxyAnimal(a, cold, _animalPlans.Of(animal), dt, tick, fight, ragdoll, task);
 
@@ -2591,10 +2605,10 @@ public sealed class AnimationSystem(
 
         float actionBefore = a.Action == prevAction ? MathF.Max(prevActionTime, 0) : 0;
         var (heldClip, heldTime) = ResolveProxyAnimalHeld(cold, plan, task, tick, down);
-        a.HoldsStill = DisablesMovement(a.Action) || DisablesMovement(technique) || DisablesMovement(heldClip);
+        a.HoldsStill = DisablesMovement(a, a.Action) || DisablesMovement(a, technique) || DisablesMovement(a, heldClip);
 
-        var root = ProxyRootMotion(a, technique, fight.Progress, actionBefore, plan.Lengths) * size;
-        float techProgress = technique >= 0 ? fight.Progress : 0;
+        var root = ProxyRootMotion(a, technique, fight.ClipProgress, actionBefore, plan.Lengths) * size;
+        float techProgress = technique >= 0 ? fight.ClipProgress : 0;
         float techRate = technique >= 0 ? fight.PlayRate : 1;
         StoreIntent(cold, technique, techProgress, techRate, -1, -1, heldClip, 1, heldTime, -1, -1, 0, cold.WaterState, 0, flags);
         return root;
@@ -2637,20 +2651,22 @@ public sealed class AnimationSystem(
         float liftTime = !down && !carried && cold.LiftTime >= 0 && task is CharacterTask.PickUp or CharacterTask.PutDown or CharacterTask.StealthKo
             ? cold.LiftTime : -1;
         int liftClip = liftTime >= 0 ? task == CharacterTask.StealthKo ? KnockoutClip : LiftClip : -1;
-        a.HoldsStill = DisablesMovement(a.Action) || DisablesMovement(technique) || DisablesMovement(heldClip) || DisablesMovement(liftClip);
+        bool otherHold = DisablesMovement(a, a.Action) || DisablesMovement(a, heldClip) || DisablesMovement(a, liftClip);
+        a.HoldsStill = otherHold || DisablesMovement(a, technique);
+        a.ReloadHoldsStill = !otherHold && a.HoldsStill && fight.Reloading;
 
         var bodyLengths = LengthsOf(a, cold);
-        var root = ProxyRootMotion(a, technique, fight.Progress, actionBefore, bodyLengths);
+        var root = ProxyRootMotion(a, technique, fight.ClipProgress, actionBefore, bodyLengths);
         FinishPosturesProxy(a, cold, dt, bodyLengths);
 
         int painClip = ProxyPainClip(cold, down, carried, crawling, inBed, inCage, swims, approaching, speed, technique, a.Action, heldClip);
         int stumbleClip = fight.StumbleClip >= 0 ? fight.StumbleClip : -1;
         int stumbleStart = stumbleClip >= 0 ? fight.StumbleStart : -1;
-        float techProgress = technique >= 0 ? fight.Progress : 0;
+        float techProgress = technique >= 0 ? fight.ClipProgress : 0;
         float techRate = technique >= 0 ? fight.PlayRate : 1;
         ushort flags = PackHumanFlags(cold, a, ragdoll, down, swims, approaching, atTreatment, heldFlat);
         StoreIntent(cold, technique, techProgress, techRate, stumbleClip, stumbleStart, heldClip, heldRate, heldTime, painClip, liftTime,
-            (byte)cold.DrawnWeapon, cold.WaterState, PackLegState(cold), flags);
+            (byte)cold.DrawnWeapon, cold.WaterState, legState, flags);
         return root;
     }
 
@@ -2750,7 +2766,8 @@ public sealed class AnimationSystem(
         float techNow = Math.Clamp(progress * length, 0, length * 0.999f);
         a.ProxyTechClip = technique;
         a.ProxyTechTime = techNow;
-        if (td.Relocates && techNow > techBefore) root += lengths.Root(td.Clip, techNow) - lengths.Root(td.Clip, techBefore);
+        if (td.Relocates && techNow > techBefore && !UpperAttack(a, td))
+            root += lengths.Root(td.Clip, techNow) - lengths.Root(td.Clip, techBefore);
 
         return root;
     }
@@ -2842,7 +2859,7 @@ public sealed class AnimationSystem(
         if (carried || down && !inBed && !inCage || cold.Medical is not { } medical) return -1;
         if (!cold.Carrying.IsNone || speed > PainHoldMaxSpeed || inCage && _prisonPoseFix) return -1;
 
-        bool combat = cold.InCombat && !approaching;
+        bool combat = (cold.InCombat || DirectStance(cold)) && !approaching;
         if (!combat && (crawling || swims)) return -1;
 
         var right = HandHold.OfDrawn(cold.DrawnWeapon);
@@ -2895,7 +2912,8 @@ public sealed class AnimationSystem(
     /// <summary>
     /// Whether clip <paramref name="index"/> has <c>disables movement</c>.
     /// </summary>
-    bool DisablesMovement(int index) => index >= 0 && Library.Definitions[index].DisablesMovement;
+    bool DisablesMovement(CharacterAnimation a, int index) =>
+        index >= 0 && Library.Definitions[index] is { DisablesMovement: true } d && !UpperAttack(a, d);
 
     /// <summary>
     /// Packs leg injury and prone/crawling state into a single byte for <see cref="AnimationIntent.LegState"/>.
@@ -2937,6 +2955,7 @@ public sealed class AnimationSystem(
         if (cold.Crouched) flags |= AnimationIntentFlags.Crouched;
         if (cold.StandingUp) flags |= AnimationIntentFlags.StandingUp;
         if (a.Strafing) flags |= AnimationIntentFlags.Strafing;
+        if (DirectStance(cold)) flags |= AnimationIntentFlags.DirectStance;
         if (atTreatment) flags |= AnimationIntentFlags.AtTreatment;
         if (ragdoll.Has) flags |= AnimationIntentFlags.HasRagdoll;
         if (ragdoll.WasWhole) flags |= AnimationIntentFlags.WasWholeRagdoll;
@@ -3009,6 +3028,7 @@ public sealed class AnimationSystem(
         cold.Carrying = snapshot.Carrying;
         cold.Orders = snapshot.Orders;
         cold.InCombat = snapshot.InCombat;
+        a.UpperBodyTechniques = snapshot.UpperBodyTechniques;
         cold.LiftTime = intent.LiftTime;
         cold.WaterState = intent.WaterState;
 
@@ -3046,7 +3066,7 @@ public sealed class AnimationSystem(
         UpdateFallAndGetUp(a, down, carried, crawling, inBed, inCage, ragdoll, intent.Has(AnimationIntentFlags.AtTreatment),
             (intent.LegState & AnimationIntent.LegStayingLow) != 0, (intent.LegState & AnimationIntent.LegCrawling) != 0);
         int technique = TechniqueAndAction(a, cold, speed, dt, down, carried, fight);
-        bool fullTechnique = technique >= 0 && Library.Definitions[technique].Area == AnimationArea.All;
+        bool fullTechnique = technique >= 0 && FullTechnique(a, Library.Definitions[technique]);
 
         var stance = StanceOfRemote(snapshot, intent, carried, prone);
         var pose = new ClipPose(down, carried, crawling, inBed, inCage, technique, fullTechnique, snapshot.Task);
@@ -3080,7 +3100,7 @@ public sealed class AnimationSystem(
         return new AnimationStance
         {
             Right = HandHold.OfDrawn(intent.DrawnWeaponKind()),
-            Combat = snapshot.InCombat && !intent.Has(AnimationIntentFlags.Approaching),
+            Combat = intent.CombatStance(snapshot.InCombat),
             Stealth = (snapshot.Orders & CharacterOrders.Sneak) != 0,
             CarryingLeft = !snapshot.Carrying.IsNone,
             BeingCarried = carried,
@@ -3233,6 +3253,11 @@ public readonly record struct CombatView(
     /// Whether the active pose is a ranged reload.
     /// </summary>
     internal bool Reloading { get; init; }
+
+    /// <summary>
+    /// Normalised time shown by both the full blender and server proxy, capped while the windup is held.
+    /// </summary>
+    internal float ClipProgress => MathF.Min(Progress, WindupEnd ?? 1);
 
     /// <summary>
     /// The manual swing instance to sample, or zero when the pose is not a manual swing.

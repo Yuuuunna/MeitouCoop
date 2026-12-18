@@ -25,9 +25,15 @@ sealed class GameMods(GameHost host)
     internal GameModFrameControls Controls { get; } = new(host);
 
     /// <summary>
-    /// Unpatches all loaded Harmony instances in reverse load order.
+    /// Releases dependent mods' patches before their frameworks when the client replaces or closes the session.
     /// </summary>
-    internal void UnpatchMods() => Mods?.UnpatchMods();
+    internal void StopMods()
+    {
+        if (Mods is null) return;
+        var loaded = Mods.Mods;
+        for (int i = loaded.Count - 1; i >= 0; i--) loaded[i].Unpatch();
+        Mods = null;
+    }
 
     /// <summary>
     /// Resets per-session client overrides when switching between local and remote sessions.
@@ -305,7 +311,7 @@ sealed class GameMods(GameHost host)
     /// </summary>
     internal void StartMods(Data.GameDatabase db, PopulationData data)
     {
-        Mods?.UnpatchMods();
+        StopMods();
         // The world's body options were made from the config before this, so settings taken in from a mod reach them here.
         _builtInNotices = BuiltInMods.Adopt(host.Config, host.Install);
         Meitou.Game.Settings.BodyRates.Apply(host.Config, data.BodyOptions, host.GameOptions);

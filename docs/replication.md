@@ -1117,6 +1117,10 @@ Every run kept 256 to 297 frames/s with no failed frame, no closed link and no d
 
 **Engine.** With `ServerScaling.AnimationProxy` (on by default; `--animation-proxy off` disables it), a `--server` runs only gameplay-coupled animation steps (`DrawYaw` for `SightMap`, `Strafing` for fight footwork, relocating root motion, `HoldsStill` and posture end timers `FinishStandUp`/`FinishCrouch`/`FinishBedExit`) and publishes compact `CharacterSnapshot.AnimationIntent` (`Public`) with `Animations` empty. `ReplicaAnimations` (`ReplicaSession.Animations`) runs `AnimationSystem.StepRemote` locally per character before `ReplicaRagdolls` and `ReplicaDerivedEvents`, populating `Animations` from the snapshot and intent.
 
+`AnimationIntent.Flags` bit 14 requests direct combat footwork without an AI target. `CharacterSnapshot.UpperBodyTechniques` is independent:
+upper-body melee keeps the leg layers, does not lock movement and adds no technique root translation. Full-body swings and dodges retain their
+own movement rules. The proxy publishes the held windup's capped clip time, not the uncapped attack clock.
+
 ## Ragdolls on a replica
 
 **Engine.** A `--server` simulates a whole-body ragdoll as its root alone ([simulation](simulation.md#ragdolls), "Server root proxy": gravity, ground, buildings,

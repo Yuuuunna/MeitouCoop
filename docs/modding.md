@@ -2982,6 +2982,8 @@ established. Where the last column is filled, it is what Meitou does without the
 
 ## Harmony
 
+- The client removes patches applied through `ModContext.Harmony` when it replaces or closes the mod host. Cleanup is automatic.
+
 - With code mods enabled the JIT warm-up (`JitWarmup`) starts only after `Initialize` returns. Tiered compilation is off, so a caller
   compiled before a patch keeps any inlined copy of its target. Started that late, it compiles the game's code (its renderers first) before the
   simulation's: the title's first frames are near. **Observed** (one code mod, 655 mods): the title's first warm-up frame went from 1.8 to 1.0 s.

@@ -68,6 +68,10 @@ public enum AnimationIntentFlags : ushort
     /// Character uses the animal animation path.
     /// </summary>
     Animal = 1 << 13,
+    /// <summary>
+    /// Direct motion requests combat footwork even without an AI combat target.
+    /// </summary>
+    DirectStance = 1 << 14,
 }
 
 /// <summary>
@@ -196,6 +200,11 @@ public sealed record AnimationIntent
     /// Whether all bits of <paramref name="flag"/> are set in <see cref="Flags"/>.
     /// </summary>
     public bool Has(AnimationIntentFlags flag) => (Flags & (ushort)flag) != 0;
+
+    /// <summary>
+    /// Whether the replica should use signed combat gaits and the drawn guard instead of the travel cycle.
+    /// </summary>
+    internal bool CombatStance(bool inCombat) => Has(AnimationIntentFlags.DirectStance) || inCombat && !Has(AnimationIntentFlags.Approaching);
 
     /// <summary>
     /// Reconstructs the full <see cref="WeaponKinds"/> value from <see cref="DrawnWeapon"/> and <see cref="AnimationIntentFlags.DrawnMeleeMark"/>.
