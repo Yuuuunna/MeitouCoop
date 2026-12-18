@@ -52,11 +52,28 @@ public sealed class TalkPauses(World world)
     {
         var table = world.Characters;
         if (who == target || ticks <= 0 || ticks > MathF.Ceiling(30 / world.TickSeconds) || world.StartProvenance.IsProtected(who)
-            || !table.TryResolveNext(who, out int slot) || !table.TryResolveNext(target, out int other)
-            || table.Cold(other) is not { DiedTick: < 0 } speaker || speaker.Medical is { Incapacitated: true }
-            || table.Cold(slot) is not { } cold || !Available(cold, table.Next[slot])) return false;
+            || !TryParticipant(table, who, out var listener, out var hot)
+            || !TryParticipant(table, target, out var speaker, out _) || speaker.Medical is { Incapacitated: true }
+            || !Available(listener, hot)) return false;
 
-        _active[who] = new(target, world.Tick + ticks, table.Next[slot].Health);
+        _active[who] = new(target, world.Tick + ticks, hot.Health);
+        return true;
+    }
+
+    /// <summary>
+    /// Resolves both halves of a participant from the current phase, never mixing a recycled cold slot with the prior hot generation.
+    /// </summary>
+    static bool TryParticipant(CharacterTable table, CharacterId id,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out CharacterCold? cold, out CharacterHot hot)
+    {
+        cold = null;
+        hot = default;
+        bool outside = table.Phase == TablePhase.Outside;
+        if (outside ? !table.IsAlive(id) : !table.TryResolveNext(id, out _)) return false;
+        if (table.Cold(id.Slot) is not { DiedTick: < 0 } body || body.Id != id) return false;
+
+        cold = body;
+        hot = (outside ? table.Previous : table.Next)[id.Slot];
         return true;
     }
 
@@ -99,12 +116,11 @@ public sealed class TalkPauses(World world)
     /// </summary>
     bool StillAvailable(CharacterTable table, CharacterId who, Pause pause)
     {
-        if (pause.Until <= world.Tick || !table.TryResolveNext(who, out int slot) || !table.TryResolveNext(pause.Target, out int target))
-            return false;
-        if (table.Cold(target) is not { DiedTick: < 0 } speaker || speaker.Medical is { Incapacitated: true }) return false;
-        if (world.StartProvenance.IsProtected(who) || !Available(table.Cold(slot)!, table.Next[slot])) return false;
+        if (pause.Until <= world.Tick || world.StartProvenance.IsProtected(who)
+            || !TryParticipant(table, who, out var listener, out var hot)
+            || !TryParticipant(table, pause.Target, out var speaker, out _) || speaker.Medical is { Incapacitated: true }) return false;
 
-        return !(table.Next[slot].Health < pause.Health);
+        return Available(listener, hot) && !(hot.Health < pause.Health);
     }
 
     /// <summary>
@@ -114,7 +130,10 @@ public sealed class TalkPauses(World world)
     {
         if (!Active || !_active.TryGetValue(new(slot, previous.Generation), out var pause) || !Available(cold, next)) return false;
 
-        var direction = world.Characters.Previous[pause.Target.Slot].Position - previous.Position;
+        var table = world.Characters;
+        if (!table.IsAlive(pause.Target)) return false;
+
+        var direction = table.Previous[pause.Target.Slot].Position - previous.Position;
         cold.AgentSpeed = 0;
         next.Velocity = Vector3.Zero;
         next.Animation = 0;

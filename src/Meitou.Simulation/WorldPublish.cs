@@ -196,6 +196,10 @@ public sealed partial class World
     /// snapshot's (<see cref="MotionOf"/>).</param>
     internal void Publish(TickProfile? prof = null, bool farShared = false, bool views = true)
     {
+        SweepSpeechPreviews();
+        // Take revisions first, so an asynchronous edit made during publication still requests another paused publish.
+        _publishedModViewRevision = ModViews.Revision;
+        _publishedSpeechPreviewRevision = SpeechPreviewRevision;
         var table = Characters;
         var state = table.Previous;
         var viewer = Player;

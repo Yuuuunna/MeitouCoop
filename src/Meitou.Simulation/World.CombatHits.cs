@@ -23,9 +23,9 @@ public sealed partial class World
     internal bool HasCombatHitObservers => CombatHitObservers.Active;
 
     /// <summary>
-    /// A resolved hit has somewhere to go (an observer or <see cref="CombatHitFeed"/>); the combat paths build no payload otherwise.
+    /// A resolved hit can cancel a talk pause or reach an observer or <see cref="CombatHitFeed"/>; otherwise no hit payload is needed.
     /// </summary>
-    internal bool WantsCombatHits => CombatHitObservers.Active || _combatHitFeed is not null;
+    internal bool WantsCombatHits => CombatHitObservers.Active || _combatHitFeed is not null || _talkPauses?.Active == true;
 
     /// <summary>
     /// A copy of every resolved hit for the host (the mods' hit feeds, docs/modding.md); null (the default) records none. The host sets it and
@@ -42,7 +42,7 @@ public sealed partial class World
     /// </summary>
     internal void ObserveCombatHit(in CombatHit hit)
     {
-        TalkPauses.Cancel(hit.Victim);
+        _talkPauses?.Cancel(hit.Victim);
         _combatHitFeed?.Enqueue(hit);
         CombatHitObservers.Observe(this, hit);
     }

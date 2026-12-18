@@ -195,7 +195,6 @@ public sealed partial class World
         if (!AuthorizeOrder(actor, entry, o.SourceCommand, o.IssuerSeat))
             return OrderCheck.Blocked("actor_control_required");
 
-        entry.Owner.Restored(this, entry);
         return PlayerOrders.Give(this, slot, entry, o.Queued);
     }
 

@@ -34,6 +34,16 @@ public sealed partial class World
     Session.ClockMode? _publishedClockMode;
 
     /// <summary>
+    /// The last published mod-view revision, for remote changes while the clock stands.
+    /// </summary>
+    long _publishedModViewRevision;
+
+    /// <summary>
+    /// The last published speech-preview revision, for remote changes while the clock stands.
+    /// </summary>
+    long _publishedSpeechPreviewRevision;
+
+    /// <summary>
     /// The camera focus zone (<see cref="Production.ProductionSystem.FocusZone"/>) when the last snapshot was published.
     /// </summary>
     Data.World.ZoneCoordinate? _publishedFocusZone;
@@ -107,8 +117,9 @@ public sealed partial class World
             bool clockChanged = !ReferenceEquals(ClockMode, _publishedClockMode) || RuleViews.VotesChanged();
             bool highlightChanged = Player.HighlightCentre != _publishedHighlight;
             bool focusChanged = _production?.FocusZone(this) != _publishedFocusZone;
-            bool modViewsChanged = !ReferenceEquals(ModViews.Capture(Player.Seat), Snapshot.ModViews)
-                || !ReferenceEquals(SeatSpeechPreviewsOf(Player.Seat), Snapshot.SpeechPreviews);
+            SweepSpeechPreviews();
+            bool modViewsChanged = ModViews.Revision != _publishedModViewRevision
+                || SpeechPreviewRevision != _publishedSpeechPreviewRevision;
             if (Player.Pointed != _publishedPointed || highlightChanged || gridsChanged || shownChanged || clockChanged || focusChanged
                 || modViewsChanged)
                 PublishPaused();

@@ -71,6 +71,21 @@ public sealed partial class World
     readonly ConcurrentDictionary<CharacterId, (SpeechPreview Preview, string? Recipient, CancellationToken Lifetime)> _speechPreviews = new();
 
     /// <summary>
+    /// Serializes preview edits and expiry so a sweep cannot remove a concurrently updated line.
+    /// </summary>
+    readonly Lock _speechPreviewGate = new();
+
+    /// <summary>
+    /// Any externally visible change to a speech preview, including public lines. The paused pump observes it without scanning all seats.
+    /// </summary>
+    long _speechPreviewRevision;
+
+    /// <summary>
+    /// The current speech publication revision, accessible to the paused pump.
+    /// </summary>
+    long SpeechPreviewRevision => Volatile.Read(ref _speechPreviewRevision);
+
+    /// <summary>
     /// Registered <see cref="ModClientInput"/> callbacks keyed by ordinal <c>ModId</c>.
     /// </summary>
     readonly ConcurrentDictionary<string, List<ModClientInputHandler>> _clientInputHandlers = new(StringComparer.Ordinal);
@@ -88,17 +103,17 @@ public sealed partial class World
     /// <summary>
     /// Monotonic revision bumped whenever a seat-scoped speech preview is set or cleared.
     /// </summary>
-    int _seatPreviewRevision;
+    long _seatPreviewRevision;
 
     /// <summary>
     /// Revision at which <see cref="_seatPreviewCache"/> was last populated.
     /// </summary>
-    int _seatPreviewCacheRevision = -1;
+    long _seatPreviewCacheRevision = -1;
 
     /// <summary>
     /// Whether any code mod has registered a <see cref="ModClientInputHandler"/> on this world.
     /// </summary>
-    public bool HasModClientInputHandlers => !_clientInputHandlers.IsEmpty;
+    public bool HasModClientInputHandlers => !_clientInputHandlers.IsEmpty || _modInputHandlers.Count != 0;
 
     /// <summary>
     /// Sets or updates a speaker's display-only streaming speech preview (<c>WorldContinuity</c>). When <paramref name="recipient"/> is null, the
@@ -120,8 +135,14 @@ public sealed partial class World
 
         string? normalized = string.IsNullOrWhiteSpace(recipient) ? null : NormalizePreviewRecipient(recipient);
         var entry = (new SpeechPreview(text, listener), normalized, lifetime);
-        _speechPreviews[speaker] = entry;
-        if (normalized is not null) Interlocked.Increment(ref _seatPreviewRevision);
+        lock (_speechPreviewGate)
+        {
+            bool hadPrior = _speechPreviews.TryGetValue(speaker, out var prior);
+            if (hadPrior && prior == entry) return true;
+
+            _speechPreviews[speaker] = entry;
+            PreviewChanged(normalized is not null || (hadPrior && prior.Recipient is not null));
+        }
         return true;
     }
 
@@ -145,8 +166,10 @@ public sealed partial class World
     /// </summary>
     public void ClearSpeechPreview(CharacterId speaker)
     {
-        if (_speechPreviews.TryRemove(speaker, out var removed) && removed.Recipient is not null)
-            Interlocked.Increment(ref _seatPreviewRevision);
+        lock (_speechPreviewGate)
+        {
+            if (_speechPreviews.TryRemove(speaker, out var removed)) PreviewChanged(removed.Recipient is not null);
+        }
     }
 
     /// <summary>
@@ -157,14 +180,7 @@ public sealed partial class World
         if (_speechPreviews.IsEmpty || !_speechPreviews.TryGetValue(speaker, out var entry))
             return null;
 
-        if (entry.Lifetime.IsCancellationRequested || !CanVoicePreview(speaker))
-        {
-            _speechPreviews.TryRemove(speaker, out _);
-            if (entry.Recipient is not null) Interlocked.Increment(ref _seatPreviewRevision);
-            return null;
-        }
-
-        return entry.Recipient is null ? entry.Preview : null;
+        return entry.Recipient is null && !entry.Lifetime.IsCancellationRequested && CanVoicePreview(speaker) ? entry.Preview : null;
     }
 
     /// <summary>
@@ -175,7 +191,7 @@ public sealed partial class World
     {
         if (_speechPreviews.IsEmpty) return EmptySpeechPreviews;
 
-        int rev = Volatile.Read(ref _seatPreviewRevision);
+        long rev = Volatile.Read(ref _seatPreviewRevision);
         if (rev != _seatPreviewCacheRevision)
         {
             _seatPreviewCache.Clear();
@@ -191,12 +207,7 @@ public sealed partial class World
 
         foreach (var (speaker, entry) in _speechPreviews)
         {
-            if (entry.Recipient is null) continue;
-            if (entry.Lifetime.IsCancellationRequested || !CanVoicePreview(speaker))
-            {
-                _speechPreviews.TryRemove(speaker, out _);
-                continue;
-            }
+            if (entry.Recipient is null || entry.Lifetime.IsCancellationRequested || !CanVoicePreview(speaker)) continue;
 
             bool forSeat = string.Equals(entry.Recipient, seatKey, StringComparison.Ordinal)
                 || (!string.IsNullOrEmpty(playerKey) && string.Equals(entry.Recipient, playerKey, StringComparison.Ordinal));
@@ -211,6 +222,32 @@ public sealed partial class World
             : new ReadOnlyDictionary<CharacterId, SpeechPreview>(matched);
         _seatPreviewCache[seat.Id] = result;
         return result;
+    }
+
+    /// <summary>
+    /// Expires cancelled previews and previews of gone or incapacitated speakers before publication, even if none of their seats is sampled.
+    /// </summary>
+    void SweepSpeechPreviews()
+    {
+        if (_speechPreviews.IsEmpty) return;
+
+        lock (_speechPreviewGate)
+        {
+            foreach (var (speaker, entry) in _speechPreviews)
+            {
+                if (!entry.Lifetime.IsCancellationRequested && CanVoicePreview(speaker)) continue;
+                if (_speechPreviews.TryRemove(speaker, out _)) PreviewChanged(entry.Recipient is not null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Advances the revisions observed by the paused pump and by private captures. Call with the preview gate held.
+    /// </summary>
+    void PreviewChanged(bool privateChanged)
+    {
+        if (privateChanged) Interlocked.Increment(ref _seatPreviewRevision);
+        Interlocked.Increment(ref _speechPreviewRevision);
     }
 
     /// <summary>
@@ -290,6 +327,7 @@ public sealed partial class World
     bool CanVoicePreview(CharacterId speaker) =>
         Characters.IsAlive(speaker)
         && Characters.Cold(speaker.Slot) is { DiedTick: < 0 } cold
+        && cold.Id == speaker
         && cold.Medical is not { Incapacitated: true };
 
     /// <summary>

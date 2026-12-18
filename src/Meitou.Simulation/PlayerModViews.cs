@@ -36,6 +36,16 @@ public sealed class PlayerModViews
     readonly Lock _gate = new();
 
     /// <summary>
+    /// Monotonic publication revision, written under the gate and read without taking a recipient snapshot.
+    /// </summary>
+    long _revision;
+
+    /// <summary>
+    /// The current publication revision.
+    /// </summary>
+    internal long Revision => Volatile.Read(ref _revision);
+
+    /// <summary>
     /// Stored entries keyed by normalized recipient key (<c>"#&lt;seatId&gt;"</c> or <c>PlayerId</c>).
     /// </summary>
     readonly Dictionary<string, Dictionary<string, string>> _byRecipient = new(StringComparer.Ordinal);
@@ -91,6 +101,7 @@ public sealed class PlayerModViews
                     if (existing.Count == 0) _byRecipient.Remove(key);
                     _snapshots.Remove(key);
                     _merged.Clear();
+                    _revision++;
                 }
 
                 return;
@@ -111,6 +122,7 @@ public sealed class PlayerModViews
             map[modId] = text;
             _snapshots.Remove(key);
             _merged.Clear();
+            _revision++;
         }
     }
 
@@ -131,7 +143,10 @@ public sealed class PlayerModViews
                 _snapshots.Remove(recipient);
             }
 
-            if (changed) _merged.Clear();
+            if (!changed) return;
+
+            _merged.Clear();
+            _revision++;
         }
     }
 
@@ -142,9 +157,12 @@ public sealed class PlayerModViews
     {
         lock (_gate)
         {
+            if (_byRecipient.Count == 0) return;
+
             _byRecipient.Clear();
             _snapshots.Clear();
             _merged.Clear();
+            _revision++;
         }
     }
 

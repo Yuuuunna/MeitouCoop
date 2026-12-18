@@ -1549,7 +1549,7 @@ public sealed partial class World : IDisposable
 
     /// <summary>
     /// Sets the table's watch on characters entering and leaving it (<see cref="CharacterWatch"/>) once a death observer, an experience filter
-    /// or a health change observer needs it, binding the stats of the characters already in it for the filters; none otherwise.
+    /// or a character or order lifecycle observer needs it, binding the stats of the characters already in it for the filters; none otherwise.
     /// </summary>
     void WatchCharacters()
     {
@@ -1560,7 +1560,8 @@ public sealed partial class World : IDisposable
             Bodies.ExperienceFilters.UnbindAll(this);
         }
 
-        if (!DeathObservers.Active && !ExperienceFilters.Active && !HealthObservers.Active && !StateObservers.Active) return;
+        if (!DeathObservers.Active && !ExperienceFilters.Active && !HealthObservers.Active && !StateObservers.Active
+            && !OrderLifecycleObservers.Active) return;
 
         Characters.Watch ??= new CharacterWatch(this);
         if (ExperienceFilters.Active) Bodies.ExperienceFilters.BindAll(this);
@@ -1727,7 +1728,6 @@ public sealed partial class World : IDisposable
         ActionLog?.Observe(this);
         prof?.Part("end tick");   // F12: the squads, the prune, the table's end and the logs, apart from the snapshot
         Tick++;
-        if (TalkPauses.Active) TalkPauses.Prune();
         OrderLifecycleObservers.Flush(this);
         GameHours += TickSeconds / SecondsPerGameHour;
         if (publish && Settings.PublishSnapshots) Publish(prof, farShared: true, views);
@@ -1780,6 +1780,7 @@ public sealed partial class World : IDisposable
     void RunSchedule(CharacterTable table, TickProfile? prof)
     {
         table.Phase = TablePhase.Schedule;
+        _talkPauses?.Prune();
         Grid.Build(table.Previous);
         SeatEyes.Gather(this);
         RefreshCadence();
@@ -2447,7 +2448,11 @@ public sealed partial class World : IDisposable
     /// </summary>
     public event Action<World, OrderLifecycleEvent>? OrderLifecycle
     {
-        add => OrderLifecycleObservers.AddHandler(value);
+        add
+        {
+            OrderLifecycleObservers.AddHandler(value);
+            WatchCharacters();
+        }
         remove => OrderLifecycleObservers.RemoveHandler(value);
     }
 
