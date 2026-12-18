@@ -21,6 +21,11 @@ public sealed record PlannedBuilding(string Record, Vector3 Position, Quaternion
     public bool TownOwned { get; init; }
 
     /// <summary>
+    /// Explicitly confirmed allied owner. Authority validates the grant and that this plan is in that owner's building or outpost.
+    /// </summary>
+    public int? AlliedOwner { get; init; }
+
+    /// <summary>
     /// The signature before <c>Outside</c>, kept for code mods built against it (docs/modding.md "API compatibility").
     /// </summary>
     public PlannedBuilding(string record, Vector3 position, Quaternion rotation, int floor, string? parent, Vector3 boundsSize)

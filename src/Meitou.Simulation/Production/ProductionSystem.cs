@@ -596,10 +596,12 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
                 case MoveJob move: MoveJobTo(world, move); break;
                 case PutInMachine put: Put(world, put); break;
                 case TakeFromMachine take: Take(world, take); break;
-                case ArrangeMachine arrange when world.Machines.Find(arrange.Site) is { Storage: { } grid, Closed: false }:
+                case ArrangeMachine arrange when AllowsMachinePanel(world, arrange, arrange.Site)
+                    && world.Machines.Find(arrange.Site) is { Storage: { } grid, Closed: false }:
                     if (InventoryCommands.Arrange(world, grid, ItemOwner.AtSite(arrange.Site), InventoryArrangeReason.Button)) world.Machines.Touch();
                     break;
-                case ArrangeMachine arrange when world.Players.SeatOf(arrange)?.OpenContainer == arrange.Site
+                case ArrangeMachine arrange when world.Players.SeatOf(arrange) is { } arrangedSeat
+                    && arrangedSeat.OpenContainer == arrange.Site && ContainerAccess.DelegatedWindowAllowed(world, arrangedSeat, arrange.Site)
                     && Meitou.Simulation.Items.GroundBags.Find(world, arrange.Site) is { Contents: { } contents } fixture:
                     string arrangedSection = Meitou.Simulation.Items.GroundBags.IsKey(arrange.Site) ? "backpack_content" : "main";
                     if (InventoryCommands.ArrangeSection(world, contents, arrangedSection, ItemOwner.AtSite(arrange.Site),
@@ -612,16 +614,18 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
                     if (world.Settings.Server is null || look.Seat == 0) _focus = look.Position;
                     if (world.Settings.Server is not null) _seatFocus[look.Seat] = look.Position;
                     break;
-                case QueueResearch queue when world.Players.SeatOf(queue)?.Faction is { } faction: Queue(world, faction, queue.Research); break;
-                case CancelResearch cancel when world.Players.SeatOf(cancel)?.Faction is { } faction:
+                case QueueResearch queue when ResearchCommandFaction(world, queue, queue.BenchSite) is { } faction:
+                    Queue(world, faction, queue.Research, queue.BenchSite);
+                    break;
+                case CancelResearch cancel when ResearchCommandFaction(world, cancel, cancel.BenchSite) is { } faction:
                     CancelQueuedResearch(world, faction, cancel.Research);
                     break;
-                case MoveResearch move when world.Players.SeatOf(move)?.Faction is { } faction: MoveResearchTo(world, faction, move); break;
+                case MoveResearch move when ResearchCommandFaction(world, move, move.BenchSite) is { } faction: MoveResearchTo(world, faction, move); break;
                 case QueueCraft craft: QueueCraft(world, craft); break;
                 case CancelCraft cancel: CancelCraft(world, cancel); break;
                 case MoveCraft moveCraft: MoveCraft(world, moveCraft); break;
                 case RepeatCrafts repeat:
-                    if (world.Machines.Find(repeat.Site)?.Craft is { } state)
+                    if (AllowsMachinePanel(world, repeat, repeat.Site) && world.Machines.Find(repeat.Site)?.Craft is { } state)
                     {
                         state.Repeat = repeat.Repeat;
                         world.Machines.Touch();
@@ -630,7 +634,8 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
                     break;
                 // The panel's power and battery buttons are the owner's alone (in multiplayer not another clan's, #2438).
                 case SetMachinePower set when world.Machines.Find(set.Site) is { } powered
-                    && Site(world, set.Site)?.Owner == world.Players.FactionIndexOf(set):
+                    && Site(world, set.Site) is { } poweredSite
+                    && world.AlliedBaseAccess.CanManage(world.Players.FactionIndexOf(set), poweredSite.Owner):
                     if (set.PowerOn is { } on) powered.PowerOn = on;
                     if (set.GetsBattery is { } battery && powered.Data.IsConsumer) powered.GetsBattery = battery;
                     world.Machines.Touch();
@@ -639,7 +644,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
                     SetStoragePriority(world, set);
                     break;
                 case IncinerateFurnace burn when world.Machines.Find(burn.Site) is { Data.IsFurnace: true } furnace
-                    && Site(world, burn.Site) is { Complete: true } lit && lit.Owner == world.Players.FactionIndexOf(burn):
+                    && Site(world, burn.Site) is { Complete: true } lit && world.AlliedBaseAccess.CanManage(world.Players.FactionIndexOf(burn), lit.Owner):
                     Incinerate(furnace);
                     world.Machines.Touch();
                     break;
@@ -705,7 +710,8 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         if (order.Site is not { } rawId) return OrderCheck.Gone;
         string id = CanonicalSiteId(world, rawId);
         if (Site(world, id) is not { Complete: true } site || world.Machines.Find(id) is not { } m
-            || order.Row == TaskType.UseTurret && TurretPostOf(site) is null) return OrderCheck.Gone;
+            || order.Row == TaskType.UseTurret && TurretPostOf(site) is null
+            || !SharesWorkSite(world, cold, site)) return OrderCheck.Gone;
         if (order.Row == TaskType.OperateStorage)
         {
             if (!(m.Data.IsStorage || m.Data.IsFurnace) || m.Storage is null || m.Closed) return OrderCheck.Gone;
@@ -1645,7 +1651,8 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     {
         var cold = world.Characters.Cold(i)!;
         if (cold.OperateSite is not { } id || Site(world, id) is not { Complete: true } site
-            || world.Offline.Frozen(site.Owner) || world.Machines.Find(id) is not { } m || !Able(cold))
+            || world.Offline.Frozen(site.Owner) || world.Machines.Find(id) is not { } m || !Able(cold)
+            || !SharesWorkSite(world, cold, site))
         {
             End(world, i);
             return;
@@ -2255,6 +2262,27 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
 
     #endregion
 
+    /// <summary>
+    /// An allied private machine remains usable only while the controlling clan has the owner's grant.
+    /// Public sites and ordinary NPC workflows retain their normal permissions.
+    /// </summary>
+    static bool SharesWorkSite(World world, CharacterCold by, BuildSite site) =>
+        IsNatural(site.Id) || !world.Players.IsHuman(by.Faction) || !world.Players.IsHuman(site.Owner) || world.Players.MayUse(by, site);
+
+    /// <summary>
+    /// Rechecks mutable machine panels on the simulation thread. Native rentals and public access keep their separate rules.
+    /// </summary>
+    bool AllowsMachinePanel(World world, SimCommand command, string site)
+    {
+        if (world.Settings.Server is null) return true;
+        if (world.Players.SeatOf(command) is not { } seat || Site(world, site) is not { } building) return false;
+
+        int tenant = world.Players.InnRentals.TenantOfSite(site);
+        if (tenant >= 0) return seat.Faction.Index == tenant;
+
+        return building.PublicUse || world.AlliedBaseAccess.CanManage(seat.Faction.Index, building.Owner);
+    }
+
     #region Research
 
     /// <summary>
@@ -2283,6 +2311,11 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// <see cref="PlayerFaction.Ordinal"/>.
     /// </summary>
     readonly List<ResearchViewState> _researchViews = [];
+
+    /// <summary>
+    /// The local stock view for each explicitly selected research bench, not shared with the faction's global research window.
+    /// </summary>
+    readonly Dictionary<string, ResearchViewState> _benchResearchViews = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Where the camera looks in singleplayer (the last <see cref="FocusCommand"/>; null: not told, as in headless runs): research costs are
@@ -2409,6 +2442,30 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// The research the bench <paramref name="machine"/> works for (<see cref="BenchOwner"/>'s); null when it works for none.
     /// </summary>
     ResearchState? BenchResearch(World world, Machine machine) => BenchOwner(world, machine)?.Research;
+
+    /// <summary>
+    /// A command without a bench uses its own clan's queue. A scoped command uses the real bench owner's queue only with its grant.
+    /// </summary>
+    PlayerFaction? ResearchCommandFaction(World world, SimCommand command, string? site) =>
+        world.Players.SeatOf(command)?.Faction is { } viewer
+            ? site is null ? viewer : ResearchOwnerFor(world, viewer, site)
+            : null;
+
+    /// <summary>
+    /// Does not accept a faction number from the client: the research machine must still exist and be authorized.
+    /// </summary>
+    PlayerFaction? ResearchOwnerFor(World world, PlayerFaction viewer, string site) =>
+        world.Machines.Find(site) is { Data.IsResearch: true } machine
+            && BenchOwner(world, machine) is { } owner && world.AlliedBaseAccess.CanManage(viewer.Index, owner.Index)
+            ? owner : null;
+
+    /// <summary>
+    /// View of the selected bench's queue for authorized seats only. A seat's own queue is published separately.
+    /// </summary>
+    internal ResearchSnapshot? InspectedBenchResearch(World world, PlayerFaction viewer, string? site) =>
+        site is not null && ResearchOwnerFor(world, viewer, site) is { } owner
+            ? ResearchView(world, owner, site) : null;
+
 
     /// <summary>
     /// One operator's work at a research bench (<b>Observed</b>, <c>FUN_14029b8d0</c> and <c>FUN_140836b70</c>): <c>rate x s</c>, x 0.6 for each
@@ -2645,12 +2702,19 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// <c>FUN_14082e810</c>, <c>FUN_14082e900</c>, <c>FUN_1409fc450</c>): in singleplayer, benches in the 3 x 3 zones round the camera focus; on a
     /// multiplayer server, benches in the 3 x 3 zones round any present seat of <paramref name="faction"/> (#2475); without a focus, every bench.
     /// </summary>
-    IEnumerable<Machine> Benches(World world, PlayerFaction faction)
+    IEnumerable<Machine> Benches(World world, PlayerFaction faction, string? preferred = null)
     {
-        List<Meitou.Data.World.ZoneCoordinate>? near = FactionFocusZones(world, faction);
+        Machine? first = preferred is null ? null : world.Machines.Find(preferred);
+        if (first is not { Data.IsResearch: true, Storage: not null } || BenchOwner(world, first) != faction) first = null;
+
+        List<Meitou.Data.World.ZoneCoordinate>? near = first is null
+            ? FactionFocusZones(world, faction)
+            : [Meitou.Data.World.WorldLayout.ZoneOf(first.Position.X, first.Position.Z)];
+        // Explicit delegation spends local materials at the selected bench first, not at the owner's distant camera focus.
+        if (first is not null) yield return first;
         foreach (var m in world.Machines.All)
         {
-            if (!m.Data.IsResearch || m.Storage is null || BenchOwner(world, m) != faction) continue;
+            if (m == first || !m.Data.IsResearch || m.Storage is null || BenchOwner(world, m) != faction) continue;
 
             if (near is not null && !NearAnyZone(m.Position, near)) continue;
 
@@ -2753,15 +2817,10 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// <summary>
     /// What the research benches of <paramref name="faction"/> hold (<see cref="Benches"/>).
     /// </summary>
-    BenchStock StockOf(World world, PlayerFaction faction) => new(Benches(world, faction));
+    BenchStock StockOf(World world, PlayerFaction faction, string? preferred = null) => new(Benches(world, faction, preferred));
 
     /// <summary>
-    /// Whether the research is paid for, or the benches hold its cost.
-    /// </summary>
-    bool Affordable(World world, PlayerFaction faction, ResearchData r) => Affordable(StockOf(world, faction), faction, r);
-
-    /// <summary>
-    /// <see cref="Affordable(World, PlayerFaction, ResearchData)"/> against <paramref name="stock"/>, the faction's benches' contents.
+    /// Whether the research is paid for, or the faction's nearby research stock covers it.
     /// </summary>
     bool Affordable(BenchStock stock, PlayerFaction faction, ResearchData r)
     {
@@ -2774,7 +2833,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// <summary>
     /// Queues the research when it is available, the bench is good enough and its cost is held; else posts why not.
     /// </summary>
-    void Queue(World world, PlayerFaction faction, string id)
+    void Queue(World world, PlayerFaction faction, string id, string? preferred = null)
     {
         var research = faction.Research;
         if (Research(id) is not { } r || !Available(research, r)) return;
@@ -2788,7 +2847,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             return;
         }
 
-        if (!Affordable(world, faction, r))
+        if (!Affordable(StockOf(world, faction, preferred), faction, r))
         {
             world.Post(faction, $"Not enough materials in the research benches for {ShownResearchName(r, times)}.");
             return;
@@ -2805,7 +2864,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             foreach (var (item, count) in r.CostAt(times))
             {
                 int left = count;
-                foreach (var m in Benches(world, faction))
+                foreach (var m in Benches(world, faction, preferred))
                 {
                     var s = m.Storage!;
                     foreach (var i in s.Items.Where(i => i.Record == item).ToList())
@@ -2861,14 +2920,19 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// <paramref name="faction"/>'s research state for the host (rebuilt when it or the machines changed): the view each human faction's players
     /// are shown.
     /// </summary>
-    public ResearchSnapshot ResearchView(World world, PlayerFaction faction)
+    public ResearchSnapshot ResearchView(World world, PlayerFaction faction) => ResearchView(world, faction, null);
+
+    /// <summary>
+    /// The base-local stock view when a particular bench is named, otherwise the original faction/global view.
+    /// </summary>
+    ResearchSnapshot ResearchView(World world, PlayerFaction faction, string? preferred)
     {
-        var state = ResearchViewOf(faction);
+        var state = preferred is null ? ResearchViewOf(faction) : BenchResearchView(world, preferred);
         var research = faction.Research;
         int focusKey = FocusKeyOf(FactionFocusZones(world, faction));
 
         RecordResearchInputs(research, state);
-        int stock = BenchStockKey(world, faction, state);
+        int stock = BenchStockKey(world, faction, state, preferred);
         var machines = (world.Machines.Version, world.Machines.Worked);
         var lists = (research.Completed.Count, research.Queue.Count, research.Paid.Count, research.BenchLevel, research.Reorders);
         if (CurrentResearchView(world, state, research, (focusKey, stock), machines, lists) is { } current) return current;
@@ -2882,7 +2946,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         state.Machines = machines;
         state.ShownRevision = ShownText.Revision;
         state.Switches = (world.CopperDrills, world.StockBuildings);
-        return state.Published = BuildResearchView(world, faction);
+        return state.Published = BuildResearchView(world, faction, preferred);
     }
 
     /// <summary>
@@ -2892,10 +2956,10 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// The same pass adds the benches and their stock, value by value, to <paramref name="state"/>'s record of the view's inputs
     /// (<see cref="RecordResearchInputs"/>): the view reads nothing else of the machines (<see cref="StockOf"/>).
     /// </summary>
-    int BenchStockKey(World world, PlayerFaction faction, ResearchViewState state)
+    int BenchStockKey(World world, PlayerFaction faction, ResearchViewState state, string? preferred)
     {
         var hash = new HashCode();
-        foreach (var m in Benches(world, faction))
+        foreach (var m in Benches(world, faction, preferred))
         {
             var items = m.Storage!.Items;
             hash.Add(m.Site);
@@ -2954,6 +3018,21 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     }
 
     /// <summary>
+    /// The visible local bench cache, dropping the removed benches if the cache grows past the live machines.
+    /// </summary>
+    ResearchViewState BenchResearchView(World world, string site)
+    {
+        if (_benchResearchViews.TryGetValue(site, out var prior)) return prior;
+        if (_benchResearchViews.Count > world.Machines.All.Count)
+        {
+            foreach (string gone in _benchResearchViews.Keys.Where(k => world.Machines.Find(k) is null).ToArray())
+                _benchResearchViews.Remove(gone);
+        }
+
+        return _benchResearchViews[site] = new ResearchViewState();
+    }
+
+    /// <summary>
     /// The research view last published when it is still good for <paramref name="world"/>, else null: nothing the view reads changed
     /// (<see cref="RecordResearchInputs"/>, whatever the other machines did, so an idle faction's view is not built again), or nothing changed in
     /// the research state, the machines, the benches (<paramref name="benches"/>: the focus zone key and <see cref="BenchStockKey"/>), the shown
@@ -2981,12 +3060,12 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// <summary>
     /// Builds the research view from <paramref name="world"/>'s research state: the queue, the researches on offer and the sets a blueprint reads.
     /// </summary>
-    ResearchSnapshot BuildResearchView(World world, PlayerFaction faction)
+    ResearchSnapshot BuildResearchView(World world, PlayerFaction faction, string? preferred)
     {
         var all = _allResearch ??= ResearchData.LoadAll(_db);
         var state = faction.Research;
         var queue = state.Queue.Select(q => QueueEntry(state, q.Id, q.Seconds)).ToArray();
-        var stock = StockOf(world, faction);
+        var stock = StockOf(world, faction, preferred);
         var available = all.Where(r => Available(state, r)).Select(r => ResearchOptionOf(world, stock, faction, r)).ToArray();
         var tree = BuildResearchTree(world, stock, faction, all);
         return new ResearchSnapshot(state.TechLevel, state.BenchLevel, queue, state.Rate, available)
@@ -3224,6 +3303,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         var table = world.Characters;
         if (!table.TryResolveNext(who, out int slot) || table.Cold(slot) is not { IsPlayer: true } c || c.Inventory is null) return false;
         cold = c;
+        if (!SharesWorkSite(world, c, site)) return false;
 
         var at = table.Next[slot].Position;
         float centre = Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(site.Position.X, site.Position.Z));
@@ -3345,7 +3425,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         if (ModKeeps(world, take.Site, container, item, cold, take.Character, StorageUse.Take)) return;
 
         var mark = item.Mark;
-        if (container.Owner >= 0 && container.Owner != cold.Faction && Crime.CrimeSystem.IsStealing(world, container)
+        if (container.Owner >= 0 && container.Owner != cold.Faction
+            && !world.AlliedBaseAccess.Allows(cold.Faction, ContainerAccess.DonorOf(world, container.Id))
+            && Crime.CrimeSystem.IsStealing(world, container)
             && mark == StolenMark.None)
             item.Mark = Crime.CrimeSystem.GoodsMark(world, Crime.StealSource.Of(container));
 
@@ -3374,6 +3456,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     internal static bool Caught(World world, Locks.Fixture container, CharacterId taker, bool room)
     {
+        if (world.Characters.TryResolveNext(taker, out int authorized) && world.Characters.Cold(authorized) is { } actor
+            && world.AlliedBaseAccess.Allows(actor.Faction, ContainerAccess.DonorOf(world, container.Id))) return !room;
+
         if (world.SystemOf<Crime.CrimeSystem>() is not { } crimes || !world.Characters.TryResolveNext(taker, out int thief)) return !room;
 
         if (!room) crimes.PendSteal(world, thief, container, Crime.CrimeSystem.TakeKind.RightClick);
@@ -3400,7 +3485,8 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     void Put(World world, PutInMachine put)
     {
-        if (world.Offline.FrozenSite(world, put.Site)) return;
+        if (world.Offline.FrozenSite(world, put.Site) || (world.Players.SeatOf(put) is { } seat
+            && !ContainerAccess.DelegatedWindowAllowed(world, seat, put.Site))) return;
 
         if (ContainerAccess.ContainerFor(world, put.Site, put.Character, out var holder) is { } container)
         {
@@ -3474,7 +3560,8 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     void Take(World world, TakeFromMachine take)
     {
-        if (world.Offline.FrozenSite(world, take.Site)) return;
+        if (world.Offline.FrozenSite(world, take.Site) || (world.Players.SeatOf(take) is { } seat
+            && !ContainerAccess.DelegatedWindowAllowed(world, seat, take.Site))) return;
 
         if (ContainerAccess.ContainerFor(world, take.Site, take.Character, out var holder) is { } container)
         {
@@ -3716,7 +3803,9 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         {
             if (!storage.Items.Contains(item)) return new(0, "item_unavailable");
             var mark = item.Mark;
-            if (container.Owner >= 0 && container.Owner != cold.Faction && Crime.CrimeSystem.IsStealing(world, container) && mark == StolenMark.None)
+            if (container.Owner >= 0 && container.Owner != cold.Faction
+                && !world.AlliedBaseAccess.Allows(cold.Faction, ContainerAccess.DonorOf(world, container.Id))
+                && Crime.CrimeSystem.IsStealing(world, container) && mark == StolenMark.None)
                 item.Mark = Crime.CrimeSystem.GoodsMark(world, Crime.StealSource.Of(container));
             bool bagFirst = cold.IsPlayer && world.TakeIntoBackpack;
             int wanted = InventoryCommands.ClickCount(item, count);

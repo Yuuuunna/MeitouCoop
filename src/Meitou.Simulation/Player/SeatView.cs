@@ -71,6 +71,26 @@ public sealed record SeatView
     public bool Exists { get; init; }
 
     /// <summary>
+    /// Whether this clan shares operational ownership of its bases with its current allies.
+    /// </summary>
+    public bool ShareBaseWithAllies { get; init; }
+
+    /// <summary>
+    /// Whether this seat may change its own clan's base sharing switch.
+    /// </summary>
+    public bool MayShareBaseWithAllies { get; init; }
+
+    /// <summary>
+    /// Other clans currently granting this viewer operating rights, never control of their characters or money.
+    /// </summary>
+    public IReadOnlyList<int> AlliedBaseOwners { get; init; } = [];
+
+    /// <summary>
+    /// Presentation hint for an owner-style property action. The authority rechecks the actual asset owner on execution.
+    /// </summary>
+    public bool CanManageBase(int owner) => owner == Faction || AlliedBaseOwners.Contains(owner);
+
+    /// <summary>
     /// The faction's money (cats).
     /// </summary>
     public long Money { get; init; }
@@ -186,6 +206,9 @@ public sealed record SeatView
             PropertyOffers = roster.Offers.Involving(faction.Index),
             PeaceOffers = roster.Peace.Involving(faction.Index),
             Exists = faction.Exists,
+            ShareBaseWithAllies = faction.ShareBaseWithAllies,
+            MayShareBaseWithAllies = roster.AlliedBases.CanSet(seat),
+            AlliedBaseOwners = roster.AlliedBases.OwnersOf(faction.Index),
             Money = faction.Money,
             InCreation = faction.InCreation,
             Starter = seat.Starter,

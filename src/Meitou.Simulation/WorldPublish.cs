@@ -576,6 +576,9 @@ public sealed partial class World
     {
         var viewer = vf.Viewer;
         var seat = viewer.Seat;
+        var (bench, research) = BenchFor(viewer);
+        string? open = viewer.OpenContainer;
+        if (open is not null && !Items.ContainerAccess.DelegatedWindowAllowed(this, seat, open)) open = null;
         var beds = SystemOf<Locks.BedSystem>();
 
         return new WorldSnapshot(Tick, [])
@@ -588,7 +591,7 @@ public sealed partial class World
             OpenLoot = viewer.OpenLoot,
             LootOpener = viewer.LootOpener,
             ContainerOpener = viewer.OpenContainer is null ? CharacterId.None : viewer.ContainerOpener,
-            OpenContainer = viewer.OpenContainer,
+            OpenContainer = open,
             ContainerOpenings = viewer.ContainerOpenings,
             Held = viewer.Held is { } held ? Items.HeldItemView.Of(held) : null,
             HeldSerial = viewer.HeldSerial,
@@ -605,6 +608,9 @@ public sealed partial class World
             InspectedLevelPower = _production?.LevelPowerOf(this, viewer.InspectedBuilding),
             InspectedTownMachine = _production?.TownMachineOf(this, viewer.InspectedBuilding),
             InspectedOwnMachine = _production?.OwnTownMachineOf(this, viewer.InspectedBuilding, viewer.Faction),
+            InspectedBenchResearchSite = bench,
+            InspectedBenchResearch = research,
+            AlliedBaseBlueprints = AlliedBlueprints(viewer.Seat.Faction),
             InspectedTurret = combat?.TurretPanelOf(this, viewer.InspectedBuilding),
             Machines = OpenContainerView(viewer) is { } container ? [.. machines, container] : machines,
             ContainerSections = Items.ContainerSections.Published(this, viewer.Seat),
@@ -668,7 +674,8 @@ public sealed partial class World
     /// </summary>
     Production.MachineSnapshot? OpenContainerView(PlayerState viewer)
     {
-        if (viewer.OpenContainer is not { } id || Items.GroundBags.Find(this, id) is not { Contents: not null } f) return null;
+        if (viewer.OpenContainer is not { } id || !Items.ContainerAccess.DelegatedWindowAllowed(this, viewer.Seat, id)
+            || Items.GroundBags.Find(this, id) is not { Contents: not null } f) return null;
 
         var grid = f.Contents;
         float? steal = Characters.TryResolveNext(viewer.ContainerOpener, out int thief)
@@ -685,6 +692,53 @@ public sealed partial class World
         // An item of the container, stolen for the container's owner faction as a storage's.
         InventoryItemView ContainerItem(Items.ItemInstance item, int index) =>
             WithStolenMark(InventoryItemView.Of(index, item), item, f.Owner, population) with { Section = "main", StealChance = steal };
+    }
+
+    /// <summary>
+    /// Shows research only for a physical bench this viewer can manage. Favor a bench window over the current building highlight.
+    /// </summary>
+    (string? Site, Production.ResearchSnapshot? Research) BenchFor(PlayerState viewer)
+    {
+        if (viewer.OpenContainer is { } opened && Items.ContainerAccess.DelegatedWindowAllowed(this, viewer.Seat, opened)
+            && _production?.InspectedBenchResearch(this, viewer.Seat.Faction, opened) is { } visible)
+            return (opened, visible);
+
+        string? inspected = viewer.InspectedBuilding;
+        return _production?.InspectedBenchResearch(this, viewer.Seat.Faction, inspected) is { } research
+            ? (inspected, research)
+            : (null, null);
+    }
+
+    /// <summary>
+    /// Building catalogues kept stable across unchanged publishes, by the seat's faction.
+    /// </summary>
+    readonly Dictionary<int, IReadOnlyDictionary<int, IReadOnlySet<string>>> _alliedBlueprints = [];
+
+    /// <summary>
+    /// The separate building menus for each donor that currently grants asset management.
+    /// </summary>
+    IReadOnlyDictionary<int, IReadOnlySet<string>> AlliedBlueprints(PlayerFaction visitor)
+    {
+        var owners = AlliedBaseAccess.OwnersOf(visitor.Index);
+        if (owners.Count == 0)
+        {
+            _alliedBlueprints.Remove(visitor.Index);
+            return WorldSnapshot.NoAlliedBlueprints;
+        }
+
+        _alliedBlueprints.TryGetValue(visitor.Index, out var prior);
+        Dictionary<int, IReadOnlySet<string>>? next = null;
+        foreach (int owner in owners)
+        {
+            var offered = Players.Of(owner)!.Research.Offered(CopperDrills, StockBuildings);
+            if (prior?.Count == owners.Count && ReferenceEquals(prior.GetValueOrDefault(owner), offered) && next is null) continue;
+
+            next ??= owners.ToDictionary(key => key,
+                key => Players.Of(key)!.Research.Offered(CopperDrills, StockBuildings));
+            break;
+        }
+
+        return next is null ? prior! : _alliedBlueprints[visitor.Index] = next;
     }
 
     /// <summary>
@@ -1210,8 +1264,8 @@ public sealed partial class World
         s.ShacklesOpen = shown && cold is { IsPlayer: true } && Locks.LockSystem.OpenShackles(cold) is not null;
         s.CanBeShackled = shown && cold is { IsPlayer: false } && Locks.LockSystem.CanBeShackled(cold, true);
         s.CarriesShackles = selected && Locks.LockSystem.CarriedShackles(cold) is not null;
-        s.HasMedkit = selected && cold is not null && FirstAid.FirstAidSystem.MedkitAtHand(cold);
-        s.HasSplintKit = selected && cold is not null && FirstAid.FirstAidSystem.SplintKitAtHand(cold);
+        s.HasMedkit = selected && cold is not null && FirstAid.FirstAidSystem.MedkitAtHand(this, cold);
+        s.HasSplintKit = selected && cold is not null && FirstAid.FirstAidSystem.SplintKitAtHand(this, cold);
 
         // A human character's line is the same for every viewer (the public one); a shown NPC's is the viewer's.
         if (shown && cold is { IsPlayer: false }) s.Activity = Ai.AiSystem.ActivityText(state[i], cold, Tick, f.ModJobs);

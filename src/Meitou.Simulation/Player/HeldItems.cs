@@ -43,6 +43,11 @@ sealed class HeldItems(PopulationData? data)
         if (world.Players.SeatOf(command) is not { } seat) return;
 
         seat.HeldSerial = command.Serial;
+        if (seat.Held is { } held && !DelegatedSourceOpen(world, seat, held))
+        {
+            ReturnHeldItem(world, seat);
+            return;
+        }
         switch (command)
         {
             case LiftItem lift: Lift(world, seat, lift);
@@ -63,6 +68,25 @@ sealed class HeldItems(PopulationData? data)
             break;
         }
     }
+
+    /// <summary>
+    /// Records why an actual building container or machine's goods can be taken without theft.
+    /// </summary>
+    static int Donor(World world, PlayerSeat seat, ItemOwner source)
+    {
+        if (source.Holder != ItemHolder.Site) return -1;
+        int owner = ContainerAccess.DonorOf(world, source.Site);
+        return world.AlliedBaseAccess.Allows(seat.Faction.Index, owner) ? owner : -1;
+    }
+
+    /// <summary>
+    /// A lift using a grant cannot become ordinary loot after revocation or closing the source window.
+    /// </summary>
+    static bool DelegatedSourceOpen(World world, PlayerSeat seat, HeldItem held) =>
+        held.DelegatedDonor < 0 || ContainerAccess.DelegationValid(world, seat, held.From.Site, held.DelegatedDonor)
+            && (seat.OpenContainer == held.From.Site
+                || world.Machines.Find(held.From.Site) is not null && seat.ShownMachines.Contains(held.From.Site)
+                || seat.ShownContainers.Contains(held.From.Site));
 
     #region Windows and items
 
@@ -195,7 +219,9 @@ sealed class HeldItems(PopulationData? data)
                 LiftFromStock(world, seat, lift);
                 return;
             case ItemHolder.Site:
+                if (!ContainerAccess.DelegatedWindowAllowed(world, seat, lift.From.Site)) return;
                 LiftFromSite(world, seat, lift);
+                if (seat.Held is { } held) held.DelegatedDonor = Donor(world, seat, lift.From);
                 return;
         }
     }
@@ -396,6 +422,11 @@ sealed class HeldItems(PopulationData? data)
     void Place(World world, PlayerSeat seat, PlaceHeld place)
     {
         if (seat.Held is not { } held) return;
+        if (place.Into.Holder == ItemHolder.Site && !ContainerAccess.DelegatedWindowAllowed(world, seat, place.Into.Site))
+        {
+            ReturnHeldItem(world, seat);
+            return;
+        }
         bool machineSlot = place.Into.Holder == ItemHolder.Site && place.Section != "main";
         if (machineSlot && ContainerSections.Find(world, place.Into.Site, place.Section) is null)
         {
@@ -799,6 +830,7 @@ sealed class HeldItems(PopulationData? data)
         Y = other.Y,
         Rotated = other.Rotated,
         Actor = p.Held.Actor,
+        DelegatedDonor = Donor(p.World, p.Seat, p.Into),
     };
 
     /// <summary>
@@ -1004,7 +1036,7 @@ sealed class HeldItems(PopulationData? data)
         var item = held.Item;
         bool death = item.Death;
         int units = item.Quantity;
-        (item.Death, item.Mark) = (false, HeldItemTheft.MarkForDrop(world, held));
+        (item.Death, item.Mark) = (false, HeldItemTheft.MarkForDrop(world, seat, held));
         seat.Held = null;
         Ground(world, item, at, slot);
 
@@ -1254,7 +1286,7 @@ sealed class HeldItems(PopulationData? data)
             _ => seat.OpenContainer == held.From.Site || world.Machines.Find(held.From.Site) is not null
                 || ContainerSections.Find(world, held.From.Site, held.Section) is not null,
         };
-        if (!keep) ReturnHeldItem(world, seat);
+        if (!keep || !DelegatedSourceOpen(world, seat, held)) ReturnHeldItem(world, seat);
     }
 
     #endregion

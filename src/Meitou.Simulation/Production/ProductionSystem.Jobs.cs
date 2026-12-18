@@ -1536,9 +1536,10 @@ public sealed partial class ProductionSystem
         }
 
         if (cold.HaulTo is not { } storeId || cold.HaulSite is not { } at
-            || Site(world, storeId) is not { Complete: true }
+            || Site(world, storeId) is not { Complete: true } storeSite || !SharesWorkSite(world, cold, storeSite)
             || world.Machines.Find(storeId) is not { Storage: not null, Closed: false } store || !(store.Data.IsStorage || store.Data.IsFurnace)
-            || Site(world, at) is not { Complete: true } atSite || world.Machines.Find(at) is not { } there || !Able(cold)
+            || Site(world, at) is not { Complete: true } atSite || !SharesWorkSite(world, cold, atSite)
+            || world.Machines.Find(at) is not { } there || !Able(cold)
             || cold.Inventory is not { } inv)
         {
             End(world, slot);

@@ -93,6 +93,11 @@ public sealed class HeldItem
     /// The character whose inventory window holds it (none: no one).
     /// </summary>
     public CharacterId Actor { get; init; } = CharacterId.None;
+
+    /// <summary>
+    /// The building owner whose live delegation allowed this lift, or -1 for a native lift.
+    /// </summary>
+    internal int DelegatedDonor { get; set; } = -1;
 }
 
 /// <summary>

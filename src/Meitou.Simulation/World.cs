@@ -257,7 +257,8 @@ public sealed partial class World : IDisposable
         SteeringFilter = CombatSteering.FilterWeights(settings.TickSeconds);
         GameHours = settings.StartHours;
         Walkability = walkability;
-        Players = new PlayerRoster(Player);
+        AlliedBaseAccess = new AlliedBaseAccess(this);
+        Players = new PlayerRoster(Player, AlliedBaseAccess);
         LastingIds = new LastingIds(this);
         CharacterTags = new CharacterTags(this);
         SaveFields = new Saving.CharacterSaveFields(this);
@@ -502,6 +503,11 @@ public sealed partial class World : IDisposable
     /// The characters.
     /// </summary>
     public CharacterTable Characters { get; }
+
+    /// <summary>
+    /// Clan-owned opt-in to base operations for its current allies.
+    /// </summary>
+    internal AlliedBaseAccess AlliedBaseAccess { get; }
     /// <summary>
     /// The neighbour grid of the last tick's positions (valid from the Schedule step of a tick on).
     /// </summary>
@@ -1759,6 +1765,7 @@ public sealed partial class World : IDisposable
     {
         table.Phase = TablePhase.Inputs;
         var due = TakeDue();
+        AlliedBaseAccess.Apply(due);
         TakeTerrain(due);
         DispatchModClientInputs(due);
         prof?.Lap(TickProfile.Inputs);

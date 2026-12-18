@@ -106,7 +106,7 @@ public sealed partial class LockSystem
                     // A faction holding a building in another's outpost opens and closes its gates (docs/simulation.md "Eminent domain").
                     var doors = PlayerDoors(world, toggle.Building, faction);
                     if (doors.Count == 0 && Construction.TownLookup.HeldGateTown(world, toggle.Building, faction) is { } town)
-                        doors = PlayerDoors(world, toggle.Building, town.Owner);
+                        doors = PlayerDoors(world, toggle.Building, town.Owner, includeDelegated: false);
                     if (doors.Count == 0) break;
 
                     // Meitou: a door still moving counts by where it is heading and turns back (the original's open and close act only from closed /
@@ -245,7 +245,7 @@ public sealed partial class LockSystem
         if (world.Players.SeatOf(order)?.Faction is not { } player) return;
         if (world.Fixtures.Find(order.Door) is not { Kind: FixtureKind.Door, DoorBroken: false } door) return;
         var table = world.Characters;
-        bool barred = door.Lock is { EffectivelyLocked: true } && door.Motion == DoorMotion.Closed && door.Owner != player.Index;
+        bool barred = door.Lock is { EffectivelyLocked: true } && door.Motion == DoorMotion.Closed && !CanManageDoor(world, player.Index, door);
         var row = barred && order.PickLock ? TaskType.PickLock : door.Motion is DoorMotion.Open or DoorMotion.Opening ? TaskType.CloseDoor
                 : TaskType.OpenDoor;
         var point = DoorPoint(world, order, door, barred);
@@ -268,7 +268,7 @@ public sealed partial class LockSystem
     {
         if (world.Players.SeatOf(order)?.Faction is not { } player) return;
         if (world.Fixtures.Find(order.Door) is not { Kind: FixtureKind.Door or FixtureKind.Cage, DoorBroken: false, Lock: { } l } door
-                || door.Owner != player.Index
+                || !CanManageDoor(world, player.Index, door)
             || l.EffectivelyLocked == order.Lock)
         {
             return;
@@ -319,7 +319,7 @@ public sealed partial class LockSystem
             if (!next[s].Alive || table.Cold(s) is not { DoorJob: { } job } c) continue;
             ref var n = ref next[s];
             if (world.Fixtures.Find(job.Door) is not { Kind: FixtureKind.Door or FixtureKind.Cage, DoorBroken: false, Lock: { } l } door
-                    || world.Offline.Frozen(door.Owner) || job.Lock == l.EffectivelyLocked
+                    || !CanManageDoor(world, c.Faction, door) || world.Offline.Frozen(door.Owner) || job.Lock == l.EffectivelyLocked
                 || c.Medical is { Incapacitated: true } || !c.CarriedBy.IsNone || c.IsImprisoned || c.InCombat
                         || n.Task is not ((byte)CharacterTask.Idle or (byte)CharacterTask.GoTo))
             {
@@ -443,12 +443,15 @@ public sealed partial class LockSystem
     /// <summary>
     /// The door fixtures of a building <paramref name="faction"/> owns (none for any other).
     /// </summary>
-    static List<Fixture> PlayerDoors(World world, string building, int faction)
+    static bool CanManageDoor(World world, int faction, Fixture door) =>
+        door.Owner == faction || door.Kind == FixtureKind.Door && world.AlliedBaseAccess.Allows(faction, door.Owner);
+
+    static List<Fixture> PlayerDoors(World world, string building, int faction, bool includeDelegated = true)
     {
         var list = new List<Fixture>();
         foreach (var f in world.Fixtures.OfBuilding(building))
         {
-            if (f.Kind == FixtureKind.Door && !f.DoorBroken && f.Owner >= 0 && f.Owner == faction)
+            if (f.Kind == FixtureKind.Door && !f.DoorBroken && f.Owner >= 0 && (f.Owner == faction || includeDelegated && CanManageDoor(world, faction, f)))
                 list.Add(f);
         }
 

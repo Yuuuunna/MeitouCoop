@@ -1448,6 +1448,15 @@ anyone's to use, whatever the faction (`PlayerRoster.MayUse`):
   whatever the Haul to storage. Selecting it opens its window for every viewer.
 - Mutual war does not refuse a loot order on it (`ClanShield.SiteHarm`).
 
+#### Allied base access (Coop)
+
+**Engine**, Free Clans. The faction owner can turn on **Share bases with all allies** in the Clan tab, off by default. This is not Public use.
+Current allied human factions can run their own characters' jobs on the donor's assets, use doors and beds, operate and configure machines and
+storage, use shared supplies, and build, repair, upgrade or dismantle at the donor's base. Placement confirms the donor and uses the donor's
+building catalogue; resulting sites keep that owner. Research from an explicitly inspected donor bench uses that bench owner's queue and assets;
+research opened without a bench context still belongs to the player's own faction. Changing the switch or ending a treaty removes the permission,
+not ownership. Personnel, personal inventory, Clan purses, property title and public rights are not shared. See [clan saves](formats/save.md#clans).
+
 #### Shop signs
 
 **Engine** (`Trading.ShopSigns`, `Building.ShopSignPicker`; single player and servers). A complete shop counter's panel offers Shop sign while its

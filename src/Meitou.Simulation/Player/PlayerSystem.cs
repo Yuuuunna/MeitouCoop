@@ -278,6 +278,7 @@ public sealed class PlayerSystem(PopulationData? data = null) : ITickSystem, ITa
                 ContainerAccess.OpenContainerInput(world, seat, open, _pickUps);
                 break;
             case Items.CloseContainer:
+                if (seat.Held is { DelegatedDonor: >= 0 }) _held.ReturnHeldItem(world, seat);
                 CloseWindows(world, seat);
                 break;
             case InspectBuildingCommand building:
@@ -291,6 +292,20 @@ public sealed class PlayerSystem(PopulationData? data = null) : ITickSystem, ITa
                 return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Closes a revoked delegated window and returns anything held from it while the world has no scheduled tick.
+    /// </summary>
+    internal void CloseRevokedBaseWindows(World world)
+    {
+        foreach (var seat in world.Players.Seats)
+        {
+            if (seat.OpenContainer is not { } id || ContainerAccess.DelegatedWindowAllowed(world, seat, id)) continue;
+
+            if (seat.Held is { DelegatedDonor: >= 0 }) _held.ReturnHeldItem(world, seat);
+            CloseWindows(world, seat);
+        }
     }
 
     /// <summary>

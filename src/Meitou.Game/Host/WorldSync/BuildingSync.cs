@@ -457,7 +457,7 @@ sealed class BuildingSync(GameHost host)
     /// The towns <see cref="PlacementTowns"/> last gave, with the population data and the snapshot's outpost and town lists they were made from.
     /// </summary>
     (PopulationData? Data, IReadOnlyList<Simulation.Production.OutpostSnapshot>? Outposts, IReadOnlyList<SiteView>? Sites,
-        IReadOnlyList<PlacementTown> Towns) _placementTowns = (null, null, null, []);
+        IReadOnlyList<PlacementTown> Towns, IReadOnlyList<int>? Allies) _placementTowns = (null, null, null, [], null);
 
     /// <summary>
     /// What the player's build mode needs (docs/simulation.md "Buildings", BuildMode): the catalog of BUILDINGs, their texts and parts, the placement
@@ -556,17 +556,17 @@ sealed class BuildingSync(GameHost host)
         var sites = data is null ? snapshot.Sites : null;
         bool same = ReferenceEquals(data, _placementTowns.Data)
             && ReferenceEquals(outposts, _placementTowns.Outposts)
-            && ReferenceEquals(sites, _placementTowns.Sites);
+            && ReferenceEquals(sites, _placementTowns.Sites)
+            && ReferenceEquals(snapshot.Viewer.AlliedBaseOwners, _placementTowns.Allies);
         if (same) return _placementTowns.Towns;
 
-        int player = snapshot.Viewer.Faction;
         var towns = new List<PlacementTown>();
         foreach (var outpost in outposts)
-            towns.Add(PlacementTown.Outpost(new Vector2(outpost.Position.X, outpost.Position.Z), outpost.Radius, outpost.Owner == player));
+            towns.Add(PlacementTown.Outpost(new Vector2(outpost.Position.X, outpost.Position.Z), outpost.Radius, snapshot.Viewer.CanManageBase(outpost.Owner)));
         foreach (var site in data?.Sites ?? []) towns.Add(new PlacementTown(site.Town, new Vector2(site.Position.X, site.Position.Z)));
         if (sites is not null) AddReplicaTowns(towns, sites);
 
-        _placementTowns = (data, outposts, sites, towns);
+        _placementTowns = (data, outposts, sites, towns, snapshot.Viewer.AlliedBaseOwners);
         return towns;
     }
 
@@ -989,11 +989,12 @@ sealed class BuildingSync(GameHost host)
     {
         var snapshot = host.Session.CurrentSnapshot;
         if (snapshot.OwnedTownBuildings.Contains(id)) return false;
-        if (snapshot.PlayedTownBuildings.Contains(id)) return true;
+        if (snapshot.PlayedTownBuildings.Contains(id))
+            return snapshot.LevelBuildings.FirstOrDefault(s => s.Key == id) is not { } level || !snapshot.Viewer.CanManageBase(level.Owner);
         if (!ShownBuildings.TryGetValue(id, out var shown) || shown.LevelPlacement is not null) return false;
 
         int owner = shown.Owner;
-        return owner != snapshot.Viewer.Faction && snapshot.HumanFactions.Any(h => h.Index == owner);
+        return !snapshot.Viewer.CanManageBase(owner) && snapshot.HumanFactions.Any(h => h.Index == owner);
     }
 
     /// <summary>

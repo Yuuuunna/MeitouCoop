@@ -10184,3 +10184,9 @@ msgstr "Applica al server"
 
 msgid "Could not apply server settings."
 msgstr "Impossibile applicare le impostazioni del server."
+
+msgid "Share bases with all allies"
+msgstr "Condividi le basi con tutti gli alleati"
+
+msgid "Current allies can run and dismantle your buildings, and use their supplies. This does not share characters or money."
+msgstr "Gli alleati attuali possono gestire e smantellare i tuoi edifici e usare le loro scorte. Personaggi e denaro non sono condivisi."

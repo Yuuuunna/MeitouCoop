@@ -347,6 +347,7 @@ public static class CommandTable
 
         // MeitouCoop extension: upstream reserves 246 for DebugFreeBuild.
         new(247, typeof(ModClientInput), CommandAccess.Seat),
+        new(6001, typeof(Factions.ShareBaseWithAlliesCommand), CommandAccess.Seat),
     ];
 
     /// <summary>

@@ -10180,3 +10180,9 @@ msgstr "서버에 적용"
 
 msgid "Could not apply server settings."
 msgstr "서버 설정을 적용하지 못했습니다."
+
+msgid "Share bases with all allies"
+msgstr "모든 동맹과 기지 공유"
+
+msgid "Current allies can run and dismantle your buildings, and use their supplies. This does not share characters or money."
+msgstr "현재 동맹은 내 건물을 운영하거나 철거하고 비축품을 사용할 수 있습니다. 캐릭터와 자금은 공유되지 않습니다."

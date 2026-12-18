@@ -43,6 +43,45 @@ public static class ContainerAccess
     public const float TradingRange = 60;
 
     /// <summary>
+    /// Authorization remembered on a queued shared container order; not persisted across sessions.
+    /// </summary>
+    internal sealed record Grant(int Owner);
+
+    /// <summary>
+    /// Current owner of an actual building container or machine. Loose ground backpacks are never donated.
+    /// </summary>
+    internal static int DonorOf(World world, string site) =>
+        GroundBags.IsKey(site) || Production.ProductionSystem.IsNatural(site) ? -1
+        : world.Fixtures.Find(site) is { Kind: Locks.FixtureKind.Container, Contents: not null } fixture ? fixture.Owner
+        : world.SystemOf<Production.ProductionSystem>()?.MachineSite(world, site)?.Owner ?? -1;
+
+    /// <summary>
+    /// Owner identity and the live treaty both remain valid for a previously delegated order or window.
+    /// </summary>
+    internal static bool DelegationValid(World world, PlayerSeat seat, string site, int donor) =>
+        donor < 0 || (DonorOf(world, site) == donor && world.AlliedBaseAccess.Allows(seat.Faction.Index, donor));
+
+    /// <summary>
+    /// A window opened by grant may not be used to keep receiving or moving a former ally's contents after revocation.
+    /// </summary>
+    internal static bool DelegatedWindowAllowed(World world, PlayerSeat seat, string site) =>
+        AllowsMachineWindow(world, seat, site) && (seat.OpenContainer != site
+            || DelegationValid(world, seat, site, seat.OpenDelegatedContainerOwner));
+
+    /// <summary>
+    /// Private player machines do not have the native town-container theft path. A rental or a genuinely public machine keeps native access.
+    /// </summary>
+    static bool AllowsMachineWindow(World world, PlayerSeat seat, string id)
+    {
+        if (world.Buildings.Find(id) is not { } site || Production.ProductionSystem.IsNatural(id)
+            || !world.Players.IsHuman(seat.Faction.Index) || !world.Players.IsHuman(site.Owner)) return true;
+
+        int tenant = world.Players.InnRentals.TenantOfSite(id);
+        return tenant >= 0 ? seat.Faction.Index == tenant
+            : site.PublicUse || world.AlliedBaseAccess.CanManage(seat.Faction.Index, site.Owner);
+    }
+
+    /// <summary>
     /// An <see cref="OpenContainerOrder"/> of <paramref name="seat"/>: the nearest character who may goes to the container with an order
     /// <paramref name="owner"/> gives.
     /// </summary>
@@ -54,7 +93,8 @@ public static class ContainerAccess
             return;
         }
 
-        bool own = fixture.Owner == seat.Faction.Index;
+        int donor = DonorOf(world, order.Fixture);
+        bool own = fixture.Owner == seat.Faction.Index || world.AlliedBaseAccess.Allows(seat.Faction.Index, donor);
         bool theirs = fixture.Owner >= 0 && !own;
         bool locked = fixture.Lock is { EffectivelyLocked: true };
 
@@ -86,7 +126,8 @@ public static class ContainerAccess
             PlayerOrders.Give(world, best, ContainerOrder(world, seat, owner, row, fixture, walkOnly: true), order.Queued);
             return;
         }
-        PlayerOrders.Give(world, best, ContainerOrder(world, seat, owner, row, fixture, walkOnly: false), order.Queued);
+        PlayerOrders.Give(world, best, ContainerOrder(world, seat, owner, row, fixture, walkOnly: false,
+            grant: world.AlliedBaseAccess.Allows(seat.Faction.Index, donor) ? new Grant(donor) : null), order.Queued);
     }
 
     /// <summary>
@@ -97,7 +138,8 @@ public static class ContainerAccess
     /// </summary>
     static void OpenMachineInput(World world, PlayerSeat seat, Items.OpenContainerOrder order, IOrderOwner owner)
     {
-        if (world.SystemOf<Production.ProductionSystem>()?.MachineSite(world, order.Fixture) is not { } site) return;
+        if (world.SystemOf<Production.ProductionSystem>()?.MachineSite(world, order.Fixture) is not { } site
+            || !AllowsMachineWindow(world, seat, site.Id)) return;
         if (world.Players.InnRentals.IsBlockedFor(site.Id, seat.Faction.Index))
         {
             world.Post(seat.Faction, Loc.Tr("That storage is rented to another faction."));
@@ -109,7 +151,10 @@ public static class ContainerAccess
         if (best < 0) return;
 
         InventoryPause.Told(world, best);
-        PlayerOrders.Give(world, best, new OrderEntry(row, owner) { Site = site.Id, Point = site.Position, Seat = seat.Id }, order.Queued);
+        int donor = DonorOf(world, site.Id);
+        object? grant = world.AlliedBaseAccess.Allows(seat.Faction.Index, donor) ? new Grant(donor) : null;
+        PlayerOrders.Give(world, best, new OrderEntry(row, owner) { Site = site.Id, Point = site.Position, Seat = seat.Id, Detail = grant },
+            order.Queued);
     }
 
     /// <summary>
@@ -139,10 +184,10 @@ public static class ContainerAccess
     /// (<paramref name="walkOnly"/>): a 29 move there (the original's walk without Alt, made at the zero point, <c>FUN_1407fc6e0</c>).
     /// </summary>
     static OrderEntry ContainerOrder(World world, PlayerSeat seat, IOrderOwner owner, Meitou.Data.Gameplay.Ai.TaskType row, Locks.Fixture fixture,
-        bool walkOnly) =>
+        bool walkOnly, Grant? grant = null) =>
         walkOnly && world.SystemOf<MovementSystem>() is { } movement
             ? new(Meitou.Data.Gameplay.Ai.TaskType.MoveCusOrdered, movement) { Point = fixture.Position }
-            : new(row, owner) { Site = fixture.Id, Point = fixture.Position, Seat = seat.Id };
+            : new(row, owner) { Site = fixture.Id, Point = fixture.Position, Seat = seat.Id, Detail = grant };
 
     /// <summary>
     /// The start of a container order: the walk to it, or, in reach on its floor, the opening where the character stands. A machine's walk goes
@@ -184,7 +229,8 @@ public static class ContainerAccess
     {
         if (seat.OpeningContainer is not { } wanted) return;
 
-        if (world.Players.InnRentals.IsBlockedFor(wanted, seat.Faction.Index))
+        if (!AllowsMachineWindow(world, seat, wanted) || !DelegationValid(world, seat, wanted, seat.OpeningDelegatedContainerOwner)
+            || world.Players.InnRentals.IsBlockedFor(wanted, seat.Faction.Index))
         {
             seat.OpeningContainer = null;
             return;
@@ -215,7 +261,8 @@ public static class ContainerAccess
         // who is down or gone closes it here.
         var table = world.Characters;
         int o = -1;
-        bool keep = !world.Players.InnRentals.IsBlockedFor(open, seat.Faction.Index) && PlaceOf(world, open) is not null
+        bool keep = DelegatedWindowAllowed(world, seat, open) && !world.Players.InnRentals.IsBlockedFor(open, seat.Faction.Index)
+                && PlaceOf(world, open) is not null
                 && table.TryResolveNext(seat.ContainerOpener, out o)
                 && table.Cold(o) is { Medical.Incapacitated: false };
         if (!keep) seat.OpenContainer = null;
@@ -346,7 +393,11 @@ public static class ContainerAccess
     /// </summary>
     static void Open(World world, PlayerSeat seat, int slot, string id)
     {
+        int donor = seat.OpeningDelegatedContainerOwner;
+        if (!AllowsMachineWindow(world, seat, id) || !DelegationValid(world, seat, id, donor)) return;
+
         (seat.OpenContainer, seat.ContainerOpener, seat.OpeningContainer) = (id, seat.ContainerWalker, null);
+        seat.OpenDelegatedContainerOwner = donor;
         seat.ContainerOpenings++;
         if (GroundBags.Find(world, id) is { } opened) world.HomeRefill.Opened(world, opened);
         world.EmitSound(SoundKind.Inspected, slot, world.Characters.Next[slot].Position);
