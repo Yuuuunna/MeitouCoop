@@ -24,6 +24,12 @@ public abstract record OrderCommand : SimCommand
     /// (<see cref="OrderEntry.AtBuilding"/>); false for the other ways of giving it.
     /// </summary>
     public bool Clicked { get; init; }
+
+    /// <summary>
+    /// Optional client routes for the server to validate. Only the hub's command message carries them.
+    /// </summary>
+    [Replication.WireIgnore]
+    internal IReadOnlyDictionary<CharacterId, byte[]>? Routes { get; init; }
 }
 
 /// <summary>
@@ -381,6 +387,10 @@ public static class PlayerOrders
             Settle(world, slot);
         }
 
+        if (order.MoveRoute is null && world.SystemOf<MovementSystem>() is { } movement
+            && movement.TakeIncomingRoute(world.Characters.IdOf(slot)) is { } incoming)
+            order.MoveRoute = incoming;
+
         q.Add(order);
         SetCentre(world, cold, order);
         DecisionSystem.Replan(cold);   // addOrder replans at once: the order's own start below, the fall-through at the decision step
@@ -632,6 +642,12 @@ public static class PlayerOrders
             Plan(world, slot, front);
             OrderLifecycleObservers.Report(world, slot, front, OrderLifecycleKind.Started);
             front.Owner.Start(world, slot, front);
+            if (front.MoveRoute is { } route)
+            {
+                if ((world.Characters.Next[slot].Flags & (ushort)MoveFlags.NeedPath) != 0)
+                    world.Characters.Cold(slot)!.MoveRoute = route;
+                front.MoveRoute = null;
+            }
             if (q.Front != front || Runs(world, slot, front)) return check;
             q.PopFront();
             OrderLifecycleObservers.Report(world, slot, front, OrderLifecycleKind.Completed);
@@ -664,6 +680,8 @@ public static class PlayerOrders
         if (world is not null && slot >= 0) OrderLifecycleObservers.Report(world, slot, next, OrderLifecycleKind.Started, "queued_move");
         n.Goal = new Vector2(next.Point.X, next.Point.Z);
         (cold.GoalHeight, cold.GoalHeightAt) = (next.Point.Y, n.Goal);   // its clicked height picks the floor (the first move also snaps its point to the floor, MovementSystem.GoToFloor)
+        cold.MoveRoute = next.MoveRoute;
+        next.MoveRoute = null;
         n.Flags |= (ushort)MoveFlags.NeedPath;
         return true;
     }

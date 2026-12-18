@@ -16,6 +16,7 @@ using Meitou.Content;
 using Meitou.Join;
 using Meitou.ModSync;
 using Meitou.Localisation;
+using Meitou.Settings;
 using Meitou.Steam;
 
 namespace Meitou.Launcher;
@@ -977,6 +978,8 @@ public sealed partial class MainWindow : Window
         _config.Save();
         UpdateLocalClientStatus();
         ShowFooter();
+        ReadPlayTerms();
+        ShowDependencyProblems();
         Status(_config.ClientSource == ClientSourceMode.LocalClient
             ? Tr("Client source set to local client.")
             : Tr("Client source set to installed release."));
@@ -989,6 +992,8 @@ public sealed partial class MainWindow : Window
         _config.Save();
         UpdateLocalClientStatus();
         ShowFooter();
+        ReadPlayTerms();
+        ShowDependencyProblems();
     }
 
     async void BrowseLocalClient_Click(object? sender, RoutedEventArgs e)
@@ -1008,6 +1013,8 @@ public sealed partial class MainWindow : Window
         _config.Save();
         UpdateLocalClientStatus();
         ShowFooter();
+        ReadPlayTerms();
+        ShowDependencyProblems();
         Status(Tr("Selected local client: {1}", path));
     }
 
@@ -1027,6 +1034,8 @@ public sealed partial class MainWindow : Window
         _config.Save();
         UpdateLocalClientStatus();
         ShowFooter();
+        ReadPlayTerms();
+        ShowDependencyProblems();
         Status(Tr("Found checkout build: {1}", found));
     }
 
@@ -1256,6 +1265,12 @@ public sealed partial class MainWindow : Window
     /// While ApplyOrder rebuilds the list: the mod count and the dependency check wait for the end.
     /// </summary>
     bool _checksSuspended;
+
+    /// <summary>
+    /// What the version Play starts holds its code mods to (<see cref="ReadPlayTerms"/>): its release, null when not known (then <c>gameVersion</c>
+    /// is left to the game), and its code-mod API range, null for a release whose schema does not say (then this launcher's own is used).
+    /// </summary>
+    (CodeModVersion? Game, CodeModApiRange? Api) _playTerms;
 
     /// <summary>
     /// The check for mods that blank earlier ones, with the scans of the data files it has read.
@@ -1689,13 +1704,37 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// The code-mod rules the game applies at start that need no code (docs/modding-dependencies.md "Launcher"), shown on each row as the list
-    /// changes. A preliminary check: DLLs and initialization are tried only by the game. Mods set to data only cannot serve as dependencies.
+    /// changes and when another version is picked to play. A preliminary check: DLLs and initialization are tried only by the game. Mods set to
+    /// data only cannot serve as dependencies. Judged as the version Play starts judges them (<see cref="_playTerms"/>): its release against
+    /// <c>gameVersion</c>, its API range against <c>apiVersion</c>.
     /// </summary>
     void ShowDependencyProblems()
     {
         if (_checksSuspended) return;
-        var problems = CodeModChecks.Check(DependencyEntries());
-        foreach (var row in _mods) row.DependencyProblems = problems.TryGetValue(row.Name, out var lines) ? lines : [];
+        var (game, api) = _playTerms;
+        var problems = CodeModChecks.Check(DependencyEntries(), game, api ?? CodeModApiRange.Current);
+        foreach (var row in _mods)
+        {
+            row.DependencyProblems = problems.TryGetValue(row.Name, out var lines) ? lines : [];
+            row.GameVersionJudged = game is not null;
+        }
+    }
+
+    /// <summary>
+    /// Reads <see cref="_playTerms"/> from the version Play starts: what its <c>settings-schema.json</c> says
+    /// (<see cref="SettingsSchema.ReadCodeModTerms"/>), its release otherwise taken from its folder's name (an install's folder is its tag without
+    /// the <c>v</c>, <see cref="Releases.VersionDirectory"/>).
+    /// </summary>
+    void ReadPlayTerms()
+    {
+        if (PlaySchemaPath() is not { } path)
+        {
+            _playTerms = default;
+            return;
+        }
+
+        var (game, api) = SettingsSchema.ReadCodeModTerms(path);
+        _playTerms = (game ?? (_config.ClientSource == ClientSourceMode.InstalledRelease ? CodeModVersion.ParseOrNull(PlayVersion) : null), api);
     }
 
     /// <summary>
@@ -2421,13 +2460,15 @@ public sealed partial class MainWindow : Window
         MenuIcon = Avalonia.Media.Geometry.Parse("M0,0 H4 V18 H0 Z M7,0 L7,18 L20,9 Z");
 
     /// <summary>
-    /// Reads the installed versions again and updates Play, the footer and the preset detection.
+    /// Reads the installed versions again and updates Play, the footer, the code mods' checks and the preset detection.
     /// </summary>
     void RefreshInstalled()
     {
         _installedVersions = Releases.Installed();
         ShowPlay();
         ShowFooter();
+        ReadPlayTerms();
+        ShowDependencyProblems();
         _ = AutoDetectPresetAsync();
     }
 
@@ -2569,6 +2610,8 @@ public sealed partial class MainWindow : Window
         _config.Save();
         ShowPlay();
         ShowReleases();
+        ReadPlayTerms();
+        ShowDependencyProblems();
         Status(version is null ? Tr("Play starts the latest installed version.") : Tr("Play starts Meitou {1}.", version));
     }
 

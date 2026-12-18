@@ -61,7 +61,8 @@ static class CharacterPoseBlending
         int count = c.Animations.Count;
         if (before is null || before.Animations.Count == 0)
         {
-            for (int i = 0; i < count; i++) into[i] = new CharacterPose(c.Animations[i].Name, c.Animations[i].Time, c.Animations[i].Weight);
+            for (int i = 0; i < count; i++) into[i] = Pose(c.Animations[i], c.Animations[i].Time, c.Animations[i].Weight);
+
             return;
         }
 
@@ -82,11 +83,11 @@ static class CharacterPoseBlending
                 float time = !layer.Loops && c.SwingWindupFactor <= 0f && MathF.Abs(layer.Time - old.Time) < 1e-4f
                     ? layer.Time
                     : LayerTime(old, layer, alpha, !layer.Loops && windupActive ? elapsed * c.SwingWindupFactor : elapsed);
-                into[put++] = new CharacterPose(layer.Name, time, old.Weight + (layer.Weight - old.Weight) * alpha);
+                into[put++] = Pose(layer, time, old.Weight + (layer.Weight - old.Weight) * alpha);
             }
             else
             {
-                into[put++] = new CharacterPose(layer.Name, layer.Time, layer.Weight * alpha);
+                into[put++] = Pose(layer, layer.Time, layer.Weight * alpha);
             }
 
             PutGone(before, used, anchors, i, alpha, into, ref put);
@@ -171,6 +172,12 @@ static class CharacterPoseBlending
     }
 
     /// <summary>
+    /// <paramref name="layer"/> drawn at <paramref name="time"/> and <paramref name="weight"/>: its clip by name and record, looping as it does.
+    /// </summary>
+    static CharacterPose Pose(in AnimationLayer layer, float time, float weight) =>
+        new(layer.Name, time, weight) { RecordId = layer.RecordId, Loops = layer.Loops };
+
+    /// <summary>
     /// Finds the first of the last tick's layers (of its first 64) matching <paramref name="layer"/> and not yet in <paramref name="used"/>; a
     /// non-looping one-shot that restarted near 0 (time went back while its weight did not fall) is left unpaired so the old pose cross-fades into
     /// the fresh start instead of rewinding.
@@ -181,7 +188,7 @@ static class CharacterPoseBlending
         {
             if ((used >> index & 1) != 0) continue;
             var old = before.Animations[index];
-            if (old.Name != layer.Name || old.SwingSequence != layer.SwingSequence) continue;
+            if (old.Name != layer.Name || old.RecordId != layer.RecordId || old.SwingSequence != layer.SwingSequence) continue;
             if (!layer.Loops && layer.Time < old.Time && layer.Weight >= old.Weight) continue;
 
             return true;
@@ -228,7 +235,7 @@ static class CharacterPoseBlending
             var old = before.Animations[k];
             if ((used >> k & 1) != 0 || anchors[k] != anchor || old.Weight <= 0) continue;
 
-            into[put++] = new CharacterPose(old.Name, old.Time, old.Weight * (1 - alpha));
+            into[put++] = Pose(old, old.Time, old.Weight * (1 - alpha));
         }
     }
 

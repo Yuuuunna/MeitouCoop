@@ -32,7 +32,7 @@ public abstract record SimCommand
 
 /// <summary>
 /// Built-in client-to-server mod input command (<c>WorldContinuity</c> &amp; multiplayer mod bridges). Registered in
-/// <see cref="Replication.CommandTable"/> under key <c>245</c> (<see cref="Replication.CommandAccess.Seat"/>) and validated in
+/// <see cref="Replication.CommandTable"/> under key <c>246</c> (<see cref="Replication.CommandAccess.Seat"/>) and validated in
 /// <c>CommandGate</c> / <c>CommandGuards</c>: <paramref name="ModId"/> and <paramref name="Action"/> must be 1..48 ASCII
 /// <c>[A-Za-z0-9_.-]</c> characters, <paramref name="Payload"/> must be at most 1024 UTF-8 bytes, and when <paramref name="Actor"/> is not
 /// <see cref="CharacterId.None"/> the issuing seat must pass <c>seat.MayOrder(world.Characters, Actor)</c>.
@@ -166,12 +166,6 @@ public sealed record MoveOrder(IReadOnlyList<CharacterId> Characters, Vector3 Ta
     /// original; not saved.
     /// </summary>
     public bool Attack { get; init; }
-
-    /// <summary>
-    /// Optional client routes for the server to validate. Only the hub's command message carries them.
-    /// </summary>
-    [Replication.WireIgnore]
-    internal IReadOnlyDictionary<CharacterId, byte[]>? Routes { get; init; }
 }
 
 /// <summary>

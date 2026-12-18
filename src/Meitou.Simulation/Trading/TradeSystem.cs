@@ -1401,6 +1401,10 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     /// override replaces its buildings).
     /// </summary>
     readonly Dictionary<string, (Meitou.Data.World.TownBuilding Building, int Site)> _refillHomes = new(StringComparer.Ordinal);
+    /// <summary>
+    /// <see cref="PopulationData.SitesVersion"/> at which <see cref="_refillHomes"/> was last built (-1: never).
+    /// </summary>
+    int _refillHomesVersion = -1;
 
     /// <summary>
     /// The server's loot respawn for homes (<see cref="World.LootRespawnHours"/>, <see cref="HomeRefill"/>; docs/simulation.md "Loot respawn"):
@@ -1442,15 +1446,19 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     }
 
     /// <summary>
-    /// Lists every town's buildings into <see cref="_refillHomes"/>.
+    /// Lists every town's buildings into <see cref="_refillHomes"/> when <see cref="PopulationData.SitesVersion"/> has changed.
     /// </summary>
     void ListRefillHomes()
     {
+        if (_refillHomesVersion == _data.SitesVersion) return;
+
         _refillHomes.Clear();
         foreach (var site in _data.Sites)
         {
             foreach (var b in site.Buildings) _refillHomes[b.Key] = (b, site.Index);
         }
+
+        _refillHomesVersion = _data.SitesVersion;
     }
 
     /// <summary>

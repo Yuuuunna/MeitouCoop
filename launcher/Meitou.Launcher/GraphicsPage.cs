@@ -72,29 +72,28 @@ public sealed partial class MainWindow
     readonly Dictionary<string, List<SettingDescription>> _featureMembers = [];
 
     /// <summary>
+    /// Where the version Play starts keeps its <c>settings-schema.json</c> (beside its executable, which may lack it); null with none installed.
+    /// </summary>
+    string? PlaySchemaPath()
+    {
+        string? exe = _config.ClientSource == ClientSourceMode.LocalClient
+            ? LocalClientFinder.ResolveExecutable(_config.LocalClientPath)
+            : PlayVersion is { } version ? Releases.FindGame(Releases.VersionDirectory(version)) : null;
+        return exe is not null ? Path.Combine(Path.GetDirectoryName(exe)!, SettingsSchema.FileName) : null;
+    }
+
+    /// <summary>
     /// The schema of the version Play starts, and why there is none.
     /// </summary>
     (SettingsSchema? Schema, string? Problem) PlaySchema()
     {
-        string exe;
-        string version;
-        if (_config.ClientSource == ClientSourceMode.LocalClient)
-        {
-            if (LocalClientFinder.ResolveExecutable(_config.LocalClientPath) is not { } localExe)
-                return (null, LauncherText.Translate("Set a valid local client path in Settings first: its settings are shown here."));
-            exe = localExe;
-            version = "local";
-        }
-        else
-        {
-            if (PlayVersion is not { } pickedVersion)
-                return (null, "Install a version first (Versions): its settings are shown here.");
-            if (Releases.FindGame(Releases.VersionDirectory(pickedVersion)) is not { } installedExe)
-                return (null, LauncherText.Translate("Meitou {1} is not installed any more.", pickedVersion));
-            exe = installedExe;
-            version = pickedVersion;
-        }
-        var path = Path.Combine(Path.GetDirectoryName(exe)!, SettingsSchema.FileName);
+        bool local = _config.ClientSource == ClientSourceMode.LocalClient;
+        string? version = local ? "local" : PlayVersion;
+        if (version is null) return (null, "Install a version first (Versions): its settings are shown here.");
+        if (PlaySchemaPath() is not { } path)
+            return (null, local
+                ? LauncherText.Translate("Set a valid local client path in Settings first: its settings are shown here.")
+                : LauncherText.Translate("Meitou {1} is not installed any more.", version));
         if (SettingsSchema.Read(path) is { } schema) return (schema, null);
         return (null, File.Exists(path)
             ? $"Meitou {version} describes its settings in a newer way than this launcher reads: update the launcher (Settings)."

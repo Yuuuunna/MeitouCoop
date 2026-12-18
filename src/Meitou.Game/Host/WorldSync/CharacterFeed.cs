@@ -56,6 +56,12 @@ sealed class CharacterFeed(GameHost host)
     }
 
     /// <summary>
+    /// The visual start-of-walk offset for <paramref name="c"/> while it stands free on its feet; zero while down, carried or in bed.
+    /// </summary>
+    Vector3 VisualOffset(CharacterSnapshot c) =>
+        !c.Down && c.CarriedBy.IsNone && !c.InBed ? host.Session.VisualOffset(c.Id) : Vector3.Zero;
+
+    /// <summary>
     /// Where a character is drawn: between the last two snapshots, by the simulation's alpha (a carried body on its carrier's left shoulder).
     /// </summary>
     internal Vector3 DrawnPosition(CharacterSnapshot c)
@@ -64,7 +70,7 @@ sealed class CharacterFeed(GameHost host)
         var at = PreviousById.TryGetValue(c.Id, out var before)
             ? Interp.Lerp(before.Position, c.Position, host.Session.SimulationAlpha)
             : c.Position;
-        return at + (c.Carry is { } carry
+        return at + VisualOffset(c) + (c.Carry is { } carry
             ? CharacterPoseBlending.MixCarry(before?.Carry, carry, host.Session.SimulationAlpha).World(Vector3.Zero, c.Yaw).Position
             : Vector3.Zero);
     }
@@ -291,6 +297,7 @@ sealed class CharacterFeed(GameHost host)
             }
             else
             {
+                position += VisualOffset(c);
                 rotation = CharacterPoseBlending.Leaning(c, yaw);
             }
             var head = HeadPose(c, before, position, yaw, alpha);
@@ -589,6 +596,7 @@ sealed class CharacterFeed(GameHost host)
         }
         else
         {
+            position += VisualOffset(c);
             rotation = CharacterPoseBlending.Leaning(c, yaw);
         }
         return (position, yaw, rotation, before);
