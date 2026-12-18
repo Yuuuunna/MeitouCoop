@@ -10157,3 +10157,27 @@ msgstr "L’ancien compte ou la clé du joueur est déjà associé."
 
 msgid "The server could not save the faction binding."
 msgstr "Le serveur n’a pas pu enregistrer l’association de la faction."
+
+msgid "Server settings"
+msgstr "Paramètres du serveur"
+
+msgid "Waiting for server settings."
+msgstr "Chargement des paramètres du serveur."
+
+msgid "This server has no settings for this page."
+msgstr "Ce serveur ne propose aucun paramètre pour cette page."
+
+msgid "Server settings changed. Cancel this draft before editing again."
+msgstr "Les paramètres du serveur ont changé. Annulez ce brouillon avant de reprendre la modification."
+
+msgid "Applying server settings."
+msgstr "Application des paramètres du serveur."
+
+msgid "Only changes this server draft until you apply it."
+msgstr "Modifie uniquement ce brouillon tant que vous ne l’appliquez pas."
+
+msgid "Apply to server"
+msgstr "Appliquer au serveur"
+
+msgid "Could not apply server settings."
+msgstr "Impossible d’appliquer les paramètres du serveur."

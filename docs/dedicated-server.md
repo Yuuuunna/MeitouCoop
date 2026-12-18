@@ -79,9 +79,13 @@ and a string for a switch ended the start with exit code 2; with `--stop-with-ho
 
 ## Live server settings
 
-On a dedicated server, log in as a server administrator (F10), then open **Settings → Mods**. The **Server Controls**, **Server Gameplay**, **Server Advanced**, and **Server Fixes** groups show the built-in values the server will accept. Each edit is sent and applied independently, without restarting. Non-admin clients can see the published values but cannot change them. Operators can also inspect them with `modsettings` and change them with the existing authenticated `modset <group> <key> <value>` RCON command.
+On a dedicated server, log in as a server administrator (F10). Open **Settings → Controls, Advanced, Gameplay or Fixes** and use the **Server
+settings** section on the relevant page; offline food is on **Gameplay**. The page's edits and its bulk switch affect only the draft until
+**Apply to server** is pressed. **Cancel** discards that page's draft. Non-admin clients see server values read-only. **Settings → Mods**
+is for actual mods, not these built-in pages. Operators can inspect the same values with `modsettings` and edit a single key with
+`modset <group> <key> <value>` through authenticated RCON.
 
-The server validates the exact keys and their supported ranges, writes the accepted overrides to `multiplayer/mod-settings.json`, then applies them at the server world boundary. It reads these overrides again at startup; unset keys retain their launch/file values. For example, `modset meitou.server.gameplay NoOfflineFood false` resumes hunger and automatic logout rest for characters that stay active. `--reset` removes the saved override for a key and restores its value from before the live overrides were first applied (for offline food, that is the launch and server-file value, default true). This does not change separate departures or freeze-offline rules.
+The server checks the world and page revision, validates every submitted key and range, writes the accepted overrides once to `multiplayer/mod-settings.json`, then applies them at the server world boundary. It reads these overrides again at startup; unset keys retain their launch/file values. For example, `modset meitou.server.gameplay NoOfflineFood false` resumes hunger and automatic logout rest for characters that stay active. `--reset` removes the saved override for a key and restores its value from before the live overrides were first applied (for offline food, that is the launch and server-file value, default true). This does not change separate departures or freeze-offline rules.
 
 Network addresses, credentials, paths, content and restart-only options are not available in these groups. This port uses the aligned engine's server-admin role, not the legacy Coop per-account DM grant commands.
 

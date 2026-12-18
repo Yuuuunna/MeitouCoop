@@ -54,4 +54,14 @@ public interface IHubHostActions
     /// Returns the server's current code-mod settings groups for <see cref="QueryKind.HostModSettings"/>.
     /// </summary>
     IReadOnlyList<Session.ServerModSettingGroup> ModSettings() => [];
+
+    /// <summary>
+    /// Lists the live built-in pages, even when no mods are installed.
+    /// </summary>
+    IReadOnlyList<ServerRulePageView> ServerSettingsPages() => [];
+
+    /// <summary>
+    /// Validates, persists and applies a single versioned built-in settings page.
+    /// </summary>
+    HostResult SetServerSettingsPage(ServerRulePageEdit edit, string actor) => HostResult.Off;
 }

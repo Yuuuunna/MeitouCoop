@@ -484,6 +484,21 @@ public sealed class ReplicaConnection : IDisposable
     public void AskHostMap() => _link.SendQuery(QueryKind.HostMap);
 
     /// <summary>
+    /// The query channel used by the four built-in server settings pages.
+    /// </summary>
+    internal Settings.ServerRulesChannel ServerRules { get; } = new();
+
+    /// <summary>
+    /// Asks the server for the authoritative built-in pages.
+    /// </summary>
+    internal uint AskServerRules() => _link.SendQuery(QueryKind.ServerRulePages);
+
+    /// <summary>
+    /// Sends an administrator's page draft without touching any local setting.
+    /// </summary>
+    internal uint ApplyServerRules(ServerRulePageEdit edit) => _link.SendServerRulePage(edit);
+
+    /// <summary>
     /// Asks the server for its live code-mod settings groups (<see cref="QueryKind.HostModSettings"/>); the answer lands in <see cref="ServerModSettings"/>.
     /// </summary>
     public void AskModSettings() => _link.SendQuery(QueryKind.HostModSettings);
@@ -560,6 +575,8 @@ public sealed class ReplicaConnection : IDisposable
         else if (kind == QueryKind.HostMap) HostMap = HostAnswers.ReadMap(answer);
         else if (kind == QueryKind.AlliedMap) _alliedMap.Receive(id, answer);
         else if (kind == QueryKind.HostModSettings) ServerModSettings = HostAnswers.ReadModSettings(answer);
+        else if (kind == QueryKind.ServerRulePages) ServerRules.ReceivePages(id, answer);
+        else if (kind == QueryKind.EditServerRulePage) ServerRules.ReceiveResult(id, answer);
     }
 
     /// <summary>

@@ -1699,6 +1699,10 @@ name, the channel tooltip and Metal have not run against a live server; the cont
   neutral and hostile clans, offline players and pending offers are not sent. The client refreshes at about 1 Hz, discards stale replies and checks
   the current treaty and seat list before drawing. Only map coordinates are sent; this adds no character replicas or zone demand.
   The past same-clan query ID is unused; older peers ignore an unknown query.
+- **Built-in server settings**: Controls, Advanced, Gameplay and Fixes use the optional ServerRulePages and EditServerRulePage queries, separate
+  from the Mods list and world snapshot. An edit carries the world epoch and the page revision; only a seated administrator can apply it.
+  A correlated reply confirms persistence and activation or refusal. The server uses the same saved overrides for UI and RCON
+  ([live server settings](dedicated-server.md#live-server-settings)). Older peers do not answer the new queries; protocol 56 is unchanged.
 - **Host's map** (`HostPlayerMap`, `HostMapAnswer`): while the world map of the host or an admin (F10 login) is drawn (both UI styles) it asks the `Query` kind
   `HostMap` once a second, answered to the host's and the admins' connections only: per human faction some seat (1 or more) plays, the asker's own left out (so coop shows nothing new), the faction index and name, its
   seats' names and its living characters' X and Z from the last tick (at most 2048 over all clans). Each is a `Character` marker (`map-clan-<faction>-<n>`, kind

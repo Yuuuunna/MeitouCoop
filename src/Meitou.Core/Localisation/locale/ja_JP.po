@@ -10153,3 +10153,27 @@ msgstr "この旧アカウントまたはプレイヤー鍵はすでに紐付け
 
 msgid "The server could not save the faction binding."
 msgstr "サーバーが勢力の紐付けを保存できませんでした。"
+
+msgid "Server settings"
+msgstr "サーバー設定"
+
+msgid "Waiting for server settings."
+msgstr "サーバー設定を取得しています。"
+
+msgid "This server has no settings for this page."
+msgstr "このサーバーには、このページの設定がありません。"
+
+msgid "Server settings changed. Cancel this draft before editing again."
+msgstr "サーバー設定が変更されました。下書きを取り消してから編集し直してください。"
+
+msgid "Applying server settings."
+msgstr "サーバー設定を適用しています。"
+
+msgid "Only changes this server draft until you apply it."
+msgstr "適用するまでは、このサーバー設定の下書きだけが変わります。"
+
+msgid "Apply to server"
+msgstr "サーバーに適用"
+
+msgid "Could not apply server settings."
+msgstr "サーバー設定を適用できませんでした。"

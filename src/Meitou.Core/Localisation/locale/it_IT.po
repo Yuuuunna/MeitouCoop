@@ -10157,3 +10157,27 @@ msgstr "Il vecchio account o la chiave giocatore è già associato."
 
 msgid "The server could not save the faction binding."
 msgstr "Il server non ha potuto salvare l’associazione della fazione."
+
+msgid "Server settings"
+msgstr "Impostazioni del server"
+
+msgid "Waiting for server settings."
+msgstr "Caricamento delle impostazioni del server."
+
+msgid "This server has no settings for this page."
+msgstr "Questo server non offre impostazioni per questa pagina."
+
+msgid "Server settings changed. Cancel this draft before editing again."
+msgstr "Le impostazioni del server sono cambiate. Annulla la bozza prima di modificarle di nuovo."
+
+msgid "Applying server settings."
+msgstr "Applicazione delle impostazioni del server."
+
+msgid "Only changes this server draft until you apply it."
+msgstr "Modifica solo la bozza fino a quando non la applichi."
+
+msgid "Apply to server"
+msgstr "Applica al server"
+
+msgid "Could not apply server settings."
+msgstr "Impossibile applicare le impostazioni del server."

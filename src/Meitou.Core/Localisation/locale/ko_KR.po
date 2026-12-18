@@ -10153,3 +10153,27 @@ msgstr "이전 계정이나 플레이어 키가 이미 연결되어 있습니다
 
 msgid "The server could not save the faction binding."
 msgstr "서버가 세력 연결을 저장하지 못했습니다."
+
+msgid "Server settings"
+msgstr "서버 설정"
+
+msgid "Waiting for server settings."
+msgstr "서버 설정을 불러오는 중입니다."
+
+msgid "This server has no settings for this page."
+msgstr "이 서버에는 이 페이지의 설정이 없습니다."
+
+msgid "Server settings changed. Cancel this draft before editing again."
+msgstr "서버 설정이 변경되었습니다. 다시 편집하기 전에 초안을 취소하세요."
+
+msgid "Applying server settings."
+msgstr "서버 설정을 적용하는 중입니다."
+
+msgid "Only changes this server draft until you apply it."
+msgstr "적용하기 전에는 서버 설정 초안만 바뀝니다."
+
+msgid "Apply to server"
+msgstr "서버에 적용"
+
+msgid "Could not apply server settings."
+msgstr "서버 설정을 적용하지 못했습니다."

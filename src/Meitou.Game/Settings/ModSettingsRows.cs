@@ -216,7 +216,7 @@ sealed class ModSettingsRows(SettingsMenu menu)
         var localIds = localGroups.Select(g => g.ModId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var rg in remoteGroups)
         {
-            if (localIds.Contains(rg.ModId) || rg.Entries.Count == 0) continue;
+            if (Simulation.Replication.Protocol.ServerRulePages.IsBuiltIn(rg.ModId) || localIds.Contains(rg.ModId) || rg.Entries.Count == 0) continue;
 
             totalMods++;
             if (words.Length > 0 && !MatchesRemoteWords(rg, words)) continue;
@@ -250,48 +250,57 @@ sealed class ModSettingsRows(SettingsMenu menu)
     }
 
     SettingsMenu.Entry RemoteSettingEntry(Host.Replica.ReplicaSession replica, string modId, string groupId,
-        Simulation.Session.ServerModSettingEntry s)
+        Simulation.Session.ServerModSettingEntry setting)
     {
-        string raw = $"{groupId}{KeySeparator}{s.Key}";
-        bool changed = s.Value != s.DefaultValue;
-        Action? reset = changed && replica.Link.IsAdmin ? () => SendServerSetting(replica, modId, s.Key, "--reset") : null;
-        var row = new SettingsMenu.Entry(s.Label, s.Hint ?? "", Changed: changed, Raw: raw, Depth: 1, Reset: reset);
+        string raw = $"{groupId}{KeySeparator}{setting.Key}";
+        bool changed = setting.Value != setting.DefaultValue;
+        Action? reset = changed && replica.Link.IsAdmin ? () => SendServerSetting(replica, modId, setting.Key, "--reset") : null;
+        return ServerSettingEntry(setting, raw, () => setting.Value, value => SendServerSetting(replica, modId, setting.Key, value), onOff: false)
+            with { Depth = 1, Changed = changed, Reset = reset };
+    }
+
+    /// <summary>
+    /// Draws the same wire setting shape for a code mod's immediate edit or a built-in page's local draft.
+    /// </summary>
+    internal static SettingsMenu.Entry ServerSettingEntry(Simulation.Session.ServerModSettingEntry s, string raw,
+        Func<string> read, Action<string> edit, bool onOff = true)
+    {
+        var row = new SettingsMenu.Entry(s.Label, s.Hint ?? "", Raw: raw);
         switch (s.Kind)
         {
             case Simulation.Session.ServerModSettingKind.Bool:
                 return row with
                 {
-                    Toggle = new Toggle(raw, () => string.Equals(s.Value, "true", StringComparison.OrdinalIgnoreCase),
-                        v => SendServerSetting(replica, modId, s.Key, v ? "true" : "false")),
+                    Toggle = new Toggle(raw, () => string.Equals(read(), "true", StringComparison.OrdinalIgnoreCase),
+                        v => edit(v ? "true" : "false"), OnOff: onOff),
                 };
             case Simulation.Session.ServerModSettingKind.Int:
             case Simulation.Session.ServerModSettingKind.Float:
-                {
-                    float cur = float.TryParse(s.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed) ? parsed : s.Min;
-                    float def = float.TryParse(s.DefaultValue, NumberStyles.Float, CultureInfo.InvariantCulture, out float dParsed) ? dParsed : s.Min;
-                    string fmt = s.Kind == Simulation.Session.ServerModSettingKind.Int ? "0" : (string.IsNullOrEmpty(s.Format) ? "0.##" : s.Format);
-                    return row with
-                    {
-                        Slider = new Slider(raw, s.Min, s.Max, () => cur,
-                            v => SendServerSetting(replica, modId, s.Key,
-                                s.Kind == Simulation.Session.ServerModSettingKind.Int
-                                    ? ((int)MathF.Round(v)).ToString(CultureInfo.InvariantCulture)
-                                    : v.ToString("R", CultureInfo.InvariantCulture)),
-                            fmt, Faithful: def, Step: s.Step),
-                    };
-                }
+                return row with { Slider = ServerSlider(s, raw, read, edit) };
+
             default:
+                var pairs = (s.Choices ?? []).Select(SplitChoice).ToArray();
+                string[] labels = [.. pairs.Select(p => p.Label)];
+                return row with
                 {
-                    var pairs = (s.Choices ?? []).Select(SplitChoice).ToArray();
-                    string[] labels = [.. pairs.Select(p => p.Label)];
-                    int idx = Array.FindIndex(pairs, p => string.Equals(p.Key, s.Value, StringComparison.Ordinal));
-                    return row with
-                    {
-                        Choice = new(() => labels, () => idx,
-                            i => { if ((uint)i < (uint)pairs.Length) SendServerSetting(replica, modId, s.Key, pairs[i].Key); }),
-                    };
-                }
+                    Choice = new(() => labels, () => Array.FindIndex(pairs, p => string.Equals(p.Key, read(), StringComparison.Ordinal)),
+                        i => { if ((uint)i < (uint)pairs.Length) edit(pairs[i].Key); }),
+                };
         }
+    }
+
+    /// <summary>
+    /// The numeric row reads the current value even between layout passes, for live dragging of a staged value.
+    /// </summary>
+    static Slider ServerSlider(Simulation.Session.ServerModSettingEntry s, string raw, Func<string> read, Action<string> edit)
+    {
+        float Parse(string value) => float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed) ? parsed : s.Min;
+        bool whole = s.Kind == Simulation.Session.ServerModSettingKind.Int;
+        string format = whole ? "0" : string.IsNullOrEmpty(s.Format) ? "0.##" : s.Format;
+
+        return new(raw, s.Min, s.Max, () => Parse(read()),
+            value => edit(whole ? ((int)MathF.Round(value)).ToString(CultureInfo.InvariantCulture) : value.ToString("R", CultureInfo.InvariantCulture)),
+            format, Faithful: Parse(s.DefaultValue), Step: s.Step);
     }
 
     static (string Key, string Label) SplitChoice(string item)
