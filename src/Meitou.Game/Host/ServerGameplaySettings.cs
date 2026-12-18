@@ -4,6 +4,7 @@ using Meitou.Simulation;
 using Meitou.Simulation.Combat;
 using Meitou.Simulation.Population;
 using Meitou.Simulation.Production;
+using Meitou.Simulation.Replication.Protocol;
 using Meitou.Simulation.Session;
 
 namespace Meitou.Game.Host;
@@ -14,18 +15,6 @@ namespace Meitou.Game.Host;
 /// </summary>
 sealed class ServerGameplaySettings(GameHost host)
 {
-    const string Prefix = "meitou.server.";
-    const string Controls = Prefix + "controls", Gameplay = Prefix + "gameplay", Advanced = Prefix + "advanced", Fixes = Prefix + "fixes";
-
-    /// <summary>
-    /// The reserved IDs used in the legacy Coop settings menu.
-    /// </summary>
-    internal static bool IsBuiltIn(string id) =>
-        string.Equals(id, Controls, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(id, Gameplay, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(id, Advanced, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(id, Fixes, StringComparison.OrdinalIgnoreCase);
-
     /// <summary>
     /// Creates the groups and restores live overrides after the first world has been created.
     /// </summary>
@@ -33,10 +22,10 @@ sealed class ServerGameplaySettings(GameHost host)
     {
         ModSettingsGroup[] groups =
         [
-            new(Controls, "Server Controls", ControlFields),
-            new(Gameplay, "Server Gameplay", GameplayFields),
-            new(Advanced, "Server Advanced", AdvancedFields),
-            new(Fixes, "Server Fixes", FixFields),
+            new(ServerRulePages.Controls, "Server Controls", ControlFields),
+            new(ServerRulePages.Gameplay, "Server Gameplay", GameplayFields),
+            new(ServerRulePages.Advanced, "Server Advanced", AdvancedFields),
+            new(ServerRulePages.Fixes, "Server Fixes", FixFields),
         ];
         foreach (var group in groups)
         {
@@ -118,6 +107,7 @@ sealed class ServerGameplaySettings(GameHost host)
         yield return Switch(g, "FollowerDefenceFix", "Followers fight back", WorldSwitch.FollowerDefence);
         yield return Switch(g, "PrisonPoseFix", "Prisoners hold still", WorldSwitch.PrisonPose);
         yield return Switch(g, "CagedAnimalFix", "Caged animals idle", WorldSwitch.CagedAnimals);
+        yield return Switch(g, "BagSearchFix", "Bags in the inventory", WorldSwitch.BagSearch);
         yield return Switch(g, "PickUpTheftFix", "Pick-up thefts from the owner", WorldSwitch.PickUpTheft);
         yield return Switch(g, "MissingMaterialsFix", "Builders name missing materials", WorldSwitch.MissingMaterials);
         yield return Switch(g, "FetchAllFix", "Builders fetch all they need", WorldSwitch.FetchAll);

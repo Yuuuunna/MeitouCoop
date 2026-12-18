@@ -11,9 +11,8 @@ namespace Meitou.Game.Host;
 
 /// <summary>
 /// Authority server manager for live DM/admin and RCON code-mod settings (<c>&lt;data&gt;/multiplayer/mod-settings.json</c>):
-/// restores persisted server mod settings on startup, builds immutable <see cref="ServerModSettingGroup"/> snapshots published onto
-/// <see cref="World.ServerModSettings"/> (<see cref="WorldRules.ModSettings"/> and <see cref="HostAnswers"/>), and applies live edits on the server
-/// frame thread with immediate persistence and broadcast to all connected seats.
+/// restores persisted settings, serves the built-in pages and applies their edits on the server frame thread. Actual code-mod settings alone
+/// are replicated in <see cref="World.ServerModSettings"/>; the built-in pages have their own scoped query.
 /// </summary>
 sealed class ServerDmSettings
 {
@@ -22,6 +21,16 @@ sealed class ServerDmSettings
     readonly Dictionary<string, Dictionary<string, string>> _saved;
     readonly string _filePath;
     IReadOnlyList<ServerModSettingGroup> _snapshot = WorldRules.EmptyModSettings;
+
+    /// <summary>
+    /// The revisions of the built-in pages; changing any effective value makes its old drafts stale.
+    /// </summary>
+    readonly Dictionary<string, long> _pageRevisions = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A monotonic revision source, including groups that are removed and registered again.
+    /// </summary>
+    long _pageRevision;
 
     /// <summary>
     /// Creates a server mod-settings manager backed by <paramref name="filePath"/> (default: <see cref="ServerFiles.ModSettings"/>).
@@ -36,6 +45,12 @@ sealed class ServerDmSettings
     /// Latest immutable snapshot of all server code-mod settings for <see cref="World.ServerModSettings"/> and <see cref="HostAnswers"/>.
     /// </summary>
     public IReadOnlyList<ServerModSettingGroup> Snapshot => _snapshot;
+
+    /// <summary>
+    /// The administrator panel's built-in pages, independent of installed code mods.
+    /// </summary>
+    internal IReadOnlyList<ServerRulePageView> Pages() =>
+        [.. _snapshot.Where(g => ServerRulePages.IsBuiltIn(g.ModId)).Select(g => new ServerRulePageView(_pageRevisions[g.ModId], g))];
 
     /// <summary>
     /// Saved setting values for <paramref name="modId"/> from <c>multiplayer/mod-settings.json</c>, or null when none were persisted.
@@ -80,11 +95,25 @@ sealed class ServerDmSettings
             }
 
             if (entries.Count == 0) continue;
-            list.Add(new ServerModSettingGroup(group.ModId, group.Name, ServerGameplaySettings.IsBuiltIn(group.ModId) || serverOnlyById.Contains(group.ModId), entries));
+            list.Add(new ServerModSettingGroup(group.ModId, group.Name, ServerRulePages.IsBuiltIn(group.ModId) || serverOnlyById.Contains(group.ModId), entries));
+        }
+
+        foreach (var group in list)
+        {
+            if (!ServerRulePages.IsBuiltIn(group.ModId)) continue;
+
+            var previous = _snapshot.FirstOrDefault(g => g.ModId == group.ModId);
+            if (previous is null || !previous.Entries.Select(e => (e.Key, e.Value)).SequenceEqual(group.Entries.Select(e => (e.Key, e.Value))))
+                _pageRevisions[group.ModId] = ++_pageRevision;
         }
 
         _snapshot = list.Count == 0 ? WorldRules.EmptyModSettings : list;
-        if (world is not null) world.ServerModSettings = _snapshot;
+        if (world is not null)
+        {
+            var mods = list.Where(g => !ServerRulePages.IsBuiltIn(g.ModId)).ToArray();
+            world.ServerModSettings = mods.Length == 0 ? WorldRules.EmptyModSettings : mods;
+        }
+
         return _snapshot;
     }
 
@@ -136,7 +165,7 @@ sealed class ServerDmSettings
             return HostResult.BadText;
         }
 
-        if (ServerGameplaySettings.IsBuiltIn(group.ModId))
+        if (ServerRulePages.IsBuiltIn(group.ModId))
         {
             var result = StoreBuiltIn(setting, value, actorName, out message);
             if (result == HostResult.Ok) Refresh(groups, loadedMods, extraServerOnly, world);
@@ -172,39 +201,128 @@ sealed class ServerDmSettings
     }
 
     /// <summary>
-    /// Validates and writes only the submitted built-in key, then applies it to the running world.
+    /// Rejects old worlds and stale, empty or unknown pages before validating the entire submitted draft.
     /// </summary>
-    HostResult StoreBuiltIn(ModSetting setting, string value, string actor, out string message)
+    internal HostResult TrySetPage(
+        IReadOnlyList<ModSettingsGroup> groups, IReadOnlyList<LoadedMod> loadedMods, IReadOnlySet<string>? extraServerOnly,
+        World? world, ServerRulePageEdit edit, string actor)
     {
-        string group = setting.Group.ModId, key = setting.Key;
-        bool reset = string.Equals(value, "--reset", StringComparison.OrdinalIgnoreCase);
-        string? next = reset ? setting.DefaultText : setting.NormalizeServerValue(value);
-        if (next is null)
-        {
-            message = $"invalid value '{value}' for {group}.{key} ({DescribeConstraint(setting)})";
+        if (world is null || world.Epoch != edit.WorldEpoch) return HostResult.SettingsChanged;
+        if (edit.Values.Count is 0 or > 64 || !ServerRulePages.IsBuiltIn(edit.Page) || FindGroup(groups, edit.Page) is not { } group)
             return HostResult.BadText;
+
+        if (!_pageRevisions.TryGetValue(group.ModId, out long revision) || revision != edit.Revision) return HostResult.SettingsChanged;
+
+        var result = StoreBuiltInPage(group, edit.Values, actor, out _);
+        if (result == HostResult.Ok) Refresh(groups, loadedMods, extraServerOnly, world);
+        return result;
+    }
+
+    /// <summary>
+    /// A normalized change and the effective value to recover if activation unexpectedly throws.
+    /// </summary>
+    sealed record PageChange(ModSetting Setting, string Value, bool Reset, object? Prior);
+
+    /// <summary>
+    /// RCON's single built-in edit uses the same write-before-activate transaction as the four pages.
+    /// </summary>
+    HostResult StoreBuiltIn(ModSetting setting, string value, string actor, out string message) =>
+        StoreBuiltInPage(setting.Group, new Dictionary<string, string> { [setting.Key] = value }, actor, out message);
+
+    /// <summary>
+    /// Validates every submitted field, then writes one file before activating any of them.
+    /// </summary>
+    HostResult StoreBuiltInPage(ModSettingsGroup group, IReadOnlyDictionary<string, string> values, string actor, out string message)
+    {
+        var changes = new List<PageChange>(values.Count);
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in values)
+        {
+            var setting = group.Settings.FirstOrDefault(s => s.Kind != ModSettingKind.Action && !s.Look
+                && string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase));
+            bool reset = string.Equals(value, "--reset", StringComparison.OrdinalIgnoreCase);
+            string? normalized = setting is null ? null : reset ? setting.DefaultText : setting.NormalizeServerValue(value);
+            if (setting is null || !keys.Add(key) || normalized is null)
+            {
+                message = $"invalid server setting {group.ModId}.{key}";
+                return HostResult.BadText;
+            }
+
+            changes.Add(new(setting, normalized, reset, setting.Get()));
         }
 
-        _saved.TryGetValue(group, out var prior);
+        string id = group.ModId;
+        _saved.TryGetValue(id, out var prior);
         var edited = prior is null ? new(StringComparer.Ordinal) : new Dictionary<string, string>(prior, StringComparer.Ordinal);
-        if (reset) edited.Remove(key);
-        else edited[key] = next;
-        if (edited.Count == 0) _saved.Remove(group);
-        else _saved[group] = edited;
+        foreach (var change in changes)
+        {
+            if (change.Reset) edited.Remove(change.Setting.Key);
+            else edited[change.Setting.Key] = change.Value;
+        }
+
+        SetPageValues(id, edited);
         if (!SaveFile())
         {
-            if (prior is null) _saved.Remove(group);
-            else _saved[group] = prior;
-            message = $"{group}.{key} was not saved";
+            SetPageValues(id, prior);
+            message = $"{id} was not saved";
             return HostResult.Failed;
         }
 
-        if (reset) setting.Reset();
-        else if (!setting.Load(next)) throw new InvalidOperationException($"Cannot apply normalized {group}.{key}.");
+        if (!ActivatePage(id, changes, prior))
+        {
+            message = $"{id} could not be applied";
+            return HostResult.Failed;
+        }
 
-        message = $"{group}.{key} = {setting.Text}";
+        message = changes.Count == 1 ? $"{id}.{changes[0].Setting.Key} = {changes[0].Setting.Text}" : $"{id}: applied {changes.Count} settings";
         Console.WriteLine($"server    {message} (by {actor})");
         return HostResult.Ok;
+    }
+
+    /// <summary>
+    /// Activates a saved transaction and restores both the effective values and saved page if a setter unexpectedly fails.
+    /// </summary>
+    bool ActivatePage(string id, List<PageChange> changes, Dictionary<string, string>? prior)
+    {
+        int applied = 0;
+        try
+        {
+            foreach (var change in changes)
+            {
+                applied++;
+                if (!change.Setting.Load(change.Value)) throw new InvalidOperationException($"Cannot load {change.Setting.Key}.");
+            }
+
+            return true;
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"server    could not apply {id}: {e}");
+            for (int i = applied - 1; i >= 0; i--)
+            {
+                try
+                {
+                    changes[i].Setting.RollBack(changes[i].Prior);
+                }
+                catch (Exception rollback)
+                {
+                    Console.Error.WriteLine($"server    could not restore {id}.{changes[i].Setting.Key}: {rollback}");
+                }
+            }
+
+            SetPageValues(id, prior);
+            SaveFile();
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Keeps only non-empty saved setting groups.
+    /// </summary>
+    void SetPageValues(string id, Dictionary<string, string>? values)
+    {
+        if (values is not { Count: > 0 }) _saved.Remove(id);
+        else _saved[id] = values;
     }
 
     /// <summary>

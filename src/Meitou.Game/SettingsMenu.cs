@@ -1209,6 +1209,11 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
     }
 
     /// <summary>
+    /// Server-side drafts shown inside the same four settings pages in both UI styles.
+    /// </summary>
+    readonly ServerRulesSettings _serverRules = new();
+
+    /// <summary>
     /// The rows shown: the search's results while it has a query, else the page's, the Display, Graphics and Advanced ones folded into features
     /// (on Display, the upscaler's and the HDR output's settings under their rows).
     /// </summary>
@@ -1266,6 +1271,8 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
                 GamePages.FixesRows(result);
                 break;
         }
+
+        if (Visible && !Window.Minimized && !Search.Active && page == Page) _serverRules.AddRows(this, page, result);
 
         return result;
     }

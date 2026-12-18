@@ -59,11 +59,17 @@ sealed class ServerHostActions(GameHost host) : IHubHostActions
     }
 
     /// <inheritdoc/>
-    public IReadOnlyList<Meitou.Simulation.Session.ServerModSettingGroup> ModSettings() => host.Modding.DmSettings.Snapshot;
+    public IReadOnlyList<Meitou.Simulation.Session.ServerModSettingGroup> ModSettings() => host.LocalWorld?.ServerModSettings ?? [];
 
     /// <inheritdoc/>
     public HostResult SetModSetting(string modId, string key, string value, string actorName) =>
         host.Modding.SetServerModSetting(modId, key, value, actorName, out _);
+
+    /// <inheritdoc/>
+    public IReadOnlyList<ServerRulePageView> ServerSettingsPages() => host.Modding.BuiltInSettingsPages();
+
+    /// <inheritdoc/>
+    public HostResult SetServerSettingsPage(ServerRulePageEdit edit, string actor) => host.Modding.SetBuiltInSettingsPage(edit, actor);
 
     /// <inheritdoc/>
     public IReadOnlyList<HostSave> Saves()

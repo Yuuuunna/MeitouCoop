@@ -7,6 +7,7 @@ notes and refuses to release a version without one: add a `## vX.Y.Z` section wi
 
 - Multiplayer: protocol 56, a server and its players all need 0.34.0
 - Multiplayer: world maps show online allies from other clans based on active treaties, without extra same-clan markers
+- Multiplayer: Controls, Advanced, Gameplay and Fixes restore the dedicated server’s Apply and Cancel workflow
 - Multiplayer: per-player Clans character cap (default 10) and separate Co-op faction/squad size settings across host UI, CLI and config
 - Multiplayer: remove server Meitou limit; highlight Meitou carriers yellow in chat with a tooltip (`--no-meitou-chat-highlight` turns it off)
 - Multiplayer: `--listen-bind` server option and local client loopback binding; host menu save reports Saved or failed when written (#2752)

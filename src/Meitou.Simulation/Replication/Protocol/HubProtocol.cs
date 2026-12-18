@@ -285,6 +285,11 @@ public enum HostResult : byte
     /// The feedback save is over the reports service's size limit once zipped.
     /// </summary>
     TooLarge = 12,
+
+    /// <summary>
+    /// The server rules or world changed since the page was read.
+    /// </summary>
+    SettingsChanged = 13,
 }
 
 /// <summary>
@@ -329,6 +334,16 @@ public enum QueryKind : byte
     /// Map-only positions of online allies (no fields). An older server leaves the query unanswered.
     /// </summary>
     AlliedMap = 38,
+
+    /// <summary>
+    /// Lists the server's built-in rules pages and revisions.
+    /// </summary>
+    ServerRulePages = 39,
+
+    /// <summary>
+    /// Applies one revision-scoped page; only a seated admin may edit.
+    /// </summary>
+    EditServerRulePage = 40,
 }
 
 /// <summary>

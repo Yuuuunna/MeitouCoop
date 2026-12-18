@@ -18,7 +18,7 @@ sealed class HubQueries(HubReplies replies, HubHost host)
     /// <summary>
     /// Answers query <paramref name="id"/> of <paramref name="kind"/> from <paramref name="client"/>; a kind this server does not know is not answered.
     /// </summary>
-    public void Answer(World world, HubClient client, IReadOnlyList<HubClient> clients, uint id, QueryKind kind)
+    public void Answer(World world, HubClient client, IReadOnlyList<HubClient> clients, uint id, QueryKind kind, WireReader payload)
     {
         if (client.Seat is not { } seat) return;
 
@@ -32,12 +32,30 @@ sealed class HubQueries(HubReplies replies, HubHost host)
             case QueryKind.AlliedMap:
                 if (!WriteAlliedMap(world, client, clients, seat)) return;
                 break;
+            case QueryKind.ServerRulePages:
+                ServerRulePages.WritePages(_writer, world.Epoch, host.Actions?.ServerSettingsPages() ?? []);
+                break;
+            case QueryKind.EditServerRulePage:
+                _writer.WriteByte((byte)EditServerRulePage(world, client, payload));
+                break;
             default:
                 if (!host.Answer(world, client, clients, kind, _writer)) return;
                 break;
         }
 
         replies.Send(client, _writer.Written);
+    }
+
+    /// <summary>
+    /// Applies only an authenticated admin's edit to the same live world.
+    /// </summary>
+    HostResult EditServerRulePage(World world, HubClient client, WireReader payload)
+    {
+        if (client.Phase != ClientPhase.Active || !client.Connection.IsOpen || !client.IsAdmin) return HostResult.NotAdmin;
+        if (ServerRulePages.ReadEdit(payload) is not { } edit) return HostResult.BadText;
+        if (edit.WorldEpoch != world.Epoch) return HostResult.SettingsChanged;
+
+        return host.Actions?.SetServerSettingsPage(edit, client.PlayerName ?? client.PlayerId ?? "admin") ?? HostResult.Off;
     }
 
     /// <summary>
