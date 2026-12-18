@@ -301,10 +301,12 @@ public sealed class PlayerSystem(PopulationData? data = null) : ITickSystem, ITa
     {
         foreach (var seat in world.Players.Seats)
         {
-            if (seat.OpenContainer is not { } id || ContainerAccess.DelegatedWindowAllowed(world, seat, id)) continue;
+            if (seat.Held is { DelegatedDonor: >= 0 } held
+                && !ContainerAccess.DelegationValid(world, seat, held.From.Site, held.DelegatedDonor))
+                _held.ReturnHeldItem(world, seat);
 
-            if (seat.Held is { DelegatedDonor: >= 0 }) _held.ReturnHeldItem(world, seat);
-            CloseWindows(world, seat);
+            if (seat.OpenContainer is { } id && !ContainerAccess.DelegatedWindowAllowed(world, seat, id))
+                CloseWindows(world, seat);
         }
     }
 
