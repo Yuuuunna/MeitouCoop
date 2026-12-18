@@ -323,10 +323,12 @@ public enum QueryKind : byte
     /// </summary>
     HostModSettings = 36,
 
+    // 37 is retired. Do not reuse its wire slot.
+
     /// <summary>
-    /// Current online clan mates' map markers, for any seated client (no fields). An older server leaves it unanswered.
+    /// Map-only positions of online allies (no fields). An older server leaves the query unanswered.
     /// </summary>
-    ClanMap = 37,
+    AlliedMap = 38,
 }
 
 /// <summary>

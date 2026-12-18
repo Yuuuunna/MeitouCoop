@@ -436,19 +436,21 @@ public sealed class ReplicaConnection : IDisposable
     public IReadOnlyList<HostMapClan>? HostMap { get; private set; }
 
     /// <summary>
-    /// The clan's temporary map-only position stream.
+    /// The online allies' temporary map-only positions.
     /// </summary>
-    readonly ClanMapClient _clanMap = new();
+    readonly AlliedMapClient _alliedMap = new();
 
     /// <summary>
-    /// Polls when the map is drawn, only if its displayed viewer still agrees with the replica's latest frame.
+    /// Polls only when the map is drawn and the latest replica still matches its world, seat and diplomacy.
     /// </summary>
-    internal IReadOnlyList<ClanMapMate> ClanMates(WorldSnapshot displayed)
+    internal IReadOnlyList<AlliedMapMarker> AlliedPositions(WorldSnapshot displayed, bool allied)
     {
-        if (State != LinkState.Seated || Latest is not { } frame || displayed.Viewer is not { Exists: true, Faction: >= 0 } viewer
-            || frame.Current.Viewer.SeatId != viewer.SeatId || frame.Current.Viewer.Faction != viewer.Faction) return [];
+        if (State != LinkState.Seated || Latest is not { Current: var current } || displayed.Viewer is not { Exists: true, Faction: >= 0 } viewer
+            || displayed.Epoch != current.Epoch || displayed.FactionsRevision != current.FactionsRevision
+            || current.Viewer.SeatId != viewer.SeatId || current.Viewer.Faction != viewer.Faction) return [];
 
-        return _clanMap.Poll(frame.Epoch, viewer.SeatId, viewer.Faction, () => _link.SendQuery(QueryKind.ClanMap));
+        return _alliedMap.Poll(current.Epoch, viewer.SeatId, viewer.Faction, current.FactionsRevision, allied,
+            () => _link.SendQuery(QueryKind.AlliedMap));
     }
 
     /// <summary>
@@ -556,7 +558,7 @@ public sealed class ReplicaConnection : IDisposable
         else if (kind == QueryKind.HostSaves) HostSaves = HostAnswers.ReadSaves(answer);
         else if (kind == QueryKind.HostBans) HostBans = HostAnswers.ReadBans(answer);
         else if (kind == QueryKind.HostMap) HostMap = HostAnswers.ReadMap(answer);
-        else if (kind == QueryKind.ClanMap) _clanMap.Receive(id, answer);
+        else if (kind == QueryKind.AlliedMap) _alliedMap.Receive(id, answer);
         else if (kind == QueryKind.HostModSettings) ServerModSettings = HostAnswers.ReadModSettings(answer);
     }
 

@@ -466,8 +466,9 @@ sealed class WorldMap(PlayerInterface player)
         {
             AddSquadMarkers(ref frame, snapshot.MapSquads);
             AddOtherClanMarkers(ref frame);
+            AddCharacterMarkers(ref frame);
         }
-        AddCharacterMarkers(ref frame, snapshot);
+        AddAlliedMarkers(ref frame, snapshot);
 
         if (Stopwatch.GetTimestamp() < _movementMarkerUntil)
         {
@@ -616,13 +617,14 @@ sealed class WorldMap(PlayerInterface player)
         AddUserPins(ref frame, snapshot);
         AddChatPlaces(ref frame);
 
-        // Keep existing unit markers hidden at the least zoom, but retain the online clan mate pins.
+        // Ordinary unit markers stay hidden at the least zoom; allied map positions remain available.
         if (level > 0)
         {
             AddSquadMarkers(ref frame, snapshot.MapSquads);
             AddOtherClanMarkers(ref frame);
+            AddCharacterMarkers(ref frame);
         }
-        AddCharacterMarkers(ref frame, snapshot);
+        if (MapTabOpen) AddAlliedMarkers(ref frame, snapshot);
 
         // The movement marker stands on the ordered point (its bottom centre) for 3 s.
         if (Stopwatch.GetTimestamp() < _movementMarkerUntil)
@@ -922,67 +924,77 @@ sealed class WorldMap(PlayerInterface player)
     }
 
     /// <summary>
-    /// Draws existing visible characters at their normal zoom and a lightweight pin for each online clan mate at every zoom.
+    /// The nearby player characters in the ordinary map snapshot, with their existing colours and zoom rules.
     /// </summary>
-    void AddCharacterMarkers(ref MapFrame frame, WorldSnapshot snapshot)
+    void AddCharacterMarkers(ref MapFrame frame)
     {
-        var clan = ClanMapMarkers(snapshot);
         var size = GroupSize("Character") * frame.Ui;
-        if (frame.Level > 0)
+        var others = OthersCharacters();
+        foreach (var character in frame.Players)
         {
-            var others = OthersCharacters();
-            foreach (var character in frame.Players)
-            {
-                string name = "map-character-" + character.Id;
-                var where = player.Where(character);
-                bool viewerFaction = player.IsViewers(character);
-                clan.Remove(character.Id, out var mate);
-                var colour = viewerFaction ? CharacterColour(character, others) : OtherFactionColour(character.Faction);
-                if (mate is not null && !character.Selected) colour = MemberColour;
-                if (!Shown(UiMapMarkerKind.Character, name, where, "Character", ref colour, character.Id, character.Selected)) continue;
+            string name = "map-character-" + character.Id;
+            var where = player.Where(character);
+            bool viewers = player.IsViewers(character);
+            var colour = viewers ? CharacterColour(character, others) : OtherFactionColour(character.Faction);
+            if (!Shown(UiMapMarkerKind.Character, name, where, "Character", ref colour, character.Id, character.Selected)) continue;
 
-                var at = MapScreen(ref frame, where);
-                AddMarker(ref frame, name, "Character", new(at.X - size.X / 2, at.Y - size.Y / 2, size.X, size.Y), colour, tooltip: mate?.Names);
-            }
+            var at = MapScreen(ref frame, where);
+            AddMarker(ref frame, name, "Character", new(at.X - size.X / 2, at.Y - size.Y / 2, size.X, size.Y), colour);
+        }
+    }
+
+    /// <summary>
+    /// Shows online allies not already on the ordinary or administrator map; the current treaty and seat can hide a stale answer.
+    /// </summary>
+    void AddAlliedMarkers(ref MapFrame frame, WorldSnapshot snapshot)
+    {
+        if (player.HostMenu.Connection is not { } connection || (frame.Level > 0 && connection.IsAdmin)) return;
+
+        int viewer = snapshot.Viewer.Faction;
+        var allied = new HashSet<int>();
+        foreach (var treaty in snapshot.Treaties)
+        {
+            if (treaty.Treaty != FactionTreaty.Allied) continue;
+
+            if (treaty.First == viewer) allied.Add(treaty.Second);
+            else if (treaty.Second == viewer) allied.Add(treaty.First);
         }
 
-        foreach (var (id, mate) in clan)
+        var positions = connection.AlliedPositions(snapshot, allied.Count != 0);
+        if (positions.Count == 0) return;
+
+        HashSet<CharacterId> visible = frame.Level > 0 ? frame.Players.Select(c => c.Id).ToHashSet() : [];
+        var seats = snapshot.Players.Where(s => !s.Away && allied.Contains(s.Faction)).ToDictionary(s => s.Seat);
+        var names = new Dictionary<CharacterId, (Vector2 Position, string Tooltip)>();
+        foreach (var marker in positions)
         {
-            string name = "map-teammate-" + id;
-            var point = new Vector3(mate.Position.X, 0, mate.Position.Y);
-            var colour = MemberColour;
-            if (!Shown(UiMapMarkerKind.Character, name, point, "Character", ref colour, id)) continue;
+            if (visible.Contains(marker.Character) || !seats.TryGetValue(marker.Seat, out var seat) || seat.Faction != marker.Faction) continue;
+
+            names[marker.Character] = names.TryGetValue(marker.Character, out var previous)
+                ? (previous.Position, previous.Tooltip + ", " + seat.Name)
+                : (marker.Position, seat.Name);
+        }
+
+        DrawAlliedMarkers(ref frame, names);
+    }
+
+    /// <summary>
+    /// Draws the allied positions in the usual treaty colour, one pin per representative character.
+    /// </summary>
+    void DrawAlliedMarkers(ref MapFrame frame, Dictionary<CharacterId, (Vector2 Position, string Tooltip)> markers)
+    {
+        var size = GroupSize("Character") * frame.Ui;
+        foreach (var (id, marker) in markers)
+        {
+            string name = "map-ally-" + id;
+            var point = new Vector3(marker.Position.X, 0, marker.Position.Y);
+            var colour = AllyColour;
+            if (!Shown(UiMapMarkerKind.OtherClan, name, point, "Character", ref colour, id)) continue;
 
             var at = MapScreen(ref frame, point);
-            AddMarker(ref frame, name, "Character", new(at.X - size.X / 2, at.Y - size.Y / 2, size.X, size.Y), colour, tooltip: mate.Names);
+            AddMarker(ref frame, name, "Character", new(at.X - size.X / 2, at.Y - size.Y / 2, size.X, size.Y), colour, tooltip: marker.Tooltip);
         }
     }
-
-    /// <summary>
-    /// Coalesces players represented by the same character. Names come from the normal seat list, which also promptly clears departed seats.
-    /// </summary>
-    Dictionary<CharacterId, ClanMapMarker> ClanMapMarkers(WorldSnapshot snapshot)
-    {
-        var mates = player.HostMenu.Connection?.ClanMates(snapshot);
-        if (mates is not { Count: > 0 }) return [];
-
-        var seats = snapshot.Players.Where(s => !s.Away && s.Faction == snapshot.Viewer.Faction).ToDictionary(s => s.Seat);
-        var marks = new Dictionary<CharacterId, ClanMapMarker>();
-        foreach (var mate in mates)
-        {
-            if (!seats.TryGetValue(mate.Seat, out var seat)) continue;
-            marks[mate.Character] = marks.TryGetValue(mate.Character, out var existing)
-                ? existing with { Names = existing.Names + ", " + seat.Name }
-                : new ClanMapMarker(mate.Position, seat.Name);
-        }
-
-        return marks;
-    }
-
-    /// <summary>
-    /// A map-only ground point and its player tooltip.
-    /// </summary>
-    sealed record ClanMapMarker(Vector2 Position, string Names);
 
     /// <summary>
     /// The colour of one of the viewer's faction's characters: selected, another player's of the faction (<see cref="MemberColour"/>), or the

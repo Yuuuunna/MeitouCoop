@@ -1694,10 +1694,11 @@ name, the channel tooltip and Metal have not run against a live server; the cont
   the player's last one or while a save or load is under way or asked for, `BadText` for a text that is no upload token. The answer goes only to the
   form's wait (`ReplicaConnection.AskHost`), never to a server window's status line. The host's Save and Load are refused as `Busy` too while any save
   or load is asked for and not yet taken, rather than accepted and dropped.
-- **Clan mate map** (`ClanMap`): while the world map is drawn, any seated client requests at most one update per second. The hub resolves its
-  current faction from the connection and returns at most one character position per online clan mate, preferring a selected character and then
-  an active squad. The map uses the existing roster for names and merges coincident marks of the same character. No other factions or character
-  snapshots are sent by this query. Missing responses from an older server do not change the rest of the map.
+- **Allied map positions** (AlliedMap): while either world-map style is open, a Clans player can see one representative per online player in
+  another human faction with an active alliance. The server uses the connection's current seat and the live treaty; same-faction characters,
+  neutral and hostile clans, offline players and pending offers are not sent. The client refreshes at about 1 Hz, discards stale replies and checks
+  the current treaty and seat list before drawing. Only map coordinates are sent; this adds no character replicas or zone demand.
+  The past same-clan query ID is unused; older peers ignore an unknown query.
 - **Host's map** (`HostPlayerMap`, `HostMapAnswer`): while the world map of the host or an admin (F10 login) is drawn (both UI styles) it asks the `Query` kind
   `HostMap` once a second, answered to the host's and the admins' connections only: per human faction some seat (1 or more) plays, the asker's own left out (so coop shows nothing new), the faction index and name, its
   seats' names and its living characters' X and Z from the last tick (at most 2048 over all clans). Each is a `Character` marker (`map-clan-<faction>-<n>`, kind
