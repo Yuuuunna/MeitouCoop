@@ -10160,3 +10160,27 @@ msgstr "El servidor no pudo guardar la vinculación de la facción."
 
 msgid "Only applies to your own view; other players still see it."
 msgstr "Solo se aplica a tu propia vista; los demás jugadores lo siguen viendo."
+
+msgid "Server settings"
+msgstr "Ajustes del servidor"
+
+msgid "Waiting for server settings."
+msgstr "Cargando los ajustes del servidor."
+
+msgid "This server has no settings for this page."
+msgstr "Este servidor no tiene ajustes para esta página."
+
+msgid "Server settings changed. Cancel this draft before editing again."
+msgstr "Los ajustes del servidor han cambiado. Cancela este borrador antes de volver a editarlos."
+
+msgid "Applying server settings."
+msgstr "Aplicando los ajustes del servidor."
+
+msgid "Only changes this server draft until you apply it."
+msgstr "Solo cambia este borrador hasta que lo apliques al servidor."
+
+msgid "Apply to server"
+msgstr "Aplicar al servidor"
+
+msgid "Could not apply server settings."
+msgstr "No se pudieron aplicar los ajustes del servidor."

@@ -10164,3 +10164,27 @@ msgstr "Сервер не смог сохранить привязку фрак�
 
 msgid "Only applies to your own view; other players still see it."
 msgstr "Действует только для вашего вида; другие игроки по-прежнему видят это."
+
+msgid "Server settings"
+msgstr "Настройки сервера"
+
+msgid "Waiting for server settings."
+msgstr "Загрузка настроек сервера."
+
+msgid "This server has no settings for this page."
+msgstr "На этом сервере нет настроек для этой страницы."
+
+msgid "Server settings changed. Cancel this draft before editing again."
+msgstr "Настройки сервера изменились. Отмените черновик, прежде чем редактировать их снова."
+
+msgid "Applying server settings."
+msgstr "Применение настроек сервера."
+
+msgid "Only changes this server draft until you apply it."
+msgstr "До применения меняется только черновик настроек."
+
+msgid "Apply to server"
+msgstr "Применить на сервере"
+
+msgid "Could not apply server settings."
+msgstr "Не удалось применить настройки сервера."

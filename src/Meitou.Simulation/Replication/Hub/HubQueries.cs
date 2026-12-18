@@ -18,7 +18,7 @@ sealed class HubQueries(HubReplies replies, HubHost host)
     /// <summary>
     /// Answers query <paramref name="id"/> of <paramref name="kind"/> from <paramref name="client"/>; a kind this server does not know is not answered.
     /// </summary>
-    public void Answer(World world, HubClient client, IReadOnlyList<HubClient> clients, uint id, QueryKind kind)
+    public void Answer(World world, HubClient client, IReadOnlyList<HubClient> clients, uint id, QueryKind kind, WireReader payload)
     {
         if (client.Seat is not { } seat) return;
 
@@ -29,8 +29,14 @@ sealed class HubQueries(HubReplies replies, HubHost host)
             case QueryKind.FactionInfo:
                 WriteFactionInfo(world, seat);
                 break;
-            case QueryKind.ClanMap:
-                if (!WriteClanMap(world, client, clients, seat)) return;
+            case QueryKind.AlliedMap:
+                if (!WriteAlliedMap(world, client, clients, seat)) return;
+                break;
+            case QueryKind.ServerRulePages:
+                ServerRulePages.WritePages(_writer, world.Epoch, host.Actions?.ServerSettingsPages() ?? []);
+                break;
+            case QueryKind.EditServerRulePage:
+                _writer.WriteByte((byte)EditServerRulePage(world, client, payload));
                 break;
             default:
                 if (!host.Answer(world, client, clients, kind, _writer)) return;
@@ -41,22 +47,34 @@ sealed class HubQueries(HubReplies replies, HubHost host)
     }
 
     /// <summary>
+    /// Applies only an authenticated admin's edit to the same live world.
+    /// </summary>
+    HostResult EditServerRulePage(World world, HubClient client, WireReader payload)
+    {
+        if (client.Phase != ClientPhase.Active || !client.Connection.IsOpen || !client.IsAdmin) return HostResult.NotAdmin;
+        if (ServerRulePages.ReadEdit(payload) is not { } edit) return HostResult.BadText;
+        if (edit.WorldEpoch != world.Epoch) return HostResult.SettingsChanged;
+
+        return host.Actions?.SetServerSettingsPage(edit, client.PlayerName ?? client.PlayerId ?? "admin") ?? HostResult.Off;
+    }
+
+    /// <summary>
     /// Bounds work from repeated requests, then checks the live seat again before writing the scoped reply.
     /// </summary>
-    bool WriteClanMap(World world, HubClient client, IReadOnlyList<HubClient> clients, Player.PlayerSeat seat)
+    bool WriteAlliedMap(World world, HubClient client, IReadOnlyList<HubClient> clients, Player.PlayerSeat seat)
     {
         if (client.Phase != ClientPhase.Active || !client.Connection.IsOpen) return false;
 
         long now = Stopwatch.GetTimestamp();
-        if (client.LastClanMapAsk != 0 && Stopwatch.GetElapsedTime(client.LastClanMapAsk, now).TotalMilliseconds < 500) return false;
-        client.LastClanMapAsk = now;
+        if (client.LastAlliedMapAsk != 0 && Stopwatch.GetElapsedTime(client.LastAlliedMapAsk, now).TotalMilliseconds < 500) return false;
+        client.LastAlliedMapAsk = now;
         var connected = new HashSet<Player.PlayerSeat>();
         foreach (var connection in clients)
             if (connection is { Phase: ClientPhase.Active, Seat: { } held } && connection.Connection.IsOpen) connected.Add(held);
 
-        if (ClanMapAnswer.Of(world, seat, connected) is not { } view) return false;
+        if (AlliedMapAnswer.Of(world, seat, connected) is not { } view) return false;
 
-        ClanMapAnswers.Write(_writer, view);
+        AlliedMapAnswers.Write(_writer, view);
         return true;
     }
 

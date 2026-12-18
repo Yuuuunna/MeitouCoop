@@ -11540,3 +11540,27 @@ msgstr "服务器无法保存氏族绑定。"
 
 msgid "Only applies to your own view; other players still see it."
 msgstr "仅对你自己的视角生效；其他玩家仍会正常看到。"
+
+msgid "Server settings"
+msgstr "服务器设置"
+
+msgid "Waiting for server settings."
+msgstr "正在获取服务器设置。"
+
+msgid "This server has no settings for this page."
+msgstr "此服务器没有本页的设置。"
+
+msgid "Server settings changed. Cancel this draft before editing again."
+msgstr "服务器设置已有变更。请取消当前草稿后再编辑。"
+
+msgid "Applying server settings."
+msgstr "正在应用服务器设置。"
+
+msgid "Only changes this server draft until you apply it."
+msgstr "改动暂存在本页，应用后才会写入服务器。"
+
+msgid "Apply to server"
+msgstr "应用到服务器"
+
+msgid "Could not apply server settings."
+msgstr "无法应用服务器设置。"

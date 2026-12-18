@@ -483,13 +483,25 @@ public sealed class ReplicaLink : IDisposable
     /// <summary>
     /// Asks the server a question; the answer comes to <see cref="ReplyReceived"/> with the id this returns (0: the message was not queued).
     /// </summary>
-    public uint SendQuery(QueryKind kind)
+    public uint SendQuery(QueryKind kind) => SendQuery(kind, null);
+
+    /// <summary>
+    /// Sends an explicit page submission; its result names this query's ID.
+    /// </summary>
+    internal uint SendServerRulePage(ServerRulePageEdit edit) => SendQuery(QueryKind.EditServerRulePage, edit);
+
+    /// <summary>
+    /// Queues a query with an optional page edit payload.
+    /// </summary>
+    uint SendQuery(QueryKind kind, ServerRulePageEdit? edit)
     {
         uint id = (uint)Interlocked.Increment(ref _queryIds);
         lock (_sendGate)
         {
             _writer.Reset();
             HubProtocol.WriteQuery(_writer, id, kind);
+            if (edit is not null) ServerRulePages.WriteEdit(_writer, edit);
+
             return _connection.TrySend(_writer.Written) ? id : 0;
         }
     }

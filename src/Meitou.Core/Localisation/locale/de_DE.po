@@ -10160,3 +10160,27 @@ msgstr "Der Server konnte die Fraktionszuordnung nicht speichern."
 
 msgid "Only applies to your own view; other players still see it."
 msgstr "Gilt nur für deine eigene Ansicht; andere Spieler sehen es weiterhin."
+
+msgid "Server settings"
+msgstr "Servereinstellungen"
+
+msgid "Waiting for server settings."
+msgstr "Servereinstellungen werden geladen."
+
+msgid "This server has no settings for this page."
+msgstr "Dieser Server bietet keine Einstellungen für diese Seite."
+
+msgid "Server settings changed. Cancel this draft before editing again."
+msgstr "Die Servereinstellungen wurden geändert. Verwirf diesen Entwurf, bevor du weiterbearbeitest."
+
+msgid "Applying server settings."
+msgstr "Servereinstellungen werden angewendet."
+
+msgid "Only changes this server draft until you apply it."
+msgstr "Ändert nur diesen Entwurf, bis du ihn anwendest."
+
+msgid "Apply to server"
+msgstr "Auf Server anwenden"
+
+msgid "Could not apply server settings."
+msgstr "Servereinstellungen konnten nicht angewendet werden."

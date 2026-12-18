@@ -442,7 +442,7 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
     {
         uint id = (uint)_reader.ReadVarUInt();
         var kind = (QueryKind)_reader.ReadByte();
-        _queries.Answer(world, client, _clients, id, kind);
+        _queries.Answer(world, client, _clients, id, kind, _reader);
     }
 
     /// <summary>

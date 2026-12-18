@@ -110,6 +110,11 @@ public sealed class ReplicaSession : ClientSession
     public ReplicaLink Link => _connection.Link;
 
     /// <summary>
+    /// The current connection for settings queries and their acknowledgments.
+    /// </summary>
+    internal ReplicaConnection Connection => _connection;
+
+    /// <summary>
     /// Marks the camera as already placed for the current faction (a reconnect that keeps where the camera looked).
     /// </summary>
     internal void MarkCameraPlaced() => _cameraFaction = _frame.Current.Viewer.Faction;

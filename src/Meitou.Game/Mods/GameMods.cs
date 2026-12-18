@@ -370,6 +370,26 @@ sealed class GameMods(GameHost host)
         DmSettings.TrySet(ServerSettingsGroups(host.LocalWorld), Mods?.Mods ?? [], host.GameOptions.ServerOnlyMods, host.LocalWorld, modId, key, value, actorName, out message);
 
     /// <summary>
+    /// Snapshots the explicit built-in pages regardless of the installed mods or the client's world publication.
+    /// </summary>
+    internal IReadOnlyList<Simulation.Replication.Protocol.ServerRulePageView> BuiltInSettingsPages()
+    {
+        if (!host.GameOptions.Server || host.LocalWorld is not { } world) return [];
+
+        var pages = DmSettings.Pages();
+        if (pages.Count != 0) return pages;
+
+        PublishServerSettings(world);
+        return DmSettings.Pages();
+    }
+
+    /// <summary>
+    /// Applies a versioned administrator draft on the server's thread.
+    /// </summary>
+    internal Simulation.Replication.Protocol.HostResult SetBuiltInSettingsPage(Simulation.Replication.Protocol.ServerRulePageEdit edit, string actor) =>
+        DmSettings.TrySetPage(ServerSettingsGroups(host.LocalWorld), Mods?.Mods ?? [], host.GameOptions.ServerOnlyMods, host.LocalWorld, edit, actor);
+
+    /// <summary>
     /// The Lua mods' setting changes into the config (<see cref="LuaSettingsStore.Flush"/>): each frame, and before the settings are saved.
     /// </summary>
     internal void FlushLuaSettings() => Lua?.Settings.Flush();
@@ -484,7 +504,7 @@ group.Changed += s =>
         if (!host.GameOptions.Server || world is null) return mods;
         _serverGameplay ??= new ServerGameplaySettings(host).Bind(DmSettings);
         world.NoOfflineFood = host.GameOptions.NoOfflineFood;
-        return [.. _serverGameplay, .. mods.Where(g => !ServerGameplaySettings.IsBuiltIn(g.ModId))];
+        return [.. _serverGameplay, .. mods.Where(g => !Simulation.Replication.Protocol.ServerRulePages.IsBuiltIn(g.ModId))];
     }
 
     /// <summary>

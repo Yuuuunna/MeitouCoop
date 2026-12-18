@@ -436,19 +436,21 @@ public sealed class ReplicaConnection : IDisposable
     public IReadOnlyList<HostMapClan>? HostMap { get; private set; }
 
     /// <summary>
-    /// The clan's temporary map-only position stream.
+    /// The online allies' temporary map-only positions.
     /// </summary>
-    readonly ClanMapClient _clanMap = new();
+    readonly AlliedMapClient _alliedMap = new();
 
     /// <summary>
-    /// Polls when the map is drawn, only if its displayed viewer still agrees with the replica's latest frame.
+    /// Polls only when the map is drawn and the latest replica still matches its world, seat and diplomacy.
     /// </summary>
-    internal IReadOnlyList<ClanMapMate> ClanMates(WorldSnapshot displayed)
+    internal IReadOnlyList<AlliedMapMarker> AlliedPositions(WorldSnapshot displayed, bool allied)
     {
-        if (State != LinkState.Seated || Latest is not { } frame || displayed.Viewer is not { Exists: true, Faction: >= 0 } viewer
-            || frame.Current.Viewer.SeatId != viewer.SeatId || frame.Current.Viewer.Faction != viewer.Faction) return [];
+        if (State != LinkState.Seated || Latest is not { Current: var current } || displayed.Viewer is not { Exists: true, Faction: >= 0 } viewer
+            || displayed.Epoch != current.Epoch || displayed.FactionsRevision != current.FactionsRevision
+            || current.Viewer.SeatId != viewer.SeatId || current.Viewer.Faction != viewer.Faction) return [];
 
-        return _clanMap.Poll(frame.Epoch, viewer.SeatId, viewer.Faction, () => _link.SendQuery(QueryKind.ClanMap));
+        return _alliedMap.Poll(current.Epoch, viewer.SeatId, viewer.Faction, current.FactionsRevision, allied,
+            () => _link.SendQuery(QueryKind.AlliedMap));
     }
 
     /// <summary>
@@ -480,6 +482,21 @@ public sealed class ReplicaConnection : IDisposable
     /// Asks where the other clans' characters stand; the answer lands in <see cref="HostMap"/>.
     /// </summary>
     public void AskHostMap() => _link.SendQuery(QueryKind.HostMap);
+
+    /// <summary>
+    /// The query channel used by the four built-in server settings pages.
+    /// </summary>
+    internal Settings.ServerRulesChannel ServerRules { get; } = new();
+
+    /// <summary>
+    /// Asks the server for the authoritative built-in pages.
+    /// </summary>
+    internal uint AskServerRules() => _link.SendQuery(QueryKind.ServerRulePages);
+
+    /// <summary>
+    /// Sends an administrator's page draft without touching any local setting.
+    /// </summary>
+    internal uint ApplyServerRules(ServerRulePageEdit edit) => _link.SendServerRulePage(edit);
 
     /// <summary>
     /// Asks the server for its live code-mod settings groups (<see cref="QueryKind.HostModSettings"/>); the answer lands in <see cref="ServerModSettings"/>.
@@ -556,8 +573,10 @@ public sealed class ReplicaConnection : IDisposable
         else if (kind == QueryKind.HostSaves) HostSaves = HostAnswers.ReadSaves(answer);
         else if (kind == QueryKind.HostBans) HostBans = HostAnswers.ReadBans(answer);
         else if (kind == QueryKind.HostMap) HostMap = HostAnswers.ReadMap(answer);
-        else if (kind == QueryKind.ClanMap) _clanMap.Receive(id, answer);
+        else if (kind == QueryKind.AlliedMap) _alliedMap.Receive(id, answer);
         else if (kind == QueryKind.HostModSettings) ServerModSettings = HostAnswers.ReadModSettings(answer);
+        else if (kind == QueryKind.ServerRulePages) ServerRules.ReceivePages(id, answer);
+        else if (kind == QueryKind.EditServerRulePage) ServerRules.ReceiveResult(id, answer);
     }
 
     /// <summary>
