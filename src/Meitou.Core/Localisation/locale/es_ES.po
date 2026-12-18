@@ -10157,3 +10157,6 @@ msgstr "La cuenta antigua o la clave de jugador ya está vinculada."
 
 msgid "The server could not save the faction binding."
 msgstr "El servidor no pudo guardar la vinculación de la facción."
+
+msgid "Only applies to your own view; other players still see it."
+msgstr "Solo se aplica a tu propia vista; los demás jugadores lo siguen viendo."

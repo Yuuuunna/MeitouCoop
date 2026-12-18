@@ -496,7 +496,7 @@ rent above the market's highest price (a rent of 0 or less unlists); the handler
 **Public use command** (`SetSitePublicUse` 235, `Seat`; applied by `ConstructionSystem`, docs/simulation.md "Public use"): the handler acts only on a
 site of the giving seat's faction with a machine; the flag reaches every seat as `BuildingSnapshot.PublicUse`.
 
-**MeitouCoop mod input** (`ModClientInput` 246, `Seat`): the Coop extension moved from 245 when upstream took that key for haul reach.
+**MeitouCoop mod input** (`ModClientInput` 247, `Seat`): key 246 belongs to `DebugFreeBuild`.
 The hello still requires the exact command schema, so an upstream build with the same Hub protocol number does not join Coop.
 
 **Haul to storage command** (`HaulReachCommand` 245, `Seat`, protocol 53; applied by `PlayerSystem`, docs/simulation.md "Public use"): any seat
@@ -1302,6 +1302,8 @@ Code: `src/Meitou.Game/Host/Replica/` (`SeatEcho`, `ReplicaTimeline`, `ReplicaSe
 - **Orders** keep the immediate sound and marker. On loaded meshes `MovePrediction` shares a four millisecond search budget across an immediate move
   or formation. The client previews the path immediately and interpolates positions between server samples. Server displacement, acknowledgement, timeout,
   a replacement order, stop or world change ends the preview. The server snapshot stays untouched.
+  `WalkPrediction` adds a visual lead at walk start. As the server moves, the lead decays by at most the interpolated distance
+  travelled along it. A replacement order lets the existing lead settle.
 - **Move routes** follow the hub's `MoveOrder` payload only. `MoveRoutes` bounds the count at 32 characters, each ID followed by a length and up to
   48 one-byte polygon exits (1536 exits total). Command admission and character ownership still apply. The first path request resolves both ends
   on the server and checks adjacency, clearance, doors, cycles and terrain cost before pulling its own waypoints. Routes costing over twice the

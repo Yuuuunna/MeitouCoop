@@ -318,6 +318,7 @@ public static class CommandTable
         new(242, typeof(DebugFastBuild), CommandAccess.Debug),
         new(243, typeof(DebugFastCraft), CommandAccess.Debug),
         new(244, typeof(DebugDiscoverTowns), CommandAccess.Debug),
+        new(246, typeof(DebugFreeBuild), CommandAccess.Debug),
 
         // Alliances, outpost trade visibility, shop orders, and map pins
         new(217, typeof(Factions.OfferAllianceCommand), CommandAccess.Seat),
@@ -344,8 +345,8 @@ public static class CommandTable
         new(241, typeof(Items.SetSlotHidden), CommandAccess.Seat),
         new(245, typeof(Player.HaulReachCommand), CommandAccess.Seat),
 
-        // MeitouCoop extension: key 245 is now the upstream HaulReach command.
-        new(246, typeof(ModClientInput), CommandAccess.Seat),
+        // MeitouCoop extension: upstream reserves 246 for DebugFreeBuild.
+        new(247, typeof(ModClientInput), CommandAccess.Seat),
     ];
 
     /// <summary>

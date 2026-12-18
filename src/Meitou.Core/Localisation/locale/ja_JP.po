@@ -10153,3 +10153,6 @@ msgstr "この旧アカウントまたはプレイヤー鍵はすでに紐付け
 
 msgid "The server could not save the faction binding."
 msgstr "サーバーが勢力の紐付けを保存できませんでした。"
+
+msgid "Only applies to your own view; other players still see it."
+msgstr "自分の画面のみに適用されます。他のプレイヤーには通常通り表示されます。"

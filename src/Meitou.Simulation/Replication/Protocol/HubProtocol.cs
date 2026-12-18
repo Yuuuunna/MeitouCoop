@@ -572,8 +572,13 @@ public static class HubProtocol
     /// <see cref="Meitou.Simulation.Session.WorldRules.CoopMaxFactionSize"/>, <see cref="Meitou.Simulation.Session.WorldRules.CoopMaxSquadSize"/>,
     /// <see cref="Meitou.Simulation.Session.WorldRules.CoopMaxSquads"/>).
     /// Version 56: an animation clip's record id (<see cref="AnimationLayer.RecordId"/>), so a replica picks the same record's clip and masks.
+    /// Version 57: the debug "Free building" (<see cref="DebugFreeBuild"/>, <see cref="Player.SeatView.FreeBuild"/>).
+    /// Version 58: the BUILDING record id on a house market listing (<see cref="Construction.HouseMarketListing.BuildingRecord"/>), so clients draw
+    /// the house's icon.
+    /// Version 59: local-only hidden equipment slots (<see cref="Meitou.Simulation.Session.WorldRules.LocalHiddenSlots"/>,
+    /// <see cref="CharacterSnapshot.OwnAppearance"/>).
     /// </summary>
-    public const int Version = 56;
+    public const int Version = 59;
 
     /// <summary>
     /// The longest round trip a ping reports (a minute), in milliseconds.

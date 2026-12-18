@@ -10157,3 +10157,6 @@ msgstr "Dieses alte Konto oder dieser Spielerschlüssel ist bereits zugeordnet."
 
 msgid "The server could not save the faction binding."
 msgstr "Der Server konnte die Fraktionszuordnung nicht speichern."
+
+msgid "Only applies to your own view; other players still see it."
+msgstr "Gilt nur für deine eigene Ansicht; andere Spieler sehen es weiterhin."

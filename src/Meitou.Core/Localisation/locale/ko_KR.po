@@ -10153,3 +10153,6 @@ msgstr "이전 계정이나 플레이어 키가 이미 연결되어 있습니다
 
 msgid "The server could not save the faction binding."
 msgstr "서버가 세력 연결을 저장하지 못했습니다."
+
+msgid "Only applies to your own view; other players still see it."
+msgstr "자신의 화면에만 적용됩니다. 다른 플레이어에게는 그대로 보입니다."

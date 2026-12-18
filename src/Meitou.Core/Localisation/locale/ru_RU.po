@@ -10161,3 +10161,6 @@ msgstr "Старый аккаунт или ключ игрока уже прив
 
 msgid "The server could not save the faction binding."
 msgstr "Сервер не смог сохранить привязку фракции."
+
+msgid "Only applies to your own view; other players still see it."
+msgstr "Действует только для вашего вида; другие игроки по-прежнему видят это."

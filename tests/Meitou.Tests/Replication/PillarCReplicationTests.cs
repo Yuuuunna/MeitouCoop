@@ -19,7 +19,7 @@ namespace Meitou.Tests.Replication;
 /// End-to-end verification tests for Pillar C:
 /// 1) <c>MountCombat</c> <see cref="CharacterSnapshot"/> replication (<c>UpperBodyTechniques</c>, <c>StretchedWindupTicks</c>,
 ///    <c>SwingWindupFactor</c>, <c>TransientSpeechPreview</c>) with 0-byte idle deltas;
-/// 2) <c>WorldContinuity</c> &amp; multiplayer mod bridges (<see cref="ModClientInput"/> wire key 246 &amp; <see cref="CommandGate"/> validation,
+/// 2) <c>WorldContinuity</c> &amp; multiplayer mod bridges (<see cref="ModClientInput"/> wire key 247 &amp; <see cref="CommandGate"/> validation,
 ///    per-seat isolated <see cref="PlayerModViews"/> &amp; private speech previews with 0-byte unchanged deltas, and authority
 ///    <see cref="ModVisuals"/> + anchored/loose mod audio wire events);
 /// 3) Server-only code mods (<see cref="CodeModManifest.ServerOnly"/> &amp; <c>--server-only-mods</c>) parity exemption and direct
@@ -87,8 +87,8 @@ public class PillarCReplicationTests
         var ownActor = scene.Sneaker;
         var rivalActor = scene.Looker;
 
-        // 1. Valid owned actor command round-trips on wire key 246 and stamps Seat + Tick.
-        Assert.Equal(246, CommandWire.EntryOf(typeof(ModClientInput))!.Key);
+        // 1. Valid owned actor command round-trips on wire key 247 and stamps Seat + Tick.
+        Assert.Equal(247, CommandWire.EntryOf(typeof(ModClientInput))!.Key);
         var payload = Encoding.UTF8.GetBytes("{\"choice\":2}");
         var cmd = new ModClientInput("worldcontinuity", "dialogue.reply", ownActor, payload) { Tick = scene.World.Tick };
         using var writer = new WireWriter();
@@ -97,7 +97,7 @@ public class PillarCReplicationTests
 
         var checkKeyReader = new WireReader();
         checkKeyReader.Reset(raw);
-        Assert.Equal(246UL, checkKeyReader.ReadVarUInt());
+        Assert.Equal(247UL, checkKeyReader.ReadVarUInt());
 
         var reader = new WireReader();
         reader.Reset(raw);
