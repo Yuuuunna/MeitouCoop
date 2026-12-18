@@ -232,6 +232,11 @@ sealed class HubClient(IConnection connection)
     public int WholeFrameBytes { get; set; }
 
     /// <summary>
+    /// The last clan map request serviced by this connection.
+    /// </summary>
+    public long LastClanMapAsk { get; set; }
+
+    /// <summary>
     /// The connection's <see cref="IConnection.BytesSent"/> once that frame has gone through (fan-out thread).
     /// </summary>
     public long WholeFrameEnd { get; set; }

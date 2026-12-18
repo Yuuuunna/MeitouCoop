@@ -466,8 +466,8 @@ sealed class WorldMap(PlayerInterface player)
         {
             AddSquadMarkers(ref frame, snapshot.MapSquads);
             AddOtherClanMarkers(ref frame);
-            AddCharacterMarkers(ref frame);
         }
+        AddCharacterMarkers(ref frame, snapshot);
 
         if (Stopwatch.GetTimestamp() < _movementMarkerUntil)
         {
@@ -616,14 +616,13 @@ sealed class WorldMap(PlayerInterface player)
         AddUserPins(ref frame, snapshot);
         AddChatPlaces(ref frame);
 
-        // The tracked squads, the other clans' characters on the host's or an admin's map and, over them, the player's characters; all hidden at the least
-        // zoom level.
+        // Keep existing unit markers hidden at the least zoom, but retain the online clan mate pins.
         if (level > 0)
         {
             AddSquadMarkers(ref frame, snapshot.MapSquads);
             AddOtherClanMarkers(ref frame);
-            AddCharacterMarkers(ref frame);
         }
+        AddCharacterMarkers(ref frame, snapshot);
 
         // The movement marker stands on the ordered point (its bottom centre) for 3 s.
         if (Stopwatch.GetTimestamp() < _movementMarkerUntil)
@@ -923,26 +922,67 @@ sealed class WorldMap(PlayerInterface player)
     }
 
     /// <summary>
-    /// The player characters the snapshot holds: the viewer's faction's (<see cref="CharacterColour"/>), and another human faction's (in
-    /// multiplayer, those near the viewer) in the viewer's standing to it.
+    /// Draws existing visible characters at their normal zoom and a lightweight pin for each online clan mate at every zoom.
     /// </summary>
-    void AddCharacterMarkers(ref MapFrame frame)
+    void AddCharacterMarkers(ref MapFrame frame, WorldSnapshot snapshot)
     {
+        var clan = ClanMapMarkers(snapshot);
         var size = GroupSize("Character") * frame.Ui;
-        var others = OthersCharacters();
-
-        foreach (var character in frame.Players)
+        if (frame.Level > 0)
         {
-            string name = "map-character-" + character.Id;
-            var where = player.Where(character);
-            bool viewers = player.IsViewers(character);
-            var colour = viewers ? CharacterColour(character, others) : OtherFactionColour(character.Faction);
-            if (!Shown(UiMapMarkerKind.Character, name, where, "Character", ref colour, character.Id, character.Selected)) continue;
+            var others = OthersCharacters();
+            foreach (var character in frame.Players)
+            {
+                string name = "map-character-" + character.Id;
+                var where = player.Where(character);
+                bool viewerFaction = player.IsViewers(character);
+                clan.Remove(character.Id, out var mate);
+                var colour = viewerFaction ? CharacterColour(character, others) : OtherFactionColour(character.Faction);
+                if (mate is not null && !character.Selected) colour = MemberColour;
+                if (!Shown(UiMapMarkerKind.Character, name, where, "Character", ref colour, character.Id, character.Selected)) continue;
 
-            var at = MapScreen(ref frame, where);
-            AddMarker(ref frame, name, "Character", new(at.X - size.X / 2, at.Y - size.Y / 2, size.X, size.Y), colour);
+                var at = MapScreen(ref frame, where);
+                AddMarker(ref frame, name, "Character", new(at.X - size.X / 2, at.Y - size.Y / 2, size.X, size.Y), colour, tooltip: mate?.Names);
+            }
+        }
+
+        foreach (var (id, mate) in clan)
+        {
+            string name = "map-teammate-" + id;
+            var point = new Vector3(mate.Position.X, 0, mate.Position.Y);
+            var colour = MemberColour;
+            if (!Shown(UiMapMarkerKind.Character, name, point, "Character", ref colour, id)) continue;
+
+            var at = MapScreen(ref frame, point);
+            AddMarker(ref frame, name, "Character", new(at.X - size.X / 2, at.Y - size.Y / 2, size.X, size.Y), colour, tooltip: mate.Names);
         }
     }
+
+    /// <summary>
+    /// Coalesces players represented by the same character. Names come from the normal seat list, which also promptly clears departed seats.
+    /// </summary>
+    Dictionary<CharacterId, ClanMapMarker> ClanMapMarkers(WorldSnapshot snapshot)
+    {
+        var mates = player.HostMenu.Connection?.ClanMates(snapshot);
+        if (mates is not { Count: > 0 }) return [];
+
+        var seats = snapshot.Players.Where(s => !s.Away && s.Faction == snapshot.Viewer.Faction).ToDictionary(s => s.Seat);
+        var marks = new Dictionary<CharacterId, ClanMapMarker>();
+        foreach (var mate in mates)
+        {
+            if (!seats.TryGetValue(mate.Seat, out var seat)) continue;
+            marks[mate.Character] = marks.TryGetValue(mate.Character, out var existing)
+                ? existing with { Names = existing.Names + ", " + seat.Name }
+                : new ClanMapMarker(mate.Position, seat.Name);
+        }
+
+        return marks;
+    }
+
+    /// <summary>
+    /// A map-only ground point and its player tooltip.
+    /// </summary>
+    sealed record ClanMapMarker(Vector2 Position, string Names);
 
     /// <summary>
     /// The colour of one of the viewer's faction's characters: selected, another player's of the faction (<see cref="MemberColour"/>), or the
