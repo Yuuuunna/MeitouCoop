@@ -8,6 +8,11 @@ namespace Meitou.Simulation;
 public struct DirectMotionState
 {
     /// <summary>
+    /// Requests the crouched animation set without granting stealth or changing orders.
+    /// </summary>
+    public bool LowStance;
+
+    /// <summary>
     /// Enables the authoritative velocity and motion options.
     /// </summary>
     public bool Active;
@@ -81,5 +86,6 @@ public struct DirectMotionState
         hash.Add(UpperBodyTechniques);
         hash.Add(IgnoreSwingDrift);
         hash.Add(AllowReloadMove);
+        if (LowStance) hash.Add(0x4C4F5753);
     }
 }

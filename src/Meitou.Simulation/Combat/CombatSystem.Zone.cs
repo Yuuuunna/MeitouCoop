@@ -142,7 +142,7 @@ public sealed partial class CombatSystem
     /// enemy that is not an ally. Engine readings: a body counts when its footprint circle (size-scaled) meets the box, the height test is the box's
     /// half-height plus 9 from the fighter's feet, and the order is the target first, then by distance (the original's is the physics query's).
     /// </summary>
-    void Strike(World world, int i, in CombatSlot s, CharacterCold cold, CombatTechnique tech, int blow, EffectBuffer effects)
+    int Strike(World world, int i, in CombatSlot s, CharacterCold cold, CombatTechnique tech, int blow, EffectBuffer effects)
     {
         var scan = Scan(world, i, s, cold, tech, blow);
         _zones.Keep(i, in scan.Slots, scan.Count);
@@ -152,6 +152,7 @@ public sealed partial class CombatSystem
 
         // calculateTargetsInAttackZone (FUN_1406087a0) calls the overlap query FUN_1407862e0 with type 1 (characters only, dynamic shapes), so its
         // type 0 (building) branch is never reached and stray melee blows never damage doors or walls; only Task_BashDoor (LockSystem) does.
+        return hits == 0 ? -1 : scan.Slots[0];
     }
 
     /// <summary>

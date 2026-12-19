@@ -42,23 +42,55 @@ public readonly record struct SwingWindupTiming(int Original, int Extra)
     /// <summary>
     /// Converts an authored marker's tick offset to the stretched timeline, rounding up like the original clip clock.
     /// </summary>
-    public int Offset(int marker) => Extra == 0 || Original <= 0 || marker >= Original
-        ? marker + Extra
-        : (int)(((long)marker * (Original + Extra) + Original - 1) / Original);
+    public int Offset(int marker)
+    {
+        if (Pivot == 0) return Extra == 0 || Original <= 0 || marker >= Original ? marker + Extra
+            : (int)(((long)marker * (Original + Extra) + Original - 1) / Original);
+        if (marker >= Original) return marker + Extra;
+        if (marker <= Entry) return 0;
+        if (marker <= Pivot) return (int)Math.Ceiling((double)(marker - Entry) * Prepare / (Pivot - Entry));
+        return Prepare + (int)Math.Ceiling((double)(marker - Pivot) * (Original + Extra - Prepare) / (Original - Pivot));
+    }
+
+    /// <summary>
+    /// Clip ticks at entry, end of preparation, and hold; preparation duration in world ticks. A zero pivot selects the legacy stretch.
+    /// </summary>
+    internal int Entry { get; init; }
+
+    /// <summary>
+    /// Native clip tick at the end of preparation.
+    /// </summary>
+    internal int Pivot { get; init; }
+
+    /// <summary>
+    /// Native clip tick of the held pose.
+    /// </summary>
+    internal int Hold { get; init; }
+
+    /// <summary>
+    /// Simulation ticks spent before the pivot.
+    /// </summary>
+    internal int Prepare { get; init; }
 
     /// <summary>
     /// Maps elapsed ticks back to the original clip clock; its two phases meet continuously at the first strike.
     /// </summary>
-    public float ClipTicks(long elapsed) => Extra == 0 || Original <= 0 || elapsed >= Original + Extra
-        ? elapsed - Extra
-        : elapsed * ((float)Original / (Original + Extra));
+    public float ClipTicks(long elapsed)
+    {
+        if (elapsed >= Original + Extra) return elapsed - Extra;
+        if (Pivot == 0) return elapsed * Rate(elapsed);
+        return elapsed < Prepare ? Entry + elapsed * Rate(elapsed) : Pivot + (elapsed - Prepare) * Rate(elapsed);
+    }
 
     /// <summary>
     /// The current slope of the stretched clip clock for visual interpolation.
     /// </summary>
-    public float Rate(long elapsed) => Extra == 0 || Original <= 0 || elapsed >= Original + Extra
-        ? 1f
-        : (float)Original / (Original + Extra);
+    public float Rate(long elapsed)
+    {
+        if (elapsed >= Original + Extra) return 1;
+        if (Pivot == 0) return Extra == 0 ? 1 : (float)Original / (Original + Extra);
+        return elapsed < Prepare ? (float)(Pivot - Entry) / Prepare : (float)(Original - Pivot) / (Original + Extra - Prepare);
+    }
 
     /// <summary>
     /// Converts this timing and optional <paramref name="held"/> state into the compact <see cref="SwingWindupSnapshot"/> wire value; returns

@@ -91,6 +91,21 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     int _minimumMeleeWindupTicks;
 
     /// <summary>
+    /// Clip policies by technique; resolved only at the start of a swing.
+    /// </summary>
+    MeleeTimeline?[]? _meleeTimelines;
+
+    /// <summary>
+    /// Publishes a world-local table of clip policies. Null entries retain native timing.
+    /// </summary>
+    public void SetMeleeTimelines(World world, MeleeTimeline?[] timelines)
+    {
+        RequireSerial(world);
+        if (timelines.Length != Techniques.Count) throw new ArgumentException("One entry per technique required.", nameof(timelines));
+        _meleeTimelines = (MeleeTimeline?[])timelines.Clone();
+    }
+
+    /// <summary>
     /// The tick whose schedule copied the state arrays last.
     /// </summary>
     long _scheduledTick = -1;
@@ -389,7 +404,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     {
         var s = StateOf(id);
         if (s.AttackTech < 0 || s.AttackTicks <= 0 || tick >= s.AttackEnd) return null;
-        if (s.AttackWindup.Extra <= 0 && !s.ManualWindup) return null;
+        if (s.AttackWindup.Pivot == 0 && s.AttackWindup.Extra <= 0 && !s.ManualWindup) return null;
 
         ushort extra = (ushort)Math.Clamp(s.AttackWindup.Extra, 0, ushort.MaxValue);
         float rate = s.ManualWindup ? 0f : s.AttackWindup.Rate(tick - s.AttackStart);

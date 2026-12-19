@@ -49,9 +49,17 @@ public sealed partial class CombatSystem
     /// It stretches only the windup; any held charge time is separate and later strike intervals are unchanged.
     /// </summary>
     public bool StartManualSwing(World world, CharacterId actor, int techniqueIndex, float speedScale, int startBlow, bool replaceSwing,
-        CharacterId? exclusiveTarget, int minimumWindupTicks)
+        CharacterId? exclusiveTarget, int minimumWindupTicks) =>
+        StartManualSwing(world, actor, techniqueIndex, speedScale, startBlow, replaceSwing, exclusiveTarget, minimumWindupTicks, null, 1);
+
+    /// <summary>
+    /// Starts a swing with a per-transition clock. The windup factor affects only time to impact, not subsequent blows.
+    /// </summary>
+    public bool StartManualSwing(World world, CharacterId actor, int techniqueIndex, float speedScale, int startBlow, bool replaceSwing,
+        CharacterId? exclusiveTarget, int minimumWindupTicks, MeleeTimeline? timeline, float windupFactor)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(minimumWindupTicks);
+        if (!float.IsFinite(windupFactor) || windupFactor <= 0) throw new ArgumentOutOfRangeException(nameof(windupFactor));
         if (!CombatAttackFilters.IsAttack(_techniques, techniqueIndex) || !float.IsFinite(speedScale) || speedScale <= 0) return false;
         if (startBlow < 1 || startBlow > _techniques[techniqueIndex].Blows) return false;
 
@@ -77,7 +85,7 @@ public sealed partial class CombatSystem
         s.ManualWindup = false;
         s.ManualSwingTarget = exclusiveTarget;
         s.SlotFree = true;
-        BeginSwing(world, actor.Slot, ref s, cold, techniqueIndex, (int)world.Tick, world.TickSeconds, speedScale, startBlow, minimumWindupTicks);
+        BeginSwing(world, actor.Slot, ref s, cold, techniqueIndex, (int)world.Tick, world.TickSeconds, speedScale, startBlow, minimumWindupTicks, timeline, windupFactor);
         return true;
     }
 
@@ -143,7 +151,8 @@ public sealed partial class CombatSystem
     /// </summary>
     internal int WindupTicks(in CombatSlot slot)
     {
-        float strike = _techniques[slot.AttackTech].StrikeProgress(slot.NextBlow);
+        if (slot.AttackWindup.Pivot > 0) return slot.AttackWindup.Offset(slot.AttackWindup.Hold);
+        float strike = slot.StrikeAt(_techniques[slot.AttackTech], slot.NextBlow);
         int pose = Math.Clamp((int)MathF.Ceiling(strike * slot.AttackTicks) - 1, 0, (int)(slot.AttackTicks * 0.15f));
         return pose == 0 ? 0 : slot.AttackWindup.Offset(pose);
     }
@@ -393,7 +402,7 @@ public sealed partial class CombatSystem
     /// The tick a swing's next blow reaches its strike frame.
     /// </summary>
     static int BlowTick(in CombatSlot slot, CombatTechnique technique) =>
-        slot.AttackMarkerTick(technique.StrikeProgress(slot.NextBlow));
+        slot.AttackMarkerTick(slot.StrikeAt(technique, slot.NextBlow));
 
     /// <summary>
     /// Whether the defender is ready to choose a reaction.

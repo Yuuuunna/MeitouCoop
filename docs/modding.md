@@ -564,6 +564,12 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   or an answer that is no kind keeps the reaction and disables the filter for that world; the fault enters the state hash. Engine API, not in
   the original. **Observed** by a scratch run (not in the repo): an unchanged answer keeps hash and log, `None` for every hit changes the duel
   the same on 1 and 4 threads, an invalid answer is asked once and hashed.
+- **Melee clocks (engine API):** `CombatSystem.SetMeleeTimelines` installs one optional `MeleeTimeline` per technique in a serial phase.
+  `StartManualSwing` can override one transition. Entry, preparation, hold and contact markers use normalised clip time; duration and blend
+  use seconds. World ticks run from entry to the first strike, then at the authored slope. `CombatSlot.LastStrikeSequence`, `LastStrikeTick`,
+  `LastStrikeBlow` and `LastStrikeTarget` record the actual strike, even when the target is absent (-1). `DirectMotionState.LowStance`
+  requests a visual crouch without a stealth order. `ModInterface.PreviewPosition(window, progress)` scrubs the preview double only, returns
+  the loaded clip duration (0 while unavailable), and resumes at -1.
 - **Combat speed:** a registered system implementing `ICombatSpeedFilter` (`Meitou.Simulation.Combat`) is asked `Rate(World, in
   CombatSpeedAsk)` for every attack and block play rate the game computes (`CombatSystem` rate: a swing's or a block's start, the chase
   lead, the HUD's figures): the tick, the character, `Kind` (`Attack` or `Block`; dodges play at 1 and are not asked) and the rate after the

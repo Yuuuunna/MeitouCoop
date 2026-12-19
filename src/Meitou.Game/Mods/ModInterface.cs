@@ -114,6 +114,11 @@ interface IModInterfaceHost
     bool PreviewTechnique(string screen, string image, CharacterId actor, string technique) => false;
 
     /// <summary>
+    /// Sets the preview's normalised clip position; a negative position resumes playback. Returns rig duration in seconds.
+    /// </summary>
+    float PreviewPosition(string screen, float position) => 0;
+
+    /// <summary>
     /// The state of the preview in this window, or Closed.
     /// </summary>
     ModAnimationState AnimationPreviewState(string screen) => ModAnimationState.Closed;
@@ -257,6 +262,12 @@ public sealed class ModInterface
     /// </summary>
     public bool PreviewTechnique(string window, string image, CharacterId actor, string technique) =>
         _hub.Host(_mod)?.PreviewTechnique(ModObjects.WindowScreen(_mod, window), image, actor, technique) ?? false;
+
+    /// <summary>
+    /// Poses the render-only preview at a normalised position or resumes it with -1. Returns zero until the clip has loaded.
+    /// </summary>
+    public float PreviewPosition(string window, float position) =>
+        _hub.Host(_mod)?.PreviewPosition(ModObjects.WindowScreen(_mod, window), position) ?? 0;
 
     /// <summary>
     /// The window preview's state, including whether the presented character's rig lacks the technique.

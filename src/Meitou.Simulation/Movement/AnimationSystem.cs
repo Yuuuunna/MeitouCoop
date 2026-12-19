@@ -186,6 +186,11 @@ public sealed class CharacterAnimation
     internal float ProxyTechTime;
 
     /// <summary>
+    /// Distinguishes back-to-back plays of the same clip on the motion proxy.
+    /// </summary>
+    internal int ProxySwingSequence;
+
+    /// <summary>
     /// Active posture-transition clip tracked by the server animation proxy (crouch or bed exit; -1: none). Derived, not hashed.
     /// </summary>
     internal int ProxyPostureClip = -1;
@@ -890,6 +895,9 @@ public sealed class AnimationSystem(
         return new CombatView(technique, progress, slot.HitTick, slot.HitHeavy, slot.HitBehind, part, slot.StumbleClip, slot.StumbleStart)
         {
             ProgressRate = progressRate,
+            Entry = slot.AttackTech >= 0 ? slot.Timeline?.Start ?? 0 : 0,
+            MotionScale = slot.AttackTech >= 0 ? slot.Timeline?.MotionScale ?? 1 : 1,
+            BlendSeconds = slot.AttackTech >= 0 ? slot.Timeline?.BlendSeconds ?? 0 : 0,
             WindupEnd = slot.ManualWindup && slot.AttackTech >= 0
                 ? slot.AttackWindup.ClipTicks(combat.WindupTicks(slot)) / slot.AttackTicks
                 : null,
@@ -1897,6 +1905,7 @@ public sealed class AnimationSystem(
                     ? Rng.Float(Rng.Hash(seed, key, RngPurpose.Animation, (ulong)tick ^ ((ulong)index << 32) ^ 0x4C4F4F50UL)) * lengths.Of(d.Clip)
                     : 0;
                 if (index == a.HeldIndex && a.HeldRate < 0) start = lengths.Of(d.Clip) * 0.999f;   // played backwards from its end
+                if (index == technique && fight.Entry > 0) start = fight.Entry * lengths.Of(d.Clip);
                 a.Layers[k] = new CharacterAnimation.Layer { Definition = index, SwingSequence = sequence, Weight = first ? weight : 0, Time = start };
             }
 
@@ -1945,7 +1954,8 @@ public sealed class AnimationSystem(
             if (layer.Target <= 0 && layer.Weight > 0) wasFading |= (ushort)(1 << k);
             var d = Library.Definitions[layer.Definition];
             float play = layer.Definition == technique && fight.PlayRate > 0 ? fight.PlayRate : RateOf(layer.Definition, d.PlaySpeed);
-            float step = BlendStep(d, play, layer.Target > 0, a.Rate, speed) * dt;
+            float step = fight.BlendSeconds > 0 && d.Technique ? dt / fight.BlendSeconds
+                : BlendStep(d, play, layer.Target > 0, a.Rate, speed) * dt;
             layer.Weight = layer.Weight < layer.Target ? MathF.Min(layer.Weight + step, layer.Target) : MathF.Max(layer.Weight - step, layer.Target);
         }
 
@@ -1987,7 +1997,7 @@ public sealed class AnimationSystem(
                 layer.Time = Math.Clamp(layer.Time, 0, length * 0.999f);
             if (layer.Time > before && dt > 0) layer.Rate = (layer.Time - before) / dt;
             if (d.Relocates && layer.Time > before && !UpperAttack(a, d) && !recovering)
-                root += (lengths.Root(d.Clip, layer.Time) - lengths.Root(d.Clip, before)) * layer.Weight;
+                root += (lengths.Root(d.Clip, layer.Time) - lengths.Root(d.Clip, before)) * layer.Weight * (drivesTechnique ? fight.MotionScale : 1);
             if (d.Loop && !backwardsHeld && !synched && !IsStrafe(d)) layer.Time = Wrap(layer.Time, length);
             if (layer.Weight <= 0 && layer.Target <= 0) continue;   // faded out: dropped
 
@@ -2467,7 +2477,7 @@ public sealed class AnimationSystem(
             CarryingLeft = !cold.Carrying.IsNone,
             BeingCarried = !cold.CarriedBy.IsNone,
             Prone = cold.CarriedBy.IsNone && cold.Medical is { Prone: true },
-            Crouched = cold.Crouched && !(cold.CarriedBy.IsNone && cold.Medical is { Prone: true }),
+            Crouched = (cold.Crouched || cold.DirectMotion.LowStance) && !(cold.CarriedBy.IsNone && cold.Medical is { Prone: true }),
         };
         stance = stance with { Category = CategoryOf(cold) };
         if (cold.Medical is not { } body) return stance;
@@ -2607,7 +2617,7 @@ public sealed class AnimationSystem(
         var (heldClip, heldTime) = ResolveProxyAnimalHeld(cold, plan, task, tick, down);
         a.HoldsStill = DisablesMovement(a, a.Action) || DisablesMovement(a, technique) || DisablesMovement(a, heldClip);
 
-        var root = ProxyRootMotion(a, technique, fight.ClipProgress, actionBefore, plan.Lengths) * size;
+        var root = ProxyRootMotion(a, technique, fight, actionBefore, plan.Lengths) * size;
         float techProgress = technique >= 0 ? fight.ClipProgress : 0;
         float techRate = technique >= 0 ? fight.PlayRate : 1;
         StoreIntent(cold, technique, techProgress, techRate, -1, -1, heldClip, 1, heldTime, -1, -1, 0, cold.WaterState, 0, flags);
@@ -2656,7 +2666,7 @@ public sealed class AnimationSystem(
         a.ReloadHoldsStill = !otherHold && a.HoldsStill && fight.Reloading;
 
         var bodyLengths = LengthsOf(a, cold);
-        var root = ProxyRootMotion(a, technique, fight.ClipProgress, actionBefore, bodyLengths);
+        var root = ProxyRootMotion(a, technique, fight, actionBefore, bodyLengths);
         FinishPosturesProxy(a, cold, dt, bodyLengths);
 
         int painClip = ProxyPainClip(cold, down, carried, crawling, inBed, inCage, swims, approaching, speed, technique, a.Action, heldClip);
@@ -2744,7 +2754,7 @@ public sealed class AnimationSystem(
     /// <summary>
     /// Computes the root-motion delta for the active relocating action or technique on the server animation proxy.
     /// </summary>
-    Vector2 ProxyRootMotion(CharacterAnimation a, int technique, float progress, float actionBefore, AnimationLengths lengths)
+    Vector2 ProxyRootMotion(CharacterAnimation a, int technique, in CombatView fight, float actionBefore, AnimationLengths lengths)
     {
         var root = Vector2.Zero;
         if (a.Action >= 0)
@@ -2762,12 +2772,13 @@ public sealed class AnimationSystem(
 
         var td = Library.Definitions[technique];
         float length = lengths.Of(td.Clip);
-        float techBefore = a.ProxyTechClip == technique ? a.ProxyTechTime : 0;
-        float techNow = Math.Clamp(progress * length, 0, length * 0.999f);
+        float techBefore = a.ProxyTechClip == technique && a.ProxySwingSequence == fight.SwingSequence ? a.ProxyTechTime : fight.Entry * length;
+        float techNow = Math.Clamp(fight.ClipProgress * length, 0, length * 0.999f);
+        a.ProxySwingSequence = fight.SwingSequence;
         a.ProxyTechClip = technique;
         a.ProxyTechTime = techNow;
         if (td.Relocates && techNow > techBefore && !UpperAttack(a, td))
-            root += lengths.Root(td.Clip, techNow) - lengths.Root(td.Clip, techBefore);
+            root += (lengths.Root(td.Clip, techNow) - lengths.Root(td.Clip, techBefore)) * fight.MotionScale;
 
         return root;
     }
@@ -2952,7 +2963,7 @@ public sealed class AnimationSystem(
         if (heldFlat) flags |= AnimationIntentFlags.HeldFlat;
         if (approaching) flags |= AnimationIntentFlags.Approaching;
         if (cold.LeavingBed) flags |= AnimationIntentFlags.LeavingBed;
-        if (cold.Crouched) flags |= AnimationIntentFlags.Crouched;
+        if (cold.Crouched || cold.DirectMotion.LowStance) flags |= AnimationIntentFlags.Crouched;
         if (cold.StandingUp) flags |= AnimationIntentFlags.StandingUp;
         if (a.Strafing) flags |= AnimationIntentFlags.Strafing;
         if (DirectStance(cold)) flags |= AnimationIntentFlags.DirectStance;
@@ -3263,6 +3274,21 @@ public readonly record struct CombatView(
     /// The manual swing instance to sample, or zero when the pose is not a manual swing.
     /// </summary>
     internal int SwingSequence { get; init; }
+
+    /// <summary>
+    /// Normalised clip entry, excluding skipped motion.
+    /// </summary>
+    internal float Entry { get; init; }
+
+    /// <summary>
+    /// Active technique's root-motion multiplier.
+    /// </summary>
+    internal float MotionScale { get; init; } = 1;
+
+    /// <summary>
+    /// Optional crossfade duration in seconds.
+    /// </summary>
+    internal float BlendSeconds { get; init; }
 
     /// <summary>
     /// The technique's playback speed in clip seconds per second (the layer's +0x40 in <c>FUN_1405b5c30</c>), used to scale its fade-in rate; 1 when

@@ -50,6 +50,23 @@ sealed class ModAnimationStage(PlayerInterface player)
     float _length;
 
     /// <summary>
+    /// Normalised pose held by a mod, or -1 during playback.
+    /// </summary>
+    float _position = -1;
+
+    /// <summary>
+    /// Scrubs an existing preview without rebuilding the double or touching the simulation.
+    /// </summary>
+    internal float Seek(string screen, float position)
+    {
+        if (_request?.Screen != screen || !float.IsFinite(position)) return 0;
+        if (position < 0 && _position >= 0)
+            _started = Stopwatch.GetTimestamp() - (long)(_length * _position * Stopwatch.Frequency);
+        _position = Math.Clamp(position, -1, 1);
+        return Math.Max(0, _length);
+    }
+
+    /// <summary>
     /// The technique's pose name, resolved once when the renderer is ready.
     /// </summary>
     string? _animation;
@@ -66,6 +83,7 @@ sealed class ModAnimationStage(PlayerInterface player)
         var snapshot = player.Session.CurrentSnapshot.Characters.FirstOrDefault(c => c.Id == actor);
         if (snapshot?.Appearance is null) return false;
 
+        _position = -1;
         _request = new(screen, image, snapshot, technique);
         _animation = null;
         _length = 0;
@@ -116,6 +134,7 @@ sealed class ModAnimationStage(PlayerInterface player)
         if (_animation is null && !Resolve(host, request.Technique)) return;
 
         float time = _length == 0 ? 0 : (float)(Stopwatch.GetElapsedTime(_started).TotalSeconds % _length);
+        if (_position >= 0) time = _length * Math.Min(_position, .999f);
         var actor = request.Actor;
         list.Add(new CharacterInstance(Key, actor.Appearance!, Vector3.Zero, 0, [new(_animation!, time, 1)])
         {

@@ -85,6 +85,27 @@ public struct CombatSlot
     internal SwingWindupTiming AttackWindup;
 
     /// <summary>
+    /// Clip settings frozen for the current swing.
+    /// </summary>
+    internal MeleeTimeline? Timeline;
+
+    /// <summary>
+    /// Last actually thrown blow, including a miss without targets. Only valid for the matching attack sequence.
+    /// </summary>
+    public int LastStrikeTick, LastStrikeSequence, LastStrikeBlow;
+
+    /// <summary>
+    /// First victim actually emitted by the zone query, or -1 for empty space. Reciprocal primary contacts can clash.
+    /// </summary>
+    public int LastStrikeTarget;
+
+    /// <summary>
+    /// Current attack's authored or overridden strike marker.
+    /// </summary>
+    public readonly float StrikeAt(Meitou.Data.Gameplay.Combat.CombatTechnique technique, int blow) =>
+        Timeline?.Strikes is { } strikes ? strikes[blow - 1] : technique.StrikeProgress(blow);
+
+    /// <summary>
     /// Elapsed attack time in original clip ticks, accounting for any requested windup stretch.
     /// </summary>
     public readonly float AttackClipTicksAt(long tick) => AttackWindup.ClipTicks(tick - AttackStart);
@@ -347,7 +368,17 @@ public struct CombatSlot
         h.Add(AttackStart);
         h.Add(AttackTicks);
         h.Add(AttackEnd);
-        if (AttackTech >= 0 && AttackWindup.Extra > 0)
+        if (Timeline is { } timeline && AttackTech >= 0)
+        {
+            h.Add(AttackWindup.Entry);
+            h.Add(AttackWindup.Pivot);
+            h.Add(AttackWindup.Hold);
+            h.Add(AttackWindup.Prepare);
+            h.Add(timeline.MotionScale);
+            if (timeline.Strikes is { } strikes)
+                for (int i = 0; i < strikes.Count; i++) h.Add(strikes[i]);
+        }
+        if (AttackTech >= 0 && AttackWindup.Extra != 0)
         {
             h.Add(AttackWindup.Original);
             h.Add(AttackWindup.Extra);

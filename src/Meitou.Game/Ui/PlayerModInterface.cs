@@ -97,6 +97,11 @@ sealed class PlayerModInterface(PlayerInterface player) : IModInterfaceHost
         player.ModWindows.Preview.Start(screen, image, actor, technique);
 
     /// <summary>
+    /// Moves only the mod preview double's clock.
+    /// </summary>
+    public float PreviewPosition(string screen, float position) => player.ModWindows.Preview.Seek(screen, position);
+
+    /// <summary>
     /// Reads the current preview state for the named mod window.
     /// </summary>
     public ModAnimationState AnimationPreviewState(string screen) => player.ModWindows.Preview.State(screen);

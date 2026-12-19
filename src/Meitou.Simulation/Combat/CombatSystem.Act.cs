@@ -734,7 +734,10 @@ public sealed partial class CombatSystem
         var tech = _techniques[s.AttackTech];
         if (s.NextBlow > 0 && fighting && now >= BlowTick(s, tech))
         {
-            Strike(world, i, s, cold, tech, s.NextBlow, effects);
+            s.LastStrikeTick = now;
+            s.LastStrikeSequence = s.AttackSeq;
+            s.LastStrikeBlow = s.NextBlow;
+            s.LastStrikeTarget = Strike(world, i, s, cold, tech, s.NextBlow, effects);
             s.Thrown++;
             s.NextBlow = s.NextBlow < tech.Blows ? s.NextBlow + 1 : 0;
         }
@@ -815,7 +818,8 @@ public sealed partial class CombatSystem
     /// The tick at which <paramref name="s"/> finishes its full swing (<c>max(EndProgress, 0.98)</c>).
     /// </summary>
     static int FinishTickOf(in CombatSlot s, CombatTechnique tech) =>
-        Math.Max(s.AttackStart + 1, s.AttackMarkerTick(Math.Max(tech.EndProgress, CombatTuning.SwingFinished)));
+        Math.Max(s.AttackStart + 1, s.AttackMarkerTick(s.Timeline is { End: < 1 } timeline
+            ? timeline.End : Math.Max(tech.EndProgress, CombatTuning.SwingFinished)));
 
     /// <summary>
     /// Whether <paramref name="o"/> cuts its swing at a stop frame on tick <paramref name="now"/> (ending without <see cref="CombatSlot.PauseUntil"/>).
@@ -828,7 +832,7 @@ public sealed partial class CombatSystem
         if (o.ManualSwing || incoming < 0) return false;
 
         int nextBlow = o.NextBlow;
-        if (nextBlow > 0 && now >= o.AttackMarkerTick(tech.StrikeProgress(nextBlow)))
+        if (nextBlow > 0 && now >= o.AttackMarkerTick(o.StrikeAt(tech, nextBlow)))
             nextBlow = nextBlow < tech.Blows ? nextBlow + 1 : 0;
 
         int stop = StopTickOf(in o, tech, nextBlow);
@@ -974,17 +978,21 @@ public sealed partial class CombatSystem
     /// Starts either kind of swing with the same technique timing, attack rating and origin.
     /// </summary>
     void BeginSwing(World world, int i, ref CombatSlot s, CharacterCold cold, int pick, int now, float dt, float speedScale, int startBlow,
-        int minimumWindupTicks = 0)
+        int minimumWindupTicks = 0, MeleeTimeline? timeline = null, float windupFactor = 1)
     {
         var tech = _techniques[pick];
         s.AttackSeq++;
         s.AttackTech = pick;
         s.LastTech = pick;
         s.AttackStart = now;
-        s.AttackTicks = Ticks(tech, PlayRate(world, i, cold, tech, attack: true) * speedScale, dt, cold);
-        int firstStrike = (int)MathF.Ceiling(tech.StrikeProgress(startBlow) * s.AttackTicks);
-        s.AttackWindup = SwingWindupTiming.AtLeast(firstStrike, Math.Max(_minimumMeleeWindupTicks, minimumWindupTicks));
-        s.AttackEnd = Math.Max(now + 1, s.AttackMarkerTick(Math.Max(tech.EndProgress, CombatTuning.SwingFinished)));
+        float rate = PlayRate(world, i, cold, tech, attack: true) * speedScale;
+        s.AttackTicks = Ticks(tech, rate, dt, cold);
+        s.Timeline = timeline ?? _meleeTimelines?[pick];
+        int firstStrike = (int)MathF.Ceiling(s.StrikeAt(tech, startBlow) * s.AttackTicks);
+        int floor = Math.Max(_minimumMeleeWindupTicks, minimumWindupTicks);
+        s.AttackWindup = s.Timeline?.Clock(s.AttackTicks, firstStrike, Math.Max(rate, 0.05f), dt, floor, windupFactor)
+            ?? SwingWindupTiming.AtLeast(firstStrike, floor);
+        s.AttackEnd = FinishTickOf(in s, tech);
         s.NextBlow = startBlow;
         s.LastOutcome = BlowOutcome.Missed;
         s.AttackFrom = s.ManualSwing ? world.Characters.Next[i].Position : world.Characters.Previous[i].Position;
@@ -1169,8 +1177,8 @@ public sealed partial class CombatSystem
     {
         if (a.AttackTech < 0 || a.AttackTicks <= 0) return 0;
         if (a.NextBlow == 0) return 1;
-        float strike = _techniques[a.AttackTech].StrikeProgress(a.NextBlow);
-        if (a.AttackWindup.Extra != 0 && (int)MathF.Ceiling(strike * a.AttackTicks) == a.AttackWindup.Original)
+        float strike = a.StrikeAt(_techniques[a.AttackTech], a.NextBlow);
+        if (a.Timeline is null && a.AttackWindup.Extra != 0 && (int)MathF.Ceiling(strike * a.AttackTicks) == a.AttackWindup.Original)
             return (float)(now - a.AttackStart) / (a.AttackWindup.Original + a.AttackWindup.Extra);
 
         float clip = Math.Clamp(a.AttackClipTicksAt(now) / a.AttackTicks, 0, 1);
