@@ -75,6 +75,26 @@ public sealed class HostedServerSettings
     public bool ArchiveOnStop { get; set; } = true;
 
     /// <summary>
+    /// Archive the running server's active slot at regular intervals, independently of archive on stop.
+    /// </summary>
+    public bool ScheduledArchives { get; set; }
+
+    /// <summary>
+    /// Real minutes between scheduled snapshots, including time the server spends paused.
+    /// </summary>
+    public int ArchiveIntervalMinutes { get; set; } = 30;
+
+    /// <summary>
+    /// Accept whole minutes up to one day, including for hand-edited launcher settings.
+    /// </summary>
+    internal static bool ValidInterval(int minutes) => minutes is >= 1 and <= 1440;
+
+    /// <summary>
+    /// Creation time of the last successful scheduled snapshot across hosted sessions.
+    /// </summary>
+    public DateTimeOffset? LastScheduledArchiveUtc { get; set; }
+
+    /// <summary>
     /// Retention size budget in GiB for <c>&lt;data&gt;/save-archives/</c> (<c>0</c> disables pruning).
     /// </summary>
     public double MaxArchiveSizeGiB { get; set; } = 2.0;

@@ -8577,6 +8577,21 @@ msgstr "Guerra mutua"
 msgid "Mutual war is set."
 msgstr "Guerra mutua configurada."
 
+msgid "Scheduled archives"
+msgstr "Copias programadas"
+
+msgid "Interval in minutes (1–1440)"
+msgstr "Intervalo en minutos (1–1440)"
+
+msgid "Archive interval must be between 1 and 1440 minutes."
+msgstr "El intervalo entre copias debe ser de 1 a 1440 minutos."
+
+msgid "Last: {1} · Next: {2}"
+msgstr "Última: {1} · Próxima: {2}"
+
+msgid "The server did not update save '{1}'."
+msgstr "El servidor no actualizó la partida «{1}»."
+
 msgid "Off"
 msgstr "Desactivado"
 

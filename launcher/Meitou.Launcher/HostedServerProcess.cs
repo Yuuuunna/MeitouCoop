@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Meitou.Content;
+using Meitou.Data.Save;
 
 namespace Meitou.Launcher;
 
@@ -20,9 +21,9 @@ sealed class HostedServerProcess
     int _rconPort;
 
     /// <summary>
-    /// Raised on a background thread when the dedicated server process exits, passing the exit code and active save directory (if any).
+    /// Completes after the server exits and its output streams have drained.
     /// </summary>
-    public event Action<int, string?>? ServerExited;
+    public Task Completion => _observer ?? Task.CompletedTask;
 
     /// <summary>
     /// Whether the hosted server process is currently running.
@@ -40,14 +41,34 @@ sealed class HostedServerProcess
     public int? LastExitCode { get; private set; }
 
     /// <summary>
-    /// Active save folder path (<c>&lt;data&gt;/save/&lt;name&gt;</c>) for the current or last run; null when started as an unnamed new game.
+    /// Logical save name for the current or last run. Unnamed new games use the server's shutdown slot.
     /// </summary>
-    public string? ActiveSaveDirectory { get; private set; }
+    public string ActiveSaveName { get; private set; } = "shutdown";
 
     /// <summary>
-    /// Logical save name for the current or last run.
+    /// Live saves can take up to RconCommands.SaveTimeout, unlike simple console queries.
     /// </summary>
-    public string? ActiveSaveName { get; private set; }
+    static readonly TimeSpan SaveTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The named slot confirmed at shutdown, or the server's own shutdown save only if it was actually rewritten.
+    /// </summary>
+    public string? StopArchiveSlot => _savedBeforeStop ? ActiveSaveName : ShutdownStamp != _previousShutdown ? "shutdown" : null;
+
+    /// <summary>
+    /// A successful named save immediately before the launcher sent stop.
+    /// </summary>
+    bool _savedBeforeStop;
+
+    /// <summary>
+    /// Baseline for a stop from the console or the launcher.
+    /// </summary>
+    DateTime _previousShutdown;
+
+    /// <summary>
+    /// Modification time of the slot written by RCON stop.
+    /// </summary>
+    static DateTime ShutdownStamp => File.GetLastWriteTimeUtc(Path.Combine(LauncherConfig.DataDirectory, "save", "shutdown", SaveFolder.QuickSaveName));
 
     /// <summary>
     /// Path to <c>meitou.server.json</c> inside the launcher's active data folder.
@@ -93,7 +114,8 @@ sealed class HostedServerProcess
         bool loadExisting = existingSaveDir is not null && File.Exists(Path.Combine(existingSaveDir, "quick.save"));
 
         ActiveSaveName = trimmedSave.Length > 0 ? trimmedSave : "shutdown";
-        ActiveSaveDirectory = Path.Combine(saveRoot, ActiveSaveName);
+        _previousShutdown = ShutdownStamp;
+        _savedBeforeStop = false;
 
         var start = new ProcessStartInfo(clientExecutable)
         {
@@ -168,13 +190,13 @@ sealed class HostedServerProcess
 
         string header = $"[{DateTimeOffset.Now:O}] {clientExecutable} {string.Join(' ', start.ArgumentList)}";
         AppendLine(header, writer);
-        _observer = ObserveWithClaimsAsync(_process, writer, ActiveSaveDirectory, claims);
+        _observer = ObserveWithClaimsAsync(_process, writer, claims);
         if (claims is not null) _ = RunClaimsAsync(claims);
     }
 
-    async Task ObserveWithClaimsAsync(Process process, StreamWriter log, string? save, LegacyCoopClaimServer? claims)
+    async Task ObserveWithClaimsAsync(Process process, StreamWriter log, LegacyCoopClaimServer? claims)
     {
-        using (claims) await ObserveAsync(process, log, save);
+        using (claims) await ObserveAsync(process, log);
     }
 
     async Task RunClaimsAsync(LegacyCoopClaimServer claims)
@@ -189,7 +211,7 @@ sealed class HostedServerProcess
     /// <summary>
     /// Executes one RCON command against the running server and logs both the command and response to the live console.
     /// </summary>
-    public async Task<string> ExecuteRconAsync(string command, CancellationToken ct = default)
+    public async Task<string> ExecuteRconAsync(string command, CancellationToken ct = default, TimeSpan? deadline = null)
     {
         if (!IsRunning)
             throw new InvalidOperationException("The dedicated server is not running.");
@@ -198,7 +220,7 @@ sealed class HostedServerProcess
 
         string trimmed = command.Trim();
         AppendExternalLine("> " + trimmed);
-        string reply = await ServerRconClient.ExecuteAsync(_rconPort, _rconPassword, trimmed, ct);
+        string reply = await ServerRconClient.ExecuteAsync(_rconPort, _rconPassword, trimmed, ct, deadline);
         if (reply.Length > 0)
         {
             foreach (string line in reply.ReplaceLineEndings("\n").Split('\n'))
@@ -211,17 +233,22 @@ sealed class HostedServerProcess
     /// <summary>
     /// Saves the active world slot over RCON (<c>save &lt;saveName&gt;</c>).
     /// </summary>
-    public Task<string> SaveWorldAsync(string? saveNameOverride = null, CancellationToken ct = default)
+    public async Task<string> SaveWorldAsync(string? saveNameOverride = null, CancellationToken ct = default)
     {
-        string target = !string.IsNullOrWhiteSpace(saveNameOverride)
-            ? saveNameOverride.Trim()
-            : !string.IsNullOrWhiteSpace(ActiveSaveName)
-                ? ActiveSaveName!
-                : "quicksave";
+        string target = string.IsNullOrWhiteSpace(saveNameOverride) ? ActiveSaveName : saveNameOverride.Trim();
+        string directory = SaveCatalog.SlotFolder(Path.Combine(LauncherConfig.DataDirectory, "save"), target);
+        string quick = Path.Combine(directory, SaveFolder.QuickSaveName);
+        DateTime previous = File.GetLastWriteTimeUtc(quick);
+
+        // RconCommands waits for the writer to go idle, not for a successful install. Never archive an unchanged older slot.
+        string reply = await ExecuteRconAsync("save " + target, ct, SaveTimeout);
+        if (reply != "saved (" + target + ")") throw new InvalidOperationException(reply);
+        if (!File.Exists(quick) || File.GetLastWriteTimeUtc(quick) == previous)
+            throw new IOException(LauncherText.Translate("The server did not update save '{1}'.", target));
 
         ActiveSaveName = target;
-        ActiveSaveDirectory = Path.Combine(LauncherConfig.DataDirectory, "save", target);
-        return ExecuteRconAsync("save " + target, ct);
+        _previousShutdown = ShutdownStamp;
+        return reply;
     }
 
     /// <summary>
@@ -235,18 +262,8 @@ sealed class HostedServerProcess
 
         try
         {
-            if (!string.IsNullOrWhiteSpace(ActiveSaveName) && !string.Equals(ActiveSaveName, "shutdown", StringComparison.OrdinalIgnoreCase))
-            {
-                try
-                {
-                    await ExecuteRconAsync("save " + ActiveSaveName);
-                }
-                catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or System.Net.Sockets.SocketException)
-                {
-                }
-            }
-
-            await ExecuteRconAsync("stop");
+            if (!string.Equals(ActiveSaveName, "shutdown", StringComparison.OrdinalIgnoreCase)) await SaveBeforeStopAsync();
+            await ExecuteRconAsync("stop", deadline: SaveTimeout);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or System.Net.Sockets.SocketException)
         {
@@ -280,6 +297,23 @@ sealed class HostedServerProcess
     }
 
     /// <summary>
+    /// If the named save fails, the server's stop command still writes the shutdown slot.
+    /// </summary>
+    async Task SaveBeforeStopAsync()
+    {
+        try
+        {
+            await SaveWorldAsync();
+            _savedBeforeStop = true;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or OperationCanceledException
+            or System.Net.Sockets.SocketException or ArgumentException or UnauthorizedAccessException)
+        {
+            AppendExternalLine(LauncherText.Translate("Server save failed: {1}", ex.Message));
+        }
+    }
+
+    /// <summary>
     /// Writes <c>meitou.server.json</c> using camelCase option keys matching <c>Meitou.Game.Host.ServerConfigFile</c>.
     /// </summary>
     public static void WriteServerConfigJson(string path, HostedServerSettings settings)
@@ -302,7 +336,7 @@ sealed class HostedServerProcess
         AtomicFile.WriteAllText(path, System.Text.Encoding.UTF8.GetString(ms.ToArray()));
     }
 
-    async Task ObserveAsync(Process process, StreamWriter log, string? saveDirectory)
+    async Task ObserveAsync(Process process, StreamWriter log)
     {
         int code = -1;
         using (log)
@@ -325,15 +359,6 @@ sealed class HostedServerProcess
                 LastExitCode = code;
             }
         }
-
-        string? finalSaveDir = saveDirectory;
-        if ((finalSaveDir is null || !Directory.Exists(finalSaveDir))
-            && Directory.Exists(Path.Combine(LauncherConfig.DataDirectory, "save", "shutdown")))
-        {
-            finalSaveDir = Path.Combine(LauncherConfig.DataDirectory, "save", "shutdown");
-        }
-
-        ServerExited?.Invoke(code, finalSaveDir);
     }
 
     async Task DrainStreamAsync(StreamReader reader, StreamWriter log)

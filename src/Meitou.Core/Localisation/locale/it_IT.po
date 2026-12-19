@@ -8577,6 +8577,21 @@ msgstr "Guerra reciproca"
 msgid "Mutual war is set."
 msgstr "Guerra reciproca impostata."
 
+msgid "Scheduled archives"
+msgstr "Archiviazione programmata"
+
+msgid "Interval in minutes (1–1440)"
+msgstr "Intervallo in minuti (1–1440)"
+
+msgid "Archive interval must be between 1 and 1440 minutes."
+msgstr "L’intervallo di archiviazione deve essere compreso tra 1 e 1440 minuti."
+
+msgid "Last: {1} · Next: {2}"
+msgstr "Ultima: {1} · Prossima: {2}"
+
+msgid "The server did not update save '{1}'."
+msgstr "Il server non ha aggiornato il salvataggio «{1}»."
+
 msgid "Off"
 msgstr "Disattivo"
 

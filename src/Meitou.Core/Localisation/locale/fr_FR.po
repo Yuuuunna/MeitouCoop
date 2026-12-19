@@ -8577,6 +8577,21 @@ msgstr "Guerre mutuelle"
 msgid "Mutual war is set."
 msgstr "Guerre mutuelle réglée."
 
+msgid "Scheduled archives"
+msgstr "Archivage planifié"
+
+msgid "Interval in minutes (1–1440)"
+msgstr "Intervalle en minutes (1–1440)"
+
+msgid "Archive interval must be between 1 and 1440 minutes."
+msgstr "L’intervalle entre les archives doit être compris entre 1 et 1440 minutes."
+
+msgid "Last: {1} · Next: {2}"
+msgstr "Dernière archive : {1} · Prochaine : {2}"
+
+msgid "The server did not update save '{1}'."
+msgstr "Le serveur n’a pas mis à jour la sauvegarde « {1} »."
+
 msgid "Off"
 msgstr "Désactivé"
 

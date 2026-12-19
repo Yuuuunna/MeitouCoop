@@ -8574,6 +8574,21 @@ msgstr "상호 전쟁"
 msgid "Mutual war is set."
 msgstr "상호 전쟁이 설정되었습니다."
 
+msgid "Scheduled archives"
+msgstr "정기 백업"
+
+msgid "Interval in minutes (1–1440)"
+msgstr "백업 간격(1~1440분)"
+
+msgid "Archive interval must be between 1 and 1440 minutes."
+msgstr "백업 간격은 1~1440분으로 설정해야 합니다."
+
+msgid "Last: {1} · Next: {2}"
+msgstr "지난 백업: {1} · 다음 백업: {2}"
+
+msgid "The server did not update save '{1}'."
+msgstr "서버에서 '{1}' 저장 파일을 갱신하지 않았습니다."
+
 msgid "Off"
 msgstr "끔"
 

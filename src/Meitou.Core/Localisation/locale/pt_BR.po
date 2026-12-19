@@ -507,6 +507,21 @@ msgstr "Personalizado"
 msgid "On"
 msgstr "Ligado"
 
+msgid "Scheduled archives"
+msgstr "Backups agendados"
+
+msgid "Interval in minutes (1–1440)"
+msgstr "Intervalo em minutos (1–1440)"
+
+msgid "Archive interval must be between 1 and 1440 minutes."
+msgstr "O intervalo entre backups deve ser de 1 a 1440 minutos."
+
+msgid "Last: {1} · Next: {2}"
+msgstr "Último: {1} · Próximo: {2}"
+
+msgid "The server did not update save '{1}'."
+msgstr "O servidor não atualizou o jogo salvo “{1}”."
+
 msgid "Off"
 msgstr "Desligado"
 

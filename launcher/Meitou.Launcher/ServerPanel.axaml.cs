@@ -36,7 +36,36 @@ public sealed partial class ServerPanel : UserControl
     Func<string, string, string, string, Task<bool>>? _confirm;
     string _lastRenderedConsole = "";
     bool _updatingControls;
+
+    /// <summary>
+    /// The single in-flight console or save operation, including the RCON flush before compression.
+    /// </summary>
+    Task _work = Task.CompletedTask;
+
+    /// <summary>
+    /// Wait for both process exit and the final archive before allowing a restart or closing the launcher.
+    /// </summary>
+    Task _session = Task.CompletedTask;
+
+    /// <summary>
+    /// A requested stop blocks new work while any current snapshot finishes.
+    /// </summary>
+    bool _stopping;
+
+    /// <summary>
+    /// Wall-clock deadline, armed only while the hosted server is ready.
+    /// </summary>
+    DateTimeOffset? _nextArchiveUtc;
+
+    /// <summary>
+    /// Offline restore and migration also lock the archive controls.
+    /// </summary>
     bool _busyArchiveOrMigrate;
+
+    /// <summary>
+    /// Serializes the panel's save, prune, archive and console commands with shutdown.
+    /// </summary>
+    bool Busy => _busyArchiveOrMigrate || !_work.IsCompleted || _stopping;
 
     /// <summary>
     /// Creates the Dedicated Server panel and starts its console refresh timer.
@@ -46,13 +75,12 @@ public sealed partial class ServerPanel : UserControl
         InitializeComponent();
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _pollTimer.Tick += (_, _) => PollServerConsole();
-        _server.ServerExited += OnServerProcessExited;
     }
 
     /// <summary>
     /// Whether the launcher currently hosts a live dedicated server child process.
     /// </summary>
-    public bool IsServerRunning => _server.IsRunning;
+    public bool IsServerRunning => !_session.IsCompleted;
 
     /// <summary>
     /// Directory storing compressed Brotli save snapshots (<c>&lt;data&gt;/save-archives</c>).
@@ -87,6 +115,7 @@ public sealed partial class ServerPanel : UserControl
         _confirm = confirm;
 
         LoadSettingsIntoControls();
+        ShowArchiveSchedule();
         RefreshSaves();
         RefreshArchives();
         UpdateServerUiState();
@@ -98,6 +127,7 @@ public sealed partial class ServerPanel : UserControl
     public void Shown()
     {
         ServerConfigPathText.Text = HostedServerProcess.ServerConfigPath;
+        ShowArchiveSchedule();
         RefreshSaves();
         RefreshArchives();
         UpdateServerUiState();
@@ -106,7 +136,21 @@ public sealed partial class ServerPanel : UserControl
     /// <summary>
     /// Stops the hosted server gracefully when the launcher closes if requested.
     /// </summary>
-    public Task StopIfRunningAsync() => _server.IsRunning ? _server.StopGracefullyAsync() : Task.CompletedTask;
+    public async Task StopIfRunningAsync()
+    {
+        if (!_stopping && _server.IsRunning)
+        {
+            _stopping = true;
+            _nextArchiveUtc = null;
+            ShowArchiveSchedule();
+            UpdateServerUiState();
+            await _work;
+            await _server.StopGracefullyAsync();
+        }
+
+        await _session;
+        await _work;
+    }
 
     void LoadSettingsIntoControls()
     {
@@ -124,6 +168,8 @@ public sealed partial class ServerPanel : UserControl
         PauseWhenEmptyBox.IsChecked = s.PauseWhenEmpty;
         ShareModsBox.IsChecked = s.ShareMods;
         ArchiveOnStopBox.IsChecked = s.ArchiveOnStop;
+        ScheduledArchivesBox.IsChecked = s.ScheduledArchives;
+        ArchiveIntervalBox.Text = s.ArchiveIntervalMinutes.ToString(CultureInfo.InvariantCulture);
         MaxArchiveGiBBox.Text = s.MaxArchiveSizeGiB.ToString("0.##", CultureInfo.InvariantCulture);
         ServerConfigPathText.Text = HostedServerProcess.ServerConfigPath;
         if (string.IsNullOrWhiteSpace(CheckpointPathBox.Text)) CheckpointPathBox.Text = s.LegacyCheckpointPath;
@@ -223,7 +269,7 @@ public sealed partial class ServerPanel : UserControl
             ? LauncherText.Translate("No Brotli save archives in save-archives/ yet.")
             : LauncherText.Translate("{1} archive(s), {2} total compressed in save-archives/.", archives.Count, FormatSize(totalBytes));
 
-        RestoreArchiveButton.IsEnabled = items.Count > 0 && !_server.IsRunning && !_busyArchiveOrMigrate;
+        RestoreArchiveButton.IsEnabled = items.Count > 0 && !IsServerRunning && !Busy;
     }
 
     static string FormatArchiveLabel(SaveArchiveInfo info)
@@ -244,12 +290,13 @@ public sealed partial class ServerPanel : UserControl
     void UpdateServerUiState()
     {
         bool running = _server.IsRunning;
-        StartServerButton.IsEnabled = !running && !_busyArchiveOrMigrate;
-        SaveServerButton.IsEnabled = running;
-        StopServerButton.IsEnabled = running;
-        SendRconButton.IsEnabled = running;
-        RestoreArchiveButton.IsEnabled = !running && !_busyArchiveOrMigrate && ArchiveListBox.SelectedItem is ArchiveDropdownItem;
-        MigrateCheckpointButton.IsEnabled = !running && !_busyArchiveOrMigrate;
+        StartServerButton.IsEnabled = !IsServerRunning && !Busy;
+        SaveServerButton.IsEnabled = running && !Busy;
+        StopServerButton.IsEnabled = running && !_stopping;
+        SendRconButton.IsEnabled = running && !Busy;
+        ArchiveNowButton.IsEnabled = PruneArchivesButton.IsEnabled = !Busy;
+        RestoreArchiveButton.IsEnabled = !IsServerRunning && !Busy && ArchiveListBox.SelectedItem is ArchiveDropdownItem;
+        MigrateCheckpointButton.IsEnabled = !IsServerRunning && !Busy;
 
         ServerStateBadge.Text = running
             ? (_server.IsReady ? LauncherText.Translate("Running (listening)") : LauncherText.Translate("Starting..."))
@@ -269,28 +316,29 @@ public sealed partial class ServerPanel : UserControl
         }
 
         UpdateServerUiState();
-        if (!_server.IsRunning)
-            _pollTimer.Stop();
+        CheckArchiveSchedule();
     }
 
-    void OnServerProcessExited(int exitCode, string? activeSaveDir)
+    /// <summary>
+    /// An external stop can arrive during a scheduled snapshot. Let that job finish before touching the archive store again.
+    /// </summary>
+    async Task FinishSessionAsync()
     {
-        Dispatcher.UIThread.Post(async () =>
-        {
-            PollServerConsole();
-            RefreshSaves();
+        await _server.Completion;
+        _pollTimer.Stop();
+        _stopping = true;
+        _nextArchiveUtc = null;
+        PollServerConsole();
+        ShowArchiveSchedule();
+        await _work;
+        RefreshSaves();
 
-            if (_config is { HostedServer.ArchiveOnStop: true }
-                && activeSaveDir is not null
-                && File.Exists(Path.Combine(activeSaveDir, SaveFolder.QuickSaveName)))
-            {
-                await RunArchiveAndPruneAsync(activeSaveDir, autoTriggered: true);
-            }
-            else
-            {
-                _status?.Invoke(LauncherText.Translate("Dedicated server stopped (exit code {1}).", exitCode));
-            }
-        });
+        if (_config is { HostedServer.ArchiveOnStop: true } && _server.StopArchiveSlot is { } slot)
+            await ArchiveAsync(slot, onStop: true);
+        else
+            _status?.Invoke(LauncherText.Translate("Dedicated server stopped (exit code {1}).", _server.LastExitCode));
+
+        _stopping = false;
     }
 
     void SaveSlotBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -307,6 +355,76 @@ public sealed partial class ServerPanel : UserControl
     void ServerOption_Click(object? sender, RoutedEventArgs e) => SaveControlsIntoSettings();
 
     void ArchiveOnStop_Click(object? sender, RoutedEventArgs e) => SaveControlsIntoSettings();
+
+    #region Scheduled archives
+
+    /// <summary>
+    /// Other server settings must not postpone a scheduled snapshot.
+    /// </summary>
+    void ScheduleChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_updatingControls || _config is null) return;
+        var settings = _config.HostedServer;
+        bool enabled = ScheduledArchivesBox.IsChecked == true;
+        if (!int.TryParse(ArchiveIntervalBox.Text?.Trim(), out int minutes) || !HostedServerSettings.ValidInterval(minutes))
+        {
+            minutes = settings.ArchiveIntervalMinutes;
+            ArchiveIntervalBox.Text = minutes.ToString(CultureInfo.InvariantCulture);
+            _status?.Invoke(LauncherText.Translate("Archive interval must be between 1 and 1440 minutes."));
+        }
+
+        if (settings.ScheduledArchives == enabled && settings.ArchiveIntervalMinutes == minutes) return;
+        settings.ScheduledArchives = enabled;
+        settings.ArchiveIntervalMinutes = minutes;
+        _config.Save();
+        _nextArchiveUtc = null;
+        CheckArchiveSchedule();
+        ShowArchiveSchedule();
+    }
+
+    /// <summary>
+    /// The console timer also ticks off-tab. Defer while busy and never queue catch-up saves.
+    /// </summary>
+    void CheckArchiveSchedule()
+    {
+        if (_config?.HostedServer is not { ScheduledArchives: true } settings || _stopping) return;
+        if (!_server.IsRunning || !_server.IsReady || Busy) return;
+        if (!HostedServerSettings.ValidInterval(settings.ArchiveIntervalMinutes)) return;
+        var now = DateTimeOffset.UtcNow;
+        if (_nextArchiveUtc > now) return;
+
+        bool due = _nextArchiveUtc.HasValue;
+        _nextArchiveUtc = now.AddMinutes(settings.ArchiveIntervalMinutes);
+        ShowArchiveSchedule();
+        if (due) _ = RunWorkAsync(ArchiveAsync(_server.ActiveSaveName, scheduled: true));
+    }
+
+    /// <summary>
+    /// Last successful scheduled snapshot and next deadline, in local time.
+    /// </summary>
+    void ShowArchiveSchedule()
+    {
+        if (_config is null) return;
+        var settings = _config.HostedServer;
+        ArchiveIntervalBox.IsEnabled = settings.ScheduledArchives;
+        ArchiveScheduleText.Text = HostedServerSettings.ValidInterval(settings.ArchiveIntervalMinutes)
+            ? LauncherText.Translate("Last: {1} · Next: {2}", settings.LastScheduledArchiveUtc?.ToLocalTime().ToString("g") ?? "—",
+                _nextArchiveUtc?.ToLocalTime().ToString("g") ?? "—")
+            : LauncherText.Translate("Archive interval must be between 1 and 1440 minutes.");
+    }
+
+    /// <summary>
+    /// Track an operation through completion, including during a requested server stop.
+    /// </summary>
+    async Task RunWorkAsync(Task work)
+    {
+        _work = work;
+        UpdateServerUiState();
+        await work;
+        UpdateServerUiState();
+    }
+
+    #endregion
 
     void RefreshSaves_Click(object? sender, RoutedEventArgs e) => RefreshSaves();
 
@@ -332,10 +450,10 @@ public sealed partial class ServerPanel : UserControl
         await FileManager.OpenFolderAsync(window, ArchivesDirectory);
     }
 
-    void StartServer_Click(object? sender, RoutedEventArgs e)
+    async void StartServer_Click(object? sender, RoutedEventArgs e)
     {
         if (_config is null || _resolveInstall is null || _resolveClient is null) return;
-        if (!SaveControlsIntoSettings()) return;
+        if (Busy || IsServerRunning || !SaveControlsIntoSettings()) return;
 
         if (_resolveInstall() is not { } install)
         {
@@ -353,9 +471,12 @@ public sealed partial class ServerPanel : UserControl
         {
             _server.Start(exe, install, _config.HostedServer);
             _pollTimer.Start();
+            _session = FinishSessionAsync();
             PollServerConsole();
             _status?.Invoke(LauncherText.Translate("Dedicated server started ({1}) on port {2}.",
                 version, _config.HostedServer.ListenPort));
+            await _session;
+            UpdateServerUiState();
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception
             or System.Net.Sockets.SocketException or System.Security.Authentication.AuthenticationException or System.Security.Cryptography.CryptographicException)
@@ -366,20 +487,25 @@ public sealed partial class ServerPanel : UserControl
 
     async void SaveServer_Click(object? sender, RoutedEventArgs e)
     {
-        if (!_server.IsRunning) return;
-        SaveControlsIntoSettings();
+        if (!_server.IsRunning || Busy || !SaveControlsIntoSettings()) return;
+        await RunWorkAsync(SaveServerAsync());
+    }
 
+    /// <summary>
+    /// A successful manual save also changes the active slot for scheduled snapshots.
+    /// </summary>
+    async Task SaveServerAsync()
+    {
         try
         {
             string? requestedName = string.IsNullOrWhiteSpace(SaveNameBox.Text) ? null : SaveNameBox.Text.Trim();
             string reply = await _server.SaveWorldAsync(requestedName);
             PollServerConsole();
             RefreshSaves();
-            _status?.Invoke(reply.Length > 0
-                ? LauncherText.Translate("Server saved: {1}", reply)
-                : LauncherText.Translate("Save command sent to dedicated server."));
+            _status?.Invoke(LauncherText.Translate("Server saved: {1}", reply));
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or System.Net.Sockets.SocketException)
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or System.Net.Sockets.SocketException
+            or ArgumentException or InvalidDataException or UnauthorizedAccessException)
         {
             _status?.Invoke(LauncherText.Translate("Server save failed: {1}", ex.Message));
         }
@@ -391,8 +517,7 @@ public sealed partial class ServerPanel : UserControl
 
         StopServerButton.IsEnabled = false;
         _status?.Invoke(LauncherText.Translate("Saving and stopping dedicated server..."));
-        await _server.StopGracefullyAsync();
-        PollServerConsole();
+        await StopIfRunningAsync();
     }
 
     async void JoinLocalServer_Click(object? sender, RoutedEventArgs e)
@@ -418,9 +543,17 @@ public sealed partial class ServerPanel : UserControl
     async Task SubmitRconCommandAsync()
     {
         string cmd = RconCommandBox.Text?.Trim() ?? "";
-        if (cmd.Length == 0 || !_server.IsRunning) return;
+        if (cmd.Length == 0 || !_server.IsRunning || Busy) return;
 
         RconCommandBox.Text = "";
+        await RunWorkAsync(SendCommandAsync(cmd));
+    }
+
+    /// <summary>
+    /// A console command can itself initiate a save or load.
+    /// </summary>
+    async Task SendCommandAsync(string cmd)
+    {
         try
         {
             await _server.ExecuteRconAsync(cmd);
@@ -436,9 +569,7 @@ public sealed partial class ServerPanel : UserControl
 
     async void ArchiveNow_Click(object? sender, RoutedEventArgs e)
     {
-        if (_config is null || _busyArchiveOrMigrate) return;
-        if (!SaveControlsIntoSettings()) return;
-
+        if (_config is null || Busy || !SaveControlsIntoSettings()) return;
         string slotName = SaveNameBox.Text?.Trim() ?? "";
         if (slotName.Length == 0)
         {
@@ -446,39 +577,31 @@ public sealed partial class ServerPanel : UserControl
             return;
         }
 
-        if (_server.IsRunning)
-        {
-            try
-            {
-                await _server.SaveWorldAsync(slotName);
-            }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or System.Net.Sockets.SocketException)
-            {
-                _status?.Invoke(LauncherText.Translate("Could not flush live save before archiving: {1}", ex.Message));
-                return;
-            }
-        }
-
-        string saveDir = Path.Combine(SavesDirectory, slotName);
-        if (!File.Exists(Path.Combine(saveDir, SaveFolder.QuickSaveName)))
-        {
-            _status?.Invoke(LauncherText.Translate("Save folder '{1}' was not found under save/.", slotName));
-            return;
-        }
-
-        await RunArchiveAndPruneAsync(saveDir, autoTriggered: false);
+        await RunWorkAsync(ArchiveAsync(slotName));
     }
 
-    async Task RunArchiveAndPruneAsync(string saveDir, bool autoTriggered)
+    /// <summary>
+    /// Scheduled and manual archives flush the live slot first. On exit the server has already stopped writing.
+    /// </summary>
+    async Task ArchiveAsync(string slot, bool scheduled = false, bool onStop = false)
     {
         if (_config is null) return;
-
-        _busyArchiveOrMigrate = true;
-        UpdateServerUiState();
         double maxGiB = _config.HostedServer.MaxArchiveSizeGiB;
         try
         {
-            _status?.Invoke(LauncherText.Translate("Compressing save '{1}' with Brotli...", Path.GetFileName(saveDir)));
+            if (scheduled || _server.IsRunning)
+            {
+                await _server.SaveWorldAsync(slot);
+                RefreshSaves();
+            }
+
+            string saveDir = SaveCatalog.SlotFolder(SavesDirectory, slot);
+            if (!File.Exists(Path.Combine(saveDir, SaveFolder.QuickSaveName)))
+            {
+                _status?.Invoke(LauncherText.Translate("Save folder '{1}' was not found under save/.", slot));
+                return;
+            }
+            _status?.Invoke(LauncherText.Translate("Compressing save '{1}' with Brotli...", slot));
             var (archive, prune) = await Task.Run(() =>
             {
                 var created = SaveArchiveStore.CreateArchive(saveDir, ArchivesDirectory);
@@ -487,28 +610,30 @@ public sealed partial class ServerPanel : UserControl
             });
 
             RefreshArchives();
-            _status?.Invoke(autoTriggered
+            if (scheduled)
+            {
+                _config.HostedServer.LastScheduledArchiveUtc = archive.Manifest.CreatedUtc;
+                ShowArchiveSchedule();
+                _config.Save();
+            }
+            _status?.Invoke(onStop
                 ? LauncherText.Translate("Server stopped; archived '{1}' ({2}, {3} old archive(s) pruned).",
                     archive.Manifest.SaveName, FormatSize(archive.CompressedBytes), prune.DeletedCount)
                 : LauncherText.Translate("Archived '{1}' -> {2} ({3}, {4} pruned).",
                     archive.Manifest.SaveName, archive.FolderName, FormatSize(archive.CompressedBytes), prune.DeletedCount));
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException
+            or InvalidOperationException or OperationCanceledException or System.Net.Sockets.SocketException or System.Text.Json.JsonException)
         {
-            _status?.Invoke(LauncherText.Translate("Save archive failed: {1}", ex.Message));
-        }
-        finally
-        {
-            _busyArchiveOrMigrate = false;
-            UpdateServerUiState();
+            string message = LauncherText.Translate("Save archive failed: {1}", ex.Message);
+            _server.AppendExternalLine(message);
+            _status?.Invoke(message);
         }
     }
 
     async void PruneArchives_Click(object? sender, RoutedEventArgs e)
     {
-        if (_config is null || _busyArchiveOrMigrate) return;
-        if (!SaveControlsIntoSettings()) return;
-
+        if (_config is null || Busy || !SaveControlsIntoSettings()) return;
         double maxGiB = _config.HostedServer.MaxArchiveSizeGiB;
         if (maxGiB <= 0)
         {
@@ -516,8 +641,14 @@ public sealed partial class ServerPanel : UserControl
             return;
         }
 
-        _busyArchiveOrMigrate = true;
-        UpdateServerUiState();
+        await RunWorkAsync(PruneAsync(maxGiB));
+    }
+
+    /// <summary>
+    /// Prune the shared archive store between snapshots.
+    /// </summary>
+    async Task PruneAsync(double maxGiB)
+    {
         try
         {
             var result = await Task.Run(() => SaveArchiveRetention.Prune(ArchivesDirectory, maxGiB));
@@ -529,16 +660,11 @@ public sealed partial class ServerPanel : UserControl
         {
             _status?.Invoke(LauncherText.Translate("Archive prune failed: {1}", ex.Message));
         }
-        finally
-        {
-            _busyArchiveOrMigrate = false;
-            UpdateServerUiState();
-        }
     }
 
     async void RestoreArchive_Click(object? sender, RoutedEventArgs e)
     {
-        if (_server.IsRunning || _busyArchiveOrMigrate || ArchiveListBox.SelectedItem is not ArchiveDropdownItem selected)
+        if (IsServerRunning || Busy || ArchiveListBox.SelectedItem is not ArchiveDropdownItem selected)
             return;
 
         string targetName = !string.IsNullOrWhiteSpace(SaveNameBox.Text)
@@ -615,7 +741,7 @@ public sealed partial class ServerPanel : UserControl
 
     async void MigrateCheckpoint_Click(object? sender, RoutedEventArgs e)
     {
-        if (_server.IsRunning || _busyArchiveOrMigrate) return;
+        if (IsServerRunning || Busy) return;
 
         string checkpointPath = CheckpointPathBox.Text?.Trim() ?? "";
         if (checkpointPath.Length == 0 || !Directory.Exists(checkpointPath))

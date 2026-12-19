@@ -128,9 +128,24 @@
                   <TextBox Grid.Column="2" x:Name="MaxArchiveGiBBox" PlaceholderText="2.0"
                            ToolTip.Tip="Maximum archive directory size in GiB (0 disables automatic pruning)"
                            LostFocus="ServerField_LostFocus" />
-                  <Button Grid.Column="4" Content="Prune now" Click="PruneArchives_Click" />
-                  <Button Grid.Column="6" Content="Archive save now" Click="ArchiveNow_Click" />
+                  <Button Grid.Column="4" x:Name="PruneArchivesButton" Content="Prune now" Click="PruneArchives_Click" />
+                  <Button Grid.Column="6" x:Name="ArchiveNowButton" Content="Archive save now" Click="ArchiveNow_Click" />
                 </Grid>
+              </Grid>
+            </Border>
+
+            <Border Classes="row">
+              <Grid ColumnDefinitions="*,500">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                  <CheckBox x:Name="ScheduledArchivesBox" Click="ScheduleChanged">
+                    <TextBlock Text="Scheduled archives" FontSize="13" FontWeight="Medium" />
+                  </CheckBox>
+                  <TextBlock x:Name="ArchiveScheduleText" Classes="desc" TextWrapping="Wrap" />
+                </StackPanel>
+                <DockPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBox DockPanel.Dock="Right" x:Name="ArchiveIntervalBox" Width="100" LostFocus="ScheduleChanged" />
+                  <TextBlock Classes="name" Text="Interval in minutes (1–1440)" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
+                </DockPanel>
               </Grid>
             </Border>
 

@@ -8580,6 +8580,21 @@ msgstr "Взаимная война"
 msgid "Mutual war is set."
 msgstr "Взаимная война настроена."
 
+msgid "Scheduled archives"
+msgstr "Архивация по расписанию"
+
+msgid "Interval in minutes (1–1440)"
+msgstr "Интервал в минутах (1–1440)"
+
+msgid "Archive interval must be between 1 and 1440 minutes."
+msgstr "Интервал архивации должен составлять от 1 до 1440 минут."
+
+msgid "Last: {1} · Next: {2}"
+msgstr "Последняя: {1} · Следующая: {2}"
+
+msgid "The server did not update save '{1}'."
+msgstr "Сервер не обновил сохранение «{1}»."
+
 msgid "Off"
 msgstr "Выкл"
 

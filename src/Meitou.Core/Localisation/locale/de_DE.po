@@ -8577,6 +8577,21 @@ msgstr "Gegenseitiger Krieg"
 msgid "Mutual war is set."
 msgstr "Gegenseitiger Krieg ist eingestellt."
 
+msgid "Scheduled archives"
+msgstr "Geplante Archivierung"
+
+msgid "Interval in minutes (1–1440)"
+msgstr "Intervall in Minuten (1–1440)"
+
+msgid "Archive interval must be between 1 and 1440 minutes."
+msgstr "Das Archivierungsintervall muss zwischen 1 und 1440 Minuten liegen."
+
+msgid "Last: {1} · Next: {2}"
+msgstr "Zuletzt: {1} · Nächster Termin: {2}"
+
+msgid "The server did not update save '{1}'."
+msgstr "Der Server hat den Spielstand „{1}“ nicht aktualisiert."
+
 msgid "Off"
 msgstr "Aus"
 

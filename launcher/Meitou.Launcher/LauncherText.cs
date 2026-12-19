@@ -72,7 +72,7 @@ static class LauncherText
     static bool HoldsData(Control control) => control is ComboBox or ListBox
         or ContentControl { Name: "ReleaseNotes" } or StackPanel { Name: "NewsPanel" } or TextBlock { Name: "ContinueSaveText" }
         or TextBlock { Name: "ActiveIdentityText" } or TextBox { Name: "ServerConsoleOutputBox" }
-        or TextBlock { Name: "MigrationReportText" }
+        or TextBlock { Name: "MigrationReportText" or "ArchiveScheduleText" }
         or Benchmarks.BenchmarkPage;
 
     static void TranslateItems(ComboBox combo, IDictionary<Control, string> originals)

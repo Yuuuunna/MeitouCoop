@@ -243,12 +243,30 @@ public sealed partial class MainWindow : Window
     /// </summary>
     void WireWindowEvents()
     {
-        Closing += (_, _) =>
+        bool waitingForServer = false;
+        Closing += async (_, e) =>
         {
+            if (waitingForServer)
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            Task stop = ServerPage.StopIfRunningAsync();
+            if (!stop.IsCompletedSuccessfully)
+            {
+                e.Cancel = true;
+                waitingForServer = true;
+                Status(Tr("Saving and stopping dedicated server..."));
+                await stop;
+                waitingForServer = false;
+                Close();
+                return;
+            }
+
             SaveWindowSize();
             _workshopSync.Stop();
             BenchmarkPage.Stop();
-            _ = ServerPage.StopIfRunningAsync();
             if (_graphicsSave?.IsEnabled == true) SaveGame();
         };
 

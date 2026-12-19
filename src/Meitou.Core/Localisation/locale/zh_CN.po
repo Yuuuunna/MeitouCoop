@@ -512,6 +512,21 @@ msgstr "自定义"
 msgid "On"
 msgstr "开"
 
+msgid "Scheduled archives"
+msgstr "定时归档"
+
+msgid "Interval in minutes (1–1440)"
+msgstr "归档间隔（1–1440 分钟）"
+
+msgid "Archive interval must be between 1 and 1440 minutes."
+msgstr "归档间隔必须为 1 到 1440 分钟。"
+
+msgid "Last: {1} · Next: {2}"
+msgstr "上次：{1} · 下次：{2}"
+
+msgid "The server did not update save '{1}'."
+msgstr "服务器未更新存档“{1}”。"
+
 msgid "Off"
 msgstr "关"
 

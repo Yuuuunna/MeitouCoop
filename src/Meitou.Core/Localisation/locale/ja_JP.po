@@ -8574,6 +8574,21 @@ msgstr "相互宣戦"
 msgid "Mutual war is set."
 msgstr "相互宣戦を設定しました。"
 
+msgid "Scheduled archives"
+msgstr "定期アーカイブ"
+
+msgid "Interval in minutes (1–1440)"
+msgstr "作成間隔（1～1440 分）"
+
+msgid "Archive interval must be between 1 and 1440 minutes."
+msgstr "アーカイブの作成間隔は 1～1440 分の範囲で指定してください。"
+
+msgid "Last: {1} · Next: {2}"
+msgstr "前回：{1} · 次回：{2}"
+
+msgid "The server did not update save '{1}'."
+msgstr "サーバーはセーブデータ「{1}」を更新しませんでした。"
+
 msgid "Off"
 msgstr "オフ"
 

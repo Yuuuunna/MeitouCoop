@@ -2,6 +2,10 @@
 
 Released with tags `launcher-v<version>` by `.github/workflows/launcher-release.yml`; each release needs its `## v<version>` section.
 
+## Unreleased
+
+- Schedule hosted server backups every 1–1440 minutes, see the last and next times, and finish archiving before the launcher closes.
+
 ## v1.26.3
 
 - Import legacy Coop launcher preferences, remembered servers and hosting options once. Remove the import bridge after this release.
