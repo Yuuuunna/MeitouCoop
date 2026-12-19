@@ -90,33 +90,41 @@ public static class SaveLastingIds
             w.WriteStartArray("characters");
             foreach (var e in entries) WriteEntry(w, e);
             w.WriteEndArray();
-            if (starters is not null)
-            {
-                w.WriteStartArray("starters");
-                foreach (var s in starters)
-                {
-                    w.WriteStartObject();
-                    w.WriteString("player", s.Player);
-                    w.WriteNumber("id", s.Id);
-                    w.WriteBoolean("dead", s.Dead);
-                    if (s.Entity != 0) w.WriteNumber("entity", s.Entity);
-                    w.WriteEndObject();
-                }
-                w.WriteEndArray();
-            }
-            if (starterOwners is not null)
-            {
-                w.WriteStartArray("starterOwners");
-                foreach (string owner in starterOwners)
-                {
-                    if (!string.IsNullOrEmpty(owner)) w.WriteStringValue(owner);
-                }
-                w.WriteEndArray();
-            }
+            WriteStarters(w, starters, starterOwners);
             w.WriteEndObject();
         }
 
         return stream.ToArray();
+    }
+
+    /// <summary>
+    /// Writes starter provenance independently of character handle changes.
+    /// </summary>
+    static void WriteStarters(Utf8JsonWriter w, IEnumerable<Starter>? starters, IEnumerable<string>? starterOwners)
+    {
+        if (starters is not null)
+        {
+            w.WriteStartArray("starters");
+            foreach (var s in starters)
+            {
+                w.WriteStartObject();
+                w.WriteString("player", s.Player);
+                w.WriteNumber("id", s.Id);
+                w.WriteBoolean("dead", s.Dead);
+                if (s.Entity != 0) w.WriteNumber("entity", s.Entity);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+        if (starterOwners is not null)
+        {
+            w.WriteStartArray("starterOwners");
+            foreach (string owner in starterOwners)
+            {
+                if (!string.IsNullOrEmpty(owner)) w.WriteStringValue(owner);
+            }
+            w.WriteEndArray();
+        }
     }
 
     /// <summary>
@@ -195,9 +203,42 @@ public static class SaveLastingIds
         }
         if (element.ValueKind == JsonValueKind.Number && element.TryGetUInt64(out ulong num))
         {
-            return num <= 1 ? "#0" : "#" + num.ToString(CultureInfo.InvariantCulture);
+            return LegacyOwner(num);
         }
         return null;
+    }
+
+    /// <summary>
+    /// Legacy player one was the local host. Later players retain their Coop number until their account is bound.
+    /// </summary>
+    public static string LegacyOwner(ulong player) => player <= 1 ? "#0" : "#" + player.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Reassigns only recorded Coop owners, including empty rosters. Keep character entries and unknown sidecar fields intact.
+    /// </summary>
+    public static byte[] BindCoopOwners(byte[] json, IReadOnlyDictionary<ulong, string> bindings)
+    {
+        if (bindings.Count == 0) return json;
+        var keys = bindings.ToDictionary(pair => LegacyOwner(pair.Key), pair => pair.Value, StringComparer.Ordinal);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("starters", out _)) return json;
+        if (ReadStarters(root) is not { } starters) throw new InvalidDataException("Invalid Coop starter records.");
+        var owners = ReadOwners(root);
+        if (!owners.Any(keys.ContainsKey) && !starters.Any(s => keys.ContainsKey(s.Player))) return json;
+
+        string Bound(string owner) => keys.GetValueOrDefault(owner, owner);
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            foreach (var property in root.EnumerateObject())
+                if (property.Name is not ("starters" or "starterOwners")) property.WriteTo(writer);
+
+            WriteStarters(writer, starters.Select(s => s with { Player = Bound(s.Player) }), owners.Select(Bound).Distinct(StringComparer.Ordinal));
+            writer.WriteEndObject();
+        }
+        return stream.ToArray();
     }
 
     /// <summary>

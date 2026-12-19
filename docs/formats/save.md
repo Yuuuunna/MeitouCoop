@@ -335,6 +335,11 @@ load note, and a malformed entry or one repeating a handle or id is dropped alon
 naming a character of the reloaded save; a hand-made file with a non-object entry, a text handle part, a repeated id, a repeated handle and an id of
 0 keeps only its two good entries.
 
+Optional `starters` rows hold the owner's member key (`player`), lasting `id`, `dead` flag and optional Coop `entity`. `starterOwners` also records
+owners with empty rosters. Coop migration and authenticated claims map the old player number to the bound key independently of faction membership.
+**Observed** (win-x64, `SaveLastingIds.BindCoopOwners` on a six-starter multiplayer save before and after resaving): both numeric and
+`#N` owners mapped the pre-bound player's two starters, preserving all character entries, starter ids, entities and death flags.
+
 ### Clans
 
 **Engine**, Meitou only ([players](../simulation.md#players)): `meitou-factions/` at the save folder's root (`SaveFolder.ClansDirectory`, `SaveClans`,

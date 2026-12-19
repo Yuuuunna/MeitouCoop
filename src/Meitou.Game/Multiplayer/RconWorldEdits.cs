@@ -53,7 +53,7 @@ sealed class RconWorldEdits(Func<(World World, PopulationData Data)?> scope, Fun
         ("build", "build \"<building>\" <x> <z> --player <p> [--yaw <deg>]", "place a finished building owned by a player's faction"),
         ("unbuild", "unbuild <building id>", "remove a player-built building and what is mounted in it, without refund"),
         ("restartclan", "restartclan <player>", "restart a player in a new clan; a clan they were alone in dies and is dissolved"),
-        ("legacy-coop-bind", "legacy-coop-bind <key> <faction-hex> <world>", "bind a verified legacy Coop account before it joins"),
+        ("legacy-coop-bind", "legacy-coop-bind <key> <faction-hex> <world> <coop-player>", "bind a verified legacy Coop account before it joins"),
     ];
 
     /// <summary>
@@ -103,7 +103,9 @@ sealed class RconWorldEdits(Func<(World World, PopulationData Data)?> scope, Fun
     /// <summary>Applies the launcher's authenticated claim only to the migrated save currently loaded.</summary>
     static string BindLegacyCoop(World world, PopulationData data, List<string> args)
     {
-        if (args is not [var key, var target, var worldHash] || !key.StartsWith("key_", StringComparison.Ordinal)
+        if (args is not [var key, var target, var worldHash, var player]) return "error: invalid claim";
+        if (!ulong.TryParse(player, NumberStyles.None, CultureInfo.InvariantCulture, out ulong id) || id == 0) return "error: invalid player";
+        if (!key.StartsWith("key_", StringComparison.Ordinal)
             || !Meitou.Simulation.Replication.Protocol.JoinProof.IsIdentity(key)) return "error: invalid claim";
         if (target.Length is < 2 or > 512 || target.Length % 2 != 0 || !target.All(char.IsAsciiHexDigit))
             return "error: invalid faction";
@@ -116,7 +118,11 @@ sealed class RconWorldEdits(Func<(World World, PopulationData Data)?> scope, Fun
         string factionId = System.Text.Encoding.UTF8.GetString(Convert.FromHexString(target));
         var faction = world.Players.Of(data.Relations.IndexOf(factionId));
         if (faction is null || faction.Dissolved) return "error: old faction unavailable";
-        if (world.Players.FactionOfPlayer(key) == faction) return "bound";
+        if (world.Players.FactionOfPlayer(key) == faction)
+        {
+            world.StartProvenance.BindCoopOwner(id, key);
+            return "bound";
+        }
         if (world.Players.Seats.Any(seat => seat.Id > 0 && !seat.Away && (seat.Faction == faction || seat.PlayerId == key)))
             return "error: old faction or claiming player is online";
 
@@ -127,6 +133,7 @@ sealed class RconWorldEdits(Func<(World World, PopulationData Data)?> scope, Fun
             Simulation.Factions.SquadManagement.SelectLeader(world, previous);
         }
         else world.Players.Rebind(key, faction);
+        world.StartProvenance.BindCoopOwner(id, key);
         return "bound";
     }
 

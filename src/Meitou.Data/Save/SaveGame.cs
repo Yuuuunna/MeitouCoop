@@ -290,6 +290,22 @@ public sealed class SaveGame
         if (folder.Exists(SaveFolder.MapPatchesName)) MapPatches = folder.ReadAllBytes(SaveFolder.MapPatchesName);
         Clans = SaveClans.Read(folder, Problems);
         HouseMarketFile.Read(folder, this);
+        RestoreCoopOwners(folder);
+    }
+
+    /// <summary>
+    /// Earlier migrations wrote the pre-bindings only to the report. Multiple accounts can share a faction.
+    /// </summary>
+    void RestoreCoopOwners(SaveFolder folder)
+    {
+        const string report = CoopCheckpointMigrator.MigrationReportFileName;
+        if (LastingIds is null || !folder.Exists(report)) return;
+
+        using var doc = System.Text.Json.JsonDocument.Parse(folder.ReadAllBytes(report));
+        var keys = doc.RootElement.GetProperty("accounts").EnumerateArray()
+            .Where(row => row.TryGetProperty("boundPlayerKey", out _))
+            .ToDictionary(row => row.GetProperty("coopPlayerId").GetUInt64(), row => row.GetProperty("boundPlayerKey").GetString()!);
+        LastingIds = SaveLastingIds.BindCoopOwners(LastingIds, keys);
     }
 
     /// <summary>

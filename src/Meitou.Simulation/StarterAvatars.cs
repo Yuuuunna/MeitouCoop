@@ -215,6 +215,24 @@ public sealed class StarterAvatars
     }
 
     /// <summary>
+    /// Transfers the authenticated Coop account's entire roster, including dead starters and successors.
+    /// </summary>
+    internal void BindCoopOwner(ulong player, string key)
+    {
+        string old = SaveLastingIds.LegacyOwner(player);
+        if (!_owners.Remove(old)) return;
+
+        _owners.Add(key);
+        _rosters.Remove(old);
+        _rosters.Remove(key);
+        foreach (var id in _starters.Keys.ToArray())
+        {
+            var row = _starters[id];
+            if (row.Player == old) _starters[id] = row with { Player = key };
+        }
+    }
+
+    /// <summary>
     /// Exports persisted starter state.
     /// </summary>
     public (IReadOnlyList<SaveLastingIds.Starter> Starters, IReadOnlyList<string> Owners) Capture()

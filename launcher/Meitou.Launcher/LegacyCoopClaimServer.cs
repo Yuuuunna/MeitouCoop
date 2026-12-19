@@ -24,7 +24,7 @@ sealed class LegacyCoopClaimServer : IDisposable
     readonly Dictionary<string, Account> _names;
     readonly Lock _passwordGate = new();
     readonly Dictionary<Guid, (long Started, int Attempts)> _passwordAttempts = [];
-    readonly Dictionary<Guid, string> _factions;
+    readonly Dictionary<Guid, (string Faction, ulong Player)> _factions;
     readonly Dictionary<Guid, string> _claims;
     readonly X509Certificate2 _certificate;
     readonly TcpListener _listener;
@@ -49,9 +49,10 @@ sealed class LegacyCoopClaimServer : IDisposable
             if (!row.TryGetProperty("provider", out var provider) || provider.GetString() != "local-token") continue;
             if (!Guid.TryParse(row.GetProperty("subject").GetString(), out Guid account) || account == Guid.Empty) continue;
             string faction = row.GetProperty("targetFactionId").GetString()!;
-            if (_factions.TryGetValue(account, out string? other) && other != faction)
-                throw new InvalidDataException("A legacy Coop account maps to multiple factions.");
-            _factions[account] = faction;
+            var identity = (faction, row.GetProperty("coopPlayerId").GetUInt64());
+            if (_factions.TryGetValue(account, out var other) && other != identity)
+                throw new InvalidDataException("A legacy Coop account maps to multiple players.");
+            _factions[account] = identity;
             if (Optional(row, "boundPlayerKey") is { } bound) prebound.Add(account, bound);
         }
         if (_factions.Count == 0) throw new InvalidDataException("This migration report has no legacy Coop accounts to claim.");
@@ -77,6 +78,7 @@ sealed class LegacyCoopClaimServer : IDisposable
         {
             if (!_certificate.HasPrivateKey || _certificate.NotAfter.ToUniversalTime() <= DateTime.UtcNow)
                 throw new AuthenticationException("The legacy Coop server certificate is expired or has no private key.");
+            RestoreClaimedStarters();
             _listener.Start(16);
         }
         catch
@@ -84,6 +86,20 @@ sealed class LegacyCoopClaimServer : IDisposable
             _certificate.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Repair previous claims before the dedicated server reads the save, even when the player rejoins without claiming again.
+    /// </summary>
+    void RestoreClaimedStarters()
+    {
+        string path = Path.Combine(_save, SaveFolder.LastingIdsName);
+        if (_claims.Count == 0 || !File.Exists(path)) return;
+
+        var keys = _claims.ToDictionary(pair => _factions[pair.Key].Player, pair => pair.Value);
+        byte[] original = File.ReadAllBytes(path);
+        byte[] updated = SaveLastingIds.BindCoopOwners(original, keys);
+        if (updated != original) AtomicFile.WriteAllBytes(path, updated);
     }
 
     static string FindOldData(string source)
@@ -209,7 +225,7 @@ sealed class LegacyCoopClaimServer : IDisposable
     {
         string? key = LegacyCoopClaimProtocol.Identity(request, challenge);
         Guid account = key is null ? Guid.Empty : Authenticate(request);
-        if (key is null || !_factions.TryGetValue(account, out string? faction))
+        if (key is null || !_factions.TryGetValue(account, out var identity))
         {
             await Task.Delay(750, token);
             return new(false, "credentials");
@@ -227,8 +243,9 @@ sealed class LegacyCoopClaimServer : IDisposable
                 _claims.Add(account, key);
             }
 
+            var (faction, player) = identity;
             string target = Convert.ToHexString(Encoding.UTF8.GetBytes(faction));
-            string command = string.Join(' ', "legacy-coop-bind", key, target, _world);
+            string command = string.Join(' ', "legacy-coop-bind", key, target, _world, player.ToString(System.Globalization.CultureInfo.InvariantCulture));
             string result = await ServerRconClient.ExecuteAsync(_rconPort, _rconPassword, command, token);
             if (result != "bound")
             {

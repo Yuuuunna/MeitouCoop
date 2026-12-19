@@ -343,6 +343,12 @@ public static partial class CoopCheckpointMigrator
             requestedBindings,
             clans);
 
+        if (game.LastingIds is { } ids)
+        {
+            var keys = migratedAccounts.Where(a => a.BoundPlayerKey is not null).ToDictionary(a => a.CoopPlayerId, a => a.BoundPlayerKey!);
+            game.LastingIds = SaveLastingIds.BindCoopOwners(ids, keys);
+        }
+
         var migratedClans = BuildClanSummaries(clans, migratedAccounts);
         int hostSquadCount = game.Platoons.Count(p => p.FactionId == basePlayerFactionId && p.IsLoaded);
         int hostCharCount = game.Platoons.Where(p => p.FactionId == basePlayerFactionId).Sum(p => p.Characters.Count);
