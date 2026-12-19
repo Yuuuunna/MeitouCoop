@@ -18,7 +18,7 @@ static class HeldItemTheft
     {
         ItemHolder.Character => world.Characters.TryResolveNext(held.From.Character, out int s) && world.Characters.Cold(s) is { } c
                 && (seat.Faction.Includes(c) || c.Faction == seat.Faction.Index || FilteredOwn(world, held, s)),
-        ItemHolder.Site => OwnerOf(world, seat, held.From.Site) == seat.Faction.Index,
+        ItemHolder.Site => Delegated(world, seat, held) || OwnerOf(world, seat, held.From.Site) == seat.Faction.Index,
         ItemHolder.Nowhere => true,
         _ => false,
     };
@@ -26,6 +26,9 @@ static class HeldItemTheft
     /// <summary>
     /// Whether an inventory access filter makes slot <paramref name="owner"/>'s belongings the player's own for the held item's actor.
     /// </summary>
+    static bool Delegated(World world, PlayerSeat seat, HeldItem held) =>
+        held.DelegatedDonor >= 0 && ContainerAccess.DelegationValid(world, seat, held.From.Site, held.DelegatedDonor);
+
     static bool FilteredOwn(World world, HeldItem held, int owner) =>
         world.InventoryAccessFilters.Active && world.Characters.TryResolveNext(held.Actor, out int a)
         && Carrying.CarrySystem.OwnInventory(world, a, owner);
@@ -51,6 +54,8 @@ static class HeldItemTheft
     internal static StolenMark MarkFor(World world, PlayerSeat seat, HeldItem held, CharacterCold? taker, bool overwrite, string? site = null)
     {
         var item = held.Item;
+        if (Delegated(world, seat, held))
+            return taker is not null ? PutMark(item, taker.Faction) : site is not null ? PutMark(item, OwnerOf(world, seat, site)) : item.Mark;
         if (taker is not null)
             return item.StolenFrom >= 0 && item.StolenFrom == taker.Faction ? StolenMark.None : TheftMark(world, held, taker.Faction, overwrite);
         if (site is null) return item.Mark;
@@ -63,7 +68,8 @@ static class HeldItemTheft
     /// The stolen mark a held item gets when dropped on the ground out of a non-player character's window: the body's when the take marks
     /// (<see cref="Crime.CrimeSystem.MarksTheft"/>) and the item is unmarked, else unchanged.
     /// </summary>
-    internal static StolenMark MarkForDrop(World world, HeldItem held) => TheftMark(world, held, -1, overwrite: false);
+    internal static StolenMark MarkForDrop(World world, PlayerSeat seat, HeldItem held) =>
+        Delegated(world, seat, held) ? held.Item.Mark : TheftMark(world, held, -1, overwrite: false);
 
     /// <summary>
     /// The faction owning the container or machine at <paramref name="site"/>: a container's or town machine's owner, else a machine's of a human
@@ -148,6 +154,7 @@ static class HeldItemTheft
     /// </summary>
     internal static bool Caught(World world, PlayerSeat seat, HeldItem held, Crime.CrimeSystem.TakeKind kind)
     {
+        if (Delegated(world, seat, held)) return false;
         bool caught = Rolled(world, seat, held, kind);
         if (caught) ReportTake(world, seat, held, held.Item.Quantity, caught: true);
         return caught;
@@ -176,7 +183,7 @@ static class HeldItemTheft
     /// </summary>
     internal static void ReportTake(World world, PlayerSeat seat, HeldItem held, int units, bool caught)
     {
-        if (!world.GoodsTakenObservers.Active) return;
+        if (!world.GoodsTakenObservers.Active || Delegated(world, seat, held)) return;
 
         var item = held.Item;
         if (held.From.Holder == ItemHolder.Site)

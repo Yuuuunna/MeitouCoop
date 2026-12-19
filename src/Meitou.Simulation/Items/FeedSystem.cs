@@ -112,6 +112,14 @@ public sealed class FeedSystem(ItemFactory items, FeedSettings? settings = null)
                 (from, food) = (bag, packed);
             if (food is null && world.Players.WithHuman(world, cold) && med.Hunger < ShareBelow && (SquadAiRules.For(world, cold) & SquadAi.Share) != 0)
                 (from, food) = FromMates(world, i, cold, race, animal);
+            if (food is null && world.SystemOf<Production.ProductionSystem>()?.SharedSupply(world, cold,
+                items => Best(items, race, animal)) is { } shared)
+            {
+                Eat(world, i, med, shared.Owner, shared.Item);
+                world.Machines.Touch();
+                continue;
+            }
+
             if (food is null || from is null) continue;
             Eat(world, i, med, from, food);
         }

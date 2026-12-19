@@ -84,17 +84,35 @@ public sealed record ArrangeMachine(string Site) : SimCommand;
 /// <summary>
 /// Queues a research (paying its cost from the research benches when it was never paid).
 /// </summary>
-public sealed record QueueResearch(string Research) : SimCommand;
+public sealed record QueueResearch(string Research) : SimCommand
+{
+    /// <summary>
+    /// A specifically opened research bench, or null for the seat's own research queue.
+    /// </summary>
+    public string? BenchSite { get; init; }
+}
 
 /// <summary>
 /// Takes a research off the queue; its progress is kept for when it is queued again.
 /// </summary>
-public sealed record CancelResearch(string Research) : SimCommand;
+public sealed record CancelResearch(string Research) : SimCommand
+{
+    /// <summary>
+    /// A specifically opened research bench, or null for the seat's own research queue.
+    /// </summary>
+    public string? BenchSite { get; init; }
+}
 
 /// <summary>
 /// Moves a queued research to the position of another queued research.
 /// </summary>
-public sealed record MoveResearch(string Research, string Target) : SimCommand;
+public sealed record MoveResearch(string Research, string Target) : SimCommand
+{
+    /// <summary>
+    /// A specifically opened research bench, or null for the seat's own research queue.
+    /// </summary>
+    public string? BenchSite { get; init; }
+}
 
 /// <summary>
 /// Queues a craft at a crafting bench: an option's key (<see cref="Meitou.Data.Gameplay.Construction.CraftOption.Key"/>), <paramref name="Count"/>

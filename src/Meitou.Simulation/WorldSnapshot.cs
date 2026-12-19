@@ -1770,6 +1770,30 @@ public sealed record WorldSnapshot(
     /// </summary>
     [SnapshotBucket(SnapshotBucket.Seat)]
     public string? InspectedOwnMachine { get; init; }
+
+    /// <summary>
+    /// The actual bench and the research that its owner permits this seat to administer. Never another clan's research without a valid bench.
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Seat)]
+    public Production.ResearchSnapshot? InspectedBenchResearch { get; init; }
+
+    /// <summary>
+    /// The inspected or opened machine id that the bench research command may name.
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Seat)]
+    public string? InspectedBenchResearchSite { get; init; }
+
+    /// <summary>
+    /// Useable building catalogues of clans that currently share assets with this seat. Never contains any owner's other private faction state.
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Seat)]
+    public IReadOnlyDictionary<int, IReadOnlySet<string>> AlliedBaseBlueprints { get; init; } = NoAlliedBlueprints;
+
+    /// <summary>
+    /// No delegated building catalogues.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<int, IReadOnlySet<string>> NoAlliedBlueprints =
+        new Dictionary<int, IReadOnlySet<string>>();
     /// <summary>
     /// The gun numbers of the building the HUD shows when it is a turret (its Stats 1 gun lines); null for others.
     /// </summary>
@@ -2099,6 +2123,9 @@ public sealed record WorldSnapshot(
             InspectedLevelPower = seat.InspectedLevelPower,
             InspectedTownMachine = seat.InspectedTownMachine,
             InspectedOwnMachine = seat.InspectedOwnMachine,
+            InspectedBenchResearchSite = seat.InspectedBenchResearchSite,
+            InspectedBenchResearch = seat.InspectedBenchResearch,
+            AlliedBaseBlueprints = seat.AlliedBaseBlueprints,
             InspectedTurret = seat.InspectedTurret,
             Machines = seat.Machines,
             ContainerSections = seat.ContainerSections,

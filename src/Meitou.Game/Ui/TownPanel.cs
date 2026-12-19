@@ -95,7 +95,7 @@ sealed class TownPanel(PlayerInterface player)
         }
         else
         {
-            b.Disabled.Add(TownNameBox);
+            if (!(town.Number > 0 && player.Viewer.CanManageBase(town.Owner))) b.Disabled.Add(TownNameBox);
             b.Disabled.Add(TownPublicTick);
         }
 
@@ -134,8 +134,7 @@ sealed class TownPanel(PlayerInterface player)
     /// </summary>
     OutpostSnapshot? NearestPanelTown(Simulation.WorldSnapshot snapshot, Vector3 pivot)
     {
-        int faction = player.Viewer.Faction;
-        var nearest = snapshot.Outposts.Where(t => t.Owner == faction)
+        var nearest = snapshot.Outposts.Where(t => player.Viewer.CanManageBase(t.Owner))
             .Concat(snapshot.OwnedTowns)
             .MinBy(t => (t.Position.X - pivot.X) * (t.Position.X - pivot.X) + (t.Position.Z - pivot.Z) * (t.Position.Z - pivot.Z));
         return nearest is not null && Within(nearest, pivot) ? nearest : null;

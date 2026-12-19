@@ -57,6 +57,7 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
         walker.PickingUpItem = null;
         seat.OpenContainer = null;
         seat.OpeningContainer = request.Site;
+        seat.OpeningDelegatedContainerOwner = (request.Detail as ContainerAccess.Grant)?.Owner ?? -1;
         seat.ContainerWalker = table.IdOf(slot);
         if (request.Task == CharacterTask.GoTo)
             MovementSystem.GoToFloor(world, slot, request.Point, MoveStart.Start(walker));
@@ -208,6 +209,9 @@ public sealed class PickUps : ITaskHandler, IOrderOwner
         if (order.Detail is GroundPick pick ? world.GroundItems.Find(pick.Id) is null
                 : order.Site is null || ContainerAccess.PlaceOf(world, order.Site) is null)
             return OrderCheck.Gone;
+        if (order.Detail is ContainerAccess.Grant grant && (world.Players.Seat(order.Seat) is not { } seat
+            || !ContainerAccess.DelegationValid(world, seat, order.Site!, grant.Owner))) return OrderCheck.Gone;
+
         return c is { Medical.Incapacitated: false, Inventory: not null, IsImprisoned: false } && c.CarriedBy.IsNone ? OrderCheck.Run
                 : OrderCheck.Blocked();
     }

@@ -41,6 +41,11 @@ public sealed class PlayerFaction
     public bool Exists => Index >= 0;
 
     /// <summary>
+    /// The owner permits current allied human clans to operate the faction’s base assets, without transferring title.
+    /// </summary>
+    internal bool ShareBaseWithAllies { get; set; }
+
+    /// <summary>
     /// Whether the clan was dissolved (<see cref="ClanDissolution"/>): nobody was left in it. It keeps its place in the faction list, so its corpses
     /// and buildings still name it, but no seat plays it again and what it owns is abandoned. Saved in the clans' sidecar; hashed only while set.
     /// </summary>
@@ -351,6 +356,7 @@ public sealed class PlayerFaction
     {
         if (SquadAi != SquadAi.Defaults) h.Add(0x53714169 + (int)SquadAi);
         if (HaulReach != HaulReach.Private) h.Add(0x48526368 + (int)HaulReach);
+        if (ShareBaseWithAllies) h.Add(0x414C4253);
         if (FactionName is { } renamed)
         {
             h.Add(0x464E616D);

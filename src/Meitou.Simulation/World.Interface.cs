@@ -153,9 +153,11 @@ public sealed partial class World
         try
         {
             due = TakenOrders(due);
+            AlliedBaseAccess.Apply(due);
             TakeTerrain(due);
             DispatchModClientInputs(due);
             RunPausedInputs(due);
+            SystemOf<PlayerSystem>()?.CloseRevokedBaseWindows(this);
             Decisions.Run(this, paused: true);   // addOrder replans at once: the order queues' fronts
         }
         finally
@@ -232,12 +234,12 @@ public sealed partial class World
     static bool IsInterfaceCommand(SimCommand c) =>
         c is OrderCommand or StopCommand or UnstuckCommand or SelectCommand or SetTimeScale or OrdersCommand or RunSpeedCommand
             or StandUpCommand or ManoeuvreCommand or SquadCommand or SquadAiCommand
-            or SquadFormationCommand or HaulReachCommand or RenameFactionCommand or SetFactionColourCommand or SeenDiscoveriesCommand
+            or SquadFormationCommand or HaulReachCommand or ShareBaseWithAlliesCommand or RenameFactionCommand or SetFactionColourCommand or SeenDiscoveriesCommand
             or Production.AddJob or Production.AddOrderJob or Production.RemoveJob or Production.MoveJob
             or Production.QueueCraft or Production.CancelCraft or Production.MoveCraft or Production.RepeatCrafts or Production.QueueResearch or Production.CancelResearch
             or Production.MoveResearch
             or Items.CloseContainer or Locks.BuyBuilding or Construction.UpgradeSite or Construction.DowngradeSite or Construction.SetBuildingPublic
-            or Construction.SetSitePublicUse
+            or Construction.SetSitePublicUse or DiplomacyCommand
             or InspectCommand or InspectBuildingCommand or ShowInventoryCommand or Items.HeldCommand or Items.QuickMoveItem or Items.ReadMapItem
             or Items.SetSlotHidden
             or Items.ArrangeInventory or Items.RotateItem or Items.ShowContainers
@@ -291,7 +293,35 @@ public sealed partial class World
         var holders = _storageHolders ??= new(this);
         if (Settings.Server is null) return Machines.Published(_production.Items, shown, holders);
 
-        return ShownMachines(_publicMachines = Machines.Published(_production.Items, [], holders), shown);
+        return ShownMachines(_publicMachines = Machines.Published(_production.Items, [], holders), VisibleShownMachines(viewer.Seat));
+    }
+
+    /// <summary>
+    /// Only storage the seat can open through ownership, public use, a rental or a valid open window gets a private grid.
+    /// A client-side list of windows alone is not evidence the character opened a foreign container.
+    /// </summary>
+    internal IReadOnlyList<string> VisibleShownMachines(PlayerSeat seat)
+    {
+        var shown = seat.ShownMachines;
+        if (Players.Mode != PlayerMode.FreeClans || shown.Count == 0) return shown;
+
+        return [.. shown.Where(site => VisibleMachineGrid(seat, site))];
+    }
+
+    /// <summary>
+    /// Revalidates a grid while building the seat overlay, including a window opened before delegation ended.
+    /// </summary>
+    bool VisibleMachineGrid(PlayerSeat seat, string id)
+    {
+        if (!Items.ContainerAccess.DelegatedWindowAllowed(this, seat, id) || Players.InnRentals.IsBlockedFor(id, seat.Faction.Index))
+            return false;
+
+        var site = Buildings.Find(id);
+        if (site is null || !Players.IsHuman(site.Owner)) return true;
+        if (site.PublicUse || AlliedBaseAccess.CanManage(seat.Faction.Index, site.Owner)) return true;
+        if (Players.InnRentals.TenantOfSite(id) == seat.Faction.Index) return true;
+
+        return seat.OpenContainer == id;
     }
 
     /// <summary>

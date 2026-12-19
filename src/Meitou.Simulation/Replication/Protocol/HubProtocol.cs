@@ -594,8 +594,9 @@ public static class HubProtocol
     /// the house's icon.
     /// Version 59: local-only hidden equipment slots (<see cref="Meitou.Simulation.Session.WorldRules.LocalHiddenSlots"/>,
     /// <see cref="CharacterSnapshot.OwnAppearance"/>).
+    /// MeitouCoop 6001: clan base delegation, per-seat donor views and a bench-scoped research target. Not upstream protocol 60.
     /// </summary>
-    public const int Version = 59;
+    public const int Version = 6001;
 
     /// <summary>
     /// The longest round trip a ping reports (a minute), in milliseconds.

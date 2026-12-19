@@ -521,7 +521,8 @@ public sealed partial class ProductionSystem
         out StolenMark mark)
     {
         mark = StolenMark.None;
-        if (goods is not { Owner: >= 0 } g || g.Owner == cold.Faction || !Crime.CrimeSystem.IsStealing(world, g)) return false;
+        if (goods is not { Owner: >= 0 } g || world.AlliedBaseAccess.CanManage(cold.Faction, g.Owner)
+            || !Crime.CrimeSystem.IsStealing(world, g)) return false;
 
         mark = Crime.CrimeSystem.GoodsMark(world, g);
         bool fits = room(mark);

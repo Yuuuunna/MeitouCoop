@@ -60,7 +60,8 @@ static class ClanSave
     {
         var players = world.Players;
         bool any = data.Relations.ClanCount > 0 || players.Mode != PlayerMode.SharedCoop || players.MutualWar || players.Bindings.Count > 0
-            || RolesOf(world, data).Any() || HaulReachesOf(world, data).Any() || players.Pins.All.Count > 0;
+            || RolesOf(world, data).Any() || HaulReachesOf(world, data).Any() || players.Pins.All.Count > 0
+            || players.Factions.Any(f => f is { Exists: true, ShareBaseWithAllies: true });
         return new Frozen
         {
             ClanIds = ClanIds(data),
@@ -99,6 +100,9 @@ static class ClanSave
 
         clans.Roles.AddRange(RolesOf(world, data));
         clans.HaulReaches.AddRange(HaulReachesOf(world, data));
+        clans.AlliedBaseDonors.AddRange(players.Factions
+            .Where(f => f is { Exists: true, Dissolved: false, ShareBaseWithAllies: true })
+            .Select(f => data.FactionRecord(f.Index).Id));
 
         foreach (var ((a, b), treaty) in relations.Treaties.OrderBy(t => t.Key))
             clans.Treaties.Add(new SaveTreaty(relations.Record(a).Id, relations.Record(b).Id, treaty));
@@ -450,7 +454,10 @@ static class ClanSave
     /// </summary>
     internal static void LoadState(World world, SaveGame save, PopulationData data, SaveLoadOptions options)
     {
-        if (save.Clans is not { } saved || !options.ApplyRelations) return;
+        if (!options.ApplyRelations) return;
+
+        foreach (var faction in world.Players.Factions) faction.ShareBaseWithAllies = false;
+        if (save.Clans is not { } saved) return;
 
         if (!options.ResetRelations)
         {
@@ -474,6 +481,12 @@ static class ClanSave
         {
             if (world.Players.Of(data.FactionIndex(factionId)) is { } faction && Enum.IsDefined((HaulReach)reach))
                 faction.HaulReach = (HaulReach)reach;
+        }
+
+        foreach (string donor in saved.AlliedBaseDonors)
+        {
+            if (world.Players.Of(data.FactionIndex(donor)) is { Exists: true, Dissolved: false } faction)
+                faction.ShareBaseWithAllies = true;
         }
 
         foreach (var pin in saved.Pins)

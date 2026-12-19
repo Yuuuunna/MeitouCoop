@@ -45,8 +45,9 @@ public sealed class PlayerRoster
     /// <summary>
     /// The roster of <paramref name="first"/>'s seat and faction.
     /// </summary>
-    internal PlayerRoster(PlayerState first)
+    internal PlayerRoster(PlayerState first, AlliedBaseAccess alliedBaseAccess)
     {
+        AlliedBases = alliedBaseAccess;
         _views = [first];
         _seats = [first.Seat];
         _factions = [first.Seat.Faction];
@@ -318,7 +319,13 @@ public sealed class PlayerRoster
     internal bool MayPick(CharacterCold c, Construction.BuildSite site, StoreReach reach) =>
         InnRentals.TenantOfSite(site.Id) is >= 0 and var tenant
             ? OfCharacter(c)?.Index == tenant
-            : reach.TakesPublic(site) || SideOwns(c, site.Owner);
+            : reach.TakesPublic(site) || SideOwns(c, site.Owner)
+              || c.IsPlayer && AlliedBases.Allows(c.Faction, site.Owner);
+
+    /// <summary>
+    /// The policy for cross-clan base work, independent of Haul to storage's public-use options.
+    /// </summary>
+    internal AlliedBaseAccess AlliedBases { get; }
 
     /// <summary>
     /// The reach of <paramref name="c"/>'s automatic storage picks: its human faction's <see cref="PlayerFaction.HaulReach"/>, or

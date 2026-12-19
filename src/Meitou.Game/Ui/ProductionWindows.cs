@@ -121,6 +121,8 @@ sealed class ProductionWindows(PlayerInterface player)
     internal void SyncMachineScreens()
     {
         if (player.FaithfulScreens is null) return;
+        if (!player.FaithfulScreens.IsOpen("overview")
+            || player.FaithfulScreens.GetTab("overview", "TabsMain") != TutorialPanel.ResearchTab) _researchBenchSite = null;
 
         var focus = player.BuildingSelection.BuildingFocus();
 
@@ -783,7 +785,7 @@ sealed class ProductionWindows(PlayerInterface player)
         if (ProductionSystem.IsNatural(site) || ProductionSystem.IsTownWork(site)) return false;
 
         var building = player.Session.CurrentSnapshot.Buildings.FirstOrDefault(s => s.Id == site);
-        return building is not null && building.Owner == player.Viewer.Faction;
+        return building is not null && player.Session.CurrentSnapshot.Viewer.CanManageBase(building.Owner);
     }
 
     /// <summary>
@@ -960,6 +962,7 @@ sealed class ProductionWindows(PlayerInterface player)
         string? site = SiteOf(e.Screen);
         if (kind == "bench" && e.Widget == "ResearchButton")
         {
+            _researchBenchSite = site;
             player.FaithfulScreens.Open("overview");
             player.FaithfulScreens.SetTab("overview", "TabsMain", TutorialPanel.ResearchTab);
         }
@@ -1510,6 +1513,30 @@ sealed class ProductionWindows(PlayerInterface player)
     internal string? ResearchCategory, ResearchFocus;
 
     /// <summary>
+    /// The bench whose own Research button opened this tab. A revoked grant is never treated as a request to edit our own queue.
+    /// </summary>
+    string? _researchBenchSite;
+
+    /// <summary>
+    /// A matching, authority-published context is required before editing or disclosing a different bench's queue.
+    /// </summary>
+    ResearchSnapshot ResearchContext()
+    {
+        var snapshot = player.Session.CurrentSnapshot;
+        if (_researchBenchSite is null) return snapshot.Research;
+        return snapshot.InspectedBenchResearchSite == _researchBenchSite
+            ? snapshot.InspectedBenchResearch ?? ResearchSnapshot.Empty
+            : ResearchSnapshot.Empty;
+    }
+
+    /// <summary>
+    /// A visible bench may have changed owners or been closed while the overview was open.
+    /// </summary>
+    bool ResearchContextReady() => _researchBenchSite is null
+        || player.Session.CurrentSnapshot is { InspectedBenchResearch: not null } snapshot
+            && snapshot.InspectedBenchResearchSite == _researchBenchSite;
+
+    /// <summary>
     /// The description's caption for each <see cref="Meitou.Data.Gameplay.Construction.ResearchData.UnlockFields"/> field (<c>FUN_140495e00</c>).
     /// </summary>
     internal static readonly Dictionary<string, string> UnlockCaptions = new(StringComparer.Ordinal)
@@ -1561,10 +1588,11 @@ sealed class ProductionWindows(PlayerInterface player)
             recipes = craft.Queue.Select(job => job.Key).ToArray();
             revision = craft.QueueRevision;
         }
-        else if (!row.Action.StartsWith(ResearchQueuedAction, StringComparison.Ordinal))
+        else if (row.Action.StartsWith(ResearchQueuedAction, StringComparison.Ordinal) && ResearchContextReady())
         {
-            return false;
+            site = _researchBenchSite;
         }
+        else return false;
 
         _queuePress = (row.Action, site, recipes, revision, p, p - new Vector2(row.Bounds.X, row.Bounds.Y), false);
         return true;
@@ -1604,10 +1632,11 @@ sealed class ProductionWindows(PlayerInterface player)
         {
             player.Say(new MoveCraft(site, from, to, recipes) { Tick = tick, ExpectedRevision = press.Revision });
         }
-        else if (press.Site is null && tab == TutorialPanel.ResearchTab && target.Action.StartsWith(ResearchQueuedAction, StringComparison.Ordinal))
+        else if (press.Site == _researchBenchSite && tab == TutorialPanel.ResearchTab && ResearchContextReady()
+            && target.Action.StartsWith(ResearchQueuedAction, StringComparison.Ordinal))
         {
             string moved = press.Action[ResearchQueuedAction.Length..];
-            player.Say(new MoveResearch(moved, target.Action[ResearchQueuedAction.Length..]) { Tick = tick });
+            player.Say(new MoveResearch(moved, target.Action[ResearchQueuedAction.Length..]) { Tick = tick, BenchSite = _researchBenchSite });
         }
     }
 
@@ -1619,7 +1648,7 @@ sealed class ProductionWindows(PlayerInterface player)
     {
         if (_queuePress is not { Dragging: true } press) return;
 
-        if (press.Site is not null && press.Site != _craftStation) return;
+        if (press.Site is not null && press.Site != _craftStation && press.Site != _researchBenchSite) return;
 
         int at = controls.FindIndex(c => c.Action == press.Action);
         if (at < 0) return;
@@ -1656,7 +1685,7 @@ sealed class ProductionWindows(PlayerInterface player)
     /// </summary>
     internal void BindResearchTab(UiBindings b)
     {
-        var research = player.Session.CurrentSnapshot.Research;
+        var research = ResearchContext();
         var categories = research.Available.Select(r => r.Category).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         if (ResearchCategory is null || !categories.Contains(ResearchCategory))
             ResearchCategory = categories.FirstOrDefault();
@@ -1672,7 +1701,11 @@ sealed class ProductionWindows(PlayerInterface player)
 
         IndentLabel(b, "lbResearchDescription");
         if (player.FaithfulScreens.GetTab("overview", "TabsMain") == TutorialPanel.ResearchTab)
-            b.Text["Root"] = Loc.Tr("RESEARCH - LEVEL {1,num} (CURRENT RATE: {2,num=fix,p=2}x)", research.BenchLevel, research.Rate);
+        {
+            var title = Loc.Tr("RESEARCH - LEVEL {1,num} (CURRENT RATE: {2,num=fix,p=2}x)", research.BenchLevel, research.Rate);
+            b.Text["Root"] = _researchBenchSite is { } bench && Machine(bench) is { } machine
+                ? title + " · " + StationName(machine) : title;
+        }
     }
 
     /// <summary>
@@ -1680,6 +1713,7 @@ sealed class ProductionWindows(PlayerInterface player)
     /// </summary>
     internal void ResearchAction(MyGuiEvent e)
     {
+        if (!ResearchContextReady()) return;
         if (e.Widget == "ResearchTypeList" && e.Action == "select")
         {
             if (e.Text != ResearchCategory) player.ScrollBars.InventoryScroll.Remove(ResearchRowsView);
@@ -1689,10 +1723,10 @@ sealed class ProductionWindows(PlayerInterface player)
         else if (e.Action.StartsWith("research-queue:", StringComparison.Ordinal))
         {
             ResearchFocus = e.Action[15..];
-            player.Say(new QueueResearch(ResearchFocus) { Tick = player.Session.CommandTick });
+            player.Say(new QueueResearch(ResearchFocus) { Tick = player.Session.CommandTick, BenchSite = _researchBenchSite });
         }
         else if (e.Action.StartsWith(ResearchCancelAction, StringComparison.Ordinal))
-            player.Say(new CancelResearch(e.Action[ResearchCancelAction.Length..]) { Tick = player.Session.CommandTick });
+            player.Say(new CancelResearch(e.Action[ResearchCancelAction.Length..]) { Tick = player.Session.CommandTick, BenchSite = _researchBenchSite });
     }
 
     /// <summary>
@@ -1759,7 +1793,7 @@ sealed class ProductionWindows(PlayerInterface player)
     {
         if (player.FaithfulScreens.GetTab("overview", "TabsMain") != TutorialPanel.ResearchTab) return;
 
-        var research = player.Session.CurrentSnapshot.Research;
+        var research = ResearchContext();
         float line = MathF.Max(18, 24 * player.UiScale);
         var ink = new Vector4(0.86f, 0.82f, 0.71f, 1);
 
@@ -1789,7 +1823,7 @@ sealed class ProductionWindows(PlayerInterface player)
 
         if (QueueBox(controls, "ResearchQueueList", "ResearchQueuePanel") is { } queue)
         {
-            var view = QueueView(controls, queue.Bounds, research.Queue.Count, line, (TutorialPanel.ResearchTab, null), out float scroll);
+            var view = QueueView(controls, queue.Bounds, research.Queue.Count, line, (TutorialPanel.ResearchTab, _researchBenchSite), out float scroll);
             for (int i = 0; i < research.Queue.Count; i++)
             {
                 float top = view.Y + i * line - scroll;

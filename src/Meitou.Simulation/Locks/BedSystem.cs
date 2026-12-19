@@ -231,7 +231,8 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
         var c = world.Characters.Cold(slot)!;
         if (order.Row == TaskType.UseBed)
         {
-            if (order.Site is not { } site || world.Fixtures.Find(site) is not { Kind: FixtureKind.Bed }) return OrderCheck.Gone;
+            if (order.Site is not { } site || world.Fixtures.Find(site) is not { Kind: FixtureKind.Bed } bed
+                || ForeignPlayerBed(world, bed, c.Faction)) return OrderCheck.Gone;
             if (c.InSomething == HeldState.Bed && c.InWhat == order.Site) return OrderCheck.Run;   // lies in it already
             return CanWalk(c) && c.Carrying.IsNone ? OrderCheck.Run : OrderCheck.Blocked();
         }
@@ -429,7 +430,15 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
         var table = world.Characters;
         for (int i = 0; i < table.HighWater; i++)
         {
-            if (GetsUp(world, table, i)) world.Fixtures.GetOutOfBed(world, table.IdOf(i));
+            if (GetsUp(world, table, i))
+            {
+                world.Fixtures.GetOutOfBed(world, table.IdOf(i));
+                continue;
+            }
+
+            if (table.Next[i].Alive && table.Cold(i) is { } sleeper && CanLeave(world, sleeper)
+                && sleeper.InWhat is { } bedId && world.Fixtures.Find(bedId) is { } bed && ForeignPlayerBed(world, bed, sleeper.Faction))
+                world.Fixtures.GetOutOfBed(world, table.IdOf(i));
         }
     }
 
@@ -614,7 +623,10 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
             return faction == tenant ? 0 : -1;
 
         int owner = bed.Owner;
-        if (owner < 0 || owner == faction || !bed.Indoors) return 0;
+        if (owner < 0 || owner == faction) return 0;
+        if (world.Players.IsPlayed(owner) && world.Players.IsPlayed(faction))
+            return ForeignPlayerBed(world, bed, faction) ? -1 : 0;
+        if (!bed.Indoors) return 0;
         if (owner < data.Factions.Count && data.FactionRecord(owner).NotReal) return 0;
         if (data.Relations.Knows(owner) && data.Relations.Knows(faction) && data.Relations.IsAlly(owner, faction))
             return 0;
@@ -658,6 +670,10 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
     /// <c>public day</c> flag; unknown counts as public) and <paramref name="faction"/> is real. The original's occupied-town and home-town clauses
     /// read the user's squad, which the rent does not have here (engine reading: not applied).
     /// </summary>
+    static bool ForeignPlayerBed(World world, Fixture bed, int faction) =>
+        bed.Owner != faction && world.Players.IsPlayed(bed.Owner) && world.Players.IsPlayed(faction)
+        && world.Players.InnRentals.TenantOfSite(bed.Building) != faction && !world.AlliedBaseAccess.Allows(faction, bed.Owner);
+
     bool MayUse(World world, Fixture bed, int faction)
     {
         int owner = bed.Owner;

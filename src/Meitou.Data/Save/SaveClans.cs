@@ -100,6 +100,11 @@ public sealed class SaveClans
     public List<SaveHaulReach> HaulReaches { get; } = [];
 
     /// <summary>
+    /// Stable faction ids of the human clans that enabled base sharing with allies. Absent in an older save means off.
+    /// </summary>
+    public List<string> AlliedBaseDonors { get; } = [];
+
+    /// <summary>
     /// Custom player-placed map pins saved with their sharing scope and owning faction/player.
     /// </summary>
     public List<SaveMapPin> Pins { get; } = [];
@@ -231,6 +236,7 @@ public sealed class SaveClans
             foreach (var treaty in Treaties) WriteTreaty(w, treaty);
             w.WriteEndArray();
             WriteIds(w, "playerKnown", PlayerKnown);
+            if (AlliedBaseDonors.Count != 0) WriteIds(w, "alliedBaseDonors", AlliedBaseDonors);
             ClanStateJson.WriteTop(w, this);
             w.WriteEndObject();
         }
@@ -336,6 +342,7 @@ public sealed class SaveClans
                 if (ReadTreaty(item) is { } treaty) clans.Treaties.Add(treaty);
 
             clans.PlayerKnown.AddRange(Strings(root, "playerKnown"));
+            clans.AlliedBaseDonors.AddRange(Strings(root, "alliedBaseDonors"));
             ClanStateJson.ReadTop(root, clans);
             return clans;
         }

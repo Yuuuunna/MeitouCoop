@@ -15,6 +15,40 @@ namespace Meitou.Simulation.Production;
 public sealed partial class ProductionSystem
 {
     /// <summary>
+    /// A nearby, reachable allied warehouse item. The caller supplies the native food or kit selection and burns the returned item immediately.
+    /// Player and ground inventories are never candidates.
+    /// </summary>
+    internal (ItemInstance Item, Inventory Owner)? SharedSupply(World world, CharacterCold by, Func<List<ItemInstance>, ItemInstance?> choose)
+    {
+        if (by is not { IsPlayer: true, IsImprisoned: false } || !world.Characters.IsAlive(by.Id)
+            || !world.Players.Factions.Any(f => world.AlliedBaseAccess.Allows(by.Faction, f.Index))) return null;
+
+        var at = world.Characters.Previous[by.Id.Slot].Position;
+        float best = Settings.TransferReach * Settings.TransferReach;
+        string? siteId = null;
+        (ItemInstance Item, Inventory Owner)? result = null;
+        var place = world.Sight.PlaceAt(at);
+        foreach (var machine in world.Machines.All)
+        {
+            if (!machine.Data.IsStorageBuilding || machine.Closed || machine.Storage is not { } grid
+                || Site(world, machine) is not { Complete: true } site || !world.AlliedBaseAccess.Allows(by.Faction, site.Owner)
+                || world.Offline.Frozen(site.Owner) || world.Players.InnRentals.IsBlockedFor(site.Id, by.Faction)
+                || world.Fixtures.Find(site.Id)?.Lock is { EffectivelyLocked: true }) continue;
+
+            float d = Vector3.DistanceSquared(at, site.Position);
+            if (d > best || (d == best && result is not null && string.CompareOrdinal(site.Id, siteId) >= 0)
+                || !ContainerAccess.SameFloor(at, site.Position) || world.Sight.PlaceAt(site.Position) != place
+                || world.SystemOf<Locks.LockSystem>()?.NotBlocked(world, at, site.Position) == false) continue;
+
+            if (choose(grid.Items) is not { Death: false, LockedOn: false, Charges: > 0 } item
+                || !world.StorageAllows(by, site.Id, StorageUse.Take, item.Record)) continue;
+            (best, siteId, result) = (d, site.Id, (item, grid));
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// The storage or machine with inputs a hauling operator takes its output to (or, fetching, the storage, producer or bench); one that is gone
     /// ends the trip.
     /// </summary>
@@ -22,6 +56,7 @@ public sealed partial class ProductionSystem
     {
         if (cold.HaulSite is not { } id) return null;
         if (Site(world, id) is { Complete: true } site && world.Machines.Find(id) is { } m
+            && SharesWorkSite(world, cold, site)
             && (m.Storage is not null || (cold.HaulFetch is not null ? m.Output is not null || m.Craft is not null : m.Inputs.Length > 0)))
             return (site, m);
 
@@ -662,7 +697,7 @@ public sealed partial class ProductionSystem
     /// </summary>
     static bool StoresFor(World world, CharacterCold by, BuildSite storage, Player.StoreReach reach) =>
         reach.TakesPublic(storage)
-        || storage.Owner == by.Faction
+        || world.AlliedBaseAccess.CanManage(by.Faction, storage.Owner)
         || world.Players.IsHuman(storage.Owner) && world.Players.WithWhom(world, by)?.Index == storage.Owner;
 
     /// <summary>
@@ -684,7 +719,7 @@ public sealed partial class ProductionSystem
     {
         if (!Enum.IsDefined(set.Level) || !Enum.IsDefined(set.Use)) return;
         if (world.Machines.Find(set.Site) is not { Data.IsStorage: true, Storage: not null } storage) return;
-        if (Site(world, set.Site) is not { Complete: true } site || site.Owner != world.Players.FactionIndexOf(set)) return;
+        if (Site(world, set.Site) is not { Complete: true } site || !world.AlliedBaseAccess.CanManage(world.Players.FactionIndexOf(set), site.Owner)) return;
 
         world.Machines.SetPriority(storage, set.Use, set.Level);
     }

@@ -129,6 +129,7 @@ sealed class ClanSection(PlayerInterface player)
 
         var lines = new List<PlayerInterface.HudLine> { new(Loc.Tr("---Clan---"), "", PlayerInterface.GreyColour) };
         lines.Add(new(Loc.Tr("Your faction"), FactionLabel(viewer.Faction)));
+        AddBaseSharing(lines, viewer);
         AddMembers(lines, snapshot);
         AddPropertyOffers(lines, snapshot);
 
@@ -144,6 +145,23 @@ sealed class ClanSection(PlayerInterface player)
         boxes = new(-1, AddInvitable(lines, snapshot));
 
         return lines;
+    }
+
+    /// <summary>
+    /// The owning clan's base sharing switch. One-way sharing is explicit; the label cannot be mistaken for public use.
+    /// </summary>
+    static void AddBaseSharing(List<PlayerInterface.HudLine> lines, SeatView viewer)
+    {
+        if (viewer.Mode != PlayerMode.FreeClans || !viewer.Exists) return;
+
+        string name = Loc.Tr("Share bases with all allies");
+        string value = viewer.ShareBaseWithAllies ? Loc.Tr("On") : Loc.Tr("Off");
+        string tooltip = Loc.Tr("Current allies can run and dismantle your buildings, and use their supplies. This does not share characters or money.");
+        lines.Add(viewer.MayShareBaseWithAllies
+            ? new(name, value, Action: ActionPrefix + "share-base", ButtonWidth: 0.3f, Tooltip: tooltip)
+              { Switched = viewer.ShareBaseWithAllies }
+            : new(name, value, ValueColour: PlayerInterface.GreyColour,
+                Tooltip: Loc.Tr("Only the owner of your faction can do that.")));
     }
 
     /// <summary>
@@ -459,6 +477,9 @@ sealed class ClanSection(PlayerInterface player)
                 break;
             case "decline" when number >= 0:
                 player.Say(new ClanDeclineCommand(number) { Tick = tick });
+                break;
+            case "share-base" when player.Session.CurrentSnapshot.Viewer is { MayShareBaseWithAllies: true } viewer:
+                player.Say(new ShareBaseWithAlliesCommand(viewer.Faction, !viewer.ShareBaseWithAllies) { Tick = tick });
                 break;
             case "bring":
                 _bring = !_bring;

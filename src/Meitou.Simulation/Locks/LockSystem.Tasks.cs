@@ -259,7 +259,8 @@ public sealed partial class LockSystem : ITaskOwner, ITaskHandler, IOrderOwner
         walker.DoorJob = null;
         walker.DoorWalk = null;
         if (door.DoorBroken) return;
-        if (door.Lock is { EffectivelyLocked: true } && door.Motion == DoorMotion.Closed && !world.Players.SideOwns(walker, door.Owner))
+        if (door.Lock is { EffectivelyLocked: true } && door.Motion == DoorMotion.Closed && !world.Players.SideOwns(walker, door.Owner)
+            && !world.AlliedBaseAccess.Allows(walker.Faction, door.Owner))
         {
             if (pick) walker.PickingLock = door.Id;
         }

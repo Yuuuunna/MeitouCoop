@@ -482,13 +482,14 @@ sealed class BuildingSelection(PlayerInterface player)
         var detail = player.Session.CurrentSnapshot.InspectedBuilding is { } d && d.Instance == focus.Instance ? d : null;
         bool mine = playerSite || detail is { Owned: true };
         var worldName = site is null && detail?.Bed is null ? LiveWorldName(focus, detail) : (focus.Name, focus.Type);
-        var inspected = AddStateLines(focus, site, detail, playerSite, worldName.Type, state, stats);
+        bool managesSite = playerSite || site is not null && player.Viewer.CanManageBase(site.Owner);
+        var inspected = AddStateLines(focus, site, detail, managesSite, worldName.Type, state, stats);
 
         // Slot 114 asks slot 97 (broken, +0x3b6) before completion: a machine being dismantled reads Broken, not Under construction.
         var unfinished = site is { Complete: false } && isSite ? player.Production.Machine(focus.SiteId) : null;
         var (status, bad) = SiteStatus(site, unfinished);
         var (work, workBad) = (status, bad);
-        AddWorkLines(focus, detail, mine, stats, extended, ref work, ref workBad);
+        AddWorkLines(focus, detail, mine || managesSite, stats, extended, ref work, ref workBad);
 
         // An unfinished generator or battery draws its lines all the same (GeneratorBuilding slot 40, FUN_1402ffeb0, tests no completion) under
         // the site's word, unless its class has a word of its own.
@@ -509,7 +510,7 @@ sealed class BuildingSelection(PlayerInterface player)
             stats.Add(new("", Loc.Tr("Trade"), Action: "meitou:building-shop", ButtonWidth: 0.5f));
         if (playerSite && ShopSignPicker.SpotOf(snapshot, focus.Instance) is not null)
             stats.Add(new("", Loc.Tr("Shop sign"), Tooltip: SignTip, Action: "meitou:building-sign", ButtonWidth: 0.5f));
-        if (playerSite && site is { Complete: true } && player.UiMode == Data.Ui.UiMode.Meitou) AddPriorityLines(focus, stats);
+        if (managesSite && site is { Complete: true } && player.UiMode == Data.Ui.UiMode.Meitou) AddPriorityLines(focus, stats);
         var header = HeaderLine(focus, site, detail, rock, mine, inspected, worldName.Name);
         return (header, [.. state], [.. stats], status, bad, [.. extended]);
     }
@@ -1371,6 +1372,7 @@ sealed class BuildingSelection(PlayerInterface player)
 
         // Rename, dismantle and pause are the owning faction's alone.
         bool own = site is not null && site.Owner == player.Viewer.Faction;
+        bool manage = site is not null && player.Viewer.CanManageBase(site.Owner);
         if (action == "building-upgrade") player.Say(new Simulation.Construction.UpgradeSite(id) { Tick = player.Session.CommandTick });
         else if (action == "building-downgrade") player.Say(new Simulation.Construction.DowngradeSite(id) { Tick = player.Session.CommandTick });
         else if (action == "building-public" && site is not null)
@@ -1384,13 +1386,13 @@ sealed class BuildingSelection(PlayerInterface player)
             player.Say(new Simulation.Construction.SetSitePublicUse(id, !site.PublicUse) { Tick = player.Session.CommandTick });
         }
 
-        if (action == "building-rename" && own && site is not null)
+        if (action == "building-rename" && manage && site is not null)
         {
             player.InterfaceSounds.Sound("General_Click");
             var detail = player.Session.CurrentSnapshot.InspectedBuilding is { } d && d.Instance == id ? d : null;
             player.RenameBuildingDialog.Ask(id, site.CustomName ?? detail?.CustomName ?? player.Build.ShownSiteName(site));
         }
-        else if (action == "building-dismantle" && own && site is { LevelPlacement: null, TownBuilt: false })
+        else if (action == "building-dismantle" && manage && site is { LevelPlacement: null, TownBuilt: false })
         {
             // Slot 84 (FUN_14054db30): with furniture in it the furniture warning, else "Are you sure?"; Yes dismantles it at once
             // (Building::confirmDismantle).
@@ -1411,7 +1413,7 @@ sealed class BuildingSelection(PlayerInterface player)
         else if (action == "machine-incinerate") player.Production.Incinerate(id);
         else if (action is "building-put-priority" or "building-take-priority" && player.Production.Machine(id) is { IsStorage: true } storage)
             SetPriority(id, storage, action == "building-put-priority", player.SlowModifier);
-        else if (action == "building-pause" && own && site is { Complete: false })
+        else if (action == "building-pause" && manage && site is { Complete: false })
             player.Say(new Simulation.Construction.PauseSite(id, !site.Paused) { Tick = player.Session.CommandTick });
         else if (action == "building-doors") player.Say(new Simulation.Locks.ToggleDoorsOrder(id) { Tick = player.Session.CommandTick });
         else if (action == "building-locks") player.Say(new Simulation.Locks.ToggleDoorLocksOrder(id) { Tick = player.Session.CommandTick });

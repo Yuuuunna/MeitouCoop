@@ -109,15 +109,16 @@ internal static class CommandGuards
     /// </summary>
     static SimCommand? GuardSites(World world, PlayerSeat seat, SimCommand command) => command switch
     {
-        CancelSite c => OwnSite(world, seat, c.Site) ? c : null,
-        PauseSite c => OwnSite(world, seat, c.Site) ? c : null,
+        Factions.ShareBaseWithAlliesCommand c => c.Faction == seat.Faction.Index && world.AlliedBaseAccess.CanSet(seat) ? c : null,
+        CancelSite c => ManagedSite(world, seat, c.Site) ? c : null,
+        PauseSite c => ManagedSite(world, seat, c.Site) ? c : null,
         RenameSite c => c.Site.Length <= MaxKey && (c.Name is null || c.Name.Length <= RenameSite.MaxLength * 4) ? c : null,
         Trading.SetShopSign c => OwnSite(world, seat, c.Counter) && (c.Sign is null || c.Sign.Length <= MaxKey) ? c : null,
         QueueCraft c => UsableSite(world, seat, c.Site) ? c : null,
         CancelCraft c => UsableSite(world, seat, c.Site) ? c : null,
         MoveCraft c => UsableSite(world, seat, c.Site) && c.Expected is not null ? c : null,
         RepeatCrafts c => UsableSite(world, seat, c.Site) ? c : null,
-        SetMachinePower c => OwnSite(world, seat, c.Site) ? c : null,
+        SetMachinePower c => ManagedSite(world, seat, c.Site) ? c : null,
         ArrangeMachine c => UsableSite(world, seat, c.Site) || c.Site == seat.OpenContainer ? c : null,
         PlaceBuildings c => c.Plans.Count <= MaxPlans && c.Plans.All(SoundPlan) ? c : null,
         MoveBuilding c => Sound(c.Position) && Sound(c.Rotation) ? c : null,
@@ -166,13 +167,20 @@ internal static class CommandGuards
     static bool OwnSite(World world, PlayerSeat seat, string site) => world.Buildings.Find(site) is { } found && found.Owner == seat.Faction.Index;
 
     /// <summary>
+    /// A built asset of this seat's faction or one whose traceable owner currently grants base rights.
+    /// </summary>
+    static bool ManagedSite(World world, PlayerSeat seat, string site) =>
+        site is { Length: <= MaxKey } && world.Buildings.Find(site) is { } found
+        && world.AlliedBaseAccess.CanManage(seat.Faction.Index, found.Owner);
+
+    /// <summary>
     /// Whether <paramref name="site"/> is a building site of the seat's faction, one leased to it as an inn rental, or one marked for public use
     /// (<see cref="BuildSite.PublicUse"/>): its crafting queue and inventory are usable. An active inn rental restricts access to its tenant alone.
     /// </summary>
     static bool UsableSite(World world, PlayerSeat seat, string site) =>
         world.Players.InnRentals.TenantOfSite(site) is >= 0 and var tenant
             ? seat.Faction.Index == tenant
-            : OwnSite(world, seat, site) || world.Buildings.Find(site) is { PublicUse: true };
+            : ManagedSite(world, seat, site) || world.Buildings.Find(site) is { PublicUse: true };
 
     /// <summary>
     /// Whether a planned building has a numeric position, rotation and size.

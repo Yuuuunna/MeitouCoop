@@ -515,6 +515,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         foreach (var command in commands)
         {
             if (SessionCommands.Is(command)) SessionCommands.Apply(world, this, _data, command);
+            else if (command is DiplomacyCommand diplomacy) Diplomacy.Apply(world, _data, diplomacy);
             else if (command is DebugSpawn spawn) SpawnDebug(world, spawn);
             else if (command is DebugSpawnSquad squad) SpawnDebugSquad(world, squad);
         }

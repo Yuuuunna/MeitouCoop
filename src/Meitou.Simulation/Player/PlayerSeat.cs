@@ -425,7 +425,20 @@ public sealed class PlayerSeat
     /// (<see cref="Items.OpenContainerOrder"/>),
     /// and the one a character is still walking to. Display only: not hashed and not saved.
     /// </summary>
-    public string? OpenContainer { get; set; }
+    public string? OpenContainer
+    {
+        get => field;
+        set
+        {
+            field = value;
+            OpenDelegatedContainerOwner = -1;
+        }
+    }
+
+    /// <summary>
+    /// The donor whose permission was used to enter this window, or -1 for native access.
+    /// </summary>
+    internal int OpenDelegatedContainerOwner { get; set; } = -1;
 
     /// <summary>
     /// The character whose window of <see cref="OpenContainer"/> is open.
@@ -435,7 +448,20 @@ public sealed class PlayerSeat
     /// <summary>
     /// The container a character is still walking to open (<see cref="ContainerWalker"/>).
     /// </summary>
-    public string? OpeningContainer { get; set; }
+    public string? OpeningContainer
+    {
+        get => field;
+        set
+        {
+            field = value;
+            OpeningDelegatedContainerOwner = -1;
+        }
+    }
+
+    /// <summary>
+    /// The donor whose permission was used to enter this window, or -1 for native access.
+    /// </summary>
+    internal int OpeningDelegatedContainerOwner { get; set; } = -1;
 
     /// <summary>
     /// The character walking to <see cref="OpeningContainer"/>.

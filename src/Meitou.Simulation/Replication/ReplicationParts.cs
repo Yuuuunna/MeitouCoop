@@ -599,11 +599,12 @@ public sealed class ReplicationParts
     {
         var viewer = _world.Players.ViewOf(seat);
         var vf = _world.ViewerFactsOf(viewer, _world.TradeOf(seat));
-        var machines = _world.ShownMachines(PublicMachines, viewer.ShownMachines);
+        var shown = _world.VisibleShownMachines(seat);
+        var machines = _world.ShownMachines(PublicMachines, shown);
         var views = _world.SeatViewsOf(in vf, machines, _facts.Combat);
         var koAttacker = vf.KoSlot >= 0 ? _world.Characters.IdOf(vf.KoSlot) : CharacterId.None;
 
-        return new PendingSeat(seat, vf, views, [.. SingledOutBy(in vf)], [.. viewer.ShownMachines], koAttacker);
+        return new PendingSeat(seat, vf, views, [.. SingledOutBy(in vf)], [.. shown], koAttacker);
     }
 
     /// <summary>

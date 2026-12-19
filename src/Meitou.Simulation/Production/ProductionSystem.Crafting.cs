@@ -100,6 +100,7 @@ public sealed partial class ProductionSystem
     /// </summary>
     void QueueCraft(World world, QueueCraft order)
     {
+        if (!AllowsMachinePanel(world, order, order.Site)) return;
         if (world.Machines.Find(order.Site) is not { Craft: { } state, Data.Craft: { } bench } m) return;
         var research = BenchOwnerResearch(world, m);
         if (bench.Options.FirstOrDefault(o => o.Key == order.Option) is not { } option || !CanCraft(research, bench, option)) return;
@@ -114,6 +115,7 @@ public sealed partial class ProductionSystem
     /// </summary>
     void CancelCraft(World world, CancelCraft order)
     {
+        if (!AllowsMachinePanel(world, order, order.Site)) return;
         if (world.Machines.Find(order.Site) is not { Craft: { } state } m || order.Index < 0 || order.Index >= state.Queue.Count) return;
         state.Queue.RemoveAt(order.Index);
         state.QueueRevision++;
@@ -126,6 +128,7 @@ public sealed partial class ProductionSystem
     /// </summary>
     void MoveCraft(World world, MoveCraft order)
     {
+        if (!AllowsMachinePanel(world, order, order.Site)) return;
         if (world.Machines.Find(order.Site) is not { Craft: { } state } machine) return;
         if (order.ExpectedRevision is { } revision && state.QueueRevision != revision) return;
 
@@ -544,6 +547,7 @@ public sealed partial class ProductionSystem
         int player = faction.Index;
         if (player < 0 || owner < 0) return false;
         if (owner == player) return true;
+        if (world.Players.IsHuman(player) && world.Players.IsHuman(owner)) return world.AlliedBaseAccess.Allows(player, owner);
 
         return _towns?.Relations is { } r && r.Contains(player) && r.Contains(owner) && r.IsAlly(player, owner);
     }

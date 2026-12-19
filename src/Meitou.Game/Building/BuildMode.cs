@@ -348,8 +348,32 @@ sealed class BuildMode(PlayerInterface player)
     /// <summary>
     /// The buildings the player may build: every building while the level editor builds, otherwise the snapshot's unlocked ones.
     /// </summary>
-    internal IReadOnlySet<string> Unlocked() =>
-        player.LevelEditorPanel.LevelBuild ? player.LevelEditorPanel.LevelEveryBuilding() : player.Session.CurrentSnapshot.UnlockedBuildings;
+    internal IReadOnlySet<string> Unlocked()
+    {
+        if (player.LevelEditorPanel.LevelBuild) return player.LevelEditorPanel.LevelEveryBuilding();
+
+        var snapshot = player.Session.CurrentSnapshot;
+        var own = snapshot.UnlockedBuildings;
+        var allied = snapshot.AlliedBaseBlueprints;
+        if (allied.Count == 0) return own;
+
+        if (!ReferenceEquals(own, _buildCatalogue.Own) || !ReferenceEquals(allied, _buildCatalogue.Allied))
+            _buildCatalogue = (own, allied, new HashSet<string>(own.Concat(allied.Values.SelectMany(set => set)), StringComparer.Ordinal));
+        return _buildCatalogue.Combined!;
+    }
+
+    /// <summary>
+    /// Combined catalogue for browsing only. Placement still checks the catalogue of the exact owner indicated by the destination.
+    /// </summary>
+    (IReadOnlySet<string>? Own, IReadOnlyDictionary<int, IReadOnlySet<string>>? Allied, IReadOnlySet<string>? Combined) _buildCatalogue;
+
+    /// <summary>
+    /// A building's availability at its destination, using the owner's own researched catalogue.
+    /// </summary>
+    static bool AvailableAt(WorldSnapshot snapshot, PlannedBuilding plan) =>
+        AlliedPlacementOwner(snapshot, plan) is int donor
+            ? snapshot.AlliedBaseBlueprints.TryGetValue(donor, out var catalogue) && catalogue.Contains(plan.Record)
+            : snapshot.UnlockedBuildings.Contains(plan.Record);
 
     /// <summary>
     /// B: opens build mode (pausing the game and closing the inventory windows), or closes it (the queue of unconfirmed ghosts is dropped).
@@ -1067,8 +1091,9 @@ sealed class BuildMode(PlayerInterface player)
         _ghostSnappedOn = query.SnappedOn;
 
         string? refusal = null;
+        var plan = new PlannedBuilding(building.Id, query.Position, query.Rotation, query.Floor, query.On?.Parent ?? query.SnappedOn?.Parent);
         var failure = player.LevelEditorPanel.LevelBuild ? PlacementFailure.None
-            : !Unlocked().Contains(building.Id) ? PlacementFailure.NotAvailable
+            : !AvailableAt(snapshot, plan) ? PlacementFailure.NotAvailable
             : PlacementCheck.Evaluate(query, out refusal);
         var hull = footprint?.Place(query.Position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, query.Yaw));
         Ghost = (query.Position, query.Rotation, failure, building, hull, query.On, refusal, query.Floor);
@@ -1330,13 +1355,12 @@ sealed class BuildMode(PlayerInterface player)
         _nodeTargets.Clear();
         _snapHostSeen.Clear();
         bool levelBuild = player.LevelEditorPanel.LevelBuild;
-        int playerFaction = player.Viewer.Faction;
         var sites = player.Session.CurrentSnapshot.Buildings;
         float maxDistSq = radius * radius;
         foreach (var s in sites)
         {
             _snapHostSeen.Add(s.Id);
-            if (s.Destroyed || !levelBuild && s.Owner != playerFaction) continue;
+            if (s.Destroyed || !levelBuild && !player.Viewer.CanManageBase(s.Owner)) continue;
             if (player.Furniture.CarrierSiteHidden?.Invoke(s.Id) == true) continue;   // on a carrier cut away from view: the ghost passes it
             if (Vector2.DistanceSquared(new Vector2(s.Position.X, s.Position.Z), centre) > maxDistSq) continue;
 
@@ -1540,9 +1564,12 @@ sealed class BuildMode(PlayerInterface player)
 
         var shortest = Building.WallLine.Shortest(line.Master, BuildData);
         var pass = new WallJointPass(pieces, shortest, line.StartSnap is null ? null : line.Start, endSnap?.Point);
-        bool available = Unlocked().Contains(line.Master.Id);
+        var snapshot = player.Session.CurrentSnapshot;
         for (int i = 0; i < pieces.Count; i++)
+        {
+            bool available = AvailableAt(snapshot, new PlannedBuilding(line.Master.Id, pieces[i].Position, pieces[i].Rotation));
             WallPieces.Add(CheckWallPiece(host, pieces[i], available, WallIgnore(i, pass)));
+        }
     }
 
     /// <summary>
@@ -2136,10 +2163,46 @@ sealed class BuildMode(PlayerInterface player)
 
         if (BuildQueue.Count == 0) return;
 
+        var snapshot = player.Session.CurrentSnapshot;
+        var plans = BuildQueue.Select(q =>
+        {
+            var plan = new PlannedBuilding(q.Building.Id, q.Position, q.Rotation, q.Floor, q.Parent, GhostBoundsSize(q.Building), q.Outside);
+            return plan with { AlliedOwner = AlliedPlacementOwner(snapshot, plan) };
+        }).ToArray();
+        var owners = plans.Where(p => p.AlliedOwner.HasValue).Select(p => p.AlliedOwner!.Value).Distinct().ToArray();
+        if (owners.Length == 0) SubmitPlacement(plans);
+        else
+        {
+            var names = string.Join(", ", owners.Select(owner => player.ShownFactionName(owner) ?? owner.ToString()));
+            player.Confirm("Build", Loc.Tr("Owner") + ": " + names + "\n" + Loc.Tr("Are you sure?"), () => SubmitPlacement(plans));
+        }
+    }
+
+    /// <summary>
+    /// Determines the allied owner of a plan before confirmation, using the nearest containing outpost or the attached property's owner.
+    /// The server independently checks the result and the current grant.
+    /// </summary>
+    static int? AlliedPlacementOwner(WorldSnapshot snapshot, PlannedBuilding plan)
+    {
+        int? owner;
+        if (plan.Parent is { } parent)
+            owner = snapshot.Buildings.FirstOrDefault(site => site.Id == parent)?.Owner
+                ?? snapshot.LevelBuildings.FirstOrDefault(site => site.Key == parent)?.Owner;
+        else
+            owner = snapshot.Outposts.Select(t => (Town: t, D2: Vector2.DistanceSquared(
+                    new(t.Position.X, t.Position.Z), new(plan.Position.X, plan.Position.Z))))
+                .Where(t => t.D2 <= t.Town.Radius * t.Town.Radius).OrderBy(t => t.D2).FirstOrDefault().Town?.Owner;
+
+        return owner is int id && snapshot.Viewer.AlliedBaseOwners.Contains(id) ? id : null;
+    }
+
+    /// <summary>
+    /// Commits the confirmed plan, retaining sponsor ids so a revoked or changed grant cannot silently change ownership.
+    /// </summary>
+    void SubmitPlacement(PlannedBuilding[] plans)
+    {
         player.InterfaceSounds.Sound("Building_Confirm");
-        var planned = BuildQueue.Select(q =>
-            new PlannedBuilding(q.Building.Id, q.Position, q.Rotation, q.Floor, q.Parent, GhostBoundsSize(q.Building), q.Outside));
-        player.Say(new PlaceBuildings([.. planned]) { Tick = player.Session.CommandTick });
+        player.Say(new PlaceBuildings(plans) { Tick = player.Session.CommandTick });
         BuildQueue.Clear();
         _undoStack.Clear();
         _redoStack.Clear();
@@ -2657,9 +2720,10 @@ sealed class BuildMode(PlayerInterface player)
         if (selection.Count == 0) return verbs;
         // Build is offered on any standing unfinished building, whoever owns it (FUN_1407a6bc0, ui-input.md); Repair and the other verbs are
         // the owner's.
-        bool own = site.Owner == player.Viewer.Faction;
+        bool own = player.Viewer.CanManageBase(site.Owner);
         if (own && (site.Destroyed || site.Complete && site.NeedsWork)) verbs.Add(("Repair", () => OrderConstruction(site, selection)));
-        else if (!site.Complete && !site.Destroyed) verbs.Add(("Build", () => OrderConstruction(site, selection)));
+        else if (!site.Complete && !site.Destroyed
+            && (own || !player.Session.CurrentSnapshot.HumanFactions.Any(f => f.Index == site.Owner))) verbs.Add(("Build", () => OrderConstruction(site, selection)));
         player.Production.AddMachineVerb(verbs, site, selection);
         if (site.Complete && player.Production.Machine(site.Id) is { } machine) AddMachineVerbs(verbs, site, selection, machine, own);
 
