@@ -28,8 +28,12 @@ public abstract class ClientSession : ISessionView, IDisposable
         Ticks = new FixedStepClock(tickRate);
         Bindings = bindings ?? new InputBindings();
 
-        // The game keeps its cameras above the water surface too (docs/formats/camera.md): the lowest ground is the sea.
-        Camera = new CameraRig((x, z) => MathF.Max(ground(x, z), Data.World.WorldWater.Height));
+        // The game keeps its strategy camera above the water surface (docs/formats/camera.md); when Underwater view is on, the free/photo camera
+        // follows the real seabed so it can dive below Y=100.
+        Camera = new CameraRig(
+            (x, z) => MathF.Max(ground(x, z), Data.World.WorldWater.Height),
+            settings: null,
+            freeGround: (x, z) => Rendering.Water.WaterFeatures.Underwater ? ground(x, z) : MathF.Max(ground(x, z), Data.World.WorldWater.Height));
     }
 
     /// <summary>
@@ -324,6 +328,12 @@ public abstract class ClientSession : ISessionView, IDisposable
     /// made the connection an admin's (docs/replication.md "Host and join").
     /// </summary>
     public virtual bool MayCheat => true;
+
+    /// <summary>
+    /// Whether the last <see cref="Enqueue"/> call updated a local inventory grid echo (so <c>InventoryWindows</c> does not also hide/draw a
+    /// duplicate lift or placement ghost).
+    /// </summary>
+    internal virtual bool EchoedLastInventory => false;
 
     /// <inheritdoc/>
     public abstract ISessionEvents Events { get; }

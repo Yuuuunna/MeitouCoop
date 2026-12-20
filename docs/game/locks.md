@@ -123,6 +123,12 @@ Save sample (one of the owner's games, 51 zone files): `lock lvl` values span 0.
   repertoire, so a farther cage has no plan (**Verified**, decompile and the row table; #1594). Meitou: `LockSystem.PrisonerReaches`,
   also for Use Tools and Use Strength (below), measured from the floor under the prisoner's own cage (`HeldFloor`: it is held at that cage's
   origin, up to 19 over its floor, #1383).
+  Another character's shackles (201, 185, 186) the same way: `isAtLocation` on a character, not moving, is its radius + 7 x 3 (7 x 2 when it
+  is down) doubled, on the same floor ([work distance](buildings-production.md#work-distance)). **Verified** (#2889, the original 1.0.65
+  through the harness): a character that got into a free cage on the upper floor of Heft's police station was offered Unlock Shackles on the
+  prisoner in the next cage, about 18 away, picked them where it stood ("Pick success!", the freed prisoner's "Alright!"), and got no plan for
+  those of a prisoner about 57 away (the order stayed queued, no task). Use Tools and Use Strength were offered in the same menu but not run;
+  that they reach as the pick does rests on the row table (category 0x55, above). Meitou: `LockSystem.PrisonerReachesWearer`.
   Task list B also needs `hasOneWorkingArm` and no weapon equipped.
 - **Crime** (**Observed**: `FUN_140852c80`, the pending-crime setter of [economy](economy.md#116-booking-factions-and-police-hits-observed),
   called on every update of the task, before the roll): a building owned by another faction -> code 2 (Burglary) against the
@@ -361,9 +367,11 @@ damaged one (`DoorView.Damaged`: progress below 1, not broken) Repair before Unl
   and Squad, no 155): before, nobody planned 239 and the house stood open all night; after, a member locked the door and Grace and her four
   bodyguards went to bed, the Squad2 guards stayed on `Static guard- building`.
   Dialogue condition 11 `BUILDING_IS_CLOSED_AND_SECURED` reads the flag directly (**Verified**, `FUN_140676950` case 0xb).
-  Task_LockDoor sets it after locking a door of the worker's faction, and Task_CloseDoor after closing a door with a working lock, when no door
-  of the home is open or opening (**Verified**, `FUN_1407933a0`; one locked door is enough). Unlocking or picking a door of the worker's own home
-  clears the worker's squad's flag (**Verified**, `FUN_14033d420` and `FUN_140359160`; Meitou `LockSystem.UnlockAndOpen`). A non-player's
+  Task_LockDoor sets the worker's own squad's flag after locking a door, and Task_CloseDoor after closing a door with a working lock, only when
+  the door's building is the worker's home (its building hand against the ownerships' home `+0x38`, `hand::operator==`) and no door of the home is
+  open or opening (**Verified**, `FUN_140337670`, `FUN_1403373d0`, `FUN_1407933a0`; one locked door is enough). A character locking up another
+  squad's building of its faction that it stands in (the 155 finder) leaves those residents' flag alone (#2932; Meitou `LockSystem.LockDoor`).
+  Unlocking or picking a door of the worker's own home clears the worker's squad's flag (**Verified**, `FUN_14033d420` and `FUN_140359160`; Meitou `LockSystem.UnlockAndOpen`). A non-player's
   Task_OpenDoor clears the door's home's flag when it starts, whatever the door's state, and on each update at an unlocked door (**Verified**,
   `FUN_140337000` / `FUN_1403370f0`, the opener's faction tested before `FUN_1407933a0(home, 0)`), so a non-player stranger's pick or cut on its way
   in, which 72 Opening door follows, ends with the flag cleared. Meitou `LockSystem.OpenBy` (the door way, the rounds) and the door walk (`DoorWalkStep`).
@@ -432,8 +440,8 @@ Goals 211, 155, 197, 86 and 195 (**Verified**, registration `FUN_140319a60`, its
   while locked); 195 `[82, 77, 195]`.
 
 Meitou (`WardenGoals`, [simulation](../simulation.md#arrest-and-jail)): the finders run in a serial look every 15 ticks for each member weighing the goal,
-the act-out is a round on the one target, done once worked; 111's inner point is `DoorPoints.Inner`, the outer point mirrored through the leaf
-(**Observed**).
+the act-out is a round on the one target, done once worked; a cage is reached and worked on its floor (states 1 and 57 too); 111's inner point
+is `DoorPoints.Inner`, the outer point mirrored through the leaf (**Observed**).
 
 ## Cages and beds
 
@@ -494,11 +502,17 @@ the act-out is a round on the one target, done once worked; 111's inner point is
   clears its escaped and kidnapped (`+0xe9`) flags ([the merge](factions-squads-towns.md), Meitou `PopulationSystem.RejoinSeparated`); the status update `FUN_1405a4f50` (**Verified**; an array-form write, `param_1[0x3a]`, which `field_writes.txt` does not index):
   cleared on each update while the status town (`+0x88`, [rule](carry-loot.md#the-status-town)) is null, as the freed flag `+0xea` is. So "Leave town to clear this status"
   ([ui-screens](ui-screens.md)) is true; no timer clears it, the 99999 hrs is text only. Meitou: `ArrestSystem.DropTownStatusOutsideTowns`. (The other `+0xe8` writes in `FUN_1408cb360` / `FUN_1407933a0` are the Blackboard's `homeIsLockedUp`.)
-- **Exit spot** (**Observed** from decompile, `FUN_140330600` → `FUN_140661f90`): clearing the hold resets the character's movement body while `+0x2f8` and the handle are
-  still set, so it looks up the held building's `Node Use` (type 4) node nearest the character's position (`FUN_14038ab50`; the character stands at the cage origin) and
-  moves the body there after a physics ray query at the node (`FUN_1403a2fa0`, door hit filter). No node (Prisoner Pole): it stays.
+- **Exit spot** (**Verified** by decompile and disassembly, `FUN_140330600` → `FUN_140661f90`): clearing the hold resets the character's movement body while `+0x2f8` and the
+  handle are still set, so it looks up the held building's `Node Use` (type 4) node nearest the character's position (`FUN_14038ab50`, no test of the node's
+  `usagenode_<k>` validity; the character stands at the cage origin), snaps that node onto the navmesh ([refit snap](pathfinding.md#refit-snap) `FUN_1403a2fa0`: cube
+  30, extent the character's nav agent radius, door hit filter) and moves the body to the snapped point; no face within the cube leaves it at the cage. No node (Prisoner Pole): it stays.
   Data (base game probe): Prisoner Cage's nearest is `usenode008` at local (0.2, 9.4), the door side; Spiked Cage's `Cage_GuardNode003` at (-1.6, -13.4), behind it
-  (its lock node is 14.1 away); Peeler Machine's one node at (0.1, 11.3). Meitou: `FixtureRegistry.ExitSpot` for Get out and Release; lifting out leaves the body to the carrier, but a gatherer's take-out
+  (its lock node is 14.1 away); Peeler Machine's one node at (0.1, 11.3). A cage turned to a wall has that node outside the building: the Squin jail (Watchtower
+  `4104-D-TwoStorey.mod`, interior layout `Police` in the root `leveldata/interiors.level`) has its fourth Prisoner Cage (instance `67384-rebirth-INGAME`) turned 180 degrees
+  against the other eight, and the original's own save writes it so (yaw 71.4 at -61477, 16359). **Verified** (Kenshi harness, original 1.0.65, #2935): that cage shows its back
+  to the room, and a squad member who got in, picked its lock and escaped stood twice at the same point (-61487.0, 574.3, 16349.7) on the cage's floor inside, not at
+  `usenode008` (-61467.9, 16361.9) behind the wall. Meitou: `FixtureRegistry.ExitSpot` (the node) and `StepOut` (the snap, `RefitSnap.TrySnap` over Meitou's navmesh, which
+  also leaves out water faces; the node itself where the walkability knows no faces) for Get out, Release and the medic's release; lifting out leaves the body to the carrier, but a gatherer's take-out
   (173, 217, 245), which no one carries, puts it at the exit spot too (`LiftOut` with `stepOut`). **Observed** (Rebirth, 2026-11-09): the middle of an
   emptied Prisoner Cage is a pocket of the navmesh no path leaves, so a slave left there stood still all hour while the original's walked to the mines.
 - **Medic's release**: an NPC medic finishing a friendly prisoner's first aid clears the hold, cage left locked ([first aid](character-stats.md#first-aid-update); `FixtureRegistry.LetOut`).
@@ -521,8 +535,10 @@ Meitou registers them as outdoor fixtures using their level placement and bed ma
   sleeper's `in what`, in slot order), `Fixture.Capacity` the bed's `BedData.Operators`: the BUILDING's `max operators` unless below 0, else the bed
   functionality's (the machines' `+0x3ac` rule, `FUN_1402a3750`; every base bed has 1), below 1 read as 1 (engine choice).
   `FixtureRegistry.IsFree` is room for a newcomer, `IsFreeFor` slot 158 with X; every bed path (orders, put-in, the bed searches, the trips'
-  reservations `BedSystem.Reserved`) tests them. Each sleeper lies at the node nearest to itself ("Lie spot"), with no test of the other's node,
-  so two may share one.
+  reservations `BedSystem.Reserved`) tests them. For an unregistered bed each sleeper lies at the node nearest to itself ("Lie spot"), with no test
+  of the other's node, so two may share one; when a code mod registers the bed record via `ModContext.SetFurnitureUse`
+  ([modding](../modding.md#furniture-use)), `World.Furniture` reserves distinct allowed nodes per sleeper (enforcing priority, `Private`, per-node
+  clips, `IFurniturePolicy`, and a shared clip clock) across `FindBed`, `BedSystem`, `EnterBed`, `Bind`, and `HoldSleepers`.
 - **Task_UseBed** (98 USE_BED, 100 GET_PUT_IN_BED, 258 USE_BED_ORDER; slots 1 `FUN_140357d00`, 2 `FUN_140351770`, 5 `FUN_140347950`, 6 `FUN_140347ba0`):
   the character is put at the bed's position marker and plays its clip (below, "Lie spot"); with the task's flag +0xa0 the start first
   checks rent (`FUN_140357ad0`: a negative cost is passed on to the payment only when the bed has a parent building, slot 59) and power; with the flag clear
@@ -675,7 +691,7 @@ rows 77/79/162/198 and the 155/197 rounds) and the cage ones (the squad factory'
 no AI task locks a container. Meitou publishes each container's lock to the host's pointer and menu as it is after every change, a restock's too
 (`FixtureRegistry.ContainerSpots`, #833);
 the others start empty but for the town's [artifacts](economy.md#artifacts) (loaded from a save, with the items it holds for them, below). **Engine choices**, not Verified against the original: a right click with a selection walks the nearest
-character to one (`OpenContainerOrder`, reach 20, on the container's floor: `MovementSystem.GoToFloor` at its height; placements sit on their own floor, **Observed**: 3415 containers of the 14 busiest zones, the walk's floor at most 17 above the origin, none a storey off, #292) and opens a storage window at the left edge, vertically centred (as a machine's, [simulation](../simulation.md)), staying open until the player closes it (asking for the same container again reopens it, also while paused); a character already in reach opens it at once, also while paused (**Observed** in the original 1.0.65 with the Kenshi harness, #784: paused, a quick right click on a town storage about 17 from the character opened its window at once; from about 95 away the order was only taken, the walk and the window followed on unpausing); the character's inventory opens beside it for an order-driven container and not when a storage or rock is merely selected (the original has no walk-away test; an opener who is down or gone closes it); the player's own locked one refuses
+character to one (`OpenContainerOrder`; the walk ends at its use node nearest the walker that stands on a floor in its room, as the town errands' (`FixtureRegistry.WalkSpot`), else its position; reach 20 from its position, or from its walk spot nearest a character inside its room, as the original measures to its position marker, the nearest use node (`AI::isWithinChoppingRange`, [work distance](buildings-production.md#work-distance); **Observed**, the base game's `Storage: Steel Bars`: its use nodes lie 22 to 30 from its position, #2912); on the container's floor: `MovementSystem.GoToFloor` at its height; placements sit on their own floor, **Observed**: 3415 containers of the 14 busiest zones, the walk's floor at most 17 above the origin, none a storey off, #292) and opens a storage window at the left edge, vertically centred (as a machine's, [simulation](../simulation.md)), staying open until the player closes it (asking for the same container again reopens it, also while paused); a character already in reach opens it at once, also while paused (**Observed** in the original 1.0.65 with the Kenshi harness, #784: paused, a quick right click on a town storage about 17 from the character opened its window at once; from about 95 away the order was only taken, the walk and the window followed on unpausing); the character's inventory opens beside it for an order-driven container and not when a storage or rock is merely selected (the original has no walk-away test; an opener who is down or gone closes it); the player's own locked one refuses
 ("It's locked."). Pointer: `use` for the player's own, any other (an unowned one too) `lockpick` while locked, else `scavenge` (**Observed**, StorageBuilding and UseableStuff slot 130 `FUN_1405476c0` test only the player's ownership; containers are of class STORAGE or USABLE, so `FUN_1407fc6e0`'s `search` branch for function 18 and classes 7, 9, 12 is not theirs, [ui-input](ui-input.md) "Building hover and click"); a locked one not the player's, an unowned one too (the original tests only the player's ownership, `FUN_140546dd0`, **Observed**), with Alt sends the walker to pick it (76 PICK_LOCK), without Alt "Hold down the ALT key to pick the lock." and a walk to it, as the original's right-click path (`FUN_1407fc6e0`); what is taken from it is marked stolen from the resident of the building it stands in (unmarked when nobody lives there, [carry-loot](carry-loot.md#stolen-ownership)) after the pending crime and the steal roll (`CrimeSystem.Steal`, [simulation](../simulation.md#crimes-and-bounties); caught, the item stays). Every container shows its own contents; a building shop's stock containers hold the shop's goods ([economy](economy.md#building-shops-observed-decompile)): taking from a stock one is the theft of any other faction's container (the item is marked as out of any container); putting into any container, a stock one too, is allowed (**Observed**, decompile: the drag `FUN_140715560` and right click `FUN_140713d20` refuse only out of trading range, a bag holding items into a CONTAINER, a section that does not take the item, a slot it cannot be worn in and an item locked in place (their messages, `FUN_14070f7e0`; none tests the container's owner), and no crime is booked; an unmarked item put in from the player's window stays unmarked ([carry-loot](carry-loot.md#stolen-ownership)): it joins the shop's goods (the trader window copies them all, [economy](economy.md#building-shops-observed-decompile)), and taking it back is a theft (#851); without Alt another faction's container of function 9 BF_SHOP gets the original's "Hold down the ALT key to steal items" and a walk, the menu's Loot (and Alt) steals at once; its other containers, a shop's stock ones of functions 2 and 13 too, open without Alt (**Observed**, `FUN_1407fc6e0` tests the function, [ui-input](ui-input.md) "Building hover and click"; #784). Items move with
 `PutInMachine` / `TakeFromMachine` addressed by the fixture id, within 60 of it ("Out of trading range.", [economy](economy.md#trading-range)). A town container the original saved as a furniture entry of its zone (its record within 1 unit of the layout object, `Saving/SavedPieces`) keeps its items in that entry's inventory, as the original does ([save](../formats/save.md#zone-files), `Saving/FurnitureInventorySave`): read when the container registers (not in a bought house, not when the level editor places the building), written back there, left as it was while unchanged. Any other container's contents are saved in Meitou's own GAMESTATE_BUILDING string `meitou container <layout index>` (the index of the fixture id; JSON list of items with cell, quality, level,
 material, maker, charge, colour, turn, unique flag, uniform faction and stolen-from faction when set, and a bag's contents; absent while empty; `Locks/ContainerSave.cs`); a key present wins over the entry (an older Meitou save), and the next save moves it into the entry. Like the locks, only into building states the

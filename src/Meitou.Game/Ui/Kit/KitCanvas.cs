@@ -57,6 +57,18 @@ internal sealed class KitCanvas
     public float Scale { get; set; } = 1f;
 
     /// <summary>
+    /// Shared dropdown controller for deferred unclipped popup menus.
+    /// </summary>
+    public KitDropdown Dropdowns { get; } = new();
+
+    /// <summary>
+    /// Draws a Meitou dropdown selector button with a little downward arrow and queues its popup menu when open.
+    /// </summary>
+    public void Dropdown(ulong id, UiRect rect, string[] options, int selected, Action<int> onSelect, Vector4? valueColour = null,
+        float fontSize = 11f, bool disabled = false, string? tooltip = null) =>
+        Dropdowns.Draw(this, id, rect, options, selected, onSelect, valueColour, fontSize, disabled, tooltip);
+
+    /// <summary>
     /// Creates a kit canvas bound to <paramref name="renderer"/>, <paramref name="tokens"/>, <paramref name="motion"/>, and <paramref name="input"/>;
     /// the input hit-tests against the renderer's clip (<see cref="KitInput.VisibleClip"/>).
     /// </summary>
@@ -426,6 +438,30 @@ internal sealed class KitCanvas
     /// </summary>
     public ColorPickerResult ColorPicker(ulong id, UiRect r, int rgb, bool showPresets = true) =>
         KitColorPicker.Draw(this, id, r, rgb, showPresets);
+
+    /// <summary>
+    /// Draws one clickable table column header in <paramref name="r"/> at layout scale <paramref name="s"/>: brass with a direction mark
+    /// (<c>^</c> ascending, <c>v</c> descending) when it is the <paramref name="active"/> sort column, else <paramref name="restInk"/> (grey by
+    /// default) that lightens on hover. Returns whether it was clicked; the caller flips or moves its sort.
+    /// </summary>
+    public bool SortHeader(ulong id, UiRect r, string label, bool active, bool ascending, float s, bool rightAlign = false,
+        Vector4? restInk = null)
+    {
+        var (hov, _, click, _, _) = Input.Interact(id, r, null, focusable: false);
+        string shown = active ? label + (ascending ? " ^" : " v") : label;
+        float px = 11f * s;
+        var ink = active ? Tokens.BrassLight : hov ? Tokens.PaperLight : restInk ?? Tokens.GreyedBright;
+
+        if (rightAlign)
+        {
+            DrawRightText(shown, new UiRect(r.X, r.Y, MathF.Max(10f, r.Width - 6f * s), r.Height), px, ink, 0.4f * s, uppercase: true);
+            return click;
+        }
+
+        float ty = r.Y + (r.Height - Renderer.LineHeight(px)) * 0.5f;
+        Renderer.DrawText(shown, r.X + 4f * s, ty, px, ink, 0.4f * s, uppercase: true);
+        return click;
+    }
 
     #endregion
 

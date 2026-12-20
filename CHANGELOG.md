@@ -3,6 +3,49 @@
 What changed in each release, newest first. The release workflow copies the section of the version it builds into the GitHub release
 notes and refuses to release a version without one: add a `## vX.Y.Z` section with one `- ` line per change before running it.
 
+## v0.36.0
+
+- Multiplayer: MeitouCoop protocol 6002, based on upstream v0.36.0. Servers and players must update together; official protocol 66 and earlier Coop builds do not interoperate.
+- Multiplayer: coalitions with Coalition chat, N-to-N wars, four-tier access dropdowns, map pin filters, tactical pings and >50% boss loot claim
+- Multiplayer: 12-slide Clans onboarding guide in the expanded MOTD join window (trade, PvP, boss loot, property, chat/voice, rules, recovery)
+- Multiplayer: admin cheats for player-faction relations, clearing corpses/limbs, hiding player names and controlling NPCs
+- Rendering: linear lighting pipeline, normalised PBR/GGX highlights, AgX tone mapping, single exposure and moonlight/night ambient lighting
+- Rendering: analytic volumetric haze and sun halo (`Volumetric haze` switch) with an 8-band atmosphere LUT
+- Rendering: six toggleable water upgrades (animated optical caustics, physical wave opacity, GPU-flattened terrain puddles) and underwater camera view
+- Rendering: terrain-object blending (`Ground blend` switch from High) so sand and soil drift up the base of buildings, rocks and trunks
+- Rendering: character GI gathered on part-fixed surfels (no per-pixel blotches), GI bounce intensity/saturation sliders and flicker-free radiance cache
+- Rendering: full-view traced sun and grass shadows with light-through-grass coverage, isotropic penumbrae, daytime fires (`dayfires`) and lamp grass/specular shadows
+- Animation & characters: full-body procedural IK (`ik` switch) for humanoids and animals on slopes, plus original body height scaling so boots no longer sink
+- Physics: rigid-body decapitation physics so severed heads roll and settle naturally on flat ground and slopes
+- Performance & startup: fix ~4-minute NVIDIA first-start shader compile stall, hide characters/items in closed buildings (`closedinteriors`), plus GPU/CPU render optimizations
+- Inventory (#2927): building storage accepts filled backpacks; backpack grids still refuse a filled inner backpack.
+- Gameplay & settings: bring back `Workers carry what no storage takes` (on by default, off in Faithful) (#2910); Faithful grass maps/range; run-only `--meitou`/`--faithful`
+- UI: up to 270 player-faction portraits drawn one per frame (#2809); Meitou UI stat tooltips (#2869), lifted queue drag-and-drop (#2817) and Dialogue log scroll-lock (#2925)
+- Multiplayer & Linux: join servers under Proton via bcrypt P-256 fallback (#2856); servers log taken ports and exit cleanly with code 8 (#2902)
+- Code mods & Lua: multi-user shared furniture (`FurnitureUse`, `IFurniturePolicy`), synced mod clips, shot sound hooks (#2727), secret mod text settings and mod task MP orders
+- Endorsed ports & Lua: endorse `Lost Property Barrel` and `Skill Level Up Info`; fix MoonSharp bare-local `for-in` bug and swapped `LimbState` enum
+- Bug fixes: 27 additional reported issues fixed across gameplay, AI, navmesh, rendering, UI and multiplayer (plus fresh weather on load/new game)
+
+## v0.35.0
+
+- Multiplayer: protocol 63, a server and its players all need 0.35.0
+- Multiplayer: 3D proximity voice chat over UDP/Steam (Opus, push-to-talk/VAD, mute, HUD; default radius matches Local chat 2250 / `--chat-local-radius`)
+- Multiplayer: `#` chat prefix shouts in bold uppercase (1.1x in chat, 1.2x in speech bubbles); admin blue overrides Meitou yellow
+- Multiplayer: `Offer to Pick Up` right-click option and HUD banner to let another player carry your character
+- Multiplayer: per-storage `Shop stock` toggle to supply owned shops, and per-job `Haul to storage` reach toggle on production and hauling jobs
+- Multiplayer: hidden equipment slots stay local to the owning view by default (`--shared-hidden-slots` shares them); fix eye tooltip and alignment
+- Multiplayer: cut inventory open/item move latency, stop replica walk prediction snap-backs and prevent Tab squad cycle flicker
+- Server performance & memory: bound navmesh tile-build scratch (cleared when idle), set `SustainedLowLatency` GC and throttle live nav builds on `--no-gpu` servers
+- Gameplay: fix melee combat timing (weapon combat weight, initiative/yield, no-clip hits and swing-end waits)
+- Gameplay: wild spawns count player-built towns so homeless squads and nests respect player bases (#2885)
+- Gameplay: boss respawn supports unique animals and resets boss home loot and chests
+- Fixes: `Hive Queens can eat` setting lets robot races with a hunger rate eat and fetch food (default on)
+- Cheats: F10 adds `Free building` switch so the faction's sites need no materials
+- Controls & screenshots: block furniture/site picking through visible interior walls; F8 / PrintScreen saves to the OS `Pictures/Meitou` folder
+- UI: F7 hides speech and chat bubbles alongside the HUD; keep map focus and marker when opening from a location link; place inspector dock scrollbars in the right gutter
+- Overview Market tab: building icons on house rows, sortable column headers, faster wheel scroll and house headers in All view
+- Rendering: prevent terrain material cache shrink-and-regrow storms while travelling and reuse grass GPU compute kernels/scratch across resizes
+
 ## v0.34.0
 
 - Multiplayer: protocol 56, a server and its players all need 0.34.0

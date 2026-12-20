@@ -155,6 +155,7 @@ internal static class PublicUnits
         new("WantsToTalk", static c => c.WantsToTalk, static (c, v) => c.WantsToTalk = v),
         new("CanOpenInventory", static c => c.CanOpenInventory, static (c, v) => c.CanOpenInventory = v),
         new("ModOpensInventory", static c => c.ModOpensInventory, static (c, v) => c.ModOpensInventory = v),
+        new("CarriedByConsent", static c => c.CarriedByConsent, static (c, v) => c.CarriedByConsent = v),
         new("UpperBodyTechniques", static c => c.UpperBodyTechniques, static (c, v) => c.UpperBodyTechniques = v),
     ];
 
@@ -308,6 +309,7 @@ internal static class PublicUnits
         CharacterUnit.Value("Carry", static c => c.Carry, static (c, v) => c.Carry = v),
         CharacterUnit.Value("Lean", static c => c.Lean, static (c, v) => c.Lean = v),
         CharacterUnit.Value("Anchor", static c => c.Anchor, static (c, v) => c.Anchor = v),
+        CharacterUnit.Value("DrawnPose", static c => c.DrawnPose, static (c, v) => c.DrawnPose = v),
         CharacterUnit.Value("BoneMeshes", static c => c.BoneMeshes, static (c, v) => c.BoneMeshes = v),
         CharacterUnit.Value("HeldTool", static c => c.HeldTool, static (c, v) => c.HeldTool = v),
         CharacterUnit.Value("Mouth", static c => c.Mouth, static (c, v) => c.Mouth = v),

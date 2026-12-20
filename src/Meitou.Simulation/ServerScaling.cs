@@ -137,6 +137,26 @@ public sealed record ServerScaling
     public bool NoFeedbackSaves { get; init; }
 
     /// <summary>
+    /// Proximity voice chat is enabled on this server (on by default, off with <c>--no-voice</c>; docs/replication.md "Proximity voice chat").
+    /// </summary>
+    public bool VoiceChat { get; init; } = true;
+
+    /// <summary>
+    /// Default proximity voice falloff radius in world units (<c>--voice-radius</c>): matches Local chat (<see cref="Data.World.KenshiCamera.LeashRadius"/>).
+    /// </summary>
+    public const float DefaultVoiceRadius = Data.World.KenshiCamera.LeashRadius;
+
+    /// <summary>
+    /// Bounds of <see cref="VoiceRadius"/> in world units (matching <c>--chat-local-radius</c>).
+    /// </summary>
+    public const float MinVoiceRadius = 1, MaxVoiceRadius = Replication.Hub.HubSettings.MostChatLocalRadius;
+
+    /// <summary>
+    /// How far proximity voice chat carries from the speaker, in world units (<c>--voice-radius</c>; default <see cref="DefaultVoiceRadius"/>).
+    /// </summary>
+    public float VoiceRadius { get; init; } = DefaultVoiceRadius;
+
+    /// <summary>
     /// No landlords (<c>--no-landlords</c>; docs/simulation.md "Eminent domain"): no house of an outpost is a property of its own (sold, given or
     /// traded apart from its outpost, holding its gates), nobody reclaims a house by eminent domain and nothing is rented out ("Renting"). Off by
     /// default.
@@ -439,6 +459,23 @@ public sealed record ServerScaling
     /// commands its squad is there (<see cref="Population.OfflineDepartures"/>); in a town or a base of its own it leaves at the next look.
     /// </summary>
     public float LogoutSeconds { get; init; } = 60;
+
+    /// <summary>
+    /// Maximum number of factions permitted in a single temporary coalition (<c>--max-coalition-factions</c>); 0 (default) means unlimited.
+    /// </summary>
+    public int MaxCoalitionFactions { get; init; }
+
+    /// <summary>
+    /// Duration in simulation seconds of the anti-ninja boss loot claim shield granted to a group dealing more than 50% of a unique boss's
+    /// received damage (<c>--boss-loot-claim-seconds</c>; default 120, 0 disables).
+    /// </summary>
+    public float BossLootClaimSeconds { get; init; } = Population.BossLootClaims.DefaultClaimSeconds;
+
+    /// <summary>
+    /// Allows factions to join ongoing wars without requiring both war leaders to approve under <c>--mutual-war</c>
+    /// (<c>--war-open-reinforcements</c>; default false).
+    /// </summary>
+    public bool WarOpenReinforcements { get; init; }
 
     /// <summary>
     /// The character cap of a human faction played by <paramref name="seats"/> human seats in Clans mode (<see cref="CharactersPerPlayer"/> each,

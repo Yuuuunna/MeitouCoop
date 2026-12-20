@@ -187,6 +187,23 @@ sealed class GameOptions
     public float ChatLocalRadius { get; set; } = Data.World.KenshiCamera.LeashRadius;
 
     /// <summary>
+    /// Disables proximity voice chat on this server (<c>--no-voice</c>, with <c>--listen</c>;
+    /// <see cref="Simulation.ServerScaling.VoiceChat"/>).
+    /// </summary>
+    public bool NoVoice { get; set; }
+
+    /// <summary>
+    /// How far proximity voice chat carries from the speaker, in world units (<c>--voice-radius</c>, with <c>--listen</c>;
+    /// null: same as <see cref="ChatLocalRadius"/>).
+    /// </summary>
+    public float? VoiceRadius { get; set; }
+
+    /// <summary>
+    /// Effective proximity voice radius: <see cref="VoiceRadius"/> when explicitly given, else <see cref="ChatLocalRadius"/>.
+    /// </summary>
+    public float EffectiveVoiceRadius => VoiceRadius ?? ChatLocalRadius;
+
+    /// <summary>
     /// How long picking a lock and cutting a lock or shackles with a tool take, as a multiple of the game's time (<c>--interaction-time</c>, with
     /// <c>--server</c>; <see cref="Simulation.ServerScaling.InteractionTime"/>).
     /// </summary>
@@ -356,6 +373,18 @@ sealed class GameOptions
     /// </summary>
     public string? RconBind;
 
+    /// <summary>
+    /// <c>--max-coalition-factions</c>: optional server cap on factions per coalition (0 = unlimited, the default).
+    /// </summary>
+    public int MaxCoalitionFactions;
+    /// <summary>
+    /// <c>--boss-loot-claim-seconds</c>: anti-ninja boss loot claim window in seconds (default 120; 0 disables).
+    /// </summary>
+    public float? BossLootClaimSeconds;
+    /// <summary>
+    /// <c>--war-open-reinforcements</c>: allow factions to join ongoing wars without both war leaders approving under <c>--mutual-war</c>.
+    /// </summary>
+    public bool WarOpenReinforcements;
     /// <summary>
     /// Optional dedicated administration HTTP port.
     /// </summary>
@@ -659,6 +688,8 @@ sealed class GameOptions
           --coop-squad-size <n>      with --server: maximum members in one squad in Co-op mode, 1-256 (default 20)
           --coop-max-squads <n>      with --server: maximum squads in Co-op mode, 1-256 (default 10)
           --chat-local-radius <units> with --listen: how far Local chat carries from the speaker, 1-100000 world units (default 2250, the camera leash)
+          --no-voice                 with --listen: disable proximity voice chat on this server (default: on)
+          --voice-radius <units>     with --listen: how far proximity voice chat carries from the speaker, 1-100000 world units (default: same as --chat-local-radius, 2250)
           --pvp-zone <names>         with --listen: biome groups (comma-separated names or ids) where factions fight without a war (default Bast; off: none)
           --interaction-time <x>     with --server: picking a lock and cutting one or shackles with a tool take x times as long (default 1; 0.5: half)
           --motd <text>              The greeting each joining player gets in a message box.
@@ -1047,8 +1078,23 @@ sealed class GameOptions
             case "--coop-max-squads":
                 g.CoopMaxSquads = ParseCharacterCap("--coop-max-squads", Next());
                 break;
+            case "--max-coalition-factions":
+                g.MaxCoalitionFactions = Math.Clamp(int.Parse(Next(), CultureInfo.InvariantCulture), 0, 128);
+                break;
+            case "--boss-loot-claim-seconds":
+                g.BossLootClaimSeconds = Math.Clamp(float.Parse(Next(), CultureInfo.InvariantCulture), 0f, 3600f);
+                break;
+            case "--war-open-reinforcements":
+                g.WarOpenReinforcements = true;
+                break;
             case "--chat-local-radius":
                 g.ChatLocalRadius = ParseChatLocalRadius(Next());
+                break;
+            case "--no-voice":
+                g.NoVoice = true;
+                break;
+            case "--voice-radius":
+                g.VoiceRadius = ParseVoiceRadius(Next());
                 break;
             case "--no-takeovers":
                 g.NoTakeovers = true;
@@ -1260,6 +1306,18 @@ sealed class GameOptions
     }
 
     /// <summary>
+    /// The radius of <c>--voice-radius</c> <paramref name="value"/>: from <see cref="Simulation.ServerScaling.MinVoiceRadius"/> to
+    /// <see cref="Simulation.ServerScaling.MaxVoiceRadius"/>.
+    /// </summary>
+    static float ParseVoiceRadius(string value)
+    {
+        float radius = float.Parse(value, CultureInfo.InvariantCulture);
+        if (radius is >= Simulation.ServerScaling.MinVoiceRadius and <= Simulation.ServerScaling.MaxVoiceRadius) return radius;
+
+        throw new ArgumentException("--voice-radius must be from 1 to 100000");
+    }
+
+    /// <summary>
     /// The game days of <c>--blueprint-recovery</c> <paramref name="value"/>: 0 (never) or from
     /// <see cref="Simulation.Trading.LootRecovery.MinDelayDays"/> to <see cref="Simulation.Trading.LootRecovery.MaxDelayDays"/>.
     /// </summary>
@@ -1310,12 +1368,17 @@ sealed class GameOptions
             BlueprintRecoveryDays = BlueprintRecovery,
             NoTakeovers = NoTakeovers,
             NoFeedbackSaves = NoFeedbackSaves,
+            VoiceChat = !NoVoice,
+            VoiceRadius = EffectiveVoiceRadius,
             NoLandlords = NoLandlords,
             MaxHousesPerTown = MaxHousesPerTown,
             CharactersPerPlayer = CharactersPerPlayer ?? defaults.CharactersPerPlayer,
             CoopMaxFactionSize = CoopFactionSize ?? defaults.CoopMaxFactionSize,
             CoopMaxSquadSize = CoopSquadSize ?? defaults.CoopMaxSquadSize,
             CoopMaxSquads = CoopMaxSquads ?? defaults.CoopMaxSquads,
+            MaxCoalitionFactions = MaxCoalitionFactions,
+            BossLootClaimSeconds = BossLootClaimSeconds ?? defaults.BossLootClaimSeconds,
+            WarOpenReinforcements = WarOpenReinforcements,
             PvpZone = PvpZone,
             InteractionTime = InteractionTime,
             NavPrebake = NavPrebake ?? defaults.NavPrebake,

@@ -306,15 +306,64 @@ public sealed class PlayerRoster
     internal bool SideOwns(CharacterCold c, int owner) => OfCharacter(c) is { } side ? side.Index == owner : IsPlayed(owner);
 
     /// <summary>
-    /// Whether <paramref name="c"/> may use the production building or storage <paramref name="site"/> (work it, haul to and from it, move items in
-    /// and out): <see cref="MayPick"/> with <see cref="StoreReach.Any"/>, so one marked for public use whatever the character's faction.
+    /// Bound faction relations table (set by <see cref="Population.PopulationSystem"/>), used for four-tier access checks
+    /// (<see cref="Data.Gameplay.AccessTier"/>).
     /// </summary>
-    internal bool MayUse(CharacterCold c, Construction.BuildSite site) => MayPick(c, site, StoreReach.Any);
+    internal Data.Gameplay.FactionRelations? Relations { get; set; }
+
+    /// <summary>
+    /// Whether <paramref name="c"/> may use the production building or storage <paramref name="site"/> (work it, haul to and from it, move items in
+    /// and out): checks inn rental exclusivity, ownership, or <see cref="BuildSite.UseAccess"/> against the actor's faction.
+    /// </summary>
+    internal bool MayUse(CharacterCold c, Construction.BuildSite site)
+    {
+        int actor = OfCharacter(c)?.Index ?? c.Faction;
+        var reach = new StoreReach(HaulReach.Public, actor, Relations);
+        return MayPick(c, site, reach);
+    }
+
+    /// <summary>
+    /// Whether faction <paramref name="actorFaction"/> may use <paramref name="site"/> under <see cref="BuildSite.UseAccess"/> (and inn rentals).
+    /// </summary>
+    internal bool MayUseSite(int actorFaction, Construction.BuildSite site, bool includeDelegation = true)
+    {
+        if (InnRentals.TenantOfSite(site.Id) is >= 0 and var tenant) return actorFaction == tenant;
+        if (actorFaction == site.Owner) return true;
+        if (includeDelegation && AlliedBases.Allows(actorFaction, site.Owner)) return true;
+        if (site.UseAccess == Data.Gameplay.AccessTier.Private) return false;
+        if (site.UseAccess == Data.Gameplay.AccessTier.Public) return true;
+
+        return Relations is { } rel && rel.AllowsAccess(site.UseAccess, actorFaction, site.Owner);
+    }
+
+    /// <summary>
+    /// Whether faction <paramref name="actorFaction"/> may trade at shop counter <paramref name="site"/> under <see cref="BuildSite.TradeAccess"/>.
+    /// </summary>
+    internal bool MayTradeSite(int actorFaction, Construction.BuildSite site)
+    {
+        if (actorFaction == site.Owner) return true;
+        if (site.TradeAccess == Data.Gameplay.AccessTier.Private) return false;
+        if (site.TradeAccess == Data.Gameplay.AccessTier.Public) return true;
+
+        return Relations is { } rel && rel.AllowsAccess(site.TradeAccess, actorFaction, site.Owner);
+    }
+
+    /// <summary>
+    /// Whether faction <paramref name="actorFaction"/> may enter <paramref name="site"/> under <see cref="BuildSite.EntryAccess"/>.
+    /// </summary>
+    internal bool MayEnterSite(int actorFaction, Construction.BuildSite site)
+    {
+        if (actorFaction == site.Owner) return true;
+        if (site.EntryAccess == Data.Gameplay.AccessTier.Private) return false;
+        if (site.EntryAccess == Data.Gameplay.AccessTier.Public) return true;
+
+        return Relations is { } rel && rel.AllowsAccess(site.EntryAccess, actorFaction, site.Owner);
+    }
 
     /// <summary>
     /// Whether <paramref name="c"/> may take the production building or storage <paramref name="site"/> under <paramref name="reach"/>: when leased
-    /// as an inn rental, only the tenant faction; else one its side owns (<see cref="SideOwns"/>), or one marked for public use that the reach takes
-    /// (<see cref="StoreReach.TakesPublic"/>). An automatic storage pick passes <see cref="StoreReachOf"/>.
+    /// as an inn rental, only the tenant faction; else one its side owns (<see cref="SideOwns"/>), or one whose <see cref="BuildSite.UseAccess"/>
+    /// and the reach both permit (<see cref="StoreReach.TakesPublic"/>). An automatic storage pick passes <see cref="StoreReachOf"/>.
     /// </summary>
     internal bool MayPick(CharacterCold c, Construction.BuildSite site, StoreReach reach) =>
         InnRentals.TenantOfSite(site.Id) is >= 0 and var tenant
@@ -328,16 +377,17 @@ public sealed class PlayerRoster
     internal AlliedBaseAccess AlliedBases { get; }
 
     /// <summary>
-    /// The reach of <paramref name="c"/>'s automatic storage picks: its human faction's <see cref="PlayerFaction.HaulReach"/>, or
-    /// <see cref="StoreReach.Any"/> for a character of none or in a world of one human faction (nobody else's storage to tell apart). Asked once
-    /// per search.
+    /// The reach of <paramref name="c"/>'s automatic storage picks: <paramref name="overrideReach"/> when set (a per-job override), else its human
+    /// faction's <see cref="PlayerFaction.HaulReach"/>, or <see cref="StoreReach.Any"/> for a character of none or in a world of one human faction
+    /// (nobody else's storage to tell apart). Asked once per search.
     /// </summary>
-    internal StoreReach StoreReachOf(World world, CharacterCold c)
+    internal StoreReach StoreReachOf(World world, CharacterCold c, HaulReach? overrideReach = null)
     {
         if (_factions.Count < 2 || OfCharacter(c) is not { } own) return StoreReach.Any;
 
-        var relations = own.HaulReach == HaulReach.Ally ? world.SystemOf<Population.PopulationSystem>()?.Data.Relations : null;
-        return new StoreReach(own.HaulReach, own.Index, relations);
+        var effective = overrideReach ?? own.HaulReach;
+        var relations = Relations ?? world.SystemOf<Population.PopulationSystem>()?.Data.Relations;
+        return new StoreReach(effective, own.Index, relations);
     }
 
     /// <summary>
@@ -587,6 +637,27 @@ public sealed class PlayerRoster
     public Factions.PeaceOffers Peace { get; } = new();
 
     /// <summary>
+    /// The pending offers by characters of one human faction to pick up characters of another (docs/simulation.md "Carrying, rescue and looting"):
+    /// runtime only, not saved.
+    /// </summary>
+    public Carrying.CarryOffers CarryOffers { get; } = new();
+
+    /// <summary>
+    /// Temporary multi-faction coalitions, pending invitations, and live tactical pings.
+    /// </summary>
+    public Factions.CoalitionRegistry Coalitions { get; } = new();
+
+    /// <summary>
+    /// First-class N-to-N wars, pending war proposals, peace offers, and mid-war reinforcement requests.
+    /// </summary>
+    public Factions.WarRegistry Wars { get; } = new();
+
+    /// <summary>
+    /// Anti-ninja boss loot claim tracker (>50% damage received threshold on unique bosses).
+    /// </summary>
+    public Population.BossLootClaims BossClaims { get; } = new();
+
+    /// <summary>
     /// Seats <paramref name="seat"/> on <paramref name="faction"/>, which it did not play (a clan it founded, or the one it accepted): its
     /// <see cref="PlayerSeat.Rehome"/>, its player's binding follows, and the invitations it gave lapse (they named its old faction). The faction it
     /// left keeps its characters and sleeps when no present seat plays it (<see cref="PresentSeatsOf"/>).
@@ -720,6 +791,8 @@ public sealed class PlayerRoster
         }
 
         HashRoles(ref h);
+        Coalitions.Hash(ref h);
+        Wars.Hash(ref h);
     }
 
     /// <summary>

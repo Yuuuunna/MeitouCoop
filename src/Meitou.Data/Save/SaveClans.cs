@@ -114,6 +114,21 @@ public sealed class SaveClans
     /// </summary>
     public List<SaveClanDialogueLock> DialogueLocks { get; } = [];
 
+    /// <summary>
+    /// The contracts whose mission target or employer is a clan's character, which the original's files cannot name, by platoon record id.
+    /// </summary>
+    public List<SaveClanContract> Contracts { get; } = [];
+
+    /// <summary>
+    /// Active temporary coalitions saved in <c>FreeClans</c> mode.
+    /// </summary>
+    public List<SaveCoalition> Coalitions { get; } = [];
+
+    /// <summary>
+    /// Active first-class N-to-N wars saved in <c>FreeClans</c> mode.
+    /// </summary>
+    public List<SaveActiveWar> Wars { get; } = [];
+
     #endregion
 
     #region Files

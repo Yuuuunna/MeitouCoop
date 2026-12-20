@@ -511,6 +511,11 @@ public sealed class Machine : IPowerDraw
     /// things from first. Normal by default. Engine setting, not in the original.
     /// </summary>
     public Items.StoragePriority TakePriority { get; internal set; }
+    /// <summary>
+    /// A storage's shop stock toggle, the player's setting on its panel (save key <c>meitou shop stock</c>): when on, its inventory is available
+    /// to the player's owned shop alongside its shop counters. Off by default. Engine setting, not in the original.
+    /// </summary>
+    public bool ShopStock { get; internal set; }
 
     /// <summary>
     /// The storage's priority for <paramref name="use"/> (<see cref="PutPriority"/> or <see cref="TakePriority"/>).
@@ -537,7 +542,8 @@ public sealed class Machine : IPowerDraw
     /// </summary>
     public float Health { get; set; } = 1;
     /// <summary>
-    /// Building slot 59 (<c>isIndoors</c>) is set: its record is <c>is interior furniture</c> and it stands in a building; and slot 164: it works now
+    /// Building slot 59 (<c>isIndoors</c>) is set and it is not under the open sky: its record is <c>is interior furniture</c> and it stands in a
+    /// building, not on an open roof (<c>BuildSite.Outside</c>; a farm's crop match reads slot 59 alone); and slot 164: it works now
     /// (a light building outdoors only while it is not daytime, every other always). An inactive machine draws no power and its efficiency is 0.
     /// Derived each tick; not saved, not hashed.
     /// </summary>
@@ -626,6 +632,7 @@ public sealed class Machine : IPowerDraw
             h.Add((int)PutPriority);
             h.Add((int)TakePriority);
         }
+        if (ShopStock) h.Add(0x53685374);
 
         if (Data.IsFurnace) { h.Add(Burning ? 1 : 0); h.Add(BurnLevel); }
         foreach (var i in Inputs)
@@ -769,6 +776,17 @@ public sealed class MachineRegistry
         else machine.TakePriority = level;
 
         RecountPriorities();
+        Touch();
+    }
+
+    /// <summary>
+    /// Sets whether a storage's inventory is available to its owner's shop; serial phases only.
+    /// </summary>
+    internal void SetShopStock(Machine machine, bool on)
+    {
+        if (machine.ShopStock == on) return;
+
+        machine.ShopStock = on;
         Touch();
     }
 

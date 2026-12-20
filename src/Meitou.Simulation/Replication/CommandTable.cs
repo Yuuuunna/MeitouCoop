@@ -319,6 +319,9 @@ public static class CommandTable
         new(243, typeof(DebugFastCraft), CommandAccess.Debug),
         new(244, typeof(DebugDiscoverTowns), CommandAccess.Debug),
         new(246, typeof(DebugFreeBuild), CommandAccess.Debug),
+        new(268, typeof(DebugClearCorpses), CommandAccess.Debug),
+        new(269, typeof(DebugHideName), CommandAccess.Debug),
+        new(270, typeof(DebugControlNpcs), CommandAccess.Debug),
 
         // Alliances, outpost trade visibility, shop orders, and map pins
         new(217, typeof(Factions.OfferAllianceCommand), CommandAccess.Seat),
@@ -344,10 +347,31 @@ public static class CommandTable
         new(240, typeof(Trading.SetShopSign), CommandAccess.Seat),
         new(241, typeof(Items.SetSlotHidden), CommandAccess.Seat),
         new(245, typeof(Player.HaulReachCommand), CommandAccess.Seat),
+        new(247, typeof(Production.SetStorageShopStock), CommandAccess.Seat),
+        new(248, typeof(Carrying.OfferPickUpCommand), CommandAccess.Seat),
+        new(249, typeof(Carrying.AcceptPickUpOfferCommand), CommandAccess.Seat),
+        new(250, typeof(Carrying.DeclinePickUpOfferCommand), CommandAccess.Seat),
+        new(251, typeof(Production.SetJobHaulReach), CommandAccess.Seat),
+        new(252, typeof(Construction.SetSiteAccessTier), CommandAccess.Seat),
+        new(253, typeof(Factions.CoalitionCreateCommand), CommandAccess.Seat),
+        new(254, typeof(Factions.CoalitionInviteCommand), CommandAccess.Seat),
+        new(255, typeof(Factions.CoalitionRespondCommand), CommandAccess.Seat),
+        new(256, typeof(Factions.CoalitionLeaveCommand), CommandAccess.Seat),
+        new(257, typeof(Factions.CoalitionKickCommand), CommandAccess.Seat),
+        new(258, typeof(Factions.CoalitionTransferLeadCommand), CommandAccess.Seat),
+        new(259, typeof(Factions.CoalitionDisbandCommand), CommandAccess.Seat),
+        new(260, typeof(Factions.TacticalPingCommand), CommandAccess.Seat),
+        new(261, typeof(Factions.WarDeclareBlocCommand), CommandAccess.Seat),
+        new(262, typeof(Factions.WarRespondProposalCommand), CommandAccess.Seat),
+        new(263, typeof(Factions.WarWithdrawProposalCommand), CommandAccess.Seat),
+        new(264, typeof(Factions.WarRequestJoinCommand), CommandAccess.Seat),
+        new(265, typeof(Factions.WarRespondJoinCommand), CommandAccess.Seat),
+        new(266, typeof(Factions.WarOfferPeaceCommand), CommandAccess.Seat),
+        new(267, typeof(Factions.WarRespondPeaceCommand), CommandAccess.Seat),
 
-        // MeitouCoop extension: upstream reserves 246 for DebugFreeBuild.
-        new(247, typeof(ModClientInput), CommandAccess.Seat),
+        // Coop-only commands; official IDs stay with the upstream commands.
         new(6001, typeof(Factions.ShareBaseWithAlliesCommand), CommandAccess.Seat),
+        new(6002, typeof(ModClientInput), CommandAccess.Seat),
     ];
 
     /// <summary>

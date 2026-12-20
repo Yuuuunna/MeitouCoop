@@ -799,6 +799,11 @@ public sealed class PhysicalWorld
             {
                 if (town.Owner >= oldCount) town.GiveTo(town.Owner + 1);
             }
+
+            _world.Players.Coalitions.ShiftFactionsFrom(oldCount, population.Data.Relations);
+            _world.Players.Wars.ShiftFactionsFrom(oldCount);
+            _world.Players.CarryOffers.ShiftFactionsFrom(oldCount);
+            _world.Players.BossClaims.ShiftFactionsFrom(oldCount);
         }
         return added;
     }

@@ -129,6 +129,11 @@ internal sealed class HudComposer : IDisposable
     /// The players window of the host and the admins, drawn natively.
     /// </summary>
     readonly Multiplayer.MeitouPlayersWindow _playersWindow = new();
+
+    /// <summary>
+    /// Unified Clans MOTD &amp; onboarding guide window, drawn natively.
+    /// </summary>
+    readonly Multiplayer.MeitouMotdWindow _motdWindow = new();
     /// <summary>
     /// The shop sign picker's panel.
     /// </summary>
@@ -138,6 +143,7 @@ internal sealed class HudComposer : IDisposable
     /// The text chat on a server, drawn natively in the dock pass.
     /// </summary>
     readonly Multiplayer.MeitouChatPanel _chat = new();
+    readonly Multiplayer.MeitouVoiceHud _voiceHud = new();
 
     /// <summary>
     /// Native Meitou Escape Pause Menu (<c>"menu"</c>) and gameplay <c>PAUSED</c> top banner.
@@ -439,6 +445,17 @@ internal sealed class HudComposer : IDisposable
     }
 
     /// <summary>
+    /// Queues the in-world tactical pings first in the frame, so the name tags, docks and windows drawn after them cover them.
+    /// </summary>
+    public void DrawWorldPings(PlayerInterface player, int width, int height)
+    {
+        _canvas.Tokens = ThemeTokens;
+        _renderer.FontScale = ComputeFontScale(player.FontSize);
+        float baseScale = ComputeBaseScale(width, height, player.InterfaceScale);
+        player.TacticalPings.DrawMeitouWorld(_canvas, width, height, baseScale);
+    }
+
+    /// <summary>
     /// Submits all layers queued since <see cref="BeginGameFrame"/> onto <paramref name="target"/> in a single GPU render pass and completes
     /// the native Meitou UI input frame.
     /// </summary>
@@ -584,6 +601,7 @@ internal sealed class HudComposer : IDisposable
         _banners.Draw(_canvas, player, layout.GetOrCreate(HudLayoutConfig.BannersId), width, height, baseScale,
             pausedDrawn ? _pauseMenu.LastBannerBounds : default);
         _chat.Draw(_canvas, player, layout.GetOrCreate(HudLayoutConfig.ChatId), width, height, baseScale, editPreview: EditOverlay.Active);
+        _voiceHud.Draw(_canvas, player, _chat.LastBounds, width, height, baseScale);
 
         // Mod-registered HUD docks
         ModHost.DrawDocks(_canvas, _modCanvas, ctx, layout, width, height, baseScale);
@@ -690,8 +708,11 @@ internal sealed class HudComposer : IDisposable
             drewEdit = true;
         }
 
+        bool drewDropdown = _canvas.Dropdowns.FlushPopup(_canvas, width, height);
+        bool drewPings = player.TacticalPings.DrawMeitouMenu(_canvas, baseScale);
+
         if (flush && (drewInventory || drewStats || drewOverview || drewProspect || drewExchange || drewMyGuiScreens || drewMyGuiOverlays
-            || drewBuild || drewPanels || drewEdit))
+            || drewBuild || drewPanels || drewEdit || drewDropdown || drewPings))
             _renderer.Flush(target);
     }
 
@@ -708,7 +729,7 @@ internal sealed class HudComposer : IDisposable
                 || player.FaithfulScreens.IsOpen("load") || player.FaithfulScreens.IsOpen("import")
                 || player.FaithfulScreens.IsOpen("save") || player.FaithfulScreens.IsOpen("dialogue")
                 || player.FaithfulScreens.IsOpen("file") || player.MultiplayerDialog.IsOpen || player.HostMenu.IsOpen
-                || player.Players.IsOpen || messageOpen);
+                || player.Players.IsOpen || player.Motd.IsOpen || messageOpen);
         _frontendDialogActive = hasDialog;
 
         _canvas.Tokens = ThemeTokens;
@@ -733,6 +754,7 @@ internal sealed class HudComposer : IDisposable
         bool drewMultiplayer = _multiplayerWindow.Draw(_canvas, player, width, height);
         bool drewHostMenu = _hostMenuWindow.Draw(_canvas, player, width, height);
         bool drewPlayers = _playersWindow.Draw(_canvas, player, width, height);
+        bool drewMotd = !feedback.HiddenInShot(Multiplayer.MultiplayerLayouts.MotdScreen) && _motdWindow.Draw(_canvas, player, width, height);
         bool drewContext = _contextMenu.Draw(_canvas, player, controls, baseScale);
         bool drewMessage = !feedback.HiddenInShot("message") && _messageBox.Draw(_canvas, player, width, height, baseScale);
         bool drewFeedback = _myGuiScreens.DrawFeedbackButton(_canvas, player, controls, baseScale);
@@ -740,7 +762,7 @@ internal sealed class HudComposer : IDisposable
         _input.BlockedByWindow = prevBlocked;
 
         bool drewAny = drewEditor || drewImportChar || drewMyGuiModal || drewDialogue || drewPause || drewNewGame || drewLoad || drewMultiplayer
-            || drewHostMenu || drewPlayers || drewContext || drewMessage || drewFeedback;
+            || drewHostMenu || drewPlayers || drewMotd || drewContext || drewMessage || drewFeedback;
         if (flush && drewAny)
             _renderer.Flush(target);
     }
@@ -990,6 +1012,7 @@ internal sealed class HudComposer : IDisposable
             if (player.MultiplayerDialog.IsOpen && _multiplayerWindow.HandleKey(player, _input, key)) return true;
             if (player.HostMenu.IsOpen && _hostMenuWindow.HandleKey(player, _input, key)) return true;
             if (player.Players.IsOpen && _playersWindow.HandleKey(player, _input, key)) return true;
+            if (player.Motd.IsOpen && _motdWindow.HandleKey(player, key)) return true;
 
             if (key == Key.Escape && player.FaithfulScreens.IsOpen("menu")) return false;
             if (_input.OnKey(key, ctrl, shift)) return true;

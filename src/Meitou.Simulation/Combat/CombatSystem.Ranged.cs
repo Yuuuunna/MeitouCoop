@@ -845,7 +845,7 @@ public sealed partial class CombatSystem : IProjectileSource
             Ammo = ammo,
         });
         if (t >= 0 && !protectBystanders) ShotAt(world, t, ac.Faction);
-        Sound(world, SoundKind.Shot, a, -1, prev[a].Position);
+        Sound(world, SoundKind.Shot, a, -1, prev[a].Position, item: x.Data.StringId);
     }
 
     /// <summary>
@@ -1037,6 +1037,11 @@ public sealed partial class CombatSystem : IProjectileSource
                 p.Id, -1, part, damage, absorbed, prev[v].Position, p.Direction, prev[v].Yaw,
                 -1, false, intended, wasAlive, wasIncapacitated));
         }
+
+        float dealt = damage.Cut + damage.Blunt + damage.Pierce + damage.ExtraStun;
+        bool newlyDown = (!wasIncapacitated && dc.Medical.Incapacitated) || (wasAlive && death);
+        world.Players.BossClaims.RecordHit(world, p.ShooterFaction, table.IdOf(v), dealt, newlyDown);
+        if (newlyDown && p.ShooterIsPlayer && dc.IsPlayer) world.Players.Wars.RecordCasualty(world, p.ShooterFaction, dc.Faction);
 
         if (death) DeathObservers.Report(world, v, shooter, DeathSite.Bolt);
         return true;

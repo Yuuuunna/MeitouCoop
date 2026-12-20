@@ -270,6 +270,7 @@ public sealed partial class World : IDisposable
         _projectiles = this._systems.OfType<IProjectileSource>().FirstOrDefault();
         _trades = this._systems.OfType<Trading.ITradeSource>().FirstOrDefault();
         _production = this._systems.OfType<Production.ProductionSystem>().FirstOrDefault();
+        if (_production is not null) Furniture.Configure(_production.Database, _production.Furniture);
         Maps.Biomes = this._systems.OfType<Population.PopulationSystem>().FirstOrDefault()?.Data.Biomes;
         PvpZone = settings.Server is { } server ? Factions.PvpZone.Resolve(server.PvpZone, Maps.Biomes) : null;
         _dialogues = this._systems.OfType<Dialogue.IDialogueSource>().FirstOrDefault();
@@ -285,6 +286,7 @@ public sealed partial class World : IDisposable
             RemovalVetoes, ItemCreatedObservers, CombatEngageFilters, BlowReactionFilters, CombatDefenceFilters, ArrangeFilters,
             TargetScoreFilters, DitchItemFilters, BedFilters, InventoryAccessFilters, JobScoreFilters, PartMaxFilters,
             GroundItemMoveObservers, ContainerSectionRules, ProductionHolds, TownBuildingObservers, SpawnCustomizers, IdleSeats,
+            CoalitionObservers, WarObservers, Furniture,
         ];
         for (int k = 0; k < this._systems.Count; k++) RegisterHooks(this._systems[k], k);
         for (int k = 0; k < this._systems.Count; k++) RegisterTasks(this._systems[k], k);
@@ -719,6 +721,12 @@ public sealed partial class World : IDisposable
     /// </summary>
     public bool StealthKoRetaliationFix { get; set; } = true;
     /// <summary>
+    /// Robot races with a positive <see cref="Data.Gameplay.Bodies.RaceData.HungerRate"/> (such as the Hive Queen, <c>57335-Newwworld.mod</c>) eat food and fetch it from
+    /// storage (<see cref="Items.FeedSystem.CanEat"/>; Fixes settings, Meitou); off, robot races never eat, so a captured or recruited Hive Queen
+    /// starves (docs/optional-fixes.md "Hungry robots never eat").
+    /// </summary>
+    public bool HungryRobotsEatFix { get; set; } = true;
+    /// <summary>
     /// Multiplayer's Learn in place (the server's <c>--learn-in-place</c>, Meitou, off by default; docs/game/loot-recovery.md "Learn in place"): a blueprint or map item is read
     /// where it lies, for the reader's faction, and never moves (<see cref="Trading.BlueprintReading"/>); off, they are taken and read as in the game.
     /// </summary>
@@ -847,6 +855,13 @@ public sealed partial class World : IDisposable
     /// (docs/game/buildings-production.md "NPC town machines").
     /// </summary>
     public bool FullHaulLoads { get; set; } = true;
+    /// <summary>
+    /// A player's operator at a full mine, farm or machine whose output no storage takes carries it in its own inventory and works on until that is
+    /// full (Advanced settings, Meitou, on by default there; <see cref="Production.ProductionSystem"/>'s unstored take); off, it stands idle at the
+    /// full machine, as the game does (#2428, docs/game/buildings-production.md "Hauling"). A world starts with the game's rule until the host sets
+    /// the switch from the settings.
+    /// </summary>
+    public bool CarryUnstoredOutput { get; set; }
     /// <summary>
     /// The build menu offers the copper drills Meitou adds once the Ore Drill research is done, and they can be placed (Advanced settings, Meitou,
     /// on by default; <see cref="Construction.ResearchState.Offered"/>); off, they are not offered, as in the game. Drills already built keep
@@ -1023,6 +1038,30 @@ public sealed partial class World : IDisposable
     /// </summary>
     internal Combat.CombatEngageFilters CombatEngageFilters { get; } = new();
     /// <summary>
+    /// The systems told when coalitions change (<see cref="Factions.ICoalitionObserver"/>).
+    /// </summary>
+    internal Factions.CoalitionObservers CoalitionObservers { get; } = new();
+    /// <summary>
+    /// The systems told when active wars change (<see cref="Factions.IWarObserver"/>).
+    /// </summary>
+    internal Factions.WarObservers WarObservers { get; } = new();
+
+    /// <summary>
+    /// Notifies registered <see cref="Factions.ICoalitionObserver"/> hooks.
+    /// </summary>
+    internal void NotifyCoalitionChanged()
+    {
+        if (CoalitionObservers.Active) CoalitionObservers.Notify(this);
+    }
+
+    /// <summary>
+    /// Notifies registered <see cref="Factions.IWarObserver"/> hooks.
+    /// </summary>
+    internal void NotifyWarChanged()
+    {
+        if (WarObservers.Active) WarObservers.Notify(this);
+    }
+    /// <summary>
     /// The systems asked about a hit's reaction (<see cref="Combat.IBlowReactionFilter"/>).
     /// </summary>
     internal Combat.BlowReactionFilters BlowReactionFilters { get; } = new();
@@ -1063,6 +1102,11 @@ public sealed partial class World : IDisposable
     /// Autonomous furniture permissions and explicit seating reservations.
     /// </summary>
     internal Ai.IdleSeatPolicy IdleSeats { get; } = new();
+    /// <summary>
+    /// Code mods' shared furniture rules, composable policies (<see cref="Production.IFurniturePolicy"/>), and unified node reservations across
+    /// machines, training dummies, seats, and beds.
+    /// </summary>
+    public Production.FurnitureRegistry Furniture { get; } = new();
     /// <summary>
     /// The camera the host last passed (<see cref="CameraViewCommand"/>); null: none, nothing is tested against a screen.
     /// </summary>

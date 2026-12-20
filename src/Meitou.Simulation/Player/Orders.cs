@@ -474,6 +474,7 @@ public static class Orders
     {
         if (world.Players.SeatOf(command) is not { } seat) return;
 
+        bool npcs = seat.ControlNpcs;
         var table = world.Characters;
         switch (command)
         {
@@ -482,7 +483,9 @@ public static class Orders
                 bool? on = set.On;
                 foreach (var id in world.Ordered(set, set.Characters))
                 {
-                    if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { IsPlayer: true } cold) continue;
+                    if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { } cold) continue;
+                    if (!cold.IsPlayer && !npcs) continue;
+
                     on ??= (cold.Orders & set.Order) == 0;
                     SetOrder(table, slot, cold, set.Order, on.Value);
                 }
@@ -496,12 +499,14 @@ public static class Orders
                 int step = speed.Step;
                 foreach (var id in targets)
                     if (table.TryResolveNext(id, out int s)
-                        && table.Cold(s) is { IsPlayer: true, Medical: { StayingLow: true, Crawling: false } stayLow }
-                        && stayLow.Prone)
+                        && table.Cold(s) is { Medical: { StayingLow: true, Crawling: false } stayLow } c
+                        && (c.IsPlayer || npcs) && stayLow.Prone)
                         step = 0;
                 foreach (var id in targets)
                 {
-                    if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { IsPlayer: true } cold) continue;
+                    if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { } cold) continue;
+                    if (!cold.IsPlayer && !npcs) continue;
+
                     // The lead's mode is the one shown, even when the lead is the one staying low.
                     mode ??= ((cold.RunSpeed + step) % SpeedMode.Count + SpeedMode.Count) % SpeedMode.Count;
                     // One staying low (not crippled) stands up instead of changing speed (setStandingOrder 0, 1, 2, 16); a Group order still
@@ -521,13 +526,16 @@ public static class Orders
                 // character's position.
                 foreach (var id in world.Ordered(manoeuvre, manoeuvre.Characters))
                 {
-                    if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { IsPlayer: true } cold) continue;
+                    if (!table.TryResolveNext(id, out int slot) || table.Cold(slot) is not { } cold) continue;
+                    if (!cold.IsPlayer && !npcs) continue;
                     SetManoeuvre(table, slot, cold, manoeuvre.Mode);
                 }
                 break;
             case StandUpCommand stand:
                 foreach (var id in stand.Characters)
-                    if (table.TryResolveNext(id, out int slot) && table.Cold(slot) is { IsPlayer: true } staying)
+                    if (table.TryResolveNext(id, out int slot)
+                        && table.Cold(slot) is { Medical: { StayingLow: true } } staying
+                        && (staying.IsPlayer || npcs))
                         StandUp(staying);
                 break;
         }

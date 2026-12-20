@@ -826,6 +826,10 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
 
                 break;
 
+            case SetSiteAccessTier access:
+                ApplyAccessTier(world, reg, faction, access);
+                break;
+
             // The panel enables its name box and tick only for a town of the player's faction (FUN_140722de0).
             case RenameTown rename:
                 if (reg.FindTown(rename.Town) is { } renamed && world.AlliedBaseAccess.CanManage(faction, renamed.Owner)
@@ -851,6 +855,33 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
                     reg.Touch();
                 }
 
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Updates <see cref="BuildSite.EntryAccess"/>, <see cref="BuildSite.UseAccess"/>, or <see cref="BuildSite.TradeAccess"/> on a player-owned
+    /// site according to <paramref name="access"/>.
+    /// </summary>
+    static void ApplyAccessTier(World world, BuildingRegistry reg, int faction, SetSiteAccessTier access)
+    {
+        if (!Enum.IsDefined(access.Tier)) return;
+        if (reg.Find(access.Site) is not { } site || site.Owner != faction) return;
+
+        switch (access.Target)
+        {
+            case AccessTarget.Entry when site.EntryAccess != access.Tier:
+                site.EntryAccess = access.Tier;
+                reg.Touch();
+                break;
+            case AccessTarget.Use when site.UseAccess != access.Tier && world.Machines.Find(site.Id) is not null:
+                site.UseAccess = access.Tier;
+                reg.Touch();
+                break;
+            case AccessTarget.Trade when site.TradeAccess != access.Tier && world.Machines.Find(site.Id) is not null:
+                site.TradeAccess = access.Tier;
+                reg.Touch();
+                world.Players.Exchange.TouchShops();
                 break;
         }
     }
@@ -1812,15 +1843,9 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     /// </summary>
     bool OnSiteFloor(World world, int slot, in CharacterHot n, BuildSite site)
     {
-        if (OutdoorGroundSite(site) && world.Sight.Outdoors(slot)) return true;
+        if (SiteReach.OutdoorGround(site) && world.Sight.Outdoors(slot)) return true;
         return SiteReach.AtHeight(n, site, FloorHeight(world, site), HasDoor(world, site));
     }
-
-    /// <summary>
-    /// A floor-0 site outside any building (no parent, or snapped to a building's outside): an outdoor worker is on its floor whatever the height
-    /// (<see cref="OnSiteFloor"/>).
-    /// </summary>
-    static bool OutdoorGroundSite(BuildSite site) => (site.Parent is null || site.Outside) && site.Floor == 0;
 
     /// <summary>
     /// Whether the site is a building with a door, for <see cref="SiteReach.HeightLimit"/>.
@@ -1842,7 +1867,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
 
     /// <summary>
     /// The spot on the site's floor within <paramref name="reach"/> nearest <paramref name="from"/> (<see cref="SiteReach.WorkSpot"/>). With none, an
-    /// outdoor ground site's (<see cref="OutdoorGroundSite"/>) on the surface under it, whose outdoor worker is on its floor at any height; else the
+    /// outdoor ground site's (<see cref="SiteReach.OutdoorGround"/>) on the surface under it, whose outdoor worker is on its floor at any height; else the
     /// site's position. A Searchlight on a gate's top, 90 over the ground, was walked to at its own height, which no path reaches, so the walk was
     /// impossible at once and the Engineer put its fetched materials back, again and again (#2200, docs/game/buildings-production.md "Work distance").
     /// </summary>
@@ -1853,7 +1878,7 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
         float limit = SiteReach.HeightLimit(HasDoor(world, site), SiteReach.InBuilding(site));
         bool InRoom(Vector3 spot) => world.Sight.InRoomOfSite(site, world.Sight.PlaceAt(spot));
         if (SiteReach.SpotOnFloor(walk, Settings.EdgeGap, site, FloorHeight(world, site), limit, reach, from, InRoom) is { } onFloor) return onFloor;
-        if (!OutdoorGroundSite(site)) return at;
+        if (!SiteReach.OutdoorGround(site)) return at;
 
         float ground = walk.GroundHeight(at.X, at.Z, at.Y);
         return SiteReach.SpotOnFloor(walk, Settings.EdgeGap, site, ground, limit, reach, from, InRoom) ?? at;
@@ -2746,10 +2771,16 @@ public sealed class ConstructionSystem : ITickSystem, ITaskOwner, ITaskHandler, 
     /// material). With something taken it goes on (<see cref="FetchOnward"/>); with nothing taken but something the site owes carried (with
     /// <see cref="World.FetchAllFix"/>: a later stop of <see cref="FetchOnward"/>'s, emptied meanwhile) it goes on as well, else the work ends.
     /// </summary>
-    static bool MayFetchMaterial(World world, CharacterCold worker, BuildSite site, BuildSite source) =>
-        source.PublicUse || source.Owner == WorkOwner(worker)
-        || source.Owner == site.Owner && world.AlliedBaseAccess.Allows(WorkOwner(worker), site.Owner)
-            && (site.Town <= 0 || site.Town == source.Town);
+    static bool MayFetchMaterial(World world, CharacterCold worker, BuildSite site, BuildSite source)
+    {
+        int faction = WorkOwner(worker);
+        // The native access tier and rental rules are independent of delegated construction supplies. A grant
+        // must not make an unrelated estate's private storage part of this construction's material pool.
+        if (world.Players.InnRentals.TenantOfSite(source.Id) is >= 0 and var tenant) return faction == tenant;
+        return world.Players.MayUseSite(faction, source, includeDelegation: false)
+            || source.Owner == site.Owner && world.AlliedBaseAccess.Allows(faction, site.Owner)
+                && (site.Town <= 0 || site.Town == source.Town);
+    }
 
     void FetchStep(World world, int slot, CharacterCold cold, BuildSite site)
     {
