@@ -482,7 +482,7 @@ public sealed partial class PopulationSystem
     /// </summary>
     void CheckRegeneration(World world, int site)
     {
-        if (_encounterSites.ContainsKey(site)) return;
+        if (world.SuppressVanillaPopulationMagic || _encounterSites.ContainsKey(site)) return;
         // A wiped-out town remakes nothing (TownBase::activate runs the pass only while it is not ded).
         if (_townPools[site] is not { Ded: false } pools) return;
 
@@ -731,7 +731,7 @@ public sealed partial class PopulationSystem
         if (_data.Db.Find(templateId) is not { } record || !SquadFactory.IsTemplate(record)) return CharacterId.None;
 
         var template = SquadTemplate.From(record);
-        int townFaction = site.Town.Faction is { } fid ? _data.FactionIndex(fid) : -1;
+        int townFaction = _data.FactionOfSite(site.Index);
         var townFactionRecord = townFaction >= 0 ? _data.FactionRecord(townFaction) : null;
         var (home, houseFaction) = resident ? TownUniqueHome(world, site, townFactionRecord, templateId) : (null, null);
         string? wantedFaction = houseFaction ?? template.Faction;

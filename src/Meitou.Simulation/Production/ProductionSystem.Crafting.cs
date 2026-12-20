@@ -304,15 +304,15 @@ public sealed partial class ProductionSystem
     /// Each bench whose first queued craft a code mod holds gets its first craft whose item is free moved to the front of the queue and its sections
     /// bound to it (docs/modding.md "Production holds"); nothing without a hold, while the front craft is free, or when every queued item is held.
     /// </summary>
-    void FrontUnheld(World world)
+    void FrontUnheld(World world, List<Machine> machines)
     {
         if (!world.ProductionHolds.Active) return;
 
-        foreach (var m in world.Machines.All)
+        foreach (var m in machines)
         {
             if (m.Craft is not { Queue.Count: > 1 } state || !Held(world, m, state.Queue[0].Option.Item)) continue;
 
-            int k = state.Queue.FindIndex(j => !Held(world, m, j.Option.Item));
+            int k = FirstUnheld(world, m, state.Queue);
             if (k <= 0) continue;
 
             var job = state.Queue[k];
@@ -324,12 +324,23 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
+    /// Returns the index of the first craft after index 0 whose item is not held by a production hold, or -1 if all are held.
+    /// </summary>
+    static int FirstUnheld(World world, Machine m, List<CraftJob> queue)
+    {
+        for (int i = 1; i < queue.Count; i++)
+            if (!Held(world, m, queue[i].Option.Item)) return i;
+
+        return -1;
+    }
+
+    /// <summary>
     /// One operator's work on a bench (<b>Observed</b>, <c>CraftingBuilding::vfunc_150</c>): <c>rate x s x option x P x dt / seconds</c> of the first
     /// craft, clamped to the inputs; the critical is rolled when the craft first gets work; at 0.999 the item is made. <paramref name="fast"/>: the
     /// operator's faction has the debug "1s craft" on (<see cref="PlayerFaction.FastCraft"/>), so the craft takes
     /// <see cref="DebugCheats.FastWorkSeconds"/>, its inputs still drawn.
     /// </summary>
-    bool CraftStep(World world, Machine m, float skill, float s, float dt, bool fast)
+    bool CraftStep(World world, Machine m, float skill, float s, float dt, bool fast, string? crafterName = null)
     {
         var state = m.Craft!;
         if (state.Queue.Count == 0)
@@ -386,7 +397,7 @@ public sealed partial class ProductionSystem
         }
 
         job.Progress += amount;
-        if (job.Progress >= 0.999f) Finish(world, m, state, job, skill);
+        if (job.Progress >= 0.999f) Finish(world, m, state, job, skill, crafterName);
         return true;
     }
 
@@ -397,7 +408,7 @@ public sealed partial class ProductionSystem
     /// the bench at or below the skill (<see cref="WeaponModel"/>); other items as they are. Gear carries the smith's name as its crafter. The craft
     /// leaves the queue, and with repeat on goes back to its end.
     /// </summary>
-    void Finish(World world, Machine m, CraftState state, CraftJob job, float skill)
+    void Finish(World world, Machine m, CraftState state, CraftJob job, float skill, string? crafterName = null)
     {
         var option = job.Option;
         var bench = m.Data.Craft!;
@@ -431,7 +442,11 @@ public sealed partial class ProductionSystem
 
         // Gear (armour, weapons, crossbows, robotic limbs; not items or backpacks) is signed with the smith's name, the tooltip's "Crafted by"
         // (FUN_1402bcac0 through Item slot 0x2c0, which only the Gear classes answer: Verified, decompile and vtables).
-        if (made is not null && option.Kind is not (CraftKind.Item or CraftKind.Backpack)) CraftSignature.Sign(world, made, m.Smith);
+        if (made is not null && option.Kind is not (CraftKind.Item or CraftKind.Backpack))
+        {
+            if (!m.Smith.IsNone) CraftSignature.Sign(world, made, m.Smith);
+            else if (!string.IsNullOrEmpty(crafterName)) made.Crafter = crafterName;
+        }
 
         state.Queue.RemoveAt(0);
         state.QueueRevision++;

@@ -24,7 +24,7 @@ internal sealed class NestRespawn(PopulationSystem population, PopulationData da
     internal void Step(World world)
     {
         double hours = world.NestRespawnHours;
-        if (hours <= 0) return;
+        if (hours <= 0 || world.SuppressVanillaPopulationMagic) return;
 
         var sites = population.WildSites;
         for (int i = 0; i < sites.Count; i++)

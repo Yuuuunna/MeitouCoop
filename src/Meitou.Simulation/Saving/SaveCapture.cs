@@ -164,6 +164,7 @@ public static partial class SaveCapture
 
             WriteCamera(game, world, data, clock, options);
             FactionCatalogueSave.WriteCamera(world, data, game.Camera.Record);
+            NpcAccountsSave.WriteCamera(world, data, game.Camera.Record);
             var factionsPopulation = world.Systems.OfType<PopulationSystem>().FirstOrDefault();
             WriteFactionsAndTowns(builder, world, data, loaded, factionsPopulation);
             var (outposts, buildings, campItems) = WriteBuildings(builder, world, data, options);
@@ -735,12 +736,24 @@ public static partial class SaveCapture
             if (population?.OverrideSaved(site) == true) town.Record.Bools[PopulationSystem.OverridePendingKey] = true;
             else town.Record.Bools.Remove(PopulationSystem.OverridePendingKey);
             data.Guests.Write(site, town.Record);
+            WriteOwnerOverride(data, site, town.Record);
             var replacement = data.Sites[site].Replacement;
             if (replacement is null && !town.Record.Strings.ContainsKey("replacementTown")) continue;
 
             town.Record.Strings["replacementTown"] = replacement?.Id ?? data.Sites[site].UnknownReplacement ?? "";
             if (replacement is not null && data.Sites[site].Town.Faction is { } faction) town.Record.Strings["faction"] = faction;
         }
+    }
+
+    /// <summary>
+    /// Writes or clears <see cref="PopulationSystem.OwnerFactionKey"/> on a saved town state when <c>SetSiteOwner</c> explicitly set its owner.
+    /// </summary>
+    static void WriteOwnerOverride(PopulationData data, int site, FcsRecord record)
+    {
+        if (data.TryGetSiteOwnerOverride(site, out int owner) && (uint)owner < (uint)data.Factions.Count)
+            record.Strings[PopulationSystem.OwnerFactionKey] = data.FactionRecord(owner).Id;
+        else
+            record.Strings.Remove(PopulationSystem.OwnerFactionKey);
     }
 
     /// <summary>
@@ -1168,7 +1181,8 @@ public static partial class SaveCapture
         // The handle's own serial is "random" in the original, and the loader rolls a character's look from it: a character with a rolled look gets
         // the look's seed as its serial, so loading a save without its items (one written before inventories were) rolls the same face, hair and
         // clothes again.
-        if (isNew && cold.Appearance?.Loadout is { } loadout) sc.Handle = sc.Handle with { S = loadout.Seed };
+        int lookSeed = cold.Appearance?.Loadout?.Seed ?? cold.DeferredLookSeed;
+        if (isNew && lookSeed != 0) sc.Handle = sc.Handle with { S = lookSeed };
 
         // Where and which way.
         sc.Position = hot.Position;
@@ -1208,6 +1222,8 @@ public static partial class SaveCapture
         CrimeSave.Write(g, cold);
         FormerVendorSave.Write(g, cold);
         FormerUniqueSave.Write(g, cold);
+        if (cold.FedTo is { } fedTo) g.Floats[SaveLoader.FedToKey] = fedTo;
+        else g.Floats.Remove(SaveLoader.FedToKey);
         SlaveSave.Write(g, cold, data);
         SavedKit.WriteHiddenSlots(g, cold);
         if (cold.SlaveState != 0 && Kidnap.ObedientSlave.OwnerOf(world, cold) is { } owner) s_memoryPass?.Slavers.Add((g, owner));
@@ -1406,13 +1422,14 @@ public static partial class SaveCapture
             return;
         }
 
-        target.Bools["sex female"] = false;
+        target.Bools["sex female"] = cold.DeferredFemale ?? false;
         target.Bools["in editor"] = false;
         target.Ints["body version"] = 2;
         target.Ints["Age"] = 20;
         target.Vector3S["Skin Tone"] = new Vector3(0.5f, 0.5f, 0.5f);
         foreach (var k in new[] { "head", "idle stance", "beard", "hair style" }) target.Strings[k] = "";
-        if (db.Find(cold.RecordId) is { } record && CharacterAssembly.RaceId(record) is { } raceId)
+        string? raceId = cold.Race?.StringId ?? (db.Find(cold.RecordId) is { } record ? CharacterAssembly.RaceId(record) : null);
+        if (!string.IsNullOrEmpty(raceId))
             target.References["race"] = [new FcsReference(raceId, 0, 0, 0)];
     }
 
@@ -1481,6 +1498,7 @@ public static partial class SaveCapture
             }
 
             var p = sp.PlatoonId >= 0 ? world.Platoons.Find(sp.PlatoonId) : null;
+            if (p?.Stored is not null) continue;   // stored/re-rostered platoon is written solely by FreshNpcWriter
             if (p is { Guest: true }) WriteGuest(builder.Game, world, data, platoon, p, sp.Anchor);
             if (!sp.Touched) continue;   // a stand-in that travelled is written by WriteRoaming, a never-made one once made by WriteFreshNpcs
             var squad = p is { State: PlatoonState.Loaded } ? world.Squads.Find(p.SquadId) : null;
@@ -1959,11 +1977,19 @@ public static partial class SaveCapture
             && faction >= 0 && faction < _data.Factions.Count && faction != _data.PlayerFaction;
 
         /// <summary>
+        /// A mod-spawned platoon materialized into <see cref="Platoon.Stored"/> without a placed origin town (<c>Origin &lt; 0</c>).
+        /// </summary>
+        bool TownlessModSpawn(Platoon? platoon, int faction) =>
+            platoon is { ModSpawned: true, Stored: not null }
+            && faction >= 0 && faction < _data.Factions.Count && faction != _data.PlayerFaction;
+
+        /// <summary>
         /// Whether a squad of the town, platoon and faction is written here (<see cref="Writable"/>, <see cref="MadeWild"/>,
-        /// <see cref="TownlessCaptive"/>, <see cref="TownlessWild"/>).
+        /// <see cref="TownlessCaptive"/>, <see cref="TownlessWild"/>, <see cref="TownlessModSpawn"/>).
         /// </summary>
         bool Written(int town, Platoon? platoon, int faction) =>
-            Writable(town, faction) || MadeWild(platoon, faction) || TownlessCaptive(platoon, faction) || TownlessWild(platoon, faction);
+            Writable(town, faction) || MadeWild(platoon, faction) || TownlessCaptive(platoon, faction)
+            || TownlessWild(platoon, faction) || TownlessModSpawn(platoon, faction);
 
         /// <summary>
         /// The squads in the world (not a save's platoon), with their dead; one wiped out is written only as the original would
@@ -2234,6 +2260,8 @@ public static partial class SaveCapture
                 // Made from its template into this platoon, its old characters deleted (FUN_1404ffad0): the squad is written anew.
                 _builder.GiveFile(into);
                 foreach (var old in into.Characters.ToList()) _builder.RemoveCharacter(into, old);
+                into.FactionId = faction.Id;
+                into.Record.Strings["faction name"] = faction.Name;
                 into.Position = at;
                 into.Money = purse;
                 into.Record.Bools["never been activated"] = false;

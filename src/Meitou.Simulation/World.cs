@@ -2281,6 +2281,7 @@ public sealed partial class World : IDisposable
         ("squads", static (World w, ref StateHasher h) => w.Squads.Hash(ref h)),
         ("platoons", static (World w, ref StateHasher h) => w.Platoons.Hash(ref h)),
         ("player", static (World w, ref StateHasher h) => w.Players.Hash(ref h)),
+        ("npc accounts", static (World w, ref StateHasher h) => w.HashNpcAccounts(ref h)),
 
         // only once a unique is tracked
         ("uniques", static (World w, ref StateHasher h) => { if (w.Uniques.Count > 0) w.Uniques.Hash(ref h); }),
@@ -2425,7 +2426,13 @@ public sealed partial class World : IDisposable
 
     sealed class NpcFactionAccount
     {
+        /// <summary>
+        /// The faction's cat balance.
+        /// </summary>
         public long Money { get; set; }
+        /// <summary>
+        /// Custom display name override, or null when using the record's default name.
+        /// </summary>
         public string? Name { get; set; }
     }
 
@@ -2434,6 +2441,97 @@ public sealed partial class World : IDisposable
     readonly List<Action<World, PlayerSeat, ModClientInput>> _modInputHandlers = [];
     PhysicalWorld? _physical;
     long _observationGeneration;
+    bool _suppressVanillaRestock;
+    bool _suppressVanillaNpcTrade;
+    bool _suppressVanillaPopulationMagic;
+    bool _allowNpcSharedFeeding;
+    bool _allowPhysicalTrespassBeds;
+    bool _allowTownBoundaryConstruction;
+    int _unloadedTownMachineStride = 1;
+
+    /// <summary>
+    /// Rejects mutating opt-in world flags during the parallel simulation phase.
+    /// </summary>
+    void RequireNotParallel(string member)
+    {
+        if (Characters.Phase == TablePhase.Parallel)
+            throw new InvalidOperationException($"{member} requires a serial simulation phase.");
+    }
+
+    /// <summary>
+    /// Opt-in flag (default false): suppresses vanilla timed shop restocks, purse resets and server loot/unique respawns so mods manage supply.
+    /// Serial phases and <c>IWorldReady</c> only.
+    /// </summary>
+    public bool SuppressVanillaRestock
+    {
+        get => _suppressVanillaRestock;
+        set { RequireNotParallel(nameof(SuppressVanillaRestock)); _suppressVanillaRestock = value; }
+    }
+
+    /// <summary>
+    /// Opt-in flag (default false): suppresses vanilla one-way <see cref="Trading.NpcTrade.Buy"/> shopping (80% item sink) so NPCs trade directly.
+    /// Serial phases and <c>IWorldReady</c> only.
+    /// </summary>
+    public bool SuppressVanillaNpcTrade
+    {
+        get => _suppressVanillaNpcTrade;
+        set { RequireNotParallel(nameof(SuppressVanillaNpcTrade)); _suppressVanillaNpcTrade = value; }
+    }
+
+    /// <summary>
+    /// Opt-in flag (default false): suppresses vanilla population regeneration, roaming pool spawns, homeless sector refills, vendor cloning and
+    /// boss/nest respawns while preserving initial world census. Serial phases and <c>IWorldReady</c> only.
+    /// </summary>
+    public bool SuppressVanillaPopulationMagic
+    {
+        get => _suppressVanillaPopulationMagic;
+        set { RequireNotParallel(nameof(SuppressVanillaPopulationMagic)); _suppressVanillaPopulationMagic = value; }
+    }
+
+    /// <summary>
+    /// Opt-in flag (default false): allows living non-player NPCs and pack animals to share backpack food via <see cref="Items.FeedSystem"/>.
+    /// Serial phases and <c>IWorldReady</c> only.
+    /// </summary>
+    public bool AllowNpcSharedFeeding
+    {
+        get => _allowNpcSharedFeeding;
+        set { RequireNotParallel(nameof(AllowNpcSharedFeeding)); _allowNpcSharedFeeding = value; }
+    }
+
+    /// <summary>
+    /// Opt-in flag (default false): removes the static bed-ownership air-wall so trespassers can physically lie in private beds and be judged by
+    /// witnesses and crime/governance rules. Serial phases and <c>IWorldReady</c> only.
+    /// </summary>
+    public bool AllowPhysicalTrespassBeds
+    {
+        get => _allowPhysicalTrespassBeds;
+        set { RequireNotParallel(nameof(AllowPhysicalTrespassBeds)); _allowPhysicalTrespassBeds = value; }
+    }
+
+    /// <summary>
+    /// Opt-in flag (default false): removes the static <c>PlacementRules.TownBlock</c> air-wall so town-boundary construction is adjudicated by
+    /// runtime ownership and governance rules. Serial phases and <c>IWorldReady</c> only.
+    /// </summary>
+    public bool AllowTownBoundaryConstruction
+    {
+        get => _allowTownBoundaryConstruction;
+        set { RequireNotParallel(nameof(AllowTownBoundaryConstruction)); _allowTownBoundaryConstruction = value; }
+    }
+
+    /// <summary>
+    /// Opt-in tick stride (default 1) for coalescing unloaded town machine ticks in <see cref="Production.ProductionSystem"/>. Must be at least 1.
+    /// Serial phases and <c>IWorldReady</c> only.
+    /// </summary>
+    public int UnloadedTownMachineStride
+    {
+        get => _unloadedTownMachineStride;
+        set
+        {
+            RequireNotParallel(nameof(UnloadedTownMachineStride));
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            _unloadedTownMachineStride = value;
+        }
+    }
 
     /// <summary>
     /// Authoritative physical world manipulation and G1-G9 narrative interaction facade for mods.
@@ -2625,6 +2723,54 @@ public sealed partial class World : IDisposable
         _npcAccounts.Clear();
         foreach (var (k, v) in copy)
             _npcAccounts[k >= threshold ? k + 1 : k] = v;
+    }
+
+    /// <summary>
+    /// Exports non-empty NPC faction accounts sorted by faction index for save capture.
+    /// </summary>
+    internal List<(int Faction, long Money, string? Name)> ExportNpcAccounts()
+    {
+        var list = new List<(int Faction, long Money, string? Name)>(_npcAccounts.Count);
+        foreach (var (faction, acc) in _npcAccounts)
+            if (acc.Money != 0 || acc.Name is not null) list.Add((faction, acc.Money, acc.Name));
+
+        list.Sort(static (a, b) => a.Faction.CompareTo(b.Faction));
+        return list;
+    }
+
+    /// <summary>
+    /// Restores a persisted NPC faction account entry during save load.
+    /// </summary>
+    internal void RestoreNpcAccount(int faction, long money, string? name)
+    {
+        if (faction < 0 || Players.Of(faction) is not null) return;
+        if (money == 0 && string.IsNullOrWhiteSpace(name)) return;
+
+        _npcAccounts[faction] = new NpcFactionAccount
+        {
+            Money = Math.Max(0, money),
+            Name = string.IsNullOrWhiteSpace(name) ? null : name,
+        };
+    }
+
+    /// <summary>
+    /// Adds non-empty NPC faction accounts to the world state hash (no-op when empty).
+    /// </summary>
+    void HashNpcAccounts(ref StateHasher hasher)
+    {
+        if (_npcAccounts.Count == 0) return;
+
+        var accounts = ExportNpcAccounts();
+        if (accounts.Count == 0) return;
+
+        hasher.Add(0x4E504341);
+        hasher.Add(accounts.Count);
+        foreach (var (faction, money, name) in accounts)
+        {
+            hasher.Add(faction);
+            hasher.Add(money);
+            if (name is not null) hasher.Add(Rng.StableHash(name));
+        }
     }
 
     /// <summary>

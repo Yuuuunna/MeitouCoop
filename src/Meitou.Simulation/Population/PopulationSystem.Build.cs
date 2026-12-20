@@ -20,9 +20,9 @@ public sealed partial class PopulationSystem
     #region Building (pure given the seed; safe on another thread)
 
     /// <summary>
-    /// One character of a built squad: its plan and its rolled look (null: none).
+    /// One character of a built squad: its plan, its rolled look (null: none) and resolved spawn options when customized.
     /// </summary>
-    internal sealed record BuiltMember(MemberPlan Plan, CharacterAppearance? Appearance);
+    internal sealed record BuiltMember(MemberPlan Plan, CharacterAppearance? Appearance, SpawnOptions? Options = null);
 
     /// <summary>
     /// A built squad: its plan, where it stands, its faction and its members.
@@ -58,19 +58,19 @@ public sealed partial class PopulationSystem
     /// zone load with no player-flag test, Verified decompile of <c>FUN_1409fdbd0</c>).
     /// </summary>
     BuiltTown BuildTown(TownSite site, long loadId, ulong seed, IWalkability walk, bool held = false, IReadOnlySet<string>? playerOwned = null,
-        Predicate<SquadTemplate>? admit = null, SpawnCustomizers? customizers = null, long tick = 0)
+        Predicate<SquadTemplate>? admit = null, SpawnCustomizers? customizers = null, long tick = 0, bool rollLooks = true)
     {
         if (held) return new BuiltTown(site.Index, loadId, [], []);
 
         var town = site.Town;
-        int factionIndex = town.Faction is { } fid ? _data.FactionIndex(fid) : -1;
+        int factionIndex = _data.FactionOfSite(site.Index);
         var faction = factionIndex >= 0 ? _data.FactionRecord(factionIndex) : null;
         var squads = new List<BuiltSquad>();
         var homes = new List<(TownBuilding, SquadTemplate)>();
         var entries = ResidentHomes.Entries(town, faction);
         if (site.Buildings.Any(b => b.CanHouse))
         {
-            HouseResidents(site, faction, factionIndex, seed, walk, squads, homes, playerOwned, admit, customizers, tick);
+            HouseResidents(site, faction, factionIndex, seed, walk, squads, homes, playerOwned, admit, customizers, tick, rollLooks);
         }
         else
         {
@@ -86,13 +86,14 @@ public sealed partial class PopulationSystem
                 {
                     ulong key = Rng.Mix((ulong)site.Index << 40 ^ (ulong)e << 20 ^ (uint)k);
                     var at = Place(site, seed, key, walk);
-                    var one = BuildOne(template, factionIndex, faction, key, seed, at, siteIndex: site.Index, customizers: customizers, tick: tick);
+                    var one = BuildOne(template, factionIndex, faction, key, seed, at, siteIndex: site.Index, customizers: customizers, tick: tick,
+                        rollLook: rollLooks);
                     if (one is not null) squads.Add(one);
                 }
             }
         }
 
-        AddBarSquads(site, town, faction, factionIndex, seed, walk, squads, customizers, tick);
+        AddBarSquads(site, town, faction, factionIndex, seed, walk, squads, customizers, tick, rollLooks);
         return new BuiltTown(site.Index, loadId, squads, homes);
     }
 
@@ -102,7 +103,7 @@ public sealed partial class PopulationSystem
     /// map (the town's own position when none comes back), as Meitou.
     /// </summary>
     void AddBarSquads(TownSite site, TownData town, FactionData? faction, int factionIndex, ulong seed, IWalkability walk, List<BuiltSquad> squads,
-        SpawnCustomizers? customizers = null, long tick = 0)
+        SpawnCustomizers? customizers = null, long tick = 0, bool rollLooks = true)
     {
         var barEntries = BarEntries(town, faction);
         List<Vector3>? guardNodes = null;
@@ -123,11 +124,11 @@ public sealed partial class PopulationSystem
                 if (GuardSpot(guardNodes ??= TownGuardNodes.Of(_data.Db, site.Buildings, walk), seed, key) is { } node)
                 {
                     if (BuildOne(template, factionIndex, faction, key, seed, new Vector2(node.X, node.Z),
-                        siteIndex: site.Index, customizers: customizers, tick: tick) is { } outside)
+                        siteIndex: site.Index, customizers: customizers, tick: tick, rollLook: rollLooks) is { } outside)
                         squads.Add(outside with { NearY = node.Y + SpotLift });
                 }
                 else if (BuildOne(template, factionIndex, faction, key, seed, new Vector2(site.Position.X, site.Position.Z),
-                    siteIndex: site.Index, customizers: customizers, tick: tick) is { } one)
+                    siteIndex: site.Index, customizers: customizers, tick: tick, rollLook: rollLooks) is { } one)
                 {
                     squads.Add(one);
                 }
@@ -203,13 +204,28 @@ public sealed partial class PopulationSystem
     /// species' shared look (<see cref="GeneratedAppearances"/>).
     /// </summary>
     BuiltMember BuildMember(MemberPlan plan, string? lookFaction, int faction, int lookSeed, string? templateId, int siteIndex,
-        SpawnOptions? initial, SpawnCustomizers? customizers, long tick)
+        SpawnOptions? initial, SpawnCustomizers? customizers, long tick, bool rollLook = true)
     {
-        var look = CreateLook(plan.RecordId, lookFaction, faction, lookSeed, templateId, siteIndex, isPlayer: false, plan.IsAnimal, initial,
-            customizers, tick, out var resolved);
+        var look = rollLook
+            ? CreateLook(plan.RecordId, lookFaction, faction, lookSeed, templateId, siteIndex, isPlayer: false, plan.IsAnimal, initial,
+                customizers, tick, out var resolved)
+            : CustomizeWithoutLook(plan, lookFaction, faction, lookSeed, templateId, siteIndex, initial, customizers, tick, out resolved);
         if (plan.IsAnimal && resolved is not null && resolved.Age != (initial?.Age ?? plan.Age)) plan = plan with { Age = resolved.Age };
 
-        return new BuiltMember(plan, look);
+        return new BuiltMember(plan, look, resolved);
+    }
+
+    /// <summary>
+    /// Runs spawn customizers when <c>rollLook</c> is false without building a <see cref="CharacterAppearance"/>.
+    /// </summary>
+    static CharacterAppearance? CustomizeWithoutLook(MemberPlan plan, string? lookFaction, int faction, int lookSeed, string? templateId,
+        int siteIndex, SpawnOptions? initial, SpawnCustomizers? customizers, long tick, out SpawnOptions? resolved)
+    {
+        resolved = customizers is { Active: true }
+            ? customizers.Customize(new SpawnContext(plan.RecordId, templateId, lookFaction, faction, siteIndex, false, plan.IsAnimal, lookSeed),
+                initial, tick)
+            : initial;
+        return null;
     }
 
     /// <summary>
@@ -217,7 +233,8 @@ public sealed partial class PopulationSystem
     /// human member. Pure given its arguments (any thread).
     /// </summary>
     BuiltSquad? BuildOne(SquadTemplate template, int townFactionIndex, FactionData? townFaction, ulong key, ulong seed, Vector2 position,
-        int cap = 0, SpawnOptions? spawnOverrides = null, int siteIndex = -1, SpawnCustomizers? customizers = null, long tick = 0)
+        int cap = 0, SpawnOptions? spawnOverrides = null, int siteIndex = -1, SpawnCustomizers? customizers = null, long tick = 0,
+        bool rollLook = true)
     {
         var plan = SquadFactory.Plan(_data.Db, template, _settings.SquadSizeMultiplier, seed, key, States).Capped(cap);
         if (plan.TotalMembers == 0) return null;
@@ -233,7 +250,7 @@ public sealed partial class PopulationSystem
             bool ageAsked = customizers is { Active: true } && m.IsAnimal && (spawnOverrides is null || spawnOverrides.Age != m.Age);
             var initial = ageAsked ? (spawnOverrides ?? SpawnOptions.Default) with { Age = m.Age } : spawnOverrides;
             int lookSeed = (int)(Rng.Hash(seed, key, RngPurpose.Spawn, SeedSalts.MemberLook + (ulong)n) & 0x7FFFFFFF);
-            members.Add(BuildMember(m, lookFaction, squadFaction, lookSeed, template.Id, siteIndex, initial, customizers, tick));
+            members.Add(BuildMember(m, lookFaction, squadFaction, lookSeed, template.Id, siteIndex, initial, customizers, tick, rollLook));
             n++;
         }
 

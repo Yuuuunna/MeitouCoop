@@ -173,12 +173,25 @@ public sealed partial class ProductionSystem
     {
         if (Carry is null || !world.Beat(ErrandEveryTicks, TickPhases.Errands) || _errands.Count == 0) return;
         var table = world.Characters;
-        foreach (var gone in _errands.Keys.Where(k => !table.IsAlive(k)).ToList()) _errands.Remove(gone);
+        PruneErrands(table);
         for (int i = 0; i < table.HighWater; i++)
         {
             if (table.Next[i].Alive && table.Cold(i) is { } cold && _errands.TryGetValue(table.IdOf(i), out var errand))
                 StepErrand(world, i, cold, errand);
         }
+    }
+
+    /// <summary>
+    /// Drops errand entries whose carrier is no longer alive.
+    /// </summary>
+    void PruneErrands(CharacterTable table)
+    {
+        List<CharacterId>? gone = null;
+        foreach (var id in _errands.Keys)
+            if (!table.IsAlive(id)) (gone ??= []).Add(id);
+
+        if (gone is null) return;
+        foreach (var id in gone) _errands.Remove(id);
     }
 
     /// <summary>

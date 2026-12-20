@@ -137,6 +137,11 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// writes none; the game ignores the key).
     /// </summary>
     public const string OverridePendingKey = "meitou override pending";
+
+    /// <summary>
+    /// The GAMESTATE_TOWN string key storing an explicit owning faction id set via <see cref="SetSiteOwner"/> (supports static and runtime NPC factions).
+    /// </summary>
+    public const string OwnerFactionKey = "meitou owner faction";
     /// <summary>
     /// The override entries, their answers, the holds and the versions held (<see cref="TownOverrides"/>).
     /// </summary>
@@ -203,6 +208,27 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         /// residents are made at its next load whatever gates the load's own choice.
         /// </summary>
         public bool SwitchedAway;
+        /// <summary>
+        /// Deferred override TOWN id queued by <see cref="SetSiteOwner"/> while the site was loaded, applied upon <see cref="Unload"/>.
+        /// </summary>
+        public string? PendingOverrideTown;
+        /// <summary>
+        /// Whether <see cref="PendingOverrideTown"/> keeps existing residents.
+        /// </summary>
+        public bool PendingOverrideKeepResidents;
+        /// <summary>
+        /// Explicit faction owner to re-apply after <see cref="PendingOverrideTown"/> settles (-1: none).
+        /// </summary>
+        public int PendingOwnerFaction = -1;
+    }
+
+    /// <summary>
+    /// Enforces a serial phase (serial tick phase or <c>IWorldReady</c>) before mutating population state.
+    /// </summary>
+    static void RequireSerial(World world)
+    {
+        if (world.Characters.Phase == TablePhase.Parallel)
+            throw new InvalidOperationException("Population mutation requires a serial simulation phase.");
     }
 
     /// <summary>
@@ -1348,6 +1374,63 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     }
 
     /// <summary>
+    /// Transfers ownership of town <paramref name="site"/> to any static or runtime (<c>RegisterNpcFaction</c>) <paramref name="faction"/>,
+    /// persisting under <see cref="OwnerFactionKey"/>. Updates registered building and fixture ownership immediately; if
+    /// <paramref name="overrideTownId"/> is provided while loaded, defers the TOWN version switch until the site unloads. Serial phases and
+    /// <c>IWorldReady</c> only.
+    /// </summary>
+    public bool SetSiteOwner(World world, int site, int faction, bool keepResidents = true, string? overrideTownId = null)
+    {
+        RequireSerial(world);
+        if ((uint)site >= (uint)_data.Sites.Count || (uint)faction >= (uint)_data.Factions.Count) return false;
+        if (overrideTownId is not null && _data.Db.Find(overrideTownId) is not { Type: FcsRecordType.Town }) return false;
+
+        var town = _data.Sites[site];
+        var state = _states[site];
+        if (Switchable(world, site, byMod: true))
+        {
+            ApplySiteOverrideNow(world, town, overrideTownId, keepResidents);
+            ClearPendingSiteOverride(state);
+        }
+        else if (overrideTownId is not null)
+        {
+            state.PendingOverrideTown = overrideTownId;
+            state.PendingOverrideKeepResidents = keepResidents;
+            state.PendingOwnerFaction = faction;
+        }
+        else if (state.PendingOverrideTown is not null)
+        {
+            state.PendingOwnerFaction = faction;
+        }
+
+        _data.SetSiteOwnerOverride(site, faction);
+        world.Fixtures.TransferTownOwner(world, _data, site, faction);
+        world.SystemOf<Production.ProductionSystem>()?.TransferTownMachineOwners(world, site, faction);
+        return true;
+    }
+
+    /// <summary>
+    /// Applies an optional TOWN override on an unloaded site without failing when the requested version is already active.
+    /// </summary>
+    void ApplySiteOverrideNow(World world, TownSite town, string? overrideTownId, bool keepResidents)
+    {
+        if (overrideTownId is null || !TryVersion(town, overrideTownId, out var version)) return;
+
+        if (keepResidents) KeepOffscreen(world, town, version);
+        else SwitchOffscreen(world, town, version);
+    }
+
+    /// <summary>
+    /// Clears any deferred TOWN override queued by <see cref="SetSiteOwner"/>.
+    /// </summary>
+    static void ClearPendingSiteOverride(SiteState state)
+    {
+        state.PendingOverrideTown = null;
+        state.PendingOverrideKeepResidents = false;
+        state.PendingOwnerFaction = -1;
+    }
+
+    /// <summary>
     /// A code mod puts a TOWN of its choice in a town's place (engine API, docs/modding.md "Town overrides"): <paramref name="town"/> (a TOWN
     /// record's string id; null or the town's own id: back to its own record, residents made afresh). Held towns and towns of the player's faction
     /// may be switched this way. False, changing nothing, for an unknown town, one loaded or loading or whose zone is active, a record that is no
@@ -1594,7 +1677,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// </summary>
     void HashVersions(ref StateHasher h)
     {
-        bool any = _overrides.AnyHeld;
+        bool any = _overrides.AnyHeld || _data.HasSiteOwnerOverrides;
         for (int i = 0; i < _states.Length && !any; i++) any = _states[i].Repopulate || _data.Sites[i].Replacement is not null;
         if (!any) return;
 
@@ -1607,6 +1690,14 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
             h.Add(Rng.StableHash(VersionOf(site)));
             h.Add(_states[site.Index].Repopulate);
             h.Add(_states[site.Index].SwitchedAway);
+        }
+
+        if (!_data.HasSiteOwnerOverrides) return;
+        h.Add(0x534F574E);
+        foreach (var (siteIndex, ownerFaction) in _data.SiteOwnerOverrides.OrderBy(kv => kv.Key))
+        {
+            h.Add(siteIndex);
+            h.Add(ownerFaction);
         }
     }
 
@@ -1665,7 +1756,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
 
             // A squad with no one alive left is declared dead, unless its template `regenerates` and its town lives: then it is made afresh next
             // time (CM_REFRESH).
-            bool refresh = stored.Members.Count == 0 && KeptWiped(world, squad, site);
+            bool refresh = !world.SuppressVanillaPopulationMagic && stored.Members.Count == 0 && KeptWiped(world, squad, site);
             if (stored.Members.Count == 0 && !refresh)
             {
                 if (squad.Shop is { } shop) Trading.TradeSystem.Settle(world, shop);
@@ -1693,7 +1784,36 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         }
 
         FoldBoughtCamp(world, site);
+        string? pendingTown = state.PendingOverrideTown;
+        bool pendingKeep = state.PendingOverrideKeepResidents;
+        int pendingOwner = state.PendingOwnerFaction;
+        ClearPendingSiteOverride(state);
         Reset(state);
+        if (pendingTown is not null) CommitDeferredSiteOverride(world, site, pendingTown, pendingKeep, pendingOwner);
+    }
+
+    /// <summary>
+    /// Applies a deferred <see cref="SetSiteOwner"/> TOWN override right after the town finishes unloading.
+    /// </summary>
+    void CommitDeferredSiteOverride(World world, int site, string overrideTownId, bool keepResidents, int ownerFaction)
+    {
+        var town = _data.Sites[site];
+        ApplySiteOverrideNow(world, town, overrideTownId, keepResidents);
+        if ((uint)ownerFaction >= (uint)_data.Factions.Count) return;
+
+        _data.SetSiteOwnerOverride(site, ownerFaction);
+        world.Fixtures.TransferTownOwner(world, _data, site, ownerFaction);
+        world.SystemOf<Production.ProductionSystem>()?.TransferTownMachineOwners(world, site, ownerFaction);
+    }
+
+    /// <summary>
+    /// Shifts deferred <see cref="SetSiteOwner"/> faction indices at or above <paramref name="threshold"/> when a runtime NPC faction is inserted
+    /// before player clans.
+    /// </summary>
+    internal void ShiftPendingSiteOwnersFrom(int threshold)
+    {
+        foreach (var state in _states)
+            if (state.PendingOwnerFaction >= threshold) state.PendingOwnerFaction++;
     }
 
     /// <summary>
@@ -1881,7 +2001,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         // Each home is set up for its template before its residents are made (FUN_14057f1f0). The platoon is made for every home, members or not
         // (FUN_14057f4c0 stamps its template's designation on the building, FUN_140583a10 then stocks a home whose template made nothing).
         var trade = world.SystemOf<Trading.TradeSystem>();
-        int townFaction = site.Town.Faction is { } townFactionId ? _data.FactionIndex(townFactionId) : -1;
+        int townFaction = _data.FactionOfSite(site.Index);
         var stocked = town.Squads.Where(s => s.Home is not null).Select(s => s.Home!.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var (home, template) in town.Homes)
         {
@@ -2386,18 +2506,26 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// A <c>named</c> CHARACTER's random name from its look's sex's list (docs/characters.md "Names"); null: the record's name.
     /// </summary>
     string? SpawnName(World world, GameRecord? record, CharacterAppearance? look, int squadId, int index) =>
+        SpawnName(world, record, look?.Female ?? false, squadId, index);
+
+    /// <summary>
+    /// A <c>named</c> CHARACTER's random name from <paramref name="female"/>'s list (docs/characters.md "Names"); null: the record's name.
+    /// </summary>
+    string? SpawnName(World world, GameRecord? record, bool female, int squadId, int index) =>
         record is not null && record.GetBool("named") && _data.Appearances is { } source
-            ? source.RandomName(look?.Female ?? false, Rng.Hash(world.Seed, (ulong)squadId << 8 | (uint)index, RngPurpose.Name))
+            ? source.RandomName(female, Rng.Hash(world.Seed, (ulong)squadId << 8 | (uint)index, RngPurpose.Name))
             : null;
 
     /// <summary>
     /// The unique-character gate (<c>FUN_1405836e0</c>, docs/game/factions-squads-towns.md "Unique characters") on the members of a squad about to be
     /// made, in the serial phase so two squads planned at once cannot both make one: a free unique is claimed and made; a claimed one (made
-    /// elsewhere, dead) is replaced by its first <c>unique replacement spawn</c> (not gated, with a look rolled now; an animal keeps its look) or by
-    /// nobody. The <c>animals</c> lists go through the same gate (<c>FUN_140583a10</c>). When the leader is gone the first member left leads.
+    /// elsewhere, dead) is replaced by its first <c>unique replacement spawn</c> (not gated, with a look rolled now unless <paramref name="rollLooks"/>
+    /// is false; an animal keeps its look) or by nobody. The <c>animals</c> lists go through the same gate (<c>FUN_140583a10</c>). When the leader
+    /// is gone the first member left leads.
     /// <paramref name="only"/>: the member indexes to gate, the rest pass (a new game's squad: only what its templates made).
     /// </summary>
-    List<BuiltMember> GateUniques(World world, BuiltSquad built, int squadId, int siteIndex = -1, HashSet<int>? only = null)
+    List<BuiltMember> GateUniques(World world, BuiltSquad built, int squadId, int siteIndex = -1, HashSet<int>? only = null,
+        bool rollLooks = true)
     {
         List<BuiltMember>? gated = null;
         for (int i = 0; i < built.Members.Count; i++)
@@ -2419,10 +2547,12 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
             var customizers = CustomizersOf(world);
             int repSeed = (int)(Rng.Hash(world.Seed, Rng.StableHash(replacement) ^ (ulong)squadId << 32, RngPurpose.Spawn,
                 SeedSalts.MemberLook + (ulong)i) & 0x7FFFFFFF);
-            var look = member.Plan.IsAnimal
-                ? member.Appearance
-                : CreateLook(replacement, faction, built.Faction, repSeed, built.Plan.Template.Id, siteIndex, isPlayer: false, isAnimal: false,
-                    options: null, customizers, world.Tick, out _);
+            var look = !rollLooks
+                ? null
+                : member.Plan.IsAnimal
+                    ? member.Appearance
+                    : CreateLook(replacement, faction, built.Faction, repSeed, built.Plan.Template.Id, siteIndex, isPlayer: false, isAnimal: false,
+                        options: null, customizers, world.Tick, out _);
             gated.Add(new BuiltMember(member.Plan with { RecordId = replacement }, look));
         }
 

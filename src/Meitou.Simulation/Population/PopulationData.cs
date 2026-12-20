@@ -624,6 +624,65 @@ public sealed class PopulationData
     public int FactionOfSite(int site) => (uint)site < (uint)_siteFactions.Length ? _siteFactions[site] : -1;
 
     /// <summary>
+    /// Explicit per-site faction owner overrides set via <c>PopulationSystem.SetSiteOwner</c> (site index -> faction index), persisted in
+    /// <c>TownStates</c> under <c>meitou owner faction</c>.
+    /// </summary>
+    Dictionary<int, int> _ownerOverrides = [];
+
+    /// <summary>
+    /// Whether any site currently has an explicit faction owner override.
+    /// </summary>
+    internal bool HasSiteOwnerOverrides => _ownerOverrides.Count > 0;
+
+    /// <summary>
+    /// Explicit site owner overrides for deterministic hashing and persistence.
+    /// </summary>
+    internal IReadOnlyDictionary<int, int> SiteOwnerOverrides => _ownerOverrides;
+
+    /// <summary>
+    /// Reads the explicit faction owner override for <paramref name="site"/>, if set.
+    /// </summary>
+    internal bool TryGetSiteOwnerOverride(int site, out int faction) => _ownerOverrides.TryGetValue(site, out faction);
+
+    /// <summary>
+    /// Sets the live owning faction of <paramref name="site"/> directly (supporting static and runtime <c>RegisterNpcFaction</c> factions),
+    /// invalidating cached spatial and ownership indices.
+    /// </summary>
+    internal void SetSiteOwnerOverride(int site, int faction)
+    {
+        if ((uint)site >= (uint)_siteFactions.Length) return;
+
+        _siteFactions[site] = faction;
+        _ownerOverrides[site] = faction;
+        _siteFactionsVersion++;
+    }
+
+    /// <summary>
+    /// Shifts site faction indices at or above <paramref name="threshold"/> when a runtime NPC faction is inserted before player clans.
+    /// </summary>
+    internal void ShiftSiteOwnersFrom(int threshold)
+    {
+        bool changed = false;
+        for (int i = 0; i < _siteFactions.Length; i++)
+        {
+            if (_siteFactions[i] < threshold) continue;
+            _siteFactions[i]++;
+            changed = true;
+        }
+
+        if (_ownerOverrides.Count > 0)
+        {
+            var copy = _ownerOverrides.ToArray();
+            _ownerOverrides.Clear();
+            foreach (var (site, owner) in copy)
+                _ownerOverrides[site] = owner >= threshold ? owner + 1 : owner;
+            changed = true;
+        }
+
+        if (changed) _siteFactionsVersion++;
+    }
+
+    /// <summary>
     /// Puts <paramref name="replacement"/> in the town's place, or the town's own record back (null): the original's <c>FUN_1409fe7a0</c>, whose town
     /// then reads everything from it and takes its <c>faction</c> when it names one (docs/game/factions-squads-towns.md "Town overrides").
     /// </summary>
@@ -632,6 +691,7 @@ public sealed class PopulationData
         var s = Sites[site];
         s.Replace(replacement);
         if (site < _siteFactions.Length) _siteFactions[site] = s.Town.Faction is { } fid ? FactionIndex(fid) : -1;
+        _ownerOverrides.Remove(site);
         _siteFactionsVersion++;
     }
 
@@ -644,6 +704,11 @@ public sealed class PopulationData
         foreach (var s in Sites)
         {
             if (s.Replacement is not null || s.UnknownReplacement is not null) SetReplacement(s.Index, null);
+            else if (_ownerOverrides.Remove(s.Index) && s.Index < _siteFactions.Length)
+            {
+                _siteFactions[s.Index] = s.Town.Faction is { } fid ? FactionIndex(fid) : -1;
+                _siteFactionsVersion++;
+            }
         }
 
         Guests.Clear();
@@ -800,7 +865,8 @@ public sealed class PopulationData
         copy._relations.PlayerFaction = Relations.PlayerFaction;
         copy._factions = copy._relations.Factions;
         copy._factionIndex = null;
-        copy._siteFactions = (int[])_siteFactions.Clone();
+        copy._siteFactions = [.. Sites.Select(s => s.Town.Faction is { } fid ? copy.FactionIndex(fid) : -1)];
+        copy._ownerOverrides = [];
         return copy;
     }
 

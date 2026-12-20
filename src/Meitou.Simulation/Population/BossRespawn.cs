@@ -69,7 +69,7 @@ internal sealed class BossRespawn(PopulationSystem population, PopulationData da
         _heldByPlayer.Clear();
         _due.Clear();
         double hours = world.BossRespawnHours;
-        if (hours <= 0) return;
+        if (hours <= 0 || world.SuppressVanillaPopulationMagic) return;
 
         List<string>? due = null;
         foreach (var (recordId, e) in world.Uniques.All)
@@ -183,7 +183,7 @@ internal sealed class BossRespawn(PopulationSystem population, PopulationData da
     /// </summary>
     internal bool LostUnique(World world, Squad squad)
     {
-        if (world.BossRespawnHours <= 0) return false;
+        if (world.BossRespawnHours <= 0 || world.SuppressVanillaPopulationMagic) return false;
 
         var posts = PostsOf(squad.TemplateId);
         if (posts.Count == 0) return false;
@@ -211,7 +211,8 @@ internal sealed class BossRespawn(PopulationSystem population, PopulationData da
     /// </summary>
     internal void BeforeRegenerate(World world, Platoon p)
     {
-        if (_due.Count == 0 || world.BossRespawnHours <= 0 || !HomePlatoon(world, p)) return;
+        if (_due.Count == 0 || world.BossRespawnHours <= 0 || world.SuppressVanillaPopulationMagic) return;
+        if (!HomePlatoon(world, p)) return;
 
         foreach (var post in PostsOf(p.TemplateId))
         {
@@ -343,7 +344,8 @@ internal sealed class BossRespawn(PopulationSystem population, PopulationData da
         foreach (var site in data.Sites)
         {
             if (!population.SiteStarted(world, site.Index)) continue;
-            if (site.Town.Faction is not { } fid || data.FactionIndex(fid) is not (>= 0 and var factionIndex)) continue;
+            int factionIndex = data.FactionOfSite(site.Index);
+            if (factionIndex < 0) continue;
             if (data.IsPlayerFaction(world, factionIndex)) continue;
 
             var faction = data.FactionRecord(factionIndex);

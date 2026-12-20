@@ -175,6 +175,11 @@ public sealed partial class FixtureRegistry
     public bool IsRegistered(int site) => _sites.Contains(site);
 
     /// <summary>
+    /// Number of town sites registered so far (monotonic; used to detect newly registered sites even when they hold zero fixtures).
+    /// </summary>
+    internal int RegisteredSitesCount => _sites.Count;
+
+    /// <summary>
     /// Navigation's door table (null: headless, nothing to tell). Setting it tells it every registered building's state.
     /// </summary>
     public IDoorGate? Doors

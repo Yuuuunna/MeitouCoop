@@ -1261,7 +1261,7 @@ public sealed partial class PopulationSystem
         // A town's or nest's squad that lost too many: made afresh (its characters are gone). Not behind the loading screen, where the original's
         // Loading... panel shows: it then brings the squad in as it is and keeps the mark for its next activation (FUN_1404ffad0), so a save's
         // squad loads with its saved characters (#1744).
-        if (p.Regenerate && !_preparingLoad)
+        if (p.Regenerate && !_preparingLoad && !world.SuppressVanillaPopulationMagic)
         {
             _bosses.BeforeRegenerate(world, p);
             p.Regenerate = false;
@@ -1375,11 +1375,12 @@ public sealed partial class PopulationSystem
     /// keeps its member cap (<paramref name="cap"/>, 0: none) and look overrides (<paramref name="spawnOverrides"/>).
     /// </summary>
     BuiltSquad? BuildRoamer(string templateId, int faction, ulong key, ulong seed, Vector2 position, int cap = 0,
-        SpawnOptions? spawnOverrides = null, int siteIndex = -1, SpawnCustomizers? customizers = null, long tick = 0)
+        SpawnOptions? spawnOverrides = null, int siteIndex = -1, SpawnCustomizers? customizers = null, long tick = 0, bool rollLook = true)
     {
         if (_data.Db.Find(templateId) is not { } record) return null;
         var townFaction = faction >= 0 ? _data.FactionRecord(faction) : null;
-        return BuildOne(SquadTemplate.From(record), faction, townFaction, key, seed, position, cap, spawnOverrides, siteIndex, customizers, tick);
+        return BuildOne(SquadTemplate.From(record), faction, townFaction, key, seed, position, cap, spawnOverrides, siteIndex, customizers, tick,
+            rollLook);
     }
 
     /// <summary>
@@ -1421,9 +1422,9 @@ public sealed partial class PopulationSystem
     {
         Squad? squad;
         if (p.Stored is { } stored) squad = SpawnStored(world, p, stored);
-        else if (p.Saved is { Wild: not null } wild)
+        else if (p.Saved is { } wild && (wild.Wild is not null || p.Origin < 0))
         {
-            // A save's wild platoon wanders round its nest, or (homeless) round where it stands.
+            // A save's wild or townless platoon wanders round its nest, or (homeless) round where it stands.
             var (centre, homeRadius, nest) = WildHome(wild, p.Position);
             squad = b.Saved is { } wildMembers ? Saving.SavedCharacters.Spawn(world, p, wild, wildMembers, _data, _assembly, centre, homeRadius) : null;
             BindNest(squad, nest, wild.WildSite);
@@ -1569,7 +1570,7 @@ public sealed partial class PopulationSystem
     /// </summary>
     void FillPools(World world)
     {
-        if (_settings.RoamingShare <= 0) return;
+        if (_settings.RoamingShare <= 0 || world.SuppressVanillaPopulationMagic) return;
 
         bool playersListed = false;   // the player's characters, scanned once per look and only when a town gets as far as placing a squad
         foreach (var site in _data.Sites)
@@ -1890,6 +1891,28 @@ public sealed partial class PopulationSystem
         var member = new MemberPlan(record.StringId, role, next.Slot, default, animal, age);
         var plan = new SquadPlan(TemplateOf(squad), [member], [], []);
         return new BuiltSquad(plan, at, squad.Faction, [new BuiltMember(member, look)], Grounded: true);
+    }
+
+    /// <summary>
+    /// Clears or restores the town-pinned flag on an NPC platoon so a resident or garrison squad can be dispatched off-screen with
+    /// <see cref="HoldPlatoon(World, int, bool)"/> / <see cref="SendPlatoon(World, int, Vector2?)"/> or returned to pinned town residency.
+    /// Serial phases and <c>IWorldReady</c> only.
+    /// </summary>
+    public static bool UnpinPlatoon(World world, int platoonId, bool unpin = true)
+    {
+        RequireSerial(world);
+        if (world.Platoons.Find(platoonId) is not { Dead: false, Campaign: null } p) return false;
+        if (p.Faction >= 0 && world.IsPlayerFaction(p.Faction)) return false;
+        if (!unpin && p.Stored is null && p.Saved is null) return false;
+
+        bool pinned = !unpin;
+        p.Stored?.SetPinned(pinned);
+        p.Saved?.SetPinned(pinned);
+        if (p.State == PlatoonState.Loaded && world.Squads.Find(p.SquadId) is { } squad)
+            squad.Pinned = pinned && p.Origin >= 0;
+
+        if (pinned && p.Held) Release(p);
+        return true;
     }
 
     /// <summary>

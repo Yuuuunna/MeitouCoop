@@ -142,9 +142,19 @@ public sealed class SavedPlatoon
     /// </summary>
     public string Name => Source.Name;
     /// <summary>
+    /// Backing store for <see cref="Pinned"/>.
+    /// </summary>
+    bool _pinned;
+
+    /// <summary>
     /// Whether the platoon is its town's own (see the class remarks).
     /// </summary>
-    public required bool Pinned { get; init; }
+    public required bool Pinned { get => _pinned; init => _pinned = value; }
+
+    /// <summary>
+    /// Changes whether this saved platoon is pinned to its town (<c>PopulationSystem.UnpinPlatoon</c>).
+    /// </summary>
+    internal void SetPinned(bool pinned) => _pinned = pinned;
     /// <summary>
     /// The world's stand-in (-1 once it is gone: its squad was wiped out).
     /// </summary>
@@ -600,29 +610,21 @@ internal static class SavedCharacters
     }
 
     /// <summary>
-    /// Makes the character in the world, in <paramref name="squad"/>, at <paramref name="position"/> facing <paramref name="yaw"/>: its name, faction
-    /// (the save's owner, else <paramref name="fallbackFaction"/>), body (the saved stats and medical state; the inventory and fighter from its
-    /// items), bounties, crime marks, the player's orders for a player character, and its bed or cage. The caller adds it to the squad.
+    /// Builds a saved character's <see cref="CharacterCold"/> off-screen without allocating a <see cref="CharacterTable"/> slot.
     /// </summary>
-    public static CharacterId Make(World world, SavedParts p, string platoonName, Squad squad, int fallbackFaction, int playerFaction,
-        bool playerPlatoon, Vector3 position, float yaw,
-        CharacterTask task, byte mode, PopulationData data, CharacterAssembly assembly, SavedPopulation context, Crime.BountyLedger? bounties,
-        List<string>? notes)
+    internal static CharacterCold BuildCold(World world, SavedParts p, string platoonName, int squadId, int fallbackFaction, int playerFaction,
+        bool playerPlatoon, Vector3 position, float yaw, CharacterTask task, byte mode, PopulationData data, CharacterAssembly assembly,
+        SavedPopulation context, Crime.BountyLedger? bounties, List<string>? notes, out CharacterHot hot)
     {
         var sc = p.Source;
         var race = p.Race;
         var stats = p.Stats;
         var medical = p.Medical;
-
-        // The original seats a character on the mesh when its movement is made (docs/game/pathfinding.md "Made on the mesh").
-        float? seat = world.Walkability.SeatHeight(position.X, position.Z, position.Y);
-        if (seat is { } floor) position.Y = floor;
-
         float athletics = stats?.Athletics ?? 20;
         float speed = race is null
             ? 45
             : medical is not null && stats is not null ? Speed.Run(race, stats, medical, 1) : Speed.RunUnhurt(race, athletics);
-        var hot = new CharacterHot
+        hot = new CharacterHot
         {
             Position = position,
             Yaw = yaw,
@@ -635,16 +637,12 @@ internal static class SavedCharacters
         string ownerId = sc.OwnerFactionId;
         int faction = ownerId.Length > 0 && data.FactionIndex(ownerId) is var fi and >= 0 ? fi : fallbackFaction;
         bool player = faction == playerFaction && (playerPlatoon || playerFaction >= 0);
-        var cold = NewCold(p, platoonName, squad, faction, player);
-        if (seat is not null) cold.Save!.Ragdoll = null;   // the ragdoll saved where it lay is not on that floor
-
+        var cold = NewCold(p, platoonName, squadId, faction, player);
         cold.LastingId = world.LastingIds.ForSaved(sc);
 
         ReadState(world, sc, cold, ref hot, data, context, bounties);
         CorpseSave.Read(sc.GameState, cold, medical, context.Clock, world.TickSeconds);
 
-        // The body: the saved stats and medical state go to the body systems, the rest of the assembly (inventory, fighter) is made as for a new
-        // character.
         if (race is not null && stats is not null && medical is not null)
         {
             assembly.AttachSaved(cold, race, stats, medical, p.Record,
@@ -655,12 +653,29 @@ internal static class SavedCharacters
         else if (race is not null)
             notes?.Add($"{platoonName}: {cold.Name} has no stats or medical state that could be read; it has no body in the world.");
 
-        // A look kept from before (a platoon back in the world) or rolled without a saved appearance shows the shave the character has.
         assembly.MatchShave(cold);
         if (cold.HiddenSlots is { Count: > 0 }) assembly.RefreshLook(cold);
-
-        // What it holds that was stolen (the save's `ownedby`).
         if (cold.Inventory is { } carried) context.NoteOwners(carried, faction, data);
+        return cold;
+    }
+
+    /// <summary>
+    /// Makes the character in the world, in <paramref name="squad"/>, at <paramref name="position"/> facing <paramref name="yaw"/>: its name, faction
+    /// (the save's owner, else <paramref name="fallbackFaction"/>), body (the saved stats and medical state; the inventory and fighter from its
+    /// items), bounties, crime marks, the player's orders for a player character, and its bed or cage. The caller adds it to the squad.
+    /// </summary>
+    public static CharacterId Make(World world, SavedParts p, string platoonName, Squad squad, int fallbackFaction, int playerFaction,
+        bool playerPlatoon, Vector3 position, float yaw,
+        CharacterTask task, byte mode, PopulationData data, CharacterAssembly assembly, SavedPopulation context, Crime.BountyLedger? bounties,
+        List<string>? notes)
+    {
+        // The original seats a character on the mesh when its movement is made (docs/game/pathfinding.md "Made on the mesh").
+        float? seat = world.Walkability.SeatHeight(position.X, position.Z, position.Y);
+        if (seat is { } floor) position.Y = floor;
+
+        var cold = BuildCold(world, p, platoonName, squad.Id, fallbackFaction, playerFaction, playerPlatoon, position, yaw, task, mode, data,
+            assembly, context, bounties, notes, out var hot);
+        if (seat is not null) cold.Save!.Ragdoll = null;   // the ragdoll saved where it lay is not on that floor
 
         return world.Characters.Spawn(hot, cold, world.Tick);
     }
@@ -668,7 +683,7 @@ internal static class SavedCharacters
     /// <summary>
     /// The character's cold state as saved: its name (else its record's), faction, look and role, the player's orders, and its save link.
     /// </summary>
-    static CharacterCold NewCold(SavedParts p, string platoonName, Squad squad, int faction, bool player)
+    static CharacterCold NewCold(SavedParts p, string platoonName, int squadId, int faction, bool player)
     {
         var sc = p.Source;
         var race = p.Race;
@@ -680,7 +695,7 @@ internal static class SavedCharacters
             Faction = faction,
             Appearance = p.Look,
             RecordId = sc.RecordId,
-            SquadId = squad.Id,
+            SquadId = squadId,
             Role = sc.SquadMemberType,
             IsPlayer = player,
             Orders = player ? Orders.PlayerDefaults : CharacterOrders.None,
@@ -713,6 +728,8 @@ internal static class SavedCharacters
         CrimeSave.Read(sc.GameState, cold);
         FormerVendorSave.Read(sc.GameState, cold);
         FormerUniqueSave.Read(sc.GameState, cold);
+        if (sc.GameState is { } fedState && fedState.Floats.TryGetValue(SaveLoader.FedToKey, out float fedTo))
+            cold.FedTo = fedTo;
         SlaveSave.Read(sc.GameState, cold, data);
         cold.SetHiddenSlots(SavedKit.ReadHiddenSlots(sc.GameState));
         context.ApplyClanSlave(sc, cold);

@@ -200,6 +200,14 @@ public sealed partial class ProductionSystem
     /// The towns' round-robin cursor of the power frame (the static <c>DAT_14213543c</c>, advanced before each use); not saved.
     /// </summary>
     int _powerCursor;
+    /// <summary>
+    /// Separate round-robin cursor used on skipped stride ticks so active-only frames do not reset <see cref="_powerCursor"/>.
+    /// </summary>
+    int _activePowerCursor;
+    /// <summary>
+    /// Whether the last <see cref="PowerTick"/> framed at least one non-strided grid (so dropping the last active machine clears its town entry).
+    /// </summary>
+    bool _hadAlwaysGrid;
 
     /// <summary>
     /// The grid key of a machine that has no town at all (a machine in a world without any town).
@@ -273,9 +281,13 @@ public sealed partial class ProductionSystem
     /// </summary>
     static int TownLayout(World world)
     {
+        var towns = world.Buildings.Towns;
+        if (towns.Count == 0) return 0;
+
         var hash = new HashCode();
-        foreach (var t in world.Buildings.Towns)
+        for (int i = 0; i < towns.Count; i++)
         {
+            var t = towns[i];
             hash.Add(t.Number);
             hash.Add(t.Position);
         }
@@ -293,37 +305,61 @@ public sealed partial class ProductionSystem
     /// The power step: every machine's indoor, active, wind and rain state, each town's grid sharing its power (<see cref="ShareOneTown"/>), the
     /// generators' fuel burnt, then each machine's health, research multiplier and efficiency.
     /// </summary>
-    void PowerTick(World world, float dt)
+    void PowerTick(World world, List<Machine> machines, float dt, int stride, bool skipStrided)
     {
-        foreach (var list in _grids.Values) list.Clear();
+        if (skipStrided && machines.Count == 0 && !_hadAlwaysGrid) return;
+
+        foreach (int town in _framedTowns) _grids[town].Clear();
+        _framedTowns.Clear();
         int layout = TownLayout(world);
         if (layout != _townLayout) _powerTowns.Clear();   // every entry is stale now, and the removed sites' are gone with them
         _townLayout = layout;
-        foreach (var m in world.Machines.All)
+        foreach (var m in machines)
         {
             if (world.Offline.FrozenSite(world, m.Site)) continue;
 
             JoinGrid(world, m);
         }
 
-        ShareOneTown(world, dt);
-        foreach (var m in world.Machines.All)
+        ShareOneTown(world, dt, stride, skipStrided);
+        _hadAlwaysGrid = skipStrided ? _framedTowns.Count > 0 : HasAlwaysFramedTown();
+        foreach (var m in machines)
         {
-            if (world.Offline.FrozenSite(world, m.Site)) continue;
+            if (!m.Data.IsGenerator || world.Offline.FrozenSite(world, m.Site)) continue;
 
-            if (m.Data.IsGenerator)
-            {
-                m.Status = (byte)(m.Demand > 0 ? 2 : 0);
-                if (m.Inputs.Length > 0 && m.PowerOn && Live(world, m)) BurnFuel(world, m, dt);
-            }
+            m.Status = (byte)(m.Demand > 0 ? 2 : 0);
+            if (m.Inputs.Length > 0 && m.PowerOn && Live(world, m)) BurnFuel(world, m, StepDt(world, m, dt, stride));
         }
 
-        foreach (var m in world.Machines.All)
+        foreach (var m in machines)
         {
             if (world.Offline.FrozenSite(world, m.Site)) continue;
 
             PowerState(world, m);
         }
+    }
+
+    /// <summary>
+    /// Adds <paramref name="m"/> to <paramref name="town"/>'s grid scratch list, tracking active grid keys in <see cref="_framedTowns"/>.
+    /// </summary>
+    void AddToGrid(int town, Machine m)
+    {
+        if (!_grids.TryGetValue(town, out var grid)) _grids[town] = grid = [];
+        if (grid.Count == 0) _framedTowns.Add(town);
+        grid.Add(m);
+    }
+
+    /// <summary>
+    /// Whether any town framed on this full pass is not a strided-only town battery grid.
+    /// </summary>
+    bool HasAlwaysFramedTown()
+    {
+        if (_stridedCount == 0) return _framedTowns.Count > 0;
+
+        foreach (int town in _framedTowns)
+            if (!_stridedBatteryTowns.Contains(town)) return true;
+
+        return false;
     }
 
     /// <summary>
@@ -351,8 +387,7 @@ public sealed partial class ProductionSystem
         // A town layout's battery bank joins the frame of the town its house is in (FUN_1402973f0 registers it with FUN_140296940's town).
         if (TownBatteryGrid(m) is { } npcTown)
         {
-            if (!_grids.TryGetValue(npcTown, out var npcGrid)) _grids[npcTown] = npcGrid = [];
-            npcGrid.Add(m);
+            AddToGrid(npcTown, m);
             return;
         }
 
@@ -369,8 +404,7 @@ public sealed partial class ProductionSystem
             return;
         }
 
-        if (!_grids.TryGetValue(town, out var grid)) _grids[town] = grid = [];
-        grid.Add(m);
+        AddToGrid(town, m);
     }
 
     /// <summary>
@@ -1022,13 +1056,13 @@ public sealed partial class ProductionSystem
     /// so the cadence per town is an engine choice). The other towns keep their last grants, power shares, totals and supply; the batteries of every
     /// town integrate their last grant each pass.
     /// </summary>
-    void ShareOneTown(World world, float dt)
+    void ShareOneTown(World world, float dt, int stride, bool skipStrided)
     {
         var towns = FramedTowns();
-        DropUnframed(_townPower);
+        DropUnframed(_townPower, skipStrided);
 
         // A town whose frame has gone reads its generators again (TownHasPower), not the supply of its last frame.
-        DropUnframed(_townSupply);
+        DropUnframed(_townSupply, skipStrided);
 
         if (towns.Count == 0)
         {
@@ -1036,13 +1070,22 @@ public sealed partial class ProductionSystem
             return;
         }
 
-        _powerCursor++;
-        if (_powerCursor >= towns.Count) _powerCursor = 0;
-        int picked = towns[_powerCursor];
+        int picked = PickFramedTown(towns, skipStrided);
         NpcGeneration(world, picked);
         foreach (var m in _grids[picked]) m.Power = 1;
         Share(world, picked, _grids[picked]);
-        foreach (var town in towns) ChargeBatteries(world, town, _grids[town], dt);
+        foreach (var town in towns) ChargeBatteries(world, town, _grids[town], dt, stride);
+    }
+
+    /// <summary>
+    /// Advances the town frame cursor and returns the grid key selected for this tick.
+    /// </summary>
+    int PickFramedTown(List<int> towns, bool skipStrided)
+    {
+        ref int cursor = ref skipStrided ? ref _activePowerCursor : ref _powerCursor;
+        cursor++;
+        if (cursor >= towns.Count) cursor = 0;
+        return towns[cursor];
     }
 
     /// <summary>
@@ -1050,22 +1093,24 @@ public sealed partial class ProductionSystem
     /// </summary>
     List<int> FramedTowns()
     {
-        _framedTowns.Clear();
-        foreach (var (town, grid) in _grids)
-            if (grid.Count > 0) _framedTowns.Add(town);
-
         _framedTowns.Sort();
         return _framedTowns;
     }
 
     /// <summary>
     /// Removes the towns that have no frame this tick (not in <see cref="_framedTowns"/>) from <paramref name="byTown"/>, in its key order.
+    /// On skipped stride ticks, unloaded strided town-battery grids remain intact.
     /// </summary>
-    void DropUnframed<T>(Dictionary<int, T> byTown)
+    void DropUnframed<T>(Dictionary<int, T> byTown, bool skipStrided)
     {
         _goneTowns.Clear();
         foreach (int town in byTown.Keys)
-            if (_framedTowns.BinarySearch(town) < 0) _goneTowns.Add(town);
+        {
+            if (_framedTowns.BinarySearch(town) >= 0) continue;
+            if (skipStrided && _stridedBatteryTowns.Contains(town)) continue;
+
+            _goneTowns.Add(town);
+        }
 
         foreach (int town in _goneTowns) byTown.Remove(town);
     }
@@ -1074,7 +1119,7 @@ public sealed partial class ProductionSystem
     /// The store of each battery moves by flow / rate x dt seconds, between 0 and the capacity (<c>FarmBuilding::vfunc_27</c> on batteries); the
     /// town's charge totals follow.
     /// </summary>
-    void ChargeBatteries(World world, int town, List<Machine> grid, float dt)
+    void ChargeBatteries(World world, int town, List<Machine> grid, float dt, int stride)
     {
         float charge = 0, capacity = 0;
         foreach (var b in grid)
@@ -1082,7 +1127,7 @@ public sealed partial class ProductionSystem
             if (!b.Data.IsBattery) continue;
             float rate = Rated(world, b);
             b.Store = Capacity(world, b);
-            if (rate > 0) b.Charge = Math.Clamp(b.Charge + b.Granted / rate * dt, 0, b.Store);
+            if (rate > 0) b.Charge = Math.Clamp(b.Charge + b.Granted / rate * StepDt(world, b, dt, stride), 0, b.Store);
             (charge, capacity) = (charge + b.Charge, capacity + b.Store);
         }
 

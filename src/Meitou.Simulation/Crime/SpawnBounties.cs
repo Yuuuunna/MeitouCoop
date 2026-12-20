@@ -23,14 +23,19 @@ public static class SpawnBounties
     /// The ledger a character made from <paramref name="record"/> starts with, or null (no CHARACTER record, no chance, a failed roll, or no listed
     /// faction found). A listed faction that books no bounties puts its amount under <see cref="BountyLedger.NoFaction"/>.
     /// </summary>
-    public static BountyLedger? Roll(PopulationData data, GameRecord? record, ulong seed, CharacterId id, long tick)
+    public static BountyLedger? Roll(PopulationData data, GameRecord? record, ulong seed, CharacterId id, long tick) =>
+        RollWithKey(data, record, seed, Rng.Key(id), tick);
+
+    /// <summary>
+    /// As <see cref="Roll"/>, keyed by an explicit deterministic <paramref name="key"/> for off-screen stored characters.
+    /// </summary>
+    internal static BountyLedger? RollWithKey(PopulationData data, GameRecord? record, ulong seed, ulong key, long tick)
     {
         if (record is not { Type: Data.Fcs.FcsRecordType.Character }) return null;
 
         int chance = IntOf(record, "bounty chance");
         if (chance <= 0) return null;
 
-        ulong key = Rng.Key(id);
         if (Rng.Int(Rng.Hash(seed, key, RngPurpose.Spawn, SeedSalts.BountyChance), 101) >= chance) return null;
 
         int amount = IntOf(record, "bounty amount");

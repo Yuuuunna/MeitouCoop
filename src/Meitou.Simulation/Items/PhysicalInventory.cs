@@ -18,9 +18,15 @@ internal static class PhysicalInventory
     /// <summary>
     /// Equips a grid item into a free equipment slot (or <paramref name="slot"/> when specified) without evicting existing gear.
     /// </summary>
-    internal static PhysicalActionResult EquipItem(World world, PopulationData? data, CharacterId actor, ItemInstance item, string? slot)
+    internal static PhysicalActionResult EquipItem(World world, PopulationData? data, CharacterId actor, ItemInstance item, string? slot) =>
+        ResolveActor(world, actor, out var cold, out _) is { } err ? err : EquipOnCold(data, cold, item, slot);
+
+    /// <summary>
+    /// Equips a grid item onto <paramref name="cold"/> into a free equipment slot (or <paramref name="slot"/> when specified) without mutating on failure.
+    /// </summary>
+    internal static PhysicalActionResult EquipOnCold(PopulationData? data, CharacterCold cold, ItemInstance item, string? slot)
     {
-        if (ResolveActor(world, actor, out var cold, out var root) is { } err) return err;
+        if (ValidateCold(cold, out var root) is { } actorErr) return actorErr;
         if (ValidateGridUnit(root, item, out var holder) is { } itemErr) return itemErr;
         var (section, x, y, targetErr) = ResolveEquipTarget(root, cold, item, slot);
         if (targetErr is not null) return new(false, targetErr);
@@ -60,9 +66,16 @@ internal static class PhysicalInventory
     /// Atomically equips <paramref name="item"/> in place of worn <paramref name="replaced"/>, counting grid cells freed by <paramref name="item"/>.
     /// </summary>
     internal static PhysicalActionResult ReplaceEquipment(World world, PopulationData? data, CharacterId actor, ItemInstance item,
+        ItemInstance replaced, string? slot) =>
+        ResolveActor(world, actor, out var cold, out _) is { } err ? err : ReplaceEquipmentOnCold(data, cold, item, replaced, slot);
+
+    /// <summary>
+    /// Atomically equips <paramref name="item"/> in place of worn <paramref name="replaced"/> on <paramref name="cold"/>, counting grid cells freed by <paramref name="item"/>.
+    /// </summary>
+    internal static PhysicalActionResult ReplaceEquipmentOnCold(PopulationData? data, CharacterCold cold, ItemInstance item,
         ItemInstance replaced, string? slot)
     {
-        if (ResolveActor(world, actor, out var cold, out var root) is { } err) return err;
+        if (ValidateCold(cold, out var root) is { } actorErr) return actorErr;
         if (ReferenceEquals(item, replaced)) return new(false, "invalid_item");
         if (ValidateGridUnit(root, item, out var holder) is { } itemErr) return itemErr;
         if (ValidateWorn(root, replaced) is { } repErr) return repErr;
@@ -110,9 +123,15 @@ internal static class PhysicalInventory
     /// <summary>
     /// Fits a carried prosthetic onto its matching stump, transferring limb wear once and refreshing body/equipment state.
     /// </summary>
-    internal static PhysicalActionResult FitProsthetic(World world, PopulationData? data, CharacterId actor, ItemInstance item)
+    internal static PhysicalActionResult FitProsthetic(World world, PopulationData? data, CharacterId actor, ItemInstance item) =>
+        ResolveActor(world, actor, out var cold, out _) is { } err ? err : FitProstheticOnCold(data, cold, item);
+
+    /// <summary>
+    /// Fits a carried prosthetic onto <paramref name="cold"/>'s matching stump, transferring limb wear once and refreshing body/equipment state.
+    /// </summary>
+    internal static PhysicalActionResult FitProstheticOnCold(PopulationData? data, CharacterCold cold, ItemInstance item)
     {
-        if (ResolveActor(world, actor, out var cold, out var root) is { } err) return err;
+        if (ValidateCold(cold, out var root) is { } actorErr) return actorErr;
         if (ValidateGridUnit(root, item, out var holder) is { } itemErr) return itemErr;
         if (ResolveLimb(data, cold, item, out var limb, out string section) is { } limbErr) return limbErr;
         if (cold.Medical!.LimbPart(limb.LimbSlot) is not { Limb: LimbState.Stump }) return new(false, "limb_not_stump");
@@ -153,9 +172,16 @@ internal static class PhysicalInventory
     /// Atomically replaces a fitted prosthetic with a carried replacement for the same limb slot, counting freed grid cells and transferring wear once.
     /// </summary>
     internal static PhysicalActionResult ReplaceProsthetic(World world, PopulationData? data, CharacterId actor, ItemInstance item,
+        ItemInstance replaced) =>
+        ResolveActor(world, actor, out var cold, out _) is { } err ? err : ReplaceProstheticOnCold(data, cold, item, replaced);
+
+    /// <summary>
+    /// Atomically replaces a fitted prosthetic on <paramref name="cold"/> with a carried replacement for the same limb slot.
+    /// </summary>
+    internal static PhysicalActionResult ReplaceProstheticOnCold(PopulationData? data, CharacterCold cold, ItemInstance item,
         ItemInstance replaced)
     {
-        if (ResolveActor(world, actor, out var cold, out var root) is { } err) return err;
+        if (ValidateCold(cold, out var root) is { } actorErr) return actorErr;
         if (ReferenceEquals(item, replaced)) return new(false, "invalid_item");
         if (ValidateGridUnit(root, item, out var holder) is { } itemErr) return itemErr;
         if (ValidateFittedLimb(cold, root, replaced, out int limbSlot) is { } repErr) return repErr;
@@ -291,12 +317,22 @@ internal static class PhysicalInventory
     {
         cold = null!;
         root = null!;
-        if (!world.Characters.TryResolveNext(actor, out int slot)
-            || world.Characters.Cold(slot) is not { DiedTick: < 0, Inventory: { } inv } found
-            || found.Medical is { Dead: true })
+        if (!world.Characters.TryResolveNext(actor, out int slot) || world.Characters.Cold(slot) is not { } found)
             return new(false, "actor_unavailable");
 
         cold = found;
+        return ValidateCold(found, out root);
+    }
+
+    /// <summary>
+    /// Validates a living <see cref="CharacterCold"/> with an inventory (live or stored off-screen).
+    /// </summary>
+    static PhysicalActionResult? ValidateCold(CharacterCold cold, out Inventory root)
+    {
+        root = null!;
+        if (cold.DiedTick >= 0 || cold.Inventory is not { } inv || cold.Medical is { Dead: true })
+            return new(false, "actor_unavailable");
+
         root = inv;
         return null;
     }

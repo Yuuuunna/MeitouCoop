@@ -1207,6 +1207,29 @@ public sealed partial class FixtureRegistry
     internal int TransferredOwner(string key) =>
         PropertyOwner(key) ?? OfBuilding(key).FirstOrDefault()?.Owner ?? (_titles.TryGetValue(key, out int f) ? f : -1);
 
+    /// <summary>
+    /// Transfers all non-player buildings, fixtures and item slots of town <paramref name="site"/> to <paramref name="owner"/> without resetting
+    /// container contents (<c>PopulationSystem.SetSiteOwner</c>).
+    /// </summary>
+    internal void TransferTownOwner(World world, PopulationData data, int site, int owner)
+    {
+        if (!_sites.Contains(site) || (uint)site >= (uint)data.Sites.Count) return;
+
+        var town = data.Sites[site];
+        int player = data.PlayerFactionOf(world);
+        foreach (var b in town.Buildings)
+        {
+            if (IsPlayers(data, site, b, player)) continue;
+
+            int target = data.LevelOwnerOf(b, owner);
+            if (_properties.TryGetValue(b.Key, out var prop)) prop.Owner = target;
+            GiveFixtures(b.Key, target);
+            world.ItemSlots.TransferBuilding(world, b, target);
+        }
+
+        world.Machines.Touch();
+    }
+
     internal bool TransferTitle(World world, string key, int owner)
     {
         if (string.IsNullOrEmpty(key) || owner < 0) return false;
