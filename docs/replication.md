@@ -1638,6 +1638,9 @@ name, the channel tooltip and Metal have not run against a live server; the cont
 
 ## Proximity voice chat
 
+Coop keeps tag 12 for both voice and the launcher's Mod catalog query. Only the exact two-byte `[12, WireRevision]` is a query;
+even an end-of-speech frame includes a sequence and a payload length after the tag.
+
 **Engine** (not in the original). Code: `Replication/Hub/HubVoice.cs`, `Replication/Protocol/HubProtocol.cs` (version 62: `ClientMessage.Voice` 12,
 `ServerMessage.Voice` 10, `VoicePacket`), `src/Meitou.Game/Audio/AudioCapture.cs`, `VoiceMixer.cs`, `src/Meitou.Game/Multiplayer/VoiceChat.cs`,
 `MeitouVoiceHud.cs`, `FaithfulVoiceHud.cs`.

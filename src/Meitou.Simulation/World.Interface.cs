@@ -305,7 +305,7 @@ public sealed partial class World
     }
 
     /// <summary>
-    /// Only storage the seat can open through ownership, public use, a rental or a valid open window gets a private grid.
+    /// Only storage the seat can access through site permissions, a rental or a valid open window gets a private grid.
     /// A client-side list of windows alone is not evidence the character opened a foreign container.
     /// </summary>
     internal IReadOnlyList<string> VisibleShownMachines(PlayerSeat seat)
@@ -326,10 +326,7 @@ public sealed partial class World
 
         var site = Buildings.Find(id);
         if (site is null || !Players.IsHuman(site.Owner)) return true;
-        if (site.PublicUse || AlliedBaseAccess.CanManage(seat.Faction.Index, site.Owner)) return true;
-        if (Players.InnRentals.TenantOfSite(id) == seat.Faction.Index) return true;
-
-        return seat.OpenContainer == id;
+        return Players.MayUseSite(seat.Faction.Index, site) || seat.OpenContainer == id;
     }
 
     /// <summary>

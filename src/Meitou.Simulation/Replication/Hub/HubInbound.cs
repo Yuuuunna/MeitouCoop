@@ -164,12 +164,14 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
             return;
         }
 
-        var kind = (ClientMessage)message.Span[0];
-        if (kind == ClientMessage.ModShareQuery)
+        // Tag 12 is shared: a catalog query is exactly two bytes; even an empty voice frame has a sequence and a length after the tag.
+        if (ModSync.DirectModWire.TryReadQuery(message.Span))
         {
             ModShareQuery(client);
             return;
         }
+
+        var kind = (ClientMessage)message.Span[0];
         if (kind == ClientMessage.ModFileRequest)
         {
             ModFileRequest(client, message.Span);

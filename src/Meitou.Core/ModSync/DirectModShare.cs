@@ -228,7 +228,7 @@ public static class DirectModWire
     /// Validates a <see cref="ClientQueryTag"/> message payload (including the leading tag byte).
     /// </summary>
     public static bool TryReadQuery(ReadOnlySpan<byte> message) =>
-        message.Length >= 2 && message[0] == ClientQueryTag && message[1] == WireRevision;
+        message.Length == 2 && message[0] == ClientQueryTag && message[1] == WireRevision;
 
     /// <summary>
     /// Encodes a <see cref="ClientFileRequestTag"/> message asking for one chunk of a shared mod file.
