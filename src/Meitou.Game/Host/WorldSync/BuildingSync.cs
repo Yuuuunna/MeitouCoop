@@ -33,10 +33,20 @@ sealed class BuildingSync(GameHost host)
     /// </summary>
     World? _navPreparedFor;
     /// <summary>
-    /// The snapshot's <see cref="WorldSnapshot.BuildingsRevision"/> and <see cref="WorldSnapshot.NestBuildingsRevision"/> last diffed; -1 diffs the
-    /// next snapshot.
+    /// The revision of the player buildings last shown.
     /// </summary>
-    long _buildingsRevision = -1, _nestBuildingsRevision = -1;
+    long _buildingsRevision = -1;
+
+    /// <summary>
+    /// The camp buildings last shown. Each client sees its own zones, which can change without a new server revision.
+    /// </summary>
+    IReadOnlyList<BuildingSnapshot>? _nestBuildings;
+
+    /// <summary>
+    /// The debris list for the visible zones, independent of the buildings list.
+    /// </summary>
+    IReadOnlyList<NestMesh>? _nestMeshes;
+
     /// <summary>
     /// What the overlays were last told, by instance id: the sites and nest buildings shown, as of their last snapshot.
     /// </summary>
@@ -99,13 +109,19 @@ sealed class BuildingSync(GameHost host)
         host.TownChanges.UpdateEmptiedHouses(snapshot);
         host.ShopSigns.Update(snapshot);
         UpdateFoliageTowns(snapshot);
-        if (snapshot.BuildingsRevision != _buildingsRevision || snapshot.NestBuildingsRevision != _nestBuildingsRevision)
+        if (snapshot.BuildingsRevision != _buildingsRevision || !ReferenceEquals(snapshot.NestBuildings, _nestBuildings))
         {
             DiffBuildings(snapshot);
-            if (snapshot.NestBuildingsRevision != _nestBuildingsRevision) DiffNestMeshes(snapshot);
             _buildingsRevision = snapshot.BuildingsRevision;
-            _nestBuildingsRevision = snapshot.NestBuildingsRevision;
+            _nestBuildings = snapshot.NestBuildings;
         }
+
+        if (!ReferenceEquals(snapshot.NestMeshes, _nestMeshes))
+        {
+            DiffNestMeshes(snapshot);
+            _nestMeshes = snapshot.NestMeshes;
+        }
+
         host.CorpseFlies.UpdateCorpseFlies();
         UpdateLampPower(snapshot);
         host.GroundItemSync.UpdateGroundItems(snapshot);
@@ -151,10 +167,10 @@ sealed class BuildingSync(GameHost host)
     /// </summary>
     IReadOnlyList<Simulation.Production.OutpostSnapshot>? _foliageOutposts;
     /// <summary>
-    /// The navmesh, database (and its version, which the outposts' range is read from) and player faction <see cref="_foliageOutposts"/> were given
+    /// The navmesh, database (and its version, which the outposts' range is read from) <see cref="_foliageOutposts"/> were given
     /// with: a change of any gives the towns again.
     /// </summary>
-    (Simulation.Navigation.NavSystem? Nav, Meitou.Data.GameDatabase? Db, int DbVersion, int Faction) _foliageKey;
+    (Simulation.Navigation.NavSystem? Nav, Meitou.Data.GameDatabase? Db, int DbVersion) _foliageKey;
 
     /// <summary>
     /// Gives the navmesh the player's outposts as towns that keep <c>avoid towns</c> foliage away, then the foliage renderer the navmesh's list, so
@@ -170,37 +186,35 @@ sealed class BuildingSync(GameHost host)
     }
 
     /// <summary>
-    /// Gives <paramref name="nav"/> the snapshot's outposts as towns (centre, the template's <c>no-foliage range</c>, owned by the player's faction
-    /// or not). A new list whose towns are the same (only a grid's power moved) is not given again.
+    /// Every outpost is player-owned for foliage, as in SaveNavSeed. The simulation's resource nodes and every clan's view must agree
+    /// on the mineable rocks. A change to power or ownership alone leaves the layout in place.
     /// </summary>
     void UpdateNavFoliageTowns(Simulation.Navigation.NavSystem nav, Meitou.Data.GameDatabase db, WorldSnapshot snapshot)
     {
-        int player = snapshot.Viewer.Faction;
-        var key = (nav, db, db.Version, player);
+        var key = (nav, db, db.Version);
         bool sameKey = key == _foliageKey;
         if (sameKey && ReferenceEquals(snapshot.Outposts, _foliageOutposts)) return;
 
-        bool sameTowns = sameKey && _foliageOutposts is { } before && SameFoliageTowns(before, snapshot.Outposts, player);
+        bool sameTowns = sameKey && _foliageOutposts is { } before && SameFoliageTowns(before, snapshot.Outposts);
         (_foliageOutposts, _foliageKey) = (snapshot.Outposts, key);
         if (sameTowns) return;
 
         float range = FoliageWorld.OutpostRange(db);
-        nav.SetPlayerTowns([.. snapshot.Outposts.Select(o => new FoliageTown(new Vector2(o.Position.X, o.Position.Z), range, o.Owner == player))]);
+        nav.SetPlayerTowns([.. snapshot.Outposts.Select(o => new FoliageTown(new Vector2(o.Position.X, o.Position.Z), range, Owned: true))]);
     }
 
     /// <summary>
-    /// Whether <paramref name="before"/> and <paramref name="now"/> give the same foliage towns: the same centres on the ground and the same
-    /// ownership by <paramref name="player"/>, in order.
+    /// Whether the outpost centres on the ground match in order.
     /// </summary>
     static bool SameFoliageTowns(IReadOnlyList<Simulation.Production.OutpostSnapshot> before,
-        IReadOnlyList<Simulation.Production.OutpostSnapshot> now, int player)
+        IReadOnlyList<Simulation.Production.OutpostSnapshot> now)
     {
         if (before.Count != now.Count) return false;
 
         for (int k = 0; k < now.Count; k++)
         {
             var (a, b) = (before[k], now[k]);
-            if (a.Position.X != b.Position.X || a.Position.Z != b.Position.Z || (a.Owner == player) != (b.Owner == player)) return false;
+            if (a.Position.X != b.Position.X || a.Position.Z != b.Position.Z) return false;
         }
 
         return true;
@@ -391,6 +405,7 @@ sealed class BuildingSync(GameHost host)
         return new(WorldLayout.ZoneOf(site.Position.X, site.Position.Z), site.Id, site.Record, site.Position, site.Rotation, null, site.Position.Y)
         {
             Key = site.Id,
+            DestroyedOverride = site.Destroyed ? (bool?)true : null,
             Contained = contained,
             OutsideWhenUncovered = contained && !camp,
             ContainerId = site.Parent,
@@ -435,7 +450,8 @@ sealed class BuildingSync(GameHost host)
         ShownBuildings.Clear();
         _constructionLook.Clear();
         _buildingsRevision = -1;
-        _nestBuildingsRevision = -1;
+        _nestBuildings = null;
+        _nestMeshes = null;
         _shownNestMeshes.Clear();
         if (host.ObjectSpace is { } objects) objects.Construction = null;
     }
@@ -464,10 +480,11 @@ sealed class BuildingSync(GameHost host)
     (IReadOnlyList<LevelBuildingState>? List, Dictionary<string, LevelBuildingState> ByKey) _levelStates = (null, []);
 
     /// <summary>
-    /// The towns <see cref="PlacementTowns"/> last gave, with the population data and the snapshot's outpost and town lists they were made from.
+    /// The towns <see cref="PlacementTowns"/> last gave, with the population data, viewer faction, and the snapshot's outpost and town lists they were
+    /// made from.
     /// </summary>
-    (PopulationData? Data, IReadOnlyList<Simulation.Production.OutpostSnapshot>? Outposts, IReadOnlyList<SiteView>? Sites,
-        IReadOnlyList<PlacementTown> Towns, IReadOnlyList<int>? Allies) _placementTowns = (null, null, null, [], null);
+    (PopulationData? Data, int Player, IReadOnlyList<Simulation.Production.OutpostSnapshot>? Outposts, IReadOnlyList<SiteView>? Sites,
+        IReadOnlyList<PlacementTown> Towns, IReadOnlyList<int>? Allies) _placementTowns = (null, -1, null, null, [], null);
 
     /// <summary>
     /// What the player's build mode needs (docs/simulation.md "Buildings", BuildMode): the catalog of BUILDINGs, their texts and parts, the placement
@@ -483,21 +500,16 @@ sealed class BuildingSync(GameHost host)
         if (host.Gpu?.Water is { } water)
             water.Walls = (centre, radius) => footprints.PlaneCut(centre, radius, Data.World.WorldWater.Height);
 
-        var parts = new Dictionary<string, IReadOnlyList<PlacedMesh>>(StringComparer.Ordinal);
+        var ghostParts = new GhostPartCache(db);
         var markers = new Dictionary<string, IReadOnlyList<PlacedMesh>>(StringComparer.Ordinal);
         var icons = new BuildingIcons(Path.Combine(host.Install.DataDirectory, "icons", "buildings"));
         return new Building.BuildServices
         {
             Menu = new Building.BuildMenu([.. BuildData().Values]),
             ItemName = id => db.Find(id)?.Name ?? id,
-            Description = id => Building.BuildingDescriptions.WithMods(db, id),
-            Parts = id =>
-            {
-                if (parts.TryGetValue(id, out var cached)) return cached;
-                return parts[id] = db.Find(id) is { } record
-                    ? WorldObjectLayout.Building(db, record, "ghost:" + id, Vector3.Zero, Quaternion.Identity, new BuildingState())
-                    : [];
-            },
+            Description = id => BuildDescription(db, id),
+            Parts = ghostParts.AtOrigin,
+            PartsAtPosition = ghostParts.AtPosition,
             UseNodeMarkers = id => markers.TryGetValue(id, out var cached) ? cached
                 : markers[id] = db.Find(id) is { } record ? UseNodeMarkerLayout.Markers(db, record) : [],
             IconFile = icons.Find,
@@ -508,6 +520,14 @@ sealed class BuildingSync(GameHost host)
             DrawGhosts = draws => host.ActiveObjects?.SetGhosts(draws),
         };
     }
+
+    /// <summary>
+    /// The build menu's description of BUILDING <paramref name="id"/>: with the mods line unless Interface > Show mod information is off.
+    /// </summary>
+    string BuildDescription(Data.GameDatabase db, string id) =>
+        host.Player.ShowModInformation
+            ? Building.BuildingDescriptions.WithMods(db, id)
+            : Building.BuildingDescriptions.Of(db.Find(id));
 
     /// <summary>
     /// The ids of the real factions (not <c>not real</c>) in the snapshot's faction directory, with the list they were made from.
@@ -562,9 +582,11 @@ sealed class BuildingSync(GameHost host)
     {
         var data = host.PopData;
         var snapshot = host.Session.CurrentSnapshot;
+        int player = snapshot.Viewer.Faction;
         var outposts = snapshot.Outposts;
         var sites = data is null ? snapshot.Sites : null;
         bool same = ReferenceEquals(data, _placementTowns.Data)
+            && player == _placementTowns.Player
             && ReferenceEquals(outposts, _placementTowns.Outposts)
             && ReferenceEquals(sites, _placementTowns.Sites)
             && ReferenceEquals(snapshot.Viewer.AlliedBaseOwners, _placementTowns.Allies);
@@ -576,7 +598,7 @@ sealed class BuildingSync(GameHost host)
         foreach (var site in data?.Sites ?? []) towns.Add(new PlacementTown(site.Town, new Vector2(site.Position.X, site.Position.Z)));
         if (sites is not null) AddReplicaTowns(towns, sites);
 
-        _placementTowns = (data, outposts, sites, towns, snapshot.Viewer.AlliedBaseOwners);
+        _placementTowns = (data, player, outposts, sites, towns, snapshot.Viewer.AlliedBaseOwners);
         return towns;
     }
 
@@ -702,6 +724,7 @@ sealed class BuildingSync(GameHost host)
             StaticPlacementsIn = zone => footprints.PlacementsIn(zone).Where(b => Pickable(b.BuildingId)),
             StaticAlong = (origin, direction, length) => footprints.Along(origin, direction, length).Where(b => Pickable(b.Placement.BuildingId)),
             FloorAlong = GhostFloorAlong,
+            ParentFloor = ParentFloorFor,
             SnapNodeFloorAt = (building, at) => host.ObjectSpace?.InteriorFor(building, ruins: true)?.FloorAt(at),
             Readout = Readout,
             Foreign = OtherPlayersBuilding,
@@ -731,18 +754,43 @@ sealed class BuildingSync(GameHost host)
     {
         if (host.ObjectSpace?.FloorHit(origin, direction, host.Interiors.ViewedFloorValue, length) is not { } hit) return null;
 
-        int floorIndex = hit.Floor;
-        var floor = GhostFloorOf(hit.Room, floorIndex) with
+        var floor = PlacementFloor(hit.Room, hit.Floor) with
         {
             Ceiling = hit.Room.CeilingAbove(hit.Position),
             Covered = !hit.Room.KnowsCover || hit.Room.Covered(hit.Position),
             Normal = hit.Room.FloorNormal(hit.Position, host.Interiors.ViewedFloorValue, FloorSurfaces.RayStart),
-            Structure = hit.Room.StructureCuts,
-            Roof = hit.Room.RoofCuts,
-            FloorY = (x, z) => hit.Room.HighestFloorUpTo(x, z, floorIndex),
         };
+
         return (hit.Position, floor);
     }
+
+    /// <summary>
+    /// The floor and structural collision of the building <paramref name="parent"/> (site id or level instance id) nearest to
+    /// <paramref name="position"/>, or null when no interior volume is loaded for it.
+    /// </summary>
+    Building.GhostFloor? ParentFloorFor(string parent, Vector3 position, int floor)
+    {
+        var room = host.ObjectSpace?.InteriorFor(parent, ruins: true) ?? host.ObjectSpace?.ContainerFor(parent, position);
+        return room is null ? null : PlacementFloor(room, floor);
+    }
+
+    /// <summary>
+    /// The same collision and floor queries for previews under the cursor and in the queue.
+    /// </summary>
+    Building.GhostFloor PlacementFloor(InteriorVolume room, int floor) =>
+        GhostFloorOf(room, floor) with
+        {
+            Structure = room.StructureCuts,
+            Roof = room.RoofCuts,
+            FloorY = room.KnowsCover ? (x, z) => room.HighestFloorUpTo(x, z, floor) : null,
+            SupportY = room.KnowsCover ? at => FloorSupport(room, at) : null,
+        };
+
+    /// <summary>
+    /// The supporting floor height under <paramref name="at"/> in <paramref name="room"/>, falling back to terrain for interior-terrain buildings.
+    /// </summary>
+    float? FloorSupport(InteriorVolume room, Vector3 at) =>
+        room.SurfaceUnder(at)?.Y ?? (room.InteriorTerrain ? host.ActiveGround(at.X, at.Z) : null);
 
     /// <summary>
     /// Whether a level building is drawn as a ruin: a town's override, else the placement's own flag or its level state's (as the object renderer
@@ -1285,4 +1333,92 @@ sealed class BuildingSync(GameHost host)
     }
 
     #endregion
+
+    /// <summary>
+    /// Caches a building's placement-ghost parts laid out at the origin: buildings without random part groups share one list forever, while those
+    /// with random part groups (<see cref="WorldObjectLayout.HasRandomParts"/>) roll with the ghost's world X/Z seed and deduplicate by chosen
+    /// variant so <see cref="WorldObjectRenderer.SetGhosts"/> keeps stable list references.
+    /// </summary>
+    sealed class GhostPartCache(Data.GameDatabase db)
+    {
+        /// <summary>
+        /// Cached parts laid out at the origin with seed (0, 0), by BUILDING record id.
+        /// </summary>
+        readonly Dictionary<string, IReadOnlyList<PlacedMesh>> _origin = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Whether a BUILDING record has position-dependent random part choices, by record id.
+        /// </summary>
+        readonly Dictionary<string, bool> _random = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Per-building variant caches for buildings whose part choice varies with world position.
+        /// </summary>
+        readonly Dictionary<string, VariantCache> _variants = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// One building's deduplicated part variants and most recently queried seed.
+        /// </summary>
+        sealed class VariantCache
+        {
+            /// <summary>
+            /// Chosen part lists keyed by their ordered part string ids.
+            /// </summary>
+            public readonly Dictionary<string, IReadOnlyList<PlacedMesh>> BySignature = new(StringComparer.Ordinal);
+
+            /// <summary>
+            /// Last <see cref="BuildingRandom.Seed"/> queried.
+            /// </summary>
+            public uint LastSeed;
+
+            /// <summary>
+            /// Result returned for <see cref="LastSeed"/> (null before the first lookup).
+            /// </summary>
+            public IReadOnlyList<PlacedMesh>? LastParts;
+        }
+
+        /// <summary>
+        /// Parts of <paramref name="id"/> laid out at the origin without a placement position.
+        /// </summary>
+        public IReadOnlyList<PlacedMesh> AtOrigin(string id)
+        {
+            if (_origin.TryGetValue(id, out var cached)) return cached;
+
+            return _origin[id] = db.Find(id) is { } record
+                ? WorldObjectLayout.Building(db, record, "ghost:" + id, Vector3.Zero, Quaternion.Identity, new BuildingState())
+                : [];
+        }
+
+        /// <summary>
+        /// Parts of <paramref name="id"/> laid out at the origin, seeded from <paramref name="position"/>'s X and Z when the building has random
+        /// part choices.
+        /// </summary>
+        public IReadOnlyList<PlacedMesh> AtPosition(string id, Vector3 position)
+        {
+            if (db.Find(id) is not { } record) return [];
+            if (!IsRandom(id, record)) return AtOrigin(id);
+
+            uint seed = BuildingRandom.Seed(position.X, position.Z);
+            if (!_variants.TryGetValue(id, out var cache)) _variants[id] = cache = new VariantCache();
+            if (cache.LastParts is not null && cache.LastSeed == seed) return cache.LastParts;
+
+            var laid = WorldObjectLayout.Building(db, record, "ghost:" + id, Vector3.Zero, Quaternion.Identity,
+                new BuildingState { SeedPosition = position });
+            string signature = string.Join('|', laid.Select(p => p.Source.StringId));
+            if (!cache.BySignature.TryGetValue(signature, out var shared)) cache.BySignature[signature] = shared = laid;
+
+            cache.LastSeed = seed;
+            cache.LastParts = shared;
+            return shared;
+        }
+
+        /// <summary>
+        /// Cached <see cref="WorldObjectLayout.HasRandomParts"/> check for <paramref name="record"/>.
+        /// </summary>
+        bool IsRandom(string id, Data.GameRecord record)
+        {
+            if (_random.TryGetValue(id, out bool has)) return has;
+            return _random[id] = WorldObjectLayout.HasRandomParts(db, record);
+        }
+    }
 }

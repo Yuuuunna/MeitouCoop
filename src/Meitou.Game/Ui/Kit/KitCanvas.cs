@@ -195,9 +195,9 @@ internal sealed class KitCanvas
     /// Returns <see langword="true"/> when clicked.
     /// </summary>
     public bool ForgedButton(ulong id, UiRect r, string label, bool selected = false, bool danger = false, bool disabled = false,
-        float fontSize = 12f, bool uppercase = true, string? tooltip = null)
+        float fontSize = 12f, bool uppercase = true, string? tooltip = null, bool silent = false)
     {
-        var (clicked, _, _, drawR, textCol) = ForgedButtonFrame(id, r, selected, danger, disabled, tooltip);
+        var (clicked, _, _, drawR, textCol) = ForgedButtonFrame(id, r, selected, danger, disabled, tooltip, silent);
         DrawCenteredText(label, drawR, fontSize * Scale, textCol, uppercase ? 0.6f * Scale : 0f, uppercase);
         return clicked;
     }
@@ -212,11 +212,11 @@ internal sealed class KitCanvas
     /// the press-shifted interior rectangle, and the resolved foreground colour for custom button content.
     /// </summary>
     public (bool Clicked, bool Hovered, bool Pressed, UiRect DrawRect, Vector4 TextColour) ForgedButtonFrame(
-        ulong id, UiRect r, bool selected = false, bool danger = false, bool disabled = false, string? tooltip = null)
+        ulong id, UiRect r, bool selected = false, bool danger = false, bool disabled = false, string? tooltip = null, bool silent = false)
     {
         var (hovered, pressed, clicked, _, _) = disabled
             ? (false, false, false, false, false)
-            : Input.Interact(id, r, tooltip, focusable: true);
+            : Input.Interact(id, r, tooltip, focusable: true, silent: silent);
 
         float hover = Motion.Approach(id, hovered && !disabled ? 1f : 0f, KitMotion.HoverTau);
         float sink = pressed ? 1f * Scale : 0f;
@@ -282,9 +282,23 @@ internal sealed class KitCanvas
     /// <summary>
     /// Draws a stance toggle row (<c>.stance-btn</c>) with a glowing 6px status pip.
     /// </summary>
-    public bool StanceToggle(ulong id, UiRect r, string label, bool isOn, bool disabled = false, string? tooltip = null)
+    public bool StanceToggle(ulong id, UiRect r, string label, bool isOn, bool disabled = false, string? tooltip = null) =>
+        DrawStanceToggle(id, r, label, isOn, stopped: false, disabled, tooltip).Clicked;
+
+    /// <summary>
+    /// <see cref="StanceToggle"/> that also answers a right click, with a third look while <paramref name="stopped"/> (and off): the pip and the rim
+    /// in the bright bad tone (the JOBS toggle's every job off; Meitou's look, the original has no third state).
+    /// </summary>
+    public (bool Clicked, bool RightClicked) StanceToggleWithStop(ulong id, UiRect r, string label, bool isOn, bool stopped, bool disabled = false,
+        string? tooltip = null) =>
+        DrawStanceToggle(id, r, label, isOn, stopped && !isOn, disabled, tooltip);
+
+    /// <summary>
+    /// Draws a stance toggle (<see cref="StanceToggle"/>, <see cref="StanceToggleWithStop"/>); answers its left and right clicks.
+    /// </summary>
+    (bool Clicked, bool RightClicked) DrawStanceToggle(ulong id, UiRect r, string label, bool isOn, bool stopped, bool disabled, string? tooltip)
     {
-        var (hovered, _, clicked, _, _) = disabled
+        var (hovered, _, clicked, _, rightClicked) = disabled
             ? (false, false, false, false, false)
             : Input.Interact(id, r, tooltip, focusable: true);
 
@@ -296,7 +310,9 @@ internal sealed class KitCanvas
             : UiTokens.Rgba(14, 11, 9, 0.44f + 0.16f * hover);
         var border = isOn
             ? Tokens.PaperLight with { W = 0.30f }
-            : Tokens.Main with { W = 0.11f + 0.12f * hover };
+            : stopped
+                ? Tokens.BadBright with { W = 0.45f + 0.15f * hover }
+                : Tokens.Main with { W = 0.11f + 0.12f * hover };
         Renderer.Rect(r, fill, rad, border, 1f);
 
         float pipSize = 6f * Scale;
@@ -306,6 +322,12 @@ internal sealed class KitCanvas
             var glowR = new UiRect(pipR.X - 3f * Scale, pipR.Y - 3f * Scale, pipSize + 6f * Scale, pipSize + 6f * Scale);
             Renderer.RadialGradient(glowR, UiTokens.Rgba(244, 239, 226, 0.45f), UiTokens.Rgba(244, 239, 226, 0f), glowR.Width * 0.5f);
             Renderer.Rect(pipR, UiTokens.Hex(0xf4efe2, 1f), pipSize * 0.5f);
+        }
+        else if (stopped)
+        {
+            var glowR = new UiRect(pipR.X - 3f * Scale, pipR.Y - 3f * Scale, pipSize + 6f * Scale, pipSize + 6f * Scale);
+            Renderer.RadialGradient(glowR, Tokens.BadBright with { W = 0.45f }, Tokens.BadBright with { W = 0f }, glowR.Width * 0.5f);
+            Renderer.Rect(pipR, Tokens.BadBright, pipSize * 0.5f);
         }
         else
         {
@@ -318,7 +340,7 @@ internal sealed class KitCanvas
         var textCol = disabled ? Tokens.Greyed : (isOn || hovered ? Tokens.PaperLight : Tokens.Main);
         Renderer.DrawText(label, textX, textY, fontPx, textCol, 0.6f * Scale, uppercase: true);
         FocusRingIfFocused(id, r, rad);
-        return clicked;
+        return (clicked, rightClicked);
     }
 
     /// <summary>
@@ -380,16 +402,24 @@ internal sealed class KitCanvas
     /// <summary>
     /// Draws a segmented choice row; returns the newly selected index (or <paramref name="selected"/> if unchanged).
     /// </summary>
-    public int SegmentedSwitch(ulong id, UiRect r, ReadOnlySpan<string> options, int selected)
+    public int SegmentedSwitch(ulong id, UiRect r, ReadOnlySpan<string> options, int selected) => SegmentedSwitch(id, r, options, selected, null);
+
+    /// <summary>
+    /// Draws a segmented choice row whose options <paramref name="disabled"/> names (by index; null: none) are greyed and take no click; returns
+    /// the newly selected index (or <paramref name="selected"/> if unchanged).
+    /// </summary>
+    public int SegmentedSwitch(ulong id, UiRect r, ReadOnlySpan<string> options, int selected, Func<int, bool>? disabled)
     {
         if (options.Length == 0) return selected;
+
         float gap = 4f * Scale;
         float itemW = (r.Width - gap * (options.Length - 1)) / options.Length;
         int result = selected;
         for (int i = 0; i < options.Length; i++)
         {
             var btnR = new UiRect(r.X + i * (itemW + gap), r.Y, itemW, r.Height);
-            if (ForgedButton(id ^ ((ulong)i * 0x9E3779B9UL), btnR, options[i], selected: i == selected, fontSize: 11f))
+            bool off = disabled?.Invoke(i) == true;
+            if (ForgedButton(id ^ ((ulong)i * 0x9E3779B9UL), btnR, options[i], selected: i == selected, disabled: off, fontSize: 11f))
                 result = i;
         }
 
@@ -988,14 +1018,15 @@ internal sealed class KitCanvas
     }
 
     /// <summary>
-    /// Draws a live squad portrait tile with hover lift, selection scale/bar, combat/hurt crimson glow, hit flash, floating status icons (cross, zzz),
-    /// and pulsing under-attack name. Returns interaction results for selection, camera focus, and context menu.
+    /// Draws a live squad portrait tile with hover lift, selection scale/bar, combat/hurt crimson glow, hit flash, the original's being-eaten
+    /// overlay, floating status icons (cross, zzz), and pulsing under-attack name. Returns interaction results for selection, camera focus, and
+    /// context menu.
     /// </summary>
     public (bool Clicked, bool DoubleClicked, bool RightClicked) PortraitTile(
         ulong id, UiRect tileR, float frameH, SampledTexture? portraitTex, Vector4 portraitUv, bool flipV,
         string name, bool selected, bool solidDock, bool isHurt, bool isCombat, bool isDowned,
         string portraitEdgeMode = "fade", string? tooltip = null, bool isIdle = false, bool isUnderAttack = false, float hitFlash = 0f,
-        bool isUnconscious = false, bool needsHealing = false)
+        bool isUnconscious = false, bool needsHealing = false, bool isEaten = false)
     {
         var (hovered, _, clicked, dbl, right) = Input.Interact(id, tileR, tooltip, focusable: true);
         float hoverT = Motion.Approach(id, hovered ? 1f : 0f, KitMotion.HoverTau);
@@ -1042,7 +1073,7 @@ internal sealed class KitCanvas
             }
             else if (isIdle)
             {
-                Renderer.RadialGradient(frameR, UiTokens.Rgba(232, 168, 56, 0.22f), UiTokens.Rgba(232, 168, 56, 0f), rad);
+                Renderer.RadialGradient(frameR, UiTokens.Rgba(245, 178, 48, 0.36f), UiTokens.Rgba(245, 178, 48, 0f), rad);
             }
         }
         else if (alert || clampedFlash > 0.01f)
@@ -1058,13 +1089,18 @@ internal sealed class KitCanvas
                 : UiTokens.Rgba(239, 68, 46, alpha);
             Renderer.RadialGradient(glowR, glowCol, glowCol with { W = 0f });
         }
+        else if (isIdle)
+        {
+            // Expand the amber halo beyond frameR (as the alert halo does) so idle portraits stand out cleanly in frameless mode
+            float padX = frameR.Width * 0.18f;
+            float padY = frameR.Height * 0.16f;
+            var glowR = new UiRect(frameR.X - padX, frameR.Y - padY, frameR.Width + padX * 2f, frameR.Height + padY * 2f);
+            var glowCol = UiTokens.Rgba(245, 178, 48, selected ? 0.58f : 0.72f);
+            Renderer.RadialGradient(glowR, glowCol, glowCol with { W = 0f });
+        }
         else if (selected)
         {
             Renderer.RadialGradient(frameR, UiTokens.Rgba(232, 213, 168, 0.30f), UiTokens.Rgba(232, 213, 168, 0f));
-        }
-        else if (isIdle)
-        {
-            Renderer.RadialGradient(frameR, UiTokens.Rgba(232, 168, 56, 0.34f), UiTokens.Rgba(232, 168, 56, 0f));
         }
 
         if (portraitTex is { } tex)
@@ -1111,17 +1147,20 @@ internal sealed class KitCanvas
             Renderer.Rect(frameR, UiTokens.Rgba(44, 38, 32, 0.90f), rad, rimCol, rimWidth);
         }
 
+        if (isEaten) DrawPortraitEaten(frameR);
+
         // Compact floating status icons in the top-right corner of the portrait (zzz, red cross)
         DrawPortraitStatusIcons(frameR, isUnconscious, needsHealing);
 
-        // Clear selection indicator bar beneath portrait
-        if (selected)
+        // Clear selection or frameless idle indicator bar beneath portrait
+        if (selected || (isIdle && !solidDock && !alert && clampedFlash <= 0.01f))
         {
             float barW = solidDock ? frameR.Width - 6f * Scale : frameR.Width * 0.68f;
             float barH = 2.5f * Scale;
             float barX = frameR.X + (frameR.Width - barW) * 0.5f;
             float barY = frameR.Y + frameR.Height - (solidDock ? barH : 1f * Scale);
-            Renderer.Rect(new UiRect(barX, barY, barW, barH), UiTokens.Hex(0xe8d5a8, 0.94f), 1.25f * Scale);
+            var barCol = selected ? UiTokens.Hex(0xe8d5a8, 0.94f) : UiTokens.Hex(0xf2b035, 0.95f);
+            Renderer.Rect(new UiRect(barX, barY, barW, barH), barCol, 1.25f * Scale);
         }
 
         // Caption below portrait; pulses with warm red when under attack or freshly hit
@@ -1131,7 +1170,7 @@ internal sealed class KitCanvas
         float textW = Renderer.MeasureText(fitted, fontPx);
         float startX = tileR.X + (tileR.Width - textW) * 0.5f;
 
-        var baseNameCol = selected ? UiTokens.Hex(0xfff5e0) : UiTokens.Hex(0xf2cf85);
+        var baseNameCol = selected ? UiTokens.Hex(0xfff5e0) : isIdle && !solidDock ? UiTokens.Hex(0xffc95c) : UiTokens.Hex(0xf2cf85);
         Vector4 nameCol;
         if (alert || clampedFlash > 0.01f)
         {
@@ -1146,6 +1185,18 @@ internal sealed class KitCanvas
         Renderer.DrawText(fitted, startX, capY, fontPx, nameCol);
         FocusRingIfFocused(id, frameR, rad);
         return (clicked, dbl, right);
+    }
+
+    /// <summary>
+    /// Draws the original's being-eaten overlay (<c>Kenshi_PortraitImage</c> <c>FrontOverlay</c> <c>Eaten</c>) over the portrait, unfaded, as
+    /// the squad bar's front image (docs/game/ui-screens.md "Portrait cells", flag 0x40).
+    /// </summary>
+    void DrawPortraitEaten(UiRect frameR)
+    {
+        var atlas = Renderer.Atlas;
+        if (!atlas.HasAtlas || !atlas.PortraitEaten.Valid) return;
+
+        Renderer.Sprite(atlas.PortraitEaten, frameR, Vector4.One);
     }
 
     /// <summary>

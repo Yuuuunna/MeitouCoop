@@ -24,7 +24,13 @@ public readonly record struct CarryOffer(
     int TargetFaction,
     string CarrierName,
     string TargetName,
-    long Expires);
+    long Expires)
+{
+    /// <summary>
+    /// The banner asks for a sparring match instead of a lift.
+    /// </summary>
+    public bool Sparring { get; init; }
+}
 
 /// <summary>
 /// The pending pick-up offers between human factions (docs/simulation.md "Carrying, rescue and looting"; <b>Engine</b>): runtime state of the
@@ -74,6 +80,11 @@ public sealed class CarryOffers
             };
         }
     }
+
+    /// <summary>
+    /// Lifetime of a pick-up or sparring offer on the simulation clock.
+    /// </summary>
+    public static long LifeTicks(double tickSeconds) => Math.Max(1L, (long)Math.Round(LifeSeconds / tickSeconds));
 
     /// <summary>
     /// The offers involving <paramref name="faction"/> as either carrier or target faction.
@@ -180,7 +191,7 @@ public sealed class CarryOffers
             return;
         }
 
-        long expires = world.Tick + Math.Max(1L, (long)Math.Round(LifeSeconds / world.Settings.TickSeconds));
+        long expires = world.Tick + LifeTicks(world.TickSeconds);
         var offer = new CarryOffer(
             table.IdOf(carrierSlot),
             command.Target,

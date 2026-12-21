@@ -49,26 +49,19 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     readonly ReflectedProgram _colourProg, _solidProg, _depthProg, _blendedProg;
 
     /// <summary>
-    /// The colour and solid programs lit without the sun shadows and probe GI (<see cref="LeanLighting"/>), made the first frame that has neither.
+    /// Colour and solid program variants compiled on first use (no-ground-blend, feedback, no-probes and lean lighting).
     /// </summary>
-    ReflectedProgram? _colourLean, _solidLean;
+    readonly Dictionary<(bool Solid, bool GroundBlend, bool Feedback, LightingMode Lighting), ReflectedProgram> _colourVariants = [];
 
     /// <summary>
-    /// Lean colour and solid variants compiled with <c>NO_GROUND_BLEND</c> for reflections, interiors, props and distant draws.
+    /// The ground band pass's programs by lighting mode (<see cref="RecordBand"/>, <see cref="BuildingLodShaders.BandNative(LightingMode)"/>).
     /// </summary>
-    ReflectedProgram? _colourNoBlend, _solidNoBlend, _colourLeanNoBlend, _solidLeanNoBlend;
+    readonly Dictionary<LightingMode, ReflectedProgram> _bandVariants = [];
 
     /// <summary>
-    /// The ground band pass's programs, full and lean (<see cref="RecordBand"/>, <see cref="BuildingLodShaders.BandNative"/>).
+    /// Feedback-recording variants of the startup colour, solid and blended programs.
     /// </summary>
-    ReflectedProgram? _band, _bandLean;
-
-    /// <summary>
-    /// Feedback-recording variants of the colour, solid, blended, lean and no-blend programs (used only on feedback-sampling frames; plain variants
-    /// run with zero storage-buffer overhead on all other frames).
-    /// </summary>
-    ReflectedProgram? _colourFb, _solidFb, _blendedFb, _colourLeanFb, _solidLeanFb, _colourNoBlendFb, _solidNoBlendFb, _colourLeanNoBlendFb,
-        _solidLeanNoBlendFb;
+    ReflectedProgram? _colourFb, _solidFb, _blendedFb;
 
     /// <summary>
     /// The objects' texture cache (decoded on workers, mip-streamed; <see cref="Textures"/>).
@@ -256,23 +249,12 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
         DisposeSelection();
         _colourProg.Dispose();
         _solidProg.Dispose();
-        _colourLean?.Dispose();
-        _solidLean?.Dispose();
-        _colourNoBlend?.Dispose();
-        _band?.Dispose();
-        _bandLean?.Dispose();
-        _solidNoBlend?.Dispose();
-        _colourLeanNoBlend?.Dispose();
-        _solidLeanNoBlend?.Dispose();
+        foreach (var variant in _colourVariants.Values) variant.Dispose();
+        foreach (var band in _bandVariants.Values) band.Dispose();
         _colourFb?.Dispose();
         _solidFb?.Dispose();
         _blendedFb?.Dispose();
-        _colourLeanFb?.Dispose();
-        _solidLeanFb?.Dispose();
-        _colourNoBlendFb?.Dispose();
-        _solidNoBlendFb?.Dispose();
-        _colourLeanNoBlendFb?.Dispose();
-        _solidLeanNoBlendFb?.Dispose();
+        _stageProg?.Dispose();
         _depthProg.Dispose();
         _blendedProg.Dispose();
         _glassScene.Dispose();
@@ -625,8 +607,10 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
         var previous = _objects.PutRuntime(placement);
         if (previous is not null && previous.Zone != placement.Zone)
         {
-            if (previous.DestroyedOverride is not null) _streamer.Reload([previous.Zone]);
-            else _streamer.RemoveRuntime(placement.Key, previous.InstanceId, previous.Zone);
+            if (previous.DestroyedOverride is not null && _objects.IsFixed(previous.Zone, previous.Key))
+                _streamer.Reload([previous.Zone]);
+            else
+                _streamer.RemoveRuntime(placement.Key, previous.InstanceId, previous.Zone);
         }
 
         bool replace = previous is not null ? previous.Zone == placement.Zone : _objects.IsFixed(placement.Zone, placement.Key);
@@ -639,8 +623,10 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     public void RemoveRuntime(string instanceId)
     {
         if (_objects.RemoveRuntime(instanceId) is not { } removed) return;
-        if (removed.DestroyedOverride is not null) _streamer.Reload([removed.Zone]);
-        else _streamer.RemoveRuntime(instanceId, removed.InstanceId, removed.Zone);
+        if (removed.DestroyedOverride is not null && _objects.IsFixed(removed.Zone, removed.Key))
+            _streamer.Reload([removed.Zone]);
+        else
+            _streamer.RemoveRuntime(instanceId, removed.InstanceId, removed.Zone);
     }
 
     /// <summary>
@@ -1715,20 +1701,31 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     /// Null when none is in the way.
     /// </summary>
     public float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance, bool drawn) =>
-        ClosedBuildingHit(origin, direction, maxDistance, drawn, physical: false);
+        ClosedBuildingHit(origin, direction, maxDistance, drawn, ownInside: false);
+
+    /// <summary>
+    /// <see cref="ClosedBuildingHit(Vector3, Vector3, float, bool)"/>, where with <paramref name="ownInside"/> a building that holds the target at
+    /// <paramref name="maxDistance"/> does not hide it: the player's site inside a closed house, as the original takes what stands inside a
+    /// whole-shown interior of the player's though it is not visible (docs/game/ui-input.md "Building picking and selection", #3042).
+    /// </summary>
+    public float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance, bool drawn, bool ownInside) =>
+        ClosedBuildingHit(origin, direction, maxDistance, drawn, ownInside, physical: false);
 
     /// <summary>
     /// Queries closed buildings using physical surfaces for a scene ray or the pick mask for UI occlusion.
     /// </summary>
-    internal float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance, bool drawn, bool physical)
+    internal float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance, bool drawn, bool ownInside, bool physical)
     {
         if (HiddenSurfaceBuilding is not null) return null;
+
+        var at = origin + direction * maxDistance;
         float? best = null;
         foreach (var zone in _streamer.AllZones)
         {
             foreach (var room in zone.Interiors)
             {
                 if (InteriorView.ContainsKey(room.PlacementId) || RoomCutAway(room)) continue;
+                if (!physical && ownInside && room.Contains(at)) continue;
 
                 float limit = best ?? maxDistance;
                 float? hit = physical ? room.StructureHit(origin, direction, limit) : room.MaskHit(origin, direction, limit);
@@ -1883,6 +1880,9 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     /// </summary>
     internal InteriorVolume? ContainerFor(string parent, Vector3 near) => _streamer.Rooms.ContainerFor(parent, near);
 
+    /// <inheritdoc/>
+    InteriorVolume? IObjectSpace.ContainerFor(string parent, Vector3 near) => ContainerFor(parent, near);
+
     /// <summary>
     /// Whether a building's mask meshes cut: it has some, they do not hold its own ground while <see cref="KeepHeldGround"/>, and the building is
     /// drawn (one still streaming in would open a hole in the ground with no floor over it, <see cref="Arriving"/>).
@@ -1948,12 +1948,6 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     }
 
     /// <summary>
-    /// Whether the instance stands in a loaded building's interior (<see cref="InteriorAt(Vector3, float)"/>), kept on it until the interiors or its
-    /// place change: every view (the camera's, each shadow cascade's, the reflection's) asks it of each piece of furniture.
-    /// </summary>
-    bool InInterior(ObjectStreamer.Instance inst) => InteriorOf(inst).Inside;
-
-    /// <summary>
     /// Whether a ray's hit on the instance is lit as an interior (<see cref="IndoorFurniture"/>), for the traced scene's records.
     /// </summary>
     internal bool RayInterior(ObjectStreamer.Instance inst) => IndoorFurniture(inst);
@@ -1984,8 +1978,8 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     }
 
     /// <summary>
-    /// Whether the instance takes the indoor GI (docs/render-gi.md): a building's interior part, its layout furniture inside a hull, or a building of
-    /// its own (furniture or a station the player placed) standing in another building's hull; a building in its own hull is its outside.
+    /// Whether the instance takes the indoor GI (docs/render-gi.md): a building's interior part, its covered layout furniture, or a building of
+    /// its own (furniture or a station the player placed) under another building's cover. A walkable roof lies inside its hull but takes outdoor light.
     /// </summary>
     bool IndoorFurniture(ObjectStreamer.Instance inst)
     {
@@ -2004,12 +1998,13 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
             return true;
         }
 
-        if (p.ParentPlacementId is not null) return InInterior(inst);
+        if (p.ParentPlacementId is not null) return InteriorOf(inst) is { Inside: true, Covered: true };
 
         // A loose item on a shelf or a floor indoors is lit as the room is: the hybrid GI's cache gave it nothing and, without the indoor floor, it
         // read pitch black.
-        return (p.Kind == PlacedKind.BuildingPart || p.Kind == PlacedKind.Item) && InteriorOf(inst) is { Inside: true, Building: { } holder }
-            && holder != p.PlacementId;
+        if (p.Kind is not (PlacedKind.BuildingPart or PlacedKind.Item)) return false;
+
+        return InteriorOf(inst) is { Inside: true, Covered: true, Building: { } holder } && holder != p.PlacementId;
     }
 
     /// <summary>
@@ -2018,10 +2013,14 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     /// </summary>
     ObjectStreamer.InteriorAnswer InteriorOf(ObjectStreamer.Instance inst)
     {
-        var at = inst.Transform.Translation;
+        // A raised gate can reach the floor above. Testing that pose hides the leaf before DrawReal can pose it closed again.
+        var at = inst.Placed.DoorIndex >= 0 ? inst.Placed.Transform.Translation : inst.Transform.Translation;
         if (inst.Interior is { } known && known.Version == _streamer.InteriorVersion && known.At == at) return known;
 
-        return inst.Interior = InteriorAnswerAt(at, inst.Placed.ContainerId, inst.Placed.OutsideWhenUncovered);
+        var part = inst.Placed;
+        bool checkCover = part.OutsideWhenUncovered || part.ParentPlacementId is not null || part.Kind is PlacedKind.BuildingPart or PlacedKind.Item;
+
+        return inst.Interior = InteriorAnswerAt(at, part.ContainerId, checkCover);
     }
 
     /// <summary>
@@ -2043,9 +2042,9 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
 
     /// <summary>
     /// Where a point stands among the interiors: inside a hull or not, the building holding it (<paramref name="containerId"/>'s where it reaches
-    /// the point) and its floor there, and whether that one covers it (asked only when <paramref name="outsideWhenUncovered"/>).
+    /// the point) and its floor there, and whether that one covers it (asked only when <paramref name="checkCover"/>).
     /// </summary>
-    ObjectStreamer.InteriorAnswer InteriorAnswerAt(Vector3 at, string? containerId, bool outsideWhenUncovered)
+    ObjectStreamer.InteriorAnswer InteriorAnswerAt(Vector3 at, string? containerId, bool checkCover)
     {
         bool inside = InteriorAt(at) is not null;
 
@@ -2053,7 +2052,7 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
         // placed inside another takes that one's hull where it reaches it (a neighbour's within the margin is not its holder).
         var holder = InteriorAt(at, 2, containerId);
         // Where the holder's floor collision is not known, what it holds stays inside, as before.
-        bool covered = outsideWhenUncovered && holder is not null && (!holder.KnowsCover || holder.Covered(at));
+        bool covered = checkCover && holder is not null && (!holder.KnowsCover || holder.Covered(at));
         return new(_streamer.InteriorVersion, at, inside, holder?.PlacementId, holder?.FloorAt(at) ?? 0, covered);
     }
 
@@ -3356,7 +3355,8 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     /// </summary>
     void RecordBand(DrawJob main, PassTargets targets, DrawState state)
     {
-        var bandProg = LeanLighting.Active || _colourFaulted ? _bandLean ??= NewBandProgram(true) : _band ??= NewBandProgram(false);
+        LightingMode mode = _colourFaulted ? LightingMode.Lean : LeanLighting.Mode;
+        if (!_bandVariants.TryGetValue(mode, out var bandProg)) _bandVariants[mode] = bandProg = NewBandProgram(mode);
         var (biasConstant, biasSlope) = DepthConvention.TowardViewer(2);
         var bandState = Gpu.HasClipDistance
             ? state with { Compare = DepthConvention.SceneCompare, DepthWrite = false, BiasEnable = true, BiasConstant = biasConstant, BiasSlope = biasSlope }
@@ -3397,10 +3397,10 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     }
 
     /// <summary>
-    /// A ground band pass program (<see cref="BuildingLodShaders.BandNative"/>), lit lean or in full.
+    /// A ground band pass program (<see cref="BuildingLodShaders.BandNative(LightingMode)"/>) for <paramref name="lighting"/>.
     /// </summary>
-    ReflectedProgram NewBandProgram(bool lean) => new(Gpu, _nativeFrame, BandVertex(), BuildingLodShaders.BandNative(lean),
-        lean ? "objects band lean" : "objects band", RowLocation);
+    ReflectedProgram NewBandProgram(LightingMode lighting) => new(Gpu, _nativeFrame, BandVertex(), BuildingLodShaders.BandNative(lighting),
+        "objects band" + LeanLighting.Suffix(lighting), RowLocation);
 
     /// <summary>
     /// The band pass's vertex shader: clipped to the band where the device clips by distance, else the scene's (the fragment stage's first test then
@@ -3439,77 +3439,42 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     }
 
     /// <summary>
-    /// The main colour program for this frame's lighting: the lean one while <see cref="LeanLighting.Active"/> or after a driver fault on
-    /// <c>objects</c>, the feedback-recording variant when <paramref name="feedback"/> is true, and the <c>NO_GROUND_BLEND</c> variant when
+    /// The main colour program for this frame's lighting: <see cref="LeanLighting.Mode"/> (or lean after a driver fault on <c>objects</c>), the
+    /// feedback-recording variant when <paramref name="feedback"/> is true, and the <c>NO_GROUND_BLEND</c> variant when
     /// <paramref name="groundBlend"/> is false.
     /// </summary>
-    ReflectedProgram ColourProg(bool feedback = false, bool groundBlend = true)
-    {
-        bool lean = LeanLighting.Active || _colourFaulted;
-        if (!groundBlend)
-        {
-            if (feedback && _feedback is not null)
-            {
-                return !lean
-                    ? _colourNoBlendFb ??= new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
-                        BuildingLodShaders.FragmentNative(feedback: true, groundBlend: false), "objects no-blend feedback", RowLocation,
-                        [_feedback.SetLayout])
-                    : _colourLeanNoBlendFb ??= new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
-                        BuildingLodShaders.FragmentNative(lean: true, feedback: true, groundBlend: false), "objects lean no-blend feedback",
-                        RowLocation, [_feedback.SetLayout]);
-            }
-            return !lean
-                ? _colourNoBlend ??= new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
-                    BuildingLodShaders.FragmentNative(groundBlend: false), "objects no-blend", RowLocation)
-                : _colourLeanNoBlend ??= new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
-                    BuildingLodShaders.FragmentNative(lean: true, groundBlend: false), "objects lean no-blend", RowLocation);
-        }
-        if (feedback && _colourFb is not null)
-        {
-            return !lean ? _colourFb
-                : _colourLeanFb ??= new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
-                    BuildingLodShaders.FragmentNative(lean: true, feedback: true), "objects lean feedback", RowLocation, [_feedback!.SetLayout]);
-        }
-        return !lean ? _colourProg
-            : _colourLean ??= new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
-                BuildingLodShaders.FragmentNative(lean: true), "objects lean", RowLocation);
-    }
+    ReflectedProgram ColourProg(bool feedback = false, bool groundBlend = true) =>
+        ObjectProgram(solid: false, groundBlend, feedback, _colourFaulted ? LightingMode.Lean : LeanLighting.Mode);
 
     /// <summary>
     /// The solid colour program for this frame's lighting (<see cref="ColourProg"/>), or the lean one after a driver fault on <c>objects solid</c>.
     /// </summary>
-    ReflectedProgram SolidProg(bool feedback = false, bool groundBlend = true)
+    ReflectedProgram SolidProg(bool feedback = false, bool groundBlend = true) =>
+        ObjectProgram(solid: true, groundBlend, feedback, _solidFaulted ? LightingMode.Lean : LeanLighting.Mode);
+
+    /// <summary>
+    /// Returns the colour or solid program matching the requested variant, reusing the startup programs for full-lighting ground-blend draws and
+    /// compiling other combinations on first use.
+    /// </summary>
+    ReflectedProgram ObjectProgram(bool solid, bool groundBlend, bool feedback, LightingMode lighting)
     {
-        bool lean = LeanLighting.Active || _solidFaulted;
-        if (!groundBlend)
+        bool useFb = feedback && _feedback is not null;
+        if (groundBlend && lighting == LightingMode.Full)
         {
-            if (feedback && _feedback is not null)
-            {
-                return !lean
-                    ? _solidNoBlendFb ??= new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
-                        BuildingLodShaders.FragmentNative(solid: true, feedback: true, groundBlend: false), "objects solid no-blend feedback",
-                        RowLocation, [_feedback.SetLayout])
-                    : _solidLeanNoBlendFb ??= new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
-                        BuildingLodShaders.FragmentNative(solid: true, lean: true, feedback: true, groundBlend: false),
-                        "objects solid lean no-blend feedback", RowLocation, [_feedback.SetLayout]);
-            }
-            return !lean
-                ? _solidNoBlend ??= new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
-                    BuildingLodShaders.FragmentNative(solid: true, groundBlend: false), "objects solid no-blend", RowLocation)
-                : _solidLeanNoBlend ??= new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
-                    BuildingLodShaders.FragmentNative(solid: true, lean: true, groundBlend: false), "objects solid lean no-blend", RowLocation);
+            if (useFb && (solid ? _solidFb : _colourFb) is { } startupFb) return startupFb;
+            if (!useFb) return solid ? _solidProg : _colourProg;
         }
 
-        if (feedback && _solidFb is not null)
-        {
-            return !lean ? _solidFb
-                : _solidLeanFb ??= new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
-                    BuildingLodShaders.FragmentNative(solid: true, lean: true, feedback: true), "objects solid lean feedback", RowLocation,
-                    [_feedback!.SetLayout]);
-        }
-        return !lean ? _solidProg
-            : _solidLean ??= new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
-                BuildingLodShaders.FragmentNative(solid: true, lean: true), "objects solid lean", RowLocation);
+        var key = (solid, groundBlend, useFb, lighting);
+        if (_colourVariants.TryGetValue(key, out var prog)) return prog;
+
+        string name = "objects" + (solid ? " solid" : "") + LeanLighting.Suffix(lighting) + (groundBlend ? "" : " no-blend")
+            + (useFb ? " feedback" : "");
+        GpuSetLayout[] own = useFb ? [_feedback!.SetLayout] : [];
+        prog = new ReflectedProgram(Gpu, _nativeFrame, BuildingLodShaders.VertexNative(),
+            BuildingLodShaders.FragmentNative(solid, lighting, useFb, groundBlend), name, RowLocation, own);
+        _colourVariants[key] = prog;
+        return prog;
     }
 
     /// <summary>

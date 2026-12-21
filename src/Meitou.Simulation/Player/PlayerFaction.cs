@@ -18,6 +18,16 @@ public sealed class PlayerFaction
     #region Faction and options
 
     /// <summary>
+    /// Last published tutorial facts cached on servers between 1 Hz refreshes.
+    /// </summary>
+    internal TutorialFacts CachedTutorialFacts;
+
+    /// <summary>
+    /// Tick when <see cref="CachedTutorialFacts"/> was last evaluated.
+    /// </summary>
+    internal long TutorialFactsTick = long.MinValue / 2;
+
+    /// <summary>
     /// The faction's position in the world's faction list (<see cref="Index"/>).
     /// </summary>
     int _index = -1;
@@ -252,6 +262,16 @@ public sealed class PlayerFaction
     /// nothing in the simulation reads it.
     /// </summary>
     public TownKnowledge[] Towns { get; private set; } = [];
+
+    /// <summary>
+    /// A newly split clan keeps completed research, known factions and town discoveries. Both factions replace their map and contact lists on change.
+    /// </summary>
+    internal void InheritKnowledge(PopulationData data, PlayerFaction from)
+    {
+        Research.Set(data.Db, from.Research.Completed);
+        KnownFactions = from.KnownFactions;
+        Towns = from.Towns;
+    }
 
     /// <summary>
     /// Adds <paramref name="flags"/> to a town's knowledge; true when that changed it.

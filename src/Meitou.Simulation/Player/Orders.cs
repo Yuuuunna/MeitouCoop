@@ -56,6 +56,13 @@ public enum CharacterOrders : ushort
     /// Enables automatic assigned jobs; direct player orders remain available.
     /// </summary>
     Jobs = 128,
+    /// <summary>
+    /// Every job off (Meitou's: the JOBS toggle's right click; the original's right click does nothing): with <see cref="Jobs"/> off, the jobs
+    /// that run with the switch off (<see cref="Production.PermaJobs.IgnoresSwitch(Meitou.Data.Gameplay.Ai.TaskType)"/>) stop too
+    /// (<see cref="Production.PermaJobs.SwitchLets(CharacterOrders, Meitou.Data.Gameplay.Ai.TaskType, bool)"/>). Never on with <see cref="Jobs"/>
+    /// (<see cref="Orders.After"/>); saved under Meitou's own key (<see cref="Saving.PermaJobSave"/>).
+    /// </summary>
+    AllJobsOff = 256,
 }
 
 /// <summary>
@@ -179,7 +186,25 @@ public static class Orders
     /// The toggles configurable through orders commands and <see cref="World.SetCharacterOrder"/>.
     /// </summary>
     internal const CharacterOrders ConfigurableOrders = CharacterOrders.Block | CharacterOrders.Hold | CharacterOrders.Passive
-        | CharacterOrders.Ranged | CharacterOrders.Taunt | CharacterOrders.Sneak | CharacterOrders.Jobs;
+        | CharacterOrders.Ranged | CharacterOrders.Taunt | CharacterOrders.Sneak | CharacterOrders.Jobs | CharacterOrders.AllJobsOff;
+
+    /// <summary>
+    /// The one way to work out a character's orders after an order command (or a load) turns <paramref name="order"/> on or off: the jobs switch
+    /// and every job off are one three-way setting, so turning Jobs on or off clears <see cref="CharacterOrders.AllJobsOff"/>, and turning that on
+    /// or off leaves Jobs off (a right click on a selection whose first has every job off leaves them all at plain off). Never set an order's
+    /// bits by hand (the multiplayer client's echo predicts the server through this too).
+    /// </summary>
+    public static CharacterOrders After(CharacterOrders current, CharacterOrders order, bool on)
+    {
+        var next = on ? current | order : current & ~order;
+        if ((order & CharacterOrders.Jobs) != 0) return next & ~CharacterOrders.AllJobsOff;
+        return (order & CharacterOrders.AllJobsOff) != 0 ? next & ~CharacterOrders.Jobs : next;
+    }
+
+    /// <summary>
+    /// Turns <paramref name="cold"/>'s jobs switch on or off (<see cref="After"/>: either way every job off ends).
+    /// </summary>
+    public static void SetJobs(CharacterCold cold, bool on) => cold.Orders = After(cold.Orders, CharacterOrders.Jobs, on);
 
     /// <summary>
     /// Whether <paramref name="cold"/> has <paramref name="order"/> on; false for null.
@@ -220,9 +245,8 @@ public static class Orders
     public static void Read(FcsRecord state, CharacterCold cold)
     {
         foreach (var (order, key) in SaveKeys)
-            if (state.Bools.TryGetValue(key, out bool on)) cold.Orders = on ? cold.Orders | order : cold.Orders & ~order;
-        if (state.Bools.TryGetValue(JobsKey, out bool jobs))
-            cold.Orders = jobs ? cold.Orders | CharacterOrders.Jobs : cold.Orders & ~CharacterOrders.Jobs;
+            if (state.Bools.TryGetValue(key, out bool on)) cold.Orders = After(cold.Orders, order, on);
+        if (state.Bools.TryGetValue(JobsKey, out bool jobs)) SetJobs(cold, jobs);
         if (state.Ints.TryGetValue(SpeedModeKey, out int mode) && mode is >= 0 and <= SpeedMode.Group) cold.RunSpeed = (byte)mode;
     }
 
@@ -415,8 +439,8 @@ public static class Orders
 
         var before = cold.Orders;
         if ((order & CharacterOrders.Sneak) != 0 && on) SneakOn(cold);
-        cold.Orders = on ? cold.Orders | order : cold.Orders & ~order;
-        if ((order & CharacterOrders.Jobs) != 0) DecisionSystem.Request(cold);
+        cold.Orders = After(cold.Orders, order, on);
+        if ((order & (CharacterOrders.Jobs | CharacterOrders.AllJobsOff)) != 0) DecisionSystem.Request(cold);
         if ((order & CharacterOrders.Sneak) != 0 && !on && cold.Medical is { } low) low.StayingLow = false;
         if ((order & CharacterOrders.Hold) != 0) cold.HoldPoint = on ? table.Next[slot].Position : null;
         if (cold.Orders != before && (order & (CharacterOrders.Block | CharacterOrders.Hold | CharacterOrders.Passive | CharacterOrders.Ranged)) != 0)

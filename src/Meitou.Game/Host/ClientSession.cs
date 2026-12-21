@@ -93,7 +93,8 @@ public abstract class ClientSession : ISessionView, IDisposable
     public virtual WorldSnapshot ServerSnapshot => CurrentSnapshot;
 
     /// <summary>
-    /// The link's latency as one line for the debug overlay (the round trip and how far the picture is held back); null for a session with no link.
+    /// The link's latency as one line (the round trip and how far the picture is held back); null for a session with no link. The fps counter
+    /// shows the round trip by itself (<see cref="RoundTripSeconds"/>).
     /// </summary>
     public virtual string? NetStatusText => null;
 
@@ -160,6 +161,12 @@ public abstract class ClientSession : ISessionView, IDisposable
     double _frameSeconds;
 
     /// <summary>
+    /// Whether <see cref="AdvanceSimulation"/> runs before the frame's control ticks (true on a replica, whose snapshot interpolation and visual
+    /// clocks feed the camera leash before <see cref="Tick"/> runs; false on a local world so inputs enqueued in <see cref="Tick"/> run this frame).
+    /// </summary>
+    internal virtual bool AdvanceSimulationBeforeTicks => false;
+
+    /// <summary>
     /// Runs one frame's worth of real time: the control ticks it holds, then what moves the picture on; returns the control ticks.
     /// </summary>
     public int Advance(double realSeconds)
@@ -167,9 +174,10 @@ public abstract class ClientSession : ISessionView, IDisposable
         _frameSeconds = _frameSeconds == 0 ? realSeconds : _frameSeconds + (realSeconds - _frameSeconds) * 0.1;
         Camera.Strategy.DrawnFrameSeconds = (float)_frameSeconds;
 
+        if (AdvanceSimulationBeforeTicks) AdvanceSimulation(realSeconds);
         int n = Ticks.Advance(realSeconds);
         for (int i = 0; i < n; i++) Tick();
-        AdvanceSimulation(realSeconds);
+        if (!AdvanceSimulationBeforeTicks) AdvanceSimulation(realSeconds);
         return n;
     }
 
@@ -287,9 +295,19 @@ public abstract class ClientSession : ISessionView, IDisposable
     public abstract (IReadOnlyList<FactionInfoLine> Contracts, IReadOnlyList<FactionInfoLine> Events) FactionInfo(Func<int, string?> factionName);
 
     /// <summary>
+    /// Whether the player is in the Thieves Guild (the Faction tab's Information); a replica shows the last <see cref="FactionInfo"/> answer's.
+    /// </summary>
+    public virtual bool ThievesGuildMember => false;
+
+    /// <summary>
     /// The Luckyren blood setting the host hands the simulation; on a replica a server rule, so a write is ignored.
     /// </summary>
     public abstract bool Luckyren { get; set; }
+
+    /// <summary>
+    /// Whether the player may rotate inventory items. A local world answers directly so a change takes effect even while paused.
+    /// </summary>
+    internal virtual bool RotateItems => CurrentSnapshot.Rules.RotateItems;
 
     /// <summary>
     /// The most ground items the world keeps (the setting, applied at the next drop); on a replica a server rule, so a write is ignored.
@@ -317,6 +335,45 @@ public abstract class ClientSession : ISessionView, IDisposable
     /// <inheritdoc/>
     public abstract float SimulationAlpha { get; }
 
+    /// <summary>
+    /// Continuous visual game seconds since the session started (still while paused, scaled with game speed): smooth at display frame rate on both
+    /// local worlds and replicas, decoupled from the server send rate.
+    /// </summary>
+    public virtual double ShownGameSeconds => Clock.GameSeconds + SimulationAlpha * Simulation.TickSeconds;
+
+    /// <summary>
+    /// Continuous visual game hours since the session started (<see cref="ShownGameSeconds"/> in game hours), for water waves, heat haze and stars.
+    /// </summary>
+    public double ShownHoursSinceStart => ShownGameSeconds / GameClock.SecondsPerGameHour;
+
+    /// <summary>
+    /// Continuous visual total game hours (<c>day x 24 + hourOfDay</c>) for the sun, moon, sky and weather schedule.
+    /// </summary>
+    public virtual double ShownTotalHours => Clock.TotalHoursAt(ShownGameSeconds);
+
+    /// <summary>
+    /// Continuous visual time of day in <c>[0, 24)</c>, derived from <see cref="ShownTotalHours"/>.
+    /// </summary>
+    public double ShownHourOfDay
+    {
+        get
+        {
+            double h = ShownTotalHours % 24;
+            if (h < 0) h += 24;
+            return h >= 24 ? 0 : h;
+        }
+    }
+
+    /// <summary>
+    /// Visual game day matching <see cref="ShownHourOfDay"/> (derived from <see cref="ShownTotalHours"/> so midnight never steps backwards).
+    /// </summary>
+    public long ShownDay => (long)Math.Floor(ShownTotalHours / 24);
+
+    /// <summary>
+    /// Continuous visual simulation tick position (fractional ticks) for effects timed against simulation ticks.
+    /// </summary>
+    public virtual double ShownTickPosition => ShownTick + SimulationAlpha;
+
     /// <inheritdoc/>
     public abstract long Epoch { get; }
 
@@ -328,6 +385,12 @@ public abstract class ClientSession : ISessionView, IDisposable
     /// made the connection an admin's (docs/replication.md "Host and join").
     /// </summary>
     public virtual bool MayCheat => true;
+
+    /// <summary>
+    /// Whether the server holds this client's camera near its own squads (<see cref="Simulation.Session.WorldRules.ForceCameraLeash"/>); an
+    /// admin's (the host's among them) follows its own setting.
+    /// </summary>
+    public bool LeashForced => CurrentSnapshot.Rules.ForceCameraLeash && !MayCheat;
 
     /// <summary>
     /// Whether the last <see cref="Enqueue"/> call updated a local inventory grid echo (so <c>InventoryWindows</c> does not also hide/draw a

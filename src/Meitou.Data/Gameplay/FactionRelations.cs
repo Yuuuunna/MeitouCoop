@@ -49,6 +49,16 @@ public sealed class FactionRelations
     bool[] _coexist;
 
     /// <summary>
+    /// The latest invalidation of each faction's answers to <see cref="Get"/>. A human's answers include other factions' views of it.
+    /// </summary>
+    long[] _standingVersions;
+
+    /// <summary>
+    /// Source of standing versions. Unlike <see cref="Changes"/>, this spans loads and does not count towards the state hash.
+    /// </summary>
+    long _standingVersion;
+
+    /// <summary>
     /// A table over <paramref name="factions"/> with its built relations and coexistence flags; no war, rank or trust yet.
     /// </summary>
     FactionRelations(IReadOnlyList<FactionData> factions, Dictionary<string, int> index, float[] relation, bool[] coexist)
@@ -63,6 +73,7 @@ public sealed class FactionRelations
         _war = new bool[relation.Length];
         _rank = new int[_factions.Count];
         _trust = new float[_factions.Count];
+        _standingVersions = new long[_factions.Count];
     }
 
     /// <summary>
@@ -88,7 +99,17 @@ public sealed class FactionRelations
     /// <summary>
     /// The player's faction (a position in <see cref="Factions"/>), whose row is answered by the other side's table; -1: none.
     /// </summary>
-    public int PlayerFaction { get; set; } = -1;
+    public int PlayerFaction
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+
+            field = value;
+            InvalidateStandings();
+        }
+    } = -1;
 
     /// <summary>
     /// How many <see cref="Event"/>s changed a value since the table was built, <see cref="Reset"/> or a save was loaded into it
@@ -295,11 +316,37 @@ public sealed class FactionRelations
             }
         }
 
+        InvalidateStandings();
         Changes++;
         return oldCount;
     }
 
     #region Relations
+
+    /// <summary>
+    /// Version of the row <see cref="Get"/> answers for <paramref name="faction"/> in this table. A change may leave the values unchanged.
+    /// </summary>
+    public long StandingVersion(int faction) => Knows(faction) ? _standingVersions[faction] : -1;
+
+    /// <summary>
+    /// The table was reset or the factions changed. Every row must be checked, even if a load recreated the same number of clans.
+    /// </summary>
+    void InvalidateStandings()
+    {
+        if (_standingVersions.Length != Total) _standingVersions = new long[Total];
+
+        Array.Fill(_standingVersions, ++_standingVersion);
+    }
+
+    /// <summary>
+    /// A change from A to B also affects B's answers when B is human (including a two-way treaty).
+    /// </summary>
+    void InvalidateStanding(int a, int b)
+    {
+        long version = ++_standingVersion;
+        if (Knows(a)) _standingVersions[a] = version;
+        if (Knows(b) && IsHuman(b)) _standingVersions[b] = version;
+    }
 
     /// <summary>
     /// The relation of faction <paramref name="a"/> towards <paramref name="b"/>, -100 to 100 (the player's row is asked of the other side); 0
@@ -345,7 +392,7 @@ public sealed class FactionRelations
             after = Math.Clamp(before + delta, -100, 100);
         if (after != before)
         {
-            RelationRef(a, b) = after;
+            WriteRelation(a, b, after);
             Changes++;
         }
         return (before, after);
@@ -364,7 +411,7 @@ public sealed class FactionRelations
         float after = Math.Clamp(before + delta, -100, 100);
         if (after != before)
         {
-            RelationRef(a, b) = after;
+            WriteRelation(a, b, after);
             Changes++;
         }
         return (before, after);
@@ -376,8 +423,18 @@ public sealed class FactionRelations
     /// </summary>
     public void Set(int a, int b, float value)
     {
-        if (Contains(a) && Contains(b)) _relation[a * Count + b] = value;
-        else if (Contains(a) && IsClan(b)) RelationRef(a, b) = value;
+        if (!Contains(a) || !Knows(b)) return;
+
+        WriteRelation(a, b, value);
+    }
+
+    /// <summary>
+    /// Writes a validated pair, including values loaded without incrementing <see cref="Changes"/>.
+    /// </summary>
+    void WriteRelation(int a, int b, float value)
+    {
+        RelationRef(a, b) = value;
+        InvalidateStanding(a, b);
     }
 
     /// <summary>
@@ -441,7 +498,7 @@ public sealed class FactionRelations
         ref bool war = ref WarRef(a, b);
         bool started = !war;
         war = true;
-        if (before >= WarRelation) RelationRef(a, b) = WarRelation;
+        if (before >= WarRelation) WriteRelation(a, b, WarRelation);
         Changes++;
         return (before, Get(a, b), started);
     }
@@ -463,7 +520,7 @@ public sealed class FactionRelations
         }
 
         WarRef(a, b) = false;
-        if (before <= PeaceRelation) RelationRef(a, b) = PeaceRelation;
+        if (before <= PeaceRelation) WriteRelation(a, b, PeaceRelation);
         Changes++;
         return (before, Get(a, b));
     }
@@ -686,6 +743,7 @@ public sealed class FactionRelations
 
         var clan = new Clan(template with { Id = id, Name = name }, relation, new bool[n], coexist, new float[n], new int[n]);
         _clans = [.. _clans, clan];
+        InvalidateStandings();
         Changes++;
         return Total - 1;
     }
@@ -698,6 +756,7 @@ public sealed class FactionRelations
         _clans = [];
         _treaties = new Dictionary<(int, int), FactionTreaty>();
         _coalitions = [];
+        InvalidateStandings();
     }
 
     /// <summary>
@@ -775,8 +834,7 @@ public sealed class FactionRelations
             if (same) return;
         }
 
-        _coalitions = new Dictionary<int, int>(memberships);
-        Changes++;
+        ReplaceCoalitions(new Dictionary<int, int>(memberships));
     }
 
     /// <summary>
@@ -786,8 +844,37 @@ public sealed class FactionRelations
     {
         if (_coalitions.Count == 0) return;
 
-        _coalitions = [];
+        ReplaceCoalitions([]);
+    }
+
+    /// <summary>
+    /// Publishes new memberships and invalidates the rows of the affected factions.
+    /// </summary>
+    void ReplaceCoalitions(Dictionary<int, int> next)
+    {
+        InvalidateMembers(_coalitions, next);
+        InvalidateMembers(next, _coalitions);
+        _coalitions = next;
         Changes++;
+    }
+
+    /// <summary>
+    /// Invalidate every member of a coalition that gained or lost a member (called for the old and new maps in turn).
+    /// </summary>
+    void InvalidateMembers(Dictionary<int, int> members, Dictionary<int, int> other)
+    {
+        if (members.Count == 0) return;
+
+        HashSet<int> affected = [];
+        foreach (var (member, id) in members)
+        {
+            if (id > 0 && other.GetValueOrDefault(member) != id) affected.Add(id);
+        }
+
+        foreach (var (member, id) in members)
+        {
+            if (Knows(member) && affected.Contains(id)) _standingVersions[member] = ++_standingVersion;
+        }
     }
 
     /// <summary>
@@ -848,6 +935,7 @@ public sealed class FactionRelations
         if (treaty == FactionTreaty.Neutral) next.Remove(Pair(a, b));
         else next[Pair(a, b)] = treaty;
         _treaties = next;
+        InvalidateStanding(a, b);
         Changes++;
     }
 

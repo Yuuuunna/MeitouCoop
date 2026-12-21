@@ -98,6 +98,7 @@ public sealed partial class CombatSystem
         // update); only a hit, knock-out or kill applied earlier this tick takes the swing away from its attacker. It carries its technique, and
         // touches the attacker's swing only while that is still the one.
         if (aSlot.CancelTick == now && (aSlot.ManualCancelledSequence == 0 || aSlot.ManualCancelledSequence == seq)) return;
+        if (world.Players.Sparring.Opponent(a) is { } opponent && (opponent != d || table.Cold(d)?.Medical?.Incapacitated == true)) return;
 
         var ac = table.Cold(a);
         var dc = table.Cold(d);
@@ -438,6 +439,8 @@ public sealed partial class CombatSystem
         bool? assaultVictimFighting = null)
     {
         var table = world.Characters;
+        if (world.Players.Sparring.Opponent(a) == d) return;
+
         Crimes?.Hit(world, a, d, defenderWasDown, assaultVictimFighting);
         if (assaultVictimFighting.HasValue && world.SystemOf<RetaliationSystem>() is { } retaliation)
             retaliation.ManualHit(world, a, d, melee: true);
@@ -663,13 +666,14 @@ public sealed partial class CombatSystem
     /// knock-out swing start over, and a walk asks for a new path from where the hit left it. What each task keeps of its progress (a lock's pick
     /// time, a site's or a machine's work) stays with its object.
     /// </summary>
-    static void Restart(CharacterTable table, int slot, CharacterCold cold)
+    internal static void Restart(CharacterTable table, int slot, CharacterCold cold)
     {
         ref var n = ref table.Next[slot];
         n.TaskTime = 0;
         cold.LiftTime = -1;
         if ((n.Flags & (ushort)MoveFlags.AnyPath) == 0) return;
 
+        Movement.MovementSystem.FreezeRoadProgress(in n, cold);
         n.Flags = (ushort)((n.Flags & ~(ushort)MoveFlags.AnyPath) | (ushort)MoveFlags.NeedPath);
         n.PathCursor = 0;
         cold.PathRequest = 0;

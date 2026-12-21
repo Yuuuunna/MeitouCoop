@@ -109,7 +109,7 @@ public sealed partial class DialogueSystem
                     break;
                 case DialogueActions.AffectRelations or DialogueActions.AffectReputation or DialogueActions.IncreaseFactionRank
                     or DialogueActions.AssaultPhase or DialogueActions.RetreatPhase or DialogueActions.DeclareWar or DialogueActions.EndWar:
-                    FactionEffect(world, effect, me, mc, tc);
+                    FactionEffect(world, c, effect, me, mc, tc);
                     break;
                 case DialogueActions.AttackChaseForever or DialogueActions.AttackStayNearHome or DialogueActions.AttackIfNoCoexist
                     or DialogueActions.RememberCharacter or DialogueActions.FlagTempAlly or DialogueActions.FlagTempEnemy
@@ -199,9 +199,9 @@ public sealed partial class DialogueSystem
 
                 c.Ended = true;
                 return true;
-            case ChoosePrisonerBail when Arrests is not null && c.Seat == 0:
+            case ChoosePrisonerBail when Arrests is not null && IsOpen(c):
                 c.Ended = true;
-                _bailAfter = (me, target);   // the bail list opens as the conversation closes (OpenBail)
+                c.BailAfter = (me, target);   // the bail list opens as the conversation closes (OpenBail)
                 return true;
             case DialogueActions.LockThisDialog when mc is not null && c.Root is { } current:
                 Lock(mc, ClanScope(world, mc, Cold(world, target)), current.StringId, true);
@@ -214,7 +214,7 @@ public sealed partial class DialogueSystem
     /// <summary>
     /// The faction effects: relations, reputation and rank changes, a campaign's assault or retreat, war declared or ended.
     /// </summary>
-    void FactionEffect(World world, DialogueEffect effect, CharacterId me, CharacterCold? mc, CharacterCold? tc)
+    void FactionEffect(World world, Conversation c, DialogueEffect effect, CharacterId me, CharacterCold? mc, CharacterCold? tc)
     {
         switch (effect.Action)
         {
@@ -225,7 +225,7 @@ public sealed partial class DialogueSystem
                 _data.Relations.AddGlobalTrust(mc.Faction, effect.Value);   // the speaker's faction's global trust (slot 9), whoever the target is
                 break;
             case DialogueActions.IncreaseFactionRank when mc is not null:
-                _data.Relations.RaiseRank(mc.Faction, effect.Value);
+                _data.Relations.RaiseRankOf(PlayerSide(world, c).Index, mc.Faction, effect.Value);   // the conversation's human faction's rank
                 break;
             case DialogueActions.AssaultPhase or DialogueActions.RetreatPhase:
                 _population?.SetCampaignPhase(world, me, effect.Action == DialogueActions.AssaultPhase);

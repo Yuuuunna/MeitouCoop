@@ -528,7 +528,7 @@ sealed class TooltipRuntime(PlayerInterface player)
     /// <summary>
     /// A tone's colour on the original's parchment.
     /// </summary>
-    static string ParchmentColour(TooltipTone tone) => tone switch
+    internal static string ParchmentColour(TooltipTone tone) => tone switch
     {
         TooltipTone.Main => PlayerInterface.MainColour,
         TooltipTone.Ink => MyGuiColours.InkText,
@@ -615,10 +615,33 @@ sealed class TooltipRuntime(PlayerInterface player)
     ];
 
     /// <summary>
-    /// <see cref="HudTips"/>' user strings, made once: bound as they are to a widget without properties of its own (the bindings only read them).
+    /// Meitou's English lines under a HUD widget's tooltip (<see cref="HudTips"/>), for what the original's widget does not do: the JOBS toggle's
+    /// right click (<see cref="OrdersPanel.RightClick"/>). Translated where shown, as the tooltip's own text.
+    /// </summary>
+    static readonly (string Widget, string Line)[] HudTipLines =
+    [
+        ("OrdersChaseButton", "Right click turns off every job, even those that keep running while this is off."),
+    ];
+
+    /// <summary>
+    /// <see cref="HudTips"/>' user strings, made once: bound as they are to a widget without properties of its own (the bindings only read them). A
+    /// widget with a line of <see cref="HudTipLines"/> gets two rows, the original's text and that line in grey (the body tone is too faint on the
+    /// fixed tooltip's paper).
     /// </summary>
     static readonly (string Widget, Dictionary<string, string> Tip)[] HudTipProperties =
-        [.. HudTips.Select(t => (t.Widget, UiTooltips.TextProperties(t.Text, "fixed")))];
+        [.. HudTips.Select(t => (t.Widget, HudTipLine(t.Widget) is { } line
+            ? UiTooltips.RowProperties([(t.Text, ""), (GreyTag + line, "")], "fixed")
+            : UiTooltips.TextProperties(t.Text, "fixed")))];
+
+    /// <summary>
+    /// Meitou's English line under the HUD widget <paramref name="widget"/>'s tooltip (<see cref="HudTipLines"/>), or <c>null</c>.
+    /// </summary>
+    internal static string? HudTipLine(string widget)
+    {
+        foreach (var (name, line) in HudTipLines)
+            if (name == widget) return line;
+        return null;
+    }
 
     /// <summary>
     /// The original's English tooltip text for the HUD widget <paramref name="widget"/> (<see cref="HudTips"/>), or <c>null</c> when it has none.
@@ -1448,13 +1471,16 @@ sealed class TooltipRuntime(PlayerInterface player)
     }
 
     /// <summary>
-    /// The stealing chance of an item of another faction's open window, a stolen good's fencing chance and its owner.
+    /// The stealing chance, trader's answer for contraband, fencing chance and owner.
     /// </summary>
     void AddStolenRows(List<TooltipLine> lines, ItemTip t)
     {
         // An item its window's opener would steal: the roll's chance (FUN_140712920 "Stealing chance:", Observed), shown as the fencing row.
         if (t.StealChance is { } steal)
             lines.Add(new("STEALING CHANCE:", $"{(int)(Math.Min(steal, 1) * 100)}%", TooltipTone.Bad, TooltipTone.Bad));
+
+        if (t.Goods && t.Trade is { Illegal: true } && player.Session.CurrentSnapshot.Trade is { } trade)
+            lines.Add(TradeWindows.IllegalGoodsPrompt(trade));
 
         // A stolen good the open shop would roll on: its fencing chance above the owner, as the sale prompt shows it (Observed, the original's trade
         // tooltip; #330).

@@ -31,6 +31,7 @@ sealed class PlayerInterfaceServices(GameHost host)
         ConnectSaves(ui);
         ConnectMultiplayer(ui);
         ConnectInfoPanel(ui);
+        ConnectVoice(ui);
         ui.InventoryWindows.SplitStacks = host.Config.SplitStacks;
 
         // The region (BIOME_GROUP) under a point, for the biome banner.
@@ -98,6 +99,12 @@ sealed class PlayerInterfaceServices(GameHost host)
     }
 
     /// <summary>
+    /// The hash of this game's mod parity manifest for the server browser, which asks on its worker: the manifest is made from the game data in
+    /// play, as a join makes it (<see cref="Replica.ModParityLocal"/>); null while no game data is loaded.
+    /// </summary>
+    string? LocalModsHash() => host.Scene.Database is { } db ? Replica.ModParityLocal.Of(host.Install, db).Hash : null;
+
+    /// <summary>
     /// The Multiplayer window's remembered choices (kept in the config) and its joins in this game, the connection the host menu uses, and a notice the
     /// title shows.
     /// </summary>
@@ -106,6 +113,7 @@ sealed class PlayerInterfaceServices(GameHost host)
         ui.MultiplayerDialog.Settings = host.Config.Multiplayer ??= new();
         ui.MultiplayerDialog.SaveSettings = host.Config.Save;
         ui.MultiplayerDialog.Joins = host.Servers;
+        ui.MultiplayerDialog.Browser.LocalMods = LocalModsHash;
         ui.HostMenu.Connection = host.Replica;
         ui.Frontend.StartNotice = host.GameOptions.TitleNotice;
     }
@@ -125,6 +133,24 @@ sealed class PlayerInterfaceServices(GameHost host)
     void KeepInfoPanelState(bool extended)
     {
         host.Config.InfoPanelExtended = extended;
+        host.Config.Save();
+    }
+
+    /// <summary>
+    /// Connects proximity voice chat enablement to the user config so the chat-bar mute checkbox persists immediately.
+    /// </summary>
+    void ConnectVoice(PlayerInterface ui)
+    {
+        ui.Voice.SetInitialEnabled(host.Config.VoiceChatEnabled);
+        ui.Voice.EnabledChanged = KeepVoiceChatEnabled;
+    }
+
+    /// <summary>
+    /// Writes the proximity voice chat enabled state to the config at once.
+    /// </summary>
+    void KeepVoiceChatEnabled(bool enabled)
+    {
+        host.Config.VoiceChatEnabled = enabled;
         host.Config.Save();
     }
 
@@ -499,7 +525,8 @@ sealed class PlayerInterfaceServices(GameHost host)
         // Kept per item with the shown text revision it was made at, since the race names in it are shown text.
         var specialFoodRaces = new ConcurrentDictionary<string, (int Revision, string Text)>(StringComparer.Ordinal);
         ui.TooltipRuntime.ItemRecordOf = id => host.PopData?.Db.Find(id);
-        ui.TooltipRuntime.RecordModsLine = record => host.PopData?.Db is { } db ? RecordModsText.Of(db, record) : "";
+        ui.TooltipRuntime.RecordModsLine = record =>
+            ui.ShowModInformation && host.PopData?.Db is { } db ? RecordModsText.Of(db, record) : "";
         ui.TooltipRuntime.SpecialFoodRaces = id =>
         {
             if (host.PopData is not { } d) return "";

@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Numerics;
 using Meitou.Data.Ui;
 using Meitou.Game.Rendering.Overlays;
+using Meitou.Game.Rendering.Ui;
 using Meitou.Simulation;
 using Meitou.Simulation.Player;
 
@@ -216,12 +218,13 @@ sealed class StealthView(PlayerInterface player)
 
     /// <summary>
     /// Whether <paramref name="c"/>'s overhead name text is shown (with any extension override in <paramref name="over"/>); shared by
-    /// <see cref="AddNameTags"/> and <see cref="TagClearance"/> so tags and speech bubbles never drift.
+    /// <see cref="AddNameTags"/> and <see cref="TagClearance"/> so tags and speech bubbles never drift. Another clan's character has none while
+    /// one of its players hides their name (<see cref="NameHidden"/>), as its character name would give them away.
     /// </summary>
     bool ResolveTag(CharacterSnapshot c, Vector3 feet, bool own, out UiNameTagOverride? over)
     {
         bool speaking = player.Voice.IsCharacterSpeaking(c.Id);
-        bool defaultVisible = c.IsPlayer && c.Name.Length > 0
+        bool defaultVisible = c.IsPlayer && c.Name.Length > 0 && (own || !NameHidden(c.Faction))
             && (speaking || (player.ShowNames && (own || player.Viewer.Mode == PlayerMode.FreeClans && player.PlayerTagRange > 0 && OthersTagShown(feet))));
         if (!player.HasModNameTags)
         {
@@ -370,29 +373,30 @@ sealed class StealthView(PlayerInterface player)
     /// the players who play it, led by its faction in brackets when they are two or more ("[Faction] names"), then, on the one under the pointer, "[disconnected]" when none of
     /// them is connected (such a character is still in the world only until it may leave, docs/simulation.md "Logging off").
     /// </summary>
-    List<(string Text, string Colour)> Subtitles(CharacterSnapshot c, UiNameTagOverride? over = null)
+    List<(string Text, string Colour, float? SpeakingLevel)> Subtitles(CharacterSnapshot c, UiNameTagOverride? over = null)
     {
-        var lines = new List<(string Text, string Colour)>(2);
+        var lines = new List<(string Text, string Colour, float? SpeakingLevel)>(2);
         if (over?.Subtitle is { } modSub)
         {
             string colour = over.Value.SubtitleColour is { } sc ? FormatRgb(sc) : "0.86 0.82 0.71";
-            lines.Add((modSub, colour));
+            lines.Add((modSub, colour, null));
         }
-        if (player.Voice.IsCharacterSpeaking(c.Id)) lines.Add((Loc.Tr("Speaking"), "0.45 0.95 0.55"));
+        if (player.Voice.IsCharacterSpeaking(c.Id))
+            lines.Add((Loc.Tr("Speaking"), "0.45 0.95 0.55", player.Voice.CharacterSpeakingLevel(c.Id)));
         if (!player.ShowNames || !c.IsPlayer) return lines;
 
         if (player.IsViewers(c))
         {
-            if (OtherSelectors.Of(player, [c.Id]) is { } selectors) lines.Add((selectors, SelectorsColour));
+            if (OtherSelectors.Of(player, [c.Id]) is { } selectors) lines.Add((selectors, SelectorsColour, null));
             return lines;
         }
 
         // The faction leads the line only for a clan of two or more players; a lone player's line is its name.
         var (names, count, connected) = FactionPlayers(c.Faction);
         string faction = player.ShownFactionName(c.Faction) ?? "";
-        if (count >= 2) lines.Add((Loc.Tr("[{1}] {2}", faction, names), SelectorsColour));
-        else if (count == 1) lines.Add((names, SelectorsColour));
-        if (!connected && c.Id == player.Session.Pointed) lines.Add(("[" + Loc.Tr("disconnected") + "]", DisconnectedColour));
+        if (count >= 2) lines.Add((Loc.Tr("[{1}] {2}", faction, names), SelectorsColour, null));
+        else if (count == 1) lines.Add((names, SelectorsColour, null));
+        if (!connected && c.Id == player.Session.Pointed) lines.Add(("[" + Loc.Tr("disconnected") + "]", DisconnectedColour, null));
 
         return lines;
     }
@@ -401,7 +405,7 @@ sealed class StealthView(PlayerInterface player)
     /// The names of the players who play <paramref name="faction"/> (<see cref="WorldSnapshot.Players"/>, the server's seat left out), joined by
     /// commas, how many there are, and whether any of them is connected.
     /// </summary>
-    (string Names, int Count, bool Connected) FactionPlayers(int faction)
+    internal (string Names, int Count, bool Connected) FactionPlayers(int faction)
     {
         List<string>? names = null;
         bool connected = false;
@@ -417,6 +421,19 @@ sealed class StealthView(PlayerInterface player)
         }
 
         return (names is null ? "" : string.Join(", ", names), names?.Count ?? 0, connected);
+    }
+
+    /// <summary>
+    /// Whether a player of <paramref name="faction"/> hides their name (the admin cheat <see cref="Simulation.Factions.SeatListing.HideName"/>).
+    /// </summary>
+    bool NameHidden(int faction)
+    {
+        foreach (var seat in player.Session.CurrentSnapshot.Players)
+        {
+            if (seat.Seat != 0 && seat.Faction == faction && seat.HideName) return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -450,7 +467,7 @@ sealed class StealthView(PlayerInterface player)
     /// One line under a character's tag (<see cref="Subtitles"/>), centred on <paramref name="centreX"/>, as wide as its text needs (<b>engine</b>,
     /// multiplayer).
     /// </summary>
-    void AddSubtitle(List<UiControl> controls, (string Text, string Colour) line, string key, float centreX, float top)
+    void AddSubtitle(List<UiControl> controls, (string Text, string Colour, float? SpeakingLevel) line, string key, float centreX, float top)
     {
         float width = MathF.Ceiling(TextWidth(SelectorsFont, line.Text) ?? player.Width * NameTagWidth) + 1;
         var style = new Dictionary<string, string>
@@ -460,6 +477,21 @@ sealed class StealthView(PlayerInterface player)
             ["TextShadow"] = "true",
             ["TextColour"] = line.Colour,
         };
+
+        if (line.SpeakingLevel is { } level)
+        {
+            float iconSize = MathF.Round(SubtitleHeight * 0.85f);
+            float iconGap = MathF.Max(2f, MathF.Round(SubtitleHeight * 0.22f));
+            float left = centreX - (iconSize + iconGap + width) * 0.5f;
+            var iconBox = new UiRect(left, top + (SubtitleHeight - iconSize) * 0.5f, iconSize, iconSize);
+            var iconProps = new Dictionary<string, string> { [UiPainter.SpeakerLevel] = level.ToString("0.###", CultureInfo.InvariantCulture) };
+            controls.Add(new($"nametag-voice-{key}", UiPainter.SpeakerIconType, iconBox, "", "", "", true, iconProps,
+                new Vector4(0.45f, 0.95f, 0.55f, 1f), Pickable: false));
+            controls.Add(new($"nametag-sub-{key}", "TextBox", new UiRect(left + iconSize + iconGap, top, width, SubtitleHeight),
+                line.Text, "", "", true, style, Vector4.Zero, Pickable: false));
+            return;
+        }
+
         var box = new UiRect(centreX - width / 2, top, width, SubtitleHeight);
         controls.Add(new($"nametag-sub-{key}", "TextBox", box, line.Text, "", "", true, style, Vector4.Zero, Pickable: false));
     }

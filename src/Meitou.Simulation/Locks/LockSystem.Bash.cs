@@ -108,7 +108,7 @@ public sealed partial class LockSystem
             FindBashers(world);
         }
 
-        for (int s = 0; s < table.HighWater; s++)
+        foreach (int s in table.Slots(ColdColumn.Bashing))
         {
             // The bashes follow the fights; a way through a door (StartDoorWay) runs without them too.
             if (!next[s].Alive || table.Cold(s) is not { Bashing: { } doorId } c || Combat is null && c.DoorWay is null) continue;
@@ -635,7 +635,7 @@ public sealed partial class LockSystem
             return;
         }
 
-        if (door is null || door.DoorBroken || door.Motion is DoorMotion.Open or DoorMotion.Opening || world.Fixtures.DoorSpotOf(door) is not { } spot)
+        if (door is null || door.OpenForEntry || world.Fixtures.DoorSpotOf(door) is not { } spot)
         {
             WalkOn(table, s, c);
             return;

@@ -171,15 +171,17 @@ internal sealed class CommandDock
             | (player.FaithfulScreens.IsOpen("prospect") ? 8 : 0)
             | (player.Build.Active ? 16 : 0)
             | (sim.IsPaused ? 32 : 0);
+        var (minFloor, maxFloor) = player.Floor?.Bounds() ?? (0, 0);
         int h1 = HashCode.Combine(
             System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(player.Session.CurrentSnapshot),
             player.Lead()?.Id ?? CharacterId.None,
             player.Selected().Count,
             sim.Speed,
             player.Floor?.Get() ?? 0,
-            openFlags,
-            runSpeedLabels);
-        return (uint)HashCode.Combine(h1, bounds, s, themeHash, canvas.Input.ScrollOffset(KitMotion.Id(0x350u)));
+            minFloor,
+            maxFloor,
+            openFlags);
+        return (uint)HashCode.Combine(h1, runSpeedLabels, bounds, s, themeHash, canvas.Input.ScrollOffset(KitMotion.Id(0x350u)));
     }
 
     #endregion
@@ -228,66 +230,101 @@ internal sealed class CommandDock
     {
         canvas.Plate(r, tileOffset: new Vector2(40f, 110f));
         int floor = player.Floor?.Get() ?? 0;
+        var (minFloor, maxFloor) = player.Floor?.Bounds() ?? (0, 0);
         float btnW = 22f * s, btnH = 24f * s;
         float by = r.Y + (r.Height - btnH) * 0.5f;
         var dnR = new UiRect(r.X + 5f * s, by, btnW, btnH);
         var upR = new UiRect(r.X + r.Width - 5f * s - btnW, by, btnW, btnH);
         var midR = new UiRect(dnR.X + dnR.Width, r.Y, upR.X - (dnR.X + dnR.Width), r.Height);
 
-        DrawFloorArrows(canvas, player, r, dnR, upR, midR, floor, s);
-        DrawFloorReadout(canvas, player, midR, floor, s);
+        DrawFloorArrows(canvas, player, r, dnR, upR, midR, floor, minFloor, maxFloor, s);
+        DrawFloorReadout(canvas, player, midR, floor, minFloor, maxFloor, s);
     }
 
     /// <summary>
     /// Draws the floor stepper's down and up arrows in <paramref name="dnR"/> and <paramref name="upR"/>; each takes the plate's press beside
     /// <paramref name="midR"/> on its side.
     /// </summary>
-    static void DrawFloorArrows(KitCanvas canvas, PlayerInterface player, UiRect r, UiRect dnR, UiRect upR, UiRect midR, int floor, float s)
+    static void DrawFloorArrows(KitCanvas canvas, PlayerInterface player, UiRect r, UiRect dnR, UiRect upR, UiRect midR, int floor,
+        int minFloor, int maxFloor, float s)
     {
         var dnHitR = new UiRect(r.X, r.Y, midR.X - r.X, r.Height);
         var upHitR = new UiRect(midR.X + midR.Width, r.Y, r.X + r.Width - (midR.X + midR.Width), r.Height);
+        bool atMin = floor <= minFloor;
+        bool atMax = floor >= maxFloor;
 
         var atlas = canvas.Renderer.Atlas;
         var (dnHov, _, dnClick, _, _) = canvas.Input.Interact(KitMotion.Id(0x301u), dnHitR,
-            HudHotkeyTips.For(canvas, dnHitR, player, Loc.Tr("Floor down"), InputAction.FloorDown), focusable: true, silent: true);
+            HudHotkeyTips.For(canvas, dnHitR, player, Loc.Tr("Floor down"), InputAction.FloorDown), focusable: !atMin, silent: true);
         if (atlas.HasAtlas && atlas.FloorDownNormal.Valid)
-            canvas.Renderer.Sprite(dnHov ? atlas.FloorDownHover : atlas.FloorDownNormal, dnR, new Vector4(1f, 1f, 1f, floor <= 0 ? 0.30f : 1f));
+            canvas.Renderer.Sprite(!atMin && dnHov ? atlas.FloorDownHover : atlas.FloorDownNormal, dnR,
+                new Vector4(1f, 1f, 1f, atMin ? 0.30f : 1f));
         else
-            canvas.DrawCenteredText("v", dnR, 11f * s, floor <= 0 ? canvas.Tokens.Greyed : canvas.Tokens.PaperLight);
-        if (dnClick) StepFloor(player, floor, -1);
+            canvas.DrawCenteredText("v", dnR, 11f * s, atMin ? canvas.Tokens.Greyed : canvas.Tokens.PaperLight);
+        if (dnClick) StepFloor(player, floor, minFloor, maxFloor, -1);
 
         var (upHov, _, upClick, _, _) = canvas.Input.Interact(KitMotion.Id(0x302u), upHitR,
-            HudHotkeyTips.For(canvas, upHitR, player, Loc.Tr("Floor up"), InputAction.FloorUp), focusable: true, silent: true);
+            HudHotkeyTips.For(canvas, upHitR, player, Loc.Tr("Floor up"), InputAction.FloorUp), focusable: !atMax, silent: true);
         if (atlas.HasAtlas && atlas.FloorUpNormal.Valid)
-            canvas.Renderer.Sprite(upHov ? atlas.FloorUpHover : atlas.FloorUpNormal, upR, Vector4.One);
+            canvas.Renderer.Sprite(!atMax && upHov ? atlas.FloorUpHover : atlas.FloorUpNormal, upR,
+                new Vector4(1f, 1f, 1f, atMax ? 0.30f : 1f));
         else
-            canvas.DrawCenteredText("^", upR, 11f * s, canvas.Tokens.PaperLight);
-        if (upClick) StepFloor(player, floor, 1);
+            canvas.DrawCenteredText("^", upR, 11f * s, atMax ? canvas.Tokens.Greyed : canvas.Tokens.PaperLight);
+        if (upClick) StepFloor(player, floor, minFloor, maxFloor, 1);
     }
 
     /// <summary>
     /// Draws the floor stepper's <c>Floor N</c> readout in <paramref name="midR"/>: a left click on it steps the floor up, a right click down.
     /// </summary>
-    static void DrawFloorReadout(KitCanvas canvas, PlayerInterface player, UiRect midR, int floor, float s)
+    static void DrawFloorReadout(KitCanvas canvas, PlayerInterface player, UiRect midR, int floor, int minFloor, int maxFloor, float s)
     {
         var (_, _, clicked, _, rightClicked) = canvas.Input.Interact(KitMotion.Id(0x303u), midR, silent: true);
-        if (clicked) StepFloor(player, floor, 1);
-        if (rightClicked) StepFloor(player, floor, -1);
+        if (clicked) StepFloor(player, floor, minFloor, maxFloor, 1);
+        if (rightClicked) StepFloor(player, floor, minFloor, maxFloor, -1);
 
-        string readout = Loc.Tr("Floor {1}", floor);
-        canvas.DrawCenteredText(readout, midR, 12.5f * s, canvas.Tokens.PaperLight);
+        DrawFloorLabel(canvas, midR, floor, 12.5f * s, 2f * s, s, canvas.Tokens.PaperLight);
     }
 
     /// <summary>
-    /// Steps the viewed floor by <paramref name="step"/> from <paramref name="floor"/> with the level sound; the stepper goes no lower than floor 0.
+    /// Draws a centered <c>Floor N</c> label inside <paramref name="midR"/>, scaling down before ellipsizing so negative or multi-digit floor
+    /// numbers stay readable between the stepper buttons.
     /// </summary>
-    static void StepFloor(PlayerInterface player, int floor, int step)
+    internal static void DrawFloorLabel(KitCanvas canvas, UiRect midR, int floor, float pixelSize, float pad, float s, Vector4 colour)
     {
-        if (step < 0 && floor <= 0) return;
+        string readout = Loc.Tr("Floor {1}", floor);
+        float availW = MathF.Max(12f * s, midR.Width - pad);
+        float minPx = 8f * s;
+        float px = pixelSize;
+        float measured = canvas.Renderer.MeasureText(readout, px);
+        if (measured > availW)
+        {
+            px = MathF.Max(minPx, pixelSize * (availW / measured));
+            while (px > minPx && canvas.Renderer.MeasureText(readout, px) > availW)
+                px = MathF.Max(minPx, px - 1f);
+        }
+        string fitted = canvas.Renderer.FitText(readout, availW, px);
+        canvas.DrawCenteredText(fitted, midR, px, colour);
+    }
+
+    /// <summary>
+    /// Steps the viewed floor by <paramref name="step"/> from <paramref name="floor"/> within <c>[<paramref name="minFloor"/>,
+    /// <paramref name="maxFloor"/>]</c> with the level sound.
+    /// </summary>
+    internal static bool StepFloor(PlayerInterface player, int floor, int minFloor, int maxFloor, int step)
+    {
+        if (player.Floor is not { } floorControl || !CanStepFloor(floor, minFloor, maxFloor, step)) return false;
 
         player.InterfaceSounds.Sound("Change_Level");
-        player.Floor?.Step(step);
+        floorControl.Step(step);
+        return true;
     }
+
+    /// <summary>
+    /// Whether stepping <paramref name="floor"/> by <paramref name="step"/> stays within <c>[<paramref name="minFloor"/>,
+    /// <paramref name="maxFloor"/>]</c>.
+    /// </summary>
+    internal static bool CanStepFloor(int floor, int minFloor, int maxFloor, int step) =>
+        step != 0 && (step > 0 ? floor < maxFloor : floor > minFloor);
 
     /// <summary>
     /// Draws the 4-button simulation speed plate (<c>Pause</c>, <c>1x</c>, <c>2x</c>, <c>5x</c>); a hovered play-speed button gets
@@ -582,9 +619,12 @@ internal sealed class CommandDock
             var (label, tipKey, order, action, widget) = Stances[i];
             var stanceR = new UiRect(r.X + padX, y, w, rowH);
             bool isOn = (orders & order) != 0;
-            if (canvas.StanceToggle(KitMotion.Id(0x340u, i), stanceR, Loc.Tr(label), isOn, disabled: !hasSelected,
-                tooltip: HudHotkeyTips.For(canvas, stanceR, player, Loc.Tr(tipKey), action, hudWidget: widget)))
-                player.Say(new OrdersCommand(player.SelectedIds(), order) { Tick = player.Session.CommandTick });
+            // JOBS also takes a right click, every job off (CharacterOrders.AllJobsOff, Meitou's), shown in a third look.
+            bool stopped = order == CharacterOrders.Jobs && (orders & CharacterOrders.AllJobsOff) != 0;
+            var (clicked, rightClicked) = canvas.StanceToggleWithStop(KitMotion.Id(0x340u, i), stanceR, Loc.Tr(label), isOn, stopped,
+                disabled: !hasSelected, tooltip: HudHotkeyTips.For(canvas, stanceR, player, Loc.Tr(tipKey), action, hudWidget: widget));
+            if (clicked) player.Say(new OrdersCommand(player.SelectedIds(), order) { Tick = player.Session.CommandTick });
+            else if (rightClicked && order == CharacterOrders.Jobs) player.ExecuteUiAction(OrdersPanel.AllJobsOffAction, "");
             y += rowH + gap;
         }
 
@@ -673,7 +713,6 @@ internal sealed class CommandDock
         canvas.Well(wellR);
 
         var own = player.Selected().FirstOrDefault() ?? player.Lead();
-        bool jobsEnabled = own is not null && (own.Orders & CharacterOrders.Jobs) != 0;
         var jobs = own?.Jobs;
         var modButtons = own is not null && player.HasModJobButtons ? player.ModJobButtons(own) : [];
 
@@ -695,12 +734,12 @@ internal sealed class CommandDock
         }
         else
         {
-            float cy = DrawJobRows(canvas, player, own!, innerR, top, rowH, rowGap, s, jobsEnabled);
+            float cy = DrawJobRows(canvas, player, own!, innerR, top, rowH, rowGap, s);
             DrawModJobButtons(canvas, modButtons, innerR, cy, rowH, s);
         }
 
         canvas.Renderer.PopClip();
-        if (own is not null) DrawLiftedJob(canvas, player, own, innerR, top, rowH, s, jobsEnabled);
+        if (own is not null) DrawLiftedJob(canvas, player, own, innerR, top, rowH, s);
         canvas.Scrollbar(jobsScrollId, wellR, contentH, innerR.Height, insetRight: 3f, padY: 4f);
 
         // Bottom 3 field action buttons: RESCUE, MEDIC, PROSPECT
@@ -750,8 +789,7 @@ internal sealed class CommandDock
     /// Draws <paramref name="own"/>'s job rows from <paramref name="top"/>, each gliding to its slot, the lifted one left for
     /// <see cref="DrawLiftedJob"/> and its landing slot marked; returns the height under the last row.
     /// </summary>
-    float DrawJobRows(KitCanvas canvas, PlayerInterface player, CharacterSnapshot own, UiRect innerR, float top, float rowH, float rowGap, float s,
-        bool jobsEnabled)
+    float DrawJobRows(KitCanvas canvas, PlayerInterface player, CharacterSnapshot own, UiRect innerR, float top, float rowH, float rowGap, float s)
     {
         var jobs = own.Jobs;
         float pitch = rowH + rowGap;
@@ -762,7 +800,7 @@ internal sealed class CommandDock
             if (i == _jobDrag.Lifted) continue;
 
             var rowR = new UiRect(innerR.X, _jobDrag.RowY(canvas.Motion, i, jobs[i], top, pitch), innerR.Width, rowH);
-            DrawJobRow(canvas, player, own, i, rowR, s, jobsEnabled, lifted: false);
+            DrawJobRow(canvas, player, own, i, rowR, s, lifted: false);
         }
 
         _jobDrag.End(jobs);
@@ -772,14 +810,13 @@ internal sealed class CommandDock
     /// <summary>
     /// Draws the lifted job row under the pointer, over the well's clip: a little wider than the others and raised on a shadow.
     /// </summary>
-    void DrawLiftedJob(KitCanvas canvas, PlayerInterface player, CharacterSnapshot own, UiRect innerR, float top, float rowH, float s,
-        bool jobsEnabled)
+    void DrawLiftedJob(KitCanvas canvas, PlayerInterface player, CharacterSnapshot own, UiRect innerR, float top, float rowH, float s)
     {
         int i = _jobDrag.Lifted;
         if (i < 0 || i >= own.Jobs.Count) return;
 
         var rowR = _jobDrag.LiftedBox(canvas, own.Jobs[i], innerR, top, rowH, s);
-        DrawJobRow(canvas, player, own, i, rowR, s, jobsEnabled, lifted: true);
+        DrawJobRow(canvas, player, own, i, rowR, s, lifted: true);
     }
 
     /// <summary>
@@ -804,10 +841,10 @@ internal sealed class CommandDock
     /// a job the switch turns off muted, a stuck one (<see cref="CharacterSnapshot.JobsStuck"/>) in a muted red with a "no" sign and its cause on
     /// hover; its grip and drag handle and its raise-priority and remove buttons. A <paramref name="lifted"/> row is brighter with a brass rim.
     /// </summary>
-    void DrawJobRow(KitCanvas canvas, PlayerInterface player, CharacterSnapshot own, int i, UiRect rowR, float s, bool jobsEnabled, bool lifted)
+    void DrawJobRow(KitCanvas canvas, PlayerInterface player, CharacterSnapshot own, int i, UiRect rowR, float s, bool lifted)
     {
         var job = own.Jobs[i];
-        bool muted = !jobsEnabled && !PermaJobs.IgnoresSwitch(job.Type, player.Session.CurrentSnapshot.Rules.AnimalStayCloseFix);
+        bool muted = !PermaJobs.SwitchLets(own.Orders, job.Type, player.Session.CurrentSnapshot.Rules.AnimalStayCloseFix);
         var stuck = !muted && i < own.JobsStuck.Count ? own.JobsStuck[i] : default;
         bool showReach = SquadAiTab.ShowsHaulReach(player.Session.CurrentSnapshot) && PermaJobs.HasHaulReach(job.Type);
         float reachReserve = showReach ? 52f * s : 0f;
@@ -948,6 +985,14 @@ internal sealed class CommandDock
             return;
         }
 
+        OpenOverviewTab(player, tab);
+    }
+
+    /// <summary>
+    /// Opens or switches to the requested Overview tab.
+    /// </summary>
+    internal static void OpenOverviewTab(PlayerInterface player, int tab)
+    {
         player.FaithfulScreens.Open("overview");
         player.FaithfulScreens.SetTab("overview", "TabsMain", tab);
     }

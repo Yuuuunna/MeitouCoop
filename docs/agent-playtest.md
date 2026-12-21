@@ -65,7 +65,7 @@ c help                                # one usage line per command; `c help <nam
 Several players' seats in one world, driven headless (`AgentSeats`; the rules are in docs/simulation.md "Players"). `seats` replies one JSON: `mode`
 (`SharedCoop`, `FreeClans`), `seats[]` (seat, faction index, faction id and name, money, active squad, player name, identity, away, selected ids), `invites[]` (from, to, faction, ticks left), `bindings[]` (player id, faction) and `treaties[]` (a, b by
 faction id, treaty); on a replica its `players[]` carry no identity ("Moderation" in docs/replication.md). On a `--server --listen` run the
-`server-*` commands moderate as the server's operator (docs/replication.md "Moderation"). The others queue the simulation's own commands: `seat-mode coop|clans` and
+`server-*` commands moderate as the server's operator (docs/replication.md "Moderation"). The others queue the simulation's own commands: `seat-mode coop|clans` (`coop` is refused in a clans world) and
 `treaty` are the host's; `seat-join` adds the next seat (in clans mode with `--clan <id> <name>`, which founds and starts the clan, or after a
 load seats the saved clan of that id); `seat-select` and `seat-move` are given as that seat, so the world refuses another faction's
 characters. Each replies with what the world did once it has applied the command (a paused game steps that one tick, as
@@ -223,7 +223,7 @@ print one line every 5 s (seated, refused, closed, frames, KB/s a bot, failed fr
 | `spawn` | `spawn "<character record>"` |
 | `spawn-at` | `spawn-at <x> <z> [record] [--ko \| --dead] [--aggro [weapon]] [--faction <player\|hostile\|id\|name>] [--race <race name\|id>]` (`--race` draws it as that RACE, e.g. a stub race with no meshes; faction: by default the one the record lists, a record without one the first faction hostile to the player; `player` puts it in the player's active squad, or a new blank one when full, so it has a portrait, can be selected and ordered and fights nobody of the squad; `hostile` the first faction hostile to the player's whatever the record lists; an id or a name forces that faction) |
 | `speed` | `speed <0\|1\|2\|5>` |
-| `stance` | `stance block\|hold\|passive\|ranged\|taunt\|sneak\|jobs [on\|off]` |
+| `stance` | `stance block\|hold\|passive\|ranged\|taunt\|sneak\|jobs\|alljobsoff [on\|off]` (`alljobsoff`: the JOBS toggle's right click) |
 | `state` | `state` |
 | `step` | `step <n>` |
 | `stop` | `stop` |
@@ -266,7 +266,7 @@ Tips: poll with `--brief --changed`; filter big replies with `jq` before they re
 |---|---|
 | Select | `select c:0.0` (ids are `c:<slot>.<gen>`), `select --squad`, `select --none` |
 | Walk | `order move <x> <z> [--queue] [--wait <s> [--stuck <s>]]`; the wait form replies once: `arrived`, `stuck`, `timeout` or `lost`; raise your client timeout above `<s>` |
-| Fight | `order attack <id>`, `stance block\|hold\|passive\|ranged\|taunt\|sneak\|jobs [on\|off]`, `follow <id> [--guard]`, `stop` |
+| Fight | `order attack <id>`, `stance block\|hold\|passive\|ranged\|taunt\|sneak\|jobs\|alljobsoff [on\|off]`, `follow <id> [--guard]`, `stop` |
 | Heal / loot | `heal` (debug, also ends a knock-out), `firstaid <id>` (needs a kit in the medic's inventory), `loot <id>` (body only), `pickup <id\|nearest>` |
 | Scene | `spawn-at <x> <z> [record] [--ko\|--dead]` (default Dust Bandit, reply has the id), `kill --radius <m> [<x> <z>] [--animals]`, `kill --id <id>`, `ko`, `hurt`, `tp <x> <z> \| tp <town name>`, `give "<item record>" [qty] [quality] [--equip]`, `money <delta>`, `maxstats` |
 **Spawned NPCs may not react** (Dust Bandits at 37-45 m stayed idle for 8-10 s in every run): if nothing reacts after 10 s, start the fight with `order attack <id>`. They then flee and kite; a KO is not a kill. Do not use `kill --id` and call it a fight win. A character with block on defends and starts no attack: never leave `stance block` on for a fighter.

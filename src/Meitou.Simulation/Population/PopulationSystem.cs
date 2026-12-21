@@ -107,9 +107,17 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// </summary>
     readonly BossRespawn _bosses;
     /// <summary>
+    /// The server's boss guards (<see cref="World.BossGuardFactor"/>): a living boss's guards at home are multiplied and made again.
+    /// </summary>
+    readonly BossGuards _guards;
+    /// <summary>
     /// The server's nest respawn (<see cref="World.NestRespawnHours"/>): nests wiped out for that long stand again.
     /// </summary>
     readonly NestRespawn _nestRespawn;
+    /// <summary>
+    /// The server's bar recruit respawn (<see cref="World.BarRecruitRespawnHours"/>): depleted generic bar squads are replenished.
+    /// </summary>
+    readonly BarRecruitRespawn _barRecruits;
     /// <summary>
     /// The server's loot respawn for camps (<see cref="World.LootRespawnHours"/>): a camp's items that are gone are laid again.
     /// </summary>
@@ -230,7 +238,9 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         _live = new WorldStates(data.Db, data.Relations);
         _vendors = new ShopVendorRespawn(this, data);
         _bosses = new BossRespawn(this, data);
+        _guards = new BossGuards(this, data, _bosses, _vendors);
         _nestRespawn = new NestRespawn(this, data, this._settings);
+        _barRecruits = new BarRecruitRespawn(this, data);
         _campLoot = new CampLootRespawn(this);
         if (!this._settings.Background) return;
         _work = [];
@@ -487,11 +497,19 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         // changed), not at the look.
         RefreshStates(world);
         TickDiscover(world);
-        if (!world.Beat(_settings.CheckEveryTicks, TickPhases.PopulationCheck)) { if (_wars is not null) StepWarManager(world); return; }
+        if (!world.Beat(_settings.CheckEveryTicks, TickPhases.PopulationCheck))
+        {
+            StartWildBuilds(world);
+            if (_wars is not null) StepWarManager(world);
+
+            return;
+        }
+
         TownTwins.Make(world, _data);
         world.Uniques.SeedPrisoners(_data.Db);
         RefreshUniques(world);
         _bosses.Step(world);
+        _guards.Step(world);
         RefreshStates(world);
         if (world.Settings.Server is { } server)
         {
@@ -633,7 +651,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
 
         var table = world.Characters;
         var prev = table.Previous;
-        for (int i = 0; i < table.HighWater; i++)
+        foreach (int i in table.Slots(ColdColumn.Player))
         {
             if (prev[i].Alive && table.Cold(i) is { IsPlayer: true } cold && world.Players.OfCharacter(cold) is { } player)
                 _viewersByFaction[player.Ordinal].Add(Viewer(prev[i].Position));
@@ -680,7 +698,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     {
         var prev = world.Characters.Previous;
         _viewers.Clear();
-        for (int i = 0; i < prev.Length; i++)
+        foreach (int i in world.Characters.Slots(ColdColumn.Player))
         {
             if (prev[i].Alive && world.Characters.Cold(i) is { IsPlayer: true } cold && world.Players.OfCharacter(cold) == player)
                 _viewers.Add(Viewer(prev[i].Position));
@@ -1036,7 +1054,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     {
         var prev = world.Characters.Previous;
         bool server = world.Settings.Server is not null;
-        for (int i = 0; i < prev.Length; i++)
+        foreach (int i in world.Characters.Slots(ColdColumn.Player))
         {
             if (!prev[i].Alive || world.Characters.Cold(i) is not { IsPlayer: true } cold || world.Squads.IsDormant(cold.SquadId)) continue;
 
@@ -1101,7 +1119,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         foreach (int id in state.Squads)
         {
             if (world.Squads.Find(id) is not { } squad) continue;
-            if (SquadCarriesPlayer(world, squad)) return true;
+            if (PlayerCarryKeepsLoaded(world, squad)) return true;
             foreach (var m in squad.Members)
             {
                 if (table.TryResolveNext(m, out int slot) && table.IsAlive(m)
@@ -1175,6 +1193,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         Spawn(world, town);
         state.Status = SiteStatus.Loaded;
         state.UnloadAtTick = -1;
+        _vendors.RestoreQueued(world, _data.Sites[town.Site]);
         world.TownSwitchObservers.Lifecycle?.Loaded(world, town.Site);
     }
 
@@ -1662,78 +1681,56 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     {
         if (state.Status == SiteStatus.Loaded) world.TownSwitchObservers.Lifecycle?.Unloading(world, site);
 
+        var parents = new Dictionary<int, int>();
         foreach (int id in state.Squads)
         {
             if (world.Squads.Find(id) is not { } squad) continue;
 
-            // A member carried off or jailed stays in the world as a squad of its own (FUN_14079c1c0), before the squad is placed by the rest.
-            if (squad.Members.Count >= 2) SplitCaptives(world, squad, new SplitFrom(site, squad.TemplateId, squad.Faction, 0, squad.Pinned));
-            if (KeepLoaded(world, site, squad)) continue;
-            var stored = new StoredSquad { Name = squad.Name, HomeBuilding = squad.HomeBuilding, Shop = squad.Shop,
-                HomeFilled = squad.HomeFilled, Package = squad.Ai?.Current?.Id, Ai = Saving.AiSave.Of(squad.Ai) ?? squad.SavedAi,
-                Memory = Memory?.Take(squad.Id) };
-            var at = Store(world, squad, stored);
-            world.Squads.Remove(id);
-
-            // A squad with no one alive left is declared dead, unless its template `regenerates` and its town lives: then it is made afresh next
-            // time (CM_REFRESH).
-            bool refresh = stored.Members.Count == 0 && KeptWiped(world, squad, site);
-            if (stored.Members.Count == 0 && !refresh)
-            {
-                if (squad.Shop is { } shop) Trading.TradeSystem.Settle(world, shop);
-                continue;
-            }
-
-            world.Platoons.Add(new Platoon
-            {
-                Id = world.Platoons.NextId(),
-                Origin = site,
-                TemplateId = squad.TemplateId,
-                Faction = squad.Faction,
-                Key = 0,
-                Size = Math.Max(squad.SpawnSize, stored.Members.Count),
-                Position = at,
-                Money = squad.Money,
-                Package = stored.Package,
-                Stored = stored,
-                Regenerate = refresh,
-                IntactFlag = squad.Ai?.Intact ?? true,
-                CanRegenerate = !squad.SlaveCreated,
-                SlaveCreated = squad.SlaveCreated,
-                BaseTown = TownIdOf(_data.Sites[site]),
-            });
+            int platoon = UnloadSquad(world, site, squad);
+            if (platoon >= 0) parents.Add(id, platoon);
         }
 
+        BindSeparatedParents(world, parents);
         FoldBoughtCamp(world, site);
         Reset(state);
     }
 
     /// <summary>
-    /// A town squad with a living member in the loaded box of an active zone is not stored with its town: it stays in the world as a pinned platoon
-    /// that unloads on its own, as the original checks each platoon by its place (<c>FUN_1404febd0</c>, after 4 s outside every loaded zone; a zone's
-    /// unload touches no platoon, <c>FUN_1409fe980</c>), so a squad chasing the player away from home does not vanish with its town. One carrying a
-    /// player character is kept wherever it is (<see cref="SquadCarriesPlayer"/>), and one with a member on screen while one is
-    /// (<see cref="MemberInView"/>: a guard carried off and put down in view stays). True when it was kept.
+    /// Gives a town squad a platoon, kept in the world or stored for its next visit. Returns its id, or -1 for a discarded squad.
     /// </summary>
-    bool KeepLoaded(World world, int site, Squad squad, bool encounter = false)
+    int UnloadSquad(World world, int site, Squad squad)
     {
-        var at = PlatoonPosition(world, squad, new Vector2(squad.Position.X, squad.Position.Z));
-        bool held = ZoneActivation.InLoadedBox(at.X, at.Y, _active) || SquadCarriesPlayer(world, squad) || MemberInView(world, squad);
-        if (!held && !encounter) return false;
+        // A member carried off or jailed stays in the world as a squad of its own (FUN_14079c1c0), before the squad is placed by the rest.
+        if (squad.Members.Count >= 2) SplitCaptives(world, squad, FromOf(world, squad));
 
-        var stored = new StoredSquad { Name = squad.Name, HomeBuilding = squad.HomeBuilding, Shop = squad.Shop,
-            HomeFilled = squad.HomeFilled, Package = squad.Ai?.Current?.Id, Ai = Saving.AiSave.Of(squad.Ai) ?? squad.SavedAi };
-        var platoon = LoadedPlatoon(world, squad, site, at, stored.Package, stored);
-        squad.PlatoonId = platoon.Id;
-        squad.Pinned = true;
+        var at = PlatoonPosition(world, squad, new Vector2(squad.Position.X, squad.Position.Z));
+        bool keep = KeepLoaded(world, squad, at);
+        if (!keep && squad.Shop is { } openShop) Trading.TradeSystem.Settle(world, squad, openShop);
+
+        var stored = TownSquadState(squad);
+        if (!keep)
+        {
+            stored.Memory = Memory?.Take(squad.Id);
+            at = Store(world, squad, stored);
+            world.Squads.Remove(squad.Id);
+
+            // A wiped squad is made afresh only if its template regenerates and its town lives (CM_REFRESH).
+            if (stored.Members.Count == 0 && !KeptWiped(world, squad, site)) return -1;
+        }
+
+        var platoon = SquadPlatoon(world, squad, site, at, stored.Package, stored, loaded: keep);
+        if (keep)
+        {
+            squad.PlatoonId = platoon.Id;
+            squad.Pinned = true;
+        }
+
         world.Platoons.Add(platoon);
-        return true;
+
+        return platoon.Id;
     }
 
-    /// <summary>
-    /// Gives an existing local resident squad its usual persistent native platoon identity without replacing or moving its members.
-    /// </summary>
-        readonly HashSet<int> _suppressedRefillSites = [];
+    readonly HashSet<int> _suppressedRefillSites = [];
 
     /// <summary>
     /// Ensures no background faction build tasks are in flight before mutating the runtime faction catalogue.
@@ -1757,15 +1754,23 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// </summary>
     public bool IsEncounterRefillSuppressed(int townSite) => _suppressedRefillSites.Contains(townSite);
 
+    /// <summary>
+    /// Gives an existing local resident squad its usual persistent native platoon identity without replacing or moving its members.
+    /// </summary>
     public int EncounterResident(World world, int squadId)
     {
         if (world.Squads.Find(squadId) is not { TownOwn: true } squad || world.IsPlayerFaction(squad.Faction)) return -1;
         if (squad.PlatoonId >= 0) return squad.PlatoonId;
         if ((uint)squad.Town >= (uint)_states.Length || !_states[squad.Town].Squads.Contains(squadId)) return -1;
-        if (!KeepLoaded(world, squad.Town, squad, encounter: true)) return -1;
 
+        var at = PlatoonPosition(world, squad, new Vector2(squad.Position.X, squad.Position.Z));
+        var stored = TownSquadState(squad);
+        var platoon = SquadPlatoon(world, squad, squad.Town, at, stored.Package, stored, loaded: true);
+        squad.PlatoonId = platoon.Id;
+        squad.Pinned = true;
+        world.Platoons.Add(platoon);
         _states[squad.Town].Squads.Remove(squadId);
-        return squad.PlatoonId;
+        return platoon.Id;
     }
 
     /// <summary>
@@ -1787,18 +1792,42 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     }
 
     /// <summary>
-    /// The one way to give a loaded squad that has none a platoon of its own (a town squad kept in the world as its town leaves, a homeless squad a
+    /// The home and AI state a town squad keeps when its town unloads, even if the squad itself stays active.
+    /// </summary>
+    static StoredSquad TownSquadState(Squad squad) => new StoredSquad
+    {
+        Name = squad.Name,
+        HomeBuilding = squad.HomeBuilding,
+        Shop = squad.Shop,
+        HomeFilled = squad.HomeFilled,
+        Package = squad.Ai?.Current?.Id,
+        Ai = Saving.AiSave.Of(squad.Ai) ?? squad.SavedAi,
+    };
+
+    /// <summary>
+    /// A town squad with a living member in the loaded box of an active zone is not stored with its town: it stays in the world as a pinned platoon
+    /// that unloads on its own, as the original checks each platoon by its place (<c>FUN_1404febd0</c>, after 4 s outside every loaded zone; a zone's
+    /// unload touches no platoon, <c>FUN_1409fe980</c>), so a squad chasing the player away from home does not vanish with its town. One carrying a
+    /// player character is kept wherever it is (<see cref="PlayerCarryKeepsLoaded"/>), and one with a member on screen while one is
+    /// (<see cref="MemberInView"/>: a guard carried off and put down in view stays). True when it was kept.
+    /// </summary>
+    bool KeepLoaded(World world, Squad squad, Vector2 at) =>
+        ZoneActivation.InLoadedBox(at.X, at.Y, _active) || PlayerCarryKeepsLoaded(world, squad) || MemberInView(world, squad);
+
+    /// <summary>
+    /// Gives a squad its first platoon (a town squad when its town leaves, or a homeless squad a
     /// campaign drafts): homed at <paramref name="site"/>, at <paramref name="at"/>, running <paramref name="package"/>, with the squad's money, size
     /// and intact flag; key 0, as it is never rolled anew. The caller links the squad and adds the platoon.
     /// </summary>
-    Platoon LoadedPlatoon(World world, Squad squad, int site, Vector2 at, string? package, StoredSquad? stored) => new()
+    Platoon SquadPlatoon(World world, Squad squad, int site, Vector2 at, string? package, StoredSquad? stored, bool loaded) => new()
     {
         Id = world.Platoons.NextId(),
         Origin = site,
         TemplateId = squad.TemplateId,
         Faction = squad.Faction,
         Key = 0,
-        Size = Math.Max(squad.SpawnSize, squad.Members.Count),
+        Size = Math.Max(squad.SpawnSize, loaded ? squad.Members.Count : stored!.Members.Count),
+        Regenerate = !loaded && stored!.Members.Count == 0,
         Position = at,
         Money = squad.Money,
         Package = package,
@@ -1806,8 +1835,8 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         IntactFlag = squad.Ai?.Intact ?? true,
         CanRegenerate = !squad.SlaveCreated,
         SlaveCreated = squad.SlaveCreated,
-        State = PlatoonState.Loaded,
-        SquadId = squad.Id,
+        State = loaded ? PlatoonState.Loaded : PlatoonState.Unloaded,
+        SquadId = loaded ? squad.Id : -1,
         BaseTown = TownIdOf(_data.Sites[site]),
     };
 
@@ -1849,9 +1878,25 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     bool HoldsSquads(World world, int site)
     {
         foreach (var p in world.Platoons.All)
-            if (p.Pinned && p.Origin == site && !p.Unmade && !p.Guest) return true;
+            if (HeldSquad(p) && p.Origin == site) return true;
         return false;
     }
+
+    /// <summary>
+    /// Fills <paramref name="sites"/> with every site that holds squads (<see cref="HoldsSquads"/>), from one pass over the platoons.
+    /// </summary>
+    internal static void SitesHoldingSquads(World world, HashSet<int> sites)
+    {
+        sites.Clear();
+        foreach (var p in world.Platoons.All)
+            if (HeldSquad(p)) sites.Add(p.Origin);
+    }
+
+    /// <summary>
+    /// Whether a platoon is one of the save's squads of its <see cref="Platoon.Origin"/> town (<see cref="HoldsSquads"/>): pinned, neither a
+    /// never-made stand-in nor a mod's guest.
+    /// </summary>
+    static bool HeldSquad(Platoon p) => p.Pinned && !p.Unmade && !p.Guest;
 
     /// <summary>
     /// A town that makes its own residents at its load (not held: its pool not <c>started</c> and no other squad of the save's) drops its never-made
@@ -2405,7 +2450,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// <summary>
     /// The unique-character gate (<c>FUN_1405836e0</c>, docs/game/factions-squads-towns.md "Unique characters") on the members of a squad about to be
     /// made, in the serial phase so two squads planned at once cannot both make one: a free unique is claimed and made; a claimed one (made
-    /// elsewhere, dead) is replaced by its first <c>unique replacement spawn</c> (not gated, with a look rolled now; an animal keeps its look) or by
+    /// elsewhere, dead) is replaced by its first <c>unique replacement spawn</c> (not gated, with a look rolled now) or by
     /// nobody. The <c>animals</c> lists go through the same gate (<c>FUN_140583a10</c>). When the leader is gone the first member left leads.
     /// <paramref name="only"/>: the member indexes to gate, the rest pass (a new game's squad: only what its templates made).
     /// </summary>
@@ -2425,17 +2470,16 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
 
             gated ??= [.. built.Members.Take(i)];
             var replacements = record.GetReferences("unique replacement spawn");
-            if (replacements.Count == 0 || _data.Db.Find(replacements[0].TargetStringId) is null) continue;
+            if (replacements.Count == 0 || _data.Db.Find(replacements[0].TargetStringId) is not { } replacementRecord) continue;
             string replacement = replacements[0].TargetStringId;
+            bool repIsAnimal = replacementRecord.Type == FcsRecordType.AnimalCharacter;
             string? faction = built.Faction >= 0 && built.Faction < _data.Factions.Count ? _data.FactionRecord(built.Faction).Id : null;
             var customizers = CustomizersOf(world);
             int repSeed = (int)(Rng.Hash(world.Seed, Rng.StableHash(replacement) ^ (ulong)squadId << 32, RngPurpose.Spawn,
                 SeedSalts.MemberLook + (ulong)i) & 0x7FFFFFFF);
-            var look = member.Plan.IsAnimal
-                ? member.Appearance
-                : CreateLook(replacement, faction, built.Faction, repSeed, built.Plan.Template.Id, siteIndex, isPlayer: false, isAnimal: false,
-                    options: null, customizers, world.Tick, out _);
-            gated.Add(new BuiltMember(member.Plan with { RecordId = replacement }, look));
+            var look = CreateLook(replacement, faction, built.Faction, repSeed, built.Plan.Template.Id, siteIndex, isPlayer: false,
+                isAnimal: repIsAnimal, options: null, customizers, world.Tick, out _);
+            gated.Add(new BuiltMember(member.Plan with { RecordId = replacement, IsAnimal = repIsAnimal }, look));
         }
 
         if (gated is null) return built.Members;

@@ -17,8 +17,8 @@ namespace Meitou.Game.Administration;
 /// <summary>
 /// Dedicated server dashboard. Only the frame thread reads the hub or runs operator commands.
 /// </summary>
-sealed class AdminSite(WebApplication app, ReplicationHub hub, AdminMap map, AdminProperty property, CharacterHistory history, ServerLoad load)
-    : IDisposable
+sealed class AdminSite(WebApplication app, ReplicationHub hub, AdminMap map, AdminProperty property, CharacterHistory history, ServerLoad load,
+    ServerLive live) : IDisposable
 {
     #region Hosting
 
@@ -30,10 +30,10 @@ sealed class AdminSite(WebApplication app, ReplicationHub hub, AdminMap map, Adm
         var options = host.GameOptions;
         if (!options.Server || options.StopWithHost || options.AdminPort is not { } port) return null;
 
-        string? password = Environment.GetEnvironmentVariable(ServerHubHost.AdminPasswordVariable);
+        string? password = ServerHubHost.ResolveAdminPassword(options);
         if (string.IsNullOrEmpty(password))
         {
-            Console.WriteLine("admin     disabled without MEITOU_ADMIN_PASSWORD");
+            Console.WriteLine("admin     disabled without MEITOU_ADMIN_PASSWORD or adminPassword in meitou.server.json");
             return null;
         }
 
@@ -52,7 +52,8 @@ sealed class AdminSite(WebApplication app, ReplicationHub hub, AdminMap map, Adm
         var property = new AdminProperty(() => RconCommands.Scope(host));
         var history = new CharacterHistory(host.ActionLogs.Log);
         var load = new ServerLoad(hub.Stats, (options.ServerSettings() ?? new Meitou.Simulation.ServerScaling()).SendRate);
-        var site = new AdminSite(web, hub, map, property, history, load);
+        var live = new ServerLive(host, hub.Stats);
+        var site = new AdminSite(web, hub, map, property, history, load, live);
         var login = new OperatorLogin(password);
         web.Use((context, next) => Authenticate(context, next, login));
         web.MapGet("/", Page);
@@ -62,6 +63,7 @@ sealed class AdminSite(WebApplication app, ReplicationHub hub, AdminMap map, Adm
         web.MapGet("/api/locations", map.Locations);
         web.MapGet("/api/property", property.Groups);
         web.MapGet("/api/load", load.Samples);
+        web.MapGet("/api/live", live.Stats);
         web.MapPost("/api/rcon", site.Command);
         ListenFailure.Guard("admin", port, web.Start);
 
@@ -184,17 +186,18 @@ sealed class AdminSite(WebApplication app, ReplicationHub hub, AdminMap map, Adm
     internal void Measure(double tickMs) => load.Measure(tickMs);
 
     /// <summary>
-    /// Run a bounded batch of the same commands as the TCP listener.
+    /// Samples what the page shows of the world, then runs a bounded batch of the same commands as the TCP listener.
     /// </summary>
     internal void Poll(RconCommands commands)
     {
         map.Update(hub);
         property.Update();
+        live.Update();
 
         for (int i = 0; i < 4 && _pending.Reader.TryRead(out var item); i++)
         {
             var reply = item.Reply;
-            commands.Execute(item.Line, reply.SetResult, log: item.Line is not ("players --json" or "bans --json"));
+            commands.Execute(item.Line, reply.SetResult, log: item.Line is not ("players --json" or "bans --json" or "warnings --json"));
         }
     }
 

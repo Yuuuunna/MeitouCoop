@@ -197,6 +197,23 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
     static bool ClanKin(World world) => world.Settings.Server is { ClanKinLooks: true };
 
     /// <summary>
+    /// Brings the slots up to the table (a new or gone character's slot starts again) without rebuilding <see cref="_census"/>.
+    /// </summary>
+    void SyncSlots(CharacterTable table)
+    {
+        int n = table.HighWater;
+        GrowSlots(n);
+        _size = Math.Max(_size, n);
+        var next = table.Next;
+        for (int i = 0; i < n; i++)
+        {
+            int generation = next[i].Alive ? next[i].Generation : -1;
+            if (_slots[i].Generation != generation)
+                _slots[i] = new Slot { Generation = generation, Task = NoTask, ChaseStart = -1 };
+        }
+    }
+
+    /// <summary>
     /// Brings the slots up to the table (a new or gone character's slot starts again) and takes the tick's census for the looks.
     /// </summary>
     void Sync(World world)
@@ -702,7 +719,8 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
     #region Look
 
     /// <summary>
-    /// One look (or a finder's or a forced sense's read of the senses): the looker, what it reads, and the best target found so far.
+    /// One look (or a finder's or a forced sense's read of the senses): the looker, what it reads, and the best target found so far. Filled in
+    /// place (<see cref="LookScan"/>, a finder's <see cref="FoeScan"/>) and passed by reference only: never copied.
     /// </summary>
     struct Scan
     {
@@ -949,10 +967,9 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
         var prev = table.Previous;
         int every = world.Every(Settings.ScanEveryTicks);
 
-        for (int i = part.Start; i < part.End; i++)
+        foreach (int i in world.Awake(part))
         {
-            if (!prev[i].Alive || prev[i].Dormant || i >= _slots.Length || !world.Turn(i, every))
-                continue;   // its turn (the far cadence, World.Turn)
+            if (i >= _slots.Length || !world.Turn(i, every)) continue;   // its turn (the far cadence, World.Turn)
 
             if (_slots[i].Heard is { } heard) _slots[i].Heard = PruneHeard(heard, world);
             if (table.Cold(i) is not { Medical: not null } cold) continue;
@@ -981,8 +998,8 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
 
         // The player's characters attack on sight with the job or Hold's goal (offered to the decision step); an NPC decides by its own goals in
         // the chooser.
-        bool targets = looks && cold.IsPlayer && (HuntsEnemies(cold) || HoldsGround(cold));
-        var scan = NewScan(world, i, cold, war, MathF.Max(0, RangeOf(cold, Settings.SightRange)), effects);
+        bool targets = looks && cold.IsPlayer && (HuntsEnemies(world, cold) || HoldsGround(cold));
+        LookScan(out var scan, world, i, cold, war, MathF.Max(0, RangeOf(cold, Settings.SightRange)), effects);
 
         // A carried or knocked-out character only lets its senses fade (FUN_1405d00b0 runs FUN_14050c7c0 instead of the AI update when the get-up
         // test FUN_140598c20 fails): no gather, no sighting. One medically awake but lying (playing dead, or its knockout about to end) looks, so
@@ -1068,72 +1085,88 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
     }
 
     /// <summary>
-    /// A scan of the looker in <paramref name="i"/> with outdoor sight <paramref name="outdoor"/>; <paramref name="keepSenses"/> false reads a
-    /// block it does not keep.
+    /// Fills <paramref name="scan"/> for a look (or a forced sense) of the looker in <paramref name="i"/> with outdoor sight
+    /// <paramref name="outdoor"/>: what a finder reads (<see cref="FoeScan"/>) and the senses' own fields (<see cref="SenseFields"/>). The scan is
+    /// filled in the caller's local, not returned: a copy of the large struct cost more than the look's setup.
     /// </summary>
-    Scan NewScan(World world, int i, CharacterCold cold, WarTargets war, float outdoor, EffectBuffer? effects, bool keepSenses = true,
-        FoeFinder finder = FoeFinder.Enemies)
+    void LookScan(out Scan scan, World world, int i, CharacterCold cold, WarTargets war, float outdoor, EffectBuffer? effects)
     {
-        var prev = world.Characters.Previous;
-        var side = world.Players.OfCharacter(cold);
-        var scan = new Scan
-        {
-            Table = world.Characters,
-            Relations = Relations,
-            World = world,
-            Memory = Memory,
-            Self = i,
-            Faction = cold.Faction,
-            Squad = cold.SquadId,
-            Eye = prev[i].Position,
-            Cold = cold,
-            Side = side,
-            Human = world.Players.WithHuman(world, cold),
-            Aggro = this,
-            PlayerFaction = world.Players.IsPlayed(cold.Faction),
-            Range = world.Sight.MaxRange(i, outdoor),
-            Outdoor = outdoor,
-            Sight = world.Sight,
-            Best = -1,
-            BestD2 = float.MaxValue,
-            NewEnemy = -1,
-            BestScore = float.NegativeInfinity,
-            Combat = Combat,
-            Fights = Combat ?? world.SystemOf<CombatSystem>(),
-            Player = cold.IsPlayer,
-            Hold = Orders.Holding(cold) && cold.Fighter?.Crossbow is null,
-            HoldPost = Orders.Holding(cold) && !Orders.RangedExempt(cold),
-            Prone = cold.Medical?.Prone == true,
-            Animal = cold.Fighter?.IsAnimal == true,
-            HoldPoint = Orders.HoldPointOf(cold, prev[i].Position),
-            Seed = world.Seed,
-            Key = Rng.Key(new CharacterId(i, prev[i].Generation)),
-            Tick = (ulong)world.Tick,
-            Finder = finder,
-            War = war,
-            Towns = Towns,
-            PlayerSlots = _census.PlayerSlotsOf(cold.Faction),
-            ClanKin = ClanKin(world),
-            SharedBudget = world.Settings.Server?.SharedPerLook ?? int.MaxValue,
-            FighterSlots = _census.FighterSlots,
-            Employer = EmployerOf(world, cold, out bool allies, out bool defending),
-            EmployerAllies = allies,
-            EmployerTags = allies || defending,
-            Home = finder == FoeFinder.Territory ? Territory(cold) : default,
-            Spots = _slots[i].Spots,
-            Heard = _slots[i].Heard,
-            Sightings = effects is null ? null : s_sightings ??= [],
-            Effects = effects,
-            Block = keepSenses ? _slots[i].Senses ??= new SenseBlock() : _slots[i].Senses ?? new SenseBlock(),
-            FightTarget = cold.InCombat && (Combat ?? world.SystemOf<CombatSystem>()) is { } combat
-                ? combat.StateOf(new CharacterId(i, prev[i].Generation)).TargetSlot : -1,
-            SharedSquad = SharedSquadOf(world, cold),
-            Shared = _shared,
-            SharedReach = 2 * world.Sight.SightRange(i, outdoor),
-        };
-        scan.SharedAges = scan.SharedSquad is { } squad && _shared.Ages(world, squad);
+        FoeScan(out scan, world, i, cold, war, FoeFinder.Enemies, keepSenses: true);
+        SenseFields(ref scan, world, i, cold, outdoor, effects);
+    }
 
-        return scan;
+    /// <summary>
+    /// Fills <paramref name="scan"/> with what a finder's read of the senses takes (<see cref="Pick"/>, <see cref="Candidate"/>,
+    /// <see cref="Score"/>) for the looker in <paramref name="i"/>; the senses' own fields (<see cref="SenseFields"/>) stay at their defaults, as no
+    /// finder reads them. <paramref name="keepSenses"/> false reads a block it does not keep.
+    /// </summary>
+    void FoeScan(out Scan scan, World world, int i, CharacterCold cold, WarTargets war, FoeFinder finder, bool keepSenses)
+    {
+        var at = world.Characters.Previous[i].Position;
+        scan = default;
+
+        scan.Table = world.Characters;
+        scan.Relations = Relations;
+        scan.World = world;
+        scan.Memory = Memory;
+        scan.Self = i;
+        scan.Faction = cold.Faction;
+        scan.Squad = cold.SquadId;
+        scan.Eye = at;
+        scan.Cold = cold;
+        scan.Human = world.Players.WithHuman(world, cold);
+        scan.Aggro = this;
+        scan.Sight = world.Sight;
+        scan.Best = -1;
+        scan.BestD2 = float.MaxValue;
+        scan.NewEnemy = -1;
+        scan.BestScore = float.NegativeInfinity;
+        scan.Combat = Combat;
+        scan.Player = cold.IsPlayer;
+        scan.Hold = Orders.Holding(cold) && cold.Fighter?.Crossbow is null;
+        scan.HoldPost = Orders.Holding(cold) && !Orders.RangedExempt(cold);
+        scan.Prone = cold.Medical?.Prone == true;
+        scan.Animal = cold.Fighter?.IsAnimal == true;
+        scan.HoldPoint = Orders.HoldPointOf(cold, at);
+        scan.Tick = (ulong)world.Tick;
+        scan.Finder = finder;
+        scan.War = war;
+        scan.Towns = Towns;
+        scan.Employer = EmployerOf(world, cold, out bool allies, out bool defending);
+        scan.EmployerAllies = allies;
+        scan.EmployerTags = allies || defending;
+        scan.Home = finder == FoeFinder.Territory ? Territory(cold) : default;
+        scan.Block = keepSenses ? _slots[i].Senses ??= new SenseBlock() : _slots[i].Senses ?? new SenseBlock();
+    }
+
+    /// <summary>
+    /// The fields only the senses read (<see cref="Look"/>, <see cref="Fade"/> and the forced sense): sight and hearing, the gather's lists, the
+    /// spot meters, the looker's fight and the squad's shared sightings.
+    /// </summary>
+    void SenseFields(ref Scan scan, World world, int i, CharacterCold cold, float outdoor, EffectBuffer? effects)
+    {
+        var id = new CharacterId(i, world.Characters.Previous[i].Generation);
+
+        scan.Side = world.Players.OfCharacter(cold);
+        scan.PlayerFaction = world.Players.IsPlayed(cold.Faction);
+        scan.Range = world.Sight.MaxRange(i, outdoor);
+        scan.Outdoor = outdoor;
+        scan.Fights = Combat ?? world.SystemOf<CombatSystem>();
+        scan.Seed = world.Seed;
+        scan.Key = Rng.Key(id);
+        scan.PlayerSlots = _census.PlayerSlotsOf(cold.Faction);
+        scan.ClanKin = ClanKin(world);
+        scan.SharedBudget = world.Settings.Server?.SharedPerLook ?? int.MaxValue;
+        scan.FighterSlots = _census.FighterSlots;
+        scan.Spots = _slots[i].Spots;
+        scan.Heard = _slots[i].Heard;
+        scan.Sightings = effects is null ? null : s_sightings ??= [];
+        scan.Effects = effects;
+        scan.FightTarget = cold.InCombat && scan.Fights is { } combat ? combat.StateOf(id).TargetSlot : -1;
+        scan.SharedSquad = SharedSquadOf(world, cold);
+        scan.Shared = _shared;
+        scan.SharedReach = 2 * world.Sight.SightRange(i, outdoor);
+        scan.SharedAges = scan.SharedSquad is { } squad && _shared.Ages(world, squad);
     }
 
     /// <summary>
@@ -1232,11 +1265,15 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
         VisitShared(ref s);
         s.Gathered = 0;
         s.FarPass = false;
-        s.World.Grid.Query(s.Eye.X, s.Eye.Z, GatherNear, ref s, Visit);
+
+        // The grid passes over those beyond the query's radius from the eye on the ground plane, whom Visit turns away before it changes
+        // anything: the near pass keeps only those within GatherNear, the far pass those within the range or NoiseFar, and the range is
+        // never negative (LookScan's outdoor sight is at least 0), so the larger of the two squared is the far query's radius squared.
+        s.World.Grid.QueryWithinWhile(s.Eye.X, s.Eye.Z, GatherNear, ref s, Visit);
         if (!s.Far || s.Gathered >= GatherCap) return;
 
         s.FarPass = true;
-        s.World.Grid.Query(s.Eye.X, s.Eye.Z, MathF.Max(s.Range, NoiseFar), ref s, Visit);
+        s.World.Grid.QueryWithinWhile(s.Eye.X, s.Eye.Z, MathF.Max(s.Range, NoiseFar), ref s, Visit);
     }
 
     /// <summary>
@@ -1312,7 +1349,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
         }
 
         var war = cold.SquadId >= 0 && world.Squads.Find(cold.SquadId) is { War.IsSet: true } assaulting ? assaulting.War : WarTargets.None;
-        var scan = NewScan(world, looker, cold, war, MathF.Max(0, RangeOf(cold, Settings.SightRange)), null);
+        LookScan(out var scan, world, looker, cold, war, MathF.Max(0, RangeOf(cold, Settings.SightRange)), null);
         scan.FullTags = true;
         var entry = new SenseEntry { Target = target, Generation = gen };
         Refresh(ref scan, ref entry, target, tc, true, false);
@@ -1519,31 +1556,35 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
     /// <summary>
     /// The gather (<c>FUN_14085a8d0</c>): a character within the look's reach that has no entry yet (those with one were sensed or decayed before) is
     /// sensed, and kept as a new entry when seen or heard; the near pass and the far pass of <see cref="Look"/> take up to the engine cap
-    /// (<see cref="GatherCap"/>; the original has none).
+    /// (<see cref="GatherCap"/>; the original has none), returning false once the cap is reached so the grid stops scanning remaining cells.
     /// </summary>
-    static void Visit(int slot, ref Scan s)
+    static bool Visit(int slot, ref Scan s)
     {
-        if (slot == s.Self) return;
+        int cap = s.FarPass ? GatherCap : GatherCap + GatherExtra;
+        if (s.Gathered >= cap) return false;
+        if (slot == s.Self) return true;
 
         ref readonly var other = ref s.Table.Previous[slot];
 
         // The range is on the ground plane (X/Z), as the original's gather over the grid (<c>FUN_1409ff210</c>, Verified).
         float d2 = Vector2.DistanceSquared(new Vector2(other.Position.X, other.Position.Z), new Vector2(s.Eye.X, s.Eye.Z));
-        if (s.FarPass ? d2 <= GatherNear * GatherNear || s.Gathered >= GatherCap || d2 > s.Range * s.Range && d2 > NoiseFar * NoiseFar
-            : d2 > GatherNear * GatherNear || s.Gathered >= GatherCap + GatherExtra) return;
+        if (s.FarPass ? d2 <= GatherNear * GatherNear || d2 > s.Range * s.Range && d2 > NoiseFar * NoiseFar
+            : d2 > GatherNear * GatherNear)
+            return true;
 
         var list = s.Block.EntryList;
         int at = s.Block.LowerBound(slot);
-        if (at < list.Count && list[at].Target == slot) return;
+        if (at < list.Count && list[at].Target == slot) return true;
 
         s.Gathered++;
-        if (s.Table.Cold(slot) is not { } c || !SenseOne(ref s, slot, c, out bool seen, out bool heard)) return;
+        if (s.Table.Cold(slot) is not { } c || !SenseOne(ref s, slot, c, out bool seen, out bool heard)) return s.Gathered < cap;
 
         var e = new SenseEntry { Target = slot, Generation = other.Generation };
         Refresh(ref s, ref e, slot, c, seen, heard);
         Count(ref s, e, c);
         Insert(s.Block, at, e, (long)s.Tick, s.Eye);
         if (s.NewEnemy < 0 && IsEnemy(e)) s.NewEnemy = slot;
+        return s.Gathered < cap;
     }
 
     /// <summary>
@@ -1908,6 +1949,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
         if (!c.InCombat || c.Medical is not { Incapacitated: false } || s.Fights is not { } combat) return;
 
         var (ft, fg) = combat.TargetOf(slot, other.Generation);
+        if (s.World.Players.Sparring.Opponent(slot) == ft) return;
 
         if (ft == s.Self && fg == prev[s.Self].Generation)
         {
@@ -2259,8 +2301,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
             return CharacterId.None;
         }
 
-        float range = MathF.Max(0, RangeOf(cold, Settings.SightRange));
-        var scan = NewScan(world, slot, cold, war, range, null, keepSenses: false, finder);
+        FoeScan(out var scan, world, slot, cold, war, finder, keepSenses: false);
         scan.Pending = pending;
         Pick(ref scan);
 
@@ -2287,8 +2328,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
             return CharacterId.None;
         }
 
-        var scan = NewScan(world, slot, cold, WarTargets.None, MathF.Max(0, RangeOf(cold, Settings.SightRange)), null, keepSenses: false,
-            FoeFinder.MasterEnemies);
+        FoeScan(out var scan, world, slot, cold, WarTargets.None, FoeFinder.MasterEnemies, keepSenses: false);
         scan.Pending = pending;
 
         foreach (var e in own.EntryList)
@@ -2355,7 +2395,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
 
         int owner = towns.FactionOfSite(town.Site);
         var fights = Combat ?? world.SystemOf<CombatSystem>();
-        var scan = NewScan(world, slot, cold, war, MathF.Max(0, RangeOf(cold, Settings.SightRange)), null, keepSenses: false, FoeFinder.TroubleMakers);
+        FoeScan(out var scan, world, slot, cold, war, FoeFinder.TroubleMakers, keepSenses: false);
         scan.Pending = pending;
 
         foreach (var e in own.EntryList)
@@ -2776,12 +2816,14 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
             && cold.Medical is { Prone: false };
 
     /// <summary>
-    /// Whether one of the player's characters looks for enemies like an NPC: it has the job 16 "Attacking enemies" and the row's desire
-    /// (<see cref="WantsToAttack"/>). Whether its sighting is attacked is the chooser's (<see cref="AttackJob"/>: its orders, goals and higher jobs
-    /// first).
+    /// Whether one of the player's characters looks for enemies like an NPC: it has the job 16 "Attacking enemies", its jobs switch lets that job
+    /// run (always, unless every job is off: <see cref="Production.PermaJobs.SwitchLets(World, CharacterCold, Data.Gameplay.Ai.TaskType)"/>) and
+    /// the row's desire (<see cref="WantsToAttack"/>). Whether its sighting is attacked is the chooser's (<see cref="AttackJob"/>: its orders, goals
+    /// and higher jobs first).
     /// </summary>
-    static bool HuntsEnemies(CharacterCold cold) =>
-        WantsToAttack(cold) && Production.PermaJobs.IndexOf(cold, Data.Gameplay.Ai.TaskType.AttackEnemies) >= 0;
+    static bool HuntsEnemies(World world, CharacterCold cold) =>
+        WantsToAttack(cold) && Production.PermaJobs.SwitchLets(world, cold, Data.Gameplay.Ai.TaskType.AttackEnemies)
+            && Production.PermaJobs.IndexOf(cold, Data.Gameplay.Ai.TaskType.AttackEnemies) >= 0;
 
     #endregion
 
@@ -3097,7 +3139,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
         if ((uint)slot >= (uint)_slots.Length) Sync(world);
 
         var war = cold.SquadId >= 0 && world.Squads.Find(cold.SquadId) is { War.IsSet: true } assaulting ? assaulting.War : WarTargets.None;
-        var scan = NewScan(world, slot, cold, war, MathF.Max(0, RangeOf(cold, Settings.SightRange)), null, keepSenses: false);
+        FoeScan(out var scan, world, slot, cold, war, FoeFinder.Enemies, keepSenses: false);
         Candidate(ref scan, target, targetCold);
         return scan.Best == target;
     }
@@ -3148,7 +3190,7 @@ public sealed class AggroSystem(FactionRelations relations, AggroSettings? setti
     public void SlowWorld(World world)
     {
         var table = world.Characters;
-        Sync(world);   // characters spawned this tick
+        SyncSlots(table);   // characters spawned this tick (nothing reads _census after Act)
         if (!Settings.AttackOnSight) return;
 
         var next = table.Next;

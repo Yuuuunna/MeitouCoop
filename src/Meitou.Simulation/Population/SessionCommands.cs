@@ -15,7 +15,8 @@ static class SessionCommands
     /// (<see cref="PopulationSystem.ApplySessionCommands"/>), so a paused server still seats a player who joins.
     /// </summary>
     internal static bool Is(SimCommand command) =>
-        command is SeatJoinCommand or PlayerModeCommand or MutualWarCommand or TreatyCommand or SeatFactionCommand or RestartClanCommand;
+        command is SeatJoinCommand or PlayerModeCommand or MutualWarCommand or TreatyCommand or SeatFactionCommand
+            or RecoverOwnershipCommand or RestartClanCommand;
 
     /// <summary>
     /// Applies <paramref name="command"/> when it is a session command from an eligible seat.
@@ -38,23 +39,11 @@ static class SessionCommands
             case SeatFactionCommand give:
                 Give(world, population, data, give);
                 break;
+            case RecoverOwnershipCommand recovery:
+                Leadership.RecoverOwnership(world, recovery);
+                break;
             case PlayerModeCommand mode:
-                world.Players.Mode = mode.Mode;
-                if (mode.Mode == PlayerMode.FreeClans && world.Players.Factions[0].InCreation)
-                {
-                    var shared = world.Players.Factions[0];
-                    shared.InCreation = false;
-                    shared.InitialCreationMembers = null;
-                    foreach (var s in world.Players.Seats)
-                    {
-                        if (s.Faction == shared && s.OwnsFactionCreation)
-                        {
-                            s.OwnsFactionCreation = false;
-                            s.Starter = CharacterId.None;
-                            s.CreationMembers = null;
-                        }
-                    }
-                }
+                SetMode(world, mode.Mode);
                 break;
             case MutualWarCommand mutual:
                 Diplomacy.SetMutualWar(world, mutual.On);
@@ -62,6 +51,34 @@ static class SessionCommands
             case TreatyCommand treaty:
                 SetTreaty(world, data, treaty);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Puts the roster in <paramref name="mode"/> where the world may change to it (<see cref="PlayerModes.MayBecome"/>: clans stay clans); going
+    /// to clans ends a creation the shared faction was still in.
+    /// </summary>
+    static void SetMode(World world, PlayerMode mode)
+    {
+        if (!world.Players.Mode.MayBecome(mode)) return;
+
+        world.Players.Mode = mode;
+        if (mode == PlayerMode.FreeClans && world.Players.Factions[0].InCreation) EndSharedCreation(world.Players);
+    }
+
+    /// <summary>
+    /// Ends the creation of the shared faction and of the seats that owned it.
+    /// </summary>
+    static void EndSharedCreation(PlayerRoster players)
+    {
+        var shared = players.Factions[0];
+        shared.InCreation = false;
+        shared.InitialCreationMembers = null;
+        foreach (var seat in players.Seats.Where(s => s.Faction == shared && s.OwnsFactionCreation))
+        {
+            seat.OwnsFactionCreation = false;
+            seat.Starter = CharacterId.None;
+            seat.CreationMembers = null;
         }
     }
 
@@ -215,6 +232,7 @@ static class SessionCommands
         string name = ClanMembership.FreeName(world, data, ClanMembership.DefaultName(seat.Name), alone ? old : null);
         if (Clans.Add(world, data, ClanMembership.FreeId(data), name) is not { } clan) return;
 
+        ClanMembership.ForgetJoinedWith(world, seat);
         players.MoveSeat(seat, clan);
         Start(world, population, start, seat);
         if (alone) End(world, data, old);
@@ -286,6 +304,7 @@ static class SessionCommands
             return;
         }
 
+        ClanMembership.ForgetJoinedWith(world, seat);
         players.MoveSeat(seat, faction);
         SquadManagement.SelectLeader(world, seat);
         population.WakeSleepers(world, faction);

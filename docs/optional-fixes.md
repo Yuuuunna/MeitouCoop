@@ -81,6 +81,12 @@ original's behaviour), or is to get one.
   ([no room](game/buildings-production.md#material-delivery)).
 - **Fix** (Fixes page `Builders keep what they fetch`, on by default): [hauling](game/buildings-production.md#hauling).
 
+## Repair beds for skeletons (#3060)
+
+- **Original** (**Observed**, [bed search](game/locks.md#beds)): the automatic search considers regular beds only.
+- **Fix** (on by default, host setting `FixRepairBeds`): carriers try eligible repair beds first for a robot, then regular beds. A repair bed alone
+  can enable a robot rescue. Explicit bed orders and characters choosing their own beds are unchanged.
+
 ## Leaders get up from bed to reign (#1670)
 
 - **Original** (**Verified**, decompile and the data): a package leader with a throne scores 255 Reigning at 1.0 (desire AI slot 67 and the
@@ -273,9 +279,20 @@ original's behaviour), or is to get one.
   `Small / Medium / Large Backpack` and 13 helmets on `helmets_masks_HI.dds`). Because `dont colorise` suppresses dye display, 34 base `CHARACTER`
   records carrying a faction or character colour scheme (such as `Holy Priest`, `Ninja Guard`, `Samurai`, `Elite Hunter`, `The Vault Warden`) and
   player-crafted copies wearing a faction dye show those pieces undyed.
-- **Tweak** (Advanced optional setting "Dye all colourable player gear", `UserConfig.DyeAllPlayerGear`, `ItemColours.ColouriseAll`, off by default):
-  bypasses `dont colorise` for player faction characters and their inventory icons in `ItemColours.IsExempt`, `ItemIcons.ColourOf`,
-  `CharacterRenderer` and `FactionDyePreviewHost`, so player faction `ARMOUR` and `CONTAINER` items whose material has a `color map` display their
-  assigned dye live (both singleplayer and multiplayer, on Vulkan and Metal), while NPC factions stay untouched. Off honours `dont colorise` as in
-  the original. A config file from before 0.28.1 whose `fixColouriseAll` (the switch's earlier name, on by default) is on
+- **Observed** in Meitou (Advanced, "Dye all colourable player gear"). Off respects `dont colorise`. Per item lets player factions opt in
+  on individual pieces with a colour map. On shows dye on all such player gear by default. Normally dyeable gear starts enabled in all modes.
+  The drop below the inventory eye toggles dye on that item. Its explicit choice (`meitou dye`) travels with it and overrides client defaults
+  for everyone who sees it, including when PvP reveals hidden gear. The eye still controls whether the gear itself is visible.
+  On servers, `--dye-all-gear <off|per-item|on>` (`dyeAllGear` in `meitou.server.json`, default `per-item`) overrides this setting for every
+  client (`WorldRules.DyeAllGear`, shown as "Overridden by host"), and `off` blocks enabling dye on `dont colorise` items server-side.
+  A config file from before 0.28.1 whose `fixColouriseAll` (the switch's earlier name, on by default) is on
   has the setting turned on when it is read (`UserConfig.MigrateDyeAllGear`, layout 9; #2690).
+
+## Shots through a closed gate (#2949)
+
+- **Original** (**Verified** with the harness, [line of fire](game/combat.md#line-of-fire-and-the-hit-shape)): door parts are in neither the line of
+  fire's nor the bolt flight's mask, so crossbowmen and turrets shoot through a closed, locked gate and their bolts hit.
+- **Fix** (Fixes setting "Gates stop shots", `CombatSystem.GatesStopShots`, off by default): a gate's leaf that is whole and less than 0.6 open (as the
+  navmesh counts it shut) stops the line of fire, the closing ray and bolts as a building does, an upright rectangle at its closed place
+  (`GateLeaves`, `CombatSystem.ShotHit`): a crossbowman walks closer instead, a turret holds, a bolt lands on the leaf. Other doors and sight are
+  unchanged. The server's value rules in multiplayer. Off keeps the original's shots.

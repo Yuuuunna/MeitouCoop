@@ -68,7 +68,9 @@ internal static class CommandGuards
         TakeOffShacklesOrder c => Own(world, seat, c.Wearer) ? c : null,
         ReadMapItem c => Own(world, seat, c.Character) ? c : null,
         ArrangeInventory c => Own(world, seat, c.Character) ? c : null,
+        SetItemDye c => Own(world, seat, c.Character) && c.Section is { Length: <= MaxKey } && c.Record is { Length: <= MaxKey } ? c : null,
         SetSlotHidden c => Own(world, seat, c.Character) && c.Section is { Length: <= MaxKey } ? c : null,
+        RotateHeld or RotateItem when !world.RotateItems => null,
         RotateItem c => Own(world, seat, c.Character) ? c : null,
         QuickMoveItem c => Own(world, seat, c.Character) && OwnOrNone(world, seat, c.Into) ? c : null,
         PutInMachine c => Own(world, seat, c.Character) ? c : null,
@@ -102,6 +104,7 @@ internal static class CommandGuards
         LinkInnChestCommand c => c.Chest.Length <= MaxKey && (c.Bed?.Length ?? 0) <= MaxKey ? c : null,
         RentInnUnitCommand c => c.Site.Length <= MaxKey && c.ExpectedRent is > 0 and <= HouseMarket.MaxPrice ? c : null,
         EndInnLeaseCommand c => c.Site.Length <= MaxKey ? c : null,
+        SparCommand c => c.MaySend(Own(world, seat, c.From), Own(world, seat, c.Target)) ? c : null,
         OfferPickUpCommand c => OwnList(world, seat, c.Carriers) is { } own ? c with { Carriers = own } : null,
         AcceptPickUpOfferCommand c => Own(world, seat, c.Target) ? c : null,
         DeclinePickUpOfferCommand c => Own(world, seat, c.Target) || Own(world, seat, c.Carrier) ? c : null,
@@ -161,10 +164,16 @@ internal static class CommandGuards
     }
 
     /// <summary>
-    /// <see cref="OwnList"/> of at most <see cref="MaxMovers"/> characters (null for a longer list).
+    /// Clan moves respect the character's original member even when the squad has been delegated since joining.
     /// </summary>
-    static IReadOnlyList<CharacterId>? OwnBounded(World world, PlayerSeat seat, IReadOnlyList<CharacterId> ids) =>
-        ids.Count <= MaxMovers ? OwnList(world, seat, ids) : null;
+    static IReadOnlyList<CharacterId>? OwnBounded(World world, PlayerSeat seat, IReadOnlyList<CharacterId> ids)
+    {
+        if (ids.Count > MaxMovers) return null;
+        if (ids.Count == 0) return ids;
+
+        var own = ids.Where(id => Factions.Clans.CanTake(world.Characters, seat, id)).ToArray();
+        return own.Length == 0 ? null : own;
+    }
 
     /// <summary>
     /// Whether <paramref name="site"/> is a building site of the seat's faction.

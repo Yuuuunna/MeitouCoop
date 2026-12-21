@@ -51,7 +51,7 @@ public sealed partial class CaptiveSystem
                 yield return s;
         }
 
-        for (int s = 0; s < table.HighWater; s++)
+        foreach (int s in table.Slots(ColdColumn.SlaveState, 1))
         {
             if (!table.Next[s].Alive || table.Cold(s) is not { SlaveState: 1, Medical.Dead: false } c) continue;
             if (c.SlaveMaster == squad.Id && c.SquadId != squad.Id) yield return s;
@@ -195,8 +195,9 @@ public sealed partial class CaptiveSystem
         c = table.Cold(s)!;
         if (Spared(cold, c)) return false;
 
-        // 217 (FUN_1408cc600): dropped for a down or crippled occupant, or one its squad mates' claims rule out.
-        bool unfit = c.IsPlayer || c.Medical is { Incapacitated: true } || CombatSystem.IsCrippled(c);
+        // 217 (FUN_1408cc600): dropped for a down or crippled occupant, or one its squad mates' claims rule out. A player character is
+        // taken too: the finder reads the player flag of the cage's owner only, never of the occupant (#2954).
+        bool unfit = c.Medical is { Incapacitated: true } || CombatSystem.IsCrippled(c);
         if (export) return !unfit && !ExportClaimed(goals!, asker, cold, f, table.IdOf(s));
 
         if (unholy) return c.Appearance is { Female: true } || c.Race?.StringId != cold.Race?.StringId;

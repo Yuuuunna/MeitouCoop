@@ -29,6 +29,7 @@ Acid Rain ({1} protection)
 Acid!
 Active:
 Actual Growth Time:
+Actual Num Residents:
 Add squad
 Adding materials
 Advanced
@@ -100,6 +101,7 @@ Bounty:
 Brightness
 Broken
 Build
+Build mode
 Building
 Building '{1}' construction complete at '{2}'.
 Building '{1}' construction complete.
@@ -276,6 +278,7 @@ FXAA
 Faction Name
 Faction Uniform:
 Faction name
+Faction:
 Failed
 Failed to learn from blueprint: Technology requirements not met
 Failed to load the core '{1}' file.
@@ -315,6 +318,7 @@ Funds
 Gameplay
 Gas
 Gender:
+General
 Get in
 Global damage multiplier
 Goal:
@@ -347,6 +351,7 @@ High quality armour crafted by the renowned smith {1} of {2}.
 Hit Points:
 Hold
 Hold middle mouse button to rotate the camera
+Hostile Occupiers:
 How much you look like an escaped slave. Based on how you are dressed/undressed. Wearing shackles and rags is a big giveaway. Try to avoid hanging around too long near people who may recognise you.
 Hunger
 Hunger Rate:
@@ -407,6 +412,7 @@ It will no longer close and needs to be repaired.
 Jobs
 KO point:
 Katana class
+Key bindings
 Katanas
 Keep your [Looks Like A Slave] level as low as possible, wear clothing or disguises and find a plastic surgeon to restore your hair. Don't get spotted.
 Keep your [Looks Like A Slave] level as low as possible, wear clothing or disguises and find a plastic surgeon to restore your hair. You should be safe if you stay out of towns.
@@ -515,6 +521,7 @@ Nothing Queued
 Nothing has been ordered for crafting.
 Notorious: The bounty will never expire.
 Now create your first character. Use the 'Confirm' button when finished.
+Num Roaming Squads:
 Num workers:
 Number of Plants
 Number of nests multiplier
@@ -544,6 +551,7 @@ Out of water. Growth rate will be significantly reduced and your plants may die.
 Output
 Output full
 Overloaded
+Overview
 Overwrite save '{1}'?
 PAUSE CONSTRUCTION
 Pause Game
@@ -611,6 +619,7 @@ Recovery coma
 Recovery rate: {1}x
 Relations with {1} decreased by {2}
 Relations with {1} improved by {2}
+Relations:
 Reload time:
 Reloading...
 Repair
@@ -626,12 +635,16 @@ Research speed
 Reset
 Reset Tutorials
 Reset squad positions
+Residents max:
+Residents:
 Resting/KO state:
 Resulting Accuracy Deviation:
 Resume
 Revert
 Right-Click
 Right-click to learn tech
+Roaming Population:
+Roaming currentMax/desiredMax:
 Robotics
 Robotics:
 Roll
@@ -989,10 +1002,13 @@ AgX (KenshiNative)
 Alert
 Ancient
 Arach
+Arm of Okran
 Ashlands
 Background
 Bad
 Bast
+Berserker Country
+Bip01 Prop2
 Bip01 Spine2
 Bonefields
 Border Zone
@@ -1007,18 +1023,21 @@ Cascadia Mono, Consolas, DejaVu Sans Mono, Menlo, monospace
 Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace
 Center
 Character Highlight
+Cheaters Run
 Choice
 Client
 Copper drill
 Crushed
 DLAA
 DLSS
+Darkfinger
 Datapanel
 Deadlands
 Debug
 Disarm
 Disguises
 Dodge back
+Dreg
 Drifter's Boots
 Drifter's Leather Pants
 Durability
@@ -1028,21 +1047,34 @@ Dustcoat
 Eaten
 Elemental Enchantment
 Enter
+FSR 3.1
+FSR 4
 Field
+Fishman Island
 Flats Lagoon
 Floodlands
 Fog Islands
+Forbidden Isle
 Frame
 GTAO
 Generator
 Good
+Greenbeach
+Grey Desert
 Greyed
+Greyshelf
 Group
+Gut
 HCenter Top
 HCenter VCenter
+Heng
+Hidden Forest
+High Bonefields
 Hover
+Howler Maze
 Hurt
 Iron Hat
+Iron Valleys
 It. Tickles. Me
 Jame
 Jog
@@ -1066,8 +1098,11 @@ Metal
 Mg
 Movement
 Nest
+Northern Coast
 Notifications
 Obedience
+Okran's Gulf
+Okran's Valley
 OpenAL Soft on 
 Outpost
 Paladin
@@ -1078,6 +1113,7 @@ Portrait
 Prison
 Purple Sands
 Quiet
+Raptor Island
 Rebirth
 Red
 Right
@@ -1092,28 +1128,43 @@ SSAO
 Search bar
 Secondary
 Shem
+Shun
+Sinkuun
 Skimsands
 Skinner's Roam
 Slider
 Small Backpack
+Sniper Valley
+Sonorous Dark
+South Wetlands
 Sparring
 Speed Menu
+Spider Plains
 Spine Canyon
 Stenn Desert
 Stobe's Gamble
 Stobe's Garden
+Stormgap Coast
 Stretch
+Surfaces
 Swamp Turtle FIX
 Tab
 Tab / H
+The Black Desert
 The Crags
 The Crater
 The Eye
 The Great Desert
+The Grid
 The Holy Nation
+The Hook
+The Iron Trail
 The Outlands
+The Pits
+The Pits East
 The Shrieking Forest
 The Swamp
+The Unwanted Zone
 Title
 Title dust
 Tooltip
@@ -1126,7 +1177,10 @@ Village
 Visible
 Vulkan
 Walk
+Watcher's Rim
 Watchtower
+Water wave resolution (FFT size)
+Wend
 White
 Widget
 Work for Cats - Get Hired at NPC Workbenches
@@ -1220,7 +1274,7 @@ URL:Meitou join link
 [MeitouClient] Cannibalism Port
 [MeitouClient] Nitoryu Port
 [MeitouClient] Sparring Port
-[MeitouClient] Lost Property Barrel
+[MeitouClient & Kenshi] Lost Property Barrel
 [MeitouClient] Skill Level Up Info Port
 [MeitouClient] Execution
 [Meitou] Proving Grounds
@@ -1259,6 +1313,8 @@ Extra Inventory Sections Plugin
 Go Prone
 Guild Escort Contracts
 SHIFT
+
+Meitou mods v1
 
 # Build controls: key combinations and direction symbols, without translatable words.
 + / Alt+↑
@@ -1466,3 +1522,14 @@ Clan {1}: {2} · {3} cats · {4} squad(s), {5} char(s), {6} outpost(s), {7} site
 Account {1} (#{2}) -> {3}{4}
 listening on
 yyyy-MM-dd HH:mm:ss
+
+# Controls overview: printed physical key legends and keyboard shape identifiers, not UI prose.
+ANSI
+Caps Lock
+Cmd
+Menu
+Num Lock
+Pause
+Scroll Lock
+Super
+Win

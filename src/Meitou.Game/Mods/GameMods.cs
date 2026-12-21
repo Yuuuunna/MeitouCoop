@@ -868,7 +868,7 @@ group.Changed += s =>
         var glows = Mods?.Glows ?? _replicaGlows;
         if (glows is null) return;
         long epoch = host.Session?.Epoch ?? 0;
-        double now = host.Session?.Clock.GameSeconds ?? 0;
+        double now = host.Session?.ShownGameSeconds ?? 0;
         if (_glowsFor.Epoch != epoch)
         {
             _glowsFor = (epoch, now);
@@ -1006,6 +1006,7 @@ group.Changed += s =>
         {
             mods.Navigation.Nav ??= () => host.Nav;
             if (host.Session is WorldSession local) local.World.NavShapes = mods.Navigation;
+            host.Characters.Motions.Clear();
             (_frame ??= new ModFrame(host)).Advance();
             mods.DeliverFrame(_frame);
         }

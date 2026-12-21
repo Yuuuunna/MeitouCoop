@@ -33,6 +33,11 @@ public sealed class PlayerRoster
     const int ScanLimit = 8;
 
     /// <summary>
+    /// Verified alternate logins for saved faction members.
+    /// </summary>
+    internal MemberLogins Logins { get; } = new();
+
+    /// <summary>
     /// The player ids bound to a faction (<see cref="Bind"/>), in the order bound.
     /// </summary>
     readonly List<(string PlayerId, PlayerFaction Faction)> _bindings = [];
@@ -41,6 +46,22 @@ public sealed class PlayerRoster
     /// The <see cref="PlayerState"/> of each seat, by <see cref="PlayerSeat.Id"/> (<see cref="ViewOf"/>); the first is <see cref="World.Player"/>.
     /// </summary>
     readonly List<PlayerState> _views;
+
+    /// <summary>
+    /// Non-null held items across seats stamped serially before <see cref="World"/>'s parallel phases so <see cref="WeightOf"/> avoids scanning
+    /// every seat for every stepped character.
+    /// </summary>
+    readonly List<HeldItem> _actHeld = [];
+
+    /// <summary>
+    /// Inspected character ids across seats stamped serially before <see cref="World"/>'s parallel phases so <see cref="Inspects"/> is O(1).
+    /// </summary>
+    readonly HashSet<CharacterId> _actInspected = [];
+
+    /// <summary>
+    /// True while <see cref="_actHeld"/> and <see cref="_actInspected"/> hold a live parallel-phase snapshot.
+    /// </summary>
+    bool _actViewActive;
 
     /// <summary>
     /// The roster of <paramref name="first"/>'s seat and faction.
@@ -126,6 +147,39 @@ public sealed class PlayerRoster
         }
 
         return seats;
+    }
+
+    /// <summary>
+    /// How many distinct human players belong to <paramref name="faction"/>: remote seats (1 and up) plus offline bound player ids
+    /// (<see cref="Bindings"/>), so a server restart never shrinks a faction's character cap while members have not reconnected yet.
+    /// </summary>
+    public int HumanMembersOf(PlayerFaction faction)
+    {
+        int count = 0;
+        foreach (var seat in _seats)
+        {
+            if (seat.Id > 0 && seat.Faction == faction) count++;
+        }
+
+        foreach (var (playerId, bound) in _bindings)
+        {
+            if (bound == faction && !IsSeatedOn(playerId, faction)) count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="playerId"/> holds a remote seat (1 and up) on <paramref name="faction"/>.
+    /// </summary>
+    bool IsSeatedOn(string playerId, PlayerFaction faction)
+    {
+        foreach (var seat in _seats)
+        {
+            if (seat.Id > 0 && seat.Faction == faction && seat.PlayerId == playerId) return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -494,15 +548,48 @@ public sealed class PlayerRoster
     }
 
     /// <summary>
+    /// Stamps active held items and inspected character ids across all seats once before parallel think/move/act phases.
+    /// </summary>
+    internal void StampActView()
+    {
+        _actHeld.Clear();
+        _actInspected.Clear();
+        for (int i = 0; i < _seats.Count; i++)
+        {
+            var seat = _seats[i];
+            if (seat.Held is { } held) _actHeld.Add(held);
+            if (!seat.Inspected.IsNone) _actInspected.Add(seat.Inspected);
+        }
+
+        _actViewActive = true;
+    }
+
+    /// <summary>
+    /// Releases the parallel-phase snapshot stamped by <see cref="StampActView"/>.
+    /// </summary>
+    internal void ClearActView()
+    {
+        _actViewActive = false;
+        _actHeld.Clear();
+        _actInspected.Clear();
+    }
+
+    /// <summary>
     /// The weight of <paramref name="inventory"/>'s content (<see cref="Inventory.ContentWeight(bool)"/>) with the item on any seat's mouse that was
     /// lifted from it (<see cref="Inventory.ContentWeight(HeldItem?, bool)"/>: the original keeps counting a held item in the section it came from).
     /// </summary>
     internal float WeightOf(Inventory inventory, bool skipDeath)
     {
         float weight = inventory.ContentWeight(skipDeath);
-        foreach (var seat in _seats)
+        if (_actViewActive)
         {
-            weight += inventory.HeldWeight(seat.Held, skipDeath);
+            for (int i = 0; i < _actHeld.Count; i++) weight += inventory.HeldWeight(_actHeld[i], skipDeath);
+            return weight;
+        }
+
+        for (int i = 0; i < _seats.Count; i++)
+        {
+            if (_seats[i].Held is { } held) weight += inventory.HeldWeight(held, skipDeath);
         }
         return weight;
     }
@@ -512,9 +599,11 @@ public sealed class PlayerRoster
     /// </summary>
     internal bool Inspects(CharacterId id)
     {
-        foreach (var seat in _seats)
+        if (_actViewActive) return _actInspected.Count > 0 && _actInspected.Contains(id);
+
+        for (int i = 0; i < _seats.Count; i++)
         {
-            if (seat.Inspected == id) return true;
+            if (_seats[i].Inspected == id) return true;
         }
         return false;
     }
@@ -643,6 +732,11 @@ public sealed class PlayerRoster
     public Carrying.CarryOffers CarryOffers { get; } = new();
 
     /// <summary>
+    /// Cross-clan sparring for this session.
+    /// </summary>
+    internal Combat.Sparring Sparring { get; } = new();
+
+    /// <summary>
     /// Temporary multi-faction coalitions, pending invitations, and live tactical pings.
     /// </summary>
     public Factions.CoalitionRegistry Coalitions { get; } = new();
@@ -738,7 +832,7 @@ public sealed class PlayerRoster
 
         foreach (var faction in _factions)
         {
-            faction.Roles.PruneSquads(id => squads.Find(id) is not null);
+            faction.Roles.PruneSquads(squads);
         }
     }
 

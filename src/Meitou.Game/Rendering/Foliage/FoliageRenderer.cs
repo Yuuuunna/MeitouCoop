@@ -93,30 +93,18 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
     readonly NativeFrame _nativeFrame;
 
     /// <summary>
-    /// The mesh programs (colour, colour without discards, depth, prepass with and without discards) and the CPU path's grass programs.
-    /// colourSolidMesh: colourMesh without the discards (EarlyDepth).
+    /// The mesh programs besides the colour ones (depth, prepass with and without discards) and the CPU path's grass programs.
     /// </summary>
-    readonly ReflectedProgram _colourMesh, _colourSolidMesh, _depthMesh, _prepassMesh, _prepassSolidMesh, _grassProgram, _grassMotionProgram;
+    readonly ReflectedProgram _depthMesh, _prepassMesh, _prepassSolidMesh, _grassProgram, _grassMotionProgram;
 
     /// <summary>
-    /// <see cref="_colourMesh"/> and <see cref="_colourSolidMesh"/> with the texture feedback writes (null without <see cref="_feedback"/>): drawn
-    /// only by the view that samples the feedback (<see cref="FeedbackView"/>). A fragment program that stores to a buffer is tested for depth
-    /// after it ran unless it forces the early tests, which the one with the discards cannot, so every other view keeps the programs without.
+    /// The meshes' colour programs. Solid: without the discards (EarlyDepth). With the texture feedback writes (only with
+    /// <see cref="_feedback"/>): drawn only by the view that samples the feedback (<see cref="FeedbackView"/>); a fragment program that stores to
+    /// a buffer is tested for depth after it ran unless it forces the early tests, which the one with the discards cannot, so every other view
+    /// keeps the programs without. Without the terrain-object blend (<c>NO_GROUND_BLEND</c>): the leaves and cut-out cards
+    /// (<see cref="MeshSurface.Foliage"/>) and the water reflection's draws, which take no band, go without the ground's samplers.
     /// </summary>
-    readonly ReflectedProgram? _colourMeshFeedback, _colourSolidMeshFeedback;
-
-    /// <summary>
-    /// <see cref="_colourMesh"/> and <see cref="_colourSolidMesh"/> compiled without the terrain-object blend (<c>NO_GROUND_BLEND</c>): the
-    /// leaves and cut-out cards (<see cref="MeshSurface.Foliage"/>) and the water reflection's draws, which take no band, go without the ground's
-    /// samplers.
-    /// </summary>
-    readonly ReflectedProgram _colourMeshNoBlend, _colourSolidMeshNoBlend;
-
-    /// <summary>
-    /// <see cref="_colourMeshNoBlend"/> and <see cref="_colourSolidMeshNoBlend"/> with the texture feedback writes (null without
-    /// <see cref="_feedback"/>), as <see cref="_colourMeshFeedback"/>.
-    /// </summary>
-    readonly ReflectedProgram? _colourMeshNoBlendFeedback, _colourSolidMeshNoBlendFeedback;
+    readonly FoliageColourPrograms _colour;
 
     /// <summary>
     /// The foliage textures (meshes, leaves, grass sprites and colour maps).
@@ -371,29 +359,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { LayoutCache = null; }
         }
         _nativeFrame = new NativeFrame(gpu);
-        _colourMesh = new ReflectedProgram(gpu, _nativeFrame, FoliageShaders.MeshVertexNative(), FoliageShaders.MeshFragmentNative(),
-            "foliage meshes", FoliageShaders.InstanceLocation);
-        _colourSolidMesh = new ReflectedProgram(gpu, _nativeFrame, FoliageShaders.MeshVertexNative(),
-            FoliageShaders.MeshFragmentNative(solid: true), "foliage meshes solid", FoliageShaders.InstanceLocation);
-        _colourMeshNoBlend = new ReflectedProgram(gpu, _nativeFrame, FoliageShaders.MeshVertexNative(),
-            FoliageShaders.MeshFragmentNative(groundBlend: false), "foliage meshes no-blend", FoliageShaders.InstanceLocation);
-        _colourSolidMeshNoBlend = new ReflectedProgram(gpu, _nativeFrame, FoliageShaders.MeshVertexNative(),
-            FoliageShaders.MeshFragmentNative(solid: true, groundBlend: false), "foliage meshes solid no-blend", FoliageShaders.InstanceLocation);
-        if (_feedback is not null)
-        {
-            GpuSetLayout[] feedbackSet = [_feedback.SetLayout];
-            _colourMeshNoBlendFeedback = new ReflectedProgram(gpu, _nativeFrame, FoliageShaders.MeshVertexNative(),
-                FoliageShaders.MeshFragmentNative(feedback: true, groundBlend: false), "foliage meshes no-blend feedback",
-                FoliageShaders.InstanceLocation, feedbackSet);
-            _colourSolidMeshNoBlendFeedback = new ReflectedProgram(gpu, _nativeFrame, FoliageShaders.MeshVertexNative(),
-                FoliageShaders.MeshFragmentNative(solid: true, feedback: true, groundBlend: false), "foliage meshes solid no-blend feedback",
-                FoliageShaders.InstanceLocation, feedbackSet);
-            _colourMeshFeedback = new ReflectedProgram(gpu, _nativeFrame, FoliageShaders.MeshVertexNative(),
-                FoliageShaders.MeshFragmentNative(feedback: true), "foliage meshes feedback", FoliageShaders.InstanceLocation, feedbackSet);
-            _colourSolidMeshFeedback = new ReflectedProgram(gpu, _nativeFrame, FoliageShaders.MeshVertexNative(),
-                FoliageShaders.MeshFragmentNative(solid: true, feedback: true), "foliage meshes solid feedback", FoliageShaders.InstanceLocation,
-                feedbackSet);
-        }
+        _colour = new FoliageColourPrograms(gpu, _nativeFrame, _feedback);
         _depthMesh = new ReflectedProgram(gpu, _nativeFrame, FoliageShaders.MeshVertexNative(), FoliageShaders.MeshDepthNative(),
             "foliage mesh depth", FoliageShaders.InstanceLocation);
         _prepassMesh = new ReflectedProgram(gpu, _nativeFrame, FoliageShaders.MeshVertexNative(), FoliageShaders.MeshPrepassNative(),
@@ -407,6 +373,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
         _textures = new WorldTextureCache(gpu, assets, "foliage textures") { Share = TextureShare.For(gpu), Feedback = _feedback };
         _rays = new FoliageRayScene(gpu, _textures, _zones);
         NearFade = new FoliageNearFade(gpu);
+        GrassBend = new FoliageGrassBend(gpu);
         _lodJobs = new FoliageLodJobs(assets, Messages, Decode);
 
         // Vulkan always has the GPU cull; Metal has it unless MetalGpuCull turns it off (the CPU cull is the reference path).
@@ -435,6 +402,11 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
     /// The near fade of large vegetation round the middle of the gameplay view (Meitou; the world frame opens it around the main view's draw).
     /// </summary>
     public FoliageNearFade NearFade { get; }
+
+    /// <summary>
+    /// Interactive grass bending around nearby characters and animals (Meitou; docs/render-foliage.md "Interactive grass").
+    /// </summary>
+    public FoliageGrassBend GrassBend { get; }
 
     /// <summary>
     /// Foliage drawn at all (the F key).
@@ -1873,7 +1845,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
 
         foreach (var wanted in _grassWanted)
         {
-            // no room for it: nothing waits for it (the title's Pending)
+            // no room for it: nothing waits for it (Pending and LoadingPending)
             if (wanted.Distance >= makeWithin)
             {
                 _grassWaiting--;
@@ -2684,22 +2656,22 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
     /// <summary>
     /// The colour program with the discards for this view (<see cref="FeedbackView"/>).
     /// </summary>
-    ReflectedProgram ColourMesh => FeedbackView ? _colourMeshFeedback! : _colourMesh;
+    ReflectedProgram ColourMesh => _colour.Get(solid: false, groundBlend: true, FeedbackView);
 
     /// <summary>
     /// The colour program without the discards for this view (<see cref="FeedbackView"/>).
     /// </summary>
-    ReflectedProgram ColourSolidMesh => FeedbackView ? _colourSolidMeshFeedback! : _colourSolidMesh;
+    ReflectedProgram ColourSolidMesh => _colour.Get(solid: true, groundBlend: true, FeedbackView);
 
     /// <summary>
-    /// <see cref="ColourMesh"/> without the terrain-object blend (<see cref="_colourMeshNoBlend"/>).
+    /// <see cref="ColourMesh"/> without the terrain-object blend.
     /// </summary>
-    ReflectedProgram ColourMeshNoBlend => FeedbackView ? _colourMeshNoBlendFeedback! : _colourMeshNoBlend;
+    ReflectedProgram ColourMeshNoBlend => _colour.Get(solid: false, groundBlend: false, FeedbackView);
 
     /// <summary>
-    /// <see cref="ColourSolidMesh"/> without the terrain-object blend (<see cref="_colourSolidMeshNoBlend"/>).
+    /// <see cref="ColourSolidMesh"/> without the terrain-object blend.
     /// </summary>
-    ReflectedProgram ColourSolidMeshNoBlend => FeedbackView ? _colourSolidMeshNoBlendFeedback! : _colourSolidMeshNoBlend;
+    ReflectedProgram ColourSolidMeshNoBlend => _colour.Get(solid: true, groundBlend: false, FeedbackView);
 
     /// <summary>
     /// <see cref="Draw"/> step 5: TERRAIN-mode rocks through the terrain's own mesh path: the GPU's placements and arguments, or the CPU's
@@ -3879,7 +3851,12 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
     {
         var p = mp.P;
         bool depth = pass == MeshPass.Depth, prepass = pass == MeshPass.Prepass, equal = pass == MeshPass.Equal;
-        string label = depth ? "foliage mesh depth" : prepass ? "foliage mesh prepass" : equal ? "foliage meshes after prepass" : "foliage meshes";
+
+        // A lean pipeline must not be recorded as a successful retry of the full program under its label.
+        string label = depth ? "foliage mesh depth"
+            : prepass ? "foliage mesh prepass"
+            : equal ? "foliage meshes after prepass"
+            : "foliage mesh colour";
 
         // Prepare (wave 4, docs/renderer-native.md 6.2): the pass state, the sets, and per draw everything resolved (pipeline, buffers, the push
         // block with its bindless indices), into a job that only records.
@@ -3898,8 +3875,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
         var job = _meshJobs.Rent();
         (job.Owner, job.Targets, job.State, job.Program, job.Count) = (this, targets, state, p, 0);
         if (!depth && !prepass && FeedbackView)
-            (job.FeedbackSet, job.FeedbackProgA, job.FeedbackProgB) =
-                (_feedback!.Set, _colourMeshFeedback!.P.Index, _colourSolidMeshFeedback!.P.Index);
+            (job.FeedbackSet, job.FeedbackProgA, job.FeedbackProgB) = (_feedback!.Set, ColourMesh.P.Index, ColourSolidMesh.P.Index);
         else
             (job.FeedbackSet, job.FeedbackProgA, job.FeedbackProgB) = (default, -1, -1);
         var view = new ViewConstants { ViewProjection = Projected(viewProjection, eye), Eye = eye, LightDir = light, FogColour = fogColour,
@@ -4060,7 +4036,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
             SetRaster = raster,
             Cull = want,
             Pipeline = sn.SegA == solidSegment ? sn.PipeA!.Value : PipelineFor(ref sn, solidMesh, solidSegment, state, targets.Formats,
-                    prepass ? "foliage mesh prepass solid" : "foliage meshes solid"),
+                    prepass ? "foliage mesh prepass solid" : "foliage mesh colour solid"),
             BindFeedback = bindFeedback,
             Vertices = sn.Vertices,
             Elements = sn.Elements,
@@ -4754,30 +4730,37 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
         (_previousSwayPhase, _previousUnjittered, _havePrevious) = (time, _motionUnjittered, true);
         var eye = _motionEye;
 
-        // grass-velocity: blades whose own motion stays under the threshold are left to the camera reprojection; with no phase step nothing moves at
-        // all.
+        // grass-velocity: blades whose own motion stays under the threshold are left to the camera reprojection; with no phase step and no moving
+        // grass bend nothing moves at all.
         _motionScale = 0;
+        float bendReach = BendMotionReach(eye);
         if (GrassVelocityCull && targets.FocalPixels > 0)
         {
             float step = GrassMotionReach.PhaseStep(time, previousTime);
-            if (step == 0) return;
-            _motionScale = GrassMotionReach.Scale(step, targets.FocalPixels, GrassVelocityPixels);
+            if (step == 0 && bendReach <= 0) return;
+            _motionScale = step > 0 ? GrassMotionReach.Scale(step, targets.FocalPixels, GrassVelocityPixels) : 1e-6f;
         }
         if (GpuGrassActive)
         {
-            DrawGrassMotionGpu(targets, eye, time, previousTime, previous);
+            DrawGrassMotionGpu(targets, eye, time, previousTime, previous, bendReach);
             return;
         }
-        PrepareMotion(eye);
+        PrepareMotion(eye, bendReach);
         if (_motionDraws.Count == 0) return;
         RecordMotion(targets, eye, time, previousTime, previous);
     }
 
     /// <summary>
+    /// Minimum ground distance from <paramref name="eye"/> covering the active interactive grass bend window when blades are moving (0 when quiet).
+    /// </summary>
+    float BendMotionReach(Vector3 eye) =>
+        GrassBend.Moving ? Vector2.Distance(new Vector2(eye.X, eye.Z), GrassBend.Centre) + FoliageGrassBend.Reach * 1.415f : 0f;
+
+    /// <summary>
     /// The motion draws of the pages in the scene camera's view, in the zones' and pages' dictionary order (the CPU reference; the GPU path orders by
     /// distance, 5.6.2).
     /// </summary>
-    void PrepareMotion(Vector3 eye)
+    void PrepareMotion(Vector3 eye, float bendReach)
     {
         _motionDraws.Clear();
         foreach (var state in _zones.Values)
@@ -4792,10 +4775,13 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
                 {
                     var patch = state.Patches[i];
                     var g = patch.Grass;
-                    if (!patch.Layer.Wind || g.SwayLength == 0) continue;
+                    bool sways = patch.Layer.Wind && g.SwayLength != 0;
+                    if (!sways && bendReach <= 0) continue;
+                    float sway = sways ? g.SwayLength : 0f;
                     var b = Patch(page.Buffers[i], patch);
                     float range = GrassRange(patch);
-                    if (b.Shown == 0 || d >= GrassMotionReach.Reach(range, g.SwayLength, _motionScale)) continue;
+                    float reach = _motionScale > 0 ? MathF.Min(range, MathF.Max(sway * _motionScale, bendReach)) : range;
+                    if (b.Shown == 0 || d >= reach) continue;
                     if (b.Sprite is not { Key: not 0 } sprite) continue;
                     _motionDraws.Add(new MotionDraw
                     {
@@ -4807,7 +4793,7 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
                             Size = new Vector4(g.QuadMinWidth, g.QuadMaxWidth, g.QuadMinHeight, g.QuadMaxHeight),
                             PageBounds = new Vector4(x0, page.MinY - GrassSunk(page, g.QuadMaxHeight), z0, page.MaxY - page.MinY),
                             PageSize = PageSize,
-                            Sway = g.SwayLength,
+                            Sway = sway,
                             Range = range,
                             Frequency = 2f,
                         },
@@ -5205,19 +5191,13 @@ public sealed unsafe partial class FoliageRenderer : IDisposable
         }
         lock (_allWorlds) foreach (var w in _allWorlds) w.Dispose();
         _textures.Dispose();
-        _colourMesh.Dispose();
-        _colourSolidMesh.Dispose();
-        _colourMeshFeedback?.Dispose();
-        _colourSolidMeshFeedback?.Dispose();
-        _colourMeshNoBlend.Dispose();
-        _colourSolidMeshNoBlend.Dispose();
-        _colourMeshNoBlendFeedback?.Dispose();
-        _colourSolidMeshNoBlendFeedback?.Dispose();
+        _colour.Dispose();
         _depthMesh.Dispose();
         _prepassMesh.Dispose();
         _prepassSolidMesh.Dispose();
         _grassProgram.Dispose();
         _grassMotionProgram.Dispose();
+        GrassBend.Dispose();
         _grass.Dispose();
         _gpuCull?.Dispose();
         DisposeImpostors();

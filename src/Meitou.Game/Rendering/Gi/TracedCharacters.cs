@@ -139,7 +139,7 @@ sealed unsafe class TracedCharacters : IDisposable
     /// Vulkan RT treats any triangle with a hidden vertex as inactive) and texture coordinates at <see cref="GpuVertex.UvOffset"/> with stride
     /// <see cref="Stride"/>. The mesh's own index buffer is bound directly to the BLAS and hit records.
     /// </summary>
-    static readonly string SkinIndexed = $$"""
+    internal static readonly string SkinIndexed = $$"""
         #version 460
         #extension GL_EXT_buffer_reference : require
         #extension GL_EXT_buffer_reference_uvec2 : require
@@ -460,6 +460,11 @@ sealed unsafe class TracedCharacters : IDisposable
         /// The character's anchor when its surfels were last gathered.
         /// </summary>
         public Vector3 GatheredAnchor;
+
+        /// <summary>
+        /// Whether the character was indoors when its surfels were last gathered.
+        /// </summary>
+        public bool GatheredInterior;
 
         /// <summary>
         /// Whether its buffers are cleared (a new entry's are, before its first skinning: no light known yet).
@@ -947,14 +952,17 @@ sealed unsafe class TracedCharacters : IDisposable
 
         foreach (var (c, entry, _, skin) in _shown)
         {
-            if (!CharacterLightShaders.ShouldGather(c.Key, frame, entry.Gathered, c.Anchor, entry.GatheredAnchor, c.Radius, c.Distance, skin))
+            bool interiorChanged = entry.Gathered >= 0 && entry.GatheredInterior != c.Interior;
+            if (!CharacterLightShaders.ShouldGather(c.Key, frame, entry.Gathered, c.Anchor, entry.GatheredAnchor, c.Radius, c.Distance, skin,
+                    interiorChanged))
                 continue;
             float blend = CharacterLightShaders.BlendFactor(frame, entry.Gathered, _frameSeconds,
-                Vector3.DistanceSquared(c.Anchor, entry.GatheredAnchor));
+                Vector3.DistanceSquared(c.Anchor, entry.GatheredAnchor), interiorChanged);
             if (AddLightJobs(c, entry, frame, blend))
             {
                 entry.Gathered = frame;
                 entry.GatheredAnchor = c.Anchor;
+                entry.GatheredInterior = c.Interior;
             }
         }
     }

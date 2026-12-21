@@ -315,7 +315,10 @@ Meitou (`TerrainRenderer.Resolve`, `IWorldPostChain.TerrainResolveTargets`: `Pos
   part shades (the whole picture, or the near side's rectangle when split). It is the resolve's program (`RELIEF_PASS`) up to the march: the material cache's
   choice of level is kept, its reads and its own march skipped, so it marches exactly the pixels whose layers the resolve shades; it writes the moves (ground, both
   cliff projections, in world units), the self-shadow and the puddles' trough (65504: not read) into two RGBA16F targets and discards every other pixel. The
-  resolve's marching part is built with `RELIEF_READ` and reads them instead of marching; the cache's march stays in it. With trails, the pass tests whether a
+  resolve's marching part is built with `RELIEF_READ` and reads them instead of marching; the cache's march stays in it. A pixel beyond the
+  march's reach is discarded right after its point is rebuilt, before the neighbours' points are read (the marches' own test, so the same pixels
+  are written): **Observed** (M6, Metal, 1080p, High, a new game at 10.8 h) terrain 6.12 -> 5.97 ms on a coast seen from 600, 4.40 -> 4.19 at a
+  lake from 850, unchanged at a sea view and on desert ground from 60. With trails, the pass tests whether a
   mark is within the march's reach (`trailWithin`) at the unmoved point where the cache and the layers blend; the resolve tests it where the cache's march
   moved it. The test has a margin of 3 units, so only a mark at the very edge of its reach could differ.
   **Why**: the march's registers weigh on all the shading after it (Metal: at Low quality the march alone took about 1.5 ms, but the resolve with it took about 8 ms
@@ -331,6 +334,10 @@ Meitou (`TerrainRenderer.Resolve`, `IWorldPostChain.TerrainResolveTargets`: `Pos
   struct argument at every call: a copy before each of the march's height reads. **Observed** (Xcode GPU trace, M6, the same scene, High, zoom 31): the relief
   pass took 38.7 % of the frame, 250 registers and 2.89 KiB spilled a thread; the resolve 20 %, 252 registers and 240 bytes. With the fields: zoom 31 High
   53.1 -> 61.4 frames a second, Medium 60.0 -> 66.7, Low 60.2 -> 70.1; the picture unchanged (about 150 of 8.3 M pixels over 3 %, as two runs of one build).
+- **Dry resolve (`TERRAIN_NO_PUDDLES`)**: when rain puddles are inactive (`!WetWorld` or `Wetness <= 0.2`, tracked via `UpdatePuddleHollow`), the
+  resolve programs compile with `TERRAIN_NO_PUDDLES`, omitting `wetGround`, `puddleHollow`, `ATMO_PUDDLE_FOG` (`atmoSkySeen`/`atmoCloudLayer`) and
+  `FogVolumeShaders.Functions` from the dry resolve shader. When `WetWorld` is enabled, both dry and wet fullscreen resolve pipelines are precompiled and
+  built under the loading screen (`WorldShaderPrecompile`, `PrepareResolveParts`) so rain starting never stalls gameplay.
 
 ## Material cache
 

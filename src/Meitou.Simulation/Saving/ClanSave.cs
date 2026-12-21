@@ -96,7 +96,10 @@ static class ClanSave
         }
 
         foreach (var (playerId, faction) in world.Players.Bindings)
-            clans.Bindings.Add(new SaveBinding(playerId, data.FactionRecord(faction.Index).Id));
+        {
+            string id = data.FactionRecord(faction.Index).Id;
+            clans.Bindings.Add(new SaveBinding(playerId, id) { Alias = world.Players.Logins.AliasOf(playerId) });
+        }
 
         clans.Roles.AddRange(RolesOf(world, data));
         clans.HaulReaches.AddRange(HaulReachesOf(world, data));
@@ -182,10 +185,30 @@ static class ClanSave
     {
         clans.SlaveOwners.AddRange(extras.SlaveOwners);
         clans.SlaveOwners.AddRange(KeptSlaveRows(game, extras));
+        KeepUnloadedCarries(game, clans, extras);
         clans.DialogueLocks.AddRange(extras.DialogueLocks);
         clans.DialogueLocks.AddRange(KeptDialogueLockRows(game, extras));
         clans.Memory.AddRange(MemoryRows(game, frozen, extras));
         clans.Contracts.AddRange(extras.Contracts);
+    }
+
+    /// <summary>
+    /// A partner whose platoon has yet to spawn keeps its end of a pending carry across another save.
+    /// </summary>
+    static void KeepUnloadedCarries(SaveGame game, SaveClans clans, ClanCaptureExtras extras)
+    {
+        if (game.Clans is not { Carries.Count: > 0 } loaded) return;
+
+        var present = game.Platoons
+            .SelectMany(p => p.Characters)
+            .Select(c => c.Handle)
+            .ToHashSet();
+
+        foreach (var (character, link) in loaded.Carries)
+        {
+            if (extras.WrittenCharacters.Contains((character.C, character.I))) continue;
+            if (present.Contains(character) && present.Contains(link.Partner)) clans.Carries.TryAdd(character, link);
+        }
     }
 
     /// <summary>
@@ -375,6 +398,9 @@ static class ClanSave
     {
         if (save.Clans is not { } saved) return;
 
+        context.ClanCarries = saved.Carries;
+        context.JoinedWith = saved.JoinedWith;
+
         foreach (var slave in saved.SlaveOwners)
         {
             if (!slave.Slave.IsNull && FactionOf(world, data, slave.Clan) is { } faction)
@@ -502,10 +528,13 @@ static class ClanSave
 
             player.KnownFactions = known;
         }
+
         foreach (var (playerId, factionId) in saved.Bindings)
         {
             if (world.Players.Of(data.FactionIndex(factionId)) is { } faction) world.Players.Bind(playerId, faction);
         }
+
+        world.Players.Logins.Restore(world.Players, saved.Bindings);
 
         foreach (var roles in saved.Roles)
         {
@@ -533,7 +562,7 @@ static class ClanSave
             world.Players.Pins.Restore(pin.Name, pin.X, pin.Z, scope, factionIdx, pin.OwnerKey, pin.OwnerName, pin.ColourIndex);
         }
 
-        RestoreCoalitionsAndWars(world, data, saved);
+        RestoreCoalitionsAndWars(world, data, saved, options.ResetRelations);
 
         if (world.Systems.OfType<DialogueSystem>().FirstOrDefault() is { } talk)
         {
@@ -548,11 +577,18 @@ static class ClanSave
     }
 
     /// <summary>
-    /// Restores saved temporary coalitions and active N-to-N wars (plus backward-compatible migration of raw saved war treaties).
+    /// Restores saved temporary coalitions and active N-to-N wars (plus backward-compatible migration of raw saved war treaties); clears both when
+    /// <paramref name="resetRelations"/> is set (an import without Relations).
     /// </summary>
-    static void RestoreCoalitionsAndWars(World world, PopulationData data, SaveClans saved)
+    static void RestoreCoalitionsAndWars(World world, PopulationData data, SaveClans saved, bool resetRelations)
     {
         world.Players.Relations = data.Relations;
+        if (resetRelations)
+        {
+            world.Players.Coalitions.Restore([], data.Relations);
+            world.Players.Wars.Restore(world, data, []);
+            return;
+        }
         var coalitions = new List<Coalition>(saved.Coalitions.Count);
         foreach (var c in saved.Coalitions)
         {

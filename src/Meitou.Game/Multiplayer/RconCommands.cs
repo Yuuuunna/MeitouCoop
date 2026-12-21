@@ -8,12 +8,13 @@ using Meitou.Simulation;
 using Meitou.Simulation.Player;
 using Meitou.Simulation.Replication.Hub;
 using Meitou.Simulation.Replication.Protocol;
+using Meitou.Simulation.Saving;
 
 namespace Meitou.Game.Multiplayer;
 
 /// <summary>
 /// Operator commands executed over Source RCON (<see cref="RconServer"/>, docs/dedicated-server.md "RCON") and the web console: server
-/// administration (status, players, bans, moderation with name or identity lookup, announcements, saves, loads and graceful stop), the cheats
+/// administration (status, players, bans, warnings, moderation with name or identity lookup, announcements, saves, loads and graceful stop), the cheats
 /// (<see cref="RconCheats"/>) and the world edits (<see cref="RconWorldEdits"/>), separate from the debug control channel. Always called on the frame
 /// thread.
 /// </summary>
@@ -33,10 +34,12 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
         ("status", "status [--json]", "server version, connected players, game day/clock and pause state"),
         ("players", "players [--json]", "list all seats with identity, faction, ping and mute state"),
         ("bans", "bans [search] [--json]", "list active bans, optionally filtered by text"),
+        ("warnings", "warnings [player|identity] [--json]", "list every warning, newest first, or one player's"),
         ("say", "say <text...>", "announce text to every player in chat and on screen"),
         ("kick", "kick <player|identity>", "disconnect a player and refuse joins for 10 minutes"),
         ("ban", "ban <player|identity> <minutes|0> [reason...]", "ban a player for N minutes (0: permanent)"),
         ("unban", "unban <player|identity>", "lift an active ban"),
+        ("warn", "warn <player|identity> <reason...>", "warn a player: shown now or at their next join until they type 'I understand'"),
         ("mute", "mute <player|identity>", "mute a player in chat"),
         ("unmute", "unmute <player|identity>", "unmute a player in chat"),
         ("unstuck", "unstuck <player|identity> [character|--all]", "relocate a player's selected, named or all living characters to a safe spot"),
@@ -45,6 +48,8 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
         ("saves", "saves [--json]", "list available saves on the server"),
         ("save", "save [name]", "save the world (default: quicksave) and wait until written"),
         ("load", "load [name]", "load a save (default: quicksave)"),
+        ("import", "import [name] [--reset-positions] [--no-buildings] [--no-research] [--no-dead-npcs] [--no-relations]",
+            "import a save into a fresh world (default: quicksave, keeping buildings, research, dead NPCs and relations)"),
         ("stop", "stop", "save the world and shut the server down cleanly"),
     ];
 
@@ -62,7 +67,7 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
     /// <summary>
     /// The read-only cheat and world-edit commands, which <see cref="Audit"/> does not record.
     /// </summary>
-    static readonly string[] Queries = ["characters", "towns"];
+    static readonly string[] Queries = ["characters", "npcs", "towns"];
 
     /// <summary>
     /// Records a cheat or world edit that was carried out (the web console's history, docs/dedicated-server.md "History"); null: none.
@@ -128,13 +133,16 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
             "status" => Status(args),
             "players" => Players(args),
             "bans" => Bans(args),
+            "warnings" => Warnings(args),
             "modsettings" => ModSettingsCommand(args),
             "modset" => ModSetCommand(args, trimmed),
             "saves" => Saves(args),
+            "import" => Import(args),
             "kick" => ModerateTarget(args, HostRequestKind.Kick, "kick <player|identity>"),
             "mute" => ModerateTarget(args, HostRequestKind.Mute, "mute <player|identity>"),
             "unmute" => ModerateTarget(args, HostRequestKind.Unmute, "unmute <player|identity>"),
             "ban" => Ban(args),
+            "warn" => Warn(args),
             "unban" => Unban(args),
             "unstuck" => Unstuck(args),
             _ => $"unknown command '{cmd}' (try 'help')",
@@ -182,7 +190,7 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
 
         var sb = new StringBuilder();
         foreach (var (_, usage, summary) in entries) sb.AppendLine($"{usage} - {summary}");
-        sb.AppendLine("<who> = <player> [--char <name> | --all] (their selection without either) or --id <c:slot.gen> (see 'characters')");
+        sb.AppendLine("<who> = <player> [--char <name> | --all] (their selection without either) or --id <c:slot.gen> (see 'characters' or 'npcs')");
         return sb.ToString().TrimEnd();
     }
 
@@ -322,6 +330,68 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
         });
 
     /// <summary>
+    /// The <c>warnings</c> command: every warning, the newest first, or those of one player (an identity, or a name of a seat or of a warning).
+    /// </summary>
+    string Warnings(List<string> args)
+    {
+        if (Hub() is not { } hub) return "error: server hub is not running";
+
+        bool json = args.Remove("--json");
+        if (args.Count > 1) return "usage: warnings [player|identity] [--json]";
+
+        IEnumerable<HostWarning> warnings = hub.Warnings;
+        if (args.Count == 1)
+        {
+            if (!ResolveWarned(hub, args[0], out string identity, out string error)) return $"error: {error}";
+            warnings = warnings.Where(w => w.PlayerId == identity);
+        }
+
+        HostWarning[] shown = [.. warnings];
+        if (json) return WarningsJson(shown);
+
+        return shown.Length == 0 ? "no warnings" : string.Join('\n', shown.Select(WarningLine));
+    }
+
+    /// <summary>
+    /// One warning as the <c>warnings</c> command lists it.
+    /// </summary>
+    static string WarningLine(HostWarning w)
+    {
+        string seen = w.SeenUtcTicks > 0 ? "confirmed " + UtcText(w.SeenUtcTicks) : "not confirmed";
+        string at = UtcText(w.AtUtcTicks);
+        return string.Create(CultureInfo.InvariantCulture, $"#{w.Id} {w.Name} ({w.PlayerId}) {at} by {w.ByName}, {seen}: {w.Reason}");
+    }
+
+    /// <summary>
+    /// A UTC time in ticks as the moderation lists print it.
+    /// </summary>
+    static string UtcText(long utcTicks) =>
+        string.Create(CultureInfo.InvariantCulture, $"{new DateTime(utcTicks, DateTimeKind.Utc):yyyy-MM-dd HH:mm} UTC");
+
+    /// <summary>
+    /// JSON representation of <see cref="Warnings"/>.
+    /// </summary>
+    static string WarningsJson(HostWarning[] warnings) =>
+        WriteJson(w =>
+        {
+            w.WriteStartArray();
+            foreach (var warning in warnings)
+            {
+                w.WriteStartObject();
+                w.WriteNumber("id", warning.Id);
+                w.WriteString("identity", warning.PlayerId);
+                w.WriteString("name", warning.Name);
+                w.WriteString("reason", warning.Reason);
+                w.WriteString("by", warning.ByName);
+                w.WriteString("at", new DateTime(warning.AtUtcTicks, DateTimeKind.Utc));
+                if (warning.SeenUtcTicks > 0) w.WriteString("seen", new DateTime(warning.SeenUtcTicks, DateTimeKind.Utc));
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+        });
+
+    /// <summary>
     /// The <c>say</c> command: broadcasts <paramref name="text"/> to every player as the server.
     /// </summary>
     string Say(string text)
@@ -430,6 +500,19 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
     }
 
     /// <summary>
+    /// The <c>warn</c> command: resolves player name or identity, then warns them with the reason (required).
+    /// </summary>
+    string Warn(List<string> args)
+    {
+        if (Hub() is not { } hub) return "error: server hub is not running";
+        if (args.Count < 2) return "usage: warn <player|identity> <reason...>";
+        if (!ResolvePlayer(hub, args[0], out string identity, out string error)) return $"error: {error}";
+
+        var result = hub.Moderate(HostRequestKind.Warn, identity + "\n" + string.Join(' ', args.Skip(1)));
+        return result == HostResult.Ok ? $"warn: done ({identity})" : $"error: {result}";
+    }
+
+    /// <summary>
     /// The <c>unban</c> command: lifts a ban by identity or unambiguous banned player name.
     /// </summary>
     string Unban(List<string> args)
@@ -505,6 +588,23 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
 
         HostBan[] matches = [.. hub.Bans.Where(b => string.Equals(b.Name, query, StringComparison.OrdinalIgnoreCase))];
         return PickSingle(query, "ban", [.. matches.Select(m => m.PlayerId)], out identity, out error);
+    }
+
+    /// <summary>
+    /// Resolves <paramref name="query"/> as an explicit identity or an unambiguous name of a seat (<see cref="ReplicationHub.Players"/>) or of a warned
+    /// player (<see cref="ReplicationHub.Warnings"/>, for one not seated since the load).
+    /// </summary>
+    static bool ResolveWarned(ReplicationHub hub, string query, out string identity, out string error)
+    {
+        if (IsIdentity(query))
+        {
+            (identity, error) = (query, "");
+            return true;
+        }
+
+        var seated = hub.Players.Where(p => string.Equals(p.Name, query, StringComparison.OrdinalIgnoreCase)).Select(p => p.PlayerId);
+        var warned = hub.Warnings.Where(w => string.Equals(w.Name, query, StringComparison.OrdinalIgnoreCase)).Select(w => w.PlayerId);
+        return PickSingle(query, "player", [.. seated.Concat(warned)], out identity, out error);
     }
 
     /// <summary>
@@ -688,6 +788,66 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
         if (result != HostResult.Ok) return $"error: {result}";
 
         return $"loading {(name.Length > 0 ? name : "quicksave")}";
+    }
+
+    /// <summary>
+    /// The <c>import</c> command: parses the optional save name and carry-over switches, then queues a save import via
+    /// <see cref="ServerHostActions.Import"/>.
+    /// </summary>
+    string Import(List<string> args)
+    {
+        if (_pendingSave is not null || _stoppingSince != 0) return "error: save or stop in progress";
+
+        var options = ImportOptions.Default;
+        var nameParts = new List<string>();
+        foreach (string arg in args)
+        {
+            if (arg.StartsWith("--", StringComparison.Ordinal))
+            {
+                if (!ApplyImportFlag(arg, ref options))
+                    return $"error: unknown option '{arg}' (use --reset-positions, --no-buildings, --no-research, --no-dead-npcs, --no-relations)";
+
+                continue;
+            }
+
+            nameParts.Add(arg);
+        }
+
+        string name = string.Join(' ', nameParts);
+        var result = hostActions.Import(name, options);
+        if (result != HostResult.Ok) return $"error: {result}";
+
+        return $"importing {(name.Length > 0 ? name : "quicksave")} ({DescribeImportOptions(options)})";
+    }
+
+    /// <summary>
+    /// Applies one RCON <c>import</c> option switch to <paramref name="options"/>; false for an unknown switch.
+    /// </summary>
+    static bool ApplyImportFlag(string flag, ref ImportOptions options)
+    {
+        switch (flag.ToLowerInvariant())
+        {
+            case "--reset-positions": options |= ImportOptions.ResetPositions; return true;
+            case "--no-buildings": options &= ~ImportOptions.Buildings; return true;
+            case "--no-research": options &= ~ImportOptions.Research; return true;
+            case "--no-dead-npcs": options &= ~ImportOptions.DeadNpcs; return true;
+            case "--no-relations": options &= ~ImportOptions.Relations; return true;
+            default: return false;
+        }
+    }
+
+    /// <summary>
+    /// Human-readable summary of the active <see cref="ImportOptions"/> bits for the RCON <c>import</c> reply.
+    /// </summary>
+    static string DescribeImportOptions(ImportOptions options)
+    {
+        var parts = new List<string>(5);
+        if ((options & ImportOptions.ResetPositions) != 0) parts.Add("reset positions");
+        if ((options & ImportOptions.Buildings) != 0) parts.Add("buildings");
+        if ((options & ImportOptions.Research) != 0) parts.Add("research");
+        if ((options & ImportOptions.DeadNpcs) != 0) parts.Add("dead npcs");
+        if ((options & ImportOptions.Relations) != 0) parts.Add("relations");
+        return parts.Count > 0 ? string.Join(", ", parts) : "none";
     }
 
     #endregion

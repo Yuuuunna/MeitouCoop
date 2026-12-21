@@ -8,7 +8,7 @@ materials: [runtime-materials](formats/runtime-materials.md); geometry: [Ogre me
 
 Resolve building/part/feature instances from merged records, seeded part choice and placement
 transforms. Preserve interior/exterior, materials, destroyed states, doors, offsets and scale.
-**Part choice** (`FUN_140848950`, **Verified**; `WorldObjectLayout.ChooseParts`): a `parts` entry of group 0 is kept without a draw at chance 0 or 100, else when the int roll `FUN_1409b3b40(0, 100)` (0..100, 101 values; its scale is max - min + 1) is at most its chance. Non-zero groups sit in a std::map keyed by group and are visited in ascending key order after group 0; each draws exactly one float (`FUN_1409b1c80`, scale: the group's total, **Observed**), the total adding every entry's chance with 0 counted as 100, missing targets included; the entries are walked in list order, an entry whose chance is below the roll takes it off and the walk goes on, else it is taken (a missing target yields no part); a roll past the sum takes nothing. The 'Unable to find key in unordered_map' strings in that function belong to other record maps.
+**Part choice** (`FUN_140848950`, **Verified**; `WorldObjectLayout.ChooseParts`): a `parts` entry of group 0 is kept without a draw at chance 0 or 100, else when the int roll `FUN_1409b3b40(0, 100)` (0..100, 101 values; its scale is max - min + 1) is at most its chance. Non-zero groups sit in a std::map keyed by group and are visited in ascending key order after group 0; each draws exactly one float (`FUN_1409b1c80(0, total)`), the total adding every entry's chance with 0 counted as 100, missing targets included; the entries are walked in list order, an entry whose chance as written is below the roll takes it off and the walk goes on, else it is taken (a missing target yields no part); a roll past the sum takes nothing. The walk does not count 0 as 100 (**Verified**, disassembly of `kenshi_x64.exe` 1.0.68: the sum turns 0 into 100 with a `cmove` at `0x140848f5d`, the roll at `0x140849343` is `(0, the group node's sum)`, and the walk compares and subtracts the raw val1), so a chance-0 entry is taken only on a roll of exactly 0 and its 100 in the total is a share that takes nothing. No list in the base game's data has a chance-0 entry in a non-zero group; Lively Bars (workshop 2784991207) does: its Bar Stools list chair1 50, a floor mesh 0 and chair2 50 in group 1, so by this walk a quarter get each chair, half none and the floor mesh practically never (#2981; not checked in the running original). The 'Unable to find key in unordered_map' strings in that function belong to other record maps.
 **Part nodes** (**Verified**, decompile): each part's node gets `offset × scale` and `setScale(scale)` (`FUN_14055e150`) as a child scene node, so it inherits its parent's scale. A `parts` child hangs under its parent part's node (`FUN_1405607f0`), but the children of an `interior` part hang under the building's node (`FUN_1405609e0` recurses with no parent). Issue #583: the Swamp House (scale 0.72) has its interior floor `RebelE_INTFLOOR.mesh` under the interior part; scaled twice, it sank under the black backing `RebelE_Black_Lower.mesh`.
 Workers prepare resident mesh/texture content; render thread publishes GPU objects. Shared meshes
 and per-instance state have separate lifetimes. A resident mesh can change finest LOD: refresh
@@ -293,8 +293,10 @@ discards above `1.2 f` unless grid alpha > 0.7, and blends the grid over the alb
 clips the same. A site takes no weather dust (the game's construction material has no DUST, [runtime materials](formats/runtime-materials.md)): the dust test skips `vScaffold > 2`. Until the texture is resident a procedural world-space grid stands in. Not done: the grid's gloss 0.4 and
 normal blend. Sites always use the fading (discard-capable) batch.
 
-**Ghost.** `WorldObjectRenderer.SetGhosts(GhostDraw[])` draws a building's parts (laid out once at the origin, exterior
-only) at a transform, from the `ObjectStreamer.Loose` pseudo-zone (never streamed out, scanned each frame like the
+**Ghost.** `WorldObjectRenderer.SetGhosts(GhostDraw[])` draws a building's parts (laid out at the origin, exterior
+only; for buildings with position-dependent random part groups such as Electrical Torch Post, seeded from the ghost's
+world X/Z via `BuildingState.SeedPosition` and deduplicated per chosen variant so the hologram matches what will be
+built there) at a transform, from the `ObjectStreamer.Loose` pseudo-zone (never streamed out, scanned each frame like the
 landmarks), with 65 % dither coverage and a tint through the push `FlatColour` (`uTint` only reaches grey-channel
 materials): green valid, red invalid, blue queued. Not drawn in shadow or landmarks-only passes. A ghost's usage node markers are ghosts of their own in the valid green
 ([usage node markers](game/buildings-production.md#usage-node-markers)).
@@ -330,6 +332,8 @@ open amounts (`DoorPoses.Open`, by placement id and index); `DrawReal` poses a d
 `DoorLeaf.LocalOffset` ([motion](game/locks.md#doors)) along the axes of the part's collision box (`DoorFrame`, the first box of its
 `xml collision`, PhysX Z-up mapped to the part's Y-up), in world units, when its amount changed. Colour and shadow passes see the moved leaf; the GI acceleration structures take
 the instance transform only when they gather instances (not checked for leaves in motion).
+The holder and floor checks use the leaf's closed placement (`InteriorOf`) so a raised gate reaching another floor cannot hide itself before
+`DrawReal` applies the closing pose.
 The interior view's floor never hides a door part (`WorldObjectRenderer.InteriorHidden`). **Verified** (probe over the base game's BUILDING `doors`): 15 of
 47 door entries have a leaf part with `building floor` 1 (Storm Houses A-H, the shacks, the swamp houses), so hiding by floor left their doorway empty at
 floor 0 (issue #170). In the game a door is a building of its own (`Building::createPhysical` makes one per entry).
@@ -385,7 +389,9 @@ Motion vectors (temporal upscalers): an instance with a door, turret joint or ro
   - 1 820 objects with the flag (yard tents, torches) stay.
 - A building inside another (`PlacedMesh.Contained`) is hidden while the building whose hull holds it is closed (`ClosedAround`); a player site takes its parent's hull over a neighbour's within the 2-unit margin (`PlacedMesh.ContainerId`). These are player sites with a parent (saved with `flags` 0), zone states with `is inside building` and no outside flag, and a residents' camp's pieces standing on their home (its parent; outside only on a destroyed home, [nest furniture](formats/zones.md)), which take no uncovered test and no stored floor. As a neighbour's parts they took the viewed home's mask cut, so a Bast ruin's camp beds and campfire were not drawn while it was open (#1790).
   - A player site is outside, and not hidden, when nothing of its holder's floor, stairs or roof collision stands straight over it (`PlacedMesh.OutsideWhenUncovered`, `InteriorVolume.Covered`), decided while drawing rather than stored. Engine choice: only the holder's collision is tested, where the original's ray meets any building. **Not done:** the parent being destroyed at placement, and the outside bit in the save (`flags` is still 0 for every site with a parent).
-- A building of its own standing in the hull of a building in the view is hidden above the viewed floor (`WorldObjectRenderer.StandsAbove`), as the original tests its stored floor (`+0xa4`, `FUN_14054a8f0`, `FUN_140547140`): a player's building placed in or on another by the floor it stores (`PlacedMesh.OwnFloor`, the site's `floornum`), so a ceiling lamp, on its room's floor ([build placement](game/buildings-production.md)) but hanging under the slab above, shows with its room (#1408), and against the viewed floor of the building it was placed in (`PlacedMesh.ContainerId`), for all its meshes alike, so a rooftop wind generator's blades and head, high above the hull, hide with its base; any other (a town's wall turret) by the floor under where it stands (`InteriorVolume.FloorAt`). One that is `is interior furniture` (a level-editor piece) takes no cut of the viewed building's mask ([interior cut](render-interior-cut.md), #1964).
+- A building of its own standing in the hull of a building in the view is hidden above the viewed floor (`WorldObjectRenderer.StandsAbove`), as the original tests its stored floor (`+0xa4`, `FUN_14054a8f0`, `FUN_140547140`): a player or level building placed in or on another by the floor it stores (`PlacedMesh.OwnFloor`, the site's `floornum`), so a ceiling lamp, on its room's floor ([build placement](game/buildings-production.md)) but hanging under the slab above, shows with its room (#1408), and against the viewed floor of the building it was placed in (`PlacedMesh.ContainerId`), for all its meshes alike, so a rooftop wind generator's blades and head, high above the hull, hide with its base; any other by the floor under where it stands (`InteriorVolume.FloorAt`). One that is `is interior furniture` (a level-editor piece) takes no cut of the viewed building's mask ([interior cut](render-interior-cut.md), #1964).
+  - **Verified** in Newwworld's `zone.23.29.zone` by reading the building states. Holy Mines turrets 4148, 4150 and 4152
+    store floor 1 and mount on handle C 1880, I 1. Their visibility follows that floor even beyond the hull (#3164).
 - Shadow passes keep what the floor view hides above the viewed floor (parts, objects standing above it; `WorldObjectRenderer.DrawReal`), so a lower
   floor stays shaded under its ceiling (a watchtower's floor 0 was sunlit). The traced scene keeps them too (`WorldObjectRenderer.LeftOutOfRays`): the rays stand for the sun and the sky, so a roof the view hides still shades the room and blocks the sky. Faithful shadows keep them too, as the game does: **Observed** (Kenshi harness, original 1.0.65, its own save in Sho-Battai, a Y-House (Storm House 03) at 15:34 with a character on floor 0 and the roof hidden): floor 0 stays shaded throughout and the building's ground shadow is the same as with the roof shown. Storm House 03's floor-0 ceiling (`Storm_House_03_Interior-Floor&CEIL`, a child of its interior part) is open under the roof dome; the dome and the black upper ceiling closing it are floor-1 parts, so leaving them out let a disk of sun onto floor 0 (#1977).
 - The `closedinteriors` switch (People in closed buildings, the Advanced page; on by default, off in the Faithful look as in the game, #1392): the characters other than the players' covered inside a closed building (`InteriorView.HideClosedIn`: the building's floor, stairs or roof collision over them, `InteriorVolume.CoveredWhenReady`; not a building in the view nor a construction site; on an open roof they stay) are left out (`InteriorView.HiddenIndoors`): not posed, drawn, shadowed or traced, while the simulation goes on; ground items there likewise (`GroundItemSync.HiddenGround`). One seen through a doorway or a window in the game is missing until the building opens. The cover is asked without stalling the frame (a building's floor collision is built on a worker the first time, uncovered until then) and kept per character and item until it moves 0.5 units or changes building (`ClosedCover`).
@@ -403,21 +409,34 @@ keeping the building's own parts and furniture (`WorldRenderOptions.SurfaceHidde
 ## Lean lighting
 
 While a frame has no sun shadows (the shadow pass off: its receivers' term is 1) and no probe GI (no `GiProbes`: `uGiParams` stays the published zeros,
-so no GI, traced sun or contact sun), the objects' colour and solid programs, the terrain's colour sets and resolve (`TerrainPrograms` keys them by it)
+so no GI, traced sun or contact sun), the objects' colour and solid programs, the terrain's colour sets and resolve (`TerrainPrograms` keys them by it),
+the foliage meshes' colour programs (`FoliageColourPrograms`), the impostors' colour programs (`ImpostorDraw.VariantOf`)
 and the characters' world colour program (not a portrait's) are swapped for ones built with `LIGHTING_LEAN` (`LeanLighting`,
 `AtmosphereShaders.kenshiLight`): the shadow lookup, the traced-sun share and the probe reads are compiled out; the lamps, sky, haze and reflections'
-surface target stay. Decided each frame (`WorldFrame.PrepareTracedSun`), made the first frame it applies; A/B `lean-lighting`.
+surface target stay. Decided each frame (`WorldFrame.PrepareTracedSun`), made the first frame it applies; A/B `lean-lighting`. Metal's probes
+(`MetalProbeGi`, made wherever the GPU traces rays) count as none while they neither light, resolve nor trace: their `uGiParams` is then x 0 and
+of z only the reflections' bit, what the lean programs keep. **Observed** (M6, Metal, 1080p, Low, a new game at 10.8 h, the terrain's resolve
+alone built lean): terrain 2.05 -> 1.74 ms at a sea view, 2.36 -> 1.97 on a coast, 2.13 -> 1.73 at a lake, 2.41 -> 2.00 on desert ground.
 **Observed** (2026-11-23, Iris Xe, `--low-end` 1920x1080 at scale 0.83, a test scene's spot, camera 800 units off, paired A/B): objects 6.79 -> 5.69 ms,
 GPU frame 21.2 -> 19.7; 10 pixels differ, by 1 / 255. With the terrain too: terrain 4.97 -> 4.50 ms there, 9.43 -> 7.98 from the viewer's default
 distance (GPU 16.0 -> 14.4; 193 scattered pixels differ, as the dust's from run to run). Play bench idle (one run each): GPU 18.1 -> 17.0 ms, 53 -> 56 fps. Stripping the paths one by one in separate runs: the shadow lookup and the probe and traced paths
 about 1 ms together, the lamps about 0.4 more (kept: the night needs them); the ambient map and cloud shadow nothing. The lookups cost their registers
 whether they ran or not.
+The foliage meshes and impostors, **Observed** (2026-12-19, Iris Xe, viewer `--low-end --view swamp --size 1920x1080 --bench-motion still`, paired A/B
+`lean-lighting`, two runs): foliage 3.72 -> 3.48 and 4.41 -> 3.99 ms (the second on a warmer machine); at most 31 pixels differ, by at most
+4 / 255. Metal draws with the same programs: compiled with `-p:MeitouMetal=true`, untested on a Mac.
 
 A world built without probe GI (`WorldGpuBuilder.ProbesWanted`: GI off or no ray queries, fixed for the world's life) defines `LIGHTING_NO_PROBES` in every
 lit program (`LeanLighting.NoProbes`, `GiResolveShaders.WithAlbedo`): the traced-sun share and the probe reads are compiled out as under `LIGHTING_LEAN`,
 the sun shadows stay, and `uGiParams.z` is read through `GI_BITS`, which keeps the two bits published without probes (2 the reflections' surface target,
-32 the mods' normals). **Observed** (M6, Metal, the `shark-flyby` benchmark at High in full screen, 2 runs each way in turn): 55.6 -> 56.1 fps; the
-picture's difference in five paused views within what two runs of one build differ by. Vulkan with ray queries keeps its probes and its programs.
+32 the mods' normals). On probe-capable worlds, `LightingMode` (`[Flags]`) specializes the same five renderers (plus `CharacterVisibility`) strictly on
+settings-time axes (never flipping on live gameplay state so pipeline creation never stalls gameplay): `LIGHTING_NO_PROBES` (probes/traced paths off),
+`SHADOW_MEITOU` / `SHADOW_FAITHFUL` (active shadow receiver only), and `NO_WET_WORLD` (objects and foliage when the wet-world switch is off). World object
+and foliage programs also define `OBJ_WORLD_ONLY`, leaving `studioShadow`/`studioSky`/`stageLight` in `BuildingLodShaders.StageFragmentNative` alone, and
+`atmoSkyReflection` compiles its puddle sky-dome/cloud/fog-volume reflection only under `ATMO_PUDDLE_FOG` (wet terrain and SSR). **Observed** (M6, Metal,
+the `shark-flyby` benchmark at High in full screen, 2 runs each way in turn, `LIGHTING_NO_PROBES`): 55.6 -> 56.1 fps; the picture's difference in five
+paused views within what two runs of one build differ by. **Verified** (SPIR-V instruction/texture-op checks in `ShaderComplexityTests`): all
+specializations strictly shrink reachable SPIR-V. Metal shares the same shaders (compiled with `-p:MeitouMetal=true`, untested on a Mac).
 
 ## Terrain-object blend
 

@@ -69,9 +69,10 @@ sealed class WorldPicking(PlayerInterface player)
 
     /// <summary>
     /// The host's test for where a ray enters a building seen from outside (its interior not shown), within a distance; null when none is in the way.
-    /// The flag says the target at that distance is drawn wherever it stands (a character), so one in the open on the building is not hidden.
+    /// The first flag says the target at that distance is drawn wherever it stands (a character), so one in the open on the building is not hidden;
+    /// the second that it is the player's own, so a building that holds it does not hide it.
     /// </summary>
-    public Func<Vector3, Vector3, float, bool, float?>? ClosedBuildingHit { get; set; }
+    public Func<Vector3, Vector3, float, bool, bool, float?>? ClosedBuildingHit { get; set; }
 
     /// <summary>
     /// The host's test for where a ray meets a shown floor or wall of a building in the interior view, within a distance; null when none is in the
@@ -795,10 +796,13 @@ sealed class WorldPicking(PlayerInterface player)
 
     /// <summary>
     /// Where the ray meets a building without collision (a farm) by its plot (<see cref="Building.PlacementServices.Plot"/>, an engine stand-in):
-    /// just before the ground, when the ground the ray meets at <paramref name="ground"/> lies inside the placed hull; null otherwise.
+    /// just before its supporting surface inside the placed hull. A plot built on another building rests at its placed height
+    /// <paramref name="floor"/>, which the ray can reach even when the terrain below is cut away.
     /// </summary>
-    internal static float? PlotT((Vector3 Origin, Vector3 Direction) ray, Vector2[] hull, float? ground)
+    internal static float? PlotT((Vector3 Origin, Vector3 Direction) ray, Vector2[] hull, float? ground, float? floor = null)
     {
+        const float beforeSurface = 0.01f;
+        if (floor is { } y) return BuildMode.RayPrism(ray.Origin, ray.Direction, hull, y, y) - beforeSurface;
         if (ground is not { } t) return null;
 
         var at = ray.Origin + ray.Direction * t;
@@ -815,7 +819,7 @@ sealed class WorldPicking(PlayerInterface player)
             else if (MathF.Sign(side) != sign) return null;
         }
 
-        return t - 0.01f;
+        return t - beforeSurface;
     }
 
     /// <summary>

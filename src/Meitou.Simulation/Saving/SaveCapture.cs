@@ -180,7 +180,6 @@ public static partial class SaveCapture
 
             // The war states name the campaign platoons by the handles they were just written with.
             WriteWars(game, world, data, loaded, fresh, outposts);
-            WriteSeparated(game, world, loaded, fresh);
 
             // The wild: the nests made so far in the town list the original's way, and the wild squads in the world as new platoons of their nest
             // or sector.
@@ -399,7 +398,7 @@ public static partial class SaveCapture
         /// <summary>
         /// The carry links to write once every character has a handle: a state record and the carried or carrying partner.
         /// </summary>
-        public readonly List<(FcsRecord State, CharacterId Partner)> Carries = [];
+        public readonly List<(FcsRecord State, Hand Character, CharacterId Partner)> Carries = [];
         /// <summary>
         /// The slaves' owner handles to write once every character has a handle: a state record and the owner character.
         /// </summary>
@@ -431,12 +430,12 @@ public static partial class SaveCapture
         /// The kept carry links of characters whose squad left the world carrying (<see cref="CharacterCold.CarryRelink"/>): a state record and the
         /// partner's cold state.
         /// </summary>
-        public readonly List<(FcsRecord State, CharacterCold Partner)> KeptCarries = [];
+        public readonly List<(FcsRecord State, Hand Character, CharacterCold Partner)> KeptCarries = [];
         /// <summary>
         /// The saved carry links not yet relinked (<see cref="SavedCharacterLink.CarryPartner"/>): written back only while the partner still exists
         /// in the save.
         /// </summary>
-        public readonly List<(FcsRecord State, Hand Partner)> PendingCarries = [];
+        public readonly List<(FcsRecord State, Hand Character, Hand Partner)> PendingCarries = [];
         /// <summary>
         /// The orders whose target character's handle is written once every character has one: the AI record, the key prefix and the target.
         /// </summary>
@@ -1257,9 +1256,9 @@ public static partial class SaveCapture
         bool keptCarrier = partner.IsNone && cold.CarryRelink is not null && cold.CarryRelinkIsCarrier;
         var pending = partner.IsNone && cold.CarryRelink is null && !isNew && link is { CarryPartner.IsNull: false } ? link : null;
         g.Bools["carrying"] = !cold.Carrying.IsNone || keptCarrier || pending is { CarryIsCarrier: true };
-        if (!partner.IsNone) s_memoryPass?.Carries.Add((g, partner));
-        else if (cold.CarryRelink is { } kept && s_memoryPass is { } keptPass) keptPass.KeptCarries.Add((g, kept));
-        else if (pending is not null && s_memoryPass is { } pendingPass) pendingPass.PendingCarries.Add((g, pending.CarryPartner));
+        if (!partner.IsNone) s_memoryPass?.Carries.Add((g, sc.Handle, partner));
+        else if (cold.CarryRelink is { } kept && s_memoryPass is { } keptPass) keptPass.KeptCarries.Add((g, sc.Handle, kept));
+        else if (pending is not null && s_memoryPass is { } pendingPass) pendingPass.PendingCarries.Add((g, sc.Handle, pending.CarryPartner));
         else Hand.Null.Write(g, "carrying");
 
         // A world without ragdolls (headless) keeps what was read; a stale pose is not used where the character no longer lies.
@@ -1438,8 +1437,11 @@ public static partial class SaveCapture
         target.Ints["Age"] = 20;
         target.Vector3S["Skin Tone"] = new Vector3(0.5f, 0.5f, 0.5f);
         foreach (var k in new[] { "head", "idle stance", "beard", "hair style" }) target.Strings[k] = "";
-        if (db.Find(cold.RecordId) is { } record && CharacterAssembly.RaceId(record) is { } raceId)
-            target.References["race"] = [new FcsReference(raceId, 0, 0, 0)];
+        string? raceId = cold.BaseRace?.StringId
+            ?? cold.Race?.StringId
+            ?? cold.Appearance?.Race.StringId
+            ?? (db.Find(cold.RecordId) is { } record ? CharacterAssembly.RaceId(record) : null);
+        if (raceId is not null) target.References["race"] = [new FcsReference(raceId, 0, 0, 0)];
     }
 
     /// <summary>
@@ -1819,22 +1821,6 @@ public static partial class SaveCapture
     }
 
     /// <summary>
-    /// The <c>separated</c> hand of each platoon split off its squad since the world began (<see cref="Platoon.SeparatedFrom"/>): the handle the
-    /// platoon it was split from was just written with, null when the save does not hold that one. A save's own hands stay as they were read.
-    /// </summary>
-    static void WriteSeparated(SaveGame game, World world, LoadedSave? loaded, Dictionary<int, SavePlatoon> fresh)
-    {
-        var written = WrittenPlatoons(game, world, loaded, fresh);
-        foreach (var (id, sp) in written)
-        {
-            if (world.Platoons.Find(id) is not { SeparatedFrom: >= 0 } p) continue;
-
-            var parent = written.TryGetValue(p.SeparatedFrom, out var from) ? from.Handle : Hand.Null;
-            parent.Write(sp.Record, "separated");
-        }
-    }
-
-    /// <summary>
     /// The NPC squads the population made (a town's residents and bar squads, in the world or stored since their town unloaded, and roaming squads
     /// while they are in the world) as new platoons, so a save keeps them where they are: a new PLATOON with its <c>basetown</c>, <c>is resident</c>
     /// for a town's residents and the AI package running; its characters as new ones (look, kit, body). A saved never-made platoon, wild or of a
@@ -1914,6 +1900,11 @@ public static partial class SaveCapture
         readonly Dictionary<int, SavePlatoon> _written = [];
 
         /// <summary>
+        /// The handles of town squads written before their first unload, while they still have only a squad id.
+        /// </summary>
+        readonly Dictionary<int, Hand> _townSquads = [];
+
+        /// <summary>
         /// The save the world was loaded from (null: a new game), whose characterless roaming platoons keep their records once made.
         /// </summary>
         LoadedSave? _loaded;
@@ -1945,7 +1936,31 @@ public static partial class SaveCapture
             WriteWorldSquads();
             WriteStoredSquads();
             WriteStandIns(loaded);
+            WriteSeparated();
+
             return _written;
+        }
+
+        /// <summary>
+        /// A split's <c>separated</c> hand names the parent's saved platoon even before its first unload. Leave a loaded hand alone unless the
+        /// world has a new link, and write a null hand if the parent is gone.
+        /// </summary>
+        void WriteSeparated()
+        {
+            var written = WrittenPlatoons(_game, _world, _loaded, _written);
+            foreach (var (id, sp) in written)
+            {
+                if (_world.Platoons.Find(id) is not { } p) continue;
+
+                Hand parent;
+                if (p.SeparatedFrom >= 0)
+                    parent = written.TryGetValue(p.SeparatedFrom, out var from) ? from.Handle : Hand.Null;
+                else if (p.SeparatedFromSquad >= 0)
+                    parent = _townSquads.GetValueOrDefault(p.SeparatedFromSquad, Hand.Null);
+                else continue;
+
+                parent.Write(sp.Record, "separated");
+            }
         }
 
         /// <summary>
@@ -2033,6 +2048,8 @@ public static partial class SaveCapture
                 var sp = WriteWorldSquad(squad, roamer, members, into, declared);
                 NoteSlaves(sp.Record, squad.Id);
                 if (roamer is not null) _written[roamer.Id] = sp;
+                else _townSquads[squad.Id] = sp.Handle;
+
                 if (roamer is { Persistent: true }) sp.Record.Bools["persistent"] = true;   // a split-off prisoner's platoon
             }
         }
@@ -2582,8 +2599,13 @@ public static partial class SaveCapture
         static bool Away(string key) => key.StartsWith(UniqueCharacters.AwayKey, StringComparison.Ordinal);
         static bool Own(string key) => key.StartsWith(UniqueCharacters.OwnKey, StringComparison.Ordinal);
 
+        // The boss guards' keys too: both start with GuardsKey.
+        static bool Guards(string key) => key.StartsWith(UniqueCharacters.GuardsKey, StringComparison.Ordinal);
+
         foreach (string key in record.Floats.Keys.Where(Away).ToList()) record.Floats.Remove(key);
         foreach (string key in record.Bools.Keys.Where(Own).ToList()) record.Bools.Remove(key);
+        foreach (string key in record.Floats.Keys.Where(Guards).ToList()) record.Floats.Remove(key);
+        foreach (string key in record.Bools.Keys.Where(Guards).ToList()) record.Bools.Remove(key);
     }
 
     /// <summary>
@@ -2593,6 +2615,10 @@ public static partial class SaveCapture
     {
         if (e.AwaySince >= 0) record.Floats[UniqueCharacters.AwayKey + id] = (float)e.AwaySince;
         if (e.PlayersOwn) record.Bools[UniqueCharacters.OwnKey + id] = true;
+
+        // The boss guards' state: that they were boosted once, and the game hour they were found short (while they are).
+        if (e.GuardsBoosted) record.Bools[UniqueCharacters.GuardsKey + id] = true;
+        if (e.GuardsShortSince >= 0) record.Floats[UniqueCharacters.GuardsShortKey + id] = (float)e.GuardsShortSince;
     }
 
     /// <summary>

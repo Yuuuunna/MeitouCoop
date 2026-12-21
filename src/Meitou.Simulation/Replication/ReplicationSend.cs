@@ -113,12 +113,28 @@ public sealed class ReplicationSend
         (Tick, Epoch, _baseSequence, _world, _tables) = (tick, epoch, baseSequence, world, tables);
         (_zones, _global, _counts, _factions, _seats) = (zones, global, counts, factions, seats);
         (_spatial, _publishSerial, _ownZones) = (spatial, publishSerial, ownZones);
-        Zones = [.. zones.Where(static z => z.Value.HasContent || z.Value.Delta.Length > 0).Select(static z => z.Key)];
+        var zoneSet = new HashSet<int>(zones.Count);
+        foreach (var (key, stream) in zones)
+            if (stream.HasContent || stream.Delta.Length > 0) zoneSet.Add(key);
+        Zones = zoneSet;
     }
 
     #endregion
 
     #region Reading a send
+
+    /// <summary>
+    /// Releases retained snapshot object references once a newer send has already encoded against this one, so slow clients keeping this send as
+    /// their rebase baseline only retain encoded wire bytes.
+    /// </summary>
+    internal void DetachSources()
+    {
+        _global.DetachSources();
+        _spatial.DetachSources();
+        foreach (var zone in _zones.Values) zone.DetachSources();
+        foreach (var faction in _factions.Values) faction.DetachSources();
+        foreach (var seat in _seats.Values) seat.DetachSources();
+    }
 
     /// <summary>
     /// The keys of the zones with public characters in this send, and of those that had some in the send before and none now (their delta says the
@@ -334,9 +350,8 @@ public sealed class ReplicationSend
         var before = continues ? previous : null;
         var tables = before?._tables ?? new WireTables();
 
-        var spatial = SpatialLists.Encode(parts, before?._spatial);
-        var zones = EncodeZones(capture, spatial, tables, before, parallelFor);
-        var (factions, seatStates) = EncodeOverlays(capture, tables, before, parallelFor);
+        var spatial = SpatialLists.Encode(parts, before?._spatial, parallelFor);
+        var (zones, factions, seatStates, ownZones) = EncodeStreams(capture, spatial, tables, before, parallelFor);
 
         // The tables are final once every stream that names an entry is encoded, and the global stream carries their new entries.
         var counts = (tables.StringCount, tables.ClipCount);
@@ -344,7 +359,7 @@ public sealed class ReplicationSend
 
         int epoch = previous is null ? 1 : previous.Epoch + (continues ? 0 : 1);
         return new ReplicationSend(parts.Tick, epoch, before?.Sequence ?? 0, worldRef, tables, zones, global, counts, factions, seatStates, spatial,
-            parts.PublishSerial, capture.OwnZones);
+            parts.PublishSerial, ownZones);
     }
 
     /// <summary>
@@ -359,29 +374,76 @@ public sealed class ReplicationSend
     }
 
     /// <summary>
-    /// The zone streams: every zone with a public character or a spatial element now or in the send before, encoded in parallel.
+    /// Encodes every zone stream, faction overlay, and seat overlay in a single parallel pass so worker threads stay saturated without a barrier
+    /// between zones and overlays.
     /// </summary>
-    static Dictionary<int, ZoneStream> EncodeZones(ReplicationCapture capture, SpatialLists spatial, WireTables tables, ReplicationSend? before,
-        Action<int, Action<int>> parallelFor)
+    static (Dictionary<int, ZoneStream>, Dictionary<int, StreamState>, Dictionary<int, StreamState>, Dictionary<int, int[]>) EncodeStreams(
+        ReplicationCapture capture, SpatialLists spatial, WireTables tables, ReplicationSend? before, Action<int, Action<int>> parallelFor)
     {
         var parts = capture.Parts;
         var current = ZoneLists(parts, capture.Masks);
         var keys = current.Keys.ToHashSet();
         keys.UnionWith(spatial.ByZone.Keys);
-        if (before is not null) keys.UnionWith(before._zones.Where(static z => z.Value.HasContent).Select(static z => z.Key));
+        if (before is not null)
+        {
+            foreach (var (key, stream) in before._zones)
+                if (stream.HasContent) keys.Add(key);
+        }
 
         bool consecutive = IsConsecutive(before, parts);
-        var order = keys.ToArray();
-        var streams = new ZoneStream[order.Length];
+        var zoneKeys = keys.ToArray();
+        var zoneStreams = new ZoneStream[zoneKeys.Length];
+        var factionKeys = capture.Factions.Keys.ToArray();
+        var seatKeys = capture.Seats.Keys.ToArray();
+        var factionStates = new StreamState[factionKeys.Length];
+        var seatStates = new StreamState[seatKeys.Length];
+        var ownZones = new int[factionKeys.Length][];
 
-        parallelFor(order.Length, i =>
+        int zoneCount = zoneKeys.Length;
+        int factionEnd = zoneCount + factionKeys.Length;
+        int total = factionEnd + seatKeys.Length;
+
+        parallelFor(total, i =>
         {
-            var previous = before is not null && before._zones.TryGetValue(order[i], out var held) ? held : null;
-            var characters = current.GetValueOrDefault(order[i]) ?? [];
-            streams[i] = ZoneStream.Encode(characters, spatial.ByZone.GetValueOrDefault(order[i]), previous, tables, consecutive);
+            if (i < zoneCount)
+            {
+                int key = zoneKeys[i];
+                var previous = before is not null && before._zones.TryGetValue(key, out var held) ? held : null;
+                var characters = current.GetValueOrDefault(key) ?? [];
+                zoneStreams[i] = ZoneStream.Encode(characters, spatial.ByZone.GetValueOrDefault(key), previous, tables, consecutive);
+            }
+            else if (i < factionEnd)
+            {
+                int index = i - zoneCount;
+                int faction = factionKeys[index];
+                var held = before?._factions.GetValueOrDefault(faction);
+                var part = capture.Factions[faction];
+                ownZones[index] = capture.ZonesAround(part);
+                factionStates[index] = StreamEncoders.Faction(part, tables, capture.RevealedTo(faction), capture.DetailsOf(faction), held);
+            }
+            else
+            {
+                int index = i - factionEnd;
+                int seat = seatKeys[index];
+                seatStates[index] = StreamEncoders.Seat(capture.Seats[seat], parts, tables, before?._seats.GetValueOrDefault(seat));
+            }
         });
 
-        return Enumerable.Range(0, order.Length).ToDictionary(i => order[i], i => streams[i]);
+        var zones = new Dictionary<int, ZoneStream>(zoneCount);
+        for (int i = 0; i < zoneCount; i++) zones[zoneKeys[i]] = zoneStreams[i];
+
+        var factions = new Dictionary<int, StreamState>(factionKeys.Length);
+        var ownZonesMap = new Dictionary<int, int[]>(factionKeys.Length);
+        for (int i = 0; i < factionKeys.Length; i++)
+        {
+            factions[factionKeys[i]] = factionStates[i];
+            ownZonesMap[factionKeys[i]] = ownZones[i];
+        }
+
+        var seats = new Dictionary<int, StreamState>(seatKeys.Length);
+        for (int i = 0; i < seatKeys.Length; i++) seats[seatKeys[i]] = seatStates[i];
+
+        return (zones, factions, seats, ownZonesMap);
     }
 
     /// <summary>
@@ -400,43 +462,16 @@ public sealed class ReplicationSend
 
         foreach (var (zone, characters) in parts.ByZone)
         {
-            var visible = masks.Sneakers.Count == 0 ? characters : characters.Where(static c => !StealthMasks.IsMasked(c)).ToList();
+            var visible = characters;
+            if (masks.Sneakers.Count != 0 && characters.Exists(StealthMasks.IsMasked))
+            {
+                visible = characters.FindAll(static c => !StealthMasks.IsMasked(c));
+            }
+
             if (visible.Count > 0) lists[ZoneKeys.KeyOf(zone)] = visible;
         }
 
         return lists;
-    }
-
-    /// <summary>
-    /// The overlays of the factions the seats play and of the seats.
-    /// </summary>
-    static (Dictionary<int, StreamState>, Dictionary<int, StreamState>) EncodeOverlays(ReplicationCapture capture, WireTables tables,
-        ReplicationSend? before, Action<int, Action<int>> parallelFor)
-    {
-        var parts = capture.Parts;
-        var factionKeys = capture.Factions.Keys.ToArray();
-        var seatKeys = capture.Seats.Keys.ToArray();
-        var factionStates = new StreamState[factionKeys.Length];
-        var seatStates = new StreamState[seatKeys.Length];
-
-        parallelFor(factionKeys.Length + seatKeys.Length, i =>
-        {
-            if (i < factionKeys.Length)
-            {
-                int faction = factionKeys[i];
-                var held = before?._factions.GetValueOrDefault(faction);
-                factionStates[i] = StreamEncoders.Faction(capture.Factions[faction], tables, capture.Revealed[faction], capture.Details[faction], held);
-            }
-            else
-            {
-                int index = i - factionKeys.Length;
-                int seat = seatKeys[index];
-                seatStates[index] = StreamEncoders.Seat(capture.Seats[seat], parts, tables, before?._seats.GetValueOrDefault(seat));
-            }
-        });
-
-        return (Enumerable.Range(0, factionKeys.Length).ToDictionary(i => factionKeys[i], i => factionStates[i]),
-            Enumerable.Range(0, seatKeys.Length).ToDictionary(i => seatKeys[i], i => seatStates[i]));
     }
 
     #endregion

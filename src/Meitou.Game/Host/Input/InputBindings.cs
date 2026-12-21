@@ -505,6 +505,11 @@ public sealed class InputBindings
     public IReadOnlyList<Binding> Get(InputAction action) => _map.TryGetValue(action, out var b) ? b : [];
 
     /// <summary>
+    /// Changes whenever the binding map is written, so a displayed overview can keep its index until the controls change.
+    /// </summary>
+    internal int Revision { get; private set; }
+
+    /// <summary>
     /// The one way to format an action's bindings for display (joined with <c>" / "</c>, empty when unbound); never join <see cref="Get"/> by hand.
     /// </summary>
     public string Format(InputAction action)
@@ -523,6 +528,15 @@ public sealed class InputBindings
     /// </summary>
     public void Set(InputAction action, params Binding[] bindings)
     {
+        WriteBinding(action, bindings);
+        if (action >= FirstModAction) _mod?.Touch(action);
+    }
+
+    /// <summary>
+    /// Writes a binding and invalidates the overview, without marking a mod action as changed by the player.
+    /// </summary>
+    void WriteBinding(InputAction action, Binding[] bindings)
+    {
         if (ModAction(action) is { Captured: true })
         {
             foreach (var previous in Get(action)) _capturedBindings.Remove(previous);
@@ -530,7 +544,7 @@ public sealed class InputBindings
         }
 
         _map[action] = bindings;
-        if (action >= FirstModAction) _mod?.Touch(action);
+        Revision++;
     }
 
     /// <summary>
@@ -550,7 +564,7 @@ public sealed class InputBindings
 
     /// <summary>
     /// Whether the settings keep <paramref name="binding"/> for themselves (Escape cancels a rebinding, F6 is the cinema's, the modifiers modify): no
-    /// action may take it there, and no code mod's action asks for it.
+    /// code mod's action may take it. The Controls page makes an exception for Highlight on Alt.
     /// </summary>
     public static bool Reserved(Binding binding) => ReservedFor(binding, captured: false);
 
@@ -579,7 +593,7 @@ public sealed class InputBindings
     /// <summary>
     /// Whether the game takes <paramref name="binding"/> before the bindings see it, or the Controls page keeps it: Insert opens the console, Delete
     /// and Backspace unbind a row there (Backspace also restarts a duel or battle). A code mod's action never gets one by default or from a saved
-    /// entry. (The numpad divide key, the squad tour's, has no <see cref="Key"/>, so no binding can name it.)
+    /// entry. The squad tour yields to bindings on numpad divide.
     /// </summary>
     public static bool HostKey(Binding binding) =>
         !binding.IsMouse && (binding.Key is Key.Insert or Key.Delete or Key.Backspace || (binding.IsChord && HostChord(binding)));
@@ -747,7 +761,7 @@ public sealed class InputBindings
     /// </summary>
     public bool IsNumpadBound(Key key)
     {
-        if (key is < Key.Keypad0 or > Key.KeypadSubtract) return false;
+        if (key is < Key.Keypad0 or > Key.KeypadDivide) return false;
 
         var binding = Binding.Of(key);
         foreach (var (action, list) in _map)
@@ -781,10 +795,10 @@ public sealed class InputBindings
     /// </summary>
     void OverlayGameControls()
     {
-        foreach (var (action, bindings) in _game) _map[action] = bindings;
+        foreach (var (action, bindings) in _game) WriteBinding(action, bindings);
 
         foreach (var (action, alias) in MeitouAliases)
-            if (_game.ContainsKey(action) && !SameMap(action).Any(a => Get(a).Contains(alias))) _map[action] = [.. _map[action], alias];
+            if (_game.ContainsKey(action) && !SameMap(action).Any(a => Get(a).Contains(alias))) WriteBinding(action, [.. _map[action], alias]);
     }
 
     /// <summary>
@@ -941,7 +955,7 @@ public sealed class InputBindings
                     ok = false;
                 }
             }
-            if (ok) _map[action] = [.. list];
+            if (ok) WriteBinding(action, [.. list]);
         }
         return problems;
     }

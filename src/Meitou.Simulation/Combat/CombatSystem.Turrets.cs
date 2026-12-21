@@ -88,7 +88,12 @@ public sealed partial class CombatSystem
     readonly TurretManning _turretManning = new();
 
     /// <summary>
-    /// The candidates of a turret's target choice (one list per thread, reused).
+    /// The target choice's candidates shared over one turret step.
+    /// </summary>
+    readonly TurretCandidatePass _turretCandidatePass = new();
+
+    /// <summary>
+    /// The candidates of a gun's target choice outside the turret step (one list per thread, reused).
     /// </summary>
     [ThreadStatic]
     static List<int>? s_turretCandidates;
@@ -169,24 +174,37 @@ public sealed partial class CombatSystem
 
         _turretManning.FindGunners(world);
 
-        foreach (var t in _turretManning.States)
+        _turretCandidatePass.Begin(world.Grid);
+        try
         {
-            if (t.Manned)
-            {
-                TickTurret(world, t);
-                continue;
-            }
-
-            if (t.Gunner < 0) continue;
-
-            // The turret task's end clears the controller (FUN_140437470), which takes the gunner off its target's list.
-            TurretAimMoved(world, t, -1, -1);
-            t.Gunner = -1;
-            t.Target = -1;
-            t.Reloading = false;
-            t.ReloadLeft = 0;
-            t.Worst = -99;
+            foreach (var t in _turretManning.States) TickTurretState(world, t);
         }
+        finally
+        {
+            _turretCandidatePass.End();
+        }
+    }
+
+    /// <summary>
+    /// One turret in the turret step: a manned one ticks, one its gunner left clears its controller.
+    /// </summary>
+    void TickTurretState(World world, TurretState t)
+    {
+        if (t.Manned)
+        {
+            TickTurret(world, t);
+            return;
+        }
+
+        if (t.Gunner < 0) return;
+
+        // The turret task's end clears the controller (FUN_140437470), which takes the gunner off its target's list.
+        TurretAimMoved(world, t, -1, -1);
+        t.Gunner = -1;
+        t.Target = -1;
+        t.Reloading = false;
+        t.ReloadLeft = 0;
+        t.Worst = -99;
     }
 
     /// <summary>
@@ -343,21 +361,6 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// The state of the target choice's grid query.
-    /// </summary>
-    struct TurretScan
-    {
-        /// <summary>
-        /// The characters the query reads.
-        /// </summary>
-        public CharacterTable Table;
-        /// <summary>
-        /// The slots found within the query's radius.
-        /// </summary>
-        public List<int> Found;
-    }
-
-    /// <summary>
     /// Target <paramref name="o"/> is inside a building other than the turret's or on another floor of it (<see cref="TurretFormulas.Arc"/>'s 0
     /// case). Engine reading: the turret's building and floor are its gunner's (<see cref="SightMap.BuildingOf"/>, within
     /// <see cref="SameFloorHeight"/>).
@@ -427,11 +430,12 @@ public sealed partial class CombatSystem
         int kept = KeptTurretOrder(world, Towns, g, gc);
         if (kept >= 0) return kept;
 
-        var found = TurretCandidates(world, at, range);
         var facing = new Vector3(StrictMathF.Sin(yaw), 0, StrictMathF.Cos(yaw));
         int generation = prev[g].Generation;
         var look = world.SystemOf<AggroSystem>();
-        var senses = new TurretSenses(look, look?.SensesOf(g), this);
+        var block = look?.SensesOf(g);
+        var senses = new TurretSenses(look, block, this);
+        var found = TurretCandidates(world, at, range, senses.Sensing, block);
         var shootAt = ShootAt.TargetOf(gc);
         int ordered = !shootAt.IsNone && table.TryResolveNext(shootAt, out int o) && prev[o].Alive ? o : -1;
         var choice = new TurretChoice(world, Towns, _read, position, g, gc, at, range, facing, generation, found, senses, this, ordered);
@@ -481,15 +485,17 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// The characters within 1.5 x <paramref name="range"/> of the gunner at <paramref name="at"/>, in slot order (the thread's reused list).
+    /// Characters in the cells within 1.5 x <paramref name="range"/> of the gunner at <paramref name="at"/>, in slot order. The turret step
+    /// reads the gunner's senses where possible, else shares queries over the same cells. Outside the step each thread reuses its own list.
     /// </summary>
-    static List<int> TurretCandidates(World world, Vector3 at, float range)
+    List<int> TurretCandidates(World world, Vector3 at, float range, bool sensing, SenseBlock? block)
     {
+        float radius = range * 1.5f;
+        if (sensing && _turretCandidatePass.Sensed(world, at, radius, block) is { } sensed) return sensed;
+        if (_turretCandidatePass.Of(world.Grid, at, radius) is { } shared) return shared;
+
         var found = s_turretCandidates ??= [];
-        found.Clear();
-        var scan = new TurretScan { Table = world.Characters, Found = found };
-        world.Grid.Query(at.X, at.Z, range * 1.5f, ref scan, static (int other, ref TurretScan st) => st.Found.Add(other));
-        found.Sort();
+        TurretCandidatePass.Collect(world.Grid, at, radius, found);
 
         return found;
     }
@@ -666,7 +672,7 @@ public sealed partial class CombatSystem
             seen = 1;
             if (look is null) return true;
             if (block is null || !block.TryGet(new CharacterId(o, table.Previous[o].Generation), out var e)) return false;
-            if ((e.Tags & want) == 0 || (e.Tags & SenseTag.Imprisoned) != 0) return false;
+            if (!TurretCandidatePass.Matches(e.Tags, want)) return false;
 
             if (!e.Seen) seen = Unseen;
             return true;

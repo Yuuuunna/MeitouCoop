@@ -200,9 +200,12 @@ static partial class GiResolveShaders
                 gi.rgb = giSurfaceIrradiance(gi.rgb, sky, true);
             }
             // The haze is linear in the colour (colour · T + in-scattering): T (atmoTransmittance), so the added light is hazed as the fragment's was.
+            // Beyond the probe cascades, apply the analytical outdoor hemisphere fallback to the unprobed share so distant vertical rocks and cliffs
+            // stay consistent with probe-occluded midground surfaces.
+            float farOcclusion = interior ? 0.0 : max(uGiParams.y - share, 0.0) * (1.0 - giFarHemisphere(n.y, uAtmoSun.y));
             vec3 transmittance = atmoTransmittance(uGiEye, p);
             fragColour = vec4(gi.rgb * share * transmittance, interior ? -z : z);
-            fragSky = vec4(-share * transmittance, interior ? -z : z);
+            fragSky = vec4(-(share + farOcclusion) * transmittance, interior ? -z : z);
         }
         """;
 
@@ -239,9 +242,10 @@ static partial class GiResolveShaders
                 else
                 {
                     gi = giIrradiance(p, n, v, interior);
-                    // Where the cache is unsure (a below 1: cells just made, cells only on another plane) the probes fill in, but no brighter than the cache's own light
-                    // there (they do not see the texel's contact shade), fading to the probes alone towards the cache's end.
-                    float bound = cached.a > 0.0 ? 1.0 - smoothstep({{F(0.75f * GiCache.Range)}}, {{F(GiCache.Range)}}, length(p - uGiEye)) : 0.0;
+                    // Where the cache is unsure (a below 1: cells just made, cells only on another plane) the probes fill in, bounded by the cache's own
+                    // light in proportion to its confidence (so freshly created low-confidence cells during fast camera motion do not clamp probes to black),
+                    // fading to the probes alone towards the cache's end.
+                    float bound = cached.a * (1.0 - smoothstep({{F(0.75f * GiCache.Range)}}, {{F(GiCache.Range)}}, length(p - uGiEye)));
                     vec3 fill = mix(gi.rgb, min(gi.rgb, cached.rgb), bound);
                     gi = vec4(mix(fill, cached.rgb, cached.a), mix(gi.a, 1.0, cached.a));
                     giKept = mix(giKept, 1.0, cached.a);   // the cache's light is its own texel's, not probes the point barely sees (giWeight's trust)

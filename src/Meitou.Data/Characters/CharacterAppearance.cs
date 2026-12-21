@@ -149,6 +149,11 @@ public sealed record CharacterPart
     public GameRecord? Colour { get; init; }
 
     /// <summary>
+    /// Explicit faction dye choice for this item. Null follows the equipment dye setting.
+    /// </summary>
+    public bool? DyeEnabled { get; init; }
+
+    /// <summary>
     /// When the part shows: always, or only while the weapon in hand is sheathed or drawn (the first weapon's meshes).
     /// </summary>
     public WeaponShown Shown { get; init; }
@@ -207,7 +212,13 @@ public enum WeaponShown : byte
 /// A clothing texture layered onto the body (ARMOUR <c>vest texture</c>; character.hlsl "vest"), dyed with <paramref name="Colour"/> as the item's
 /// meshes are.
 /// </summary>
-public sealed record BodyLayer(GameRecord Record, string Diffuse, string? Normal, string? ColourMap, GameRecord? Colour = null);
+public sealed record BodyLayer(GameRecord Record, string Diffuse, string? Normal, string? ColourMap, GameRecord? Colour = null)
+{
+    /// <summary>
+    /// Whether this layer bypasses the record dye restriction for every viewer.
+    /// </summary>
+    public bool ForceDye { get; init; }
+}
 
 /// <summary>
 /// Where a bone-attached part sits: a bone and an offset from it in the bone's binding frame.
@@ -530,7 +541,14 @@ public sealed class CharacterAppearance
         options ??= new CharacterOptions();
         var record = Find(db, nameOrId, FcsRecordType.Character, FcsRecordType.Race, FcsRecordType.AnimalCharacter)
             ?? throw new KeyNotFoundException($"No CHARACTER, RACE or ANIMAL_CHARACTER record '{nameOrId}'.");
-        if (record.Type == FcsRecordType.AnimalCharacter) return BuildAnimal(db, installRoot, record);
+        if (record.Type == FcsRecordType.AnimalCharacter)
+        {
+            if (options.Seed is not { } animalSeed) return BuildAnimal(db, installRoot, record);
+
+            var animalFaction = options.Faction is { } fName ? Find(db, fName, FcsRecordType.Faction) : null;
+            var animalRace = CharacterGenerator.ChooseAnimalRace(db, record, animalSeed, animalFaction, options.RaceOverride, options.AllowedRaces);
+            return BuildAnimal(db, installRoot, record, DefaultAnimalBackpack(db, record), animalRace);
+        }
 
         // With a seed the generator rolls everything (docs/characters.md, "Generating a character").
         var faction = options.Faction is { } factionName ? Find(db, factionName, FcsRecordType.Faction) : null;
@@ -756,26 +774,26 @@ public sealed class CharacterAppearance
     /// The clothing and backpack of the character with each item's material and colour: a loadout's items keep their instance's colour (null: none,
     /// the scheme applies), any other item is new and coloured by its record. Nothing when naked.
     /// </summary>
-    static (List<GameRecord> Items, Dictionary<GameRecord, GameRecord> Materials, Dictionary<GameRecord, GameRecord?> Colours) CollectItems(
+    static (List<GameRecord> Items, Dictionary<GameRecord, GameRecord> Materials, Dictionary<GameRecord, LoadoutItem> Colours) CollectItems(
         GameDatabase db, CharacterOptions options, GameRecord? character, Loadout? loadout, Random? random)
     {
         // Equipment: CHARACTER lists (unless naked) plus --equip, then hair/beard unless a worn item hides them.
         var items = new List<GameRecord>();
         var materials = new Dictionary<GameRecord, GameRecord>();
-        var colours = new Dictionary<GameRecord, GameRecord?>();
+        var colours = new Dictionary<GameRecord, LoadoutItem>();
         if (loadout is not null && !options.Naked)
         {
             foreach (var c in loadout.Clothing)
             {
                 items.Add(c.Record);
                 if (c.Material is { } m) materials[c.Record] = m;
-                colours[c.Record] = c.Colour;
+                colours[c.Record] = c;
             }
 
             if (loadout.Backpack is { } pack)
             {
                 items.Add(pack.Record);
-                colours[pack.Record] = pack.Colour;
+                colours[pack.Record] = pack;
             }
         }
         else if (character is not null && !options.Naked)
@@ -880,28 +898,23 @@ public sealed class CharacterAppearance
     /// </summary>
     static void AddWornItems(
         GameDatabase db, CharacterAppearance result, GameRecord race, bool female, List<GameRecord> items, List<GameRecord> worn,
-        Dictionary<GameRecord, GameRecord> materials, Dictionary<GameRecord, GameRecord?> colours, GameRecord? character, GameRecord? faction,
+        Dictionary<GameRecord, GameRecord> materials, Dictionary<GameRecord, LoadoutItem> colours, GameRecord? character, GameRecord? faction,
         Loadout? loadout)
     {
-        foreach (var item in worn)
-            result.AddWorn(item, female, worn, materials.GetValueOrDefault(item), DyeOf(db, colours, character, faction, item));
-        foreach (var item in items.Where(i => i.Type is FcsRecordType.Attachment or FcsRecordType.Container))
-            result.AddWorn(item, female, worn, colour: DyeOf(db, colours, character, faction, item));
+        foreach (var item in worn.Concat(items.Where(i => i.Type is FcsRecordType.Attachment or FcsRecordType.Container)))
+        {
+            var instance = colours.GetValueOrDefault(item);
+            var own = instance is null ? Gameplay.ItemColours.Of(db, item) : instance.Colour;
+            var dye = instance?.DyeEnabled == false ? null : Gameplay.ItemColours.Assigned(db, own, character, faction);
+
+            result.AddWorn(item, female, worn, materials.GetValueOrDefault(item), dye, instance?.DyeEnabled);
+        }
 
         // A limb's item is dyed like clothing: its own colour (a new one's: its record's), else the wearer's scheme.
         result.AddLimbParts(
             db, race, female, items.Where(i => i.Type == FcsRecordType.LimbReplacement), loadout,
             (limb, own) => LimbDye(db, character, faction, limb, own));
     }
-
-    /// <summary>
-    /// The dye colour carried by a worn item: its loadout colour, else (a new item) its record's, else the wearer's scheme. Kept on the part even
-    /// when <c>dont colorise</c> is set so the renderer can toggle <see cref="Gameplay.ItemColours.ColouriseAll"/> live and per client.
-    /// </summary>
-    static GameRecord? DyeOf(
-        GameDatabase db, Dictionary<GameRecord, GameRecord?> colours, GameRecord? character, GameRecord? faction, GameRecord item) =>
-        Gameplay.ItemColours.Assigned(
-            db, colours.TryGetValue(item, out var own) ? own : Gameplay.ItemColours.Of(db, item), character, faction);
 
     /// <summary>
     /// The dye colour carried by a fitted limb: its own colour, else the wearer's scheme.
@@ -1010,20 +1023,26 @@ public sealed class CharacterAppearance
     /// (<c>ItemFactory.AddAnimalBackpacks</c>).
     /// </summary>
     public static CharacterAppearance BuildAnimal(GameDatabase db, string installRoot, GameRecord animal) =>
-        BuildAnimal(db, installRoot, animal, DefaultBackpack(db, animal));
+        BuildAnimal(db, installRoot, animal, DefaultAnimalBackpack(db, animal), race: null);
+
+    /// <summary>
+    /// An animal's look using its default race (<see cref="AnimalRaceId"/>) and wearing <paramref name="backpack"/> (null: none).
+    /// </summary>
+    public static CharacterAppearance BuildAnimal(GameDatabase db, string installRoot, GameRecord animal, GameRecord? backpack) =>
+        BuildAnimal(db, installRoot, animal, backpack, race: null);
 
     /// <summary>
     /// An animal's look (docs/game/animals.md "Appearance", <b>Verified</b> against the records): the ANIMAL_CHARACTER names no mesh or texture; its
     /// race does, as a person's: <c>male mesh</c> (every animal race names the same file for both genders, so the male one is used), <c>body texture
     /// male</c>, <c>nm male</c>, and the fur as its <c>hairs</c> ATTACHMENT (a mesh on the body's skeleton, coloured by the race's <c>hair
     /// colors</c>). No head, no body file, no clothing, no visible weapon (the natural weapon has no mesh). The worn <paramref name="backpack"/>
-    /// (null: none) is drawn on the body's skeleton like a person's and carries its lantern. Nothing is rolled: every animal of a record wearing the
-    /// same bag looks the same, so callers can share one instance.
+    /// (null: none) is drawn on the body's skeleton like a person's and carries its lantern. <paramref name="race"/> (null: the record's default
+    /// race via <see cref="AnimalRaceId"/>, else Greenlander) picks the variant race; callers can share one instance per animal record, race and bag.
     /// </summary>
-    public static CharacterAppearance BuildAnimal(GameDatabase db, string installRoot, GameRecord animal, GameRecord? backpack)
+    public static CharacterAppearance BuildAnimal(GameDatabase db, string installRoot, GameRecord animal, GameRecord? backpack, GameRecord? race)
     {
         // No race: the original logs "Missing race" and uses the Greenlander RACE by id (docs/characters.md "Generating a character").
-        var race = AnimalRaceId(animal) is { } raceId && db.Find(raceId) is { Type: FcsRecordType.Race } found
+        race ??= AnimalRaceId(animal) is { } raceId && db.Find(raceId) is { Type: FcsRecordType.Race } found
             ? found
             : db.Find(CharacterGenerator.DefaultRaceId) is { Type: FcsRecordType.Race } fallback
                 ? fallback
@@ -1053,7 +1072,7 @@ public sealed class CharacterAppearance
     /// <summary>
     /// The first CONTAINER of the animal's <c>backpack</c> list, whatever its values; null when it lists none.
     /// </summary>
-    static GameRecord? DefaultBackpack(GameDatabase db, GameRecord animal) =>
+    public static GameRecord? DefaultAnimalBackpack(GameDatabase db, GameRecord animal) =>
         animal.GetReferences("backpack").Select(r => db.Find(r.TargetStringId)).FirstOrDefault(r => r is { Type: FcsRecordType.Container });
 
     #endregion
@@ -1141,7 +1160,8 @@ public sealed class CharacterAppearance
     /// A worn item (ATTACHMENT, ARMOUR) on the body's skeleton by gender, its overlap mesh when an <c>overlap items</c> item is worn too, and
     /// an ARMOUR's vest texture as a body layer.
     /// </summary>
-    void AddWorn(GameRecord item, bool female, List<GameRecord> worn, GameRecord? material = null, GameRecord? colour = null)
+    void AddWorn(GameRecord item, bool female, List<GameRecord> worn, GameRecord? material = null, GameRecord? colour = null,
+        bool? dyeEnabled = null)
     {
         AttachSlot? slot = item.Type == FcsRecordType.Attachment ? (AttachSlot)item.GetInt("attach slot", (int)AttachSlot.Hair)
             : item.Ints.ContainsKey("slot") ? (AttachSlot)item.GetInt("slot") : null;
@@ -1161,7 +1181,10 @@ public sealed class CharacterAppearance
             // Only the shirt slot's vest texture reaches the body (FUN_140533b50); mods put one on body armour and collars too (#533).
             string vest = female ? " female" : "";
             if (slot == AttachSlot.Shirt && item.GetPath("vest texture" + vest) is { Length: > 0 } diffuse)
-                BodyLayers.Add(new BodyLayer(item, diffuse, FilePath(item, "vest normalmap" + vest), FilePath(item, "vest colormap" + vest), colour));
+            {
+                var layer = new BodyLayer(item, diffuse, FilePath(item, "vest normalmap" + vest), FilePath(item, "vest colormap" + vest), colour);
+                BodyLayers.Add(layer with { ForceDye = dyeEnabled == true });
+            }
         }
         if (mesh.Length == 0)
         {
@@ -1169,7 +1192,7 @@ public sealed class CharacterAppearance
             return;
         }
         Parts.Add(new CharacterPart { Record = item, Mesh = mesh, Field = field, Mode = AttachMode.SharedSkeleton, Slot = slot, Material = material,
-                Colour = colour });
+                Colour = colour, DyeEnabled = dyeEnabled });
     }
 
     /// <summary>

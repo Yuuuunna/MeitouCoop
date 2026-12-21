@@ -106,10 +106,17 @@ public sealed class SquadMemory
     /// </summary>
     double _shortFloor = double.PositiveInfinity;
     /// <summary>
-    /// At most the earliest time of an own entry (+infinity: none), kept like <see cref="_shortFloor"/>: no entry can be old enough for
-    /// <see cref="Forget"/> before this time's.
+    /// Earliest possible time of a crowded squad's entry outside <see cref="_protected"/>. A squad crossing the threshold forces a fresh pass.
     /// </summary>
     double _entryFloor = double.PositiveInfinity;
+    /// <summary>
+    /// Overdue entries retained because their characters were played. Only these need another look before the next expiry.
+    /// </summary>
+    readonly List<(int Squad, CharacterId Who)> _protected = [];
+    /// <summary>
+    /// Removals collected before changing any squad's count. A crowded squad loses all its expired entries in the same pass.
+    /// </summary>
+    readonly List<(int Squad, CharacterId Who)> _forgotten = [];
 
     /// <summary>
     /// Whether the memory holds nothing that is hashed.
@@ -247,7 +254,8 @@ public sealed class SquadMemory
     {
         List<int>? lost = null;
         if (Due(world.GameHours, _shortFloor, FadeAfterHours)) Fade(world, ref lost);
-        if (_crowded > 0 && Due(world.GameHours, _entryFloor, ForgetAfterHours)) Forget(world, ref lost);
+        if (_crowded > 0) Forget(world, ref lost);
+
         if (lost is null) return;
         foreach (int squad in lost)
             if (!_entries.Any(kv => kv.Key.Squad == squad && (kv.Value.Short >> MemoryTag.TempEnemy & 1) != 0)) _tempEnemySquads.Remove(squad);
@@ -301,32 +309,64 @@ public sealed class SquadMemory
     /// <summary>
     /// A memory of more than <see cref="ForgetAbove"/> entries erases each entry older than <see cref="ForgetAfterHours"/> hours whose character is
     /// not one of the player's faction (or no longer resolves), all tags with it (<c>FUN_1406724e0</c> with <c>FUN_1409fdfe0</c>, <b>Verified</b>).
-    /// Sets <see cref="_entryFloor"/> to the earliest time of the entries kept.
+    /// A protected character leaving a played faction or disappearing can make an entry eligible on any tick.
     /// </summary>
     void Forget(World world, ref List<int>? lost)
     {
-        double floor = double.PositiveInfinity;
-        List<(int Squad, CharacterId Who)>? gone = null;
-        foreach (var ((squad, who), e) in _entries)
-        {
-            if (_counts[squad] <= ForgetAbove) continue;
+        if (Due(world.GameHours, _entryFloor, ForgetAfterHours)) FindExpired(world);
+        else if (_protected.Count != 0) RecheckProtected(world);
+        else return;
 
-            if (Due(world.GameHours, e.Time, ForgetAfterHours) && !Played(world, who))
-            {
-                (gone ??= []).Add((squad, who));
-                continue;
-            }
-
-            if (e.Time < floor) floor = e.Time;
-        }
-
-        _entryFloor = floor;
-        if (gone is null) return;
-        foreach (var key in gone)
+        foreach (var key in _forgotten)
         {
             if (_entries.TryGetValue(key, out var e) && (e.Short >> MemoryTag.TempEnemy & 1) != 0) (lost ??= []).Add(key.Squad);
             Drop(key);
         }
+
+        _forgotten.Clear();
+    }
+
+    /// <summary>
+    /// Separates overdue played entries from the next expiry so one protected memory cannot trigger a full scan every tick.
+    /// </summary>
+    void FindExpired(World world)
+    {
+        _protected.Clear();
+        _entryFloor = double.PositiveInfinity;
+
+        foreach (var (key, entry) in _entries)
+        {
+            if (_counts[key.Squad] <= ForgetAbove) continue;
+
+            if (!Due(world.GameHours, entry.Time, ForgetAfterHours))
+            {
+                if (entry.Time < _entryFloor) _entryFloor = entry.Time;
+
+                continue;
+            }
+
+            if (Played(world, key.Who)) _protected.Add(key);
+            else _forgotten.Add(key);
+        }
+    }
+
+    /// <summary>
+    /// Rechecks the same keys in order. A refresh or replacement already lowered the floor through <see cref="Noted"/>.
+    /// </summary>
+    void RecheckProtected(World world)
+    {
+        int kept = 0;
+        for (int i = 0; i < _protected.Count; i++)
+        {
+            var key = _protected[i];
+            if (!_index.TryGetValue(key, out var entry) || _counts[key.Squad] <= ForgetAbove) continue;
+            if (!Due(world.GameHours, entry.Time, ForgetAfterHours)) continue;
+
+            if (Played(world, key.Who)) _protected[kept++] = key;
+            else _forgotten.Add(key);
+        }
+
+        _protected.RemoveRange(kept, _protected.Count - kept);
     }
 
     /// <summary>
@@ -339,6 +379,26 @@ public sealed class SquadMemory
     /// Whether the squad holds a TEMP_ENEMY tag on any character (the aggro scan skips the per-target lookup for squads that do not).
     /// </summary>
     public bool AnyTempEnemy(int squad) => squad >= 0 && _tempEnemySquads.Contains(squad);
+
+    /// <summary>
+    /// Whether <paramref name="squad"/> holds the short-term <see cref="MemoryTag.TempEnemy"/> tag on any living member of
+    /// <paramref name="faction"/> (<c>FUN_14079cbe0</c> checks short-term tag 4 via <c>FUN_140678960</c> on the active squad's leader; Meitou checks
+    /// any member of <paramref name="faction"/> outside <see cref="Squad.Dead"/>). Fast path: false without scanning squads when the squad holds no
+    /// <see cref="MemoryTag.TempEnemy"/> tag.
+    /// </summary>
+    public bool HasTempEnemyOfFaction(World world, int squad, int faction)
+    {
+        if (squad < 0 || faction < 0 || !_tempEnemySquads.Contains(squad)) return false;
+
+        foreach (var q in world.Squads.Values)
+        {
+            if (q.Faction != faction || q.Dead) continue;
+            foreach (var member in q.Members)
+                if (_index.TryGetValue((squad, member), out var e) && (e.Short >> MemoryTag.TempEnemy & 1) != 0) return true;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// A squad's memory as plain data (null when it has none): what a platoon keeps while its squad is out of the world and what a save writes

@@ -73,14 +73,84 @@ internal sealed class OverviewCoalitionPanel
         float w = wellR.Width - pad * 2f;
         float y = wellR.Y + pad;
 
+        float bottom = wellR.Y + wellR.Height - pad;
         if (coal is null)
         {
             y = DrawFormCoalitionBlock(canvas, player, leads, x, y, w, s);
-            DrawIncomingCoalitionInvites(canvas, player, snap, leads, x, y, w, wellR.Y + wellR.Height - pad - y, s);
-            return;
+        }
+        else
+        {
+            DrawCoalitionSummary(canvas, snap, coal, x, y, w, s);
+            y += 22f * s;
+            bottom -= 38f * s;
+            DrawCoalitionActions(canvas, player, coal.LeadFaction == own, leads, x, bottom + 8f * s, w, s);
         }
 
-        DrawActiveCoalition(canvas, player, snap, coal, own, leads, x, y, w, wellR.Y + wellR.Height - pad - y, s);
+        DrawRosters(canvas, player, snap, coal, leads, new UiRect(x, y, w, bottom - y), s);
+    }
+
+    /// <summary>
+    /// Scrolls invitations or the viewer's roster together with the other coalitions. Only the viewer's roster allows edits.
+    /// </summary>
+    static void DrawRosters(KitCanvas canvas, PlayerInterface player, WorldSnapshot snap, CoalitionView? mine, bool leads, UiRect list, float s)
+    {
+        if (list.Height <= 0) return;
+
+        CoalitionInviteView[] invites = mine is null
+            ? snap.Viewer.CoalitionInvites.Where(i => i.Expires > snap.Tick).ToArray()
+            : [];
+        float header = 22f * s;
+        float step = 34f * s;
+        float height = invites.Length == 0 ? 0 : header + invites.Length * step;
+        foreach (var group in snap.Coalitions)
+        {
+            if (group != mine) height += header;
+
+            height += group.Members.Count * step;
+        }
+
+        ulong id = KitMotion.Id(0x7440u, mine?.Id ?? -1);
+        float scroll = canvas.Input.Scroll(id, list, height, viewHeight: list.Height, barPadY: 3f * s, barHitW: 12f * s);
+        float y = list.Y - scroll;
+        float width = list.Width - 12f * s;
+        canvas.Renderer.PushClip(list);
+
+        if (mine is not null) DrawRoster(mine);
+        if (invites.Length > 0)
+        {
+            DrawIncomingCoalitionInvites(canvas, player, invites, leads, list.X, y, width, header, step, s);
+            y += header + invites.Length * step;
+        }
+
+        foreach (var group in snap.Coalitions)
+        {
+            if (group != mine) DrawRoster(group);
+        }
+
+        canvas.Renderer.PopClip();
+        canvas.Scrollbar(id, list, height, list.Height, insetRight: 2f, padY: 3f);
+
+        void DrawRoster(CoalitionView group)
+        {
+            int own = snap.Viewer.Faction;
+            bool manage = leads && group.LeadFaction == own;
+            if (group != mine)
+            {
+                string title = Loc.Tr("Coalition: {1}", group.Name);
+                var caption = canvas.Renderer.FitText(title, width, 12f * s);
+                canvas.Renderer.DrawText(caption, list.X, y + 2f * s, 12f * s, canvas.Tokens.BrassLight);
+                y += header;
+            }
+
+            for (int i = 0; i < group.Members.Count; i++)
+            {
+                var row = new UiRect(list.X, y, width, step - 4f * s);
+                if (row.Intersect(list).Height > 0)
+                    DrawCoalitionMemberRow(canvas, player, snap, group, group.Members[i], own, manage, i, row, s);
+
+                y += step;
+            }
+        }
     }
 
     /// <summary>
@@ -129,23 +199,22 @@ internal sealed class OverviewCoalitionPanel
     /// <summary>
     /// Draws pending incoming coalition invitations with Accept / Decline buttons.
     /// </summary>
-    static void DrawIncomingCoalitionInvites(KitCanvas canvas, PlayerInterface player, WorldSnapshot snap, bool leads, float x, float y, float w,
-        float availH, float s)
+    static void DrawIncomingCoalitionInvites(KitCanvas canvas, PlayerInterface player, CoalitionInviteView[] invites, bool leads,
+        float x, float y, float w, float header, float step, float s)
     {
-        var invites = snap.Viewer.CoalitionInvites.Where(i => i.Expires > snap.Tick).ToList();
-        if (invites.Count == 0 || availH < 24f * s) return;
-
         MeitouPanelHelpers.DrawSectionHeader(canvas, Loc.Tr("Coalition invitations"), new UiRect(x, y, w, 18f * s), s);
-        y += 22f * s;
+        y += header;
 
-        float rowH = 30f * s;
+        float rowH = step - 4f * s;
         float gap = 5f * s;
         float btnW = 64f * s;
-        for (int i = 0; i < invites.Count && y + rowH <= y + availH; i++)
+        for (int i = 0; i < invites.Length; i++)
         {
             var inv = invites[i];
             var rowR = new UiRect(x, y, w, rowH);
             canvas.Renderer.Rect(rowR, UiTokens.Rgba(26, 22, 19, 0.90f), 3f * s, canvas.Tokens.PlateRim with { W = 0.45f }, 1f);
+
+            OfferCountdown.Draw(canvas, rowR, OfferCountdown.Remaining(player, inv.Expires, CoalitionRegistry.InviteLifeSeconds));
 
             string from = player.ShownFactionName(inv.FromFaction) ?? "";
             string label = Loc.Tr("{1} (from {2})", inv.CoalitionName, from);
@@ -161,48 +230,27 @@ internal sealed class OverviewCoalitionPanel
                 uppercase: false))
                 player.Say(new CoalitionRespondCommand(inv.CoalitionId, Accept: false) { Tick = player.Session.CommandTick });
 
-            y += rowH + gap;
+            y += step;
         }
     }
 
     /// <summary>
-    /// Draws the active coalition's member roster, lead management controls, and leave/disband actions.
+    /// Shows the size of the viewer's coalition and where to invite more factions.
     /// </summary>
-    static void DrawActiveCoalition(KitCanvas canvas, PlayerInterface player, WorldSnapshot snap, CoalitionView coal, int own, bool leads,
-        float x, float y, float w, float availH, float s)
+    static void DrawCoalitionSummary(KitCanvas canvas, WorldSnapshot snap, CoalitionView coal, float x, float y, float w, float s)
     {
-        bool isLead = coal.LeadFaction == own;
         int totalPlayers = 0;
         for (int i = 0; i < coal.Members.Count; i++) totalPlayers += CountPlayers(snap, coal.Members[i]);
 
         string summary = Loc.Tr("{1} factions · {2} players · Invite factions from the Relations list", coal.Members.Count, totalPlayers);
         canvas.Renderer.DrawText(canvas.Renderer.FitText(summary, w, 11.5f * s), x, y, 11.5f * s, canvas.Tokens.BrassLight);
-        y += 22f * s;
+    }
 
-        float footerH = 30f * s;
-        float listH = MathF.Max(40f, availH - 22f * s - footerH - 8f * s);
-        float rowH = 30f * s;
-        float gap = 4f * s;
-        var listR = new UiRect(x, y, w, listH);
-        float contentH = coal.Members.Count * (rowH + gap);
-        ulong scrollId = KitMotion.Id(0x7440u);
-        float scroll = canvas.Input.Scroll(scrollId, listR, contentH, viewHeight: listH, barPadY: 3f * s, barHitW: 12f * s);
-
-        canvas.Renderer.PushClip(listR);
-        float ry = y - scroll;
-        for (int i = 0; i < coal.Members.Count; i++)
-        {
-            int fac = coal.Members[i];
-            var rowR = new UiRect(x, ry, w - 10f * s, rowH);
-            if (rowR.Y + rowR.Height >= listR.Y && rowR.Y <= listR.Y + listR.Height)
-                DrawCoalitionMemberRow(canvas, player, snap, coal, fac, own, isLead && leads, i, rowR, s);
-            ry += rowH + gap;
-        }
-
-        canvas.Renderer.PopClip();
-        canvas.Scrollbar(scrollId, listR, contentH, listH, insetRight: 2f, padY: 3f);
-
-        float footY = y + listH + 8f * s;
+    /// <summary>
+    /// Keeps leave and disband actions below the scrolling rosters.
+    /// </summary>
+    static void DrawCoalitionActions(KitCanvas canvas, PlayerInterface player, bool isLead, bool leads, float x, float footY, float w, float s)
+    {
         float btnW = 112f * s;
         if (canvas.ForgedButton(KitMotion.Id(0x7448u), new UiRect(x, footY, btnW, 26f * s), Loc.Tr("Leave coalition"), disabled: !leads,
             fontSize: 11f, uppercase: false))
@@ -266,6 +314,26 @@ internal sealed class OverviewCoalitionPanel
     #region Wars View
 
     /// <summary>
+    /// Proposal card height before UI scaling.
+    /// </summary>
+    const float ProposalHeight = 108f;
+
+    /// <summary>
+    /// War name or participating faction to find.
+    /// </summary>
+    string _warSearch = "";
+
+    /// <summary>
+    /// Both sides share the height of the longer roster and its heading.
+    /// </summary>
+    static float RosterHeight(ActiveWarView war, float s) => (Math.Max(war.SideA.Count, war.SideB.Count) * 20f + 31f) * s;
+
+    /// <summary>
+    /// Includes the title, parity bar and actions around the roster.
+    /// </summary>
+    static float WarHeight(ActiveWarView war, float s) => 89f * s + RosterHeight(war, s);
+
+    /// <summary>
     /// Draws the N-to-N War Room pane inside <paramref name="r"/>: pending proposals, active wars with Side A vs Side B cards, parity bars,
     /// casualty counters, bloc/separate peace, and reinforcement requests.
     /// </summary>
@@ -274,23 +342,54 @@ internal sealed class OverviewCoalitionPanel
         float headH = 18f * s;
         MeitouPanelHelpers.DrawSectionHeader(canvas, Loc.Tr("Active wars"), new UiRect(r.X, r.Y, r.Width, headH), s);
 
+        ulong scrollId = KitMotion.Id(0x7470u);
+        var searchR = new UiRect(r.X, r.Y + headH + 5f * s, r.Width, 28f * s);
+        string query = MeitouPanelHelpers.DrawSearchBox(canvas, KitMotion.Id(0x7471u), KitMotion.Id(0x7472u),
+            searchR, _warSearch, Loc.Tr("Search..."), s);
+        if (query != _warSearch) canvas.Input.SetScroll(scrollId, 0f);
+
+        _warSearch = query;
+        string needle = query.Trim();
+        headH += searchR.Height + 5f * s;
         var wellR = new UiRect(r.X, r.Y + headH + 5f * s, r.Width, MathF.Max(60f, r.Height - headH - 5f * s));
         MeitouPanelHelpers.DrawWarmWell(canvas, wellR, 4f);
 
-        var proposals = snap.Viewer.WarProposals.Where(p => p.Expires > snap.Tick).ToList();
-        var wars = snap.ActiveWars;
-        if (proposals.Count == 0 && wars.Count == 0)
+        bool MatchesFaction(int faction) => player.ShownFactionName(faction)?.Contains(needle, StringComparison.OrdinalIgnoreCase) == true;
+
+        var proposals = snap.Viewer.WarProposals
+            .Where(p => p.Expires > snap.Tick)
+            .Where(p => needle.Length == 0 || p.SideA.Any(MatchesFaction) || p.SideB.Any(MatchesFaction))
+            .ToList();
+        var wars = snap.ActiveWars
+            .Where(w => needle.Length == 0 || w.Name.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                || w.SideA.Any(MatchesFaction) || w.SideB.Any(MatchesFaction))
+            .ToList();
+
+        if (proposals.Count + wars.Count == 0)
         {
-            canvas.DrawCenteredText(Loc.Tr("No active wars. Select a faction in Relations to declare war."), wellR, 12f * s,
-                canvas.Tokens.GreyedBright);
+            string message = needle.Length == 0
+                ? Loc.Tr("No active wars. Select a faction in Relations to declare war.")
+                : Loc.Tr("No matches");
+            canvas.DrawCenteredText(message, wellR, 12f * s, canvas.Tokens.GreyedBright);
             return;
         }
 
+        DrawWarList(canvas, player, snap, wellR, s, scrollId, proposals, wars);
+    }
+
+    /// <summary>
+    /// Measures and draws the filtered cards with a gap only between neighbours.
+    /// </summary>
+    static void DrawWarList(KitCanvas canvas, PlayerInterface player, WorldSnapshot snap, UiRect wellR, float s, ulong scrollId,
+        List<WarProposalView> proposals, List<ActiveWarView> wars)
+    {
         float pad = 10f * s;
         var innerR = new UiRect(wellR.X + pad, wellR.Y + pad, wellR.Width - pad * 2f - 10f * s, MathF.Max(20f, wellR.Height - pad * 2f));
-        float estH = proposals.Count * 118f * s + wars.Count * 176f * s;
-        ulong scrollId = KitMotion.Id(0x7470u);
-        float scroll = canvas.Input.Scroll(scrollId, wellR, estH, viewHeight: innerR.Height, barPadY: 4f * s, barHitW: 12f * s);
+        float gap = 8f * s;
+        float contentH = proposals.Count * ProposalHeight * s + gap * (proposals.Count + wars.Count - 1);
+        foreach (var war in wars) contentH += WarHeight(war, s);
+
+        float scroll = canvas.Input.Scroll(scrollId, wellR, contentH, viewHeight: innerR.Height, barPadY: 4f * s, barHitW: 12f * s);
 
         canvas.Renderer.PushClip(innerR);
         float y = innerR.Y - scroll;
@@ -298,13 +397,13 @@ internal sealed class OverviewCoalitionPanel
         bool leads = ClanSection.LeadsFaction(snap);
 
         for (int i = 0; i < proposals.Count; i++)
-            y = DrawProposalCard(canvas, player, snap, proposals[i], own, leads, i, innerR.X, y, innerR.Width, s) + 8f * s;
+            y = DrawProposalCard(canvas, player, snap, proposals[i], own, leads, i, innerR.X, y, innerR.Width, s) + gap;
 
         for (int i = 0; i < wars.Count; i++)
-            y = DrawActiveWarCard(canvas, player, snap, wars[i], own, leads, i, innerR.X, y, innerR.Width, s) + 8f * s;
+            y = DrawActiveWarCard(canvas, player, snap, wars[i], own, leads, i, innerR.X, y, innerR.Width, s) + gap;
 
         canvas.Renderer.PopClip();
-        canvas.Scrollbar(scrollId, wellR, MathF.Max(estH, y - (innerR.Y - scroll)), innerR.Height, insetRight: 3f, padY: 4f);
+        canvas.Scrollbar(scrollId, wellR, contentH, innerR.Height, insetRight: 3f, padY: 4f);
     }
 
     /// <summary>
@@ -313,9 +412,10 @@ internal sealed class OverviewCoalitionPanel
     static float DrawProposalCard(KitCanvas canvas, PlayerInterface player, WorldSnapshot snap, WarProposalView prop, int own, bool leads,
         int index, float x, float y, float w, float s)
     {
-        float cardH = 108f * s;
+        float cardH = ProposalHeight * s;
         var cardR = new UiRect(x, y, w, cardH);
         canvas.Renderer.Rect(cardR, UiTokens.Rgba(24, 19, 16, 0.94f), 4f * s, CoalitionGold with { W = 0.55f }, 1f);
+        OfferCountdown.Draw(canvas, cardR, OfferCountdown.Remaining(player, prop.Expires, WarRegistry.OfferLifeSeconds));
 
         float pad = 8f * s;
         float cy = y + pad;
@@ -362,30 +462,40 @@ internal sealed class OverviewCoalitionPanel
     static float DrawActiveWarCard(KitCanvas canvas, PlayerInterface player, WorldSnapshot snap, ActiveWarView war, int own, bool leads,
         int index, float x, float y, float w, float s)
     {
-        int rows = Math.Max(war.SideA.Count, war.SideB.Count);
-        float listH = rows * 18f * s + 20f * s;
-        float cardH = 88f * s + listH;
+        float cardH = WarHeight(war, s);
         var cardR = new UiRect(x, y, w, cardH);
-        canvas.Renderer.Rect(cardR, UiTokens.Rgba(28, 18, 16, 0.94f), 4f * s, canvas.Tokens.BadBright with { W = 0.55f }, 1f);
+        canvas.Renderer.Rect(cardR, UiTokens.Rgba(24, 19, 16, 0.96f), 4f * s, canvas.Tokens.PlateRim, 1f);
 
-        float pad = 9f * s;
+        float pad = 10f * s;
+        x += pad;
+        w -= pad * 2f;
         float cy = y + pad;
-        string hdr = war.Name + "  (" + Loc.Tr("{1} vs {2}", war.SideA.Count, war.SideB.Count) + ")";
-        canvas.Renderer.DrawText(canvas.Renderer.FitText(hdr, w - pad * 2f, 12.5f * s), x + pad, cy, 12.5f * s, canvas.Tokens.PaperLight);
-        cy += 20f * s;
+        float titleSize = 14f * s;
+        canvas.Renderer.DrawText(canvas.Renderer.FitText(war.Name, w, titleSize), x, cy, titleSize, canvas.Tokens.PaperLight);
+        cy += 24f * s;
 
-        float colGap = 10f * s;
-        float colW = (w - pad * 2f - colGap) * 0.5f;
-        DrawWarSideColumn(canvas, player, snap, war, war.SideA, war.LeaderA, Loc.Tr("Attackers"), CoalitionGold, x + pad, cy, colW, s);
-        DrawWarSideColumn(canvas, player, snap, war, war.SideB, war.LeaderB, Loc.Tr("Defenders"), canvas.Tokens.BadBright,
-            x + pad + colW + colGap, cy, colW, s);
-        cy += listH;
+        DrawForceParityBar(canvas, snap, war.SideA, war.SideB, new UiRect(x, cy, w, 5f * s));
+        cy += 13f * s;
 
-        DrawForceParityBar(canvas, snap, war.SideA, war.SideB, new UiRect(x + pad, cy, w - pad * 2f, 8f * s));
-        cy += 14f * s;
+        float gap = 8f * s;
+        float colW = (w - gap) * 0.5f;
+        var left = new UiRect(x, cy, colW, RosterHeight(war, s));
+        var right = new UiRect(x + colW + gap, cy, colW, left.Height);
+        DrawWarSideColumn(canvas, player, snap, war, war.SideA, war.LeaderA, Loc.Tr("Attackers"), CoalitionGold, left, s);
+        DrawWarSideColumn(canvas, player, snap, war, war.SideB, war.LeaderB, Loc.Tr("Defenders"),
+            canvas.Tokens.BadBright, right, s);
 
-        // Action row: peace / separate peace / reinforcements
-        float bx = x + pad;
+        DrawWarActions(canvas, player, war, own, leads, index, x, cy + left.Height + gap, MathF.Min(150f * s, colW), s);
+
+        return y + cardH;
+    }
+
+    /// <summary>
+    /// Offers peace to participants and reinforcement requests to other faction leaders.
+    /// </summary>
+    static void DrawWarActions(KitCanvas canvas, PlayerInterface player, ActiveWarView war, int own, bool leads, int index,
+        float bx, float cy, float btnW, float s)
+    {
         float btnH = 24f * s;
         bool inWar = war.SideA.Contains(own) || war.SideB.Contains(own);
         if (inWar)
@@ -393,54 +503,62 @@ internal sealed class OverviewCoalitionPanel
             bool isLeader = war.LeaderA == own || war.LeaderB == own;
             if (isLeader)
             {
-                if (canvas.ForgedButton(KitMotion.Id(0x74B0u, index), new UiRect(bx, cy, 114f * s, btnH), Loc.Tr("Offer bloc peace"),
-                    fontSize: 10.5f, uppercase: false))
+                if (canvas.ForgedButton(KitMotion.Id(0x74B0u, index), new UiRect(bx, cy, btnW, btnH), Loc.Tr("Offer bloc peace"),
+                    fontSize: 11.5f, uppercase: false))
                     player.Say(new WarOfferPeaceCommand(war.Id, Separate: false) { Tick = player.Session.CommandTick });
-                bx += 120f * s;
+                bx += btnW + 8f * s;
             }
 
             if (war.SideA.Count > 1 || war.SideB.Count > 1)
             {
-                if (canvas.ForgedButton(KitMotion.Id(0x74C0u, index), new UiRect(bx, cy, 110f * s, btnH), Loc.Tr("Separate peace"),
-                    fontSize: 10.5f, uppercase: false))
+                if (canvas.ForgedButton(KitMotion.Id(0x74C0u, index), new UiRect(bx, cy, btnW, btnH), Loc.Tr("Separate peace"),
+                    fontSize: 11.5f, uppercase: false))
                     player.Say(new WarOfferPeaceCommand(war.Id, Separate: true) { Tick = player.Session.CommandTick });
             }
         }
         else if (leads)
         {
-            if (canvas.ForgedButton(KitMotion.Id(0x74D0u, index), new UiRect(bx, cy, 98f * s, btnH), Loc.Tr("Join Side A"), fontSize: 10.5f,
+            if (canvas.ForgedButton(KitMotion.Id(0x74D0u, index), new UiRect(bx, cy, btnW, btnH), Loc.Tr("Join Side A"), fontSize: 11.5f,
                 uppercase: false))
                 player.Say(new WarRequestJoinCommand(war.Id, JoinSideB: false) { Tick = player.Session.CommandTick });
-            if (canvas.ForgedButton(KitMotion.Id(0x74E0u, index), new UiRect(bx + 104f * s, cy, 98f * s, btnH), Loc.Tr("Join Side B"),
-                fontSize: 10.5f, uppercase: false))
+            if (canvas.ForgedButton(KitMotion.Id(0x74E0u, index), new UiRect(bx + btnW + 8f * s, cy, btnW, btnH), Loc.Tr("Join Side B"),
+                fontSize: 11.5f, uppercase: false))
                 player.Say(new WarRequestJoinCommand(war.Id, JoinSideB: true) { Tick = player.Session.CommandTick });
         }
-
-        return y + cardH;
     }
 
     /// <summary>
-    /// Draws one side's faction list with casualty counts inside an active war card.
+    /// Shows the war leader and player counts even after a faction takes casualties.
     /// </summary>
     static void DrawWarSideColumn(KitCanvas canvas, PlayerInterface player, WorldSnapshot snap, ActiveWarView war, IReadOnlyList<int> side,
-        int leader, string heading, Vector4 headingCol, float x, float y, float w, float s)
+        int leader, string heading, Vector4 accent, UiRect r, float s)
     {
-        canvas.Renderer.DrawText(heading, x, y, 11f * s, headingCol);
-        y += 16f * s;
-        for (int i = 0; i < side.Count; i++)
+        float pad = 8f * s;
+        float x = r.X + pad;
+        float w = r.Width - pad * 2f;
+        float y = r.Y + 5f * s;
+        canvas.Renderer.Rect(r, UiTokens.Rgba(12, 10, 9, 0.9f), 3f * s, accent with { W = 0.35f }, 1f);
+        canvas.Renderer.Rect(new UiRect(r.X, r.Y, r.Width, 24f * s), accent with { W = 0.11f }, 3f * s);
+        string count = side.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        MeitouPanelHelpers.DrawLabelValue(canvas, heading, count, accent, accent, x, w, y, 12f * s, s);
+        y += 23f * s;
+
+        foreach (int fac in side)
         {
-            int fac = side[i];
             int kos = 0;
-            for (int c = 0; c < war.Casualties.Count; c++)
+            foreach (var loss in war.Casualties)
             {
-                if (war.Casualties[c].Faction == fac) kos = war.Casualties[c].Count;
+                if (loss.Faction == fac) kos = loss.Count;
             }
 
-            string name = (player.ShownFactionName(fac) ?? "") + (fac == leader ? " *" : "");
-            string stat = kos > 0 ? Loc.Tr("{1} KO", kos) : Loc.Tr("{1}p", CountPlayers(snap, fac));
-            MeitouPanelHelpers.DrawLabelValue(canvas, name, stat, canvas.Tokens.Main,
-                kos > 0 ? canvas.Tokens.BadBright : canvas.Tokens.GreyedBright, x, w, y, 11f * s, s);
-            y += 18f * s;
+            string name = player.ShownFactionName(fac) ?? "";
+            string stat = Loc.Tr("{1}p", CountPlayers(snap, fac));
+            if (kos > 0) stat += "  ·  " + Loc.Tr("{1} KO", kos);
+            if (fac == leader) stat = Loc.Tr("War lead") + "  ·  " + stat;
+
+            MeitouPanelHelpers.DrawLabelValue(canvas, name, stat, canvas.Tokens.PaperLight,
+                fac == leader ? accent : canvas.Tokens.Main, x, w, y, 11.5f * s, s);
+            y += 20f * s;
         }
     }
 

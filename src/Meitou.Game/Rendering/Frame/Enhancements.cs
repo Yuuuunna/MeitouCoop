@@ -68,6 +68,11 @@ public static class Enhancements
     public const float MeitouHazeStrength = 0.93f;
 
     /// <summary>
+    /// The Meitou <c>volhaze</c> switch's default day and night strength multipliers on the volumetric haze's near dust and sun glow.
+    /// </summary>
+    public const float MeitouVolumetricHazeDayStrength = 0.2f, MeitouVolumetricHazeNightStrength = 1f;
+
+    /// <summary>
     /// The Meitou <c>planetshine</c> switch's strength: a multiple of the physical value (<see cref="Meitou.Data.World.Planetshine"/>; the Tab slider
     /// moves it). The physical light is a hundredth of a percent to a fifth of a percent of the game's noon sun, against a game night ambient that is
     /// a quarter of the noon sun's: 60 brings the planet's light on a face turned to it to about the ambient's level at the brightest part of the
@@ -132,15 +137,16 @@ public static class Enhancements
     ];
 
     /// <summary>
-    /// The volumetric haze, appended to <see cref="Create"/>'s list by its callers (last, so the keys before it stay).
+    /// The optional volumetric haze switch, off by default, appended to <see cref="Create"/>'s list by its callers (last, so the keys before it stay).
     /// </summary>
     internal static Enhancement[] HazeSwitches(Func<bool> volumetricHaze, Action<bool> setVolumetricHaze) =>
     [
-        new("volhaze", "Volumetric haze", "flat blend", "air and dust",
+        new("volhaze", WorldFrame.VolumetricHazeSwitch, "off", "on",
             volumetricHaze, setVolumetricHaze,
             "the game blends its haze colour over the land by a ramp in distance; Meitou spreads the haze, a thin dust near the eye and the air along the view "
                 + "as a medium that dims what is behind it and scatters the sun's glow and the sky's light into it, with the game's own fog colour at the "
-                + "game's far distance, so the near land is lifted and softened as through real air (docs/render-sky.md)"),
+                + "game's far distance, so the near land is lifted and softened as through real air (docs/render-sky.md)",
+            optional: true),
     ];
 
     /// <summary>
@@ -596,6 +602,10 @@ public static class Enhancements
             "the game plays animations flat regardless of ground slope, so feet sink into hillsides and float on stairs; Meitou adapts feet, "
                 + "legs, pelvis, torso and animal bodies procedurally to terrain slopes, stairs and floors for any animation (visual only; "
                 + "docs/character-renderer.md \"Full-body IK and terrain alignment\")"),
+        new("grassbend", "Interactive grass", "off", "bends under bodies",
+            () => Foliage.GrassBend.Enabled, v => Foliage.GrassBend.Enabled = v,
+            "the game's grass sways only with the wind and passes straight through characters; Meitou parts and bends blades away under nearby "
+                + "characters and animals, then lets them spring back (docs/render-foliage.md \"Interactive grass\")"),
     ];
 
     #endregion

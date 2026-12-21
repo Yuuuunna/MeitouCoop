@@ -99,6 +99,11 @@ sealed class HeadlessGameLoop(GameHost host)
     ServerClockPolicy? _clockPolicy;
 
     /// <summary>
+    /// The dedicated server's load controller, absent in a hosted game and in local headless runs.
+    /// </summary>
+    ServerWorkload? _workload;
+
+    /// <summary>
     /// The run ends after this frame (the exit button, Esc, the script's end).
     /// </summary>
     bool _quit;
@@ -117,7 +122,7 @@ sealed class HeadlessGameLoop(GameHost host)
 
         _fpsLimit = host.GameOptions.FpsLimit ?? DefaultFpsLimit;
         if (host.Nav is not null) host.Nav.Covered = false;
-        WorldFrame.FinishLoadingGc();
+        WorldFrame.FinishLoadingGc(sustainedLowLatency: !host.GameOptions.Server);
         Console.WriteLine($"no-gpu    world ready; frame limit {(_fpsLimit > 0 ? _fpsLimit + " fps" : "none")}, "
             + $"control tick {host.Session.Ticks.TickRate:0} Hz, world tick {SimulationClock.TickRate:0} per game second");
 
@@ -163,6 +168,7 @@ sealed class HeadlessGameLoop(GameHost host)
         if (_hub is null) return;
 
         _clockPolicy = new ServerClockPolicy(host.GameOptions.PauseWhenEmpty, host.GameOptions.ReleaseNormalSpeed ?? false);
+        if (!host.GameOptions.StopWithHost) _workload = new ServerWorkload(host.GameOptions.Slowshift ?? true);
         _rcon = Multiplayer.RconServer.Start(host.GameOptions);
         _site = Administration.AdminSite.Start(host, _hub.Hub);
         if (_rcon is not null || _site is not null) _rconCommands = new Multiplayer.RconCommands(host, hostActions, _clockPolicy);
@@ -322,12 +328,30 @@ sealed class HeadlessGameLoop(GameHost host)
         UpdateWorldFeeds();
         UpdateInterface();
         RefusePictures();
-        host.PlayBench.PlayBenchRendered(Stopwatch.GetElapsedTime(work).TotalMilliseconds, 0);
+
+        var elapsed = Stopwatch.GetElapsedTime(work);
+        if (!host.Transitions.Covered && host.LocalWorld is { } world)
+            _workload?.Observe(world, host.Session.Simulation, dt, elapsed.TotalSeconds);
+
+        host.PlayBench.PlayBenchRendered(elapsed.TotalMilliseconds, 0);
         _frames++;
 
         if (host.GameOptions.QuitAfter is { } quitAfter && now >= quitAfter) return false;
-        if (_fpsLimit > 0) GameLoop.Limit(_clock, now, 1.0 / _fpsLimit);
+        if (_fpsLimit > 0) GameLoop.Limit(_clock, now, FramePeriod());
         return true;
+    }
+
+    /// <summary>
+    /// After a long simulation frame, a control-only frame may have less than 33 ms left until the next step. Wake for that deadline
+    /// instead of adding a full limiter interval to the work. An explicit frame cap still wins.
+    /// </summary>
+    double FramePeriod()
+    {
+        double period = 1.0 / _fpsLimit;
+        var clock = host.Session.Simulation;
+        if (!clock.Slowshift || clock.IsPaused || host.GameOptions.FpsLimit is not null) return period;
+
+        return Math.Min(period, (1 - clock.Alpha) * clock.TickSeconds / clock.Speed);
     }
 
     /// <summary>
@@ -362,9 +386,16 @@ sealed class HeadlessGameLoop(GameHost host)
 
         host.CameraSync.UpdateLoadingPause();
 
-        if (host.LocalWorld is { } clockWorld) _clockPolicy?.Apply(clockWorld, host.Session.Simulation, host.Transitions.Covered ? 0 : dt);
+        if (host.LocalWorld is { } clockWorld) _clockPolicy?.Apply(clockWorld, host.Session.Simulation, host.Transitions.Covered ? 0 : dt, host.Session.TickMs);
 
-        if (host.Session is WorldSession local) local.PublishPrevious = false;
+        bool headlessServer = _hub is not null && host.GameOptions.Server && !AnyoneLooks();
+        bool hasMods = host.Modding.Mods is not null || host.Modding.Lua is { HasRunningMods: true };
+        if (host.Session is WorldSession local)
+        {
+            local.PublishPrevious = false;
+            local.DeferPublish = headlessServer && !hasMods;
+        }
+        if (host.LocalWorld is { } pubWorld) pubWorld.PublicOnlyPublish = headlessServer;
         if (!host.Transitions.Covered) host.Session.Advance(dt);   // a load preserves the loaded world's exact time
 
         if (!host.Transitions.Covered && host.LocalWorld is { } hubWorld) _hub?.Frame(hubWorld, host.Session.TickMs);
@@ -377,6 +408,11 @@ sealed class HeadlessGameLoop(GameHost host)
         host.PlayBench.PlayBenchUpdated(ms);
         host.PlayBench.BenchLap(1);
         host.FrameRunner.StepBetweenTicks(dt);
+        if (host.LocalWorld is { } syncWorld && syncWorld.Tick != syncWorld.Snapshot.Tick
+            && syncWorld.Buildings.Revision != syncWorld.Snapshot.BuildingsRevision)
+        {
+            syncWorld.EnsurePublished();
+        }
         host.BuildingSync.UpdateBuildings();
         host.PlayBench.BenchLap(2);
     }
@@ -409,16 +445,16 @@ sealed class HeadlessGameLoop(GameHost host)
 
     /// <summary>
     /// What the world reads from the host each frame besides its ticks, in the rendered frame's order: the buildings near the camera and the
-    /// player's characters, the interior view (the buildings it shows the simulation), the weather's clocks, the code mods' frames and the Lua mods'
-    /// view, the weather and hazards the simulation reads (<see cref="WeatherFeed"/>), then the weather scheduler and the effect groups stepped, as
-    /// the world's draw steps them.
+    /// player's characters, the interior view (the buildings it shows the simulation; what it hides only while <see cref="AnyoneLooks"/>), the
+    /// weather's clocks, the code mods' frames and the Lua mods' view, the weather and hazards the simulation reads (<see cref="WeatherFeed"/>), then
+    /// the weather scheduler and the effect groups stepped, as the world's draw steps them.
     /// </summary>
     void UpdateWorldFeeds()
     {
         if (host.TitleScreen.TitleVisible || host.Player.CharacterEditor.EditorOpen) return;
 
         StepObjects();
-        host.Interiors.UpdateInteriorView();
+        host.Interiors.UpdateInteriorView(AnyoneLooks());
         host.FrameRunner.FeedFrameClocks();
         host.Modding.UpdateModsFrame();
         host.WeatherFeed.UpdateWeatherSource();
@@ -448,7 +484,7 @@ sealed class HeadlessGameLoop(GameHost host)
     {
         if (host.ActiveWeather is not { } weather) return;
 
-        float hour = (float)host.Session.Clock.HourOfDay;
+        float hour = host.FrameRunner.ShownHourOfDay();
         weather.Update(host.Camera.Eye, hour, host.Scene.Clock, held: false);
     }
 
@@ -467,7 +503,7 @@ sealed class HeadlessGameLoop(GameHost host)
     /// <summary>
     /// The interface's frame without a picture: steering, its per-frame polls and its controls arranged (what the control channel's
     /// <c>ui-tree</c> and clicks read), as the rendered loops' interface draw does. A frame nothing reads the arrangement of
-    /// (<see cref="ArrangementRead"/>) only follows the world (<see cref="PlayerInterface.SyncUi"/>).
+    /// (<see cref="AnyoneLooks"/>) only follows the world (<see cref="PlayerInterface.SyncUi"/>).
     /// </summary>
     void UpdateInterface()
     {
@@ -477,17 +513,18 @@ sealed class HeadlessGameLoop(GameHost host)
         host.Player.MoveMarker.FadeMarker();
 
         host.Player.PollFrame(host.WorldOptions.Width, host.WorldOptions.Height);
-        if (host.Player.UiVisible && ArrangementRead()) host.Player.ArrangeUi();
+        if (host.Player.UiVisible && AnyoneLooks()) host.Player.ArrangeUi();
         else if (host.Player.UiVisible) host.Player.SyncUi();
         host.PlayBench.BenchLap(5);
     }
 
     /// <summary>
-    /// Whether anything may read this frame's arranged controls: always but on a server with a hub (<c>--listen</c>), where nobody sees the
-    /// interface; there only while the agent's orders can run (<see cref="DevTools.Agents.AgentChannel.OrdersCanRun"/>; a dedicated server has
-    /// no control directory), the play benchmark runs, a pointer step waits or a screen is open.
+    /// Whether anything may read what this frame shows (the arranged controls, the characters and ground items the interior view hides): always but
+    /// on a server with a hub (<c>--listen</c>), where nobody sees the world or the interface; there only while the agent's orders can run
+    /// (<see cref="DevTools.Agents.AgentChannel.OrdersCanRun"/>; a dedicated server has no control directory), the play benchmark runs, a pointer
+    /// step waits or a screen is open.
     /// </summary>
-    bool ArrangementRead() =>
+    bool AnyoneLooks() =>
         _hub is null
         || host.AgentChannel.OrdersCanRun
         || host.GameOptions.PlayBench is not null

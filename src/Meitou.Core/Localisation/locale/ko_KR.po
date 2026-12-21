@@ -266,8 +266,8 @@ msgstr ""
 msgid "Add airglow to the night haze."
 msgstr "밤 안개에 대기광을 더합니다."
 
-msgid "Add animated waves and shoreline surf."
-msgstr "움직이는 파도와 해안의 부서지는 파도를 더합니다."
+msgid "Add animated waves and shoreline surf. WaveWorks integration by deseven."
+msgstr "움직이는 파도와 해안의 부서지는 파도를 더합니다. WaveWorks 통합: deseven."
 
 msgid "Add contact shading around nearby surfaces and creases."
 msgstr "가까운 표면과 주름 주위에 접촉 음영을 더합니다."
@@ -876,6 +876,9 @@ msgstr "GPU, CPU, 숨김 프로파일러 보기를 전환합니다."
 msgid "DLSS preset"
 msgstr "DLSS 프리셋"
 
+msgid "FSR version"
+msgstr "FSR 버전"
+
 msgid "Damage floaters"
 msgstr "피해 숫자 표시"
 
@@ -1172,6 +1175,39 @@ msgstr "가장 빠른 속도"
 
 msgid "Feedback"
 msgstr "피드백"
+
+msgid "Discord Rich Presence"
+msgstr "Discord Rich Presence"
+
+msgid "Share your region, combat, day and squad or player count on Discord."
+msgstr "지역, 전투 상태, 날짜와 분대원 수 또는 플레이어 수를 Discord에 표시합니다."
+
+msgid "Character creation"
+msgstr "캐릭터 생성 중"
+
+msgid "In combat"
+msgstr "전투 중"
+
+msgid "Singleplayer"
+msgstr "싱글플레이"
+
+msgid "Exploring {1}"
+msgstr "{1} 탐험 중"
+
+msgid "{1} - 1 squad member"
+msgstr "{1} - 분대원 1명"
+
+msgid "{1} - {2} squad members"
+msgstr "{1} - 분대원 {2}명"
+
+msgid "Hosting a multiplayer game"
+msgstr "멀티플레이 게임 호스팅 중"
+
+msgid "1 player - {1}"
+msgstr "플레이어 1명 - {1}"
+
+msgid "{1} players - {2}"
+msgstr "플레이어 {1}명 - {2}"
 
 msgid "Feedback button"
 msgstr "피드백 버튼"
@@ -2070,8 +2106,8 @@ msgstr "메인 메뉴 스타일"
 msgid "Main menu scene"
 msgstr "메인 메뉴 장면"
 
-msgid "The world scene behind the Meitou main menu: the default view, or where your squad was in the save Continue loads (the nearest of the title's views, else one in its region, else the default). Takes effect at the next start."
-msgstr "Meitou 메인 메뉴 뒤의 월드 장면: 기본 풍경, 또는 '계속'이 불러오는 저장에서 분대가 있던 곳(가장 가까운 타이틀 화면 풍경, 없으면 그 지역의 풍경, 없으면 기본값). 다음 실행부터 적용됩니다."
+msgid "Show Okran's Pride or the region where you last played in singleplayer or multiplayer. This does not change what Continue loads."
+msgstr "???? ?? ?? ?????? ??????? ????? ???? ??? ?????. ????? ???? ?? ??? ??? ????."
 
 msgid "Where you left off"
 msgstr "마지막으로 있던 곳"
@@ -3153,6 +3189,15 @@ msgstr "작은 물체가 표면에 닿는 곳의 짧고 선명한 태양 그림�
 msgid "Shoulder"
 msgstr "어깨"
 
+msgid "Show map pin filters and Shift-click to place pins in singleplayer. Both are always available in multiplayer."
+msgstr "??????? ?? ? ??? ???? Shift ?? ?? ? ???? ?? ?? ? ????. ???????? ? ??? ?? ??????."
+
+msgid "Show mod information"
+msgstr "모드 정보 표시"
+
+msgid "The mods an item or building comes from, shown at the bottom of the item tooltip and the building description."
+msgstr "아이템이나 건물이 어떤 모드에서 왔는지, 아이템 툴팁과 건물 설명 맨 아래에 표시합니다."
+
 msgid "Show names"
 msgstr "이름 표시"
 
@@ -3183,8 +3228,8 @@ msgstr "시뮬레이션"
 msgid "Size of the squads made from now on: townspeople, roaming squads and raids (the game: 1). Affects performance."
 msgstr "앞으로 만들어지는 분대의 규모: 마을 주민, 떠도는 분대, 습격(게임: 1). 성능에 영향을 줍니다."
 
-msgid "Size of the wave simulation: smaller is cheaper and coarser."
-msgstr "파도 시뮬레이션 크기: 작을수록 가볍고 거칩니다."
+msgid "Detail of the wave simulation: 128 is cheaper and coarser, 256 finer."
+msgstr "파도 시뮬레이션의 세밀함: 128은 가볍고 거칠며, 256은 더 세밀합니다."
 
 msgid "Skin"
 msgstr "피부"
@@ -3438,6 +3483,9 @@ msgstr "예약된 키입니다. 다른 키를 고르거나 Esc로 취소하세�
 msgid "The DLSS model. Default picks by render scale; L and M ghost less than K and cost more."
 msgstr "DLSS 모델. 기본값은 렌더링 배율에 따라 고릅니다. L과 M은 K보다 잔상이 적지만 부하가 더 큽니다."
 
+msgid "Which FSR runs. Auto picks FSR 4 on AMD graphics cards that run it, else FSR 3.1."
+msgstr "사용할 FSR입니다. 자동은 FSR 4를 실행할 수 있는 AMD 그래픽 카드에서는 FSR 4를, 그 밖에는 FSR 3.1을 고릅니다."
+
 msgid "The FEEDBACK button at the top right during play. Off, it still shows on the title screen and in the Esc menu."
 msgstr "플레이 중 오른쪽 위의 피드백 버튼. 꺼도 타이틀 화면과 Esc 메뉴에는 표시됩니다."
 
@@ -3681,6 +3729,9 @@ msgstr "선택한 캐릭터의 위치 고수 명령을 켜거나 끕니다."
 
 msgid "Turn the Jobs order of the selection on or off."
 msgstr "선택한 캐릭터의 작업 명령을 켜거나 끕니다."
+
+msgid "Right click turns off every job, even those that keep running while this is off."
+msgstr "우클릭하면 이것이 꺼져 있어도 계속되는 작업까지 모든 작업을 끕니다."
 
 msgid "Turn the Passive order of the selection on or off."
 msgstr "선택한 캐릭터의 수동 명령을 켜거나 끕니다."
@@ -3949,8 +4000,14 @@ msgstr "물속 가시 거리 (Meitou, 게임 4000)"
 msgid "Water wave resolution"
 msgstr "파도 해상도"
 
-msgid "Water wave resolution (FFT size)"
-msgstr "파도 해상도 (FFT 크기)"
+msgid "Water wave scale multiplier"
+msgstr "파도 크기 배율"
+
+msgid "Water wave scale x (Meitou)"
+msgstr "파도 크기 x (Meitou)"
+
+msgid "How rough the sea is: 0 still water, 1 as the weather makes it, 10 a storm everywhere."
+msgstr "바다가 얼마나 거친지: 0은 잔잔한 물, 1은 날씨 그대로, 10은 어디서나 폭풍입니다."
 
 msgid "Weak punch reach"
 msgstr "약한 주먹 사거리"
@@ -6182,6 +6239,12 @@ msgstr "건물 안으로 사격"
 #. machine-translated
 msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
 msgstr "포탑과 석궁병은 보이지 않는 다른 건물 안의 대상을 쏘지 않으며, 석궁병은 대신 더 가까이 다가갑니다. 원래 게임에서는 많은 건물의 벽이 바닥 근처의 사격만 막기 때문에 바깥의 포탑이 벽 너머로 실내의 사람을 계속 맞힙니다."
+
+msgid "Gates stop shots"
+msgstr "관문이 사격을 막음"
+
+msgid "A closed gate stops crossbow bolts and turret harpoons, so crossbowmen and turrets do not shoot through it; a crossbowman walks closer instead. In the game shots pass through closed gates."
+msgstr "닫힌 관문은 석궁 화살과 포탑의 작살을 막으므로 석궁병과 포탑은 관문 너머로 쏘지 않으며, 석궁병은 대신 더 가까이 다가갑니다. 원래 게임에서는 사격이 닫힌 관문을 통과합니다."
 
 #. machine-translated
 msgid "Freed slaves stay free"
@@ -8610,6 +8673,9 @@ msgstr "머리 채도"
 msgid "Hair brightness"
 msgstr "머리 명도"
 
+msgid "Metal shine"
+msgstr "금속 광택"
+
 msgid "Restart"
 msgstr "다시 시작"
 
@@ -9467,11 +9533,17 @@ msgstr "거래 여는 중..."
 msgid "Hide"
 msgstr "숨기기"
 
+msgid "Per item"
+msgstr "아이템별"
+
 msgid "Dye all colourable player gear"
 msgstr "플레이어 세력의 염색 가능한 장비 모두 염색"
 
-msgid "Player faction armour and backpacks whose material has a colour map take faction and character dyes even when their record has dont colorise set, such as Samurai Armour, Armoured Rags, Cargopants and standard backpacks. Off, items marked dont colorise stay undyed as in the game."
-msgstr "플레이어 세력의 방어구와 배낭 중 머티리얼에 컬러 맵이 있는 장비는 레코드에 dont colorise가 설정되어 있어도 세력 및 캐릭터 색상을 적용합니다(사무라이 갑옷, 장갑 누더기, 카고 바지, 일반 배낭 등). 끄면 dont colorise가 표시된 아이템은 원작처럼 염색되지 않습니다."
+msgid "Off follows the normal dye rules. Per item lets you enable dye on extra player gear with a colour map. On dyes it by default. Use the drop under the eye to override the default for everyone who sees the item."
+msgstr "끄면 기본 염색 규칙을 따릅니다. 아이템별로 설정하면 색상 맵이 있는 다른 플레이어 장비도 개별적으로 염색할 수 있습니다. 켜면 해당 장비도 기본으로 염색됩니다. 눈 아래 물방울로 변경하면 장비를 보는 모든 사람에게 적용됩니다."
+
+msgid "Off follows normal dye rules. Per item lets players enable dye on extra gear individually. On dyes it by default."
+msgstr "끄면 기본 염색 규칙을 따릅니다. 아이템별로 설정하면 플레이어가 추가 장비의 염색을 개별적으로 켤 수 있습니다. 켜면 기본으로 염색됩니다."
 
 msgid "Removed {1} from the market."
 msgstr "{1}을(를) 시장에서 내렸습니다."
@@ -9808,6 +9880,9 @@ msgstr "/ignore 이름 은 플레이어의 메시지를 숨기고, /unignore 이
 
 msgid "/help shows this list."
 msgstr "/help 는 이 목록을 보여 줍니다."
+
+msgid "/quicksave saves the players' quicksave, /quickload loads it, when the server allows it."
+msgstr "/quicksave는 플레이어의 빠른 저장을 저장하고, /quickload는 이를 불러옵니다. 서버가 허용할 때 사용할 수 있습니다."
 
 msgid "/announce text or /say text announces to every player as the server."
 msgstr "/announce 텍스트 또는 /say 텍스트 는 서버 이름으로 모든 플레이어에게 알립니다."
@@ -11042,11 +11117,11 @@ msgstr "PvP, 선전포고 및 동의"
 msgid "Declare war or propose peace with other clans from the Faction tab. Servers with Mutual War require both sides to agree, while a PvP Zone allows open combat without a war. Right-click a friendly player to offer a consensual pick-up instead of hostile kidnapping."
 msgstr "세력 탭에서 다른 클랜에 전쟁을 선포하거나 평화를 제안할 수 있습니다. 상호 전쟁 서버에서는 양측 합의가 필요하며, PvP 구역에서는 선전포고 없이 자유롭게 전투할 수 있습니다. 우호 플레이어를 우클릭하면 적대적 납치 대신 동의를 구해 업을 수 있습니다."
 
-msgid "Boss Loot Claims"
-msgstr "보스 전리품 소유권"
+msgid "Bosses"
+msgstr "우두머리"
 
-msgid "Defeating a boss grants your faction and any Coalition allies an exclusive timed claim on its body and loot, preventing bystanders from snatching unique weapons and Meitou gear before the claim timer expires."
-msgstr "보스를 처치하면 아군 세력과 연합 동맹에게 시체와 전리품에 대한 일정 시간 독점 권한이 부여되어, 타이머가 끝나기 전에 제3자가 고유 무기와 메이토 장비를 가로채는 것을 막아줍니다."
+msgid "By default, one fighter at a time can attack a boss in melee. If either side strays more than 500 m from the boss’s home, the boss and guards break off and run home, keeping their injuries and ignoring new fights. Servers can change both limits and enable respawns. Deal over half the total damage as a faction or Coalition to get temporary exclusive rights to loot or carry the fallen boss."
+msgstr "기본적으로 우두머리 한 명을 근접 공격할 수 있는 인원은 한 번에 한 명입니다. 어느 쪽이든 우두머리의 거처에서 500m를 벗어나면 우두머리와 경비병은 전투를 멈추고 돌아갑니다. 부상은 그대로이며 복귀 중에는 새 전투에 응하지 않습니다. 서버에서 두 제한을 조정하고 재생성을 켤 수 있습니다. 소속 세력이나 연합이 전체 피해의 절반을 넘게 입히면 일정 시간 동안 해당 세력이나 연합만 쓰러진 우두머리를 약탈하거나 운반할 수 있습니다."
 
 msgid "Chat, Channels & Proximity Voice"
 msgstr "채팅, 채널 및 근접 음성"
@@ -11065,3 +11140,645 @@ msgstr "끼임 탈출 및 클랜 재시작"
 
 msgid "Type /unstuck in chat to move selected characters out of terrain or another player's walled outpost to the nearest safe walkable spot. If your clan is wiped out or you want a fresh start, use Restart Clan from the pause menu to begin anew."
 msgstr "채팅에 /unstuck을 입력하면 선택한 캐릭터를 지형이나 다른 플레이어의 성벽 전초기지에서 가장 가까운 안전한 이동 가능 지점으로 옮길 수 있습니다. 클랜이 전멸했거나 새로 시작하고 싶다면 일시정지 메뉴의 클랜 재시작을 사용하세요."
+
+msgid "Invited - withdraw invite"
+msgstr "초대함 - 초대 철회"
+
+msgid "Your coalition has invited this faction. Click to withdraw the invitation."
+msgstr "당신의 연합이 이 세력을 초대했습니다. 클릭하면 초대를 철회합니다."
+
+msgid "Withdrew the invitation of {1} to coalition {2}."
+msgstr "{1}에 대한 {2} 연합 초대를 철회했습니다."
+
+msgid "{1} withdrew the invitation to coalition {2}."
+msgstr "{1}이(가) {2} 연합 초대를 철회했습니다."
+
+msgid "Clans only"
+msgstr "클랜 전용"
+
+msgid "Shown to every player who joins."
+msgstr "참가하는 모든 플레이어에게 표시됩니다."
+
+msgid "Free camera"
+msgstr "자유 카메라"
+
+msgid "Every player's camera may leave their own characters. Off, only an admin's may."
+msgstr "모든 플레이어의 카메라가 자기 캐릭터에게서 벗어날 수 있습니다. 끄면 관리자의 카메라만 가능합니다."
+
+msgid "Lock picking time"
+msgstr "자물쇠 따기 시간"
+
+msgid "How long picking and cutting locks take, as a multiple of the game's time."
+msgstr "자물쇠를 따고 자르는 데 걸리는 시간으로, 게임 기본 시간의 배수입니다."
+
+msgid "Bed healing"
+msgstr "침대 회복"
+
+msgid "What a bed's healing bonus is multiplied by (the game: 1)."
+msgstr "침대의 회복 보너스에 곱하는 값(게임 기본값: 1)."
+
+msgid "Bedroll healing"
+msgstr "침낭 회복"
+
+msgid "What a bedroll's healing bonus is multiplied by (the game: 1)."
+msgstr "침낭의 회복 보너스에 곱하는 값(게임 기본값: 1)."
+
+msgid "Vendor respawn"
+msgstr "상인 재등장"
+
+msgid "A town shop whose vendor is dead, caged or carried off for a game day gets a new one."
+msgstr "상인이 죽거나 갇히거나 끌려간 채 게임 시간으로 하루가 지난 마을 상점에 새 상인이 옵니다."
+
+msgid "Daily restock"
+msgstr "매일 재입고"
+
+msgid "Traders restock at midnight each game day."
+msgstr "상인은 게임 내 시간으로 매일 자정에 상품을 보충합니다."
+
+msgid "Attackers per boss"
+msgstr "우두머리당 공격 인원"
+
+msgid "Maximum number of melee attackers who can attack a boss at once."
+msgstr "우두머리 한 명을 동시에 근접 공격할 수 있는 최대 인원입니다."
+
+msgid "Boss respawn"
+msgstr "보스 재등장"
+
+msgid "A unique character dead or imprisoned for this many game hours is made again (0: never)."
+msgstr "고유 캐릭터가 죽거나 갇힌 채 이만큼의 게임 시간이 지나면 다시 만들어집니다(0: 안 함)."
+
+msgid "Boss pursuit radius"
+msgstr "우두머리 추격 반경"
+
+msgid "How far bosses and their guards chase enemies from home in metres (0 for unlimited)."
+msgstr "우두머리와 경비병이 적을 추격할 때 거점에서 벗어날 수 있는 거리입니다. 단위는 미터이며 0이면 제한이 없습니다."
+
+msgid "Boss guards"
+msgstr "보스 경비대"
+
+msgid "A living unique character's guards at home are made this many times as numerous (1: as in the game)."
+msgstr "살아 있는 고유 캐릭터의 거점 경비대가 이 배수만큼 늘어납니다(1: 게임과 동일)."
+
+msgid "Boss guard respawn"
+msgstr "보스 경비대 재등장"
+
+msgid "Boss guards under their number for this many game hours are made again (0: never)."
+msgstr "보스 경비대가 정원보다 적은 채 이만큼의 게임 시간이 지나면 다시 만들어집니다(0: 안 함)."
+
+msgid "Nest respawn"
+msgstr "둥지 재등장"
+
+msgid "A wiped-out nest stands again after this many game hours (0: never)."
+msgstr "전멸한 둥지가 이만큼의 게임 시간 뒤에 다시 생깁니다(0: 안 함)."
+
+msgid "Loot respawn"
+msgstr "전리품 재생성"
+
+msgid "Camp loot is laid again and town containers are refilled after this many game hours (0: never)."
+msgstr "이만큼의 게임 시간이 지나면 야영지의 전리품이 다시 놓이고 마을의 보관함이 다시 채워집니다(0: 안 함)."
+
+msgid "Unique item respawn"
+msgstr "고유 아이템 재생성"
+
+msgid "A town's artifacts and special items are put back after this many game hours (0: never)."
+msgstr "마을의 유물과 특별한 아이템이 이만큼의 게임 시간 뒤에 제자리에 돌아옵니다(0: 안 함)."
+
+msgid "Blueprint recovery"
+msgstr "청사진 복구"
+
+msgid "A one-time blueprint whose last copy was destroyed comes back after this many game days, 1 to 60 (0: never)."
+msgstr "마지막 사본이 파괴된 일회성 청사진이 이만큼의 게임 일수(1~60) 뒤에 돌아옵니다(0: 안 함)."
+
+msgid "No town takeovers"
+msgstr "마을 점령 없음"
+
+msgid "No town changes hands or falls, whatever happens to its leaders."
+msgstr "지도자에게 무슨 일이 생겨도 마을의 주인이 바뀌거나 마을이 무너지지 않습니다."
+
+msgid "NPC faction relations change"
+msgstr "NPC 세력 간 관계 변화"
+
+msgid "Fights and dialogue change the relations between NPC factions; off, they stay as they are."
+msgstr "전투와 대화로 NPC 세력 사이의 관계가 변합니다. 끄면 현재 상태로 유지됩니다."
+
+msgid "No boss assassination"
+msgstr "보스 암살 금지"
+
+msgid "A unique character cannot be knocked out from behind or kidnapped in its sleep."
+msgstr "고유 캐릭터는 뒤에서 기절시키거나 자는 동안 납치할 수 없습니다."
+
+msgid "Bosses cannot be assassinated on this server."
+msgstr "이 서버에서는 보스를 암살할 수 없습니다."
+
+msgid "Release idle 1x votes"
+msgstr "방치된 1x 투표 해제"
+
+msgid "A player's vote for 1x speed is withdrawn after 30 seconds out of combat."
+msgstr "플레이어의 1x 속도 투표는 전투 없이 30초가 지나면 철회됩니다."
+
+msgid "No voice chat"
+msgstr "음성 채팅 없음"
+
+msgid "Turns proximity voice chat off."
+msgstr "근접 음성 채팅을 끕니다."
+
+msgid "Voice range"
+msgstr "음성 범위"
+
+msgid "How far voice chat carries, in world units; empty: as far as Local chat."
+msgstr "음성 채팅이 닿는 거리(월드 단위). 비워 두면 근처 채팅과 같습니다."
+
+msgid "No Meitou chat highlight"
+msgstr "채팅의 Meitou 강조 없음"
+
+msgid "Players carrying a Meitou weapon are not marked in chat."
+msgstr "Meitou 무기를 지닌 플레이어를 채팅에서 표시하지 않습니다."
+
+msgid "No feedback saves"
+msgstr "피드백 저장 파일 없음"
+
+msgid "A player's feedback report never carries this game's save."
+msgstr "플레이어의 피드백 보고에 이 게임의 저장 파일이 포함되지 않습니다."
+
+msgid "Player quicksaves and quickloads"
+msgstr "플레이어의 퀵세이브와 퀵로드"
+
+msgid "Any player may /quicksave and /quickload the players' own save slot, only an admin's in Clans, each at most once a minute."
+msgstr "모든 플레이어가 /quicksave와 /quickload로 플레이어 전용 슬롯을 퀵세이브/퀵로드할 수 있습니다(클랜에서는 관리자만, 각각 1분당 최대 1회)."
+
+msgid "Quicksave successful."
+msgstr "퀵세이브가 성공했습니다."
+
+msgid "The server could not write its quicksave; the log says why."
+msgstr "서버가 퀵세이브를 저장하지 못했습니다. 로그에 원인이 있습니다."
+
+msgid "The server allows each quick command once a minute and one save or load at a time; try again in a moment."
+msgstr "서버는 각 퀵 명령을 1분에 한 번, 저장 또는 불러오기는 한 번에 하나만 허용합니다. 잠시 후 다시 시도하세요."
+
+msgid "The server is taking the request up."
+msgstr "서버가 요청을 처리하는 중입니다."
+
+msgid "The server has no player quicksave yet; type /quicksave first."
+msgstr "서버에 퀵세이브가 아직 없습니다. 먼저 /quicksave를 입력하세요."
+
+msgid "Only the server's admins can quicksave or quickload on a Clans server."
+msgstr "클랜 서버에서는 서버 관리자만 빠른 저장이나 빠른 로드을 사용할 수 있습니다."
+
+msgid "Freeze offline clans"
+msgstr "오프라인 클랜 동결"
+
+msgid "A clan with no player online is suspended, its characters and buildings protected."
+msgstr "접속한 플레이어가 없는 클랜은 정지되고 캐릭터와 건물이 보호됩니다."
+
+msgid "No raids on offline clans"
+msgstr "오프라인 클랜 습격 없음"
+
+msgid "Hostile raids do not target a clan with no player online."
+msgstr "적대 세력의 습격이 접속한 플레이어가 없는 클랜을 노리지 않습니다."
+
+msgid "Offline cages open"
+msgstr "오프라인 우리 개방"
+
+msgid "An offline clan's locked cages do not hold other players' characters."
+msgstr "오프라인 클랜의 잠긴 우리는 다른 플레이어의 캐릭터를 가두지 못합니다."
+
+msgid "The biome groups where clans fight without a war, separated by commas; empty: Bast, off: none."
+msgstr "클랜이 전쟁 없이 싸우는 바이옴 그룹(쉼표로 구분). 비움: Bast, off: 없음."
+
+msgid "Open war reinforcements"
+msgstr "전쟁 증원 개방"
+
+msgid "A clan joins a war under way with only its own side's war leader approving."
+msgstr "클랜이 자기 진영 전쟁 지도자의 승인만으로 진행 중인 전쟁에 참가합니다."
+
+msgid "Coalition size"
+msgstr "연합 규모"
+
+msgid "The most clans in one coalition (0: no limit)."
+msgstr "한 연합에 들어갈 수 있는 최대 클랜 수(0: 제한 없음)."
+
+msgid "Boss loot claim"
+msgstr "보스 전리품 우선권"
+
+msgid "The seconds a boss's body is left to the side that dealt most of its damage (0: off)."
+msgstr "보스의 몸이 피해를 가장 많이 준 쪽에게만 주어지는 초 수(0: 끔)."
+
+msgid "Trader money per clan"
+msgstr "클랜별 상인 자금"
+
+msgid "Each clan trades with its own share of a trader's money."
+msgstr "각 클랜은 상인 자금 중 자기 몫으로 거래합니다."
+
+msgid "No landlords"
+msgstr "집주인 없음"
+
+msgid "Houses in outposts are not sold or rented out, and none is reclaimed."
+msgstr "전초기지의 집은 팔리거나 임대되지 않으며 수용되지도 않습니다."
+
+msgid "Reclaim notice"
+msgstr "수용 예고 기간"
+
+msgid "The game hours of notice before a house is reclaimed or a tenant has to leave."
+msgstr "집이 수용되거나 세입자가 나가야 하기 전까지의 예고 기간(게임 시간)."
+
+msgid "Houses per town"
+msgstr "마을당 집 수"
+
+msgid "The most houses one clan may own or rent in a town (0: no limit)."
+msgstr "한 클랜이 한 마을에서 소유하거나 빌릴 수 있는 최대 집 수(0: 제한 없음)."
+
+msgid "No player shops"
+msgstr "플레이어 상점 없음"
+
+msgid "Turns off buying from other players' shop counters and their orders."
+msgstr "다른 플레이어의 상점 카운터에서의 구매와 주문을 끕니다."
+
+msgid "Hide gear for own clan only"
+msgstr "우리 클랜에만 장비 숨기기"
+
+msgid "Other clans always see your gear. With both options off, they see it in PvP zones or when hostile."
+msgstr "다른 클랜은 항상 장비를 볼 수 있습니다. 두 옵션을 모두 끄면 PvP 지역에 있거나 적대 관계일 때만 보입니다."
+
+msgid "Hostile clans see this gear. In PvP zones all other clans see it."
+msgstr "적대 클랜은 이 장비를 볼 수 있습니다. PvP 지역에서는 다른 모든 클랜에 보입니다."
+
+msgid "Hidden gear hides for all"
+msgstr "숨긴 장비를 모두에게 숨김"
+
+msgid "A hidden equipment slot is hidden for the other players too."
+msgstr "숨긴 장비 슬롯은 다른 플레이어에게도 보이지 않습니다."
+
+msgid "Local chat range"
+msgstr "근처 채팅 범위"
+
+msgid "How far a Local chat message carries, in world units."
+msgstr "근처 채팅 메시지가 닿는 거리(월드 단위)."
+
+msgid "Learn in place"
+msgstr "제자리에서 습득"
+
+msgid "Blueprints and maps are read where they lie and stay there for the next clan."
+msgstr "청사진과 지도는 놓인 자리에서 읽히고 다음 클랜을 위해 그대로 남습니다."
+
+msgid "A clans game cannot go back to co-op."
+msgstr "클랜 게임은 협동으로 되돌릴 수 없습니다."
+
+msgid "Overridden by host"
+msgstr "호스트 설정이 우선"
+
+msgid "Rule"
+msgstr "규칙"
+
+msgid "Value (default {1})"
+msgstr "값(기본 {1})"
+
+msgid "{1} is a number from {2} to {3}."
+msgstr "{1}은(는) {2}에서 {3}까지의 숫자입니다."
+
+msgid "Servers"
+msgstr "서버"
+
+msgid "SERVERS"
+msgstr "서버"
+
+msgid "Hide full"
+msgstr "가득 찬 서버 숨기기"
+
+msgid "Hide other builds"
+msgstr "다른 빌드 숨기기"
+
+msgid "Hide other versions"
+msgstr "다른 버전 숨기기"
+
+msgid "List publicly"
+msgstr "공개 목록에 등록"
+
+msgid "No public servers right now."
+msgstr "지금은 공개 서버가 없습니다."
+
+msgid "No server matches the search and filters."
+msgstr "검색과 필터에 맞는 서버가 없습니다."
+
+msgid "Reading the server list..."
+msgstr "서버 목록을 읽는 중..."
+
+msgid "Same as yours"
+msgstr "내 모드와 같음"
+
+msgid "Select a server to join."
+msgstr "참가할 서버를 선택하세요."
+
+msgid "Server name"
+msgstr "서버 이름"
+
+msgid "Shows this server in everyone's server browser. Your address becomes public."
+msgstr "이 서버를 모든 플레이어의 서버 브라우저에 표시합니다. 내 주소가 공개됩니다."
+
+msgid "The server list cannot be read: {1}"
+msgstr "서버 목록을 읽을 수 없습니다: {1}"
+
+msgid "This server is not on the public server list: its UDP port {1} is not open to the internet. Forward it on your router."
+msgstr "이 서버는 공개 서버 목록에 없습니다: UDP 포트 {1}이(가) 인터넷에 열려 있지 않습니다. 공유기에서 포트를 열어 주세요."
+
+msgid "This server is on the public server list as {1}."
+msgstr "이 서버는 {1}(으)로 공개 서버 목록에 등록되었습니다."
+
+msgid "Servers: {1}, players: {2}"
+msgstr "서버: {1}, 플레이어: {2}"
+
+msgid "{1}'s game"
+msgstr "{1}의 게임"
+
+msgid "This server runs another version than yours. Pick its version on the Versions page to join."
+msgstr "이 서버는 내 버전과 다른 버전으로 실행 중입니다. 참가하려면 버전 페이지에서 해당 버전을 선택하세요."
+
+msgid "Join IP"
+msgstr "IP로 참가"
+
+msgid "Favorites"
+msgstr "즐겨찾기"
+
+msgid "Favorite"
+msgstr "즐겨찾기 추가"
+
+msgid "Pin server"
+msgstr "서버 고정"
+
+msgid "Unpin server"
+msgstr "서버 고정 해제"
+
+msgid "Remove favorite"
+msgstr "즐겨찾기 제거"
+
+msgid "Last joined"
+msgstr "최근 참가"
+
+msgid "Just now"
+msgstr "방금 전"
+
+msgid "{1}m ago"
+msgstr "{1}분 전"
+
+msgid "{1}h ago"
+msgstr "{1}시간 전"
+
+msgid "{1}d ago"
+msgstr "{1}일 전"
+
+msgid "{1}mo ago"
+msgstr "{1}개월 전"
+
+msgid "{1}y ago"
+msgstr "{1}년 전"
+
+msgid "Can't build a house on another building."
+msgstr "다른 건물 위에는 집을 지을 수 없습니다."
+
+msgid "Only the owner of your faction can invite players."
+msgstr "세력 소유자만 플레이어를 초대할 수 있습니다."
+
+msgid "Only the owner of your faction can kick players."
+msgstr "세력 소유자만 플레이어를 추방할 수 있습니다."
+
+msgid "That player cannot be kicked from your faction."
+msgstr "해당 플레이어는 세력에서 추방할 수 없습니다."
+
+msgid "{1} was kicked from {2}."
+msgstr "{1} 님이 {2}에서 추방되었습니다."
+
+msgid "You were kicked from {1}."
+msgstr "{1}에서 추방되었습니다."
+
+msgid "{1} brought {2,num} properties."
+msgstr "{1} 님이 부동산 {2,num}개를 가져왔습니다."
+
+msgid "{1} transferred faction ownership to {2}."
+msgstr "{1} 님이 세력 소유권을 {2} 님에게 이전했습니다."
+
+msgid "---Accept invitation---"
+msgstr "---초대 수락---"
+
+msgid "Joining"
+msgstr "합류 대상"
+
+msgid "Target capacity"
+msgstr "대상 정원"
+
+msgid "Target squads"
+msgstr "대상 분대"
+
+msgid "Confirm join"
+msgstr "합류 확인"
+
+msgid "Join this faction with the picked characters."
+msgstr "선택한 캐릭터와 함께 이 세력에 합류합니다."
+
+msgid "Target faction has no room; you will join without characters."
+msgstr "대상 세력에 자리가 없어 캐릭터 없이 합류합니다."
+
+msgid "Make {1} the owner of {2}? The previous owner becomes a leader."
+msgstr "{1} 님을 {2}의 소유자로 지정하시겠습니까? 기존 소유자는 지도자가 됩니다."
+
+msgid "Ownership transfer requested."
+msgstr "소유권 이전을 요청했습니다."
+
+msgid "That player cannot become the owner."
+msgstr "이 플레이어는 소유자가 될 수 없습니다."
+
+msgid "Make owner"
+msgstr "소유자 지정"
+
+msgid "Transfer faction ownership to this player; you become a leader."
+msgstr "이 플레이어에게 세력 소유권을 넘기고 본인은 리더가 됩니다."
+
+msgid "Remove this player from your faction into a clan of their own."
+msgstr "이 플레이어를 세력에서 내보내 별도의 클랜으로 분리합니다."
+
+msgid "Join this faction and bring all your characters, cats, properties and research."
+msgstr "이 세력에 합류하여 모든 캐릭터, 캣, 부동산 및 연구를 함께 옮깁니다."
+
+msgid "Choose which characters to bring into this faction."
+msgstr "이 세력에 데려갈 캐릭터를 선택합니다."
+
+msgid "Withdraw your pending invitation."
+msgstr "보낸 초대를 철회합니다."
+
+msgid "Bar recruit respawn"
+msgstr "술집 신병 보충"
+
+msgid "Depleted generic bar recruit squads in living towns are replenished after this many game hours (0: never)."
+msgstr "살아 있는 마을에서 소진된 일반 술집 신병 분대가 지정한 게임 시간 후에 보충됩니다(0: 안 함)."
+
+msgid "Offer to spar"
+msgstr "대련 신청"
+
+msgid "Spar request pending"
+msgstr "대련 신청 중"
+
+msgid "Spar until knockout"
+msgstr "기절할 때까지 대련"
+
+msgid "{1} vs. {2}"
+msgstr "{1} 대 {2}"
+
+msgid "Disable sparring"
+msgstr "대련 비활성화"
+
+msgid "Disable one-on-one sparring between clans."
+msgstr "다른 클랜과의 일대일 대련을 비활성화합니다."
+
+msgid "Kenshi game files differ"
+msgstr "Kenshi 게임 파일 불일치"
+
+msgid "Kenshi's base files differ from the server's. Verify game files in Steam or reinstall Kenshi."
+msgstr "Kenshi 기본 파일이 서버와 다릅니다. Steam에서 게임 파일의 무결성을 확인하거나 Kenshi를 다시 설치하세요."
+
+msgid "Importing the save: the players join the imported world."
+msgstr "저장 파일을 가져오는 중: 플레이어들이 가져온 월드에 합류합니다."
+
+msgid "Starts a fresh world for every player, keeping all player factions and the selected data. Unsaved progress will be lost."
+msgstr "모든 플레이어를 위해 새 월드를 시작하며, 모든 플레이어 세력과 선택한 데이터를 유지합니다. 저장되지 않은 진행 상황은 사라집니다."
+
+msgid "Moves every faction's squads to the reset point near The Hub. Helpful if squads are stuck or mods changed terrain."
+msgstr "모든 세력의 부대를 허브 근처의 초기화 지점으로 이동합니다. 부대가 끼였거나 모드로 지형이 바뀐 경우 유용합니다."
+
+msgid "New name"
+msgstr "새 이름"
+
+msgid "Warn or ban"
+msgstr "경고 또는 차단"
+
+msgid "Warn"
+msgstr "경고"
+
+msgid "No warnings."
+msgstr "경고가 없습니다."
+
+msgid "{1} · not confirmed yet"
+msgstr "{1} · 아직 확인 안 함"
+
+msgid "Warnings"
+msgstr "경고 목록"
+
+msgid "Warnings of {1}"
+msgstr "{1}의 경고"
+
+msgid "When"
+msgstr "일시"
+
+msgid "Warned by"
+msgstr "경고한 사람"
+
+msgid "Confirmed"
+msgstr "확인함"
+
+msgid "not yet"
+msgstr "아직 안 함"
+
+msgid "The player was warned."
+msgstr "플레이어에게 경고했습니다."
+
+msgid "Warn {1}? A window shows them the warning until they confirm it."
+msgstr "{1}에게 경고할까요? 확인할 때까지 창에 경고가 표시됩니다."
+
+msgid "I understand"
+msgstr "이해했습니다"
+
+msgid "You have been warned"
+msgstr "경고를 받았습니다"
+
+msgid "Type \"{1}\" to close this warning."
+msgstr "이 경고를 닫으려면 \"{1}\"을(를) 입력하세요."
+
+msgid "Warned by {1} on {2}"
+msgstr "{1}의 경고, {2}"
+
+msgid "Thieves Guild"
+msgstr "도둑 길드"
+
+msgid "Not a member"
+msgstr "구성원 아님"
+
+msgid "Ctrl-click a portrait to open its inventory."
+msgstr "Ctrl 키를 누른 채 초상화를 클릭하면 소지품 창이 열립니다."
+
+msgid "Unpin inventory"
+msgstr "소지품 창 고정 해제"
+
+msgid "Keep open when selecting another character"
+msgstr "다른 캐릭터를 선택해도 열린 상태 유지"
+
+msgid "Allow non-Latin names"
+msgstr "라틴 문자 외의 이름 허용"
+
+msgid "Allow any script in faction and building names."
+msgstr "세력과 건물 이름에 모든 문자 체계를 허용합니다."
+
+msgid "Faction names need at least 3 characters including a letter or digit."
+msgstr "세력 이름은 글자나 숫자를 하나 이상 포함하여 3자 이상이어야 합니다."
+
+msgid "Use Latin letters, digits, spaces and punctuation only."
+msgstr "라틴 문자, 숫자, 공백, 문장 부호만 사용하세요."
+
+msgid "Repair beds for skeletons"
+msgstr "스켈레톤 구조 시 수리 침대 우선"
+
+msgid "Rescuers take skeletons to a free repair bed if possible. Otherwise they use a regular bed."
+msgstr "구조자는 가능하면 스켈레톤을 비어 있는 수리 침대로 옮깁니다. 사용할 수 있는 수리 침대가 없으면 일반 침대를 사용합니다."
+
+msgid "Keep group speed in combat"
+msgstr "전투 중 그룹 속도 유지"
+
+msgid "Characters set to Group keep pace with their group when they fight back or use Attack Move. Off lets them run at their own speed."
+msgstr "이동 속도를 그룹으로 설정한 캐릭터는 반격하거나 공격 이동할 때도 그룹의 속도에 맞춥니다. 끄면 각자 자신의 속도로 달립니다."
+
+msgid "Interactive grass"
+msgstr "상호작용 잔디"
+
+msgid "bends under bodies"
+msgstr "몸에 따라 휘어짐"
+
+msgid "Grass parts and bends away under nearby characters and animals, then springs back."
+msgstr "가까운 캐릭터와 동물 아래에서 풀이 갈라지고 휘어졌다가 다시 일어납니다."
+
+msgid "the game's grass sways only with the wind and passes straight through characters; Meitou parts and bends blades away under nearby characters and animals, then lets them spring back (docs/render-foliage.md \"Interactive grass\")"
+msgstr "원작의 풀은 바람에만 흔들리며 캐릭터를 그대로 통과합니다. Meitou는 가까운 캐릭터와 동물 아래에서 풀잎을 갈라지고 휘어지게 한 뒤 다시 서게 합니다 (docs/render-foliage.md \"Interactive grass\")"
+
+msgid "Fly the camera to {1} and select it."
+msgstr "카메라를 {1}(으)로 이동하고 선택합니다."
+
+msgid "Out of camera range."
+msgstr "카메라 범위 밖입니다."
+
+msgid "NPCs"
+msgstr "NPC"
+
+msgid "Hide disabled mods"
+msgstr "비활성화된 모드 숨기기"
+
+msgid "Copy the current mod list"
+msgstr "현재 모드 목록 복사"
+
+msgid "Preview a shared mod list"
+msgstr "공유된 모드 목록 미리 보기"
+
+msgid "No valid mod list on the clipboard."
+msgstr "클립보드에 유효한 모드 목록이 없습니다."
+
+msgid "Volumetric haze day strength"
+msgstr "낮 볼류메트릭 안개 강도"
+
+msgid "Volumetric haze night strength"
+msgstr "밤 볼류메트릭 안개 강도"
+
+msgid "Scale the volumetric haze's near dust and sun glow during the day."
+msgstr "낮 동안 볼류메트릭 안개의 근거리 먼지와 태양 빛 번짐을 조절합니다."
+
+msgid "Scale the volumetric haze's near dust and glow at night, faded in with night lighting."
+msgstr "밤 동안 볼류메트릭 안개의 근거리 먼지와 빛 번짐을 조절하며, 야간 조명과 함께 전환됩니다."
+
+msgid "Volumetric haze (optional)"
+msgstr "볼류메트릭 안개 (선택)"
+
+msgid "Atmospheric haze strength, distance and optional volumetric scattering."
+msgstr "대기 안개의 강도, 거리 및 선택적 볼류메트릭 산란을 설정합니다."

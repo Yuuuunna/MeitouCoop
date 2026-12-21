@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using Meitou.Data.Ui;
+using Meitou.Localisation;
 using Meitou.Simulation;
 using Meitou.Simulation.Items;
 
@@ -72,11 +73,6 @@ sealed class InventoryWindows(PlayerInterface player)
     internal bool SplitStacks;
 
     /// <summary>
-    /// Meitou's item rotation (the Advanced page's Item rotation; docs/game/ui-screens.md "Rotating an item"): <see cref="RotateAt"/> turns items.
-    /// </summary>
-    internal bool RotateItems;
-
-    /// <summary>
     /// Meitou's open bags (the Advanced page's Open bags at once): a bag shows unless OPEN BAG closed it (<see cref="_bagClosed"/>), not only once
     /// OPEN BAG opened it (<see cref="BagOpen"/>).
     /// </summary>
@@ -99,7 +95,7 @@ sealed class InventoryWindows(PlayerInterface player)
     CharacterId[] _pinnedSent = [];
 
     /// <summary>
-    /// The character whose window was pinned last: selecting someone else opens the inventory again for them, beside it.
+    /// The lead at pin time. Meitou tracks subsequent selections too so closing the second window lasts until selection changes.
     /// </summary>
     CharacterId _pinnedFrom = CharacterId.None;
 
@@ -140,9 +136,9 @@ sealed class InventoryWindows(PlayerInterface player)
     internal static bool IsCharacterWindow(string screen) => ScreenKind(screen) is "inventory" or "bag";
 
     /// <summary>
-    /// The bag window of pinned window <paramref name="slot"/>.
+    /// The bag window of character window <paramref name="slot"/>.
     /// </summary>
-    static string PinnedBagOf(string slot) => PinnedBagPrefix + slot[PinnedPrefix.Length..];
+    internal static string BagOf(string slot) => slot == "inventory" ? "bag" : PinnedBagPrefix + slot[PinnedPrefix.Length..];
 
     /// <summary>
     /// The pinned window a pinned bag window belongs to.
@@ -206,6 +202,18 @@ sealed class InventoryWindows(PlayerInterface player)
     }
 
     /// <summary>
+    /// The ARRANGE button of a character window (the inventory, a pinned one, a bag, the loot window or its bag) as an enabled action, disabled
+    /// unless <paramref name="owner"/> is one of the viewer's own characters: the simulation arranges only those (<c>ArrangeInventory</c>), so the
+    /// button is about who owns the inventory, not which window shows it. The one place that rule is bound.
+    /// </summary>
+    internal void BindArrangeButton(UiBindings b, CharacterSnapshot? owner)
+    {
+        b.Disabled.Remove("ArrangeButton");
+        b.Actions["ArrangeButton"] = "ArrangeButton";
+        if (owner is null || !player.IsViewers(owner)) b.Disabled.Add("ArrangeButton");
+    }
+
+    /// <summary>
     /// Whether the window belongs to the open loot's body, including its separate limbs window.
     /// </summary>
     internal bool IsLootWindow(string screen) => TradeWindows.IsLootScreen(screen)
@@ -216,7 +224,41 @@ sealed class InventoryWindows(PlayerInterface player)
     /// </summary>
     internal bool BagShown(CharacterId character) =>
         player.FaithfulScreens.IsOpen("bag") && InventoryOwner()?.Id == character
-        || PinnedInventories.Any(p => p.Value == character && player.FaithfulScreens.IsOpen(PinnedBagOf(p.Key)));
+        || PinnedInventories.Any(p => p.Value == character && player.FaithfulScreens.IsOpen(BagOf(p.Key)));
+
+    /// <summary>
+    /// Shortcut shared by the portrait and inventory pin tooltips.
+    /// </summary>
+    internal static string PortraitHint => Loc.Tr("Ctrl-click a portrait to open its inventory.");
+
+    /// <summary>
+    /// Ctrl-click on a Meitou squad portrait opens or raises one inventory without changing the selection or taking over another window.
+    /// </summary>
+    internal void OpenPortraitInventory(CharacterSnapshot member)
+    {
+        if (player.TradeWindows.CharacterInventoryLayout is null) return;
+
+        var screens = player.FaithfulScreens;
+        if (PinnedWindowOf(member.Id) is { } existing)
+        {
+            screens.Open(existing);
+            return;
+        }
+
+        var lead = InventoryOwner();
+        if (lead?.Id == member.Id)
+        {
+            if (screens.IsOpen("inventory")) screens.Open("inventory");
+            else player.ToggleWindow("inventory");
+
+            return;
+        }
+
+        string slot = FreePinnedSlot();
+        OpenPinned(slot, member.Id);
+        _pinnedFrom = lead?.Id ?? CharacterId.None;
+        player.InventoryLayout.PlaceCharacterWindow(newCharacter: true, screen: slot);
+    }
 
     /// <summary>
     /// Once a frame: the inventory window's pin (its caption's "O") moves it to a pinned window of its own that stays on its character, and the
@@ -245,15 +287,34 @@ sealed class InventoryWindows(PlayerInterface player)
             }
         }
 
-        if (lead is not null) YieldToPinned(lead);
-
-        if (PinnedInventories.Count == 0) _pinnedFrom = CharacterId.None;
-        else if (lead is not null && lead.Id != _pinnedFrom && !PinnedInventories.ContainsValue(lead.Id) && !player.FaithfulScreens.IsOpen("inventory"))
-            OpenBesidePinned();
+        SyncSelection(lead);
 
         var shown = PinnedInventories.Values.ToArray();
         if (!shown.SequenceEqual(_pinnedSent))
             player.Say(new ShowInventoryCommand(_pinnedSent = shown) { Tick = player.Session.CommandTick });
+    }
+
+    /// <summary>
+    /// Raise an existing pin or open beside it on selection. Faithful keeps reopening the lead window while a different character is pinned.
+    /// </summary>
+    void SyncSelection(CharacterSnapshot? lead)
+    {
+        if (PinnedInventories.Count == 0)
+        {
+            _pinnedFrom = CharacterId.None;
+            return;
+        }
+
+        if (lead is null) return;
+
+        YieldToPinned(lead);
+
+        if (lead.Id == _pinnedFrom) return;
+
+        if (player.FaithfulScreens.IsOpen("inventory")) player.InventoryLayout.QueueInventoryRow();
+        else if (!PinnedInventories.ContainsValue(lead.Id)) OpenBesidePinned();
+
+        if (player.UiMode == UiMode.Meitou) _pinnedFrom = lead.Id;
     }
 
     /// <summary>
@@ -305,9 +366,8 @@ sealed class InventoryWindows(PlayerInterface player)
     /// </summary>
     void PinInventory(CharacterSnapshot lead)
     {
-        string slot = PinnedInventories.FirstOrDefault(p => p.Value == lead.Id).Key ?? FreePinnedSlot();
-        PinnedInventories[slot] = lead.Id;
-        string bag = PinnedBagOf(slot);
+        string slot = PinnedWindowOf(lead.Id) ?? FreePinnedSlot();
+        string bag = BagOf(slot);
         bool bagOpen = player.FaithfulScreens.IsOpen("bag") && player.FaithfulScreens.IsRegistered(bag);
         player.FaithfulScreens.SetOffset(slot, player.FaithfulScreens.GetOffset("inventory"));
         if (bagOpen)
@@ -316,8 +376,7 @@ sealed class InventoryWindows(PlayerInterface player)
             if (_bagSize.TryGetValue("bag", out var bagSize)) _bagSize[bag] = bagSize;
         }
         player.FaithfulScreens.Close("inventory");
-        player.FaithfulScreens.Open(slot);
-        player.FaithfulScreens.SetPinned(slot, true);
+        OpenPinned(slot, lead.Id);
         if (bagOpen) player.FaithfulScreens.Open(bag);
 
         // The same windows, not new ones: no closing and opening sounds.
@@ -328,12 +387,22 @@ sealed class InventoryWindows(PlayerInterface player)
     }
 
     /// <summary>
+    /// Binds an independent inventory to its owner and shows its pin pressed.
+    /// </summary>
+    void OpenPinned(string slot, CharacterId owner)
+    {
+        PinnedInventories[slot] = owner;
+        player.FaithfulScreens.Open(slot);
+        player.FaithfulScreens.SetPinned(slot, true);
+    }
+
+    /// <summary>
     /// Unpinning: the window (and its open bag) goes back to the inventory where it is when the inventory is closed, else it closes.
     /// </summary>
     void Unpin(string slot)
     {
         PinnedInventories.Remove(slot);
-        string bag = PinnedBagOf(slot);
+        string bag = BagOf(slot);
         bool hadBagSize = _bagSize.Remove(bag, out var bagSize);
 
         if (!player.FaithfulScreens.IsOpen("inventory"))
@@ -434,7 +503,7 @@ sealed class InventoryWindows(PlayerInterface player)
         if (!player.FaithfulScreens.IsRegistered(slot))
             player.FaithfulScreens.Register(slot, player.TradeWindows.CharacterInventoryLayout!);
 
-        string bag = PinnedBagOf(slot);
+        string bag = BagOf(slot);
         if (!player.FaithfulScreens.IsRegistered(bag) && BagLayout is not null)
         {
             player.FaithfulScreens.Register(bag, BagLayout);
@@ -531,7 +600,7 @@ sealed class InventoryWindows(PlayerInterface player)
     /// </summary>
     internal bool RotateAt(Vector2 p)
     {
-        if (!RotateItems || !player.UiVisible || player.FaithfulScreens.HasModal) return false;
+        if (!player.Session.RotateItems || !player.UiVisible || player.FaithfulScreens.HasModal) return false;
         if (Held is { } held) return RotateHeldItem(held);
         if (player.OverPopupOverlay(p)) return false;
         if (player.FaithfulScreens.HitTest(p) is not { } picked || !picked.Control.Enabled) return false;
@@ -1032,7 +1101,7 @@ sealed class InventoryWindows(PlayerInterface player)
                             BagOpen.Add(spot.Window.Character);
 
                         SayHeld(place with { Tick = player.Session.CommandTick });
-                        player.InterfaceSounds.Sound(exchange ? "Sell_Item" : "Item_Drop", item: h.Record);
+                        if (!exchange) player.InterfaceSounds.Sound("Item_Drop", item: h.Record);
                         Placed = player.Session.Predicts && !player.Session.EchoedLastInventory && spot.Shows && !exchange
                             ? new PlacedItem(h, spot.Area, spot.Clip)
                             : null;
@@ -1086,7 +1155,7 @@ sealed class InventoryWindows(PlayerInterface player)
                 h.Width * cell, h.Height * player.InventoryCellHeight);
             player.ItemCells.AddItemCell(controls, "held-item", bounds,
                 h.Record, h.Material, h.Name, h.Quantity, null, "HeldItem", 0, null, pickable: false, charge: h.Charge, colour: h.Colour,
-                rotated: h.Rotated, tags: h.Tags, playerFaction: IsPlayerItem(h));
+                rotated: h.Rotated, tags: h.Tags, playerFaction: IsPlayerItem(h), dyeEnabled: h.DyeEnabled);
         }
 
         AddPlacedItem(controls);
@@ -1102,7 +1171,8 @@ sealed class InventoryWindows(PlayerInterface player)
 
         var h = placed.View;
         player.ItemCells.AddItemCell(controls, "placed-item", placed.Area, h.Record, h.Material, h.Name, h.Quantity, null, "PlacedItem", 0, placed.Clip,
-            pickable: false, charge: h.Charge, colour: h.Colour, rotated: h.Rotated, tags: h.Tags, playerFaction: IsPlayerItem(h));
+            pickable: false, charge: h.Charge, colour: h.Colour, rotated: h.Rotated, tags: h.Tags,
+            playerFaction: IsPlayerItem(h), dyeEnabled: h.DyeEnabled);
     }
 
     /// <summary>
@@ -1215,6 +1285,8 @@ sealed class InventoryWindows(PlayerInterface player)
     {
         SyncInventoryBag();
         foreach (string slot in PinnedInventories.Keys) SyncPinnedBag(slot);
+
+        player.InventoryLayout.PlacePendingInventories();
     }
 
     /// <summary>
@@ -1250,7 +1322,7 @@ sealed class InventoryWindows(PlayerInterface player)
     /// </summary>
     void SyncPinnedBag(string slot)
     {
-        string bag = PinnedBagOf(slot);
+        string bag = BagOf(slot);
         if (!player.FaithfulScreens.IsRegistered(bag)) return;
 
         var owner = WindowCharacter(slot);
@@ -1259,14 +1331,18 @@ sealed class InventoryWindows(PlayerInterface player)
         if (!want)
         {
             NoteBagSize(bag, null);
-            if (open) player.FaithfulScreens.Close(bag);
+            if (!open) return;
+
+            player.FaithfulScreens.Close(bag);
+            player.InventoryLayout.QueueInventoryRow();
             return;
         }
 
         if (!NoteBagSize(bag, owner) && open) return;
 
         if (!open) player.FaithfulScreens.Open(bag);
-        player.InventoryLayout.PlaceInventoryBeside(bag, left: true, anchor: slot);
+        if (!player.InventoryLayout.QueueInventoryRow())
+            player.InventoryLayout.PlaceInventoryBeside(bag, left: true, anchor: slot);
     }
 
     /// <summary>
@@ -1283,6 +1359,8 @@ sealed class InventoryWindows(PlayerInterface player)
             if (!open) return;
 
             player.FaithfulScreens.Close("bag");
+            player.InventoryLayout.QueueInventoryRow();
+
             if (player.TradeWindows.ShownTrader.IsNone && player.FaithfulScreens.IsOpen("loot"))
                 player.InventoryLayout.PlaceWindowRow();
 
@@ -1292,6 +1370,8 @@ sealed class InventoryWindows(PlayerInterface player)
         if (!NoteBagSize("bag", owner) && open) return;
 
         if (!open) player.FaithfulScreens.Open("bag");
+        if (player.InventoryLayout.QueueInventoryRow()) return;
+
         if (player.TradeWindows.ShownTrader.IsNone)
             player.InventoryLayout.PlaceBagWindow();
         else

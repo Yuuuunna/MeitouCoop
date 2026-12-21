@@ -66,6 +66,7 @@ public sealed class ReplicaSession : ClientSession
         Simulation = new SimulationClock();
         Clock = _frame.Current.Clock.ToGameClock();
         TakeClock(_frame.Current.Clock);
+        _visualClock.Reset(_frame.Epoch, _frame.Previous, _frame.Current, _alpha, Clock.GameSeconds);
     }
 
     /// <summary>
@@ -147,6 +148,11 @@ public sealed class ReplicaSession : ClientSession
     readonly ReplicaTimeline _timeline = new();
 
     /// <summary>
+    /// Display-rate visual game clock decoupled from the server's send cadence (<see cref="ReplicaVisualClock"/>).
+    /// </summary>
+    readonly ReplicaVisualClock _visualClock = new();
+
+    /// <summary>
     /// The sequence number of the last frame given to <see cref="_timeline"/>, of the last one taken as the shown frame, and of the newest frame
     /// fast-tracked for inventory UI state.
     /// </summary>
@@ -198,8 +204,13 @@ public sealed class ReplicaSession : ClientSession
     /// </summary>
     readonly WalkPrediction _walk = new();
 
+    /// <summary>
+    /// Spreads a visible NPC's less frequent steps over the intervening pictures.
+    /// </summary>
+    readonly NpcMotion _npcMotion = new();
+
     /// <inheritdoc/>
-    public override Vector3 VisualOffset(CharacterId id) => _walk.OffsetOf(id);
+    public override Vector3 VisualOffset(CharacterId id) => _walk.OffsetOf(id) + _npcMotion.Offset(id, _alpha);
 
     /// <summary>
     /// The frame the interface and the effects read: the server's with the echo.
@@ -395,6 +406,15 @@ public sealed class ReplicaSession : ClientSession
     public override float SimulationAlpha => _alpha;
 
     /// <inheritdoc/>
+    public override double ShownGameSeconds => _visualClock.GameSeconds;
+
+    /// <inheritdoc/>
+    public override double ShownTotalHours => _visualClock.TotalHours;
+
+    /// <inheritdoc/>
+    public override double ShownTickPosition => _visualClock.Tick;
+
+    /// <inheritdoc/>
     public override long Epoch => _frame.Epoch;
 
     /// <summary>
@@ -429,6 +449,9 @@ public sealed class ReplicaSession : ClientSession
     /// </summary>
     long _ragdollEpoch;
 
+    /// <inheritdoc/>
+    internal override bool AdvanceSimulationBeforeTicks => true;
+
     /// <summary>
     /// Takes the frames the receive thread applied, shows the tick the timeline says (<see cref="ReplicaTimeline"/>: a little behind the newest) and
     /// places the picture between the last two frames of it, lets go of the commands the server has shown, and sends the seat's interest. Returns 1
@@ -458,6 +481,8 @@ public sealed class ReplicaSession : ClientSession
         var newest = _connection.Latest is { } cur && cur.Epoch == _frame.Epoch ? cur : _frame;
         if (_inventoryEcho.Settle(Math.Max(newest.Tick, _frame.Tick), newest.Current.HeldSerial, _connection.Pings, WaitSeconds)) _shown = null;
         _walk.Advance(realSeconds, Simulation.IsPaused ? 0 : Simulation.Speed, _frame.Previous, _frame.Current, _alpha);
+        _visualClock.Advance(realSeconds, _frame.Epoch, Simulation.IsPaused, Simulation.Speed, _frame.Previous, _frame.Current, _alpha,
+            Clock.GameSeconds);
         SettleVote(CurrentSnapshot);
 
         SendInterest();
@@ -477,8 +502,11 @@ public sealed class ReplicaSession : ClientSession
 
             if (frame.Epoch != _fedEpoch) _timeline.Reset();
 
-            var mode = frame.Current.Clock.Mode;
-            _timeline.Arrived(frame.Tick, frame.ArrivedAt, frame.Current.Clock.IsPaused ? 0 : mode.Speed, _connection.Pings.Rtt);
+            // The timeline uses nominal 30 Hz ticks. A slowshift tick covers twice as much game time at the same voted speed.
+            var clock = frame.Current.Clock;
+            double seconds = clock.TickSeconds > 0 ? clock.TickSeconds : 1 / ReplicaTimeline.TicksPerSecond;
+            double rate = clock.IsPaused ? 0 : clock.Mode.Speed / (seconds * ReplicaTimeline.TicksPerSecond);
+            _timeline.Arrived(frame.Tick, frame.ArrivedAt, rate);
             (_fedSequence, _fedEpoch) = (frame.Sequence, frame.Epoch);
         }
     }
@@ -531,6 +559,7 @@ public sealed class ReplicaSession : ClientSession
         if (latest.Epoch != _cameraEpoch) FollowNewWorld(latest);
         else if (latest.Current.Viewer.Faction != _cameraFaction) FollowNewFaction(latest.Current);
 
+        _npcMotion.Take(_frame.Previous, _frame.Current);
         TakeClock(latest.Current.Clock);
         _details.Remember(latest.Current);
         SettleVote(latest.Current);
@@ -553,6 +582,7 @@ public sealed class ReplicaSession : ClientSession
         _pinnedCharacters = [];
         _prediction = null;
         _walk.Clear();
+        _npcMotion.Clear();
         (_asked, _withdrawn) = (null, false);
         FollowNewFaction(latest.Current);
     }
@@ -754,6 +784,7 @@ public sealed class ReplicaSession : ClientSession
             {
                 _prediction = prediction is null ? null : (prediction, _connection.SendPing(), Stopwatch.GetTimestamp());
                 if (prediction is not null) _walk.Begin(prediction, _frame.Current);
+                else if (command is MoveOrder) _walk.HoldAll();
                 else _walk.CancelAll();
 
                 _shown = null;
@@ -918,9 +949,27 @@ public sealed class ReplicaSession : ClientSession
     }
 
     /// <summary>
-    /// The speed this player asks for (kept through its pause): its vote's, else the clock's last running speed.
+    /// The speed this player asks for (kept through its pause): its vote's, else the speed the others ask for, else the clock's last running
+    /// speed.
     /// </summary>
-    double OwnSpeed => OwnVote()?.Speed ?? Simulation.LastNonZeroSpeed;
+    double OwnSpeed => OwnVote()?.Speed ?? VotedSpeed(CurrentSnapshot.Clock) ?? Simulation.LastNonZeroSpeed;
+
+    /// <summary>
+    /// The speed the votes of <paramref name="clock"/> set: an admin's forced one, else the slowest; null when nobody asks. Not the clock's own
+    /// speed, which a loaded server holds under what was asked (<see cref="LoadSpeedLimit"/>): a pause would turn that into this player's vote.
+    /// </summary>
+    static double? VotedSpeed(ClockView clock)
+    {
+        double? slowest = null;
+        foreach (var vote in clock.Votes)
+        {
+            if (vote.Forced) return vote.Speed;
+
+            if (!(vote.Speed >= slowest)) slowest = vote.Speed;
+        }
+
+        return slowest;
+    }
 
     /// <summary>
     /// Asks the server for <paramref name="paused"/> at <paramref name="speed"/> (<see cref="SetTimeScale"/>), the seat's whole vote; an admin's
@@ -958,7 +1007,7 @@ public sealed class ReplicaSession : ClientSession
     /// </summary>
     protected override void TakeClockActions(ActionState actions)
     {
-        if (actions.Pressed(InputAction.Pause)) RequestTogglePause();
+        if (actions.Pressed(InputAction.Pause) && (!MayCheat || CurrentSnapshot.Rules.AdminPauseKey)) RequestTogglePause();
         if (actions.Pressed(InputAction.Speed1)) RequestSpeed(1);
         if (actions.Pressed(InputAction.Speed2)) RequestSpeed(Simulation.Speeds[1]);
         if (actions.Pressed(InputAction.Speed3)) RequestSpeed(Simulation.Speeds[2]);
@@ -1049,8 +1098,10 @@ public sealed class ReplicaSession : ClientSession
         var message = InterestNow();
         if (!urgent && message.Says(_sent) && !_interestDue) return;
 
+        // Retry a full send queue. The first update also tells the server that the view is ready.
+        if (!_connection.Send(message)) return;
+
         (_sent, _sentAt, _interestDue) = (message, Stopwatch.GetTimestamp(), false);
-        _connection.Send(message);
     }
 
     /// <summary>
@@ -1123,6 +1174,9 @@ public sealed class ReplicaSession : ClientSession
 
         return _connection.FactionInfo ?? ([], []);
     }
+
+    /// <inheritdoc/>
+    public override bool ThievesGuildMember => _connection.ThievesGuildMember;
 
     #endregion
 }

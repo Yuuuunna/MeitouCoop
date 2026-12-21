@@ -105,6 +105,11 @@ sealed partial class GameHost(
 
     #region Features
 
+    /// <summary>
+    /// Desktop activity for this process, shared across world changes.
+    /// </summary>
+    internal readonly DiscordPresence Discord = new();
+
     // The features, each a class of its own taking the host (made first in Run).
     /// <summary>
     /// The game loop: the window, the device, the input and the frames.
@@ -256,6 +261,10 @@ sealed partial class GameHost(
     /// The posed bodies' water wakes.
     /// </summary>
     internal WaterWakes Wakes = null!;
+    /// <summary>
+    /// Nearby characters and animals parting grass blades.
+    /// </summary>
+    internal GrassBenders GrassBenders = null!;
 
     /// <summary>
     /// The character editor's host side.
@@ -399,6 +408,7 @@ sealed partial class GameHost(
         Splashes = new(this);
         Trails = new(this);
         Wakes = new(this);
+        GrassBenders = new(this);
 
         CharacterEditor = new(this);
         FactionDyePreview = new(this);
@@ -537,6 +547,12 @@ sealed partial class GameHost(
     double _effectHeld, _effectAt;
 
     /// <summary>
+    /// The server world epoch last seen on a replica session (0: none yet); a change while connected bumps <see cref="Host.GameSaves.WorldEpoch"/>
+    /// so character draw keys, traced structures and debris trails do not collide across a server reload.
+    /// </summary>
+    long _replicaEpoch;
+
+    /// <summary>
     /// The next frame is saved as a screenshot (the Screenshot action).
     /// </summary>
     internal bool ScreenshotRequested;
@@ -584,6 +600,36 @@ sealed partial class GameHost(
             return now - _effectHeld;
         }
     }
+
+    /// <summary>
+    /// Keeps <see cref="Host.GameSaves.WorldEpoch"/> moving when a connected server reloads or restarts its world without swapping the client's
+    /// session, so character draw keys and per-world effect caches never collide with the previous world.
+    /// </summary>
+    internal void SyncReplicaEpoch()
+    {
+        if (Replica is null)
+        {
+            _replicaEpoch = 0;
+            return;
+        }
+
+        long epoch = Session.Epoch;
+        if (_replicaEpoch == epoch) return;
+
+        if (_replicaEpoch != 0)
+        {
+            Saves.WorldEpoch++;
+            Characters.ResetWorld();
+        }
+
+        _replicaEpoch = epoch;
+    }
+
+    /// <summary>
+    /// Applies the active equipment dye mode: the connected server's rule while playing on a server, otherwise the player's local setting.
+    /// </summary>
+    internal void SyncGearDyeMode() =>
+        Data.Gameplay.ItemColours.ApplyMode(Replica is not null ? Session.CurrentSnapshot.Rules.DyeAllGear : Config.LocalGearDyeMode());
 
     /// <summary>
     /// Notifies the Metal platform split after a new world settled.
@@ -746,6 +792,7 @@ sealed partial class GameHost(
         finally
         {
             Sound.DisposeAudio();
+            Discord.Dispose();
             TitleScreen.DisposeTitleScene();
             Session?.Dispose();   // a replica's says goodbye to its server
             Servers?.AwaitHostedServerAtExit();
@@ -759,7 +806,7 @@ sealed partial class GameHost(
     }
 
     /// <summary>
-    /// The start opens on the title (no start, save, sandbox or duel was asked for).
+    /// Both backends open the title for a preview or an interactive launch without a chosen world or server connection.
     /// </summary>
     internal bool OpensOnTitle(bool interactive)
     {

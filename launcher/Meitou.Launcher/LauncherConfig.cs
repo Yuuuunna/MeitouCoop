@@ -282,7 +282,12 @@ public sealed class LauncherConfig
     public string LaunchArguments { get; set; } = "";
 
     /// <summary>
-    /// Windows and Linux: start the game with Kenshi's Steam App ID.
+    /// Last local Continue launch, which supersedes older joins even before the next save.
+    /// </summary>
+    public DateTime LastContinueUtc { get; set; }
+
+    /// <summary>
+    /// Windows and Linux: start the game with Kenshi's Steam App ID (steam_appid.txt and SteamAppId), so Steam sees it as Kenshi.
     /// </summary>
     public bool LaunchAsSteamKenshi { get; set; } = true;
 
@@ -290,6 +295,16 @@ public sealed class LauncherConfig
     /// The locale code of the launcher and the game.
     /// </summary>
     public string Language { get; set; } = "en_GB";
+
+    /// <summary>
+    /// Whether the Mods page hides disabled rows.
+    /// </summary>
+    public bool HideDisabledMods { get; set; }
+
+    /// <summary>
+    /// Launcher interface size as a percentage of the system scale.
+    /// </summary>
+    public int LauncherScale { get; set; } = 100;
 
     /// <summary>
     /// An installed launcher applies its own update at startup and restarts into it.

@@ -73,7 +73,9 @@ public sealed partial class LockSystem
         foreach (var f in fixtures.OfBuilding(building))
         {
             if (f.Kind != FixtureKind.Door) continue;
-            int s = f.DoorBroken || f.Motion is DoorMotion.Open or DoorMotion.Opening ? 1 : f.Lock is { EffectivelyLocked: true } ? 3 : 2;
+            int s = f.OpenForEntry ? 1
+                : f.Lock is { EffectivelyLocked: true } ? 3
+                : 2;
             state = state == 0 ? s : Math.Min(state, s);
         }
 
@@ -438,7 +440,7 @@ public sealed partial class LockSystem
     {
         int n = 0;
         var table = world.Characters;
-        for (int s = 0; s < table.HighWater; s++)
+        foreach (int s in table.Slots(ColdColumn.Bashing))
             if (table.Next[s].Alive && table.Cold(s) is { Bashing: { } id } && id == doorId) n++;
         return n;
     }

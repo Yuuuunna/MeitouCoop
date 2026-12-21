@@ -260,8 +260,8 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     readonly DialogueOrders _orders;
 
     /// <summary>
-    /// The open player conversations, by the seat whose window shows them (<see cref="Conversation.Seat"/>); a seat has at most one, and an NPC is
-    /// in the window of one seat at a time (<see cref="Start"/>).
+    /// The open player conversations, by the seat whose window shows them (<see cref="Conversation.Seat"/>); a seat has at most one, and a
+    /// non-trader NPC is in the window of one seat at a time (<see cref="Start"/>).
     /// </summary>
     readonly SortedDictionary<int, Conversation> _opens = [];
     /// <summary>
@@ -390,6 +390,17 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
         /// The seat whose window shows the conversation (<see cref="PlayerSeat.Id"/>); 0 for a bubble, which has no window.
         /// </summary>
         public int Seat { get; init; }
+
+        /// <summary>
+        /// The desk and talker whose bail list opens in this window after action 43 ends the conversation.
+        /// </summary>
+        public (CharacterId Npc, CharacterId Player)? BailAfter;
+
+        /// <summary>
+        /// Prisoners indexed by the choices in this seat's bail window, null for a regular conversation.
+        /// </summary>
+        public CharacterId[]? BailList { get; init; }
+
         /// <summary>
         /// The Talk menu's dry run of the pick: conditions post no messages.
         /// </summary>
@@ -655,6 +666,18 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     Conversation? OpenOf(int seat) => _opens.GetValueOrDefault(seat);
 
     /// <summary>
+    /// Keeps the participants in open player conversations on the server's full clock even if they move apart.
+    /// </summary>
+    internal void GatherParticipants(HashSet<CharacterId> participants)
+    {
+        foreach (var talk in _opens.Values)
+        {
+            participants.Add(talk.Npc);
+            participants.Add(talk.Player);
+        }
+    }
+
+    /// <summary>
     /// The open conversation whose NPC is <paramref name="who"/>, in any seat's window, or null.
     /// </summary>
     Conversation? OpenWithNpc(CharacterId who) => _opens.Values.FirstOrDefault(o => o.Npc == who);
@@ -671,9 +694,10 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
 
     /// <summary>
     /// Whether a conversation of <paramref name="seat"/> with <paramref name="npc"/> cannot open now: the seat's window is taken, or the NPC is in the
-    /// window of another seat (it is busy for the others until that conversation ends).
+    /// window of another seat when <paramref name="shared"/> is false (a non-trader NPC is busy for the others until that conversation ends).
     /// </summary>
-    internal bool WindowBusy(int seat, CharacterId npc) => _opens.ContainsKey(seat) || OpenWithNpc(npc) is not null;
+    internal bool WindowBusy(int seat, CharacterId npc, bool shared = false) =>
+        _opens.ContainsKey(seat) || !shared && OpenWithNpc(npc) is not null;
 
     /// <summary>
     /// The seat whose window a conversation of <paramref name="c"/> with <paramref name="player"/> is in: its own for an open one, else the first seat
@@ -688,6 +712,11 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     public const float CameraReach = 9216;
 
     /// <summary>
+    /// <see cref="NearestCameraSeat"/>'s answer when no player's window can show the conversation.
+    /// </summary>
+    internal const int NoSeat = -1;
+
+    /// <summary>
     /// Whether the talker is more than <see cref="CameraReach"/> from the focus of the camera of <paramref name="seat"/>, the seat whose window the
     /// conversation would open in (no focus known: never; headless runs and tests have none). On a server each seat has its own camera, so a joiner's
     /// talk far from the host's camera opens.
@@ -698,29 +727,34 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
         && Vector3.Distance(table.Next[p].Position, focus) > CameraReach;
 
     /// <summary>
-    /// The seat a conversation with <paramref name="talker"/> opens in when no seat gave the talk (an NPC's walk-up): of the seats that play the
-    /// talker's faction and are not away, the one whose camera is nearest the talker (on a server each seat has its own, so a walk-up to a joiner's
-    /// character opens in the joiner's window); else the faction's first seat, or seat 0 for a talker of no seat's faction.
+    /// The seat a conversation with <paramref name="talker"/> opens in when no seat gave the talk (an NPC's walk-up): of the seats a player plays
+    /// (<see cref="ClanMembership.IsPlayed"/>) that play the talker's faction, the one whose camera is nearest the talker (on a server each seat has
+    /// its own, so a walk-up to a joiner's character opens in the joiner's window), else the first of them; seat 0 for a talker of no seat's faction
+    /// in a single player's world. <see cref="NoSeat"/> when no player plays the talker's faction: a server's seat 0 has nobody at its window, and a
+    /// conversation opened there was never answered and held the world (#3001).
     /// </summary>
-    int NearestCameraSeat(World world, CharacterId talker)
+    internal int NearestCameraSeat(World world, CharacterId talker)
     {
-        if (world.Players.SeatFor(Cold(world, talker)) is not { } first) return 0;
-        if (_population is null || !world.Characters.TryResolveNext(talker, out int p)) return first.Id;
+        var faction = world.Players.SeatFor(Cold(world, talker))?.Faction;
+        if (faction is null) return world.Settings.Server is null ? 0 : NoSeat;
 
-        var at = world.Characters.Next[p].Position;
-        var nearest = first;
+        Vector3? at = world.Characters.TryResolveNext(talker, out int p) ? world.Characters.Next[p].Position : null;
+        PlayerSeat? played = null, nearest = null;
         float nearestDistance = float.MaxValue;
         foreach (var candidate in world.Players.Seats)
         {
-            if (candidate.Faction != first.Faction || candidate.Away || _population.FocusOf(candidate.Id) is not { } focus) continue;
+            if (candidate.Faction != faction || !ClanMembership.IsPlayed(world, candidate)) continue;
 
-            float distance = Vector3.Distance(at, focus);
+            played ??= candidate;
+            if (at is null || _population?.FocusOf(candidate.Id) is not { } focus) continue;
+
+            float distance = Vector3.Distance(at.Value, focus);
             if (distance >= nearestDistance) continue;
 
             (nearest, nearestDistance) = (candidate, distance);
         }
 
-        return nearest.Id;
+        return (nearest ?? played)?.Id ?? NoSeat;
     }
 
     /// <summary>
@@ -735,8 +769,8 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     /// <summary>
     /// Fires <paramref name="ev"/> at <paramref name="npc"/> with <paramref name="player"/> as its target and opens the conversation
     /// (docs/game/dialogue.md "Player conversation"); <paramref name="playerStarted"/>: a player character's talk order opens it.
-    /// <paramref name="seat"/> is the seat whose window shows it (-1: <see cref="NearestCameraSeat"/>); an NPC that is in the window of another seat
-    /// does not open one.
+    /// <paramref name="seat"/> is the seat whose window shows it (-1: <see cref="NearestCameraSeat"/>); a non-trader NPC that is in the window of
+    /// another seat does not open one.
     /// </summary>
     internal void Start(World world, CharacterId npc, CharacterId player, int ev, bool quiet = false, bool playerStarted = false, int seat = -1)
     {
@@ -744,6 +778,11 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
         if (!table.TryResolveNext(npc, out int n) || table.Cold(n) is not { } nc) return;
         string pair = $"{EventLog.Who(world, npc)} with {EventLog.Who(world, player)}, {DialogueLog.Event(ev)}";
         int owner = seat >= 0 ? seat : NearestCameraSeat(world, player);
+        if (owner == NoSeat)
+        {
+            world.DialogueLines.Line(world, "talk", $"{pair}: not opened, no player plays the talker's faction");
+            return;
+        }
         if (ev == DialogueEvents.PlayerTalkToMe && TooFarFromCamera(table, owner, player))
         {
             world.DialogueLines.Line(world, "talk", $"{pair}: not opened, the talker is too far from the camera");
@@ -765,7 +804,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
             return;
         }
 
-        if (OpenWithNpc(npc) is { } busy && busy.Seat != owner)
+        if (OpenWithNpc(npc) is { } busy && busy.Seat != owner && !(ev == DialogueEvents.PlayerTalkToMe && Trades(world, n)))
         {
             world.DialogueLines.Line(world, "talk", $"{pair}: not opened, it talks to seat {busy.Seat}");
             return;
@@ -836,15 +875,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     /// Whether the character's dialogue has a line for one of the sight events (<see cref="DialogueEvents.Sight"/>): the original's Dialogue
     /// <c>+0x28</c> flag, without which its sight pass reacts to nobody it sees (docs/game/dialogue.md "Sight").
     /// </summary>
-    public bool HasSightLines(World world, int slot)
-    {
-        var set = SetOf(world, slot);
-
-        foreach (int ev in DialogueEvents.Sight)
-            if (set.For(ev).Count > 0) return true;
-
-        return false;
-    }
+    public bool HasSightLines(World world, int slot) => SetOf(world, slot).HasSightLines;
 
     /// <summary>
     /// Whether the NPC's record or dialogue identifies it as a trader.
@@ -1014,7 +1045,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
     void Choose(World world, Conversation c, int index)
     {
         if ((uint)index >= (uint)c.Choices.Count) return;
-        if (_bailList is not null)
+        if (c.BailList is not null)
         {
             ChooseBail(world, c, index);
             return;
@@ -1071,7 +1102,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
 
     /// <summary>
     /// Ends the open conversation <paramref name="c"/> (<c>FUN_140674830</c>): the event counter and its time, the speaker squad's memory of the
-    /// partner; nobody's AI is reset. Opens the seat's character trading window (if queued) and seat 0's bail list.
+    /// partner; nobody's AI is reset. Opens the seat's queued character trading window or bail list.
     /// </summary>
     void End(World world, Conversation c)
     {
@@ -1082,11 +1113,8 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
         if (c.Seat == 0) _view = null;
 
         // the bail list closing: the conversation was counted already
-        if (c.Seat == 0 && _bailList is not null)
-        {
-            _bailList = null;
-            return;
-        }
+        if (c.BailList is not null) return;
+
         var key = (c.Npc, c.Event);
         var (count, _) = _counters.GetValueOrDefault(key);
         _counters[key] = (count + 1, world.GameHours);
@@ -1095,7 +1123,7 @@ public sealed partial class DialogueSystem : ITickSystem, IStateHashed, IDialogu
             && world.Characters.Cold(n) is { SquadId: >= 0 } nc)
             Memory.Remember(world, nc.SquadId, c.Player, MemoryTag.None);
 
-        if (c.Seat == 0) OpenBail(world);
+        OpenBail(world, c);
 
         _characterTrading.OpenCharacterTrade(world, c.Seat);
     }

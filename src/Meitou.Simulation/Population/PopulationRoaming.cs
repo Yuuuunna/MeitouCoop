@@ -197,6 +197,7 @@ public sealed partial class PopulationSystem
             EnsurePools(world);
             GrowPools(world);
             _nestRespawn.Step(world);
+            _barRecruits.Step(world);
             CheckTownWipes(world);
             FillPools(world);
             StepHomeless(world);
@@ -722,14 +723,17 @@ public sealed partial class PopulationSystem
     /// <summary>
     /// A member is carrying a character of the player's faction: the platoon holds its loaded state whatever the zone at its place
     /// (<c>FUN_1404febd0</c>, <b>Verified</b>: a carry flag and a carried hand whose owner faction is a player faction). The original tests it 0.5 s
-    /// after the countdown began; here at once.
+    /// after the countdown began; here at once. A suspended NPC on a player's shoulder also keeps its squad loaded: storage skips
+    /// suspended slots and would orphan that member.
     /// </summary>
-    bool SquadCarriesPlayer(World world, Squad squad)
+    bool PlayerCarryKeepsLoaded(World world, Squad squad)
     {
         var table = world.Characters;
         foreach (var m in squad.Members)
         {
-            if (!table.TryResolveNext(m, out int slot) || table.Cold(slot) is not { } c || c.Carrying.IsNone) continue;
+            if (!table.TryResolveKept(m, out int slot) || table.Cold(slot) is not { } c) continue;
+            if ((c.Departed || !table.Next[slot].Alive) && OfflineDepartures.CarrierOf(table, c) is not null) return true;
+            if (c.Carrying.IsNone) continue;
             if (table.TryResolveNext(c.Carrying, out int carried) && table.Cold(carried) is { } load
                 && (load.IsPlayer || load.Faction >= 0 && _data.IsPlayerFaction(world, load.Faction)))
                 return true;
@@ -801,7 +805,7 @@ public sealed partial class PopulationSystem
         if (!p.Dead && (p.Faction < 0 || !_data.IsPlayerFaction(world, p.Faction)) && AllDead(world, squad)) DeclareDead(world, p, squad);
 
         // Away from every active zone for long enough: only the stand-in goes on.
-        if (Wanted(world, p) || SquadCarriesPlayer(world, squad) || MemberDownInZone(world, p, squad)) p.UnloadAtTick = -1;
+        if (Wanted(world, p) || PlayerCarryKeepsLoaded(world, squad) || MemberDownInZone(world, p, squad)) p.UnloadAtTick = -1;
         // A town's own squad keeps the town's grace (it leaves with its town), a hired one the original's timer, a roaming one the roaming grace.
         else if (p.UnloadAtTick < 0)
         {
@@ -926,6 +930,8 @@ public sealed partial class PopulationSystem
     /// </summary>
     void KeepCharacters(World world, Platoon p, Squad squad)
     {
+        if (squad.Shop is { } openShop) Trading.TradeSystem.Settle(world, squad, openShop);
+
         // a made never-made one keeps its squad in Stored
         if (p.Saved is { } saved && p.Stored is null) Saving.SavedCharacters.Store(world, saved, p.Position);
         p.Money = squad.Money;
@@ -996,10 +1002,13 @@ public sealed partial class PopulationSystem
 
     /// <summary>
     /// A member the squad's place may follow: there, not down (<see cref="Ai.SquadIntact.Down"/>, the original's <c>isDown</c>: dead, out cold,
-    /// playing dead, carried or whole-body ragdolled) and not in a bed or cage.
+    /// playing dead, carried or whole-body ragdolled) and not in a bed or cage; when <paramref name="awakeOnly"/> is true, also not dormant on an
+    /// unloaded zone edge.
     /// </summary>
-    static bool Standing(CharacterTable table, CharacterId id) =>
-        !Ai.SquadIntact.Down(table, id) && table.TryResolveNext(id, out int s) && table.Cold(s) is { InSomething: Locks.HeldState.None };
+    static bool Standing(CharacterTable table, CharacterId id, bool awakeOnly = false) =>
+        !Ai.SquadIntact.Down(table, id) && table.TryResolveNext(id, out int s)
+        && (!awakeOnly || !table.Previous[s].Dormant)
+        && table.Cold(s) is { InSomething: Locks.HeldState.None };
 
     /// <summary>
     /// The squad's effective leader (<c>FUN_140792b90</c>, <b>Verified</b>): its leader while standing, else the cached <see cref="Squad.Backup"/>
@@ -1025,7 +1034,9 @@ public sealed partial class PopulationSystem
     /// system), else as <see cref="ActingLeader"/> finds it; the stored leader without a population system.
     /// </summary>
     internal static CharacterId ActingLeaderOf(World world, Squad squad) =>
-        Standing(world.Characters, squad.Leader) ? squad.Leader : world.SystemOf<PopulationSystem>()?.ActingLeader(world, squad) ?? squad.Leader;
+        Standing(world.Characters, squad.Leader, awakeOnly: world.Settings.Server is not null)
+            ? squad.Leader
+            : world.SystemOf<PopulationSystem>()?.ActingLeader(world, squad) ?? squad.Leader;
 
     /// <summary>
     /// <see cref="EffectiveLeader"/>'s search; <paramref name="scanned"/> when the answer came from the member scan, the one the original caches.
@@ -1034,14 +1045,17 @@ public sealed partial class PopulationSystem
     {
         scanned = false;
         var table = world.Characters;
-        if (Standing(table, squad.Leader)) return squad.Leader;
+        bool awakeOnly = world.Settings.Server is not null;
+        if (Standing(table, squad.Leader, awakeOnly)) return squad.Leader;
 
         // A backup that has left the squad since it was cached (split off, recruited, moved) is passed over (engine guard).
-        if (Standing(table, squad.Backup) && squad.Members.Contains(squad.Backup)) return squad.Backup;
+        if (Standing(table, squad.Backup, awakeOnly) && squad.Members.Contains(squad.Backup)) return squad.Backup;
         if (table.TryResolveNext(squad.Leader, out int ls) && table.Cold(ls) is { InSomething: not Locks.HeldState.None }) return squad.Leader;
         foreach (var m in squad.Members)
         {
             if (Ai.SquadIntact.Down(table, m) || !table.TryResolveNext(m, out int s)) continue;
+            if (awakeOnly && table.Previous[s].Dormant) continue;
+
             var at = table.Previous[s].Position;
             if (!_active.Contains(WorldLayout.ZoneOf(at.X, at.Z))) continue;
             scanned = true;
@@ -1078,15 +1092,24 @@ public sealed partial class PopulationSystem
     }
 
     /// <summary>
+    /// The squad member <paramref name="member"/> when it is a character that is not dead (a knocked-out one counts); null otherwise.
+    /// </summary>
+    internal static CharacterCold? NotDead(World world, CharacterId member)
+    {
+        var table = world.Characters;
+        return table.TryResolveKept(member, out int s) && table.Cold(s) is { } cold && cold.DiedTick < 0 && cold.Medical is not { Dead: true }
+            ? cold
+            : null;
+    }
+
+    /// <summary>
     /// Whether no member is a character that is not dead (<c>FUN_1404fed50</c> counts every member but a dead character; a knocked-out one counts).
     /// </summary>
     internal static bool AllDead(World world, Squad squad)
     {
-        var table = world.Characters;
         foreach (var m in squad.Members)
         {
-            if (table.TryResolveNext(m, out int s) && table.Cold(s) is { } cold && cold.DiedTick < 0 && cold.Medical is not { Dead: true })
-                return false;
+            if (NotDead(world, m) is not null) return false;
         }
 
         return true;

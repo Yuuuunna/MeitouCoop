@@ -322,7 +322,11 @@ public sealed partial class CombatSystem
         bool crawling = cold.Medical.Crawling;
         bool atTreatment = FirstAid.FirstAidSystem.AtTreatment(cold, (CharacterTask)next[i].Task);
         bool stood = s.Crawl && !crawling && !atTreatment && !s.Down && !cold.Medical.Incapacitated && !cold.Medical.Prone && cold.CarriedBy.IsNone;
-        if (stood) cold.BodyEvents |= BodyEvents.StoodUp;
+        if (stood)
+        {
+            cold.BodyEvents |= BodyEvents.StoodUp;
+            BodyOrders.NoteEvent();
+        }
         float standClip = stood ? GetUpSeconds(world, i, cold, now) : 0;
         if (standClip > 0)
         {
@@ -332,10 +336,12 @@ public sealed partial class CombatSystem
         }
         s.Crawl = crawling || cold.Medical.StayingLow;   // any posture above 0: the setter queues task 65 whenever it returns to 0 (FUN_1405c7e20)
 
-        Lie(cold);
+        Lie(cold, BodyOrders);
         s.Down = cold.Medical.Incapacitated;
         if (s.Down)
         {
+            cold.GettingUpUntil = 0;
+            cold.StaggeredUntil = 0;
             s.AttackTech = -1;
             s.NextBlow = 0;
             s.ReactTech = -1;
@@ -357,11 +363,15 @@ public sealed partial class CombatSystem
     /// Going down (knocked out or dead, whichever phase did it) turns the whole-body ragdoll on, whose setter wipes the orders (<c>FUN_1405d0db0</c>):
     /// the serial <see cref="BodyOrders"/> pass does it. <see cref="BodyEvents.Lying"/> remembers the body step's last look.
     /// </summary>
-    static void Lie(CharacterCold cold)
+    static void Lie(CharacterCold cold, BodyOrders bodyOrders)
     {
         bool down = cold.Medical!.Incapacitated;
         bool lay = (cold.BodyEvents & BodyEvents.Lying) != 0;
-        if (down && !lay) cold.BodyEvents = BodyEvents.Downed | BodyEvents.Lying;
+        if (down && !lay)
+        {
+            cold.BodyEvents = BodyEvents.Downed | BodyEvents.Lying;
+            bodyOrders.NoteEvent();
+        }
         else if (!down && lay) cold.BodyEvents &= ~BodyEvents.Lying;
     }
 
@@ -398,6 +408,7 @@ public sealed partial class CombatSystem
             cold.Medical.StayingLow = cold.Medical.WokenLow ?? Orders.Has(cold, CharacterOrders.Sneak);
             cold.Medical.WokenLow = null;
             cold.BodyEvents |= BodyEvents.Woke;
+            BodyOrders.NoteEvent();
         }
 
         // A leg down replaces it with the forced crawl (posture 2), which ends standing.
@@ -449,9 +460,8 @@ public sealed partial class CombatSystem
         var prev = table.Previous;
         int now = (int)world.Tick;
         float dt = world.TickSeconds;
-        for (int i = part.Start; i < part.End; i++)
+        foreach (int i in world.Awake(part))
         {
-            if (!prev[i].Alive || prev[i].Dormant || !world.Steps(i)) continue;
             var cold = table.Cold(i)!;
             if (cold.Fighter is null || cold.Stats is null || cold.Medical is null || cold.Race is null) continue;
             ActOne(world, i, cold, ref _write[i], now, dt, effects);
@@ -969,6 +979,7 @@ public sealed partial class CombatSystem
         // In reach with a technique: ask the target (and hold an attack slot). A target out of a melee fight answers "attack" at once, with no slot
         // and no contest (FUN_140666a30's first test); only a fighter circling in (state 5) still needs a slot to come in (CircleStateAI).
         bool melee = InMeleeFight(t);
+        if (melee && FacesBlow(world, i, t, now)) return;
         if ((melee || s.CircleState) && !HasSlot(world, i, t, tc, now)) return;
         if (melee && !HasInitiative(world, i, ref s, t, cold, tc, now, effects)) return;
         s.SlotFree = !melee && !s.CircleState;
@@ -1007,8 +1018,21 @@ public sealed partial class CombatSystem
     }
 
     /// <summary>
-    /// Whether <paramref name="i"/> may swing at <paramref name="t"/> now, asking the target first (<b>Verified</b>, FUN_14060c670 / FUN_140666a30,
-    /// docs/game/combat.md "Pacing"): yes when the target lost the initiative to it; not while the target is swinging at it (it defends instead); yes
+    /// The target answers "defend" before checking slots when its swing threatens the asker directly or through its attack zone
+    /// (<c>FUN_140666a30</c>, <c>FUN_140665420</c>).
+    /// </summary>
+    bool FacesBlow(World world, int asker, int t, int now)
+    {
+        ref readonly var target = ref _read[t];
+        if (SwingProgress(in target, now) is not (> 0 and < 1)) return false;
+
+        bool direct = target.TargetSlot == asker && target.TargetGeneration == world.Characters.Previous[asker].Generation;
+        return direct || ManualSwingThreatens(asker, t) || _zones.Contains(t, asker);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="i"/> may swing at <paramref name="t"/> after the incoming blow and slot checks (<b>Verified</b>, FUN_140666a30,
+    /// docs/game/combat.md "Pacing"): yes when the target lost the initiative to it; yes
     /// while the target is open (staggered, defending, already under another incoming attack while not swinging, or unable to swing back); otherwise
     /// an initiative roll on both attack skills (the skill roll with <c>attack chance factor</c>, 50/50 at equal skill), drawn from the pair and tick
     /// so both sides agree. A lost roll against a target swinging at someone else only refuses this tick (state 5); against a free target the loser
@@ -1022,9 +1046,7 @@ public sealed partial class CombatSystem
         if (InitiativeReady(world, ref s, t, prev[t].Generation, target, now)) return true;
 
         if (target.YieldTo == i && now < target.YieldUntil) return true;
-        // its swing at me is on the way to its blow (progress strictly between 0 and 1, FUN_140665420): I defend (FUN_140666a30)
         bool threatened = atMe || ManualSwingThreatens(i, t);
-        if (threatened && SwingProgress(in target, now) is > 0 and < 1) return false;
         if (MassCombatAnswer(in target, threatened, now)) effects.Emit(i, t, MassCombatEffect);
         if (Open(world, t, tc, now)) return true;
         if (s.YieldTo == t && now < s.YieldUntil)
@@ -1263,6 +1285,11 @@ public sealed partial class CombatSystem
     internal bool DefenceFaces(int tech) => !(_techniques[tech].IsBlock && _techniques[tech].AttackDirection1 is 7 or 8 or 9);
 
     /// <summary>
+    /// Whether technique index <paramref name="tech"/> is a dodge (false when negative).
+    /// </summary>
+    internal bool IsDodge(int tech) => (uint)tech < (uint)_techniques.Length && _techniques[tech].IsDodge;
+
+    /// <summary>
     /// Any leg part is down (flesh - stun + rig &lt; 0): the original's two leg parts at medical +0x4d8 / +0x4e0 in the kick factor
     /// (<c>FUN_140886030</c>).
     /// </summary>
@@ -1284,6 +1311,19 @@ public sealed partial class CombatSystem
     bool InMeleeFight(int t) => _inFight[t] && !_read[t].Ranged;
 
     /// <summary>
+    /// A swing or hit reaction leaves one slot. Otherwise a server boss has its own limit in place of the usual race-adjusted count.
+    /// </summary>
+    int AvailableSlots(World world, int target, CharacterCold cold, int now)
+    {
+        if (_read[target].AttackTech >= 0 || now < _read[target].StunUntil) return 1;
+
+        if (world.Settings.Server is { } server && world.IsNpcBoss(target))
+            return Math.Clamp(server.BossAttackSlots, 1, MaxAttackSlots);
+
+        return Math.Clamp(AttackSlots + (cold.Race?.ExtraAttackSlots ?? 0), 1, MaxAttackSlots);
+    }
+
+    /// <summary>
     /// Whether <paramref name="i"/> gets one of its target's attack slots for this swing (docs/game/combat.md "Attack slots and circling",
     /// <c>FUN_140666310</c> / <c>FUN_1406661d0</c>): <see cref="AttackSlots"/> plus the target race's <c>extra attack slots</c> (1 to 5), only 1
     /// while the target swings itself or plays a hit reaction (<c>FUN_1406661d0</c>, <b>Verified</b>). A slot is held from the grant to the swing's
@@ -1296,8 +1336,7 @@ public sealed partial class CombatSystem
     /// </summary>
     bool HasSlot(World world, int i, int t, CharacterCold tc, int now)
     {
-        int slots = _read[t].AttackTech >= 0 || now < _read[t].StunUntil
-            ? 1 : Math.Clamp(AttackSlots + (tc.Race?.ExtraAttackSlots ?? 0), 1, MaxAttackSlots);
+        int slots = AvailableSlots(world, t, tc, now);
         var table = world.Characters;
         var prev = table.Previous;
 
@@ -1357,8 +1396,10 @@ public sealed partial class CombatSystem
         if (now < ready && !(_read[t].YieldTo == other && now < _read[t].YieldUntil) && incomingOther < 0)
             return false;
 
-        // At a target out of a melee fight only a fighter circling in asks for a slot (StartAttack).
-        if (!InMeleeFight(t) && !o.CircleState) return false;
+        // A fighter forced to defend never asks for a slot. Outside melee only a fighter circling in asks (StartAttack).
+        bool melee = InMeleeFight(t);
+        if (melee && FacesBlow(world, other, t, now)) return false;
+        if (!melee && !o.CircleState) return false;
 
         // A yielder asks in vain unless the target is open (HasInitiative).
         if (o.YieldTo == t && now < o.YieldUntil && !open) return false;

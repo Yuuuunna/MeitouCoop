@@ -6,6 +6,7 @@ using Meitou.Data;
 using Meitou.Data.Characters;
 using Meitou.Data.Gameplay;
 using Meitou.Data.Ogre;
+using Meitou.Data.World;
 using Meitou.Game.Rendering.Frame;
 using Meitou.Game.Rendering.Gpu;
 using Meitou.Game.Rendering.Objects;
@@ -60,19 +61,19 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     readonly ReflectedProgram _depthProg, _motionProg;
 
     /// <summary>
-    /// The colour program lit without the sun shadows and probe GI (<see cref="LeanLighting"/>), made the first world frame that has neither.
+    /// World colour program variants by after-prepass, GPU texture feedback and lighting mode (<see cref="LightingMode"/>), made on first use.
     /// </summary>
-    ReflectedProgram? _colourLean;
+    readonly Dictionary<(bool AfterPrepass, bool Feedback, LightingMode Lighting), ReflectedProgram> _worldColourVariants = [];
 
     /// <summary>
-    /// The colour programs without the late depth, drawn after the depth prepass, in full and lean; the prepass's own (made when first used).
+    /// The colour program with studio, portrait and icon lighting (<c>CHAR_WORLD_ONLY</c> unset), made on first portrait/icon/editor draw.
     /// </summary>
-    ReflectedProgram? _colourEarly, _colourEarlyLean, _prepassProg;
+    ReflectedProgram? _portraitProg;
+
     /// <summary>
-    /// Forward colour program variants with GPU texture mip feedback (set 2 binding 0), used only on feedback-sampling frames when the visibility
-    /// buffer is off.
+    /// The depth prepass's program (made when first used).
     /// </summary>
-    ReflectedProgram? _colourFb, _colourLeanFb, _colourEarlyFb, _colourEarlyLeanFb;
+    ReflectedProgram? _prepassProg;
     /// <summary>
     /// Shared GPU texture mip feedback buffer (null when disabled or not wired).
     /// </summary>
@@ -724,6 +725,19 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         /// </summary>
         public WorldObjectRenderer.InteriorMemo Interior;
         /// <summary>
+        /// The room whose roof cover (<see cref="InteriorVolume.CoveredWhenReady"/>) was last checked for <see cref="Live.Interior"/>, where it was
+        /// checked and the answer; cleared while its floor collision is still building.
+        /// </summary>
+        public InteriorVolume? CoverRoom;
+        /// <summary>
+        /// See <see cref="CoverRoom"/>.
+        /// </summary>
+        public Vector3 CoverAt;
+        /// <summary>
+        /// See <see cref="CoverRoom"/>.
+        /// </summary>
+        public bool Covered;
+        /// <summary>
         /// Its bones were taken from another character (<see cref="Freeze"/>) and are never posed.
         /// </summary>
         public bool Frozen;
@@ -958,10 +972,45 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
     Vector3 _shownLight = Vector3.UnitY;
 
     /// <summary>
+    /// Lit lamps whose light spheres intersect <see cref="ShownView"/>: an off-screen character standing inside one can still cast a traced lamp
+    /// shadow into the view, so <see cref="Shown"/> keeps it posed and in <see cref="RayCharacters"/>.
+    /// </summary>
+    readonly List<(Vector3 Position, float Radius)> _shownLamps = [];
+
+    /// <summary>
+    /// World-space bounding box enclosing every sphere in <see cref="_shownLamps"/>, for fast rejection in <see cref="Shown"/>.
+    /// </summary>
+    Vector3 _shownLampsMin, _shownLampsMax;
+
+    /// <summary>
+    /// Updates the frustum-visible lamps checked by <see cref="Shown"/> when traced lamp shadows are active (empty when off or no lamps are lit).
+    /// </summary>
+    internal void SetShownLamps(WorldLamps? lamps, Vector4[]? frustum)
+    {
+        _shownLamps.Clear();
+        if (lamps is not { InGrid: > 0 } || frustum is null) return;
+
+        lamps.CollectInFrustum(frustum, _shownLamps);
+        if (_shownLamps.Count == 0) return;
+
+        Vector3 min = new(float.MaxValue), max = new(float.MinValue);
+        for (int i = 0; i < _shownLamps.Count; i++)
+        {
+            var (p, radius) = _shownLamps[i];
+            var r = new Vector3(radius);
+            min = Vector3.Min(min, p - r);
+            max = Vector3.Max(max, p + r);
+        }
+
+        (_shownLampsMin, _shownLampsMax) = (min, max);
+    }
+
+    /// <summary>
     /// Whether a character's sphere can show in this frame's view (engine choice, a performance measure): the sphere itself, its shadow (the sphere
-    /// swept away from the light as far as a shadow of its size can fall, at a light at least 3° high) or its mirror image in the water. A character
-    /// not shown is not posed: its held palette is still drawn (a far shadow cascade is kept for up to 32 frames, and would miss it when it comes
-    /// into view), and it is posed again, with no motion from that palette, the frame it comes back.
+    /// swept away from the light as far as a shadow of its size can fall, at a light at least 3° high), its mirror image in the water, or its overlap
+    /// with a frustum-visible lamp while traced lamp shadows are on. A character not shown is not posed: its held palette is still drawn (a far
+    /// shadow cascade is kept for up to 32 frames, and would miss it when it comes into view), and it is posed again, with no motion from that
+    /// palette, the frame it comes back.
     /// </summary>
     bool Shown(Vector3 centre, float radius)
     {
@@ -972,9 +1021,26 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         float up = MathF.Max(MathF.Abs(light.Y), 0.05f);
         var tip = centre - new Vector3(light.X, up, light.Z) * (2 * radius / up);
         if (WorldCamera.Intersects(planes, Vector3.Min(centre, tip) - r, Vector3.Max(centre, tip) + r)) return true;
-        if (ShownMirror is not { } water) return false;
-        var mirrored = new Vector3(centre.X, 2 * water - centre.Y, centre.Z);
-        return WorldCamera.Intersects(planes, mirrored - r, mirrored + r);
+        if (ShownMirror is { } water)
+        {
+            var mirrored = new Vector3(centre.X, 2 * water - centre.Y, centre.Z);
+            if (WorldCamera.Intersects(planes, mirrored - r, mirrored + r)) return true;
+        }
+
+        if (_shownLamps.Count == 0) return false;
+        if (centre.X + radius < _shownLampsMin.X || centre.X - radius > _shownLampsMax.X
+            || centre.Y + radius < _shownLampsMin.Y || centre.Y - radius > _shownLampsMax.Y
+            || centre.Z + radius < _shownLampsMin.Z || centre.Z - radius > _shownLampsMax.Z)
+            return false;
+
+        for (int i = 0; i < _shownLamps.Count; i++)
+        {
+            var (p, lampRadius) = _shownLamps[i];
+            float reach = lampRadius + radius;
+            if (Vector3.DistanceSquared(centre, p) <= reach * reach) return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -1105,7 +1171,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         Gpu = gpu;
         _feedback = feedback is { Enabled: true } ? feedback : null;
         _nativeFrame = new NativeFrame(gpu, extraStorage: 4);
-        var colourFragment = CharacterShaders.Fragment(gpu.Shaders.DiscardNeedsLateDepth);
+        var colourFragment = CharacterShaders.Fragment(gpu.Shaders.DiscardNeedsLateDepth, worldOnly: true);
         _colourProg = new ReflectedProgram(gpu, _nativeFrame, CharacterShaders.Vertex(),
             Gi.GiResolveShaders.WithAlbedo(colourFragment, inShader: true), "characters", CharacterShaders.InstanceLocation);
         _depthProg = new ReflectedProgram(gpu, _nativeFrame, CharacterShaders.DepthVertex(), CharacterShaders.DepthFragment(), "characters depth",
@@ -1540,8 +1606,9 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         state.Seen = _updateStamp;
         l.State = state;
         var room = !far ? InteriorObjects?.InteriorAt(l.Centre, ref state.Interior) : null;
-        l.Interior = room is not null;
-        l.ClosedInterior = room is not null && InteriorObjects is { AllFloors: false } io && !io.InteriorView.ContainsKey(room.PlacementId);
+        bool interior = room is not null && CoveredIn(room, l.Centre, state);
+        l.Interior = interior;
+        l.ClosedInterior = interior && InteriorObjects is { AllFloors: false } io && !io.InteriorView.ContainsKey(room!.PlacementId);
 
         bool newAsset = !ReferenceEquals(state.Asset, asset);
         (state.Asset, state.WeaponDrawn, state.RangedDrawn, state.BackDrawn) = (asset, inst.WeaponDrawn, inst.RangedDrawn, inst.BackDrawn);
@@ -1578,6 +1645,21 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         else if (inst.FullRatePresentation) l.MustPose = !l.Frozen;
         else if (l.Snap) l.MustPose = !l.Frozen;
         state.OffScreen = l.OffScreen;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="at"/> sits under <paramref name="room"/>'s roof cover (as <see cref="WorldObjectRenderer"/> lights indoor objects and
+    /// <see cref="Host.WorldSync.InteriorView"/> hides closed interiors): false on walkable roofs and uncovered exterior stairs inside the hull, so
+    /// characters there take outdoor GI and rain. Cached on <paramref name="state"/> while the character moves within 1 unit inside the same room.
+    /// </summary>
+    static bool CoveredIn(InteriorVolume room, Vector3 at, CharState state)
+    {
+        if (!room.KnowsCover) return true;
+        if (ReferenceEquals(state.CoverRoom, room) && Vector3.DistanceSquared(at, state.CoverAt) <= 1f) return state.Covered;
+
+        bool covered = room.CoveredWhenReady(at);
+        (state.CoverRoom, state.CoverAt, state.Covered) = (room.CoverReady ? room : null, at, covered);
+        return covered;
     }
 
     /// <summary>
@@ -1801,7 +1883,7 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
             l.UnitMovement);
         if (!l.PortraitOnly)
         {
-            CharacterIk.Solve(scratch, rig, asset.Shape, in l.World, l.Scale, l.Lowering, asset.Height, l.Pixels, l.Ik, bones, snap,
+            CharacterIk.Solve(scratch, rig, asset.Shape, asset, in l.World, l.Scale, l.Lowering, asset.Height, l.Pixels, l.Ik, bones, snap,
                 _motionSeconds, _ikGround, state.Ik);
         }
         scratch.WriteSkin(state.Bones);
@@ -2363,13 +2445,8 @@ internal sealed unsafe partial class CharacterRenderer : IDisposable
         if (_updateCount > 0) Console.WriteLine($"characters {Statistics()}");
         _visibility?.Dispose();
         _colourProg.Dispose();
-        _colourLean?.Dispose();
-        _colourEarly?.Dispose();
-        _colourEarlyLean?.Dispose();
-        _colourFb?.Dispose();
-        _colourLeanFb?.Dispose();
-        _colourEarlyFb?.Dispose();
-        _colourEarlyLeanFb?.Dispose();
+        foreach (var variant in _worldColourVariants.Values) variant.Dispose();
+        _portraitProg?.Dispose();
         _prepassProg?.Dispose();
         _depthProg.Dispose();
         _motionProg.Dispose();

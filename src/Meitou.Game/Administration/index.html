@@ -70,6 +70,10 @@ dialog{background:#191412}
 #saveTools{margin-bottom:10px}
 #saveStatus{display:block;margin-top:10px}
 #confirmText{margin:12px 0;overflow-wrap:anywhere}
+#importDialog p{margin:8px 0 0;padding:0;border:none;color:#afa68b;font-size:14px}
+#importOptions{display:grid;gap:8px;margin:12px 0 16px;width:100%}
+#importOptions label{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+#importOptions input{flex:none;width:auto;min-width:0;padding:0;accent-color:#a8b774}
 .pin span{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);background:#100d0bee;padding:1px 5px;
     color:#f3f1ee;font-size:12px;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;border-radius:3px}
 .feed time{color:#afa68b;font-variant-numeric:tabular-nums}
@@ -99,6 +103,31 @@ select{font:inherit;background:#0b0908;color:inherit;padding:9px;border:1px soli
 #tip{position:fixed;display:none;pointer-events:none;z-index:3;background:#0b0908;border:1px solid #514539;border-radius:6px;padding:6px 10px;
     font-size:13px;line-height:1.45;white-space:nowrap;box-shadow:0 6px 16px #08060588}
 #tip b{color:#f3f1ee}
+#live summary{cursor:pointer;font-size:17px;font-weight:bold;color:#cfc4ae;border-radius:3px}
+#live summary:focus-visible{outline:2px solid #baa87f;outline-offset:4px}
+#live h3{margin:20px 0 8px;font-size:13px;font-weight:600;color:#afa68b;text-transform:uppercase;letter-spacing:.6px}
+#live dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px 18px;margin:0}
+#live dt{font-size:13px;color:#afa68b}
+#live dd{margin:0;font-size:19px;color:#f3f1ee;font-variant-numeric:tabular-nums}
+#live dd small{font-size:13px}
+#live .wide{grid-column:span 2}
+#live .lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:6px 28px;margin-top:14px}
+#live h4{margin:0 0 4px;font-size:13px;font-weight:normal;color:#afa68b}
+#live .bar{display:grid;grid-template-columns:minmax(96px,1fr) 2fr 68px;align-items:center;gap:10px;font-size:14px;line-height:1.7}
+#live .bar span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#live .bar i{height:6px;border-radius:3px;background:#2c2622}
+#live .bar b{display:block;height:100%;min-width:2px;border-radius:3px;background:#3987e5}
+#live .bar span:last-child{text-align:right;color:#f3f1ee;font-variant-numeric:tabular-nums}
+#live details>small{display:block;margin-top:14px}
+#players article{cursor:pointer;padding-left:8px;padding-right:8px;border-radius:4px}
+#players article:hover{background:#211b18}
+#players article.selected{background:#332a23;box-shadow:inset 0 0 0 1px #6e6559}
+#players article.selected strong{color:#f3f1ee}
+#moderation{display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:16px}
+#moderation>div{min-height:0;display:flex;flex-direction:column}
+#moderation>div+div{border-top:1px solid #493e32;padding-top:16px}
+#bans,#warnings{flex:1;overflow:auto;max-height:340px}
+#warnings .unseen{color:#ed8873}
 </style>
 <main>
 <header><h1>Meitou <small> / Server</small></h1><span id="online">Connecting...</span></header>
@@ -116,6 +145,14 @@ select{font:inherit;background:#0b0908;color:inherit;padding:9px;border:1px soli
     </div>
     <small>One sample every 10 seconds since the server started (its last day at most), drawn as medians. The tick time is the server's
         running average, so a stall of a second hardly shows.</small>
+</section>
+<section id="live">
+    <details>
+        <summary>Live server stats</summary>
+        <div id="liveStats"><small>Collecting the first sample</small></div>
+        <small>The server's figures now, read every second while this is open; rates are over the last five seconds. The tick's breakdown
+            covers the last ten seconds, as the server's tickprof log line.</small>
+    </details>
 </section>
 <div class="grid">
 <section id="mapPanel">
@@ -144,7 +181,10 @@ select{font:inherit;background:#0b0908;color:inherit;padding:9px;border:1px soli
     <div class="feed" id="chat"></div>
 </section>
     <section><h2>Players</h2><div id="players"></div></section>
-    <section><h2>Bans</h2><div id="bans"></div></section>
+    <section id="moderation">
+        <div><h2>Bans</h2><div id="bans"></div></div>
+        <div><h2 id="warningsTitle">Warnings</h2><div id="warnings"></div></div>
+    </section>
 </div>
 <div id="tip"></div>
 <section id="saves">
@@ -157,6 +197,7 @@ select{font:inherit;background:#0b0908;color:inherit;padding:9px;border:1px soli
         <select id="saveMenu" aria-label="Saved worlds" required></select>
         <button type="button" id="reloadSaves">Refresh</button>
         <button type="submit" id="loadButton" disabled>Load</button>
+        <button type="button" id="importButton" disabled>Import...</button>
     </form>
     <small id="saveStatus" role="status"></small>
 </section>
@@ -195,8 +236,8 @@ select{font:inherit;background:#0b0908;color:inherit;padding:9px;border:1px soli
     <form id="moderate">
         <div id="duration">
             <label>Minutes (0 permanent)<input id="minutes" type="number" min="0" value="60" required></label>
-            <input id="reason" placeholder="Reason" aria-label="Reason">
         </div>
+        <input id="reason" placeholder="Reason" aria-label="Reason" maxlength="200">
         <button type="submit">Confirm</button>
         <button type="button" id="cancel">Cancel</button>
     </form>
@@ -207,6 +248,21 @@ select{font:inherit;background:#0b0908;color:inherit;padding:9px;border:1px soli
     <form method="dialog">
         <button value="cancel" autofocus>Cancel</button>
         <button type="submit" id="confirmAction" value="yes">Confirm</button>
+    </form>
+</dialog>
+<dialog id="importDialog" aria-labelledby="importTitle">
+    <h2 id="importTitle">Import save</h2>
+    <p>Starts a fresh world for every player, keeping all player factions and the selected data. Unsaved progress will be lost.</p>
+    <form id="importForm">
+        <div id="importOptions">
+            <label><input type="checkbox" id="impReset"> Reset squad positions (near The Hub)</label>
+            <label><input type="checkbox" id="impBuildings" checked> Import Buildings</label>
+            <label><input type="checkbox" id="impResearch" checked> Import Research</label>
+            <label><input type="checkbox" id="impDeadNpcs" checked> Import Dead NPCs</label>
+            <label><input type="checkbox" id="impRelations" checked> Import Relations</label>
+        </div>
+        <button type="button" id="importCancel">Cancel</button>
+        <button type="submit">Import</button>
     </form>
 </dialog>
 <script>
@@ -232,6 +288,8 @@ function rcon(line) {
 const menu = find("#saveMenu");
 const saveStatus = find("#saveStatus");
 const confirmation = find("#confirmation");
+const importDialog = find("#importDialog");
+const quoteArg = value => '"' + value.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 let saving = false;
 
 async function listSaves(preferred = menu.value) {
@@ -242,35 +300,75 @@ async function listSaves(preferred = menu.value) {
         if (saves.some(save => save.name === preferred)) menu.value = preferred;
         if (!saves.length) menu.add(new Option("No saved worlds", ""));
         find("#loadButton").disabled = !saves.length;
+        find("#importButton").disabled = !saves.length;
     } catch {
         saveStatus.textContent = "Could not retrieve saves. Try Refresh.";
     }
 }
 
+async function runWorldCommand(line, pendingText, refreshName) {
+    saving = true;
+    saveStatus.textContent = result.textContent = pendingText;
+    try {
+        const response = await rcon(line);
+        saveStatus.textContent = result.textContent = response;
+        if (refreshName && response.startsWith("saved")) await listSaves(refreshName);
+    } catch {
+        saveStatus.textContent = result.textContent = "No reply. Check server status before retrying.";
+    } finally {
+        saving = false;
+    }
+}
+
 function confirmWorld(command, name) {
-    if (saving || confirmation.open) return;
+    if (saving || confirmation.open || importDialog.open) return;
     const load = command === "load";
     const label = load ? "Load" : "Save";
     const warning = load ? "Unsaved progress will be lost for everyone." : "An existing save with this name will be overwritten.";
     find("#confirmText").textContent = label + ' "' + name + '"? ' + warning;
     find("#confirmAction").textContent = label;
     confirmation.returnValue = "";
-    confirmation.onclose = async () => {
+    confirmation.onclose = () => {
         if (confirmation.returnValue !== "yes") return;
 
-        saving = true;
-        saveStatus.textContent = result.textContent = load ? "Requesting load..." : "Saving...";
-        try {
-            const response = await rcon(command + " " + name);
-            saveStatus.textContent = result.textContent = response;
-            if (!load && response.startsWith("saved")) await listSaves(name);
-        } catch {
-            saveStatus.textContent = result.textContent = "No reply. Check server status before retrying.";
-        } finally {
-            saving = false;
-        }
+        runWorldCommand(command + " " + name, load ? "Requesting load..." : "Saving...", load ? null : name);
     };
     confirmation.showModal();
+}
+
+function confirmImportLine(commandLine, summary) {
+    if (saving || confirmation.open || importDialog.open) return;
+    find("#confirmText").textContent = 'Import "' + summary + '"? Unsaved progress will be lost for everyone.';
+    find("#confirmAction").textContent = "Import";
+    confirmation.returnValue = "";
+    confirmation.onclose = () => {
+        if (confirmation.returnValue !== "yes") return;
+
+        runWorldCommand(commandLine, "Requesting import...", null);
+    };
+    confirmation.showModal();
+}
+
+function openImportDialog(name) {
+    if (saving || confirmation.open || importDialog.open) return;
+    find("#importTitle").textContent = 'Import "' + name + '"?';
+    find("#impReset").checked = false;
+    find("#impBuildings").checked = true;
+    find("#impResearch").checked = true;
+    find("#impDeadNpcs").checked = true;
+    find("#impRelations").checked = true;
+    find("#importForm").onsubmit = event => {
+        event.preventDefault();
+        const flags = [];
+        if (find("#impReset").checked) flags.push("--reset-positions");
+        if (!find("#impBuildings").checked) flags.push("--no-buildings");
+        if (!find("#impResearch").checked) flags.push("--no-research");
+        if (!find("#impDeadNpcs").checked) flags.push("--no-dead-npcs");
+        if (!find("#impRelations").checked) flags.push("--no-relations");
+        importDialog.close();
+        runWorldCommand(["import", quoteArg(name), ...flags].join(" "), "Requesting import...", null);
+    };
+    importDialog.showModal();
 }
 
 find("#saveTools").onsubmit = event => {
@@ -282,13 +380,23 @@ find("#loadTools").onsubmit = event => {
     event.preventDefault();
     if (menu.value) confirmWorld("load", menu.value);
 };
+find("#importButton").onclick = () => {
+    if (menu.value) openImportDialog(menu.value);
+};
+find("#importCancel").onclick = () => importDialog.close();
 find("#reloadSaves").onclick = () => listSaves();
 listSaves();
 
 async function run(line) {
-    const world = /^(save|load)(?:\s+(.*))?$/i.exec(line.trim());
+    const trimmed = line.trim();
+    const world = /^(save|load)(?:\s+(.*))?$/i.exec(trimmed);
     if (world) {
         confirmWorld(world[1].toLowerCase(), (world[2] || "").replace(/^"(.*)"$/, "$1").trim() || "quicksave");
+        return;
+    }
+    const imp = /^import(?:\s+(.*))?$/i.exec(trimmed);
+    if (imp) {
+        confirmImportLine(trimmed, (imp[1] || "").trim() || "quicksave");
         return;
     }
 
@@ -315,15 +423,24 @@ for (const button of document.querySelectorAll("nav:not(.zoom) button")) {
     button.onclick = () => run(button.textContent);
 }
 
-function moderate(player, ban) {
+// The titles and commands of the moderation dialog: a kick asks nothing more, a ban its length and a reason, a warning its reason (required).
+const moderations = {
+    kick: {title: "Kick for 10 minutes · ", command: player => "kick " + player.identity},
+    ban: {title: "Ban ", command: player => "ban " + player.identity + " " + find("#minutes").value + " " + find("#reason").value},
+    warn: {title: "Warn ", command: player => "warn " + player.identity + " " + find("#reason").value}
+};
+
+function moderate(player, kind) {
     const form = find("#moderate");
+    const moderation = moderations[kind];
     form.reset();
-    find("#title").textContent = (ban ? "Ban " : "Kick for 10 minutes · ") + player.name + "?";
-    find("#duration").hidden = !ban;
+    find("#title").textContent = moderation.title + player.name + "?";
+    find("#duration").hidden = kind !== "ban";
+    find("#reason").hidden = kind === "kick";
+    find("#reason").required = kind === "warn";
     form.onsubmit = event => {
         event.preventDefault();
-        const args = player.identity + " " + find("#minutes").value + " " + find("#reason").value;
-        run(ban ? "ban " + args : "kick " + player.identity);
+        run(moderation.command(player));
         dialog.close();
     };
     dialog.showModal();
@@ -354,13 +471,58 @@ function action(label, handler) {
 function playerRow(player) {
     const state = player.connected ? player.ping + " ms" : "Away";
     const article = row(player, player.faction + " · " + state);
+    article.dataset.identity = player.identity;
+    article.classList.toggle("selected", player.identity === selected?.identity);
+    article.onclick = () => select(player);
     const mute = player.muted ? "Unmute" : "Mute";
     article.append(action(mute, () => run(mute.toLowerCase() + " " + player.identity)));
-    if (player.connected) article.append(action("Kick", () => moderate(player, false)));
-    const ban = action("Ban", () => moderate(player, true));
+    if (player.connected) article.append(action("Kick", () => moderate(player, "kick")));
+    article.append(action("Warn", () => moderate(player, "warn")));
+    const ban = action("Ban", () => moderate(player, "ban"));
     ban.className = "danger";
     article.append(ban);
     return article;
+}
+
+// The player whose warnings the Warnings half shows (null: everyone's); a click on their row picks them, a click anywhere else but in a dialog
+// or on a text being selected lets them go.
+let selected = null;
+let warnings = [];
+
+function select(player) {
+    selected = player;
+    showSelection();
+}
+
+function showSelection() {
+    for (const article of document.querySelectorAll("#players article")) {
+        article.classList.toggle("selected", article.dataset.identity === selected?.identity);
+    }
+    renderWarnings();
+}
+
+document.addEventListener("click", event => {
+    if (!selected || event.target.closest("#players article, dialog") || String(getSelection()).length) return;
+
+    selected = null;
+    showSelection();
+});
+
+function warningRow(warning) {
+    const when = new Date(warning.at).toLocaleString();
+    const article = row({name: warning.name || warning.identity, identity: warning.identity},
+        [when, "by " + warning.by, warning.reason].join(" · "));
+    const seen = warning.seen ? "Confirmed " + new Date(warning.seen).toLocaleString() : "Not confirmed yet";
+    const status = element("small", seen);
+    if (!warning.seen) status.className = "unseen";
+    article.firstChild.append(document.createElement("br"), status);
+    return article;
+}
+
+function renderWarnings() {
+    const shown = selected ? warnings.filter(warning => warning.identity === selected.identity) : warnings;
+    find("#warningsTitle").textContent = selected ? "Warnings · " + selected.name : "Warnings";
+    render("#warnings", shown, warningRow, selected ? "No warnings for this player" : "No warnings");
 }
 
 function banRow(ban) {
@@ -678,11 +840,13 @@ setInterval(() => {
 
 async function refresh() {
     try {
-        const responses = await Promise.all([rcon("players --json"), rcon("bans --json"), request("/api/chat")]);
-        const [players, bans, chat] = responses.map(text => JSON.parse(text));
+        const responses = await Promise.all([rcon("players --json"), rcon("bans --json"), rcon("warnings --json"), request("/api/chat")]);
+        const [players, bans, warned, chat] = responses.map(text => JSON.parse(text));
         find("#online").textContent = players.filter(p => p.connected).length + " online";
         render("#players", players, playerRow, "No players have joined");
         render("#bans", bans, banRow, "No active bans");
+        warnings = warned;
+        renderWarnings();
         render("#chat", chat, message, "No messages yet");
     } catch {
         find("#online").textContent = "Disconnected · retrying";
@@ -886,5 +1050,176 @@ async function sample() {
 }
 sample();
 new ResizeObserver(() => { if (load.points) drawLoad(); }).observe(find("#load .charts"));
+
+// Live stats: the server's figures now, asked for every second while the panel is open; the server samples them only while asked.
+const live = {panel: find("#live details"), host: find("#liveStats"), nodes: new Map(), timer: 0, turn: 0};
+
+// A node made once and kept by key: a figure that changes is rewritten in place, so a tooltip over it stays.
+function kept(key, make) {
+    if (!live.nodes.has(key)) live.nodes.set(key, make());
+    return live.nodes.get(key);
+}
+
+function fill(host, nodes) {
+    if (host.children.length !== nodes.length || nodes.some((node, i) => host.children[i] !== node)) host.replaceChildren(...nodes);
+}
+
+function tile(key, label, value, note, hint) {
+    const box = kept(key, () => {
+        const made = document.createElement("div");
+        made.append(element("dt", ""), element("dd", ""));
+        return made;
+    });
+    box.title = hint || "";
+    box.firstChild.textContent = label;
+    box.lastChild.replaceChildren(value, ...(note ? [" ", element("small", note)] : []));
+    return box;
+}
+
+function group(title, tiles, lists) {
+    const box = kept("group " + title, () => {
+        const made = document.createElement("div");
+        const rows = document.createElement("div");
+        rows.className = "lists";
+        made.append(element("h3", title), document.createElement("dl"), rows);
+        return made;
+    });
+    fill(box.children[1], tiles);
+    fill(box.children[2], lists || []);
+    return box;
+}
+
+// One list of the tick's breakdown: each entry's ms a tick, its bar the share of the whole tick it takes.
+function shares(title, entries, tick) {
+    const box = kept("list " + title, () => {
+        const made = document.createElement("div");
+        made.append(element("h4", title));
+        return made;
+    });
+    const rows = entries.map(entry => {
+        const row = kept(title + " " + entry.name, () => {
+            const made = document.createElement("div");
+            const track = document.createElement("i");
+            made.className = "bar";
+            track.append(document.createElement("b"));
+            made.append(element("span", ""), track, element("span", ""));
+            return made;
+        });
+        const name = entry.name[0].toUpperCase() + entry.name.slice(1);
+        const share = tick > 0 ? Math.min(1, entry.ms / tick) : 0;
+        row.firstChild.textContent = name;
+        row.children[1].firstChild.style.width = (share * 100).toFixed(1) + "%";
+        row.lastChild.textContent = entry.ms.toFixed(2) + " ms";
+        row.title = name + ": " + entry.ms.toFixed(2) + " ms a tick, " + Math.round(share * 100) + "% of the tick";
+        return row;
+    });
+    fill(box, [box.firstChild, ...rows]);
+    return box;
+}
+
+const whole = value => value.toLocaleString();
+const rate = (value, digits) => value === null ? "..." : value.toFixed(digits);
+const bytes = value => value >= 2 ** 30 ? (value / 2 ** 30).toFixed(2) + " GB" : Math.round(value / 2 ** 20) + " MB";
+const kilobytes = value => (value / 1024).toFixed(1);
+
+function lasted(seconds) {
+    const days = Math.floor(seconds / 86400), hours = Math.floor(seconds % 86400 / 3600), minutes = Math.floor(seconds % 3600 / 60);
+    if (days) return days + " d " + hours + " h";
+    if (hours) return hours + " h " + minutes + " min";
+    return minutes + " min " + seconds % 60 + " s";
+}
+
+// The characters by how often they step: every tick, and one tile for each longer period (the middle and far tiers share one when their
+// periods are the same). None while the far cadence is off.
+function tiers(c) {
+    if (c.middleTicks <= 1 && c.farTicks <= 1) return [];
+
+    const periods = new Map([[1, c.near]]);
+    for (const [ticks, count] of [[c.middleTicks, c.middle], [c.farTicks, c.far]]) periods.set(ticks, (periods.get(ticks) || 0) + count);
+    for (const [period, count] of Object.entries(c.extraTiers ?? {})) {
+        const ticks = Number(period);
+        periods.set(ticks, (periods.get(ticks) || 0) + count);
+    }
+    return [...periods].sort((a, b) => a[0] - b[0]).map(([ticks, count]) =>
+        tile("tier " + ticks, ticks > 1 ? "Step every " + ticks + " ticks" : "Step every tick", whole(count), "",
+            ticks > 1 ? "Active characters taking a step covering " + ticks + " ticks"
+                : "Active characters updated every tick"));
+}
+
+function drawLive(s) {
+    const c = s.characters, w = s.world, t = s.tick, n = s.network, p = s.process;
+    const loading = group => [tile("loading " + group, "World", "Loading", "")];
+    const characters = c ? [
+        tile("simulated", "Simulated", whole(c.simulated), "", "Alive in the last tick and not dormant: each steps as often as its tier"),
+        tile("stepped", "Stepped last tick", whole(c.stepped), "", "Took a turn in the last tick: simulated, and its tier's turn"),
+        ...tiers(c),
+        tile("dormant", "Dormant", whole(c.dormant), "", "In a zone that is not loaded: not updated"),
+        tile("held", "Left out", whole(c.held), "", "Of players who are away or still joining: no tick takes them"),
+        tile("alive", "In the world", whole(c.alive), "", "Everyone alive: simulated, dormant and left out"),
+    ] : loading("characters");
+    const world = w ? [
+        tile("zones", "Active zones", whole(w.zones), ""),
+        tile("towns", "Loaded towns", whole(w.towns), ""),
+        tile("squads", "Squads", whole(w.squads), ""),
+        tile("buildings", "Player buildings", whole(w.buildings), "", "Built by players, with what stands inside them"),
+        tile("items", "Items on the ground", whole(w.items), ""),
+    ] : loading("world");
+    const tick = [
+        tile("tickMs", "Tick time", t.ms.toFixed(2), "ms", "The running average the chart above draws"),
+        tile("ticks", "Ticks a second", rate(t.perSecond, 1), "", "30 at 1x when the server keeps up"),
+        tile("speed", "Game speed", t.paused ? "Paused" : t.speed + "x", ""),
+        ...(t.threads === null ? [] : [tile("threads", "Worker threads", whole(t.threads), "")]),
+    ];
+    const lists = t.window ? [
+        shares("By phase", t.window.phases, t.window.ms),
+        shares("By system, the largest", t.window.systems, t.window.ms),
+    ] : [];
+    const network = [
+        tile("players", "Players", whole(n.players), ""),
+        tile("out", "Data out", kilobytes(n.bytesPerSecond), "KB/s"),
+        tile("perPlayer", "Per player", kilobytes(n.perPlayer), "KB/s", "The average of the players"),
+        tile("busiest", "Busiest player", kilobytes(n.busiest), "KB/s"),
+        tile("capture", "Capture", n.captureMs.toFixed(2), "ms", "A send's capture on the tick thread, running average"),
+        tile("encode", "Encode", n.encodeMs.toFixed(2), "ms", "A send's encode on a worker, running average"),
+        tile("fanOut", "Fan-out", n.fanOutMs.toFixed(2), "ms", "From a send's start to its last player, running average"),
+        tile("pump", "Messages in", n.pumpMs.toFixed(2), "ms", "Accepting, messages in and joins on the tick thread, running average"),
+        tile("skipped", "Sends skipped", whole(n.skipped), "", "Since the server started: the send before was still going out"),
+        tile("abandoned", "Sends abandoned", whole(n.abandoned), "", "Since the server started: the world moved on before the encode ended"),
+        tile("dropped", "Frames dropped", whole(n.dropped), "", "Since the server started: each made a player resync"),
+    ];
+    const collections = tile("collections", "Collections", p.collections.map(whole).join(" / "), "", "Generation 0 / 1 / 2 since the server started");
+    collections.className = "wide";
+    const process = [
+        tile("uptime", "Uptime", lasted(p.uptime), ""),
+        tile("cores", "CPU", rate(p.cores, 1), "of " + p.processors + " cores"),
+        tile("memory", "Memory", bytes(p.workingSet), "", "The process's working set"),
+        tile("heap", "Managed heap", bytes(p.heap), ""),
+        tile("allocated", "Allocations", p.allocatedPerSecond === null ? "..." : (p.allocatedPerSecond / 2 ** 20).toFixed(1), "MB/s"),
+        tile("gcPause", "GC pauses", p.gcPause === null ? "..." : (p.gcPause * 100).toFixed(2), "% of the time"),
+        collections,
+    ];
+    fill(live.host, [group("Characters", characters), group("World", world), group("Tick", tick, lists), group("Network", network),
+        group("Process", process)]);
+}
+
+async function watch() {
+    const turn = ++live.turn;
+    clearTimeout(live.timer);
+    if (!live.panel.open) return;
+
+    let wait = 1000;
+    try {
+        const reply = await request("/api/live");
+        if (turn !== live.turn) return;
+
+        // No sample yet (an empty reply): the first request starts the server's sampling.
+        if (reply) drawLive(JSON.parse(reply));
+        else wait = 400;
+    } catch {
+        // The header says when the server is away; the figures keep what they have.
+    }
+    if (turn === live.turn && live.panel.open) live.timer = setTimeout(watch, wait);
+}
+live.panel.addEventListener("toggle", watch);
 </script>
 </html>

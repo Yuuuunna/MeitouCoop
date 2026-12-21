@@ -681,6 +681,9 @@ msgstr "分辨率重建之后对画面做锐化。"
 msgid "DLSS preset"
 msgstr "DLSS 预设"
 
+msgid "FSR version"
+msgstr "FSR 版本"
+
 msgid "Which DLSS model runs. Default picks one per render scale; L and M ghost less than K, L at the highest cost."
 msgstr "使用哪个 DLSS 模型。默认按渲染比例选择；L 和 M 的拖影比 K 少，其中 L 开销最大。"
 
@@ -1072,8 +1075,8 @@ msgstr "阴影"
 msgid "Use soft shadows and include distant terrain."
 msgstr "使用柔和阴影，并把远处地形也纳入。"
 
-msgid "Add animated waves and shoreline surf."
-msgstr "添加动态波浪与岸边浪花。"
+msgid "Add animated waves and shoreline surf. WaveWorks integration by deseven."
+msgstr "添加动态波浪与岸边浪花。WaveWorks 集成由 deseven 完成。"
 
 msgid "Render weather at an adaptive lower resolution."
 msgstr "以自适应降低的分辨率渲染天气。"
@@ -1299,6 +1302,9 @@ msgstr "开关所选角色的被动指令。"
 
 msgid "Turn the Jobs order of the selection on or off."
 msgstr "开关所选角色的工作指令。"
+
+msgid "Right click turns off every job, even those that keep running while this is off."
+msgstr "右键关闭所有工作，包括此项关闭时仍会继续的工作。"
 
 msgid "Turn the Ranged order of the selection on or off."
 msgstr "开关所选角色的远程指令。"
@@ -1923,6 +1929,39 @@ msgstr "自动存档间隔（分钟）"
 
 msgid "Harpoon limit"
 msgstr "鱼叉上限"
+
+msgid "Discord Rich Presence"
+msgstr "Discord Rich Presence"
+
+msgid "Share your region, combat, day and squad or player count on Discord."
+msgstr "在 Discord 上显示所在地区、战斗状态、天数以及小队人数或玩家人数。"
+
+msgid "Character creation"
+msgstr "正在创建角色"
+
+msgid "In combat"
+msgstr "战斗中"
+
+msgid "Singleplayer"
+msgstr "单人游戏"
+
+msgid "Exploring {1}"
+msgstr "正在探索{1}"
+
+msgid "{1} - 1 squad member"
+msgstr "{1} - 小队1人"
+
+msgid "{1} - {2} squad members"
+msgstr "{1} - 小队{2}人"
+
+msgid "Hosting a multiplayer game"
+msgstr "正在主持多人游戏"
+
+msgid "1 player - {1}"
+msgstr "1名玩家 - {1}"
+
+msgid "{1} players - {2}"
+msgstr "{1}名玩家 - {2}"
 
 msgid "Feedback button"
 msgstr "反馈按钮"
@@ -4047,9 +4086,6 @@ msgstr "纹理质量 0-4（游戏）"
 msgid "Water grid segments"
 msgstr "水面网格分段"
 
-msgid "Water wave resolution (FFT size)"
-msgstr "水波分辨率（FFT 大小）"
-
 msgid "Reflection samples"
 msgstr "反射采样数"
 
@@ -4350,8 +4386,8 @@ msgstr "主菜单样式"
 msgid "Main menu scene"
 msgstr "主菜单场景"
 
-msgid "The world scene behind the Meitou main menu: the default view, or where your squad was in the save Continue loads (the nearest of the title's views, else one in its region, else the default). Takes effect at the next start."
-msgstr "Meitou 主菜单背后的世界场景：默认景色，或“继续”所载入存档中你的小队所在的位置（最近的标题画面景色，否则该地区的一处景色，否则默认）。下次启动时生效。"
+msgid "Show Okran's Pride or the region where you last played in singleplayer or multiplayer. This does not change what Continue loads."
+msgstr "????????????????????????????????????????????"
 
 msgid "Where you left off"
 msgstr "上次离开的地方"
@@ -4373,6 +4409,15 @@ msgstr "界面缩放"
 
 msgid "The size of the whole interface: text, buttons and windows (100%: as the window's height makes it)."
 msgstr "整个界面的大小：文字、按钮和窗口（100%：由窗口高度决定）。"
+
+msgid "Show map pin filters and Shift-click to place pins in singleplayer. Both are always available in multiplayer."
+msgstr "?????????????????????? Shift ????????????????????????"
+
+msgid "Show mod information"
+msgstr "显示模组信息"
+
+msgid "The mods an item or building comes from, shown at the bottom of the item tooltip and the building description."
+msgstr "物品或建筑来自哪些模组，显示在物品提示和建筑说明的末尾。"
 
 msgid "Show names"
 msgstr "显示名字"
@@ -4644,6 +4689,15 @@ msgstr "将镜头看向的点向侧面移动：大于 0 时角色站在中间偏
 msgid "Water wave resolution"
 msgstr "水波分辨率"
 
+msgid "Water wave scale multiplier"
+msgstr "水波幅度倍率"
+
+msgid "Water wave scale x (Meitou)"
+msgstr "水波幅度 x（Meitou）"
+
+msgid "How rough the sea is: 0 still water, 1 as the weather makes it, 10 a storm everywhere."
+msgstr "海面的汹涌程度：0 为静水，1 与天气一致，10 处处风暴。"
+
 msgid "Faithful cascades"
 msgstr "原版级联"
 
@@ -4822,6 +4876,9 @@ msgstr "渲染分辨率占窗口像素的比例，在预设选择的超分辨率
 msgid "The DLSS model. Default picks by render scale; L and M ghost less than K and cost more."
 msgstr "DLSS 模型。默认按渲染比例选择；L 和 M 的拖影比 K 少，开销更大。"
 
+msgid "Which FSR runs. Auto picks FSR 4 on AMD graphics cards that run it, else FSR 3.1."
+msgstr "使用哪个 FSR。自动：能运行 FSR 4 的 AMD 显卡用 FSR 4，否则用 FSR 3.1。"
+
 msgid "How far away characters are drawn (the game's NPC View Range)."
 msgstr "角色被绘制的距离（游戏的 NPC 视野范围）。"
 
@@ -4843,8 +4900,8 @@ msgstr "水面反射每像素的采样数：边缘更平滑，显存占用更多
 msgid "Segments of the water mesh: fewer is cheaper, far waves lose shape."
 msgstr "水面网格的分段数：越少开销越小，远处波浪会失去形状。"
 
-msgid "Size of the wave simulation: smaller is cheaper and coarser."
-msgstr "波浪模拟的大小：越小开销越小也越粗糙。"
+msgid "Detail of the wave simulation: 128 is cheaper and coarser, 256 finer."
+msgstr "波浪模拟的精细度：128 开销更小也更粗糙，256 更精细。"
 
 msgid "The game's cascades, Meitou's soft cascades to the horizon, or ray-traced shadows (need ray tracing)."
 msgstr "游戏的级联、Meitou 延伸到地平线的柔和级联，或光线追踪阴影（需要光线追踪）。"
@@ -7030,6 +7087,12 @@ msgstr "射击建筑内目标"
 #. machine-translated
 msgid "Turrets and crossbowmen do not shoot at someone inside another building that they cannot see; a crossbowman walks closer instead. In the game many buildings' walls only stop shots near the floor, so turrets outside keep hitting people indoors through the walls."
 msgstr "炮塔和弩手不会射击位于另一座建筑内且自己看不见的人；弩手会改为靠近。原版游戏中许多建筑的墙壁只在靠近地面处挡住射击，因此外面的炮塔会持续隔墙击中室内的人。"
+
+msgid "Gates stop shots"
+msgstr "大门挡住射击"
+
+msgid "A closed gate stops crossbow bolts and turret harpoons, so crossbowmen and turrets do not shoot through it; a crossbowman walks closer instead. In the game shots pass through closed gates."
+msgstr "关闭的大门会挡住弩箭和炮塔的鱼叉，因此弩手和炮塔不会隔着大门射击；弩手会改为靠近。原版游戏中射击会穿过关闭的大门。"
 
 #. machine-translated
 msgid "Freed slaves stay free"
@@ -9446,6 +9509,9 @@ msgstr "发色饱和度"
 msgid "Hair brightness"
 msgstr "发色亮度"
 
+msgid "Metal shine"
+msgstr "金属光泽"
+
 msgid "Restart"
 msgstr "重新开始"
 
@@ -10280,11 +10346,17 @@ msgstr "正在打开交易..."
 msgid "Hide"
 msgstr "隐藏"
 
+msgid "Per item"
+msgstr "逐件设置"
+
 msgid "Dye all colourable player gear"
 msgstr "为玩家派系所有可染色装备上色"
 
-msgid "Player faction armour and backpacks whose material has a colour map take faction and character dyes even when their record has dont colorise set, such as Samurai Armour, Armoured Rags, Cargopants and standard backpacks. Off, items marked dont colorise stay undyed as in the game."
-msgstr "玩家派系中材质带有颜色贴图的护甲和背包即使在记录中设置了 dont colorise，也会应用派系和角色染色，例如武士甲、护甲破布、工装裤和标准背包。关闭时，标记为 dont colorise 的物品将与原版游戏一样保持未染色状态。"
+msgid "Off follows the normal dye rules. Per item lets you enable dye on extra player gear with a colour map. On dyes it by default. Use the drop under the eye to override the default for everyone who sees the item."
+msgstr "关闭时遵循常规染色规则。选择逐件设置后，可为其他带颜色贴图的玩家装备单独开启染色。开启时默认也为这些装备染色。点击眼睛下方的水滴可更改该物品的设置，所有能看到物品的人都会看到更改。"
+
+msgid "Off follows normal dye rules. Per item lets players enable dye on extra gear individually. On dyes it by default."
+msgstr "关闭时遵循常规染色规则。选择逐件设置后，玩家可为额外装备单独开启染色。开启时默认染色。"
 
 msgid "Removed {1} from the market."
 msgstr "已将{1}从市场下架。"
@@ -10618,6 +10690,9 @@ msgstr "/ignore 名字 隐藏该玩家的消息，/unignore 名字 重新显示�
 
 msgid "/help shows this list."
 msgstr "/help 显示此列表。"
+
+msgid "/quicksave saves the players' quicksave, /quickload loads it, when the server allows it."
+msgstr "/quicksave 保存玩家的快速存档，/quickload 读取它；需服务器允许。"
 
 msgid "/announce text or /say text announces to every player as the server."
 msgstr "/announce 文本 或 /say 文本 以服务器身份向所有玩家公告。"
@@ -12426,11 +12501,11 @@ msgstr "PvP、宣战与同意背负"
 msgid "Declare war or propose peace with other clans from the Faction tab. Servers with Mutual War require both sides to agree, while a PvP Zone allows open combat without a war. Right-click a friendly player to offer a consensual pick-up instead of hostile kidnapping."
 msgstr "在阵营标签页中可向其他氏族宣战或提议和平。开启相互宣战的服务器需要双方同意，而 PvP 区域无需宣战即可自由交战。右键点击友方玩家可发起征得同意的背负，而非敌对绑架。"
 
-msgid "Boss Loot Claims"
-msgstr "首领战利品归属"
+msgid "Bosses"
+msgstr "首领"
 
-msgid "Defeating a boss grants your faction and any Coalition allies an exclusive timed claim on its body and loot, preventing bystanders from snatching unique weapons and Meitou gear before the claim timer expires."
-msgstr "击败首领后，你的阵营及联盟盟友将在限定时间内独享其尸体与战利品的拾取权，防止旁观者在计时结束前抢走独特武器和铭刀装备。"
+msgid "By default, one fighter at a time can attack a boss in melee. If either side strays more than 500 m from the boss’s home, the boss and guards break off and run home, keeping their injuries and ignoring new fights. Servers can change both limits and enable respawns. Deal over half the total damage as a faction or Coalition to get temporary exclusive rights to loot or carry the fallen boss."
+msgstr "默认情况下，一次只能有一人近战攻击首领。交战任一方离首领的住处超过500米时，首领和卫兵就会脱离战斗，跑回住处。伤势会保留，返回途中也不会再应战。服务器可调整这两项限制并启用重生。如果你的派系或联盟造成的伤害超过总伤害的一半，一段时间内就只有你们能搜刮或扛走倒下的首领。"
 
 msgid "Chat, Channels & Proximity Voice"
 msgstr "聊天、频道与近距离语音"
@@ -12449,3 +12524,645 @@ msgstr "脱离卡死与重启氏族"
 
 msgid "Type /unstuck in chat to move selected characters out of terrain or another player's walled outpost to the nearest safe walkable spot. If your clan is wiped out or you want a fresh start, use Restart Clan from the pause menu to begin anew."
 msgstr "在聊天中输入 /unstuck 可将选中角色从地形或其他玩家的围墙据点移至最近的安全可行走位置。如果氏族覆灭或想重新开始，可在暂停菜单中使用“重启氏族”开启新旅程。"
+
+msgid "Invited - withdraw invite"
+msgstr "已邀请 - 撤回邀请"
+
+msgid "Your coalition has invited this faction. Click to withdraw the invitation."
+msgstr "你的联军已邀请此派系。点击撤回邀请。"
+
+msgid "Withdrew the invitation of {1} to coalition {2}."
+msgstr "已撤回对{1}加入联军“{2}”的邀请。"
+
+msgid "{1} withdrew the invitation to coalition {2}."
+msgstr "{1}撤回了加入联军“{2}”的邀请。"
+
+msgid "Clans only"
+msgstr "仅氏族"
+
+msgid "Shown to every player who joins."
+msgstr "向每位加入的玩家显示。"
+
+msgid "Free camera"
+msgstr "自由镜头"
+
+msgid "Every player's camera may leave their own characters. Off, only an admin's may."
+msgstr "每位玩家的镜头都可以离开自己的角色。关闭时只有管理员的可以。"
+
+msgid "Lock picking time"
+msgstr "开锁时间"
+
+msgid "How long picking and cutting locks take, as a multiple of the game's time."
+msgstr "撬锁和切锁所需的时间，为游戏原本时间的倍数。"
+
+msgid "Bed healing"
+msgstr "床铺治疗"
+
+msgid "What a bed's healing bonus is multiplied by (the game: 1)."
+msgstr "床铺治疗加成所乘的倍数（游戏原版：1）。"
+
+msgid "Bedroll healing"
+msgstr "睡袋治疗"
+
+msgid "What a bedroll's healing bonus is multiplied by (the game: 1)."
+msgstr "睡袋治疗加成所乘的倍数（游戏原版：1）。"
+
+msgid "Vendor respawn"
+msgstr "商贩重生"
+
+msgid "A town shop whose vendor is dead, caged or carried off for a game day gets a new one."
+msgstr "城镇商店的商贩死亡、被关押或被带走满一个游戏日后，会来一位新商贩。"
+
+msgid "Daily restock"
+msgstr "每日补货"
+
+msgid "Traders restock at midnight each game day."
+msgstr "商人会在游戏中每天午夜补货。"
+
+msgid "Attackers per boss"
+msgstr "每个首领的攻击人数"
+
+msgid "Maximum number of melee attackers who can attack a boss at once."
+msgstr "可同时近战攻击同一首领的最大人数。"
+
+msgid "Boss respawn"
+msgstr "首领重生"
+
+msgid "A unique character dead or imprisoned for this many game hours is made again (0: never)."
+msgstr "独特角色死亡或被囚禁达到这么多游戏小时后会重新生成（0：从不）。"
+
+msgid "Boss pursuit radius"
+msgstr "首领追击半径"
+
+msgid "How far bosses and their guards chase enemies from home in metres (0 for unlimited)."
+msgstr "首领和护卫追击敌人时可离开据点的距离，单位为米（0 表示不限）。"
+
+msgid "Boss guards"
+msgstr "首领护卫"
+
+msgid "A living unique character's guards at home are made this many times as numerous (1: as in the game)."
+msgstr "存活的独特角色在其驻地的护卫数量乘以该倍数（1：与游戏相同）。"
+
+msgid "Boss guard respawn"
+msgstr "首领护卫重生"
+
+msgid "Boss guards under their number for this many game hours are made again (0: never)."
+msgstr "首领护卫少于定额达到这么多游戏小时后会重新生成（0：从不）。"
+
+msgid "Nest respawn"
+msgstr "巢穴重生"
+
+msgid "A wiped-out nest stands again after this many game hours (0: never)."
+msgstr "被清空的巢穴在这么多游戏小时后重新出现（0：从不）。"
+
+msgid "Loot respawn"
+msgstr "战利品刷新"
+
+msgid "Camp loot is laid again and town containers are refilled after this many game hours (0: never)."
+msgstr "这么多游戏小时后，营地战利品会重新放置，城镇容器会重新装满（0：从不）。"
+
+msgid "Unique item respawn"
+msgstr "独特物品刷新"
+
+msgid "A town's artifacts and special items are put back after this many game hours (0: never)."
+msgstr "城镇的神器和特殊物品在这么多游戏小时后放回原处（0：从不）。"
+
+msgid "Blueprint recovery"
+msgstr "蓝图恢复"
+
+msgid "A one-time blueprint whose last copy was destroyed comes back after this many game days, 1 to 60 (0: never)."
+msgstr "最后一份副本被毁的一次性蓝图会在这么多游戏日（1 到 60）后回来（0：从不）。"
+
+msgid "No town takeovers"
+msgstr "城镇不易主"
+
+msgid "No town changes hands or falls, whatever happens to its leaders."
+msgstr "无论首领遭遇什么，城镇都不会易主或陷落。"
+
+msgid "NPC faction relations change"
+msgstr "NPC势力关系会变化"
+
+msgid "Fights and dialogue change the relations between NPC factions; off, they stay as they are."
+msgstr "战斗和对话会改变NPC势力之间的关系；关闭时保持不变。"
+
+msgid "No boss assassination"
+msgstr "禁止暗杀首领"
+
+msgid "A unique character cannot be knocked out from behind or kidnapped in its sleep."
+msgstr "独特角色不会被从背后击晕，也不会在睡梦中被绑架。"
+
+msgid "Bosses cannot be assassinated on this server."
+msgstr "此服务器上无法暗杀首领。"
+
+msgid "Release idle 1x votes"
+msgstr "撤销闲置的 1x 投票"
+
+msgid "A player's vote for 1x speed is withdrawn after 30 seconds out of combat."
+msgstr "玩家对 1x 速度的投票在脱离战斗 30 秒后撤销。"
+
+msgid "No voice chat"
+msgstr "禁用语音聊天"
+
+msgid "Turns proximity voice chat off."
+msgstr "关闭近距离语音聊天。"
+
+msgid "Voice range"
+msgstr "语音范围"
+
+msgid "How far voice chat carries, in world units; empty: as far as Local chat."
+msgstr "语音聊天传播的距离（世界单位）；留空：与附近聊天相同。"
+
+msgid "No Meitou chat highlight"
+msgstr "聊天中不高亮 Meitou"
+
+msgid "Players carrying a Meitou weapon are not marked in chat."
+msgstr "携带 Meitou 级武器的玩家不会在聊天中被标出。"
+
+msgid "No feedback saves"
+msgstr "反馈不附存档"
+
+msgid "A player's feedback report never carries this game's save."
+msgstr "玩家的反馈报告不会附带本局游戏的存档。"
+
+msgid "Player quicksaves and quickloads"
+msgstr "玩家的快速存档与读档"
+
+msgid "Any player may /quicksave and /quickload the players' own save slot, only an admin's in Clans, each at most once a minute."
+msgstr "所有玩家均可用 /quicksave 和 /quickload 对玩家自己的存档位快速存档/读档（氏族模式下仅限管理员，各每分钟最多一次）。"
+
+msgid "Quicksave successful."
+msgstr "快速存档成功。"
+
+msgid "The server could not write its quicksave; the log says why."
+msgstr "服务器无法写入快速存档，原因见日志。"
+
+msgid "The server allows each quick command once a minute and one save or load at a time; try again in a moment."
+msgstr "服务器每分钟只允许执行一次每个快速命令，且一次只能进行一个保存或读取；请稍后再试。"
+
+msgid "The server is taking the request up."
+msgstr "服务器正在接受该请求。"
+
+msgid "The server has no player quicksave yet; type /quicksave first."
+msgstr "服务器还没有快速存档，请先输入 /quicksave。"
+
+msgid "Only the server's admins can quicksave or quickload on a Clans server."
+msgstr "只有在氏族模式的服务器上，服务器管理员才能快速保存或快速加载。"
+
+msgid "Freeze offline clans"
+msgstr "冻结离线氏族"
+
+msgid "A clan with no player online is suspended, its characters and buildings protected."
+msgstr "没有玩家在线的氏族会被暂停，其角色和建筑受到保护。"
+
+msgid "No raids on offline clans"
+msgstr "不袭击离线氏族"
+
+msgid "Hostile raids do not target a clan with no player online."
+msgstr "敌对袭击不会以没有玩家在线的氏族为目标。"
+
+msgid "Offline cages open"
+msgstr "离线时笼子开放"
+
+msgid "An offline clan's locked cages do not hold other players' characters."
+msgstr "离线氏族上锁的笼子关不住其他玩家的角色。"
+
+msgid "The biome groups where clans fight without a war, separated by commas; empty: Bast, off: none."
+msgstr "氏族无需宣战即可交战的生物群系组，以逗号分隔；留空：Bast，off：无。"
+
+msgid "Open war reinforcements"
+msgstr "开放战争增援"
+
+msgid "A clan joins a war under way with only its own side's war leader approving."
+msgstr "氏族只需己方战争领袖批准即可加入进行中的战争。"
+
+msgid "Coalition size"
+msgstr "联军规模"
+
+msgid "The most clans in one coalition (0: no limit)."
+msgstr "一支联军中最多的氏族数（0：无限制）。"
+
+msgid "Boss loot claim"
+msgstr "首领战利品归属"
+
+msgid "The seconds a boss's body is left to the side that dealt most of its damage (0: off)."
+msgstr "首领的身体留给造成大部分伤害的一方的秒数（0：关闭）。"
+
+msgid "Trader money per clan"
+msgstr "按氏族分配商人资金"
+
+msgid "Each clan trades with its own share of a trader's money."
+msgstr "每个氏族用商人资金中属于自己的份额交易。"
+
+msgid "No landlords"
+msgstr "禁用房东"
+
+msgid "Houses in outposts are not sold or rented out, and none is reclaimed."
+msgstr "前哨站中的房屋不出售也不出租，也不会被征收。"
+
+msgid "Reclaim notice"
+msgstr "征收通知期"
+
+msgid "The game hours of notice before a house is reclaimed or a tenant has to leave."
+msgstr "房屋被征收或租客必须搬离前的通知时间（游戏小时）。"
+
+msgid "Houses per town"
+msgstr "每座城镇的房屋数"
+
+msgid "The most houses one clan may own or rent in a town (0: no limit)."
+msgstr "一个氏族在一座城镇中最多可拥有或租用的房屋数（0：无限制）。"
+
+msgid "No player shops"
+msgstr "禁用玩家商店"
+
+msgid "Turns off buying from other players' shop counters and their orders."
+msgstr "关闭在其他玩家的商店柜台购物及其订单。"
+
+msgid "Hide gear for own clan only"
+msgstr "仅对本氏族隐藏装备"
+
+msgid "Other clans always see your gear. With both options off, they see it in PvP zones or when hostile."
+msgstr "其他氏族始终能看到你的装备。两项均关闭时，只有在 PvP 区域内或双方敌对时才能看到。"
+
+msgid "Hostile clans see this gear. In PvP zones all other clans see it."
+msgstr "敌对氏族能看到这件装备。在 PvP 区域内，所有其他氏族都能看到。"
+
+msgid "Hidden gear hides for all"
+msgstr "隐藏装备对所有人隐藏"
+
+msgid "A hidden equipment slot is hidden for the other players too."
+msgstr "隐藏的装备栏对其他玩家同样隐藏。"
+
+msgid "Local chat range"
+msgstr "附近聊天范围"
+
+msgid "How far a Local chat message carries, in world units."
+msgstr "附近聊天消息传播的距离（世界单位）。"
+
+msgid "Learn in place"
+msgstr "原地学习"
+
+msgid "Blueprints and maps are read where they lie and stay there for the next clan."
+msgstr "蓝图和地图在原处阅读，并留在那里给下一个氏族。"
+
+msgid "A clans game cannot go back to co-op."
+msgstr "氏族模式的游戏无法改回合作。"
+
+msgid "Overridden by host"
+msgstr "由主机决定"
+
+msgid "Rule"
+msgstr "规则"
+
+msgid "Value (default {1})"
+msgstr "值（默认 {1}）"
+
+msgid "{1} is a number from {2} to {3}."
+msgstr "{1}是 {2} 到 {3} 之间的数字。"
+
+msgid "Servers"
+msgstr "服务器"
+
+msgid "SERVERS"
+msgstr "服务器"
+
+msgid "Hide full"
+msgstr "隐藏已满"
+
+msgid "Hide other builds"
+msgstr "隐藏其他版本"
+
+msgid "Hide other versions"
+msgstr "隐藏其他版本"
+
+msgid "List publicly"
+msgstr "公开列出"
+
+msgid "No public servers right now."
+msgstr "目前没有公开服务器。"
+
+msgid "No server matches the search and filters."
+msgstr "没有符合搜索和筛选条件的服务器。"
+
+msgid "Reading the server list..."
+msgstr "正在读取服务器列表..."
+
+msgid "Same as yours"
+msgstr "与你的相同"
+
+msgid "Select a server to join."
+msgstr "请选择要加入的服务器。"
+
+msgid "Server name"
+msgstr "服务器名称"
+
+msgid "Shows this server in everyone's server browser. Your address becomes public."
+msgstr "在所有人的服务器浏览器中显示此服务器。你的地址将会公开。"
+
+msgid "The server list cannot be read: {1}"
+msgstr "无法读取服务器列表：{1}"
+
+msgid "This server is not on the public server list: its UDP port {1} is not open to the internet. Forward it on your router."
+msgstr "此服务器未列入公开服务器列表：其 UDP 端口 {1} 未对互联网开放。请在路由器上转发该端口。"
+
+msgid "This server is on the public server list as {1}."
+msgstr "此服务器已列入公开服务器列表，地址为 {1}。"
+
+msgid "Servers: {1}, players: {2}"
+msgstr "服务器：{1}，玩家：{2}"
+
+msgid "{1}'s game"
+msgstr "{1} 的游戏"
+
+msgid "This server runs another version than yours. Pick its version on the Versions page to join."
+msgstr "此服务器运行的版本与你的不同。请在“版本”页面选择它的版本后再加入。"
+
+msgid "Join IP"
+msgstr "通过 IP 加入"
+
+msgid "Favorites"
+msgstr "收藏"
+
+msgid "Favorite"
+msgstr "收藏"
+
+msgid "Pin server"
+msgstr "置顶服务器"
+
+msgid "Unpin server"
+msgstr "取消置顶"
+
+msgid "Remove favorite"
+msgstr "取消收藏"
+
+msgid "Last joined"
+msgstr "上次加入"
+
+msgid "Just now"
+msgstr "刚刚"
+
+msgid "{1}m ago"
+msgstr "{1}分钟前"
+
+msgid "{1}h ago"
+msgstr "{1}小时前"
+
+msgid "{1}d ago"
+msgstr "{1}天前"
+
+msgid "{1}mo ago"
+msgstr "{1}个月前"
+
+msgid "{1}y ago"
+msgstr "{1}年前"
+
+msgid "Can't build a house on another building."
+msgstr "不能在其他建筑上建造房屋。"
+
+msgid "Only the owner of your faction can invite players."
+msgstr "只有派系所有者才能邀请玩家。"
+
+msgid "Only the owner of your faction can kick players."
+msgstr "只有派系所有者才能踢出玩家。"
+
+msgid "That player cannot be kicked from your faction."
+msgstr "无法将该玩家踢出你的派系。"
+
+msgid "{1} was kicked from {2}."
+msgstr "{1} 已被踢出 {2}。"
+
+msgid "You were kicked from {1}."
+msgstr "你已被踢出 {1}。"
+
+msgid "{1} brought {2,num} properties."
+msgstr "{1} 带来了 {2,num} 处房产。"
+
+msgid "{1} transferred faction ownership to {2}."
+msgstr "{1} 已将派系所有权转让给 {2}。"
+
+msgid "---Accept invitation---"
+msgstr "---接受邀请---"
+
+msgid "Joining"
+msgstr "加入"
+
+msgid "Target capacity"
+msgstr "目标容量"
+
+msgid "Target squads"
+msgstr "目标小队"
+
+msgid "Confirm join"
+msgstr "确认加入"
+
+msgid "Join this faction with the picked characters."
+msgstr "携带所选角色加入该派系。"
+
+msgid "Target faction has no room; you will join without characters."
+msgstr "目标派系已满员；你将不带角色加入。"
+
+msgid "Make {1} the owner of {2}? The previous owner becomes a leader."
+msgstr "要让{1}成为{2}的所有者吗？原所有者将成为首领。"
+
+msgid "Ownership transfer requested."
+msgstr "已请求转让所有权。"
+
+msgid "That player cannot become the owner."
+msgstr "该玩家无法成为所有者。"
+
+msgid "Make owner"
+msgstr "设为所有者"
+
+msgid "Transfer faction ownership to this player; you become a leader."
+msgstr "将派系所有权转让给该玩家，你将成为领袖。"
+
+msgid "Remove this player from your faction into a clan of their own."
+msgstr "将该玩家移出你的派系，使其自建部族。"
+
+msgid "Join this faction and bring all your characters, cats, properties and research."
+msgstr "加入该派系并带入你的所有角色、开币、房产与研究。"
+
+msgid "Choose which characters to bring into this faction."
+msgstr "选择要带入该派系的角色。"
+
+msgid "Withdraw your pending invitation."
+msgstr "撤回你发出的邀请。"
+
+msgid "Bar recruit respawn"
+msgstr "酒馆新兵补充"
+
+msgid "Depleted generic bar recruit squads in living towns are replenished after this many game hours (0: never)."
+msgstr "存活城镇中耗尽的普通酒馆新兵小队将在指定游戏小时后补充（0：从不）。"
+
+msgid "Offer to spar"
+msgstr "邀请切磋"
+
+msgid "Spar request pending"
+msgstr "等待切磋回应"
+
+msgid "Spar until knockout"
+msgstr "切磋至一方昏迷"
+
+msgid "{1} vs. {2}"
+msgstr "{1} 对阵 {2}"
+
+msgid "Disable sparring"
+msgstr "禁用切磋"
+
+msgid "Disable one-on-one sparring between clans."
+msgstr "禁用不同氏族成员之间的一对一切磋。"
+
+msgid "Kenshi game files differ"
+msgstr "Kenshi 游戏文件不一致"
+
+msgid "Kenshi's base files differ from the server's. Verify game files in Steam or reinstall Kenshi."
+msgstr "Kenshi 的基础文件与服务器不一致。请在 Steam 中验证游戏文件的完整性，或重新安装 Kenshi。"
+
+msgid "Importing the save: the players join the imported world."
+msgstr "正在导入存档：玩家们将加入导入后的世界。"
+
+msgid "Starts a fresh world for every player, keeping all player factions and the selected data. Unsaved progress will be lost."
+msgstr "为所有玩家开启一个全新世界，保留所有玩家派系及选中的数据。未保存的进度将会丢失。"
+
+msgid "Moves every faction's squads to the reset point near The Hub. Helpful if squads are stuck or mods changed terrain."
+msgstr "将所有派系的小队移至枢纽镇附近的重置点。适用于小队卡住或模组修改了地形的情况。"
+
+msgid "New name"
+msgstr "换个名字"
+
+msgid "Warn or ban"
+msgstr "警告或封禁"
+
+msgid "Warn"
+msgstr "警告"
+
+msgid "No warnings."
+msgstr "没有警告。"
+
+msgid "{1} · not confirmed yet"
+msgstr "{1} · 尚未确认"
+
+msgid "Warnings"
+msgstr "警告列表"
+
+msgid "Warnings of {1}"
+msgstr "{1} 的警告"
+
+msgid "When"
+msgstr "时间"
+
+msgid "Warned by"
+msgstr "警告人"
+
+msgid "Confirmed"
+msgstr "已确认"
+
+msgid "not yet"
+msgstr "尚未"
+
+msgid "The player was warned."
+msgstr "已警告该玩家。"
+
+msgid "Warn {1}? A window shows them the warning until they confirm it."
+msgstr "警告 {1}？窗口会一直显示该警告，直到其确认为止。"
+
+msgid "I understand"
+msgstr "我明白"
+
+msgid "You have been warned"
+msgstr "你已被警告"
+
+msgid "Type \"{1}\" to close this warning."
+msgstr "输入“{1}”以关闭此警告。"
+
+msgid "Warned by {1} on {2}"
+msgstr "由 {1} 于 {2} 警告"
+
+msgid "Thieves Guild"
+msgstr "盗贼公会"
+
+msgid "Not a member"
+msgstr "非成员"
+
+msgid "Ctrl-click a portrait to open its inventory."
+msgstr "按住 Ctrl 点击头像可打开该角色的物品栏。"
+
+msgid "Unpin inventory"
+msgstr "取消固定物品栏"
+
+msgid "Keep open when selecting another character"
+msgstr "选择其他角色时保持打开"
+
+msgid "Allow non-Latin names"
+msgstr "允许非拉丁文字名称"
+
+msgid "Allow any script in faction and building names."
+msgstr "允许在派系和建筑名称中使用任何文字。"
+
+msgid "Faction names need at least 3 characters including a letter or digit."
+msgstr "派系名称至少需要3个字符，且须包含至少一个字母或数字。"
+
+msgid "Use Latin letters, digits, spaces and punctuation only."
+msgstr "只能使用拉丁字母、数字、空格和标点符号。"
+
+msgid "Repair beds for skeletons"
+msgstr "优先将骨人送到修理床"
+
+msgid "Rescuers take skeletons to a free repair bed if possible. Otherwise they use a regular bed."
+msgstr "救援时，若有可用的空闲修理床，就将骨人送到修理床上。否则使用普通床。"
+
+msgid "Keep group speed in combat"
+msgstr "战斗中保持队伍速度"
+
+msgid "Characters set to Group keep pace with their group when they fight back or use Attack Move. Off lets them run at their own speed."
+msgstr "移动速度设为队伍的角色在反击或攻击移动时也会跟上队伍的步伐。关闭后，角色会以各自的速度奔跑。"
+
+msgid "Interactive grass"
+msgstr "交互草丛"
+
+msgid "bends under bodies"
+msgstr "随身体弯折"
+
+msgid "Grass parts and bends away under nearby characters and animals, then springs back."
+msgstr "草叶会在附近的角色与动物经过时分开并弯折，随后回弹直立。"
+
+msgid "the game's grass sways only with the wind and passes straight through characters; Meitou parts and bends blades away under nearby characters and animals, then lets them spring back (docs/render-foliage.md \"Interactive grass\")"
+msgstr "原版草叶只随风摆动并直接穿过角色；Meitou会让附近角色与动物脚下的草叶分开弯折，并在离开后回弹直立 (docs/render-foliage.md \"Interactive grass\")"
+
+msgid "Fly the camera to {1} and select it."
+msgstr "将镜头飞向{1}并选中它。"
+
+msgid "Out of camera range."
+msgstr "超出镜头范围。"
+
+msgid "NPCs"
+msgstr "NPC"
+
+msgid "Hide disabled mods"
+msgstr "隐藏已禁用的模组"
+
+msgid "Copy the current mod list"
+msgstr "复制当前模组列表"
+
+msgid "Preview a shared mod list"
+msgstr "预览分享的模组列表"
+
+msgid "No valid mod list on the clipboard."
+msgstr "剪贴板中没有有效的模组列表。"
+
+msgid "Volumetric haze day strength"
+msgstr "日间体积雾霾强度"
+
+msgid "Volumetric haze night strength"
+msgstr "夜间体积雾霾强度"
+
+msgid "Scale the volumetric haze's near dust and sun glow during the day."
+msgstr "调整白天体积雾霾的近处薄尘与太阳光晕强度。"
+
+msgid "Scale the volumetric haze's near dust and glow at night, faded in with night lighting."
+msgstr "调整夜间体积雾霾的近处薄尘与光晕强度，随夜间光照平滑过渡。"
+
+msgid "Volumetric haze (optional)"
+msgstr "体积雾霾（可选）"
+
+msgid "Atmospheric haze strength, distance and optional volumetric scattering."
+msgstr "大气雾霾强度、距离以及可选的体积散射。"

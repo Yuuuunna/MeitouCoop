@@ -70,7 +70,7 @@ public sealed class SaveClans
     /// </summary>
     public void HideIdentities(Func<string, string> hide)
     {
-        for (int i = 0; i < Bindings.Count; i++) Bindings[i] = Bindings[i] with { PlayerId = hide(Bindings[i].PlayerId) };
+        for (int i = 0; i < Bindings.Count; i++) Bindings[i] = Bindings[i] with { PlayerId = hide(Bindings[i].PlayerId), Alias = null };
         for (int i = 0; i < Roles.Count; i++)
         {
             var roles = Roles[i];
@@ -108,6 +108,16 @@ public sealed class SaveClans
     /// Custom player-placed map pins saved with their sharing scope and owning faction/player.
     /// </summary>
     public List<SaveMapPin> Pins { get; } = [];
+
+    /// <summary>
+    /// Each end of a carry across the boundary between the original and clan platoon files.
+    /// </summary>
+    public Dictionary<Hand, (Hand Partner, bool Carrier)> Carries { get; } = [];
+
+    /// <summary>
+    /// Full character handles to the persistent player ids of the members who brought them into a faction.
+    /// </summary>
+    public Dictionary<Hand, string> JoinedWith { get; } = [];
 
     /// <summary>
     /// Per-clan dialogue locks set on NPCs in <c>FreeClans</c> mode (character handle, clan id, DIALOGUE string id and locked flag).

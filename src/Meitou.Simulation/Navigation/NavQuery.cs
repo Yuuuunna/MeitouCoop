@@ -201,6 +201,10 @@ public sealed class NavQuery(NavWorld world, NavDoors? doors = null)
         /// </summary>
         public bool Exhaustive;
         /// <summary>
+        /// Whether the last search ran to <see cref="MaxIterations"/> without finding its goal (and without a proposal deadline).
+        /// </summary>
+        public bool HitLimit;
+        /// <summary>
         /// Every node made on this thread, handed out again from the start by each search (<see cref="Take"/>).
         /// </summary>
         readonly List<Node> _made = [];
@@ -292,18 +296,37 @@ public sealed class NavQuery(NavWorld world, NavDoors? doors = null)
     /// As <see cref="FindPath(Vector3, Vector3, NavAgent?)"/>, from the nearest start polygon <paramref name="skipStart"/> does not rule out;
     /// <paramref name="start"/> is the one taken (Zone −1 when none was found).
     /// </summary>
-    public PathResult FindPath(Vector3 from, Vector3 to, NavAgent agent, Func<NavRef, bool>? skipStart, out NavRef start)
+    public PathResult FindPath(Vector3 from, Vector3 to, NavAgent agent, Func<NavRef, bool>? skipStart, out NavRef start) =>
+        TryFindCorridor(from, to, agent, skipStart, out start, out var corridor) == true && corridor is not null
+            ? new PathResult(Pull(corridor, agent))
+            : PathResult.NotFound;
+
+    /// <summary>
+    /// Whether a navmesh corridor exists from <paramref name="from"/> to <paramref name="to"/> for <paramref name="agent"/>, without string-pulling:
+    /// true when reachable, false when <paramref name="from"/> is on the mesh and no corridor reaches <paramref name="to"/>, null when
+    /// <paramref name="from"/> has no start polygon on the loaded mesh.
+    /// </summary>
+    internal bool? TryCanReach(Vector3 from, Vector3 to, NavAgent agent, Func<NavRef, bool>? skipStart = null) =>
+        TryFindCorridor(from, to, agent, skipStart, out _, out _);
+
+    /// <summary>
+    /// Shared corridor lookup behind <see cref="FindPath(Vector3, Vector3, NavAgent, Func{NavRef, bool}?, out NavRef)"/> and
+    /// <see cref="TryCanReach"/>: returns null when no start polygon exists, false when no corridor reaches <paramref name="to"/>, and true with
+    /// <paramref name="corridor"/> populated when reachable.
+    /// </summary>
+    bool? TryFindCorridor(Vector3 from, Vector3 to, NavAgent agent, Func<NavRef, bool>? skipStart, out NavRef start, out Corridor? corridor)
     {
+        corridor = null;
         if (!TryFindStart(from, out start, out var startPoint, skipStart))
         {
             start = new NavRef(-1, -1);
-            return PathResult.NotFound;
+            return null;
         }
-        if (s_searchScratch is { } last) last.Exhaustive = false;
-        if (!World.TryFindGoalPolygon(to, out var goal, out var goalPoint)) return PathResult.NotFound;
-        var corridor = FindCorridor(start, startPoint, goal, goalPoint, agent, false, StartDoorAt(start, from));
-        if (corridor is null) return PathResult.NotFound;
-        return new PathResult(Pull(corridor, agent));
+        if (s_searchScratch is { } last) (last.Exhaustive, last.HitLimit) = (false, false);
+        if (!World.TryFindGoalPolygon(to, out var goal, out var goalPoint)) return false;
+
+        corridor = FindCorridor(start, startPoint, goal, goalPoint, agent, false, StartDoorAt(start, from));
+        return corridor is not null;
     }
 
     /// <summary>
@@ -315,12 +338,12 @@ public sealed class NavQuery(NavWorld world, NavDoors? doors = null)
         || World.TryFindPolygon(from, StrandedStartReach, out start, out startPoint, skip);
 
     /// <summary>
-    /// When the last search on this thread failed after reaching all it could, adds the polygons it reached to <paramref name="into"/>
-    /// (<see cref="NavRef.Key"/>): a search from any of them fails too.
+    /// When the last search on this thread failed after exploring all it could reach or hitting <see cref="MaxIterations"/>, adds the polygons it
+    /// closed to <paramref name="into"/> (<see cref="NavRef.Key"/>): neighbouring off-mesh retry starts in the same component would fail the same way.
     /// </summary>
     public static void AddReachedByFailed(HashSet<long> into)
     {
-        if (s_searchScratch is { Exhaustive: true } s)
+        if (s_searchScratch is { } s && (s.Exhaustive || s.HitLimit))
             foreach (var (key, node) in s.Nodes)
                 if (node.Closed) into.Add(key);
     }
@@ -440,6 +463,7 @@ public sealed class NavQuery(NavWorld world, NavDoors? doors = null)
         Interlocked.Add(ref s_expanded, iterations);
         if (iterations > MaxIterations) Interlocked.Increment(ref s_exhausted);
         scratch.Exhaustive = deadline == 0 && last is null && iterations <= MaxIterations;
+        scratch.HitLimit = deadline == 0 && last is null && iterations > MaxIterations;
 
         // The start polygon itself can be the nearest: a large one runs up to the wall between the walker and the goal, so it walks across it unless
         // it stands there already.

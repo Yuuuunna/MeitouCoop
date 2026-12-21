@@ -146,6 +146,11 @@ public sealed class CharacterAnimation
     public bool WasDown;
 
     /// <summary>
+    /// The last replica step received a get-up clock from the server.
+    /// </summary>
+    internal bool RemoteGetUp;
+
+    /// <summary>
     /// Whether the character was crawling from a leg down (posture 2) the last tick: its end starts the get-up (docs/game/ragdolls.md "Getting up").
     /// </summary>
     public bool WasCrawling;
@@ -629,7 +634,7 @@ public sealed class AnimationSystem(
     static float? AnimalGetUpSeconds(AnimationLibrary library, AnimalPlans plans, CharacterCold cold, float roll)
     {
         if (library.Animal(cold.RecordId) is not { } animal) return null;
-        var plan = plans.Of(animal);
+        var plan = plans.Of(animal, cold.Race?.StringId ?? cold.Appearance?.Race.StringId);
         int idle = Drawn(plan.Idles, roll);
         if (idle < 0) return 0;
 
@@ -697,10 +702,8 @@ public sealed class AnimationSystem(
         _cagedAnimalFix = world.CagedAnimalFix;
         _tickSeconds = world.TickSeconds;
         bool proxy = world.Settings.Server is { AnimationProxy: true };
-        for (int i = part.Start; i < part.End; i++)
+        foreach (int i in world.Awake(part))
         {
-            if (!prev[i].Alive || prev[i].Dormant || !world.Steps(i)) continue;
-
             // a far character's step covers the ticks since its last (the far cadence, World.StepTicks); one off screen runs on twice the time, as its movement does
             var cold = table.Cold(i)!;
             float dt = world.StepSeconds(i) * MovementSystem.OffViewTimeFactor(world, i, cold, prev[i].Position);
@@ -1269,7 +1272,8 @@ public sealed class AnimationSystem(
         lower.Clear();
         upper.Clear();
         if (Library.Animal(cold.RecordId) is { } animal)
-            return UpdateAnimal(a, cold, _animalPlans.Of(animal), speed, dt, seed, key, tick, lower, fight, ragdoll, task);
+            return UpdateAnimal(a, cold, _animalPlans.Of(animal, cold.Race?.StringId ?? cold.Appearance?.Race.StringId), speed, dt, seed, key, tick,
+                lower, fight, ragdoll, task);
 
         if (a.Rate == 0) a.Rate = cold.Appearance is { } look ? 2 - CharacterShape.MovementScaleOf(look) : 1;
 
@@ -1287,7 +1291,7 @@ public sealed class AnimationSystem(
 
         UpdateFallAndGetUp(a, down, carried, crawling, inBed, inCage, ragdoll, FirstAid.FirstAidSystem.AtTreatment(cold, task),
             cold.Medical is { StayingLow: true }, cold.Medical is { Crawling: true });
-        int technique = TechniqueAndAction(a, cold, speed, dt, down, carried, fight);
+        int technique = TechniqueAndAction(a, cold, speed, dt, tick, down, carried, fight);
         bool fullTechnique = technique >= 0 && FullTechnique(a, Library.Definitions[technique]);
 
         var wanted = lower;
@@ -1318,7 +1322,7 @@ public sealed class AnimationSystem(
     /// <summary>
     /// Starts the hit reaction the combat system picked, and ends or advances the action that plays; returns the technique to play (-1 for none).
     /// </summary>
-    int TechniqueAndAction(CharacterAnimation a, CharacterCold cold, float speed, float dt, bool down, bool carried, in CombatView fight)
+    int TechniqueAndAction(CharacterAnimation a, CharacterCold cold, float speed, float dt, long tick, bool down, bool carried, in CombatView fight)
     {
         // The hit reaction the combat system picked (it holds the character helpless for the clip's length; see ChooseStumble).
         if (!down && !carried && fight.StumbleClip >= 0 && fight.StumbleStart > a.SeenHit && Plays(a, cold, fight.StumbleClip))
@@ -1332,9 +1336,12 @@ public sealed class AnimationSystem(
         // A blow or block its body has no clip for leaves it in its stance, not the binding pose.
         if (technique >= 0 && !Plays(a, cold, technique)) technique = -1;
 
-        // A technique cuts a reaction or getting up short, and so does walking off (except a hit reaction, which moves the character itself); a
-        // stumble the combat system ended with a won break-out fades out (FUN_140609290 -> FUN_1405b36f0, docs/game/combat.md "Hit reactions").
-        bool cutsAction = technique >= 0 || MathF.Abs(speed) >= MovingSpeed && !a.ActionIsStumble || a.ActionIsStumble && fight.StumbleClip < 0;
+        // A technique cuts a reaction or getting up short, and so does walking off (except a hit reaction, which moves the character itself, and a
+        // get-up whose hold is still running, where residual smoothed speed from crawling must not cancel the clip on frame 0); a stumble the combat
+        // system ended with a won break-out fades out (FUN_140609290 -> FUN_1405b36f0, docs/game/combat.md "Hit reactions").
+        bool gettingUp = a.Action == _getUp && CharacterFacts.GettingUp(cold, tick);
+        bool cutsAction = technique >= 0 || MathF.Abs(speed) >= MovingSpeed && !a.ActionIsStumble && !gettingUp
+            || a.ActionIsStumble && fight.StumbleClip < 0;
         if (a.Action >= 0 && !down && cutsAction) a.Action = -1;
 
         if (a.Action >= 0)
@@ -2654,7 +2661,8 @@ public sealed class AnimationSystem(
         a.UpperBodyTechniques = cold.DirectMotion is { Active: true, UpperBodyTechniques: true };
         a.StrafeShare = SideShare(a, speed);
         if (Library.Animal(cold.RecordId) is { } animal)
-            return ActProxyAnimal(a, cold, _animalPlans.Of(animal), dt, tick, fight, ragdoll, task);
+            return ActProxyAnimal(a, cold, _animalPlans.Of(animal, cold.Race?.StringId ?? cold.Appearance?.Race.StringId), dt, tick, fight, ragdoll,
+                task);
 
         return ActProxyHuman(a, cold, speed, dt, tick, fight, task, ragdoll, approaching);
     }
@@ -2745,7 +2753,7 @@ public sealed class AnimationSystem(
             cold.Medical is { StayingLow: true }, cold.Medical is { Crawling: true });
         int prevAction = a.Action;
         float prevActionTime = a.ActionTime;
-        int technique = TechniqueAndAction(a, cold, speed, dt, down, carried, fight);
+        int technique = TechniqueAndAction(a, cold, speed, dt, tick, down, carried, fight);
         float actionBefore = a.Action == prevAction ? MathF.Max(prevActionTime, 0) : 0;
 
         float liftTime = !down && !carried && cold.LiftTime >= 0 && task is CharacterTask.PickUp or CharacterTask.PutDown or CharacterTask.StealthKo
@@ -2768,6 +2776,14 @@ public sealed class AnimationSystem(
         float techProgress = technique >= 0 ? fight.ClipProgress : 0;
         float techRate = technique >= 0 ? fight.PlayRate : 1;
         ushort flags = PackHumanFlags(cold, a, ragdoll, down, swims, approaching, atTreatment, heldFlat);
+
+        // A short knockout can fall entirely between snapshots. A get-up and a combat technique cannot play together.
+        if (_getUp >= 0 && a.Action == _getUp && technique < 0)
+        {
+            flags |= (ushort)AnimationIntentFlags.GettingUp;
+            techProgress = a.ActionTime;
+        }
+
         StoreIntent(cold, technique, techProgress, techRate, stumbleClip, stumbleStart, heldClip, heldRate, heldTime, painClip, liftTime,
             (byte)cold.DrawnWeapon, cold.WaterState, legState, flags);
         return root;
@@ -3205,8 +3221,8 @@ public sealed class AnimationSystem(
 
         if (Library.Animal(cold.RecordId) is { } animal)
         {
-            UpdateAnimal(a, cold, _animalPlans.Of(animal), speed, dt, seed, key, tick, lower, fight, ragdoll, snapshot.Task,
-                intent, snapshot.Scale, snapshot.Imprisoned);
+            UpdateAnimal(a, cold, _animalPlans.Of(animal, cold.Race?.StringId ?? cold.Appearance?.Race.StringId), speed, dt, seed, key, tick, lower,
+                fight, ragdoll, snapshot.Task, intent, snapshot.Scale, snapshot.Imprisoned);
             return;
         }
 
@@ -3221,7 +3237,8 @@ public sealed class AnimationSystem(
 
         UpdateFallAndGetUp(a, down, carried, crawling, inBed, inCage, ragdoll, intent.Has(AnimationIntentFlags.AtTreatment),
             (intent.LegState & AnimationIntent.LegStayingLow) != 0, (intent.LegState & AnimationIntent.LegCrawling) != 0);
-        int technique = TechniqueAndAction(a, cold, speed, dt, down, carried, fight);
+        int technique = TechniqueAndAction(a, cold, speed, dt, tick, down, carried, fight);
+        SyncRemoteGetUp(a, intent);
         bool fullTechnique = technique >= 0 && FullTechnique(a, Library.Definitions[technique]);
 
         var stance = StanceOfRemote(snapshot, intent, carried, prone);
@@ -3243,6 +3260,28 @@ public sealed class AnimationSystem(
         if (Rigs is not null) DropUnplayable(a, cold, lower, ref legs);
 
         Settle(a, lower, legs, lift, liftTime, technique, fight, speed, dt, LengthsOf(a, cold), 1, seed, key, tick, legsShare);
+    }
+
+    /// <summary>
+    /// Follow the server's get-up clock even when no down pose arrived. End only a server-timed action when the flag clears,
+    /// so a server without this flag still gets the local transition.
+    /// </summary>
+    void SyncRemoteGetUp(CharacterAnimation a, AnimationIntent intent)
+    {
+        if (_getUp < 0) return;
+
+        if (intent.Has(AnimationIntentFlags.GettingUp))
+        {
+            if (a.Action != _getUp) StartAction(a, _getUp, false);
+
+            a.ActionTime = intent.TechniqueProgress;
+            a.RemoteGetUp = true;
+            return;
+        }
+
+        if (a.RemoteGetUp && a.Action == _getUp) a.Action = -1;
+
+        a.RemoteGetUp = false;
     }
 
     /// <summary>

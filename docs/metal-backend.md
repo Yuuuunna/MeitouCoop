@@ -66,6 +66,28 @@ On Metal the stages have their own binding tables, so the Vulkan scheme (the fra
 bindings at 32, to keep them apart from the vertex stage's) is not needed: the fragment stage's
 bindings start at 0.
 
+### Half precision
+
+A shader marks the values it may compute in 16 bits with `HALF` (a local, a parameter or a return type: `HALF vec3 colour`). The compiler
+defines it as `mediump` on Metal (`ShaderCompileOptions.HalfPrecision`) and as nothing on Vulkan, whose SPIR-V is then the same as without
+the mark. glslang decorates a `mediump` value, and every operation whose operands are all `mediump` or constants, `RelaxedPrecision`; an
+operation with an unmarked operand stays 32-bit, so the 16-bit set is exactly what is marked (an unmarked value converts on assignment).
+spirv-cross ignores the decoration (it writes `float`). `RelaxedToHalf` runs SPIRV-Tools' `--eliminate-local-single-store`,
+`--eliminate-local-multi-store` and `--convert-relaxed-to-half` (the optimizer in the shipped shaderc library) on the module straight from
+shaderc, which makes the relaxed values `half` in the MSL. A module without the mark is not touched. **Verified**: the SPIR-V and the MSL
+of a test shader compiled both ways, and the Meitou water's MSL.
+
+- Mark only values that tolerate 16 bits (an 11-bit significand, at most 65504): colours, light terms, weights, blend factors, foam
+  patterns. Never world positions or distances, depths, texture coordinates, times and phases, noise inputs, shadow coordinates, normals
+  that feed a sharp specular, or a specular term that can exceed 65504 (a GGX peak at gloss 1).
+- Never mark interface variables or uniforms (`InterfaceLocations` and the native port parse their declarations).
+- The optimizer takes the module before the backend's binding patches (`SpirvPatch`): a patched module uses a type before its definition,
+  which SPIRV-Tools does not take.
+- **Observed** (Apple M6, High, 1920x1080, the bench's sea, coast and lake views, two interleaved pairs each): the Meitou water's colour,
+  light, weight and foam values marked (`WaterRenderer`) took its stage from 9.14 / 7.85 / 5.69 ms to 8.90 / 7.62 / 5.52 and the frame
+  0.2 ms down at sea and lake. Marking the shared sky, haze and shadow-filter helpers too took the water stage another 0.1 ms down and the
+  terrain stage 0.08 ms up (the frame unchanged), so they are not marked.
+
 **Observed**, macOS Metal with `Haircut08-hobo`: the shaded, depth-tested editor loses hair layers while an unlit mask agrees with native Kenshi 1.0.68 D3D11.
 Writing the unchanged `gl_FragCoord.z` to `gl_FragDepth` restores 98.9% mask overlap at matched cameras, with depth testing and writes enabled;
 the source alpha in mip levels 0–3, channel selection, threshold and bone transforms agree. `MetalShaders.DiscardNeedsLateDepth` requests this output
@@ -348,6 +370,20 @@ ending the compute and blit encoders is the seam: a command buffer orders its en
 silicon tracks the hazards inside one. <code>FillBuffer</code> clears only (Metal fills with one
 byte; no caller asks for another value). Verified with an 8x8 dispatch into an RGBA8UI storage
 image through set 0's argument buffer, read back as (2, 3, 99, 255).
+
+A compute program whose set 0 has a combined image sampler keeps that set as plain bindings
+(`MetalProgram.PlainBindings`): this spirv-cross fails on a combined sampler in an argument buffer
+("could not compile the module: nullptr", in a fragment stage too), so the translation
+(`MetalShaderLayout.TranslateCompute`) picks the form from the module's reflection and `BindProgramResources` binds each texture and buffer on
+the encoder at its binding's index, a sampler at its dense slot (`MslTranslator.DenseSamplers`). A
+kernel written for Vulkan with `sampler2D` inputs therefore needs no Metal variant. Plain bindings
+live in Metal's fixed tables: a texture or buffer binding past 30, a buffer on the push constants'
+index (30) or the bindless table's (28), or more than 16 samplers throws when the program is made.
+`MetalComputeKernelTests` translates every kernel the game keeps as a static string, on every
+platform: the translation (`MslTranslator`, `MetalShaderLayout`) uses no Metal API and is compiled
+where the rest of the backend is left out. **Verified**
+with the puddle hollow kernel (two `sampler2D` heights, one R16 storage image) in forced swamp
+rain: the table is written and the puddles lie in the hollows.
 
 **Shadows (step 4's first slice).** The seam now carries the host-pass handoff and the device capabilities
 the shadow pass needs (`BeginHostPass`/`SetPassViewport`/`EndHostPass`, `DepthClamp`, `RecordsSecondaries`), so
@@ -661,8 +697,7 @@ Keep `RecordsSecondaries` false: Metal records inline into one list.
 2. **Fog volumes and light shafts.** The **fog volumes are now drawn on Metal** by `PostComposite` over the scene
    (`uFogVolumeData`, `uFogVolumeEye` and `uFogVolumeInfo` are published by `FogVolumes`). SSAO, FXAA, the heat haze
    and the light shafts (`LightShaftShaders` inject/integrate/scatter/apply) run there too. The shafts' integrate and
-   scatter run as the compute scan (`ScanImages`: no samplers, which spirv-cross cannot put in a compute argument buffer; the
-   sky's ambient term from a 1 x 1 fragment pass, `ScanSky`). Still to do: the fog-rate target
+   scatter run as the compute scan (`Scan`, the Vulkan chain's kernel, its set 0 as plain bindings). Still to do: the fog-rate target
    (`FogRateImage`), which the shafts and the volumetric fog read. Metal has no fragment-shading-rate
    attachment, so the FogRate path stays Vulkan-only unless a non-VRS fallback is added.
 3. **The HiZ pyramid and the GPU culls** (`HizPyramid`, `FoliageGpuCull`, `FoliageGrassGpu`): `FoliageGpuCull`
@@ -673,14 +708,16 @@ Keep `RecordsSecondaries` false: Metal records inline into one list.
 
 ### 3. Water (plan step 6)
 
-**Meitou water is on Metal:** `WaterRenderer` takes `IGpuContext`; `OceanWaves`, `ShoreField` and the shared
+**Meitou water is on Metal:** `WaterRenderer` takes `IGpuContext`; `WindWaveMaps`, `ShoreField` and the shared
 `ReflectionPass` are seam-neutral. Water uses the native model on both backends: its own `WaterConstants` block (set 2)
 and the bindless table for the atmosphere, heights, biome maps, ocean/shore/river fields, reflection and refraction.
 There are no direct fragment samplers, so the full shared `AtmosphereShaders.Functions` path is compiled; foam reads
 `kenshiShadow` and the cloud-shadow tile. The reflection pass draws the mirrored sky, terrain, characters, objects and
 foliage with the same 4x (device-capped) MSAA colour+depth targets and colour resolve as Vulkan; `--reflection-samples 1`
-disables the path for an A/B. Refraction uses the shared half-res scene copy into a colour+sampled target; the faithful
-surface remains the fallback when the Meitou switch is off. Swamp and desert water were accepted on 2026-10-24 (MEP-5).
+disables the path for an A/B. Refraction uses the shared half-res scene copy into a colour+sampled target. Both waters are made on
+both backends and the panel has the `water` switch's row, so the Faithful look and the Low tier draw the game's flat water and the
+switch changes it while the game runs (**Observed**, an M6, a new game looking at the sea: the row off, the Faithful look picked in the
+settings window, and a start at Low each drew the flat water; the row on drew the waves again). Swamp and desert water were accepted on 2026-10-24 (MEP-5).
 
 ### 4. Characters and skinning (plan step 7)
 

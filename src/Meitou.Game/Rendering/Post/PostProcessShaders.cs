@@ -103,6 +103,20 @@ static class PostProcessShaders
         """;
 
     /// <summary>
+    /// Per-channel soft shoulder (<see cref="ToneMapOperator.Shoulder"/>; docs/render-post.md "Colour, night and particles"), shared by the composite
+    /// and the portraits: identity up to 0.75 on each channel, then an exponential roll-off towards 1 with the same slope at 0.75, keeping mid-tones
+    /// faithful to the game's clamp while rolling off sunlit highlights without hard clipping.
+    /// </summary>
+    internal const string SoftShoulder = """
+        const float SHOULDER_KNEE = 0.75;
+        vec3 shoulder(vec3 c)
+        {
+            return min(c, vec3(SHOULDER_KNEE))
+                + (1.0 - SHOULDER_KNEE) * (1.0 - exp(-max(c - vec3(SHOULDER_KNEE), vec3(0.0)) / (1.0 - SHOULDER_KNEE)));
+        }
+        """;
+
+    /// <summary>
     /// The AgX tone curve (<see cref="ToneMapOperator.AgX"/>; docs/render-post.md "Tone map and grading"), shared by the composite and the
     /// portraits: the exposed scene, gamma encoded as the game's, decoded to light, scaled as KenshiNative's grey target scales it, through Sobotka's
     /// AgX (the published polynomial fit: inset, log2 over -12.47 to 4.03 EV, the sigmoid, outset) and encoded again.
@@ -900,16 +914,37 @@ static class PostProcessShaders
                     d0 = depthNearer(i == 0 ? DEPTH_SKY : d0, texelFetch(uDepth, clamp(r0 + ivec2(i & 1, i >> 1), ivec2(0), rhi), 0).r);
             }
             float z0 = linearZ(d0);
+            float zn[4], zf[4], bil[4];
+            float nearCut = uNearPlanes.x * 1.01, minZn = 1e30, maxZn = 0.0;
+            bool anyFar = false;
+            for (int i = 0; i < 4; i++)
+            {
+                zn[i] = linearZ(texelFetch(uLowDepth, q[i], 0).r);
+                zf[i] = linearZ(texelFetch(uLowDepthFar, q[i], 0).r);
+                bil[i] = ((i & 1) == 0 ? 1.0 - f.x : f.x) * ((i >> 1) == 0 ? 1.0 - f.y : f.y);
+                minZn = min(minZn, zn[i]);
+                maxZn = max(maxZn, zn[i]);
+                if (zf[i] > nearCut) anyFar = true;
+            }
+            // On a continuous surface (no far layer and gentle depth slope across the 2x2 low block), pure bilinear avoids 4x4 grid/streak banding.
+            if (!anyFar && maxZn < minZn * 1.15 && z0 >= minZn * 0.85 && z0 <= maxZn * 1.15)
+                return an[0] * bil[0] + an[1] * bil[1] + an[2] * bil[2] + an[3] * bil[3];
             vec4 sum = vec4(0.0);
             float weights = 0.0;
             for (int i = 0; i < 4; i++)
             {
-                float bw = ((i & 1) == 0 ? 1.0 - f.x : f.x) * ((i >> 1) == 0 ? 1.0 - f.y : f.y) + 0.05;
-                float en = 0.02 + abs(linearZ(texelFetch(uLowDepth, q[i], 0).r) - z0) / z0;
-                float ef = 0.02 + abs(linearZ(texelFetch(uLowDepthFar, q[i], 0).r) - z0) / z0;
-                float wn = bw / (en * en), wf = bw / (ef * ef);
-                sum += an[i] * wn + af[i] * wf;
-                weights += wn + wf;
+                float bw = bil[i] + 0.005;
+                float en = 0.02 + abs(zn[i] - z0) / z0;
+                float wn = bw / (en * en);
+                sum += an[i] * wn;
+                weights += wn;
+                if (zf[i] > nearCut)
+                {
+                    float ef = 0.02 + abs(zf[i] - z0) / z0;
+                    float wf = bw / (ef * ef);
+                    sum += af[i] * wf;
+                    weights += wf;
+                }
             }
             return sum / weights;
         }
@@ -951,8 +986,9 @@ static class PostProcessShaders
             ivec2 i0 = ivec2(floor(lp));
             ivec2 hi = ivec2(lowSize) - 1;
             vec4 an[4], af[4];
-            float zn[4], zf[4], bw[4];
-            float total = 0.0;
+            float zn[4], zf[4], bil[4];
+            float total = 0.0, nearCut = uNearPlanes.x * 1.01, minZn = 1e30, maxZn = 0.0;
+            bool anyFar = false;
             for (int k = 0; k < 4; k++)
             {
                 ivec2 q = clamp(i0 + ivec2(k & 1, k >> 1), ivec2(0), hi);
@@ -961,10 +997,20 @@ static class PostProcessShaders
                 total += dot(an[k], vec4(1.0)) + dot(af[k], vec4(1.0));
                 zn[k] = linearZ(texelFetch(lowDepth, q, 0).r);
                 zf[k] = linearZ(texelFetch(lowDepthFar, q, 0).r);
-                bw[k] = ((k & 1) == 0 ? 1.0 - f.x : f.x) * ((k >> 1) == 0 ? 1.0 - f.y : f.y) + 0.05;
+                bil[k] = ((k & 1) == 0 ? 1.0 - f.x : f.x) * ((k >> 1) == 0 ? 1.0 - f.y : f.y);
+                minZn = min(minZn, zn[k]);
+                maxZn = max(maxZn, zn[k]);
+                if (zf[k] > nearCut) anyFar = true;
             }
             for (int i = 0; i < 4; i++) v[i] = vec4(0.0);
             if (total <= 0.0) return false;
+            // On a continuous surface with no depth split across the 2x2 low block, pure bilinear eliminates the 4x4 grid/streak discontinuity on dunes.
+            if (one && !anyFar && maxZn < minZn * 1.15 && z[0] >= minZn * 0.85 && z[0] <= maxZn * 1.15)
+            {
+                vec4 b = an[0] * bil[0] + an[1] * bil[1] + an[2] * bil[2] + an[3] * bil[3];
+                for (int i = 0; i < 4; i++) v[i] = b;
+                return true;
+            }
             for (int i = 0; i < 4; i++)
             {
                 if (one && i > 0) { v[i] = v[0]; continue; }
@@ -972,10 +1018,18 @@ static class PostProcessShaders
                 float weights = 0.0;
                 for (int k = 0; k < 4; k++)
                 {
-                    float en = 0.02 + abs(zn[k] - z[i]) / z[i], ef = 0.02 + abs(zf[k] - z[i]) / z[i];
-                    float wn = bw[k] / (en * en), wf = bw[k] / (ef * ef);
-                    sum += an[k] * wn + af[k] * wf;
-                    weights += wn + wf;
+                    float bw = bil[k] + 0.005;
+                    float en = 0.02 + abs(zn[k] - z[i]) / z[i];
+                    float wn = bw / (en * en);
+                    sum += an[k] * wn;
+                    weights += wn;
+                    if (zf[k] > nearCut)
+                    {
+                        float ef = 0.02 + abs(zf[k] - z[i]) / z[i];
+                        float wf = bw / (ef * ef);
+                        sum += af[k] * wf;
+                        weights += wf;
+                    }
                 }
                 v[i] = sum / weights;
             }
@@ -1311,7 +1365,7 @@ static class PostProcessShaders
     /// <summary>
     /// Exposure, occlusion, the game's clip at 1 (no tone curve) and dither: HDR scene in, display colour out.
     /// </summary>
-    public const string Composite = "#version 330 core\n" + Noise + AgX + """
+    public const string Composite = "#version 330 core\n" + Noise + "\n" + SoftShoulder + "\n" + AgX + """
 
         in vec2 vUv;
         out vec4 fragColour;
@@ -1365,31 +1419,19 @@ static class PostProcessShaders
             return sum / weight;
         }
 
-        // Ours, not the game's (docs/render-post.md "Tone map and grading"): identity up to K on the brightest channel, then an
-        // exponential roll-off towards 1 with the same slope at K, hue kept; Narkowicz's ACES fit; and the hybrid, a mix of the clip and ACES.
-        vec3 shoulder(vec3 c)
-        {
-            const float K = 0.8;
-            float m = max(c.r, max(c.g, c.b));
-            if (m <= K) return c;
-            return c * ((K + (1.0 - K) * (1.0 - exp(-(m - K) / (1.0 - K)))) / m);
-        }
-        // HDR output: the shoulder with a ceiling of uHdrPeak, so the picture matches SDR below K and its highlights keep going.
+        // HDR output: the per-channel soft shoulder with a ceiling of uHdrPeak, so the picture matches SDR below SHOULDER_KNEE and its highlights keep going.
         vec3 hdrShoulder(vec3 c)
         {
-            const float K = 0.8;
-            float m = max(c.r, max(c.g, c.b));
-            if (m <= K) return c;
-            float span = uHdrPeak - K;
-            return c * ((K + span * (1.0 - exp(-(m - K) / span))) / m);
+            float span = uHdrPeak - SHOULDER_KNEE;
+            return min(c, vec3(SHOULDER_KNEE)) + span * (1.0 - exp(-max(c - vec3(SHOULDER_KNEE), vec3(0.0)) / span));
         }
         // HDR output: how much the HDR shoulder leaves of a value over what the SDR shoulder leaves of it.
         float hdrGain(float m)
         {
-            const float K = 0.8;
-            if (m <= K) return 1.0;
-            float span = uHdrPeak - K;
-            return (K + span * (1.0 - exp(-(m - K) / span))) / (K + (1.0 - K) * (1.0 - exp(-(m - K) / (1.0 - K))));
+            if (m <= SHOULDER_KNEE) return 1.0;
+            float span = uHdrPeak - SHOULDER_KNEE;
+            return (SHOULDER_KNEE + span * (1.0 - exp(-(m - SHOULDER_KNEE) / span)))
+                / (SHOULDER_KNEE + (1.0 - SHOULDER_KNEE) * (1.0 - exp(-(m - SHOULDER_KNEE) / (1.0 - SHOULDER_KNEE))));
         }
         vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
         // How much of a pixel's light is fire, 0 to 1: the fire's light over the scene's brightest channel (both before the exposure).

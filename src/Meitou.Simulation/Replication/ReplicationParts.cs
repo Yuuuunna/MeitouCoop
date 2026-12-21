@@ -52,6 +52,11 @@ public sealed class ReplicationParts
     Dictionary<string, int>? _machineZones;
 
     /// <summary>
+    /// Frozen per-zone ground item revisions captured before background encode, so spatial encoding only re-boxes dirty zones.
+    /// </summary>
+    IReadOnlyDictionary<int, long>? _groundZoneRevisions;
+
+    /// <summary>
     /// The snapshot of the publish. Read only its <see cref="SnapshotBucket.Public"/> members and its characters' public ones: the others hold the
     /// first player's values (<see cref="World.Player"/>), which <see cref="FactionOf"/> and <see cref="SeatOf"/> give for any viewer.
     /// </summary>
@@ -66,11 +71,18 @@ public sealed class ReplicationParts
         Snapshot = snapshot;
         _facts = facts;
         PublishSerial = world.PublishSerial;
-        _bySlot = new CharacterSnapshot?[world.Characters.Previous.Length];
-
-        foreach (var c in snapshot.Characters)
+        var shownSlots = world.ShownSlots;
+        if (shownSlots.Length >= world.Characters.Previous.Length)
         {
-            if ((uint)c.Id.Slot < (uint)_bySlot.Length) _bySlot[c.Id.Slot] = c;
+            _bySlot = shownSlots;
+        }
+        else
+        {
+            _bySlot = new CharacterSnapshot?[world.Characters.Previous.Length];
+            foreach (var c in snapshot.Characters)
+            {
+                if ((uint)c.Id.Slot < (uint)_bySlot.Length) _bySlot[c.Id.Slot] = c;
+            }
         }
     }
 
@@ -113,7 +125,7 @@ public sealed class ReplicationParts
     /// The public characters by the zone they stand in, in slot order within a zone: what a zone's chunk is encoded from. Made on first use, once
     /// for the publish.
     /// </summary>
-    public IReadOnlyDictionary<ZoneCoordinate, List<CharacterSnapshot>> ByZone => _byZone ??= GroupByZone();
+    public IReadOnlyDictionary<ZoneCoordinate, List<CharacterSnapshot>> ByZone => LazyInitializer.EnsureInitialized(ref _byZone, GroupByZone);
 
     /// <summary>
     /// The machines' views with no storage shown: <see cref="WorldSnapshot.Machines"/>'s neutral value, which a seat's
@@ -137,15 +149,20 @@ public sealed class ReplicationParts
     Dictionary<string, int> MachineZones() => _machineZones ??= _world.FactionParts.MachineZones(_world);
 
     /// <summary>
-    /// Makes every part that is made on first use and reads the live world (the characters by zone, the machines, their sites and zones), so
+    /// Frozen per-zone ground item revisions for <see cref="SpatialLists"/>.
+    /// </summary>
+    internal IReadOnlyDictionary<int, long> GroundZoneRevisions => _groundZoneRevisions ??= _world.GroundItems.PublishedZoneRevisions();
+
+    /// <summary>
+    /// Makes every part that is made on first use and reads the live world (the machines, their sites and zones), so
     /// that what reads the parts after this does not touch the world: the capture of a send does it on the world's thread
     /// (<see cref="ReplicationCapture"/>).
     /// </summary>
     internal void Freeze()
     {
-        _ = ByZone;
         _ = MachineSites;
         _ = MachineZones();
+        _ = GroundZoneRevisions;
     }
 
     /// <summary>
@@ -169,6 +186,19 @@ public sealed class ReplicationParts
     #endregion
 
     #region Faction parts
+
+    /// <summary>
+    /// Whether each owner faction is friendly to the faction <see cref="FriendlyMachines"/> picks for: one per thread, as the factions are finished
+    /// on the workers, emptied at each call.
+    /// </summary>
+    [ThreadStatic]
+    static Dictionary<int, bool>? s_friendlyOwners;
+
+    /// <summary>
+    /// Reusable tutorial scratch lists per worker thread for <see cref="FinishFaction"/> so faction captures do not allocate per faction.
+    /// </summary>
+    [ThreadStatic]
+    static World.TutorialScratch? s_tutorialScratch;
 
     /// <summary>
     /// The faction parts made so far, by <see cref="PlayerFaction.Index"/>.
@@ -223,6 +253,22 @@ public sealed class ReplicationParts
     Data.Gameplay.AccessTier[] _machineUseAccess = [];
 
     /// <summary>
+    /// Indices into <see cref="PublicMachines"/> grouped by owner faction, built once in <see cref="FindMachineOwners"/>.
+    /// </summary>
+    Dictionary<int, List<int>>? _machinesByOwner;
+
+    /// <summary>
+    /// Indices into <see cref="PublicMachines"/> whose <see cref="Construction.BuildSite.UseAccess"/> is not <see cref="Data.Gameplay.AccessTier.Private"/>.
+    /// </summary>
+    List<int>? _nonPrivateMachines;
+
+    /// <summary>
+    /// Per-thread scratch list of machine indices sorted before materializing <see cref="FriendlyMachines"/>.
+    /// </summary>
+    [ThreadStatic]
+    static List<int>? s_friendlyIndices;
+
+    /// <summary>
     /// The part of <paramref name="faction"/>: made once for the publish, however many seats play it.
     /// </summary>
     public FactionPart FactionOf(PlayerFaction faction)
@@ -240,13 +286,14 @@ public sealed class ReplicationParts
     public void CountFactions(IEnumerable<PlayerFaction> factions) => _censuses = FactionCensus.Of(_world, factions);
 
     /// <summary>
-    /// Makes the parts of <paramref name="factions"/> that are not made yet, one per <see cref="PlayerFaction.Index"/>: each faction's views one
-    /// after the other, in order, as one batch (<see cref="StartFactions"/>), then what the factions' other members are made from alike
-    /// (<see cref="MakeShared"/>), then each faction's characters and friendly machines (<see cref="FinishFaction"/>) on the world's workers, a
-    /// faction's by one worker, while the calling thread waits (fewer than <see cref="World.ParallelFromJobs"/> factions: on the calling thread,
-    /// in order). A worker reads the tick's state and writes its faction's pending part alone, and the parts are put together here in the order
-    /// given, so the result is the same whatever the thread count. A faction's machines are the list it was handed at the publish before while
-    /// they are the same views (<see cref="FactionPartCache"/>). Called on the thread that ticks the world, between ticks.
+    /// Makes the parts of <paramref name="factions"/> that are not made yet, one per <see cref="PlayerFaction.Index"/>: each faction's views whose
+    /// makers keep caches one after the other, in order, as one batch (<see cref="StartFactions"/>), then what the factions' other members are made
+    /// from alike (<see cref="MakeShared"/>), then each faction's views that only read, its characters and its friendly machines
+    /// (<see cref="FinishFaction"/>) on the world's workers, a faction's by one worker, while the calling thread waits (fewer than
+    /// <see cref="World.ParallelFromJobs"/> factions: on the calling thread, in order). A worker reads the tick's state and writes its faction's
+    /// pending part alone, and the parts are put together here in the order given, so the result is the same whatever the thread count. A faction's
+    /// machines are the list it was handed at the publish before while they are the same views (<see cref="FactionPartCache"/>). Called on the
+    /// thread that ticks the world, between ticks.
     /// </summary>
     internal void PrepareFactions(IReadOnlyCollection<PlayerFaction> factions)
     {
@@ -263,10 +310,11 @@ public sealed class ReplicationParts
     }
 
     /// <summary>
-    /// The parts of the factions of <paramref name="factions"/> that have none yet, up to their views and relation rows, in the order given. The
-    /// views are made on the calling thread, one faction after the other: their makers keep caches of their own and ask the mods' text sources.
-    /// They are made as one batch (<see cref="Publishing.FactionViewBatch"/>), so what the factions' views are made from alike (the standing
-    /// crafting stations, the market's settlements) is made once for them all.
+    /// The parts of the factions of <paramref name="factions"/> that have none yet, up to their views whose makers keep caches and their relation
+    /// rows, in the order given (<see cref="World.CachedFactionViewsOf"/>). These are made on the calling thread, one
+    /// faction after the other: their makers keep caches of their own and ask the mods' text sources. They are made as one batch
+    /// (<see cref="Publishing.FactionViewBatch"/>), so what the factions' views are made from alike (the standing crafting stations, the market's
+    /// settlements) is made once for them all.
     /// </summary>
     PendingFaction[] StartFactions(IReadOnlyCollection<PlayerFaction> factions)
     {
@@ -288,18 +336,24 @@ public sealed class ReplicationParts
     }
 
     /// <summary>
-    /// A faction's part up to its characters' fills: its views and its relation row.
+    /// A faction's part up to what runs on the workers: its census, its views whose makers keep caches and its relation row.
     /// </summary>
     PendingFaction StartFaction(PlayerFaction faction)
     {
         var census = _censuses is not null && _censuses.TryGetValue(faction, out var counted) ? counted : FactionCensus.Of(_world, [faction])[faction];
-        var views = _world.FactionViewsOf(faction, census);
+        var views = _world.CachedFactionViewsOf(faction, census);
         var relations = _facts.Population?.Relations;
         bool hostileToAll = relations is null || faction.Index < 0;
         IReadOnlyList<bool> hostileRow = hostileToAll ? [] : _world.HostileRowOf(faction, relations!);
 
-        return new PendingFaction(faction, views, hostileToAll, hostileRow);
+        return new PendingFaction(faction, census, views, hostileToAll, hostileRow);
     }
+
+    /// <summary>
+    /// Living player character slots grouped by faction index, built once per capture in <see cref="MakeShared"/> so faction scans do not rescan
+    /// all player characters per faction.
+    /// </summary>
+    Dictionary<int, List<int>>? _playerSlotsByFaction;
 
     /// <summary>
     /// Makes every part made on first use that <see cref="FinishFaction"/> reads (the public machines, their owners and public-use marks, the
@@ -311,6 +365,7 @@ public sealed class ReplicationParts
         var production = _world.SystemOf<ProductionSystem>();
 
         FindMachineOwners(production);
+        _ = PlayerSlotsByFaction();
         _ = ShopKeepers();
         _ = SleepersIn();
         _ = Fighters();
@@ -320,25 +375,65 @@ public sealed class ReplicationParts
     }
 
     /// <summary>
-    /// Fills the characters <paramref name="pending"/>'s faction singles out and picks its friendly machines; run by one worker for a faction,
-    /// beside the other factions'. It reads the tick's state as the publish's own fills do (<see cref="World.ForFaction"/>), the publish's
-    /// characters, the relations and what <see cref="MakeShared"/> made, and writes <paramref name="pending"/> alone: no cache, no shared list.
+    /// Groups living player character slots by faction index in a single pass over <see cref="ColdColumn.Player"/>.
+    /// </summary>
+    Dictionary<int, List<int>> PlayerSlotsByFaction()
+    {
+        if (_playerSlotsByFaction is not null) return _playerSlotsByFaction;
+
+        var byFaction = new Dictionary<int, List<int>>();
+        var table = _world.Characters;
+        var prev = table.Previous;
+        var next = table.Next;
+        var roster = _world.Players;
+        int fallbackFaction = roster.Factions[0].Index;
+        foreach (int slot in table.Slots(ColdColumn.Player))
+        {
+            if ((!prev[slot].Alive && !next[slot].Alive) || table.Cold(slot) is not { IsPlayer: true } cold) continue;
+
+            int faction = roster.Of(cold.Faction)?.Index ?? fallbackFaction;
+            if (!byFaction.TryGetValue(faction, out var list)) byFaction[faction] = list = [];
+            list.Add(slot);
+        }
+
+        return _playerSlotsByFaction = byFaction;
+    }
+
+    /// <summary>
+    /// Makes the views of <paramref name="pending"/>'s faction that only read (<see cref="World.ScanFaction"/>, with a tutorial scratch of its own)
+    /// and puts them in its views, fills the characters it singles out and picks its friendly machines; run by one worker for a faction, beside
+    /// the other factions'. It reads the tick's state as the publish's own fills do (<see cref="World.ForFaction"/>), the publish's characters,
+    /// the relations, the faction's census and what <see cref="MakeShared"/> made, and writes <paramref name="pending"/> alone: no cache, no
+    /// shared list, no mod, no <see cref="World.ParallelFor(int, System.Action{int})"/> (the pool is not reentrant).
     /// </summary>
     void FinishFaction(PendingFaction pending, ProductionSystem? production)
     {
+        var scan = _world.ScanFaction(pending.Faction, pending.Census, s_tutorialScratch ??= new World.TutorialScratch(), _playerSlotsByFaction);
+        pending.Views = World.WithScan(pending.Views, in scan);
         pending.Characters = SingledOutByFaction(pending.Faction);
         pending.Machines = FriendlyMachines(pending.Faction, production);
     }
 
     /// <summary>
-    /// A faction's part while its characters are being filled and its machines picked.
+    /// A faction's part while its views that only read are made, its characters filled and its machines picked.
     /// </summary>
-    sealed class PendingFaction(PlayerFaction faction, WorldSnapshot views, bool hostileToAll, IReadOnlyList<bool> hostileRow)
+    sealed class PendingFaction(PlayerFaction faction, FactionCensus census, WorldSnapshot views, bool hostileToAll, IReadOnlyList<bool> hostileRow)
     {
         /// <summary>
         /// The faction.
         /// </summary>
         public PlayerFaction Faction { get; } = faction;
+
+        /// <summary>
+        /// The faction's squads and heads as the send counted them.
+        /// </summary>
+        public FactionCensus Census { get; } = census;
+
+        /// <summary>
+        /// The faction's views: those whose makers keep caches (<see cref="World.CachedFactionViewsOf"/>), then with those that only read put in
+        /// (<see cref="FinishFaction"/>).
+        /// </summary>
+        public WorldSnapshot Views { get; set; } = views;
 
         /// <summary>
         /// The characters the faction singles out, filled for it, in slot order.
@@ -353,12 +448,12 @@ public sealed class ReplicationParts
         /// <summary>
         /// The part, with the fills made and <paramref name="machines"/> for its friendly machines.
         /// </summary>
-        public FactionPart Finish(IReadOnlyList<MachineSnapshot> machines) => new(Faction, views, Characters, hostileToAll, hostileRow, machines);
+        public FactionPart Finish(IReadOnlyList<MachineSnapshot> machines) => new(Faction, Views, Characters, hostileToAll, hostileRow, machines);
     }
 
     /// <summary>
     /// The characters whose faction members differ from neutral for <paramref name="faction"/>, filled for it, in slot order: its shopkeepers, the
-    /// sleepers in its buildings and the NPCs fighting its characters, each once.
+    /// sleepers in its buildings, NPCs fighting its characters and wearers with cosmetic overrides, each once.
     /// </summary>
     List<CharacterSnapshot> SingledOutByFaction(PlayerFaction faction)
     {
@@ -367,7 +462,15 @@ public sealed class ReplicationParts
         AddSources(sources, ShopKeepers(), faction);
         AddSources(sources, SleepersIn(), faction);
         AddSources(sources, Fighters(), faction);
-        AddSources(sources, OwnLooks(), faction);
+
+        if (_world.PvpHiddenSlots)
+        {
+            foreach (var group in OwnLooks().Values)
+            {
+                foreach (var wearer in group) sources.TryAdd(wearer.Id.Slot, wearer);
+            }
+        }
+        else AddSources(sources, OwnLooks(), faction);
 
         var singled = new List<CharacterSnapshot>(sources.Count);
         foreach (var c in sources.Values) singled.Add(_world.ForFaction(c, _facts, faction));
@@ -428,19 +531,23 @@ public sealed class ReplicationParts
     }
 
     /// <summary>
-    /// The human characters with a hidden-slots look (<see cref="CharacterCold.OwnAppearance"/>) when the server keeps hidden slots local
-    /// (<see cref="World.LocalHiddenSlots"/>), by their own faction, in slot order; made on first use.
+    /// The human characters with a hidden-slots look (<see cref="CharacterCold.OwnAppearance"/>) when visibility depends on the viewer,
+    /// by their own faction, in slot order; made on first use.
     /// </summary>
     Dictionary<int, List<CharacterSnapshot>> OwnLooks()
     {
         if (_ownLooks is not null) return _ownLooks;
 
         var looks = new Dictionary<int, List<CharacterSnapshot>>();
-        if (!_world.LocalHiddenSlots) return _ownLooks = looks;
+        if (!_world.LocalHiddenSlots && !_world.PvpHiddenSlots) return _ownLooks = looks;
 
         foreach (var human in Humans())
         {
-            if (human.Faction < 0 || _world.Characters.Cold(human.Id.Slot)?.OwnAppearance is null) continue;
+            if (human.Faction < 0 || _world.Characters.Cold(human.Id.Slot) is not { OwnAppearance: not null } cold) continue;
+
+            // Warm the mutable bulge cache before multiple faction workers read the same look.
+            if (_world.PvpHiddenSlots) _ = cold.DrawnOwnAppearance(_world.ModFaults);
+
             if (!looks.TryGetValue(human.Faction, out var list)) looks[human.Faction] = list = [];
 
             list.Add(human);
@@ -488,39 +595,86 @@ public sealed class ReplicationParts
     List<MachineSnapshot> FriendlyMachines(PlayerFaction faction, ProductionSystem? production)
     {
         var friendly = new List<MachineSnapshot>();
-        if (production is null || _machineOwners is not { } owners) return friendly;
+        if (production is null || _machineOwners is not { } owners || _machinesByOwner is not { } byOwner) return friendly;
 
         var machines = PublicMachines;
         var useAccess = _machineUseAccess;
         var relations = _world.Players.Relations;
-        var known = new Dictionary<int, bool>();
+        var known = s_friendlyOwners ??= [];
+        known.Clear();
+        var indices = s_friendlyIndices ??= [];
+        indices.Clear();
 
-        for (int i = 0; i < owners.Length; i++)
+        foreach (var (owner, list) in byOwner)
         {
-            if (!known.TryGetValue(owners[i], out bool yes)) known[owners[i]] = yes = production.IsFriendlyOwner(_world, faction, owners[i]);
-            bool allowed = useAccess[i] != Data.Gameplay.AccessTier.Private
-                && (relations is not null ? relations.AllowsAccess(useAccess[i], faction.Index, owners[i]) : useAccess[i] == Data.Gameplay.AccessTier.Public);
-            if (yes || allowed) friendly.Add(machines[i]);
+            bool yes = production.IsFriendlyOwner(_world, faction, owner);
+            known[owner] = yes;
+            if (yes) indices.AddRange(list);
         }
 
+        if (_nonPrivateMachines is { Count: > 0 } nonPrivate)
+        {
+            for (int k = 0; k < nonPrivate.Count; k++)
+            {
+                int i = nonPrivate[k];
+                int owner = owners[i];
+                if (known.TryGetValue(owner, out bool already) && already) continue;
+
+                bool allowed = relations is not null
+                    ? relations.AllowsAccess(useAccess[i], faction.Index, owner)
+                    : useAccess[i] == Data.Gameplay.AccessTier.Public;
+                if (allowed) indices.Add(i);
+            }
+        }
+
+        if (indices.Count == 0) return friendly;
+
+        indices.Sort();
+        friendly.Capacity = indices.Count;
+        for (int k = 0; k < indices.Count; k++) friendly.Add(machines[indices[k]]);
         return friendly;
     }
 
     /// <summary>
     /// Finds the owner faction and usage access tier of each machine of <see cref="PublicMachines"/>, reused while machines and buildings have not
-    /// changed.
+    /// changed, and groups machine indices by owner and non-private access once per publish.
     /// </summary>
     void FindMachineOwners(ProductionSystem? production)
     {
         if (_machineOwners is not null) return;
 
         (_machineOwners, _machineUseAccess) = _world.FactionParts.MachineOwners(_world, PublicMachines, production);
+        var byOwner = new Dictionary<int, List<int>>();
+        List<int>? nonPrivate = null;
+        for (int i = 0; i < _machineOwners.Length; i++)
+        {
+            int owner = _machineOwners[i];
+            if (!byOwner.TryGetValue(owner, out var list)) byOwner[owner] = list = [];
+            list.Add(i);
+
+            if (_machineUseAccess[i] != Data.Gameplay.AccessTier.Private)
+                (nonPrivate ??= []).Add(i);
+        }
+
+        _machinesByOwner = byOwner;
+        _nonPrivateMachines = nonPrivate;
     }
 
     /// <summary>
-    /// The human characters of the publish.
+    /// The human characters of the publish, collected via <see cref="ColdColumn.Player"/> instead of scanning all NPCs.
     /// </summary>
-    List<CharacterSnapshot> Humans() => _humans ??= [.. Characters.Where(static c => c.IsPlayer)];
+    List<CharacterSnapshot> Humans()
+    {
+        if (_humans is not null) return _humans;
+
+        var humans = new List<CharacterSnapshot>();
+        foreach (int slot in _world.Characters.Slots(ColdColumn.Player))
+        {
+            if (Character(slot) is { IsPlayer: true } c) humans.Add(c);
+        }
+
+        return _humans = humans;
+    }
 
     /// <summary>
     /// The unconscious and sleeping NPCs, each with the owners of the complete buildings with doors round it (found in one pass over the buildings
@@ -531,13 +685,14 @@ public sealed class ReplicationParts
         if (_downed is not null) return _downed;
 
         var downed = new List<(CharacterSnapshot, List<int>)>();
+        var scratch = new List<int>();
         foreach (var c in Characters)
         {
             if (!_world.IsDownedNpc(c.Id.Slot)) continue;
 
-            var owners = new List<int>();
-            _world.BuildingOwnersAt(c.Position, owners);
-            if (owners.Count > 0) downed.Add((c, owners));
+            scratch.Clear();
+            _world.BuildingOwnersAt(c.Position, scratch);
+            if (scratch.Count > 0) downed.Add((c, [.. scratch]));
         }
 
         return _downed = downed;
@@ -569,16 +724,29 @@ public sealed class ReplicationParts
     /// it: read only the members of <see cref="OverlayUnits.Details"/> from them, which the character and the faction decide, so they are the same
     /// whichever seat's copy this is. What a send puts in the faction's overlay once, for all its seats (docs/replication.md "Zone chunks and overlays").
     /// </summary>
-    public IReadOnlyList<CharacterSnapshot> DetailsOf(PlayerFaction faction)
-    {
-        var bySlot = new SortedDictionary<int, CharacterSnapshot>();
+    public IReadOnlyList<CharacterSnapshot> DetailsOf(PlayerFaction faction) =>
+        CollectDetails(_seats.Values.Where(p => p.Seat.Faction.Index == faction.Index));
 
-        foreach (var part in _seats.Values.Where(p => p.Seat.Faction.Index == faction.Index))
+    /// <summary>
+    /// Capture membership while seats are stable. Preserve insertion order including parts made earlier in this publish.
+    /// </summary>
+    internal ILookup<int, SeatPart> DetailSeats() => _seats.Values.ToLookup(static p => p.Seat.Faction.Index);
+
+    /// <summary>
+    /// Merge only the frozen character lists. The encoding worker must never dereference a live player seat.
+    /// </summary>
+    internal static IReadOnlyList<CharacterSnapshot> CollectDetails(IEnumerable<SeatPart> seats)
+    {
+        SortedDictionary<int, CharacterSnapshot>? bySlot = null;
+        foreach (var part in seats)
         {
-            foreach (var c in part.Characters.Where(static c => c.Selected || c.Inspected)) bySlot.TryAdd(c.Id.Slot, c);
+            foreach (var c in part.Characters)
+            {
+                if (c.Selected || c.Inspected) (bySlot ??= []).TryAdd(c.Id.Slot, c);
+            }
         }
 
-        return [.. bySlot.Values];
+        return bySlot is null ? [] : [.. bySlot.Values];
     }
 
     /// <summary>
@@ -607,7 +775,7 @@ public sealed class ReplicationParts
         var views = _world.SeatViewsOf(in vf, machines, _facts.Combat);
         var koAttacker = vf.KoSlot >= 0 ? _world.Characters.IdOf(vf.KoSlot) : CharacterId.None;
 
-        return new PendingSeat(seat, vf, views, [.. SingledOutBy(in vf)], [.. shown], koAttacker);
+        return new PendingSeat(seat, vf, views, SingledOutBy(in vf), [.. shown], koAttacker);
     }
 
     /// <summary>
@@ -639,6 +807,13 @@ public sealed class ReplicationParts
     void FillSlot(List<(PendingSeat Seat, int Place)> asked)
     {
         var source = asked[0].Seat.Sources[asked[0].Place];
+        if (asked.Count == 1)
+        {
+            var (seat, place) = asked[0];
+            seat.Filled[place] = _world.ForViewer(source, _facts, in seat.Facts);
+            return;
+        }
+
         var viewers = asked.Select(static a => a.Seat.Facts).ToArray();
         var filled = new CharacterSnapshot[asked.Count];
 
@@ -682,7 +857,7 @@ public sealed class ReplicationParts
     /// <summary>
     /// The public characters the viewer of <paramref name="vf"/> singles out, in slot order: whoever its seat members can differ for.
     /// </summary>
-    List<CharacterSnapshot> SingledOutBy(in World.ViewerFacts vf)
+    CharacterSnapshot[] SingledOutBy(in World.ViewerFacts vf)
     {
         var viewer = vf.Viewer;
         var ids = new List<CharacterId>(viewer.Selection) { viewer.Inspected, vf.Pointed, viewer.OpenLoot };

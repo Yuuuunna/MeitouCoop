@@ -142,10 +142,21 @@ public sealed record DebugFreeBuild(bool On) : DebugCommand;
 public sealed record DebugDiscoverTowns : DebugCommand;
 
 /// <summary>
-/// Removes dead non-player corpses (not carried or held in a cage/bed) and severed limbs on the ground, either across the loaded world or within
+/// Forces the world's weather to the WEATHER record <see cref="WeatherId"/> everywhere, or returns to each region's schedule when null.
+/// </summary>
+public sealed record DebugSetWeather(string? WeatherId) : DebugCommand;
+
+/// <summary>
+/// Removes NPC and optionally player corpses (unless carried or held in a cage/bed) and severed limbs on the ground, either across the loaded world or within
 /// <see cref="Radius"/> metres of <see cref="At"/> when <see cref="Radius"/> is positive.
 /// </summary>
-public sealed record DebugClearCorpses(Vector2? At = null, float Radius = 0) : DebugCommand;
+public sealed record DebugClearCorpses(Vector2? At = null, float Radius = 0) : DebugCommand
+{
+    /// <summary>
+    /// Also remove dead player characters for this clear only.
+    /// </summary>
+    public bool IncludePlayers { get; init; }
+}
 
 /// <summary>
 /// Toggles hiding the giving admin seat's player name from overhead nametags and co-selector labels (<see cref="PlayerSeat.HideName"/>).
@@ -681,7 +692,7 @@ static class DebugCheats
         int cadence = (int)Math.Max(1, MathF.Round(1 / (world.TickSeconds * HealPerSecond)));
         if (!force && world.Tick % cadence != 0) return;
         var table = world.Characters;
-        for (int s = 0; s < table.HighWater; s++)
+        foreach (int s in table.Slots(ColdColumn.Player))
         {
             if (!table.Next[s].Alive || table.Cold(s) is not { IsPlayer: true, Medical: { Dead: false } medical } cold) continue;
             if (world.Players.OfCharacter(cold) is { AutoHeal: true }) HealPlayer(world, data, assembly, table, s, cold, medical);
@@ -1084,6 +1095,9 @@ static class DebugCheats
             case DebugDiscoverTowns discover when data is not null:
                 DiscoverTowns(world, data, discover);
                 break;
+            case DebugSetWeather weather:
+                SetWeather(world, data, weather);
+                break;
             case DebugUnlockResearch unlock when data is not null:
                 world.Post(unlock, $"Research unlocked: {FactionOf(world, unlock).Research.CompleteAll(data.Db)} finished.");
                 break;
@@ -1168,7 +1182,7 @@ static class DebugCheats
     }
 
     /// <summary>
-    /// Removes dead non-player corpses (not carried or held) and severed limbs on the ground; must run in <see cref="TablePhase.Commit"/>.
+    /// Removes eligible corpses and severed limbs on the ground; must run in <see cref="TablePhase.Commit"/>.
     /// Returns the number of corpses and severed limbs removed.
     /// </summary>
     internal static (int Corpses, int Limbs) ClearCorpses(World world, DebugClearCorpses clear)
@@ -1182,7 +1196,8 @@ static class DebugCheats
         var corpses = new List<CharacterId>();
         for (int s = 0; s < table.HighWater; s++)
         {
-            if (!table.Next[s].Alive || table.Cold(s) is not { IsPlayer: false, Medical.Dead: true } cold) continue;
+            if (!table.Next[s].Alive || table.Cold(s) is not { Medical.Dead: true } cold) continue;
+            if (cold.IsPlayer && !clear.IncludePlayers) continue;
             if (!cold.CarriedBy.IsNone || cold.InSomething != Locks.HeldState.None) continue;
             if (bounded && !WithinRadius(table.Next[s].Position, clear.At!.Value, r2)) continue;
 
@@ -1238,6 +1253,27 @@ static class DebugCheats
         }
 
         world.Post(discover, $"{found} location(s) added to the map.");
+    }
+
+    /// <summary>
+    /// The debug menu's Weather row: forces the world's weather to the picked WEATHER record, or returns to each region's schedule when
+    /// <see cref="DebugSetWeather.WeatherId"/> is null; an unknown or non-WEATHER record id is ignored.
+    /// </summary>
+    static void SetWeather(World world, PopulationData? data, DebugSetWeather command)
+    {
+        if (command.WeatherId is null)
+        {
+            world.ForcedWeatherId = null;
+            world.ForcedWeatherRevision++;
+            world.Post(command, "Weather returned to the region schedule.");
+            return;
+        }
+
+        if (data?.Db.Find(command.WeatherId) is not { Type: FcsRecordType.Weather } record) return;
+
+        world.ForcedWeatherId = record.StringId;
+        world.ForcedWeatherRevision++;
+        world.Post(command, $"Weather set to {record.Name}.");
     }
 
     /// <summary>
@@ -1439,9 +1475,18 @@ static class DebugCheats
         {
             if (!table.TryResolveNext(id, out int slot) || table.Cold(slot)?.Stats is not { } stats) continue;
 
-            foreach (var (stat, value) in set.Stats) stats[stat] = value;
+            foreach (var (stat, value) in set.Stats) SetStat(stats, stat, value);
             foreach (var skill in skills) skill.Set(stats, set.ModSkills[skill.Id]);
         }
+    }
+
+    /// <summary>
+    /// Sets one stat (built-in or code mod skill) on <paramref name="stats"/> when <paramref name="value"/> is finite.
+    /// </summary>
+    internal static void SetStat(CharacterStats stats, StatsEnumerated stat, float value)
+    {
+        if (stat == StatsEnumerated.None || !float.IsFinite(value)) return;
+        stats[stat] = value;
     }
 
     /// <summary>
@@ -1732,7 +1777,7 @@ static class DebugCheats
             yield break;
         }
 
-        for (int s = 0; s < table.HighWater; s++)
+        foreach (int s in table.Slots(ColdColumn.Player))
             if (table.Next[s].Alive && table.Cold(s) is { IsPlayer: true } c && world.Players.OfCharacter(c) == faction) yield return (s, c);
     }
 

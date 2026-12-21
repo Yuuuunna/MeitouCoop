@@ -482,7 +482,7 @@ sealed unsafe class TracedGrass : IDisposable
     /// <summary>
     /// The cards of the map's patches into its finest level (<see cref="Map"/>), a thread a card, a row of groups a patch.
     /// </summary>
-    const string MarkSource = """
+    internal const string MarkSource = """
         #version 460
         #extension GL_EXT_buffer_reference : require
         #extension GL_EXT_buffer_reference_uvec2 : require
@@ -529,7 +529,7 @@ sealed unsafe class TracedGrass : IDisposable
     /// <summary>
     /// A coarser level of the map: each cell the largest of the four under it.
     /// </summary>
-    const string MipSource = """
+    internal const string MipSource = """
         #version 460
         layout(local_size_x = 8, local_size_y = 8) in;
         layout(set = 0, binding = 0, std430) buffer Map { uint map[]; };
@@ -1146,7 +1146,7 @@ sealed unsafe class TracedGrass : IDisposable
         _yielder?.Dispose();
         _indices.Dispose();
         _map?.Dispose();
-        foreach (var upload in _mapPatches ?? []) _ctx.Device.Allocator.Free(upload);
+        foreach (var upload in _mapPatches ?? []) _ctx.Device.DeferFree(upload);
         _ctx.Shaders.Dispose(_program);
         _ctx.Shaders.Dispose(_markProgram);
         _ctx.Shaders.Dispose(_mipProgram);
@@ -1197,7 +1197,6 @@ sealed unsafe class TracedGrass : IDisposable
             if (pending) complete = false;
             if (entry is null) continue;
 
-            entry.LastUsed = frame;
             _shown.Add((entry, patch.Sprite, patch.Sunk, patch.Coverage));
             if (patch.Sway != 0f)
             {
@@ -1257,6 +1256,9 @@ sealed unsafe class TracedGrass : IDisposable
         int blades = Math.Min(patch.Blades, MaxBlades);
         int hash = CollectCuts(patch, cuts);
         bool have = _entries.TryGetValue(patch.Key, out var entry);
+
+        // MakeRoom must leave this patch alive until we either return it or replace it. Its corner can be farther than its page bounds.
+        if (have) entry!.LastUsed = frame;
 
         // A patch come within the sway's reach is built again to be refittable.
         if (have && entry!.Blades == blades && entry.CutHash == hash && (entry.Updatable || !Sways(patch, _eye))) return entry;

@@ -41,7 +41,8 @@ program, or a pipeline by its name when its program is shared (`IGpuContext.Guar
 the next start that finds it logs each, records them as faulted for that device and driver in `pipeline-faults.txt` (a made one is recorded as
 made, once) and the renderer does without them (`SkyRenderer` falls back to the simple sky; `WorldObjectRenderer` falls back to `objects lean` /
 `objects solid lean`, dithers see-through items in the opaque pass, and turns off building mip feedback; `CharacterRenderer` dithers its
-see-through items when `characters see-through` faulted, #2596). Deleting `pipeline-faults.txt` tries again; a
+see-through items when `characters see-through` faulted, #2596). Foliage mesh colour variants and debris switch independently to
+[lean lighting](render-objects.md#lean-lighting) after a fault, keeping geometry, cut-outs and texture feedback. Deleting `pipeline-faults.txt` tries again; a
 new driver version starts clean. Only the game's device guards (tests' devices do not); Metal guards nothing (every program counts as
 made). `Prepare` has no caller: the loading warm-up draws what makes them, with the reflection (water in view or not) and cloud passes forced on and the portraits requested though the interface is hidden; parts a view may not draw (the terrain resolve's, the see-through items', the build menu's icons) make theirs at the first frame ([bench](bench.md) "Play benchmark").
 CommandList records bindings/draw/dispatch/transfer/dynamic rendering, preserving host pass order.
@@ -133,7 +134,7 @@ has less than a whole stride left for the buffer's last vertex. Every buffer wit
 (`GpuAllocator.VertexTailBytes`, at least the largest stride, 64), so the last vertex has a whole stride in every binding.
 - **Verified** (Vulkan spec, "Shader Out-of-Bounds Memory Access"): with robust buffer access a vertex input read "may instead be bounds
   checked against a range rounded down to the nearest multiple of the stride of its binding", and one read outside lets the binding's others
-  behave as outside too. The device does not enable `robustBufferAccess`; what a driver does without it is its own.
+  behave as outside too. `VulkanDevice` enables `robustBufferAccess` and Vulkan 1.3's `robustImageAccess` where supported.
 - **Verified** (`--screenshot` of #661's save and camera, RTX 4070, a scratch build zeroing bytes 12-43 of each object mesh's last vertex):
   the picture has the report's dark, texture-smeared triangles in the same places (the half of each `carpet1.mesh` quad that uses its last
   vertex). With the tail and without the zeroing the picture is pixel-identical to the one before, and the

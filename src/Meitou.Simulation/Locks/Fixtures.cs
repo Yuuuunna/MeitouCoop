@@ -118,6 +118,11 @@ public readonly record struct BedData(int Function, string? Clip, float Material
     /// The nodes a sleeper lies at: the bed's own, else with <paramref name="borrow"/> the lent ones (null: none, the position marker then).
     /// </summary>
     public UseNode[]? NodesFor(bool borrow) => Nodes ?? (borrow ? LentNodes : null);
+
+    /// <summary>
+    /// A bedroll: lain in on the floor (<c>sleeponfloor</c>: Camp Bed, Fish Bed), not in a raised bed (<c>sleepinbed</c>: Bed, Old Bed).
+    /// </summary>
+    public bool OnFloor => Clip == Data.Gameplay.AnimationLibrary.AnimalLyingRecord;
 }
 
 /// <summary>
@@ -409,6 +414,16 @@ public sealed class Fixture
     public IReadOnlyList<Meitou.Data.Save.SaveItem>? LoadedContents { get; set; }
 
     /// <summary>
+    /// Doors: last tick this door was added to the candidate list in <see cref="LockSystem"/>'s walker or leaf pass (derived, not hashed).
+    /// </summary>
+    internal long WalkCandidateStamp;
+
+    /// <summary>
+    /// Doors: last tick this door was added to the candidate list in <see cref="LockSystem"/>'s leaf pass (derived, not hashed).
+    /// </summary>
+    internal long LeafCandidateStamp;
+
+    /// <summary>
     /// Doors: the index in the building's <c>doors</c> list (the save's suffix), the motion state, the open amount 0..1, the door's own broken flag,
     /// <c>gatecode</c> and <c>wants lock</c>.
     /// </summary>
@@ -425,6 +440,10 @@ public sealed class Fixture
     /// Doors: the door's own broken flag.
     /// </summary>
     public bool DoorBroken { get; set; }
+    /// <summary>
+    /// A door that no longer needs opening for entry. A broken door counts even when its leaf is shut.
+    /// </summary>
+    internal bool OpenForEntry => DoorBroken || Motion is DoorMotion.Open or DoorMotion.Opening;
     /// <summary>
     /// Doors: the door's gate code (DoorStuff <c>+0x378</c>, saved as <c>gatecode</c>; docs/game/pathfinding.md "Gate codes"): 0 for a new door, -1
     /// once restored from a building state (the loader sets it and does not read the key, <c>FUN_1402a06a0</c>), a gate's first code once a gate-code
@@ -505,9 +524,18 @@ public sealed class Fixture
     /// </summary>
     internal DoorSpot? Spot { get; set; }
     /// <summary>
-    /// Doors: whether the door gate was asked for <see cref="Spot"/> already.
+    /// <see cref="SpotAsked"/>'s value: volatile, as the workers read it while one of them fills the spot (<see cref="FixtureRegistry.DoorSpotOf"/>).
     /// </summary>
-    internal bool SpotAsked { get; set; }
+    volatile bool _spotAsked;
+    /// <summary>
+    /// Doors: whether the door gate was asked for <see cref="Spot"/> already. Raised after the spot is written, so whoever reads it raised reads
+    /// the whole spot.
+    /// </summary>
+    internal bool SpotAsked
+    {
+        get => _spotAsked;
+        set => _spotAsked = value;
+    }
 
     /// <summary>
     /// Cages: the functionality's <c>restrains movement</c> (pole, peeler). Cages and beds: <c>use range</c>, and who is in it.

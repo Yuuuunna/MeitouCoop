@@ -5,7 +5,7 @@ namespace Meitou.Data.Gameplay.Construction;
 
 /// <summary>
 /// An input of a production recipe (a <c>consumes</c> entry): the ITEM, how many items its section holds (v0) and the level it loses per unit of work
-/// (v1 / 100).
+/// (v1 / 100, or the made item's <c>ingredients</c> v0 / 100 when those apply, <c>MachineData.DrawIngredients</c>).
 /// </summary>
 public readonly record struct RecipeInput(string Item, int Capacity, float Rate);
 
@@ -397,6 +397,16 @@ public sealed record MachineData
         function?.GetReferences("special tool") is [var tool, ..] ? tool.TargetStringId : null;
 
     /// <summary>
+    /// The original's <c>numOperatorsMax</c> (<c>+0x3ac</c>, <b>Verified</b> <c>FUN_1402a3750</c>): the BUILDING record's <c>max operators</c>
+    /// unless below 0, else its functionality's (<paramref name="missing"/> when neither sets it).
+    /// </summary>
+    public static int RawMaxOperators(GameRecord building, GameRecord? function, int missing = -1)
+    {
+        int own = building.GetInt("max operators", -1);
+        return own >= 0 ? own : function?.GetInt("max operators", missing) ?? missing;
+    }
+
+    /// <summary>
     /// What <paramref name="building"/> does: its first <c>functionality</c>, recipe, farm, crew, rate and storage; null when it has no functionality
     /// and no inventory.
     /// </summary>
@@ -418,11 +428,9 @@ public sealed record MachineData
         }
         var inputs = new List<RecipeInput>();
         RecipeOutput? output = function is null ? null : ReadRecipe(db, function, farm, inputs);
-        int maxOperators = building.GetInt("max operators", -1);
-        // The exe's +0x3ac (Verified, FUN_1402a3750): the BUILDING's value unless below 0, then the functionality's.
-        int rawOperators = maxOperators >= 0 ? maxOperators : function?.GetInt("max operators", -1) ?? -1;
+        int rawOperators = RawMaxOperators(building, function);
         bool wind = fn == GeneratorFunction && inputs.Count == 0;
-        if (maxOperators <= 0) maxOperators = Math.Max(1, function?.GetInt("max operators", 1) ?? 1);
+        int maxOperators = rawOperators > 0 ? rawOperators : Math.Max(1, function?.GetInt("max operators", 1) ?? 1);
         // Every machine's rate is shared by its operators: / the raw max operators when above 1, so a machine whose BUILDING says 0 is never divided
         // (Verified, FUN_14029e460, FUN_14029e7b0, FUN_1402b9aa0; each operator then adds the divided rate).
         if (rawOperators > 1) rate /= rawOperators;
@@ -475,7 +483,7 @@ public sealed record MachineData
 
     /// <summary>
     /// The inputs (<c>consumes</c>, added to <paramref name="inputs"/>) and the output (the first <c>produces</c> item the database has) of
-    /// a functionality.
+    /// a functionality; outside a farm, the output's <c>ingredients</c> then set the inputs' rates (<see cref="DrawIngredients"/>).
     /// </summary>
     static RecipeOutput? ReadRecipe(GameDatabase db, GameRecord function, FarmData? farm, List<RecipeInput> inputs)
     {
@@ -483,10 +491,32 @@ public sealed record MachineData
             if (db.Find(c.TargetStringId) is not null)
                 inputs.Add(new RecipeInput(c.TargetStringId, c.Values.Value0, farm is not null ? 1 : c.Values.Value1 * 0.01f));
 
-        if (function.GetReferences("produces") is [var p, ..] && db.Find(p.TargetStringId) is not null)
-            return new RecipeOutput(p.TargetStringId, p.Values.Value0);
+        if (function.GetReferences("produces") is not [var p, ..] || db.Find(p.TargetStringId) is not { } made)
+            return null;
 
-        return null;
+        if (farm is null) DrawIngredients(function, made, inputs);
+
+        return new RecipeOutput(p.TargetStringId, p.Values.Value0);
+    }
+
+    /// <summary>
+    /// The production building's item binding (<b>Verified</b>, <c>ProductionBuilding</c> slot 182 <c>FUN_1402a3c90</c>, which the loader
+    /// <c>FUN_14029e7b0</c> calls with the first <c>produces</c> item): when the made item has <c>ingredients</c> and the functionality does not
+    /// override them, every input's rate becomes 0 and each ingredient sets the input of its item to v0 / 100 (matched by item, not position);
+    /// otherwise the inputs keep the <c>consumes</c> v1 / 100. A crafting bench binds its crafts by its own slot 182 (<c>FUN_1402bb470</c>,
+    /// <see cref="CraftBench.Recipe"/>), which matches by position instead, so the two stay apart.
+    /// </summary>
+    static void DrawIngredients(GameRecord function, GameRecord made, List<RecipeInput> inputs)
+    {
+        var ingredients = made.GetReferences("ingredients");
+        if (ingredients.Count == 0 || function.GetBool("overrides ingredients")) return;
+
+        for (int k = 0; k < inputs.Count; k++) inputs[k] = inputs[k] with { Rate = 0 };
+
+        foreach (var ingredient in ingredients)
+            for (int k = 0; k < inputs.Count; k++)
+                if (inputs[k].Item == ingredient.TargetStringId)
+                    inputs[k] = inputs[k] with { Rate = ingredient.Values.Value0 * 0.01f };
     }
 
     /// <summary>

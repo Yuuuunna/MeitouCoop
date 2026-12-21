@@ -1,0 +1,316 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Meitou.Simulation.Ragdolls;
+
+namespace Meitou.Simulation.Navigation;
+
+/// <summary>
+/// One zone's gathered collision triangles of one kind (<see cref="RagdollGeometry"/>), filed under every 32-unit cell their plan bounds cover, each
+/// cell's in gathering order. Unique triangles are stored once and indexed per cell, then gathered on demand into a thread-local
+/// <see cref="TriangleColumns"/> buffer during visits. Never changed once filed, so read lock-free; a gather again or an eviction drops the whole
+/// object.
+/// </summary>
+internal sealed class ZoneCells
+{
+    /// <summary>
+    /// The coordinate floats a triangle has: the X, Y and Z of its three corners.
+    /// </summary>
+    const int Columns = 9;
+    /// <summary>
+    /// Most cells the occupancy bits (<see cref="_occupied"/>) cover, 512 KB of them; filed cells spread wider are looked up in the dictionary alone
+    /// (engine choice).
+    /// </summary>
+    const long MaxOccupancyCells = 1L << 22;
+
+    /// <summary>
+    /// Thread-local gather scratch buffer holding one cell's nine contiguous coordinate columns during <see cref="Visit"/>.
+    /// </summary>
+    [ThreadStatic]
+    static float[]? s_visitBuffer;
+
+    /// <summary>
+    /// A cell's run in <see cref="_cellTris"/>: its first entry and its triangles.
+    /// </summary>
+    struct CellRange
+    {
+        /// <summary>
+        /// The run's first entry in <see cref="_cellTris"/>.
+        /// </summary>
+        public int Start;
+        /// <summary>
+        /// The run's triangles (while filing: those filed so far).
+        /// </summary>
+        public int Count;
+    }
+
+    /// <summary>
+    /// Each cell's run, by cell column and row.
+    /// </summary>
+    readonly Dictionary<(int, int), CellRange> _cells;
+    /// <summary>
+    /// Each unique triangle's nine corner coordinates packed contiguously (Ax, Ay, Az, Bx, By, Bz, Cx, Cy, Cz).
+    /// </summary>
+    readonly float[] _triCoords;
+    /// <summary>
+    /// Triangle indices per cell run, ordered by gathering order within each cell.
+    /// </summary>
+    readonly int[] _cellTris;
+    /// <summary>
+    /// The lowest cell column with triangles (<see cref="int.MaxValue"/> for none).
+    /// </summary>
+    readonly int _minX;
+    /// <summary>
+    /// The highest cell column with triangles (<see cref="int.MinValue"/> for none).
+    /// </summary>
+    readonly int _maxX;
+    /// <summary>
+    /// The lowest cell row with triangles (<see cref="int.MaxValue"/> for none).
+    /// </summary>
+    readonly int _minZ;
+    /// <summary>
+    /// The highest cell row with triangles (<see cref="int.MinValue"/> for none).
+    /// </summary>
+    readonly int _maxZ;
+    /// <summary>
+    /// The rows the occupancy bits have a column (set with <see cref="_occupied"/>).
+    /// </summary>
+    readonly int _depth;
+    /// <summary>
+    /// One bit a cell within the bounds, by column then row, set for a cell with triangles: an empty cell is told without the dictionary. Null when
+    /// the bounds cover more than <see cref="MaxOccupancyCells"/>.
+    /// </summary>
+    readonly ulong[]? _occupied;
+
+    /// <summary>
+    /// Takes the filed cells, unique triangle coordinates and per-cell triangle indices, and marks the cells with triangles.
+    /// </summary>
+    ZoneCells(Dictionary<(int, int), CellRange> cells, float[] triCoords, int[] cellTris)
+    {
+        _cells = cells;
+        _triCoords = triCoords;
+        _cellTris = cellTris;
+        (_minX, _maxX, _minZ, _maxZ) = Bounds(cells);
+        _occupied = Occupancy(cells, _minX, _maxX, _minZ, _maxZ, out _depth);
+    }
+
+    /// <summary>
+    /// Files the triangles (three points each, world space) under every cell their plan bounds cover, in their order.
+    /// </summary>
+    public static ZoneCells File(List<Vector3> triangles)
+    {
+        int triCount = triangles.Count / 3;
+        if (triCount == 0) return new ZoneCells([], [], []);
+
+        var triCoords = PackTriangles(triangles, triCount);
+        var cells = new Dictionary<(int, int), CellRange>();
+        int entries = Pass(triangles, triCount, cells, null);
+        Place(cells);
+
+        var cellTris = new int[entries];
+        Pass(triangles, triCount, cells, cellTris);
+        return new ZoneCells(cells, triCoords, cellTris);
+    }
+
+    /// <summary>
+    /// The 32-unit cell (<see cref="RagdollSystem.TileSize"/>) of a world X or Z.
+    /// </summary>
+    public static int Cell(float v) => (int)MathF.Floor(v / RagdollSystem.TileSize);
+
+    /// <summary>
+    /// Hands the visitor the triangles of the cells in the box (cell columns <paramref name="cx0"/> to <paramref name="cx1"/>, rows
+    /// <paramref name="cz0"/> to <paramref name="cz1"/>), a cell at a time, column by column and each column's rows in order; the cells outside the
+    /// filed bounds, which have none, are skipped unasked.
+    /// </summary>
+    public void Visit<TVisitor>(int cx0, int cx1, int cz0, int cz1, ref TVisitor visitor) where TVisitor : struct, ITriangleColumnsVisitor
+    {
+        int x1 = Math.Min(cx1, _maxX);
+        int z0 = Math.Max(cz0, _minZ);
+        int z1 = Math.Min(cz1, _maxZ);
+        for (int x = Math.Max(cx0, _minX); x <= x1; x++)
+        {
+            for (int z = z0; z <= z1; z++)
+            {
+                if (!TryGetRange(x, z, out var range)) continue;
+
+                var buf = GatherColumns(range);
+                var run = new TriangleColumns(buf, range.Count, 0, range.Count);
+                visitor.Visit(in run);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gathers the triangles of <paramref name="range"/> into the thread-local column buffer as nine contiguous columns of length
+    /// <see cref="CellRange.Count"/>.
+    /// </summary>
+    float[] GatherColumns(CellRange range)
+    {
+        int count = range.Count;
+        int needed = count * Columns;
+        var buf = s_visitBuffer;
+        if (buf is null || buf.Length < needed)
+            s_visitBuffer = buf = new float[Math.Max(needed, 2 * (buf?.Length ?? 0))];
+
+        var triCoords = _triCoords;
+        var cellTris = _cellTris;
+        int start = range.Start;
+        int o1 = count, o2 = 2 * count, o3 = 3 * count, o4 = 4 * count;
+        int o5 = 5 * count, o6 = 6 * count, o7 = 7 * count, o8 = 8 * count;
+        for (int i = 0; i < count; i++)
+        {
+            int src = cellTris[start + i] * Columns;
+            buf[i] = triCoords[src];
+            buf[o1 + i] = triCoords[src + 1];
+            buf[o2 + i] = triCoords[src + 2];
+            buf[o3 + i] = triCoords[src + 3];
+            buf[o4 + i] = triCoords[src + 4];
+            buf[o5 + i] = triCoords[src + 5];
+            buf[o6 + i] = triCoords[src + 6];
+            buf[o7 + i] = triCoords[src + 7];
+            buf[o8 + i] = triCoords[src + 8];
+        }
+
+        return buf;
+    }
+
+    /// <summary>
+    /// Packs <paramref name="triCount"/> unique triangles contiguously into nine floats per triangle.
+    /// </summary>
+    static float[] PackTriangles(List<Vector3> triangles, int triCount)
+    {
+        var coords = new float[triCount * Columns];
+        for (int t = 0; t < triCount; t++)
+        {
+            Vector3 a = triangles[t * 3];
+            Vector3 b = triangles[t * 3 + 1];
+            Vector3 c = triangles[t * 3 + 2];
+            int dst = t * Columns;
+            coords[dst] = a.X;
+            coords[dst + 1] = a.Y;
+            coords[dst + 2] = a.Z;
+            coords[dst + 3] = b.X;
+            coords[dst + 4] = b.Y;
+            coords[dst + 5] = b.Z;
+            coords[dst + 6] = c.X;
+            coords[dst + 7] = c.Y;
+            coords[dst + 8] = c.Z;
+        }
+
+        return coords;
+    }
+
+    /// <summary>
+    /// The run of a cell within the bounds; false for a cell with none, told by its occupancy bit where there are bits.
+    /// </summary>
+    bool TryGetRange(int x, int z, out CellRange range)
+    {
+        if (_occupied is not null && !Occupied(_occupied, Bit(x, z, _minX, _minZ, _depth)))
+        {
+            range = default;
+            return false;
+        }
+
+        return _cells.TryGetValue((x, z), out range);
+    }
+
+    /// <summary>
+    /// The lowest and highest cell column and row with triangles; the empty bounds (minimums above maximums) for none.
+    /// </summary>
+    static (int MinX, int MaxX, int MinZ, int MaxZ) Bounds(Dictionary<(int, int), CellRange> cells)
+    {
+        int minX = int.MaxValue;
+        int maxX = int.MinValue;
+        int minZ = int.MaxValue;
+        int maxZ = int.MinValue;
+        foreach (var (x, z) in cells.Keys)
+        {
+            minX = Math.Min(minX, x);
+            maxX = Math.Max(maxX, x);
+            minZ = Math.Min(minZ, z);
+            maxZ = Math.Max(maxZ, z);
+        }
+
+        return (minX, maxX, minZ, maxZ);
+    }
+
+    /// <summary>
+    /// The occupancy bits of the cells within the bounds (<see cref="_occupied"/>) and their rows a column; null (and no rows) for no cells or
+    /// bounds wider than <see cref="MaxOccupancyCells"/>.
+    /// </summary>
+    static ulong[]? Occupancy(Dictionary<(int, int), CellRange> cells, int minX, int maxX, int minZ, int maxZ, out int depth)
+    {
+        depth = 0;
+        if (cells.Count == 0) return null;
+
+        long rows = (long)maxZ - minZ + 1;
+        long columns = (long)maxX - minX + 1;
+        if (columns > MaxOccupancyCells / rows) return null;
+
+        long size = columns * rows;
+
+        depth = (int)rows;
+        var bits = new ulong[(size + 63) >> 6];
+        foreach (var (x, z) in cells.Keys)
+        {
+            long bit = Bit(x, z, minX, minZ, depth);
+            bits[bit >> 6] |= 1UL << (int)bit;
+        }
+
+        return bits;
+    }
+
+    /// <summary>
+    /// The occupancy bit of a cell within the bounds: by column from <paramref name="minX"/>, then by row from <paramref name="minZ"/>.
+    /// </summary>
+    static long Bit(int x, int z, int minX, int minZ, int depth) => ((long)x - minX) * depth + ((long)z - minZ);
+
+    /// <summary>
+    /// Whether occupancy bit <paramref name="bit"/> is set.
+    /// </summary>
+    static bool Occupied(ulong[] bits, long bit) => (bits[bit >> 6] & (1UL << (int)bit)) != 0;
+
+    /// <summary>
+    /// One pass over the triangles and the cells each covers: without <paramref name="cellTris"/> it counts each cell's triangles (adding the
+    /// cells), with it writes each triangle's index at its cell's next entry. Returns the total entries (a triangle once per overlapped cell).
+    /// </summary>
+    static int Pass(List<Vector3> triangles, int triCount, Dictionary<(int, int), CellRange> cells, int[]? cellTris)
+    {
+        int entries = 0;
+        for (int t = 0; t < triCount; t++)
+        {
+            Vector3 a = triangles[t * 3];
+            Vector3 b = triangles[t * 3 + 1];
+            Vector3 c = triangles[t * 3 + 2];
+            var lo = Vector3.Min(a, Vector3.Min(b, c));
+            var hi = Vector3.Max(a, Vector3.Max(b, c));
+            for (int x = Cell(lo.X); x <= Cell(hi.X); x++)
+            {
+                for (int z = Cell(lo.Z); z <= Cell(hi.Z); z++)
+                {
+                    ref var range = ref CollectionsMarshal.GetValueRefOrAddDefault(cells, (x, z), out _);
+                    int at = range.Start + range.Count++;
+                    if (cellTris is not null) cellTris[at] = t;
+
+                    entries++;
+                }
+            }
+        }
+
+        return entries;
+    }
+
+    /// <summary>
+    /// Gives each counted cell its first entry, one after another, and sets its count back to none for the filling pass.
+    /// </summary>
+    static void Place(Dictionary<(int, int), CellRange> cells)
+    {
+        int next = 0;
+        foreach (var key in cells.Keys)
+        {
+            ref var range = ref CollectionsMarshal.GetValueRefOrNullRef(cells, key);
+            range.Start = next;
+            next += range.Count;
+            range.Count = 0;
+        }
+    }
+}

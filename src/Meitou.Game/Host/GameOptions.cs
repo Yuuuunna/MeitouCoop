@@ -47,10 +47,20 @@ sealed class GameOptions
     public bool FreeBuildingMoves { get; set; }
 
     /// <summary>
-    /// Hidden equipment slots hide gear for all players instead of only the owning player's own view (<c>--shared-hidden-slots</c>; without it
-    /// <see cref="Simulation.ServerScaling.LocalHiddenSlots"/> is on).
+    /// Keep hidden equipment private to its owner's faction (<c>--local-hidden-slots</c>).
+    /// </summary>
+    public bool LocalHiddenSlots { get; set; }
+
+    /// <summary>
+    /// Honour hidden equipment even in PvP (<c>--shared-hidden-slots</c>).
     /// </summary>
     public bool SharedHiddenSlots { get; set; }
+
+    /// <summary>
+    /// How player faction gear marked <c>dont colorise</c> handles dyes on this server (<c>--dye-all-gear</c>, with <c>--server</c>;
+    /// <see cref="Simulation.ServerScaling.DyeAllGear"/>): <c>per-item</c> by default.
+    /// </summary>
+    public Data.Gameplay.GearDyeMode DyeAllGear { get; set; } = Simulation.ServerScaling.Default.DyeAllGear;
 
     /// <summary>
     /// Human factions harm each other only at a war both declared (<c>--mutual-war</c>, with --listen; docs/simulation.md "Mutual war").
@@ -74,6 +84,13 @@ sealed class GameOptions
     public bool NoFeedbackSaves { get; set; }
 
     /// <summary>
+    /// Any seated player may quicksave and quickload the server (in Clans: only an admin's) with the <c>/quicksave</c> and <c>/quickload</c> chat
+    /// commands, in the players' own slot (<c>--player-quicksaves</c>, with <c>--listen</c>;
+    /// <see cref="Simulation.ServerScaling.PlayerQuicksaves"/>).
+    /// </summary>
+    public bool PlayerQuicksaves { get; set; }
+
+    /// <summary>
     /// Blueprints and map items are read in place for the reader's faction and never move (docs/game/loot-recovery.md "Learn in place").
     /// </summary>
     public bool LearnInPlace { get; set; }
@@ -85,7 +102,7 @@ sealed class GameOptions
     public bool VendorRespawn { get; set; }
 
     /// <summary>
-    /// Traders restock a game day after the first trade with them since their last fill, and the trader window shows when (<c>--daily-restock</c>,
+    /// Traders restock at midnight, and the trader window shows when (<c>--daily-restock</c>,
     /// with <c>--server</c>; <see cref="Simulation.ServerScaling.DailyRestock"/>).
     /// </summary>
     public bool DailyRestock { get; set; }
@@ -97,10 +114,32 @@ sealed class GameOptions
     public bool PerPlayerVendorCats { get; set; }
 
     /// <summary>
+    /// Maximum simultaneous melee attackers per NPC boss, independent of race and ordinary attack slots.
+    /// </summary>
+    public int BossAttackSlots { get; set; } = Simulation.ServerScaling.Default.BossAttackSlots;
+
+    /// <summary>
     /// A unique character dead or imprisoned for this many game hours is made again (<c>--boss-respawn</c>, with <c>--server</c>;
     /// <see cref="Simulation.ServerScaling.BossRespawnHours"/>); 0: never.
     /// </summary>
     public float BossRespawn { get; set; }
+
+    /// <summary>
+    /// Server pursuit radius in metres for bosses and guards at home. Zero disables the limit.
+    /// </summary>
+    public float BossLeash { get; set; } = Simulation.ServerScaling.Default.BossLeash;
+
+    /// <summary>
+    /// What a living boss's guards at home are multiplied by (<c>--boss-guards</c>, with <c>--server</c>;
+    /// <see cref="Simulation.ServerScaling.BossGuardFactor"/>); 1: as in the game.
+    /// </summary>
+    public float BossGuards { get; set; } = 1;
+
+    /// <summary>
+    /// Boosted boss guards under their size for this many game hours are made again (<c>--boss-guard-respawn</c>, with <c>--server</c>;
+    /// <see cref="Simulation.ServerScaling.BossGuardRespawnHours"/>); 0: never.
+    /// </summary>
+    public float BossGuardRespawn { get; set; }
 
     /// <summary>
     /// A nest wiped out for this many game hours stands again (<c>--nest-respawn</c>, with <c>--server</c>;
@@ -121,6 +160,12 @@ sealed class GameOptions
     public float UniqueRespawn { get; set; }
 
     /// <summary>
+    /// A living non-player town's depleted generic bar recruit squads are replenished after this many game hours
+    /// (<c>--bar-recruit-respawn</c>, with <c>--server</c>; <see cref="Simulation.ServerScaling.BarRecruitRespawnHours"/>); 0: never.
+    /// </summary>
+    public float BarRecruitRespawn { get; set; } = Simulation.ServerScaling.Default.BarRecruitRespawnHours;
+
+    /// <summary>
     /// The notice a reclaim by eminent domain gives a house's holder, in game hours (<c>--reclaim-notice</c>, with <c>--server</c>;
     /// <see cref="Simulation.ServerScaling.ReclaimNoticeHours"/>); null: the default.
     /// </summary>
@@ -137,6 +182,18 @@ sealed class GameOptions
     /// <see cref="Simulation.ServerScaling.NoTakeovers"/>).
     /// </summary>
     public bool NoTakeovers { get; set; }
+
+    /// <summary>
+    /// Relations between factions no human plays change as in the original (<c>--npc-relations-change</c>, with <c>--server</c>;
+    /// <see cref="Simulation.ServerScaling.NpcRelationsChange"/>); without it a server keeps them as they are.
+    /// </summary>
+    public bool NpcRelationsChange { get; set; }
+
+    /// <summary>
+    /// No boss is knocked out from behind or kidnapped in its sleep (<c>--no-boss-assassination</c>, with <c>--server</c>;
+    /// <see cref="Simulation.ServerScaling.NoBossAssassination"/>).
+    /// </summary>
+    public bool NoBossAssassination { get; set; }
 
     /// <summary>
     /// No landlords: houses of outposts are not sold or given on their own, nobody reclaims a house by eminent domain and nothing is rented out
@@ -208,6 +265,18 @@ sealed class GameOptions
     /// <c>--server</c>; <see cref="Simulation.ServerScaling.InteractionTime"/>).
     /// </summary>
     public float InteractionTime { get; set; } = 1;
+
+    /// <summary>
+    /// What a raised bed's healing bonus is multiplied by (<c>--bed-heal-rate</c>, with <c>--server</c>;
+    /// <see cref="Simulation.ServerScaling.BedHealRate"/>); null: the server's default.
+    /// </summary>
+    public float? BedHealRate { get; set; }
+
+    /// <summary>
+    /// What a bedroll's healing bonus is multiplied by (<c>--bedroll-heal-rate</c>, with <c>--server</c>;
+    /// <see cref="Simulation.ServerScaling.BedrollHealRate"/>); null: the server's default.
+    /// </summary>
+    public float? BedrollHealRate { get; set; }
 
     /// <summary>
     /// The server greeting shown to each joining player in a message box.
@@ -356,14 +425,39 @@ sealed class GameOptions
     /// </summary>
     public int MaxPlayers;
     /// <summary>
+    /// <c>--public</c>: with <c>--listen</c> over UDP, the server asks Meitou's service to put it on the public server list
+    /// (<see cref="ServerListing"/>, docs/replication.md "Server list").
+    /// </summary>
+    public bool Public;
+    /// <summary>
+    /// <c>--server-name</c>: with <c>--listen</c>, the name the server gives to anyone who asks (<see cref="ServerIdentity"/>); null: the default.
+    /// </summary>
+    public string? ServerName;
+    /// <summary>
+    /// <c>--public-port</c>: with <c>--public</c>, the UDP port the server is reached on from the internet when it is not the <c>--listen</c> one
+    /// (a container's published port, a router's forwarded one); null: the <c>--listen</c> port.
+    /// </summary>
+    public int? PublicPort;
+    /// <summary>
     /// <c>--pause-when-empty</c>: with <c>--listen</c>, the server's clock stops while no player is connected and runs again when one joins.
     /// </summary>
     public bool PauseWhenEmpty;
+
+    /// <summary>
+    /// Whether admins can toggle pause with the pause binding. Defaults off on dedicated servers and on for hosted games.
+    /// </summary>
+    public bool? AdminPauseKey;
+
     /// <summary>
     /// <c>--release-normal-speed</c>: with <c>--listen</c>, withdraws a seat's non-forced 1x speed vote after 30 unpaused seconds out of combat;
     /// null: the default (off).
     /// </summary>
     public bool? ReleaseNormalSpeed;
+
+    /// <summary>
+    /// Whether a dedicated server halves the simulation rate under sustained load. Enabled unless explicitly disabled.
+    /// </summary>
+    public bool? Slowshift;
     /// <summary>
     /// <c>--rcon-port</c>: with <c>--listen</c> and <c>MEITOU_RCON_PASSWORD</c>, the TCP port the Source RCON listener accepts on; null: disabled.
     /// </summary>
@@ -385,6 +479,17 @@ sealed class GameOptions
     /// <c>--war-open-reinforcements</c>: allow factions to join ongoing wars without both war leaders approving under <c>--mutual-war</c>.
     /// </summary>
     public bool WarOpenReinforcements;
+
+    /// <summary>
+    /// Disable consensual sparring between clans.
+    /// </summary>
+    public bool NoSparring;
+
+    /// <summary>
+    /// Allows new faction and building names in any script.
+    /// </summary>
+    public bool AllowNonLatinNames;
+
     /// <summary>
     /// Optional dedicated administration HTTP port.
     /// </summary>
@@ -394,10 +499,33 @@ sealed class GameOptions
     /// Administration listener address, loopback by default.
     /// </summary>
     public string? AdminBind;
+
+    /// <summary>
+    /// Admin password from <c>meitou.server.json</c> (<c>adminPassword</c>), never from the command line; null when unset.
+    /// <see cref="ServerHubHost.AdminPasswordVariable"/> overrides it.
+    /// </summary>
+    public string? AdminPassword;
+
+    /// <summary>
+    /// Source RCON password from <c>meitou.server.json</c> (<c>rconPassword</c>), never from the command line; null when unset.
+    /// <see cref="Multiplayer.RconServer.PasswordVariable"/> overrides it.
+    /// </summary>
+    public string? RconPassword;
+
+    /// <summary>
+    /// Host token from <c>meitou.server.json</c> (<c>hostToken</c>), never from the command line; null when unset.
+    /// <see cref="ServerHubHost.HostTokenVariable"/> overrides it.
+    /// </summary>
+    public string? HostToken;
     /// <summary>
     /// <c>--title-notice</c>: a text the title shows in a message box when it opens (a connection that failed explains itself there).
     /// </summary>
     public string? TitleNotice;
+    /// <summary>
+    /// A startup join waiting for the player to choose a name at the title.
+    /// </summary>
+    internal Multiplayer.JoinRequest? PendingJoin;
+
     /// <summary>
     /// <c>--connect</c>: the address of a replication hub to connect to: <c>host:port</c> (over <see cref="EffectiveTransport"/>), <c>udp://host:port</c> or <c>tcp://host:port</c>.
     /// </summary>
@@ -422,7 +550,7 @@ sealed class GameOptions
     /// </summary>
     public bool NoSteamOnline;
     /// <summary>
-    /// <c>--player-id</c>: with <c>--connect</c>, the id the server knows the player by (the same id gets the same seat again); null: the user's name.
+    /// <c>--player-id</c>: with <c>--connect</c>, the display name to use instead of the saved multiplayer name.
     /// </summary>
     public string? PlayerId;
     /// <summary>
@@ -595,6 +723,11 @@ sealed class GameOptions
     /// </summary>
     public string? PlayBench;
     /// <summary>
+    /// <c>--play-sweep &lt;file&gt;</c>: the play bench runs this sweep file's tiers, views and switches instead of its script (PlaySweep); read and
+    /// checked while the options are parsed.
+    /// </summary>
+    internal DevTools.SweepFile? Sweep;
+    /// <summary>
     /// <c>--benchmark &lt;tier&gt;</c>: the launcher benchmark at this QualityTiers preset (docs/bench.md "Launcher benchmark"); null: not one.
     /// </summary>
     public int? Benchmark;
@@ -657,6 +790,7 @@ sealed class GameOptions
           --utf8-names               file and mod names as UTF-8 on Windows too, as on Linux and macOS (multiplayer sessions across systems)
           --server                   the world scales as a dedicated server's for many players (with --no-gpu; docs/simulation.md "Server scaling")
           --listen <port>            with --server --no-gpu: accept replica clients on this port, over UDP unless --transport says otherwise (docs/replication.md "Transport and fan-out")
+          --slowshift <on|off>       dedicated server: switch to 15 ticks per game second under sustained load (default on)
           --send-rate <n>            with --listen: sends to the clients a second, at every game speed (default 15)
           --freeze-offline           Suspend offline factions and protect their characters and buildings.
           --no-offline-food <on|off> With --server: stop unattended player characters eating and skip logout Rest (default on).
@@ -665,33 +799,45 @@ sealed class GameOptions
           --no-camera-leash          Let clients' cameras leave their squads (by default only admins' may).
           --force-camera-leash       Keep each client camera but an admin's near its own squads (the default).
           --free-building-moves      with --server: clients may move buildings with the build gizmo past half their size, as their setting says
-          --shared-hidden-slots      with --server: hiding an equipment slot hides it for other players too (default: own view only)
+          --local-hidden-slots       only your faction sees slots as hidden (default: reveal gear to enemies and in PvP zones)
+          --shared-hidden-slots      hide slots for everyone even in PvP
+          --dye-all-gear <mode>      player gear dye mode: off, per-item or on (default per-item)
           --no-player-shops          disable multiplayer shop counters
           --no-feedback-saves        with --listen: players' feedback reports never carry the server's save
+          --player-quicksaves        with --listen: any player may quicksave and quickload the server's players' slot with the /quicksave and
+                                     /quickload chat commands, in Clans only an admin's; each at most once a minute
           --mutual-war               with --listen: a war needs both factions to declare it; factions not at war cannot attack or rob each other
           --learn-in-place           Blueprints and maps are read where they lie, for the reader's faction, and never move (docs/game/loot-recovery.md).
           --vendor-respawn           with --server: a town shop whose vendor is dead, held or gone for a game day gets a new one (docs/simulation.md)
-          --daily-restock            with --server: traders restock 24 game hours after the first trade since their last restock (docs/simulation.md)
+          --daily-restock            with --server: traders restock at midnight each game day (docs/simulation.md)
           --per-player-vendor-cats   with --server: each player faction trades with its own share of a trader's purse (docs/simulation.md)
+          --boss-attack-slots <n>   with --server: simultaneous melee attackers per NPC boss, 1-5 (default 1)
           --boss-respawn <hours>     with --server: a unique character dead or held for that many game hours is made again (default 0: never)
+          --boss-leash <metres>     with --server: pursuit radius for bosses and guards at home, 0-500 (default 500, 0 disables)
+          --boss-guards <factor>     with --server: a living unique character's guard squads at home are made this many times as large, 1-10 (default 1)
+          --boss-guard-respawn <hours> with --server: boss guards under that size for that many game hours are made again (default 0: never)
           --nest-respawn <hours>     with --server: a nest wiped out for that many game hours stands again as a new one (default 0: never)
           --loot-respawn <hours>     with --server: nest loot and town container stock come back that many game hours after being taken or opened (default 0: never)
           --unique-respawn <hours>   with --server: a town's artifacts and special items gone from its containers are put back after that many game hours (default 0: never)
           --reclaim-notice <hours>   with --server: the notice a reclaim by eminent domain gives a house's holder, 0-2400 game hours (default 24)
           --blueprint-recovery <days> with --server: a lost one-time-loot blueprint comes back once, 1-60 game days after its last copy went (default 0: never)
           --no-takeovers             with --server: no town changes to its override version, whatever the world states say (docs/simulation.md)
+          --npc-relations-change     with --server: fights and dialogue change the relations between NPC factions, as in the original (default: they stay fixed)
+          --no-boss-assassination    with --server: a unique character is never knocked out from behind or kidnapped in its sleep (docs/simulation.md)
           --no-landlords             with --server: no selling houses of outposts on their own, no eminent domain, no renting (docs/simulation.md)
           --no-meitou-chat-highlight with --listen: do not highlight chat names of players carrying a Meitou weapon in yellow (default: on)
           --max-houses-per-town <n>  with --server: the most houses one clan may own or rent in one town, 0-1000 (default 0: no cap)
-          --characters-per-player <n> with --server: characters per player in a faction in Clans mode, 1-256 (default 10)
-          --coop-faction-size <n>    with --server: total character limit of the shared faction in Co-op mode, 1-256 (default 30)
-          --coop-squad-size <n>      with --server: maximum members in one squad in Co-op mode, 1-256 (default 20)
-          --coop-max-squads <n>      with --server: maximum squads in Co-op mode, 1-256 (default 10)
+          --characters-per-player <n> with --server: characters per player in a faction in Clans mode, 1-2048 (default 10)
+          --coop-faction-size <n>    with --server: total character limit of the shared faction in Co-op mode, 1-2048 (default 30)
+          --coop-squad-size <n>      with --server: maximum members in one squad in Co-op mode, 1-2048 (default 20)
+          --coop-max-squads <n>      with --server: maximum squads in Co-op mode, 1-2048 (default 10)
           --chat-local-radius <units> with --listen: how far Local chat carries from the speaker, 1-100000 world units (default 2250, the camera leash)
           --no-voice                 with --listen: disable proximity voice chat on this server (default: on)
           --voice-radius <units>     with --listen: how far proximity voice chat carries from the speaker, 1-100000 world units (default: same as --chat-local-radius, 2250)
           --pvp-zone <names>         with --listen: biome groups (comma-separated names or ids) where factions fight without a war (default Bast; off: none)
           --interaction-time <x>     with --server: picking a lock and cutting one or shackles with a tool take x times as long (default 1; 0.5: half)
+          --bed-heal-rate <x>        with --server: a bed's healing bonus is multiplied by x (0.25-10, default 2; 1: the game's)
+          --bedroll-heal-rate <x>    with --server: a bedroll's (camp bed's) healing bonus is multiplied by x (0.25-10, default 2; 1: the game's)
           --motd <text>              The greeting each joining player gets in a message box.
           --squad-xp <0-1000>        multiply player faction/squad XP gains for this run (1 = base game, 0 = none, up to 1000)
           --others-xp <0-1000>       multiply non-player character XP gains for this run (1 = base game, 0 = none, up to 1000)
@@ -701,14 +847,18 @@ sealed class GameOptions
           --player-mode <coop|clans> with --listen: the seats' mode before the first client joins (default: as the world is)
           --stop-with-host           with --listen: end the server when its host (MEITOU_HOST_TOKEN) has gone (the Host game dialog starts servers so)
           --max-players <n>          with --listen: the most players at once, the host among them (default 0: no limit)
+          --public                   with --listen over UDP: put the server on the public server list (its address becomes public)
+          --server-name <text>       with --listen: the server's name in the server browser, up to 48 characters (default "Meitou server")
+          --public-port <port>       with --public: the UDP port players reach the server on, when it is not the --listen one
           --pause-when-empty         with --listen: stop the clock while no player is connected
+          --admin-pause-key <on|off> with --listen: allow admins to toggle pause by keyboard (default off on dedicated servers)
           --release-normal-speed <on|off> with --listen: drop a seat's 1x speed vote after 30 s out of combat (default off)
           --title-notice <text>      show this text in a message box when the title opens
           --connect <address>        (host:port, udp://host:port or tcp://host:port) play on a replication hub's world as a replica client (a server run with --server --no-gpu --listen); with --bots: bots instead
           --transport <udp|tcp|steam> the links of --listen and --connect: udp (default), tcp or steam (peer to peer over Steam Datagram Relay: --listen <virtual port>, --connect <steamid64>[:<port>])
           --no-steam-online          do not connect to the Steam client for multiplayer (lobbies, Rich Presence, Join Game, --transport steam)
           +connect <target>          join a game: lobby:<id> (a Steam lobby) or ip:<host:port>; also +connect_lobby <id> and a meitou://join/... link
-          --player-id <id>           with --connect: the id the server knows you by (the same id gets the same seat again; default: your user name)
+          --player-id <id>           with --connect: your multiplayer name (required without a saved name when running headless)
           --player-key <file>        path to the ECDSA P-256 player.key identity file used when joining multiplayer servers (also MEITOU_PLAYER_KEY)
           --sync-mods                with --connect: automatically switch/fetch data mods to match the server and relaunch before opening the title
           --net-delay <ms>           with --connect: test aid, adds ms to the link's round trip (half each way)
@@ -759,7 +909,9 @@ sealed class GameOptions
                                      a container, doors, a pick-up, path requests, a walk, a fight, loot, the panels, a horizon view, the overview), every frame measured
                                      (frame, update, world tick steps and systems, render stages, GPU stages, collections); writes frames.csv and summary.md there and
                                      quits; frame limit and vsync off (a later --vsync turns vsync on); MEITOU_BENCH_ONLY=a,b keeps those segments;
-                                     works with --renderer metal too (GPU time per frame, no GPU stages)
+                                     works with --renderer metal too (GPU time per frame, no GPU stages); the saved settings are read, not written
+          --play-sweep <file>        with --play-bench: instead of the script, the sweep file's tiers at its views, each settled then measured, and its
+                                     switches flipped from the tier's value and back; writes sweep.csv and attribution.csv too
           --metal-gpu-budget <MB>    Metal: the memory guard's GPU allocation ceiling for this run (over MEITOU_METAL_GPU_BUDGET_MB, the launcher's setting;
                                      default a third of the Mac's memory, 5120 to 10240)
           --benchmark <tier> --benchmark-out <dir> [--benchmark-scenario <id>] [--load <save>]
@@ -789,7 +941,7 @@ sealed class GameOptions
           numpad 0..8 Block, Hold, Passive, Ranged, Sneak, Taunt, run speed, Medic (also H), Rescue (also J), L rest, K put down, I/C/M/T/Y windows, Tab next squad (all rebindable),
           ; free camera (R/F up/down), Space pause, F2/F3/F4 speed 1x/2x/5x, F8 or PrintScreen screenshot, Ctrl+/ Metal GPU capture (MTL_CAPTURE_ENABLED=1),
           F5 quicksave, F9 quickload (Meitou's own slot in the data folder's save), Shift+F9 fps counter, F10 debug menu (teleport, spawn, give and drop items, money, heal, edit characters, damage, bounties; the debug tools; Metal: F10 is the settings panel and Ctrl+F10 the debug menu), F11 statistics, F12 profiler (gpu, cpu, off), Shift+F12 level editor, Ctrl+F12 VRAM pie, Esc game menu (save, load, exit). Shift+F1 Meitou on / off, Shift+F2 skin scattering on / off, Alt+Enter full screen,
-          F6 cinematic camera editor (numpad keys as in the viewer; game-shots.json; Home the lens also in the free camera), F7 hide the interface,
+          F6 cinematic camera editor (game-shots.json), free camera only for numpad camera shortcuts, Home resets the free camera lens, F7 hide the interface,
           Backspace restarts the --duel lap or the --battle, PageUp/PageDown narrow/widen its lens, Home resets it.
         Settings (frame limit, vsync, full screen (--windowed for one run), tick rate (tickRate), simulation threads (simThreads), the settings sliders, key bindings) are kept in meitou.user.json.
         """;
@@ -830,6 +982,8 @@ sealed class GameOptions
             g.MeitouMainMenu = false;
         }
         CheckBenchmark(g);
+        if (g.Sweep is not null && (g.PlayBench is null || g.Benchmark is not null))
+            throw new ArgumentException("--play-sweep needs --play-bench <dir> and no --benchmark");
         CheckNetwork(g);
         return (g, rest.ToArray());
     }
@@ -863,6 +1017,19 @@ sealed class GameOptions
     }
 
     /// <summary>
+    /// The public server list's options: <c>--public</c> and <c>--server-name</c> need <c>--listen</c>, <c>--public</c> the UDP transport (the list
+    /// service asks the server on its UDP port) and <c>--public-port</c> needs <c>--public</c>.
+    /// </summary>
+    static void CheckListing(GameOptions g)
+    {
+        bool lists = g.Public || g.ServerName is not null;
+        if (lists && g.Listen is null) throw new ArgumentException("--public and --server-name need --listen <port>");
+        if (g.Public && g.Transport is "tcp" or "steam") throw new ArgumentException("--public needs the UDP transport (--transport udp)");
+        if (g.PublicPort is not null && !g.Public) throw new ArgumentException("--public-port needs --public");
+        if (g.PublicPort is <= 0 or >= 65536) throw new ArgumentException("--public-port must be 1-65535");
+    }
+
+    /// <summary>
     /// The network options: <c>--listen</c> needs <c>--server</c>, <c>--bots</c> needs <c>--connect</c>, and the options that tune either need it.
     /// </summary>
     static void CheckNetwork(GameOptions g)
@@ -870,11 +1037,17 @@ sealed class GameOptions
         if (g.Listen is not null && !g.Server) throw new ArgumentException("--listen needs --server");
         if (g.Listen is null && (g.SendRate is not null || g.PlayerMode is not null))
             throw new ArgumentException("--send-rate and --player-mode need --listen <port>");
+        if (g.Slowshift is not null && (g.Listen is null || g.StopWithHost))
+            throw new ArgumentException("--slowshift requires a dedicated server with --listen");
+
         if (g.StopWithHost && g.Listen is null) throw new ArgumentException("--stop-with-host needs --listen <port>");
         if (g.MutualWar && g.Listen is null) throw new ArgumentException("--mutual-war needs --listen <port>");
+        if (g.AdminPauseKey is not null && g.Listen is null) throw new ArgumentException("--admin-pause-key needs --listen <port>");
         if (g.PvpZone is not null && g.Listen is null) throw new ArgumentException("--pvp-zone needs --listen <port>");
         if ((g.MaxPlayers > 0 || g.PauseWhenEmpty || g.ReleaseNormalSpeed is not null) && g.Listen is null)
             throw new ArgumentException("--max-players, --pause-when-empty and --release-normal-speed need --listen <port>");
+
+        CheckListing(g);
         CheckListeners(g);
         if (g.Bots > 0 && g.Connect is null) throw new ArgumentException("--bots needs --connect <host:port>");
         if (g.PlayerId is not null && g.Connect is null) throw new ArgumentException("--player-id needs --connect <host:port>");
@@ -1015,14 +1188,25 @@ sealed class GameOptions
             case "--free-building-moves":
                 g.FreeBuildingMoves = true;
                 break;
+            case "--local-hidden-slots":
+                g.LocalHiddenSlots = true;
+                g.SharedHiddenSlots = false;
+                break;
             case "--shared-hidden-slots":
+                g.LocalHiddenSlots = false;
                 g.SharedHiddenSlots = true;
+                break;
+            case "--dye-all-gear":
+                g.DyeAllGear = ParseGearDyeMode(Next());
                 break;
             case "--no-player-shops":
                 g.NoPlayerShops = true;
                 break;
             case "--no-feedback-saves":
                 g.NoFeedbackSaves = true;
+                break;
+            case "--player-quicksaves":
+                g.PlayerQuicksaves = true;
                 break;
             case "--mutual-war":
                 g.MutualWar = true;
@@ -1039,8 +1223,24 @@ sealed class GameOptions
             case "--per-player-vendor-cats":
                 g.PerPlayerVendorCats = true;
                 break;
+            case "--boss-attack-slots":
+                g.BossAttackSlots = int.Parse(Next(), CultureInfo.InvariantCulture);
+                if (g.BossAttackSlots is >= 1 and <= Simulation.Combat.CombatSystem.MaxAttackSlots) break;
+
+                throw new ArgumentException("--boss-attack-slots must be from 1 to 5");
             case "--boss-respawn":
                 g.BossRespawn = ParseBossRespawn(Next());
+                break;
+            case "--boss-leash":
+                g.BossLeash = float.Parse(Next(), CultureInfo.InvariantCulture);
+                if (g.BossLeash is >= 0 and <= Simulation.ServerScaling.MaxBossLeash) break;
+
+                throw new ArgumentException("--boss-leash must be from 0 to 500");
+            case "--boss-guards":
+                g.BossGuards = ParseBossGuards(Next());
+                break;
+            case "--boss-guard-respawn":
+                g.BossGuardRespawn = ParseRespawnHours(Next(), a);
                 break;
             case "--nest-respawn":
                 g.NestRespawn = ParseRespawnHours(Next(), a);
@@ -1050,6 +1250,9 @@ sealed class GameOptions
                 break;
             case "--unique-respawn":
                 g.UniqueRespawn = ParseRespawnHours(Next(), a);
+                break;
+            case "--bar-recruit-respawn":
+                g.BarRecruitRespawn = ParseRespawnHours(Next(), a);
                 break;
             case "--reclaim-notice":
                 g.ReclaimNotice = ParseRespawnHours(Next(), a);
@@ -1084,6 +1287,12 @@ sealed class GameOptions
             case "--boss-loot-claim-seconds":
                 g.BossLootClaimSeconds = Math.Clamp(float.Parse(Next(), CultureInfo.InvariantCulture), 0f, 3600f);
                 break;
+            case "--allow-non-latin-names":
+                g.AllowNonLatinNames = true;
+                break;
+            case "--no-sparring":
+                g.NoSparring = true;
+                break;
             case "--war-open-reinforcements":
                 g.WarOpenReinforcements = true;
                 break;
@@ -1099,11 +1308,23 @@ sealed class GameOptions
             case "--no-takeovers":
                 g.NoTakeovers = true;
                 break;
+            case "--npc-relations-change":
+                g.NpcRelationsChange = true;
+                break;
+            case "--no-boss-assassination":
+                g.NoBossAssassination = true;
+                break;
             case "--pvp-zone":
                 g.PvpZone = Next();
                 break;
             case "--interaction-time":
                 g.InteractionTime = ParseInteractionTime(Next());
+                break;
+            case "--bed-heal-rate":
+                g.BedHealRate = ParseBedHealRate(Next(), a);
+                break;
+            case "--bedroll-heal-rate":
+                g.BedrollHealRate = ParseBedHealRate(Next(), a);
                 break;
             case "--motd":
                 g.Motd = Next();
@@ -1144,8 +1365,23 @@ sealed class GameOptions
             case "--max-players":
                 g.MaxPlayers = Math.Clamp(int.Parse(Next(), CultureInfo.InvariantCulture), 0, Simulation.Replication.Hub.HubSettings.MostPlayers);
                 break;
+            case "--public":
+                g.Public = true;
+                break;
+            case "--server-name":
+                g.ServerName = Next();
+                break;
+            case "--public-port":
+                g.PublicPort = int.Parse(Next(), CultureInfo.InvariantCulture);
+                break;
             case "--pause-when-empty":
                 g.PauseWhenEmpty = true;
+                break;
+            case "--admin-pause-key":
+                g.AdminPauseKey = ParseOnOff(Next(), "--admin-pause-key");
+                break;
+            case "--slowshift":
+                g.Slowshift = ParseOnOff(Next(), "--slowshift");
                 break;
             case "--release-normal-speed":
                 g.ReleaseNormalSpeed = ParseOnOff(Next(), "--release-normal-speed");
@@ -1248,6 +1484,18 @@ sealed class GameOptions
     }
 
     /// <summary>
+    /// The multiple of <c>--bed-heal-rate</c> or <c>--bedroll-heal-rate</c> (<paramref name="option"/>) <paramref name="value"/>, within
+    /// <see cref="Simulation.ServerScaling.MinBedHealRate"/> to <see cref="Simulation.ServerScaling.MaxBedHealRate"/>.
+    /// </summary>
+    static float ParseBedHealRate(string value, string option)
+    {
+        float rate = float.Parse(value, CultureInfo.InvariantCulture);
+        if (rate is >= Simulation.ServerScaling.MinBedHealRate and <= Simulation.ServerScaling.MaxBedHealRate) return rate;
+
+        throw new ArgumentException(option + " must be from 0.25 to 10");
+    }
+
+    /// <summary>
     /// The game hours of <c>--boss-respawn</c> <paramref name="value"/>, from 0 (never) to
     /// <see cref="Simulation.ServerScaling.MaxBossRespawnHours"/>.
     /// </summary>
@@ -1257,6 +1505,18 @@ sealed class GameOptions
         if (hours is >= 0 and <= Simulation.ServerScaling.MaxBossRespawnHours) return hours;
 
         throw new ArgumentException("--boss-respawn must be from 0 to 2400");
+    }
+
+    /// <summary>
+    /// The factor of <c>--boss-guards</c> <paramref name="value"/>, from 1 (as in the game) to
+    /// <see cref="Simulation.ServerScaling.MaxBossGuardFactor"/>.
+    /// </summary>
+    static float ParseBossGuards(string value)
+    {
+        float factor = float.Parse(value, CultureInfo.InvariantCulture);
+        if (factor is >= 1 and <= Simulation.ServerScaling.MaxBossGuardFactor) return factor;
+
+        throw new ArgumentException("--boss-guards must be from 1 to 10");
     }
 
     /// <summary>
@@ -1354,20 +1614,31 @@ sealed class GameOptions
             NoOfflineRaids = NoOfflineRaids,
             OfflineCagesOpen = OfflineCagesOpen,
             ForceCameraLeash = ForceCameraLeash,
+            AdminPauseKey = AdminPauseKey ?? StopWithHost,
             LimitBuildingMoves = !FreeBuildingMoves && !StopWithHost,
-            LocalHiddenSlots = !SharedHiddenSlots,
+            LocalHiddenSlots = LocalHiddenSlots,
+            SharedHiddenSlots = SharedHiddenSlots,
+            DyeAllGear = DyeAllGear,
             LearnInPlace = LearnInPlace,
             VendorRespawn = VendorRespawn,
             DailyRestock = DailyRestock,
             PerPlayerVendorCats = PerPlayerVendorCats,
+            BossAttackSlots = BossAttackSlots,
             BossRespawnHours = BossRespawn,
             NestRespawnHours = NestRespawn,
             LootRespawnHours = LootRespawn,
             UniqueRespawnHours = UniqueRespawn,
+            BarRecruitRespawnHours = BarRecruitRespawn,
             ReclaimNoticeHours = ReclaimNotice ?? defaults.ReclaimNoticeHours,
             BlueprintRecoveryDays = BlueprintRecovery,
             NoTakeovers = NoTakeovers,
+            NpcRelationsChange = NpcRelationsChange,
+            NoBossAssassination = NoBossAssassination,
+            BossLeash = BossLeash,
+            BossGuardFactor = BossGuards,
+            BossGuardRespawnHours = BossGuardRespawn,
             NoFeedbackSaves = NoFeedbackSaves,
+            PlayerQuicksaves = PlayerQuicksaves,
             VoiceChat = !NoVoice,
             VoiceRadius = EffectiveVoiceRadius,
             NoLandlords = NoLandlords,
@@ -1378,9 +1649,13 @@ sealed class GameOptions
             CoopMaxSquads = CoopMaxSquads ?? defaults.CoopMaxSquads,
             MaxCoalitionFactions = MaxCoalitionFactions,
             BossLootClaimSeconds = BossLootClaimSeconds ?? defaults.BossLootClaimSeconds,
+            AllowNonLatinNames = AllowNonLatinNames,
+            NoSparring = NoSparring,
             WarOpenReinforcements = WarOpenReinforcements,
             PvpZone = PvpZone,
             InteractionTime = InteractionTime,
+            BedHealRate = BedHealRate ?? defaults.BedHealRate,
+            BedrollHealRate = BedrollHealRate ?? defaults.BedrollHealRate,
             NavPrebake = NavPrebake ?? defaults.NavPrebake,
             NavPrebakeTownRadius = NavPrebakeRadius ?? defaults.NavPrebakeTownRadius,
             NavZoneBudget = StopWithHost ? Simulation.ServerScaling.NoNavZoneBudget : defaults.NavZoneBudget,
@@ -1409,6 +1684,17 @@ sealed class GameOptions
         "towns" => Simulation.Navigation.NavPrebakeSet.Towns,
         "all" => Simulation.Navigation.NavPrebakeSet.All,
         _ => throw new ArgumentException("--nav-prebake must be none, towns or all"),
+    };
+
+    /// <summary>
+    /// Parses <c>--dye-all-gear</c>'s value: <c>off</c>, <c>per-item</c> or <c>on</c>.
+    /// </summary>
+    static Data.Gameplay.GearDyeMode ParseGearDyeMode(string value) => value switch
+    {
+        "off" => Data.Gameplay.GearDyeMode.Off,
+        "per-item" => Data.Gameplay.GearDyeMode.PerItem,
+        "on" => Data.Gameplay.GearDyeMode.On,
+        _ => throw new ArgumentException("--dye-all-gear must be off, per-item or on"),
     };
 
     /// <summary>
@@ -1564,6 +1850,9 @@ sealed class GameOptions
                 }
             case "--play-bench":
                 (g.PlayBench, g.FpsLimit, g.VSync) = (Next(), 0, false);
+                break;
+            case "--play-sweep":
+                g.Sweep = DevTools.SweepFile.Load(Next());
                 break;
             case "--benchmark":
                 {

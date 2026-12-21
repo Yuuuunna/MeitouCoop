@@ -172,7 +172,22 @@ public sealed class BuildSite
     /// <summary>
     /// The owning faction, a position in the world's faction list.
     /// </summary>
-    public int Owner { get; set; }
+    public int Owner
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+
+            field = value;
+            OwnerChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Invalidate the registry's owner groups even when a mod writes the public property directly.
+    /// </summary>
+    internal event Action? OwnerChanged;
     /// <summary>
     /// The material entries.
     /// </summary>
@@ -515,6 +530,11 @@ public sealed partial class BuildingRegistry
     /// The sites in creation order.
     /// </summary>
     readonly List<BuildSite> _sites = [];
+
+    /// <summary>
+    /// Ordered engineer candidates, rebuilt after transfers and removals. Registration may append sites during a search.
+    /// </summary>
+    volatile Dictionary<int, List<BuildSite>>? _byOwner;
     /// <summary>
     /// The player towns in creation order.
     /// </summary>
@@ -540,6 +560,40 @@ public sealed partial class BuildingRegistry
     /// The sites in creation order.
     /// </summary>
     public IReadOnlyList<BuildSite> All => _sites;
+
+    /// <summary>
+    /// Every building owned by a faction in registry order, including finished buildings with doors needing work.
+    /// </summary>
+    internal IReadOnlyList<BuildSite> OwnedBy(int owner)
+    {
+        var index = _byOwner;
+        if (index is null)
+        {
+            var groups = new Dictionary<int, List<BuildSite>>();
+            foreach (var site in _sites) IndexOwner(groups, site);
+
+            _byOwner = groups;
+            index = groups;
+        }
+
+        return index.TryGetValue(owner, out var owned) ? owned : [];
+    }
+
+    /// <summary>
+    /// Append to a building owner's ordered list.
+    /// </summary>
+    static void IndexOwner(Dictionary<int, List<BuildSite>> groups, BuildSite site)
+    {
+        if (!groups.TryGetValue(site.Owner, out var owned)) groups[site.Owner] = owned = [];
+
+        owned.Add(site);
+    }
+
+    /// <summary>
+    /// A transfer can place an old site anywhere in its new owner's list.
+    /// </summary>
+    void ForgetOwners() => _byOwner = null;
+
     /// <summary>
     /// The site with id <paramref name="id"/>; null when there is none.
     /// </summary>
@@ -712,6 +766,9 @@ public sealed partial class BuildingRegistry
         ArgumentNullException.ThrowIfNull(site);
         if (!_byId.TryAdd(site.Id, site)) throw new InvalidOperationException($"site {site.Id} exists");
         _sites.Add(site);
+        site.OwnerChanged += ForgetOwners;
+        if (_byOwner is { } groups) IndexOwner(groups, site);
+
         Reserve(site.Id);
         Revision++;
         Version++;
@@ -724,6 +781,9 @@ public sealed partial class BuildingRegistry
     {
         if (!_byId.Remove(site.Id)) return false;
         _sites.Remove(site);
+        site.OwnerChanged -= ForgetOwners;
+        ForgetOwners();
+
         Revision++;
         Version++;
         return true;
@@ -771,13 +831,14 @@ public sealed partial class BuildingRegistry
     internal string? TownNameOf(BuildSite root) => root.LevelTown?.Name ?? FindTown(root.Town)?.Name;
 
     /// <summary>
-    /// The site whose town <paramref name="site"/> belongs to: the root of its <see cref="BuildSite.Parent"/> chain among the sites (the building
-    /// furniture stands in), else itself (<c>FUN_1400f6c20</c>, <b>Verified</b>: the town of the root object), so furniture loaded without a town of
-    /// its own (a battery bank in a shack of the outpost) reads the shack's.
+    /// The site whose town <paramref name="site"/> belongs to: the root of its <see cref="BuildSite.Container"/> (<see cref="BuildSite.Parent"/>
+    /// or <see cref="BuildSite.MountedOn"/>) chain among the sites, else itself (<c>FUN_1400f6c20</c>, <b>Verified</b>: the town of the root
+    /// object), so interior furniture and mounted turrets loaded without a town of their own (a battery bank or lamp in a shack, a turret on a wall)
+    /// read the host building's.
     /// </summary>
     internal BuildSite TownRoot(BuildSite site)
     {
-        for (int guard = 0; guard < 64 && site.Parent is { } up && Find(up) is { } parent; guard++) site = parent;
+        for (int guard = 0; guard < 64 && site.Container is { } up && Find(up) is { } parent; guard++) site = parent;
         return site;
     }
 

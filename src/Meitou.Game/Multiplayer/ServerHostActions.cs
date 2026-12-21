@@ -21,9 +21,7 @@ sealed class ServerHostActions(GameHost host) : IHubHostActions
     public HostResult Save(string name, Action<HostResult> done)
     {
         if (!host.Saves.SavesAvailable(out _) || Occupied) return HostResult.Busy;
-
-        string folder = QuickSave.Folder();
-        if (name.Length > 0 && !TryFolder(name, out folder)) return HostResult.BadText;
+        if (!TrySaveFolder(name, out string folder)) return HostResult.BadText;
 
         host.Saves.HostSaveRequested = (folder, written => _ = Answer(written, done));
         return HostResult.Ok;
@@ -48,11 +46,7 @@ sealed class ServerHostActions(GameHost host) : IHubHostActions
     /// <inheritdoc/>
     public HostResult Load(string name)
     {
-        if (!host.Saves.SavesAvailable(out _) || Occupied) return HostResult.Busy;
-
-        string folder = QuickSave.Folder();
-        if (name.Length > 0 && !TryFolder(name, out folder)) return HostResult.BadText;
-        if (!File.Exists(Path.Combine(folder, SaveFolder.QuickSaveName))) return HostResult.NoSuchSave;
+        if (!TryResolveSave(name, out string folder, out var error)) return error;
 
         host.Saves.LoadRequested = (folder, false);
         return HostResult.Ok;
@@ -70,6 +64,44 @@ sealed class ServerHostActions(GameHost host) : IHubHostActions
 
     /// <inheritdoc/>
     public HostResult SetServerSettingsPage(ServerRulePageEdit edit, string actor) => host.Modding.SetBuiltInSettingsPage(edit, actor);
+
+    /// <inheritdoc/>
+    public HostResult Import(string name, ImportOptions options)
+    {
+        if (!TryResolveSave(name, out string folder, out var error)) return error;
+
+        host.Saves.ImportRequested = (folder, options);
+        return HostResult.Ok;
+    }
+
+    /// <summary>
+    /// Checks that saves can be read now and resolves <paramref name="name"/> (empty: the host's quicksave, its name: the players' slot,
+    /// <see cref="QuickSave.PlayerQuicksaveName"/>) to an existing save folder.
+    /// </summary>
+    bool TryResolveSave(string name, out string folder, out HostResult error)
+    {
+        folder = "";
+        if (!host.Saves.SavesAvailable(out _) || Occupied)
+        {
+            error = HostResult.Busy;
+            return false;
+        }
+
+        if (!TrySaveFolder(name, out folder))
+        {
+            error = HostResult.BadText;
+            return false;
+        }
+
+        if (!File.Exists(Path.Combine(folder, SaveFolder.QuickSaveName)))
+        {
+            error = HostResult.NoSuchSave;
+            return false;
+        }
+
+        error = HostResult.Ok;
+        return true;
+    }
 
     /// <inheritdoc/>
     public IReadOnlyList<HostSave> Saves()
@@ -122,6 +154,27 @@ sealed class ServerHostActions(GameHost host) : IHubHostActions
     /// </summary>
     static string NameOf(string root, SaveSlot slot) =>
         SaveCatalog.RelativeGroup(root, slot.Folder) is { Length: > 0 } group ? group + "/" + slot.Name : slot.Name;
+
+    /// <summary>
+    /// Resolves <paramref name="name"/> to a save folder: empty for the host's quicksave, <see cref="QuickSave.PlayerQuicksaveName"/> for the
+    /// players' slot (routed by name because the hub reaches a save only by name), or a validated save slot name.
+    /// </summary>
+    static bool TrySaveFolder(string name, out string folder)
+    {
+        if (name.Length == 0)
+        {
+            folder = QuickSave.Folder();
+            return true;
+        }
+
+        if (name.Equals(QuickSave.PlayerQuicksaveName, StringComparison.OrdinalIgnoreCase))
+        {
+            folder = QuickSave.PlayerFolder();
+            return true;
+        }
+
+        return TryFolder(name, out folder);
+    }
 
     /// <summary>
     /// The folder of the save <paramref name="name"/> under the save folder; false for a name that is not a safe one.
