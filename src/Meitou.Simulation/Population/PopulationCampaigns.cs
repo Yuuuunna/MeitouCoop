@@ -362,30 +362,14 @@ public sealed partial class PopulationSystem : IStateHashed
     /// </summary>
     double[] EnsureProsperity(World world)
     {
-        if (_prosperity is { } current && current.Length == _data.Factions.Count) return current;
+        if (_prosperity is not null) return _prosperity;
 
-        if (_prosperity is null) _prosperityTick = world.Tick;
+        _prosperityTick = world.Tick;
         var values = new double[_data.Factions.Count];
-        int keep = _prosperity?.Length ?? 0;
-        if (_prosperity is not null) Array.Copy(_prosperity, values, Math.Min(keep, values.Length));
-        for (int f = keep; f < values.Length; f++)
+        for (int f = 0; f < values.Length; f++)
             values[f] = world.Saved?.Prosperity.TryGetValue(_data.FactionRecord(f).Id, out float saved) == true ? saved : _data.FactionRecord(f).MaxProsperity;
 
         return _prosperity = values;
-    }
-
-    /// <summary>
-    /// Shifts cached prosperity slots at or above <paramref name="threshold"/> when a runtime NPC faction is inserted before player clans.
-    /// </summary>
-    internal void ShiftProsperityFrom(int threshold)
-    {
-        if (_prosperity is null || threshold < 0 || threshold > _prosperity.Length) return;
-
-        var grown = new double[_prosperity.Length + 1];
-        Array.Copy(_prosperity, 0, grown, 0, threshold);
-        grown[threshold] = _data.FactionRecord(threshold).MaxProsperity;
-        Array.Copy(_prosperity, threshold, grown, threshold + 1, _prosperity.Length - threshold);
-        _prosperity = grown;
     }
 
     /// <summary>
@@ -495,7 +479,7 @@ public sealed partial class PopulationSystem : IStateHashed
     /// <summary>
     /// A campaign town's name: the site's town name, the player town's, else the player faction's name.
     /// </summary>
-    string NameOf(World world, CampaignTown t)
+    internal string NameOf(World world, CampaignTown t)
     {
         if (t.Site >= 0) return _data.Sites[t.Site].Town.Name;
 
@@ -883,7 +867,9 @@ public sealed partial class PopulationSystem : IStateHashed
     /// <summary>
     /// The figures a player town's level is worked out from (<see cref="TownLevels.Count"/>), for the town panel's tier tooltip: an outpost's over its
     /// buildings of the player's faction (<see cref="TownLevel"/>'s), a placed town's twin's over what the next recalculation at the close of build
-    /// mode takes (<see cref="TownLevels.CountOf"/>), so they can be ahead of its kept level.
+    /// mode takes (<see cref="TownLevels.CountOf"/>), so they can be ahead of its kept level. An outpost's building is one whose town, else the town of
+    /// the building it stands in, is the outpost (<see cref="Construction.TownLookup.MemberKey"/>; the original's query takes the town of the
+    /// building's root object, <c>FUN_1400f6c20</c>), so furniture saved without a town of its own counts in its house's outpost (#3043).
     /// </summary>
     internal TownLevelCounts LevelCountsOf(World world, int number)
     {
@@ -892,7 +878,7 @@ public sealed partial class PopulationSystem : IStateHashed
         if (town is not null && TownTwins.SiteOf(_data, town) is >= 0 and var site) return _levels.CountOf(world, site, owner);
 
         return TownLevels.Count(_data.Db, world.Buildings.All
-            .Where(b => b.Town == number && b.Owner == owner)
+            .Where(b => b.Owner == owner && Construction.TownLookup.MemberKey(world.Buildings, b) == number)
             .Select(static b => b.Record));
     }
 
@@ -1147,7 +1133,7 @@ public sealed partial class PopulationSystem : IStateHashed
         && squad.Members.Any(m => Living(world, m)) && SquadIntact(world, squad);
 
     /// <summary>
-    /// A loaded platoon for a drafted homeless squad (<see cref="LoadedPlatoon"/>), not yet linked or registered: homed at <paramref name="home"/>,
+    /// A loaded platoon for a drafted homeless squad (<see cref="SquadPlatoon"/>), not yet linked or registered: homed at <paramref name="home"/>,
     /// its home town, or for a home-less one the campaign's (engine stand-in: ours needs a home should it leave the world, and is written with it,
     /// <see cref="Saving.SaveCapture"/>), its package the one it runs.
     /// </summary>
@@ -1156,7 +1142,7 @@ public sealed partial class PopulationSystem : IStateHashed
         var template = SquadTemplate.From(_data.Db.Find(squad.TemplateId)!);
         var (package, job) = PlatoonJobs.For(_data.Ai, template, _data.FactionId(squad.Faction));
         var at = PlatoonPosition(world, squad, new Vector2(squad.Position.X, squad.Position.Z));
-        var p = LoadedPlatoon(world, squad, home, at, squad.Ai?.Current?.Id ?? package?.Id, null);
+        var p = SquadPlatoon(world, squad, home, at, squad.Ai?.Current?.Id ?? package?.Id, null, loaded: true);
         p.Job = job;
         p.Target = home;
         return p;

@@ -94,6 +94,11 @@ sealed class SettingsCanvas(SettingsMenu menu)
     internal UiRect ChoiceAnchor;
 
     /// <summary>
+    /// Maximum visible options and their logical row height in an open drop-down.
+    /// </summary>
+    internal const int ChoiceVisibleRows = 6, ChoiceRowHeight = 24;
+
+    /// <summary>
     /// The list whose fade-in is running.
     /// </summary>
     internal SettingsMenu.Choice? AnimatedChoice;
@@ -227,10 +232,10 @@ sealed class SettingsCanvas(SettingsMenu menu)
     /// A button with its hover fade and press offset; a hit is added when it is not clipped.
     /// </summary>
     internal void Button(string label, UiRect at, Action action, bool selected = false, bool primary = false, UiRect? clip = null,
-        float textInset = 0, bool uppercase = false, string? prefix = null)
+        float textInset = 0, bool uppercase = false, string? prefix = null, bool disabled = false)
     {
-        bool hovered = at.Contains(menu.Pointer.X, menu.Pointer.Y) && (clip is null || clip.Value.Contains(menu.Pointer.X, menu.Pointer.Y));
-        float hover = menu.Motion.Hover(label, hovered);
+        bool hovered = !disabled && at.Contains(menu.Pointer.X, menu.Pointer.Y) && (clip is null || clip.Value.Contains(menu.Pointer.X, menu.Pointer.Y));
+        float hover = disabled ? 0 : menu.Motion.Hover(label, hovered);
         var drawn = at with { Y = at.Y + (hovered && menu.PointerDown ? menu.Scale : 0) };
         bool pressed = hovered && menu.PointerDown;
         Surface(drawn, primary ? "primary" : "button", selected || pressed, false, clip);
@@ -241,12 +246,12 @@ sealed class SettingsCanvas(SettingsMenu menu)
             menu.Motion.Opacity(first, hover);
         }
 
-        var ink = primary && Meitou ? PaperInk.On(menu.Player) : Vector4.Lerp(MainInk, LightInk, selected ? 1 : hover);
+        var ink = disabled ? MutedInk : primary && Meitou ? PaperInk.On(menu.Player) : Vector4.Lerp(MainInk, LightInk, selected ? 1 : hover);
         var textAt = new UiRect(drawn.X + 8 * menu.Scale, drawn.Y, drawn.Width - (16 + textInset) * menu.Scale, drawn.Height);
         string caption = uppercase ? Loc.Tr(label).ToUpperInvariant() : Loc.Tr(label);
         if (prefix is not null) caption = prefix + caption;
         Text(caption, textAt, primary ? 14 : 13, ink, "Center", clip, translate: false);
-        if (clip is null || at.Intersect(clip.Value).Height >= at.Height - 1)
+        if (!disabled && (clip is null || at.Intersect(clip.Value).Height >= at.Height - 1))
             menu.Hits.Add(new(at, action, Label: label));
     }
 
@@ -451,10 +456,40 @@ sealed class SettingsCanvas(SettingsMenu menu)
     /// <summary>
     /// A button that opens a list: its text, and the list's arrow against its right edge.
     /// </summary>
-    internal void DropDown(string label, UiRect at, Action open, UiRect? clip = null)
+    internal void DropDown(string label, UiRect at, Action open, UiRect? clip = null, bool disabled = false)
     {
-        Button(label, at, open, clip: clip, textInset: 20);
-        Arrow(at.X + at.Width - 14 * menu.Scale, at.Y + at.Height / 2, true, at.Contains(menu.Pointer.X, menu.Pointer.Y), clip, size: 0.78f);
+        Button(label, at, open, clip: clip, textInset: 20, disabled: disabled);
+        Arrow(at.X + at.Width - 14 * menu.Scale, at.Y + at.Height / 2, true, !disabled && at.Contains(menu.Pointer.X, menu.Pointer.Y), clip,
+            size: 0.78f);
+    }
+
+    /// <summary>
+    /// A page-local filter field showing its prompt, or its text and native selection when being edited.
+    /// </summary>
+    internal void FilterBox(string id, string prompt, UiRect box, TextField field, bool focused, Action press)
+    {
+        bool lit = focused || box.Contains(menu.Pointer.X, menu.Pointer.Y);
+        Rect(box, new(0.06f, 0.05f, 0.04f, 0.95f));
+        Rect(box with { Y = box.Y + box.Height - menu.Scale, Height = menu.Scale }, Brass with { W = lit ? 0.9f : 0.45f });
+        menu.Hits.Add(new(box, press, Label: prompt));
+
+        var textAt = box with { X = box.X + 7 * menu.Scale, Width = box.Width - 14 * menu.Scale };
+        if (!focused && field.Text.Length == 0)
+        {
+            Text(prompt, textAt, 13.5f, MutedInk);
+            return;
+        }
+
+        menu.Controls.Add(new(id, "EditBox", textAt, field.Text, "", "", true,
+            new Dictionary<string, string>
+            {
+                ["Focused"] = focused ? "true" : "false",
+                ["TextAlign"] = "Left VCenter",
+                ["FontPixels"] = FontPixels(13.5f).ToString(CultureInfo.InvariantCulture),
+                ["CaretIndex"] = field.Caret.ToString(CultureInfo.InvariantCulture),
+                ["SelectionStart"] = field.SelectionStart.ToString(CultureInfo.InvariantCulture),
+                ["SelectionLength"] = field.SelectionLength.ToString(CultureInfo.InvariantCulture),
+            }, Vector4.Zero, LightInk, Pickable: false));
     }
 
     /// <summary>
@@ -597,19 +632,21 @@ sealed class SettingsCanvas(SettingsMenu menu)
     }
 
     /// <summary>
-    /// The entry's restart tag at the name column's right end (filled once a restart is due); the width it takes, 0 without one.
+    /// The entry's tag (a restart due, a row the server decides) at the name column's right end, as wide as its text needs (filled once a
+    /// restart is due); the width it takes, 0 without one.
     /// </summary>
     float DrawTag(SettingsMenu.Entry entry, float y)
     {
         if (entry.Tag is not { } tag) return 0;
 
-        var plate = C(CardPadX + LabelColumnWidth - TagWidth, y + 3, TagWidth, 16);
+        float width = Math.Max(TagWidth, MathF.Ceiling(TextWidth(Loc.Tr(tag), 12)) + 16);
+        var plate = C(CardPadX + LabelColumnWidth - width, y + 3, width, 16);
         Rect(plate, entry.TagHot ? Brass : Brass with { W = 0.16f }, menu.Viewport);
         if (!entry.TagHot) Rect(plate with { Height = menu.Scale }, Brass with { W = 0.5f }, menu.Viewport);
 
         Text(tag, plate, 12, entry.TagHot ? new Vector4(0.08f, 0.07f, 0.05f, 1) : Brass, "HCenter VCenter", menu.Viewport);
 
-        return TagWidth + 6;
+        return width + 6;
     }
 
     /// <summary>
@@ -695,11 +732,11 @@ sealed class SettingsCanvas(SettingsMenu menu)
             string[] opts = [.. sides.Options()];
             float minW = opts.Length <= 2 ? seg2W : Compact ? 216 : 252;
             float segW = SegmentedWidth(opts, minW, segMaxW);
-            Segmented(C(innerRight - segW, y + (row - 20) / 2, segW, 20), sides.Current(), sides.Choose, opts);
+            Segmented(C(innerRight - segW, y + (row - 20) / 2, segW, 20), sides.Current(), sides.Choose, opts, entry.Locked);
         }
         else if (entry.Choice is { } choice)
         {
-            DrawChoiceButton(choice, buttonY, innerRight);
+            DrawChoiceButton(choice, buttonY, innerRight, entry.Locked);
         }
         else if (entry.Text is { } text)
         {
@@ -712,11 +749,8 @@ sealed class SettingsCanvas(SettingsMenu menu)
         else if (entry.Binding is { } binding)
         {
             string label = menu.Bindings.Format(binding);
-            Button(label.Length > 0 ? label : "Unbound", C(innerRight - ControlColumnWidth, buttonY, ControlColumnWidth, 22), () =>
-            {
-                menu.Rebinding = binding;
-                menu.Notice = "";
-            }, clip: menu.Viewport);
+            Button(label.Length > 0 ? label : "Unbound", C(innerRight - ControlColumnWidth, buttonY, ControlColumnWidth, 22),
+                () => menu.BeginBinding(binding), clip: menu.Viewport);
         }
         else if (entry.Run is { } run)
         {
@@ -750,7 +784,7 @@ sealed class SettingsCanvas(SettingsMenu menu)
     /// <summary>
     /// A choice's compact right-aligned drop-down showing the current option.
     /// </summary>
-    void DrawChoiceButton(SettingsMenu.Choice choice, float buttonY, float innerRight)
+    void DrawChoiceButton(SettingsMenu.Choice choice, float buttonY, float innerRight, bool locked = false)
     {
         var options = choice.Options();
         int index = choice.Current();
@@ -764,7 +798,7 @@ sealed class SettingsCanvas(SettingsMenu menu)
             menu.ChoiceScroll = Math.Max(0, menu.ChoiceSelection - 3);
             ChoiceAnchor = at;
             menu.Focus = -1;
-        }, menu.Viewport);
+        }, menu.Viewport, locked);
     }
 
     /// <summary>
@@ -827,6 +861,27 @@ sealed class SettingsCanvas(SettingsMenu menu)
     };
 
     /// <summary>
+    /// A value marked on a slider's track with a hairline in every look: the "256 Squad Limit" mods' cap on the player squad and faction caps.
+    /// </summary>
+    static float? HairlineAt(string label) =>
+        label is GamePages.MaxFactionSizeLabel or GamePages.MaxSquadSizeLabel or GamePages.MaxSquadsLabel ? Host.UserConfig.ModSquadLimit : null;
+
+    /// <summary>
+    /// The width of a hairline across a slider's track.
+    /// </summary>
+    float HairlineWidth => MathF.Max(1.5f, MathF.Round(1.5f * menu.Scale));
+
+    /// <summary>
+    /// A hairline across a slider's <paramref name="track"/> at <paramref name="x"/> (its left edge), standing out above and below the track.
+    /// </summary>
+    void Hairline(UiRect track, float x)
+    {
+        float tickH = MathF.Round(track.Height + 4 * menu.Scale);
+        float tickY = track.Y - MathF.Round(2 * menu.Scale);
+        Rect(new(x, tickY, HairlineWidth, tickH), FaithfulInk with { W = 0.72f }, menu.Viewport);
+    }
+
+    /// <summary>
     /// A slider row: track with knob (and Faithful default range markers when in Faithful look) plus a recessed clickable value box.
     /// </summary>
     void DrawSliderRow(SettingsMenu.Entry entry, Rendering.Frame.Slider slider, float y, float row, float innerRight)
@@ -864,11 +919,14 @@ sealed class SettingsCanvas(SettingsMenu menu)
             float rx = MathF.Round(track.X + f0 * track.Width);
             float rw = MathF.Max(2, MathF.Round((f1 - f0) * track.Width));
             Rect(new(rx, track.Y + 1f, rw, MathF.Max(1f, track.Height - 2f)), FaithfulInk with { W = 0.28f }, menu.Viewport);
-            float tickW = MathF.Max(1.5f, MathF.Round(1.5f * menu.Scale));
-            float tickH = MathF.Round(track.Height + 4 * menu.Scale);
-            float tickY = track.Y - MathF.Round(2 * menu.Scale);
-            Rect(new(rx, tickY, tickW, tickH), FaithfulInk with { W = 0.72f }, menu.Viewport);
-            Rect(new(rx + rw - tickW, tickY, tickW, tickH), FaithfulInk with { W = 0.72f }, menu.Viewport);
+            Hairline(track, rx);
+            Hairline(track, rx + rw - HairlineWidth);
+        }
+
+        if (HairlineAt(slider.Label) is { } marked)
+        {
+            float centre = track.X + slider.FractionOf(marked) * track.Width;
+            Hairline(track, MathF.Round(centre - HairlineWidth / 2));
         }
 
         if (slider.Faithful is { } faithful) RemasterMark(slider, faithful, track, FaithfulInk);
@@ -1027,16 +1085,16 @@ sealed class SettingsCanvas(SettingsMenu menu)
         int first = menu.Controls.Count;
         menu.Hits.Clear();
         var options = choice.Options();
-        int count = Math.Min(6, options.Count);
+        int count = Math.Min(ChoiceVisibleRows, options.Count);
         menu.ChoiceScroll = Math.Clamp(menu.ChoiceScroll, 0, Math.Max(0, options.Count - count));
-        float h = (count * 24 + 10) * menu.Scale;
-        float y = Math.Min(ChoiceAnchor.Y + ChoiceAnchor.Height + 4 * menu.Scale, menu.Bounds.Y + menu.Bounds.Height - 20 * menu.Scale - h);
-        var at = new UiRect(ChoiceAnchor.X, y, ChoiceAnchor.Width, h);
+        var at = ChoiceBounds(options.Count);
+        bool scrollable = options.Count > count;
         Surface(at, "window");
         for (int i = 0; i < count; i++)
         {
             int index = menu.ChoiceScroll + i;
-            var optionAt = new UiRect(at.X + 5 * menu.Scale, at.Y + (5 + i * 24) * menu.Scale, at.Width - 10 * menu.Scale, 20 * menu.Scale);
+            var optionAt = new UiRect(at.X + 5 * menu.Scale, at.Y + (5 + i * ChoiceRowHeight) * menu.Scale,
+                at.Width - (scrollable ? 25 : 10) * menu.Scale, 20 * menu.Scale);
 
             // An option that cannot be chosen is greyed text with no click target.
             if (!choice.Allows(index))
@@ -1054,7 +1112,31 @@ sealed class SettingsCanvas(SettingsMenu menu)
                 }, index == menu.ChoiceSelection);
         }
 
+        if (scrollable)
+        {
+            float row = ChoiceRowHeight * menu.Scale;
+            menu.DrawScrollbar(ChoiceScrollTrack(options.Count), (options.Count - count) * row, menu.ChoiceScroll * row, choice: true);
+        }
         menu.Motion.Opacity(first, MenuMotion.Ease(_choiceProgress));
+    }
+
+    /// <summary>
+    /// Bounds of a drop-down below its anchor, kept within the settings window.
+    /// </summary>
+    UiRect ChoiceBounds(int optionCount)
+    {
+        float h = (Math.Min(ChoiceVisibleRows, optionCount) * ChoiceRowHeight + 10) * menu.Scale;
+        float y = Math.Min(ChoiceAnchor.Y + ChoiceAnchor.Height + 4 * menu.Scale, menu.Bounds.Y + menu.Bounds.Height - 20 * menu.Scale - h);
+        return new(ChoiceAnchor.X, y, ChoiceAnchor.Width, h);
+    }
+
+    /// <summary>
+    /// The drop-down scrollbar's resting track, inside its right edge and aligned with its options.
+    /// </summary>
+    internal UiRect ChoiceScrollTrack(int optionCount)
+    {
+        var at = ChoiceBounds(optionCount);
+        return new(at.X + at.Width - 12 * menu.Scale, at.Y + 5 * menu.Scale, 4 * menu.Scale, at.Height - 10 * menu.Scale);
     }
 
     /// <summary>

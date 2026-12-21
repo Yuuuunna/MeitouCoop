@@ -82,16 +82,6 @@ public static class SaveLoader
     public const string MapsReadKey = "meitou maps read";
 
     /// <summary>
-    /// Meitou-only CAMERA string: serialized <c>World._npcAccounts</c> (NPC faction treasuries and display names).
-    /// </summary>
-    public const string NpcAccountsKey = NpcAccountsSave.CameraKey;
-
-    /// <summary>
-    /// Meitou-only GAMESTATE_CHARACTER float: persisted <see cref="CharacterCold.FedTo"/> override (e.g. <c>NoHungerFloor</c>).
-    /// </summary>
-    public const string FedToKey = "meitou fed to";
-
-    /// <summary>
     /// Loads <paramref name="save"/> into <paramref name="world"/> (see the class summary); returns what the load kept and noted.
     /// </summary>
     public static LoadedSave Load(World world, SaveGame save, PopulationData data, SaveLoadOptions? options = null)
@@ -128,7 +118,6 @@ public static class SaveLoader
         TakeBaselines(data, loaded);
         int playerIndex = LoadPlayer(world, save, data, options);
         ClanSave.LoadState(world, save, data, options);
-        NpcAccountsSave.ReadCamera(world, data, save.Camera.Record);
         var instanceOf = LoadFixtures(world, save, data);
         var handles = save.BuildHandles();
         var context = NewContext(world, save, data, options, loaded, handles, instanceOf, playerIndex);
@@ -446,18 +435,13 @@ public static class SaveLoader
             if (site.InstanceId.Length == 0 || !context.TownStates.TryGetValue(site.InstanceId, out var state)) continue;
 
             data.Guests.Read(site.Index, state);
-            if (state.Strings.GetValueOrDefault("replacementTown") is { Length: > 0 } replacement)
-            {
-                // A replacement the data lacks (a removed mod's TOWN) is kept in the save only: the town stands as its own record meanwhile.
-                if (data.Db.Find(replacement) is { Type: FcsRecordType.Town } record)
-                    data.SetReplacement(site.Index, TownData.From(record));
-                else
-                    site.KeepUnknownReplacement(replacement);
-            }
+            if (state.Strings.GetValueOrDefault("replacementTown") is not { Length: > 0 } replacement) continue;
 
-            if (state.Strings.GetValueOrDefault(PopulationSystem.OwnerFactionKey) is { Length: > 0 } ownerId
-                && data.FactionIndex(ownerId) is >= 0 and var ownerFaction)
-                data.SetSiteOwnerOverride(site.Index, ownerFaction);
+            // A replacement the data lacks (a removed mod's TOWN) is kept in the save only: the town stands as its own record meanwhile.
+            if (data.Db.Find(replacement) is { Type: FcsRecordType.Town } record)
+                data.SetReplacement(site.Index, TownData.From(record));
+            else
+                site.KeepUnknownReplacement(replacement);
         }
 
         world.Fixtures.LayoutsFromSave(world, data, save, context.Handles);   // the layouts the original furnished the saved buildings with
@@ -513,12 +497,41 @@ public static class SaveLoader
             }
         }
 
+        if (context.MeitouWritten && options.NpcPlatoons) RecoverSeparatedParents(world);
+
         LoadClanPlatoons(world, save, data, options, loaded, races, parts, bySource, assembly, context);
         if (loaded.PlayerPlatoons.Count > 0) world.Player.Squad = loaded.PlayerPlatoons[0].Squad.Id;
 
         // A save from before the squad of the dead keeps a dead member in its ordinary squad: it goes there now, unannounced, as its death was
         // posted when it happened.
         SquadManagement.BuryDead(world, data.Db, announce: false);
+    }
+
+    /// <summary>
+    /// Earlier Meitou saves lost the parent of a captive split from a newly made town squad. Only recover a missing hand when one resident
+    /// squad of that exact faction and template belongs to the same placed town. The usual release and distance checks still apply.
+    /// </summary>
+    static void RecoverSeparatedParents(World world)
+    {
+        var residents = world.Platoons.All
+            .Where(p => p is { Origin: >= 0, Saved: { Pinned: true, SplitOff: false } })
+            .ToLookup(p => (p.Origin, p.Faction, p.TemplateId));
+
+        foreach (var child in world.Platoons.All)
+        {
+            if (child is not { Origin: >= 0, Dead: false, Saved: { Pinned: false, SplitOff: false } saved }) continue;
+            if (saved.Members.Count != 1 || !saved.Source.Record.Bools.GetValueOrDefault(SaveCapture.RoamsKey)) continue;
+            if (saved.Source.Record.Strings.GetValueOrDefault("currentPackage") != PopulationSystem.CapturedPackage) continue;
+
+            var matches = residents[(child.Origin, child.Faction, child.TemplateId)];
+            if (matches.Count() != 1) continue;
+
+            var parent = matches.First();
+            if (parent.Dead || parent.Saved is not { } home || !IsResident(home.Source)) continue;
+            if (home.Source.FactionId != saved.Source.FactionId || home.Source.Handle.IsNull) continue;
+
+            child.SeparatedFrom = parent.Id;
+        }
     }
 
     /// <summary>
@@ -605,6 +618,10 @@ public static class SaveLoader
             // Meitou's boss respawn clock, by CHARACTER id; without one an away unique's starts at the first look after the load.
             uniques.LoadAway(id, camera.Floats.GetValueOrDefault(UniqueCharacters.AwayKey + id, -1f),
                 camera.Bools.GetValueOrDefault(UniqueCharacters.OwnKey + id));
+
+            // Meitou's boss guards state, by CHARACTER id; without it the guards are boosted at the first look that finds the boss at home.
+            uniques.LoadGuards(id, camera.Bools.GetValueOrDefault(UniqueCharacters.GuardsKey + id),
+                camera.Floats.GetValueOrDefault(UniqueCharacters.GuardsShortKey + id, -1f));
         }
     }
 
@@ -839,13 +856,13 @@ public static class SaveLoader
         int faction = data.FactionIndex(platoon.FactionId);
 
         // A platoon without characters (no file, or none in it) has nothing to make: a town's stays in the save as it is, a travelling one is a
-        // stand-in whose members the template makes, as for the population's own.
+        // stand-in whose members the template makes, as for the population's own. A town's kept for its new vendor or its boss is made afresh.
         bool hasCharacters = platoon.IsLoaded && platoon.Characters.Count > 0;
         bool unmade = !hasCharacters && !travels && Unmade(platoon);
-        bool awaitsVendor = !hasCharacters && !travels && !unmade && AwaitsVendor(world, platoon);
-        if (!hasCharacters && !travels && !unmade && !awaitsVendor) return;
+        bool remade = !hasCharacters && !travels && !unmade && (AwaitsVendor(world, platoon) || AwaitsBoss(world, platoon, data));
+        if (!hasCharacters && !travels && !unmade && !remade) return;
 
-        var sp = SavedOf(platoon, context, unmade || awaitsVendor, hasCharacters, travels);
+        var sp = SavedOf(platoon, context, unmade || remade, hasCharacters, travels);
 
         var (key, size) = SquadOf(world, platoon, data, campaign || modSpawn);
 
@@ -866,7 +883,7 @@ public static class SaveLoader
             Unmade = unmade,
             Target = MissionTownOf(platoon.Record, data),
             Guest = platoon.Record.Bools.GetValueOrDefault(SavedPlatoon.GuestKey),
-            Regenerate = awaitsVendor,
+            Regenerate = remade,
         };
         ReadSavedState(p, platoon);
         Register(world, platoon, loaded, context, p, sp, unmade, travels);
@@ -1037,6 +1054,16 @@ public static class SaveLoader
     /// (<see cref="ShopSave.WaitsForVendor"/>). It loads as a stand-in marked to be made afresh (<see cref="Platoon.Regenerate"/>), not left in the save.
     /// </summary>
     static bool AwaitsVendor(World world, SavePlatoon platoon) => world.VendorRespawn && ShopSave.WaitsForVendor(platoon.Record);
+
+    /// <summary>
+    /// Whether a saved town platoon with no characters is a boss's home kept to be made afresh (Meitou, the server's boss respawn: a wiped one whose
+    /// dead were gone, <c>BossRespawn.AwaitsHome</c>; the original drops a wiped platoon from the save): the option on and its template naming a
+    /// returning unique that is away or free to be made (<see cref="BossRespawn.NamesMissingBoss"/>; the unique table is read before the platoons).
+    /// It loads as a stand-in marked to be made afresh, as <see cref="AwaitsVendor"/>; left in the save, the boss would find no home when due and come
+    /// back nowhere (#2887).
+    /// </summary>
+    static bool AwaitsBoss(World world, SavePlatoon platoon, PopulationData data) =>
+        world.BossRespawnHours > 0 && BossRespawn.NamesMissingBoss(data.Db, world.Uniques, platoon.SquadTemplate);
 
     /// <summary>
     /// Whether a saved town platoon with no file is one the game never made: the original builds a <c>never been activated</c> platoon from its

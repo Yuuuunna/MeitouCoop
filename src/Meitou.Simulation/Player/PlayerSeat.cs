@@ -67,7 +67,8 @@ public sealed class PlayerSeat
     public static string NameOf(string? playerName, int seat) => playerName ?? Loc.Tr("Player {1}", seat);
 
     /// <summary>
-    /// Admin cheat: hides this seat's player name from overhead nametags and co-selector labels (runtime-only, cleared on admin logout).
+    /// Admin cheat: hides this seat's player name from overhead nametags and co-selector labels, and its clan's name tags from other players
+    /// (runtime-only, cleared on admin logout).
     /// </summary>
     public bool HideName { get; set; }
 
@@ -76,6 +77,11 @@ public sealed class PlayerSeat
     /// logout).
     /// </summary>
     public bool ControlNpcs { get; set; }
+
+    /// <summary>
+    /// Temporary simulation hold while a returning client prepares the world view. Server tick thread only, never saved.
+    /// </summary>
+    internal JoinHold? LoadingView { get; set; }
 
     /// <summary>
     /// Whether nobody holds the seat: on a server the replication hub sets it while no connection plays the seat (a client left; it is cleared when
@@ -417,7 +423,7 @@ public sealed class PlayerSeat
         // Somebody stays selected (the original keeps one of the player's characters selected): when every selected one is gone or dead, the first
         // living one is.
         if (hadSelection && Faction.Exists && !Selection.Any(c => table.TryResolveKept(c, out int slot) && table.Cold(slot) is { DiedTick: < 0 }))
-            for (int i = 0; i < table.HighWater; i++)
+            foreach (int i in table.Slots(ColdColumn.Player))
                 if (table.Next[i].Alive && table.Cold(i) is { IsPlayer: true, DiedTick: < 0 } c && Faction.Includes(c) && !squads.IsIndependent(c.SquadId))
                 {
                     Selection.Clear();

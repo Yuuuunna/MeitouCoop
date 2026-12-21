@@ -240,7 +240,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         ReadSwitches();
         CreatePostChain();
         host.Loader.LoadingFrame();
-        _bench = new MetalPlayBench(host, ctx, BenchDescription);
+        _bench = new MetalPlayBench(host, ctx, BenchDescription, RequestGpuCapture);
         if (LoadWorld() is { } exit) return exit;
 
         // The audio device is up before the first frame; the title theme starts here when the menu is open.
@@ -262,8 +262,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
 
         Shutdown();
 
-        // A benchmark whose script did not finish (the window closed) wrote no result.json.
-        if (host.GameOptions.Benchmark is not null && !host.PlayBench.Completed) return 1;
+        // A benchmark whose script did not finish (the window closed) wrote no result.json; a sweep that did not (or could not start) is cut short.
+        if ((host.GameOptions.Benchmark is not null || host.GameOptions.Sweep is not null) && !host.PlayBench.Completed) return 1;
         return host.AgentChannel.ControlExitCode;
     }
 
@@ -680,6 +680,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
 
         // Let the queue finish before the renderers release views, buffers and bindless entries; a quit during a
         // streaming upload otherwise freed resources the GPU was still reading and could fault on the way out.
+        host.TitleScreen.RememberPlace();
         SaveSettings();
         host.Loader.Screen?.Dispose();
         host.Loader.Screen = null;
@@ -698,6 +699,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         _taa.Dispose();
         _metalFx?.Dispose();           // PostTaa owns it while selected; safe to dispose again after a preset switch
         _metalFxSpatial?.Dispose();
+        _systemPointer.Dispose();
         double elapsed = _clock.Elapsed.TotalSeconds;
         Console.WriteLine($"metal     {_frames} frames in {elapsed:0.0} s: {_frames / Math.Max(elapsed, 1e-3):0} fps, " +
             $"camera {host.Camera.Target.X:0}, {host.Camera.Target.Z:0}, yaw {host.Camera.Yaw * 180 / MathF.PI:0}, " +
@@ -757,11 +759,6 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     /// The lamps.
     /// </summary>
     WorldLamps? _lamps;
-
-    /// <summary>
-    /// The simulation's CPU height grid, the one the shared renderer uses.
-    /// </summary>
-    Meitou.Data.World.GroundHeights _heights = null!;
 
     /// <summary>
     /// Where the camera starts: the focus, the new game's leader or the test mode's spot.
@@ -900,25 +897,24 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     /// </summary>
     void BootWorldSession()
     {
-        // The simulation's side, using the same CPU height grid as the shared renderer.
-        _heights = new Meitou.Data.World.GroundHeights(host.Scene.Window, host.Scene.Coarse, host.Scene.CoarseSize, WorldFrame.CoarseStep,
+        // The simulation's boot data reads the start's window and whole-world grid on a worker (any thread); the live session, camera,
+        // picks and ActiveGround sample the drawn terrain's streamed fine window instead, as Vulkan does (GameBoot.Boot).
+        var heights = new Meitou.Data.World.GroundHeights(host.Scene.Window, host.Scene.Coarse, host.Scene.CoarseSize, WorldFrame.CoarseStep,
             Meitou.Data.World.TerrainEditLayer.Shared);
-        host.KeepMetalGround(_heights.HeightAt);
-
-        // On a worker (it makes no GPU resource), the loading screen drawn meanwhile.
-        var heights = _heights;
         host.Loader.LoadingStep("people");
         var (walkability, systems, constants) = host.Loader.AwaitLoading(Task.Run(() => host.BootHost.BootSimulation(heights, interactive: true)));
 
         host.Loader.LoadingStep("world");
         (host.Camera, host.Render) = WorldFrame.Setup(host.Scene, host.WorldOptions);
+
         // Terrain shader A/B: the no-normal program is a compile-time variant, so the option must be fixed before the first draw.
         if (Environment.GetEnvironmentVariable("MEITOU_TERRAIN_NO_NORMAL") is "1" or "true")
         {
             host.Render.NormalMaps = false;
             Console.WriteLine("metal     terrain normal maps off (MEITOU_TERRAIN_NO_NORMAL=1)");
         }
-        host.BootHost.CreateSession(_heights.HeightAt, walkability, systems, constants);
+
+        host.BootHost.CreateSession(_worldGpu.Terrain.HeightAt, walkability, systems, constants);
         host.Render.Grid = host.Sandbox.IsSandbox;
         host.Session.Camera.Place(new Vector2((float)(host.WorldOptions.X ?? host.Scene.Focus.X), (float)(host.WorldOptions.Z ?? host.Scene.Focus.Z)),
             (float)(host.WorldOptions.Yaw ?? 30) * MathF.PI / 180,
@@ -998,7 +994,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
                 SkinShading = host.WorldOptions.SkinShading, SkinRaces = host.Config.SkinRaces, EnhancedIcons = host.WorldOptions.MeitouIcons,
                 PoseClock = () => host.RealTime.Elapsed.TotalSeconds,
                 PoseModifiers = host.Modding?.Mods?.PoseModifiers,
-                MotionClock = () => host.Session.Clock.GameSeconds + host.Session.SimulationAlpha * host.Session.Simulation.TickSeconds,
+                SoakClock = () => host.Session.ShownGameSeconds,
+                MotionClock = () => host.Session.ShownGameSeconds + (host.Photo?.MotionSeconds ?? 0),
             };
             _worldGpu.Characters = _characters;
             Console.WriteLine("metal     characters ready (population draw list)");
@@ -1181,11 +1178,45 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     /// </summary>
     bool PhotoKey(SilkKey key, bool ctrl)
     {
-        if (_photo is null || _hud is null || _hud.UiEditing || host.GameOptions.NoPopulation) return false;
+        if (_photo is null || !PhotoHears()) return false;
         if (ModalKeyOf(key) is not { } mapped) return _photo.Active;
-        if (!_photo.Active && (host.Sandbox.IsSandbox || _hud.ModalOpen)) return false;
+        if (!PhotoCanTake()) return false;
 
         return _photo.KeyDown(mapped, key == SilkKey.Escape, InputBindings.Modifiers(ctrl, _shiftDown, Alt()));
+    }
+
+    /// <summary>
+    /// Photo mode hears keys and buttons: there is an interface, no text field has the keyboard and the run has a world (the Vulkan host's rule,
+    /// over this host's own state).
+    /// </summary>
+    bool PhotoHears() => _hud is { UiEditing: false } && !host.GameOptions.NoPopulation;
+
+    /// <summary>
+    /// Photo mode may take a key or button: it is on, or it may start (not in the terrain sandbox, no window open over the game).
+    /// </summary>
+    bool PhotoCanTake() => _photo is { Active: true } || (!host.Sandbox.IsSandbox && _hud is { ModalOpen: false });
+
+    /// <summary>
+    /// A mouse button bound to one of the host's key-down actions, as the original sends every button through its key bindings (docs/game/ui-input.md,
+    /// Mouse buttons): the debug menu, photo mode's (while it is on, it takes the interface key), the interface and the settings keys, before the
+    /// interface or photo mode sees the press. Never the Select or Command button, nor while the console, the settings or the animation list has
+    /// the keys (true: taken).
+    /// </summary>
+    bool HostButton(EngineButton button)
+    {
+        if (_hud is null || host.Input.ClickButton(button) || host.DevConsoleHost.ConsoleOpen || _settings?.Modal == true) return false;
+        if (host.Sandbox.SandboxPicker is { Open: true }) return false;
+
+        var held = InputBindings.Modifiers(Ctrl(), _shiftDown, Alt());
+        if (host.Session.Bindings.Matches(InputAction.ToggleDebugMenu, button, held))
+        {
+            host.DebugMenu.ToggleMenu();
+            return true;
+        }
+        if (_photo is not null && PhotoHears() && PhotoCanTake() && _photo.ButtonDown(button, held)) return true;
+        if (_photo is { Active: true }) return false;
+
+        return (!_hud.UiEditing && host.Input.ToggleInterface(button, held)) || SettingsBinding(button, held);
     }
 
     /// <summary>
@@ -1258,7 +1289,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     /// </summary>
     void CreateInterface(DebugOverlay overlay)
     {
-        _hud = new PlayerInterface(host.Session, _heights.HeightAt, host.Characters.DrawnPosition)
+        // Picks against the drawn terrain (the streamed fine window): the boot window's heights fall back to a 144-unit grid away from the start.
+        _hud = new PlayerInterface(host.Session, _worldGpu.Terrain.HeightAt, host.Characters.DrawnPosition)
         {
             SpeedUnit = host.Config.SpeedUnit,
             Floaters = host.Config.Floaters,
@@ -1310,6 +1342,19 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             (_tourHolds, _tourFollows) = (true, true);
             return true;
         };
+        hud.FlyToPosition = at =>
+        {
+            if (host.Duel.IsDuel || host.Session.Camera.IsFree) return false;
+
+            float ground = new Vector2(at.X - host.Camera.Target.X, at.Z - host.Camera.Target.Z).Length();
+            if (ground < 1f) return false;
+
+            hud.Follow = null;
+            _tour.HopSeconds = SquadTour.PointHopSeconds(ground, host.Config.CharacterFlightSeconds);
+            _tour.Fly(host.Camera, at);
+            (_tourHolds, _tourFollows) = (true, false);
+            return true;
+        };
         hud.SkipFlight = id =>
         {
             if (!_tour.Active || !_tourFollows || _tour.Current != id) return;
@@ -1338,7 +1383,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             () => host.Config.ContinueFolder(host.Install));
         // The picks the interface asks the host for: the drawn character meshes, the buildings' floors and their closed shells.
         hud.Picking.MeshHit = (id, origin, direction) => _characters?.RayHit(host.Characters.DrawKey(id), origin, direction);
-        hud.Floor = (() => host.Interiors.ViewedFloorValue, host.Interiors.StepFloor);
+        hud.Floor = (() => host.Interiors.ViewedFloorValue, host.Interiors.StepFloor, () => host.Interiors.FloorBounds);
         hud.Picking.BuildingMoveHit = (origin, direction, distance) => _objects?.MoveHit(origin, direction, host.Interiors.ViewedFloorValue, distance);
         hud.Picking.CutGroundReach = (origin, direction, ground) => _objects?.CutGroundReach(origin, direction, ground);
         hud.Picking.SurfaceMoveHit = host.Interiors.SurfaceMoveHit;
@@ -1346,7 +1391,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         hud.Picking.InteriorFaceHit = (origin, direction, distance) => _objects?.FaceHit(origin, direction, host.Interiors.ViewedFloorValue, distance);
         hud.Picking.HasRooms = key => _objects?.InteriorFor(key) is not null;
         hud.Picking.SurfaceBelow = host.Interiors.SurfaceBelow;
-        hud.Picking.ClosedBuildingHit = (origin, direction, distance, drawn) => _objects?.ClosedBuildingHit(origin, direction, distance, drawn);
+        hud.Picking.ClosedBuildingHit = (origin, direction, distance, drawn, ownInside) =>
+            _objects?.ClosedBuildingHit(origin, direction, distance, drawn, ownInside);
         hud.StealthView.HiddenInWorld = host.Interiors.HiddenIndoors.Contains;
         hud.StealthView.InClosedBuilding = host.Interiors.InClosedHull;
         hud.StealthView.DrawnHead = id => _characters?.BonePosition(host.Characters.DrawKey(id), "Bip01 Head");
@@ -1406,19 +1452,16 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     /// </summary>
     void ConnectScreenActions()
     {
-        // The title opens unless a start, a save or a picture chose the world; --title-preview opens it for a still.
-        bool showTitle = _hud is not null && (host.GameOptions.TitlePreview || host.WorldOptions.Screenshot is null && start is null
-            && host.StartSave is null && !host.Sandbox.IsSandbox && !host.Duel.IsDuel && !host.GameOptions.NoPopulation);
-        if (_hud is not null)
+        if (_hud is null) return;
+
+        _hud.ScreenAction += e =>
         {
-            _hud.ScreenAction += e =>
-            {
-                var rest = host.Input.TakeScreenAction(e);
-                if (rest == HostInput.ScreenActionRest.Options && _settings is not null) _settings.Visible = true;
-                else if (rest == HostInput.ScreenActionRest.Exit) _quit = true;
-            };
-            if (showTitle) _hud.Frontend.ShowTitle();
-        }
+            var rest = host.Input.TakeScreenAction(e);
+            if (rest == HostInput.ScreenActionRest.Options && _settings is not null) _settings.Visible = true;
+            else if (rest == HostInput.ScreenActionRest.Exit) _quit = true;
+        };
+
+        if (host.OpensOnTitle(interactive: host.WorldOptions.Screenshot is null)) _hud.Frontend.ShowTitle();
     }
 
     /// <summary>
@@ -1513,17 +1556,22 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             SettingsMenu.MetalUiResolutionSlider,
         };
         var args = Environment.GetCommandLineArgs();
-        foreach (var slider in settingsValues.Sliders)
-            if (!RunOnly.Contains(slider.Label) && !metalDisplayKeys.Contains(slider.Label)
-                    && !WorldFrame.ChoiceSliders.Contains(slider.Label) && !GameLoop.TextureQualityOverridden(slider.Label, args)
-                    && host.Config.Graphics.TryGetValue(slider.Label, out float value))
-                slider.Set(Math.Clamp(value, slider.Min, slider.Max));
+        bool KeepSlider(string label) =>
+            RunOnly.Contains(label) || metalDisplayKeys.Contains(label) || GameLoop.TextureQualityOverridden(label, args);
+        bool skipSaved = host.GameOptions.LowEnd || host.GameOptions.BenchmarkBaseline || host.GameOptions.Benchmark is not null;
+        if (!skipSaved)
+        {
+            foreach (var slider in settingsValues.Sliders)
+                if (!KeepSlider(slider.Label) && !WorldFrame.ChoiceSliders.Contains(slider.Label)
+                        && host.Config.Graphics.TryGetValue(slider.Label, out float value))
+                    slider.Set(Math.Clamp(value, slider.Min, slider.Max));
 
-        // The switches as saved but those the command line sets, the technique choices after them, then the saved preset unless --meitou /
-        // --faithful chose switches, as the Vulkan loop (GameLoop.ApplySavedSwitches).
-        ApplySavedSwitches(settingsValues);
-        ApplySavedChoices(settingsValues);
-        if (!RunOnlySettings.SwitchesOnCommandLine(args)) settings.Tiers.ApplySavedPreset();
+            // The switches as saved but those the command line sets, the technique choices after them, then the saved preset unless --meitou /
+            // --faithful chose switches, as the Vulkan loop (GameLoop.ApplySavedSwitches).
+            ApplySavedSwitches(settingsValues);
+            ApplySavedChoices(settingsValues);
+            if (!RunOnlySettings.SwitchesOnCommandLine(args)) settings.Tiers.ApplySavedPreset(KeepSlider);
+        }
 
         if (host.GameOptions.Benchmark is { } tier)
             host.PlayBench.Applied = MetalBenchmark.ApplyTier(settings, settingsValues, tier);
@@ -1686,6 +1734,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             toggles.Add(SwitchToggle("range"));
             toggles.Add(new Toggle(WorldFrame.NearTreeFadeSwitch, () => _foliage.NearFade.Enabled, v => _foliage.NearFade.Enabled = v));
             toggles.Add(new Toggle(WorldFrame.GrassCoverSwitch, () => _foliage.GrassFarCover, v => _foliage.GrassFarCover = v));
+            toggles.Add(SwitchToggle("grassbend"));
             toggles.Add(SwitchToggle("impostors"));
         }
         sliders.Add(new Slider(WorldFrame.TerrainErrorSlider, 1, 32, () => host.Render.TerrainPixelError,
@@ -1711,7 +1760,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             AddTracedSettings(toggles);
         }
         toggles.Add(SwitchToggle("ssr"));
-        foreach (string id in (string[])["cloudshadows", "night", "planetshine", "stars", "clouds", "highclouds"]) toggles.Add(SwitchToggle(id));
+        foreach (string id in (string[])["volhaze", "cloudshadows", "night", "planetshine", "stars", "clouds", "highclouds"]) toggles.Add(SwitchToggle(id));
     }
 
     /// <summary>
@@ -1779,10 +1828,11 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     }
 
     /// <summary>
-    /// The water reflection, the Meitou water clarity and its contact foam.
+    /// The Faithful / Meitou water switch, the water reflection, the Meitou water clarity and its contact foam.
     /// </summary>
     void AddWaterSettings(List<Slider> sliders, List<Toggle> toggles)
     {
+        if (_water is not null) toggles.Add(SwitchToggle("water"));
         toggles.Add(SwitchToggle("contactfoam"));
         toggles.Add(SwitchToggle("watershadows"));
         toggles.Add(SwitchToggle("waterpbr"));
@@ -1801,8 +1851,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
                 v => reflection.Range = v, "0.00", Logarithmic: true));
             sliders.Add(WorldFrame.ReflectionSamples(reflection, host.WorldOptions));
         }
-        // Water: the Meitou clarity controls only mean something on the Meitou surface; the faithful surface keeps them hidden.
-        if (_water is { Meitou: true })
+        // Water: the Meitou clarity controls only mean something on the Meitou surface; the menu hides them while the water is Faithful.
+        if (_water is not null)
         {
             sliders.Add(new Slider(WorldFrame.WaterClaritySlider, 0.25f, 8, () => _water.Clarity,
                 v => _water.Clarity = v, "0.00", Logarithmic: true));
@@ -1810,6 +1860,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
                 v => _water.FarClarity = v, "0.00", Text: v => v <= 0 ? "0 (true slant)" : v.ToString("0.00", CultureInfo.InvariantCulture)));
             sliders.Add(new Slider(WorldFrame.WaterClearDistanceSlider, 1000, 100000,
                 () => _water.ClearDistance, v => _water.ClearDistance = MathF.Round(v / 100) * 100, "0", Logarithmic: true));
+            sliders.Add(WorldFrame.WaveScale());
             WorldFrame.AddWaterSizeSliders(sliders, host.WorldOptions);
         }
     }
@@ -1901,6 +1952,11 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     bool _gpuCaptureRequested;
 
     /// <summary>
+    /// Where the requested capture goes; null: the default folder (<see cref="MetalGpuCapture.DefaultPath"/>).
+    /// </summary>
+    string? _gpuCapturePath;
+
+    /// <summary>
     /// The pointer's last position in window points.
     /// </summary>
     Vector2? _lastMouse;
@@ -1943,8 +1999,10 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     void HookKeyboard(Silk.NET.Input.IKeyboard keyboard)
     {
         Binding.CommandEdits = true;   // OnKeyDown takes Command as the editing modifier
+        KeyboardLabels.Connect(_window);
         keyboard.KeyDown += (keyboard, key, _) =>
         {
+            KeyboardLabels.Refresh();
             if (KeyMap.Map(key) is { } mapped) host.Modding.Controls.Devices.SetKey(mapped, true);
             _heldMenuKey = Repeats(key) ? (keyboard, key, Stopwatch.GetTimestamp() + Stopwatch.Frequency / 2) : null;
             OnKeyDown(keyboard, key);
@@ -1962,6 +2020,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             {
                 host.Modding.Controls.Devices.SetKey(mapped, false);
                 host.Session.Input.SetKey(mapped, false);
+                _settings?.KeyUp(mapped);
                 _hud?.Build.BuildKeyUp(mapped);
             }
         };
@@ -2112,8 +2171,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         }
         if (_hud is not null && DebugToggle(key))
         {
-            host.DebugMenu.DebugMenuOpen = !host.DebugMenu.DebugMenuOpen;
-            host.DebugMenu.DebugParts = null;
+            host.DebugMenu.ToggleMenu();
             return true;
         }
         // The debug menu takes every key while its selection takes typed text, else only the navigation and activation keys; the rest are the game's.
@@ -2121,7 +2179,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         {
             if (ModalKeyOf(key) is not { } menuKey) return false;
             if (!host.DebugMenu.DebugMenuTakesText && !DebugMenu.DebugMenuTakesKey(menuKey)) return false;
-            host.DebugMenu.DebugMenuKey(menuKey);
+            host.DebugMenu.DebugMenuKey(menuKey, _shiftDown);
             return true;
         }
         if (ToolMenuKey(key)) return true;
@@ -2132,13 +2190,18 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             _settings.Toggle();
             return true;
         }
-        if (_settings is not null && KeyMap.Map(key) is { } settingsToggle &&
-            host.Session.Bindings.Matches(InputAction.ToggleSettings, settingsToggle, InputBindings.Modifiers(Ctrl(), _shiftDown, Alt())))
-        {
-            _settings.Toggle();
-            return true;
-        }
-        return false;
+        return KeyMap.Map(key) is { } settingsToggle && SettingsBinding(settingsToggle, InputBindings.Modifiers(Ctrl(), _shiftDown, Alt()));
+    }
+
+    /// <summary>
+    /// <paramref name="binding"/> pressed with <paramref name="held"/> is the settings key: opens or closes the settings dialog (true: taken).
+    /// </summary>
+    bool SettingsBinding(Binding binding, KeyModifiers held)
+    {
+        if (_settings is null || !host.Session.Bindings.Matches(InputAction.ToggleSettings, binding, held)) return false;
+
+        _settings.Toggle();
+        return true;
     }
 
     /// <summary>
@@ -2177,14 +2240,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         }
 
         // toggle_bar (F7, rebindable) hides the game's interface, except while a field of it is being edited.
-        if (_hud is { UiEditing: false } && KeyMap.Map(key) is { } hideKey
-            && host.Session.Bindings.Matches(InputAction.ToggleInterface, hideKey, InputBindings.Modifiers(Ctrl(), _shiftDown, Alt())))
-        {
-            host.AgentChannel.InterfaceHidden = !host.AgentChannel.InterfaceHidden;
-            Console.WriteLine(host.AgentChannel.InterfaceHidden ? "interface hidden (F7 shows it)" : "interface shown");
-            return true;
-        }
-        return false;
+        return _hud is { UiEditing: false } && KeyMap.Map(key) is { } hideKey
+            && host.Input.ToggleInterface(hideKey, InputBindings.Modifiers(Ctrl(), _shiftDown, Alt()));
     }
 
     /// <summary>
@@ -2222,7 +2279,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     bool TourKey(SilkKey key)
     {
         // Numpad / flies the camera across the squad in portrait order; it holds the camera like the tour on Vulkan.
-        if (key == SilkKey.KeypadDivide && !host.Duel.IsDuel && _hud is not null)
+        if (_hud is not null && host.Input.SquadTourKey(key))
         {
             if (_tour.Active) EndTour();
             else
@@ -2299,6 +2356,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         }
         if (_settings?.MouseDown(at, mapped) == true) return;
         if (_settings?.Contains(at) == true) return;
+        if (HostButton(mapped)) return;
 
         if (_photo is { Active: true } photo)
         {
@@ -2306,13 +2364,20 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             return;
         }
 
-        // The debug menu takes the left clicks on its panel while it is open; a click elsewhere is the interface's and the world's.
-        if (_hud is not null && host.DebugMenu.DebugMenuOpen && host.Input.PlayerButton(mapped) == EngineButton.Left
-            && host.DebugMenu.DebugMenuContains(at))
+        // The debug menu takes the left clicks on its panel while it is open; a click elsewhere closes an open dropdown, else is the interface's and the world's.
+        if (_hud is not null && host.DebugMenu.DebugMenuOpen && host.Input.PlayerButton(mapped) == EngineButton.Left)
         {
-            host.DebugMenu.DebugMenuClick(at);
-            _debugMenuClick = true;
-            return;
+            if (host.DebugMenu.DebugMenuContains(at))
+            {
+                host.DebugMenu.DebugMenuClick(at);
+                _debugMenuClick = true;
+                return;
+            }
+            if (host.DebugMenu.ClosePopup())
+            {
+                _debugMenuClick = true;
+                return;
+            }
         }
 
         bool select = host.Input.PlayerButton(mapped) == EngineButton.Left;
@@ -2846,6 +2911,11 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     string _fpsText = "";
 
     /// <summary>
+    /// The fps counter's second line, the round trip to the server; null in a game of one's own.
+    /// </summary>
+    string? _pingText;
+
+    /// <summary>
     /// MEITOU_METAL_TRACE=1: the loop's trace lines and watchdog.
     /// </summary>
     bool _trace;
@@ -2926,6 +2996,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     {
         Rendering.Frame.FrameTick.Advance();
         SteamSession.Current?.Frame();
+        host.Discord.Frame(host);
         RepeatMenuKey();
         if (host.RunStopping()) return false;
         double now = _clock.Elapsed.TotalSeconds, frameStart = now, dt = now - _last;
@@ -2989,7 +3060,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         // eye's height, the fog distance the light ends at, and the view distance that keeps the haze complete before the far plane.
         bool titleLook = _hud is not null && host.TitleScreen.TitleVisible;
         float hour = editorBarFrame is not null ? EditorBarScene.EditorBarHour
-            : host.Transitions.PresentationHour ?? (titleLook ? host.TitleScreen.TitleHour : (float)host.Session.Clock.HourOfDay);
+            : host.Transitions.PresentationHour ?? (titleLook ? host.TitleScreen.TitleHour : host.FrameRunner.ShownHourOfDay());
         var aspect = size.X / (float)Math.Max(size.Y, 1);
         var eye = host.Camera.Eye;
         var view = host.Camera.View;
@@ -3103,9 +3174,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         _fpsFrames++;
         if (_fpsWindow >= 0.25)
         {
-            _fpsText = string.Create(CultureInfo.InvariantCulture,
-                $"{_fpsFrames / _fpsWindow:0} fps  ({_fpsWindow * 1000 / _fpsFrames:0.0} ms)");
-            if (host.Session.NetStatusText is { } net) _fpsText += "  " + net;
+            _fpsText = FpsCounter.FpsLine(_fpsFrames / _fpsWindow);
+            _pingText = FpsCounter.PingLine(host.Session.RoundTripSeconds);
             _fpsWindow = 0;
             _fpsFrames = 0;
         }
@@ -3156,15 +3226,9 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         // The duel restarts between ticks when Backspace asks or its measured lap ends; its sun then holds at the lap's hour.
         if (_hud is not null) host.Duel.DuelFrame(false);
         AdvanceTicks(dt);
-        if (_hud is not null)
-        {
-            host.News.Pump();
-            host.FeedbackCapture.HandleFeedback();
-            host.Saves.HandleSaves(dt);
-            host.NewGame.HandleNewGame();
-            host.NewGame.HandleMainMenu();
-            host.Servers.Step();
-        }
+
+        if (_hud is not null) host.FrameRunner.StepSessionRequests(dt);
+
         host.Transitions.StepSceneLoad();
         host.Transitions.AdvanceSkyArrival(dt);
         _bench.Lap(2);
@@ -3243,10 +3307,10 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         bool modCamera = ApplyModFrame(host.Camera.Target - baseTarget);
         if (!modCamera)
         {
-            host.CameraSync.SendFocus(_tour.Active && _tour.Current is { } tourLanding && TourPosition(tourLanding) is { } tourAt ? tourAt
-                : _tourHolds ? host.Camera.Target : null);
+            host.CameraSync.SendFocus(_tour.Destination(TourPosition) ?? (_tourHolds ? host.Camera.Target : null));
         }
 
+        // The strategy camera's eye clearance for the followed character and the tour's arcs over hills.
         if (!modCamera && NeedsNativeClearance())
         {
             var clearEye = host.Camera.Eye;
@@ -3279,7 +3343,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     /// <summary>
     /// Whether the drawn native camera uses the terrain clearance.
     /// </summary>
-    bool NeedsNativeClearance() => host.Transitions.SkyArrival is null && _hud is { TitleOpen: false }
+    bool NeedsNativeClearance() => host.Transitions.SkyArrival is null && _hud is not null && !host.TitleScreen.TitleVisible
         && (_tour.Active || !host.Session.Camera.IsFree && !_tourHolds);
 
     /// <summary>
@@ -3337,6 +3401,11 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     }
 
     /// <summary>
+    /// A play bench sweep asks for a capture of the next frame into <paramref name="path"/>, as Ctrl+/ does.
+    /// </summary>
+    void RequestGpuCapture(string path) => (_gpuCaptureRequested, _gpuCapturePath) = (true, path);
+
+    /// <summary>
     /// Ctrl+/: starts a capture of this frame once the world has drawn one.
     /// </summary>
     MetalGpuCapture? StartGpuCapture()
@@ -3353,7 +3422,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             }
             else
             {
-                gpuCapture = MetalGpuCapture.TryStart(_ctx.Queue, out string? captureError);
+                gpuCapture = MetalGpuCapture.TryStart(_ctx.Queue, _gpuCapturePath ?? MetalGpuCapture.DefaultPath(), out string? captureError);
+                _gpuCapturePath = null;
                 Console.WriteLine(gpuCapture is not null
                     ? $"metal     gpu capture: {gpuCapture.OutputPath}"
                     : $"metal     gpu capture unavailable: {captureError}");
@@ -3459,7 +3529,6 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         // The title stages the world as the poster: clear morning light, the sun right of the view, the moons full and the ruin
         // beside the logo. Save the gameplay values and put them back after the world pass.
         var savedClock = host.Scene.Clock;
-        var savedWeather = host.Gpu.Weather;
         var savedSkyWeather = _sky.Weather;
         var savedSkyTint = _sky.SkyColourMultiplierInput;
         float? savedCloudDensity = _sky.CloudDensityInput;
@@ -3475,15 +3544,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         // effects, the particles and the post chain, then the overlays over the finished picture. The Metal chain fills the
         // seam's Vulkan-only gaps (no reflection, GI, low-resolution particles or fog-rate target).
         PrepareSharedDraw(titleLook);
-        var (savedParticles, savedDensity, savedWeatherParticles) = (host.Gpu.Particles, host.Gpu.ParticleDensity, host.Gpu.WeatherParticles);
-        // the staged title sky and its own particles (its dust and the fight's twisters), not the world's weather: as the title's world pass
-        if (titleLook)
-        {
-            host.Gpu.Weather = null;
-            host.Gpu.Particles = host.TitleScreen.PrepareTitleParticles(host.RealTime.Elapsed.TotalSeconds);
-            host.Gpu.ParticleDensity = 0.3f;
-            host.Gpu.WeatherParticles = true;
-        }
+        using TitleScreen.WeatherPass? titleWeather = titleLook ? host.TitleScreen.UseTitleWeather(host.RealTime.Elapsed.TotalSeconds) : null;
 
         // The title's animation runs on real time; the world's (and the editor bar's) on the shown game time, still while paused, as on Vulkan.
         float time = titleLook ? (float)now / 600f : host.FrameRunner.ShownGameTime();
@@ -3499,8 +3560,6 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         finally
         {
             if (host.FrameRunner.TickAhead) host.FrameRunner.JoinTickAhead();
-            host.Gpu.Weather = savedWeather;
-            (host.Gpu.Particles, host.Gpu.ParticleDensity, host.Gpu.WeatherParticles) = (savedParticles, savedDensity, savedWeatherParticles);
             if (titleLook)
             {
                 host.Scene.Clock = savedClock;
@@ -3541,35 +3600,20 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     }
 
     /// <summary>
-    /// The title's poster: clear morning light, the sun right of the view and the moons full.
+    /// The title's poster: clear morning light by default, or the active title spot's custom hour and weather.
     /// </summary>
-    void StageTitleLook(float hour)
-    {
-        float fill = Math.Clamp(host.Scene.Clock.SunDirection(hour).Y
-            / MathF.Max(host.Scene.Clock.SunDirection(host.TitleScreen.TitleHour).Y, 1e-3f), 0, 1);
-        fill = fill * fill * (3 - 2 * fill);
-        _sky.Weather = Meitou.Data.World.SkyWeather.Default;
-        _sky.SkyColourMultiplierInput = null;
-        _sky.CloudDensityInput = null;
-        _sky.FogInput = null;
-        _sky.CloudCoverage = 0.38f;
-        _sky.CloudWind = TitleComposition.CloudWind(host.Camera);
-        _sky.PlanetTurn = TitleComposition.MoonTurn(host.Camera);
-        _sky.PlanetFill = 0.8f * fill;
-        host.Scene.Clock = host.Scene.Clock with { SunTurn = TitleComposition.SunTurn(host.Scene.Clock, hour, host.Camera) };
-        if (_characters is not null) _characters.Fill = new Vector3(0.064f, 0.052f, 0.04f) * fill;
-        _fogVolumes.HidePlaced = true;
-    }
+    void StageTitleLook(float hour) => host.TitleScreen.ApplyTitleAtmosphere(_sky, _characters, _fogVolumes, hour);
 
     /// <summary>
     /// The title scene's game hours and effects: the heat haze's clock, blood, trails, wakes, splashes and the mods' hits.
     /// </summary>
     void PrepareTitleEffects()
     {
-        host.Gpu.GameHours = host.Session.Clock.HoursSinceStart;
+        host.Gpu.GameHours = host.Session.ShownHoursSinceStart;
         host.BloodDecals.UpdateBlood();
         host.Trails.UpdateTrails();
         host.Wakes.UpdateWakes();
+        host.GrassBenders.UpdateGrassBenders();
         host.Splashes.UpdateSplashes(host.CameraSync.ViewAspect);
         host.Modding.UpdateModVisuals();
         host.CustomStartPreview.SyncFrame();
@@ -3720,13 +3764,19 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     }
 
     /// <summary>
-    /// The fps counter in a small panel below <paramref name="top"/>; returns the new bottom (the panels add their own margin).
+    /// The fps counter, with the ping below it in a joined game, in a small panel below <paramref name="top"/>; returns the new bottom (the
+    /// panels add their own margin).
     /// </summary>
     float DrawFpsLabel(DebugOverlay overlay, float top, float scale)
     {
-        float w = _fpsText.Length * overlay.CharWidth * scale + 12 * scale, h = overlay.LineHeight * scale + 8 * scale, y = top + 8 * scale;
+        int lines = _pingText is null ? 1 : 2;
+        float w = Math.Max(_fpsText.Length, _pingText?.Length ?? 0) * overlay.CharWidth * scale + 12 * scale;
+        float h = lines * overlay.LineHeight * scale + 8 * scale, y = top + 8 * scale;
         overlay.Rect(8 * scale, y, 8 * scale + w, y + h, DebugOverlay.PanelColour);
         overlay.TextScaled(_fpsText, 14 * scale, y + 4 * scale, DebugOverlay.TextColour, scale);
+        if (_pingText is not null)
+            overlay.TextScaled(_pingText, 14 * scale, y + (4 + overlay.LineHeight) * scale, DebugOverlay.TextColour, scale);
+
         return y + h - 8 * scale;
     }
 
@@ -3736,6 +3786,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     float DrawStatsPanel(DebugOverlay overlay, Vector2D<int> size, double dt, float top, float scale)
     {
         _statsLines.Clear();
+        if (FpsCounter.TickLine(host.Session) is { } tickLine) _statsLines.Add(tickLine.TrimStart());
+
         _statsLines.Add($"{_fpsText}  {dt * 1000:0.00} ms  {ResolutionText()}");
         var session = host.Session;
         var camera = host.Camera;
@@ -3808,7 +3860,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             var standard = enhanced && crosshair ? Silk.NET.Input.StandardCursor.Crosshair
                 : hand ? Silk.NET.Input.StandardCursor.Hand
                 : Silk.NET.Input.StandardCursor.Default;
-            _systemPointer.Standard(pointerMouse.Cursor, standard);
+            _systemPointer.Standard(_window, pointerMouse.Cursor, standard);
             if (!host.Config.HardwareMouse && !freeLook)
             {
                 _hud.PointerPanel.DrawPointer(pointerName, pointerAt, size.X, size.Y, overlayPass);

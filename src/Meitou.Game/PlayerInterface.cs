@@ -377,6 +377,11 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     internal Multiplayer.MotdPrompt Motd => field ??= new(this);
 
     /// <summary>
+    /// A moderator's warning, shown until the player confirms it.
+    /// </summary>
+    internal Multiplayer.WarningPrompt Warning => field ??= new(this);
+
+    /// <summary>
     /// The offer of a new clan to a player whose faction has nobody left.
     /// </summary>
     internal Multiplayer.RestartPrompt RestartOffer => field ??= new(this);
@@ -496,8 +501,14 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// <paramref name="distance"/>: what lies inside, behind or below it is not pointed at. <paramref name="drawn"/>: the target is drawn wherever it
     /// stands (a character), so one in the open on a closed building's roof is not hidden (<see cref="WorldPicking.ClosedBuildingHit"/>).
     /// </summary>
-    internal bool Hidden((Vector3 Origin, Vector3 Direction) ray, float distance, bool drawn = false) =>
-        Picking.ClosedBuildingHit?.Invoke(ray.Origin, ray.Direction, distance, drawn) is not null
+    internal bool Hidden((Vector3 Origin, Vector3 Direction) ray, float distance, bool drawn = false) => Hidden(ray, distance, drawn, false);
+
+    /// <summary>
+    /// <see cref="Hidden((Vector3, Vector3), float, bool)"/>, where with <paramref name="ownInside"/> the target is the player's own, so a closed
+    /// building that holds it does not hide it (<see cref="WorldPicking.ClosedBuildingHit"/>).
+    /// </summary>
+    bool Hidden((Vector3 Origin, Vector3 Direction) ray, float distance, bool drawn, bool ownInside) =>
+        Picking.ClosedBuildingHit?.Invoke(ray.Origin, ray.Direction, distance, drawn, ownInside) is not null
             || Picking.ShownInteriorHit?.Invoke(ray.Origin, ray.Direction, distance) is not null;
 
     /// <summary>
@@ -506,6 +517,13 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// </summary>
     internal bool Obscured((Vector3 Origin, Vector3 Direction) ray, float distance, bool drawn = false) =>
         Hidden(ray, distance, drawn) || Picking.Blocked(ray, distance);
+
+    /// <summary>
+    /// <see cref="Obscured"/> for the player's own site: a closed building it stands in does not hide it, as the original takes what stands inside a
+    /// whole-shown interior of the player's (furniture in a house nobody is in, #3042).
+    /// </summary>
+    internal bool ObscuredOwn((Vector3 Origin, Vector3 Direction) ray, float distance) =>
+        Hidden(ray, distance, false, true) || Picking.Blocked(ray, distance);
 
     /// <summary>
     /// The HUD's height at the bottom of the screen, pixels.
@@ -632,6 +650,12 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     public bool LimitBuildMoveDistance { get; set; } = true;
 
     /// <summary>
+    /// Whether the game plays on a server (one it joined or hosts): the world is the server's, so the settings that set the world are the
+    /// server's too (<see cref="Settings.HostRuledRows"/>).
+    /// </summary>
+    internal bool PlaysOnServer => HostMenu.Connection is not null;
+
+    /// <summary>
     /// Whether the server this client plays on limits building moves whatever <see cref="LimitBuildMoveDistance"/> says
     /// (<see cref="Simulation.Session.WorldRules.LimitBuildingMoves"/>).
     /// </summary>
@@ -669,6 +693,11 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// The original's <c>Show names</c> option (<c>FUN_1406e2fd0</c>): off, the name tag keeps only its icons.
     /// </summary>
     public bool ShowNames { get; set; } = true;
+
+    /// <summary>
+    /// The mods line at the bottom of an item tooltip and a building description (<see cref="UserConfig.ShowModInformation"/>).
+    /// </summary>
+    public bool ShowModInformation { get; set; } = true;
 
     /// <summary>
     /// How far horizontally from the viewer's living characters another clan's overhead name tags show in multiplayer
@@ -803,9 +832,9 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// calling <paramref name="confirm"/>.
     /// </summary>
     internal void PromptText(string title, string hint, string placeholder, string initial, int maxLength, Action<string> confirm,
-        string ok, string cancel, (string Caption, Action Act)? middle = null)
+        string ok, string cancel, (string Caption, Action Act)? middle = null, Title.MessagePalette? palette = null)
     {
-        var input = new Title.MessageTextInput(hint, placeholder, initial, maxLength);
+        var input = new Title.MessageTextInput(hint, placeholder, initial, maxLength, palette);
         Frontend.PendingConfirmation = new(title, "", () => confirm(input.Text), ok, middle, cancel) { TextInput = input };
         FaithfulScreens.Open("message");
         FaithfulScreens.SetText("message", Title.MessageTextInput.Box, initial);
@@ -824,6 +853,12 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// Kenshi_UI.png, decoded on first use (<see cref="UiAtlas"/>).
     /// </summary>
     RgbaImage? _uiAtlas;
+
+    /// <summary>
+    /// Last resolved path tried by <see cref="UiAtlas"/>, so an unreadable atlas is not decoded again each frame.
+    /// </summary>
+    string? _uiAtlasPath;
+
     /// <summary>
     /// The stats panel's labels (MARTIAL ARTS, STRENGTH, ...): the ink of the painted-text template, grey in the base game and a UI mod's colour
     /// when it recolours that template (docs/game/ui-screens.md).
@@ -836,12 +871,17 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     internal RgbaImage? UiAtlas()
     {
         if (_uiAtlas is not null || UiResolve?.Invoke("Kenshi_UI.png") is not { } path) return _uiAtlas;
+        if (string.Equals(_uiAtlasPath, path, StringComparison.Ordinal)) return null;
+
+        _uiAtlasPath = path;
+
         try
         {
             return _uiAtlas = TextureLoader.LoadFile(path, allMips: false).Levels[0];
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException)
+        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException or OutOfMemoryException)
         {
+            Console.Error.WriteLine($"ui        Kenshi_UI.png did not load ({e.Message})");
             return null;
         }
     }
@@ -899,6 +939,7 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         TownShops.Poll();
         MessageRoller.PollNotice();
         Chat.Poll();
+        Warning.Poll();
         Motd.Poll();
         RestartOffer.Poll();
         CharacterEditor.PollStarter();
@@ -961,6 +1002,11 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         /// With a value, the line is a progress line (<see cref="ProgressLine"/>) filled by it: the value centred over the bar, no label.
         /// </summary>
         public float? Fill { get; init; }
+
+        /// <summary>
+        /// Fraction of an offer's lifetime left for the Meitou UI's countdown strip.
+        /// </summary>
+        public float OfferRemaining { get; init; }
 
         /// <summary>
         /// The argument a button line's action gets (null: none).
@@ -1378,6 +1424,12 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// The host's camera flight to a double-clicked squad member (Advanced settings "Character flights"); false: centre on it at once.
     /// </summary>
     public Func<CharacterId, bool>? FlyTo { get; set; }
+
+    /// <summary>
+    /// The host's camera flight to a world position (e.g. a house listed on the Market tab); false: place the camera there at once.
+    /// </summary>
+    public Func<Vector3, bool>? FlyToPosition { get; set; }
+
     /// <summary>
     /// A third press (a single one while the flight to that member is under way): the host ends the flight on it at once.
     /// </summary>
@@ -1425,10 +1477,12 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     internal bool AttackMoveHeld => AttackMove && Session.Bindings.IsHeld(InputAction.AttackMove, Session.Input);
 
     /// <summary>
-    /// A right press on a storage's Put or Take priority button in the building panel: the level goes down (Meitou's).
+    /// A right press on a HUD button that takes one (Meitou's): a storage's Put or Take priority button in the building panel goes down a level,
+    /// and the orders panel's JOBS toggle turns every job off (<see cref="OrdersPanel.RightClick"/>).
     /// </summary>
-    bool PriorityRightDown(Vector2 p) =>
-        UiVisible && MyGuiPresentation.HitTest(ArrangeUi(), p.X, p.Y) is { } c && BuildingSelection.PriorityRightClick(c.Action);
+    bool HudButtonRightDown(Vector2 p) =>
+        UiVisible && MyGuiPresentation.HitTest(ArrangeUi(), p.X, p.Y) is { } c
+            && (BuildingSelection.PriorityRightClick(c.Action) || OrdersPanel.RightClick(c.Action));
 
     /// <summary>
     /// Whether a <paramref name="button"/> press at <paramref name="p"/> passes the Meitou HUD by. Any press while a context menu is open: its rows,
@@ -1457,6 +1511,12 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         if (button == MouseButton.Left && Formations.CancelPress()) return true;   // a formation drag's cancel: the selection stays
         if (button == MouseButton.Left && FeedbackPanel.FeedbackButtonDown(p)) return true;
         bool overPopup = OverPopupOverlay(p);
+
+        // The other buttons reach the key bindings as keys do (docs/game/ui-input.md, Mouse buttons); the players key, wherever the pointer is,
+        // also closes its window.
+        bool bindable = button is not (MouseButton.Left or MouseButton.Right);
+        if (bindable && UiVisible && PlayersKey(button)) return true;
+
         if (NativeMeitouHud)
         {
             if (HudComposerTakesPointer(p, overPopup) && !PressPassesHud(button, p))
@@ -1488,12 +1548,13 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         // release over it selects the member and focuses the camera on it, as the double click (FUN_140413d80, FUN_140415630,
         // docs/game/ui-input.md "Squad bar portraits").
         if (button == MouseButton.Right && PortraitBar.PortraitMemberAt(p) is { } member) return PortraitRightDown(p, member, shift);
-        if (button == MouseButton.Right && PriorityRightDown(p)) return true;
+        if (button == MouseButton.Right && HudButtonRightDown(p)) return true;
         if (button == MouseButton.Middle && UiVisible && WorldMap.MapPointerDown(p, MouseButton.Middle)) return true;
         if (button == MouseButton.Right && !OverHud(p)) return WorldRightDown(p, shift, ctrl, alt);
-        if (button is not (MouseButton.Left or MouseButton.Right) && !UiEditing && !ModalOpen && !TitleOpen && !CharacterEditor.EditorOpen)
+        if (bindable && !UiEditing && !ModalOpen && !TitleOpen && !CharacterEditor.EditorOpen)
         {
             var held = InputBindings.Modifiers(ctrl, shift, alt);
+            if (UiVisible && Chat.Open(button)) return true;
             if (UiVisible && WindowHotkey(button, held)) return true;
             if (GameHotkeys.Trigger(button, shift, held)) return true;
         }
@@ -1527,8 +1588,8 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         if (LevelEditorPanel.LevelEditor && LevelEditorPanel.Transform.Press(p)) return true;
         if (Build.BuildClick()) return true;
 
-        // Alt + Left-click drag in the 3D world opens the radial tactical ping menu.
-        if (alt && !TitleOpen && !CharacterEditor.EditorOpen && !Build.Active && !WorldMap.MapTabShown
+        // Alt + Left-click drag in the 3D world opens the radial tactical ping menu in multiplayer.
+        if (alt && TacticalPings.Available && !TitleOpen && !CharacterEditor.EditorOpen && !Build.Active && !WorldMap.MapTabShown
             && Ray(p) is { } pingRay && Picking.MoveHit(pingRay.Origin, pingRay.Direction) is { } pingHit)
         {
             TacticalPings.BeginDrag(p, pingHit);
@@ -1860,7 +1921,7 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         if (button == MouseButton.Left && Build.BuildRelease()) return;
         if (button == MouseButton.Left)
         {
-            WorldMap.MapPickUp(p);
+            WorldMap.MapPickUp(p, shift);
             ItemsWindow.PointerUp(p);
             InventoryWindows.InventoryPointerUp(p);
             StatsWindow.DropReference(p, consumed: false);
@@ -2127,6 +2188,18 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         c = Carrier(c);
         Session.Camera.Place(new Vector2(c.Position.X, c.Position.Z), view.Yaw, view.Pitch, view.Distance, c.Position.Y);
         Follow = follow ? id : null;
+    }
+
+    /// <summary>
+    /// Flies the camera to <paramref name="position"/> (cutting there when a flight cannot run), stopping any character follow.
+    /// </summary>
+    internal void FocusPosition(Vector3 position)
+    {
+        if (FlyToPosition?.Invoke(position) == true) return;
+
+        var view = Session.Camera.Current;
+        Session.Camera.Place(new Vector2(position.X, position.Z), view.Yaw, view.Pitch, view.Distance, position.Y);
+        Follow = null;
     }
 
     /// <summary>

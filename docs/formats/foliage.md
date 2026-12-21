@@ -35,7 +35,8 @@ Algorithm verification does not establish screenshot parity for complete generat
   distance alone. The town list is the live one, so it includes towns the player founded or took, and the test runs when the zone is paged.
   **Player outposts** (**Verified** for the rule, parity round 9: Goonrock's three `avoid towns` boulders, 235-630 from its centre, are absent from the original's runtime tile; **Observed** in
   Meitou, round 10): the navmesh's foliage (`FoliageObstacles`) places with the level's towns plus the player's outposts at their current centre, each with the template's range
-  (`player_town_template`, 1000; `FoliageWorld.ExtraTowns`, fed by `NavSystem.SetPlayerTowns` from the snapshot's outposts, owned flag = the player's faction). A town founded, moved or gone drops the
+  (`player_town_template`, 1000; `FoliageWorld.ExtraTowns`, fed by `NavSystem.SetPlayerTowns` from the snapshot's outposts).
+  **Engine**: all player outposts keep resource rocks for every clan, matching `SaveNavSeed` and the shared mining sites. A town founded, moved or gone drops the
   kept obstacles of the zones it can change (within the larger of its range and the level's largest range, since it can become the nearest town for points a level town covered)
   and builds the loaded zones again, and the navmesh cache key (`BuildingHash`) carries the towns near the zone. Timing differs from the original, which re-places a zone's foliage only when
   it pages in: Meitou builds again at once, the nearest approximation.
@@ -45,6 +46,10 @@ Algorithm verification does not establish screenshot parity for complete generat
   A town with range 0 keeps nothing away (**Observed**: Newwworld's The Hub `18919-Newwworld.mod`, so its trees grow among the buildings, issue #522).
 - **No building test** (**Verified (decompiled)**, `FUN_1406d2410`): the mesh placer rejects by slope, zone, town range, altitude and the overlay's road
   channel only (the grid test there is the overlay A byte, `FUN_1406d82d0`); nothing checks buildings, so a tree can stand in a building's yard or room.
+- **Meitou** clears vegetation rooted under the floors and stairs of level buildings with interior masks, using the intact footprint even for ruins.
+  Rendering and collision filter after placement or cache read, preserving other placements and resource nodes.
+  **Observed** (base game, The Hub, zone 20.32): four ThinTree01 roots under the Stationhouse room and two under its entrance platform
+  outside the room trigger disappear. The nearby tree at X −50891, Z 4248 stays.
 
 ## Randomness, noise and ground
 

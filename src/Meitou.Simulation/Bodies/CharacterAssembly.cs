@@ -283,6 +283,7 @@ sealed class CharacterAssembly(PopulationData data)
         pair.CrafterPlayers = old.CrafterPlayers;
         pair.Uniform = old.Uniform;
         pair.ColourId = old.ColourId;
+        pair.DyeEnabled = old.DyeEnabled;
         inv.Items.Remove(old);
     }
 
@@ -335,10 +336,10 @@ sealed class CharacterAssembly(PopulationData data)
         int seed = look.Loadout?.Seed ?? 0;
         var faction = FactionRecord(cold);
 
-        if (BuildLook(cold, body, items, seed, faction, null) is { } updated) cold.Appearance = updated;
+        if (BuildLook(data, cold, body, items, seed, faction, null) is { } updated) cold.Appearance = updated;
 
         cold.OwnAppearance = cold.HiddenSlots is { Count: > 0 } hidden
-            ? BuildLook(cold, body, items, seed, faction, hidden)
+            ? BuildLook(data, cold, body, items, seed, faction, hidden)
             : null;
     }
 
@@ -346,14 +347,41 @@ sealed class CharacterAssembly(PopulationData data)
     /// Builds one look for <paramref name="cold"/> from <paramref name="body"/> and <paramref name="items"/>, omitting
     /// <paramref name="hiddenSlots"/>.
     /// </summary>
-    CharacterAppearance? BuildLook(CharacterCold cold, FcsRecord? body, IReadOnlyList<Data.Save.SaveItem> items, int seed, GameRecord? faction,
-        IReadOnlySet<string>? hiddenSlots)
+    internal static CharacterAppearance? BuildLook(PopulationData data, CharacterCold cold, FcsRecord? body, IReadOnlyList<Data.Save.SaveItem> items,
+        int seed, GameRecord? faction, IReadOnlySet<string>? hiddenSlots)
     {
         if (Saving.SavedKit.LoadoutOf(body, items, data.Db, seed, faction, hiddenSlots) is not { } kit) return null;
 
         Saving.SavedKit.SetLimbs(kit, cold.Medical, data.Db, hiddenSlots);
         return data.Appearances?.Create(cold.RecordId, kit, cold.Shaved);
     }
+
+    /// <summary>
+    /// Rebuilds <paramref name="cold"/>'s shown look and <see cref="CharacterCold.OwnAppearance"/> from <paramref name="record"/> wearing its
+    /// current inventory and limbs; returns false without changing the character if the look cannot be built or the character is an animal.
+    /// </summary>
+    internal static bool ApplyLook(PopulationData data, CharacterCold cold, FcsRecord record, GameRecord? faction = null)
+    {
+        if (cold.Appearance is not { Animal: null } look || cold.Animal is not null) return false;
+
+        var worn = cold.Inventory is { } inventory ? Saving.SavedKit.FromInventory(inventory) : [];
+        int seed = look.Loadout?.Seed ?? 0;
+        GameRecord? resolvedFaction = faction ?? FactionRecordOf(data, cold);
+        if (BuildLook(data, cold, record, worn, seed, resolvedFaction, null) is not { } updated) return false;
+
+        cold.Appearance = updated;
+        cold.LookEdited = true;
+        cold.OwnAppearance = cold.HiddenSlots is { Count: > 0 } hidden
+            ? BuildLook(data, cold, record, worn, seed, resolvedFaction, hidden)
+            : null;
+        return true;
+    }
+
+    /// <summary>
+    /// The FACTION record of <paramref name="cold"/>'s faction in <paramref name="data"/> (null when none or out of range).
+    /// </summary>
+    static GameRecord? FactionRecordOf(PopulationData data, CharacterCold cold) =>
+        (uint)cold.Faction < (uint)data.Factions.Count ? data.Db.Find(data.FactionRecord(cold.Faction).Id) : null;
 
     /// <summary>
     /// Gives an animal the look of its species wearing the bag in its <c>backpack_attach</c> slot, when its look shows another (or none), and builds
@@ -364,7 +392,8 @@ sealed class CharacterAssembly(PopulationData data)
         if (cold.Inventory is not { } inventory || cold.Appearance is not { Animal: { } animal } look) return;
 
         var bag = inventory.Backpack?.Record;
-        if (bag != look.AnimalBackpack?.StringId && data.Appearances?.CreateAnimal(animal.StringId, bag) is { } updated)
+        string raceId = look.Race.StringId;
+        if (bag != look.AnimalBackpack?.StringId && data.Appearances?.CreateAnimal(animal.StringId, bag, raceId) is { } updated)
             cold.Appearance = updated;
 
         if (bag is null || cold.HiddenSlots?.Contains("backpack_attach") != true)
@@ -373,7 +402,7 @@ sealed class CharacterAssembly(PopulationData data)
             return;
         }
 
-        if (cold.OwnAppearance is not { AnimalBackpack: null } && data.Appearances?.CreateAnimal(animal.StringId, null) is { } bare)
+        if (cold.OwnAppearance is not { AnimalBackpack: null } && data.Appearances?.CreateAnimal(animal.StringId, null, raceId) is { } bare)
             cold.OwnAppearance = bare;
     }
 
@@ -458,31 +487,21 @@ sealed class CharacterAssembly(PopulationData data)
     /// animal (ANIMAL_CHARACTER, whose record names its race) gets its body at <paramref name="age"/> and its natural weapon (docs/game/animals.md).
     /// Anything without a race is left as it is.
     /// </summary>
-    public void Attach(CharacterId id, CharacterCold cold, ref CharacterHot hot, GameRecord? record, GameRecord? race, ulong seed, float age = 1) =>
-        AttachWithKey(Rng.Key(id), cold, ref hot, record, race, seed, age);
-
-    /// <summary>
-    /// As <see cref="Attach"/>, keyed by an explicit deterministic <paramref name="key"/> so unloaded off-screen characters assemble identically
-    /// without allocating a <see cref="CharacterTable"/> slot. When <paramref name="loadoutOverride"/> is provided, its rolled clothing, weapons,
-    /// backpack and robot limbs seed the inventory without retaining a visual <see cref="CharacterCold.Appearance"/>.
-    /// </summary>
-    internal void AttachWithKey(ulong key, CharacterCold cold, ref CharacterHot hot, GameRecord? record, GameRecord? race, ulong seed,
-        float age = 1, Loadout? loadoutOverride = null)
+    public void Attach(CharacterId id, CharacterCold cold, ref CharacterHot hot, GameRecord? record, GameRecord? race, ulong seed, float age = 1)
     {
         cold.NpcClass = NpcClassFor(cold, record);
         cold.FactionImportance = FactionImportanceOf(record);
         if (race is null) return;
-        var (raceData, stats, medical) = data.Bodies.Create(race, record, seed, key, age);
+        var (raceData, stats, medical) = data.Bodies.Create(race, record, seed, Rng.Key(id), age);
         cold.Race = raceData;
         cold.Stats = stats;
         cold.Medical = medical;
         if (AnimalData.From(record) is { } animal) (cold.Animal, cold.ShownAge) = (animal, age);
 
         // One made for the player has its death items too (docs/game/animals.md "Death items"), but no spawn money.
-        var loadout = loadoutOverride ?? cold.Appearance?.Loadout;
         bool npc = !cold.IsPlayer && (data.PlayerFaction < 0 || cold.Faction != data.PlayerFaction);
-        cold.Inventory = data.Items.Build(record, loadout, seed, key);
-        if (npc) data.Items.AddSpawnMoney(cold.Inventory, record, seed, key);
+        cold.Inventory = data.Items.Build(record, cold.Appearance?.Loadout, seed, Rng.Key(id));
+        if (npc) data.Items.AddSpawnMoney(cold.Inventory, record, seed, Rng.Key(id));
 
         // CHARACTER `wears uniform` (CharacterHuman::setupInventorySections, Verified read; Observed use): the armour it is made wearing is its
         // faction's uniform.
@@ -493,10 +512,10 @@ sealed class CharacterAssembly(PopulationData data)
         // CHARACTER `shaved`: a character made shaven-headed (Character vslot 124 isHeadShaven); a loaded one takes its saved state instead
         // (Saving.SlaveSave).
         if (record is { Type: FcsRecordType.Character }) cold.Shaved = record.GetBool("shaved");
-        FitRolledLimbs(loadout, cold.Inventory, medical);
+        FitRolledLimbs(cold.Appearance?.Loadout, cold.Inventory, medical);
         Dye(cold, cold.Inventory);
         MatchAnimalBag(cold);
-        cold.Fighter = FighterOf(record, cold.Inventory, cold.Medical, cold.Race?.StringId, NaturalWeaponRoll(seed, key));
+        cold.Fighter = FighterOf(record, cold.Inventory, cold.Medical, cold.Race?.StringId, NaturalWeaponRoll(seed, Rng.Key(id)));
         cold.WaterFactor = raceData.WaterAvoidance * (cold.Faction == data.PlayerFaction && data.PlayerFaction >= 0 ? 0.5f : 1);
         cold.RoadPreference = data.RoadPreferenceOf(cold.Faction);
         hot.MaxSpeed = Speed.Run(raceData, stats, medical, 1, statsFactor: cold.Fighter?.AthleticsFactor ?? 1);

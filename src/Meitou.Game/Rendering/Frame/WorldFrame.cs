@@ -230,12 +230,21 @@ static partial class WorldFrame
     /// <see cref="System.Runtime.GCLatencyMode.SustainedLowLatency"/> so gen2 collections stay in the background while the world runs (DECISIONS 12).
     /// Shared by rendered loading completion and <see cref="Host.HeadlessGameLoop"/>.
     /// </summary>
-    public static void FinishLoadingGc()
+    public static void FinishLoadingGc() => FinishLoadingGc(sustainedLowLatency: true);
+
+    /// <summary>
+    /// Compacts loading garbage once (LOH included), then sets <see cref="System.Runtime.GCLatencyMode.SustainedLowLatency"/> when
+    /// <paramref name="sustainedLowLatency"/> is true, or keeps <see cref="System.Runtime.GCLatencyMode.Interactive"/> on dedicated servers so
+    /// background gen2 collections run instead of deferring until an emergency blocking compaction.
+    /// </summary>
+    public static void FinishLoadingGc(bool sustainedLowLatency)
     {
         System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
         GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
         GC.WaitForPendingFinalizers();
-        System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
+        System.Runtime.GCSettings.LatencyMode = sustainedLowLatency
+            ? System.Runtime.GCLatencyMode.SustainedLowLatency
+            : System.Runtime.GCLatencyMode.Interactive;
         Console.WriteLine($"gc        {GcName()}, latency mode {System.Runtime.GCSettings.LatencyMode}");
     }
 
@@ -350,6 +359,12 @@ static partial class WorldFrame
     public const string DlssPresetSlider = "DLSS preset";
 
     /// <summary>
+    /// Which FSR runs under the FSR anti-aliasing (<see cref="UpscaleOptions.FsrVersions"/>); not an upscaler option of the command line, so the
+    /// saved one always applies.
+    /// </summary>
+    public const string FsrVersionSlider = "FSR version";
+
+    /// <summary>
     /// The anisotropic filtering slider's label.
     /// </summary>
     public const string FilteringSlider = "Anisotropic filtering (texture filtering)";
@@ -367,12 +382,18 @@ static partial class WorldFrame
         ObjectTextureQualitySlider = "Object & foliage texture quality";
 
     /// <summary>
-    /// The rows that were command-line options only (docs/launch-options.md); the water's grid and FFT size are made once with the water
+    /// The rows that were command-line options only (docs/launch-options.md); the water's grid and wave resolution are made once with the water
     /// (<c>Program</c> reads the saved ones before the world loads), the rest apply live. Their labels are the <c>meitou.user.json</c> keys.
     /// </summary>
-    public const string WaterGridSlider = "Water grid segments", WaterOceanSlider = "Water wave resolution (FFT size)",
+    public const string WaterGridSlider = "Water grid segments", WaterOceanSlider = "Water wave resolution",
         ReflectionSamplesSlider = "Reflection samples", HazeDistanceSlider = "Full haze distance",
         MaterialDistanceSlider = "Terrain material distance", ImpostorBudgetSlider = "Impostor memory budget (MB)";
+
+    /// <summary>
+    /// The <c>meitou.user.json</c> key the wave resolution was saved under before the wind waves, on a scale of 0 to 2 for 64, 128 and 256:
+    /// read where <see cref="WaterOceanSlider"/> has not been saved yet (<c>Program</c>), so a player's lowered resolution stays lowered.
+    /// </summary>
+    public const string WaterOceanSliderBefore = "Water wave resolution (FFT size)";
 
     /// <summary>
     /// The impostor budget slider's positions below this (MB) are the automatic rule.
@@ -469,6 +490,7 @@ static partial class WorldFrame
         WaterClaritySlider = "Water clarity x (Meitou)",
         FarWaterClaritySlider = "Far water clarity (Meitou)",
         WaterClearDistanceSlider = "Water see-through distance (Meitou, game 4000)",
+        WaveScaleSlider = "Water wave scale x (Meitou)",
         TerrainErrorSlider = "Terrain detail: error px (less = finer)",
         GroundReliefDepthSlider = "Ground relief depth (cm, typical ground)",
         GroundDisplaceDistanceSlider = "Ground displacement distance (m)",
@@ -478,6 +500,8 @@ static partial class WorldFrame
         ShadowFilterSlider = "Shadow filter 0-2 (Meitou; 0 low-end)",
         SunSizeSlider = "Sun size x",
         HazeStrengthSlider = "Haze strength (1 = game)",
+        VolumetricHazeDayStrengthSlider = "Volumetric haze day strength",
+        VolumetricHazeNightStrengthSlider = "Volumetric haze night strength",
         PlanetshineStrengthSlider = "Planetshine strength (x physical)",
         CloudHeightSlider = "Cloud height (Meitou)",
         HighCloudAmountSlider = "Altocumulus amount",
@@ -519,7 +543,10 @@ static partial class WorldFrame
         RockSmoothingSwitch = "Rock smoothing (tessellation)",
 
         // The simple terrain material for weak GPUs (TerrainSimpleShading), on at Low.
-        SimpleTerrainSwitch = "Simple terrain shading";
+        SimpleTerrainSwitch = "Simple terrain shading",
+
+        // The optional volumetric haze switch (Enhancements "volhaze"), off by default; renamed from "Volumetric haze" so existing configs reset to off.
+        VolumetricHazeSwitch = "Volumetric haze (optional)";
 
     /// <summary>
     /// The mutually exclusive techniques as one choice each (docs/native-ui.md "Settings"), over the switches they stand for (which stay the saved
@@ -934,8 +961,16 @@ static partial class WorldFrame
                 Text: v => v <= 0 ? "0 (true slant)" : v.ToString("0.00", CultureInfo.InvariantCulture)));
             sliders.Add(new Slider(WaterClearDistanceSlider, 1000, 100000, () => water.ClearDistance,
                 v => water.ClearDistance = MathF.Round(v / 100) * 100, "0", Logarithmic: true));
+            sliders.Add(WaveScale());
         }
     }
+
+    /// <summary>
+    /// How rough the Meitou water's sea is (<see cref="WaveSet.SeaScale"/>, in tenths): read every frame, the sea eases over to a new value.
+    /// Also the Metal panel's.
+    /// </summary>
+    internal static Slider WaveScale() => new(WaveScaleSlider, 0, WaveSet.MaxSeaScale, () => WaveSet.SeaScale,
+        v => WaveSet.SeaScale = MathF.Round(v * 10) / 10, "0.0", Step: 0.1f);
 
     /// <summary>
     /// The haze distance row (<c>--fog</c>): the options' value goes to every frame's draw. Also the Metal panel's.
@@ -976,18 +1011,18 @@ static partial class WorldFrame
         }, "0", Text: v => (int)MathF.Round(v) is var i and > 0 ? $"{1 << i}x" : "off");
 
     /// <summary>
-    /// The Meitou water's grid segments and FFT size: made once with the water, so a new value takes effect at the next start (<c>Program</c> reads
+    /// The Meitou water's grid segments and wave resolution: made once with the water, so a new value takes effect at the next start (<c>Program</c> reads
     /// the saved ones before the world loads).
     /// </summary>
     internal static void AddWaterSizeSliders(List<Slider> sliders, WorldOptions options)
     {
         static int Segments(float v) => Math.Clamp((int)MathF.Round(v / 64) * 64, 64, 1024);
-        static int FftIndex(float v) => Math.Clamp((int)MathF.Round(v), 0, 2);
+        static int WaveSize(float v) => v >= 0.5f ? 256 : 128;
 
         sliders.Add(new Slider(WaterGridSlider, 64, 1024, () => options.WaterGrid, v => options.WaterGrid = Segments(v), "0", Logarithmic: true,
             Step: 64));
-        sliders.Add(new Slider(WaterOceanSlider, 0, 2, () => MathF.Log2(Math.Max(options.WaterOcean, 64) / 64f),
-            v => options.WaterOcean = 64 << FftIndex(v), "0", Text: v => (64 << FftIndex(v)).ToString(CultureInfo.InvariantCulture)));
+        sliders.Add(new Slider(WaterOceanSlider, 0, 1, () => options.WaterOcean >= 256 ? 1 : 0,
+            v => options.WaterOcean = WaveSize(v), "0", Text: v => WaveSize(v).ToString(CultureInfo.InvariantCulture)));
     }
 
     /// <summary>
@@ -1079,6 +1114,10 @@ static partial class WorldFrame
         sliders.Add(new Slider(HazeStrengthSlider, 0, 3, () => sky.HazeStrength, v => sky.HazeStrength = v, "0.00", Faithful: 1,
             Meitou: Enhancements.MeitouHazeStrength));
         if (options is not null) sliders.Add(HazeDistance(options));
+        sliders.Add(new Slider(VolumetricHazeDayStrengthSlider, 0, 3, () => sky.VolumetricHazeDayStrength,
+            v => sky.VolumetricHazeDayStrength = Round20(v), "0.00"));
+        sliders.Add(new Slider(VolumetricHazeNightStrengthSlider, 0, 3, () => sky.VolumetricHazeNightStrength,
+            v => sky.VolumetricHazeNightStrength = Round20(v), "0.00"));
         // Ours (docs/formats/sky.md "Planetshine"): the planet's light at night, a multiple of the physical value.
         sliders.Add(new Slider(PlanetshineStrengthSlider, 0, 200, () => sky.PlanetshineStrength, v => sky.PlanetshineStrength = MathF.Round(v), "0"));
         sliders.Add(new Slider(CloudHeightSlider, VolumetricClouds.MinBottom, VolumetricClouds.MaxBottom, () => sky.CloudHeight,
@@ -1116,6 +1155,7 @@ static partial class WorldFrame
         }));
         sliders.Add(new Slider(UpscalerSliders[2], 0, 1, () => up.Sharpness, v => up.Sharpness = v, "0.00"));
         sliders.Add(DlssPresetSliderFor(up));
+        sliders.Add(FsrVersionSliderFor(up));
         sliders.Add(SmaaQuality(post.Options));
 
         AddParticleSliders(sliders, g, post.Options);
@@ -1149,6 +1189,18 @@ static partial class WorldFrame
 
         return new Slider(DlssPresetSlider, 0, presets.Length - 1, () => Math.Max(Array.FindIndex(presets, p => p.Number == up.DlssPreset), 0),
             v => up.DlssPreset = presets[At(v)].Number, "0", Text: v => presets[At(v)].Name);
+    }
+
+    /// <summary>
+    /// The FSR version as a slider over <see cref="UpscaleOptions.FsrVersions"/>.
+    /// </summary>
+    static Slider FsrVersionSliderFor(UpscaleOptions up)
+    {
+        var versions = UpscaleOptions.FsrVersions;
+        int At(float v) => Math.Clamp((int)MathF.Round(v), 0, versions.Length - 1);
+
+        return new Slider(FsrVersionSlider, 0, versions.Length - 1, () => Math.Max(Array.FindIndex(versions, f => f.Version == up.FsrVersion), 0),
+            v => up.FsrVersion = versions[At(v)].Version, "0", Text: v => versions[At(v)].Name);
     }
 
     /// <summary>

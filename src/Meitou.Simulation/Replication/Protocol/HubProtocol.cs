@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Numerics;
+using Meitou.Simulation.Saving;
 
 namespace Meitou.Simulation.Replication.Protocol;
 
@@ -74,6 +76,12 @@ public enum ClientMessage : byte
     Voice = 12,
 
     /// <summary>
+    /// The warned player confirmed a warning (<see cref="ServerMessage.Warning"/>, docs/replication.md "Moderation"): its number. The hub marks it
+    /// seen in the moderation file when it is the connection's identity's.
+    /// </summary>
+    WarningSeen = 13,
+
+    /// <summary>
     /// Pre-connect or in-session query asking for the server's direct mod sharing catalog (<see cref="ModSync.DirectModCatalog"/>).
     /// </summary>
     ModShareQuery = ModSync.DirectModWire.ClientQueryTag,
@@ -143,9 +151,9 @@ public enum AdminAnswer : byte
 }
 
 /// <summary>
-/// What the host's connection may ask of the server (<see cref="ClientMessage.HostRequest"/>); the moderation kinds (<see cref="Kick"/>, <see cref="Ban"/>,
-/// <see cref="Unban"/>, <see cref="Mute"/>, <see cref="Unmute"/>) an admin's connection may ask too (docs/replication.md "Moderation"), and
-/// <see cref="FeedbackSave"/> any seated player's. Keys are append-only.
+/// What the host's connection may ask of the server (<see cref="ClientMessage.HostRequest"/>); the moderation kinds (<see cref="Kick"/>,
+/// <see cref="Ban"/>, <see cref="Unban"/>, <see cref="Mute"/>, <see cref="Unmute"/>, <see cref="Warn"/>) an admin's connection may ask too
+/// (docs/replication.md "Moderation"), and <see cref="FeedbackSave"/> any seated player's. Keys are append-only.
 /// </summary>
 public enum HostRequestKind : byte
 {
@@ -215,11 +223,29 @@ public enum HostRequestKind : byte
     FeedbackSave = 12,
 
     /// <summary>
+    /// Imports a save into a new world: the text is the save's name (empty for the quicksave), optionally followed by a line break and the decimal
+    /// <see cref="ImportOptions"/> flags (omitted: <see cref="ImportOptions.Default"/>; <see cref="HubProtocol.ImportRequestText"/>). The clients
+    /// stay and are seated again.
+    /// </summary>
+    Import = 13,
+
+    /// <summary>
+    /// Warns an identity: the text is the identity, a line break and the reason (not empty). The warning is written to the server's moderation file
+    /// and shown to the player at once when connected, else when they next join, until they confirm it (<see cref="ClientMessage.WarningSeen"/>).
+    /// </summary>
+    Warn = 14,
+
+    /// <summary>
+    /// Makes a connected member the owner of their current faction. The text is the login, a line break and the faction id.
+    /// </summary>
+    RecoverOwnership = 15,
+
+    /// <summary>
     /// Updates a server code-mod setting live on the server thread, persists it to <c>multiplayer/mod-settings.json</c>, and broadcasts updated
     /// <see cref="Session.WorldRules.ModSettings"/> to all connected seats: the text is <c>modId\nkey\nvalue</c>. Allowed for any authenticated admin
     /// (<c>IsAdmin</c>, including F10 password login and host token).
     /// </summary>
-    SetModSetting = 13,
+    SetModSetting = 200,
 }
 
 /// <summary>
@@ -293,9 +319,19 @@ public enum HostResult : byte
     TooLarge = 12,
 
     /// <summary>
+    /// The world cannot change to the asked mode: clans never go back to co-op (<see cref="Player.PlayerModes.MayBecome"/>).
+    /// </summary>
+    ModeKept = 13,
+
+    /// <summary>
+    /// The request will be carried out shortly and answered again when it has (a player's quicksave, once its write has ended).
+    /// </summary>
+    Soon = 14,
+
+    /// <summary>
     /// The server rules or world changed since the page was read.
     /// </summary>
-    SettingsChanged = 13,
+    SettingsChanged = 200,
 }
 
 /// <summary>
@@ -330,26 +366,30 @@ public enum QueryKind : byte
     HostMap = 35,
 
     /// <summary>
+    /// The server's warnings, the newest first (no fields; see <see cref="HostAnswers.WriteWarnings"/>); answered to the host's and the admins'
+    /// connections.
+    /// </summary>
+    HostWarnings = 36,
+
+    /// <summary>
     /// Queries the server's live code-mod settings groups (<see cref="HostAnswers.WriteModSettings"/>).
     /// </summary>
-    HostModSettings = 36,
-
-    // 37 is retired. Do not reuse its wire slot.
+    HostModSettings = 200,
 
     /// <summary>
     /// Map-only positions of online allies (no fields). An older server leaves the query unanswered.
     /// </summary>
-    AlliedMap = 38,
+    AlliedMap = 201,
 
     /// <summary>
     /// Lists the server's built-in rules pages and revisions.
     /// </summary>
-    ServerRulePages = 39,
+    ServerRulePages = 202,
 
     /// <summary>
     /// Applies one revision-scoped page; only a seated admin may edit.
     /// </summary>
-    EditServerRulePage = 40,
+    EditServerRulePage = 203,
 }
 
 /// <summary>
@@ -408,6 +448,12 @@ public enum ServerMessage : byte
     /// A proximity voice frame relayed from a nearby player (<see cref="VoicePacket"/>, <see cref="HubProtocol.WriteServerVoice"/>).
     /// </summary>
     Voice = 10,
+
+    /// <summary>
+    /// A warning of a moderator to this player (<see cref="HubProtocol.WriteWarning"/>): sent when given to a connected player, and on every join for
+    /// each one not confirmed yet. The client shows it until the player confirms it (<see cref="ClientMessage.WarningSeen"/>).
+    /// </summary>
+    Warning = 11,
 
     /// <summary>
     /// The hello was refused because the client's mods are not the server's: the server's <c>ModParityManifest</c> (a length, then its bytes); a
@@ -525,6 +571,11 @@ public sealed record ChatLine(ChatChannel Channel, string Sender, string SenderT
     /// Meitou chat highlight is on); the chat shows the name in yellow with a tooltip explaining why.
     /// </summary>
     public bool HasMeitou { get; init; }
+
+    /// <summary>
+    /// Whether this operator announcement also goes to the client's on-screen message panel.
+    /// </summary>
+    public bool IsAnnouncement { get; init; }
 }
 
 /// <summary>
@@ -636,9 +687,34 @@ public static class HubProtocol
     /// Version 65: display-only mod clip drawn pose (<see cref="CharacterSnapshot.DrawnPose"/>).
     /// Version 66: the switch "Workers carry what no storage takes" back in the world rules
     /// (<see cref="Meitou.Simulation.Session.WorldRules.CarryUnstoredOutput"/>, #2910).
-    /// MeitouCoop 6002: v0.36 wire layout plus Coop commands, delegation, and public units; not compatible with official 66 or Coop 6001.
+    /// Version 67: a coalition's sent invitations and their withdrawal (<see cref="Player.SeatView.CoalitionInvitesSent"/>,
+    /// <see cref="Factions.CoalitionWithdrawInviteCommand"/>).
+    /// Version 68: the seat's flag of a boss the server keeps from assassination (<see cref="CharacterSnapshot.BossImmune"/>).
+    /// Version 69: clan recruiting upgrades (<see cref="Factions.TransferOwnershipCommand"/>, <see cref="Factions.ClanKickCommand"/>,
+    /// <see cref="Factions.ClanWithdrawInviteCommand"/>, and <see cref="Factions.HumanFactionView"/> member/head/squad counts).
+    /// Version 70 adds sparring offers and replies.
+    /// Version 71 adds PvP gear visibility to the world rules.
+    /// Version 72 adds host save import (<see cref="HostRequestKind.Import"/>).
+    /// Version 73: the last prospecting result is the ordering seat's (<see cref="WorldSnapshot.Prospected"/>, <see cref="Production.ProspectReport.Seat"/>);
+    /// the orders gain every job off (<see cref="Player.CharacterOrders.AllJobsOff"/>).
+    /// Version 74 adds the host's tick time to the clock (<see cref="Meitou.Simulation.Session.ClockMode.TickMs"/>).
+    /// Version 76 adds per-item dye choices to inventory views and character appearances and the SetItemDye command.
+    /// Version 77: moderators' warnings (<see cref="HostRequestKind.Warn"/>, <see cref="QueryKind.HostWarnings"/>, <see cref="ServerMessage.Warning"/>,
+    /// <see cref="ClientMessage.WarningSeen"/>).
+    /// Version 78 adds the Thieves Guild membership to the <see cref="QueryKind.FactionInfo"/> answer.
+    /// Version 79 adds the host's item rotation setting (<see cref="Meitou.Simulation.Session.WorldRules.RotateItems"/>).
+    /// Version 80 adds the server's equipment dye mode (<see cref="Meitou.Simulation.Session.WorldRules.DyeAllGear"/>).
+    /// Version 81 adds world map place population and occupation figures (<see cref="WorldSnapshot.MapPlacePopulations"/>).
+    /// Version 82 adds the host's group speed setting for combat (<see cref="Meitou.Simulation.Session.WorldRules.KeepGroupSpeedInCombat"/>).
+    /// Version 83 adds the host's faction ownership recovery (<see cref="HostRequestKind.RecoverOwnership"/>).
+    /// Version 84 adds the admin weather override (<see cref="DebugSetWeather"/>, <see cref="WorldSnapshot.ForcedWeatherId"/>,
+    /// <see cref="WorldSnapshot.ForcedWeatherRevision"/>).
+    /// Version 85 uses version 4 replication frames with Zstandard compression.
+    /// Version 86 adds the admin pause shortcut setting (<see cref="Meitou.Simulation.Session.WorldRules.AdminPauseKey"/>).
+    /// Version 87 identifies the seat that brought each squad member when accepting an invitation (<see cref="SquadView.JoinedWithSeats"/>).
+    /// MeitouCoop 6003: v0.43.1 wire layout plus Coop commands, delegation, and public units; not compatible with official 87 or Coop 6002.
     /// </summary>
-    public const int Version = 6002;
+    public const int Version = 6003;
 
     /// <summary>
     /// The longest round trip a ping reports (a minute), in milliseconds.
@@ -850,6 +926,37 @@ public static class HubProtocol
     }
 
     /// <summary>
+    /// Formats the payload of a <see cref="HostRequestKind.Import"/> request: the save name, a line break and the decimal
+    /// <see cref="ImportOptions"/> flags.
+    /// </summary>
+    public static string ImportRequestText(string name, ImportOptions options) =>
+        string.Create(CultureInfo.InvariantCulture, $"{name.Trim()}\n{(int)options}");
+
+    /// <summary>
+    /// Parses the payload of a <see cref="HostRequestKind.Import"/> request (<see cref="ImportRequestText"/>, or a save name alone for
+    /// <see cref="ImportOptions.Default"/>). False when the flags field is not a valid <see cref="ImportOptions"/> bitmask.
+    /// </summary>
+    public static bool TryParseImportRequest(string text, out string name, out ImportOptions options)
+    {
+        const ImportOptions allowed = ImportOptions.ResetPositions | ImportOptions.Default;
+        options = ImportOptions.Default;
+        int nl = text.IndexOf('\n');
+        if (nl < 0)
+        {
+            name = text.Trim();
+            return true;
+        }
+
+        name = text[..nl].Trim();
+        string rawFlags = text[(nl + 1)..].Trim();
+        if (!int.TryParse(rawFlags, NumberStyles.None, CultureInfo.InvariantCulture, out int bits) || (bits & ~(int)allowed) != 0)
+            return false;
+
+        options = (ImportOptions)bits;
+        return true;
+    }
+
+    /// <summary>
     /// Writes a host request of <paramref name="kind"/> with <paramref name="text"/>.
     /// </summary>
     public static void WriteHostRequest(WireWriter writer, HostRequestKind kind, string text)
@@ -912,7 +1019,7 @@ public static class HubProtocol
         writer.WriteString(line.Sender);
         writer.WriteString(line.SenderTag);
         writer.WriteString(line.Text);
-        writer.WriteByte((byte)((line.IsAdmin ? 1 : 0) | (line.HasMeitou ? 2 : 0)));
+        writer.WriteByte((byte)((line.IsAdmin ? 1 : 0) | (line.HasMeitou ? 2 : 0) | (line.IsAnnouncement ? 4 : 0)));
         writer.WriteCharacterId(line.Speaker);
     }
 
@@ -924,7 +1031,7 @@ public static class HubProtocol
         var channel = (ChatChannel)reader.ReadByte();
         var line = new ChatLine(channel, reader.ReadString() ?? "", reader.ReadString() ?? "", reader.ReadString() ?? "");
         byte flags = reader.ReadByte();
-        line = line with { IsAdmin = (flags & 1) != 0, HasMeitou = (flags & 2) != 0 };
+        line = line with { IsAdmin = (flags & 1) != 0, HasMeitou = (flags & 2) != 0, IsAnnouncement = (flags & 4) != 0 };
 
         return line with { Speaker = reader.ReadCharacterId() };
     }
@@ -994,6 +1101,38 @@ public static class HubProtocol
 
         writer.WriteByte((byte)ServerMessage.Motd);
         writer.WriteString(text[..count]);
+    }
+
+    /// <summary>
+    /// Writes a warning to the warned player: its number, reason, who gave it and when (UTC ticks).
+    /// </summary>
+    public static void WriteWarning(WireWriter writer, HostWarning warning)
+    {
+        writer.WriteByte((byte)ServerMessage.Warning);
+        writer.WriteVarUInt((ulong)warning.Id);
+        writer.WriteString(warning.Reason);
+        writer.WriteString(warning.ByName);
+        writer.WriteVarUInt((ulong)warning.AtUtcTicks);
+    }
+
+    /// <summary>
+    /// Reads a warning to this player (<see cref="WriteWarning"/>); its identity and name are left empty.
+    /// </summary>
+    public static HostWarning ReadWarning(WireReader reader)
+    {
+        long id = (long)reader.ReadVarUInt();
+        string reason = reader.ReadString() ?? "";
+        string by = reader.ReadString() ?? "";
+        return new HostWarning(id, "", "", reason, by, (long)reader.ReadVarUInt(), 0);
+    }
+
+    /// <summary>
+    /// Writes the confirmation of the warning <paramref name="id"/> (<see cref="ClientMessage.WarningSeen"/>).
+    /// </summary>
+    public static void WriteWarningSeen(WireWriter writer, long id)
+    {
+        writer.WriteByte((byte)ClientMessage.WarningSeen);
+        writer.WriteVarUInt((ulong)id);
     }
 
     /// <summary>

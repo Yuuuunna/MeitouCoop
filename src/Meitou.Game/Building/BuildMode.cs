@@ -231,7 +231,7 @@ sealed class BuildMode(PlayerInterface player)
     /// The ghost now: where the cursor meets the ground or a building's floor (On), its rotation (tilt included), the first failure.
     /// </summary>
     internal (Vector3 Position, Quaternion Rotation, PlacementFailure Failure, BuildingBuildData Building, Vector2[]? Hull, GhostFloor? On,
-        string? Refusal, int Floor)? Ghost;
+        string? Refusal, int Floor, bool OffTerrain, Func<string, bool>? PassThrough)? Ghost;
     /// <summary>
     /// The build map's keys held down (the ghost's controls run while held).
     /// </summary>
@@ -410,7 +410,7 @@ sealed class BuildMode(PlayerInterface player)
             _buildGroup = 0;
             BuildMember = null;
             BuildDiscarded = false;
-            player.InventoryWindows.CloseInventoryWindows();
+            CloseOpenWindows();
             player.FaithfulScreens.Open("build");
 
             // The original recreates the window on entry (FUN_1404e65e0); retained list selections must not override the fresh menu bindings.
@@ -439,6 +439,19 @@ sealed class BuildMode(PlayerInterface player)
             // ... and recalculate the level of the player's town nearest the camera's focus (FUN_1404d1870).
             player.Say(new BuildModeClosed { Tick = player.Session.CommandTick });
         }
+    }
+
+    /// <summary>
+    /// Closes non-modal gameplay windows on entering build mode (<c>FUN_1404e65e0</c> -> <c>FUN_1406e64f0</c>, <c>ForgottenGUI::closeAllWindows</c>:
+    /// every inventory window, stats, tutorials, overview and prospecting, plus Meitou's exchange and shop sign picker).
+    /// </summary>
+    void CloseOpenWindows()
+    {
+        player.FaithfulScreens.Close("trader");
+        player.InventoryWindows.CloseInventoryWindows();
+        if (player.Exchange.IsOpen) player.Exchange.CloseWindow();
+        if (player.ShopSignPicker.IsOpen) player.ShopSignPicker.Close();
+        foreach (string screen in new[] { "overview", "stats", "prospect", "tutorials" }) player.FaithfulScreens.Close(screen);
     }
 
     #endregion
@@ -765,7 +778,7 @@ sealed class BuildMode(PlayerInterface player)
 
         var on = GizmoFloor(host, building, currentParent, position, ignoreSiteId);
         float yaw = PlacementCheck.YawOf(rotation);
-        var query = new PlacementQuery(building, position, rotation, yaw, on?.Floor ?? currentFloor, host.Parts(building.Id),
+        var query = new PlacementQuery(building, position, rotation, yaw, on?.Floor ?? currentFloor, host.PartsAt(building.Id, position),
             otherQueue, snapshot.Characters, otherSites, host.Towns(), host.PlayerFactionId(), host.Placement)
         {
             On = on,
@@ -1071,7 +1084,7 @@ sealed class BuildMode(PlayerInterface player)
 
         // On a carrier's open floor the ghost stands square to the floor, however the carrier leans (docs/modding.md "Carriers").
         rotation = FloorTurn(snapshot, position, _ghostYaw, player.Picking.CarrierHidden) ?? rotation;
-        var query = new PlacementQuery(building, position, rotation, _ghostYaw, on?.Floor ?? 0, host.Parts(building.Id),
+        var query = new PlacementQuery(building, position, rotation, _ghostYaw, on?.Floor ?? 0, host.PartsAt(building.Id, position),
             BuildQueue, snapshot.Characters, snapshot.Buildings, host.Towns(), host.PlayerFactionId(), host.Placement)
         {
             On = on,
@@ -1085,6 +1098,7 @@ sealed class BuildMode(PlayerInterface player)
             QueuedPassThrough = building.LinksTogether ? IsConnectorOrWedge : null,
         };
         query = SnapToWall(query) ?? SnapToTarget(host, query, hit, ray) ?? Settled(query);
+        if (query.Position != position) query = query with { Parts = host.PartsAt(building.Id, query.Position) };
 
         // A carrier's node: its floor.
         if (query.Snapped) query = query with { Carrier = FloorUnder(snapshot, query.Position, player.Picking.CarrierHidden) };
@@ -1096,7 +1110,8 @@ sealed class BuildMode(PlayerInterface player)
             : !AvailableAt(snapshot, plan) ? PlacementFailure.NotAvailable
             : PlacementCheck.Evaluate(query, out refusal);
         var hull = footprint?.Place(query.Position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, query.Yaw));
-        Ghost = (query.Position, query.Rotation, failure, building, hull, query.On, refusal, query.Floor);
+        bool offTerrain = query.Surface is not null || query.Carrier is not null;
+        Ghost = (query.Position, query.Rotation, failure, building, hull, query.On, refusal, query.Floor, offTerrain, query.PassThrough);
     }
 
     /// <summary>
@@ -1583,7 +1598,7 @@ sealed class BuildMode(PlayerInterface player)
         string? refusal = null;
         var failure = player.LevelEditorPanel.LevelBuild ? PlacementFailure.None
             : !available ? PlacementFailure.NotAvailable
-            : PlacementCheck.Evaluate(new PlacementQuery(piece.Data, piece.Position, piece.Rotation, yaw, 0, host.Parts(piece.Data.Id),
+            : PlacementCheck.Evaluate(new PlacementQuery(piece.Data, piece.Position, piece.Rotation, yaw, 0, host.PartsAt(piece.Data.Id, piece.Position),
                 BuildQueue, snapshot.Characters, snapshot.Buildings, host.Towns(), host.PlayerFactionId(), host.Placement)
             { WallPiece = true, Ignore = ignore }, out refusal);
         var hull = host.Placement.Footprint(piece.Data.Id)?.Place(piece.Position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
@@ -1757,29 +1772,14 @@ sealed class BuildMode(PlayerInterface player)
                         ? WorldObjectRenderer.GhostState.Invalid
                         : WorldObjectRenderer.GhostState.QueuedSelected)
                     : WorldObjectRenderer.GhostState.Queued;
-                draws.Add(new(host.Parts(queued.Building.Id), World(queued.Position, queued.Rotation), state));
+                draws.Add(new(host.PartsAt(queued.Building.Id, queued.Position), World(queued.Position, queued.Rotation), state));
             }
 
-            _useNodeMarkers.AddQueued(host, BuildQueue, player.Session.CurrentSnapshot.Buildings, draws);
+            var sites = player.Session.CurrentSnapshot.Buildings;
+            _useNodeMarkers.AddQueued(host, BuildQueue, sites, draws);
             Gizmo.AppendDragGhost(this, draws);
 
-            if (Ghost is { } g)
-            {
-                var ghostWorld = World(g.Position, g.Rotation);
-                draws.Add(new(host.Parts(g.Building.Id), ghostWorld,
-                    g.Failure == PlacementFailure.None ? WorldObjectRenderer.GhostState.Valid : WorldObjectRenderer.GhostState.Invalid));
-                UseNodeMarkers.AddHeld(host, g.Building.Id, ghostWorld, draws);
-                AddFacingArrow(g.Building, g.Position, g.Rotation);
-            }
-
-            foreach (var (piece, failure, _, _) in WallPieces)
-            {
-                var pieceWorld = World(piece.Position, piece.Rotation);
-                draws.Add(new(host.Parts(piece.Data.Id), pieceWorld,
-                    failure == PlacementFailure.None ? WorldObjectRenderer.GhostState.Valid : WorldObjectRenderer.GhostState.Invalid));
-                UseNodeMarkers.AddHeld(host, piece.Data.Id, pieceWorld, draws);
-                AddFacingArrow(piece.Data, piece.Position, piece.Rotation);
-            }
+            DrawHeldGhosts(host, draws);
         }
         else
         {
@@ -1790,6 +1790,51 @@ sealed class BuildMode(PlayerInterface player)
         host.DrawGhosts(draws);
         _ghostsDrawn = draws.Count > 0;
         if (player.Markers is { } markers) markers.GhostArrows = _facingArrows.Count == 0 ? [] : [.. _facingArrows];
+    }
+
+    /// <summary>
+    /// The floor or snap target that will own the held building when it joins the queue.
+    /// </summary>
+    string? GhostParent => Ghost?.On?.Parent ?? _ghostSnappedOn?.Parent;
+
+    /// <summary>
+    /// Whether the held building sits outside a covered interior (open roof or exterior snap attachment).
+    /// </summary>
+    bool GhostOutside => Ghost is { } g && (g.On is { Covered: false } || (g.On is null && _ghostSnappedOn is not null));
+
+    /// <summary>
+    /// The preview at the cursor and any wall pieces along the current line.
+    /// </summary>
+    void DrawHeldGhosts(BuildServices host, List<WorldObjectRenderer.GhostDraw> draws)
+    {
+        int heldSlot = 0;
+
+        if (Ghost is { } g)
+        {
+            var held = new QueuedGhost(g.Building, g.Position, g.Rotation, g.Floor, g.Hull, GhostParent, GhostOutside);
+            DrawHeld(host, draws, held, g.Failure, g.On, g.OffTerrain, g.PassThrough, heldSlot++);
+        }
+
+        foreach (var (piece, failure, hull, _) in WallPieces)
+        {
+            var held = new QueuedGhost(piece.Data, piece.Position, piece.Rotation, 0, hull);
+            DrawHeld(host, draws, held, failure, null, false, null, heldSlot++);
+        }
+
+        _useNodeMarkers.TrimHeld(heldSlot);
+    }
+
+    /// <summary>
+    /// Draws a held preview with its available interaction spots and facing arrow.
+    /// </summary>
+    void DrawHeld(BuildServices host, List<WorldObjectRenderer.GhostDraw> draws, QueuedGhost held, PlacementFailure failure, GhostFloor? floor,
+        bool offTerrain, Func<string, bool>? passThrough, int slot)
+    {
+        var state = failure == PlacementFailure.None ? WorldObjectRenderer.GhostState.Valid : WorldObjectRenderer.GhostState.Invalid;
+        draws.Add(new(host.PartsAt(held.Building.Id, held.Position), World(held.Position, held.Rotation), state));
+
+        _useNodeMarkers.AddHeld(host, held, floor, offTerrain, passThrough, slot, BuildQueue, player.Session.CurrentSnapshot.Buildings, draws);
+        AddFacingArrow(held.Building, held.Position, held.Rotation);
     }
 
     /// <summary>
@@ -1973,7 +2018,7 @@ sealed class BuildMode(PlayerInterface player)
     /// are tested against, both indoors and outdoors. Null without the build services.
     /// </summary>
     FootprintBox[]? Boxes(BuildingBuildData building, Vector3 position, Quaternion rotation) =>
-        Services is { } host ? PlacementCheck.FootprintBoxes(host.Parts(building.Id), host.Placement.PartBounds, position, rotation) : null;
+        Services is { } host ? PlacementCheck.FootprintBoxes(host.PartsAt(building.Id, position), host.Placement.PartBounds, position, rotation) : null;
 
     /// <summary>
     /// Queues the ghost as it stands (the original's click: the ghost joins the queue and a new one starts).
@@ -1982,8 +2027,8 @@ sealed class BuildMode(PlayerInterface player)
     {
         if (WallClick()) return;
         if (Ghost is not { Failure: PlacementFailure.None } g) return;
-        string? parent = g.On?.Parent ?? _ghostSnappedOn?.Parent;
-        bool outside = g.On is { Covered: false } || (g.On is null && _ghostSnappedOn is not null);
+        string? parent = GhostParent;
+        bool outside = GhostOutside;
         var boxes = Boxes(g.Building, g.Position, g.Rotation);
         var added = new QueuedGhost(g.Building, g.Position, g.Rotation, g.Floor, g.Hull, parent, outside) { Boxes = boxes };
         BuildQueue.Add(added);
@@ -2544,8 +2589,9 @@ sealed class BuildMode(PlayerInterface player)
 
             if (SiteRayT(host, ray, site, bounds, terrain) is not { } hit || hit >= ground) continue;
 
-            // A site without rooms (furniture, a machine, a wall) behind a closed building, a shown wall or another wall is not picked.
-            if (player.Picking.HasRooms?.Invoke(site.Id) != true && player.Obscured(ray, hit)) continue;
+            // A site without rooms (furniture, a machine, a wall) behind a closed building, a shown wall or another wall is not picked; one inside
+            // a closed building is (#3042).
+            if (player.Picking.HasRooms?.Invoke(site.Id) != true && player.ObscuredOwn(ray, hit)) continue;
 
             hits.Add((site, hit));
             if (hit < bestT) (bestT, best) = (hit, site);
@@ -2582,7 +2628,7 @@ sealed class BuildMode(PlayerInterface player)
             ? player.Picking.BuildingRayT(ray, footprint.Place(site.Position, yaw), footprint.YMin, footprint.YMax, site.Record, site.Position,
                 site.Position.Y, yaw)
             : host.Placement.Plot(site.Record) is { } plot
-                ? WorldPicking.PlotT(ray, plot.Place(site.Position, yaw), terrain)
+                ? WorldPicking.PlotT(ray, plot.Place(site.Position, yaw), terrain, site.Parent is null ? null : site.Position.Y)
                 : WorldPicking.RaySegment(ray.Origin, ray.Direction, site.Position, site.Position + new Vector3(0, 16, 0), 12);
     }
 

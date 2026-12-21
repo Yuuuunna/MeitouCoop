@@ -69,11 +69,15 @@ static class LauncherText
     /// </summary>
     public static string Translate(string text, params object?[] args) => Loc.Format(Translate(text), args);
 
+    /// <summary>
+    /// A control whose text or items are data (a list, the release notes, the news, the newest save's name), not a label, or that is built
+    /// in the current language whenever it is built (the Benchmark and Servers pages).
+    /// </summary>
     static bool HoldsData(Control control) => control is ComboBox or ListBox
         or ContentControl { Name: "ReleaseNotes" } or StackPanel { Name: "NewsPanel" } or TextBlock { Name: "ContinueSaveText" }
         or TextBlock { Name: "ActiveIdentityText" } or TextBox { Name: "ServerConsoleOutputBox" }
         or TextBlock { Name: "MigrationReportText" or "ArchiveScheduleText" }
-        or Benchmarks.BenchmarkPage;
+        or Benchmarks.BenchmarkPage or ServersPage;
 
     static void TranslateItems(ComboBox combo, IDictionary<Control, string> originals)
     {

@@ -220,6 +220,7 @@ public static class CommandTable
         new(131, typeof(Factions.FoundClanCommand), CommandAccess.Host),
         new(132, typeof(Editing.FinishCreation), CommandAccess.Seat),
         new(203, typeof(SeatFactionCommand), CommandAccess.Host),
+        new(281, typeof(RecoverOwnershipCommand), CommandAccess.Host),
 
         // War and peace between human factions
         new(204, typeof(Factions.DeclareWarCommand), CommandAccess.Seat),
@@ -251,6 +252,10 @@ public static class CommandTable
         new(145, typeof(Scripting.ScriptGiveItems), CommandAccess.Server),
         new(146, typeof(Scripting.ScriptRemoveItems), CommandAccess.Server),
         new(147, typeof(Scripting.ScriptSetBlood), CommandAccess.Server),
+        new(276, typeof(Scripting.ScriptSetAppearance), CommandAccess.Server),
+        new(277, typeof(Scripting.ScriptSetRace), CommandAccess.Server),
+        new(278, typeof(Scripting.ScriptSetStat), CommandAccess.Server),
+        new(279, typeof(Scripting.ScriptSetPartHealth), CommandAccess.Server),
 
         // The code-mod API (no interface sends them)
         new(148, typeof(Ai.SetSquadAutonomy), CommandAccess.Mod),
@@ -322,6 +327,7 @@ public static class CommandTable
         new(268, typeof(DebugClearCorpses), CommandAccess.Debug),
         new(269, typeof(DebugHideName), CommandAccess.Debug),
         new(270, typeof(DebugControlNpcs), CommandAccess.Debug),
+        new(282, typeof(DebugSetWeather), CommandAccess.Debug),
 
         // Alliances, outpost trade visibility, shop orders, and map pins
         new(217, typeof(Factions.OfferAllianceCommand), CommandAccess.Seat),
@@ -368,6 +374,12 @@ public static class CommandTable
         new(265, typeof(Factions.WarRespondJoinCommand), CommandAccess.Seat),
         new(266, typeof(Factions.WarOfferPeaceCommand), CommandAccess.Seat),
         new(267, typeof(Factions.WarRespondPeaceCommand), CommandAccess.Seat),
+        new(271, typeof(Factions.CoalitionWithdrawInviteCommand), CommandAccess.Seat),
+        new(272, typeof(Factions.TransferOwnershipCommand), CommandAccess.Seat),
+        new(273, typeof(Factions.ClanKickCommand), CommandAccess.Seat),
+        new(274, typeof(Factions.ClanWithdrawInviteCommand), CommandAccess.Seat),
+        new(275, typeof(Combat.SparCommand), CommandAccess.Seat),
+        new(280, typeof(Items.SetItemDye), CommandAccess.Seat),
 
         // Coop-only commands; official IDs stay with the upstream commands.
         new(6001, typeof(Factions.ShareBaseWithAlliesCommand), CommandAccess.Seat),

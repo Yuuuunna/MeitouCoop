@@ -100,6 +100,12 @@ public sealed record GhostFloor(string Building, Vector2[] Footprint, int Floor,
     public Func<float, float, float?>? FloorY { get; init; }
 
     /// <summary>
+    /// The supporting floor surface directly under a world point (floors, stairs, or terrain for interior-terrain buildings); null when none or
+    /// unknown.
+    /// </summary>
+    internal Func<Vector3, float?>? SupportY { get; init; }
+
+    /// <summary>
     /// The parent the placed building records: the site's id, or the level building's instance id.
     /// </summary>
     public string Parent => Level ?? Building;
@@ -117,6 +123,11 @@ public readonly record struct ObjectSurface(Vector3 Normal, Vector3 Up);
 /// </summary>
 public sealed class PlacementServices
 {
+    /// <summary>
+    /// The supporting floor and structural collision of a queued or snapped preview's parent (site id or level instance id near the ghost).
+    /// </summary>
+    internal Func<string, Vector3, int, GhostFloor?> ParentFloor { get; init; } = (_, _, _) => null;
+
     /// <summary>
     /// The ground height at (x, z).
     /// </summary>
@@ -361,7 +372,7 @@ public static class PlacementCheck
     /// How far above the floor and below its top the ghost's footprint is tested against the building's structure (engine choice): the floor it stands
     /// on and a ceiling it hangs from touch it there.
     /// </summary>
-    const float StructureClearance = 2;
+    internal const float StructureClearance = 2;
     /// <summary>
     /// How far a wall may reach into the ghost's footprint before it blocks (engine choice): furniture set flush against a wall stays placeable.
     /// </summary>
@@ -466,6 +477,10 @@ public static class PlacementCheck
         // goes either way.
         if (parent is null && q.Carrier is null && b.IsInteriorFurniture && !b.IsExteriorFurniture && !b.IsNode && Refused(q, PlacementFailure.MustBeInside))
             return PlacementFailure.MustBeInside;
+
+        // A house stands on its own ground, never on or in another building (engine, #2547).
+        if (parent is not null && PlacementRules.IsHouse(b) && Refused(q, PlacementFailure.HouseOnBuilding))
+            return PlacementFailure.HouseOnBuilding;
 
         // A rain collector may not stand on a covered indoor floor; an open roof or wall top is outside.
         if (q.On is { Covered: true } && b.IsRainCollector && Refused(q, PlacementFailure.MustBeOutside))
@@ -778,7 +793,7 @@ public static class PlacementCheck
     /// Whether <paramref name="cuts"/> finds something in the prism of <paramref name="hull"/> from <paramref name="bottom"/> to
     /// <paramref name="top"/>; false when it is not known or the prism is empty.
     /// </summary>
-    static bool Cuts(Func<FootprintPrism, float, bool>? cuts, Vector2[] hull, float bottom, float top) =>
+    internal static bool Cuts(Func<FootprintPrism, float, bool>? cuts, Vector2[] hull, float bottom, float top) =>
         cuts is not null && top > bottom && cuts(new FootprintPrism(hull, bottom, top), StructureTolerance);
 
     /// <summary>

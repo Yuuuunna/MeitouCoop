@@ -386,40 +386,6 @@ public sealed class PhysicalWorld
     }
 
     /// <summary>
-    /// Atomically equips <paramref name="item"/> onto an unloaded stored character's <see cref="CharacterCold"/>, optionally replacing
-    /// <paramref name="replaced"/>, and marks the character dirty so appearance and fighter state refresh on next spawn.
-    /// </summary>
-    public PhysicalActionResult EquipStored(CharacterCold cold, ItemInstance item, ItemInstance? replaced = null, string? slot = null)
-    {
-        RequireSerial();
-        ArgumentNullException.ThrowIfNull(cold);
-        ArgumentNullException.ThrowIfNull(item);
-
-        var result = replaced is null
-            ? PhysicalInventory.EquipOnCold(Data, cold, item, slot)
-            : PhysicalInventory.ReplaceEquipmentOnCold(Data, cold, item, replaced, slot);
-        if (result.Ok) cold.EquipmentDirty = true;
-        return result;
-    }
-
-    /// <summary>
-    /// Atomically fits <paramref name="item"/> onto an unloaded stored character's stump, optionally replacing <paramref name="replaced"/>,
-    /// and marks the character dirty so appearance and fighter state refresh on next spawn.
-    /// </summary>
-    public PhysicalActionResult FitStoredProsthetic(CharacterCold cold, ItemInstance item, ItemInstance? replaced = null)
-    {
-        RequireSerial();
-        ArgumentNullException.ThrowIfNull(cold);
-        ArgumentNullException.ThrowIfNull(item);
-
-        var result = replaced is null
-            ? PhysicalInventory.FitProstheticOnCold(Data, cold, item)
-            : PhysicalInventory.ReplaceProstheticOnCold(Data, cold, item, replaced);
-        if (result.Ok) cold.EquipmentDirty = true;
-        return result;
-    }
-
-    /// <summary>
     /// Drops <paramref name="count"/> units of a carried grid item ahead of <paramref name="actor"/> using native <see cref="HeldItems.DropAhead"/>
     /// rules. Equipped items must be unequipped first.
     /// </summary>
@@ -770,9 +736,6 @@ public sealed class PhysicalWorld
         if (hasClans && added == oldCount)
         {
             _world.ShiftNpcAccountsFrom(oldCount);
-            population.Data.ShiftSiteOwnersFrom(oldCount);
-            population.ShiftProsperityFrom(oldCount);
-            population.ShiftPendingSiteOwnersFrom(oldCount);
             foreach (var pf in _world.Players.Factions)
             {
                 if (pf.Index >= oldCount) pf.Index++;
@@ -873,87 +836,37 @@ public sealed class PhysicalWorld
     public bool JoinNpcPlatoon(CharacterId actor, int platoon, bool asLeader = false)
     {
         RequireSerial();
-        if (!TryResolveJoinTarget(actor, platoon, out var destination, out var squad, out var cold, out var data)) return false;
+        if (_world.Platoons.Find(platoon) is not { State: PlatoonState.Loaded, Dead: false } destination
+            || _world.Squads.Find(destination.SquadId) is not { } squad || _world.IsPlayerFaction(squad.Faction) || squad.PlatoonId != platoon
+            || _world.IsPlayerFaction(squad.Faction) || Cold(actor) is not { IsPlayer: false, DiedTick: < 0, IsImprisoned: false } cold
+            || cold.Medical?.Dead == true || !cold.CarriedBy.IsNone || _world.StartProvenance.IsProtected(actor)
+            || Data is not { } data) return false;
 
         if (cold.SquadId != squad.Id)
         {
             if (squad.Members.Count >= data.Bodies.MaxSquadSize) return false;
-            MoveIntoNpcSquad(actor, cold, destination, squad, data);
+            destination.KeepCurrentRoster(squad);
+            var old = _world.Squads.Find(cold.SquadId);
+            _world.ReleaseDuties(actor.Slot);
+            PlayerOrders.Interrupt(cold);
+            DialogueSystem.Leave(_world, actor, cold);
+            cold.Save = null;
+            if (old is not null && _world.Platoons.Find(old.PlatoonId) is { } former) former.Size = old.Members.Count;
+            cold.Faction = squad.Faction;
+            cold.RoadPreference = data.RoadPreferenceOf(squad.Faction);
+            cold.SquadId = squad.Id;
+            cold.Ai = null;
+            cold.Role = (int)SquadRole.Squad1;
+            squad.Members.Add(actor);
+            destination.Size = squad.Members.Count;
         }
-
-        if (asLeader || squad.Leader.IsNone) PromoteSquadLeader(actor, cold, squad);
-        return true;
-    }
-
-    /// <summary>
-    /// Validates destination platoon, squad and free living NPC actor for <see cref="JoinNpcPlatoon"/>.
-    /// </summary>
-    bool TryResolveJoinTarget(CharacterId actor, int platoon, out Platoon destination, out Squad squad, out CharacterCold cold,
-        out PopulationData data)
-    {
-        destination = null!;
-        squad = null!;
-        cold = null!;
-        data = Data!;
-        if (data is null || _world.Platoons.Find(platoon) is not { State: PlatoonState.Loaded, Dead: false } dest) return false;
-        if (_world.Squads.Find(dest.SquadId) is not { } target || target.PlatoonId != platoon) return false;
-        if (_world.IsPlayerFaction(target.Faction)) return false;
-        if (Cold(actor) is not { IsPlayer: false, DiedTick: < 0, IsImprisoned: false } actorCold) return false;
-        if (actorCold.Medical?.Dead == true || !actorCold.CarriedBy.IsNone || _world.StartProvenance.IsProtected(actor)) return false;
-
-        (destination, squad, cold) = (dest, target, actorCold);
-        return true;
-    }
-
-    /// <summary>
-    /// Detaches <paramref name="actor"/> from its former squad (removing membership, updating leader/roles and former platoon size) and adds it to
-    /// <paramref name="squad"/>.
-    /// </summary>
-    void MoveIntoNpcSquad(CharacterId actor, CharacterCold cold, Platoon destination, Squad squad, PopulationData data)
-    {
-        destination.KeepCurrentRoster(squad);
-        var old = _world.Squads.Find(cold.SquadId);
-        _world.ReleaseDuties(actor.Slot);
-        PlayerOrders.Interrupt(cold);
-        DialogueSystem.Leave(_world, actor, cold);
-        _world.Saved?.Leave(cold);
-        cold.Save = null;
-        DetachFormerSquad(actor, old);
-
-        cold.Faction = squad.Faction;
-        cold.RoadPreference = data.RoadPreferenceOf(squad.Faction);
-        cold.SquadId = squad.Id;
-        cold.Ai = null;
-        cold.Role = (int)SquadRole.Squad1;
-        squad.Members.Add(actor);
-        destination.Size = squad.Members.Count;
-    }
-
-    /// <summary>
-    /// Ensures <paramref name="actor"/> is removed from <paramref name="old"/>, cleans up leadership and role, and updates the former platoon's size.
-    /// </summary>
-    void DetachFormerSquad(CharacterId actor, Squad? old)
-    {
-        if (old is null) return;
-
-        old.Members.Remove(actor);
-        if (old.Leader == actor)
+        if (asLeader || squad.Leader.IsNone)
         {
-            old.Leader = SquadRegistry.Successor(old.Members, _world.Characters);
-            if (Cold(old.Leader) is { } nextLeader) nextLeader.Role = (int)SquadRole.Leader;
+            if (Cold(squad.Leader) is { } previous) previous.Role = (int)SquadRole.Squad1;
+            squad.Leader = actor;
+            cold.Role = (int)SquadRole.Leader;
         }
-
-        if (_world.Platoons.Find(old.PlatoonId) is { } former) former.Size = old.Members.Count;
-    }
-
-    /// <summary>
-    /// Sets <paramref name="actor"/> as the leader of <paramref name="squad"/> and demotes any previous leader's role.
-    /// </summary>
-    void PromoteSquadLeader(CharacterId actor, CharacterCold cold, Squad squad)
-    {
-        if (Cold(squad.Leader) is { } previous) previous.Role = (int)SquadRole.Squad1;
-        squad.Leader = actor;
-        cold.Role = (int)SquadRole.Leader;
+        return true;
     }
 
     #endregion

@@ -49,7 +49,7 @@ public sealed partial class ProductionSystem
     /// (with their building, the faction owning their town and the town's site index), and the revision of the towns' building lists they were
     /// made from (<see cref="TownBuildingIndex"/>).
     /// </summary>
-    sealed record TownIndex(int Revision, int SitesVersion, Dictionary<string, (TownBuilding Building, int Owner, int Site)> Buildings,
+    sealed record TownIndex(int Revision, Dictionary<string, (TownBuilding Building, int Owner, int Site)> Buildings,
         Dictionary<string, (TownBuilding House, TownLayoutBuilding Piece, int Owner, int Site)> Pieces);
 
     /// <summary>
@@ -69,32 +69,10 @@ public sealed partial class ProductionSystem
     readonly HashSet<int> _townSitesMade = [];
 
     /// <summary>
-    /// Created <c>townwork:</c> machines grouped by site index for O(1) lookup via <see cref="TownMachinesOf"/>.
-    /// </summary>
-    readonly Dictionary<int, List<Machine>> _townMachinesBySite = [];
-
-    /// <summary>
-    /// The <see cref="TownIndex"/> revision pair that <see cref="_townMachinesBySite"/> matches ((-1, -1): not yet indexed).
-    /// </summary>
-    (int Revision, int SitesVersion) _townMachinesKey = (-1, -1);
-
-    /// <summary>
     /// The machine buildings and layout objects (<paramref name="Piece"/> set) of registered towns whose machine is not made yet (in a ruin until it
     /// stands), with the faction owning their town.
     /// </summary>
     readonly List<(TownBuilding Building, TownLayoutBuilding? Piece, int Owner)> _townWaiting = [];
-
-    /// <summary>
-    /// Source revisions captured after a settled <see cref="TownMachines"/> pass with no waiting ruins.
-    /// </summary>
-    readonly record struct TownMachinesStamp(World? World, int TownBuildingsRev, int SitesVersion, int RegisteredSites,
-        int Fixtures, long Ruins, long Emptied, int Rebuilt, long BuildingsVersion, long BuildingsRevision);
-
-    /// <summary>
-    /// Last settled <see cref="TownMachines"/> stamp: while unchanged and <see cref="_townWaiting"/> is empty, no town can newly register or
-    /// drop a layout machine.
-    /// </summary>
-    TownMachinesStamp _townMachinesStamp;
 
     /// <summary>
     /// The ruins, the towns' building lists and the bought houses the layout objects' machines were last checked against
@@ -118,6 +96,11 @@ public sealed partial class ProductionSystem
     /// the tick; serial). Each faction has its own count, as it has its own research.
     /// </summary>
     int[] _researchWork = [];
+
+    /// <summary>
+    /// Active explicit operators (<see cref="ForEachJobOperator{TState}"/>) per machine site for this tick's <see cref="TownOperate"/> capacity checks.
+    /// </summary>
+    readonly Dictionary<string, int> _operateCounts = new(StringComparer.Ordinal);
 
     /// <summary>
     /// What a town machine just made takes from the loaded save: its building's production keys and items (set by the save loader,
@@ -240,12 +223,11 @@ public sealed partial class ProductionSystem
     TownIndex? TownBuildingIndex()
     {
         if (_towns is not { } data) return null;
-        int rev = data.BuildingsRevision, sitesVer = data.SitesVersion;
-        if (_townIndex is { } current && current.Revision == rev && current.SitesVersion == sitesVer) return current;
+        if (_townIndex is { } current && current.Revision == data.BuildingsRevision) return current;
 
         lock (_townIndexGate)
         {
-            if (_townIndex is { } made && made.Revision == rev && made.SitesVersion == sitesVer) return made;
+            if (_townIndex is { } made && made.Revision == data.BuildingsRevision) return made;
 
             var buildings = new Dictionary<string, (TownBuilding Building, int Owner, int Site)>(StringComparer.Ordinal);
             var pieces = new Dictionary<string, (TownBuilding House, TownLayoutBuilding Piece, int Owner, int Site)>(StringComparer.Ordinal);
@@ -261,7 +243,7 @@ public sealed partial class ProductionSystem
 
             _townSitesMade.Clear();
             _townWaiting.Clear();
-            return _townIndex = new TownIndex(rev, sitesVer, buildings, pieces);
+            return _townIndex = new TownIndex(data.BuildingsRevision, buildings, pieces);
         }
     }
 
@@ -358,161 +340,7 @@ public sealed partial class ProductionSystem
 
         restore(m);
         if (m.Farm is not null) SpreadPlants(world, site.Id, m.Farm);
-        IndexTownMachine(m);
         return m;
-    }
-
-    /// <summary>
-    /// Adds a created <c>townwork:</c> machine to <see cref="_townMachinesBySite"/> for O(1) site queries.
-    /// </summary>
-    void IndexTownMachine(Machine m)
-    {
-        if (TownSiteOf(m.Site) is not { } siteIndex) return;
-        if (!_townMachinesBySite.TryGetValue(siteIndex, out var list)) _townMachinesBySite[siteIndex] = list = [];
-        if (!list.Contains(m)) list.Add(m);
-    }
-
-    /// <summary>
-    /// Returns all created <c>townwork:</c> machines belonging to town <paramref name="site"/> in O(1) time (no full-world machine scan).
-    /// When <paramref name="site"/> is already fixture-registered in a serial phase, ensures its initial farm/producer machines exist immediately.
-    /// </summary>
-    public IReadOnlyList<Machine> TownMachinesOf(World world, int site)
-    {
-        if (_towns is not { } data || (uint)site >= (uint)data.Sites.Count) return [];
-
-        EnsureSiteMachinesReady(world, data, site);
-        return _townMachinesBySite.TryGetValue(site, out var list) ? list : [];
-    }
-
-    /// <summary>
-    /// Pure read-only lookup of already-indexed <c>townwork:</c> machines for <paramref name="site"/>; returns null when the index is stale so
-    /// callers (including parallel think workers) can fall back safely without mutating state.
-    /// </summary>
-    internal IReadOnlyList<Machine>? RegisteredTownMachinesOf(int site)
-    {
-        if (_towns is not { } data || (uint)site >= (uint)data.Sites.Count || TownBuildingIndex() is not { } index) return null;
-        if (_townMachinesKey != (index.Revision, index.SitesVersion)) return null;
-
-        return _townMachinesBySite.TryGetValue(site, out var list) ? list : [];
-    }
-
-    /// <summary>
-    /// Updates the owning faction of already-created <c>townwork:</c> machine sites belonging to town <paramref name="site"/> after
-    /// <see cref="PopulationSystem.SetSiteOwner"/> transfers the settlement.
-    /// </summary>
-    internal void TransferTownMachineOwners(World world, int site, int faction)
-    {
-        if (_towns is not { } data || (uint)site >= (uint)data.Sites.Count) return;
-
-        bool changed = false;
-        foreach (var b in data.Sites[site].Buildings)
-        {
-            int owner = data.LevelOwnerOf(b, faction);
-            changed |= SetTownSiteOwner(TownWorkId(b), owner);
-            foreach (var piece in b.LayoutBuildings)
-                changed |= SetTownSiteOwner(TownWorkPrefix + piece.Id, owner);
-        }
-
-        if (changed) world.Machines.Touch();
-    }
-
-    /// <summary>
-    /// Sets <see cref="BuildSite.Owner"/> on a created townwork site when present and differing from <paramref name="owner"/>.
-    /// </summary>
-    bool SetTownSiteOwner(string id, int owner)
-    {
-        if (!_townWorkSites.TryGetValue(id, out var site) || site.Owner == owner) return false;
-
-        site.Owner = owner;
-        return true;
-    }
-
-    /// <summary>
-    /// Ensures <see cref="_townMachinesBySite"/> matches the current building index and materializes machines for a registered site on demand.
-    /// </summary>
-    void EnsureSiteMachinesReady(World world, PopulationData data, int site)
-    {
-        if (TownBuildingIndex() is not { } index) return;
-
-        var key = (index.Revision, index.SitesVersion);
-        if (_townMachinesKey != key)
-            RebuildTownMachineIndex(world, key);
-
-        if (world.Characters.Phase == TablePhase.Parallel) return;
-        DropGonePieces(world, data);
-        DropRebuilt(world);
-        if (!world.Fixtures.IsRegistered(site) || !_townSitesMade.Add(site)) return;
-
-        int owner = data.FactionOfSite(site);
-        foreach (var b in data.Sites[site].Buildings) WaitForMachines(b, owner);
-        if (_townWaiting.Count > 0) _townWaiting.RemoveAll(w => MadeTownMachine(world, w.Building, w.Piece, w.Owner));
-    }
-
-    /// <summary>
-    /// Rebuilds <see cref="_townMachinesBySite"/> from existing <see cref="_townWorkSites"/> after a building or site-owner revision bump.
-    /// </summary>
-    void RebuildTownMachineIndex(World world, (int Revision, int SitesVersion) key)
-    {
-        _townMachinesBySite.Clear();
-        foreach (string id in _townWorkSites.Keys)
-            if (world.Machines.Find(id) is { } m) IndexTownMachine(m);
-
-        _townMachinesKey = key;
-    }
-
-    /// <summary>
-    /// Advances a real <c>townwork:</c> <paramref name="machine"/> using an unloaded worker's <see cref="CharacterCold"/>: harvests ripe farms,
-    /// runs producers or queued crafting benches, consumes real inputs, produces real output items and awards real operating XP. Serial phase only.
-    /// </summary>
-    public bool StepTownMachineOffscreen(World world, Machine machine, CharacterCold worker, float dtSeconds)
-    {
-        world.Physical.RequireSerial();
-        ArgumentNullException.ThrowIfNull(machine);
-        ArgumentNullException.ThrowIfNull(worker);
-
-        if (!float.IsFinite(dtSeconds) || dtSeconds <= 0) return false;
-        if (!IsTownWork(machine.Site) || !ReferenceEquals(world.Machines.Find(machine.Site), machine)) return false;
-        if (worker.DiedTick >= 0 || worker.Medical is { Dead: true } || !Able(worker)) return false;
-        if (!Live(world, machine) || !MachinePowered(world, machine) || FarmNeedsNoWork(machine)) return false;
-
-        if (machine.Data.IsTraining)
-        {
-            machine.Operators++;
-            TrainingXp(world, worker, machine.Data, dtSeconds);
-            return true;
-        }
-
-        bool worked = WorkOffscreen(world, worker, machine, dtSeconds);
-        if (!worked) return false;
-
-        machine.Operators++;
-        OperatingXp(world, worker, machine.Data.Stat, dtSeconds);
-        world.Machines.Touch();
-        return true;
-    }
-
-    /// <summary>
-    /// Dispatches one off-screen operator work step on a crafting bench, farm or producer machine without a live character table slot.
-    /// </summary>
-    bool WorkOffscreen(World world, CharacterCold worker, Machine m, float dt)
-    {
-        var stat = (StatsEnumerated)m.Data.Stat;
-        float skill = m.Data.Stat > 0 ? Effective(worker, stat) : -1;
-        float s = skill < 0 ? 1 : Lerp(0.5f, 1.4f, skill / 100);
-
-        if (m.Data.IsCrafting)
-        {
-            m.Smith = CharacterId.None;
-            return CraftStep(world, m, skill, s, dt, fast: false, crafterName: worker.Name);
-        }
-
-        if (m.Farm is not null)
-        {
-            m.FarmerSkillTotal += Effective(worker, StatsEnumerated.Farming) / 100;
-            return HarvestStep(world, -1, m, skill, s, dt);
-        }
-
-        return m.Data.IsProducer && ProduceStep(world, m, s, dt);
     }
 
     /// <summary>
@@ -538,17 +366,7 @@ public sealed partial class ProductionSystem
     /// </summary>
     void TownMachines(World world)
     {
-        if (_towns is not { } data) return;
-
-        var stamp = new TownMachinesStamp(world, data.BuildingsRevision, data.SitesVersion,
-            world.Fixtures.RegisteredSitesCount, world.Fixtures.Count, world.Fixtures.RuinsRevision,
-            world.Fixtures.EmptiedRevision, world.Fixtures.RebuiltHouses.Count,
-            world.Buildings.Version, world.Buildings.Revision);
-        if (_townWaiting.Count == 0 && _townMachinesStamp == stamp) return;
-        if (TownBuildingIndex() is not { } index) return;
-
-        var key = (index.Revision, index.SitesVersion);
-        if (_townMachinesKey != key) RebuildTownMachineIndex(world, key);
+        if (_towns is not { } data || TownBuildingIndex() is null) return;
 
         DropGonePieces(world, data);
         DropRebuilt(world);
@@ -560,23 +378,7 @@ public sealed partial class ProductionSystem
             foreach (var b in site.Buildings) WaitForMachines(b, owner);
         }
 
-        if (_townWaiting.Count > 0) MakeWaitingTownMachines(world);
-        if (_townWaiting.Count == 0) _townMachinesStamp = stamp;
-    }
-
-    /// <summary>
-    /// Attempts to materialize each waiting town building or layout machine in order, compacting out those that are now made.
-    /// </summary>
-    void MakeWaitingTownMachines(World world)
-    {
-        int keep = 0;
-        for (int i = 0; i < _townWaiting.Count; i++)
-        {
-            var w = _townWaiting[i];
-            if (!MadeTownMachine(world, w.Building, w.Piece, w.Owner)) _townWaiting[keep++] = w;
-        }
-
-        if (keep < _townWaiting.Count) _townWaiting.RemoveRange(keep, _townWaiting.Count - keep);
+        if (_townWaiting.Count > 0) _townWaiting.RemoveAll(w => MadeTownMachine(world, w.Building, w.Piece, w.Owner));
     }
 
     /// <summary>
@@ -650,8 +452,6 @@ public sealed partial class ProductionSystem
     void DropPiece(World world, string id)
     {
         string key = id[TownWorkPrefix.Length..];
-        if (TownSiteOf(id) is { } siteIndex && _townMachinesBySite.TryGetValue(siteIndex, out var siteList))
-            siteList.RemoveAll(m => m.Site == id);
         _townWorkSites.Remove(id);
         SiteSourcesChanged();
         world.Machines.Remove(id);
@@ -783,7 +583,7 @@ public sealed partial class ProductionSystem
     /// The machine a town building has made, null before its town registered or a worker came; for an outpost's workplace (a stand-in known by its
     /// site id, <see cref="TownBuilding.RuntimeKey"/>) the player's own machine.
     /// </summary>
-    public static Machine? TownWorkOf(World world, TownBuilding building) => world.Machines.Find(building.RuntimeKey ?? TownWorkId(building));
+    public static Machine? TownWorkOf(World world, TownBuilding building) => world.Machines.Find(WorkSiteId(building));
 
     /// <summary>
     /// The machine a worker works at a town building: <see cref="TownWorkOf"/>, else a town building's machine made now (<see cref="TownWork"/>);
@@ -791,6 +591,16 @@ public sealed partial class ProductionSystem
     /// </summary>
     Machine? MachineFor(World world, TownBuilding building, int owner) =>
         TownWorkOf(world, building) ?? (building.RuntimeKey is null ? TownWork(world, building, owner) : null);
+
+    /// <summary>
+    /// Tallies active explicit operators (<see cref="ForEachJobOperator{TState}"/>) per machine site for this tick's <see cref="TownOperate"/>
+    /// capacity checks.
+    /// </summary>
+    void StampOperateCounts(World world)
+    {
+        _operateCounts.Clear();
+        ForEachJobOperator(world, _operateCounts, static (counts, site) => counts[site] = counts.GetValueOrDefault(site) + 1);
+    }
 
     /// <summary>
     /// The workers of town machines at their building this tick (serial, before the players' operators): the AI's workers that stand at their
@@ -801,7 +611,8 @@ public sealed partial class ProductionSystem
     {
         var table = world.Characters;
         ClearResearchWork(world);
-        for (int i = 0; i < table.HighWater; i++)
+        StampOperateCounts(world);
+        foreach (int i in table.Slots(ColdColumn.Mind))
         {
             if (!table.Next[i].Alive
                 || table.Cold(i) is not { Ai: { WorkOperate: not null } or { CollectFrom: not null } or { FillTo: not null } } cold)
@@ -814,7 +625,8 @@ public sealed partial class ProductionSystem
             if (MachineFor(world, building, mind.WorkOwner) is not { } m || !Live(world, m)) continue;
             if (mind.FillTo is not null) FillInputs(world, cold, m);
             else if (mind.CollectFrom is not null) TakeOutput(world, cold, n.Position, m);
-            else if (mind.WorkOperate is not null && MachinePowered(world, m)) TownOperate(world, i, cold, m, dt);
+            else if (mind.WorkOperate is not null && MachinePowered(world, m) && !TownOperate(world, i, cold, m, dt))
+                Ai.AiSystem.AbandonWork(cold, mind);
         }
     }
 
@@ -837,25 +649,33 @@ public sealed partial class ProductionSystem
     /// research bench's work counts only for a player-owned one (<c>FUN_14029b8d0</c>), so only at an outpost, where it adds to the tick's
     /// contributions (<see cref="_researchWork"/>); a crafting bench's only for a queued craft (<c>FUN_1402b5a40</c>). A crafting bench does not
     /// refuse its operator: its <c>dontNeedWorkRightNow</c> (slot <c>0x4e8</c>) is a constant 0 (<c>FUN_1402ab3c0</c>). At a training dummy
-    /// (function 7) the operating XP is skipped and the work step is the dummy's training (<see cref="TrainingXp"/>).
+    /// (function 7) the operating XP is skipped and the work step is the dummy's training (<see cref="TrainingXp"/>). Returns false when the machine
+    /// is automatic or has no free operator place left (explicit operators included).
     /// </summary>
-    void TownOperate(World world, int slot, CharacterCold cold, Machine m, float dt)
+    bool TownOperate(World world, int slot, CharacterCold cold, Machine m, float dt)
     {
+        if (m.Data.IsAutomatic || m.Operators + _operateCounts.GetValueOrDefault(m.Site) >= m.Data.MaxOperators)
+        {
+            cold.Operating = false;
+            return false;
+        }
+
         // tryOperate (slot 0x4f8, FUN_1400f8030) refuses while the building needs no work (dontNeedWorkRightNow, slot 0x4e8): the player's research
         // bench with no current research, or a growing watered farm.
-        if (m.Data.IsResearch && BenchResearch(world, m) is { Queue.Count: 0 } || FarmNeedsNoWork(m)) return;
+        if (m.Data.IsResearch && BenchResearch(world, m) is { Queue.Count: 0 } || FarmNeedsNoWork(m)) return true;
 
         if (m.Data.IsTraining)
         {
             m.Operators++;
             cold.Operating = true;
             TrainingXp(world, cold, m.Data, dt);
-            return;
+            return true;
         }
 
         m.Operators++;
         cold.Operating = WorkStep(world, slot, cold, m, dt, _researchWork);
         if (m.Farm is null || cold.Operating) OperatingXp(world, cold, m.Data.Stat, dt);
+        return true;
     }
 
     /// <summary>
@@ -869,7 +689,7 @@ public sealed partial class ProductionSystem
     void HomePretenders(World world, float dt)
     {
         var table = world.Characters;
-        for (int i = 0; i < table.HighWater; i++)
+        foreach (int i in table.Slots(ColdColumn.Operator))
         {
             if (!table.Next[i].Alive || table.Cold(i) is not { Ai: { PretendAt: { Record: { } record } spot } mind } cold) continue;
 
@@ -888,7 +708,8 @@ public sealed partial class ProductionSystem
     /// </summary>
     void PretendOperate(World world, int slot, CharacterCold cold, Machine m, float dt)
     {
-        if (Live(world, m) && MachinePowered(world, m)) TownOperate(world, slot, cold, m, dt);
+        if (Live(world, m) && MachinePowered(world, m) && !TownOperate(world, slot, cold, m, dt))
+            Ai.AiSystem.AbandonSeat(world, slot, sitting: false);
     }
 
     /// <summary>

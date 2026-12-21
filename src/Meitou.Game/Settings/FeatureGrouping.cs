@@ -30,7 +30,7 @@ sealed class FeatureGrouping(SettingsMenu menu)
     [
         // Display
         new("Upscaling", WorldFrame.UpscalerSliders[0], [WorldFrame.UpscalerSliders[1], WorldFrame.UpscalerSliders[2], WorldFrame.DlssPresetSlider,
-            WorldFrame.SmaaQualitySlider]),
+            WorldFrame.FsrVersionSlider, WorldFrame.SmaaQualitySlider]),
         new("HDR output", "hdr", ["hdrPaperNits", "hdrPeakNits"]),
 
         // Lighting: the shadows first (the sun's switch heads them; the lamps' and the contact shadows are inside)
@@ -57,7 +57,7 @@ sealed class FeatureGrouping(SettingsMenu menu)
         // Water & reflections
         new("Water", "Water", ["Water clarity x (Meitou)", "Far water clarity (Meitou)", "Water see-through distance (Meitou, game 4000)",
             WorldFrame.WaterReflectionSlider, WorldFrame.ReflectionRangeSlider, WorldFrame.ReflectionSamplesSlider, WorldFrame.WaterGridSlider,
-            WorldFrame.WaterOceanSlider]),
+            WorldFrame.WaterOceanSlider, WorldFrame.WaveScaleSlider]),
         new("Water contact foam, wakes and ripples", "Water contact foam, wakes and ripples", []),
         new("Water surface shadows", "Water surface shadows", []),
         new("Physical water shading", "Physical water shading", []),
@@ -84,6 +84,7 @@ sealed class FeatureGrouping(SettingsMenu menu)
         new("Far impostors", "Far impostors", ["Impostor distance (F7 Meitou)", "Large impostor distance (F7 Meitou)",
             WorldFrame.ImpostorBudgetSlider]),
         new(WorldFrame.GrassCoverSwitch, WorldFrame.GrassCoverSwitch, []),
+        new("Interactive grass", "Interactive grass", []),
         new(WorldFrame.NearTreeFadeSwitch, WorldFrame.NearTreeFadeSwitch, [WorldFrame.NearTreeFadeDistanceSlider]),
 
         // Objects
@@ -104,7 +105,9 @@ sealed class FeatureGrouping(SettingsMenu menu)
         new("Full-body IK", "Full-body IK", []),
 
         // Sky & weather
-        new("Haze", "Haze", ["Haze strength (1 = game)", WorldFrame.HazeDistanceSlider, "Volumetric haze"]),
+        new("Haze", null, [WorldFrame.HazeStrengthSlider, WorldFrame.HazeDistanceSlider, WorldFrame.VolumetricHazeSwitch,
+            WorldFrame.VolumetricHazeDayStrengthSlider, WorldFrame.VolumetricHazeNightStrengthSlider],
+            "Haze", "Atmospheric haze strength, distance and optional volumetric scattering."),
         new("Clouds", "Clouds", [WorldFrame.CloudHeightSlider, "Cloud shadows", "Cloud shadows in fog"]),
         new("High Altitude Clouds", "High Altitude Clouds", WorldFrame.HighCloudSliders),
         new("Weather particles", WorldFrame.ParticleSliders[0], [WorldFrame.ParticleSliders[1]]),

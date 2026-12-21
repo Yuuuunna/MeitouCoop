@@ -51,20 +51,27 @@ static class ModParityPrompt
     /// </summary>
     static void Show(PlayerInterface player, ModParityRefusal refusal)
     {
+        bool core = refusal.Differences.Any(d => d.IsCore);
+        string title = ModParityText.Title;
+
+        if (core) title = Loc.Tr("Kenshi game files differ").ToUpperInvariant();
+        else if (refusal.Differences.All(d => d.Kind == ModDifferenceKind.Config))
+            title = Loc.Tr("Settings").ToUpperInvariant();
+
         string body = ModParityText.Body(refusal);
-        if (refusal.CanSyncDirectly)
+        if (!core && refusal.CanSyncDirectly)
         {
             string directButton = refusal.NeedsCodeTrustConsent ? ModParityText.TrustAndSyncButton : ModParityText.DirectSyncButton;
-            player.Confirm(ModParityText.Title, body, () => ApplyDirect(player, refusal), directButton, large: true);
+            player.Confirm(title, body, () => ApplyDirect(player, refusal), directButton, large: true);
             return;
         }
 
         bool fetches = refusal.Plan.Downloads.Count > 0;
         string button = fetches ? ModParityText.SyncButton : ModParityText.SwitchButton;
-        if (!refusal.Plan.CanJoinByPlan || (!fetches && OnSessionList()))
-            player.MessageBox(ModParityText.Title, body, large: true);
+        if (core || !refusal.Plan.CanJoinByPlan || (!fetches && OnSessionList()))
+            player.MessageBox(title, body, large: true);
         else
-            player.Confirm(ModParityText.Title, body, () => ApplyWorkshop(player, refusal), button, large: true);
+            player.Confirm(title, body, () => ApplyWorkshop(player, refusal), button, large: true);
     }
 
     /// <summary>

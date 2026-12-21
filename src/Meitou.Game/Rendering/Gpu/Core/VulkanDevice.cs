@@ -151,6 +151,33 @@ public sealed unsafe class VulkanDevice : IDisposable
     /// </summary>
     public bool IsIntel => Properties.VendorID == 0x8086;
     /// <summary>
+    /// The device in use is AMD's (PCI vendor 0x1002).
+    /// </summary>
+    public bool IsAmd => Properties.VendorID == 0x1002;
+
+    /// <summary>
+    /// Only NVIDIA's own driver can take the DLSS device hooks. NVK has the same vendor id but a different driver.
+    /// </summary>
+    internal bool IsNvidiaDriver { get; private set; }
+
+    /// <summary>
+    /// Whether the device is made with FSR 4's features where supported: only AMD's GPUs, and only with the player's FSR 4 library there at
+    /// start (<see cref="Upscalers.FfxApi.Fsr4LibraryThere"/>), so every other device is made with what the renderer alone asks for.
+    /// </summary>
+    bool AsksFsr4Features => IsAmd && Upscalers.FfxApi.Fsr4LibraryThere;
+    /// <summary>
+    /// Whether every feature FSR 4's FP8 network needs is enabled on the device (never on a GPU that is not AMD's, <see cref="AsksFsr4Features"/>):
+    /// Vulkan 1.3, cooperative matrices with FP8, 8- and 16-bit types, 16-bit storage, the memory model, variable pointers, format-less and
+    /// extended storage images, 32-wide compute subgroups, and the compute derivatives of its auto exposure (docs/render-post.md "FSR 4").
+    /// </summary>
+    public bool HasFsr4Fp8Features { get; private set; }
+    /// <summary>
+    /// Whether every feature each of FSR 4's INT8 networks needs is enabled on the device (the library picks which one runs; never on a GPU that
+    /// is not AMD's): Vulkan 1.3, integer dot products, 8-bit integers, 16-bit floats, format-less and extended storage images, 32-wide compute
+    /// subgroups, and the compute derivatives of two networks' prepass and of auto exposure (docs/render-post.md "FSR 4").
+    /// </summary>
+    public bool HasFsr4Int8Features { get; private set; }
+    /// <summary>
     /// The driver's name and version as the driver reports them ("NVIDIA 581.80"); empty when it reports neither.
     /// </summary>
     public string DriverName { get; private set; } = "";
@@ -1293,7 +1320,7 @@ public sealed unsafe class VulkanDevice : IDisposable
         Vk.GetPhysicalDeviceProperties(best, out var props);
         Properties = props;
         DeviceName = Name(props.DeviceName);
-        DriverName = ReadDriverName(best);
+        ReadDriver(best);
         CreateLogicalDevice();
     }
 
@@ -1347,15 +1374,16 @@ public sealed unsafe class VulkanDevice : IDisposable
     }
 
     /// <summary>
-    /// The driver's name and version from Vulkan 1.2's driver properties (<see cref="DriverName"/>).
+    /// The driver's identity, name and version from Vulkan 1.2's driver properties (<see cref="DriverName"/>).
     /// </summary>
-    string ReadDriverName(PhysicalDevice d)
+    void ReadDriver(PhysicalDevice d)
     {
         var driver = new PhysicalDeviceDriverProperties { SType = StructureType.PhysicalDeviceDriverProperties };
         var properties = new PhysicalDeviceProperties2 { SType = StructureType.PhysicalDeviceProperties2, PNext = &driver };
         Vk.GetPhysicalDeviceProperties2(d, &properties);
 
-        return $"{Name(driver.DriverName)} {Name(driver.DriverInfo)}".Trim();
+        IsNvidiaDriver = driver.DriverID == Silk.NET.Vulkan.DriverId.NvidiaProprietary;
+        DriverName = $"{Name(driver.DriverName)} {Name(driver.DriverInfo)}".Trim();
     }
 
     /// <summary>
@@ -1486,6 +1514,7 @@ public sealed unsafe class VulkanDevice : IDisposable
         {
             SType = StructureType.PhysicalDevicePageableDeviceLocalMemoryFeaturesExt,
         };
+        var upscaler = UpscalerFeatures.For(AsksFsr4Features ? have : []);
 
         bool extEds2 = have.Contains("VK_EXT_extended_dynamic_state2");
         bool extEds3 = have.Contains("VK_EXT_extended_dynamic_state3");
@@ -1540,6 +1569,9 @@ public sealed unsafe class VulkanDevice : IDisposable
         Link(ref binding, extBinding);
         Link(ref priority, extPriority);
         Link(ref pageable, extPageable);
+        Link(ref upscaler.CooperativeMatrix, upscaler.CooperativeMatrixExtension is not null);
+        Link(ref upscaler.Float8, upscaler.Float8Extension is not null);
+        Link(ref upscaler.Derivatives, upscaler.DerivativesExtension is not null);
 
         var f2 = new PhysicalDeviceFeatures2 { SType = StructureType.PhysicalDeviceFeatures2, PNext = chain };
         Vk.GetPhysicalDeviceFeatures2(pd, &f2);
@@ -1548,18 +1580,22 @@ public sealed unsafe class VulkanDevice : IDisposable
         ReadFeatures(in v13, in v12, in v11, in eds2, in eds3, in vid, in bary, in accel, in rayQuery, in core, extEds2, extEds3, extVid, extPush,
             extBary, extRay);
         extVrs = extVrs && vrs.AttachmentFragmentShadingRate && ShadingRateAttachmentFormatOk(pd, Format.R8Uint);
+        HasFsr4Fp8Features = AsksFsr4Features && Fsr4Fp8Supported(pd, in upscaler, in v13, in v12, in v11, in core);
+        HasFsr4Int8Features = AsksFsr4Features && Fsr4Int8Supported(pd, in upscaler, in v13, in v12, in core);
 
         // Turn off everything we did not ask for (the queried structs become the create structs).
         EnableVersionFeatures(ref v13, ref v12, ref v11);
         EnableExtensionFeatures(ref eds2, ref eds3, ref vid, ref bary, ref accel, ref rayQuery, ref vrs, extVrs);
         EnableFaultFeatures(ref fault, ref binding, extFault, extBinding);
         EnableMemoryFeatures(ref priority, ref pageable, extPriority, extPageable);
+        upscaler.Enable();
         f2.Features = EnabledCoreFeatures(in core);
         var names = DeviceExtensionNames(have, extEds2, extEds3, extVid, extPush, extBary, extVrs, extPresentId);
         if (HasDeviceFault) names.Add("VK_EXT_device_fault");
         if (HasAddressBindingReport) names.Add("VK_EXT_device_address_binding_report");
         if (HasMemoryPriority) names.Add("VK_EXT_memory_priority");
         if (HasPageableMemory) names.Add("VK_EXT_pageable_device_local_memory");
+        upscaler.AddExtensions(names);
         HasFullScreenExclusive = HasSwapchain && _surfaceCapabilities2 && have.Contains("VK_EXT_full_screen_exclusive");
         if (HasFullScreenExclusive) names.Add("VK_EXT_full_screen_exclusive");
         var fams = PickQueueFamilies(pd);
@@ -1700,6 +1736,42 @@ public sealed unsafe class VulkanDevice : IDisposable
     }
 
     /// <summary>
+    /// Whether the device supports everything FSR 4's FP8 network needs (<see cref="HasFsr4Fp8Features"/>); all of it is enabled where supported.
+    /// </summary>
+    bool Fsr4Fp8Supported(PhysicalDevice pd, in UpscalerFeatures upscaler, in PhysicalDeviceVulkan13Features v13,
+        in PhysicalDeviceVulkan12Features v12, in PhysicalDeviceVulkan11Features v11, in PhysicalDeviceFeatures core)
+    {
+        bool types = v12.ShaderFloat16 && v12.ShaderInt8 && core.ShaderInt16 && v11.StorageBuffer16BitAccess;
+        bool memory = v12.VulkanMemoryModel && v11.VariablePointers && v11.VariablePointersStorageBuffer;
+        bool images = core.ShaderStorageImageWriteWithoutFormat && core.ShaderStorageImageExtendedFormats;
+        return upscaler.Fp8 && upscaler.ComputeDerivatives && types && memory && images && v13.SubgroupSizeControl && Subgroups32(pd);
+    }
+
+    /// <summary>
+    /// Whether the device supports everything each of FSR 4's INT8 networks needs (<see cref="HasFsr4Int8Features"/>); all of it is enabled where
+    /// supported.
+    /// </summary>
+    bool Fsr4Int8Supported(PhysicalDevice pd, in UpscalerFeatures upscaler, in PhysicalDeviceVulkan13Features v13,
+        in PhysicalDeviceVulkan12Features v12, in PhysicalDeviceFeatures core)
+    {
+        bool types = v13.ShaderIntegerDotProduct && v12.ShaderInt8 && v12.ShaderFloat16;
+        bool images = core.ShaderStorageImageWriteWithoutFormat && core.ShaderStorageImageExtendedFormats;
+        return types && images && upscaler.ComputeDerivatives && v13.SubgroupSizeControl && Subgroups32(pd);
+    }
+
+    /// <summary>
+    /// Whether compute shaders can be made with 32-wide subgroups (a required subgroup size of 32).
+    /// </summary>
+    bool Subgroups32(PhysicalDevice pd)
+    {
+        var p13 = new PhysicalDeviceVulkan13Properties { SType = StructureType.PhysicalDeviceVulkan13Properties };
+        var p2 = new PhysicalDeviceProperties2 { SType = StructureType.PhysicalDeviceProperties2, PNext = &p13 };
+        Vk.GetPhysicalDeviceProperties2(pd, &p2);
+        bool compute = (p13.RequiredSubgroupSizeStages & ShaderStageFlags.ComputeBit) != 0;
+        return compute && p13.MinSubgroupSize <= 32 && p13.MaxSubgroupSize >= 32;
+    }
+
+    /// <summary>
     /// Turns off every Vulkan 1.1 to 1.3 feature not asked for: the queried structs become the create structs, in place (their chain stays).
     /// </summary>
     void EnableVersionFeatures(ref PhysicalDeviceVulkan13Features v13, ref PhysicalDeviceVulkan12Features v12, ref PhysicalDeviceVulkan11Features v11)
@@ -1710,9 +1782,11 @@ public sealed unsafe class VulkanDevice : IDisposable
             PNext = v13.PNext,
             DynamicRendering = true,
             Synchronization2 = true,
+            RobustImageAccess = v13.RobustImageAccess,
             ShaderDemoteToHelperInvocation = HasDemoteToHelperInvocation,
             SubgroupSizeControl = v13.SubgroupSizeControl,
             ComputeFullSubgroups = v13.ComputeFullSubgroups,
+            ShaderIntegerDotProduct = AsksFsr4Features && v13.ShaderIntegerDotProduct,   // FSR 4's INT8 networks
             PrivateData = v13.PrivateData,   // NVIDIA's NGX (DLSS) creates private data slots
         };
         v12 = new PhysicalDeviceVulkan12Features
@@ -1724,9 +1798,13 @@ public sealed unsafe class VulkanDevice : IDisposable
             HostQueryReset = v12.HostQueryReset,
             ScalarBlockLayout = v12.ScalarBlockLayout,
             UniformBufferStandardLayout = v12.UniformBufferStandardLayout,
-            // What the vendor upscalers' compute shaders may use: AMD's FSR picks its FP16 shaders from what the GPU supports, not
-            // from what is enabled (docs/engine.md "Upscaling"), so everything it can probe is turned on where supported.
+            // What the vendor upscalers' compute shaders may use: AMD's FSR 3 picks its FP16 shaders and FSR 4 its network from what the GPU
+            // supports, not from what is enabled (FSR 4: docs/render-post.md "FSR 4", "Device"), so everything they can probe is turned on
+            // where supported; FSR 4's only on AMD's GPUs.
             ShaderFloat16 = v12.ShaderFloat16,
+            ShaderInt8 = AsksFsr4Features && v12.ShaderInt8,
+            VulkanMemoryModel = AsksFsr4Features && v12.VulkanMemoryModel,
+            VulkanMemoryModelDeviceScope = AsksFsr4Features && v12.VulkanMemoryModelDeviceScope,
             DescriptorIndexing = HasBindless || (v12.DescriptorIndexing && Wants12("descriptorIndexing")),
             RuntimeDescriptorArray = HasBindless,
             DescriptorBindingPartiallyBound = HasBindless,
@@ -1743,6 +1821,8 @@ public sealed unsafe class VulkanDevice : IDisposable
             PNext = v11.PNext,
             StorageBuffer16BitAccess = v11.StorageBuffer16BitAccess,
             UniformAndStorageBuffer16BitAccess = v11.UniformAndStorageBuffer16BitAccess,
+            VariablePointersStorageBuffer = AsksFsr4Features && v11.VariablePointersStorageBuffer,   // FSR 4's FP8 network
+            VariablePointers = AsksFsr4Features && v11.VariablePointers,
             ShaderDrawParameters = ShaderDrawParameters,
         };
     }
@@ -1857,6 +1937,7 @@ public sealed unsafe class VulkanDevice : IDisposable
     PhysicalDeviceFeatures EnabledCoreFeatures(in PhysicalDeviceFeatures core) => new()
     {
         PipelineStatisticsQuery = HasPipelineStatistics,
+        RobustBufferAccess = core.RobustBufferAccess,
         FillModeNonSolid = FillModeNonSolid,
         DepthClamp = DepthClamp,
         SamplerAnisotropy = SamplerAnisotropy,
@@ -1869,7 +1950,7 @@ public sealed unsafe class VulkanDevice : IDisposable
         ImageCubeArray = ImageCubeArray,
         ShaderStorageImageReadWithoutFormat = core.ShaderStorageImageReadWithoutFormat,
         ShaderStorageImageWriteWithoutFormat = core.ShaderStorageImageWriteWithoutFormat,
-        ShaderStorageImageExtendedFormats = HasRayQuery && core.ShaderStorageImageExtendedFormats,   // the probe GI's rg16f distance atlas
+        ShaderStorageImageExtendedFormats = (HasRayQuery || AsksFsr4Features) && core.ShaderStorageImageExtendedFormats,   // probe GI's rg16f, FSR 4
         ShaderInt16 = core.ShaderInt16,
         MultiDrawIndirect = MultiDrawIndirect,
         DrawIndirectFirstInstance = DrawIndirectFirstInstance,
@@ -2104,6 +2185,7 @@ public sealed unsafe class VulkanDevice : IDisposable
     void CreatePipelineCache()
     {
         _pipelineCachePath = _options.PipelineCachePath;
+        CleanStalePipelineCacheTemps(_pipelineCachePath);
         byte[]? data = ReadPipelineCache(_pipelineCachePath);
 
         if (data != null && TryCreateCache(data)) return;
@@ -2180,6 +2262,8 @@ public sealed unsafe class VulkanDevice : IDisposable
     {
         if (_pipelineCachePath == null || PipelineCache.Handle == 0) return;
 
+        string? tmp = null;
+
         try
         {
             nuint size = 0;
@@ -2211,13 +2295,78 @@ public sealed unsafe class VulkanDevice : IDisposable
                 Directory.CreateDirectory(dir);
             }
 
-            var tmp = $"{_pipelineCachePath}.{Environment.ProcessId}.tmp";   // processes saving at once each write their own, the last move wins
+            tmp = $"{_pipelineCachePath}.{Environment.ProcessId}.tmp";   // processes saving at once each write their own, the last move wins
             File.WriteAllBytes(tmp, bytes.AsSpan(0, (int)size));
             File.Move(tmp, _pipelineCachePath, true);
+            tmp = null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // A cache that cannot be saved only costs the next start some compile time.
+            // A cache that cannot be saved only costs the next start some compile time; drop any partial temporary file left behind.
+            if (tmp is not null) TryDeleteFile(tmp);
+        }
+    }
+
+    /// <summary>
+    /// Deletes leftover <c>&lt;cache&gt;.&lt;pid&gt;.tmp</c> files whose writing process is no longer running (a crash or a failed move during
+    /// <see cref="SavePipelineCache"/> leaves them behind and they can grow to hundreds of megabytes each).
+    /// </summary>
+    internal static void CleanStalePipelineCacheTemps(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+
+        try
+        {
+            string full = Path.GetFullPath(path);
+            string? dir = Path.GetDirectoryName(full);
+            string file = Path.GetFileName(full);
+            if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(file) || !Directory.Exists(dir)) return;
+
+            string prefix = file + ".";
+            foreach (string candidate in Directory.EnumerateFiles(dir, prefix + "*.tmp"))
+            {
+                string name = Path.GetFileName(candidate);
+                if (!name.StartsWith(prefix, StringComparison.Ordinal) || !name.EndsWith(".tmp", StringComparison.Ordinal)) continue;
+
+                string pidText = name[prefix.Length..^4];
+                if (!int.TryParse(pidText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int pid)
+                    || IsProcessAlive(pid))
+                {
+                    continue;
+                }
+
+                TryDeleteFile(candidate);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Whether a process with id <paramref name="pid"/> is currently running (conservative on access errors, returning true so a live writer's
+    /// temporary file is not removed).
+    /// </summary>
+    static bool IsProcessAlive(int pid)
+    {
+        if (pid <= 0) return false;
+
+        try
+        {
+            using var proc = System.Diagnostics.Process.GetProcessById(pid);
+            return !proc.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return true;
         }
     }
 

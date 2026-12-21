@@ -302,6 +302,7 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
 
         float? rendererlessRange = host.Gpu is null ? GameplaySettings.NpcRange(host.Install) : null;
         host.Session.NearReach = () => NearReach(rendererlessRange);
+        host.SyncGearDyeMode();
     }
 
     /// <summary>
@@ -453,6 +454,8 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
         host.Player.MeitouMainMenu = host.GameOptions.MeitouMainMenu ?? host.Config.MeitouMainMenu;
         host.Player.SpeedUnit = host.Config.SpeedUnit;
         host.Player.ShowNames = host.Config.ShowNames;
+        host.Player.ShowModInformation = host.Config.ShowModInformation;
+        host.Player.WorldMap.SingleplayerMapPins = host.Config.SingleplayerMapPins;
         host.Player.PlayerTagRange = host.Config.PlayerTagRange;
         host.Player.PortraitBar.HighlightIdlePortraits = host.Config.HighlightIdlePortraits;
         host.Player.Floaters = host.Config.Floaters;
@@ -474,7 +477,6 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
         host.Player.BuildingSelection.DeselectBuildings = host.Config.DeselectBuildings;
         host.Player.BoxSelectInspects = host.Config.BoxSelectInspects;
         host.Player.AttackMove = host.Config.AttackMove;
-        host.Player.InventoryWindows.RotateItems = host.Config.RotateItems;
         host.Player.InventoryWindows.AutoOpenBags = host.Config.AutoOpenBags;
         GearBlood.KeptStains = host.Config.KeptStains;
         BigHeadMode.Enabled = host.Config.BigHeadMode;
@@ -511,11 +513,11 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
             host.ObjectSpace?.FaceHit(origin, direction, host.Interiors.ViewedFloorValue, distance);
         host.Player.Picking.HasRooms = key => host.ObjectSpace?.InteriorFor(key) is not null;
         host.Player.Picking.SurfaceBelow = host.Interiors.SurfaceBelow;
-        host.Player.Picking.ClosedBuildingHit = (origin, direction, distance, drawn) =>
-            host.ActiveObjects?.ClosedBuildingHit(origin, direction, distance, drawn);
+        host.Player.Picking.ClosedBuildingHit = (origin, direction, distance, drawn, ownInside) =>
+            host.ActiveObjects?.ClosedBuildingHit(origin, direction, distance, drawn, ownInside);
         host.Player.Picking.ShownInteriorHit = (origin, direction, distance) => host.ObjectSpace?.ShownInteriorHit(origin, direction, distance);
 
-        host.Player.Floor = (() => host.Interiors.ViewedFloorValue, host.Interiors.StepFloor);
+        host.Player.Floor = (() => host.Interiors.ViewedFloorValue, host.Interiors.StepFloor, () => host.Interiors.FloorBounds);
         host.Player.StealthView.HiddenInWorld = host.Interiors.HiddenIndoors.Contains;
         host.Player.StealthView.InClosedBuilding = host.Interiors.InClosedHull;
         host.Player.StealthView.DrawnHead = id => host.ActiveCharacters?.BonePosition(host.Characters.DrawKey(id), "Bip01 Head");
@@ -632,8 +634,8 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
             EnhancedIcons = host.WorldOptions.MeitouIcons,
             // The frame clock DrawWorld gives the foliage sway: a recorded flight poses the same every take.
             PoseClock = () => host.AnimClock ? host.AnimSeconds : host.RealTime.Elapsed.TotalSeconds,
-            SoakClock = () => host.Session.Clock.GameSeconds,
-            MotionClock = () => host.Session.Clock.GameSeconds + host.Session.SimulationAlpha * host.Session.Simulation.TickSeconds,
+            SoakClock = () => host.Session.ShownGameSeconds,
+            MotionClock = () => host.Session.ShownGameSeconds + (host.Photo?.MotionSeconds ?? 0),
             RainWetness = () => host.Gpu.Surfaces?.Wetness ?? 0,
             PoseModifiers = host.Modding?.Mods?.PoseModifiers,
         };

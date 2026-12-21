@@ -375,6 +375,11 @@ public sealed record InventoryItemView(int Index, string Record, string Name, st
     /// The COLOR_DATA it is dyed with (<see cref="Items.ItemInstance.ColourId"/>; "" none), which also picks its icon.
     /// </summary>
     public string Colour { get; init; } = "";
+
+    /// <summary>
+    /// Explicit faction dye choice for this item. Null follows the equipment dye setting.
+    /// </summary>
+    public bool? DyeEnabled { get; init; }
     /// <summary>
     /// How full the item is (0 to 1, <see cref="Items.ItemInstance.ChargeFraction"/>); null: no charge bar.
     /// </summary>
@@ -458,6 +463,7 @@ public sealed record InventoryItemView(int Index, string Record, string Name, st
             Material = item.MaterialId,
             Rotated = item.Rotated,
             Colour = item.ColourId,
+            DyeEnabled = item.DyeEnabled,
             Charge = item.ChargeFraction,
             Company = item.CompanyId,
             Crafter = item.Crafter,
@@ -556,7 +562,7 @@ public sealed class CharacterSnapshot
         (ShacklesLocked, ShackleLevel, ShacklesOpen, CanBeShackled) = (n.ShacklesLocked, n.ShackleLevel, n.ShacklesOpen, n.CanBeShackled);
         (CarriesShackles, HasMedkit, HasSplintKit) = (n.CarriesShackles, n.HasMedkit, n.HasSplintKit);
         (StealthKoChance, KidnapChance, RangedLine, BedRecoveryRate) = (n.StealthKoChance, n.KidnapChance, n.RangedLine, n.BedRecoveryRate);
-        (CanTalk, CanTalkAsCustomer, RegardsLeadFriendly) = (n.CanTalk, n.CanTalkAsCustomer, n.RegardsLeadFriendly);
+        (CanTalk, CanTalkAsCustomer, RegardsLeadFriendly, BossImmune) = (n.CanTalk, n.CanTalkAsCustomer, n.RegardsLeadFriendly, n.BossImmune);
         CanStealthKo = n.CanStealthKo;
     }
 
@@ -584,8 +590,7 @@ public sealed class CharacterSnapshot
     public CharacterAppearance? Appearance { get; internal set; }
 
     /// <summary>
-    /// Its look with hidden equipment slots omitted, sent only to the owning faction when the server keeps hidden slots local
-    /// (<see cref="Session.WorldRules.LocalHiddenSlots"/>); null otherwise.
+    /// Its look with hidden equipment slots omitted, when the viewer has a cosmetic override. Null uses the public look.
     /// </summary>
     [SnapshotBucket(SnapshotBucket.Faction)]
     public CharacterAppearance? OwnAppearance { get; internal set; }
@@ -1158,6 +1163,12 @@ public sealed class CharacterSnapshot
     [SnapshotBucket(SnapshotBucket.Seat)]
     public float? KidnapChance { get; internal set; }
     /// <summary>
+    /// The server keeps this boss from being knocked out from behind or kidnapped in its sleep (<see cref="Carrying.CarrySystem.BossImmune"/>:
+    /// both chances are 0, and the pointer's chance label says why); filled for a shown character, as <see cref="StealthKoChance"/>.
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Seat)]
+    public bool BossImmune { get; internal set; }
+    /// <summary>
     /// Whether this NPC answers a Talk from the viewer's lead (<see cref="World.CanTalk"/>; the lead is the selected character nearest to it, with
     /// nothing selected the viewer's nearest). Filled for the NPCs the viewer points at or inspects: false for any other.
     /// </summary>
@@ -1623,6 +1634,12 @@ public sealed record WorldSnapshot(
     /// </summary>
     [SnapshotBucket(SnapshotBucket.Public)]
     public IReadOnlyList<Population.MapSquadSnapshot> MapSquads { get; init; } = [];
+
+    /// <summary>
+    /// Population, resident-faction and hostile-occupier figures for world map place tooltips (<see cref="Population.MapPlacePopulations"/>).
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public IReadOnlyList<Population.MapPlacePopulation> MapPlacePopulations { get; init; } = [];
     /// <summary>
     /// Loose items lying in the world (<see cref="Items.GroundItems"/>), oldest first.
     /// </summary>
@@ -1910,6 +1927,16 @@ public sealed record WorldSnapshot(
     [SnapshotBucket(SnapshotBucket.Public)]
     public long WeatherRegionsRevision { get; init; }
     /// <summary>
+    /// The WEATHER record id forced by an admin (<see cref="DebugSetWeather"/>), or null when each region follows its own schedule.
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public string? ForcedWeatherId { get; init; }
+    /// <summary>
+    /// How often <see cref="ForcedWeatherId"/> was changed.
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public long ForcedWeatherRevision { get; init; }
+    /// <summary>
     /// The live effect zones that act on characters (burning, gas, dust: <see cref="IWeatherSource.Zones"/>).
     /// </summary>
     [SnapshotBucket(SnapshotBucket.Public)]
@@ -2013,9 +2040,9 @@ public sealed record WorldSnapshot(
     [SnapshotBucket(SnapshotBucket.Faction)]
     public HaulReach HaulReach { get; init; }
     /// <summary>
-    /// The last prospecting result of the faction's characters (<see cref="World.Prospected"/>); null for none.
+    /// The last prospecting result ordered by the viewer's seat (<see cref="World.ProspectedOf"/>); null for none.
     /// </summary>
-    [SnapshotBucket(SnapshotBucket.Faction)]
+    [SnapshotBucket(SnapshotBucket.Seat)]
     public Production.ProspectReport? Prospected { get; init; }
     /// <summary>
     /// The present seats playing the faction that have characters selected, and whom (<see cref="Factions.SeatSelection"/>): the name tags name the
@@ -2123,13 +2150,13 @@ public sealed record WorldSnapshot(
             StandingsRevision = faction.StandingsRevision,
             FactionFormation = faction.FactionFormation,
             HaulReach = faction.HaulReach,
-            Prospected = faction.Prospected,
             TutorialFacts = faction.TutorialFacts,
             SeatSelections = faction.SeatSelections,
             MarketListings = faction.MarketListings,
             CoalitionMapPips = faction.CoalitionMapPips,
             ActivePings = faction.ActivePings,
             Viewer = seat.Viewer,
+            Prospected = seat.Prospected,
             ArrivalResult = seat.ArrivalResult,
             PointedVerbs = seat.PointedVerbs,
             Trade = seat.Trade,
@@ -2256,6 +2283,12 @@ public sealed record SquadView(int Id, string Name, IReadOnlyList<CharacterId> M
     /// "Ownership and leadership"); null: every player of the faction.
     /// </summary>
     public IReadOnlyList<int>? Controllers { get; init; }
+
+    /// <summary>
+    /// Who brought each member on joining, in member order. Zero for unclaimed, -1 for a player without a seat, null when none are claimed.
+    /// The host (seat zero) cannot accept invitations.
+    /// </summary>
+    public IReadOnlyList<int>? JoinedWithSeats { get; init; }
 
     /// <summary>
     /// Whether the player of <paramref name="seat"/>, of the squad's faction, may control it: its owner (<paramref name="owner"/>), else one the

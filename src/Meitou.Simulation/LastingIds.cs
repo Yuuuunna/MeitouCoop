@@ -64,26 +64,6 @@ public sealed class LastingIds(World world)
     }
 
     /// <summary>
-    /// The lasting id of an unloaded stored character (<paramref name="cold"/>), given now if it has none. Follows the same serial-phase and
-    /// <see cref="SaveCapture"/> hold rules as <see cref="GetOrGive(CharacterId)"/>; when the character later spawns into
-    /// <see cref="World.Characters"/>, <see cref="CharacterTable.Spawn"/> indexes the id automatically.
-    /// </summary>
-    public LastingId GetOrGive(CharacterCold cold)
-    {
-        ArgumentNullException.ThrowIfNull(cold);
-        var table = world.Characters;
-        if (table.Phase == TablePhase.Parallel)
-            throw new InvalidOperationException("LastingIds.GetOrGive runs in the serial phases only; read CharacterCold.LastingId in a parallel one");
-        if (table.SaveHold) throw new InvalidOperationException(DuringSave);
-        if (!cold.LastingId.IsNone) return cold.LastingId;
-
-        var id = Next();
-        cold.LastingId = id;
-        if (cold.Save is { } link) (_bySave ??= [])[link.Source.Handle] = new SavedId(id, link.Source.RecordId);
-        return id;
-    }
-
-    /// <summary>
     /// The character in the world that has lasting id <paramref name="id"/>, dead or alive; <see cref="CharacterId.None"/> when none has: not given in
     /// this line of saves, the character's squad is out of the world (an NPC platoon off screen) or the character is gone for good
     /// (<see cref="KeptIds"/> tells these apart).

@@ -209,6 +209,20 @@ public sealed partial class FixtureRegistry
     internal BuildSite? PropertySite(string building) => _properties.TryGetValue(building, out var p) ? p.Construction : null;
 
     /// <summary>
+    /// The building keys of all town houses currently owned by <paramref name="faction"/>.
+    /// </summary>
+    internal List<string> OwnedHouses(int faction)
+    {
+        var list = new List<string>();
+        foreach (var (key, p) in _properties)
+        {
+            if (p.Owner == faction) list.Add(key);
+        }
+
+        return list;
+    }
+
+    /// <summary>
     /// Gives house <paramref name="building"/> to <paramref name="faction"/> as it stands (docs/simulation.md "Property transfer"): its owner, its
     /// rebuild site's, its own fixtures' and its item slots' (with the items lying in them), without the purchase's emptying, opening of the doors and
     /// turning private (<see cref="TakeOver"/>'s).
@@ -1152,7 +1166,8 @@ public sealed partial class FixtureRegistry
         foreach (var door in doors)
         {
             list.Add(door);
-            TrackFixture(door);
+            _all.Add(door);
+            _byId[door.Id] = door;
         }
 
         // A stale door list keeps the new doors out of the snapshot: the renderer then draws them shut while walkers pass (#522).
@@ -1205,29 +1220,6 @@ public sealed partial class FixtureRegistry
 
     internal int TransferredOwner(string key) =>
         PropertyOwner(key) ?? OfBuilding(key).FirstOrDefault()?.Owner ?? (_titles.TryGetValue(key, out int f) ? f : -1);
-
-    /// <summary>
-    /// Transfers all non-player buildings, fixtures and item slots of town <paramref name="site"/> to <paramref name="owner"/> without resetting
-    /// container contents (<c>PopulationSystem.SetSiteOwner</c>).
-    /// </summary>
-    internal void TransferTownOwner(World world, PopulationData data, int site, int owner)
-    {
-        if (!_sites.Contains(site) || (uint)site >= (uint)data.Sites.Count) return;
-
-        var town = data.Sites[site];
-        int player = data.PlayerFactionOf(world);
-        foreach (var b in town.Buildings)
-        {
-            if (IsPlayers(data, site, b, player)) continue;
-
-            int target = data.LevelOwnerOf(b, owner);
-            if (_properties.TryGetValue(b.Key, out var prop)) prop.Owner = target;
-            GiveFixtures(b.Key, target);
-            world.ItemSlots.TransferBuilding(world, b, target);
-        }
-
-        world.Machines.Touch();
-    }
 
     internal bool TransferTitle(World world, string key, int owner)
     {

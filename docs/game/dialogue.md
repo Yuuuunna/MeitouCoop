@@ -34,6 +34,8 @@ FACTION_CAMPAIGN `dialog announcement` 121, AI_PACKAGE `contract end talk passiv
 
 ### DIALOGUE and DIALOGUE_LINE
 
+**Observed** in the English `Dialogue.mod` raw `text0` field, the slaver line already misspells "possessions" as "posessions" (#3041).
+
 One shared runtime object per DIALOGUE / DIALOGUE_LINE / WORD_SWAPS record (`FUN_14067ddd0`, reader `FUN_14067b070`, tree
 `FUN_14067d260`), used by every character. A DIALOGUE is a root; `lines` are DIALOGUE_LINE children, recursively; the tree may
 link back to earlier lines (loops; **Verified** in the data).
@@ -239,6 +241,10 @@ child's (`FUN_1406ad9d0`).
 
 ### Line check
 
+**Observed** in the base files: Crab raider package `63598-Dialogue.mod` lists `1532662-rebirth.mod` for events 3 and 66. Its `in town of`
+requires the player faction. Line `1532665-rebirth.mod` triggers Crab tournament 1 (`1532664-rebirth.mod`). Meitou also matches clan outposts
+against the player faction for this check.
+
 `FUN_140678f30`, all must pass, in order:
 1. Tag masks (DC 23 / 26 are folded at load into required and forbidden bitmasks by the DIALOG_ACTION's `tag`, val0 1 = required).
    PERSONALITY_TAG tests the speaker's personality (status `+0xd8`); HAS_TAG (`FUN_140674c50`) tests the speaker squad's long-term
@@ -247,7 +253,8 @@ child's (`FUN_1406ad9d0`).
 2. A squad test for flagged lines and a per-character line flag.
 3. `unique` (no current field sets it). **Verified** meaning (`FUN_1400cd0b0` is the hand's `operator!=`): a node with `unique` set and a stored speaker hand (`+0x248`, type not none) fails the line when the current speaker's hand differs from the stored one; the hand is filled from the speaker after the chance-permanent roll succeeds, for unique nodes only. So a unique line sticks to the first speaker that used it. No base DIALOGUE_LINE sets it (the field exists only on CHARACTER and ANIMAL_CHARACTER records), so there is no vanilla effect; Meitou's `DialogueNode` has no such rule.
 4. `chance temporary` below 99: a fresh 0-100 roll every check.
-5. `in town of` (the speaker's current town's faction), `my faction`, `target faction`, `has package` (any of the speaker's
+5. `in town of` (the faction of the speaker's [status town](carry-loot.md#the-status-town), including player outposts,
+   **Verified** by tracing `FUN_140678f30` to `FUN_140795050`, status +0x88 then the town's faction), `my faction`, `target faction`, `has package` (any of the speaker's
    packages), `is character` (the speaker's record), `target carrying character` (for each listed character in turn, the first
    member of the target's squad, the target or one the speaker perceives, that carries it becomes the target, [retargeting](#retargeting);
    any hit passes), `world state` (all equal their bool), `target has item type` / `target has item` (one ordered
@@ -545,7 +552,7 @@ character. **Observed** (Kenshi harness on #930's save, the Hub bar): while the 
 10:05, the next line at 12:06, then two more after Yosuke's conversation with him had made him "met" (16:10, 18:06, as patrons walked in).
 Whom he can see depends on where he faces ([watching from a node](ai-tasks.md#town-goals)).
 
-**Camera range** (`FUN_140684990` routes event 1 to `FUN_140684320`, **Verified**): a player conversation starts only when the talking player character is within 9216 of the camera object's scene node (constant at 0x141700514); other events take the bubble path with no such test. Meitou: `DialogueSystem.TooFarFromCamera`, distance to the camera focus (`FocusCommand`) of the seat whose window the conversation opens in (on a server each seat's own camera; an NPC's walk-up opens in the window of the talker's faction's seat whose camera is nearest the talker), no test without one. **Verified** 2026-12-11 (`--server --listen` on a shared-coop mid-game save, two characters at a town bar, the host's camera about 16,000 away; a `--connect` replica's `look talk` to the barman): the joiner's conversation opens in its window, where the host's camera refused it.
+**Camera range** (`FUN_140684990` routes event 1 to `FUN_140684320`, **Verified**): a player conversation starts only when the talking player character is within 9216 of the camera object's scene node (constant at 0x141700514); other events take the bubble path with no such test. Meitou: `DialogueSystem.TooFarFromCamera`, distance to the camera focus (`FocusCommand`) of the seat whose window the conversation opens in (on a server each seat's own camera; an NPC's walk-up opens in the window of the talker's faction's seat whose camera is nearest the talker, of the seats a player plays: never a server's seat 0, which has nobody at its window; with none it does not open, #3001), no test without one. **Verified** 2026-12-11 (`--server --listen` on a shared-coop mid-game save, two characters at a town bar, the host's camera about 16,000 away; a `--connect` replica's `look talk` to the barman): the joiner's conversation opens in its window, where the host's camera refused it. **Verified** 2026-12-19 (`--server --listen` coop on #3001's save at the Squin gate, the server's camera there, the joiner's 1,800 away): a guard's bag check walk-up opened in seat 0's window, unseen, and the world paused; it now opens in the joiner's.
 **Censorship** (settings.cfg `censorship`, bool, default off: `DAT_142133575`, written `FUN_1403eca90`; **Verified**, decompile and the exe's data): `FUN_14067e8b0` (run after `FUN_14067e660`, called from the line builders `FUN_14062b210`, `FUN_14067fd80`, `FUN_140680130`, `FUN_1406839a0`) replaces every occurrence, case-sensitively and in this order: shitting to crapping, Shitting to Crapping, shitty to crappy, Shitty to Crappy, shit/Shit/SHIT to crap/Crap/CRAP, fuck/FUCK/Fuck to bugger/BUGGER/Bugger, Bollocks/bollocks/BOLLOCKS to Damn/damn/DAMN, asshole/Asshole/ASSHOLE to idiot/Idiot/IDIOT, asswipe to idiot (no UPPER entries for shitting, shitty, asswipe). Meitou: `Censorship.Apply` on every dialogue line, choice and bubble text built by `DialogueSystem` (Interface setting; other text paths, journal and log lines, are not routed through it).
 **Overlap** (`FUN_140671f50`, once a frame after the GUI update when 2 or more bubbles exist; **Verified**): for every pair with non-zero alpha whose absolute rectangles intersect (edges included) the axis of the smaller overlap is pushed (horizontal when the width overlap is smaller), each bubble by overlap / 2 + 1 integer pixels in opposite directions, the smaller coordinate toward smaller; passes repeat while any pair moved, at most 10; positions are recomputed from the heads each frame so nothing persists. Meitou: `PlayerInterface.SeparateBubbles`.
 **Timing** (`FUN_140685090`, `FUN_14067fd80`): showing a bubble sets timer `+0x230` = 2.0 + 0.12 × text length (both constants **Verified**,

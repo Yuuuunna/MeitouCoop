@@ -14,6 +14,10 @@ on:
         description: "Upload packages as workflow artifacts without tagging or publishing a release"
         type: boolean
         default: false
+      skip_tests:
+        description: "Skip Linux quick tests and Windows and macOS replay checks"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -75,10 +79,14 @@ jobs:
 
   tests:
     needs: version
+    if: ${{ !inputs.skip_tests }}
     uses: ./.github/workflows/tests.yml
 
   package:
     needs: [version, tests]
+    if: >-
+      !cancelled() && needs.version.result == 'success' &&
+      (needs.tests.result == 'success' || (inputs.skip_tests && needs.tests.result == 'skipped'))
     strategy:
       matrix:
         include:
@@ -147,9 +155,10 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  # A skipped ancestor also skips downstream jobs unless their conditions override the implicit success() check.
   release:
-    if: ${{ !inputs.build_only && github.repository == 'Yuuuunna/MeitouCoop' }}
     needs: [version, package, references]
+    if: ${{ !cancelled() && !inputs.build_only && github.repository == 'Yuuuunna/MeitouCoop' && needs.version.result == 'success' && needs.package.result == 'success' && needs.references.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -211,8 +220,8 @@ jobs:
           }
 
   server-image:
-    if: ${{ !inputs.build_only && github.repository == 'Yuuuunna/MeitouCoop' }}
     needs: [version, release]
+    if: ${{ !cancelled() && !inputs.build_only && github.repository == 'Yuuuunna/MeitouCoop' && needs.release.result == 'success' }}
     permissions:
       contents: read
       packages: write

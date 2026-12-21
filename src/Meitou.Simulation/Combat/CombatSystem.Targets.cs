@@ -222,17 +222,21 @@ public sealed partial class CombatSystem
 
     /// <summary>
     /// Whether the fight is the task of the fighter's own goal, which its AI started and will ask again (<see cref="Ai.AiSystem.OwnsFight"/>: an
-    /// attack goal's, a protect goal's or Self preservation's; a player character's row 13 fight of a goal's provenance too, which a load leaves
-    /// without the AI's start tick). Such a fight ends as soon as its target choice finds no one, whatever its senses
-    /// hold: the original's fight without a choice (<c>CombatClassAI</c> state 9) sets the task system's task-ended flag once no attack animation
-    /// runs (<c>FUN_14060ce30</c> -> <c>FUN_14060cd80</c> -> <c>FUN_14050c730</c>, <b>Verified</b>, the same code in 1.0.65), the goal is cleared
-    /// and the next choice plans afresh: the goal's own pick again (which a player character's in-fight 400 clamp does not bound, and which
+    /// attack goal's, a protect goal's or Self preservation's; a player character's row 13 fight of a goal's or reaction's provenance too, which a
+    /// load or defensive reaction leaves without the AI's start tick). Such a fight ends as soon as its target choice finds no one, whatever its
+    /// senses hold: the original's fight without a choice (<c>CombatClassAI</c> state 9) sets the task system's task-ended flag once no attack
+    /// animation runs (<c>FUN_14060ce30</c> -> <c>FUN_14060cd80</c> -> <c>FUN_14050c730</c>, <b>Verified</b>, the same code in 1.0.65), the goal is
+    /// cleared and the next choice plans afresh: the goal's own pick again (which a player character's in-fight 400 clamp does not bound, and which
     /// need not be on the in-fight choice's lists), with the Moving step in front of a target beyond 50 m (<c>AiSystem.ClosesIn</c>;
     /// docs/game/combat.md "Leaving a fight").
     /// </summary>
     static bool OwnFight(CharacterCold cold) =>
         cold.Ai is { } mind && Ai.AiSystem.OwnsFight(cold, mind)
-        || cold.IsPlayer && cold.Running is { Source: Ai.TaskSource.Goal, Row: Data.Gameplay.Ai.TaskType.AttackAttackersOf };
+        || cold.IsPlayer && cold.Running is
+        {
+            Source: Ai.TaskSource.Goal or Ai.TaskSource.Reaction,
+            Row: Data.Gameplay.Ai.TaskType.AttackAttackersOf,
+        };
 
     /// <summary>
     /// Whether the fight is the attack step of an arrest (order 240/213, <see cref="Crime.ArrestSystem"/>, or goal 204,
@@ -307,8 +311,10 @@ public sealed partial class CombatSystem
             Pending = pending,
         };
 
+        int? sparOpponent = world.Players.Sparring.Opponent(subject);
         bool Joinable(int c)
         {
+            if (c == sparOpponent) return false;
             if (table.Cold(c) is not { } tc) return false;
             if (looker != subject && !ReachesSubject(world, c, tc, subject)) return false;
 
@@ -411,6 +417,8 @@ public sealed partial class CombatSystem
         int i = q.Self;
         if (c == i || (uint)c >= (uint)prev.Length || !prev[c].Alive || _read[c].Down) return;
         if (table.Cold(c) is not { Medical.Incapacitated: false, IsImprisoned: false, CarriedBy.IsNone: true } tc) return;
+
+        if (world.BossLeash.Refuses(q.Cold, prev[i].Position, prev[c].Position)) return;
 
         // A carried one is dropped by Act's target test. One it found no path to lately is left out (AITaskSytem::isPathImpossible).
         if (PursuitSystem.PathImpossible(q.Cold, new CharacterId(c, prev[c].Generation), world.Tick)) return;
@@ -532,9 +540,10 @@ public sealed partial class CombatSystem
         if ((uint)slot >= (uint)table.HighWater || !prev[slot].Alive || table.Cold(slot) is not { } c) return 0;
         if (CharacterFacts.Down(c) || c.Medical is { Dead: true }) return 0;
 
+        int? sparOpponent = world.Players.Sparring.Opponent(slot);
         int n = 0, only = -1, generation = prev[slot].Generation;
         foreach (var (_, _, _, a) in _index.AttackersOf(slot))
-            if (_read[a].TargetGeneration == generation && !_read[a].Down && OnEngagedList(world, slot, a))
+            if (a != sparOpponent && _read[a].TargetGeneration == generation && !_read[a].Down && OnEngagedList(world, slot, a))
             {
                 n++;
                 only = a;
@@ -546,7 +555,7 @@ public sealed partial class CombatSystem
         float v = n > 0 ? 0.25f * Math.Min(n, 5) - 0.2f : 0;
         if (senses is not null) v = MathF.Max(v, 0.1f * senses.ThreatToMe);
 
-        return v <= 0 && c.InCombat ? 0.01f : v;
+        return v <= 0 && c.InCombat && sparOpponent is null ? 0.01f : v;
     }
 
     /// <summary>

@@ -39,6 +39,11 @@ public sealed record SeatView
     public PlayerMode Mode { get; init; }
 
     /// <summary>
+    /// Characters the viewer brought on joining who are away from the world and therefore absent from the leave picker.
+    /// </summary>
+    public int DepartedJoined { get; init; }
+
+    /// <summary>
     /// The pending invitations the seat gave or was given (<see cref="ClanInvites.Involving"/>), oldest first; made again only when they change.
     /// </summary>
     public IReadOnlyList<ClanInvite> Invites { get; init; } = [];
@@ -70,6 +75,11 @@ public sealed record SeatView
     /// they change.
     /// </summary>
     public IReadOnlyList<Carrying.CarryOffer> CarryOffers { get; init; } = [];
+
+    /// <summary>
+    /// Cross-clan sparring for this session.
+    /// </summary>
+    public bool SparringEnabled { get; init; }
 
     /// <summary>
     /// Whether a game has started for the faction (<see cref="PlayerFaction.Exists"/>).
@@ -208,6 +218,11 @@ public sealed record SeatView
     public IReadOnlyList<Factions.CoalitionInviteView> CoalitionInvites { get; init; } = [];
 
     /// <summary>
+    /// Pending coalition invitations the viewer's faction's coalition has sent.
+    /// </summary>
+    public IReadOnlyList<Factions.CoalitionInviteView> CoalitionInvitesSent { get; init; } = [];
+
+    /// <summary>
     /// Pending N-to-N war proposals involving the viewer's faction.
     /// </summary>
     public IReadOnlyList<Factions.WarProposalView> WarProposals { get; init; } = [];
@@ -241,8 +256,10 @@ public sealed record SeatView
             Exchange = roster.Exchange.View(seat),
             PropertyOffers = roster.Offers.Involving(faction.Index),
             PeaceOffers = roster.Peace.Involving(faction.Index),
-            CarryOffers = roster.CarryOffers.Involving(faction.Index),
+            SparringEnabled = roster.Sparring.Enabled,
+            CarryOffers = roster.Sparring.Banners(roster.CarryOffers.Involving(faction.Index), faction.Index),
             CoalitionInvites = roster.Coalitions.InvitesFor(faction.Index, tick),
+            CoalitionInvitesSent = roster.Coalitions.InvitesSentBy(faction.Index, tick),
             WarProposals = roster.Wars.ProposalsFor(faction.Index, tick),
             WarPeaceOffers = roster.Wars.PeaceOffersFor(faction.Index, tick),
             WarJoinRequests = roster.Wars.JoinRequestsFor(faction.Index, tick),

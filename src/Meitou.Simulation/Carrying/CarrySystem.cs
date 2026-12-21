@@ -234,10 +234,19 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         if (c.ConsentedLift && ConsentLiftable(world, b, c)) return true;
 
         bool liftable = c.IsPlayer
-            ? CanBeLifted(world, b, c) || AwakeFriend(world, carrier, body)
+            ? CanBeLifted(world, b, c) || AwakeFriend(world, carrier, body) || NpcInBed(b)
             : CanBeLifted(b) || InOpenCage(world, b, c) is not null;
         return liftable || c.Snatching && Snatchable(b) && b.CarriedBy != table.IdOf(carrier);
     }
+
+    /// <summary>
+    /// A conscious NPC lying in a bed that a player carrier may lift with order 225 (<c>Pick Up</c>, ui-input.md "Context menu verbs"):
+    /// <c>carriable</c> race, free, not carried (an animal or robot spider placed in a player bed, or a bandit / <c>not real</c> sleeper where the
+    /// menu offers Pick Up rather than Kidnap). Other human factions' players still go through kidnap or consented pick-up.
+    /// </summary>
+    static bool NpcInBed(CharacterCold cold) =>
+        cold is { IsPlayer: false, InSomething: Locks.HeldState.Bed, Medical.Incapacitated: false, Race.Carriable: true, IsImprisoned: false }
+            && cold.CarriedBy.IsNone;
 
     /// <summary>
     /// A player character of <paramref name="carrier"/>'s own human faction, awake, of a <c>carriable</c> race, free, carrying no one and not
@@ -724,7 +733,8 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         bool kidnap = lift.Row == TaskType.KidnapOrder;
         if (CanBeLifted(world, bc, world.Characters.Cold(carrier)!) || kidnap && CanBeKidnapped(world.Characters, body)) return true;
 
-        return !kidnap && (Snatchable(bc) || world.Characters.Cold(carrier) is { IsPlayer: true } && AwakeFriend(world, carrier, body));
+        return !kidnap && (Snatchable(bc) || world.Characters.Cold(carrier) is { IsPlayer: true }
+            && (AwakeFriend(world, carrier, body) || NpcInBed(bc)));
     }
 
     /// <summary>
@@ -744,7 +754,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
                 return OrderCheck.Blocked();
 
             // The one-shot order has no bed to take anyone to: said, not dropped silently (engine choice; the job just waits with desire 0).
-            return world.Fixtures.FindBed(world, slot, Relations) is null
+            return !HasRescueBed(world, slot, out _)
                 ? OrderCheck.Blocked(Loc.Tr("No free bed to take anyone to."))
                 : OrderCheck.Run;
         }
@@ -781,7 +791,12 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         var cold = table.Cold(slot)!;
         if (order.Detail == RescueButton)
         {
-            RescueSomeone(world, slot, Lifting(table), TaskSource.Order);
+            if (HasRescueBed(world, slot, out int patient) && patient >= 0)
+            {
+                Start(world, slot, CharacterTask.PickUp, TaskType.FindAndRescueIfTheresBeds, TaskSource.Order, table.IdOf(patient),
+                    TaskStart.Standing(cold, (CharacterTask)table.Next[slot].Task));
+            }
+
             return;
         }
         switch (order.Row)
@@ -2147,7 +2162,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
 
     /// <summary>
     /// The rescue (148) and foraging (238) jobs as the decision step's contributor (step 5): a character not fleeing and able to carry, with no fight
-    /// in its squad, whose finder finds a body (<see cref="FindRescue"/>, which also needs <see cref="MayRescue"/>; <see cref="FindForage"/>) lifts
+    /// in its squad, whose finder finds a body (<see cref="FindRescue"/>, which also needs <see cref="HasRescueBed"/>; <see cref="FindForage"/>) lifts
     /// or loots it. It runs while its lift or loot does.
     /// </summary>
     void IDecisionOwner.RegisterSources(DecisionSystem decisions)
@@ -2184,7 +2199,8 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
             if (cold.Fleeing || !CanCarry(world, cold, type)) return DecisionCheck.No("cannot carry");
             int body;
             if (type == TaskType.LootAnimalsJob) body = cold.Inventory is null ? -1 : owner.FindForage(world, slot, Looting(table));
-            else body = owner.MayRescue(world, slot, cold) ? owner.FindRescue(world, slot, Lifting(table)) : -1;
+            else if (!Rescuing(cold) || !owner.HasRescueBed(world, slot, out body)) return DecisionCheck.No("nobody found");
+
             if (body < 0) return DecisionCheck.No("nobody found");
             _found = (world.Tick, slot, k, body);
             return DecisionCheck.Run;
@@ -2220,36 +2236,23 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     }
 
     /// <summary>
-    /// The desire of 148 Find and rescue if there's beds (<c>FUN_1405994c0</c>, <b>Verified</b>): 0 with the Hold order (the raw flag) or while
-    /// carrying, else the bed search's factor (a bed must be found for the rescuer: <see cref="Locks.FixtureRegistry.FindBed"/>, which keeps the bed
-    /// it lies in). Also gates the one-shot Rescue order (engine reading).
+    /// The desire of 148 Find and rescue if there's beds (<c>FUN_1405994c0</c>, <b>Verified</b>) needs a bed for the rescuer.
+    /// With only a repair bed available, the optional fix allows a robot to be rescued. Also gates the one-shot Rescue order.
     /// </summary>
-    bool MayRescue(World world, int slot, CharacterCold cold) => Rescuing(cold) && world.Fixtures.FindBed(world, slot, Relations) is not null;
+    bool HasRescueBed(World world, int slot, out int patient)
+    {
+        patient = -1;
+        bool regular = world.Fixtures.FindBed(world, slot, Relations) is not null;
+        if (!regular && !world.RepairBedsFix) return false;
+
+        patient = FindRescue(world, slot, Lifting(world.Characters), robotsOnly: !regular);
+        return regular || patient >= 0 && RescueBed(world, slot, patient) is not null;
+    }
 
     /// <summary>
-    /// The bed-free part of <see cref="MayRescue"/>: not on Hold and not carrying.
+    /// The bed-free part of rescue eligibility: not on Hold and not carrying.
     /// </summary>
     internal static bool Rescuing(CharacterCold cold) => (cold.Orders & CharacterOrders.Hold) == 0 && cold.Carrying.IsNone;
-
-    /// <summary>
-    /// One look for a body (an NPC's rescue job, and the Rescue button without Shift once): the character picks up the body <see cref="FindRescue"/>
-    /// finds; true when it started.
-    /// </summary>
-    bool RescueSomeone(World world, int i, HashSet<int> taken, TaskSource source, int job = -1) =>
-        LiftRescued(world, i, FindRescue(world, i, taken), taken, source, job);
-
-    /// <summary>
-    /// The rescue's lift (row 148) of the body in slot <paramref name="body"/> (-1: none) by the character in <paramref name="i"/>, which goes back
-    /// to standing (or its wander or follow) afterwards; true when it started, and the body is then taken.
-    /// </summary>
-    static bool LiftRescued(World world, int i, int body, HashSet<int> taken, TaskSource source, int job = -1)
-    {
-        var table = world.Characters;
-        if (body < 0 || !Start(world, i, CharacterTask.PickUp, TaskType.FindAndRescueIfTheresBeds, source, table.IdOf(body),
-            TaskStart.Standing(table.Cold(i)!, (CharacterTask)table.Next[i].Task), job)) return false;
-        taken.Add(body);
-        return true;
-    }
 
     /// <summary>
     /// The rescue finder (<c>FUN_1408cd2d0</c>, <b>Verified</b>; a pure read): with no fight in its squad, the nearest knocked-out member of the
@@ -2259,7 +2262,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
     /// block may lack one the original's unbounded gather would hold. A crawling ally is left out by the call's mask 0x4010 (bit 14); a downed one
     /// that is not unconscious (the original's crippled byte) is not modelled.
     /// </summary>
-    int FindRescue(World world, int i, HashSet<int> taken)
+    int FindRescue(World world, int i, HashSet<int> taken, bool robotsOnly = false)
     {
         var table = world.Characters;
         var next = table.Next;
@@ -2271,6 +2274,7 @@ public sealed partial class CarrySystem(GameConstants constants, BodyOptions opt
         bool Qualifies(int s) =>
             s != i && table.Next[s].Alive && !taken.Contains(s)
             && table.Cold(s) is { Medical: { Unconscious: true, Dead: false } } other && other.InSomething == Locks.HeldState.None
+            && (!robotsOnly || other.Race is { IsRobot: true })
             && other.Fighter is not { IsAnimal: true } && other.Appearance?.Animal is null && Rescues(world, cold, other) && CanBeLifted(other);
         void Consider(int s, Vector2 at)
         {

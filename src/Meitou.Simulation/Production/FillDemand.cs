@@ -48,12 +48,11 @@ internal static class FillDemand
     public static int Count(World world, PopulationData? data, CharacterCold cold, Vector3 at, ItemInstance unit, string sourceId,
         string sourceRecord)
     {
-        var (town, home) = data is not null ? FixtureRegistry.CandidateTowns(world, data, cold, at) : (CampaignTown.None, CampaignTown.None);
         var inTown = data is not null ? world.Fixtures.TownCandidates(world, data, cold, at) : null;
-        if (StorageTakes(world, data, cold, unit, sourceId, sourceRecord, town, home, inTown)) return ElsewhereCount;
+        if (StorageTakes(world, cold, unit, sourceId, sourceRecord, inTown)) return ElsewhereCount;
 
         int count = ForSelf(cold, unit);
-        foreach (var m in CandidateMachines(world, data, town, home))
+        foreach (var m in world.Machines.All)
         {
             if (m.Data.IsStorage || !Candidate(world, m, sourceId, sourceRecord, inTown)) continue;
             if (InputWants(m, unit.Record) is not { } room) return ElsewhereCount;
@@ -75,18 +74,14 @@ internal static class FillDemand
     /// <summary>
     /// A candidate storage takes a unit (<c>StorageBuilding</c> slot <c>0x4a0</c>, <c>FUN_1402988c0</c>; its entry 0 is empty, so the count's
     /// loop returns 5 on its inventory's room, <c>FUN_14074afa0</c>): a container fixture or a player storage machine the character may use. Only
-    /// function 2 stores: the count's vfunc <c>0x2f8</c> cast drops a function 13 one (<see cref="Kidnap.TownDutySystem.Takes"/>). Under
-    /// <see cref="World.AllowTownFarmGeneralStorage"/>, non-player workers fall back to town-owned non-shop function 13 fixtures when no function 2
-    /// storage accepts the item.
+    /// function 2 stores: the count's vfunc <c>0x2f8</c> cast drops a function 13 one (<see cref="Kidnap.TownDutySystem.Takes"/>).
     /// </summary>
-    static bool StorageTakes(World world, PopulationData? data, CharacterCold cold, ItemInstance unit, string sourceId, string sourceRecord,
-        CampaignTown town, CampaignTown home, Func<Vector3, bool>? inTown)
+    static bool StorageTakes(World world, CharacterCold cold, ItemInstance unit, string sourceId, string sourceRecord,
+        Func<Vector3, bool>? inTown)
     {
-        var duties = world.SystemOf<Kidnap.TownDutySystem>();
-        var fixtures = world.Fixtures.CandidateFixtures(data, town, home);
-        if (duties is not null)
+        if (world.SystemOf<Kidnap.TownDutySystem>() is { } duties)
         {
-            foreach (var f in fixtures)
+            foreach (var f in world.Fixtures.All)
             {
                 if (f.Id == sourceId || f.RecordId == sourceRecord || !FillSources.InMask(f.Function)) continue;
                 if (inTown is not null && !inTown(f.Position) || !duties.Takes(f, unit) || !world.Fixtures.CanUse(world, cold, f)) continue;
@@ -95,51 +90,14 @@ internal static class FillDemand
             }
         }
 
-        foreach (var m in CandidateMachines(world, data, town, home))
+        foreach (var m in world.Machines.All)
         {
             if (!m.Data.IsStorageBuilding || m.Storage is null || !Candidate(world, m, sourceId, sourceRecord, inTown)) continue;
             if (!ProductionSystem.Stores(m, unit) || world.Buildings.Find(m.Site) is not { } site) continue;
             if (world.Fixtures.CanUse(world, cold, site)) return true;
         }
 
-        if (duties is null || !Kidnap.TownDutySystem.UsesGeneralFallback(world, cold)) return false;
-
-        var shopBuildings = Kidnap.TownDutySystem.ActiveShopBuildings(world);
-        foreach (var f in fixtures)
-        {
-            if (f.Id == sourceId || f.RecordId == sourceRecord || !Kidnap.TownDutySystem.IsTownGeneralStore(cold, f, shopBuildings)) continue;
-            if (inTown is not null && !inTown(f.Position) || !duties.TakesFallback(f, unit)) continue;
-
-            return true;
-        }
-
         return false;
-    }
-
-    /// <summary>
-    /// Site-scoped machine candidates (town machines of <paramref name="town"/>/<paramref name="home"/> plus standalone machines), falling back to
-    /// <see cref="MachineRegistry.All"/> when no placed site index is ready.
-    /// </summary>
-    internal static IEnumerable<Machine> CandidateMachines(World world, PopulationData? data, CampaignTown town, CampaignTown home)
-    {
-        if (data is null || town.Site < 0 || !home.IsNone && home.Site < 0) return world.Machines.All;
-        if (world.SystemOf<ProductionSystem>() is not { } prod) return world.Machines.All;
-        if (prod.RegisteredTownMachinesOf(town.Site) is not { } townMachines) return world.Machines.All;
-
-        IReadOnlyList<Machine>? homeMachines = home.Site >= 0 && home.Site != town.Site ? prod.RegisteredTownMachinesOf(home.Site) : [];
-        if (homeMachines is null) return world.Machines.All;
-
-        return SiteMachines(townMachines, homeMachines, world.Machines.Standalone);
-    }
-
-    /// <summary>
-    /// Concatenates scoped town, optional home, and standalone machine slices.
-    /// </summary>
-    static IEnumerable<Machine> SiteMachines(IReadOnlyList<Machine> town, IReadOnlyList<Machine> home, IReadOnlyList<Machine> standalone)
-    {
-        foreach (var m in town) yield return m;
-        foreach (var m in home) yield return m;
-        foreach (var m in standalone) yield return m;
     }
 
     /// <summary>

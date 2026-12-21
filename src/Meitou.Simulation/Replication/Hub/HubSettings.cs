@@ -77,7 +77,7 @@ public sealed record HubSettings
     /// <summary>
     /// The threads a send's encode runs on beside the world's ticks (1 encodes on one).
     /// </summary>
-    public int EncodeThreads { get; init; } = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+    public int EncodeThreads { get; init; } = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
 
     /// <summary>
     /// The mode the roster is put in before the first remote seat joins (null: left as it is). Applied only while the host holds the only seat.
@@ -115,6 +115,11 @@ public sealed record HubSettings
     /// Packaged non-server-only mod catalog and file slice reader served to pre-connect clients and parity refusals when <see cref="ShareMods"/> is on.
     /// </summary>
     public ModSync.ServerModPackage? ModShare { get; init; }
+
+    /// <summary>
+    /// The Steam account of an in-game Steam server, for its token-authenticated loopback host only.
+    /// </summary>
+    internal ulong LocalSteamId { get; init; }
 
     /// <summary>
     /// The host token: the connection that proves it with <see cref="Protocol.ClientMessage.HostAuth"/> is the host's (saves, loads, the mode, kicks).

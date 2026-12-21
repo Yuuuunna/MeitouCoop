@@ -71,7 +71,12 @@ static class Leadership
             return;
         }
 
-        int member = command is FactionRoleCommand role ? role.Member : ((SquadControlCommand)command).Member;
+        int member = command switch
+        {
+            FactionRoleCommand role => role.Member,
+            TransferOwnershipCommand transfer => transfer.Member,
+            _ => ((SquadControlCommand)command).Member,
+        };
         if (players.Seat(member) is not { } other || other.Faction != seat.Faction || other == seat)
         {
             world.Post(command, Loc.Tr("That player is not another member of your faction."));
@@ -79,6 +84,7 @@ static class Leadership
         }
 
         if (command is FactionRoleCommand change) SetRole(world, seat.Faction, other, change.Leader);
+        else if (command is TransferOwnershipCommand) TransferOwnership(world, other, seat);
         else Control(world, seat, other, (SquadControlCommand)command);
     }
 
@@ -86,7 +92,40 @@ static class Leadership
     /// Whether <paramref name="seat"/>'s player owns its faction; the host's seat 0 counts as the owner of every faction it plays, as the world's own
     /// and the code mods' seat.
     /// </summary>
-    static bool Owns(World world, PlayerSeat seat) => seat.Id == 0 || seat.Faction.Roles.Owner == seat.MemberKey;
+    internal static bool Owns(World world, PlayerSeat seat) => seat.Id == 0 || seat.Faction.Roles.Owner == seat.MemberKey;
+
+    /// <summary>
+    /// The host can restore ownership to a connected member even when the previous owner has no seat.
+    /// </summary>
+    internal static PlayerSeat? RecoveryTarget(World world, RecoverOwnershipCommand recovery) =>
+        world.Players.Seats.FirstOrDefault(s => s.Id > 0 && !s.Away && s.PlayerId == recovery.Member
+            && s.Faction.Index == recovery.Faction && s.Faction.Exists && !s.Faction.Dissolved && !Owns(world, s));
+
+    /// <summary>
+    /// Rechecks membership at application time in case the recipient left or changed factions after confirmation.
+    /// </summary>
+    internal static void RecoverOwnership(World world, RecoverOwnershipCommand recovery)
+    {
+        if (RecoveryTarget(world, recovery) is { } recipient) TransferOwnership(world, recipient, null);
+    }
+
+    /// <summary>
+    /// Transfers ownership to the recipient, making the former owner a leader. A host recovery has no initiating owner.
+    /// </summary>
+    static void TransferOwnership(World world, PlayerSeat recipient, PlayerSeat? owner)
+    {
+        var faction = recipient.Faction;
+        var roles = faction.Roles;
+        string? previous = roles.Owner;
+        roles.Owner = recipient.MemberKey;
+        roles.Demote(recipient.MemberKey);
+        if (previous is not null && previous != recipient.MemberKey) roles.Promote(previous);
+
+        string message = owner is null
+            ? Loc.Tr("{1} now owns the faction.", recipient.Name)
+            : Loc.Tr("{1} transferred faction ownership to {2}.", owner.Name, recipient.Name);
+        world.Post(faction, message);
+    }
 
     /// <summary>
     /// Makes <paramref name="member"/> a leader or a member again and tells the faction.

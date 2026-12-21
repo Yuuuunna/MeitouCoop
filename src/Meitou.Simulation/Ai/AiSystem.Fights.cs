@@ -32,6 +32,12 @@ public sealed partial class AiSystem
     /// </summary>
     int _fighting;
 
+    /// <summary>
+    /// Slots currently holding a Self preservation turret (<see cref="AiMind.Guard"/>), maintained by <see cref="ClaimGuards"/> so steady-state
+    /// ticks avoid scanning every mind slot when no new guard request arrived.
+    /// </summary>
+    readonly List<int> _guardSlots = [];
+
     #endregion
 
     #region Hold's goal
@@ -816,7 +822,7 @@ public sealed partial class AiSystem
     {
         var table = world.Characters;
         _pendingFights.Clear();
-        for (int s = 0; s < table.HighWater; s++)
+        foreach (int s in table.Slots(ColdColumn.Mind))
         {
             if (table.Cold(s) is not { Ai: { } mind } cold || mind.FightTarget.IsNone) continue;
             var foe = mind.FightTarget;
@@ -873,7 +879,7 @@ public sealed partial class AiSystem
     void LeaveFights(World world)
     {
         var table = world.Characters;
-        for (int s = 0; s < table.HighWater; s++)
+        foreach (int s in table.Slots(ColdColumn.Mind))
         {
             if (table.Cold(s) is not { Ai: { LeaveFight: true } mind } cold) continue;
             mind.LeaveFight = false;
@@ -1176,34 +1182,61 @@ public sealed partial class AiSystem
     void ClaimGuardsIfAny(World world)
     {
         _placedTurrets.Refresh(world, data.Db);
-        if (Interlocked.Exchange(ref _guarding, 0) != 0 || _guards > 0) ClaimGuards(world);
+        bool asked = Interlocked.Exchange(ref _guarding, 0) != 0;
+        if (asked || _guards > 0) ClaimGuards(world, scanAll: asked);
     }
 
     /// <summary>
     /// The serial claim (slot order; the original's AI updates run one character after another, so a later squad mate's finder sees the earlier
     /// one's blackboard entry): a turret asked for and held by no squad mate is the mind's (<see cref="AiMind.Guard"/>), else none (its next think
-    /// picks again); a held turret whose mind no longer plans 146 under 32, or whose placed building is gone, is let go.
+    /// picks again); a held turret whose mind no longer plans 146 under 32, or whose placed building is gone, is let go. When
+    /// <paramref name="scanAll"/> is false, only <see cref="_guardSlots"/> are revisited.
     /// </summary>
-    void ClaimGuards(World world)
+    void ClaimGuards(World world, bool scanAll)
     {
         var table = world.Characters;
-        int held = 0;
-        for (int s = 0; s < table.HighWater; s++)
+        if (!scanAll)
         {
-            if (table.Cold(s) is not { Ai: { } mind }) continue;
-            if (mind.Guard is { } kept && (!GuardsTurret(mind) || Gone(world, kept))) mind.Guard = null;
-            if (mind.Guard is { } moved) mind.Guard = Moved(world, moved);
-
-            if (mind.GuardAsk is { } ask)
+            int write = 0;
+            for (int i = 0; i < _guardSlots.Count; i++)
             {
-                mind.GuardAsk = null;
-                mind.Guard = HeldByMate(world, s, mind, ask.Site, ask.Key) ? null : ask;
+                int s = _guardSlots[i];
+                if (s >= table.HighWater || !table.Next[s].Alive || table.Cold(s) is not { Ai: { } mind }) continue;
+
+                UpdateGuardSlot(world, s, mind);
+                if (mind.Guard is not null) _guardSlots[write++] = s;
             }
 
-            if (mind.Guard is not null) held++;
+            if (write < _guardSlots.Count) _guardSlots.RemoveRange(write, _guardSlots.Count - write);
+            _guards = _guardSlots.Count;
+            return;
         }
 
-        _guards = held;
+        _guardSlots.Clear();
+        foreach (int s in table.Slots(ColdColumn.Mind))
+        {
+            if (table.Cold(s) is not { Ai: { } mind }) continue;
+
+            UpdateGuardSlot(world, s, mind);
+            if (mind.Guard is not null) _guardSlots.Add(s);
+        }
+
+        _guards = _guardSlots.Count;
+    }
+
+    /// <summary>
+    /// Updates one mind's held or requested Self preservation turret (<see cref="ClaimGuards"/>).
+    /// </summary>
+    void UpdateGuardSlot(World world, int s, AiMind mind)
+    {
+        if (mind.Guard is { } kept && (!GuardsTurret(mind) || Gone(world, kept))) mind.Guard = null;
+        if (mind.Guard is { } moved) mind.Guard = Moved(world, moved);
+
+        if (mind.GuardAsk is { } ask)
+        {
+            mind.GuardAsk = null;
+            mind.Guard = HeldByMate(world, s, mind, ask.Site, ask.Key) ? null : ask;
+        }
     }
 
     /// <summary>

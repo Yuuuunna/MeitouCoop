@@ -11,7 +11,7 @@ internal sealed class CharSet
     /// <summary>
     /// A set of no characters.
     /// </summary>
-    public static CharSet Empty(UnitTable table) => new(table, [], [0], [], null, []);
+    public static CharSet Empty(UnitTable table) => table.EmptySet;
 
     /// <summary>
     /// The units the blobs are made of.
@@ -39,10 +39,22 @@ internal sealed class CharSet
     public byte[]?[]? Shared { get; }
 
     /// <summary>
+    /// The snapshot objects the characters were encoded from; cleared once a newer send supersedes this one so paced clients do not pin old
+    /// snapshots in gen2.
+    /// </summary>
+    CharacterSnapshot[]? _sources;
+
+    /// <summary>
     /// The snapshot objects the characters were encoded from. Never read: only compared, to tell that a snapshot the publish gave again (a far
     /// character the cadence skipped, <c>WorldPublish.Fresh</c>) is the one encoded before, and so has the same bytes.
     /// </summary>
-    public CharacterSnapshot[] Sources { get; }
+    public CharacterSnapshot[] Sources => _sources ?? [];
+
+    /// <summary>
+    /// Drops the reference to <see cref="_sources"/> once this set is no longer the immediate previous send (a shared <see cref="Again"/> copy keeps
+    /// its own field reference intact).
+    /// </summary>
+    internal void DetachSources() => _sources = null;
 
     /// <summary>
     /// Whether the set was made from the set of the publish just before, so a snapshot object in both is the same character unchanged
@@ -56,7 +68,7 @@ internal sealed class CharSet
     public CharSet(UnitTable table, CharacterId[] ids, int[] starts, byte[] data, byte[]?[]? shared, CharacterSnapshot[] sources, bool continues = false)
     {
         Continues = continues;
-        Sources = sources;
+        _sources = sources;
         Table = table;
         Ids = ids;
         _starts = starts;
@@ -68,6 +80,28 @@ internal sealed class CharSet
     /// How many characters.
     /// </summary>
     public int Count => Ids.Length;
+
+    /// <summary>
+    /// Whether the set holds exactly <paramref name="characters"/>: the same snapshot objects (<see cref="Sources"/>) with the same ids, in the same
+    /// order, so a set of them made from this one copies every blob of it in turn.
+    /// </summary>
+    public bool Holds(IReadOnlyList<CharacterSnapshot> characters)
+    {
+        if (characters.Count != Count || Sources.Length < Count) return false;
+
+        for (int i = 0; i < Count; i++)
+        {
+            if (!ReferenceEquals(Sources[i], characters[i]) || Ids[i] != characters[i].Id) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The set <see cref="CharSetEncoder.Encode"/> makes of this set's own characters from this set (<see cref="Holds"/>): the same ids, blobs,
+    /// shared bytes and sources, made from the set just before (<see cref="Continues"/>). It shares this set's arrays, which no set changes.
+    /// </summary>
+    public CharSet Again() => new(Table, Ids, _starts, Data, Shared, Sources, continues: true);
 
     /// <summary>
     /// The blob of character <paramref name="index"/> (the shared unit not in it).
@@ -120,6 +154,11 @@ internal sealed class CharSet
 internal static class CharSetEncoder
 {
     /// <summary>
+    /// Framed bytes for an absent <see cref="CharacterUnit.Reference{T}"/> unit: varint length 1 followed by presence bit 0.
+    /// </summary>
+    static readonly byte[] NullReferenceUnit = [1, 0];
+
+    /// <summary>
     /// The blobs of the set being made.
     /// </summary>
     [ThreadStatic]
@@ -133,11 +172,13 @@ internal static class CharSetEncoder
 
     /// <summary>
     /// The set of <paramref name="characters"/> (in slot order) as <paramref name="table"/>'s units; it owns its bytes. A character that is the same
-    /// snapshot object as in <paramref name="unchanged"/> (the set of the publish just before, or null) is not encoded again: its bytes are copied.
+    /// snapshot object as in <paramref name="unchanged"/> (the set of the publish just before, or null) is not encoded again: its bytes are copied,
+    /// and a set of the very characters of <paramref name="unchanged"/> shares its arrays (<see cref="CharSet.Again"/>).
     /// </summary>
     public static CharSet Encode(UnitTable table, WireTables tables, IReadOnlyList<CharacterSnapshot> characters, CharSet? unchanged = null)
     {
         if (characters.Count == 0) return CharSet.Empty(table);
+        if (unchanged is not null && ReferenceEquals(unchanged.Table, table) && unchanged.Holds(characters)) return unchanged.Again();
 
         var data = s_data ??= new WireWriter(16384);
         var unit = s_unit ??= new WireWriter(1024);
@@ -188,11 +229,19 @@ internal static class CharSetEncoder
     /// </summary>
     static void EncodeCharacter(UnitTable table, WireTables tables, CharacterSnapshot c, WireWriter data, WireWriter unit, byte[]?[]? shared, int index)
     {
-        for (int u = 0; u < table.Units.Length; u++)
+        var units = table.Units;
+        int sharedIndex = table.SharedIndex;
+        for (int u = 0; u < units.Length; u++)
         {
-            if (u == table.SharedIndex)
+            if (u == sharedIndex)
             {
-                shared![index] = table.Units[u].Shared!(c);
+                shared![index] = units[u].Shared!(c);
+                continue;
+            }
+
+            if (units[u].IsNullReference is { } isNull && isNull(c))
+            {
+                data.WriteBytes(NullReferenceUnit);
                 continue;
             }
 

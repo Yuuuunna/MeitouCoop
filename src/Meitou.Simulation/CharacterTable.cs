@@ -127,6 +127,45 @@ public sealed class CharacterCold
     /// slot.
     /// </summary>
     internal CharacterId Id { get; set; } = CharacterId.None;
+
+    /// <summary>
+    /// The table's columns of the values the sweeps test first while the record is in the table (<see cref="ColdColumns"/>); null outside it.
+    /// </summary>
+    ColdColumns? _columns;
+
+    /// <summary>
+    /// The record's slot in <see cref="_columns"/>.
+    /// </summary>
+    int _slot;
+
+    /// <summary>
+    /// The table took the record into <paramref name="slot"/>: its column values are copied in, and its setters write them from now on.
+    /// </summary>
+    internal void Bind(ColdColumns columns, int slot)
+    {
+        if (_columns is null && _ai is not null) _ai.PostChanged += Mark;
+
+        _columns = columns;
+        _slot = slot;
+        columns.Write(slot, this);
+    }
+
+    /// <summary>
+    /// The table of <paramref name="columns"/> freed the record's slot: its setters no longer write the columns.
+    /// </summary>
+    internal void Unbind(ColdColumns columns)
+    {
+        if (!ReferenceEquals(_columns, columns)) return;
+
+        if (_ai is not null) _ai.PostChanged -= Mark;
+        _columns = null;
+    }
+
+    /// <summary>
+    /// Writes the record's value of <paramref name="column"/> into its slot's byte, while it is in a table.
+    /// </summary>
+    void Mark(ColdColumn column) => _columns?.Write(column, _slot, this);
+
     /// <summary>
     /// The character's faction, a position in the world's faction list.
     /// </summary>
@@ -138,23 +177,7 @@ public sealed class CharacterCold
     public CharacterAppearance? Appearance { get; set; }
 
     /// <summary>
-    /// Deterministic look seed retained for a stored character materialized with deferred appearance (<c>rollLook = false</c>); visual only, not hashed.
-    /// </summary>
-    internal int DeferredLookSeed { get; set; }
-
-    /// <summary>
-    /// Rolled gender retained for a stored character materialized with deferred appearance so later look generation keeps the same sex; not hashed.
-    /// </summary>
-    internal bool? DeferredFemale { get; set; }
-
-    /// <summary>
-    /// Whether equipment or prosthetics changed while stored off-screen and must refresh fighter/look on next spawn; visual only, not hashed.
-    /// </summary>
-    internal bool EquipmentDirty { get; set; }
-
-    /// <summary>
-    /// The character's look with <see cref="HiddenSlots"/> omitted (null when no slots are hidden): sent only to the owning faction when the server
-    /// keeps hidden slots local (<see cref="World.LocalHiddenSlots"/>), or used as the public look otherwise.
+    /// The character's look with <see cref="HiddenSlots"/> omitted (null when no slots are hidden): used as a faction override or the public look.
     /// </summary>
     public CharacterAppearance? OwnAppearance { get; set; }
 
@@ -268,6 +291,12 @@ public sealed class CharacterCold
     public Vector3 PathStart { get; set; }
 
     /// <summary>
+    /// The goal <see cref="Path"/> was built for (set when a path answer is adopted; NaN when an older answer was adopted while a newer goal is in
+    /// flight). Not saved, not hashed.
+    /// </summary>
+    internal Vector2 PathGoal { get; set; }
+
+    /// <summary>
     /// The index into <see cref="Path"/> where its provisional long-range part begins (<see cref="PathResult.Exact"/>; int.MaxValue: none). Reaching
     /// it asks for the path again, at most every <see cref="MovementSystem.ProvisionalRepathSeconds"/> (<see cref="ProvisionalRepathTick"/>). Set
     /// with the path, not hashed.
@@ -301,6 +330,16 @@ public sealed class CharacterCold
     /// hashed.
     /// </summary>
     public Vector2 BlockedAt { get; set; }
+
+    /// <summary>
+    /// Position at the start of the NPC's current stretch of walking without advancing a final arrival radius. Not hashed.
+    /// </summary>
+    internal Vector3 WalkAnchor { get; set; }
+
+    /// <summary>
+    /// Simulation ticks spent trying to walk within that radius. Waiting for a path or being held still adds no time. Not hashed.
+    /// </summary>
+    internal int StalledTicks { get; set; }
 
     /// <summary>
     /// The goal of the walk the movement system last gave up (no path, or blocked past the limits). Not hashed.
@@ -349,9 +388,55 @@ public sealed class CharacterCold
     public long LastSplice { get; set; }
 
     /// <summary>
-    /// Belongs to the player's faction: can be selected and ordered.
+    /// Active road waypoints for the current walk (ending at <see cref="RoadGoal"/>), kept across zone-load repaths, hit restarts and provisional
+    /// continuations so a committed road trip follows its nodes. Not saved, not hashed.
     /// </summary>
-    public bool IsPlayer { get; set; }
+    internal RoadWaypoint[]? RoadRoute { get; set; }
+
+    /// <summary>
+    /// Base index in <see cref="RoadRoute"/> that <see cref="RoadStopCursors"/> starts from (or the exact current road waypoint when
+    /// <see cref="RoadStopCursors"/> is null after a hit restart or older-answer arrival).
+    /// </summary>
+    internal int RoadIndex { get; set; }
+
+    /// <summary>
+    /// For each resolved prefix entry of <see cref="RoadRoute"/> starting at <see cref="RoadIndex"/>, the <see cref="Path"/> cursor where that
+    /// waypoint's exact navmesh leg ends.
+    /// </summary>
+    internal int[]? RoadStopCursors { get; set; }
+
+    /// <summary>
+    /// The goal <see cref="RoadRoute"/> belongs to; any goal change invalidates the road route.
+    /// </summary>
+    internal Vector2 RoadGoal { get; set; }
+
+    /// <summary>
+    /// Navmesh snapshot and door version on which exit-to-goal reachability was last proved for <see cref="RoadRoute"/>.
+    /// </summary>
+    internal RoadExitProof RoadExitChecked { get; set; }
+
+    /// <summary>
+    /// The backing store of <see cref="IsPlayer"/>.
+    /// </summary>
+    bool _isPlayer;
+
+    /// <summary>
+    /// Member who brought this character into the current faction by accepting an invite, independent of squad control.
+    /// </summary>
+    internal string? JoinedWith { get; set; }
+
+    /// <summary>
+    /// Belongs to the player's faction: can be selected and ordered. Also a table column (<see cref="ColdColumn.Player"/>).
+    /// </summary>
+    public bool IsPlayer
+    {
+        get => _isPlayer;
+        set
+        {
+            _isPlayer = value;
+            Mark(ColdColumn.Player);
+        }
+    }
 
     /// <summary>
     /// Out of a server's world while no player who commands its squad is there (<see cref="Population.OfflineDepartures"/>, <b>engine</b>): kept in
@@ -574,9 +659,15 @@ public sealed class CharacterCold
     public WaterCost WaterTime { get; set; }
 
     /// <summary>
-    /// Its faction's FACTION <c>road preference</c> (0: none), with which a long trip takes the roads (<see cref="RoadNetwork.Route"/>).
+    /// Its faction's FACTION <c>road preference</c> (0: none), with which trips over 1000 take the roads (<see cref="RoadNetwork.Route"/>).
     /// </summary>
     public float RoadPreference { get; set; }
+
+    /// <summary>
+    /// The road preference applied to loaded path queries: <see cref="RoadPreference"/> for non-animals and player-owned animals, 0 for NPC animals
+    /// (<b>Verified</b>, <c>CharMovement::setDestination</c> <c>0x140661270</c>).
+    /// </summary>
+    internal float EffectiveRoadPreference => IsPlayer || (Animal is null && !Bodies.CharacterFacts.Animal(this)) ? RoadPreference : 0;
 
     /// <summary>
     /// The water state 0..3 (<see cref="Meitou.Simulation.Bodies.Speed.WaterState"/>) <see cref="MovementSystem"/> found at the character's position,
@@ -795,9 +886,23 @@ public sealed class CharacterCold
     public float FootprintRadius { get; set; }
 
     /// <summary>
-    /// The character is in a fight (set by the combat system): the animation stance takes the combat clips.
+    /// The backing store of <see cref="InCombat"/>.
     /// </summary>
-    public bool InCombat { get; set; }
+    bool _inCombat;
+
+    /// <summary>
+    /// The character is in a fight (set by the combat system): the animation stance takes the combat clips. Also a table column
+    /// (<see cref="ColdColumn.InCombat"/>).
+    /// </summary>
+    public bool InCombat
+    {
+        get => _inCombat;
+        set
+        {
+            _inCombat = value;
+            Mark(ColdColumn.InCombat);
+        }
+    }
 
     /// <summary>
     /// The status byte <c>+0x114</c> ("ordered", docs/game/economy.md 11.6): set on an attacker by the assault booking of an ordered attack
@@ -822,17 +927,61 @@ public sealed class CharacterCold
     public int LastWeaponCategory { get; set; }
 
     /// <summary>
+    /// Last published effective skill array (<see cref="CharacterSnapshot.AllSkills"/>), reused while every effective skill value matches.
+    /// </summary>
+    internal float[]? CachedAllSkills;
+
+    /// <summary>
+    /// Last published read-only wrapper for <see cref="CachedAllSkills"/>.
+    /// </summary>
+    internal IReadOnlyList<float>? CachedAllSkillsView;
+
+    /// <summary>
+    /// Last published stored skill array (<see cref="CharacterSnapshot.StoredSkills"/>), reused while every stored skill value matches.
+    /// </summary>
+    internal float[]? CachedStoredSkills;
+
+    /// <summary>
+    /// Last published read-only wrapper for <see cref="CachedStoredSkills"/>.
+    /// </summary>
+    internal IReadOnlyList<float>? CachedStoredSkillsView;
+
+    /// <summary>
+    /// Last published health-part list (<see cref="CharacterSnapshot.HealthParts"/>) and the exact inputs it was built from.
+    /// </summary>
+    internal (IReadOnlyList<HealthPartView> View, Data.Gameplay.Bodies.RaceData Anatomy, Dismemberment Dismemberment, bool HasStats,
+        bool HasStatsObject, object? Armour, long ShownRevision)? CachedHealthParts;
+
+    /// <summary>
     /// The key of the turret the character mans this tick (set by the combat system's serial step, docs/simulation.md "Combat", turrets; null: none).
     /// Derived every tick; not saved, not hashed.
     /// </summary>
-    public string? Gunning { get; set; }
+    public string? Gunning
+    {
+        get;
+        set
+        {
+            bool changed = (field is null) != (value is null);
+            field = value;
+            if (changed) Mark(ColdColumn.Turret);
+        }
+    }
 
     /// <summary>
     /// Meitou (docs/modding.md "Shots"): the key of a gun a mod has the character work (null: none; the mod's own name for it, which no
     /// turret of the game has): while it is set and the character mans no turret, <see cref="Gunning"/> is this key, so the character counts
     /// as a gunner wherever that is asked, with no turret of the game behind it. The mod sets and clears it; not saved, not hashed.
     /// </summary>
-    public string? ModGun { get; set; }
+    public string? ModGun
+    {
+        get;
+        set
+        {
+            bool changed = (field is null) != (value is null);
+            field = value;
+            if (changed) Mark(ColdColumn.Turret);
+        }
+    }
 
     /// <summary>
     /// The key of the turret the character last manned: the original's turret hand (Character <c>+0x258</c>), written by the operator slot 150
@@ -840,7 +989,16 @@ public sealed class CharacterCold
     /// <c>FUN_1405ccd90</c>, <b>Verified</b>), so a gunner whose manning ended keeps it until it walks off. Its sight ray starts in front of it
     /// (<see cref="Perception.SightRay"/>). Not saved (null after a load), not hashed.
     /// </summary>
-    public string? TurretHand { get; set; }
+    public string? TurretHand
+    {
+        get;
+        set
+        {
+            bool changed = (field is null) != (value is null);
+            field = value;
+            if (changed) Mark(ColdColumn.Turret);
+        }
+    }
 
     /// <summary>
     /// A fighter running at its target out of the combat stance (set by the <see cref="PursuitSystem"/>, docs/game/combat.md "Combat stance").
@@ -952,10 +1110,23 @@ public sealed class CharacterCold
     public BodyBuild? ShapedBuild { get; set; }
 
     /// <summary>
-    /// The character is running away (set and cleared by the <see cref="FleeSystem"/>, serial phases only): it neither looks for fights nor answers
-    /// attacks.
+    /// The backing store of <see cref="Fleeing"/>.
     /// </summary>
-    public bool Fleeing { get; set; }
+    bool _fleeing;
+
+    /// <summary>
+    /// The character is running away (set and cleared by the <see cref="FleeSystem"/>, serial phases only): it neither looks for fights nor answers
+    /// attacks. Also a table column (<see cref="ColdColumn.Fleeing"/>).
+    /// </summary>
+    public bool Fleeing
+    {
+        get => _fleeing;
+        set
+        {
+            _fleeing = value;
+            Mark(ColdColumn.Fleeing);
+        }
+    }
 
     /// <summary>
     /// The flight is one the AI asked for (32 through row 35, <see cref="Ai.SelfPreservation"/>, or a goal 35), not a broken squad's: for a mind of
@@ -1033,9 +1204,23 @@ public sealed class CharacterCold
     public CharacterId Carrying { get; set; } = CharacterId.None;
 
     /// <summary>
-    /// The character carrying this one (none: not carried); the original's <c>isBeingCarried</c> with the partner handle.
+    /// The backing store of <see cref="CarriedBy"/>.
     /// </summary>
-    public CharacterId CarriedBy { get; set; } = CharacterId.None;
+    CharacterId _carriedBy = CharacterId.None;
+
+    /// <summary>
+    /// The character carrying this one (none: not carried); the original's <c>isBeingCarried</c> with the partner handle. Whether it is set is a
+    /// table column (<see cref="ColdColumn.Carried"/>).
+    /// </summary>
+    public CharacterId CarriedBy
+    {
+        get => _carriedBy;
+        set
+        {
+            _carriedBy = value;
+            Mark(ColdColumn.Carried);
+        }
+    }
 
     /// <summary>
     /// The mod's hold on the character (null: none; Meitou's, docs/modding.md "Carriers"): the mod keeps it where it belongs, and its own
@@ -1113,7 +1298,16 @@ public sealed class CharacterCold
     /// <summary>
     /// The turret a mod has the character man from where it is (null: none; Meitou's, docs/modding.md "Carriers").
     /// </summary>
-    public Carriers.CarriedTurret? CarriedTurret { get; set; }
+    public Carriers.CarriedTurret? CarriedTurret
+    {
+        get;
+        set
+        {
+            bool changed = (field is null) != (value is null);
+            field = value;
+            if (changed) Mark(ColdColumn.Turret);
+        }
+    }
 
     /// <summary>
     /// The mods' own state of this character by its type (null: none kept): <see cref="Mod{T}"/>.
@@ -1427,15 +1621,29 @@ public sealed class CharacterCold
     /// <summary>
     /// What the AI decided for it (null: a character the AI does not run: the player's, or one whose squad has no AI packages);
     /// <see cref="Ai.AiSystem"/>. Taking the mind away or giving it another ends the standing work the old one had it doing
-    /// (<see cref="EndStandingWork"/>): a freed slave split off from its squad, a recruit or a bought slave puts its tool down (#2772).
+    /// (<see cref="EndStandingWork"/>): a freed slave split off from its squad, a recruit or a bought slave puts its tool down (#2772). Whether it
+    /// is set is a table column (<see cref="ColdColumn.Mind"/>).
     /// </summary>
     public AiMind? Ai
     {
         get => _ai;
         set
         {
-            if (_ai is { } old && !ReferenceEquals(old, value)) EndStandingWork(old);
+            if (ReferenceEquals(_ai, value)) return;
+
+            if (_ai is { } old)
+            {
+                if (_columns is not null) old.PostChanged -= Mark;
+                EndStandingWork(old);
+            }
+
             _ai = value;
+            if (_columns is null) return;
+
+            if (_ai is not null) _ai.PostChanged += Mark;
+            Mark(ColdColumn.Mind);
+            Mark(ColdColumn.Turret);
+            Mark(ColdColumn.Operator);
         }
     }
 
@@ -1565,11 +1773,24 @@ public sealed class CharacterCold
     public bool FormerUnique { get; set; }
 
     /// <summary>
+    /// The backing store of <see cref="KidnapVictim"/>.
+    /// </summary>
+    bool _kidnapVictim;
+
+    /// <summary>
     /// The original's kidnap victim flag (status <c>+0xe9</c>, docs/game/carry-loot.md "The kidnap victim flag"): set when a kidnap's roll takes
     /// this character, cleared in a bed in its own town or when someone it regards as friendly carries it. Saved as <c>kidn</c>. Hashed only
-    /// while set.
+    /// while set. Also a table column (<see cref="ColdColumn.KidnapVictim"/>).
     /// </summary>
-    public bool KidnapVictim { get; set; }
+    public bool KidnapVictim
+    {
+        get => _kidnapVictim;
+        set
+        {
+            _kidnapVictim = value;
+            Mark(ColdColumn.KidnapVictim);
+        }
+    }
 
     /// <summary>
     /// Let out of a cage by a releaser, a paid bail or a slave bought free (the original's status <c>+0xea</c>, set by <c>Task_ReleasePrisoner</c>,
@@ -1588,11 +1809,24 @@ public sealed class CharacterCold
     public CampaignTown StatusTown { get; set; } = CampaignTown.None;
 
     /// <summary>
+    /// The backing store of <see cref="SlaveState"/>.
+    /// </summary>
+    byte _slaveState;
+
+    /// <summary>
     /// The original's slave state (status <c>+0</c>, saved as <c>slavestate</c>; <c>FUN_1405a4940</c>): 0 free, 1 slave, 2 escaped slave, 3 ex-slave.
     /// A slave's sentence is never served. <see cref="Locks.FixtureRegistry.Enslave"/>; an escaped slave lies low to ex-slave, then free
-    /// (<see cref="Locks.FixtureRegistry.LayLow"/>); hashed only while set.
+    /// (<see cref="Locks.FixtureRegistry.LayLow"/>); hashed only while set. Also a table column (<see cref="ColdColumn.SlaveState"/>).
     /// </summary>
-    public byte SlaveState { get; set; }
+    public byte SlaveState
+    {
+        get => _slaveState;
+        set
+        {
+            _slaveState = value;
+            Mark(ColdColumn.SlaveState);
+        }
+    }
 
     /// <summary>
     /// The game hours at which <see cref="SlaveState"/> last became 2 or 3 (status <c>+0x8</c>, saved as the float <c>ssct</c>;
@@ -1722,9 +1956,23 @@ public sealed class CharacterCold
     public int SpeedGroup { get; set; } = -1;
 
     /// <summary>
-    /// The fixture this character is picking the lock of (<see cref="Locks.LockSystem"/>; null: none). Hashed only while set.
+    /// The backing store of <see cref="PickingLock"/>.
     /// </summary>
-    public string? PickingLock { get; set; }
+    string? _pickingLock;
+
+    /// <summary>
+    /// The fixture this character is picking the lock of (<see cref="Locks.LockSystem"/>; null: none). Hashed only while set. Whether it is set is
+    /// a table column (<see cref="ColdColumn.PickingLock"/>).
+    /// </summary>
+    public string? PickingLock
+    {
+        get => _pickingLock;
+        set
+        {
+            _pickingLock = value;
+            Mark(ColdColumn.PickingLock);
+        }
+    }
 
     /// <summary>
     /// The picker's or cutter's work this update (Task_PickLock, <c>FUN_140359160</c>; Task_CutLock, <c>FUN_140359f80</c>): the tick, the cage's
@@ -1734,9 +1982,23 @@ public sealed class CharacterCold
     public (long Tick, string? Clip, float Rate) PickWork { get; set; } = (-1, null, 1);
 
     /// <summary>
-    /// The door this character is bashing in (<see cref="Locks.LockSystem"/>; null: none). Hashed only while set.
+    /// The backing store of <see cref="Bashing"/>.
     /// </summary>
-    public string? Bashing { get; set; }
+    string? _bashing;
+
+    /// <summary>
+    /// The door this character is bashing in (<see cref="Locks.LockSystem"/>; null: none). Hashed only while set. Whether it is set is a table
+    /// column (<see cref="ColdColumn.Bashing"/>).
+    /// </summary>
+    public string? Bashing
+    {
+        get => _bashing;
+        set
+        {
+            _bashing = value;
+            Mark(ColdColumn.Bashing);
+        }
+    }
 
     /// <summary>
     /// Whether <see cref="Bashing"/> was ordered by the player (Smash, 226) rather than found by the pursuit: the basher then needs no attack target.
@@ -1770,10 +2032,23 @@ public sealed class CharacterCold
     internal (Locks.DoorWayHolder By, RunningTask? Walk) DoorWayHold { get; set; }
 
     /// <summary>
-    /// The fixture whose lock this character cuts or breaks by order (Use Tools 285, Use Strength 286; <see cref="Locks.LockSystem"/>; null: none).
-    /// Hashed only while set.
+    /// The backing store of <see cref="ForcingLock"/>.
     /// </summary>
-    public string? ForcingLock { get; set; }
+    string? _forcingLock;
+
+    /// <summary>
+    /// The fixture whose lock this character cuts or breaks by order (Use Tools 285, Use Strength 286; <see cref="Locks.LockSystem"/>; null: none).
+    /// Hashed only while set. Whether it is set is a table column (<see cref="ColdColumn.ForcingLock"/>).
+    /// </summary>
+    public string? ForcingLock
+    {
+        get => _forcingLock;
+        set
+        {
+            _forcingLock = value;
+            Mark(ColdColumn.ForcingLock);
+        }
+    }
 
     /// <summary>
     /// How <see cref="ForcingLock"/> is forced.
@@ -1781,15 +2056,43 @@ public sealed class CharacterCold
     public Locks.LockForce Force { get; set; }
 
     /// <summary>
-    /// The door this character locks or unlocks by order (Lock 77, Unlock 140; <see cref="Locks.LockSystem"/>; null: none). Hashed only while set.
+    /// The backing store of <see cref="DoorJob"/>.
     /// </summary>
-    public Locks.DoorLockJob? DoorJob { get; set; }
+    Locks.DoorLockJob? _doorJob;
+
+    /// <summary>
+    /// The door this character locks or unlocks by order (Lock 77, Unlock 140; <see cref="Locks.LockSystem"/>; null: none). Hashed only while set.
+    /// Whether it is set is a table column (<see cref="ColdColumn.DoorJob"/>).
+    /// </summary>
+    public Locks.DoorLockJob? DoorJob
+    {
+        get => _doorJob;
+        set
+        {
+            _doorJob = value;
+            Mark(ColdColumn.DoorJob);
+        }
+    }
+
+    /// <summary>
+    /// The backing store of <see cref="DoorWalk"/>.
+    /// </summary>
+    string? _doorWalk;
 
     /// <summary>
     /// The door (<see cref="Locks.Fixture.Id"/>) this character walks to open or close (72 / 73, <see cref="Locks.DoorOrder"/>; null: none), each its
-    /// own as the original's door tasks are. Hashed only while set; not saved (the order is).
+    /// own as the original's door tasks are. Hashed only while set; not saved (the order is). Whether it is set is a table column
+    /// (<see cref="ColdColumn.DoorWalk"/>).
     /// </summary>
-    public string? DoorWalk { get; set; }
+    public string? DoorWalk
+    {
+        get => _doorWalk;
+        set
+        {
+            _doorWalk = value;
+            Mark(ColdColumn.DoorWalk);
+        }
+    }
 
     /// <summary>
     /// Game seconds since the last swing at <see cref="Bashing"/>' door (-1: walking there).
@@ -1816,15 +2119,42 @@ public sealed class CharacterCold
     public (long Tick, float Fill, bool Locking) LockWork { get; set; } = (-1, 0, false);
 
     /// <summary>
-    /// The shackles this character is working on (<see cref="Locks.LockSystem"/>: picking, cutting; null: none). Hashed only while set.
+    /// The backing store of <see cref="Shackles"/>.
     /// </summary>
-    public Locks.ShackleJob? Shackles { get; set; }
+    Locks.ShackleJob? _shackles;
+
+    /// <summary>
+    /// The shackles this character is working on (<see cref="Locks.LockSystem"/>: picking, cutting; null: none). Hashed only while set. Whether it
+    /// is set is a table column (<see cref="ColdColumn.Shackles"/>).
+    /// </summary>
+    public Locks.ShackleJob? Shackles
+    {
+        get => _shackles;
+        set
+        {
+            _shackles = value;
+            Mark(ColdColumn.Shackles);
+        }
+    }
+
+    /// <summary>
+    /// The backing store of <see cref="PickingUpItem"/>.
+    /// </summary>
+    int? _pickingUpItem;
 
     /// <summary>
     /// The ground item this character walks to and picks up (<see cref="Items.GroundItems"/> id, <see cref="PlayerSystem"/>; null: none). Hashed only
-    /// while set.
+    /// while set. Whether it is set is a table column (<see cref="ColdColumn.PickingUpItem"/>).
     /// </summary>
-    public int? PickingUpItem { get; set; }
+    public int? PickingUpItem
+    {
+        get => _pickingUpItem;
+        set
+        {
+            _pickingUpItem = value;
+            Mark(ColdColumn.PickingUpItem);
+        }
+    }
 
     /// <summary>
     /// The pick-up in <see cref="PickingUpItem"/> is food fetched to eat (<see cref="Items.FeedSystem"/>, goal 259): a live animal's shut grid takes
@@ -1834,9 +2164,17 @@ public sealed class CharacterCold
 
     /// <summary>
     /// The limb an animal holds in its mouth (<see cref="Items.FeedSystem.HoldInMouth"/>; null: none), eaten later by <see cref="Items.FeedSystem"/>.
-    /// Hashed only while set; not saved.
+    /// Hashed only while set, not saved. Its presence is a table column (<see cref="ColdColumn.Mouth"/>).
     /// </summary>
-    public Items.ItemInstance? Mouth { get; set; }
+    public Items.ItemInstance? Mouth
+    {
+        get;
+        set
+        {
+            field = value;
+            Mark(ColdColumn.Mouth);
+        }
+    }
 
     /// <summary>
     /// The world tick at which <see cref="Mouth"/> was taken.
@@ -1887,7 +2225,16 @@ public sealed class CharacterCold
     /// The building the <see cref="CharacterTask.Operate"/> task works (<see cref="Construction.BuildSite.Id"/>; null: none). Serial phases only.
     /// Hashed only while set.
     /// </summary>
-    public string? OperateSite { get; set; }
+    public string? OperateSite
+    {
+        get;
+        set
+        {
+            bool changed = (field is null) != (value is null);
+            field = value;
+            if (changed) Mark(ColdColumn.Operator);
+        }
+    }
 
     /// <summary>
     /// The game hours (<see cref="World.GameHours"/>) until which the implicit job it is on is committed (<see cref="Production.ProductionSystem"/>,
@@ -2179,6 +2526,8 @@ public sealed class CharacterTable
         _previous = new CharacterHot[capacity];
         _next = new CharacterHot[capacity];
         _cold = new CharacterCold?[capacity];
+        _columns.Resize(capacity);
+        _coldColumns.Resize(capacity);
     }
 
     /// <summary>
@@ -2203,6 +2552,11 @@ public sealed class CharacterTable
     public long Spawns { get; private set; }
 
     /// <summary>
+    /// The characters ever removed: a pass pruning stale character references runs again only when this has changed.
+    /// </summary>
+    public long Removals { get; private set; }
+
+    /// <summary>
     /// The last tick's state of the slots 0..HighWater-1.
     /// </summary>
     public ReadOnlySpan<CharacterHot> Previous => _previous.AsSpan(0, _highWater);
@@ -2216,6 +2570,61 @@ public sealed class CharacterTable
     /// The cold half of the character in <paramref name="slot"/> (null: free).
     /// </summary>
     public CharacterCold? Cold(int slot) => _cold[slot];
+
+    #region Columns
+
+    /// <summary>
+    /// The last tick's positions and activity flags as columns (<see cref="HotColumns"/>).
+    /// </summary>
+    readonly HotColumns _columns = new();
+
+    /// <summary>
+    /// The values of the cold records the sweeps test first, as columns (<see cref="ColdColumns"/>).
+    /// </summary>
+    readonly ColdColumns _coldColumns = new();
+
+    /// <summary>
+    /// The X of each slot's position in <see cref="Previous"/>, inside a tick (<see cref="HotColumns"/>).
+    /// </summary>
+    internal ReadOnlySpan<float> PreviousX => _columns.X.AsSpan(0, _highWater);
+
+    /// <summary>
+    /// The Y of each slot's position in <see cref="Previous"/>, inside a tick.
+    /// </summary>
+    internal ReadOnlySpan<float> PreviousY => _columns.Y.AsSpan(0, _highWater);
+
+    /// <summary>
+    /// The Z of each slot's position in <see cref="Previous"/>, inside a tick.
+    /// </summary>
+    internal ReadOnlySpan<float> PreviousZ => _columns.Z.AsSpan(0, _highWater);
+
+    /// <summary>
+    /// Each slot's <see cref="CharacterHot.Alive"/> in <see cref="Previous"/> as 1 or 0, inside a tick.
+    /// </summary>
+    internal ReadOnlySpan<byte> PreviousAlive => _columns.Alive.AsSpan(0, _highWater);
+
+    /// <summary>
+    /// Each slot's <see cref="CharacterHot.Dormant"/> in <see cref="Previous"/> as 1 or 0, inside a tick.
+    /// </summary>
+    internal ReadOnlySpan<byte> PreviousDormant => _columns.Dormant.AsSpan(0, _highWater);
+
+    /// <summary>
+    /// Each slot's byte of <paramref name="column"/>, now (<see cref="ColdColumns"/>: the cold record's value; 0 for a free slot).
+    /// </summary>
+    internal ReadOnlySpan<byte> ColumnOf(ColdColumn column) => _coldColumns.Of(column).AsSpan(0, _highWater);
+
+    /// <summary>
+    /// Whether <paramref name="slot"/>'s byte of <paramref name="column"/> is set: for a flag, whether <c>Cold(slot) is { flag: true }</c>.
+    /// </summary>
+    internal bool Has(ColdColumn column, int slot) => _coldColumns.Of(column)[slot] != 0;
+
+    /// <summary>
+    /// The slots whose byte of <paramref name="column"/> is <paramref name="value"/> (1: a flag set), ascending, read as the walk goes
+    /// (<see cref="ColdSlots"/>): a sweep that tests that value first visits only these, then tests the rest as before.
+    /// </summary>
+    internal ColdSlots Slots(ColdColumn column, byte value = 1) => new(this, column, value);
+
+    #endregion
 
     /// <summary>
     /// The id of the character in <paramref name="slot"/> as of the last tick.
@@ -2289,7 +2698,11 @@ public sealed class CharacterTable
     /// <summary>
     /// Sets the activity flag of a slot on the previous tick's state (<see cref="CharacterHot.Dormant"/>; serial phases).
     /// </summary>
-    internal void SetDormant(int slot, bool dormant) => _previous[slot].Dormant = dormant;
+    internal void SetDormant(int slot, bool dormant)
+    {
+        _previous[slot].Dormant = dormant;
+        _columns.Dormant[slot] = dormant ? (byte)1 : (byte)0;
+    }
 
     /// <summary>
     /// Excludes an occupied slot from scheduling, spatial queries and handle resolution without freeing it. BeginTick copies the mask into Next.
@@ -2297,6 +2710,7 @@ public sealed class CharacterTable
     internal void Suspend(int slot)
     {
         _previous[slot].Alive = false;
+        _columns.Alive[slot] = 0;
         _suspended.Add(slot);
     }
 
@@ -2306,6 +2720,7 @@ public sealed class CharacterTable
     internal void Resume(int slot)
     {
         _previous[slot].Alive = true;
+        _columns.Alive[slot] = 1;
         _next[slot] = _previous[slot];
         _suspended.Remove(slot);
     }
@@ -2330,6 +2745,7 @@ public sealed class CharacterTable
         Ticks++;
         SaveHold = false;
         Array.Copy(_previous, _next, _highWater);
+        _columns.Gather(Previous);
         _inTick = true;
     }
 
@@ -2378,6 +2794,7 @@ public sealed class CharacterTable
         // Outside a tick there is no "last tick" to keep apart from the new one.
         if (!_inTick) _previous[slot] = state;
         this._cold[slot] = cold;
+        cold.Bind(_coldColumns, slot);
         Spawns++;
         var id = new CharacterId(slot, generation);
         cold.Id = id;
@@ -2419,8 +2836,11 @@ public sealed class CharacterTable
         if (!_inTick) _previous[slot].Alive = false;
         if (_cold[slot] is { LastingId.IsNone: false } lasting) _lasting?.Remove(lasting.LastingId);
         _cold[slot]!.Id = CharacterId.None;
+        _cold[slot]!.Unbind(_coldColumns);
+        _coldColumns.Clear(slot);
         _cold[slot] = null;
         _free.Push(slot);
+        Removals++;
         return true;
     }
 
@@ -2451,6 +2871,8 @@ public sealed class CharacterTable
         Array.Resize(ref _previous, size);
         Array.Resize(ref _next, size);
         Array.Resize(ref _cold, size);
+        _columns.Resize(size);
+        _coldColumns.Resize(size);
     }
 
     /// <summary>
@@ -2514,6 +2936,8 @@ public sealed class CharacterTable
     void HashColdFields(ref StateHasher hasher, in CharacterHot c, CharacterCold k)
     {
         hasher.Add(k.Faction);
+        if (k.JoinedWith is { } member) hasher.Add(Rng.StableHash(member));
+
         hasher.Add(k.SpawnedTick);
         hasher.Add(k.SquadId);
         hasher.Add(k.Role);

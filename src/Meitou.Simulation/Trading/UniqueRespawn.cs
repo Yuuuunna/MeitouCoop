@@ -45,8 +45,6 @@ internal sealed class UniqueRespawn(TradeSystem trade, PopulationData data)
     /// </summary>
     internal void Step(World world)
     {
-        if (world.SuppressVanillaRestock) return;
-
         double hours = world.UniqueRespawnHours;
         if (hours <= 0 || data.Sites.Count == 0 || world.SystemOf<PopulationSystem>() is not { } population) return;
 

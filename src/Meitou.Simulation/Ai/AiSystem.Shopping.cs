@@ -32,11 +32,9 @@ public sealed partial class AiSystem
     /// </summary>
     void BuyForShoppers(World world)
     {
-        if (world.SuppressVanillaNpcTrade) return;
-
         var table = world.Characters;
         bool waiting = false;
-        for (int s = 0; s < table.HighWater; s++)
+        foreach (int s in table.Slots(ColdColumn.Mind))
         {
             if (table.Cold(s) is not { Ai: { NextBuyTick: not 0 } mind } cold) continue;
             ref var n = ref table.Next[s];

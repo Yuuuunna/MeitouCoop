@@ -161,6 +161,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         ArmOutKickFix = Settings.ArmOutKickFix;
         TurretAssault = Settings.TurretAssault;
         IndoorTargetsNeedSight = Settings.IndoorTargetsNeedSight;
+        GatesStopShots = Settings.GatesStopShots;
         StuckLimit = Math.Clamp(Settings.StuckLimit, RangedTuning.MinStuckLimit, RangedTuning.MaxStuckLimit);
         _xp = new XpService(constants, options);
     }
@@ -239,6 +240,12 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     /// Meitou fix; docs/game/combat.md "Line of fire and the hit shape"); off: the line of fire alone decides, as the game does.
     /// </summary>
     public bool IndoorTargetsNeedSight { get; set; }
+
+    /// <summary>
+    /// A gate's leaf that is not open stops the lines of fire, the closing ray and bolts (<see cref="CombatOptions.GatesStopShots"/>, Meitou option;
+    /// docs/game/combat.md "Line of fire and the hit shape"); off: they pass it, as the game's do.
+    /// </summary>
+    public bool GatesStopShots { get; set; }
 
     /// <summary>
     /// A fist attack whose <c>attack distance</c> is negative but above -100 (base data: "ma badpunch", -4, the only punch up to martial arts 20)
@@ -555,11 +562,16 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     {
         var table = world.Characters;
         Sync(table);
+        world.Players.Sparring.Step(world, this);
+
         int now = (int)world.Tick;
         foreach (var command in commands)
         {
             switch (command)
             {
+                case SparCommand spar:
+                    world.Players.Sparring.Handle(world, this, spar);
+                    break;
                 case AttackOrder order:
                     AttackOrderInput(world, table, order, now);
                     break;
@@ -567,7 +579,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
                     ShootAtInput(world, table, shoot);
                     break;
                 case StopCommand stop:
-                    foreach (var id in stop.Characters) Disengage(world, id);
+                    foreach (var id in stop.Characters) LeaveFight(world, id, force: true);
                     break;
 
                 // A move or follow order replaces the fight (the original's new task drops the fight task, and a new movement goal clears the
@@ -590,6 +602,8 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     /// </summary>
     void AttackOrderInput(World world, CharacterTable table, AttackOrder order, int now)
     {
+        if (OfferWarForAttack(world, table, order)) return;
+
         // NPC relations change through blows (Deeds). Between clans, an unprovoked fight declares war when it starts. Other attacks can be an
         // assault. Whether the victim is in melee combat mode is read before the order engages anyone.
         bool victimFighting = VictimFighting(table, order.Target);
@@ -600,6 +614,12 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
             {
                 if (table.TryResolveNext(id, out int a))
                 {
+                    if (!order.Queued && world.Players.Sparring.Opponent(a) is { } opponent)
+                    {
+                        if (!order.Unprovoked && table.TryResolveNext(order.Target, out int target) && target == opponent) continue;
+                        world.Players.Sparring.Interrupt(world, this, a);
+                    }
+
                     var entry = new OrderEntry(order.Unprovoked ? TaskType.UnprovokedFocusedMeleeAttack : TaskType.FocusedMeleeAttack, this)
                     {
                         Target = order.Target,
@@ -614,6 +634,34 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
 
             if (Engage(world, table, id, order, now)) Assaulted(world, table, id, order, victimFighting);
         }
+    }
+
+    /// <summary>
+    /// A picked unprovoked attack blocked by mutual war proposes war between the two factions once for the selection.
+    /// Leave attacks that can proceed in the PvP zone to the normal order queue.
+    /// </summary>
+    static bool OfferWarForAttack(World world, CharacterTable table, AttackOrder order)
+    {
+        if (!order.Picked || !order.Unprovoked || !world.Players.MutualWar || world.Players.Mode != PlayerMode.FreeClans) return false;
+        if (!table.TryResolveNext(order.Target, out int target) || table.Cold(target) is not { IsPlayer: true } victim) return false;
+        if (world.Players.SeatOf(order) is not { Faction: { } own } || world.SystemOf<Population.PopulationSystem>() is not { Data: var data })
+            return false;
+
+        bool blocked = false;
+        foreach (var id in world.Ordered(order, order.Attackers))
+        {
+            if (!table.TryResolveNext(id, out int slot) || world.Players.OfCharacter(table.Cold(slot)) != own) continue;
+            if (!ClanShield.Shields(world, slot, target)) return false;
+
+            blocked = true;
+        }
+
+        if (!blocked) return false;
+
+        var proposal = new WarDeclareBlocCommand(victim.Faction, IncludeAllies: false) { Seat = order.Seat, Tick = order.Tick };
+        world.Players.Wars.Apply(world, data, proposal);
+
+        return true;
     }
 
     /// <summary>
@@ -632,6 +680,39 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
 
             PlayerOrders.Give(world, g, world.BindOrder(shoot, ShootAt.Order(shoot.Target)), shoot.Queued);
         }
+    }
+
+    /// <summary>
+    /// Queues and starts a focused melee attack order for a consensual sparring match (<see cref="Sparring"/>), so the chooser's order step holds
+    /// the fighter in combat against jobs and 14 Idleness sheathing. False when the order cannot start.
+    /// </summary>
+    internal bool OrderSpar(World world, int slot, CharacterId target)
+    {
+        var table = world.Characters;
+        var me = table.IdOf(slot);
+        var order = new AttackOrder([me], target) { Picked = true, Tick = world.Tick, Source = TaskSource.Order, Cause = "sparring" };
+        var entry = new OrderEntry(TaskType.FocusedMeleeAttack, this)
+        {
+            Target = target,
+            Detail = new PickedAttack(order, false, world.Tick, Sparring: true),
+        };
+
+        return PlayerOrders.Give(world, slot, entry, queued: false, show: false).CanRun
+            && table.Cold(slot) is { InCombat: true } cold && cold.Running?.Target == target && HasSparOrder(cold, target);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="cold"/>'s front order is a sparring attack on <paramref name="opponent"/>.
+    /// </summary>
+    internal static bool HasSparOrder(CharacterCold cold, CharacterId opponent) =>
+        cold.OrderQueue.Front is { Row: TaskType.FocusedMeleeAttack, Detail: PickedAttack { Sparring: true } } front && front.Target == opponent;
+
+    /// <summary>
+    /// Drops a sparring attack order from <paramref name="slot"/>'s queue when its match ends, leaving any replacement order untouched.
+    /// </summary>
+    internal static void DropSparOrder(World world, int slot, CharacterId opponent)
+    {
+        if (world.Characters.Cold(slot) is { } cold && HasSparOrder(cold, opponent)) cold.OrderQueue.PopFront();
     }
 
     /// <summary>
@@ -671,6 +752,8 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         // docs/game/combat.md "Target score"): a mate that is called in on a sighting or an attack and cannot reach the enemy (a cage, a locked room)
         // would otherwise stand at the nearest spot for ever.
         if (!order.Picked && PursuitSystem.PathImpossible(cold, target, now)) return false;
+
+        if (world.BossLeash.Refuses(cold, table.Next[a].Position, table.Next[t].Position)) return false;
 
         // No melee row runs on a target in deep water, nor row 4 for a fighter in it (SwimBarred).
         if (SwimBarred(cold, tc, order.Picked)) return false;
@@ -726,16 +809,16 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     }
 
     /// <summary>
-    /// The player's attack order in a queue: the command, and the victim's combat mode when it was given (read again when the order starts on a
-    /// later tick).
+    /// The player's attack order in a queue: the command, the victim's combat mode when it was given (read again when the order starts on a
+    /// later tick), and whether it belongs to an active consensual sparring match (never saved).
     /// </summary>
-    sealed record PickedAttack(AttackOrder Order, bool VictimFighting, long Tick);
+    sealed record PickedAttack(AttackOrder Order, bool VictimFighting, long Tick, bool Sparring = false);
 
     /// <summary>
     /// The save kind of an order: Saved: the pick is rebuilt from its attacker and target; the victim's combat mode is read when the order starts (a
-    /// tick that is never the world's).
+    /// tick that is never the world's). Sparring orders are runtime-only and are not saved.
     /// </summary>
-    int IOrderOwner.SaveKind(OrderEntry order) => order.Detail is PickedAttack or null ? 0 : -1;
+    int IOrderOwner.SaveKind(OrderEntry order) => order.Detail is PickedAttack { Sparring: false } or null ? 0 : -1;
 
     /// <summary>
     /// The detail of a saved attack order: the pick rebuilt for 5 and 61; none for 4, an engine order's attack, and 16, a loaded entry's.
@@ -833,6 +916,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
 
         medical.KnockOut(KnockDownSeconds);
         tc.GettingUpUntil = 0;
+        tc.StaggeredUntil = 0;
     }
 
     /// <summary>
@@ -883,6 +967,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         ref var s = ref (between ? ref _write[a] : ref _read[a]);
         StartSlot(world, cold, ref s, t, target.Generation, picked, now);
         if (between) _read[a] = s;
+        _indexedTick = -1;
 
         // The fight's first path is asked for at once: the wait an idle or wandering character was in (3 to 10 s) is not the pursuit's repath timer
         // (PursuitSystem), and left in it the fighter stood there until it ran out.
@@ -1002,6 +1087,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
 
             Drop(ref _read[slot], dead);
             Drop(ref _write[slot], dead);
+            _indexedTick = -1;
         }
 
         EndFight(table, slot);
@@ -1020,12 +1106,16 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     }
 
     /// <summary>
-    /// Takes a character out of its fight when it is in one or still has a target.
+    /// Release both sparring partners on a replacement order, even if movement has already ended the mover's attack task.
     /// </summary>
-    void LeaveFight(World world, CharacterId id)
+    void LeaveFight(World world, CharacterId id, bool force = false)
     {
         var table = world.Characters;
-        if (table.TryResolveNext(id, out int slot) && (table.Cold(slot)!.InCombat || _read[slot].TargetSlot >= 0)) Disengage(world, slot);
+        if (!table.TryResolveNext(id, out int slot)) return;
+
+        if (force || table.Cold(slot)!.InCombat || _read[slot].TargetSlot >= 0) Disengage(world, slot);
+
+        world.Players.Sparring.Interrupt(world, this, slot);
     }
 
     /// <summary>
@@ -1114,6 +1204,26 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         }
 
         IndexManualSwings(world);
+        StandFromThreat(world);
+    }
+
+    /// <summary>
+    /// Standing up from staying low under an immediate melee threat within 40 (<c>Character::threadedUpdatePeriodic</c> <c>FUN_1405d00b0</c>
+    /// reading <c>+0x2b0</c>, <c>FUN_1404378f0</c>, <b>Verified</b>): clears <see cref="MedicalState.StayingLow"/> so <see cref="BeforeAct"/> runs
+    /// the posture 1 to 0 get-up (<see cref="BodyEvents.StoodUp"/>). Serial, before <see cref="BeforeAct"/>.
+    /// </summary>
+    void StandFromThreat(World world)
+    {
+        var table = world.Characters;
+        var next = table.Next;
+        for (int i = 0; i < table.HighWater; i++)
+        {
+            if (!next[i].Alive || table.Cold(i) is not { Medical: { StayingLow: true, Incapacitated: false, Crawling: false } medical } cold)
+                continue;
+            if (!cold.CarriedBy.IsNone || cold.InSomething != global::Meitou.Simulation.Locks.HeldState.None) continue;
+
+            if (ImmediateThreat(world, i)) medical.StayingLow = false;
+        }
     }
 
     /// <summary>
@@ -1127,9 +1237,9 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         var next = table.Next;
         float dt = world.TickSeconds;
         int now = (int)world.Tick;
-        for (int i = part.Start; i < part.End; i++)
+        foreach (int i in world.Stepping(part))
         {
-            if (!prev[i].Alive || !world.Steps(i) || next[i].Task != (byte)CharacterTask.Attack) continue;
+            if (next[i].Task != (byte)CharacterTask.Attack) continue;
 
             ref readonly var s = ref _read[i];
             int t = s.TargetSlot;
@@ -1210,6 +1320,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     /// </summary>
     public void SlowWorld(World world)
     {
+        world.Players.Sparring.FinishInterrupted(world, this);
         BodyOrders.Pass(world);
         RepeatAssaults(world);
         (_read, _write) = (_write, _read);
@@ -1224,12 +1335,14 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     /// </summary>
     void RepeatAssaults(World world)
     {
-        if (Crimes is null) return;
-
         var table = world.Characters;
-        for (int s = 0; s < table.HighWater; s++)
+        if (Crimes is null || (_indexedTick == world.Tick && _index.AttackerCount == 0 && _indexedSize == table.HighWater)) return;
+
+        int limit = Math.Min(table.HighWater, _read.Length);
+        for (int s = 0; s < limit; s++)
         {
-            if (!table.Next[s].Alive || table.Cold(s) is not { Running: { Task: CharacterTask.Attack, Row: TaskType.UnprovokedFocusedMeleeAttack } })
+            if (_read[s].TargetSlot < 0 || !table.Next[s].Alive) continue;
+            if (table.Cold(s) is not { Running: { Task: CharacterTask.Attack, Row: TaskType.UnprovokedFocusedMeleeAttack } })
                 continue;
 
             var fight = StateOf(table.IdOf(s));

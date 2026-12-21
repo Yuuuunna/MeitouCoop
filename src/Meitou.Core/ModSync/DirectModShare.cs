@@ -83,22 +83,22 @@ public static class DirectModWire
     /// <summary>
     /// Wire tag matching <c>ClientMessage.ModShareQuery</c>.
     /// </summary>
-    public const byte ClientQueryTag = 12;
+    public const byte ClientQueryTag = 200;
 
     /// <summary>
     /// Wire tag matching <c>ClientMessage.ModFileRequest</c>.
     /// </summary>
-    public const byte ClientFileRequestTag = 13;
+    public const byte ClientFileRequestTag = 201;
 
     /// <summary>
     /// Wire tag matching <c>ServerMessage.ModShareCatalog</c>.
     /// </summary>
-    public const byte ServerCatalogTag = 17;
+    public const byte ServerCatalogTag = 200;
 
     /// <summary>
     /// Wire tag matching <c>ServerMessage.ModFileChunk</c>.
     /// </summary>
-    public const byte ServerFileChunkTag = 18;
+    public const byte ServerFileChunkTag = 201;
 
     /// <summary>
     /// Current direct mod share wire format revision inside the message payload.

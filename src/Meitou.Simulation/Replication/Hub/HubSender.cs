@@ -12,7 +12,7 @@ namespace Meitou.Simulation.Replication.Hub;
 /// whose capture the snapshot ring overwrote before the encode ended (<see cref="ReplicationCapture.IsIntact"/>). A send keeps nothing of the world
 /// (<see cref="ReplicationSend"/>), and its keyframes can still be asked for later (<see cref="Resend"/>).
 /// </summary>
-sealed class HubSender(HubStats stats, FanOut fanOut, HubSettings settings)
+sealed class HubSender(HubStats stats, FanOut fanOut, HubSettings settings) : IDisposable
 {
     /// <summary>
     /// The last send encoded: the base the next one's deltas are made against.
@@ -30,9 +30,14 @@ sealed class HubSender(HubStats stats, FanOut fanOut, HubSettings settings)
     WorldSnapshot? _previousSnapshot;
 
     /// <summary>
-    /// The tick the next send is due at (<see cref="NextDue"/>); a fraction, as the ticks between two sends need not be whole.
+    /// Deadline of the next capture, in the seconds of <see cref="SendTime"/>.
     /// </summary>
-    double _dueTick;
+    double _due;
+
+    /// <summary>
+    /// Allow for floating-point rounding when an integral number of simulated ticks lands on a deadline.
+    /// </summary>
+    const double DeadlineTolerance = 1e-7;
 
     /// <summary>
     /// When the last send of a paused world's republish was made (the clock's ticks, <see cref="Stopwatch.GetTimestamp"/>).
@@ -73,6 +78,16 @@ sealed class HubSender(HubStats stats, FanOut fanOut, HubSettings settings)
     int _failures;
 
     /// <summary>
+    /// Scratch list of active clients reused on the tick thread during <see cref="Publish"/> so frames without a send allocate nothing.
+    /// </summary>
+    readonly List<HubClient> _active = [];
+
+    /// <summary>
+    /// Scratch list of clients waiting for a resend reused on the tick thread during <see cref="Resend"/>.
+    /// </summary>
+    readonly List<HubClient> _waiting = [];
+
+    /// <summary>
     /// The epoch of the last send (0 before the first).
     /// </summary>
     public int Epoch => _previous?.Epoch ?? 0;
@@ -85,7 +100,18 @@ sealed class HubSender(HubStats stats, FanOut fanOut, HubSettings settings)
     {
         _running.Wait();
         Collect();
-        (_previousTick, _previousSnapshot) = (null, null);
+        (_previousTick, _previousSnapshot, _due) = (null, null, 0);
+    }
+
+    /// <summary>
+    /// Releases pooled fan-out buffers and scratch client references once settled.
+    /// </summary>
+    public void Dispose()
+    {
+        Settle();
+        _active.Clear();
+        _waiting.Clear();
+        fanOut.Dispose();
     }
 
     /// <summary>
@@ -95,7 +121,11 @@ sealed class HubSender(HubStats stats, FanOut fanOut, HubSettings settings)
     {
         if (!_running.IsCompleted || Interlocked.Exchange(ref _finished, null) is not { } done) return;
 
-        if (done.Send is { } send) _previous = send;
+        if (done.Send is { } send)
+        {
+            _previous?.DetachSources();
+            _previous = send;
+        }
         else (_previousTick, _previousSnapshot) = (done.Tick, done.Snapshot);
 
         if (done.Events is { } events) events.Collector.Reopen(events.From);
@@ -108,52 +138,50 @@ sealed class HubSender(HubStats stats, FanOut fanOut, HubSettings settings)
     public void Publish(World world, IReadOnlyList<HubClient> clients, int sendRate)
     {
         Collect();
-        var active = clients.Where(c => c.Phase == ClientPhase.Active).ToArray();
-        CollectWanted(world, active);
-        if (active.Length == 0)
+        _active.Clear();
+        for (int i = 0; i < clients.Count; i++)
+            if (clients[i].Phase == ClientPhase.Active) _active.Add(clients[i]);
+
+        CollectWanted(world, _active);
+        if (_active.Count == 0)
         {
+            // Keep world.Snapshot fresh while an empty server ticks unpaused (navmesh runtime overlay, building sync, first-join fallback).
+            if (world.Tick != world.Snapshot.Tick) world.EnsurePublished();
+
             // With nobody to send to, what the collector holds is not kept for the first client that joins.
             world.EventCollector?.Seal();
             return;
         }
 
-        long tick = world.Snapshot.Tick;
-        double interval = TicksPerSend(world, sendRate);
-        if (tick == _previousTick && IsRepublishedWhilePaused(world)) SendPaused(world, active, tick, interval);
-        else if (tick == _previousTick) Resend(active, Stopped(world));
-        else if (IsDue(world, tick, interval)) Send(world, active, tick, interval);
+        long tick = world.Tick;
+        double now = SendTime(world, tick);
+        double interval = 1.0 / Math.Max(1, sendRate);
+        if (tick == _previousTick && IsRepublishedWhilePaused(world)) SendPaused(world, _active, tick, now, interval);
+        else if (tick == _previousTick) Resend(_active, Stopped(world));
+        else if (_previousTick is not { } last || tick < last || Stopped(world) || now + DeadlineTolerance >= _due)
+            Send(world, _active, tick, now, interval);
     }
 
     /// <summary>
-    /// Whether a send of <paramref name="tick"/>, which is not the last send's, is due: the first one, one of a world that went back, one at or
-    /// past <see cref="_dueTick"/>, one <paramref name="interval"/> ticks past the last (the speed fell since the due tick was set), or any
-    /// while the world stands (<see cref="Stopped"/>).
+    /// A running host sends against real time, independent of how fast it actually ticks. A manually stepped world without a host clock
+    /// advances by the simulated seconds instead.
     /// </summary>
-    bool IsDue(World world, long tick, double interval) =>
-        _previousTick is not { } last || tick < last || tick >= _dueTick || tick - last >= interval || Stopped(world);
+    static double SendTime(World world, long tick) => world.ClockMode is null
+        ? tick / SimulationClock.TickRate
+        : Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     /// <summary>
-    /// The ticks between two sends at the world's speed, so the clients get <paramref name="sendRate"/> sends a real second at every speed: the
-    /// ticks a real second runs over the sends it holds, at least 1 (15 sends: 2 ticks at 1x, 4 at 2x, 10 at 5x). The speed is the one asked
-    /// for, so a server that cannot keep it sends less often. A world without a clock runs at 1x.
+    /// Keep a steady phase. At startup or after a stall put the host deadline between adjacent ticks, so scheduler noise at 30 Hz
+    /// does not turn a pair of two-tick gaps into a three and a one. A manually stepped world has exact tick times.
     /// </summary>
-    static double TicksPerSend(World world, int sendRate)
+    double NextDue(World world, double now, double interval)
     {
-        double speed = world.ClockMode?.Speed ?? 1;
+        double next = _due + interval;
+        if (_previousTick is not null && next > now + DeadlineTolerance && next <= now + interval + DeadlineTolerance) return next;
 
-        return Math.Max(1, SimulationClock.TickRate * speed / Math.Max(1, sendRate));
-    }
+        double lead = world.ClockMode is null ? 0 : Math.Min(0.5 / SimulationClock.TickRate, interval / 4);
 
-    /// <summary>
-    /// The tick the send after the one made at <paramref name="tick"/> is due: <paramref name="interval"/> past the tick this one was due, so a
-    /// send that came a tick late (a loop frame runs a whole number of ticks) or an interval that is no whole number of ticks does not lower
-    /// the rate; past <paramref name="tick"/> itself when that is not ahead of it (a stall) or further than an interval off (the speed changed).
-    /// </summary>
-    double NextDue(long tick, double interval)
-    {
-        double next = _dueTick + interval;
-
-        return next > tick && next <= tick + interval ? next : tick + interval;
+        return now + interval - lead;
     }
 
     /// <summary>
@@ -172,23 +200,24 @@ sealed class HubSender(HubStats stats, FanOut fanOut, HubSettings settings)
     /// <summary>
     /// Sends a paused world's new publish against the last send. Each client keeps its own baseline and pacing.
     /// </summary>
-    void SendPaused(World world, HubClient[] active, long tick, double interval)
+    void SendPaused(World world, List<HubClient> active, long tick, double now, double interval)
     {
         if (!_running.IsCompleted) return;
 
         _pausedSendAt = Stopwatch.GetTimestamp();
-        Send(world, active, tick, interval);
+        Send(world, active, tick, now, interval);
     }
 
     /// <summary>
     /// Tells the world's event collector which streams the clients want together (none while no client is active): a stream nobody wants is not
     /// collected.
     /// </summary>
-    static void CollectWanted(World world, HubClient[] active)
+    static void CollectWanted(World world, List<HubClient> active)
     {
         if (world.EventCollector is not { } collector) return;
 
-        var wanted = active.Aggregate(EventStreams.None, static (all, client) => all | client.WantedStreams.Collected());
+        var wanted = EventStreams.None;
+        for (int i = 0; i < active.Count; i++) wanted |= active[i].WantedStreams.Collected();
         if (collector.Wanted != wanted) collector.Wanted = wanted;
     }
 
@@ -196,12 +225,22 @@ sealed class HubSender(HubStats stats, FanOut fanOut, HubSettings settings)
     /// The world has not moved since the last send: its keyframes go to the clients that need them (a client that just joined, or fell back), and
     /// while it stands (<paramref name="standing"/>; no new send comes to bring them up to date) its deltas to those the pacing held.
     /// </summary>
-    void Resend(HubClient[] active, bool standing)
+    void Resend(List<HubClient> active, bool standing)
     {
         if (_previous is not { } send || !_running.IsCompleted) return;
 
-        var waiting = active.Where(c => (c.NeedsResync || (standing && FanOut.IsBehind(c, send))) && Holds(send, c)).ToArray();
-        if (waiting.Length > 0) _running = Task.Run(() => FanOutSafely(send, waiting, catchUp: true, events: null));
+        _waiting.Clear();
+        for (int i = 0; i < active.Count; i++)
+        {
+            var c = active[i];
+            if ((c.NeedsResync || (standing && FanOut.IsBehind(c, send))) && Holds(send, c)) _waiting.Add(c);
+        }
+
+        if (_waiting.Count == 0) return;
+
+        var batch = _waiting.ToArray();
+        _waiting.Clear();
+        _running = Task.Run(() => FanOutSafely(send, batch, catchUp: true, events: null));
     }
 
     /// <summary>
@@ -212,9 +251,9 @@ sealed class HubSender(HubStats stats, FanOut fanOut, HubSettings settings)
 
     /// <summary>
     /// Takes the capture of the send of <paramref name="tick"/> and starts its encode and fan-out on a worker; none when the last send is still in
-    /// flight. The next send is due <paramref name="interval"/> ticks on (<see cref="NextDue"/>).
+    /// flight. The next send is due <paramref name="interval"/> seconds on (<see cref="NextDue"/>).
     /// </summary>
-    void Send(World world, HubClient[] active, long tick, double interval)
+    void Send(World world, List<HubClient> active, long tick, double now, double interval)
     {
         if (!_running.IsCompleted)
         {
@@ -222,11 +261,16 @@ sealed class HubSender(HubStats stats, FanOut fanOut, HubSettings settings)
             return;
         }
 
-        // Without a send to take deltas against, no client's baseline can be continued.
-        if (_previous is null) Array.ForEach(active, c => c.NeedsResync = true);
+        var targets = active.ToArray();
+        active.Clear();
 
+        // Without a send to take deltas against, no client's baseline can be continued.
+        if (_previous is null)
+            for (int i = 0; i < targets.Length; i++) targets[i].NeedsResync = true;
+
+        world.EnsurePublished();
         long start = Stopwatch.GetTimestamp();
-        if (Capture(world, active) is not { } capture) return;
+        if (Capture(world, targets) is not { } capture) return;
 
         stats.Capture.Add(HubStats.MsSince(start));
 
@@ -235,8 +279,8 @@ sealed class HubSender(HubStats stats, FanOut fanOut, HubSettings settings)
         var events = collector?.Seal();
         (WorldEventCollector, long)? sealedEvents = collector is null ? null : (collector, collector.SealedFrom);
         var before = (_previous, _previousTick, _previousSnapshot);
-        (_previousTick, _previousSnapshot, _dueTick) = (tick, world.Snapshot, NextDue(tick, interval));
-        _running = Task.Run(() => Finish(capture, before, active, events, sealedEvents));
+        (_previousTick, _previousSnapshot, _due) = (tick, world.Snapshot, NextDue(world, now, interval));
+        _running = Task.Run(() => Finish(capture, before, targets, events, sealedEvents));
     }
 
     /// <summary>

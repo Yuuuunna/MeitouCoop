@@ -68,7 +68,8 @@ public sealed partial class FixtureRegistry
             world.Furniture.Forget(f.Id);
             if (spill && f.Contents is { } box) Spill(world, f, box);
             list.Remove(f);
-            UntrackFixture(f);
+            _all.Remove(f);
+            _byId.Remove(f.Id);
         }
 
         DropDerivedLists();

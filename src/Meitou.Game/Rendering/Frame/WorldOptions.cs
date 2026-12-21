@@ -92,9 +92,9 @@ sealed class WorldOptions
     public int WaterGrid = WaterRenderer.DefaultGridSegments;
 
     /// <summary>
-    /// <c>--water-ocean</c>: the Meitou water's FFT size per cascade (64, 128 or 256).
+    /// <c>--water-waves</c>: the Meitou water's wave resolution, the texels a side of each wave map (128 or 256).
     /// </summary>
-    public int WaterOcean = OceanWaves.DefaultSize;
+    public int WaterOcean = WindWaveMaps.DefaultSize;
 
     /// <summary>
     /// <c>--object-distance</c> as given (null: the reach switch's mode default).
@@ -402,9 +402,20 @@ sealed class WorldOptions
     public bool CloudFog = true;
 
     /// <summary>
-    /// The Meitou volhaze switch (default): the game's haze as the volumetric medium (<c>SkyRenderer.VolumetricHaze</c>); false: the game's flat blend.
+    /// The optional <c>volhaze</c> switch (off by default): the game's haze as the volumetric medium (<c>SkyRenderer.VolumetricHaze</c>); false: the game's
+    /// flat blend.
     /// </summary>
-    public bool VolumetricHaze = true;
+    public bool VolumetricHaze = false;
+
+    /// <summary>
+    /// Volumetric haze near dust and sun glow strength during the day (<c>SkyRenderer.VolumetricHazeDayStrength</c>).
+    /// </summary>
+    public float VolumetricHazeDayStrength = Enhancements.MeitouVolumetricHazeDayStrength;
+
+    /// <summary>
+    /// Volumetric haze near dust and glow strength at night (<c>SkyRenderer.VolumetricHazeNightStrength</c>).
+    /// </summary>
+    public float VolumetricHazeNightStrength = Enhancements.MeitouVolumetricHazeNightStrength;
 
     #endregion
 

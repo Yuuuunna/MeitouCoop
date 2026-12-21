@@ -696,7 +696,7 @@ sealed class SeatEcho
         {
             var current = facts.Orders.TryGetValue(id, out var existing) ? existing : own[id].Orders;
             on ??= (current & set.Order) == 0;
-            facts.Orders[id] = on.Value ? current | set.Order : current & ~set.Order;
+            facts.Orders[id] = Simulation.Player.Orders.After(current, set.Order, on.Value);
             if ((set.Order & CharacterOrders.Sneak) != 0 && !on.Value && own[id].Body is not null)
                 facts.StayingLow[id] = false;
         }
@@ -723,6 +723,8 @@ sealed class SeatEcho
     /// </summary>
     static void ApplyActiveSquad(Facts facts, ActiveSquadCommand active, WorldSnapshot snapshot)
     {
+        if (facts.ActiveSquad == active.Squad) return;
+
         bool owns = ClanSection.OwnsFaction(snapshot);
         int seat = snapshot.Viewer.SeatId;
         foreach (var squad in snapshot.PlayerSquads)
@@ -730,6 +732,7 @@ sealed class SeatEcho
             if (squad.Id == active.Squad && squad.ControlledBy(seat, owns))
             {
                 facts.ActiveSquad = squad.Id;
+                SquadManagement.SelectOnSwitch(snapshot.Viewer.Mode, facts.Selection, squad.Members);
                 return;
             }
         }

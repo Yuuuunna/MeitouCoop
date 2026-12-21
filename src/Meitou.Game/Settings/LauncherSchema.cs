@@ -88,6 +88,12 @@ static class LauncherSchema
             ShownWhen = new() { Key = WorldFrame.UpscalerSliders[0], Value = 5 },   // anti-aliasing at DLSS
             Renderer = VulkanRenderer,
         },
+        Graphics(WorldFrame.FsrVersionSlider, 0, UpscaleOptions.FsrVersions.Length - 1, 1, 2) with   // at FSR 3.1, the options' default
+        {
+            Labels = [.. UpscaleOptions.FsrVersions.Select(f => f.Name)],
+            ShownWhen = new() { Key = WorldFrame.UpscalerSliders[0], Value = 4 },   // anti-aliasing at FSR
+            Renderer = VulkanRenderer,
+        },
         Graphics(WorldFrame.SmaaQualitySlider, 0, PostOptions.MaxSmaaQuality, 1, 2) with
         {
             Labels = [.. LowMediumHigh, "Ultra"],
@@ -136,11 +142,16 @@ static class LauncherSchema
         Graphics(WorldFrame.WaterReflectionSlider, 0, 4, 1, 2) with { Labels = ["Off", "Landscape", "Characters", "Buildings", "Everything"] },
         Multiplier(WorldFrame.ReflectionRangeSlider, 0.1f, 50, 0.6f),
         Graphics(WorldFrame.ReflectionSamplesSlider, 0, 3, 1, 2) with { Labels = ["Off", "2x", "4x", "8x"] },
-        Graphics(WorldFrame.WaterGridSlider, 64, 1024, 64, WaterRenderer.DefaultGridSegments) with { Logarithmic = true },
-        Graphics(WorldFrame.WaterOceanSlider, 0, 2, 1, 2) with { Name = "Water wave resolution", Labels = ["64", "128", "256"] },
-        Multiplier(WorldFrame.WaterClaritySlider, 0.25f, 8, 0.5f),
-        Graphics(WorldFrame.FarWaterClaritySlider, 0, 1, 0.01f, 0.25f) with { Format = "0.00" },
-        Graphics(WorldFrame.WaterClearDistanceSlider, 1000, 100000, 100, 10000) with { Logarithmic = true },
+        // The Meitou water's own rows: shown while the water is Meitou (the Faithful water has no grid, wave maps or sea).
+        Graphics(WorldFrame.WaterGridSlider, 64, 1024, 64, WaterRenderer.DefaultGridSegments) with
+            { Logarithmic = true, ShownWhen = MeitouWater() },
+        Graphics(WorldFrame.WaterOceanSlider, 0, 1, 1, 1) with { Labels = ["128", "256"], ShownWhen = MeitouWater() },
+        Multiplier(WorldFrame.WaveScaleSlider, 0, WaveSet.MaxSeaScale, 1) with
+            { Step = 0.1f, Format = "0.0", ShownWhen = MeitouWater() },
+        Multiplier(WorldFrame.WaterClaritySlider, 0.25f, 8, 0.5f) with { ShownWhen = MeitouWater() },
+        Graphics(WorldFrame.FarWaterClaritySlider, 0, 1, 0.01f, 0.25f) with { Format = "0.00", ShownWhen = MeitouWater() },
+        Graphics(WorldFrame.WaterClearDistanceSlider, 1000, 100000, 100, 10000) with
+            { Logarithmic = true, ShownWhen = MeitouWater() },
         // Lighting: the technique choices first (WorldFrame.AddChoiceSliders), their defaults as a fresh WorldOptions' switches have them
         Graphics(WorldFrame.SunShadowsChoice, 0, 3, 1, ChoiceDefault(WorldFrame.SunShadowsChoice)) with
             { Labels = ["Off", "Faithful cascades", "Meitou cascades", "Traced (ray tracing)"] },
@@ -157,6 +168,10 @@ static class LauncherSchema
         Graphics(WorldFrame.ShadowCascadesSlider, ShadowPass.MinCascadeSetting, ShadowPass.MaxCascadeSetting, 1, MeitouShadowFit.DefaultCascades),
         Graphics(WorldFrame.HazeStrengthSlider, 0, 3, 0.01f, Enhancements.MeitouHazeStrength) with { Format = "0.00" },
         Graphics(WorldFrame.HazeDistanceSlider, 10000, 1000000, 1000, 250000) with { Logarithmic = true },
+        Graphics(WorldFrame.VolumetricHazeDayStrengthSlider, 0, 3, 0.05f, Enhancements.MeitouVolumetricHazeDayStrength) with
+            { Format = "0.00", Suffix = "x", ShownWhen = VolumetricHazeOn() },
+        Graphics(WorldFrame.VolumetricHazeNightStrengthSlider, 0, 3, 0.05f, Enhancements.MeitouVolumetricHazeNightStrength) with
+            { Format = "0.00", Suffix = "x", ShownWhen = VolumetricHazeOn() },
         Graphics(WorldFrame.PlanetshineStrengthSlider, 0, 200, 1, Enhancements.MeitouPlanetshineStrength),
         Graphics(WorldFrame.GiBounceIntensitySlider, 0, 4, 0.05f, Rendering.Gi.GiProbes.DefaultBounceIntensity) with { Format = "0.00" },
         Graphics(WorldFrame.GiBounceSaturationSlider, 0, 3, 0.05f, Rendering.Gi.GiProbes.DefaultBounceSaturation) with { Format = "0.00" },
@@ -180,8 +195,12 @@ static class LauncherSchema
             Labels = ["Off", "Quarter resolution", "Half resolution", "Automatic", "Full resolution"],
         },
         Graphics(WorldFrame.ParticleSliders[1], 0.1f, 1, 0.05f, 1) with { Format = "0.00", Suffix = "x" },
-        Graphics(WorldFrame.ToneMapSlider, 1, 4, 1, 3) with { Labels = ["Shoulder", "ACES", "Hybrid", "AgX"] },
-        Graphics(WorldFrame.ToneMixSlider, 0, 1, 0.05f, 0.75f) with { Format = "0.00" },
+        Graphics(WorldFrame.ToneMapSlider, 1, 4, 1, 1) with { Labels = ["Shoulder", "ACES", "Hybrid", "AgX"] },
+        Graphics(WorldFrame.ToneMixSlider, 0, 1, 0.05f, 0.75f) with
+        {
+            Format = "0.00",
+            ShownWhen = new() { Key = WorldFrame.ToneMapSlider, Value = 3 },
+        },
         Graphics(WorldFrame.GradingSlider, 0, 1, 1, 1) with { Name = "Colour grading", Labels = ["Off", "On"] },
         Graphics(WorldFrame.HeatHazeStrengthSlider, 0, 3, 0.05f, Enhancements.MeitouHeatHazeStrength) with { Format = "0.00" },
         Graphics(WorldFrame.NightGradeStrengthSlider, 0, 1, 0.05f, NightGrade.MeitouStrength) with { Format = "0.00" },
@@ -261,6 +280,16 @@ static class LauncherSchema
     }
 
     /// <summary>
+    /// The water switch on its Meitou side.
+    /// </summary>
+    static SettingCondition MeitouWater() => new() { Key = SettingsMenu.SwitchKey("Water"), Value = 1 };
+
+    /// <summary>
+    /// The volumetric haze switch on.
+    /// </summary>
+    static SettingCondition VolumetricHazeOn() => new() { Key = SettingsMenu.SwitchKey(WorldFrame.VolumetricHazeSwitch), Value = 1 };
+
+    /// <summary>
     /// The sun shadows' choice at its traced position (3): at none of 0, 1 and 2 (an older launcher, which knows no Not, shows the row).
     /// </summary>
     static SettingCondition SunTraced()
@@ -294,7 +323,10 @@ static class LauncherSchema
         // last).
         foreach (var e in WorldFrame.LiveSwitches(new WorldOptions(), () => null, () => null, () => null)
                      .Where(e => !LookPresets.HiddenSwitch(e.Name) && !WorldFrame.ChoiceDrivenSwitches.Contains(e.Name)))
-            yield return Switch(e.Name, e.Faithful is "off" or "none" ? "Off" : $"Faithful: {e.Faithful}", $"Meitou: {e.Meitou}", e.IsMeitou);
+            yield return Switch(e.Name,
+                e.Optional || e.Faithful is "off" or "none" ? "Off" : $"Faithful: {e.Faithful}",
+                e.Optional ? "On" : $"Meitou: {e.Meitou}",
+                e.IsMeitou);
 
         // The hybrid GI's parts (--gi-hybrid), on at start.
         yield return Switch(WorldFrame.GiRelocateSwitch, "Off", "On", true);

@@ -106,7 +106,7 @@ public sealed partial class PopulationSystem
             if (_wildSites![i].Kind != WildKind.Sector || _wildStates[i].Status != SiteStatus.Loaded) continue;
             foreach (int id in _wildStates[i].Squads)
             {
-                if (world.Squads.Find(id) is not { } squad || !table.TryResolveNext(squad.Leader, out int slot) || !table.IsAlive(squad.Leader))
+                if (world.Squads.Find(id) is not { } squad || !TryPatrolLeader(world, table, squad, out int slot))
                     continue;
 
                 var zone = StandingZone(world, slot);
@@ -121,7 +121,7 @@ public sealed partial class PopulationSystem
             if (site.Kind != WildKind.Sector || _wildStates[i].Status != SiteStatus.Loaded) continue;
             foreach (int id in _wildStates[i].Squads)
             {
-                if (world.Squads.Find(id) is not { } squad || !table.TryResolveNext(squad.Leader, out int slot) || !table.IsAlive(squad.Leader))
+                if (world.Squads.Find(id) is not { } squad || !TryPatrolLeader(world, table, squad, out int slot))
                     continue;
 
                 _sectorSeen.Add(id);
@@ -316,11 +316,18 @@ public sealed partial class PopulationSystem
 
         // The next is drawn near the point, or once the leader's move to it is over, also short of it (Task_Patrol's update, FUN_1405c6b30 mode 1).
         bool near = Vector2.DistanceSquared(at, patrol.Point) <= patrol.Arrive * patrol.Arrive;
-        if (patrol.Picks > 0 && !near && !AiSystem.PatrolMoveOver(table.Previous[slot], patrol.Point)) return;
+        if (patrol.Picks > 0 && squad.PatrolPoint is not null && !near && !AiSystem.PatrolMoveOver(table.Previous[slot], patrol.Point)) return;
 
-        if (PatrolPoint(world, squad, group, zone, at, patrol.Picks) is not { } next) return;
+        if (PatrolPoint(world, squad, group, zone, at, patrol.Picks) is not { } next)
+        {
+            // Advance picks on failure so the next pass hashes a fresh sector/spot instead of deterministically retrying the same failing one forever.
+            _homelessPatrols[squad.Id] = (patrol.Point, patrol.Picks + 1, patrol.Arrive);
+            return;
+        }
+
         _homelessPatrols[squad.Id] = (next.Point, patrol.Picks + 1, PointArrive);
         squad.PatrolPoint = next.Point;
+        if (world.Settings.Server is not null && table.Cold(slot)?.Ai is { } mind) mind.Replan = true;
     }
 
     /// <summary>
@@ -328,6 +335,16 @@ public sealed partial class PopulationSystem
     /// </summary>
     static bool Patrols(CharacterCold? leader) =>
         leader?.Ai is { Goal.Task.Type: TaskType.Patrol } || leader?.Running is { Source: TaskSource.Order, Row: TaskType.Patrol };
+
+    /// <summary>
+    /// Resolves the living effective leader of <paramref name="squad"/> for patrol tracking, falling back to <see cref="ActingLeader"/> when
+    /// <see cref="Squad.Leader"/> is dead or down.
+    /// </summary>
+    bool TryPatrolLeader(World world, CharacterTable table, Squad squad, out int slot)
+    {
+        var leader = ActingLeader(world, squad);
+        return table.TryResolveNext(leader, out slot) && table.IsAlive(leader);
+    }
 
     /// <summary>
     /// The loaded squads outside the homeless sectors (a town's, a platoon's) whose leader acts a PATROL goal walk from sector to sector as well
@@ -338,7 +355,7 @@ public sealed partial class PopulationSystem
         var table = world.Characters;
         foreach (var squad in world.Squads.All)
         {
-            if (_sectorSeen.Contains(squad.Id) || !table.TryResolveNext(squad.Leader, out int slot) || !table.IsAlive(squad.Leader)) continue;
+            if (_sectorSeen.Contains(squad.Id) || !TryPatrolLeader(world, table, squad, out int slot)) continue;
             var p = table.Previous[slot].Position;
             var (cx, cz) = WeatherAreas.CellOf(p.X, p.Z);
             int group = PatrolGroupOf(world, squad, _data.Biomes!.GroupOf(cx, cz));
@@ -714,8 +731,6 @@ public sealed partial class PopulationSystem
     /// </summary>
     void RefillSectors(World world)
     {
-        if (world.SuppressVanillaPopulationMagic) return;
-
         var groups = _data.Biomes!.Groups;
 
         // Each zone's load (intact squads 1, the others 0.5) and its intact count (the original's sets B and C, FUN_1408f6d20), by where the

@@ -231,7 +231,7 @@ sealed class GameModFrameHost(GameHost host) : IModFrameHost
     {
         var objects = host.ActiveObjects;
         float? structure = objects?.SceneStructureHit(origin, direction, limit);
-        float? closed = objects?.ClosedBuildingHit(origin, direction, limit, drawn: false, physical: true);
+        float? closed = objects?.ClosedBuildingHit(origin, direction, limit, drawn: false, ownInside: false, physical: true);
         if (closed is { } t && t < (structure ?? limit)) structure = t;
 
         var hit = Ui.Picking.SceneBuildingHit(origin, direction, structure ?? limit) ?? structure;

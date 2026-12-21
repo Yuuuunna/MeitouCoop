@@ -14,6 +14,21 @@ public readonly record struct PathRequest(
     /// A client route proposal for the path worker to validate against the server's mesh.
     /// </summary>
     internal byte[]? Route { get; init; }
+
+    /// <summary>
+    /// Full road waypoints for a committed road route continuation (null for an ordinary search).
+    /// </summary>
+    internal RoadWaypoint[]? RoadWaypoints { get; init; }
+
+    /// <summary>
+    /// Start index in <see cref="RoadWaypoints"/> for the continuation.
+    /// </summary>
+    internal int RoadStartIndex { get; init; }
+
+    /// <summary>
+    /// Cached exit-reachability proof from the character's previous road answer so unchanged worlds skip re-checking the exit.
+    /// </summary>
+    internal RoadExitProof RoadExitChecked { get; init; }
 }
 
 /// <summary>
@@ -51,7 +66,7 @@ public sealed class PathService : IDisposable
     /// The requests waiting for a path thread (empty for a synchronous service), guarded by <see cref="_gate"/>; replaced when the service starts
     /// as a server's.
     /// </summary>
-    PathQueue _queue = new(perOwner: false, int.MaxValue);
+    PathQueue _queue = new(perOwner: true, int.MaxValue);
     /// <summary>
     /// The lock over <see cref="_queue"/>, <see cref="_started"/> and <see cref="_closed"/>; the path threads wait on it for work.
     /// </summary>
@@ -115,6 +130,17 @@ public sealed class PathService : IDisposable
     public const int NpcOwner = -1;
 
     /// <summary>
+    /// The owner of a direct player order's request in singleplayer, kept separate from autonomous player jobs and NPCs so player clicks respond
+    /// promptly in dense worlds.
+    /// </summary>
+    internal const int PlayerOrderOwner = 1;
+
+    /// <summary>
+    /// The owner of an autonomous player character's request (jobs, followers, goals) in singleplayer, kept separate from NPCs.
+    /// </summary>
+    internal const int PlayerOwner = 2;
+
+    /// <summary>
     /// The path threads that take only short requests when <paramref name="anyRequest"/> threads take any (engine choice: a quarter of them, at
     /// least one).
     /// </summary>
@@ -175,12 +201,19 @@ public sealed class PathService : IDisposable
         float roadPreference = 0) => Submit(character, owner, from, to, radius, water, roadPreference, null);
 
     /// <summary>
-    /// Queues a request with an optional route to check on the same worker that would search for the path.
+    /// Queues a request with an optional route to check or road waypoints to continue on the same worker that would search for the path.
     /// </summary>
-    internal long Submit(CharacterId character, int owner, Vector3 from, Vector3 to, float radius, WaterCost water, float roadPreference, byte[]? route)
+    internal long Submit(CharacterId character, int owner, Vector3 from, Vector3 to, float radius, WaterCost water, float roadPreference,
+        byte[]? route, RoadWaypoint[]? roadWaypoints = null, int roadStartIndex = 0, RoadExitProof roadExitChecked = default)
     {
         long id = Interlocked.Increment(ref _nextId);
-        var request = new PathRequest(id, character, from, to, radius, water, roadPreference) { Route = route };
+        var request = new PathRequest(id, character, from, to, radius, water, roadPreference)
+        {
+            Route = route,
+            RoadWaypoints = roadWaypoints,
+            RoadStartIndex = roadStartIndex,
+            RoadExitChecked = roadExitChecked,
+        };
 
         if (IsSynchronous)
         {
@@ -269,9 +302,18 @@ public sealed class PathService : IDisposable
     /// </summary>
     PathAnswer Answer(PathRequest r)
     {
+        if (r.RoadWaypoints is { } waypoints
+            && NavAdapter.ContinueRoad(_walkability, r.From, r.To, waypoints, r.RoadStartIndex, r.RoadExitChecked, r.Radius, r.Water,
+                r.RoadPreference) is { } roadPath)
+        {
+            return new(r.Id, r.Character, roadPath);
+        }
+
+        List<(Vector2 Point, float Width)>? roadVia = null;
+        bool roadsChecked = false;
         if (r.Route is { } route)
         {
-            if (ClientCorridor.Validate(_walkability, r, route) is { } validated)
+            if (ClientCorridor.Validate(_walkability, r, route, out roadVia, out roadsChecked) is { } validated)
             {
                 Interlocked.Increment(ref _routesAccepted);
                 return new(r.Id, r.Character, validated);
@@ -280,9 +322,16 @@ public sealed class PathService : IDisposable
             Interlocked.Increment(ref _routesRejected);
         }
 
-        bool agentQuery = r.Radius > 0 || r.Water.IsSet || r.RoadPreference > 0;
+        if (roadVia is not null
+            && NavAdapter.FindPathWithRoad(_walkability, r.From, r.To, r.Radius, r.Water, r.RoadPreference, roadVia) is { } fromRoad)
+        {
+            return new(r.Id, r.Character, fromRoad);
+        }
+
+        float roadPref = roadsChecked ? 0 : r.RoadPreference;
+        bool agentQuery = r.Radius > 0 || r.Water.IsSet || roadPref > 0;
         var path = agentQuery && _walkability is IAgentWalkability agent
-            ? agent.FindPath(r.From, r.To, r.Radius, r.Water, r.RoadPreference)
+            ? agent.FindPath(r.From, r.To, r.Radius, r.Water, roadPref)
             : _walkability.FindPath(r.From, r.To);
 
         return new(r.Id, r.Character, path);
@@ -309,8 +358,8 @@ public sealed class PathService : IDisposable
     }
 
     /// <summary>
-    /// The next request for a path thread (<see cref="PathQueue.TryTake"/>); it waits for one, and gives
-    /// null once the service has stopped and nothing it takes is left.
+    /// The next request for a path thread (<see cref="PathQueue.TryTake(bool, Predicate{PathRequest}, out PathRequest, out int)"/>); it drops stale
+    /// queued entries in place, waits for a live one, and gives null once the service has stopped and nothing it takes is left.
     /// </summary>
     PathRequest? Take(bool nearOnly)
     {
@@ -318,7 +367,14 @@ public sealed class PathService : IDisposable
         {
             while (true)
             {
-                if (_queue.TryTake(nearOnly, out var request)) return request;
+                bool found = _queue.TryTake(nearOnly, IsStale, out var request, out int dropped);
+                if (dropped > 0)
+                {
+                    Interlocked.Add(ref _skipped, dropped);
+                    Interlocked.Add(ref _pending, -dropped);
+                }
+
+                if (found) return request;
                 if (_closed) return null;
 
                 Monitor.Wait(_gate);

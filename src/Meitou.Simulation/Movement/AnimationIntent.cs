@@ -69,9 +69,13 @@ public enum AnimationIntentFlags : ushort
     /// </summary>
     Animal = 1 << 13,
     /// <summary>
+    /// The server is playing the humanoid get-up action. No technique is active, so its progress field carries the action clock.
+    /// </summary>
+    GettingUp = 1 << 14,
+    /// <summary>
     /// Direct motion requests combat footwork even without an AI combat target.
     /// </summary>
-    DirectStance = 1 << 14,
+    DirectStance = 1 << 15,
 }
 
 /// <summary>
@@ -127,7 +131,8 @@ public sealed record AnimationIntent
     public int Technique { get; init; } = -1;
 
     /// <summary>
-    /// Normalised progress (0..1) of <see cref="Technique"/>.
+    /// Normalised progress (0..1) of <see cref="Technique"/>, or clip seconds including the ragdoll blend delay for
+    /// <see cref="AnimationIntentFlags.GettingUp"/>.
     /// </summary>
     public float TechniqueProgress { get; init; }
 

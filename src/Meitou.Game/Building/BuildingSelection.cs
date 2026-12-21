@@ -126,10 +126,26 @@ sealed class BuildingSelection(PlayerInterface player)
     public List<(string Key, float Floor, Vector4 Colour)> OutlinedBuildings(bool hover)
     {
         var list = new List<(string Key, float Floor, Vector4 Colour)>(2);
-        if (Selected is { } b) list.Add((b.Instance, b.Position.Y, PointerView.WhiteOutline));
+        if (Selected is { } b) list.Add((b.Instance, OutlineFloor(b), PointerView.WhiteOutline));
         if (hover && player.PointerPanel.HoverBuilding is { } h && h.Key != Selected?.Instance) list.Add(h);
         list.AddRange(player.TownShops.Outlines());
         return list;
+    }
+
+    /// <summary>
+    /// The height <paramref name="building"/>'s outline stops at: where it is placed, or the lowest drawn ground under its footprint (the hull's
+    /// corners and its centre) where that is higher, so a building sunk into the ground is outlined only above it (Black Desert City's Robotics
+    /// Shop and Large Storage stand about 140 and 157 units under it, #2965). One with no hull (furniture, a camp's building) keeps its placed height:
+    /// the interior view clears the ground over what it shows.
+    /// </summary>
+    internal float OutlineFloor(SelectedBuilding building)
+    {
+        var at = building.Position;
+        if (building.Hull is not { Length: > 0 } hull) return at.Y;
+
+        float ground = player.Ground(at.X, at.Z);
+        foreach (var corner in hull) ground = MathF.Min(ground, player.Ground(corner.X, corner.Y));
+        return MathF.Max(at.Y, ground);
     }
 
     /// <summary>
@@ -155,6 +171,44 @@ sealed class BuildingSelection(PlayerInterface player)
         var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, PlacementCheck.YawOf(site.Rotation));
         var hull = footprint is { } f ? f.Place(site.Position, rotation) : null;
         return new(name, null, owner, null, site.Id, site.Id, site.Position, hull, Record: site.Record);
+    }
+
+    /// <summary>
+    /// A level-data building placement as a selected building, with its live world info and ground-adjusted position.
+    /// </summary>
+    SelectedBuilding LevelBuilding(BuildServices host, Data.World.BuildingPlacement b, Vector2[]? hull = null, float? worldY = null)
+    {
+        float y = worldY ?? b.WorldY ?? player.Ground(b.Position.X, b.Position.Z) + b.Position.Y;
+        hull ??= (host.Placement.Footprint(b.BuildingId) ?? host.Placement.Plot(b.BuildingId))?.Place(b.Position, b.Rotation);
+        var info = host.WorldInfo(b);
+        var position = new Vector3(b.Position.X, y, b.Position.Z);
+        return new(info.Name, info.Type, info.Owner, info.Town, null, b.Key, position, hull,
+            info.PublicDay, info.PublicNight, b.BuildingId, info.Destroyed) { Placement = b };
+    }
+
+    /// <summary>
+    /// Selects the player site or level-data house <paramref name="instance"/> standing near <paramref name="position"/>, returning its world
+    /// position when found.
+    /// </summary>
+    internal Vector3? SelectHouse(string instance, Vector3 position)
+    {
+        if (player.Session.CurrentSnapshot.Buildings.FirstOrDefault(s => s.Id == instance) is { } site)
+        {
+            var selected = SiteBuilding(site);
+            SetBuilding(selected);
+            return selected.Position;
+        }
+
+        if (player.Build.Services is { } host
+            && host.Placement.StaticPlacementsAround(new Vector2(position.X, position.Z), HouseReach)
+                .FirstOrDefault(p => p.Key == instance) is { } placement)
+        {
+            var selected = LevelBuilding(host, placement);
+            SetBuilding(selected);
+            return selected.Position;
+        }
+
+        return null;
     }
 
     #endregion
@@ -208,10 +262,7 @@ sealed class BuildingSelection(PlayerInterface player)
 
                 bestT = t;
                 level = candidate;
-                var info = host.WorldInfo(b);
-                var position = new Vector3(b.Position.X, y, b.Position.Z);
-                best = new(info.Name, info.Type, info.Owner, info.Town, null, b.Key, position, hull,
-                    info.PublicDay, info.PublicNight, b.BuildingId, info.Destroyed) { Placement = b };
+                best = LevelBuilding(host, b, hull, y);
             }
         }
 

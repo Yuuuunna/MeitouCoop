@@ -61,6 +61,12 @@ public interface IAppearanceSource
     CharacterAppearance? CreateAnimal(string recordId, string? backpackId) => null;
 
     /// <summary>
+    /// The look of an ANIMAL_CHARACTER record of RACE <paramref name="raceId"/> (null: the record's default race) wearing the CONTAINER
+    /// <paramref name="backpackId"/> (null: no bag). Null: no look.
+    /// </summary>
+    CharacterAppearance? CreateAnimal(string recordId, string? backpackId, string? raceId) => CreateAnimal(recordId, backpackId);
+
+    /// <summary>
     /// A random name for a <c>named</c> CHARACTER of the sex (<see cref="NamePool"/>); null: none (no lists).
     /// </summary>
     string? RandomName(bool female, ulong roll) => null;
@@ -78,10 +84,15 @@ public interface IAppearanceSource
 public sealed class GeneratedAppearances(GameDatabase db, string installRoot) : IAppearanceSource
 {
     /// <summary>
-    /// One look per ANIMAL_CHARACTER and worn bag (nothing of an animal's is rolled): every animal of a record wearing the same bag shares it, so the
-    /// renderer builds one asset per species and bag. The record's own look (as it is made) is keyed by the record id alone.
+    /// Cache key for shared animal appearances: record id, chosen RACE id, and worn backpack id (null: no bag).
     /// </summary>
-    readonly ConcurrentDictionary<string, CharacterAppearance?> _animals = new(StringComparer.Ordinal);
+    readonly record struct AnimalLookKey(string RecordId, string RaceId, string? BackpackId);
+
+    /// <summary>
+    /// One look per ANIMAL_CHARACTER, rolled RACE and worn bag: every animal of a record and race wearing the same bag shares it, so the renderer
+    /// builds one asset per species variant and bag.
+    /// </summary>
+    readonly ConcurrentDictionary<AnimalLookKey, CharacterAppearance?> _animals = new();
 
     /// <summary>
     /// The look of a CHARACTER or ANIMAL_CHARACTER record rolled from <paramref name="seed"/>, with no squad template.
@@ -97,11 +108,12 @@ public sealed class GeneratedAppearances(GameDatabase db, string installRoot) : 
             : Create(recordId, factionId, seed, templateId, [new GameReference(raceId, new ReferenceValues(1, 0, 0))]);
 
     /// <summary>
-    /// The look of a CHARACTER record rolled from <paramref name="seed"/> (<paramref name="templateId"/>: the squad template it is made for); an
-    /// animal's is its species' one look. Null, with a warning once per record, when the look cannot be built.
+    /// The look of a CHARACTER or ANIMAL_CHARACTER record rolled from <paramref name="seed"/> (<paramref name="templateId"/>: the squad template it
+    /// is made for; a template's <c>race override</c> applies only to CHARACTERs, matching <c>Faction::chooseARace</c>). Null, with a warning once
+    /// per record, when the look cannot be built.
     /// </summary>
     public CharacterAppearance? Create(string recordId, string? factionId, int seed, string? templateId) =>
-        Create(recordId, factionId, seed, templateId, db.Find(templateId ?? "")?.GetReferences("race override"), female: null, allowedRaces: null);
+        Create(recordId, factionId, seed, templateId, explicitRaceOverride: null, female: null, allowedRaces: null);
 
     /// <summary>
     /// As the 4-argument <c>Create</c>, applying <paramref name="options"/> (<see cref="SpawnOptions.RaceOverrides"/>,
@@ -112,7 +124,7 @@ public sealed class GeneratedAppearances(GameDatabase db, string installRoot) : 
         if (options is null || !options.HasLookOverrides)
             return Create(recordId, factionId, seed, templateId);
 
-        IReadOnlyList<GameReference>? raceOverride = null;
+        IReadOnlyList<GameReference>? explicitOverride = null;
         if (options.RaceOverrides is { Count: > 0 } explicitRaces)
         {
             List<GameReference>? refs = null;
@@ -122,26 +134,29 @@ public sealed class GeneratedAppearances(GameDatabase db, string installRoot) : 
                 refs ??= new List<GameReference>(explicitRaces.Count);
                 refs.Add(new GameReference(rw.RaceId, new ReferenceValues(rw.Weight, 0, 0)));
             }
-            raceOverride = refs;
+            explicitOverride = refs;
         }
-        raceOverride ??= db.Find(templateId ?? "")?.GetReferences("race override");
-        return Create(recordId, factionId, seed, templateId, raceOverride, options.Female, options.AllowedRaces);
+
+        return Create(recordId, factionId, seed, templateId, explicitOverride, options.Female, options.AllowedRaces);
     }
 
     /// <summary>
-    /// The look with <paramref name="raceOverride"/> (RACE references, the value 0 the weight) winning over the CHARACTER's races when it has any.
+    /// The look with <paramref name="explicitRaceOverride"/> (RACE references, value 0 the weight) winning over the record's races when given; a
+    /// squad template's <c>race override</c> applies only to CHARACTERs (<c>Faction::chooseARace</c> skips it for ANIMAL_CHARACTER).
     /// </summary>
-    CharacterAppearance? Create(string recordId, string? factionId, int seed, string? templateId, IReadOnlyList<GameReference>? raceOverride,
-        bool? female = null, IReadOnlySet<string>? allowedRaces = null)
+    CharacterAppearance? Create(string recordId, string? factionId, int seed, string? templateId,
+        IReadOnlyList<GameReference>? explicitRaceOverride, bool? female = null, IReadOnlySet<string>? allowedRaces = null)
     {
         try
         {
             if (db.Find(recordId) is { Type: FcsRecordType.AnimalCharacter } animal)
             {
-                return _animals.GetOrAdd(recordId, static (_, s) => BuildAnimal(() => CharacterAppearance.BuildAnimal(s.db, s.installRoot, s.animal)),
-                    (db, installRoot, animal));
+                var faction = factionId is not null ? CharacterAppearance.Find(db, factionId, FcsRecordType.Faction) : null;
+                var race = CharacterGenerator.ChooseAnimalRace(db, animal, seed, faction, explicitRaceOverride, allowedRaces);
+                return AnimalLook(animal, CharacterAppearance.DefaultAnimalBackpack(db, animal), race);
             }
 
+            var raceOverride = explicitRaceOverride ?? db.Find(templateId ?? "")?.GetReferences("race override");
             var options = new CharacterOptions
             {
                 Seed = seed,
@@ -161,17 +176,48 @@ public sealed class GeneratedAppearances(GameDatabase db, string installRoot) : 
     }
 
     /// <summary>
-    /// The look of an ANIMAL_CHARACTER wearing the CONTAINER <paramref name="backpackId"/> (null: none), shared by every animal of the record wearing
-    /// it; null when the record is no animal or its look cannot be built.
+    /// The look of an ANIMAL_CHARACTER wearing the CONTAINER <paramref name="backpackId"/> (null: none) using its default race; null when the record
+    /// is no animal or its look cannot be built.
     /// </summary>
-    public CharacterAppearance? CreateAnimal(string recordId, string? backpackId)
+    public CharacterAppearance? CreateAnimal(string recordId, string? backpackId) => CreateAnimal(recordId, backpackId, null);
+
+    /// <summary>
+    /// The look of an ANIMAL_CHARACTER of RACE <paramref name="raceId"/> (null: the record's default race) wearing the CONTAINER
+    /// <paramref name="backpackId"/> (null: none), shared by every animal of that record, race and bag; null when the record is no animal or its
+    /// look cannot be built.
+    /// </summary>
+    public CharacterAppearance? CreateAnimal(string recordId, string? backpackId, string? raceId)
     {
         if (db.Find(recordId) is not { Type: FcsRecordType.AnimalCharacter } animal) return null;
 
+        var race = raceId is not null && db.Find(raceId) is { Type: FcsRecordType.Race } chosen
+            ? chosen
+            : DefaultAnimalRace(animal);
+        if (race is null) return null;
+
         var backpack = backpackId is null ? null : db.Find(backpackId);
-        return _animals.GetOrAdd($"{recordId}|{backpackId}", static (_, s) =>
-            BuildAnimal(() => CharacterAppearance.BuildAnimal(s.db, s.installRoot, s.animal, s.backpack)), (db, installRoot, animal, backpack));
+        return AnimalLook(animal, backpack, race);
     }
+
+    /// <summary>
+    /// The shared look for <paramref name="animal"/> of <paramref name="race"/> wearing <paramref name="backpack"/> (null: none).
+    /// </summary>
+    CharacterAppearance? AnimalLook(GameRecord animal, GameRecord? backpack, GameRecord race) =>
+        _animals.GetOrAdd(
+            new AnimalLookKey(animal.StringId, race.StringId, backpack?.StringId),
+            static (_, s) => BuildAnimal(() => CharacterAppearance.BuildAnimal(s.db, s.installRoot, s.animal, s.backpack, s.race)),
+            (db, installRoot, animal, backpack, race));
+
+    /// <summary>
+    /// The fallback RACE for an ANIMAL_CHARACTER when no rolled or saved race id was given: its default race
+    /// (<see cref="CharacterAppearance.AnimalRaceId"/>), else Greenlander; null when neither exists in the database.
+    /// </summary>
+    GameRecord? DefaultAnimalRace(GameRecord animal) =>
+        CharacterAppearance.AnimalRaceId(animal) is { } id && db.Find(id) is { Type: FcsRecordType.Race } found
+            ? found
+            : db.Find(CharacterGenerator.DefaultRaceId) is { Type: FcsRecordType.Race } fallback
+                ? fallback
+                : null;
 
     /// <summary>
     /// An animal's look from <paramref name="build"/>; null when its record names no race.
@@ -230,7 +276,8 @@ public sealed class GeneratedAppearances(GameDatabase db, string installRoot) : 
     {
         try
         {
-            if (db.Find(recordId) is { Type: FcsRecordType.AnimalCharacter }) return Create(recordId, null, loadout.Seed);
+            if (db.Find(recordId) is { Type: FcsRecordType.AnimalCharacter })
+                return CreateAnimal(recordId, loadout.Backpack?.Record.StringId, loadout.Race.StringId);
 
             return CharacterAppearance.Build(db, installRoot, recordId, new CharacterOptions { Loadout = loadout, Shaved = shaved });
         }
@@ -405,6 +452,47 @@ public sealed class PopulationData
     public int BuildingsRevision => Volatile.Read(ref _buildingsRevision);
 
     /// <summary>
+    /// Index of the level buildings by instance id and full key, in site and building order. A bare id can occur in several zones.
+    /// </summary>
+    sealed record BuildingIndex(int Revision, ILookup<string, (TownBuilding Building, Vector3 Town)> Entries);
+
+    /// <summary>
+    /// Last complete index, shared by readers until the building lists change.
+    /// </summary>
+    volatile BuildingIndex? _buildingIndex;
+
+    /// <summary>
+    /// Candidates for a level host lookup. Preserve the scan order so equal distances still pick the first building.
+    /// </summary>
+    internal IEnumerable<(TownBuilding Building, Vector3 Town)> BuildingsNamed(string instance)
+    {
+        int revision = BuildingsRevision;
+        var index = _buildingIndex;
+        if (index is null || index.Revision != revision)
+        {
+            var entries = BuildingNames().ToLookup(static e => e.Name, static e => (e.Building, e.Town), StringComparer.Ordinal);
+            _buildingIndex = index = new BuildingIndex(revision, entries);
+        }
+
+        return index.Entries[instance];
+    }
+
+    /// <summary>
+    /// Both names accepted by a host lookup, once each.
+    /// </summary>
+    IEnumerable<(string Name, TownBuilding Building, Vector3 Town)> BuildingNames()
+    {
+        foreach (var town in Sites)
+        {
+            foreach (var building in town.Buildings)
+            {
+                yield return (building.InstanceId, building, town.Position);
+                if (building.Key != building.InstanceId) yield return (building.Key, building, town.Position);
+            }
+        }
+    }
+
+    /// <summary>
     /// Puts <paramref name="building"/> into the list of the town with placement id <paramref name="town"/>, replacing one of its key; the town's
     /// index, -1 when there is no such town.
     /// </summary>
@@ -486,15 +574,13 @@ public sealed class PopulationData
     }
 
     /// <summary>
-    /// The keys of town <paramref name="site"/>'s buildings any human faction owns (<see cref="Locks.FixtureRegistry.PlayerOwnedIn"/> of each).
+    /// The buildings kept out of resident housing by any human faction, or the game data's player before a game starts.
     /// </summary>
     public HashSet<string> PlayerOwnedIn(World world, int site)
     {
-        var factions = PlayerFactionsOf(world);
-        var owned = world.Fixtures.PlayerOwnedIn(this, site, factions[0]);
+        if (!world.Player.Exists) return world.Fixtures.PlayerOwnedIn(this, site, PlayerFaction);
 
-        for (int i = 1; i < factions.Length; i++) owned.UnionWith(world.Fixtures.PlayerOwnedIn(this, site, factions[i]));
-        return owned;
+        return world.Fixtures.HumanHomes(world, this, site);
     }
 
     /// <summary>
@@ -624,65 +710,6 @@ public sealed class PopulationData
     public int FactionOfSite(int site) => (uint)site < (uint)_siteFactions.Length ? _siteFactions[site] : -1;
 
     /// <summary>
-    /// Explicit per-site faction owner overrides set via <c>PopulationSystem.SetSiteOwner</c> (site index -> faction index), persisted in
-    /// <c>TownStates</c> under <c>meitou owner faction</c>.
-    /// </summary>
-    Dictionary<int, int> _ownerOverrides = [];
-
-    /// <summary>
-    /// Whether any site currently has an explicit faction owner override.
-    /// </summary>
-    internal bool HasSiteOwnerOverrides => _ownerOverrides.Count > 0;
-
-    /// <summary>
-    /// Explicit site owner overrides for deterministic hashing and persistence.
-    /// </summary>
-    internal IReadOnlyDictionary<int, int> SiteOwnerOverrides => _ownerOverrides;
-
-    /// <summary>
-    /// Reads the explicit faction owner override for <paramref name="site"/>, if set.
-    /// </summary>
-    internal bool TryGetSiteOwnerOverride(int site, out int faction) => _ownerOverrides.TryGetValue(site, out faction);
-
-    /// <summary>
-    /// Sets the live owning faction of <paramref name="site"/> directly (supporting static and runtime <c>RegisterNpcFaction</c> factions),
-    /// invalidating cached spatial and ownership indices.
-    /// </summary>
-    internal void SetSiteOwnerOverride(int site, int faction)
-    {
-        if ((uint)site >= (uint)_siteFactions.Length) return;
-
-        _siteFactions[site] = faction;
-        _ownerOverrides[site] = faction;
-        _siteFactionsVersion++;
-    }
-
-    /// <summary>
-    /// Shifts site faction indices at or above <paramref name="threshold"/> when a runtime NPC faction is inserted before player clans.
-    /// </summary>
-    internal void ShiftSiteOwnersFrom(int threshold)
-    {
-        bool changed = false;
-        for (int i = 0; i < _siteFactions.Length; i++)
-        {
-            if (_siteFactions[i] < threshold) continue;
-            _siteFactions[i]++;
-            changed = true;
-        }
-
-        if (_ownerOverrides.Count > 0)
-        {
-            var copy = _ownerOverrides.ToArray();
-            _ownerOverrides.Clear();
-            foreach (var (site, owner) in copy)
-                _ownerOverrides[site] = owner >= threshold ? owner + 1 : owner;
-            changed = true;
-        }
-
-        if (changed) _siteFactionsVersion++;
-    }
-
-    /// <summary>
     /// Puts <paramref name="replacement"/> in the town's place, or the town's own record back (null): the original's <c>FUN_1409fe7a0</c>, whose town
     /// then reads everything from it and takes its <c>faction</c> when it names one (docs/game/factions-squads-towns.md "Town overrides").
     /// </summary>
@@ -691,7 +718,6 @@ public sealed class PopulationData
         var s = Sites[site];
         s.Replace(replacement);
         if (site < _siteFactions.Length) _siteFactions[site] = s.Town.Faction is { } fid ? FactionIndex(fid) : -1;
-        _ownerOverrides.Remove(site);
         _siteFactionsVersion++;
     }
 
@@ -704,11 +730,6 @@ public sealed class PopulationData
         foreach (var s in Sites)
         {
             if (s.Replacement is not null || s.UnknownReplacement is not null) SetReplacement(s.Index, null);
-            else if (_ownerOverrides.Remove(s.Index) && s.Index < _siteFactions.Length)
-            {
-                _siteFactions[s.Index] = s.Town.Faction is { } fid ? FactionIndex(fid) : -1;
-                _siteFactionsVersion++;
-            }
         }
 
         Guests.Clear();
@@ -789,6 +810,7 @@ public sealed class PopulationData
     void ClearRelays()
     {
         foreach (var s in Sites) s.ClearRelays();
+        _buildingIndex = null;
         lock (_turrets) _turrets.Clear();
     }
 
@@ -865,8 +887,7 @@ public sealed class PopulationData
         copy._relations.PlayerFaction = Relations.PlayerFaction;
         copy._factions = copy._relations.Factions;
         copy._factionIndex = null;
-        copy._siteFactions = [.. Sites.Select(s => s.Town.Faction is { } fid ? copy.FactionIndex(fid) : -1)];
-        copy._ownerOverrides = [];
+        copy._siteFactions = (int[])_siteFactions.Clone();
         return copy;
     }
 
@@ -1083,6 +1104,12 @@ public sealed class PopulationData
     /// when absent.
     /// </summary>
     public int WildlifeFaction => FactionIndex("3943-gamedata.base");
+
+    /// <summary>
+    /// Whether human faction <paramref name="human"/> has joined the Shinobi Thieves (<c>14491-rebirth.mod</c>, the Thieves Guild): its rank there
+    /// is above 0, as the faction's dialogue tests it (DC_FACTION_RANK; docs/game/factions-squads-towns.md "Faction rank").
+    /// </summary>
+    public bool ThievesGuildMember(int human) => Relations.RankOf(human, FactionIndex("14491-rebirth.mod")) > 0;
 
     /// <summary>
     /// The first faction, in load order, whose <c>squads</c> or <c>squad default</c> lists the squad template (<c>FUN_1402e7d10</c>), or -1. The map

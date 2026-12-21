@@ -771,14 +771,41 @@ public static class ImpostorShaders
     /// <summary>
     /// <see cref="Fragment"/> in the native model.
     /// </summary>
-    public static string FragmentNative() =>
-        Gi.GiResolveShaders.WithAlbedo(NativeShaders.Port(Fragment, NativeShaders.Map(NativeMap), PushMembers), inShader: true);
+    public static string FragmentNative() => FragmentNative(lean: false);
+
+    /// <summary>
+    /// <see cref="Fragment"/> in the native model; <paramref name="lean"/>: lit without the sun shadows and probe GI (<see cref="LeanLighting"/>).
+    /// </summary>
+    public static string FragmentNative(bool lean) => FragmentNative(lean ? LightingMode.Lean : LightingMode.Full);
+
+    /// <summary>
+    /// <see cref="FragmentNative(bool)"/> with an explicit <see cref="LightingMode"/>.
+    /// </summary>
+    internal static string FragmentNative(LightingMode lighting) => LitNative(Fragment, lighting);
 
     /// <summary>
     /// <see cref="FragmentAfterPrepass"/> in the native model.
     /// </summary>
-    public static string FragmentAfterPrepassNative() =>
-        Gi.GiResolveShaders.WithAlbedo(NativeShaders.Port(FragmentAfterPrepass, NativeShaders.Map(NativeMap), PushMembers), inShader: true);
+    public static string FragmentAfterPrepassNative() => FragmentAfterPrepassNative(lean: false);
+
+    /// <summary>
+    /// <see cref="FragmentAfterPrepass"/> in the native model; <paramref name="lean"/> as <see cref="FragmentNative(bool)"/>'s.
+    /// </summary>
+    public static string FragmentAfterPrepassNative(bool lean) => FragmentAfterPrepassNative(lean ? LightingMode.Lean : LightingMode.Full);
+
+    /// <summary>
+    /// <see cref="FragmentAfterPrepassNative(bool)"/> with an explicit <see cref="LightingMode"/>.
+    /// </summary>
+    internal static string FragmentAfterPrepassNative(LightingMode lighting) => LitNative(FragmentAfterPrepass, lighting);
+
+    /// <summary>
+    /// A billboard's lit fragment text in the native model, with the surface outputs.
+    /// </summary>
+    static string LitNative(string fragment, LightingMode lighting)
+    {
+        string native = NativeShaders.Port(LeanLighting.Define(fragment, lighting), NativeShaders.Map(NativeMap), PushMembers);
+        return Gi.GiResolveShaders.WithAlbedo(native, inShader: true);
+    }
 
     /// <summary>
     /// <see cref="PrepassFragment"/> in the native model.
@@ -827,9 +854,19 @@ public static class ImpostorShaders
     /// and 100% (the ground and whole-world colour maps, as <c>TerrainShaders.Fragment</c> does it), per pixel from the eye's distance, before the
     /// lighting.
     /// </summary>
-    public static string RockFragmentNative()
+    public static string RockFragmentNative() => RockFragmentNative(lean: false);
+
+    /// <summary>
+    /// <see cref="RockFragmentNative()"/>; <paramref name="lean"/> as <see cref="FragmentNative(bool)"/>'s.
+    /// </summary>
+    public static string RockFragmentNative(bool lean) => RockFragmentNative(lean ? LightingMode.Lean : LightingMode.Full);
+
+    /// <summary>
+    /// <see cref="RockFragmentNative(bool)"/> with an explicit <see cref="LightingMode"/>.
+    /// </summary>
+    internal static string RockFragmentNative(LightingMode lighting)
     {
-        string f = Fragment;
+        string f = LeanLighting.Define(Fragment, lighting);
         f = Replace(f, @"uniform\s+vec3\s+uLightDir\s*;", """
             uniform vec3 uLightDir;
             uniform sampler2D uRockGround;
