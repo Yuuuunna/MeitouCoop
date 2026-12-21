@@ -2491,6 +2491,9 @@ public sealed partial class World : IDisposable
     bool _allowNpcSharedFeeding;
     bool _allowPhysicalTrespassBeds;
     bool _allowTownBoundaryConstruction;
+    bool _conserveNpcFoodPurchases;
+    bool _allowTownFarmGeneralStorage;
+    float _townWellYieldFloor;
     int _unloadedTownMachineStride = 1;
 
     /// <summary>
@@ -2560,6 +2563,49 @@ public sealed partial class World : IDisposable
     {
         get => _allowTownBoundaryConstruction;
         set { RequireNotParallel(nameof(AllowTownBoundaryConstruction)); _allowTownBoundaryConstruction = value; }
+    }
+
+    /// <summary>
+    /// Opt-in set (empty by default): faction IDs whose shops and homes preserve existing food/crop/water items and skip restocking them on
+    /// subsequent refills (<c>Fills &gt; 0</c>). Initial fills (<c>Fills == 0</c>) and non-food items remain untouched.
+    /// </summary>
+    public HashSet<int> SuppressFoodRestockFactions { get; } = [];
+
+    /// <summary>
+    /// Opt-in flag (default false): conserves edible food bought via <see cref="Trading.NpcTrade.Buy"/> by placing every purchased food unit into
+    /// the buyer's real inventory instead of applying the vanilla 80% sink. Serial phases and <c>IWorldReady</c> only.
+    /// </summary>
+    public bool ConserveNpcFoodPurchases
+    {
+        get => _conserveNpcFoodPurchases;
+        set { RequireNotParallel(nameof(ConserveNpcFoodPurchases)); _conserveNpcFoodPurchases = value; }
+    }
+
+    /// <summary>
+    /// Opt-in flag (default false): allows non-player town workers to store and fetch items in town-owned non-shop function 13 containers when no
+    /// function 2 specific storage exists at the site for that item. Serial phases and <c>IWorldReady</c> only.
+    /// </summary>
+    public bool AllowTownFarmGeneralStorage
+    {
+        get => _allowTownFarmGeneralStorage;
+        set { RequireNotParallel(nameof(AllowTownFarmGeneralStorage)); _allowTownFarmGeneralStorage = value; }
+    }
+
+    /// <summary>
+    /// Opt-in minimum yield floor (default 0) for non-player manual wells (<see cref="Data.Gameplay.Construction.MachineData.WaterResource"/>) on
+    /// cells with positive water. Must be finite and non-negative. Serial phases and <c>IWorldReady</c> only.
+    /// </summary>
+    public float TownWellYieldFloor
+    {
+        get => _townWellYieldFloor;
+        set
+        {
+            RequireNotParallel(nameof(TownWellYieldFloor));
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            if (!float.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
+
+            _townWellYieldFloor = value;
+        }
     }
 
     /// <summary>

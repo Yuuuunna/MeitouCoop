@@ -1170,7 +1170,7 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     /// template's special items out (a later fill of the server's loot respawn, <see cref="RefillHomes"/>).
     /// </summary>
     bool StockHome(World world, Meitou.Data.World.TownBuilding home, SquadTemplate template, Trader terms, ulong key, bool keepFilled,
-        Action<List<StockBox>, ShopFill>? placed = null, bool specials = true)
+        Action<List<StockBox>, ShopFill>? placed = null, bool specials = true, bool suppressFood = false)
     {
         if (home.Turret is not null) return true;
 
@@ -1184,8 +1184,14 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
 
         merged.Fills = (int)world.Tick;
         var fill = ShopFiller.Roll(merged, template, Market(world), _data, world.VendorTables, world.Seed, key, specials);
+        if (suppressFood && !StripSustenance(fill))
+        {
+            LockFilled(usable);
+            return true;
+        }
+
         ReportFill(world, fill, -1);
-        PlaceFill(world, usable, fill, terms, key, merged.Fills);
+        PlaceFill(world, usable, fill, terms, key, merged.Fills, suppressFood);
         placed?.Invoke(usable, fill);
         LockFilled(usable);
         return true;
@@ -1302,6 +1308,38 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     }
 
     /// <summary>
+    /// Base-game raw crop, flour, and water record IDs (<c>item function = 0</c>) treated as sustenance by
+    /// <see cref="World.SuppressFoodRestockFactions"/>.
+    /// </summary>
+    static readonly HashSet<string> SustenanceRecords = new(StringComparer.Ordinal)
+    {
+        "1913-gamedata.base",     // Wheatstraw
+        "1932-gamedata.base",     // Strawflour
+        "1914-gamedata.base",     // Water
+        "42309-changes_otto.mod", // Greenfruit
+        "42304-changes_otto.mod", // Cactus
+        "42307-changes_otto.mod", // Riceweed
+    };
+
+    /// <summary>
+    /// Whether <paramref name="item"/> is edible food, raw food, or a base crop/flour/water sustenance item.
+    /// </summary>
+    public static bool IsSustenanceItem(ItemInstance item) =>
+        item.IsFood
+        || item.ItemFunction is FeedSystem.FoodFunction or FeedSystem.RawFoodFunction
+        || SustenanceRecords.Contains(item.Record);
+
+    /// <summary>
+    /// Strips sustenance items from <paramref name="fill"/>; returns true if any non-food, non-money item or special remains.
+    /// </summary>
+    static bool StripSustenance(ShopFill fill)
+    {
+        fill.Units.RemoveAll(IsSustenanceItem);
+        fill.Specials.RemoveAll(IsSustenanceItem);
+        return fill.Specials.Count > 0 || fill.Units.Any(i => i.ItemFunction != PlayerSystem.MoneyFunction);
+    }
+
+    /// <summary>
     /// A squad shop's fill (<c>FUN_14095ab10</c>, <see cref="ShopFiller.StockSquad"/>), its window built again when the trade shows it; false (it
     /// waits) while an item lifted from the window is held. A faction shop's purse is left as it is, and its stock keeps no money item.
     /// </summary>
@@ -1309,10 +1347,13 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     {
         if (shop.View.Live && StockHeld(world)) return false;
 
+        bool suppressFood = shop.Fills > 0 && world.SuppressFoodRestockFactions.Contains(shop.Terms.Faction);
         var fill = ShopFiller.Roll(shop, template, Market(world), _data, world.VendorTables, world.Seed, (ulong)squad.Id, specials: shop.Fills == 0);
+        if (suppressFood && !StripSustenance(fill)) return true;
+
         ReportFill(world, fill, squad.Id);
-        ItemsGone.NoteCleared(world, shop.Stock);
-        var purse = ShopFiller.StockSquad(shop, fill, Market(world));
+        NoteCleared(world, shop.Stock, suppressFood);
+        var purse = ShopFiller.StockSquad(shop, fill, Market(world), suppressFood);
 
         // A faction shop's purse holds only what trades and its mod put in (Meitou: no fill makes money for the player's faction), and the money
         // stacks a fill places (never shown in the window) are taken out, so none reaches a player character when the shop ends.
@@ -1340,9 +1381,10 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
         // returns while the building's BuildingInterior +0x10 is set).
         if (shop.Fills > 0 && squad.HomeInteriorShown) return false;
 
+        bool suppressFood = shop.Fills > 0 && world.SuppressFoodRestockFactions.Contains(shop.Terms.Faction);
         var usable = OpenBoxes(world, boxes, template, shop.Terms.Faction);
         bool clearAll = world.ShopRestockClearFix && shop.Fills > 0;
-        if (clearAll) ClearBoxes(world, boxes);
+        if (clearAll) ClearBoxes(world, boxes, suppressFood);
         if (usable.Count == 0)
         {
             if (clearAll) ReopenView(world, shop);
@@ -1351,8 +1393,15 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
         }
 
         var fill = ShopFiller.Roll(shop, template, Market(world), _data, world.VendorTables, world.Seed, (ulong)squad.Id, specials: shop.Fills == 0);
+        if (suppressFood && !StripSustenance(fill))
+        {
+            LockFilled(usable);
+            if (clearAll) ReopenView(world, shop);
+            return true;
+        }
+
         ReportFill(world, fill, squad.Id);
-        if (PlaceFill(world, usable, fill, shop.Terms, (ulong)squad.Id, shop.Fills) is { } value)
+        if (PlaceFill(world, usable, fill, shop.Terms, (ulong)squad.Id, shop.Fills, suppressFood) is { } value)
             SetPurse(squad, shop, ShopFiller.Purse(fill, value));
 
         LockFilled(usable);
@@ -1361,15 +1410,31 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     }
 
     /// <summary>
-    /// Removes every non-unique item from each container in <paramref name="boxes"/> (<c>FUN_14074a5b0</c>).
+    /// Removes every non-unique item (preserving sustenance items when <paramref name="keepFood"/> is true) from each container in
+    /// <paramref name="boxes"/> (<c>FUN_14074a5b0</c>).
     /// </summary>
-    static void ClearBoxes(World world, List<StockBox> boxes)
+    static void ClearBoxes(World world, List<StockBox> boxes, bool keepFood = false)
     {
         foreach (var box in boxes)
         {
-            ItemsGone.NoteCleared(world, box.Grid);
-            box.Grid.Items.RemoveAll(i => !i.Unique);
+            NoteCleared(world, box.Grid, keepFood);
+            box.Grid.Items.RemoveAll(i => !i.Unique && !(keepFood && IsSustenanceItem(i)));
         }
+    }
+
+    /// <summary>
+    /// Notes cleared items for <see cref="ItemsGone"/>, skipping preserved sustenance items when <paramref name="keepFood"/> is true.
+    /// </summary>
+    static void NoteCleared(World world, Inventory grid, bool keepFood)
+    {
+        if (!keepFood)
+        {
+            ItemsGone.NoteCleared(world, grid);
+            return;
+        }
+
+        foreach (var item in grid.Items)
+            if (!item.Unique && !IsSustenanceItem(item)) ItemsGone.Note(world, item);
     }
 
     /// <summary>
@@ -1379,9 +1444,9 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     /// fits nowhere is lost. Returns the placed units' value at full price (the original sums the placed items' stack price, <c>vfunc 0x290</c>), or
     /// null when the fill made no unit.
     /// </summary>
-    long? PlaceFill(World world, List<StockBox> usable, ShopFill fill, Trader terms, ulong key, int fills)
+    long? PlaceFill(World world, List<StockBox> usable, ShopFill fill, Trader terms, ulong key, int fills, bool keepFood = false)
     {
-        ClearBoxes(world, usable);
+        ClearBoxes(world, usable, keepFood);
 
         var rng = new RandomStream(world.Seed, Rng.Mix(key ^ SpreadSalt ^ ((ulong)fills << 40)), RngPurpose.Trade);
         foreach (var special in fill.Specials) HomeStock.PlaceShuffled(usable, special, ref rng);
@@ -1535,10 +1600,11 @@ public sealed partial class TradeSystem : ITickSystem, ITradeSource
     {
         if (PlayerAt(world, home.Key) || world.Squads.All.Any(s => s.Shop?.Building == home.Key)) return false;
 
-        ClearBoxes(world, boxes);
         int faction = boxes[0].Fixture!.Owner;
+        bool suppressFood = world.SuppressFoodRestockFactions.Contains(faction);
+        ClearBoxes(world, boxes, suppressFood);
         var terms = new Trader(site, faction, template.BuyMult, template.BuysStolen, template.BuysIllegal);
-        return StockHome(world, home, template, terms, Rng.StableHash(home.Key), keepFilled: false, specials: false);
+        return StockHome(world, home, template, terms, Rng.StableHash(home.Key), keepFilled: false, specials: false, suppressFood: suppressFood);
     }
 
     /// <summary>

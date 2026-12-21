@@ -707,6 +707,10 @@ public sealed class MachineRegistry
     /// </summary>
     readonly List<Machine> _seats = [];
     /// <summary>
+    /// Non-<c>townwork:</c> machines (player buildings and natural nodes), maintained in parallel with <see cref="_all"/> for site-scoped queries.
+    /// </summary>
+    readonly List<Machine> _standalone = [];
+    /// <summary>
     /// The machines by site id.
     /// </summary>
     readonly Dictionary<string, Machine> _bySite = new(StringComparer.Ordinal);
@@ -731,6 +735,10 @@ public sealed class MachineRegistry
     /// The machines that are seats (<see cref="MachineData.IsSeat"/>), in the order they were made.
     /// </summary>
     public IReadOnlyList<Machine> Seats => _seats;
+    /// <summary>
+    /// Non-<c>townwork:</c> machines (player buildings and natural nodes) for site-scoped candidate scans.
+    /// </summary>
+    internal IReadOnlyList<Machine> Standalone => _standalone;
     /// <summary>
     /// The machine of site <paramref name="site"/>; null when it has none.
     /// </summary>
@@ -805,6 +813,7 @@ public sealed class MachineRegistry
         _all.Add(machine);
         _bySite[machine.Site] = machine;
         if (machine.Data.IsSeat) _seats.Add(machine);
+        if (!ProductionSystem.IsTownWork(machine.Site)) _standalone.Add(machine);
         Revision++;
         RecountPriorities();
         Touch();
@@ -829,7 +838,7 @@ public sealed class MachineRegistry
         }
         _bySite[machine.Site] = machine;
         Revision++;
-        CollectSeats();
+        CollectDerived();
         RecountPriorities();
         Touch();
     }
@@ -853,7 +862,7 @@ public sealed class MachineRegistry
             for (int i = 0; i < _all.Count; i++) _all[i].ListIndex = i;
         }
         Revision++;
-        CollectSeats();
+        CollectDerived();
         RecountPriorities();
         Touch();
         return true;
@@ -867,6 +876,7 @@ public sealed class MachineRegistry
         for (int i = 0; i < _all.Count; i++) _all[i].ListIndex = -1;
         _all.Clear();
         _seats.Clear();
+        _standalone.Clear();
         _bySite.Clear();
         Revision++;
         AnyStoragePriority = false;
@@ -874,14 +884,16 @@ public sealed class MachineRegistry
     }
 
     /// <summary>
-    /// Lists the seats again from the machines, in their order; serial phases only.
+    /// Lists the derived seat and standalone slices again from the machines, in their order; serial phases only.
     /// </summary>
-    void CollectSeats()
+    void CollectDerived()
     {
         _seats.Clear();
+        _standalone.Clear();
         foreach (var m in _all)
         {
             if (m.Data.IsSeat) _seats.Add(m);
+            if (!ProductionSystem.IsTownWork(m.Site)) _standalone.Add(m);
         }
     }
 

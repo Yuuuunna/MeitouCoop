@@ -50,6 +50,7 @@ internal static class FillSources
     public static FillSource? Find(World world, PopulationData? data, Machine target, CharacterCold cold, Vector3 at,
         IEnumerable<TownBuilding> workplaces)
     {
+        var (town, home) = data is not null ? Locks.FixtureRegistry.CandidateTowns(world, data, cold, at) : (CampaignTown.None, CampaignTown.None);
         var inTown = data is not null ? world.Fixtures.RegisteredTownCandidates(world, data, cold, at) : null;
         foreach (var input in target.FillOrder)
         {
@@ -57,7 +58,7 @@ internal static class FillSources
             if (LooseSource.Nearest(world, data, cold, at, record) is { } loose)
                 return new FillSource(FillSourceKind.Loose, loose.Position, record, Item: loose.Id);
 
-            if (Storage(world, cold, at, record, inTown) is { } stored) return stored;
+            if (Storage(world, data, cold, at, record, town, home, inTown) is { } stored) return stored;
             if (Producer(world, target, at, record, workplaces) is { } made) return made;
         }
 
@@ -84,14 +85,18 @@ internal static class FillSources
     /// <see cref="Locks.FixtureRegistry.CanUse(World, CharacterCold, int, Locks.Fixture?)"/>: a storage, holding an inventory, only of its own
     /// faction; a player storage marked for public use passes too) and the storage filters let it take the item from
     /// (<see cref="Items.IStorageFilter"/>): a container fixture, then a complete player storage machine; null with none. Of those, the one of the
-    /// highest take priority (<see cref="Items.IStoragePriority"/>, engine API), the nearest among equals.
+    /// highest take priority (<see cref="Items.IStoragePriority"/>, engine API), the nearest among equals. Under
+    /// <see cref="World.AllowTownFarmGeneralStorage"/>, non-player workers fall back to town-owned non-shop function 13 fixtures when no function 2
+    /// storage holds the record.
     /// </summary>
-    static FillSource? Storage(World world, CharacterCold cold, Vector3 at, string record, Func<Vector3, bool>? inTown)
+    static FillSource? Storage(World world, PopulationData? data, CharacterCold cold, Vector3 at, string record,
+        CampaignTown town, CampaignTown home, Func<Vector3, bool>? inTown)
     {
         FillSource? best = null;
         float bestD = float.MaxValue;
         var bestRank = Items.StoragePriority.Forbidden;
-        foreach (var f in world.Fixtures.All)
+        var fixtures = world.Fixtures.CandidateFixtures(data, town, home);
+        foreach (var f in fixtures)
         {
             if (!IsStorage(f.Function) || f.Contents is not { } box || !ProductionSystem.StorageHolds(box, record)) continue;
 
@@ -102,7 +107,7 @@ internal static class FillSources
             (best, bestD, bestRank) = (new FillSource(FillSourceKind.Storage, f.Position, record, f.Id), d, rank);
         }
 
-        foreach (var m in world.Machines.All)
+        foreach (var m in FillDemand.CandidateMachines(world, data, town, home))
         {
             if (!m.Data.IsStorageBuilding || m.Storage is not { } st || !ProductionSystem.StorageHolds(st, record)) continue;
             if (world.Buildings.Find(m.Site) is not { Complete: true } site) continue;
@@ -113,6 +118,20 @@ internal static class FillSources
             if (Outranks(world.StorageRank(cold, m.Site, Items.StorageUse.Take, record), d, bestRank, bestD) is not { } rank) continue;
 
             (best, bestD, bestRank) = (new FillSource(FillSourceKind.Storage, site.Position, record, m.Site), d, rank);
+        }
+
+        if (best is not null || !Kidnap.TownDutySystem.UsesGeneralFallback(world, cold)) return best;
+
+        var shopBuildings = Kidnap.TownDutySystem.ActiveShopBuildings(world);
+        foreach (var f in fixtures)
+        {
+            if (!Kidnap.TownDutySystem.IsTownGeneralStore(cold, f, shopBuildings) || !ProductionSystem.StorageHolds(f.Contents!, record)) continue;
+
+            float d = Vector3.DistanceSquared(f.Position, at);
+            if (!Worth(world, d, bestD, bestRank) || inTown is not null && !inTown(f.Position)) continue;
+            if (Outranks(world.StorageRank(cold, f.Id, Items.StorageUse.Take, record), d, bestRank, bestD) is not { } rank) continue;
+
+            (best, bestD, bestRank) = (new FillSource(FillSourceKind.Storage, f.Position, record, f.Id), d, rank);
         }
 
         return best;

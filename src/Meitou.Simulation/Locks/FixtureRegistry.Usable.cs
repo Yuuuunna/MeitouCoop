@@ -101,7 +101,7 @@ public sealed partial class FixtureRegistry
     /// The towns of <see cref="TownCandidates"/>: the character's status town, else its faction's nearest; and its squad's home town when that
     /// differs (none: <see cref="CampaignTown.None"/>).
     /// </summary>
-    static (CampaignTown Town, CampaignTown Home) CandidateTowns(World world, PopulationData data, CharacterCold carrier, Vector3 at)
+    internal static (CampaignTown Town, CampaignTown Home) CandidateTowns(World world, PopulationData data, CharacterCold carrier, Vector3 at)
     {
         var town = AiSystem.HeldStatusTown(data, world, carrier, at);
         if (town.IsNone) town = NearestTownOf(world, data, carrier.Faction, at);

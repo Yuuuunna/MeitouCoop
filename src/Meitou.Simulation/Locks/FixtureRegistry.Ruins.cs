@@ -271,8 +271,7 @@ public sealed partial class FixtureRegistry
             LetOut(world, f);
             world.Furniture.Forget(f.Id);
             list.Remove(f);
-            _all.Remove(f);
-            _byId.Remove(f.Id);
+            UntrackFixture(f);
         }
 
         DropDerivedLists();
