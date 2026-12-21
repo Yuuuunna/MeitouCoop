@@ -3182,21 +3182,13 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
             Become(world, slot, CharacterTask.Idle);
 
             // At the shop (Task_Shopping 119 starts): the first unit is bought a second on, then one a second (BuyForShoppers).
-            if (behaviour == AiBehaviour.Shop && !world.SuppressVanillaNpcTrade)
-                StartShoppingTimer(world, mind);
+            if (behaviour == AiBehaviour.Shop && mind.ShopAt is not null && mind.NextBuyTick == 0)
+            {
+                mind.NextBuyTick = world.Tick + BuyTicks(world);
+                Interlocked.Exchange(ref _shopping, 1);
+            }
         }
         else if (behaviour == AiBehaviour.Shop) mind.NextBuyTick = 0;   // walking again: the task is not running
-    }
-
-    /// <summary>
-    /// Arms a shopper's one-second purchase countdown on arrival at its target shop.
-    /// </summary>
-    void StartShoppingTimer(World world, AiMind mind)
-    {
-        if (mind.ShopAt is null || mind.NextBuyTick != 0) return;
-
-        mind.NextBuyTick = world.Tick + BuyTicks(world);
-        Interlocked.Exchange(ref _shopping, 1);
     }
 
     /// <summary>

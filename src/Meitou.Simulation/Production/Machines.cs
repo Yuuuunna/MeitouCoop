@@ -317,11 +317,6 @@ public sealed class Machine : IPowerDraw
     internal int ListIndex { get; set; } = -1;
 
     /// <summary>
-    /// Whether this machine currently belongs to the unloaded <c>townwork:</c> stride partition (derived on partition refresh; not saved, not hashed).
-    /// </summary>
-    internal bool Strided { get; set; }
-
-    /// <summary>
     /// Moves it with the carrier carrying its building (serial phases).
     /// </summary>
     public void MoveTo(System.Numerics.Vector3 position) => _position = position;
@@ -723,10 +718,6 @@ public sealed class MachineRegistry
     /// The machines in the order they were made.
     /// </summary>
     public IReadOnlyList<Machine> All => _all;
-    /// <summary>
-    /// Direct list backing <see cref="All"/> for zero-allocation hot-path iteration inside the simulation.
-    /// </summary>
-    internal List<Machine> AllList => _all;
     /// <summary>
     /// The machines that are seats (<see cref="MachineData.IsSeat"/>), in the order they were made.
     /// </summary>

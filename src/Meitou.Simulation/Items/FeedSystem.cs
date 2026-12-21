@@ -121,15 +121,13 @@ public sealed class FeedSystem(ItemFactory items, FeedSettings? settings = null)
             return;
         }
 
-        bool npcShared = world.AllowNpcSharedFeeding && !world.Players.WithHuman(world, cold);
-        if (animal && !npcShared && (SquadAiRules.For(world, cold) & SquadAi.Feed) == 0) return;
+        if (animal && (SquadAiRules.For(world, cold) & SquadAi.Feed) == 0) return;
         if (!WantsFood(world, cold, med) || med.Fed > 0 || !(med.Hunger < HungryBelow)) return;
         Inventory? from = own;
         var food = Best(own.Items, race, animal);
         if (food is null && own.Backpack?.Contents is { } bag && Best(bag.Items, race, animal) is { } packed)
             (from, food) = (bag, packed);
-        bool shareAllowed = npcShared || (world.Players.WithHuman(world, cold) && (SquadAiRules.For(world, cold) & SquadAi.Share) != 0);
-        if (food is null && shareAllowed && med.Hunger < ShareBelow)
+        if (food is null && world.Players.WithHuman(world, cold) && med.Hunger < ShareBelow && (SquadAiRules.For(world, cold) & SquadAi.Share) != 0)
             (from, food) = FromMates(world, i, cold, race, animal);
         if (food is null && world.SystemOf<Production.ProductionSystem>()?.SharedSupply(world, cold,
             items => Best(items, race, animal)) is { } shared)

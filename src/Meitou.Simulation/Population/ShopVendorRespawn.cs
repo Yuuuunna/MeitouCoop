@@ -33,8 +33,7 @@ internal sealed class ShopVendorRespawn(PopulationSystem population, PopulationD
     /// </summary>
     internal void Step(World world)
     {
-        if (!world.VendorRespawn || world.SuppressVanillaPopulationMagic) return;
-        if (world.SystemOf<Dialogue.DialogueSystem>() is not { } talk) return;
+        if (!world.VendorRespawn || world.SystemOf<Dialogue.DialogueSystem>() is not { } talk) return;
 
         foreach (var squad in world.Squads.All.ToArray())
         {
@@ -197,8 +196,7 @@ internal sealed class ShopVendorRespawn(PopulationSystem population, PopulationD
     /// </summary>
     internal bool Awaits(World world, Squad squad)
     {
-        if (!world.VendorRespawn || world.SuppressVanillaPopulationMagic) return false;
-        if (squad.Shop is not { } shop || !Watched(world, squad)) return false;
+        if (!world.VendorRespawn || squad.Shop is not { } shop || !Watched(world, squad)) return false;
         if (world.SystemOf<Dialogue.DialogueSystem>() is not { } talk) return false;
 
         var posts = PostsOf(talk, squad.TemplateId);
@@ -213,22 +211,17 @@ internal sealed class ShopVendorRespawn(PopulationSystem population, PopulationD
     /// left it (their bodies gone), rather than being dropped as an emptied platoon is (<c>PopulationSystem.RemoveWiped</c>), which lost its shop
     /// for good: the option on, the platoon pinned and marked, its shop waiting.
     /// </summary>
-    internal static bool KeepsEmptied(World world, Platoon p, Squad squad)
-    {
-        if (!world.VendorRespawn || world.SuppressVanillaPopulationMagic) return false;
-        return p is { Regenerate: true, Pinned: true } && squad.Shop is { VendorAway: true };
-    }
+    internal static bool KeepsEmptied(World world, Platoon p, Squad squad) =>
+        world.VendorRespawn && p is { Regenerate: true, Pinned: true } && squad.Shop is { VendorAway: true };
 
     /// <summary>
     /// Whether a platoon marked to be made afresh stays out of the world for now: its shop (as it left the world) has waited for a new vendor less
     /// than <see cref="GoneHours"/>. Made afresh from its template once the day is up, its new vendor with it, and the old one retired
     /// (<see cref="Remade"/>).
     /// </summary>
-    internal bool Holds(World world, Platoon p)
-    {
-        if (!p.Regenerate || !world.VendorRespawn || world.SuppressVanillaPopulationMagic) return false;
-        return population.KeptShop(world, p) is { VendorAway: true } shop && world.GameHours - shop.VendorGoneHours < GoneHours;
-    }
+    internal bool Holds(World world, Platoon p) =>
+        p.Regenerate && world.VendorRespawn && population.KeptShop(world, p) is { VendorAway: true } shop
+        && world.GameHours - shop.VendorGoneHours < GoneHours;
 
     #endregion
 

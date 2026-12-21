@@ -393,19 +393,9 @@ public sealed class StoredSquad
     /// </summary>
     public int SquadId { get; set; } = -1;
     /// <summary>
-    /// Backing store for <see cref="Pinned"/>.
-    /// </summary>
-    bool _pinned = true;
-
-    /// <summary>
     /// A town's own squad (else a roaming one, which travels).
     /// </summary>
-    public bool Pinned { get => _pinned; init => _pinned = value; }
-
-    /// <summary>
-    /// Changes whether this stored squad is pinned to its town (<c>PopulationSystem.UnpinPlatoon</c>).
-    /// </summary>
-    internal void SetPinned(bool pinned) => _pinned = pinned;
+    public bool Pinned { get; init; } = true;
     /// <summary>
     /// The squad's home building (null: none).
     /// </summary>

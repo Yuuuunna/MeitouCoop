@@ -362,30 +362,14 @@ public sealed partial class PopulationSystem : IStateHashed
     /// </summary>
     double[] EnsureProsperity(World world)
     {
-        if (_prosperity is { } current && current.Length == _data.Factions.Count) return current;
+        if (_prosperity is not null) return _prosperity;
 
-        if (_prosperity is null) _prosperityTick = world.Tick;
+        _prosperityTick = world.Tick;
         var values = new double[_data.Factions.Count];
-        int keep = _prosperity?.Length ?? 0;
-        if (_prosperity is not null) Array.Copy(_prosperity, values, Math.Min(keep, values.Length));
-        for (int f = keep; f < values.Length; f++)
+        for (int f = 0; f < values.Length; f++)
             values[f] = world.Saved?.Prosperity.TryGetValue(_data.FactionRecord(f).Id, out float saved) == true ? saved : _data.FactionRecord(f).MaxProsperity;
 
         return _prosperity = values;
-    }
-
-    /// <summary>
-    /// Shifts cached prosperity slots at or above <paramref name="threshold"/> when a runtime NPC faction is inserted before player clans.
-    /// </summary>
-    internal void ShiftProsperityFrom(int threshold)
-    {
-        if (_prosperity is null || threshold < 0 || threshold > _prosperity.Length) return;
-
-        var grown = new double[_prosperity.Length + 1];
-        Array.Copy(_prosperity, 0, grown, 0, threshold);
-        grown[threshold] = _data.FactionRecord(threshold).MaxProsperity;
-        Array.Copy(_prosperity, threshold, grown, threshold + 1, _prosperity.Length - threshold);
-        _prosperity = grown;
     }
 
     /// <summary>

@@ -625,7 +625,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
     public int Cost(World world, Fixture bed, int faction)
     {
         if (world.Players.InnRentals.TenantOfSite(bed.Building) is >= 0 and var tenant)
-            return faction == tenant || world.AllowPhysicalTrespassBeds ? 0 : -1;
+            return faction == tenant ? 0 : -1;
 
         int owner = bed.Owner;
         if (owner < 0 || owner == faction) return 0;
@@ -662,7 +662,7 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
 
         if (templateId is null || data.Db.Find(templateId) is not { } template || !template.GetBool("public beds")
                 && (record?.Designation ?? template.GetInt("building designation")) != BarDesignation)
-            return world.AllowPhysicalTrespassBeds ? 0 : -1;
+            return -1;
 
         int cost = template.GetInt("bed usage cost");
         if (bed.Bed.Function == Data.World.TownBuildings.SkeletonBedFunction) cost *= 4;
@@ -675,19 +675,14 @@ public sealed class BedSystem(PopulationData data, BedSettings? settings = null)
     /// <c>public day</c> flag; unknown counts as public) and <paramref name="faction"/> is real. The original's occupied-town and home-town clauses
     /// read the user's squad, which the rent does not have here (engine reading: not applied).
     /// </summary>
-    static bool ForeignPlayerBed(World world, Fixture bed, int faction)
-    {
-        if (world.AllowPhysicalTrespassBeds || bed.Owner == faction) return false;
-        if (!world.Players.IsPlayed(bed.Owner) || !world.Players.IsPlayed(faction)) return false;
-
-        return world.Players.InnRentals.TenantOfSite(bed.Building) != faction && !world.AlliedBaseAccess.Allows(faction, bed.Owner);
-    }
+    static bool ForeignPlayerBed(World world, Fixture bed, int faction) =>
+        bed.Owner != faction && world.Players.IsPlayed(bed.Owner) && world.Players.IsPlayed(faction)
+        && world.Players.InnRentals.TenantOfSite(bed.Building) != faction && !world.AlliedBaseAccess.Allows(faction, bed.Owner);
 
     bool MayUse(World world, Fixture bed, int faction)
     {
-        if (world.AllowPhysicalTrespassBeds || faction < 0) return true;
-
         int owner = bed.Owner;
+        if (faction < 0) return true;
         if (data.Relations.Knows(owner) && data.Relations.Knows(faction) && data.Relations.IsHostile(faction, owner))
             return false;
 

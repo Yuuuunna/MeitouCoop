@@ -138,21 +138,6 @@ public sealed class CharacterCold
     public CharacterAppearance? Appearance { get; set; }
 
     /// <summary>
-    /// Deterministic look seed retained for a stored character materialized with deferred appearance (<c>rollLook = false</c>); visual only, not hashed.
-    /// </summary>
-    internal int DeferredLookSeed { get; set; }
-
-    /// <summary>
-    /// Rolled gender retained for a stored character materialized with deferred appearance so later look generation keeps the same sex; not hashed.
-    /// </summary>
-    internal bool? DeferredFemale { get; set; }
-
-    /// <summary>
-    /// Whether equipment or prosthetics changed while stored off-screen and must refresh fighter/look on next spawn; visual only, not hashed.
-    /// </summary>
-    internal bool EquipmentDirty { get; set; }
-
-    /// <summary>
     /// The character's look with <see cref="HiddenSlots"/> omitted (null when no slots are hidden): sent only to the owning faction when the server
     /// keeps hidden slots local (<see cref="World.LocalHiddenSlots"/>), or used as the public look otherwise.
     /// </summary>

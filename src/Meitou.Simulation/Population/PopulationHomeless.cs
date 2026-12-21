@@ -714,8 +714,6 @@ public sealed partial class PopulationSystem
     /// </summary>
     void RefillSectors(World world)
     {
-        if (world.SuppressVanillaPopulationMagic) return;
-
         var groups = _data.Biomes!.Groups;
 
         // Each zone's load (intact squads 1, the others 0.5) and its intact count (the original's sets B and C, FUN_1408f6d20), by where the

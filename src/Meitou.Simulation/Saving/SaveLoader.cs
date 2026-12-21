@@ -82,16 +82,6 @@ public static class SaveLoader
     public const string MapsReadKey = "meitou maps read";
 
     /// <summary>
-    /// Meitou-only CAMERA string: serialized <c>World._npcAccounts</c> (NPC faction treasuries and display names).
-    /// </summary>
-    public const string NpcAccountsKey = NpcAccountsSave.CameraKey;
-
-    /// <summary>
-    /// Meitou-only GAMESTATE_CHARACTER float: persisted <see cref="CharacterCold.FedTo"/> override (e.g. <c>NoHungerFloor</c>).
-    /// </summary>
-    public const string FedToKey = "meitou fed to";
-
-    /// <summary>
     /// Loads <paramref name="save"/> into <paramref name="world"/> (see the class summary); returns what the load kept and noted.
     /// </summary>
     public static LoadedSave Load(World world, SaveGame save, PopulationData data, SaveLoadOptions? options = null)
@@ -128,7 +118,6 @@ public static class SaveLoader
         TakeBaselines(data, loaded);
         int playerIndex = LoadPlayer(world, save, data, options);
         ClanSave.LoadState(world, save, data, options);
-        NpcAccountsSave.ReadCamera(world, data, save.Camera.Record);
         var instanceOf = LoadFixtures(world, save, data);
         var handles = save.BuildHandles();
         var context = NewContext(world, save, data, options, loaded, handles, instanceOf, playerIndex);
@@ -446,18 +435,13 @@ public static class SaveLoader
             if (site.InstanceId.Length == 0 || !context.TownStates.TryGetValue(site.InstanceId, out var state)) continue;
 
             data.Guests.Read(site.Index, state);
-            if (state.Strings.GetValueOrDefault("replacementTown") is { Length: > 0 } replacement)
-            {
-                // A replacement the data lacks (a removed mod's TOWN) is kept in the save only: the town stands as its own record meanwhile.
-                if (data.Db.Find(replacement) is { Type: FcsRecordType.Town } record)
-                    data.SetReplacement(site.Index, TownData.From(record));
-                else
-                    site.KeepUnknownReplacement(replacement);
-            }
+            if (state.Strings.GetValueOrDefault("replacementTown") is not { Length: > 0 } replacement) continue;
 
-            if (state.Strings.GetValueOrDefault(PopulationSystem.OwnerFactionKey) is { Length: > 0 } ownerId
-                && data.FactionIndex(ownerId) is >= 0 and var ownerFaction)
-                data.SetSiteOwnerOverride(site.Index, ownerFaction);
+            // A replacement the data lacks (a removed mod's TOWN) is kept in the save only: the town stands as its own record meanwhile.
+            if (data.Db.Find(replacement) is { Type: FcsRecordType.Town } record)
+                data.SetReplacement(site.Index, TownData.From(record));
+            else
+                site.KeepUnknownReplacement(replacement);
         }
 
         world.Fixtures.LayoutsFromSave(world, data, save, context.Handles);   // the layouts the original furnished the saved buildings with

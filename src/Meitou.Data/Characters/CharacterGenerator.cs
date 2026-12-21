@@ -100,44 +100,6 @@ public static class CharacterGenerator
     }
 
     /// <summary>
-    /// Rolls race, gender and equipment (backpack, robot limbs, clothing, crossbow and weapons) purely from <paramref name="db"/> without reading
-    /// <c>.bod2</c> body files, editor limits or mesh appearance data. Returns null when no race can be resolved (e.g. a synthetic database without
-    /// <see cref="DefaultRaceId"/>).
-    /// </summary>
-    public static Loadout? TryGenerateHeadless(GameDatabase db, GameRecord record, int seed, bool? female = null, GameRecord? faction = null,
-            IReadOnlyList<GameReference>? raceOverride = null, int crossbowLevels = 1, IReadOnlySet<string>? allowedRaces = null)
-    {
-        var rng = MsvcRandom.FromSeed(seed ^ Fnv1A(record.StringId));
-        GameRecord? character = record.Type == FcsRecordType.Character ? record : null;
-        GameRecord? race = record.Type == FcsRecordType.Race
-            ? record
-            : PickRaceFromPools(db, character, faction, raceOverride, allowedRaces, rng);
-        race ??= db.Find(DefaultRaceId) is { Type: FcsRecordType.Race } fallback ? fallback : null;
-        if (race is null) return null;
-
-        bool isFemale = ChooseGender(race, character, bodyFile: null, female, rng);
-        faction ??= character?.GetReferences("faction").Select(r => db.Find(r.TargetStringId))
-            .FirstOrDefault(f => f is { Type: FcsRecordType.Faction });
-
-        var stub = new FcsRecord { RecordType = FcsRecordType.CharacterAppearance, Name = "headless", StringId = "headless" };
-        stub.Bools["sex female"] = isFemale;
-        stub.References["race"] = [new FcsReference(race.StringId, 0, 0, 0)];
-
-        var loadout = new Loadout
-        {
-            Seed = seed,
-            Character = character,
-            Faction = faction,
-            Race = race,
-            Female = isFemale,
-            Appearance = new AppearanceFile { Record = stub },
-            Generated = true,
-        };
-        if (character is not null) RollEquipment(db, character, race, rng, loadout, crossbowLevels);
-        return loadout;
-    }
-
-    /// <summary>
     /// The CHARACTER's body file, if it names one that reads; a file that does not read is noted.
     /// </summary>
     static AppearanceFile? ReadBodyFile(string installRoot, GameRecord? character, List<string> notes)

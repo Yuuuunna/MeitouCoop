@@ -13,8 +13,7 @@ internal static class DailyRestock
     /// <summary>
     /// Whether the shop's restock is due: its time has come and, with the daily restock on, its countdown is not waiting for a first trade.
     /// </summary>
-    public static bool Due(World world, Shop shop) =>
-        !world.SuppressVanillaRestock && world.Tick >= shop.NextRestockTick && !(world.DailyRestock && shop.RestockWaits);
+    public static bool Due(World world, Shop shop) => world.Tick >= shop.NextRestockTick && !(world.DailyRestock && shop.RestockWaits);
 
     /// <summary>
     /// Sets the next restock after a fill: the template's refresh time from now; with the daily restock on, a shop not of a human faction

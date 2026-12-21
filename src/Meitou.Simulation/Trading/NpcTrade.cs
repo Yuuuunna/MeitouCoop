@@ -56,8 +56,6 @@ public static class NpcTrade
     /// </summary>
     public static NpcSale Buy(World world, Market market, int playerFaction, int buyer, TownBuilding building, int function, ulong roll)
     {
-        if (world.SuppressVanillaNpcTrade) return NpcSale.NoItem;
-
         var table = world.Characters;
         if (table.Cold(buyer) is not { } cold) return NpcSale.NoItem;
 

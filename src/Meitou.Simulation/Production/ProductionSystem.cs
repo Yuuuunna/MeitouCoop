@@ -1501,48 +1501,6 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     #region The tick
 
     /// <summary>
-    /// The best tech level of a complete research bench of each human faction this tick (by <see cref="PlayerFaction.Ordinal"/>).
-    /// </summary>
-    int[] _benchLevels = [];
-
-    /// <summary>
-    /// Cached machines that step every tick while <see cref="World.UnloadedTownMachineStride"/> is above 1: all non-<c>townwork:</c> machines,
-    /// active-zone <c>townwork:</c> machines, human-owned <c>townwork:</c> research benches, and <c>townwork:</c> battery banks sharing a town
-    /// grid with a non-<c>townwork:</c> machine.
-    /// </summary>
-    readonly List<Machine> _alwaysMachines = [];
-
-    /// <summary>
-    /// Negative level-town grid keys holding at least one strided <c>townwork:</c> battery bank (preserved across skipped stride ticks).
-    /// </summary>
-    readonly HashSet<int> _stridedBatteryTowns = [];
-
-    /// <summary>
-    /// Scratch set of negative level-town grid keys occupied by non-<c>townwork:</c> machines during <see cref="RebuildStridePartition"/>.
-    /// </summary>
-    readonly HashSet<int> _alwaysNpcGrids = [];
-
-    /// <summary>
-    /// Snapshot of <see cref="World.ActiveZones"/> matching <see cref="_alwaysMachines"/>.
-    /// </summary>
-    readonly HashSet<Meitou.Data.World.ZoneCoordinate> _strideZones = [];
-
-    /// <summary>
-    /// Whether <see cref="World.ActiveZones"/> was null when <see cref="_alwaysMachines"/> was last built.
-    /// </summary>
-    bool _strideZonesNull = true;
-
-    /// <summary>
-    /// World and registry stamp that <see cref="_alwaysMachines"/> matches (<c>World == null</c>: not built yet).
-    /// </summary>
-    (World? World, long MachinesRev, long SitesStamp, int SitesVersion, int Factions, int TownLayout) _strideStamp;
-
-    /// <summary>
-    /// Number of unloaded <c>townwork:</c> machines currently excluded from <see cref="_alwaysMachines"/>.
-    /// </summary>
-    int _stridedCount;
-
-    /// <summary>
     /// The number of the nearest town of <paramref name="cold"/>'s faction whose radius holds <paramref name="at"/>, 0 for none. A method of its own:
     /// lambdas capturing the operator in the loop over every character made a closure per character each tick.
     /// </summary>
@@ -1570,17 +1528,12 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         ProspectStep(world);
         Sync(world);
         Errands(world);
-        var factions = world.Players.Factions;
-        for (int i = 0; i < factions.Count; i++)
+        foreach (var faction in world.Players.Factions)
         {
-            factions[i].Research.Rate = 0;
+            faction.Research.Rate = 0;
         }
 
-        int stride = world.UnloadedTownMachineStride;
-        bool skipStrided = stride > 1 && world.Tick != 0 && world.Tick % stride != 0;
-        if (stride > 1) EnsureStridePartition(world);
-
-        ResetOperators(world, StepMachines(world, skipStrided));
+        ResetOperators(world);
         TownMachines(world);
         TownWorkers(world, world.TickSeconds);
         HomePretenders(world, world.TickSeconds);
@@ -1588,158 +1541,33 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
 
         if (world.Machines.Count == 0) return;
 
-        if (stride > 1 && world.Machines.Revision != _strideStamp.MachinesRev) EnsureStridePartition(world);
-
-        var machines = StepMachines(world, skipStrided);
         float dt = world.TickSeconds;
-        FrontUnheld(world, machines);
-        FarmsStep(world, machines, dt, stride);
-        ClearBlocked(world, machines);
-        UnattendedStep(world, machines, dt, stride);
+        FrontUnheld(world);
+        FarmsStep(world, dt);
+        ClearBlocked(world);
+        UnattendedStep(world, dt);
         OperatorsStep(world, dt);
-        if (stride > 1 && world.Machines.Revision != _strideStamp.MachinesRev)
-        {
-            EnsureStridePartition(world);
-            machines = StepMachines(world, skipStrided);
-        }
-
-        PowerTick(world, machines, dt, stride, skipStrided);
+        PowerTick(world, dt);
         TouchWorkedResearch(world);
         world.Machines.Work();
     }
 
     /// <summary>
-    /// Returns the concrete machine list to iterate on this tick: cached active/non-strided machines on skipped stride ticks, or all machines.
+    /// The best tech level of a complete research bench of each human faction this tick (by <see cref="PlayerFaction.Ordinal"/>).
     /// </summary>
-    List<Machine> StepMachines(World world, bool skipStrided) => skipStrided ? _alwaysMachines : world.Machines.AllList;
-
-    /// <summary>
-    /// Refreshes <see cref="_alwaysMachines"/> and <see cref="Machine.Strided"/> flags when machine membership, sites or active zones changed.
-    /// </summary>
-    void EnsureStridePartition(World world)
-    {
-        int layout = TownLayout(world);
-        var stamp = (world, world.Machines.Revision, SiteStamp(world),
-            _towns?.SitesVersion ?? 0, world.Players.Factions.Count, layout);
-        if (_strideStamp == stamp && ActiveZonesMatch(world.ActiveZones)) return;
-
-        RebuildStridePartition(world, layout);
-        _strideStamp = stamp;
-    }
-
-    /// <summary>
-    /// Rebuilds <see cref="_alwaysMachines"/>, <see cref="_stridedBatteryTowns"/> and <see cref="Machine.Strided"/> flags.
-    /// </summary>
-    void RebuildStridePartition(World world, int layout)
-    {
-        _alwaysMachines.Clear();
-        _stridedBatteryTowns.Clear();
-        _alwaysNpcGrids.Clear();
-        _stridedCount = 0;
-
-        if (layout != _townLayout) _powerTowns.Clear();
-        _townLayout = layout;
-        var all = world.Machines.AllList;
-        for (int i = 0; i < all.Count; i++)
-        {
-            var m = all[i];
-            if (IsTownWork(m.Site) || !JoinsPowerGrid(m)) continue;
-            if (Site(world, m) is not { Complete: true } site) continue;
-
-            int grid = PowerTown(world, site);
-            if (grid < 0) _alwaysNpcGrids.Add(grid);
-        }
-
-        for (int i = 0; i < all.Count; i++)
-        {
-            var m = all[i];
-            if (IsStridedMachine(world, m))
-            {
-                m.Strided = true;
-                _stridedCount++;
-                if (TownBatteryGrid(m) is { } batteryGrid) _stridedBatteryTowns.Add(batteryGrid);
-                continue;
-            }
-
-            m.Strided = false;
-            _alwaysMachines.Add(m);
-        }
-
-        CopyActiveZones(world.ActiveZones);
-    }
-
-    /// <summary>
-    /// Whether <paramref name="m"/> participates in a town power grid frame (<see cref="JoinGrid"/>).
-    /// </summary>
-    static bool JoinsPowerGrid(Machine m) => m.Data.IsConsumer || m.Data.IsGenerator || m.Data.IsBattery;
-
-    /// <summary>
-    /// Whether <paramref name="m"/> is an unloaded <c>townwork:</c> machine eligible to run only on stride execution ticks.
-    /// </summary>
-    bool IsStridedMachine(World world, Machine m)
-    {
-        if (!IsTownWork(m.Site) || InActiveZone(world, m)) return false;
-        if (m.Data.IsResearch && BenchOwner(world, m) is not null) return false;
-        if (TownBatteryGrid(m) is { } npcGrid && _alwaysNpcGrids.Contains(npcGrid)) return false;
-
-        return true;
-    }
-
-    /// <summary>
-    /// Whether <paramref name="active"/> holds the exact same zone set as <see cref="_strideZones"/> without allocating.
-    /// </summary>
-    bool ActiveZonesMatch(IReadOnlyCollection<Meitou.Data.World.ZoneCoordinate>? active)
-    {
-        if (active is null) return _strideZonesNull;
-        if (_strideZonesNull || active.Count != _strideZones.Count) return false;
-        if (active is HashSet<Meitou.Data.World.ZoneCoordinate> set) return SetMatches(set);
-
-        foreach (var zone in active)
-            if (!_strideZones.Contains(zone)) return false;
-
-        return true;
-    }
-
-    /// <summary>
-    /// Zero-allocation <see cref="HashSet{T}"/> membership match against <see cref="_strideZones"/>.
-    /// </summary>
-    bool SetMatches(HashSet<Meitou.Data.World.ZoneCoordinate> set)
-    {
-        foreach (var zone in set)
-            if (!_strideZones.Contains(zone)) return false;
-
-        return true;
-    }
-
-    /// <summary>
-    /// Snapshots <paramref name="active"/> into <see cref="_strideZones"/>.
-    /// </summary>
-    void CopyActiveZones(IReadOnlyCollection<Meitou.Data.World.ZoneCoordinate>? active)
-    {
-        _strideZones.Clear();
-        _strideZonesNull = active is null;
-        if (active is null) return;
-
-        if (active is HashSet<Meitou.Data.World.ZoneCoordinate> set)
-        {
-            foreach (var zone in set) _strideZones.Add(zone);
-            return;
-        }
-
-        foreach (var zone in active) _strideZones.Add(zone);
-    }
+    int[] _benchLevels = [];
 
     /// <summary>
     /// Moves each machine's operator count to last tick's and clears it, and notes the best tech level of each human faction's complete research
     /// benches in <see cref="_benchLevels"/>.
     /// </summary>
-    void ResetOperators(World world, List<Machine> machines)
+    void ResetOperators(World world)
     {
         int factions = world.Players.Factions.Count;
         if (_benchLevels.Length != factions) _benchLevels = new int[factions];
         else Array.Clear(_benchLevels);
 
-        foreach (var m in machines)
+        foreach (var m in world.Machines.All)
         {
             m.LastOperators = m.Operators;
             m.Operators = 0;
@@ -1755,10 +1583,8 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     void RaiseBenchLevels(World world)
     {
-        var factions = world.Players.Factions;
-        for (int i = 0; i < factions.Count; i++)
+        foreach (var faction in world.Players.Factions)
         {
-            var faction = factions[i];
             var research = faction.Research;
             if (_benchLevels[faction.Ordinal] <= research.BenchLevel) continue;
 
@@ -1772,27 +1598,18 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// </summary>
     void TouchWorkedResearch(World world)
     {
-        var factions = world.Players.Factions;
-        for (int i = 0; i < factions.Count; i++)
+        foreach (var faction in world.Players.Factions)
         {
-            var faction = factions[i];
             if (faction.Research.Queue.Count > 0 && _researchWork[faction.Ordinal] > 0) faction.Research.Touch();
         }
     }
 
     /// <summary>
-    /// Returns the effective step delta for <paramref name="m"/> on an executed pass: <c>dt * stride</c> on stride ticks after tick 0 for strided
-    /// unloaded <c>townwork:</c> machines, otherwise <paramref name="dt"/>.
-    /// </summary>
-    static float StepDt(World world, Machine m, float dt, int stride) =>
-        stride > 1 && m.Strided && world.Tick != 0 ? dt * stride : dt;
-
-    /// <summary>
     /// Each live farm of a complete building grows; one back in a loaded zone after over an hour first catches up.
     /// </summary>
-    void FarmsStep(World world, List<Machine> machines, float dt, int stride)
+    void FarmsStep(World world, float dt)
     {
-        foreach (var m in machines)
+        foreach (var m in world.Machines.All)
         {
             if (m.Farm is { } paused && world.Offline.FrozenSite(world, m.Site))
             {
@@ -1803,14 +1620,12 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
 
             if (m.Farm is not { } farm || Site(world, m) is not { Complete: true } site || !Live(world, m)) continue;
 
-            float stepDt = StepDt(world, m, dt, stride);
-
             // A farm back in a loaded zone after over an hour catches up (Verified, FarmBuilding::loadFromSerialise FUN_1400e3de0).
             if (!UnloadedProduction && world.GameHours - farm.LiveHours > 1)
                 TimeSkip(world, m, (float)(world.GameHours - farm.LiveHours), !world.Players.IsPlayed(site.Owner));
 
             farm.LiveHours = world.GameHours;
-            FarmTick(world, m, stepDt, WateredFarAway(world, m, site));
+            FarmTick(world, m, dt, WateredFarAway(world, m, site));
         }
     }
 
@@ -1826,12 +1641,12 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// set): output full (1) goes back to 2 once the output has room, nothing to work with (0) once no input is empty. An operator's step below
     /// sets it again the same tick if it is still blocked.
     /// </summary>
-    void ClearBlocked(World world, List<Machine> machines)
+    void ClearBlocked(World world)
     {
-        foreach (var m in machines)
+        foreach (var m in world.Machines.All)
         {
-            if (!m.Data.IsProducer || m.Data.Unattended || m.Output is not { } held) continue;
-            if (Site(world, m) is not { Complete: true } || !Live(world, m)) continue;
+            if (!m.Data.IsProducer || m.Data.Unattended || m.Output is not { } held || Site(world, m) is not { Complete: true } || !Live(world, m))
+                continue;
 
             if (m.Status == 1 && !held.Full) m.Status = 2;
             if (m.Status == 0 && !m.HasEmptyInputs) m.Status = 2;
@@ -1842,25 +1657,24 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// An unattended machine (max operators 0, or both records negative) works with nobody at it, at skill factor 1 (Verified,
     /// ProductionBuilding::vfunc_28 calls slot 150 with no operator when +0x3a9 is clear); a furnace burns and its metal is kept current.
     /// </summary>
-    void UnattendedStep(World world, List<Machine> machines, float dt, int stride)
+    void UnattendedStep(World world, float dt)
     {
-        foreach (var m in machines)
+        foreach (var m in world.Machines.All)
         {
-            float stepDt = StepDt(world, m, dt, stride);
-            if (m.Data.Unattended && m.Data.IsProducer)
+            if (m.Data.Unattended && m.Data.IsProducer && Site(world, m) is { Complete: true } && Live(world, m))
             {
-                if (Site(world, m) is { Complete: true } && Live(world, m)) ProduceStep(world, m, 1, stepDt);
-                continue;
+                ProduceStep(world, m, 1, dt);
             }
-
-            if (!m.Data.IsFurnace || m.Storage is not { } grid) continue;
-            if (m.Burning && Site(world, m) is { Complete: true } && Live(world, m)) FurnaceStep(world, m, stepDt);
-
-            float metal = FurnaceMetal(grid);
-            if (metal != m.Metal)
+            else if (m.Data.IsFurnace && m.Storage is { } grid)
             {
-                m.Metal = metal;
-                world.Machines.Touch();
+                if (m.Burning && Site(world, m) is { Complete: true } && Live(world, m)) FurnaceStep(world, m, dt);
+
+                float metal = FurnaceMetal(grid);
+                if (metal != m.Metal)
+                {
+                    m.Metal = metal;
+                    world.Machines.Touch();
+                }
             }
         }
     }
@@ -2252,13 +2066,8 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
     /// <summary>
     /// Whether a machine stands in an active zone (every zone counts as active when the world tracks none).
     /// </summary>
-    static bool InActiveZone(World world, Machine m)
-    {
-        if (world.ActiveZones is not { } active) return true;
-
-        var zone = Meitou.Data.World.WorldLayout.ZoneOf(m.Position.X, m.Position.Z);
-        return active is HashSet<Meitou.Data.World.ZoneCoordinate> set ? set.Contains(zone) : active.Contains(zone);
-    }
+    static bool InActiveZone(World world, Machine m) =>
+        world.ActiveZones is not { } active || active.Contains(Meitou.Data.World.WorldLayout.ZoneOf(m.Position.X, m.Position.Z));
 
     /// <summary>
     /// A farm's catch-up for <paramref name="h"/> unloaded game hours (<b>Verified</b>, <c>FarmBuilding::timeSkip</c> <c>FUN_1400df6e0</c>,
@@ -2472,7 +2281,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
             output.Count = Math.Min(output.Recipe.Capacity, output.Count + made);
             f.HarvestProgress = 0;
             NextPlant(f);
-            if (made == 0 && worker >= 0) HarvestFailed(world, worker);
+            if (made == 0) HarvestFailed(world, worker);
             return true;
         }
 
