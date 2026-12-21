@@ -1322,64 +1322,6 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
         facts.Storage && f.Contents is not null && item.Section is "main" or "backpack_content" && !item.LockedOn && item.Contents is null;
 
     /// <summary>
-    /// Whether a general storage container accepts <paramref name="item"/> by inventory type rules and free room.
-    /// </summary>
-    bool TakesGeneral(Fixture f, StorageFacts facts, ItemInstance item) =>
-        Loose(facts, f, item)
-        && Data.Gameplay.Construction.MachineData.InventoryTakes(facts.Type, item.Type)
-        && f.Contents!.HasRoomIn("main", item);
-
-    /// <summary>
-    /// Whether <paramref name="cold"/> may fall back to town-owned non-shop function 13 containers for items lacking function 2 storage.
-    /// </summary>
-    internal static bool UsesGeneralFallback(World world, CharacterCold cold) =>
-        world.AllowTownFarmGeneralStorage && !world.Players.WithHuman(world, cold);
-
-    /// <summary>
-    /// Whether <paramref name="f"/> is a town-owned, non-shop function 13 container usable by <paramref name="cold"/>'s fallback.
-    /// </summary>
-    internal static bool IsTownGeneralStore(World world, CharacterCold cold, Fixture f) =>
-        IsGeneralOwnerMatch(cold, f) && !IsShopContainer(world, f);
-
-    /// <summary>
-    /// Indexed variant of <see cref="IsTownGeneralStore(World, CharacterCold, Fixture)"/> using a prebuilt <see cref="ActiveShopBuildings"/> set.
-    /// </summary>
-    internal static bool IsTownGeneralStore(CharacterCold cold, Fixture f, HashSet<string>? shopBuildings) =>
-        IsGeneralOwnerMatch(cold, f) && (shopBuildings is null || !shopBuildings.Contains(f.Building));
-
-    /// <summary>
-    /// Whether <paramref name="f"/> is a function 13 container holding an inventory owned by <paramref name="cold"/>'s faction.
-    /// </summary>
-    static bool IsGeneralOwnerMatch(CharacterCold cold, Fixture f)
-    {
-        if (f.Function != Data.World.TownBuildings.GeneralStorageFunction || f.Contents is null) return false;
-        return f.Owner == cold.Faction;
-    }
-
-    /// <summary>
-    /// Builds the set of active squad shop building keys once for a fallback storage scan (null when no squad holds a building shop).
-    /// </summary>
-    internal static HashSet<string>? ActiveShopBuildings(World world)
-    {
-        HashSet<string>? set = null;
-        foreach (var squad in world.Squads.All)
-            if (squad.Shop?.Building is { } building) (set ??= new(StringComparer.Ordinal)).Add(building);
-
-        return set;
-    }
-
-    /// <summary>
-    /// Whether <paramref name="f"/> belongs to an active squad shop's building containers.
-    /// </summary>
-    static bool IsShopContainer(World world, Fixture f)
-    {
-        foreach (var squad in world.Squads.All)
-            if (squad.Shop?.Building == f.Building) return true;
-
-        return false;
-    }
-
-    /// <summary>
     /// Whether 184 Ditching loot's finder puts <paramref name="item"/> in the container (<c>FUN_14059b040</c> asks each candidate's slot
     /// <c>0x4a0</c>, <b>Verified</b>): a function 2 store is a <c>StorageBuilding</c> (<see cref="Takes"/>); a function 13 one is a plain
     /// <c>UseableStuff</c> (<c>FUN_140296ee0</c>), whose inventory takes any item it has room for as the player's hand does
@@ -1388,13 +1330,11 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
     bool TakesLoot(Fixture f, ItemInstance item)
     {
         var facts = StorageOf(f);
-        return !facts.General ? Takes(f, item) : TakesGeneral(f, facts, item);
-    }
+        if (!facts.General) return Takes(f, item);
+        if (!Loose(facts, f, item) || !Data.Gameplay.Construction.MachineData.InventoryTakes(facts.Type, item.Type)) return false;
 
-    /// <summary>
-    /// Whether a verified town-owned non-shop function 13 fallback container accepts <paramref name="item"/>.
-    /// </summary>
-    internal bool TakesFallback(Fixture f, ItemInstance item) => TakesGeneral(f, StorageOf(f), item);
+        return f.Contents!.HasRoomIn("main", item);
+    }
 
     /// <summary>
     /// Whether a player town's storage machine takes the loose stack: 184's acceptance (<see cref="ProductionSystem.StoresLoot"/>) for
@@ -1466,27 +1406,12 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
             }
         }
 
-        var fixtures = world.Fixtures.CandidateFixtures(data, search, CampaignTown.None);
-        foreach (var f in fixtures)
+        foreach (var f in world.Fixtures.All)
         {
             if (f.Contents is null || !Usable(f.Owner)) continue;
             float d = Vector3.DistanceSquared(at, f.Position);
             if (d > Production.ProductionSystem.JobRangeSq || d >= bestD && !world.StorageMayOutrank(bestRank)) continue;
             if (AiSystem.TownAt(data, world, f.Position) != search || !carried.Any(i => loot ? TakesLoot(f, i) : Takes(f, i))) continue;
-
-            var rank = world.StorageRank(cold, f.Id, StorageUse.Put, record);
-            if (Outranks(rank, d, bestD, bestRank) is { } better) (best, bestD, bestRank) = ((f.Id, Flat(f.Position)), d, better);
-        }
-
-        if (best is not null || loot || !UsesGeneralFallback(world, cold)) return best;
-
-        var shopBuildings = ActiveShopBuildings(world);
-        foreach (var f in fixtures)
-        {
-            if (!IsTownGeneralStore(cold, f, shopBuildings)) continue;
-            float d = Vector3.DistanceSquared(at, f.Position);
-            if (d > Production.ProductionSystem.JobRangeSq || d >= bestD && !world.StorageMayOutrank(bestRank)) continue;
-            if (AiSystem.TownAt(data, world, f.Position) != search || !carried.Any(i => TakesFallback(f, i))) continue;
 
             var rank = world.StorageRank(cold, f.Id, StorageUse.Put, record);
             if (Outranks(rank, d, bestD, bestRank) is { } better) (best, bestD, bestRank) = ((f.Id, Flat(f.Position)), d, better);
@@ -1739,7 +1664,7 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
     void StashHere(World world, bool ditch, CharacterCold gc, Inventory inv, Production.Machine? machine, Fixture? box, Inventory store, Vector3 at)
     {
         var carried = ditch ? Production.ProductionSystem.Ditchable(world, gc, inv) : LootOf(world, gc);
-        foreach (var item in carried.Where(i => PutsIn(world, gc, machine, box, i, loot: !ditch)).ToList())
+        foreach (var item in carried.Where(i => PutsIn(machine, box, i, loot: !ditch)).ToList())
         {
             inv.Remove(item);
             if (store.Add(item)) continue;
@@ -1753,14 +1678,10 @@ public sealed class TownDutySystem(PopulationData data, PopulationSystem populat
     /// <summary>
     /// Whether the errand's store takes the carried stack: 184's acceptance for a stash (<paramref name="loot"/>), the storage finder's for a ditch.
     /// </summary>
-    bool PutsIn(World world, CharacterCold cold, Machine? machine, Fixture? box, ItemInstance item, bool loot)
-    {
-        if (machine is not null) return Stores(machine, item, loot);
-        if (loot) return TakesLoot(box!, item);
-        if (Takes(box!, item)) return true;
-
-        return UsesGeneralFallback(world, cold) && IsTownGeneralStore(world, cold, box!) && TakesFallback(box!, item);
-    }
+    bool PutsIn(Machine? machine, Fixture? box, ItemInstance item, bool loot) =>
+        machine is not null ? Stores(machine, item, loot)
+            : loot ? TakesLoot(box!, item)
+            : Takes(box!, item);
 
     /// <summary>
     /// One tick of the cage errand (112 / 281, then 108): the carrier walks onto the cage's floor (<see cref="WalkToCage"/>) and locks the body up

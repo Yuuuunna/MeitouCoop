@@ -63,12 +63,6 @@ public sealed partial class FixtureRegistry
     readonly List<Fixture> _all = [];
 
     /// <summary>
-    /// Fixtures with <see cref="Fixture.Site"/> &lt; 0 (player buildings, nests, wild), kept in sync on serial register/unregister for thread-safe
-    /// site-scoped candidate queries.
-    /// </summary>
-    readonly List<Fixture> _siteLess = [];
-
-    /// <summary>
     /// The fixtures by id.
     /// </summary>
     readonly Dictionary<string, Fixture> _byId = new(StringComparer.Ordinal);
@@ -174,60 +168,6 @@ public sealed partial class FixtureRegistry
     /// The fixtures of a placed building (its doors, own lock, interior cages, containers and beds).
     /// </summary>
     public IReadOnlyList<Fixture> OfBuilding(string buildingInstance) => _byBuilding.TryGetValue(buildingInstance, out var l) ? l : [];
-
-    /// <summary>
-    /// Fixtures belonging to placed town site <paramref name="site"/>, walked via <see cref="_byBuilding"/> without scanning other towns.
-    /// </summary>
-    internal IEnumerable<Fixture> OfSite(PopulationData data, int site)
-    {
-        if ((uint)site >= (uint)data.Sites.Count) yield break;
-
-        foreach (var b in data.Sites[site].Buildings)
-            if (_byBuilding.TryGetValue(b.Key, out var list))
-                foreach (var f in list) yield return f;
-    }
-
-    /// <summary>
-    /// Fixtures scoped to candidate towns <paramref name="town"/> and <paramref name="home"/> plus non-town fixtures (<see cref="_siteLess"/>);
-    /// falls back to <see cref="All"/> when no placed town site is resolved.
-    /// </summary>
-    internal IEnumerable<Fixture> CandidateFixtures(PopulationData? data, CampaignTown town, CampaignTown home)
-    {
-        if (data is null || town.Site < 0 || !home.IsNone && home.Site < 0) return _all;
-
-        return SiteFixtures(data, town.Site, home.Site);
-    }
-
-    /// <summary>
-    /// Tracks <paramref name="f"/> in <see cref="_all"/>, <see cref="_byId"/>, and (when <see cref="Fixture.Site"/> &lt; 0) <see cref="_siteLess"/>.
-    /// </summary>
-    void TrackFixture(Fixture f)
-    {
-        _all.Add(f);
-        if (f.Site < 0) _siteLess.Add(f);
-        _byId[f.Id] = f;
-    }
-
-    /// <summary>
-    /// Untracks <paramref name="f"/> from <see cref="_all"/>, <see cref="_byId"/>, and <see cref="_siteLess"/>.
-    /// </summary>
-    void UntrackFixture(Fixture f)
-    {
-        _all.Remove(f);
-        if (f.Site < 0) _siteLess.Remove(f);
-        _byId.Remove(f.Id);
-    }
-
-    /// <summary>
-    /// Yields fixtures from <paramref name="townSite"/>, optional distinct <paramref name="homeSite"/>, and <see cref="_siteLess"/>.
-    /// </summary>
-    IEnumerable<Fixture> SiteFixtures(PopulationData data, int townSite, int homeSite)
-    {
-        foreach (var f in OfSite(data, townSite)) yield return f;
-        if (homeSite >= 0 && homeSite != townSite)
-            foreach (var f in OfSite(data, homeSite)) yield return f;
-        foreach (var f in _siteLess) yield return f;
-    }
 
     /// <summary>
     /// Whether the site's buildings are registered.
@@ -911,7 +851,11 @@ public sealed partial class FixtureRegistry
     {
         _byBuilding[building] = list;
         _buildings.Add(building);
-        foreach (var f in list) TrackFixture(f);
+        foreach (var f in list)
+        {
+            _all.Add(f);
+            _byId[f.Id] = f;
+        }
 
         DropDerivedLists();
     }
@@ -1525,7 +1469,8 @@ public sealed partial class FixtureRegistry
         foreach (var f in list)
         {
             world?.Furniture.Forget(f.Id);
-            UntrackFixture(f);
+            _all.Remove(f);
+            _byId.Remove(f.Id);
         }
 
         DropDerivedLists();

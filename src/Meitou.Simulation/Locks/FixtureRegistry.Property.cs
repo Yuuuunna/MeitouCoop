@@ -1152,7 +1152,8 @@ public sealed partial class FixtureRegistry
         foreach (var door in doors)
         {
             list.Add(door);
-            TrackFixture(door);
+            _all.Add(door);
+            _byId[door.Id] = door;
         }
 
         // A stale door list keeps the new doors out of the snapshot: the renderer then draws them shut while walkers pass (#522).

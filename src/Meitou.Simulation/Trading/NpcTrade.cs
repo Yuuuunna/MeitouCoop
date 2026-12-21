@@ -99,11 +99,7 @@ public static class NpcTrade
             var buyerPurse = Purse(world, cold.Faction);
             if ((shared ? buyerPurse.Money : purse?.Money ?? 0) < price) return NpcSale.Failed;
 
-            bool conserveFood = world.ConserveNpcFoodPurchases
-                && (unit.IsFood || unit.ItemFunction is FeedSystem.FoodFunction or FeedSystem.RawFoodFunction);
-            bool toBuyer = conserveFood
-                || seller >= 0 && (seller == playerFaction || world.Players.Of(seller) is not null)
-                || Rng.Float(Rng.Mix(roll)) <= KeepChance;
+            bool toBuyer = seller >= 0 && (seller == playerFaction || world.Players.Of(seller) is not null) || Rng.Float(Rng.Mix(roll)) <= KeepChance;
             if (toBuyer && (cold.Inventory is null || TradeSystem.Place(cold.Inventory, unit, 1) == 0))
                 return NpcSale.Failed;
 

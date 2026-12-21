@@ -571,7 +571,7 @@ sealed class TownPlaceIndex(PopulationData data)
                 stock, seats, seatOwners,
                 [.. buildings.Where(b => b.HasInterior && !b.IsWall && !world.Fixtures.IsDestroyed(b) && IsPublic(b))],
                 TownPosts(buildings));
-            index._realWork[site] = [.. index._places[site].Workplaces.Where(b => AiSystem.RealWork(world, b, site))];
+            index._realWork[site] = [.. index._places[site].Workplaces.Where(b => AiSystem.RealWork(world, b))];
         }
 
         /// <summary>

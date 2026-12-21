@@ -391,14 +391,9 @@ public static class ShopFiller
     /// unit price (a sort over reversed bounds, <c>FUN_140969ff0</c>; ties by record id here, the original's by the items' addresses); what does not
     /// fit is destroyed. Returns the purse, or null when the fill made no unit (the purse stays).
     /// </summary>
-    public static long? StockSquad(Shop shop, ShopFill fill, Market market) => StockSquad(shop, fill, market, keepFood: false);
-
-    /// <summary>
-    /// <see cref="StockSquad(Shop, ShopFill, Market)"/>, preserving existing sustenance items when <paramref name="keepFood"/> is true.
-    /// </summary>
-    internal static long? StockSquad(Shop shop, ShopFill fill, Market market, bool keepFood)
+    public static long? StockSquad(Shop shop, ShopFill fill, Market market)
     {
-        shop.Stock.Items.RemoveAll(i => !i.Unique && !(keepFood && TradeSystem.IsSustenanceItem(i)));
+        shop.Stock.Items.RemoveAll(i => !i.Unique);
         foreach (var special in fill.Specials) shop.Stock.Add(special);
         if (fill.Units.Count == 0) return null;
 

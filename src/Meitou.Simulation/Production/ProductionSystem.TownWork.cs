@@ -385,18 +385,6 @@ public sealed partial class ProductionSystem
     }
 
     /// <summary>
-    /// Pure read-only lookup of already-indexed <c>townwork:</c> machines for <paramref name="site"/>; returns null when the index is stale so
-    /// callers (including parallel think workers) can fall back safely without mutating state.
-    /// </summary>
-    internal IReadOnlyList<Machine>? RegisteredTownMachinesOf(int site)
-    {
-        if (_towns is not { } data || (uint)site >= (uint)data.Sites.Count || TownBuildingIndex() is not { } index) return null;
-        if (_townMachinesKey != (index.Revision, index.SitesVersion)) return null;
-
-        return _townMachinesBySite.TryGetValue(site, out var list) ? list : [];
-    }
-
-    /// <summary>
     /// Updates the owning faction of already-created <c>townwork:</c> machine sites belonging to town <paramref name="site"/> after
     /// <see cref="PopulationSystem.SetSiteOwner"/> transfers the settlement.
     /// </summary>
@@ -545,10 +533,7 @@ public sealed partial class ProductionSystem
             world.Fixtures.EmptiedRevision, world.Fixtures.RebuiltHouses.Count,
             world.Buildings.Version, world.Buildings.Revision);
         if (_townWaiting.Count == 0 && _townMachinesStamp == stamp) return;
-        if (TownBuildingIndex() is not { } index) return;
-
-        var key = (index.Revision, index.SitesVersion);
-        if (_townMachinesKey != key) RebuildTownMachineIndex(world, key);
+        if (TownBuildingIndex() is null) return;
 
         DropGonePieces(world, data);
         DropRebuilt(world);

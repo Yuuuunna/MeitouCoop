@@ -2164,19 +2164,6 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         item is not null && world.ProductionHolds.Active && world.ProductionHolds.Holds(world, m.Site, item);
 
     /// <summary>
-    /// Effective producer yield, applying <see cref="World.TownWellYieldFloor"/> to non-player manual wells on cells with positive water.
-    /// </summary>
-    float EffectiveYield(World world, Machine m)
-    {
-        float floor = world.TownWellYieldFloor;
-        if (floor <= 0 || m.Yield >= floor || m.Data.Unattended) return m.Yield;
-        if (m.Data.Resource != MachineData.WaterResource || Site(world, m) is not { } site || world.Players.IsPlayed(site.Owner)) return m.Yield;
-        if (_resources.Value(MachineData.WaterResource, m.Position.X, m.Position.Y, m.Position.Z) <= 0) return m.Yield;
-
-        return floor;
-    }
-
-    /// <summary>
     /// One operator's work on a producer (<b>Observed</b>, <c>FUN_140298700</c>): <c>yield x rate x dt x P x s x option</c>, clamped to what the
     /// inputs hold and the output has room for (<c>vfunc_185</c>); the inputs are drawn and each 0.999 of progress makes one output item.
     /// </summary>
@@ -2187,8 +2174,7 @@ public sealed partial class ProductionSystem : ITickSystem, ITaskOwner, ITaskHan
         // A held item is not made: the machine waits as it is (a code mod's production hold).
         if (Held(world, m, output.Recipe.Item)) return false;
 
-        float yield = EffectiveYield(world, m);
-        float amount = yield * m.Data.Rate * WorkFactor(world, m) * dt * _constants.ProductionSpeed * s * Settings.ProductionOption;
+        float amount = m.Yield * m.Data.Rate * WorkFactor(world, m) * dt * _constants.ProductionSpeed * s * Settings.ProductionOption;
         foreach (var input in m.Inputs)
         {
             float rate = input.Rate;

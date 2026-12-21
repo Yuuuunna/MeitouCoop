@@ -2182,30 +2182,12 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
     /// <c>FUN_1402adb10</c>, so state 62 is false) and a crafting bench none while no queued craft binds its inputs (<see cref="BenchRuns"/>). An
     /// outpost's workplace (the player's own machine, <see cref="TownBuilding.RuntimeKey"/>) and a town's machine also need power (state 93).
     /// </summary>
-    internal static bool RealWork(World world, TownBuilding building) => RealWork(world, building, -1);
-
-    /// <summary>
-    /// Site-scoped overload of <see cref="RealWork(World, TownBuilding)"/>: scans only <paramref name="site"/>'s town machines and standalone
-    /// machines when the site machine index is current.
-    /// </summary>
-    internal static bool RealWork(World world, TownBuilding building, int site)
+    internal static bool RealWork(World world, TownBuilding building)
     {
-        var prod = world.SystemOf<Production.ProductionSystem>();
-        if (building.RuntimeKey is { } runtimeKey && prod?.Powered(world, runtimeKey) != true)
+        if (building.RuntimeKey is { } site && world.SystemOf<Production.ProductionSystem>()?.Powered(world, site) != true)
             return false;
 
         if (building.Function == MineFunction) return true;
-        if (prod is not null && site >= 0 && prod.RegisteredTownMachinesOf(site) is { } townMachines)
-        {
-            foreach (var m in townMachines)
-                if (m.Position.X == building.Position.X && m.Position.Z == building.Position.Z) return !m.HasEmptyInputs && Powered(world, m);
-            foreach (var m in world.Machines.Standalone)
-                if (m.Position.X == building.Position.X && m.Position.Z == building.Position.Z) return !m.HasEmptyInputs && Powered(world, m);
-            return BenchRuns(world, building);
-        }
-
-        if (Production.ProductionSystem.TownWorkOf(world, building) is { } own)
-            return !own.HasEmptyInputs && Powered(world, own);
         foreach (var m in world.Machines.All)
             if (m.Position.X == building.Position.X && m.Position.Z == building.Position.Z) return !m.HasEmptyInputs && Powered(world, m);
         return BenchRuns(world, building);
@@ -4312,26 +4294,6 @@ public sealed partial class AiSystem(PopulationData data, AiSettings? settings =
         }
 
         return packages;
-    }
-
-    /// <summary>
-    /// Sends wandering trader <paramref name="squadId"/> to placed campaign site <paramref name="siteIndex"/> to dwell for
-    /// <paramref name="hours"/> game hours (<see cref="Blackboard.VisitArrivalPending"/>). Serial phases only.
-    /// </summary>
-    public static bool VisitSite(World world, int squadId, int siteIndex, float hours)
-    {
-        world.Physical.RequireSerial();
-        if (!float.IsFinite(hours) || world.SystemOf<AiSystem>() is not { } ai || (uint)siteIndex >= (uint)ai.Data.Sites.Count)
-            return false;
-        if (world.Squads.Find(squadId) is not { Ai: { CurrentClass: PackageClass.WanderingTrader } board })
-            return false;
-
-        board.Destination = CampaignTown.OfSite(siteIndex);
-        board.TraderWait = Math.Max(0, hours);
-        board.TraderState = 0;
-        board.TraderLeft = CampaignTown.None;
-        board.VisitArrivalPending = true;
-        return true;
     }
 
     /// <summary>
