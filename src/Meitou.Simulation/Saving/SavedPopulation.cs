@@ -718,9 +718,54 @@ internal static class SavedCharacters
     }
 
     /// <summary>
+    /// Builds a saved member's <see cref="CharacterCold"/> off screen without allocating a <see cref="CharacterTable"/> slot, for
+    /// <c>PopulationSystem.EnsurePlatoonStored</c>.
+    /// </summary>
+    internal static CharacterCold BuildStoredCold(World world, SavedParts p, string platoonName, int fallbackFaction, int playerFaction,
+        Vector3 position, PopulationData data, CharacterAssembly assembly, SavedPopulation context, Crime.BountyLedger? bounties,
+        List<string>? notes)
+    {
+        var sc = p.Source;
+        var race = p.Race;
+        var stats = p.Stats;
+        var medical = p.Medical;
+        string ownerId = sc.OwnerFactionId;
+        int faction = ownerId.Length > 0 && data.FactionIndex(ownerId) is var fi and >= 0 ? fi : fallbackFaction;
+        var hot = new CharacterHot { Position = position, Health = 100, Mode = SpeedMode.Walk };
+        var cold = NewCold(p, platoonName, -1, faction, player: false);
+        cold.LastingId = world.LastingIds.ForSaved(sc);
+
+        ReadState(world, sc, cold, ref hot, data, context, bounties);
+        CorpseSave.Read(sc.GameState, cold, medical, context.Clock, world.TickSeconds);
+
+        if (race is not null && stats is not null && medical is not null)
+        {
+            assembly.AttachSaved(cold, race, stats, medical, p.Record,
+                p.Inventory ?? (sc.Inventory is not null ? SavedKit.ToInventory(p.Items, data.Items, notes, p.Record, race.StringId, cold) : null),
+                sc.GameState is { } aged && aged.Floats.TryGetValue("age", out float age) ? age : 1,
+                CharacterAssembly.NaturalWeaponRoll(world.Seed, (ulong)(uint)sc.Handle.S << 32 | (uint)sc.Handle.I));
+        }
+        else if (race is not null)
+        {
+            notes?.Add($"{platoonName}: {cold.Name} has no stats or medical state that could be read; it has no body in the world.");
+        }
+
+        assembly.MatchShave(cold);
+        if (cold.HiddenSlots is { Count: > 0 }) assembly.RefreshLook(cold);
+        if (cold.Inventory is { } carried) context.NoteOwners(carried, faction, data);
+        return cold;
+    }
+
+    /// <summary>
     /// The character's cold state as saved: its name (else its record's), faction, look and role, the player's orders, and its save link.
     /// </summary>
-    static CharacterCold NewCold(SavedParts p, string platoonName, Squad squad, int faction, bool player)
+    static CharacterCold NewCold(SavedParts p, string platoonName, Squad squad, int faction, bool player) =>
+        NewCold(p, platoonName, squad.Id, faction, player);
+
+    /// <summary>
+    /// <see cref="NewCold(SavedParts, string, Squad, int, bool)"/> with an explicit squad id (-1 while stored off screen).
+    /// </summary>
+    static CharacterCold NewCold(SavedParts p, string platoonName, int squadId, int faction, bool player)
     {
         var sc = p.Source;
         var race = p.Race;
@@ -732,7 +777,7 @@ internal static class SavedCharacters
             Faction = faction,
             Appearance = p.Look,
             RecordId = sc.RecordId,
-            SquadId = squad.Id,
+            SquadId = squadId,
             Role = sc.SquadMemberType,
             IsPlayer = player,
             Orders = player ? Orders.PlayerDefaults : CharacterOrders.None,

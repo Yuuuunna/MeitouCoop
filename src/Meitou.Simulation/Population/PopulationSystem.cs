@@ -145,6 +145,11 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// writes none; the game ignores the key).
     /// </summary>
     public const string OverridePendingKey = "meitou override pending";
+
+    /// <summary>
+    /// The GAMESTATE_TOWN key of a town whose owning faction was explicitly overridden via <see cref="SetSiteOwner"/>.
+    /// </summary>
+    public const string OwnerFactionKey = "meitou owner faction";
     /// <summary>
     /// The override entries, their answers, the holds and the versions held (<see cref="TownOverrides"/>).
     /// </summary>
@@ -1402,6 +1407,71 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     }
 
     /// <summary>
+    /// Transfers ownership of placed town <paramref name="site"/> to <paramref name="faction"/> (engine API, serial phases only):
+    /// updates <see cref="PopulationData.FactionOfSite"/> immediately (and persists via <see cref="OwnerFactionKey"/>), transfers
+    /// registered town buildings belonging to the previous owner, optionally switches the town version to <paramref name="overrideTownId"/>
+    /// when unloaded, and notifies <see cref="ITownSwitchObserver"/>. Returns false without changing anything for an invalid site, faction,
+    /// or non-TOWN <paramref name="overrideTownId"/>.
+    /// </summary>
+    public bool SetSiteOwner(World world, int site, int faction, bool keepResidents = true, string? overrideTownId = null)
+    {
+        if (world.Characters.Phase == TablePhase.Parallel)
+            throw new InvalidOperationException("SetSiteOwner requires a serial phase.");
+
+        if ((uint)site >= (uint)_data.Sites.Count || (uint)faction >= (uint)_data.Factions.Count) return false;
+        var townSite = _data.Sites[site];
+        if (overrideTownId is not null && overrideTownId != townSite.Record.Id
+            && _data.Db.Find(overrideTownId) is not { Type: FcsRecordType.Town })
+            return false;
+
+        int prevOwner = _data.FactionOfSite(site);
+        string? fromVersion = townSite.Replacement?.Id;
+        bool switchedVersion = false;
+        if (overrideTownId is not null && Switchable(world, site, byMod: true)
+            && TryVersion(townSite, overrideTownId, out var version))
+        {
+            if (keepResidents) KeepOffscreen(world, townSite, version);
+            else SwitchOffscreen(world, townSite, version);
+            switchedVersion = true;
+        }
+
+        if (!switchedVersion || _data.FactionOfSite(site) != faction)
+            _data.SetSiteOwner(site, faction);
+
+        TransferSiteBuildings(world, townSite, prevOwner, faction);
+        if (!switchedVersion && prevOwner != faction)
+        {
+            LogOwnerSwitch(townSite, faction);
+            world.TownSwitchObservers.Observe(world, new TownSwitch(world.Tick, site, fromVersion, townSite.Replacement?.Id, [],
+                Offscreen: _states[site].Status == SiteStatus.Unloaded));
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Transfers registered town buildings owned by <paramref name="prevOwner"/> to <paramref name="newOwner"/>, preserving third-party/player houses.
+    /// </summary>
+    static void TransferSiteBuildings(World world, TownSite site, int prevOwner, int newOwner)
+    {
+        if (prevOwner == newOwner || !world.Fixtures.IsRegistered(site.Index)) return;
+        foreach (var b in site.Buildings)
+        {
+            if (world.Fixtures.TransferredOwner(b.Key) == prevOwner)
+                world.Fixtures.TransferTitle(world, b.Key, newOwner);
+        }
+    }
+
+    /// <summary>
+    /// Appends one town log line for an explicit site owner transfer (<see cref="SetSiteOwner"/>).
+    /// </summary>
+    void LogOwnerSwitch(TownSite site, int faction)
+    {
+        if (_townLog.Count >= 256) _townLog.RemoveAt(0);
+        _townLog.Add($"{site.Record.Name}: owner now {_data.FactionRecord(faction).Name}");
+    }
+
+    /// <summary>
     /// The version <paramref name="town"/> names for <paramref name="target"/> (null or the town's own id: its own record, <paramref name="version"/>
     /// null); false for a record that is no TOWN or the version already in place.
     /// </summary>
@@ -1617,6 +1687,16 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     {
         HashVersions(ref h);
         _data.Guests.Hash(ref h);
+        if (_data.SiteOwnerOverrides.Count > 0)
+        {
+            h.Add(0x534F574E);
+            h.Add(_data.SiteOwnerOverrides.Count);
+            foreach (var (site, owner) in _data.SiteOwnerOverrides)
+            {
+                h.Add(site);
+                h.Add(owner);
+            }
+        }
         if (_world is { } world) HashOutdated(world, ref h);
     }
 

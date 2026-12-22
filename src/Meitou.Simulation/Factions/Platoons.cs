@@ -362,6 +362,12 @@ public sealed class Platoon
     public string ModTag { get; set; } = "";
 
     /// <summary>
+    /// Optional off-screen travel speed override in world units per second set by a code mod (0: use vanilla <c>StandInSpeed</c>).
+    /// Hashed and saved only when positive, so vanilla worlds hash and behave identically.
+    /// </summary>
+    public float ModSpeed { get; set; }
+
+    /// <summary>
     /// Keeps a saved platoon's current roster after it gains members, reusing the original records of its existing members.
     /// </summary>
     internal void KeepCurrentRoster(Squad squad)
@@ -712,6 +718,11 @@ public sealed class PlatoonRegistry
         if (p.ModSpawned && p.SpawnOverrides is { HasLookOverrides: true } overrides)
             overrides.HashLookOverrides(ref h);
         if (p.ModTag.Length > 0) Items.Inventory.HashTag(ref h, p.ModTag);
+        if (p.ModSpeed > 0)
+        {
+            h.Add(0x53706420);
+            h.Add(p.ModSpeed);
+        }
         HashModHold(ref h, p);
         if (p.ModTags.Count > 0) HashModTags(ref h, p.ModTags);
 

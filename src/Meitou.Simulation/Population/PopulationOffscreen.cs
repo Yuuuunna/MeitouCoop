@@ -268,6 +268,59 @@ public sealed partial class PopulationSystem
     }
 
     /// <summary>
+    /// Records an off-screen death of one living <see cref="StoredMember"/> (serial phase): moves it to <see cref="StoredSquad.Dead"/>, stamps
+    /// <see cref="CharacterCold.DiedTick"/>, updates <see cref="Platoon.Size"/>, promotes a living successor if needed, updates
+    /// <see cref="World.Uniques"/> and notifies death observers. Marks the platoon dead and despawns it ONLY when all members are dead.
+    /// </summary>
+    public bool ReportOffscreenMemberDeath(World world, int platoonId, StoredMember member, int killerFaction = -1, int killerPlatoonId = -1) =>
+        world.Platoons.Find(platoonId) is { } platoon && ReportOffscreenMemberDeath(world, platoon, member, killerFaction, killerPlatoonId);
+
+    /// <summary>
+    /// <see cref="ReportOffscreenMemberDeath(World, int, StoredMember, int, int)"/> for an already resolved <paramref name="platoon"/>.
+    /// </summary>
+    public bool ReportOffscreenMemberDeath(World world, Platoon platoon, StoredMember member, int killerFaction = -1, int killerPlatoonId = -1)
+    {
+        if (world.Characters.Phase == TablePhase.Parallel)
+            throw new InvalidOperationException("ReportOffscreenMemberDeath requires a serial phase.");
+
+        if (platoon.State != PlatoonState.Unloaded || platoon.Stored is not { } stored) return false;
+        int idx = stored.Members.IndexOf(member);
+        if (idx < 0) return false;
+
+        stored.Members.RemoveAt(idx);
+        if (member.Cold.DiedTick < 0) member.Cold.DiedTick = world.Tick;
+        stored.Dead.Add(member with { Leader = false });
+        platoon.Size = stored.Members.Count;
+        if (member.Leader) EnsureStoredLeader(stored.Members);
+
+        string recordId = member.Cold.RecordId;
+        if (!member.Cold.FormerUnique && UniqueCharacters.IsUnique(_data.Db.Find(recordId)))
+            world.Uniques.Died(recordId, false, platoon.Faction);
+
+        DeathObservers.ReportOffScreen(world, CharacterId.None, recordId, platoon.Faction, platoon.Id, killerFaction);
+        if (stored.Members.Count == 0 && Registered(world, platoon)) FinishAllDeadOffscreen(world, platoon, killerPlatoonId);
+        return true;
+    }
+
+    /// <summary>
+    /// Applies the native all-dead consequence to an unloaded platoon whose last living stored member just died.
+    /// </summary>
+    void FinishAllDeadOffscreen(World world, Platoon platoon, int killerPlatoonId)
+    {
+        if (platoon.Dead) return;
+
+        if (platoon.Pinned && platoon.Origin >= 0 && Regenerates(platoon.TemplateId, platoon.Origin))
+        {
+            platoon.Regenerate = true;
+            return;
+        }
+
+        platoon.Dead = true;
+        if (!platoon.Pinned && platoon.Campaign is null)
+            Despawn(world, platoon, killed: true, release: false, why: PlatoonGone.LostFight, by: killerPlatoonId);
+    }
+
+    /// <summary>
     /// Reports each living member of a platoon wiped out off screen by a platoon of <paramref name="winnerFaction"/> to the death observers, in
     /// member order, with the platoon's faction: the characters of its squad in the world, else its stored or saved members, else
     /// <see cref="Platoon.Size"/> members never made. A member already dead was reported when it died (or is as it leaves the world). Nothing

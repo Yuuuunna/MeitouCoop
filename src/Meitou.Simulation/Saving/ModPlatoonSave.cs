@@ -41,6 +41,11 @@ public static class ModPlatoonSave
     public const string RaceOverridesKey = "meitou mod race overrides";
 
     /// <summary>
+    /// The PLATOON key of a mod-supplied off-screen movement speed (<see cref="Platoon.ModSpeed"/>).
+    /// </summary>
+    public const string SpeedKey = "meitou mod speed";
+
+    /// <summary>
     /// The PLATOON keys of a hold a mod took in its name (<see cref="Platoon.HoldOwner"/>).
     /// </summary>
     public const string HoldKey = "meitou mod hold", GoalKey = "meitou mod goal", FollowKey = "meitou mod follow", ArrivedKey = "meitou mod arrived";
@@ -68,6 +73,9 @@ public static class ModPlatoonSave
 
         if (platoon.ModTag.Length > 0) record.Strings[TagKey] = platoon.ModTag;
         else record.Strings.Remove(TagKey);
+
+        if (platoon.ModSpeed > 0 && float.IsFinite(platoon.ModSpeed)) record.Floats[SpeedKey] = platoon.ModSpeed;
+        else record.Floats.Remove(SpeedKey);
 
         ModTagSave.Write(record, platoon.ModTags);
         WriteHold(record, platoon);
@@ -104,6 +112,8 @@ public static class ModPlatoonSave
     {
         ModTagSave.Read(record, platoon.ModTags);
         platoon.SpawnOverrides = platoon.ModSpawned ? ReadSpawnOverrides(record) : null;
+        if (record.Floats.TryGetValue(SpeedKey, out float speed) && speed > 0 && float.IsFinite(speed))
+            platoon.ModSpeed = speed;
         if (record.Strings.GetValueOrDefault(HoldKey) is not { Length: > 0 } owner) return;
 
         platoon.Held = true;

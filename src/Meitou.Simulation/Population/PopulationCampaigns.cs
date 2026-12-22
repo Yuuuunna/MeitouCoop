@@ -375,7 +375,7 @@ public sealed partial class PopulationSystem : IStateHashed
     /// <summary>
     /// A faction's prosperity (0 for no faction).
     /// </summary>
-    internal double ProsperityOf(World world, int faction) =>
+    public double ProsperityOf(World world, int faction) =>
         faction >= 0 && faction < _data.Factions.Count ? EnsureProsperity(world)[faction] : 0;
 
     /// <summary>

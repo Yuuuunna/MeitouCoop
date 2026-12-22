@@ -664,6 +664,46 @@ public sealed class PopulationData
     int[] _siteFactions = [];
 
     /// <summary>
+    /// Explicit site owner overrides (site index -> faction index) set by <see cref="SetSiteOwner"/>; empty when unused.
+    /// </summary>
+    SortedDictionary<int, int> _siteOwnerOverrides = [];
+
+    /// <summary>
+    /// Explicit site owner overrides currently active (site index -> faction index).
+    /// </summary>
+    internal IReadOnlyDictionary<int, int> SiteOwnerOverrides => _siteOwnerOverrides;
+
+    /// <summary>
+    /// Whether site <paramref name="site"/> has an explicit owner override (<see cref="SetSiteOwner"/>).
+    /// </summary>
+    internal bool HasSiteOwnerOverride(int site) => _siteOwnerOverrides.ContainsKey(site);
+
+    /// <summary>
+    /// Sets or clears (<paramref name="faction"/> &lt; 0) an explicit faction owner override on placed town <paramref name="site"/>,
+    /// updating <see cref="SiteFactions"/> and bumping <see cref="SitesVersion"/>.
+    /// </summary>
+    public bool SetSiteOwner(int site, int faction)
+    {
+        if ((uint)site >= (uint)Sites.Count || (uint)site >= (uint)_siteFactions.Length) return false;
+        if (faction >= Factions.Count) return false;
+
+        if (faction < 0)
+        {
+            _siteOwnerOverrides.Remove(site);
+            var s = Sites[site];
+            _siteFactions[site] = s.Town.Faction is { } fid ? FactionIndex(fid) : -1;
+        }
+        else
+        {
+            _siteOwnerOverrides[site] = faction;
+            _siteFactions[site] = faction;
+        }
+
+        _siteFactionsVersion++;
+        return true;
+    }
+
+    /// <summary>
     /// How many times a site's faction was set (<see cref="SetReplacement"/>): what <see cref="_ownedSites"/> is checked against.
     /// </summary>
     int _siteFactionsVersion;
@@ -717,6 +757,7 @@ public sealed class PopulationData
     {
         var s = Sites[site];
         s.Replace(replacement);
+        _siteOwnerOverrides.Remove(site);
         if (site < _siteFactions.Length) _siteFactions[site] = s.Town.Faction is { } fid ? FactionIndex(fid) : -1;
         _siteFactionsVersion++;
     }
@@ -730,6 +771,17 @@ public sealed class PopulationData
         foreach (var s in Sites)
         {
             if (s.Replacement is not null || s.UnknownReplacement is not null) SetReplacement(s.Index, null);
+        }
+
+        if (_siteOwnerOverrides.Count > 0)
+        {
+            foreach (int site in _siteOwnerOverrides.Keys)
+            {
+                if ((uint)site < (uint)_siteFactions.Length)
+                    _siteFactions[site] = Sites[site].Town.Faction is { } fid ? FactionIndex(fid) : -1;
+            }
+            _siteOwnerOverrides.Clear();
+            _siteFactionsVersion++;
         }
 
         Guests.Clear();
@@ -888,6 +940,7 @@ public sealed class PopulationData
         copy._factions = copy._relations.Factions;
         copy._factionIndex = null;
         copy._siteFactions = (int[])_siteFactions.Clone();
+        copy._siteOwnerOverrides = [];
         return copy;
     }
 

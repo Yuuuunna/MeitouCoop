@@ -337,6 +337,26 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     public IReadOnlyList<CombatTechnique> Techniques => _techniques;
 
     /// <summary>
+    /// The combat CONSTANTS (attack slots, rates, reaches).
+    /// </summary>
+    public CombatConstants CombatConstants => _combat;
+
+    /// <summary>
+    /// The game CONSTANTS the medical hits and XP formulas read.
+    /// </summary>
+    public GameConstants GameConstants => _constants;
+
+    /// <summary>
+    /// The body options the medical hits read.
+    /// </summary>
+    public BodyOptions BodyOptions => _options;
+
+    /// <summary>
+    /// The clip lengths of the techniques by skeleton.
+    /// </summary>
+    public AnimationLengths AnimationLengths => _lengths;
+
+    /// <summary>
     /// The resolved blows so far (when <see cref="CombatOptions.RecordLog"/> is on).
     /// </summary>
     public IReadOnlyList<CombatLogEntry> Log => _log;
