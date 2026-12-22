@@ -1001,7 +1001,7 @@ public sealed partial class World : IDisposable
     /// </summary>
     internal Locks.TownBuildingObservers TownBuildingObservers { get; } = new();
     /// <summary>
-    /// The systems hearing how raids on player towns ended (<see cref="Population.IRaidObserver"/>).
+    /// The systems hearing how raids on placed and player towns ended (<see cref="Population.IRaidObserver"/>).
     /// </summary>
     internal RaidObservers RaidObservers { get; } = new();
     /// <summary>

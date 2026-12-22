@@ -189,6 +189,49 @@ public class SaveWorldTests
         }
     }
 
+    /// <summary>
+    /// A new game whose save base was prepared before factions went to war still writes the live relations, war flags, rank and global trust at save
+    /// time, matching a save captured without a prepared base.
+    /// </summary>
+    [Fact]
+    public void A_new_save_with_a_prepared_base_keeps_relation_and_war_changes_made_after_preparing()
+    {
+        string root = Dir("prepared-new-relations");
+        string saved = Path.Combine(root, "saved");
+        try
+        {
+            var db = SyntheticTown.Database();
+            var mod = new FcsFile();
+            mod.Records.Add(SyntheticTown.Rec("21-t", FcsRecordType.Faction, "Outsiders"));
+            db.Apply(mod, "outsiders.mod");
+            var data = SyntheticTown.Data(db);
+            int folk = data.FactionIndex("20-t");
+            int outsiders = data.FactionIndex("21-t");
+
+            var prepared = SaveCapture.PrepareBase(data, null);
+            data.Relations.Set(outsiders, folk, -35);
+            data.Relations.SetWar(outsiders, folk, true);
+            data.Relations.SetRank(outsiders, 2);
+            data.Relations.SetGlobalTrust(outsiders, 12);
+
+            using (var world = EmptyWorld())
+                SaveCapture.Capture(world, data, new SaveClock(1, 12, 0), null, null, prepared).Write(saved);
+
+            var restarted = SyntheticTown.Data(db);
+            using var again = EmptyWorld();
+            SaveLoader.Load(again, SaveGame.Load(saved), restarted);
+
+            Assert.Equal(-35, restarted.Relations.Get(outsiders, folk));
+            Assert.True(restarted.Relations.AtWar(outsiders, folk));
+            Assert.Equal(2, restarted.Relations.Rank(outsiders));
+            Assert.Equal(12, restarted.Relations.GlobalTrust(outsiders));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public void A_new_game_starts_from_the_level_data_player_faction_state_instead_of_the_setup_and_adds_the_start_off_factions()
     {

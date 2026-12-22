@@ -89,8 +89,8 @@ public static partial class SaveCapture
     /// <summary>
     /// The save a capture starts from: a copy of the loaded save, or a new one made from the data (all factions with the data's relations, a default
     /// state per placed town). It holds nothing of the world, and costs tens of milliseconds, so a host makes it ahead on a worker and hands it to
-    /// <see cref="Capture"/> (which changes it: one use). Reads <paramref name="data"/>'s relations and the loaded save, neither of which a running
-    /// world changes.
+    /// <see cref="Capture"/> (which changes it: one use). For a new save (<paramref name="loaded"/> is null), <see cref="UpdateFactions"/>
+    /// refreshes relations, rank and global trust from <paramref name="data"/> at save time so a base prepared earlier cannot carry stale state.
     /// </summary>
     public static SaveBuilder PrepareBase(PopulationData data, LoadedSave? loaded = null, SaveCaptureOptions? options = null)
     {
@@ -765,7 +765,20 @@ public static partial class SaveCapture
 
             // The population's running prosperity (it started at the loaded value or the cap).
             if (population is not null && index.TryGetValue(f.Id, out int own)) f.Prosperity = (float)population.ProsperityOf(world, own);
-            if (loaded is null || !index.TryGetValue(f.Id, out int a) || loaded.RelationBaseline.Length != index.Count * index.Count) continue;
+            if (!index.TryGetValue(f.Id, out int a)) continue;
+
+            if (loaded is null)
+            {
+                f.GlobalTrust = data.Relations.GlobalTrust(a);
+                if (f.IsPlayer) continue;
+                f.Rank = data.Relations.Rank(a);
+                f.SetRelations(f.Relations.Select(r => index.TryGetValue(r.FactionId, out int b)
+                    ? r with { Relation = data.Relations.Get(a, b), War = data.Relations.AtWar(a, b) }
+                    : r).ToList());
+                continue;
+            }
+
+            if (loaded.RelationBaseline.Length != index.Count * index.Count) continue;
 
             if (a < loaded.TrustBaseline.Length && data.Relations.GlobalTrust(a) != loaded.TrustBaseline[a])
                 f.GlobalTrust = data.Relations.GlobalTrust(a);

@@ -1913,7 +1913,7 @@ public sealed partial class PopulationSystem : IStateHashed
         squad.Ai is { Roles: { } roles } ? roles[(int)role] : null;
 
     /// <summary>
-    /// A campaign enters its final phase and reports its outcome if it is a raid on a player town.
+    /// A campaign enters its final phase and reports its outcome if it is a raid on a town.
     /// </summary>
     static void EndRaid(World world, CampaignData campaign, CampaignInstance instance, double now, RaidOutcome outcome)
     {

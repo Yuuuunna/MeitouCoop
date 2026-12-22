@@ -1,7 +1,7 @@
 namespace Meitou.Simulation.Population;
 
 /// <summary>
-/// What ended a hostile campaign aimed at a player town. These are the engine's campaign outcomes.
+/// What ended a hostile campaign aimed at a town. These are the engine's campaign outcomes.
 /// </summary>
 public enum RaidOutcome
 {
@@ -36,14 +36,14 @@ public enum RaidOutcome
 }
 
 /// <summary>
-/// The end of a hostile campaign against a player town. The instance id is unique within the raiding faction.
+/// The end of a hostile campaign against a placed or player town. The instance id is unique within the raiding faction.
 /// <see cref="Reached"/> and <see cref="FoughtPlayer"/> are the campaign's existing flags, including for defeats before arrival.
 /// </summary>
 public readonly record struct RaidEnd(long Tick, CampaignTown Town, int Faction, int Instance, string CampaignId,
     RaidOutcome Outcome, bool Reached, bool FoughtPlayer);
 
 /// <summary>
-/// Observes a hostile campaign against a player town entering its final phase. Called once, serially, after the phase changes,
+/// Observes a hostile campaign against a placed or player town entering its final phase. Called once, serially, after the phase changes,
 /// in registration order. Observers may read the world and update their own state. World changes go through commands.
 /// </summary>
 public interface IRaidObserver : ITickSystem
@@ -75,11 +75,11 @@ sealed class RaidObservers : IHookHolder
     public void HashFaults(ref StateHasher hash) => _hooks.HashFaults(ref hash);
 
     /// <summary>
-    /// Tells every enabled observer that <paramref name="campaign"/> ended with <paramref name="outcome"/>, when it targets a player town.
+    /// Tells every enabled observer that <paramref name="campaign"/> ended with <paramref name="outcome"/>, when it targets a placed or player town.
     /// </summary>
     internal void Ended(World world, CampaignInstance campaign, RaidOutcome outcome)
     {
-        if (!_hooks.Active || campaign.Target.PlayerTown <= 0) return;
+        if (!_hooks.Active || campaign.Target is { Site: < 0, PlayerTown: <= 0 }) return;
 
         var raid = new RaidEnd(world.Tick, campaign.Target, campaign.Faction, campaign.Id, campaign.CampaignId,
             outcome, campaign.Reached, campaign.FoughtPlayer);

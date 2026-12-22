@@ -755,7 +755,8 @@ type 1000 (VARIABLE) refuse a mod as taken by `BFrizz_Extra_Extensions` ([dialog
   One that throws is disabled for that world and the fault enters the state hash. Without an observer nothing is built. Engine API, not in
   the original.
 - **Raid endings:** a system implementing `IRaidObserver` (`Meitou.Simulation.Population`) receives `RaidEnded(World, in RaidEnd)`
-  once when a hostile campaign against a player town enters its final phase. The notice names the target town, attacker faction,
+  once when a hostile campaign against a placed or player town enters its final phase. Use `Town.Site >= 0` for a placed town
+  and `Town.PlayerTown > 0` for an outpost. The notice names the target town, attacker faction,
   campaign record and faction-local instance id. It distinguishes defeat, retreat, victory with open defences, assault time limit,
   return home, and a campaign ending without an assault phase. The existing `Reached` and `FoughtPlayer` flags distinguish a
   fight at the target from a march that failed before arriving. Open defences describe the engine's victory condition. They do not
