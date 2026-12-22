@@ -71,7 +71,6 @@ dotnet run -c Release --project launcher/Meitou.Launcher
 
 ## Releases and License
 
-On Windows, run `./export-packages.ps1` in PowerShell 7 to make local client and dedicated-server ZIPs with launch scripts and SHA-256 checksums.
 The server package runs `MeitouClient --server --no-gpu` from `start-server.cmd`.
 
 Fork releases: [Yuuuunna/MeitouCoop Releases](https://github.com/Yuuuunna/MeitouCoop/releases). Upstream project & architecture docs: [VlcekM/MeitouClient](https://github.com/VlcekM/MeitouClient) and [docs index](docs/README.md).

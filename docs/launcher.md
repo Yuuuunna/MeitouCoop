@@ -151,6 +151,10 @@ The launcher's home folder (its program, once installed, is Velopack's, e.g. `%L
 version, launch arguments, renderer, Metal memory budget, presets, language, `ModDetailsShown`, `VersionsTab`, the window's normal size and whether it was
 maximised or full screen, restored within the primary screen) and the launcher's `native/` and `vulkan/` libraries.
 
+### Dedicated server
+
+Starting a server from the Coop launcher updates its managed options in the data folder's `meitou.server.json`: listen port, transport, player mode, player cap, pause when empty, mod sharing and loopback RCON. Other keys, including manually set rules and secrets, survive restarts. The inverse `noShareMods` key is replaced by `shareMods`. A malformed or unreadable config prevents startup instead of being replaced; the JSON is rewritten atomically.
+
 ### Data folder
 
 Meitou's data folder (`LauncherConfig.DataDirectory`) is the install folder (below), the home folder by default. It holds the game's

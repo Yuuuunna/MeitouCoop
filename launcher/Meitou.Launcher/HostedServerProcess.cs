@@ -314,14 +314,27 @@ sealed class HostedServerProcess
     }
 
     /// <summary>
-    /// Writes <c>meitou.server.json</c> using camelCase option keys matching <c>Meitou.Game.Host.ServerConfigFile</c>.
+    /// Updates only the launcher-owned keys in <c>meitou.server.json</c>, keeping other server options and secrets.
     /// </summary>
     public static void WriteServerConfigJson(string path, HostedServerSettings settings)
     {
+        using var existing = ReadServerConfig(path);
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
         {
             w.WriteStartObject();
+            if (existing is not null)
+            {
+                foreach (var property in existing.RootElement.EnumerateObject())
+                {
+                    // noShareMods is the inverse spelling of the launcher-owned shareMods switch.
+                    if (property.Name is "listen" or "transport" or "playerMode" or "maxPlayers" or "pauseWhenEmpty"
+                        or "shareMods" or "noShareMods" or "rconPort" or "rconBind")
+                        continue;
+                    property.WriteTo(w);
+                }
+            }
+
             w.WriteNumber("listen", settings.ListenPort);
             w.WriteString("transport", string.Equals(settings.Transport, "tcp", StringComparison.OrdinalIgnoreCase) ? "tcp" : "udp");
             w.WriteString("playerMode", string.Equals(settings.PlayerMode, "coop", StringComparison.OrdinalIgnoreCase) ? "coop" : "clans");
@@ -333,7 +346,31 @@ sealed class HostedServerProcess
             w.WriteEndObject();
         }
 
-        AtomicFile.WriteAllText(path, System.Text.Encoding.UTF8.GetString(ms.ToArray()));
+        AtomicFile.WriteAllBytes(path, ms.ToArray());
+    }
+
+    /// <summary>
+    /// Reads an existing server config using the same JSON syntax as the server. Refuse to start rather than replace an unreadable or malformed file.
+    /// </summary>
+    static JsonDocument? ReadServerConfig(string path)
+    {
+        try
+        {
+            var options = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+            var document = JsonDocument.Parse(File.ReadAllText(path), options);
+            if (document.RootElement.ValueKind == JsonValueKind.Object) return document;
+
+            document.Dispose();
+            throw new InvalidOperationException($"{path} is not a JSON object.");
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is JsonException or UnauthorizedAccessException)
+        {
+            throw new IOException($"Could not read server configuration: {path}", ex);
+        }
     }
 
     async Task ObserveAsync(Process process, StreamWriter log)
