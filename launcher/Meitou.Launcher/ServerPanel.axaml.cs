@@ -47,9 +47,14 @@ public sealed partial class ServerPanel : UserControl
     bool _stopping;
 
     /// <summary>
-    /// Wall-clock deadline, armed only while the hosted server is ready.
+    /// Wall-clock deadline, armed only while the hosted server has players.
     /// </summary>
     DateTimeOffset? _nextArchiveUtc;
+
+    /// <summary>
+    /// Last empty transition started as an archive or observed while scheduled archives were disabled.
+    /// </summary>
+    long _handledEmptyTransitions;
 
     /// <summary>
     /// Offline restore and migration also lock the archive controls.
@@ -336,8 +341,12 @@ public sealed partial class ServerPanel : UserControl
         await _work;
         RefreshSaves();
 
-        if (_config is { HostedServer.ArchiveOnStop: true } && _server.StopArchiveSlot is { } slot)
-            await ArchiveAsync(slot, onStop: true);
+        var (hasPlayers, emptyTransitions) = _server.PlayerActivity;
+        var settings = _config?.HostedServer;
+        bool departurePending = settings is { ScheduledArchives: true } && emptyTransitions > _handledEmptyTransitions;
+        bool archiveOnStop = settings is { ArchiveOnStop: true } && hasPlayers;
+        if ((departurePending || archiveOnStop) && _server.StopArchiveSlot is { } slot)
+            await ArchiveAsync(slot, scheduled: departurePending, onStop: true);
         else
             _status?.Invoke(LauncherText.Translate("Dedicated server stopped (exit code {1}).", _server.LastExitCode));
 
@@ -386,20 +395,50 @@ public sealed partial class ServerPanel : UserControl
     }
 
     /// <summary>
-    /// The console timer also ticks off-tab. Defer while busy and never queue catch-up saves.
+    /// The console timer also ticks off-tab. Preserve departures during other work and restart the regular interval when players return.
     /// </summary>
     void CheckArchiveSchedule()
     {
-        if (_config?.HostedServer is not { ScheduledArchives: true } settings || _stopping) return;
-        if (!_server.IsRunning || !_server.IsReady || Busy) return;
+        if (_config is null || _stopping || !_server.IsRunning) return;
+
+        var settings = _config.HostedServer;
+        var (hasPlayers, emptyTransitions) = _server.PlayerActivity;
+        if (!settings.ScheduledArchives)
+        {
+            _handledEmptyTransitions = emptyTransitions;
+            return;
+        }
+
+        bool departurePending = emptyTransitions > _handledEmptyTransitions;
+        if (!hasPlayers || departurePending) SetArchiveDeadline(null);
+        if (!_server.IsReady || Busy) return;
+
+        if (departurePending)
+        {
+            _handledEmptyTransitions++;
+            _ = RunWorkAsync(ArchiveAsync(_server.ActiveSaveName, scheduled: true));
+            return;
+        }
+
+        if (!hasPlayers) return;
         if (!HostedServerSettings.ValidInterval(settings.ArchiveIntervalMinutes)) return;
         var now = DateTimeOffset.UtcNow;
         if (_nextArchiveUtc > now) return;
 
         bool due = _nextArchiveUtc.HasValue;
-        _nextArchiveUtc = now.AddMinutes(settings.ArchiveIntervalMinutes);
-        ShowArchiveSchedule();
+        SetArchiveDeadline(now.AddMinutes(settings.ArchiveIntervalMinutes));
         if (due) _ = RunWorkAsync(ArchiveAsync(_server.ActiveSaveName, scheduled: true));
+    }
+
+    /// <summary>
+    /// Refreshes the displayed schedule when its next deadline changes.
+    /// </summary>
+    void SetArchiveDeadline(DateTimeOffset? deadline)
+    {
+        if (_nextArchiveUtc == deadline) return;
+
+        _nextArchiveUtc = deadline;
+        ShowArchiveSchedule();
     }
 
     /// <summary>
@@ -473,6 +512,7 @@ public sealed partial class ServerPanel : UserControl
         try
         {
             _server.Start(exe, install, _config.HostedServer);
+            _handledEmptyTransitions = 0;
             _pollTimer.Start();
             _session = FinishSessionAsync();
             PollServerConsole();
@@ -592,7 +632,7 @@ public sealed partial class ServerPanel : UserControl
         double maxGiB = _config.HostedServer.MaxArchiveSizeGiB;
         try
         {
-            if (scheduled || _server.IsRunning)
+            if (!onStop && (scheduled || _server.IsRunning))
             {
                 await _server.SaveWorldAsync(slot);
                 RefreshSaves();

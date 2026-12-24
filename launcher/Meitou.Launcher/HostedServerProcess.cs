@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Meitou.Content;
 using Meitou.Data.Save;
+using Meitou.Simulation.Replication.Hub;
 
 namespace Meitou.Launcher;
 
@@ -19,6 +20,27 @@ sealed class HostedServerProcess
     Task? _observer;
     string _rconPassword = "";
     int _rconPort;
+
+    /// <summary>
+    /// Online players counted from the child process's seat events under <see cref="_gate"/>.
+    /// </summary>
+    int _connectedPlayers;
+
+    /// <summary>
+    /// How often the last player has left this process, including during launcher archive work.
+    /// </summary>
+    long _emptyTransitions;
+
+    /// <summary>
+    /// Current presence and observed departures of the last player, read together before checking the archive schedule.
+    /// </summary>
+    public (bool HasPlayers, long EmptyTransitions) PlayerActivity
+    {
+        get
+        {
+            lock (_gate) return (_connectedPlayers > 0, _emptyTransitions);
+        }
+    }
 
     /// <summary>
     /// Completes after the server exits and its output streams have drained.
@@ -186,7 +208,12 @@ sealed class HostedServerProcess
 
         IsReady = false;
         LastExitCode = null;
-        lock (_gate) _lines.Clear();
+        lock (_gate)
+        {
+            _lines.Clear();
+            _connectedPlayers = 0;
+            _emptyTransitions = 0;
+        }
 
         string header = $"[{DateTimeOffset.Now:O}] {clientExecutable} {string.Join(' ', start.ArgumentList)}";
         AppendLine(header, writer);
@@ -408,6 +435,7 @@ sealed class HostedServerProcess
     {
         lock (_gate)
         {
+            ObservePlayerActivity(line);
             if (line.Contains("listening on", StringComparison.OrdinalIgnoreCase)
                 || line.StartsWith("hub ", StringComparison.OrdinalIgnoreCase)
                 || line.StartsWith("rcon ", StringComparison.OrdinalIgnoreCase))
@@ -424,6 +452,18 @@ sealed class HostedServerProcess
             {
             }
         }
+    }
+
+    /// <summary>
+    /// Reads seat changes before console truncation. A server that starts empty has no departure to archive.
+    /// </summary>
+    void ObservePlayerActivity(string line)
+    {
+        int change = SeatAnnouncer.ReadPresenceChange(line);
+        if (change == 0 || _connectedPlayers + change < 0) return;
+
+        _connectedPlayers += change;
+        if (_connectedPlayers == 0) _emptyTransitions++;
     }
 
     public void AppendExternalLine(string line)

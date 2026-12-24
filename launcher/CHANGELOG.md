@@ -56,6 +56,7 @@ grouping `- ` bullets under `### Category` subheadings (omit subheadings only fo
 ## Unreleased
 
 - Schedule hosted server backups every 1–1440 minutes, see the last and next times, and finish archiving before the launcher closes.
+- Pause automatic backups while the server is empty and take one scheduled backup when the last player leaves.
 
 ## v1.26.3
 

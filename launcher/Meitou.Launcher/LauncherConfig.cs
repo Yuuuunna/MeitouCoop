@@ -70,17 +70,17 @@ public sealed class HostedServerSettings
     public string NewGameStart { get; set; } = "Wanderer";
 
     /// <summary>
-    /// Automatically create a Brotli save archive snapshot when the hosted server stops.
+    /// Automatically create a Brotli save archive when the hosted server stops with players connected.
     /// </summary>
     public bool ArchiveOnStop { get; set; } = true;
 
     /// <summary>
-    /// Archive the running server's active slot at regular intervals, independently of archive on stop.
+    /// Archive the active slot at regular intervals while players are connected and once when the last player leaves.
     /// </summary>
     public bool ScheduledArchives { get; set; }
 
     /// <summary>
-    /// Real minutes between scheduled snapshots, including time the server spends paused.
+    /// Real minutes between scheduled snapshots while players are connected, including game pauses.
     /// </summary>
     public int ArchiveIntervalMinutes { get; set; } = 30;
 

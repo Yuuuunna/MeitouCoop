@@ -184,7 +184,7 @@ sealed class SeatJoiner(HubSettings settings, HubReplies replies, HubModeration 
 
         if (!held && !client.Announced) SeatAnnouncer.Joined(world, seat);
         bool joining = !client.Announced;
-        client.Announced = true;
+        client.AnnouncedSeat = seat;
 
         seat.Away = false;
         world.SystemOf<Population.PopulationSystem>()?.WakeSleepers(world, seat.Faction);

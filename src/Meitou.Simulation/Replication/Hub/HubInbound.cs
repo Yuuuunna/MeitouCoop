@@ -80,14 +80,15 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
     /// </summary>
     static void LeaveSeat(World world, HubClient client, List<HubClient> rest)
     {
-        if (client.Seat is not { } seat || rest.Any(c => c.Seat == seat)) return;
+        if (client.AnnouncedSeat is not { } announced || rest.Any(c => c.Seat == announced)) return;
+        SeatAnnouncer.Left(world, announced);
+
+        if (client.Seat is not { } seat) return;
 
         seat.ViewPosition = null;
         seat.LoadingView = null;
         seat.Away = true;
         Population.SessionCommands.EnsureCoopCreator(world);
-        if (client.Announced) SeatAnnouncer.Left(world, seat);
-
         AwayRest.Left(world, seat);
     }
 
