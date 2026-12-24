@@ -111,6 +111,10 @@ settings** section on the relevant page; offline food is on **Gameplay**. The pa
 is for actual mods, not these built-in pages. Operators can inspect the same values with `modsettings` and edit a single key with
 `modset <group> <key> <value>` through authenticated RCON.
 
+Administrators can edit from settings search and apply or cancel the page's draft there. **Advanced** supports live edits to group speed in combat,
+late defences, healing, item rotation, animal pickup, dropped item retention, hauling without storage, copper drills, town buildings
+and gear dyeing (`modset meitou.server.advanced DyeAllGear PerItem`, with values `Off`, `PerItem` or `On`).
+
 The server checks the world and page revision, validates every submitted key and range, writes the accepted overrides once to `multiplayer/mod-settings.json`, then applies them at the server world boundary. It reads these overrides again at startup; unset keys retain their launch/file values. For example, `modset meitou.server.gameplay NoOfflineFood false` resumes hunger and automatic logout rest for characters that stay active. `--reset` removes the saved override for a key and restores its value from before the live overrides were first applied (for offline food, that is the launch and server-file value, default true). This does not change separate departures or freeze-offline rules.
 
 Network addresses, credentials, paths, content and restart-only options are not available in these groups. This port uses the aligned engine's server-admin role, not the legacy Coop per-account DM grant commands.

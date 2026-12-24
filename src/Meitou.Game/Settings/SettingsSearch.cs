@@ -3,6 +3,7 @@ using System.Numerics;
 using Meitou.Data.Ui;
 using Meitou.Game.Host.Input;
 using Meitou.Modding;
+using Meitou.Simulation.Replication.Protocol;
 
 namespace Meitou.Game.Settings;
 
@@ -224,7 +225,7 @@ sealed class SettingsSearch(SettingsMenu menu)
     }
 
     /// <summary>
-    /// The rows that match, each with the rows under it (a mode's custom value, <see cref="SettingModes"/>).
+    /// The rows that match, with a mode's custom value or the status and actions for a matched server draft.
     /// </summary>
     static List<SettingsMenu.Entry> Found(List<SettingsMenu.Entry> rows, string[] words)
     {
@@ -237,6 +238,10 @@ sealed class SettingsSearch(SettingsMenu menu)
             if (row.Depth == 0) parentFound = match;
             if (match) found.Add(row);
         }
+
+        string? serverPage = found.Select(row => row.GroupId).OfType<string>().FirstOrDefault(ServerRulePages.IsBuiltIn);
+        if (serverPage is not null)
+            found.AddRange(rows.Where(row => row.GroupId == serverPage && row.Raw is null && !found.Contains(row)));
 
         return found;
     }

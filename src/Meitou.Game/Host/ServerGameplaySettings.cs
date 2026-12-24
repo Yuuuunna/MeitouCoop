@@ -1,7 +1,10 @@
+using Meitou.Data.Gameplay;
 using Meitou.Game.Settings;
 using Meitou.Modding;
 using Meitou.Simulation;
 using Meitou.Simulation.Combat;
+using Meitou.Simulation.Items;
+using Meitou.Simulation.Player;
 using Meitou.Simulation.Population;
 using Meitou.Simulation.Production;
 using Meitou.Simulation.Replication.Protocol;
@@ -66,6 +69,8 @@ sealed class ServerGameplaySettings(GameHost host)
         yield return Rule(g, "HarpoonLimit", "Harpoon limit", p => p.HarpoonLimit, (p, v) => p with { HarpoonLimit = v },
             RangedTuning.MinStuckLimit, RangedTuning.MaxStuckLimit);
         yield return Field(g, "AttackSlots", "Attackers per target", () => host.Config.AttackSlots, SetAttackSlots, 1, 5);
+        yield return Switch(g, "KeepGroupSpeedInCombat", "Keep group speed in combat", WorldSwitch.KeepGroupSpeedInCombat);
+        yield return Field(g, "LateDefences", "Late dodges and blocks", () => host.Config.LateDefences, SetLateDefences);
         yield return PopulationField(g, "KeepRoamers", "Squads keep their people", () => host.Config.KeepRoamers,
             v => host.Config.KeepRoamers = v, (s, v) => s.KeepRoamers = v);
         yield return PopulationField(g, "OffscreenFights", "Fights far away", () => host.Config.OffscreenFights,
@@ -85,12 +90,21 @@ sealed class ServerGameplaySettings(GameHost host)
         yield return Field(g, "AdvancedRagdolls", "Advanced ragdolls", () => host.Config.AdvancedRagdolls, v => EditBody(() => host.Config.AdvancedRagdolls = v));
         yield return Switch(g, "CounterTalk", "Talk across shop counters", WorldSwitch.CounterTalk);
         yield return Switch(g, "DropFromLoot", "Drop from loot", WorldSwitch.DropFromLoot);
+        yield return Switch(g, "RotateItems", "Item rotation", WorldSwitch.RotateItems);
+        yield return Field(g, "DyeAllGear", "Dye all colourable player gear", () => host.GameOptions.DyeAllGear, SetGearDyeMode);
+        yield return Field(g, "NoAnimalPickUp", "Animals pick up items", () => !host.Config.AnimalsPickUp, v => SetAnimalsPickUp(!v));
         yield return Switch(g, "AnimalsEatLimbs", "Animals eat severed limbs", WorldSwitch.AnimalsEatLimbs);
         yield return Switch(g, "FullHaulLoads", "Haulers carry full loads", WorldSwitch.FullHaulLoads);
+        yield return Switch(g, "CarryUnstoredOutput", "Workers carry what no storage takes", WorldSwitch.CarryUnstoredOutput);
+        yield return Switch(g, "CopperDrills", "Copper drills", WorldSwitch.CopperDrills);
+        yield return Switch(g, "StockBuildings", "Research town buildings", WorldSwitch.StockBuildings);
         yield return Field(g, "SquadXp", "Squad XP", () => host.GameOptions.SquadXp ?? host.Config.SquadXp,
             v => SetXp(v, squad: true), UserConfig.MinXpRate, UserConfig.MaxXpRate, 0.25);
         yield return Field(g, "OthersXp", "Others' XP", () => host.GameOptions.OthersXp ?? host.Config.OthersXp,
             v => SetXp(v, squad: false), UserConfig.MinXpRate, UserConfig.MaxXpRate, 0.25);
+        yield return Field(g, "HealingRate", "Healing rate", () => host.Config.HealingRate, v => EditBody(() => host.Config.HealingRate = v),
+            UserConfig.MinHealingRate, UserConfig.MaxHealingRate, 0.25);
+        yield return Field(g, "GroundItemLimit", "Dropped items kept", () => host.Config.GroundItemLimit, SetGroundItemLimit, 1, GroundItems.MaxLimit, 1);
         yield return Field(g, "FastSpeed", "Fast speed", () => host.Config.FastSpeed,
             v => SetSpeed(v, fastest: false), SimulationClock.MinFastSpeed, SimulationClock.MaxFastSpeed, 0.25);
         yield return Field(g, "FastestSpeed", "Fastest speed", () => host.Config.FastestSpeed,
@@ -154,6 +168,12 @@ sealed class ServerGameplaySettings(GameHost host)
         host.Saves.ApplyGameplayRules();
     }
 
+    void SetGearDyeMode(GearDyeMode mode)
+    {
+        host.GameOptions.DyeAllGear = mode;
+        host.LocalSession.World.ServerDyeAllGear = mode;
+    }
+
     void SetOfflineFood(bool value)
     {
         host.GameOptions.NoOfflineFood = value;
@@ -164,6 +184,33 @@ sealed class ServerGameplaySettings(GameHost host)
     {
         host.Config.AttackSlots = value;
         host.LocalWorld?.SystemOf<CombatSystem>()?.UseAttackSlots(host.Config.AttackSlotsOption);
+    }
+
+    /// <summary>
+    /// Sets the late defence rule on the running combat system and for future worlds.
+    /// </summary>
+    void SetLateDefences(bool value)
+    {
+        host.Config.LateDefences = value;
+        if (host.LocalWorld?.SystemOf<CombatSystem>() is { } combat) combat.LateDefences = value;
+    }
+
+    /// <summary>
+    /// Sets whether players can order their animals to pick up loose items.
+    /// </summary>
+    void SetAnimalsPickUp(bool value)
+    {
+        host.Config.AnimalsPickUp = value;
+        if (host.LocalWorld?.SystemOf<PlayerSystem>() is { } players) players.AnimalsPickUp = value;
+    }
+
+    /// <summary>
+    /// Sets the retention limit the world applies at the next drop.
+    /// </summary>
+    void SetGroundItemLimit(int value)
+    {
+        host.Config.GroundItemLimit = value;
+        host.Session.GroundItemLimit = value;
     }
 
     void SetXp(float value, bool squad)
