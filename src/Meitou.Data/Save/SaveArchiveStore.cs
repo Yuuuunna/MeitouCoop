@@ -14,10 +14,60 @@ public sealed record SaveArchiveInfo(
     long UncompressedBytes);
 
 /// <summary>
+/// The archive dropdown and retention policy share these fields. Full file entries belong to pack, verify and restore.
+/// </summary>
+public sealed record SaveArchiveListing(string DirectoryPath, string SaveName, DateTimeOffset CreatedUtc,
+    SaveArchiveSummary? Summary, long CompressedBytes)
+{
+    public string FolderName => Path.GetFileName(DirectoryPath);
+    internal (long Length, DateTime Modified) Stamp { get; init; }
+}
+
+/// <summary>
 /// Manages timestamped Brotli save archives under an <c>archivesRoot</c> folder (<c>&lt;archivesRoot&gt;/&lt;timestamp&gt;-&lt;saveName&gt;/</c>).
 /// </summary>
-public static class SaveArchiveStore
+public sealed class SaveArchiveStore(string archivesRoot)
 {
+    List<SaveArchiveListing> _archives = [];
+    public string Root { get; } = Path.GetFullPath(archivesRoot);
+    public IReadOnlyList<SaveArchiveListing> Archives => _archives;
+    public long TotalBytes { get; private set; }
+
+    static int NewestFirst(SaveArchiveListing a, SaveArchiveListing b)
+    {
+        int cmp = b.CreatedUtc.CompareTo(a.CreatedUtc);
+        return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(b.FolderName, a.FolderName);
+    }
+
+    /// <summary>
+    /// Add the just-written archive from its in-memory header. No read of the old archives is needed.
+    /// </summary>
+    public SaveArchiveListing Add(string saveDirectory, string saveName)
+    {
+        var info = CreateArchive(saveDirectory, Root, saveName);
+        var manifest = info.Manifest;
+        var file = new FileInfo(Path.Combine(info.DirectoryPath, SaveArchive.ManifestFileName));
+        var item = new SaveArchiveListing(info.DirectoryPath, manifest.SaveName, manifest.CreatedUtc, manifest.Summary,
+            info.CompressedBytes) { Stamp = (file.Length, file.LastWriteTimeUtc) };
+        int index = _archives.BinarySearch(item, NewestFirstComparer);
+        _archives.Insert(~index, item);
+        TotalBytes += item.CompressedBytes;
+        return item;
+    }
+
+    static readonly IComparer<SaveArchiveListing> NewestFirstComparer = Comparer<SaveArchiveListing>.Create(NewestFirst);
+
+    /// <summary>
+    /// Update the index on each successful deletion, including when a later deletion fails.
+    /// </summary>
+    internal void DeleteAt(int index)
+    {
+        var item = _archives[index];
+        Directory.Delete(item.DirectoryPath, recursive: true);
+        TotalBytes -= item.CompressedBytes;
+        _archives.RemoveAt(index);
+    }
+
     /// <summary>
     /// Compresses <paramref name="saveDirectory"/> into a new timestamped archive folder under <paramref name="archivesRoot"/>.
     /// </summary>
@@ -47,40 +97,57 @@ public static class SaveArchiveStore
     /// <summary>
     /// Lists valid save archives inside <paramref name="archivesRoot"/>, ordered newest-first.
     /// </summary>
-    public static IReadOnlyList<SaveArchiveInfo> ListArchives(string archivesRoot)
+    public static IReadOnlyList<SaveArchiveListing> ListArchives(string archivesRoot)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(archivesRoot);
-        string fullRoot = Path.GetFullPath(archivesRoot);
-        if (!Directory.Exists(fullRoot)) return [];
+        var store = new SaveArchiveStore(archivesRoot);
+        store.Refresh();
+        return store.Archives;
+    }
 
-        var results = new List<SaveArchiveInfo>();
-        foreach (string dir in Directory.EnumerateDirectories(fullRoot))
+    /// <summary>
+    /// Reconcile external additions and removals when opening the page or before pruning. Reuse unchanged headers.
+    /// </summary>
+    public void Refresh()
+    {
+        var known = _archives.ToDictionary(a => a.DirectoryPath, StringComparer.Ordinal);
+        var next = new List<SaveArchiveListing>(known.Count);
+        long total = 0;
+        var root = new DirectoryInfo(Root);
+        foreach (var dir in root.Exists ? root.EnumerateDirectories() : [])
         {
-            string name = Path.GetFileName(dir);
-            if (name.StartsWith('.')) continue;
-
-            string manifestPath = Path.Combine(dir, SaveArchive.ManifestFileName);
-            string payloadPath = Path.Combine(dir, SaveArchive.PayloadFileName);
-            if (!File.Exists(manifestPath) || !File.Exists(payloadPath)) continue;
+            if (dir.Name.StartsWith('.')) continue;
+            var file = new FileInfo(Path.Combine(dir.FullName, SaveArchive.ManifestFileName));
+            if (!file.Exists || !File.Exists(Path.Combine(dir.FullName, SaveArchive.PayloadFileName))) continue;
 
             try
             {
-                var manifest = SaveArchive.ReadManifest(dir);
-                results.Add(InspectArchive(dir, manifest));
+                var item = InspectListing(dir.FullName, file, known.GetValueOrDefault(dir.FullName));
+                next.Add(item);
+                total += item.CompressedBytes;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException)
             {
-                // Skip unreadable or foreign directories when listing managed archives.
+                System.Diagnostics.Trace.TraceWarning("Excluded archive {0}: {1}", dir.FullName, ex.Message);
             }
         }
-
-        results.Sort(static (a, b) =>
-        {
-            int cmp = b.Manifest.CreatedUtc.CompareTo(a.Manifest.CreatedUtc);
-            return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(b.FolderName, a.FolderName);
-        });
-        return results;
+        next.Sort(NewestFirstComparer);
+        _archives = next;
+        TotalBytes = total;
     }
+
+    static SaveArchiveListing InspectListing(string path, FileInfo file, SaveArchiveListing? cached)
+    {
+        var stamp = (file.Length, file.LastWriteTimeUtc);
+        long bytes = DiskBytes(path);
+        if (cached is not null && cached.Stamp == stamp)
+            return cached.CompressedBytes == bytes ? cached : cached with { CompressedBytes = bytes };
+
+        var (name, created, summary) = SaveArchive.ReadHeader(file.FullName);
+        return new SaveArchiveListing(path, name, created, summary, bytes) { Stamp = stamp };
+    }
+
+    static long DiskBytes(string path) =>
+        new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length);
 
     /// <summary>
     /// Verifies <paramref name="archiveDirectory"/> and atomically restores it to <c>&lt;saveRoot&gt;/&lt;targetSaveName&gt;</c>
@@ -91,9 +158,8 @@ public static class SaveArchiveStore
         ArgumentException.ThrowIfNullOrWhiteSpace(archiveDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(saveRoot);
 
-        var manifest = SaveArchive.ReadManifest(archiveDirectory);
         string saveName = string.IsNullOrWhiteSpace(targetSaveName)
-            ? manifest.SaveName
+            ? SaveArchive.ReadManifest(archiveDirectory).SaveName
             : targetSaveName.Trim();
         ValidateSaveFolderName(saveName);
 
@@ -118,9 +184,7 @@ public static class SaveArchiveStore
         string full = Path.GetFullPath(archiveDirectory);
         var manifest = preloaded ?? SaveArchive.ReadManifest(full);
 
-        long compressed = 0;
-        foreach (string file in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
-            compressed += new FileInfo(file).Length;
+        long compressed = DiskBytes(full);
 
         long uncompressed = 0;
         foreach (var entry in manifest.Files)

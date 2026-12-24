@@ -554,6 +554,10 @@ The last successful scheduled snapshot and next attempt are shown in local time.
 Manual, scheduled and on-stop archives share the size budget (2 GiB by default; 0 disables pruning). Pruning preserves each local day's newest snapshot,
 so the budget is not a hard cap. Stop the server before restoring. The schedule does not run for servers started outside the launcher.
 
+The Server page indexes archive names, timestamps, summaries and sizes in the background. The first scan checks the manifests one at a time.
+Opening the page again reuses headers with unchanged manifest length and modification time. Packing inserts the new header directly. Before deleting,
+retention reconciles the index with disk and removes deleted entries. Restore and verification read the selected archive's full file list.
+
 ## Continue
 
 **Continue** compares the latest direct UDP join in shared history with the newest save and last local Continue launch on activation

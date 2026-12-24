@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -11,14 +12,6 @@ using Meitou.Data.Save;
 namespace Meitou.Launcher;
 
 /// <summary>
-/// Display item for one compressed save archive in <see cref="ServerPanel"/>'s dropdown.
-/// </summary>
-public sealed record ArchiveDropdownItem(SaveArchiveInfo Info, string Label)
-{
-    public override string ToString() => Label;
-}
-
-/// <summary>
 /// Dedicated server hosting tab driving <c>MeitouClient --server --no-gpu</c> + <c>meitou.server.json</c> + Source RCON, automatic Brotli save
 /// backups with GiB retention pruning, one-click archive restore, and one-click legacy <c>MeitouCoop</c> checkpoint migration.
 /// </summary>
@@ -26,6 +19,7 @@ public sealed partial class ServerPanel : UserControl
 {
     readonly HostedServerProcess _server = new();
     readonly DispatcherTimer _pollTimer;
+    SaveArchiveStore _archives = new(ArchivesDirectory);
     LauncherConfig? _config;
     Func<(string Exe, string Version)?>? _resolveClient;
     Func<GameInstall?>? _resolveInstall;
@@ -73,6 +67,8 @@ public sealed partial class ServerPanel : UserControl
     public ServerPanel()
     {
         InitializeComponent();
+        ArchiveListBox.ItemTemplate = new FuncDataTemplate<SaveArchiveListing>((item, _) =>
+            item is null ? null : new TextBlock { Text = FormatArchiveLabel(item) });
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _pollTimer.Tick += (_, _) => PollServerConsole();
     }
@@ -117,19 +113,18 @@ public sealed partial class ServerPanel : UserControl
         LoadSettingsIntoControls();
         ShowArchiveSchedule();
         RefreshSaves();
-        RefreshArchives();
         UpdateServerUiState();
     }
 
     /// <summary>
     /// Refreshes dynamic paths, save slots, and archives when the page is shown or language changes.
     /// </summary>
-    public void Shown()
+    public async void Shown()
     {
         ServerConfigPathText.Text = HostedServerProcess.ServerConfigPath;
         ShowArchiveSchedule();
         RefreshSaves();
-        RefreshArchives();
+        if (!Busy) await RunWorkAsync(RefreshArchivesAsync());
         UpdateServerUiState();
     }
 
@@ -255,34 +250,42 @@ public sealed partial class ServerPanel : UserControl
         _updatingControls = false;
     }
 
-    public void RefreshArchives()
+    async Task RefreshArchivesAsync()
     {
-        Directory.CreateDirectory(ArchivesDirectory);
-        var archives = SaveArchiveStore.ListArchives(ArchivesDirectory);
-        var items = archives.Select(a => new ArchiveDropdownItem(a, FormatArchiveLabel(a))).ToList();
-
-        ArchiveListBox.ItemsSource = items;
-        ArchiveListBox.SelectedItem = items.FirstOrDefault();
-
-        long totalBytes = archives.Sum(a => a.CompressedBytes);
-        ArchiveSummaryText.Text = archives.Count == 0
-            ? LauncherText.Translate("No Brotli save archives in save-archives/ yet.")
-            : LauncherText.Translate("{1} archive(s), {2} total compressed in save-archives/.", archives.Count, FormatSize(totalBytes));
-
-        RestoreArchiveButton.IsEnabled = items.Count > 0 && !IsServerRunning && !Busy;
+        if (_archives.Root != ArchivesDirectory) _archives = new SaveArchiveStore(ArchivesDirectory);
+        try
+        {
+            await Task.Run(_archives.Refresh);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _status?.Invoke(ex.Message);
+        }
+        ShowArchives();
     }
 
-    static string FormatArchiveLabel(SaveArchiveInfo info)
+    void ShowArchives()
     {
-        string localStamp = info.Manifest.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        // Publish only references. The worker owns the mutable list during the next pack or prune.
+        var items = _archives.Archives.ToArray();
+        ArchiveListBox.ItemsSource = items;
+        ArchiveListBox.SelectedItem = items.FirstOrDefault();
+        ArchiveSummaryText.Text = items.Length == 0
+            ? LauncherText.Translate("No Brotli save archives in save-archives/ yet.")
+            : LauncherText.Translate("{1} archive(s), {2} total compressed in save-archives/.", items.Length, FormatSize(_archives.TotalBytes));
+    }
+
+    static string FormatArchiveLabel(SaveArchiveListing info)
+    {
+        string localStamp = info.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         string size = FormatSize(info.CompressedBytes);
-        if (info.Manifest.Summary is { } s)
+        if (info.Summary is { } s)
         {
             return LauncherText.Translate("{1} · {2} (Day {3}, {4} clans, {5})",
-                localStamp, info.Manifest.SaveName, s.Day, s.ClanCount, size);
+                localStamp, info.SaveName, s.Day, s.ClanCount, size);
         }
 
-        return $"{localStamp} · {info.Manifest.SaveName} ({size})";
+        return $"{localStamp} · {info.SaveName} ({size})";
     }
 
     static string FormatSize(long bytes) => DataMove.Size(bytes);
@@ -295,7 +298,7 @@ public sealed partial class ServerPanel : UserControl
         StopServerButton.IsEnabled = running && !_stopping;
         SendRconButton.IsEnabled = running && !Busy;
         ArchiveNowButton.IsEnabled = PruneArchivesButton.IsEnabled = !Busy;
-        RestoreArchiveButton.IsEnabled = !IsServerRunning && !Busy && ArchiveListBox.SelectedItem is ArchiveDropdownItem;
+        RestoreArchiveButton.IsEnabled = !IsServerRunning && !Busy && ArchiveListBox.SelectedItem is SaveArchiveListing;
         MigrateCheckpointButton.IsEnabled = !IsServerRunning && !Busy;
 
         ServerStateBadge.Text = running
@@ -604,23 +607,22 @@ public sealed partial class ServerPanel : UserControl
             _status?.Invoke(LauncherText.Translate("Compressing save '{1}' with Brotli...", slot));
             var (archive, prune) = await Task.Run(() =>
             {
-                var created = SaveArchiveStore.CreateArchive(saveDir, ArchivesDirectory);
-                var pruned = SaveArchiveRetention.Prune(ArchivesDirectory, maxGiB);
+                var created = _archives.Add(saveDir, slot);
+                var pruned = SaveArchiveRetention.Prune(_archives, maxGiB);
                 return (created, pruned);
             });
 
-            RefreshArchives();
             if (scheduled)
             {
-                _config.HostedServer.LastScheduledArchiveUtc = archive.Manifest.CreatedUtc;
+                _config.HostedServer.LastScheduledArchiveUtc = archive.CreatedUtc;
                 ShowArchiveSchedule();
                 _config.Save();
             }
             _status?.Invoke(onStop
                 ? LauncherText.Translate("Server stopped; archived '{1}' ({2}, {3} old archive(s) pruned).",
-                    archive.Manifest.SaveName, FormatSize(archive.CompressedBytes), prune.DeletedCount)
+                    archive.SaveName, FormatSize(archive.CompressedBytes), prune.DeletedCount)
                 : LauncherText.Translate("Archived '{1}' -> {2} ({3}, {4} pruned).",
-                    archive.Manifest.SaveName, archive.FolderName, FormatSize(archive.CompressedBytes), prune.DeletedCount));
+                    archive.SaveName, archive.FolderName, FormatSize(archive.CompressedBytes), prune.DeletedCount));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException
             or InvalidOperationException or OperationCanceledException or System.Net.Sockets.SocketException or System.Text.Json.JsonException)
@@ -628,6 +630,10 @@ public sealed partial class ServerPanel : UserControl
             string message = LauncherText.Translate("Save archive failed: {1}", ex.Message);
             _server.AppendExternalLine(message);
             _status?.Invoke(message);
+        }
+        finally
+        {
+            ShowArchives();
         }
     }
 
@@ -651,8 +657,7 @@ public sealed partial class ServerPanel : UserControl
     {
         try
         {
-            var result = await Task.Run(() => SaveArchiveRetention.Prune(ArchivesDirectory, maxGiB));
-            RefreshArchives();
+            var result = await Task.Run(() => SaveArchiveRetention.Prune(_archives, maxGiB, refresh: true));
             _status?.Invoke(LauncherText.Translate("Pruned save archives: kept {1} ({2}), removed {3} ({4} freed).",
                 result.KeptCount, FormatSize(result.KeptBytes), result.DeletedCount, FormatSize(result.FreedBytes)));
         }
@@ -660,23 +665,24 @@ public sealed partial class ServerPanel : UserControl
         {
             _status?.Invoke(LauncherText.Translate("Archive prune failed: {1}", ex.Message));
         }
+        ShowArchives();
     }
 
     async void RestoreArchive_Click(object? sender, RoutedEventArgs e)
     {
-        if (IsServerRunning || Busy || ArchiveListBox.SelectedItem is not ArchiveDropdownItem selected)
+        if (IsServerRunning || Busy || ArchiveListBox.SelectedItem is not SaveArchiveListing selected)
             return;
 
         string targetName = !string.IsNullOrWhiteSpace(SaveNameBox.Text)
             ? SaveNameBox.Text.Trim()
-            : selected.Info.Manifest.SaveName;
+            : selected.SaveName;
         string targetPath = Path.Combine(SavesDirectory, targetName);
 
         if (Directory.Exists(targetPath) && _confirm is not null)
         {
             bool ok = await _confirm(
                 LauncherText.Translate("Restore save archive?"),
-                LauncherText.Translate("Overwrite existing save slot '{1}' with archive '{2}'?", targetName, selected.Info.FolderName),
+                LauncherText.Translate("Overwrite existing save slot '{1}' with archive '{2}'?", targetName, selected.FolderName),
                 LauncherText.Translate("Restore"),
                 LauncherText.Translate("Cancel"));
             if (!ok) return;
@@ -686,11 +692,11 @@ public sealed partial class ServerPanel : UserControl
         UpdateServerUiState();
         try
         {
-            _status?.Invoke(LauncherText.Translate("Verifying and restoring archive '{1}'...", selected.Info.FolderName));
-            await Task.Run(() => SaveArchiveStore.RestoreToSaveRoot(selected.Info.DirectoryPath, SavesDirectory, targetName));
+            _status?.Invoke(LauncherText.Translate("Verifying and restoring archive '{1}'...", selected.FolderName));
+            await Task.Run(() => SaveArchiveStore.RestoreToSaveRoot(selected.DirectoryPath, SavesDirectory, targetName));
             RefreshSaves(targetName);
             SaveControlsIntoSettings();
-            _status?.Invoke(LauncherText.Translate("Restored archive '{1}' into save/{2}.", selected.Info.FolderName, targetName));
+            _status?.Invoke(LauncherText.Translate("Restored archive '{1}' into save/{2}.", selected.FolderName, targetName));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException)
         {
