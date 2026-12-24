@@ -526,7 +526,7 @@ internal sealed class ArrestGoals(ArrestSystem arrests) : IRoundLook<ArrestGoals
         var guard = table.IdOf(g);
         world.Defer(new AttackOrder([guard], act.Target) { Tick = world.Tick + 1, Source = TaskSource.Goal, Row = row, Cause = "an arrest" });
         int bounty = table.TryResolveNext(act.Target, out int t)
-            ? table.Cold(t)!.Bounties?.BookedAmount(arrests.Crimes.Factions.Relations, table.Cold(g)!.Faction) ?? 0 : 0;
+            ? arrests.Crimes.BountyOf(table.Cold(t)!, table.Cold(g)!.Faction) : 0;
         arrests.Note(world, ArrestEventKind.Arrest, guard, act.Target, table.Cold(g)!.Faction, bounty);
         return true;
     }
@@ -650,14 +650,15 @@ internal sealed class ArrestGoals(ArrestSystem arrests) : IRoundLook<ArrestGoals
 
     /// <summary>
     /// 68 Lifting's desire, AI slot 59 <c>FUN_14059e1a0</c> (<b>Verified</b>): 0 while the guard carries someone; 0.5 for a target that is no
-    /// character; 0 for one it carries already; else 1.
+    /// character; 0 for one it carries already; else 1. Engine choice (#3443): 0 while no goal of the guard's takes the body on
+    /// (<see cref="Kidnap.TownGoals.NowhereToTake"/>), so it still fights and strips the target but leaves it for a guard who cages it.
     /// </summary>
     static float LiftDesire(World world, in DutyAsk ask, CharacterCold cold)
     {
         if (!cold.Carrying.IsNone) return 0;
         if (ask.Target.Character is not { } body || !world.Characters.IsAlive(body)) return 0.5f;
 
-        return world.Characters.Cold(body.Slot)!.CarriedBy == ask.Id ? 0 : 1;
+        return world.Characters.Cold(body.Slot)!.CarriedBy == ask.Id || Kidnap.TownGoals.NowhereToTake(world, ask.Slot) ? 0 : 1;
     }
 
     /// <summary>

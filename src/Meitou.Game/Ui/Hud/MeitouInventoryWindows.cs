@@ -94,7 +94,9 @@ internal sealed class MeitouInventoryWindows
         // Vanilla-inspired double metallic inner bevel around the window body.
         var innerFrameR = new UiRect(winR.X + 2f, winR.Y + 2f, MathF.Max(4f, winR.Width - 4f), MathF.Max(4f, winR.Height - 4f));
         canvas.Renderer.Rect(innerFrameR, Vector4.Zero, 3f * s, canvas.Tokens.PlateRim with { W = 0.28f }, 1f);
-        DrawParchmentHeader(canvas, win, captionCtrl, headR, controls, ptr, s);
+        canvas.PaperCard(headR, 3f, dropShadow: false);
+        float titleEnd = player.Wardrobe.DrawNative(player, canvas, screenId, winR, controls);
+        DrawParchmentHeader(canvas, win, captionCtrl, headR, controls, ptr, s, titleEnd);
         canvas.Rule(winR.X + inset, headR.Y + headR.Height + 2f * s, MathF.Max(10f, winR.Width - inset * 2f), soft: false);
 
         // Track drawn parchment card bounds (such as datapanel summary / money box) so text inside them uses crisp dark ink.
@@ -102,6 +104,12 @@ internal sealed class MeitouInventoryWindows
         var progressBars = CollectProgressBars(controls);
         var textures = player.UiTextures;
         bool mouseDown = canvas.Input.LeftDown;
+        var heldLimb = string.Equals(InventoryWindows.ScreenKind(screenId), "limbs", StringComparison.Ordinal)
+            && player.InventoryWindows.Held is { Type: Data.Fcs.FcsRecordType.LimbReplacement } dragged
+            ? dragged
+            : null;
+        var limbWearer = heldLimb is not null ? player.InventoryWindows.WindowCharacter(screenId) : null;
+        List<(UiRect Bounds, UiRect? Clip)>? incompatibleLimbSlots = null;
 
         for (int i = 0; i < controls.Count; i++)
         {
@@ -129,6 +137,14 @@ internal sealed class MeitouInventoryWindows
             else if (IsInventorySlot(c))
             {
                 DrawInventorySlot(canvas, c, s, darkSlots);
+
+                if (heldLimb is not null
+                    && Simulation.Items.InventoryCommands.IsLimbSection(c.Name)
+                    && !string.Equals(c.Properties.GetValueOrDefault("State"), "disabled", StringComparison.OrdinalIgnoreCase)
+                    && !player.InventoryWindows.LimbSlotFits(heldLimb, limbWearer, c.Name))
+                {
+                    (incompatibleLimbSlots ??= new(3)).Add((c.Bounds, c.Clip));
+                }
             }
             else if (IsItemBackground(c))
             {
@@ -189,18 +205,37 @@ internal sealed class MeitouInventoryWindows
             if (pushedClip) canvas.Renderer.PopClip();
         }
 
-        _ = screenId;
+        if (incompatibleLimbSlots is not null) DrawIncompatibleLimbOverlays(canvas, incompatibleLimbSlots, s);
+    }
+
+    /// <summary>
+    /// Draws a dark crimson tint and red border over open prosthetic slots that cannot accept the currently dragged limb, painted after the slot's
+    /// item icon so occupied incompatible slots dim too.
+    /// </summary>
+    static void DrawIncompatibleLimbOverlays(KitCanvas canvas, List<(UiRect Bounds, UiRect? Clip)> slots, float s)
+    {
+        var veil = UiTokens.Rgba(78, 16, 14, 0.56f);
+        var rim = canvas.Tokens.BadBright with { W = 0.72f };
+        float rimW = MathF.Max(1f, 1.2f * s);
+
+        foreach (var (bounds, clip) in slots)
+        {
+            if (clip is { } clipRect) canvas.Renderer.PushClip(clipRect);
+
+            canvas.Renderer.Rect(bounds, veil, 2f * s, rim, rimW);
+
+            if (clip is not null) canvas.Renderer.PopClip();
+        }
     }
 
     /// <summary>
     /// Draws the worn-parchment window caption strip with dark ink title and forged Close / Pin caption buttons at their exact layout rects.
     /// </summary>
     static void DrawParchmentHeader(KitCanvas canvas, UiControl win, UiControl? captionCtrl, UiRect headR, IReadOnlyList<UiControl> controls,
-        Vector2 ptr, float s)
+        Vector2 ptr, float s, float titleEnd)
     {
-        canvas.PaperCard(headR, 3f, dropShadow: false);
 
-        float rightLimit = headR.X + headR.Width - 8f * s;
+        float rightLimit = Math.Min(titleEnd, headR.X + headR.Width - 8f * s);
         for (int i = 0; i < controls.Count; i++)
         {
             var c = controls[i];

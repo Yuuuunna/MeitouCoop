@@ -95,6 +95,11 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     readonly ObjectMeshCache _meshes;
 
     /// <summary>
+    /// The <c>MapKind.Clear</c> patches last seen by <see cref="Update(Vector3, double)"/>.
+    /// </summary>
+    MapPatches _clearSeen = MapPatches.Empty(MapKind.Clear);
+
+    /// <summary>
     /// Lays out the zones around the camera on worker threads, and keeps the landmarks and the loose instances (ghosts, farm plants).
     /// </summary>
     readonly ObjectStreamer _streamer;
@@ -1049,6 +1054,24 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
 
         // Under the loading screen (Covered) eight times the zones a frame, and 64 times the resolves: a save's first covered frames take up to a
         // second each, and at eight times its 11 000 instances took 3 s more.
+        var clear = TerrainEditLayer.Shared.Maps.Clear;
+        if (!ReferenceEquals(clear, _clearSeen))
+        {
+            var touched = new HashSet<ZoneCoordinate>();
+            foreach (var r in clear.ChangedSince(_clearSeen))
+            {
+                int x0 = Math.Max(0, r.Column0), x1 = Math.Min(WorldLayout.ZoneCount, r.Column1);
+                int z0 = Math.Max(0, r.Row0), z1 = Math.Min(WorldLayout.ZoneCount, r.Row1);
+                for (int z = z0; z < z1; z++)
+                    for (int x = x0; x < x1; x++) touched.Add(new ZoneCoordinate(x, z));
+            }
+            _clearSeen = clear;
+            if (touched.Count > 0)
+            {
+                _objects.InvalidateClearedZones(touched);
+                _streamer.Reload(touched);
+            }
+        }
         int scale = Covered ? 8 : 1, resolves = Covered ? 64 * 40 : 40;
         _streamer.Update(eye, streamRange, unlimited ? 64 : scale, Covered);
         ResolveTowns(eye);
@@ -1154,8 +1177,13 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
         // no longer needs them).
         foreach (var mesh in _markedMeshes) _meshes.Rebalance(mesh, mesh.NearPass);
         if (NoDistant) return;
+        var maps = TerrainEditLayer.Shared.Maps;
+        bool checkClear = !maps.Clear.IsEmpty;
         foreach (var t in _towns)
+        {
+            if (checkClear && maps.ClearsBuildings(WorldLayout.ZoneOf(t.Town.Position.X, t.Town.Position.Z))) continue;
             if (Vector3.Distance(eye, t.Centre) - t.Radius < DistantReach) t.Mesh.LastUsed = now;
+        }
         _ = _distantMaterial.Parts[0].Diffuse;
     }
 
@@ -1282,8 +1310,11 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     void ResolveTowns(Vector3 eye)
     {
         if (NoDistant) return;
+        var maps = TerrainEditLayer.Shared.Maps;
+        bool checkClear = !maps.Clear.IsEmpty;
         foreach (var t in _towns)
         {
+            if (checkClear && maps.ClearsBuildings(WorldLayout.ZoneOf(t.Town.Position.X, t.Town.Position.Z))) continue;
             if (!t.Resolved && t.Mesh.Status == ObjectMesh.State.Resident)
             {
                 var g = t.Mesh.Gpu!;
@@ -1485,6 +1516,33 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
         foreach (var inst in _streamer.Loose.Real)
             if (inst.Gpu is not null && inst.Materials is not null && Vector3.Distance(inst.Centre, eye) - inst.Radius <= range
                 && !LeftOutOfRays(inst.Placed) && !Arriving(inst)) yield return inst;
+    }
+
+    /// <summary>
+    /// Adds the bounding spheres (xyz centre, w radius) of the static objects that may be drawn within <paramref name="reach"/> of
+    /// <paramref name="at"/>, whatever the view: the zones' objects and stand-ins, the landmarks, the crops and the moved meshes.
+    /// </summary>
+    internal void StandingNear(Vector3 at, float reach, List<Vector4> spheres)
+    {
+        // No object reaches half a zone past its own.
+        foreach (var zone in _streamer.AllZones)
+        {
+            if (ObjectStreamer.ZoneDistance(zone.X0, zone.Z0, at) > reach + WorldLayout.ZoneSize / 2) continue;
+            AddStanding(zone.Real, at, reach, spheres);
+            AddStanding(zone.Stand, at, reach, spheres);
+        }
+
+        if (_streamer.LandmarkZone is { } landmarks) AddStanding(landmarks.Real, at, reach, spheres);
+        AddStanding(_streamer.Loose.Real, at, reach, spheres);
+    }
+
+    /// <summary>
+    /// Adds the spheres of the resolved <paramref name="instances"/> within <paramref name="reach"/> of <paramref name="at"/>.
+    /// </summary>
+    static void AddStanding(List<ObjectStreamer.Instance> instances, Vector3 at, float reach, List<Vector4> spheres)
+    {
+        foreach (var inst in instances)
+            if (inst.Gpu is not null && Vector3.Distance(inst.Centre, at) - inst.Radius <= reach) spheres.Add(new Vector4(inst.Centre, inst.Radius));
     }
 
     /// <summary>
@@ -1696,8 +1754,8 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     /// <summary>
     /// The nearest distance along the ray at which it enters a loaded building seen from outside (not in <see cref="InteriorView"/>), within
     /// <paramref name="maxDistance"/>: characters and items beyond it are hidden from the pointer. One does not hide what is drawn in the open on it
-    /// at <paramref name="maxDistance"/> (<see cref="InteriorVolume.InTheOpen"/>): a character on its roof when <paramref name="drawn"/> (the caller
-    /// picks only drawn ones, #1750), else an object of its own drawn while it is closed (<see cref="DrawnFurnitureAt"/>: a bed on its roof, #1376).
+    /// at <paramref name="maxDistance"/> (<see cref="InteriorVolume.InTheOpen(Vector3, Vector3, float, bool)"/>): a character on its roof (#1750)
+    /// or under a warehouse canopy (#3174) when <paramref name="drawn"/>, else an object drawn while closed (<see cref="DrawnFurnitureAt"/>, #1376).
     /// Null when none is in the way.
     /// </summary>
     public float? ClosedBuildingHit(Vector3 origin, Vector3 direction, float maxDistance, bool drawn) =>
@@ -1741,7 +1799,7 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     /// Whether an unentered building pick ends in open air on a drawn target or exterior furniture.
     /// </summary>
     bool OpenPickTarget(InteriorVolume room, Vector3 origin, Vector3 direction, float maxDistance, bool drawn) =>
-        room.InTheOpen(origin, direction, maxDistance) && (drawn || DrawnFurnitureAt(room, origin + direction * maxDistance));
+        room.InTheOpen(origin, direction, maxDistance, character: drawn) && (drawn || DrawnFurnitureAt(room, origin + direction * maxDistance));
 
     /// <summary>
     /// Whether the bounds of an object that goes with <paramref name="room"/>'s building and is drawn while it is closed hold <paramref name="at"/>: a
@@ -1884,11 +1942,16 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     InteriorVolume? IObjectSpace.ContainerFor(string parent, Vector3 near) => ContainerFor(parent, near);
 
     /// <summary>
-    /// Whether a building's mask meshes cut: it has some, they do not hold its own ground while <see cref="KeepHeldGround"/>, and the building is
-    /// drawn (one still streaming in would open a hole in the ground with no floor over it, <see cref="Arriving"/>).
+    /// Whether a building's mask meshes cut now: the building is one whose mask cuts (<see cref="CutsItsGround"/>), and it is drawn (one still
+    /// streaming in would open a hole in the ground with no floor over it, <see cref="Arriving"/>).
     /// </summary>
-    bool MaskUsed(InteriorVolume v) => v.MaskMeshes.Count > 0 && !(KeepHeldGround && v.MaskHoldsGround) && !BuildingArriving(v.PlacementId)
-        && !BuildingFadingIn(v.PlacementId);
+    bool MaskUsed(InteriorVolume v) => CutsItsGround(v) && !BuildingArriving(v.PlacementId) && !BuildingFadingIn(v.PlacementId);
+
+    /// <summary>
+    /// Whether the terrain and the map features are cut out of a building's rooms once it is drawn: it has mask meshes, and they do not hold its
+    /// own ground while <see cref="KeepHeldGround"/>.
+    /// </summary>
+    internal bool CutsItsGround(InteriorVolume v) => v.MaskMeshes.Count > 0 && !(KeepHeldGround && v.MaskHoldsGround);
 
     /// <summary>
     /// Whether building <paramref name="placementId"/> is still fading in (<see cref="AppearWeight"/>): its mask does not cut the ground yet, which
@@ -1913,7 +1976,7 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
             {
                 bool used = MaskUsed(v);
                 bool held = !used && heldGround is not null && !v.IsGateway
-                    && ((KeepHeldGround && v.MaskHoldsGround) || (v.MaskMeshes.Count == 0 && v.InteriorTerrain));
+                    && ((KeepHeldGround && v.MaskHoldsGround) || v.UnmaskedTerrain);
                 if ((!used && !held) || v.Footprint.Length == 0) continue;
                 float nearest = float.MaxValue;
                 foreach (var p in v.Footprint) nearest = MathF.Min(nearest, Vector2.DistanceSquared(p, q));
@@ -2548,9 +2611,12 @@ public sealed unsafe partial class WorldObjectRenderer : IObjectSpace, IDisposab
     /// </summary>
     void DrawTowns(Vector3 eye, Vector4[] frustum, long now)
     {
+        var maps = TerrainEditLayer.Shared.Maps;
+        bool checkClear = !maps.Clear.IsEmpty;
         foreach (var t in _towns)
         {
             if (t.Mesh.Gpu is not { } gpu) continue;
+            if (checkClear && maps.ClearsBuildings(WorldLayout.ZoneOf(t.Town.Position.X, t.Town.Position.Z))) continue;
             float value = Vector3.Distance(t.Centre, eye) - t.Radius;
             if (value >= DistantReach || !FrustumTests.SphereVisible(frustum, t.Centre, t.Radius) || MirrorCull?.Invoke(t.Centre, t.Radius) == false
                 || FogCull?.Hidden(t.Centre, t.Radius, FogVolumes.CullKind.Objects) == true) continue;

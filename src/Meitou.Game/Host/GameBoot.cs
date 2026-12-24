@@ -133,7 +133,9 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
             // A replica has no world: the server runs the population and the systems, the game keeps the content and the navmesh for its own picks.
             if (host.Replica is null)
             {
-                var built = host.Saves.BuildSystems(interactive);
+                var difficulty = StartDifficulty();
+                host.Saves.Difficulty = difficulty;
+                var built = host.Saves.BuildSystems(interactive, boot.Data, difficulty);
                 host.Population = built.Population;
                 if (host.Nav is not null) host.Population!.ZoneGate = zone => host.Nav.Walkability.World.Contains(zone);
 
@@ -250,6 +252,9 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
             Sunset = (float)clock.Sunset,
             FarTickPeriod = FarTickPeriod,
             Server = server,
+            ChatLocalRadius = host.GameOptions.ChatLocalRadius,
+            ChristmasParts = host.Config.ChristmasMask,
+            ChristmasSchedule = () => host.Config.ChristmasMask,
         };
         host.Duel.WorldSettings = settings;
 
@@ -302,6 +307,7 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
 
         float? rendererlessRange = host.Gpu is null ? GameplaySettings.NpcRange(host.Install) : null;
         host.Session.NearReach = () => NearReach(rendererlessRange);
+        host.Session.ChristmasMask = () => host.Config.ChristmasMask;
         host.SyncGearDyeMode();
     }
 
@@ -345,6 +351,14 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
     }
 
     /// <summary>
+    /// The per-world difficulty settings for a <c>--new-game</c> boot (<c>--world-setting</c>); defaults otherwise.
+    /// </summary>
+    Title.NewGameSettings StartDifficulty() =>
+        host.GameOptions.NewGame && host.GameOptions.WorldSettings.Count > 0
+            ? Title.NewGameSettings.FromArguments(host.GameOptions.WorldSettings)
+            : new();
+
+    /// <summary>
     /// The world's content as this scene loads it: its levels and the renderer's layouts, the body settings, and the nav zones reported to the host.
     /// </summary>
     WorldBootOptions BootOptions(GameDatabase gameDb, GroundHeights heights, WorldLevelData? levels) =>
@@ -352,12 +366,12 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
         {
             Levels = levels,
             Layouts = host.Scene.Objects?.Layouts,
-            Bodies = BodyRates.Apply(host.Config, BodyOptions.Default with
+            Bodies = BodyRates.Apply(host.Config, StartDifficulty().ApplyTo(BodyOptions.Default with
             {
                 Dismemberment = host.Saves.Gameplay.Dismemberment,
                 Decapitation = host.Config.Decapitation,
                 AdvancedRagdolls = host.Config.AdvancedRagdolls,
-            }, host.GameOptions),
+            }), host.GameOptions),
             ZoneReady = ready => host.NavStreamer.NoteZoneReady(ready.Zone),
         };
 
@@ -376,6 +390,7 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
 
         host.Loader.LoadingStep("interface");
         CreatePlayer();
+        host.Player.AdvancedOptions.NewGameOptions = host.Saves.Difficulty;
         if (context is not null) CreatePlayerOverlays(context);
         ConnectPicking();
         host.InterfaceServices.Configure(host.Player);
@@ -455,6 +470,9 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
         host.Player.SpeedUnit = host.Config.SpeedUnit;
         host.Player.ShowNames = host.Config.ShowNames;
         host.Player.ShowModInformation = host.Config.ShowModInformation;
+        host.Player.ItemComparison = host.Config.ItemComparison;
+        host.Player.ItemComparisonDeltas = host.Config.ItemComparisonDeltas;
+        host.Player.ShowWorldRoads = host.Config.ShowWorldRoads;
         host.Player.WorldMap.SingleplayerMapPins = host.Config.SingleplayerMapPins;
         host.Player.PlayerTagRange = host.Config.PlayerTagRange;
         host.Player.PortraitBar.HighlightIdlePortraits = host.Config.HighlightIdlePortraits;
@@ -489,6 +507,7 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
     void CreatePlayerOverlays(GpuContext context)
     {
         host.Player.Markers = host.Gpu.Markers ??= MarkerRenderer.Create(context, host.Assets.Find);
+        if (host.Player.Markers is { } markers) markers.Christmas = new ChristmasScene(host, markers.Models);
         host.BloodDecals.SetUpBlood(context);
         host.Trails.SetUpTrails(context);
         host.Gpu.HoverOutline ??= new HoverOutlineRenderer(context);
@@ -592,6 +611,7 @@ sealed class GameBoot(GameHost host, NewGameStart? start) : IDisposable
 
         if (start is not null)
         {
+            host.LocalSession.World.Player.BanditsLoot = host.Saves.Difficulty.BanditsLoot;
             host.PlayerSquad = host.Population.StartPlayer(host.LocalSession.World, start);
             host.LocalSession.World.TellReady(new WorldStart(WorldStartKind.NewGame));
             var lead = host.LocalSession.World.Characters.Previous[host.PlayerSquad.Leader.Slot].Position;

@@ -51,12 +51,14 @@ Lost device: submissions, fence waits, acquire and present go through `VulkanDev
 before the call throws (`vulkan    device lost at ...`: frames, video memory, then VK_EXT_device_fault's description, fault addresses and vendor
 codes where the device has the extension). `MEITOU_DIAG_FAULT=1` adds what the addresses need to be read: `GpuAddressLog` (the ranges the driver
 reports bound and unbound, VK_EXT_device_address_binding_report, plus the allocator's placement of each image and buffer in its block; the last
-16384 unbound of each are kept; a freed image's line says when and on which thread its release was asked for and which frame's end was to run
-it) and `PassMarkers` (a host-visible word filled when the pre-frame buffer and each native segment begins, another when it ends: per frame
+65536 unbound of each are kept; when no range covers a fault address, it also reports the nearest bound and unbound ranges below and above it
+with their edge placement; a freed image or buffer's line says when and on which thread its release was asked for and which frame's end was to
+run it) and `PassMarkers` (a host-visible word filled when the pre-frame buffer and each native segment begins, another when it ends: per frame
 slot, the pass the GPU began and finished last). A segment's parts can be told apart with `IGpuContext.MarkStep` (the terrain resolve marks its
-relief pass and its shading). For the pass the GPU is inside, the report lists the passes up to it and the images its renderings write, with
-their addresses. A segment begins after a full barrier, so a segment begun and not finished holds the fault; the steps within one have no
-barrier between them, so the step named is where the GPU had got to, not proof that the fault is in it.
+relief pass and its shading; `GiScene` marks its compaction, terrain, object, foliage, grass, character, surfel and top-level steps). For the
+pass the GPU is inside, the report lists the passes up to it and the images its renderings write, with their addresses. A segment begins after a
+full barrier, so a segment begun and not finished holds the fault; the steps within one have no barrier between them, so the step named is where
+the GPU had got to, not proof that the fault is in it.
 
 ## Which GPU
 
@@ -87,7 +89,8 @@ tracks the hazards). The renderers that know nothing of each other's resources o
 against everything (`cmd.Order()`); the ones that do declare their uses (`Sync.PassUse`/`ResourceStates`
 track whole-resource identity, not independent subresource histories: read/read no barrier, write→access
 requires visibility, read→write execution ordering; `GpuPass` applies the merged dependencies and the
-label immediately, no pass reordering). Repeated upload writes require transfer ordering;
+label immediately, no pass reordering). `Uploader` tracks touched buffer and texture subresources per frame wave and inserts a transfer barrier
+only on repeated writes to the same target or before image-to-image copies (`CopyTextureLayers` / `CopyTextureMips`) on the upload buffer;
 draw-buffer blits/mips/readback follow command order.
 
 A texture made while a frame is open gets its move from UNDEFINED to GENERAL on the frame's pre-frame buffer, submitted after any immediate

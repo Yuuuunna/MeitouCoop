@@ -596,6 +596,11 @@ public sealed partial class UiHost
     internal NameTagOverrides NameTags { get; } = new();
 
     /// <summary>
+    /// The extensions' filters over which characters open the building they stand in (<see cref="UiRegistration.AddInteriorOpenerFilter"/>).
+    /// </summary>
+    internal InteriorOpenerFilters InteriorOpeners { get; } = new();
+
+    /// <summary>
     /// The extensions' world map input handlers (<see cref="UiRegistration.AddMapInput"/>).
     /// </summary>
     internal MapInputs Map { get; } = new();
@@ -817,6 +822,7 @@ public sealed partial class UiHost
         TargetVerbs.Remove(owner);
         MenuRows.Remove(owner);
         NameTags.Remove(owner);
+        InteriorOpeners.Remove(owner);
         Map.Remove(owner);
         KeyInput.Remove(owner);
         _texts.Remove(owner);
@@ -911,6 +917,16 @@ public sealed partial class UiHost
     /// The extensions' changes to one character's overhead name tag (<see cref="NameTagOverrides.For"/>); null for none.
     /// </summary>
     public UiNameTagOverride? NameTagOverride(in UiNameTagContext context) => NameTags.For(in context, Diagnostic);
+
+    /// <summary>
+    /// Whether any extension filters which characters open interiors (<see cref="OpensInterior"/>).
+    /// </summary>
+    public bool HasInteriorOpenerFilters => InteriorOpeners.Any;
+
+    /// <summary>
+    /// Whether a character opens the building it stands in after the extensions' filters (<see cref="InteriorOpenerFilters.Opens"/>).
+    /// </summary>
+    public bool OpensInterior(in UiInteriorOpenerContext context) => InteriorOpeners.Opens(in context, Diagnostic);
 
     /// <summary>
     /// Whether any extension handles world map input (<see cref="MapInput"/>).
@@ -1186,10 +1202,15 @@ public sealed partial class UiHost
     public bool HasCharacterStatusValues => CharacterPanel.AnyStatuses;
 
     /// <summary>
-    /// The value the extensions add to the character panel's status line (<see cref="CharacterPanelHooks.Status"/>), with the town panel lines'
-    /// rules: the first source's, cut, a failing source reported as a <see cref="Diagnostic"/> once and dropped; null for none.
+    /// The text the extensions' values make on the character panel's status line (<see cref="CharacterPanelHooks.ValueText"/>); null for none.
     /// </summary>
-    public string? CharacterStatusValue(UiCharacterContext context) => CharacterPanel.Status(context, Diagnostic);
+    public string? CharacterStatusValue(UiCharacterContext context) => CharacterPanelHooks.ValueText(CharacterStatusValues(context));
+
+    /// <summary>
+    /// The values the extensions add to the character panel's status line (<see cref="CharacterPanelHooks.StatusValues"/>), with the town panel
+    /// lines' rules: every source's, cut, a failing source reported as a <see cref="Diagnostic"/> once and dropped.
+    /// </summary>
+    internal IReadOnlyList<UiCharacterStatus> CharacterStatusValues(UiCharacterContext context) => CharacterPanel.StatusValues(context, Diagnostic);
 
     /// <summary>
     /// Whether any extension may give characters statuses of its own (<see cref="CharacterStatus"/>).
@@ -1923,9 +1944,9 @@ public sealed class UiRegistration : IDisposable
     /// <summary>
     /// Gives characters a status in the HUD character panel's status box (docs/modding.md "Character panel status"): a labelled status of the
     /// extension's own, shown only for a character the game shows no status, slave state, kidnapping or bounty for, or a value only
-    /// (<see cref="UiCharacterStatus.Beside"/>) beside a game status without one of its own. <paramref name="status"/> runs on the host's thread
-    /// whenever the panel is arranged, so it must be cheap and must not touch the world; null is none, and of each kind the first registered source
-    /// with one is shown.
+    /// (<see cref="UiCharacterStatus.Beside(string?, string?)"/>) beside a game status without one of its own. <paramref name="status"/> runs on the
+    /// host's thread whenever the panel is arranged, so it must be cheap and must not touch the world; null is none. The first registered source with
+    /// a labelled status is shown, and every source's value.
     /// </summary>
     public void AddCharacterStatus(Func<UiCharacterContext, UiCharacterStatus?> status)
     {
@@ -1936,7 +1957,7 @@ public sealed class UiRegistration : IDisposable
 
     /// <summary>
     /// Adds a value beside the HUD character panel's status (docs/modding.md "Character panel status"): as <see cref="AddCharacterStatus"/> giving
-    /// <see cref="UiCharacterStatus.Beside"/>, in the same order as the other status sources, but asked only for a game status without a value of
+    /// <see cref="UiCharacterStatus.Beside(string?)"/>, in the same order as the other status sources, but asked only for a game status without a value of
     /// its own. Null or blank is none.
     /// </summary>
     public void AddCharacterStatusValue(Func<UiCharacterContext, string?> value)
@@ -2059,6 +2080,19 @@ public sealed class UiRegistration : IDisposable
         Check();
         ArgumentNullException.ThrowIfNull(over);
         _host.NameTags.Add(Id, over);
+    }
+
+    /// <summary>
+    /// Decides which characters open the interior of the building they stand in (docs/modding.md "Interior opener filter"): <paramref name="filter"/>
+    /// is asked on the host's thread each frame for each character inside a loaded building, and answers true (it opens the building, whoever it
+    /// is), false (it does not) or null (keep: the viewer's own characters do, or an earlier extension's answer). Must be cheap and must not touch
+    /// the world.
+    /// </summary>
+    public void AddInteriorOpenerFilter(Func<UiInteriorOpenerContext, bool?> filter)
+    {
+        Check();
+        ArgumentNullException.ThrowIfNull(filter);
+        _host.InteriorOpeners.Add(Id, filter);
     }
 
     /// <summary>

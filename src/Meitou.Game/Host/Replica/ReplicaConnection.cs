@@ -190,6 +190,11 @@ public sealed class ReplicaConnection : IDisposable
     public string? Motd => _link.Motd;
 
     /// <summary>
+    /// The server's join rules when it sent any (<c>multiplayer/rules.txt</c>); null otherwise.
+    /// </summary>
+    public ServerRulesPayload? ServerRules => _link.ServerRules;
+
+    /// <summary>
     /// Whether the link has ended: the server closed it or refused this client (a kick), or the network lost it.
     /// </summary>
     public bool Ended => State is LinkState.Closed or LinkState.Rejected;
@@ -471,6 +476,11 @@ public sealed class ReplicaConnection : IDisposable
     public HostReply? LastHostReply { get; private set; }
 
     /// <summary>
+    /// The last completed save answer, kept separately so a moderation reply in the same frame cannot hide it from the quicksave shortcut.
+    /// </summary>
+    internal HostReply? LastSaveReply { get; private set; }
+
+    /// <summary>
     /// The host replies so far, which numbers each (<see cref="HostReply.Serial"/>).
     /// </summary>
     int _hostReplies;
@@ -618,7 +628,10 @@ public sealed class ReplicaConnection : IDisposable
             return;
         }
 
-        LastHostReply = new(kind, result, Interlocked.Increment(ref _hostReplies));
+        var reply = new HostReply(kind, result, Interlocked.Increment(ref _hostReplies));
+        if (kind == HostRequestKind.Save && result != HostResult.Soon) LastSaveReply = reply;
+
+        LastHostReply = reply;
     }
 
     /// <summary>
@@ -684,6 +697,11 @@ public sealed class ReplicaConnection : IDisposable
     /// Tells the server the player confirmed the warning <paramref name="id"/>; until it hears, it shows the warning again on every join.
     /// </summary>
     public bool ConfirmWarning(long id) => _link.SendWarningSeen(id);
+
+    /// <summary>
+    /// Tells the server the player accepted its join rules matching <paramref name="hash"/>; until it hears, it requires acceptance on the next join.
+    /// </summary>
+    public bool ConfirmServerRules(string hash) => _link.SendRulesAccepted(hash);
 
     #endregion
 

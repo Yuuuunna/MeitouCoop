@@ -8,8 +8,9 @@ rules: [formats/shadows.md](formats/shadows.md). Engine API: [renderer-native](r
 Faithful reproduces researched cascade fits/splits/casters/receiver. Meitou fits useful camera
 ranges, stable grids and soft filtering, plus terrain-horizon shadow beyond local caster range.
 Landmark maps use 2048² at shadow quality 0 or 1 and 4096² at quality 2 on both backends.
-`TerrainShadowMap`'s 2049² RG32F sweep scratch is a `TransientImagePool` image of `TransientPhase.Shadows` on Vulkan: no allocation when the
-sun moves, 34 MB less resident memory (**Observed** RTX 4090).
+`TerrainShadowMap` holds three persistent 2049² RG16F targets (48 MB total; occluder distance stored at `DistanceScale = 0.01`, outside sentinel
+`-60000`): one published map while the other two ping-pong incremental sun-turn rebuilds (`PassesPerFrame = 2`, atomic publish, 3-frame reuse
+cooldown; the initial build still finishes in one frame). Doubling passes stop early once the sun's drop exceeds the coarse heightmap's world span.
 
 Shadow-quality default2 uses4096²; Tab supports1024/2048/4096. The Meitou cascade count is the "Shadow cascades" row, 3 to 6, five
 by default (`ShadowPass.MeitouCascades`; the game's CSM keeps four); consumers must use current layer count/splits, not assume four tiles
@@ -247,7 +248,13 @@ thinned by coverage, or any value strictly between none and all of the sun, is i
 and the filter keeps it as it is while its neighbours still read it, as KenshiNative keeps its coverage pixels (**Verified** against its source,
 `kn_fx.hlsl` `fx_gtao_blur_ps`'s coverage mode and `OgreVulkanFxEffects.cpp`, on unless its `KN_AB=coverblur` arm 1). **Observed** (Howler Maze
 reference view, 09:36, `Sun size x` 3.2, 2560x1440, traced-sun debug view): filtered, the grass's shadows on the sand were grey blurs; kept,
-they are the thin dark streaks KenshiNative draws. The lamps' rays keep the cut. Metal runs the same kernel; untested there.
+they are the thin dark streaks KenshiNative draws.
+
+Cut-out leaves and object parts in the sun's rays, and everything cut out in the lamps' rays, take the light the same way
+(`TracedSunShaders.casterShare`): the map is read at the level the pixel's footprint spans (a half-size lamp ray stands for two pixels and its
+footprint narrows towards the lamp), as a ramp round the cut, `alpha / cut - 0.5`. Read at one fixed level, gaps under a pixel wide flipped
+between lit and dark with the frame's jitter. Unlike grass, a pixel only leaves thinned is filtered: a crown is high over its shadow. What a
+character wears keeps the cut. Metal runs the same kernel; untested there.
 
 ## Soft grazing sun
 

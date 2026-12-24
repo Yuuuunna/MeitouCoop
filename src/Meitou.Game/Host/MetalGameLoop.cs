@@ -252,7 +252,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         using var input = OpenInput();
         ConnectClipboard();
         HookInput();
-        // The agent control channel (--control-dir, --exec, --screenshot-after) and the dev console's commands that read the settings dialog.
+        // The agent control channel (--control-port, --exec, --screenshot-after) and the dev console's commands that read the settings dialog.
         host.AgentChannel.SettingsPanel = _settings;
         host.AgentChannel.InitControl();
 
@@ -935,6 +935,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         {
             try
             {
+                host.LocalSession.World.Player.BanditsLoot = host.Saves.Difficulty.BanditsLoot;
                 host.PlayerSquad = host.Population.StartPlayer(host.LocalSession.World, start);
                 host.LocalSession.World.TellReady(new Simulation.WorldStart(Simulation.WorldStartKind.NewGame));
                 var lead = host.LocalSession.World.Characters.Previous[host.PlayerSquad.Leader.Slot].Position;
@@ -1306,12 +1307,16 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
             FixReplaceTargetWindow = host.Config.FixReplaceTargetWindow,
             FeedbackButtonInPlay = host.Config.FeedbackButton,
             PlayerTagRange = host.Config.PlayerTagRange,
+            ItemComparison = host.Config.ItemComparison,
+            ItemComparisonDeltas = host.Config.ItemComparisonDeltas,
+            ShowWorldRoads = host.Config.ShowWorldRoads,
         };
         _hud.MemoryWarning.GuardActive = () => _memoryGuard?.Active == true;
         _hud.MemoryWarning.Enabled = host.Config.MemoryWarning;
         _hud.Chat.Pings.Enabled = host.Config.ChatPings;
         _hud.PortraitBar.HighlightIdlePortraits = host.Config.HighlightIdlePortraits;
         host.Player = _hud;
+        _hud.AdvancedOptions.NewGameOptions = host.Saves.Difficulty;
         _hud.LoadUi(host.GameOptions.UiMode ?? host.Config.UiMode, host.Assets.Find);
         _hud.MeitouMainMenu = host.GameOptions.MeitouMainMenu ?? host.Config.MeitouMainMenu;
         _hud.CreateUiPainter(overlay, host.Assets.Find);
@@ -1414,6 +1419,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         _hoverOutline = new HoverOutlineRenderer(_ctx);
         _moveMarker = MarkerRenderer.Create(_ctx, host.Assets.Find);
         hud.Markers = _moveMarker;
+        if (_moveMarker is { } markers) markers.Christmas = new ChristmasScene(host, markers.Models);
         _navOverlay = new NavmeshOverlayRenderer(_ctx);
         host.DebugOverlays.NavOverlayRenderer = _navOverlay;
         // The shared frame draw owns the overlays after the post chain now.
@@ -1457,7 +1463,7 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         _hud.ScreenAction += e =>
         {
             var rest = host.Input.TakeScreenAction(e);
-            if (rest == HostInput.ScreenActionRest.Options && _settings is not null) _settings.Visible = true;
+            if (rest == HostInput.ScreenActionRest.Options && _settings is not null) _settings.OpenFromMenu(e.Widget);
             else if (rest == HostInput.ScreenActionRest.Exit) _quit = true;
         };
 
@@ -2112,7 +2118,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
         if (ViewKey(key)) return;
         if (CameraCodeKey(keyboard, key, ctrl)) return;
         if (TourKey(key)) return;
-        if (KeyMap.Map(key) is not { } mapped) return;
+        var mappedKey = key == SilkKey.KeypadEnter && _hud?.FaithfulScreens.IsOpen("message") == true ? EngineKey.Enter : KeyMap.Map(key);
+        if (mappedKey is not { } mapped) return;
         // The interface's keys come first (I/C, M/T/Y, Esc, B), as in the Vulkan host; what it does not take reaches
         // the session (WASD, Q/E, Space, F2..F4, PageUp/PageDown, the camera bindings).
         if (_hud is not null && (_hud.UiKey(mapped, ctrl, _shiftDown) || _hud.Build.BuildKey(mapped, _shiftDown))) return;
@@ -2228,6 +2235,8 @@ sealed class MetalGameLoop(GameHost host, Data.Gameplay.NewGameStart? start)
     /// </summary>
     bool ViewKey(SilkKey key)
     {
+        if (key == SilkKey.F12 && _shiftDown && !Ctrl() && host.LevelEditorHost.ShowShiftF12Hint("Ctrl+F10"))
+            return true;
         if (key == SilkKey.F11 && _shiftDown)
         {
             host.DebugOverlays.ToggleNavOverlay();

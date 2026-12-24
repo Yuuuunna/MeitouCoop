@@ -22,7 +22,8 @@ namespace Meitou.Simulation.Combat;
 /// <item><b>Apply</b> (serial, in the commit's order: target, source, system, sequence): the outcome from the defender's reaction progress
 /// ("blocked", "dodged" or "hit", combat.md), then for a hit the damage packet, part choice, armour, toughness and the medical hit, a stagger for a
 /// heavy hit, and XP for both sides.</item>
-/// <item><b>Move</b>: faces the target and, with <see cref="CombatOptions.SelfApproach"/>, walks up to it.</item>
+/// <item><b>Move</b>: faces the target, or as its swing, defence or stumble has it, and, with <see cref="CombatOptions.SelfApproach"/>, walks up
+/// to the target.</item>
 /// </list>
 /// Everything random is a function of (seed, character, kind, counter) so the result does not depend on the thread count. Stats, bodies and gear
 /// change only here in the commit and in the owner's own Act (the medical tick); other characters only read the <see cref="CombatSlot"/> copy.
@@ -118,6 +119,10 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     /// </summary>
     long _indexedTick = -1;
     /// <summary>
+    /// <see cref="CharacterTable.LifecycleVersion"/> at the last <see cref="Sync"/> pass (-1: never).
+    /// </summary>
+    long _syncedLifecycle = -1;
+    /// <summary>
     /// The character table high water <see cref="_index"/> was built for on <see cref="_indexedTick"/>.
     /// </summary>
     int _indexedSize;
@@ -154,7 +159,6 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         this._lengths = lengths;
         Settings = settings ?? new CombatOptions();
         UseAttackSlots(Settings.AttackSlots);
-        LateDefences = Settings.LateDefences;
         GunnerFacesBarrel = Settings.GunnerFacesBarrel;
         PunchReachFix = Settings.PunchReachFix;
         AnimalMovesFix = Settings.AnimalMovesFix;
@@ -179,9 +183,9 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
 
     /// <summary>
     /// Sets <see cref="AttackSlots"/> to a setting's value, or to the loaded CONSTANTS <c>max num attack slots</c> for null (the Faithful meaning,
-    /// <c>FUN_1406661d0</c>, <b>Verified</b>).
+    /// <c>FUN_1406661d0</c>, <b>Verified</b>), clamped to 1..<see cref="MaxAttackSlots"/> as the original's <c>CombatClass</c> constructor does.
     /// </summary>
-    public void UseAttackSlots(int? slots) => AttackSlots = Math.Max(1, slots ?? _combat.MaxNumAttackSlots);
+    public void UseAttackSlots(int? slots) => AttackSlots = Math.Clamp(slots ?? _combat.MaxNumAttackSlots, 1, MaxAttackSlots);
 
     /// <summary>
     /// Sets the minimum windup for new melee swings in this world, whether automatic or manually started. Zero disables the floor.
@@ -205,9 +209,14 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     }
 
     /// <summary>
-    /// A late but successfully rolled dodge or block still counts (<see cref="CombatOptions.LateDefences"/>); off is the game's rule.
+    /// Kept for compiled mods. Defences always start on the tick they are chosen.
     /// </summary>
-    public bool LateDefences { get; set; }
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public bool LateDefences
+    {
+        get => false;
+        set { }
+    }
 
     /// <summary>
     /// A turret's gunner faces along the barrel as the gun turns (<see cref="CombatOptions.GunnerFacesBarrel"/>); off is the game's facing.
@@ -505,6 +514,8 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     bool Sync(CharacterTable table)
     {
         int n = table.HighWater;
+        if (_syncedLifecycle == table.LifecycleVersion && _read.Length >= n && _inFight.Length >= _read.Length) return false;
+
         if (_read.Length < n) GrowStateArrays(n);
         if (_inFight.Length < _read.Length) _inFight = new bool[_read.Length];
 
@@ -520,6 +531,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
             changed = true;
         }
 
+        _syncedLifecycle = table.LifecycleVersion;
         return changed;
     }
 
@@ -972,7 +984,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         // The fight's first path is asked for at once: the wait an idle or wandering character was in (3 to 10 s) is not the pursuit's repath timer
         // (PursuitSystem), and left in it the fighter stood there until it ran out.
         if (table.Next[a].Task != (byte)CharacterTask.Attack) table.Next[a].TaskTime = 0;
-        table.Next[a].Task = (byte)CharacterTask.Attack;
+        table.SetTask(a, CharacterTask.Attack);
         cold.InCombat = true;
         cold.DrawnWeapon = s.Ranged ? HandHold.OfCategory((int)WeaponCategory.Bow).Weapon : MeleeDrawn(cold.Fighter!);
         world.SystemOf<AggroSystem>()?.MarkFighting(world, a, t);
@@ -1037,7 +1049,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
 
     /// <summary>
     /// The end of the fight task (<c>Character::endCombatMode</c>, <c>FUN_1406659b0</c> mode 2), from any serial phase: the target, swing and
-    /// reaction dropped in both state arrays, remaining dead-time stored, then <see cref="EndFight(CharacterTable, int)"/>.
+    /// reaction dropped in both state arrays, remaining dead-time stored, then <see cref="EndFight(CharacterTable, int, long)"/>.
     /// </summary>
     internal void Disengage(World world, CharacterId id)
     {
@@ -1090,7 +1102,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
             _indexedTick = -1;
         }
 
-        EndFight(table, slot);
+        EndFight(table, slot, world.Tick);
 
         static void Drop(ref CombatSlot s, int dead)
         {
@@ -1144,23 +1156,25 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     /// it is out of it, by a new <see cref="CombatSlot.ListEpoch"/> the fighters read (<see cref="CombatSlot.JoinedEpoch"/>); they keep their target
     /// and ask again.
     /// </summary>
-    static void EndFight(CharacterTable table, int slot, ref CombatSlot s)
+    static void EndFight(CharacterTable table, int slot, ref CombatSlot s, long tick)
     {
         var cold = table.Cold(slot)!;
         if (cold.InCombat) s.ListEpoch++;
 
         s.TaskSlot = -1;
         s.InitiativeWait = 0;
-        EndFight(table, slot);
+        EndFight(table, slot, tick);
     }
 
     /// <summary>
     /// Ends a character's fight task: its combat flags cleared, an NPC without a mind of its own sheathes, the attack task steps to idle, and it is
     /// decided again.
     /// </summary>
-    static void EndFight(CharacterTable table, int slot)
+    static void EndFight(CharacterTable table, int slot, long tick)
     {
         var cold = table.Cold(slot)!;
+        if (cold.InCombat) cold.CombatEndedTick = tick;
+
         cold.Ordered = false;
         cold.InCombat = false;
         cold.CombatRunning = false;
@@ -1216,7 +1230,9 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     {
         var table = world.Characters;
         var next = table.Next;
-        for (int i = 0; i < table.HighWater; i++)
+        const byte mask = (byte)(PostureBits.Incapacitated | PostureBits.StayingLow);
+        const byte wanted = (byte)PostureBits.StayingLow;
+        foreach (int i in table.MaskSlots(ColdColumn.Posture, mask, wanted))
         {
             if (!next[i].Alive || table.Cold(i) is not { Medical: { StayingLow: true, Incapacitated: false, Crawling: false } medical } cold)
                 continue;
@@ -1227,8 +1243,9 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     }
 
     /// <summary>
-    /// The move step (parallel): each fighter faces its target and, with <see cref="CombatOptions.SelfApproach"/>, walks up to its standing gap
-    /// through the nav agent unless busy (down, swinging, defending, stunned or shooting).
+    /// The move step (parallel): each fighter faces its target, or turns only as its swing, defence or stumble has it (<see cref="FaceTechnique"/>),
+    /// and, with <see cref="CombatOptions.SelfApproach"/>, walks up to its standing gap through the nav agent unless busy (down, swinging,
+    /// defending, stunned or shooting).
     /// </summary>
     public void Move(World world, Partition part)
     {
@@ -1241,12 +1258,20 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
         {
             if (next[i].Task != (byte)CharacterTask.Attack) continue;
 
-            ref readonly var s = ref _read[i];
-            int t = s.TargetSlot;
-            if (t < 0 || t >= prev.Length || !prev[t].Alive || prev[t].Generation != s.TargetGeneration) continue;
-
             var cold = table.Cold(i)!;
             if (cold.DirectMotion.Active) continue;
+
+            ref readonly var s = ref _read[i];
+            ref var n = ref next[i];
+            if (s.AttackTech >= 0 || s.ReactTech >= 0 || !s.Ranged && now < s.StunUntil)
+            {
+                FaceTechnique(world, i, ref n);
+                if (Settings.SelfApproach) n.Velocity = default;
+                continue;
+            }
+
+            int t = s.TargetSlot;
+            if (t < 0 || t >= prev.Length || !prev[t].Alive || prev[t].Generation != s.TargetGeneration) continue;
 
             var from = new Vector2(prev[i].Position.X, prev[i].Position.Z);
             var to = new Vector2(prev[t].Position.X, prev[t].Position.Z);
@@ -1255,7 +1280,6 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
             if (distance < 1e-3f) continue;
 
             var dir = delta / distance;
-            ref var n = ref next[i];
 
             // Facing the target would undo a turn toward a waypoint. A walker more than 90 degrees off the waypoint cannot step
             // (MovementSystem.Turn). Leading a runner also leaves the heading to movement, which faces the resolved step.
@@ -1267,7 +1291,7 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
 
             // A crossbowman stands while it aims or reloads and walks up only while closing in.
             bool shooting = s.Ranged && s.RangedState != (byte)RangedStates.Closing;
-            bool busy = s.Down || s.AttackTech >= 0 || s.ReactTech >= 0 || now < s.StunUntil || shooting;
+            bool busy = s.Down || now < s.StunUntil || shooting;
             float gap = distance - CombatTuning.Footprint(cold) - CombatTuning.Footprint(table.Cold(t));
             float stand = CombatTuning.StandGap(s.Reach, cold.Fighter?.WeaponLength ?? 0, cold.CombatRunning);
             if (busy || gap <= stand)
@@ -1336,20 +1360,33 @@ public sealed partial class CombatSystem : ITickSystem, IStateHashed, ITaskOwner
     void RepeatAssaults(World world)
     {
         var table = world.Characters;
-        if (Crimes is null || (_indexedTick == world.Tick && _index.AttackerCount == 0 && _indexedSize == table.HighWater)) return;
+        if (Crimes is null) return;
+
+        bool indexed = _indexedTick == world.Tick && _indexedSize == table.HighWater && !_index.SkippedTargets;
+        if (indexed)
+        {
+            for (int k = 0; k < _index.AttackerCount; k++) RepeatAssaultSlot(world, table, _index.AttackerSlot(k));
+            return;
+        }
 
         int limit = Math.Min(table.HighWater, _read.Length);
         for (int s = 0; s < limit; s++)
-        {
-            if (_read[s].TargetSlot < 0 || !table.Next[s].Alive) continue;
-            if (table.Cold(s) is not { Running: { Task: CharacterTask.Attack, Row: TaskType.UnprovokedFocusedMeleeAttack } })
-                continue;
+            if (_read[s].TargetSlot >= 0) RepeatAssaultSlot(world, table, s);
+    }
 
-            var fight = StateOf(table.IdOf(s));
-            if (fight.TargetSlot < 0 || !table.TryResolveNext(new CharacterId(fight.TargetSlot, fight.TargetGeneration), out int victim)) continue;
+    /// <summary>
+    /// Re-books an unprovoked focused melee attack for slot <paramref name="s"/> when its fight is still active in <see cref="StateOf"/>.
+    /// </summary>
+    void RepeatAssaultSlot(World world, CharacterTable table, int s)
+    {
+        if (!table.Next[s].Alive) return;
+        if (table.Cold(s) is not { Running: { Task: CharacterTask.Attack, Row: TaskType.UnprovokedFocusedMeleeAttack } })
+            return;
 
-            Crimes.Assault(world, s, victim, VictimFighting(table, table.IdOf(victim)));
-        }
+        var fight = StateOf(table.IdOf(s));
+        if (fight.TargetSlot < 0 || !table.TryResolveNext(new CharacterId(fight.TargetSlot, fight.TargetGeneration), out int victim)) return;
+
+        Crimes!.Assault(world, s, victim, VictimFighting(table, table.IdOf(victim)));
     }
 
     #endregion

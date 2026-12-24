@@ -457,9 +457,15 @@ public sealed record InventoryItemView(int Index, string Record, string Name, st
     /// The view of <paramref name="item"/> as item <paramref name="index"/> of a window: everything the item itself says, none of what depends on
     /// its holder (stolen marks, stealing chance). A field read here is also recorded by <c>MachineViewCache.RecordItem</c>; keep them in step.
     /// </summary>
-    public static InventoryItemView Of(int index, Items.ItemInstance item) =>
+    public static InventoryItemView Of(int index, Items.ItemInstance item) => Of(index, item, null);
+
+    /// <summary>
+    /// Includes the viewer's steal chance in the initial view so an inventory publish needs no second copy for it.
+    /// </summary>
+    internal static InventoryItemView Of(int index, Items.ItemInstance item, float? stealChance) =>
         new(index, item.Record, item.Name, item.Section, item.X, item.Y, item.Width, item.Height, item.Quantity, item.Weight, item.Quality)
         {
+            StealChance = stealChance,
             Material = item.MaterialId,
             Rotated = item.Rotated,
             Colour = item.ColourId,
@@ -513,6 +519,11 @@ public sealed class CharacterSnapshot
     static readonly CharacterSnapshot NeutralValues = new();
 
     /// <summary>
+    /// The public trader flag excludes human traders whose shop belongs to a particular faction.
+    /// </summary>
+    internal bool NeutralTrader => IsTrader && !IsPlayer;
+
+    /// <summary>
     /// A snapshot to be filled by the publish (<see cref="World"/> reuses each one, docs/simulation.md "Snapshots").
     /// </summary>
     internal CharacterSnapshot() { }
@@ -544,7 +555,7 @@ public sealed class CharacterSnapshot
         // A human character's activity line is the same for every viewer, a faction shop's trader flag is its faction's, so neutral keeps the first
         // and drops the second.
         c.Activity = IsPlayer ? Activity : null;
-        c.IsTrader = IsTrader && !IsPlayer;
+        c.IsTrader = NeutralTrader;
         return c;
     }
 
@@ -693,6 +704,12 @@ public sealed class CharacterSnapshot
     /// </summary>
     [SnapshotBucket(SnapshotBucket.Faction)]
     public bool IsTrader { get; internal set; }
+    /// <summary>
+    /// An NPC trader (<see cref="IsTrader"/>) with no Trade line in its dialogue: the quick right click and the menu's Trade open its trade with no
+    /// talk. Any other NPC trades only while it answers a talk (<see cref="CanTalk"/>).
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public bool TradesWithoutTalk { get; internal set; }
     /// <summary>
     /// The character's NPC class is Diplomat: <c>isDiplomaticStatus</c> with no biome test (<c>FUN_140796240</c> flag 0), as the standing Pick Up
     /// verb (<c>FUN_1407a6bc0</c>), the Kidnap branch (<c>FUN_140796f80</c>) and the quick right click's talk to a hostile
@@ -1170,19 +1187,20 @@ public sealed class CharacterSnapshot
     public bool BossImmune { get; internal set; }
     /// <summary>
     /// Whether this NPC answers a Talk from the viewer's lead (<see cref="World.CanTalk"/>; the lead is the selected character nearest to it, with
-    /// nothing selected the viewer's nearest). Filled for the NPCs the viewer points at or inspects: false for any other.
+    /// nothing selected the viewer's nearest). Filled fresh for the pointed and inspected NPCs and pre-published (cached per seat) for talkable NPCs
+    /// near the seat's view and highlight centre so hovering needs no round-trip.
     /// </summary>
     [SnapshotBucket(SnapshotBucket.Seat)]
     public bool CanTalk { get; internal set; }
     /// <summary>
     /// Whether this NPC answers a Talk from the viewer's customer: the selected character nearest to it that stands and is no animal (the context
-    /// menu's Talk To). Filled as <see cref="CanTalk"/>.
+    /// menu's Talk To). Filled fresh for pointed and inspected NPCs and alongside <see cref="CanTalk"/> when the lead is that customer.
     /// </summary>
     [SnapshotBucket(SnapshotBucket.Seat)]
     public bool CanTalkAsCustomer { get; internal set; }
     /// <summary>
-    /// Whether this NPC regards the viewer's lead as friendly (<see cref="World.RegardsFriendly"/>: the green pointer). Filled as
-    /// <see cref="CanTalk"/>.
+    /// Whether this NPC regards the viewer's lead as friendly (<see cref="World.RegardsFriendly"/>: the green pointer). Filled for pointed and
+    /// inspected NPCs.
     /// </summary>
     [SnapshotBucket(SnapshotBucket.Seat)]
     public bool RegardsLeadFriendly { get; internal set; }
@@ -1958,7 +1976,7 @@ public sealed record WorldSnapshot(
     [SnapshotBucket(SnapshotBucket.Public)]
     public long TerrainPatchesRevision { get; init; }
     /// <summary>
-    /// The map patches in force (<see cref="Ground.WorldMaps.Patches"/>): paint, then biome, then area patches, each kind oldest first.
+    /// The map patches in force (<see cref="Ground.WorldMaps.Patches"/>): paint, then biome, then area, then clear patches, each kind oldest first.
     /// </summary>
     [SnapshotBucket(SnapshotBucket.Public)]
     public IReadOnlyList<Meitou.Data.World.MapPatch> MapPatches { get; init; } = [];
@@ -1967,6 +1985,21 @@ public sealed record WorldSnapshot(
     /// </summary>
     [SnapshotBucket(SnapshotBucket.Public)]
     public long MapPatchesRevision { get; init; }
+    /// <summary>
+    /// Virtual zone origin offset in whole zones (<see cref="Ground.WorldMaps.Patches"/>).
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public (int X, int Z) MapOrigin { get; init; }
+    /// <summary>
+    /// Monotonic counter incremented when <see cref="Ground.SetMapOrigin"/> includes a nonzero camera shift.
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public long MapOriginShiftSeq { get; init; }
+    /// <summary>
+    /// Cumulative camera shift offset in world units from <see cref="Ground.SetMapOrigin"/>.
+    /// </summary>
+    [SnapshotBucket(SnapshotBucket.Public)]
+    public (double X, double Z) MapOriginCameraOffset { get; init; }
     /// <summary>
     /// The state of every town building of the level data: its town, owner, destroyed flag and the name a save or town override gave it
     /// (<see cref="Publishing.LevelBuildingState"/>); the same list while unchanged.
@@ -2285,8 +2318,13 @@ public sealed record SquadView(int Id, string Name, IReadOnlyList<CharacterId> M
     public IReadOnlyList<int>? Controllers { get; init; }
 
     /// <summary>
-    /// Who brought each member on joining, in member order. Zero for unclaimed, -1 for a player without a seat, null when none are claimed.
-    /// The host (seat zero) cannot accept invitations.
+    /// How many current faction members besides the owner are on the squad's control list while holding no seat in <see cref="WorldSnapshot.Players"/>.
+    /// </summary>
+    public int OfflineControllers { get; init; }
+
+    /// <summary>
+    /// Whose each member is (brought on joining, or the faction's from before anyone joined it), in member order. Zero for unclaimed, -1 for the
+    /// host's or those of a player without a seat, null when none are claimed.
     /// </summary>
     public IReadOnlyList<int>? JoinedWithSeats { get; init; }
 

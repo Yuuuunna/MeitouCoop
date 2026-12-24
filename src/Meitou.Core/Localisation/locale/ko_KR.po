@@ -365,8 +365,8 @@ msgstr "동물이 아이템을 줍기"
 msgid "Animals stay out of talks"
 msgstr "동물은 대화에서 제외"
 
-msgid "Animals, bandits and other wild squads keep their characters, wounds and places when the area around them unloads, and are there again when you come back. In the game they are removed and new ones are made."
-msgstr "동물, 도적 및 기타 야생 분대는 주변 지역이 언로드되어도 캐릭터, 상처, 위치를 유지하고 돌아오면 다시 그곳에 있습니다. 게임에서는 제거되고 새로 만들어집니다."
+msgid "Animals, bandits and other wild squads keep their characters, wounds and places when the area around them unloads, and are there again when you come back. Each area keeps at most as many squads as it makes itself; the rest are removed. In the game all of them are removed and new ones are made."
+msgstr "동물, 도적 및 기타 야생 분대는 주변 지역이 언로드되어도 캐릭터, 상처, 위치를 유지하고 돌아오면 다시 그곳에 있습니다. 각 지역은 스스로 만드는 수만큼의 분대만 유지하고 나머지는 제거됩니다. 게임에서는 모두 제거되고 새로 만들어집니다."
 
 msgid "Anisotropic filtering"
 msgstr "비등방성 필터링"
@@ -475,9 +475,6 @@ msgstr "룩 값으로 되돌리기"
 
 msgid "Bags in the inventory"
 msgstr "인벤토리 속 가방"
-
-msgid "Balance change: a dodge or block that succeeds its roll but starts a moment late still works, instead of failing as in the game. Makes skilled fighters much harder to wear down when several enemies attack at once."
-msgstr "밸런스 변경: 판정에는 성공했지만 한순간 늦게 시작한 회피나 방어도 게임처럼 실패하지 않고 통합니다. 여러 적이 동시에 공격할 때 숙련된 전사를 훨씬 지치게 하기 어려워집니다."
 
 msgid "Balanced"
 msgstr "균형"
@@ -878,6 +875,9 @@ msgstr "DLSS 프리셋"
 
 msgid "FSR version"
 msgstr "FSR 버전"
+
+msgid "FSR 4 variant"
+msgstr "FSR 4 변형"
 
 msgid "Damage floaters"
 msgstr "피해 숫자 표시"
@@ -1935,9 +1935,6 @@ msgstr "대형 임포스터 거리"
 msgid "Large impostor distance (F7 Meitou)"
 msgstr "대형 임포스터 거리 (F7 Meitou)"
 
-msgid "Late dodges and blocks"
-msgstr "늦은 회피와 방어"
-
 msgid "Latest"
 msgstr "최신"
 
@@ -2107,7 +2104,7 @@ msgid "Main menu scene"
 msgstr "메인 메뉴 장면"
 
 msgid "Show Okran's Pride or the region where you last played in singleplayer or multiplayer. This does not change what Continue loads."
-msgstr "???? ?? ?? ?????? ??????? ????? ???? ??? ?????. ????? ???? ?? ??? ??? ????."
+msgstr "오크란의 긍지 또는 싱글플레이나 멀티플레이어에서 마지막으로 플레이한 지역을 표시합니다. '계속'으로 불러오는 저장 파일은 바뀌지 않습니다."
 
 msgid "Where you left off"
 msgstr "마지막으로 있던 곳"
@@ -2784,6 +2781,9 @@ msgstr "족쇄 채우기"
 msgid "QUIT"
 msgstr "게임 종료"
 
+msgid "Quality"
+msgstr "품질"
+
 msgid "Quality preset"
 msgstr "품질 프리셋"
 
@@ -3190,13 +3190,25 @@ msgid "Shoulder"
 msgstr "어깨"
 
 msgid "Show map pin filters and Shift-click to place pins in singleplayer. Both are always available in multiplayer."
-msgstr "??????? ?? ? ??? ???? Shift ?? ?? ? ???? ?? ?? ? ????. ???????? ? ??? ?? ??????."
+msgstr "싱글플레이에서 지도 핀 필터 표시와 Shift+클릭으로 핀 배치를 사용합니다. 멀티플레이어에서는 항상 사용할 수 있습니다."
 
 msgid "Show mod information"
 msgstr "모드 정보 표시"
 
 msgid "The mods an item or building comes from, shown at the bottom of the item tooltip and the building description."
 msgstr "아이템이나 건물이 어떤 모드에서 왔는지, 아이템 툴팁과 건물 설명 맨 아래에 표시합니다."
+
+msgid "Item comparison"
+msgstr "아이템 비교"
+
+msgid "When hovering an unequipped item, show the matching equipped item beside it."
+msgstr "장착하지 않은 아이템에 마우스를 올리면 해당하는 장착 아이템을 옆에 표시합니다."
+
+msgid "Comparison deltas"
+msgstr "비교 차이"
+
+msgid "On the hovered item's tooltip, show the signed difference on each shared number row."
+msgstr "마우스를 올린 아이템 설명에 공통 수치 행의 부호 있는 차이를 표시합니다."
 
 msgid "Show names"
 msgstr "이름 표시"
@@ -3441,8 +3453,8 @@ msgstr "이 저장 파일에서 모드와 로드 순서 가져오기:"
 msgid "Tech level:"
 msgstr "기술 수준:"
 
-msgid "Tell us what went wrong or what you think. It becomes a public issue on GitHub, with your Meitou version, settings and load order."
-msgstr "무엇이 잘못되었는지, 또는 의견을 알려 주세요. Meitou 버전, 설정, 로드 순서가 포함된 GitHub 공개 이슈로 올라갑니다."
+msgid "Bugs and other reports become public GitHub issues (with version, settings and load order); feature requests are posted to #suggestions on Discord."
+msgstr "버그 및 기타 보고는 GitHub 공개 이슈(버전, 설정, 로드 순서 포함)로 등록되며, 기능 요청은 Discord의 #suggestions에 게시됩니다."
 
 msgid "Temperature"
 msgstr "기온"
@@ -3477,6 +3489,9 @@ msgstr "텍스처 해상도. 지형 변경은 재시작이 필요합니다."
 msgid "Thanks for the feedback! It is now issue #{1} on GitHub."
 msgstr "피드백 감사합니다! 이제 GitHub 이슈 #{1}입니다."
 
+msgid "Thanks for the feedback! It is now a post in #suggestions on Discord."
+msgstr "피드백 감사합니다! 이제 Discord의 #suggestions에 게시되었습니다."
+
 msgid "That key is reserved. Choose another key, or Esc to cancel."
 msgstr "예약된 키입니다. 다른 키를 고르거나 Esc로 취소하세요."
 
@@ -3485,6 +3500,9 @@ msgstr "DLSS 모델. 기본값은 렌더링 배율에 따라 고릅니다. L과 
 
 msgid "Which FSR runs. Auto picks FSR 4 on AMD graphics cards that run it, else FSR 3.1."
 msgstr "사용할 FSR입니다. 자동은 FSR 4를 실행할 수 있는 AMD 그래픽 카드에서는 FSR 4를, 그 밖에는 FSR 3.1을 고릅니다."
+
+msgid "Which FSR 4.1.2 network runs. Auto lets the library choose; forcing a network only works with the fsr4up-vk library on Linux."
+msgstr "사용할 FSR 4.1.2 네트워크입니다. 자동은 선택을 라이브러리에 맡깁니다. 네트워크를 강제로 지정할 수 있는 것은 Linux의 fsr4up-vk 라이브러리뿐입니다."
 
 msgid "The FEEDBACK button at the top right during play. Off, it still shows on the title screen and in the Esc menu."
 msgstr "플레이 중 오른쪽 위의 피드백 버튼. 꺼도 타이틀 화면과 Esc 메뉴에는 표시됩니다."
@@ -7536,6 +7554,9 @@ msgstr "{1}의 세력"
 msgid "Not every character could join {1}."
 msgstr "일부 캐릭터는 {1}에 가입하지 못했습니다."
 
+msgid "{1} has no room for all your characters. It must have fewer characters or squads before you can join."
+msgstr "{1}에 당신의 캐릭터를 모두 받을 자리가 없습니다. 참가하려면 먼저 그 세력의 캐릭터나 분대 수를 줄여야 합니다."
+
 msgid "Characters another player of your faction has selected stay behind."
 msgstr "같은 세력의 다른 플레이어가 선택한 캐릭터는 남습니다."
 
@@ -9197,6 +9218,9 @@ msgstr "나만 보기"
 msgid "Only your faction's leaders can make or end an alliance."
 msgstr "세력 지도자만 동맹을 맺거나 종료할 수 있습니다."
 
+msgid "Only your faction's leaders can run its shop counters."
+msgstr "세력 지도자만 세력의 판매대를 운영할 수 있습니다."
+
 msgid "Open the shop so visiting players can buy stocked goods and fill your buy orders."
 msgstr "상점을 열어 방문한 플레이어가 재고를 구매하고 구매 주문에 물품을 판매할 수 있게 합니다."
 
@@ -10317,8 +10341,8 @@ msgstr "Meitou는 Vulkan 1.3을 지원하는 그래픽 카드가 필요하지만
 msgid "Research town buildings"
 msgstr "마을 건물 연구 가능"
 
-msgid "Buildings and furniture of the game's own that no research unlocks, such as the swamp and Lagoon houses, the Hive Commune Hut, old storage and shop counters, cages, torches and tier V walls, unlock with the research for the player's buildings of their size or use, at prices in line with the game's own. One a mod already unlocks is left to that mod. Off, they are not offered, as in the game; ones already built stay."
-msgstr "어떤 연구로도 해금되지 않는 게임 고유의 건물과 가구(늪과 석호의 집, 하이브 공동 오두막, 옛 보관함과 상점 카운터, 우리, 횃불, 5단계 방벽 등)가 같은 크기나 용도의 플레이어 건물 연구로, 게임 고유의 가격에 맞춰 해금됩니다. 모드가 이미 해금하는 것은 그 모드에 맡깁니다. 끄면 게임처럼 제공되지 않으며, 이미 지은 것은 남습니다."
+msgid "Buildings and furniture of the game's own that no research unlocks, such as the swamp and Lagoon houses, storage, cages, torches and tier V walls, unlock with the research for the player's buildings of their size or use, at prices in line with the game's own. One a mod already unlocks is left to that mod. Off, they are not offered, as in the game; ones already built stay."
+msgstr "어떤 연구로도 해금되지 않는 게임 고유의 건물과 가구(늪과 석호의 집, 보관함, 우리, 횃불, 5단계 방벽 등)가 같은 크기나 용도의 플레이어 건물 연구로, 게임 고유의 가격에 맞춰 해금됩니다. 모드가 이미 해금하는 것은 그 모드에 맡깁니다. 끄면 게임처럼 제공되지 않으며, 이미 지은 것은 남습니다."
 
 msgid "Swamp High Walkway Long"
 msgstr "늪지 긴 고가 통로"
@@ -10352,6 +10376,12 @@ msgstr "하이브 여왕 식사 허용"
 
 msgid "Robot races with a hunger rate, such as the Hive Queen, eat food and fetch it from storage. When off, robot races never eat, so a captured or recruited Hive Queen starves."
 msgstr "하이브 여왕처럼 배고픔 비율이 있는 로봇 종족이 음식을 먹고 보관함에서 가져올 수 있게 합니다. 끄면 로봇 종족이 전혀 먹지 않아 포획하거나 영입한 하이브 여왕이 굶어 죽습니다."
+
+msgid "Eat from a food store with a full bag"
+msgstr "가방이 가득해도 음식 창고에서 먹기"
+
+msgid "A hungry character whose bag has no room for the food a store would hand over eats a bite from the store. In the game the take needs room, so a bag filled with anything (ore, bars, crops) leaves the character idle and hungry."
+msgstr "창고가 건넬 음식을 넣을 자리가 없는 배고픈 캐릭터가 창고에서 한입 먹습니다. 원작에서는 가져오려면 자리가 필요하므로, 광석이나 철괴, 작물 등 무엇이든 가방이 가득하면 캐릭터가 가만히 서서 굶주립니다."
 
 msgid "{1}% (max {2}%)"
 msgstr "{1}% (최대 {2}%)"
@@ -11204,8 +11234,8 @@ msgstr "우두머리 한 명을 동시에 근접 공격할 수 있는 최대 인
 msgid "Boss respawn"
 msgstr "보스 재등장"
 
-msgid "A unique character dead or imprisoned for this many game hours is made again (0: never)."
-msgstr "고유 캐릭터가 죽거나 갇힌 채 이만큼의 게임 시간이 지나면 다시 만들어집니다(0: 안 함)."
+msgid "A unique character dead, imprisoned or unconscious for this many game hours is made again (0: never)."
+msgstr "고유 캐릭터가 죽거나 갇히거나 의식을 잃은 채 이만큼의 게임 시간이 지나면 다시 만들어집니다(0: 안 함)."
 
 msgid "Boss pursuit radius"
 msgstr "우두머리 추격 반경"
@@ -11603,6 +11633,12 @@ msgstr "이 세력에 데려갈 캐릭터를 선택합니다."
 msgid "Withdraw your pending invitation."
 msgstr "보낸 초대를 철회합니다."
 
+msgid "NPC gear respawn"
+msgstr "NPC 장비 보충"
+
+msgid "An NPC whose worn gear a player took gets clothes, armour and weapons again after this many game hours (0: never)."
+msgstr "플레이어에게 착용 장비를 빼앗긴 NPC가 지정한 게임 시간 후에 옷, 방어구, 무기를 다시 갖춥니다(0: 안 함)."
+
 msgid "Bar recruit respawn"
 msgstr "술집 신병 보충"
 
@@ -11782,3 +11818,320 @@ msgstr "볼류메트릭 안개 (선택)"
 
 msgid "Atmospheric haze strength, distance and optional volumetric scattering."
 msgstr "대기 안개의 강도, 거리 및 선택적 볼류메트릭 산란을 설정합니다."
+
+msgid "Leave new mods disabled"
+msgstr "새 모드를 비활성화 상태로 두기"
+
+msgid "Newly subscribed or added mods start unticked, so they only load once you tick them"
+msgstr "새로 구독하거나 추가한 모드는 비활성화된 상태로 시작하며, 체크해야만 불러옵니다"
+
+msgid "New mods left disabled (tick to load them): {1}."
+msgstr "새 모드를 비활성화 상태로 두었습니다(불러오려면 체크하세요): {1}."
+
+msgid "Shapes"
+msgstr "체형"
+
+msgid "Level editor"
+msgstr "레벨 에디터"
+
+msgid "The level editor is now in {1} -> Tools -> Level editor.\n\nFor player-built buildings, try using the Meitou UI first for the 3D move/rotate gizmo in Buildings mode, or click any building with the editor bar open for the Transform window.\n\nPress Enter to close."
+msgstr "레벨 에디터는 이제 {1} -> Tools -> Level editor에 있습니다.\n\n플레이어가 지은 건물은 먼저 Meitou UI의 건물 모드에서 3D 이동/회전 기즈모를 사용해 보거나, 에디터 바가 열린 상태에서 아무 건물이나 클릭해 Transform 창을 여세요.\n\nEnter 키를 눌러 닫습니다."
+
+
+msgid "Can't build too close to a road."
+msgstr "도로에 너무 가까운 곳에는 건설할 수 없습니다."
+
+msgid "No road building"
+msgstr "도로 건설 금지"
+
+msgid "Blocks placing exterior buildings within 25 m of a road."
+msgstr "도로에서 25 m 이내에 외부 건물을 배치할 수 없게 합니다."
+
+msgid "Road building"
+msgstr "도로 주변 건설"
+
+msgid "Roads"
+msgstr "도로"
+
+msgid "Toggle map layers and pin categories (own, coalition, allies, other players, custom pins, pings, roads)."
+msgstr "지도 레이어 및 핀 분류를 전환합니다(내 캐릭터, 연합, 동맹, 다른 플레이어, 사용자 핀, 핑, 도로)."
+
+msgid "Show world roads"
+msgstr "월드 도로 표시"
+
+msgid "Draws the world's roads over the terrain in normal view (with no-build boundaries when the server restricts road building)."
+msgstr "일반 화면의 지형 위에 월드 도로를 표시합니다(서버가 도로 건설을 제한하는 경우 건설 금지 경계도 표시)."
+
+msgid "World roads"
+msgstr "월드 도로"
+
+msgid "Two-row portraits"
+msgstr "2줄 초상화"
+
+msgid "Keep normal portrait sizes across two rows for larger squads when enough space fits."
+msgstr "공간이 충분할 때 대규모 분대에서도 기본 크기의 초상화를 두 줄로 유지합니다."
+
+
+msgid "Offline ({1})"
+msgstr "오프라인 ({1})"
+
+msgid "Remove offline players from this squad's control list."
+msgstr "이 분대의 제어 목록에서 오프라인 플레이어를 제거합니다."
+
+msgid "Power output is reduced by light wind."
+msgstr "바람이 약해 출력이 줄었습니다."
+
+msgid "Power output is reduced by damage and light wind."
+msgstr "손상과 약한 바람 때문에 출력이 줄었습니다."
+
+msgid "Build Rotate Left"
+msgstr "건설: 왼쪽 회전"
+
+msgid "Build Rotate Right"
+msgstr "건설: 오른쪽 회전"
+
+msgid "Build Move Up"
+msgstr "건설: 위로 이동"
+
+msgid "Build Move Down"
+msgstr "건설: 아래로 이동"
+
+msgid "Build Tilt Increase"
+msgstr "건설: 기울기 늘리기"
+
+msgid "Build Tilt Decrease"
+msgstr "건설: 기울기 줄이기"
+
+msgid "Build Undo"
+msgstr "건설: 실행 취소"
+
+msgid "Build Apply"
+msgstr "건설: 배치 확정"
+
+msgid "Toggle Photo Mode"
+msgstr "포토 모드 전환"
+
+msgid "Rotate Item"
+msgstr "아이템 회전"
+
+msgid "Edit Hud"
+msgstr "HUD 편집"
+
+msgid "Open or close the HUD layout editor."
+msgstr "HUD 배치 편집기를 열거나 닫습니다."
+
+msgid "Open Chat"
+msgstr "채팅 열기"
+
+msgid "Toggle Players"
+msgstr "플레이어 창 전환"
+
+msgid "Attack Move"
+msgstr "공격 이동"
+
+msgid "There are other characters whose appearance haven't been changed. Are you sure you want to continue?"
+msgstr "외형을 변경하지 않은 다른 캐릭터가 있습니다. 정말 계속하시겠습니까?"
+
+msgid "Invalid placing floor number."
+msgstr "배치할 층 번호가 올바르지 않습니다."
+
+msgid "That building is not available yet."
+msgstr "해당 건물은 아직 사용할 수 없습니다."
+
+msgid "Secondary"
+msgstr "보조 색상"
+
+msgid "Search research..."
+msgstr "연구 검색..."
+
+msgid "No matching research"
+msgstr "일치하는 연구가 없습니다"
+
+msgid "Category:"
+msgstr "카테고리:"
+
+msgid "MEITOU_DIAG_FAULT is enabled"
+msgstr "MEITOU_DIAG_FAULT가 활성화됨"
+
+msgid "MEITOU_DIAG_FAULT is set to 1.\n\nThis option is meant for debugging only and will cause a huge performance decrease in play. Remove MEITOU_DIAG_FAULT from your environment before normal play."
+msgstr "MEITOU_DIAG_FAULT가 1로 설정되어 있습니다.\n\n이 옵션은 디버깅 전용이며 플레이 중 성능을 크게 저하시킵니다. 일반 플레이 전에 환경 변수에서 MEITOU_DIAG_FAULT를 제거하세요."
+
+msgid "Being carried"
+msgstr "옮겨지는 중"
+
+msgid "{1} is carried by {2} ({3})"
+msgstr "{1}을(를) {2} ({3})이(가) 옮기는 중"
+
+msgid "Show or hide the road network on the map."
+msgstr "지도에 도로망을 표시하거나 숨깁니다."
+
+msgid "Leave server"
+msgstr "서버 나가기"
+
+msgid "Next rule in {1}s..."
+msgstr "다음 규칙까지 {1}초..."
+
+msgid "Read all rules to continue ({1}s)..."
+msgstr "계속하려면 모든 규칙을 읽어주세요 ({1}초)..."
+
+msgid "Check every rule and type \"{1}\" to accept."
+msgstr "모든 규칙을 체크하고 \"{1}\"을(를) 입력하여 동의하세요."
+
+msgid "{1} / {2} rules checked"
+msgstr "{1} / {2}개 규칙 확인됨"
+
+msgid "{1} / {2} rules shown"
+msgstr "{1} / {2}개 규칙 표시됨"
+
+msgid "Type /rules in chat to view these rules again."
+msgstr "채팅에 /rules 를 입력하면 이 규칙을 다시 볼 수 있습니다."
+
+msgid "/rules shows the server's rules."
+msgstr "/rules 는 서버 규칙을 표시합니다."
+
+msgid "This server has no rules."
+msgstr "이 서버에는 규칙이 없습니다."
+
+msgid "Please read and check each rule as it appears."
+msgstr "규칙이 표시되는 대로 읽고 하나씩 체크하세요."
+
+msgid "Uncheck"
+msgstr "체크 해제"
+
+msgid "Ally building"
+msgstr "동맹 건설"
+
+msgid "Controls whether allies may build inside this outpost (placed structures belong to the outpost owner): Off, Ally, or Coalition."
+msgstr "동맹 세력이 이 거점 안에서 건설할 수 있는지 설정합니다(배치된 건물은 거점 소유자 소속이 됩니다): 끔, 동맹 또는 연합."
+
+msgid "Your characters are frozen and safe until you accept."
+msgstr "동의하기 전까지 캐릭터는 동결되어 안전하게 보호됩니다."
+
+msgid "Your characters are in combat, near enemies or held captive and will stay in the world if you leave now. Return to the main menu or quit anyway?"
+msgstr "캐릭터가 전투 중이거나 적 근처에 있거나 붙잡혀 있어 지금 나가면 월드에 남게 됩니다. 그래도 메인 메뉴로 돌아가거나 종료하시겠습니까?"
+
+msgid "Your characters are in combat, near enemies or held captive and will stay in the world if you leave now. Leave anyway?"
+msgstr "캐릭터가 전투 중이거나 적 근처에 있거나 붙잡혀 있어 지금 나가면 월드에 남게 됩니다. 그래도 나가시겠습니까?"
+
+msgid "Your characters are in combat, near enemies or held captive and will stay in the world if you exit now. Exit anyway?"
+msgstr "캐릭터가 전투 중이거나 적 근처에 있거나 붙잡혀 있어 지금 종료하면 월드에 남게 됩니다. 그래도 종료하시겠습니까?"
+
+msgid "Leave the game in play to join {1}? Your characters are in combat, near enemies or held captive and will stay in the world if you leave now."
+msgstr "진행 중인 게임을 나가고 {1}에 참가하시겠습니까? 캐릭터가 전투 중이거나 적 근처에 있거나 붙잡혀 있어 지금 나가면 월드에 남게 됩니다."
+
+msgid "Leave the game in play to join {1}?"
+msgstr "진행 중인 게임을 나가고 {1}에 참가하시겠습니까?"
+
+msgid "Land"
+msgstr "착륙"
+
+msgid "Ho ho ho!"
+msgstr "호호호!"
+
+msgid "{1} km/h"
+msgstr "{1} km/h"
+
+msgid "{1} m"
+msgstr "{1} m"
+
+msgid "Extras"
+msgstr "추가 기능"
+
+msgid "Disable Christmas"
+msgstr "크리스마스 비활성화"
+
+msgid "Hide Christmas effects from December 23 through December 31."
+msgstr "12월 23일부터 31일까지 크리스마스 효과를 숨깁니다."
+
+msgid "Christmas"
+msgstr "크리스마스"
+
+msgid "Spawn sleigh"
+msgstr "썰매 소환"
+
+msgid "Despawn sleigh"
+msgstr "썰매 제거"
+
+msgid "Select a conscious player character first."
+msgstr "먼저 의식이 있는 플레이어 캐릭터를 선택하세요."
+
+msgid "Belly"
+msgstr "배"
+
+msgid "Hat"
+msgstr "모자"
+
+msgid "Beard"
+msgstr "수염"
+
+msgid "EXTRAS"
+msgstr "추가 기능"
+
+msgid "Santa gi"
+msgstr "산타 도복"
+
+msgid "Santa trousers"
+msgstr "산타 바지"
+
+msgid "Snow everywhere"
+msgstr "전 지역에 눈"
+
+msgid "Overcast skies"
+msgstr "흐린 하늘"
+
+msgid "Christmas tree"
+msgstr "크리스마스트리"
+
+msgid "Snowman"
+msgstr "눈사람"
+
+msgid "Christmas lights"
+msgstr "크리스마스 조명"
+
+msgid "Ashlands Christmas menu"
+msgstr "잿빛 땅 크리스마스 메뉴"
+
+msgid "Menu and HUD lights"
+msgstr "메뉴 및 HUD 장식 조명"
+
+msgid "Wrap dropped items"
+msgstr "바닥에 놓은 물건 포장"
+
+msgid "Santa hats"
+msgstr "산타 모자"
+
+msgid "White beards"
+msgstr "흰 수염"
+
+msgid "Santa's sleigh"
+msgstr "산타의 썰매"
+
+msgid "Sleigh trails"
+msgstr "썰매 잔상"
+
+msgid "Sleigh bells"
+msgstr "썰매 방울 소리"
+
+msgid "Garru team"
+msgstr "가루 썰매 팀"
+
+msgid "Embark"
+msgstr "탑승"
+
+msgid "Disembark"
+msgstr "하차"
+
+msgid "Load passenger"
+msgstr "승객 태우기"
+
+msgid "Unload passenger"
+msgstr "승객 내리기"
+
+msgid "You can turn off Christmas effects in Settings > Extras."
+msgstr "설정 > 추가 기능에서 크리스마스 효과를 끌 수 있습니다."
+
+msgid "Enable snow + overcast"
+msgstr "눈과 흐린 하늘 켜기"
+
+msgid "Disable all"
+msgstr "모두 끄기"

@@ -39,6 +39,11 @@ static class MultiplayerLayouts
     public const string WarningScreen = "warning";
 
     /// <summary>
+    /// The server join rules screen id (<see cref="ServerRulesPrompt"/>).
+    /// </summary>
+    public const string RulesScreen = "server-rules";
+
+    /// <summary>
     /// The widgets of the host menu's main page, hidden while its import options page is open.
     /// </summary>
     public static readonly string[] HostMainPage =
@@ -176,6 +181,7 @@ static class MultiplayerLayouts
         Edit(MultiplayerDialog.ServerNameBox, 0.79, 0.48, 0.18, 0.052, Online.ServerText.MaxNameLength),
         Label("lbAdminPassword", 0.50, 0.548, 0.18, 0.05), Edit(MultiplayerDialog.AdminPasswordBox, 0.69, 0.546, 0.28, 0.052, 128, "Password", "true"),
         Label("lbName", 0.03, 0.795, 0.12, 0.05), Edit(MultiplayerDialog.NameBox, 0.16, 0.793, 0.32, 0.052, 64),
+        Button(MultiplayerDialog.AdvancedOptionsButton, 0.50, 0.793, 0.24, 0.055),
         Label("StatusText", 0.03, 0.855, 0.94, 0.05),
         Button(ServerBrowserPage.JoinIpButton, 0.34, 0.915, 0.18, 0.06),
         Button("ActionButton", 0.54, 0.915, 0.21, 0.06), Button("CancelButton", 0.77, 0.915, 0.20, 0.06))));
@@ -243,6 +249,20 @@ static class MultiplayerLayouts
         Label("lbUnderstood", 0.06, 0.68, 0.88, 0.05, "Center"),
         Edit(WarningPrompt.TypedBox, 0.3, 0.75, 0.4, 0.08, 40),
         Button("CloseButton", 0.38, 0.87, 0.24, 0.08))));
+
+    /// <summary>
+    /// The server join rules window (<see cref="ServerRulesPrompt"/>): subtitle, checkable rules list, full text of the selected rule, countdown or
+    /// confirmation instruction, phrase edit box, Leave server and Accept/Close.
+    /// </summary>
+    public static MyGuiLayout ServerRules() => MyGuiReader.ParseLayout(Window(0.76, 0.82, string.Concat(
+        Label("lbRulesSubtitle", 0.04, 0.082, 0.92, 0.04, "Center"),
+        List("ServerRulesList", 0.04, 0.13, 0.92, 0.44),
+        Label("RuleDetailText", 0.04, 0.585, 0.74, 0.12, "Left Top"),
+        Button("CheckRuleButton", 0.80, 0.60, 0.16, 0.065),
+        Label("lbRulesStatus", 0.04, 0.72, 0.92, 0.05, "Center"),
+        Edit(ServerRulesPrompt.TypedBox, 0.30, 0.785, 0.40, 0.065, 40),
+        Button("LeaveServerButton", 0.04, 0.885, 0.24, 0.07),
+        Button("AcceptRulesButton", 0.72, 0.885, 0.24, 0.07))));
 
     /// <summary>
     /// The unified Clans MOTD &amp; onboarding guide window: MOTD on the left, screenshot slide carousel on the right, Continue at the bottom.
@@ -416,8 +436,9 @@ static class MultiplayerLayouts
         var background = root.Children[0];
         var import = background.Children.First(w => w.Name == "ImportGameButton");
         var added = import with { Name = TitleButton, Properties = new Dictionary<string, string>(import.Properties) { ["Caption"] = "MULTIPLAYER (EXPERIMENTAL)" } };
-        var order = new[] { "ContinueButton", "NewGameButton", "LoadGameButton", "ImportGameButton", TitleButton, "OptionsButton", "CreditsButton", "ExitButton" };
-        var buttons = background.Children.Append(added).Where(w => order.Contains(w.Name)).ToDictionary(w => w.Name);
+        var extras = import with { Name = "ExtrasButton", Properties = new Dictionary<string, string>(import.Properties) { ["Caption"] = "EXTRAS" } };
+        var order = new[] { "ContinueButton", "NewGameButton", "LoadGameButton", "ImportGameButton", TitleButton, "OptionsButton", "ExtrasButton", "CreditsButton", "ExitButton" };
+        var buttons = background.Children.Append(added).Append(extras).Where(w => order.Contains(w.Name)).ToDictionary(w => w.Name);
         const double top = 0.1, bottom = 0.9;
         double height = buttons["ExitButton"].Position.Height, pitch = (bottom - top - height) / (order.Length - 1);
         var spaced = order.Select((name, i) => buttons[name] with { Position = buttons[name].Position with { Y = (float)(top + i * pitch) } }).ToList();

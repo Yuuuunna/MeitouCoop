@@ -202,6 +202,12 @@ sealed class GameLoop(GameHost host)
     /// </summary>
     Vector2? _orbitAnchor;
     /// <summary>
+    /// The orbit locked the pointer in the poll under way: the moves of that poll do not count. On Windows the lock puts the pointer in the middle
+    /// of the window, and a move message queued before still holds the old position, which GLFW measures from the middle: the camera jumped by the
+    /// distance between the two (#3463).
+    /// </summary>
+    bool _orbitLocking;
+    /// <summary>
     /// The window's cursor mode as last set.
     /// </summary>
     Silk.NET.Input.CursorMode _windowCursor = Silk.NET.Input.CursorMode.Normal;
@@ -918,7 +924,7 @@ sealed class GameLoop(GameHost host)
     void OnScreenAction(MyGuiEvent e)
     {
         var rest = host.Input.TakeScreenAction(e);
-        if (rest == HostInput.ScreenActionRest.Options && _panel is not null) _panel.Visible = true;
+        if (rest == HostInput.ScreenActionRest.Options && _panel is not null) _panel.OpenFromMenu(e.Widget);
         else if (rest == HostInput.ScreenActionRest.Exit) _quit = true;
     }
 
@@ -1133,7 +1139,8 @@ sealed class GameLoop(GameHost host)
         if (ModalKey(keyboard, k) || ChordKey(keyboard, k)) return;
         if (KeyMap.Map(k) is { } capturedKey && host.Modding.Controls.ForwardCaptured(capturedKey)) return;
         if (PhotoKey(keyboard, k) || InterfaceKey(keyboard, k)) return;
-        if (KeyMap.Map(k) is { } uiKey && host.Player.UiKey(uiKey, CtrlDown(keyboard), _shiftDown)) return;
+        var uiKey = k == SilkKey.KeypadEnter && host.Player.FaithfulScreens.IsOpen("message") ? EngineKey.Enter : KeyMap.Map(k);
+        if (uiKey is { } mappedUi && host.Player.UiKey(mappedUi, CtrlDown(keyboard), _shiftDown)) return;
         GameKey(keyboard, k);
     }
 
@@ -1382,9 +1389,10 @@ sealed class GameLoop(GameHost host)
             DumpVram(host.DebugMenu.Profiler);
             return true;
         }
-        // the VRAM pie (F12 alone cycles the profiler)
+        // the VRAM pie (F12 alone cycles the profiler); the very first Shift+F12 explains where the level editor moved
         if (key == EngineKey.F12)
         {
+            if (host.LevelEditorHost.ShowShiftF12Hint("F10")) return true;
             if (host.DebugMenu.Profiler is not null) host.DebugMenu.Profiler.ShowVram = !host.DebugMenu.Profiler.ShowVram;
             return true;
         }
@@ -1625,7 +1633,7 @@ sealed class GameLoop(GameHost host)
         if (_orbitAnchor is not null)
         {
             // Locked: p is GLFW's virtual position, only its movement counts, and not under a loading screen or the interface (as below).
-            if (_lastMouse is { } prev && !host.Transitions.Covered && !host.Player.UiCapturesPointer && !host.Player.ModalOpen)
+            if (_lastMouse is { } prev && !_orbitLocking && !host.Transitions.Covered && !host.Player.UiCapturesPointer && !host.Player.ModalOpen)
                 host.Input.AddMouseDelta(p.X - prev.X, p.Y - prev.Y);
             _lastMouse = p;
             return;
@@ -1665,6 +1673,7 @@ sealed class GameLoop(GameHost host)
             // Locked here, not with the cursor mode at the end of the frame: until then the pointer moves on, and GLFW counts that movement
             // twice (X11) or drops it (Wayland) when the lock starts. Movement is then measured from where GLFW's virtual position starts.
             _orbitAnchor = _lastMouse;
+            _orbitLocking = true;
             host.Session.Input.SetMousePosition(_lastMouse!.Value.X, _lastMouse.Value.Y);
             _cursorBeforeOrbit = _windowCursor;
             _itemLabelGrab?.Update(false);
@@ -1698,6 +1707,7 @@ sealed class GameLoop(GameHost host)
         host.PlayBench.BenchLap(PlayBench.BenchTail);
         _display.BeginLatencyFrame();   // DLSS frame generation's Reflex: before the input is read
         _window?.DoEvents();
+        _orbitLocking = false;
         if (_window?.IsClosing == true) return false;
         ApplyModeOnFocus();
         if (host.RunStopping())
@@ -1804,8 +1814,9 @@ sealed class GameLoop(GameHost host)
         }
         // Edge scrolling (the game's default): the pointer at the edge of the window pans the camera, unless something else has the pointer.
         host.Session.Camera.Settings.EdgeScroll = host.Config.EdgeScroll != false;
-        bool edgeOff = host.Transitions.Covered || host.TitleScreen.TitleVisible || _panel?.Modal == true || host.AgentChannel.InterfaceHidden
-            || _cinemaHolds || _cinema.EditorVisible || _orbitAnchor is not null || host.Modding.Controls.Locked;
+        bool edgeOff = !host.Session.Camera.Settings.EdgeScroll || host.Transitions.Covered || host.TitleScreen.TitleVisible
+            || _panel?.Modal == true || host.AgentChannel.InterfaceHidden || _cinemaHolds || _cinema.EditorVisible || _orbitAnchor is not null
+            || host.Modding.Controls.Locked;
         host.Session.Camera.Strategy.EdgePointer = edgeOff ? null : _window is null ? null : WindowPointer.InWindow(_window);
         host.CameraSync.UpdateCameraLeash(_cinemaHolds || _tour.Active);
         if (host.LocalWorld is { } world)
@@ -2298,7 +2309,7 @@ sealed class GameLoop(GameHost host)
     }
 
     /// <summary>
-    /// The game's interface (markers, HUD, panels), the debug overlays, the settings panel, the cinema's editor and F11's boxes and paths, in that
+    /// The game's interface (HUD, panels), the debug overlays, the settings panel, the cinema's editor and F11's boxes and paths, in that
     /// order.
     /// </summary>
     void DrawInterface(Vector2D<int> size, bool covered, bool shot, bool take, bool feedbackShot)
@@ -2310,6 +2321,13 @@ sealed class GameLoop(GameHost host)
         bool ui = !host.AgentChannel.InterfaceHidden && !_cinema.Clean && !take && (!covered || revealing || warmTitleUi);
         host.Player.UiVisible = ui && !host.GameOptions.NoPopulation;
         host.ScreenshotRequested = false;
+
+        bool worldDebug = ui && !covered && !shot && !feedbackShot;
+        bool characterBoxes = worldDebug && host.DebugOverlays.CharacterBoxes;
+        if (characterBoxes && _overlay is not null && !host.GameOptions.NoPopulation)
+            host.Characters.DrawMarkers(_overlay, size.X, size.Y);
+
+        StageClock.UiPart(StageClock.UiMarkers);
         DrawHud(size, ui, covered, take);
         // The debug overlays are left out of saved pictures: the statistics at the top left, the key list below them, the profiler.
         if (ui && _overlay is not null && !shot && !feedbackShot) DrawDebugPanels(_overlay, size, covered);
@@ -2331,22 +2349,21 @@ sealed class GameLoop(GameHost host)
         }
         // The character boxes and paths (F11's tickboxes, also F10's Overlays rows), on top of everything; both stay once ticked, with the statistics
         // hidden too.
-        if (ui && _overlay is not null && !covered && !shot && !feedbackShot)
+        if (worldDebug && _overlay is not null)
         {
-            if (host.DebugOverlays.CharacterBoxes && host.Gpu.Characters is { } boxed)
+            if (characterBoxes && host.Gpu.Characters is { } boxed)
                 host.DebugOverlays.DrawCharacterBoxes(_overlay, boxed, host.Camera, size.X, size.Y);
+
             if (host.DebugOverlays.WalkPaths) host.DebugOverlays.DrawWalkPaths(_overlay, host.Session.CurrentSnapshot, host.Camera, size.X, size.Y);
         }
         StageClock.UiPart(StageClock.UiCinema);
     }
 
     /// <summary>
-    /// The markers, the steering, the HUD (or what stays visible with the interface hidden), and the sandbox's and the battle's own panels.
+    /// The steering, the HUD (or what stays visible with the interface hidden), and the sandbox's and the battle's own panels.
     /// </summary>
     void DrawHud(Vector2D<int> size, bool ui, bool covered, bool take)
     {
-        if (ui && _overlay is not null && !host.GameOptions.NoPopulation) host.Characters.DrawMarkers(_overlay, size.X, size.Y);
-        StageClock.UiPart(StageClock.UiMarkers);
         if (!host.GameOptions.NoPopulation && !covered && _panel?.Modal != true) host.Player.Steer();
         StageClock.UiPart(StageClock.UiSteer);
 

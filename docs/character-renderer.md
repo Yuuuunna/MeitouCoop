@@ -14,6 +14,15 @@ Instance bones/material offsets index shared storage buffers; group compatible m
 The update places every in-range part once (model and previous matrix relative to the eye, LOD distance at bias 1) inside the
 parallel pose loop; the colour, motion and shadow views from that eye reuse it, cull and pick levels in parallel chunks of 16
 characters, and keep the serial order within each batch. Portraits, icons, hover masks and other eyes place their own.
+The first view that gathers a character completes its parts' draw rows (`Dress`: only then are the material slots and the gear's blood known);
+the views pass indices to them around and copy the rows once, into their instance rows. Placing and gathering read a look's parts from
+`CharacterAsset.Rows` (`PartRow`, side by side; copied when the look is built), as `AssetPart` and `PartMaterial` cost two or three cache misses a part
+and view.
+A crowd's update runs on the render jobs from the draw list on: the list filled (`CharacterFeed.ListCrowd`, from 256 characters; those whose look
+is made on the way, the carried and the hand-posed are left to the render thread, `Alone`), its entries looked up (`Find`), then each character,
+its place given on the render thread (`Enlist`), brought up to date, posed and placed (`PoseChunk`). `LiveMarks` hold the few a later step
+on the render thread needs (changed parts, loose meshes, lights).
+**Observed** (2500 against 2500 with `--battle`, Ryzen 5 5600X, one run each): `upd-chars` 17-23 to 8-14 ms, the views' CPU time 1.5-4.4 to 0.9-2.7 ms.
 The shadow cascades drawn in a frame are gathered together before the first (`PrepareDepth`, from `ShadowPass`'s `CasterPrepare`): one
 parallel walk over the chunks tests each character and part against every cascade, then each cascade's batches and instance rows are
 filled in parallel; each cascade's draw only records. Every view has its own batches, named by an id per (mesh part, level, sidedness).
@@ -26,12 +35,13 @@ new slot (frames in flight still read the old one), uploaded in one copy; a slot
 changed or went 600 updates undrawn. A body with code mod tints ([modding](modding.md), "Look extras") places a companion record of
 them with it (`CharacterLookTints`), named in the body record's `alphaChannel.x` with material flag bit 31. An update lists the parts it draws (`CollectSlotParts`): those shown in the world and, for a
 character with a portrait request, the stowed weapon its portrait shows while the weapon is in the hands; a part drawn unlisted would read
-a stale record or slot -1. Texture needs
-are offered, and the textures marked used, only on the frame `CharacterTextureBudget` commits (every 500 ms, under the cache's 2 s idle limit), and
+a stale record or slot -1. On most updates only the characters that show other parts than at the last whole walk are looked at (`CharState.MaterialParts`);
+a whole walk follows a new epoch, a material marked stale (`PartMaterial.MarkStale`: change a material's fields through it), and at least every
+150 updates. Texture needs are offered on the render jobs, and the textures marked used, only on the frame `CharacterTextureBudget` commits (every 500 ms, under the cache's 2 s idle limit), and
 it commits only on a frame that offered: `Due` and `Commit` read one clock. **Observed** (#1439 log, 4 GB card under pressure): with a second clock
 for the commit, runs of commits without offers let the drawn textures pass 2 s idle, and characters drew untextured grey (10555 unloads of 381
 textures).
-CharacterShaders set0 bindings: bones6, materials7 (persistent), morphs8, previous bones9; material20 texture
+CharacterShaders set0 bindings: bones6, materials7 (persistent), morphs8, previous bones9, bulgeDeltas10; material20 texture
 slots. CharacterLayoutTests pins CPU/GLSL layouts. Push depthIndex is near-depth bindless index
 for motion,0 otherwise. Camera-relative transforms preserve precision; previous bone/transform
 state must match motion history. Skin/body/head/hair/item modes share world lighting/haze.
@@ -135,23 +145,30 @@ The camera reprojection (`Reprojection.ClipToPrevious`: the velocity pass, the u
 under 250 thousand: a change of way builds the materials' table anew), or `MEITOU_CHARACTER_VISIBILITY=0` / `1` for never / always. **Observed**
 (same measure as the cost below): 1.6 million triangles in a town street 1.75 -> 1.43 ms; 69 thousand in a close-up 0.53 -> 0.65 ms, 53 thousand in the
 desert 0.10 -> 0.17 ms. The main view's colour pass split in
-two so each character pixel is shaded once (Burns and Hunt 2013, JCGT 2(2)); every other view (shadows, reflection, motion, icons, portraits, stage, hover
-masks) draws forward. Needs Vulkan with ray query (meshes read by device address), `VK_KHR_fragment_shader_barycentric` and the geometry shader feature
+two so each character pixel is shaded once (Burns and Hunt 2013, JCGT 2(2)), and the upscalers' motion vectors are read from it; every other view (shadows,
+reflection, icons, portraits, stage, hover masks) draws forward. Needs Vulkan with ray query (meshes read by device address), `VK_KHR_fragment_shader_barycentric` and the geometry shader feature
 (`gl_PrimitiveID` in a fragment program), and no late-depth discard workaround.
 - **Intel**: off unless `MEITOU_CHARACTER_VISIBILITY=1` (`CharacterVisibility.LosesDevice`). **Observed** (VlcekM/MeitouClient#1973, Arc B580, driver
   101.9175): `ErrorDeviceLost` in the id pass or the resolve (the pass markers of `MEITOU_DIAG_FAULT=1` name `characters resolve`) once a crowd turned
   the buffer on, none with `MEITOU_CHARACTER_VISIBILITY=0`. On an RTX 4070 the same crowd with the buffer forced on passes core and synchronisation
   validation with 0 errors.
 - **Id pass**: outside the scene's pass, the colour pass's vertex program (plus the instance row) over the scene's depth and its shading rate attachment, with
-  the colour pass's discards at the same lookups. Per pixel: row + 1 (0: none), primitive, `gl_ShadingRateEXT`, facing, the perspective barycentrics and their
-  fine and coarse derivatives (RGBA32UI + 2 x RGBA32F: 48 bytes a pixel, 177 MB at 2560x1440).
-- **Resolve**: one triangle over the scene's colour targets (set 0 adds storage 10, the instance rows, and 11, each row's vertex and index addresses). Per
+  the colour pass's discards at the same lookups. Per pixel: row + 1 (0: none), primitive, `gl_ShadingRateEXT` and facing (RG32UI: 8 bytes a pixel, 29 MB at
+  2560x1440, held until the post chain's motion pass).
+- **Resolve**: one triangle over the scene's colour targets (set 0 adds storage 10 `bulgeDeltas`, 11 the instance rows, and 12 each row's vertex and index addresses). Per
   pixel the triangle's corners by address (`GpuVertex` character layout), the vertex program's
   text on each, its outputs interpolated, then the colour pass's `main` text: its lookups and derivatives are macros (`TEXG`, `DFDX`, `FWIDTH`, ...) that the
   colour pass expands to its original text (the preprocessed program is unchanged) and the resolve to gradients from the triangle: implicit lookups the
   coarse ones, `dFdx`/`fwidth` the fine ones. A hair card's mipmap bias widens the lookup's derivatives (`hairTexGrad`, by 2^bias): a gradient lookup takes no bias. **Observed**: a second texture entry with the bias in its sampler was freed under the records that held it (the cache keeps two entries a texture), and hair drew black whenever the buffer came on.
   Where the colour pass takes a derivative inside a branch the resolve applies the quad rule below: the worn items' blood splatter lookup, and the blood film's
   edge and slope, whose neighbour values come from probes (the colour pass's `main` run up to the film at the quad's three other lanes).
+- **Motion** (`CharacterVisibility.DrawMotion`, `CharacterVisibilityShaders.MotionFragment`): in the post chain's object-motion pass one triangle over the motion
+  target runs the motion vertex program's text for each pixel's three corners (this frame's and last frame's palettes; the id pass's rows carry last frame's
+  matrices) and writes the interpolated motion where the pixel still shows the character (`MotionCamera.ShownGlsl`). Without this frame's ids (the buffer off,
+  Metal, Intel) the characters are drawn again with the motion program (`CharacterRenderer.RasterMotion`). **Observed** (RTX 4070, both written into one target
+  in the same frame, 2500 against 2500, 11 frames): the drawn motion limited to the visible surface differs by more than 0.1 px on at most 22 of 655,000
+  character pixels; as it is drawn (within 0.002 of the depth + 0.05 units) a hidden layer drawn later overwrites 1 to 2 % of them. Cost there at
+  1286x712: 7 to 16 ms of GPU time and 4 ms of the render thread for drawing them again, about 1 ms from the ids.
 - **Observed** (RTX 4090, same-frame captures of both paths): an implicit lookup's level of detail is the coarse derivatives' (gradients from
   `dFdxCoarse` matched the implicit lookups bit for bit on 99.1 % of a close-up's character pixels, from `dFdx` on 91 %); `dFdx` is `dFdxFine` and `fwidth`
   the fine one (replacing them changed no pixel); inside divergent control flow a derivative is 0 for every lane of a quad unless all four lanes took the
@@ -171,14 +188,15 @@ masks) draws forward. Needs Vulkan with ray query (meshes read by device address
   inventory-icon (`rtticons`) lighting paths; `_portraitProg` compiles without `CHAR_WORLD_ONLY` on first portrait/icon/editor draw. Both paths
   also select `LightingMode` (`Full` / `NoProbes` / `Lean`).
 
-### Depth prepass (Meitou, Metal)
+### Depth prepass (Meitou, forward draws)
 
-`CharacterPrepass` (`MEITOU_CHARACTER_PREPASS=0` draws without it), `CharacterRenderer.PrepassWanted`. Where the backend writes the colour
-program's depth itself (`IGpuServices.DiscardNeedsLateDepth`: Metal, [metal-backend](metal-backend.md)), no fragment is rejected before it is shaded, so
-every overlapping layer (a body under its armour, the squad behind) was shaded in full. The main view's colour pass (not the depth, motion and id passes or
-a portrait) draws first the characters' depth (`CharacterShaders.PrepassFragment`: the colour program's discards mirrored, no shading, the rasterizer's
-depth), then the colour program without the late depth, its depth test kept (less or equal) and no depth written: only what lies at the prepass's depth is
-shaded. The two pipelines' depths must be the same: the vertex program's position is `invariant` (MSL `[[position, invariant]]`, its library compiled with
+`CharacterPrepass` (`MEITOU_CHARACTER_PREPASS=0` draws without it), `CharacterRenderer.PrepassWanted`. Because `CharacterShaders.Fragment` contains
+`discard` (and on Metal writes depth itself via `IGpuServices.DiscardNeedsLateDepth`, [metal-backend](metal-backend.md)), hardware Early-Z cannot reject
+occluded character layers during forward rendering, so every overlapping layer (a body under its armour, a tight squad behind the front character) was shaded
+in full whenever the visibility buffer was off. The main view's forward colour pass (not the depth, motion, id, hover or portrait passes) draws first the
+characters' depth (`CharacterShaders.PrepassFragment`: the colour program's discards mirrored, no shading, the rasterizer's depth), then the colour program
+without the late depth, no depth written, and on Vulkan `layout(early_fragment_tests) in;` with depth `Equal` (`SceneCompare` on Metal): only what lies at
+the prepass's depth is shaded. The two pipelines' depths must be the same: the vertex program's position is `invariant` (MSL `[[position, invariant]]`, its library compiled with
 `preserveInvariance`). **Observed** (M6, Metal, 1080p High, paused): a depth bias of 4 units with slope 4 instead let heads through their helmets;
 without invariance a near-clipped plate dithered away, and with the prepass's depth written by its fragment program (`gl_FragCoord.z`) a skin-and-chain
 pair did. With both in place, prepass on against off in one launch (20 characters in open desert at (36282, -50663), 10:18, 7 views from zoom 15 to 689): at most 64 of 8.3 M pixels differ.
@@ -186,6 +204,19 @@ The chain mail's clip cut-outs show the skin under them as without it (the disca
 - **Cost** (**Observed**, same session, on against off in one launch; two launches, the squad's idle poses differ between them): the squad at zoom 689
   116-118 -> 123 frames a second, zoom 100 68-80 -> 84-104, zoom 40 44-51 -> 68-86; 8 characters on open ground at (-11270, 24317), 11:00, zoom 31: 99 -> 106. The characters' colour pass
   at zoom 40 was about 11 ms (a flat-colour program instead: 44 -> 90 frames a second), 4 ms of it the late depth alone.
+
+### Look bulges (code mods, GPU delta arena)
+
+`CharacterBulgeArena` (`src/Meitou.Game/Rendering/Characters/CharacterBulgeArena.cs`) bakes code-mod look bulges (`LookExtras.Bulges` from editor rows and `ModLookBulges` simulation layers, [modding](modding.md#look-bulges)) on the GPU into 16-byte per-vertex deltas (`uvec4`: 3 float bits of bind-space position offset plus octahedral-packed deformed normal with `0x80008000u` untouched sentinel) instead of duplicating whole meshes on the CPU. Unbulged characters keep the exact legacy path: 0 bytes allocated in `CharacterBulgeArena`, 0 compute dispatches, `BakeBulges` returns immediately while `!AnyBulgedAssetBuilt && Bulges.Entries == 0`, and shaders execute one bit test (`(morphBase & 0x80000000u) != 0u`, `CharacterShaders.BulgeDeltaBit`).
+
+- **Order and shared math (engine choice):** `CharacterBulgeArena.Kernel` applies face morph deltas from `MorphArena` before stepping sequentially through the placed bulges (`BulgeSequence`), using the exact analytic Jacobian (Sherman-Morrison rank-1 inverse transpose) for deformed normals. Applying face morphs before bulges ensures cheek, jaw and chin bulges follow the sculpted face cleanly and lets every downstream pass read one combined delta slot in O(1); torso and limb vertices carry no face morphs, so both orders are identical there. `ArmourClipFix` still runs on the base mesh during preparation before GPU bulges. CPU preparation and pick-box displacement share `OgreMeshBulge.PreparedBulge` (`OgreMeshBulge.Prepare` / `Displace`); the GLSL kernel is a deliberate GPU mirror pinned against CPU `OgreMeshBulge` on real meshes by `CharacterBulgeGpuTests`.
+- **Pass coverage and pick-box approximation:** Every character vertex reader consumes `MorphBase` bit 31 and binding 10 (`bulgeDeltas`): main colour pass, Metal depth prepass, five sun shadow cascades, see-through pass, motion vectors, visibility ID and visibility resolve (one O(1) delta lookup per corner instead of evaluating bulges 3x per pixel), ray-traced shadows and GI surfels (`TracedCharacters.SkinIndexed` on Vulkan, `MetalTracedCharacters.Skin` on Metal, and `CharacterLightShaders.Gather` binding 22), squad/conversation/trade/record portraits, editor stage, hover masks, and item icons (fallback binding). On the CPU, `CharacterBulgeArena.ExpandPickBoxes` approximates bulged bind-space pick boxes by sampling a 5x5 grid per box face plus bulge centres and forward points (pre-filtered by per-box AABB overlap) before `AddSwayColliders`, keeping mouse picking, `CharacterIk.LowestFootVertexY`, gear sway colliders, water capsules and culling radii conservative without reading moved vertices back from the GPU; peaks between surface samples can be missed slightly (engine choice). Part reach tests expand bind bounds by the morph set's actual maximum delta length (`CharacterAsset.MorphMaxDelta`) rather than a fixed guess, and `NeckCap` is marked `Shared` so it bakes with the body.
+- **Memory bounds and editor drag (engine choices):** Lazy-allocated `BufferArena` starting at 4 MB (fits a small squad or editor scratch ring without an immediate grow), doubling up to 64 MB on discrete GPUs (~110 unique clothed humans) and 32 MB on integrated GPUs (~55 unique clothed humans, keeping low-memory 8 GB systems safe). Steady-state bulged entries share slots across identical `(PartGpu, MorphBase, BulgeSequence)` keys and refresh in O(parts) via `BulgeBinding`. Idle entries sweep every 30 frames (amortising dictionary scans) and evict after 180 frames (past `TracedCharacters.KeepFrames = 120`, so ray-traced skins never outlive their delta slot), tightening to 16 frames above 75 % capacity (leaving 25 % headroom before hitting hard LRU eviction). Deferred frees track `_pendingFreeBytes` so LRU skips extra eviction while earlier frees are still awaiting in-flight frames. Live editor slider glides (`CharacterRenderer.ApplyBlend` / `CharacterBulgeArena.BlendBulges`) write into a rotating `max(FramesInFlight + 1, 3)` scratch ring (minimum 4096 vertices per slot, matching a head or garment without churning on first resize) with zero arena growth.
+- **Parity (`Verified`, `CharacterBulgeGpuTests`):** GPU compute output matches CPU `OgreMeshBulge.Apply` on real Kenshi meshes (`human_male.mesh`, `human_female.mesh`, `Drifter_Coat.mesh`) across outward, inward, directional, all-round, stretched, bone-aligned, and folded face-morph-plus-bulge head cases (max position difference < 1e-4, min normal dot > 0.995, 0 Vulkan validation errors). All Vulkan shaders and MSL translations are pinned by `AllBulgeShadersCompileForVulkanAndTranslateToMetal`. **Metal:** MSL translation and `-p:MeitouMetal=true` build verified; runtime rendering untested on a Mac.
+- **Measured performance (`Observed`):**
+  - *Micro-benchmark* (clothed human: `human_male.mesh` + `Drifter_Coat.mesh` + `Drifter2_pants.mesh`, 35,706 verts, 28 bulges across 14 zones): RTX 4060 CPU `OgreMeshBulge.Apply` 20.97 ms median vs GPU drag 0.031 ms GPU / 0.038 ms CPU submit (120-frame drag arena flat at 4.00 MB; 150 clothed chars sharing 20 profiles 12.58 MB used in 16 MB alloc, 24.0 us steady-state CPU; 150 unique chars capped cleanly at 64 MB, 342 entries, 0 steady-state re-bakes). Intel UHD Graphics (Core i3-1115G4) CPU 22.24 ms median vs GPU drag 0.511 ms GPU / 0.024 ms CPU submit (4.00 MB flat; 150 unique capped at 32 MB, 166 entries, 0 steady-state re-bakes). Unbulged 150 chars allocate 0 B and 0 dispatches.
+  - *3x interleaved `PlayBench` (`settle,idle,orbit`, Intel UHD Graphics `--low-end`, 1080p):* vanilla mid-game save (no mods) flat within run-to-run noise (medians before -> after: settle p50 45.0 -> 43.6 ms, p95 58.3 -> 59.1, p99 631.3 -> 275.8, stutters 5 -> 4; idle p50 42.9 -> 42.6 ms, p95 47.2 -> 46.4, p99 53.0 -> 48.4, stutters 0 -> 0; orbit p50 44.3 -> 44.7 ms, p95 52.3 -> 53.4, p99 79.4 -> 103.1, stutters 1 -> 3; total 631 -> 633 frames, 7 -> 7 stutters). Populated town save with a test mod shaping 213 humanoids across 18 profile buckets: settle p50 46.7 -> 47.8 ms, p95 142.1 -> 89.7, p99 808.1 -> 330.9, stutters 7 -> 5; idle p50 44.9 -> 44.2 ms, p95 50.3 -> 49.9, p99 53.5 -> 53.1, stutters 0 -> 0; orbit p50 43.0 -> 43.5 ms, p95 50.5 -> 51.4, p99 60.2 -> 67.0, stutters 1 -> 2; total frames 584 -> 624, total stutters 8 -> 7, managed allocations 1,667 MB -> 939 MB (-44 %, settle 107 -> 27 MB/s).
+  - *3x interleaved `PlayBench` (RTX 4060 `--headless`, 1080p, visibility buffer on for crowd):* ran with unrelated concurrent host load that inflated CPU frame tails on both sides; GPU stage times stayed flat (vanilla idle GPU 7.1 -> 7.0 ms, total 1,004 -> 1,007 frames; crowd idle GPU 8.4 -> 8.4 ms, total stutters 59 -> 50) while shaped-crowd managed allocations dropped 60 % (2,275 -> 901 MB, settle 129 -> 34 MB/s) and character mesh count dropped from 486 (91.6 MB) to 146 (22.5 MB).
 
 ## Content, LOD and memory
 
@@ -205,6 +236,10 @@ replacements (`WorldTextureCache.AwaitedCount`: the finer image is drawn until o
 textures upload and appearances build for up to 16 ms a frame instead of the play budgets.
 A game's loading screen waits for every look within `LoadingReach` (3000) of the camera's focus, so those are built whatever the eye's draw reach
 and tiny-cull; building only the eye's reach left looks waited for but never built (the screen stayed up).
+Each level's triangles are put in `TriangleOrder`'s order when a mesh is prepared (after the disk cache; a permutation, so the picture is the same). A GPU shares a
+vertex only within a batch of neighbouring triangles (32 vertices and 96 indices are assumed). **Observed** (RTX 4070, 2500 against 2500, 22 million triangles in view):
+the lists as they came ran 1.46 vertices a triangle by that measure, ordered 1.10; the characters' GPU time went from 9.3 to 7.6 ms. The id pass there is bound by its
+triangles and vertices: 6.4 ms with nothing rasterised, the same with a pixel program without discards or a vertex program without the outputs it does not read.
 Worn items on the body's skeleton start their levels twice as far as the body (`WornLodScale`), so the body does not show through cloth at range (#1524; **Observed** report, not tested in game). Generated four-level reductions are always enabled; their index lists are cached on disk (`%LOCALAPPDATA%\Meitou\charlods`, keyed by the parts'
 vertices and indices, radius and settings; `--no-load-cache` bypasses it), as building them is most of a mesh's preparation; with 100+ characters drawn in the world, pose rates fall with the character's size on screen
 (its diameter in pixels at the view's projection, so resolution and field of view count and big animals keep their rate farther): 100 px and more every
@@ -213,7 +248,7 @@ take the full rate by size, the next ones at least 30/s (`CharacterRenderer.Pose
 the throttling for presentation actors, the first 10 of the player's characters (squad bar, then the
 other squads in order) and the first selected one (`PlayerInterface.FullRateCharacters`). Shadow LOD doubles choice with cascade floors.
 A character that cannot show (`CharacterRenderer.Shown`: its sphere, its shadow swept from the light, its water mirror image all outside the view; no portrait) is not
-posed at all, its held palette still drawn (far cascades are reused for up to 32 frames), and is posed without motion the frame it returns; the host fills no poses or
+posed at all, its held palette still drawn (far cascades are reused for up to 32 frames), and is posed without motion the frame it returns; its parts are placed only when a view draws it after all (`CharacterRenderer.Place`); the host fills no poses or
 ragdoll beyond the draw distance + 2000 (`InReach`): it lists those in `CharacterDrawList.Distant`, once a tick, which the renderer scans only when it changes (looks to build, kept-point textures). Engine choices. **Observed** (a scene of ~1000 characters, ~400 in reach, ~280 of them off screen).
 F11's characters line counts what the last colour view culled in (frustum and fog only: those behind terrain or buildings and sub-pixel ones count too);
 its `[ ] boxes` checkbox outlines those over everything (`CountedBoxes`).
@@ -225,7 +260,7 @@ correct previous-frame data across skipped poses and content changes.
 
 The original draws every character within its distance, a gigantic race out to 7x it, however small it shows. Meitou does not draw, pose or build one whose
 projected height (`asset.Height x scale`, over the distance to the eye, in render pixels: `LodPixelsPerRadian` follows the render size, so before the upscaler) is under 1.5 px,
-and draws it again from 2.0 px (`CharacterRenderer.CullTiny`; the hysteresis keeps one at the edge from flickering). A look not built yet is judged by the tallest asset built
+and draws it again from 2.0 px (`CharacterRenderer.IsTiny`; the hysteresis keeps one at the edge from flickering). A look not built yet is judged by the tallest asset built
 for its body mesh, so the first of a body mesh is still built. Never the player's characters, a portrait's, a hidden one, nor a look wanted by a kept point. It leaves the live list, so
 no shadow, motion or reflection pass sees it either; the simulation, the host's lists, sight, sounds and selection are untouched (picking reads the live list: a speck is not clickable).
 **Observed**: far giants of a mod-heavy install cost 0.6-1.2 ms a frame in a camera flight before this.
@@ -282,10 +317,23 @@ An instance gets it only when its producer asks (`CharacterInstance.Ik`, default
 
 - **Ground** (`IkGround`): captured once a frame on the render thread (`CharacterRenderer.PrepareGround`, used by that frame's update only): the terrain's
   `HeightSnapshot` plus the ready building floors, stairs and map-feature `FloorSurfaces` near the camera target, in a 32 x 32 grid when more than 4
-  overlap; the parallel pose workers only read it. Floor triangles steeper than normal Y 0.35 (walls) are skipped. Because Kenshi's building collision
+  overlap; the parallel pose workers only read it. Floor triangles facing down or steeper than normal Y 0.35 (walls) are
+  skipped. Because Kenshi's building collision
   slabs often sit 0.09–0.54 units above the drawn floor planks (**Verified** against base game `Longhouse`, `Small Shack`, `Snailhouse`, `Storm House`
   and `Stationhouse` meshes), `BuildingFloor` also builds `FloorSurfaces.ForVisual` lazily from upward-facing render-mesh triangles, and `IkGround`
   refines a collision floor hit onto the visual floor when one lies within 1.5 units below or 0.5 above it.
+  Where a floor and the terrain or a rock both lie within a probe's reach the higher one is the ground (a ramp's foot runs on under the terrain),
+  but not in a room whose interior mask cuts (`WorldObjectRenderer.CutsItsGround`): there the [interior cut](render-interior-cut.md) leaves the
+  terrain and the map features out of the picture, and a house sunk into a slope has them over its floor (**Observed**, a headless probe of the base
+  game's placements: 3 to 22 units over the Squin bar's floor, and within a standing person's reach of 7.5 over floors in 205 of the 931 standing
+  buildings whose mask cuts; the mask meshes take in 87 % of that terrain, seen from above). A character in such a room
+  (`CharacterRenderer.Live.InCutRoom`) with a building's floor at least as near its own height as the terrain and the map features there stands on
+  that floor (`IkGround.OnRoomFloor`: the simulation stands it on one of them), and its feet, or its body lying down, take building floors and
+  stairs alone; a probe past the floor's edge finds no ground. One standing on the terrain or a rock in such a room (**Observed**: the navmesh
+  stands people on a rock 30 over the floor in the volume of an Outpost s-IV), on a porch or ramp outside or in the open keeps to the higher
+  surface. So does everyone in a room that keeps its terrain in the picture: one without a mask mesh (Metal Warehouse, Dome Ruin, Cannibal Shack,
+  Ancient Lab Ramp) or whose mask holds the ground walked on (the Ash Dome Ruins, "Interior terrain" in
+  [render-interior-cut](render-interior-cut.md#meitou)).
 - **Rigs** (`CharacterIkRig`, cached per `SkeletonRig`): upright `Bip01` humanoids (quadrupeds on a `Bip01` skeleton, whose `Foot` is a raised hock,
   are not), else 2 to 8 legs of 2 or 3 segments found from the bind pose's leaf tips (dropping short non-walking appendages under 30 % of the
   longest leg, such as a Blood Spider's hanging front claws `Hand2..FingerTip2Nub`, and intersecting all legs' ancestors for the common trunk).
@@ -299,7 +347,7 @@ An instance gets it only when its producer asks (`CharacterInstance.Ik`, default
   (**Verified**, `CharacterIkTests`). Steps up are followed at once, steps down at about 35 per second. The hips roll with the slope and the spine
   rolls back so the shoulders stay level; the pelvis drops only as much as the supporting leg needs (a leg is never held shorter than the
   animation holds it: the standing idles are at 99.99 % of the leg, where 0.8 % less bends the knee 15 degrees). Legs: 2-bone analytic IK, or
-  3-bone FABRIK for digitigrade legs, with a soft knee near full extension and airborne targets blended against the post-body-transform foot; ankles
+  the 3-bone fold below for digitigrade legs, with a soft knee near full extension and airborne targets blended against the post-body-transform foot; ankles
   tilt with the slope up to 40 degrees only while the solved sole is within 0.8–5 % of leg length of the ground (so feet swinging in mid-air or
   dangling over side slopes keep their animated orientation).
   **Observed** (the Hub, a new game's character idling, the same instant without and with the IK): knees 1.8 degrees without; with it 1.8 on the
@@ -308,9 +356,12 @@ An instance gets it only when its producer asks (`CharacterInstance.Ik`, default
   (male 0-1), which the IK keeps.
 - **Many legs**: a least-squares plane through the feet's ground points (at most 35 degrees) tilts the body, by 0.18 to 1 from the footprint's
   width over the body's height, so tall creatures (Beak Things, Leviathans) stay upright, their neck and head turned back toward level.
-  3-segment FABRIK chooses its bend plane from the intermediate joint furthest from the hip-to-foot chord, damps only excess drift from each
-  segment's animated out-of-plane offset (preserving 3D high-knee spider arches: `flesh_insect.skeleton`, **Verified** on 10° slopes across `walk`,
-  `idle1`, `attack1` and `strafeleft`), and seeds bind-pose pole hints only when the whole chain is nearly straight and compressing.
+  A 3-segment leg is solved by folding the animated pose: one factor scales every segment's angle from the hip-to-foot line until the leg has the
+  asked length, then the leg swings onto the target. The length falls steadily with the factor, so the one answer moves with the target, and bend
+  planes and spider arches stay the animation's; the bind pose's joints give a straight leg its bend when it shortens. A leg takes up ground it finds
+  and lets go of ground it loses over 1/8 s. **Observed** (the base game's skeletons, six clips, slopes 0-30 degrees in 12 directions, 60 steps a
+  second, each segment's turn in a step over the animation's): FABRIK, which has several answers, turned a Beak Thing's leg up to 173 degrees in one
+  step (56 of 288 cases over 15 degrees); the fold 24 at most (4 cases, legs straightening on a 30 degree slope at a run).
 - **Off or faded**: in beds, cages, carried, held or anchored, portraits, the Faithful editor stage (active for standing characters in the Meitou
   editor bar), under 18 px on screen (faded 18-32 px); terrain normals,
   ankle tilt and spine balance fade in over 36-56 px; faded out by a whole-body ragdoll's weight (partial-limb ragdolls such as a crippled leg while
@@ -354,15 +405,16 @@ Under the loading warm-up the portraits are requested though the interface is hi
 `PreviewLook` (set from the world's options every frame): enhanced when Meitou's tone map, grade or
 temporal AA is on. The editor stage (stage light unclamped, fog distance -3, platform included) is
 drawn into RGBA16F at 2x each way with Meitou AA (1x past 16.6 Mpx); each portrait is drawn alone
-into a 1024 px RGBA16F square (4x its cell). `PreviewResolve` tone maps each sample, averages by
+into an RGBA16F square scaled with AA up to 2x its cell (512 px with AA, 256 px without). `PreviewResolve` tone maps each sample, averages by
 coverage (anti-aliased edges on the transparent background), grades and dithers into the 8-bit
 picture. Atlas cells are 256 px apart; enhanced portraits fill them (the original's 128 px were stretched to the
 squad bar's 120-230 px from 1080 to 4K lines and looked soft), faithful ones keep 128 px in the corner. Portraits keep the
-original key light when `previewsun` is off. **Verified** in Kenshi's `rtt.compositor`, `deferred.material` and `rtt.hlsl`: `RTT_Portrait` resolves through `Deferred_RTT` with its defaults, a key of RGB (0.7, 0.7, 0.7) towards (1, 1, 2), the irradiance and specular cubes, and exposure 0.5; and in the exe's portrait routine: the character's node sits at the origin unrotated and the camera turns round it. Faithful
+original key light when `previewsun` is off. **Verified** in Kenshi's `rtt.compositor`, `deferred.material` and `rtt.hlsl`: `RTT_Portrait` resolves through `Deferred_RTT` with its defaults, a key of RGB (0.7, 0.7, 0.7) towards (1, 1, 2), the irradiance and specular cubes, and exposure 0.5; and in the exe's portrait routine: the character's node sits at the origin unrotated and the camera turns round it.
+Meitou places it so under the key light and the studio alike, whatever turns the live body (a leaning bed, a carrier's shoulder). Faithful
 keeps the original's direct 8-bit stage and 128 px key-lit portraits. Hide hats (Meitou, optional, `HiddenHatLooks`): a look is built again without its hat ARMOUR (`CharacterAppearance.WithoutHat`: hair, beard and the hat's `hide parts` show); On draws it in the world, Portraits only lists it hidden under draw key bit 53 and the portrait requests name that key (both loops).
 Studio (`previewsun`, Meitou, on by default; `CharacterRenderer.Studio`): enhanced previews are lit by a fixed sun instead of the key light, the same
-whatever the hour. Per view: the character's depth from the sun into a 2048 px map (an orthographic box round its sphere, the matrix relative to the
-sphere's centre), its depth from the camera, a horizon-based occlusion from that depth (8 directions of 6 steps out to an eighth of the sphere, a fixed
+whatever the hour. Per view: the character's depth from the sun into a 2048 px map (1024 px for portraits; an orthographic box round its sphere, the
+matrix relative to the sphere's centre), its sky visibility from 32 directions of 384 px tiles (12 directions of 192 px tiles for portraits), its depth from the camera, a horizon-based occlusion from that depth (8 directions of 6 steps out to an eighth of the sphere, a fixed
 4 x 4 turn the supersampling averages), then its colour in the shader's studio model (fog distance -4): a warm sun (shadowed, 4 x 4 compare, a
 normal and light offset of a texel or two), a cool sky over warm sand (the ground's bounce, `studioAmbient`: x2.75, 40 % of it staying however closed the point is, so a side the sun does not reach is dark, not black), the sky's visibility and the occlusion on the sky and bounce only.
 The sky's visibility is the large-scale occlusion the hybrid GI gives in the world (a hood over the face): the character's depth from 32 directions of a

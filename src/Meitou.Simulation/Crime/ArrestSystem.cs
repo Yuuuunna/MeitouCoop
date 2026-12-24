@@ -52,7 +52,8 @@ public sealed record ArrestSettings
     public float CageSearchRange { get; init; } = AggroSystem.OutdoorSight;
     /// <summary>
     /// Fixes option (Meitou, on by default): an arrest order does not lift its downed target while no cage is free for it or while another
-    /// character of the guard's faction carries it (<see cref="ArrestSystem.LiftHeld"/>, #339). Off: it lifts either way, as the game does.
+    /// character of the guard's faction carries it (<see cref="ArrestSystem.LiftHeld"/>, #339), and no goal lifts a body the character has no goal
+    /// to take anywhere (<see cref="Kidnap.TownGoals.NowhereToTake"/>, #3443). Off: it lifts either way, as the game does.
     /// </summary>
     public bool LiftFix { get; init; } = true;
     /// <summary>
@@ -591,7 +592,7 @@ public sealed partial class ArrestSystem(CrimeSystem crimes, GameConstants const
     /// The stand-in named by the authoritative slave list, else the saved owner character or Obedient Slave job. These are the same pending
     /// sources that <see cref="Kidnap.CaptiveSystem"/> restores when the owner spawns; no member needs to be spawned to locate its platoon.
     /// </summary>
-    static Platoon? SavedOwnerPlatoon(World world, CharacterCold c)
+    internal static Platoon? SavedOwnerPlatoon(World world, CharacterCold c)
     {
         if (world.Saved is not { } saved) return null;
 
@@ -683,11 +684,30 @@ public sealed partial class ArrestSystem(CrimeSystem crimes, GameConstants const
     #region Spotting
 
     /// <summary>
+    /// Reused scratch list for nearby lookers returned by <see cref="World.NextGrid"/> in <see cref="Spot"/>, <see cref="CatchSlave"/> and
+    /// <see cref="ScanSeeThrough"/>.
+    /// </summary>
+    readonly List<int> _nearLookers = [];
+
+    /// <summary>
     /// Whether lookers can tell an escaped prisoner: event 45's test in <c>FUN_140859680</c> (<b>Verified</b>) wants the escaped flag and either
     /// no disguise level at all (status <c>+0x100</c> at 0: any uniform piece hides it, not only a working disguise) or a running blown cooldown
     /// (<c>+0x110</c>).
     /// </summary>
     internal static bool EscapeShows(CharacterCold c) => c.Escaped && (c.RecentlyWanted > 0 || c.DisguiseLevel <= 0);
+
+    /// <summary>
+    /// Collects nearby slots within <paramref name="radius"/> of <paramref name="at"/> from <see cref="World.NextGrid"/> into
+    /// <see cref="_nearLookers"/> in ascending slot order.
+    /// </summary>
+    List<int> NearbyLookers(World world, Vector3 at, float radius)
+    {
+        var list = _nearLookers;
+        list.Clear();
+        world.NextGrid().QueryWithin(at.X, at.Z, radius, ref list, static (int slot, ref List<int> dst) => dst.Add(slot));
+        list.Sort();
+        return list;
+    }
 
     /// <summary>
     /// The spotting pass over the suspects in slot order (<see cref="Spottable"/>, down ones too): slave catching, the recognition meter from the
@@ -701,7 +721,7 @@ public sealed partial class ArrestSystem(CrimeSystem crimes, GameConstants const
         float range2 = Settings.SpotRange * Settings.SpotRange;
         // The sight pass fires event 45 itself (Perception.SightCrimes); without it the engine arrests the escapee.
         bool sight = SightSystem.Running(world);
-        for (int s = 0; s < table.HighWater; s++)
+        foreach (int s in table.Slots(ColdColumn.Player))
         {
             if (!Spottable(world, s)) continue;
             var c = table.Cold(s)!;
@@ -717,8 +737,10 @@ public sealed partial class ArrestSystem(CrimeSystem crimes, GameConstants const
             bool seen = false;
             int best = -1, escapeGuard = -1, hunter = -1;
             float bestD2 = float.MaxValue, escapeD2 = float.MaxValue, hunterD2 = float.MaxValue;
-            for (int w = 0; w < table.HighWater; w++)
+            var near = NearbyLookers(world, at, Settings.SpotRange);
+            for (int k = 0; k < near.Count; k++)
             {
+                int w = near[k];
                 if (w == s || !next[w].Alive) continue;
                 // An animal looker never recognises (FUN_140856f00 returns at once, economy.md 11.8).
                 if (table.Cold(w) is not { IsPlayer: false, IsImprisoned: false, Medical.Incapacitated: false, CarriedBy.IsNone: true } wc
@@ -728,13 +750,13 @@ public sealed partial class ArrestSystem(CrimeSystem crimes, GameConstants const
                 }
                 float d2 = Vector3.DistanceSquared(next[w].Position, at);
                 if (d2 > range2) continue;
-                int bounty = c.Bounties?.BookedFor(Crimes.Factions.Relations, wc.Faction) is { Claimed: false } e ? e.Amount : 0;
+                int bounty = Crimes.BountyOf(c, wc.Faction);
                 // Any uniform piece hides the bounty, a partial or blown disguise too: FUN_140856f00's bounty branch needs the level at 0, and only
                 // a looker that sees through a working disguise recognises it (Disguise).
                 bool bare = c.DisguiseLevel <= 0;
                 bool spots = bare && bounty > 0 && bounty >= SpotThreshold(wc.NpcClass);
                 bool escapee = awake && !sight && EscapeShows(c) && Crimes.IsPoliceLike(world, wc) && InOwnTown(world, w);
-                bool hunts = bare && HuntsFor(wc, c);
+                bool hunts = bare && HuntsFor(wc, bounty);
 
                 // A looker in combat mode or that regards the target as friendly (slot 126, its love included) neither recognises nor fires
                 // (FUN_140856f00).
@@ -825,8 +847,11 @@ public sealed partial class ArrestSystem(CrimeSystem crimes, GameConstants const
         bool sight = SightSystem.Running(world);
         int catcher = -1;
         float catcherD2 = float.MaxValue;
-        for (int w = 0; w < table.HighWater; w++)
+        float maxRange = AggroSystem.OutdoorSight * MathF.Max(1, table.MaxVisionRangeMult);
+        var near = NearbyLookers(world, at, maxRange);
+        for (int k = 0; k < near.Count; k++)
         {
+            int w = near[k];
             if (w == s || !next[w].Alive) continue;
             if (table.Cold(w) is not { IsPlayer: false, IsImprisoned: false, Medical.Incapacitated: false, CarriedBy.IsNone: true, SlaveState: 0 } wc
                 || wc.Faction != c.SlaveOwner)
@@ -1017,7 +1042,7 @@ public sealed partial class ArrestSystem(CrimeSystem crimes, GameConstants const
         if (world.SystemOf<CombatSystem>() is { } combat)
             PlayerOrders.Give(world, g, new OrderEntry(TaskType.MeleeAttack, combat) { Target = target }, queued: false);
 
-        int bounty = table.Cold(t)!.Bounties?.BookedAmount(Crimes.Factions.Relations, gc.Faction) ?? 0;
+        int bounty = Crimes.BountyOf(table.Cold(t)!, gc.Faction);
         Note(world, ArrestEventKind.Attack, guard, target, gc.Faction, bounty);
     }
 
@@ -1128,7 +1153,7 @@ public sealed partial class ArrestSystem(CrimeSystem crimes, GameConstants const
             world.PostAbout(table.Cold(t), Loc.Tr("{1} is arresting {2}!", guardName, targetName));
         }
         Note(world, ArrestEventKind.Arrest, arrest.Guard, arrest.Target, arrest.Faction,
-            table.Cold(t)!.Bounties?.BookedAmount(Crimes.Factions.Relations, arrest.Faction) ?? 0);
+            Crimes.BountyOf(table.Cold(t)!, arrest.Faction));
     }
 
     /// <summary>

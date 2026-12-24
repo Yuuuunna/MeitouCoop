@@ -27,7 +27,7 @@ public readonly record struct ModSyncDirectDownload(string Name, string VersionS
 /// <param name="Downloads">The Workshop items missing or out of date when Steam Workshop sync is used, once each, in the server's order.</param>
 /// <param name="Unobtainable">The mods the server has that neither direct server mod sharing nor Steam Workshop can fetch.</param>
 /// <param name="ChangesLoadOrder">Whether joining needs another load order (a mod to add, drop or move): the session's <c>mods.cfg</c> and a restart.</param>
-/// <param name="CanJoinByPlan">Whether doing the plan can make the manifests equal: nothing is unobtainable and no setting or game version differs.</param>
+/// <param name="CanJoinByPlan">Whether doing the plan can make the manifests equal: nothing is unobtainable, no setting or game version differs, and code-mod data edits are not the only difference.</param>
 public sealed record ModSyncPlan(
     IReadOnlyList<ModSyncDownload> Downloads, IReadOnlyList<string> Unobtainable, bool ChangesLoadOrder, bool CanJoinByPlan)
 {

@@ -432,6 +432,13 @@ sealed class UserConfig
     public bool HudSquadStatusIcons { get; set; }
 
     /// <summary>
+    /// Whether the Meitou squad bar keeps normal portrait sizes across two rows for larger squads when enough space is available,
+    /// instead of shrinking to compact portraits past 9 members.
+    /// </summary>
+    [BenchmarkNeutral]
+    public bool HudSquadTwoRowNormal { get; set; } = true;
+
+    /// <summary>
     /// Whether the directional dark corner vignette draws behind the Meitou HUD docks.
     /// </summary>
     [BenchmarkNeutral]
@@ -466,6 +473,12 @@ sealed class UserConfig
     /// </summary>
     [BenchmarkNeutral]
     public Ui.Hud.HudLayoutConfig? HudLayout { get; set; }
+
+    /// <summary>
+    /// Whether the one-time Shift+F12 notice explaining where to find the level editor has been shown.
+    /// </summary>
+    [BenchmarkNeutral]
+    public bool LevelEditorShortcutHintSeen { get; set; }
     /// <summary>
     /// The unit of the run speed in the information panel (Interface settings): mph as the game, or km/h; weapon ranges and bolt velocities follow it
     /// (yards and ft/s with mph, metres and m/s with km/h, <see cref="Ui.WeaponUnits"/>).
@@ -518,6 +531,17 @@ sealed class UserConfig
     public bool ShowModInformation { get; set; } = true;
 
     /// <summary>
+    /// Hovering an unequipped item shows the matching worn item (Interface settings, off by default).
+    /// </summary>
+    public bool ItemComparison { get; set; }
+
+    /// <summary>
+    /// With <see cref="ItemComparison"/>, the hovered tooltip also shows the signed difference on shared number rows (Interface settings, on by
+    /// default).
+    /// </summary>
+    public bool ItemComparisonDeltas { get; set; } = true;
+
+    /// <summary>
     /// Enable pin filters and Shift-click placement on the Faithful singleplayer map.
     /// </summary>
     public bool SingleplayerMapPins { get; set; }
@@ -532,6 +556,12 @@ sealed class UserConfig
     /// </summary>
     [BenchmarkNeutral]
     public bool HighlightIdlePortraits { get; set; }
+
+    /// <summary>
+    /// Draws the world road network overlay over the terrain in normal view (Interface settings and Meitou UI map filters, off by default).
+    /// </summary>
+    [BenchmarkNeutral]
+    public bool ShowWorldRoads { get; set; }
     /// <summary>
     /// The Meitou UI's windows, HUD and settings window open, close, slide, fade, glow and scroll at once and pulses hold steady (Interface
     /// settings, No animations; off by default; <see cref="Ui.Kit.KitMotion.Instant"/>).
@@ -695,12 +725,8 @@ sealed class UserConfig
     /// The setting for the combat system: null (the loaded CONSTANTS <c>max num attack slots</c>, 1 in the base game) at the Faithful value, else the
     /// chosen 1 to 5.
     /// </summary>
-    public int? AttackSlotsOption => AttackSlots == FaithfulAttackSlots ? null : Math.Clamp(AttackSlots, 1, 5);
-    /// <summary>
-    /// A late but successfully rolled dodge or block still counts (Advanced settings; off by default and in both presets, so fights feel as the
-    /// game's): a balance change for fights against several enemies.
-    /// </summary>
-    public bool LateDefences { get; set; } = false;
+    public int? AttackSlotsOption =>
+        AttackSlots == FaithfulAttackSlots ? null : Math.Clamp(AttackSlots, 1, Simulation.Combat.CombatSystem.MaxAttackSlots);
     /// <summary>
     /// The off-screen switches (Advanced settings; Faithful off, Meitou on; docs/simulation.md "Off-screen tier"): roaming squads keep their
     /// characters off screen, hostile squads that meet off screen fight it out, a squad coming back has healed for the time away.
@@ -1062,6 +1088,12 @@ sealed class UserConfig
     /// </summary>
     public bool FixHungryRobotsEat { get; set; } = true;
     /// <summary>
+    /// A hungry character whose bag has no room for the food a store would hand over eats a bite from the store (Fixes settings,
+    /// <see cref="Simulation.World.FullBagStoreEatFix"/>; off: the take needs room, as in the game, so a bag filled with anything leaves the
+    /// character idle and hungry; docs/optional-fixes.md "Full bags cannot eat from a food store").
+    /// </summary>
+    public bool FixFullBagStoreEat { get; set; } = true;
+    /// <summary>
     /// A shopkeeper at its counter is talked to from the counter's front (Gameplay settings, Meitou; off: the game's talk reach, so the customer
     /// walks round behind the counter; <c>World.CounterTalk</c>).
     /// </summary>
@@ -1087,9 +1119,9 @@ sealed class UserConfig
     /// </summary>
     public bool CopperDrills { get; set; } = true;
     /// <summary>
-    /// The stock town buildings Meitou adds (the swamp towns' buildings, the Metal Wallhouse and Warehouse, the Hive Commune Hut and its pieces) are
-    /// offered once their research is done (Advanced settings, off by default and left alone by the Faithful and Meitou looks: not offered, as in
-    /// the game; <c>World.StockBuildings</c>).
+    /// The stock town buildings Meitou adds (the swamp towns' buildings, the Lagoon houses, the Metal Wallhouse and Warehouse, storage, lights, cages
+    /// and tier V walls) are offered once their research is done (Advanced settings, off by default and left alone by the Faithful and Meitou looks:
+    /// not offered, as in the game; <c>World.StockBuildings</c>).
     /// </summary>
     public bool StockBuildings { get; set; }
     /// <summary>
@@ -1299,6 +1331,40 @@ sealed class UserConfig
     /// by default, not part of the all Faithful / all Meitou switches; docs/game/luckyren.md).
     /// </summary>
     public bool LuckyrenMode { get; set; }
+
+    /// <summary>
+    /// Opt out of the annual Christmas special, including the main menu.
+    /// </summary>
+    public bool DisableChristmas { get; set; }
+
+    /// <summary>
+    /// Individually disabled decorations and effects. Map-wide weather is opt-in.
+    /// </summary>
+    public int DisabledChristmasEffects { get; set; } = DefaultDisabledChristmasEffects;
+
+    /// <summary>
+    /// Whether this installation has answered the Christmas notice in a world.
+    /// </summary>
+    [BenchmarkNeutral]
+    public bool ChristmasNoticeDismissed { get; set; }
+
+    /// <summary>
+    /// Snowfall and overcast skies start off.
+    /// </summary>
+    internal const int DefaultDisabledChristmasEffects = ChristmasWeather;
+
+    /// <summary>
+    /// Weather switches grouped by the Christmas notice.
+    /// </summary>
+    internal const int ChristmasWeather = Simulation.ChristmasState.Snow | Simulation.ChristmasState.Cloudy;
+
+    /// <summary>
+    /// Local time from midnight on 23 December up to, but excluding, New Year's Day.
+    /// </summary>
+    internal int ChristmasMask => !DisableChristmas && DateTime.Now is { Month: 12, Day: >= 23 }
+        ? Simulation.ChristmasState.Part("all") & ~DisabledChristmasEffects
+        : 0;
+
     /// <summary>
     /// Classic arcade big-head mode: enlarges every character's head (humans, custom races and animals) around the neck-head joint
     /// (Advanced settings; an easter egg, off by default; <see cref="Rendering.Characters.BigHeadMode"/>).
@@ -2103,6 +2169,7 @@ sealed class UserConfig
         ModSettings ??= [];
         ModSettingPresets ??= [];
         AdoptedMods ??= [];
+        AttackSlots = Math.Clamp(AttackSlots, 1, Simulation.Combat.CombatSystem.MaxAttackSlots);
         SquadXp = float.IsFinite(SquadXp) ? Math.Clamp(SquadXp, MinXpRate, MaxXpRate) : 1;
         OthersXp = float.IsFinite(OthersXp) ? Math.Clamp(OthersXp, MinXpRate, MaxXpRate) : 1;
         HealingRate = float.IsFinite(HealingRate) ? Math.Clamp(HealingRate, MinHealingRate, MaxHealingRate) : 1;

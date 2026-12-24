@@ -35,7 +35,7 @@ sealed class HostInput(GameHost host)
     }
 
     /// <summary>
-    /// Only a single-player session can use the local save browser and quicksave or quickload keys.
+    /// Only a single-player session can use the local save browser and local save slots.
     /// </summary>
     internal bool CanUseLocalSaves() => host.Replica is null && !host.GameOptions.Server;
 
@@ -74,7 +74,7 @@ sealed class HostInput(GameHost host)
         else if (e.Action == "new-game") host.NewGame.NewGameRequested = e.Text;
         else if (e.Action.StartsWith("feedback-", StringComparison.Ordinal)) host.FeedbackCapture.FeedbackAction(e);
         else if (e.Action == "main-menu") host.NewGame.MainMenuRequested = true;
-        else if (e.Widget == "OptionsButton") return ScreenActionRest.Options;
+        else if (e.Widget is "OptionsButton" or "ExtrasButton") return ScreenActionRest.Options;
         else if (e.Widget == "ExitGameButton" || e.Action == "exit") return ScreenActionRest.Exit;
         return ScreenActionRest.None;
     }
@@ -119,11 +119,7 @@ sealed class HostInput(GameHost host)
     /// </summary>
     internal void TakeGameActions(ActionState actions)
     {
-        if (CanUseLocalSaves())
-        {
-            if (actions.Pressed(InputAction.QuickSave)) host.Saves.QuickSaveRequested = true;
-            if (actions.Pressed(InputAction.QuickLoad)) host.Saves.QuickLoadRequested = true;
-        }
+        TakeSaveActions(actions);
 
         if (actions.Pressed(InputAction.EditHud) && host.Player?.NativeMeitouHud == true) host.Player.HudComposer?.ToggleEditMode();
         if (actions.Pressed(InputAction.ToggleVoiceMute) && host.Player is { UiEditing: false } p) p.Voice.ToggleSelfMute();
@@ -141,6 +137,22 @@ sealed class HostInput(GameHost host)
     internal static bool CameraPanInput(ActionState a) =>
         a.Held(InputAction.MoveForward) || a.Held(InputAction.MoveBack) || a.Held(InputAction.MoveLeft) || a.Held(InputAction.MoveRight)
         || a.Pressed(InputAction.ToggleFreeCamera);
+
+    /// <summary>
+    /// The host's quicksave binding uses the server menu's slot. Quickload stays local to single player.
+    /// </summary>
+    void TakeSaveActions(ActionState actions)
+    {
+        bool save = actions.Pressed(InputAction.QuickSave);
+        if (!CanUseLocalSaves())
+        {
+            host.Player?.HostMenu.StepQuickSave(save);
+            return;
+        }
+
+        if (save) host.Saves.QuickSaveRequested = true;
+        if (actions.Pressed(InputAction.QuickLoad)) host.Saves.QuickLoadRequested = true;
+    }
 
     /// <summary>
     /// The player moved, turned, zoomed or switched the camera this tick (what hands a camera the cinema left back to the rig).
@@ -176,12 +188,14 @@ sealed class HostInput(GameHost host)
     bool Held(Key left, Key right) => host.Session.Input.IsHeld(Binding.Of(left)) || host.Session.Input.IsHeld(Binding.Of(right));
 
     /// <summary>
-    /// Routes mouse movement to a held building's adjustment or to the camera, shared by both window hosts and Linux's locked pointer.
+    /// Routes mouse movement to a held building's adjustment or to the camera, shared by both window hosts and the locked pointer. Movement while
+    /// nothing looks around (<see cref="MouseLook"/>) is dropped: summed up to the next control tick, it turned the camera once Orbit went down
+    /// within that tick (#3463).
     /// </summary>
     internal void AddMouseDelta(float dx, float dy)
     {
         if (BuildMouseHeld()) host.Player.Build.MoveWithMouse(dy, Held(Key.LeftAlt, Key.RightAlt), Held(Key.LeftShift, Key.RightShift));
-        else host.Session.Input.AddMouseDelta(dx, dy);
+        else if (MouseLook()) host.Session.Input.AddMouseDelta(dx, dy);
     }
 
     /// <summary>

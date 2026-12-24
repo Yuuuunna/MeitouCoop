@@ -278,6 +278,11 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// Player-to-player pick-up offer formatting, commands and Faithful HUD banner.
     /// </summary>
     internal CarryOfferBanner CarryOffers => field ??= new(this);
+
+    /// <summary>
+    /// Local Christmas preferences shared by the two HUD styles.
+    /// </summary>
+    internal ChristmasNotice? ChristmasNotice { get; set; }
     /// <summary>
     /// The shop sign picker of a shop counter's panel.
     /// </summary>
@@ -382,6 +387,11 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     internal Multiplayer.WarningPrompt Warning => field ??= new(this);
 
     /// <summary>
+    /// The server's join rules, shown on first connect until checked and confirmed.
+    /// </summary>
+    internal Multiplayer.ServerRulesPrompt RulesPrompt => field ??= new(this);
+
+    /// <summary>
     /// The offer of a new clan to a player whose faction has nobody left.
     /// </summary>
     internal Multiplayer.RestartPrompt RestartOffer => field ??= new(this);
@@ -471,6 +481,16 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     public int Width = 1, Height = 1;
 
     /// <summary>
+    /// Pointer capture for the seasonal speed slider.
+    /// </summary>
+    readonly SleighPanel _sleighPanel = new();
+
+    /// <summary>
+    /// Side panel shared by pinned and ordinary inventory windows.
+    /// </summary>
+    internal readonly ChristmasWardrobe Wardrobe = new();
+
+    /// <summary>
     /// The picking ray through a pixel: the near-plane point and the unit direction.
     /// </summary>
     public (Vector3 Origin, Vector3 Direction)? Ray(Vector2 pixel)
@@ -533,7 +553,7 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// <summary>
     /// Whether a point is over the interface.
     /// </summary>
-    internal bool OverHud(Vector2 p) => ContainsUi(p);
+    internal bool OverHud(Vector2 p) => SleighPanel.Contains(this, p) || ContainsUi(p);
 
     /// <summary>
     /// The standard text's em pixels at the window's height: the Faithful mode's as the original sizes its font at that scale
@@ -698,6 +718,23 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// The mods line at the bottom of an item tooltip and a building description (<see cref="UserConfig.ShowModInformation"/>).
     /// </summary>
     public bool ShowModInformation { get; set; } = true;
+
+    /// <summary>
+    /// Hovering an unequipped item shows the matching worn item
+    /// (<see cref="UserConfig.ItemComparison"/>).
+    /// </summary>
+    public bool ItemComparison { get; set; }
+
+    /// <summary>
+    /// With <see cref="ItemComparison"/>, the hovered tooltip also shows the signed difference on shared number rows
+    /// (<see cref="UserConfig.ItemComparisonDeltas"/>).
+    /// </summary>
+    public bool ItemComparisonDeltas { get; set; } = true;
+
+    /// <summary>
+    /// Draws the world road network overlay over the terrain in normal view (<see cref="UserConfig.ShowWorldRoads"/>).
+    /// </summary>
+    public bool ShowWorldRoads { get; set; }
 
     /// <summary>
     /// How far horizontally from the viewer's living characters another clan's overhead name tags show in multiplayer
@@ -922,6 +959,8 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
 
         if (LevelEditorPanel.LevelEditor) LevelEditorPanel.Transform.Draw(o, Mouse);
         DrawGameUi(o, width, height, pass);
+        _sleighPanel.Draw(this, o);
+        Wardrobe.DrawFaithful(this, o);
         o.Flush(width, height, null, pass);
     }
 
@@ -939,7 +978,9 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         TownShops.Poll();
         MessageRoller.PollNotice();
         Chat.Poll();
+        Frontend.Poll();
         Warning.Poll();
+        RulesPrompt.Poll();
         Motd.Poll();
         RestartOffer.Poll();
         CharacterEditor.PollStarter();
@@ -1063,6 +1104,11 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         /// The Hunger row: its yellow layer is the hunger below the penalty line, not a bandage (the Meitou inspector's Colour bars draw it amber).
         /// </summary>
         public bool Hunger { get; init; }
+        /// <summary>
+        /// A body part's row: the stun behind its red layer shows as the stunned skin, across the whole bar when the stun reaches the part's maximum
+        /// (the red at or below 0), as the original's full-width <c>LifeBarNGrey</c> under the red.
+        /// </summary>
+        public bool BodyPart { get; init; }
         /// <summary>
         /// A key / value tooltip in place of <see cref="Tooltip"/> (the Hunger row's).
         /// </summary>
@@ -1511,6 +1557,13 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         if (button == MouseButton.Left && Formations.CancelPress()) return true;   // a formation drag's cancel: the selection stays
         if (button == MouseButton.Left && FeedbackPanel.FeedbackButtonDown(p)) return true;
         bool overPopup = OverPopupOverlay(p);
+        if (!overPopup && Wardrobe.Press(this, p, button == MouseButton.Left)) return true;
+        if (!overPopup && SleighPanel.Contains(this, p))
+        {
+            if (button == MouseButton.Left) _sleighPanel.Press(this, p);
+
+            return true;
+        }
 
         // The other buttons reach the key bindings as keys do (docs/game/ui-input.md, Mouse buttons); the players key, wherever the pointer is,
         // also closes its window.
@@ -1624,6 +1677,8 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// </summary>
     bool WorldRightDown(Vector2 p, bool shift, bool ctrl, bool alt)
     {
+        if (!alt && !ctrl && SleighPanel.Menu(this, p)) return true;
+
         // Alt + right click on a downed or dead character, not a living one of the player's (TakesAll): the nearest selected loots it (take all).
         // Ctrl + right click: picks it up, or puts it down when a selected character carries it. A plain right click on one of your own downed
         // characters that needs no first aid picks it up too (the original's quick right click). A ground item's name label (shown while Alt is
@@ -1634,7 +1689,17 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         else if (ctrl && downed is { } body && OrderTakers().Where(c => c.Carrying == body).Select(c => c.Id).ToArray() is { Length: > 0 } carriers)
             Say(new Simulation.Carrying.PutDownOrder(carriers) { Tick = Session.CommandTick });
         else if (ctrl && downed is { } lift && SelectedIds() is { Count: > 0 })
-            Say(new Simulation.Carrying.PickUpOrder([], lift) { Tick = Session.CommandTick });
+        {
+            if (Session.CurrentSnapshot.Characters.FirstOrDefault(c => c.Id == lift) is { } liftTarget
+                && ContextMenuWindow.NeedsPickUpOffer(liftTarget))
+            {
+                CarryOffers.Offer(lift);
+            }
+            else
+            {
+                Say(new Simulation.Carrying.PickUpOrder([], lift) { Tick = Session.CommandTick });
+            }
+        }
         else
             PickedRightDown(p, shift, alt);
         return true;
@@ -1748,8 +1813,8 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     /// (<see cref="PointerView.Hostile(CharacterSnapshot)"/>): down, loot; standing and the lead sneaking, stealth KO (or loot of a slave); fighting
     /// or without a talk, attack (with a gunner on a turret, Shoot At); a prisoner, loot. Neutral ones: down, loot (<c>search</c> pointer for a
     /// bandit, slave or not-real faction, else <c>scavenge</c>); standing and the lead sneaking, pick the shackles of a prisoner, loot a slave, else
-    /// stealth KO; else talk when it has something to say (a trader trades), otherwise nothing (<c>green</c> pointer when allied to the lead). With only
-    /// animals selected only the hostile rows apply (<see cref="HostileQuickOrder"/>).
+    /// stealth KO; else talk when it has something to say (a trader with no Trade line trades), otherwise nothing (<c>green</c> pointer when allied
+    /// to the lead). With only animals selected only the hostile rows apply (<see cref="HostileQuickOrder"/>).
     /// </summary>
     internal (string Pointer, CharacterId Target, Action? Do)? QuickOrderFor(CharacterSnapshot c, IReadOnlyList<CharacterId> selection)
     {
@@ -1814,8 +1879,8 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
         // Order 12 (Task_PlayerTalkto) walks over and starts the conversation, a trader's included: its trade window is a reply of that conversation
         // (DA_TRADE).
         if (c.CanTalk) return (TalkPointer(c), id, One(() => Say(new Simulation.Dialogue.TalkOrder(doer, id) { Tick = tick })));
-        // engine: a shop whose keeper has no line to say
-        if (c.IsTrader) return ("talk", id, One(() => Say(new Simulation.Trading.OpenTrade(doer, id) { Tick = tick })));
+        // engine: a trader with no Trade line. One with Trade lines but nothing to say to the lead gives no order, as in the original (#3277).
+        if (c.TradesWithoutTalk) return ("talk", id, One(() => Say(new Simulation.Trading.OpenTrade(doer, id) { Tick = tick })));
         return c.RegardsLeadFriendly ? ("green", id, null) : null;   // slot 126: the target regards the lead as friendly
     }
 
@@ -1871,6 +1936,7 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     public void MouseMove(Vector2 p)
     {
         Mouse = p;
+        if (_sleighPanel.Slide(this, p, false)) return;
         if (TacticalPings.Dragging)
         {
             TacticalPings.Move(p);
@@ -1896,6 +1962,7 @@ sealed partial class PlayerInterface(ClientSession session, Func<float, float, f
     {
         Mouse = p;
         UiInput++;
+        if (button == MouseButton.Left && _sleighPanel.Slide(this, p, true)) return;
         if (button == MouseButton.Left && TacticalPings.Dragging)
         {
             TacticalPings.Release(p);

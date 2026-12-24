@@ -365,8 +365,8 @@ msgstr "動物がアイテムを拾う"
 msgid "Animals stay out of talks"
 msgstr "動物を会話に入れない"
 
-msgid "Animals, bandits and other wild squads keep their characters, wounds and places when the area around them unloads, and are there again when you come back. In the game they are removed and new ones are made."
-msgstr "動物、盗賊などの野生の部隊は、周囲のエリアがアンロードされてもキャラクター、傷、位置を保ち、戻ってきたときにまたそこにいます。ゲームでは削除され、新しいものが作られます。"
+msgid "Animals, bandits and other wild squads keep their characters, wounds and places when the area around them unloads, and are there again when you come back. Each area keeps at most as many squads as it makes itself; the rest are removed. In the game all of them are removed and new ones are made."
+msgstr "動物、盗賊などの野生の部隊は、周囲のエリアがアンロードされてもキャラクター、傷、位置を保ち、戻ってきたときにまたそこにいます。各エリアが保つ部隊は、そのエリアが自ら作る数までで、残りは削除されます。ゲームではすべて削除され、新しいものが作られます。"
 
 msgid "Anisotropic filtering"
 msgstr "異方性フィルタリング"
@@ -475,9 +475,6 @@ msgstr "ルックの値に戻す"
 
 msgid "Bags in the inventory"
 msgstr "インベントリ内のバッグ"
-
-msgid "Balance change: a dodge or block that succeeds its roll but starts a moment late still works, instead of failing as in the game. Makes skilled fighters much harder to wear down when several enemies attack at once."
-msgstr "バランス変更：判定に成功したが一瞬遅れて始まった回避や防御も、ゲームのように失敗せずに機能します。複数の敵に同時に攻撃されたとき、熟練の戦士がはるかに消耗しにくくなります。"
 
 msgid "Balanced"
 msgstr "バランス"
@@ -878,6 +875,9 @@ msgstr "DLSS プリセット"
 
 msgid "FSR version"
 msgstr "FSR のバージョン"
+
+msgid "FSR 4 variant"
+msgstr "FSR 4 のバリアント"
 
 msgid "Damage floaters"
 msgstr "ダメージ表示"
@@ -1935,9 +1935,6 @@ msgstr "大きなインポスターの距離"
 msgid "Large impostor distance (F7 Meitou)"
 msgstr "大きなインポスターの距離（F7 Meitou）"
 
-msgid "Late dodges and blocks"
-msgstr "遅れた回避と防御"
-
 msgid "Latest"
 msgstr "最新"
 
@@ -2107,7 +2104,7 @@ msgid "Main menu scene"
 msgstr "メインメニューのシーン"
 
 msgid "Show Okran's Pride or the region where you last played in singleplayer or multiplayer. This does not change what Continue loads."
-msgstr "??????????????????????????????????????????????????????????????????"
+msgstr "オクラン・プライド、またはシングルプレイやマルチプレイヤーで最後にプレイした地域を表示します。「続ける」で読み込まれるセーブは変わりません。"
 
 msgid "Where you left off"
 msgstr "前回の続きの場所"
@@ -2784,6 +2781,9 @@ msgstr "枷をはめる"
 msgid "QUIT"
 msgstr "ゲーム終了"
 
+msgid "Quality"
+msgstr "品質"
+
 msgid "Quality preset"
 msgstr "品質プリセット"
 
@@ -3190,13 +3190,25 @@ msgid "Shoulder"
 msgstr "肩"
 
 msgid "Show map pin filters and Shift-click to place pins in singleplayer. Both are always available in multiplayer."
-msgstr "???????????????????????Shift????????????????????????????????????????"
+msgstr "シングルプレイでマップピンフィルターの表示と Shift+クリックによるピン配置を有効にします。マルチプレイヤーでは常に利用できます。"
 
 msgid "Show mod information"
 msgstr "MOD情報を表示"
 
 msgid "The mods an item or building comes from, shown at the bottom of the item tooltip and the building description."
 msgstr "アイテムや建物の由来となるMODを、アイテムのツールチップと建物の説明の末尾に表示します。"
+
+msgid "Item comparison"
+msgstr "アイテム比較"
+
+msgid "When hovering an unequipped item, show the matching equipped item beside it."
+msgstr "装備していないアイテムにカーソルを合わせると、対応する装備中のアイテムを横に表示します。"
+
+msgid "Comparison deltas"
+msgstr "比較の差分"
+
+msgid "On the hovered item's tooltip, show the signed difference on each shared number row."
+msgstr "カーソルを合わせたアイテムの説明に、共通する数値行の符号付きの差を表示します。"
 
 msgid "Show names"
 msgstr "名前を表示"
@@ -3441,8 +3453,8 @@ msgstr "このセーブから MOD とそのロード順を取り込む："
 msgid "Tech level:"
 msgstr "技術レベル："
 
-msgid "Tell us what went wrong or what you think. It becomes a public issue on GitHub, with your Meitou version, settings and load order."
-msgstr "何がうまくいかなかったか、ご意見をお聞かせください。Meitou のバージョン、設定、ロード順を添えて、GitHub の公開 Issue になります。"
+msgid "Bugs and other reports become public GitHub issues (with version, settings and load order); feature requests are posted to #suggestions on Discord."
+msgstr "バグやその他の報告は GitHub の公開 Issue（バージョン、設定、ロード順付き）になり、機能リクエストは Discord の #suggestions に投稿されます。"
 
 msgid "Temperature"
 msgstr "気温"
@@ -3477,6 +3489,9 @@ msgstr "テクスチャ解像度。地形の変更は再起動が必要です。
 msgid "Thanks for the feedback! It is now issue #{1} on GitHub."
 msgstr "フィードバックありがとうございます！GitHub の Issue #{1} になりました。"
 
+msgid "Thanks for the feedback! It is now a post in #suggestions on Discord."
+msgstr "フィードバックありがとうございます！Discord の #suggestions に投稿されました。"
+
 msgid "That key is reserved. Choose another key, or Esc to cancel."
 msgstr "そのキーは予約されています。別のキーを選ぶか、Esc でキャンセルしてください。"
 
@@ -3485,6 +3500,9 @@ msgstr "DLSS のモデル。デフォルトは描画スケールに応じて選�
 
 msgid "Which FSR runs. Auto picks FSR 4 on AMD graphics cards that run it, else FSR 3.1."
 msgstr "使う FSR。自動では、FSR 4 を実行できる AMD のグラフィックカードなら FSR 4、それ以外は FSR 3.1 を選びます。"
+
+msgid "Which FSR 4.1.2 network runs. Auto lets the library choose; forcing a network only works with the fsr4up-vk library on Linux."
+msgstr "使う FSR 4.1.2 ネットワーク。自動では、選択をライブラリに任せます。ネットワークを強制指定できるのは、Linux の fsr4up-vk ライブラリのみです。"
 
 msgid "The FEEDBACK button at the top right during play. Off, it still shows on the title screen and in the Esc menu."
 msgstr "プレイ中に右上に表示されるフィードバックボタン。オフでも、タイトル画面と Esc メニューには表示されます。"
@@ -7536,6 +7554,9 @@ msgstr "{1}の勢力"
 msgid "Not every character could join {1}."
 msgstr "一部のキャラクターは{1}に加われませんでした。"
 
+msgid "{1} has no room for all your characters. It must have fewer characters or squads before you can join."
+msgstr "{1}には、あなたの全キャラクターを受け入れる空きがありません。参加するには、先に相手派閥のキャラクターか部隊を減らす必要があります。"
+
 msgid "Characters another player of your faction has selected stay behind."
 msgstr "同じ勢力の他のプレイヤーが選択しているキャラクターは残ります。"
 
@@ -9197,6 +9218,9 @@ msgstr "自分のみ"
 msgid "Only your faction's leaders can make or end an alliance."
 msgstr "同盟を結んだり解消したりできるのは派閥のリーダーのみです。"
 
+msgid "Only your faction's leaders can run its shop counters."
+msgstr "派閥の販売カウンターを管理できるのは派閥のリーダーのみです。"
+
 msgid "Open the shop so visiting players can buy stocked goods and fill your buy orders."
 msgstr "店を開くと、訪れたプレイヤーが在庫を購入したり買い注文に売却したりできます。"
 
@@ -10317,8 +10341,8 @@ msgstr "Meitouには Vulkan 1.3 対応のグラフィックカードが必要で
 msgid "Research town buildings"
 msgstr "町の建物を研究可能に"
 
-msgid "Buildings and furniture of the game's own that no research unlocks, such as the swamp and Lagoon houses, the Hive Commune Hut, old storage and shop counters, cages, torches and tier V walls, unlock with the research for the player's buildings of their size or use, at prices in line with the game's own. One a mod already unlocks is left to that mod. Off, they are not offered, as in the game; ones already built stay."
-msgstr "どの研究でも解放されないゲーム本来の建物や家具（沼地やラグーンの家、ハイヴの共同小屋、古い収納や店のカウンター、檻、松明、ティアVの防壁など）が、同じ大きさや用途のプレイヤー建物の研究で、ゲーム本来に沿った価格で解放されます。既にModが解放しているものはそのModに任せます。オフにすると、ゲームと同じく提供されません。建設済みのものは残ります。"
+msgid "Buildings and furniture of the game's own that no research unlocks, such as the swamp and Lagoon houses, storage, cages, torches and tier V walls, unlock with the research for the player's buildings of their size or use, at prices in line with the game's own. One a mod already unlocks is left to that mod. Off, they are not offered, as in the game; ones already built stay."
+msgstr "どの研究でも解放されないゲーム本来の建物や家具（沼地やラグーンの家、収納、檻、松明、ティアVの防壁など）が、同じ大きさや用途のプレイヤー建物の研究で、ゲーム本来に沿った価格で解放されます。既にModが解放しているものはそのModに任せます。オフにすると、ゲームと同じく提供されません。建設済みのものは残ります。"
 
 msgid "Swamp High Walkway Long"
 msgstr "沼地の長い高架通路"
@@ -10352,6 +10376,12 @@ msgstr "ハイブクイーンが食事できるようにする"
 
 msgid "Robot races with a hunger rate, such as the Hive Queen, eat food and fetch it from storage. When off, robot races never eat, so a captured or recruited Hive Queen starves."
 msgstr "ハイブクイーンのように空腹率を持つロボット種族が食料を食べ、保管庫から取りに行けるようにします。オフの場合、ロボット種族は一切食事しないため、捕獲または仲間にしたハイブクイーンが餓死します。"
+
+msgid "Eat from a food store with a full bag"
+msgstr "荷物がいっぱいでも食料庫から食べる"
+
+msgid "A hungry character whose bag has no room for the food a store would hand over eats a bite from the store. In the game the take needs room, so a bag filled with anything (ore, bars, crops) leaves the character idle and hungry."
+msgstr "保管庫が渡す食料を入れる空きがない空腹のキャラクターが、保管庫から一口食べます。原作では取り出しに空きが必要なため、鉱石や地金、作物など何であれ荷物がいっぱいだと、そのキャラクターは動かず空腹のままです。"
 
 msgid "{1}% (max {2}%)"
 msgstr "{1}% (最大 {2}%)"
@@ -11204,8 +11234,8 @@ msgstr "ボス1体に同時に近接攻撃を仕掛けられる最大人数。"
 msgid "Boss respawn"
 msgstr "ボスの復活"
 
-msgid "A unique character dead or imprisoned for this many game hours is made again (0: never)."
-msgstr "ユニークキャラクターが死亡または投獄されてからこのゲーム内時間が経つと、新しく作られます（0: なし）。"
+msgid "A unique character dead, imprisoned or unconscious for this many game hours is made again (0: never)."
+msgstr "ユニークキャラクターが死亡、投獄、気絶のいずれかの状態になってからこのゲーム内時間が経つと、新しく作られます（0: なし）。"
 
 msgid "Boss pursuit radius"
 msgstr "ボスの追跡範囲"
@@ -11603,6 +11633,12 @@ msgstr "この勢力へ連れて行くキャラクターを選びます。"
 msgid "Withdraw your pending invitation."
 msgstr "送信済みの招待を取り下げます。"
 
+msgid "NPC gear respawn"
+msgstr "NPCの装備補充"
+
+msgid "An NPC whose worn gear a player took gets clothes, armour and weapons again after this many game hours (0: never)."
+msgstr "プレイヤーに装備を奪われたNPCは、指定のゲーム内時間後に服・防具・武器を再び身に着けます（0：なし）。"
+
 msgid "Bar recruit respawn"
 msgstr "酒場の新兵補充"
 
@@ -11782,3 +11818,320 @@ msgstr "ボリューメトリックヘイズ（任意）"
 
 msgid "Atmospheric haze strength, distance and optional volumetric scattering."
 msgstr "大気のもやの強さ、距離、および任意のボリューメトリック散乱を設定します。"
+
+msgid "Leave new mods disabled"
+msgstr "新しいMODを無効のままにする"
+
+msgid "Newly subscribed or added mods start unticked, so they only load once you tick them"
+msgstr "新しくサブスクライブまたは追加したMODは無効の状態で始まり、チェックを入れるまで読み込まれません"
+
+msgid "New mods left disabled (tick to load them): {1}."
+msgstr "新しいMODを無効のままにしました（読み込むにはチェックを入れてください）：{1}。"
+
+msgid "Shapes"
+msgstr "体型"
+
+msgid "Level editor"
+msgstr "レベルエディター"
+
+msgid "The level editor is now in {1} -> Tools -> Level editor.\n\nFor player-built buildings, try using the Meitou UI first for the 3D move/rotate gizmo in Buildings mode, or click any building with the editor bar open for the Transform window.\n\nPress Enter to close."
+msgstr "レベルエディターは現在 {1} -> Tools -> Level editor に移動しました。\n\nプレイヤーが建築した建物には、まず Meitou UI の建物モードにある 3D 移動・回転ギズモをお試しください。また、エディターバーを開いた状態で任意の建物をクリックすると Transform ウィンドウが開きます。\n\nEnter キーで閉じます。"
+
+
+msgid "Can't build too close to a road."
+msgstr "道路に近すぎる場所には建築できません。"
+
+msgid "No road building"
+msgstr "道路上の建築禁止"
+
+msgid "Blocks placing exterior buildings within 25 m of a road."
+msgstr "道路から 25 m 以内への屋外建築物の配置を禁止します。"
+
+msgid "Road building"
+msgstr "道路付近の建築"
+
+msgid "Roads"
+msgstr "道路"
+
+msgid "Toggle map layers and pin categories (own, coalition, allies, other players, custom pins, pings, roads)."
+msgstr "マップのレイヤーとピン表示を切り替えます（自勢力、連合、同盟、他プレイヤー、カスタムピン、ピン通知、道路）。"
+
+msgid "Show world roads"
+msgstr "ワールド上の道路を表示"
+
+msgid "Draws the world's roads over the terrain in normal view (with no-build boundaries when the server restricts road building)."
+msgstr "通常ビューの地形上にワールドの道路を描画します（サーバーが道路上の建築を制限している場合は建築禁止境界も表示します）。"
+
+msgid "World roads"
+msgstr "ワールド道路"
+
+msgid "Two-row portraits"
+msgstr "2段ポートレート"
+
+msgid "Keep normal portrait sizes across two rows for larger squads when enough space fits."
+msgstr "十分なスペースがある場合、大人数の部隊でも通常サイズのポートレートを2段で表示します。"
+
+
+msgid "Offline ({1})"
+msgstr "オフライン ({1})"
+
+msgid "Remove offline players from this squad's control list."
+msgstr "この部隊の操作リストからオフラインのプレイヤーを外します。"
+
+msgid "Power output is reduced by light wind."
+msgstr "風が弱いため、出力が低下しています。"
+
+msgid "Power output is reduced by damage and light wind."
+msgstr "損傷と弱い風のため、出力が低下しています。"
+
+msgid "Build Rotate Left"
+msgstr "建築：左回転"
+
+msgid "Build Rotate Right"
+msgstr "建築：右回転"
+
+msgid "Build Move Up"
+msgstr "建築：上げる"
+
+msgid "Build Move Down"
+msgstr "建築：下げる"
+
+msgid "Build Tilt Increase"
+msgstr "建築：傾きを増やす"
+
+msgid "Build Tilt Decrease"
+msgstr "建築：傾きを減らす"
+
+msgid "Build Undo"
+msgstr "建築：取り消し"
+
+msgid "Build Apply"
+msgstr "建築：配置確定"
+
+msgid "Toggle Photo Mode"
+msgstr "フォトモード切替"
+
+msgid "Rotate Item"
+msgstr "アイテムを回転"
+
+msgid "Edit Hud"
+msgstr "HUDを編集"
+
+msgid "Open or close the HUD layout editor."
+msgstr "HUDレイアウトエディターを開閉します。"
+
+msgid "Open Chat"
+msgstr "チャットを開く"
+
+msgid "Toggle Players"
+msgstr "プレイヤー一覧切替"
+
+msgid "Attack Move"
+msgstr "攻撃移動"
+
+msgid "There are other characters whose appearance haven't been changed. Are you sure you want to continue?"
+msgstr "外見を変更していないキャラクターが他にもいます。このまま続けてもよろしいですか？"
+
+msgid "Invalid placing floor number."
+msgstr "配置する階数が無効です。"
+
+msgid "That building is not available yet."
+msgstr "その建物はまだ利用できません。"
+
+msgid "Secondary"
+msgstr "サブ"
+
+msgid "Search research..."
+msgstr "研究を検索..."
+
+msgid "No matching research"
+msgstr "一致する研究がありません"
+
+msgid "Category:"
+msgstr "カテゴリー:"
+
+msgid "MEITOU_DIAG_FAULT is enabled"
+msgstr "MEITOU_DIAG_FAULT が有効です"
+
+msgid "MEITOU_DIAG_FAULT is set to 1.\n\nThis option is meant for debugging only and will cause a huge performance decrease in play. Remove MEITOU_DIAG_FAULT from your environment before normal play."
+msgstr "MEITOU_DIAG_FAULT が 1 に設定されています。\n\nこのオプションはデバッグ専用であり、プレイ中のパフォーマンスが大幅に低下します。通常プレイの前に環境変数から MEITOU_DIAG_FAULT を削除してください。"
+
+msgid "Being carried"
+msgstr "運ばれています"
+
+msgid "{1} is carried by {2} ({3})"
+msgstr "{1} は {2} ({3}) に運ばれています"
+
+msgid "Show or hide the road network on the map."
+msgstr "マップ上の道路網の表示を切り替えます。"
+
+msgid "Leave server"
+msgstr "サーバーを退出"
+
+msgid "Next rule in {1}s..."
+msgstr "次のルールまであと {1} 秒..."
+
+msgid "Read all rules to continue ({1}s)..."
+msgstr "続行するにはすべてのルールをお読みください（あと {1} 秒）..."
+
+msgid "Check every rule and type \"{1}\" to accept."
+msgstr "すべてのルールにチェックを入れ、「{1}」と入力して同意してください。"
+
+msgid "{1} / {2} rules checked"
+msgstr "{1} / {2} 件のルールを確認済み"
+
+msgid "{1} / {2} rules shown"
+msgstr "{1} / {2} 件のルールを表示中"
+
+msgid "Type /rules in chat to view these rules again."
+msgstr "チャットで /rules と入力すると、これらのルールをもう一度確認できます。"
+
+msgid "/rules shows the server's rules."
+msgstr "/rules でサーバーのルールを表示します。"
+
+msgid "This server has no rules."
+msgstr "このサーバーにはルールが設定されていません。"
+
+msgid "Please read and check each rule as it appears."
+msgstr "表示されるルールを順番に読み、それぞれチェックを入れてください。"
+
+msgid "Uncheck"
+msgstr "チェックを外す"
+
+msgid "Ally building"
+msgstr "同盟の建築"
+
+msgid "Controls whether allies may build inside this outpost (placed structures belong to the outpost owner): Off, Ally, or Coalition."
+msgstr "同盟勢力がこの拠点内で建築できるかを設定します（設置した建物は拠点の所有者のものになります）：オフ、同盟、連合。"
+
+msgid "Your characters are frozen and safe until you accept."
+msgstr "同意するまで、あなたのキャラクターは凍結され安全な状態に保たれます。"
+
+msgid "Your characters are in combat, near enemies or held captive and will stay in the world if you leave now. Return to the main menu or quit anyway?"
+msgstr "キャラクターが戦闘中、敵の近く、または捕らわれているため、今離れるとワールドに残ります。それでもメインメニューに戻るか終了しますか？"
+
+msgid "Your characters are in combat, near enemies or held captive and will stay in the world if you leave now. Leave anyway?"
+msgstr "キャラクターが戦闘中、敵の近く、または捕らわれているため、今離れるとワールドに残ります。それでも離れますか？"
+
+msgid "Your characters are in combat, near enemies or held captive and will stay in the world if you exit now. Exit anyway?"
+msgstr "キャラクターが戦闘中、敵の近く、または捕らわれているため、今終了するとワールドに残ります。それでも終了しますか？"
+
+msgid "Leave the game in play to join {1}? Your characters are in combat, near enemies or held captive and will stay in the world if you leave now."
+msgstr "プレイ中のゲームを離れて {1} に参加しますか？キャラクターが戦闘中、敵の近く、または捕らわれているため、今離れるとワールドに残ります。"
+
+msgid "Leave the game in play to join {1}?"
+msgstr "プレイ中のゲームを離れて {1} に参加しますか？"
+
+msgid "Land"
+msgstr "着陸"
+
+msgid "Ho ho ho!"
+msgstr "ホッホッホ！"
+
+msgid "{1} km/h"
+msgstr "{1} km/h"
+
+msgid "{1} m"
+msgstr "{1} m"
+
+msgid "Extras"
+msgstr "おまけ"
+
+msgid "Disable Christmas"
+msgstr "クリスマスを無効にする"
+
+msgid "Hide Christmas effects from December 23 through December 31."
+msgstr "12月23日から31日までのクリスマス演出を非表示にします。"
+
+msgid "Christmas"
+msgstr "クリスマス"
+
+msgid "Spawn sleigh"
+msgstr "そりを呼ぶ"
+
+msgid "Despawn sleigh"
+msgstr "そりを消す"
+
+msgid "Select a conscious player character first."
+msgstr "意識のあるプレイヤーキャラクターを選択してください。"
+
+msgid "Belly"
+msgstr "お腹"
+
+msgid "Hat"
+msgstr "帽子"
+
+msgid "Beard"
+msgstr "ひげ"
+
+msgid "EXTRAS"
+msgstr "おまけ"
+
+msgid "Santa gi"
+msgstr "サンタの道着"
+
+msgid "Santa trousers"
+msgstr "サンタのズボン"
+
+msgid "Snow everywhere"
+msgstr "全域で降雪"
+
+msgid "Overcast skies"
+msgstr "曇り空"
+
+msgid "Christmas tree"
+msgstr "クリスマスツリー"
+
+msgid "Snowman"
+msgstr "雪だるま"
+
+msgid "Christmas lights"
+msgstr "クリスマスの電飾"
+
+msgid "Ashlands Christmas menu"
+msgstr "アッシュランドのクリスマスメニュー"
+
+msgid "Menu and HUD lights"
+msgstr "メニューとHUDの電飾"
+
+msgid "Wrap dropped items"
+msgstr "落としたアイテムを包装"
+
+msgid "Santa hats"
+msgstr "サンタ帽"
+
+msgid "White beards"
+msgstr "白ひげ"
+
+msgid "Santa's sleigh"
+msgstr "サンタのそり"
+
+msgid "Sleigh trails"
+msgstr "そりの光跡"
+
+msgid "Sleigh bells"
+msgstr "そりの鈴"
+
+msgid "Garru team"
+msgstr "ガルのそり引き"
+
+msgid "Embark"
+msgstr "乗る"
+
+msgid "Disembark"
+msgstr "降りる"
+
+msgid "Load passenger"
+msgstr "乗客を乗せる"
+
+msgid "Unload passenger"
+msgstr "乗客を降ろす"
+
+msgid "You can turn off Christmas effects in Settings > Extras."
+msgstr "クリスマスの演出は「設定」>「おまけ」でオフにできます。"
+
+msgid "Enable snow + overcast"
+msgstr "雪と曇り空をオンにする"
+
+msgid "Disable all"
+msgstr "すべてオフにする"

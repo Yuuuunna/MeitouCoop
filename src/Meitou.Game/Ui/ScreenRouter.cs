@@ -43,6 +43,7 @@ sealed class ScreenRouter(PlayerInterface player)
         else if (e.Screen == Multiplayer.MultiplayerLayouts.PlayersScreen) player.Players.Action(e);
         else if (e.Screen == Multiplayer.MultiplayerLayouts.MotdScreen) player.Motd.Action(e);
         else if (e.Screen == Multiplayer.MultiplayerLayouts.WarningScreen) player.Warning.Action(e);
+        else if (e.Screen == Multiplayer.MultiplayerLayouts.RulesScreen) player.RulesPrompt.Action(e);
         else if (e.Screen == Building.ShopSignPicker.ScreenId) player.ShopSignPicker.Action(e);
         else if (e.Screen == DebugCharactersLayout.Screen) player.CharactersWindow.Action(e);
         else if (e.Screen == DebugItemsLayout.Screen) player.ItemsWindow.Action(e);
@@ -193,6 +194,12 @@ sealed class ScreenRouter(PlayerInterface player)
         if (id == Multiplayer.MultiplayerLayouts.WarningScreen)
         {
             player.Warning.Bind(b);
+            return b;
+        }
+
+        if (id == Multiplayer.MultiplayerLayouts.RulesScreen)
+        {
+            player.RulesPrompt.Bind(b);
             return b;
         }
 
@@ -485,6 +492,12 @@ sealed class ScreenRouter(PlayerInterface player)
         if (id == "editor")
         {
             player.CharacterEditor.AddEditorContent(controls);
+            return true;
+        }
+
+        if (id == Multiplayer.MultiplayerLayouts.DialogScreen)
+        {
+            player.AdvancedOptions.AddAdvancedContent(controls, id);
             return true;
         }
 

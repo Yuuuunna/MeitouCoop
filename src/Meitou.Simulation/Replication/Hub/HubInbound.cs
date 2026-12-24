@@ -12,7 +12,7 @@ namespace Meitou.Simulation.Replication.Hub;
 /// <see cref="HubChat"/>), and the drop of connections that closed, stalled or went quiet.
 /// </summary>
 sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, HubReplies replies, HubHost host, HubAdmins admins,
-    HubAllowlist allowlist, HubModeration moderation, HubChat chat, HubVoice voice)
+    HubAllowlist allowlist, HubModeration moderation, HubRules rules, HubChat chat, HubVoice voice)
 {
     #region Connections
 
@@ -69,6 +69,7 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
 
             clients.RemoveAt(i);
             connection.Dispose();
+            if (client.MemberId is { } memberId && !clients.Any(c => c.MemberId == memberId)) world.Players.ClearAwaitingRules(memberId);
             LeaveSeat(world, client, clients);
         }
     }
@@ -82,13 +83,15 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
     {
         if (client.Seat is not { } seat || rest.Any(c => c.Seat == seat)) return;
 
+        bool awaitingRules = seat.AwaitingRules;
+        seat.AwaitingRules = false;
         seat.ViewPosition = null;
         seat.LoadingView = null;
         seat.Away = true;
         Population.SessionCommands.EnsureCoopCreator(world);
         if (client.Announced) SeatAnnouncer.Left(world, seat);
-
-        AwayRest.Left(world, seat);
+        world.DepartOffline();
+        if (!awaitingRules) AwayRest.Left(world, seat);
     }
 
     /// <summary>
@@ -130,13 +133,18 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
     }
 
     /// <summary>
-    /// Where the first character of faction <paramref name="faction"/> in the last publish stands, or null.
+    /// Where the first shown (alive, not departed) player character of faction <paramref name="faction"/> is drawn, or null: the one the last
+    /// publish's character list would give, read from the table so no publish is forced.
     /// </summary>
     static Vector3? FirstCharacter(World world, int faction)
     {
-        foreach (var c in world.Snapshot.Characters)
+        var table = world.Characters;
+        var hot = table.Previous;
+        foreach (int slot in table.Slots(ColdColumn.Player))
         {
-            if (c.IsPlayer && c.Faction == faction) return c.Position;
+            if (!hot[slot].Alive || table.Cold(slot) is not { IsPlayer: true, Departed: false } c || c.Faction != faction) continue;
+
+            return world.DrawnPositionOf(slot);
         }
 
         return null;
@@ -255,6 +263,9 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
             case ClientMessage.WarningSeen:
                 WarningSeen(client);
                 break;
+            case ClientMessage.RulesAccepted:
+                RulesAccepted(world, client);
+                break;
             case ClientMessage.KeepAlive:
                 break;
             default:
@@ -337,6 +348,7 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
         else if (!client.IsHost && !allowlist.Admits(identity)) replies.Reject(client, AllowlistRefusal(identity));
         else
         {
+            moderation.NoteConnection(client, identity);
             client.PlayerId = identity;
             client.Phase = ClientPhase.Joining;
         }
@@ -395,7 +407,7 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
     /// </summary>
     void Command(World world, HubClient client)
     {
-        if (client.Seat is not { } seat) return;
+        if (client.Seat is not { } seat || seat.AwaitingRules) return;
 
         if (!wire.TryDecode(_reader, seat.Id, out var command, out _))
         {
@@ -430,7 +442,7 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
             return;
         }
 
-        seat.LoadingView = null;
+        if (!seat.AwaitingRules) seat.LoadingView = null;
         seat.ViewPosition = view;
     }
 
@@ -444,7 +456,7 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
         if (client.Seat is not { } seat) return;
 
         // The game first sends seat interest when the loading screen releases the session clock.
-        seat.LoadingView = null;
+        if (!seat.AwaitingRules) seat.LoadingView = null;
         if (message.View is { } view && IsInWorld(view)) seat.ViewPosition = view;
 
         var highlight = message.HighlightCentre is { } centre && IsInWorld(centre) ? centre : (Vector3?)null;
@@ -509,6 +521,32 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
         }
 
         moderation.Seen(client, id);
+    }
+
+    /// <summary>
+    /// The player accepted the server's join rules; one from a connection that does not play yet is a bad message. Releases the seat into the world
+    /// when it was held awaiting acceptance, or re-sends the latest rules when the server's rules changed in the meantime.
+    /// </summary>
+    void RulesAccepted(World world, HubClient client)
+    {
+        string hash = _reader.ReadString() ?? "";
+        if (client.Phase != ClientPhase.Active)
+        {
+            client.BadMessages++;
+            return;
+        }
+
+        if (!rules.Accept(client, hash))
+        {
+            if (client.Seat is { AwaitingRules: true }) rules.Remind(client);
+            return;
+        }
+
+        if (client.Seat is { AwaitingRules: true } seat)
+        {
+            SeatJoiner.ReleaseRules(world, client, seat);
+            if (seat.ViewPosition is null) client.FallbackView = FirstCharacter(world, seat.Faction.Index);
+        }
     }
 
     /// <summary>

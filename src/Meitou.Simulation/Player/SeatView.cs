@@ -44,6 +44,12 @@ public sealed record SeatView
     public int DepartedJoined { get; init; }
 
     /// <summary>
+    /// Whether any of the viewer's characters would stay in the world on disconnect (in combat, on the combat logout timer, near enemies, carried
+    /// or imprisoned, with no other connected teammate covering their squad).
+    /// </summary>
+    public bool CharactersStayOnLeave { get; init; }
+
+    /// <summary>
     /// The pending invitations the seat gave or was given (<see cref="ClanInvites.Involving"/>), oldest first; made again only when they change.
     /// </summary>
     public IReadOnlyList<ClanInvite> Invites { get; init; } = [];
@@ -258,11 +264,11 @@ public sealed record SeatView
             PeaceOffers = roster.Peace.Involving(faction.Index),
             SparringEnabled = roster.Sparring.Enabled,
             CarryOffers = roster.Sparring.Banners(roster.CarryOffers.Involving(faction.Index), faction.Index),
-            CoalitionInvites = roster.Coalitions.InvitesFor(faction.Index, tick),
-            CoalitionInvitesSent = roster.Coalitions.InvitesSentBy(faction.Index, tick),
-            WarProposals = roster.Wars.ProposalsFor(faction.Index, tick),
-            WarPeaceOffers = roster.Wars.PeaceOffersFor(faction.Index, tick),
-            WarJoinRequests = roster.Wars.JoinRequestsFor(faction.Index, tick),
+            CoalitionInvites = roster.Coalitions.InvitesForReadOnly(faction.Index, tick),
+            CoalitionInvitesSent = roster.Coalitions.InvitesSentByReadOnly(faction.Index, tick),
+            WarProposals = roster.Wars.ProposalsForReadOnly(faction.Index, tick),
+            WarPeaceOffers = roster.Wars.PeaceOffersForReadOnly(faction.Index, tick),
+            WarJoinRequests = roster.Wars.JoinRequestsForReadOnly(faction.Index, tick),
             Exists = faction.Exists,
             ShareBaseWithAllies = faction.ShareBaseWithAllies,
             MayShareBaseWithAllies = roster.AlliedBases.CanSet(seat),

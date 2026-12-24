@@ -84,6 +84,13 @@ public sealed class PlayerSeat
     internal JoinHold? LoadingView { get; set; }
 
     /// <summary>
+    /// Whether this seat is waiting for its player to accept the server's join rules (<c>multiplayer/rules.txt</c>): keeps the seat away,
+    /// departed characters out of the world, and any non-departed unattended characters held (<see cref="LoadingView"/>) until accepted. Server
+    /// tick thread only, never saved.
+    /// </summary>
+    internal bool AwaitingRules { get; set; }
+
+    /// <summary>
     /// Whether nobody holds the seat: on a server the replication hub sets it while no connection plays the seat (a client left; it is cleared when
     /// one takes the seat again), and a faction whose seats are all away sleeps as one with no seat does (<see cref="PlayerRoster.PresentSeatsOf"/>,
     /// docs/simulation.md "Server scaling"). Set by the network layer, any thread; not hashed and not saved. A seat starts present.
@@ -298,6 +305,11 @@ public sealed class PlayerSeat
     /// The instance id of the building the HUD shows (<see cref="InspectBuildingCommand"/>), or null. Display only: not hashed and not saved.
     /// </summary>
     public string? InspectedBuilding { get; set; }
+
+    /// <summary>
+    /// Per-seat display-only cache of nearby NPC <see cref="World.CanTalk"/> answers (<see cref="Publishing.TalkViews"/>). Not hashed or saved.
+    /// </summary>
+    internal Publishing.TalkCache? TalkCache { get; set; }
 
     /// <summary>
     /// The characters the pinned inventory windows show (<see cref="ShowInventoryCommand"/>). Display only: not hashed and not saved.

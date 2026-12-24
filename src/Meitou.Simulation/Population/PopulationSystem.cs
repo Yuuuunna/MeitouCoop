@@ -58,6 +58,11 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// The towns built and ready to be taken in at the next tick.
     /// </summary>
     readonly ConcurrentQueue<BuiltTown> _built = new();
+
+    /// <summary>
+    /// Sorted staging list of built towns waiting to be committed (at most one per play tick to avoid multi-town spawn spikes).
+    /// </summary>
+    readonly List<BuiltTown> _readyTowns = [];
     /// <summary>
     /// The build thread's work queue (null: built on the tick's thread, <see cref="PopulationSettings.Background"/> off).
     /// </summary>
@@ -118,6 +123,10 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// The server's bar recruit respawn (<see cref="World.BarRecruitRespawnHours"/>): depleted generic bar squads are replenished.
     /// </summary>
     readonly BarRecruitRespawn _barRecruits;
+    /// <summary>
+    /// The server's NPC redress (<see cref="World.NpcRedressHours"/>): NPCs players stripped get gear of their record again.
+    /// </summary>
+    readonly NpcRedress _redress;
     /// <summary>
     /// The server's loot respawn for camps (<see cref="World.LootRespawnHours"/>): a camp's items that are gone are laid again.
     /// </summary>
@@ -241,11 +250,15 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         _guards = new BossGuards(this, data, _bosses, _vendors);
         _nestRespawn = new NestRespawn(this, data, this._settings);
         _barRecruits = new BarRecruitRespawn(this, data);
+        _redress = new NpcRedress(this, data, _assembly);
         _campLoot = new CampLootRespawn(this);
         if (!this._settings.Background) return;
         _work = [];
-        _worker = new Thread(() => { foreach (var job in _work.GetConsumingEnumerable()) job(); }) { IsBackground = true,
-            Name = "Meitou.Sim population" };
+        _worker = new Thread(() =>
+        {
+            Platform.LinuxAffinity.PinCurrentToBackground();
+            foreach (var job in _work.GetConsumingEnumerable()) job();
+        }) { IsBackground = true, Name = "Meitou.Sim population" };
         _worker.Start();
     }
 
@@ -405,14 +418,23 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         // A clan the commands founded or seated has its owner from this tick on.
         Leadership.Step(world);
 
-        var ready = new List<BuiltTown>();
-        while (_built.TryDequeue(out var b)) ready.Add(b);
-        ready.Sort(static (a, b) => a.Site.CompareTo(b.Site));
-        foreach (var b in ready)
+        while (_built.TryDequeue(out var b)) _readyTowns.Add(b);
+        if (_readyTowns.Count > 1) _readyTowns.Sort(static (a, b) => a.Site.CompareTo(b.Site));
+        int committed = 0;
+        for (int i = 0; i < _readyTowns.Count;)
         {
+            var b = _readyTowns[i];
             var state = _states[b.Site];
-            if (state.Status != SiteStatus.Loading || state.LoadId != b.LoadId) continue;   // no longer wanted
+            if (state.Status != SiteStatus.Loading || state.LoadId != b.LoadId)
+            {
+                _readyTowns.RemoveAt(i);
+                continue;   // no longer wanted
+            }
+
+            if (!_drainAll && committed >= 1) break;
+            _readyTowns.RemoveAt(i);
             CommitTown(world, b, state);
+            committed++;
         }
 
         if (_drainAll) { while (DrainRoamers(world)) { } while (DrainWild(world)) { } }
@@ -1024,6 +1046,12 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         foreach (var site in _data.Sites)
         {
             var state = _states[site.Index];
+            bool cleared = !world.Maps.Patches.Clear.IsEmpty && world.Maps.Patches.ClearsBuildings(site.Zone);
+            if (cleared)
+            {
+                if (state.Status is SiteStatus.Loaded or SiteStatus.Loading) Unload(world, site.Index, state);
+                continue;
+            }
             bool wanted = _active.Contains(site.Zone);
             switch (state.Status)
             {
@@ -1043,7 +1071,56 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
             }
         }
 
+        RegisterHumanHouses(world);
         StepWild(world, grace);
+    }
+
+    /// <summary>
+    /// The towns a loaded save gives a human faction a house in, by site, with the zones those houses stand in, until their buildings are
+    /// registered (null: not looked for yet).
+    /// </summary>
+    Dictionary<int, HashSet<ZoneCoordinate>>? _houseTowns;
+
+    /// <summary>
+    /// Registers the buildings of a town in which a human faction's house stands in an active zone, without waiting for the town itself
+    /// (<b>Engine</b>, #3409): the town loads with its own zone, once the navmesh of all its zones is ready, and until then the house was drawn as
+    /// the level's ruin round the furniture its owner had placed. The town's residents still come with the town.
+    /// </summary>
+    void RegisterHumanHouses(World world)
+    {
+        _houseTowns ??= HouseTowns(world);
+        if (_houseTowns.Count == 0) return;
+
+        foreach (int site in _houseTowns.Keys.Order().ToList())
+        {
+            if (!world.Fixtures.IsRegistered(site))
+            {
+                if (!_houseTowns[site].Overlaps(_active)) continue;
+
+                world.Fixtures.RegisterSite(world, _data, site);
+            }
+
+            _houseTowns.Remove(site);
+        }
+    }
+
+    /// <summary>
+    /// The towns of <see cref="_houseTowns"/> as the loaded save has them: none in a world that was not loaded.
+    /// </summary>
+    Dictionary<int, HashSet<ZoneCoordinate>> HouseTowns(World world)
+    {
+        var towns = new Dictionary<int, HashSet<ZoneCoordinate>>();
+        if (world.Fixtures.Saved is null) return towns;
+
+        foreach (var site in _data.Sites)
+        {
+            if (world.Fixtures.IsRegistered(site.Index)) continue;
+
+            var houses = _data.PlayerOwnedIn(world, site.Index);
+            if (houses.Count > 0) towns[site.Index] = [.. site.Buildings.Where(b => houses.Contains(b.Key)).Select(b => b.Zone)];
+        }
+
+        return towns;
     }
 
     /// <summary>
@@ -1056,7 +1133,8 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
         bool server = world.Settings.Server is not null;
         foreach (int i in world.Characters.Slots(ColdColumn.Player))
         {
-            if (!prev[i].Alive || world.Characters.Cold(i) is not { IsPlayer: true } cold || world.Squads.IsDormant(cold.SquadId)) continue;
+            if (!prev[i].Alive || world.Characters.Cold(i) is not { IsPlayer: true, Departed: false } cold || world.Squads.IsDormant(cold.SquadId))
+                continue;
 
             _players.Add(prev[i].Position);
             if (server && world.Players.OfCharacter(cold) is { } faction) _anchors.Add(faction.Index, prev[i].Position);
@@ -1700,11 +1778,16 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// </summary>
     int UnloadSquad(World world, int site, Squad squad)
     {
+        // Asked before a split takes the lost vendor or unique out of the squad.
+        bool remade = AllDead(world, squad) && KeptWiped(world, squad, site);
+
         // A member carried off or jailed stays in the world as a squad of its own (FUN_14079c1c0), before the squad is placed by the rest.
         if (squad.Members.Count >= 2) SplitCaptives(world, squad, FromOf(world, squad));
 
         var at = PlatoonPosition(world, squad, new Vector2(squad.Position.X, squad.Position.Z));
-        bool keep = KeepLoaded(world, squad, at);
+        if (remade && !Regenerates(squad.TemplateId, site) && !KeepsPlace(world, squad, at)) SplitBodies(world, squad);
+
+        bool keep = KeepLoaded(world, squad, site, at);
         if (!keep && squad.Shop is { } openShop) Trading.TradeSystem.Settle(world, squad, openShop);
 
         var stored = TownSquadState(squad);
@@ -1715,7 +1798,7 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
             world.Squads.Remove(squad.Id);
 
             // A wiped squad is made afresh only if its template regenerates and its town lives (CM_REFRESH).
-            if (stored.Members.Count == 0 && !KeptWiped(world, squad, site)) return -1;
+            if (stored.Members.Count == 0 && !remade && !KeptWiped(world, squad, site)) return -1;
         }
 
         var platoon = SquadPlatoon(world, squad, site, at, stored.Package, stored, loaded: keep);
@@ -1809,10 +1892,35 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     /// that unloads on its own, as the original checks each platoon by its place (<c>FUN_1404febd0</c>, after 4 s outside every loaded zone; a zone's
     /// unload touches no platoon, <c>FUN_1409fe980</c>), so a squad chasing the player away from home does not vanish with its town. One carrying a
     /// player character is kept wherever it is (<see cref="PlayerCarryKeepsLoaded"/>), and one with a member on screen while one is
-    /// (<see cref="MemberInView"/>: a guard carried off and put down in view stays). True when it was kept.
+    /// (<see cref="MemberInView"/>: a guard carried off and put down in view stays). One with no one alive that would not be made afresh stays while
+    /// a body of it is in the loaded zones (<see cref="BodyInZone"/>); one the server's respawns remake had such bodies split off
+    /// (<see cref="SplitBodies"/>). True when it was kept.
     /// </summary>
-    bool KeepLoaded(World world, Squad squad, Vector2 at) =>
-        ZoneActivation.InLoadedBox(at.X, at.Y, _active) || PlayerCarryKeepsLoaded(world, squad) || MemberInView(world, squad);
+    bool KeepLoaded(World world, Squad squad, int site, Vector2 at) =>
+        KeepsPlace(world, squad, at) || MemberInView(world, squad)
+        || AllDead(world, squad) && !Regenerates(squad.TemplateId, site) && BodyInZone(world, squad);
+
+    /// <summary>
+    /// The clauses of <see cref="KeepLoaded"/> that hold the squad whatever its members do: its place in the loaded box, or a player character
+    /// carried.
+    /// </summary>
+    bool KeepsPlace(World world, Squad squad, Vector2 at) =>
+        ZoneActivation.InLoadedBox(at.X, at.Y, _active) || PlayerCarryKeepsLoaded(world, squad);
+
+    /// <summary>
+    /// Whether a member of the squad is in the loaded zones (<see cref="OutOfZone"/>): a squad the original no longer keeps stays active for it
+    /// (<see cref="ThinOutOfZone"/>), as that of a lone resident whose corpse the player carries out of town.
+    /// </summary>
+    bool BodyInZone(World world, Squad squad)
+    {
+        var table = world.Characters;
+        foreach (var m in squad.Members)
+        {
+            if (table.TryResolveNext(m, out int slot) && !OutOfZone(table.Next[slot].Position)) return true;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Gives a squad its first platoon (a town squad when its town leaves, or a homeless squad a
@@ -1928,7 +2036,6 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
 
         // The town's doors, cages, containers and beds, once (they stay registered when the town unloads).
         world.Fixtures.RegisterSite(world, _data, town.Site);
-        world.ItemSlots.RegisterSite(world, _data, town.Site);
         StandTownCamp(world, site);
 
         // The artifacts go out before any home is stocked, as the original's distribution ends the resident chooser (FUN_1409370d0) and the home
@@ -1966,6 +2073,9 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
             MakeSlaves(world, built, squad, site, radius, state);
             setup.Complete();
         }
+
+        // After residents are spawned, so loose-item slots claiming saved items see the building's resident squad.
+        world.ItemSlots.RegisterSite(world, _data, town.Site);
 
         if (town.Squads.Count > 0) MadeTown(world, town.Site, town.Squads.Where(s => s.Home is not null).Select(s => s.Members.Count));
         int housed = town.Squads.Count(s => s.Home is not null);
@@ -2497,19 +2607,24 @@ public sealed partial class PopulationSystem : ITickSystem, Bodies.ICharacterDea
     void ReleaseUniques(World world, Platoon p, bool killed = false)
     {
         if (world.Squads.Find(p.SquadId) is { } squad) ReleaseUniques(world, squad, killed);
-        else if (p.Stored is { } stored)
-        {
-            foreach (var m in stored.Members)
-            {
-                if (m.Cold.FormerUnique) continue;   // a returned unique's old body is nobody's entry (BossRespawn)
-
-                ReleaseUnique(world, m.Cold.RecordId, CharacterId.None, m.Cold.Medical is { Dead: true } || killed);
-            }
-        }
+        else if (p.Stored is { } stored) ReleaseUniques(world, stored, killed);
         else if (p.Saved is { } saved)
         {
             foreach (var m in saved.Members)
                 if (!m.Gone && !Saving.FormerUniqueSave.Marked(m)) ReleaseUnique(world, m.Source.RecordId, CharacterId.None, m.Dead || killed);
+        }
+    }
+
+    /// <summary>
+    /// The same for the characters of a squad kept out of the world.
+    /// </summary>
+    void ReleaseUniques(World world, StoredSquad stored, bool killed = false)
+    {
+        foreach (var m in stored.Members)
+        {
+            if (m.Cold.FormerUnique) continue;   // a returned unique's old body is nobody's entry (BossRespawn)
+
+            ReleaseUnique(world, m.Cold.RecordId, CharacterId.None, m.Cold.Medical is { Dead: true } || killed);
         }
     }
 

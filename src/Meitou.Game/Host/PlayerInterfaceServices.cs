@@ -32,6 +32,7 @@ sealed class PlayerInterfaceServices(GameHost host)
         ConnectMultiplayer(ui);
         ConnectInfoPanel(ui);
         ConnectVoice(ui);
+        ui.ChristmasNotice = new ChristmasNotice(host.Config);
         ui.InventoryWindows.SplitStacks = host.Config.SplitStacks;
 
         // The region (BIOME_GROUP) under a point, for the biome banner.
@@ -42,6 +43,7 @@ sealed class PlayerInterfaceServices(GameHost host)
         ui.GameDb = () => host.Scene.Database;
         ui.Furniture.Rocks = () => host.PopData?.ResourceNodes;
         ui.Frontend.RequestStartPreview = (record, kit, seed, yaw, w, h) => host.CustomStartPreview.Request(record, kit, seed, yaw, w, h);
+        ui.Frontend.DiagFaultWarningPending = Rendering.Gpu.Core.DeviceFault.Tracking && InteractiveStartupDialog();
 
         ConnectFactions(ui);
         ConnectBuildings(ui);
@@ -97,6 +99,19 @@ sealed class PlayerInterfaceServices(GameHost host)
         ui.Frontend.RenameSaveFolder = RenameSaveFolder;
         ui.Frontend.MoveSaveToFolder = MoveSaveToFolder;
     }
+
+    /// <summary>
+    /// Whether this run is an interactive graphical session that can show a startup dialog (not a screenshot, headless, no-GPU, hidden-window or
+    /// benchmark run).
+    /// </summary>
+    bool InteractiveStartupDialog() =>
+        host.WorldOptions.Screenshot is null
+        && !host.WorldOptions.Headless
+        && !host.WorldOptions.NoGpu
+        && !host.WorldOptions.HiddenWindow
+        && host.GameOptions.Benchmark is null
+        && host.GameOptions.PlayBench is null
+        && host.GameOptions.Sweep is null;
 
     /// <summary>
     /// The hash of this game's mod parity manifest for the server browser, which asks on its worker: the manifest is made from the game data in
@@ -443,6 +458,7 @@ sealed class PlayerInterfaceServices(GameHost host)
     void ConnectWorldMap(PlayerInterface ui)
     {
         ui.WorldMap.MapTowns = () => host.PopData?.Sites ?? [];
+        ui.WorldMap.MapRoads = () => host.PopData?.Roads ?? host.Nav?.Walkability.Roads;
         ui.WorldMap.MapFactionOf = MapFactionOf;
         ui.WorldMap.MapFactionId = MapFactionIdOf;
         ui.WorldMap.MapItemTowns = record =>

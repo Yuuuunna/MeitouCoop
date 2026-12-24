@@ -22,6 +22,7 @@ static class GameRelaunch
         "--blueprint-recovery", "--pvp-zone", "--release-normal-speed", "--dye-all-gear", "--max-houses-per-town", "--chat-local-radius", "--server-name", "--public-port",
         "--squad-xp", "--others-xp", "--squad-skill-xp", "--server-only-mods", "--no-offline-food",
         "--listen-bind", "--characters-per-player", "--coop-faction-size", "--coop-squad-size", "--coop-max-squads",
+        "--world-setting", "--adaptive-send-rate",
         Meitou.Join.JoinParser.ConnectSwitch, Meitou.Join.JoinParser.ConnectLobbySwitch,
     ];
 
@@ -32,7 +33,7 @@ static class GameRelaunch
         ["--continue", "--server", "--stop-with-host", "--title-preview", "--pause-when-empty", "--public",
             "--allow-non-latin-names",
             "--freeze-offline", "--no-offline-raids", "--offline-cages-open", "--force-camera-leash", "--mutual-war", "--no-sparring", "--learn-in-place",
-            "--vendor-respawn", "--daily-restock", "--per-player-vendor-cats", "--no-takeovers", "--npc-relations-change", "--no-boss-assassination", "--no-landlords", "--no-meitou-chat-highlight",
+            "--vendor-respawn", "--daily-restock", "--per-player-vendor-cats", "--no-takeovers", "--npc-relations-change", "--no-boss-assassination", "--no-landlords", "--no-road-building", "--no-meitou-chat-highlight",
             "--free-building-moves", "--local-hidden-slots", "--shared-hidden-slots", "--share-mods", "--no-share-mods"];
 
     /// <summary>
@@ -94,7 +95,7 @@ static class GameRelaunch
     }
 
     /// <summary>
-    /// The text of this run's option <paramref name="name"/> (<c>--control-dir</c>), or null without it.
+    /// The text of this run's option <paramref name="name"/> (<c>--control-port</c>), or null without it.
     /// </summary>
     public static string? ValueOf(string name)
     {

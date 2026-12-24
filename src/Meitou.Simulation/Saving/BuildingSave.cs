@@ -45,6 +45,16 @@ public static class BuildingSave
     /// </summary>
     public const string ShopSignKey = "meitou shop sign";
 
+    /// <summary>
+    /// A hibernated building (<see cref="BuildSite.Hibernated"/>), written only when hibernated so normal saves add no keys.
+    /// </summary>
+    public const string HibernatedKey = "meitou hibernated";
+
+    /// <summary>
+    /// Exact saved Y coordinate of a hibernated building (<see cref="BuildSite.Hibernated"/>), written only when hibernated.
+    /// </summary>
+    public const string HibernatedYKey = "meitou hibernated y";
+
     #region Shared
 
     /// <summary>
@@ -85,7 +95,7 @@ public static class BuildingSave
     /// <summary>
     /// Meitou's key on a GAMESTATE_BUILDING placed as an admin town expansion site (<see cref="BuildSite.TownBuilt"/>).
     /// </summary>
-    const string TownBuiltKey = "meitou town built";
+    internal const string TownBuiltKey = "meitou town built";
     /// <summary>
     /// Meitou's key on a <see cref="BuildSite.TownBuilt"/> GAMESTATE_BUILDING naming the static town site it expands.
     /// </summary>
@@ -211,7 +221,7 @@ public static class BuildingSave
     /// Resolves the static town site index of a saved <see cref="BuildSite.TownBuilt"/> site from <see cref="TownSiteKey"/>, falling back to the
     /// nearest static town in <paramref name="population"/>.
     /// </summary>
-    static int ResolveTownSite(FcsRecord state, Vector3 position, PopulationData? population)
+    internal static int ResolveTownSite(FcsRecord state, Vector3 position, PopulationData? population)
     {
         if (population is null) return -1;
 
@@ -255,7 +265,10 @@ public static class BuildingSave
         float target = data.Target;
         bool complete = state.Bools.GetValueOrDefault("is complete", true);   // absent means complete
         bool townBuilt = state.Bools.GetValueOrDefault(TownBuiltKey);
-        float y = state.Floats.TryGetValue("world Y pos", out float absolute) ? absolute : position.Y;
+        bool hibernated = state.Bools.GetValueOrDefault(HibernatedKey);
+        float y = hibernated && state.Floats.TryGetValue(HibernatedYKey, out float hibY)
+            ? hibY
+            : state.Floats.TryGetValue("world Y pos", out float absolute) ? absolute : position.Y;
         return new BuildSite
         {
             Id = id,
@@ -269,6 +282,7 @@ public static class BuildingSave
             Outside = links.Parent is not null
                 && (state.Ints.TryGetValue("flags", out int flags) ? (flags & 1) != 0 : state.Bools.GetValueOrDefault("is outside")),
             MountedOn = links.MountedOn,
+            Hibernated = hibernated,
             Town = townBuilt ? 0 : links.Town,
             ForeignTown = townBuilt ? Hand.NoTown : links.ForeignTown,
             InNoTown = townBuilt || links.InNoTown,
@@ -536,12 +550,18 @@ public static class BuildingSave
             // template's `is public`; `override` is read only for the player's own state and only when present.
             town.Public = player ? state.Bools.GetValueOrDefault("public") : templatePublic;
             if (player)
+            {
                 town.TradeVisibility = state.Ints.TryGetValue("meitou trade visibility", out int visRaw)
                     && Enum.IsDefined((OutpostTradeVisibility)visRaw)
                     ? (OutpostTradeVisibility)visRaw
                     : state.Bools.GetValueOrDefault("meitou trade allies only")
                         ? OutpostTradeVisibility.AlliesOnly
                         : OutpostTradeVisibility.Everyone;
+                town.AllyBuildAccess = state.Ints.TryGetValue("meitou ally build access", out int buildRaw)
+                    && Enum.IsDefined((OutpostBuildAccess)buildRaw)
+                    ? (OutpostBuildAccess)buildRaw
+                    : OutpostBuildAccess.Off;
+            }
             if (player && state.Floats.TryGetValue("override", out float radius)) town.Override = radius;
             else if (player && state.Ints.TryGetValue("override", out int oldRadius)) town.Override = oldRadius;   // earlier Meitou builds wrote an integer
 
@@ -675,27 +695,45 @@ public static class BuildingSave
     }
 
     /// <summary>
-    /// Writes the current sites using one building and inventory index per zone.
+    /// Writes the current sites using one building and inventory index per zone, running distinct zones in parallel.
     /// </summary>
     static void WriteSites(SaveGame game, World world, string playerFactionId, ulong seed, IReadOnlyDictionary<int, Hand> townHands,
         GameDatabase? db)
     {
-        var zones = new Dictionary<ZoneCoordinate, SiteRecords>();
-        foreach (var site in world.Buildings.All.Where(s => s.LevelPlacement is null && !world.Players.IsOtherHuman(s.Owner)))
+        var byZone = new Dictionary<ZoneCoordinate, (SaveZone Zone, List<(BuildSite Site, float TerrainY)> Sites)>();
+        var groups = new List<(SaveZone Zone, List<(BuildSite Site, float TerrainY)> Sites)>();
+        foreach (var site in world.Buildings.All)
         {
-            if (!zones.TryGetValue(site.Zone, out var records))
+            if (site.LevelPlacement is not null || world.Players.IsOtherHuman(site.Owner)) continue;
+
+            if (!byZone.TryGetValue(site.Zone, out var group))
             {
                 if (!game.Zones.TryGetValue(site.Zone, out var zone)) game.Zones[site.Zone] = zone = new SaveZone(site.Zone, new SaveFile());
-                zones[site.Zone] = records = new SiteRecords(zone);
+                group = (zone, []);
+                byZone[site.Zone] = group;
+                groups.Add(group);
             }
 
-            var town = site.TownBuilt
-                ? Hand.NoTown
-                : site.Town == 0 && site.ForeignTown is { } kept
-                    ? kept
-                    : townHands.GetValueOrDefault(site.Town, Hand.Null);
-            WriteSite(records, site, playerFactionId, seed, town, world, db);
+            group.Sites.Add((site, world.Walkability.TerrainHeight(site.Position.X, site.Position.Z)));
         }
+
+        void WriteZone(int i)
+        {
+            var (zone, sites) = groups[i];
+            var records = new SiteRecords(zone);
+            foreach (var (site, terrainY) in sites)
+            {
+                var town = site.TownBuilt
+                    ? Hand.NoTown
+                    : site.Town == 0 && site.ForeignTown is { } kept
+                        ? kept
+                        : townHands.GetValueOrDefault(site.Town, Hand.Null);
+                WriteSite(records, site, terrainY, playerFactionId, seed, town, world, db);
+            }
+        }
+
+        if (groups.Count >= 2) world.ParallelFor(groups.Count, WriteZone);
+        else if (groups.Count == 1) WriteZone(0);
     }
 
     /// <summary>
@@ -786,7 +824,8 @@ public static class BuildingSave
     /// <summary>
     /// Writes one site: its instance in the zone's building list, its state record and its keys.
     /// </summary>
-    static void WriteSite(SiteRecords records, BuildSite site, string playerFactionId, ulong seed, Hand town, World world, GameDatabase? db)
+    static void WriteSite(SiteRecords records, BuildSite site, float terrainY, string playerFactionId, ulong seed, Hand town, World world,
+        GameDatabase? db)
     {
         var state = records.GetOrAddState(site.Id + StateSuffix);
         var instance = records.GetOrAddInstance(site.Id);
@@ -794,7 +833,7 @@ public static class BuildingSave
         instance.Target = site.Record;
 
         // Outdoor height above terrain; the parent pass supplies indoor height (docs/formats/save.md).
-        instance.Position = at with { Y = at.Y - world.Walkability.TerrainHeight(at.X, at.Z) };
+        instance.Position = at with { Y = at.Y - terrainY };
         instance.Rotation = site.Rotation;
         records.KeepInventoryStates(instance);
         instance.States.Add(state.StringId);
@@ -824,7 +863,7 @@ public static class BuildingSave
     /// <summary>
     /// Writes <see cref="TownSiteKey"/> when <paramref name="site"/> is a <see cref="BuildSite.TownBuilt"/> site referencing a live static town.
     /// </summary>
-    static void WriteTownSiteKey(World world, BuildSite site, FcsRecord state)
+    internal static void WriteTownSiteKey(World world, BuildSite site, FcsRecord state)
     {
         if (!site.TownBuilt || site.TownSiteIndex < 0) return;
         if (world.SystemOf<PopulationSystem>()?.Data is not { } data || (uint)site.TownSiteIndex >= (uint)data.Sites.Count) return;
@@ -991,6 +1030,16 @@ public static class BuildingSave
         else state.Ints.Remove("meitou trade access");
         if (site.ShopSign is { } sign) state.Strings[ShopSignKey] = sign;
         else state.Strings.Remove(ShopSignKey);
+        if (site.Hibernated)
+        {
+            state.Bools[HibernatedKey] = true;
+            state.Floats[HibernatedYKey] = site.Position.Y;
+        }
+        else
+        {
+            state.Bools.Remove(HibernatedKey);
+            state.Floats.Remove(HibernatedYKey);
+        }
         if (site.TownBuilt)
         {
             state.Bools[TownBuiltKey] = true;
@@ -1093,6 +1142,8 @@ public static class BuildingSave
         else state.Bools.Remove("meitou trade allies only");
         if (town.TradeVisibility != OutpostTradeVisibility.Everyone) state.Ints["meitou trade visibility"] = (int)town.TradeVisibility;
         else state.Ints.Remove("meitou trade visibility");
+        if (town.AllyBuildAccess != OutpostBuildAccess.Off) state.Ints["meitou ally build access"] = (int)town.AllyBuildAccess;
+        else state.Ints.Remove("meitou ally build access");
         hand.Write(state, "hand");
         state.Strings["faction"] = playerFactionId;
         state.Strings["instance"] = instanceId;

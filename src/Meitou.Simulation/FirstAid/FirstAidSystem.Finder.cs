@@ -952,7 +952,7 @@ public sealed partial class FirstAidSystem
         // no combat test: the original's finder has none (FUN_14099e240)
         if (cold.Medical is not { Incapacitated: false } own || cold.Race is not { } ownRace || cold.Stats is not { } stats || !HasWorkingArm(cold))
             return (-1, 0);
-        if (OwnKit(cold, ItemInfo.SplintKitFunction) is not { } kit) return (-1, 0);   // the medic's own kit, as the order and the splint use
+        if (AvailableKit(world, cold, ItemInfo.SplintKitFunction) is not { } kit) return (-1, 0);   // own kit first, then delegated supply
 
         // No fight test in the original finder (FUN_14099e240) and the job keeps a positive desire (FUN_140998410): a player's splint job runs during
         // a fight, as the Medic job does.
