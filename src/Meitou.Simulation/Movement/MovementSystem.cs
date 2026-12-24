@@ -2719,7 +2719,7 @@ public sealed partial class MovementSystem(PathService paths) : ITickSystem, IDi
     /// <summary>
     /// Applies direct velocity through the shared body contact and surface solver.
     /// </summary>
-    static void MoveDirect(World world, int i, float dt, in CharacterHot p, ref CharacterHot n, CharacterCold cold)
+    void MoveDirect(World world, int i, float dt, in CharacterHot p, ref CharacterHot n, CharacterCold cold)
     {
         ref readonly var input = ref cold.DirectMotion;
         if (input.LockFacing)

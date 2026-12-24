@@ -513,7 +513,7 @@ public sealed class ReplicaConnection : IDisposable
     /// <summary>
     /// The query channel used by the four built-in server settings pages.
     /// </summary>
-    internal Settings.ServerRulesChannel ServerRules { get; } = new();
+    internal Settings.ServerRulesChannel ServerRuleSettings { get; } = new();
 
     /// <summary>
     /// Asks the server for the authoritative built-in pages.
@@ -612,8 +612,8 @@ public sealed class ReplicaConnection : IDisposable
         else if (kind == QueryKind.HostMap) HostMap = HostAnswers.ReadMap(answer);
         else if (kind == QueryKind.AlliedMap) _alliedMap.Receive(id, answer);
         else if (kind == QueryKind.HostModSettings) ServerModSettings = HostAnswers.ReadModSettings(answer);
-        else if (kind == QueryKind.ServerRulePages) ServerRules.ReceivePages(id, answer);
-        else if (kind == QueryKind.EditServerRulePage) ServerRules.ReceiveResult(id, answer);
+        else if (kind == QueryKind.ServerRulePages) ServerRuleSettings.ReceivePages(id, answer);
+        else if (kind == QueryKind.EditServerRulePage) ServerRuleSettings.ReceiveResult(id, answer);
     }
 
     /// <summary>

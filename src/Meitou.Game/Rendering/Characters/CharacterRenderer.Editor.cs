@@ -202,7 +202,7 @@ internal sealed unsafe partial class CharacterRenderer
     /// </summary>
     internal float? StageAnimationLength(long key, string name)
     {
-        int index = StageLiveIndex(key);
+        int index = LiveIndex(key);
         if (index < 0) return null;
 
         var asset = _live[index].Asset;

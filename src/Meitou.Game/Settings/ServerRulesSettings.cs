@@ -41,7 +41,7 @@ sealed class ServerRulesSettings
         var connection = replica.Connection;
         long epoch = replica.CurrentSnapshot.Epoch;
         Scope(connection, epoch);
-        var view = connection.ServerRules.Poll(epoch, connection.AskServerRules);
+        var view = connection.ServerRuleSettings.Poll(epoch, connection.AskServerRules);
         Finish(menu, view.Outcome);
 
         bool admin = connection.IsAdmin;
@@ -143,7 +143,7 @@ sealed class ServerRulesSettings
         if (_connection != connection || !connection.IsAdmin || _submitting is not null || !_drafts.TryGetValue(page, out var draft)) return;
 
         var edit = new ServerRulePageEdit(_epoch, page, draft.Revision, new Dictionary<string, string>(draft.Values, StringComparer.Ordinal));
-        if (connection.ServerRules.Submit(edit, connection.ApplyServerRules)) _submitting = page;
+        if (connection.ServerRuleSettings.Submit(edit, connection.ApplyServerRules)) _submitting = page;
         else menu.Notice = Loc.Tr("Could not apply server settings.");
     }
 
