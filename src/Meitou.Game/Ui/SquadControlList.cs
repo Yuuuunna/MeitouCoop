@@ -74,7 +74,7 @@ sealed class SquadControlList(PlayerInterface player)
     /// </summary>
     public void AddBox(List<UiControl> controls, SquadView squad, UiRect box, UiRect clip)
     {
-        var others = ClanSection.ControlMembers(player.Session.CurrentSnapshot);
+        var others = player.FactionWindow.Clans.ControlMembers(player.Session.CurrentSnapshot);
         if (others.Count == 0) return;
 
         string id = squad.Id.ToString(CultureInfo.InvariantCulture);

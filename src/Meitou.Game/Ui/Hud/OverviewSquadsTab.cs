@@ -243,7 +243,7 @@ internal sealed class OverviewSquadsTab
         // Build filtered squad entries and measure dynamic card heights.
         var visible = new List<(SquadView Squad, int Index, List<CharacterId> Members, bool Collapsed, float Height)>(squads.Count);
         float totalH = 0f;
-        int controlled = ClanSection.ControlMembers(player.Session.CurrentSnapshot).Count;
+        int controlled = player.FactionWindow.Clans.ControlMembers(player.Session.CurrentSnapshot).Count;
         bool searching = query.Length > 0;
         for (int i = 0; i < squads.Count; i++)
         {
@@ -331,7 +331,7 @@ internal sealed class OverviewSquadsTab
         if (collapsed) return;
 
         float gridY = headerR.Y + headerR.Height + 7f * s;
-        var others = ClanSection.ControlMembers(player.Session.CurrentSnapshot);
+        var others = player.FactionWindow.Clans.ControlMembers(player.Session.CurrentSnapshot);
         if (others.Count > 0)
         {
             float stripH = ControlStripHeight(others.Count, headerR.Width, s);

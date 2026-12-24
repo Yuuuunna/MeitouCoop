@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Meitou.Data.Ui;
 using Meitou.Simulation;
+using Meitou.Simulation.Factions;
 using Meitou.Simulation.Player;
 
 namespace Meitou.Game.Ui;
@@ -24,6 +25,49 @@ sealed class FactionWindow(PlayerInterface player)
     /// The Faction tab's index in the overview's tabs.
     /// </summary>
     internal const int FactionTab = 1;
+
+    #region Members
+
+    /// <summary>
+    /// The published seat list and whether its viewer plays the local seat.
+    /// </summary>
+    (IReadOnlyList<SeatListing>? Seats, bool Local) _memberSource;
+
+    /// <summary>
+    /// The displayed seats grouped by faction, in roster order.
+    /// </summary>
+    readonly Dictionary<int, List<SeatListing>> _membersByFaction = [];
+
+    /// <summary>
+    /// The seated players shown in a faction's player-facing lists. Network players, including a game's host, have positive seat ids.
+    /// </summary>
+    internal IReadOnlyList<SeatListing> MembersOf(WorldSnapshot snapshot, int faction)
+    {
+        bool local = snapshot.Viewer.SeatId == 0;
+        if (!ReferenceEquals(_memberSource.Seats, snapshot.Players) || _memberSource.Local != local)
+            IndexMembers(snapshot.Players, local);
+
+        return _membersByFaction.TryGetValue(faction, out var members) ? members : [];
+    }
+
+    /// <summary>
+    /// Indexes a newly published roster for the faction interface. For network clients, seat zero belongs to the server.
+    /// </summary>
+    void IndexMembers(IReadOnlyList<SeatListing> seats, bool local)
+    {
+        _membersByFaction.Clear();
+        foreach (var seat in seats)
+        {
+            if (seat.Seat == 0 && !local) continue;
+
+            if (!_membersByFaction.TryGetValue(seat.Faction, out var members)) _membersByFaction.Add(seat.Faction, members = []);
+            members.Add(seat);
+        }
+
+        _memberSource = (seats, local);
+    }
+
+    #endregion
 
     #region Info panel lines
 

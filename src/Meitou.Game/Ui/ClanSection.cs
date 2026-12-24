@@ -182,12 +182,12 @@ sealed class ClanSection(PlayerInterface player)
     /// The players of the viewer's faction, each with their role (docs/simulation.md "Ownership and leadership"); for the owner, Promote on a member
     /// and Demote on a leader.
     /// </summary>
-    static void AddMembers(List<PlayerInterface.HudLine> lines, WorldSnapshot snapshot)
+    void AddMembers(List<PlayerInterface.HudLine> lines, WorldSnapshot snapshot)
     {
         var viewer = snapshot.Viewer;
         bool owner = OwnsFaction(snapshot);
         lines.Add(new(Loc.Tr("---Members---"), "", PlayerInterface.GreyColour));
-        foreach (var member in snapshot.Players.Where(p => p.Faction == viewer.Faction))
+        foreach (var member in player.FactionWindow.MembersOf(snapshot, viewer.Faction))
         {
             string label = PlayerLabel(member) + " | " + RoleName(member.Role);
             string seat = member.Seat.ToString(CultureInfo.InvariantCulture);
@@ -220,12 +220,12 @@ sealed class ClanSection(PlayerInterface player)
     /// <summary>
     /// The other players of the viewer's faction when the viewer owns it: the ones the squads' control ticks name (both UI styles); none otherwise.
     /// </summary>
-    internal static List<SeatListing> ControlMembers(WorldSnapshot snapshot)
+    internal List<SeatListing> ControlMembers(WorldSnapshot snapshot)
     {
         if (!OwnsFaction(snapshot)) return [];
 
         var viewer = snapshot.Viewer;
-        return [.. snapshot.Players.Where(p => p.Faction == viewer.Faction && p.Seat != viewer.SeatId)];
+        return [.. player.FactionWindow.MembersOf(snapshot, viewer.Faction).Where(p => p.Seat != viewer.SeatId)];
     }
 
     /// <summary>
