@@ -74,14 +74,16 @@ sealed class ServerRulesSettings
         bool editable = admin && !pending && !stale;
 
         var mirrored = group.Entries.Select(e => e.Label).ToHashSet(StringComparer.Ordinal);
-        var remasters = local.Where(r => r.Toggle is { Remaster: true }).Select(r => r.Label).ToHashSet(StringComparer.Ordinal);
+        var localByLabel = local.ToLookup(row => row.Label, StringComparer.Ordinal);
         local.RemoveAll(r => mirrored.Contains(r.Label) || r.Label is "All fixes" or "All gameplay changes");
 
-        if (!admin) server.Add(new(Loc.Tr("Log in as a server admin (F10) to change server mod settings."), Locked: true));
-        else if (stale) server.Add(new(Loc.Tr("Server settings changed. Cancel this draft before editing again."), Locked: true));
-        else if (pending) server.Add(new(Loc.Tr("Applying server settings."), Locked: true));
+        string? status = !admin ? Loc.Tr("Log in as a server admin (F10) to change server mod settings.")
+            : stale ? Loc.Tr("Server settings changed. Cancel this draft before editing again.")
+            : pending ? Loc.Tr("Applying server settings.")
+            : null;
+        if (status is not null) server.Add(new(status, Locked: true, GroupId: group.ModId));
 
-        var fields = group.Entries.Select(e => Field(connection, page, e, editable, remasters.Contains(e.Label))).ToList();
+        var fields = group.Entries.Select(e => Field(connection, page, e, editable, localByLabel[e.Label].FirstOrDefault())).ToList();
         if (editable && fields.Any(e => e.Toggle is { Remaster: true }))
         {
             string label = group.ModId == ServerRulePages.Fixes ? "All fixes" : "All gameplay changes";
@@ -93,18 +95,29 @@ sealed class ServerRulesSettings
     }
 
     /// <summary>
-    /// Supplies a staged row to the common slider, switch and choice implementation.
+    /// Supplies a staged row to the common slider, switch and choice implementation, carrying over the local row's help and side labels.
     /// </summary>
-    SettingsMenu.Entry Field(ReplicaConnection connection, ServerRulePageView page, ServerModSettingEntry entry, bool editable, bool remaster)
+    SettingsMenu.Entry Field(ReplicaConnection connection, ServerRulePageView page, ServerModSettingEntry entry, bool editable,
+        SettingsMenu.Entry? local)
     {
         string Read() => _drafts.TryGetValue(page.Group.ModId, out var draft) && draft.Values.TryGetValue(entry.Key, out var value)
             ? value : entry.Value;
         var row = ModSettingsRows.ServerSettingEntry(entry, $"server-rule:{page.Group.ModId}:{entry.Key}", Read,
             value => Stage(connection, page, entry, value));
 
-        if (row.Toggle is { } toggle && remaster) row = row with { Toggle = toggle with { Remaster = true } };
+        if (row.Toggle is { } toggle && local?.Toggle is { Remaster: true } sides)
+            row = row with { Toggle = toggle with { Remaster = true, OnOff = sides.OnOff } };
 
-        return row with { Changed = Read() != entry.Value, Locked = !editable };
+        if (entry.Key == "DyeAllGear" && row.Choice is { } choice && local?.Choice is { } dye)
+            row = row with { Choice = choice with { Options = dye.Options } };
+
+        return row with
+        {
+            Hint = entry.Hint ?? local?.Hint ?? "",
+            Changed = Read() != entry.Value,
+            Locked = !editable,
+            GroupId = page.Group.ModId,
+        };
     }
 
     /// <summary>
@@ -131,8 +144,8 @@ sealed class ServerRulesSettings
         Draft? draft, bool editable, bool pending)
     {
         string id = page.Group.ModId;
-        rows.Add(new(Loc.Tr("Apply to server"), Run: () => Apply(menu, connection, id), Locked: !editable || draft is null));
-        rows.Add(new(Loc.Tr("Cancel"), Run: () => _drafts.Remove(id), Locked: pending || draft is null));
+        rows.Add(new(Loc.Tr("Apply to server"), Run: () => Apply(menu, connection, id), Locked: !editable || draft is null, GroupId: id));
+        rows.Add(new(Loc.Tr("Cancel"), Run: () => _drafts.Remove(id), Locked: pending || draft is null, GroupId: id));
     }
 
     /// <summary>
@@ -184,8 +197,8 @@ sealed class ServerRulesSettings
     /// </summary>
     static string? Page(int index) => index switch
     {
-        3 => ServerRulePages.Controls,
-        4 => ServerRulePages.Advanced,
+        SettingsMenu.ControlsPageIndex => ServerRulePages.Controls,
+        SettingsMenu.AdvancedPageIndex => ServerRulePages.Advanced,
         6 => ServerRulePages.Gameplay,
         7 => ServerRulePages.Fixes,
         _ => null,

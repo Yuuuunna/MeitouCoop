@@ -218,7 +218,7 @@ internal sealed class OverviewFactionTab
         var innerR = new UiRect(wellR.X + pad, listTop, wellR.Width - pad * 2f - 10f * s, MathF.Max(10f, wellR.Y + wellR.Height - pad - listTop));
         float rowH = 28f * s, rowGap = 4f * s;
 
-        List<SeatListing>? expandedMembers = showMembers ? MembersOf(snapshot, _selectedFaction) : null;
+        List<SeatListing>? expandedMembers = showMembers ? SortMembers(player.FactionWindow.MembersOf(snapshot, _selectedFaction)) : null;
         var diplomacy = showMembers ? player.FactionWindow.Diplomacy.Lines(snapshot, _selectedFaction) : [];
         float expandedH = expandedMembers is not null ? CardHeight(expandedMembers.Count, diplomacy.Count, s) + rowGap : 0f;
         float contentH = factions.Count * (rowH + rowGap) + expandedH;
@@ -252,7 +252,7 @@ internal sealed class OverviewFactionTab
 
                 if (rowR.Y + rowR.Height >= innerR.Y && rowR.Y <= innerR.Y + innerR.Height)
                 {
-                    int memberCount = isHuman ? CountMembers(snapshot, row.Faction) : 0;
+                    int memberCount = isHuman ? player.FactionWindow.MembersOf(snapshot, row.Faction).Count : 0;
                     bool own = row.Faction == snapshot.Viewer.Faction;
                     var look = new RowLook(isHuman, expanded, own, memberCount, DiplomacySection.Tag(snapshot, row.Faction),
                         DiplomacySection.Shown(snapshot, row.Faction));
@@ -357,7 +357,7 @@ internal sealed class OverviewFactionTab
 
             bool isHuman = humanIds is not null && humanIds.Contains(row.Faction);
             if (_playerFilter is { } players && players != isHuman) continue;
-            if (needle.Length > 0 && !MatchesSearch(snapshot, row, isHuman, needle)) continue;
+            if (needle.Length > 0 && !MatchesSearch(row, isHuman ? player.FactionWindow.MembersOf(snapshot, row.Faction) : [], needle)) continue;
 
             filtered.Add(row);
         }
@@ -368,39 +368,14 @@ internal sealed class OverviewFactionTab
     /// <summary>
     /// Returns true if <paramref name="row"/> matches <paramref name="needle"/> by faction name or by any member's player name.
     /// </summary>
-    static bool MatchesSearch(WorldSnapshot snapshot, FactionListRow row, bool isHuman, string needle)
-    {
-        if ((row.Name ?? "").Contains(needle, StringComparison.OrdinalIgnoreCase)) return true;
-        if (!isHuman) return false;
-
-        for (int i = 0; i < snapshot.Players.Count; i++)
-        {
-            var seat = snapshot.Players[i];
-            if (seat.Faction == row.Faction && seat.Name.Contains(needle, StringComparison.OrdinalIgnoreCase)) return true;
-        }
-
-        return false;
-    }
+    static bool MatchesSearch(FactionListRow row, IReadOnlyList<SeatListing> members, string needle) =>
+        (row.Name ?? "").Contains(needle, StringComparison.OrdinalIgnoreCase)
+        || members.Any(seat => seat.Name.Contains(needle, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Counts how many seated players belong to <paramref name="faction"/>.
+    /// Orders the faction's displayed members online first, then by role and name.
     /// </summary>
-    static int CountMembers(WorldSnapshot snapshot, int faction)
-    {
-        int count = 0;
-        for (int i = 0; i < snapshot.Players.Count; i++)
-        {
-            if (snapshot.Players[i].Faction == faction) count++;
-        }
-
-        return count;
-    }
-
-    /// <summary>
-    /// Returns all seated players belonging to <paramref name="faction"/>, online first, then by role and name.
-    /// </summary>
-    static List<SeatListing> MembersOf(WorldSnapshot snapshot, int faction) => [.. snapshot.Players
-        .Where(p => p.Faction == faction)
+    static List<SeatListing> SortMembers(IReadOnlyList<SeatListing> members) => [.. members
         .OrderBy(p => p.Away ? 1 : 0)
         .ThenBy(p => RoleSortOrder(p.Role))
         .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)];

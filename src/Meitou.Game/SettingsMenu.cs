@@ -1364,7 +1364,7 @@ sealed class SettingsMenu(PlayerInterface player, SettingsPanel values, InputBin
                 break;
         }
 
-        if (Visible && !Window.Minimized && !Search.Active && page == Page) _serverRules.AddRows(this, page, result);
+        if (Visible && !Window.Minimized) _serverRules.AddRows(this, page, result);
 
         return result;
     }

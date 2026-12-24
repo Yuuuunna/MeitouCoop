@@ -530,3 +530,6 @@ launchSettings.json
 
 # Native libraries built for older macOS releases
 macos-runtime/
+
+# Local packaging helper
+/export-packages.ps1

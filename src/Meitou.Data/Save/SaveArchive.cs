@@ -190,7 +190,7 @@ public static class SaveArchive
         string manifestPath = Path.Combine(root, ManifestFileName);
 
         if (File.Exists(manifestPath))
-            return ParseManifestFile(manifestPath, root);
+            return ParseManifestFile(manifestPath);
 
         // Support raw legacy Coop directories containing world/quick.save + multiplayer.json/metadata.json without manifest.json.
         string worldDir = Path.Combine(root, "world");
@@ -758,10 +758,56 @@ public static class SaveArchive
         writer.WriteEndObject();
     }
 
-    static SaveArchiveManifest ParseManifestFile(string manifestPath, string archiveRoot)
+    // The list and retention policy need the same header as restore, without retaining file paths or hashes.
+    internal static (string SaveName, DateTimeOffset CreatedUtc, SaveArchiveSummary? Summary) ReadHeader(string manifestPath)
     {
-        byte[] bytes = File.ReadAllBytes(manifestPath);
-        using var doc = JsonDocument.Parse(bytes);
+        using var stream = File.OpenRead(manifestPath);
+        using var doc = JsonDocument.Parse(stream);
+        var root = doc.RootElement;
+        if (!TryGetPropertyCaseInsensitive(root, "files", out var files) || files.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException($"Missing file list in '{manifestPath}'.");
+
+        // Keep malformed entries out of retention without decoding their strings.
+        foreach (var entry in files.EnumerateArray())
+        {
+            if (!TryGetPropertyCaseInsensitive(entry, "name", out var name) || name.ValueKind != JsonValueKind.String)
+                throw new InvalidDataException($"Missing file name in '{manifestPath}'.");
+            if (!TryGetPropertyCaseInsensitive(entry, "sha256", out var sha) || sha.ValueKind != JsonValueKind.String)
+                throw new InvalidDataException($"Missing file hash in '{manifestPath}'.");
+        }
+        return ReadHeader(root, manifestPath);
+    }
+
+    static (string SaveName, DateTimeOffset CreatedUtc, SaveArchiveSummary? Summary) ReadHeader(JsonElement root, string manifestPath)
+    {
+        string saveName = ReadString(root, "saveName") ?? Path.GetFileName(Path.GetDirectoryName(manifestPath)!);
+
+        DateTimeOffset createdUtc = ReadString(root, "createdUtc") is { } rawTime
+            && DateTimeOffset.TryParse(rawTime, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedTime)
+            ? parsedTime.ToUniversalTime()
+            : new DateTimeOffset(File.GetLastWriteTimeUtc(manifestPath), TimeSpan.Zero);
+
+        SaveArchiveSummary? summary = null;
+        if (TryGetPropertyCaseInsensitive(root, "summary", out var sumElem) && sumElem.ValueKind == JsonValueKind.Object)
+        {
+            summary = new SaveArchiveSummary(
+                ReadString(sumElem, "playerName") ?? "",
+                ReadDouble(sumElem, "gameTime", 0),
+                ReadInt(sumElem, "day", 1),
+                ReadLong(sumElem, "money", 0),
+                ReadInt(sumElem, "squadCount", 0),
+                ReadInt(sumElem, "characterCount", 0),
+                ReadInt(sumElem, "clanCount", 0),
+                ReadInt(sumElem, "playerMode", 0));
+        }
+
+        return (saveName, createdUtc, summary);
+    }
+
+    static SaveArchiveManifest ParseManifestFile(string manifestPath)
+    {
+        using var stream = File.OpenRead(manifestPath);
+        using var doc = JsonDocument.Parse(stream);
         var root = doc.RootElement;
 
         int version = ReadInt(root, "version", PackedVersion);
@@ -769,13 +815,7 @@ public static class SaveArchive
             ? parsedId
             : Guid.Empty;
         string? format = ReadString(root, "format");
-        string saveName = ReadString(root, "saveName") ?? new DirectoryInfo(archiveRoot).Name;
-
-        DateTimeOffset createdUtc = ReadString(root, "createdUtc") is { } rawTime
-            && DateTimeOffset.TryParse(rawTime, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedTime)
-            ? parsedTime.ToUniversalTime()
-            : new DateTimeOffset(File.GetLastWriteTimeUtc(manifestPath), TimeSpan.Zero);
-
+        var (saveName, createdUtc, summary) = ReadHeader(root, manifestPath);
         string? layoutSha = ReadString(root, "layoutSha256");
         string? archiveSha = ReadString(root, "archiveSha256");
 
@@ -791,20 +831,6 @@ public static class SaveArchive
                     ?? throw new InvalidDataException($"Manifest entry '{name}' in '{manifestPath}' is missing 'sha256'.");
                 files.Add(new SaveArchiveFileEntry(name, length, sha));
             }
-        }
-
-        SaveArchiveSummary? summary = null;
-        if (TryGetPropertyCaseInsensitive(root, "summary", out var sumElem) && sumElem.ValueKind == JsonValueKind.Object)
-        {
-            summary = new SaveArchiveSummary(
-                ReadString(sumElem, "playerName") ?? "",
-                ReadDouble(sumElem, "gameTime", 0),
-                ReadInt(sumElem, "day", 1),
-                ReadLong(sumElem, "money", 0),
-                ReadInt(sumElem, "squadCount", 0),
-                ReadInt(sumElem, "characterCount", 0),
-                ReadInt(sumElem, "clanCount", 0),
-                ReadInt(sumElem, "playerMode", 0));
         }
 
         bool isLegacyPaths = !string.Equals(format, UpstreamFormatTag, StringComparison.OrdinalIgnoreCase)

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Meitou.Data.Fcs;
 using Meitou.Simulation.Bodies;
 using Meitou.Simulation.Factions;
 using Meitou.Simulation.Movement;
@@ -321,5 +322,182 @@ public sealed partial class PopulationSystem
 
         squad.Members.Add(id);
         if (leads && squad.Leader.IsNone) squad.Leader = id;
+    }
+
+    /// <summary>
+    /// Ensures an unloaded non-player platoon has its real members materialized in <see cref="Platoon.Stored"/> without allocating
+    /// <see cref="CharacterTable"/> slots, NavMesh queries, or 3D state (serial phase). Returns true when <see cref="Platoon.Stored"/> is ready.
+    /// </summary>
+    public bool EnsurePlatoonStored(World world, int platoonId) =>
+        world.Platoons.Find(platoonId) is { } platoon && EnsurePlatoonStored(world, platoon);
+
+    /// <summary>
+    /// <see cref="EnsurePlatoonStored(World, int)"/> for an already resolved <paramref name="platoon"/>.
+    /// </summary>
+    public bool EnsurePlatoonStored(World world, Platoon platoon)
+    {
+        if (world.Characters.Phase == TablePhase.Parallel)
+            throw new InvalidOperationException("EnsurePlatoonStored requires a serial phase.");
+
+        if (platoon.Stored is not null) return true;
+        if (platoon.State != PlatoonState.Unloaded || platoon.Dead) return false;
+        if (platoon.Faction >= 0 && _data.IsPlayerFaction(world, platoon.Faction)) return false;
+
+        if (platoon.Saved is { } saved && world.Saved is { } context)
+            return EnsureSavedPlatoonStored(world, platoon, saved, context);
+
+        return EnsureFreshPlatoonStored(world, platoon);
+    }
+
+    /// <summary>
+    /// Materializes an unloaded fresh (never-loaded) platoon into <see cref="Platoon.Stored"/> using the native template and assembly pipeline.
+    /// </summary>
+    bool EnsureFreshPlatoonStored(World world, Platoon platoon)
+    {
+        var built = BuildRoamer(platoon.TemplateId, platoon.Faction, platoon.Key, world.Seed, platoon.Position,
+            platoon.MemberCap, platoon.SpawnOverrides, platoon.Origin, CustomizersOf(world), world.Tick);
+        if (built is null) return false;
+
+        var gated = GateUniques(world, built, platoon.Id, platoon.Origin);
+        if (gated.Count == 0) return false;
+
+        var site = (uint)platoon.Origin < (uint)_data.Sites.Count ? _data.Sites[platoon.Origin] : null;
+        var stored = new StoredSquad
+        {
+            Name = built.Plan.Template.Name,
+            Pinned = platoon.Pinned,
+            Package = platoon.Package,
+            Anchor = platoon.Position,
+            StoredTick = world.Tick,
+            StoredHours = world.GameHours,
+        };
+
+        bool hasLeader = false;
+        for (int i = 0; i < gated.Count; i++)
+        {
+            var member = BuildStoredMember(world, platoon, built, gated[i], i, site, ref hasLeader);
+            stored.Members.Add(member);
+        }
+
+        EnsureStoredLeader(stored.Members);
+        platoon.Stored = stored;
+        platoon.Size = stored.Members.Count;
+        platoon.Unmade = false;
+        return true;
+    }
+
+    /// <summary>
+    /// Builds one <see cref="StoredMember"/> headlessly from a gated <see cref="BuiltMember"/> without touching <see cref="World.Characters"/>.
+    /// </summary>
+    StoredMember BuildStoredMember(World world, Platoon platoon, BuiltSquad built, BuiltMember member, int index,
+        TownSite? site, ref bool hasLeader)
+    {
+        var plan = member.Plan;
+        var record = _data.Db.Find(plan.RecordId);
+        var race = _assembly.RaceOf(plan.RecordId, member.Appearance);
+        ulong memberKey = Rng.Hash(world.Seed, platoon.Key, RngPurpose.Spawn, (ulong)index);
+        float x = platoon.Position.X + plan.Offset.X;
+        float z = platoon.Position.Y + plan.Offset.Y;
+        float y = world.Walkability.GroundHeight(x, z);
+        float yaw = Rng.Float(Rng.Hash(world.Seed, platoon.Key, RngPurpose.Spawn, 0x1000UL + (ulong)index)) * MathF.Tau;
+        var hot = new CharacterHot { Position = new Vector3(x, y, z), Yaw = yaw, Health = 100, Mode = SpeedMode.Walk };
+        var cold = new CharacterCold
+        {
+            Name = SpawnName(world, record, member.Appearance, platoon.Id, plan.Index) ?? record?.Name ?? plan.RecordId,
+            Faction = built.Faction,
+            Appearance = member.Appearance,
+            RecordId = plan.RecordId,
+            SquadId = -1,
+            Role = (int)plan.Role,
+            IsPlayer = false,
+            Orders = CharacterOrders.None,
+            FootprintRadius = race?.GetFloat("pathfind footprint radius") ?? 0,
+        };
+
+        _assembly.Attach(memberKey, cold, ref hot, record, race, world.Seed, plan.Age);
+        if (record is { Type: FcsRecordType.AnimalCharacter } && cold.Inventory is { } carried)
+            Items.PackLoad.Fill(_data, world.VendorTables, carried, record, built.Plan.Template, true, built.Faction, world.Seed, memberKey);
+        if (plan.Malnourished && cold is { Race.IsRobot: false, Medical: { } medical })
+            medical.Hunger = 1.7f;
+
+        ApplyRecordSlave(world, cold, record, site);
+        cold.Bounties = Crime.SpawnBounties.Roll(_data, record, world.Seed, memberKey, world.Tick);
+        string? factionId = (uint)built.Faction < (uint)_data.Factions.Count ? _data.FactionRecord(built.Faction).Id : null;
+        cold.Personality = Dialogue.Personality.Roll(_data.Db, plan.RecordId, factionId,
+            Rng.Hash(world.Seed, memberKey, RngPurpose.Dialogue, 0x9E75));
+
+        bool leads = !hasLeader && plan.Role == SquadRole.Leader;
+        if (leads) hasLeader = true;
+        return new StoredMember(cold, hot.Position, yaw, leads);
+    }
+
+    /// <summary>
+    /// Materializes a save-loaded platoon's members into <see cref="Platoon.Stored"/> without allocating <see cref="CharacterTable"/> slots.
+    /// </summary>
+    bool EnsureSavedPlatoonStored(World world, Platoon platoon, Saving.SavedPlatoon saved, Saving.SavedPopulation context)
+    {
+        var prepared = Saving.SavedCharacters.Prepare(saved, _data, context.Appearances, context);
+        if (prepared.Count == 0) return false;
+
+        string name = _data.Db.Find(platoon.TemplateId)?.Name ?? saved.Name;
+        var home = saved.Pinned && (uint)platoon.Origin < (uint)_data.Sites.Count
+            ? Saving.SavedCharacters.SavedHome(world, saved, _data.Sites[platoon.Origin])
+            : null;
+        var stored = new StoredSquad
+        {
+            Name = name,
+            Pinned = saved.Pinned,
+            HomeBuilding = home,
+            Shop = saved.Shop,
+            HomeFilled = true,
+            Package = platoon.Package,
+            Ai = saved.Ai,
+            Anchor = platoon.Position,
+            StoredTick = world.Tick,
+            StoredHours = world.GameHours,
+            RetainMemberRecords = true,
+        };
+
+        var notes = new List<string>();
+        foreach (var (m, parts) in prepared)
+        {
+            var pos = m.Position ?? parts.Source.Position;
+            float yaw = m.Position is null ? Saving.SaveRotation.YawOf(parts.Source.Rotation) : m.Yaw;
+            var cold = m.Cold ?? Saving.SavedCharacters.BuildStoredCold(world, parts, saved.Name, platoon.Faction,
+                context.PlayerFaction, pos, _data, _assembly, context, m.Bounties, notes);
+            m.Cold = null;
+
+            bool dead = cold.DiedTick >= 0 || cold.Medical is { Dead: true };
+            bool leads = !dead && (m.Position is not null ? m.Leader : parts.Source.IsLeader);
+            if (dead) stored.Dead.Add(new StoredMember(cold, pos, yaw, false));
+            else stored.Members.Add(new StoredMember(cold, pos, yaw, leads));
+        }
+
+        foreach (var n in notes) context.Log(n);
+        if (stored.Members.Count == 0 && stored.Dead.Count == 0) return false;
+
+        EnsureStoredLeader(stored.Members);
+        platoon.Stored = stored;
+        platoon.Size = stored.Members.Count;
+        platoon.Unmade = false;
+        return true;
+    }
+
+    /// <summary>
+    /// Ensures at least one living member in <paramref name="members"/> carries the leader flag (preferring a non-animal).
+    /// </summary>
+    static void EnsureStoredLeader(List<StoredMember> members)
+    {
+        if (members.Count == 0) return;
+        for (int i = 0; i < members.Count; i++)
+            if (members[i].Leader) return;
+
+        int pick = 0;
+        for (int i = 0; i < members.Count; i++)
+        {
+            if (!SquadRegistry.IsAnimal(members[i].Cold)) { pick = i; break; }
+        }
+
+        members[pick] = members[pick] with { Leader = true };
     }
 }

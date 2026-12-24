@@ -546,6 +546,8 @@ public sealed partial class PopulationSystem
     /// </summary>
     float StandInSpeed(Platoon p, float d)
     {
+        if (p.ModSpeed > 0 && float.IsFinite(p.ModSpeed)) return MathF.Min(p.ModSpeed, StandInSpeedCap);
+
         bool far = d > _settings.StandInFarDistance;
         float speed = p.Job switch
         {
@@ -2143,6 +2145,20 @@ public sealed partial class PopulationSystem
 
         p.Held = true;
         p.HoldOwner = mod;
+        return true;
+    }
+
+    /// <summary>
+    /// Sets a platoon's opt-in off-screen movement speed override in world units per second (0 restores vanilla <c>StandInSpeed</c>).
+    /// Serial phases only.
+    /// </summary>
+    public static bool SetPlatoonSpeed(World world, int platoonId, float speed)
+    {
+        if (world.Characters.Phase == TablePhase.Parallel)
+            throw new InvalidOperationException("SetPlatoonSpeed requires a serial phase.");
+
+        if (!float.IsFinite(speed) || speed < 0 || world.Platoons.Find(platoonId) is not { } p) return false;
+        p.ModSpeed = speed;
         return true;
     }
 

@@ -112,6 +112,7 @@ public sealed class WorldSession : ClientSession
         next.Floaters = World.Floaters;   // the events keep their floater queue across the swap (setup raises some before it is plugged again)
         (next.NearRadius, next.GiganticNearRadius) = (World.NearRadius, World.GiganticNearRadius);   // the host's (NearReach)
         next.FormationDrag = World.FormationDrag;
+        next.ServerDyeAllGear = World.ServerDyeAllGear;
         next.SquadFormations = World.SquadFormations;
         WorldSwitch.CopyAll(World, next);
         next.ActionLog = World.ActionLog;

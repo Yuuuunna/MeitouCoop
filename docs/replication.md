@@ -322,7 +322,7 @@ answer for any seat); `ISnapshotSource.Publish(world)` keeps its signature (its 
 | `Rules` | Public | `WorldRules`: the seed, the `WorldSwitch` flags (the Fixes and gameplay pages), `Luckyren`, `StorageLevelsApply`, `GroundItems.Limit` and a copy of the population's `BodyOptions` (size limits, damage multiplier, experience rates) | the same object while unchanged |
 | `RulesRevision` | Public | counts the changes of `Rules` |  |
 | `HumanFactions` | Public | every human faction (`PlayerRoster.Factions`): index, string id, the name its players gave it, whether it is a clan | compared with the last list without building one; the same list while unchanged |
-| `Players` | Public | the session's seats: seat number, faction index, the player's name, whether nobody holds it (`SeatListing`; no identity: "Moderation"); the overview's Clan tab lists them | compared with the last list without building one; the same list while unchanged |
+| `Players` | Public | the session's seats: seat number, faction index, the player's name, whether nobody holds it (`SeatListing`; no identity: "Moderation"). The faction interface excludes seat 0 from network clients' member lists, counts and searches | compared with the last list without building one; the same list while unchanged |
 | `Treaties` | Public | `FactionRelations.Treaties` |  |
 | `FactionDirectory` | Public | every faction of the world's faction list by its place: record id, name, whether it is a pseudo faction (`FactionEntry`); what a replica, which has no `PopData`, names factions by | cached by the relations instance and `FactionRelations.Total`; the same list while unchanged |
 | `Sites` | Public | the placed towns by site index: id, name, position, secret (`SiteView`); with `Towns` (the viewer's knowledge by the same index) what a replica's `towns` and map name towns by, and the town block its build ghosts are tested against | made with `LevelViews`, again with the level data |
@@ -1591,7 +1591,8 @@ Whatever the rules, the characters of players who are not there leave the world 
   the server does not check `MoveBuilding`). `freeBuildingMoves` (`--free-building-moves`) leaves each client to its own setting; a server the
   Host game window starts (`--stop-with-host`) never limits them.
 - `dyeAllGear` (`--dye-all-gear <off|per-item|on>`, default `per-item`) sets how extra player gear marked `dont colorise` handles dyes for
-  every client (`WorldRules.DyeAllGear`, protocol 80; *Dye all colourable player gear* is shown greyed and tagged "Overridden by host"):
+  every client (`WorldRules.DyeAllGear`, protocol 80). Admins can change *Dye all colourable player gear* in Advanced and apply it
+  to the server. The saved Advanced override takes precedence over the launch option. Other players see a read-only choice.
   `per-item` lets players enable dye per item while leaving extra gear undyed by default, `on` dyes it by default, and `off` honours
   `dont colorise` (and the server rejects enabling dye on exempt gear).
 - `mutualWar` (`--mutual-war`) turns [mutual war](simulation.md#mutual-war) on at each world the server starts (`HubSettings.MutualWar`, a

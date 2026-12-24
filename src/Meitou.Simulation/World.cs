@@ -282,6 +282,7 @@ public sealed partial class World : IDisposable
         Settings = settings;
         NoOfflineFood = settings.Server?.NoOfflineFood == true;
         Christmas = new ChristmasState { Parts = settings.ChristmasParts };
+        ServerDyeAllGear = settings.Server?.DyeAllGear;
         SetTickSeconds(settings.TickSeconds);
         GameHours = settings.StartHours;
         Walkability = walkability;
@@ -915,7 +916,7 @@ public sealed partial class World : IDisposable
     /// <summary>
     /// The server's equipment dye mode (<see cref="ServerScaling.DyeAllGear"/>); null outside a server.
     /// </summary>
-    public Data.Gameplay.GearDyeMode? ServerDyeAllGear => Settings.Server?.DyeAllGear;
+    public Data.Gameplay.GearDyeMode? ServerDyeAllGear { get; set; }
 
     /// <summary>
     /// The registers of tracked item copies items leaving the world are told to (<see cref="Trading.ItemsGone"/>), made at the first.

@@ -80,7 +80,7 @@ internal sealed class OverviewCoalitionPanel
         }
         else
         {
-            DrawCoalitionSummary(canvas, snap, coal, x, y, w, s);
+            DrawCoalitionSummary(canvas, player.FactionWindow, snap, coal, x, y, w, s);
             y += 22f * s;
             bottom -= 38f * s;
             DrawCoalitionActions(canvas, player, coal.LeadFaction == own, leads, x, bottom + 8f * s, w, s);
@@ -237,11 +237,9 @@ internal sealed class OverviewCoalitionPanel
     /// <summary>
     /// Shows the size of the viewer's coalition and where to invite more factions.
     /// </summary>
-    static void DrawCoalitionSummary(KitCanvas canvas, WorldSnapshot snap, CoalitionView coal, float x, float y, float w, float s)
+    static void DrawCoalitionSummary(KitCanvas canvas, FactionWindow factions, WorldSnapshot snap, CoalitionView coal, float x, float y, float w, float s)
     {
-        int totalPlayers = 0;
-        for (int i = 0; i < coal.Members.Count; i++) totalPlayers += CountPlayers(snap, coal.Members[i]);
-
+        int totalPlayers = CountPlayers(factions, snap, coal.Members);
         string summary = Loc.Tr("{1} factions · {2} players · Invite factions from the Relations list", coal.Members.Count, totalPlayers);
         canvas.Renderer.DrawText(canvas.Renderer.FitText(summary, w, 11.5f * s), x, y, 11.5f * s, canvas.Tokens.BrassLight);
     }
@@ -272,15 +270,15 @@ internal sealed class OverviewCoalitionPanel
         var rim = isOwn ? canvas.Tokens.BrassLight with { W = 0.70f } : canvas.Tokens.PlateRim with { W = 0.35f };
         canvas.Renderer.Rect(rowR, fill, 3f * s, rim, 1f);
 
-        bool online = HasOnlinePlayer(snap, fac);
+        var members = player.FactionWindow.MembersOf(snap, fac);
+        bool online = members.Any(static member => !member.Away);
         float dot = 7f * s;
         canvas.Renderer.Rect(new UiRect(rowR.X + 8f * s, rowR.Y + (rowR.Height - dot) * 0.5f, dot, dot),
             online ? canvas.Tokens.Good : canvas.Tokens.GreyedBright, dot * 0.5f);
 
         string name = player.ShownFactionName(fac) ?? "";
         if (fac == coal.LeadFaction) name += " · " + Loc.Tr("Lead");
-        int players = CountPlayers(snap, fac);
-        string meta = Loc.Tr("{1}p", players);
+        string meta = Loc.Tr("{1}p", members.Count);
 
         float rightEdge = rowR.X + rowR.Width - 6f * s;
         if (canManage && !isOwn)
@@ -432,7 +430,8 @@ internal sealed class OverviewCoalitionPanel
         canvas.Renderer.DrawText(canvas.Renderer.FitText(sideBText, w - pad * 2f, 11f * s), x + pad, cy, 11f * s, canvas.Tokens.Main);
         cy += 18f * s;
 
-        DrawForceParityBar(canvas, snap, prop.SideA, prop.SideB, new UiRect(x + pad, cy, w - pad * 2f, 8f * s));
+        DrawForceParityBar(canvas, CountPlayers(player.FactionWindow, snap, prop.SideA), CountPlayers(player.FactionWindow, snap, prop.SideB),
+            new UiRect(x + pad, cy, w - pad * 2f, 8f * s));
         cy += 14f * s;
 
         float btnW = 92f * s;
@@ -474,7 +473,8 @@ internal sealed class OverviewCoalitionPanel
         canvas.Renderer.DrawText(canvas.Renderer.FitText(war.Name, w, titleSize), x, cy, titleSize, canvas.Tokens.PaperLight);
         cy += 24f * s;
 
-        DrawForceParityBar(canvas, snap, war.SideA, war.SideB, new UiRect(x, cy, w, 5f * s));
+        DrawForceParityBar(canvas, CountPlayers(player.FactionWindow, snap, war.SideA), CountPlayers(player.FactionWindow, snap, war.SideB),
+            new UiRect(x, cy, w, 5f * s));
         cy += 13f * s;
 
         float gap = 8f * s;
@@ -552,7 +552,7 @@ internal sealed class OverviewCoalitionPanel
             }
 
             string name = player.ShownFactionName(fac) ?? "";
-            string stat = Loc.Tr("{1}p", CountPlayers(snap, fac));
+            string stat = Loc.Tr("{1}p", player.FactionWindow.MembersOf(snap, fac).Count);
             if (kos > 0) stat += "  ·  " + Loc.Tr("{1} KO", kos);
             if (fac == leader) stat = Loc.Tr("War lead") + "  ·  " + stat;
 
@@ -582,8 +582,8 @@ internal sealed class OverviewCoalitionPanel
         }
 
         var (sideA, sideB) = DiplomacySection.ComputeBelligerents(snap, own, _declareWarTarget);
-        int playersA = sideA.Sum(f => Math.Max(1, CountPlayers(snap, f)));
-        int playersB = sideB.Sum(f => Math.Max(1, CountPlayers(snap, f)));
+        int playersA = CountPlayers(player.FactionWindow, snap, sideA);
+        int playersB = CountPlayers(player.FactionWindow, snap, sideB);
 
         // Dim backdrop across the Faction tab
         canvas.Renderer.Rect(tabBounds, new Vector4(0.03f, 0.02f, 0.02f, 0.72f), 4f * s);
@@ -628,7 +628,7 @@ internal sealed class OverviewCoalitionPanel
         string parityRight = Loc.Tr("Defenders: {1} players", playersB);
         MeitouPanelHelpers.DrawLabelValue(canvas, parityLeft, parityRight, CoalitionGold, canvas.Tokens.BadBright, x, w, y, 11f * s, s);
         y += 16f * s;
-        DrawForceParityBar(canvas, snap, sideA, sideB, new UiRect(x, y, w, 9f * s));
+        DrawForceParityBar(canvas, playersA, playersB, new UiRect(x, y, w, 9f * s));
         y += 18f * s;
 
         // Confirm & Cancel buttons
@@ -684,13 +684,10 @@ internal sealed class OverviewCoalitionPanel
     /// <summary>
     /// Draws a horizontal Side A vs Side B force balance bar weighted by seated player counts.
     /// </summary>
-    static void DrawForceParityBar(KitCanvas canvas, WorldSnapshot snap, IReadOnlyList<int> sideA, IReadOnlyList<int> sideB, UiRect r)
+    static void DrawForceParityBar(KitCanvas canvas, int playersA, int playersB, UiRect r)
     {
-        int pA = 0;
-        for (int i = 0; i < sideA.Count; i++) pA += Math.Max(1, CountPlayers(snap, sideA[i]));
-        int pB = 0;
-        for (int i = 0; i < sideB.Count; i++) pB += Math.Max(1, CountPlayers(snap, sideB[i]));
-        float fracA = (float)pA / Math.Max(1, pA + pB);
+        int total = playersA + playersB;
+        float fracA = total > 0 ? (float)playersA / total : 0.5f;
 
         canvas.Renderer.Rect(r, UiTokens.Rgba(12, 9, 8, 0.95f), 2f, canvas.Tokens.PlateRim with { W = 0.35f }, 1f);
         float wA = r.Width * fracA;
@@ -699,31 +696,10 @@ internal sealed class OverviewCoalitionPanel
     }
 
     /// <summary>
-    /// Counts seated players belonging to <paramref name="faction"/>.
+    /// Counts the displayed players across the given factions.
     /// </summary>
-    static int CountPlayers(WorldSnapshot snap, int faction)
-    {
-        int n = 0;
-        for (int i = 0; i < snap.Players.Count; i++)
-        {
-            if (snap.Players[i].Faction == faction) n++;
-        }
-
-        return n;
-    }
-
-    /// <summary>
-    /// Whether any seated player of <paramref name="faction"/> is currently online (not away).
-    /// </summary>
-    static bool HasOnlinePlayer(WorldSnapshot snap, int faction)
-    {
-        for (int i = 0; i < snap.Players.Count; i++)
-        {
-            if (snap.Players[i].Faction == faction && !snap.Players[i].Away) return true;
-        }
-
-        return false;
-    }
+    static int CountPlayers(FactionWindow factions, WorldSnapshot snap, IReadOnlyList<int> side) =>
+        side.Sum(faction => factions.MembersOf(snap, faction).Count);
 
     /// <summary>
     /// Simple word wrapper for short description text inside <paramref name="maxW"/>.

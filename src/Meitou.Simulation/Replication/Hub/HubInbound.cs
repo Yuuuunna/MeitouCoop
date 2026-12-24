@@ -81,7 +81,11 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
     /// </summary>
     static void LeaveSeat(World world, HubClient client, List<HubClient> rest)
     {
-        if (client.Seat is not { } seat || rest.Any(c => c.Seat == seat)) return;
+        if (client.Seat is { } held && rest.Any(c => c.Seat == held)) return;
+        if (client.AnnouncedSeat is { } announced && !rest.Any(c => c.Seat == announced || c.AnnouncedSeat == announced))
+            SeatAnnouncer.Left(world, announced);
+
+        if (client.Seat is not { } seat) return;
 
         bool awaitingRules = seat.AwaitingRules;
         seat.AwaitingRules = false;
@@ -89,7 +93,6 @@ sealed class HubInbound(HubSettings settings, HubStats stats, CommandWire wire, 
         seat.LoadingView = null;
         seat.Away = true;
         Population.SessionCommands.EnsureCoopCreator(world);
-        if (client.Announced) SeatAnnouncer.Left(world, seat);
         world.DepartOffline();
         if (!awaitingRules) AwayRest.Left(world, seat);
     }

@@ -151,6 +151,10 @@ The launcher's home folder (its program, once installed, is Velopack's, e.g. `%L
 version, launch arguments, renderer, Metal memory budget, presets, language, `ModDetailsShown`, `VersionsTab`, the window's normal size and whether it was
 maximised or full screen, restored within the primary screen) and the launcher's `native/` and `vulkan/` libraries.
 
+### Dedicated server
+
+Starting a server from the Coop launcher updates its managed options in the data folder's `meitou.server.json`: listen port, transport, player mode, player cap, pause when empty, mod sharing and loopback RCON. Other keys, including manually set rules and secrets, survive restarts. The inverse `noShareMods` key is replaced by `shareMods`. A malformed or unreadable config prevents startup instead of being replaced; the JSON is rewritten atomically.
+
 ### Data folder
 
 Meitou's data folder (`LauncherConfig.DataDirectory`) is the install folder (below), the home folder by default. It holds the game's
@@ -562,13 +566,19 @@ the names, what happens to workshop and local mods; Cancel / Remove) comes first
 
 ## Hosted server archives
 
-On the Server page, **Scheduled archives** is opt-in (30 minutes, adjustable from 1 to 1440). The launcher counts real time from server readiness or
-an interval change, including pauses and time on other pages. It saves the active slot via RCON before packing it into `<data>/save-archives/`.
+On the Server page, **Scheduled archives** is opt-in (30 minutes, adjustable from 1 to 1440). The interval runs while players are connected, including
+game pauses and time on other pages. When the last player leaves, the launcher archives once and waits for the next player to start a new interval.
+It saves the active slot via RCON before packing it into `<data>/save-archives/`.
 The active slot is the launch slot (`shutdown` if unnamed) or the last slot saved through the panel. Editing the slot field alone does not retarget a schedule.
-The last successful scheduled snapshot and next attempt are shown in local time. Failed saves skip that snapshot; the next interval still runs.
+The last successful automatic snapshot under this setting and the next interval deadline are shown in local time. A failed save skips that snapshot.
 
+**Archive on server stop** applies when players are still connected. A pending last-player archive can use the clean shutdown save if the server stops first.
 Manual, scheduled and on-stop archives share the size budget (2 GiB by default; 0 disables pruning). Pruning preserves each local day's newest snapshot,
 so the budget is not a hard cap. Stop the server before restoring. The schedule does not run for servers started outside the launcher.
+
+The Server page indexes archive names, timestamps, summaries and sizes in the background. The first scan checks the manifests one at a time.
+Opening the page again reuses headers with unchanged manifest length and modification time. Packing inserts the new header directly. Before deleting,
+retention reconciles the index with disk and removes deleted entries. Restore and verification read the selected archive's full file list.
 
 ## Continue
 

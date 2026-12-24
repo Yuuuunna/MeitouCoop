@@ -488,12 +488,20 @@ sealed class CharacterAssembly(PopulationData data)
     /// animal (ANIMAL_CHARACTER, whose record names its race) gets its body at <paramref name="age"/> and its natural weapon (docs/game/animals.md).
     /// Anything without a race is left as it is.
     /// </summary>
-    public void Attach(CharacterId id, CharacterCold cold, ref CharacterHot hot, GameRecord? record, GameRecord? race, ulong seed, float age = 1)
+    public void Attach(CharacterId id, CharacterCold cold, ref CharacterHot hot, GameRecord? record, GameRecord? race, ulong seed, float age = 1) =>
+        Attach(Rng.Key(id), cold, ref hot, record, race, seed, age);
+
+    /// <summary>
+    /// <see cref="Attach(CharacterId, CharacterCold, ref CharacterHot, GameRecord?, GameRecord?, ulong, float)"/> keyed by an explicit deterministic
+    /// roll key so off-screen materialization (<c>PopulationSystem.EnsurePlatoonStored</c>) builds identical stats, medical state, inventory and
+    /// fighter without allocating a <see cref="CharacterTable"/> slot.
+    /// </summary>
+    internal void Attach(ulong rollKey, CharacterCold cold, ref CharacterHot hot, GameRecord? record, GameRecord? race, ulong seed, float age = 1)
     {
         cold.NpcClass = NpcClassFor(cold, record);
         cold.FactionImportance = FactionImportanceOf(record);
         if (race is null) return;
-        var (raceData, stats, medical) = data.Bodies.Create(race, record, seed, Rng.Key(id), age);
+        var (raceData, stats, medical) = data.Bodies.Create(race, record, seed, rollKey, age);
         cold.Race = raceData;
         cold.Stats = stats;
         cold.Medical = medical;
@@ -501,8 +509,8 @@ sealed class CharacterAssembly(PopulationData data)
 
         // One made for the player has its death items too (docs/game/animals.md "Death items"), but no spawn money.
         bool npc = !cold.IsPlayer && (data.PlayerFaction < 0 || cold.Faction != data.PlayerFaction);
-        cold.Inventory = data.Items.Build(record, cold.Appearance?.Loadout, seed, Rng.Key(id));
-        if (npc) data.Items.AddSpawnMoney(cold.Inventory, record, seed, Rng.Key(id));
+        cold.Inventory = data.Items.Build(record, cold.Appearance?.Loadout, seed, rollKey);
+        if (npc) data.Items.AddSpawnMoney(cold.Inventory, record, seed, rollKey);
 
         MarkUniform(cold, record, cold.Inventory);
 
@@ -512,7 +520,7 @@ sealed class CharacterAssembly(PopulationData data)
         FitRolledLimbs(cold.Appearance?.Loadout, cold.Inventory, medical);
         Dye(cold, cold.Inventory);
         MatchAnimalBag(cold);
-        cold.Fighter = FighterOf(record, cold.Inventory, cold.Medical, cold.Race?.StringId, NaturalWeaponRoll(seed, Rng.Key(id)));
+        cold.Fighter = FighterOf(record, cold.Inventory, cold.Medical, cold.Race?.StringId, NaturalWeaponRoll(seed, rollKey));
         cold.WaterFactor = raceData.WaterAvoidance * (cold.Faction == data.PlayerFaction && data.PlayerFaction >= 0 ? 0.5f : 1);
         cold.RoadPreference = data.RoadPreferenceOf(cold.Faction);
         hot.MaxSpeed = Speed.Run(raceData, stats, medical, 1, statsFactor: cold.Fighter?.AthleticsFactor ?? 1);

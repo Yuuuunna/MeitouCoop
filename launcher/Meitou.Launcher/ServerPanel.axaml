@@ -83,8 +83,7 @@
                           ToolTip.Tip="Launch MeitouClient connected to 127.0.0.1 on the hosted listen port" />
                   <Button x:Name="SaveServerButton" Content="Save world" Click="SaveServer_Click" IsEnabled="False"
                           ToolTip.Tip="Send an RCON save command to the running server" />
-                  <Button x:Name="StopServerButton" Classes="danger" Content="Stop server" Click="StopServer_Click" IsEnabled="False"
-                          ToolTip.Tip="Save over RCON, shut down cleanly, and create a Brotli save archive" />
+                  <Button x:Name="StopServerButton" Classes="danger" Content="Stop server" Click="StopServer_Click" IsEnabled="False" />
                   <Button x:Name="StartServerButton" Classes="paper" MinWidth="168" MinHeight="38" Content="Start server" Click="StartServer_Click"
                           ToolTip.Tip="Write meitou.server.json and start MeitouClient --server --no-gpu" />
                 </WrapPanel>

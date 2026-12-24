@@ -245,7 +245,7 @@ internal sealed class OverviewSquadsTab
         float totalH = 0f;
         var snapshot = player.Session.CurrentSnapshot;
         bool owns = ClanSection.OwnsFaction(snapshot);
-        int controlled = ClanSection.ControlMembers(snapshot).Count;
+        int controlled = player.FactionWindow.Clans.ControlMembers(snapshot).Count;
         bool searching = query.Length > 0;
         for (int i = 0; i < squads.Count; i++)
         {
@@ -335,7 +335,7 @@ internal sealed class OverviewSquadsTab
 
         float gridY = headerR.Y + headerR.Height + 7f * s;
         var snapshot = player.Session.CurrentSnapshot;
-        var others = ClanSection.ControlMembers(snapshot);
+        var others = player.FactionWindow.Clans.ControlMembers(snapshot);
         int controlSlots = ClanSection.OwnsFaction(snapshot) ? others.Count + (squad.OfflineControllers > 0 ? 1 : 0) : 0;
         if (controlSlots > 0)
         {

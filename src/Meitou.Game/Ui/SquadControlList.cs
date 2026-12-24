@@ -77,7 +77,7 @@ sealed class SquadControlList(PlayerInterface player)
         var snapshot = player.Session.CurrentSnapshot;
         if (!ClanSection.OwnsFaction(snapshot)) return;
 
-        var others = ClanSection.ControlMembers(snapshot);
+        var others = player.FactionWindow.Clans.ControlMembers(snapshot);
         if (others.Count == 0 && squad.OfflineControllers == 0) return;
 
         string id = squad.Id.ToString(CultureInfo.InvariantCulture);

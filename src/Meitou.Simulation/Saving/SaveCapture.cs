@@ -837,11 +837,25 @@ public static partial class SaveCapture
             if (population?.OverrideSaved(site) == true) town.Record.Bools[PopulationSystem.OverridePendingKey] = true;
             else town.Record.Bools.Remove(PopulationSystem.OverridePendingKey);
             data.Guests.Write(site, town.Record);
+
+            bool hasOwnerOverride = data.HasSiteOwnerOverride(site);
+            if (hasOwnerOverride)
+            {
+                string ownerId = data.FactionRecord(data.FactionOfSite(site)).Id;
+                town.Record.Strings[PopulationSystem.OwnerFactionKey] = ownerId;
+                town.Record.Strings["faction"] = ownerId;
+            }
+            else
+            {
+                town.Record.Strings.Remove(PopulationSystem.OwnerFactionKey);
+            }
+
             var replacement = data.Sites[site].Replacement;
             if (replacement is null && !town.Record.Strings.ContainsKey("replacementTown")) continue;
 
             town.Record.Strings["replacementTown"] = replacement?.Id ?? data.Sites[site].UnknownReplacement ?? "";
-            if (replacement is not null && data.Sites[site].Town.Faction is { } faction) town.Record.Strings["faction"] = faction;
+            if (!hasOwnerOverride && replacement is not null && data.Sites[site].Town.Faction is { } faction)
+                town.Record.Strings["faction"] = faction;
         }
     }
 
@@ -1701,6 +1715,7 @@ public static partial class SaveCapture
             }
 
             var p = sp.PlatoonId >= 0 ? world.Platoons.Find(sp.PlatoonId) : null;
+            if (p?.Stored is not null) continue;   // promoted to Stored: WriteStoredSquads writes it into Into(p)
             if (p is { Guest: true }) WriteGuest(builder.Game, world, data, platoon, p, sp.Anchor);
             if (!sp.Touched)
             {
@@ -2242,11 +2257,19 @@ public static partial class SaveCapture
             && faction >= 0 && faction < _data.Factions.Count && faction != _data.PlayerFaction;
 
         /// <summary>
+        /// A mod-spawned platoon materialized into <see cref="Platoon.Stored"/> (even with no home town) is always written.
+        /// </summary>
+        bool ModStored(Platoon? platoon, int faction) =>
+            platoon is { ModSpawned: true, Stored: not null }
+            && faction >= 0 && faction < _data.Factions.Count && faction != _data.PlayerFaction;
+
+        /// <summary>
         /// Whether a squad of the town, platoon and faction is written here (<see cref="Writable"/>, <see cref="MadeWild"/>,
-        /// <see cref="TownlessCaptive"/>, <see cref="TownlessWild"/>).
+        /// <see cref="TownlessCaptive"/>, <see cref="TownlessWild"/>, <see cref="ModStored"/>).
         /// </summary>
         bool Written(int town, Platoon? platoon, int faction) =>
-            Writable(town, faction) || MadeWild(platoon, faction) || TownlessCaptive(platoon, faction) || TownlessWild(platoon, faction);
+            Writable(town, faction) || MadeWild(platoon, faction) || TownlessCaptive(platoon, faction)
+            || TownlessWild(platoon, faction) || ModStored(platoon, faction);
 
         /// <summary>
         /// The squads in the world (not a save's platoon), with their dead; one wiped out is written only as the original would

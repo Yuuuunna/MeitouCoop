@@ -178,11 +178,11 @@ sealed class SeatJoiner(HubSettings settings, HubReplies replies, HubModeration 
 
         client.RecoverySince = 0;
         seat.PlayerName = client.PlayerName;
-        bool held = false;
+        bool joining = !client.Announced;
         foreach (var other in clients.Where(c => c != client && c.Seat == seat))
         {
             other.Connection.Close("replaced by a new connection");
-            held = true;
+            if (other.Announced) client.AnnouncedSeat ??= seat;
         }
 
         bool awaitingRules = rules.MustAccept(client);
@@ -194,8 +194,7 @@ sealed class SeatJoiner(HubSettings settings, HubReplies replies, HubModeration 
         }
         else
         {
-            bool joining = !client.Announced;
-            EnterWorld(world, client, seat, announce: !held && !client.Announced, holdLoading: joining);
+            EnterWorld(world, client, seat, announce: !client.Announced, holdLoading: joining);
         }
 
         client.Seat = seat;
@@ -229,7 +228,7 @@ sealed class SeatJoiner(HubSettings settings, HubReplies replies, HubModeration 
         seat.AwaitingRules = false;
         world.Players.ClearAwaitingRules(seat.PlayerId);
         if (announce) SeatAnnouncer.Joined(world, seat);
-        client.Announced = true;
+        client.AnnouncedSeat = seat;
 
         seat.Away = false;
         world.SystemOf<Population.PopulationSystem>()?.WakeSleepers(world, seat.Faction);

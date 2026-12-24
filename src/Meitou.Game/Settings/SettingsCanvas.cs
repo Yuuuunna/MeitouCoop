@@ -756,7 +756,7 @@ sealed class SettingsCanvas(SettingsMenu menu)
         {
             string label = entry.RunLabel ?? entry.Label;
             float runW = Math.Max(Compact ? 132 : 150, MathF.Ceiling(TextWidth(Loc.Tr(label), 13)) + 26);
-            Button(label, C(innerRight - runW, buttonY, runW, 22), run, clip: menu.Viewport);
+            Button(label, C(innerRight - runW, buttonY, runW, 22), run, clip: menu.Viewport, disabled: entry.Locked);
         }
     }
 

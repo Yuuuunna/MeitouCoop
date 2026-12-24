@@ -440,13 +440,18 @@ public static class SaveLoader
             if (site.InstanceId.Length == 0 || !context.TownStates.TryGetValue(site.InstanceId, out var state)) continue;
 
             data.Guests.Read(site.Index, state);
-            if (state.Strings.GetValueOrDefault("replacementTown") is not { Length: > 0 } replacement) continue;
+            if (state.Strings.GetValueOrDefault("replacementTown") is { Length: > 0 } replacement)
+            {
+                // A replacement the data lacks (a removed mod's TOWN) is kept in the save only: the town stands as its own record meanwhile.
+                if (data.Db.Find(replacement) is { Type: FcsRecordType.Town } record)
+                    data.SetReplacement(site.Index, TownData.From(record));
+                else
+                    site.KeepUnknownReplacement(replacement);
+            }
 
-            // A replacement the data lacks (a removed mod's TOWN) is kept in the save only: the town stands as its own record meanwhile.
-            if (data.Db.Find(replacement) is { Type: FcsRecordType.Town } record)
-                data.SetReplacement(site.Index, TownData.From(record));
-            else
-                site.KeepUnknownReplacement(replacement);
+            if (state.Strings.GetValueOrDefault(PopulationSystem.OwnerFactionKey) is { Length: > 0 } ownerId
+                && data.FactionIndex(ownerId) is >= 0 and var ownerFaction)
+                data.SetSiteOwner(site.Index, ownerFaction);
         }
 
         world.Fixtures.LayoutsFromSave(world, data, save, context.Handles);   // the layouts the original furnished the saved buildings with
