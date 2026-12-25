@@ -194,7 +194,9 @@ frame thread. The web console runs the same commands:
 - `say <text...>`: announces to every player in chat and on screen (admins in game can also type `/announce <text>` or `/say <text>`)
 - `kick <player|identity>`, `ban <player|identity> <minutes|0> [reason...]`, `unban <player|identity>`, `mute <player|identity>`, `unmute <player|identity>`, `warn <player|identity> <reason...>`: accepts `key_...`/`steam_...` or an unambiguous player name (quote names with spaces); a warning is shown to the player at once, or when they next join, until they type "I understand" ([moderation](replication.md#moderation))
 - `unstuck <player|identity> [character|--all]`: immediately relocates a player's selected, named or all living characters to the nearest safe walkable spot outside foreign player towns
-- `save [name]`: saves (default: `quicksave`) and waits until written to disk before replying
+- `save [name]`: saves (default: `quicksave`) and returns the result of that write. A failed capture or install replies `error: save failed`.
+  On Windows a blocked slot rename logs the error code and any observed process IDs, names and paths as `save      open handle`.
+  The writer waits up to two seconds for the observed handles to close before attempting the rename once more. Persistent failures leave the old slot in place.
 - `load [name]`: validates and queues a save load (default: `quicksave`)
 - `import [name] [--reset-positions] [--no-buildings] [--no-research] [--no-dead-npcs] [--no-relations]`: validates and queues a save import into a fresh world (default: `quicksave`, keeping buildings, research, dead NPCs and relations, all player factions preserved); the web dashboard's Server saves panel also exposes **Import...** with the five carry-over checkboxes
 - `stop`: saves the world (as `shutdown`) and exits cleanly

@@ -682,7 +682,12 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
         public long StartedAt { get; } = startedAt;
 
         /// <summary>
-        /// Frames observed after <see cref="GameSaves.Busy"/> cleared so <c>TakeSaveNotices</c> has recorded the save for Continue.
+        /// The result of this request's write, including capture or directory swap failures. The callback may run on the writer thread.
+        /// </summary>
+        public TaskCompletionSource<HostResult> Completion { get; } = new();
+
+        /// <summary>
+        /// Frames observed after completion so <c>TakeSaveNotices</c> has recorded a successful save for Continue.
         /// </summary>
         public int SettledFrames { get; set; }
     }
@@ -700,8 +705,7 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
 
         if (_pendingSave is not { } pending) return;
 
-        bool queued = host.Saves.QuickSaveRequested || host.Saves.SaveRequestedFolder is not null || host.Saves.HostSaveRequested is not null;
-        if (!queued && !host.Saves.Busy())
+        if (pending.Completion.Task.IsCompletedSuccessfully)
         {
             if (++pending.SettledFrames < 2) return;
 
@@ -713,7 +717,7 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
     }
 
     /// <summary>
-    /// Starts a save via <see cref="ServerHostActions.Save(string)"/> and defers the reply until the write completes.
+    /// Starts a save and defers the reply until the server reports the result of that exact write.
     /// </summary>
     void BeginSave(string name, Action<string> reply, bool stopAfter)
     {
@@ -723,15 +727,16 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
             return;
         }
 
-        var result = hostActions.Save(name);
+        string label = name.Length > 0 ? name : "quicksave";
+        var pending = new PendingSave(label, reply, stopAfter, Stopwatch.GetTimestamp());
+        var result = hostActions.Save(name, pending.Completion.SetResult);
         if (result != HostResult.Ok)
         {
             reply($"error: {result}");
             return;
         }
 
-        string label = name.Length > 0 ? name : "quicksave";
-        _pendingSave = new PendingSave(label, reply, stopAfter, Stopwatch.GetTimestamp());
+        _pendingSave = pending;
     }
 
     /// <summary>
@@ -767,14 +772,11 @@ sealed class RconCommands(GameHost host, ServerHostActions hostActions, ServerCl
             return;
         }
 
-        if (pending.StopAfter)
-        {
-            pending.Reply($"saved ({pending.Label}); stopping");
-            _stoppingSince = Stopwatch.GetTimestamp();
-            return;
-        }
-
-        pending.Reply($"saved ({pending.Label})");
+        string answer = pending.Completion.Task.Result == HostResult.Ok
+            ? $"saved ({pending.Label})"
+            : $"error: save failed ({pending.Label}), see server log";
+        pending.Reply(pending.StopAfter ? answer + "; stopping" : answer);
+        if (pending.StopAfter) _stoppingSince = Stopwatch.GetTimestamp();
     }
 
     /// <summary>

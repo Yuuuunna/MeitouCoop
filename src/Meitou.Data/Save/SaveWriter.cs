@@ -32,7 +32,7 @@ public sealed class SaveWriter(SaveGame game)
                 if (File.Exists(report)) File.Copy(report, Path.Combine(work, CoopCheckpointMigrator.MigrationReportFileName));
                 old = folder + ".old";
                 if (Directory.Exists(old)) Directory.Delete(old, recursive: true);
-                Directory.Move(folder, old);
+                MoveAside(folder, old);
             }
             beforeInstall?.Invoke();
             File.Delete(Path.Combine(work, ClaimFile));
@@ -46,6 +46,23 @@ public sealed class SaveWriter(SaveGame game)
             throw;
         }
         DeleteOld(old);
+    }
+
+    /// <summary>
+    /// Rename the previous save. On Windows an open descendant can prevent this even if the slot itself allows deletion.
+    /// Inspect it before tearing down the working folder, while the conflicting handle may still be open.
+    /// </summary>
+    static void MoveAside(string folder, string old)
+    {
+        try
+        {
+            Directory.Move(folder, old);
+        }
+        catch (IOException e) when (OperatingSystem.IsWindows() && (e.HResult & 0xffff) is 5 or 32)
+        {
+            if (!WindowsSaveHandles.WaitForRelease(folder, old, e.HResult)) throw;
+            Directory.Move(folder, old);
+        }
     }
 
     /// <summary>
